@@ -11,7 +11,7 @@ import type { StatusFeed } from '../status-stream.js'
 import { compareVersions } from '../version-compare.js'
 import { deepSeekWorkspaceIcon, gptWorkspaceIcon } from './icons.js'
 import { pendingWorkspaceSelectionKey } from './navigation.js'
-import { connectedClientModeLabel, connectedProgress, connectionErrorMessage, displayRemoteAccount, formatPlatform, messageOf, startupErrorMessage } from './presentation.js'
+import { connectedClientModeLabel, connectedProgress, isRemoteWebDefaultBrowserName, connectionErrorMessage, displayRemoteAccount, formatPlatform, messageOf, startupErrorMessage } from './presentation.js'
 import { settleLostUpgrade } from './plugin-upgrade.js'
 import { createRemoteProgressView, runConnectHostProgress } from './progress.js'
 import type {
@@ -1180,6 +1180,13 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       deviceUpdateAvailable(selectedHost) ? t('updateAvailableTag') : undefined,
     ].filter(Boolean).join(' · ')
     const connectedClients = status?.host?.connectedClients ?? []
+    // Remote Web names each browser with its own default in the site's language at registration,
+    // so a phone browser can show up in Chinese in a Russian Harness. Custom names stay as they are.
+    const clientDisplayName = (client: { name: string; platform?: string }): string => {
+      const name = client.name.trim()
+      if (name === '') return t('unknownDevice')
+      return client.platform === 'web' && isRemoteWebDefaultBrowserName(name) ? t('webBrowserDevice') : name
+    }
     const connectedCount = connectedClients.length
     const connectedCountLabel = t('connectedClientCount', { count: connectedCount })
     const connectedMenu = !needsAuthorization && status?.hostAuthorizationAvailable === true
@@ -1222,7 +1229,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
               },
                 React.createElement('span', null,
                   React.createElement('span', { className: 'dshRemoteHostNameLine' },
-                    React.createElement('strong', null, client.name.trim() === '' ? t('unknownDevice') : client.name),
+                    React.createElement('strong', null, clientDisplayName(client)),
                     null),
                   React.createElement('small', null, [
                     client.platform === undefined ? undefined : formatPlatform(client.platform),
