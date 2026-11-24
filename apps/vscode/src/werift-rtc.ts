@@ -129,13 +129,43 @@ interface NativeDataChannel {
   close(): void
 }
 
+export interface RuntimeLibcReport {
+  header?: {
+    glibcVersionRuntime?: string | null
+  }
+}
+
+export function isUnsupportedLinuxLibc(
+  platform: NodeJS.Platform = process.platform,
+  report?: RuntimeLibcReport | null,
+): boolean {
+  if (platform !== 'linux') return false
+  const resolvedReport = report === undefined ? readProcessReport() : report
+  const glibc = resolvedReport?.header?.glibcVersionRuntime
+  return typeof glibc !== 'string' || glibc.trim().length === 0
+}
+
+function readProcessReport(): RuntimeLibcReport | null {
+  try {
+    const reportApi = (process as { report?: { getReport?: () => unknown } }).report
+    const report = reportApi?.getReport?.()
+    if (report === undefined || report === null || typeof report !== 'object') return null
+    return report as RuntimeLibcReport
+  } catch {
+    return null
+  }
+}
+
 /**
  * Node RTC factory used by the Plugin/VS Code clients and Host. Native
  * libwebrtc is preferred because its ICE behavior matches browser Remote Web;
  * werift remains the no-native fallback for environments that cannot load it.
  */
 export async function loadNodeRtcFactory(options: WeriftFactoryOptions = {}): Promise<RtcPeerConnectionFactory | undefined> {
-  return await loadNativeRtcFactory().catch(() => undefined) ?? await loadWeriftFactory(options)
+  const nativeFactory = process.env.DSH_REMOTE_WEBRTC_BACKEND === 'werift' || isUnsupportedLinuxLibc()
+    ? undefined
+    : await loadNativeRtcFactory().catch(() => undefined)
+  return nativeFactory ?? await loadWeriftFactory(options)
 }
 
 /** Load (once) a werift-backed factory, or `undefined` when it cannot be loaded. */

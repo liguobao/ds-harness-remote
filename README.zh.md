@@ -193,6 +193,8 @@ Remote 按 `LAN -> P2P -> TURN -> Relay` 协商路径；
 
 WebRTC 不可用或连接失败时，会降级到加密的 WebSocket Relay。
 
+在 Node Host 端，原生 WebRTC（`@roamhq/wrtc`）通过独立子进程隔离运行；遇到非 glibc 的 Linux（如 Alpine/musl）或原生后端探测/运行崩溃时会自动回退到内置纯 JS 的 `werift`。也可通过环境变量 `DSH_REMOTE_WEBRTC_BACKEND=werift` 强制使用 `werift`。
+
 所有路径都承载同一份 Noise 密文，并保持相同的 Host/Client 身份边界。
 
 网络拓扑、控制面与数据面、NAT、降级、重连语义和当前验证状态详见[网络与传输](docs/network.md)。

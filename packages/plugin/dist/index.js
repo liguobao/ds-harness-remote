@@ -89365,6 +89365,7 @@ function normalizeTerminalEnvironment(endpoint, value) {
 
 // packages/plugin/src/werift-rtc.ts
 import { createSocket as createSocket4 } from "node:dgram";
+import { createRequire as createRequire2 } from "node:module";
 import { isIPv6 as isIPv63 } from "node:net";
 import { networkInterfaces as networkInterfaces2 } from "node:os";
 
@@ -89377,19 +89378,66 @@ var cachedExternalFactory;
 var cachedExternalFactoryResolved = false;
 var cachedNodeBinary;
 var cachedNodeBinaryResolved = false;
-async function loadExternalNativeRtcFactory() {
-  if (cachedExternalFactory !== void 0) return cachedExternalFactory;
+var externalNativeDisabled = false;
+var crashListeners = /* @__PURE__ */ new Set();
+function isElectronRuntime() {
+  const versions = process.versions;
+  return typeof versions.electron === "string" || process.env.ELECTRON_RUN_AS_NODE === "1";
+}
+function isUnsupportedLinuxLibc(platform3 = process.platform, report) {
+  if (platform3 !== "linux") return false;
+  const resolvedReport = report === void 0 ? readProcessReport() : report;
+  const glibc = resolvedReport?.header?.glibcVersionRuntime;
+  return typeof glibc !== "string" || glibc.trim().length === 0;
+}
+function readProcessReport() {
+  try {
+    const reportApi = process.report;
+    const report = reportApi?.getReport?.();
+    if (report === void 0 || report === null || typeof report !== "object") return null;
+    return report;
+  } catch {
+    return null;
+  }
+}
+function isExternalNativeRtcDisabled() {
+  return externalNativeDisabled;
+}
+function disableExternalNativeRtc() {
+  externalNativeDisabled = true;
+  cachedExternalFactory = void 0;
+  cachedExternalFactoryResolved = true;
+  crashListeners.clear();
+}
+async function loadExternalNativeRtcFactory(options = {}) {
+  if (externalNativeDisabled || isUnsupportedLinuxLibc()) return void 0;
+  if (cachedExternalFactory !== void 0) {
+    if (options.onUnexpectedCrash !== void 0) crashListeners.add(options.onUnexpectedCrash);
+    return cachedExternalFactory;
+  }
   if (cachedExternalFactoryResolved) return void 0;
   cachedExternalFactoryResolved = true;
   const nodeBinary = resolveExternalNodeBinaryForRtc();
   if (nodeBinary === void 0) return void 0;
-  cachedExternalFactory = buildExternalNativeRtcFactory(nodeBinary);
+  cachedExternalFactory = buildExternalNativeRtcFactory(nodeBinary, void 0, {
+    onUnexpectedCrash: (event2) => {
+      const listeners = [...crashListeners];
+      disableExternalNativeRtc();
+      for (const listener of listeners) {
+        try {
+          listener(event2);
+        } catch {
+        }
+      }
+    }
+  });
+  if (options.onUnexpectedCrash !== void 0) crashListeners.add(options.onUnexpectedCrash);
   return cachedExternalFactory;
 }
-function buildExternalNativeRtcFactory(nodeBinary, requireFrom = resolveNativeRtcRequireFrom()) {
+function buildExternalNativeRtcFactory(nodeBinary, requireFrom = resolveNativeRtcRequireFrom(), options = {}) {
   return {
     create(configuration) {
-      return new ExternalNativePeerConnection(nodeBinary, requireFrom, configuration);
+      return new ExternalNativePeerConnection(nodeBinary, requireFrom, configuration, options.onUnexpectedCrash);
     }
   };
 }
@@ -89420,6 +89468,7 @@ function nodeBinaryCandidates() {
     if (!candidates.includes(value)) candidates.push(value);
   };
   add3(process.env.DSH_REMOTE_NODE);
+  if (!isElectronRuntime()) add3(process.execPath);
   addBundledPrimaryRuntimeNode(candidates, process.env.DSH_PRIMARY_RUNTIME);
   addBundledPrimaryRuntimeNode(candidates, process.env.DSH_BUNDLED_PRIMARY_RUNTIME);
   add3(process.env.NODE);
@@ -89462,19 +89511,22 @@ function isUsableExternalNode(candidate, requireFrom) {
       "import { createRequire } from 'node:module';",
       "const require = createRequire(process.env.DSH_REMOTE_RTC_HELPER_REQUIRE_FROM);",
       "if (process.versions.electron) throw new Error('electron-node');",
+      "if (process.platform === 'linux') { const glibc = process.report?.getReport?.()?.header?.glibcVersionRuntime; if (typeof glibc !== 'string' || glibc.trim().length === 0) throw new Error('unsupported-linux-libc'); }",
       "const wrtc = require('@roamhq/wrtc');",
       "const RTCPeerConnection = wrtc.RTCPeerConnection ?? wrtc.default?.RTCPeerConnection;",
       "if (typeof RTCPeerConnection !== 'function') throw new Error('missing-rtc');",
+      "const pc = new RTCPeerConnection({ iceServers: [] });",
+      "try { if (typeof pc?.close === 'function') pc.close(); } catch {}",
       "console.log(`node:${process.versions.node}`);"
     ].join("")
   ], {
     cwd: dirname3(requireFrom),
     env,
     encoding: "utf8",
-    timeout: 3e3,
+    timeout: 5e3,
     windowsHide: true
   });
-  return probe.status === 0 && probe.stdout.startsWith("node:");
+  return probe.status === 0 && probe.signal === null && probe.stdout.startsWith("node:");
 }
 function isExecutableFile(candidate) {
   try {
@@ -89487,9 +89539,10 @@ function isExecutableFile(candidate) {
   }
 }
 var ExternalNativePeerConnection = class {
-  constructor(nodeBinary, requireFrom, configuration) {
+  constructor(nodeBinary, requireFrom, configuration, onUnexpectedCrash) {
     this.nodeBinary = nodeBinary;
     this.requireFrom = requireFrom;
+    this.onUnexpectedCrash = onUnexpectedCrash;
     this.child = spawn(this.nodeBinary, ["--input-type=module", "--eval", HELPER_SOURCE], {
       cwd: dirname3(this.requireFrom),
       env: { ...process.env, DSH_REMOTE_RTC_HELPER_REQUIRE_FROM: this.requireFrom },
@@ -89499,10 +89552,11 @@ var ExternalNativePeerConnection = class {
     this.child.stdout.setEncoding("utf8");
     this.child.stdout.on("data", (chunk) => this.handleStdout(String(chunk)));
     this.child.stderr.on("data", () => void 0);
-    this.child.on("exit", () => this.handleExit());
-    this.child.on("error", (error62) => this.handleExit(error62));
-    this.child.stdin.on("error", (error62) => this.handleExit(error62));
+    this.child.on("exit", (code, signal) => this.handleExit({ code, signal, reportCrash: true }));
+    this.child.on("error", (error62) => this.handleExit({ error: error62, reportCrash: true }));
+    this.child.stdin.on("error", (error62) => this.handleExit({ error: error62, reportCrash: false }));
     this.ready = this.request("init", { iceServers: configuration.iceServers ?? [], iceTransportPolicy: configuration.iceTransportPolicy }).then(() => void 0);
+    void this.ready.catch(() => void 0);
   }
   connectionState = "new";
   iceConnectionState = "new";
@@ -89520,6 +89574,10 @@ var ExternalNativePeerConnection = class {
   nextChannelId = 1;
   stdout = "";
   closed = false;
+  closeInvoked = false;
+  closeRequestedByCaller = false;
+  failedNotified = false;
+  crashReported = false;
   ready;
   createDataChannel(label, options) {
     const channelId = this.nextChannelId++;
@@ -89553,9 +89611,12 @@ var ExternalNativePeerConnection = class {
     return this.request("getStats", {});
   }
   close() {
-    if (this.closed) return;
+    if (this.closeInvoked) return;
+    this.closeInvoked = true;
+    const alreadyClosed = this.closed;
+    if (!alreadyClosed) this.closeRequestedByCaller = true;
     this.closed = true;
-    this.notify("close", {});
+    if (!alreadyClosed) this.notify("close", {});
     const timer2 = setTimeout(() => {
       if (this.child.exitCode === null && this.child.signalCode === null) this.child.kill();
     }, 1e3);
@@ -89586,7 +89647,7 @@ var ExternalNativePeerConnection = class {
       this.child.stdin.write(`${JSON.stringify(message)}
 `);
     } catch {
-      this.handleExit(new Error("native rtc helper stdin is closed"));
+      this.handleExit({ error: new Error("native rtc helper stdin is closed"), reportCrash: false });
     }
   }
   handleStdout(chunk) {
@@ -89600,7 +89661,8 @@ var ExternalNativePeerConnection = class {
       try {
         this.handleMessage(JSON.parse(line));
       } catch {
-        this.handleExit(new Error("native rtc helper sent invalid JSON"));
+        if (this.child.exitCode === null && this.child.signalCode === null) this.child.kill();
+        this.handleExit({ error: new Error("native rtc helper sent invalid JSON"), reportCrash: true });
       }
     }
   }
@@ -89655,12 +89717,25 @@ var ExternalNativePeerConnection = class {
     this.channels.set(channelId, channel);
     return channel;
   }
-  handleExit(error62) {
+  handleExit(options = {}) {
+    const { error: error62, code = null, signal = null, reportCrash = false } = options;
+    const unexpected = !this.closeRequestedByCaller;
     if (!this.closed) this.closed = true;
-    const reason = error62 ?? new Error("native rtc helper exited");
+    const reason = error62 ?? (signal !== null ? new Error(`native rtc helper crashed with signal ${signal}`) : code !== null && code !== 0 ? new Error(`native rtc helper exited with code ${code}`) : new Error("native rtc helper exited"));
     for (const pending of this.pending.values()) pending.reject(reason);
     this.pending.clear();
     for (const channel of this.channels.values()) channel.updateState("closed", 0);
+    if (unexpected && !this.failedNotified) {
+      this.failedNotified = true;
+      this.connectionState = "failed";
+      this.iceConnectionState = "failed";
+      this.onconnectionstatechange?.();
+      this.oniceconnectionstatechange?.();
+    }
+    if (reportCrash && unexpected && !this.crashReported && (signal !== null || code !== null && code !== 0 || error62 !== void 0)) {
+      this.crashReported = true;
+      this.onUnexpectedCrash?.({ code, signal, error: error62 });
+    }
   }
 };
 var ExternalNativeDataChannel = class {
@@ -89706,6 +89781,10 @@ var HELPER_SOURCE = String.raw`
 import { createRequire } from 'node:module'
 import { createInterface } from 'node:readline'
 
+if (process.platform === 'linux') {
+  const glibc = process.report?.getReport?.()?.header?.glibcVersionRuntime
+  if (typeof glibc !== 'string' || glibc.trim().length === 0) throw new Error('unsupported-linux-libc')
+}
 const require = createRequire(process.env.DSH_REMOTE_RTC_HELPER_REQUIRE_FROM || (process.cwd() + '/package.json'))
 const wrtc = require('@roamhq/wrtc')
 const RTCPeerConnection = wrtc.RTCPeerConnection ?? wrtc.default?.RTCPeerConnection
@@ -89899,10 +89978,15 @@ process.stdin.on('end', () => {
 // packages/plugin/src/werift-rtc.ts
 var cachedFactory;
 var cachedWerift;
-var cachedNativeFactory;
+function warmDefaultWeriftOnNativeCrash() {
+  void loadWeriftFactory().catch(() => void 0);
+}
 async function loadNodeRtcFactory(options = {}) {
-  const nativeFactory = process.env.DSH_REMOTE_WEBRTC_BACKEND === "werift" ? void 0 : isElectronRuntime() ? await loadExternalNativeRtcFactory().catch(() => void 0) : await loadNativeRtcFactory().catch(() => void 0);
-  const factory = nativeFactory ?? await loadWeriftFactory(options);
+  const nativeAllowed = process.env.DSH_REMOTE_WEBRTC_BACKEND !== "werift" && !isExternalNativeRtcDisabled() && !isUnsupportedLinuxLibc() && (isElectronRuntime() || canResolveNativeRtc());
+  const nativeFactory = nativeAllowed ? await loadExternalNativeRtcFactory({
+    onUnexpectedCrash: warmDefaultWeriftOnNativeCrash
+  }).catch(() => void 0) : void 0;
+  const factory = nativeFactory !== void 0 ? wrapNativeRuntimeFallbackFactory(nativeFactory, options) : await loadWeriftFactory(options);
   return factory === void 0 ? void 0 : wrapLocalCandidateFilterFactory(factory, options);
 }
 async function loadWeriftFactory(options = {}) {
@@ -89919,102 +90003,205 @@ async function loadWeriftFactory(options = {}) {
     return void 0;
   }
 }
-async function loadNativeRtcFactory() {
-  if (cachedNativeFactory !== void 0) return cachedNativeFactory;
+function canResolveNativeRtc() {
+  if (typeof import.meta.resolve === "function") {
+    try {
+      import.meta.resolve("@roamhq/wrtc");
+      return true;
+    } catch (error62) {
+      const code = error62?.code;
+      if (code !== "ERR_MODULE_NOT_FOUND") return false;
+    }
+  }
   try {
-    const wrtc = await import("@roamhq/wrtc");
-    const RTCPeerConnection3 = wrtc.RTCPeerConnection ?? wrtc.default?.RTCPeerConnection;
-    if (RTCPeerConnection3 === void 0) return void 0;
-    cachedNativeFactory = buildNativeRtcFactory(RTCPeerConnection3);
-    return cachedNativeFactory;
+    createRequire2(resolveNativeRtcRequireFrom()).resolve("@roamhq/wrtc");
+    return true;
   } catch {
-    return void 0;
+    return false;
   }
 }
-function isElectronRuntime() {
-  const versions = process.versions;
-  return typeof versions.electron === "string" || process.env.ELECTRON_RUN_AS_NODE === "1";
-}
-function buildNativeRtcFactory(RTCPeerConnection3) {
+function wrapNativeRuntimeFallbackFactory(nativeFactory, options = {}, loadFallbackFactory = () => loadWeriftFactory(options)) {
+  let resolved;
+  let pending;
+  const warmFallback = () => {
+    pending ??= loadFallbackFactory().then((factory) => {
+      resolved = factory;
+      return factory;
+    });
+    return pending;
+  };
   return {
     create(configuration) {
-      const raw = new RTCPeerConnection3({ iceServers: configuration.iceServers, iceTransportPolicy: configuration.iceTransportPolicy });
-      return {
-        get connectionState() {
-          return raw.connectionState;
-        },
-        get iceConnectionState() {
-          return raw.iceConnectionState;
-        },
-        get iceGatheringState() {
-          return raw.iceGatheringState;
-        },
-        get signalingState() {
-          return raw.signalingState;
-        },
-        get localDescription() {
-          return raw.localDescription;
-        },
-        set onconnectionstatechange(value) {
-          raw.onconnectionstatechange = value;
-        },
-        get onconnectionstatechange() {
-          return raw.onconnectionstatechange;
-        },
-        set oniceconnectionstatechange(value) {
-          raw.oniceconnectionstatechange = value;
-        },
-        get oniceconnectionstatechange() {
-          return raw.oniceconnectionstatechange;
-        },
-        set onicegatheringstatechange(value) {
-          raw.onicegatheringstatechange = value;
-        },
-        get onicegatheringstatechange() {
-          return raw.onicegatheringstatechange;
-        },
-        set onicecandidate(value) {
-          raw.onicecandidate = value === null ? null : (event2) => value({
-            candidate: event2.candidate === null ? null : normalizeNativeCandidate(event2.candidate)
-          });
-        },
-        get onicecandidate() {
-          return raw.onicecandidate;
-        },
-        set ondatachannel(value) {
-          raw.ondatachannel = value === null ? null : (event2) => value({ channel: adaptNativeDataChannel(event2.channel) });
-        },
-        get ondatachannel() {
-          return raw.ondatachannel;
-        },
-        createDataChannel(label, options) {
-          return adaptNativeDataChannel(raw.createDataChannel(label, options));
-        },
-        createOffer() {
-          return raw.createOffer();
-        },
-        createAnswer() {
-          return raw.createAnswer();
-        },
-        setLocalDescription(description) {
-          return raw.setLocalDescription(description);
-        },
-        setRemoteDescription(description) {
-          return raw.setRemoteDescription(description);
-        },
-        addIceCandidate(candidate) {
-          return raw.addIceCandidate(candidate);
-        },
-        getStats() {
-          return raw.getStats();
-        },
-        close() {
-          raw.close();
-        }
-      };
+      if (!isExternalNativeRtcDisabled()) return nativeFactory.create(configuration);
+      if (resolved !== void 0) return resolved.create(configuration);
+      return new DeferredFallbackPeerConnection(warmFallback().then((factory) => factory?.create(configuration)));
     }
   };
 }
+var DeferredFallbackDataChannel = class {
+  constructor(label, ordered) {
+    this.label = label;
+    this.ordered = ordered;
+  }
+  readyState = "connecting";
+  binaryType = "arraybuffer";
+  onopen = null;
+  onmessage = null;
+  onclose = null;
+  onerror = null;
+  onbufferedamountlow = null;
+  real;
+  closed = false;
+  queuedSends = [];
+  get bufferedAmount() {
+    return this.real?.bufferedAmount ?? 0;
+  }
+  attach(channel) {
+    if (this.closed) {
+      channel.close();
+      this.queuedSends = [];
+      return;
+    }
+    this.real = channel;
+    channel.binaryType = this.binaryType;
+    channel.onopen = () => {
+      this.readyState = channel.readyState;
+      this.onopen?.();
+    };
+    channel.onmessage = (event2) => {
+      this.onmessage?.(event2);
+    };
+    channel.onclose = () => {
+      this.readyState = channel.readyState;
+      this.onclose?.();
+    };
+    channel.onerror = () => {
+      this.onerror?.();
+    };
+    channel.onbufferedamountlow = () => {
+      this.onbufferedamountlow?.();
+    };
+    for (const data2 of this.queuedSends) channel.send(data2);
+    this.queuedSends = [];
+  }
+  fail() {
+    if (this.readyState === "closed") return;
+    this.readyState = "closed";
+    this.queuedSends = [];
+    this.onerror?.();
+    this.onclose?.();
+  }
+  send(data2) {
+    if (this.closed) return;
+    if (this.real !== void 0) {
+      this.real.send(data2);
+      return;
+    }
+    this.queuedSends.push(data2);
+  }
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.readyState = "closed";
+    this.queuedSends = [];
+    this.real?.close();
+  }
+};
+var DeferredFallbackPeerConnection = class {
+  onconnectionstatechange = null;
+  oniceconnectionstatechange = null;
+  onicegatheringstatechange = null;
+  onicecandidate = null;
+  ondatachannel = null;
+  real;
+  closed = false;
+  failed = false;
+  channels = [];
+  ready;
+  constructor(realPromise) {
+    this.ready = realPromise.then((real) => {
+      if (real === void 0) {
+        if (!this.closed) this.markFailed();
+        throw new Error("werift fallback backend is unavailable");
+      }
+      if (this.closed) {
+        real.close();
+        return real;
+      }
+      this.real = real;
+      real.onconnectionstatechange = () => this.onconnectionstatechange?.();
+      real.oniceconnectionstatechange = () => this.oniceconnectionstatechange?.();
+      real.onicegatheringstatechange = () => this.onicegatheringstatechange?.();
+      real.onicecandidate = (event2) => this.onicecandidate?.(event2);
+      real.ondatachannel = (event2) => this.ondatachannel?.(event2);
+      for (const entry of this.channels) {
+        entry.wrapper.attach(real.createDataChannel(entry.label, entry.options));
+      }
+      return real;
+    }).catch((error62) => {
+      if (!this.closed) this.markFailed();
+      throw error62;
+    });
+    void this.ready.catch(() => void 0);
+  }
+  get connectionState() {
+    return this.failed ? "failed" : this.closed ? "closed" : this.real?.connectionState ?? "new";
+  }
+  get iceConnectionState() {
+    return this.failed ? "failed" : this.closed ? "closed" : this.real?.iceConnectionState ?? "new";
+  }
+  get iceGatheringState() {
+    return this.real?.iceGatheringState ?? "new";
+  }
+  get signalingState() {
+    return this.closed ? "closed" : this.real?.signalingState ?? "stable";
+  }
+  createDataChannel(label, options) {
+    if (this.real !== void 0) return this.real.createDataChannel(label, options);
+    const wrapper = new DeferredFallbackDataChannel(label, options?.ordered ?? true);
+    if (this.closed) {
+      wrapper.close();
+      return wrapper;
+    }
+    if (this.failed) {
+      wrapper.fail();
+      return wrapper;
+    }
+    this.channels.push({ label, options, wrapper });
+    return wrapper;
+  }
+  async createOffer() {
+    return (await this.ready).createOffer();
+  }
+  async createAnswer() {
+    return (await this.ready).createAnswer();
+  }
+  async setLocalDescription(description) {
+    await (await this.ready).setLocalDescription(description);
+  }
+  async setRemoteDescription(description) {
+    await (await this.ready).setRemoteDescription(description);
+  }
+  async addIceCandidate(candidate) {
+    await (await this.ready).addIceCandidate(candidate);
+  }
+  async getStats() {
+    return (await this.ready).getStats();
+  }
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    for (const entry of this.channels) entry.wrapper.close();
+    this.real?.close();
+  }
+  markFailed() {
+    if (this.failed) return;
+    this.failed = true;
+    for (const entry of this.channels) entry.wrapper.fail();
+    this.onconnectionstatechange?.();
+    this.oniceconnectionstatechange?.();
+  }
+};
 function buildWeriftFactory(werift, options = {}) {
   return {
     create(configuration) {
@@ -90188,89 +90375,9 @@ function adaptDataChannel2(raw) {
     }
   };
 }
-function adaptNativeDataChannel(raw) {
-  let onmessage = null;
-  return {
-    get label() {
-      return raw.label;
-    },
-    get ordered() {
-      return raw.ordered;
-    },
-    get readyState() {
-      return raw.readyState;
-    },
-    get bufferedAmount() {
-      return raw.bufferedAmount;
-    },
-    get binaryType() {
-      return raw.binaryType;
-    },
-    set binaryType(value) {
-      raw.binaryType = value;
-    },
-    set onopen(value) {
-      raw.onopen = value;
-    },
-    get onopen() {
-      return raw.onopen;
-    },
-    set onmessage(value) {
-      onmessage = value;
-      raw.onmessage = value === null ? null : (event2) => value({ data: normalizeNativeMessageData(event2.data) });
-    },
-    get onmessage() {
-      return onmessage;
-    },
-    set onclose(value) {
-      raw.onclose = value;
-    },
-    get onclose() {
-      return raw.onclose;
-    },
-    set onerror(value) {
-      raw.onerror = value;
-    },
-    get onerror() {
-      return raw.onerror;
-    },
-    set onbufferedamountlow(value) {
-      raw.onbufferedamountlow = value;
-    },
-    get onbufferedamountlow() {
-      return raw.onbufferedamountlow;
-    },
-    send(data2) {
-      raw.send(typeof data2 === "string" ? data2 : Buffer.from(data2));
-    },
-    close() {
-      raw.close();
-    }
-  };
-}
 function toArrayBuffer2(data2) {
   if (typeof data2 === "string") return data2;
   return data2.buffer.slice(data2.byteOffset, data2.byteOffset + data2.byteLength);
-}
-function normalizeNativeCandidate(candidate) {
-  const json2 = typeof candidate.toJSON === "function" ? candidate.toJSON() : {
-    candidate: candidate.candidate,
-    sdpMid: candidate.sdpMid,
-    sdpMLineIndex: candidate.sdpMLineIndex,
-    usernameFragment: candidate.usernameFragment
-  };
-  return {
-    ...json2,
-    sdpMLineIndex: normalizeSdpMLineIndex(json2.sdpMLineIndex)
-  };
-}
-function normalizeNativeMessageData(data2) {
-  if (typeof data2 === "string") return data2;
-  if (data2 instanceof ArrayBuffer) return data2;
-  if (ArrayBuffer.isView(data2)) {
-    return data2.buffer.slice(data2.byteOffset, data2.byteOffset + data2.byteLength);
-  }
-  return new Uint8Array().buffer;
 }
 function detectHostIpv4Candidates(interfaces, preferredHostIpv4Candidates = []) {
   const candidates = [];
@@ -102101,8 +102208,8 @@ import { promises as fs3 } from "node:fs";
 import { isAbsolute as isAbsolute6, join as join11, relative as relative3, resolve as resolve5, sep as sep2 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { homedir as homedir5 } from "node:os";
-import { createRequire as createRequire2 } from "node:module";
-var nodeRequire = createRequire2(import.meta.url);
+import { createRequire as createRequire3 } from "node:module";
+var nodeRequire = createRequire3(import.meta.url);
 var FIRST_LINE_CHUNK_BYTES = 4096;
 var MAX_FIRST_LINE_BYTES = 256 * 1024;
 async function readFirstLine(handle) {

@@ -162,6 +162,12 @@ Relay 通过分配的 WSS data endpoint 转发 Base64URL 编码的 Noise ciphert
 
 这套自动降级主要覆盖**连接建立阶段**。已建立连接在 Wi-Fi/移动网络切换、休眠唤醒或 DataChannel 关闭后的无缝迁移仍在完善；当前安全行为是关闭受影响的 Remote connection，再新建 transport 与 Noise channel，而不是在结果未知时把同一个 mutation 静默重发到另一条路径。
 
+### Node WebRTC 后端隔离与 `werift` 回退
+
+- 插件 Host 统一通过受控子进程（`ExternalNativePeerConnection`）隔离运行原生 `@roamhq/wrtc`，探测阶段会验证非 Electron 运行时、Linux `glibcVersionRuntime` 及 `new RTCPeerConnection({ iceServers: [] })` 构造，避免原生二进制异常直接终止 Host 进程；
+- 在非 glibc 的 Linux（如 musl / Alpine）或原生子进程发生异常崩溃时，Host 会自动禁用原生后端并回退到内置纯 JS 的 `werift`；
+- 如需手动禁用原生 WebRTC 并强制使用 `werift`，可设置环境变量 `DSH_REMOTE_WEBRTC_BACKEND=werift`。
+
 ## 6. 防火墙、NAT 与代理
 
 ### 最低网络要求

@@ -6,7 +6,6 @@ import type {
   RtcDataChannel,
   RtcDataChannelInit,
   RtcIceCandidateInit,
-  RtcIceServer,
   RtcPeerConnection,
   RtcPeerConnectionConfiguration,
   RtcPeerConnectionFactory,
@@ -14,7 +13,6 @@ import type {
   RtcStats,
   RtcStatsEntry,
 } from '@dsh-remote/webrtc'
-import { normalizeSdpMLineIndex } from '@dsh-remote/protocol'
 
 interface HelperResponse {
   id: number
@@ -54,28 +52,124 @@ interface PendingRequest {
   reject: (error: Error) => void
 }
 
+export interface RuntimeLibcReport {
+  header?: {
+    glibcVersionRuntime?: string | null
+  }
+}
+
+export interface ExternalNativeCrashEvent {
+  code: number | null
+  signal: NodeJS.Signals | null
+  error?: Error
+}
+
+export interface ExternalNativeRtcOptions {
+  onUnexpectedCrash?: (event: ExternalNativeCrashEvent) => void
+}
+
 let cachedExternalFactory: RtcPeerConnectionFactory | undefined
 let cachedExternalFactoryResolved = false
 let cachedNodeBinary: string | undefined
 let cachedNodeBinaryResolved = false
+let externalNativeDisabled = false
+const crashListeners = new Set<(event: ExternalNativeCrashEvent) => void>()
 
-export async function loadExternalNativeRtcFactory(): Promise<RtcPeerConnectionFactory | undefined> {
-  if (cachedExternalFactory !== undefined) return cachedExternalFactory
+export function isElectronRuntime(): boolean {
+  const versions = process.versions as NodeJS.ProcessVersions & { electron?: string }
+  return typeof versions.electron === 'string' || process.env.ELECTRON_RUN_AS_NODE === '1'
+}
+
+export function isUnsupportedLinuxLibc(
+  platform: NodeJS.Platform = process.platform,
+  report?: RuntimeLibcReport | null,
+): boolean {
+  if (platform !== 'linux') return false
+  const resolvedReport = report === undefined ? readProcessReport() : report
+  const glibc = resolvedReport?.header?.glibcVersionRuntime
+  return typeof glibc !== 'string' || glibc.trim().length === 0
+}
+
+function readProcessReport(): RuntimeLibcReport | null {
+  try {
+    const reportApi = (process as { report?: { getReport?: () => unknown } }).report
+    const report = reportApi?.getReport?.()
+    if (report === undefined || report === null || typeof report !== 'object') return null
+    return report as RuntimeLibcReport
+  } catch {
+    return null
+  }
+}
+
+export function isExternalNativeRtcDisabled(): boolean {
+  return externalNativeDisabled
+}
+
+export function disableExternalNativeRtc(): void {
+  externalNativeDisabled = true
+  cachedExternalFactory = undefined
+  cachedExternalFactoryResolved = true
+  crashListeners.clear()
+}
+
+export function resetExternalNativeRtcCacheForTests(): void {
+  cachedExternalFactory = undefined
+  cachedExternalFactoryResolved = false
+  cachedNodeBinary = undefined
+  cachedNodeBinaryResolved = false
+  externalNativeDisabled = false
+  crashListeners.clear()
+}
+
+export function getExternalNativeRtcStateForTests(): {
+  externalFactoryResolved: boolean
+  hasExternalFactory: boolean
+  nodeBinaryResolved: boolean
+  crashListenerCount: number
+} {
+  return {
+    externalFactoryResolved: cachedExternalFactoryResolved,
+    hasExternalFactory: cachedExternalFactory !== undefined,
+    nodeBinaryResolved: cachedNodeBinaryResolved,
+    crashListenerCount: crashListeners.size,
+  }
+}
+
+export async function loadExternalNativeRtcFactory(
+  options: ExternalNativeRtcOptions = {},
+): Promise<RtcPeerConnectionFactory | undefined> {
+  if (externalNativeDisabled || isUnsupportedLinuxLibc()) return undefined
+  if (cachedExternalFactory !== undefined) {
+    if (options.onUnexpectedCrash !== undefined) crashListeners.add(options.onUnexpectedCrash)
+    return cachedExternalFactory
+  }
   if (cachedExternalFactoryResolved) return undefined
   cachedExternalFactoryResolved = true
   const nodeBinary = resolveExternalNodeBinaryForRtc()
   if (nodeBinary === undefined) return undefined
-  cachedExternalFactory = buildExternalNativeRtcFactory(nodeBinary)
+  cachedExternalFactory = buildExternalNativeRtcFactory(nodeBinary, undefined, {
+    onUnexpectedCrash: event => {
+      const listeners = [...crashListeners]
+      disableExternalNativeRtc()
+      for (const listener of listeners) {
+        try {
+          listener(event)
+        } catch {}
+      }
+    },
+  })
+  if (options.onUnexpectedCrash !== undefined) crashListeners.add(options.onUnexpectedCrash)
   return cachedExternalFactory
 }
 
 export function buildExternalNativeRtcFactory(
   nodeBinary: string,
   requireFrom = resolveNativeRtcRequireFrom(),
+  options: ExternalNativeRtcOptions = {},
 ): RtcPeerConnectionFactory {
   return {
     create(configuration) {
-      return new ExternalNativePeerConnection(nodeBinary, requireFrom, configuration)
+      return new ExternalNativePeerConnection(nodeBinary, requireFrom, configuration, options.onUnexpectedCrash)
     },
   }
 }
@@ -118,6 +212,7 @@ function nodeBinaryCandidates(): string[] {
     if (!candidates.includes(value)) candidates.push(value)
   }
   add(process.env.DSH_REMOTE_NODE)
+  if (!isElectronRuntime()) add(process.execPath)
   addBundledPrimaryRuntimeNode(candidates, process.env.DSH_PRIMARY_RUNTIME)
   addBundledPrimaryRuntimeNode(candidates, process.env.DSH_BUNDLED_PRIMARY_RUNTIME)
   add(process.env.NODE)
@@ -169,19 +264,22 @@ export function isUsableExternalNode(candidate: string, requireFrom: string): bo
       "import { createRequire } from 'node:module';",
       "const require = createRequire(process.env.DSH_REMOTE_RTC_HELPER_REQUIRE_FROM);",
       "if (process.versions.electron) throw new Error('electron-node');",
+      "if (process.platform === 'linux') { const glibc = process.report?.getReport?.()?.header?.glibcVersionRuntime; if (typeof glibc !== 'string' || glibc.trim().length === 0) throw new Error('unsupported-linux-libc'); }",
       "const wrtc = require('@roamhq/wrtc');",
       "const RTCPeerConnection = wrtc.RTCPeerConnection ?? wrtc.default?.RTCPeerConnection;",
       "if (typeof RTCPeerConnection !== 'function') throw new Error('missing-rtc');",
+      "const pc = new RTCPeerConnection({ iceServers: [] });",
+      "try { if (typeof pc?.close === 'function') pc.close(); } catch {}",
       "console.log(`node:${process.versions.node}`);",
     ].join(''),
   ], {
     cwd: dirname(requireFrom),
     env,
     encoding: 'utf8',
-    timeout: 3_000,
+    timeout: 5_000,
     windowsHide: true,
   })
-  return probe.status === 0 && probe.stdout.startsWith('node:')
+  return probe.status === 0 && probe.signal === null && probe.stdout.startsWith('node:')
 }
 
 function isExecutableFile(candidate: string): boolean {
@@ -213,12 +311,17 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
   private nextChannelId = 1
   private stdout = ''
   private closed = false
+  private closeInvoked = false
+  private closeRequestedByCaller = false
+  private failedNotified = false
+  private crashReported = false
   private readonly ready: Promise<void>
 
   constructor(
     private readonly nodeBinary: string,
     private readonly requireFrom: string,
     configuration: RtcPeerConnectionConfiguration,
+    private readonly onUnexpectedCrash?: (event: ExternalNativeCrashEvent) => void,
   ) {
     this.child = spawn(this.nodeBinary, ['--input-type=module', '--eval', HELPER_SOURCE], {
       cwd: dirname(this.requireFrom),
@@ -229,10 +332,12 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
     this.child.stdout.setEncoding('utf8')
     this.child.stdout.on('data', chunk => this.handleStdout(String(chunk)))
     this.child.stderr.on('data', () => undefined)
-    this.child.on('exit', () => this.handleExit())
-    this.child.on('error', error => this.handleExit(error))
-    this.child.stdin.on('error', error => this.handleExit(error))
+    this.child.on('exit', (code, signal) => this.handleExit({ code, signal, reportCrash: true }))
+    this.child.on('error', error => this.handleExit({ error, reportCrash: true }))
+    this.child.stdin.on('error', error => this.handleExit({ error, reportCrash: false }))
     this.ready = this.request('init', { iceServers: configuration.iceServers ?? [], iceTransportPolicy: configuration.iceTransportPolicy }).then(() => undefined)
+    // Prevent Node UnhandledPromiseRejection when the helper exits during init before any RPC caller awaits `this.ready`.
+    void this.ready.catch(() => undefined)
   }
 
   createDataChannel(label: string, options?: RtcDataChannelInit): RtcDataChannel {
@@ -274,9 +379,12 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
   }
 
   close(): void {
-    if (this.closed) return
+    if (this.closeInvoked) return
+    this.closeInvoked = true
+    const alreadyClosed = this.closed
+    if (!alreadyClosed) this.closeRequestedByCaller = true
     this.closed = true
-    this.notify('close', {})
+    if (!alreadyClosed) this.notify('close', {})
     const timer = setTimeout(() => {
       if (this.child.exitCode === null && this.child.signalCode === null) this.child.kill()
     }, 1_000)
@@ -313,7 +421,7 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
     try {
       this.child.stdin.write(`${JSON.stringify(message)}\n`)
     } catch {
-      this.handleExit(new Error('native rtc helper stdin is closed'))
+      this.handleExit({ error: new Error('native rtc helper stdin is closed'), reportCrash: false })
     }
   }
 
@@ -328,7 +436,8 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
       try {
         this.handleMessage(JSON.parse(line) as HelperResponse | HelperEvent)
       } catch {
-        this.handleExit(new Error('native rtc helper sent invalid JSON'))
+        if (this.child.exitCode === null && this.child.signalCode === null) this.child.kill()
+        this.handleExit({ error: new Error('native rtc helper sent invalid JSON'), reportCrash: true })
       }
     }
   }
@@ -386,12 +495,40 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
     return channel
   }
 
-  private handleExit(error?: Error): void {
+  private handleExit(options: {
+    error?: Error
+    code?: number | null
+    signal?: NodeJS.Signals | null
+    reportCrash?: boolean
+  } = {}): void {
+    const { error, code = null, signal = null, reportCrash = false } = options
+    const unexpected = !this.closeRequestedByCaller
     if (!this.closed) this.closed = true
-    const reason = error ?? new Error('native rtc helper exited')
+    const reason = error
+      ?? (signal !== null
+        ? new Error(`native rtc helper crashed with signal ${signal}`)
+        : code !== null && code !== 0
+          ? new Error(`native rtc helper exited with code ${code}`)
+          : new Error('native rtc helper exited'))
     for (const pending of this.pending.values()) pending.reject(reason)
     this.pending.clear()
     for (const channel of this.channels.values()) channel.updateState('closed', 0)
+    if (unexpected && !this.failedNotified) {
+      this.failedNotified = true
+      this.connectionState = 'failed'
+      this.iceConnectionState = 'failed'
+      this.onconnectionstatechange?.()
+      this.oniceconnectionstatechange?.()
+    }
+    if (
+      reportCrash
+      && unexpected
+      && !this.crashReported
+      && (signal !== null || (code !== null && code !== 0) || error !== undefined)
+    ) {
+      this.crashReported = true
+      this.onUnexpectedCrash?.({ code, signal, error })
+    }
   }
 }
 
@@ -446,6 +583,10 @@ const HELPER_SOURCE = String.raw`
 import { createRequire } from 'node:module'
 import { createInterface } from 'node:readline'
 
+if (process.platform === 'linux') {
+  const glibc = process.report?.getReport?.()?.header?.glibcVersionRuntime
+  if (typeof glibc !== 'string' || glibc.trim().length === 0) throw new Error('unsupported-linux-libc')
+}
 const require = createRequire(process.env.DSH_REMOTE_RTC_HELPER_REQUIRE_FROM || (process.cwd() + '/package.json'))
 const wrtc = require('@roamhq/wrtc')
 const RTCPeerConnection = wrtc.RTCPeerConnection ?? wrtc.default?.RTCPeerConnection
