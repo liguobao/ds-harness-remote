@@ -1641,23 +1641,23 @@ Minimum version required to store current data is: ` + bestVersion + `.
         throw new Error(envelope.result?.error?.message ?? "Remote upload requires an updated Host plugin.");
       if (method === "status") {
         let mode = envelope.result.value?.mode;
-        typeof mode == "string" && (lastMode = mode);
+        (mode === "local" || mode === "remote") && (lastMode = mode);
       }
       return envelope.result.value;
     };
     return async (input, init) => {
       let url = new URL(input instanceof Request ? input.url : String(input), baseUrl), target = new URL("api/session/uploadFileBinary", baseUrl);
       if (url.origin !== target.origin || url.pathname !== target.pathname) return original(input, init);
-      let request = new Request(url, input instanceof Request ? new Request(input, init) : init);
-      if (request.method !== "POST") return original(input, init);
-      let signal = AbortSignal.any([request.signal, AbortSignal.timeout(6e4)]), status = await control("status", {}, signal);
+      let source = input instanceof Request ? input : void 0;
+      if ((init?.method ?? source?.method ?? "GET").toUpperCase() !== "POST") return original(input, init);
+      let signal = AbortSignal.any([init?.signal ?? source?.signal ?? new AbortController().signal, AbortSignal.timeout(6e4)]), status = await control("status", {}, signal);
       if (status.mode === "local") return original(input, init);
       if (status.mode !== "remote" || !status.connected) throw new Error("Remote Host is disconnected. Reconnect before uploading a file.");
       if (status.backend !== void 0 && status.backend !== "harness" && status.backend !== "codex") throw new Error("Remote attachment receipts require a Harness or CodeX session.");
       let sessionId = url.searchParams.get("sessionId"), mediaType = url.searchParams.get("mediaType");
       if (!sessionId || mediaType !== null && !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(mediaType))
         throw new Error("A Session and a supported image media type, when provided, are required.");
-      let reader = request.body?.getReader(), abortRead = () => {
+      let reader = (source ? new Request(source, init) : new Request(url, init)).body?.getReader(), abortRead = () => {
         reader?.cancel(signal.reason).catch(() => {
         });
       };
@@ -5233,6 +5233,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   function installStyle(clientModuleId2) {
     let style = document.createElement("style");
     return style.dataset.plugin = clientModuleId2, style.dataset.pluginCss = "dsh-remote", style.textContent = [
+      ".dshRemoteWebFooter{position:fixed;inset-inline:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 4px);z-index:10;display:flex;align-items:center;justify-content:center;gap:3px;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-secondary);pointer-events:none}",
+      ".dshRemoteWebFooter a{color:inherit;text-decoration:none;text-underline-offset:2px;pointer-events:auto;white-space:nowrap}",
+      ".dshRemoteWebFooter a:is(:hover,:focus-visible){color:var(--dsw-alias-brand-primary,LinkText);text-decoration:underline}",
+      ".dshRemoteWebFooter button{appearance:none;display:inline-grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:4px;background:transparent;color:inherit;cursor:pointer;pointer-events:auto}.dshRemoteWebFooter button:hover{background:transparent;color:var(--dsw-alias-label-primary)}.dshRemoteWebFooter button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}",
+      "@media(any-pointer:coarse){.dshRemoteWebFooter button{width:44px;height:44px}.dshRemoteWebFooter button svg{width:14px;height:14px}}",
       ".dshRemoteConnectedPanelHeader{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;margin-bottom:6px}.dshRemoteConnectedPanelHeader .dshRemoteConnectedPanelTitle{margin-bottom:0}",
       ".dshRemoteHostNameLine{display:flex;align-items:center;flex-wrap:wrap;gap:8px}",
       ".dshRemoteServerNotice{font-size:12px;line-height:1.5;white-space:normal;overflow-wrap:anywhere}.dshRemoteServerNotice.isWarning{color:var(--dsw-alias-state-warning-primary,#946200)}.dshRemoteServerNotice.isError{color:var(--dsw-alias-state-error-primary)}.dshRemoteServerNotice.isRestored{color:var(--dsw-alias-state-success-primary)}",
@@ -7919,7 +7924,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           React.createElement("rect", { x: 3, y: 4, width: 18, height: 13, rx: 2 }),
           React.createElement("path", { d: "M8 21h8M12 17v4" })
         );
-        ctx.inject(["inputTriggers"], (inputContext) => {
+        if (ctx.inject(["inputTriggers"], (inputContext) => {
           let hostCache = /* @__PURE__ */ new Map();
           inputContext.effect(() => {
             let inputTriggers = inputContext.inputTriggers, source = {
@@ -7964,7 +7969,56 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               document.removeEventListener("click", stopHostFileOpen, !0), unregister();
             };
           }, "ds-harness-remote: host mention source");
-        }), ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), "ds-harness-remote: dictionaries"), ctx.effect(() => installStyle(clientModuleId), "ds-harness-remote: client styles"), ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), "ds-harness-remote: terminal availability notice");
+        }), ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), "ds-harness-remote: dictionaries"), ctx.effect(() => installStyle(clientModuleId), "ds-harness-remote: client styles"), ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), "ds-harness-remote: terminal availability notice"), isHostcTunnel) {
+          let WebFooter2 = function() {
+            let [dismissed, setDismissed] = React.useState(() => {
+              try {
+                if (document.cookie.split(";").some((value) => value.trim() === dismissedCookie)) return !0;
+              } catch {
+              }
+              try {
+                let stored = window.localStorage.getItem(dismissedKey);
+                return stored === "1" || Number(stored) > Date.now();
+              } catch {
+                return !1;
+              }
+            });
+            if (dismissed) return null;
+            let dismiss = () => {
+              setDismissed(!0);
+              try {
+                document.cookie = `${dismissedCookie}; Domain=4ba.io; Path=/; Max-Age=${dismissalSeconds}; Secure; SameSite=Strict`;
+              } catch {
+              }
+              try {
+                window.localStorage.setItem(dismissedKey, String(Date.now() + dismissalSeconds * 1e3));
+              } catch {
+              }
+            };
+            return renderBodyPortal(portal, React.createElement(
+              "footer",
+              { className: "dshRemoteWebFooter" },
+              React.createElement("a", { ...linkProps, href: "https://github.com/liguobao/ds-harness-remote" }, "ds-harness-remote"),
+              " \xB7 ",
+              React.createElement("a", { ...linkProps, href: "https://dsh.r2049.cn" }, "\u4F1A\u5458\u8BA1\u5212"),
+              React.createElement(
+                "button",
+                { type: "button", onClick: dismiss, "aria-label": t("close") },
+                React.createElement(
+                  "svg",
+                  { width: 10, height: 10, viewBox: "0 0 12 12", "aria-hidden": !0 },
+                  React.createElement("path", { d: "M3 3l6 6m0-6L3 9", fill: "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round" })
+                )
+              )
+            ));
+          };
+          var WebFooter = WebFooter2;
+          let linkProps = { target: "_blank", rel: "noopener noreferrer" }, dismissedKey = "ds-harness-remote.web-footer.dismissed", dismissedCookie = "__Secure-dsh-remote-web-footer-dismissed=1", dismissalSeconds = 4320 * 60;
+          ctx.slots.inject("shell.overlay", () => ctx.slots.register({
+            name: "shell.overlay",
+            id: "ds-harness-remote-web-footer"
+          }, WebFooter2));
+        }
         let nativeTitlebar = document.documentElement.hasAttribute("data-windows-titlebar") || document.documentElement.dataset.platform === "darwin", headerSlot = nativeTitlebar ? "shell.overlay" : "conversation.session.header.utilities";
         ctx.slots.inject(headerSlot, () => ctx.slots.register({
           name: headerSlot,
