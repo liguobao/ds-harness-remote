@@ -13,7 +13,7 @@ const disabledAgentDomains = { codex: { enabled: false }, acp: { enabled: false 
 afterEach(async () => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
-  await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true })))
+  await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })))
 })
 
 describe('Cordis plugin lifecycle', () => {

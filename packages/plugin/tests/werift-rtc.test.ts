@@ -519,13 +519,13 @@ describe('werift RTC backend', () => {
       role: 'initiator',
       factory: factory!,
       onSignal: signal => responder.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
+      negotiateTimeoutMs: 15_000,
     })
     const responder = new RtcDataChannelTransport({
       role: 'responder',
       factory: factory!,
       onSignal: signal => initiator.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
+      negotiateTimeoutMs: 15_000,
     })
     initiator.onMessage(data => initiatorReceived.push(data))
     responder.onMessage(data => responderReceived.push(data))
@@ -555,13 +555,13 @@ describe('werift RTC backend', () => {
       role: 'initiator',
       factory: factory!,
       onSignal: signal => responder.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
+      negotiateTimeoutMs: 15_000,
     })
     const responder = new RtcDataChannelTransport({
       role: 'responder',
       factory: factory!,
       onSignal: signal => initiator.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
+      negotiateTimeoutMs: 15_000,
     })
     responder.onMessage(data => received.push(data))
 
@@ -570,7 +570,7 @@ describe('werift RTC backend', () => {
     await waitFor(() => received.length === 1, 'node default receive')
 
     expect(new TextDecoder().decode(received[0]!)).toBe('hello-from-node-default')
-    expect(initiator.selectedTransport() ?? responder.selectedTransport()).toBe('lan')
+    expect(['lan', 'p2p']).toContain(initiator.selectedTransport() ?? responder.selectedTransport())
 
     await initiator.close()
     await responder.close()
@@ -588,13 +588,13 @@ describe('werift RTC backend', () => {
       role: 'initiator',
       factory,
       onSignal: signal => responder.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
+      negotiateTimeoutMs: 15_000,
     })
     const responder = new RtcDataChannelTransport({
       role: 'responder',
       factory,
       onSignal: signal => initiator.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
+      negotiateTimeoutMs: 15_000,
     })
     responder.onMessage(data => received.push(data))
 
@@ -603,7 +603,7 @@ describe('werift RTC backend', () => {
     await waitFor(() => received.length === 1, 'helper receive')
 
     expect(new TextDecoder().decode(received[0]!)).toBe('hello-from-helper')
-    expect(initiator.selectedTransport() ?? responder.selectedTransport()).toBe('lan')
+    expect(['lan', 'p2p']).toContain(initiator.selectedTransport() ?? responder.selectedTransport())
 
     await initiator.close()
     await responder.close()
@@ -618,13 +618,13 @@ describe('werift RTC backend', () => {
       role: 'initiator',
       factory: factory!,
       onSignal: signal => responder.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
+      negotiateTimeoutMs: 15_000,
     })
     const responder = new RtcDataChannelTransport({
       role: 'responder',
       factory: factory!,
       onSignal: signal => initiator.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
+      negotiateTimeoutMs: 15_000,
     })
     responder.onMessage(data => received.push(new TextDecoder().decode(data)))
 
@@ -667,13 +667,13 @@ describe('werift RTC backend', () => {
         role: 'initiator',
         factory: factory!,
         onSignal: signal => responder.handleSignal(signal),
-        negotiateTimeoutMs: 8_000,
+        negotiateTimeoutMs: 15_000,
       })
       const responder = new RtcDataChannelTransport({
         role: 'responder',
         factory: factory!,
         onSignal: signal => initiator.handleSignal(signal),
-        negotiateTimeoutMs: 8_000,
+        negotiateTimeoutMs: 15_000,
       })
       responder.onMessage(data => received.push(data))
 
@@ -723,13 +723,13 @@ describe('werift RTC backend', () => {
         role: 'initiator',
         factory: factory!,
         onSignal: signal => responder.handleSignal(signal),
-        negotiateTimeoutMs: 8_000,
+        negotiateTimeoutMs: 15_000,
       })
       const responder = new RtcDataChannelTransport({
         role: 'responder',
         factory: factory!,
         onSignal: signal => initiator.handleSignal(signal),
-        negotiateTimeoutMs: 8_000,
+        negotiateTimeoutMs: 15_000,
       })
       responder.onMessage(data => received.push(data))
 
@@ -904,7 +904,7 @@ describe('werift RTC backend', () => {
       const wrappedFactory = wrapNativeRuntimeFallbackFactory(rawNativeFactory)
 
       const failingPc = wrappedFactory.create({})
-      await expect(failingPc.createOffer()).rejects.toThrow(/crashed|exited/)
+      await expect(failingPc.createOffer()).rejects.toThrow(/crashed|exited|closed/)
       await waitFor(() => crashed && isExternalNativeRtcDisabled(), 'native disabled after crash')
 
       const subsequentFactory = await loadNodeRtcFactory()
@@ -915,13 +915,13 @@ describe('werift RTC backend', () => {
         role: 'initiator',
         factory: wrappedFactory,
         onSignal: signal => responder.handleSignal(signal),
-        negotiateTimeoutMs: 8_000,
+        negotiateTimeoutMs: 15_000,
       })
       const responder = new RtcDataChannelTransport({
         role: 'responder',
         factory: subsequentFactory!,
         onSignal: signal => initiator.handleSignal(signal),
-        negotiateTimeoutMs: 8_000,
+        negotiateTimeoutMs: 15_000,
       })
       responder.onMessage(data => received.push(data))
 

@@ -270,3 +270,33 @@ New Bots ask only for a name and optional model; omitted model/avatar settings u
 ### Saving workspace files
 
 The file preview header offers Save to phone. On Android 10 and newer it writes to the system Downloads folder using MediaStore, without directory access permission. Android 8–9 use the system directory picker. Saves are limited to 100 MiB and use a temporary app-cache file, deleted after completion or cancellation; normal preview does not create this download cache. Incomplete MediaStore entries are not published. A short toast confirms successful saves.
+
+## Live task notifications
+
+Android 16 and later can promote an active task notification (running turns,
+pending approvals, and unanswered questions) to a system Live Update; running
+tasks with a start timestamp show a live timer, while waiting states show short
+status text. The notification also supplies Xiaomi Focus and Samsung Now Bar
+presentation data on compatible devices. Tapping the notification opens the
+pending attention inbox or the corresponding conversation. When no active task
+remains, the live surface clears back to the standard ongoing connection
+notification, while pending-input, completion, and failure alerts are posted as
+separate notifications when enabled outside the active conversation.
+
+ColorOS 16 and later (Android 16+, on OPPO, OnePlus, and realme devices)
+surface active tasks in Fluid Cloud / Live Alerts through standard Android 16
+Live Updates; no vendor scene identifier or extra build flag is needed. Enable
+the per-app Live Updates / Fluid Cloud toggle in system settings (for example,
+under *Notifications & status bar* for the app—labeled *Live Alerts* or
+「流体云显示实时活动」 depending on system language and firmware; lock screen
+and banner options are optional). That switch is independent of the standard
+notification permission and may be off by default (such as on sideloaded
+builds). Earlier OS versions without Android 16 Live Updates (including ColorOS
+15 and earlier) remain on the standard ongoing notification path.
+
+For vendor-approved builds, set `DSH_VIVO_ATOMIC_SCENE` (vivo or iQOO) or
+`DSH_HUAWEI_LIVE_EVENT` (Huawei Android APK) to the identifier approved for this
+app's remote task notifications before running Expo prebuild. Each option enables
+local create, update and end notifications for that vendor. Builds without a scene
+identifier use the Android notification path. Display depends on the device software,
+app eligibility and the user's notification settings.

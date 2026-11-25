@@ -89604,7 +89604,10 @@ var ExternalNativePeerConnection = class {
     this.child.stderr.on("data", () => void 0);
     this.child.on("exit", (code, signal) => this.handleExit({ code, signal, reportCrash: true }));
     this.child.on("error", (error62) => this.handleExit({ error: error62, reportCrash: true }));
-    this.child.stdin.on("error", (error62) => this.handleExit({ error: error62, reportCrash: false }));
+    this.child.stdin.on("error", (error62) => this.handleExit({
+      error: new Error(`native rtc helper stdin is closed: ${error62.message}`),
+      reportCrash: false
+    }));
     this.ready = this.request("init", { iceServers: configuration.iceServers ?? [], iceTransportPolicy: configuration.iceTransportPolicy }).then(() => void 0);
     void this.ready.catch(() => void 0);
   }
@@ -90015,7 +90018,20 @@ async function handle(command) {
 
 const rl = createInterface({ input: process.stdin })
 rl.on('line', line => {
-  chain = chain.then(() => handle(JSON.parse(line))).catch(error => {
+  let command
+  try {
+    command = JSON.parse(line)
+  } catch (error) {
+    send({ id: -1, ok: false, error: String(error?.message ?? error) })
+    return
+  }
+  if (command?.method === 'getStats' && pc !== undefined) {
+    void handle(command).catch(error => {
+      send({ id: -1, ok: false, error: String(error?.message ?? error) })
+    })
+    return
+  }
+  chain = chain.then(() => handle(command)).catch(error => {
     send({ id: -1, ok: false, error: String(error?.message ?? error) })
   })
 })
@@ -92104,6 +92120,7 @@ var IdentityStore = class {
       this.identity = void 0;
       this.peers.clear();
       await removeIdentityRecords(this.directory);
+      await removeStaleTemporaries(this.directory);
       const identity3 = await this.loadOrCreateLocked(deviceName);
       if (options.clearPairingPolicy) await rm3(join5(this.directory, "pairing-host-only.json"), { force: true });
       return identity3;
@@ -92251,14 +92268,14 @@ async function resetDefaultIdentityRoles(roles, serverUrl, deviceName, options =
     if (serverUrl === void 0) {
       if (!roles.includes("host")) return;
       const identities = createStore({ directory: root2, env: options.env, homeDirectory: options.homeDirectory, role: "host" });
-      await identities.reset(deviceName);
+      await identities.reset(deviceName, { clearPairingPolicy: true });
       await new ServerCredentialStore(root2).clear();
       return;
     }
     for (const role2 of roles) {
       const directory = serverStorageDirectory(root2, serverUrl, role2);
       const identities = createStore({ directory, env: options.env, homeDirectory: options.homeDirectory, role: role2 });
-      await identities.reset(deviceName);
+      await identities.reset(deviceName, { clearPairingPolicy: true });
       await new ServerCredentialStore(directory).clear();
     }
   };
@@ -92767,13 +92784,8 @@ async function ensureDirectory(directory) {
   await chmod2(directory, 448);
 }
 async function removeIdentityRecords(directory) {
-  let entries;
-  try {
-    entries = await readdir2(directory);
-  } catch {
-    return;
-  }
-  await Promise.all(entries.filter((name2) => isOwnedIdentityRecord(name2)).map((name2) => unlink(join5(directory, name2)).catch(() => void 0)));
+  const entries = await readdir2(directory);
+  await Promise.all(entries.filter((name2) => isOwnedIdentityRecord(name2)).map((name2) => rm3(join5(directory, name2), { force: true })));
 }
 function isTakeoverLockArtifact(name2) {
   return /^device\.lock\.takeover-[0-9a-f]{16}$/.test(name2);
@@ -108386,12 +108398,17 @@ var SessionTransferPeer = class {
         inheritedEventCount,
         meta: { createdAt: source.createdAt, cwd: cwd2, isSeeded: inheritedEventCount > 0 }
       }).header;
-      if (header.version !== source.version) throw new Error();
+      if (header.id !== sessionId || header.version !== source.version) throw new Error();
     } catch {
       return fail6("SESSION_TRANSFER_INVALID_HISTORY", "Harness rejected the imported history.");
     }
+    let handle;
     try {
-      const handle = await persistence.create(header, { inheritedEventCount });
+      handle = await persistence.create(header, { inheritedEventCount });
+    } catch {
+      return fail6("SESSION_TRANSFER_WRITE_FAILED", "The target could not create the session.");
+    }
+    try {
       try {
         await handle.append(events);
         await handle.flush();
@@ -108399,7 +108416,7 @@ var SessionTransferPeer = class {
         await handle.close();
       }
     } catch {
-      return fail6("SESSION_TRANSFER_WRITE_FAILED", "The target could not persist the session.");
+      throw new RpcError("SESSION_TRANSFER_WRITE_FAILED", "The target could not confirm the session write.", { sessionId });
     }
     try {
       const workspace2 = this.workspace(workspaceId);

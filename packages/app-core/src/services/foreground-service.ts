@@ -4,11 +4,13 @@ interface ForegroundServiceModule {
   clearAttentionAlerts?(hostId: string): Promise<void> | void
   start(): Promise<void>
   stop(): Promise<void>
-  setStatus(status: string): Promise<void>
+  setStatus(status: string, hostName: string, hostId: string): Promise<void>
+  setWorkspace(hostId: string, label: string): Promise<void>
   waitUntilStopped(lifetimeId: string): Promise<void>
   isIgnoringBatteryOptimizations?(): Promise<boolean>
   requestIgnoreBatteryOptimizations?(): Promise<boolean>
   updateLiveTask?(hostId: string, sessionId: string, badge: string, title: string, statusText: string, isWaitingInput: boolean, updatedAtMs: number, summary: string): Promise<void>
+  updateLiveTaskV3?(hostId: string, url: string, badge: string, title: string, status: string, waiting: boolean, updatedAt: number, summary: string, extra: number, phase: string, startedAt: number, count: string): Promise<void>
   updateLiveTaskV2?(
     hostId: string,
     deepLinkUrl: string,
@@ -94,10 +96,14 @@ export const foregroundService = {
     if (rn?.Platform.OS !== 'android') return
     await nativeModule(rn).stop()
   },
-  async setStatus(status: 'connecting' | 'connected' | 'reconnecting'): Promise<void> {
+  async setStatus(status: 'connecting' | 'connected' | 'reconnecting', hostName = '', hostId = ''): Promise<void> {
     const rn = reactNative()
     if (rn?.Platform.OS !== 'android') return
-    await nativeModule(rn).setStatus(status)
+    await nativeModule(rn).setStatus(status, hostName, hostId)
+  },
+  async setWorkspace(hostId: string, label: string): Promise<void> {
+    const rn = reactNative()
+    if (rn?.Platform.OS === 'android') await nativeModule(rn).setWorkspace(hostId, label)
   },
   async waitUntilStopped(lifetimeId: string): Promise<void> {
     const rn = reactNative()
@@ -151,39 +157,41 @@ export const foregroundService = {
     updatedAtMs: number,
     summary: string,
     extraCount: number,
+    details?: { phase: string; startedAtMs: number; countText: string },
   ): Promise<void> {
     const rn = reactNative()
     if (rn?.Platform.OS !== 'android') return
-    try {
-      const native = rn.NativeModules.DshRemoteForegroundService as ForegroundServiceModule | undefined
-      if (native === undefined) return
-      if (typeof native.updateLiveTaskV2 === 'function') {
-        await native.updateLiveTaskV2(
-          hostId,
-          deepLinkUrl,
-          badge,
-          title,
-          statusText,
-          isWaitingInput,
-          updatedAtMs,
-          summary,
-          Math.max(0, Math.floor(extraCount)),
-        )
-        return
-      }
-      await native.updateLiveTask?.(
+    const native = rn.NativeModules.DshRemoteForegroundService as ForegroundServiceModule | undefined
+    if (native === undefined) return
+    if (details && typeof native.updateLiveTaskV3 === 'function') {
+      await native.updateLiveTaskV3(hostId, deepLinkUrl, badge, title, statusText, isWaitingInput,
+        updatedAtMs, summary, extraCount, details.phase, details.startedAtMs, details.countText)
+      return
+    }
+    if (typeof native.updateLiveTaskV2 === 'function') {
+      await native.updateLiveTaskV2(
         hostId,
-        legacySessionIdFromDeepLink(deepLinkUrl),
+        deepLinkUrl,
         badge,
         title,
         statusText,
         isWaitingInput,
         updatedAtMs,
         summary,
+        Math.max(0, Math.floor(extraCount)),
       )
-    } catch {
-      // Best-effort live task update.
+      return
     }
+    await native.updateLiveTask?.(
+      hostId,
+      legacySessionIdFromDeepLink(deepLinkUrl),
+      badge,
+      title,
+      statusText,
+      isWaitingInput,
+      updatedAtMs,
+      summary,
+    )
   },
   async clearLiveTask(): Promise<void> {
     const rn = reactNative()

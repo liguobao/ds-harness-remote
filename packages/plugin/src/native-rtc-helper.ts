@@ -334,7 +334,10 @@ class ExternalNativePeerConnection implements RtcPeerConnection {
     this.child.stderr.on('data', () => undefined)
     this.child.on('exit', (code, signal) => this.handleExit({ code, signal, reportCrash: true }))
     this.child.on('error', error => this.handleExit({ error, reportCrash: true }))
-    this.child.stdin.on('error', error => this.handleExit({ error, reportCrash: false }))
+    this.child.stdin.on('error', error => this.handleExit({
+      error: new Error(`native rtc helper stdin is closed: ${error.message}`),
+      reportCrash: false,
+    }))
     this.ready = this.request('init', { iceServers: configuration.iceServers ?? [], iceTransportPolicy: configuration.iceTransportPolicy }).then(() => undefined)
     // Prevent Node UnhandledPromiseRejection when the helper exits during init before any RPC caller awaits `this.ready`.
     void this.ready.catch(() => undefined)
@@ -767,7 +770,20 @@ async function handle(command) {
 
 const rl = createInterface({ input: process.stdin })
 rl.on('line', line => {
-  chain = chain.then(() => handle(JSON.parse(line))).catch(error => {
+  let command
+  try {
+    command = JSON.parse(line)
+  } catch (error) {
+    send({ id: -1, ok: false, error: String(error?.message ?? error) })
+    return
+  }
+  if (command?.method === 'getStats' && pc !== undefined) {
+    void handle(command).catch(error => {
+      send({ id: -1, ok: false, error: String(error?.message ?? error) })
+    })
+    return
+  }
+  chain = chain.then(() => handle(command)).catch(error => {
     send({ id: -1, ok: false, error: String(error?.message ?? error) })
   })
 })
