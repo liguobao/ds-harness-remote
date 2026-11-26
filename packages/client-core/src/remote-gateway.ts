@@ -44,6 +44,7 @@ const REMOTE_FILE_VIEWER_MIN_VERSION = [0, 3, 17] as const
 const TRANSFER_CLOSE_TIMEOUT_MS = 5_000
 const DEFAULT_TRANSFER_TIMEOUT_MS = 60_000
 const DEFAULT_TRANSFER_CHUNK_TIMEOUT_MS = 30_000
+const SESSION_LIST_TIMEOUT_MS = 60_000
 const SPEECH_TRANSCRIBE_TIMEOUT_MS = 3 * 60_000
 
 /** Gateway call options; `maxResponseBytes` caps what a transferred response may allocate locally. */
@@ -250,22 +251,27 @@ export class RemoteTypertGateway {
     signal?: AbortSignal,
     options?: RemoteGatewayOptions,
   ): Promise<RemoteGatewayResult<T>> {
-    const defaultCommitTimeoutMs = endpoint === 'speech/transcribe' ? SPEECH_TRANSCRIBE_TIMEOUT_MS : undefined
-    const directOptions = defaultCommitTimeoutMs !== undefined && options?.timeoutMs === undefined
-      ? { ...options, timeoutMs: defaultCommitTimeoutMs }
+    const defaultDirectTimeoutMs = endpoint === 'speech/transcribe'
+      ? SPEECH_TRANSCRIBE_TIMEOUT_MS
+      : endpoint === 'session/list'
+        ? SESSION_LIST_TIMEOUT_MS
+        : undefined
+    const defaultTransferCommitTimeoutMs = endpoint === 'speech/transcribe' ? SPEECH_TRANSCRIBE_TIMEOUT_MS : undefined
+    const directOptions = defaultDirectTimeoutMs !== undefined && options?.timeoutMs === undefined
+      ? { ...options, timeoutMs: defaultDirectTimeoutMs }
       : options
     const request = { endpoint, payload }
     const encoded = new TextEncoder().encode(JSON.stringify(request))
     let response: unknown
     const activeSignal = signal ?? new AbortController().signal
     if (encoded.byteLength > DIRECT_REMOTE_CALL_BYTES) {
-      response = await this.callTransferred(encoded, activeSignal, options, defaultCommitTimeoutMs)
+      response = await this.callTransferred(encoded, activeSignal, options, defaultTransferCommitTimeoutMs)
     } else {
       try {
         response = await this.client.rpc<unknown>('harness.remote.call', request, activeSignal, directOptions)
       } catch (error) {
         if (!hasErrorCode(error, 'RESPONSE_TOO_LARGE') || !canReplayOversizedResponse(endpoint)) throw error
-        response = await this.callTransferred(encoded, activeSignal, options, defaultCommitTimeoutMs)
+        response = await this.callTransferred(encoded, activeSignal, options, defaultTransferCommitTimeoutMs)
       }
     }
     const result = parseRpcResult<T>(response)

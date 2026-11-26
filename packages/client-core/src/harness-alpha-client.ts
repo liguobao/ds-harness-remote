@@ -350,6 +350,8 @@ export class HarnessAlphaClient {
   private control?: StreamHandle
   private sessionFollow?: SessionFollowHandle
   private followGeneration = 0
+  private sessionListEpoch = 0
+  private pendingSessionList?: { epoch: number; promise: Promise<HarnessRemoteSession[]> }
   private eventClientId?: string
   private eventHostHome?: string
   private hasLoadedSessionList = false
@@ -378,6 +380,7 @@ export class HarnessAlphaClient {
   }
 
   async close(notifyRemote = true): Promise<void> {
+    this.invalidateSessionListInFlight()
     ++this.followGeneration
     this.questions.close(notifyRemote)
     const follow = this.sessionFollow
@@ -397,15 +400,43 @@ export class HarnessAlphaClient {
     this.eventClientId = undefined
   }
 
+  private invalidateSessionListInFlight(): void {
+    this.sessionListEpoch += 1
+    this.pendingSessionList = undefined
+  }
+
   async sessionList(): Promise<HarnessRemoteSession[]> {
-    const result = await this.callValue<{ items: HarnessRemoteSession[] }>('session/list', { _request: {} })
-    const items = Array.isArray(result.items) ? result.items.map(item => normalizeSession(item)).filter((item): item is HarnessRemoteSession => item !== undefined) : []
-    this.hasLoadedSessionList = true
-    for (const item of items) this.sessionsCache.set(item.sessionId, item)
-    return items
+    const existing = this.pendingSessionList
+    if (existing !== undefined) {
+      return [...await existing.promise]
+    }
+    const epoch = this.sessionListEpoch
+    const entry: { epoch: number; promise: Promise<HarnessRemoteSession[]> } = {
+      epoch,
+      promise: Promise.resolve([]),
+    }
+    entry.promise = (async () => {
+      const result = await this.callValue<{ items: HarnessRemoteSession[] }>('session/list', { _request: {} })
+      const items = Array.isArray(result.items)
+        ? result.items.map(item => normalizeSession(item)).filter((item): item is HarnessRemoteSession => item !== undefined)
+        : []
+      if (this.sessionListEpoch === epoch) {
+        this.hasLoadedSessionList = true
+        for (const item of items) this.sessionsCache.set(item.sessionId, item)
+      }
+      return items
+    })().finally(() => {
+      if (this.pendingSessionList === entry) {
+        this.pendingSessionList = undefined
+      }
+    })
+    void entry.promise.catch(() => undefined)
+    this.pendingSessionList = entry
+    return [...await entry.promise]
   }
 
   async sessionCreate(workspaceId?: string, cwd?: string): Promise<{ sessionId: string }> {
+    this.invalidateSessionListInFlight()
     const result = await this.callValue<{ sessionId: string }>('session/create', {
       request: workspaceId !== undefined
         ? { workspaceId }
@@ -437,6 +468,7 @@ export class HarnessAlphaClient {
 
   async sessionFork(sessionId: string, atSeq?: number): Promise<{ sessionId: string }> {
     if (atSeq !== undefined && (!Number.isSafeInteger(atSeq) || atSeq < 0)) throw new RemoteGatewayError('INVALID_MESSAGE', 'Invalid fork boundary.')
+    this.invalidateSessionListInFlight()
     const request = atSeq === undefined ? { sessionId } : { sessionId, atSeq }
     const result = await this.callValue<{ sessionId: string }>('session/fork', { request })
     if (typeof result?.sessionId !== 'string' || result.sessionId.length === 0) throw new RemoteGatewayError('INVALID_MESSAGE', 'Invalid fork result.')
@@ -467,6 +499,7 @@ export class HarnessAlphaClient {
   }
 
   async sessionSelectModel(sessionId: string, selection: HarnessModelSelection): Promise<HarnessModelSelection> {
+    this.invalidateSessionListInFlight()
     const result = await this.callValue<{ selected: HarnessModelSelection }>('session/selectModel', {
       request: {
         sessionId,
@@ -483,6 +516,7 @@ export class HarnessAlphaClient {
   }
 
   async sessionExecuteCommand(sessionId: string, line: string): Promise<{ kind: 'success' | 'error'; text?: string }> {
+    this.invalidateSessionListInFlight()
     // `/compact` inside the official UI is a blocking command by design, but the
     // underlying summarization can outlive any single RPC deadline. When the
     // Host advertises the async contract, run it as a tracked Host operation so
@@ -520,6 +554,7 @@ export class HarnessAlphaClient {
     sessionId: string,
     options: { requestId?: string; budgetMs?: number; signal?: AbortSignal } = {},
   ): Promise<RemoteCompactionSubmitResult> {
+    this.invalidateSessionListInFlight()
     return await this.gateway.submitCompaction({
       sessionId,
       requestId: options.requestId ?? createRemoteId(),
@@ -540,6 +575,7 @@ export class HarnessAlphaClient {
     operationId: string,
     signal?: AbortSignal,
   ): Promise<RemoteCompactionStatusResult> {
+    this.invalidateSessionListInFlight()
     return await this.gateway.cancelCompaction({ sessionId, operationId }, signal)
   }
 
@@ -652,6 +688,7 @@ export class HarnessAlphaClient {
     if (persistence === undefined) return undefined
     const record = await safeLoad(persistence.store, persistence.scope, sessionId)
     if (record?.operationId === undefined) return undefined
+    this.invalidateSessionListInFlight()
     const status = await this.gateway.cancelCompaction({ sessionId, operationId: record.operationId })
     await safeSave(persistence.store, persistence.scope, {
       ...record,
@@ -696,6 +733,7 @@ export class HarnessAlphaClient {
     requestId: string,
     options: RemoteCompactionRunOptions,
   ): Promise<RemoteCompactionSubmitResult> {
+    this.invalidateSessionListInFlight()
     let failures = 0
     for (;;) {
       try {
@@ -775,6 +813,7 @@ export class HarnessAlphaClient {
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(agentPreset)) {
       throw new RemoteGatewayError('INVALID_MESSAGE', 'Harness returned an invalid agent preset.')
     }
+    this.invalidateSessionListInFlight()
     const committed = await this.callValue<unknown>('agentPresets/select', { agentId: sessionId, agentPreset })
     return typeof committed === 'string' && committed.length > 0 ? committed : agentPreset
   }
@@ -926,6 +965,7 @@ export class HarnessAlphaClient {
     files: { receiptId: string }[] = [],
     mode: 'queue' | 'steer' = 'queue',
   ): Promise<void> {
+    this.invalidateSessionListInFlight()
     const timeZone = clientTimeZone()
     const content = [
       ...files.map(file => ({ type: 'file' as const, receiptId: file.receiptId })),
@@ -949,6 +989,7 @@ export class HarnessAlphaClient {
   }
 
   async sessionCancel(sessionId: string): Promise<void> {
+    this.invalidateSessionListInFlight()
     const result = await this.callValue<{ accepted: true }>('session/cancel', { request: { sessionId } })
     if (result.accepted !== true) throw new RemoteGatewayError('INVALID_MESSAGE', 'The Host did not accept the stop request.')
   }
@@ -1014,6 +1055,7 @@ export class HarnessAlphaClient {
   }
 
   async workspaceCreate(path: string): Promise<{ workspace: HarnessWorkspaceView; created: boolean }> {
+    this.invalidateSessionListInFlight()
     const result = await this.callValue<{ workspace: HarnessWorkspaceView; created: boolean }>('workspace/create', { request: { path } })
     if (typeof result.workspace?.workspaceId !== 'string') {
       throw new RemoteGatewayError('INVALID_MESSAGE', 'The Host returned an invalid workspace.')
@@ -1022,6 +1064,7 @@ export class HarnessAlphaClient {
   }
 
   async workspaceRename(workspaceId: string, title: string): Promise<HarnessWorkspaceView> {
+    this.invalidateSessionListInFlight()
     const result = await this.callValue<{ workspace: HarnessWorkspaceView }>('workspace/rename', { request: { workspaceId, title } })
     if (typeof result.workspace?.workspaceId !== 'string') {
       throw new RemoteGatewayError('INVALID_MESSAGE', 'The Host returned an invalid workspace.')
@@ -1030,10 +1073,12 @@ export class HarnessAlphaClient {
   }
 
   async workspaceDelete(workspaceId: string): Promise<void> {
+    this.invalidateSessionListInFlight()
     await this.callValue('workspace/delete', { request: { workspaceId } })
   }
 
   async workspaceArchiveSession(sessionId: string, options?: { stopActivity?: boolean }): Promise<string[]> {
+    this.invalidateSessionListInFlight()
     const request: { sessionId: string; stopActivity?: boolean } = {
       sessionId,
       stopActivity: options?.stopActivity ?? true,
@@ -1043,21 +1088,25 @@ export class HarnessAlphaClient {
   }
 
   async workspaceUnarchiveSession(sessionId: string): Promise<string[]> {
+    this.invalidateSessionListInFlight()
     const result = await this.callValue<{ archivedSessionIds: string[] }>('workspace/unarchiveSession', { request: { sessionId } })
     return Array.isArray(result.archivedSessionIds) ? result.archivedSessionIds : []
   }
 
   async workspacePinSession(sessionId: string): Promise<string[]> {
+    this.invalidateSessionListInFlight()
     const result = await this.callValue<{ pinnedSessionIds: string[] }>('workspace/pinSession', { request: { sessionId } })
     return Array.isArray(result.pinnedSessionIds) ? result.pinnedSessionIds : []
   }
 
   async workspaceUnpinSession(sessionId: string): Promise<string[]> {
+    this.invalidateSessionListInFlight()
     const result = await this.callValue<{ pinnedSessionIds: string[] }>('workspace/unpinSession', { request: { sessionId } })
     return Array.isArray(result.pinnedSessionIds) ? result.pinnedSessionIds : []
   }
 
   async sessionRename(sessionId: string, title: string): Promise<{ title: string; seq: number }> {
+    this.invalidateSessionListInFlight()
     return this.callValue<{ title: string; seq: number }>('session/rename', { request: { sessionId, title } })
   }
 

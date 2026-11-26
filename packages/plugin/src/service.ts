@@ -38,6 +38,7 @@ import { HostServerConnection } from './server-connection.js'
 import { ServerCredentialStore } from './server-credentials.js'
 import type { MessageFileAttachment } from './message-file-attachment.js'
 import { dispatchCommandForHost, HarnessRemoteBridge, type ScheduleCreateService } from './harness-remote-bridge.js'
+import { HostSessionListCache } from './session-list-cache.js'
 import { readCompactionConfirmation, RemoteCompactionOperations } from './remote-compaction-operations.js'
 import type { PluginRouteDispatcher } from './plugin-route-bridge.js'
 import { PluginRouteBridge } from './plugin-route-bridge.js'
@@ -94,6 +95,7 @@ export class HostPluginRuntime {
   private closed = false
   private readonly detachedApprovalBudget = new DetachedApprovalBudget()
   private readonly attention: HostAttentionTracker
+  private readonly sessionListCache?: HostSessionListCache
   private readonly codex: CodexRemoteDomain
   private readonly acp: AcpRemoteGateway
   private readonly codexWorkspaceState = new CodexWorkspaceState(key => TerminalPolicy.releaseOwner(this.terminalOwners, key))
@@ -126,9 +128,11 @@ export class HostPluginRuntime {
   ) {
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
+    this.sessionListCache = localGateway?.supportsCarrier === true ? new HostSessionListCache(localGateway) : undefined
     this.attention = new HostAttentionTracker({
       localGateway,
       onDigest: digest => this.serverConnection?.publishAttentionDigest(digest),
+      onHarnessSessionCatalogChanged: () => this.sessionListCache?.invalidate(),
       logger,
     })
     this.codex = new CodexRemoteDomain(
@@ -159,6 +163,7 @@ export class HostPluginRuntime {
     this.compactionOperations = new RemoteCompactionOperations(async (sessionId, signal) => {
       const gateway = this.localGateway?.createPeer?.() ?? this.localGateway
       if (gateway === undefined) throw new RpcError('HARNESS_UNAVAILABLE', 'The Host Harness gateway is unavailable.')
+      this.sessionListCache?.invalidate()
       try {
         return await dispatchCommandForHost(
           gateway,
@@ -167,6 +172,7 @@ export class HostPluginRuntime {
           this.harnessVersion,
         )
       } finally {
+        this.sessionListCache?.invalidate()
         await gateway.dispose?.()
       }
     }, {
@@ -180,7 +186,9 @@ export class HostPluginRuntime {
           const result = await gateway.dispatch('session/events', {
             args: { request: { address: { kind: 'session', sessionId }, maxMessages: 128 } },
           }, AbortSignal.timeout(5_000))
-          return readCompactionConfirmation(result, acceptedAt, commandId)
+          const confirmation = readCompactionConfirmation(result, acceptedAt, commandId)
+          if (confirmation.kind === 'finished') this.sessionListCache?.invalidate()
+          return confirmation
         } catch {
           return { kind: 'unknown' }
         } finally {
@@ -188,7 +196,10 @@ export class HostPluginRuntime {
         }
       },
     })
-    const sessionTransfer = transferServices && new SessionTransferHost(transferServices)
+    const sessionTransfer = transferServices && new SessionTransferHost(transferServices, () => this.sessionListCache?.invalidate())
+    const lookupHarnessSessionRoot = this.sessionListCache === undefined
+      ? undefined
+      : (sessionId: string, signal: AbortSignal) => this.sessionListCache!.resolveWorkspaceRoot(sessionId, signal)
     this.connections = new ConnectionController(this.identities, (context, send) => {
       const peerGateway = this.localGateway?.createPeer?.() ?? this.localGateway
       const uploadDispatcher = this.pluginRoutes?.(peerGateway?.peer)
@@ -211,11 +222,13 @@ export class HostPluginRuntime {
               () => harnessSessionGeneration(this.harnessVersion) === 'v3',
               threadId => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
               sessionId => this.acp.resolveUploadWorkspace(context.connectionId, sessionId),
+              lookupHarnessSessionRoot,
             ),
             this.schedule,
             uploadBridge === undefined ? undefined : body => uploadBridge.call({ route: 'api/session/uploadFileBinary', body }, true),
             attachmentHostPath,
             this.attention.createHarnessBridgeObserver(),
+            this.sessionListCache,
           )
         : undefined
       const fileViewer = new RemoteFileViewerBridge(
@@ -244,6 +257,7 @@ export class HostPluginRuntime {
           () => harnessSessionGeneration(this.harnessVersion) === 'v3',
           threadId => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
           sessionId => this.acp.resolveUploadWorkspace(context.connectionId, sessionId),
+          lookupHarnessSessionRoot,
         ), undefined, context.transportMode, Date.now, this.uploadBudget)
       const workspaceGit = new WorkspaceGitHost(resolveSessionWorkspaceRoot(
         peerGateway,
@@ -251,6 +265,7 @@ export class HostPluginRuntime {
         threadId => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
         sessionId => this.acp.resolveUploadWorkspace(context.connectionId, sessionId),
         () => workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'authority-unavailable'),
+        lookupHarnessSessionRoot,
       ))
       const lanUpload = context.peerIdentityKey && context.transportMode ? new LanUploadHost(workspaceUpload, {
         connectionId: context.connectionId, peerIdentityKey: context.peerIdentityKey,
@@ -617,6 +632,7 @@ export class HostPluginRuntime {
     await this.serverConnection?.stop()
     this.compactionOperations.closeAll()
     await this.connections.close()
+    await this.sessionListCache?.close()
     this.serverApi?.close()
     await this.localCodexPeer?.closeAll()
     this.localCodexPeer = undefined

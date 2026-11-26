@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, open, readFile, realpath, rename, rm, stat, symlink, wr
 import { tmpdir } from 'node:os'
 import { join, parse } from 'node:path'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
+import { HostSessionListCache } from '../src/session-list-cache.js'
 import { CodexWorkspaceBridge, type RemoteTerminalProcess, type RemoteTerminalSpawner } from '../src/codex-workspace-bridge.js'
 import { TerminalPolicy } from '../src/terminal-policy.js'
 import { RpcError } from '../src/rpc-router.js'
@@ -2390,5 +2391,129 @@ describe('HarnessRemoteBridge dsBot/* allowlist', () => {
     ])
 
     await bridge.closeAll()
+  })
+})
+
+describe('HarnessRemoteBridge HostSessionListCache integration', () => {
+  it('caches and coalesces default session/list, bypasses parameterized requests, invalidates on mutations and $events, reuses cache in idle $events fallback, and logs redacted metrics', async () => {
+    const info = vi.fn()
+    const debug = vi.fn()
+    const warn = vi.fn()
+    const logger = { debug, info, warn, error: vi.fn() } as never
+
+    let listCalls = 0
+    const dispatch = vi.fn(async (endpoint: string, _payload: unknown) => {
+      if (endpoint === 'session/list') {
+        listCalls += 1
+        return {
+          ok: true as const,
+          value: {
+            items: [{
+              sessionId: 'secret-session-id',
+              cwd: '/private/user/secret-workspace',
+              title: 'Secret Session Title',
+              prompt: 'Secret prompt content',
+              updatedAt: listCalls,
+            }],
+          },
+        }
+      }
+      return { ok: true as const, value: { ok: true } }
+    })
+
+    let pushEvent!: (frame: unknown) => void
+    const open = vi.fn(async () => (async function* () {
+      yield { type: 'ready', clientId: 'c1', host: { home: '/tmp' } }
+      while (true) {
+        const next = await new Promise<unknown>(resolve => { pushEvent = resolve })
+        if (next === null) return
+        yield next
+      }
+    })())
+
+    const rootGateway = gateway({ dispatch, open })
+    const cache = new HostSessionListCache(rootGateway)
+    const bridge = new HarnessRemoteBridge(
+      rootGateway,
+      vi.fn(async () => undefined),
+      logger,
+      '0.2.2',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      cache,
+    )
+
+    try {
+      // First default session/list -> miss + info log without sensitive values
+      await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+      expect(listCalls).toBe(1)
+      expect(info).toHaveBeenCalledWith('harness session/list completed', expect.objectContaining({
+        cache: 'miss',
+        scannedCount: 1,
+        returnedCount: 1,
+        ok: true,
+        durationMs: expect.any(Number),
+        scanDurationMs: expect.any(Number),
+      }))
+      const serializedLogs = JSON.stringify([...info.mock.calls, ...debug.mock.calls])
+      expect(serializedLogs).not.toMatch(/Secret Session Title|secret-workspace|secret-session-id|Secret prompt/)
+
+      // Second default session/list -> hit + debug log (no duplicate info log)
+      info.mockClear()
+      await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+      expect(listCalls).toBe(1)
+      expect(info).not.toHaveBeenCalled()
+      expect(debug).toHaveBeenCalledWith('harness session/list completed', expect.objectContaining({
+        cache: 'hit',
+        scannedCount: 1,
+        returnedCount: 1,
+        ok: true,
+      }))
+
+      // Read-only dsBot/call must NOT invalidate the session/list cache
+      await bridge.call({ endpoint: 'dsBot/call', payload: { args: { endpoint: 'state' } } })
+      await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+      expect(listCalls).toBe(1)
+
+      // Parameterized session/list bypasses cache
+      await bridge.call({ endpoint: 'session/list', payload: { args: { projectId: 'proj-1' } } })
+      expect(listCalls).toBe(2)
+
+      // Mutation endpoints invalidate cache
+      await bridge.call({ endpoint: 'session/rename', payload: { args: { request: { sessionId: 'secret-session-id', title: 'New' } } } })
+      await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+      expect(listCalls).toBe(3)
+
+      // $events stream invalidation: api-session/activity and api-session/status keep cache, api-session/updated invalidates
+      await bridge.openStream({ streamId: 'events-cache', endpoint: '$events', payload: { args: {} } })
+      await vi.waitFor(() => expect(pushEvent).toBeTypeOf('function'))
+      pushEvent({ type: 'emit', event: 'api-session/activity', args: ['secret-session-id', 100] })
+      pushEvent({ type: 'emit', event: 'api-session/status', args: ['secret-session-id', 'running'] })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+      expect(listCalls).toBe(3)
+
+      pushEvent({ type: 'emit', event: 'api-session/updated', args: [{ sessionId: 'secret-session-id' }] })
+      await vi.waitFor(async () => {
+        await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+        expect(listCalls).toBe(4)
+      })
+      pushEvent(null)
+
+      // Idle $events fallback reuses cache without extra disk scan
+      const missing = Object.assign(new Error('unavailable'), { code: 'gateway/service-unavailable' })
+      open.mockImplementationOnce(async () => (async function* () { throw missing })())
+      await bridge.openStream({ streamId: 'events-idle', endpoint: '$events', payload: { args: {} } })
+      await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(2))
+      expect(listCalls).toBe(4)
+    } finally {
+      await bridge.closeAll()
+      await cache.close()
+    }
   })
 })

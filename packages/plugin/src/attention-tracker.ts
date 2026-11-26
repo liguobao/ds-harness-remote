@@ -35,6 +35,17 @@ const TERMINAL_OBSERVER_ERROR_CODES = new Set([
   'gateway/invocation-unavailable',
 ])
 const MAX_SESSION_METADATA_ENTRIES = 512
+const SESSION_CATALOG_PROJECTION_KEYS = new Set([
+  'title',
+  'sessionTitle',
+  'conversationTitle',
+  'label',
+  'name',
+  'summary',
+  'sessionListMetadata',
+  'modelSelection',
+  'agentPreset',
+])
 
 export interface AttentionSessionInfo {
   backend: AttentionBackend
@@ -76,6 +87,7 @@ export interface AttentionPeerRoute {
 export interface AttentionTrackerOptions {
   localGateway?: LocalTypertGateway
   onDigest?: (digest: AttentionDigest) => void
+  onHarnessSessionCatalogChanged?: () => void
   logger?: SafeLogger
   now?: () => number
   tokenTtlMs?: number
@@ -111,6 +123,7 @@ export class HostAttentionTracker implements AttentionBackendObserver {
   private readonly projectedHarnessQuestionIds = new Map<string, Set<string>>()
   private readonly harnessQuestionProjectionSeqs = new Map<string, number>()
   private readonly harnessQuestionEventToItemId = new Map<string, string>()
+  private readonly observedControlSessionIds = new Set<string>()
   private readonly criticalNotifiedIds = new Set<string>()
   private readonly now: () => number
   private readonly tokenTtlMs: number
@@ -119,6 +132,7 @@ export class HostAttentionTracker implements AttentionBackendObserver {
   private readonly normalTurnMinMs: number
   private readonly observerBackoffMs: readonly number[]
 
+  private hasControlBaseline = false
   private revision = 0
   private previousBlockingCount = 0
   private activeHarnessEventStreams = 0
@@ -734,6 +748,8 @@ export class HostAttentionTracker implements AttentionBackendObserver {
     this.projectedHarnessQuestionIds.clear()
     this.harnessQuestionProjectionSeqs.clear()
     this.harnessQuestionEventToItemId.clear()
+    this.observedControlSessionIds.clear()
+    this.hasControlBaseline = false
     this.criticalNotifiedIds.clear()
     this.activeHarnessEventStreams = 0
   }
@@ -795,9 +811,12 @@ export class HostAttentionTracker implements AttentionBackendObserver {
   private handleHarnessControlFrame(frame: unknown): void {
     if (!isRecord(frame) || typeof frame.type !== 'string') return
     if (frame.type === 'baseline' && isRecord(frame.value) && isRecord(frame.value.projections)) {
+      const nextIds = new Set<string>()
       const sessionsWithUserQuestions = new Set<string>()
       for (const [sessionId, block] of Object.entries(frame.value.projections)) {
-        if (sessionId.length === 0 || !isRecord(block) || !isRecord(block.values)) continue
+        if (sessionId.length === 0) continue
+        nextIds.add(sessionId)
+        if (!isRecord(block) || !isRecord(block.values)) continue
         const seq = typeof block.asOfSeq === 'number' ? block.asOfSeq : undefined
         if (Object.hasOwn(block.values, 'title')) {
           this.applyHarnessControlProjection(sessionId, 'title', block.values.title, seq)
@@ -812,14 +831,27 @@ export class HostAttentionTracker implements AttentionBackendObserver {
         this.projectedHarnessQuestionIds.delete(sessionId)
         for (const id of ids) this.onInteractionResolved(id)
       }
+      if (!this.hasControlBaseline) {
+        this.hasControlBaseline = true
+        for (const id of nextIds) this.observedControlSessionIds.add(id)
+      } else if (!sameStringSet(this.observedControlSessionIds, nextIds)) {
+        this.observedControlSessionIds.clear()
+        for (const id of nextIds) this.observedControlSessionIds.add(id)
+        this.notifyHarnessSessionCatalogChanged()
+      }
       return
     }
     if (frame.type === 'projection' && typeof frame.sessionId === 'string' && frame.sessionId.length > 0) {
+      let catalogChanged = !this.observedControlSessionIds.has(frame.sessionId)
+      if (catalogChanged) this.observedControlSessionIds.add(frame.sessionId)
       const seq = typeof frame.seq === 'number' ? frame.seq : undefined
       if (Array.isArray(frame.changes)) {
         for (const change of frame.changes) {
           if (isRecord(change) && change.key === 'title') {
             this.applyHarnessControlProjection(frame.sessionId, 'title', change.val, seq)
+          }
+          if (isRecord(change) && typeof change.key === 'string' && SESSION_CATALOG_PROJECTION_KEYS.has(change.key)) {
+            catalogChanged = true
           }
         }
         for (const change of frame.changes) {
@@ -827,11 +859,22 @@ export class HostAttentionTracker implements AttentionBackendObserver {
             this.applyHarnessControlProjection(frame.sessionId, 'userQuestions', change.val, seq)
           }
         }
+        if (catalogChanged) this.notifyHarnessSessionCatalogChanged()
         return
       }
       if (typeof frame.key === 'string') {
+        if (SESSION_CATALOG_PROJECTION_KEYS.has(frame.key)) catalogChanged = true
         this.applyHarnessControlProjection(frame.sessionId, frame.key, frame.value, seq)
       }
+      if (catalogChanged) this.notifyHarnessSessionCatalogChanged()
+    }
+  }
+
+  private notifyHarnessSessionCatalogChanged(): void {
+    try {
+      this.options.onHarnessSessionCatalogChanged?.()
+    } catch {
+      // Passive catalog invalidation must never disrupt control-stream observation.
     }
   }
 
@@ -1464,6 +1507,14 @@ function firstNonEmptyString(...values: unknown[]): string | undefined {
     if (typeof value === 'string' && value.trim().length > 0) return value.trim()
   }
   return undefined
+}
+
+function sameStringSet(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  if (left.size !== right.size) return false
+  for (const item of left) {
+    if (!right.has(item)) return false
+  }
+  return true
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

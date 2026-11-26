@@ -1061,6 +1061,28 @@ describe('RemoteTypertGateway', () => {
             )
           },
         },
+        {
+          name: 'defaults direct session/list timeout to 60_000ms and preserves explicit override without affecting transfer deadlines',
+          run: async () => {
+            const rpc = vi.fn(async () => ({ ok: true, value: { items: [] } }))
+            const gateway = new RemoteTypertGateway({ rpc } as unknown as RemoteClientCore)
+            const payload = { args: { _request: {} } }
+            await expect(gateway.dispatch('session/list', payload)).resolves.toEqual({ ok: true, value: { items: [] } })
+            expect(rpc).toHaveBeenLastCalledWith(
+              'harness.remote.call',
+              { endpoint: 'session/list', payload },
+              expect.any(AbortSignal),
+              { timeoutMs: 60_000 },
+            )
+            await gateway.dispatch('session/list', payload, undefined, { timeoutMs: 90_000 })
+            expect(rpc).toHaveBeenLastCalledWith(
+              'harness.remote.call',
+              { endpoint: 'session/list', payload },
+              expect.any(AbortSignal),
+              { timeoutMs: 90_000 },
+            )
+          },
+        },
       ],
       async () => {
         await cleanupContract1()
@@ -2347,6 +2369,43 @@ describe('HarnessAlphaClient live session events and control changes', () => {
       expect(frames).toContainEqual({ rpcId: '', payload: { type: 'session/error', sessionId: 's2', message: 'Turn failed' } })
       expect(frames).toContainEqual({ rpcId: '', payload: { type: 'session/removed', sessionId: 's2', existed: true } })
     })
+
+    await client.close()
+  })
+
+  it('deduplicates concurrent sessionList calls and invalidates stale in-flight cache updates on mutations or close', async () => {
+    const core = new ScriptedCore()
+    let releaseFirst!: (value: unknown) => void
+    let releaseSecond!: (value: unknown) => void
+    let listCallCount = 0
+    const originalRpc = core.rpc.bind(core)
+    vi.spyOn(core, 'rpc').mockImplementation(async (method, params) => {
+      if (method === 'harness.remote.call' && (params as { endpoint?: string }).endpoint === 'session/list') {
+        listCallCount += 1
+        if (listCallCount === 1) return await new Promise(resolve => { releaseFirst = resolve })
+        return await new Promise(resolve => { releaseSecond = resolve })
+      }
+      return await originalRpc(method, params)
+    })
+    const client = new HarnessAlphaClient(core as unknown as RemoteClientCore)
+
+    const p1 = client.sessionList()
+    const desc = client.hostDescribe()
+    expect(listCallCount).toBe(1)
+
+    // A mutation invalidates the in-flight list epoch so stale results are not cached.
+    await client.sessionRename('s1', 'Renamed')
+    const p2 = client.sessionList()
+    expect(listCallCount).toBe(2)
+
+    releaseFirst({ ok: true, value: { items: [{ sessionId: 'stale', updatedAt: 1, running: false, blank: false }] } })
+    releaseSecond({ ok: true, value: { items: [{ sessionId: 'fresh', updatedAt: 2, running: false, blank: false }] } })
+
+    const [firstList, described, secondList] = await Promise.all([p1, desc, p2])
+    expect(firstList).not.toBe(secondList)
+    expect(firstList.map(item => item.sessionId)).toEqual(['stale'])
+    expect(secondList.map(item => item.sessionId)).toEqual(['fresh'])
+    expect(described.attachedSessions).toBe(1)
 
     await client.close()
   })
