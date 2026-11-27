@@ -2,6 +2,8 @@
 export const localeNamespace = 'ds-harness-remote'
 
 export const en = {
+  uploadTooLarge: 'The file exceeds the current upload limit of {size}.',
+  relayUploadTooLarge: 'The file exceeds the current upload limit of {size}. Relay and TURN allow 20 MiB per file, or 100 MiB on connections with member upload support.',
   serverSavedLive: 'Server address saved and applied.',
   saveServerBeforeLogin: 'Save the Server address before continuing sign-in or pairing.',
   pairingLoginTab: 'DSH Go',
@@ -168,6 +170,7 @@ export const en = {
   connectionReplaced: 'Another instance is using this Host identity. Stop it or use a separate DSH_HOME before reconnecting.',
   connectionCredentialsBusy: 'Credential refresh is busy. The Host will retry. Remove a legacy refresh lock only after every instance stops.',
   connectionCredentialsLockDirectory: 'The credential refresh lock is a directory. Stop all Harness instances, then move the old lock directory aside and restart.',
+  connectionCredentialsLockUnsupported: 'Cannot create a credential lock hard link in DSH_HOME. Check write permissions and hard link support, then reconnect manually.',
   connectionDeviceRevoked: 'This Host was revoked on the Server. Sign out and authorize it again.',
   connectionOwnershipRequired: 'The Server no longer recognizes this Host as an owned device.',
   connectionRateLimited: 'The Server is receiving too many requests. Automatic retry will continue.',
@@ -222,6 +225,7 @@ export const en = {
   remoteProgressReady: 'Ready',
   remoteProgressReadyDetail: 'The remote Host is connected and encrypted.',
   backToHosts: 'Choose another Host',
+  browsePath: 'Browse',
   currentDirectory: 'Selected directory',
   directoryTruncated: 'Only part of this directory could be shown.',
   pluginVersion: 'Plugin {version}',
@@ -406,6 +410,8 @@ export const en = {
 } as const
 
 export const zh: Record<keyof typeof en, string> = {
+  uploadTooLarge: '文件超过当前连接的单文件上传上限（{size}）。',
+  relayUploadTooLarge: '文件超过当前连接的单文件上传上限（{size}）。Relay 和 TURN 上传时，普通用户每个文件最多 20 MiB，支持会员额度的连接最多 100 MiB。',
   serverSavedLive: '服务器地址已保存并生效。',
   saveServerBeforeLogin: '请先保存服务器地址，再继续登录或配对。',
   pairingLoginTab: 'DSH Go',
@@ -572,6 +578,7 @@ export const zh: Record<keyof typeof en, string> = {
   connectionReplaced: '另一实例正在使用此 Host 身份。请停止该实例，或使用独立的 DSH_HOME 后重新连接。',
   connectionCredentialsBusy: '凭据刷新正忙，主机将重试。只有停止所有实例后，才能移除旧版残留的刷新锁。',
   connectionCredentialsLockDirectory: '凭据刷新锁是一个目录。请停止所有 Harness 实例，将旧锁目录移到其他位置后重启。',
+  connectionCredentialsLockUnsupported: '无法在 DSH_HOME 中创建凭据锁硬链接。请检查目录写权限和文件系统的硬链接支持，然后手动重连。',
   connectionDeviceRevoked: '此 Host 已在 Server 上被撤销，请退出授权后重新连接。',
   connectionOwnershipRequired: 'Server 已不再将此 Host 识别为当前账号的设备。',
   connectionRateLimited: 'Server 请求过多，插件将继续自动重试。',
@@ -626,6 +633,7 @@ export const zh: Record<keyof typeof en, string> = {
   remoteProgressReady: '已就绪',
   remoteProgressReadyDetail: '远端 Host 已连接，端到端加密已建立。',
   backToHosts: '选择其他主机',
+  browsePath: '浏览目录',
   currentDirectory: '已选目录',
   directoryTruncated: '目录内容较多，目前只显示了一部分。',
   pluginVersion: '插件 {version}',
@@ -810,6 +818,8 @@ export const zh: Record<keyof typeof en, string> = {
 }
 
 export const ru: Record<keyof typeof en, string> = {
+  uploadTooLarge: 'Файл превышает текущий лимит загрузки ({size}).',
+  relayUploadTooLarge: 'Файл превышает текущий лимит загрузки ({size}). Через Relay и TURN лимит составляет 20 МиБ на файл или 100 МиБ, если соединение поддерживает лимит подписки.',
   serverSavedLive: 'Адрес сервера сохранён и применён.',
   saveServerBeforeLogin: 'Сохраните адрес сервера, прежде чем продолжить вход или сопряжение.',
   pairingLoginTab: 'DSH Go',
@@ -976,6 +986,7 @@ export const ru: Record<keyof typeof en, string> = {
   connectionReplaced: 'Идентичность этого хоста использует другой экземпляр. Остановите его или задайте отдельный DSH_HOME, прежде чем переподключаться.',
   connectionCredentialsBusy: 'Учётные данные сейчас обновляются. Хост повторит попытку. Удаляйте устаревшую блокировку обновления только после остановки всех экземпляров.',
   connectionCredentialsLockDirectory: 'Блокировка обновления учётных данных является каталогом. Остановите все экземпляры Harness, переместите старый каталог блокировки и перезапустите Harness.',
+  connectionCredentialsLockUnsupported: 'Не удалось создать жёсткую ссылку для блокировки учётных данных в DSH_HOME. Проверьте права на запись и поддержку жёстких ссылок, затем подключитесь вручную.',
   connectionDeviceRevoked: 'Доступ этого хоста отозван на сервере. Выйдите и авторизуйте его снова.',
   connectionOwnershipRequired: 'Сервер больше не считает этот хост вашим устройством.',
   connectionRateLimited: 'Сервер получает слишком много запросов. Автоматические повторные попытки продолжатся.',
@@ -1030,6 +1041,7 @@ export const ru: Record<keyof typeof en, string> = {
   remoteProgressReady: 'Готово',
   remoteProgressReadyDetail: 'Удалённый хост подключён, соединение зашифровано.',
   backToHosts: 'Выбрать другой хост',
+  browsePath: 'Обзор',
   currentDirectory: 'Выбранный каталог',
   directoryTruncated: 'Удалось показать только часть этого каталога.',
   pluginVersion: 'Плагин {version}',
@@ -1214,6 +1226,8 @@ export const ru: Record<keyof typeof en, string> = {
 }
 
 export const uk: Record<keyof typeof en, string> = {
+  uploadTooLarge: 'Файл перевищує поточний ліміт завантаження ({size}).',
+  relayUploadTooLarge: 'Файл перевищує поточний ліміт завантаження ({size}). Через Relay і TURN ліміт становить 20 МіБ на файл або 100 МіБ, якщо з’єднання підтримує ліміт передплати.',
   serverSavedLive: 'Адресу сервера збережено й застосовано.',
   saveServerBeforeLogin: 'Збережіть адресу сервера, перш ніж продовжити вхід або спарювання.',
   pairingLoginTab: 'DSH Go',
@@ -1380,6 +1394,7 @@ export const uk: Record<keyof typeof en, string> = {
   connectionReplaced: 'Інший екземпляр використовує ідентичність цього хоста. Перш ніж перепідключатися, зупиніть його або використайте окремий DSH_HOME.',
   connectionCredentialsBusy: 'Оновлення облікових даних зайняте. Хост повторить спробу. Видаляйте застаріле блокування оновлення лише після зупинки всіх екземплярів.',
   connectionCredentialsLockDirectory: 'Блокування оновлення облікових даних є каталогом. Зупиніть усі екземпляри Harness, перемістіть старий каталог блокування й перезапустіть Harness.',
+  connectionCredentialsLockUnsupported: 'Не вдалося створити жорстке посилання для блокування облікових даних у DSH_HOME. Перевірте права на запис і підтримку жорстких посилань, потім підключіться вручну.',
   connectionDeviceRevoked: 'Цей хост відкликано на сервері. Вийдіть і авторизуйте його знову.',
   connectionOwnershipRequired: 'Сервер більше не розпізнає цей хост як власний пристрій.',
   connectionRateLimited: 'Сервер отримує забагато запитів. Автоматичні повторні спроби тривають.',
@@ -1434,6 +1449,7 @@ export const uk: Record<keyof typeof en, string> = {
   remoteProgressReady: 'Готово',
   remoteProgressReadyDetail: 'Віддалений хост підключено, зʼєднання зашифроване.',
   backToHosts: 'Вибрати інший хост',
+  browsePath: 'Переглянути',
   currentDirectory: 'Вибраний каталог',
   directoryTruncated: 'Вдалося показати лише частину цього каталогу.',
   pluginVersion: 'Плагін {version}',
