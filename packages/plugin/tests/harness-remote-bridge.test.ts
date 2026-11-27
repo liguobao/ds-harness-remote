@@ -2422,15 +2422,8 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       return { ok: true as const, value: { ok: true } }
     })
 
-    let pushEvent!: (frame: unknown) => void
-    const open = vi.fn(async () => (async function* () {
-      yield { type: 'ready', clientId: 'c1', host: { home: '/tmp' } }
-      while (true) {
-        const next = await new Promise<unknown>(resolve => { pushEvent = resolve })
-        if (next === null) return
-        yield next
-      }
-    })())
+    const eventsStream = createManualStream([{ type: 'ready', clientId: 'c1', host: { home: '/tmp' } }])
+    const open = vi.fn(async (_endpoint: string, _payload: unknown, signal?: AbortSignal) => eventsStream.open(signal))
 
     const rootGateway = gateway({ dispatch, open })
     const cache = new HostSessionListCache(rootGateway)
@@ -2492,19 +2485,19 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
 
       // $events stream invalidation: api-session/activity and api-session/status keep cache, api-session/updated invalidates
       await bridge.openStream({ streamId: 'events-cache', endpoint: '$events', payload: { args: {} } })
-      await vi.waitFor(() => expect(pushEvent).toBeTypeOf('function'))
-      pushEvent({ type: 'emit', event: 'api-session/activity', args: ['secret-session-id', 100] })
-      pushEvent({ type: 'emit', event: 'api-session/status', args: ['secret-session-id', 'running'] })
+      await vi.waitFor(() => expect(eventsStream.isOpened()).toBe(true))
+      eventsStream.push({ type: 'emit', event: 'api-session/activity', args: ['secret-session-id', 100] })
+      eventsStream.push({ type: 'emit', event: 'api-session/status', args: ['secret-session-id', 'running'] })
       await new Promise(resolve => setTimeout(resolve, 20))
       await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
       expect(listCalls).toBe(3)
 
-      pushEvent({ type: 'emit', event: 'api-session/updated', args: [{ sessionId: 'secret-session-id' }] })
+      eventsStream.push({ type: 'emit', event: 'api-session/updated', args: [{ sessionId: 'secret-session-id' }] })
       await vi.waitFor(async () => {
         await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
         expect(listCalls).toBe(4)
       })
-      pushEvent(null)
+      eventsStream.end()
 
       // Idle $events fallback reuses cache without extra disk scan
       const missing = Object.assign(new Error('unavailable'), { code: 'gateway/service-unavailable' })
@@ -2513,8 +2506,94 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(2))
       expect(listCalls).toBe(4)
     } finally {
+      eventsStream.end()
       await bridge.closeAll()
       await cache.close()
     }
   })
 })
+
+function createManualStream(initialFrames: readonly unknown[] = []) {
+  const queue: unknown[] = [...initialFrames]
+  const waiters = new Set<(result: IteratorResult<unknown>) => void>()
+  let ended = false
+  let opened = false
+
+  const finishWaiters = () => {
+    for (const resolve of waiters) {
+      resolve({ done: true, value: undefined })
+    }
+    waiters.clear()
+  }
+
+  return {
+    isOpened: () => opened,
+    push(frame: unknown) {
+      if (ended) return
+      const next = waiters.values().next()
+      if (!next.done) {
+        const resolve = next.value
+        waiters.delete(resolve)
+        resolve({ done: false, value: frame })
+        return
+      }
+      queue.push(frame)
+    },
+    end() {
+      if (ended) return
+      ended = true
+      finishWaiters()
+    },
+    open(signal?: AbortSignal): AsyncIterable<unknown> {
+      opened = true
+      return {
+        [Symbol.asyncIterator](): AsyncIterator<unknown> {
+          let iteratorClosed = false
+          let activeResolve: ((result: IteratorResult<unknown>) => void) | undefined
+          const closeIterator = () => {
+            if (iteratorClosed) return
+            iteratorClosed = true
+            signal?.removeEventListener('abort', closeIterator)
+            if (activeResolve !== undefined) {
+              const resolve = activeResolve
+              activeResolve = undefined
+              waiters.delete(resolve)
+              resolve({ done: true, value: undefined })
+            }
+          }
+          if (signal?.aborted) {
+            iteratorClosed = true
+          } else {
+            signal?.addEventListener('abort', closeIterator, { once: true })
+          }
+          return {
+            next() {
+              if (iteratorClosed || signal?.aborted) {
+                closeIterator()
+                return Promise.resolve({ done: true, value: undefined })
+              }
+              if (queue.length > 0) {
+                return Promise.resolve({ done: false, value: queue.shift() })
+              }
+              if (ended) {
+                closeIterator()
+                return Promise.resolve({ done: true, value: undefined })
+              }
+              return new Promise<IteratorResult<unknown>>(resolve => {
+                activeResolve = result => {
+                  if (activeResolve === resolve) activeResolve = undefined
+                  resolve(result)
+                }
+                waiters.add(activeResolve)
+              })
+            },
+            return() {
+              closeIterator()
+              return Promise.resolve({ done: true, value: undefined })
+            },
+          }
+        },
+      }
+    },
+  }
+}

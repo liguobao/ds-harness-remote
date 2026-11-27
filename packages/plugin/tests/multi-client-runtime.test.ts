@@ -816,14 +816,16 @@ describe('HostPluginRuntime multi-Client routing', () => {
     let probeCalls = 0
     let releaseFirstScan!: (value: TypertRpcResult) => void
     const peerDisposals: Array<{ interactions?: string; disposed: boolean }> = []
-    let pushControlFrame!: (frame: unknown) => void
+    const controlStream = createManualStream([
+      { type: 'baseline', value: { projections: { s1: { asOfSeq: 1, values: { title: 'Initial' } } } } },
+    ])
 
     const makePeer = (interactions?: 'answer' | 'none'): LocalTypertGateway => {
       const record = { interactions, disposed: false }
       peerDisposals.push(record)
       return {
         invoke: vi.fn(async () => undefined),
-        dispatch: vi.fn(async (endpoint: string, payload: unknown) => {
+        dispatch: vi.fn(async (endpoint: string, payload: unknown, signal?: AbortSignal) => {
           if (endpoint === 'session/list') {
             const args = (payload as { args?: Record<string, unknown> })?.args
             if (args && '__remoteCapabilityProbe' in args) {
@@ -832,7 +834,21 @@ describe('HostPluginRuntime multi-Client routing', () => {
             }
             fullScans += 1
             if (fullScans === 1) {
-              return await new Promise<TypertRpcResult>(resolve => { releaseFirstScan = resolve })
+              return await new Promise<TypertRpcResult>((resolve, reject) => {
+                if (signal?.aborted) {
+                  reject(signal.reason ?? new DOMException('The operation was aborted.', 'AbortError'))
+                  return
+                }
+                const onAbort = () => {
+                  signal?.removeEventListener('abort', onAbort)
+                  reject(signal?.reason ?? new DOMException('The operation was aborted.', 'AbortError'))
+                }
+                signal?.addEventListener('abort', onAbort, { once: true })
+                releaseFirstScan = value => {
+                  signal?.removeEventListener('abort', onAbort)
+                  resolve(value)
+                }
+              })
             }
             return {
               ok: true as const,
@@ -846,16 +862,9 @@ describe('HostPluginRuntime multi-Client routing', () => {
           }
           return { ok: true as const }
         }),
-        open: vi.fn(async (endpoint: string) => {
+        open: vi.fn(async (endpoint: string, _payload?: unknown, signal?: AbortSignal) => {
           if (endpoint === 'session/control') {
-            return (async function* () {
-              yield { type: 'baseline', value: { projections: { s1: { asOfSeq: 1, values: { title: 'Initial' } } } } }
-              while (true) {
-                const next = await new Promise<unknown>(resolve => { pushControlFrame = resolve })
-                if (next === null) return
-                yield next
-              }
-            })()
+            return controlStream.open(signal)
           }
           return (async function* () { return })()
         }),
@@ -957,8 +966,8 @@ describe('HostPluginRuntime multi-Client routing', () => {
       expect(fullScans).toBe(1)
 
       // High-frequency runtime session/control projections do not invalidate cache.
-      await vi.waitFor(() => expect(pushControlFrame).toBeTypeOf('function'))
-      pushControlFrame({
+      await vi.waitFor(() => expect(controlStream.isOpened()).toBe(true))
+      controlStream.push({
         type: 'projection',
         sessionId: 's1',
         seq: 2,
@@ -967,18 +976,17 @@ describe('HostPluginRuntime multi-Client routing', () => {
           { key: 'tokenUsage', val: { total: 100 } },
         ],
       })
-      pushControlFrame({ type: 'projection', sessionId: 's1', seq: 3, key: 'status', value: 'running' })
+      controlStream.push({ type: 'projection', sessionId: 's1', seq: 3, key: 'status', value: 'running' })
       await new Promise(resolve => setTimeout(resolve, 20))
       await sendRpc(phone, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } })
       expect(fullScans).toBe(1)
 
       // Catalog metadata session/control projection update invalidates cache.
-      pushControlFrame({ type: 'projection', sessionId: 's1', seq: 4, changes: [{ key: 'title', val: 'Updated' }] })
+      controlStream.push({ type: 'projection', sessionId: 's1', seq: 4, changes: [{ key: 'title', val: 'Updated' }] })
       await vi.waitFor(async () => {
         await sendRpc(phone, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } })
         expect(fullScans).toBe(2)
       })
-      pushControlFrame(null)
 
       // SessionTransfer import invalidates cache.
       const gz = await promisify(gzip)(Buffer.from(JSON.stringify({
@@ -1010,6 +1018,7 @@ describe('HostPluginRuntime multi-Client routing', () => {
       await sendRpc(phone, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } })
       expect(fullScans).toBe(3)
     } finally {
+      controlStream.end()
       await runtime.close()
       await rm(workspaceDir, { recursive: true, force: true })
     }
@@ -1127,4 +1136,89 @@ function config(): ResolvedConfig {
 
 function logger(): SafeLogger {
   return { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as unknown as SafeLogger
+}
+
+function createManualStream(initialFrames: readonly unknown[] = []) {
+  const queue: unknown[] = [...initialFrames]
+  const waiters = new Set<(result: IteratorResult<unknown>) => void>()
+  let ended = false
+  let opened = false
+
+  const finishWaiters = () => {
+    for (const resolve of waiters) {
+      resolve({ done: true, value: undefined })
+    }
+    waiters.clear()
+  }
+
+  return {
+    isOpened: () => opened,
+    push(frame: unknown) {
+      if (ended) return
+      const next = waiters.values().next()
+      if (!next.done) {
+        const resolve = next.value
+        waiters.delete(resolve)
+        resolve({ done: false, value: frame })
+        return
+      }
+      queue.push(frame)
+    },
+    end() {
+      if (ended) return
+      ended = true
+      finishWaiters()
+    },
+    open(signal?: AbortSignal): AsyncIterable<unknown> {
+      opened = true
+      return {
+        [Symbol.asyncIterator](): AsyncIterator<unknown> {
+          let iteratorClosed = false
+          let activeResolve: ((result: IteratorResult<unknown>) => void) | undefined
+          const closeIterator = () => {
+            if (iteratorClosed) return
+            iteratorClosed = true
+            signal?.removeEventListener('abort', closeIterator)
+            if (activeResolve !== undefined) {
+              const resolve = activeResolve
+              activeResolve = undefined
+              waiters.delete(resolve)
+              resolve({ done: true, value: undefined })
+            }
+          }
+          if (signal?.aborted) {
+            iteratorClosed = true
+          } else {
+            signal?.addEventListener('abort', closeIterator, { once: true })
+          }
+          return {
+            next() {
+              if (iteratorClosed || signal?.aborted) {
+                closeIterator()
+                return Promise.resolve({ done: true, value: undefined })
+              }
+              if (queue.length > 0) {
+                return Promise.resolve({ done: false, value: queue.shift() })
+              }
+              if (ended) {
+                closeIterator()
+                return Promise.resolve({ done: true, value: undefined })
+              }
+              return new Promise<IteratorResult<unknown>>(resolve => {
+                activeResolve = result => {
+                  if (activeResolve === resolve) activeResolve = undefined
+                  resolve(result)
+                }
+                waiters.add(activeResolve)
+              })
+            },
+            return() {
+              closeIterator()
+              return Promise.resolve({ done: true, value: undefined })
+            },
+          }
+        },
+      }
+    },
+  }
 }

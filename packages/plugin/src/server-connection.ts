@@ -78,6 +78,7 @@ type RelayAssignment = Pick<ConnectIncomingPayload, 'relayEndpoint' | 'relayTick
 export type WebSocketFactory = (url: string) => WebSocketLike
 
 interface PendingTunnel {
+  memberUploadExpiresAt?: number
   recoveryTicket?: string
   relayRecoveryTicket?: string
   lease?: ControlLease
@@ -259,7 +260,8 @@ export class HostServerConnection {
             this.logger.error('failed to clear revoked Host authorization', { code: errorCode(clearError) })
           }
         }
-        if (TERMINAL_AUTH_ERRORS.has(code) || code === 'UNSUPPORTED_VERSION' || code === 'SERVER_CREDENTIALS_LOCK_DIRECTORY') {
+        if (TERMINAL_AUTH_ERRORS.has(code) || code === 'UNSUPPORTED_VERSION'
+          || code === 'SERVER_CREDENTIALS_LOCK_DIRECTORY' || code === 'SERVER_CREDENTIALS_LOCK_UNSUPPORTED') {
           await this.dropTunnels()
           return
         }
@@ -764,6 +766,7 @@ export class HostServerConnection {
       prologue: createNoisePrologue(payload.connectionId, this.identity.deviceId, peer.deviceId),
     })
     const tunnel: PendingTunnel = {
+      memberUploadExpiresAt: payload.memberUploadExpiresAt,
       recoveryTicket: this.negotiatedCapabilities.includes(WEBRTC_RESUME_CAPABILITY) ? payload.recoveryTicket : undefined,
       relayRecoveryTicket: this.negotiatedCapabilities.includes(RELAY_RESUME_CAPABILITY) ? payload.relayRecoveryTicket : undefined,
       connectionId: payload.connectionId,
@@ -1581,6 +1584,7 @@ interface DrainingLeg {
 }
 
 export class ServerNoiseChannel implements AuthenticatedPeerChannel {
+  get memberRelayUpload(): boolean { return (this.tunnel.memberUploadExpiresAt ?? 0) > Date.now() }
   private readonly sends = new SerialSend()
   readonly security
   readonly peerDeviceId: string
