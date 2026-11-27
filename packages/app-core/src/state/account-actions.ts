@@ -59,7 +59,7 @@ import {
 } from '../services/storage'
 import type { ServerConfig, WorkspaceShortcut } from '../types'
 import type { AppState, QrLoginStart, QrProviderList, StoreAccess } from './store-state'
-import { clearBrowseMemory } from '../services/browse-memory'
+import { clearBrowseMemory, hostListScope, pruneHiddenOfflineHosts } from '../services/browse-memory'
 import { useAttentionStore } from './attention-store'
 import { initialData } from './store-state'
 
@@ -417,6 +417,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
           }
         })
         if (!current()) return
+        pruneHiddenOfflineHosts(hostListScope(config), new Set(result.devices.map(device => device.deviceId)))
         const failedIds = new Set(result.lookupFailedDeviceIds ?? [])
         const mismatchCount = result.keyMismatchDeviceIds?.length ?? 0
         const allLookupsFailed = failedIds.size > 0 && result.devices.every(device => failedIds.has(device.deviceId))
@@ -476,10 +477,18 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
       const trimmed = name.trim()
       if (accountChanges > 0 || config === undefined || identity === undefined || busyAction !== undefined || trimmed.length === 0) return false
       set({ busyAction: `rename-device:${deviceId}`, error: undefined })
+      let authenticated
       try {
-        const authenticated = await exclusive(async () => current()
+        authenticated = await exclusive(async () => current()
           ? serverSession.authenticate(config.baseUrl, identity) : undefined)
-        if (!current() || authenticated === undefined) return false
+      } catch (error) {
+        if (!current()) return false
+        set({ busyAction: undefined, error: friendlyError(error) })
+        if (isSessionAuthError(error)) await get().requireReauth(friendlyError(error))
+        return false
+      }
+      if (!current() || authenticated === undefined) return false
+      try {
         const { api } = authenticated
         const renamed = await api.renameAccountDevice(deviceId, trimmed)
         // Ignore an old account's response after sign-out or server switching.
@@ -508,7 +517,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
       } catch (error) {
         if (!current()) return false
         set({ busyAction: undefined, error: friendlyError(error) })
-        if (isSessionAuthError(error)) await get().requireReauth(friendlyError(error))
+        // The rejection can describe the target Host, even when this phone is still authorized.
         return false
       }
     },

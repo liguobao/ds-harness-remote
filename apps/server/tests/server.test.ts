@@ -11,6 +11,7 @@ import { WebSocket } from 'ws'
 import { MAX_CONTROL_FRAME_BYTES, createControlFrame } from '@dsh-remote/protocol'
 import { NoiseIkSession, createNoisePrologue, generateKeyPair, toBase64Url, fromBase64Url } from '../../../packages/crypto/src/index.js'
 import { AdaptiveTransport, RelayTransport, stunOnlyIceServers } from '../../../packages/webrtc/src/index.js'
+import { RemoteServerApi } from '../../../packages/app-core/src/services/api'
 import { ClientSecureTransport } from '../../../packages/plugin/src/client-secure-transport.js'
 import { ClientServerApi } from '../../../packages/plugin/src/server-api.js'
 import { IdentityStore } from '../../../packages/plugin/src/identity-store.js'
@@ -189,6 +190,21 @@ const cleanupScenario2 = async () => {
 afterEach(cleanupScenario2)
 
 describe('account and device authorization', () => {
+  it('authorizes mobile and account Host renames and rejects other device roles', async () => {
+    const host = await device('host')
+    const client = await device('client')
+    const path = `/account/devices/${host.deviceId}`
+    const rename = (token?: string) => request(path, 'PATCH', { name: '  书房电脑  ' }, token)
+    expect((await rename()).status).toBe(401)
+    expect((await rename(host.accessToken)).status).toBe(403)
+    expect((await request(`/account/devices/${client.deviceId}`, 'PATCH', { name: 'phone' }, client.accessToken)).status).toBe(403)
+    expect((await request(path, 'PATCH', { name: '中'.repeat(43) }, client.accessToken)).status).toBe(400)
+    expect((await request('/devices', 'GET', undefined, client.accessToken)).data.items[0].name).toBe(host.name)
+    const mobile = new RemoteServerApi(base, client.accessToken)
+    expect(await mobile.renameAccountDevice(host.deviceId, '  书房电脑  ')).toEqual({ name: '书房电脑' })
+    expect((await request('/devices', 'GET', undefined, client.accessToken)).data.items[0].name).toBe('书房电脑')
+    expect((await rename(accountToken)).status).toBe(200)
+  })
   it('rejects duplicate REST fields before authentication or state changes', async () => {
     const d = await device()
     const registration = JSON.stringify({ v: 1, device: {
@@ -1673,5 +1689,70 @@ describe('stale link frame dropping and configurable rate limit', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('updates an existing host version in place across upgrades and keeps device removal restricted to Web account sessions', async () => {
+    const keys = generateKeyPair()
+    const hostId = randomUUID()
+    const initial = await request('/devices/register', 'POST', {
+      v: 1,
+      device: {
+        deviceId: hostId,
+        identityKey: keys.publicKey,
+        name: 'MASO3185',
+        role: 'host',
+        platform: 'win32',
+        clientVersion: '0.6.4',
+        harnessVersion: '1.0.0-rc.1',
+      },
+    }, accountToken)
+    expect(initial.status).toBe(200)
+
+    const upgraded = await request('/devices/register', 'POST', {
+      v: 1,
+      device: {
+        deviceId: hostId,
+        identityKey: keys.publicKey,
+        name: 'MASO3185',
+        role: 'host',
+        platform: 'win32',
+        clientVersion: '0.6.9',
+        harnessVersion: '1.0.0-rc.5',
+      },
+    }, accountToken)
+    expect(upgraded.status).toBe(200)
+
+    const wire = await socket({
+      deviceId: hostId,
+      identityKey: keys.publicKey,
+      name: 'MASO3185',
+      role: 'host',
+      platform: 'win32',
+      clientVersion: '0.6.9',
+      keys,
+      accessToken: upgraded.data.accessToken,
+      refreshToken: upgraded.data.refreshToken,
+    }, { harnessVersion: '1.0.0-rc.5' })
+    await wire.next('hello.ack')
+
+    const client = await device('client')
+    const listed = await request('/devices', 'GET', undefined, client.accessToken)
+    expect(listed.status).toBe(200)
+    expect(listed.data.items).toHaveLength(1)
+    expect(listed.data.items[0]).toMatchObject({
+      deviceId: hostId,
+      name: 'MASO3185',
+      online: true,
+      clientVersion: '0.6.9',
+      harnessVersion: '1.0.0-rc.5',
+    })
+
+    // Client device Bearer tokens must not delete other devices; removal stays Web-session-only.
+    const clientDelete = await request(`/account/devices/${hostId}`, 'DELETE', undefined, client.accessToken)
+    expect(clientDelete.status).toBe(401)
+    expect(clientDelete.data.error.code).toBe('ACCOUNT_AUTH_REQUIRED')
+
+    const webDelete = await request(`/account/devices/${hostId}`, 'DELETE', undefined, accountToken)
+    expect(webDelete.status).toBe(200)
   })
 })
