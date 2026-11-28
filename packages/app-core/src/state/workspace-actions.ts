@@ -147,7 +147,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
               if (typeof requireClient === 'function') {
                 catalog = mergeAcpBackendCatalog(
                   backend,
-                  await loadAcpBackendCatalog(backend, scope.bind(() => requireClient()), get().workspaces, undefined, filterOpts),
+                  await loadAcpBackendCatalog(backend, scope.bind(() => requireClient.call(connection)), get().workspaces, undefined, filterOpts),
                   get().workspaces,
                   get().sessions,
                   filterOpts,

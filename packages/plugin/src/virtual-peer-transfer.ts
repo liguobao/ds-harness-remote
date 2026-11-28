@@ -2,8 +2,8 @@ import { Buffer } from 'node:buffer'
 import { z } from 'zod'
 import { RpcError } from './safe-error.js'
 
-export const INLINE_TRANSFER_RESPONSE_BYTES = 2 * 1024 * 1024
-export const DEFAULT_TRANSFER_IDLE_MS = 2 * 60_000
+const INLINE_TRANSFER_RESPONSE_BYTES = 2 * 1024 * 1024
+const DEFAULT_TRANSFER_IDLE_MS = 2 * 60_000
 
 export function createTransferSchemas(maxBytes: number, maxChunkBase64Length?: number) {
   return {
@@ -70,18 +70,18 @@ export interface TransferReadInput {
   index: number
 }
 
-export function decodeCanonicalBase64(value: string, label = 'Harness Remote'): Uint8Array {
+function decodeCanonicalBase64(value: string, label = 'Harness Remote'): Uint8Array {
   if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
     throw new RpcError('INVALID_MESSAGE', `The ${label} transfer chunk is not canonical base64.`)
   }
   const bytes = Buffer.from(value, 'base64')
   if (bytes.toString('base64') !== value) {
-    throw new RpcError('INVALID_MESSAGE', `The ${label} transfer chunk is invalid.`)
+    throw new RpcError('INVALID_MESSAGE', `The ${label} transfer chunk is not canonical base64.`)
   }
   return bytes
 }
 
-export function concatChunks(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array {
+function concatChunks(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array {
   const result = new Uint8Array(totalBytes)
   let offset = 0
   for (const chunk of chunks) {

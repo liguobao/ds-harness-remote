@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import type { AcpAuthDiagnostic, AcpAuthMethod } from '@dsh-remote/protocol'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { detectUpstreamAuthFailure } from './auth-diagnostics.js'
@@ -82,6 +83,7 @@ export class AcpStdioJsonRpcChannel {
     }
     let newline = this.stdoutBuffer.indexOf(0x0a)
     while (newline >= 0) {
+      if (this.options.getProcess() === undefined) return
       const line = this.stdoutBuffer.subarray(0, newline)
       this.stdoutBuffer = this.stdoutBuffer.subarray(newline + 1)
       if (line.length > 0) this.handleLine(line)

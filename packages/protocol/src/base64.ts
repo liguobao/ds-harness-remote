@@ -54,6 +54,9 @@ export function base64ToBytes(encoded: string, options: Base64DecodeOptions = {}
   const fail = (reason: 'invalid' | 'non-canonical') =>
     options.createError?.(reason) ?? new Error(reason === 'invalid' ? 'Invalid base64 payload' : 'Non-canonical base64 payload')
   const clean = options.stripWhitespace ? encoded.replace(/\s+/g, '') : encoded
+  if (options.canonical && clean !== encoded) {
+    throw fail('non-canonical')
+  }
   if (clean.length === 0) return new Uint8Array(0)
   if (clean.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(clean)) {
     throw fail('invalid')
@@ -73,7 +76,7 @@ export function base64ToBytes(encoded: string, options: Base64DecodeOptions = {}
     if (offset < outLength) out[offset++] = (triple >> 8) & 0xff
     if (offset < outLength) out[offset++] = triple & 0xff
   }
-  if (options.canonical && bytesToBase64(out) !== clean) {
+  if (options.canonical && bytesToBase64(out) !== encoded) {
     throw fail('non-canonical')
   }
   return out

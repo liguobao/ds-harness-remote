@@ -106,7 +106,6 @@ export class CursorAcpClient implements CursorAcpLike {
   private failureNotified = false
   private startPromise?: Promise<void>
   private readonly modelStates = new Map<string, AcpSessionModelState>()
-  private get pending() { return this.rpc.pending }
   private readonly modelBusy = new Set<string>()
   private readonly sessionCommands = new Map<string, AcpAvailableCommand[]>()
   private initMetadata?: AcpInitializeMetadata

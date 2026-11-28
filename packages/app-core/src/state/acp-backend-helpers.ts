@@ -37,7 +37,7 @@ const UNAVAILABLE_MESSAGES: Readonly<Record<string, string>> = {
 
 /** Check whether the active Host connection advertises support for an ACP backend. */
 export function hasAcpBackendFor(connection: AcpConnection, backend: string): boolean {
-  const key = LEGACY_HAS_METHOD[backend]
+  const key = Object.hasOwn(LEGACY_HAS_METHOD, backend) ? LEGACY_HAS_METHOD[backend] : undefined
   const legacy = key ? connection[key] : undefined
   if (typeof legacy === 'function') return (legacy as () => boolean).call(connection)
   return connection.hasAcpBackend(backend)
@@ -45,7 +45,7 @@ export function hasAcpBackendFor(connection: AcpConnection, backend: string): bo
 
 /** Resolve the authenticated Host ACP client instance for a managed ACP backend. */
 export function acpClientForBackend(connection: AcpConnection, backend: string): AgentAcpClient {
-  const key = LEGACY_REQUIRE_METHOD[backend]
+  const key = Object.hasOwn(LEGACY_REQUIRE_METHOD, backend) ? LEGACY_REQUIRE_METHOD[backend] : undefined
   const legacy = key ? connection[key] : undefined
   if (typeof legacy === 'function') return (legacy as () => AgentAcpClient).call(connection)
   return connection.requireAcpBackend(backend)
@@ -53,5 +53,5 @@ export function acpClientForBackend(connection: AcpConnection, backend: string):
 
 /** Localized fallback error text when an ACP backend stream or prompt fails without details. */
 export function acpUnavailableMessage(backend?: RemoteSession['backend']): string {
-  return (backend !== undefined ? UNAVAILABLE_MESSAGES[backend] : undefined) ?? zhCN.runtime.cursorUnavailable
+  return (backend !== undefined && Object.hasOwn(UNAVAILABLE_MESSAGES, backend) ? UNAVAILABLE_MESSAGES[backend] : undefined) ?? zhCN.runtime.cursorUnavailable
 }

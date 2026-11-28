@@ -403,7 +403,7 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
           }
           : {}),
       }))
-      if (kind === 'prompt_completed' && session.backend && session.backend !== 'harness' && session.backend !== 'codex') {
+      if (kind === 'prompt_completed' && isAcpManagedBackend(session.backend)) {
         void runtime.refreshAcpCatalog(session.backend)
       }
     },

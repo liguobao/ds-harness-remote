@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentAcpClient } from '@dsh-remote/client-core'
-import { loadAcpBackendCatalog, mergeAcpBackendCatalog, readAcpBackendHistory, selectAcpModel } from '../src/services/acp-backends'
+import { loadAcpBackendCatalog, mergeAcpBackendCatalog, readAcpBackendHistory } from '../src/services/acp-backends'
+import { selectAcpModel } from '../src/services/acp-models'
 import { AcpSessionTools } from '../src/services/session-tools'
 import { applyCursorFrame, foldAcpHistory, createAcpSession, createAcpWorkspace } from '../src/services/cursor'
 import type { ChatItem } from '../src/types'

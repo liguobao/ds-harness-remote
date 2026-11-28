@@ -1,10 +1,5 @@
 import type { AgentAcpClient } from '@dsh-remote/client-core'
-import { loadAcpModels, selectAcpModel } from './acp-models'
 import {
-  ACP_BUILT_IN_BACKENDS,
-  acpPermissionsValue,
-  acpWorkspaceId,
-  acpWorkspacePath,
   createAcpSession,
   createAcpWorkspace,
 } from './cursor'
@@ -16,8 +11,6 @@ import {
 } from '../lib/workspace-key'
 import type { RemoteSession, WorkspaceView } from '../types'
 
-export type AcpBuiltInBackend = typeof ACP_BUILT_IN_BACKENDS[number]
-
 const BACKEND_LABELS: Readonly<Record<string, string>> = {
   cursor: 'Cursor',
   antigravity: 'AGY',
@@ -28,8 +21,8 @@ const BACKEND_LABELS: Readonly<Record<string, string>> = {
   kimi: 'Kimi',
 }
 
-export function acpBackendLabel(backend: string): string {
-  return BACKEND_LABELS[backend] ?? backend
+function acpBackendLabel(backend: string): string {
+  return Object.hasOwn(BACKEND_LABELS, backend) ? BACKEND_LABELS[backend]! : backend
 }
 
 export function loadAcpBackendCatalog(
@@ -84,18 +77,8 @@ export async function readAcpBackendHistory(
   const result = backend === 'antigravity'
     ? await client.transferCall('dsh/sessionHistory', { sessionId, backend }, signal)
     : await client.transferCall('dsh/sessionHistory', { sessionId, backend })
-  return Array.isArray((result as { events?: unknown[] })?.events)
-    ? (result as { events: unknown[] }).events
-    : []
-}
-
-export {
-  ACP_BUILT_IN_BACKENDS,
-  acpPermissionsValue,
-  acpWorkspaceId,
-  acpWorkspacePath,
-  createAcpSession,
-  createAcpWorkspace,
-  loadAcpModels,
-  selectAcpModel,
+  if (typeof result !== 'object' || result === null || Array.isArray(result) || !Array.isArray((result as { events?: unknown }).events)) {
+    throw new Error(`Invalid ${acpBackendLabel(backend)} history response.`)
+  }
+  return (result as { events: unknown[] }).events
 }

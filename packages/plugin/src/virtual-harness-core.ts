@@ -30,7 +30,7 @@ export function optionalInteger(value: unknown, invalidMessage = 'The History cu
 }
 
 export function optionalPositiveInteger(value: unknown, invalidMessage = 'The History page size is invalid.'): number | undefined {
-  const parsed = optionalInteger(value)
+  const parsed = optionalInteger(value, invalidMessage)
   if (parsed !== undefined && parsed <= 0) throw new Error(invalidMessage)
   return parsed
 }
@@ -61,13 +61,14 @@ export function failure(
 }
 
 export function business(value: unknown, defaultErrorMessage = 'The virtual Harness request failed.'): TypertRpcResult {
-  if (isRecord(value) && value.ok === false && isRecord(value.error)) {
+  if (isRecord(value) && value.ok === false) {
+    const err = record(value.error)
     return {
       ok: false,
       error: {
-        code: string(value.error.code) ?? 'internal',
-        message: string(value.error.message) ?? defaultErrorMessage,
-        details: isRecord(value.error.details) ? value.error.details : {},
+        code: string(err.code) ?? 'internal',
+        message: string(err.message) ?? defaultErrorMessage,
+        details: isRecord(err.details) ? err.details : {},
       },
     }
   }
