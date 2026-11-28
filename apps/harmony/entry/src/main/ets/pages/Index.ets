@@ -406,6 +406,11 @@ struct Index {
       this.botDetail = undefined;
       return true;
     }
+    // bot 会话里返回先回 Bot 列表，别一路退到 Agent 会话页。
+    if (this.botTarget !== undefined) {
+      this.closeBotConversation();
+      return true;
+    }
     if (this.terminalOpen) {
       this.closeTerminalPage();
       return true;
@@ -3973,7 +3978,10 @@ struct Index {
       Column({ space: this.foldState === 'half' ? this.hingeGapVp() : 0 }) {
       ChatHeader({
         palette: this.pal(),
-        title: this.currentSessionTitle.length > 0 ? this.currentSessionTitle : this.tr('新对话'),
+        // bot 模式下标题用 Bot 名，返回键回 Bot 列表，而不是去翻 Agent 会话。
+        title: this.botTarget !== undefined
+          ? this.botTarget.name
+          : (this.currentSessionTitle.length > 0 ? this.currentSessionTitle : this.tr('新对话')),
         subtitle: this.currentSessionId.length === 0 ? '' :
           (this.currentModelLabel.length > 0 ? this.chatModelLabel() : this.tr('更换模型')),
         drawerInline: this.isLandscape,
@@ -3982,6 +3990,11 @@ struct Index {
         titleSize: this.fs(15.5),
         subtitleSize: this.fs(12),
         onDrawer: () => {
+          // bot 模式里左上角是「返回 Bot 列表」，不是打开 Agent 会话抽屉。
+          if (this.botTarget !== undefined) {
+            this.closeBotConversation();
+            return;
+          }
           this.openDrawer();
           this.runtime.loadWorkspaces();
         },
@@ -4984,10 +4997,17 @@ struct Index {
       this.botDetail = row;
       return;
     }
-    // botTabOpen 为真时整个工作区体被 BotCatalogPage 占着，会话根本露不出来。
-    this.botTabOpen = false;
+    // 留在 bot 模式里渲染这条会话，别退回 Agent 列表：botTabOpen 保持为 true，
+    // 工作区体会因为 botTarget 非空而渲染 ChatScreen。
     this.botTarget = row;
     this.runtime.openSession(row.sessionId);
+  }
+
+  /** 从 Bot 会话退回 Bot 列表（bot 模式内的「返回」）。 */
+  private closeBotConversation(): void {
+    this.botTarget = undefined;
+    this.botDetail = undefined;
+    this.loadBotCatalog();
   }
 
   private async loadBotCatalog(): Promise<void> {
@@ -5161,7 +5181,14 @@ struct Index {
         }
       })
       if (this.botTabOpen) {
-        this.BotCatalogPage()
+        // Bot 模式是一个自包含界面（对齐 Android BotModeScreen）：选中 Bot 后
+        // 就地渲染它的会话，而不是退回 Agent 的会话列表——那正是之前「点 Bot
+        // 却进了普通 Agent 会话」的原因。
+        if (this.botTarget !== undefined) {
+          this.ChatScreen()
+        } else {
+          this.BotCatalogPage()
+        }
       } else {
       if (connected && this.workspaceSearchOpen) {
         Row({ space: 8 }) {
