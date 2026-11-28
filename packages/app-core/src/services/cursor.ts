@@ -1255,19 +1255,6 @@ function extractText(update: Record<string, unknown>): string | undefined {
   return typeof update.text === 'string' ? update.text : undefined
 }
 
-function summarizeTodos(params: Record<string, unknown>): string | undefined {
-  if (!Array.isArray(params.todos)) return undefined
-  const lines = params.todos
-    .map(todo => {
-      if (!isRecord(todo)) return undefined
-      const content = stringValue(todo.content)
-      const status = stringValue(todo.status) ?? 'pending'
-      return content === undefined ? undefined : `- [${status}] ${content}`
-    })
-    .filter((line): line is string => line !== undefined)
-  return lines.length === 0 ? undefined : `Todos:\n${lines.join('\n')}`
-}
-
 function summarizeQuestions(params: Record<string, unknown>): string | undefined {
   if (!Array.isArray(params.questions)) return undefined
   const lines = params.questions

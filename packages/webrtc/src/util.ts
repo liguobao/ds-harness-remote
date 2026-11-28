@@ -1,9 +1,3 @@
-export async function socketText(data: string | ArrayBuffer | Blob): Promise<string> {
-  if (typeof data === 'string') return data
-  if (data instanceof ArrayBuffer) return new TextDecoder().decode(data)
-  return new TextDecoder().decode(await data.arrayBuffer())
-}
-
 export function toBase64Url(bytes: Uint8Array): string {
   const binary = Array.from(bytes, byte => String.fromCharCode(byte)).join('')
   const base64 = typeof btoa === 'function' ? btoa(binary) : Buffer.from(bytes).toString('base64')
