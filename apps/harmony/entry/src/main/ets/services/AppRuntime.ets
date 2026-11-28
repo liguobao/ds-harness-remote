@@ -91,6 +91,12 @@ export class ChatItem {
   noticeKind: string = '';
   /** notice 上的操作按钮要执行的斜杠命令（例如 '/compact'），空表示没有按钮。 */
   actionCommand: string = '';
+  /**
+   * 这条消息还在主机队列里排队（本轮结束后才发出去）。
+   * 排队的消息不出现在会话流里，只列在输入框上方的队列条——否则和已发出的
+   * 消息长得一模一样，用户分不清哪条真的送出去了。
+   */
+  queued: boolean = false;
   /** 用户消息里带的图片（标准 base64）；本地刚发的直接用，历史的按 attachmentId 拉。 */
   images: string[] = [];
   /** 历史图片的附件 id：拿到字节前先占位，下拉时逐张补。 */
@@ -2010,6 +2016,89 @@ export class AppRuntime {
     }
   }
 
+  /**
+   * 当前会话的排队消息。主机的 `inbox` 投影是权威来源；本地刚排进去、主机还没
+   * 采纳的那几条按 rpcId 补上，否则点完发送要等一次投影刷新才看得到。
+   */
+  queuedPrompts(): ChatItem[] {
+    const out: ChatItem[] = [];
+    const seen: Set<string> = new Set<string>();
+    let session: HarnessRemoteSession | undefined = undefined;
+    for (const candidate of this.sessions) {
+      if (candidate.sessionId === this.currentSessionId) {
+        session = candidate;
+        break;
+      }
+    }
+    if (session !== undefined) {
+      for (const prompt of session.queued) {
+        if (prompt.rpcId.length > 0) {
+          seen.add(prompt.rpcId);
+        }
+        const item: ChatItem = new ChatItem();
+        item.id = prompt.id.length > 0 ? prompt.id : 'queued:' + prompt.rpcId;
+        item.kind = 'user';
+        item.role = 'user';
+        item.text = prompt.preview;
+        item.requestRpcId = prompt.rpcId;
+        item.sessionId = this.currentSessionId;
+        item.queued = true;
+        out.push(item);
+      }
+    }
+    for (const item of this.messages) {
+      if (item.queued && (item.requestRpcId.length === 0 || !seen.has(item.requestRpcId))) {
+        out.push(item);
+      }
+    }
+    return out;
+  }
+
+  /** 把一条排队消息插队、立刻发出去。 */
+  async steerQueued(item: ChatItem): Promise<void> {
+    await this.updateQueued(item, 'steer');
+  }
+
+  /** 把一条排队消息从队列里撤掉。 */
+  async removeQueued(item: ChatItem): Promise<void> {
+    await this.updateQueued(item, 'remove');
+  }
+
+  private async updateQueued(item: ChatItem, kind: string): Promise<void> {
+    const harness: HarnessAlphaClient | undefined = this.harness;
+    const sessionId: string = this.currentSessionId;
+    // 主机的队列条目 id 才是权威 id；本地乐观行只有 rpcId，这种还没被采纳，
+    // 直接本地撤掉即可。
+    const itemId: string = item.id.startsWith('queued:') || item.id.startsWith('local:')
+      ? '' : item.id;
+    if (harness !== undefined && sessionId.length > 0 && itemId.length > 0) {
+      try {
+        await harness.updateQueue(sessionId, itemId, kind);
+      } catch (error) {
+        this.errorMsg = kind === 'steer' ? t('插队失败') : t('移出队列失败');
+        this.notify();
+        return;
+      }
+    }
+    const next: ChatItem[] = [];
+    for (const current of this.messages) {
+      const sameRow: boolean = current.id === item.id
+        || (item.requestRpcId.length > 0 && current.requestRpcId === item.requestRpcId);
+      if (!sameRow) {
+        next.push(current);
+        continue;
+      }
+      // 插队后这条会作为正常消息发出去，撤掉排队标记；移出则整条丢弃。
+      if (kind === 'steer') {
+        current.queued = false;
+        next.push(current);
+      }
+    }
+    this.messages = next;
+    this.notify();
+    this.refreshSessionsSoon();
+  }
+
   openTerminalSession(sessionId: string): TerminalSession | undefined {
     if (this.core === undefined || this.reconnecting || this.phase !== PHASE_CHAT
       || sessionId.length === 0 || sessionId !== this.currentSessionId) {
@@ -2877,6 +2966,8 @@ export class AppRuntime {
       }
       item.images = previews;
     }
+    // 本轮还在跑、又是排队模式：这条只是排进主机队列，尚未送出去。
+    item.queued = !this.steerMode && this.generating;
     const next: ChatItem[] = this.messages.slice();
     next.push(item);
     this.messages = next;

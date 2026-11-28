@@ -513,6 +513,14 @@ function buildEnglish(): Map<string, string> {
   map.set('已复制代码', 'Code copied');
   map.set('Bot 会话暂不支持图片', 'Images are not supported in bot conversations yet');
   map.set('拍照', 'Camera');
+  map.set('排队中', 'Queued');
+  map.set('条消息', ' messages');
+  map.set('插队', 'Steer');
+  map.set('移出', 'Remove');
+  map.set('移出队列', 'Remove from queue');
+  map.set('等待执行', 'Waiting to run');
+  map.set('插队失败', 'Failed to steer');
+  map.set('移出队列失败', 'Failed to remove from queue');
   map.set('引用对话', 'Quote chat');
   map.set('已引用上一条回复', 'Quoted the previous reply');
   map.set('当前会话还没有可引用的回复', 'No reply to quote in this conversation yet');

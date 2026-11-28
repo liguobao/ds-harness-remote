@@ -1946,7 +1946,9 @@ struct Index {
 
   /** 连续工具调用折叠：同段 ≥2 条收成一行「N 步」，点开再逐条看。 */
   private chatRows(): ChatItem[] {
-    const source: ChatItem[] = this.messages;
+    // 排队中的消息不进会话流：它们还没发出去，混在已发送的消息里就分不清了。
+    // 队列由输入框上方的队列条单独呈现。
+    const source: ChatItem[] = this.messages.filter((item: ChatItem) => !item.queued);
     const key: string = `${this.languageMode}|${this.expandedRuns.join(',')}`;
     if (source === this.chatRowsSource && key === this.chatRowsKey) {
       return this.chatRowsCache;
@@ -4622,9 +4624,60 @@ struct Index {
     }
   }
 
+  /** 排队条：本轮还在跑时排进去的消息，逐条可插队或移出。 */
+  @Builder
+  QueueDock() {
+    Column({ space: 6 }) {
+      Row({ space: 6 }) {
+        Image($r('app.media.ic_clock')).width(13).height(13).fillColor(this.pal().primary)
+        Text(this.tr('排队中') + ' ' + this.runtime.queuedPrompts().length)
+          .fontSize(this.fs(11))
+          .fontColor(this.pal().primary)
+          .layoutWeight(1)
+      }
+      .width('100%')
+      ForEach(this.runtime.queuedPrompts(), (item: ChatItem) => {
+        Row({ space: 8 }) {
+          Text(item.text.trim().length > 0 ? item.text.trim() : this.tr('等待执行'))
+            .fontSize(this.fs(12))
+            .fontColor(this.pal().text2)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+          if (item.requestRpcId.length > 0) {
+            Text(this.tr('插队'))
+              .fontSize(this.fs(11))
+              .fontColor(this.pal().primary)
+              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+              .backgroundColor(this.pal().primarySoft)
+              .borderRadius(8)
+              .accessibilityText(this.tr('插队'))
+              .onClick(() => { this.runtime.steerQueued(item); })
+            Text(this.tr('移出'))
+              .fontSize(this.fs(11))
+              .fontColor(this.pal().text3)
+              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+              .accessibilityText(this.tr('移出队列'))
+              .onClick(() => { this.runtime.removeQueued(item); })
+          }
+        }
+        .width('100%')
+      }, (item: ChatItem) => item.id + ':' + item.text.length)
+    }
+    .width('100%')
+    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+    .backgroundColor(this.pal().card)
+    .borderRadius(14)
+    .border({ width: 1, color: this.pal().border })
+  }
+
   @Builder
   ComposerDock() {
     Column() {
+      // 排队中的消息列在输入框正上方，与 Android 的 QueueDock 同位置。
+      if (this.runtime.queuedPrompts().length > 0) {
+        this.QueueDock()
+      }
       Column({ space: 8 }) {
       Column() {
         if (this.promptInput.startsWith('/') && this.slashCommands.length > 0) {

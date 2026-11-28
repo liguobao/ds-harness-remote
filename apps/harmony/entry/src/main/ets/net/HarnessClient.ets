@@ -4,6 +4,7 @@ import { RemoteClientCore } from './RemoteClientCore';
 import { logInfo, logWarn, logError } from '../util/Log';
 import { RemoteGateway, RemoteGatewayError, RemoteGatewayStream, StreamHandler } from './RemoteGateway';
 import { jsonStr, asRecord, asArray, asBool } from '../protocol/Types';
+import { parseQueuedPrompts, QueuedPrompt } from '../util/QueuedPrompts';
 import { NetTrace } from '../util/NetTrace';
 
 /** 目录项（`host/listDirectory`）。 */
@@ -105,6 +106,8 @@ export class HarnessRemoteSession {
   sessionId: string = '';
   updatedAt: number = 0;
   running: boolean = false;
+  /** 正在排队、等本轮结束后才发出去的消息。 */
+  queued: QueuedPrompt[] = [];
   blank: boolean = false;
   /** `'subagent'` 表示子代理会话；列表默认不展示（对齐 Desktop/Android）。 */
   origin: string = '';
@@ -813,6 +816,19 @@ export class HarnessAlphaClient {
   }
 
   /** 全文搜索会话（标题与消息正文）。 */
+  /**
+   * 改排队消息的去向：`steer` 插队立刻发，`remove` 从队列里撤掉。
+   * HOST 端方法名见 harness-remote-bridge 的放行清单 `session/updateQueue`。
+   */
+  async updateQueue(sessionId: string, itemId: string, kind: string): Promise<void> {
+    const args: Record<string, Object> = {
+      'sessionId': sessionId,
+      'itemId': itemId,
+      'update': { 'kind': kind } as Record<string, Object>
+    };
+    await this.callValue('session/updateQueue', args);
+  }
+
   async sessionSearch(query: string): Promise<HarnessRemoteSession[]> {
     const request: Record<string, Object> = { 'query': query };
     const args: Record<string, Object> = { 'request': request };
@@ -1497,6 +1513,7 @@ function normalizeSession(value: Object): HarnessRemoteSession | undefined {
       }
     }
   }
+  session.queued = parseQueuedPrompts(values);
   if (values !== undefined) {
     const stats: Record<string, Object> | undefined = asRecord(values['sessionStats']);
     const turnsRaw: Object | undefined = stats !== undefined ? stats['turns'] : undefined;
