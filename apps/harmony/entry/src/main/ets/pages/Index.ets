@@ -12,6 +12,7 @@ import { common, Want } from '@kit.AbilityKit';
 import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import { systemShare } from '@kit.ShareKit';
 import { uniformTypeDescriptor as utd } from '@kit.ArkData';
+import { picker } from '@kit.CoreFileKit';
 import { AppRuntime, ChatItem, ChatQuestion, DEFAULT_SERVER_URL, PHASE_BOOT, PHASE_CHAT,
   PHASE_CONNECTING, PHASE_DEVICES, PHASE_SETUP, ModelOption, SlashCommand,
   getAppRuntime, errorMessage, maskSecrets } from '../services/AppRuntime';
@@ -25,7 +26,7 @@ import {
   Breakpoint, FoldState, breakpointOf, contentColumnWidth, deviceColumns, foldStateOf,
   isCompactWidth, isExpandedWidth
 } from '../services/Adaptive';
-import { PickedImage, compressPixelMap, pickImages } from '../services/ImagePicker';
+import { PickedImage, compressPixelMap, pickImages, takePhoto } from '../services/ImagePicker';
 import { PromptImagePart } from '../net/HarnessClient';
 import { RtcBridge } from '../services/RtcBridge';
 import { heartbeatBodyOf } from '../services/Heartbeat';
@@ -1047,6 +1048,99 @@ struct Index {
     const next: PickedImage[] = this.pendingImages.slice();
     next.splice(index, 1);
     this.pendingImages = next;
+  }
+
+  /** 拍照：相机由系统相机应用提供，走和相册一样的压缩与预检。 */
+  private attachPhoto(): Promise<void> {
+    if (this.pickingImages) {
+      return Promise.resolve();
+    }
+    this.pickingImages = true;
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    return takePhoto(context).then((picked: PickedImage[]) => {
+      this.pickingImages = false;
+      this.acceptPickedImages(picked);
+    }).catch((error: Error) => {
+      this.pickingImages = false;
+      this.errorMsg = this.tr('图片读取失败：') + error.message;
+    });
+  }
+
+  /** 单张超过 3.5MB 就会顶到协议单条上限，先挡下来并说明原因。 */
+  private acceptPickedImages(picked: PickedImage[]): void {
+    if (picked.length === 0) {
+      return;
+    }
+    const limit: number = 3500000;
+    const accepted: PickedImage[] = [];
+    let rejected: number = 0;
+    for (const image of picked) {
+      if (image.base64.length > limit) {
+        rejected++;
+      } else {
+        accepted.push(image);
+      }
+    }
+    if (rejected > 0) {
+      promptAction.showToast({
+        message: this.tr('有 ') + rejected + this.tr(' 张图片过大已跳过（单张上限约 3.5MB）')
+      });
+    }
+    if (accepted.length > 0) {
+      this.pendingImages = this.pendingImages.concat(accepted);
+    }
+  }
+
+  /**
+   * 选普通文件。主机只接受图片走 prompt 的 image part，其余类型要让 agent 自己
+   * 去读，所以这里把文件名和大小作为文字提示填进输入框。
+   */
+  private attachFile(): Promise<void> {
+    const options: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
+    options.maxSelectNumber = 4;
+    const documentPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker();
+    return documentPicker.select(options).then((uris: string[]) => {
+      if (uris.length === 0) {
+        return;
+      }
+      const names: string[] = [];
+      for (const uri of uris) {
+        const cut: number = uri.lastIndexOf('/');
+        names.push(cut >= 0 ? uri.substring(cut + 1) : uri);
+      }
+      const note: string = this.tr('请读取这些文件：') + names.join('、');
+      this.promptInput = this.promptInput.length > 0 ? this.promptInput + '\n' + note : note;
+    }).catch(() => {
+      promptAction.showToast({ message: this.tr('无法读取所选文件') });
+    });
+  }
+
+  /** 引用对话：把当前会话最近一条回复填成 `> ` 引用块。 */
+  private quoteFromChat(): void {
+    const messages: ChatItem[] = this.messages;
+    for (let i: number = messages.length - 1; i >= 0; i--) {
+      const item: ChatItem = messages[i];
+      if (item.kind === 'assistant' && item.text.trim().length > 0) {
+        const quoted: string = item.text.trim().split('\n').map((line: string) => '> ' + line).join('\n');
+        this.promptInput = this.promptInput.length > 0 ? quoted + '\n\n' + this.promptInput : quoted + '\n\n';
+        promptAction.showToast({ message: this.tr('已引用上一条回复') });
+        return;
+      }
+    }
+    promptAction.showToast({ message: this.tr('当前会话还没有可引用的回复') });
+  }
+
+  private workspacePickerLabel(): string {
+    return this.tr('会话列表');
+  }
+
+  private permissionShortLabel(): string {
+    const preset: string = this.permissionPreset;
+    return preset.length > 0 ? this.permissionChoiceLabel(preset) : '';
+  }
+
+  private openToolsPanel(): void {
+    this.trajectoryOpen = true;
   }
 
   /** Display name of a host device: user alias wins over the server-registered name. */
@@ -4212,22 +4306,45 @@ struct Index {
       Column({ space: 12 }) {
         Column().width(36).height(4).borderRadius(2).backgroundColor(this.pal().borderStrong)
         this.SheetTitle(this.tr('添加附件'), () => { this.attachmentMenuOpen = false; })
-        Row({ space: 12 }) {
-          Image($r('app.media.ic_image')).width(22).height(22).fillColor(this.pal().text)
-          Text(this.tr('相册')).fontSize(16).fontColor(this.pal().text).layoutWeight(1)
-          Image($r('app.media.ic_arrow_right'))
-            .width(18)
-            .height(18)
-            .fillColor(this.pal().text2)
+        // 三张卡片和 Android 的「更多操作」一致：拍照 / 相册 / 文件
+        Row({ space: 10 }) {
+          this.AttachCard($r('app.media.ic_image'), this.tr('拍照'), () => {
+            this.attachmentMenuOpen = false;
+            this.attachPhoto();
+          })
+          this.AttachCard($r('app.media.ic_image'), this.tr('相册'), () => {
+            this.attachmentMenuOpen = false;
+            this.attachImage();
+          })
+          this.AttachCard($r('app.media.ic_file'), this.tr('文件'), () => {
+            this.attachmentMenuOpen = false;
+            this.attachFile();
+          })
         }
-        .width('100%').height(58)
-        .padding({ left: 16, right: 16 })
+        .width('100%')
+        Column() {
+          this.AttachRow($r('app.media.ic_message'), this.tr('引用对话'), '', () => {
+            this.attachmentMenuOpen = false;
+            this.writingMenuOpen = false;
+            this.quoteFromChat();
+          }, true)
+          this.AttachRow($r('app.media.ic_folder'), this.tr('工作区'), this.workspacePickerLabel(), () => {
+            this.attachmentMenuOpen = false;
+            this.showSessionPanel = true;
+          }, false)
+          this.AttachRow($r('app.media.ic_trajectory'), this.tr('工具访问'), '', () => {
+            this.attachmentMenuOpen = false;
+            this.openToolsPanel();
+          }, false)
+          this.AttachRow($r('app.media.ic_settings'), this.tr('操作权限'), this.permissionShortLabel(), () => {
+            this.attachmentMenuOpen = false;
+            this.permissionPickerOpen = true;
+          }, false)
+        }
+        .width('100%')
         .backgroundColor(this.pal().card)
-        .borderRadius(22)
-        .onClick(() => {
-          this.attachmentMenuOpen = false;
-          this.attachImage();
-        })
+        .borderRadius(20)
+        .clip(true)
       }
       .width('100%')
       .constraintSize({ maxWidth: 540 })
@@ -4236,6 +4353,46 @@ struct Index {
       .borderRadius({ topLeft: 28, topRight: 28 })
     }
     .width('100%').height('100%')
+  }
+
+  /** 附件菜单顶部的大卡片。 */
+  @Builder
+  AttachCard(icon: Resource, label: string, action: () => void) {
+    Column({ space: 8 }) {
+      Image(icon).width(22).height(22).fillColor(this.pal().text)
+      Text(label).fontSize(this.fs(13)).fontColor(this.pal().text)
+    }
+    .layoutWeight(1)
+    .height(84)
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(this.pal().card)
+    .borderRadius(18)
+    .accessibilityText(label)
+    .onClick(action)
+  }
+
+  /** 附件菜单里的设置行：左图标、标题、可选当前值、右箭头。 */
+  @Builder
+  AttachRow(icon: Resource, label: string, value: string, action: () => void, first: boolean) {
+    Row({ space: 12 }) {
+      Image(icon).width(20).height(20).fillColor(this.pal().text)
+      Text(label).fontSize(this.fs(15)).fontColor(this.pal().text).layoutWeight(1)
+      if (value.length > 0) {
+        Text(value)
+          .fontSize(this.fs(13))
+          .fontColor(this.pal().text2)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: 160 })
+      }
+      Image($r('app.media.ic_chevron_right')).width(16).height(16).fillColor(this.pal().text3)
+    }
+    .width('100%')
+    .height(52)
+    .padding({ left: 14, right: 14 })
+    .border({ width: first ? { bottom: 0.5 } : { bottom: 0.5 }, color: this.pal().border })
+    .accessibilityText(label)
+    .onClick(action)
   }
 
   @Builder

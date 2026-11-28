@@ -512,6 +512,15 @@ function buildEnglish(): Map<string, string> {
   map.set('已复制主机信息', 'Host info copied');
   map.set('已复制代码', 'Code copied');
   map.set('Bot 会话暂不支持图片', 'Images are not supported in bot conversations yet');
+  map.set('拍照', 'Camera');
+  map.set('引用对话', 'Quote chat');
+  map.set('已引用上一条回复', 'Quoted the previous reply');
+  map.set('当前会话还没有可引用的回复', 'No reply to quote in this conversation yet');
+  map.set('请读取这些文件：', 'Please read these files: ');
+  map.set('无法读取所选文件', 'Cannot read the selected file');
+  map.set('工具访问', 'Tool access');
+  map.set('操作权限', 'Approval mode');
+  map.set('会话列表', 'Sessions');
   map.set('Bot 发送失败', 'Failed to send to bot');
   map.set('Bot 名册已变化，请重新打开', 'The bot roster changed; reopen the bot');
   map.set('此主机上的 DS-Bot 为只读', 'DS-Bot is read-only on this host');
