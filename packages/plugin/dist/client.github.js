@@ -1856,6 +1856,11 @@ If a code was sent, recover the original submission without changing it.`,
     identityLocked: "Local Remote identity is locked by another process. Stop other DSH instances and retry.",
     storageConflict: "Conflicting or unverified legacy Remote storage found. Stop all DSH instances and inspect it manually.",
     storageConflictEntry: 'Conflicting or unverified legacy Remote storage found. Unexpected entry "{name}" was found. Stop all DSH instances and inspect it manually.',
+    storageConflictEntries: "Conflicting or unverified legacy Remote storage found. Unexpected entries {entries} were found. Stop all DSH instances and inspect it manually.",
+    storageConflictForeignEntries: 'The legacy storage directory contains no Remote identity records ({entries}) and may belong to another plugin. Choose "Skip legacy migration and start" below, or inspect it manually.',
+    storageConflictTunnelPlugin: 'The legacy storage directory matches another Remote/tunnel plugin layout ({entries}) and contains no ds-harness-remote identity records. Choose "Skip legacy migration and start" below to start with fresh ds-harness-remote storage without modifying that plugin.',
+    storageConflictMoreEntries: "{entries} (+{count} more)",
+    skipLegacyStorageMigration: "Skip legacy migration and start",
     retryStartup: "Retry Remote startup",
     retryStartupSuccess: "Remote startup completed.",
     resetIdentity: "Reset Remote Identity",
@@ -2264,6 +2269,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     identityLocked: "\u672C\u673A Remote \u8EAB\u4EFD\u6B63\u88AB\u5176\u4ED6\u8FDB\u7A0B\u5360\u7528\uFF0C\u8BF7\u5B8C\u5168\u9000\u51FA\u5176\u4ED6 DSH \u5B9E\u4F8B\u540E\u91CD\u8BD5\u3002",
     storageConflict: "\u68C0\u6D4B\u5230\u51B2\u7A81\u6216\u65E0\u6CD5\u786E\u8BA4\u5F52\u5C5E\u7684\u65E7\u7248 Remote \u5B58\u50A8\u76EE\u5F55\uFF0C\u8BF7\u505C\u6B62\u6240\u6709 DSH \u5B9E\u4F8B\u540E\u624B\u52A8\u68C0\u67E5\u5904\u7406\u3002",
     storageConflictEntry: "\u68C0\u6D4B\u5230\u51B2\u7A81\u6216\u65E0\u6CD5\u786E\u8BA4\u5F52\u5C5E\u7684\u65E7\u7248 Remote \u5B58\u50A8\u76EE\u5F55\uFF0C\u53D1\u73B0\u5F02\u5E38\u6587\u4EF6\u201C{name}\u201D\u3002\u8BF7\u505C\u6B62\u6240\u6709 DSH \u5B9E\u4F8B\u540E\u624B\u52A8\u68C0\u67E5\u5904\u7406\u3002",
+    storageConflictEntries: "\u68C0\u6D4B\u5230\u51B2\u7A81\u6216\u65E0\u6CD5\u786E\u8BA4\u5F52\u5C5E\u7684\u65E7\u7248 Remote \u5B58\u50A8\u76EE\u5F55\uFF0C\u53D1\u73B0\u5F02\u5E38\u6761\u76EE {entries}\u3002\u8BF7\u505C\u6B62\u6240\u6709 DSH \u5B9E\u4F8B\u540E\u624B\u52A8\u68C0\u67E5\u5904\u7406\u3002",
+    storageConflictForeignEntries: "\u65E7\u7248\u5B58\u50A8\u76EE\u5F55\u4E2D\u672A\u53D1\u73B0\u4EFB\u4F55 Remote \u8EAB\u4EFD\u8BB0\u5F55\uFF08\u5F53\u524D\u5305\u542B\uFF1A{entries}\uFF09\uFF0C\u53EF\u80FD\u5C5E\u4E8E\u5176\u4ED6\u63D2\u4EF6\u3002\u53EF\u70B9\u51FB\u4E0B\u65B9\u201C\u8DF3\u8FC7\u65E7\u76EE\u5F55\u8FC1\u79FB\u5E76\u542F\u52A8\u201D\uFF0C\u6216\u624B\u52A8\u68C0\u67E5\u5904\u7406\u3002",
+    storageConflictTunnelPlugin: "\u65E7\u7248\u5B58\u50A8\u76EE\u5F55\u7B26\u5408\u5176\u4ED6\u8FDC\u7A0B/\u96A7\u9053\u63D2\u4EF6\u7684\u76EE\u5F55\u7ED3\u6784\uFF08\u5305\u542B\uFF1A{entries}\uFF09\uFF0C\u4E0D\u542B\u4EFB\u4F55 ds-harness-remote \u8EAB\u4EFD\u8BB0\u5F55\u3002\u53EF\u70B9\u51FB\u4E0B\u65B9\u201C\u8DF3\u8FC7\u65E7\u76EE\u5F55\u8FC1\u79FB\u5E76\u542F\u52A8\u201D\uFF0C\u76F4\u63A5\u4F7F\u7528\u72EC\u7ACB\u7684 ds-harness-remote \u5B58\u50A8\u76EE\u5F55\u542F\u52A8\uFF0C\u65E0\u9700\u6539\u52A8\u8BE5\u63D2\u4EF6\u76EE\u5F55\u3002",
+    storageConflictMoreEntries: "{entries}\uFF08\u53E6\u6709 {count} \u9879\uFF09",
+    skipLegacyStorageMigration: "\u8DF3\u8FC7\u65E7\u76EE\u5F55\u8FC1\u79FB\u5E76\u542F\u52A8",
     retryStartup: "\u91CD\u8BD5\u542F\u52A8 Remote",
     retryStartupSuccess: "Remote \u5DF2\u6210\u529F\u542F\u52A8\u3002",
     resetIdentity: "\u91CD\u7F6E\u672C\u673A Remote \u8EAB\u4EFD",
@@ -2672,6 +2682,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     identityLocked: "\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u0430\u044F \u0438\u0434\u0435\u043D\u0442\u0438\u0447\u043D\u043E\u0441\u0442\u044C Remote \u0437\u0430\u0431\u043B\u043E\u043A\u0438\u0440\u043E\u0432\u0430\u043D\u0430 \u0434\u0440\u0443\u0433\u0438\u043C \u043F\u0440\u043E\u0446\u0435\u0441\u0441\u043E\u043C. \u041E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 \u0434\u0440\u0443\u0433\u0438\u0435 \u044D\u043A\u0437\u0435\u043C\u043F\u043B\u044F\u0440\u044B DSH \u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0443.",
     storageConflict: "\u041E\u0431\u043D\u0430\u0440\u0443\u0436\u0435\u043D\u043E \u043A\u043E\u043D\u0444\u043B\u0438\u043A\u0442\u0443\u044E\u0449\u0435\u0435 \u0438\u043B\u0438 \u043D\u0435\u043F\u0440\u043E\u0432\u0435\u0440\u0435\u043D\u043D\u043E\u0435 \u0443\u0441\u0442\u0430\u0440\u0435\u0432\u0448\u0435\u0435 \u0445\u0440\u0430\u043D\u0438\u043B\u0438\u0449\u0435 Remote. \u041E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 \u0432\u0441\u0435 \u044D\u043A\u0437\u0435\u043C\u043F\u043B\u044F\u0440\u044B DSH \u0438 \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0435\u0433\u043E \u0432\u0440\u0443\u0447\u043D\u0443\u044E.",
     storageConflictEntry: "\u041E\u0431\u043D\u0430\u0440\u0443\u0436\u0435\u043D\u043E \u043A\u043E\u043D\u0444\u043B\u0438\u043A\u0442\u0443\u044E\u0449\u0435\u0435 \u0438\u043B\u0438 \u043D\u0435\u043F\u0440\u043E\u0432\u0435\u0440\u0435\u043D\u043D\u043E\u0435 \u0443\u0441\u0442\u0430\u0440\u0435\u0432\u0448\u0435\u0435 \u0445\u0440\u0430\u043D\u0438\u043B\u0438\u0449\u0435 Remote: \u043D\u0430\u0439\u0434\u0435\u043D \u043D\u0435\u043E\u0436\u0438\u0434\u0430\u043D\u043D\u044B\u0439 \u044D\u043B\u0435\u043C\u0435\u043D\u0442 \xAB{name}\xBB. \u041E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 \u0432\u0441\u0435 \u044D\u043A\u0437\u0435\u043C\u043F\u043B\u044F\u0440\u044B DSH \u0438 \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0435\u0433\u043E \u0432\u0440\u0443\u0447\u043D\u0443\u044E.",
+    storageConflictEntries: "\u041E\u0431\u043D\u0430\u0440\u0443\u0436\u0435\u043D\u043E \u043A\u043E\u043D\u0444\u043B\u0438\u043A\u0442\u0443\u044E\u0449\u0435\u0435 \u0438\u043B\u0438 \u043D\u0435\u043F\u0440\u043E\u0432\u0435\u0440\u0435\u043D\u043D\u043E\u0435 \u0443\u0441\u0442\u0430\u0440\u0435\u0432\u0448\u0435\u0435 \u0445\u0440\u0430\u043D\u0438\u043B\u0438\u0449\u0435 Remote: \u043D\u0430\u0439\u0434\u0435\u043D\u044B \u043D\u0435\u043E\u0436\u0438\u0434\u0430\u043D\u043D\u044B\u0435 \u044D\u043B\u0435\u043C\u0435\u043D\u0442\u044B {entries}. \u041E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 \u0432\u0441\u0435 \u044D\u043A\u0437\u0435\u043C\u043F\u043B\u044F\u0440\u044B DSH \u0438 \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0435\u0433\u043E \u0432\u0440\u0443\u0447\u043D\u0443\u044E.",
+    storageConflictForeignEntries: "\u0423\u0441\u0442\u0430\u0440\u0435\u0432\u0448\u0438\u0439 \u043A\u0430\u0442\u0430\u043B\u043E\u0433 \u0445\u0440\u0430\u043D\u0438\u043B\u0438\u0449\u0430 \u043D\u0435 \u0441\u043E\u0434\u0435\u0440\u0436\u0438\u0442 \u0437\u0430\u043F\u0438\u0441\u0435\u0439 \u0438\u0434\u0435\u043D\u0442\u0438\u0447\u043D\u043E\u0441\u0442\u0438 Remote ({entries}) \u0438 \u043C\u043E\u0436\u0435\u0442 \u043F\u0440\u0438\u043D\u0430\u0434\u043B\u0435\u0436\u0430\u0442\u044C \u0434\u0440\u0443\u0433\u043E\u043C\u0443 \u043F\u043B\u0430\u0433\u0438\u043D\u0443. \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041F\u0440\u043E\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u043C\u0438\u0433\u0440\u0430\u0446\u0438\u044E \u0438 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u044C\xBB \u043D\u0438\u0436\u0435 \u0438\u043B\u0438 \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043A\u0430\u0442\u0430\u043B\u043E\u0433 \u0432\u0440\u0443\u0447\u043D\u0443\u044E.",
+    storageConflictTunnelPlugin: "\u0423\u0441\u0442\u0430\u0440\u0435\u0432\u0448\u0438\u0439 \u043A\u0430\u0442\u0430\u043B\u043E\u0433 \u0445\u0440\u0430\u043D\u0438\u043B\u0438\u0449\u0430 \u0441\u043E\u043E\u0442\u0432\u0435\u0442\u0441\u0442\u0432\u0443\u0435\u0442 \u0441\u0442\u0440\u0443\u043A\u0442\u0443\u0440\u0435 \u0434\u0440\u0443\u0433\u043E\u0433\u043E \u043F\u043B\u0430\u0433\u0438\u043D\u0430 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u043E\u0433\u043E \u0434\u043E\u0441\u0442\u0443\u043F\u0430/\u0442\u0443\u043D\u043D\u0435\u043B\u044F ({entries}) \u0438 \u043D\u0435 \u0441\u043E\u0434\u0435\u0440\u0436\u0438\u0442 \u0437\u0430\u043F\u0438\u0441\u0435\u0439 ds-harness-remote. \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041F\u0440\u043E\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u043C\u0438\u0433\u0440\u0430\u0446\u0438\u044E \u0438 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u044C\xBB \u043D\u0438\u0436\u0435, \u0447\u0442\u043E\u0431\u044B \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u044C ds-harness-remote \u0441 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u043C \u0445\u0440\u0430\u043D\u0438\u043B\u0438\u0449\u0435\u043C, \u043D\u0435 \u0437\u0430\u0442\u0440\u0430\u0433\u0438\u0432\u0430\u044F \u0434\u0440\u0443\u0433\u043E\u0439 \u043F\u043B\u0430\u0433\u0438\u043D.",
+    storageConflictMoreEntries: "{entries} (\u0438 \u0435\u0449\u0451 {count})",
+    skipLegacyStorageMigration: "\u041F\u0440\u043E\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u043C\u0438\u0433\u0440\u0430\u0446\u0438\u044E \u0438 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u044C",
     retryStartup: "\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C \u0437\u0430\u043F\u0443\u0441\u043A Remote",
     retryStartupSuccess: "Remote \u0437\u0430\u043F\u0443\u0449\u0435\u043D.",
     resetIdentity: "\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0438\u0434\u0435\u043D\u0442\u0438\u0447\u043D\u043E\u0441\u0442\u044C Remote",
@@ -3080,6 +3095,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     identityLocked: "\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u0443 \u0456\u0434\u0435\u043D\u0442\u0438\u0447\u043D\u0456\u0441\u0442\u044C Remote \u0437\u0430\u0431\u043B\u043E\u043A\u043E\u0432\u0430\u043D\u043E \u0456\u043D\u0448\u0438\u043C \u043F\u0440\u043E\u0446\u0435\u0441\u043E\u043C. \u0417\u0443\u043F\u0438\u043D\u0456\u0442\u044C \u0456\u043D\u0448\u0456 \u0435\u043A\u0437\u0435\u043C\u043F\u043B\u044F\u0440\u0438 DSH \u0456 \u043F\u043E\u0432\u0442\u043E\u0440\u0456\u0442\u044C \u0441\u043F\u0440\u043E\u0431\u0443.",
     storageConflict: "\u0412\u0438\u044F\u0432\u043B\u0435\u043D\u043E \u043A\u043E\u043D\u0444\u043B\u0456\u043A\u0442\u043D\u0435 \u0430\u0431\u043E \u043D\u0435\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u0435 \u0437\u0430\u0441\u0442\u0430\u0440\u0456\u043B\u0435 \u0441\u0445\u043E\u0432\u0438\u0449\u0435 Remote. \u0417\u0443\u043F\u0438\u043D\u0456\u0442\u044C \u0443\u0441\u0456 \u0435\u043A\u0437\u0435\u043C\u043F\u043B\u044F\u0440\u0438 DSH \u0456 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0439\u043E\u0433\u043E \u0432\u0440\u0443\u0447\u043D\u0443.",
     storageConflictEntry: "\u0412\u0438\u044F\u0432\u043B\u0435\u043D\u043E \u043A\u043E\u043D\u0444\u043B\u0456\u043A\u0442\u043D\u0435 \u0430\u0431\u043E \u043D\u0435\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u0435 \u0437\u0430\u0441\u0442\u0430\u0440\u0456\u043B\u0435 \u0441\u0445\u043E\u0432\u0438\u0449\u0435 Remote. \u0417\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u043D\u0435\u043E\u0447\u0456\u043A\u0443\u0432\u0430\u043D\u0438\u0439 \u0437\u0430\u043F\u0438\u0441 \xAB{name}\xBB. \u0417\u0443\u043F\u0438\u043D\u0456\u0442\u044C \u0443\u0441\u0456 \u0435\u043A\u0437\u0435\u043C\u043F\u043B\u044F\u0440\u0438 DSH \u0456 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0439\u043E\u0433\u043E \u0432\u0440\u0443\u0447\u043D\u0443.",
+    storageConflictEntries: "\u0412\u0438\u044F\u0432\u043B\u0435\u043D\u043E \u043A\u043E\u043D\u0444\u043B\u0456\u043A\u0442\u043D\u0435 \u0430\u0431\u043E \u043D\u0435\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u0435 \u0437\u0430\u0441\u0442\u0430\u0440\u0456\u043B\u0435 \u0441\u0445\u043E\u0432\u0438\u0449\u0435 Remote. \u0417\u043D\u0430\u0439\u0434\u0435\u043D\u043E \u043D\u0435\u043E\u0447\u0456\u043A\u0443\u0432\u0430\u043D\u0456 \u0437\u0430\u043F\u0438\u0441\u0438 {entries}. \u0417\u0443\u043F\u0438\u043D\u0456\u0442\u044C \u0443\u0441\u0456 \u0435\u043A\u0437\u0435\u043C\u043F\u043B\u044F\u0440\u0438 DSH \u0456 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0439\u043E\u0433\u043E \u0432\u0440\u0443\u0447\u043D\u0443.",
+    storageConflictForeignEntries: "\u0417\u0430\u0441\u0442\u0430\u0440\u0456\u043B\u0438\u0439 \u043A\u0430\u0442\u0430\u043B\u043E\u0433 \u0441\u0445\u043E\u0432\u0438\u0449\u0430 \u043D\u0435 \u043C\u0456\u0441\u0442\u0438\u0442\u044C \u0437\u0430\u043F\u0438\u0441\u0456\u0432 \u0456\u0434\u0435\u043D\u0442\u0438\u0447\u043D\u043E\u0441\u0442\u0456 Remote ({entries}) \u0456 \u043C\u043E\u0436\u0435 \u043D\u0430\u043B\u0435\u0436\u0430\u0442\u0438 \u0456\u043D\u0448\u043E\u043C\u0443 \u043F\u043B\u0430\u0433\u0456\u043D\u0443. \u041D\u0430\u0442\u0438\u0441\u043D\u0456\u0442\u044C \xAB\u041F\u0440\u043E\u043F\u0443\u0441\u0442\u0438\u0442\u0438 \u043C\u0456\u0433\u0440\u0430\u0446\u0456\u044E \u0439 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0438\xBB \u043D\u0438\u0436\u0447\u0435 \u0430\u0431\u043E \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u043A\u0430\u0442\u0430\u043B\u043E\u0433 \u0432\u0440\u0443\u0447\u043D\u0443.",
+    storageConflictTunnelPlugin: "\u0417\u0430\u0441\u0442\u0430\u0440\u0456\u043B\u0438\u0439 \u043A\u0430\u0442\u0430\u043B\u043E\u0433 \u0441\u0445\u043E\u0432\u0438\u0449\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0430\u0454 \u0441\u0442\u0440\u0443\u043A\u0442\u0443\u0440\u0456 \u0456\u043D\u0448\u043E\u0433\u043E \u043F\u043B\u0430\u0433\u0456\u043D\u0430 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u043E\u0433\u043E \u0434\u043E\u0441\u0442\u0443\u043F\u0443/\u0442\u0443\u043D\u0435\u043B\u044E ({entries}) \u0456 \u043D\u0435 \u043C\u0456\u0441\u0442\u0438\u0442\u044C \u0437\u0430\u043F\u0438\u0441\u0456\u0432 ds-harness-remote. \u041D\u0430\u0442\u0438\u0441\u043D\u0456\u0442\u044C \xAB\u041F\u0440\u043E\u043F\u0443\u0441\u0442\u0438\u0442\u0438 \u043C\u0456\u0433\u0440\u0430\u0446\u0456\u044E \u0439 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0438\xBB \u043D\u0438\u0436\u0447\u0435, \u0449\u043E\u0431 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0438 ds-harness-remote \u0437 \u043E\u043A\u0440\u0435\u043C\u0438\u043C \u0441\u0445\u043E\u0432\u0438\u0449\u0435\u043C, \u043D\u0435 \u0437\u043C\u0456\u043D\u044E\u044E\u0447\u0438 \u0456\u043D\u0448\u0438\u0439 \u043F\u043B\u0430\u0433\u0456\u043D.",
+    storageConflictMoreEntries: "{entries} (\u0456 \u0449\u0435 {count})",
+    skipLegacyStorageMigration: "\u041F\u0440\u043E\u043F\u0443\u0441\u0442\u0438\u0442\u0438 \u043C\u0456\u0433\u0440\u0430\u0446\u0456\u044E \u0439 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0438",
     retryStartup: "\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0438 \u0437\u0430\u043F\u0443\u0441\u043A Remote",
     retryStartupSuccess: "Remote \u0437\u0430\u043F\u0443\u0449\u0435\u043D\u043E.",
     resetIdentity: "\u0421\u043A\u0438\u043D\u0443\u0442\u0438 \u0456\u0434\u0435\u043D\u0442\u0438\u0447\u043D\u0456\u0441\u0442\u044C Remote",
@@ -3485,9 +3505,41 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   function startupErrorMessage(error, t) {
     return error.code === "IDENTITY_INVALID" ? t("identityCorrupted") : error.code === "SERVER_CREDENTIALS_INVALID" ? t("credentialsCorrupted") : error.code === "IDENTITY_LOCKED" ? t("identityLocked") : error.code === "STORAGE_CONFLICT" ? storageConflictMessage(error.message, t) : error.code === "SERVER_CREDENTIALS_BUSY" ? t("connectionCredentialsBusy") : error.code === "SERVER_CREDENTIALS_LOCK_DIRECTORY" ? t("connectionCredentialsLockDirectory") : error.code === "SERVER_CREDENTIALS_LOCK_UNSUPPORTED" ? t("connectionCredentialsLockUnsupported") : error.message || t("remoteStartupFailed");
   }
+  var MANUAL_STORAGE_CONFLICT_PREFIX = "Remote storage ownership could not be verified; nothing was moved. Inspect the legacy directory manually. ", FOREIGN_STORAGE_CONFLICT_PREFIX = "Remote storage ownership could not be verified; nothing was moved. Legacy directory contains no Remote identity records and may belong to another plugin. Skip legacy migration in Remote settings, or inspect it manually. ", TUNNEL_PLUGIN_STORAGE_CONFLICT_PREFIX = "Remote storage ownership could not be verified; nothing was moved. Legacy directory contains no Remote identity records and matches another Remote/tunnel plugin layout. Skip legacy migration in Remote settings to start with fresh ds-harness-remote storage. ", SINGLE_STORAGE_CONFLICT_ENTRY_RE = /^Unexpected entry "([A-Za-z0-9._-]{1,160})" was found\.$/, MULTIPLE_STORAGE_CONFLICT_ENTRIES_RE = /^Unexpected entries ("[A-Za-z0-9._-]{1,160}"(?:, "[A-Za-z0-9._-]{1,160}"){1,7})(?: \(and ([1-9]\d{0,5}) more\))? were found\.$/;
+  function parseUnexpectedEntriesClause(suffix, t) {
+    let single = SINGLE_STORAGE_CONFLICT_ENTRY_RE.exec(suffix);
+    if (single !== null)
+      return { singleName: single[1], formattedEntries: `"${single[1]}"` };
+    let multiple = MULTIPLE_STORAGE_CONFLICT_ENTRIES_RE.exec(suffix);
+    if (multiple === null) return;
+    let entries = multiple[1], moreCount = multiple[2];
+    return {
+      formattedEntries: moreCount === void 0 ? entries : t("storageConflictMoreEntries", { entries, count: Number(moreCount) })
+    };
+  }
+  function isForeignLegacyStorageConflict(error) {
+    if (error?.code !== "STORAGE_CONFLICT") return !1;
+    for (let prefix of [TUNNEL_PLUGIN_STORAGE_CONFLICT_PREFIX, FOREIGN_STORAGE_CONFLICT_PREFIX])
+      if (error.message.startsWith(prefix)) {
+        let suffix = error.message.slice(prefix.length);
+        return SINGLE_STORAGE_CONFLICT_ENTRY_RE.test(suffix) || MULTIPLE_STORAGE_CONFLICT_ENTRIES_RE.test(suffix);
+      }
+    return !1;
+  }
   function storageConflictMessage(message, t) {
-    let match = /^Remote storage ownership could not be verified; nothing was moved\. Inspect the legacy directory manually\. Unexpected entry "([A-Za-z0-9._-]{1,160})" was found\.$/.exec(message);
-    return match === null ? t("storageConflict") : t("storageConflictEntry", { name: match[1] });
+    if (message.startsWith(MANUAL_STORAGE_CONFLICT_PREFIX)) {
+      let parsed = parseUnexpectedEntriesClause(message.slice(MANUAL_STORAGE_CONFLICT_PREFIX.length), t);
+      return parsed === void 0 ? t("storageConflict") : parsed.singleName !== void 0 ? t("storageConflictEntry", { name: parsed.singleName }) : t("storageConflictEntries", { entries: parsed.formattedEntries });
+    }
+    if (message.startsWith(TUNNEL_PLUGIN_STORAGE_CONFLICT_PREFIX)) {
+      let parsed = parseUnexpectedEntriesClause(message.slice(TUNNEL_PLUGIN_STORAGE_CONFLICT_PREFIX.length), t);
+      return parsed === void 0 ? t("storageConflict") : t("storageConflictTunnelPlugin", { entries: parsed.formattedEntries });
+    }
+    if (message.startsWith(FOREIGN_STORAGE_CONFLICT_PREFIX)) {
+      let parsed = parseUnexpectedEntriesClause(message.slice(FOREIGN_STORAGE_CONFLICT_PREFIX.length), t);
+      return parsed === void 0 ? t("storageConflict") : t("storageConflictForeignEntries", { entries: parsed.formattedEntries });
+    }
+    return t("storageConflict");
   }
   function messageOf(reason, t) {
     if (typeof reason == "object" && reason !== null && "code" in reason && typeof reason.code == "string") {
@@ -4644,6 +4696,20 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         } finally {
           setRetryStartupBusy(!1);
         }
+      }, skipLegacyStorageMigration = async () => {
+        if (busy || resetBusy || retryStartupBusy || !writable) return;
+        let run = ++associationReadRun.current;
+        setRetryStartupBusy(!0), setError(void 0), setNotice(void 0);
+        try {
+          let view = await props.control("settings.legacyStorage.skip", {}), status = await props.control("status").catch(() => {
+          });
+          applyView(view, run === associationReadRun.current), status !== void 0 && (setHostStatus(status.host), setHostName(status.deviceName ?? ""), setHostDeviceId(status.host?.deviceId ?? "")), setSignInOpen(!1), view.startupError === void 0 && setNotice({ key: "retryStartupSuccess" });
+        } catch (reason) {
+          setError(messageOf(reason, t)), load().catch(() => {
+          });
+        } finally {
+          setRetryStartupBusy(!1);
+        }
       }, resetIdentitySetting = React.createElement(
         "div",
         { className: "dshRemoteAuthorizationSetting" },
@@ -4656,7 +4722,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         React.createElement("button", {
           type: "button",
           className: "dshRemoteDiscard",
-          disabled: busy || resetBusy || !writable || resetDisabledByStartupState,
+          disabled: busy || resetBusy || retryStartupBusy || !writable || resetDisabledByStartupState,
           onClick: () => void resetIdentity()
         }, t(resetBusy ? "resettingAction" : "resetIdentity"))
       ), reconnectButton = React.createElement("button", {
@@ -4664,10 +4730,16 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         className: "dshRemoteReconnect",
         disabled: reconnectBusy || hostStatus?.configured === !1,
         onClick: () => void reconnectHost()
-      }, t(reconnectBusy ? "reconnectingAction" : "reconnect")), startupErrorBanner = settingsView?.startupError !== void 0 ? React.createElement(
+      }, t(reconnectBusy ? "reconnectingAction" : "reconnect")), canSkipLegacyStorageMigration = writable && isForeignLegacyStorageConflict(settingsView?.startupError), startupErrorBanner = settingsView?.startupError !== void 0 ? React.createElement(
         "div",
         { className: "dshRemoteError", role: "alert" },
         React.createElement("p", null, startupErrorMessage(settingsView.startupError, t)),
+        canSkipLegacyStorageMigration ? React.createElement("button", {
+          type: "button",
+          className: "dshRemoteSave",
+          disabled: busy || resetBusy || retryStartupBusy,
+          onClick: () => void skipLegacyStorageMigration()
+        }, t("skipLegacyStorageMigration")) : null,
         React.createElement("button", {
           type: "button",
           className: "dshRemoteDiscard",
@@ -5267,7 +5339,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               React.createElement("button", {
                 type: "button",
                 className: signInOpen ? "dshRemoteDiscard" : "dshRemoteSave",
-                disabled: busy || resetBusy || !loaded || settingsView?.startupError !== void 0,
+                disabled: busy || resetBusy || retryStartupBusy || !loaded || settingsView?.startupError !== void 0,
                 "aria-expanded": signInOpen,
                 "aria-controls": "dsh-remote-inline-signin",
                 onClick: () => {
