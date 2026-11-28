@@ -286,6 +286,9 @@ struct Index {
   @State botCatalogLoading: boolean = false;
   @State botCatalogError: string = '';
   @State botDetail: BotCatalogRow | undefined = undefined;
+  /** 当前正在对话的 Bot/房间：发送走 bot `send` 路由，而不是普通 prompt。 */
+  @State botTarget: BotCatalogRow | undefined = undefined;
+  @State botReadOnly: string = '';
   private botCatalogRequest: number = 0;
   @State loginServerEditor: boolean = false;
   @State serverInput: string = '';
@@ -799,6 +802,9 @@ struct Index {
     if (this.reconnecting || this.connectedDeviceId !== this.runtime.connectedDeviceId) {
       this.dshWebOpen = false;
       this.botDetail = undefined;
+      // 换主机后旧 Bot 名册作废，别再往已经不存在的目标发。
+      this.botTarget = undefined;
+      this.botReadOnly = '';
       this.botCatalog = [];
       this.botCatalogLoading = false;
       this.botCatalogRequest += 1;
@@ -906,6 +912,22 @@ struct Index {
     const text: string = this.promptInput;
     const picked: PickedImage[] = this.pendingImages;
     if (text.trim().length === 0 && picked.length === 0) {
+      return;
+    }
+    // Bot 会话只收文字：图片走普通 prompt 会绕过 Bot 的工作流。
+    const bot: BotCatalogRow | undefined = this.botTarget;
+    if (bot !== undefined) {
+      if (picked.length > 0) {
+        promptAction.showToast({ message: this.tr('Bot 会话暂不支持图片') });
+        return;
+      }
+      if (this.botReadOnly.length > 0) {
+        promptAction.showToast({ message: this.tr('此主机上的 DS-Bot 为只读') });
+        return;
+      }
+      this.promptInput = '';
+      this.runtime.saveDraft(this.currentSessionId, '');
+      this.runtime.sendBotMessage(bot, text);
       return;
     }
     this.promptInput = '';
@@ -1412,21 +1434,28 @@ struct Index {
   }
 
   private messageImages(item: ChatItem): string[] {
-    const out: string[] = [];
-    for (const body of item.images) {
-      if (body.length > 0) {
-        out.push(body);
-      }
-    }
-    for (const attachmentId of item.imageAttachmentIds) {
-      const body: string = this.runtime.imageFor(attachmentId);
-      if (body.length > 0) {
-        if (!item.images.includes(body)) {
-          out.push(body);
+    // 一条消息只有一份来源：主机认下来的按 attachmentId 查缓存，还没认的用本地那份 base64。
+    // 两路合并会把同一张图显示两次——主机存的字节是重编码过的，和本地 q80 的 base64 不相等，
+    // 原来的 includes 去重挡不住。
+    const cached: string[] = [];
+    if (item.imageAttachmentIds.length > 0) {
+      for (const attachmentId of item.imageAttachmentIds) {
+        const body: string = this.runtime.imageFor(attachmentId);
+        if (body.length > 0) {
+          cached.push(body);
         }
       }
+      if (cached.length === item.imageAttachmentIds.length) {
+        return cached;
+      }
     }
-    return out;
+    const local: string[] = [];
+    for (const body of item.images) {
+      if (body.length > 0) {
+        local.push(body);
+      }
+    }
+    return local.length > 0 ? local : cached;
   }
 
   /** 会话区内容最大宽度：窗口越宽放越宽，不再固定 880。 */
@@ -4745,14 +4774,30 @@ struct Index {
     .width('100%').height('100%')
   }
 
+  /**
+   * 点 Bot/群组直接进它的会话。Bot 会话就是主机上的一条普通 Harness 会话，
+   * 所以复用聊天界面的历史与流式回复；只有发送要改走 bot `send` 路由。
+   */
+  private openBot(row: BotCatalogRow): void {
+    if (row.sessionId.length === 0) {
+      this.botDetail = row;
+      return;
+    }
+    // botTabOpen 为真时整个工作区体被 BotCatalogPage 占着，会话根本露不出来。
+    this.botTabOpen = false;
+    this.botTarget = row;
+    this.runtime.openSession(row.sessionId);
+  }
+
   private async loadBotCatalog(): Promise<void> {
     const request = ++this.botCatalogRequest;
     this.botCatalogError = '';
     this.botCatalogLoading = true;
     try {
-      const rows = await this.runtime.loadBotCatalog();
+      const catalog = await this.runtime.loadBotCatalog();
       if (request === this.botCatalogRequest && this.botTabOpen) {
-        this.botCatalog = rows;
+        this.botCatalog = catalog.rows;
+        this.botReadOnly = catalog.readOnly;
       }
     } catch (error) {
       if (request === this.botCatalogRequest && this.botTabOpen) {
@@ -4793,7 +4838,7 @@ struct Index {
         }
         .width('100%').height(60).padding({ left: 14, right: 14 })
         .border({ width: { bottom: 0.5 }, color: this.pal().border })
-        .onClick(() => { this.botDetail = row; })
+        .onClick(() => { this.openBot(row); })
       }, (row: BotCatalogRow) => row.id)
     }
     .width('100%').backgroundColor(this.pal().card).borderRadius(18).clip(true)
@@ -5116,6 +5161,8 @@ struct Index {
 
   private openCatalogSession(session: HarnessRemoteSession): void {
     this.closeDrawer();
+    // 从普通会话进来就不是 Bot 对话了，发送得回到普通 prompt。
+    this.botTarget = undefined;
     this.runtime.openSession(session.sessionId);
   }
 
@@ -6107,7 +6154,11 @@ struct Index {
           .alignItems(HorizontalAlign.Start)
         }
         .width('100%')
-        .constraintSize({ maxHeight: '78%' })
+        // 只有 layoutWeight 能给 Scroll 一个确定的高度：之前这里写 maxHeight '78%'，
+        // 而外层 Column 同时被 maxHeight '68%' 卡着，两个百分比互相参照，Scroll 拿不到
+        // 有界高度就按内容全长铺开，把底部的「推理等级」行和列表末尾一起顶出屏幕。
+        .layoutWeight(1)
+        .align(Alignment.Top)
         .scrollBar(BarState.Auto)
         if (this.pendingModel === undefined && this.currentModelEfforts().length > 0) {
           this.ModelOptionRow(this.tr('推理等级') + ' · ' + (this.currentModelEffort || this.tr('默认')),
@@ -6118,6 +6169,7 @@ struct Index {
         }
       }
       .width('100%')
+      // 68% 是上限不是定高：内容少时面板自然收缩，内容多时 Scroll 用 layoutWeight 吃掉剩余空间。
       .constraintSize({ maxHeight: '68%' })
       .padding({ left: 16, right: 16, top: 12, bottom: 16 })
       .backgroundColor(this.pal().panel)

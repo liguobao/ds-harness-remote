@@ -184,11 +184,14 @@
     dc.binaryType = 'arraybuffer';
     dc.onopen = function () {
       log('dc open label=' + dc.label);
+      // 先跑完选路探测再报 open，与 Android（adaptive-transport 里 await rtc.connect()
+      // 之后才发 transport.selected）保持同一顺序。主机在 DC 刚打开到探测结束之间
+      // 只放行入站、不放行出站，抢在探测前开口会让主机的第一条回包直接失败断链。
       detectTransport(pc).then(function (kind) {
         log('selected transport=' + kind);
         call('onTransport', kind);
+        call('onDataOpen', '1');
       });
-      call('onDataOpen', '1');
       // DC 打开后再报一次选中路径：候选对通常在 DC 打通之后才 nominate
       reportSelectedPath();
     };

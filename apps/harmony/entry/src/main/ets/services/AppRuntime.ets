@@ -1,7 +1,7 @@
 import { DshWebLan } from '../net/DshWebLan';
 import { DshWebGrant, parseDshWebGrant } from '../net/DshWebGrant';
 import { PluginSettingOperation, PluginSettingsForm } from '../net/PluginSettings';
-import { BotCatalogRow, parseBotCatalog } from '../net/BotCatalog';
+import { BotCatalog, BotCatalogRow, parseBotCatalog } from '../net/BotCatalog';
 import { TerminalSession } from '../net/TerminalSession';
 import { HostPluginBundle } from '../net/PluginInventory';
 import { common } from '@kit.AbilityKit';
@@ -1939,7 +1939,11 @@ export class AppRuntime {
     }
   }
 
-  async loadBotCatalog(): Promise<BotCatalogRow[]> {
+  /**
+   * `plugin.route.call` 的一条 Bot 路由。主机对 endpoint 有编译期白名单，
+   * 未知名字会在路由层就报 INVALID_MESSAGE，所以这里先自己挡一道。
+   */
+  private async botRoute(endpoint: string, payload: Record<string, Object | null> | null): Promise<Object> {
     const core = this.core;
     if (core === undefined || this.phase !== PHASE_CHAT || this.reconnecting) {
       throw new Error('BOT_DISCONNECTED');
@@ -1947,13 +1951,63 @@ export class AppRuntime {
     if (this.hostFeatures?.capabilities.includes('plugin.route.v1') !== true) {
       throw new Error('BOT_UNSUPPORTED');
     }
-    const body: Record<string, Object | null> = { 'endpoint': 'state', 'payload': null };
+    const body: Record<string, Object | null> = { 'endpoint': endpoint, 'payload': payload };
     const request: Record<string, Object> = { 'route': 'api/bot', 'body': body };
     const value = await core.rpc('plugin.route.call', request);
     if (core !== this.core || this.reconnecting || this.phase !== PHASE_CHAT) {
       throw new Error('BOT_DISCONNECTED');
     }
-    return parseBotCatalog(value);
+    return value;
+  }
+
+  async loadBotCatalog(): Promise<BotCatalog> {
+    return parseBotCatalog(await this.botRoute('state', null));
+  }
+
+  /**
+   * 给 Bot 发一条文字。报文里的 sessionId 是 **bot/room 名册 id**，不是 Harness 会话 id
+   * （见 app-core `botMessageRequest`）；回执只表示主机收下了，回复走会话流。
+   * 和普通 prompt 一样先插气泡，失败再撤掉。
+   */
+  async sendBotMessage(row: BotCatalogRow, text: string): Promise<void> {
+    const trimmed: string = text.trim();
+    if (row.id.length === 0 || trimmed.length === 0) {
+      return;
+    }
+    const requestId: string = randomId();
+    const bubble: ChatItem = new ChatItem();
+    bubble.id = `local:${requestId}`;
+    bubble.kind = 'user';
+    bubble.role = 'user';
+    bubble.text = trimmed;
+    bubble.requestRpcId = requestId;
+    bubble.sessionId = this.currentSessionId;
+    bubble.timestamp = Date.now();
+    const next: ChatItem[] = this.messages.slice();
+    next.push(bubble);
+    this.messages = next;
+    this.errorMsg = '';
+    this.notify();
+    try {
+      const payload: Record<string, Object | null> = { 'sessionId': row.id, 'text': trimmed };
+      const value = await this.botRoute('send', payload);
+      const envelope = asRecord(asRecord(value)?.['json']);
+      if (asRecord(value)?.['status'] !== 200 || envelope === undefined || envelope['ok'] !== true) {
+        const error = asRecord(envelope?.['error']) ?? {};
+        throw new Error(jsonStr(error, 'code', '') === 'bot/stale' ? 'BOT_STALE' : 'BOT_UNAVAILABLE');
+      }
+    } catch (error) {
+      const kept: ChatItem[] = [];
+      for (const item of this.messages) {
+        if (item.id !== `local:${requestId}`) {
+          kept.push(item);
+        }
+      }
+      this.messages = kept;
+      this.errorMsg = error instanceof Error && error.message === 'BOT_STALE'
+        ? t('Bot 名册已变化，请重新打开') : t('Bot 发送失败');
+      this.notify();
+    }
   }
 
   openTerminalSession(sessionId: string): TerminalSession | undefined {
