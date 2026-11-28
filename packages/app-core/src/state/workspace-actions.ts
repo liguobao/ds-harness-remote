@@ -43,9 +43,10 @@ interface WorkspaceAccess extends StoreAccess {
   connection: AndroidRemoteRuntime
   getConnectionGeneration(): number
   closeActiveCursorStream(notifyRemote?: boolean): Promise<void>
+  reconcileCodexSession?(session: RemoteSession, previousSelected?: RemoteSession): void
 }
 
-export function createWorkspaceActions({ set, get, connection, getConnectionGeneration, closeActiveCursorStream }: WorkspaceAccess): Pick<AppState,
+export function createWorkspaceActions({ set, get, connection, getConnectionGeneration, closeActiveCursorStream, reconcileCodexSession }: WorkspaceAccess): Pick<AppState,
   'refreshWorkspaces' | 'workspaceRename' | 'workspaceDelete' | 'workspaceMove' | 'toggleFavoriteWorkspace' | 'removeFavoriteWorkspace' | 'openFavoriteWorkspaceSession' | 'hostListDirectory' | 'workspaceCreate'> {
   let mutationGeneration = 0
   let refreshGeneration = 0
@@ -246,6 +247,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
           set({ workspaceCatalog: { backend, loading: false } })
           return
         }
+        const previousSelected = get().selectedSession
         set(state => {
           const nextArchived = archivedSessionIds ?? state.archivedSessionIds ?? []
           const archivedSet = new Set(nextArchived)
@@ -277,6 +279,17 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
           }
         })
         persistCatalogNow()
+        if (
+          backend === 'codex'
+          && current()
+          && !get().busyAction?.startsWith('session:')
+          && get().busyAction !== 'send-message'
+        ) {
+          const selected = get().selectedSession
+          if (selected?.backend === 'codex') {
+            reconcileCodexSession?.(selected, previousSelected)
+          }
+        }
       } catch (error) {
         if (!current()) return
         // A category failure stays with that category, including late tab switches.

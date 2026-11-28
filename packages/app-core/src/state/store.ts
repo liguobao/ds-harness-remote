@@ -7,6 +7,7 @@ import { create } from 'zustand'
 import { getActiveLanguage } from '../locales/i18n'
 import { DEFAULT_CHAT_APPEARANCE } from '../ui/theme'
 import { createAccountActions } from './account-actions'
+import { reconcileCodexSessionIfNeeded } from './codex-reconcile'
 import { createConnectionActions } from './connection-actions'
 import { createPreferenceActions } from './preference-actions'
 import { createPromptActions } from './prompt-actions'
@@ -50,6 +51,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     set, get, connection: runtime.connection,
     getConnectionGeneration: () => runtime.connectionGeneration,
     closeActiveCursorStream: notifyRemote => runtime.closeActiveCursorStream(notifyRemote),
+    reconcileCodexSession: (selected, previousSelected) =>
+      reconcileCodexSessionIfNeeded({ get, set, runtime }, selected, previousSelected),
   }),
   bootPhase: 'loading',
   devices: [],

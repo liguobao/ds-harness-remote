@@ -45,11 +45,12 @@ import { saveCodexPermissionPreset } from '../services/storage'
 import * as browseMemoryModule from '../services/browse-memory'
 import { browseKey, browseScope, getCachedSessionMessages, recordHandoffOrigin, saveSessionMessagesSnapshot, updateBrowseEntry, useBrowseMemory } from '../services/browse-memory'
 import type { AgentBackend, ChatItem, RemoteSession, WorkspaceView } from '../types'
+import { syncActiveCodexTurn } from './codex-reconcile'
 import { loadSavedCodexPermissions, withBestCodexPermission, withCodexPermissionState } from './codex-session-state'
 import { foldHistory, settleTurnItems } from './event-reducer'
 import { inboxRpcIds, mergeHistoryAndLive, oldestSeq, prependHistory, reconcileDeliveryStates, reconcileUserQuestionsProjection, reuseUnchangedChatItems } from './message-helpers'
 import type { SessionAccess } from './session-runtime'
-import { applyFeedback, latestHistoryLifecycle, record, withActiveCodexTurn } from './session-state'
+import { applyFeedback, latestHistoryLifecycle, record } from './session-state'
 import type { AppState, HandoffSessionResult } from './store-state'
 
 const ACP_PAGE_SIZE = 60
@@ -81,9 +82,6 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
   let permissionSelectToken = 0
   let agentPresetLoadToken = 0
   let agentPresetSelectToken = 0
-  // Track sessions currently displaying an offline browse-memory snapshot so
-  // online read-only handoff loads never shortcut to stale offline messages.
-  const offlineOnlySessionIds = new Set<string>()
 
   const isHarnessBackend = (backend?: RemoteSession['backend']) =>
     (backend ?? 'harness') === 'harness'
@@ -477,7 +475,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       }
 
       if (get().connection.phase !== 'connected') {
-        offlineOnlySessionIds.add(session.sessionId)
+        runtime.offlineOnlySessionIds.add(session.sessionId)
         syncHandoffOrigin(preservedMessages)
         set(state => ({
           busyAction: undefined,
@@ -604,7 +602,11 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           ) => {
             const timeline = createCodexTimelineState({ ...read.thread, turns: [] })
             if (timeline === undefined) throw new Error(zhCN.runtime.codexInvalidResponse)
-            runtime.activeCodexTimeline = withActiveCodexTurn(timeline, history.activeTurnId)
+            const activeTurnId = history.activeTurnId !== undefined
+              && !runtime.isCodexTurnCompleted(threadId, history.activeTurnId)
+              ? history.activeTurnId
+              : undefined
+            runtime.activeCodexTimeline = syncActiveCodexTurn(timeline, activeTurnId)
             const items = foldHistory(history.events, session.sessionId, true)
             set(state => {
               const latestSession = state.sessions.find(item => item.sessionId === session.sessionId) ?? session
@@ -612,15 +614,13 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               const nextSession = {
                 ...baseSession,
                 ...read.session,
-                ...(history.activeTurnId !== undefined ? { running: true } : recovering ? { running: false } : {}),
+                running: activeTurnId !== undefined,
               }
               const prevList = state.messages[session.sessionId]
               const codexMerged = mergeHistoryAndLive(items, browseLive(items, prevList ?? []))
-              const codexSettled = history.activeTurnId !== undefined
-                ? settleTurnItems(codexMerged, undefined, history.activeTurnId)
-                : nextSession.running === false
-                  ? settleTurnItems(codexMerged)
-                  : codexMerged
+              const codexSettled = activeTurnId !== undefined
+                ? settleTurnItems(codexMerged, undefined, activeTurnId)
+                : settleTurnItems(codexMerged)
               const nextList = reuseUnchangedChatItems(prevList, codexSettled)
               if (nextList !== prevList && canPersistSnapshot()) saveSessionMessagesSnapshot(memoryScope, session.sessionId, nextList)
               syncHandoffOrigin(nextList)
@@ -637,19 +637,30 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               }
             })
           }
-          const applyCodexRefreshedHistory = (history: Awaited<ReturnType<typeof readCodexHistoryPage>>) => {
+          const applyCodexRefreshedHistory = (
+            history: Awaited<ReturnType<typeof readCodexHistoryPage>>,
+            snapshotActiveTurnId: string | undefined,
+          ) => {
             const items = foldHistory(history.events, session.sessionId, true)
             const activeTurnId = history.activeTurnId !== undefined
               && !runtime.isCodexTurnCompleted(threadId, history.activeTurnId)
               ? history.activeTurnId
               : undefined
-            if (runtime.activeCodexTimeline?.session.nativeId === threadId && activeTurnId !== undefined
-              && runtime.activeCodexTimeline.activeTurnId === undefined) {
-              runtime.activeCodexTimeline = withActiveCodexTurn(runtime.activeCodexTimeline, activeTurnId)
+            const timelineTurnId = runtime.activeCodexTimeline?.session.nativeId === threadId
+              ? runtime.activeCodexTimeline.activeTurnId
+              : undefined
+            const liveNewTurnId = timelineTurnId !== undefined && timelineTurnId !== snapshotActiveTurnId
+              ? timelineTurnId
+              : undefined
+            const effectiveActiveTurnId = activeTurnId ?? liveNewTurnId
+            if (runtime.activeCodexTimeline?.session.nativeId === threadId) {
+              runtime.activeCodexTimeline = syncActiveCodexTurn(
+                runtime.activeCodexTimeline,
+                effectiveActiveTurnId,
+              )
             }
             set(state => {
               const prevList = state.messages[session.sessionId]
-              const effectiveActiveTurnId = activeTurnId ?? runtime.activeCodexTimeline?.activeTurnId
               const activeTurnKnown = effectiveActiveTurnId !== undefined
               const codexMerged = mergeHistoryAndLive(items, browseLive(items, prevList ?? []))
               const codexSettled = effectiveActiveTurnId !== undefined
@@ -675,6 +686,9 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             })
           }
           const openCodexSubscription = async (recovering: boolean) => {
+            const snapshotActiveTurnId = runtime.activeCodexTimeline?.session.nativeId === threadId
+              ? runtime.activeCodexTimeline.activeTurnId
+              : undefined
             let subscribedStream: import('@dsh-remote/client-core').CodexStream | undefined
             let streamClosed = false
             let ready = false
@@ -734,7 +748,8 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
                 await stream.close().catch(() => undefined)
                 throw new Error(zhCN.runtime.codexUnavailable)
               }
-              applyCodexRefreshedHistory(refreshed)
+              runtime.flushPendingCodexFrames()
+              applyCodexRefreshedHistory(refreshed, snapshotActiveTurnId)
             }
             ready = true
             set(state => ({
@@ -1024,7 +1039,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       try {
         await load()
         if (!current()) return false
-        offlineOnlySessionIds.delete(session.sessionId)
+        runtime.offlineOnlySessionIds.delete(session.sessionId)
         return await finishOpen()
       } catch (error) {
         if (!current()) return false
@@ -1139,7 +1154,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       }
       const isSelectedLiveSession = get().selectedSession?.sessionId === sid
         && (get().selectedSession?.backend ?? 'harness') === (session.backend ?? 'harness')
-        && !offlineOnlySessionIds.has(sid)
+        && !runtime.offlineOnlySessionIds.has(sid)
       if (isSelectedLiveSession && cached.length > 0) return cached
 
       const finalizeReadOnlyItems = (items: ChatItem[]): ChatItem[] => {

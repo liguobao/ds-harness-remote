@@ -13,7 +13,7 @@ import { loadKimiCatalog, loadKimiModels, mergeKimiCatalog } from '../services/k
 import { loadPiCatalog, loadPiModels, mergePiCatalog } from '../services/pi'
 import { AndroidRemoteRuntime } from '../services/remote-runtime'
 import { saveRecentWorkspaces } from '../services/storage'
-import type { ModelSelection, MuxStreamFrame, RemoteSession, WorkspaceShortcut, WorkspaceView } from '../types'
+import type { ModelSelection, MuxStreamFrame, RemoteSession, WorkspaceShortcut } from '../types'
 import { acpClientForBackend, acpUnavailableMessage } from './acp-backend-helpers'
 import type { StoreAccess } from './store-state'
 
@@ -60,6 +60,8 @@ export class SessionRuntime {
   private cursorRecoveryTimer: ReturnType<typeof setTimeout> | undefined
   private cursorStreamGeneration = 0
   private readonly completedCodexTurns = new Set<string>()
+  /** Sessions currently displaying an offline/connecting snapshot awaiting live open. */
+  readonly offlineOnlySessionIds = new Set<string>()
   historyCompactMode?: boolean
   readonly browsePages = new Map<string, {oldestLoadedSeq?: number; historyHasMore: boolean}>()
   sessionReadAbort: AbortController | undefined
@@ -332,6 +334,10 @@ export class SessionRuntime {
 
   isCodexTurnCompleted(threadId: string, turnId: string): boolean {
     return this.completedCodexTurns.has(`${threadId}:${turnId}`)
+  }
+
+  clearCompletedCodexTurns(): void {
+    this.completedCodexTurns.clear()
   }
 
   async closeActiveCodexStream(notifyRemote = true): Promise<void> {
