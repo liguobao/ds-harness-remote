@@ -3,7 +3,7 @@ import { connectionLog } from './connection-log'
 // equal expo.version in both apps/android/app.json and apps/ios/app.json, so
 // this stays correct for either platform without importing an app's config.
 import appPackage from '../../package.json'
-import { MAX_DEVICE_NAME_LENGTH, attentionDigestSchema, deviceTokenPairSchema, type AttentionDigest, type DeviceTokenPair as TokenPair } from '@dsh-remote/protocol'
+import { MAX_DEVICE_NAME_LENGTH, attentionDigestSchema, deviceTokenPairSchema, parseRtcIceServers, type AttentionDigest, type DeviceTokenPair as TokenPair } from '@dsh-remote/protocol'
 import { RemoteApiError } from '../lib/errors'
 import { normalizeServerUrl } from '../lib/server-url'
 import type {
@@ -342,8 +342,8 @@ export class RemoteServerApi {
     const body = await this.request<unknown>(
       `/api/v1/turn/credentials?connection_id=${encodeURIComponent(connectionId)}`,
     )
-    if (!isRecord(body) || !Array.isArray(body.iceServers)) return []
-    return body.iceServers.flatMap(parseIceServer)
+    if (!isRecord(body)) return []
+    return parseRtcIceServers(body.iceServers)
   }
 
   private async request<TResult>(
@@ -480,17 +480,6 @@ function parseAuthorizedPeer(input: unknown): AuthorizedPeerDevice {
     ...(typeof input.harnessVersion === 'string' ? { harnessVersion: input.harnessVersion } : {}),
     ...(attentionDigest !== undefined ? { attentionDigest } : {}),
   }
-}
-
-function parseIceServer(input: unknown): RtcIceServer[] {
-  if (!isRecord(input)) return []
-  const urls = input.urls
-  if (typeof urls !== 'string' && !(Array.isArray(urls) && urls.every(url => typeof url === 'string'))) return []
-  return [{
-    urls,
-    ...(typeof input.username === 'string' ? { username: input.username } : {}),
-    ...(typeof input.credential === 'string' ? { credential: input.credential } : {}),
-  }]
 }
 
 function invalidResponse(name: string): never {

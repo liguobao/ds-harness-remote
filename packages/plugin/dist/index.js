@@ -65011,6 +65011,83 @@ var dshWebLanGrantSchema = dshWebGrantSchema.extend({
   })
 });
 
+// packages/protocol/dist/base64.js
+var BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+var BASE64_LOOKUP = (() => {
+  const table = new Int16Array(256).fill(-1);
+  for (let i = 0; i < BASE64_ALPHABET.length; i += 1) {
+    table[BASE64_ALPHABET.charCodeAt(i)] = i;
+  }
+  return table;
+})();
+function bytesToBase64(bytes) {
+  const len = bytes.length;
+  if (len === 0)
+    return "";
+  const out = [];
+  let i = 0;
+  for (; i + 2 < len; i += 3) {
+    const n = bytes[i] << 16 | bytes[i + 1] << 8 | bytes[i + 2];
+    out.push(BASE64_ALPHABET[n >>> 18 & 63] + BASE64_ALPHABET[n >>> 12 & 63] + BASE64_ALPHABET[n >>> 6 & 63] + BASE64_ALPHABET[n & 63]);
+  }
+  if (i < len) {
+    const a = bytes[i];
+    const hasB = i + 1 < len;
+    const b = hasB ? bytes[i + 1] : 0;
+    const n = a << 16 | b << 8;
+    out.push(BASE64_ALPHABET[n >>> 18 & 63] + BASE64_ALPHABET[n >>> 12 & 63] + (hasB ? BASE64_ALPHABET[n >>> 6 & 63] : "=") + "=");
+  }
+  return out.join("");
+}
+function base64ToBytes(encoded, options = {}) {
+  const fail6 = (reason) => options.createError?.(reason) ?? new Error(reason === "invalid" ? "Invalid base64 payload" : "Non-canonical base64 payload");
+  const clean4 = options.stripWhitespace ? encoded.replace(/\s+/g, "") : encoded;
+  if (clean4.length === 0)
+    return new Uint8Array(0);
+  if (clean4.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(clean4)) {
+    throw fail6("invalid");
+  }
+  const padding = clean4.endsWith("==") ? 2 : clean4.endsWith("=") ? 1 : 0;
+  const outLength = clean4.length / 4 * 3 - padding;
+  const out = new Uint8Array(outLength);
+  let offset2 = 0;
+  for (let i = 0; i < clean4.length; i += 4) {
+    const c1 = BASE64_LOOKUP[clean4.charCodeAt(i)];
+    const c2 = BASE64_LOOKUP[clean4.charCodeAt(i + 1)];
+    const c3 = clean4[i + 2] === "=" ? 0 : BASE64_LOOKUP[clean4.charCodeAt(i + 2)];
+    const c4 = clean4[i + 3] === "=" ? 0 : BASE64_LOOKUP[clean4.charCodeAt(i + 3)];
+    if (c1 < 0 || c2 < 0 || c3 < 0 || c4 < 0)
+      throw fail6("invalid");
+    const triple = c1 << 18 | c2 << 12 | c3 << 6 | c4;
+    if (offset2 < outLength)
+      out[offset2++] = triple >> 16 & 255;
+    if (offset2 < outLength)
+      out[offset2++] = triple >> 8 & 255;
+    if (offset2 < outLength)
+      out[offset2++] = triple & 255;
+  }
+  if (options.canonical && bytesToBase64(out) !== clean4) {
+    throw fail6("non-canonical");
+  }
+  return out;
+}
+
+// packages/protocol/dist/ice-servers.js
+function parseRtcIceServer(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return void 0;
+  const record13 = value;
+  const urls = record13.urls;
+  if (typeof urls !== "string" && !(Array.isArray(urls) && urls.every((item) => typeof item === "string"))) {
+    return void 0;
+  }
+  return {
+    urls,
+    ...typeof record13.username === "string" ? { username: record13.username } : {},
+    ...typeof record13.credential === "string" ? { credential: record13.credential } : {}
+  };
+}
+
 // packages/protocol/dist/index.js
 var WEBRTC_RESUME_CAPABILITY = "transport.webrtc.resume.v1";
 var RELAY_RESUME_CAPABILITY = "transport.relay.resume.v1";
@@ -75805,16 +75882,11 @@ function parseAuthorizedPeer(value) {
   };
 }
 function parseIceServer(value) {
-  const item = requireRecord(value, "ICE server");
-  const urls = item.urls;
-  if (typeof urls !== "string" && !(Array.isArray(urls) && urls.every((url2) => typeof url2 === "string"))) {
+  const parsed = parseRtcIceServer(value);
+  if (parsed === void 0) {
     throw new ServerApiError("INVALID_MESSAGE", "The Server returned an invalid ICE server.", false);
   }
-  return {
-    urls,
-    ...typeof item.username === "string" ? { username: item.username } : {},
-    ...typeof item.credential === "string" ? { credential: item.credential } : {}
-  };
+  return parsed;
 }
 function isIdentityKey(value) {
   try {
@@ -76703,7 +76775,7 @@ var CodexRemoteClient = class {
         const result = await this.core.rpc("codex.app.transfer.read", { transferId, index }, signal);
         if (result.transferId !== transferId || result.index !== index)
           throw invalidResponse("transfer ordering");
-        const chunk = base64ToBytes(result.data);
+        const chunk = base64ToBytes2(result.data);
         const expected = Math.min(CODEX_APP_TRANSFER_CHUNK_BYTES, committed.totalBytes - offset2);
         if (chunk.byteLength !== expected)
           throw invalidResponse("transfer chunk");
@@ -77115,25 +77187,8 @@ function normalizeTimestamp(value) {
     return 0;
   return value < 1e10 ? value * 1e3 : value;
 }
-function bytesToBase64(value) {
-  let binary = "";
-  for (let index = 0; index < value.length; index += 1)
-    binary += String.fromCharCode(value[index]);
-  return btoa(binary);
-}
-function base64ToBytes(value) {
-  let binary;
-  try {
-    binary = atob(value);
-  } catch {
-    throw invalidResponse("transfer data");
-  }
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1)
-    bytes[index] = binary.charCodeAt(index);
-  if (bytesToBase64(bytes) !== value)
-    throw invalidResponse("transfer data");
-  return bytes;
+function base64ToBytes2(value) {
+  return base64ToBytes(value, { canonical: true, createError: () => invalidResponse("transfer data") });
 }
 function invalidResponse(part) {
   return new RemoteGatewayError("INVALID_MESSAGE", `The Host returned an invalid Codex ${part}.`);
@@ -89731,7 +89786,7 @@ var RemoteTypertGateway2 = class {
         await this.client.rpc("harness.remote.transfer.chunk", {
           transferId,
           index,
-          data: bytesToBase642(chunk)
+          data: bytesToBase64(chunk)
         }, signal);
       }
       const committed = rpcOptions === void 0 ? await this.client.rpc(
@@ -89770,7 +89825,7 @@ var RemoteTypertGateway2 = class {
       if (result.transferId !== transferId || result.index !== index) {
         throw new Error("The remote Host returned an out-of-order Harness Remote transfer chunk.");
       }
-      const chunk = base64ToBytes2(result.data);
+      const chunk = base64ToBytes3(result.data);
       const expectedBytes = Math.min(HARNESS_API_TRANSFER_CHUNK_BYTES, committed.totalBytes - offset2);
       if (chunk.byteLength !== expectedBytes) {
         throw new Error("The remote Host returned an invalid Harness Remote transfer chunk.");
@@ -89873,29 +89928,18 @@ function remoteFailure(failure4) {
     details: failure4.details
   });
 }
-function bytesToBase642(bytes) {
-  let binary = "";
-  for (let offset2 = 0; offset2 < bytes.byteLength; offset2 += 32768) {
-    binary += String.fromCharCode(...bytes.subarray(offset2, Math.min(offset2 + 32768, bytes.byteLength)));
-  }
-  return btoa(binary);
-}
-function base64ToBytes2(value) {
-  let binary;
-  try {
-    binary = atob(value);
-  } catch {
-    throw new Error("The remote Host returned malformed Harness Remote transfer data.");
-  }
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-  if (bytesToBase642(bytes) !== value) throw new Error("The remote Host returned non-canonical Harness Remote transfer data.");
-  return bytes;
+function base64ToBytes3(value) {
+  return base64ToBytes(value, {
+    canonical: true,
+    createError: (reason) => new Error(
+      reason === "invalid" ? "The remote Host returned malformed Harness Remote transfer data." : "The remote Host returned non-canonical Harness Remote transfer data."
+    )
+  });
 }
 function normalizeWorkspaceBinaryResult(endpoint, value) {
   if (!WORKSPACE_BINARY_ENDPOINTS.has(endpoint)) return value;
   if (!isRecord9(value) || typeof value.data !== "string") return value;
-  return { ...value, data: base64ToBytes2(value.data) };
+  return { ...value, data: base64ToBytes3(value.data) };
 }
 function isRecord9(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);

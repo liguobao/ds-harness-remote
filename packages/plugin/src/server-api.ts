@@ -2,7 +2,7 @@ import { AccountTwoFactorRequired } from './account-two-factor-required.js'
 import type { PairingCredentials } from './pairing-contract.js'
 import { platform } from 'node:os'
 import { fromBase64Url, toBase64Url } from '@dsh-remote/crypto'
-import { deviceTokenPairSchema, type DeviceTokenPair as TokenPair } from '@dsh-remote/protocol'
+import { deviceTokenPairSchema, parseRtcIceServer, type DeviceTokenPair as TokenPair } from '@dsh-remote/protocol'
 import type { RtcIceServer } from '@dsh-remote/webrtc'
 import type { HostIdentity } from './identity-store.js'
 import { ServerCredentialsBusyError, ServerCredentialsLockDirectoryError, ServerCredentialsLockUnsupportedError, type ServerCredentialStore, type ServerCredentials } from './server-credentials.js'
@@ -862,16 +862,11 @@ function parseAuthorizedPeer(value: unknown): AuthorizedPeerDevice {
 }
 
 function parseIceServer(value: unknown): RtcIceServer {
-  const item = requireRecord(value, 'ICE server')
-  const urls = item.urls
-  if (typeof urls !== 'string' && !(Array.isArray(urls) && urls.every(url => typeof url === 'string'))) {
+  const parsed = parseRtcIceServer(value)
+  if (parsed === undefined) {
     throw new ServerApiError('INVALID_MESSAGE', 'The Server returned an invalid ICE server.', false)
   }
-  return {
-    urls,
-    ...(typeof item.username === 'string' ? { username: item.username } : {}),
-    ...(typeof item.credential === 'string' ? { credential: item.credential } : {}),
-  }
+  return parsed
 }
 
 function isIdentityKey(value: string): boolean {

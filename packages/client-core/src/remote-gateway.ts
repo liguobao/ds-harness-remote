@@ -1,4 +1,6 @@
 import {
+  base64ToBytes as decodeCanonicalBase64,
+  bytesToBase64,
   HARNESS_API_TRANSFER_CHUNK_BYTES,
   MAX_HARNESS_API_TRANSFER_BYTES,
   MAX_REMOTE_CAPABILITY_ENTRIES,
@@ -682,27 +684,16 @@ function transferChunkTimeout(options: RemoteGatewayOptions | undefined): number
   return chunkTimeoutMs
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = ''
-  for (let offset = 0; offset < bytes.byteLength; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.byteLength)))
-  }
-  return btoa(binary)
-}
-
 function base64ToBytes(value: string): Uint8Array {
-  let binary: string
-  try {
-    binary = atob(value)
-  } catch {
-    throw new RemoteGatewayError('INVALID_MESSAGE', 'The remote Host returned malformed Harness Remote transfer data.')
-  }
-  const bytes = new Uint8Array(binary.length)
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
-  if (bytesToBase64(bytes) !== value) {
-    throw new RemoteGatewayError('INVALID_MESSAGE', 'The remote Host returned non-canonical Harness Remote transfer data.')
-  }
-  return bytes
+  return decodeCanonicalBase64(value, {
+    canonical: true,
+    createError: reason => new RemoteGatewayError(
+      'INVALID_MESSAGE',
+      reason === 'invalid'
+        ? 'The remote Host returned malformed Harness Remote transfer data.'
+        : 'The remote Host returned non-canonical Harness Remote transfer data.',
+    ),
+  })
 }
 
 export function createRemoteId(): string {
