@@ -1955,11 +1955,20 @@ struct Index {
   private chatRows(): ChatItem[] {
     // 排队中的消息不进会话流：它们还没发出去，混在已发送的消息里就分不清了。
     // 队列由输入框上方的队列条单独呈现。
-    const source: ChatItem[] = this.messages.filter((item: ChatItem) => !item.queued);
-    const key: string = `${this.languageMode}|${this.expandedRuns.join(',')}`;
-    if (source === this.chatRowsSource && key === this.chatRowsKey) {
+    const all: ChatItem[] = this.messages;
+    let queuedCount: number = 0;
+    for (const item of all) {
+      if (item.queued) {
+        queuedCount++;
+      }
+    }
+    const key: string = `${this.languageMode}|${this.expandedRuns.join(',')}|${queuedCount}`;
+    // 缓存要按「有排队项」区分：全量 messages 不变但排队标记变化时也得重建，
+    // 而 filter 每次都产新数组会让身份比较永远失败、缓存彻底失效。
+    if (queuedCount === 0 && all === this.chatRowsSource && key === this.chatRowsKey) {
       return this.chatRowsCache;
     }
+    const source: ChatItem[] = queuedCount === 0 ? all : all.filter((item: ChatItem) => !item.queued);
     const rows: ChatItem[] = [];
     let index: number = 0;
     while (index < source.length) {
@@ -1990,7 +1999,8 @@ struct Index {
       index = end;
     }
     const merged: ChatItem[] = this.mergeAssistantRows(rows);
-    this.chatRowsSource = source;
+    // 存全量 messages 作为身份标记：source 在有排队项时是新数组，拿它比较永远不等。
+    this.chatRowsSource = all;
     this.chatRowsKey = key;
     this.chatRowsCache = merged;
     return merged;
@@ -5470,16 +5480,77 @@ struct Index {
     this.runtime.openSession(session.sessionId);
   }
 
+  /**
+   * 这个会话当前需要用户注意什么。返回空串表示没有值得标记的状态。
+   * 只有当前会话才可能处于「等待问答/审批/运行中」——这些状态来自本机已加载
+   * 的消息流，别的会话我们并不知道，不能凭空标绿。
+   */
+  private sessionStatusColor(session: HarnessRemoteSession): string {
+    if (session.sessionId !== this.runtime.currentSessionId) {
+      return '';
+    }
+    if (this.hasPendingQuestion()) {
+      return this.pal().danger;
+    }
+    if (this.hasPendingApproval()) {
+      return '#F5A623';
+    }
+    if (this.generating) {
+      return this.pal().primary;
+    }
+    return '';
+  }
+
+  private sessionStatusLabel(session: HarnessRemoteSession): string {
+    if (session.sessionId !== this.runtime.currentSessionId) {
+      return '';
+    }
+    if (this.hasPendingQuestion()) {
+      return this.tr('等待回答');
+    }
+    if (this.hasPendingApproval()) {
+      return this.tr('等待审批');
+    }
+    if (this.generating) {
+      return this.tr('运行中');
+    }
+    return '';
+  }
+
+  private hasPendingQuestion(): boolean {
+    for (const item of this.messages) {
+      if (item.kind === 'question' && item.questionOutcome.length === 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private hasPendingApproval(): boolean {
+    for (const item of this.messages) {
+      if (item.kind === 'approval' && item.approvalOutcome.length === 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   @Builder
   SessionCatalogRow(session: HarnessRemoteSession) {
     Row({ space: 6 }) {
       Button({ type: ButtonType.Normal }) {
         Row({ space: 6 }) {
-          // 不给每个 running 会话点绿点：主机的 `running` 只表示会话存在/活跃，
-          // 几乎所有会话都是 true，于是每条都绿，反而看不出谁真的在跑。
-          // 只有正在流式生成（真正在产出回复）的那条才标记。
-          if (session.sessionId === this.runtime.currentSessionId && this.generating) {
-            Column().width(6).height(6).borderRadius(3).backgroundColor(this.pal().success)
+          // 状态标记，优先级对齐 Android attention-store：
+          // 等待问答 > 等待审批 > 运行中。没有状态就不显示，绝不因为主机的
+          // `running` 为 true 就点绿点——那个字段几乎对所有会话都是 true，
+          // 满屏绿点等于没有状态。
+          if (this.sessionStatusColor(session).length > 0) {
+            Column()
+              .width(6)
+              .height(6)
+              .borderRadius(3)
+              .backgroundColor(this.sessionStatusColor(session))
+              .accessibilityText(this.sessionStatusLabel(session))
           }
           Text(formatSessionTitle(session))
             .layoutWeight(1)

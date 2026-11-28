@@ -514,6 +514,9 @@ function buildEnglish(): Map<string, string> {
   map.set('Bot 会话暂不支持图片', 'Images are not supported in bot conversations yet');
   map.set('拍照', 'Camera');
   map.set('排队中', 'Queued');
+  map.set('等待回答', 'Waiting for your answer');
+  map.set('等待审批', 'Waiting for approval');
+  map.set('运行中', 'Running');
   map.set('条消息', ' messages');
   map.set('插队', 'Steer');
   map.set('移出', 'Remove');

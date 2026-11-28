@@ -2967,7 +2967,16 @@ export class AppRuntime {
       item.images = previews;
     }
     // 本轮还在跑、又是排队模式：这条只是排进主机队列，尚未送出去。
-    item.queued = !this.steerMode && this.generating;
+    // 判据不能只看本地的 generating：上一轮刚结束时它可能已经回落，而主机那边
+    // 还在收尾。会话自己的 running 才是权威。
+    let sessionRunning: boolean = this.generating;
+    for (const candidate of this.sessions) {
+      if (candidate.sessionId === sessionId && candidate.running) {
+        sessionRunning = true;
+        break;
+      }
+    }
+    item.queued = !this.steerMode && sessionRunning;
     const next: ChatItem[] = this.messages.slice();
     next.push(item);
     this.messages = next;
