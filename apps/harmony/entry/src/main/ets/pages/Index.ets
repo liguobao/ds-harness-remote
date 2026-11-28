@@ -35,6 +35,8 @@ import { util } from '@kit.ArkTS';
 import { ServerSetupScreen } from '../ui/ServerSetupScreen';
 import { ConnectionScreen } from '../ui/ConnectionScreen';
 import { ResponseActions } from '../ui/ResponseActions';
+import { MarkdownView } from '../ui/MarkdownView';
+import { MdSpan } from '../util/Markdown';
 import { WorkspaceToolbar } from '../ui/WorkspaceToolbar';
 import { ChatHeader } from '../ui/ChatHeader';
 import { RemoteHostRow } from '../ui/RemoteHostRow';
@@ -647,8 +649,37 @@ struct Index {
     this.openBrowserLink(url);
   }
 
+  /**
+   * 点消息里的链接。分类在解析时已经做过（util/Markdown.ets classifyLink），
+   * 这里只按类别分派，绝不把未校验的字符串交给 openLink。
+   */
+  private openMdLink(span: MdSpan): void {
+    if (span.linkKind === 'external' || span.linkKind === 'mailto') {
+      this.openBrowserLink(span.linkHref);
+      return;
+    }
+    if (span.linkKind === 'session') {
+      const sessionId: string = decodeSessionLink(span.linkHref);
+      if (sessionId.length > 0) {
+        this.botTarget = undefined;
+        this.runtime.openSession(sessionId);
+      } else {
+        promptAction.showToast({ message: this.tr('无法打开这个会话链接') });
+      }
+      return;
+    }
+    if (span.linkKind === 'file') {
+      const target: string = span.linkHref.startsWith('workspace:')
+        ? span.linkHref.substring('workspace:'.length) : span.linkHref;
+      const anchor: number = target.indexOf('#L');
+      const path: string = anchor >= 0 ? target.substring(0, anchor) : target;
+      const offset: number = anchor >= 0 ? parseInt(target.substring(anchor + 2), 10) : 1;
+      this.openFilePreview(path, offset > 0 ? offset : 1);
+    }
+  }
+
   private openBrowserLink(url: string): void {
-    if (!/^https?:\/\//i.test(url)) {
+    if (!/^(https?:\/\/|mailto:)/i.test(url)) {
       return;
     }
     const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
@@ -6407,104 +6438,6 @@ struct Index {
     .width('100%')
   }
 
-  /** 轻量 Markdown 渲染：代码块、标题、行内代码与粗体标记不再裸露。 */
-  @Builder
-  MarkdownText(text: string, streaming: boolean) {
-    Column({ space: 5 }) {
-      ForEach(markdownLines(streaming ? text + '▍' : text), (line: MdLine, index: number) => {
-        if (line.table.length > 0) {
-          this.MarkdownTable(line.table, line.columnWidths)
-        } else if (line.imageSrc.length > 0) {
-          this.MdImage(line)
-        } else if (line.code) {
-          Text(line.text)
-            .fontSize(this.fs(12))
-            .fontFamily('monospace')
-            .fontColor(this.pal().text2)
-            .width('100%')
-            .padding(8)
-            .backgroundColor(this.pal().inputBg)
-            .borderRadius(6)
-            .wordBreak(WordBreak.BREAK_ALL)
-            .textAlign(TextAlign.Start)
-            // 代码行：可选中，也可以长按整行复制（子组件的长按优先于消息菜单）
-            .copyOption(CopyOptions.LocalDevice)
-            .gesture(LongPressGesture().onAction(() => {
-              const data: pasteboard.PasteData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, line.text);
-              pasteboard.getSystemPasteboard().setData(data).then(() => {
-                promptAction.showToast({ message: this.tr('已复制该行') });
-              }).catch(() => undefined);
-            }))
-        } else if (line.bullet) {
-          Row({ space: 6 }) {
-            Text('·')
-              .fontSize(this.fs(15))
-              .fontColor(this.pal().text3)
-            Text(line.text)
-              .fontSize(this.fs(15))
-              .fontColor(this.pal().text)
-              .layoutWeight(1)
-              .wordBreak(WordBreak.BREAK_ALL)
-              .textAlign(TextAlign.Start)
-          }
-          .width('100%')
-        } else if (line.linkUrl.length > 0) {
-          Text(line.text)
-            .fontSize(this.fs(15))
-            .fontColor(this.pal().primary)
-            .decoration({ type: TextDecorationType.Underline, color: this.pal().primary })
-            .width('100%')
-            .textAlign(TextAlign.Start)
-            .onClick(() => {
-              const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
-              context.openLink(line.linkUrl).catch(() => {
-                promptAction.showToast({ message: this.tr('无法打开链接') });
-              });
-            })
-        } else {
-          Text(line.text)
-            .fontSize(line.heading ? 17 : 15)
-            .fontWeight(line.heading ? FontWeight.Bold : FontWeight.Normal)
-            .fontColor(this.pal().text)
-            .width('100%')
-            .wordBreak(WordBreak.NORMAL)
-            .textAlign(TextAlign.Start)
-            .copyOption(CopyOptions.LocalDevice)
-        }
-      }, (line: MdLine, index: number) => line.table.length > 0
-        ? index + ':' + JSON.stringify(line.table) : index.toString())
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
-  }
-
-  @Builder
-  MarkdownTable(rows: string[][], widths: number[]) {
-    Scroll() {
-      Column() {
-        ForEach(rows, (cells: string[], rowIndex: number) => {
-          Row() {
-            ForEach(cells, (cell: string, columnIndex: number) => {
-              Text(cell)
-                .fontSize(this.fs(14))
-                .fontColor(this.pal().text)
-                .fontWeight(rowIndex === 0 ? FontWeight.Bold : FontWeight.Normal)
-                .width(widths[columnIndex])
-                .padding(8)
-                .wordBreak(WordBreak.BREAK_WORD)
-                .copyOption(CopyOptions.LocalDevice)
-            }, (cell: string, columnIndex: number) => columnIndex.toString())
-          }
-          .alignItems(VerticalAlign.Top)
-          .backgroundColor(rowIndex === 0 ? this.pal().inputBg : Color.Transparent)
-          .border({ width: { bottom: 1 }, color: this.pal().border })
-        }, (cells: string[], rowIndex: number) => rowIndex.toString())
-      }
-    }
-    .width('100%')
-    .align(Alignment.Start)
-    .scrollable(ScrollDirection.Horizontal)
-  }
 
   /** 点开图片：全屏查看，双指缩放 / 拖动 / 双击复位。 */
   private openPreview(src: string): void {
@@ -6650,89 +6583,6 @@ struct Index {
     .height('100%')
   }
 
-  /** 消息里的图片：远端链接直接交给 Image，主机本地路径走 workspaceFiles/readBytes。 */
-  @Builder
-  MdImage(line: MdLine) {
-    Column({ space: 4 }) {
-      if (isRemoteImage(line.imageSrc)) {
-        Image(line.imageSrc)
-          .width('100%')
-          .constraintSize({ maxHeight: 420 })
-          .objectFit(ImageFit.Contain)
-          .borderRadius(10)
-          .border({ width: 1, color: this.pal().border })
-          .onClick(() => {
-            this.openPreview(line.imageSrc);
-          })
-      } else if (this.images.has(line.imageSrc)) {
-        Image(this.images.pixel(line.imageSrc))
-          .width('100%')
-          .constraintSize({ maxHeight: 420 })
-          .objectFit(ImageFit.Contain)
-          .borderRadius(10)
-          .border({ width: 1, color: this.pal().border })
-          .onClick(() => {
-            this.openPreview(line.imageSrc);
-          })
-      } else if (this.images.errorOf(line.imageSrc).length > 0) {
-        Row({ space: 8 }) {
-          Image($r('app.media.ic_image'))
-            .width(18)
-            .height(18)
-          Column({ space: 2 }) {
-            Text(t('图片加载失败'))
-              .fontSize(12)
-              .fontColor(this.pal().text2)
-            Text(line.imageSrc)
-              .fontSize(10)
-              .fontColor(this.pal().text3)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-          .layoutWeight(1)
-          .alignItems(HorizontalAlign.Start)
-          Text(t('重试'))
-            .fontSize(11)
-            .fontColor(this.pal().primary)
-            .onClick(() => {
-              this.images.forget(line.imageSrc);
-              this.loadMdImage(line.imageSrc);
-            })
-        }
-        .width('100%')
-        .alignItems(VerticalAlign.Center)
-        .padding({ left: 10, right: 10, top: 10, bottom: 10 })
-        .backgroundColor(this.pal().chip)
-        .borderRadius(10)
-      } else {
-        Row({ space: 8 }) {
-          LoadingProgress()
-            .width(14)
-            .height(14)
-            .color(this.pal().primary)
-          Text(t('图片加载中…'))
-            .fontSize(11)
-            .fontColor(this.pal().text3)
-        }
-        .width('100%')
-        .padding(10)
-        .backgroundColor(this.pal().chip)
-        .borderRadius(10)
-      }
-      if (line.imageAlt.length > 0) {
-        Text(line.imageAlt)
-          .fontSize(10)
-          .fontColor(this.pal().text3)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-      }
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
-    .onAppear(() => {
-      this.loadMdImage(line.imageSrc);
-    })
-  }
 
   /** 懒加载：只对主机本地路径发请求，远端链接由 Image 自己拉。 */
   private loadMdImage(src: string): void {
@@ -7049,8 +6899,18 @@ struct Index {
           }
           if (item.text.length > 0 && this.heartbeatBody(item).length > 0) {
             // 巡检心跳：默认只显示可读正文，标签原文折叠起来
-            this.MarkdownText(this.heartbeatOpen(item) ? item.text : this.heartbeatBody(item),
-              item.streaming)
+            MarkdownView({
+              palette: this.pal(),
+              text: this.heartbeatOpen(item) ? item.text : this.heartbeatBody(item),
+              streaming: item.streaming,
+              fontScale: this.textScaleValue,
+              imageVersion: this.imageVersion,
+              imageOf: (src: string) => this.images.has(src) ? this.images.pixel(src) : undefined,
+              imageError: (src: string) => this.images.errorOf(src),
+              onLoadImage: (src: string) => { this.loadMdImage(src); },
+              onOpenImage: (src: string) => { this.openPreview(src); },
+              onOpenLink: (span: MdSpan) => { this.openMdLink(span); }
+            })
             Text(this.heartbeatOpen(item) ? this.tr('收起巡检原文') : this.tr('查看巡检原文'))
               .fontSize(this.fs(11))
               .fontColor(this.pal().primary)
@@ -7071,7 +6931,18 @@ struct Index {
             }
             // 长回复先折叠到 18 行，避免一条消息把整屏占满
             if (this.isLongCollapsed(item)) {
-              this.MarkdownText(this.collapseText(this.bubbleText(item)), item.streaming)
+              MarkdownView({
+                palette: this.pal(),
+                text: this.collapseText(this.bubbleText(item)),
+                streaming: item.streaming,
+                fontScale: this.textScaleValue,
+                imageVersion: this.imageVersion,
+                imageOf: (src: string) => this.images.has(src) ? this.images.pixel(src) : undefined,
+                imageError: (src: string) => this.images.errorOf(src),
+                onLoadImage: (src: string) => { this.loadMdImage(src); },
+                onOpenImage: (src: string) => { this.openPreview(src); },
+                onOpenLink: (span: MdSpan) => { this.openMdLink(span); }
+              })
               Text(this.tr('展开全文') + ' · ' + this.textLineCount(item.text) + this.tr(' 行'))
                 .fontSize(this.fs(11))
                 .fontColor(this.pal().primary)
@@ -7080,7 +6951,18 @@ struct Index {
                   this.expandedMessages = this.expandedMessages.concat([item.id]);
                 })
             } else {
-              this.MarkdownText(this.bubbleText(item), item.streaming)
+              MarkdownView({
+                palette: this.pal(),
+                text: this.bubbleText(item),
+                streaming: item.streaming,
+                fontScale: this.textScaleValue,
+                imageVersion: this.imageVersion,
+                imageOf: (src: string) => this.images.has(src) ? this.images.pixel(src) : undefined,
+                imageError: (src: string) => this.images.errorOf(src),
+                onLoadImage: (src: string) => { this.loadMdImage(src); },
+                onOpenImage: (src: string) => { this.openPreview(src); },
+                onOpenLink: (span: MdSpan) => { this.openMdLink(span); }
+              })
             }
           }
           if (!item.streaming && item.text.length > 0) {
@@ -9071,6 +8953,27 @@ function imageDataUri(base64: string): string {
   return base64.startsWith('data:') ? base64 : 'data:image/jpeg;base64,' + base64;
 }
 
+/** `dsh-session:` 里的会话 id 是 base64url 编码的 JSON 字符串；解不出来就当坏链接。 */
+function decodeSessionLink(href: string): string {
+  const prefix: string = 'dsh-session:';
+  if (!href.toLowerCase().startsWith(prefix)) {
+    return '';
+  }
+  const encoded: string = href.substring(prefix.length).trim();
+  if (encoded.length === 0) {
+    return '';
+  }
+  try {
+    const base64: string = encoded.split('-').join('+').split('_').join('/');
+    const bytes: Uint8Array = new util.Base64Helper().decodeSync(base64);
+    const json: string = util.TextDecoder.create('utf-8').decodeToString(bytes);
+    const parsed: Object | null = JSON.parse(json) as Object | null;
+    return typeof parsed === 'string' && parsed.length > 0 ? parsed : '';
+  } catch (error) {
+    return '';
+  }
+}
+
 function isRemoteImage(src: string): boolean {
   return src.startsWith('http://') || src.startsWith('https://') || src.startsWith('data:');
 }
@@ -9169,176 +9072,3 @@ function formatClock(timestamp: number): string {
   return hh + ':' + mm;
 }
 
-class MdLine {
-  text: string = '';
-  code: boolean = false;
-  heading: boolean = false;
-  bullet: boolean = false;
-  /** 非空表示这一行是图片，值是 markdown 里的 src。 */
-  imageSrc: string = '';
-  imageAlt: string = '';
-  /** 非空表示这一行整行就是一个链接。 */
-  linkUrl: string = '';
-  table: string[][] = [];
-  columnWidths: number[] = [];
-}
-
-/** 一行里切出来的片段：要么是文字，要么是一张图。 */
-class MdSegment {
-  text: string = '';
-  imageSrc: string = '';
-  imageAlt: string = '';
-  isImage: boolean = false;
-}
-
-/** 把一行里的 ![](src) 逐个切出来，其余当文字。 */
-function splitMdImages(body: string): MdSegment[] {
-  const out: MdSegment[] = [];
-  let cursor: number = 0;
-  while (cursor < body.length) {
-    const start: number = body.indexOf('![', cursor);
-    if (start < 0) {
-      break;
-    }
-    const labelEnd: number = body.indexOf('](', start + 2);
-    if (labelEnd < 0) {
-      break;
-    }
-    const urlEnd: number = body.indexOf(')', labelEnd + 2);
-    if (urlEnd < 0) {
-      break;
-    }
-    const src: string = body.substring(labelEnd + 2, urlEnd).trim();
-    if (src.length === 0) {
-      cursor = urlEnd + 1;
-      continue;
-    }
-    const before: string = body.substring(cursor, start).trim();
-    if (before.length > 0) {
-      const textSeg: MdSegment = new MdSegment();
-      textSeg.text = before;
-      out.push(textSeg);
-    }
-    const imageSeg: MdSegment = new MdSegment();
-    imageSeg.isImage = true;
-    imageSeg.imageSrc = src;
-    imageSeg.imageAlt = body.substring(start + 2, labelEnd).trim();
-    out.push(imageSeg);
-    cursor = urlEnd + 1;
-  }
-  const rest: string = body.substring(cursor).trim();
-  if (rest.length > 0) {
-    const textSeg: MdSegment = new MdSegment();
-    textSeg.text = rest;
-    out.push(textSeg);
-  }
-  return out;
-}
-
-/** 保留转义竖线，只用未转义的竖线分列。 */
-function markdownTableCells(line: string): string[] {
-  const body: string = line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
-  return body.split(/(?<!\\)\|/).map((cell: string) => cell.trim().replace(/\\\|/g, '|'));
-}
-
-function appendMarkdownTableRow(table: MdLine, cells: string[]): void {
-  const row: string[] = [];
-  for (let column: number = 0; column < table.columnWidths.length; column++) {
-    const cell: string = (cells[column] ?? '').replace(/`|\*\*|__/g, '');
-    const measured: number = cell.replace(/[^\x00-\x7F]/g, 'xx').length * 7 + 16;
-    table.columnWidths[column] = Math.max(table.columnWidths[column], Math.min(260, measured));
-    row.push(cell);
-  }
-  table.table.push(row);
-}
-
-/** 把 Markdown 拆成可渲染的行，并去掉会裸露的标记符号。 */
-function markdownLines(source: string): MdLine[] {
-  const out: MdLine[] = [];
-  const raw: string[] = source.split(String.fromCharCode(10));
-  let inCode: boolean = false;
-  for (let index: number = 0; index < raw.length; index++) {
-    const line: string = raw[index].trimEnd();
-    if (line.trim().startsWith('```')) {
-      inCode = !inCode;
-      continue;
-    }
-    if (inCode) {
-      if (line.length > 0) {
-        const code: MdLine = new MdLine();
-        code.text = line;
-        code.code = true;
-        out.push(code);
-      }
-      continue;
-    }
-    if (line.trim().length === 0) {
-      continue;
-    }
-    if (index + 1 < raw.length && /(?<!\\)\|/.test(line)) {
-      const header: string[] = markdownTableCells(line);
-      const divider: string[] = markdownTableCells(raw[index + 1]);
-      if (header.length === divider.length && divider.every((cell: string) => /^:?-+:?$/.test(cell))) {
-        const table: MdLine = new MdLine();
-        table.columnWidths = header.map(() => 96);
-        appendMarkdownTableRow(table, header);
-        index++;
-        while (index + 1 < raw.length && /(?<!\\)\|/.test(raw[index + 1])
-          && !raw[index + 1].trimStart().startsWith('```')) {
-          index++;
-          appendMarkdownTableRow(table, markdownTableCells(raw[index]));
-        }
-        out.push(table);
-        continue;
-      }
-    }
-    const entry: MdLine = new MdLine();
-    let body: string = line.trim();
-    if (body.startsWith('### ')) {
-      entry.heading = true;
-      body = body.substring(4);
-    } else if (body.startsWith('## ')) {
-      entry.heading = true;
-      body = body.substring(3);
-    } else if (body.startsWith('# ')) {
-      entry.heading = true;
-      body = body.substring(2);
-    } else if (body.startsWith('- ') || body.startsWith('* ')) {
-      entry.bullet = true;
-      body = body.substring(2);
-    }
-    body = body.split('`').join('');
-    body = body.split('**').join('');
-    body = body.split('__').join('');
-    // 图片单独出行：文字段沿用当前标记（标题/列表），图片段单独成行
-    const segments: MdSegment[] = splitMdImages(body);
-    if (segments.length === 0) {
-      continue;
-    }
-    for (const segment of segments) {
-      if (segment.isImage) {
-        const imageLine: MdLine = new MdLine();
-        imageLine.imageSrc = segment.imageSrc;
-        imageLine.imageAlt = segment.imageAlt;
-        out.push(imageLine);
-        continue;
-      }
-      const textLine: MdLine = new MdLine();
-      textLine.heading = entry.heading;
-      textLine.bullet = entry.bullet;
-      // 整行 [文字](url) → 可点击；行内链接降级成「文字（url）」，避免裸露 markdown
-      const wholeLink: RegExpMatchArray | null = segment.text.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
-      if (wholeLink !== null) {
-        textLine.linkUrl = wholeLink[2];
-        textLine.text = wholeLink[1];
-      } else {
-        textLine.text = segment.text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,
-          (match: string, label: string, url: string) => `${label}（${url}）`);
-      }
-      if (textLine.text.length > 0) {
-        out.push(textLine);
-      }
-    }
-  }
-  return out;
-}

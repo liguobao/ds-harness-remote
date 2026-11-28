@@ -209,6 +209,13 @@ describe('blocks', () => {
     expect(spanText(callout[0].children[0].spans)).toBe('小心这一点')
   })
 
+  it('keeps two quotes separated by a blank line apart', () => {
+    // 空行不能把两段引用粘成一段：否则后一段的 [!WARNING] 永远轮不到被识别。
+    const blocks = md.parseMarkdown('> 引用一句\n\n> [!WARNING]\n> 小心', false)
+    expect(kinds(blocks)).toEqual(['quote', 'callout'])
+    expect(blocks[1].quoteKind).toBe('WARNING')
+  })
+
   it('parses thematic breaks without eating a following list', () => {
     const blocks = md.parseMarkdown('上面\n\n---\n\n- 下面', false)
     expect(kinds(blocks)).toEqual(['paragraph', 'rule', 'list'])

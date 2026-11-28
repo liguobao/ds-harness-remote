@@ -511,6 +511,12 @@ function buildEnglish(): Map<string, string> {
   map.set('已填入输入框，发送即可让 agent 创建', 'Inserted into the composer; send it and the agent creates it');
   map.set('已复制主机信息', 'Host info copied');
   map.set('已复制代码', 'Code copied');
+  map.set('Bot 会话暂不支持图片', 'Images are not supported in bot conversations yet');
+  map.set('Bot 发送失败', 'Failed to send to bot');
+  map.set('Bot 名册已变化，请重新打开', 'The bot roster changed; reopen the bot');
+  map.set('此主机上的 DS-Bot 为只读', 'DS-Bot is read-only on this host');
+  map.set('图片', 'Image');
+  map.set('无法打开这个会话链接', 'Cannot open this session link');
   map.set('已复制标题', 'Title copied');
   map.set('已复制该条命令', 'Command copied');
   map.set('已复制该行', 'Line copied');

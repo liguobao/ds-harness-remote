@@ -193,12 +193,6 @@ function parseBlocks(lines: string[], depth: number, blockBudget: number): MdBlo
           index++;
           continue;
         }
-        // 惰性续行：引用块中间的空行或紧邻的非引用文字仍属于引用。
-        if (current.trim().length === 0 && index + 1 < lines.length && /^ {0,3}>/.test(lines[index + 1])) {
-          inner.push('');
-          index++;
-          continue;
-        }
         break;
       }
       const block: MdBlock = new MdBlock();
@@ -484,11 +478,18 @@ function isFullwidth(code: number): boolean {
 
 /** 代码块横向宽度：行不会自动换行，得给它一个确定宽度。 */
 function codeWidthVp(code: string): number {
-  let units: number = 0;
+  let widest: number = 0;
   for (const line of code.split('\n')) {
-    units = Math.max(units, displayUnits(line));
+    let units: number = 0;
+    for (const ch of line) {
+      const code2: number = ch.codePointAt(0) ?? 0;
+      // 等宽字体里全角字符占两格，ASCII 占一格。
+      units += isFullwidth(code2) ? 2 : 1;
+    }
+    widest = Math.max(widest, units);
   }
-  return Math.ceil(units * 12.5 * 0.62) + 24;
+  // 基准字号 12.5，等宽字符宽约 0.62em；多留一点给内边距和横向滚动条。
+  return Math.ceil(widest * 12.5 * 0.62) + 32;
 }
 
 function applyCallout(block: MdBlock, children: MdBlock[]): void {
