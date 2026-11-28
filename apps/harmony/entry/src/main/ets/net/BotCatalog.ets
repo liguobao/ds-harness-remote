@@ -23,6 +23,9 @@ export class BotCatalogRow {
   privateBot: boolean = false;
   paused: boolean = false;
   waiting: boolean = false;
+  /** 头像外观：与 Android 一样由 bot 自带配置优先，空则按 id 哈希。 */
+  avatarShape: string = '';
+  color: string = '';
 }
 
 /** `state` 的整份结果：行之外还有决定能否写入的 readOnly。 */
@@ -84,6 +87,11 @@ function readRows(items: Object[], room: boolean): BotCatalogRow[] {
     row.effort = jsonStr(record, 'effort', '');
     row.notice = jsonStr(record, 'notice', '');
     row.admin = jsonStr(record, 'admin', '');
+    row.color = jsonStr(record, 'color', '');
+    const avatar = asRecord(record['avatar']);
+    if (avatar !== undefined) {
+      row.avatarShape = jsonStr(avatar, 'shape', '');
+    }
     row.privateBot = record['private'] === true;
     row.paused = record['paused'] === true;
     row.waiting = record['waiting'] === true;

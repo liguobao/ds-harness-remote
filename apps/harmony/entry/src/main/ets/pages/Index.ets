@@ -37,6 +37,8 @@ import { ServerSetupScreen } from '../ui/ServerSetupScreen';
 import { ConnectionScreen } from '../ui/ConnectionScreen';
 import { ResponseActions } from '../ui/ResponseActions';
 import { MarkdownView } from '../ui/MarkdownView';
+import { BotAvatar } from '../ui/BotAvatar';
+import { initBotAvatars } from '../services/BotAvatar';
 import { MdSpan } from '../util/Markdown';
 import { WorkspaceToolbar } from '../ui/WorkspaceToolbar';
 import { ChatHeader } from '../ui/ChatHeader';
@@ -360,6 +362,8 @@ struct Index {
     this.watchFoldStatus();
     // 键盘避让用 resize：pan 会把整个页面往上推，顶栏整条被顶出屏幕
     this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+    // Bot 头像的角色数据在 rawfile 里，先喂给渲染层再启动运行时。
+    initBotAvatars(getContext(this));
     this.runtime.bootstrap(getContext(this));
   }
 
@@ -5042,8 +5046,16 @@ struct Index {
     Column() {
       ForEach(this.botCatalog.filter((row: BotCatalogRow) => row.room === room), (row: BotCatalogRow) => {
         Row({ space: 12 }) {
-          Image(room ? $r('app.media.ic_bots_tab') : $r('app.media.ic_agents_tab'))
-            .width(22).height(22).fillColor(this.pal().primary)
+          // 用和 Android/DSH desktop 同源的角色头像，而不是通用图标。
+          BotAvatar({
+            botId: row.id,
+            avatarShape: row.avatarShape,
+            avatarColor: row.color,
+            avatarSize: 32,
+            palette: this.pal(),
+            dark: this.isDarkUi,
+            backdrop: this.pal().card
+          })
           Column({ space: 4 }) {
             Text(row.name).fontSize(15).fontColor(this.pal().text).maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -5399,7 +5411,10 @@ struct Index {
     Row({ space: 6 }) {
       Button({ type: ButtonType.Normal }) {
         Row({ space: 6 }) {
-          if (session.running) {
+          // 不给每个 running 会话点绿点：主机的 `running` 只表示会话存在/活跃，
+          // 几乎所有会话都是 true，于是每条都绿，反而看不出谁真的在跑。
+          // 只有正在流式生成（真正在产出回复）的那条才标记。
+          if (session.sessionId === this.runtime.currentSessionId && this.generating) {
             Column().width(6).height(6).borderRadius(3).backgroundColor(this.pal().success)
           }
           Text(formatSessionTitle(session))
