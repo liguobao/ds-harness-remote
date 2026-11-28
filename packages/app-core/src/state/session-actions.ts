@@ -4,11 +4,11 @@ import { isSessionInTargetWorkspace } from '../lib/handoff-workspace'
 import { catalogMutationVersion, invalidateCatalogMetadata, mergeBackendPinnedSessionIds } from '../lib/session-backend'
 import { isSubagentSession } from '../lib/session-kind'
 import { isAbsoluteHostPath, isAcpManagedBackend } from '../lib/workspace-key'
+import { readAcpBackendHistory } from '../services/acp-backends'
 import { selectAcpModel } from '../services/acp-models'
 import { createCodexTimelineState, projectCodexThread } from '@dsh-remote/client-core'
 import { friendlyError, isRecoverableTransportError, isRpcTimeoutError, isStreamTimeoutError } from '../lib/errors'
 import { strings as zhCN } from '../locales/i18n'
-import { readAntigravityHistory } from '../services/antigravity'
 import {
   codexPermissionPreset,
   codexPermissionPresetFromResponse,
@@ -19,15 +19,9 @@ import {
   readCodexSession,
 } from '../services/codex'
 import {
+  ACP_BUILT_IN_BACKENDS,
   acpPermissionsValue,
   createAcpSession,
-  createAntigravitySession,
-  createCursorSession,
-  createOpencodeSession,
-  createClaudeSession,
-  createHermesSession,
-  createKimiSession,
-  createPiSession,
   cursorNativeId,
   finalizeAssistantLive,
   foldAcpHistory,
@@ -36,11 +30,6 @@ import {
   reconcileAcpCachedPrompts,
 } from '../services/cursor'
 import { forkMessage } from '../services/message-actions'
-import { readOpencodeHistory } from '../services/opencode'
-import { readClaudeHistory } from '../services/claude'
-import { loadHermesCatalog, mergeHermesCatalog, readHermesHistory } from '../services/hermes'
-import { readKimiHistory } from '../services/kimi'
-import { readPiHistory } from '../services/pi'
 import { saveCodexPermissionPreset } from '../services/storage'
 import * as browseMemoryModule from '../services/browse-memory'
 import { browseKey, browseScope, getCachedSessionMessages, recordHandoffOrigin, saveSessionMessagesSnapshot, updateBrowseEntry, useBrowseMemory } from '../services/browse-memory'
@@ -53,6 +42,7 @@ import { applyFeedback, latestHistoryLifecycle, record, withActiveCodexTurn } fr
 import type { AppState, HandoffSessionResult } from './store-state'
 
 const ACP_PAGE_SIZE = 60
+const BUILT_IN_ACP_HISTORY_BACKENDS = new Set<string>(ACP_BUILT_IN_BACKENDS.filter(backend => backend !== 'cursor'))
 const acpOlderHistory = new Map<string, import('../types').ChatItem[]>()
 
 export function storeAcpPagedMessages(
@@ -112,16 +102,12 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
     acpSessionId: string,
     cwd?: string,
     title?: string,
-  ): RemoteSession => {
-    if (backend === 'cursor') return createCursorSession({ acpSessionId, cwd })
-    if (backend === 'antigravity') return createAntigravitySession({ acpSessionId, cwd })
-    if (backend === 'pi') return createPiSession({ acpSessionId, cwd })
-    if (backend === 'opencode') return createOpencodeSession({ acpSessionId, cwd })
-    if (backend === 'claude') return createClaudeSession({ acpSessionId, cwd })
-    if (backend === 'hermes') return createHermesSession({ acpSessionId, cwd })
-    if (backend === 'kimi') return createKimiSession({ acpSessionId, cwd })
-    return createAcpSession({ backend, acpSessionId, cwd, title })
-  }
+  ): RemoteSession => createAcpSession({
+    backend,
+    acpSessionId,
+    cwd,
+    ...((ACP_BUILT_IN_BACKENDS as readonly string[]).includes(backend) ? {} : { title }),
+  })
 
   const applyDefaultAcpPermission = async (
     acpBackend: string,
@@ -820,12 +806,8 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
                   return { events: [] as unknown[] }
                 }
               }
-              const events = acpBackend === 'claude' ? await readClaudeHistory(acpClient, cursorNativeId(session))
-                : acpBackend === 'hermes' ? await readHermesHistory(acpClient, cursorNativeId(session))
-                : acpBackend === 'kimi' ? await readKimiHistory(acpClient, cursorNativeId(session))
-                : acpBackend === 'opencode' ? await readOpencodeHistory(acpClient, cursorNativeId(session))
-                : acpBackend === 'pi' ? await readPiHistory(acpClient, cursorNativeId(session))
-                : acpBackend === 'antigravity' ? await readAntigravityHistory(acpClient, cursorNativeId(session), readAbort.signal)
+              const events = BUILT_IN_ACP_HISTORY_BACKENDS.has(acpBackend)
+                ? await readAcpBackendHistory(acpBackend, acpClient, cursorNativeId(session), readAbort.signal)
                 : [] as unknown[]
               return { events }
             })(),
@@ -931,14 +913,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             }
           })
           if (readOnly) return
-          if (acpBackend === 'antigravity') void runtime.refreshAntigravityModels(enrichedSession, current)
-          else if (acpBackend === 'pi') void runtime.refreshPiModels(enrichedSession, current)
-          else if (acpBackend === 'opencode') void runtime.refreshOpencodeModels(enrichedSession, current)
-          else if (acpBackend === 'claude') void runtime.refreshClaudeModels(enrichedSession, current)
-          else if (acpBackend === 'hermes') void runtime.refreshHermesModels(enrichedSession, current)
-          else if (acpBackend === 'kimi') void runtime.refreshKimiModels(enrichedSession, current)
-          else if (acpBackend === 'cursor') void runtime.refreshCursorModels(enrichedSession, current)
-          else void runtime.refreshCustomAcpModels(enrichedSession, current)
+          void runtime.refreshAcpModels(enrichedSession, current)
           return
         }
         void runtime.closeActiveCodexStream()
@@ -1166,12 +1141,8 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               }
             })()
           : {
-              events: acpBackend === 'claude' ? await readClaudeHistory(acpClient, cursorNativeId(session))
-                : acpBackend === 'hermes' ? await readHermesHistory(acpClient, cursorNativeId(session))
-                : acpBackend === 'kimi' ? await readKimiHistory(acpClient, cursorNativeId(session))
-                : acpBackend === 'opencode' ? await readOpencodeHistory(acpClient, cursorNativeId(session))
-                : acpBackend === 'pi' ? await readPiHistory(acpClient, cursorNativeId(session))
-                : acpBackend === 'antigravity' ? await readAntigravityHistory(acpClient, cursorNativeId(session))
+              events: BUILT_IN_ACP_HISTORY_BACKENDS.has(acpBackend)
+                ? await readAcpBackendHistory(acpBackend, acpClient, cursorNativeId(session))
                 : [] as unknown[],
             }
         if (generation !== runtime.connectionGeneration) throw new Error(zhCN.runtime.hostClosed)

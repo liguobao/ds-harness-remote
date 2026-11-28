@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentAcpClient } from '@dsh-remote/client-core'
-import { loadPiCatalog, mergePiCatalog, readPiHistory, selectPiModel } from '../src/services/pi'
+import { loadAcpBackendCatalog, mergeAcpBackendCatalog, readAcpBackendHistory, selectAcpModel } from '../src/services/acp-backends'
 import { AcpSessionTools } from '../src/services/session-tools'
-import { applyCursorFrame, foldAcpHistory, createPiSession, createPiWorkspace, createAntigravitySession, createAntigravityWorkspace } from '../src/services/cursor'
+import { applyCursorFrame, foldAcpHistory, createAcpSession, createAcpWorkspace } from '../src/services/cursor'
 import type { ChatItem } from '../src/types'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 
@@ -11,15 +11,15 @@ describe('PI ACP client isolation and recovery', () => {
     const call = vi.fn(async (method: string) => method === 'dsh/workspaceList'
       ? [{ path: '/host/project', title: 'Project' }, { path: 'relative/unsafe' }]
       : { items: [{ conversationId: 'durable', title: 'Saved title', updatedAt: 123 }] })
-    const catalog = await loadPiCatalog({ call } as unknown as AgentAcpClient, [createAntigravityWorkspace('/other/backend')])
+    const catalog = await loadAcpBackendCatalog('pi', { call } as unknown as AgentAcpClient, [createAcpWorkspace('antigravity', '/other/backend')])
     expect(call).toHaveBeenCalledWith('dsh/workspaceList', { backend: 'pi' })
     expect(call).toHaveBeenCalledWith('dsh/sessionList', { backend: 'pi', path: '/host/project', limit: 100, prewarm: false })
     expect(call).toHaveBeenCalledTimes(2)
     expect(catalog.workspaces[0]?.workspaceId).toBe('pi:cwd:%2Fhost%2Fproject')
-    const blank = createPiSession({ acpSessionId: 'new', cwd: '/host/project' })
+    const blank = createAcpSession({ backend: 'pi', acpSessionId: 'new', cwd: '/host/project' })
     const running = { ...catalog.sessions[0]!, title: 'Old title', running: true }
-    const workspace = { ...createPiWorkspace('/host/project'), sessionIds: [blank.sessionId, running.sessionId] }
-    const merged = mergePiCatalog(catalog, [workspace, createAntigravityWorkspace('/other/backend')], [blank, running, createAntigravitySession({ acpSessionId: 'durable' })])
+    const workspace = { ...createAcpWorkspace('pi', '/host/project'), sessionIds: [blank.sessionId, running.sessionId] }
+    const merged = mergeAcpBackendCatalog('pi', catalog, [workspace, createAcpWorkspace('antigravity', '/other/backend')], [blank, running, createAcpSession({ backend: 'antigravity', acpSessionId: 'durable' })])
     expect(merged.workspaces).toHaveLength(1)
     expect(merged.workspaces[0]?.sessionIds).toEqual(['pi:durable', 'pi:new'])
     expect(merged.sessions).toHaveLength(2)
@@ -30,9 +30,9 @@ describe('PI ACP client isolation and recovery', () => {
   it('loads bounded PI history and propagates transport failure rather than inventing empty recovery', async () => {
     const transferCall = vi.fn().mockResolvedValueOnce({ events: [{ event: { type: 'user/message' } }] }).mockRejectedValueOnce(new Error('offline'))
     const client = { transferCall } as unknown as AgentAcpClient
-    expect(await readPiHistory(client, 'durable')).toHaveLength(1)
+    expect(await readAcpBackendHistory('pi', client, 'durable')).toHaveLength(1)
     expect(transferCall).toHaveBeenCalledWith('dsh/sessionHistory', { backend: 'pi', sessionId: 'durable' })
-    await expect(readPiHistory(client, 'durable')).rejects.toThrow('offline')
+    await expect(readAcpBackendHistory('pi', client, 'durable')).rejects.toThrow('offline')
   })
 
   it('restores Host native tool results through PI history without duplicate activity or lost failures', async () => {
@@ -48,11 +48,11 @@ describe('PI ACP client isolation and recovery', () => {
           } } } },
         ]
         const client = { transferCall: vi.fn(async () => ({ events })) } as unknown as AgentAcpClient
-        const restored = foldAcpHistory(await readPiHistory(client, 'durable'), 'pi:durable')
+        const restored = foldAcpHistory(await readAcpBackendHistory('pi', client, 'durable'), 'pi:durable')
         expect(restored).toHaveLength(1)
         expect(restored[0]).toMatchObject({ kind: 'tool', id: 'bash-1', sessionId: 'pi:durable', toolName: 'bash',
           state: isError ? 'failed' : 'finished', resultDetail: { text: 'terminal output' } })
-        const refolded = foldAcpHistory(await readPiHistory(client, 'durable'), 'pi:durable')
+        const refolded = foldAcpHistory(await readAcpBackendHistory('pi', client, 'durable'), 'pi:durable')
         // Upstream has no timestamps; Android may assign a fresh display time.
         expect(refolded.map(({ createdAt, ...item }) => item)).toEqual(restored.map(({ createdAt, ...item }) => item))
       },
@@ -107,7 +107,7 @@ describe('PI ACP client isolation and recovery', () => {
     const sessionModels = vi.fn(async () => models)
     const selectModel = vi.fn(async () => models.current)
     const client = { sessionModels, selectModel } as unknown as AgentAcpClient
-    const result = await selectPiModel(client, 'durable', { provider: 'pi', model: 'provider/model', reasoningEffort: 'high' })
+    const result = await selectAcpModel(client, 'durable', 'pi', { provider: 'pi', model: 'provider/model', reasoningEffort: 'high' })
     expect(selectModel).toHaveBeenCalledWith('durable', 'pi', { provider: 'pi', model: 'provider/model', reasoningEffort: 'high' })
     expect(sessionModels).toHaveBeenCalledWith('durable', 'pi')
     expect(selectModel.mock.invocationCallOrder[0]).toBeLessThan(sessionModels.mock.invocationCallOrder[0]!)
@@ -115,10 +115,10 @@ describe('PI ACP client isolation and recovery', () => {
     expect(result.groups[0]?.models[0]?.reasoning).toEqual(models.groups[0]!.models[0]!.reasoning)
     selectModel.mockClear()
     sessionModels.mockClear()
-    await expect(selectPiModel(client, 'durable', { provider: 'codex', model: 'other' })).rejects.toThrow('Invalid ACP model provider')
+    await expect(selectAcpModel(client, 'durable', 'pi', { provider: 'codex', model: 'other' })).rejects.toThrow('Invalid ACP model provider')
     expect(selectModel).not.toHaveBeenCalled()
     selectModel.mockRejectedValueOnce(new Error('denied'))
-    await expect(selectPiModel(client, 'durable', { provider: 'pi', model: 'provider/model' })).rejects.toThrow('denied')
+    await expect(selectAcpModel(client, 'durable', 'pi', { provider: 'pi', model: 'provider/model' })).rejects.toThrow('denied')
     expect(selectModel).toHaveBeenCalledTimes(1)
     expect(sessionModels).not.toHaveBeenCalled()
   })

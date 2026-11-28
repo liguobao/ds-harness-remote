@@ -403,15 +403,8 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
           }
           : {}),
       }))
-      if (kind === 'prompt_completed') {
-        if (session.backend === 'antigravity') void runtime.refreshAntigravityCatalog()
-        else if (session.backend === 'pi') void runtime.refreshPiCatalog()
-        else if (session.backend === 'opencode') void runtime.refreshOpencodeCatalog()
-        else if (session.backend === 'claude') void runtime.refreshClaudeCatalog()
-        else if (session.backend === 'hermes') void runtime.refreshHermesCatalog()
-        else if (session.backend === 'kimi') void runtime.refreshKimiCatalog()
-        else if (session.backend === 'cursor') void runtime.refreshCursorCatalog()
-        else if (session.backend) void runtime.refreshCustomAcpCatalog(session.backend)
+      if (kind === 'prompt_completed' && session.backend && session.backend !== 'harness' && session.backend !== 'codex') {
+        void runtime.refreshAcpCatalog(session.backend)
       }
     },
   }
