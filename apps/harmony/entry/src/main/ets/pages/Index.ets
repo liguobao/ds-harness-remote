@@ -947,8 +947,11 @@ struct Index {
       return;
     }
     // Bot 会话只收文字：图片走普通 prompt 会绕过 Bot 的工作流。
+    // 只有当前会话就是那个 Bot 的会话时才走 bot 发送：中途新建/切换会话后
+    // botTarget 会留在旧值上，照它发会把消息送进另一个对话。
     const bot: BotCatalogRow | undefined = this.botTarget;
-    if (bot !== undefined) {
+    const botActive: boolean = bot !== undefined && bot.sessionId === this.currentSessionId;
+    if (botActive && bot !== undefined) {
       if (picked.length > 0) {
         promptAction.showToast({ message: this.tr('Bot 会话暂不支持图片') });
         return;
@@ -1266,7 +1269,17 @@ struct Index {
     if (lines.length <= 18) {
       return text;
     }
-    return lines.slice(0, 18).join('\n') + '\n\n…';
+    const head: string[] = lines.slice(0, 18);
+    // 折叠线可能落在代码块中间。留个未闭合的围栏会让解析器把「…」和后面
+    // 所有内容都当成代码，整条消息变成一个巨大的代码块；这里把围栏补齐。
+    let fences: number = 0;
+    for (const line of head) {
+      if (/^ {0,3}(```|~~~)/.test(line)) {
+        fences++;
+      }
+    }
+    const tail: string = fences % 2 === 1 ? '\n```\n\n…' : '\n\n…';
+    return head.join('\n') + tail;
   }
 
   private deviceDetail(): RemoteHostDevice | undefined {
