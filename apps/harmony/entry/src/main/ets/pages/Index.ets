@@ -138,6 +138,8 @@ struct Index {
   @State connectedTransport: string = '';
   /** 已选好、还没发出去的图片。 */
   @State pendingImages: PickedImage[] = [];
+  /** 排队中的消息。存成 @State 而不是在 @Builder 里现算，避免每次重绘都新建数组。 */
+  @State queuedRows: ChatItem[] = [];
   /** 正在取图/压缩。 */
   @State pickingImages: boolean = false;
   @State connectStage: string = '';
@@ -751,6 +753,7 @@ struct Index {
       this.messages = this.runtime.messages.slice();
     }
     this.generating = this.runtime.generating;
+    this.queuedRows = this.runtime.queuedPrompts();
     this.currentSessionId = this.runtime.currentSessionId;
     this.currentSessionTitle = this.runtime.currentSessionTitle;
     this.infoMsg = '';
@@ -959,7 +962,11 @@ struct Index {
     // 只有当前会话就是那个 Bot 的会话时才走 bot 发送：中途新建/切换会话后
     // botTarget 会留在旧值上，照它发会把消息送进另一个对话。
     const bot: BotCatalogRow | undefined = this.botTarget;
-    const botActive: boolean = bot !== undefined && bot.sessionId === this.currentSessionId;
+    // 用 runtime 的当前会话判断，别用页面上的副本：bot 会话刚打开时页面状态
+    // 可能还慢一拍，那会让 bot 消息被当成普通 prompt 发出去。
+    const activeSessionId: string = this.runtime.currentSessionId;
+    const botActive: boolean = bot !== undefined
+      && (bot.sessionId === activeSessionId || bot.sessionId === this.currentSessionId);
     if (botActive && bot !== undefined) {
       if (picked.length > 0) {
         promptAction.showToast({ message: this.tr('Bot 会话暂不支持图片') });
@@ -4309,7 +4316,11 @@ struct Index {
         .justifyContent(FlexAlign.Center)
         .margin({ bottom: 96 })
       }
-      if (this.currentSessionId.length > 0) {
+      // bot 会话刚打开时 currentSessionId 可能还没同步到页面状态；只要 botTarget
+      // 带着 sessionId 就说明这是一条已选中的会话，输入坞不能缺席——否则用户会
+      // 停在一条看得到历史、却没法继续说话的界面上。
+      if (this.currentSessionId.length > 0
+        || (this.botTarget !== undefined && this.botTarget.sessionId.length > 0)) {
         if (this.foldState === 'half') {
           Column() {
             this.ComposerDock()
@@ -4630,13 +4641,13 @@ struct Index {
     Column({ space: 6 }) {
       Row({ space: 6 }) {
         Image($r('app.media.ic_clock')).width(13).height(13).fillColor(this.pal().primary)
-        Text(this.tr('排队中') + ' ' + this.runtime.queuedPrompts().length)
+        Text(this.tr('排队中') + ' ' + this.queuedRows.length)
           .fontSize(this.fs(11))
           .fontColor(this.pal().primary)
           .layoutWeight(1)
       }
       .width('100%')
-      ForEach(this.runtime.queuedPrompts(), (item: ChatItem) => {
+      ForEach(this.queuedRows, (item: ChatItem) => {
         Row({ space: 8 }) {
           Text(item.text.trim().length > 0 ? item.text.trim() : this.tr('等待执行'))
             .fontSize(this.fs(12))
@@ -4675,7 +4686,7 @@ struct Index {
   ComposerDock() {
     Column() {
       // 排队中的消息列在输入框正上方，与 Android 的 QueueDock 同位置。
-      if (this.runtime.queuedPrompts().length > 0) {
+      if (this.queuedRows.length > 0) {
         this.QueueDock()
       }
       Column({ space: 8 }) {
