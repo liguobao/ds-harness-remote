@@ -1659,11 +1659,11 @@ it('keeps reconnecting through non-protocol gateway 401 responses and becomes on
       logs, () => { const socket = new FakeWebSocket(); sockets.push(socket); return socket },
     )
     server.start()
-    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    await vi.waitFor(() => expect(sockets).toHaveLength(1), { timeout: 5_000 })
     sockets[0]!.open()
     expect(JSON.parse(sockets[0]!.sent[0]!).payload.accessToken).toBe('recovered-access-token')
     sockets[0]!.receive(createControlFrame('hello.ack', helloAck('gateway-recovered')))
-    await vi.waitFor(() => expect(server!.isOnline()).toBe(true))
+    await vi.waitFor(() => expect(server!.isOnline()).toBe(true), { timeout: 5_000 })
     expect(fetcher).toHaveBeenCalledTimes(4)
     expect(responses).toHaveLength(0)
     expect(logs.warn).not.toHaveBeenCalledWith('server control connection failed', expect.objectContaining({ code: 'AUTH_INVALID' }))

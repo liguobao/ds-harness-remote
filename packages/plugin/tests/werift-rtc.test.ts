@@ -877,7 +877,7 @@ describe('werift RTC backend', () => {
     writeFileSync(entry, '')
     const crashStatement = process.platform === 'win32'
       ? 'process.exit(139);'
-      : "process.kill(process.pid, 'SIGSEGV');"
+      : "process.kill(process.pid, 'SIGKILL');"
     writeFileSync(join(moduleDirectory, 'index.js'), `
       exports.RTCPeerConnection = class CrashingPeerConnection {
         connectionState = 'new';

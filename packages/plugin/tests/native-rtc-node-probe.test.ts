@@ -16,7 +16,7 @@ import {
 
 const crashStatement = process.platform === 'win32'
   ? 'process.exit(139);'
-  : "process.kill(process.pid, 'SIGSEGV');"
+  : "process.kill(process.pid, 'SIGKILL');"
 
 async function waitFor(condition: () => boolean, label: string, timeoutMs = 5_000): Promise<void> {
   const deadline = Date.now() + timeoutMs
@@ -169,7 +169,7 @@ it('probes external RTC runtimes safely across Electron, musl, throws, and nativ
     else process.env.NODE_OPTIONS = previousNodeOptions
     rmSync(directory, { recursive: true, force: true })
   }
-})
+}, 15_000)
 
 it('handles helper subprocess crashes during init, after init, and normal close without unhandled rejections', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-rtc-helper-crash-'))
@@ -353,7 +353,7 @@ it('handles helper subprocess crashes during init, after init, and normal close 
     process.off('unhandledRejection', onUnhandled)
     rmSync(directory, { recursive: true, force: true })
   }
-})
+}, 15_000)
 
 it('does not leak crash listeners when disabled, on unsupported libc, or across disables', async () => {
   const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')

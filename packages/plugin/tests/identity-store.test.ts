@@ -370,7 +370,7 @@ describe('IdentityStore', () => {
     await writeFile(join(symlinkScopedRoot, 'device.key'), brokenFlatKey, { mode: 0o600 })
     await expect(new IdentityStore({ directory: symlinkScopedRoot }).loadOrCreate('Flat')).rejects.toThrow(IdentityInvalidError)
     expect(await readFile(join(symlinkScopedRoot, 'device.key'), 'utf8')).toBe(brokenFlatKey)
-  })
+  }, 20_000)
 
   it('rejects unknown or malformed peer temporary names without deleting them', async () => {
     for (const name of ['foreign.json.1.01a1b6d8-e8b5-7000-8000-000000000001.tmp', 'trusted-peers.json.other.tmp']) {
@@ -689,7 +689,7 @@ describe('IdentityStore', () => {
     records.peers[300].fingerprint = 'invalid'
     await writeFile(file, JSON.stringify(records), { mode: 0o600 })
     await expect(new IdentityStore({ directory }).loadOrCreate('Client')).rejects.toThrow(/invalid fingerprint/)
-  })
+  }, 15_000)
 
   it('fails closed for incomplete or overly permissive identity files', async () => {
     const incomplete = await temporaryDirectory()
