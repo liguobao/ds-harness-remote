@@ -12,7 +12,7 @@ body:
         **安全与隐私注意（重要）**：
         - 请勿在此公开发布安全漏洞或未经脱敏的敏感信息。
         - 提报前请务必抹去日志和截图中的 **Token、私钥、配对二维码、Agent 对话与提示词（Prompt）、本地绝对路径** 等敏感内容。
-        - 本 Issue 追踪器涵盖 Android / iOS / HarmonyOS 客户端、Web 端与浏览器扩展、VS Code 插件、自部署 Server、DSH 桌面与 TUI 插件、核心通信协议，以及与 dsh-go、ds-bot、intelligent ui 等生态插件的联动兼容性。
+        - 本 Issue 追踪器涵盖 Android / iOS / HarmonyOS 客户端、Web 端与浏览器扩展、自部署 Server、DSH 桌面与 TUI 插件、核心通信协议，以及与 dsh-go、ds-bot、intelligent ui 等生态插件的联动兼容性。
 
   - type: dropdown
     id: area
@@ -26,7 +26,6 @@ body:
         - "移动端共享核心 (packages/app-core，Android / iOS 共用)"
         - "Web 客户端 / 浏览器扩展 (dsh.r2049.cn / apps/browser)"
         - "中继 / 信令服务端 (apps/server)"
-        - "VS Code 插件 (apps/vscode)"
         - "DSH 桌面插件 (packages/plugin)"
         - "DSH TUI 插件 (packages/tui)"
         - "联动插件与扩展 (dsh-go / ds-bot / intelligent ui 等)"
@@ -48,7 +47,6 @@ body:
         - "DSH TUI 插件 (ds-harness-remote-tui)"
         - "官方托管 Web 端 (dsh.r2049.cn/app)"
         - "浏览器扩展 (Chrome / Edge MV3)"
-        - "VS Code 扩展 (apps/vscode)"
         - "自建 Docker 服务端 (Self-hosted Server)"
         - "Linux 服务 / 一键安装脚本 (install.sh)"
         - "npm / CLI (ds-harness-remote 包)"

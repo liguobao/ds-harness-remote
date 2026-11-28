@@ -9,7 +9,7 @@ Host (Harness / CodeX / ACP / DS-Bot)
   ├─ [Control WS · attention.signal.v1] ──► Server (内存 digest / 盲 Webhook / APNs·FCM·Live Activity)
   │    仅发严格校验的 AttentionDigest（计数 0..99 + urgentKind + urgency + 32-hex 随机 token）
   │
-  └─ [Noise E2EE 隧道 · attention.inbox.v1] ──► 已认证 Client (Android / iOS / Desktop / VS Code)
+  └─ [Noise E2EE 隧道 · attention.inbox.v1] ──► 已认证 Client (Android / iOS / Desktop)
        attention.{list, follow, resolveToken, ackUnread} -> AttentionItem / AttentionTarget
 ```
 

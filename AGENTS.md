@@ -15,7 +15,6 @@
   - `packages/tui-plugin` 为未发布开发与契约校验包。
 - `apps/android`：Expo SDK 57 客户端（官方 Typert、`codex.app.*`、`agent.acp.*`、`plugin.route.call`、9 语言；见 [Android Guide](apps/android/AGENTS.md)）。
 - `apps/harmony`：HarmonyOS 原生 Client（ArkTS + ArkWeb WebRTC）；SDK 构建独立于 pnpm workspace，见 [客户端说明](docs/harmony-client.md)。
-- `apps/vscode`：VS Code 扩展 Client。
 - `apps/browser`：Chrome/Edge MV3 启动器（换独立凭据开同源 Remote Web，无登录/传输/会话 UI）。
 - `packages/{protocol,crypto,webrtc,client-core}` & `fixtures/`：共享协议/加密/传输/客户端库与一致性向量。
 - `apps/server`：最小自部署 Server（单账号环境变量、JSON 凭据与 refresh 恢复、Noise/Control 盲转发、可选 WebRTC/TURN、密文 Relay、Web 登录/状态页、Docker/Compose）。
@@ -28,7 +27,7 @@
 ## Project Structure & Packaging Boundaries
 
 ```text
-apps/        android/  browser/  harmony/  server/  vscode/
+apps/        android/  browser/  harmony/  server/
 packages/    plugin/  tui/  tui-plugin/  protocol/  crypto/  webrtc/  client-core/
 examples/    mock-host/
 fixtures/    crypto/  pairing/  protocol/
@@ -111,7 +110,7 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 - DSH-Go 配对（[device-pairing-v1.md](docs/device-pairing-v1.md)）限 Host 本地扫码与单次 AES-GCM 提交，持久化 `pairing-host-only.json`（`inbound-only`），禁建 Client 角色。
 
 ### 4. Harness Carrier、路由白名单、受限写入与异步压缩
-- Harness 仅用官方 `TypertGateway` carrier（`0.1.1-rc.2` ApiProxy 已删；共享旧类型仅供独立 VS Code，禁在 Host/Android 重开或另建协议）。
+- Harness 仅用官方 `TypertGateway` carrier（`0.1.1-rc.2` ApiProxy 已删；共享旧类型仅作历史兼容性留存，禁在 Host/Android 重开或另建协议）。
 - 激活备共享 fallback owner Peer，每条已认证连接独占释放独立 owner Peer。
 - `RemoteSnapshotStream` 延后断线错至重连取消点；`RemoteTypertGateway` 为旧 `ui-theme` 补默认字体。
 - `harness.transport.describe` 向 `session/list` 发 `{ args: { __remoteCapabilityProbe: true } }`：
