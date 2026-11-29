@@ -238,7 +238,7 @@ Client 可以把当前模式显示为 `LAN`、`P2P`、`TURN`、`Relay` 或 `Disc
 - Protocol v1 Control/Relay 与 capability 协商；
 - WebRTC offer/answer/ICE、STUN/TURN 短期 credential 接入；
 - LAN/P2P/TURN 路径识别、DataChannel chunking 与 Relay fallback；
-- Desktop Plugin、Android 和 VS Code Client 的 Adaptive transport 接入；
+- Desktop Plugin 与 Android Client 的 Adaptive transport 接入；
 - 所有路径上的 Noise E2EE 与按 connection 隔离。
 
 当前路径、后端与平台的已知限制统一维护在 [TODO](TODO.md)。已有 P2P/TURN 互操作不保证所有 NAT、代理、休眠和移动网络条件均可用。

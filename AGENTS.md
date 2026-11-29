@@ -15,7 +15,6 @@
   - `packages/tui-plugin` 为未发布开发与契约校验包。
 - `apps/android`：Expo SDK 57 客户端（官方 Typert、`codex.app.*`、`agent.acp.*`、`plugin.route.call`、9 语言；见 [Android Guide](apps/android/AGENTS.md)）。
 - `apps/harmony`：HarmonyOS 原生 Client（ArkTS + ArkWeb WebRTC）；SDK 构建独立于 pnpm workspace，见 [客户端说明](docs/harmony-client.md)。
-- `apps/vscode`：VS Code 扩展 Client。
 - `apps/browser`：Chrome/Edge MV3 启动器（换独立凭据开同源 Remote Web，无登录/传输/会话 UI）。
 - `packages/{protocol,crypto,webrtc,client-core}` & `fixtures/`：共享协议/加密/传输/客户端库与一致性向量。
 - `apps/server`：最小自部署 Server（单账号环境变量、JSON 凭据与 refresh 恢复、Noise/Control 盲转发、可选 WebRTC/TURN、密文 Relay、Web 登录/状态页、Docker/Compose）。
@@ -28,7 +27,7 @@
 ## Project Structure & Packaging Boundaries
 
 ```text
-apps/        android/  browser/  harmony/  server/  vscode/
+apps/        android/  browser/  harmony/  server/
 packages/    plugin/  tui/  tui-plugin/  protocol/  crypto/  webrtc/  client-core/
 examples/    mock-host/
 fixtures/    crypto/  pairing/  protocol/
@@ -111,16 +110,16 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 - DSH-Go 配对（[device-pairing-v1.md](docs/device-pairing-v1.md)）限 Host 本地扫码与单次 AES-GCM 提交，持久化 `pairing-host-only.json`（`inbound-only`），禁建 Client 角色。
 
 ### 4. Harness Carrier、路由白名单、受限写入与异步压缩
-- Harness 仅用官方 `TypertGateway` carrier（`0.1.1-rc.2` ApiProxy 已删；共享旧类型仅供独立 VS Code，禁在 Host/Android 重开或另建协议）。
+- Harness 仅用官方 `TypertGateway` carrier（`0.1.1-rc.2` ApiProxy 已删；共享旧类型仅作历史兼容性留存，禁在 Host/Android 重开或另建协议）。
 - 激活备共享 fallback owner Peer，每条已认证连接独占释放独立 owner Peer。
 - `RemoteSnapshotStream` 延后断线错至重连取消点；`RemoteTypertGateway` 为旧 `ui-theme` 补默认字体。
 - `harness.transport.describe` 向 `session/list` 发 `{ args: { __remoteCapabilityProbe: true } }`：
   - **仅认 `gateway/arguments-invalid`**（零调用、5s 预算，禁换合法空请求扫库；余错或意外成功均 fail-closed）。
 - `session/list` 超 2,048 行时 Host 只留最新根会话并提升 `projections.values.title`，Client 先过滤再截断。
 - Harness v1 审批限 `allow_once | deny`（禁 `allow_session`）；问答限 `userQuestions/answer|attachWait`（断线释 claim）。
-- `packages/plugin/src/plugin-route-bridge.ts` 仅放行 `api/session/uploadFileBinary` 与 `packages/plugin/tests/fixtures/ds-bot-v0.3.8-endpoints.json` 175 端点 + `btw`/`btw-cancel`/`room-continue`：
-  - 保持 30s 预算与不重放 mutation。
-  - 管理/凭据/电脑控制/审批 `choice` 交认证后 DS-Bot handler 校验。
+- `packages/plugin/src/plugin-route-bridge.ts`（并与 `HarnessRemoteBridge` `dsBot/call` 共享白名单与脱敏边界）仅放行 `api/session/uploadFileBinary` 与 `packages/plugin/tests/fixtures/ds-bot-v0.4.1-endpoints.json` 177 端点 + 旧版兼容（`btw`/`btw-cancel`/`room-continue`/`bot-new-part`/`bot-open-part`）：
+  - 保持固定 30s 预算与不重放 mutation（`localDsBotCall` 仅在终端不可用错误码时进入 30s 冷却并回落 HTTP）；拒绝 `dsh-update-install`、`phone-*` 与电脑控制专有端点。
+  - 请求校验 `approval-answer.choice` 仅限 `'allow'|'reject'`、拒绝 `image.parent` 并剥离 `set-prefs` 桌面外观键；响应剥离 `folders.data` 与 `state` 敏感/桌面私有字段，其余业务校验交认证后 DS-Bot handler 执行。
 - 仅六类受限写入例外（禁通用 fs 写或远程桌面 RPC）：
   1. `workspace.upload(.lan).v1` 写会话验证根（排他 tmp+`fsync`+原子不覆盖；直连 1 GiB / 中继普通用户 20 MiB、有效会员 100 MiB，动态复检 `channel.mode`；LAN 限 `>=1 MiB`，发 `open` 后禁换通道重放）。
   2. 官方 `workspace/create` 递归建非根无 NUL 绝对目录。

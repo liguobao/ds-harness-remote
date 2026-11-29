@@ -35,6 +35,8 @@ import { workspaceFileFailure, workspaceFileFailureReason } from './safe-error.j
 import type { LocalTypertGateway, TypertRpcResult } from './typert-gateway-contract.js'
 import { isMessageFilePath, MessageFileAttachments, type MessageFileAttachment } from './message-file-attachment.js'
 import { CodexWorkspaceBridge } from './codex-workspace-bridge.js'
+import { BOT_REMOTE_OPERATION_SET, sanitizeBotRequestBody, sanitizeBotResponseJson } from './plugin-route-bridge.js'
+import { compareVersions } from './version-compare.js'
 
 type PublishRemoteFrame = (
   event: 'harness.remote.frame' | 'harness.remote.stream.closed',
@@ -360,7 +362,7 @@ export class HarnessRemoteBridge {
   }
 
   async call(input: unknown): Promise<TypertRpcResult> {
-    const params = callSchema.parse(input) as HarnessRemoteCallParams
+    let params = callSchema.parse(input) as HarnessRemoteCallParams
     if ((params.endpoint === 'remoteUploads/upload' || params.endpoint === 'remoteImages/upload') && this.uploadAttachment !== undefined) {
       const payload = z.object({ args: z.unknown() }).strict().parse(params.payload)
       return { ok: true, value: await this.uploadAttachment(payload.args) }
@@ -369,6 +371,32 @@ export class HarnessRemoteBridge {
     if (TERMINAL_STREAMS.has(params.endpoint)) throw new RpcError('METHOD_NOT_ALLOWED', 'Use a stream for this terminal endpoint.')
     if (params.endpoint === 'speech/follow') throw new RpcError('METHOD_NOT_ALLOWED', 'Use a stream for this speech endpoint.')
     if (params.endpoint === 'dsBot/feed') throw new RpcError('METHOD_NOT_ALLOWED', 'Use a stream for this DS Bot feed endpoint.')
+    let validatedDsBotBody: { endpoint: string; payload: Record<string, unknown> | null } | undefined
+    if (params.endpoint === 'dsBot/call') {
+      const root = record(params.payload)
+      const wrappedArgs = isRecord(root.args) ? root.args : undefined
+      const botArgs = wrappedArgs ?? root
+      const endpoint = typeof botArgs.endpoint === 'string' ? botArgs.endpoint : ''
+      if (endpoint === 'dsh-update-install') {
+        throw new RpcError('INVALID_MESSAGE', 'Host upgrades are not permitted over the remote channel.')
+      }
+      if (!BOT_REMOTE_OPERATION_SET.has(endpoint)) {
+        throw new RpcError('INVALID_MESSAGE', 'The DS-Bot operation is invalid for the remote channel.')
+      }
+      if (botArgs.payload !== undefined && botArgs.payload !== null && !isRecord(botArgs.payload)) {
+        throw new RpcError('INVALID_MESSAGE', 'The DS-Bot payload is invalid for the remote channel.')
+      }
+      const sanitizedBody = sanitizeBotRequestBody({
+        endpoint,
+        payload: isRecord(botArgs.payload) ? botArgs.payload : null,
+      })
+      const nextBotArgs = { endpoint: sanitizedBody.endpoint, payload: sanitizedBody.payload ?? null }
+      validatedDsBotBody = nextBotArgs
+      params = {
+        ...params,
+        payload: wrappedArgs !== undefined ? { args: nextBotArgs } : nextBotArgs,
+      }
+    }
     if (['settings/update', 'settings/replace', 'settings/mutate'].includes(params.endpoint)) {
       const args = requestArgs(params.payload)
       if (args.ns === 'ds-harness-remote' || args.ns === 'dsh-remote') {
@@ -422,14 +450,21 @@ export class HarnessRemoteBridge {
         && isMessageFilePath(requestArgs(nativePayload).path)) {
         nativePayload = await this.resolveMessageFilePayload(nativePayload, params.endpoint, signal)
       } else if (this.resolveWorkspaceRoot !== undefined
-        && (WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint))) {
+        && (WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint)
+          || (params.endpoint === 'workspaceFiles/list' && this.requiresWorkspaceTreeContainment()))) {
         nativePayload = await this.assertNativeWorkspaceFileCall(params.endpoint, nativePayload, signal)
       }
-      const nativeResult = params.endpoint === 'commands/execute'
+      let nativeResult = params.endpoint === 'commands/execute'
         ? await dispatchCommandForHost(this.gateway, params.payload, signal, this.harnessVersion)
         : this.terminalCarrier !== undefined && (params.endpoint === 'terminal/write' || params.endpoint === 'terminal/resize')
           ? await this.terminalCarrier.call(params.endpoint, nativePayload, signal)
           : await this.dispatchWithOfficeFallback(params.endpoint, nativePayload, signal)
+      if (validatedDsBotBody !== undefined && nativeResult.ok) {
+        nativeResult = {
+          ...nativeResult,
+          value: sanitizeBotResponseJson(validatedDsBotBody.endpoint, nativeResult.value),
+        }
+      }
       if (params.endpoint === 'session/page' && nativeResult.ok) {
         const sessionId = journalSessionId(nativePayload)
         if (sessionId !== undefined) this.messageFiles.observe(sessionId, nativeResult.value)
@@ -446,17 +481,11 @@ export class HarnessRemoteBridge {
           }
         }
       }
-      if (params.endpoint === 'dsBot/call' && nativeResult.ok && isRecord(nativeResult.value) && this.forwardedEventsObserver?.onDsBotCall !== undefined) {
-        const root = record(params.payload)
-        const args = isRecord(root.args) ? root.args : root
-        const botEndpoint = typeof args.endpoint === 'string' && args.endpoint.length > 0 ? args.endpoint : undefined
-        if (botEndpoint !== undefined) {
-          const botPayload = isRecord(args.payload) ? args.payload : null
-          try {
-            this.forwardedEventsObserver.onDsBotCall({ endpoint: botEndpoint, payload: botPayload }, nativeResult.value)
-          } catch {
-            // Read-only event observation must never disrupt RPC settlement.
-          }
+      if (validatedDsBotBody !== undefined && nativeResult.ok && isRecord(nativeResult.value) && this.forwardedEventsObserver?.onDsBotCall !== undefined) {
+        try {
+          this.forwardedEventsObserver.onDsBotCall(validatedDsBotBody, nativeResult.value)
+        } catch {
+          // Read-only event observation must never disrupt RPC settlement.
         }
       }
       const result = params.endpoint === 'directoryPicker/list' && needsDirectoryFallback(nativeResult)
@@ -725,11 +754,17 @@ export class HarnessRemoteBridge {
     this.streams.set(params.streamId, { controller })
     let source: AsyncIterable<unknown>
     try {
-      const payload = params.endpoint === 'workspaceFiles/changes' && isMessageFilePath(requestArgs(params.payload).path)
-        ? await this.resolveMessageFilePayload(params.payload, params.endpoint, controller.signal)
-        : normalizeWorkspaceChangesPayload(params.endpoint, params.payload, this.harnessVersion)
-      source = (this.codexWorkspace === undefined ? undefined : await this.codexWorkspace.open(params.endpoint, params.payload, controller.signal))
-        ?? await (params.endpoint === 'terminal/follow' && this.terminalCarrier !== undefined
+      let payload = normalizeWorkspaceChangesPayload(params.endpoint, params.payload, this.harnessVersion)
+      const messageFileWatch = params.endpoint === 'workspaceFiles/changes' && isMessageFilePath(requestArgs(params.payload).path)
+      if (messageFileWatch) {
+        payload = await this.resolveMessageFilePayload(params.payload, params.endpoint, controller.signal)
+      }
+      const virtualSource = await this.codexWorkspace?.open(params.endpoint, params.payload, controller.signal)
+      if (virtualSource === undefined && params.endpoint === 'workspaceFiles/changes' && !messageFileWatch
+        && this.resolveWorkspaceRoot !== undefined && this.requiresWorkspaceTreeContainment()) {
+        payload = await this.assertNativeWorkspaceFileCall(params.endpoint, payload, controller.signal)
+      }
+      source = virtualSource ?? await (params.endpoint === 'terminal/follow' && this.terminalCarrier !== undefined
           ? this.terminalCarrier.open(params.payload, controller.signal)
           : this.gateway.open(params.endpoint, payload, controller.signal))
       controller.signal.throwIfAborted()
@@ -1041,6 +1076,9 @@ export class HarnessRemoteBridge {
   ): Promise<unknown> {
     const rootPayload = isRecord(payload) ? payload : {}
     const args = requestArgs(payload)
+    if ((endpoint === 'workspaceFiles/list' || endpoint === 'workspaceFiles/changes') && typeof args.path !== 'string') {
+      throw new RpcError('INVALID_MESSAGE', 'A workspace path is required.')
+    }
     const sessionId = typeof args.workspaceFileScopeId === 'string'
       ? args.workspaceFileScopeId
       : typeof args.sessionId === 'string'
@@ -1188,6 +1226,16 @@ export class HarnessRemoteBridge {
         throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The workspace root is invalid or a symlink.', 'root-invalid')
       }
 
+      // Alpha.3's native tree follows workspace links outside the root. For
+      // Remote listings and watches, dispatch only the verified in-root path.
+      if (endpoint === 'workspaceFiles/list' || endpoint === 'workspaceFiles/changes') {
+        const canonicalRel = relative(root, await realpath(candidate))
+        if (isPathOutside(canonicalRel)) {
+          throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is outside the workspace.', 'outside-root')
+        }
+        return canonicalRel === '' ? '.' : process.platform === 'win32' ? canonicalRel.replaceAll('\\', '/') : canonicalRel
+      }
+
       const rel = relative(root, candidate)
       const parts = rel.split(sep).filter(p => p.length > 0 && p !== '.')
       let currentPath = root
@@ -1249,6 +1297,10 @@ export class HarnessRemoteBridge {
       const reason = (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 'not-found' as const : 'io' as const
       throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is unavailable.', reason)
     }
+  }
+
+  private requiresWorkspaceTreeContainment(): boolean {
+    return compareVersions(this.harnessVersion?.trim().replace(/^dsh-/, '') ?? '', '0.2.3-alpha.3') >= 0
   }
 
 }
@@ -1669,7 +1721,7 @@ function trimSessionCatalogRows(endpoint: string | undefined, items: unknown[]):
 }
 
 function isListableRemoteSession(session: unknown): boolean {
-  return isRecord(session) && session.parentSessionId === undefined && session.origin !== 'subagent'
+  return isRecord(session) && session.parentSessionId === undefined && session.origin === undefined
 }
 
 function updatedAtOf(session: unknown): number {
