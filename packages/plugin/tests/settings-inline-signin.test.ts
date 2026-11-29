@@ -1198,4 +1198,78 @@ describe.each(['settings', 'workspace'] as const)('%s OAuth QR poll recovery and
       expect(findElement(tree, (n: any) => n.props?.className === 'dshRemoteHosts')).not.toBeNull()
     })
   }
+
+  if (entrance === 'settings') {
+    it('shows skipLegacyStorageMigration only for writable foreign STORAGE_CONFLICT and recovers via settings.legacyStorage.skip', async () => {
+      const { React, resetRender, unmount } = createTestHarness()
+      cleanups.push(unmount)
+      vi.stubGlobal('window', {
+        requestAnimationFrame: vi.fn(), cancelAnimationFrame: vi.fn(),
+        addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      })
+
+      const foreignStartupError = {
+        code: 'STORAGE_CONFLICT',
+        message: 'Remote storage ownership could not be verified; nothing was moved. Legacy directory contains no Remote identity records and matches another Remote/tunnel plugin layout. Skip legacy migration in Remote settings to start with fresh ds-harness-remote storage. Unexpected entries "access.json", "bin", "machines.json" were found.',
+      }
+      let recovered = false
+      const control = vi.fn(async (endpoint: string) => {
+        if (endpoint === 'settings.get') {
+          return {
+            config: { logLevel: 'info' },
+            deviceName: 'test-host',
+            writable: true,
+            applies: 'restart',
+            associations: {},
+            ...(recovered ? {} : { startupError: foreignStartupError }),
+          } satisfies PluginSettingsView
+        }
+        if (endpoint === 'settings.legacyStorage.skip') {
+          recovered = true
+          return {
+            config: { logLevel: 'info' },
+            deviceName: 'test-host',
+            writable: true,
+            applies: 'live',
+            associations: {},
+          } satisfies PluginSettingsView
+        }
+        if (endpoint === 'status') {
+          return {
+            mode: 'local',
+            available: false,
+            hostAuthorizationAvailable: recovered,
+            ...(recovered ? {} : { startupError: foreignStartupError }),
+          }
+        }
+        return {}
+      })
+
+      const Component = createRemotePluginOptions(React) as any
+      const render = () => {
+        resetRender()
+        return Component({
+          control,
+          statusFeed: { subscribe: () => () => {}, getSnapshot: () => undefined },
+          t: (k: string) => k,
+          view: 'page',
+          sidebarEntry: { read: () => 'standard', subscribe: () => () => {}, publish: () => {} },
+        })
+      }
+
+      const { el: skipBtn } = await waitForElement(
+        render,
+        (n: any) => n.type === 'button' && n.children?.includes('skipLegacyStorageMigration'),
+      )
+      expect(skipBtn).not.toBeNull()
+      skipBtn.props.onClick()
+      const { tree: treeAfter, el: noticeEl } = await waitForElement(
+        render,
+        (n: any) => n.props?.className === 'dshRemoteNotice',
+      )
+      expect(noticeEl).not.toBeNull()
+      expect(control).toHaveBeenCalledWith('settings.legacyStorage.skip', {})
+      expect(findElement(treeAfter, (n: any) => n.props?.className === 'dshRemoteError')).toBeNull()
+    })
+  }
 })

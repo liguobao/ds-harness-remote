@@ -218,7 +218,6 @@ const createTaskStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     bar: {
       flexGrow: 0,
-      maxHeight: 44,
       marginBottom: 4,
     },
     barContent: {

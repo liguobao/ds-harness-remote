@@ -951,7 +951,7 @@ describe('session restore state machine', () => {
             expect(transport.checkHealth).toHaveBeenCalledTimes(2)
             expect(transport.connect).toHaveBeenCalledTimes(1)
             expect(openSessionSpy).toHaveBeenCalledTimes(1)
-            expect(openSessionSpy).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'codex:thread-1' }))
+            expect(openSessionSpy).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'codex:thread-1' }), { fillCompletedTurn: false })
             await vi.waitFor(() => expect(codex.subscribe).toHaveBeenCalledTimes(2))
             await vi.waitFor(() => expect(useAppStore.getState().codexReadySessionId).toBe('codex:thread-1'))
             expect(useAppStore.getState().busyAction).toBeUndefined()
@@ -3182,6 +3182,316 @@ describe('Issue #468 remaining fixes (image loader, cursor blank session, ACP re
             await useAppStore.getState().setOffline()
             vi.useRealTimers()
           }
+        },
+      },
+    ], prepareScenario1)
+  })
+})
+
+describe('settled ephemeral approval/question pruning across Codex, ACP, and Harness history reloads', () => {
+  it('prunes settled approvals and questions across merge helpers and reload paths while keeping pending/queued items', async () => {
+    await runScenarios([
+      {
+        name: 'mergeHistoryAndLive drops settled ephemeral approvals/questions while prependHistory preserves them',
+        run: async () => {
+          const history: ChatItem[] = [
+            { kind: 'message', id: 'u1', sessionId: 's1', role: 'user', text: 'run', createdAt: 1000, nativeSeq: 0, nativeOrderSeq: 0 },
+            { kind: 'message', id: 'a1', sessionId: 's1', role: 'assistant', text: 'done', createdAt: 1001, nativeSeq: 1, nativeOrderSeq: 1, turn: '1' },
+          ]
+          const settledAllowed: ChatItem = {
+            kind: 'approval', id: 'approval:allowed', sessionId: 's1', approvalId: 'allowed', toolName: 'bash',
+            outcome: 'allowed-once', turn: 't-uuid', createdAt: 1002,
+          }
+          const settledRejected: ChatItem = {
+            kind: 'approval', id: 'approval:rejected', sessionId: 's1', approvalId: 'rejected', toolName: 'bash',
+            outcome: 'rejected', turn: 't-uuid', createdAt: 1003,
+          }
+          const settledCancelled: ChatItem = {
+            kind: 'approval', id: 'approval:cancelled', sessionId: 's1', approvalId: 'cancelled', toolName: 'bash',
+            outcome: 'cancelled', turn: 't-uuid', createdAt: 1004,
+          }
+          const settledUnavailable: ChatItem = {
+            kind: 'approval', id: 'approval:unavail', sessionId: 's1', approvalId: 'unavail', toolName: 'bash',
+            outcome: 'unavailable', turn: 't-uuid', createdAt: 1005,
+          }
+          const pendingApproval: ChatItem = {
+            kind: 'approval', id: 'approval:pending', sessionId: 's1', approvalId: 'pending', toolName: 'bash',
+            turn: '1', createdAt: 1006,
+          }
+          const settledQuestion: ChatItem = {
+            kind: 'question', id: 'question:answered', sessionId: 's1', questions: [{ id: 'q1', question: 'ok?' }],
+            outcome: 'answered', turn: 't-uuid', createdAt: 1007,
+          }
+          const cancelledQuestion: ChatItem = {
+            kind: 'question', id: 'question:cancelled', sessionId: 's1', questions: [{ id: 'q2', question: 'ok?' }],
+            outcome: 'cancelled', turn: 't-uuid', createdAt: 1008,
+          }
+          const pendingQuestion: ChatItem = {
+            kind: 'question', id: 'question:pending', sessionId: 's1', questions: [{ id: 'q3', question: 'ok?' }],
+            turn: '1', createdAt: 1009,
+          }
+          const queuedQuestion: ChatItem = {
+            kind: 'question', id: 'question:queued', sessionId: 's1', questions: [{ id: 'q4', question: 'ok?' }],
+            outcome: 'queued', turn: '1', createdAt: 1010,
+          }
+          const live = [
+            settledAllowed, settledRejected, settledCancelled, settledUnavailable,
+            pendingApproval, settledQuestion, cancelledQuestion, pendingQuestion, queuedQuestion,
+          ]
+          const merged = mergeHistoryAndLive(history, live)
+          expect(merged.map(item => item.id)).toEqual(['u1', 'a1', 'approval:pending', 'question:pending', 'question:queued'])
+
+          const older: ChatItem[] = [
+            { kind: 'message', id: 'u0', sessionId: 's1', role: 'user', text: 'earlier', createdAt: 900, nativeSeq: 0, nativeOrderSeq: 0 },
+          ]
+          const prepended = prependHistory(older, [settledAllowed, ...history])
+          expect(prepended.map(item => item.id)).toContain('approval:allowed')
+        },
+      },
+      {
+        name: 'mergeAcpHistoryAndLive drops settled ephemeral approvals/questions while keeping pending/queued items',
+        run: async () => {
+          const history: ChatItem[] = [
+            { kind: 'message', id: 'h-u1', sessionId: 'antigravity:s1', role: 'user', text: 'hi', createdAt: 1000, nativeSeq: 0, nativeOrderSeq: 0 },
+            { kind: 'message', id: 'h-a1', sessionId: 'antigravity:s1', role: 'assistant', text: 'done', createdAt: 1001, nativeSeq: 1, nativeOrderSeq: 1, turn: '1' },
+          ]
+          const live: ChatItem[] = [
+            { kind: 'approval', id: 'cursor-approval:1', sessionId: 'antigravity:s1', approvalId: '1', toolName: 'bash', outcome: 'allowed-once', turn: 'acp-live:1', createdAt: 1002 },
+            { kind: 'approval', id: 'cursor-approval:2', sessionId: 'antigravity:s1', approvalId: '2', toolName: 'bash', outcome: 'rejected', turn: 'acp-live:1', createdAt: 1003 },
+            { kind: 'approval', id: 'cursor-approval:3', sessionId: 'antigravity:s1', approvalId: '3', toolName: 'bash', turn: 'acp-live:2', createdAt: 1004 },
+            { kind: 'question', id: 'cursor-question:1', sessionId: 'antigravity:s1', questions: [{ id: 'q1', question: 'Q?' }], outcome: 'answered', turn: 'acp-live:1', createdAt: 1005 },
+            { kind: 'question', id: 'cursor-question:2', sessionId: 'antigravity:s1', questions: [{ id: 'q2', question: 'Q2?' }], outcome: 'queued', turn: 'acp-live:2', createdAt: 1006 },
+          ]
+          const merged = mergeAcpHistoryAndLive(history, live)
+          expect(merged.map(item => item.id)).toEqual(['h-u1', 'h-a1', 'cursor-approval:3', 'cursor-question:2'])
+        },
+      },
+      ...([
+        { name: 'Codex openSession reload drops settled approvals (non-contiguous cache)', contiguous: false },
+        { name: 'Codex openSession reload drops settled approvals (contiguous cache)', contiguous: true },
+      ] as const).map(variant => ({
+        name: variant.name,
+        run: async () => {
+          transport.hasCodex.mockReturnValue(true)
+          const codexSession: RemoteSession = {
+            sessionId: 'codex:thread-appr', nativeId: 'thread-appr', backend: 'codex', updatedAt: 10, running: false, blank: false,
+          }
+          const historyReply: HistoryEntry = entry('assistant/message', 1, {
+            turn: 1,
+            message: { id: 'codex-a1', role: 'assistant', content: [{ type: 'text', text: 'All done.' }] },
+          })
+          const historyUser: HistoryEntry = entry('user/message', 0, {
+            id: 'codex-u1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'Check repo' }],
+          })
+          const initialCached: ChatItem[] = variant.contiguous
+            ? [
+                { kind: 'message', id: 'codex-u1', sessionId: codexSession.sessionId, role: 'user', text: 'Check repo', createdAt: 1000, nativeSeq: 0, nativeOrderSeq: 0 },
+                { kind: 'approval', id: 'codex:thread-appr:uuid-turn-1:req-1', sessionId: codexSession.sessionId, approvalId: 'req-1', toolName: 'ls', outcome: 'allowed-once', turn: 'uuid-turn-1', createdAt: 1001 },
+                { kind: 'approval', id: 'codex:thread-appr:uuid-turn-2:req-2', sessionId: codexSession.sessionId, approvalId: 'req-2', toolName: 'cat', outcome: 'rejected', turn: 'uuid-turn-2', createdAt: 1002 },
+                { kind: 'message', id: 'codex-a1', sessionId: codexSession.sessionId, role: 'assistant', text: 'All done.', createdAt: 1003, nativeSeq: 1, nativeOrderSeq: 1, turn: '1' },
+              ]
+            : [
+                { kind: 'message', id: 'stale-u0', sessionId: codexSession.sessionId, role: 'user', text: 'Old', createdAt: 900, nativeSeq: 99, nativeOrderSeq: 99 },
+                { kind: 'approval', id: 'codex:thread-appr:uuid-turn-1:req-1', sessionId: codexSession.sessionId, approvalId: 'req-1', toolName: 'ls', outcome: 'allowed-once', turn: 'uuid-turn-1', createdAt: 1001 },
+                { kind: 'approval', id: 'codex:thread-appr:uuid-turn-2:req-2', sessionId: codexSession.sessionId, approvalId: 'req-2', toolName: 'cat', outcome: 'rejected', turn: 'uuid-turn-2', createdAt: 1002 },
+              ]
+          useAppStore.setState({
+            selectedSession: codexSession,
+            sessions: [codexSession],
+            messages: { [codexSession.sessionId]: initialCached },
+          })
+          codex.request.mockImplementation(async (method: string) => {
+            if (method === 'thread/read') return { thread: { id: 'thread-appr', cwd: '/project', status: { type: 'idle' }, createdAt: 1, updatedAt: 2 } }
+            if (method === 'dsh/sessionHistory') return { header: { id: codexSession.sessionId }, records: [{ type: 'event', event: historyUser.event }, { type: 'event', event: historyReply.event }], hasMore: false }
+            if (method === 'model/list') return { data: [{ model: 'model-1' }] }
+            return {}
+          })
+          codex.subscribe.mockResolvedValue({ streamId: 's-codex-1', close: async () => undefined })
+
+          expect(await useAppStore.getState().openSession(codexSession)).toBe(true)
+          const afterIdleOpen = useAppStore.getState().messages[codexSession.sessionId] ?? []
+          expect(afterIdleOpen.some(item => item.kind === 'approval')).toBe(false)
+          expect(afterIdleOpen.map(item => item.id)).toEqual(['codex-u1', 'codex-a1'])
+
+          // Active turn keeps a pending approval, and idle reopen settles pending -> unavailable then drops it on next reopen.
+          const pendingApproval: ChatItem = {
+            kind: 'approval', id: 'codex:thread-appr:uuid-turn-3:req-3', sessionId: codexSession.sessionId,
+            approvalId: 'req-3', toolName: 'bash', turn: 'uuid-turn-3', createdAt: 2000,
+          }
+          useAppStore.setState({
+            messages: { [codexSession.sessionId]: [...afterIdleOpen, pendingApproval] },
+          })
+          codex.request.mockImplementation(async (method: string) => {
+            if (method === 'thread/read') return { thread: { id: 'thread-appr', cwd: '/project', status: { type: 'active', activeFlags: ['waitingOnApproval'] }, createdAt: 1, updatedAt: 3 } }
+            if (method === 'dsh/sessionHistory') return { header: { id: codexSession.sessionId }, records: [{ type: 'event', event: historyUser.event }, { type: 'event', event: historyReply.event }], hasMore: false, activeTurnId: 'uuid-turn-3' }
+            if (method === 'model/list') return { data: [{ model: 'model-1' }] }
+            return {}
+          })
+          expect(await useAppStore.getState().openSession({ ...codexSession, running: true })).toBe(true)
+          const duringActiveTurn = useAppStore.getState().messages[codexSession.sessionId] ?? []
+          const activePending = duringActiveTurn.find(item => item.kind === 'approval')
+          expect(activePending).toMatchObject({ id: pendingApproval.id })
+          expect(activePending?.kind === 'approval' ? activePending.outcome : 'wrong').toBeUndefined()
+
+          // Now the turn finishes elsewhere; first idle reopen settles pending -> unavailable; second reopen drops it.
+          codex.request.mockImplementation(async (method: string) => {
+            if (method === 'thread/read') return { thread: { id: 'thread-appr', cwd: '/project', status: { type: 'idle' }, createdAt: 1, updatedAt: 4 } }
+            if (method === 'dsh/sessionHistory') return { header: { id: codexSession.sessionId }, records: [{ type: 'event', event: historyUser.event }, { type: 'event', event: historyReply.event }], hasMore: false }
+            if (method === 'model/list') return { data: [{ model: 'model-1' }] }
+            return {}
+          })
+          expect(await useAppStore.getState().openSession(codexSession)).toBe(true)
+          expect(useAppStore.getState().messages[codexSession.sessionId]?.find(item => item.kind === 'approval')).toMatchObject({ outcome: 'unavailable' })
+
+          expect(await useAppStore.getState().openSession(codexSession)).toBe(true)
+          expect(useAppStore.getState().messages[codexSession.sessionId]?.some(item => item.kind === 'approval')).toBe(false)
+        },
+      })),
+      ...(['antigravity', 'claude', 'opencode', 'hermes', 'kimi', 'pi', 'cursor'] as const).map(backend => ({
+        name: `ACP ${backend} openSession reload drops settled approvals and answered questions while retaining pending`,
+        run: async () => {
+          if (backend === 'antigravity') transport.hasAntigravity.mockReturnValue(true)
+          if (backend === 'claude') transport.hasClaude.mockReturnValue(true)
+          if (backend === 'opencode') transport.hasOpencode.mockReturnValue(true)
+          if (backend === 'hermes') transport.hasHermes.mockReturnValue(true)
+          if (backend === 'kimi') transport.hasKimi.mockReturnValue(true)
+          if (backend === 'pi') transport.hasPi.mockReturnValue(true)
+          if (backend === 'cursor') transport.hasCursor.mockReturnValue(true)
+          const acpSession: RemoteSession = {
+            sessionId: `${backend}:acp-appr`, nativeId: 'acp-appr', backend, updatedAt: 10, running: false, blank: false,
+          }
+          const loadSessionDetails = vi.fn(async () => ({
+            events: [
+              entry('user/message', 0, { id: 'acp-u1', source: { kind: 'user' }, content: [{ type: 'text', text: 'do task' }] }),
+              entry('assistant/message', 1, { turn: 1, message: { id: 'acp-a1', content: [{ type: 'text', text: 'finished' }] } }),
+              entry('turn/end', 2, { turn: 1, reason: { kind: 'completed' } }),
+            ],
+            running: false,
+          }))
+          Object.assign(acp, { loadSessionDetails })
+          useAppStore.setState({
+            selectedSession: acpSession,
+            sessions: [acpSession],
+            messages: {
+              [acpSession.sessionId]: [
+                { kind: 'approval', id: 'cursor-approval:done-1', sessionId: acpSession.sessionId, approvalId: 'done-1', toolName: 'bash', outcome: 'allowed-once', turn: 'acp-live:1', createdAt: 1001 },
+                { kind: 'approval', id: 'cursor-approval:done-2', sessionId: acpSession.sessionId, approvalId: 'done-2', toolName: 'edit', outcome: 'rejected', turn: 'acp-live:2', createdAt: 1002 },
+                { kind: 'question', id: 'cursor-question:done-q', sessionId: acpSession.sessionId, questions: [{ id: 'q1', question: 'Q?' }], outcome: 'answered', turn: 'acp-live:1', createdAt: 1003 },
+                { kind: 'approval', id: 'cursor-approval:pending', sessionId: acpSession.sessionId, approvalId: 'pending', toolName: 'write', turn: 'acp-live:3', createdAt: 1004 },
+              ],
+            },
+          })
+          try {
+            expect(await useAppStore.getState().openSession(acpSession)).toBe(true)
+            const list = useAppStore.getState().messages[acpSession.sessionId] ?? []
+            expect(list.some(item => item.id === 'cursor-approval:done-1' || item.id === 'cursor-approval:done-2' || item.id === 'cursor-question:done-q')).toBe(false)
+            // Pending approval on idle reopen settles to unavailable first, then is pruned on the following reopen.
+            expect(list.find(item => item.id === 'cursor-approval:pending')).toMatchObject({ outcome: 'unavailable' })
+
+            expect(await useAppStore.getState().openSession(acpSession)).toBe(true)
+            expect(useAppStore.getState().messages[acpSession.sessionId]?.some(item => item.kind === 'approval' || item.kind === 'question')).toBe(false)
+          } finally {
+            delete (acp as Record<string, unknown>).loadSessionDetails
+          }
+        },
+      })),
+      {
+        name: 'ACP running resumeConnection read-only reconciliation drops settled approvals while settling pending ones',
+        run: async () => {
+          transport.hasAntigravity.mockReturnValue(true)
+          const agySession: RemoteSession = {
+            sessionId: 'antigravity:ro-1', nativeId: 'ro-1', backend: 'antigravity', updatedAt: 10, running: true, blank: false,
+          }
+          const loadSessionDetails = vi.fn()
+            .mockResolvedValueOnce({ events: [], running: true })
+            .mockResolvedValueOnce({
+              events: [
+                entry('user/message', 0, { id: 'ro-u1', source: { kind: 'user' }, content: [{ type: 'text', text: 'run' }] }),
+                entry('assistant/message', 1, { turn: 1, message: { id: 'ro-a1', content: [{ type: 'text', text: 'reply' }] } }),
+                entry('turn/end', 2, { turn: 1, reason: { kind: 'completed' } }),
+              ],
+              running: false,
+            })
+          Object.assign(acp, { loadSessionDetails })
+          try {
+            useAppStore.setState({ selectedSession: agySession, sessions: [agySession], messages: {} })
+            expect(await useAppStore.getState().openSession(agySession)).toBe(true)
+            useAppStore.setState(state => ({
+              messages: {
+                ...state.messages,
+                [agySession.sessionId]: [
+                  { kind: 'approval', id: 'cursor-approval:ro-allowed', sessionId: agySession.sessionId, approvalId: 'ro-allowed', toolName: 'bash', outcome: 'allowed-once', turn: 'acp-live:1', createdAt: 1001 },
+                  { kind: 'approval', id: 'cursor-approval:ro-pending', sessionId: agySession.sessionId, approvalId: 'ro-pending', toolName: 'bash', turn: 'acp-live:1', createdAt: 1002 },
+                ],
+              },
+            }))
+
+            await useAppStore.getState().resumeConnection()
+            await vi.waitFor(() => expect(loadSessionDetails).toHaveBeenCalledTimes(2))
+            await vi.waitFor(() => expect(useAppStore.getState().selectedSession?.running).toBe(false))
+            const list = useAppStore.getState().messages[agySession.sessionId] ?? []
+            expect(list.some(item => item.id === 'cursor-approval:ro-allowed')).toBe(false)
+            expect(list.find(item => item.id === 'cursor-approval:ro-pending')).toMatchObject({ outcome: 'unavailable' })
+            expect(list.map(item => item.id)).toEqual(['ro-u1', 'ro-a1', 'cursor-approval:ro-pending'])
+          } finally {
+            delete (acp as Record<string, unknown>).loadSessionDetails
+          }
+        },
+      },
+      {
+        name: 'Harness openSession reload and compactHistory toggle drop settled approvals/questions while keeping pending/queued',
+        run: async () => {
+          const settledApproval: ChatItem = {
+            kind: 'approval', id: 'approval:h-done', sessionId: 's1', approvalId: 'h-done', toolName: 'bash',
+            outcome: 'allowed-once', turn: '1', createdAt: 1001,
+          }
+          const settledQuestion: ChatItem = {
+            kind: 'question', id: 'question:h-done', sessionId: 's1', questions: [{ id: 'q1', question: 'ok?' }],
+            outcome: 'answered', turn: '1', createdAt: 1002,
+          }
+          const pendingApproval: ChatItem = {
+            kind: 'approval', id: 'approval:h-pending', sessionId: 's1', approvalId: 'h-pending', toolName: 'bash',
+            turn: '2', createdAt: 1003,
+          }
+          const queuedQuestion: ChatItem = {
+            kind: 'question', id: 'question:h-queued', sessionId: 's1', questions: [{ id: 'q2', question: 'next?' }],
+            outcome: 'queued', turn: '2', createdAt: 1004,
+          }
+          const runningSession: RemoteSession = { ...session, running: true }
+          useAppStore.setState({
+            selectedSession: runningSession,
+            sessions: [runningSession],
+            messages: { s1: [settledApproval, settledQuestion, pendingApproval, queuedQuestion] },
+          })
+          proxy.sessionHistory.mockResolvedValueOnce(page([
+            entry('user/message', 1, { id: 'h-u1', source: { kind: 'user' }, content: [{ type: 'text', text: 'hi' }] }),
+            entry('assistant/message', 2, { turn: 2, message: { id: 'h-a1', content: [{ type: 'text', text: 'working' }] } }),
+          ]))
+
+          expect(await useAppStore.getState().openSession(runningSession)).toBe(true)
+          const afterReload = useAppStore.getState().messages.s1 ?? []
+          expect(afterReload.some(item => item.id === 'approval:h-done' || item.id === 'question:h-done')).toBe(false)
+          const reloadedPending = afterReload.find(item => item.id === 'approval:h-pending')
+          expect(reloadedPending?.kind).toBe('approval')
+          expect(reloadedPending?.kind === 'approval' ? reloadedPending.outcome : 'wrong').toBeUndefined()
+          expect(afterReload.find(item => item.id === 'question:h-queued')).toMatchObject({ outcome: 'queued' })
+
+          // Switching compactHistory mode must also prune settled interactions while keeping pending/queued items.
+          useAppStore.setState({
+            compactHistory: true,
+            messages: { s1: [settledApproval, settledQuestion, pendingApproval, queuedQuestion] },
+          })
+          proxy.sessionHistory.mockResolvedValueOnce(page([
+            entry('user/message', 1, { id: 'h-u1', source: { kind: 'user' }, content: [{ type: 'text', text: 'hi' }] }),
+            entry('assistant/message', 2, { turn: 2, message: { id: 'h-a1', content: [{ type: 'text', text: 'working' }] } }),
+          ]))
+          expect(await useAppStore.getState().openSession(runningSession)).toBe(true)
+          const afterCompactToggle = useAppStore.getState().messages.s1 ?? []
+          expect(afterCompactToggle.some(item => item.id === 'approval:h-done' || item.id === 'question:h-done')).toBe(false)
+          const compactPending = afterCompactToggle.find(item => item.id === 'approval:h-pending')
+          expect(compactPending?.kind).toBe('approval')
+          expect(compactPending?.kind === 'approval' ? compactPending.outcome : 'wrong').toBeUndefined()
+          expect(afterCompactToggle.find(item => item.id === 'question:h-queued')).toMatchObject({ outcome: 'queued' })
         },
       },
     ], prepareScenario1)

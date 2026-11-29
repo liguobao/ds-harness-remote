@@ -12,6 +12,7 @@ import {
 import {
   IdentityInvalidError,
   IdentityStore,
+  initializeCleanDefaultIdentityDirectory,
   resetDefaultIdentityRoles,
   serverStorageDirectory,
   type RemoteDeviceRole,
@@ -155,7 +156,7 @@ export class PluginControlRuntime {
     try {
       // A request arriving during replacement must use the new Server runtime.
       if (endpoint !== 'settings.server.set' && endpoint !== 'settings.identity.reset'
-        && endpoint !== 'settings.startup.retry') await this.serverSwitchFlight
+        && endpoint !== 'settings.startup.retry' && endpoint !== 'settings.legacyStorage.skip') await this.serverSwitchFlight
       if (endpoint.startsWith('host.pairing.')) {
         if (this.host?.pairingControl === undefined) throw new ClientModeError('METHOD_NOT_ALLOWED', 'Host device pairing is unavailable.')
         const action = endpoint.slice('host.pairing.'.length)
@@ -178,6 +179,7 @@ export class PluginControlRuntime {
       if (endpoint === 'settings.configure') return ok(await this.configure(payload))
       if (endpoint === 'settings.server.set') return ok(await this.setServer(payload))
       if (endpoint === 'settings.startup.retry') return ok(await this.retryStartup())
+      if (endpoint === 'settings.legacyStorage.skip') return ok(await this.skipLegacyStorage())
       if (endpoint === 'settings.role.set') return ok(await this.setRole(payload))
       if (endpoint === 'settings.codex.set') return ok(await this.setCodex(payload))
       if (endpoint === 'settings.cursor.set') return ok(await this.setCursor(payload))
@@ -364,6 +366,45 @@ export class PluginControlRuntime {
         this.clearStartupFailure()
       } catch (error) {
         this.setStartupFailure(error)
+        throw error
+      }
+      return this.settingsView()
+    })()
+    this.serverSwitchFlight = flight
+    try {
+      return await flight
+    } finally {
+      if (this.serverSwitchFlight === flight) this.serverSwitchFlight = undefined
+    }
+  }
+
+  private async skipLegacyStorage(): Promise<PluginSettingsView> {
+    if (this.serverSwitchFlight !== undefined) {
+      throw new ClientModeError('SERVER_SWITCH_BUSY', 'A Server switch is already in progress.')
+    }
+    if (this.startupFailure === undefined) return this.settingsView()
+    const flight = (async () => {
+      await this.logoutFlight
+      try {
+        const targetConfig = this.settings === undefined ? this.config : resolveConfig(this.settings.get())
+        const role = targetConfig.role === 'client' ? 'client' : 'host'
+        const nextDirectory = this.useDefaultStorage
+          ? await initializeCleanDefaultIdentityDirectory({
+              serverUrl: targetConfig.serverUrl,
+              deviceName: hostname(),
+              role,
+            })
+          : this.identityDirectory
+        this.setIdentityDirectory(nextDirectory)
+        if (this.switchServer !== undefined) {
+          const runtimes = await this.switchServer(targetConfig)
+          this.client = runtimes.client
+          this.host = runtimes.host
+        }
+        this.config = targetConfig
+        this.clearStartupFailure()
+      } catch (error) {
+        this.setStartupFailure(error, isStorageUnavailableFailure(error) ? { storageAvailable: false } : undefined)
         throw error
       }
       return this.settingsView()
@@ -897,6 +938,11 @@ function commandAvailable(command: string): boolean {
   } catch {
     return false
   }
+}
+
+function isStorageUnavailableFailure(error: unknown): boolean {
+  return error instanceof IdentityInvalidError
+    && (error.code === 'STORAGE_CONFLICT' || error.code === 'IDENTITY_LOCKED')
 }
 
 function editableConfig(config: ResolvedConfig): Config {
