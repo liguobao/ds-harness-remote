@@ -84,6 +84,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   agentPresetLoading: false,
   agentPresetSelecting: false,
   historyHasMore: false,
+  historyTurnIncomplete: false,
   historyLoadingOlder: false,
   previewImageUri: undefined,
   setPreviewImageUri(uri?: string) {

@@ -120,6 +120,7 @@ export interface AppState {
   agentPresetLoading: boolean
   agentPresetSelecting: boolean
   historyHasMore: boolean
+  historyTurnIncomplete: boolean
   historyLoadingOlder: boolean
   oldestLoadedSeq?: number
   previewImageUri?: string
@@ -196,7 +197,7 @@ export interface AppState {
   connectDevice(device: RemoteDevice, options?: { forceRelay?: boolean }): Promise<boolean>
   reconnect(options?: { forceRelay?: boolean; restoreSession?: boolean }): Promise<boolean>
   disconnect(): Promise<void>
-  openSession(session: RemoteSession): Promise<boolean>
+  openSession(session: RemoteSession, options?: { fillCompletedTurn?: boolean }): Promise<boolean>
   sendMessage(text: string, images?: PromptImage[], reuseRpcId?: string, files?: import('../types').ChatFile[]): Promise<SendMessageResult>
   retrySendMessage(itemId: string): Promise<boolean>
   updateQueueItem(itemId: string, action: 'remove' | 'steer', rpcId?: string): Promise<boolean>
@@ -221,7 +222,7 @@ export interface AppState {
   selectPermission(preset: string): Promise<boolean>
   loadAgentPresets(): Promise<boolean>
   selectAgentPreset(preset: string): Promise<boolean>
-  loadOlderHistory(): Promise<void>
+  loadOlderHistory(mode?: 'page' | 'auto' | 'turn'): Promise<void>
   workspaceCreate(path: string, backend?: AgentBackend): Promise<WorkspaceView | undefined>
   workspaceRename(workspaceId: string, title: string): Promise<boolean>
   workspaceDelete(workspaceId: string): Promise<boolean>
@@ -269,7 +270,7 @@ export function selectCustomAcpBackends(state: Pick<AppState, 'customAcpBackends
 export function initialData(): Pick<AppState,
   'config' | 'account' | 'devices' | 'selectedDevice' | 'connection' | 'hostDescriptor' | 'hostSessionEvents' | 'hostWorkspaceGit' | 'codexAvailable' | 'cursorAvailable' | 'antigravityAvailable' | 'piAvailable' | 'opencodeAvailable' | 'claudeAvailable' | 'hermesAvailable' | 'kimiAvailable' | 'customAcpBackends' | 'workspaceCatalog' | 'workspaces' |
   'favoriteWorkspaces' | 'recentWorkspaces' | 'archivedSessionIds' | 'pinnedSessionIds' | 'sessions' | 'selectedSession' | 'codexReadySessionId' | 'currentWorkSessionIds' | 'messages' | 'sessionModels' | 'modelSelecting' | 'permissionSelecting' | 'agentPresetOptions' | 'agentPresetLoading' | 'agentPresetSelecting' |
-  'acpReadOnlySessionId' | 'historyHasMore' | 'historyLoadingOlder' | 'oldestLoadedSeq' | 'transportPreference' | 'authPhase' | 'refreshing' | 'busyAction' | 'error' |
+  'acpReadOnlySessionId' | 'historyHasMore' | 'historyTurnIncomplete' | 'historyLoadingOlder' | 'oldestLoadedSeq' | 'transportPreference' | 'authPhase' | 'refreshing' | 'busyAction' | 'error' |
   'connectionProbeOrder' | 'connectionNetworkDetails' | 'reauthRequired' | 'feedbackBySession' | 'commandResult' | 'sessionLifecycles' | 'sessionProjectionSeqs'> {
   return {
     config: undefined,
@@ -314,6 +315,7 @@ export function initialData(): Pick<AppState,
     agentPresetLoading: false,
     agentPresetSelecting: false,
     historyHasMore: false,
+    historyTurnIncomplete: false,
     historyLoadingOlder: false,
     oldestLoadedSeq: undefined,
     transportPreference: 'auto',
