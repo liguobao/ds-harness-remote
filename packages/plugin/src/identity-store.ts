@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path'
 import { fromBase64Url, generateKeyPair } from '@dsh-remote/crypto'
 import { z } from 'zod'
 import { uuidV7 } from './ids.js'
-import { SERVER_CREDENTIALS_QUEUE_MARKER, ServerCredentialStore, ServerCredentialsBusyError, ServerCredentialsLockDirectoryError, assertRefreshQueueIdle, withDefaultCredentialMigrationGate } from './server-credentials.js'
+import { type AuthorizationReset, SERVER_CREDENTIALS_QUEUE_MARKER, ServerCredentialStore, ServerCredentialsBusyError, ServerCredentialsLockDirectoryError, assertRefreshQueueIdle, withDefaultCredentialMigrationGate } from './server-credentials.js'
 
 const identitySchema = z.object({
   schemaVersion: z.literal(1),
@@ -242,10 +242,16 @@ export class IdentityStore {
    * file lives outside `removeIdentityRecords`, so resetting cannot delete a
    * lock another process holds — and cannot leave itself unprotected either.
    */
-  async reset(deviceName: string, options: { clearPairingPolicy?: boolean } = {}): Promise<HostIdentity> {
+  async reset(deviceName: string, options: { clearPairingPolicy?: boolean; authorizationReset?: AuthorizationReset; migrationGateHeld?: boolean } = {}): Promise<HostIdentity> {
     if (this.defaultOptions !== undefined) this.storageDirectory = await prepareDefaultIdentityDirectory(this.defaultOptions)
     await ensureDirectory(this.directory)
-    return withIdentityLock(this.directory, async () => {
+    const credentials = new ServerCredentialStore(this.directory)
+    const replace = () => withIdentityLock(this.directory, async () => {
+      if (options.authorizationReset) {
+        await credentials.requireGeneration(options.authorizationReset.previous)
+        await credentials.requireIdentity(options.authorizationReset.deviceId)
+      }
+      await credentials.clearWhileLocked(options.authorizationReset?.next)
       await this.peerSaveChain.catch(() => undefined)
       this.identity = undefined
       this.peers.clear()
@@ -255,6 +261,7 @@ export class IdentityStore {
       if (options.clearPairingPolicy) await rm(join(this.directory, 'pairing-host-only.json'), { force: true })
       return identity
     })
+    return options.migrationGateHeld ? credentials.withRoleLock(replace) : credentials.withRefreshLock(replace)
   }
 
   listTrustedPeers(): TrustedPeer[] {
@@ -447,24 +454,17 @@ export async function resetDefaultIdentityRoles(
   options: ResetIdentityOptions = {},
 ): Promise<string> {
   const createStore = options.createIdentityStore ?? (storeOptions => new IdentityStore(storeOptions))
-  const clearCredentials = (directory: string) => {
-    const store = new ServerCredentialStore(directory)
-    // Default storage resets already hold the migration gate used by refresh writers.
-    return options.directory === undefined ? store.clearWhileLocked() : store.clear()
-  }
   const resetRolesInRoot = async (root: string): Promise<void> => {
     if (serverUrl === undefined) {
       if (!roles.includes('host')) return
       const identities = createStore({ directory: root, env: options.env, homeDirectory: options.homeDirectory, role: 'host' })
-      await identities.reset(deviceName, { clearPairingPolicy: true })
-      await clearCredentials(root)
+      await identities.reset(deviceName, { clearPairingPolicy: true, migrationGateHeld: options.directory === undefined })
       return
     }
     for (const role of roles) {
       const directory = serverStorageDirectory(root, serverUrl, role)
       const identities = createStore({ directory, env: options.env, homeDirectory: options.homeDirectory, role })
-      await identities.reset(deviceName, { clearPairingPolicy: true })
-      await clearCredentials(directory)
+      await identities.reset(deviceName, { clearPairingPolicy: true, migrationGateHeld: options.directory === undefined })
     }
   }
 

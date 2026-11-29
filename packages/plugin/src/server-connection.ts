@@ -598,10 +598,14 @@ export class HostServerConnection {
       }
     }).catch(async error => {
       if (!this.stopped && errorCode(error) === 'DEVICE_REVOKED') {
-        try {
-          await this.api.clearAuthorization(credentials)
-        } catch (clearError) {
+        const cleared = await this.api.clearAuthorization(credentials).catch(clearError => {
           this.logger.error('failed to clear revoked Host authorization', { code: errorCode(clearError) })
+        })
+        if (cleared === false) {
+          this.terminalError = undefined
+          this.authRecoveryAttempted = false
+          this.logger.info('ignored revocation for superseded Host credentials')
+          throw new ControlConnectionError('CREDENTIALS_REFRESHED', 'A newer Host authorization is available.')
         }
       }
       throw error

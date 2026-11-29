@@ -22,7 +22,10 @@ import { AcpVirtualHarness } from '../src/acp/virtual-harness.js'
 import { CodexVirtualHarness, paginateCodexNativeHistory, projectCodexNativeHistory } from '../src/codex/virtual-harness.js'
 import { IdentityStore } from '../src/identity-store.js'
 import type { SafeLogger } from '../src/logging.js'
-import type { ClientServerApi } from '../src/server-api.js'
+import { ClientServerApi } from '../src/server-api.js'
+import { ServerCredentialStore } from '../src/server-credentials.js'
+import { HostServerConnection } from '../src/server-connection.js'
+import { HostPluginRuntime } from '../src/service.js'
 
 const directories: string[] = []
 
@@ -1390,7 +1393,7 @@ describe('ClientModeRuntime Host account control', () => {
     }, signal)).resolves.toMatchObject({ ok: true })
     expect(host.authorizeHostWithAccount).toHaveBeenLastCalledWith('host@example.com', 'correct horse battery staple', verification)
     await expect(handler?.('host.authorization.set', { enabled: true }, signal)).resolves.toMatchObject({ ok: true })
-    expect(host.authorizeHostAsOwned).toHaveBeenCalledWith('client-access-token', 'owner@example.com')
+    expect(host.authorizeHostAsOwned).toHaveBeenCalledWith('client-access-token', 'owner@example.com', expect.objectContaining({ refresh: expect.any(Function) }))
     await expect(handler?.('host.authorization.set', { enabled: false }, signal)).resolves.toMatchObject({ ok: true })
     expect(host.clearHostAuthorization).toHaveBeenCalledOnce()
 
@@ -1398,14 +1401,65 @@ describe('ClientModeRuntime Host account control', () => {
     await runtime.close()
   })
 
+  it.each(['same Client', 'replacement Client'])('repairs an expired Host at startup with the current authorization (%s)', async scenario => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-startup-expired-host-'))
+    directories.push(directory)
+    const settings = config()
+    const url = settings.serverUrl!
+    const hostIds = new IdentityStore({ directory: join(directory, 'host') })
+    const clientIds = new IdentityStore({ directory: join(directory, 'client'), role: 'client' })
+    const hostId = await hostIds.loadOrCreate('Host')
+    const clientId = await clientIds.loadOrCreate('Client')
+    const hostStore = new ServerCredentialStore(hostIds.directory)
+    const clientStore = new ServerCredentialStore(clientIds.directory)
+    const now = Date.now()
+    const tokens = { accessToken: 'renewed-host-access', refreshToken: 'renewed-host-refresh',
+      accessTokenExpiresAt: now + 600_000, refreshTokenExpiresAt: now + 86_400_000 }
+    await hostStore.save({ ...tokens, serverUrl: url, deviceId: hostId.deviceId, authorizationMethod: 'owned_device',
+      accessToken: 'expired-host-access', refreshToken: 'expired-host-refresh', accessTokenExpiresAt: now - 2, refreshTokenExpiresAt: now - 1 })
+    const clientCredentials = await clientStore.save({ ...tokens, serverUrl: url, deviceId: clientId.deviceId, authorizationMethod: 'account',
+      account: 'owner@example.com', accessToken: 'persisted-client-access', refreshToken: 'persisted-client-refresh' })
+    let release!: () => void
+    const pending = new Promise<void>(resolve => { release = resolve })
+    const fetcher = vi.fn<typeof fetch>(async () => { await pending; return Response.json(tokens) })
+    vi.stubGlobal('fetch', fetcher)
+    const startControl = vi.spyOn(HostServerConnection.prototype, 'start').mockImplementation(() => {})
+    const host = new HostPluginRuntime(settings, hostIds, logger())
+    const client = new ClientModeRuntime(settings, clientIds, new ClientServerApi(url, clientStore, fetcher), gateway(), logger(), host)
+    try {
+      await host.start()
+      expect(host.hostStatus().accountRequired).toBe(false)
+      const starting = client.start()
+      await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce())
+      let activeClient = clientCredentials
+      if (scenario === 'replacement Client') {
+        activeClient = await clientStore.save({ ...clientCredentials, account: 'replacement@example.com',
+          accessToken: 'replacement-client-access', refreshToken: 'replacement-client-refresh' })
+        await client.syncIdentityIfStarted({ reload: true })
+      }
+      const concurrent = client.authorizeHostByDefault()
+      release()
+      await Promise.all([starting, concurrent])
+      expect(fetcher).toHaveBeenCalledWith(url + '/api/v1/devices/register-owned-role', expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer ' + activeClient.accessToken }),
+      }))
+      expect(await hostStore.load(url, hostId.deviceId)).toMatchObject({ ...tokens, account: activeClient.account })
+      expect(await clientStore.load(url, clientId.deviceId)).toEqual(activeClient)
+      await client.authorizeHostByDefault()
+      expect(fetcher).toHaveBeenCalledTimes(scenario === 'same Client' ? 1 : 2)
+    } finally {
+      release()
+      await client.close()
+      await host.close()
+      startControl.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('re-authorizes a Host whose stored credential the Server no longer accepts', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-client-host-repair-'))
     directories.push(directory)
-    // The Server revoked the token family, but this process still holds the
-    // credential in memory and the file is still on disk, so both local checks
-    // keep claiming the Host is authorized while every credential_refresh fails
-    // with AUTH_INVALID. Signing in again must repair the Host instead of
-    // silently skipping it until the process restarts.
+    // A Server rejection takes precedence over the cached and on-disk Host authorization.
     const host = {
       hostStatus: vi.fn(() => ({
         configured: true,
@@ -1437,12 +1491,14 @@ describe('ClientModeRuntime Host account control', () => {
       host,
     )
     await runtime.start()
-    expect(host.authorizeHostAsOwned).not.toHaveBeenCalled()
+    expect(host.authorizeHostAsOwned).toHaveBeenCalledOnce()
+    host.authorizeHostAsOwned.mockClear()
+    authenticate.mockClear()
 
     await runtime.pollClientOAuthQrLogin('qr-session-identifier-0001')
 
     expect(authenticate).toHaveBeenCalledOnce()
-    expect(host.authorizeHostAsOwned).toHaveBeenCalledWith('fresh-access-token', 'owner@example.com')
+    expect(host.authorizeHostAsOwned).toHaveBeenCalledWith('fresh-access-token', 'owner@example.com', expect.objectContaining({ refresh: expect.any(Function) }))
     await runtime.close()
   })
 
@@ -1779,7 +1835,7 @@ describe('ClientModeRuntime Host account control', () => {
       runtime.setHostControlEnabled(true)
       await runtime.authorizeHostByDefault()
       expect(authenticate).toHaveBeenCalledOnce()
-      expect(authorizeHostAsOwned).toHaveBeenCalledWith('client-access-token', 'user@example.com')
+      expect(authorizeHostAsOwned).toHaveBeenCalledWith('client-access-token', 'user@example.com', expect.objectContaining({ refresh: expect.any(Function) }))
     } finally {
       await runtime.close()
     }

@@ -1,10 +1,10 @@
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
-import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { generateKeyPair } from '@dsh-remote/crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { HostIdentity } from '../src/identity-store.js'
+import { IdentityStore, type HostIdentity } from '../src/identity-store.js'
 import { ClientServerApi, HostServerApi } from '../src/server-api.js'
 import { ServerCredentialStore } from '../src/server-credentials.js'
 
@@ -1133,4 +1133,177 @@ it.each(['logout', 'logout from another instance', 'identity switch'])('discards
   await expect(pending).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' })
   expect(api.currentAuthorization()).toBeUndefined()
   expect(await store.load(url, identity.deviceId)).toBeUndefined()
+})
+
+it.each(['refresh', 'identity replacement'])('fences delayed registration after another instance completes %s', async change => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-registration-revision-'))
+  directories.push(directory)
+  const url = 'https://server.example'
+  const ids = new IdentityStore({ directory })
+  const identity = await ids.loadOrCreate('Host')
+  const store = new ServerCredentialStore(directory)
+  const initial = await store.save({ serverUrl: url, deviceId: identity.deviceId, authorizationMethod: 'owned_device', ...tokens() })
+  const started = deferredSignal()
+  const resume = deferredSignal()
+  const first = new HostServerApi(url, store, async () => {
+    started.resolve()
+    await resume.promise
+    return json(tokens())
+  })
+  const pending = first.authorizeOwnedRole(identity, 'source-device-access')
+  await started.promise
+  const other = new HostServerApi(url, new ServerCredentialStore(directory), async () => json(tokens({ refreshToken: 'replacement-refresh-token' })))
+  const current = change === 'refresh' ? identity : await new IdentityStore({ directory }).reset('Host')
+  other.bindIdentity(current)
+  try {
+    if (change === 'refresh') await other.refreshCredentials(initial.accessToken)
+    else await other.authorizeHostWithCode(current, 'ABCD-EFGH')
+  } finally { resume.resolve() }
+  await expect(pending).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' })
+  expect(await store.load(url, current.deviceId)).toMatchObject({ refreshToken: 'replacement-refresh-token' })
+})
+
+it('distinguishes two successful saves even when the Server returns the identical token pair', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-reissued-pair-'))
+  directories.push(directory)
+  const url = 'https://server.example'
+  const identity = hostIdentity()
+  const pair = tokens()
+  const store = new ServerCredentialStore(directory)
+  const oldApi = new HostServerApi(url, store, async () => json(pair))
+  await oldApi.authorizeOwnedRole(identity, 'source-device-access')
+  const oldHello = await oldApi.authenticate()
+  const currentApi = new HostServerApi(url, new ServerCredentialStore(directory), async () => json(pair))
+  await currentApi.authorizeOwnedRole(identity, 'source-device-access')
+  await oldApi.clearAuthorization(oldHello)
+  expect(await store.load(url, identity.deviceId)).toMatchObject(pair)
+  await currentApi.clearAuthorization(await currentApi.authenticate())
+  expect(await store.load(url, identity.deviceId)).toBeUndefined()
+})
+
+it('authenticates a legacy credential without a generation file and clears a matching revocation', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-legacy-revocation-'))
+  directories.push(directory)
+  const url = 'https://server.example'
+  const identity = hostIdentity()
+  const record = { schemaVersion: 1, serverUrl: url, deviceId: identity.deviceId, authorizationMethod: 'account', ...tokens() }
+  await writeFile(join(directory, 'server-credentials.json'), JSON.stringify(record), { mode: 0o600 })
+  const store = new ServerCredentialStore(directory)
+  const fetcher = vi.fn<typeof fetch>()
+  const api = new HostServerApi(url, store, fetcher)
+  api.bindIdentity(identity)
+  await api.loadStoredPolicy()
+  const hello = await api.authenticate()
+  expect(hello).toEqual(record)
+  expect(await api.clearAuthorization(hello)).toBe(true)
+  expect(await store.load(url, identity.deviceId)).toBeUndefined()
+  expect(fetcher).not.toHaveBeenCalled()
+})
+
+it('distinguishes an expired stored Host authorization from a missing credential', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-expired-host-'))
+  directories.push(directory)
+  const identity = hostIdentity()
+  const store = new ServerCredentialStore(directory)
+  const api = new HostServerApi('https://server.example', store)
+  api.bindIdentity(identity)
+  await store.save({ serverUrl: api.baseUrl, deviceId: identity.deviceId, authorizationMethod: 'owned_device',
+    ...tokens({ refreshTokenExpiresAt: Date.now() - 1 }) })
+  expect(await api.hasStoredAuthorization()).toBe(true)
+  expect(await api.hasUsableStoredAuthorization()).toBe(false)
+})
+
+it('refuses to recover a revoked account identity after another runtime already replaced it', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-old-account-recovery-'))
+  directories.push(directory)
+  const identities = new IdentityStore({ directory })
+  const stale = await identities.loadOrCreate('Host')
+  const replacement = await new IdentityStore({ directory }).reset('Host')
+  const store = new ServerCredentialStore(directory)
+  const url = 'https://server.example'
+  const current = await store.save({ serverUrl: url, deviceId: replacement.deviceId, authorizationMethod: 'account', ...tokens() })
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(json({ token: 'web-account-token-value', account: 'user@example.com', expiresAt: Date.now() + 600_000, isAdmin: false }))
+    .mockResolvedValueOnce(errorJson('DEVICE_REVOKED', 'device revoked', 403))
+  const api = new HostServerApi(url, store, fetcher)
+  await expect(api.authorizeWithAccount(stale, 'user@example.com', 'password', authorizationReset =>
+    identities.reset('Host', { authorizationReset }))).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' })
+  expect((await new IdentityStore({ directory }).loadExisting())?.deviceId).toBe(replacement.deviceId)
+  expect(await store.load(url, replacement.deviceId)).toEqual(current)
+  expect(fetcher).toHaveBeenCalledTimes(2)
+})
+
+it.each(['unchanged', 'replaced'] as const)('keeps the same Host grant boundary while refreshing the authorizing Client (%s)', async state => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-owned-role-retry-'))
+  directories.push(directory)
+  const url = 'https://server.example'
+  const identity = hostIdentity()
+  const store = new ServerCredentialStore(directory)
+  const newer = tokens({ refreshToken: 'independent-host-refresh' })
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(errorJson('TOKEN_EXPIRED', 'Client access token expired', 401))
+    .mockResolvedValueOnce(json(tokens()))
+  const api = new HostServerApi(url, store, fetcher)
+  const refreshSource = vi.fn(async () => {
+    if (state === 'replaced') await new ServerCredentialStore(directory).save({
+      serverUrl: url, deviceId: identity.deviceId, authorizationMethod: 'account', ...newer,
+    })
+    return 'renewed-client-bearer'
+  })
+  const enrolling = api.authorizeOwnedRole(identity, 'old-client-bearer', 'owner@example.com', { refresh: refreshSource, assertCurrent: async () => {} })
+  if (state === 'replaced') {
+    await expect(enrolling).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' })
+    expect(fetcher).toHaveBeenCalledOnce()
+    expect(await store.load(url, identity.deviceId)).toMatchObject(newer)
+  } else {
+    await expect(enrolling).resolves.toMatchObject({ method: 'owned_device' })
+    expect(fetcher.mock.calls[1]?.[1]?.headers).toMatchObject({ Authorization: 'Bearer renewed-client-bearer' })
+  }
+  expect(refreshSource).toHaveBeenCalledOnce()
+})
+
+it('discards an account recovery when the runtime switches identity during the reset callback', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-recovery-identity-switch-'))
+  directories.push(directory)
+  const store = new ServerCredentialStore(directory)
+  const url = 'https://server.example'
+  const initial = hostIdentity()
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(json({ token: 'web-account-token-value', account: 'old@example.com', expiresAt: Date.now() + 600_000, isAdmin: false }))
+    .mockResolvedValueOnce(errorJson('DEVICE_REVOKED', 'device revoked', 403))
+    .mockResolvedValueOnce(json(tokens()))
+  const api = new HostServerApi(url, store, fetcher)
+  const pending = api.authorizeWithAccount(initial, 'old@example.com', 'password', async () => {
+    api.bindIdentity({ ...initial, deviceId: 'current-identity' })
+    return { ...initial, deviceId: 'stale-recovery-identity' }
+  })
+  await expect(pending).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' })
+  expect(fetcher).toHaveBeenCalledTimes(2)
+  expect(await store.load(url, 'stale-recovery-identity')).toBeUndefined()
+})
+
+it.each(['lookup', 'refresh'])('a delayed %s completion cannot replace a newer grant in the runtime cache', async stage => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-delayed-cache-'))
+  directories.push(directory)
+  const identity = hostIdentity()
+  const store = new ServerCredentialStore(directory)
+  const url = 'https://server.example'
+  await store.save({ serverUrl: url, deviceId: identity.deviceId, authorizationMethod: 'account', ...tokens() })
+  const fresh = tokens({ accessToken: 'newly-granted-access', refreshToken: 'newly-granted-refresh' })
+  const api = new HostServerApi(url, store, async input => json(String(input).endsWith('/auth/refresh') ? tokens() : fresh))
+  api.bindIdentity(identity)
+  const unlock = store.withRefreshLock.bind(store)
+  const ready = deferredSignal()
+  const resume = deferredSignal()
+  vi.spyOn(store, 'withRefreshLock').mockImplementationOnce(async operation => {
+    const result = await unlock(operation)
+    ready.resolve()
+    await resume.promise
+    return result
+  })
+  const pending = stage === 'lookup' ? api.authenticate() : api.refreshCredentials('access-token-value')
+  await ready.promise
+  try { await api.authorizeOwnedRole(identity, 'client-bearer-token') } finally { resume.resolve() }
+  await pending
+  expect(await api.authenticate()).toMatchObject(fresh)
 })
