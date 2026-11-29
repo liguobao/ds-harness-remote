@@ -428,19 +428,29 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
             : undefined
         const previousDirectoryError = lastDirectoryError
         lastDirectoryError = directoryError
-        set(state => ({
-          devices: result.devices,
-          selectedDevice: state.selectedDevice === undefined ? undefined : {
-            ...state.selectedDevice,
-            name: result.devices.find(device => device.deviceId === state.selectedDevice?.deviceId)?.name ?? state.selectedDevice.name,
-          },
-          refreshing: false,
-          ...(directoryError !== undefined
-            ? { error: directoryError }
-            : state.error !== undefined && state.error === previousDirectoryError
-              ? { error: undefined }
-              : {}),
-        }))
+        set(state => {
+          const refreshedSelected = state.selectedDevice === undefined
+            ? undefined
+            : result.devices.find(device => device.deviceId === state.selectedDevice?.deviceId)
+          const staleOfflineErrorCleared = directoryError === undefined
+            && state.error !== undefined
+            && state.error === state.connection.error
+            && (state.connection.errorCode === 'HOST_OFFLINE' || state.connection.errorCode === 'DEVICE_OFFLINE')
+            && refreshedSelected?.online === true
+          return {
+            devices: result.devices,
+            selectedDevice: state.selectedDevice === undefined ? undefined : {
+              ...state.selectedDevice,
+              name: refreshedSelected?.name ?? state.selectedDevice.name,
+            },
+            refreshing: false,
+            ...(directoryError !== undefined
+              ? { error: directoryError }
+              : state.error !== undefined && (state.error === previousDirectoryError || staleOfflineErrorCleared)
+                ? { error: undefined }
+                : {}),
+          }
+        })
       } catch (error) {
         if (!current()) return
         if (isSessionAuthError(error)) {

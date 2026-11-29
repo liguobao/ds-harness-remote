@@ -12,6 +12,7 @@ import {
   connectionStatusLabel,
   formatLocalTime,
   displayRemoteAccount,
+  isForeignLegacyStorageConflict,
   messageOf,
   startupErrorMessage,
 } from './presentation.js'
@@ -882,6 +883,33 @@ export function createRemotePluginOptions(React: ClientReact) {
       }
     }
 
+    const skipLegacyStorageMigration = async (): Promise<void> => {
+      if (busy || resetBusy || retryStartupBusy || !writable) return
+      const run = ++associationReadRun.current
+      setRetryStartupBusy(true)
+      setError(undefined)
+      setNotice(undefined)
+      try {
+        const view = await props.control<PluginSettingsView>('settings.legacyStorage.skip', {})
+        const status = await props.control<RemoteStatus>('status').catch(() => undefined)
+        applyView(view, run === associationReadRun.current)
+        if (status !== undefined) {
+          setHostStatus(status.host)
+          setHostName(status.deviceName ?? '')
+          setHostDeviceId(status.host?.deviceId ?? '')
+        }
+        setSignInOpen(false)
+        if (view.startupError === undefined) {
+          setNotice({ key: 'retryStartupSuccess' })
+        }
+      } catch (reason) {
+        setError(messageOf(reason, t))
+        void load().catch(() => undefined)
+      } finally {
+        setRetryStartupBusy(false)
+      }
+    }
+
     const resetIdentitySetting = React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
       React.createElement('div', null,
         React.createElement('strong', null, t('resetIdentity')),
@@ -889,7 +917,7 @@ export function createRemotePluginOptions(React: ClientReact) {
       React.createElement('button', {
         type: 'button',
         className: 'dshRemoteDiscard',
-        disabled: busy || resetBusy || !writable || resetDisabledByStartupState,
+        disabled: busy || resetBusy || retryStartupBusy || !writable || resetDisabledByStartupState,
         onClick: () => void resetIdentity(),
       }, t(resetBusy ? 'resettingAction' : 'resetIdentity')),
     )
@@ -901,9 +929,20 @@ export function createRemotePluginOptions(React: ClientReact) {
       onClick: () => void reconnectHost(),
     }, t(reconnectBusy ? 'reconnectingAction' : 'reconnect'))
 
+    const canSkipLegacyStorageMigration = writable
+      && isForeignLegacyStorageConflict(settingsView?.startupError)
+
     const startupErrorBanner = settingsView?.startupError !== undefined
       ? React.createElement('div', { className: 'dshRemoteError', role: 'alert' },
           React.createElement('p', null, startupErrorMessage(settingsView.startupError, t)),
+          canSkipLegacyStorageMigration
+            ? React.createElement('button', {
+                type: 'button',
+                className: 'dshRemoteSave',
+                disabled: busy || resetBusy || retryStartupBusy,
+                onClick: () => void skipLegacyStorageMigration(),
+              }, t('skipLegacyStorageMigration'))
+            : null,
           React.createElement('button', {
             type: 'button',
             className: 'dshRemoteDiscard',
@@ -1354,7 +1393,7 @@ export function createRemotePluginOptions(React: ClientReact) {
                 React.createElement('button', {
                   type: 'button',
                   className: signInOpen ? 'dshRemoteDiscard' : 'dshRemoteSave',
-                  disabled: busy || resetBusy || !loaded || settingsView?.startupError !== undefined,
+                  disabled: busy || resetBusy || retryStartupBusy || !loaded || settingsView?.startupError !== undefined,
                   'aria-expanded': signInOpen,
                   'aria-controls': 'dsh-remote-inline-signin',
                   onClick: () => {

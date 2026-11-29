@@ -25,6 +25,7 @@ import type { AttentionItem, AttentionMode } from '@dsh-remote/protocol'
 import {
   isRouteActiveScreen,
   isSheetConnectionRoute,
+  resolveErrorBannerOwner,
   resolveTopLevelHardwareBack,
   shouldHideSplashScreen,
   shouldSuppressAutoSessionSelect,
@@ -38,8 +39,9 @@ import {
 import { Button, ErrorBanner } from './src/ui/components'
 import { NavigationFocusProvider } from './src/ui/mention-popover'
 import { easingCurve, motionTokens, shouldCommitEdgeSwipeBack, shouldStartEdgeSwipeBack } from './src/ui/motion'
+import { useResponsiveLayout } from './src/ui/responsive'
 import { dismissClosingSheets } from './src/ui/sheet'
-import { spacing, type } from './src/ui/theme'
+import { floatingShadow, spacing, type } from './src/ui/theme'
 import { ThemeProvider, useTheme, type ThemeColors } from './src/ui/theme-context'
 import { MermaidRendererHost } from './src/ui/mermaid/mermaid-renderer'
 import { AlertHost } from './src/ui/alert'
@@ -125,6 +127,8 @@ function AppNavigator() {
   const devices = useAppStore(state => state.devices)
   const selectedDevice = useAppStore(state => state.selectedDevice)
   const connectionPhase = useAppStore(state => state.connection.phase)
+  const connectionError = useAppStore(state => state.connection.error)
+  const { splitNav } = useResponsiveLayout()
   const hostScope = browseScope({ config, selectedDevice })
   const botMode = useBrowseMemory(state => state.hostModes[hostScope] === 'bot')
   const autoConnectHost = useBrowseMemory(state => state.autoConnectHost)
@@ -725,7 +729,23 @@ function AppNavigator() {
   if (bootPhase === 'error') return <BootError onRetry={() => void bootstrap()} message={error} />
   if (bootPhase === 'loading' || !browseReady || !initialRouteChosen) return null
 
-  const overlayVisible = attentionInboxOpen || hostSwitcherOpen || homeMenuVisible || (startupConnection && deviceForRoute !== undefined)
+  const hostSwitcherVisible = hostSwitcherOpen || (startupConnection && deviceForRoute !== undefined)
+  const hostSwitcherConnecting = startupConnection && deviceForRoute !== undefined
+  const overlayVisible = attentionInboxOpen || hostSwitcherVisible || homeMenuVisible
+  const deviceErrorMatchesConnection = route.name === 'device'
+    && deviceForRoute !== undefined
+    && selectedDevice?.deviceId === deviceForRoute.deviceId
+    && connectionError !== undefined
+    && error === connectionError
+  const errorBannerOwner = resolveErrorBannerOwner({
+    routeName: route.name,
+    overlayVisible,
+    hostSwitcherVisible,
+    hostSwitcherConnecting,
+    splitNav,
+    sessionsOpen: false,
+    deviceErrorMatchesConnection,
+  })
   const suppressAutoSelect = shouldSuppressAutoSessionSelect({
     botMode,
     routeName: route.name,
@@ -882,13 +902,13 @@ function AppNavigator() {
           </RouteLayer>
         )
       })}
-      {error !== undefined && route.name !== 'connecting' && route.name !== 'diagnostics' && (
-        <View pointerEvents="box-none" style={[styles.globalError, { top: insets.top }]}>
-          <ErrorBanner message={error} onDismiss={clearError} />
+      {error !== undefined && errorBannerOwner === 'global' && (
+        <View pointerEvents="box-none" style={[styles.globalError, { top: insets.top + spacing.xs }]}>
+          <ErrorBanner message={error} onDismiss={clearError} style={styles.globalErrorBanner} />
         </View>
       )}
       <HostSwitcherSheet
-        visible={hostSwitcherOpen || (startupConnection && deviceForRoute !== undefined)}
+        visible={hostSwitcherVisible}
         initialConnectingDevice={startupConnection ? deviceForRoute : undefined}
         onClose={() => {
           setHostSwitcherOpen(false)
@@ -1189,7 +1209,8 @@ function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
-  globalError: { position: 'absolute', left: 0, right: 0, zIndex: 1000 },
+  globalError: { position: 'absolute', left: 0, right: 0, paddingHorizontal: spacing.md, zIndex: 1000 },
+  globalErrorBanner: { ...floatingShadow(colors, 'high') },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xl, backgroundColor: colors.background },
   loadingTitle: { ...type.title, color: colors.ink, textAlign: 'center' },
   loadingBody: { ...type.body, color: colors.muted, textAlign: 'center', marginTop: spacing.xs },

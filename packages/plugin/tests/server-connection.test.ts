@@ -779,6 +779,9 @@ describe('HostServerConnection', () => {
                 expect(server.isReconnecting()).toBe(false)
                 expect(api.refreshCredentials).toHaveBeenCalledTimes(scenario === 'refresh-rejected' ? 1 : 0)
                 expect(api.clearAuthorization).toHaveBeenCalledTimes(scenario.startsWith('revoked') ? 1 : 0)
+                if (scenario.startsWith('revoked')) {
+                  expect(api.clearAuthorization).toHaveBeenCalledWith(await vi.mocked(api.authenticate).mock.results[0]!.value)
+                }
                 if (scenario !== 'stopped')
                   expect(server.lastError()).toBe(
                     scenario.startsWith('replaced')
