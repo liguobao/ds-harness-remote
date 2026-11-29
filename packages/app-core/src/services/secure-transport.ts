@@ -24,7 +24,9 @@ interface AttachedLeg {
 }
 
 interface DrainingLeg {
-  endCounter?: number
+  readonly replacedBy: SequencedOutboundTransport
+  inboundEndCounter?: number
+  outboundDrained: boolean
   readonly timer: ReturnType<typeof setTimeout>
   readonly dispose: () => void
 }
@@ -111,14 +113,36 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
     })
   }
 
-  markPreviousLegEndCounter(previousLegEndCounter: number): void {
+  markPreviousLegEndCounter(previousLegEndCounter: number, replacedBy?: SequencedOutboundTransport): void {
     for (const [draining, entry] of this.drainingLegs) {
-      entry.endCounter = previousLegEndCounter
-      if (this.noise !== undefined && Number(this.noise.receivingCounter()) >= previousLegEndCounter) {
-        clearTimeout(entry.timer)
-        this.drainingLegs.delete(draining)
-        entry.dispose()
-      }
+      if (replacedBy !== undefined && entry.replacedBy !== replacedBy) continue
+      entry.inboundEndCounter = previousLegEndCounter
+      this.tryDisposeDrainedLeg(draining, entry)
+    }
+  }
+
+  markPreviousLegOutboundDrained(replacedBy?: SequencedOutboundTransport): void {
+    for (const [draining, entry] of this.drainingLegs) {
+      if (replacedBy !== undefined && entry.replacedBy !== replacedBy) continue
+      entry.outboundDrained = true
+      this.tryDisposeDrainedLeg(draining, entry)
+    }
+  }
+
+  private tryDisposeDrainedLeg(
+    draining: RemoteTransport,
+    entry: DrainingLeg,
+    currentReceiving = this.noise !== undefined ? Number(this.noise.receivingCounter()) : -1,
+  ): void {
+    if (
+      this.noise !== undefined
+      && entry.outboundDrained
+      && entry.inboundEndCounter !== undefined
+      && currentReceiving >= entry.inboundEndCounter
+    ) {
+      clearTimeout(entry.timer)
+      this.drainingLegs.delete(draining)
+      entry.dispose()
     }
   }
 
@@ -148,17 +172,22 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
       this.activeOutbound = leg
       const endCounter = this.outboundCounter
       if (options.closePrevious && prev !== undefined && prev !== leg) {
-        const dispose = prev === this.inner
-          ? this.inner.retireRelayDataSocket !== undefined
-            ? () => {
-                this.inner.retireRelayDataSocket?.(
-                  () => !this.closed && this.activeOutbound !== undefined && this.activeOutbound !== this.inner && this.activeOutbound.getStats().connected,
-                )
-              }
-            : undefined
-          : isSequencedOutboundTransport(prev)
-            ? () => { void this.detachLeg(prev) }
-            : undefined
+        let dispose: (() => void) | undefined
+        if (prev === this.inner) {
+          const isUpgradedActive = () =>
+            !this.closed
+            && this.activeOutbound !== undefined
+            && this.activeOutbound !== this.inner
+            && this.activeOutbound.getStats().connected
+          this.inner.markRelayDataSocketDraining?.(isUpgradedActive)
+          if (this.inner.retireRelayDataSocket !== undefined) {
+            dispose = () => {
+              this.inner.retireRelayDataSocket?.(isUpgradedActive)
+            }
+          }
+        } else if (isSequencedOutboundTransport(prev)) {
+          dispose = () => { void this.detachLeg(prev) }
+        }
         if (dispose !== undefined) {
           const existing = this.drainingLegs.get(prev)
           if (existing !== undefined) clearTimeout(existing.timer)
@@ -171,7 +200,13 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
             }
           }, drainMs)
           ;(timer as { unref?: () => void }).unref?.()
-          this.drainingLegs.set(prev, { timer, dispose })
+          this.drainingLegs.set(prev, {
+            replacedBy: leg,
+            inboundEndCounter: undefined,
+            outboundDrained: false,
+            timer,
+            dispose,
+          })
         }
       }
       return endCounter
@@ -279,11 +314,7 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
     const currentReceiving = Number(noise.receivingCounter())
     this.reorderBuffer.onExpectedAdvanced(currentReceiving)
     for (const [leg, draining] of this.drainingLegs) {
-      if (draining.endCounter !== undefined && currentReceiving >= draining.endCounter) {
-        clearTimeout(draining.timer)
-        this.drainingLegs.delete(leg)
-        draining.dispose()
-      }
+      this.tryDisposeDrainedLeg(leg, draining, currentReceiving)
     }
     setStage('reassembly')
     const message = this.incoming.decode(plaintext)
