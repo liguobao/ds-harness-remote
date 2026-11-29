@@ -10,7 +10,7 @@
 
 - **反馈问题与功能建议**：仓库已关闭空白 Issue（`blank_issues_enabled: false`），请使用 [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/) 下的中英文表单模板提交。
 - **完善文档与多语言**：补充使用说明、同步翻译或完善排查指引。
-- **跨平台实测反馈**：在真实的 Desktop、Web、Android、iOS、HarmonyOS、TUI、VS Code 或自部署 Server 环境中验证体验与边界场景。
+- **跨平台实测反馈**：在真实的 Desktop、Web、Android、iOS、HarmonyOS、TUI 或自部署 Server 环境中验证体验与边界场景。
 - **提交代码与测试**：修复缺陷、增强协议与状态机测试覆盖，或在仓库边界内实现新功能。
 
 ### 本仓库包含的内容
@@ -23,7 +23,7 @@
 | `packages/app-core`、`apps/android`、`apps/ios` | Android 与 iOS 共用的 React Native / Expo 应用核心（`packages/app-core`）及双端原生壳工程 |
 | `apps/harmony` | HarmonyOS 原生客户端（ArkTS + ArkWeb WebRTC），独立于 pnpm workspace 构建 |
 | `apps/server` | 单账号最小自部署 Server（Noise/Control 盲转发、可选 WebRTC/TURN、密文 Relay 与 Docker/Compose） |
-| `apps/browser` 与 `apps/vscode` | Chrome/Edge MV3 启动器扩展与 VS Code 扩展客户端 |
+| `apps/browser` | Chrome/Edge MV3 启动器扩展 |
 
 ### 明确不在本仓库范围内
 
@@ -124,7 +124,7 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 
 修改代码时请保持与所在子树现有风格一致，避免顺带格式化无关文件：
 
-- **Node / ESM TypeScript**（`packages/{plugin,protocol,crypto,webrtc,client-core}`、`apps/{server,browser,vscode}`）：2 空格缩进、单引号、无行尾分号、尾随逗号、相对导入显式写 `.js` 扩展名（`NodeNext`）。
+- **Node / ESM TypeScript**（`packages/{plugin,protocol,crypto,webrtc,client-core}`、`apps/{server,browser}`）：2 空格缩进、单引号、无行尾分号、尾随逗号、相对导入显式写 `.js` 扩展名（`NodeNext`）。
 - **移动端 TypeScript**（`packages/app-core`、`apps/{android,ios}`）：2 空格缩进、无行尾分号、省略相对导入扩展名（Expo TypeScript 解析规则）。
 - **HarmonyOS ArkTS**（`apps/harmony/entry/src/**/*.ets` 及配套 `.mjs` 脚本）：2 空格缩进、单引号、保留行尾分号、显式类型注解。
 - **编码与空白**：遵循 [`.editorconfig`](.editorconfig) 与 [`.gitattributes`](.gitattributes)（文本文件统一保存为无 BOM UTF-8），提交前可执行 `git diff --check` 检查行尾空白与冲突标记。
@@ -147,7 +147,7 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 | Host 插件注入 UI | `packages/plugin/src/client-locale.ts` | 4 种语言（`en`、`zh`、`ru`、`uk`），由 TypeScript 编译期校验键完整性。 |
 | 插件市场元数据 | `locale/` 与 `packages/plugin/locale/` | 5 种语言（`en`、`ja`、`ru`、`uk`、`zh`），含 `*.json` 与 `README.*.md`。**当前无自动同步校验脚本**，改动时请务必保证两处目录内容字节完全一致。 |
 | HarmonyOS 客户端 | `apps/harmony/entry/src/main/ets/services/I18n.ets` | 2 种语言（中/英），由 `node apps/harmony/scripts/check-i18n.mjs` 强制校验。 |
-| VS Code 与浏览器扩展 | `apps/vscode/package.nls*.json`、`apps/browser/_locales/*/messages.json` | 2 种语言（中/英），人工保持同步。 |
+| 浏览器扩展 | `apps/browser/_locales/*/messages.json` | 2 种语言（中/英），人工保持同步。 |
 
 ## 提交、PR 与 CI 流程
 

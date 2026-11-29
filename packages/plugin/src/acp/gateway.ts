@@ -470,6 +470,17 @@ export class AcpRemoteGateway {
       return { paths }
     }
 
+    if (call.method === 'dsh/sessionRename') {
+      const backend = String(call.params.backend)
+      const sessionId = String(call.params.sessionId)
+      const title = String(call.params.title)
+      this.requireAcp(backend)
+      const knownBackend = this.sessionBackends.get(sessionId) ?? this.sessionCwds.get(sessionId)?.backend
+      if (knownBackend !== backend) throw new RpcError('INVALID_MESSAGE', 'Unknown session for this ACP backend.')
+      await this.workspaceStore.renameSession(backend, sessionId, title)
+      return { sessionId, title }
+    }
+
     if (call.method === 'dsh/sessionPin') {
       const backend = String(call.params.backend)
       this.requireAcp(backend)
@@ -623,6 +634,7 @@ export class AcpRemoteGateway {
       const limit = typeof call.params.limit === 'number' ? call.params.limit : 30
       const path = String(call.params.path || '')
       const backend = typeof call.params.backend === 'string' ? call.params.backend : this.defaultBackend()
+      const titles = await this.workspaceStore.getSessionTitles(backend)
       if (backend === 'antigravity' && !this.isNativeCatalogBackend('antigravity')) {
         // Workspace selection loads history before the user presses New.
         // Prepare one idle process in that directory without awaiting startup.
@@ -638,7 +650,8 @@ export class AcpRemoteGateway {
           for (const item of items) this.sessionCwds.set(item.conversationId, { backend, cwd })
         }
         this.logger.info('ACP session list fetched', { count: items.length })
-        return { items }
+        return { items: items.map(item => titles.has(item.conversationId)
+          ? { ...item, title: titles.get(item.conversationId), titleOverridden: true } : item) }
       }
       if (this.isNativeCatalogBackend(backend)) {
         const cwd = path ? await this.requireExistingDirectory(path) : undefined
@@ -649,7 +662,8 @@ export class AcpRemoteGateway {
         return {
           items: sessions.slice(0, limit).map(item => ({
             conversationId: item.sessionId,
-            title: item.title ?? 'Untitled Session',
+            title: titles.get(item.sessionId) ?? item.title ?? 'Untitled Session',
+            ...(titles.has(item.sessionId) ? { titleOverridden: true } : {}),
             createdAt: Date.parse(item.updatedAt ?? '') || 0,
             updatedAt: Date.parse(item.updatedAt ?? '') || 0,
             cwd: item.cwd,

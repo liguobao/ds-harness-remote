@@ -984,3 +984,153 @@ it('retries unstructured authorization responses but preserves explicit protocol
     } else expect(fetchMock).toHaveBeenCalledTimes(1)
   } })), cleanupContract1)
 })
+
+function deferredSignal() {
+  let resolve!: () => void
+  const promise = new Promise<void>(done => { resolve = done })
+  return { promise, resolve }
+}
+
+it.each(['refresh response', 'disk write'])('clears authorization during a pending %s', async stage => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-clear-refresh-'))
+  directories.push(directory)
+  const identity = hostIdentity()
+  const store = new ServerCredentialStore(directory)
+  const url = 'https://dsh.r2049.cn'
+  await store.save({ serverUrl: url, deviceId: identity.deviceId, authorizationMethod: 'account', ...tokens() })
+  const started = deferredSignal()
+  const resume = deferredSignal()
+  async function pause() {
+    started.resolve()
+    await resume.promise
+  }
+  const save = store.save.bind(store)
+  vi.spyOn(store, 'save').mockImplementation(async record => {
+    if (stage === 'disk write') await pause()
+    return save(record)
+  })
+  const api = new ClientServerApi(url, store, async () => {
+    if (stage === 'refresh response') await pause()
+    return json(tokens())
+  })
+  api.bindIdentity(identity)
+  const refresh = expect(api.refreshCredentials('access-token-value')).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' })
+  await started.promise
+  const clearing = api.clearAuthorization()
+  resume.resolve()
+  await Promise.all([refresh, clearing])
+  expect(await new ServerCredentialStore(directory).load(url, identity.deviceId)).toBeUndefined()
+  expect(api.currentAuthorization()).toBeUndefined()
+})
+
+it.each(['logout', 'new identity'])('discards an outstanding stored policy read after %s', async change => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-stale-policy-'))
+  directories.push(directory)
+  const store = new ServerCredentialStore(directory)
+  const identity = hostIdentity()
+  const url = 'https://dsh.r2049.cn'
+  const previous = await store.save({ serverUrl: url, deviceId: identity.deviceId, authorizationMethod: 'account',
+    pairingRestricted: true, ...tokens() })
+  const api = new HostServerApi(url, store)
+  api.bindIdentity(identity)
+  const started = deferredSignal()
+  const resume = deferredSignal()
+  vi.spyOn(store, 'load').mockImplementationOnce(async () => {
+    started.resolve()
+    await resume.promise
+    return previous
+  })
+  const loading = api.loadStoredPolicy()
+  await started.promise
+  if (change === 'logout') {
+    await api.clearAuthorization()
+  } else {
+    api.bindIdentity({ ...identity, deviceId: 'other-device' })
+    await api.loadStoredPolicy()
+  }
+  resume.resolve()
+  await loading
+  expect(api.pairingHostOnly()).toBe(false)
+  expect(api.currentAuthorization()).toBeUndefined()
+})
+
+describe('Host background authorization', () => {
+  it.each(['credentials_missing', 'server_url_mismatch', 'device_id_mismatch', 'refresh_token_expired'] as const)(
+    'reports %s at both entry points without making a registration request', async reason => {
+      const directory = await mkdtemp(join(tmpdir(), 'dsh-host-auth-'))
+      directories.push(directory)
+      const identity = hostIdentity()
+      const store = new ServerCredentialStore(directory)
+      const serverUrl = 'https://dsh.r2049.cn'
+      if (reason !== 'credentials_missing') {
+        await store.save({
+          serverUrl: reason === 'server_url_mismatch' ? 'https://other.example' : serverUrl,
+          deviceId: reason === 'device_id_mismatch' ? 'other-device' : identity.deviceId,
+          authorizationMethod: 'account',
+          ...tokens({ accessTokenExpiresAt: Date.now() - 1, refreshTokenExpiresAt: Date.now() - 1 }),
+        })
+      }
+      const fetchMock = vi.fn<typeof fetch>()
+      const api = new HostServerApi(serverUrl, store, fetchMock)
+      await expect(api.authenticate(identity)).rejects.toMatchObject({ code: 'ACCOUNT_AUTH_REQUIRED', phase: 'credential_lookup', reason })
+      await expect(api.refreshCredentials('rejected')).rejects.toMatchObject({ code: 'ACCOUNT_AUTH_REQUIRED', phase: 'credential_refresh', reason })
+      expect(fetchMock).not.toHaveBeenCalled()
+    },
+  )
+
+  it('rotates a still-valid refresh token in its final ten seconds', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-host-auth-'))
+    directories.push(directory)
+    const identity = hostIdentity()
+    const store = new ServerCredentialStore(directory)
+    const serverUrl = 'https://dsh.r2049.cn'
+    await store.save({ serverUrl, deviceId: identity.deviceId, authorizationMethod: 'account',
+      ...tokens({ accessTokenExpiresAt: Date.now() - 1, refreshTokenExpiresAt: Date.now() + 10_000 }) })
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(json(tokens()))
+    await new HostServerApi(serverUrl, store, fetchMock).authenticate(identity)
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([serverUrl + '/api/v1/auth/refresh'])
+  })
+})
+
+it('keeps a new grant when the old control connection reports revocation', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-stale-revocation-'))
+  directories.push(directory)
+  const store = new ServerCredentialStore(directory)
+  const url = 'https://dsh.r2049.cn'
+  const identity = hostIdentity()
+  const old = await store.save({ serverUrl: url, deviceId: identity.deviceId, authorizationMethod: 'account', ...tokens() })
+  const api = new HostServerApi(url, store)
+  await api.authenticate(identity)
+  const newer = await new ServerCredentialStore(directory).save({ ...old, ...tokens({
+    accessToken: 'replacement-access-token', refreshToken: 'replacement-refresh-token',
+  }) })
+  await api.clearAuthorization(old)
+  expect(await store.load(url, identity.deviceId)).toEqual(newer)
+  expect(await api.authenticate(identity)).toEqual(newer)
+  await api.clearAuthorization(newer)
+  expect(await store.load(url, identity.deviceId)).toBeUndefined()
+})
+
+it.each(['logout', 'logout from another instance', 'identity switch'])('discards a registration code response after %s', async change => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-stale-grant-'))
+  directories.push(directory)
+  const store = new ServerCredentialStore(directory)
+  const url = 'https://dsh.r2049.cn'
+  const identity = hostIdentity()
+  const started = deferredSignal()
+  const resume = deferredSignal()
+  const api = new HostServerApi(url, store, async () => {
+    started.resolve()
+    await resume.promise
+    return json(tokens())
+  })
+  const pending = api.authorizeHostWithCode(identity, 'TEST-CODE')
+  await started.promise
+  if (change === 'logout') await api.clearAuthorization()
+  else if (change === 'logout from another instance') await new HostServerApi(url, new ServerCredentialStore(directory)).clearAuthorization()
+  else api.bindIdentity({ ...identity, deviceId: 'replacement-host' })
+  resume.resolve()
+  await expect(pending).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' })
+  expect(api.currentAuthorization()).toBeUndefined()
+  expect(await store.load(url, identity.deviceId)).toBeUndefined()
+})

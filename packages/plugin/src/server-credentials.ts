@@ -21,6 +21,8 @@ const credentialSchema = z.object({
 
 export interface ServerCredentials extends z.infer<typeof credentialSchema> {}
 
+export type CredentialLookupFailure = 'credentials_missing' | 'server_url_mismatch' | 'device_id_mismatch'
+
 export class ServerCredentialStore {
   private readonly path: string
 
@@ -44,8 +46,11 @@ export class ServerCredentialStore {
     await atomicWritePrivate(join(dirname(this.path), 'pairing-host-only.json'), '{"hostOnly":true}')
   }
 
-  async load(serverUrl: string, deviceId: string): Promise<ServerCredentials | undefined> {
-    if (!(await exists(this.path))) return undefined
+  async load(serverUrl: string, deviceId: string, onMissing?: (reason: CredentialLookupFailure) => void): Promise<ServerCredentials | undefined> {
+    if (!(await exists(this.path))) {
+      onMissing?.('credentials_missing')
+      return undefined
+    }
     await assertPrivateMode(this.path)
     let parsed: ServerCredentials
     try {
@@ -53,7 +58,9 @@ export class ServerCredentialStore {
     } catch (error) {
       throw new ServerCredentialsInvalidError(`server credentials are invalid: ${safeMessage(error)}`)
     }
-    return parsed.serverUrl === serverUrl && parsed.deviceId === deviceId ? parsed : undefined
+    if (parsed.serverUrl === serverUrl && parsed.deviceId === deviceId) return parsed
+    onMissing?.(parsed.serverUrl !== serverUrl ? 'server_url_mismatch' : 'device_id_mismatch')
+    return undefined
   }
 
   async save(credentials: Omit<ServerCredentials, 'schemaVersion'>): Promise<ServerCredentials> {
@@ -62,7 +69,20 @@ export class ServerCredentialStore {
     return record
   }
 
+  async authorizationGeneration(): Promise<string | undefined> {
+    const value = await readPrivateJson(join(dirname(this.path), 'authorization-generation.json'))
+    return z.string().optional().parse(value)
+  }
+
   async clear(): Promise<void> {
+    await this.withRefreshLock(() => this.clearWhileLocked())
+  }
+
+  async clearWhileLocked(): Promise<void> {
+    // An outstanding enrollment in another process must observe logout even
+    // when there was no credential file to remove.
+    await atomicWritePrivate(join(dirname(this.path), 'authorization-generation.json'), JSON.stringify(uuidV7()))
+
     await rm(this.path, { force: true })
   }
 

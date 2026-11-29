@@ -278,6 +278,44 @@ describe('fast browsing without changing writer ownership', () => {
   })
 
 
+  it('shows the tail first, caps background reads at three and resumes to the human prompt', async () => {
+    const target = session('long', false)
+    const history = (seq: number, type: string): HistoryEntry => ({
+      event: { ...event(seq).event, type, data: {
+        turn: 1, message: { id: `m${seq}`, source: { kind: 'user' }, content: [{ type: 'text', text: 'entry' }] },
+      } },
+    })
+    const firstOlder = deferred<{ events: HistoryEntry[]; hasMore: boolean }>()
+    proxy.sessionHistory.mockResolvedValueOnce({ events: [event(300), history(301, 'turn/end')], hasMore: true })
+      .mockReturnValueOnce(firstOlder.promise)
+    for (const seq of [180, 120, 60]) proxy.sessionHistory.mockResolvedValueOnce({ events: [event(seq)], hasMore: true })
+    proxy.sessionHistory.mockResolvedValueOnce({ events: [history(30, 'user/message')], hasMore: true })
+
+    expect(await state.openSession(target)).toBe(true)
+    expect(state.oldestLoadedSeq).toBe(300)
+    expect(state.busyAction).toBeUndefined()
+    await vi.waitFor(() => expect(state.historyLoadingOlder).toBe(true))
+    firstOlder.resolve({ events: [event(240)], hasMore: true })
+    await vi.waitFor(() => expect(state.historyLoadingOlder).toBe(false))
+    expect(proxy.sessionHistory).toHaveBeenCalledTimes(4)
+    expect(state.historyTurnIncomplete).toBe(true)
+    await state.loadOlderHistory()
+    expect(state.oldestLoadedSeq).toBe(60)
+    expect(state.historyTurnIncomplete).toBe(true)
+    await state.loadOlderHistory('turn')
+    expect(state.oldestLoadedSeq).toBe(30)
+    expect(state.historyTurnIncomplete).toBe(false)
+    expect(state.historyHasMore).toBe(true)
+  })
+
+  it.each(['turn/start', 'assistant/message'])('requires confirmed completion before backfilling: %s', async type => {
+    const target = session('unfinished', false)
+    proxy.sessionHistory.mockResolvedValue({ events: [{ event: { ...event(50).event, type } }], hasMore: true })
+    await state.openSession(target)
+    expect(state.historyTurnIncomplete).toBe(false)
+    expect(proxy.sessionHistory).toHaveBeenCalledTimes(1)
+  })
+
   it.each([true, false])('keeps cached pagination only with overlapping history: %s', async overlap => {
     const a = session('a'), b = session('b')
     state.selectedSession = a; state.sessions = [a, b]
@@ -455,9 +493,10 @@ describe('session pin, unpin, rename, unarchive, and fork actions', () => {
     expect(state.openSession).toHaveBeenCalledWith(child)
 
     state.selectedSession = parent
+    client.request.mockResolvedValueOnce({ thread: { id: 'parent', turns: [{ id: 'turn-2', items: [{ id: 'reply' }] }] } })
     client.request.mockResolvedValueOnce({ thread: thread('earlier-child') })
     expect(await state.forkChatMessage({ kind: 'message', id: 'reply', sessionId: parent.sessionId,
-      role: 'assistant', turn: 'turn-2', text: 'Done', createdAt: 1 })).toBe(true)
+      role: 'assistant', turn: '2', text: 'Done', createdAt: 1 })).toBe(true)
     expect(client.request).toHaveBeenLastCalledWith('thread/fork', { threadId: 'parent', lastTurnId: 'turn-2' })
   })
 

@@ -47,6 +47,39 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Detect changes for haru acceptance
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'liguobao/ds-harness-remote'
+        id: haru
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "$BEFORE_SHA" "$GITHUB_SHA" -- \
+            apps/server packages/{plugin,tui,tui-plugin,client-core,crypto,protocol,webrtc} \
+            fixtures/{crypto,pairing,protocol} patches package.json pnpm-lock.yaml \
+            pnpm-workspace.yaml tsconfig.base.json index.js cordis.patch.yml dsh-plugin.json \
+            ':(exclude,glob)**/*.md'; then
+            echo "required=false" >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            [[ "$status" == 1 ]] || exit "$status"
+            echo "required=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mark this CI run for haru acceptance
+        if: steps.haru.outputs.required == 'true'
+        run: echo "$GITHUB_SHA" > "$RUNNER_TEMP/haru-target"
+
+      - name: Publish haru acceptance marker
+        if: steps.haru.outputs.required == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: haru-required-${{ github.sha }}
+          path: ${{ runner.temp }}/haru-target
+          overwrite: true
+          if-no-files-found: error
+
       - name: Detect client changes
         id: detect
         env:

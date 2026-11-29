@@ -12,14 +12,6 @@ import type {
   ToolDisplayDetail,
 } from '../types'
 
-export function findApproval(messages: Record<string, ChatItem[]>, itemId: string) {
-  for (const items of Object.values(messages)) {
-    const found = items.find(item => item.kind === 'approval' && item.id === itemId)
-    if (found !== undefined && found.kind === 'approval') return found
-  }
-  return undefined
-}
-
 export function findQuestion(messages: Record<string, ChatItem[]>, itemId: string) {
   for (const items of Object.values(messages)) {
     const found = items.find(item => item.kind === 'question' && item.id === itemId)
@@ -30,12 +22,18 @@ export function findQuestion(messages: Record<string, ChatItem[]>, itemId: strin
 
 export function mapApprovalOutcome(
   messages: Record<string, ChatItem[]>,
+  sessionId: string,
   itemId: string,
   outcome: ApprovalOutcome,
 ): Record<string, ChatItem[]> {
-  return mapItems(messages, item => item.kind === 'approval' && item.id === itemId
-    ? { ...item, outcome }
-    : item)
+  const items = messages[sessionId]
+  if (!items) return messages
+  const index = items.findIndex(item => item.kind === 'approval' && item.id === itemId)
+  const item = items[index]
+  if (item?.kind !== 'approval' || item.outcome !== undefined) return messages
+  const updated = items.slice()
+  updated[index] = { ...item, outcome }
+  return { ...messages, [sessionId]: updated }
 }
 
 export function mapQuestionAnswered(
@@ -129,6 +127,26 @@ export function removeInboxQueueItem(inbox: unknown, itemId: string, rpcId?: str
   return { ...record, 'next-turn': filtered }
 }
 
+/** True for an interactive approval/question row that still awaits resolution or delivery. */
+export function isPendingInteraction(item: ChatItem): boolean {
+  if (item.kind === 'approval') return item.outcome === undefined
+  if (item.kind === 'question') return item.outcome === undefined || item.outcome === 'queued'
+  return false
+}
+
+/**
+ * True for a client-only settled approval/question row without authoritative
+ * history ordering (`nativeSeq` / `nativeOrderSeq`). Backends do not persist
+ * approval prompts in history, so carrying these across an authoritative
+ * reload sorts/appends them after completed replies as orphan process groups.
+ */
+export function isSettledEphemeralInteraction(item: ChatItem): boolean {
+  if (item.nativeSeq !== undefined || item.nativeOrderSeq !== undefined) return false
+  if (item.kind === 'approval') return item.outcome !== undefined
+  if (item.kind === 'question') return item.outcome !== undefined && item.outcome !== 'queued'
+  return false
+}
+
 /** True for local optimistic rows in a terminal/settled state without native ordering. */
 export function isTerminalLocalMessage(item: ChatItem): boolean {
   return item.kind === 'message'
@@ -217,7 +235,12 @@ export function reconcileDeliveryStates(
   })
 }
 
-export function mergeHistoryAndLive(history: ChatItem[], live: ChatItem[], throughSeq?: number): ChatItem[] {
+export function mergeHistoryAndLive(
+  history: ChatItem[],
+  live: ChatItem[],
+  throughSeq?: number,
+  options?: { preserveSettledInteractions?: boolean },
+): ChatItem[] {
   const liveById = new Map(live.map(item => [item.id, item]))
   const liveByRpcId = new Map(live.flatMap(item =>
     item.kind === 'message' && item.role === 'user' && item.requestRpcId !== undefined
@@ -274,6 +297,7 @@ export function mergeHistoryAndLive(history: ChatItem[], live: ChatItem[], throu
     }),
     ...live.filter(item => {
       if (historyIds.has(item.id)) return false
+      if (options?.preserveSettledInteractions !== true && isSettledEphemeralInteraction(item)) return false
       if (item.kind === 'message' && item.requestRpcId !== undefined && requests.has(item.requestRpcId)) return false
       // A follow snapshot replaces transient chunks already covered by its cursor.
       if (item.kind === 'message' && item.streaming && (item.nativeRevisionSeq ?? item.nativeSeq ?? item.nativeOrderSeq ?? Infinity) <= boundary) return false
@@ -561,7 +585,7 @@ function joinReasoning(parts: string[]): string {
 
 /** Prepend an older history page in front of the current chat items, deduplicated by id. */
 export function prependHistory(older: ChatItem[], current: ChatItem[]): ChatItem[] {
-  return mergeHistoryAndLive(older, current)
+  return mergeHistoryAndLive(older, current, undefined, { preserveSettledInteractions: true })
 }
 
 /** Smallest event seq in a history page; drives the next `session.history` beforeSeq. */

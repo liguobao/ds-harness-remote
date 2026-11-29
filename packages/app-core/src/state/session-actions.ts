@@ -47,12 +47,24 @@ import { browseKey, browseScope, getCachedSessionMessages, recordHandoffOrigin, 
 import type { AgentBackend, ChatItem, RemoteSession, WorkspaceView } from '../types'
 import { loadSavedCodexPermissions, withBestCodexPermission, withCodexPermissionState } from './codex-session-state'
 import { foldHistory, settleTurnItems } from './event-reducer'
-import { inboxRpcIds, mergeHistoryAndLive, oldestSeq, prependHistory, reconcileDeliveryStates, reconcileUserQuestionsProjection, reuseUnchangedChatItems } from './message-helpers'
+import { inboxRpcIds, isPendingInteraction, isSettledEphemeralInteraction, mergeHistoryAndLive, oldestSeq, prependHistory, reconcileDeliveryStates, reconcileUserQuestionsProjection, reuseUnchangedChatItems } from './message-helpers'
 import type { SessionAccess } from './session-runtime'
 import { applyFeedback, latestHistoryLifecycle, record, withActiveCodexTurn } from './session-state'
 import type { AppState, HandoffSessionResult } from './store-state'
 
 const ACP_PAGE_SIZE = 60
+const AUTO_HISTORY_PAGES = 3
+
+function isHistoryPrompt(item: ChatItem): boolean {
+  return item.kind === 'message' && item.role === 'user' && !item.id.startsWith('local:')
+}
+
+function canFillTurn(state: AppState, id: string): boolean {
+  return state.selectedSession?.sessionId === id && state.selectedSession.running === false
+    && !(state.messages[id] ?? []).some(item => isPendingInteraction(item)
+      || (item.kind === 'message' && (item.streaming || item.sendState === 'queued')))
+}
+
 const acpOlderHistory = new Map<string, import('../types').ChatItem[]>()
 
 export function storeAcpPagedMessages(
@@ -448,7 +460,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       } catch { /* background catalog sync is best-effort */ }
     },
 
-    async openSession(session) {
+    async openSession(session, options) {
       runtime.flushPendingMuxFrames()
       runtime.flushPendingCodexFrames()
       const compact = get().compactHistory
@@ -456,7 +468,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       if (historyModeChanged) {
         runtime.browsePages.clear()
         set(state => ({ messages: Object.fromEntries(Object.entries(state.messages).map(([id, items]) =>
-          [id, items.filter(item => item.kind === 'approval' || item.kind === 'question'
+          [id, items.filter(item => isPendingInteraction(item)
             || (item.kind === 'tool' && item.state === 'running')
             || (item.kind === 'message' && (item.sendState !== undefined || item.streaming)))])) }))
       }
@@ -493,6 +505,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             }
           } : {}),
           error: undefined,
+          historyTurnIncomplete: false,
           historyLoadingOlder: false,
           sessionModels: undefined,
           modelSelecting: false,
@@ -523,7 +536,10 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         contiguousCache = items.some(item => cachedIds.has(item.id))
         // When the tail no longer overlaps, pagination starts from the new tail.
         // Retain live/optimistic rows and pending approvals/questions, not a misleading gap in cached history.
-        return contiguousCache ? existing : existing.filter(item => !cachedIds.has(item.id) || item.id.startsWith('local:') || item.kind === 'approval' || item.kind === 'question')
+        const retained = contiguousCache
+          ? existing
+          : existing.filter(item => !cachedIds.has(item.id) || item.id.startsWith('local:') || isPendingInteraction(item))
+        return retained.filter(item => !isSettledEphemeralInteraction(item))
       }
       runtime.clearCodexRecoveryTimer()
       runtime.clearCursorRecoveryTimer()
@@ -534,9 +550,12 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       const connectionGeneration = runtime.connectionGeneration
       const current = () => loadGeneration === runtime.sessionLoadGeneration
         && connectionGeneration === runtime.connectionGeneration && !readAbort.signal.aborted
-      const pageState = (hasMore: boolean, oldest: number | undefined) => {
+      let completed = false
+      let hasPrompt = false
+      const pageState = (hasMore: boolean, oldest: number | undefined, items: ChatItem[]) => {
         // Already loaded older pages remain contiguous with a refreshed tail.
         const retained = cachedPage?.oldestLoadedSeq
+        hasPrompt = items.some(isHistoryPrompt) || (contiguousCache && (inMemoryMessages ?? []).some(isHistoryPrompt))
         return contiguousCache && retained !== undefined && oldest !== undefined && retained <= oldest
           ? cachedPage! : { historyHasMore: hasMore, oldestLoadedSeq: oldest }
       }
@@ -564,6 +583,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         historyHasMore: cachedPage?.historyHasMore ?? false,
         oldestLoadedSeq: cachedPage?.oldestLoadedSeq,
         error: undefined,
+        historyTurnIncomplete: false,
         historyLoadingOlder: false,
         sessionModels: undefined,
         modelSelecting: false,
@@ -605,6 +625,8 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             savedPermissions: Awaited<ReturnType<typeof loadSavedCodexPermissions>>,
             recovering = false,
           ) => {
+            completed = history.activeTurnId === undefined && read.session.running === false
+              && (record(read.thread.status).type === 'idle' || latestHistoryLifecycle(history.events)?.running === false)
             const timeline = createCodexTimelineState({ ...read.thread, turns: [] })
             if (timeline === undefined) throw new Error(zhCN.runtime.codexInvalidResponse)
             runtime.activeCodexTimeline = withActiveCodexTurn(timeline, history.activeTurnId)
@@ -619,6 +641,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               }
               const prevList = state.messages[session.sessionId]
               const codexMerged = mergeHistoryAndLive(items, browseLive(items, prevList ?? []))
+              completed = completed && !codexMerged.some(isPendingInteraction)
               const codexSettled = history.activeTurnId !== undefined
                 ? settleTurnItems(codexMerged, undefined, history.activeTurnId)
                 : nextSession.running === false
@@ -636,7 +659,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
                     ...state.messages,
                     [session.sessionId]: nextList,
                   },
-                ...pageState(history.hasMore, oldestSeq(history.events)),
+                ...pageState(history.hasMore, oldestSeq(history.events), items),
               }
             })
           }
@@ -654,7 +677,9 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               const prevList = state.messages[session.sessionId]
               const effectiveActiveTurnId = activeTurnId ?? runtime.activeCodexTimeline?.activeTurnId
               const activeTurnKnown = effectiveActiveTurnId !== undefined
+              completed = completed && !activeTurnKnown
               const codexMerged = mergeHistoryAndLive(items, browseLive(items, prevList ?? []))
+              completed = completed && !codexMerged.some(isPendingInteraction)
               const codexSettled = effectiveActiveTurnId !== undefined
                 ? settleTurnItems(codexMerged, undefined, effectiveActiveTurnId)
                 : settleTurnItems(codexMerged)
@@ -673,7 +698,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
                     ...state.messages,
                     [session.sessionId]: nextList,
                   },
-                ...pageState(history.hasMore, oldestSeq(history.events)),
+                ...pageState(history.hasMore, oldestSeq(history.events), items),
               }
             })
           }
@@ -873,9 +898,9 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             const { history, confirmedIds, retainedIds } = reconcileAcpCachedPrompts(items, cached)
             const historyWithCachedTail = retainedIds.size === 0 ? history
               : [...history, ...currentMessages.filter(item => retainedIds.has(item.id))]
-            const liveDeltas = currentMessages.filter(item => !retainedIds.has(item.id) && (!initialAcpIds.has(item.id)
+            const liveDeltas = currentMessages.filter(item => !retainedIds.has(item.id) && !isSettledEphemeralInteraction(item) && (!initialAcpIds.has(item.id)
               || (item.id.startsWith('local:') && !confirmedIds.has(item.id))
-              || item.kind === 'approval' || item.kind === 'question'))
+              || isPendingInteraction(item)))
             const merged = hasAcpHistory
               ? mergeAcpHistoryAndLive(historyWithCachedTail, liveDeltas)
               : mergeHistoryAndLive(items, liveDeltas)
@@ -898,6 +923,8 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
                   : (currentSession?.running ?? session.running)
             const settled = resolvedRunning === false ? settleTurnItems(merged) : merged
             const paged = storeAcpPagedMessages(session.sessionId, settled)
+            completed = details.running === false && resolvedRunning === false && !merged.some(isPendingInteraction)
+            hasPrompt = paged.tail.some(isHistoryPrompt)
             const nextList = reuseUnchangedChatItems(prevList, paged.tail)
             if (nextList !== prevList && canPersistSnapshot()) saveSessionMessagesSnapshot(memoryScope, session.sessionId, nextList)
             syncHandoffOrigin(settled)
@@ -965,6 +992,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           const liveLifecycle = state.sessionLifecycles[session.sessionId]
           const authoritativeLifecycle = liveLifecycle !== undefined && liveLifecycle.seq > (history.throughSeq ?? lifecycle?.seq ?? -1)
             ? liveLifecycle : lifecycle
+          completed = authoritativeLifecycle?.running === false
           const nextSession = { ...latest, running: authoritativeLifecycle?.running ?? latest.running }
           // Reconcile local delivery states against Host truth — only when a real
           // `inbox` snapshot exists (the key itself, not merely the projection
@@ -1000,6 +1028,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           const withQuestions = userQuestionsSnapshot === undefined
             ? merged
             : reconcileUserQuestionsProjection(merged, session.sessionId, userQuestionsSnapshot, inboxSnapshot)
+          completed = completed && !withQuestions.some(isPendingInteraction)
           const hasRunningAskUserTool = items.some(item => item.kind === 'tool' && item.state === 'running' && (item.toolKey ?? item.toolName) === 'ask_user_question')
           const effectivelyRunning = nextSession.running || (authoritativeLifecycle === undefined && hasRunningAskUserTool)
           const activeTurn = authoritativeLifecycle?.turn
@@ -1013,12 +1042,13 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             selectedSession: nextSession,
             sessions: state.sessions.map(item => item.sessionId === session.sessionId ? nextSession : item),
             ...(authoritativeLifecycle === undefined ? {} : { sessionLifecycles: { ...state.sessionLifecycles, [session.sessionId]: authoritativeLifecycle } }),
+            historyTurnIncomplete: false,
             historyLoadingOlder: false,
             feedbackBySession: ratings === undefined ? state.feedbackBySession : { ...state.feedbackBySession, [session.sessionId]: ratings },
             messages: nextList === prevList
               ? state.messages
               : { ...state.messages, [session.sessionId]: nextList },
-            ...pageState(history.hasMore, oldestSeq(history.events)),
+            ...pageState(history.hasMore, oldestSeq(history.events), items),
             busyAction: undefined,
           }
         })
@@ -1028,7 +1058,15 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         await load()
         if (!current()) return false
         offlineOnlySessionIds.delete(session.sessionId)
-        return await finishOpen()
+        const opened = await finishOpen()
+        if (opened && current() && options?.fillCompletedTurn !== false && completed && !hasPrompt
+          && get().historyHasMore && canFillTurn(get(), session.sessionId)) {
+          set({ historyTurnIncomplete: true })
+          setTimeout(() => {
+            if (current() && get().historyTurnIncomplete) void get().loadOlderHistory('auto')
+          }, 0)
+        }
+        return opened
       } catch (error) {
         if (!current()) return false
         // A subagent address that never answers must not burn a full reconnect
@@ -1052,7 +1090,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             // The replaced connection owns a new abort/generation scope.
             // Mark this bounded retry so another failed read cannot reconnect in a loop.
             runtime.sessionReadRetry = true
-            try { return await get().openSession(session) }
+            try { return await get().openSession(session, options) }
             finally { runtime.sessionReadRetry = false }
           }
           set({ busyAction: undefined })
@@ -1069,7 +1107,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       if (source?.sessionId !== message.sessionId) return false
       if (source.backend === 'codex') {
         if (typeof message.turn !== 'string' || !message.turn) return false
-        return !!await get().forkSession(source.sessionId, source.backend, message.turn)
+        return !!await get().forkSession(source.sessionId, source.backend, message.codexTurnId ?? message.turn, message.id)
       }
       if (!isHarnessBackend(source.backend)) return false
       set({ busyAction: `fork:${message.id}`, error: undefined })
@@ -1403,7 +1441,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       return flight
     },
 
-    async forkSession(sessionId, backend, lastTurnId) {
+    async forkSession(sessionId, backend, lastTurnId, messageId) {
       if (get().connection.phase !== 'connected') return undefined
       const targetSession = get().sessions.find(item => item.sessionId === sessionId)
       const effectiveBackend = backend ?? targetSession?.backend
@@ -1414,8 +1452,23 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         try {
           let forked: RemoteSession
           if (effectiveBackend === 'codex') {
-            const result = record(await runtime.connection.requireCodex().request('thread/fork', {
-              threadId: codexThreadId(targetSession),
+            const client = runtime.connection.requireCodex()
+            const threadId = codexThreadId(targetSession)
+            // Older Hosts project history with ordinal turn numbers. Resolve the
+            // clicked item against the native thread before sending a mutation.
+            if (messageId && lastTurnId && /^\d+$/.test(lastTurnId)) {
+              const response = record(await client.request('thread/read', { threadId, includeTurns: true }))
+              if (generation !== runtime.connectionGeneration) return undefined
+              const thread = record(response.thread)
+              const turn = thread.id === threadId && Array.isArray(thread.turns)
+                ? thread.turns.map(record).find(candidate => Array.isArray(candidate.items)
+                  && candidate.items.some(item => record(item).id === messageId))
+                : undefined
+              if (typeof turn?.id !== 'string' || !turn.id) throw new Error(zhCN.runtime.codexInvalidResponse)
+              lastTurnId = turn.id
+            }
+            const result = record(await client.request('thread/fork', {
+              threadId,
               ...(lastTurnId === undefined ? {} : { lastTurnId }),
             }))
             if (generation !== runtime.connectionGeneration) return undefined
@@ -2010,61 +2063,72 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       }
     },
 
-    async loadOlderHistory() {
+    async loadOlderHistory(mode = 'page') {
       runtime.flushPendingMuxFrames()
       const session = get().selectedSession
-      const beforeSeq = get().oldestLoadedSeq
-      if (session === undefined || beforeSeq === undefined || get().historyLoadingOlder || !get().historyHasMore || get().busyAction?.startsWith('session:')) return
+      let beforeSeq = get().oldestLoadedSeq
+      if (!session || beforeSeq === undefined || get().historyLoadingOlder || !get().historyHasMore || get().busyAction?.startsWith('session:')) return
+      const id = session.sessionId
       const generation = runtime.sessionLoadGeneration
       const connectionGeneration = runtime.connectionGeneration
       const current = () => generation === runtime.sessionLoadGeneration && connectionGeneration === runtime.connectionGeneration
-      if (isAcpManagedBackend(session.backend)) {
-        const buffered = acpOlderHistory.get(session.sessionId) ?? []
-        if (buffered.length === 0) {
-          set({ historyHasMore: false, historyLoadingOlder: false })
-          return
-        }
-        const take = Math.max(0, buffered.length - ACP_PAGE_SIZE)
-        const nextChunk = buffered.slice(take)
-        const remaining = buffered.slice(0, take)
-        if (remaining.length > 0) acpOlderHistory.set(session.sessionId, remaining)
-        else acpOlderHistory.delete(session.sessionId)
-        set(state => ({
-          messages: {
-            ...state.messages,
-            [session.sessionId]: [...nextChunk, ...(state.messages[session.sessionId] ?? [])],
-          },
-          ...(state.selectedSession?.sessionId === session.sessionId ? {
-            historyHasMore: remaining.length > 0,
-            oldestLoadedSeq: remaining.length > 0 ? remaining.length : undefined,
-            historyLoadingOlder: false,
-          } : {}),
-        }))
-        return
-      }
+        && get().selectedSession?.sessionId === id
+      const filling = mode !== 'page'
+      const budget = mode === 'auto' ? AUTO_HISTORY_PAGES : mode === 'page' ? 1 : Infinity
       set({ historyLoadingOlder: true })
       try {
-        const page = session.backend === 'codex'
-          ? await readCodexHistoryPage(runtime.connection.requireCodex(), codexThreadId(session), beforeSeq, 60)
-          : await runtime.connection.requireProxy().sessionHistory(session.sessionId, beforeSeq, 60, isSubagentSession(session) ? session.parentSessionId : undefined)
-        if (!current()) return
-        const items = foldHistory(page.events, session.sessionId, true)
-        const older = oldestSeq(page.events)
-        set(state => ({
-          messages: {
-            ...state.messages,
-            [session.sessionId]: applyFeedback(prependHistory(items, state.messages[session.sessionId] ?? []), session.backend === 'codex' ? undefined : state.feedbackBySession[session.sessionId]),
-          },
-          ...(state.selectedSession?.sessionId === session.sessionId ? {
-            historyHasMore: page.hasMore,
-            oldestLoadedSeq: older ?? state.oldestLoadedSeq,
-            historyLoadingOlder: false,
-          } : {}),
-        }))
+        for (let pageIndex = 0; pageIndex < budget; pageIndex++) {
+          if (filling && (!get().historyTurnIncomplete || !canFillTurn(get(), id))) {
+            set({ historyTurnIncomplete: false })
+            return
+          }
+          if (isAcpManagedBackend(session.backend)) {
+            const buffer = acpOlderHistory.get(id) ?? []
+            let start = Math.max(0, buffer.length - ACP_PAGE_SIZE * budget)
+            if (filling) {
+              for (let index = buffer.length - 1; index >= start; index--) {
+                if (isHistoryPrompt(buffer[index]!)) {
+                  start = index
+                  break
+                }
+              }
+            }
+            const chunk = buffer.slice(start)
+            if (start) acpOlderHistory.set(id, buffer.slice(0, start))
+            else acpOlderHistory.delete(id)
+            set(state => ({
+              messages: { ...state.messages, [id]: [...chunk, ...(state.messages[id] ?? [])] },
+              oldestLoadedSeq: start || undefined,
+              historyHasMore: start > 0,
+              historyTurnIncomplete: state.historyTurnIncomplete && start > 0 && !chunk.some(isHistoryPrompt),
+            }))
+            return
+          }
+          const page = session.backend === 'codex'
+            ? await readCodexHistoryPage(runtime.connection.requireCodex(), codexThreadId(session), beforeSeq, 60, runtime.sessionReadAbort?.signal)
+            : await runtime.connection.requireProxy().sessionHistory(id, beforeSeq, 60, isSubagentSession(session) ? session.parentSessionId : undefined)
+          if (!current() || get().oldestLoadedSeq !== beforeSeq) return
+          if (filling && !canFillTurn(get(), id)) {
+            set({ historyTurnIncomplete: false })
+            return
+          }
+          const items = foldHistory(page.events, id, true)
+          const older = oldestSeq(page.events)
+          const hasMore = page.hasMore && older !== undefined && older < beforeSeq
+          set(state => ({
+            messages: { ...state.messages, [id]: applyFeedback(prependHistory(items, state.messages[id] ?? []),
+              session.backend === 'codex' ? undefined : state.feedbackBySession[id]) },
+            historyHasMore: hasMore,
+            historyTurnIncomplete: state.historyTurnIncomplete && hasMore && !items.some(isHistoryPrompt),
+            oldestLoadedSeq: older ?? beforeSeq,
+          }))
+          if (!get().historyTurnIncomplete || older === undefined) return
+          beforeSeq = older
+        }
       } catch (error) {
-        if (!current()) return
-        set(state => state.selectedSession?.sessionId === session.sessionId
-          ? { historyLoadingOlder: false, error: friendlyError(error) } : {})
+        if (current()) set({ error: friendlyError(error) })
+      } finally {
+        if (current()) set({ historyLoadingOlder: false })
       }
     },
   }

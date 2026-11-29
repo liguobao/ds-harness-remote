@@ -43,7 +43,7 @@ settings 通过 `typeof settings.register === 'function'` 分流旧注册表与�
 
 ## 3. Harness bridge 与 Client carrier
 
-Harness 仅使用官方 Typert invoke、stream、`$events` / `$events/result`；Host 与随包 Client 已移除 rc.2 ApiProxy。独立 VS Code 的历史兼容不属于此 Plugin carrier。
+Harness 仅使用官方 Typert invoke、stream、`$events` / `$events/result`；Host 与随包 Client 已移除 rc.2 ApiProxy。
 Plugin 仅负责认证、方法过滤、RPC 关联、流生命周期和传输，不读取 Harness 内部 SessionStore 或重建业务模型。
 
 - Unary、respond、stream open/close 进入对应固定 allowlist。
@@ -78,7 +78,7 @@ PDF 预览不执行脚本或打开外链，普通预览不创建明文文件缓�
 `loopback.http-ws.v1` / `loopback.call` 只访问 `127.0.0.1` 的 Host 白名单端口；默认未授权。
 Host 只出站连接，禁止 CONNECT、任意主机和通用 TCP 转发。
 Desktop Client 随机本机监听端口承载独立 preview origin；Header 提供「预览服务」。
-本机预览 URL 不能当作 Remote Web、Android 或 VS Code 的可用地址，复杂 HMR、Cookie/CSP 与网络条件仍需回归。
+本机预览 URL 不能当作 Remote Web 或 Android 的可用地址，复杂 HMR、Cookie/CSP 与网络条件仍需回归。
 
 ## 6. CodeX 与 ACP
 
