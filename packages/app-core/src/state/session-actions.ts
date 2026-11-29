@@ -47,7 +47,7 @@ import { browseKey, browseScope, getCachedSessionMessages, recordHandoffOrigin, 
 import type { AgentBackend, ChatItem, RemoteSession, WorkspaceView } from '../types'
 import { loadSavedCodexPermissions, withBestCodexPermission, withCodexPermissionState } from './codex-session-state'
 import { foldHistory, settleTurnItems } from './event-reducer'
-import { inboxRpcIds, mergeHistoryAndLive, oldestSeq, prependHistory, reconcileDeliveryStates, reconcileUserQuestionsProjection, reuseUnchangedChatItems } from './message-helpers'
+import { inboxRpcIds, isPendingInteraction, isSettledEphemeralInteraction, mergeHistoryAndLive, oldestSeq, prependHistory, reconcileDeliveryStates, reconcileUserQuestionsProjection, reuseUnchangedChatItems } from './message-helpers'
 import type { SessionAccess } from './session-runtime'
 import { applyFeedback, latestHistoryLifecycle, record, withActiveCodexTurn } from './session-state'
 import type { AppState, HandoffSessionResult } from './store-state'
@@ -455,7 +455,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       if (historyModeChanged) {
         runtime.browsePages.clear()
         set(state => ({ messages: Object.fromEntries(Object.entries(state.messages).map(([id, items]) =>
-          [id, items.filter(item => item.kind === 'approval' || item.kind === 'question'
+          [id, items.filter(item => isPendingInteraction(item)
             || (item.kind === 'tool' && item.state === 'running')
             || (item.kind === 'message' && (item.sendState !== undefined || item.streaming)))])) }))
       }
@@ -521,7 +521,10 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         contiguousCache = items.some(item => cachedIds.has(item.id))
         // When the tail no longer overlaps, pagination starts from the new tail.
         // Retain live/optimistic rows and pending approvals/questions, not a misleading gap in cached history.
-        return contiguousCache ? existing : existing.filter(item => !cachedIds.has(item.id) || item.id.startsWith('local:') || item.kind === 'approval' || item.kind === 'question')
+        const retained = contiguousCache
+          ? existing
+          : existing.filter(item => !cachedIds.has(item.id) || item.id.startsWith('local:') || isPendingInteraction(item))
+        return retained.filter(item => !isSettledEphemeralInteraction(item))
       }
       runtime.clearCodexRecoveryTimer()
       runtime.clearCursorRecoveryTimer()
@@ -870,9 +873,9 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             const { history, confirmedIds, retainedIds } = reconcileAcpCachedPrompts(items, cached)
             const historyWithCachedTail = retainedIds.size === 0 ? history
               : [...history, ...currentMessages.filter(item => retainedIds.has(item.id))]
-            const liveDeltas = currentMessages.filter(item => !retainedIds.has(item.id) && (!initialAcpIds.has(item.id)
+            const liveDeltas = currentMessages.filter(item => !retainedIds.has(item.id) && !isSettledEphemeralInteraction(item) && (!initialAcpIds.has(item.id)
               || (item.id.startsWith('local:') && !confirmedIds.has(item.id))
-              || item.kind === 'approval' || item.kind === 'question'))
+              || isPendingInteraction(item)))
             const merged = hasAcpHistory
               ? mergeAcpHistoryAndLive(historyWithCachedTail, liveDeltas)
               : mergeHistoryAndLive(items, liveDeltas)

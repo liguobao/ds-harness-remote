@@ -11,7 +11,7 @@ import { sessionFileStatCache } from '../services/file-stat-cache'
 import { saveLastConnectedDeviceId } from '../services/storage'
 import { useAttentionStore } from './attention-store'
 import { settleTurnItems } from './event-reducer'
-import { isTerminalLocalMessage } from './message-helpers'
+import { isPendingInteraction, isTerminalLocalMessage } from './message-helpers'
 import { acpClientForBackend, storeAcpPagedMessages } from './session-actions'
 import type { SessionAccess } from './session-runtime'
 import type { AppState } from './store-state'
@@ -353,7 +353,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
                 // so the persisted transcript supersedes stale partial live/optimistic rows;
                 // retain only terminal local rows and approval/question cards absent from history.
                 const preserved = existing.filter(item =>
-                  isTerminalLocalMessage(item) || item.kind === 'approval' || item.kind === 'question')
+                  isTerminalLocalMessage(item) || isPendingInteraction(item))
                 const merged = settleTurnItems(mergeAcpHistoryAndLive(folded, preserved))
                 const paged = storeAcpPagedMessages(selected.sessionId, merged)
                 if (canPersistSnapshot) saveSessionMessagesSnapshot(memoryScope, selected.sessionId, paged.tail)
