@@ -274,4 +274,78 @@ describe('Claude isolated history and live session recovery', () => {
       expect(client.lastHistoryMetadata('saved-meta')).toBeUndefined()
     } finally { await client.close() }
   })
+
+  it('reuses a prewarmed history reader, falls back cleanly if prewarm fails, and closes async while close() drains retiring readers', async () => {
+    let blockExit = false
+    const releaseExits: Array<() => void> = []
+    let failNextStart = false
+    const spawned: ReturnType<typeof fakeProcess>[] = []
+    const client = new ClaudeAcpClient('claude-test', undefined, () => {
+      const proc = fakeProcess()
+      const index = spawned.push(proc) - 1
+      proc.child.kill = vi.fn(() => {
+        Object.assign(proc.child, { killed: true })
+        if (blockExit) {
+          releaseExits.push(() => {
+            Object.assign(proc.child, { exitCode: 0 })
+            proc.child.emit('exit', 0, null)
+          })
+          return true
+        }
+        Object.assign(proc.child, { exitCode: 0 })
+        proc.child.emit('exit', 0, null)
+        return true
+      })
+      proc.stdin.on('data', data => {
+        for (const line of String(data).trim().split('\n')) {
+          if (!line) continue
+          const message = JSON.parse(line)
+          proc.sent.push(message)
+          if (message.method === 'initialize' && failNextStart && index === 2) {
+            proc.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: message.id, error: { code: -32000, message: 'boom' } })}\n`)
+            continue
+          }
+          if (message.method === 'session/load') {
+            proc.update('h-1', chunk('user_message_chunk', `from-${index}`))
+          }
+          if (message.id !== undefined) proc.reply(message, {})
+        }
+      })
+      return proc.child
+    })
+    try {
+      await client.start()
+      client.prewarmHistory()
+      await vi.waitFor(() => expect(spawned).toHaveLength(2))
+      client.prewarmHistory()
+      expect(spawned).toHaveLength(2)
+
+      blockExit = true
+      const events = await client.history('h-1', '/tmp')
+      expect(events).toHaveLength(5)
+      expect(spawned).toHaveLength(2)
+      expect(spawned[1]!.child.killed).toBe(true)
+
+      failNextStart = true
+      client.prewarmHistory()
+      await vi.waitFor(() => expect(spawned).toHaveLength(3))
+      await tick()
+      failNextStart = false
+
+      const fallbackEvents = await client.history('h-1', '/tmp')
+      expect(fallbackEvents).toHaveLength(5)
+      expect(spawned).toHaveLength(4)
+
+      let closed = false
+      const closing = client.close().then(() => { closed = true })
+      await tick()
+      expect(closed).toBe(false)
+      while (releaseExits.length > 0) releaseExits.shift()!()
+      await closing
+      expect(closed).toBe(true)
+    } finally {
+      while (releaseExits.length > 0) releaseExits.shift()!()
+      await client.close()
+    }
+  })
 })
