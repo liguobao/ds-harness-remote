@@ -951,7 +951,7 @@ describe('session restore state machine', () => {
             expect(transport.checkHealth).toHaveBeenCalledTimes(2)
             expect(transport.connect).toHaveBeenCalledTimes(1)
             expect(openSessionSpy).toHaveBeenCalledTimes(1)
-            expect(openSessionSpy).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'codex:thread-1' }))
+            expect(openSessionSpy).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'codex:thread-1' }), { fillCompletedTurn: false })
             await vi.waitFor(() => expect(codex.subscribe).toHaveBeenCalledTimes(2))
             await vi.waitFor(() => expect(useAppStore.getState().codexReadySessionId).toBe('codex:thread-1'))
             expect(useAppStore.getState().busyAction).toBeUndefined()

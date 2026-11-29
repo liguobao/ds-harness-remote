@@ -758,6 +758,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const imageGeneration = chatImageConnectionGeneration()
   const imageLoader = useMemo(() => session === undefined || connection.phase !== 'connected'
     ? undefined : sessionChatImageLoader(session), [session?.sessionId, session?.backend, hostId, imageGeneration, connection.phase])
+  const historyTurnIncomplete = useAppStore(state => state.historyTurnIncomplete)
   const historyHasMore = useAppStore(state => state.historyHasMore)
   const historyLoadingOlder = useAppStore(state => state.historyLoadingOlder)
   const sessionModels = useAppStore(state => state.sessionModels)
@@ -2181,17 +2182,20 @@ const ChatConversationPane = memo(function ChatConversationPane({
             />
           ) : undefined}
           ListHeaderComponent={historyHasMore ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={strings.chat.older}
-              disabled={historyLoadingOlder}
-              onPress={() => void loadOlderHistory()}
-              style={styles.olderButton}
-            >
-              {historyLoadingOlder
-                ? <ActivityIndicator size="small" color={colors.primary} />
-                : <Text style={styles.olderText}>{strings.chat.older}</Text>}
-            </Pressable>
+            <View>
+              {historyLoadingOlder ? (
+                <ActivityIndicator accessibilityLabel={strings.chat.loadingHistory} size="small" color={colors.primary} />
+              ) : <>
+                {historyTurnIncomplete && (
+                  <Pressable accessibilityRole="button" onPress={() => void loadOlderHistory('turn')} style={styles.olderButton}>
+                    <Text style={styles.olderText}>{strings.chat.completeTurn}</Text>
+                  </Pressable>
+                )}
+                <Pressable accessibilityRole="button" onPress={() => void loadOlderHistory()} style={styles.olderButton}>
+                  <Text style={styles.olderText}>{historyTurnIncomplete ? strings.chat.olderPage : strings.chat.older}</Text>
+                </Pressable>
+              </>}
+            </View>
           ) : undefined}
         />
         {/* Floats over the last row only while an older turn owns the viewport. */}
