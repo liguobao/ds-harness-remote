@@ -366,11 +366,24 @@ export class CodexRemoteDomain {
     if (call.method === 'project/list') {
       return sanitizeProjectList(await this.callUpstream(call.method, call.params))
     }
+    if (call.method === 'project/update' || call.method === 'project/move' || call.method === 'project/delete') {
+      const { projectId, beforeProjectId } = call.params
+      const authority = await this.readWorkspaceAuthority()
+      if (!authority.projectIds.has(String(projectId)) ||
+          (typeof beforeProjectId === 'string' && !authority.projectIds.has(beforeProjectId))) {
+        throw new RpcError('CODEX_PROJECT_NOT_FOUND', 'The selected Codex project is no longer available.')
+      }
+      assertCurrent()
+      const result = await this.callUpstream(call.method, call.params)
+      if (call.method === 'project/update') return sanitizeProjectResponse(result)
+      if (!isRecord(result)) throw new RpcError('CODEX_INVALID_RESPONSE', 'Invalid Codex project mutation response.')
+      return {}
+    }
     if (call.method === 'project/create') {
       const roots = call.params.roots as Array<{ path: string }>
       const path = await this.requireNewCodexProjectPath(roots[0]!.path)
       assertCurrent()
-      return sanitizeProjectCreate(await this.callUpstream(call.method, {
+      return sanitizeProjectResponse(await this.callUpstream(call.method, {
         name: call.params.name,
         roots: [{ path }],
         idempotencyKey: call.params.idempotencyKey,
@@ -2338,10 +2351,10 @@ function sanitizeProjectList(result: unknown): unknown {
   }
 }
 
-function sanitizeProjectCreate(result: unknown): unknown {
+function sanitizeProjectResponse(result: unknown): unknown {
   const project = isRecord(result) ? sanitizeProject(result.project) : undefined
   if (project === undefined) {
-    throw new RpcError('CODEX_INVALID_RESPONSE', 'Codex App Server returned an invalid created project.')
+    throw new RpcError('CODEX_INVALID_RESPONSE', 'Codex App Server returned an invalid project.')
   }
   return { project }
 }

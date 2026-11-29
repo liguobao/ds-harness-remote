@@ -96802,6 +96802,9 @@ var schemas2 = {
     cursor: cursor2,
     limit: external_exports.number().int().min(1).max(100).optional()
   }).strict(),
+  "project/update": external_exports.object({ projectId: id4, name: external_exports.string().trim().min(1).max(256) }).strict(),
+  "project/move": external_exports.object({ projectId: id4, beforeProjectId: id4.nullable() }).strict(),
+  "project/delete": external_exports.object({ projectId: id4 }).strict(),
   "project/create": external_exports.object({
     name: external_exports.string().trim().min(1).max(256),
     roots: external_exports.array(projectRoot).length(1),
@@ -98004,11 +98007,23 @@ var CodexRemoteDomain = class {
     if (call.method === "project/list") {
       return sanitizeProjectList(await this.callUpstream(call.method, call.params));
     }
+    if (call.method === "project/update" || call.method === "project/move" || call.method === "project/delete") {
+      const { projectId, beforeProjectId } = call.params;
+      const authority = await this.readWorkspaceAuthority();
+      if (!authority.projectIds.has(String(projectId)) || typeof beforeProjectId === "string" && !authority.projectIds.has(beforeProjectId)) {
+        throw new RpcError("CODEX_PROJECT_NOT_FOUND", "The selected Codex project is no longer available.");
+      }
+      assertCurrent();
+      const result = await this.callUpstream(call.method, call.params);
+      if (call.method === "project/update") return sanitizeProjectResponse(result);
+      if (!isRecord15(result)) throw new RpcError("CODEX_INVALID_RESPONSE", "Invalid Codex project mutation response.");
+      return {};
+    }
     if (call.method === "project/create") {
       const roots = call.params.roots;
       const path = await this.requireNewCodexProjectPath(roots[0].path);
       assertCurrent();
-      return sanitizeProjectCreate(await this.callUpstream(call.method, {
+      return sanitizeProjectResponse(await this.callUpstream(call.method, {
         name: call.params.name,
         roots: [{ path }],
         idempotencyKey: call.params.idempotencyKey
@@ -99709,10 +99724,10 @@ function sanitizeProjectList(result) {
     ...typeof result.nextCursor === "string" && result.nextCursor.length > 0 ? { nextCursor: result.nextCursor } : { nextCursor: null }
   };
 }
-function sanitizeProjectCreate(result) {
+function sanitizeProjectResponse(result) {
   const project2 = isRecord15(result) ? sanitizeProject(result.project) : void 0;
   if (project2 === void 0) {
-    throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid created project.");
+    throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid project.");
   }
   return { project: project2 };
 }
@@ -112767,6 +112782,7 @@ var HOST_CAPABILITIES = [
   "workspace.upload.v1",
   "codex.appserver.v1",
   "codex.appserver.transfer.v1",
+  "codex.project.manage.v1",
   "agent.acp.v1",
   "agent.acp.transfer.v1"
 ];
@@ -117622,7 +117638,7 @@ var HostPluginRuntime = class {
     if (this.localGateway?.supportsCarrier && this.terminalEnabled) capabilities.push("harness.terminal.v1");
     if (this.fileViewerHost?.() !== void 0) capabilities.push("fileviewer.read.v1");
     if (this.pluginRoutes?.() !== void 0) capabilities.push("plugin.route.v1");
-    if (this.codex.isAvailable()) capabilities.push("codex.appserver.v1", "codex.appserver.transfer.v1");
+    if (this.codex.isAvailable()) capabilities.push("codex.appserver.v1", "codex.appserver.transfer.v1", "codex.project.manage.v1");
     if (this.acp.enabledBackends().length > 0) {
       capabilities.push("agent.acp.v1", "agent.acp.transfer.v1", "agent.acp.workspace-files.v1");
       if (this.acp.enabledBackends().includes("opencode")) capabilities.push("agent.acp.opencode.archive.v1");
