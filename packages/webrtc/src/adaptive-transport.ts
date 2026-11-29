@@ -137,6 +137,7 @@ export class AdaptiveTransport extends BaseTransport {
   private relayAssignment?: RelayAssignment
   private dataReady = false
   private dataSocketTimer?: ReturnType<typeof setTimeout>
+  private relayDataSocketDraining = false
   private isUpgradedLegActive?: () => boolean
   private recoveryTicket?: string
   private relayRecoveryTicket?: string
@@ -161,6 +162,7 @@ export class AdaptiveTransport extends BaseTransport {
     this.webrtcEnabled = true
     this.serverNegotiateTimeoutMs = undefined
     this.dataMode = 'relay'
+    this.relayDataSocketDraining = false
     this.isUpgradedLegActive = undefined
     this.selected = undefined
     this.connectedAt = undefined
@@ -616,13 +618,32 @@ export class AdaptiveTransport extends BaseTransport {
   }
 
   /**
+   * Mark the Relay data socket as draining after an in-band switchover has
+   * already moved outbound traffic onto WebRTC, so Host-initiated `relay.detach`
+   * or socket close during drain cannot tear down the upgraded connection.
+   */
+  markRelayDataSocketDraining(isUpgradedLegActive?: () => boolean): void {
+    this.relayDataSocketDraining = true
+    if (isUpgradedLegActive !== undefined) {
+      this.isUpgradedLegActive = isUpgradedLegActive
+    }
+  }
+
+  /**
    * Retire the independent Relay data socket once an in-band upgrade has moved
    * traffic onto WebRTC, so an idle close on the old Relay leg cannot tear down
    * the healthy upgraded connection.
    */
   retireRelayDataSocket(isUpgradedLegActive?: () => boolean): void {
-    this.isUpgradedLegActive = isUpgradedLegActive
+    this.relayDataSocketDraining = false
+    if (isUpgradedLegActive !== undefined) {
+      this.isUpgradedLegActive = isUpgradedLegActive
+    }
     this.retireDataSocket(this.dataSocket)
+  }
+
+  private isRelayPrimaryDataPlane(): boolean {
+    return this.dataMode === 'relay' && !this.relayDataSocketDraining && this.isUpgradedLegActive?.() !== true
   }
 
   private controlLost(error: Error, diagnostic: AdaptiveDisconnectDiagnostic): void {
@@ -780,14 +801,14 @@ export class AdaptiveTransport extends BaseTransport {
             return
           }
           void this.handleDataSocketFrame(socket, data.type, data.payload).catch(error => {
-            if (this.dataSocket === socket && this.dataMode === 'relay') {
+            if (this.dataSocket === socket && this.isRelayPrimaryDataPlane()) {
               this.failConnection(error instanceof Error ? error : new Error('Invalid Relay data frame'))
             }
           })
         } catch (error) {
           clearTimer()
           reject(error instanceof Error ? error : new Error('Invalid Relay data frame'))
-          if (this.dataSocket === socket && this.dataMode === 'relay') {
+          if (this.dataSocket === socket && this.isRelayPrimaryDataPlane()) {
             this.failConnection(error instanceof Error ? error : new Error('Invalid Relay data frame'))
           }
         }
@@ -803,7 +824,7 @@ export class AdaptiveTransport extends BaseTransport {
         if (!this.dataReady) {
           this.dataSocket = undefined
           reject(new Error('Relay data socket closed before attach'))
-        } else if (this.dataMode === 'relay') {
+        } else if (this.isRelayPrimaryDataPlane()) {
           this.failConnection(new Error('Relay data socket closed'))
         } else {
           this.retireDataSocket(socket)
@@ -832,7 +853,7 @@ export class AdaptiveTransport extends BaseTransport {
   private async handleDataSocketFrame(socket: WebSocket, type: string, payload: Record<string, unknown>): Promise<void> {
     if (this.dataSocket !== socket) return
     if (type === 'relay.detach') {
-      if (this.dataMode === 'relay') this.failConnection(new Error('Relay peer detached'))
+      if (this.isRelayPrimaryDataPlane()) this.failConnection(new Error('Relay peer detached'))
       else this.retireDataSocket(socket)
       return
     }
@@ -912,6 +933,7 @@ export class AdaptiveTransport extends BaseTransport {
     this.socket = undefined
     this.dataSocket = undefined
     this.dataReady = false
+    this.relayDataSocketDraining = false
     this.isUpgradedLegActive = undefined
     if (this.dataSocketTimer !== undefined) {
       clearTimeout(this.dataSocketTimer)

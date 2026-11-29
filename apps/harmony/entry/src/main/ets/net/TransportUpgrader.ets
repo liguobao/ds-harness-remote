@@ -528,18 +528,27 @@ export class TransportUpgrader {
       if (activation !== undefined) {
         const previousLegEndCounter: number | undefined = asNum(activation['previousLegEndCounter']);
         if (previousLegEndCounter !== undefined) {
-          this.channel.markPreviousLegEndCounter(previousLegEndCounter);
+          this.channel.markPreviousLegEndCounter(previousLegEndCounter, leg);
         }
       }
       this.currentLeg = leg;
       this.attachedLeg = undefined;
 
-      // 8) 通过新腿把「旧腿真实末帧序号」回报 Host，Host 据此 drain 并关旧腿。
+      // 8) 通过新腿把「旧腿真实末帧序号」回报 Host，Host 据此 drain 并关旧腿，
+      // 仅当 Host 显式返回 drained=true 时才通知 SecureTransport 提前回收旧腿。
       const drainParams: Record<string, Object> = {
         'attemptId': attemptId,
         'previousLegEndCounter': finalOldLegCounter
       };
-      void this.rpc.rpc('remote.transport.upgrade.drain', drainParams, 5000).catch(() => undefined);
+      void this.rpc.rpc('remote.transport.upgrade.drain', drainParams, 5000).then((response: Object): void => {
+        if (this.closed) {
+          return;
+        }
+        const drainResult: Record<string, Object> | undefined = asRecord(response);
+        if (drainResult !== undefined && asBool(drainResult['drained']) === true) {
+          this.channel.markPreviousLegOutboundDrained(leg);
+        }
+      }, (): void => undefined);
 
       succeeded = true;
       this.emitTelemetry(attemptId, fromMode, startedAt, 'activated', authoritativeMode, '');

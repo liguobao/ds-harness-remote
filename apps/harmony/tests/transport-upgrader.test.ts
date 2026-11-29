@@ -150,6 +150,7 @@ class FakeChannel {
   detachCalls: any[] = []
   switchCalls: Array<{ leg: any; closePrevious: boolean; drainMs: number | undefined }> = []
   markCalls: number[] = []
+  outboundDrainedCalls = 0
   switchReturn = 7
   relaySent = 120
   relayReceived = 340
@@ -170,6 +171,11 @@ class FakeChannel {
   markPreviousLegEndCounter(previousLegEndCounter: number): void {
     this.markCalls.push(previousLegEndCounter)
     this.order.push('markPreviousLegEndCounter')
+  }
+
+  markPreviousLegOutboundDrained(): void {
+    this.outboundDrainedCalls += 1
+    this.order.push('markPreviousLegOutboundDrained')
   }
 
   async switchOutboundLeg(leg: any, closePrevious: boolean, drainMs?: number): Promise<number> {
@@ -364,6 +370,8 @@ describe('TransportUpgrader', () => {
     // Host watermark for the retired inbound leg is applied after the switch.
     expect(ctx.channel.markCalls).toEqual([41])
     expect(ctx.channel.markCalls).toHaveLength(1)
+    // Legacy drain reply ({ ok: true } without drained: true) must NOT signal early outbound drain.
+    expect(ctx.channel.outboundDrainedCalls).toBe(0)
 
     // Switch hands the attached leg over with closePrevious=true.
     expect(ctx.channel.switchCalls).toHaveLength(1)
@@ -583,5 +591,19 @@ describe('TransportUpgrader', () => {
     const closesBefore = bridge.closeAllCount
     await leg.close()
     expect(bridge.closeAllCount).toBe(closesBefore)
+  })
+
+  it('calls markPreviousLegOutboundDrained only when Host drain confirms drained=true', async () => {
+    ctx.rpc.handlers.set('remote.transport.upgrade.offer', () => ({ sdp: 'v=0 answer' }))
+    ctx.rpc.handlers.set('remote.transport.upgrade.activate',
+      () => ({ activated: true, mode: 'P2P', previousLegEndCounter: 41 }))
+    ctx.rpc.handlers.set('remote.transport.upgrade.drain', () => ({ ok: true, drained: true }))
+
+    const promoted = await startAttempt(ctx, 'p2p')
+    expect(await promoted).toBe(true)
+    await flush()
+
+    expect(ctx.channel.outboundDrainedCalls).toBe(1)
+    await ctx.upgrader.close()
   })
 })

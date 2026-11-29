@@ -332,13 +332,14 @@ describe('In-band Transport Upgrade & Reorder / Drain Boundaries', () => {
     expect(oldP2pDisposed).toBe(false)
 
     // Client confirms drain watermark = 4 over new LAN leg, and c4 arrives on LAN before trailing c3:
-    serverChannel.confirmPreviousLegDrain('att-lan', 4)
+    expect(serverChannel.confirmPreviousLegDrain('att-lan', 4)).toBe(false)
     serverChannel.receive(4, c4)
     expect(oldP2pDisposed).toBe(false)
 
     // Trailing c3 arrives from old P2P leg -> receivingCounter reaches 5 >= 4, old P2P leg disposes immediately!
     serverChannel.receive(3, c3)
     expect(oldP2pDisposed).toBe(true)
+    expect(serverChannel.confirmPreviousLegDrain('att-lan', 4)).toBe(true)
     expect(hostReceived.map(m => m.id)).toEqual(['m0', 'm1', 'm2', 'm3', 'm4'])
   })
 
@@ -406,6 +407,7 @@ describe('In-band Transport Upgrade & Reorder / Drain Boundaries', () => {
         rtc.onClose(() => { hostClosed = true })
         return hostOutboundCounter
       },
+      confirmPreviousLegDrain: () => true,
       publishEvent: async evt => {
         clientMsgHandler?.(new TextEncoder().encode(JSON.stringify(evt)))
       },
