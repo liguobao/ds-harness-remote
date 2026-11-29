@@ -35,6 +35,13 @@ export function sliceAcpHistoryEvents(
 
   let startIndex = pool.length
   let visibleCount = 0
+  const remainingCalls = new Map<string, number>()
+  for (const row of pool) {
+    const event = innerEvent(row)
+    if (event?.type !== 'tool/call') continue
+    const id = extractToolCallId(event.data)
+    if (id !== undefined) remainingCalls.set(id, (remainingCalls.get(id) ?? 0) + 1)
+  }
   const neededToolCalls = new Set<string>()
   for (let index = pool.length - 1; index >= 0; index -= 1) {
     if (visibleCount >= limit && neededToolCalls.size === 0) break
@@ -43,12 +50,17 @@ export function sliceAcpHistoryEvents(
     const type = typeof inner?.type === 'string' ? inner.type : ''
     if (type === 'tool/result') {
       const callId = extractToolCallId(inner?.data)
-      if (callId !== undefined) neededToolCalls.add(callId)
+      if (callId !== undefined && remainingCalls.has(callId)) neededToolCalls.add(callId)
       continue
     }
     if (type === 'tool/call') {
       const callId = extractToolCallId(inner?.data)
-      if (callId !== undefined) neededToolCalls.delete(callId)
+      if (callId !== undefined) {
+        neededToolCalls.delete(callId)
+        const remaining = (remainingCalls.get(callId) ?? 1) - 1
+        if (remaining === 0) remainingCalls.delete(callId)
+        else remainingCalls.set(callId, remaining)
+      }
       visibleCount += 1
       continue
     }

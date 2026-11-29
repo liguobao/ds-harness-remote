@@ -1273,8 +1273,7 @@ export class AcpRemoteGateway {
         if (this.requireAcp(backend) !== client) {
           throw new RpcError('CURSOR_UNAVAILABLE', 'The ACP backend is not ready.')
         }
-        // Native AGY and Kimi can abort waiting on an isolated/deduplicated history read.
-        return backend === 'antigravity' || backend === 'kimi' ? history(conversationId, cwd, controller.signal) : history(conversationId, cwd)
+        return history(conversationId, cwd, controller.signal)
       }).finally(() => {
         if (this.backendHistoryChains.get(backend) === nextChain) this.backendHistoryChains.delete(backend)
         if (this.pendingHistoryReads.get(key)?.promise === promise) this.pendingHistoryReads.delete(key)

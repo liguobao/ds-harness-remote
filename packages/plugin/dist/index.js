@@ -104875,6 +104875,13 @@ function sliceAcpHistoryEvents(events, beforeSeq, maxMessages = DEFAULT_ACP_HIST
   if (pool.length === 0) return { events: [], hasMore: false };
   let startIndex = pool.length;
   let visibleCount = 0;
+  const remainingCalls = /* @__PURE__ */ new Map();
+  for (const row of pool) {
+    const event2 = innerEvent(row);
+    if (event2?.type !== "tool/call") continue;
+    const id7 = extractToolCallId(event2.data);
+    if (id7 !== void 0) remainingCalls.set(id7, (remainingCalls.get(id7) ?? 0) + 1);
+  }
   const neededToolCalls = /* @__PURE__ */ new Set();
   for (let index = pool.length - 1; index >= 0; index -= 1) {
     if (visibleCount >= limit && neededToolCalls.size === 0) break;
@@ -104883,12 +104890,17 @@ function sliceAcpHistoryEvents(events, beforeSeq, maxMessages = DEFAULT_ACP_HIST
     const type = typeof inner?.type === "string" ? inner.type : "";
     if (type === "tool/result") {
       const callId = extractToolCallId(inner?.data);
-      if (callId !== void 0) neededToolCalls.add(callId);
+      if (callId !== void 0 && remainingCalls.has(callId)) neededToolCalls.add(callId);
       continue;
     }
     if (type === "tool/call") {
       const callId = extractToolCallId(inner?.data);
-      if (callId !== void 0) neededToolCalls.delete(callId);
+      if (callId !== void 0) {
+        neededToolCalls.delete(callId);
+        const remaining = (remainingCalls.get(callId) ?? 1) - 1;
+        if (remaining === 0) remainingCalls.delete(callId);
+        else remainingCalls.set(callId, remaining);
+      }
       visibleCount += 1;
       continue;
     }
@@ -106981,7 +106993,7 @@ var AcpRemoteGateway = class {
         if (this.requireAcp(backend) !== client) {
           throw new RpcError("CURSOR_UNAVAILABLE", "The ACP backend is not ready.");
         }
-        return backend === "antigravity" || backend === "kimi" ? history2(conversationId, cwd2, controller2.signal) : history2(conversationId, cwd2);
+        return history2(conversationId, cwd2, controller2.signal);
       }).finally(() => {
         if (this.backendHistoryChains.get(backend) === nextChain) this.backendHistoryChains.delete(backend);
         if (this.pendingHistoryReads.get(key)?.promise === promise3) this.pendingHistoryReads.delete(key);

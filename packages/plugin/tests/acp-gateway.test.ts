@@ -470,7 +470,7 @@ describe('AcpRemoteGateway', () => {
       await expect(gateway.call('other', { method: 'dsh/sessionHistory', params: { backend: 'claude', sessionId: 'claude:saved' } })).resolves.toEqual({ events: await history(), running: false })
       await gateway.call('owner', { method: 'session/prompt', params: { backend: 'claude', sessionId: 'saved', prompt: [{ type: 'text', text: 'hello' }] } })
       await expect(gateway.call('owner', { method: 'dsh/sessionHistory', params: { backend: 'claude', sessionId: 'claude:saved' } })).resolves.toEqual({ events: await history(), running: true })
-      expect(history).toHaveBeenCalledWith('saved', cwd)
+      expect(history).toHaveBeenCalledWith('saved', cwd, expect.any(AbortSignal))
       gateway.dropPeer('owner')
       await expect(gateway.call('other', { method: 'session/load', params: { backend: 'claude', sessionId: 'saved' } })).rejects.toMatchObject({ code: 'PROMPT_IN_PROGRESS' })
       finish({ stopReason: 'end_turn' })
@@ -493,7 +493,7 @@ describe('AcpRemoteGateway', () => {
       const prompt = { method: 'session/prompt', params: { backend, sessionId: 'saved', prompt: [{ type: 'text', text: 'hello' }] } }
       try {
         await expect(gateway.call('reader', read)).resolves.toEqual({ events, running: false })
-        expect(history).toHaveBeenCalledWith('saved', cwd)
+        expect(history).toHaveBeenCalledWith('saved', cwd, expect.any(AbortSignal))
         expect(vi.mocked(acp.call).mock.calls.map(([method]) => method)).toEqual(['session/list'])
         // Reading first must not reserve ownership and prevent a different peer loading.
         await expect(gateway.call('owner', { method: 'session/load', params: { backend, sessionId: 'saved' } })).resolves.toBeDefined()
@@ -567,7 +567,7 @@ describe('AcpRemoteGateway', () => {
               if (transition === 'replace') {
                 await expect(gateway.call('next-owner', { method: 'dsh/sessionHistory', params: { backend, sessionId: `${backend}:saved` } })).resolves.toEqual({ events: [], running: false })
                 expect(next.call).toHaveBeenCalledWith('session/list', {})
-                expect(next.history).toHaveBeenCalledWith('saved', nextCwd)
+                expect(next.history).toHaveBeenCalledWith('saved', nextCwd, expect.any(AbortSignal))
               } else expect(next.history).not.toHaveBeenCalled()
             } finally {
               release()
@@ -849,9 +849,8 @@ describe('AcpRemoteGateway', () => {
     }
   })
 
-  it('cancels abandoned history transfers while preserving other waiters and the reader slot', async () => {
+  it.each(['antigravity', 'kimi', 'pi', 'cursor', 'opencode', 'claude', 'hermes'])('cancels abandoned %s history transfers while preserving other waiters and the reader slot', async backend => {
     const cwd = await realpath(process.cwd())
-    const backend = 'antigravity'
     const ids = ['shared', 'skipped', 'reopened']
     const activeReads: Array<{ sessionId: string; signal?: AbortSignal; finish: (events: unknown[]) => void }> = []
     const history = vi.fn((sessionId: string, _cwd: string, signal?: AbortSignal) => new Promise<unknown[]>(resolve => {
@@ -1731,7 +1730,7 @@ describe('AcpRemoteGateway', () => {
         method: 'dsh/sessionHistory',
         params: { sessionId: 'claude:saved' },
       })).resolves.toEqual({ events: historyEvents, running: false })
-      expect(claudeHistory).toHaveBeenCalledWith('saved', cwd)
+      expect(claudeHistory).toHaveBeenCalledWith('saved', cwd, expect.any(AbortSignal))
       expect(cursor.call).not.toHaveBeenCalled()
 
       // Prefix conflicting with an already-bound backend must still fail closed.
@@ -2301,6 +2300,19 @@ describe('AcpRemoteGateway', () => {
     expect(page2.events.map(e => (e as { event: { seq: number } }).event.seq)).toEqual([0, 1, 2, 3, 4])
 
     expect(sliceAcpHistoryEvents(events, 0, 2)).toEqual({ events: [], hasMore: false })
+  })
+
+  it('does not extend a page for results without an earlier call', () => {
+    const events = [
+      { type: 'user/message', seq: 0 },
+      { type: 'user/message', seq: 1 },
+      { type: 'tool/result', seq: 2, data: { callId: 'missing' } },
+      { type: 'user/message', seq: 3 },
+      { type: 'tool/call', seq: 4, data: { callId: 'missing' } },
+      { type: 'tool/result', seq: 5, data: { callId: 'orphan' } },
+    ]
+    expect(sliceAcpHistoryEvents(events, undefined, 2)).toEqual({ events: events.slice(3), hasMore: true, oldestSeq: 3 })
+    expect(sliceAcpHistoryEvents(events, 3, 1)).toEqual({ events: events.slice(1, 3), hasMore: true, oldestSeq: 1 })
   })
 
   it('prewarms ACP history on native sessionList/sessionHistory and caches older paginated reads until invalidated', async () => {

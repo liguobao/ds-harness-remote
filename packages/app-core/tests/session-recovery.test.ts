@@ -3213,6 +3213,7 @@ describe('Issue #468 remaining fixes (image loader, cursor blank session, ACP re
             .mockResolvedValueOnce({
               events: [
                 { event: { type: 'user/message', seq: 0, time: 1, data: { turn: 1, message: { id: 'u1', role: 'user', content: [{ type: 'text', text: 'older' }] } } } },
+                call(1, 1, 'unfinished'),
               ],
               hasMore: false,
               oldestSeq: 0,
@@ -3228,7 +3229,23 @@ describe('Issue #468 remaining fixes (image loader, cursor blank session, ACP re
             expect(loadSessionDetails).toHaveBeenNthCalledWith(2, 'paged-1', 'antigravity', undefined, { beforeSeq: 10, maxMessages: 60 })
             expect(useAppStore.getState().historyHasMore).toBe(false)
             expect(useAppStore.getState().oldestLoadedSeq).toBeUndefined()
-            expect((useAppStore.getState().messages[agySession.sessionId] ?? []).map(m => m.id)).toEqual(['u1', 'u2'])
+            expect((useAppStore.getState().messages[agySession.sessionId] ?? []).map(m => m.id)).toEqual(['u1', 'unfinished', 'u2'])
+            expect(useAppStore.getState().messages[agySession.sessionId]).toContainEqual(expect.objectContaining({ id: 'unfinished', state: 'failed' }))
+
+            loadSessionDetails.mockResolvedValueOnce({ events: [call(1, 2, 'active-tool')], hasMore: false, oldestSeq: 1 })
+            useAppStore.setState({ selectedSession: { ...agySession, running: true }, historyHasMore: true, oldestLoadedSeq: 10 })
+            await useAppStore.getState().loadOlderHistory()
+            expect(useAppStore.getState().messages[agySession.sessionId]).toContainEqual(expect.objectContaining({ id: 'active-tool', state: 'running' }))
+
+            loadSessionDetails.mockResolvedValueOnce({ events: [call(2, 1, 'ended-tool')], hasMore: false, oldestSeq: 2 })
+            useAppStore.setState(state => ({
+              historyHasMore: true,
+              oldestLoadedSeq: 10,
+              messages: { ...state.messages, [agySession.sessionId]: (state.messages[agySession.sessionId] ?? []).map(item =>
+                item.id === 'u1' ? { ...item, turnEnd: { reason: 'completed', time: 3 } } : item) },
+            }))
+            await useAppStore.getState().loadOlderHistory()
+            expect(useAppStore.getState().messages[agySession.sessionId]).toContainEqual(expect.objectContaining({ id: 'ended-tool', state: 'failed' }))
           } finally {
             delete (acp as Record<string, unknown>).supportsHistoryPagination
             delete (acp as Record<string, unknown>).loadSessionDetails

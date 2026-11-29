@@ -2029,17 +2029,28 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           const items = foldAcpHistory(page.events, session.sessionId)
           const validOlderSeq = page.oldestSeq !== undefined && page.oldestSeq < beforeSeq ? page.oldestSeq : undefined
           const nextHasMore = page.hasMore === true && validOlderSeq !== undefined
-          set(state => ({
-            messages: {
-              ...state.messages,
-              [session.sessionId]: prependHistory(items, state.messages[session.sessionId] ?? []),
-            },
-            ...(state.selectedSession?.sessionId === session.sessionId ? {
-              historyHasMore: nextHasMore,
-              oldestLoadedSeq: nextHasMore ? validOlderSeq : undefined,
-              historyLoadingOlder: false,
-            } : {}),
-          }))
+          set(state => {
+            const currentItems = state.messages[session.sessionId] ?? []
+            const currentSession = state.selectedSession?.sessionId === session.sessionId
+              ? state.selectedSession : state.sessions.find(item => item.sessionId === session.sessionId)
+            let older = items
+            if (currentSession?.running === false) older = settleTurnItems(older)
+            else {
+              const endedTurns = new Set(currentItems.filter(item => item.turnEnd !== undefined).map(item => item.turn).filter((turn): turn is string => turn !== undefined))
+              for (const turn of endedTurns) older = settleTurnItems(older, turn)
+            }
+            return {
+              messages: {
+                ...state.messages,
+                [session.sessionId]: prependHistory(older, currentItems),
+              },
+              ...(state.selectedSession?.sessionId === session.sessionId ? {
+                historyHasMore: nextHasMore,
+                oldestLoadedSeq: nextHasMore ? validOlderSeq : undefined,
+                historyLoadingOlder: false,
+              } : {}),
+            }
+          })
         } catch (error) {
           if (!current()) return
           set(state => state.selectedSession?.sessionId === session.sessionId
