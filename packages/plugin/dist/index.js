@@ -91801,7 +91801,18 @@ async function handle(command) {
     }
     throw new Error('unknown method ' + method)
   } catch (error) {
-    respond(id, false, undefined, error)
+    if (id !== undefined) {
+      respond(id, false, undefined, error)
+      return
+    }
+    if ((method === 'channelSend' || method === 'createDataChannel' || method === 'channelClose')
+      && typeof payload?.channelId === 'number') {
+      send({
+        event: 'channel-error',
+        channelId: payload.channelId,
+        error: String(error?.message ?? error ?? 'command failed'),
+      })
+    }
   }
 }
 
@@ -114953,6 +114964,9 @@ var HostServerConnection = class {
     rtc.onMessage((data2) => tunnel.channel?.receive(void 0, data2));
     rtc.onClose(() => {
       void this.handleRtcFailed(tunnel, rtc, new Error("WebRTC data channel closed."));
+    });
+    rtc.onError((error62) => {
+      void this.handleRtcFailed(tunnel, rtc, error62);
     });
     void rtc.connect().then(() => {
       this.handleRtcOpened(tunnel, rtc.selectedTransport() ?? "p2p");

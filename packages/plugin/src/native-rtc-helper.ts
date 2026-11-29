@@ -45,7 +45,7 @@ type HelperEvent =
       bufferedAmount: number
     }
   | { event: 'channel-message'; channelId: number; text?: string; base64?: string }
-  | { event: 'channel-error'; channelId: number }
+  | { event: 'channel-error'; channelId: number; error?: string }
 
 interface PendingRequest {
   resolve: (value: unknown) => void
@@ -764,7 +764,18 @@ async function handle(command) {
     }
     throw new Error('unknown method ' + method)
   } catch (error) {
-    respond(id, false, undefined, error)
+    if (id !== undefined) {
+      respond(id, false, undefined, error)
+      return
+    }
+    if ((method === 'channelSend' || method === 'createDataChannel' || method === 'channelClose')
+      && typeof payload?.channelId === 'number') {
+      send({
+        event: 'channel-error',
+        channelId: payload.channelId,
+        error: String(error?.message ?? error ?? 'command failed'),
+      })
+    }
   }
 }
 

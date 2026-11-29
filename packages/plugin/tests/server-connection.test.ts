@@ -2503,3 +2503,155 @@ it('does not send connection.lease.request on a reconnecting Host socket before 
     await server.stop()
   }
 })
+
+it('disconnects an authenticated peer when initial WebRTC DataChannel send fails asynchronously in native helper', async () => {
+  const hostKeys = generateKeyPair(new Uint8Array(32).fill(87))
+  const clientKeys = generateKeyPair(new Uint8Array(32).fill(88))
+  const identity: HostIdentity = {
+    schemaVersion: 1,
+    deviceId: 'host-rtc-send-fail',
+    name: 'Host',
+    fingerprint: 'HOST',
+    ...hostKeys,
+  }
+  const peer: TrustedPeer = {
+    deviceId: 'client-rtc-send-fail',
+    name: 'Phone',
+    platform: 'android',
+    publicKey: clientKeys.publicKey,
+    fingerprint: 'CLIENT',
+    trustedAt: 1,
+    membershipId: 'membership-rtc-send-fail',
+  }
+  const control = new FakeWebSocket()
+  let accepted: AuthenticatedPeerChannel | undefined
+  const connections = {
+    accept: vi.fn(async (channel: AuthenticatedPeerChannel) => { accepted = channel }),
+    closeConnection: vi.fn(async () => true),
+    close: vi.fn(async () => undefined),
+  } as unknown as ConnectionController
+  let remoteChannel: {
+    label: string
+    ordered: boolean
+    readyState: 'connecting' | 'open' | 'closing' | 'closed'
+    bufferedAmount: number
+    binaryType: string
+    onopen: (() => void) | null
+    onmessage: ((event: { data: ArrayBuffer | string }) => void) | null
+    onclose: (() => void) | null
+    onerror: (() => void) | null
+    onbufferedamountlow: (() => void) | null
+    send: (data: ArrayBuffer | string) => void
+    close: () => void
+  } | undefined
+  const pc = {
+    connectionState: 'connected',
+    iceConnectionState: 'connected',
+    iceGatheringState: 'complete',
+    signalingState: 'stable',
+    onicecandidate: null,
+    ondatachannel: null as ((event: { channel: NonNullable<typeof remoteChannel> }) => void) | null,
+    onconnectionstatechange: null,
+    oniceconnectionstatechange: null,
+    onicegatheringstatechange: null,
+    async setRemoteDescription() {
+      remoteChannel = {
+        label: 'dsh',
+        ordered: true,
+        readyState: 'open',
+        bufferedAmount: 0,
+        binaryType: 'arraybuffer',
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        onerror: null,
+        onbufferedamountlow: null,
+        send() {
+          queueMicrotask(() => {
+            remoteChannel?.onerror?.()
+          })
+        },
+        close: vi.fn(),
+      }
+      this.ondatachannel?.({ channel: remoteChannel })
+      remoteChannel.onopen?.()
+    },
+    async createAnswer() { return { type: 'answer' as const, sdp: 'v=0\r\nanswer' } },
+    async setLocalDescription() {},
+    async addIceCandidate() {},
+    async getStats() { return [] },
+    close: vi.fn(),
+  }
+  const server = new HostServerConnection(
+    { ...config(), forceRelay: false },
+    identity,
+    { trustedPeer: () => peer } as unknown as IdentityStore,
+    {
+      baseUrl: 'https://dsh.r2049.cn',
+      authenticate: vi.fn(async () => ({ accessToken: 'access-token-value' })),
+      deviceFor: vi.fn(async () => ({
+        deviceId: peer.deviceId, name: peer.name, role: 'client', platform: peer.platform,
+        identityKey: peer.publicKey, membershipId: peer.membershipId!,
+      })),
+      turnCredentials: vi.fn(async () => []),
+    } as unknown as HostServerApi,
+    connections,
+    logger(),
+    () => control,
+    async () => ({ create: () => pc }) as unknown as RtcPeerConnectionFactory,
+  )
+  const clientNoise = new NoiseIkSession({
+    role: 'initiator',
+    localPrivateKey: clientKeys.privateKey,
+    localPublicKey: clientKeys.publicKey,
+    remotePublicKey: hostKeys.publicKey,
+    prologue: createNoisePrologue('conn-rtc-send-fail', identity.deviceId, peer.deviceId),
+  })
+  try {
+    server.start()
+    await flush()
+    control.open()
+    control.receive(createControlFrame('hello.ack', {
+      ...helloAck('control-rtc-send-fail'),
+      capabilities: ['transport.p2p', 'transport.relay'],
+    }))
+    control.receive(createControlFrame('connect.incoming', {
+      connectionId: 'conn-rtc-send-fail',
+      clientDeviceId: peer.deviceId,
+      clientIdentityKey: peer.publicKey,
+      authorization: 'account',
+      preferredTransports: ['p2p', 'relay'],
+    }))
+    await flush()
+    control.receive(createControlFrame('signal.offer', {
+      connectionId: 'conn-rtc-send-fail',
+      targetDeviceId: identity.deviceId,
+      sdp: 'v=0\r\noffer',
+    }))
+    await flush()
+    await vi.waitFor(() => expect(remoteChannel).toBeDefined())
+
+    control.receive(createControlFrame('transport.selected', {
+      connectionId: 'conn-rtc-send-fail',
+      targetDeviceId: identity.deviceId,
+      transport: 'p2p',
+    }))
+    await flush()
+    control.receive(createControlFrame('secure.handshake', {
+      connectionId: 'conn-rtc-send-fail',
+      targetDeviceId: identity.deviceId,
+      step: 1,
+      data: toBase64Url(clientNoise.writeHandshake()),
+    }))
+    await vi.waitFor(() => expect(accepted).toBeDefined())
+    const reply = control.sent.map(raw => JSON.parse(raw)).find(frame => frame.type === 'secure.handshake')
+    clientNoise.readHandshake(fromBase64UrlForTest(reply.payload.data))
+
+    await accepted!.send(createRpcRequest('harness.transport.describe', {}))
+    await vi.waitFor(() => expect(connections.closeConnection).toHaveBeenCalledWith('conn-rtc-send-fail', 'CONNECTION_FAILED'))
+    expect(pc.close).toHaveBeenCalled()
+  } finally {
+    clientNoise.destroy()
+    await server.stop()
+  }
+})
