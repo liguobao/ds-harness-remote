@@ -64451,7 +64451,7 @@ var UPGRADE_SEQUENCE_HEADER_BYTES = 12;
 var MAX_REORDER_BUFFERED_FRAMES = 256;
 var MAX_REORDER_BUFFERED_BYTES = 4 * 1024 * 1024;
 var DEFAULT_REORDER_GAP_TIMEOUT_MS = 5e3;
-var DEFAULT_PREVIOUS_LEG_DRAIN_MS = 3e3;
+var DEFAULT_PREVIOUS_LEG_DRAIN_MS = 12e3;
 var UPGRADE_SEQ_MAGIC = [68, 83, 72, 85];
 var transportUpgradeCandidateSchema = external_exports.object({
   candidate: external_exports.string().max(4096).optional(),
@@ -79439,13 +79439,29 @@ var AdaptiveTransport = class extends BaseTransport {
     this.lease.start();
   }
   /**
+   * Register the upgraded-leg liveness predicate while the Relay data socket
+   * is draining after switchover, so Host-initiated `relay.detach` or socket
+   * close retires only `dataSocket` while still failing closed if the upgraded
+   * leg itself becomes inactive.
+   */
+  markRelayDataSocketDraining(isUpgradedLegActive) {
+    if (isUpgradedLegActive !== void 0) {
+      this.isUpgradedLegActive = isUpgradedLegActive;
+    }
+  }
+  /**
    * Retire the independent Relay data socket once an in-band upgrade has moved
    * traffic onto WebRTC, so an idle close on the old Relay leg cannot tear down
    * the healthy upgraded connection.
    */
   retireRelayDataSocket(isUpgradedLegActive) {
-    this.isUpgradedLegActive = isUpgradedLegActive;
+    if (isUpgradedLegActive !== void 0) {
+      this.isUpgradedLegActive = isUpgradedLegActive;
+    }
     this.retireDataSocket(this.dataSocket);
+  }
+  isRelayPrimaryDataPlane() {
+    return this.dataMode === "relay" && this.isUpgradedLegActive?.() !== true;
   }
   controlLost(error62, diagnostic) {
     const dataPlaneAlive = this.dataMode === "webrtc" ? this.rtc?.getStats().connected === true : this.dataReady && this.dataSocket?.readyState === WebSocket.OPEN || this.isUpgradedLegActive?.() === true;
@@ -79620,15 +79636,23 @@ var AdaptiveTransport = class extends BaseTransport {
             return;
           }
           void this.handleDataSocketFrame(socket, data2.type, data2.payload).catch((error62) => {
-            if (this.dataSocket === socket && this.dataMode === "relay") {
-              this.failConnection(error62 instanceof Error ? error62 : new Error("Invalid Relay data frame"));
+            if (this.dataSocket === socket) {
+              if (this.isRelayPrimaryDataPlane()) {
+                this.failConnection(error62 instanceof Error ? error62 : new Error("Invalid Relay data frame"));
+              } else {
+                this.retireDataSocket(socket);
+              }
             }
           });
         } catch (error62) {
           clearTimer();
           reject(error62 instanceof Error ? error62 : new Error("Invalid Relay data frame"));
-          if (this.dataSocket === socket && this.dataMode === "relay") {
-            this.failConnection(error62 instanceof Error ? error62 : new Error("Invalid Relay data frame"));
+          if (this.dataSocket === socket) {
+            if (this.isRelayPrimaryDataPlane()) {
+              this.failConnection(error62 instanceof Error ? error62 : new Error("Invalid Relay data frame"));
+            } else {
+              this.retireDataSocket(socket);
+            }
           }
         }
       };
@@ -79645,7 +79669,7 @@ var AdaptiveTransport = class extends BaseTransport {
         if (!this.dataReady) {
           this.dataSocket = void 0;
           reject(new Error("Relay data socket closed before attach"));
-        } else if (this.dataMode === "relay") {
+        } else if (this.isRelayPrimaryDataPlane()) {
           this.failConnection(new Error("Relay data socket closed"));
         } else {
           this.retireDataSocket(socket);
@@ -79677,7 +79701,7 @@ var AdaptiveTransport = class extends BaseTransport {
     if (this.dataSocket !== socket)
       return;
     if (type === "relay.detach") {
-      if (this.dataMode === "relay")
+      if (this.isRelayPrimaryDataPlane())
         this.failConnection(new Error("Relay peer detached"));
       else
         this.retireDataSocket(socket);

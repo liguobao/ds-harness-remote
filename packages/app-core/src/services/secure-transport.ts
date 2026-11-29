@@ -148,17 +148,22 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
       this.activeOutbound = leg
       const endCounter = this.outboundCounter
       if (options.closePrevious && prev !== undefined && prev !== leg) {
-        const dispose = prev === this.inner
-          ? this.inner.retireRelayDataSocket !== undefined
-            ? () => {
-                this.inner.retireRelayDataSocket?.(
-                  () => !this.closed && this.activeOutbound !== undefined && this.activeOutbound !== this.inner && this.activeOutbound.getStats().connected,
-                )
-              }
-            : undefined
-          : isSequencedOutboundTransport(prev)
-            ? () => { void this.detachLeg(prev) }
-            : undefined
+        let dispose: (() => void) | undefined
+        if (prev === this.inner) {
+          const isUpgradedActive = () =>
+            !this.closed
+            && this.activeOutbound !== undefined
+            && this.activeOutbound !== this.inner
+            && this.activeOutbound.getStats().connected
+          this.inner.markRelayDataSocketDraining?.(isUpgradedActive)
+          if (this.inner.retireRelayDataSocket !== undefined) {
+            dispose = () => {
+              this.inner.retireRelayDataSocket?.(isUpgradedActive)
+            }
+          }
+        } else if (isSequencedOutboundTransport(prev)) {
+          dispose = () => { void this.detachLeg(prev) }
+        }
         if (dispose !== undefined) {
           const existing = this.drainingLegs.get(prev)
           if (existing !== undefined) clearTimeout(existing.timer)

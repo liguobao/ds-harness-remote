@@ -476,4 +476,81 @@ describe('In-band Transport Upgrade & Reorder / Drain Boundaries', () => {
 
     await host.closeAll()
   })
+
+  it('keeps draining old Relay leg open across the 5s reorder window so slow in-flight Relay frames are not dropped at 3s', async () => {
+    vi.useFakeTimers()
+    try {
+      const hostKeys = generateKeyPair()
+      const clientKeys = generateKeyPair()
+      const connectionId = 'conn-relay-drain-window'
+      const prologue = createNoisePrologue(connectionId, 'host-1', 'client-1')
+      const clientNoise = new NoiseIkSession({
+        role: 'initiator',
+        localPrivateKey: clientKeys.privateKey,
+        localPublicKey: clientKeys.publicKey,
+        remotePublicKey: hostKeys.publicKey,
+        prologue,
+      })
+      const hostNoise = new NoiseIkSession({
+        role: 'responder',
+        localPrivateKey: hostKeys.privateKey,
+        localPublicKey: hostKeys.publicKey,
+        remotePublicKey: clientKeys.publicKey,
+        prologue,
+      })
+      hostNoise.readHandshake(clientNoise.writeHandshake())
+      clientNoise.readHandshake(hostNoise.writeHandshake())
+
+      const hostReceived: RemoteMessage[] = []
+      let channelClosed = false
+      let oldRelayDisposed = false
+      const oldRelaySocket = {}
+      const serverChannel = new ServerNoiseChannel(
+        {
+          connectionId,
+          membershipId: 'mem-1',
+          peer: { deviceId: 'client-1', name: 'Client', platform: 'android', publicKey: clientKeys.publicKey, membershipId: 'mem-1', trustedAt: '2026-01-01T00:00:00Z' },
+          preferredTransports: ['lan', 'p2p', 'relay'],
+          noise: hostNoise,
+          transport: 'relay',
+        } as never,
+        async () => undefined,
+        async () => { channelClosed = true },
+        'Relay',
+      )
+      serverChannel.onMessage(msg => hostReceived.push(msg))
+
+      const encodeClientMsg = (id: string) => {
+        const req = createRpcRequest('harness.transport.describe', {})
+        req.id = id
+        return clientNoise.encrypt(new TextEncoder().encode(JSON.stringify(req)))
+      }
+      const c0 = encodeClientMsg('slow-relay-0')
+      const c1 = encodeClientMsg('fast-webrtc-1')
+
+      await serverChannel.upgradeTransport('LAN', async () => undefined, oldRelaySocket, 'att-1', () => {
+        oldRelayDisposed = true
+      })
+
+      // Fast WebRTC frame c1 overtakes slow Relay frame c0 at +100ms, arming the 5s reorder window.
+      vi.advanceTimersByTime(100)
+      serverChannel.receive(1, c1)
+      expect(hostReceived).toHaveLength(0)
+
+      // At +4,500ms (past the old 3s drain timer, still within the 5s reorder window),
+      // the old Relay leg must STILL be alive so trailing c0 is not dropped.
+      vi.advanceTimersByTime(4_400)
+      expect(oldRelayDisposed).toBe(false)
+      expect(channelClosed).toBe(false)
+
+      serverChannel.receive(0, c0)
+      expect(hostReceived.map(m => m.id)).toEqual(['slow-relay-0', 'fast-webrtc-1'])
+      expect(channelClosed).toBe(false)
+
+      serverChannel.confirmPreviousLegDrain('att-1', 2)
+      expect(oldRelayDisposed).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
