@@ -17,6 +17,10 @@ Harness 0.2.3-alpha.3 的 Web 和 Desktop 使用 React 19，Remote 复用 Harnes
 
 TUI profile 只启用一个 Remote Host entry，授权使用 `ds-harness-remote` CLI。完整安装方式见[组合包说明](../packages/tui/README.md)。
 
+## 运行时版本识别
+
+Host 从已安装的 `@deepseek-ai/dsh` 元包读取 Harness 版本。bundle 或 patch 形态的发行版会把 `@deepseek-ai/dsh-*` 各包锁在同一版本却不带这个元包，此时 Host 改用同版本的 `dsh-app-boot` 清单——DSH 自身的 `getDshRuntimeVersion()` 读的也是它。两个清单都无法从 Host 进程到达时，用 `DSH_REMOTE_HARNESS_VERSION` 指定已安装的 DSH 版本。版本读不到不只是告警：Host 会声明旧版 Session v1 协议，新客户端以 `HARNESS_VERSION_INCOMPATIBLE` 拒连。
+
 ## Harness carrier 与附件
 
 Host、随包 Remote Client 和 Android 只使用官方 Typert carrier。缺少 capability discovery 或仅提供早期 ApiProxy 的 Host 会被拒绝；不恢复 `sessions.*`、`session.send`、`permissions.respond` 或 `sync.from` 自定义业务协议。

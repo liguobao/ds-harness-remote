@@ -17,6 +17,10 @@ If the upload status probe returns HTTP 404 or 405 before a remote mode is repor
 
 Enable only one Remote Host entry per TUI profile. Use the `ds-harness-remote` CLI for authorization. See the [bundle instructions](../packages/tui/README.md).
 
+## Runtime version discovery
+
+The Host reads the Harness version from the installed `@deepseek-ai/dsh` meta package. Bundle or patch distributions pin the `@deepseek-ai/dsh-*` packages to one version without shipping that meta package; there the Host resolves the same version from the sibling `dsh-app-boot` manifest, which DSH's own `getDshRuntimeVersion()` also reads. When neither manifest is reachable from the Host process, set `DSH_REMOTE_HARNESS_VERSION` to the installed DSH version. An unresolved version is not cosmetic: the Host advertises the legacy Session v1 wire, and clients refuse that Host with `HARNESS_VERSION_INCOMPATIBLE`.
+
 ## Harness carrier and attachments
 
 The Host, bundled Remote Client and Android use the official Typert carrier. Hosts without capability discovery or with only the early ApiProxy carrier are rejected. The retired custom `sessions.*`, `session.send`, `permissions.respond` and `sync.from` RPCs are not restored.

@@ -694,7 +694,12 @@ export class HostPluginRuntime {
 
   private async readHarnessVersion(): Promise<string | undefined> {
     const version = await readHarnessDistributionVersion()
-    if (version === undefined) this.logger.warn('Harness version is unavailable')
+    if (version === undefined) {
+      this.logger.warn(
+        'Harness version is unavailable; the Host will advertise the legacy Session v1 wire and current clients will refuse it. '
+        + 'Set DSH_REMOTE_HARNESS_VERSION to the installed DSH version for installs without a discoverable runtime manifest.',
+      )
+    }
     return version
   }
 
