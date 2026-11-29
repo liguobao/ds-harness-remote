@@ -4,6 +4,7 @@ import { generateKeyPair, NoiseIkSession, createNoisePrologue } from '@dsh-remot
 import { ClientLiveTransportUpgrader, RemoteClientCore } from '@dsh-remote/client-core'
 import {
   SecureMessageCodec,
+  SequencedCiphertextReorderBuffer,
   createRpcResponse,
   decodeMessage,
   encodeMessage,
@@ -340,5 +341,230 @@ describe('Android SecureTransport live upgrade & cross-leg reorder', () => {
     expect(capturedUpgradedAlive?.()).toBe(false)
 
     await secure.close()
+  })
+
+  it('does not pc.close() the old P2P leg before Host receives a concurrent post-activate Client->Host RPC over slow P2P', async () => {
+    const { clientKeys, hostKeys, hostNoise, inner } = createPairedHandshake()
+    const hostIncoming = new SecureMessageCodec()
+    const hostOutgoing = new SecureMessageCodec()
+    let tier: 'P2P' | 'LAN' = 'P2P'
+    const clientDcs: RtcDataChannel[] = []
+    const clientPcClosed = [false, false]
+    const pendingP2pDeliveries = new Set<ReturnType<typeof setTimeout>>()
+    let hostFailedCode: string | undefined
+    let hostReceivedConcurrentRpcBeforeP2pClose: boolean | undefined
+    let concurrentRpcPromise: Promise<unknown> | undefined
+    let p2pClosedAt: number | undefined
+    let hostGotConcurrentAt: number | undefined
+
+    const hostReorder = new SequencedCiphertextReorderBuffer({
+      gapTimeoutMs: 250,
+      onGapTimeout: () => {
+        hostFailedCode = 'SECURE_CHANNEL_FAILED'
+      },
+    })
+
+    const hostRtcChunkOut = [new RtcChunkCodec(), new RtcChunkCodec()]
+    const hostRtcChunkIn = [new RtcChunkCodec(), new RtcChunkCodec()]
+    const sendFromHostOnDc = (dcIndex: number, msg: RemoteMessage, delayMs = 0) => {
+      const encoded = encodeMessage(msg)
+      for (const pt of hostOutgoing.encode(encoded)) {
+        const cipher = hostNoise.encrypt(pt)
+        const ctr = Number(hostNoise.sendingCounter() - 1n)
+        const framed = wrapUpgradedTransportFrame(ctr, cipher)
+        for (const rtch of hostRtcChunkOut[dcIndex]!.encode(framed)) {
+          const buf = rtch.buffer.slice(rtch.byteOffset, rtch.byteOffset + rtch.byteLength) as ArrayBuffer
+          const deliver = () => clientDcs[dcIndex]?.onmessage?.({ data: buf })
+          if (delayMs > 0) setTimeout(deliver, delayMs)
+          else deliver()
+        }
+      }
+    }
+
+    let relaySeqCb: ((ctr: number | undefined, d: Uint8Array) => void) | undefined
+    inner.onSequencedMessage = cb => { relaySeqCb = cb; return () => { relaySeqCb = undefined } }
+    const sendFromHostOnRelay = (msg: RemoteMessage) => {
+      for (const pt of hostOutgoing.encode(encodeMessage(msg))) {
+        const cipher = hostNoise.encrypt(pt)
+        const ctr = Number(hostNoise.sendingCounter() - 1n)
+        relaySeqCb?.(ctr, cipher)
+      }
+    }
+
+    inner.send = async cipher => {
+      const pt = hostIncoming.decode(hostNoise.decrypt(cipher))
+      if (!pt) return
+      const req = decodeMessage(pt) as RemoteMessage<{ method: string; params: Record<string, unknown> }>
+      if (req.payload.method === 'remote.transport.upgrade.offer') {
+        sendFromHostOnRelay(createRpcResponse(req.id, { attemptId: req.payload.params.attemptId, sdp: 'v=0\r\nans' }))
+      } else if (req.payload.method === 'remote.transport.upgrade.activate') {
+        sendFromHostOnDc(0, createRpcResponse(req.id, { activated: true, mode: 'P2P', previousLegEndCounter: Number(hostNoise.sendingCounter()) }))
+      }
+    }
+
+    const deliverToHostInOrder = (counter: number, ciphertext: Uint8Array, sourceDcIndex: number) => {
+      const expected = Number(hostNoise.receivingCounter())
+      if (counter < expected) return
+      if (counter > expected) {
+        hostReorder.push(counter, expected, ciphertext)
+        return
+      }
+      const processDecrypted = (cipher: Uint8Array) => {
+        const pt = hostIncoming.decode(hostNoise.decrypt(cipher))
+        hostReorder.onExpectedAdvanced(Number(hostNoise.receivingCounter()))
+        if (!pt) return
+        const req = decodeMessage(pt) as RemoteMessage<{ method: string; params: Record<string, unknown> }>
+        if (req.payload.method === 'remote.transport.upgrade.offer') {
+          sendFromHostOnDc(sourceDcIndex, createRpcResponse(req.id, { attemptId: req.payload.params.attemptId, sdp: 'v=0\r\nans2' }))
+        } else if (req.payload.method === 'remote.transport.upgrade.activate') {
+          // Fast LAN activate response overtakes delayed P2P frames.
+          sendFromHostOnDc(1, createRpcResponse(req.id, {
+            activated: true,
+            mode: 'LAN',
+            previousLegEndCounter: Number(hostNoise.sendingCounter()),
+          }), 5)
+        } else if (req.payload.method === 'remote.transport.upgrade.drain') {
+          const received = Number(hostNoise.receivingCounter())
+          const watermark = req.payload.params.previousLegEndCounter as number
+          const drained = received >= watermark
+          sendFromHostOnDc(sourceDcIndex, createRpcResponse(req.id, drained ? { ok: true, drained: true } : { ok: true }))
+        } else {
+          if ((req.payload.params as { concurrent?: boolean })?.concurrent) {
+            hostGotConcurrentAt = Date.now()
+            hostReceivedConcurrentRpcBeforeP2pClose = !clientPcClosed[0]
+          }
+          sendFromHostOnDc(clientDcs[1] ? 1 : sourceDcIndex, createRpcResponse(req.id, { ok: true, echo: req.payload.params }))
+        }
+      }
+      processDecrypted(ciphertext)
+      while (true) {
+        const buffered = hostReorder.takeNext(Number(hostNoise.receivingCounter()))
+        if (!buffered) break
+        processDecrypted(buffered)
+      }
+    }
+
+    let core!: RemoteClientCore
+    let hop2OfferDelivered = false
+    let hop2ActivateIntercepted = false
+    const factory: RtcPeerConnectionFactory = {
+      create() {
+        const idx = clientDcs.length
+        const dc: RtcDataChannel = {
+          label: 'dsh', ordered: true, readyState: 'connecting', bufferedAmount: 0, binaryType: 'arraybuffer',
+          onopen: null, onmessage: null, onclose: null, onerror: null, onbufferedamountlow: null,
+          send: raw => {
+            if (dc.readyState !== 'open' || clientPcClosed[idx]) throw new Error('DC already closed')
+            const assembled = hostRtcChunkIn[idx]!.decode(new Uint8Array(raw as ArrayBuffer))
+            if (!assembled) return
+            const { counter, ciphertext } = unwrapUpgradedTransportFrame(assembled)
+            if (idx === 0 && tier === 'LAN') {
+              if (!hop2OfferDelivered) {
+                hop2OfferDelivered = true
+                deliverToHostInOrder(counter, ciphertext, 0)
+                return
+              }
+              // On old P2P leg during P2P->LAN switchover:
+              // `activate` reaches Host fast (5ms), then Client fires a concurrent RPC on P2P
+              // whose SCTP delivery is delayed (60ms) so fast LAN `activate` reply arrives first.
+              if (!hop2ActivateIntercepted) {
+                hop2ActivateIntercepted = true
+                const t = setTimeout(() => {
+                  pendingP2pDeliveries.delete(t)
+                  if (!clientPcClosed[0]) deliverToHostInOrder(counter, ciphertext, 0)
+                }, 5)
+                pendingP2pDeliveries.add(t)
+                queueMicrotask(() => {
+                  concurrentRpcPromise = core.rpc('harness.transport.describe', { concurrent: true })
+                })
+                return
+              }
+              const t = setTimeout(() => {
+                pendingP2pDeliveries.delete(t)
+                if (!clientPcClosed[0]) deliverToHostInOrder(counter, ciphertext, 0)
+              }, 60)
+              pendingP2pDeliveries.add(t)
+              return
+            }
+            deliverToHostInOrder(counter, ciphertext, idx)
+          },
+          close: () => {
+            if (dc.readyState !== 'closed') {
+              dc.readyState = 'closed'
+              dc.onclose?.()
+            }
+          },
+        }
+        clientDcs.push(dc)
+        const pc: RtcPeerConnection = {
+          connectionState: 'new', iceConnectionState: 'new', iceGatheringState: 'new', signalingState: 'stable',
+          onicecandidate: null, ondatachannel: null, onconnectionstatechange: null, oniceconnectionstatechange: null, onicegatheringstatechange: null,
+          createDataChannel: () => dc,
+          createOffer: async () => ({ type: 'offer', sdp: 'v=0\r\noffer' }),
+          createAnswer: async () => ({ type: 'answer', sdp: 'v=0\r\nanswer' }),
+          setLocalDescription: async () => undefined,
+          setRemoteDescription: async () => {
+            queueMicrotask(() => {
+              pc.connectionState = 'connected'
+              pc.iceConnectionState = 'connected'
+              dc.readyState = 'open'
+              dc.onopen?.()
+            })
+          },
+          addIceCandidate: async () => undefined,
+          getStats: async () => makeStats(tier),
+          close: () => {
+            clientPcClosed[idx] = true
+            if (idx === 0) {
+              p2pClosedAt = Date.now()
+              // pc.close() aborts SCTP: any undelivered in-flight P2P frames are dropped!
+              for (const t of pendingP2pDeliveries) clearTimeout(t)
+              pendingP2pDeliveries.clear()
+            }
+            dc.close()
+          },
+        }
+        return pc
+      },
+    }
+
+    let closed = false
+    const secure = new SecureTransport(
+      inner,
+      { deviceId: 'client-1', name: 'Phone', platform: 'android', publicKey: clientKeys.publicKey, privateKey: clientKeys.privateKey },
+      { deviceId: 'host-1', name: 'Mac', platform: 'darwin', identityKey: hostKeys.publicKey, membershipId: 'm1', online: true, trusted: true },
+    )
+    core = new RemoteClientCore(secure)
+    core.onClose(() => { closed = true })
+    await core.connect()
+
+    const upgrader = new ClientLiveTransportUpgrader({
+      connectionId: 'conn-android-upg',
+      rpc: core,
+      channel: secure,
+      rtcFactory: factory,
+    })
+
+    expect(await upgrader.promote()).toBe(true)
+    expect(secure.getStats().mode).toBe('P2P')
+
+    tier = 'LAN'
+    const upgraded = await upgrader.promote({ preferLan: true })
+    await new Promise(resolve => setTimeout(resolve, 320))
+
+    expect(upgraded).toBe(true)
+    expect(hostFailedCode).toBeUndefined()
+    expect(closed).toBe(false)
+    expect(hostReceivedConcurrentRpcBeforeP2pClose).toBe(true)
+    expect(p2pClosedAt).toBeDefined()
+    expect(hostGotConcurrentAt).toBeDefined()
+    expect(p2pClosedAt!).toBeGreaterThanOrEqual(hostGotConcurrentAt!)
+    await expect(concurrentRpcPromise).resolves.toEqual({ ok: true, echo: { concurrent: true } })
+    expect(clientPcClosed[0]).toBe(true)
+    expect(secure.getStats().mode).toBe('LAN')
+
+    hostReorder.clear()
+    await upgrader.close()
+    await core.close()
   })
 })
