@@ -45,6 +45,7 @@ export interface ClientLiveTransportUpgraderOptions {
   fetchIceServers?: (connectionId: string) => Promise<RtcIceServer[]>
   iceServersTimeoutMs?: number
   negotiateTimeoutMs?: number
+  activateTimeoutMs?: number
   onUpgraded?: (mode: RtcPathMode, transport: UpgradedRtcDataChannelTransport) => void
   onDiagnostic?: (event: RtcDiagnosticEvent) => void
   onTelemetry?: (telemetry: LiveTransportUpgradeTelemetry) => void
@@ -58,6 +59,11 @@ interface UpgradeOfferResponse {
 interface UpgradeActivateResponse {
   activated?: unknown
   mode?: unknown
+  previousLegEndCounter?: unknown
+}
+
+interface UpgradeDrainResponse {
+  ok?: unknown
   previousLegEndCounter?: unknown
 }
 
@@ -152,14 +158,18 @@ export class ClientLiveTransportUpgrader {
     this.remoteDescReady = false
 
     const emitTelemetry = (outcome: LiveTransportUpgradeTelemetry['outcome'], extra: Partial<LiveTransportUpgradeTelemetry> = {}) => {
-      this.options.onTelemetry?.({
-        attemptId,
-        from: fromMode,
-        outcome,
-        durationMs: Math.max(0, Date.now() - startedAt),
-        relayBytesAtOutcome: this.options.channel.relayTrafficBytes?.(),
-        ...extra,
-      })
+      try {
+        this.options.onTelemetry?.({
+          attemptId,
+          from: fromMode,
+          outcome,
+          durationMs: Math.max(0, Date.now() - startedAt),
+          relayBytesAtOutcome: this.options.channel.relayTrafficBytes?.(),
+          ...extra,
+        })
+      } catch {
+        // Telemetry handler failures must not affect transport state.
+      }
     }
 
     let iceServers: RtcIceServer[] = []
@@ -206,6 +216,8 @@ export class ClientLiveTransportUpgrader {
     })
     this.activeRtc = rtc
 
+    let attachedLeg: UpgradedRtcDataChannelTransport | undefined
+    let committed = false
     try {
       const openPromise = rtc.connect()
       // Prevent unhandled rejection if offer RPC fails before awaiting openPromise.
@@ -255,8 +267,9 @@ export class ClientLiveTransportUpgrader {
       const provisionalMode: RtcPathMode = detectedMode ?? 'P2P'
       const upgraded = new UpgradedRtcDataChannelTransport(rtc, provisionalMode, wireFromTransportTier(provisionalMode))
 
-      // Attach inbound leg BEFORE telling the Host to switch its outbound leg.
+      // Attach inbound leg BEFORE telling the Host to activate.
       this.options.channel.attachIncomingLeg(upgraded)
+      attachedLeg = upgraded
       const activation = await this.options.rpc.rpc<UpgradeActivateResponse>(
         'remote.transport.upgrade.activate',
         {
@@ -264,10 +277,11 @@ export class ClientLiveTransportUpgrader {
           ...(candidateWire !== undefined ? { transport: candidateWire } : {}),
         },
         undefined,
-        6_000,
+        this.options.activateTimeoutMs ?? 8_000,
       )
 
       if (activation?.activated !== true) {
+        attachedLeg = undefined
         await this.options.channel.detachLeg(upgraded)
         emitTelemetry('rejected')
         return false
@@ -282,24 +296,49 @@ export class ClientLiveTransportUpgrader {
       // Atomically retire the previous outbound leg FIRST so no further frames
       // can be written to it and its close callback cannot fail the channel.
       const finalOldLegCounter = await this.options.channel.switchOutboundLeg(upgraded, { closePrevious: true })
+      if (this.closed) {
+        attachedLeg = undefined
+        emitTelemetry('aborted')
+        return false
+      }
+      // Irreversible switchover point: activeOutbound is now `upgraded`. Never
+      // abort, detach, or close `upgraded` in the pre-switch catch handler below.
+      committed = true
+      attachedLeg = undefined
+      this.currentLeg = upgraded
       if (typeof activation.previousLegEndCounter === 'number') {
         this.options.channel.markPreviousLegEndCounter?.(activation.previousLegEndCounter)
       }
-      this.currentLeg = upgraded
-      // Now notify the Host of the true final frame count sent on the retired leg
-      // over the newly active DataChannel so the Host can drain and close it safely.
-      void this.options.rpc.rpc(
+      // Notify the Host of the true final frame count sent on the retired leg
+      // over the newly active DataChannel; two-phase Hosts commit `adoptRtc` and
+      // return their own `previousLegEndCounter` here.
+      void this.options.rpc.rpc<UpgradeDrainResponse>(
         'remote.transport.upgrade.drain',
         { attemptId, previousLegEndCounter: finalOldLegCounter },
         undefined,
         5_000,
-      ).catch(() => undefined)
-      this.options.onUpgraded?.(authoritativeMode, upgraded)
+      ).then(drainResp => {
+        if (!this.closed && typeof drainResp?.previousLegEndCounter === 'number') {
+          this.options.channel.markPreviousLegEndCounter?.(drainResp.previousLegEndCounter)
+        }
+      }).catch(() => undefined)
+      try {
+        this.options.onUpgraded?.(authoritativeMode, upgraded)
+      } catch {
+        // Caller callback errors must not roll back a committed outbound switchover.
+      }
       emitTelemetry('activated', { to: authoritativeMode })
       return true
     } catch (error) {
+      if (committed) return true
+      const detached = attachedLeg
+      attachedLeg = undefined
       void this.options.rpc.rpc('remote.transport.upgrade.abort', { attemptId }, undefined, 3_000).catch(() => undefined)
-      await rtc.close().catch(() => undefined)
+      if (detached !== undefined) {
+        await this.options.channel.detachLeg(detached).catch(() => undefined)
+      } else {
+        await rtc.close().catch(() => undefined)
+      }
       emitTelemetry(this.closed ? 'aborted' : 'failed', { reason: error instanceof Error ? error.name : 'Error' })
       return false
     } finally {

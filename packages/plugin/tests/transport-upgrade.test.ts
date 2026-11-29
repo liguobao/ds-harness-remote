@@ -221,6 +221,9 @@ describe('In-band Transport Upgrade & Reorder / Drain Boundaries', () => {
     const res = await host.activate({ attemptId: 'a1', transport: 'lan', previousLegEndCounter: 0 })
     expect(res.activated).toBe(true)
     expect(res.mode).toBe('TURN')
+    // Two-phase commit: Host stays on Relay until Client confirms switchover via drain.
+    expect(mode).toBe('Relay')
+    await host.drain({ attemptId: 'a1', previousLegEndCounter: 0 })
     expect(mode).toBe('TURN')
 
     // Unverified stats on Host -> rejected cleanly without elevating tier
@@ -634,6 +637,7 @@ describe('In-band Transport Upgrade & Reorder / Drain Boundaries', () => {
           },
         }
 
+        let nextRelayArrivalAt = 0
         const clientTransport = {
           connect: async () => undefined,
           send: async (bytes: Uint8Array) => {
@@ -644,11 +648,12 @@ describe('In-band Transport Upgrade & Reorder / Drain Boundaries', () => {
                 await clientActiveLeg.sendSequenced(counter, cipher)
               } else {
                 const text = new TextDecoder().decode(bytes)
-                const delayMs = text.includes('remote.transport.upgrade.activate')
+                const now = Date.now()
+                const baseDelay = text.includes('remote.transport.upgrade.activate')
                   ? activateRelayDelayMs
-                  : text.includes('remote.transport.upgrade.abort')
-                    ? activateRelayDelayMs + 50
-                    : 10
+                  : 10
+                nextRelayArrivalAt = Math.max(nextRelayArrivalAt + 15, now + baseDelay)
+                const delayMs = Math.max(10, nextRelayArrivalAt - now)
                 setTimeout(() => {
                   hostChannel.receive(counter, cipher)
                 }, delayMs)
@@ -770,5 +775,140 @@ describe('In-band Transport Upgrade & Reorder / Drain Boundaries', () => {
     await upgrader.close()
     await hostUpgrade.closeAll()
     await clientCore.close()
+  })
+
+  it('rejects disconnected candidate RTC in activate and drain without calling adoptRtc', async () => {
+    let adoptCalls = 0
+    const { clientFactory, hostFactory, pairs } = createPairedRtcFactories(() => 'P2P')
+    const host = new TransportUpgradeHost({
+      connectionId: 'conn-disconnected-guard',
+      peerDeviceId: 'peer-1',
+      currentMode: () => 'Relay',
+      outboundCounter: () => 0,
+      loadRtcFactory: async () => hostFactory,
+      fetchIceServers: async () => [],
+      onReceiveSequencedCiphertext: () => undefined,
+      adoptRtc: async () => { adoptCalls += 1; return 0 },
+      publishEvent: async () => undefined,
+    })
+
+    const pc1 = clientFactory.create({})
+    pc1.createDataChannel('dsh')
+    const ans1 = await host.offer({ attemptId: 'disc-1', sdp: 'v=0\r\noffer1' })
+    await pc1.setRemoteDescription({ type: 'answer', sdp: ans1.sdp })
+    // Wait for RtcDataChannelTransport.resolveSelectedTransport() to finish opening, then mark DC closed.
+    await new Promise(resolve => setTimeout(resolve, 350))
+    pairs[0]!.hostDc!.readyState = 'closed'
+    const act1 = await host.activate({ attemptId: 'disc-1' })
+    expect(act1.activated).toBe(false)
+    expect(adoptCalls).toBe(0)
+
+    // Simulate Host DataChannel disconnecting after activate succeeded, right before drain arrives.
+    const pc2 = clientFactory.create({})
+    pc2.createDataChannel('dsh')
+    const ans2 = await host.offer({ attemptId: 'disc-2', sdp: 'v=0\r\noffer2' })
+    await pc2.setRemoteDescription({ type: 'answer', sdp: ans2.sdp })
+    await Promise.resolve()
+    const act2 = await host.activate({ attemptId: 'disc-2' })
+    expect(act2.activated).toBe(true)
+    pairs[1]!.hostDc!.readyState = 'closed'
+    await expect(host.drain({ attemptId: 'disc-2', previousLegEndCounter: 0 })).rejects.toThrow(/no longer connected|closed/)
+    expect(adoptCalls).toBe(0)
+
+    await host.closeAll()
+  })
+
+  it('defers Host disposal of old WebRTC leg until Client finishes draining when Host sent extra frames between activate and drain', async () => {
+    const hostKeys = generateKeyPair()
+    const clientKeys = generateKeyPair()
+    const connectionId = 'conn-p2p-lan-inflight'
+    const prologue = createNoisePrologue(connectionId, 'host-1', 'client-1')
+    const clientNoise = new NoiseIkSession({
+      role: 'initiator',
+      localPrivateKey: clientKeys.privateKey,
+      localPublicKey: clientKeys.publicKey,
+      remotePublicKey: hostKeys.publicKey,
+      prologue,
+    })
+    const hostNoise = new NoiseIkSession({
+      role: 'responder',
+      localPrivateKey: hostKeys.privateKey,
+      localPublicKey: hostKeys.publicKey,
+      remotePublicKey: clientKeys.publicKey,
+      prologue,
+    })
+    hostNoise.readHandshake(clientNoise.writeHandshake())
+    clientNoise.readHandshake(hostNoise.writeHandshake())
+
+    const { clientFactory, hostFactory } = createPairedRtcFactories(() => 'LAN')
+    let oldP2pClosed = false
+    const oldP2pRtc = { close: vi.fn(async () => { oldP2pClosed = true }) } as never
+    let hostChannel!: ServerNoiseChannel
+    let awaitPeerCloseSeen: boolean | undefined
+
+    const hostUpgrade = new TransportUpgradeHost({
+      connectionId,
+      peerDeviceId: 'client-1',
+      currentMode: () => hostChannel.mode,
+      outboundCounter: () => hostChannel.outboundCounter,
+      loadRtcFactory: async () => hostFactory,
+      fetchIceServers: async () => [],
+      onReceiveSequencedCiphertext: (counter, cipher, src) => hostChannel.receive(counter, cipher, src),
+      adoptRtc: async (rtc, nextMode, attemptId, adoptOptions) => {
+        awaitPeerCloseSeen = adoptOptions?.awaitPeerCloseBeforeDispose
+        return hostChannel.upgradeTransport(
+          nextMode,
+          async (counter, cipher) => { await rtc.send(wrapUpgradedTransportFrame(counter, cipher)) },
+          oldP2pRtc,
+          attemptId,
+          () => { oldP2pClosed = true },
+          adoptOptions?.awaitPeerCloseBeforeDispose,
+        )
+      },
+      confirmPreviousLegDrain: (attemptId, ctr) => hostChannel.confirmPreviousLegDrain(attemptId, ctr),
+      publishEvent: async () => undefined,
+    })
+
+    const sentOnOldP2p: Uint8Array[] = []
+    hostChannel = new ServerNoiseChannel(
+      {
+        connectionId,
+        membershipId: 'mem-1',
+        peer: { deviceId: 'client-1', name: 'Client', platform: 'android', publicKey: clientKeys.publicKey, membershipId: 'mem-1', trustedAt: '2026-01-01T00:00:00Z' },
+        preferredTransports: ['lan', 'p2p', 'relay'],
+        noise: hostNoise,
+        transport: 'p2p',
+      } as never,
+      async cipher => { sentOnOldP2p.push(cipher) },
+      async () => undefined,
+      'P2P',
+    )
+
+    const pc = clientFactory.create({})
+    pc.createDataChannel('dsh')
+    const ans = await hostUpgrade.offer({ attemptId: 'p2p-lan-1', sdp: 'v=0\r\noffer' })
+    await pc.setRemoteDescription({ type: 'answer', sdp: ans.sdp })
+
+    // Simulate activate returning, activateResp sent (ctr 0), plus an extra Host app event sent on old P2P (ctr 1) before drain!
+    const act = await hostUpgrade.activate({ attemptId: 'p2p-lan-1' })
+    expect(act.activated).toBe(true)
+    await hostChannel.send(createRpcResponse('act-id', act))
+    await hostChannel.send(createRpcRequest('harness.transport.describe', { step: 'between-activate-and-drain' }))
+    expect(sentOnOldP2p).toHaveLength(2)
+
+    // Now Client sends drain on LAN: Host must NOT unilaterally close oldP2pRtc because ctr 1 may still be in flight!
+    const drained = await hostUpgrade.drain({ attemptId: 'p2p-lan-1', previousLegEndCounter: 0 })
+    expect(drained.previousLegEndCounter).toBe(2)
+    expect(awaitPeerCloseSeen).toBe(true)
+    expect(oldP2pClosed).toBe(false)
+
+    // Client receives both old P2P frames in order and then releases oldP2pRtc cleanly.
+    const c0 = clientNoise.decrypt(sentOnOldP2p[0]!)
+    const c1 = clientNoise.decrypt(sentOnOldP2p[1]!)
+    expect(decodeMessage(c0).type).toBe('rpc.response')
+    expect(decodeMessage(c1).type).toBe('rpc.request')
+    hostChannel.releaseDrainingLeg(oldP2pRtc)
+
+    await hostUpgrade.closeAll()
   })
 })

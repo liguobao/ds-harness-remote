@@ -112520,11 +112520,15 @@ function shortId2(value) {
 }
 
 // packages/plugin/src/transport-upgrade.ts
+var DEFAULT_ACTIVATE_CONNECT_TIMEOUT_MS = 3e3;
+var DEFAULT_ATTEMPT_TTL_MS = 2e4;
+var DEFAULT_CONFIRM_TTL_MS = 1e4;
 var TransportUpgradeHost = class {
   constructor(options) {
     this.options = options;
   }
   candidate;
+  pendingConfirm;
   closed = false;
   offerEpoch = 0;
   activating = false;
@@ -112536,7 +112540,8 @@ var TransportUpgradeHost = class {
       throw new RpcError("REQUEST_CONFLICT", "Transport is already at LAN tier.");
     }
     const epoch = ++this.offerEpoch;
-    await this.clearCandidate();
+    await this.clearSlot("candidate");
+    await this.clearSlot("pendingConfirm");
     const factory = await this.options.loadRtcFactory();
     if (this.closed || epoch !== this.offerEpoch) {
       throw new RpcError("REQUEST_CONFLICT", "Transport upgrade offer was superseded.");
@@ -112587,15 +112592,17 @@ var TransportUpgradeHost = class {
       }
     });
     const unsubscribeClose = rtc.onClose(() => {
-      if (this.candidate?.attemptId === attemptId && !this.candidate.activated) {
-        void this.clearCandidate();
+      if (this.candidate === attempt) {
+        void this.clearSlot("candidate");
+      } else if (this.pendingConfirm === attempt) {
+        void this.clearSlot("pendingConfirm");
       }
     });
     const expiryTimer = setTimeout(() => {
-      if (this.candidate?.attemptId === attemptId && !this.candidate.activated) {
-        void this.clearCandidate();
+      if (this.candidate === attempt) {
+        void this.clearSlot("candidate");
       }
-    }, this.options.attemptTtlMs ?? 2e4);
+    }, this.options.attemptTtlMs ?? DEFAULT_ATTEMPT_TTL_MS);
     expiryTimer.unref?.();
     const attempt = {
       attemptId,
@@ -112625,7 +112632,7 @@ var TransportUpgradeHost = class {
       }
       return { attemptId, sdp: answerSdp };
     } catch (error62) {
-      if (this.candidate === attempt) await this.clearCandidate();
+      if (this.candidate === attempt) await this.clearSlot("candidate");
       else await this.disposeAttempt(attempt, true);
       if (error62 instanceof RpcError) throw error62;
       throw new RpcError("CONNECTION_FAILED", error62 instanceof Error ? error62.message : "Failed to negotiate WebRTC upgrade.", true);
@@ -112654,10 +112661,18 @@ var TransportUpgradeHost = class {
         await Promise.race([
           attempt.rtc.connect(),
           new Promise((_, reject) => {
-            timer2 = setTimeout(() => reject(new Error("Timed out waiting for upgraded DataChannel to open.")), 6e3);
+            timer2 = setTimeout(
+              () => reject(new Error("Timed out waiting for upgraded DataChannel to open.")),
+              DEFAULT_ACTIVATE_CONNECT_TIMEOUT_MS
+            );
             timer2.unref?.();
           })
         ]);
+      } catch (error62) {
+        if (this.candidate === attempt) await this.clearSlot("candidate");
+        else await this.disposeAttempt(attempt, true);
+        if (error62 instanceof RpcError) throw error62;
+        throw new RpcError("CONNECTION_FAILED", error62 instanceof Error ? error62.message : "Failed to open upgraded DataChannel.", true);
       } finally {
         if (timer2 !== void 0) clearTimeout(timer2);
       }
@@ -112677,24 +112692,29 @@ var TransportUpgradeHost = class {
         return { activated: false, mode: this.options.currentMode() ?? "Relay" };
       }
       const beforeMode = this.options.currentMode() ?? "Relay";
-      if (verifiedMode === void 0 || transportTierRank(verifiedMode) <= transportTierRank(beforeMode)) {
-        await this.clearCandidate();
+      if (!attempt.rtc.getStats().connected || verifiedMode === void 0 || transportTierRank(verifiedMode) <= transportTierRank(beforeMode)) {
+        await this.clearSlot("candidate");
         return { activated: false, mode: beforeMode };
       }
       clearTimeout(attempt.expiryTimer);
-      attempt.unsubscribeClose();
-      attempt.activated = true;
       this.candidate = void 0;
-      const hostPreviousLegEndCounter = await this.options.adoptRtc(attempt.rtc, verifiedMode, attemptId);
-      this.options.logger?.info("in-band transport upgraded", {
-        connectionId: this.options.connectionId.slice(0, 8),
-        from: beforeMode,
-        to: verifiedMode
+      let pending;
+      const confirmTimer = setTimeout(() => {
+        if (this.pendingConfirm === pending) {
+          void this.clearSlot("pendingConfirm");
+        }
+      }, this.options.confirmTtlMs ?? DEFAULT_CONFIRM_TTL_MS);
+      confirmTimer.unref?.();
+      pending = Object.assign(attempt, {
+        expiryTimer: confirmTimer,
+        verifiedMode,
+        beforeMode,
+        activateOutboundCounter: this.options.outboundCounter()
       });
+      this.pendingConfirm = pending;
       return {
         activated: true,
-        mode: verifiedMode,
-        previousLegEndCounter: hostPreviousLegEndCounter
+        mode: verifiedMode
       };
     } finally {
       this.activating = false;
@@ -112702,27 +112722,51 @@ var TransportUpgradeHost = class {
   }
   async drain(rawParams) {
     const { attemptId, previousLegEndCounter } = transportUpgradeDrainSchema.parse(rawParams);
-    if (!this.closed) {
-      this.options.confirmPreviousLegDrain?.(attemptId, previousLegEndCounter);
+    if (this.closed) return { ok: true };
+    let hostPreviousLegEndCounter;
+    const pending = this.pendingConfirm;
+    if (pending !== void 0 && pending.attemptId === attemptId) {
+      this.pendingConfirm = void 0;
+      clearTimeout(pending.expiryTimer);
+      pending.unsubscribeClose();
+      if (!pending.rtc.getStats().connected) {
+        await this.disposeAttempt(pending, true);
+        throw new RpcError("CONNECTION_FAILED", "Upgraded WebRTC transport closed before drain confirmation.", true);
+      }
+      pending.activated = true;
+      const awaitPeerCloseBeforeDispose = this.options.outboundCounter() > pending.activateOutboundCounter + 1;
+      hostPreviousLegEndCounter = await this.options.adoptRtc(pending.rtc, pending.verifiedMode, attemptId, {
+        awaitPeerCloseBeforeDispose
+      });
+      this.options.logger?.info("in-band transport upgraded", {
+        connectionId: this.options.connectionId.slice(0, 8),
+        from: pending.beforeMode,
+        to: pending.verifiedMode
+      });
     }
-    return { ok: true };
+    this.options.confirmPreviousLegDrain?.(attemptId, previousLegEndCounter);
+    return hostPreviousLegEndCounter === void 0 ? { ok: true } : { ok: true, previousLegEndCounter: hostPreviousLegEndCounter };
   }
   async abort(rawParams) {
     const { attemptId } = transportUpgradeAbortSchema.parse(rawParams ?? {});
     if (attemptId === void 0 || this.candidate?.attemptId === attemptId) {
-      await this.clearCandidate();
+      await this.clearSlot("candidate");
+    }
+    if (attemptId === void 0 || this.pendingConfirm?.attemptId === attemptId) {
+      await this.clearSlot("pendingConfirm");
     }
     return { ok: true };
   }
   async closeAll() {
     this.closed = true;
     this.offerEpoch += 1;
-    await this.clearCandidate();
+    await this.clearSlot("candidate");
+    await this.clearSlot("pendingConfirm");
   }
-  async clearCandidate() {
-    const current = this.candidate;
+  async clearSlot(slot) {
+    const current = this[slot];
     if (current === void 0) return;
-    this.candidate = void 0;
+    this[slot] = void 0;
     await this.disposeAttempt(current, !current.activated);
   }
   async disposeAttempt(attempt, closeRtc) {
@@ -113973,7 +114017,7 @@ var HostServerConnection = class {
           void this.dropTunnel(tunnel.connectionId, "SECURE_CHANNEL_FAILED");
         }
       },
-      adoptRtc: async (rtc, upgradedMode, attemptId) => {
+      adoptRtc: async (rtc, upgradedMode, attemptId, adoptOptions) => {
         const prevRtc = tunnel.rtc;
         const drainingRtc = prevRtc !== void 0 && prevRtc !== rtc ? prevRtc : void 0;
         const drainingDataSocket = drainingRtc === void 0 ? tunnel.dataSocket : void 0;
@@ -113994,15 +114038,27 @@ var HostServerConnection = class {
           tunnel.drainingRtcs ??= /* @__PURE__ */ new Set();
           tunnel.drainingRtcs.add(drainingRtc);
         }
+        let unsubscribeDrainingClose;
+        if (drainingRtc !== void 0) {
+          unsubscribeDrainingClose = drainingRtc.onClose(() => {
+            unsubscribeDrainingClose?.();
+            unsubscribeDrainingClose = void 0;
+            tunnel.drainingRtcs?.delete(drainingRtc);
+            channel.releaseDrainingLeg(drainingRtc);
+          });
+        }
         const endCounter = drainingRtc !== void 0 ? await channel.upgradeTransport(
           upgradedMode,
           (counter, ciphertext) => rtc.send(wrapUpgradedTransportFrame(counter, ciphertext)),
           drainingRtc,
           attemptId,
           (stale) => {
+            unsubscribeDrainingClose?.();
+            unsubscribeDrainingClose = void 0;
             tunnel.drainingRtcs?.delete(stale);
             void stale.close().catch(() => void 0);
-          }
+          },
+          adoptOptions?.awaitPeerCloseBeforeDispose
         ) : await channel.upgradeTransport(
           upgradedMode,
           (counter, ciphertext) => rtc.send(wrapUpgradedTransportFrame(counter, ciphertext)),
@@ -114683,7 +114739,7 @@ var ServerNoiseChannel = class {
   get outboundCounter() {
     return Number(this.tunnel.noise.sendingCounter());
   }
-  async upgradeTransport(nextMode, nextTransmit, previousLeg, attemptId = "", disposePreviousLeg) {
+  async upgradeTransport(nextMode, nextTransmit, previousLeg, attemptId = "", disposePreviousLeg, requirePeerCloseBeforeDispose = false) {
     this.mode = nextMode;
     this.transmitSequenced = nextTransmit;
     const endCounter = Number(this.tunnel.noise.sendingCounter());
@@ -114701,11 +114757,19 @@ var ServerNoiseChannel = class {
       this.drainingLegs.set(previousLeg, {
         attemptId,
         endCounter: void 0,
+        requirePeerClose: requirePeerCloseBeforeDispose,
         timer: timer2,
         dispose: () => disposePreviousLeg(previousLeg)
       });
     }
     return endCounter;
+  }
+  releaseDrainingLeg(legKey) {
+    const leg = this.drainingLegs.get(legKey);
+    if (leg !== void 0) {
+      clearTimeout(leg.timer);
+      this.drainingLegs.delete(legKey);
+    }
   }
   confirmPreviousLegDrain(attemptId, clientPreviousLegEndCounter) {
     if (this.closed) return;
@@ -114713,7 +114777,7 @@ var ServerNoiseChannel = class {
     for (const [legKey, leg] of this.drainingLegs) {
       if (leg.attemptId !== attemptId) continue;
       leg.endCounter = clientPreviousLegEndCounter;
-      if (received >= clientPreviousLegEndCounter) {
+      if (!leg.requirePeerClose && received >= clientPreviousLegEndCounter) {
         clearTimeout(leg.timer);
         this.drainingLegs.delete(legKey);
         leg.dispose();
@@ -114757,7 +114821,7 @@ var ServerNoiseChannel = class {
     const currentReceiving = Number(this.tunnel.noise.receivingCounter());
     this.reorderBuffer.onExpectedAdvanced(currentReceiving);
     for (const [legKey, leg] of this.drainingLegs) {
-      if (leg.endCounter !== void 0 && currentReceiving >= leg.endCounter) {
+      if (!leg.requirePeerClose && leg.endCounter !== void 0 && currentReceiving >= leg.endCounter) {
         clearTimeout(leg.timer);
         this.drainingLegs.delete(legKey);
         leg.dispose();

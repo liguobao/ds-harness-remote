@@ -584,4 +584,32 @@ describe('TransportUpgrader', () => {
     await leg.close()
     expect(bridge.closeAllCount).toBe(closesBefore)
   })
+
+  it('applies previousLegEndCounter from two-phase drain response and does not roll back after switchOutboundLeg', async () => {
+    const local = createContext()
+    local.rpc.handlers.set('remote.transport.upgrade.offer', () => ({ sdp: 'v=0 answer' }))
+    local.rpc.handlers.set('remote.transport.upgrade.activate', () => ({ activated: true, mode: 'LAN' }))
+    local.rpc.handlers.set('remote.transport.upgrade.drain', () => ({ ok: true, previousLegEndCounter: 19 }))
+    const options = new mod.TransportUpgraderOptions(local.rpc, local.channel, local.bridge)
+    options.connectionId = 'conn-harmony-post-commit'
+    options.fetchIceServers = async (): Promise<string> => '[]'
+    options.iceServersTimeoutMs = 200
+    options.negotiateTimeoutMs = 300
+    options.onUpgraded = (): void => {
+      throw new Error('ui error after commit')
+    }
+    const upgrader = new mod.TransportUpgrader(options)
+    local.upgrader = upgrader
+
+    const promoted = await startAttempt(local, 'lan')
+    expect(await promoted).toBe(true)
+    await flush()
+
+    expect(local.channel.markCalls).toEqual([19])
+    expect(local.rpc.callsOf('remote.transport.upgrade.abort')).toHaveLength(0)
+    expect(local.channel.detachCalls).toHaveLength(0)
+    expect(upgrader.currentMode()).toBe('LAN')
+
+    await upgrader.close()
+  })
 })

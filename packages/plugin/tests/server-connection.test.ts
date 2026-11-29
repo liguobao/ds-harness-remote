@@ -2227,7 +2227,7 @@ it('retires the old Relay data socket after WebRTC upgrade drain so idle close c
     await upgrader.offer({ attemptId: 'att-1', sdp: 'v=0\r\noffer' })
     const activated = await upgrader.activate({ attemptId: 'att-1', transport: 'lan' })
     expect(activated).toMatchObject({ activated: true, mode: 'LAN' })
-    expect(accepted!.mode).toBe('LAN')
+    expect(accepted!.mode).toBe('Relay')
 
     // Trailing frame still in-flight on the old Relay dataSocket is delivered before drain completes.
     const trailing = createRpcRequest('harness.transport.describe', {})
@@ -2246,8 +2246,10 @@ it('retires the old Relay data socket after WebRTC upgrade drain so idle close c
     await flush()
     expect(received).toHaveLength(1)
 
-    // Confirming drain retires and closes the old Relay dataSocket without dropping the upgraded LAN tunnel.
-    await upgrader.drain({ attemptId: 'att-1', previousLegEndCounter: 1 })
+    // Confirming drain commits adoptRtc and retires/closes the old Relay dataSocket without dropping the upgraded LAN tunnel.
+    const drained = await upgrader.drain({ attemptId: 'att-1', previousLegEndCounter: 1 })
+    expect(drained).toMatchObject({ ok: true })
+    expect(accepted!.mode).toBe('LAN')
     expect(oldDataSocket.readyState).toBe(3)
     expect(oldDataSocket.onmessage).toBeNull()
     expect(oldDataSocket.onclose).toBeNull()
