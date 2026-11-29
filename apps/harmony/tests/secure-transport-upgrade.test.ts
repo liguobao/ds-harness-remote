@@ -54,6 +54,7 @@ interface HostLike {
 interface SequencedTransportLike {
   mode(): string
   selectedTransport(): string
+  isConnected(): boolean
   sendSequenced(counter: number, ciphertext: Uint8Array): Promise<void>
   onSequencedMessage(cb: (counter: number, ciphertext: Uint8Array) => void): () => void
   onClose(cb: (error: Error | undefined) => void): () => void
@@ -235,6 +236,7 @@ class FakeInner implements FakeInnerLike {
 
 class FakeLeg implements SequencedTransportLike {
   modeValue = 'P2P'
+  connected = true
   sent: Array<{ counter: number; ciphertext: Uint8Array }> = []
   messageHandlers: Array<(counter: number, ciphertext: Uint8Array) => void> = []
   closeHandlers: Array<(error: Error | undefined) => void> = []
@@ -246,6 +248,10 @@ class FakeLeg implements SequencedTransportLike {
 
   selectedTransport(): string {
     return this.modeValue.toLowerCase()
+  }
+
+  isConnected(): boolean {
+    return this.connected
   }
 
   sendSequenced(counter: number, ciphertext: Uint8Array): Promise<void> {
@@ -270,6 +276,7 @@ class FakeLeg implements SequencedTransportLike {
   }
 
   close(): Promise<void> {
+    this.connected = false
     this.closeCalls += 1
     return Promise.resolve()
   }
@@ -448,6 +455,31 @@ describe('SecureTransport in-band upgrade', () => {
     expect(state.dataSocket).toBeUndefined()
     state.retireRelayDataSocket()
     expect(closed).toBe(false)
+  })
+
+  it('fails closed on RelayTransport relay.detach when the upgraded leg drops during the drain window', () => {
+    const relay = makeRelay(true, new FakeBridge())
+    let closed = false
+    ;(relay as unknown as { onClosed?: () => void }).onClosed = () => { closed = true }
+    const state = relay as unknown as {
+      dataMode: string
+      dataReady: boolean
+      dataSocket: { off: (event: string) => void; close: (cb: (err: Error, ok: boolean) => void) => void } | undefined
+      handleDataSocketFrame: (frame: { type: string; payload: Record<string, object> }) => void
+      markRelayDataSocketDraining: (fn?: () => boolean) => void
+    }
+    state.dataMode = 'relay'
+    state.dataReady = true
+    state.dataSocket = {
+      off: () => undefined,
+      close: () => undefined,
+    }
+
+    let upgradedAlive = true
+    state.markRelayDataSocketDraining(() => upgradedAlive)
+    upgradedAlive = false
+    state.handleDataSocketFrame({ type: 'relay.detach', payload: {} })
+    expect(closed).toBe(true)
   })
 
   it('fails closed on a duplicated counter', () => {

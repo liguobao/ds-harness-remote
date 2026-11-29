@@ -293,7 +293,8 @@ export class SecureTransport implements UpgradeableSecureChannel {
         let legKey: Object | undefined = undefined;
         let dispose: (() => void) | undefined = undefined;
         if (previous === undefined) {
-          const isUpgradedActive = (): boolean => !this.closed && this.activeLeg !== undefined;
+          const isUpgradedActive = (): boolean =>
+            !this.closed && this.activeLeg !== undefined && this.activeLeg.isConnected();
           this.inner.markRelayDataSocketDraining(isUpgradedActive);
           legKey = this.inner;
           dispose = (): void => {

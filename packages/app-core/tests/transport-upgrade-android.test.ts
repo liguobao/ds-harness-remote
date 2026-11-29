@@ -578,7 +578,8 @@ describe('Android SecureTransport live upgrade & cross-leg reorder', () => {
   })
 
   it('keeps old P2P leg alive across fallback drain window for older Hosts that return { ok: true } without drained flag', async () => {
-    const { clientKeys, hostKeys, hostNoise, inner } = createPairedHandshake()
+    try {
+      const { clientKeys, hostKeys, hostNoise, inner } = createPairedHandshake()
     const hostIncoming = new SecureMessageCodec()
     const hostOutgoing = new SecureMessageCodec()
     let tier: 'P2P' | 'LAN' = 'P2P'
@@ -764,20 +765,29 @@ describe('Android SecureTransport live upgrade & cross-leg reorder', () => {
     })
 
     expect(await upgrader.promote()).toBe(true)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
     tier = 'LAN'
-    expect(await upgrader.promote({ preferLan: true })).toBe(true)
+    const p2 = upgrader.promote({ preferLan: true })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(await p2).toBe(true)
 
-    // Still open immediately after activate (no 0ms kill when Host omits `drained: true`).
+    // Still open immediately after activate and across the 5s reorder window (no 0ms or 3s kill when Host omits `drained: true`).
     expect(clientPcClosed[0]).toBe(false)
     await expect(concurrentRpcPromise).resolves.toEqual({ ok: true, echo: { legacyHost: true } })
     expect(hostReceivedConcurrentRpcBeforeP2pClose).toBe(true)
 
-    // Fallback drain timer (3s) eventually disposes the old leg cleanly without hanging.
-    await new Promise(resolve => setTimeout(resolve, 3_150))
+    await vi.advanceTimersByTimeAsync(5_500)
+    expect(clientPcClosed[0]).toBe(false)
+
+    // Fallback drain timer (12s) eventually disposes the old leg cleanly without hanging.
+    await vi.advanceTimersByTimeAsync(7_000)
     expect(clientPcClosed[0]).toBe(true)
 
     hostReorder.clear()
     await upgrader.close()
     await core.close()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

@@ -229,7 +229,7 @@ describe('transport tier rank and wire mapping', () => {
     expect(upgrade.MAX_REORDER_BUFFERED_FRAMES).toBe(256)
     expect(upgrade.MAX_REORDER_BUFFERED_BYTES).toBe(4 * 1024 * 1024)
     expect(upgrade.DEFAULT_REORDER_GAP_TIMEOUT_MS).toBe(5000)
-    expect(upgrade.DEFAULT_PREVIOUS_LEG_DRAIN_MS).toBe(3000)
+    expect(upgrade.DEFAULT_PREVIOUS_LEG_DRAIN_MS).toBe(12000)
   })
 })
 

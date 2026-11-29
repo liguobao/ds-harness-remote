@@ -130,6 +130,10 @@ export class UpgradedRtcLeg implements SequencedOutboundTransport {
     return this.currentModeValue;
   }
 
+  isConnected(): boolean {
+    return !this.closed;
+  }
+
   async sendSequenced(counter: number, ciphertext: Uint8Array): Promise<void> {
     if (this.closed) {
       throw new Error('Upgraded WebRTC transport is closed.');

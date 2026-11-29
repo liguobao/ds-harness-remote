@@ -1017,62 +1017,82 @@ describe('AdaptiveTransport capability negotiation', () => {
     }
   })
 
-  it('ignores Host-initiated relay.detach and socket close while Relay data socket is draining after switchover', async () => {
-    vi.stubGlobal('WebSocket', FakeWebSocket)
-    const transport = createAdaptiveTransport({ forceRelay: true })
-    const closed = vi.fn()
-    const received: Uint8Array[] = []
-    transport.onClose(closed)
-    transport.onSequencedMessage((_ctr, data) => received.push(data))
-    try {
-      const connecting = transport.connect()
-      const control = FakeWebSocket.latest!
-      control.open()
-      control.receive(helloAck({ capabilities: ['transport.relay', 'transport.relay.attach', 'transport.relay.resume.v1'] }))
-      await Promise.resolve()
-      control.receive(createControlFrame('connect.accepted', {
-        connectionId: 'connection-1',
-        relayEndpoint: 'wss://relay.example/ws',
-        relayTicket: 'dshrt.payload.signature',
-        relayNodeId: 'relay-1',
-        relayEpoch: 4,
-        relayRecoveryTicket: 'relay-recovery',
-      }))
-      await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2))
-      const data = FakeWebSocket.instances[1]!
-      data.open()
-      data.receive({ v: 1, id: 'ready', type: 'relay.ready', timestamp: Date.now(), payload: { connectionId: 'connection-1', epoch: 4 } })
-      await connecting
-      transport.markSecureReady()
+  it('protects draining Relay dataSocket on relay.detach/close only while upgraded leg is active and fails closed otherwise', async () => {
+    await runScenarios([
+      { name: 'relay.detach while upgraded leg active retires dataSocket without closing', event: 'detach' as const, upgraded: true, active: true, expectClosed: false },
+      { name: 'dataSocket onclose while upgraded leg active retires dataSocket without closing', event: 'close' as const, upgraded: true, active: true, expectClosed: false },
+      { name: 'relay.detach when upgraded leg drops during drain fails closed', event: 'detach' as const, upgraded: true, active: false, expectClosed: true },
+      { name: 'dataSocket onclose when upgraded leg drops during drain fails closed', event: 'close' as const, upgraded: true, active: false, expectClosed: true },
+      { name: 'relay.detach without upgrade fails closed', event: 'detach' as const, upgraded: false, active: false, expectClosed: true },
+    ].map(row => ({
+      name: row.name,
+      run: async () => {
+        vi.stubGlobal('WebSocket', FakeWebSocket)
+        const transport = createAdaptiveTransport({ forceRelay: true })
+        const closed = vi.fn()
+        const received: Uint8Array[] = []
+        transport.onClose(closed)
+        transport.onSequencedMessage((_ctr, data) => received.push(data))
+        try {
+          const connecting = transport.connect()
+          const control = FakeWebSocket.latest!
+          control.open()
+          control.receive(helloAck({ capabilities: ['transport.relay', 'transport.relay.attach', 'transport.relay.resume.v1'] }))
+          await Promise.resolve()
+          control.receive(createControlFrame('connect.accepted', {
+            connectionId: 'connection-1',
+            relayEndpoint: 'wss://relay.example/ws',
+            relayTicket: 'dshrt.payload.signature',
+            relayNodeId: 'relay-1',
+            relayEpoch: 4,
+            relayRecoveryTicket: 'relay-recovery',
+          }))
+          await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2))
+          const data = FakeWebSocket.instances[1]!
+          data.open()
+          data.receive({ v: 1, id: 'ready', type: 'relay.ready', timestamp: Date.now(), payload: { connectionId: 'connection-1', epoch: 4 } })
+          await connecting
+          transport.markSecureReady()
 
-      let upgradedAlive = true
-      transport.markRelayDataSocketDraining(() => upgradedAlive)
-      // Trailing inbound frame still arrives while draining.
-      data.receive({
-        v: 1,
-        id: 'r0',
-        type: 'relay',
-        timestamp: Date.now(),
-        payload: { connectionId: 'connection-1', targetDeviceId: 'client-1', counter: 0, ciphertext: 'AQID' },
-      })
-      await Promise.resolve()
-      expect(received).toHaveLength(1)
+          let upgradedAlive = row.active
+          if (row.upgraded) {
+            transport.markRelayDataSocketDraining(() => upgradedAlive)
+            // Trailing inbound frame still arrives while draining.
+            data.receive({
+              v: 1,
+              id: 'r0',
+              type: 'relay',
+              timestamp: Date.now(),
+              payload: { connectionId: 'connection-1', targetDeviceId: 'client-1', counter: 0, ciphertext: 'AQID' },
+            })
+            await Promise.resolve()
+            expect(received).toHaveLength(1)
+          }
 
-      // Host closes its dataSocket first -> Relay delivers relay.detach + socket close.
-      data.receive({ v: 1, id: 'det', type: 'relay.detach', timestamp: Date.now(), payload: {} })
-      await Promise.resolve()
-      data.onclose?.({ code: 1000, reason: 'transport upgraded' })
-      expect(closed).not.toHaveBeenCalled()
+          if (row.event === 'detach') {
+            data.receive({ v: 1, id: 'det', type: 'relay.detach', timestamp: Date.now(), payload: {} })
+            await Promise.resolve()
+          } else {
+            data.readyState = 3
+            data.onclose?.({ code: 1000, reason: 'transport upgraded' })
+          }
 
-      // Calling retireRelayDataSocket afterwards is idempotent and preserves liveness callback.
-      transport.retireRelayDataSocket()
-      upgradedAlive = false
-      control.readyState = 3
-      control.onclose?.({ code: 1012, reason: 'restart' })
-      expect(closed).toHaveBeenCalledOnce()
-    } finally {
-      await transport.close()
-    }
+          if (row.expectClosed) {
+            expect(closed).toHaveBeenCalledOnce()
+          } else {
+            expect(closed).not.toHaveBeenCalled()
+            // Calling retireRelayDataSocket afterwards is idempotent and preserves liveness callback.
+            transport.retireRelayDataSocket()
+            upgradedAlive = false
+            control.readyState = 3
+            control.onclose?.({ code: 1012, reason: 'restart' })
+            expect(closed).toHaveBeenCalledOnce()
+          }
+        } finally {
+          await transport.close()
+        }
+      },
+    })), cleanupScenario1)
   })
 
   it('gates ControlLease requests on hello.ack and scales the heartbeat watchdog by hello.ack heartbeatIntervalMs', async () => {

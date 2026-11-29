@@ -301,7 +301,6 @@ export class RelayTransport {
   private activeRelayHost: string = '';
   private relayTicketValue: string = '';
   private relayEpochValue: number = -1;
-  private relayDataSocketDraining: boolean = false;
   private isUpgradedLegActive: (() => boolean) | undefined = undefined;
 
   constructor(url: string, options: RelayTransportOptions) {
@@ -317,7 +316,6 @@ export class RelayTransport {
     this.attachAttempt = 0;
     this.relayCandidates = [];
     this.closeVerdict = undefined;
-    this.relayDataSocketDraining = false;
     this.isUpgradedLegActive = undefined;
     return new Promise<void>((resolve, reject) => {
       this.connectResolve = resolve;
@@ -1075,6 +1073,8 @@ export class RelayTransport {
         } catch (e) {
           if (this.isRelayPrimaryDataPlane()) {
             this.fail(e instanceof Error ? e : new Error('Invalid Relay data frame'));
+          } else {
+            this.retireRelayDataSocket();
           }
         }
       });
@@ -1109,9 +1109,8 @@ export class RelayTransport {
     });
   }
 
-  /** 切离中继但仍在等双端水位排空时标记 dataSocket 为 draining，避免对端先发 relay.detach 误杀升级连接。 */
+  /** 切离中继但仍在等双端水位排空时注册升级腿存活探测，仅当升级腿仍活时忽略中继断链。 */
   markRelayDataSocketDraining(isUpgradedLegActive?: () => boolean): void {
-    this.relayDataSocketDraining = true;
     if (isUpgradedLegActive !== undefined) {
       this.isUpgradedLegActive = isUpgradedLegActive;
     }
@@ -1119,7 +1118,6 @@ export class RelayTransport {
 
   /** 双端排空完成后安全退役旧的中继 dataSocket。 */
   retireRelayDataSocket(isUpgradedLegActive?: () => boolean): void {
-    this.relayDataSocketDraining = false;
     if (isUpgradedLegActive !== undefined) {
       this.isUpgradedLegActive = isUpgradedLegActive;
     }
@@ -1132,7 +1130,7 @@ export class RelayTransport {
   }
 
   private isRelayPrimaryDataPlane(): boolean {
-    if (this.dataMode !== 'relay' || this.relayDataSocketDraining) {
+    if (this.dataMode !== 'relay') {
       return false;
     }
     const activeFn = this.isUpgradedLegActive;
@@ -1406,7 +1404,6 @@ export class RelayTransport {
       }
     }
     this.dataMode = '';
-    this.relayDataSocketDraining = false;
     this.isUpgradedLegActive = undefined;
     this.stopLinkWatchdog();
     this.lastInboundAt = 0;
