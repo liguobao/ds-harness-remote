@@ -101948,44 +101948,53 @@ var WorkspaceBridge = class {
         }
         return { ok: true, value: { path, entries: result, truncated: entries.length > 500 } };
       }
-      const info = await stat4(target3);
+      const info = await lstat4(target3);
       const absolutePath = target3;
       const version2 = `${info.mtimeMs}:${info.size}`;
       if (endpoint === "workspaceFiles/stat") {
         return { ok: true, value: { absolutePath, version: version2, bytes: info.size } };
       }
       if (!info.isFile()) throw this.scopeError("WORKSPACE_INVALID_PATH", "The requested workspace path is not a file.");
-      if (info.size > MAX_READ_BYTES) throw this.scopeError("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.");
+      const binary = endpoint === "workspaceFiles/readBytes";
+      if (!binary && info.size > MAX_READ_BYTES) throw this.scopeError("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.");
       const offset2 = readOffset(args);
       const limit = readLimit(args);
+      const start = binary ? offset2 : 0;
+      const capacity = binary ? Math.min(limit, Math.max(0, info.size - start)) : info.size + 1;
       const file2 = await open4(target3, "r");
       let bytes;
       try {
-        const buffer3 = Buffer.allocUnsafe(info.size + 1);
+        const current = await file2.stat();
+        if (!current.isFile() || current.dev !== info.dev || current.ino !== info.ino || current.size !== info.size || current.mtimeMs !== info.mtimeMs || current.ctimeMs !== info.ctimeMs) {
+          throw this.scopeError("WORKSPACE_CHANGED", "The workspace file changed while reading it. Retry the request.");
+        }
+        const buffer3 = Buffer.allocUnsafe(capacity);
         let length = 0;
         while (length < buffer3.length) {
           signal.throwIfAborted();
-          const read = await file2.read(buffer3, length, buffer3.length - length, length);
+          const read = await file2.read(buffer3, length, buffer3.length - length, start + length);
           if (read.bytesRead === 0) break;
           length += read.bytesRead;
         }
-        if (length > MAX_READ_BYTES) throw this.scopeError("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.");
-        if (length !== info.size) throw this.scopeError("WORKSPACE_CHANGED", "The workspace file changed while reading it. Retry the request.");
+        if (!binary && length > MAX_READ_BYTES) throw this.scopeError("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.");
+        const after = await file2.stat();
+        if (length !== (binary ? capacity : info.size) || after.size !== info.size || after.mtimeMs !== info.mtimeMs || after.ctimeMs !== info.ctimeMs) {
+          throw this.scopeError("WORKSPACE_CHANGED", "The workspace file changed while reading it. Retry the request.");
+        }
         bytes = buffer3.subarray(0, length);
       } finally {
         await file2.close();
       }
-      if (endpoint === "workspaceFiles/readBytes") {
-        const slice2 = bytes.subarray(offset2, Math.min(offset2 + limit, bytes.length));
+      if (binary) {
         return {
           ok: true,
           value: {
             absolutePath,
             version: version2,
-            bytes: bytes.length,
+            bytes: info.size,
             offset: offset2,
-            data: slice2.toString("base64"),
-            eof: offset2 + slice2.length >= bytes.length
+            data: bytes.toString("base64"),
+            eof: offset2 + bytes.length >= info.size
           }
         };
       }
