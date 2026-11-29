@@ -36,6 +36,7 @@ export interface RemoteHostFeatures {
   kimi?: boolean
   acpModelLoadsSession?: boolean
   acpOpencodeArchive?: boolean
+  acpHistoryPage?: boolean
   workspaceTypes?: readonly RemoteWorkspaceTypeDescription[]
   pluginRoute: boolean
 }

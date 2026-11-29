@@ -26,6 +26,7 @@ const TURN_RESET_UPDATES = new Set([
  * from the Host's own Kimi login/configuration (`kimi login`), so no interactive login runs here.
  */
 export class KimiAcpClient extends ClaudeAcpClient {
+  protected override readonly awaitHistoryCloseOnReturn = true
   private readonly activePromptCounts = new Map<string, number>()
   private readonly liveHistoryPromises = new Map<string, Promise<unknown[]>>()
   private readonly unloadedHistoryPromises = new Map<string, Promise<unknown[]>>()

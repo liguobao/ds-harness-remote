@@ -1573,7 +1573,7 @@ describe('ClientModeRuntime Host account control', () => {
         expect(hosts.every(host => identities.trustedPeer(host.deviceId)?.publicKey === identityKey)).toBe(true)
       } finally { await runtime.close() }
     } })), cleanupScenario1)
-  }, 20_000)
+  }, 20000)
 
   it('cancels queued discovery without starting another page or pinning late identities', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-directory-cancel-'))

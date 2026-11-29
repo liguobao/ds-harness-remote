@@ -20,8 +20,11 @@ export interface UpgradeableSecureChannel {
   /** 在收到 Host 激活结果之前先接上入站腿，避免切腿瞬间丢帧。 */
   attachIncomingLeg(leg: SequencedOutboundTransport): void;
 
-  /** Host 在 activate 响应里给出的它自己旧腿最后一帧序号：到水位就回收旧腿。 */
-  markPreviousLegEndCounter(previousLegEndCounter: number): void;
+  /** Host 在 activate 响应里给出的它自己旧腿最后一帧序号：结合出站排空确认一起回收旧腿。 */
+  markPreviousLegEndCounter(previousLegEndCounter: number, replacedBy?: SequencedOutboundTransport): void;
+
+  /** Host 在 drain 响应里确认已收齐客户端旧腿最后一帧：结合入站水位一起立即回收旧腿。 */
+  markPreviousLegOutboundDrained(replacedBy?: SequencedOutboundTransport): void;
 
   /**
    * 原子切换出站腿并返回旧腿结束序号。`closePrevious` 为 true 时旧腿进入

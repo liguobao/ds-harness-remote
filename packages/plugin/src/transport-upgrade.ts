@@ -45,7 +45,7 @@ export interface TransportUpgradeHostOptions {
     mode: 'LAN' | 'P2P' | 'TURN',
     attemptId: string,
   ) => Promise<number>
-  confirmPreviousLegDrain?: (attemptId: string, clientPreviousLegEndCounter: number) => void
+  confirmPreviousLegDrain?: (attemptId: string, clientPreviousLegEndCounter: number) => boolean | Promise<boolean> | void
   publishEvent: (message: RemoteMessage) => Promise<void>
   logger?: SafeLogger
   attemptTtlMs?: number
@@ -253,12 +253,11 @@ export class TransportUpgradeHost {
     }
   }
 
-  async drain(rawParams: unknown): Promise<{ ok: true }> {
+  async drain(rawParams: unknown): Promise<{ ok: true; drained?: boolean }> {
     const { attemptId, previousLegEndCounter } = transportUpgradeDrainSchema.parse(rawParams)
-    if (!this.closed) {
-      this.options.confirmPreviousLegDrain?.(attemptId, previousLegEndCounter)
-    }
-    return { ok: true }
+    if (this.closed) return { ok: true }
+    const confirmed = await this.options.confirmPreviousLegDrain?.(attemptId, previousLegEndCounter)
+    return confirmed === true ? { ok: true, drained: true } : { ok: true }
   }
 
   async abort(rawParams: unknown): Promise<{ ok: true }> {

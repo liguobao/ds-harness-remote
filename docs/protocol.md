@@ -1164,7 +1164,7 @@ Session Reference、只读 `directoryPicker/list` 与布尔能力探测 `session
 endpoints、只读 `remoteAccess/follow`，以及 Gateway 内部的 `$events` 和
 `$events/result`。明确禁止 `directoryPicker/pick`、`directoryPicker/createDirectory`、
 `session/openWorkspacePath`、Settings/native open、动态 Cordis package/source/runtime 操作、
-Agent Preset copy/delete 和任何未列出的 endpoint。endpoint 必须命中代码内固定集合，不能
+Agent Preset copy/delete 和任何未列出的 endpoint。对于智能体协作（Agent Team），固定 allowlist 仅包含 `agentTeams/setEnabled` 一个 unary 端点，不按 `agentTeams/*` 命名空间开放其他方法，且禁止经 `harness.remote.stream.open` 打开。endpoint 必须命中代码内固定集合，不能
 根据 Typert registry 动态扩张。`directoryPicker/list` 遇到只支持 Browser capability 的 Host
 picker 时，可以退回 Plugin Host 本地只读目录枚举；`session/canOpenWorkspacePath` 可基于该
 受限枚举返回 `true`，且仍只允许单层目录元数据。Client 的 Gateway target switch 必须让
@@ -1485,6 +1485,9 @@ Web / Desktop 可在 Client 内存中把 ACP Workspace / Session 投影到原生
 配置或工作区 ID 的迁移逻辑；该限制不表示 ACP 尚未实现或发布。
 `dsh/sessionHistory` 使用有界 ACP transfer 读取含图片或大文本的响应；图片 Prompt 的
 transfer commit 使用与普通 Prompt 相同的长超时，chunk 顺序、大小与连接归属校验不变。
+Host 声明 `agent.acp.history.page.v1` 时，`dsh/sessionHistory` 支持可选分页参数 `beforeSeq`
+（非负安全整数）与 `maxMessages`（`1..200`，默认 60）：Host 按最近可见消息与完整工具调用对
+切片返回 `{ events, hasMore, oldestSeq? }`（省略分页参数时保持全量返回，兼容旧调用方）。
 切换会话时，Client 可用 `agent.acp.transfer.close` 取消本连接仍在处理的历史读取。
 同一历史读取仍有其他请求等待时继续执行；最后一个等待者取消后跳过排队中的读取，
 原生 Antigravity 已开始的读取则关闭其独立历史进程。关闭 transfer 不取消 Prompt。
@@ -2317,9 +2320,9 @@ Only the selected connection starts Noise and subsequent business RPCs. Close lo
 When the Host advertises `remote.transport.upgrade.v1` in `harness.transport.describe`, a Client that completed its authenticated Noise IK session immediately over Relay may negotiate higher-tier WebRTC DataChannels (`TURN -> P2P -> LAN`) in-band without rotating Noise keys, resetting stream subscriptions, or altering the Relay Server:
 
 - **Direct-first establishment**: Mobile automatic connections negotiate WebRTC before Noise authentication and initial history/catalog reads. LAN-capable routes must not skip direct negotiation through `relayFirst`. Relay carries business data only after direct negotiation fails (or when explicitly selected). After Relay fallback, a capable Host may be upgraded in-band without repeating initial reads. Initial unsequenced WebRTC connections do not enter the sequenced upgrade path.
-- **RPCs & events**: `remote.transport.upgrade.offer` (`{ attemptId, sdp } -> { attemptId, sdp }`), `remote.transport.upgrade.ice` (`{ attemptId, candidate } -> { ok: true }`, with responder trickle ICE emitted as `remote.transport.upgrade.ice` event), `remote.transport.upgrade.activate` (`{ attemptId, transport? } -> { activated, mode, previousLegEndCounter? }`), `remote.transport.upgrade.drain` (`{ attemptId, previousLegEndCounter } -> { ok: true }`), and `remote.transport.upgrade.abort` (`{ attemptId? } -> { ok: true }`).
+- **RPCs & events**: `remote.transport.upgrade.offer` (`{ attemptId, sdp } -> { attemptId, sdp }`), `remote.transport.upgrade.ice` (`{ attemptId, candidate } -> { ok: true }`, with responder trickle ICE emitted as `remote.transport.upgrade.ice` event), `remote.transport.upgrade.activate` (`{ attemptId, transport? } -> { activated, mode, previousLegEndCounter? }`), `remote.transport.upgrade.drain` (`{ attemptId, previousLegEndCounter } -> { ok: true, drained?: boolean }`), and `remote.transport.upgrade.abort` (`{ attemptId? } -> { ok: true }`).
 - **Authoritative Host path verification**: Tier promotion (`Relay < TURN < P2P < LAN`) strictly trusts the Host's own verified ICE candidate-pair telemetry (`connectionDetails().mode`); client hints never elevate a lower-tier path into `LAN` or `P2P`.
-- **Sequenced framing, watermark draining & bounded reorder**: Upgraded DataChannel frames prepend a 12-byte big-endian sequence header (`'DSHU' || uint64 noiseCounter`) before RTCH chunking. Both endpoints buffer out-of-order frames in `SequencedCiphertextReorderBuffer` (bounded by 256 frames, 4 MiB total bytes, and a 5 s gap timeout) and drain superseded WebRTC legs until `receivingCounter >= previousLegEndCounter` (bounded by a 3 s fallback deadline). Upgrade failure before activation keeps the current carrier intact; DataChannel loss after activation closes the tunnel so normal reconnect recovery runs.
+- **Sequenced framing, watermark draining & bounded reorder**: Upgraded DataChannel frames prepend a 12-byte big-endian sequence header (`'DSHU' || uint64 noiseCounter`) before RTCH chunking. Both endpoints buffer out-of-order frames in `SequencedCiphertextReorderBuffer` (bounded by 256 frames, 4 MiB total bytes, and a 5 s gap timeout). The Host drains superseded legs until `Host.receivingCounter >= clientPreviousLegEndCounter` and returns `drained: true` on `remote.transport.upgrade.drain`; the Client retires a superseded leg early only once both `Client.receivingCounter >= hostPreviousLegEndCounter` and the Host confirms `drained: true` (bounded by a 12 s fallback deadline for older Hosts or dropped drain replies). Upgrade failure before activation keeps the current carrier intact; DataChannel loss after activation closes the tunnel so normal reconnect recovery runs.
 
 ### DSH Web browser handoff
 
