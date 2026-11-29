@@ -1454,7 +1454,7 @@ describe('HostAttentionTracker', () => {
     await tracker.close()
   })
 
-  it('triggers onHarnessSessionCatalogChanged only on session set changes or catalog metadata projections, ignoring high-frequency runtime frames', async () => {
+  it('triggers onHarnessSessionCatalogChanged on session set changes, catalog metadata, and status/turnState transitions while bounding control history', async () => {
     const manual = createManualEventStream()
     const realistic = createRealisticGateway({ controlStream: manual.stream })
     const onHarnessSessionCatalogChanged = vi.fn()
@@ -1469,44 +1469,66 @@ describe('HostAttentionTracker', () => {
       tracker.start('0.2.2')
       await vi.waitFor(() => { expect(realistic.openedEndpoints).toHaveLength(1) })
 
-      // Initial baseline seeds known sessions without invalidating.
+      // Pre-baseline incremental projection must be cleared when initial baseline arrives.
+      manual.push({ type: 'projection', sessionId: 'pre-baseline-only', seq: 1, key: 'turn', value: { id: 't0' } })
+      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(1))
+      onHarnessSessionCatalogChanged.mockClear()
+
+      // Initial baseline seeds known sessions and initial status/turnState without invalidating.
       manual.push({
         type: 'baseline',
-        value: { projections: { s1: { asOfSeq: 1, values: { title: 'Initial' } } } },
+        value: { projections: { s1: { asOfSeq: 1, values: { title: 'Initial', status: 'idle', turnState: 'idle' } } } },
       })
       await new Promise(resolve => setTimeout(resolve, 20))
       expect(onHarnessSessionCatalogChanged).not.toHaveBeenCalled()
 
-      // High-frequency runtime projections on known session s1 must not invalidate.
+      // High-frequency runtime projections and unchanged status/turnState on s1 must not invalidate.
       manual.push({
         type: 'projection',
         sessionId: 's1',
         seq: 2,
         changes: [
           { key: 'turn', val: { id: 't1' } },
-          { key: 'turnState', val: 'running' },
+          { key: 'turnState', val: 'idle' },
           { key: 'activeTurnId', val: 't1' },
           { key: 'turnOutline', val: [] },
           { key: 'tokenUsage', val: { total: 42 } },
           { key: 'sessionStats', val: { turns: 1 } },
           { key: 'userQuestions', val: { active: [], settled: [] } },
-          { key: 'status', val: 'running' },
+          { key: 'status', val: 'idle' },
           { key: 'inbox', val: [] },
         ],
       })
       manual.push({ type: 'projection', sessionId: 's1', seq: 3, key: 'turn', value: { id: 't2' } })
       manual.push({ type: 'projection', sessionId: 's1', seq: 4, key: 'tokenUsage', value: { total: 99 } })
-      manual.push({ type: 'projection', sessionId: 's1', seq: 5, key: 'status', value: 'idle' })
-      // Unchanged subsequent baseline also does not invalidate.
       manual.push({
         type: 'baseline',
-        value: { projections: { s1: { asOfSeq: 5, values: { title: 'Initial' } } } },
+        value: { projections: { s1: { asOfSeq: 4, values: { title: 'Initial', status: 'idle', turnState: 'idle' } } } },
       })
       await new Promise(resolve => setTimeout(resolve, 20))
       expect(onHarnessSessionCatalogChanged).not.toHaveBeenCalled()
 
-      // Catalog metadata keys on known session invalidate.
-      for (const [index, key] of ['title', 'modelSelection', 'agentPreset', 'sessionListMetadata'].entries()) {
+      // Status / turnState transitions invalidate on state changes only, not repeated identical states.
+      manual.push({
+        type: 'projection',
+        sessionId: 's1',
+        seq: 5,
+        changes: [{ key: 'status', val: 'running' }, { key: 'turnState', val: 'running' }],
+      })
+      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(1))
+      manual.push({ type: 'projection', sessionId: 's1', seq: 6, key: 'status', value: 'running' })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(1)
+      manual.push({
+        type: 'projection',
+        sessionId: 's1',
+        seq: 7,
+        changes: [{ key: 'status', val: 'idle' }, { key: 'turnState', val: 'idle' }],
+      })
+      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(2))
+
+      // Catalog metadata keys (including permissions and agentTeam) on known session invalidate.
+      for (const [index, key] of ['title', 'modelSelection', 'agentPreset', 'sessionListMetadata', 'permissions', 'agentTeam'].entries()) {
         manual.push({
           type: 'projection',
           sessionId: 's1',
@@ -1514,24 +1536,43 @@ describe('HostAttentionTracker', () => {
           changes: [{ key, val: `v-${index}` }],
         })
       }
-      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(4))
+      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(8))
+
+      // Pre-baseline-only sessionId was cleared on baseline, so a runtime projection for it invalidates again.
+      manual.push({ type: 'projection', sessionId: 'pre-baseline-only', seq: 1, key: 'turn', value: { id: 't1' } })
+      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(9))
 
       // Unseen sessionId invalidates even with a runtime projection key.
       manual.push({ type: 'projection', sessionId: 's2', seq: 1, key: 'turn', value: { id: 't1' } })
-      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(5))
+      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(10))
 
       // Subsequent baseline with changed session set invalidates.
       manual.push({
         type: 'baseline',
         value: {
           projections: {
-            s1: { asOfSeq: 15, values: { title: 'Initial' } },
+            s1: { asOfSeq: 15, values: { title: 'Initial', status: 'idle', turnState: 'idle' } },
             s2: { asOfSeq: 2, values: { title: 'Second' } },
             s3: { asOfSeq: 1, values: { title: 'Third' } },
           },
         },
       })
-      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(6))
+      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(11))
+
+      // Bounded observedControlSessionIds (MAX_TRACKED_TITLES = 2048) evicts the oldest entry.
+      onHarnessSessionCatalogChanged.mockClear()
+      for (let i = 0; i < 2049; i += 1) {
+        manual.push({ type: 'projection', sessionId: `cap-${i}`, seq: 1, key: 'turn', value: { id: `t-${i}` } })
+      }
+      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(2049))
+
+      onHarnessSessionCatalogChanged.mockClear()
+      manual.push({ type: 'projection', sessionId: 'cap-2048', seq: 2, key: 'turn', value: { id: 't-latest' } })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(onHarnessSessionCatalogChanged).not.toHaveBeenCalled()
+
+      manual.push({ type: 'projection', sessionId: 'cap-0', seq: 2, key: 'turn', value: { id: 't-evicted' } })
+      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(1))
     } finally {
       manual.end()
       await tracker.close()

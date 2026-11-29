@@ -337,6 +337,7 @@ type SessionFollowHandle = StreamHandle & {
 
 const LEGACY_AGENT_PRESET = 'code'
 const LEGACY_AGENT_PRESET_TARGET = 'ptc'
+const SESSION_LIST_COALESCE_WINDOW_MS = 5_000
 
 export class HarnessAlphaClient {
   readonly mode = 'remote' as const
@@ -352,7 +353,14 @@ export class HarnessAlphaClient {
   private sessionFollow?: SessionFollowHandle
   private followGeneration = 0
   private sessionListEpoch = 0
-  private pendingSessionList?: { epoch: number; promise: Promise<HarnessRemoteSession[]> }
+  private sessionListSeq = 0
+  private latestAppliedSessionListSeq = 0
+  private pendingSessionList?: {
+    epoch: number
+    seq: number
+    startedAt: number
+    promise: Promise<HarnessRemoteSession[]>
+  }
   private eventClientId?: string
   private eventHostHome?: string
   private hasLoadedSessionList = false
@@ -408,12 +416,20 @@ export class HarnessAlphaClient {
 
   async sessionList(): Promise<HarnessRemoteSession[]> {
     const existing = this.pendingSessionList
-    if (existing !== undefined) {
+    if (existing !== undefined && (performance.now() - existing.startedAt) < SESSION_LIST_COALESCE_WINDOW_MS) {
       return [...await existing.promise]
     }
     const epoch = this.sessionListEpoch
-    const entry: { epoch: number; promise: Promise<HarnessRemoteSession[]> } = {
+    const seq = ++this.sessionListSeq
+    const entry: {
+      epoch: number
+      seq: number
+      startedAt: number
+      promise: Promise<HarnessRemoteSession[]>
+    } = {
       epoch,
+      seq,
+      startedAt: performance.now(),
       promise: Promise.resolve([]),
     }
     entry.promise = (async () => {
@@ -421,7 +437,8 @@ export class HarnessAlphaClient {
       const items = Array.isArray(result.items)
         ? result.items.map(item => normalizeSession(item)).filter((item): item is HarnessRemoteSession => item !== undefined)
         : []
-      if (this.sessionListEpoch === epoch) {
+      if (this.sessionListEpoch === epoch && seq >= this.latestAppliedSessionListSeq) {
+        this.latestAppliedSessionListSeq = seq
         this.hasLoadedSessionList = true
         for (const item of items) this.sessionsCache.set(item.sessionId, item)
       }
@@ -785,6 +802,7 @@ export class HarnessAlphaClient {
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(preset)) {
       throw new RemoteGatewayError('INVALID_MESSAGE', 'Harness returned an invalid permission preset.')
     }
+    this.invalidateSessionListInFlight()
     const result = await this.sessionExecuteCommand(sessionId, `/permission ${preset}`)
     if (result.kind === 'error') {
       throw new RemoteGatewayError('COMMAND_FAILED', result.text ?? 'The Host rejected the permission preset.')
@@ -824,6 +842,7 @@ export class HarnessAlphaClient {
     if (typeof sessionId !== 'string' || sessionId.trim().length === 0 || typeof enabled !== 'boolean') {
       throw new RemoteGatewayError('INVALID_MESSAGE', 'Invalid agent team toggle parameters.')
     }
+    this.invalidateSessionListInFlight()
     await this.callValue<void>('agentTeams/setEnabled', { agentId: sessionId, enabled })
   }
 

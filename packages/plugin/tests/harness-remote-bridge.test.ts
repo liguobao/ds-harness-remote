@@ -2584,19 +2584,28 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
       expect(listCalls).toBe(3)
 
-      // $events stream invalidation: api-session/activity and api-session/status keep cache, api-session/updated invalidates
+      await bridge.call({ endpoint: 'agentTeams/setEnabled', payload: { args: { agentId: 'secret-session-id', enabled: true } } })
+      await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+      expect(listCalls).toBe(4)
+
+      // $events stream invalidation: api-session/activity keeps cache, api-session/status and api-session/updated invalidate
       await bridge.openStream({ streamId: 'events-cache', endpoint: '$events', payload: { args: {} } })
       await vi.waitFor(() => expect(eventsStream.isOpened()).toBe(true))
       eventsStream.push({ type: 'emit', event: 'api-session/activity', args: ['secret-session-id', 100] })
-      eventsStream.push({ type: 'emit', event: 'api-session/status', args: ['secret-session-id', 'running'] })
       await new Promise(resolve => setTimeout(resolve, 20))
       await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
-      expect(listCalls).toBe(3)
+      expect(listCalls).toBe(4)
+
+      eventsStream.push({ type: 'emit', event: 'api-session/status', args: ['secret-session-id', false] })
+      await vi.waitFor(async () => {
+        await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+        expect(listCalls).toBe(5)
+      })
 
       eventsStream.push({ type: 'emit', event: 'api-session/updated', args: [{ sessionId: 'secret-session-id' }] })
       await vi.waitFor(async () => {
         await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
-        expect(listCalls).toBe(4)
+        expect(listCalls).toBe(6)
       })
       eventsStream.end()
 
@@ -2605,11 +2614,72 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       open.mockImplementationOnce(async () => (async function* () { throw missing })())
       await bridge.openStream({ streamId: 'events-idle', endpoint: '$events', payload: { args: {} } })
       await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(2))
-      expect(listCalls).toBe(4)
+      expect(listCalls).toBe(6)
     } finally {
       eventsStream.end()
       await bridge.closeAll()
       await cache.close()
+    }
+  })
+
+  it('preserves full 60s waiter budget when a late session/list call coalesces onto a slow in-flight scan', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
+    const dispatch = vi.fn((endpoint: string, _payload: unknown, signal: AbortSignal) => {
+      if (endpoint !== 'session/list') {
+        return Promise.resolve({ ok: true as const, value: {} })
+      }
+      return new Promise<{ ok: true; value: { items: unknown[] } }>((resolve, reject) => {
+        const done = setTimeout(() => {
+          resolve({
+            ok: true,
+            value: { items: [{ sessionId: 's-bridge-late', cwd: '/repo', updatedAt: 1 }] },
+          })
+        }, 62_000)
+        signal.addEventListener('abort', () => {
+          clearTimeout(done)
+          reject(signal.reason ?? new DOMException('aborted', 'AbortError'))
+        }, { once: true })
+      })
+    })
+    const rootGateway = gateway({ dispatch })
+    const cache = new HostSessionListCache(rootGateway)
+    const bridge = new HarnessRemoteBridge(
+      rootGateway,
+      vi.fn(async () => undefined),
+      undefined,
+      '0.2.2',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      cache,
+    )
+    try {
+      const firstOutcome = bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } }).then(
+        result => ({ ok: true as const, result }),
+        (error: unknown) => ({ ok: false as const, error }),
+      )
+
+      await vi.advanceTimersByTimeAsync(59_000)
+      const secondCall = bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+      expect(dispatch).toHaveBeenCalledTimes(1)
+
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(await firstOutcome).toMatchObject({ ok: false, error: { name: 'TimeoutError' } })
+
+      await vi.advanceTimersByTimeAsync(2_000)
+      await expect(secondCall).resolves.toEqual({
+        ok: true,
+        value: { items: [{ sessionId: 's-bridge-late', cwd: '/repo', updatedAt: 1 }] },
+      })
+      expect(dispatch).toHaveBeenCalledTimes(1)
+    } finally {
+      await bridge.closeAll()
+      await cache.close()
+      vi.useRealTimers()
     }
   })
 })

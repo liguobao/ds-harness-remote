@@ -94845,7 +94845,9 @@ var SESSION_CATALOG_PROJECTION_KEYS = /* @__PURE__ */ new Set([
   "summary",
   "sessionListMetadata",
   "modelSelection",
-  "agentPreset"
+  "agentPreset",
+  "permissions",
+  "agentTeam"
 ]);
 var HostAttentionTracker = class {
   constructor(options = {}) {
@@ -94868,6 +94870,7 @@ var HostAttentionTracker = class {
   harnessQuestionProjectionSeqs = /* @__PURE__ */ new Map();
   harnessQuestionEventToItemId = /* @__PURE__ */ new Map();
   observedControlSessionIds = /* @__PURE__ */ new Set();
+  observedControlSessionStates = /* @__PURE__ */ new Map();
   criticalNotifiedIds = /* @__PURE__ */ new Set();
   botNamesById = /* @__PURE__ */ new Map();
   roomNamesById = /* @__PURE__ */ new Map();
@@ -95578,6 +95581,7 @@ var HostAttentionTracker = class {
     this.harnessQuestionProjectionSeqs.clear();
     this.harnessQuestionEventToItemId.clear();
     this.observedControlSessionIds.clear();
+    this.observedControlSessionStates.clear();
     this.hasControlBaseline = false;
     this.criticalNotifiedIds.clear();
     this.botNamesById.clear();
@@ -95783,9 +95787,15 @@ var HostAttentionTracker = class {
     if (frame.type === "baseline" && isRecord12(frame.value) && isRecord12(frame.value.projections)) {
       const nextIds = /* @__PURE__ */ new Set();
       const sessionsWithUserQuestions = /* @__PURE__ */ new Set();
+      const baselineStates = [];
       for (const [sessionId, block] of Object.entries(frame.value.projections)) {
         if (sessionId.length === 0) continue;
         nextIds.add(sessionId);
+        while (nextIds.size > MAX_TRACKED_TITLES) {
+          const oldest = nextIds.values().next().value;
+          if (oldest === void 0) break;
+          nextIds.delete(oldest);
+        }
         if (!isRecord12(block) || !isRecord12(block.values)) continue;
         const seq = typeof block.asOfSeq === "number" ? block.asOfSeq : void 0;
         if (Object.hasOwn(block.values, "title")) {
@@ -95795,6 +95805,12 @@ var HostAttentionTracker = class {
           sessionsWithUserQuestions.add(sessionId);
           this.applyHarnessControlProjection(sessionId, "userQuestions", block.values.userQuestions, seq);
         }
+        if (Object.hasOwn(block.values, "status")) {
+          baselineStates.push([sessionId, "status", block.values.status]);
+        }
+        if (Object.hasOwn(block.values, "turnState")) {
+          baselineStates.push([sessionId, "turnState", block.values.turnState]);
+        }
       }
       for (const [sessionId, ids] of [...this.projectedHarnessQuestionIds.entries()]) {
         if (sessionsWithUserQuestions.has(sessionId)) continue;
@@ -95803,24 +95819,44 @@ var HostAttentionTracker = class {
       }
       if (!this.hasControlBaseline) {
         this.hasControlBaseline = true;
-        for (const id7 of nextIds) this.observedControlSessionIds.add(id7);
-      } else if (!sameStringSet(this.observedControlSessionIds, nextIds)) {
         this.observedControlSessionIds.clear();
+        this.observedControlSessionStates.clear();
         for (const id7 of nextIds) this.observedControlSessionIds.add(id7);
-        this.notifyHarnessSessionCatalogChanged();
+        for (const [sessionId, key, value] of baselineStates) {
+          if (nextIds.has(sessionId)) {
+            this.recordControlSessionStateTransition(sessionId, key, value);
+          }
+        }
+      } else {
+        let catalogChanged = !sameStringSet(this.observedControlSessionIds, nextIds);
+        if (catalogChanged) {
+          this.observedControlSessionIds.clear();
+          for (const id7 of nextIds) this.observedControlSessionIds.add(id7);
+          for (const sessionId of [...this.observedControlSessionStates.keys()]) {
+            if (!nextIds.has(sessionId)) this.observedControlSessionStates.delete(sessionId);
+          }
+        }
+        for (const [sessionId, key, value] of baselineStates) {
+          if (nextIds.has(sessionId) && this.recordControlSessionStateTransition(sessionId, key, value)) {
+            catalogChanged = true;
+          }
+        }
+        if (catalogChanged) this.notifyHarnessSessionCatalogChanged();
       }
       return;
     }
     if (frame.type === "projection" && typeof frame.sessionId === "string" && frame.sessionId.length > 0) {
-      let catalogChanged = !this.observedControlSessionIds.has(frame.sessionId);
-      if (catalogChanged) this.observedControlSessionIds.add(frame.sessionId);
+      let catalogChanged = this.rememberControlSessionId(frame.sessionId);
       const seq = typeof frame.seq === "number" ? frame.seq : void 0;
       if (Array.isArray(frame.changes)) {
         for (const change of frame.changes) {
-          if (isRecord12(change) && change.key === "title") {
+          if (!isRecord12(change) || typeof change.key !== "string") continue;
+          if (change.key === "title") {
             this.applyHarnessControlProjection(frame.sessionId, "title", change.val, seq);
           }
-          if (isRecord12(change) && typeof change.key === "string" && SESSION_CATALOG_PROJECTION_KEYS.has(change.key)) {
+          if (SESSION_CATALOG_PROJECTION_KEYS.has(change.key)) {
+            catalogChanged = true;
+          } else if ((change.key === "status" || change.key === "turnState") && this.recordControlSessionStateTransition(frame.sessionId, change.key, change.val)) {
             catalogChanged = true;
           }
         }
@@ -95833,11 +95869,42 @@ var HostAttentionTracker = class {
         return;
       }
       if (typeof frame.key === "string") {
-        if (SESSION_CATALOG_PROJECTION_KEYS.has(frame.key)) catalogChanged = true;
+        if (SESSION_CATALOG_PROJECTION_KEYS.has(frame.key)) {
+          catalogChanged = true;
+        } else if ((frame.key === "status" || frame.key === "turnState") && this.recordControlSessionStateTransition(frame.sessionId, frame.key, frame.value)) {
+          catalogChanged = true;
+        }
         this.applyHarnessControlProjection(frame.sessionId, frame.key, frame.value, seq);
       }
       if (catalogChanged) this.notifyHarnessSessionCatalogChanged();
     }
+  }
+  rememberControlSessionId(sessionId) {
+    if (this.observedControlSessionIds.has(sessionId)) {
+      this.observedControlSessionIds.delete(sessionId);
+      this.observedControlSessionIds.add(sessionId);
+      return false;
+    }
+    this.observedControlSessionIds.add(sessionId);
+    while (this.observedControlSessionIds.size > MAX_TRACKED_TITLES) {
+      const oldest = this.observedControlSessionIds.values().next().value;
+      if (oldest === void 0) break;
+      this.observedControlSessionIds.delete(oldest);
+    }
+    return true;
+  }
+  recordControlSessionStateTransition(sessionId, key, value) {
+    const signature = controlStateSignature(value);
+    const existing = this.observedControlSessionStates.get(sessionId);
+    const previous = existing?.[key];
+    this.observedControlSessionStates.delete(sessionId);
+    this.observedControlSessionStates.set(sessionId, { ...existing, [key]: signature });
+    while (this.observedControlSessionStates.size > MAX_TRACKED_TITLES) {
+      const oldest = this.observedControlSessionStates.keys().next().value;
+      if (oldest === void 0) break;
+      this.observedControlSessionStates.delete(oldest);
+    }
+    return previous !== signature;
   }
   notifyHarnessSessionCatalogChanged() {
     try {
@@ -96402,6 +96469,20 @@ function sameStringSet(left, right) {
     if (!right.has(item)) return false;
   }
   return true;
+}
+function controlStateSignature(value) {
+  if (value === void 0) return "u";
+  if (value === null) return "n";
+  if (typeof value === "string") return `s:${value}`;
+  if (typeof value === "number" || typeof value === "boolean") return `p:${String(value)}`;
+  try {
+    const serialized = JSON.stringify(value);
+    if (typeof serialized === "string") {
+      return serialized.length <= 256 ? `j:${serialized}` : `h:${serialized.length}:${serialized.slice(0, 128)}`;
+    }
+  } catch {
+  }
+  return "o";
 }
 function isRecord12(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -115998,7 +116079,7 @@ var HostSessionListCache = class {
   now;
   monotonicNow;
   lifetime = new AbortController();
-  activeControllers = /* @__PURE__ */ new Set();
+  activeScans = /* @__PURE__ */ new Set();
   scanGateway;
   ownedPeer;
   closed = false;
@@ -116025,38 +116106,103 @@ var HostSessionListCache = class {
         scanDurationMs: 0
       };
     }
-    const existing = this.inFlight.get(key);
-    if (existing !== void 0) {
-      const outcome2 = await waitWithSignal(existing.promise, signal);
+    const waiter = this.createWaiterBudget(signal);
+    try {
+      const existing = this.inFlight.get(key);
+      if (existing !== void 0) {
+        this.extendScanTimeout(existing);
+        try {
+          const outcome2 = await waitWithSignal(existing.promise, waiter.signal);
+          return {
+            result: outcome2.filteredResult,
+            cache: "coalesced",
+            scannedCount: outcome2.scannedCount,
+            returnedCount: outcome2.returnedCount,
+            scanDurationMs: outcome2.scanDurationMs
+          };
+        } catch (error62) {
+          if (!existing.timedOut || waiter.signal.aborted || this.closed) {
+            throw error62;
+          }
+          const refreshed = this.readValidCache(key);
+          if (refreshed !== void 0) {
+            return {
+              result: refreshed.filteredResult,
+              cache: "hit",
+              scannedCount: refreshed.scannedCount,
+              returnedCount: refreshed.returnedCount,
+              scanDurationMs: 0
+            };
+          }
+        }
+      }
+      if (this.closed) {
+        throw new DOMException("The session list cache is closed.", "AbortError");
+      }
+      const nextExisting = this.inFlight.get(key);
+      if (nextExisting !== void 0) {
+        this.extendScanTimeout(nextExisting);
+        const outcome2 = await waitWithSignal(nextExisting.promise, waiter.signal);
+        return {
+          result: outcome2.filteredResult,
+          cache: "coalesced",
+          scannedCount: outcome2.scannedCount,
+          returnedCount: outcome2.returnedCount,
+          scanDurationMs: outcome2.scanDurationMs
+        };
+      }
+      const scan = this.startScan(key, payload);
+      const outcome = await waitWithSignal(scan.promise, waiter.signal);
       return {
-        result: outcome2.filteredResult,
-        cache: "coalesced",
-        scannedCount: outcome2.scannedCount,
-        returnedCount: outcome2.returnedCount,
-        scanDurationMs: outcome2.scanDurationMs
+        result: outcome.filteredResult,
+        cache: "miss",
+        scannedCount: outcome.scannedCount,
+        returnedCount: outcome.returnedCount,
+        scanDurationMs: outcome.scanDurationMs
       };
+    } finally {
+      waiter.dispose();
     }
-    const scan = this.startScan(key, payload);
-    const outcome = await waitWithSignal(scan.promise, signal);
-    return {
-      result: outcome.filteredResult,
-      cache: "miss",
-      scannedCount: outcome.scannedCount,
-      returnedCount: outcome.returnedCount,
-      scanDurationMs: outcome.scanDurationMs
-    };
   }
   async resolveWorkspaceRoot(sessionId, signal) {
     signal.throwIfAborted();
-    const cached2 = this.readAnyValidCache();
-    if (cached2 !== void 0) {
-      return cached2.workspaceRoots.get(sessionId);
+    const cachedRoot = this.readValidCache("_request")?.workspaceRoots.get(sessionId) ?? this.readValidCache("empty")?.workspaceRoots.get(sessionId);
+    if (cachedRoot !== void 0) {
+      return cachedRoot;
     }
     if (this.closed) return void 0;
-    const scan = this.inFlight.get("_request") ?? this.startScan("_request", { args: { _request: {} } });
-    const outcome = await waitWithSignal(scan.promise, signal);
-    signal.throwIfAborted();
-    return outcome.workspaceRoots.get(sessionId);
+    const waiter = this.createWaiterBudget(signal);
+    try {
+      const existing = this.inFlight.get("_request") ?? this.inFlight.get("empty");
+      if (existing !== void 0) {
+        this.extendScanTimeout(existing);
+        try {
+          const outcome2 = await waitWithSignal(existing.promise, waiter.signal);
+          signal.throwIfAborted();
+          if (existing.key === "_request" || outcome2.filteredResult.ok === true) {
+            return outcome2.workspaceRoots.get(sessionId);
+          }
+        } catch (error62) {
+          if (!existing.timedOut || waiter.signal.aborted || this.closed) {
+            throw error62;
+          }
+        }
+        if (this.closed) return void 0;
+      }
+      const nextExisting = this.inFlight.get("_request");
+      if (nextExisting !== void 0) {
+        this.extendScanTimeout(nextExisting);
+        const outcome2 = await waitWithSignal(nextExisting.promise, waiter.signal);
+        signal.throwIfAborted();
+        return outcome2.workspaceRoots.get(sessionId);
+      }
+      const scan = this.startScan("_request", { args: { _request: {} } });
+      const outcome = await waitWithSignal(scan.promise, waiter.signal);
+      signal.throwIfAborted();
+      return outcome.workspaceRoots.get(sessionId);
+    } finally {
+      waiter.dispose();
+    }
   }
   invalidate() {
     this.minValidEpoch = ++this.epoch;
@@ -116066,17 +116212,21 @@ var HostSessionListCache = class {
   async close() {
     if (this.closed) return;
     this.closed = true;
-    this.invalidate();
     const closeError = new DOMException("The session list cache is closed.", "AbortError");
+    for (const scan of this.activeScans) {
+      if (scan.timer !== void 0) {
+        clearTimeout(scan.timer);
+        scan.timer = void 0;
+      }
+      if (!scan.controller.signal.aborted) {
+        scan.controller.abort(closeError);
+      }
+    }
+    this.activeScans.clear();
+    this.invalidate();
     if (!this.lifetime.signal.aborted) {
       this.lifetime.abort(closeError);
     }
-    for (const controller of this.activeControllers) {
-      if (!controller.signal.aborted) {
-        controller.abort(closeError);
-      }
-    }
-    this.activeControllers.clear();
     const peer = this.ownedPeer;
     this.ownedPeer = void 0;
     this.scanGateway = void 0;
@@ -116088,9 +116238,6 @@ var HostSessionListCache = class {
     if (entry.expiresAt > this.now()) return entry;
     this.cached.delete(key);
     return void 0;
-  }
-  readAnyValidCache() {
-    return this.readValidCache("_request") ?? this.readValidCache("empty");
   }
   ensureGateway() {
     if (this.closed || this.localGateway?.supportsCarrier !== true) {
@@ -116106,22 +116253,61 @@ var HostSessionListCache = class {
     }
     return this.scanGateway;
   }
+  armScanTimer(scan, delayMs) {
+    if (scan.timer !== void 0) {
+      clearTimeout(scan.timer);
+    }
+    scan.timer = setTimeout(() => {
+      scan.timer = void 0;
+      scan.timedOut = true;
+      if (this.inFlight.get(scan.key) === scan) {
+        this.inFlight.delete(scan.key);
+      }
+      if (!scan.controller.signal.aborted) {
+        scan.controller.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+      }
+    }, Math.max(0, delayMs));
+    scan.timer.unref?.();
+  }
+  extendScanTimeout(scan) {
+    if (this.closed || scan.timedOut || scan.controller.signal.aborted) return;
+    const now = this.monotonicNow();
+    const maxDeadline = scan.startedAt + this.scanTimeoutMs * 2;
+    const desiredDeadline = Math.min(now + this.scanTimeoutMs, maxDeadline);
+    if (desiredDeadline <= scan.deadlineAt) return;
+    scan.deadlineAt = desiredDeadline;
+    this.armScanTimer(scan, desiredDeadline - now);
+  }
+  createWaiterBudget(signal) {
+    const controller = new AbortController();
+    const timer2 = setTimeout(() => {
+      if (!controller.signal.aborted) {
+        controller.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+      }
+    }, this.scanTimeoutMs);
+    timer2.unref?.();
+    return {
+      signal: AbortSignal.any([signal, controller.signal]),
+      dispose: () => clearTimeout(timer2)
+    };
+  }
   startScan(key, payload) {
     const gateway = this.ensureGateway();
     const scanEpoch = ++this.epoch;
     const controller = new AbortController();
-    this.activeControllers.add(controller);
-    const timer2 = setTimeout(() => {
-      controller.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
-    }, this.scanTimeoutMs);
-    timer2.unref?.();
     const scanSignal = AbortSignal.any([this.lifetime.signal, controller.signal]);
     const scanStartedAt = this.monotonicNow();
     const scan = {
+      key,
       epoch: scanEpoch,
+      startedAt: scanStartedAt,
+      deadlineAt: scanStartedAt + this.scanTimeoutMs,
+      timedOut: false,
       controller,
       promise: Promise.resolve()
     };
+    this.activeScans.add(scan);
+    this.armScanTimer(scan, this.scanTimeoutMs);
     scan.promise = (async () => {
       const rawResult = await gateway.dispatch("session/list", payload, scanSignal);
       const scanDurationMs = Math.max(0, Math.round(this.monotonicNow() - scanStartedAt));
@@ -116145,8 +116331,11 @@ var HostSessionListCache = class {
       }
       return outcome;
     })().finally(() => {
-      clearTimeout(timer2);
-      this.activeControllers.delete(controller);
+      if (scan.timer !== void 0) {
+        clearTimeout(scan.timer);
+        scan.timer = void 0;
+      }
+      this.activeScans.delete(scan);
       if (this.inFlight.get(key) === scan) {
         this.inFlight.delete(key);
       }
@@ -116263,8 +116452,10 @@ var SESSION_LIST_INVALIDATING_ENDPOINTS = /* @__PURE__ */ new Set([
   "session/prompt",
   "session/cancel",
   "session/selectModel",
+  "session/selectPermission",
   "session/initializeDefaultModel",
   "agentPresets/select",
+  "agentTeams/setEnabled",
   "commands/execute",
   "workspace/archiveSession",
   "workspace/unarchiveSession",
@@ -116275,6 +116466,7 @@ var SESSION_LIST_INVALIDATING_ENDPOINTS = /* @__PURE__ */ new Set([
 var SESSION_LIST_INVALIDATING_EVENTS = /* @__PURE__ */ new Set([
   "api-session/added",
   "api-session/removed",
+  "api-session/status",
   "api-session/updated"
 ]);
 var HARNESS_REMOTE_ALLOWLIST = [

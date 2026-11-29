@@ -818,7 +818,7 @@ describe('HostPluginRuntime multi-Client routing', () => {
     let releaseFirstScan!: (value: TypertRpcResult) => void
     const peerDisposals: Array<{ interactions?: string; disposed: boolean }> = []
     const controlStream = createManualStream([
-      { type: 'baseline', value: { projections: { s1: { asOfSeq: 1, values: { title: 'Initial' } } } } },
+      { type: 'baseline', value: { projections: { s1: { asOfSeq: 1, values: { title: 'Initial', status: 'running' } } } } },
     ])
 
     const makePeer = (interactions?: 'answer' | 'none'): LocalTypertGateway => {
@@ -966,7 +966,7 @@ describe('HostPluginRuntime multi-Client routing', () => {
       })
       expect(fullScans).toBe(1)
 
-      // High-frequency runtime session/control projections do not invalidate cache.
+      // High-frequency runtime session/control projections and unchanged status do not invalidate cache.
       await vi.waitFor(() => expect(controlStream.isOpened()).toBe(true))
       controlStream.push({
         type: 'projection',
@@ -982,11 +982,18 @@ describe('HostPluginRuntime multi-Client routing', () => {
       await sendRpc(phone, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } })
       expect(fullScans).toBe(1)
 
-      // Catalog metadata session/control projection update invalidates cache.
-      controlStream.push({ type: 'projection', sessionId: 's1', seq: 4, changes: [{ key: 'title', val: 'Updated' }] })
+      // Turn-completion status transition invalidates cache.
+      controlStream.push({ type: 'projection', sessionId: 's1', seq: 4, key: 'status', value: 'idle' })
       await vi.waitFor(async () => {
         await sendRpc(phone, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } })
         expect(fullScans).toBe(2)
+      })
+
+      // Catalog metadata session/control projection update invalidates cache.
+      controlStream.push({ type: 'projection', sessionId: 's1', seq: 5, changes: [{ key: 'title', val: 'Updated' }] })
+      await vi.waitFor(async () => {
+        await sendRpc(phone, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } })
+        expect(fullScans).toBe(3)
       })
 
       // SessionTransfer import invalidates cache.
@@ -1017,7 +1024,7 @@ describe('HostPluginRuntime multi-Client routing', () => {
       expect(attached).toHaveLength(1)
 
       await sendRpc(phone, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } })
-      expect(fullScans).toBe(3)
+      expect(fullScans).toBe(4)
     } finally {
       controlStream.end()
       await runtime.close()

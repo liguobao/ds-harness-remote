@@ -139,8 +139,10 @@ const SESSION_LIST_INVALIDATING_ENDPOINTS = new Set([
   'session/prompt',
   'session/cancel',
   'session/selectModel',
+  'session/selectPermission',
   'session/initializeDefaultModel',
   'agentPresets/select',
+  'agentTeams/setEnabled',
   'commands/execute',
   'workspace/archiveSession',
   'workspace/unarchiveSession',
@@ -151,6 +153,7 @@ const SESSION_LIST_INVALIDATING_ENDPOINTS = new Set([
 const SESSION_LIST_INVALIDATING_EVENTS = new Set([
   'api-session/added',
   'api-session/removed',
+  'api-session/status',
   'api-session/updated',
 ])
 

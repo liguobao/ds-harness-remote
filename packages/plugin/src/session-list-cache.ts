@@ -34,7 +34,12 @@ interface CachedSessionList extends SessionListScanOutcome {
 }
 
 interface InFlightSessionListScan {
+  key: DefaultSessionListPayloadKey
   epoch: number
+  startedAt: number
+  deadlineAt: number
+  timedOut: boolean
+  timer?: ReturnType<typeof setTimeout>
   controller: AbortController
   promise: Promise<SessionListScanOutcome>
 }
@@ -239,7 +244,7 @@ export class HostSessionListCache {
   private readonly now: () => number
   private readonly monotonicNow: () => number
   private readonly lifetime = new AbortController()
-  private readonly activeControllers = new Set<AbortController>()
+  private readonly activeScans = new Set<InFlightSessionListScan>()
   private scanGateway?: LocalTypertGateway
   private ownedPeer?: LocalTypertGateway
   private closed = false
@@ -277,39 +282,105 @@ export class HostSessionListCache {
         scanDurationMs: 0,
       }
     }
-    const existing = this.inFlight.get(key)
-    if (existing !== undefined) {
-      const outcome = await waitWithSignal(existing.promise, signal)
+    const waiter = this.createWaiterBudget(signal)
+    try {
+      const existing = this.inFlight.get(key)
+      if (existing !== undefined) {
+        this.extendScanTimeout(existing)
+        try {
+          const outcome = await waitWithSignal(existing.promise, waiter.signal)
+          return {
+            result: outcome.filteredResult,
+            cache: 'coalesced',
+            scannedCount: outcome.scannedCount,
+            returnedCount: outcome.returnedCount,
+            scanDurationMs: outcome.scanDurationMs,
+          }
+        } catch (error) {
+          if (!existing.timedOut || waiter.signal.aborted || this.closed) {
+            throw error
+          }
+          const refreshed = this.readValidCache(key)
+          if (refreshed !== undefined) {
+            return {
+              result: refreshed.filteredResult,
+              cache: 'hit',
+              scannedCount: refreshed.scannedCount,
+              returnedCount: refreshed.returnedCount,
+              scanDurationMs: 0,
+            }
+          }
+        }
+      }
+      if (this.closed) {
+        throw new DOMException('The session list cache is closed.', 'AbortError')
+      }
+      const nextExisting = this.inFlight.get(key)
+      if (nextExisting !== undefined) {
+        this.extendScanTimeout(nextExisting)
+        const outcome = await waitWithSignal(nextExisting.promise, waiter.signal)
+        return {
+          result: outcome.filteredResult,
+          cache: 'coalesced',
+          scannedCount: outcome.scannedCount,
+          returnedCount: outcome.returnedCount,
+          scanDurationMs: outcome.scanDurationMs,
+        }
+      }
+      const scan = this.startScan(key, payload)
+      const outcome = await waitWithSignal(scan.promise, waiter.signal)
       return {
         result: outcome.filteredResult,
-        cache: 'coalesced',
+        cache: 'miss',
         scannedCount: outcome.scannedCount,
         returnedCount: outcome.returnedCount,
         scanDurationMs: outcome.scanDurationMs,
       }
-    }
-    const scan = this.startScan(key, payload)
-    const outcome = await waitWithSignal(scan.promise, signal)
-    return {
-      result: outcome.filteredResult,
-      cache: 'miss',
-      scannedCount: outcome.scannedCount,
-      returnedCount: outcome.returnedCount,
-      scanDurationMs: outcome.scanDurationMs,
+    } finally {
+      waiter.dispose()
     }
   }
 
   async resolveWorkspaceRoot(sessionId: string, signal: AbortSignal): Promise<string | undefined> {
     signal.throwIfAborted()
-    const cached = this.readAnyValidCache()
-    if (cached !== undefined) {
-      return cached.workspaceRoots.get(sessionId)
+    const cachedRoot = this.readValidCache('_request')?.workspaceRoots.get(sessionId)
+      ?? this.readValidCache('empty')?.workspaceRoots.get(sessionId)
+    if (cachedRoot !== undefined) {
+      return cachedRoot
     }
     if (this.closed) return undefined
-    const scan = this.inFlight.get('_request') ?? this.startScan('_request', { args: { _request: {} } })
-    const outcome = await waitWithSignal(scan.promise, signal)
-    signal.throwIfAborted()
-    return outcome.workspaceRoots.get(sessionId)
+    const waiter = this.createWaiterBudget(signal)
+    try {
+      const existing = this.inFlight.get('_request') ?? this.inFlight.get('empty')
+      if (existing !== undefined) {
+        this.extendScanTimeout(existing)
+        try {
+          const outcome = await waitWithSignal(existing.promise, waiter.signal)
+          signal.throwIfAborted()
+          if (existing.key === '_request' || outcome.filteredResult.ok === true) {
+            return outcome.workspaceRoots.get(sessionId)
+          }
+        } catch (error) {
+          if (!existing.timedOut || waiter.signal.aborted || this.closed) {
+            throw error
+          }
+        }
+        if (this.closed) return undefined
+      }
+      const nextExisting = this.inFlight.get('_request')
+      if (nextExisting !== undefined) {
+        this.extendScanTimeout(nextExisting)
+        const outcome = await waitWithSignal(nextExisting.promise, waiter.signal)
+        signal.throwIfAborted()
+        return outcome.workspaceRoots.get(sessionId)
+      }
+      const scan = this.startScan('_request', { args: { _request: {} } })
+      const outcome = await waitWithSignal(scan.promise, waiter.signal)
+      signal.throwIfAborted()
+      return outcome.workspaceRoots.get(sessionId)
+    } finally {
+      waiter.dispose()
+    }
   }
 
   invalidate(): void {
@@ -321,17 +392,21 @@ export class HostSessionListCache {
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
-    this.invalidate()
     const closeError = new DOMException('The session list cache is closed.', 'AbortError')
+    for (const scan of this.activeScans) {
+      if (scan.timer !== undefined) {
+        clearTimeout(scan.timer)
+        scan.timer = undefined
+      }
+      if (!scan.controller.signal.aborted) {
+        scan.controller.abort(closeError)
+      }
+    }
+    this.activeScans.clear()
+    this.invalidate()
     if (!this.lifetime.signal.aborted) {
       this.lifetime.abort(closeError)
     }
-    for (const controller of this.activeControllers) {
-      if (!controller.signal.aborted) {
-        controller.abort(closeError)
-      }
-    }
-    this.activeControllers.clear()
     const peer = this.ownedPeer
     this.ownedPeer = undefined
     this.scanGateway = undefined
@@ -344,10 +419,6 @@ export class HostSessionListCache {
     if (entry.expiresAt > this.now()) return entry
     this.cached.delete(key)
     return undefined
-  }
-
-  private readAnyValidCache(): CachedSessionList | undefined {
-    return this.readValidCache('_request') ?? this.readValidCache('empty')
   }
 
   private ensureGateway(): LocalTypertGateway {
@@ -365,22 +436,64 @@ export class HostSessionListCache {
     return this.scanGateway
   }
 
+  private armScanTimer(scan: InFlightSessionListScan, delayMs: number): void {
+    if (scan.timer !== undefined) {
+      clearTimeout(scan.timer)
+    }
+    scan.timer = setTimeout(() => {
+      scan.timer = undefined
+      scan.timedOut = true
+      if (this.inFlight.get(scan.key) === scan) {
+        this.inFlight.delete(scan.key)
+      }
+      if (!scan.controller.signal.aborted) {
+        scan.controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))
+      }
+    }, Math.max(0, delayMs))
+    scan.timer.unref?.()
+  }
+
+  private extendScanTimeout(scan: InFlightSessionListScan): void {
+    if (this.closed || scan.timedOut || scan.controller.signal.aborted) return
+    const now = this.monotonicNow()
+    const maxDeadline = scan.startedAt + this.scanTimeoutMs * 2
+    const desiredDeadline = Math.min(now + this.scanTimeoutMs, maxDeadline)
+    if (desiredDeadline <= scan.deadlineAt) return
+    scan.deadlineAt = desiredDeadline
+    this.armScanTimer(scan, desiredDeadline - now)
+  }
+
+  private createWaiterBudget(signal: AbortSignal): { signal: AbortSignal; dispose: () => void } {
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      if (!controller.signal.aborted) {
+        controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))
+      }
+    }, this.scanTimeoutMs)
+    timer.unref?.()
+    return {
+      signal: AbortSignal.any([signal, controller.signal]),
+      dispose: () => clearTimeout(timer),
+    }
+  }
+
   private startScan(key: DefaultSessionListPayloadKey, payload: unknown): InFlightSessionListScan {
     const gateway = this.ensureGateway()
     const scanEpoch = ++this.epoch
     const controller = new AbortController()
-    this.activeControllers.add(controller)
-    const timer = setTimeout(() => {
-      controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))
-    }, this.scanTimeoutMs)
-    timer.unref?.()
     const scanSignal = AbortSignal.any([this.lifetime.signal, controller.signal])
     const scanStartedAt = this.monotonicNow()
     const scan: InFlightSessionListScan = {
+      key,
       epoch: scanEpoch,
+      startedAt: scanStartedAt,
+      deadlineAt: scanStartedAt + this.scanTimeoutMs,
+      timedOut: false,
       controller,
       promise: Promise.resolve() as unknown as Promise<SessionListScanOutcome>,
     }
+    this.activeScans.add(scan)
+    this.armScanTimer(scan, this.scanTimeoutMs)
     scan.promise = (async (): Promise<SessionListScanOutcome> => {
       const rawResult = await gateway.dispatch('session/list', payload, scanSignal)
       const scanDurationMs = Math.max(0, Math.round(this.monotonicNow() - scanStartedAt))
@@ -404,8 +517,11 @@ export class HostSessionListCache {
       }
       return outcome
     })().finally(() => {
-      clearTimeout(timer)
-      this.activeControllers.delete(controller)
+      if (scan.timer !== undefined) {
+        clearTimeout(scan.timer)
+        scan.timer = undefined
+      }
+      this.activeScans.delete(scan)
       if (this.inFlight.get(key) === scan) {
         this.inFlight.delete(key)
       }

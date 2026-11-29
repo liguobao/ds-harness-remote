@@ -227,7 +227,7 @@ describe('HostSessionListCache', () => {
         },
       },
       {
-        name: 'resolves workspace roots from pre-trimmed catalog including subagents and rows beyond 2048',
+        name: 'resolves workspace roots from pre-trimmed catalog including subagents and rows beyond 2048, and falls back to live scan on cache miss',
         run: async () => {
           const rows = [
             ...Array.from({ length: 2_060 }, (_, index) => ({
@@ -243,7 +243,24 @@ describe('HostSessionListCache', () => {
               cwd: '/workspaces/subagent-child',
             },
           ]
-          const dispatch = vi.fn(async (): Promise<TypertRpcResult> => ({ ok: true, value: { items: rows } }))
+          let includeNewChild = false
+          const dispatch = vi.fn(async (): Promise<TypertRpcResult> => ({
+            ok: true,
+            value: {
+              items: includeNewChild
+                ? [
+                    ...rows,
+                    {
+                      sessionId: 'new-child',
+                      parentSessionId: 'root-2059',
+                      origin: 'subagent',
+                      updatedAt: 10_000,
+                      cwd: '/workspaces/new-child',
+                    },
+                  ]
+                : rows,
+            },
+          }))
           const cache = new HostSessionListCache(gateway({ dispatch }))
 
           const list = await cache.get({ args: {} }, new AbortController().signal)
@@ -253,9 +270,55 @@ describe('HostSessionListCache', () => {
 
           await expect(cache.resolveWorkspaceRoot('root-0', new AbortController().signal)).resolves.toBe('/workspaces/root-0')
           await expect(cache.resolveWorkspaceRoot('child-1', new AbortController().signal)).resolves.toBe('/workspaces/subagent-child')
-          await expect(cache.resolveWorkspaceRoot('missing', new AbortController().signal)).resolves.toBeUndefined()
           expect(dispatch).toHaveBeenCalledTimes(1)
+
+          includeNewChild = true
+          await expect(cache.resolveWorkspaceRoot('new-child', new AbortController().signal)).resolves.toBe('/workspaces/new-child')
+          expect(dispatch).toHaveBeenCalledTimes(2)
+
+          await expect(cache.resolveWorkspaceRoot('missing', new AbortController().signal)).resolves.toBeUndefined()
+          expect(dispatch).toHaveBeenCalledTimes(3)
           await cache.close()
+        },
+      },
+      {
+        name: 'resolveWorkspaceRoot reuses an in-flight empty scan when successful and falls back to _request if empty is rejected',
+        run: async () => {
+          let releaseEmptyOk!: (value: TypertRpcResult) => void
+          const dispatchSuccess = vi.fn(() => new Promise<TypertRpcResult>(resolve => { releaseEmptyOk = resolve }))
+          const cacheSuccess = new HostSessionListCache(gateway({ dispatch: dispatchSuccess }))
+
+          const emptyList = cacheSuccess.get({ args: {} }, new AbortController().signal)
+          const resolvedFromEmpty = cacheSuccess.resolveWorkspaceRoot('s-empty', new AbortController().signal)
+          expect(dispatchSuccess).toHaveBeenCalledTimes(1)
+
+          releaseEmptyOk({ ok: true, value: { items: [{ sessionId: 's-empty', cwd: '/workspaces/from-empty' }] } })
+          await expect(emptyList).resolves.toMatchObject({ cache: 'miss' })
+          await expect(resolvedFromEmpty).resolves.toBe('/workspaces/from-empty')
+          await cacheSuccess.close()
+
+          let releaseEmptyErr!: (value: TypertRpcResult) => void
+          const dispatchFallback = vi.fn((_endpoint: string, payload: unknown) => {
+            const args = (payload as { args?: Record<string, unknown> })?.args
+            if (args && '_request' in args) {
+              return Promise.resolve({
+                ok: true as const,
+                value: { items: [{ sessionId: 's-strict', cwd: '/workspaces/strict-fallback' }] },
+              })
+            }
+            return new Promise<TypertRpcResult>(resolve => { releaseEmptyErr = resolve })
+          })
+          const cacheFallback = new HostSessionListCache(gateway({ dispatch: dispatchFallback }))
+
+          const failingEmpty = cacheFallback.get({ args: {} }, new AbortController().signal)
+          const resolvedAfterFallback = cacheFallback.resolveWorkspaceRoot('s-strict', new AbortController().signal)
+          expect(dispatchFallback).toHaveBeenCalledTimes(1)
+
+          releaseEmptyErr({ ok: false, error: { code: 'gateway/arguments-invalid', message: 'Expected _request', details: {} } })
+          await expect(failingEmpty).resolves.toMatchObject({ result: { ok: false } })
+          await expect(resolvedAfterFallback).resolves.toBe('/workspaces/strict-fallback')
+          expect(dispatchFallback).toHaveBeenCalledTimes(2)
+          await cacheFallback.close()
         },
       },
       {
@@ -286,6 +349,110 @@ describe('HostSessionListCache', () => {
         },
       },
     ])
+  })
+
+  it('extends shared scan timeout for late coalesced waiters and falls back to a fresh scan after the lifetime cap', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
+    try {
+      // Scenario 1: t=0s scan takes 62s; t=59s waiter coalesces; t=60s first times out; t=62s second succeeds.
+      let scanSignal!: AbortSignal
+      const dispatch = vi.fn((_endpoint: string, _payload: unknown, signal: AbortSignal) => {
+        scanSignal = signal
+        return new Promise<TypertRpcResult>((resolve, reject) => {
+          const done = setTimeout(() => {
+            resolve({ ok: true, value: { items: [{ sessionId: 's-late', cwd: '/workspaces/late' }] } })
+          }, 62_000)
+          signal.addEventListener('abort', () => {
+            clearTimeout(done)
+            reject(signal.reason ?? new DOMException('aborted', 'AbortError'))
+          }, { once: true })
+        })
+      })
+      const cache = new HostSessionListCache(gateway({ dispatch }))
+
+      const firstOutcome = cache.get({ args: { _request: {} } }, new AbortController().signal).then(
+        result => ({ ok: true as const, result }),
+        (error: unknown) => ({ ok: false as const, error }),
+      )
+
+      await vi.advanceTimersByTimeAsync(59_000)
+      const secondPromise = cache.get({ args: { _request: {} } }, new AbortController().signal)
+      expect(dispatch).toHaveBeenCalledTimes(1)
+
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(await firstOutcome).toMatchObject({ ok: false, error: { name: 'TimeoutError' } })
+      expect(scanSignal.aborted).toBe(false)
+
+      await vi.advanceTimersByTimeAsync(2_000)
+      await expect(secondPromise).resolves.toMatchObject({
+        cache: 'coalesced',
+        result: { ok: true, value: { items: [{ sessionId: 's-late', cwd: '/workspaces/late' }] } },
+      })
+      expect(dispatch).toHaveBeenCalledTimes(1)
+      await cache.close()
+
+      // Scenario 2: hung first scan is extended to 120s lifetime cap while late waiter at t=115s falls back to a fresh scan.
+      let attempt = 0
+      const capDispatch = vi.fn((_endpoint: string, _payload: unknown, signal: AbortSignal) => {
+        attempt += 1
+        const currentAttempt = attempt
+        return new Promise<TypertRpcResult>((resolve, reject) => {
+          if (currentAttempt === 1) {
+            signal.addEventListener('abort', () => {
+              reject(signal.reason ?? new DOMException('aborted', 'AbortError'))
+            }, { once: true })
+            return
+          }
+          const done = setTimeout(() => {
+            resolve({ ok: true, value: { items: [{ sessionId: 's-recovered', cwd: '/workspaces/recovered' }] } })
+          }, 5_000)
+          signal.addEventListener('abort', () => {
+            clearTimeout(done)
+            reject(signal.reason ?? new DOMException('aborted', 'AbortError'))
+          }, { once: true })
+        })
+      })
+      const capCache = new HostSessionListCache(gateway({ dispatch: capDispatch }))
+
+      const hungOutcome = capCache.get({ args: { _request: {} } }, new AbortController().signal).then(
+        result => ({ ok: true as const, result }),
+        (error: unknown) => ({ ok: false as const, error }),
+      )
+
+      // At t=55s, a second waiter extends the shared scan deadline to t=115s.
+      await vi.advanceTimersByTimeAsync(55_000)
+      const midOutcome = capCache.get({ args: { _request: {} } }, new AbortController().signal).then(
+        result => ({ ok: true as const, result }),
+        (error: unknown) => ({ ok: false as const, error }),
+      )
+      expect(capDispatch).toHaveBeenCalledTimes(1)
+
+      // At t=60s, hungOutcome hits its personal 60s budget while midOutcome keeps the shared scan alive.
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(await hungOutcome).toMatchObject({ ok: false, error: { name: 'TimeoutError' } })
+
+      // At t=110s, lateWaiter joins and extends the shared scan deadline to the 2x lifetime cap (t=120s).
+      await vi.advanceTimersByTimeAsync(50_000)
+      const lateWaiter = capCache.get({ args: { _request: {} } }, new AbortController().signal)
+      expect(capDispatch).toHaveBeenCalledTimes(1)
+
+      // At t=115s, midOutcome hits its personal 60s budget while lateWaiter keeps waiting until the 120s cap.
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(await midOutcome).toMatchObject({ ok: false, error: { name: 'TimeoutError' } })
+
+      // At t=120s, the hung scan hits the 120s lifetime cap and aborts; lateWaiter falls back to attempt 2.
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(capDispatch).toHaveBeenCalledTimes(2)
+
+      await vi.advanceTimersByTimeAsync(5_000)
+      await expect(lateWaiter).resolves.toMatchObject({
+        cache: 'miss',
+        result: { ok: true, value: { items: [{ sessionId: 's-recovered', cwd: '/workspaces/recovered' }] } },
+      })
+      await capCache.close()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
