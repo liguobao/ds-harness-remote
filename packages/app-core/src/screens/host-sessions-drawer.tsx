@@ -64,9 +64,9 @@ import {
   DRAWER_FULL_CONTENT_MAX_WIDTH,
   WINDOW_SIZE_MEDIUM,
   drawerWidthForWindow,
-  modalSheetMaxHeight,
   useResponsiveLayout,
 } from '../ui/responsive'
+import { SheetModal } from '../ui/sheet'
 import { useReduceMotion } from '../ui/use-reduce-motion'
 import { resolveSessionDisplayTitle, resolveSessionHandoffBadge } from './session-title'
 import { OfficialMenuIcons } from '../ui/official-menu-icons'
@@ -94,6 +94,7 @@ import { isDrawerHostHidden } from './bot/popover-menu'
 import { BotModalsGate, BotSidebarSection, useBotTeamLoad } from './bot-sidebar-section'
 import { HomeActionsMenu, openMembershipPlan } from './setup-screens'
 import { createModalActionQueue } from './chat/modal-action-queue'
+import { usePickerListMaxHeight } from './chat/modal'
 import { SessionContextMenuModal } from './session-context-menu-modal'
 import { CreateWorkspaceModal, RenameWorkspaceModal, WorkspaceActionsModal } from './workspace-modals'
 
@@ -467,6 +468,7 @@ const HarnessPickerModal = memo(function HarnessPickerModal({
   colors,
   styles,
   onClose,
+  onDismiss,
   onSelect,
 }: {
   visible: boolean
@@ -476,52 +478,41 @@ const HarnessPickerModal = memo(function HarnessPickerModal({
   colors: ThemeColors
   styles: DrawerStyles
   onClose: () => void
+  onDismiss: () => void
   onSelect: (target: AgentBackend) => void
 }) {
-  const layout = useResponsiveLayout()
-  const sheetMaxHeight = Math.min(modalSheetMaxHeight(layout.height), 520)
+  const listMaxHeight = usePickerListMaxHeight()
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}
-      statusBarTranslucent
-    >
-      <View style={styles.harnessBackdrop}>
-        <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel={strings.common.close} onPress={onClose} />
-        <View style={[styles.harnessDialog, { maxHeight: sheetMaxHeight }]} accessibilityViewIsModal>
-          <View style={styles.harnessHeader}>
-            <Text style={styles.harnessTitle} accessibilityRole="header">{strings.sessions.switchHarness}</Text>
-            <IconButton label={strings.common.close} icon={X} onPress={onClose} />
-          </View>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.harnessList}>
-            <GroupCard>
-              {[
-                ...HARNESS_OPTIONS,
-                ...customAcpBackends.map(id => ({ value: id as AgentBackend, name: harnessDisplayName(id) })),
-              ].filter(option => backends.includes(option.value)).map((option, index) => {
-                const chosen = option.value === backend
-                const descriptionMap = strings.sessions.backendDescriptions as Record<string, string | undefined>
-                return (
-                  <GroupRow
-                    key={option.value}
-                    first={index === 0}
-                    label={option.name}
-                    detail={descriptionMap[option.value] ?? strings.sessions.customAcpDescription}
-                    selected={chosen}
-                    chevron={false}
-                    accessory={chosen ? <Check size={19} color={colors.primary} strokeWidth={2.2} /> : undefined}
-                    onPress={() => onSelect(option.value)}
-                  />
-                )
-              })}
-            </GroupCard>
-          </ScrollView>
-        </View>
-      </View>
-    </Modal>
+    <SheetModal visible={visible} onClose={onClose} onClosed={onDismiss}>
+    <View style={styles.harnessHeader}>
+      <Text style={styles.harnessTitle} accessibilityRole="header">{strings.sessions.switchHarness}</Text>
+      <IconButton label={strings.common.close} icon={X} onPress={onClose} />
+    </View>
+    <ScrollView style={{ flexShrink: 1, maxHeight: listMaxHeight }} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.harnessList} nestedScrollEnabled>
+      <GroupCard>
+        {[
+          ...HARNESS_OPTIONS,
+          ...customAcpBackends.map(id => ({ value: id as AgentBackend, name: harnessDisplayName(id) })),
+        ].filter(option => backends.includes(option.value)).map((option, index) => {
+          const chosen = option.value === backend
+          const descriptionMap = strings.sessions.backendDescriptions as Record<string, string | undefined>
+          return (
+            <GroupRow
+              key={option.value}
+              first={index === 0}
+              label={option.name}
+              detail={descriptionMap[option.value] ?? strings.sessions.customAcpDescription}
+              selected={chosen}
+              chevron={false}
+              accessory={chosen ? <Check size={19} color={colors.primary} strokeWidth={2.2} /> : undefined}
+              onPress={() => onSelect(option.value)}
+            />
+          )
+        })}
+      </GroupCard>
+    </ScrollView>
+    </SheetModal>
   )
 })
 
@@ -736,6 +727,8 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   }, [backend, connected, deviceId])
 
   const [harnessPickerOpen, setHarnessPickerOpen] = useState(false)
+  const harnessPickerActions = useRef(createModalActionQueue(true)).current
+  useEffect(() => () => harnessPickerActions.cancel(), [harnessPickerActions])
   const [harnessPickerEverOpened, setHarnessPickerEverOpened] = useState(false)
 
   const isBackendAvailable = (target: AgentBackend) => {
@@ -754,14 +747,14 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   }
 
   const handleSelectHarness = async (target: AgentBackend) => {
-    setHarnessPickerOpen(false)
     if (!isBackendAvailable(target)) {
-      Alert.alert(
+      harnessPickerActions.run(() => setHarnessPickerOpen(false), () => Alert.alert(
         strings.common.unavailable,
         strings.sessions.backendUnavailable(harnessDisplayName(target)),
-      )
+      ))
       return
     }
+    setHarnessPickerOpen(false)
 
     // Switching categories only browses the target catalogue. It must not
     // depend on cached sessions or create a thread in a fallback directory.
@@ -969,13 +962,14 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   useEffect(() => {
     if (!connected) {
       menuActions.cancel()
+      harnessPickerActions.cancel()
       setMenuSession(null)
       setRenameTarget(null)
       setRenameError(null)
       setRenaming(false)
       setToastMessage(null)
     }
-  }, [connected, menuActions])
+  }, [connected, menuActions, harnessPickerActions])
 
   useEffect(() => {
     if (!toastMessage) return
@@ -1291,13 +1285,14 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
 
   const clearTransientOverlays = useCallback(() => {
     menuActions.cancel()
+    harnessPickerActions.cancel()
     const state = transientStateRef.current
     if (state.menuSession !== null) setMenuSession(null)
     if (state.renameTarget !== null) setRenameTarget(null)
     if (state.renameError !== null) setRenameError(null)
     if (state.renaming) setRenaming(false)
     if (state.toastMessage !== null) setToastMessage(null)
-  }, [menuActions])
+  }, [menuActions, harnessPickerActions])
 
   const closeDrawer = useCallback(() => {
     clearTransientOverlays()
@@ -1306,6 +1301,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
 
   resetRef.current = () => {
     menuActions.cancel()
+    harnessPickerActions.cancel()
     const state = transientStateRef.current
     if (state.menuSession !== null) setMenuSession(null)
     if (state.renameTarget !== null) setRenameTarget(null)
@@ -2356,6 +2352,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           colors={colors}
           styles={styles}
           onClose={() => setHarnessPickerOpen(false)}
+          onDismiss={harnessPickerActions.onDismiss}
           onSelect={target => void handleSelectHarness(target)}
         />
       )}
@@ -3430,21 +3427,6 @@ const createStyles = (colors: ThemeColors) =>
       lineHeight: 18,
       color: colors.muted,
       maxWidth: 100,
-    },
-    harnessBackdrop: {
-      flex: 1,
-      backgroundColor: colors.modalBackdrop,
-      justifyContent: 'flex-end',
-    },
-    harnessDialog: {
-      backgroundColor: colors.background,
-      borderTopLeftRadius: radius.xxl,
-      borderTopRightRadius: radius.xxl,
-      paddingHorizontal: spacing.lg,
-      paddingTop: spacing.md,
-      paddingBottom: spacing.xxl,
-      gap: spacing.md,
-      ...floatingShadow(colors, 'high'),
     },
     harnessHeader: {
       flexDirection: 'row',
