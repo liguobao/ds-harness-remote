@@ -2125,7 +2125,7 @@ var require_extension = __commonJS({
       if (dest[name2] === void 0) dest[name2] = [elem];
       else dest[name2].push(elem);
     }
-    function parse6(header) {
+    function parse7(header) {
       const offers = /* @__PURE__ */ Object.create(null);
       let params = /* @__PURE__ */ Object.create(null);
       let mustUnescape = false;
@@ -2265,7 +2265,7 @@ var require_extension = __commonJS({
         }).join(", ");
       }).join(", ");
     }
-    module.exports = { format, parse: parse6 };
+    module.exports = { format, parse: parse7 };
   }
 });
 
@@ -2299,7 +2299,7 @@ var require_websocket = __commonJS({
     var {
       EventTarget: { addEventListener, removeEventListener }
     } = require_event_target();
-    var { format, parse: parse6 } = require_extension();
+    var { format, parse: parse7 } = require_extension();
     var { toBuffer } = require_buffer_util();
     var kAborted = Symbol("kAborted");
     var protocolVersions = [8, 13];
@@ -2976,7 +2976,7 @@ var require_websocket = __commonJS({
           }
           let extensions;
           try {
-            extensions = parse6(secWebSocketExtensions);
+            extensions = parse7(secWebSocketExtensions);
           } catch (err5) {
             const message = "Invalid Sec-WebSocket-Extensions header";
             abortHandshake(websocket, socket, message);
@@ -3268,7 +3268,7 @@ var require_subprotocol = __commonJS({
   "node_modules/ws/lib/subprotocol.js"(exports, module) {
     "use strict";
     var { tokenChars } = require_validation();
-    function parse6(header) {
+    function parse7(header) {
       const protocols = /* @__PURE__ */ new Set();
       let start = -1;
       let end = -1;
@@ -3304,7 +3304,7 @@ var require_subprotocol = __commonJS({
       protocols.add(protocol);
       return protocols;
     }
-    module.exports = { parse: parse6 };
+    module.exports = { parse: parse7 };
   }
 });
 
@@ -8148,9 +8148,9 @@ function assertAuthenticatedPacketLength(condition, message) {
     throw new SrtpAuthenticationError(message);
   }
 }
-function wrapAuthenticationError(parse6, message) {
+function wrapAuthenticationError(parse7, message) {
   try {
-    return parse6();
+    return parse7();
   } catch {
     throw new SrtpAuthenticationError(message);
   }
@@ -43914,10 +43914,10 @@ var require_packer_sync = __commonJS({
 var require_png_sync = __commonJS({
   "node_modules/pngjs/lib/png-sync.js"(exports) {
     "use strict";
-    var parse6 = require_parser_sync();
+    var parse7 = require_parser_sync();
     var pack2 = require_packer_sync();
     exports.read = function(buffer3, options) {
-      return parse6(buffer3, options || {});
+      return parse7(buffer3, options || {});
     };
     exports.write = function(png, options) {
       return pack2(png, options);
@@ -46560,18 +46560,18 @@ var validateAsync = async (schema, value, _ctx) => {
   return result.issues.length === 0;
 };
 var _encode = (_Err) => {
-  const parse6 = _parse(_Err);
+  const parse7 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
     const ctx = _ctx ? { ..._ctx, direction: "backward" } : { direction: "backward" };
-    return parse6(schema, value, ctx, finalizeParams(fn, _params));
+    return parse7(schema, value, ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
 var encode = /* @__PURE__ */ _encode($ZodRealError);
 var _decode = (_Err) => {
-  const parse6 = _parse(_Err);
+  const parse7 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
-    return parse6(schema, value, _ctx, finalizeParams(fn, _params));
+    return parse7(schema, value, _ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
@@ -48066,7 +48066,7 @@ function capSize(inst, size2) {
   if (!caps.length)
     return;
   const cap = Math.min(...caps.map((c) => c[0]));
-  const parse6 = inst._zod.parse;
+  const parse7 = inst._zod.parse;
   inst._zod.parse = (payload, ctx) => {
     const n = size2(payload.value);
     if (n > cap && !ctx?.skipChecks && ctx?.direction !== "backward") {
@@ -48080,7 +48080,7 @@ function capSize(inst, size2) {
         }
       }
     }
-    return parse6(payload, ctx);
+    return parse7(payload, ctx);
   };
 }
 var arraySize = (input4) => Array.isArray(input4) ? input4.length : -1;
@@ -80178,7 +80178,7 @@ var RemoteClientCore = class {
     const pending = this.takePending(message.payload.requestId);
     if (pending === void 0)
       return;
-    pending.reject(Object.assign(new Error(message.payload.message), { code: message.payload.code }));
+    pending.reject(Object.assign(new Error(message.payload.message), { code: message.payload.code }, message.payload.details === void 0 ? void 0 : { details: message.payload.details }, message.payload.retryable === void 0 ? void 0 : { retryable: message.payload.retryable }));
   }
   takePending(requestId2) {
     const pending = this.pending.get(requestId2);
@@ -101653,7 +101653,7 @@ var IsolatedAcpClient = class {
 
 // packages/plugin/src/workspace-bridge.ts
 import { realpath as realpath2, lstat as lstat4, readdir as readdir4, open as open4, stat as stat4, watch } from "node:fs/promises";
-import { isAbsolute as isAbsolute5, join as join8, relative as relative2, resolve as resolve4 } from "node:path";
+import { isAbsolute as isAbsolute5, join as join8, parse as parse3, relative as relative2, resolve as resolve4, sep as sep2 } from "node:path";
 
 // packages/plugin/src/remote-terminal-controller.ts
 var import_headless = __toESM(require_xterm_headless(), 1);
@@ -102393,9 +102393,9 @@ var WorkspaceBridge = class {
       if (endpoint === "workspaceFiles/stat") {
         return { ok: true, value: { absolutePath, version: version2, bytes: info.size } };
       }
-      if (!info.isFile()) throw this.scopeError("WORKSPACE_INVALID_PATH", "The requested workspace path is not a file.");
+      if (!info.isFile()) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", { reason: "not-regular-file" });
       const binary = endpoint === "workspaceFiles/readBytes";
-      if (!binary && info.size > MAX_READ_BYTES) throw this.scopeError("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.");
+      if (!binary && info.size > MAX_READ_BYTES) throw this.scopeError("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", { reason: "too-large" });
       const offset2 = readOffset(args);
       const limit = readLimit(args);
       const start = binary ? offset2 : 0;
@@ -102415,7 +102415,7 @@ var WorkspaceBridge = class {
           if (read.bytesRead === 0) break;
           length += read.bytesRead;
         }
-        if (!binary && length > MAX_READ_BYTES) throw this.scopeError("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.");
+        if (!binary && length > MAX_READ_BYTES) throw this.scopeError("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", { reason: "too-large" });
         const after = await file2.stat();
         if (length !== (binary ? capacity : info.size) || after.size !== info.size || after.mtimeMs !== info.mtimeMs || after.ctimeMs !== info.ctimeMs) {
           throw this.scopeError("WORKSPACE_CHANGED", "The workspace file changed while reading it. Retry the request.");
@@ -102442,7 +102442,8 @@ var WorkspaceBridge = class {
       return { ok: true, value: { absolutePath: target3, version: `${info.mtimeMs}:${info.size}`, text: slice, offset: offset2, lines: slice.split("\n").length, eof: offset2 + slice.length >= text.length } };
     } catch (error62) {
       if (error62 instanceof RpcError) throw error62;
-      throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX workspace file is unavailable.");
+      const reason = error62?.code === "ENOENT" ? "not-found" : "io";
+      throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX workspace file is unavailable.", { reason });
     }
   }
   async watchChanges(sessionId, args, signal) {
@@ -102467,40 +102468,89 @@ var WorkspaceBridge = class {
     })();
     return queue;
   }
-  scopeError(code, message) {
-    return new RpcError(`${this.scope.domain}_${code}`, message.replaceAll("CodeX", this.scope.domain === "CODEX" ? "CodeX" : this.scope.domain));
+  scopeError(code, message, details2) {
+    return new RpcError(`${this.scope.domain}_${code}`, message.replaceAll("CodeX", this.scope.domain === "CODEX" ? "CodeX" : this.scope.domain), details2);
   }
   async rootFor(sessionId, signal) {
     const parsed = this.scope.parse(sessionId);
     if (!parsed) throw this.scopeError("SESSION_INVALID", "The CodeX session identifier is invalid.");
     const cwd2 = await this.resolveCwd(parsed.nativeId, signal);
-    if (!cwd2) throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX thread has no available workspace.");
+    if (!cwd2) throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX thread has no available workspace.", { reason: "authority-unavailable" });
     try {
       const root2 = await realpath2(cwd2);
       const info = await stat4(root2);
-      if (!info.isDirectory()) throw new Error();
+      if (!info.isDirectory()) throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX workspace is unavailable.", { reason: "root-invalid" });
       return root2;
-    } catch {
-      throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX workspace is unavailable.");
+    } catch (error62) {
+      if (error62 instanceof RpcError) throw error62;
+      throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX workspace is unavailable.", { reason: "authority-unavailable" });
     }
   }
   async safePath(root2, path, directory) {
     const candidate = isAbsolute5(path) ? resolve4(path) : resolve4(root2, path);
+    if (process.platform === "win32") {
+      const rootDrive = parse3(root2).root.toLowerCase();
+      const candDrive = parse3(candidate).root.toLowerCase();
+      if (rootDrive !== candDrive) {
+        throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
+      }
+    }
     const rel = relative2(root2, candidate);
-    if (rel.startsWith("..") || isAbsolute5(rel)) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.");
+    if (isPathOutside(rel)) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
     try {
+      const rootLstat = await lstat4(root2);
+      if (rootLstat.isSymbolicLink() || !rootLstat.isDirectory()) {
+        throw this.scopeError("WORKSPACE_PATH_DENIED", "The workspace root is invalid or a symlink.", { reason: "root-invalid" });
+      }
+      const parts = rel.split(sep2).filter((p) => p.length > 0 && p !== ".");
+      let currentPath = root2;
+      for (let i = 0; i < parts.length - 1; i++) {
+        currentPath = join8(currentPath, parts[i]);
+        if (isPathOutside(relative2(root2, currentPath))) {
+          throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
+        }
+        const dirLstat = await lstat4(currentPath);
+        if (dirLstat.isSymbolicLink()) {
+          throw this.scopeError("WORKSPACE_PATH_DENIED", "An ancestor directory is invalid or a symlink.", { reason: "symlink" });
+        }
+        if (!dirLstat.isDirectory()) {
+          throw this.scopeError("WORKSPACE_PATH_DENIED", "An ancestor directory is invalid or a symlink.", { reason: "not-regular-file" });
+        }
+      }
       const info = await lstat4(candidate);
-      if (info.isSymbolicLink()) throw new Error();
+      if (info.isSymbolicLink()) {
+        throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", { reason: "symlink" });
+      }
       const canonical = await realpath2(candidate);
+      if (process.platform === "win32") {
+        const rootDrive = parse3(root2).root.toLowerCase();
+        const canonicalDrive = parse3(canonical).root.toLowerCase();
+        if (rootDrive !== canonicalDrive) {
+          throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
+        }
+      }
       const canonicalRel = relative2(root2, canonical);
-      if (canonicalRel.startsWith("..") || isAbsolute5(canonicalRel)) throw new Error();
-      if (directory && !info.isDirectory()) throw new Error();
+      if (isPathOutside(canonicalRel)) {
+        throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
+      }
+      if (directory && !info.isDirectory()) {
+        throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a directory.", { reason: "not-regular-file" });
+      }
       return canonical;
-    } catch {
-      throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.");
+    } catch (error62) {
+      if (error62 instanceof RpcError) throw error62;
+      const reason = error62?.code === "ENOENT" ? "not-found" : "io";
+      throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", { reason });
     }
   }
 };
+function isPathOutside(rel) {
+  if (rel === ".." || isAbsolute5(rel)) return true;
+  if (process.platform === "win32") {
+    return rel.startsWith("..\\") || rel.startsWith("../");
+  }
+  return rel.startsWith("../");
+}
 function argsOf(payload) {
   const value = isRecord18(payload) ? payload : {};
   return isRecord18(value.args) ? value.args : value;
@@ -102648,7 +102698,7 @@ var AcpWorkspaceTools = class {
       const result = await this.bridge.call(endpoint, payload, AbortSignal.timeout(6e4));
       if (!result) throw new RpcError("METHOD_NOT_ALLOWED", "The ACP workspace tool is unavailable.");
       const checked = reservation ? this.terminal.result(endpoint, payload, result, reservation) : result;
-      if (!checked.ok) throw new RpcError(checked.error.code, checked.error.message);
+      if (!checked.ok) throw new RpcError(checked.error.code, checked.error.message, checked.error.details);
       return checked.value;
     } catch (error62) {
       if (reservation) this.terminal.result(endpoint, payload, { ok: false, error: { code: error62 instanceof RpcError ? error62.code : "FAILED", message: "", details: {} } }, reservation);
@@ -105248,7 +105298,7 @@ function isRecord22(value) {
 
 // packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts
 import { promises as fs3 } from "node:fs";
-import { isAbsolute as isAbsolute6, join as join11, relative as relative3, resolve as resolve5, sep as sep2 } from "node:path";
+import { isAbsolute as isAbsolute6, join as join11, relative as relative3, resolve as resolve5, sep as sep3 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { homedir as homedir5 } from "node:os";
 import { createRequire as createRequire2 } from "node:module";
@@ -105474,7 +105524,7 @@ async function discoverAntigravityWorkspaces(dbPath = join11(homedir5(), ".gemin
             try {
               const p = fileURLToPath2(u);
               const imageRelative = relative3(AGY_IMAGE_ROOT, p);
-              const imageCache = imageRelative === "" || !isAbsolute6(imageRelative) && imageRelative !== ".." && !imageRelative.startsWith(`..${sep2}`);
+              const imageCache = imageRelative === "" || !isAbsolute6(imageRelative) && imageRelative !== ".." && !imageRelative.startsWith(`..${sep3}`);
               if (!imageCache) paths.add(p);
             } catch {
             }
@@ -111155,7 +111205,7 @@ var HostPairing = class {
 import { spawn as spawn4 } from "node:child_process";
 import { constants as constants6 } from "node:fs";
 import { access as access2, lstat as lstat5, open as open6, realpath as realpath6, stat as stat8 } from "node:fs/promises";
-import { basename as basename8, dirname as dirname8, isAbsolute as isAbsolute8, join as join17, normalize, parse as parse3, relative as relative5, resolve as resolve8, sep as sep3 } from "node:path";
+import { basename as basename8, dirname as dirname8, isAbsolute as isAbsolute8, join as join17, normalize, parse as parse4, relative as relative5, resolve as resolve8, sep as sep4 } from "node:path";
 var EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 var ROOT_CACHE_TTL_MS = 5e3;
 var ROOT_CACHE_MAX_ENTRIES = 64;
@@ -111686,15 +111736,15 @@ var WorkspaceGitHost = class {
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
     }
     if (this.platform === "win32" && process.platform === "win32") {
-      if (parse3(canonicalToplevel).root.toLowerCase() !== parse3(canonicalRoot).root.toLowerCase()) {
+      if (parse4(canonicalToplevel).root.toLowerCase() !== parse4(canonicalRoot).root.toLowerCase()) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace is outside its Git repository.", "outside-root");
       }
     }
     const rel = relative5(canonicalToplevel, canonicalRoot);
-    if (isPathOutside(rel)) {
+    if (isPathOutside2(rel)) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace is outside its Git repository.", "outside-root");
     }
-    const prefix = rel.length === 0 ? "" : `${rel.split(sep3).join("/")}/`;
+    const prefix = rel.length === 0 ? "" : `${rel.split(sep4).join("/")}/`;
     await this.verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs);
     const [headResult, branchResult, filterOverrides] = await Promise.all([
       this.runGit(["rev-parse", "--verify", "--quiet", "--short", "HEAD"], {
@@ -111746,8 +111796,8 @@ var WorkspaceGitHost = class {
     } catch {
       throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
     }
-    const sameDrive = !(this.platform === "win32" && process.platform === "win32") || parse3(canonicalToplevel).root.toLowerCase() === parse3(canonicalGitDir).root.toLowerCase();
-    if (sameDrive && !isPathOutside(relative5(canonicalToplevel, canonicalGitDir))) {
+    const sameDrive = !(this.platform === "win32" && process.platform === "win32") || parse4(canonicalToplevel).root.toLowerCase() === parse4(canonicalGitDir).root.toLowerCase();
+    if (sameDrive && !isPathOutside2(relative5(canonicalToplevel, canonicalGitDir))) {
       return;
     }
     let dotGitInfo;
@@ -112164,8 +112214,8 @@ function isDubiousOwnershipStderr(stderr) {
 function isNotGitRepoStderr(stderr) {
   return /not a git repository/i.test(stderr) || /must be run in a work tree/i.test(stderr) || /cannot use bare repository/i.test(stderr);
 }
-function isPathOutside(rel) {
-  return rel === ".." || rel.startsWith(`..${sep3}`) || isAbsolute8(rel);
+function isPathOutside2(rel) {
+  return rel === ".." || rel.startsWith(`..${sep4}`) || isAbsolute8(rel);
 }
 function isAllowedWorkspaceGitPath(relPath) {
   if (!isSafeWorkspaceGitRelativePath(relPath)) return false;
@@ -112187,7 +112237,7 @@ async function verifyDirectoryNoSymlinks(canonicalRoot, relDir) {
   let current = canonicalRoot;
   for (const segment of segments) {
     current = join17(current, segment);
-    if (isPathOutside(relative5(canonicalRoot, current))) return void 0;
+    if (isPathOutside2(relative5(canonicalRoot, current))) return void 0;
     try {
       const info = await lstat5(current);
       if (info.isSymbolicLink() || !info.isDirectory()) return void 0;
@@ -112197,7 +112247,7 @@ async function verifyDirectoryNoSymlinks(canonicalRoot, relDir) {
   }
   try {
     const canonical = await realpath6(current);
-    if (isPathOutside(relative5(canonicalRoot, canonical))) return void 0;
+    if (isPathOutside2(relative5(canonicalRoot, canonical))) return void 0;
     return canonical;
   } catch {
     return void 0;
@@ -112208,7 +112258,7 @@ async function validateTargetPath(canonicalRoot, relPath) {
   let current = canonicalRoot;
   for (let index = 0; index < segments.length - 1; index += 1) {
     current = join17(current, segments[index]);
-    if (isPathOutside(relative5(canonicalRoot, current))) {
+    if (isPathOutside2(relative5(canonicalRoot, current))) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
     }
     let dirInfo;
@@ -112228,7 +112278,7 @@ async function validateTargetPath(canonicalRoot, relPath) {
     }
   }
   const target3 = join17(current, segments[segments.length - 1]);
-  if (isPathOutside(relative5(canonicalRoot, target3))) {
+  if (isPathOutside2(relative5(canonicalRoot, target3))) {
     throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
   }
   let targetInfo;
@@ -112246,11 +112296,11 @@ async function validateTargetPath(canonicalRoot, relPath) {
   try {
     const canonicalTarget = await realpath6(target3);
     if (process.platform === "win32") {
-      if (parse3(canonicalRoot).root.toLowerCase() !== parse3(canonicalTarget).root.toLowerCase()) {
+      if (parse4(canonicalRoot).root.toLowerCase() !== parse4(canonicalTarget).root.toLowerCase()) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
     }
-    if (isPathOutside(relative5(canonicalRoot, canonicalTarget))) {
+    if (isPathOutside2(relative5(canonicalRoot, canonicalTarget))) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
     }
   } catch (error62) {
@@ -115813,15 +115863,15 @@ function closeCode(code) {
 import { randomUUID as randomUUID19 } from "node:crypto";
 import { homedir as homedir10 } from "node:os";
 import { lstat as lstat7, realpath as realpath8, stat as stat11 } from "node:fs/promises";
-import { dirname as dirname10, isAbsolute as isAbsolute11, join as join19, parse as parse5, relative as relative6, resolve as resolve10, sep as sep4 } from "node:path";
+import { dirname as dirname10, isAbsolute as isAbsolute11, join as join19, parse as parse6, relative as relative6, resolve as resolve10, sep as sep5 } from "node:path";
 
 // packages/plugin/src/remote-directory-browser.ts
 import { mkdir as mkdir6, readdir as readdir6, stat as stat10 } from "node:fs/promises";
 import { homedir as homedir9, platform as platform2 } from "node:os";
-import { basename as basename9, dirname as dirname9, isAbsolute as isAbsolute10, parse as parse4, resolve as resolve9 } from "node:path";
+import { basename as basename9, dirname as dirname9, isAbsolute as isAbsolute10, parse as parse5, resolve as resolve9 } from "node:path";
 var MAX_ENTRIES = 500;
 async function ensureHostWorkspaceDirectory(path) {
-  if (typeof path !== "string" || path.trim() === "" || path.includes("\0") || !isAbsolute10(path) || resolve9(path) === parse4(path).root) {
+  if (typeof path !== "string" || path.trim() === "" || path.includes("\0") || !isAbsolute10(path) || resolve9(path) === parse5(path).root) {
     throw new RpcError("INVALID_MESSAGE", "Workspace path must be an absolute, non-root directory path.");
   }
   await mkdir6(path, { recursive: true });
@@ -115851,7 +115901,7 @@ async function listRemoteDirectory(path, signal) {
   };
 }
 function crumbs(path) {
-  const root2 = parse4(path).root;
+  const root2 = parse5(path).root;
   const result = [{ name: root2, path: root2, hidden: false }];
   const segments = [];
   let current = path;
@@ -116961,15 +117011,15 @@ var HarnessRemoteBridge = class {
   async verifyWorkspacePathContainment(root2, path, endpoint, cwd2 = root2) {
     const supplied = isAbsolute11(path) ? resolve10(path) : resolve10(root2, path);
     const cwdRelative = relative6(resolve10(cwd2), supplied);
-    const candidate = isAbsolute11(path) && !isPathOutside2(cwdRelative) ? resolve10(root2, cwdRelative) : supplied;
+    const candidate = isAbsolute11(path) && !isPathOutside3(cwdRelative) ? resolve10(root2, cwdRelative) : supplied;
     if (process.platform === "win32") {
-      const rootDrive = parse5(root2).root.toLowerCase();
-      const candDrive = parse5(candidate).root.toLowerCase();
+      const rootDrive = parse6(root2).root.toLowerCase();
+      const candDrive = parse6(candidate).root.toLowerCase();
       if (rootDrive !== candDrive) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
     }
-    if (isPathOutside2(relative6(root2, candidate))) {
+    if (isPathOutside3(relative6(root2, candidate))) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
     }
     try {
@@ -116979,17 +117029,17 @@ var HarnessRemoteBridge = class {
       }
       if (endpoint === "workspaceFiles/list" || endpoint === "workspaceFiles/changes") {
         const canonicalRel2 = relative6(root2, await realpath8(candidate));
-        if (isPathOutside2(canonicalRel2)) {
+        if (isPathOutside3(canonicalRel2)) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
         return canonicalRel2 === "" ? "." : process.platform === "win32" ? canonicalRel2.replaceAll("\\", "/") : canonicalRel2;
       }
       const rel = relative6(root2, candidate);
-      const parts = rel.split(sep4).filter((p) => p.length > 0 && p !== ".");
+      const parts = rel.split(sep5).filter((p) => p.length > 0 && p !== ".");
       let currentPath = root2;
       for (let i = 0; i < parts.length - 1; i++) {
         currentPath = join19(currentPath, parts[i]);
-        if (isPathOutside2(relative6(root2, currentPath))) {
+        if (isPathOutside3(relative6(root2, currentPath))) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
         const dirLstat = await lstat7(currentPath);
@@ -117006,14 +117056,14 @@ var HarnessRemoteBridge = class {
       }
       const canonical = await realpath8(candidate);
       if (process.platform === "win32") {
-        const rootDrive = parse5(root2).root.toLowerCase();
-        const canonicalDrive = parse5(canonical).root.toLowerCase();
+        const rootDrive = parse6(root2).root.toLowerCase();
+        const canonicalDrive = parse6(canonical).root.toLowerCase();
         if (rootDrive !== canonicalDrive) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
       }
       const canonicalRel = relative6(root2, canonical);
-      if (isPathOutside2(canonicalRel)) {
+      if (isPathOutside3(canonicalRel)) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
       const info = await stat11(canonical);
@@ -117027,7 +117077,7 @@ var HarnessRemoteBridge = class {
       const dispatchedCandidate = resolve10(root2, safeRel);
       const dispatchedCanonical = await realpath8(dispatchedCandidate);
       const dispatchedRel = relative6(root2, dispatchedCanonical);
-      if (isPathOutside2(dispatchedRel)) {
+      if (isPathOutside3(dispatchedRel)) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
       return safeRel;
@@ -117045,7 +117095,7 @@ function journalSessionId(payload) {
   const address2 = requestArgs(payload).address;
   return isRecord28(address2) && address2.kind === "session" && typeof address2.sessionId === "string" ? address2.sessionId : void 0;
 }
-function isPathOutside2(rel) {
+function isPathOutside3(rel) {
   if (rel === ".." || isAbsolute11(rel)) return true;
   if (process.platform === "win32") {
     return rel.startsWith("..\\") || rel.startsWith("../");
