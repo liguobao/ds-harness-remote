@@ -120,3 +120,28 @@ export function resolveTopLevelHardwareBack(params: {
   if (params.routesLength <= 1) return { action: 'delegate' }
   return { action: 'pop' }
 }
+
+export type ErrorBannerOwner = 'global' | 'host-switcher' | 'drawer' | 'chat-pane' | 'none'
+
+/**
+ * Resolves the single surface allowed to render the top-level store error
+ * banner so overlays, drawers, and panes never show duplicate alerts at once.
+ */
+export function resolveErrorBannerOwner(params: {
+  routeName: AppRoute['name']
+  overlayVisible: boolean
+  hostSwitcherVisible: boolean
+  hostSwitcherConnecting: boolean
+  splitNav: boolean
+  sessionsOpen: boolean
+  deviceErrorMatchesConnection?: boolean
+}): ErrorBannerOwner {
+  if (params.hostSwitcherVisible && !params.hostSwitcherConnecting) return 'host-switcher'
+  if (params.overlayVisible) return 'none'
+  if (params.routeName === 'connecting' || params.routeName === 'diagnostics') return 'none'
+  if (params.routeName === 'device' && params.deviceErrorMatchesConnection) return 'none'
+  if (params.routeName === 'chat') {
+    return params.splitNav || params.sessionsOpen ? 'drawer' : 'chat-pane'
+  }
+  return 'global'
+}

@@ -67,6 +67,7 @@ export function SheetModal({
   onClose,
   onRequestClose,
   onDismiss,
+  onClosed,
   anchor,
   children,
   backdropStyle,
@@ -88,6 +89,8 @@ export function SheetModal({
   onRequestClose?: () => void
   /** iOS-only: the native modal finished dismissing. Never fires on Android. */
   onDismiss?: () => void
+  /** Called after the sheet has closed on either platform. */
+  onClosed?: () => void
   anchor?: Rect
   children: ReactNode
   backdropStyle?: StyleProp<ViewStyle>
@@ -110,6 +113,14 @@ export function SheetModal({
   const [phase, setPhase] = useState<SheetPhase>(() => visible ? 'opening' : 'unmounted')
   const phaseRef = useRef(phase)
   phaseRef.current = phase
+  const previousPhaseRef = useRef(phase)
+  const onClosedRef = useRef(onClosed)
+  onClosedRef.current = onClosed
+  useEffect(() => {
+    const previous = previousPhaseRef.current
+    previousPhaseRef.current = phase
+    if (phase === 'unmounted' && previous !== 'unmounted' && !visible) onClosedRef.current?.()
+  }, [phase, visible])
   const [availableHeight, setAvailableHeight] = useState<number>()
   const progress = useRef(new Animated.Value(0)).current
   const dragY = useRef(new Animated.Value(0)).current

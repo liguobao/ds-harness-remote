@@ -16,7 +16,7 @@ import type {
   WorkspaceView,
 } from '../types'
 import { foldHistory } from '../state/event-reducer'
-import { insertTerminalLocalMessages, isTerminalLocalMessage } from '../state/message-helpers'
+import { insertTerminalLocalMessages, isSettledEphemeralInteraction, isTerminalLocalMessage } from '../state/message-helpers'
 
 export function acpWorkspaceId(backend: AcpManagedBackend, path: string): string {
   return `${backend}:cwd:${encodeURIComponent(path)}`
@@ -758,7 +758,7 @@ export function mergeAcpHistoryAndLive(history: ChatItem[], live: ChatItem[]): C
   for (const item of live) {
     if (isTerminalLocalMessage(item)) {
       if (!historyIds.has(item.id)) terminalLocals.push(item)
-    } else {
+    } else if (!isSettledEphemeralInteraction(item) || historyIds.has(item.id)) {
       nonTerminalLive.push(item)
     }
   }
