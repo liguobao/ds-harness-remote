@@ -94,6 +94,7 @@ export function HostSwitcherSheet({ visible, onClose, onSelectDevice, onManageHo
               message={error}
               onRetry={() => void refreshDevices()}
               onDismiss={clearError}
+              style={styles.errorBanner}
             />
           )}
           {connectingDevice !== undefined ? (
@@ -208,6 +209,7 @@ function createStyles(colors: ThemeColors) {
       gap: spacing.md,
     },
     sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs, paddingHorizontal: spacing.lg },
+    errorBanner: { marginHorizontal: spacing.lg },
     headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
     title: { ...type.heading, fontSize: 18, fontWeight: '700', color: colors.ink, flex: 1 },
     // Match GroupCard at the viewport edge when the list is taller than the sheet.

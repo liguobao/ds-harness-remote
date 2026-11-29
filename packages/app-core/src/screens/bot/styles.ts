@@ -13,8 +13,12 @@ export const createBotStyles = (colors: ThemeColors) => StyleSheet.create({
   section: { gap: spacing.sm, marginVertical: spacing.xs },
   sheetContent: { gap: spacing.md },
   actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.xs, paddingTop: spacing.xxs },
-  choice: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 52, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderRadius: radius.lg, borderWidth: 1, borderColor: 'transparent', backgroundColor: colors.grouped },
+  choice: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, maxWidth: '100%', minHeight: 52, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderRadius: radius.lg, borderWidth: 1, borderColor: 'transparent', backgroundColor: colors.grouped },
   choicePressed: { opacity: 0.75 },
+  // Avoid `flex: 1` (`flexBasis: 0`) and `flexGrow: 1`: in Yoga wrap rows,
+  // `flex: 1` collapses the label column to 0 width, while `flexGrow: 1` under
+  // RN's `StretchFlexBasis` errata forces short pills to fill the whole line.
+  choiceBody: { flexShrink: 1, minWidth: 0 },
   card: {
     padding: 18,
     borderRadius: 22,
@@ -58,6 +62,7 @@ export const createBotStyles = (colors: ThemeColors) => StyleSheet.create({
   field: { gap: spacing.xs },
   selected: { backgroundColor: colors.primarySoft, borderColor: colors.primary },
   error: { ...type.small, color: colors.danger, padding: spacing.sm },
+  storeErrorBanner: { marginHorizontal: spacing.md, marginTop: spacing.xs, marginBottom: spacing.xs },
   conversation: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 20, flexGrow: 1 },
   earlierTop: {
     alignItems: 'center',

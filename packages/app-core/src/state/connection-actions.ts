@@ -11,8 +11,8 @@ import { sessionFileStatCache } from '../services/file-stat-cache'
 import { saveLastConnectedDeviceId } from '../services/storage'
 import { useAttentionStore } from './attention-store'
 import { settleTurnItems } from './event-reducer'
-import { isTerminalLocalMessage } from './message-helpers'
-import { acpClientForBackend, storeAcpPagedMessages } from './session-actions'
+import { isPendingInteraction, isTerminalLocalMessage } from './message-helpers'
+import { ACP_PAGE_SIZE, acpClientForBackend, resolveAcpHistoryPage } from './session-actions'
 import type { SessionAccess } from './session-runtime'
 import type { AppState } from './store-state'
 import { disconnected } from './store-state'
@@ -56,6 +56,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         modelSelecting: false,
         agentPresetSelecting: false,
         agentPresetLoading: false,
+        agentTeamToggling: false,
         busyAction: undefined,
         codexReadySessionId: undefined,
         selectedDevice: device,
@@ -179,6 +180,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
                   modelSelecting: false,
                   agentPresetSelecting: false,
                   agentPresetLoading: false,
+                  agentTeamToggling: false,
                   busyAction: undefined,
                 })
               }
@@ -277,7 +279,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       const task = (async () => {
         if (!await get().connectDevice(device, options)) return false
         const session = get().selectedSession
-        if (options.restoreSession !== false && session !== undefined) return get().openSession(session)
+        if (options.restoreSession !== false && session !== undefined) return get().openSession(session, { fillCompletedTurn: false })
         return true
       })()
       runtime.reconnectFlight = task
@@ -316,13 +318,13 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           && !get().busyAction?.startsWith('session:')
           && (runtime.activeCodexStream === undefined || get().codexReadySessionId !== selected.sessionId)
         ) {
-          void get().openSession(selected)
+          void get().openSession(selected, { fillCompletedTurn: false })
         } else if (
           isAcpManagedBackend(selected?.backend)
           && !get().busyAction?.startsWith('session:')
           && runtime.activeCursorStream === undefined
         ) {
-          void get().openSession(selected)
+          void get().openSession(selected, { fillCompletedTurn: false })
         } else if (selected && isAcpManagedBackend(selected.backend) && selected.running && runtime.activeCursorStream !== undefined
           && !get().busyAction?.startsWith('session:') && get().busyAction !== 'send-message') {
           // The live subscription is still open. Closing it via openSession drops
@@ -332,7 +334,9 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           const frameRevision = runtime.acpFrameRevision
           const sessionGeneration = runtime.sessionLoadGeneration
           const messagesAtRead = get().messages[selected.sessionId]
-          void readAcpHistory(acpClientForBackend(runtime.connection, selected.backend), cursorNativeId(selected), selected.backend).then(details => {
+          const acpClient = acpClientForBackend(runtime.connection, selected.backend)
+          const readOptions = acpClient.supportsHistoryPagination?.() ? { maxMessages: ACP_PAGE_SIZE } : undefined
+          void readAcpHistory(acpClient, cursorNativeId(selected), selected.backend, undefined, readOptions).then(details => {
             // Settle only if Host explicitly ended the turn, nothing streamed or mutated
             // messages while reading, and the stream/connection/session generation is unchanged.
             if (details.running !== false || generation !== runtime.connectionGeneration || sessionGeneration !== runtime.sessionLoadGeneration
@@ -353,14 +357,15 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
                 // so the persisted transcript supersedes stale partial live/optimistic rows;
                 // retain only terminal local rows and approval/question cards absent from history.
                 const preserved = existing.filter(item =>
-                  isTerminalLocalMessage(item) || item.kind === 'approval' || item.kind === 'question')
+                  isTerminalLocalMessage(item) || isPendingInteraction(item))
                 const merged = settleTurnItems(mergeAcpHistoryAndLive(folded, preserved))
-                const paged = storeAcpPagedMessages(selected.sessionId, merged)
+                const paged = resolveAcpHistoryPage(selected.sessionId, merged, details)
                 if (canPersistSnapshot) saveSessionMessagesSnapshot(memoryScope, selected.sessionId, paged.tail)
                 return {
                   selectedSession: updated,
                   sessions: state.sessions.map(item => item.sessionId === selected.sessionId ? updated : item),
                   messages: { ...state.messages, [selected.sessionId]: paged.tail },
+                  historyTurnIncomplete: false,
                   historyHasMore: paged.historyHasMore,
                   oldestLoadedSeq: paged.oldestLoadedSeq,
                 }
@@ -461,7 +466,9 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         agentPresetOptions: undefined,
         agentPresetLoading: false,
         agentPresetSelecting: false,
+        agentTeamToggling: false,
         historyHasMore: false,
+        historyTurnIncomplete: false,
         historyLoadingOlder: false,
         oldestLoadedSeq: undefined,
       })
@@ -489,6 +496,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           modelSelecting: false,
           agentPresetSelecting: false,
           agentPresetLoading: false,
+          agentTeamToggling: false,
           cursorAvailable: false,
           antigravityAvailable: false,
           piAvailable: false,

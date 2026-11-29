@@ -18,6 +18,14 @@ export class IsolatedAcpClient implements CursorAcpLike {
   private readonly busy = new Set<string>()
   private readonly loading = new Map<string, Promise<unknown>>()
   private historyBusy = false
+  private historyStop?: () => Promise<void>
+  private prewarmedHistory?: {
+    client: CursorAcpLike
+    ready: Promise<boolean>
+    timer: ReturnType<typeof setTimeout>
+    unavailable: boolean
+  }
+  private readonly retiringHistoryStops = new Set<Promise<void>>()
   constructor(private readonly binary: string, private readonly logger?: SafeLogger,
     private readonly options: { args?: string[]; cwd?: string; backend?: 'pi' | 'cursor' } = {},
     private readonly factory: () => CursorAcpLike = () => new CursorAcpClient(binary, logger, undefined,
@@ -28,7 +36,10 @@ export class IsolatedAcpClient implements CursorAcpLike {
 
   async start(): Promise<void> {
     this.catalog = await this.create()
-    this.catalog.onUnavailable(code => { for (const handler of this.unavailable) handler(code) })
+    this.catalog.onUnavailable(code => {
+      this.discardPrewarmedHistory()
+      for (const handler of this.unavailable) handler(code)
+    })
   }
   isReady(): boolean { return !this.closed && this.catalog?.isReady() === true }
   diagnostics(): AcpAuthDiagnostic {
@@ -40,9 +51,9 @@ export class IsolatedAcpClient implements CursorAcpLike {
   authMethods(): AcpAuthMethod[] {
     return this.catalog?.authMethods?.() ?? []
   }
-  private async create(history = false): Promise<CursorAcpLike> {
+  private async create(): Promise<CursorAcpLike> {
     if (this.closed) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`)
-    if (this.all.size >= (history ? 32 : 31)) throw new CursorAcpError('ACP_PROCESS_LIMIT', `Too many ${this.label} ACP sessions are active.`)
+    if (this.all.size >= 31) throw new CursorAcpError('ACP_PROCESS_LIMIT', `Too many ${this.label} ACP sessions are active.`)
     const client = this.factory()
     this.starting.add(client)
     this.all.add(client)
@@ -232,30 +243,130 @@ export class IsolatedAcpClient implements CursorAcpLike {
       })) }] }
   }
 
+  /** Keeps at most one warm idle history reader outside `this.all` so the 30-session pool is unaffected. */
+  prewarmHistory(): void {
+    if (this.closed || !this.isReady() || this.prewarmedHistory !== undefined || this.retiringHistoryStops.size >= 2) return
+    const client = this.factory()
+    const timer = setTimeout(() => {
+      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory()
+    }, 60_000)
+    timer.unref?.()
+    const entry = {
+      client,
+      ready: Promise.resolve(false),
+      timer,
+      unavailable: false,
+    }
+    client.onUnavailable(() => {
+      entry.unavailable = true
+      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory()
+    })
+    entry.ready = client.start().then(
+      () => !entry.unavailable && !this.closed && client.isReady(),
+      () => {
+        entry.unavailable = true
+        if (this.prewarmedHistory === entry) this.discardPrewarmedHistory()
+        return false
+      },
+    )
+    this.prewarmedHistory = entry
+  }
+
+  private claimPrewarmedHistory() {
+    const entry = this.prewarmedHistory
+    if (!entry) return undefined
+    this.prewarmedHistory = undefined
+    clearTimeout(entry.timer)
+    return entry
+  }
+
+  private discardPrewarmedHistory(): void {
+    const entry = this.claimPrewarmedHistory()
+    if (!entry) return
+    entry.unavailable = true
+    this.retireHistoryStop(() => entry.client.close())
+  }
+
+  private retireHistoryStop(stop: () => Promise<void>): void {
+    const promise = stop().catch(() => undefined).finally(() => {
+      this.retiringHistoryStops.delete(promise)
+    })
+    this.retiringHistoryStops.add(promise)
+  }
+
   /** A separate wrapper prevents history reads from interrupting active sessions. */
-  async history(sessionId: string, cwd: string): Promise<unknown[]> {
+  async history(sessionId: string, cwd: string, signal?: AbortSignal): Promise<unknown[]> {
+    signal?.throwIfAborted()
+    if (this.closed) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`)
     if (this.historyBusy) throw new CursorAcpError('ACP_PROCESS_LIMIT', `A ${this.label} history read is already in progress.`)
     this.historyBusy = true
-    let client: CursorAcpLike
-    try { client = await this.create(true) }
-    catch (error) { this.historyBusy = false; throw error }
-    const updates: CursorAcpInbound[] = []
-    let bytes = 0
-    let count = 0
-    client.onInbound(message => {
-      if (message.kind !== 'notification' || message.method !== 'session/update' || (message.params as { sessionId?: string } | null)?.sessionId !== sessionId) return
-      count++
-      bytes += Buffer.byteLength(JSON.stringify(message))
-      if (bytes <= 8 * 1024 * 1024 && count <= 10000) updates.push(message)
-    })
+    let currentStop: (() => Promise<void>) | undefined
+    const makeStop = (target: CursorAcpLike) => {
+      let stopping: Promise<void> | undefined
+      return () => stopping ??= target.close()
+    }
+    const onAbort = () => { void currentStop?.().catch(() => undefined) }
+    this.historyStop = () => currentStop?.() ?? Promise.resolve()
+    signal?.addEventListener('abort', onAbort, { once: true })
+    let client: CursorAcpLike | undefined
+    let unsubscribe: (() => void) | undefined
     try {
-      const result = await client.call('session/load', { sessionId, cwd, mcpServers: [] })
+      while (this.retiringHistoryStops.size >= 2) {
+        await Promise.race(this.retiringHistoryStops)
+        signal?.throwIfAborted()
+        if (this.closed) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`)
+      }
+      const claimed = this.claimPrewarmedHistory()
+      if (claimed) {
+        currentStop = makeStop(claimed.client)
+        const ok = await claimed.ready
+        signal?.throwIfAborted()
+        if (this.closed) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`)
+        if (ok && !claimed.unavailable && claimed.client.isReady()) {
+          client = claimed.client
+        } else {
+          this.retireHistoryStop(currentStop)
+          currentStop = undefined
+        }
+      }
+      if (!client) {
+        const fresh = this.factory()
+        currentStop = makeStop(fresh)
+        await fresh.start()
+        signal?.throwIfAborted()
+        if (this.closed) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`)
+        client = fresh
+      }
+      const reader = client
+      const updates: CursorAcpInbound[] = []
+      let bytes = 0
+      let count = 0
+      unsubscribe = reader.onInbound(message => {
+        if (message.kind !== 'notification' || message.method !== 'session/update' || (message.params as { sessionId?: string } | null)?.sessionId !== sessionId) return
+        count++
+        bytes += Buffer.byteLength(JSON.stringify(message))
+        if (bytes <= 8 * 1024 * 1024 && count <= 10000) updates.push(message)
+      })
+      const result = await reader.call('session/load', { sessionId, cwd, mcpServers: [] })
+      signal?.throwIfAborted()
       const loadedId = (result as { sessionId?: unknown } | null)?.sessionId
       if (loadedId !== undefined && loadedId !== sessionId) throw new CursorAcpError('ACP_INVALID_SESSION', `${this.label} returned an invalid history session.`)
       if (bytes > 8 * 1024 * 1024 || count > 10000) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
       return acpHistoryEvents(updates, sessionId, this.backend)
+    } finally {
+      signal?.removeEventListener('abort', onAbort)
+      unsubscribe?.()
+      if (client) {
+        for (const [key, pending] of this.callbacks) if (pending.client === client) this.callbacks.delete(key)
+      }
+      const stop = currentStop
+      try {
+        if (stop) this.retireHistoryStop(stop)
+      } finally {
+        this.historyStop = undefined
+        this.historyBusy = false
+      }
     }
-    finally { try { await this.dispose(client) } finally { this.historyBusy = false } }
   }
   async respond(id: string | number, result: unknown): Promise<void> {
     const pending = this.callbacks.get(String(id))
@@ -276,8 +387,13 @@ export class IsolatedAcpClient implements CursorAcpLike {
   }
   async close(): Promise<void> {
     this.closed = true
+    this.discardPrewarmedHistory()
     const clients = this.all
-    await Promise.all([...clients].map(client => this.dispose(client)))
+    await Promise.all([
+      ...[...clients].map(client => this.dispose(client)),
+      this.historyStop?.(),
+      ...this.retiringHistoryStops,
+    ])
     this.clients.clear()
     this.all.clear()
     this.callbacks.clear()

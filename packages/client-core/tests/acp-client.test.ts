@@ -514,6 +514,52 @@ describe('AgentAcpClient.openStream', () => {
           expect(closed).toEqual([])
         },
       },
+      {
+        name: 'negotiates ACP history pagination and validates canonical base64 transfer chunks',
+        run: async () => {
+          const sentChunks: Array<Record<string, unknown>> = []
+          const rpc = vi.fn(async (method: string, params: unknown) => {
+            if (method === 'agent.acp.transfer.chunk') {
+              const raw = (params as { data: string }).data
+              sentChunks.push(JSON.parse(Buffer.from(raw, 'base64').toString('utf8')) as Record<string, unknown>)
+            }
+            if (method === 'agent.acp.transfer.open') return {}
+            if (method === 'agent.acp.transfer.commit') {
+              return { kind: 'inline', response: { events: [], hasMore: true, oldestSeq: 42 } }
+            }
+            return {}
+          })
+          const legacyClient = new AgentAcpClient({ rpc } as never, ['agent.acp.v1'])
+          expect(legacyClient.supportsHistoryPagination()).toBe(false)
+          await legacyClient.loadSessionDetails('ses-1', 'antigravity', undefined, { beforeSeq: 100, maxMessages: 60 })
+          expect(sentChunks[0]).toEqual({
+            method: 'dsh/sessionHistory',
+            params: { sessionId: 'ses-1', backend: 'antigravity' },
+          })
+
+          const pagedClient = new AgentAcpClient({ rpc } as never, ['agent.acp.v1', 'agent.acp.history.page.v1'])
+          expect(pagedClient.supportsHistoryPagination()).toBe(true)
+          const page = await pagedClient.loadSessionDetails('ses-1', 'antigravity', undefined, { beforeSeq: 100, maxMessages: 60 })
+          expect(sentChunks[1]).toEqual({
+            method: 'dsh/sessionHistory',
+            params: { sessionId: 'ses-1', backend: 'antigravity', beforeSeq: 100, maxMessages: 60 },
+          })
+          expect(page).toMatchObject({ events: [], hasMore: true, oldestSeq: 42 })
+
+          let nonCanonicalTransferId = ''
+          const nonCanonicalRpc = vi.fn(async (method: string, params: unknown) => {
+            if (method === 'agent.acp.transfer.open') nonCanonicalTransferId = (params as { transferId: string }).transferId
+            if (method === 'agent.acp.transfer.commit') return { kind: 'chunked', transferId: nonCanonicalTransferId, totalBytes: 1, totalChunks: 1 }
+            if (method === 'agent.acp.transfer.read') return { transferId: nonCanonicalTransferId, index: 0, data: 'AB==' }
+            return {}
+          })
+          const nonCanonicalClient = new AgentAcpClient({ rpc: nonCanonicalRpc } as never, ['agent.acp.history.page.v1'])
+          await expect(nonCanonicalClient.loadSessionDetails('ses-1', 'antigravity')).rejects.toMatchObject({
+            code: 'INVALID_RESPONSE',
+            message: 'Invalid ACP transfer chunk.',
+          })
+        },
+      },
     ])
   })
 })

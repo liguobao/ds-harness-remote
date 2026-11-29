@@ -21,7 +21,8 @@ import type { RemoteClientCore } from './index.js'
 export interface UpgradeableSecureChannel {
   readonly outboundCounter: number
   attachIncomingLeg(leg: SequencedOutboundTransport): void
-  markPreviousLegEndCounter?(previousLegEndCounter: number): void
+  markPreviousLegEndCounter?(previousLegEndCounter: number, replacedBy?: SequencedOutboundTransport): void
+  markPreviousLegOutboundDrained?(replacedBy?: SequencedOutboundTransport): void
   switchOutboundLeg(leg: SequencedOutboundTransport, options?: { closePrevious?: boolean; drainMs?: number }): Promise<number>
   detachLeg(leg: SequencedOutboundTransport): Promise<void>
   relayTrafficBytes?(): { sent: number; received: number }
@@ -64,6 +65,7 @@ interface UpgradeActivateResponse {
 
 interface UpgradeDrainResponse {
   ok?: unknown
+  drained?: unknown
   previousLegEndCounter?: unknown
 }
 
@@ -307,19 +309,23 @@ export class ClientLiveTransportUpgrader {
       attachedLeg = undefined
       this.currentLeg = upgraded
       if (typeof activation.previousLegEndCounter === 'number') {
-        this.options.channel.markPreviousLegEndCounter?.(activation.previousLegEndCounter)
+        this.options.channel.markPreviousLegEndCounter?.(activation.previousLegEndCounter, upgraded)
       }
       // Notify the Host of the true final frame count sent on the retired leg
       // over the newly active DataChannel; two-phase Hosts commit `adoptRtc` and
-      // return their own `previousLegEndCounter` here.
+      // return their own `previousLegEndCounter` and `drained` status here.
       void this.options.rpc.rpc<UpgradeDrainResponse>(
         'remote.transport.upgrade.drain',
         { attemptId, previousLegEndCounter: finalOldLegCounter },
         undefined,
         5_000,
-      ).then(drainResp => {
-        if (!this.closed && typeof drainResp?.previousLegEndCounter === 'number') {
-          this.options.channel.markPreviousLegEndCounter?.(drainResp.previousLegEndCounter)
+      ).then(res => {
+        if (this.closed) return
+        if (typeof res?.previousLegEndCounter === 'number') {
+          this.options.channel.markPreviousLegEndCounter?.(res.previousLegEndCounter, upgraded)
+        }
+        if (res?.drained === true) {
+          this.options.channel.markPreviousLegOutboundDrained?.(upgraded)
         }
       }).catch(() => undefined)
       try {
