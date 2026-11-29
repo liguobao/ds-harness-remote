@@ -5628,6 +5628,22 @@ struct Index {
         .borderRadius(12)
         .backgroundColor(this.pal().chip)
       Blank()
+      // 在这个工作区里开新会话。只有真正的 workspace 分组才有 id，
+      // 「最近访问 / 全部会话 / 默认」这些聚合分组没有可建会话的落点。
+      if (this.folderWorkspaceId(folder).length > 0) {
+        Button({ type: ButtonType.Circle }) {
+          Image($r('app.media.ic_workspace_add'))
+            .width(18)
+            .height(18)
+            .fillColor(this.pal().text2)
+        }
+        .width(32).height(32).padding(0)
+        .backgroundColor(Color.Transparent)
+        .accessibilityText(this.tr('在此工作区新建会话'))
+        .onClick(() => {
+          this.newSessionInWorkspace(this.folderWorkspaceId(folder));
+        })
+      }
       Image(this.sessionFolderExpanded(folder)
         ? $r('app.media.ic_chevron_down') : $r('app.media.ic_chevron_right'))
         .width(17)
@@ -5638,6 +5654,22 @@ struct Index {
     .height(48)
     .padding({ left: 16 + folder.depth * 14, right: 16 })
     .onClick(() => { this.toggleSessionFolder(folder); })
+  }
+
+  /** 分组对应的 workpaceId；聚合分组返回空串。 */
+  private folderWorkspaceId(folder: SessionFolder): string {
+    const prefix: string = 'workspace:';
+    return folder.key.startsWith(prefix) ? folder.key.substring(prefix.length) : '';
+  }
+
+  /** 在指定工作区新建会话并切过去。 */
+  private newSessionInWorkspace(workspaceId: string): void {
+    if (workspaceId.length === 0) {
+      return;
+    }
+    this.runtime.setSelectedWorkspace(workspaceId);
+    this.closeDrawer();
+    this.runtime.createNewSession();
   }
 
   /**

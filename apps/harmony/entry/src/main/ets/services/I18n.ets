@@ -515,6 +515,7 @@ function buildEnglish(): Map<string, string> {
   map.set('拍照', 'Camera');
   map.set('排队中', 'Queued');
   map.set('等待回答', 'Waiting for your answer');
+  map.set('在此工作区新建会话', 'New conversation in this workspace');
   map.set('等待审批', 'Waiting for approval');
   map.set('运行中', 'Running');
   map.set('条消息', ' messages');

@@ -1723,6 +1723,9 @@ export class AppRuntime {
         + ' cwd=' + (cwd.length > 0 ? cwd : '(empty)'));
       const sessionId: string = await harness.sessionCreate(cwd, workspaceId);
       logInfo('session/create -> ' + sessionId);
+      // 用完即清：这个选择只服务于「在某个工作区新建」这一次动作，
+      // 留着会让之后每次新建（包括右上角那个）都继续落在这个工作区。
+      this.selectedWorkspaceId = '';
       this.currentSessionId = sessionId;
       this.currentSessionTitle = '新会话';
       this.messages = [];
@@ -3984,6 +3987,16 @@ export class AppRuntime {
 
   /** 新建会话必须带一个真实工作区：当前会话 → 最近会话 → 上次记住的。 */
   private resolveNewSessionCwd(): string {
+    // 明确选了工作区就以它为准：否则会继续沿用当前会话的 cwd，
+    // 于是「在新工作区建会话」实际建回了旧工作区。
+    if (this.selectedWorkspaceId.length > 0) {
+      for (const workspace of this.workspaces) {
+        if (workspace.workspaceId === this.selectedWorkspaceId && workspace.path.length > 0) {
+          this.lastSessionCwd = workspace.path;
+          return workspace.path;
+        }
+      }
+    }
     const current: string = this.currentSessionId;
     if (current.length > 0) {
       for (const session of this.sessions) {
