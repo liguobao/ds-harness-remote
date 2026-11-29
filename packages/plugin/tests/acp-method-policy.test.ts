@@ -16,6 +16,7 @@ describe('ACP method policy', () => {
       'dsh/workspaceRename',
       'dsh/workspaceDelete',
       'dsh/workspaceReorder',
+      'dsh/sessionRename',
       'dsh/sessionPin',
       'dsh/sessionUnpin',
       'initialize',

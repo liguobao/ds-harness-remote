@@ -84652,6 +84652,7 @@ var schemas = {
     backend: backendId,
     paths: external_exports.array(cwd).max(200)
   }).strict(),
+  "dsh/sessionRename": external_exports.object({ backend: backendId, sessionId: id2, title: external_exports.string().trim().min(1).max(256) }).strict(),
   "dsh/sessionPin": external_exports.object({
     backend: backendId,
     sessionId: id2
@@ -84728,7 +84729,7 @@ function parseAcpCall(method, params) {
   return { method, params: parsed.data };
 }
 function sessionIdFromParams(method, params) {
-  if (method === "initialize" || method === "session/new" || method === "dsh/directoryList" || method === "dsh/workspaceList" || method === "dsh/workspaceCreate" || method === "dsh/workspaceRename" || method === "dsh/workspaceDelete" || method === "dsh/workspaceReorder" || method === "dsh/sessionPin" || method === "dsh/sessionUnpin" || method === "dsh/sessionList" || method === "dsh/sessionHistory") return void 0;
+  if (method === "initialize" || method === "session/new" || method === "dsh/directoryList" || method === "dsh/workspaceList" || method === "dsh/workspaceCreate" || method === "dsh/workspaceRename" || method === "dsh/workspaceDelete" || method === "dsh/workspaceReorder" || method === "dsh/sessionRename" || method === "dsh/sessionPin" || method === "dsh/sessionUnpin" || method === "dsh/sessionList" || method === "dsh/sessionHistory") return void 0;
   if (typeof params.sessionId === "string") return params.sessionId;
   return void 0;
 }
@@ -105430,7 +105431,7 @@ var AcpWorkspaceStore = class _AcpWorkspaceStore {
     }
     let entry = Object.hasOwn(this.data.backends, backend) ? this.data.backends[backend] : void 0;
     if (entry === void 0) {
-      entry = { workspaces: [], deletedPaths: [], pinnedSessionIds: [] };
+      entry = { workspaces: [], deletedPaths: [], pinnedSessionIds: [], sessionTitles: /* @__PURE__ */ Object.create(null) };
       this.data.backends[backend] = entry;
     }
     return entry;
@@ -105524,6 +105525,15 @@ var AcpWorkspaceStore = class _AcpWorkspaceStore {
     await this.persist();
     return next.map((item) => item.path);
   }
+  async getSessionTitles(backend) {
+    await this.load();
+    return new Map(Object.entries(this.getBackend(backend)?.sessionTitles ?? {}));
+  }
+  async renameSession(backend, sessionId, title) {
+    await this.load();
+    this.ensureBackend(backend).sessionTitles[sessionId] = title;
+    await this.persist();
+  }
   async getPinnedSessions(backend) {
     await this.load();
     return [...this.getBackend(backend)?.pinnedSessionIds ?? []];
@@ -105573,7 +105583,13 @@ function normalizeStore(value) {
       }] : []) : [];
       const deletedPaths = Array.isArray(raw.deletedPaths) ? raw.deletedPaths.filter((item) => typeof item === "string" && item.length > 0) : [];
       const pinnedSessionIds = Array.isArray(raw.pinnedSessionIds) ? raw.pinnedSessionIds.filter((item) => typeof item === "string" && item.length > 0) : [];
-      backends[key] = { workspaces, deletedPaths, pinnedSessionIds };
+      const sessionTitles = /* @__PURE__ */ Object.create(null);
+      if (isRecord23(raw.sessionTitles)) {
+        for (const [id7, title] of Object.entries(raw.sessionTitles)) {
+          if (typeof title === "string" && title.trim()) sessionTitles[id7] = title;
+        }
+      }
+      backends[key] = { workspaces, deletedPaths, pinnedSessionIds, sessionTitles };
     }
   }
   const sessionPermissions = emptyPermissions();
@@ -105891,6 +105907,16 @@ var AcpRemoteGateway = class {
       const paths = await this.workspaceStore.reorderWorkspaces(backend, canonicalPaths);
       return { paths };
     }
+    if (call.method === "dsh/sessionRename") {
+      const backend = String(call.params.backend);
+      const sessionId2 = String(call.params.sessionId);
+      const title = String(call.params.title);
+      this.requireAcp(backend);
+      const knownBackend = this.sessionBackends.get(sessionId2) ?? this.sessionCwds.get(sessionId2)?.backend;
+      if (knownBackend !== backend) throw new RpcError("INVALID_MESSAGE", "Unknown session for this ACP backend.");
+      await this.workspaceStore.renameSession(backend, sessionId2, title);
+      return { sessionId: sessionId2, title };
+    }
     if (call.method === "dsh/sessionPin") {
       const backend = String(call.params.backend);
       this.requireAcp(backend);
@@ -106032,6 +106058,7 @@ var AcpRemoteGateway = class {
       const limit = typeof call.params.limit === "number" ? call.params.limit : 30;
       const path = String(call.params.path || "");
       const backend = typeof call.params.backend === "string" ? call.params.backend : this.defaultBackend();
+      const titles = await this.workspaceStore.getSessionTitles(backend);
       if (backend === "antigravity" && !this.isNativeCatalogBackend("antigravity")) {
         if (path.trim() !== "" && call.params.prewarm !== false) {
           const cwd2 = await this.requireExistingDirectory(path);
@@ -106045,7 +106072,7 @@ var AcpRemoteGateway = class {
           for (const item of items) this.sessionCwds.set(item.conversationId, { backend, cwd: cwd2 });
         }
         this.logger.info("ACP session list fetched", { count: items.length });
-        return { items };
+        return { items: items.map((item) => titles.has(item.conversationId) ? { ...item, title: titles.get(item.conversationId), titleOverridden: true } : item) };
       }
       if (this.isNativeCatalogBackend(backend)) {
         const cwd2 = path ? await this.requireExistingDirectory(path) : void 0;
@@ -106055,7 +106082,8 @@ var AcpRemoteGateway = class {
         return {
           items: sessions.slice(0, limit).map((item) => ({
             conversationId: item.sessionId,
-            title: item.title ?? "Untitled Session",
+            title: titles.get(item.sessionId) ?? item.title ?? "Untitled Session",
+            ...titles.has(item.sessionId) ? { titleOverridden: true } : {},
             createdAt: Date.parse(item.updatedAt ?? "") || 0,
             updatedAt: Date.parse(item.updatedAt ?? "") || 0,
             cwd: item.cwd

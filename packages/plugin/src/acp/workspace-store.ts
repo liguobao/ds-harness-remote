@@ -13,6 +13,7 @@ interface PersistedBackendState {
   workspaces: PersistedAcpWorkspaceEntry[]
   deletedPaths: string[]
   pinnedSessionIds: string[]
+  sessionTitles: Record<string, string>
 }
 
 interface PersistedAcpStoreShape {
@@ -90,7 +91,7 @@ export class AcpWorkspaceStore {
     }
     let entry = Object.hasOwn(this.data.backends, backend) ? this.data.backends[backend] : undefined
     if (entry === undefined) {
-      entry = { workspaces: [], deletedPaths: [], pinnedSessionIds: [] }
+      entry = { workspaces: [], deletedPaths: [], pinnedSessionIds: [], sessionTitles: Object.create(null) }
       this.data.backends[backend] = entry
     }
     return entry
@@ -193,6 +194,17 @@ export class AcpWorkspaceStore {
     return next.map(item => item.path)
   }
 
+  async getSessionTitles(backend: string): Promise<ReadonlyMap<string, string>> {
+    await this.load()
+    return new Map(Object.entries(this.getBackend(backend)?.sessionTitles ?? {}))
+  }
+
+  async renameSession(backend: string, sessionId: string, title: string): Promise<void> {
+    await this.load()
+    this.ensureBackend(backend).sessionTitles[sessionId] = title
+    await this.persist()
+  }
+
   async getPinnedSessions(backend: string): Promise<string[]> {
     await this.load()
     return [...(this.getBackend(backend)?.pinnedSessionIds ?? [])]
@@ -258,7 +270,13 @@ function normalizeStore(value: unknown): PersistedAcpStoreShape {
       const pinnedSessionIds = Array.isArray(raw.pinnedSessionIds)
         ? raw.pinnedSessionIds.filter((item): item is string => typeof item === 'string' && item.length > 0)
         : []
-      backends[key] = { workspaces, deletedPaths, pinnedSessionIds }
+      const sessionTitles: Record<string, string> = Object.create(null)
+      if (isRecord(raw.sessionTitles)) {
+        for (const [id, title] of Object.entries(raw.sessionTitles)) {
+          if (typeof title === 'string' && title.trim()) sessionTitles[id] = title
+        }
+      }
+      backends[key] = { workspaces, deletedPaths, pinnedSessionIds, sessionTitles }
     }
   }
   const sessionPermissions = emptyPermissions()

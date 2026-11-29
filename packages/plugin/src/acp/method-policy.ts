@@ -82,6 +82,7 @@ const schemas = {
     backend: backendId,
     paths: z.array(cwd).max(200),
   }).strict(),
+  'dsh/sessionRename': z.object({ backend: backendId, sessionId: id, title: z.string().trim().min(1).max(256) }).strict(),
   'dsh/sessionPin': z.object({
     backend: backendId,
     sessionId: id,
@@ -176,6 +177,7 @@ export function sessionIdFromParams(method: AllowedAcpMethod, params: Record<str
     || method === 'dsh/workspaceRename'
     || method === 'dsh/workspaceDelete'
     || method === 'dsh/workspaceReorder'
+    || method === 'dsh/sessionRename'
     || method === 'dsh/sessionPin'
     || method === 'dsh/sessionUnpin'
     || method === 'dsh/sessionList'

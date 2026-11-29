@@ -1531,6 +1531,8 @@ Android Client 可在相同 capability 探测后直接消费该 `codex.app.*` ca
 
 Host 通过 `codex.project.manage.v1` 声明项目管理能力。重命名仅接受 projectId 和 name，排序接受 projectId 和 beforeProjectId（null 表示末尾），移除仅接受 projectId。源项目和排序目标均须在 Host 可见项目列表内。
 
+ACP 的 `dsh/sessionRename` 接收 backend、原生 sessionId 和 title（1–256 字符），返回 sessionId 和 title。Host 按后端持久化 Remote 显示名称，`dsh/sessionList` 在后续连接中返回保存的标题。
+
 CodeX App Server 的 `project/list` 是虚拟 Workspace 的首选来源。只要它返回至少一个带绝对根目录的
 有效项目，Client Plugin 与 Android Client 就只投影这些项目，`thread/list` 里不能归属到任一 project id
 或 project root 的 Thread 不得返回为可见 Session。当 `project/list` 返回空列表、全部项目均无有效根
