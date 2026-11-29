@@ -584,6 +584,7 @@ export function ChatScreen({
       key={inlineMode ? 'inline-navigation' : 'navigation-drawer'}
       inline={inlineMode}
       open={inlineMode ? true : sessionsOpen}
+      errorBannerVisible={active}
       entrance={inlineMode ? 'immediate' : drawerEntrance}
       backRef={inlineMode ? undefined : drawerBackRef}
       closeRef={inlineMode ? undefined : drawerCloseRef}
@@ -651,6 +652,7 @@ export function ChatScreen({
                   active={active}
                   suppressAutoSelect={suppressAutoSelect}
                   splitNav={splitNav}
+                  sessionsOpen={sessionsOpen}
                   drawerOpenRef={drawerOpenRef}
                   drawerBackRef={drawerBackRef}
                   cancelScrollRef={cancelScrollRef}
@@ -698,6 +700,7 @@ interface ChatConversationPaneProps {
   active: boolean
   suppressAutoSelect: boolean
   splitNav: boolean
+  sessionsOpen: boolean
   drawerOpenRef: RefObject<boolean>
   drawerBackRef: RefObject<(() => boolean) | undefined>
   cancelScrollRef: MutableRefObject<(() => void) | undefined>
@@ -718,6 +721,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   active,
   suppressAutoSelect,
   splitNav,
+  sessionsOpen,
   drawerOpenRef,
   drawerBackRef,
   cancelScrollRef,
@@ -1317,39 +1321,57 @@ const ChatConversationPane = memo(function ChatConversationPane({
     }
   }, [suppressAutoSelect, session, connected, busy, sessions, archivedSessionIds, openSession, botTeamState, memoryScope])
 
+  const storeErrorBanner = active && !splitNav && !sessionsOpen && storeError !== undefined ? (
+    <Pressable
+      style={styles.errorBanner}
+      accessibilityRole="alert"
+      accessibilityLabel={storeError}
+      onPress={clearError}
+    >
+      <View style={styles.errorDot} />
+      <Text style={styles.errorBannerText} numberOfLines={2}>
+        {storeError}
+      </Text>
+      <X size={14} color={colors.danger} />
+    </Pressable>
+  ) : null
+
   const sessionIsBot = session !== undefined && isKnownBotSessionId(session.sessionId, botTeamState, memoryScope)
   if (session === undefined || sessionIsBot) {
     const emptyHeader = (
-      <TopBar
-        title={strings.chat.newChat}
-        titleLines={1}
-        titleAlign="between"
-        onBack={splitNav ? undefined : onOpenSessionsDrawer}
-        backIcon={Menu}
-        backLabel={strings.chat.openHostSessions}
-        action={
-          <>
-            <IconButton
-              label={strings.chat.newChat}
-              icon={OfficialMenuIcons.newChat}
-              dense
-              onPress={() => void createSession(workspaces[0]?.workspaceId)}
-              disabled={!connected || busy !== undefined}
-            />
-            {!connected && (
+      <>
+        <TopBar
+          title={strings.chat.newChat}
+          titleLines={1}
+          titleAlign="between"
+          onBack={splitNav ? undefined : onOpenSessionsDrawer}
+          backIcon={Menu}
+          backLabel={strings.chat.openHostSessions}
+          action={
+            <>
               <IconButton
-                label={strings.chat.reconnect}
-                icon={RefreshCw}
+                label={strings.chat.newChat}
+                icon={OfficialMenuIcons.newChat}
                 dense
-                onPress={() => {
-                  if (onOpenHostSwitcher) onOpenHostSwitcher()
-                  else void reconnect()
-                }}
+                onPress={() => void createSession(workspaces[0]?.workspaceId)}
+                disabled={!connected || busy !== undefined}
               />
-            )}
-          </>
-        }
-      />
+              {!connected && (
+                <IconButton
+                  label={strings.chat.reconnect}
+                  icon={RefreshCw}
+                  dense
+                  onPress={() => {
+                    if (onOpenHostSwitcher) onOpenHostSwitcher()
+                    else void reconnect()
+                  }}
+                />
+              )}
+            </>
+          }
+        />
+        {storeErrorBanner}
+      </>
     )
     return (
       <ChatImageProvider value={imageLoader}>
@@ -2097,20 +2119,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           <Text style={styles.errorBannerText}>{strings.errors.CURSOR_SESSION_OWNED}</Text>
         </View>
       )}
-      {storeError !== undefined && (
-        <Pressable
-          style={styles.errorBanner}
-          accessibilityRole="alert"
-          accessibilityLabel={storeError}
-          onPress={clearError}
-        >
-          <View style={styles.errorDot} />
-          <Text style={styles.errorBannerText} numberOfLines={2}>
-            {storeError}
-          </Text>
-          <X size={14} color={colors.danger} />
-        </Pressable>
-      )}
+      {storeErrorBanner}
       {memoryError !== undefined && (
         <View style={styles.errorBanner} accessibilityRole="alert">
           <View style={styles.errorDot} />

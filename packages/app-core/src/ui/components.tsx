@@ -426,15 +426,66 @@ export function StatusBadge({ status, label }: {
   )
 }
 
-export function ErrorBanner({ message, onDismiss, onRetry }: { message: string; onDismiss?: () => void; onRetry?: () => void }) {
+/**
+ * Inline alert banner with optional Retry and Dismiss actions. Two-action
+ * banners place actions on a trailing row so multi-line errors keep full width.
+ */
+export function ErrorBanner({
+  message,
+  onDismiss,
+  onRetry,
+  style,
+}: {
+  message: string
+  onDismiss?: () => void
+  onRetry?: () => void
+  style?: StyleProp<ViewStyle>
+}) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
+  const hasBothActions = onRetry !== undefined && onDismiss !== undefined
+
+  const renderAction = (kind: 'retry' | 'dismiss', onPress: () => void, compact: boolean) => {
+    const isRetry = kind === 'retry'
+    const label = isRetry ? zhCN.common.retry : zhCN.common.close
+    return (
+      <Pressable
+        key={kind}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        hitSlop={6}
+        onPress={onPress}
+        style={({ pressed }) => [
+          styles.errorActionButton,
+          compact && styles.errorActionButtonCompact,
+          isRetry ? styles.errorRetryButton : styles.errorDismissButton,
+          pressed && styles.buttonPressed,
+        ]}
+      >
+        <Text style={isRetry ? styles.errorRetryText : styles.errorDismissText}>{label}</Text>
+      </Pressable>
+    )
+  }
+
   return (
-    <View accessibilityRole="alert" style={styles.errorBanner}>
-      <AlertCircle size={20} color={colors.danger} />
-      <Text style={styles.errorBannerText}>{message}</Text>
-      {onRetry !== undefined && <Pressable accessibilityRole="button" accessibilityLabel={zhCN.common.retry} style={styles.errorButton} onPress={onRetry}><Text style={styles.errorAction}>{zhCN.common.retry}</Text></Pressable>}
-      {onDismiss !== undefined && <Pressable accessibilityRole="button" accessibilityLabel={zhCN.common.close} style={styles.errorButton} onPress={onDismiss}><Text style={styles.errorAction}>{zhCN.common.close}</Text></Pressable>}
+    <View accessibilityRole="alert" style={[styles.errorBanner, !hasBothActions && styles.errorBannerInline, style]}>
+      <View style={hasBothActions ? styles.errorBannerContent : styles.errorBannerContentInline}>
+        <View style={hasBothActions ? styles.errorBannerIconTop : undefined}>
+          <AlertCircle size={18} color={colors.danger} />
+        </View>
+        <Text style={styles.errorBannerText}>{message}</Text>
+      </View>
+      {hasBothActions ? (
+        <View style={styles.errorBannerActions}>
+          {renderAction('dismiss', onDismiss, false)}
+          {renderAction('retry', onRetry, false)}
+        </View>
+      ) : (
+        <>
+          {onRetry !== undefined && renderAction('retry', onRetry, true)}
+          {onDismiss !== undefined && renderAction('dismiss', onDismiss, true)}
+        </>
+      )}
     </View>
   )
 }
@@ -705,10 +756,65 @@ function createStyles(colors: ThemeColors) {
     badge: { height: 28, paddingHorizontal: 10, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', gap: 6 },
     badgeDot: { width: 7, height: 7, borderRadius: radius.pill },
     badgeText: { ...type.caption },
-    errorBanner: { marginHorizontal: spacing.lg, marginTop: spacing.sm, ...continuousRadius(radius.lg), padding: spacing.sm, backgroundColor: colors.dangerSoft, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-    errorBannerText: { ...type.small, color: colors.ink, flex: 1, minWidth: 0 },
-    errorButton: { minWidth: 44, minHeight: 44, flexShrink: 0, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xs },
-    errorAction: { ...type.smallStrong, color: colors.danger, paddingVertical: 2 },
+    errorBanner: {
+      ...continuousRadius(radius.lg),
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      backgroundColor: colors.dangerSoft,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: `${colors.danger}33`,
+    },
+    errorBannerInline: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
+    errorBannerContent: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.xs,
+    },
+    errorBannerContentInline: {
+      flex: 1,
+      minWidth: 0,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
+    errorBannerIconTop: {
+      marginTop: 1,
+      flexShrink: 0,
+    },
+    errorBannerText: { ...type.small, lineHeight: 20, color: colors.ink, flex: 1, minWidth: 0 },
+    errorBannerActions: {
+      flexDirection: 'row',
+      justifyContent: 'flex-end',
+      alignItems: 'center',
+      gap: spacing.xs,
+      marginTop: spacing.sm,
+    },
+    errorActionButton: {
+      minHeight: 32,
+      paddingHorizontal: spacing.md,
+      borderRadius: radius.pill,
+      flexShrink: 0,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    errorActionButtonCompact: {
+      minHeight: 30,
+      paddingHorizontal: spacing.sm,
+    },
+    errorRetryButton: {
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: `${colors.danger}44`,
+    },
+    errorDismissButton: {
+      paddingHorizontal: spacing.sm,
+    },
+    errorRetryText: { ...type.smallStrong, color: colors.danger },
+    errorDismissText: { ...type.smallStrong, color: colors.muted },
     emptyState: { paddingVertical: 56, alignItems: 'center', paddingHorizontal: spacing.xl },
     emptyIcon: { width: 56, height: 56, borderRadius: radius.xl, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.md },
     emptyTitle: { ...type.heading, color: colors.ink, textAlign: 'center' },

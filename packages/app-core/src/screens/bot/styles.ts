@@ -58,6 +58,7 @@ export const createBotStyles = (colors: ThemeColors) => StyleSheet.create({
   field: { gap: spacing.xs },
   selected: { backgroundColor: colors.primarySoft, borderColor: colors.primary },
   error: { ...type.small, color: colors.danger, padding: spacing.sm },
+  storeErrorBanner: { marginHorizontal: spacing.md, marginTop: spacing.xs, marginBottom: spacing.xs },
   conversation: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 20, flexGrow: 1 },
   earlierTop: {
     alignItems: 'center',
