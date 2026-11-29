@@ -164,21 +164,31 @@ export async function readAcpHistory(
   sessionId: string,
   backend: AgentBackend,
   signal?: AbortSignal,
+  options?: { beforeSeq?: number; maxMessages?: number },
 ): Promise<{
   events: unknown[]
   modes?: { currentModeId?: string; availableModes?: Array<{ id: string; name?: string; description?: string }> }
   availableCommands?: Array<{ name: string; description?: string; input?: { hint?: string } }>
   permissionPreset?: string
   running?: boolean
+  hasMore?: boolean
+  oldestSeq?: number
 }> {
   if (typeof client.loadSessionDetails === 'function') {
-    const details = await client.loadSessionDetails(sessionId, backend, signal)
+    const paginatedOptions = options !== undefined && client.supportsHistoryPagination?.() === true
+      ? options
+      : undefined
+    const details = paginatedOptions !== undefined
+      ? await client.loadSessionDetails(sessionId, backend, signal, paginatedOptions)
+      : await client.loadSessionDetails(sessionId, backend, signal)
     return {
       events: details.events,
       ...(details.modes !== undefined ? { modes: details.modes } : {}),
       ...(details.commands !== undefined ? { availableCommands: details.commands } : {}),
       ...(details.permissionPreset !== undefined ? { permissionPreset: details.permissionPreset } : {}),
       ...(details.running !== undefined ? { running: details.running } : {}),
+      ...(details.hasMore !== undefined ? { hasMore: details.hasMore } : {}),
+      ...(details.oldestSeq !== undefined ? { oldestSeq: details.oldestSeq } : {}),
     }
   }
   const events = await client.loadSessionHistory(sessionId, backend, signal)

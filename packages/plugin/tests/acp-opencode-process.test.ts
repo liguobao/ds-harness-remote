@@ -493,6 +493,61 @@ describe('OpencodeAcpClient', () => {
     await expect(pending).rejects.toThrow(OpencodeAcpError)
     expect(closeNative).toHaveBeenCalledOnce()
   })
+
+  it('reuses a prewarmed OpenCode history reader and returns before delayed child exit settles', async () => {
+    const processes: Array<ReturnType<typeof fakeProcess>> = []
+    let releaseHistoryExit: (() => void) | undefined
+    const client = new OpencodeAcpClient('opencode', logger(), () => {
+      const fake = fakeProcess()
+      const index = processes.push(fake) - 1
+      if (index === 1) {
+        fake.kill.mockImplementation(() => {
+          Object.assign(fake.child, { killed: true })
+          releaseHistoryExit = () => {
+            Object.assign(fake.child, { exitCode: 0 })
+            fake.child.emit('exit', 0, null)
+          }
+          return true
+        })
+      }
+      fake.child.stdin.on('data', chunk => {
+        for (const line of String(chunk).trim().split('\n')) {
+          if (!line) continue
+          const message = JSON.parse(line) as Record<string, unknown>
+          if (message.method === 'initialize') {
+            fake.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { protocolVersion: 1 } })}\n`)
+          } else if (message.method === 'session/load') {
+            fake.stdout.write(`${JSON.stringify({
+              jsonrpc: '2.0',
+              method: 'session/update',
+              params: { sessionId: 'ses_warm', update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'hello' } } },
+            })}\n`)
+            fake.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: message.id, result: {} })}\n`)
+          }
+        }
+      })
+      return fake.child
+    })
+    try {
+      await client.start()
+      client.prewarmHistory()
+      await vi.waitFor(() => expect(processes).toHaveLength(2))
+      const events = await client.history('ses_warm', '/tmp/project')
+      expect(events.length).toBeGreaterThan(0)
+      expect(processes).toHaveLength(2)
+      expect(processes[1]!.kill).toHaveBeenCalledWith('SIGTERM')
+      let closed = false
+      const closePromise = client.close().then(() => { closed = true })
+      await flush()
+      expect(closed).toBe(false)
+      releaseHistoryExit?.()
+      await closePromise
+      expect(closed).toBe(true)
+    } finally {
+      releaseHistoryExit?.()
+      await client.close()
+    }
+  })
 })
 
 function fakeProcess(): {

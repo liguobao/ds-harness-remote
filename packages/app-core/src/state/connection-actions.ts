@@ -12,7 +12,7 @@ import { saveLastConnectedDeviceId } from '../services/storage'
 import { useAttentionStore } from './attention-store'
 import { settleTurnItems } from './event-reducer'
 import { isTerminalLocalMessage } from './message-helpers'
-import { acpClientForBackend, storeAcpPagedMessages } from './session-actions'
+import { ACP_PAGE_SIZE, acpClientForBackend, resolveAcpHistoryPage } from './session-actions'
 import type { SessionAccess } from './session-runtime'
 import type { AppState } from './store-state'
 import { disconnected } from './store-state'
@@ -332,7 +332,9 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           const frameRevision = runtime.acpFrameRevision
           const sessionGeneration = runtime.sessionLoadGeneration
           const messagesAtRead = get().messages[selected.sessionId]
-          void readAcpHistory(acpClientForBackend(runtime.connection, selected.backend), cursorNativeId(selected), selected.backend).then(details => {
+          const acpClient = acpClientForBackend(runtime.connection, selected.backend)
+          const readOptions = acpClient.supportsHistoryPagination?.() ? { maxMessages: ACP_PAGE_SIZE } : undefined
+          void readAcpHistory(acpClient, cursorNativeId(selected), selected.backend, undefined, readOptions).then(details => {
             // Settle only if Host explicitly ended the turn, nothing streamed or mutated
             // messages while reading, and the stream/connection/session generation is unchanged.
             if (details.running !== false || generation !== runtime.connectionGeneration || sessionGeneration !== runtime.sessionLoadGeneration
@@ -355,7 +357,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
                 const preserved = existing.filter(item =>
                   isTerminalLocalMessage(item) || item.kind === 'approval' || item.kind === 'question')
                 const merged = settleTurnItems(mergeAcpHistoryAndLive(folded, preserved))
-                const paged = storeAcpPagedMessages(selected.sessionId, merged)
+                const paged = resolveAcpHistoryPage(selected.sessionId, merged, details)
                 if (canPersistSnapshot) saveSessionMessagesSnapshot(memoryScope, selected.sessionId, paged.tail)
                 return {
                   selectedSession: updated,

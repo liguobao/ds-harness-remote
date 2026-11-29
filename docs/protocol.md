@@ -1485,6 +1485,9 @@ Web / Desktop 可在 Client 内存中把 ACP Workspace / Session 投影到原生
 配置或工作区 ID 的迁移逻辑；该限制不表示 ACP 尚未实现或发布。
 `dsh/sessionHistory` 使用有界 ACP transfer 读取含图片或大文本的响应；图片 Prompt 的
 transfer commit 使用与普通 Prompt 相同的长超时，chunk 顺序、大小与连接归属校验不变。
+Host 声明 `agent.acp.history.page.v1` 时，`dsh/sessionHistory` 支持可选分页参数 `beforeSeq`
+（非负安全整数）与 `maxMessages`（`1..200`，默认 60）：Host 按最近可见消息与完整工具调用对
+切片返回 `{ events, hasMore, oldestSeq? }`（省略分页参数时保持全量返回，兼容旧调用方）。
 切换会话时，Client 可用 `agent.acp.transfer.close` 取消本连接仍在处理的历史读取。
 同一历史读取仍有其他请求等待时继续执行；最后一个等待者取消后跳过排队中的读取，
 原生 Antigravity 已开始的读取则关闭其独立历史进程。关闭 transfer 不取消 Prompt。

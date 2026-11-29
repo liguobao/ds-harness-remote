@@ -1303,6 +1303,7 @@ function remoteAcpCapabilities(features: RemoteHostFeatures): string[] {
   return [
     ...(features.acpModelLoadsSession ? ['agent.acp.antigravity.model-load.v1'] : []),
     ...(features.acpOpencodeArchive ? ['agent.acp.opencode.archive.v1'] : []),
+    ...(features.acpHistoryPage ? ['agent.acp.history.page.v1'] : []),
   ]
 }
 

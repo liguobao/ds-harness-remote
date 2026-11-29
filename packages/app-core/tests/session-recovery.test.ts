@@ -3184,6 +3184,57 @@ describe('Issue #468 remaining fixes (image loader, cursor blank session, ACP re
           }
         },
       },
+      {
+        name: 'uses Host pagination for ACP openSession and loadOlderHistory when negotiated',
+        run: async () => {
+          transport.hasAntigravity.mockReturnValue(true)
+          const agySession: RemoteSession = {
+            sessionId: 'acp:paged-1',
+            nativeId: 'paged-1',
+            backend: 'antigravity',
+            updatedAt: 1,
+            running: false,
+            blank: false,
+          }
+          useAppStore.setState({
+            selectedSession: agySession,
+            sessions: [agySession],
+            messages: {},
+          })
+          const loadSessionDetails = vi.fn()
+            .mockResolvedValueOnce({
+              events: [
+                { event: { type: 'user/message', seq: 10, time: 10, data: { turn: 2, message: { id: 'u2', role: 'user', content: [{ type: 'text', text: 'recent' }] } } } },
+              ],
+              hasMore: true,
+              oldestSeq: 10,
+              running: false,
+            })
+            .mockResolvedValueOnce({
+              events: [
+                { event: { type: 'user/message', seq: 0, time: 1, data: { turn: 1, message: { id: 'u1', role: 'user', content: [{ type: 'text', text: 'older' }] } } } },
+              ],
+              hasMore: false,
+              oldestSeq: 0,
+            })
+          Object.assign(acp, { supportsHistoryPagination: () => true, loadSessionDetails })
+          try {
+            expect(await useAppStore.getState().openSession(agySession)).toBe(true)
+            expect(loadSessionDetails).toHaveBeenNthCalledWith(1, 'paged-1', 'antigravity', expect.any(AbortSignal), { maxMessages: 60 })
+            expect(useAppStore.getState().historyHasMore).toBe(true)
+            expect(useAppStore.getState().oldestLoadedSeq).toBe(10)
+
+            await useAppStore.getState().loadOlderHistory()
+            expect(loadSessionDetails).toHaveBeenNthCalledWith(2, 'paged-1', 'antigravity', undefined, { beforeSeq: 10, maxMessages: 60 })
+            expect(useAppStore.getState().historyHasMore).toBe(false)
+            expect(useAppStore.getState().oldestLoadedSeq).toBeUndefined()
+            expect((useAppStore.getState().messages[agySession.sessionId] ?? []).map(m => m.id)).toEqual(['u1', 'u2'])
+          } finally {
+            delete (acp as Record<string, unknown>).supportsHistoryPagination
+            delete (acp as Record<string, unknown>).loadSessionDetails
+          }
+        },
+      },
     ], prepareScenario1)
   })
 })

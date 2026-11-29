@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { AcpRemoteGateway } from '../src/acp/gateway.js'
+import { sliceAcpHistoryEvents } from '../src/acp/history-pagination.js'
 import { AcpWorkspaceStore } from '../src/acp/workspace-store.js'
 import { AntigravityAcpError } from '../src/acp/adapters/antigravity-process.js'
 import { CursorAcpError, type CursorAcpInbound, type CursorAcpLike } from '../src/acp/adapters/cursor-process.js'
@@ -2268,6 +2269,99 @@ describe('AcpRemoteGateway', () => {
       expect(workspaces.some(w => w.path === expectedDefault)).toBe(true)
       await gateway.call('owner', { method: 'dsh/workspaceDelete', params: { backend: 'antigravity', path: expectedDefault } })
       expect(await gateway.call('owner', { method: 'dsh/workspaceList', params: { backend: 'antigravity' } })).toEqual([])
+    } finally {
+      await gateway.close()
+      await rm(storeDir, { recursive: true, force: true })
+    }
+  })
+
+  it('slices ACP history pages across interleaved tool pairs and leading turn markers', () => {
+    const events = [
+      { type: 'event', event: { type: 'turn/start', seq: 0, time: 1, data: { turn: 0 } } },
+      { type: 'event', event: { type: 'step/start', seq: 1, time: 1, data: { turn: 0, step: 0 } } },
+      { type: 'event', event: { type: 'user/message', seq: 2, time: 1, data: { text: 'u0' } } },
+      { type: 'event', event: { type: 'assistant/message', seq: 3, time: 1, data: { text: 'a0' } } },
+      { type: 'event', event: { type: 'turn/end', seq: 4, time: 1, data: { turn: 0 } } },
+      { type: 'event', event: { type: 'turn/start', seq: 5, time: 2, data: { turn: 1 } } },
+      { type: 'event', event: { type: 'step/start', seq: 6, time: 2, data: { turn: 1, step: 0 } } },
+      { type: 'event', event: { type: 'tool/call', seq: 7, time: 2, data: { callId: 'c1' } } },
+      { type: 'event', event: { type: 'tool/call', seq: 8, time: 2, data: { callId: 'c2' } } },
+      { type: 'event', event: { type: 'tool/result', seq: 9, time: 2, data: { callId: 'c2' } } },
+      { type: 'event', event: { type: 'tool/result', seq: 10, time: 2, data: { callId: 'c1' } } },
+      { type: 'event', event: { type: 'turn/end', seq: 11, time: 2, data: { turn: 1 } } },
+    ]
+    const page1 = sliceAcpHistoryEvents(events, undefined, 1)
+    expect(page1.hasMore).toBe(true)
+    expect(page1.oldestSeq).toBe(5)
+    expect(page1.events.map(e => (e as { event: { seq: number } }).event.seq)).toEqual([5, 6, 7, 8, 9, 10, 11])
+
+    const page2 = sliceAcpHistoryEvents(events, page1.oldestSeq, 2)
+    expect(page2.hasMore).toBe(false)
+    expect(page2.oldestSeq).toBe(0)
+    expect(page2.events.map(e => (e as { event: { seq: number } }).event.seq)).toEqual([0, 1, 2, 3, 4])
+
+    expect(sliceAcpHistoryEvents(events, 0, 2)).toEqual({ events: [], hasMore: false })
+  })
+
+  it('prewarms ACP history on native sessionList/sessionHistory and caches older paginated reads until invalidated', async () => {
+    const storeDir = await mkdtemp(join(tmpdir(), 'dsh-acp-page-cache-'))
+    const prewarmHistory = vi.fn()
+    const historyEvents = [
+      { type: 'event', event: { type: 'user/message', seq: 0, time: 1, data: { text: 'u1' } } },
+      { type: 'event', event: { type: 'assistant/message', seq: 1, time: 2, data: { text: 'a1' } } },
+      { type: 'event', event: { type: 'user/message', seq: 2, time: 3, data: { text: 'u2' } } },
+      { type: 'event', event: { type: 'assistant/message', seq: 3, time: 4, data: { text: 'a2' } } },
+    ]
+    const historySpy = vi.fn(async () => historyEvents)
+    const agy = Object.assign(readyAcp(), { prewarmHistory, history: historySpy })
+    agy.call = vi.fn(async method => method === 'session/list'
+      ? { sessions: [{ sessionId: 'ses-page', cwd: process.cwd(), title: 'Paged', updatedAt: '2026-01-01T00:00:00Z' }], nextCursor: null }
+      : {})
+    const gateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'antigravity', enabled: true, command: 'agy', args: ['acp'] }] },
+      silentLogger(),
+      () => agy,
+      undefined,
+      undefined,
+      undefined,
+      AcpWorkspaceStore.inDirectory(storeDir),
+    )
+    await gateway.start()
+    try {
+      await gateway.call('owner', { method: 'dsh/workspaceList', params: { backend: 'antigravity' } })
+      expect(prewarmHistory).not.toHaveBeenCalled()
+
+      await gateway.call('owner', { method: 'dsh/sessionList', params: { backend: 'antigravity', path: process.cwd(), prewarm: false } })
+      expect(prewarmHistory).not.toHaveBeenCalled()
+
+      await gateway.call('owner', { method: 'dsh/sessionList', params: { backend: 'antigravity', path: process.cwd() } })
+      expect(prewarmHistory).toHaveBeenCalledTimes(1)
+
+      const page1 = await gateway.call('owner', {
+        method: 'dsh/sessionHistory',
+        params: { backend: 'antigravity', sessionId: 'ses-page', maxMessages: 2 },
+      }) as { events: unknown[]; hasMore: boolean; oldestSeq?: number }
+      expect(page1.events).toHaveLength(2)
+      expect(page1.hasMore).toBe(true)
+      expect(page1.oldestSeq).toBe(2)
+      expect(historySpy).toHaveBeenCalledTimes(1)
+      expect(prewarmHistory).toHaveBeenCalledTimes(2)
+
+      const page2 = await gateway.call('owner', {
+        method: 'dsh/sessionHistory',
+        params: { backend: 'antigravity', sessionId: 'ses-page', beforeSeq: page1.oldestSeq, maxMessages: 2 },
+      }) as { events: unknown[]; hasMore: boolean; oldestSeq?: number }
+      expect(page2.events).toHaveLength(2)
+      expect(page2.hasMore).toBe(false)
+      expect(page2.oldestSeq).toBe(0)
+      expect(historySpy).toHaveBeenCalledTimes(1)
+
+      ;(gateway as unknown as { invalidateSessionHistory: (id: string) => void }).invalidateSessionHistory('ses-page')
+      await gateway.call('owner', {
+        method: 'dsh/sessionHistory',
+        params: { backend: 'antigravity', sessionId: 'ses-page', beforeSeq: 2, maxMessages: 2 },
+      })
+      expect(historySpy).toHaveBeenCalledTimes(2)
     } finally {
       await gateway.close()
       await rm(storeDir, { recursive: true, force: true })

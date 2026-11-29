@@ -52,8 +52,25 @@ import type { SessionAccess } from './session-runtime'
 import { applyFeedback, latestHistoryLifecycle, record, withActiveCodexTurn } from './session-state'
 import type { AppState, HandoffSessionResult } from './store-state'
 
-const ACP_PAGE_SIZE = 60
+export const ACP_PAGE_SIZE = 60
 const acpOlderHistory = new Map<string, import('../types').ChatItem[]>()
+
+export function resolveAcpHistoryPage(
+  sessionId: string,
+  merged: import('../types').ChatItem[],
+  details: { hasMore?: boolean; oldestSeq?: number },
+): { tail: import('../types').ChatItem[]; historyHasMore: boolean; oldestLoadedSeq?: number } {
+  if (details.hasMore !== undefined) {
+    acpOlderHistory.delete(sessionId)
+    const hasMore = details.hasMore === true && details.oldestSeq !== undefined
+    return {
+      tail: merged,
+      historyHasMore: hasMore,
+      ...(hasMore ? { oldestLoadedSeq: details.oldestSeq } : {}),
+    }
+  }
+  return storeAcpPagedMessages(sessionId, merged)
+}
 
 export function storeAcpPagedMessages(
   sessionId: string,
@@ -814,7 +831,8 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             (async () => {
               if (typeof acpClient.loadSessionDetails === 'function') {
                 try {
-                  return await readAcpHistory(acpClient, cursorNativeId(session), acpBackend, readAbort.signal)
+                  const readOptions = acpClient.supportsHistoryPagination?.() ? { maxMessages: ACP_PAGE_SIZE } : undefined
+                  return await readAcpHistory(acpClient, cursorNativeId(session), acpBackend, readAbort.signal, readOptions)
                 } catch (err) {
                   if (acpBackend !== 'cursor') throw err
                   return { events: [] as unknown[] }
@@ -894,7 +912,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
                   ? (liveTurnSettled || (runtime.acpTerminalRevisions.get(session.sessionId) ?? 0) !== terminalRevision || (preOpenRunning && currentSession?.running === false) ? false : true)
                   : (currentSession?.running ?? session.running)
             const settled = resolvedRunning === false ? settleTurnItems(merged) : merged
-            const paged = storeAcpPagedMessages(session.sessionId, settled)
+            const paged = resolveAcpHistoryPage(session.sessionId, settled, details)
             const nextList = reuseUnchangedChatItems(prevList, paged.tail)
             if (nextList !== prevList && canPersistSnapshot()) saveSessionMessagesSnapshot(memoryScope, session.sessionId, nextList)
             syncHandoffOrigin(settled)
@@ -1159,7 +1177,8 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         const details = typeof acpClient.loadSessionDetails === 'function'
           ? await (async () => {
               try {
-                return await readAcpHistory(acpClient, cursorNativeId(session), acpBackend)
+                const readOptions = acpClient.supportsHistoryPagination?.() ? { maxMessages: ACP_PAGE_SIZE } : undefined
+                return await readAcpHistory(acpClient, cursorNativeId(session), acpBackend, undefined, readOptions)
               } catch (error) {
                 if (acpBackend !== 'cursor') throw error
                 return { events: [] as unknown[] }
@@ -1973,26 +1992,59 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       const current = () => generation === runtime.sessionLoadGeneration && connectionGeneration === runtime.connectionGeneration
       if (isAcpManagedBackend(session.backend)) {
         const buffered = acpOlderHistory.get(session.sessionId) ?? []
-        if (buffered.length === 0) {
-          set({ historyHasMore: false, historyLoadingOlder: false })
+        if (buffered.length > 0) {
+          const take = Math.max(0, buffered.length - ACP_PAGE_SIZE)
+          const nextChunk = buffered.slice(take)
+          const remaining = buffered.slice(0, take)
+          if (remaining.length > 0) acpOlderHistory.set(session.sessionId, remaining)
+          else acpOlderHistory.delete(session.sessionId)
+          set(state => ({
+            messages: {
+              ...state.messages,
+              [session.sessionId]: [...nextChunk, ...(state.messages[session.sessionId] ?? [])],
+            },
+            ...(state.selectedSession?.sessionId === session.sessionId ? {
+              historyHasMore: remaining.length > 0,
+              oldestLoadedSeq: remaining.length > 0 ? remaining.length : undefined,
+              historyLoadingOlder: false,
+            } : {}),
+          }))
           return
         }
-        const take = Math.max(0, buffered.length - ACP_PAGE_SIZE)
-        const nextChunk = buffered.slice(take)
-        const remaining = buffered.slice(0, take)
-        if (remaining.length > 0) acpOlderHistory.set(session.sessionId, remaining)
-        else acpOlderHistory.delete(session.sessionId)
-        set(state => ({
-          messages: {
-            ...state.messages,
-            [session.sessionId]: [...nextChunk, ...(state.messages[session.sessionId] ?? [])],
-          },
-          ...(state.selectedSession?.sessionId === session.sessionId ? {
-            historyHasMore: remaining.length > 0,
-            oldestLoadedSeq: remaining.length > 0 ? remaining.length : undefined,
-            historyLoadingOlder: false,
-          } : {}),
-        }))
+        const acpClient = acpClientForBackend(runtime.connection, session.backend)
+        if (!acpClient.supportsHistoryPagination?.()) {
+          set({ historyHasMore: false, oldestLoadedSeq: undefined, historyLoadingOlder: false })
+          return
+        }
+        set({ historyLoadingOlder: true })
+        try {
+          const page = await readAcpHistory(
+            acpClient,
+            cursorNativeId(session),
+            session.backend,
+            undefined,
+            { beforeSeq, maxMessages: ACP_PAGE_SIZE },
+          )
+          if (!current()) return
+          const items = foldAcpHistory(page.events, session.sessionId)
+          const validOlderSeq = page.oldestSeq !== undefined && page.oldestSeq < beforeSeq ? page.oldestSeq : undefined
+          const nextHasMore = page.hasMore === true && validOlderSeq !== undefined
+          set(state => ({
+            messages: {
+              ...state.messages,
+              [session.sessionId]: prependHistory(items, state.messages[session.sessionId] ?? []),
+            },
+            ...(state.selectedSession?.sessionId === session.sessionId ? {
+              historyHasMore: nextHasMore,
+              oldestLoadedSeq: nextHasMore ? validOlderSeq : undefined,
+              historyLoadingOlder: false,
+            } : {}),
+          }))
+        } catch (error) {
+          if (!current()) return
+          set(state => state.selectedSession?.sessionId === session.sessionId
+            ? { historyLoadingOlder: false, error: friendlyError(error) } : {})
+        }
         return
       }
       set({ historyLoadingOlder: true })
