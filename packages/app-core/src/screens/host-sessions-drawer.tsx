@@ -196,6 +196,7 @@ export interface HostSessionsDrawerProps {
   onSelectBot?: (botId: string) => void
   inline?: boolean
   open?: boolean
+  errorBannerVisible?: boolean
   backLabel?: string
   /** 冷启动停留在侧边栏且尚未选择任何页面时，禁止手势/返回键把侧边栏划走。 */
   dismissible?: boolean
@@ -518,6 +519,7 @@ const HarnessPickerModal = memo(function HarnessPickerModal({
 
 interface HostSessionsDrawerBodyProps {
   inline: boolean
+  errorBannerVisible: boolean
   gate: StoreGate
   fullWidthCentered: boolean
   showBackButton: boolean
@@ -546,6 +548,7 @@ interface HostSessionsDrawerBodyProps {
 
 const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   inline,
+  errorBannerVisible,
   gate,
   fullWidthCentered,
   showBackButton,
@@ -620,10 +623,12 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const deleteWorkspace = useStoreGateSelector(useAppStore, state => state.workspaceDelete, gate)
   const busy = useStoreGateSelector(useAppStore, state => state.busyAction, gate)
   const connected = useStoreGateSelector(useAppStore, state => state.connection.phase === 'connected', gate)
+  const connectionError = useStoreGateSelector(useAppStore, state => state.connection.error, gate)
   const error = useStoreGateSelector(useAppStore, state => state.error, gate)
   const clearError = useStoreGateSelector(useAppStore, state => state.clearError, gate)
   const devicesRefreshing = useStoreGateSelector(useAppStore, state => state.refreshing, gate)
   const refreshDevices = useStoreGateSelector(useAppStore, state => state.refreshDevices, gate)
+  const reconnect = useStoreGateSelector(useAppStore, state => state.reconnect, gate)
   const createSession = useStoreGateSelector(useAppStore, state => state.createSession, gate)
   const pinSession = useStoreGateSelector(useAppStore, state => state.pinSession, gate)
   const unpinSession = useStoreGateSelector(useAppStore, state => state.unpinSession, gate)
@@ -1938,11 +1943,20 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         </View>
       </View>
 
-      {!connected && error !== undefined && (
+      {errorBannerVisible && error !== undefined && (
         <ErrorBanner
           message={error}
-          onRetry={() => void refreshDevices()}
+          onRetry={!connected
+            ? () => {
+                if (deviceId !== undefined && connectionError === error) {
+                  void reconnect()
+                } else {
+                  void refreshDevices()
+                }
+              }
+            : undefined}
           onDismiss={clearError}
+          style={styles.drawerErrorBanner}
         />
       )}
 
@@ -2547,6 +2561,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
   onSelectBot,
   inline = false,
   open = true,
+  errorBannerVisible = true,
   backLabel,
   dismissible = true,
   entrance = 'immediate',
@@ -2881,6 +2896,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
   const body = (
     <HostSessionsDrawerBody
       inline={inline}
+      errorBannerVisible={errorBannerVisible && visible}
       gate={gate}
       fullWidthCentered={fullWidthCentered}
       showBackButton={showBackButton}
@@ -3022,6 +3038,7 @@ const createStyles = (colors: ThemeColors) =>
     brandLeft: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0, marginRight: spacing.sm, gap: 8 },
     brandTitle: { ...type.heading, fontSize: 20, lineHeight: 25, fontWeight: '700', letterSpacing: -0.2, color: colors.ink, flexShrink: 1 },
     brandRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+    drawerErrorBanner: { marginHorizontal: spacing.md, marginBottom: spacing.xs },
     iconBtn: { width: 34, height: 34, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
     iconBtnRound: { width: 36, height: 36, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.elevated, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
 

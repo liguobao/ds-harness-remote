@@ -3,10 +3,12 @@ import {
   effectiveTopScreenIndex,
   isRouteActiveScreen,
   isSheetConnectionRoute,
+  resolveErrorBannerOwner,
   resolveTopLevelHardwareBack,
   shouldHideSplashScreen,
   shouldSuppressAutoSessionSelect,
   type AppRoute,
+  type ErrorBannerOwner,
 } from '../src/lib/navigation'
 
 describe('top-level navigation state decisions', () => {
@@ -130,5 +132,155 @@ describe('top-level navigation state decisions', () => {
       route: { name: 'chat' },
       routesLength: 1,
     })).toEqual({ action: 'delegate' })
+  })
+
+  it('assigns at most one error banner owner across routes, overlays, and chat layouts', () => {
+    const cases: Array<{
+      label: string
+      input: Parameters<typeof resolveErrorBannerOwner>[0]
+      expected: ErrorBannerOwner
+    }> = [
+      {
+        label: 'single offline host on startup (phone drawer open)',
+        input: {
+          routeName: 'chat',
+          overlayVisible: false,
+          hostSwitcherVisible: false,
+          hostSwitcherConnecting: false,
+          splitNav: false,
+          sessionsOpen: true,
+        },
+        expected: 'drawer',
+      },
+      {
+        label: 'phone chat pane with drawer closed',
+        input: {
+          routeName: 'chat',
+          overlayVisible: false,
+          hostSwitcherVisible: false,
+          hostSwitcherConnecting: false,
+          splitNav: false,
+          sessionsOpen: false,
+        },
+        expected: 'chat-pane',
+      },
+      {
+        label: 'tablet splitNav owns error banner in sidebar drawer',
+        input: {
+          routeName: 'chat',
+          overlayVisible: false,
+          hostSwitcherVisible: false,
+          hostSwitcherConnecting: false,
+          splitNav: true,
+          sessionsOpen: false,
+        },
+        expected: 'drawer',
+      },
+      {
+        label: 'host switcher open takes sole ownership over underlying drawer',
+        input: {
+          routeName: 'chat',
+          overlayVisible: true,
+          hostSwitcherVisible: true,
+          hostSwitcherConnecting: false,
+          splitNav: false,
+          sessionsOpen: true,
+        },
+        expected: 'host-switcher',
+      },
+      {
+        label: 'host switcher connecting delegates error UI to embedded ConnectionScreen',
+        input: {
+          routeName: 'chat',
+          overlayVisible: true,
+          hostSwitcherVisible: true,
+          hostSwitcherConnecting: true,
+          splitNav: false,
+          sessionsOpen: true,
+        },
+        expected: 'none',
+      },
+      {
+        label: 'attention inbox or home menu overlay hides underlying banners',
+        input: {
+          routeName: 'chat',
+          overlayVisible: true,
+          hostSwitcherVisible: false,
+          hostSwitcherConnecting: false,
+          splitNav: true,
+          sessionsOpen: false,
+        },
+        expected: 'none',
+      },
+      {
+        label: 'connecting route suppresses global banner',
+        input: {
+          routeName: 'connecting',
+          overlayVisible: false,
+          hostSwitcherVisible: false,
+          hostSwitcherConnecting: false,
+          splitNav: false,
+          sessionsOpen: false,
+        },
+        expected: 'none',
+      },
+      {
+        label: 'diagnostics route suppresses global banner',
+        input: {
+          routeName: 'diagnostics',
+          overlayVisible: false,
+          hostSwitcherVisible: false,
+          hostSwitcherConnecting: false,
+          splitNav: false,
+          sessionsOpen: false,
+        },
+        expected: 'none',
+      },
+      {
+        label: 'device detail suppresses duplicate connection error banner',
+        input: {
+          routeName: 'device',
+          overlayVisible: false,
+          hostSwitcherVisible: false,
+          hostSwitcherConnecting: false,
+          splitNav: false,
+          sessionsOpen: false,
+          deviceErrorMatchesConnection: true,
+        },
+        expected: 'none',
+      },
+      {
+        label: 'device detail keeps global banner for non-connection errors',
+        input: {
+          routeName: 'device',
+          overlayVisible: false,
+          hostSwitcherVisible: false,
+          hostSwitcherConnecting: false,
+          splitNav: false,
+          sessionsOpen: false,
+          deviceErrorMatchesConnection: false,
+        },
+        expected: 'global',
+      },
+      {
+        label: 'server/settings/remote-hosts routes use global owner',
+        input: {
+          routeName: 'server',
+          overlayVisible: false,
+          hostSwitcherVisible: false,
+          hostSwitcherConnecting: false,
+          splitNav: false,
+          sessionsOpen: false,
+        },
+        expected: 'global',
+      },
+    ]
+
+    const failures: string[] = []
+    for (const item of cases) {
+      const actual = resolveErrorBannerOwner(item.input)
+      if (actual !== item.expected) failures.push(`${item.label}: expected ${item.expected}, got ${actual}`)
+    }
+    expect(failures).toEqual([])
   })
 })
