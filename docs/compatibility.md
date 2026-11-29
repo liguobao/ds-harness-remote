@@ -19,7 +19,7 @@ Enable only one Remote Host entry per TUI profile. Use the `ds-harness-remote` C
 
 ## Runtime version discovery
 
-The Host reads the Harness version from the installed `@deepseek-ai/dsh` meta package. Bundle or patch distributions pin the `@deepseek-ai/dsh-*` packages to one version without shipping that meta package; there the Host resolves the same version from the sibling `dsh-app-boot` manifest, which DSH's own `getDshRuntimeVersion()` also reads. When neither manifest is reachable from the Host process, set `DSH_REMOTE_HARNESS_VERSION` to the installed DSH version. An unresolved version is not cosmetic: the Host advertises the legacy Session v1 wire, and clients refuse that Host with `HARNESS_VERSION_INCOMPATIBLE`.
+The Host reads the Harness version from the installed `@deepseek-ai/dsh` meta package. Bundle or patch distributions pin the `@deepseek-ai/dsh-*` packages to one version without shipping that meta package; there the Host resolves the same version from the sibling `dsh-app-boot` manifest, which DSH's own `getDshRuntimeVersion()` also reads. The Host's own install location is always consulted before any other location, so a meta package left behind in a global npm prefix never describes the running Host. When neither manifest is reachable from the Host process, set `DSH_REMOTE_HARNESS_VERSION` to the installed DSH version. An unresolved version is not cosmetic: the Host advertises the legacy Session v1 wire, and clients refuse that Host with `HARNESS_VERSION_INCOMPATIBLE`.
 
 ## Harness carrier and attachments
 

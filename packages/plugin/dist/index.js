@@ -89155,12 +89155,16 @@ async function readHarnessDistributionVersion(entrypoint = process.argv[1], cont
   if (override !== void 0 && parseHarnessVersion(override) !== void 0) return override;
   const candidates = [];
   const seen = /* @__PURE__ */ new Set();
+  let anchorIndex = 0;
+  const beginAnchor = () => {
+    anchorIndex += 1;
+  };
   const addManifest = (value, name2, rank) => {
     if (typeof value !== "string" || value.length === 0) return;
-    const key = `${String(rank)}\0${name2}\0${value}`;
+    const key = `${name2}\0${value}`;
     if (seen.has(key)) return;
     seen.add(key);
-    candidates.push({ path: value, name: name2, rank });
+    candidates.push({ path: value, name: name2, rank, anchor: anchorIndex });
   };
   const addModuleManifests = (directory) => {
     for (const runtime of HARNESS_RUNTIME_MANIFESTS) {
@@ -89187,6 +89191,7 @@ async function readHarnessDistributionVersion(entrypoint = process.argv[1], cont
       }
     }
   };
+  beginAnchor();
   if (typeof entrypoint === "string" && entrypoint.length > 0 && isAbsolute(entrypoint)) {
     let resolvedEntrypoint = entrypoint;
     try {
@@ -89198,6 +89203,7 @@ async function readHarnessDistributionVersion(entrypoint = process.argv[1], cont
       addResolved(resolvedEntrypoint);
     }
   }
+  beginAnchor();
   const rawCoreDir = env.DSHM_CORE_DIR?.trim() ?? "";
   if (rawCoreDir.length > 0) {
     const dshmCoreDir = isAbsolute(rawCoreDir) ? rawCoreDir : resolve2(cwd2, rawCoreDir);
@@ -89207,20 +89213,26 @@ async function readHarnessDistributionVersion(entrypoint = process.argv[1], cont
     }
   }
   const moduleScope = context.moduleScope === void 0 ? import.meta.url : context.moduleScope;
+  beginAnchor();
   if (typeof moduleScope === "string" && moduleScope.length > 0) {
     addResolved(moduleScope);
     const scopeDirectory = moduleScopeDirectory(moduleScope);
     if (scopeDirectory !== void 0) addAncestors(scopeDirectory);
   }
+  beginAnchor();
   if (isAbsolute(execPath)) {
     addAncestors(dirname2(execPath));
     addResolved(execPath);
   }
-  for (const root2 of globalRoots) addModuleManifests(root2);
+  for (const root2 of globalRoots) {
+    beginAnchor();
+    addModuleManifests(root2);
+  }
+  beginAnchor();
   addModuleManifests(cwd2);
   addResolved(join2(cwd2, "package.json"));
   addResolved(cwd2);
-  candidates.sort((left, right) => left.rank - right.rank);
+  candidates.sort((left, right) => left.anchor - right.anchor || left.rank - right.rank);
   for (const candidate of candidates) {
     const version2 = await readHarnessManifestVersion(candidate.path, candidate.name);
     if (version2 !== void 0) return version2;

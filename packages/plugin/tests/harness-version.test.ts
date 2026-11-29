@@ -286,6 +286,32 @@ describe('Harness runtime version without the meta package', () => {
     } finally { await rm(root, { recursive: true, force: true }) }
   })
 
+  it('prefers the Host install location over an unrelated global meta package', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-version-two-installs-'))
+    try {
+      // The running Host is a bundle install: its own directory carries the
+      // pinned `dsh-app-boot` and no meta package at all.
+      const hostDir = join(root, 'host')
+      await fakeRuntimePackage(hostDir, 'dsh-app-boot', '0.2.2-rc.5')
+      // A separate global npm prefix still holds an old 0.1.2 meta package.
+      const globalDir = join(root, 'global-npm')
+      await fakeRuntimePackage(globalDir, 'dsh', '0.1.2')
+      const entry = join(hostDir, 'dist', 'index.js')
+      await mkdir(join(hostDir, 'dist'), { recursive: true })
+      await writeFile(entry, '')
+      const version = await readHarnessDistributionVersion(entry, {
+        cwd: join(root, 'elsewhere'),
+        execPath: '',
+        globalRoots: [globalDir],
+        env: {},
+        moduleScope: null,
+      })
+      // A globally installed meta package must not describe the running Host.
+      expect(version).toBe('0.2.2-rc.5')
+      expect(harnessSessionGeneration(version)).toBe('v3')
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
   it('finds the sibling manifest through the entrypoint install root', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-version-ancestor-'))
     try {

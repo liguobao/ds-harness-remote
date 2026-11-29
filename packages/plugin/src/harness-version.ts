@@ -147,8 +147,10 @@ function moduleScopeDirectory(scope: string): string | undefined {
  *
  * Bundle/patch distributions that omit the `@deepseek-ai/dsh` meta package fall
  * back to the `dsh-app-boot` manifest, which repeats the pinned runtime version.
- * `DSH_REMOTE_HARNESS_VERSION` overrides the whole chain for installs that no
- * anchor describes.
+ * Anchors are consulted in discovery order (the running Host first, then
+ * fallbacks), and inside one anchor the meta package still outranks the sibling
+ * fallback. `DSH_REMOTE_HARNESS_VERSION` overrides the whole chain for installs
+ * that no anchor describes.
  */
 export async function readHarnessDistributionVersion(
   entrypoint: string | undefined = process.argv[1],
@@ -162,14 +164,22 @@ export async function readHarnessDistributionVersion(
   const override = normalizeHarnessVersion(env[HARNESS_VERSION_OVERRIDE_ENV])
   if (override !== undefined && parseHarnessVersion(override) !== undefined) return override
 
-  const candidates: Array<{ path: string; name: string; rank: number }> = []
+  const candidates: Array<{ path: string; name: string; rank: number; anchor: number }> = []
   const seen = new Set<string>()
+  // Anchors are the install locations probed below, in discovery order: the
+  // running Host's entrypoint first, then every fallback. A candidate from a
+  // later anchor must never outrank the Host it belongs to, which is why the
+  // anchor index outranks the package rank when the list is sorted.
+  let anchorIndex = 0
+  const beginAnchor = () => {
+    anchorIndex += 1
+  }
   const addManifest = (value: string | undefined, name: string, rank: number) => {
     if (typeof value !== 'string' || value.length === 0) return
-    const key = `${String(rank)}\u0000${name}\u0000${value}`
+    const key = `${name}\u0000${value}`
     if (seen.has(key)) return
     seen.add(key)
-    candidates.push({ path: value, name, rank })
+    candidates.push({ path: value, name, rank, anchor: anchorIndex })
   }
   /** Every runtime package that may sit directly under `directory/node_modules`. */
   const addModuleManifests = (directory: string) => {
@@ -204,6 +214,7 @@ export async function readHarnessDistributionVersion(
 
   // Primary: an absolute CLI entrypoint. Resolve bin symlinks before walking
   // ancestors so a globally installed `.../bin/dsh` reaches the package root.
+  beginAnchor()
   if (typeof entrypoint === 'string' && entrypoint.length > 0 && isAbsolute(entrypoint)) {
     let resolvedEntrypoint = entrypoint
     try {
@@ -223,6 +234,7 @@ export async function readHarnessDistributionVersion(
   // exports DSHM_CORE_DIR (trusted environment variable), the directory whose
   // node_modules holds the CLI.
   // Priority chain: CLI entrypoint -> DSHM_CORE_DIR -> moduleScope -> execPath/globalRoots/cwd.
+  beginAnchor()
   const rawCoreDir = env.DSHM_CORE_DIR?.trim() ?? ''
   if (rawCoreDir.length > 0) {
     const dshmCoreDir = isAbsolute(rawCoreDir) ? rawCoreDir : resolve(cwd, rawCoreDir)
@@ -239,6 +251,7 @@ export async function readHarnessDistributionVersion(
   // too: runtime packages such as `dsh-app-boot` do not export `./package.json`
   // and therefore never resolve, while their manifest stays readable on disk.
   const moduleScope = context.moduleScope === undefined ? import.meta.url : context.moduleScope
+  beginAnchor()
   if (typeof moduleScope === 'string' && moduleScope.length > 0) {
     addResolved(moduleScope)
     const scopeDirectory = moduleScopeDirectory(moduleScope)
@@ -247,19 +260,26 @@ export async function readHarnessDistributionVersion(
 
   // Fallbacks for Electron/desktop Hosts without an absolute argv[1].
   // Running executable and global roots take priority over cwd.
+  beginAnchor()
   if (isAbsolute(execPath)) {
     addAncestors(dirname(execPath))
     addResolved(execPath)
   }
-  for (const root of globalRoots) addModuleManifests(root)
+  for (const root of globalRoots) {
+    beginAnchor()
+    addModuleManifests(root)
+  }
+  beginAnchor()
   addModuleManifests(cwd)
   addResolved(join(cwd, 'package.json'))
   addResolved(cwd)
 
-  // The meta package outranks the sibling fallback in every anchor: a stale
-  // `dsh-app-boot` next to a real meta package must not win. Sorting is stable,
-  // so anchors keep their discovery order inside each rank.
-  candidates.sort((left, right) => left.rank - right.rank)
+  // Anchors keep their discovery order so a stale install elsewhere can never
+  // describe the running Host; inside one anchor the meta package outranks the
+  // sibling fallback, so a stale `dsh-app-boot` next to a real meta package must
+  // not win. Sorting is stable, so same-anchor, same-rank candidates keep their
+  // probing order.
+  candidates.sort((left, right) => left.anchor - right.anchor || left.rank - right.rank)
   for (const candidate of candidates) {
     const version = await readHarnessManifestVersion(candidate.path, candidate.name)
     if (version !== undefined) return version
