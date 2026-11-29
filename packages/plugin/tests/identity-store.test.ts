@@ -5,7 +5,7 @@ import { chmod, link, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symli
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { IdentityInvalidError, IdentityStore, prepareDefaultIdentityDirectory, resetDefaultIdentityRoles, serverStorageDirectory } from '../src/identity-store.js'
+import { IdentityInvalidError, IdentityStore, initializeCleanDefaultIdentityDirectory, prepareDefaultIdentityDirectory, resetDefaultIdentityRoles, serverStorageDirectory } from '../src/identity-store.js'
 
 import { ServerCredentialStore } from '../src/server-credentials.js'
 
@@ -1071,6 +1071,48 @@ describe('IdentityStore', () => {
     const healed = await new IdentityStore({ directory, role: 'client' }).loadOrCreate('Client')
     expect(healed.deviceId).not.toBe(original.deviceId)
     expect(await readFile(join(directory, 'device.json.bak-1793870140999'), 'utf8')).toBe('backup-bytes')
+  })
+
+  it('reports bounded multi-entry and tunnel-layout diagnostics and initializes clean storage when skipping foreign legacy dir', async () => {
+    const tunnelHome = await temporaryDirectory()
+    const tunnelSource = join(tunnelHome, 'remote')
+    await mkdir(join(tunnelSource, 'bin'), { recursive: true })
+    await writeFile(join(tunnelSource, 'access.json'), '{"owner":"other"}')
+    await writeFile(join(tunnelSource, 'machines.json'), '{"machines":[]}')
+
+    await expect(prepareDefaultIdentityDirectory({ env: { DSH_HOME: tunnelHome } })).rejects.toThrow(
+      'matches another Remote/tunnel plugin layout. Skip legacy migration in Remote settings to start with fresh ds-harness-remote storage. Unexpected entries "access.json", "bin", "machines.json" were found.',
+    )
+
+    const prepared = await initializeCleanDefaultIdentityDirectory({
+      env: { DSH_HOME: tunnelHome },
+      serverUrl: 'https://dsh.r2049.cn',
+      deviceName: 'Clean Host',
+      role: 'host',
+    })
+    expect(prepared).toBe(join(tunnelHome, 'ds-harness-remote'))
+    expect(await readFile(join(tunnelSource, 'access.json'), 'utf8')).toBe('{"owner":"other"}')
+    await expect(prepareDefaultIdentityDirectory({ env: { DSH_HOME: tunnelHome } })).resolves.toBe(prepared)
+
+    const crowdedHome = await temporaryDirectory()
+    const crowdedSource = join(crowdedHome, 'remote')
+    await mkdir(crowdedSource)
+    for (let index = 1; index <= 10; index += 1) {
+      await writeFile(join(crowdedSource, `item-${String(index).padStart(2, '0')}.json`), '{}')
+    }
+    await expect(prepareDefaultIdentityDirectory({ env: { DSH_HOME: crowdedHome } })).rejects.toThrow(
+      'Unexpected entries "item-01.json", "item-02.json", "item-03.json", "item-04.json", "item-05.json", "item-06.json", "item-07.json", "item-08.json" (and 2 more) were found.',
+    )
+
+    const ownedHome = await temporaryDirectory()
+    const ownedSource = join(ownedHome, 'remote')
+    await new IdentityStore({ directory: ownedSource }).loadOrCreate('Legacy Host')
+    await expect(initializeCleanDefaultIdentityDirectory({
+      env: { DSH_HOME: ownedHome },
+      deviceName: 'Should Fail',
+      role: 'host',
+    })).rejects.toMatchObject({ code: 'STORAGE_CONFLICT' })
+    await expect(stat(join(ownedHome, 'ds-harness-remote'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 })
 
