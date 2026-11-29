@@ -509,8 +509,8 @@ describe('IdentityStore', () => {
     let releaseClear!: () => void
     const clearing = new Promise<void>(resolve => { enteredClear = resolve })
     const finishClear = new Promise<void>(resolve => { releaseClear = resolve })
-    const originalClear = ServerCredentialStore.prototype.clear
-    const clear = vi.spyOn(ServerCredentialStore.prototype, 'clear')
+    const originalClear = ServerCredentialStore.prototype.clearWhileLocked
+    const clear = vi.spyOn(ServerCredentialStore.prototype, 'clearWhileLocked')
     clear.mockImplementation(async function (this: ServerCredentialStore) {
       enteredClear()
       await finishClear

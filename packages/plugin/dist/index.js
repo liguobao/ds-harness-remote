@@ -73763,8 +73763,11 @@ var ServerCredentialStore = class {
   async restrictPairingHostOnly() {
     await atomicWritePrivate(join(dirname(this.path), "pairing-host-only.json"), '{"hostOnly":true}');
   }
-  async load(serverUrl, deviceId) {
-    if (!await exists(this.path)) return void 0;
+  async load(serverUrl, deviceId, onMissing) {
+    if (!await exists(this.path)) {
+      onMissing?.("credentials_missing");
+      return void 0;
+    }
     await assertPrivateMode(this.path);
     let parsed;
     try {
@@ -73772,7 +73775,9 @@ var ServerCredentialStore = class {
     } catch (error62) {
       throw new ServerCredentialsInvalidError(`server credentials are invalid: ${safeMessage(error62)}`);
     }
-    return parsed.serverUrl === serverUrl && parsed.deviceId === deviceId ? parsed : void 0;
+    if (parsed.serverUrl === serverUrl && parsed.deviceId === deviceId) return parsed;
+    onMissing?.(parsed.serverUrl !== serverUrl ? "server_url_mismatch" : "device_id_mismatch");
+    return void 0;
   }
   async save(credentials) {
     const record12 = credentialSchema.parse({ schemaVersion: 1, ...credentials });
@@ -73780,7 +73785,15 @@ var ServerCredentialStore = class {
 `);
     return record12;
   }
+  async authorizationGeneration() {
+    const value = await readPrivateJson(join(dirname(this.path), "authorization-generation.json"));
+    return external_exports.string().optional().parse(value);
+  }
   async clear() {
+    await this.withRefreshLock(() => this.clearWhileLocked());
+  }
+  async clearWhileLocked() {
+    await atomicWritePrivate(join(dirname(this.path), "authorization-generation.json"), JSON.stringify(uuidV7()));
     await rm(this.path, { force: true });
   }
   async clearPairingArtifacts() {
@@ -75177,6 +75190,7 @@ var HostServerApi = class {
   }
   /** End this runtime's HTTP requests, including authentication and response bodies. */
   close() {
+    this.resetCachedCredentials();
     this.lifetime.abort(new ServerApiError("CONNECTION_CLOSED", "The Server API has been closed.", false));
   }
   pairingHostOnly() {
@@ -75234,10 +75248,18 @@ var HostServerApi = class {
     const identity3 = this.requireIdentity();
     return await this.store.load(this.baseUrl, identity3.deviceId) !== void 0;
   }
-  async clearAuthorization() {
+  async clearAuthorization(revoked) {
+    if (revoked !== void 0) {
+      await this.withRefreshLock(async () => {
+        const stored = await this.store.load(this.baseUrl, revoked.deviceId);
+        if (stored?.refreshToken === revoked.refreshToken) await this.store.clearWhileLocked();
+        if (this.credentials?.refreshToken === revoked.refreshToken) this.resetCachedCredentials();
+      });
+      return;
+    }
     this.resetCachedCredentials();
     await this.withRefreshLock(async () => {
-      await this.store.clear();
+      await this.store.clearWhileLocked();
       this.resetCachedCredentials();
     });
   }
@@ -75255,6 +75277,8 @@ var HostServerApi = class {
   }
   async authorizeWithAccount(identity3, email3, password, recoverIdentity, verification) {
     this.bindIdentity(identity3);
+    const epoch = this.credentialsEpoch;
+    const generation = await this.store.authorizationGeneration();
     const account = email3.trim();
     if (verification === void 0 && (account.length === 0 || password.length === 0)) {
       throw new ServerApiError("INVALID_MESSAGE", "Email and password are required.", false);
@@ -75279,12 +75303,13 @@ var HostServerApi = class {
       authorizationMethod: "account"
     };
     try {
-      await this.register(identity3, authorization);
+      await this.register(identity3, authorization, epoch, generation);
     } catch (error62) {
       if (!(error62 instanceof ServerApiError) || error62.code !== "DEVICE_REVOKED" || recoverIdentity === void 0) throw error62;
+      this.assertCredentialsEpoch(epoch);
       const nextIdentity = await recoverIdentity();
       this.bindIdentity(nextIdentity);
-      await this.register(nextIdentity, authorization);
+      await this.register(nextIdentity, authorization, this.credentialsEpoch, generation);
     }
     return {
       method: "account",
@@ -75352,6 +75377,8 @@ var HostServerApi = class {
   }
   async pollOAuthQrLogin(identity3, qrId, recoverIdentity) {
     this.bindIdentity(identity3);
+    const epoch = this.credentialsEpoch;
+    const generation = await this.store.authorizationGeneration();
     const value = requireRecord(await this.publicRequest(
       `/api/v1/auth/oauth/qr/${encodeURIComponent(qrId)}`,
       { method: "GET" }
@@ -75374,12 +75401,13 @@ var HostServerApi = class {
       authorizationMethod: "account"
     };
     try {
-      await this.register(identity3, authorization);
+      await this.register(identity3, authorization, epoch, generation);
     } catch (error62) {
       if (!(error62 instanceof ServerApiError) || error62.code !== "DEVICE_REVOKED" || recoverIdentity === void 0) throw error62;
+      this.assertCredentialsEpoch(epoch);
       const nextIdentity = await recoverIdentity();
       this.bindIdentity(nextIdentity);
-      await this.register(nextIdentity, authorization);
+      await this.register(nextIdentity, authorization, this.credentialsEpoch, generation);
     }
     return {
       status: "complete",
@@ -75395,22 +75423,26 @@ var HostServerApi = class {
       throw new ServerApiError("INVALID_MESSAGE", "A Host registration code is required.", false);
     }
     this.bindIdentity(identity3);
+    const epoch = this.credentialsEpoch;
+    const generation = await this.store.authorizationGeneration();
     const tokens = await this.publicRequest("/api/v1/devices/register-with-code", {
       method: "POST",
       body: JSON.stringify({ v: 1, code: registrationCode, device: this.deviceDescriptor(identity3) })
     });
-    this.credentials = await this.saveTokens(identity3, validateTokens(tokens), {
+    await this.saveTokens(identity3, epoch, generation, validateTokens(tokens), {
       authorizationMethod: "host_registration_code"
     });
     return { method: "host_registration_code" };
   }
   async authorizeOwnedRole(identity3, authorizingAccessToken, account) {
     this.bindIdentity(identity3);
+    const epoch = this.credentialsEpoch;
+    const generation = await this.store.authorizationGeneration();
     const tokens = await this.publicRequest("/api/v1/devices/register-owned-role", {
       method: "POST",
       body: JSON.stringify({ v: 1, device: this.deviceDescriptor(identity3) })
     }, authorizingAccessToken);
-    this.credentials = await this.saveTokens(identity3, validateTokens(tokens), {
+    await this.saveTokens(identity3, epoch, generation, validateTokens(tokens), {
       authorizationMethod: "owned_device",
       ...account === void 0 ? {} : { account }
     });
@@ -75427,7 +75459,7 @@ var HostServerApi = class {
     const epoch = this.credentialsEpoch;
     const promise2 = this.credentialsPromise ?? (() => {
       let created;
-      created = this.loadOrIssue(identity3, epoch).finally(() => {
+      created = this.loadForRefresh(identity3, epoch, "credential_lookup").finally(() => {
         if (this.credentialsPromise === created) this.credentialsPromise = void 0;
       });
       this.credentialsPromise = created;
@@ -75441,18 +75473,7 @@ var HostServerApi = class {
   async refreshCredentials(rejectedAccessToken = this.credentials?.accessToken) {
     const identity3 = this.requireIdentity();
     const epoch = this.credentialsEpoch;
-    const refreshed = await this.withRefreshLock(async () => {
-      const stored = await this.store.load(this.baseUrl, identity3.deviceId);
-      if (stored === void 0 || stored.refreshTokenExpiresAt <= Date.now()) {
-        this.assertCredentialsEpoch(epoch);
-        if (this.role === "client") throw new ServerApiError("ACCOUNT_AUTH_REQUIRED", "Client sign-in is required.", false);
-        return this.register(identity3);
-      }
-      if (stored.accessToken !== rejectedAccessToken && stored.accessTokenExpiresAt > Date.now() + 3e4) {
-        return stored;
-      }
-      return this.rotateCredentials(identity3, stored, epoch);
-    });
+    const refreshed = await this.loadForRefresh(identity3, epoch, "credential_refresh", rejectedAccessToken);
     this.assertCredentialsEpoch(epoch);
     this.credentials = refreshed;
     return refreshed;
@@ -75572,37 +75593,42 @@ var HostServerApi = class {
   dshWebPath() {
     return `/api/v1/hosts/${encodeURIComponent(this.requireIdentity().deviceId)}/dsh-web/sessions`;
   }
-  async loadOrIssue(identity3, epoch) {
+  async loadForRefresh(identity3, epoch, phase, rejectedAccessToken) {
     return this.withRefreshLock(async () => {
-      const stored = await this.store.load(this.baseUrl, identity3.deviceId);
-      if (stored === void 0 || stored.refreshTokenExpiresAt <= Date.now() + 3e4) {
-        this.assertCredentialsEpoch(epoch);
-        return this.register(identity3);
+      let reason = "credentials_missing";
+      const stored = await this.store.load(this.baseUrl, identity3.deviceId, (value) => {
+        reason = value;
+      });
+      this.assertCredentialsEpoch(epoch);
+      if (!stored) throw new ServerApiError("ACCOUNT_AUTH_REQUIRED", "Device authorization is required.", false, void 0, phase, reason);
+      const now = Date.now();
+      if (stored.accessToken !== rejectedAccessToken && stored.accessTokenExpiresAt > now + 3e4) return stored;
+      if (stored.refreshTokenExpiresAt <= now) {
+        throw new ServerApiError(
+          "ACCOUNT_AUTH_REQUIRED",
+          "Device refresh token expired. Authorize this device again.",
+          false,
+          void 0,
+          phase,
+          "refresh_token_expired"
+        );
       }
-      if (stored.accessTokenExpiresAt > Date.now() + 3e4) return stored;
       return this.rotateCredentials(identity3, stored, epoch);
     });
   }
-  async register(identity3, authorization) {
-    const epoch = this.credentialsEpoch;
+  async register(identity3, authorization, epoch, generation) {
+    this.assertCredentialsEpoch(epoch);
     const tokens = await this.publicRequest("/api/v1/devices/register", {
       method: "POST",
       body: JSON.stringify({
         v: 1,
         device: this.deviceDescriptor(identity3)
       })
-    }, authorization?.accountToken);
-    if (this.credentialsEpoch !== epoch || this.identity?.deviceId !== identity3.deviceId) {
-      throw new ServerApiError("CONNECTION_CLOSED", "Authorization state changed during registration.", false);
-    }
-    const saved = await this.saveTokens(identity3, validateTokens(tokens), {
-      authorizationMethod: authorization?.authorizationMethod ?? "account",
-      ...authorization?.account === void 0 ? {} : { account: authorization.account }
+    }, authorization.accountToken);
+    await this.saveTokens(identity3, epoch, generation, validateTokens(tokens), {
+      authorizationMethod: authorization.authorizationMethod,
+      account: authorization.account
     });
-    if (this.credentialsEpoch === epoch && this.identity?.deviceId === identity3.deviceId) {
-      this.credentials = saved;
-    }
-    return saved;
   }
   deviceDescriptor(identity3) {
     return {
@@ -75615,13 +75641,23 @@ var HostServerApi = class {
       ...this.role === "host" && this.harnessVersion !== void 0 ? { harnessVersion: this.harnessVersion } : {}
     };
   }
-  saveTokens(identity3, tokens, authorization) {
-    return this.store.save({
-      serverUrl: this.baseUrl,
-      deviceId: identity3.deviceId,
-      authorizationMethod: authorization.authorizationMethod,
-      ...authorization.account === void 0 ? {} : { account: authorization.account },
-      ...tokens
+  async saveTokens(identity3, epoch, generation, tokens, authorization) {
+    await this.withRefreshLock(async () => {
+      if (await this.store.authorizationGeneration() !== generation) {
+        throw new ServerApiError("CONNECTION_CLOSED", "Authorization changed while registration was pending.", false);
+      }
+      this.assertCredentialsEpoch(epoch);
+      const saved = await this.store.save({
+        serverUrl: this.baseUrl,
+        deviceId: identity3.deviceId,
+        ...authorization,
+        ...tokens
+      });
+      if (epoch !== this.credentialsEpoch) {
+        await this.store.clearWhileLocked();
+        this.assertCredentialsEpoch(epoch);
+      }
+      this.credentials = saved;
     });
   }
   async request(path, init = {}) {
@@ -93645,12 +93681,13 @@ var STORAGE_CONFLICT_MESSAGE = "Remote storage ownership could not be verified; 
 var STORAGE_CONFLICT_FOREIGN_MESSAGE = "Remote storage ownership could not be verified; nothing was moved. Legacy directory contains no Remote identity records and may belong to another plugin. Skip legacy migration in Remote settings, or inspect it manually.";
 var STORAGE_CONFLICT_TUNNEL_PLUGIN_MESSAGE = "Remote storage ownership could not be verified; nothing was moved. Legacy directory contains no Remote identity records and matches another Remote/tunnel plugin layout. Skip legacy migration in Remote settings to start with fresh ds-harness-remote storage.";
 var MAX_REPORTED_CONFLICT_ENTRIES = 8;
-var STORAGE_CONFLICT_ENTRY_PATTERN = /^(?:device\.json|device\.key|trusted-peers\.json|server-credentials\.json|host-pairing\.json|pairing-host-only\.json)(?:\.bak(?:-[0-9]+)?|\.old|\.orig|~|\.swp)$/;
+var STORAGE_CONFLICT_ENTRY_PATTERN = /^(?:device\.json|device\.key|trusted-peers\.json|server-credentials\.json|authorization-generation\.json|host-pairing\.json|pairing-host-only\.json)(?:\.bak(?:-[0-9]+)?|\.old|\.orig|~|\.swp)$/;
 var LEGACY_IDENTITY_RECORD_NAMES = /* @__PURE__ */ new Set([
   "device.json",
   "device.key",
   "trusted-peers.json",
   "server-credentials.json",
+  "authorization-generation.json",
   "server-credentials.json.refresh-lock",
   "host-pairing.json",
   "pairing-host-only.json"
@@ -93938,19 +93975,23 @@ async function prepareDefaultIdentityDirectoryLocked({ source, target: target3, 
 }
 async function resetDefaultIdentityRoles(roles, serverUrl, deviceName, options = {}) {
   const createStore = options.createIdentityStore ?? ((storeOptions) => new IdentityStore(storeOptions));
+  const clearCredentials = (directory) => {
+    const store = new ServerCredentialStore(directory);
+    return options.directory === void 0 ? store.clearWhileLocked() : store.clear();
+  };
   const resetRolesInRoot = async (root2) => {
     if (serverUrl === void 0) {
       if (!roles.includes("host")) return;
       const identities = createStore({ directory: root2, env: options.env, homeDirectory: options.homeDirectory, role: "host" });
       await identities.reset(deviceName, { clearPairingPolicy: true });
-      await new ServerCredentialStore(root2).clear();
+      await clearCredentials(root2);
       return;
     }
     for (const role2 of roles) {
       const directory = serverStorageDirectory(root2, serverUrl, role2);
       const identities = createStore({ directory, env: options.env, homeDirectory: options.homeDirectory, role: role2 });
       await identities.reset(deviceName, { clearPairingPolicy: true });
-      await new ServerCredentialStore(directory).clear();
+      await clearCredentials(directory);
     }
   };
   if (options.directory !== void 0) {
@@ -94574,7 +94615,7 @@ async function isExitedLockArtifact(path) {
 function isPeerTempArtifact(name2) {
   return /^trusted-peers\.json\.[1-9]\d*\.[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/.test(name2);
 }
-var OWNED_TEMP_ARTIFACT_PATTERN = /^(?:device\.json|device\.key|trusted-peers\.json|server-credentials\.json|host-pairing\.json|pairing-host-only\.json)\.([1-9]\d*)\.[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/;
+var OWNED_TEMP_ARTIFACT_PATTERN = /^(?:device\.json|device\.key|trusted-peers\.json|server-credentials\.json|authorization-generation\.json|host-pairing\.json|pairing-host-only\.json)\.([1-9]\d*)\.[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/;
 function isOwnedTempArtifact(name2) {
   return OWNED_TEMP_ARTIFACT_PATTERN.test(name2);
 }
@@ -113569,13 +113610,6 @@ var HostServerConnection = class {
         if (TERMINAL_AUTH_ERRORS.has(code)) {
           this.logger.warn(code === "CONNECTION_REPLACED" ? "Another instance is using this Host identity. Stop it or use a separate DSH_HOME; automatic reconnect is paused." : "Host authorization failed. Authorize this Host again from a Remote client or in Remote settings.");
         }
-        if (code === "DEVICE_REVOKED") {
-          try {
-            await this.api.clearAuthorization();
-          } catch (clearError) {
-            this.logger.error("failed to clear revoked Host authorization", { code: errorCode4(clearError) });
-          }
-        }
         if (TERMINAL_AUTH_ERRORS.has(code) || code === "UNSUPPORTED_VERSION" || code === "SERVER_CREDENTIALS_LOCK_DIRECTORY" || code === "SERVER_CREDENTIALS_LOCK_UNSUPPORTED") {
           await this.dropTunnels();
           return;
@@ -113873,6 +113907,15 @@ var HostServerConnection = class {
       socket.onclose = (event2) => {
         handleClose(event2);
       };
+    }).catch(async (error62) => {
+      if (!this.stopped && errorCode4(error62) === "DEVICE_REVOKED") {
+        try {
+          await this.api.clearAuthorization(credentials);
+        } catch (clearError) {
+          this.logger.error("failed to clear revoked Host authorization", { code: errorCode4(clearError) });
+        }
+      }
+      throw error62;
     });
   }
   async handleFrame(frame) {
@@ -113971,7 +114014,10 @@ var HostServerConnection = class {
       this.sendControl("connect.rejected", { connectionId: payload.connectionId });
       this.logger.warn("connection rejected by account authorization", {
         clientDeviceId: shortId3(payload.clientDeviceId),
-        code: errorCode4(error62)
+        code: errorCode4(error62),
+        ...error62 instanceof ServerApiError && error62.phase !== void 0 ? { phase: error62.phase } : {},
+        ...error62 instanceof ServerApiError && error62.reason !== void 0 ? { reason: error62.reason } : {},
+        ...error62 instanceof ServerApiError && error62.status !== void 0 ? { status: error62.status } : {}
       });
       return;
     }
