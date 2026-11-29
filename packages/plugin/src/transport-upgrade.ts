@@ -25,7 +25,8 @@ export { TRANSPORT_UPGRADE_CAPABILITY, wrapUpgradedTransportFrame, unwrapUpgrade
 
 const DEFAULT_ACTIVATE_CONNECT_TIMEOUT_MS = 3_000
 const DEFAULT_ATTEMPT_TTL_MS = 20_000
-const DEFAULT_CONFIRM_TTL_MS = 10_000
+// Strictly exceeds Client activateTimeoutMs (8s) + DEFAULT_REORDER_GAP_TIMEOUT_MS (5s).
+const DEFAULT_CONFIRM_TTL_MS = 15_000
 
 interface UpgradeAttempt {
   readonly attemptId: string
@@ -56,7 +57,7 @@ export interface TransportUpgradeHostOptions {
     attemptId: string,
     options?: { awaitPeerCloseBeforeDispose?: boolean },
   ) => Promise<number>
-  confirmPreviousLegDrain?: (attemptId: string, clientPreviousLegEndCounter: number) => void
+  confirmPreviousLegDrain?: (attemptId: string, clientPreviousLegEndCounter: number) => boolean | Promise<boolean> | void
   publishEvent: (message: RemoteMessage) => Promise<void>
   logger?: SafeLogger
   attemptTtlMs?: number
@@ -286,7 +287,7 @@ export class TransportUpgradeHost {
     }
   }
 
-  async drain(rawParams: unknown): Promise<{ ok: true; previousLegEndCounter?: number }> {
+  async drain(rawParams: unknown): Promise<{ ok: true; drained?: boolean; previousLegEndCounter?: number }> {
     const { attemptId, previousLegEndCounter } = transportUpgradeDrainSchema.parse(rawParams)
     if (this.closed) return { ok: true }
     let hostPreviousLegEndCounter: number | undefined
@@ -313,10 +314,12 @@ export class TransportUpgradeHost {
         to: pending.verifiedMode,
       })
     }
-    this.options.confirmPreviousLegDrain?.(attemptId, previousLegEndCounter)
-    return hostPreviousLegEndCounter === undefined
-      ? { ok: true }
-      : { ok: true, previousLegEndCounter: hostPreviousLegEndCounter }
+    const confirmed = await this.options.confirmPreviousLegDrain?.(attemptId, previousLegEndCounter)
+    return {
+      ok: true,
+      ...(confirmed === true ? { drained: true } : {}),
+      ...(hostPreviousLegEndCounter === undefined ? {} : { previousLegEndCounter: hostPreviousLegEndCounter }),
+    }
   }
 
   async abort(rawParams: unknown): Promise<{ ok: true }> {

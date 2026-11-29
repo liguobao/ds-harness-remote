@@ -2248,7 +2248,7 @@ it('retires the old Relay data socket after WebRTC upgrade drain so idle close c
 
     // Confirming drain commits adoptRtc and retires/closes the old Relay dataSocket without dropping the upgraded LAN tunnel.
     const drained = await upgrader.drain({ attemptId: 'att-1', previousLegEndCounter: 1 })
-    expect(drained).toMatchObject({ ok: true })
+    expect(drained).toMatchObject({ ok: true, drained: true })
     expect(accepted!.mode).toBe('LAN')
     expect(oldDataSocket.readyState).toBe(3)
     expect(oldDataSocket.onmessage).toBeNull()
@@ -2256,6 +2256,181 @@ it('retires the old Relay data socket after WebRTC upgrade drain so idle close c
     expect(oldDataSocket.onerror).toBeNull()
     expect(closeConnection).not.toHaveBeenCalled()
     expect((server as unknown as { tunnels: Map<string, unknown> }).tunnels.has('conn-retire-ds')).toBe(true)
+
+    await upgrader.closeAll()
+  } finally {
+    clientNoise.destroy()
+    await server.stop()
+  }
+})
+
+it('closes the draining WebRTC PeerConnection when the remote peer closes the drained old RTC data channel', async () => {
+  const hostKeys = generateKeyPair(new Uint8Array(32).fill(87))
+  const clientKeys = generateKeyPair(new Uint8Array(32).fill(88))
+  const identity: HostIdentity = {
+    schemaVersion: 1,
+    deviceId: 'host-p2p-drain-close',
+    name: 'Host',
+    fingerprint: 'HOST',
+    ...hostKeys,
+  }
+  const peer: TrustedPeer = {
+    deviceId: 'client-p2p-drain-close',
+    name: 'Phone',
+    platform: 'android',
+    publicKey: clientKeys.publicKey,
+    fingerprint: 'CLIENT',
+    trustedAt: 1,
+    membershipId: 'membership-p2p-drain-close',
+  }
+  const control = new FakeWebSocket()
+  let accepted: AuthenticatedPeerChannel | undefined
+  const closeConnection = vi.fn(async () => true)
+  const connections = {
+    accept: vi.fn(async (channel: AuthenticatedPeerChannel) => { accepted = channel }),
+    closeConnection,
+    close: vi.fn(async () => undefined),
+  } as unknown as ConnectionController
+  const api = {
+    baseUrl: 'https://dsh.r2049.cn',
+    authenticate: vi.fn(async () => ({ accessToken: 'access-token-value' })),
+    deviceFor: vi.fn(async () => ({
+      deviceId: peer.deviceId,
+      name: peer.name,
+      role: 'client',
+      platform: peer.platform,
+      identityKey: peer.publicKey,
+      membershipId: peer.membershipId!,
+    })),
+    turnCredentials: vi.fn(async () => []),
+  } as unknown as HostServerApi
+  const p2pStats = new Map([
+    ['L1', { id: 'L1', type: 'local-candidate', candidateType: 'srflx', address: '203.0.113.10' }],
+    ['R1', { id: 'R1', type: 'remote-candidate', candidateType: 'srflx', address: '198.51.100.20' }],
+    ['P1', { id: 'P1', type: 'candidate-pair', localCandidateId: 'L1', remoteCandidateId: 'R1', state: 'succeeded', nominated: true }],
+    ['T1', { id: 'T1', type: 'transport', selectedCandidatePairId: 'P1' }],
+  ])
+  const lanStats = new Map([
+    ['L1', { id: 'L1', type: 'local-candidate', candidateType: 'host', address: '192.168.1.10' }],
+    ['R1', { id: 'R1', type: 'remote-candidate', candidateType: 'host', address: '192.168.1.20' }],
+    ['P1', { id: 'P1', type: 'candidate-pair', localCandidateId: 'L1', remoteCandidateId: 'R1', state: 'succeeded', nominated: true }],
+    ['T1', { id: 'T1', type: 'transport', selectedCandidatePairId: 'P1' }],
+  ])
+  const pcs: Array<{ close: ReturnType<typeof vi.fn> }> = []
+  const dcs: Array<{ readyState: 'connecting' | 'open' | 'closed'; onclose: (() => void) | null }> = []
+  const rtcFactory: RtcPeerConnectionFactory = {
+    create() {
+      const stats = pcs.length === 0 ? p2pStats : lanStats
+      const dc = {
+        label: 'dsh', ordered: true, readyState: 'connecting' as 'connecting' | 'open' | 'closed',
+        bufferedAmount: 0, binaryType: 'arraybuffer',
+        onopen: null as (() => void) | null,
+        onmessage: null as ((event: { data: ArrayBuffer | string }) => void) | null,
+        onclose: null as (() => void) | null,
+        onerror: null as (() => void) | null,
+        onbufferedamountlow: null as (() => void) | null,
+        send: vi.fn(),
+        close() { this.readyState = 'closed'; this.onclose?.() },
+      }
+      const pc = {
+        connectionState: 'new', iceConnectionState: 'new', iceGatheringState: 'new', signalingState: 'stable',
+        onicecandidate: null,
+        ondatachannel: null as ((event: { channel: typeof dc }) => void) | null,
+        onconnectionstatechange: null, oniceconnectionstatechange: null, onicegatheringstatechange: null,
+        createDataChannel: () => dc,
+        createOffer: async () => ({ type: 'offer' as const, sdp: 'v=0\r\noffer' }),
+        createAnswer: async () => ({ type: 'answer' as const, sdp: 'v=0\r\nanswer' }),
+        setLocalDescription: async () => {
+          pc.ondatachannel?.({ channel: dc })
+          queueMicrotask(() => { dc.readyState = 'open'; dc.onopen?.() })
+        },
+        setRemoteDescription: async () => undefined,
+        addIceCandidate: async () => undefined,
+        getStats: async () => stats,
+        close: vi.fn(),
+      }
+      pcs.push(pc)
+      dcs.push(dc)
+      return pc as unknown as ReturnType<RtcPeerConnectionFactory['create']>
+    },
+  }
+  const server = new HostServerConnection(
+    { ...config(), forceRelay: false },
+    identity,
+    { trustedPeer: () => peer } as unknown as IdentityStore,
+    api,
+    connections,
+    logger(),
+    () => control,
+    async () => rtcFactory,
+  )
+  const clientNoise = new NoiseIkSession({
+    role: 'initiator',
+    localPrivateKey: clientKeys.privateKey,
+    localPublicKey: clientKeys.publicKey,
+    remotePublicKey: hostKeys.publicKey,
+    prologue: createNoisePrologue('conn-p2p-drain-close', identity.deviceId, peer.deviceId),
+  })
+  try {
+    server.start()
+    await flush()
+    control.open()
+    control.receive(createControlFrame('hello.ack', {
+      ...helloAck('control-p2p-drain'),
+      capabilities: ['transport.p2p', 'transport.relay'],
+    }))
+    control.receive(createControlFrame('connect.incoming', {
+      connectionId: 'conn-p2p-drain-close',
+      clientDeviceId: peer.deviceId,
+      clientIdentityKey: peer.publicKey,
+      authorization: 'account',
+      preferredTransports: ['p2p', 'relay'],
+    }))
+    await flush()
+    control.receive(createControlFrame('signal.offer', {
+      connectionId: 'conn-p2p-drain-close',
+      targetDeviceId: identity.deviceId,
+      sdp: 'v=0\r\noffer',
+    }))
+    await flush()
+    control.receive(createControlFrame('transport.selected', {
+      connectionId: 'conn-p2p-drain-close',
+      targetDeviceId: identity.deviceId,
+      transport: 'p2p',
+    }))
+    await flush()
+    control.receive(createControlFrame('secure.handshake', {
+      connectionId: 'conn-p2p-drain-close',
+      targetDeviceId: identity.deviceId,
+      step: 1,
+      data: toBase64Url(clientNoise.writeHandshake()),
+    }))
+    await flush()
+    const reply = JSON.parse(control.sent.find(raw => JSON.parse(raw).type === 'secure.handshake')!)
+    clientNoise.readHandshake(fromBase64UrlForTest(reply.payload.data))
+    expect(accepted?.mode).toBe('P2P')
+    expect(pcs).toHaveLength(1)
+
+    const upgrader = accepted!.createTransportUpgradeHost!(async () => undefined)
+    if (upgrader === undefined) throw new Error('Expected TransportUpgradeHost')
+    await upgrader.offer({ attemptId: 'att-p2p-lan', sdp: 'v=0\r\noffer' })
+    const activated = await upgrader.activate({ attemptId: 'att-p2p-lan', transport: 'lan' })
+    expect(activated).toMatchObject({ activated: true, mode: 'LAN' })
+
+    // Simulate activate response plus an extra in-flight Host frame so drain awaits peer close on old RTC.
+    await accepted!.send(createRpcRequest('harness.transport.describe', { step: 'activate-ack' }))
+    await accepted!.send(createRpcRequest('harness.transport.describe', { step: 'in-flight-after-activate' }))
+
+    const drained = await upgrader.drain({ attemptId: 'att-p2p-lan', previousLegEndCounter: 0 })
+    expect(drained).toMatchObject({ ok: true, drained: true, previousLegEndCounter: 2 })
+    expect(accepted!.mode).toBe('LAN')
+    expect(pcs[0]!.close).not.toHaveBeenCalled()
+
+    // Remote peer closing only the drained DataChannel must still close Host's old RTCPeerConnection.
+    dcs[0]!.readyState = 'closed'
+    dcs[0]!.onclose?.()
+    await vi.waitFor(() => expect(pcs[0]!.close).toHaveBeenCalledOnce())
+    expect(closeConnection).not.toHaveBeenCalled()
 
     await upgrader.closeAll()
   } finally {

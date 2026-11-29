@@ -112522,7 +112522,7 @@ function shortId2(value) {
 // packages/plugin/src/transport-upgrade.ts
 var DEFAULT_ACTIVATE_CONNECT_TIMEOUT_MS = 3e3;
 var DEFAULT_ATTEMPT_TTL_MS = 2e4;
-var DEFAULT_CONFIRM_TTL_MS = 1e4;
+var DEFAULT_CONFIRM_TTL_MS = 15e3;
 var TransportUpgradeHost = class {
   constructor(options) {
     this.options = options;
@@ -112744,8 +112744,12 @@ var TransportUpgradeHost = class {
         to: pending.verifiedMode
       });
     }
-    this.options.confirmPreviousLegDrain?.(attemptId, previousLegEndCounter);
-    return hostPreviousLegEndCounter === void 0 ? { ok: true } : { ok: true, previousLegEndCounter: hostPreviousLegEndCounter };
+    const confirmed = await this.options.confirmPreviousLegDrain?.(attemptId, previousLegEndCounter);
+    return {
+      ok: true,
+      ...confirmed === true ? { drained: true } : {},
+      ...hostPreviousLegEndCounter === void 0 ? {} : { previousLegEndCounter: hostPreviousLegEndCounter }
+    };
   }
   async abort(rawParams) {
     const { attemptId } = transportUpgradeAbortSchema.parse(rawParams ?? {});
@@ -114045,6 +114049,7 @@ var HostServerConnection = class {
             unsubscribeDrainingClose = void 0;
             tunnel.drainingRtcs?.delete(drainingRtc);
             channel.releaseDrainingLeg(drainingRtc);
+            void drainingRtc.close().catch(() => void 0);
           });
         }
         const endCounter = drainingRtc !== void 0 ? await channel.upgradeTransport(
@@ -114066,13 +114071,12 @@ var HostServerConnection = class {
           attemptId,
           drainingDataSocket === void 0 ? void 0 : (stale) => {
             this.retireDataSocket(tunnel, stale);
-          }
+          },
+          adoptOptions?.awaitPeerCloseBeforeDispose
         );
         return endCounter;
       },
-      confirmPreviousLegDrain: (attemptId, clientPreviousLegEndCounter) => {
-        channel.confirmPreviousLegDrain(attemptId, clientPreviousLegEndCounter);
-      },
+      confirmPreviousLegDrain: (attemptId, clientPreviousLegEndCounter) => channel.confirmPreviousLegDrain(attemptId, clientPreviousLegEndCounter),
       publishEvent,
       logger: this.logger
     }));
@@ -114409,6 +114413,7 @@ var HostServerConnection = class {
   }
   retireDataSocket(tunnel, socket) {
     if (socket === void 0) return;
+    tunnel.channel?.releaseDrainingLeg(socket);
     if (tunnel.dataSocket === socket) {
       tunnel.dataSocket = void 0;
       tunnel.dataReady = false;
@@ -114772,7 +114777,7 @@ var ServerNoiseChannel = class {
     }
   }
   confirmPreviousLegDrain(attemptId, clientPreviousLegEndCounter) {
-    if (this.closed) return;
+    if (this.closed) return false;
     const received = Number(this.tunnel.noise.receivingCounter());
     for (const [legKey, leg] of this.drainingLegs) {
       if (leg.attemptId !== attemptId) continue;
@@ -114783,6 +114788,7 @@ var ServerNoiseChannel = class {
         leg.dispose();
       }
     }
+    return received >= clientPreviousLegEndCounter;
   }
   async send(message) {
     const run2 = this.sendTail.then(() => this.sendNow(message));

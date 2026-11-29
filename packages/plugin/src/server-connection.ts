@@ -905,6 +905,7 @@ export class HostServerConnection {
             unsubscribeDrainingClose = undefined
             tunnel.drainingRtcs?.delete(drainingRtc)
             channel.releaseDrainingLeg(drainingRtc)
+            void drainingRtc.close().catch(() => undefined)
           })
         }
         const endCounter = drainingRtc !== undefined
@@ -931,12 +932,12 @@ export class HostServerConnection {
                 : (stale: WebSocketLike) => {
                     this.retireDataSocket(tunnel, stale)
                   },
+              adoptOptions?.awaitPeerCloseBeforeDispose,
             )
         return endCounter
       },
-      confirmPreviousLegDrain: (attemptId, clientPreviousLegEndCounter) => {
-        channel.confirmPreviousLegDrain(attemptId, clientPreviousLegEndCounter)
-      },
+      confirmPreviousLegDrain: (attemptId, clientPreviousLegEndCounter) =>
+        channel.confirmPreviousLegDrain(attemptId, clientPreviousLegEndCounter),
       publishEvent,
       logger: this.logger,
     }))
@@ -1319,6 +1320,7 @@ export class HostServerConnection {
 
   private retireDataSocket(tunnel: PendingTunnel, socket: WebSocketLike | undefined): void {
     if (socket === undefined) return
+    tunnel.channel?.releaseDrainingLeg(socket)
     if (tunnel.dataSocket === socket) {
       tunnel.dataSocket = undefined
       tunnel.dataReady = false
@@ -1738,8 +1740,8 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
     }
   }
 
-  confirmPreviousLegDrain(attemptId: string, clientPreviousLegEndCounter: number): void {
-    if (this.closed) return
+  confirmPreviousLegDrain(attemptId: string, clientPreviousLegEndCounter: number): boolean {
+    if (this.closed) return false
     const received = Number(this.tunnel.noise.receivingCounter())
     for (const [legKey, leg] of this.drainingLegs) {
       if (leg.attemptId !== attemptId) continue
@@ -1750,6 +1752,7 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
         leg.dispose()
       }
     }
+    return received >= clientPreviousLegEndCounter
   }
 
   async send(message: RemoteMessage): Promise<void> {

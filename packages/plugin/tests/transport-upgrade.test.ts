@@ -911,4 +911,43 @@ describe('In-band Transport Upgrade & Reorder / Drain Boundaries', () => {
 
     await hostUpgrade.closeAll()
   })
+
+  it('keeps pendingConfirm alive across 8s activate + 5s reorder delay (12s) and reports drained=true', async () => {
+    vi.useFakeTimers()
+    try {
+      let adoptCalls = 0
+      const { clientFactory, hostFactory } = createPairedRtcFactories(() => 'LAN')
+      const host = new TransportUpgradeHost({
+        connectionId: 'conn-confirm-ttl',
+        peerDeviceId: 'peer-1',
+        currentMode: () => 'Relay',
+        outboundCounter: () => 0,
+        loadRtcFactory: async () => hostFactory,
+        fetchIceServers: async () => [],
+        onReceiveSequencedCiphertext: () => undefined,
+        adoptRtc: async () => { adoptCalls += 1; return 4 },
+        confirmPreviousLegDrain: () => true,
+        publishEvent: async () => undefined,
+      })
+
+      const pc = clientFactory.create({})
+      pc.createDataChannel('dsh')
+      const ans = await host.offer({ attemptId: 'ttl-1', sdp: 'v=0\r\noffer' })
+      await pc.setRemoteDescription({ type: 'answer', sdp: ans.sdp })
+      await vi.advanceTimersByTimeAsync(350)
+
+      const act = await host.activate({ attemptId: 'ttl-1' })
+      expect(act.activated).toBe(true)
+
+      // Simulate slow activate delivery + reorder delay totaling 12s (< 15s DEFAULT_CONFIRM_TTL_MS).
+      await vi.advanceTimersByTimeAsync(12_000)
+      const drained = await host.drain({ attemptId: 'ttl-1', previousLegEndCounter: 2 })
+      expect(drained).toEqual({ ok: true, drained: true, previousLegEndCounter: 4 })
+      expect(adoptCalls).toBe(1)
+
+      await host.closeAll()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
