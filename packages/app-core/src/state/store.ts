@@ -83,6 +83,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   agentPresetOptions: undefined,
   agentPresetLoading: false,
   agentPresetSelecting: false,
+  agentTeamToggling: false,
   historyHasMore: false,
   historyTurnIncomplete: false,
   historyLoadingOlder: false,
