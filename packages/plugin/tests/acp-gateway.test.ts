@@ -452,6 +452,9 @@ describe('AcpRemoteGateway', () => {
       expect(acp.call).toHaveBeenLastCalledWith('session/load', { backend: 'claude', sessionId: 'saved', cwd, mcpServers: [] })
       await expect(gateway.call('owner', { method: 'dsh/workspaceList', params: { backend: 'claude' } })).resolves.toEqual([{ path: cwd, title: expect.any(String) }])
       await expect(gateway.call('owner', { method: 'dsh/sessionList', params: { backend: 'claude', path: cwd } })).resolves.toMatchObject({ items: [{ conversationId: 'saved', cwd }] })
+      await gateway.call('owner', { method: 'dsh/sessionRename', params: { backend: 'claude', sessionId: 'saved', title: 'Planning' } })
+      await expect(gateway.call('reader', { method: 'dsh/sessionList', params: { backend: 'claude', path: cwd } }))
+        .resolves.toMatchObject({ items: [{ conversationId: 'saved', title: 'Planning' }] })
       for (const params of [
         { backend: 'claude', sessionId: 'missing' },
         { backend: 'claude', sessionId: 'relative' },

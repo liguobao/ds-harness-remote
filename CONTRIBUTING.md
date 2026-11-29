@@ -10,7 +10,7 @@ For deep architectural invariants and coding-agent rules, see [`AGENTS.md`](AGEN
 
 - **Report bugs or propose features**: Blank issues are disabled (`blank_issues_enabled: false`). Please open an issue using one of the Chinese or English forms in [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/).
 - **Improve docs and localization**: Clarify guides, keep translations aligned, or add troubleshooting details.
-- **Test across environments**: Verify behavior on real Desktop, Web, Android, iOS, HarmonyOS, TUI, VS Code, or self-hosted server setups.
+- **Test across environments**: Verify behavior on real Desktop, Web, Android, iOS, HarmonyOS, TUI, or self-hosted server setups.
 - **Submit code and tests**: Fix bugs, strengthen protocol/state-machine coverage, or implement scoped enhancements.
 
 ### What lives in this repository
@@ -23,7 +23,7 @@ For deep architectural invariants and coding-agent rules, see [`AGENTS.md`](AGEN
 | `packages/app-core`, `apps/android`, `apps/ios` | Shared React Native / Expo mobile application code (`packages/app-core`) plus Android and iOS app shells |
 | `apps/harmony` | Native HarmonyOS client (ArkTS + ArkWeb WebRTC), built outside the pnpm workspace |
 | `apps/server` | Minimal single-account self-hosted server (blind Noise/control relay, optional WebRTC/TURN, Docker/Compose) |
-| `apps/browser` & `apps/vscode` | Chrome/Edge MV3 launcher extension and VS Code extension client |
+| `apps/browser` | Chrome/Edge MV3 launcher extension |
 
 ### Out of scope
 
@@ -124,7 +124,7 @@ This repository uses lightweight static checks and editor defaults without a ded
 
 Match the conventions of the subtree you edit rather than reformatting unrelated code:
 
-- **Node / ESM TypeScript** (`packages/{plugin,protocol,crypto,webrtc,client-core}`, `apps/{server,browser,vscode}`): 2-space indentation, single quotes, no trailing semicolons, trailing commas, and explicit `.js` extensions on relative imports (`NodeNext`).
+- **Node / ESM TypeScript** (`packages/{plugin,protocol,crypto,webrtc,client-core}`, `apps/{server,browser}`): 2-space indentation, single quotes, no trailing semicolons, trailing commas, and explicit `.js` extensions on relative imports (`NodeNext`).
 - **Mobile TypeScript** (`packages/app-core`, `apps/{android,ios}`): 2-space indentation, no trailing semicolons, extensionless relative imports (Expo TypeScript resolution).
 - **HarmonyOS ArkTS** (`apps/harmony/entry/src/**/*.ets` and companion `.mjs` scripts): 2-space indentation, single quotes, trailing semicolons, and explicit type annotations.
 - **Encoding and whitespace**: Follow [`.editorconfig`](.editorconfig) and [`.gitattributes`](.gitattributes) (save text files as UTF-8 without BOM), and run `git diff --check` before committing.
@@ -147,7 +147,7 @@ For wire protocol changes, update [`docs/protocol.md`](docs/protocol.md), `packa
 | Host plugin injected UI | `packages/plugin/src/client-locale.ts` | 4 locales (`en`, `zh`, `ru`, `uk`), key-checked by TypeScript. |
 | Plugin marketplace metadata | `locale/` and `packages/plugin/locale/` | 5 locales (`en`, `ja`, `ru`, `uk`, `zh`) for both `*.json` and `README.*.md`. **No automated sync check exists**—keep both directories byte-identical when editing. |
 | HarmonyOS client | `apps/harmony/entry/src/main/ets/services/I18n.ets` | 2 locales (Chinese & English), enforced by `node apps/harmony/scripts/check-i18n.mjs`. |
-| VS Code & Browser extensions | `apps/vscode/package.nls*.json`, `apps/browser/_locales/*/messages.json` | 2 locales (Chinese & English), manual sync. |
+| Browser extension | `apps/browser/_locales/*/messages.json` | 2 locales (Chinese & English), manual sync. |
 
 ## Pull requests, commits, and CI
 

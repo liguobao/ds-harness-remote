@@ -136,7 +136,7 @@ function trimSessionCatalogRows(endpoint: string | undefined, items: unknown[]):
 }
 
 function isListableRemoteSession(session: unknown): boolean {
-  return isRecord(session) && session.parentSessionId === undefined && session.origin !== 'subagent'
+  return isRecord(session) && session.parentSessionId === undefined && session.origin === undefined
 }
 
 function updatedAtOf(session: unknown): number {

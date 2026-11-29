@@ -7,7 +7,7 @@
 - [ ] 逐项对齐 `packages/protocol`、[线协议](protocol.md)与消费端的字段必需性、未知字段、版本、限额和错误；补齐 Typert / CodeX / ACP tunnel 的 golden vectors。
 - [ ] 明确 handshake step、heartbeat 数值与标识符范围，清理 §22 的 connection ping 歧义；同步共享 fixtures。
 - [ ] 完成 Noise 独立安全审查，定义长期连接 rekey 与最大生命周期，核对断线密钥清理。
-- [ ] 将 Plugin 身份私钥与 refresh token 接入系统 Keychain / Secret Service；VS Code 已使用 SecretStorage。
+- [ ] 将 Plugin 身份私钥与 refresh token 接入系统 Keychain / Secret Service。
 - [ ] 复查构建链依赖安全公告并做兼容升级；使用当次 audit 结果，不沿用旧漏洞数量。Plugin bundle 不包含某个构建依赖不表示该依赖无风险。
 
 协议变更必须同步文档、schema 和实际消费端。共享场景使用 `fixtures/protocol/v1` 与 `fixtures/crypto/v1`；Android 原生 conformance 必须在目标 runtime 执行，不能用 Node 测试替代。
@@ -65,9 +65,8 @@
 ## 工具与自部署
 
 - [ ] CodeX / ACP Files/Terminal 的跨设备回归；Windows/Linux PTY、shell、resize、job control、长输出与两小时 idle 回收，区分 pipe fallback。
-- [ ] Desktop 开发预览的 localhost 导航入口、复杂 HMR、Cookie/CSP 与浏览器兼容性；Android / Remote Web / VS Code 需独立入口方案。
+- [ ] Desktop 开发预览的 localhost 导航入口、复杂 HMR、Cookie/CSP 与浏览器兼容性；Android / Remote Web 需独立入口方案。
 - [ ] 自部署 Server 的真实 coturn、多种 NAT/UDP 限制、Relay fallback、容器重启后凭据持久化与反向代理长连接。
-- [ ] VS Code Extension Host 完整 E2E、失效凭据与自动重连、实时增量/问题回答/历史恢复，以及三平台 SecretStorage/代理。
 - [ ] DSH-Go 按[手机接入要求](device-pairing-v1.md#手机客户端接入)实现 Dart proof vectors、扫码、凭据与 Android E2E。模拟 Node 手机不能代替真机；本地 UI 不证明抵抗 OS 自动化的真人在场。
 - [ ] 继续拆分 Plugin 工作区选择/OAuth 与 Android composer，先明确取消和状态归属。
 

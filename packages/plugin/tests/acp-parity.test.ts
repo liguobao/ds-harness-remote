@@ -239,6 +239,8 @@ describe('Issue #469 ACP parity (plugin)', () => {
       await store1.upsertWorkspace('cursor', '/srv/app-b', 'App B')
       await store1.renameWorkspace('cursor', '/srv/app-b', 'Renamed B')
       await store1.reorderWorkspaces('cursor', ['/srv/app-b', '/srv/app-a'])
+      await store1.renameSession('cursor', 'sess-1', 'Cursor title')
+      await store1.renameSession('claude', 'sess-1', 'Claude title')
       await store1.pinSession('cursor', 'sess-1')
       await store1.setSessionPermission('sess-1', 'danger-full-access')
       await store1.deleteWorkspace('cursor', '/srv/app-a')
@@ -249,6 +251,8 @@ describe('Issue #469 ACP parity (plugin)', () => {
         { path: '/srv/app-b', title: 'Renamed B' },
       ])
       expect(list.deletedPaths.has('/srv/app-a')).toBe(true)
+      expect((await store2.getSessionTitles('cursor')).get('sess-1')).toBe('Cursor title')
+      expect((await store2.getSessionTitles('claude')).get('sess-1')).toBe('Claude title')
       expect(await store2.getPinnedSessions('cursor')).toEqual(['sess-1'])
       expect(await store2.getSessionPermission('sess-1')).toBe('danger-full-access')
     } finally {
@@ -566,6 +570,8 @@ describe('Issue #469 ACP parity (plugin)', () => {
       await gateway1.call('c1', { method: 'dsh/selectPermission', params: { backend: 'antigravity', sessionId: 'sess-1', preset: 'danger-full-access' } })
       expect(client1.modeCalls).toEqual(['bypassPermissions'])
       await gateway1.call('c1', { method: 'dsh/workspaceCreate', params: { backend: 'antigravity', path: repo, title: 'Created Repo' } })
+      await expect(gateway1.call('c1', { method: 'dsh/sessionRename', params: { backend: 'antigravity', sessionId: 'sess-1', title: '  Planning  ' } }))
+        .resolves.toEqual({ sessionId: 'sess-1', title: 'Planning' })
       await gateway1.call('c1', { method: 'dsh/sessionPin', params: { backend: 'antigravity', sessionId: 'sess-1' } })
       await expect(gateway1.call('c1', { method: 'dsh/workspaceList', params: { backend: 'cursor' } })).rejects.toMatchObject({ code: 'CURSOR_UPSTREAM_ERROR' })
     } finally {
@@ -599,6 +605,7 @@ describe('Issue #469 ACP parity (plugin)', () => {
       // Fork before dsh/sessionList populates sessionCwds -> must still resolve cwd and register forked session.
       const forked = await gateway2.call('c2', { method: 'session/fork', params: { backend: 'antigravity', sessionId: 'sess-1' } })
       expect(forked).toEqual({ sessionId: 'sess-forked' })
+      expect((await AcpWorkspaceStore.inDirectory(storeDir).getSessionTitles('antigravity')).get('sess-1')).toBe('Planning')
       expect(await gateway2.call('c2', { method: 'dsh/sessionModes', params: { backend: 'antigravity', sessionId: 'sess-forked' } })).toMatchObject({ currentModeId: 'default' })
       expect(await gateway2.call('c2', { method: 'session/set_mode', params: { sessionId: 'sess-forked', modeId: 'default' } })).toEqual({ currentModeId: 'default' })
     } finally {

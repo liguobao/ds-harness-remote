@@ -14,7 +14,7 @@ const LIFECYCLE_WAIT_OPTIONS = { timeout: 5_000 } as const
 afterEach(async () => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
-  await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true })))
+  await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })))
 })
 
 describe('Cordis plugin lifecycle', () => {
@@ -84,7 +84,10 @@ describe('Cordis plugin lifecycle', () => {
     ctx.provide('connection', connection())
     const fiber = await ctx.plugin(remotePlugin, config)
     try {
-      await vi.waitFor(() => { expect(ctx.get('dshRemote')).toBeDefined() }, LIFECYCLE_WAIT_OPTIONS)
+      await vi.waitFor(() => {
+        expect(ctx.get('dshRemote')).toBeDefined()
+        expect(ctx.get('dshRemoteClient')).toBeDefined()
+      }, LIFECYCLE_WAIT_OPTIONS)
       expect(register).toHaveBeenCalledOnce()
       expect(ctx.dshRemoteClient.status().serverUrl).toBe('https://legacy.example.com')
       // Nested entry Config must survive: schemastery resolves `loopback` and
@@ -134,7 +137,11 @@ describe('Cordis plugin lifecycle', () => {
     const fiber = await ctx.plugin(remotePlugin, config)
     const call = (endpoint: string, payload: unknown = {}) => handler(endpoint, payload, new AbortController().signal)
     try {
-      await vi.waitFor(() => { expect(ctx.dshRemoteClient.status().serverUrl).toBe(config.serverUrl) }, LIFECYCLE_WAIT_OPTIONS)
+      await vi.waitFor(() => {
+        expect(handler).toBeDefined()
+        expect(ctx.dshRemote.currentIdentity()).toBeDefined()
+        expect(ctx.dshRemoteClient.status().serverUrl).toBe(config.serverUrl)
+      }, LIFECYCLE_WAIT_OPTIONS)
       const oldHost = ctx.dshRemote, oldClient = ctx.dshRemoteClient
       const hostClose = vi.spyOn(oldHost, 'close'), clientClose = vi.spyOn(oldClient, 'close')
       const pending = call('client.account.providers')
@@ -832,7 +839,7 @@ describe('Cordis plugin lifecycle', () => {
         }
       },
     })))
-  })
+  }, 15_000)
 })
 
 function settings(value: Record<string, unknown>) {

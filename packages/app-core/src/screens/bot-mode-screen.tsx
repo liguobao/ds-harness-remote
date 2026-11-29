@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Animated, AppState, Easing, Pressable, ScrollView, Text, View } from 'react-native'
 import { Alert } from '../ui/alert'
 import * as Clipboard from 'expo-clipboard'
@@ -32,10 +32,10 @@ import { BotAgentBadge, engineOfModel } from './bot/agent-badge'
 import { BotAvatar, RoomAvatar } from './bot/avatar'
 import { BotConversation } from './bot/conversation'
 import { type BotPerform } from './bot/editor'
-import { BOT_MODALS_LINGER_MS, BotFloatingPopover, shouldRenderBotModalsHost, type BotPopoverAction } from './bot/popover-menu'
+import { BotFloatingPopover, type BotPopoverAction } from './bot/popover-menu'
 import { createBotStyles } from './bot/styles'
 import { ExpandedComposer, type ExpandedComposerProps } from './chat/expanded-composer'
-import { BotModalsHost, BotSidebarSection, DsBotInstallCard, useBotTeamLoad } from './bot-sidebar-section'
+import { BotModalsGate, BotSidebarSection, DsBotInstallCard, useBotTeamLoad } from './bot-sidebar-section'
 
 export function runBotConversationEnterMotion(
   enterAnim: Pick<Animated.Value, 'setValue' | 'stopAnimation'>,
@@ -61,39 +61,6 @@ export function runBotConversationEnterMotion(
     enterAnim.setValue(1)
   }
 }
-
-const BotScreenModalsGate = memo(function BotScreenModalsGate({ visible }: { visible: boolean }) {
-  const hasStoreModal = useBotTeamStore(
-    store =>
-      store.editor !== undefined
-      || store.detailsOpen
-      || store.report !== undefined
-      || store.contextMenu !== undefined,
-  )
-  const [deleteConfirmActive, setDeleteConfirmActive] = useState(false)
-  const active = hasStoreModal || deleteConfirmActive
-  const [lingerMounted, setLingerMounted] = useState(false)
-
-  useEffect(() => {
-    if (active) {
-      if (!visible) {
-        if (lingerMounted) setLingerMounted(false)
-        if (deleteConfirmActive) setDeleteConfirmActive(false)
-        return
-      }
-      if (!lingerMounted) setLingerMounted(true)
-      return
-    }
-    if (!lingerMounted) return
-    const timer = setTimeout(() => setLingerMounted(false), BOT_MODALS_LINGER_MS)
-    return () => clearTimeout(timer)
-  }, [visible, active, lingerMounted, deleteConfirmActive])
-
-  if (!shouldRenderBotModalsHost({ visible, hasStoreModal, deleteConfirmActive, lingerMounted })) {
-    return null
-  }
-  return <BotModalsHost onDeleteConfirmChange={setDeleteConfirmActive} />
-})
 
 export function BotModeScreen({
   selectedId: propSelectedId,
@@ -305,7 +272,7 @@ export function BotModeScreen({
 
   const insets = useSafeAreaInsets()
   const navBack = splitView ? undefined : (onOpenDrawer ?? (selectedId ? () => handleSelect(undefined) : onBack))
-  const goalSteps = objects(room?.goal?.steps)
+  const goalSteps = objects(room?.goal?.stages ?? room?.goal?.steps)
   const goalDoneCount = goalSteps.filter(step => text(step.status) === 'done').length
   const goalTitle = text(room?.goal?.title)
   const roomLeadBot = room && state ? state.bots.find(entry => entry.id === room.members[0]) : undefined
@@ -319,7 +286,7 @@ export function BotModeScreen({
       label: s.bots.details,
       onPress: () => setDetailsOpen(true),
     })
-    if (bot) {
+    if (bot && state?.parallelSessionsSupported !== false) {
       headerMoreActions.push({
         key: 'new-session',
         icon: Plus,
@@ -548,7 +515,7 @@ export function BotModeScreen({
         {conversationReady && expandedComposerProps !== null && (
           <ExpandedComposer {...expandedComposerProps} />
         )}
-        <BotScreenModalsGate visible={!drawerOpen} />
+        <BotModalsGate visible={!drawerOpen} />
       </View>
     </KeyboardInset>
   )
