@@ -3242,6 +3242,31 @@ struct Index {
     })
   }
 
+  /**
+   * 路径行：目录得能看全，所以值单独占一行、放不下就换行，不做省略号截断。
+   * 长按可整条复制，方便核对到底是哪个目录。
+   */
+  @Builder
+  PathRow(title: string, value: string) {
+    Column({ space: 4 }) {
+      Text(title)
+        .fontSize(16)
+        .fontColor(this.pal().text)
+        .width('100%')
+      Text(value)
+        .fontSize(this.fs(13))
+        .fontColor(this.pal().text3)
+        .fontFamily('monospace')
+        .width('100%')
+        .wordBreak(WordBreak.BREAK_ALL)
+        .copyOption(CopyOptions.LocalDevice)
+    }
+    .width('100%')
+    .padding({ top: 12, bottom: 12, left: 16, right: 16 })
+    .border({ width: { bottom: 0.5 }, color: this.pal().border })
+    .alignItems(HorizontalAlign.Start)
+  }
+
   private textScaleLabel(): string {
     if (this.textScaleMode === 0) {
       return this.tr('小') + ' 0.9×';
@@ -5632,9 +5657,11 @@ struct Index {
       // 「最近访问 / 全部会话 / 默认」这些聚合分组没有可建会话的落点。
       if (this.folderWorkspaceId(folder).length > 0) {
         Button({ type: ButtonType.Circle }) {
-          Image($r('app.media.ic_workspace_add'))
-            .width(18)
-            .height(18)
+          // 普通加号：这里是「在本工作区新建会话」，不是新建工作区
+          // （后者用的是文件夹加号 ic_workspace_add）。
+          Image($r('app.media.ic_plus'))
+            .width(16)
+            .height(16)
             .fillColor(this.pal().text2)
         }
         .width(32).height(32).padding(0)
@@ -6072,7 +6099,7 @@ struct Index {
             Column() {
               this.SettingsRow(this.tr('工作区'), this.activeSessionWorkspace()?.title || this.tr('默认'),
                 false, undefined)
-              this.SettingsRow(this.tr('工作区目录'), this.sessionFileRoot() || '—', false, undefined)
+              this.PathRow(this.tr('工作区目录'), this.sessionFileRoot() || '—')
               this.SettingsRow(this.tr('连接状态'), this.connectionSummary(), false, undefined)
             }
             .width('100%')
