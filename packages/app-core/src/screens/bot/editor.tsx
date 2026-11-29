@@ -458,7 +458,7 @@ export function BotEditor({ kind, bot, room, state, client, busy, error, perform
                 />
                 {presets.map((p, idx) => {
                   const pid = text(p.id)
-                  const plabel = text(p.name) || pid
+                  const plabel = text(p.name) || text(p.label) || pid
                   const fit = text(p.broken) === '' && p.fit !== false
                   return (
                     <BotChoice
