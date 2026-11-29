@@ -84731,6 +84731,7 @@ var schemas = {
     backend: backendId,
     paths: external_exports.array(cwd).max(200)
   }).strict(),
+  "dsh/sessionRename": external_exports.object({ backend: backendId, sessionId: id2, title: external_exports.string().trim().min(1).max(256) }).strict(),
   "dsh/sessionPin": external_exports.object({
     backend: backendId,
     sessionId: id2
@@ -84807,7 +84808,7 @@ function parseAcpCall(method, params) {
   return { method, params: parsed.data };
 }
 function sessionIdFromParams(method, params) {
-  if (method === "initialize" || method === "session/new" || method === "dsh/directoryList" || method === "dsh/workspaceList" || method === "dsh/workspaceCreate" || method === "dsh/workspaceRename" || method === "dsh/workspaceDelete" || method === "dsh/workspaceReorder" || method === "dsh/sessionPin" || method === "dsh/sessionUnpin" || method === "dsh/sessionList" || method === "dsh/sessionHistory") return void 0;
+  if (method === "initialize" || method === "session/new" || method === "dsh/directoryList" || method === "dsh/workspaceList" || method === "dsh/workspaceCreate" || method === "dsh/workspaceRename" || method === "dsh/workspaceDelete" || method === "dsh/workspaceReorder" || method === "dsh/sessionRename" || method === "dsh/sessionPin" || method === "dsh/sessionUnpin" || method === "dsh/sessionList" || method === "dsh/sessionHistory") return void 0;
   if (typeof params.sessionId === "string") return params.sessionId;
   return void 0;
 }
@@ -96768,6 +96769,9 @@ var schemas2 = {
     cursor: cursor2,
     limit: external_exports.number().int().min(1).max(100).optional()
   }).strict(),
+  "project/update": external_exports.object({ projectId: id4, name: external_exports.string().trim().min(1).max(256) }).strict(),
+  "project/move": external_exports.object({ projectId: id4, beforeProjectId: id4.nullable() }).strict(),
+  "project/delete": external_exports.object({ projectId: id4 }).strict(),
   "project/create": external_exports.object({
     name: external_exports.string().trim().min(1).max(256),
     roots: external_exports.array(projectRoot).length(1),
@@ -98051,11 +98055,23 @@ var CodexRemoteDomain = class {
     if (call.method === "project/list") {
       return sanitizeProjectList(await this.callUpstream(call.method, call.params));
     }
+    if (call.method === "project/update" || call.method === "project/move" || call.method === "project/delete") {
+      const { projectId, beforeProjectId } = call.params;
+      const authority = await this.readWorkspaceAuthority();
+      if (!authority.projectIds.has(String(projectId)) || typeof beforeProjectId === "string" && !authority.projectIds.has(beforeProjectId)) {
+        throw new RpcError("CODEX_PROJECT_NOT_FOUND", "The selected Codex project is no longer available.");
+      }
+      assertCurrent();
+      const result = await this.callUpstream(call.method, call.params);
+      if (call.method === "project/update") return sanitizeProjectResponse(result);
+      if (!isRecord14(result)) throw new RpcError("CODEX_INVALID_RESPONSE", "Invalid Codex project mutation response.");
+      return {};
+    }
     if (call.method === "project/create") {
       const roots = call.params.roots;
       const path = await this.requireNewCodexProjectPath(roots[0].path);
       assertCurrent();
-      return sanitizeProjectCreate(await this.callUpstream(call.method, {
+      return sanitizeProjectResponse(await this.callUpstream(call.method, {
         name: call.params.name,
         roots: [{ path }],
         idempotencyKey: call.params.idempotencyKey
@@ -99756,10 +99772,10 @@ function sanitizeProjectList(result) {
     ...typeof result.nextCursor === "string" && result.nextCursor.length > 0 ? { nextCursor: result.nextCursor } : { nextCursor: null }
   };
 }
-function sanitizeProjectCreate(result) {
+function sanitizeProjectResponse(result) {
   const project2 = isRecord14(result) ? sanitizeProject(result.project) : void 0;
   if (project2 === void 0) {
-    throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid created project.");
+    throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid project.");
   }
   return { project: project2 };
 }
@@ -102047,44 +102063,53 @@ var WorkspaceBridge = class {
         }
         return { ok: true, value: { path, entries: result, truncated: entries.length > 500 } };
       }
-      const info = await stat4(target3);
+      const info = await lstat4(target3);
       const absolutePath = target3;
       const version2 = `${info.mtimeMs}:${info.size}`;
       if (endpoint === "workspaceFiles/stat") {
         return { ok: true, value: { absolutePath, version: version2, bytes: info.size } };
       }
       if (!info.isFile()) throw this.scopeError("WORKSPACE_INVALID_PATH", "The requested workspace path is not a file.");
-      if (info.size > MAX_READ_BYTES) throw this.scopeError("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.");
+      const binary = endpoint === "workspaceFiles/readBytes";
+      if (!binary && info.size > MAX_READ_BYTES) throw this.scopeError("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.");
       const offset2 = readOffset(args);
       const limit = readLimit(args);
+      const start = binary ? offset2 : 0;
+      const capacity = binary ? Math.min(limit, Math.max(0, info.size - start)) : info.size + 1;
       const file2 = await open4(target3, "r");
       let bytes;
       try {
-        const buffer3 = Buffer.allocUnsafe(info.size + 1);
+        const current = await file2.stat();
+        if (!current.isFile() || current.dev !== info.dev || current.ino !== info.ino || current.size !== info.size || current.mtimeMs !== info.mtimeMs || current.ctimeMs !== info.ctimeMs) {
+          throw this.scopeError("WORKSPACE_CHANGED", "The workspace file changed while reading it. Retry the request.");
+        }
+        const buffer3 = Buffer.allocUnsafe(capacity);
         let length = 0;
         while (length < buffer3.length) {
           signal.throwIfAborted();
-          const read = await file2.read(buffer3, length, buffer3.length - length, length);
+          const read = await file2.read(buffer3, length, buffer3.length - length, start + length);
           if (read.bytesRead === 0) break;
           length += read.bytesRead;
         }
-        if (length > MAX_READ_BYTES) throw this.scopeError("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.");
-        if (length !== info.size) throw this.scopeError("WORKSPACE_CHANGED", "The workspace file changed while reading it. Retry the request.");
+        if (!binary && length > MAX_READ_BYTES) throw this.scopeError("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.");
+        const after = await file2.stat();
+        if (length !== (binary ? capacity : info.size) || after.size !== info.size || after.mtimeMs !== info.mtimeMs || after.ctimeMs !== info.ctimeMs) {
+          throw this.scopeError("WORKSPACE_CHANGED", "The workspace file changed while reading it. Retry the request.");
+        }
         bytes = buffer3.subarray(0, length);
       } finally {
         await file2.close();
       }
-      if (endpoint === "workspaceFiles/readBytes") {
-        const slice2 = bytes.subarray(offset2, Math.min(offset2 + limit, bytes.length));
+      if (binary) {
         return {
           ok: true,
           value: {
             absolutePath,
             version: version2,
-            bytes: bytes.length,
+            bytes: info.size,
             offset: offset2,
-            data: slice2.toString("base64"),
-            eof: offset2 + slice2.length >= bytes.length
+            data: bytes.toString("base64"),
+            eof: offset2 + bytes.length >= info.size
           }
         };
       }
@@ -105320,7 +105345,7 @@ var AcpWorkspaceStore = class _AcpWorkspaceStore {
     }
     let entry = Object.hasOwn(this.data.backends, backend) ? this.data.backends[backend] : void 0;
     if (entry === void 0) {
-      entry = { workspaces: [], deletedPaths: [], pinnedSessionIds: [] };
+      entry = { workspaces: [], deletedPaths: [], pinnedSessionIds: [], sessionTitles: /* @__PURE__ */ Object.create(null) };
       this.data.backends[backend] = entry;
     }
     return entry;
@@ -105414,6 +105439,15 @@ var AcpWorkspaceStore = class _AcpWorkspaceStore {
     await this.persist();
     return next.map((item) => item.path);
   }
+  async getSessionTitles(backend) {
+    await this.load();
+    return new Map(Object.entries(this.getBackend(backend)?.sessionTitles ?? {}));
+  }
+  async renameSession(backend, sessionId, title) {
+    await this.load();
+    this.ensureBackend(backend).sessionTitles[sessionId] = title;
+    await this.persist();
+  }
   async getPinnedSessions(backend) {
     await this.load();
     return [...this.getBackend(backend)?.pinnedSessionIds ?? []];
@@ -105463,7 +105497,13 @@ function normalizeStore(value) {
       }] : []) : [];
       const deletedPaths = Array.isArray(raw.deletedPaths) ? raw.deletedPaths.filter((item) => typeof item === "string" && item.length > 0) : [];
       const pinnedSessionIds = Array.isArray(raw.pinnedSessionIds) ? raw.pinnedSessionIds.filter((item) => typeof item === "string" && item.length > 0) : [];
-      backends[key] = { workspaces, deletedPaths, pinnedSessionIds };
+      const sessionTitles = /* @__PURE__ */ Object.create(null);
+      if (isRecord23(raw.sessionTitles)) {
+        for (const [id7, title] of Object.entries(raw.sessionTitles)) {
+          if (typeof title === "string" && title.trim()) sessionTitles[id7] = title;
+        }
+      }
+      backends[key] = { workspaces, deletedPaths, pinnedSessionIds, sessionTitles };
     }
   }
   const sessionPermissions = emptyPermissions();
@@ -105781,6 +105821,16 @@ var AcpRemoteGateway = class {
       const paths = await this.workspaceStore.reorderWorkspaces(backend, canonicalPaths);
       return { paths };
     }
+    if (call.method === "dsh/sessionRename") {
+      const backend = String(call.params.backend);
+      const sessionId2 = String(call.params.sessionId);
+      const title = String(call.params.title);
+      this.requireAcp(backend);
+      const knownBackend = this.sessionBackends.get(sessionId2) ?? this.sessionCwds.get(sessionId2)?.backend;
+      if (knownBackend !== backend) throw new RpcError("INVALID_MESSAGE", "Unknown session for this ACP backend.");
+      await this.workspaceStore.renameSession(backend, sessionId2, title);
+      return { sessionId: sessionId2, title };
+    }
     if (call.method === "dsh/sessionPin") {
       const backend = String(call.params.backend);
       this.requireAcp(backend);
@@ -105922,6 +105972,7 @@ var AcpRemoteGateway = class {
       const limit = typeof call.params.limit === "number" ? call.params.limit : 30;
       const path = String(call.params.path || "");
       const backend = typeof call.params.backend === "string" ? call.params.backend : this.defaultBackend();
+      const titles = await this.workspaceStore.getSessionTitles(backend);
       if (backend === "antigravity" && !this.isNativeCatalogBackend("antigravity")) {
         if (path.trim() !== "" && call.params.prewarm !== false) {
           const cwd2 = await this.requireExistingDirectory(path);
@@ -105935,7 +105986,7 @@ var AcpRemoteGateway = class {
           for (const item of items) this.sessionCwds.set(item.conversationId, { backend, cwd: cwd2 });
         }
         this.logger.info("ACP session list fetched", { count: items.length });
-        return { items };
+        return { items: items.map((item) => titles.has(item.conversationId) ? { ...item, title: titles.get(item.conversationId), titleOverridden: true } : item) };
       }
       if (this.isNativeCatalogBackend(backend)) {
         const cwd2 = path ? await this.requireExistingDirectory(path) : void 0;
@@ -105945,7 +105996,8 @@ var AcpRemoteGateway = class {
         return {
           items: sessions.slice(0, limit).map((item) => ({
             conversationId: item.sessionId,
-            title: item.title ?? "Untitled Session",
+            title: titles.get(item.sessionId) ?? item.title ?? "Untitled Session",
+            ...titles.has(item.sessionId) ? { titleOverridden: true } : {},
             createdAt: Date.parse(item.updatedAt ?? "") || 0,
             updatedAt: Date.parse(item.updatedAt ?? "") || 0,
             cwd: item.cwd
@@ -112672,6 +112724,7 @@ var HOST_CAPABILITIES = [
   "workspace.upload.v1",
   "codex.appserver.v1",
   "codex.appserver.transfer.v1",
+  "codex.project.manage.v1",
   "agent.acp.v1",
   "agent.acp.transfer.v1"
 ];
@@ -117414,7 +117467,7 @@ var HostPluginRuntime = class {
     if (this.localGateway?.supportsCarrier && this.terminalEnabled) capabilities.push("harness.terminal.v1");
     if (this.fileViewerHost?.() !== void 0) capabilities.push("fileviewer.read.v1");
     if (this.pluginRoutes?.() !== void 0) capabilities.push("plugin.route.v1");
-    if (this.codex.isAvailable()) capabilities.push("codex.appserver.v1", "codex.appserver.transfer.v1");
+    if (this.codex.isAvailable()) capabilities.push("codex.appserver.v1", "codex.appserver.transfer.v1", "codex.project.manage.v1");
     if (this.acp.enabledBackends().length > 0) {
       capabilities.push("agent.acp.v1", "agent.acp.transfer.v1", "agent.acp.workspace-files.v1");
       if (this.acp.enabledBackends().includes("opencode")) capabilities.push("agent.acp.opencode.archive.v1");

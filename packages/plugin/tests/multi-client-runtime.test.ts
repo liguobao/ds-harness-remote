@@ -150,6 +150,7 @@ describe('HostPluginRuntime multi-Client routing', () => {
                       'workspace.upload.v1',
                       'codex.appserver.v1',
                       'codex.appserver.transfer.v1',
+                      'codex.project.manage.v1',
                       'remote.history.compact.v1',
                       'remote.compaction.async.v1',
                       'workspace.upload.binary.v1',

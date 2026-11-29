@@ -48,6 +48,9 @@ const schemas = {
     cursor,
     limit: z.number().int().min(1).max(100).optional(),
   }).strict(),
+  'project/update': z.object({ projectId: id, name: z.string().trim().min(1).max(256) }).strict(),
+  'project/move': z.object({ projectId: id, beforeProjectId: id.nullable() }).strict(),
+  'project/delete': z.object({ projectId: id }).strict(),
   'project/create': z.object({
     name: z.string().trim().min(1).max(256),
     roots: z.array(projectRoot).length(1),
