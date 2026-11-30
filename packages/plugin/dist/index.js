@@ -89399,34 +89399,40 @@ function writeText(res, status2, body) {
 import { readFile as readFile3, realpath as realpathEntrypoint } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname as dirname2, isAbsolute, join as join2, resolve as resolve2 } from "node:path";
+import { fileURLToPath } from "node:url";
 var HARNESS_PACKAGE_NAME = "@deepseek-ai/dsh";
+var HARNESS_RUNTIME_MANIFESTS = [
+  { name: HARNESS_PACKAGE_NAME, rank: 0 },
+  { name: "@deepseek-ai/dsh-app-boot", rank: 1 }
+];
+var HARNESS_VERSION_OVERRIDE_ENV = "DSH_REMOTE_HARNESS_VERSION";
 function normalizeHarnessVersion(value) {
   if (typeof value !== "string") return void 0;
   const version2 = value.trim();
   if (version2.length === 0 || version2.length > 64 || /[\u0000-\u001f]/u.test(version2)) return void 0;
   return version2;
 }
+var HARNESS_VERSION_PATTERN = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u;
+function parseHarnessVersion(version2) {
+  if (version2 === void 0) return void 0;
+  const match = HARNESS_VERSION_PATTERN.exec(version2.trim());
+  if (match === null) return void 0;
+  return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) };
+}
 function harnessSessionGeneration(version2) {
-  if (version2 === void 0) return "legacy";
-  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version2.trim());
-  if (match === null) return "legacy";
-  const major = Number(match[1]);
-  const minor = Number(match[2]);
-  const patch = Number(match[3]);
-  return major === 0 && (minor === 1 && patch >= 5 || minor === 2) ? "v3" : "legacy";
+  const parsed = parseHarnessVersion(version2);
+  if (parsed === void 0) return "legacy";
+  return parsed.major === 0 && (parsed.minor === 1 && parsed.patch >= 5 || parsed.minor === 2) ? "v3" : "legacy";
 }
 function isLiveSessionEventsHarnessVersion(version2) {
-  if (version2 === void 0) return false;
-  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version2.trim());
-  if (match === null) return false;
-  const major = Number(match[1]);
-  const minor = Number(match[2]);
-  return major > 0 || major === 0 && minor >= 2;
+  const parsed = parseHarnessVersion(version2);
+  if (parsed === void 0) return false;
+  return parsed.major > 0 || parsed.major === 0 && parsed.minor >= 2;
 }
-async function readHarnessManifestVersion(manifestPath) {
+async function readHarnessManifestVersion(manifestPath, packageName) {
   try {
     const manifest = JSON.parse(await readFile3(manifestPath, "utf8"));
-    if (manifest.name !== HARNESS_PACKAGE_NAME) return void 0;
+    if (manifest.name !== packageName) return void 0;
     return normalizeHarnessVersion(manifest.version);
   } catch {
     return void 0;
@@ -89452,32 +89458,62 @@ function globalNpmRoots(context, execPath, cwd2) {
   for (const base of ["/usr/local/lib", "/usr/lib", "/opt/homebrew/lib"]) add3(base);
   return roots;
 }
+function moduleScopeDirectory(scope3) {
+  if (scope3.startsWith("file:")) {
+    try {
+      return dirname2(fileURLToPath(scope3));
+    } catch {
+      return void 0;
+    }
+  }
+  return isAbsolute(scope3) ? dirname2(scope3) : void 0;
+}
 async function readHarnessDistributionVersion(entrypoint = process.argv[1], context = {}) {
+  const env = context.env ?? process.env;
   const cwd2 = context.cwd ?? process.cwd();
   const execPath = context.execPath ?? (typeof process.execPath === "string" ? process.execPath : "");
   const globalRoots = context.globalRoots ?? globalNpmRoots(context, execPath, cwd2);
-  const manifests = [];
+  const override = normalizeHarnessVersion(env[HARNESS_VERSION_OVERRIDE_ENV]);
+  if (override !== void 0 && parseHarnessVersion(override) !== void 0) return override;
+  const candidates = [];
   const seen = /* @__PURE__ */ new Set();
-  const addManifest = (value) => {
-    if (typeof value !== "string" || value.length === 0 || seen.has(value)) return;
-    seen.add(value);
-    manifests.push(value);
+  let anchorIndex = 0;
+  const beginAnchor = () => {
+    anchorIndex += 1;
+  };
+  const addManifest = (value, name2, rank) => {
+    if (typeof value !== "string" || value.length === 0) return;
+    const key = `${name2}\0${value}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    candidates.push({ path: value, name: name2, rank, anchor: anchorIndex });
+  };
+  const addModuleManifests = (directory) => {
+    for (const runtime of HARNESS_RUNTIME_MANIFESTS) {
+      addManifest(join2(directory, "node_modules", runtime.name, "package.json"), runtime.name, runtime.rank);
+    }
   };
   const addAncestors = (start) => {
     let directory = start;
     for (let depth = 0; depth < 8; depth += 1) {
-      addManifest(join2(directory, "package.json"));
+      for (const runtime of HARNESS_RUNTIME_MANIFESTS) {
+        addManifest(join2(directory, "package.json"), runtime.name, runtime.rank);
+      }
+      addModuleManifests(directory);
       const parent = dirname2(directory);
       if (parent === directory) break;
       directory = parent;
     }
   };
   const addResolved = (base) => {
-    try {
-      addManifest(createRequire(base).resolve(`${HARNESS_PACKAGE_NAME}/package.json`));
-    } catch {
+    for (const runtime of HARNESS_RUNTIME_MANIFESTS) {
+      try {
+        addManifest(createRequire(base).resolve(`${runtime.name}/package.json`), runtime.name, runtime.rank);
+      } catch {
+      }
     }
   };
+  beginAnchor();
   if (typeof entrypoint === "string" && entrypoint.length > 0 && isAbsolute(entrypoint)) {
     let resolvedEntrypoint = entrypoint;
     try {
@@ -89489,29 +89525,38 @@ async function readHarnessDistributionVersion(entrypoint = process.argv[1], cont
       addResolved(resolvedEntrypoint);
     }
   }
-  const rawCoreDir = (context.env ?? process.env).DSHM_CORE_DIR?.trim() ?? "";
+  beginAnchor();
+  const rawCoreDir = env.DSHM_CORE_DIR?.trim() ?? "";
   if (rawCoreDir.length > 0) {
     const dshmCoreDir = isAbsolute(rawCoreDir) ? rawCoreDir : resolve2(cwd2, rawCoreDir);
-    addManifest(join2(dshmCoreDir, "node_modules", HARNESS_PACKAGE_NAME, "package.json"));
-    addManifest(join2(dshmCoreDir, "package.json"));
-  }
-  const moduleScope = context.moduleScope === void 0 ? import.meta.url : context.moduleScope;
-  if (typeof moduleScope === "string" && moduleScope.length > 0) {
-    try {
-      addManifest(createRequire(moduleScope).resolve(`${HARNESS_PACKAGE_NAME}/package.json`));
-    } catch {
+    addModuleManifests(dshmCoreDir);
+    for (const runtime of HARNESS_RUNTIME_MANIFESTS) {
+      addManifest(join2(dshmCoreDir, "package.json"), runtime.name, runtime.rank);
     }
   }
+  const moduleScope = context.moduleScope === void 0 ? import.meta.url : context.moduleScope;
+  beginAnchor();
+  if (typeof moduleScope === "string" && moduleScope.length > 0) {
+    addResolved(moduleScope);
+    const scopeDirectory = moduleScopeDirectory(moduleScope);
+    if (scopeDirectory !== void 0) addAncestors(scopeDirectory);
+  }
+  beginAnchor();
   if (isAbsolute(execPath)) {
     addAncestors(dirname2(execPath));
     addResolved(execPath);
   }
-  for (const root2 of globalRoots) addManifest(join2(root2, "node_modules", HARNESS_PACKAGE_NAME, "package.json"));
-  addManifest(join2(cwd2, "node_modules", HARNESS_PACKAGE_NAME, "package.json"));
+  for (const root2 of globalRoots) {
+    beginAnchor();
+    addModuleManifests(root2);
+  }
+  beginAnchor();
+  addModuleManifests(cwd2);
   addResolved(join2(cwd2, "package.json"));
   addResolved(cwd2);
-  for (const manifest of manifests) {
-    const version2 = await readHarnessManifestVersion(manifest);
+  candidates.sort((left, right) => left.anchor - right.anchor || left.rank - right.rank);
+  for (const candidate of candidates) {
+    const version2 = await readHarnessManifestVersion(candidate.path, candidate.name);
     if (version2 !== void 0) return version2;
   }
   return void 0;
@@ -91447,7 +91492,7 @@ import { networkInterfaces as networkInterfaces2 } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { delimiter, dirname as dirname3, join as join4 } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
 var cachedExternalFactory;
 var cachedExternalFactoryResolved = false;
 var cachedNodeBinary;
@@ -91469,7 +91514,7 @@ function buildExternalNativeRtcFactory(nodeBinary, requireFrom = resolveNativeRt
   };
 }
 function resolveNativeRtcRequireFrom(moduleUrl = import.meta.url) {
-  const modulePath = fileURLToPath(moduleUrl);
+  const modulePath = fileURLToPath2(moduleUrl);
   try {
     return realpathSync(modulePath);
   } catch {
@@ -105545,7 +105590,7 @@ function isRecord22(value) {
 import { Buffer as Buffer11 } from "node:buffer";
 import { promises as fs3 } from "node:fs";
 import { isAbsolute as isAbsolute6, join as join11, relative as relative3, resolve as resolve5, sep as sep3 } from "node:path";
-import { fileURLToPath as fileURLToPath2 } from "node:url";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
 import { homedir as homedir5 } from "node:os";
 import { createRequire as createRequire2 } from "node:module";
 var nodeRequire = createRequire2(import.meta.url);
@@ -105981,7 +106026,7 @@ async function discoverAntigravityWorkspaces(dbPath = join11(homedir5(), ".gemin
         for (const u of uris) {
           if (typeof u === "string" && u.startsWith("file://")) {
             try {
-              const p = fileURLToPath2(u);
+              const p = fileURLToPath3(u);
               const imageRelative = relative3(AGY_IMAGE_ROOT, p);
               const imageCache = imageRelative === "" || !isAbsolute6(imageRelative) && imageRelative !== ".." && !imageRelative.startsWith(`..${sep3}`);
               if (!imageCache) paths.add(p);
@@ -106098,7 +106143,7 @@ function workspaceMatches(rawUris, requestedWorkspace) {
     return Array.isArray(uris) && uris.some((uri) => {
       if (typeof uri !== "string") return false;
       try {
-        return resolve5(fileURLToPath2(uri)) === requestedWorkspace;
+        return resolve5(fileURLToPath3(uri)) === requestedWorkspace;
       } catch {
         return false;
       }
@@ -106119,7 +106164,7 @@ async function transcriptPath(baseDir, conversationId) {
 }
 
 // packages/plugin/src/acp/catalog-cwd.ts
-import { fileURLToPath as fileURLToPath3 } from "node:url";
+import { fileURLToPath as fileURLToPath4 } from "node:url";
 function catalogCwdCandidates(rawCwd, platform3 = process.platform) {
   if (typeof rawCwd !== "string" || rawCwd.length === 0 || rawCwd.includes("\0")) return [];
   if (/^file:\/\//i.test(rawCwd)) {
@@ -106160,7 +106205,7 @@ function fileUriCandidates(rawCwd, platform3) {
   if (url2.protocol !== "file:" || url2.search !== "" || url2.hash !== "") return [];
   if (url2.hostname !== "" && url2.hostname.toLowerCase() !== "localhost") return [];
   try {
-    const converted = fileURLToPath3(url2, { windows: platform3 === "win32" });
+    const converted = fileURLToPath4(url2, { windows: platform3 === "win32" });
     if (converted.includes("\0")) return [];
     if (platform3 === "win32" && /^[A-Za-z]:$/.test(converted)) {
       return [`${converted}\\`];
@@ -118870,7 +118915,11 @@ var HostPluginRuntime = class {
   }
   async readHarnessVersion() {
     const version2 = await readHarnessDistributionVersion();
-    if (version2 === void 0) this.logger.warn("Harness version is unavailable");
+    if (version2 === void 0) {
+      this.logger.warn(
+        "Harness version is unavailable; the Host will advertise the legacy Session v1 wire and current clients will refuse it. Set DSH_REMOTE_HARNESS_VERSION to the installed DSH version for installs without a discoverable runtime manifest."
+      );
+    }
     return version2;
   }
   hostCapabilities() {

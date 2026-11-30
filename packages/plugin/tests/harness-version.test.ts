@@ -244,3 +244,130 @@ describe('Harness version discovery on in-process DSHM hosts', () => {
     } finally { await rm(root, { recursive: true, force: true }) }
   })
 })
+
+describe('Harness runtime version without the meta package', () => {
+  async function fakeRuntimePackage(root: string, name: string, version: string) {
+    const pkgDir = join(root, 'node_modules', '@deepseek-ai', name)
+    await mkdir(pkgDir, { recursive: true })
+    await writeFile(join(pkgDir, 'package.json'), JSON.stringify({ name: `@deepseek-ai/${name}`, version }))
+    return pkgDir
+  }
+  const context = (root: string) => ({
+    cwd: root,
+    execPath: join(root, 'node.exe'),
+    globalRoots: [root],
+    env: {} as NodeJS.ProcessEnv,
+    moduleScope: null,
+  })
+  const bareContext = (root: string, env: NodeJS.ProcessEnv) => ({
+    cwd: root,
+    execPath: '',
+    globalRoots: [] as string[],
+    env,
+    moduleScope: null,
+  })
+
+  it('reads the pinned runtime version from dsh-app-boot when the meta package is absent', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-version-sibling-'))
+    try {
+      await fakeRuntimePackage(root, 'dsh-app-boot', '0.2.2-rc.5')
+      const version = await readHarnessDistributionVersion('', context(root))
+      expect(version).toBe('0.2.2-rc.5')
+      expect(harnessSessionGeneration(version)).toBe('v3')
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  it('keeps the meta package ahead of a stale sibling manifest', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-version-sibling-'))
+    try {
+      await fakeRuntimePackage(root, 'dsh-app-boot', '0.1.2-rc.1')
+      await fakeRuntimePackage(root, 'dsh', '0.2.3-alpha.3')
+      await expect(readHarnessDistributionVersion('', context(root))).resolves.toBe('0.2.3-alpha.3')
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  it('prefers the Host install location over an unrelated global meta package', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-version-two-installs-'))
+    try {
+      // The running Host is a bundle install: its own directory carries the
+      // pinned `dsh-app-boot` and no meta package at all.
+      const hostDir = join(root, 'host')
+      await fakeRuntimePackage(hostDir, 'dsh-app-boot', '0.2.2-rc.5')
+      // A separate global npm prefix still holds an old 0.1.2 meta package.
+      const globalDir = join(root, 'global-npm')
+      await fakeRuntimePackage(globalDir, 'dsh', '0.1.2')
+      const entry = join(hostDir, 'dist', 'index.js')
+      await mkdir(join(hostDir, 'dist'), { recursive: true })
+      await writeFile(entry, '')
+      const version = await readHarnessDistributionVersion(entry, {
+        cwd: join(root, 'elsewhere'),
+        execPath: '',
+        globalRoots: [globalDir],
+        env: {},
+        moduleScope: null,
+      })
+      // A globally installed meta package must not describe the running Host.
+      expect(version).toBe('0.2.2-rc.5')
+      expect(harnessSessionGeneration(version)).toBe('v3')
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  it('finds the sibling manifest through the entrypoint install root', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-version-ancestor-'))
+    try {
+      await fakeRuntimePackage(root, 'dsh-app-boot', '0.2.2-rc.5')
+      const appDir = join(root, 'app')
+      await mkdir(appDir, { recursive: true })
+      const entry = join(appDir, 'bin.js')
+      await writeFile(entry, '')
+      // Only the entrypoint ancestor chain can reach the install root here.
+      await expect(readHarnessDistributionVersion(entry, bareContext(tmpdir(), {}))).resolves.toBe('0.2.2-rc.5')
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  it('walks the plugin module scope when the sibling package does not export its manifest', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-version-scope-'))
+    try {
+      // `dsh-app-boot` declares only a "." export, so createRequire(...).resolve()
+      // cannot reach package.json; the on-disk manifest must be probed instead.
+      const pkgDir = join(root, 'node_modules', '@deepseek-ai', 'dsh-app-boot')
+      await mkdir(join(pkgDir, 'lib'), { recursive: true })
+      await writeFile(join(pkgDir, 'package.json'), JSON.stringify({
+        name: '@deepseek-ai/dsh-app-boot',
+        version: '0.2.2-rc.5',
+        exports: { '.': './lib/index.js' },
+      }))
+      await writeFile(join(pkgDir, 'lib', 'index.js'), '')
+      const pluginDir = join(root, 'node_modules', 'ds-harness-remote', 'dist')
+      await mkdir(pluginDir, { recursive: true })
+      const scope = join(pluginDir, 'index.js')
+      await writeFile(scope, '')
+      await expect(
+        readHarnessDistributionVersion('', { cwd: tmpdir(), execPath: '', globalRoots: [], env: {}, moduleScope: scope }),
+      ).resolves.toBe('0.2.2-rc.5')
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  it('honors DSH_REMOTE_HARNESS_VERSION and ignores values that are not a version', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-version-override-'))
+    try {
+      const probes: Array<{ label: string; value: string; expected: string | undefined }> = [
+        { label: 'override-wins', value: ' 0.2.1-rc.5 ', expected: '0.2.1-rc.5' },
+        { label: 'unparsable-ignored', value: 'not-a-version', expected: undefined },
+        { label: 'blank-ignored', value: '   ', expected: undefined },
+      ]
+      for (const probe of probes) {
+        await expect(
+          readHarnessDistributionVersion('', bareContext(root, { DSH_REMOTE_HARNESS_VERSION: probe.value })),
+          probe.label,
+        ).resolves.toBe(probe.expected)
+      }
+
+      // A real manifest still wins over an unusable override.
+      await fakeRuntimePackage(root, 'dsh-app-boot', '0.2.2-rc.5')
+      await expect(
+        readHarnessDistributionVersion('', bareContext(root, { DSH_REMOTE_HARNESS_VERSION: 'not-a-version' })),
+      ).resolves.toBe('0.2.2-rc.5')
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+})
