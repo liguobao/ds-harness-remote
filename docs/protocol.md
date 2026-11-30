@@ -846,13 +846,21 @@ Host `HostAttentionTracker`，保持多端收件箱与盲信号一致。
 ### 16.4 plugin.route.call
 
 `plugin.route.call`（capability `plugin.route.v1`）把 Host 本机其他 DSH 插件的 HTTP 路由
-（当前仅 ds-bot 的 `POST api/bot`）通过认证业务通道转发给远程 Client。Host 与 Client
-控制入口只接受 `route` 精确等于编译期固定白名单中的 `api/bot`；其他插件路径、官方
+通过认证业务通道转发给远程 Client。Host 与 Client
+控制入口只接受 `route` 精确等于固定白名单中的 `api/bot`、`api/session/uploadFileBinary` 和 `plugin/git-worktree/worktree`；其他插件路径、官方
 Harness RPC 路径、路径规范化变体及 query 均以 `INVALID_MESSAGE` 拒绝，不进入本机
 Connection handler。不得通过该入口绕过 Harness Remote allowlist、Remote 设置限制或
-终端归属与输入权校验。`body` 只允许 `{ endpoint, payload? }`，`payload` 为普通 JSON
+终端归属与输入权校验。`api/bot` 的 `body` 只允许 `{ endpoint, payload? }`，`payload` 为普通 JSON
 对象或 `null`（数组与原始值拒绝）；额外顶层字段拒绝。Host 在进入任何本机 carrier 前
 按 `endpoint` 执行编译期固定操作白名单，新增上游操作默认拒绝。
+
+`plugin/git-worktree/worktree` 只接受 `{ workspaceId, repoPath, branch, cutout?, name? }`。
+Host 从官方 `workspace/follow` 读取已注册工作区。Host 要求 `repoPath` 等于该工作区的主 Git 仓库根目录。
+Host 拒绝指向其他位置的符号链接。Host 转发时删除 `workspaceId`。
+Host 要求返回的目录位于源仓库的 `.dsh/gitworktree` 直属目录下，且与源仓库共享 Git 数据目录。
+Host 只返回已验证的 `path` 和 `created`。远程工具调用 `workspace/create` 注册该目录。
+调用方可用返回的 `workspaceId` 调用 `remote_create_session`。
+远程工具用 `operationId` 保存创建结果。注册失败时，回执保留已知路径供用户检查。
 
 2026-11-28 对齐 [DS-Bot v0.4.1](https://github.com/Fei2411/DS-Bot/tree/v0.4.1)：
 暴露团队与会话相关命名 endpoint（含模型供应商、密钥、连接器、IM、部分电脑/浏览器辅助动作、诊断、头像、分组、记忆编辑与 Side Chat），并保留旧 Host 兼容端点 `btw`、`btw-cancel`、`room-continue`、`bot-new-part`、`bot-open-part`。
@@ -902,6 +910,7 @@ Host 未注入本机路由服务时不得宣告 `plugin.route.v1`，此时 `plug
 `FEATURE_NOT_SUPPORTED`。
 
 对于 `api/bot`，`PluginRouteBridge` 在注入了 `localDsBotCall` 且未处于 30s 终端不可用冷却期时，优先直调本机 `dsBot/call` RPC；仅当返回终端不可用错误码（`gateway/not-found`、`gateway/invocation-unavailable`、`METHOD_NOT_FOUND`）时切换 30s HTTP 冷却并回落到本地 HTTP / Shared Fetch 路径（非终端失败直接报错，不重放 mutation）。在 Shared Fetch 路径下，Host 优先通过官方 Connection 的 `createSharedFetchHandler('/api')` 调用已注册的本机 Fetch 路由；进入此处的 peer 已通过 Remote channel 的账号、信任与加密校验，无需 HTTP listener 或浏览器 Cookie，适用于 Desktop。仅旧版缺少该 carrier 时使用认证后的 loopback HTTP（401 仅当只读操作且重新换取 Cookie 成功时取消原响应体并重试一次）；不存在可用 carrier 时返回 503，未注册路由保留官方 404。
+`plugin/git-worktree/worktree` 是 webServer 路由。Host 只通过认证后的 loopback HTTP 调用它。Host 不重试创建请求。
 
 浏览器兼容入口在 Client bundle 注册时安装，仅拦截同源 `POST api/bot`（含文档代理前缀）。
 每次请求先通过本机控制接口读取当前 authority；控制 HTTP 请求必须使用官方

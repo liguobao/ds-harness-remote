@@ -29,11 +29,19 @@ function fixture() {
     queries: [] as string[],
     closed: 0,
     supported: true,
+    pluginRoute: false,
+    routeCalls: 0,
+    routeStatus: 200,
+    registerFails: false,
   }
   const invoke = vi.spyOn(RemoteTypertGateway.prototype, 'invoke').mockImplementation(async request => {
     state.queries.push(`${request.namespace}/${request.method}`)
     if (request.namespace === 'session' && request.method === 'list') return { items: state.rows }
     if (request.namespace === 'session' && request.method === 'page') return { records: state.history, hasMore: state.hasMore }
+    if (request.namespace === 'workspace' && request.method === 'create') {
+      if (state.registerFails) throw new Error('Registration failed')
+      return { workspace: { workspaceId: 'worktree-workspace' } }
+    }
     throw new Error('Unexpected query')
   })
   const open = vi.spyOn(RemoteTypertGateway.prototype, 'open').mockImplementation(async (endpoint, _payload, active) => {
@@ -56,13 +64,49 @@ function fixture() {
   })
   const connect: RemoteToolConnection = async (_host, active, query) => {
     active.throwIfAborted()
-    return query({ features: { remoteGateway: state.supported }, client: {} } as ConnectedRemote, active)
+    return query({ features: { remoteGateway: state.supported, pluginRoute: state.pluginRoute }, client: {
+      rpc: async () => { state.routeCalls++; return { status: state.routeStatus, json: { path: '/project/.dsh/gitworktree/branch', created: true } } },
+    } } as unknown as ConnectedRemote, active)
   }
   const tools = new RemoteSessionTools(connect)
   return { state, tools, invoke, open, dispatch, connect }
 }
 
 describe('Native Remote session tool boundaries', () => {
+  it('creates one worktree and registers its returned path once per operation key', async () => {
+    const f = fixture()
+    f.state.pluginRoute = true
+    const { sessionId: _, ...source } = target
+    const args = { ...source, operationId, branch: 'main', cutout: true, name: 'branch' }
+    const first = await f.tools.run('remote_create_worktree', args, signal())
+    expect(first).toMatchObject({ status: 'accepted', workspaceId: 'worktree-workspace',
+      path: '/project/.dsh/gitworktree/branch', created: true })
+    expect(await f.tools.run('remote_create_worktree', args, signal())).toEqual(first)
+    expect(f.state.routeCalls).toBe(1)
+    expect(f.invoke).toHaveBeenCalledWith({ namespace: 'workspace', method: 'create',
+      args: { request: { path: '/project/.dsh/gitworktree/branch' } }, signal: expect.any(AbortSignal) })
+    await expect(f.tools.run('remote_create_worktree', { ...args, name: 'other' }, signal())).rejects.toThrow('OPERATION_ID_CONFLICT')
+  })
+  it('reports an absent plugin without trying workspace registration', async () => {
+    const f = fixture()
+    f.state.pluginRoute = true
+    f.state.routeStatus = 404
+    const { sessionId: _, ...source } = target
+    const receipt = await f.tools.run('remote_create_worktree', { ...source, operationId, branch: 'main' }, signal())
+    expect(receipt).toMatchObject({ status: 'rejected', reason: 'WORKTREE_PLUGIN_UNAVAILABLE' })
+    expect(f.invoke).not.toHaveBeenCalled()
+  })
+  it('keeps the created path when workspace registration fails', async () => {
+    const f = fixture()
+    f.state.pluginRoute = true
+    f.state.registerFails = true
+    const { sessionId: _, ...source } = target
+    const args = { ...source, operationId, branch: 'main' }
+    const receipt = await f.tools.run('remote_create_worktree', args, signal())
+    expect(receipt).toMatchObject({ status: 'unknown', path: '/project/.dsh/gitworktree/branch', created: true })
+    expect(await f.tools.run('remote_create_worktree', args, signal())).toEqual(receipt)
+    expect(f.state.routeCalls).toBe(1)
+  })
   it('uses workspace membership and excludes foreign and subagent sessions before mutation', async () => {
     await runScenarios(['foreign', 'subagent', 'workspace', 'unsupported'].map(kind => ({ name: kind, run: async () => {
       const f = fixture()

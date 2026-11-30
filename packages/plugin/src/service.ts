@@ -43,6 +43,7 @@ import { dispatchCommandForHost, HarnessRemoteBridge, type ScheduleCreateService
 import { readCompactionConfirmation, RemoteCompactionOperations } from './remote-compaction-operations.js'
 import type { PluginRouteDispatcher } from './plugin-route-bridge.js'
 import { PluginRouteBridge } from './plugin-route-bridge.js'
+import { guardWorktreeRoute } from './worktree-route-guard.js'
 import type { LocalTypertGateway } from './typert-gateway-contract.js'
 import { loadNodeRtcFactory } from './werift-rtc.js'
 import { acpBackendLabel } from './acp/virtual-catalog.js'
@@ -252,6 +253,7 @@ export class HostPluginRuntime {
         this.logger,
         (route, body, result) => this.attention.observeBotResponse(route, body, result),
         localDsBotCall,
+        (body, signal) => guardWorktreeRoute(peerGateway, body, signal),
       )
       const workspaceUpload = new WorkspaceUploadHost(workspaceUploadRootResolver(
           peerGateway,
