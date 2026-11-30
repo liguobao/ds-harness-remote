@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer'
+import { retainSessionUpstreamFailure } from '../../session-upstream-failure.js'
 import type { AcpAuthDiagnostic, AcpAuthMethod } from '@dsh-remote/protocol'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { detectUpstreamAuthFailure } from './auth-diagnostics.js'
@@ -7,6 +8,7 @@ import type { AcpAdapterBackend, CursorAcpInbound } from './cursor-process.js'
 const MAX_ACP_LINE_BYTES = 288 * 1024 * 1024
 
 interface PendingRequest {
+  method: string
   resolve: (value: unknown) => void
   reject: (error: Error) => void
   timer: ReturnType<typeof setTimeout>
@@ -50,7 +52,7 @@ export class AcpStdioJsonRpcChannel {
         ))
       }, timeoutMs)
       timer.unref?.()
-      this.pending.set(id, { resolve, reject, timer })
+      this.pending.set(id, { method, resolve, reject, timer })
     })
     try {
       this.write({ jsonrpc: '2.0', id, method, params })
@@ -119,11 +121,13 @@ export class AcpStdioJsonRpcChannel {
       if ('error' in value && value.error !== undefined) {
         const authDiagnostic = detectUpstreamAuthFailure(this.options.getBackend(), value.error, this.options.getAuthMethods())
         if (authDiagnostic) this.options.onAuthDiagnostic(authDiagnostic)
-        pending.reject(this.options.createError(
+        const failure = this.options.createError(
           this.options.errorCode('UPSTREAM_ERROR'),
           authDiagnostic?.guidance ?? safeUpstreamError(value.error, this.options.getLabel()),
           authDiagnostic ? { authDiagnostic } : undefined,
-        ))
+        )
+        pending.reject(pending.method === 'session/prompt' || pending.method === 'session/load'
+          ? retainSessionUpstreamFailure(failure, value.error) : failure)
       } else {
         pending.resolve(value.result)
       }

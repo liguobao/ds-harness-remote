@@ -122,10 +122,12 @@ describe('AcpRemoteGateway', () => {
     const prompt = { method: 'session/prompt', params: { backend: 'cursor', sessionId: 'saved', prompt: [{ type: 'text', text: 'hello' }] } }
     try {
       await gateway.call('owner', { method: 'session/new', params: { backend: 'cursor', cwd } })
-      await gateway.call('owner', prompt)
+      const oldTurn = await gateway.call('owner', prompt) as { generationId: string }
       await gateway.reconfigure({ ...initial, backends: [{ ...initial.backends[0]!, command: 'next' }] })
       await gateway.call('owner', { method: 'session/new', params: { backend: 'cursor', cwd } })
-      await expect(gateway.call('owner', prompt)).resolves.toMatchObject({ accepted: true })
+      const newTurn = await gateway.call('owner', prompt) as { accepted: boolean; generationId: string }
+      expect(newTurn).toMatchObject({ accepted: true, generationId: expect.any(String) })
+      expect(newTurn.generationId).not.toBe(oldTurn.generationId)
       publish.mockClear()
       finishOld({ stopReason: 'end_turn' })
       await new Promise(resolve => setImmediate(resolve))
@@ -133,7 +135,9 @@ describe('AcpRemoteGateway', () => {
       await expect(gateway.call('owner', prompt)).rejects.toMatchObject({ code: 'PROMPT_IN_PROGRESS' })
       finishNew({ stopReason: 'end_turn' })
       await vi.waitFor(() => expect(publish).toHaveBeenCalledWith('agent.acp.frame', expect.objectContaining({
-        frame: { method: 'session/update', params: { sessionId: 'saved', update: { sessionUpdate: 'prompt_completed', stopReason: 'end_turn' } } },
+        frame: { method: 'session/update', params: { sessionId: 'saved', update: {
+          sessionUpdate: 'prompt_completed', stopReason: 'end_turn', turnId: newTurn.generationId,
+        } } },
       })))
     } finally { finishOld?.({}); finishNew?.({}); await gateway.close() }
   })
@@ -1135,7 +1139,7 @@ describe('AcpRemoteGateway', () => {
             method: 'session/prompt',
             params: { sessionId: 'sess-1', prompt: [{ type: 'text', text: 'hi' }] },
           })
-          expect(accepted).toEqual({ accepted: true, stopReason: 'in_progress' })
+          expect(accepted).toEqual({ accepted: true, stopReason: 'in_progress', generationId: expect.any(String) })
           expect(acp.call).toHaveBeenCalledWith('session/prompt', expect.anything())
 
           inbound?.({

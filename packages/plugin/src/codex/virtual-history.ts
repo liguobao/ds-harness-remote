@@ -154,9 +154,11 @@ export function projectCodexNativeHistory(
     }
     if (turnActive) continue
     append('step/end', { turn: turnNumber, step: 1 }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time)
+    const reason = turnEndReason(turn)
     append('turn/end', {
       turn: turnNumber,
-      reason: turnEndReason(turn),
+      ...(reason.kind === 'error' && typeof turn.id === 'string' ? { nativeTurnId: turn.id } : {}),
+      reason,
     }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time)
   }
   const projected = projectCodexThread(thread)

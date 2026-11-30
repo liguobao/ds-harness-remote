@@ -1,3 +1,4 @@
+import { retainSessionUpstreamFailure } from '../session-upstream-failure.js'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { Buffer } from 'node:buffer'
 import { spawnCommand } from '../acp/windows-spawn.js'
@@ -397,8 +398,6 @@ function safeUpstreamError(value: unknown, method: string): CodexAppServerError 
   if (!isRecord(value) || typeof value.message !== 'string') {
     return new CodexAppServerError('CODEX_UPSTREAM_ERROR', 'Codex App Server rejected the request.')
   }
-  // Upstream messages may contain paths or prompt fragments. Only retain a
-  // short generic category for the Remote boundary.
   const message = value.message.toLowerCase()
   if (method === 'thread/goal/get' && (value.code === -32601
     || message === 'goals feature is disabled'
@@ -415,10 +414,12 @@ function safeUpstreamError(value: unknown, method: string): CodexAppServerError 
   if (message.includes('no rollout found')) {
     return new CodexAppServerError('CODEX_UPSTREAM_ERROR', 'Codex thread state is not persisted yet.')
   }
-  return new CodexAppServerError(
+  const failure = new CodexAppServerError(
     'CODEX_UPSTREAM_ERROR',
     message.includes('not initialized') ? 'Codex App Server is not initialized.' : 'Codex App Server rejected the request.',
   )
+  return method === 'turn/start' || method === 'turn/steer' || method === 'thread/resume'
+    ? retainSessionUpstreamFailure(failure, value) : failure
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

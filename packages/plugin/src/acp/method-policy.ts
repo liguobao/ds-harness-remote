@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { RpcError } from '../safe-error.js'
 
 const id = z.string().min(1).max(256)
+export const ACP_CLIENT_REQUEST_ID_META_KEY = 'openandroidintelligence/clientRequestId'
 const cwd = z.string().min(1).max(4096)
 const mode = z.enum(['agent', 'plan', 'ask'])
 const RESERVED_ACP_BACKENDS = new Set([
@@ -121,6 +122,7 @@ const schemas = {
   'session/prompt': z.object({
     sessionId: id,
     backend: backendId.optional(),
+    _meta: z.object({ [ACP_CLIENT_REQUEST_ID_META_KEY]: id.optional() }).catchall(z.unknown()).optional(),
     prompt: z.array(promptBlock).min(1).max(16).refine(parts => parts.filter(part => part.type === 'image').length <= 4),
   }).strict(),
   'session/cancel': z.object({

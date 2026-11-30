@@ -1,3 +1,4 @@
+import { projectSessionUpstreamFailure, sessionUpstreamFailure } from '../session-upstream-failure.js'
 import { randomUUID } from 'node:crypto'
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { readdir, realpath, stat } from 'node:fs/promises'
@@ -932,6 +933,7 @@ export class CodexRemoteDomain {
       return
     }
     const threadId = extractThreadId(message.params)
+    let outboundParams = message.params
     if (threadId !== undefined && (message.method === 'thread/goal/updated' || message.method === 'thread/goal/cleared')) {
       const active = message.method !== 'thread/goal/cleared'
         && (!isRecord(message.params) || goalRetainsThread(message.params.goal, threadId))
@@ -964,14 +966,9 @@ export class CodexRemoteDomain {
       if (turnStatus === 'interrupted' || turnStatus === 'cancelled') {
         this.attention?.onSessionCancelled('codex', `codex:${threadId}`)
       } else {
-        const failed = turnStatus === 'failed'
-        const errorMessage = failed && isRecord(turn?.error) && typeof turn.error.message === 'string'
-          ? turn.error.message
-          : undefined
         this.attention?.onSessionCompleted({
           ...this.attentionSessionInfo(threadId),
-          failed,
-          ...(errorMessage === undefined ? {} : { summary: errorMessage }),
+          failed: turnStatus === 'failed',
         })
       }
     }
@@ -981,15 +978,17 @@ export class CodexRemoteDomain {
       // Thread status and omit turn/completed. Release the Host-side writer
       // lease as soon as the authoritative status is no longer active, or a
       // later Prompt can be rejected as owned by a dead connection.
-      const wasActive = this.turnOwners.has(threadId) || this.threadLifecycle.isActive(threadId)
+      const owner = this.turnOwners.get(threadId)
+      const wasActive = owner !== undefined || this.threadLifecycle.isActive(threadId)
       this.turnOwners.delete(threadId)
       this.clearTurnWatchdog(threadId)
       this.declineApprovalsForThreadSync(threadId)
       this.threadLifecycle.active(threadId, false)
-      if (wasActive) {
-        const statusType = isRecord(message.params) && isRecord(message.params.status) && typeof message.params.status.type === 'string'
-          ? message.params.status.type
-          : undefined
+      if (wasActive && isRecord(message.params) && isRecord(message.params.status)) {
+        const statusType = message.params.status.type
+        if (statusType === 'systemError' && owner?.turnId !== undefined && extractTurnId(message.params) === undefined) {
+          outboundParams = { ...message.params, turnId: owner.turnId }
+        }
         if (statusType === 'systemError' || statusType === 'failed') {
           this.attention?.onSessionCompleted({ ...this.attentionSessionInfo(threadId), failed: true })
         }
@@ -1030,7 +1029,7 @@ export class CodexRemoteDomain {
     if (this.turnOwners.has(threadId)) this.armTurnWatchdog(threadId)
     await this.publishToThread(threadId, {
       method: message.method,
-      params: message.params,
+      params: outboundParams,
     }, receivedAt)
   }
 
@@ -1125,9 +1124,10 @@ export class CodexRemoteDomain {
 
   private async publishToThread(
     threadId: string,
-    frame: { method: string; params: unknown },
+    inbound: { method: string; params: unknown },
     receivedAt = Date.now(),
   ): Promise<void> {
+    const frame = projectCodexFailureFrame(threadId, inbound)
     const subscribers = [...this.peers.values()].filter(peer => peer.hasThreadSubscription(threadId))
     if (subscribers.length === 0) {
       this.bufferFrame(threadId, frame, receivedAt)
@@ -2409,6 +2409,26 @@ function extractThreadId(params: unknown): string | undefined {
   return undefined
 }
 
+function projectCodexFailureFrame(threadId: string, frame: { method: string; params: unknown }): typeof frame {
+  const { method, params } = frame
+  if (!isRecord(params)) return frame
+  if (method === 'error') {
+    return { method, params: {
+      ...projectSessionUpstreamFailure(params),
+      threadId,
+      turnId: extractTurnId(params),
+      willRetry: typeof params.willRetry === 'boolean' ? params.willRetry : undefined,
+      error: projectSessionUpstreamFailure(params.error) ?? {},
+    } }
+  }
+  if (method === 'turn/completed' && isRecord(params.turn) && params.turn.error != null) {
+    return { method, params: { ...params, turn: {
+      ...params.turn, error: projectSessionUpstreamFailure(params.turn.error) ?? null,
+    } } }
+  }
+  return frame
+}
+
 function goalRetainsThread(goal: unknown, threadId: string): boolean {
   if (!isRecord(goal) || goal.threadId !== threadId || typeof goal.status !== 'string') return true
   return !['complete', 'paused', 'blocked', 'usageLimited', 'budgetLimited'].includes(goal.status)
@@ -2510,7 +2530,8 @@ function mapAppServerError(error: unknown): Error {
     if (error.code === 'CODEX_UPSTREAM_ERROR' && isActiveWriterMessage(error.message)) {
       return new RpcError('CODEX_THREAD_BUSY', 'The selected CodeX thread is already active in another CodeX client.')
     }
-    return new RpcError(error.code, error.message, undefined, error.code === 'CODEX_REQUEST_TIMEOUT')
+    const diagnostic = sessionUpstreamFailure(error)
+    return new RpcError(error.code, error.message, diagnostic === undefined ? undefined : { upstream: diagnostic }, error.code === 'CODEX_REQUEST_TIMEOUT')
   }
   return new RpcError('CODEX_UPSTREAM_ERROR', 'Codex App Server could not complete the request.')
 }

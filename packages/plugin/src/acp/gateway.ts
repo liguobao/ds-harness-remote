@@ -1,3 +1,4 @@
+import { sessionUpstreamFailure } from '../session-upstream-failure.js'
 import { createEvent, encodeMessage, MAX_SECURE_MESSAGE_BYTES, type AcpAuthDiagnostic } from '@dsh-remote/protocol'
 import { IsolatedAcpClient } from './adapters/isolated-process.js'
 import { WorkspaceBridge, WorkspaceBridgeState, type RemoteTerminalSpawner } from '../workspace-bridge.js'
@@ -37,6 +38,7 @@ import {
 import { OpencodeAcpClient, OpencodeAcpError } from './adapters/opencode-process.js'
 import { sliceAcpHistoryEvents } from './history-pagination.js'
 import {
+  ACP_CLIENT_REQUEST_ID_META_KEY,
   ACP_METHOD_ALLOWLIST,
   isSessionMutation,
   isValidAcpBackendId,
@@ -60,6 +62,9 @@ const BACKEND_STABLE_MS = 30_000
 
 const DEFAULT_RESTART_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000] as const
 const STRICT_CATALOG_BACKENDS: ReadonlySet<string> = new Set(['pi', 'claude', 'opencode', 'hermes', 'kimi'])
+const LOGGABLE_PROMPT_STOP_REASONS: ReadonlySet<string> = new Set([
+  'end_turn', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled', 'error',
+])
 const ACP_DIRECTORY_ENTRY_LIMIT = 500
 const MAX_BUFFERED_ACP_FRAMES = 200
 const ACP_FRAME_BUFFER_TTL_MS = 5 * 60_000
@@ -96,6 +101,8 @@ interface BufferedAcpFrame {
 interface PromptTask {
   backend: string
   client: CursorAcpLike
+  turnId: string
+  origin?: { peer: AcpPeerBridge; clientRequestId: string }
 }
 
 interface AcpDirectoryEntry {
@@ -371,7 +378,16 @@ export class AcpRemoteGateway {
       assertCurrent()
       return result
     } catch (error) {
-      throw mapAcpError(error)
+      const diagnostic = sessionId === undefined ? undefined : sessionUpstreamFailure(error)
+      if (diagnostic !== undefined && sessionId !== undefined) {
+        assertCurrent()
+        this.assertNoOtherSessionOwner(connectionId, sessionId)
+        const boundBackend = this.sessionBackends.get(sessionId)
+        if (boundBackend !== undefined && boundBackend !== backend) {
+          throw new RpcError('ACP_SESSION_COLLISION', 'The ACP session backend changed while handling the request.')
+        }
+      }
+      throw mapAcpError(error, diagnostic)
     }
     finally {
       if (reserve) {
@@ -869,19 +885,13 @@ export class AcpRemoteGateway {
         await this.listCatalogSessions(targetBackend).catch(() => undefined)
       }
       assertCurrent()
-      const existingOwner = this.sessionOwners.get(sessionId!)
-      if (existingOwner !== undefined && existingOwner !== connectionId) {
-        throw new RpcError('CURSOR_SESSION_OWNED', 'Another Remote connection owns this session.')
-      }
+      this.assertNoOtherSessionOwner(connectionId, sessionId!)
       const acp = this.requireAcp(targetBackend)
       const result = await acp.call(call.method, { ...call.params, ...(sessionId && this.sessionCwds.get(sessionId) ? { cwd: this.sessionCwds.get(sessionId)!.cwd, mcpServers: [] } : {}) })
       assertCurrent()
       const loadedId = readSessionId(result) ?? sessionId
       if (loadedId !== undefined) {
-        const currentOwner = this.sessionOwners.get(loadedId)
-        if (currentOwner !== undefined && currentOwner !== connectionId) {
-          throw new RpcError('CURSOR_SESSION_OWNED', 'Another Remote connection owns this session.')
-        }
+        this.assertNoOtherSessionOwner(connectionId, loadedId)
         const currentBackend = this.sessionBackends.get(loadedId)
         if (loadedId !== sessionId || (currentBackend !== undefined && currentBackend !== targetBackend)) {
           throw new RpcError('ACP_SESSION_COLLISION', 'The ACP backend returned a different session identifier.')
@@ -890,10 +900,7 @@ export class AcpRemoteGateway {
         if (!this.sessionPermissions.has(loadedId)) {
           persistedPreset = await this.workspaceStore.getSessionPermission(loadedId)
           assertCurrent()
-          const postOwner = this.sessionOwners.get(loadedId)
-          if (postOwner !== undefined && postOwner !== connectionId) {
-            throw new RpcError('CURSOR_SESSION_OWNED', 'Another Remote connection owns this session.')
-          }
+          this.assertNoOtherSessionOwner(connectionId, loadedId)
           const postBackend = this.sessionBackends.get(loadedId)
           if (postBackend !== undefined && postBackend !== targetBackend) {
             throw new RpcError('ACP_SESSION_COLLISION', 'The ACP backend returned a different session identifier.')
@@ -1026,7 +1033,15 @@ export class AcpRemoteGateway {
       if (this.promptsInProgress.has(sessionId)) throw new RpcError('PROMPT_IN_PROGRESS', 'An ACP reply is already in progress.')
       this.invalidateSessionHistory(sessionId)
       const backend = this.sessionBackends.get(sessionId) ?? this.defaultBackend()
-      const task: PromptTask = { backend, client: this.requireAcp(backend) }
+      const ownerPeer = this.peers.get(connectionId)
+      const { _meta, ...promptParams } = call.params
+      const { [ACP_CLIENT_REQUEST_ID_META_KEY]: clientRequestId, ...agentMeta } = isRecord(_meta) ? _meta : {}
+      const task: PromptTask = {
+        backend,
+        client: this.requireAcp(backend),
+        turnId: randomUUID(),
+        origin: ownerPeer !== undefined && typeof clientRequestId === 'string' ? { peer: ownerPeer, clientRequestId } : undefined,
+      }
       this.promptsInProgress.set(sessionId, task)
       this.cancelledSessions.delete(sessionId)
       const preparationBackend = this.sessionBackends.get(sessionId)
@@ -1051,7 +1066,6 @@ export class AcpRemoteGateway {
           }
         }
       }
-      const ownerPeer = this.peers.get(connectionId)
       if (ownerPeer !== undefined && !ownerPeer.hasStreamFor(sessionId)) {
         this.logger?.warn('Cursor prompt started without an open ACP stream', {
           sessionId: shortSessionId(sessionId),
@@ -1059,8 +1073,9 @@ export class AcpRemoteGateway {
       }
       this.turnCatchUp.set(sessionId, [])
       this.attention?.onSessionRunning(this.attentionSessionInfo(backend, sessionId))
-      void this.runPromptInBackground(sessionId, call.params, task)
-      return { accepted: true, stopReason: 'in_progress' }
+      if (Object.keys(agentMeta).length > 0) promptParams._meta = agentMeta
+      void this.runPromptInBackground(sessionId, promptParams, task)
+      return { accepted: true, stopReason: 'in_progress', generationId: task.turnId }
     }
 
     if (call.method === 'session/cancel' && sessionId !== undefined) {
@@ -1116,14 +1131,14 @@ export class AcpRemoteGateway {
       const catchUp = takeTurnCatchUp(this.turnCatchUp, sessionId)
       this.logger.info('ACP prompt finished', {
         sessionId: shortSessionId(sessionId),
-        stopReason,
+        stopReason: LOGGABLE_PROMPT_STOP_REASONS.has(stopReason) ? stopReason : 'unknown',
         catchUp: catchUp.length,
       })
-      await this.publishToSession(sessionId, this.buildTerminalPromptFrame(sessionId, {
+      await this.publishPromptTerminal(sessionId, task, {
         sessionUpdate: 'prompt_completed',
         stopReason,
         ...(usage ? { usage } : {}),
-      }, catchUp))
+      }, catchUp)
       if (stopReason === 'cancelled' || this.cancelledSessions.has(sessionId)) {
         this.attention?.onSessionCancelled('acp', `${task.backend}:${sessionId}`, task.backend)
       } else {
@@ -1138,10 +1153,12 @@ export class AcpRemoteGateway {
       await this.inboundChain.catch(() => undefined)
       if (!accepted()) return
       const catchUp = takeTurnCatchUp(this.turnCatchUp, sessionId)
-      await this.publishToSession(sessionId, this.buildTerminalPromptFrame(sessionId, {
+      const diagnostic = sessionUpstreamFailure(error)
+      await this.publishPromptTerminal(sessionId, task, {
         sessionUpdate: 'prompt_failed',
         code: errorCode(error),
-      }, catchUp)).catch(() => undefined)
+        ...(diagnostic === undefined ? {} : { error: diagnostic }),
+      }, catchUp).catch(() => undefined)
       this.attention?.onSessionCompleted({
         ...this.attentionSessionInfo(task.backend, sessionId),
         failed: true,
@@ -1464,12 +1481,13 @@ export class AcpRemoteGateway {
    * stream open / prompt can resume and buffered frames can replay.
    */
   private claimSession(connectionId: string, sessionId: string): void {
+    this.assertNoOtherSessionOwner(connectionId, sessionId)
+    this.sessionOwners.set(sessionId, connectionId)
+  }
+
+  private assertNoOtherSessionOwner(connectionId: string, sessionId: string): void {
     const owner = this.sessionOwners.get(sessionId)
-    if (owner === undefined) {
-      this.sessionOwners.set(sessionId, connectionId)
-      return
-    }
-    if (owner !== connectionId) {
+    if (owner !== undefined && owner !== connectionId) {
       throw new RpcError('CURSOR_SESSION_OWNED', 'Another Remote connection owns this session.')
     }
   }
@@ -1874,7 +1892,11 @@ export class AcpRemoteGateway {
     }
   }
 
-  private async publishToSession(sessionId: string, frame: { method: string; params: unknown }): Promise<void> {
+  private async publishToSession(
+    sessionId: string,
+    frame: { method: string; params: unknown },
+    originFrame?: { peer: AcpPeerBridge; build: () => typeof frame },
+  ): Promise<void> {
     const oversized = isOversizedAcpFrame(sessionId, frame)
     if (!oversized) this.recordTurnCatchUp(sessionId, frame)
     const ownerId = this.sessionOwners.get(sessionId)
@@ -1894,7 +1916,7 @@ export class AcpRemoteGateway {
       return
     }
     try {
-      await owner.publishInbound(sessionId, frame)
+      await owner.publishInbound(sessionId, originFrame?.peer === owner ? originFrame.build() : frame)
     } catch (error) {
       if (oversized || isResponseTooLarge(error)) {
         const list = this.turnCatchUp.get(sessionId)
@@ -1907,6 +1929,22 @@ export class AcpRemoteGateway {
       }
       this.bufferFrame(sessionId, frame)
     }
+  }
+
+  private publishPromptTerminal(
+    sessionId: string,
+    task: PromptTask,
+    update: Record<string, unknown>,
+    catchUp: Array<{ method: string; params: unknown }>,
+  ): Promise<void> {
+    const terminal = { ...update, turnId: task.turnId }
+    const frame = this.buildTerminalPromptFrame(sessionId, terminal, catchUp)
+    const { origin } = task
+    // 只为原发起连接构造关联号，缓存和重放始终使用会话共享帧。
+    return this.publishToSession(sessionId, frame, origin && {
+      peer: origin.peer,
+      build: () => this.buildTerminalPromptFrame(sessionId, { ...terminal, clientRequestId: origin.clientRequestId }, catchUp),
+    })
   }
 
   private buildTerminalPromptFrame(
@@ -2672,12 +2710,12 @@ function safeAcpRpcMessage(error: CursorAcpError | OpencodeAcpError): string {
  * gateway boundary so RpcRouter preserves specific error codes without ever
  * leaking raw upstream guidance, host paths, or causes onto the wire.
  */
-function mapAcpError(error: unknown): unknown {
+function mapAcpError(error: unknown, diagnostic: ReturnType<typeof sessionUpstreamFailure>): unknown {
   if (error instanceof RpcError) return error
   if (!(error instanceof OpencodeAcpError || error instanceof CursorAcpError)) return error
   const code = /^[A-Z0-9_]{1,64}$/.test(error.code) ? error.code : 'INTERNAL_ERROR'
   if (code === 'INTERNAL_ERROR') return new RpcError('INTERNAL_ERROR', 'The Host could not complete the request.')
-  return new RpcError(code, safeAcpRpcMessage(error))
+  return new RpcError(code, safeAcpRpcMessage(error), diagnostic === undefined ? undefined : { upstream: diagnostic })
 }
 
 function errorCode(error: unknown): string {

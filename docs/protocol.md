@@ -1526,7 +1526,7 @@ Android Client 可在相同 capability 探测后直接消费该 `codex.app.*` ca
 - `codex.app.stream.open`、`codex.app.stream.close`；
 - `codex.app.transfer.open|chunk|commit|read|close`。
 
-Codex 会话请求的 `rpc.error` 可在 `details.upstream` 附带经清理的上游诊断。外层 `code` 仍供程序分类。诊断中的凭据、内部路径、堆栈和隐藏提示内容在 Host 出站前移除。
+Codex 会话请求的 `rpc.error` 可在 `details.upstream` 附带经清理的上游诊断。 Codex 历史中的失败 `turn/end` 可携带 `nativeTurnId`，用于关联该轮已展示的实时诊断。外层 `code` 仍供程序分类。诊断中的凭据、内部路径、堆栈和隐藏提示内容在 Host 出站前移除。
 
 `codex.app.call` envelope 为 `{ "method": string, "params": unknown }`，但它不是通用 JSON-RPC
 代理。Host 编译期 allowlist 仅包含 `account/read`、`model/list`、`project/list`、`project/create`、`project/update`、`project/move`、`project/delete`、`thread/list`、
