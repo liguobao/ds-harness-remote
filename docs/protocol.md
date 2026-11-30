@@ -1501,6 +1501,8 @@ Cursor adapter 实现细节见 [ACP Remote](acp-remote.md)。
 
 `prompt_failed` 保留 Host 分类 `code`，可在 `update.error` 附带经清理的上游诊断。旧 Host 可能只提供分类码。诊断属于已授权会话，日志仅记录分类码。
 
+Host 接受 `session/prompt` 时可回传 `generationId`，并在 `prompt_completed`、`prompt_failed` 的 `update.turnId` 携带同一轮次身份。Client 可在标准 `_meta` 槽提供 `openandroidintelligence/clientRequestId`，Host 消费此字段并仅在原发起连接的终态 `update.clientRequestId` 回显，转给 ACP Agent 的其余元数据保持原有结构。
+
 ### Codex App Server domain
 
 Codex 是现有 Remote Plugin 内部的可选独立业务领域，不是第二个 Plugin。Host 本机配置
@@ -1526,7 +1528,7 @@ Android Client 可在相同 capability 探测后直接消费该 `codex.app.*` ca
 - `codex.app.stream.open`、`codex.app.stream.close`；
 - `codex.app.transfer.open|chunk|commit|read|close`。
 
-Codex 会话请求的 `rpc.error` 可在 `details.upstream` 附带经清理的上游诊断。 Codex 历史中的失败 `turn/end` 可携带 `nativeTurnId`，用于关联该轮已展示的实时诊断。外层 `code` 仍供程序分类。诊断中的凭据、内部路径、堆栈和隐藏提示内容在 Host 出站前移除。
+Codex 会话请求的 `rpc.error` 可在 `details.upstream` 附带经清理的上游诊断。Codex 历史中的失败 `turn/end` 可携带 `nativeTurnId`，用于关联该轮已展示的实时诊断。外层 `code` 仍供程序分类。诊断中的凭据、内部路径、堆栈和隐藏提示内容在 Host 出站前移除。
 
 `codex.app.call` envelope 为 `{ "method": string, "params": unknown }`，但它不是通用 JSON-RPC
 代理。Host 编译期 allowlist 仅包含 `account/read`、`model/list`、`project/list`、`project/create`、`project/update`、`project/move`、`project/delete`、`thread/list`、

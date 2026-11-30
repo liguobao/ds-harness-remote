@@ -9525,10 +9525,10 @@ function candidateToIce(x) {
     x.ufrag
   );
 }
-function createRTCIceCandidate(init, fields) {
+function createRTCIceCandidate(init, fields2) {
   return new RTCIceCandidate({
     ...init,
-    [parsedFields]: fields
+    [parsedFields]: fields2
   });
 }
 function ipAddressFromSdp(sdp) {
@@ -25951,8 +25951,8 @@ var init_lib = __esm({
       constructor(init = {}) {
         const { sdpMid, sdpMLineIndex, usernameFragment } = init;
         const candidate = init.candidate ?? "";
-        const fields = init[parsedFields] ?? candidateFieldsFromValues(parseCandidateAttribute(candidate));
-        Object.assign(this, fields, {
+        const fields2 = init[parsedFields] ?? candidateFieldsFromValues(parseCandidateAttribute(candidate));
+        Object.assign(this, fields2, {
           candidate,
           sdpMid,
           sdpMLineIndex,
@@ -67340,7 +67340,7 @@ function bitLen(n) {
   return len;
 }
 var bitMask = (n) => (_1n << BigInt(n)) - _1n;
-function _validateObject(object6, fields, optFields = {}) {
+function _validateObject(object6, fields2, optFields = {}) {
   if (!object6 || typeof object6 !== "object")
     throw new Error("expected valid options object");
   function checkField(fieldName, expectedType, isOpt) {
@@ -67351,7 +67351,7 @@ function _validateObject(object6, fields, optFields = {}) {
     if (current !== expectedType || val === null)
       throw new Error(`param "${fieldName}" is invalid: expected ${expectedType}, got ${current}`);
   }
-  Object.entries(fields).forEach(([k, v]) => checkField(k, v, false));
+  Object.entries(fields2).forEach(([k, v]) => checkField(k, v, false));
   Object.entries(optFields).forEach(([k, v]) => checkField(k, v, true));
 }
 var notImplemented = () => {
@@ -70246,9 +70246,9 @@ var bitMask2 = (n) => {
   asafenumber(n, "n");
   return (_1n7 << BigInt(n)) - _1n7;
 };
-function validateObject2(object6, fields = {}, optFields = {}, title = "object") {
+function validateObject2(object6, fields2 = {}, optFields = {}, title = "object") {
   aobject2(object6, title);
-  aobject2(fields, "fields");
+  aobject2(fields2, "fields");
   aobject2(optFields, "optFields");
   function checkField(fieldName, expectedType, isOpt) {
     const label = title === "object" ? `param "${String(fieldName)}"` : `"${title}.${String(fieldName)}"`;
@@ -70263,7 +70263,7 @@ function validateObject2(object6, fields = {}, optFields = {}, title = "object")
       throw new TypeError(`${label} is invalid: expected ${expectedType}, got ${current}`);
   }
   const iter = (f, isOpt) => Object.entries(f).forEach(([k, v]) => checkField(k, v, isOpt));
-  iter(fields, false);
+  iter(fields2, false);
   iter(optFields, true);
 }
 
@@ -76026,8 +76026,8 @@ function isErrorEnvelope(value) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const error62 = value.error;
   if (typeof error62 !== "object" || error62 === null || Array.isArray(error62)) return false;
-  const fields = error62;
-  return typeof fields.code === "string" && fields.code.length > 0 && typeof fields.message === "string" && typeof fields.retryable === "boolean";
+  const fields2 = error62;
+  return typeof fields2.code === "string" && fields2.code.length > 0 && typeof fields2.message === "string" && typeof fields2.retryable === "boolean";
 }
 async function parseBody(response) {
   const text = await response.text();
@@ -79748,10 +79748,6 @@ var AdaptiveTransport = class extends BaseTransport {
     return this.dataMode === "relay" && this.isUpgradedLegActive?.() !== true;
   }
   controlLost(error62, diagnostic) {
-    if (diagnostic.closeCode === 1013 && diagnostic.closeReason === "rediscover gateway") {
-      this.failConnection(error62, { ...diagnostic, rediscoverGateway: true });
-      return;
-    }
     const dataPlaneAlive = this.dataMode === "webrtc" ? this.rtc?.getStats().connected === true : this.dataReady && this.dataSocket?.readyState === WebSocket.OPEN || this.isUpgradedLegActive?.() === true;
     if (error62.retryable === false || !this.lease?.canDetach() || !dataPlaneAlive) {
       this.failConnection(error62, diagnostic);
@@ -84113,18 +84109,18 @@ function websocketUrl(baseUrl) {
   url2.pathname = `${url2.pathname.replace(/\/$/, "")}/ws/v1/connect`;
   return url2.toString();
 }
-function webrtcDiagnosticsLogFields(diagnostics) {
-  if (diagnostics === void 0) return {};
+function webrtcDiagnosticsLogFields(diagnostics2) {
+  if (diagnostics2 === void 0) return {};
   return {
-    rtcConnectionState: diagnostics.connectionState,
-    rtcIceConnectionState: diagnostics.iceConnectionState,
-    rtcIceGatheringState: diagnostics.iceGatheringState,
-    rtcLocalCandidates: diagnostics.localCandidates,
-    rtcRemoteCandidates: diagnostics.remoteCandidates,
-    rtcCandidatePairs: diagnostics.candidatePairs,
-    rtcFilteredLocalCandidates: diagnostics.filteredLocalCandidates,
-    rtcFilteredCandidatePairs: diagnostics.filteredCandidatePairs,
-    ...diagnostics.selectedPath === void 0 ? {} : { rtcSelectedPath: diagnostics.selectedPath }
+    rtcConnectionState: diagnostics2.connectionState,
+    rtcIceConnectionState: diagnostics2.iceConnectionState,
+    rtcIceGatheringState: diagnostics2.iceGatheringState,
+    rtcLocalCandidates: diagnostics2.localCandidates,
+    rtcRemoteCandidates: diagnostics2.remoteCandidates,
+    rtcCandidatePairs: diagnostics2.candidatePairs,
+    rtcFilteredLocalCandidates: diagnostics2.filteredLocalCandidates,
+    rtcFilteredCandidatePairs: diagnostics2.filteredCandidatePairs,
+    ...diagnostics2.selectedPath === void 0 ? {} : { rtcSelectedPath: diagnostics2.selectedPath }
   };
 }
 function record3(value) {
@@ -84717,17 +84713,17 @@ var ClientConnection = class {
           ...rtcFactory === void 0 || attempt === "relay" ? {} : { rtcFactory },
           fetchIceServers: async (connectionId) => iceServersForAttempt(attempt, await this.context.server.turnCredentials(connectionId)),
           ...hooks,
-          onWebRtcFallback: (error62, diagnostics) => {
+          onWebRtcFallback: (error62, diagnostics2) => {
             this.context.logger.warn(attempt === "direct" ? "remote Harness direct WebRTC failed; trying TURN" : "remote Harness TURN WebRTC failed; using relay", {
               targetDeviceId: shortId(target3.deviceId),
               attempt,
               reason: diagnosticReason(error62)
             });
-            if (diagnostics !== void 0) {
+            if (diagnostics2 !== void 0) {
               this.context.logger.debug("remote Harness WebRTC fallback diagnostics", {
                 targetDeviceId: shortId(target3.deviceId),
                 attempt,
-                ...webrtcDiagnosticsLogFields(diagnostics)
+                ...webrtcDiagnosticsLogFields(diagnostics2)
               });
             }
           }
@@ -84908,6 +84904,7 @@ function canReconnect(error62) {
 
 // packages/plugin/src/acp/method-policy.ts
 var id2 = external_exports.string().min(1).max(256);
+var ACP_CLIENT_REQUEST_ID_META_KEY = "openandroidintelligence/clientRequestId";
 var cwd = external_exports.string().min(1).max(4096);
 var mode = external_exports.enum(["agent", "plan", "ask"]);
 var RESERVED_ACP_BACKENDS = /* @__PURE__ */ new Set([
@@ -85025,6 +85022,7 @@ var schemas = {
   "session/prompt": external_exports.object({
     sessionId: id2,
     backend: backendId.optional(),
+    _meta: external_exports.object({ [ACP_CLIENT_REQUEST_ID_META_KEY]: id2.optional() }).catchall(external_exports.unknown()).optional(),
     prompt: external_exports.array(promptBlock).min(1).max(16).refine((parts) => parts.filter((part) => part.type === "image").length <= 4)
   }).strict(),
   "session/cancel": external_exports.object({
@@ -87085,6 +87083,77 @@ var CodexEventCarrier = class {
   }
 };
 
+// packages/plugin/src/session-upstream-failure.ts
+var fields = ["code", "message", "detail", "details", "data", "reason", "rawText", "raw", "errorText", "additionalDetails", "codexErrorInfo", "codex_error_info"];
+var nestedFields = [
+  ...fields,
+  "status",
+  "httpStatusCode",
+  "retryable",
+  "retryAfter",
+  "reasons",
+  "promptTokens",
+  "provider",
+  "name"
+];
+var diagnostics = /* @__PURE__ */ new WeakMap();
+function retainSessionUpstreamFailure(error62, value) {
+  const diagnostic = projectSessionUpstreamFailure(value);
+  if (diagnostic !== void 0) diagnostics.set(error62, diagnostic);
+  return error62;
+}
+function sessionUpstreamFailure(error62) {
+  return error62 instanceof Error ? diagnostics.get(error62) : void 0;
+}
+function projectSessionUpstreamFailure(value) {
+  if (typeof value === "string") value = { rawText: value };
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return void 0;
+  const source = value;
+  const budget = { remaining: MAX_SECURE_MESSAGE_BYTES / 4 };
+  const result = {};
+  for (const key of fields) {
+    if (!Object.hasOwn(source, key)) continue;
+    const field = source[key];
+    if (key === "code" && typeof field !== "string" && typeof field !== "number") continue;
+    const detail = diagnosticValue(field, budget, 0);
+    if (detail !== void 0) result[key] = detail;
+  }
+  return Object.keys(result).length === 0 ? void 0 : result;
+}
+function diagnosticValue(value, budget, depth) {
+  if (depth > 24 || (budget.remaining -= 16) < 0) return void 0;
+  if (typeof value === "string") {
+    if (value.length > budget.remaining) return void 0;
+    const text = redactDiagnosticText(value);
+    budget.remaining -= Buffer.byteLength(JSON.stringify(text));
+    return budget.remaining >= 0 && text.trim() !== "" ? text : void 0;
+  }
+  if (value === null || typeof value === "boolean" || typeof value === "number") return value;
+  if (Array.isArray(value)) {
+    const items = [];
+    for (const entry of value) {
+      if (budget.remaining < 0) break;
+      const safe = diagnosticValue(entry, budget, depth + 1);
+      if (safe !== void 0) items.push(safe);
+    }
+    return items.length > 0 ? items : void 0;
+  }
+  if (typeof value !== "object") return void 0;
+  const source = value;
+  const result = {};
+  for (const key of nestedFields) {
+    if (budget.remaining < 0) break;
+    if (!Object.hasOwn(source, key)) continue;
+    budget.remaining -= Buffer.byteLength(JSON.stringify(key));
+    const safe = diagnosticValue(source[key], budget, depth + 1);
+    if (safe !== void 0) result[key] = safe;
+  }
+  return Object.keys(result).length > 0 ? result : void 0;
+}
+function redactDiagnosticText(text) {
+  return text.replace(/<(system|developer|hidden)[_ -]?(prompt|instructions)?\b[^>]*>[\s\S]*?<\/\1[_ -]?(?:prompt|instructions)?\s*>/gi, "<redacted>").split("\n").filter((line) => !/^\s*(?:at\s+\S|File "[^"\n]+", line |Traceback \(|(?:original\s+(?:request|prompt)|system[ _-]?prompt|developer[ _-]?instructions|request body)\s*[:=])/i.test(line)).map((line) => line.replace(/\b(authorization|cookie|set-cookie|api[-_ ]?key|access[-_ ]?token|refresh[-_ ]?token|password|secret)\s*[:=]\s*(?:Bearer\s+)?(?:"[^"\n]*"|'[^'\n]*'|[^\s,;]+)/gi, "$1: <redacted>").replace(/\bBearer\s+[\w.+/=-]+/gi, "Bearer <redacted>").replace(/\b(?:sk-[\w-]+|gh[pousr]_[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+)\b/g, "<redacted>").replace(/(https?:\/\/)(?:[^/\s@]+@)/gi, "$1<redacted>@").replace(/(^|[\s("'=])(?:[A-Z]:[\\/]|\/)[^\s"'<>),;]+/gi, "$1<host-path>")).join("\n");
+}
+
 // packages/plugin/src/codex/turn-end-reason.ts
 function turnEndReason(turn) {
   if (turn.status === "failed" || turn.error !== void 0 && turn.error !== null) {
@@ -87096,22 +87165,11 @@ function turnEndReason(turn) {
   return { kind: "completed" };
 }
 function projectTurnError(error62) {
-  if (typeof error62 === "string") {
-    const message2 = error62.trim();
-    return {
-      message: message2 === "" ? "CodeX turn failed." : message2,
-      code: "codex-turn-failed"
-    };
-  }
-  const value = record2(error62);
-  const message = string4(value.message)?.trim();
+  const value = projectSessionUpstreamFailure(error62) ?? {};
+  const message = string4(value.message)?.trim() || string4(value.rawText)?.trim();
   const codexInfo = string4(value.codex_error_info)?.trim();
-  const code = (codexInfo && codexInfo !== "" ? codexInfo : void 0) ?? string4(value.code)?.trim() ?? "codex-turn-failed";
-  return {
-    message: message && message !== "" ? message : "CodeX turn failed.",
-    code: code === "" ? "codex-turn-failed" : code,
-    ...codexInfo && codexInfo !== "" ? { codex_error_info: codexInfo } : {}
-  };
+  const code = codexInfo || string4(value.code)?.trim() || "codex-turn-failed";
+  return { ...value, message: message || "CodeX turn failed.", code };
 }
 
 // packages/plugin/src/codex/virtual-history.ts
@@ -87188,9 +87246,11 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
     }
     if (turnActive) continue;
     append("step/end", { turn: turnNumber, step: 1 }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time3);
+    const reason = turnEndReason(turn);
     append("turn/end", {
       turn: turnNumber,
-      reason: turnEndReason(turn)
+      ...reason.kind === "error" && typeof turn.id === "string" ? { nativeTurnId: turn.id } : {},
+      reason
     }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time3);
   }
   const projected = projectCodexThread(thread);
@@ -90982,8 +91042,8 @@ var TerminalCarrierCompat = class {
     })();
   }
   async call(endpoint, payload, signal) {
-    const fields = endpoint === "terminal/write" ? { data: external_exports.string().max(64 * 1024) } : dimensions;
-    const args = attachmentArgs.extend(fields).parse(external_exports.object({ args: external_exports.unknown() }).strict().parse(payload).args);
+    const fields2 = endpoint === "terminal/write" ? { data: external_exports.string().max(64 * 1024) } : dimensions;
+    const args = attachmentArgs.extend(fields2).parse(external_exports.object({ args: external_exports.unknown() }).strict().parse(payload).args);
     const entry = this.attachments.get(`${args.agentId}/${args.id}`);
     if (!entry || entry.args.attachmentId !== args.attachmentId || !entry.writable) throw new RpcError("PERMISSION_DENIED", "This terminal input attachment is not writable.");
     if (entry.pending.size >= 32) throw new RpcError("RATE_LIMITED", "Too many unacknowledged terminal inputs.");
@@ -97096,10 +97156,11 @@ function safeUpstreamError(value, method) {
   if (message.includes("no rollout found")) {
     return new CodexAppServerError("CODEX_UPSTREAM_ERROR", "Codex thread state is not persisted yet.");
   }
-  return new CodexAppServerError(
+  const failure4 = new CodexAppServerError(
     "CODEX_UPSTREAM_ERROR",
     message.includes("not initialized") ? "Codex App Server is not initialized." : "Codex App Server rejected the request."
   );
+  return method === "turn/start" || method === "turn/steer" || method === "thread/resume" ? retainSessionUpstreamFailure(failure4, value) : failure4;
 }
 function isRecord12(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -98956,6 +99017,7 @@ var CodexRemoteDomain = class {
       return;
     }
     const threadId = extractThreadId(message.params);
+    let outboundParams = message.params;
     if (threadId !== void 0 && (message.method === "thread/goal/updated" || message.method === "thread/goal/cleared")) {
       const active2 = message.method !== "thread/goal/cleared" && (!isRecord14(message.params) || goalRetainsThread(message.params.goal, threadId));
       this.threadGoals.set(threadId, { active: active2 });
@@ -98987,23 +99049,24 @@ var CodexRemoteDomain = class {
       if (turnStatus === "interrupted" || turnStatus === "cancelled") {
         this.attention?.onSessionCancelled("codex", `codex:${threadId}`);
       } else {
-        const failed = turnStatus === "failed";
-        const errorMessage = failed && isRecord14(turn?.error) && typeof turn.error.message === "string" ? turn.error.message : void 0;
         this.attention?.onSessionCompleted({
           ...this.attentionSessionInfo(threadId),
-          failed,
-          ...errorMessage === void 0 ? {} : { summary: errorMessage }
+          failed: turnStatus === "failed"
         });
       }
     }
     if (message.method === "thread/status/changed" && threadId !== void 0 && isTerminalThreadStatus(message.params)) {
-      const wasActive = this.turnOwners.has(threadId) || this.threadLifecycle.isActive(threadId);
+      const owner = this.turnOwners.get(threadId);
+      const wasActive = owner !== void 0 || this.threadLifecycle.isActive(threadId);
       this.turnOwners.delete(threadId);
       this.clearTurnWatchdog(threadId);
       this.declineApprovalsForThreadSync(threadId);
       this.threadLifecycle.active(threadId, false);
-      if (wasActive) {
-        const statusType = isRecord14(message.params) && isRecord14(message.params.status) && typeof message.params.status.type === "string" ? message.params.status.type : void 0;
+      if (wasActive && isRecord14(message.params) && isRecord14(message.params.status)) {
+        const statusType = message.params.status.type;
+        if (statusType === "systemError" && owner?.turnId !== void 0 && extractTurnId(message.params) === void 0) {
+          outboundParams = { ...message.params, turnId: owner.turnId };
+        }
         if (statusType === "systemError" || statusType === "failed") {
           this.attention?.onSessionCompleted({ ...this.attentionSessionInfo(threadId), failed: true });
         }
@@ -99041,7 +99104,7 @@ var CodexRemoteDomain = class {
     if (this.turnOwners.has(threadId)) this.armTurnWatchdog(threadId);
     await this.publishToThread(threadId, {
       method: message.method,
-      params: message.params
+      params: outboundParams
     }, receivedAt);
   }
   /** Synthesize live pending approvals for a newly attached stream without polluting `recentFrames`. */
@@ -99113,7 +99176,8 @@ var CodexRemoteDomain = class {
       }
     }
   }
-  async publishToThread(threadId, frame, receivedAt = Date.now()) {
+  async publishToThread(threadId, inbound, receivedAt = Date.now()) {
+    const frame = projectCodexFailureFrame(threadId, inbound);
     const subscribers = [...this.peers.values()].filter((peer) => peer.hasThreadSubscription(threadId));
     if (subscribers.length === 0) {
       this.bufferFrame(threadId, frame, receivedAt);
@@ -100198,6 +100262,26 @@ function extractThreadId(params) {
   if (isRecord14(params.turn) && typeof params.turn.threadId === "string") return params.turn.threadId;
   return void 0;
 }
+function projectCodexFailureFrame(threadId, frame) {
+  const { method, params } = frame;
+  if (!isRecord14(params)) return frame;
+  if (method === "error") {
+    return { method, params: {
+      ...projectSessionUpstreamFailure(params),
+      threadId,
+      turnId: extractTurnId(params),
+      willRetry: typeof params.willRetry === "boolean" ? params.willRetry : void 0,
+      error: projectSessionUpstreamFailure(params.error) ?? {}
+    } };
+  }
+  if (method === "turn/completed" && isRecord14(params.turn) && params.turn.error != null) {
+    return { method, params: { ...params, turn: {
+      ...params.turn,
+      error: projectSessionUpstreamFailure(params.turn.error) ?? null
+    } } };
+  }
+  return frame;
+}
 function goalRetainsThread(goal, threadId) {
   if (!isRecord14(goal) || goal.threadId !== threadId || typeof goal.status !== "string") return true;
   return !["complete", "paused", "blocked", "usageLimited", "budgetLimited"].includes(goal.status);
@@ -100273,7 +100357,8 @@ function mapAppServerError(error62) {
     if (error62.code === "CODEX_UPSTREAM_ERROR" && isActiveWriterMessage(error62.message)) {
       return new RpcError("CODEX_THREAD_BUSY", "The selected CodeX thread is already active in another CodeX client.");
     }
-    return new RpcError(error62.code, error62.message, void 0, error62.code === "CODEX_REQUEST_TIMEOUT");
+    const diagnostic = sessionUpstreamFailure(error62);
+    return new RpcError(error62.code, error62.message, diagnostic === void 0 ? void 0 : { upstream: diagnostic }, error62.code === "CODEX_REQUEST_TIMEOUT");
   }
   return new RpcError("CODEX_UPSTREAM_ERROR", "Codex App Server could not complete the request.");
 }
@@ -100671,7 +100756,7 @@ var AcpStdioJsonRpcChannel = class {
         ));
       }, timeoutMs);
       timer2.unref?.();
-      this.pending.set(id7, { resolve: resolve11, reject, timer: timer2 });
+      this.pending.set(id7, { method, resolve: resolve11, reject, timer: timer2 });
     });
     try {
       this.write({ jsonrpc: "2.0", id: id7, method, params });
@@ -100737,11 +100822,12 @@ var AcpStdioJsonRpcChannel = class {
       if ("error" in value && value.error !== void 0) {
         const authDiagnostic = detectUpstreamAuthFailure(this.options.getBackend(), value.error, this.options.getAuthMethods());
         if (authDiagnostic) this.options.onAuthDiagnostic(authDiagnostic);
-        pending.reject(this.options.createError(
+        const failure4 = this.options.createError(
           this.options.errorCode("UPSTREAM_ERROR"),
           authDiagnostic?.guidance ?? safeUpstreamError2(value.error, this.options.getLabel()),
           authDiagnostic ? { authDiagnostic } : void 0
-        ));
+        );
+        pending.reject(pending.method === "session/prompt" || pending.method === "session/load" ? retainSessionUpstreamFailure(failure4, value.error) : failure4);
       } else {
         pending.resolve(value.result);
       }
@@ -106279,6 +106365,14 @@ var DETACHED_ACP_APPROVAL_METHODS = /* @__PURE__ */ new Set([
 var BACKEND_STABLE_MS = 3e4;
 var DEFAULT_RESTART_DELAYS_MS2 = [1e3, 2e3, 4e3, 8e3, 15e3];
 var STRICT_CATALOG_BACKENDS = /* @__PURE__ */ new Set(["pi", "claude", "opencode", "hermes", "kimi"]);
+var LOGGABLE_PROMPT_STOP_REASONS = /* @__PURE__ */ new Set([
+  "end_turn",
+  "max_tokens",
+  "max_turn_requests",
+  "refusal",
+  "cancelled",
+  "error"
+]);
 var ACP_DIRECTORY_ENTRY_LIMIT = 500;
 var MAX_BUFFERED_ACP_FRAMES = 200;
 var ACP_FRAME_BUFFER_TTL_MS = 5 * 6e4;
@@ -106484,7 +106578,16 @@ var AcpRemoteGateway = class {
       assertCurrent();
       return result;
     } catch (error62) {
-      throw mapAcpError(error62);
+      const diagnostic = sessionId === void 0 ? void 0 : sessionUpstreamFailure(error62);
+      if (diagnostic !== void 0 && sessionId !== void 0) {
+        assertCurrent();
+        this.assertNoOtherSessionOwner(connectionId, sessionId);
+        const boundBackend = this.sessionBackends.get(sessionId);
+        if (boundBackend !== void 0 && boundBackend !== backend) {
+          throw new RpcError("ACP_SESSION_COLLISION", "The ACP session backend changed while handling the request.");
+        }
+      }
+      throw mapAcpError(error62, diagnostic);
     } finally {
       if (reserve) {
         const remaining = (this.opencodeOperations.get(sessionId) ?? 1) - 1;
@@ -106925,19 +107028,13 @@ var AcpRemoteGateway = class {
         await this.listCatalogSessions(targetBackend).catch(() => void 0);
       }
       assertCurrent();
-      const existingOwner = this.sessionOwners.get(sessionId);
-      if (existingOwner !== void 0 && existingOwner !== connectionId) {
-        throw new RpcError("CURSOR_SESSION_OWNED", "Another Remote connection owns this session.");
-      }
+      this.assertNoOtherSessionOwner(connectionId, sessionId);
       const acp = this.requireAcp(targetBackend);
       const result = await acp.call(call.method, { ...call.params, ...sessionId && this.sessionCwds.get(sessionId) ? { cwd: this.sessionCwds.get(sessionId).cwd, mcpServers: [] } : {} });
       assertCurrent();
       const loadedId = readSessionId(result) ?? sessionId;
       if (loadedId !== void 0) {
-        const currentOwner = this.sessionOwners.get(loadedId);
-        if (currentOwner !== void 0 && currentOwner !== connectionId) {
-          throw new RpcError("CURSOR_SESSION_OWNED", "Another Remote connection owns this session.");
-        }
+        this.assertNoOtherSessionOwner(connectionId, loadedId);
         const currentBackend = this.sessionBackends.get(loadedId);
         if (loadedId !== sessionId || currentBackend !== void 0 && currentBackend !== targetBackend) {
           throw new RpcError("ACP_SESSION_COLLISION", "The ACP backend returned a different session identifier.");
@@ -106946,10 +107043,7 @@ var AcpRemoteGateway = class {
         if (!this.sessionPermissions.has(loadedId)) {
           persistedPreset = await this.workspaceStore.getSessionPermission(loadedId);
           assertCurrent();
-          const postOwner = this.sessionOwners.get(loadedId);
-          if (postOwner !== void 0 && postOwner !== connectionId) {
-            throw new RpcError("CURSOR_SESSION_OWNED", "Another Remote connection owns this session.");
-          }
+          this.assertNoOtherSessionOwner(connectionId, loadedId);
           const postBackend = this.sessionBackends.get(loadedId);
           if (postBackend !== void 0 && postBackend !== targetBackend) {
             throw new RpcError("ACP_SESSION_COLLISION", "The ACP backend returned a different session identifier.");
@@ -107060,7 +107154,15 @@ var AcpRemoteGateway = class {
       if (this.promptsInProgress.has(sessionId)) throw new RpcError("PROMPT_IN_PROGRESS", "An ACP reply is already in progress.");
       this.invalidateSessionHistory(sessionId);
       const backend = this.sessionBackends.get(sessionId) ?? this.defaultBackend();
-      const task = { backend, client: this.requireAcp(backend) };
+      const ownerPeer = this.peers.get(connectionId);
+      const { _meta, ...promptParams } = call.params;
+      const { [ACP_CLIENT_REQUEST_ID_META_KEY]: clientRequestId, ...agentMeta } = isRecord25(_meta) ? _meta : {};
+      const task = {
+        backend,
+        client: this.requireAcp(backend),
+        turnId: randomUUID15(),
+        origin: ownerPeer !== void 0 && typeof clientRequestId === "string" ? { peer: ownerPeer, clientRequestId } : void 0
+      };
       this.promptsInProgress.set(sessionId, task);
       this.cancelledSessions.delete(sessionId);
       const preparationBackend = this.sessionBackends.get(sessionId);
@@ -107085,7 +107187,6 @@ var AcpRemoteGateway = class {
           }
         }
       }
-      const ownerPeer = this.peers.get(connectionId);
       if (ownerPeer !== void 0 && !ownerPeer.hasStreamFor(sessionId)) {
         this.logger?.warn("Cursor prompt started without an open ACP stream", {
           sessionId: shortSessionId(sessionId)
@@ -107093,8 +107194,9 @@ var AcpRemoteGateway = class {
       }
       this.turnCatchUp.set(sessionId, []);
       this.attention?.onSessionRunning(this.attentionSessionInfo(backend, sessionId));
-      void this.runPromptInBackground(sessionId, call.params, task);
-      return { accepted: true, stopReason: "in_progress" };
+      if (Object.keys(agentMeta).length > 0) promptParams._meta = agentMeta;
+      void this.runPromptInBackground(sessionId, promptParams, task);
+      return { accepted: true, stopReason: "in_progress", generationId: task.turnId };
     }
     if (call.method === "session/cancel" && sessionId !== void 0) {
       this.invalidateSessionHistory(sessionId);
@@ -107136,14 +107238,14 @@ var AcpRemoteGateway = class {
       const catchUp = takeTurnCatchUp(this.turnCatchUp, sessionId);
       this.logger.info("ACP prompt finished", {
         sessionId: shortSessionId(sessionId),
-        stopReason,
+        stopReason: LOGGABLE_PROMPT_STOP_REASONS.has(stopReason) ? stopReason : "unknown",
         catchUp: catchUp.length
       });
-      await this.publishToSession(sessionId, this.buildTerminalPromptFrame(sessionId, {
+      await this.publishPromptTerminal(sessionId, task, {
         sessionUpdate: "prompt_completed",
         stopReason,
         ...usage ? { usage } : {}
-      }, catchUp));
+      }, catchUp);
       if (stopReason === "cancelled" || this.cancelledSessions.has(sessionId)) {
         this.attention?.onSessionCancelled("acp", `${task.backend}:${sessionId}`, task.backend);
       } else {
@@ -107158,10 +107260,12 @@ var AcpRemoteGateway = class {
       await this.inboundChain.catch(() => void 0);
       if (!accepted()) return;
       const catchUp = takeTurnCatchUp(this.turnCatchUp, sessionId);
-      await this.publishToSession(sessionId, this.buildTerminalPromptFrame(sessionId, {
+      const diagnostic = sessionUpstreamFailure(error62);
+      await this.publishPromptTerminal(sessionId, task, {
         sessionUpdate: "prompt_failed",
-        code: errorCode3(error62)
-      }, catchUp)).catch(() => void 0);
+        code: errorCode3(error62),
+        ...diagnostic === void 0 ? {} : { error: diagnostic }
+      }, catchUp).catch(() => void 0);
       this.attention?.onSessionCompleted({
         ...this.attentionSessionInfo(task.backend, sessionId),
         failed: true,
@@ -107439,12 +107543,12 @@ var AcpRemoteGateway = class {
    * stream open / prompt can resume and buffered frames can replay.
    */
   claimSession(connectionId, sessionId) {
+    this.assertNoOtherSessionOwner(connectionId, sessionId);
+    this.sessionOwners.set(sessionId, connectionId);
+  }
+  assertNoOtherSessionOwner(connectionId, sessionId) {
     const owner = this.sessionOwners.get(sessionId);
-    if (owner === void 0) {
-      this.sessionOwners.set(sessionId, connectionId);
-      return;
-    }
-    if (owner !== connectionId) {
+    if (owner !== void 0 && owner !== connectionId) {
       throw new RpcError("CURSOR_SESSION_OWNED", "Another Remote connection owns this session.");
     }
   }
@@ -107819,7 +107923,7 @@ var AcpRemoteGateway = class {
       }
     }
   }
-  async publishToSession(sessionId, frame) {
+  async publishToSession(sessionId, frame, originFrame) {
     const oversized = isOversizedAcpFrame(sessionId, frame);
     if (!oversized) this.recordTurnCatchUp(sessionId, frame);
     const ownerId = this.sessionOwners.get(sessionId);
@@ -107836,7 +107940,7 @@ var AcpRemoteGateway = class {
       return;
     }
     try {
-      await owner.publishInbound(sessionId, frame);
+      await owner.publishInbound(sessionId, originFrame?.peer === owner ? originFrame.build() : frame);
     } catch (error62) {
       if (oversized || isResponseTooLarge(error62)) {
         const list2 = this.turnCatchUp.get(sessionId);
@@ -107849,6 +107953,15 @@ var AcpRemoteGateway = class {
       }
       this.bufferFrame(sessionId, frame);
     }
+  }
+  publishPromptTerminal(sessionId, task, update, catchUp) {
+    const terminal = { ...update, turnId: task.turnId };
+    const frame = this.buildTerminalPromptFrame(sessionId, terminal, catchUp);
+    const { origin } = task;
+    return this.publishToSession(sessionId, frame, origin && {
+      peer: origin.peer,
+      build: () => this.buildTerminalPromptFrame(sessionId, { ...terminal, clientRequestId: origin.clientRequestId }, catchUp)
+    });
   }
   buildTerminalPromptFrame(sessionId, baseUpdate, catchUp) {
     const build = (items) => ({
@@ -108386,9 +108499,9 @@ function sanitizeSessionResult(value) {
 }
 function sanitizeUsage(value) {
   if (!isRecord25(value)) return void 0;
-  const fields = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "cachedReadTokens", "cachedWriteTokens", "reasoningTokens", "thoughtTokens", "totalTokens"];
+  const fields2 = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "cachedReadTokens", "cachedWriteTokens", "reasoningTokens", "thoughtTokens", "totalTokens"];
   const normalized = {};
-  for (const field of fields) {
+  for (const field of fields2) {
     const num = value[field];
     if (typeof num === "number" && Number.isFinite(num) && num >= 0) {
       if (field === "cachedReadTokens" && normalized.cacheReadTokens === void 0) normalized.cacheReadTokens = num;
@@ -108507,12 +108620,12 @@ function safeAcpRpcMessage(error62) {
   }
   return "The ACP backend could not complete the request.";
 }
-function mapAcpError(error62) {
+function mapAcpError(error62, diagnostic) {
   if (error62 instanceof RpcError) return error62;
   if (!(error62 instanceof OpencodeAcpError || error62 instanceof CursorAcpError)) return error62;
   const code = /^[A-Z0-9_]{1,64}$/.test(error62.code) ? error62.code : "INTERNAL_ERROR";
   if (code === "INTERNAL_ERROR") return new RpcError("INTERNAL_ERROR", "The Host could not complete the request.");
-  return new RpcError(code, safeAcpRpcMessage(error62));
+  return new RpcError(code, safeAcpRpcMessage(error62), diagnostic === void 0 ? void 0 : { upstream: diagnostic });
 }
 function errorCode3(error62) {
   if (error62 instanceof CursorAcpError || error62 instanceof OpencodeAcpError || error62 instanceof AntigravityAcpError || error62 instanceof RpcError) return error62.code;
@@ -110073,22 +110186,22 @@ var SafeLogger = class {
     this.sink = sink;
     this.threshold = threshold;
   }
-  debug(message, fields) {
-    this.write("debug", message, fields);
+  debug(message, fields2) {
+    this.write("debug", message, fields2);
   }
-  info(message, fields) {
-    this.write("info", message, fields);
+  info(message, fields2) {
+    this.write("info", message, fields2);
   }
-  warn(message, fields) {
-    this.write("warn", message, fields);
+  warn(message, fields2) {
+    this.write("warn", message, fields2);
   }
-  error(message, fields) {
-    this.write("error", message, fields);
+  error(message, fields2) {
+    this.write("error", message, fields2);
   }
-  write(level, message, fields) {
+  write(level, message, fields2) {
     const threshold = typeof this.threshold === "function" ? this.threshold() : this.threshold;
     if (levels.indexOf(level) < levels.indexOf(threshold)) return;
-    const safeFields = fields === void 0 ? "" : ` ${JSON.stringify(redact(fields))}`;
+    const safeFields = fields2 === void 0 ? "" : ` ${JSON.stringify(redact(fields2))}`;
     this.sink[level](`[ds-harness-remote] ${message}${safeFields}`);
   }
 };
@@ -114648,13 +114761,13 @@ var HostServerConnection = class {
           closedBy: "server",
           retryable: payload.retryable
         });
-        const fields = {
+        const fields2 = {
           code: payload.code,
           connectionId: shortId3(payload.connectionId),
           retryable: payload.retryable
         };
-        if (payload.retryable) this.logger.info("server closed a remote connection", fields);
-        else this.logger.warn("server closed a remote connection", fields);
+        if (payload.retryable) this.logger.info("server closed a remote connection", fields2);
+        else this.logger.warn("server closed a remote connection", fields2);
       } else if (payload.code === "AUTH_INVALID" || payload.code === "TOKEN_EXPIRED") {
         this.logger.warn("server returned a control error", { code: payload.code, retryable: payload.retryable });
         if (this.forceCloseSocket) this.forceCloseSocket(4002, payload.code);
@@ -115109,16 +115222,16 @@ var HostServerConnection = class {
     tunnel.transport = wireSelected;
     tunnel.transportMode = tunnel.rtc.selectedPathMode();
     this.sendTransportSelected(tunnel, wireSelected);
-    const diagnostics = rtcDiagnostics(tunnel.rtc);
+    const diagnostics2 = rtcDiagnostics(tunnel.rtc);
     this.logger.info("webrtc data channel ready", {
       connectionId: shortId3(tunnel.connectionId),
       peerDeviceId: shortId3(tunnel.peer.deviceId),
       transport: tunnel.transportMode ?? wireSelected
     });
-    if (diagnostics !== void 0) {
+    if (diagnostics2 !== void 0) {
       this.logger.debug("webrtc data channel diagnostics", {
         connectionId: shortId3(tunnel.connectionId),
-        ...webrtcDiagnosticsLogFields2(diagnostics)
+        ...webrtcDiagnosticsLogFields2(diagnostics2)
       });
     }
     void this.resumePendingHandshake(tunnel).catch((error62) => {
@@ -115131,16 +115244,16 @@ var HostServerConnection = class {
   }
   async handleRtcFailed(tunnel, rtc, error62) {
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.rtc !== rtc) return;
-    const diagnostics = rtcDiagnostics(rtc);
+    const diagnostics2 = rtcDiagnostics(rtc);
     if (tunnel.transport === "lan" || tunnel.transport === "p2p" || tunnel.transport === "turn") {
       this.logger.warn("webrtc data channel failed; disconnecting peer", {
         connectionId: shortId3(tunnel.connectionId),
         reason: diagnosticReason3(error62)
       });
-      if (diagnostics !== void 0) {
+      if (diagnostics2 !== void 0) {
         this.logger.debug("webrtc data channel failure diagnostics", {
           connectionId: shortId3(tunnel.connectionId),
-          ...webrtcDiagnosticsLogFields2(diagnostics)
+          ...webrtcDiagnosticsLogFields2(diagnostics2)
         });
       }
       await this.dropTunnel(tunnel.connectionId, "CONNECTION_FAILED");
@@ -115153,10 +115266,10 @@ var HostServerConnection = class {
       connectionId: shortId3(tunnel.connectionId),
       reason: diagnosticReason3(error62)
     });
-    if (diagnostics !== void 0) {
+    if (diagnostics2 !== void 0) {
       this.logger.debug("webrtc negotiation failure diagnostics", {
         connectionId: shortId3(tunnel.connectionId),
-        ...webrtcDiagnosticsLogFields2(diagnostics)
+        ...webrtcDiagnosticsLogFields2(diagnostics2)
       });
     }
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel !== void 0 || tunnel.transport !== "relay") return;
@@ -115753,18 +115866,18 @@ function diagnosticReason3(error62) {
   const message = asError2(error62).message.replace(/[\r\n]+/g, " ").slice(0, 160);
   return message || "Unknown Server connection error.";
 }
-function webrtcDiagnosticsLogFields2(diagnostics) {
-  if (diagnostics === void 0) return {};
+function webrtcDiagnosticsLogFields2(diagnostics2) {
+  if (diagnostics2 === void 0) return {};
   return {
-    rtcConnectionState: diagnostics.connectionState,
-    rtcIceConnectionState: diagnostics.iceConnectionState,
-    rtcIceGatheringState: diagnostics.iceGatheringState,
-    rtcLocalCandidates: diagnostics.localCandidates,
-    rtcRemoteCandidates: diagnostics.remoteCandidates,
-    rtcCandidatePairs: diagnostics.candidatePairs,
-    rtcFilteredLocalCandidates: diagnostics.filteredLocalCandidates,
-    rtcFilteredCandidatePairs: diagnostics.filteredCandidatePairs,
-    ...diagnostics.selectedPath === void 0 ? {} : { rtcSelectedPath: diagnostics.selectedPath }
+    rtcConnectionState: diagnostics2.connectionState,
+    rtcIceConnectionState: diagnostics2.iceConnectionState,
+    rtcIceGatheringState: diagnostics2.iceGatheringState,
+    rtcLocalCandidates: diagnostics2.localCandidates,
+    rtcRemoteCandidates: diagnostics2.remoteCandidates,
+    rtcCandidatePairs: diagnostics2.candidatePairs,
+    rtcFilteredLocalCandidates: diagnostics2.filteredLocalCandidates,
+    rtcFilteredCandidatePairs: diagnostics2.filteredCandidatePairs,
+    ...diagnostics2.selectedPath === void 0 ? {} : { rtcSelectedPath: diagnostics2.selectedPath }
   };
 }
 function rtcDiagnostics(rtc) {
