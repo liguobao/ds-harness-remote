@@ -485,8 +485,8 @@ export class RemoteServerApi {
       text = await this.requestText('/api/v1/routing/hosts/' + encodeURIComponent(hostId), 'GET', undefined, this.requireToken());
     } catch (error) {
       if (error instanceof RemoteApiError && error.status === 404 &&
-        ['NOT_FOUND', 'METHOD_NOT_FOUND', 'REQUEST_FAILED'].includes(error.code)) return this.baseUrl;
-      throw error;
+        ['NOT_FOUND', 'METHOD_NOT_FOUND', 'REQUEST_FAILED', 'INVALID_MESSAGE'].includes(error.code)) return this.baseUrl;
+      throw error as Error;
     }
     const route = JSON.parse(text) as Record<string, Object>;
     const lane = jsonStr(route, 'lane', '');
