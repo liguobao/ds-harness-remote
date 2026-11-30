@@ -64,8 +64,7 @@ export class ServerCredentialStore {
     const cache = z.object({ serverUrl: z.string(), deviceId: z.string(), lane: z.enum(['standard', 'pro']), savedAt: z.number() })
       .safeParse(await readPrivateJson(this.gatewayCachePath).catch(() => undefined))
     if (!cache.success || cache.data.serverUrl !== serverUrl || cache.data.deviceId !== deviceId) return undefined
-    const age = Date.now() - cache.data.savedAt
-    return age >= 0 && age < 24 * 60 * 60 * 1000 ? cache.data.lane : undefined
+    return cache.data.lane
   }
 
   async saveGateway(serverUrl: string, deviceId: string, lane: 'standard' | 'pro'): Promise<void> {

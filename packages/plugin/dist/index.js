@@ -73852,8 +73852,7 @@ var ServerCredentialStore = class {
   async cachedGateway(serverUrl, deviceId) {
     const cache = external_exports.object({ serverUrl: external_exports.string(), deviceId: external_exports.string(), lane: external_exports.enum(["standard", "pro"]), savedAt: external_exports.number() }).safeParse(await readPrivateJson(this.gatewayCachePath).catch(() => void 0));
     if (!cache.success || cache.data.serverUrl !== serverUrl || cache.data.deviceId !== deviceId) return void 0;
-    const age = Date.now() - cache.data.savedAt;
-    return age >= 0 && age < 24 * 60 * 60 * 1e3 ? cache.data.lane : void 0;
+    return cache.data.lane;
   }
   async saveGateway(serverUrl, deviceId, lane) {
     await atomicWritePrivate(this.gatewayCachePath, JSON.stringify({ serverUrl, deviceId, lane, savedAt: Date.now() }));
@@ -79749,6 +79748,10 @@ var AdaptiveTransport = class extends BaseTransport {
     return this.dataMode === "relay" && this.isUpgradedLegActive?.() !== true;
   }
   controlLost(error62, diagnostic) {
+    if (diagnostic.closeCode === 1013 && diagnostic.closeReason === "rediscover gateway") {
+      this.failConnection(error62, { ...diagnostic, rediscoverGateway: true });
+      return;
+    }
     const dataPlaneAlive = this.dataMode === "webrtc" ? this.rtc?.getStats().connected === true : this.dataReady && this.dataSocket?.readyState === WebSocket.OPEN || this.isUpgradedLegActive?.() === true;
     if (error62.retryable === false || !this.lease?.canDetach() || !dataPlaneAlive) {
       this.failConnection(error62, diagnostic);
@@ -108641,7 +108644,7 @@ function mapAcpError(error62) {
   return new RpcError(code, safeAcpRpcMessage(error62));
 }
 function errorCode3(error62) {
-  if (error62 instanceof CursorAcpError || error62 instanceof OpencodeAcpError || error62 instanceof RpcError) return error62.code;
+  if (error62 instanceof CursorAcpError || error62 instanceof OpencodeAcpError || error62 instanceof AntigravityAcpError || error62 instanceof RpcError) return error62.code;
   return "CURSOR_UNAVAILABLE";
 }
 var OVERSIZED_FRAME_ERROR_CODES = /* @__PURE__ */ new Set(["RESPONSE_TOO_LARGE", "FRAME_TOO_LARGE", "PAYLOAD_TOO_LARGE"]);

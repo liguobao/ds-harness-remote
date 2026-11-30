@@ -340,6 +340,7 @@ afterEach(async () => {
         { reason: 'webrtc-closed' as const, retryable: true },
         { reason: 'control-error' as const, retryable: true },
         { reason: 'control-closed' as const, closeCode: 1006, retryable: true },
+        { reason: 'control-closed' as const, closeCode: 1013, closeReason: 'rediscover gateway', rediscoverGateway: true, retryable: true },
         { reason: 'control-closed' as const, closeCode: 4001, closeReason: 'CONNECTION_FAILED', retryable: true },
         { reason: 'control-closed' as const, closeCode: 4001, closeReason: 'RATE_LIMITED', retryable: false },
         { reason: 'control-closed' as const, closeCode: 4009, closeReason: 'heartbeat timeout', retryable: true },
@@ -354,7 +355,7 @@ afterEach(async () => {
         testState.transportOptions[0]!.onDisconnect?.(event)
         await testState.cores[0]!.close()
         expect(closed).toHaveBeenCalledOnce()
-        expect(closed).toHaveBeenCalledWith({ retryable })
+        expect(closed).toHaveBeenCalledWith(event.rediscoverGateway ? { retryable, rediscoverGateway: true } : { retryable })
         expect(() => connection.requireProxy()).toThrow()
         await connection.close()
       } })), prepareScenario1)

@@ -883,6 +883,14 @@ export class SecureStore {
     return this.getSync(KEY_LAST_HOST, '');
   }
 
+  loadHostGateway(scope: string): string {
+    return this.getSync('hostGateway.v1.' + bytesToHex(sha256(utf8Encode(scope))), '');
+  }
+
+  async saveHostGateway(scope: string, origin: string): Promise<void> {
+    await this.putSync('hostGateway.v1.' + bytesToHex(sha256(utf8Encode(scope))), origin);
+  }
+
   saveLastHost(deviceId: string): void {
     try {
       this.putSync(KEY_LAST_HOST, deviceId);
