@@ -780,6 +780,8 @@ const enUS = {
     logExportFailed: "Could not export log",
     logExportRetry: "Choose a writable folder and try again.",
     appearance: 'Appearance',
+    general: 'General',
+    themeAndColor: 'Theme & color',
     title: 'Settings', thisPhone: 'This phone', androidDevice: 'Android device', accountAndServer: "Account and server", diagnostics: "Diagnostics", server: 'Server', account: 'Account', loginMethod: 'Sign-in method', protocol: 'Protocol', notConfigured: 'Not configured', notSignedIn: 'Not signed in',
     languageShowAll: 'Show all languages',
     language: 'Language', languageSystem: 'System default', languageChinese: '简体中文', languageEnglish: 'English', languageNote: 'With System default, the app follows the Android language setting automatically.',

@@ -778,6 +778,8 @@ const zhCN = {
     logExportFailed: "日志导出失败",
     logExportRetry: "请选择可写入的文件夹后重试。",
     appearance: '外观',
+    general: '通用',
+    themeAndColor: '主题与色彩',
     title: '设置', thisPhone: '此手机', androidDevice: 'Android 设备', accountAndServer: "账号与服务器", diagnostics: "诊断", server: '服务器', account: '账号', loginMethod: '登录方式', protocol: '协议', notConfigured: '未配置', notSignedIn: '未登录',
     languageShowAll: '展开所有语言',
     language: '语言', languageSystem: '跟随系统', languageChinese: '简体中文', languageEnglish: 'English', languageNote: '跟随系统时，自动切换语言',

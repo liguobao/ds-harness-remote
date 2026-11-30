@@ -780,6 +780,8 @@ const esES = {
     logExportFailed: "No se pudo exportar el registro",
     logExportRetry: "Elige una carpeta con permiso de escritura e inténtalo de nuevo.",
     appearance: "Apariencia",
+    general: "General",
+    themeAndColor: "Tema y color",
     title: "Ajustes", thisPhone: "este telefono", androidDevice: "dispositivo Android", accountAndServer: "Cuenta y servidor", diagnostics: "Diagnóstico", server: "Servidor", account: "Cuenta", loginMethod: "Método de inicio de sesión", protocol: "Protocolo", notConfigured: "No configurado", notSignedIn: "No iniciado sesión",
     languageShowAll: "Mostrar todos los idiomas",
     language: "Idioma", languageSystem: "Seguir el sistema", languageChinese: "简体中文", languageEnglish: "English", languageNote: "Con el sistema predeterminado, la aplicación sigue automáticamente la configuración de idioma de Android.",

@@ -790,6 +790,8 @@ const ruRU = {
     logExportFailed: "Не удалось экспортировать журнал",
     logExportRetry: "Выберите папку, доступную для записи, и повторите попытку.",
     appearance: 'Оформление',
+    general: 'Общие',
+    themeAndColor: 'Тема и цвета',
     title: 'Настройки', thisPhone: 'Этот телефон', androidDevice: 'Android-устройство', accountAndServer: "Аккаунт и сервер", diagnostics: "Диагностика", server: 'Сервер', account: 'Аккаунт', loginMethod: 'Способ входа', protocol: 'Протокол', notConfigured: 'Не настроено', notSignedIn: 'Вход не выполнен',
     languageShowAll: 'Показать все языки',
     language: 'Язык', languageSystem: 'Как в системе', languageChinese: '简体中文', languageEnglish: 'English', languageNote: 'В режиме «Как в системе» приложение автоматически следует языку Android.',

@@ -778,6 +778,8 @@ const zhTW = {
     logExportFailed: "日誌匯出失敗",
     logExportRetry: "請選擇可寫入的資料夾後重試。",
     appearance: '外觀',
+    general: '通用',
+    themeAndColor: '主題與色彩',
     title: '設定', thisPhone: '此手機', androidDevice: 'Android 裝置', accountAndServer: "帳號與伺服器", diagnostics: "診斷", server: '伺服器', account: '賬號', loginMethod: '登入方式', protocol: '協議', notConfigured: '未配置', notSignedIn: '未登入',
     languageShowAll: '展開所有語言',
     language: '語言', languageSystem: '跟隨系統', languageChinese: '简体中文', languageEnglish: 'English', languageNote: '選擇“跟隨系統”後，App 會隨 Android 的語言設定自動切換。',

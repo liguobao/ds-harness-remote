@@ -780,6 +780,8 @@ const jaJP = {
     logExportFailed: "ログを保存できませんでした",
     logExportRetry: "書き込み可能なフォルダを選んで再試行してください。",
     appearance: "外観",
+    general: "一般",
+    themeAndColor: "テーマと配色",
     title: "設定", thisPhone: "この電話", androidDevice: "Androidデバイス", accountAndServer: "アカウントとサーバー", diagnostics: "診断", server: "サーバ", account: "アカウント", loginMethod: "サインイン方法", protocol: "プロトコル", notConfigured: "未設定", notSignedIn: "サインインしていません",
     languageShowAll: "すべての言語を表示",
     language: "言語", languageSystem: "システム設定に従う", languageChinese: "简体中文", languageEnglish: "English", languageNote: "「システム設定に従う」を選ぶと、Android の言語設定に合わせて自動的に切り替わります。",

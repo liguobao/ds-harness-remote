@@ -780,6 +780,8 @@ const deDE = {
     logExportFailed: "Protokollexport fehlgeschlagen",
     logExportRetry: "Wähle einen beschreibbaren Ordner und versuche es erneut.",
     appearance: "Aussehen",
+    general: "Allgemein",
+    themeAndColor: "Design & Farben",
     title: "Einstellungen", thisPhone: "Dieses Telefon", androidDevice: "Android-Gerät", accountAndServer: "Konto und Server", diagnostics: "Diagnose", server: "Server", account: "Konto", loginMethod: "Anmeldemethode", protocol: "Protokoll", notConfigured: "Nicht konfiguriert", notSignedIn: "Nicht angemeldet",
     languageShowAll: "Alle Sprachen anzeigen",
     language: "Sprache", languageSystem: "Systemsprache", languageChinese: "简体中文", languageEnglish: "English", languageNote: "Bei der Systemstandardeinstellung folgt die App automatisch der Android-Spracheinstellung.",

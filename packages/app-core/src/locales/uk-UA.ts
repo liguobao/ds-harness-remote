@@ -793,6 +793,8 @@ const ukUA = {
     logExportFailed: "Не вдалося експортувати журнал",
     logExportRetry: "Виберіть теку з правом запису й спробуйте ще раз.",
     appearance: 'Вигляд',
+    general: 'Загальні',
+    themeAndColor: 'Тема й кольори',
     title: 'Налаштування', thisPhone: 'Цей телефон', androidDevice: 'Пристрій Android', accountAndServer: "Обліковий запис і сервер", diagnostics: "Діагностика", server: 'Сервер', account: 'Обліковий запис', loginMethod: 'Спосіб входу', protocol: 'Протокол', notConfigured: 'Не налаштовано', notSignedIn: 'Вхід не виконано',
     languageShowAll: 'Показати всі мови',
     language: 'Мова', languageSystem: 'Як у системі', languageChinese: '简体中文', languageEnglish: 'English', languageNote: 'Якщо вибрано «Як у системі», застосунок автоматично використовує мову Android.',

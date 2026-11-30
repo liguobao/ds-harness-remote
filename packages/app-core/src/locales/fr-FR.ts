@@ -780,6 +780,8 @@ const frFR = {
     logExportFailed: "Échec de l’exportation",
     logExportRetry: "Choisissez un dossier accessible en écriture et réessayez.",
     appearance: "Apparence",
+    general: "Général",
+    themeAndColor: "Thème et couleurs",
     title: "Paramètres", thisPhone: "Ce téléphone", androidDevice: "Appareil Android", accountAndServer: "Compte et serveur", diagnostics: "Diagnostic", server: "Serveur", account: "Compte", loginMethod: "Méthode de connexion", protocol: "Protocole", notConfigured: "Non configuré", notSignedIn: "Non connecté",
     languageShowAll: "Afficher toutes les langues",
     language: "Langue", languageSystem: "Langue du système", languageChinese: "简体中文", languageEnglish: "English", languageNote: "Avec le système par défaut, l'application suit automatiquement le paramètre de langue Android.",
