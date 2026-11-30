@@ -1,7 +1,6 @@
 import type { AcpAuthDiagnostic, AcpAuthMethod, AcpAvailableCommand } from '@dsh-remote/protocol'
 import {
   buildAuthDiagnosticFromMetadata,
-  detectUpstreamAuthFailure,
   parseAvailableCommands,
   parseInitializeMetadata,
   type AcpInitializeMetadata,
@@ -9,6 +8,7 @@ import {
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { spawnCommand } from '../windows-spawn.js'
 import { Buffer } from 'node:buffer'
+import { AcpStdioJsonRpcChannel } from './stdio-jsonrpc.js'
 import { realpath } from 'node:fs/promises'
 import type { SafeLogger } from '../../logging.js'
 import { PLUGIN_VERSION } from '../../version.js'
@@ -23,7 +23,6 @@ const ACP_HISTORY_LOAD_TIMEOUT_MS = 120_000
 /** Full agent turns (tools + streaming) routinely exceed the short RPC budget. */
 const ACP_PROMPT_TIMEOUT_MS = 10 * 60_000
 const ACP_START_TIMEOUT_MS = 20_000
-const MAX_ACP_LINE_BYTES = 288 * 1024 * 1024
 const ACP_HISTORY_MAX_BYTES = 8 * 1024 * 1024
 const ACP_HISTORY_HARD_MAX_BYTES = 16 * 1024 * 1024
 const ACP_HISTORY_MAX_EVENTS = 10_000
@@ -32,12 +31,6 @@ const ACP_HISTORY_MAX_RAW_BYTES = 256 * 1024 * 1024
 const ACP_HISTORY_MAX_RAW_UPDATES = 500_000
 const MAX_STDERR_CAPTURE_BYTES = 4 * 1024
 const MAX_OPENCODE_SESSION_LIST = 1000
-
-interface PendingRequest {
-  resolve: (value: unknown) => void
-  reject: (error: Error) => void
-  timer: ReturnType<typeof setTimeout>
-}
 
 export type OpencodeAcpNotification = CursorAcpNotification
 export type OpencodeAcpRequest = CursorAcpRequest
@@ -74,11 +67,8 @@ export class OpencodeAcpError extends Error {
  */
 export class OpencodeAcpClient implements CursorAcpLike {
   private process?: ChildProcessWithoutNullStreams
-  private nextId = 1
-  private readonly pending = new Map<string | number, PendingRequest>()
   private readonly inboundHandlers = new Set<OpencodeAcpInboundHandler>()
   private readonly unavailableHandlers = new Set<OpencodeAcpUnavailableHandler>()
-  private stdoutBuffer: Buffer<ArrayBufferLike> = Buffer.alloc(0)
   private stderrBytes = 0
   private ready = false
   private closed = false
@@ -100,6 +90,7 @@ export class OpencodeAcpClient implements CursorAcpLike {
   private readonly archivedSessions = new Set<string>()
   private readonly archivingSessions = new Set<string>()
   private readonly sessionCommands = new Map<string, AcpAvailableCommand[]>()
+  private get pending() { return this.rpc.pending }
   private initMetadata?: AcpInitializeMetadata
   private lastAuthDiagnostic?: AcpAuthDiagnostic
 
@@ -128,6 +119,22 @@ export class OpencodeAcpClient implements CursorAcpLike {
     this.startPromise ??= this.startOnce().finally(() => { this.startPromise = undefined })
     return this.startPromise
   }
+
+  private readonly rpc = new AcpStdioJsonRpcChannel({
+    getBackend: () => 'opencode',
+    getLabel: () => 'OpenCode',
+    createError: (code, message, options) => new OpencodeAcpError(
+      code,
+      message,
+      options?.cause !== undefined ? { cause: options.cause } : undefined,
+    ),
+    errorCode: suffix => `OPENCODE_${suffix}`,
+    getProcess: () => this.process,
+    getAuthMethods: () => this.initMetadata?.authMethods,
+    onAuthDiagnostic: diagnostic => { this.lastAuthDiagnostic = diagnostic },
+    onInbound: inbound => this.handleInbound(inbound),
+    onProtocolFailure: (code, cause) => this.handleProcessFailure(code, cause),
+  })
 
   isReady(): boolean { return this.ready }
 
@@ -482,11 +489,11 @@ export class OpencodeAcpClient implements CursorAcpLike {
   }
 
   async respond(id: string | number, result: unknown): Promise<void> {
-    this.write({ jsonrpc: '2.0', id, result })
+    this.rpc.write({ jsonrpc: '2.0', id, result })
   }
 
   async respondError(id: string | number, code: number, message: string): Promise<void> {
-    this.write({ jsonrpc: '2.0', id, error: { code, message } })
+    this.rpc.write({ jsonrpc: '2.0', id, error: { code, message } })
   }
 
   onInbound(handler: OpencodeAcpInboundHandler): () => void {
@@ -510,7 +517,7 @@ export class OpencodeAcpClient implements CursorAcpLike {
     this.models.clear()
     this.nativeApi?.close()
     this.discardPrewarmedHistory()
-    this.failPending(new OpencodeAcpError('OPENCODE_CLOSED', 'OpenCode ACP was closed.'))
+    this.rpc.failPending(new OpencodeAcpError('OPENCODE_CLOSED', 'OpenCode ACP was closed.'))
     const history = this.historyStop?.()
     const child = this.process
     this.process = undefined
@@ -564,10 +571,10 @@ export class OpencodeAcpClient implements CursorAcpLike {
       }
     }
     this.process = child
-    this.stdoutBuffer = Buffer.alloc(0)
+    this.rpc.resetBuffer()
     this.stderrBytes = 0
     child.stdout.on('data', chunk => {
-      if (this.process === child) this.consumeStdout(Buffer.from(chunk as Uint8Array))
+      if (this.process === child) this.rpc.consumeStdout(Buffer.from(chunk as Uint8Array))
     })
     child.stderr.on('data', chunk => {
       if (this.process !== child) return
@@ -584,7 +591,7 @@ export class OpencodeAcpClient implements CursorAcpLike {
       this.nativeApi = undefined
       this.models.clear()
       void this.historyStop?.().catch(() => undefined)
-      this.failPending(new OpencodeAcpError('OPENCODE_ACP_EXITED', 'OpenCode ACP exited unexpectedly.'))
+      this.rpc.failPending(new OpencodeAcpError('OPENCODE_ACP_EXITED', 'OpenCode ACP exited unexpectedly.'))
       if (!this.closed) {
         this.logger?.warn('OpenCode ACP exited', {
           code: code ?? 'none',
@@ -620,84 +627,15 @@ export class OpencodeAcpClient implements CursorAcpLike {
   }
 
   private request(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
-    const id = this.nextId++
-    const result = new Promise<unknown>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id)
-        reject(new OpencodeAcpError('OPENCODE_REQUEST_TIMEOUT', 'OpenCode ACP request timed out.'))
-      }, timeoutMs)
-      timer.unref?.()
-      this.pending.set(id, { resolve, reject, timer })
-    })
-    try {
-      this.write({ jsonrpc: '2.0', id, method, params })
-    } catch (error) {
-      const pending = this.takePending(id)
-      pending?.reject(error instanceof Error ? error : new Error('OpenCode ACP write failed.'))
-    }
-    return result
+    return this.rpc.request(method, params, timeoutMs)
   }
 
   private write(message: unknown): void {
-    const child = this.process
-    if (child === undefined || child.stdin.destroyed || !child.stdin.writable) {
-      throw new OpencodeAcpError('OPENCODE_UNAVAILABLE', 'OpenCode ACP is not available.')
-    }
-    child.stdin.write(`${JSON.stringify(message)}\n`)
+    this.rpc.write(message)
   }
 
-  private consumeStdout(chunk: Buffer): void {
-    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer.concat([this.stdoutBuffer, chunk])
-    if (this.stdoutBuffer.length > MAX_ACP_LINE_BYTES) {
-      this.handleProcessFailure(
-        'OPENCODE_RESPONSE_TOO_LARGE',
-        new Error('OpenCode ACP emitted an oversized JSONL message.'),
-      )
-      return
-    }
-    let newline = this.stdoutBuffer.indexOf(0x0a)
-    while (newline >= 0) {
-      const line = this.stdoutBuffer.subarray(0, newline)
-      this.stdoutBuffer = this.stdoutBuffer.subarray(newline + 1)
-      if (line.length > 0) this.handleLine(line)
-      newline = this.stdoutBuffer.indexOf(0x0a)
-    }
-  }
-
-  private handleLine(line: Buffer): void {
-    let value: unknown
-    try {
-      value = JSON.parse(line.toString('utf8'))
-    } catch {
-      this.handleProcessFailure('OPENCODE_INVALID_RESPONSE', new Error('OpenCode ACP emitted invalid JSON.'))
-      return
-    }
-    if (!isRecord(value)) {
-      this.handleProcessFailure('OPENCODE_INVALID_RESPONSE', new Error('OpenCode ACP emitted an invalid message.'))
-      return
-    }
-    if ((typeof value.id === 'number' || typeof value.id === 'string') && ('result' in value || 'error' in value)) {
-      const pending = this.takePending(value.id)
-      if (pending === undefined) return
-      if ('error' in value && value.error !== undefined) {
-        const authDiagnostic = detectUpstreamAuthFailure('opencode', value.error, this.initMetadata?.authMethods)
-        if (authDiagnostic) this.lastAuthDiagnostic = authDiagnostic
-        pending.reject(new OpencodeAcpError(
-          'OPENCODE_UPSTREAM_ERROR',
-          authDiagnostic?.guidance ?? safeUpstreamError(value.error),
-        ))
-      } else {
-        pending.resolve(value.result)
-      }
-      return
-    }
-    if (typeof value.method !== 'string' || value.method.length === 0 || value.method.length > 160) return
-    const params = value.params ?? {}
-    // session/update is always a live notification; never treat it as an approval request.
-    const inbound: CursorAcpInbound = value.method !== 'session/update'
-      && (typeof value.id === 'string' || typeof value.id === 'number')
-      ? { kind: 'request', id: value.id, method: value.method, params }
-      : { kind: 'notification', method: value.method, params }
+  private handleInbound(inbound: CursorAcpInbound): void {
+    const params = inbound.params
     if (inbound.kind === 'request' && isRecord(params) && typeof params.sessionId === 'string' && this.loads.has(params.sessionId)) {
       void this.respondError(inbound.id, -32600, 'OpenCode session is not loaded.').catch(() => undefined)
       return
@@ -719,7 +657,7 @@ export class OpencodeAcpClient implements CursorAcpLike {
     this.nativeApi = undefined
     this.ready = false
     this.models.clear()
-    this.failPending(new OpencodeAcpError(code, 'OpenCode ACP communication failed.', { cause }))
+    this.rpc.failPending(new OpencodeAcpError(code, 'OpenCode ACP communication failed.', { cause }))
     const child = this.process
     this.process = undefined
     child?.kill('SIGTERM')
@@ -733,28 +671,6 @@ export class OpencodeAcpClient implements CursorAcpLike {
     this.failureNotified = true
     for (const handler of this.unavailableHandlers) handler(code)
   }
-
-  private takePending(id: string | number): PendingRequest | undefined {
-    const pending = this.pending.get(id)
-    if (pending === undefined) return undefined
-    this.pending.delete(id)
-    clearTimeout(pending.timer)
-    return pending
-  }
-
-  private failPending(error: Error): void {
-    for (const id of [...this.pending.keys()]) this.takePending(id)?.reject(error)
-  }
-}
-
-function safeUpstreamError(value: unknown): string {
-  if (!isRecord(value) || typeof value.message !== 'string') return 'OpenCode ACP rejected the request.'
-  const message = value.message.toLowerCase()
-  if (message.includes('auth') || message.includes('login') || message.includes('api key')) {
-    return 'OpenCode ACP authentication failed.'
-  }
-  if (message.includes('not initialized')) return 'OpenCode ACP is not initialized.'
-  return 'OpenCode ACP rejected the request.'
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

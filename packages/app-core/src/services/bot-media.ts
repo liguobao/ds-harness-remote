@@ -1,59 +1,14 @@
+import { base64ToBytes as decodeBase64, bytesToBase64 } from '@dsh-remote/protocol'
 import { isBotObject, object, text, type BotRemoteClient } from './bot-catalog'
 
 export const BOT_STAGED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
 export const BOT_STAGED_MAX_BYTES = 16 * 1024 * 1024
 export const BOT_FILE_CHUNK_BYTES = 512 * 1024
 
-const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-const BASE64_LOOKUP = (() => {
-  const table = new Int16Array(256).fill(-1)
-  for (let i = 0; i < BASE64_ALPHABET.length; i += 1) {
-    table[BASE64_ALPHABET.charCodeAt(i)] = i
-  }
-  return table
-})()
-
-export function bytesToBase64(bytes: Uint8Array): string {
-  if (bytes.length === 0) return ''
-  const out: string[] = []
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i]!
-    const hasB = i + 1 < bytes.length
-    const hasC = i + 2 < bytes.length
-    const b = hasB ? bytes[i + 1]! : 0
-    const c = hasC ? bytes[i + 2]! : 0
-    const triple = (a << 16) | (b << 8) | c
-    out.push(
-      BASE64_ALPHABET[(triple >> 18) & 63]!,
-      BASE64_ALPHABET[(triple >> 12) & 63]!,
-      hasB ? BASE64_ALPHABET[(triple >> 6) & 63]! : '=',
-      hasC ? BASE64_ALPHABET[triple & 63]! : '=',
-    )
-  }
-  return out.join('')
-}
+export { bytesToBase64 }
 
 export function base64ToBytes(encoded: string): Uint8Array {
-  const clean = encoded.replace(/\s+/g, '')
-  if (clean.length === 0) return new Uint8Array(0)
-  if (clean.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(clean)) {
-    throw new Error('Invalid base64 payload')
-  }
-  const padding = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0
-  const outLength = (clean.length / 4) * 3 - padding
-  const out = new Uint8Array(outLength)
-  let offset = 0
-  for (let i = 0; i < clean.length; i += 4) {
-    const c1 = BASE64_LOOKUP[clean.charCodeAt(i)]!
-    const c2 = BASE64_LOOKUP[clean.charCodeAt(i + 1)]!
-    const c3 = clean[i + 2] === '=' ? 0 : BASE64_LOOKUP[clean.charCodeAt(i + 2)]!
-    const c4 = clean[i + 3] === '=' ? 0 : BASE64_LOOKUP[clean.charCodeAt(i + 3)]!
-    const triple = (c1 << 18) | (c2 << 12) | (c3 << 6) | c4
-    if (offset < outLength) out[offset++] = (triple >> 16) & 0xff
-    if (offset < outLength) out[offset++] = (triple >> 8) & 0xff
-    if (offset < outLength) out[offset++] = triple & 0xff
-  }
-  return out
+  return decodeBase64(encoded, { stripWhitespace: true })
 }
 
 export function sanitizeBotFileName(raw: string | undefined, fallback = 'file'): string {

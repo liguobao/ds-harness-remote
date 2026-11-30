@@ -14,7 +14,7 @@ export class RelayTransportOptions {
    * 只声明 relay 时服务端只会下发中继端点，中继一满就彻底没路。
    */
   capabilities: string[] = ['transport.lan', 'transport.p2p', 'transport.turn',
-    'transport.relay', 'transport.relay.attach'];
+    'transport.relay', 'transport.relay.attach', 'gateway.discovery.v1'];
   /** 优先级照原项目 network.md：LAN -> P2P -> TURN -> Relay。 */
   preferredTransports: string[] = ['lan', 'p2p', 'turn', 'relay'];
   /**
