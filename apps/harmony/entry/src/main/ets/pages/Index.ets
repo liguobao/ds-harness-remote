@@ -50,6 +50,29 @@ import BuildProfile from 'BuildProfile';
 const MEMBERSHIP_PRICING_URL: string = 'https://dsh.r2049.cn/pricing';
 const RELEASES_URL: string = 'https://github.com/liguobao/ds-harness-remote/releases/latest';
 
+/** 轨迹分类 tab，顺序与 Android chat-trajectory 的 CATEGORIES 一致。 */
+const TRAJECTORY_FILTERS: string[] = ['all', 'system', 'user', 'context', 'assistant', 'tool'];
+
+/**
+ * 条目归类：非 message 一律算 tool；消息按角色分。
+ * `context` 那一档要求消息带 context 标志（系统/开发者注入的模型上下文），
+ * 鸿蒙目前折叠历史时直接丢弃了这些非人类消息，所以这一档暂时是空的——
+ * 保留 tab 是为了和 Android 的分类一一对应，等数据层补上就有内容，
+ * 不做假数据。
+ */
+function trajectoryCategory(item: ChatItem): string {
+  if (item.kind !== 'assistant' && item.kind !== 'user') {
+    return 'tool';
+  }
+  if (item.role === 'system') {
+    return 'system';
+  }
+  if (item.role === 'user') {
+    return 'user';
+  }
+  return 'assistant';
+}
+
 class SessionFolder {
   key: string;
   title: string;
@@ -194,6 +217,11 @@ struct Index {
   @State promptPanelOpen: boolean = false;
   /** 执行轨迹面板：把本次会话里的工具调用按顺序列成时间线。 */
   @State trajectoryOpen: boolean = false;
+  /** 轨迹分类：all | system | user | context | assistant | tool（对齐 Android）。 */
+  @State trajectoryFilter: string = 'all';
+  @State trajectoryQuery: string = '';
+  /** 轨迹里已展开全文的条目 id。 */
+  @State trajectoryExpanded: string[] = [];
   /** 新建工作区面板。 */
   @State workspaceCreateOpen: boolean = false;
   /** 文本文件预览面板。 */
@@ -4331,21 +4359,25 @@ struct Index {
 
       if (!this.stickToBottom) {
         Row() {
-          Row({ space: 4 }) {
-            Image($r('app.media.ic_arrow_down')).width(14).height(14).fillColor(this.pal().text2)
-            Text(this.tr('回到最新'))
-              .fontSize(12)
-              .fontColor(this.pal().text2)
+          // 只有箭头、没有文字的圆形按钮：文字胶囊太占纵向空间，会把消息区压矮。
+          // 与 Android 的 latestTurnButton（40×40 圆钮）对齐。
+          Button({ type: ButtonType.Circle }) {
+            Image($r('app.media.ic_arrow_down'))
+              .width(18)
+              .height(18)
+              .fillColor(this.pal().primary)
           }
-            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-            .backgroundColor(this.pal().card)
-            .borderRadius(14)
-            .border({ width: 1, color: this.pal().border })
-            .shadow({ radius: 10, color: 'rgba(0,0,0,0.12)', offsetX: 0, offsetY: 2 })
-            .onClick(() => {
-              this.stickToBottom = true;
-              this.scrollChatToBottom();
-            })
+          .width(38)
+          .height(38)
+          .padding(0)
+          .backgroundColor(this.pal().card)
+          .border({ width: 0.5, color: this.pal().border })
+          .shadow({ radius: 8, color: 'rgba(0,0,0,0.10)', offsetX: 0, offsetY: 2 })
+          .accessibilityText(this.tr('回到最新'))
+          .onClick(() => {
+            this.stickToBottom = true;
+            this.scrollChatToBottom();
+          })
         }
         .width('100%')
         .justifyContent(FlexAlign.Center)
@@ -8543,19 +8575,85 @@ struct Index {
     .height('100%')
   }
 
-  /** 轨迹条目：只挑工具调用，按 seq 升序。 */
+  /**
+   * 轨迹条目：整个会话按 seq 升序的全部条目（不止工具），再按分类与关键词过滤。
+   * 分类口径对齐 Android chat-trajectory：非 message 的一律归 tool。
+   */
   private trajectoryItems(): ChatItem[] {
-    const out: ChatItem[] = [];
+    const all: ChatItem[] = [];
     for (const item of this.messages) {
-      if (item.kind === 'tool') {
-        out.push(item);
+      if (item.kind === 'notice') {
+        continue;
       }
+      all.push(item);
     }
-    out.sort((a: ChatItem, b: ChatItem) => a.seq - b.seq);
+    all.sort((a: ChatItem, b: ChatItem) => a.seq - b.seq);
+    const query: string = this.trajectoryQuery.trim().toLowerCase();
+    const out: ChatItem[] = [];
+    for (const item of all) {
+      if (this.trajectoryFilter !== 'all' && trajectoryCategory(item) !== this.trajectoryFilter) {
+        continue;
+      }
+      if (query.length > 0
+        && this.trajectoryContent(item).toLowerCase().indexOf(query) < 0) {
+        continue;
+      }
+      out.push(item);
+    }
     return out;
   }
 
-  /** 执行轨迹：整个会话的工具调用时间线，点开可看完整参数。 */
+  /** 一条轨迹条目里参与搜索的文本。 */
+  private trajectoryContent(item: ChatItem): string {
+    if (item.kind === 'tool') {
+      return item.toolName + '\n' + item.summary + '\n' + item.text;
+    }
+    if (item.kind === 'approval') {
+      return item.toolName + '\n' + item.reason;
+    }
+    if (item.kind === 'question') {
+      let joined: string = '';
+      for (const question of item.questions) {
+        joined += question.question + '\n';
+      }
+      return joined;
+    }
+    return item.text + '\n' + item.reasoning;
+  }
+
+  /** 轨迹里的分类标签。 */
+  private trajectoryLabel(item: ChatItem): string {
+    const kind: string = trajectoryCategory(item);
+    if (kind === 'system') {
+      return this.tr('系统');
+    }
+    if (kind === 'user') {
+      return this.tr('用户');
+    }
+    if (kind === 'context') {
+      return this.tr('上下文');
+    }
+    if (kind === 'assistant') {
+      return this.tr('助手');
+    }
+    return this.tr('工具');
+  }
+
+  /** 条目预览：消息取正文，工具取名称+摘要。 */
+  private trajectoryPreview(item: ChatItem): string {
+    if (item.kind === 'tool') {
+      return item.summary.length > 0 ? item.summary : item.toolName;
+    }
+    if (item.kind === 'approval') {
+      return item.reason.length > 0 ? item.reason : item.toolName;
+    }
+    if (item.kind === 'question') {
+      return item.questions.length > 0 ? item.questions[0].question : '';
+    }
+    return item.text;
+  }
+
+  /** 执行轨迹：搜索 + 分类 tab + 全部条目（对齐 Android chat-trajectory）。 */
   @Builder
   TrajectoryOverlay() {
     Column() {
@@ -8564,75 +8662,139 @@ struct Index {
         title: this.tr('执行轨迹'),
         onBack: () => { this.trajectoryOpen = false; }
       })
-        Scroll() {
-          Column({ space: 8 }) {
-            ForEach(this.trajectoryItems(), (item: ChatItem) => {
-              Row({ space: 10 }) {
-                Column()
-                  .width(2)
-                  .height(34)
-                  .borderRadius(1)
-                  .backgroundColor(item.toolState === 'failed'
-                    ? 'rgba(248,87,73,0.55)' : this.pal().border)
-                Column({ space: 3 }) {
-                  Row({ space: 6 }) {
-                    Text(item.toolName.length > 0 ? item.toolName : this.tr('工具'))
-                      .fontSize(this.fs(13))
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.pal().text)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    Text(item.toolState === 'failed' ? this.tr('失败')
-                      : (item.toolState === 'running' ? this.tr('运行中') : this.tr('完成')))
-                      .fontSize(this.fs(10))
-                      .fontColor(item.toolState === 'failed' ? this.pal().danger
-                        : (item.toolState === 'running' ? this.pal().primary : this.pal().text3))
-                  }
-                  .width('100%')
-                  if (item.summary.length > 0) {
-                    Text(item.summary)
-                      .fontSize(this.fs(11))
-                      .fontColor(this.pal().text2)
-                      .maxLines(2)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  }
-                  if (item.text.length > 0) {
-                    Text(item.text)
-                      .fontSize(this.fs(10))
-                      .fontColor(this.pal().text3)
-                      .fontFamily('monospace')
-                      .maxLines(3)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  }
-                }
-                .layoutWeight(1)
-                .alignItems(HorizontalAlign.Start)
-              }
-              .width('100%')
-              .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-              .backgroundColor(this.pal().card)
-              .borderRadius(12)
-              .border({ width: 1, color: this.pal().border })
-            }, (item: ChatItem) => 'traj-' + item.id + '-' + item.rev)
-            if (this.trajectoryItems().length === 0) {
-              Text(this.tr('本次会话还没有工具调用'))
-                .fontSize(this.fs(12))
-                .fontColor(this.pal().text3)
-                .padding({ top: 12, bottom: 12 })
-            }
-          }
-          .width('100%')
+      // 搜索框
+      Row({ space: 8 }) {
+        Image($r('app.media.ic_search_sessions'))
+          .width(16).height(16).fillColor(this.pal().text3)
+        TextInput({ text: this.trajectoryQuery, placeholder: this.tr('搜索消息、工具或轮次') })
+          .layoutWeight(1)
+          .height(38)
+          .fontSize(this.fs(13))
+          .backgroundColor(Color.Transparent)
+          .fontColor(this.pal().text)
+          .placeholderColor(this.pal().text3)
+          .onChange((value: string) => { this.trajectoryQuery = value; })
+        if (this.trajectoryQuery.length > 0) {
+          Image($r('app.media.ic_close'))
+            .width(16).height(16).fillColor(this.pal().text3)
+            .onClick(() => { this.trajectoryQuery = ''; })
         }
-        .layoutWeight(1)
-        .scrollable(ScrollDirection.Vertical)
-        .scrollBar(BarState.Auto)
+      }
+      .width('100%')
+      .padding({ left: 12, right: 12 })
+      .backgroundColor(this.pal().inputBg)
+      .borderRadius(12)
+      .margin({ top: 4, bottom: 8 })
+      // 分类 tab
+      Scroll() {
+        Row({ space: 18 }) {
+          ForEach(TRAJECTORY_FILTERS, (key: string) => {
+            Column({ space: 5 }) {
+              Text(this.trajectoryFilterLabel(key))
+                .fontSize(this.fs(14))
+                .fontWeight(this.trajectoryFilter === key ? FontWeight.Bold : FontWeight.Normal)
+                .fontColor(this.trajectoryFilter === key ? this.pal().text : this.pal().text2)
+              Column()
+                .width(20).height(2.5).borderRadius(2)
+                .backgroundColor(this.trajectoryFilter === key ? this.pal().primary : Color.Transparent)
+            }
+            .padding({ top: 4 })
+            .accessibilityText(this.trajectoryFilterLabel(key))
+            .onClick(() => { this.trajectoryFilter = key; })
+          }, (key: string) => key)
+        }
+        .padding({ left: 2, right: 2 })
+      }
+      .width('100%')
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
+      .margin({ bottom: 8 })
+      Scroll() {
+        Column({ space: 8 }) {
+          Text(this.tr('仅显示已加载的消息；加载更早记录可扩展轨迹。'))
+            .fontSize(this.fs(11))
+            .fontColor(this.pal().text3)
+            .width('100%')
+            .padding({ top: 4, bottom: 2 })
+          ForEach(this.trajectoryItems(), (item: ChatItem) => {
+            this.TrajectoryRow(item)
+          }, (item: ChatItem) => 'traj-' + item.id + '-' + item.rev)
+          if (this.trajectoryItems().length === 0) {
+            Text(this.tr('没有匹配的条目'))
+              .fontSize(this.fs(12))
+              .fontColor(this.pal().text3)
+              .padding({ top: 20, bottom: 20 })
+          }
+        }
         .width('100%')
+      }
+      .layoutWeight(1)
+      .scrollable(ScrollDirection.Vertical)
+      .scrollBar(BarState.Auto)
+      .width('100%')
     }
     .width('100%')
     .height('100%')
     .padding({ left: 16, right: 16 })
     .backgroundColor(this.pal().bg)
   }
+
+  private trajectoryFilterLabel(key: string): string {
+    switch (key) {
+      case 'system': return this.tr('系统');
+      case 'user': return this.tr('用户');
+      case 'context': return this.tr('上下文');
+      case 'assistant': return this.tr('助手');
+      case 'tool': return this.tr('工具');
+      default: return this.tr('全部');
+    }
+  }
+
+  /** 一条轨迹条目：分类标签 + 时间 + 预览，点击展开全文。 */
+  @Builder
+  TrajectoryRow(item: ChatItem) {
+    Column({ space: 6 }) {
+      Row({ space: 6 }) {
+        Text(this.trajectoryLabel(item))
+          .fontSize(this.fs(11))
+          .fontColor(this.pal().text2)
+        Blank()
+        if (item.timestamp > 0) {
+          Text(formatClock(item.timestamp))
+            .fontSize(this.fs(10))
+            .fontColor(this.pal().text3)
+        }
+        Image($r('app.media.ic_chevron_right'))
+          .width(14).height(14).fillColor(this.pal().text3)
+      }
+      .width('100%')
+      Text(this.trajectoryPreview(item).length > 0 ? this.trajectoryPreview(item) : this.tr('无文本'))
+        .fontSize(this.fs(12))
+        .fontColor(this.pal().text)
+        .width('100%')
+        .maxLines(this.isTrajectoryExpanded(item) ? 60 : 4)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .copyOption(CopyOptions.LocalDevice)
+    }
+    .width('100%')
+    .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+    .backgroundColor(this.pal().card)
+    .borderRadius(12)
+    .border({ width: 1, color: this.pal().border })
+    .alignItems(HorizontalAlign.Start)
+    .onClick(() => {
+      if (this.isTrajectoryExpanded(item)) {
+        this.trajectoryExpanded = this.trajectoryExpanded.filter((id: string) => id !== item.id);
+      } else {
+        this.trajectoryExpanded = this.trajectoryExpanded.concat([item.id]);
+      }
+    })
+  }
+
+  private isTrajectoryExpanded(item: ChatItem): boolean {
+    return this.trajectoryExpanded.indexOf(item.id) >= 0;
+  }
+
 
   /** 当前会话里搜消息：命中片段列表，点一条滚过去。 */
   private inSessionHits(): ChatItem[] {

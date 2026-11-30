@@ -515,6 +515,12 @@ function buildEnglish(): Map<string, string> {
   map.set('拍照', 'Camera');
   map.set('排队中', 'Queued');
   map.set('等待回答', 'Waiting for your answer');
+  map.set('用户', 'User');
+  map.set('助手', 'Assistant');
+  map.set('搜索消息、工具或轮次', 'Search messages, tools or turns');
+  map.set('仅显示已加载的消息；加载更早记录可扩展轨迹。', 'Only loaded messages are shown; load earlier records to extend the trajectory.');
+  map.set('没有匹配的条目', 'No matching entries');
+  map.set('无文本', 'No text');
   map.set('在此工作区新建会话', 'New conversation in this workspace');
   map.set('等待审批', 'Waiting for approval');
   map.set('运行中', 'Running');
