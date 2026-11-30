@@ -81552,6 +81552,465 @@ function modelCatalog(backend = "cursor") {
   };
 }
 
+// packages/plugin/src/session-upstream-failure.ts
+var MAX_SESSION_UPSTREAM_FAILURE_BYTES = 32 * 1024;
+var MAX_DIAGNOSTIC_DEPTH = 24;
+var MAX_OBJECT_KEYS = 32;
+var MAX_ARRAY_ITEMS = 32;
+var MAX_PRIMARY_MESSAGE_BYTES = 8 * 1024;
+var MAX_CODEX_INFO_OBJECT_BYTES = 2048;
+var encoder2 = new TextEncoder();
+var attachedDiagnostics = /* @__PURE__ */ new WeakMap();
+var SENSITIVE_DIAGNOSTIC_KEYS = /* @__PURE__ */ new Set([
+  "authorization",
+  "proxyauthorization",
+  "apikey",
+  "xapikey",
+  "token",
+  "accesstoken",
+  "xaccesstoken",
+  "refreshtoken",
+  "idtoken",
+  "authtoken",
+  "xauthtoken",
+  "sessiontoken",
+  "xsessiontoken",
+  "clientsecret",
+  "secret",
+  "secretkey",
+  "xsecretkey",
+  "privatekey",
+  "password",
+  "passwd",
+  "pwd",
+  "cookie",
+  "setcookie",
+  "xcsrftoken",
+  "csrftoken",
+  "headers",
+  "requestheaders",
+  "responseheaders",
+  "credentials",
+  "bearer",
+  "jwt",
+  "stack",
+  "stacktrace",
+  "backtrace",
+  "frames",
+  "trace",
+  "cwd",
+  "workingdirectory",
+  "workdir",
+  "path",
+  "filepath",
+  "filename",
+  "dirname",
+  "directory",
+  "root",
+  "rootdir",
+  "homedir",
+  "localpath",
+  "remotepath",
+  "workspacepath",
+  "projectpath",
+  "binary",
+  "binarypath",
+  "executable",
+  "execpath",
+  "env",
+  "environment",
+  "argv",
+  "args",
+  "command",
+  "cmd",
+  "pid",
+  "ppid",
+  "uid",
+  "gid",
+  "hostname",
+  "prompt",
+  "prompts",
+  "systemprompt",
+  "system",
+  "instructions",
+  "developer",
+  "messages",
+  "input",
+  "inputs",
+  "source",
+  "sourcecode",
+  "codecontent",
+  "filecontent",
+  "body",
+  "rawbody",
+  "requestbody",
+  "responsebody",
+  "rawrequest",
+  "rawresponse",
+  "response",
+  "payload",
+  "transcript",
+  "history",
+  "stdin",
+  "stdout",
+  "stderr"
+]);
+var PROTOTYPE_POLLUTION_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+var SENSITIVE_DIAGNOSTIC_KEY_SUFFIX_RE = /(?:apikey|authtoken|accesstoken|refreshtoken|idtoken|sessiontoken|secretkey|privatekey|clientsecret|password|passwd|cookie)$/;
+var SENSITIVE_QUERY_PARAM_RE = /^(?:api[_-]?key|x[_-]?api[_-]?key|key|token|access[_-]?token|refresh[_-]?token|id[_-]?token|auth|auth[_-]?token|x[_-]?auth[_-]?token|secret|password|passwd|pwd|sig|signature|credential|session|jwt|x-amz-signature|x-amz-credential|x-amz-security-token|x-goog-signature|x-goog-credential)$/i;
+var URL_AND_PATH_TOKEN_RE = new RegExp(
+  [
+    // 1. Safe HTTP(S) URLs (matched first so later path branches never mangle them)
+    `https?:\\/\\/[^\\s"'<>\\)\\]}]+`,
+    // 2. file:// URIs
+    `file:\\/\\/[^\\s"'<>\\)\\]}]+`,
+    // 3. Quoted paths (including spaces)
+    '"(?:\\\\\\\\[^"\\r\\n]+|[A-Za-z]:[\\\\/][^"\\r\\n]*|~[\\\\/][^"\\r\\n]*|\\/(?:[^/\\r\\n"]+\\/)+[^"\\r\\n]*)"',
+    "'(?:\\\\\\\\[^'\\r\\n]+|[A-Za-z]:[\\\\/][^'\\r\\n]*|~[\\\\/][^'\\r\\n]*|\\/(?:[^/\\r\\n']+\\/)+[^'\\r\\n]*)'",
+    // 4. Unquoted Windows UNC path
+    `(?:^|[\\s("'\`=:\\[\\]{},;])\\\\\\\\[A-Za-z0-9._-]+\\\\[^\\s"'<>),;\\]{}]+`,
+    // 5. Unquoted Windows drive path
+    `(?:^|[\\s("'\`=:\\[\\]{},;])[A-Za-z]:[\\\\/][^\\s"'<>),;\\]{}]+`,
+    // 6. Unquoted home-relative path
+    `(?:^|[\\s("'\`=:\\[\\]{},;])~[\\\\/][^\\s"'<>),;\\]{}]+`,
+    // 7. Unquoted Unix absolute path
+    `(?:^|[\\s("'\`=:\\[\\]{},;])\\/(?:(?:Users|home|var|tmp|opt|etc|usr|srv|root|private|Volumes|Library|Applications|mnt|media|proc|sys|dev|run)(?:\\/[^\\s"'<>),;\\]{}]*)?|[^\\s"'<>),;\\]{}/]+\\/[^\\s"'<>),;\\]{}]+)`
+  ].join("|"),
+  "gi"
+);
+var HIDDEN_PROMPT_PAIRED_RE = /<(system-reminder|system_prompt|instructions|developer|system)\b[^>]*>[\s\S]*?<\/\1>/gi;
+var HIDDEN_PROMPT_UNCLOSED_RE = /<(?:system-reminder|system_prompt|instructions|developer)\b[^>]*>[\s\S]*$/gi;
+var PEM_PAIRED_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g;
+var PEM_UNCLOSED_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*$/g;
+var JS_STACK_RE = /(?:^|\r?\n)[ \t]*at[ \t]+(?:async[ \t]+)?(?:[^(\r\n]+[ \t]+\([^)\r\n]+\)|(?:https?:\/\/|file:\/\/|node:|\/|[A-Za-z]:[\\/])[^\r\n]+:\d+(?::\d+)?)/gm;
+var PY_STACK_RE = /(?:^|\r?\n)[ \t]*File "[^"\r\n]+", line \d+(?:, in [^\r\n]+)?/gm;
+var RUST_STACK_RE = /(?:^|\r?\n)[ \t]*\d+:[ \t]+0x[0-9a-f]+[^\r\n]*/gim;
+var AUTH_HEADER_RE = /\b((?:proxy-)?authorization|x-api-key|api-key|x-auth-token|x-access-token|x-session-token|cookie|set-cookie)\s*([:=])\s*(?!(?:(?:Bearer|Basic|Token)\s+)?(?:\[redacted\]|REDACTED(?=$|[\s,;'"`<>}\]&#])))(?:(?:Bearer|Basic|Token)\s+)?(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;'"`<>}\]&#]+)/gi;
+var BEARER_BASIC_RE = /\b(Bearer|Basic)\s+(?!\[redacted\]|REDACTED(?=$|[\s,;'"`<>}\]&#]))[A-Za-z0-9._~+/=-]{8,}/gi;
+var API_KEY_PREFIX_RE = /\b(?:sk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|glpat-[A-Za-z0-9_-]{12,}|hf_[A-Za-z0-9]{16,}|dsh_[A-Za-z0-9_-]{16,})\b/g;
+var JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
+var CREDENTIAL_KV_RE = /\b(api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|client[_-]?secret|private[_-]?key|secret[_-]?key|password|passwd|pwd|token|secret)\s*([:=])\s*(?!\[redacted\]|REDACTED(?=$|[\s,;'"`<>}\]&#]))(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;'"`<>}\]&#]+)/gi;
+var DELIMITER_CHARS = /* @__PURE__ */ new Set([" ", "	", "\r", "\n", "(", '"', "'", "`", "=", ":", "[", "]", "{", "}", ",", ";"]);
+var SCALAR_NUMBER_OR_STRING_KEYS = ["status", "statusCode", "httpStatusCode"];
+var SCALAR_TEXT_KEYS = ["type", "reason"];
+var CODEX_INFO_KEYS = ["codex_error_info", "codexErrorInfo"];
+var RETRY_SCALAR_KEYS = ["retryAfter", "retryAfterMs", "retry_after", "retry_after_ms"];
+var CONTEXT_TEXT_KEYS = ["provider", "model", "param", "requestId", "request_id"];
+var STRUCTURED_CHILD_KEYS = [
+  "details",
+  "additionalDetails",
+  "additional_details",
+  "data",
+  "error",
+  "errors",
+  "cause",
+  "info",
+  "metadata"
+];
+function attachSessionUpstreamFailure(error62, rawUpstreamError) {
+  const projected = projectSessionUpstreamFailure(rawUpstreamError);
+  if (projected !== void 0 && Object.keys(projected).length > 0) {
+    attachedDiagnostics.set(error62, projected);
+  }
+  return error62;
+}
+function propagateSessionUpstreamFailure(target3, source) {
+  const attached = readSessionUpstreamFailure(source);
+  if (attached !== void 0 && Object.keys(attached).length > 0) {
+    attachedDiagnostics.set(target3, attached);
+  }
+  return target3;
+}
+function readSessionUpstreamFailure(error62) {
+  if (typeof error62 !== "object" || error62 === null) return void 0;
+  const direct = attachedDiagnostics.get(error62);
+  if (direct !== void 0) return direct;
+  if (error62 instanceof Error && typeof error62.cause === "object" && error62.cause !== null) {
+    return attachedDiagnostics.get(error62.cause);
+  }
+  return void 0;
+}
+function isSensitiveDiagnosticKey(key) {
+  if (PROTOTYPE_POLLUTION_KEYS.has(key.toLowerCase())) return true;
+  const normalized = key.toLowerCase().replace(/[_-]/g, "");
+  return SENSITIVE_DIAGNOSTIC_KEYS.has(normalized) || SENSITIVE_DIAGNOSTIC_KEY_SUFFIX_RE.test(normalized);
+}
+function redactDiagnosticText(raw) {
+  if (raw.length === 0) return "";
+  let text = raw;
+  text = text.replace(HIDDEN_PROMPT_PAIRED_RE, "").replace(HIDDEN_PROMPT_UNCLOSED_RE, "").replace(PEM_PAIRED_RE, "[redacted]").replace(PEM_UNCLOSED_RE, "[redacted]");
+  text = text.replace(JS_STACK_RE, "").replace(PY_STACK_RE, "").replace(RUST_STACK_RE, "");
+  text = text.replace(URL_AND_PATH_TOKEN_RE, (token) => {
+    if (/^https?:\/\//i.test(token)) {
+      return sanitizeUrlToken(token);
+    }
+    if (/^file:\/\//i.test(token)) {
+      return "[path]";
+    }
+    if (token.startsWith('"') && token.endsWith('"')) {
+      return '"[path]"';
+    }
+    if (token.startsWith("'") && token.endsWith("'")) {
+      return "'[path]'";
+    }
+    const first2 = token[0];
+    if (first2 !== void 0 && DELIMITER_CHARS.has(first2)) {
+      return `${first2}[path]`;
+    }
+    return "[path]";
+  });
+  text = text.replace(AUTH_HEADER_RE, (_match, key, sep6) => sep6 === ":" ? `${key}: [redacted]` : `${key}=[redacted]`).replace(BEARER_BASIC_RE, "$1 [redacted]").replace(API_KEY_PREFIX_RE, "[redacted]").replace(JWT_RE, "[redacted]").replace(CREDENTIAL_KV_RE, "$1$2[redacted]");
+  return text.replace(/\n{3,}/g, "\n\n").trim();
+}
+function sanitizeUrlToken(token) {
+  const match = /[.,;:]+$/.exec(token);
+  const trailing = match ? match[0] : "";
+  const rawUrl = trailing.length > 0 ? token.slice(0, token.length - trailing.length) : token;
+  try {
+    const parsed = new URL(rawUrl);
+    parsed.username = "";
+    parsed.password = "";
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (SENSITIVE_QUERY_PARAM_RE.test(key)) {
+        parsed.searchParams.set(key, "REDACTED");
+      }
+    }
+    return `${parsed.toString()}${trailing}`;
+  } catch {
+    const stripped = rawUrl.replace(/\/\/[^/@\s]+@/, "//").replace(
+      /([?&])(api[_-]?key|x[_-]?api[_-]?key|key|token|access[_-]?token|refresh[_-]?token|id[_-]?token|auth|auth[_-]?token|x[_-]?auth[_-]?token|secret|password|passwd|pwd|sig|signature|credential|session|jwt|x-amz-signature|x-amz-credential|x-amz-security-token|x-goog-signature|x-goog-credential)=[^&#\s]*/gi,
+      "$1$2=REDACTED"
+    );
+    return stripped === rawUrl && rawUrl.includes("@") ? `[redacted-url]${trailing}` : `${stripped}${trailing}`;
+  }
+}
+function utf8Bytes(text) {
+  return encoder2.encode(text).byteLength;
+}
+function jsonBytes(value) {
+  return utf8Bytes(JSON.stringify(value));
+}
+function truncateUtf8(text, maxBytes2) {
+  if (maxBytes2 <= 0 || text.length === 0) return "";
+  if (utf8Bytes(text) <= maxBytes2) return text;
+  const suffix = maxBytes2 >= 4 ? "\u2026" : "";
+  const targetBytes = maxBytes2 - utf8Bytes(suffix);
+  let low = 0;
+  let high = text.length;
+  while (low < high) {
+    const mid = low + high + 1 >> 1;
+    let sliceEnd = mid;
+    if (sliceEnd > 0) {
+      const code = text.charCodeAt(sliceEnd - 1);
+      if (code >= 55296 && code <= 56319) {
+        sliceEnd -= 1;
+      }
+    }
+    if (utf8Bytes(text.slice(0, sliceEnd)) <= targetBytes) {
+      low = mid;
+    } else {
+      high = mid - 1;
+    }
+  }
+  let finalEnd = low;
+  if (finalEnd > 0) {
+    const code = text.charCodeAt(finalEnd - 1);
+    if (code >= 55296 && code <= 56319) {
+      finalEnd -= 1;
+    }
+  }
+  return `${text.slice(0, finalEnd)}${suffix}`;
+}
+function sanitizeDiagnosticString(raw, maxStringBytes) {
+  const redacted = redactDiagnosticText(raw);
+  if (redacted.length === 0) return void 0;
+  if (maxStringBytes <= 0) return void 0;
+  let cap = Math.max(0, maxStringBytes - 2);
+  let candidate = truncateUtf8(redacted, cap);
+  while (candidate.length > 0 && jsonBytes(candidate) > maxStringBytes) {
+    cap = Math.floor(cap * 0.85);
+    if (cap <= 0) return void 0;
+    candidate = truncateUtf8(redacted, cap);
+  }
+  return candidate.length > 0 ? candidate : void 0;
+}
+function projectSessionUpstreamFailure(raw, maxBytes2 = MAX_SESSION_UPSTREAM_FAILURE_BYTES) {
+  if (raw === null || raw === void 0) return void 0;
+  if (raw instanceof Error) {
+    const attached = readSessionUpstreamFailure(raw);
+    if (attached !== void 0) return projectSessionUpstreamFailure(attached, maxBytes2);
+    const rawCode = raw.code;
+    const fallback = {
+      ...typeof rawCode === "string" || typeof rawCode === "number" && Number.isFinite(rawCode) ? { code: rawCode } : {},
+      message: raw.message,
+      ...raw.cause !== void 0 ? { cause: raw.cause } : {}
+    };
+    return projectSessionUpstreamFailure(fallback, maxBytes2);
+  }
+  if (typeof raw === "string") {
+    const cap = Math.min(Math.max(0, maxBytes2 - 16), MAX_PRIMARY_MESSAGE_BYTES);
+    const message = sanitizeDiagnosticString(raw, cap);
+    return message !== void 0 ? { message } : void 0;
+  }
+  if (!isPlainRecord2(raw)) return void 0;
+  const budget = { remaining: Math.max(0, maxBytes2 - 2) };
+  const seen = /* @__PURE__ */ new Set();
+  const projected = projectRecord(raw, 0, budget, seen);
+  if (projected === void 0 || Object.keys(projected).length === 0) return void 0;
+  return projected;
+}
+function sanitizeCodexTurnError(error62) {
+  if (error62 === void 0 || error62 === null) return void 0;
+  const projected = projectSessionUpstreamFailure(error62);
+  if (projected === void 0 || Object.keys(projected).length === 0) {
+    return { message: "CodeX turn failed.", code: "codex-turn-failed" };
+  }
+  return projected;
+}
+function projectRecord(source, depth, budget, seen) {
+  if (depth >= MAX_DIAGNOSTIC_DEPTH || seen.has(source) || budget.remaining <= 2) return void 0;
+  seen.add(source);
+  try {
+    const result = {};
+    let keyCount = 0;
+    const processed = /* @__PURE__ */ new Set();
+    const tryAdd = (key, producer) => {
+      if (processed.has(key) || keyCount >= MAX_OBJECT_KEYS) return;
+      processed.add(key);
+      if (PROTOTYPE_POLLUTION_KEYS.has(key.toLowerCase())) return;
+      if (!Object.prototype.hasOwnProperty.call(source, key)) return;
+      if (isSensitiveDiagnosticKey(key)) return;
+      const overhead = utf8Bytes(JSON.stringify(key)) + (keyCount > 0 ? 2 : 1);
+      if (budget.remaining <= overhead) return;
+      const available = budget.remaining - overhead;
+      const value = producer(available);
+      if (value === void 0) return;
+      const valueBytes = jsonBytes(value);
+      if (valueBytes > available) return;
+      Object.defineProperty(result, key, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true
+      });
+      budget.remaining -= overhead + valueBytes;
+      keyCount += 1;
+    };
+    tryAdd("code", (available) => projectScalarCode(source.code, available));
+    for (const key of SCALAR_NUMBER_OR_STRING_KEYS) {
+      tryAdd(key, (available) => projectNumberOrString(source[key], available));
+    }
+    for (const key of SCALAR_TEXT_KEYS) {
+      tryAdd(key, (available) => projectStringOnly(source[key], available));
+    }
+    for (const key of CODEX_INFO_KEYS) {
+      tryAdd(key, (available) => projectCodexErrorInfo(source[key], depth, Math.min(available, MAX_CODEX_INFO_OBJECT_BYTES), seen));
+    }
+    tryAdd("retryable", () => typeof source.retryable === "boolean" ? source.retryable : void 0);
+    for (const key of RETRY_SCALAR_KEYS) {
+      tryAdd(key, (available) => projectNumberOrString(source[key], available));
+    }
+    for (const key of CONTEXT_TEXT_KEYS) {
+      tryAdd(key, (available) => projectStringOnly(source[key], available));
+    }
+    tryAdd("message", (available) => projectStringOnly(source.message, Math.min(available, MAX_PRIMARY_MESSAGE_BYTES)));
+    if (depth + 1 < MAX_DIAGNOSTIC_DEPTH) {
+      for (const key of STRUCTURED_CHILD_KEYS) {
+        tryAdd(key, (available) => {
+          const childBudget = { remaining: available };
+          return projectChildValue(source[key], depth + 1, childBudget, seen);
+        });
+      }
+      for (const key of Object.keys(source)) {
+        if (keyCount >= MAX_OBJECT_KEYS) break;
+        tryAdd(key, (available) => {
+          const childBudget = { remaining: available };
+          return projectChildValue(source[key], depth + 1, childBudget, seen);
+        });
+      }
+    }
+    return keyCount > 0 ? result : void 0;
+  } finally {
+    seen.delete(source);
+  }
+}
+function projectScalarCode(value, availableBytes) {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string") return sanitizeDiagnosticString(value, Math.min(availableBytes, 256));
+  return void 0;
+}
+function projectNumberOrString(value, availableBytes) {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string") return sanitizeDiagnosticString(value, Math.min(availableBytes, 1024));
+  return void 0;
+}
+function projectStringOnly(value, availableBytes) {
+  if (typeof value !== "string") return void 0;
+  return sanitizeDiagnosticString(value, availableBytes);
+}
+function projectCodexErrorInfo(value, depth, maxBytes2, seen) {
+  if (typeof value === "string") return sanitizeDiagnosticString(value, maxBytes2);
+  if (isPlainRecord2(value) && depth + 1 < MAX_DIAGNOSTIC_DEPTH) {
+    const subBudget = { remaining: Math.max(0, maxBytes2 - 2) };
+    return projectRecord(value, depth + 1, subBudget, seen);
+  }
+  return void 0;
+}
+function projectChildValue(value, depth, budget, seen) {
+  if (value === null || value === void 0 || budget.remaining <= 0) return void 0;
+  if (typeof value === "boolean") return budget.remaining >= 5 ? value : void 0;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return void 0;
+    return jsonBytes(value) <= budget.remaining ? value : void 0;
+  }
+  if (typeof value === "string") {
+    return sanitizeDiagnosticString(value, Math.min(budget.remaining, MAX_PRIMARY_MESSAGE_BYTES));
+  }
+  if (value instanceof Error) {
+    const attached = readSessionUpstreamFailure(value);
+    if (attached !== void 0) {
+      return projectChildValue(attached, depth, budget, seen);
+    }
+    const rawCode = value.code;
+    const fallback = {
+      ...typeof rawCode === "string" || typeof rawCode === "number" && Number.isFinite(rawCode) ? { code: rawCode } : {},
+      message: value.message,
+      ...value.cause !== void 0 ? { cause: value.cause } : {}
+    };
+    return projectChildValue(fallback, depth, budget, seen);
+  }
+  if (Array.isArray(value)) {
+    if (depth >= MAX_DIAGNOSTIC_DEPTH || seen.has(value) || budget.remaining < 2) return void 0;
+    seen.add(value);
+    try {
+      const items = [];
+      let remaining = budget.remaining - 2;
+      for (let i = 0; i < value.length && items.length < MAX_ARRAY_ITEMS; i += 1) {
+        const commaCost = items.length > 0 ? 1 : 0;
+        if (remaining <= commaCost) break;
+        const itemBudget = { remaining: remaining - commaCost };
+        const projected = projectChildValue(value[i], depth + 1, itemBudget, seen);
+        if (projected === void 0) continue;
+        const bytes = jsonBytes(projected);
+        if (bytes + commaCost > remaining) break;
+        items.push(projected);
+        remaining -= bytes + commaCost;
+      }
+      return items.length > 0 ? items : void 0;
+    } finally {
+      seen.delete(value);
+    }
+  }
+  if (isPlainRecord2(value)) {
+    const subBudget = { remaining: Math.max(0, budget.remaining - 2) };
+    return projectRecord(value, depth, subBudget, seen);
+  }
+  return void 0;
+}
+function isPlainRecord2(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 // packages/plugin/src/virtual-harness-core.ts
 function isRecord4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -81712,10 +82171,22 @@ function piStreamOutcome(reason) {
 }
 function piPromptOutcome(kind, update) {
   if (update.stopReason === "cancelled") return { kind: "aborted", reason: { kind: "user" } };
-  if (kind === "prompt_failed" || update.stopReason === "error") return {
-    kind: "error",
-    error: { code: "PI_PROMPT_FAILED", message: "Pi reply failed." }
-  };
+  if (kind === "prompt_failed" || update.stopReason === "error") {
+    const projected = projectSessionUpstreamFailure(update.error);
+    const updateCode = string4(update.code)?.trim();
+    const projectedCode = projected ? typeof projected.code === "string" ? projected.code.trim() : typeof projected.code === "number" && Number.isFinite(projected.code) ? String(projected.code) : void 0 : void 0;
+    const code = (updateCode && updateCode.length > 0 ? updateCode : void 0) ?? (projectedCode && projectedCode.length > 0 ? projectedCode : void 0) ?? "PI_PROMPT_FAILED";
+    const projectedMessage = projected ? string4(projected.message)?.trim() || string4(projected.reason)?.trim() : void 0;
+    const message = (projectedMessage && projectedMessage.length > 0 ? projectedMessage : void 0) ?? "Pi reply failed.";
+    return {
+      kind: "error",
+      error: {
+        ...projected ?? {},
+        code,
+        message
+      }
+    };
+  }
   if (update.stopReason === "max_tokens") return { kind: "max-tokens" };
   return { kind: "completed" };
 }
@@ -85040,6 +85511,12 @@ var imageBlock = external_exports.object({
   }
 });
 var promptBlock = external_exports.union([textBlock, imageBlock]);
+var clientRequestId = external_exports.string().min(1).max(128).refine(
+  (value) => value.trim().length > 0 && !/[\r\n\0]/.test(value)
+);
+var promptMeta = external_exports.object({
+  "openandroidintelligence/clientRequestId": clientRequestId.optional()
+}).strict();
 var acpToolStreamSchema = external_exports.object({
   backend: backendId,
   endpoint: external_exports.enum(ACP_TOOL_STREAM_ENDPOINTS),
@@ -85124,7 +85601,8 @@ var schemas = {
   "session/prompt": external_exports.object({
     sessionId: id2,
     backend: backendId.optional(),
-    prompt: external_exports.array(promptBlock).min(1).max(16).refine((parts) => parts.filter((part) => part.type === "image").length <= 4)
+    prompt: external_exports.array(promptBlock).min(1).max(16).refine((parts) => parts.filter((part) => part.type === "image").length <= 4),
+    _meta: promptMeta.optional()
   }).strict(),
   "session/cancel": external_exports.object({
     sessionId: id2
@@ -85897,11 +86375,11 @@ var REMOTE_STATE_OMIT_KEYS = /* @__PURE__ */ new Set([
   "telemetryPrompt",
   "releaseNotes"
 ]);
-function isPlainRecord2(value) {
+function isPlainRecord3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function sanitizeBotRequestBody(body) {
-  const payload = isPlainRecord2(body.payload) ? body.payload : void 0;
+  const payload = isPlainRecord3(body.payload) ? body.payload : void 0;
   if (body.endpoint === "approval-answer") {
     const choice = payload?.choice;
     if (choice !== "allow" && choice !== "reject") {
@@ -85913,7 +86391,7 @@ function sanitizeBotRequestBody(body) {
   }
   if (body.endpoint === "set-prefs" && payload !== void 0) {
     const hasCss = Object.hasOwn(payload, "css");
-    const rawAppearance = isPlainRecord2(payload.appearance) ? payload.appearance : void 0;
+    const rawAppearance = isPlainRecord3(payload.appearance) ? payload.appearance : void 0;
     const hasRestrictedAppearance = rawAppearance !== void 0 && Object.keys(rawAppearance).some((key) => COMPUTER_APPEARANCE_KEYS.has(key));
     if (hasCss || hasRestrictedAppearance) {
       const nextPayload = { ...payload };
@@ -85946,16 +86424,16 @@ function sanitizeBotPayloadValue(endpoint, value) {
   for (const key of REMOTE_STATE_OMIT_KEYS) {
     if (Object.hasOwn(value, key)) delete ensureCopy()[key];
   }
-  if (isPlainRecord2(value.phone) && Object.hasOwn(value.phone, "pairing")) {
+  if (isPlainRecord3(value.phone) && Object.hasOwn(value.phone, "pairing")) {
     const nextPhone = { ...value.phone };
     delete nextPhone.pairing;
     ensureCopy().phone = nextPhone;
   }
-  if (isPlainRecord2(value.work) && Array.isArray(value.work.approvals) && value.work.approvals.some((entry) => isPlainRecord2(entry) && Object.hasOwn(entry, "alwaysAllow"))) {
+  if (isPlainRecord3(value.work) && Array.isArray(value.work.approvals) && value.work.approvals.some((entry) => isPlainRecord3(entry) && Object.hasOwn(entry, "alwaysAllow"))) {
     ensureCopy().work = {
       ...value.work,
       approvals: value.work.approvals.map((entry) => {
-        if (!isPlainRecord2(entry) || !Object.hasOwn(entry, "alwaysAllow")) return entry;
+        if (!isPlainRecord3(entry) || !Object.hasOwn(entry, "alwaysAllow")) return entry;
         const copy = { ...entry };
         delete copy.alwaysAllow;
         return copy;
@@ -85965,9 +86443,9 @@ function sanitizeBotPayloadValue(endpoint, value) {
   return nextValue ?? value;
 }
 function sanitizeBotResponseJson(endpoint, json2) {
-  if (!isPlainRecord2(json2)) return json2;
+  if (!isPlainRecord3(json2)) return json2;
   if (typeof json2.ok === "boolean") {
-    if (json2.ok !== true || !isPlainRecord2(json2.value)) return json2;
+    if (json2.ok !== true || !isPlainRecord3(json2.value)) return json2;
     const nextValue = sanitizeBotPayloadValue(endpoint, json2.value);
     return nextValue === json2.value ? json2 : { ...json2, value: nextValue };
   }
@@ -87195,21 +87673,15 @@ function turnEndReason(turn) {
   return { kind: "completed" };
 }
 function projectTurnError(error62) {
-  if (typeof error62 === "string") {
-    const message2 = error62.trim();
-    return {
-      message: message2 === "" ? "CodeX turn failed." : message2,
-      code: "codex-turn-failed"
-    };
-  }
-  const value = record2(error62);
-  const message = string4(value.message)?.trim();
-  const codexInfo = string4(value.codex_error_info)?.trim();
-  const code = (codexInfo && codexInfo !== "" ? codexInfo : void 0) ?? string4(value.code)?.trim() ?? "codex-turn-failed";
+  const value = projectSessionUpstreamFailure(error62) ?? {};
+  const message = string4(value.message)?.trim() || string4(value.rawText)?.trim();
+  const codexInfo = string4(value.codex_error_info)?.trim() || string4(value.codexErrorInfo)?.trim();
+  const rawCode = typeof value.code === "number" && Number.isFinite(value.code) ? value.code : string4(value.code)?.trim() || void 0;
+  const code = codexInfo !== void 0 && codexInfo !== "" ? codexInfo : rawCode !== void 0 ? rawCode : "codex-turn-failed";
   return {
-    message: message && message !== "" ? message : "CodeX turn failed.",
-    code: code === "" ? "codex-turn-failed" : code,
-    ...codexInfo && codexInfo !== "" ? { codex_error_info: codexInfo } : {}
+    ...value,
+    message: message || "CodeX turn failed.",
+    code
   };
 }
 
@@ -87253,8 +87725,9 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
     }
     turnNumber += 1;
     const turnActive = isActiveCodexTurn(turn);
+    const nativeTurnId = typeof turn.id === "string" && turn.id.length > 0 ? turn.id : void 0;
     const time3 = normalizeTime(turn.createdAt) || normalizeTime(turn.startedAt) || normalizeTime(thread.createdAt) || Date.now();
-    append("turn/start", { turn: turnNumber }, time3);
+    append("turn/start", { turn: turnNumber, ...nativeTurnId === void 0 ? {} : { nativeTurnId } }, time3);
     append("step/start", { turn: turnNumber, step: 1 }, time3);
     for (let itemIndex = 0; itemIndex < turnItems.length; itemIndex += 1) {
       const item = turnItems[itemIndex];
@@ -87289,6 +87762,7 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
     append("step/end", { turn: turnNumber, step: 1 }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time3);
     append("turn/end", {
       turn: turnNumber,
+      ...nativeTurnId === void 0 ? {} : { nativeTurnId },
       reason: turnEndReason(turn)
     }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time3);
   }
@@ -87443,19 +87917,22 @@ function itemEvents(item, turn, step, requestId2, selection = modelSelection(), 
       toolResultEvent(item, turn, step, id7, toolResultText(item, type, text), sessionId, cacheToolImages)
     ];
   }
-  if (type === "error") return [{
-    type: "assistant/message",
-    data: {
-      turn,
-      step,
-      message: {
-        id: id7,
-        role: "assistant",
-        content: [{ type: "text", text: text ?? "CodeX reported an error." }],
-        source: { kind: "model", provider: effectiveSelection.provider, model: effectiveSelection.model }
+  if (type === "error") {
+    const safeText = text === void 0 ? void 0 : redactDiagnosticText(text);
+    return [{
+      type: "assistant/message",
+      data: {
+        turn,
+        step,
+        message: {
+          id: id7,
+          role: "assistant",
+          content: [{ type: "text", text: safeText && safeText.length > 0 ? safeText : "CodeX reported an error." }],
+          source: { kind: "model", provider: effectiveSelection.provider, model: effectiveSelection.model }
+        }
       }
-    }
-  }];
+    }];
+  }
   return [];
 }
 function messageContent(item, attachmentSeed, fallbackText, supplementalImages = []) {
@@ -97254,7 +97731,10 @@ var CODEX_THREAD_UNMATERIALIZED = "CODEX_THREAD_UNMATERIALIZED";
 var CODEX_UNMATERIALIZED_THREAD_MESSAGE = "Codex thread has no turns yet.";
 function safeUpstreamError(value, method) {
   if (!isRecord12(value) || typeof value.message !== "string") {
-    return new CodexAppServerError("CODEX_UPSTREAM_ERROR", "Codex App Server rejected the request.");
+    return attachSessionUpstreamFailure(
+      new CodexAppServerError("CODEX_UPSTREAM_ERROR", "Codex App Server rejected the request."),
+      value
+    );
   }
   const message = value.message.toLowerCase();
   if (method === "thread/goal/get" && (value.code === -32601 || message === "goals feature is disabled" || message.startsWith("unknown variant `thread/goal/get`") || message.startsWith("ephemeral thread does not support goals:"))) {
@@ -97267,11 +97747,17 @@ function safeUpstreamError(value, method) {
     return new CodexAppServerError(CODEX_THREAD_UNMATERIALIZED, CODEX_UNMATERIALIZED_THREAD_MESSAGE);
   }
   if (message.includes("no rollout found")) {
-    return new CodexAppServerError("CODEX_UPSTREAM_ERROR", "Codex thread state is not persisted yet.");
+    return attachSessionUpstreamFailure(
+      new CodexAppServerError("CODEX_UPSTREAM_ERROR", "Codex thread state is not persisted yet."),
+      value
+    );
   }
-  return new CodexAppServerError(
-    "CODEX_UPSTREAM_ERROR",
-    message.includes("not initialized") ? "Codex App Server is not initialized." : "Codex App Server rejected the request."
+  return attachSessionUpstreamFailure(
+    new CodexAppServerError(
+      "CODEX_UPSTREAM_ERROR",
+      message.includes("not initialized") ? "Codex App Server is not initialized." : "Codex App Server rejected the request."
+    ),
+    value
   );
 }
 function isRecord12(value) {
@@ -98535,13 +99021,46 @@ var CodexRemoteDomain = class {
     const envelope = parseCallEnvelope(input4);
     const call = parseCodexCall(envelope.method, envelope.params);
     const assertCurrent = this.captureCallScope(connectionId);
-    const action = async () => {
-      const result = await this.callInternal(connectionId, call, assertCurrent);
-      assertCurrent();
-      return result;
-    };
+    const diagnosticScope = { authorized: false };
     const threadId = threadIdFromParams(call.params);
+    const action = async () => {
+      try {
+        const result = await this.callInternal(connectionId, call, assertCurrent, diagnosticScope);
+        assertCurrent();
+        return result;
+      } catch (error62) {
+        const mapped = mapAppServerError(error62);
+        const upstream = this.resolveAuthorizedUpstreamFailure(
+          connectionId,
+          threadId,
+          diagnosticScope.authorized,
+          assertCurrent,
+          mapped
+        );
+        if (upstream !== void 0 && mapped instanceof RpcError) {
+          throw new RpcError(mapped.code, mapped.message, { upstream }, mapped.retryable);
+        }
+        throw mapped;
+      }
+    };
     return threadId === void 0 ? action() : this.threadLifecycle.use(threadId, action);
+  }
+  resolveAuthorizedUpstreamFailure(connectionId, threadId, authorized, assertCurrent, mapped) {
+    if (!authorized || !(mapped instanceof RpcError) || mapped.code !== "CODEX_UPSTREAM_ERROR" || mapped.details !== void 0) {
+      return void 0;
+    }
+    try {
+      assertCurrent();
+    } catch {
+      return void 0;
+    }
+    if (threadId !== void 0) {
+      const owner = this.turnOwners.get(threadId);
+      if (owner !== void 0 && owner.connectionId !== connectionId) {
+        return void 0;
+      }
+    }
+    return readSessionUpstreamFailure(mapped);
   }
   useThread(threadId, action) {
     return this.threadLifecycle.use(threadId, action);
@@ -98597,7 +99116,7 @@ var CodexRemoteDomain = class {
       }
     };
   }
-  async callInternal(connectionId, call, assertCurrent) {
+  async callInternal(connectionId, call, assertCurrent, diagnosticScope) {
     assertCurrent();
     const attached = this.peers.has(connectionId);
     if (call.method === "account/read") {
@@ -98638,6 +99157,7 @@ var CodexRemoteDomain = class {
     if (call.method === "thread/start") {
       const cwd2 = await this.requireCodexWorkspacePath(call.params.cwd);
       assertCurrent();
+      diagnosticScope.authorized = true;
       const permission = codexPermission(call.params, "workspace-write");
       const result = await this.callUpstream(call.method, {
         ...permission.params,
@@ -98661,7 +99181,9 @@ var CodexRemoteDomain = class {
     if (call.method === "dsh/sessionHistory") {
       const latestHistory = call.params.beforeSeq === void 0 && call.params.throughSeq === void 0;
       const watermark = latestHistory ? this.nextBufferSeq : void 0;
-      const thread = await this.readThreadForHistory(connectionId, threadId);
+      const thread = await this.readThreadForHistory(connectionId, threadId, () => {
+        diagnosticScope.authorized = true;
+      });
       assertCurrent();
       if (watermark !== void 0) this.pruneBufferedFramesAgainstHistory(threadId, thread, watermark);
       let page;
@@ -98695,7 +99217,9 @@ var CodexRemoteDomain = class {
     }
     if (call.method === "dsh/sessionAttachment") {
       const attachmentId = call.params.attachmentId;
-      const thread = await this.readThreadForHistory(connectionId, threadId);
+      const thread = await this.readThreadForHistory(connectionId, threadId, () => {
+        diagnosticScope.authorized = true;
+      });
       const history2 = projectCodexNativeHistory(thread, `codex:${threadId}`);
       const found = findProjectedImageAttachment(history2.entries, attachmentId);
       if (found === void 0) {
@@ -98709,6 +99233,7 @@ var CodexRemoteDomain = class {
     const allowedThread = threadId === void 0 ? void 0 : await this.readKnownThread(threadId);
     assertCurrent();
     if (threadId !== void 0) {
+      diagnosticScope.authorized = true;
       this.rememberThread(connectionId, threadId);
       if (allowedThread !== void 0) this.rememberThreadMeta(threadId, allowedThread.thread, allowedThread.cwd);
     }
@@ -98720,7 +99245,7 @@ var CodexRemoteDomain = class {
       if (this.hasPendingApprovalForThread(threadId)) {
         throw new RpcError("CODEX_THREAD_BUSY", "Resolve pending CodeX approvals before changing permissions.");
       }
-      return this.changeThreadPermission(threadId, call.params, allowedThread, assertCurrent);
+      return this.changeThreadPermission(connectionId, threadId, call.params, allowedThread, assertCurrent);
     }
     if (call.method === "thread/read") {
       const watermark = call.params.includeTurns === true ? this.nextBufferSeq : void 0;
@@ -98732,7 +99257,7 @@ var CodexRemoteDomain = class {
           this.pruneBufferedFramesAgainstHistory(threadId, thread, watermark);
         }
       }
-      return result;
+      return sanitizeCodexThreadReadResult(result);
     }
     if (call.method === "thread/unsubscribe") {
       const bridge = this.peers.get(connectionId);
@@ -99151,11 +99676,12 @@ var CodexRemoteDomain = class {
       this.attention?.onSessionRemoved("codex", `codex:${threadId}`);
       if (!releasing) this.recentFrames.delete(threadId);
     }
+    const sanitizedParams = sanitizeCodexInboundParams(message.method, message.params);
     if (message.method === "turn/completed" && threadId !== void 0) {
       this.turnOwners.delete(threadId);
       this.clearTurnWatchdog(threadId);
       this.threadLifecycle.active(threadId, false);
-      const turn = isRecord14(message.params) && isRecord14(message.params.turn) ? message.params.turn : void 0;
+      const turn = isRecord14(sanitizedParams) && isRecord14(sanitizedParams.turn) ? sanitizedParams.turn : void 0;
       const turnStatus = typeof turn?.status === "string" ? turn.status : void 0;
       if (turnStatus === "interrupted" || turnStatus === "cancelled") {
         this.attention?.onSessionCancelled("codex", `codex:${threadId}`);
@@ -99214,7 +99740,7 @@ var CodexRemoteDomain = class {
     if (this.turnOwners.has(threadId)) this.armTurnWatchdog(threadId);
     await this.publishToThread(threadId, {
       method: message.method,
-      params: message.params
+      params: sanitizedParams
     }, receivedAt);
   }
   /** Synthesize live pending approvals for a newly attached stream without polluting `recentFrames`. */
@@ -99286,7 +99812,11 @@ var CodexRemoteDomain = class {
       }
     }
   }
-  async publishToThread(threadId, frame, receivedAt = Date.now()) {
+  async publishToThread(threadId, rawFrame, receivedAt = Date.now()) {
+    const frame = {
+      method: rawFrame.method,
+      params: sanitizeCodexInboundParams(rawFrame.method, rawFrame.params)
+    };
     const subscribers = [...this.peers.values()].filter((peer) => peer.hasThreadSubscription(threadId));
     if (subscribers.length === 0) {
       this.bufferFrame(threadId, frame, receivedAt);
@@ -99436,7 +99966,14 @@ var CodexRemoteDomain = class {
     if (preset === void 0) this.permissionPresets.delete(threadId);
     else this.permissionPresets.set(threadId, preset);
   }
-  async changeThreadPermission(threadId, params, allowed, assertCurrent) {
+  async changeThreadPermission(connectionId, threadId, params, allowed, assertCurrent) {
+    const assertCanMutate = () => {
+      assertCurrent();
+      const owner = this.turnOwners.get(threadId);
+      if (owner !== void 0 && owner.connectionId !== connectionId) {
+        throw new RpcError("CODEX_THREAD_BUSY", "Another Remote client is writing to this CodeX thread.");
+      }
+    };
     const permission = codexPermission(params);
     const settings = {
       ...codexTurnPermissionParams(permission, allowed.cwd),
@@ -99445,10 +99982,10 @@ var CodexRemoteDomain = class {
     let result;
     try {
       await this.callUpstream("thread/settings/update", { threadId, ...settings });
-      assertCurrent();
+      assertCanMutate();
       result = { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy };
     } catch (error62) {
-      assertCurrent();
+      assertCanMutate();
       if (isUnpersistedThreadError(error62)) {
         return { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy };
       }
@@ -99459,19 +99996,19 @@ var CodexRemoteDomain = class {
           ...codexThreadPermissionParams(permission),
           excludeTurns: true
         });
-        assertCurrent();
+        assertCanMutate();
       } catch (resumeError) {
-        assertCurrent();
+        assertCanMutate();
         if (isUnpersistedThreadError(resumeError)) {
           return { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy };
         }
         throw resumeError;
       }
       await this.assertResultThreadAllowed(result);
-      assertCurrent();
+      assertCanMutate();
       if (codexPermissionPresetFromResponse(result) !== params.permissionPreset) {
         await this.callUpstream("thread/settings/update", { threadId, ...settings });
-        assertCurrent();
+        assertCanMutate();
         result = { ...isRecord14(result) ? result : {}, ...settings, sandbox: settings.sandboxPolicy };
       }
     }
@@ -99594,8 +100131,9 @@ var CodexRemoteDomain = class {
     }
     return { thread, ...typeof thread.cwd === "string" && thread.cwd.length > 0 ? { cwd: thread.cwd } : {} };
   }
-  async readThreadForHistory(connectionId, threadId) {
+  async readThreadForHistory(connectionId, threadId, onAuthorized) {
     const { thread: metadata } = await this.readKnownThread(threadId);
+    onAuthorized?.();
     try {
       return { ...metadata, turns: await this.readThreadTurns(connectionId, threadId, "full") };
     } catch (fullError) {
@@ -100446,9 +100984,142 @@ function mapAppServerError(error62) {
     if (error62.code === "CODEX_UPSTREAM_ERROR" && isActiveWriterMessage(error62.message)) {
       return new RpcError("CODEX_THREAD_BUSY", "The selected CodeX thread is already active in another CodeX client.");
     }
-    return new RpcError(error62.code, error62.message, void 0, error62.code === "CODEX_REQUEST_TIMEOUT");
+    const mapped = new RpcError(error62.code, error62.message, void 0, error62.code === "CODEX_REQUEST_TIMEOUT");
+    if (error62.code === "CODEX_UPSTREAM_ERROR") {
+      propagateSessionUpstreamFailure(mapped, error62);
+    }
+    return mapped;
   }
   return new RpcError("CODEX_UPSTREAM_ERROR", "Codex App Server could not complete the request.");
+}
+function sanitizeCodexThreadReadResult(result) {
+  if (!isRecord14(result) || !isRecord14(result.thread) || !Array.isArray(result.thread.turns)) {
+    return result;
+  }
+  return {
+    ...result,
+    thread: {
+      ...result.thread,
+      turns: result.thread.turns.map((rawTurn) => sanitizeCodexTurn(rawTurn))
+    }
+  };
+}
+function sanitizeCodexInboundParams(method, params) {
+  if (!isRecord14(params)) return params;
+  if (method === "turn/completed" && isRecord14(params.turn)) {
+    return {
+      ...params,
+      turn: sanitizeCodexTurn(params.turn)
+    };
+  }
+  if ((method === "item/completed" || method === "item/started") && isRecord14(params.item) && params.item.type === "error") {
+    return {
+      ...params,
+      item: sanitizeCodexErrorItem(params.item)
+    };
+  }
+  return params;
+}
+function sanitizeCodexTurn(rawTurn) {
+  if (!isRecord14(rawTurn)) return rawTurn;
+  const hasError = rawTurn.error !== void 0 && rawTurn.error !== null;
+  const sanitizedError = hasError ? sanitizeCodexTurnError(rawTurn.error) : void 0;
+  const items = Array.isArray(rawTurn.items) ? rawTurn.items.map((item) => isRecord14(item) && item.type === "error" ? sanitizeCodexErrorItem(item) : item) : void 0;
+  if (!hasError && items === void 0) return rawTurn;
+  return {
+    ...rawTurn,
+    ...hasError ? { error: sanitizedError } : {},
+    ...items !== void 0 ? { items } : {}
+  };
+}
+var CODEX_ERROR_ITEM_EXPLICIT_KEYS = /* @__PURE__ */ new Set([
+  "id",
+  "type",
+  "status",
+  "createdAt",
+  "updatedAt",
+  "text",
+  "message",
+  "content",
+  "summary",
+  "output",
+  "aggregatedOutput",
+  "error"
+]);
+function sanitizeCodexErrorDisplayText(raw) {
+  const safe = redactDiagnosticText(raw);
+  return safe.length > 0 ? safe : "CodeX reported an error.";
+}
+function sanitizeCodexErrorItem(item) {
+  const next = { type: "error" };
+  if (typeof item.id === "string") next.id = item.id;
+  if (typeof item.status === "string") next.status = item.status;
+  for (const timeKey of ["createdAt", "updatedAt"]) {
+    const value = item[timeKey];
+    if (typeof value === "number" && Number.isFinite(value)) {
+      next[timeKey] = value;
+    } else if (typeof value === "string") {
+      const safeTime = redactDiagnosticText(value);
+      if (safeTime.length > 0) next[timeKey] = safeTime;
+    }
+  }
+  for (const textKey of ["text", "message", "output", "aggregatedOutput"]) {
+    const value = item[textKey];
+    if (typeof value === "string") {
+      next[textKey] = sanitizeCodexErrorDisplayText(value);
+    }
+  }
+  if (typeof item.content === "string") {
+    next.content = sanitizeCodexErrorDisplayText(item.content);
+  } else if (Array.isArray(item.content)) {
+    next.content = item.content.flatMap((part) => {
+      if (typeof part === "string") {
+        return [sanitizeCodexErrorDisplayText(part)];
+      }
+      if (!isRecord14(part)) return [];
+      const sanitizedPart = {};
+      if (typeof part.type === "string") sanitizedPart.type = part.type;
+      for (const partKey of ["text", "content", "message"]) {
+        if (typeof part[partKey] === "string") {
+          sanitizedPart[partKey] = sanitizeCodexErrorDisplayText(part[partKey]);
+        }
+      }
+      return Object.keys(sanitizedPart).length > 0 ? [sanitizedPart] : [];
+    });
+  }
+  if (Array.isArray(item.summary)) {
+    next.summary = item.summary.filter((entry) => typeof entry === "string").map((entry) => redactDiagnosticText(entry)).filter((entry) => entry.length > 0);
+  }
+  if (item.error !== void 0 && item.error !== null) {
+    next.error = sanitizeCodexTurnError(item.error);
+  }
+  const extra2 = {};
+  let hasExtra = false;
+  for (const key of Object.keys(item)) {
+    if (CODEX_ERROR_ITEM_EXPLICIT_KEYS.has(key)) continue;
+    Object.defineProperty(extra2, key, {
+      value: item[key],
+      enumerable: true,
+      writable: true,
+      configurable: true
+    });
+    hasExtra = true;
+  }
+  if (hasExtra) {
+    const projectedExtra = projectSessionUpstreamFailure(extra2);
+    if (projectedExtra !== void 0) {
+      for (const key of Object.keys(projectedExtra)) {
+        if (Object.prototype.hasOwnProperty.call(next, key)) continue;
+        Object.defineProperty(next, key, {
+          value: projectedExtra[key],
+          enumerable: true,
+          writable: true,
+          configurable: true
+        });
+      }
+    }
+  }
+  return next;
 }
 function errorCode2(error62) {
   if (error62 instanceof RpcError || error62 instanceof CodexAppServerError) return error62.code;
@@ -100913,11 +101584,13 @@ var AcpStdioJsonRpcChannel = class {
       if ("error" in value && value.error !== void 0) {
         const authDiagnostic = detectUpstreamAuthFailure(this.options.getBackend(), value.error, this.options.getAuthMethods());
         if (authDiagnostic) this.options.onAuthDiagnostic(authDiagnostic);
-        pending.reject(this.options.createError(
+        const error62 = this.options.createError(
           this.options.errorCode("UPSTREAM_ERROR"),
           authDiagnostic?.guidance ?? safeUpstreamError2(value.error, this.options.getLabel()),
           authDiagnostic ? { authDiagnostic } : void 0
-        ));
+        );
+        attachSessionUpstreamFailure(error62, value.error);
+        pending.reject(error62);
       } else {
         pending.resolve(value.result);
       }
@@ -104687,7 +105360,12 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
           } catch {
           }
           if (result.status === "ERROR") {
-            current.reject(new AntigravityAcpError("ANTIGRAVITY_TURN_FAILED", String(result.error ?? "Execution error")));
+            const error62 = new AntigravityAcpError("ANTIGRAVITY_TURN_FAILED", "Antigravity turn failed.");
+            const upstreamError = extractAntigravityResultError(result);
+            if (upstreamError !== void 0) {
+              attachSessionUpstreamFailure(error62, upstreamError);
+            }
+            current.reject(error62);
           } else {
             current.resolve({ stopReason: "end_turn", response: result.response });
           }
@@ -104716,6 +105394,31 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     }
   }
 };
+var AGY_RESULT_ERROR_FIELDS = [
+  "code",
+  "status",
+  "statusCode",
+  "httpStatusCode",
+  "type",
+  "reason",
+  "message",
+  "details",
+  "retryable",
+  "retryAfter",
+  "retryAfterMs"
+];
+function extractAntigravityResultError(result) {
+  if (result.error !== void 0 && result.error !== null) {
+    return result.error;
+  }
+  const extracted = {};
+  for (const key of AGY_RESULT_ERROR_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(result, key) && result[key] !== void 0) {
+      extracted[key] = result[key];
+    }
+  }
+  return Object.keys(extracted).length > 0 ? extracted : void 0;
+}
 function withoutSelectionArgs(args) {
   const filtered = [];
   for (let i = 0; i < args.length; i++) {
@@ -106949,23 +107652,32 @@ var AcpRemoteGateway = class {
     const envelope = parseCallEnvelope2(input4);
     const call = parseAcpCall(envelope.method, envelope.params);
     const sessionId = sessionIdFromParams(call.method, call.params);
-    const backend = typeof call.params.backend === "string" ? call.params.backend : call.method === "dsh/sessionHistory" ? this.resolveHistoryTarget(call.params).backend : sessionId ? this.sessionBackends.get(sessionId) ?? this.defaultBackend() : void 0;
+    const backend = typeof call.params.backend === "string" ? call.params.backend : call.method === "dsh/sessionHistory" ? this.resolveHistoryTarget(call.params).backend : call.method === "session/new" ? this.defaultBackend() : sessionId ? this.sessionBackends.get(sessionId) ?? this.defaultBackend() : void 0;
     const assertScope = this.captureCallScope(connectionId, typeof backend === "string" ? backend : this.defaultBackend());
     const assertCurrent = () => {
       historySignal?.throwIfAborted();
       assertScope();
     };
+    const diagnosticScope = { authorized: false };
     const reserve = backend === "opencode" && sessionId !== void 0 && ["session/load", "session/prompt", "dsh/selectModel"].includes(call.method);
     if (reserve) {
       if (this.archivingSessions.has(sessionId)) throw new RpcError("ACP_SESSION_BUSY", "The OpenCode session is being archived.");
       this.opencodeOperations.set(sessionId, (this.opencodeOperations.get(sessionId) ?? 0) + 1);
     }
     try {
-      const result = await this.callInternal(connectionId, call, assertCurrent, historySignal);
+      const result = await this.callInternal(connectionId, call, assertCurrent, diagnosticScope, historySignal);
       assertCurrent();
       return result;
     } catch (error62) {
-      throw mapAcpError(error62);
+      const includeUpstream = this.canExposeAcpUpstreamDiagnostic(
+        connectionId,
+        call,
+        sessionId,
+        backend,
+        diagnosticScope.authorized,
+        assertCurrent
+      );
+      throw mapAcpError(error62, includeUpstream);
     } finally {
       if (reserve) {
         const remaining = (this.opencodeOperations.get(sessionId) ?? 1) - 1;
@@ -106973,6 +107685,34 @@ var AcpRemoteGateway = class {
         else this.opencodeOperations.delete(sessionId);
       }
     }
+  }
+  canExposeAcpUpstreamDiagnostic(connectionId, call, sessionId, backend, authorized, assertCurrent) {
+    if (!authorized) return false;
+    try {
+      assertCurrent();
+    } catch {
+      return false;
+    }
+    if (call.method === "dsh/sessionHistory") {
+      const target3 = this.resolveHistoryTarget(call.params);
+      if (target3.boundBackend !== void 0 && target3.boundBackend !== target3.backend || target3.parsedPrefix && target3.parsedPrefix.backend !== target3.backend) {
+        return false;
+      }
+      const owner2 = this.sessionOwners.get(target3.conversationId);
+      if (owner2 !== void 0 && owner2 !== connectionId) return false;
+      const knownBackend2 = this.sessionBackends.get(target3.conversationId) ?? this.sessionCwds.get(target3.conversationId)?.backend;
+      return knownBackend2 === target3.backend;
+    }
+    if (call.method === "session/new") {
+      const resolvedBackend = backend ?? this.defaultBackend();
+      return typeof resolvedBackend === "string" && this.isAvailable();
+    }
+    if (sessionId === void 0) return false;
+    const owner = this.sessionOwners.get(sessionId);
+    if (owner !== void 0 && owner !== connectionId) return false;
+    const knownBackend = this.sessionBackends.get(sessionId) ?? this.sessionCwds.get(sessionId)?.backend;
+    if (knownBackend !== void 0 && backend !== void 0 && knownBackend !== backend) return false;
+    return true;
   }
   resolveHistoryTarget(params) {
     const rawSessionId = String(params.sessionId);
@@ -106994,7 +107734,7 @@ var AcpRemoteGateway = class {
       }
     };
   }
-  async callInternal(connectionId, call, assertCurrent, historySignal) {
+  async callInternal(connectionId, call, assertCurrent, diagnosticScope, historySignal) {
     assertCurrent();
     this.logger.info("ACP call received", {
       method: call.method,
@@ -107088,6 +107828,7 @@ var AcpRemoteGateway = class {
         if (this.closed || this.requireAcp(backend) !== client || this.backendInstances.get(backend) !== instance) throw new RpcError("OPENCODE_ARCHIVE_UNAVAILABLE", "The OpenCode backend changed. Refresh the session list.");
         if (this.promptsInProgress.has(sessionId2) || [...this.approvals.values()].some((item) => item.sessionId === sessionId2)) throw new RpcError("ACP_SESSION_BUSY", "Stop the OpenCode reply and resolve its approvals before archiving.");
         if (!client.archiveSession) throw new RpcError("OPENCODE_ARCHIVE_UNAVAILABLE", "The Host OpenCode adapter does not support native archiving.");
+        diagnosticScope.authorized = true;
         await client.archiveSession(sessionId2, cwd2);
         this.invalidateSessionHistory(sessionId2);
         if (this.closed || this.requireAcp(backend) !== client || this.backendInstances.get(backend) !== instance) throw new RpcError("OPENCODE_ARCHIVE_UNAVAILABLE", "The OpenCode backend changed. Refresh the session list to confirm the archive state.");
@@ -107256,6 +107997,7 @@ var AcpRemoteGateway = class {
       if (this.isNativeCatalogBackend(backend)) {
         const cwd2 = await this.catalogSessionCwd(backend, conversationId);
         assertCurrent();
+        diagnosticScope.authorized = true;
         const client = this.requireAcp(backend);
         if (!client.history) {
           return {
@@ -107354,6 +108096,7 @@ var AcpRemoteGateway = class {
       assertCurrent();
       const requestedBackend = typeof call.params.backend === "string" ? call.params.backend : this.defaultBackend();
       const acp = this.requireAcp(requestedBackend);
+      diagnosticScope.authorized = true;
       const result = await acp.call("session/new", {
         cwd: cwd2,
         mcpServers: [],
@@ -107414,6 +108157,7 @@ var AcpRemoteGateway = class {
         throw new RpcError("CURSOR_SESSION_OWNED", "Another Remote connection owns this session.");
       }
       const acp = this.requireAcp(targetBackend);
+      diagnosticScope.authorized = true;
       const result = await acp.call(call.method, { ...call.params, ...sessionId && this.sessionCwds.get(sessionId) ? { cwd: this.sessionCwds.get(sessionId).cwd, mcpServers: [] } : {} });
       assertCurrent();
       const loadedId = readSessionId(result) ?? sessionId;
@@ -107460,6 +108204,7 @@ var AcpRemoteGateway = class {
           if (call.method === "dsh/sessionModels" && cachedMeta?.models !== void 0) return cachedMeta.models;
           if (call.method === "dsh/sessionModes" && cachedMeta?.modes !== void 0) return cachedMeta.modes;
         }
+        diagnosticScope.authorized = true;
         await acp.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] });
         assertCurrent();
       } else if (preloadBackend === "cursor" && sessionId !== void 0) {
@@ -107470,6 +108215,7 @@ var AcpRemoteGateway = class {
         const entry = this.sessionCwds.get(sessionId);
         if (entry?.backend === "cursor") {
           this.requireSessionOwner(connectionId, sessionId);
+          diagnosticScope.authorized = true;
           await this.requireAcp("cursor").call("session/load", { sessionId, cwd: entry.cwd, mcpServers: [] });
           assertCurrent();
         }
@@ -107481,6 +108227,7 @@ var AcpRemoteGateway = class {
       if (!session2 || session2.backend !== call.params.backend) {
         throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
       }
+      diagnosticScope.authorized = true;
       const result = await this.requireAcp(session2.backend).call(call.method, { ...call.params, cwd: session2.cwd });
       assertCurrent();
       this.sessionBackends.set(sessionId, session2.backend);
@@ -107490,12 +108237,14 @@ var AcpRemoteGateway = class {
       if (this.promptsInProgress.has(sessionId)) throw new RpcError("PROMPT_IN_PROGRESS", "Stop the ACP reply before changing its mode.");
       const backend = typeof call.params.backend === "string" ? call.params.backend : this.sessionBackends.get(sessionId) ?? this.defaultBackend();
       const acp = this.requireAcp(backend);
+      diagnosticScope.authorized = true;
       const result = await acp.call("session/set_mode", { sessionId, modeId: call.params.modeId });
       assertCurrent();
       return sanitizeSessionResult(result);
     }
     if (call.method === "dsh/sessionModes" || call.method === "dsh/sessionCommands") {
       const backend = typeof call.params.backend === "string" ? call.params.backend : this.sessionBackends.get(sessionId) ?? this.defaultBackend();
+      diagnosticScope.authorized = true;
       return this.requireAcp(backend).call(call.method, { sessionId });
     }
     if (call.method === "session/fork") {
@@ -107515,6 +108264,7 @@ var AcpRemoteGateway = class {
         assertCurrent();
       }
       const session2 = this.sessionCwds.get(sessionId);
+      diagnosticScope.authorized = true;
       const result = await acp.call("session/fork", { sessionId, ...session2 ? { cwd: session2.cwd } : {} });
       assertCurrent();
       const forkedId = readSessionId(result);
@@ -107544,7 +108294,14 @@ var AcpRemoteGateway = class {
       if (this.promptsInProgress.has(sessionId)) throw new RpcError("PROMPT_IN_PROGRESS", "An ACP reply is already in progress.");
       this.invalidateSessionHistory(sessionId);
       const backend = this.sessionBackends.get(sessionId) ?? this.defaultBackend();
-      const task = { backend, client: this.requireAcp(backend) };
+      const { _meta: promptMeta2, ...upstreamPromptParams } = call.params;
+      const clientRequestId2 = isRecord25(promptMeta2) && typeof promptMeta2["openandroidintelligence/clientRequestId"] === "string" ? promptMeta2["openandroidintelligence/clientRequestId"] : void 0;
+      const task = {
+        backend,
+        client: this.requireAcp(backend),
+        turnId: randomUUID15(),
+        ...clientRequestId2 !== void 0 ? { origin: { connectionId, peer: this.peers.get(connectionId), clientRequestId: clientRequestId2 } } : {}
+      };
       this.promptsInProgress.set(sessionId, task);
       this.cancelledSessions.delete(sessionId);
       const preparationBackend = this.sessionBackends.get(sessionId);
@@ -107555,6 +108312,7 @@ var AcpRemoteGateway = class {
           const cwd2 = await this.catalogSessionCwd(preparationBackend, sessionId);
           if (preparation.cancelled) return { accepted: false, stopReason: "cancelled" };
           assertCurrent();
+          diagnosticScope.authorized = true;
           await task.client.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] });
           if (preparation.cancelled) return { accepted: false, stopReason: "cancelled" };
           assertCurrent();
@@ -107577,8 +108335,8 @@ var AcpRemoteGateway = class {
       }
       this.turnCatchUp.set(sessionId, []);
       this.attention?.onSessionRunning(this.attentionSessionInfo(backend, sessionId));
-      void this.runPromptInBackground(sessionId, call.params, task);
-      return { accepted: true, stopReason: "in_progress" };
+      void this.runPromptInBackground(sessionId, upstreamPromptParams, task);
+      return { accepted: true, stopReason: "in_progress", turnId: task.turnId };
     }
     if (call.method === "session/cancel" && sessionId !== void 0) {
       this.invalidateSessionHistory(sessionId);
@@ -107600,12 +108358,14 @@ var AcpRemoteGateway = class {
       if (pending.length > 0) this.scheduleApprovalExpiry();
       if (cancelBackend !== void 0) this.attention?.onSessionCancelled("acp", `${cancelBackend}:${sessionId}`, cancelBackend);
       try {
+        diagnosticScope.authorized = true;
         return sanitizeSessionResult(await this.requireAcp(cancelBackend).call(call.method, call.params));
       } finally {
         await Promise.all(pending.map(([, approval]) => approval.client.respondError(approval.upstreamId, -32800, "ACP session cancelled.").catch(() => void 0)));
       }
     }
     const sessionBackend = sessionId !== void 0 ? this.sessionBackends.get(sessionId) : void 0;
+    if (sessionId !== void 0) diagnosticScope.authorized = true;
     return sanitizeSessionResult(await this.requireAcp(typeof call.params.backend === "string" ? call.params.backend : sessionBackend).call(call.method, call.params));
   }
   async runPromptInBackground(sessionId, params, task) {
@@ -107623,11 +108383,11 @@ var AcpRemoteGateway = class {
         stopReason,
         catchUp: catchUp.length
       });
-      await this.publishToSession(sessionId, this.buildTerminalPromptFrame(sessionId, {
+      await this.publishPromptTerminal(sessionId, task, {
         sessionUpdate: "prompt_completed",
         stopReason,
         ...usage ? { usage } : {}
-      }, catchUp));
+      }, catchUp);
       if (stopReason === "cancelled" || this.cancelledSessions.has(sessionId)) {
         this.attention?.onSessionCancelled("acp", `${task.backend}:${sessionId}`, task.backend);
       } else {
@@ -107642,10 +108402,12 @@ var AcpRemoteGateway = class {
       await this.inboundChain.catch(() => void 0);
       if (!accepted()) return;
       const catchUp = takeTurnCatchUp(this.turnCatchUp, sessionId);
-      await this.publishToSession(sessionId, this.buildTerminalPromptFrame(sessionId, {
+      const upstreamError = readSessionUpstreamFailure(error62);
+      await this.publishPromptTerminal(sessionId, task, {
         sessionUpdate: "prompt_failed",
-        code: errorCode3(error62)
-      }, catchUp)).catch(() => void 0);
+        code: errorCode3(error62),
+        ...upstreamError ? { error: upstreamError } : {}
+      }, catchUp).catch(() => void 0);
       this.attention?.onSessionCompleted({
         ...this.attentionSessionInfo(task.backend, sessionId),
         failed: true,
@@ -107946,7 +108708,7 @@ var AcpRemoteGateway = class {
     });
     for (const frame of buffered) {
       try {
-        await peer.publishInbound(sessionId, { method: frame.method, params: frame.params });
+        await peer.publishInbound(sessionId, this.resolveReplayedFrame(connectionId, peer, sessionId, frame));
       } catch (error62) {
         if (isResponseTooLarge(error62)) {
           this.logger.warn("Skipped oversized buffered ACP frame during replay", {
@@ -108303,7 +109065,32 @@ var AcpRemoteGateway = class {
       }
     }
   }
-  async publishToSession(sessionId, frame) {
+  publishPromptTerminal(sessionId, task, update, catchUp) {
+    const terminal = { ...update, turnId: task.turnId };
+    const frame = this.buildTerminalPromptFrame(sessionId, terminal, catchUp);
+    const { origin } = task;
+    return this.publishToSession(sessionId, frame, origin && {
+      origin,
+      build: () => this.buildTerminalPromptFrame(sessionId, { ...terminal, clientRequestId: origin.clientRequestId }, catchUp)
+    });
+  }
+  resolveReplayedFrame(connectionId, peer, sessionId, frame) {
+    if (frame.origin === void 0 || frame.origin.connectionId !== connectionId || frame.origin.peer !== void 0 && frame.origin.peer !== peer || !isRecord25(frame.params) || !isRecord25(frame.params.update)) {
+      return { method: frame.method, params: frame.params };
+    }
+    const updateWithOrigin = { ...frame.params.update, clientRequestId: frame.origin.clientRequestId };
+    const candidate = {
+      method: frame.method,
+      params: { ...frame.params, update: updateWithOrigin }
+    };
+    if (!isOversizedAcpFrame(sessionId, candidate)) return candidate;
+    const catchUp = Array.isArray(frame.params.update.catchUp) ? frame.params.update.catchUp.filter(
+      (item) => isRecord25(item) && typeof item.method === "string"
+    ) : [];
+    const { catchUp: _ignored, ...baseUpdate } = updateWithOrigin;
+    return this.buildTerminalPromptFrame(sessionId, baseUpdate, catchUp);
+  }
+  async publishToSession(sessionId, frame, originFrame) {
     const oversized = isOversizedAcpFrame(sessionId, frame);
     if (!oversized) this.recordTurnCatchUp(sessionId, frame);
     const ownerId = this.sessionOwners.get(sessionId);
@@ -108316,11 +109103,12 @@ var AcpRemoteGateway = class {
         });
         return;
       }
-      this.bufferFrame(sessionId, frame);
+      this.bufferFrame(sessionId, frame, originFrame?.origin);
       return;
     }
+    const outbound = originFrame !== void 0 && ownerId === originFrame.origin.connectionId && (originFrame.origin.peer === void 0 || owner === originFrame.origin.peer) ? originFrame.build() : frame;
     try {
-      await owner.publishInbound(sessionId, frame);
+      await owner.publishInbound(sessionId, outbound);
     } catch (error62) {
       if (oversized || isResponseTooLarge(error62)) {
         const list2 = this.turnCatchUp.get(sessionId);
@@ -108331,7 +109119,7 @@ var AcpRemoteGateway = class {
         });
         return;
       }
-      this.bufferFrame(sessionId, frame);
+      this.bufferFrame(sessionId, frame, originFrame?.origin);
     }
   }
   buildTerminalPromptFrame(sessionId, baseUpdate, catchUp) {
@@ -108377,7 +109165,7 @@ var AcpRemoteGateway = class {
     list2.push({ method: frame.method, params: frame.params });
     while (list2.length > MAX_TURN_CATCH_UP_FRAMES) list2.shift();
   }
-  bufferFrame(sessionId, frame) {
+  bufferFrame(sessionId, frame, origin) {
     if (isOversizedAcpFrame(sessionId, frame)) {
       this.logger.warn("Dropped oversized ACP frame without buffering", {
         sessionId: shortSessionId(sessionId),
@@ -108387,7 +109175,7 @@ var AcpRemoteGateway = class {
     }
     this.pruneFrameBuffer(sessionId);
     const list2 = this.recentFrames.get(sessionId) ?? [];
-    list2.push({ method: frame.method, params: frame.params, at: Date.now() });
+    list2.push({ method: frame.method, params: frame.params, at: Date.now(), ...origin ? { origin } : {} });
     while (list2.length > MAX_BUFFERED_ACP_FRAMES) list2.shift();
     this.recentFrames.set(sessionId, list2);
     this.logger.warn("Buffered ACP frame for later replay", {
@@ -108991,12 +109779,13 @@ function safeAcpRpcMessage(error62) {
   }
   return "The ACP backend could not complete the request.";
 }
-function mapAcpError(error62) {
+function mapAcpError(error62, includeUpstreamDetails = false) {
   if (error62 instanceof RpcError) return error62;
   if (!(error62 instanceof OpencodeAcpError || error62 instanceof CursorAcpError)) return error62;
   const code = /^[A-Z0-9_]{1,64}$/.test(error62.code) ? error62.code : "INTERNAL_ERROR";
   if (code === "INTERNAL_ERROR") return new RpcError("INTERNAL_ERROR", "The Host could not complete the request.");
-  return new RpcError(code, safeAcpRpcMessage(error62));
+  const upstream = includeUpstreamDetails && (code.endsWith("_UPSTREAM_ERROR") || code === "ACP_AUTH_REQUIRED") ? readSessionUpstreamFailure(error62) : void 0;
+  return new RpcError(code, safeAcpRpcMessage(error62), upstream !== void 0 ? { upstream } : void 0);
 }
 function errorCode3(error62) {
   if (error62 instanceof CursorAcpError || error62 instanceof OpencodeAcpError || error62 instanceof AntigravityAcpError || error62 instanceof RpcError) return error62.code;
@@ -118845,7 +119634,7 @@ var HostPluginRuntime = class {
   async codexCloseStream(input4) {
     const peer = this.localCodexPeer;
     if (peer !== void 0) return peer.closeStream(input4);
-    const streamId = isPlainRecord3(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
+    const streamId = isPlainRecord4(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
     if (streamId === void 0) throw new RpcError("INVALID_MESSAGE", "A Codex stream is required.");
     return { closed: false, streamId };
   }
@@ -118868,7 +119657,7 @@ var HostPluginRuntime = class {
   async acpCloseStream(input4) {
     const peer = this.localAcpPeer;
     if (peer !== void 0) return peer.closeStream(input4);
-    const streamId = isPlainRecord3(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
+    const streamId = isPlainRecord4(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
     if (streamId === void 0) throw new RpcError("INVALID_MESSAGE", "A Cursor stream is required.");
     return { closed: false, streamId };
   }
@@ -119076,7 +119865,7 @@ var HostPluginRuntime = class {
 function shortId4(value) {
   return value.length <= 12 ? value : `${value.slice(0, 8)}\u2026${value.slice(-4)}`;
 }
-function isPlainRecord3(value) {
+function isPlainRecord4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 async function waitForStartupGrace(promise2, graceMs) {

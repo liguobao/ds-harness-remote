@@ -35,6 +35,12 @@ const imageBlock = z.object({
   try { parseAcpImage(value); return true } catch { return false }
 })
 const promptBlock = z.union([textBlock, imageBlock])
+const clientRequestId = z.string().min(1).max(128).refine(
+  value => value.trim().length > 0 && !/[\r\n\0]/.test(value),
+)
+const promptMeta = z.object({
+  'openandroidintelligence/clientRequestId': clientRequestId.optional(),
+}).strict()
 
 export const acpToolStreamSchema = z.object({
   backend: backendId,
@@ -122,6 +128,7 @@ const schemas = {
     sessionId: id,
     backend: backendId.optional(),
     prompt: z.array(promptBlock).min(1).max(16).refine(parts => parts.filter(part => part.type === 'image').length <= 4),
+    _meta: promptMeta.optional(),
   }).strict(),
   'session/cancel': z.object({
     sessionId: id,
