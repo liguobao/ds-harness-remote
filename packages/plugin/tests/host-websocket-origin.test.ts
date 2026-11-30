@@ -362,6 +362,7 @@ function hostConnection(
   }
   const api = {
     baseUrl,
+    forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
     authenticate: vi.fn(async () => ({ accessToken: 'access-token' })),
     deviceFor: vi.fn(async () => ({
       deviceId: 'client-1',
