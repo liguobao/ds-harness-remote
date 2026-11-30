@@ -1,7 +1,13 @@
 import type { CatalogState } from './virtual-catalog.js'
 import { nativeVisibleWorkspaces, nativeWorkspace } from './virtual-catalog.js'
 import type { PendingApproval } from './virtual-contract.js'
-import { AsyncValueQueue } from './virtual-contract.js'
+import {
+  AsyncValueQueue,
+  emitVirtualApproval,
+  emitVirtualRemoteEvent,
+  emptyVirtualJobStream,
+  openVirtualControlStream,
+} from '../virtual-harness-core.js'
 import type { CodexClientLike, JsonRecord } from './virtual-values.js'
 import { record, string } from './virtual-values.js'
 
@@ -37,10 +43,7 @@ export class CodexEventCarrier {
   }
 
   async sessionControl(signal: AbortSignal): Promise<AsyncIterable<unknown>> {
-    const queue = new AsyncValueQueue(signal)
-    this.context.controlStreams.add(queue)
-    queue.push({ type: 'baseline', value: { queues: {}, jobs: {}, projections: {} } })
-    return queue.iterate(() => this.context.controlStreams.delete(queue))
+    return openVirtualControlStream(this.context.controlStreams, { queues: {}, jobs: {}, projections: {} }, signal)
   }
 
   /**
@@ -50,9 +53,7 @@ export class CodexEventCarrier {
    * terminal `method-not-found` failure that tears the page down.
    */
   emptyJobStream(endpoint: 'job/list' | 'job/follow', signal: AbortSignal): AsyncIterable<unknown> {
-    const queue = new AsyncValueQueue(signal)
-    if (endpoint === 'job/list') queue.push({ type: 'rows', jobs: [] })
-    return queue.iterate(() => queue.close())
+    return emptyVirtualJobStream(endpoint, signal)
   }
 
   async remoteEvents(signal: AbortSignal): Promise<AsyncIterable<unknown>> {
@@ -65,17 +66,11 @@ export class CodexEventCarrier {
   }
 
   emitRemoteEvent(event: string, args: unknown[]): void {
-    for (const queue of this.context.eventStreams.values()) queue.push({ type: 'emit', event, args })
+    emitVirtualRemoteEvent(this.context.eventStreams, event, args)
   }
 
   emitApproval(input: { eventId: string; agentId: string; request: JsonRecord }): void {
-    for (const queue of this.context.eventStreams.values()) queue.push({
-      type: 'waterfall',
-      event: 'approval/request',
-      eventId: input.eventId,
-      agentId: input.agentId,
-      request: input.request,
-    })
+    emitVirtualApproval(this.context.eventStreams, input)
   }
 
   async answerRemoteEvent(args: JsonRecord, signal: AbortSignal): Promise<undefined> {

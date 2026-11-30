@@ -1,6 +1,6 @@
 import type { AgentAcpClient } from '@dsh-remote/client-core'
 import type { AgentAcpFrameData } from '@dsh-remote/protocol'
-import { loadAcpDirectoryCatalog, mergeAcpDirectoryCatalog, type AcpCatalogFilterOptions, type AcpManagedBackend } from '../lib/workspace-key'
+import type { AcpManagedBackend } from '../lib/workspace-key'
 import type {
   AgentBackend,
   ApprovalActivity,
@@ -91,73 +91,15 @@ export function createAcpSession(input: {
   }
 }
 
-export async function loadCursorCatalog(
-  client: AgentAcpClient,
-  remembered: WorkspaceView[] = [],
-  warmPath?: string,
-  options?: AcpCatalogFilterOptions,
-): Promise<{ workspaces: WorkspaceView[]; sessions: RemoteSession[]; pinnedSessionIds?: string[] }> {
-  return loadAcpDirectoryCatalog({
-    backend: 'cursor',
-    label: 'Cursor',
-    client,
-    remembered,
-    warmPath,
-    options,
-    createWorkspace: createCursorWorkspace,
-    createSession: createCursorSession,
-  })
-}
-
-export function mergeCursorCatalog(
-  catalog: { workspaces: WorkspaceView[]; sessions: RemoteSession[]; pinnedSessionIds?: string[] },
-  workspaces: WorkspaceView[],
-  sessions: RemoteSession[],
-  options?: AcpCatalogFilterOptions,
-): { workspaces: WorkspaceView[]; sessions: RemoteSession[]; pinnedSessionIds?: string[] } {
-  return mergeAcpDirectoryCatalog({
-    backend: 'cursor',
-    catalog,
-    workspaces,
-    sessions,
-    options,
-  })
-}
-
-export async function loadCustomAcpCatalog(
-  backend: AcpManagedBackend,
-  client: AgentAcpClient,
-  remembered: WorkspaceView[] = [],
-  warmPath?: string,
-  options?: AcpCatalogFilterOptions,
-): Promise<{ workspaces: WorkspaceView[]; sessions: RemoteSession[]; pinnedSessionIds?: string[] }> {
-  return loadAcpDirectoryCatalog({
-    backend,
-    label: backend,
-    client,
-    remembered,
-    warmPath,
-    options,
-    createWorkspace: (path, title) => createAcpWorkspace(backend, path, title),
-    createSession: input => createAcpSession({ backend, ...input }),
-  })
-}
-
-export function mergeCustomAcpCatalog(
-  backend: AcpManagedBackend,
-  catalog: { workspaces: WorkspaceView[]; sessions: RemoteSession[]; pinnedSessionIds?: string[] },
-  workspaces: WorkspaceView[],
-  sessions: RemoteSession[],
-  options?: AcpCatalogFilterOptions,
-): { workspaces: WorkspaceView[]; sessions: RemoteSession[]; pinnedSessionIds?: string[] } {
-  return mergeAcpDirectoryCatalog({
-    backend,
-    catalog,
-    workspaces,
-    sessions,
-    options,
-  })
-}
+export const ACP_BUILT_IN_BACKENDS = [
+  'cursor',
+  'antigravity',
+  'pi',
+  'opencode',
+  'claude',
+  'hermes',
+  'kimi',
+] as const
 
 export async function readAcpHistory(
   client: AgentAcpClient,
@@ -195,318 +137,13 @@ export async function readAcpHistory(
   return { events }
 }
 
-export function cursorWorkspaceId(path: string): string {
-  return `cursor:cwd:${encodeURIComponent(path)}`
-}
-
-export function cursorWorkspacePath(workspaceId: string): string | undefined {
-  if (!workspaceId.startsWith('cursor:cwd:')) return undefined
-  try {
-    return decodeURIComponent(workspaceId.slice('cursor:cwd:'.length))
-  } catch {
-    return undefined
-  }
-}
-
-export function antigravityWorkspaceId(path: string): string {
-  return `antigravity:cwd:${encodeURIComponent(path)}`
-}
-
-export function antigravityWorkspacePath(workspaceId: string): string | undefined {
-  if (!workspaceId.startsWith('antigravity:cwd:')) return undefined
-  try {
-    return decodeURIComponent(workspaceId.slice('antigravity:cwd:'.length))
-  } catch {
-    return undefined
-  }
-}
-
-export function piWorkspaceId(path: string): string {
-  return `pi:cwd:${encodeURIComponent(path)}`
-}
-
-export function piWorkspacePath(workspaceId: string): string | undefined {
-  if (!workspaceId.startsWith('pi:cwd:')) return undefined
-  try {
-    return decodeURIComponent(workspaceId.slice('pi:cwd:'.length))
-  } catch {
-    return undefined
-  }
-}
-
-export function opencodeWorkspaceId(path: string): string {
-  return `opencode:cwd:${encodeURIComponent(path)}`
-}
-
-export function claudeWorkspaceId(path: string): string {
-  return `claude:cwd:${encodeURIComponent(path)}`
-}
-
-export function hermesWorkspaceId(path: string): string {
-  return `hermes:cwd:${encodeURIComponent(path)}`
-}
-
-export function kimiWorkspaceId(path: string): string {
-  return `kimi:cwd:${encodeURIComponent(path)}`
-}
-
-export function opencodeWorkspacePath(workspaceId: string): string | undefined {
-  if (!workspaceId.startsWith('opencode:cwd:')) return undefined
-  try {
-    return decodeURIComponent(workspaceId.slice('opencode:cwd:'.length))
-  } catch {
-    return undefined
-  }
-}
-
-export function createCursorWorkspace(path: string, title?: string): WorkspaceView {
-  const now = new Date().toISOString()
-  const label = title?.trim() || path.split(/[\\/]/).filter(Boolean).at(-1) || path
-  return {
-    workspaceId: cursorWorkspaceId(path),
-    backend: 'cursor',
-    path,
-    title: label,
-    sessionIds: [],
-    createdAt: now,
-    updatedAt: now,
-  }
-}
-
-export function createPiWorkspace(path: string, title?: string): WorkspaceView {
-  const now = new Date().toISOString()
-  const label = title?.trim() || path.split(/[\\/]/).filter(Boolean).at(-1) || path
-  return {
-    workspaceId: piWorkspaceId(path),
-    backend: 'pi',
-    path,
-    title: label,
-    sessionIds: [],
-    createdAt: now,
-    updatedAt: now,
-  }
-}
-
-export function createAntigravityWorkspace(path: string, title?: string): WorkspaceView {
-  const now = new Date().toISOString()
-  const label = title?.trim() || path.split(/[\\/]/).filter(Boolean).at(-1) || path
-  return {
-    workspaceId: antigravityWorkspaceId(path),
-    backend: 'antigravity',
-    path,
-    title: label,
-    sessionIds: [],
-    createdAt: now,
-    updatedAt: now,
-  }
-}
-
-export function createOpencodeWorkspace(path: string, title?: string): WorkspaceView {
-  const now = new Date().toISOString()
-  const label = title?.trim() || path.split(/[\\/]/).filter(Boolean).at(-1) || path
-  return {
-    workspaceId: opencodeWorkspaceId(path),
-    backend: 'opencode',
-    path,
-    title: label,
-    sessionIds: [],
-    createdAt: now,
-    updatedAt: now,
-  }
-}
-
-export function createClaudeWorkspace(path: string, title?: string): WorkspaceView {
-  const now = new Date().toISOString()
-  const label = title?.trim() || path.split(/[\\/]/).filter(Boolean).at(-1) || path
-  return {
-    workspaceId: claudeWorkspaceId(path),
-    backend: 'claude',
-    path,
-    title: label,
-    sessionIds: [],
-    createdAt: now,
-    updatedAt: now,
-  }
-}
-
 export function cursorNativeId(session: RemoteSession): string {
   if (session.nativeId !== undefined && session.nativeId.length > 0) return session.nativeId
   if (session.backend && session.backend !== 'harness' && session.sessionId.startsWith(`${session.backend}:`)) {
     return session.sessionId.slice(session.backend.length + 1)
   }
-  if (session.sessionId.startsWith('cursor:')) return session.sessionId.slice('cursor:'.length)
-  if (session.sessionId.startsWith('pi:')) return session.sessionId.slice('pi:'.length)
-  if (session.sessionId.startsWith('antigravity:')) return session.sessionId.slice('antigravity:'.length)
-  if (session.sessionId.startsWith('claude:')) return session.sessionId.slice('claude:'.length)
-  if (session.sessionId.startsWith('hermes:')) return session.sessionId.slice('hermes:'.length)
-  if (session.sessionId.startsWith('kimi:')) return session.sessionId.slice('kimi:'.length)
-  if (session.sessionId.startsWith('opencode:')) return session.sessionId.slice('opencode:'.length)
-  return session.sessionId
-}
-
-export function createCursorSession(input: {
-  acpSessionId: string
-  cwd?: string
-  title?: string
-}): RemoteSession {
-  return {
-    sessionId: `cursor:${input.acpSessionId}`,
-    backend: 'cursor',
-    nativeId: input.acpSessionId,
-    updatedAt: Date.now(),
-    running: false,
-    blank: input.title === undefined,
-    ...(input.title === undefined ? {} : { title: input.title }),
-    ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
-    projections: {
-      values: { backend: 'cursor', permissions: acpPermissionsValue() },
-    },
-  }
-}
-
-export function createPiSession(input: {
-  acpSessionId: string
-  cwd?: string
-  title?: string
-}): RemoteSession {
-  return {
-    sessionId: `pi:${input.acpSessionId}`,
-    backend: 'pi',
-    nativeId: input.acpSessionId,
-    updatedAt: Date.now(),
-    running: false,
-    blank: input.title === undefined,
-    ...(input.title === undefined ? {} : { title: input.title }),
-    ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
-    projections: {
-      values: { backend: 'pi', permissions: acpPermissionsValue() },
-    },
-  }
-}
-
-export function createAntigravitySession(input: {
-  acpSessionId: string
-  cwd?: string
-  title?: string
-}): RemoteSession {
-  return {
-    sessionId: `antigravity:${input.acpSessionId}`,
-    backend: 'antigravity',
-    nativeId: input.acpSessionId,
-    updatedAt: Date.now(),
-    running: false,
-    blank: input.title === undefined,
-    ...(input.title === undefined ? {} : { title: input.title }),
-    ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
-    projections: {
-      values: { backend: 'antigravity', permissions: acpPermissionsValue(), imageLimits: {
-        maxImageBytes: 8 * 1024 * 1024, maxImagesPerMessage: 4, maxMessageImageBytes: 32 * 1024 * 1024,
-        maxImagePixels: 40_000_000, maxImageDimension: 8192, mediaTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
-      } },
-    },
-  }
-}
-
-export function createOpencodeSession(input: {
-  acpSessionId: string
-  cwd?: string
-  title?: string
-}): RemoteSession {
-  return {
-    sessionId: `opencode:${input.acpSessionId}`,
-    backend: 'opencode',
-    nativeId: input.acpSessionId,
-    updatedAt: Date.now(),
-    running: false,
-    blank: input.title === undefined,
-    ...(input.title === undefined ? {} : { title: input.title }),
-    ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
-    projections: {
-      values: { backend: 'opencode', permissions: acpPermissionsValue() },
-    },
-  }
-}
-
-export function createHermesWorkspace(path: string, title?: string): WorkspaceView {
-  const now = new Date().toISOString()
-  const label = title?.trim() || path.split(/[\\/]/).filter(Boolean).at(-1) || path
-  return {
-    workspaceId: hermesWorkspaceId(path),
-    backend: 'hermes',
-    path,
-    title: label,
-    sessionIds: [],
-    createdAt: now,
-    updatedAt: now,
-  }
-}
-
-export function createHermesSession(input: {
-  acpSessionId: string
-  cwd?: string
-  title?: string
-}): RemoteSession {
-  return {
-    sessionId: `hermes:${input.acpSessionId}`,
-    backend: 'hermes',
-    nativeId: input.acpSessionId,
-    updatedAt: Date.now(),
-    running: false,
-    blank: input.title === undefined,
-    ...(input.title === undefined ? {} : { title: input.title }),
-    ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
-    projections: {
-      values: {
-        backend: 'hermes',
-        permissions: acpPermissionsValue(),
-        imageLimits: {
-          maxImageBytes: 8 * 1024 * 1024,
-          maxImagesPerMessage: 4,
-          maxMessageImageBytes: 32 * 1024 * 1024,
-          maxImagePixels: 40_000_000,
-          maxImageDimension: 8192,
-          mediaTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
-        },
-      },
-    },
-  }
-}
-
-export function createKimiWorkspace(path: string, title?: string): WorkspaceView {
-  return createAcpWorkspace('kimi', path, title)
-}
-
-export function createKimiSession(input: {
-  acpSessionId: string
-  cwd?: string
-  title?: string
-}): RemoteSession {
-  return createAcpSession({
-    backend: 'kimi',
-    acpSessionId: input.acpSessionId,
-    ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
-    ...(input.title === undefined ? {} : { title: input.title }),
-  })
-}
-
-export function createClaudeSession(input: {
-  acpSessionId: string
-  cwd?: string
-  title?: string
-}): RemoteSession {
-  return {
-    sessionId: `claude:${input.acpSessionId}`,
-    backend: 'claude',
-    nativeId: input.acpSessionId,
-    updatedAt: Date.now(),
-    running: false,
-    blank: input.title === undefined,
-    ...(input.title === undefined ? {} : { title: input.title }),
-    ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
-    projections: {
-      values: { backend: 'claude', permissions: acpPermissionsValue() },
-    },
-  }
+  const matched = ACP_BUILT_IN_BACKENDS.find(backend => session.sessionId.startsWith(`${backend}:`))
+  return matched !== undefined ? session.sessionId.slice(matched.length + 1) : session.sessionId
 }
 
 /** In-flight assistant bubble; must be renamed on prompt_completed so turns do not merge. */
@@ -529,48 +166,16 @@ function acpTurn(messages: ChatItem[]): string {
   return activeAcpTurn(messages) ?? `acp-live:${++acpTurnSeq}`
 }
 
-export async function createCursorWorkspaceSession(
+export async function createAcpWorkspaceSession(
+  backend: AcpManagedBackend,
   client: AgentAcpClient,
   path: string,
   mode: 'agent' | 'plan' | 'ask' = 'agent',
 ): Promise<{ workspace: WorkspaceView; session: RemoteSession }> {
-  const created = await client.createSession(path, mode, 'cursor')
-  const workspace = createCursorWorkspace(path)
-  const session = createCursorSession({
-    acpSessionId: created.sessionId,
-    cwd: path,
-  })
-  return {
-    workspace: { ...workspace, sessionIds: [session.sessionId], updatedAt: new Date().toISOString() },
-    session,
-  }
-}
-
-export async function createAntigravityWorkspaceSession(
-  client: AgentAcpClient,
-  path: string,
-  mode: 'agent' | 'plan' | 'ask' = 'agent',
-): Promise<{ workspace: WorkspaceView; session: RemoteSession }> {
-  const created = await client.createSession(path, mode, 'antigravity')
-  const workspace = createAntigravityWorkspace(path)
-  const session = createAntigravitySession({
-    acpSessionId: created.sessionId,
-    cwd: path,
-  })
-  return {
-    workspace: { ...workspace, sessionIds: [session.sessionId], updatedAt: new Date().toISOString() },
-    session,
-  }
-}
-
-export async function createOpencodeWorkspaceSession(
-  client: AgentAcpClient,
-  path: string,
-  mode: 'agent' | 'plan' | 'ask' = 'agent',
-): Promise<{ workspace: WorkspaceView; session: RemoteSession }> {
-  const created = await client.createSession(path, mode, 'opencode')
-  const workspace = createOpencodeWorkspace(path)
-  const session = createOpencodeSession({
+  const created = await client.createSession(path, mode, backend)
+  const workspace = createAcpWorkspace(backend, path)
+  const session = createAcpSession({
+    backend,
     acpSessionId: created.sessionId,
     cwd: path,
   })
@@ -1263,19 +868,6 @@ function extractText(update: Record<string, unknown>): string | undefined {
     return parts.length === 0 ? undefined : parts.join('')
   }
   return typeof update.text === 'string' ? update.text : undefined
-}
-
-function summarizeTodos(params: Record<string, unknown>): string | undefined {
-  if (!Array.isArray(params.todos)) return undefined
-  const lines = params.todos
-    .map(todo => {
-      if (!isRecord(todo)) return undefined
-      const content = stringValue(todo.content)
-      const status = stringValue(todo.status) ?? 'pending'
-      return content === undefined ? undefined : `- [${status}] ${content}`
-    })
-    .filter((line): line is string => line !== undefined)
-  return lines.length === 0 ? undefined : `Todos:\n${lines.join('\n')}`
 }
 
 function summarizeQuestions(params: Record<string, unknown>): string | undefined {

@@ -58,6 +58,23 @@ export class ServerCredentialStore {
     this.generationPath = coordination?.generation ?? this.legacyGenerationPath
   }
 
+  private get gatewayCachePath(): string { return join(dirname(this.generationPath), 'host-gateway.json') }
+
+  async cachedGateway(serverUrl: string, deviceId: string): Promise<'standard' | 'pro' | undefined> {
+    const cache = z.object({ serverUrl: z.string(), deviceId: z.string(), lane: z.enum(['standard', 'pro']), savedAt: z.number() })
+      .safeParse(await readPrivateJson(this.gatewayCachePath).catch(() => undefined))
+    if (!cache.success || cache.data.serverUrl !== serverUrl || cache.data.deviceId !== deviceId) return undefined
+    return cache.data.lane
+  }
+
+  async saveGateway(serverUrl: string, deviceId: string, lane: 'standard' | 'pro'): Promise<void> {
+    await atomicWritePrivate(this.gatewayCachePath, JSON.stringify({ serverUrl, deviceId, lane, savedAt: Date.now() }))
+  }
+
+  async forgetGateway(): Promise<void> {
+    await rm(this.gatewayCachePath, { force: true })
+  }
+
   /** Each process owns one queue record. A dead process cannot hold the queue. */
   async withRefreshLock<T>(operation: () => Promise<T>): Promise<T> {
     const gate = this.migrationGate
@@ -150,6 +167,7 @@ export class ServerCredentialStore {
     // An outstanding enrollment in another process must observe logout even
     // when there was no credential file to remove.
     await rm(join(dirname(this.path), 'host-pairing.json'), { force: true })
+    await this.forgetGateway()
     await this.advanceGeneration(revision)
     await rm(this.path, { force: true })
   }

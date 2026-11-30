@@ -6,9 +6,11 @@ import { invalidateCatalogMetadata, registerAcpBackendId } from '../lib/session-
 import { isAcpManagedBackend } from '../lib/workspace-key'
 import { strings as zhCN } from '../locales/i18n'
 import { resolveAutomaticPreferredTransports } from '../services/network-route'
+import { connectionLog } from '../services/connection-log'
 import { serverSession } from '../services/server-session'
 import { sessionFileStatCache } from '../services/file-stat-cache'
-import { saveLastConnectedDeviceId } from '../services/storage'
+import { proGateway } from '../lib/server-url'
+import { loadHostGateway, saveHostGateway, saveLastConnectedDeviceId } from '../services/storage'
 import { useAttentionStore } from './attention-store'
 import { settleTurnItems } from './event-reducer'
 import { isPendingInteraction, isTerminalLocalMessage } from './message-helpers'
@@ -22,10 +24,17 @@ const RELAY_DOWNGRADE_MS = 10 * 60_000
 
 export function createConnectionActions({ get, set, runtime }: SessionAccess): Pick<AppState,
   'connectDevice' | 'reconnect' | 'resumeConnection' | 'refreshConnectionNetworkDetails' | 'disconnect' | 'setOffline'> {
+  // A close can invalidate a route while the successful connection is still saving it.
+  let gatewayWrite = Promise.resolve()
+  function persistGateway(key: string, origin: string | null) {
+    gatewayWrite = gatewayWrite.then(() => saveHostGateway(key, origin)).catch(() => undefined)
+    return gatewayWrite
+  }
   return {
     async connectDevice(device, options = {}) {
       const { config, identity } = get()
       if (config === undefined || identity === undefined) return false
+      const routeKey = JSON.stringify([config.baseUrl, config.account, identity.deviceId, device.deviceId])
       const generation = ++runtime.connectionGeneration
       ++runtime.sessionLoadGeneration
       runtime.sessionReadAbort?.abort()
@@ -89,6 +98,11 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         await runtime.closeActiveCodexStream(false)
         await runtime.closeActiveCursorStream(false)
         const { api, credentials } = await serverSession.authenticate(config.baseUrl, identity)
+        await gatewayWrite
+        const stored = await loadHostGateway(routeKey).catch(() => null)
+        const gateway = stored === config.baseUrl || stored === proGateway(config.baseUrl)
+          ? stored : await api.discoverHostGateway(device.deviceId)
+        connectionLog('connect', { phase: 'starting', lane: gateway === config.baseUrl ? 'primary' : 'pro' })
         const preference = get().transportPreference
         const requestedTransports: readonly PreferredTransport[] = preference === 'turn'
           ? ['turn', 'relay'] as const
@@ -102,14 +116,21 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         if (generation !== runtime.connectionGeneration) return false
         set({ connectionStage: 'transport', connectionProbeOrder: initialProbeTransports(preferredTransports) })
         await runtime.connection.connect(
-          config.baseUrl,
+          gateway,
           identity,
           device,
           credentials.accessToken,
           frame => runtime.enqueueMuxFrame(generation, frame),
           {
-            refreshAccessToken: async () => (await serverSession.authenticate(config.baseUrl, identity)).credentials.accessToken,
-            fetchIceServers: async connectionId => api.turnCredentials(connectionId),
+            refreshAccessToken: async () => {
+              const session = await serverSession.authenticate(config.baseUrl, identity)
+              return session.credentials.accessToken
+            },
+            fetchIceServers: async connectionId => {
+              const session = await serverSession.authenticate(config.baseUrl, identity)
+              if (generation !== runtime.connectionGeneration) return []
+              return session.api.turnCredentials(connectionId, gateway)
+            },
             preferredTransports: [...preferredTransports],
             forceRelay,
             liveTransportUpgrade: !forceRelay && preference === 'auto',
@@ -147,6 +168,8 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
             },
             onClose: closeOptions => {
               if (generation !== runtime.connectionGeneration) return
+              const stage = get().connectionStage
+              if (closeOptions?.rediscoverGateway || stage === 'transport' || stage === 'secure') void persistGateway(routeKey, null)
               // Drop local stream handles so reconnect opens a fresh stream.
               void useAttentionStore.getState().detachConnection(generation)
               void runtime.closeActiveCodexStream(false)
@@ -187,6 +210,8 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
             },
           },
         )
+        if (generation !== runtime.connectionGeneration) return false
+        if (stored !== gateway) await persistGateway(routeKey, gateway)
         if (generation !== runtime.connectionGeneration) return false
         set({ connectionStage: 'loading' })
         const proxy = runtime.connection.requireProxy()
@@ -229,6 +254,8 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         if (generation !== runtime.connectionGeneration) return false
         // Capture before close(): the carrier's close handler clears it.
         const failedStage = get().connectionStage
+        if (failedStage === 'transport' || failedStage === 'secure') await persistGateway(routeKey, null)
+        if (generation !== runtime.connectionGeneration) return false
         console.warn('[dsh-remote] Connection setup failed at stage:', failedStage, error)
         await runtime.connection.close({ preserveRecovery: recovering && !isSessionAuthError(error) })
         if (isSessionAuthError(error)) {

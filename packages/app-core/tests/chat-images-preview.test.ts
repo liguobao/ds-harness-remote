@@ -8,7 +8,7 @@ import {
 } from '../src/screens/chat-images'
 import { foldHistory } from '../src/state/event-reducer'
 import type { RemoteSession } from '../src/types'
-import { createHermesSession, createKimiSession } from '../src/services/cursor'
+import { createAcpSession } from '../src/services/cursor'
 import { HarnessAlphaClient } from '@dsh-remote/client-core'
 import { clearAttachmentCache, resolveAttachmentUri } from '../src/services/attachment-cache'
 
@@ -73,8 +73,8 @@ describe('chat images and attachment preview (Issue #159)', () => {
 
   it('exposes valid imageLimits for Hermes and Kimi sessions', () => {
     for (const session of [
-      createHermesSession({ acpSessionId: 'hermes-1', cwd: '/work' }),
-      createKimiSession({ acpSessionId: 'kimi-1', cwd: '/work' }),
+      createAcpSession({ backend: 'hermes', acpSessionId: 'hermes-1', cwd: '/work' }),
+      createAcpSession({ backend: 'kimi', acpSessionId: 'kimi-1', cwd: '/work' }),
     ]) {
       const limits = sessionImageLimits(session)
       expect(limits).toBeDefined()

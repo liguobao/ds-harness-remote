@@ -9,7 +9,7 @@ import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { notificationManager } from '@kit.NotificationKit';
 import { SecureStore, StoredServerConfig } from './SecureStore';
-import { RemoteServerApi, RemoteApiError, normalizeServerUrl, websocketUrl, QrLoginSession, QrLoginPoll,
+import { RemoteServerApi, RemoteApiError, normalizeServerUrl, proGateway, websocketUrl, QrLoginSession, QrLoginPoll,
   AccountMembership, OAuthProvider, HostPresence, initClientVersion } from '../net/ServerApi';
 import { CloseVerdict, RelayConnectionInfo, RelayTransport, RelayTransportOptions } from '../net/RelayTransport';
 import { SecureTransport } from '../net/SecureTransport';
@@ -887,6 +887,10 @@ export class AppRuntime {
     this.errorMsg = '';
     this.notify();
     this.armConnectDeadline(deviceId);
+    let routeKey: string = '';
+    let openingGateway: boolean = false;
+    let routeRelay: RelayTransport | undefined = undefined;
+    let usedCachedGateway: boolean = false;
     try {
       const config: StoredServerConfig | undefined = this.config;
       const identity: DeviceIdentity | undefined = this.identity;
@@ -907,6 +911,12 @@ export class AppRuntime {
       }
       // 先把中继/控制通道的建连预热起来，和下面的 REST 查询并行跑：
       // 二者互不依赖（RelayTransport 只需要 deviceId，身份公钥是给 Noise 用的）。
+      routeKey = JSON.stringify([config.baseUrl, config.email, identity.deviceId, deviceId]);
+      const stored = this.store.loadHostGateway(routeKey);
+      usedCachedGateway = stored === config.baseUrl || stored === proGateway(config.baseUrl);
+      const gatewayOrigin = usedCachedGateway
+        ? stored : await (await this.ensureApi()).discoverHostGateway(deviceId);
+      if (this.config !== config || this.connectCancelled) throw new Error('Connection cancelled');
       const relayOptions: RelayTransportOptions = new RelayTransportOptions();
       relayOptions.deviceId = identity.deviceId;
       relayOptions.accessToken = credentials.accessToken;
@@ -919,9 +929,10 @@ export class AppRuntime {
       relayOptions.relayFirst = this.rtcBridge !== undefined && this.rtcBridge.isReady();
       // WebRTC 要 TURN/STUN 配置时现取：接口要求 active connection，正好在 connect.accepted 之后
       relayOptions.fetchIceServers = (connectionId: string): Promise<string> => {
-        return this.ensureApi().then((api: RemoteServerApi) => api.iceServersJson(connectionId));
+        return this.ensureApi().then((api: RemoteServerApi) => api.iceServersJson(connectionId, gatewayOrigin));
       };
-      let relay: RelayTransport = new RelayTransport(websocketUrl(config.baseUrl), relayOptions);
+      let relay: RelayTransport = new RelayTransport(websocketUrl(gatewayOrigin), relayOptions);
+      routeRelay = relay;
       this.pendingRelay = relay;
       const tokenFresh: boolean = credentials.accessTokenExpiresAt - Date.now() > 120000;
       this.setConnectStage(0, '读取主机信息…');
@@ -962,13 +973,15 @@ export class AppRuntime {
       if (config !== this.config || this.credentials === undefined) throw new Error('Account changed');
       const current: TokenPair = this.credentials;
       const rotated: boolean = current.accessToken !== credentials.accessToken;
+      if (relay.closeVerdict?.rediscoverGateway) throw new Error(relay.closeVerdict.message);
       if (!warmed || rotated) {
         // 预热失败，或凭证在 REST 期间轮换过（旧 token 的 socket 不能拿去握手）就重建一条
         if (warmed) {
           relay.close();
         }
         relayOptions.accessToken = current.accessToken;
-        relay = new RelayTransport(websocketUrl(config.baseUrl), relayOptions);
+        relay = new RelayTransport(websocketUrl(gatewayOrigin), relayOptions);
+        routeRelay = relay;
         this.pendingRelay = relay;
       }
       const secure: SecureTransport = new SecureTransport(relay, identity, host, pinnedHostKey);
@@ -980,17 +993,23 @@ export class AppRuntime {
       const core: RemoteClientCore = new RemoteClientCore(secure, 45000);
       this.core = core;
       this.unsubscribeClose = core.onClose((error: Error | undefined) => {
+        if (this.core !== core) return;
+        if (relay.closeVerdict?.rediscoverGateway) this.store.saveHostGateway(routeKey, '').catch(() => undefined);
         this.handleDisconnect();
       });
       this.setConnectStage(1, '建立加密通道（Noise IK 握手）…');
       const tRelay: number = Date.now();
+      openingGateway = true;
       await core.connect();
+      openingGateway = false;
+      if (relay.closeVerdict?.rediscoverGateway) throw new Error(relay.closeVerdict.message);
+      if (stored !== gatewayOrigin) await this.store.saveHostGateway(routeKey, gatewayOrigin).catch(() => undefined);
       const tSecure: number = Date.now();
       if (this.connectCancelled) {
         return;
       }
       // ICE 体检只用于诊断，绝不能挡在连接主链路上（慢链路下单次 HTTP 可能几十秒）
-      this.probeIceConfig(relay).catch(() => undefined);
+      this.probeIceConfig(relay, gatewayOrigin).catch(() => undefined);
       this.setConnectStage(2, '读取主机能力…');
       const gateway: RemoteGateway = new RemoteGateway(core);
       const features: RemoteHostFeatures = await gateway.probeHostFeatures();
@@ -1015,7 +1034,7 @@ export class AppRuntime {
         let createdUpgrader: TransportUpgrader | undefined = undefined;
         upgraderOptions.connectionId = relay.connectionInfo().connectionId;
         upgraderOptions.fetchIceServers = (connectionId: string): Promise<string> => {
-          return this.ensureApi().then((api: RemoteServerApi) => api.iceServersJson(connectionId));
+          return this.ensureApi().then((api: RemoteServerApi) => api.iceServersJson(connectionId, gatewayOrigin));
         };
         upgraderOptions.onUpgraded = (mode: string): void => {
           if (createdUpgrader === undefined || this.upgrader !== createdUpgrader) {
@@ -1132,6 +1151,7 @@ export class AppRuntime {
       }, 4000);
       return;
     } catch (error) {
+      const rediscover: boolean = routeRelay?.closeVerdict?.rediscoverGateway === true;
       logError('connect failed');
       LinkLog.write('conn', '连接失败 device');
       // 「主机不在线」= 服务器已经回来了、只是主机插件还没重新注册：这不是连接失败，
@@ -1139,6 +1159,8 @@ export class AppRuntime {
       const failureText: string = errorMessage(error);
       const hostOffline: boolean = failureText.toLowerCase().indexOf('host is offline') >= 0
         || failureText.indexOf('设备不在线') >= 0;
+      const staleRoute: boolean = rediscover || (usedCachedGateway && hostOffline);
+      if (openingGateway || staleRoute) await this.store.saveHostGateway(routeKey, '').catch(() => undefined);
       if (hostOffline && !this.connectCancelled) {
         if (this.offlineWaitSince === 0) {
           this.offlineWaitSince = Date.now();
@@ -1151,7 +1173,7 @@ export class AppRuntime {
         }
       }
       const autoRetry: boolean = !this.connectCancelled && deviceId === this.lastDeviceId
-        && (this.reconnectAttempt > 0 || this.autoRecovering)
+        && (staleRoute || this.reconnectAttempt > 0 || this.autoRecovering)
         && this.reconnectAttempt < AppRuntime.MAX_RECONNECT_ATTEMPTS;
       if (!this.connectCancelled && !autoRetry) {
         this.errorMsg = errorMessage(error);
@@ -3414,11 +3436,11 @@ export class AppRuntime {
   }
 
   /** 探测服务端是否给本连接下发 TURN/STUN 配置，供后续 WebRTC 直连使用。 */
-  private async probeIceConfig(relay: RelayTransport): Promise<void> {
+  private async probeIceConfig(relay: RelayTransport, gatewayOrigin: string): Promise<void> {
     try {
       const info: RelayConnectionInfo = relay.connectionInfo();
       const api: RemoteServerApi = await this.ensureApi();
-      const ice: string = await api.iceServersJson(info.connectionId);
+      const ice: string = await api.iceServersJson(info.connectionId, gatewayOrigin);
       if (ice.length === 0) {
         logInfo('turn/credentials -> empty（服务端未配置 TURN/STUN，直连不可用）');
         return;

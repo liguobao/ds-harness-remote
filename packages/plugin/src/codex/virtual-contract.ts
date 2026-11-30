@@ -3,6 +3,16 @@ import type { TypertRpcResult } from '../typert-gateway-contract.js'
 import { isCanonicalBase64 } from './codex-image-codec.js'
 import type { JsonRecord } from './virtual-values.js'
 import { errorCode, isRecord, record, requiredString, string } from './virtual-values.js'
+import {
+  AsyncValueQueue,
+  business as sharedBusiness,
+  carrierArgs,
+  fail,
+  failure,
+  requestArg,
+  success,
+} from '../virtual-harness-core.js'
+export { AsyncValueQueue, carrierArgs, fail, failure, requestArg, success }
 
 export const SESSION_SEARCH_RESULT_LIMIT = 20
 
@@ -146,38 +156,12 @@ export function sessionIdFromAddress(address: JsonRecord): string {
   return requiredString(address.childSessionId, 'childSessionId')
 }
 
-export function carrierArgs(payload: unknown): JsonRecord {
-  return record(record(payload).args)
-}
-
-export function requestArg(args: JsonRecord): JsonRecord {
-  return record(args.request ?? args._request ?? args)
-}
-
-export function success<T>(value: T): { ok: true; value: T } {
-  return { ok: true, value }
-}
-
-export function failure(code: string, message: string, details: JsonRecord = {}): { ok: false; error: { code: string; message: string; details: JsonRecord } } {
-  return { ok: false, error: { code, message, details } }
-}
-
 export function ok(value?: unknown): TypertRpcResult {
   return value === undefined ? { ok: true } : { ok: true, value }
 }
 
 export function business(value: unknown): TypertRpcResult {
-  const result = record(value)
-  if (result.ok === true) return ok(result.value)
-  if (result.ok === false) {
-    const error = record(result.error)
-    return fail(string(error.code) ?? 'internal', string(error.message) ?? 'CodeX virtual Harness rejected the request.', record(error.details))
-  }
-  return ok(value)
-}
-
-export function fail(code: string, message: string, details: JsonRecord = {}): TypertRpcResult {
-  return { ok: false, error: { code, message, details } }
+  return sharedBusiness(value, 'CodeX virtual Harness rejected the request.')
 }
 
 export function failFrom(error: unknown): TypertRpcResult {
@@ -198,58 +182,4 @@ function errorDetails(error: Error): JsonRecord {
 
 export function truncateCodePoints(value: string, maximum: number): string {
   return [...value].slice(0, maximum).join('')
-}
-
-export class AsyncValueQueue implements AsyncIterable<unknown> {
-  private readonly values: unknown[] = []
-  private readonly waiters: Array<(result: IteratorResult<unknown>) => void> = []
-  private closed = false
-  private readonly onAbort: () => void
-
-  constructor(private readonly signal: AbortSignal) {
-    this.onAbort = () => this.close()
-    signal.addEventListener('abort', this.onAbort, { once: true })
-    if (signal.aborted) this.close()
-  }
-
-  push(value: unknown): void {
-    if (this.closed) return
-    const waiter = this.waiters.shift()
-    if (waiter === undefined) this.values.push(value)
-    else waiter({ done: false, value })
-  }
-
-  close(): void {
-    if (this.closed) return
-    this.closed = true
-    this.signal.removeEventListener('abort', this.onAbort)
-    for (const waiter of this.waiters.splice(0)) waiter({ done: true, value: undefined })
-  }
-
-  iterate(dispose: () => void): AsyncIterable<unknown> {
-    const queue = this
-    return {
-      async *[Symbol.asyncIterator](): AsyncIterator<unknown> {
-        try {
-          yield* queue
-        } finally {
-          dispose()
-          queue.close()
-        }
-      },
-    }
-  }
-
-  async *[Symbol.asyncIterator](): AsyncIterator<unknown> {
-    while (true) {
-      if (this.values.length > 0) {
-        yield this.values.shift()
-        continue
-      }
-      if (this.closed) return
-      const next = await new Promise<IteratorResult<unknown>>(resolve => this.waiters.push(resolve))
-      if (next.done) return
-      yield next.value
-    }
-  }
 }
