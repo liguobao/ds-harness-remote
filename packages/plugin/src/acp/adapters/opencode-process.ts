@@ -13,22 +13,20 @@ import { realpath } from 'node:fs/promises'
 import type { SafeLogger } from '../../logging.js'
 import { PLUGIN_VERSION } from '../../version.js'
 import type { CursorAcpInbound, CursorAcpLike } from './cursor-process.js'
-import { AcpHistoryAccumulator } from '../history-events.js'
+import {
+  AcpHistoryAccumulator,
+  ACP_HISTORY_LOAD_TIMEOUT_MS,
+  ACP_HISTORY_MAX_RAW_BYTES,
+  ACP_HISTORY_MAX_RAW_UPDATES,
+  acpHistoryLimitsForBackend,
+} from '../history-events.js'
 import { AcpSessionModelState } from './session-models.js'
 import { OpencodeNativeApi, opencodeHasNativeApi, opencodeLoopbackPort, opencodePrivateArgs } from './opencode-native-api.js'
 
 const ACP_REQUEST_TIMEOUT_MS = 60_000
-/** Loading large `opencode.db` transcripts over `session/load` regularly exceeds 60s. */
-const ACP_HISTORY_LOAD_TIMEOUT_MS = 120_000
 /** Full agent turns (tools + streaming) routinely exceed the short RPC budget. */
 const ACP_PROMPT_TIMEOUT_MS = 10 * 60_000
 const ACP_START_TIMEOUT_MS = 20_000
-const ACP_HISTORY_MAX_BYTES = 8 * 1024 * 1024
-const ACP_HISTORY_HARD_MAX_BYTES = 16 * 1024 * 1024
-const ACP_HISTORY_MAX_EVENTS = 10_000
-const ACP_HISTORY_HARD_MAX_EVENTS = 20_000
-const ACP_HISTORY_MAX_RAW_BYTES = 256 * 1024 * 1024
-const ACP_HISTORY_MAX_RAW_UPDATES = 500_000
 const MAX_STDERR_CAPTURE_BYTES = 4 * 1024
 const MAX_OPENCODE_SESSION_LIST = 1000
 
@@ -229,12 +227,7 @@ export class OpencodeAcpClient implements CursorAcpLike {
     }
     const onAbort = () => { void currentStop?.().catch(() => undefined) }
     this.historyStop = () => currentStop?.() ?? Promise.resolve()
-    const accumulator = new AcpHistoryAccumulator(sessionId, 'opencode', {
-      maxBytes: ACP_HISTORY_MAX_BYTES,
-      hardMaxBytes: ACP_HISTORY_HARD_MAX_BYTES,
-      maxEvents: ACP_HISTORY_MAX_EVENTS,
-      hardMaxEvents: ACP_HISTORY_HARD_MAX_EVENTS,
-    })
+    const accumulator = new AcpHistoryAccumulator(sessionId, 'opencode', acpHistoryLimitsForBackend('opencode'))
     let rawBytes = 0
     let rawCount = 0
     let overflow = false

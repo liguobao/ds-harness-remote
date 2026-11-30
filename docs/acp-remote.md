@@ -45,7 +45,10 @@ ds-harness-remote:
 Android 的 `antigravity` 工作区独立使用 AGY catalog/history/prompt 与 ACP stream。首次连接
 和刷新均发现 Host 既有目录与会话；新建会话保持空白，回复后更新标题，重连重新加载历史并
 订阅 stream。图片通过私有 tmp 缓存与有界 ACP transfer；不调用 Harness Prompt 或写入
-SessionStore。批量读取列表不触发预热，选中目录才预热。部署与目标平台限制统一见 [TODO](TODO.md)。
+SessionStore。批量读取列表不触发预热，选中目录才预热。原生 `agy acp` 历史回放采用 120s
+`session/load` 预算与流式轮次折叠（软窗口 8 MiB / 10,000 折叠事件，多模态单轮硬上限 48 MiB / 20,000 折叠事件），
+多轮长会话保留尾部轮次再交由网关分页切片；旧版 stream-json AGY 的 `dsh/sessionHistory` 分页直接下推
+至 `transcript.jsonl` 尾部反向分块扫描与图片按页懒加载（仅单行超 64 MiB 或单页超传输上限时 fail-closed 报错）。部署与目标平台限制统一见 [TODO](TODO.md)。
 
 ### OpenCode 与原生归档
 
@@ -67,7 +70,7 @@ OpenCode 历史回放通过独立临时进程执行，采用 120s `session/load`
 
 OpenAI 兼容端点通过 Pi 用户目录的 `models.json` 配置 `baseUrl`、`api`（如 `openai-responses`）和模型；密钥使用 Pi 私有凭据、环境变量或私有 credential command，不放入 Remote 配置。参考 [pi-acp 上游说明](https://github.com/svkozak/pi-acp)。
 
-Pi 工作区使用 `pi:cwd:`，会话展示使用 `pi:`，需要 `agent.acp.pi.v1`。Host 通过标准 ACP `session/list` / `session/load` 发现目录、恢复历史，不读取 Client 本机的 Pi 文件。每个活动会话使用独立 wrapper，历史读取另用临时 wrapper，避免上游加载会话时关闭其他会话。Client 断线只释放订阅及归属，运行中的回复继续；恢复后从 Host 重新读取历史。不写 Harness SessionStore 或 Workspace 数据库。每个 Host Pi adapter 最多保留 30 个活动/已加载会话，另保留 catalog 与一个历史读取槽；达到配额显式失败，可在 Host 关闭后端并重新启用以清理进程。历史最多 8 MiB / 10,000 条 ACP 更新，超限报错而非静默截断。
+Pi 工作区使用 `pi:cwd:`，会话展示使用 `pi:`，需要 `agent.acp.pi.v1`。Host 通过标准 ACP `session/list` / `session/load` 发现目录、恢复历史，不读取 Client 本机的 Pi 文件。每个活动会话使用独立 wrapper，历史读取另用临时 wrapper，避免上游加载会话时关闭其他会话。Client 断线只释放订阅及归属，运行中的回复继续；恢复后从 Host 重新读取历史。不写 Harness SessionStore 或 Workspace 数据库。每个 Host Pi adapter 最多保留 30 个活动/已加载会话，另保留 catalog 与一个历史读取槽；达到配额显式失败，可在 Host 关闭后端并重新启用以清理进程。历史采用 120s `session/load` 预算并流式合并 `session/update`：多轮长会话按完整轮次 FIFO 保留最近 8 MiB / 10,000 条折叠事件内的对话，单轮超 16 MiB（或 20,000 折叠事件 / 256 MiB / 500,000 原始更新防线）fail-closed 报错而非静默截断。
 
 首版文字 Prompt、流式回复、Tool Call、中断与历史恢复通过 ACP 接入；Pi 工具按 Host 用户权限执行，不承诺额外的 Remote 工具审批隔离。模型与 Thinking 选项只来自适配器的实际 catalog，使用现有 `dsh/sessionModels` / `dsh/selectModel`，不向 Harness/Codex 添加端点。Windows、独立 Remote Web、Android 原生及加密跨设备验收需另行完成。
 
@@ -96,7 +99,7 @@ Host 的 `acp.backends` 可配置 `{ "id": "claude", "enabled": true, "command":
 
 Host 按上游 `options[].kind` 映射唯一的单次 `optionId`，不硬编码拒绝 ID。审批绑定连接、会话、后端和进程实例；跨连接、持久授权、任意 result、重放、歧义选项及无主请求均拒绝。断线或重配使旧句柄失效。
 
-Claude 会话与目录来自上游标准 `session/list`；无效 envelope、异常/循环 cursor 或超过 100 页仍未完成的分页显式失败，合法空列表保持为空。Host 对其 cwd 执行 realpath/目录校验，`session/load` 不接受 Client 自报 cwd。未知会话历史失败前不预占会话所有权。历史通过独立临时 adapter 的 `session/load` replay 获取，再转换为文本、推理和工具调用/结果事件，不读取 Claude 私有 transcript。每次最多 8 MiB / 10,000 更新，超限或上游错误显式失败；历史请求不参与工具审批，遇到请求直接拒绝/取消。同一 Host 最多保留 30 个 live/loading Session、一个 history reader；同一已加载 Session 重复 load 本地短路，不重放污染 live stream。未知时间用 `0` 和稳定投影 ID，不宣称恢复上游未提供的原始时间/消息 ID。
+Claude 会话与目录来自上游标准 `session/list`；无效 envelope、异常/循环 cursor 或超过 100 页仍未完成的分页显式失败，合法空列表保持为空。Host 对其 cwd 执行 realpath/目录校验，`session/load` 不接受 Client 自报 cwd。未知会话历史失败前不预占会话所有权。历史通过独立临时 adapter 的 `session/load`（120s 预算）replay 获取，再流式转换为文本、推理和工具调用/结果事件，不读取 Claude 私有 transcript。多轮长会话按完整轮次淘汰较早轮次（软窗口 8 MiB / 10,000 条折叠事件），单轮超 16 MiB（或 20,000 折叠事件 / 256 MiB / 500,000 原始更新防线）或上游错误显式失败；历史请求不参与工具审批，遇到请求直接拒绝/取消。同一 Host 最多保留 30 个 live/loading Session、一个 history reader；同一已加载 Session 重复 load 本地短路，不重放污染 live stream。未知时间用 `0` 和稳定投影 ID，不宣称恢复上游未提供的原始时间/消息 ID。
 
 ### Hermes Agent（Nous Research）
 
@@ -115,7 +118,7 @@ acp:
 
 - 认证：Hermes 使用 Host 本机已有的 provider 与密钥配置，不向 Client 发起登录；Remote 只在初始化时发送 `initialize`，不发送 `authenticate`。
 - 目录与会话：`session/list` 按 cwd 列出 Hermes 已持久化的会话（标题、更新时间），`session/load` 在响应前回放历史。
-- 历史：由独立进程读取并转换为原生事件，模型来源标记为 `hermes`，不写入 Harness SessionStore。
+- 历史：由独立进程读取（120s `session/load` 预算与流式轮次折叠：软窗口 8 MiB / 10,000 折叠事件，多模态单轮硬上限 48 MiB / 20,000 折叠事件）并转换为原生事件，模型来源标记为 `hermes`，不写入 Harness SessionStore。
 - 模型：`session/new`（或 `session/load`）返回的 `models.availableModels` 即 Host 上的 Hermes 模型清单，切换走标准 `session/set_model`。
 - 审批：Hermes 自己的审批策略决定何时请求确认，危险终端操作会通过 `session/request_permission` 交给 Client 单次允许/拒绝。
 - 图片：支持多模态图片 Prompt，图片作为标准 ACP `image` 内容块随文本一起透传至 `hermes acp`，规格与 AGY 一致（PNG / JPEG / WebP / GIF，单张最多 8 MiB、边长不超过 8192、像素不超过 4000 万，每条消息最多 4 张）。与 AGY 不同，Hermes 直接内联 base64，不写 Host tmp 缓存，因此不存在缓存过期问题。
@@ -137,7 +140,7 @@ acp:
 ```
 
 - 认证：使用 Host 本机已有的 `kimi login` 凭据，不向 Client 发起登录；Remote 只在初始化时发送 `initialize`，不发送 `authenticate`。
-- 目录与会话：`session/list` 按 cwd 列出 Kimi 已持久化的会话，`session/load` 在响应前回放历史。Kimi 对已打开会话持有单进程排他锁，空闲复读复用同一活进程并屏蔽重放通知；回放期间过滤 Kimi 在用户消息后自动附带的合成 `<system-reminder>` 分片，不写入 Harness SessionStore。
+- 目录与会话：`session/list` 按 cwd 列出 Kimi 已持久化的会话，`session/load` 在响应前回放历史。Kimi 对已打开会话持有单进程排他锁，空闲复读复用同一活进程并屏蔽重放通知；回放采用 120s `session/load` 预算与流式轮次折叠（软窗口 8 MiB / 10,000 折叠事件，多模态单轮硬上限 48 MiB / 20,000 折叠事件），期间流式过滤 Kimi 在用户消息后自动附带的合成 `<system-reminder>` 分片，不写入 Harness SessionStore。
 - 模型、Thinking 与模式：通过 `configOptions`（`model`、`thinking`）与 `modes`（`default`、`plan`、`auto`、`yolo`）提供与确认切换。
 - 审批与图片：通过 `session/request_permission` 做单次允许/拒绝；支持与 AGY/Hermes 相同规格的内联 base64 多模态图片 Prompt，不写 Host tmp 缓存。
 - 直接 Files/Terminal 使用 Host 共享 ACP workspace tools，受可信 cwd、连接归属、路径隔离与终端开关约束。

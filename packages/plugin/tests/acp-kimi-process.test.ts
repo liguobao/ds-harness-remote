@@ -510,7 +510,7 @@ describe('KimiAcpClient', () => {
       // Trigger timeout in readLiveHistory (unresponded session/load).
       dropLoad = true
       const failedRead = client.history('kimi-meta-1', '/work/repo').catch(err => err)
-      await vi.advanceTimersByTimeAsync(65_000)
+      await vi.advanceTimersByTimeAsync(125_000)
       expect(await failedRead).toMatchObject({ code: 'KIMI_REQUEST_TIMEOUT' })
 
       dropLoad = false
@@ -715,6 +715,46 @@ describe('KimiAcpClient', () => {
       expect(events.length).toBeGreaterThan(0)
     } finally {
       releaseTempExit?.()
+      await client.close()
+    }
+  })
+
+  it('streams createHistoryFilter across >8 MiB multi-turn FIFO eviction on unloaded and live reads', async () => {
+    const literalReminder = '<system-reminder>literal user prompt</system-reminder>'
+    const emitTurns = (child: ReturnType<typeof fakeProcess>, sid: string) => {
+      for (let turn = 0; turn < 5; turn++) {
+        child.update(sid, chunk('user_message_chunk', turn === 4 ? literalReminder : `q-${turn}`))
+        child.update(sid, chunk('user_message_chunk', `<system-reminder>synthetic-${turn}</system-reminder>`))
+        child.update(sid, chunk('agent_message_chunk', `a-${turn}:` + 'k'.repeat(2 * 1024 * 1024)))
+      }
+    }
+    const { client } = setup((message, child) => {
+      if (message.method === 'session/load') {
+        emitTurns(child, message.params.sessionId)
+        queueMicrotask(() => child.reply(message, {}))
+        return true
+      }
+      return false
+    })
+    try {
+      await client.start()
+      // Unloaded history() via temporary process
+      const unloaded = await client.history('kimi-fifo', '/work/repo') as Array<{ event: { type: string; data: any } }>
+      const unloadedUsers = unloaded.filter(e => e.event.type === 'user/message')
+      expect(unloadedUsers.length).toBeGreaterThanOrEqual(2)
+      expect(unloadedUsers.length).toBeLessThan(5)
+      expect(unloadedUsers.at(-1)?.event.data.content).toEqual([{ type: 'text', text: literalReminder }])
+      expect(JSON.stringify(unloaded)).not.toContain('synthetic-')
+
+      // Live readLiveHistory() via loaded session
+      await client.call('session/load', { sessionId: 'kimi-fifo-live', cwd: '/work/repo', mcpServers: [] })
+      const live = await client.history('kimi-fifo-live', '/work/repo') as Array<{ event: { type: string; data: any } }>
+      const liveUsers = live.filter(e => e.event.type === 'user/message')
+      expect(liveUsers.length).toBeGreaterThanOrEqual(2)
+      expect(liveUsers.length).toBeLessThan(5)
+      expect(liveUsers.at(-1)?.event.data.content).toEqual([{ type: 'text', text: literalReminder }])
+      expect(JSON.stringify(live)).not.toContain('synthetic-')
+    } finally {
       await client.close()
     }
   })

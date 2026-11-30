@@ -55,6 +55,8 @@ export class SessionRuntime {
   private cursorRecoveryTimer: ReturnType<typeof setTimeout> | undefined
   private cursorStreamGeneration = 0
   private readonly completedCodexTurns = new Set<string>()
+  /** Sessions currently displaying an offline/connecting snapshot awaiting live open. */
+  readonly offlineOnlySessionIds = new Set<string>()
   historyCompactMode?: boolean
   readonly browsePages = new Map<string, {oldestLoadedSeq?: number; historyHasMore: boolean}>()
   sessionReadAbort: AbortController | undefined
@@ -252,6 +254,10 @@ export class SessionRuntime {
 
   isCodexTurnCompleted(threadId: string, turnId: string): boolean {
     return this.completedCodexTurns.has(`${threadId}:${turnId}`)
+  }
+
+  clearCompletedCodexTurns(): void {
+    this.completedCodexTurns.clear()
   }
 
   async closeActiveCodexStream(notifyRemote = true): Promise<void> {
