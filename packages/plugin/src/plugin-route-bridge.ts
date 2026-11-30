@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { SafeLogger } from './logging.js'
 import { RpcError } from './safe-error.js'
 import { validateWorktreeResult } from './worktree-route-guard.js'
+import { worktreeBranchSchema, worktreeNameSchema } from './worktree-input.js'
 
 /** Local plugin web routes forwardable over the authenticated channel (POST only). */
 export const PLUGIN_ROUTE_ALLOWLIST = ['api/bot', 'api/session/uploadFileBinary', 'plugin/git-worktree/worktree'] as const
@@ -92,8 +93,8 @@ const worktreeCallSchema = z.object({
   body: z.object({
     workspaceId: z.string().min(1).max(256),
     repoPath: z.string().min(1).max(4096),
-    branch: z.string().min(1).max(256),
-    name: z.string().min(1).max(256).optional(),
+    branch: worktreeBranchSchema,
+    name: worktreeNameSchema.optional(),
     cutout: z.boolean().optional(),
   }).strict(),
 }).strict()
@@ -290,7 +291,8 @@ export class PluginRouteBridge {
     if (result === undefined && (fallbackToHttp || !canTryLocalDsBot)) {
       try {
         const body = params.route === 'plugin/git-worktree/worktree'
-          ? (({ workspaceId: _workspaceId, ...upstream }) => upstream)(dispatchBody as unknown as WorktreeRouteBody)
+          ? (({ workspaceId: _workspaceId, ...upstream }) => ({ ...upstream, repoPath: worktreeRoot }))(
+            dispatchBody as unknown as WorktreeRouteBody)
           : dispatchBody
         result = await this.dispatch(params.route, body, signal)
       } catch (error) {
@@ -305,7 +307,7 @@ export class PluginRouteBridge {
       throw new RpcError('INTERNAL_ERROR', 'The plugin route call produced no result.')
     }
     const sanitizedJson = worktreeRoot !== undefined && result.status === 200
-      ? await validateWorktreeResult(worktreeRoot, result.json)
+      ? await validateWorktreeResult(worktreeRoot, result.json, signal)
       : params.route === 'api/bot' && result.status === 200
         ? sanitizeBotResponseJson(params.body.endpoint, result.json)
         : result.json

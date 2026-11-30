@@ -856,7 +856,9 @@ Connection handler。不得通过该入口绕过 Harness Remote allowlist、Remo
 
 `plugin/git-worktree/worktree` 只接受 `{ workspaceId, repoPath, branch, cutout?, name? }`。
 Host 从官方 `workspace/follow` 读取已注册工作区。Host 要求 `repoPath` 等于该工作区的主 Git 仓库根目录。
-Host 拒绝指向其他位置的符号链接。Host 转发时删除 `workspaceId`。
+Host 允许祖先目录中的系统符号链接。Host 拒绝源目录自身和 worktree 布局中的符号链接。
+Host 转发时删除 `workspaceId`，并将 `repoPath` 改为真实路径。
+Host 拒绝空白 `name`、控制字符、路径分隔符和 `..`。
 Host 要求返回的目录位于源仓库的 `.dsh/gitworktree` 直属目录下，且与源仓库共享 Git 数据目录。
 Host 只返回已验证的 `path` 和 `created`。远程工具调用 `workspace/create` 注册该目录。
 调用方可用返回的 `workspaceId` 调用 `remote_create_session`。

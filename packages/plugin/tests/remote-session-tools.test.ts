@@ -32,6 +32,7 @@ function fixture() {
     pluginRoute: false,
     routeCalls: 0,
     routeStatus: 200,
+    routeErrorCode: undefined as string | undefined,
     registerFails: false,
   }
   const invoke = vi.spyOn(RemoteTypertGateway.prototype, 'invoke').mockImplementation(async request => {
@@ -67,6 +68,7 @@ function fixture() {
     return query({ features: { remoteGateway: state.supported, pluginRoute: state.pluginRoute }, client: {
       rpc: async () => {
         state.routeCalls++
+        if (state.routeErrorCode !== undefined) throw Object.assign(new Error('Host rejected the route.'), { code: state.routeErrorCode })
         return { status: state.routeStatus, json: state.routeStatus === 200
           ? { path: '/project/.dsh/gitworktree/branch', created: true }
           : { error: state.routeStatus === 404 ? 'Not Found' : 'Git failed after checkout' } }
@@ -100,6 +102,51 @@ describe('Native Remote session tool boundaries', () => {
     const receipt = await f.tools.run('remote_create_worktree', { ...source, operationId, branch: 'main' }, signal())
     expect(receipt).toMatchObject({ status: 'rejected', reason: 'WORKTREE_PLUGIN_UNAVAILABLE' })
     expect(f.invoke).not.toHaveBeenCalled()
+  })
+  it('releases the operation key when the remote feature preflight fails', async () => {
+    const f = fixture()
+    const { sessionId: _, ...source } = target
+    const args = { ...source, operationId, branch: 'main' }
+    expect(await f.tools.run('remote_create_worktree', args, signal()))
+      .toMatchObject({ status: 'rejected', reason: 'WORKTREE_UNAVAILABLE' })
+    expect(await f.tools.run('remote_get_operation', { operationId }, signal()))
+      .toMatchObject({ status: 'not_found' })
+    f.state.pluginRoute = true
+    expect(await f.tools.run('remote_create_worktree', args, signal()))
+      .toMatchObject({ status: 'accepted', workspaceId: 'worktree-workspace' })
+    expect(f.state.routeCalls).toBe(1)
+  })
+  it('reports a Host workspace guard rejection as rejected', async () => {
+    for (const code of ['FEATURE_NOT_SUPPORTED', 'INVALID_MESSAGE', 'WORKSPACE_NOT_FOUND']) {
+      const f = fixture()
+      f.state.pluginRoute = true
+      f.state.routeErrorCode = code
+      const { sessionId: _, ...source } = target
+      const args = { ...source, operationId, branch: 'main' }
+      expect(await f.tools.run('remote_create_worktree', args, signal()))
+        .toMatchObject({ status: 'rejected', reason: code })
+      expect(await f.tools.run('remote_create_worktree', args, signal()))
+        .toMatchObject({ status: 'rejected', reason: code })
+      expect(f.state.routeCalls).toBe(1)
+    }
+  })
+  it('keeps a Host result validation failure uncertain', async () => {
+    const f = fixture()
+    f.state.pluginRoute = true
+    f.state.routeErrorCode = 'WORKTREE_RESULT_INVALID'
+    const { sessionId: _, ...source } = target
+    expect(await f.tools.run('remote_create_worktree', { ...source, operationId, branch: 'main' }, signal()))
+      .toMatchObject({ status: 'unknown' })
+    expect(f.state.routeCalls).toBe(1)
+  })
+  it('rejects an unsafe worktree name before opening the remote route', async () => {
+    const f = fixture()
+    f.state.pluginRoute = true
+    const { sessionId: _, ...source } = target
+    await expect(f.tools.run('remote_create_worktree', {
+      ...source, operationId, branch: 'main', name: '../outside',
+    }, signal())).rejects.toThrow()
+    expect(f.state.routeCalls).toBe(0)
   })
   it('keeps a server error uncertain because Git may have created the worktree', async () => {
     const f = fixture()

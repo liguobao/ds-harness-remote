@@ -34,34 +34,39 @@ export async function guardWorktreeRoute(
   try {
     const [registered, requested] = await Promise.all([realpath(item.path), realpath(body.repoPath)])
     signal.throwIfAborted()
-    if (registered !== requested || registered !== resolve(item.path)) throw new Error('workspace path mismatch')
+    if (registered !== requested || (await lstat(item.path)).isSymbolicLink()) throw new Error('workspace path mismatch')
     const result = await exec('git', ['rev-parse', '--show-toplevel'], { cwd: registered, timeout: 5_000, signal })
     const root = await realpath(result.stdout.trim())
     if (root !== registered || !(await lstat(join(root, '.git'))).isDirectory()) throw new Error('source is not the main repository')
     await assertSafeLayout(root)
     return root
   } catch {
+    signal.throwIfAborted()
     throw new RpcError('WORKSPACE_NOT_FOUND', 'The source workspace is not a registered Git directory.')
   }
 }
 
-export async function validateWorktreeResult(root: string, value: unknown): Promise<{ path: string; created: boolean }> {
+export async function validateWorktreeResult(root: string, value: unknown, signal: AbortSignal): Promise<{ path: string; created: boolean }> {
+  signal.throwIfAborted()
   const response = record(value)
   const path = response.path
   if (typeof path !== 'string' || typeof response.created !== 'boolean') {
-    throw new RpcError('INVALID_MESSAGE', 'The worktree plugin returned an invalid result.')
+    throw new RpcError('WORKTREE_RESULT_INVALID', 'The worktree plugin returned an invalid result.')
   }
   try {
     const canonical = await realpath(path)
     const parent = join(root, '.dsh', 'gitworktree')
     await assertSafeLayout(root)
-    if (path !== canonical || dirname(canonical) !== parent || !(await lstat(join(canonical, '.git'))).isFile()) {
+    if (resolve(path) !== canonical || (await lstat(path)).isSymbolicLink()
+      || dirname(canonical) !== parent || !(await lstat(join(canonical, '.git'))).isFile()) {
       throw new Error('not a linked worktree')
     }
-    const result = await exec('git', ['rev-parse', '--git-common-dir'], { cwd: canonical, timeout: 5_000 })
+    const result = await exec('git', ['rev-parse', '--git-common-dir'], { cwd: canonical, timeout: 5_000, signal })
     const common = await realpath(resolve(canonical, result.stdout.trim()))
+    signal.throwIfAborted()
     if (common === await realpath(join(root, '.git'))) return { path: canonical, created: response.created }
   } catch {
+    signal.throwIfAborted()
     // Reject a missing or redirected worktree path.
   }
   throw new RpcError('WORKTREE_PATH_REJECTED', 'The worktree path is outside the source repository.')

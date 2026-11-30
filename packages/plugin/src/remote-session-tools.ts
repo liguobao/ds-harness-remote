@@ -6,6 +6,7 @@ import { z } from 'zod'
 import type { ConnectedRemote } from './client-runtime-contract.js'
 import { RemoteTypertGateway } from './remote-typert-gateway.js'
 import { uuidV7 } from './ids.js'
+import { worktreeBranchSchema, worktreeNameSchema } from './worktree-input.js'
 
 const id = z.string().min(1).max(256)
 const presetId = z.string().min(1).max(128).refine(value => value.trim().length > 0 && !/[\u0000-\u001f\u007f]/u.test(value))
@@ -27,8 +28,8 @@ export const sessionToolInputs = {
   remote_list_sessions: workspace.extend({ offset: sequence.max(100_000).default(0), limit: z.number().int().min(1).max(100).default(30) }),
   remote_read_session: session.extend({ cursor: cursor.optional(), maxMessages: z.number().int().min(1).max(50).default(20) }),
   remote_create_session: workspace.extend({ operationId, preset: presetId.optional() }),
-  remote_create_worktree: workspace.extend({ operationId, branch: z.string().min(1).max(256).refine(value => value.trim().length > 0 && !/[\u0000-\u001f\u007f]/u.test(value)),
-    name: z.string().min(1).max(256).optional(), cutout: z.boolean().optional() }),
+  remote_create_worktree: workspace.extend({ operationId, branch: worktreeBranchSchema,
+    name: worktreeNameSchema.optional(), cutout: z.boolean().optional() }),
   remote_select_preset: session.extend({ operationId, preset: presetId }),
   remote_send_message: session.extend({ operationId, message: z.string().min(1).max(64 * 1024).refine(value => value.trim().length > 0) }),
   remote_interrupt_session: session.extend({ operationId }),
@@ -199,7 +200,8 @@ export class RemoteSessionTools {
         const receipt: Receipt = { ...target(args), operationId: args.operationId, status: 'pending' }
         let sent = false
         let knownRejected = false
-        const pending = Promise.resolve().then(() => this.connect(args.hostId, signal, async (remote, active) => {
+        const entry: LedgerEntry = { fingerprint, receipt, pending: undefined! }
+        entry.pending = Promise.resolve().then(() => this.connect(args.hostId, signal, async (remote, active) => {
           if (!remote.features.remoteGateway || !remote.features.pluginRoute) fail('WORKTREE_UNAVAILABLE')
           const gateway = new RemoteTypertGateway(remote.client)
           const source = await this.requireWorkspace(gateway, args, active)
@@ -226,13 +228,22 @@ export class RemoteSessionTools {
           if (typeof row.workspaceId !== 'string' || row.workspaceId.length === 0) fail('WORKTREE_REGISTER_FAILED')
           return { workspaceId: row.workspaceId, path, created: json!.created as boolean }
         })).then(created => Object.assign(receipt, created, { status: 'accepted' as const }), error => {
-          receipt.status = sent && !knownRejected ? 'unknown' : 'rejected'
+          if (!sent) {
+            if (this.ledger.get(args.operationId) === entry) this.ledger.delete(args.operationId)
+            receipt.status = 'rejected'
+            receipt.reason = error instanceof RemoteSessionToolError ? error.message : 'REMOTE_PREFLIGHT_FAILED'
+            return receipt
+          }
+          const remoteCode = error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : undefined
+          const preDispatchRejected = remoteCode === 'FEATURE_NOT_SUPPORTED'
+            || remoteCode === 'INVALID_MESSAGE' || remoteCode === 'WORKSPACE_NOT_FOUND'
+          receipt.status = knownRejected || preDispatchRejected ? 'rejected' : 'unknown'
           receipt.reason = receipt.status === 'unknown' ? 'Inspect the returned path and remote workspaces before retrying.'
-            : error instanceof RemoteSessionToolError ? error.message : 'WORKTREE_CREATE_FAILED'
+            : error instanceof RemoteSessionToolError ? error.message : remoteCode ?? 'WORKTREE_CREATE_FAILED'
           return receipt
         })
-        this.ledger.set(args.operationId, { fingerprint, receipt, pending })
-        return pending
+        this.ledger.set(args.operationId, entry)
+        return entry.pending
       }
       case 'remote_select_preset': return this.mutate(operation, sessionToolInputs[operation].parse(input), signal)
       case 'remote_send_message': return this.mutate(operation, sessionToolInputs[operation].parse(input), signal)

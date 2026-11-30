@@ -85463,33 +85463,37 @@ async function guardWorktreeRoute(gateway, body, signal) {
   try {
     const [registered, requested] = await Promise.all([realpath(item.path), realpath(body.repoPath)]);
     signal.throwIfAborted();
-    if (registered !== requested || registered !== resolve2(item.path)) throw new Error("workspace path mismatch");
+    if (registered !== requested || (await lstat3(item.path)).isSymbolicLink()) throw new Error("workspace path mismatch");
     const result = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: registered, timeout: 5e3, signal });
     const root2 = await realpath(result.stdout.trim());
     if (root2 !== registered || !(await lstat3(join2(root2, ".git"))).isDirectory()) throw new Error("source is not the main repository");
     await assertSafeLayout(root2);
     return root2;
   } catch {
+    signal.throwIfAborted();
     throw new RpcError("WORKSPACE_NOT_FOUND", "The source workspace is not a registered Git directory.");
   }
 }
-async function validateWorktreeResult(root2, value) {
+async function validateWorktreeResult(root2, value, signal) {
+  signal.throwIfAborted();
   const response = record4(value);
   const path = response.path;
   if (typeof path !== "string" || typeof response.created !== "boolean") {
-    throw new RpcError("INVALID_MESSAGE", "The worktree plugin returned an invalid result.");
+    throw new RpcError("WORKTREE_RESULT_INVALID", "The worktree plugin returned an invalid result.");
   }
   try {
     const canonical = await realpath(path);
     const parent = join2(root2, ".dsh", "gitworktree");
     await assertSafeLayout(root2);
-    if (path !== canonical || dirname2(canonical) !== parent || !(await lstat3(join2(canonical, ".git"))).isFile()) {
+    if (resolve2(path) !== canonical || (await lstat3(path)).isSymbolicLink() || dirname2(canonical) !== parent || !(await lstat3(join2(canonical, ".git"))).isFile()) {
       throw new Error("not a linked worktree");
     }
-    const result = await exec("git", ["rev-parse", "--git-common-dir"], { cwd: canonical, timeout: 5e3 });
+    const result = await exec("git", ["rev-parse", "--git-common-dir"], { cwd: canonical, timeout: 5e3, signal });
     const common = await realpath(resolve2(canonical, result.stdout.trim()));
+    signal.throwIfAborted();
     if (common === await realpath(join2(root2, ".git"))) return { path: canonical, created: response.created };
   } catch {
+    signal.throwIfAborted();
   }
   throw new RpcError("WORKTREE_PATH_REJECTED", "The worktree path is outside the source repository.");
 }
@@ -85505,6 +85509,10 @@ async function assertSafeLayout(root2) {
 function record4(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
+
+// packages/plugin/src/worktree-input.ts
+var worktreeBranchSchema = external_exports.string().min(1).max(256).refine((value) => value.trim().length > 0 && !/[\u0000-\u001f\u007f]/u.test(value));
+var worktreeNameSchema = external_exports.string().min(1).max(256).refine((value) => value.trim().length > 0 && !value.startsWith("-") && value !== "." && !value.includes("..") && !/[\\/\u0000-\u001f\u007f]/u.test(value));
 
 // packages/plugin/src/plugin-route-bridge.ts
 var PLUGIN_ROUTE_ALLOWLIST = ["api/bot", "api/session/uploadFileBinary", "plugin/git-worktree/worktree"];
@@ -85724,8 +85732,8 @@ var worktreeCallSchema = external_exports.object({
   body: external_exports.object({
     workspaceId: external_exports.string().min(1).max(256),
     repoPath: external_exports.string().min(1).max(4096),
-    branch: external_exports.string().min(1).max(256),
-    name: external_exports.string().min(1).max(256).optional(),
+    branch: worktreeBranchSchema,
+    name: worktreeNameSchema.optional(),
     cutout: external_exports.boolean().optional()
   }).strict()
 }).strict();
@@ -85892,7 +85900,9 @@ var PluginRouteBridge = class _PluginRouteBridge {
     }
     if (result === void 0 && (fallbackToHttp || !canTryLocalDsBot)) {
       try {
-        const body = params.route === "plugin/git-worktree/worktree" ? (({ workspaceId: _workspaceId, ...upstream }) => upstream)(dispatchBody) : dispatchBody;
+        const body = params.route === "plugin/git-worktree/worktree" ? (({ workspaceId: _workspaceId, ...upstream }) => ({ ...upstream, repoPath: worktreeRoot }))(
+          dispatchBody
+        ) : dispatchBody;
         result = await this.dispatch(params.route, body, signal);
       } catch (error62) {
         this.logger?.warn("plugin route call failed", {
@@ -85905,7 +85915,7 @@ var PluginRouteBridge = class _PluginRouteBridge {
     if (result === void 0) {
       throw new RpcError("INTERNAL_ERROR", "The plugin route call produced no result.");
     }
-    const sanitizedJson = worktreeRoot !== void 0 && result.status === 200 ? await validateWorktreeResult(worktreeRoot, result.json) : params.route === "api/bot" && result.status === 200 ? sanitizeBotResponseJson(params.body.endpoint, result.json) : result.json;
+    const sanitizedJson = worktreeRoot !== void 0 && result.status === 200 ? await validateWorktreeResult(worktreeRoot, result.json, signal) : params.route === "api/bot" && result.status === 200 ? sanitizeBotResponseJson(params.body.endpoint, result.json) : result.json;
     const output2 = { status: result.status, json: sanitizedJson };
     if (serializedBytes(output2) > MAX_SECURE_MESSAGE_BYTES) {
       throw new RpcError("RESPONSE_TOO_LARGE", "The plugin route response exceeds the bounded remote limit.");
@@ -90397,8 +90407,8 @@ var sessionToolInputs = {
   remote_create_session: workspace.extend({ operationId, preset: presetId.optional() }),
   remote_create_worktree: workspace.extend({
     operationId,
-    branch: external_exports.string().min(1).max(256).refine((value) => value.trim().length > 0 && !/[\u0000-\u001f\u007f]/u.test(value)),
-    name: external_exports.string().min(1).max(256).optional(),
+    branch: worktreeBranchSchema,
+    name: worktreeNameSchema.optional(),
     cutout: external_exports.boolean().optional()
   }),
   remote_select_preset: session.extend({ operationId, preset: presetId }),
@@ -90566,7 +90576,8 @@ var RemoteSessionTools = class {
         const receipt = { ...target2(args), operationId: args.operationId, status: "pending" };
         let sent = false;
         let knownRejected = false;
-        const pending = Promise.resolve().then(() => this.connect(args.hostId, signal, async (remote, active2) => {
+        const entry = { fingerprint: fingerprint3, receipt, pending: void 0 };
+        entry.pending = Promise.resolve().then(() => this.connect(args.hostId, signal, async (remote, active2) => {
           if (!remote.features.remoteGateway || !remote.features.pluginRoute) fail4("WORKTREE_UNAVAILABLE");
           const gateway = new RemoteTypertGateway2(remote.client);
           const source = await this.requireWorkspace(gateway, args, active2);
@@ -90599,12 +90610,20 @@ var RemoteSessionTools = class {
           if (typeof row.workspaceId !== "string" || row.workspaceId.length === 0) fail4("WORKTREE_REGISTER_FAILED");
           return { workspaceId: row.workspaceId, path, created: json2.created };
         })).then((created) => Object.assign(receipt, created, { status: "accepted" }), (error62) => {
-          receipt.status = sent && !knownRejected ? "unknown" : "rejected";
-          receipt.reason = receipt.status === "unknown" ? "Inspect the returned path and remote workspaces before retrying." : error62 instanceof RemoteSessionToolError ? error62.message : "WORKTREE_CREATE_FAILED";
+          if (!sent) {
+            if (this.ledger.get(args.operationId) === entry) this.ledger.delete(args.operationId);
+            receipt.status = "rejected";
+            receipt.reason = error62 instanceof RemoteSessionToolError ? error62.message : "REMOTE_PREFLIGHT_FAILED";
+            return receipt;
+          }
+          const remoteCode = error62 instanceof Error && "code" in error62 && typeof error62.code === "string" ? error62.code : void 0;
+          const preDispatchRejected = remoteCode === "FEATURE_NOT_SUPPORTED" || remoteCode === "INVALID_MESSAGE" || remoteCode === "WORKSPACE_NOT_FOUND";
+          receipt.status = knownRejected || preDispatchRejected ? "rejected" : "unknown";
+          receipt.reason = receipt.status === "unknown" ? "Inspect the returned path and remote workspaces before retrying." : error62 instanceof RemoteSessionToolError ? error62.message : remoteCode ?? "WORKTREE_CREATE_FAILED";
           return receipt;
         });
-        this.ledger.set(args.operationId, { fingerprint: fingerprint3, receipt, pending });
-        return pending;
+        this.ledger.set(args.operationId, entry);
+        return entry.pending;
       }
       case "remote_select_preset":
         return this.mutate(operation, sessionToolInputs[operation].parse(input4), signal);
