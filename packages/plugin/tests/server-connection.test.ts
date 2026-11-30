@@ -632,6 +632,7 @@ describe('HostServerConnection', () => {
       'refresh-rejected',
       'revoked',
       'revoked-frame',
+      'revoked-superseded',
       'replaced',
       'replaced-before-ack',
       'stopped',
@@ -655,7 +656,10 @@ describe('HostServerConnection', () => {
                   throw new ServerApiError('AUTH_INVALID', 'refresh rejected', false, 401, 'credential_refresh')
                 refreshed = true
               }),
-              clearAuthorization: vi.fn(async () => undefined),
+              clearAuthorization: vi.fn(async () => {
+                if (scenario === 'revoked-superseded') { refreshed = true; return false }
+                return true
+              }),
             } as unknown as HostServerApi
             const logs = logger()
             const server = new HostServerConnection(
@@ -680,7 +684,7 @@ describe('HostServerConnection', () => {
                 await flush()
               }
               if (scenario === 'stopped') await server.stop()
-              else if (scenario === 'revoked-frame') {
+              else if (scenario === 'revoked-frame' || scenario === 'revoked-superseded') {
                 sockets[0]!.receive(createControlFrame('hello.ack', helloAck('control-revoked')))
                 await flush()
                 sockets[0]!.receive(
@@ -725,7 +729,17 @@ describe('HostServerConnection', () => {
                 sockets[0]!.close(scenario.startsWith('replaced') ? 4003 : scenario === 'revoked' ? 4004 : 4002)
               }
               await flush()
-              if (scenario === 'recover-after-heartbeat-timeout') {
+              if (scenario === 'revoked-superseded') {
+                expect(api.clearAuthorization).toHaveBeenCalledOnce()
+                expect(api.refreshCredentials).not.toHaveBeenCalled()
+                expect(sockets).toHaveLength(2)
+                sockets[1]!.open()
+                expect(JSON.parse(sockets[1]!.sent[0]!).payload.accessToken).toBe('new-access-value')
+                sockets[1]!.receive(createControlFrame('hello.ack', helloAck('control-new-authorization')))
+                await flush()
+                expect(server.isOnline()).toBe(true)
+                expect(server.lastError()).toBeUndefined()
+              } else if (scenario === 'recover-after-heartbeat-timeout') {
                 expect(sockets).toHaveLength(3)
                 expect(api.refreshCredentials).toHaveBeenCalledWith('old-access-value')
                 sockets[2]!.open()
@@ -779,6 +793,9 @@ describe('HostServerConnection', () => {
                 expect(server.isReconnecting()).toBe(false)
                 expect(api.refreshCredentials).toHaveBeenCalledTimes(scenario === 'refresh-rejected' ? 1 : 0)
                 expect(api.clearAuthorization).toHaveBeenCalledTimes(scenario.startsWith('revoked') ? 1 : 0)
+                if (scenario.startsWith('revoked')) {
+                  expect(api.clearAuthorization).toHaveBeenCalledWith(await vi.mocked(api.authenticate).mock.results[0]!.value)
+                }
                 if (scenario !== 'stopped')
                   expect(server.lastError()).toBe(
                     scenario.startsWith('replaced')

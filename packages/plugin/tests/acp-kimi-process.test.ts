@@ -669,4 +669,53 @@ describe('KimiAcpClient', () => {
       expect(children[0]!.sent.find(m => m.id === 'kimi-perm-1')?.result).toEqual({ outcome: { outcome: 'cancelled' } })
     } finally { await client.close() }
   })
+
+  it('waits for temporary history process exit before returning so Kimi releases its session lock', async () => {
+    let releaseTempExit: (() => void) | undefined
+    const children: ReturnType<typeof fakeProcess>[] = []
+    const client = new KimiAcpClient(undefined, undefined, () => {
+      const child = fakeProcess()
+      const index = children.push(child) - 1
+      if (index === 1) {
+        child.child.kill = vi.fn(() => {
+          Object.assign(child.child, { killed: true })
+          releaseTempExit = () => {
+            Object.assign(child.child, { exitCode: 0 })
+            child.child.emit('exit', 0, null)
+          }
+          return true
+        })
+      }
+      child.stdin.on('data', data => {
+        for (const line of String(data).trim().split('\n')) {
+          if (!line) continue
+          const message = JSON.parse(line) as Wire
+          child.sent.push(message)
+          if (message.method === 'session/load') {
+            child.update('kimi-lock', chunk('user_message_chunk', 'hi'))
+          }
+          if (message.id !== undefined) child.reply(message, {})
+        }
+      })
+      return child.child
+    })
+    try {
+      await client.start()
+      let resolved = false
+      const pendingHistory = client.history('kimi-lock', '/work/repo').then(events => {
+        resolved = true
+        return events
+      })
+      await vi.waitFor(() => expect(releaseTempExit).toBeDefined())
+      await tick()
+      expect(resolved).toBe(false)
+      releaseTempExit!()
+      const events = await pendingHistory
+      expect(resolved).toBe(true)
+      expect(events.length).toBeGreaterThan(0)
+    } finally {
+      releaseTempExit?.()
+      await client.close()
+    }
+  })
 })

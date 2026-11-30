@@ -253,13 +253,6 @@ export class HostServerConnection {
             ? 'Another instance is using this Host identity. Stop it or use a separate DSH_HOME; automatic reconnect is paused.'
             : 'Host authorization failed. Authorize this Host again from a Remote client or in Remote settings.')
         }
-        if (code === 'DEVICE_REVOKED') {
-          try {
-            await this.api.clearAuthorization()
-          } catch (clearError) {
-            this.logger.error('failed to clear revoked Host authorization', { code: errorCode(clearError) })
-          }
-        }
         if (TERMINAL_AUTH_ERRORS.has(code) || code === 'UNSUPPORTED_VERSION'
           || code === 'SERVER_CREDENTIALS_LOCK_DIRECTORY' || code === 'SERVER_CREDENTIALS_LOCK_UNSUPPORTED') {
           await this.dropTunnels()
@@ -603,6 +596,19 @@ export class HostServerConnection {
       socket.onclose = event => {
         handleClose(event)
       }
+    }).catch(async error => {
+      if (!this.stopped && errorCode(error) === 'DEVICE_REVOKED') {
+        const cleared = await this.api.clearAuthorization(credentials).catch(clearError => {
+          this.logger.error('failed to clear revoked Host authorization', { code: errorCode(clearError) })
+        })
+        if (cleared === false) {
+          this.terminalError = undefined
+          this.authRecoveryAttempted = false
+          this.logger.info('ignored revocation for superseded Host credentials')
+          throw new ControlConnectionError('CREDENTIALS_REFRESHED', 'A newer Host authorization is available.')
+        }
+      }
+      throw error
     })
   }
 
@@ -710,6 +716,9 @@ export class HostServerConnection {
       this.logger.warn('connection rejected by account authorization', {
         clientDeviceId: shortId(payload.clientDeviceId),
         code: errorCode(error),
+        ...(error instanceof ServerApiError && error.phase !== undefined ? { phase: error.phase } : {}),
+        ...(error instanceof ServerApiError && error.reason !== undefined ? { reason: error.reason } : {}),
+        ...(error instanceof ServerApiError && error.status !== undefined ? { status: error.status } : {}),
       })
       return
     }
@@ -922,9 +931,8 @@ export class HostServerConnection {
             )
         return endCounter
       },
-      confirmPreviousLegDrain: (attemptId, clientPreviousLegEndCounter) => {
-        channel.confirmPreviousLegDrain(attemptId, clientPreviousLegEndCounter)
-      },
+      confirmPreviousLegDrain: (attemptId, clientPreviousLegEndCounter) =>
+        channel.confirmPreviousLegDrain(attemptId, clientPreviousLegEndCounter),
       publishEvent,
       logger: this.logger,
     }))
@@ -1715,8 +1723,8 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
     return endCounter
   }
 
-  confirmPreviousLegDrain(attemptId: string, clientPreviousLegEndCounter: number): void {
-    if (this.closed) return
+  confirmPreviousLegDrain(attemptId: string, clientPreviousLegEndCounter: number): boolean {
+    if (this.closed) return false
     const received = Number(this.tunnel.noise.receivingCounter())
     for (const [legKey, leg] of this.drainingLegs) {
       if (leg.attemptId !== attemptId) continue
@@ -1727,6 +1735,7 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
         leg.dispose()
       }
     }
+    return received >= clientPreviousLegEndCounter
   }
 
   async send(message: RemoteMessage): Promise<void> {

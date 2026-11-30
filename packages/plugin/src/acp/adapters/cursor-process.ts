@@ -68,6 +68,8 @@ export interface CursorAcpLike {
   isReady(): boolean
   /** Optional Host-local preparation; never a Cursor ACP wire method. */
   prewarmSession?(cwd: string): void
+  /** Optional Host-local warm idle reader for faster history loading. */
+  prewarmHistory?(): void
   diagnostics?(): AcpAuthDiagnostic
   capabilities?(): AcpInitializeMetadata['agentCapabilities']
   authMethods?(): AcpAuthMethod[]

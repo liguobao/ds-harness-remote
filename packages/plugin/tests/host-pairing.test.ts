@@ -186,3 +186,57 @@ it('preserves full JSON QR compatibility when compact discovery is absent', asyn
     expect(JSON.parse((await pairing.start()).qrPayload!)).toMatchObject({ type: 'dsh.remote.pairing', ...f.session });
     pairing.close();
 });
+
+it('discards a completed pairing after another instance clears authorization', async () => {
+    const f = await setup();
+    const url = 'http://127.0.0.1:8081';
+    const store = new ServerCredentialStore(f.directory);
+    const api = new HostServerApi(url, store);
+    api.bindIdentity(f.identity);
+    let notifyPending!: () => void;
+    let releaseResponse!: () => void;
+    const pending = new Promise<void>(resolve => { notifyPending = resolve; });
+    const resume = new Promise<void>(resolve => { releaseResponse = resolve; });
+    const pairing = new HostPairing(url, f.directory, f.identity, f.host,
+        (result, authorization) => api.adoptPairing(result, authorization), async (input, init) => {
+            const response = await f.fetcher(input, init);
+            if (String(input).endsWith('/confirm')) { notifyPending(); await resume; }
+            return response;
+        });
+    await pairing.start();
+    await pairing.status();
+    const confirming = pairing.confirm(f.session.sessionId, '00123456');
+    await pending;
+    try { await new ServerCredentialStore(f.directory).clear(); }
+    finally { releaseResponse(); }
+    await expect(confirming).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' });
+    expect(await store.load(url, f.identity.deviceId)).toBeUndefined();
+    expect(await store.pairingHostOnly()).toBe(false);
+});
+
+it('keeps pending pairing files readable by the strict v1 reader', async () => {
+    const f = await setup();
+    const p = f.create();
+    await p.start();
+    await p.status();
+    const saved = JSON.parse(await readFile(join(f.directory, 'host-pairing.json'), 'utf8'));
+    expect(Object.keys(saved).sort()).toEqual(['deviceId', 'localSaved', 'mobile', 'serverUrl', 'session', 'state']);
+    p.close();
+});
+
+it('never adopts an unversioned pending v1 pairing after a logout and restart', async () => {
+    const f = await setup();
+    const url = 'http://127.0.0.1:8081';
+    const store = new ServerCredentialStore(f.directory);
+    const api = new HostServerApi(url, store);
+    api.bindIdentity(f.identity);
+    const file = join(f.directory, 'host-pairing.json');
+    await writeFile(file, JSON.stringify({ serverUrl: url, deviceId: f.identity.deviceId, session: f.session,
+        state: 'claimed', localSaved: false }), { mode: 0o600 });
+    await store.clear();
+    const resumed = new HostPairing(url, f.directory, f.identity, f.host,
+        (result, authorization) => api.adoptPairing(result, authorization), f.fetcher);
+    await expect(resumed.confirm(f.session.sessionId, '00123456')).rejects.toMatchObject({ code: 'PAIRING_CLOSED' });
+    expect(await store.load(url, f.identity.deviceId)).toBeUndefined();
+    expect(f.fetcher).not.toHaveBeenCalled();
+});

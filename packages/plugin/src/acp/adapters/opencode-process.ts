@@ -74,8 +74,17 @@ export class OpencodeAcpClient implements CursorAcpLike {
   private closed = false
   private failureNotified = false
   private startPromise?: Promise<void>
+  private closePromise?: Promise<void>
+  private cachedNativeApiSupported?: boolean
   private historyBusy = false
   private historyStop?: () => Promise<void>
+  private prewarmedHistory?: {
+    client: OpencodeAcpClient
+    ready: Promise<boolean>
+    timer: ReturnType<typeof setTimeout>
+    unavailable: boolean
+  }
+  private readonly retiringHistoryStops = new Set<Promise<void>>()
   private readonly startupAbort = new AbortController()
   private nativeApi?: OpencodeNativeApi
   private readonly archivedSessions = new Set<string>()
@@ -89,7 +98,7 @@ export class OpencodeAcpClient implements CursorAcpLike {
     private readonly binary: string = 'opencode',
     private readonly logger?: SafeLogger,
     private readonly spawnAcp?: SpawnOpencodeAcp,
-    private readonly options: { args?: string[]; cwd?: string; historyReader?: boolean } = {},
+    private readonly options: { args?: string[]; cwd?: string; historyReader?: boolean; nativeApiSupported?: boolean } = {},
   ) {}
 
   diagnostics(): AcpAuthDiagnostic {
@@ -153,14 +162,73 @@ export class OpencodeAcpClient implements CursorAcpLike {
    * notifications before `session/load` resolves; fold incrementally and keep
    * a bounded trailing turn window within the transfer budget.
    */
-  async history(sessionId: string, cwd: string): Promise<unknown[]> {
+  /** Keeps at most one warm idle history reader ready for the next `history()` call. */
+  prewarmHistory(): void {
+    if (this.options.historyReader || this.closed || !this.isReady() || this.prewarmedHistory !== undefined || this.retiringHistoryStops.size >= 2) return
+    const client = new OpencodeAcpClient(this.binary, this.logger, this.spawnAcp, {
+      ...this.options,
+      historyReader: true,
+      ...(this.cachedNativeApiSupported === undefined ? {} : { nativeApiSupported: this.cachedNativeApiSupported }),
+    })
+    const timer = setTimeout(() => {
+      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory()
+    }, 60_000)
+    timer.unref?.()
+    const entry = {
+      client,
+      ready: Promise.resolve(false),
+      timer,
+      unavailable: false,
+    }
+    client.onUnavailable(() => {
+      entry.unavailable = true
+      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory()
+    })
+    entry.ready = client.start().then(
+      () => !entry.unavailable && !this.closed && client.isReady(),
+      () => {
+        entry.unavailable = true
+        if (this.prewarmedHistory === entry) this.discardPrewarmedHistory()
+        return false
+      },
+    )
+    this.prewarmedHistory = entry
+  }
+
+  private claimPrewarmedHistory() {
+    const entry = this.prewarmedHistory
+    if (!entry) return undefined
+    this.prewarmedHistory = undefined
+    clearTimeout(entry.timer)
+    return entry
+  }
+
+  private discardPrewarmedHistory(): void {
+    const entry = this.claimPrewarmedHistory()
+    if (!entry) return
+    entry.unavailable = true
+    this.retireHistoryStop(() => entry.client.close())
+  }
+
+  private retireHistoryStop(stop: () => Promise<void>): void {
+    const promise = stop().catch(() => undefined).finally(() => {
+      this.retiringHistoryStops.delete(promise)
+    })
+    this.retiringHistoryStops.add(promise)
+  }
+
+  async history(sessionId: string, cwd: string, signal?: AbortSignal): Promise<unknown[]> {
+    signal?.throwIfAborted()
     if (this.closed) throw new OpencodeAcpError('OPENCODE_CLOSED', 'The OpenCode domain is closed.')
     if (this.historyBusy) throw new OpencodeAcpError('OPENCODE_HISTORY_BUSY', 'An OpenCode history read is already in progress.')
     this.historyBusy = true
-    const client = new OpencodeAcpClient(this.binary, this.logger, this.spawnAcp, { ...this.options, historyReader: true })
-    let stopping: Promise<void> | undefined
-    const stop = () => stopping ??= client.close()
-    this.historyStop = stop
+    let currentStop: (() => Promise<void>) | undefined
+    const makeStop = (target: OpencodeAcpClient) => {
+      let stopping: Promise<void> | undefined
+      return () => stopping ??= target.close()
+    }
+    const onAbort = () => { void currentStop?.().catch(() => undefined) }
+    this.historyStop = () => currentStop?.() ?? Promise.resolve()
     const accumulator = new AcpHistoryAccumulator(sessionId, 'opencode', {
       maxBytes: ACP_HISTORY_MAX_BYTES,
       hardMaxBytes: ACP_HISTORY_HARD_MAX_BYTES,
@@ -170,26 +238,60 @@ export class OpencodeAcpClient implements CursorAcpLike {
     let rawBytes = 0
     let rawCount = 0
     let overflow = false
-    const unsubscribe = client.onInbound(message => {
-      // A history reader has no authority to run tools or wait for approval.
-      if (message.kind === 'request') {
-        void client.respondError(message.id, -32601, 'History reader does not support requests.').catch(() => undefined)
-        return
-      }
-      if (message.method !== 'session/update'
-        || (message.params as { sessionId?: string } | null)?.sessionId !== sessionId
-        || overflow) return
-      rawCount++
-      rawBytes += Buffer.byteLength(JSON.stringify(message))
-      if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || !accumulator.push(message)) {
-        overflow = true
-        void stop().catch(() => undefined)
-      }
-    })
+    let unsubscribe: (() => void) | undefined
+    signal?.addEventListener('abort', onAbort, { once: true })
     try {
-      await client.start()
-      if (this.closed) throw new OpencodeAcpError('OPENCODE_CLOSED', 'OpenCode ACP was closed.')
-      await client.call('session/load', { sessionId, cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS)
+      while (this.retiringHistoryStops.size >= 2) {
+        await Promise.race(this.retiringHistoryStops)
+        signal?.throwIfAborted()
+        if (this.closed) throw new OpencodeAcpError('OPENCODE_CLOSED', 'OpenCode ACP was closed.')
+      }
+      let client: OpencodeAcpClient | undefined
+      const claimed = this.claimPrewarmedHistory()
+      if (claimed) {
+        currentStop = makeStop(claimed.client)
+        const ok = await claimed.ready
+        signal?.throwIfAborted()
+        if (this.closed) throw new OpencodeAcpError('OPENCODE_CLOSED', 'OpenCode ACP was closed.')
+        if (ok && !claimed.unavailable && claimed.client.isReady()) {
+          client = claimed.client
+        } else {
+          this.retireHistoryStop(currentStop)
+          currentStop = undefined
+        }
+      }
+      if (!client) {
+        const fresh = new OpencodeAcpClient(this.binary, this.logger, this.spawnAcp, {
+          ...this.options,
+          historyReader: true,
+          ...(this.cachedNativeApiSupported === undefined ? {} : { nativeApiSupported: this.cachedNativeApiSupported }),
+        })
+        currentStop = makeStop(fresh)
+        await fresh.start()
+        signal?.throwIfAborted()
+        if (this.closed) throw new OpencodeAcpError('OPENCODE_CLOSED', 'OpenCode ACP was closed.')
+        client = fresh
+      }
+      const reader = client
+      const stopReader = currentStop!
+      unsubscribe = reader.onInbound(message => {
+        // A history reader has no authority to run tools or wait for approval.
+        if (message.kind === 'request') {
+          void reader.respondError(message.id, -32601, 'History reader does not support requests.').catch(() => undefined)
+          return
+        }
+        if (message.method !== 'session/update'
+          || (message.params as { sessionId?: string } | null)?.sessionId !== sessionId
+          || overflow) return
+        rawCount++
+        rawBytes += Buffer.byteLength(JSON.stringify(message))
+        if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || !accumulator.push(message)) {
+          overflow = true
+          void stopReader().catch(() => undefined)
+        }
+      })
+      await reader.call('session/load', { sessionId, cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS)
+      signal?.throwIfAborted()
       if (this.closed) throw new OpencodeAcpError('OPENCODE_CLOSED', 'OpenCode ACP was closed.')
       if (overflow) throw new OpencodeAcpError('OPENCODE_HISTORY_TOO_LARGE', 'OpenCode history exceeds the transfer limit.')
       const folded = accumulator.finish()
@@ -201,11 +303,19 @@ export class OpencodeAcpClient implements CursorAcpLike {
       }
       return folded.events
     } catch (error) {
+      signal?.throwIfAborted()
       if (overflow) throw new OpencodeAcpError('OPENCODE_HISTORY_TOO_LARGE', 'OpenCode history exceeds the transfer limit.')
       throw error
     } finally {
-      unsubscribe()
-      try { await stop() } finally { this.historyStop = undefined; this.historyBusy = false }
+      signal?.removeEventListener('abort', onAbort)
+      unsubscribe?.()
+      const stop = currentStop
+      try {
+        if (stop) this.retireHistoryStop(stop)
+      } finally {
+        this.historyStop = undefined
+        this.historyBusy = false
+      }
     }
   }
 
@@ -396,30 +506,36 @@ export class OpencodeAcpClient implements CursorAcpLike {
     return () => this.unavailableHandlers.delete(handler)
   }
 
-  async close(): Promise<void> {
-    if (this.closed) return
+  close(): Promise<void> {
+    return this.closePromise ??= this.closeInternal()
+  }
+
+  private async closeInternal(): Promise<void> {
     this.closed = true
     this.startupAbort.abort()
     this.ready = false
     this.models.clear()
     this.nativeApi?.close()
+    this.discardPrewarmedHistory()
     this.rpc.failPending(new OpencodeAcpError('OPENCODE_CLOSED', 'OpenCode ACP was closed.'))
     const history = this.historyStop?.()
     const child = this.process
     this.process = undefined
-    if (child === undefined || child.exitCode !== null || child.killed) { await history; return }
-    await Promise.all([history, new Promise<void>(resolve => {
-      const timer = setTimeout(() => {
-        child.kill('SIGKILL')
-        resolve()
-      }, 2_000)
-      timer.unref?.()
-      child.once('exit', () => {
-        clearTimeout(timer)
-        resolve()
-      })
-      child.kill('SIGTERM')
-    })])
+    const childExit = child === undefined || child.exitCode !== null || child.killed
+      ? Promise.resolve()
+      : new Promise<void>(resolve => {
+          const timer = setTimeout(() => {
+            child.kill('SIGKILL')
+            resolve()
+          }, 2_000)
+          timer.unref?.()
+          child.once('exit', () => {
+            clearTimeout(timer)
+            resolve()
+          })
+          child.kill('SIGTERM')
+        })
+    await Promise.all([history, childExit, ...this.retiringHistoryStops])
   }
 
   private async startOnce(): Promise<void> {
@@ -438,7 +554,8 @@ export class OpencodeAcpClient implements CursorAcpLike {
       }
     } else {
       const args = this.options.args ?? ['acp']
-      const nativeApiSupported = await opencodeHasNativeApi(this.binary, args, this.options.cwd, this.startupAbort.signal)
+      const nativeApiSupported = this.options.nativeApiSupported ?? this.cachedNativeApiSupported ?? await opencodeHasNativeApi(this.binary, args, this.options.cwd, this.startupAbort.signal)
+      this.cachedNativeApiSupported = nativeApiSupported
       const port = nativeApiSupported ? await opencodeLoopbackPort() : undefined
       if (this.closed) throw new OpencodeAcpError('OPENCODE_CLOSED', 'OpenCode ACP was closed.')
       if (port !== undefined) this.nativeApi = new OpencodeNativeApi(`http://127.0.0.1:${port}`)
@@ -549,6 +666,7 @@ export class OpencodeAcpClient implements CursorAcpLike {
   }
 
   private notifyUnavailable(code: string): void {
+    this.discardPrewarmedHistory()
     if (this.failureNotified) return
     this.failureNotified = true
     for (const handler of this.unavailableHandlers) handler(code)

@@ -584,6 +584,7 @@ export function ChatScreen({
       key={inlineMode ? 'inline-navigation' : 'navigation-drawer'}
       inline={inlineMode}
       open={inlineMode ? true : sessionsOpen}
+      errorBannerVisible={active}
       entrance={inlineMode ? 'immediate' : drawerEntrance}
       backRef={inlineMode ? undefined : drawerBackRef}
       closeRef={inlineMode ? undefined : drawerCloseRef}
@@ -651,6 +652,7 @@ export function ChatScreen({
                   active={active}
                   suppressAutoSelect={suppressAutoSelect}
                   splitNav={splitNav}
+                  sessionsOpen={sessionsOpen}
                   drawerOpenRef={drawerOpenRef}
                   drawerBackRef={drawerBackRef}
                   cancelScrollRef={cancelScrollRef}
@@ -698,6 +700,7 @@ interface ChatConversationPaneProps {
   active: boolean
   suppressAutoSelect: boolean
   splitNav: boolean
+  sessionsOpen: boolean
   drawerOpenRef: RefObject<boolean>
   drawerBackRef: RefObject<(() => boolean) | undefined>
   cancelScrollRef: MutableRefObject<(() => void) | undefined>
@@ -718,6 +721,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   active,
   suppressAutoSelect,
   splitNav,
+  sessionsOpen,
   drawerOpenRef,
   drawerBackRef,
   cancelScrollRef,
@@ -754,6 +758,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const imageGeneration = chatImageConnectionGeneration()
   const imageLoader = useMemo(() => session === undefined || connection.phase !== 'connected'
     ? undefined : sessionChatImageLoader(session), [session?.sessionId, session?.backend, hostId, imageGeneration, connection.phase])
+  const historyTurnIncomplete = useAppStore(state => state.historyTurnIncomplete)
   const historyHasMore = useAppStore(state => state.historyHasMore)
   const historyLoadingOlder = useAppStore(state => state.historyLoadingOlder)
   const sessionModels = useAppStore(state => state.sessionModels)
@@ -781,6 +786,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const agentPresetOptions = useAppStore(state => state.agentPresetOptions)
   const agentPresetLoading = useAppStore(state => state.agentPresetLoading)
   const agentPresetSelecting = useAppStore(state => state.agentPresetSelecting)
+  const agentTeamToggling = useAppStore(state => state.agentTeamToggling)
+  const setAgentTeamEnabled = useAppStore(state => state.setAgentTeamEnabled)
   const quickPromptActionMode = useAppStore(state => state.quickPromptActionMode)
   const setQuickPromptActionMode = useAppStore(state => state.setQuickPromptActionMode)
   const previewImageUri = useAppStore(state => state.previewImageUri)
@@ -1317,39 +1324,57 @@ const ChatConversationPane = memo(function ChatConversationPane({
     }
   }, [suppressAutoSelect, session, connected, busy, sessions, archivedSessionIds, openSession, botTeamState, memoryScope])
 
+  const storeErrorBanner = active && !splitNav && !sessionsOpen && storeError !== undefined ? (
+    <Pressable
+      style={styles.errorBanner}
+      accessibilityRole="alert"
+      accessibilityLabel={storeError}
+      onPress={clearError}
+    >
+      <View style={styles.errorDot} />
+      <Text style={styles.errorBannerText} numberOfLines={2}>
+        {storeError}
+      </Text>
+      <X size={14} color={colors.danger} />
+    </Pressable>
+  ) : null
+
   const sessionIsBot = session !== undefined && isKnownBotSessionId(session.sessionId, botTeamState, memoryScope)
   if (session === undefined || sessionIsBot) {
     const emptyHeader = (
-      <TopBar
-        title={strings.chat.newChat}
-        titleLines={1}
-        titleAlign="between"
-        onBack={splitNav ? undefined : onOpenSessionsDrawer}
-        backIcon={Menu}
-        backLabel={strings.chat.openHostSessions}
-        action={
-          <>
-            <IconButton
-              label={strings.chat.newChat}
-              icon={OfficialMenuIcons.newChat}
-              dense
-              onPress={() => void createSession(workspaces[0]?.workspaceId)}
-              disabled={!connected || busy !== undefined}
-            />
-            {!connected && (
+      <>
+        <TopBar
+          title={strings.chat.newChat}
+          titleLines={1}
+          titleAlign="between"
+          onBack={splitNav ? undefined : onOpenSessionsDrawer}
+          backIcon={Menu}
+          backLabel={strings.chat.openHostSessions}
+          action={
+            <>
               <IconButton
-                label={strings.chat.reconnect}
-                icon={RefreshCw}
+                label={strings.chat.newChat}
+                icon={OfficialMenuIcons.newChat}
                 dense
-                onPress={() => {
-                  if (onOpenHostSwitcher) onOpenHostSwitcher()
-                  else void reconnect()
-                }}
+                onPress={() => void createSession(workspaces[0]?.workspaceId)}
+                disabled={!connected || busy !== undefined}
               />
-            )}
-          </>
-        }
-      />
+              {!connected && (
+                <IconButton
+                  label={strings.chat.reconnect}
+                  icon={RefreshCw}
+                  dense
+                  onPress={() => {
+                    if (onOpenHostSwitcher) onOpenHostSwitcher()
+                    else void reconnect()
+                  }}
+                />
+              )}
+            </>
+          }
+        />
+        {storeErrorBanner}
+      </>
     )
     return (
       <ChatImageProvider value={imageLoader}>
@@ -1904,6 +1929,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
   }
 
   const canHandoffCurrentSession = connected && !isSubagentSession(session) && (messages.length > 0 || !session.blank)
+  const agentTeamAvailable = connected && sessionBackend === 'harness' && !isSubagentSession(session)
+  const agentTeamEnabled = teamState?.enabled === true
   const hasComposerTray = images.length > 0 || stagedFiles.length > 0 || uploadingFiles || stagedReferences.length > 0 || pendingHandoff !== undefined
   const composerHeaderSlot = hasComposerTray ? (
     <>
@@ -2097,20 +2124,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           <Text style={styles.errorBannerText}>{strings.errors.CURSOR_SESSION_OWNED}</Text>
         </View>
       )}
-      {storeError !== undefined && (
-        <Pressable
-          style={styles.errorBanner}
-          accessibilityRole="alert"
-          accessibilityLabel={storeError}
-          onPress={clearError}
-        >
-          <View style={styles.errorDot} />
-          <Text style={styles.errorBannerText} numberOfLines={2}>
-            {storeError}
-          </Text>
-          <X size={14} color={colors.danger} />
-        </Pressable>
-      )}
+      {storeErrorBanner}
       {memoryError !== undefined && (
         <View style={styles.errorBanner} accessibilityRole="alert">
           <View style={styles.errorDot} />
@@ -2172,17 +2186,20 @@ const ChatConversationPane = memo(function ChatConversationPane({
             />
           ) : undefined}
           ListHeaderComponent={historyHasMore ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={strings.chat.older}
-              disabled={historyLoadingOlder}
-              onPress={() => void loadOlderHistory()}
-              style={styles.olderButton}
-            >
-              {historyLoadingOlder
-                ? <ActivityIndicator size="small" color={colors.primary} />
-                : <Text style={styles.olderText}>{strings.chat.older}</Text>}
-            </Pressable>
+            <View>
+              {historyLoadingOlder ? (
+                <ActivityIndicator accessibilityLabel={strings.chat.loadingHistory} size="small" color={colors.primary} />
+              ) : <>
+                {historyTurnIncomplete && (
+                  <Pressable accessibilityRole="button" onPress={() => void loadOlderHistory('turn')} style={styles.olderButton}>
+                    <Text style={styles.olderText}>{strings.chat.completeTurn}</Text>
+                  </Pressable>
+                )}
+                <Pressable accessibilityRole="button" onPress={() => void loadOlderHistory()} style={styles.olderButton}>
+                  <Text style={styles.olderText}>{historyTurnIncomplete ? strings.chat.olderPage : strings.chat.older}</Text>
+                </Pressable>
+              </>}
+            </View>
           ) : undefined}
         />
         {/* Floats over the last row only while an older turn owns the viewport. */}
@@ -2278,6 +2295,10 @@ const ChatConversationPane = memo(function ChatConversationPane({
             onReferenceChat={(session.backend ?? 'harness') === 'harness' ? () => setReferenceChatOpen(true) : undefined}
             onOpenWorkspace={() => setHeaderPopoverView('workspace-standalone')} onOpenMode={() => setModePickerOpen(true)}
             onOpenTools={() => setToolPickerOpen(true)} onOpenPermissions={() => setPermissionPickerOpen(true)}
+            agentTeamAvailable={agentTeamAvailable}
+            agentTeamEnabled={agentTeamEnabled}
+            agentTeamToggling={agentTeamToggling}
+            onToggleAgentTeam={enabled => { void setAgentTeamEnabled(enabled) }}
           />
         )}
       />

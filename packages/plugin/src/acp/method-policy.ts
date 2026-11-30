@@ -141,6 +141,8 @@ const schemas = {
   'dsh/sessionHistory': z.object({
     sessionId: id,
     backend: backendId.optional(),
+    beforeSeq: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+    maxMessages: z.number().int().min(1).max(200).optional(),
   }).strict(),
 } as const
 
