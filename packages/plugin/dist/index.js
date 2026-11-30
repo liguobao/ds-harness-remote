@@ -108515,7 +108515,7 @@ function mapAcpError(error62) {
   return new RpcError(code, safeAcpRpcMessage(error62));
 }
 function errorCode3(error62) {
-  if (error62 instanceof CursorAcpError || error62 instanceof OpencodeAcpError || error62 instanceof RpcError) return error62.code;
+  if (error62 instanceof CursorAcpError || error62 instanceof OpencodeAcpError || error62 instanceof AntigravityAcpError || error62 instanceof RpcError) return error62.code;
   return "CURSOR_UNAVAILABLE";
 }
 var OVERSIZED_FRAME_ERROR_CODES = /* @__PURE__ */ new Set(["RESPONSE_TOO_LARGE", "FRAME_TOO_LARGE", "PAYLOAD_TOO_LARGE"]);
