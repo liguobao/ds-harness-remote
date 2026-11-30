@@ -191,6 +191,12 @@ export function wrapNativeRuntimeFallbackFactory(
   }
 }
 
+const MAX_DEFERRED_SEND_QUEUE_BYTES = 4 * 1024 * 1024
+
+function dataByteLength(data: ArrayBuffer | string): number {
+  return typeof data === 'string' ? Buffer.byteLength(data) : data.byteLength
+}
+
 class DeferredFallbackDataChannel implements RtcDataChannel {
   readyState: RtcDataChannel['readyState'] = 'connecting'
   binaryType = 'arraybuffer'
@@ -203,17 +209,19 @@ class DeferredFallbackDataChannel implements RtcDataChannel {
   private real: RtcDataChannel | undefined
   private closed = false
   private queuedSends: Array<ArrayBuffer | string> = []
+  private queuedBytes = 0
 
   constructor(readonly label: string, readonly ordered: boolean) {}
 
   get bufferedAmount(): number {
-    return this.real?.bufferedAmount ?? 0
+    return this.real?.bufferedAmount ?? this.queuedBytes
   }
 
   attach(channel: RtcDataChannel): void {
-    if (this.closed) {
+    if (this.closed || this.readyState === 'closed') {
       channel.close()
       this.queuedSends = []
+      this.queuedBytes = 0
       return
     }
     this.real = channel
@@ -235,25 +243,32 @@ class DeferredFallbackDataChannel implements RtcDataChannel {
     channel.onbufferedamountlow = () => {
       this.onbufferedamountlow?.()
     }
-    for (const data of this.queuedSends) channel.send(data)
-    this.queuedSends = []
+    const pending = this.queuedSends.splice(0)
+    this.queuedBytes = 0
+    for (const data of pending) channel.send(data)
   }
 
   fail(): void {
     if (this.readyState === 'closed') return
     this.readyState = 'closed'
     this.queuedSends = []
+    this.queuedBytes = 0
     this.onerror?.()
     this.onclose?.()
   }
 
   send(data: ArrayBuffer | string): void {
-    if (this.closed) return
+    if (this.closed || this.readyState === 'closed') return
     if (this.real !== undefined) {
       this.real.send(data)
       return
     }
+    const bytes = dataByteLength(data)
+    if (this.queuedBytes + bytes > MAX_DEFERRED_SEND_QUEUE_BYTES) {
+      throw new Error(`deferred fallback data channel send queue exceeded ${MAX_DEFERRED_SEND_QUEUE_BYTES} bytes`)
+    }
     this.queuedSends.push(data)
+    this.queuedBytes += bytes
   }
 
   close(): void {
@@ -261,6 +276,7 @@ class DeferredFallbackDataChannel implements RtcDataChannel {
     this.closed = true
     this.readyState = 'closed'
     this.queuedSends = []
+    this.queuedBytes = 0
     this.real?.close()
   }
 }

@@ -91904,6 +91904,10 @@ function wrapNativeRuntimeFallbackFactory(nativeFactory, options = {}, loadFallb
     }
   };
 }
+var MAX_DEFERRED_SEND_QUEUE_BYTES = 4 * 1024 * 1024;
+function dataByteLength(data2) {
+  return typeof data2 === "string" ? Buffer.byteLength(data2) : data2.byteLength;
+}
 var DeferredFallbackDataChannel = class {
   constructor(label, ordered) {
     this.label = label;
@@ -91919,13 +91923,15 @@ var DeferredFallbackDataChannel = class {
   real;
   closed = false;
   queuedSends = [];
+  queuedBytes = 0;
   get bufferedAmount() {
-    return this.real?.bufferedAmount ?? 0;
+    return this.real?.bufferedAmount ?? this.queuedBytes;
   }
   attach(channel) {
-    if (this.closed) {
+    if (this.closed || this.readyState === "closed") {
       channel.close();
       this.queuedSends = [];
+      this.queuedBytes = 0;
       return;
     }
     this.real = channel;
@@ -91947,29 +91953,37 @@ var DeferredFallbackDataChannel = class {
     channel.onbufferedamountlow = () => {
       this.onbufferedamountlow?.();
     };
-    for (const data2 of this.queuedSends) channel.send(data2);
-    this.queuedSends = [];
+    const pending = this.queuedSends.splice(0);
+    this.queuedBytes = 0;
+    for (const data2 of pending) channel.send(data2);
   }
   fail() {
     if (this.readyState === "closed") return;
     this.readyState = "closed";
     this.queuedSends = [];
+    this.queuedBytes = 0;
     this.onerror?.();
     this.onclose?.();
   }
   send(data2) {
-    if (this.closed) return;
+    if (this.closed || this.readyState === "closed") return;
     if (this.real !== void 0) {
       this.real.send(data2);
       return;
     }
+    const bytes = dataByteLength(data2);
+    if (this.queuedBytes + bytes > MAX_DEFERRED_SEND_QUEUE_BYTES) {
+      throw new Error(`deferred fallback data channel send queue exceeded ${MAX_DEFERRED_SEND_QUEUE_BYTES} bytes`);
+    }
     this.queuedSends.push(data2);
+    this.queuedBytes += bytes;
   }
   close() {
     if (this.closed) return;
     this.closed = true;
     this.readyState = "closed";
     this.queuedSends = [];
+    this.queuedBytes = 0;
     this.real?.close();
   }
 };

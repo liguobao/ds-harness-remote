@@ -861,6 +861,106 @@ describe('werift RTC backend', () => {
       dynamicBuffered = 42
       expect(deferredChannel.bufferedAmount).toBe(42)
 
+      // 4) Pre-attach bufferedAmount tracking, queue cap enforcement, and flushing
+      let resolveQueued!: (factory: RtcPeerConnectionFactory | undefined) => void
+      const queuedFactoryPromise = new Promise<RtcPeerConnectionFactory | undefined>(resolve => {
+        resolveQueued = resolve
+      })
+      const flushedFrames: Array<ArrayBuffer | string> = []
+      const queuedWrapped = wrapNativeRuntimeFallbackFactory(dummyNative, {}, () => queuedFactoryPromise)
+      const queuedPc = queuedWrapped.create({})
+      const queuedChannel = queuedPc.createDataChannel('dsh')
+      queuedChannel.send('héllo')
+      queuedChannel.send(new Uint8Array([1, 2, 3, 4]).buffer)
+      expect(queuedChannel.bufferedAmount).toBe(10)
+      expect(() => queuedChannel.send(new Uint8Array(4 * 1024 * 1024).buffer))
+        .toThrow(/send queue exceeded/)
+      expect(queuedChannel.bufferedAmount).toBe(10)
+
+      resolveQueued({
+        create: () => ({
+          ...realPc,
+          onconnectionstatechange: null,
+          oniceconnectionstatechange: null,
+          onicegatheringstatechange: null,
+          onicecandidate: null,
+          ondatachannel: null,
+          createDataChannel: (label, opts) => ({
+            label,
+            ordered: opts?.ordered ?? true,
+            readyState: 'open',
+            bufferedAmount: 0,
+            binaryType: 'arraybuffer',
+            onopen: null,
+            onmessage: null,
+            onclose: null,
+            onerror: null,
+            onbufferedamountlow: null,
+            send(data) { flushedFrames.push(data) },
+            close() {},
+          }),
+        }),
+      })
+      await queuedPc.createOffer()
+      expect(flushedFrames).toHaveLength(2)
+      expect(flushedFrames[0]).toBe('héllo')
+      expect(new Uint8Array(flushedFrames[1] as ArrayBuffer)).toEqual(new Uint8Array([1, 2, 3, 4]))
+      expect(queuedChannel.bufferedAmount).toBe(0)
+
+      // 5) attach() clears pending queue before sending so mid-flush throw leaves no stale items
+      let resolveThrowing!: (factory: RtcPeerConnectionFactory | undefined) => void
+      const throwingFactoryPromise = new Promise<RtcPeerConnectionFactory | undefined>(resolve => {
+        resolveThrowing = resolve
+      })
+      let sendAttempt = 0
+      const throwingWrapped = wrapNativeRuntimeFallbackFactory(dummyNative, {}, () => throwingFactoryPromise)
+      const throwingPc = throwingWrapped.create({})
+      const throwingChannel = throwingPc.createDataChannel('dsh')
+      let throwingChannelErrored = false
+      let throwingChannelClosed = false
+      throwingChannel.onerror = () => { throwingChannelErrored = true }
+      throwingChannel.onclose = () => { throwingChannelClosed = true }
+      throwingChannel.send('frame-1')
+      throwingChannel.send('frame-2')
+      expect(throwingChannel.bufferedAmount).toBe(14)
+
+      resolveThrowing({
+        create: () => ({
+          ...realPc,
+          onconnectionstatechange: null,
+          oniceconnectionstatechange: null,
+          onicegatheringstatechange: null,
+          onicecandidate: null,
+          ondatachannel: null,
+          createDataChannel: (label, opts) => ({
+            label,
+            ordered: opts?.ordered ?? true,
+            readyState: 'open',
+            bufferedAmount: 0,
+            binaryType: 'arraybuffer',
+            onopen: null,
+            onmessage: null,
+            onclose: null,
+            onerror: null,
+            onbufferedamountlow: null,
+            send() {
+              sendAttempt += 1
+              if (sendAttempt === 2) throw new Error('flush send failed')
+            },
+            close() {},
+          }),
+        }),
+      })
+      await expect(throwingPc.createOffer()).rejects.toThrow(/flush send failed/)
+      expect(throwingPc.connectionState).toBe('failed')
+      expect(throwingChannel.readyState).toBe('closed')
+      expect(throwingChannelErrored).toBe(true)
+      expect(throwingChannelClosed).toBe(true)
+      expect(throwingChannel.bufferedAmount).toBe(0)
+      throwingChannel.send('after-fail')
+      expect(throwingChannel.bufferedAmount).toBe(0)
+      expect(sendAttempt).toBe(2)
+
       await sleep(20)
       expect(unhandled).toEqual([])
     } finally {
