@@ -260,6 +260,7 @@ const createTaskStyles = (colors: ThemeColors) =>
     },
     bgChipText: {
       ...type.caption,
+      flexShrink: 1,
       color: colors.primary,
       fontWeight: '600',
     },
@@ -294,6 +295,10 @@ const createTaskStyles = (colors: ThemeColors) =>
     },
     taskText: {
       ...type.caption,
+      // RN Text defaults to flexShrink 0; without shrinking, long labels spill
+      // past the chip's maxWidth instead of ellipsizing inside it.
+      flexShrink: 1,
+      minWidth: 0,
       color: colors.ink,
     },
     modalHeader: {
