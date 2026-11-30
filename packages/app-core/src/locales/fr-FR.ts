@@ -755,6 +755,7 @@ const frFR = {
     switchServer: "Changer de serveur", saveServer: "Enregistrer le serveur", switchServerHint: "La connexion actuelle sera interrompue. Connectez-vous ensuite au nouveau serveur.",
     google: "Continuer avec Google",
     qq: "Continuer avec QQ",
+    qqReturnHint: "Autorisez QQ dans votre navigateur, puis revenez dans cette application.",
     oauth: "Zhihu", githubOAuth: "GitHub", passwordMethod: "E-mail", zhihu: "Continuer avec Zhihu", github: "Continuer avec GitHub", oauthHint: "Un navigateur s'ouvrira pour terminer l'autorisation, puis reviendra ici automatiquement.",
     qr: "Connectez-vous avec le code QR", qrEntryHint: "Appuyez pour afficher le code, puis scannez-le avec votre téléphone", qrScanTitle: "Connectez-vous avec votre téléphone", qrScanHint: "Scannez ce code avec votre téléphone et confirmez sur la page d'autorisation. Cet appareil se connecte automatiquement par la suite.", qrWaiting: "En attendant votre téléphone…", qrExpired: "Ce code QR a expiré. Actualisez et réessayez.", qrRefresh: "Actualiser le code", qrUnsupported: "Ce serveur n'offre pas de connexion QR. Utilisez une autre méthode de connexion.", qrFailed: "La connexion QR n’a pas abouti. Essayer à nouveau.",
     email: "E-mail", emailPlaceholder: "Entrez votre email", password: "Mot de passe", passwordPlaceholder: "Entrez votre mot de passe", passwordHint: "Comptes invités ou hébergés uniquement; pas DeepSeek.",

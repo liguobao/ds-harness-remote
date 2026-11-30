@@ -753,6 +753,7 @@ const zhCN = {
     switchServer: "切换服务器", saveServer: "保存服务器", switchServerHint: "保存后将断开连接，需在新服务器登录",
     google: "使用 Google 账号登录",
     qq: "使用 QQ 账号登录",
+    qqReturnHint: "请在网页完成 QQ 授权，然后手动返回此 App。",
     oauth: '知乎', githubOAuth: 'GitHub', passwordMethod: '邮箱', zhihu: '使用知乎账号登录', github: '使用 GitHub 账号登录', oauthHint: '浏览器授权后将自动返回',
     qr: '扫码登录', qrEntryHint: '点此显示登录二维码', qrScanTitle: '使用手机扫码登录', qrScanHint: '手机扫码并确认后，此设备将自动登录', qrWaiting: '等待手机扫码…', qrExpired: '二维码已过期，请刷新后重试。', qrRefresh: '刷新二维码', qrUnsupported: '服务器未开启扫码登录，请换种方式登录', qrFailed: '扫码登录未完成，请重试。',
     email: '邮箱', emailPlaceholder: '输入邮箱', password: '密码', passwordPlaceholder: '输入密码', passwordHint: '仅限邀请码或自建账号，非 DeepSeek 官方。',
