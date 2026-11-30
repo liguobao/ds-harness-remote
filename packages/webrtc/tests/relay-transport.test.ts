@@ -1058,6 +1058,8 @@ describe('AdaptiveTransport capability negotiation', () => {
           data.receive({ v: 1, id: 'ready', type: 'relay.ready', timestamp: Date.now(), payload: { connectionId: 'connection-1', epoch: 4 } })
           await connecting
           transport.markSecureReady()
+          const lease = lastSentPayload(control, 'connection.lease.request')
+          control.receive(createControlFrame('connection.lease.ack', { ...lease, ticket: 'renewed', leaseMs: 300_000 }))
 
           let upgradedAlive = row.active
           if (row.upgraded) {
@@ -1086,11 +1088,25 @@ describe('AdaptiveTransport capability negotiation', () => {
             expect(closed).toHaveBeenCalledOnce()
           } else {
             expect(closed).not.toHaveBeenCalled()
+            expect(data.readyState).toBe(3)
+            expect(data.onmessage).toBeNull()
+            expect(data.onclose).toBeNull()
+
             // Calling retireRelayDataSocket afterwards is idempotent and preserves liveness callback.
             transport.retireRelayDataSocket()
-            upgradedAlive = false
+
+            // Transient control drop during/after draining keeps session alive while upgraded leg is active.
+            vi.spyOn(Math, 'random').mockReturnValue(0)
             control.readyState = 3
             control.onclose?.({ code: 1012, reason: 'restart' })
+            expect(closed).not.toHaveBeenCalled()
+            await new Promise(resolve => setTimeout(resolve, 10))
+            expect(FakeWebSocket.instances).toHaveLength(3)
+
+            // Once the upgraded leg drops, control loss fails closed.
+            upgradedAlive = false
+            FakeWebSocket.latest!.readyState = 3
+            FakeWebSocket.latest!.onclose?.({ code: 1012, reason: 'restart' })
             expect(closed).toHaveBeenCalledOnce()
           }
         } finally {

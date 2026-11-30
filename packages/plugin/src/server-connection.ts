@@ -900,7 +900,7 @@ export class HostServerConnection {
           void this.dropTunnel(tunnel.connectionId, 'SECURE_CHANNEL_FAILED')
         }
       },
-      adoptRtc: async (rtc, upgradedMode, attemptId) => {
+      adoptRtc: async (rtc, upgradedMode, attemptId, adoptOptions) => {
         const prevRtc = tunnel.rtc
         const drainingRtc = prevRtc !== undefined && prevRtc !== rtc ? prevRtc : undefined
         const drainingDataSocket = drainingRtc === undefined ? tunnel.dataSocket : undefined
@@ -921,6 +921,16 @@ export class HostServerConnection {
           tunnel.drainingRtcs ??= new Set()
           tunnel.drainingRtcs.add(drainingRtc)
         }
+        let unsubscribeDrainingClose: (() => void) | undefined
+        if (drainingRtc !== undefined) {
+          unsubscribeDrainingClose = drainingRtc.onClose(() => {
+            unsubscribeDrainingClose?.()
+            unsubscribeDrainingClose = undefined
+            tunnel.drainingRtcs?.delete(drainingRtc)
+            channel.releaseDrainingLeg(drainingRtc)
+            void drainingRtc.close().catch(() => undefined)
+          })
+        }
         const endCounter = drainingRtc !== undefined
           ? await channel.upgradeTransport(
               upgradedMode,
@@ -928,9 +938,12 @@ export class HostServerConnection {
               drainingRtc,
               attemptId,
               (stale: RtcDataChannelTransport) => {
+                unsubscribeDrainingClose?.()
+                unsubscribeDrainingClose = undefined
                 tunnel.drainingRtcs?.delete(stale)
                 void stale.close().catch(() => undefined)
               },
+              adoptOptions?.awaitPeerCloseBeforeDispose,
             )
           : await channel.upgradeTransport(
               upgradedMode,
@@ -942,6 +955,7 @@ export class HostServerConnection {
                 : (stale: WebSocketLike) => {
                     this.retireDataSocket(tunnel, stale)
                   },
+              adoptOptions?.awaitPeerCloseBeforeDispose,
             )
         return endCounter
       },
@@ -1329,6 +1343,7 @@ export class HostServerConnection {
 
   private retireDataSocket(tunnel: PendingTunnel, socket: WebSocketLike | undefined): void {
     if (socket === undefined) return
+    tunnel.channel?.releaseDrainingLeg(socket)
     if (tunnel.dataSocket === socket) {
       tunnel.dataSocket = undefined
       tunnel.dataReady = false
@@ -1601,6 +1616,7 @@ const TERMINAL_AUTH_ERRORS = new Set([
 interface DrainingLeg {
   readonly attemptId: string
   endCounter?: number
+  readonly requirePeerClose: boolean
   readonly timer: ReturnType<typeof setTimeout>
   readonly dispose: () => void
 }
@@ -1708,6 +1724,7 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
     previousLeg?: T,
     attemptId = '',
     disposePreviousLeg?: (leg: T) => void,
+    requirePeerCloseBeforeDispose = false,
   ): Promise<number> {
     // Do NOT close the previous leg during activate: the Client is still using
     // it as activeOutbound until the activate response arrives and
@@ -1730,11 +1747,20 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
       this.drainingLegs.set(previousLeg, {
         attemptId,
         endCounter: undefined,
+        requirePeerClose: requirePeerCloseBeforeDispose,
         timer,
         dispose: () => disposePreviousLeg(previousLeg),
       })
     }
     return endCounter
+  }
+
+  releaseDrainingLeg(legKey: object): void {
+    const leg = this.drainingLegs.get(legKey)
+    if (leg !== undefined) {
+      clearTimeout(leg.timer)
+      this.drainingLegs.delete(legKey)
+    }
   }
 
   confirmPreviousLegDrain(attemptId: string, clientPreviousLegEndCounter: number): boolean {
@@ -1743,7 +1769,7 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
     for (const [legKey, leg] of this.drainingLegs) {
       if (leg.attemptId !== attemptId) continue
       leg.endCounter = clientPreviousLegEndCounter
-      if (received >= clientPreviousLegEndCounter) {
+      if (!leg.requirePeerClose && received >= clientPreviousLegEndCounter) {
         clearTimeout(leg.timer)
         this.drainingLegs.delete(legKey)
         leg.dispose()
@@ -1792,7 +1818,7 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
     const currentReceiving = Number(this.tunnel.noise.receivingCounter())
     this.reorderBuffer.onExpectedAdvanced(currentReceiving)
     for (const [legKey, leg] of this.drainingLegs) {
-      if (leg.endCounter !== undefined && currentReceiving >= leg.endCounter) {
+      if (!leg.requirePeerClose && leg.endCounter !== undefined && currentReceiving >= leg.endCounter) {
         clearTimeout(leg.timer)
         this.drainingLegs.delete(legKey)
         leg.dispose()
