@@ -155,13 +155,11 @@ export class KimiAcpClient extends ClaudeAcpClient {
    * Strip that injected reminder only when preceded by user content in the same turn so a
    * literal `<system-reminder>` pasted as the sole user prompt is preserved.
    */
-  protected override filterHistoryUpdates(updates: CursorAcpInbound[]): CursorAcpInbound[] {
-    const filtered: CursorAcpInbound[] = []
+  protected override createHistoryFilter(): (message: CursorAcpInbound) => boolean {
     let hasUserChunkInTurn = false
-    for (const message of updates) {
+    return message => {
       if (message.kind !== 'notification' || message.method !== 'session/update' || !isRecord(message.params)) {
-        filtered.push(message)
-        continue
+        return true
       }
       const update = isRecord(message.params.update) ? message.params.update : undefined
       const kind = typeof update?.sessionUpdate === 'string' ? update.sessionUpdate : undefined
@@ -171,18 +169,16 @@ export class KimiAcpClient extends ClaudeAcpClient {
         const hasNonEmptyText = isText && (content.text as string).trim().length > 0
         const isImage = content?.type === 'image' && typeof content.mimeType === 'string' && typeof content.data === 'string'
         if (isText && hasUserChunkInTurn && KIMI_SYSTEM_REMINDER_RE.test(content.text as string)) {
-          continue
+          return false
         }
         if (hasNonEmptyText || isImage) hasUserChunkInTurn = true
-        filtered.push(message)
-        continue
+        return true
       }
       if (kind !== undefined && TURN_RESET_UPDATES.has(kind)) {
         hasUserChunkInTurn = false
       }
-      filtered.push(message)
+      return true
     }
-    return filtered
   }
 }
 
