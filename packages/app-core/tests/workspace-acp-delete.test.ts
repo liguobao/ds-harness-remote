@@ -213,10 +213,10 @@ describe('Issue #447 ACP workspace management and persistence', () => {
     }
     expect(modules.workspaceKey.canManageWorkspace(defaultHarness)).toBe(true)
     expect(modules.workspaceKey.canManageWorkspace(undefined)).toBe(false)
-    expect(modules.cursor.createHermesWorkspace('D:\\proj\\my-hermes-app').title).toBe('my-hermes-app')
-    expect(modules.cursor.createHermesWorkspace('/srv/ws-hermes').title).toBe('ws-hermes')
-    expect(modules.cursor.createKimiWorkspace('D:\\proj\\my-kimi-app').title).toBe('my-kimi-app')
-    expect(modules.cursor.createKimiWorkspace('/srv/ws-kimi').title).toBe('ws-kimi')
+    expect(modules.cursor.createAcpWorkspace('hermes', 'D:\\proj\\my-hermes-app').title).toBe('my-hermes-app')
+    expect(modules.cursor.createAcpWorkspace('hermes', '/srv/ws-hermes').title).toBe('ws-hermes')
+    expect(modules.cursor.createAcpWorkspace('kimi', 'D:\\proj\\my-kimi-app').title).toBe('my-kimi-app')
+    expect(modules.cursor.createAcpWorkspace('kimi', '/srv/ws-kimi').title).toBe('ws-kimi')
   })
 
   it('persists ACP favorites and recent shortcuts across storage reloads', async () => {
@@ -407,7 +407,7 @@ describe('Issue #447 ACP workspace management and persistence', () => {
       missingPaths: new Set([missingPath]),
     })
     harness.setHostSessions('pi', validPath, [{ conversationId: 'p1', title: 'Valid Session', updatedAt: 10 }])
-    const staleWorkspace = modules.cursor.createPiWorkspace(missingPath)
+    const staleWorkspace = modules.cursor.createAcpWorkspace('pi', missingPath)
     harness.set({ workspaces: [staleWorkspace] })
 
     await harness.actions.refreshWorkspaces('pi')

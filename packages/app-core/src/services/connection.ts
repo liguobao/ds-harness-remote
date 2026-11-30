@@ -582,72 +582,30 @@ export class AndroidRemoteConnection {
   }
 
   /** Optional Agent ACP client (Cursor UI backend); available when the Host advertises agent.acp.cursor.v1. */
-  requireCursor(): AgentAcpClient {
-    if (this.cursor === undefined || !this.acpBackends.has('cursor')) throw new Error(strings.runtime.cursorUnavailable)
-    return this.cursor
-  }
-
-  hasCursor(): boolean {
-    return this.cursor !== undefined && this.acpBackends.has('cursor')
-  }
+  requireCursor(): AgentAcpClient { return this.requireAcpBackend('cursor') }
+  hasCursor(): boolean { return this.hasAcpBackend('cursor') }
 
   /** Optional Agent ACP client (Antigravity UI backend); available when the Host advertises agent.acp.antigravity.v1. */
-  requireAntigravity(): AgentAcpClient {
-    if (this.cursor === undefined || !this.acpBackends.has('antigravity')) throw new Error(strings.runtime.antigravityUnavailable)
-    return this.cursor
-  }
+  requireAntigravity(): AgentAcpClient { return this.requireAcpBackend('antigravity') }
+  hasAntigravity(): boolean { return this.hasAcpBackend('antigravity') }
 
-  hasAntigravity(): boolean {
-    return this.cursor !== undefined && this.acpBackends.has('antigravity')
-  }
-
-  requirePi(): AgentAcpClient {
-    if (this.cursor === undefined || !this.acpBackends.has('pi')) throw new Error(strings.runtime.piUnavailable)
-    return this.cursor
-  }
-
-  hasPi(): boolean {
-    return this.cursor !== undefined && this.acpBackends.has('pi')
-  }
+  requirePi(): AgentAcpClient { return this.requireAcpBackend('pi') }
+  hasPi(): boolean { return this.hasAcpBackend('pi') }
 
   /** Optional Agent ACP client (OpenCode UI backend); available when the Host advertises agent.acp.opencode.v1. */
-  requireOpencode(): AgentAcpClient {
-    if (this.cursor === undefined || !this.acpBackends.has('opencode')) throw new Error(strings.runtime.opencodeUnavailable)
-    return this.cursor
-  }
+  requireOpencode(): AgentAcpClient { return this.requireAcpBackend('opencode') }
+  hasOpencode(): boolean { return this.hasAcpBackend('opencode') }
 
-  hasOpencode(): boolean {
-    return this.cursor !== undefined && this.acpBackends.has('opencode')
-  }
-
-  requireClaude(): AgentAcpClient {
-    if (this.cursor === undefined || !this.acpBackends.has('claude')) throw new Error(strings.runtime.claudeUnavailable)
-    return this.cursor
-  }
-
-  hasClaude(): boolean {
-    return this.cursor !== undefined && this.acpBackends.has('claude')
-  }
+  requireClaude(): AgentAcpClient { return this.requireAcpBackend('claude') }
+  hasClaude(): boolean { return this.hasAcpBackend('claude') }
 
   /** Optional Agent ACP client (Hermes Agent UI backend); available when the Host advertises agent.acp.hermes.v1. */
-  requireHermes(): AgentAcpClient {
-    if (this.cursor === undefined || !this.acpBackends.has('hermes')) throw new Error(strings.runtime.hermesUnavailable)
-    return this.cursor
-  }
-
-  hasHermes(): boolean {
-    return this.cursor !== undefined && this.acpBackends.has('hermes')
-  }
+  requireHermes(): AgentAcpClient { return this.requireAcpBackend('hermes') }
+  hasHermes(): boolean { return this.hasAcpBackend('hermes') }
 
   /** Optional Agent ACP client (Kimi Code UI backend); available when the Host advertises agent.acp.kimi.v1. */
-  requireKimi(): AgentAcpClient {
-    if (this.cursor === undefined || !this.acpBackends.has('kimi')) throw new Error(strings.runtime.kimiUnavailable)
-    return this.cursor
-  }
-
-  hasKimi(): boolean {
-    return this.cursor !== undefined && this.acpBackends.has('kimi')
-  }
+  requireKimi(): AgentAcpClient { return this.requireAcpBackend('kimi') }
+  hasKimi(): boolean { return this.hasAcpBackend('kimi') }
 
   getStats() {
     const stats = this.core?.getStats()

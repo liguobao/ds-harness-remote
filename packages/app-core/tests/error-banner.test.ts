@@ -566,12 +566,11 @@ vi.mock('../src/services/login', () => ({
 }))
 vi.mock('../src/services/rpc-id', () => ({ createNativeRpcId: () => 'test-rpc' }))
 vi.mock('../src/services/codex', () => ({ createCodexWorkspace: vi.fn(), loadCodexCatalog: vi.fn() }))
-vi.mock('../src/services/antigravity', () => ({ loadAntigravityCatalog: vi.fn() }))
-vi.mock('../src/services/claude', () => ({ loadClaudeCatalog: vi.fn() }))
-vi.mock('../src/services/pi', () => ({ loadPiCatalog: vi.fn() }))
-vi.mock('../src/services/hermes', () => ({ loadHermesCatalog: vi.fn() }))
-vi.mock('../src/services/kimi', () => ({ loadKimiCatalog: vi.fn() }))
-vi.mock('../src/services/opencode', () => ({ loadOpencodeCatalog: vi.fn() }))
+vi.mock('../src/services/acp-backends', () => ({
+  loadAcpBackendCatalog: vi.fn(),
+  mergeAcpBackendCatalog: vi.fn(),
+  readAcpBackendHistory: vi.fn(),
+}))
 
 vi.mock('../src/screens/device-screens', () => ({
   ConnectionScreen: 'ConnectionScreen',

@@ -1,5 +1,7 @@
 import { canReplayOversizedResponse, RemoteClientError, type RemoteClientCore, type RemoteRpcOptions } from '@dsh-remote/client-core'
 import {
+  base64ToBytes as decodeCanonicalBase64,
+  bytesToBase64,
   HARNESS_API_TRANSFER_CHUNK_BYTES,
   MAX_HARNESS_API_TRANSFER_BYTES,
   type EventPayload,
@@ -703,25 +705,15 @@ function remoteFailure(failure: { code: string; message: string; details: Record
   })
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = ''
-  for (let offset = 0; offset < bytes.byteLength; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.byteLength)))
-  }
-  return btoa(binary)
-}
-
 function base64ToBytes(value: string): Uint8Array {
-  let binary: string
-  try {
-    binary = atob(value)
-  } catch {
-    throw new Error('The remote Host returned malformed Harness Remote transfer data.')
-  }
-  const bytes = new Uint8Array(binary.length)
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
-  if (bytesToBase64(bytes) !== value) throw new Error('The remote Host returned non-canonical Harness Remote transfer data.')
-  return bytes
+  return decodeCanonicalBase64(value, {
+    canonical: true,
+    createError: reason => new Error(
+      reason === 'invalid'
+        ? 'The remote Host returned malformed Harness Remote transfer data.'
+        : 'The remote Host returned non-canonical Harness Remote transfer data.',
+    ),
+  })
 }
 
 /** Restore binary fields after the JSON-only Remote carrier. */

@@ -57,7 +57,7 @@ vi.mock('../src/services/storage', () => storage)
 vi.mock('../src/services/login', () => ({}))
 vi.mock('../src/services/server-session', () => ({ serverSession: { authenticate } }))
 import { sessionChatImageLoader, useAppStore } from '../src/state/store'
-import { createCursorWorkspaceSession } from '../src/services/cursor'
+import { createAcpWorkspaceSession } from '../src/services/cursor'
 import { useBotTeamStore } from '../src/state/bot-store'
 
 const session: RemoteSession = { sessionId: 's1', updatedAt: 1, running: false, blank: false,
@@ -2684,7 +2684,7 @@ describe('Issue #468 remaining fixes (image loader, cursor blank session, ACP re
     expect(created).toMatchObject({ blank: true })
     expect(created?.title).toBeUndefined()
 
-    const helperResult = await createCursorWorkspaceSession(acp as never, '/work')
+    const helperResult = await createAcpWorkspaceSession('cursor', acp as never, '/work')
     expect(helperResult.session.blank).toBe(true)
     expect(helperResult.session.title).toBeUndefined()
   })

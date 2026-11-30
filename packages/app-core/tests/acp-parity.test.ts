@@ -29,7 +29,7 @@ vi.mock('expo-secure-store', () => ({
 
 import { registerAcpBackendId, sessionBackendFromId } from '../src/lib/session-backend'
 import { loadAcpDirectoryCatalog } from '../src/lib/workspace-key'
-import { applyCursorFrame, createAcpSession, createAcpWorkspace, createAntigravitySession, createAntigravityWorkspace } from '../src/services/cursor'
+import { applyCursorFrame, createAcpSession, createAcpWorkspace } from '../src/services/cursor'
 import { createSessionActions } from '../src/state/session-actions'
 import { createSessionEventActions } from '../src/state/session-event-actions'
 import type { ChatMessage, QuestionActivity, RemoteSession } from '../src/types'
@@ -240,7 +240,7 @@ describe('Issue #469 ACP parity (app-core)', () => {
   })
 
   it('degrades loadAgentPresets without setting an error banner on ACP sessions and guards session changes + antigravity: pins', async () => {
-    const agySession = createAntigravitySession({ acpSessionId: 'agy-1', cwd: '/tmp/repo' })
+    const agySession = createAcpSession({ backend: 'antigravity', acpSessionId: 'agy-1', cwd: '/tmp/repo' })
     const cursorSession: RemoteSession = {
       sessionId: 'cursor:c-1',
       backend: 'cursor',
@@ -311,8 +311,8 @@ describe('Issue #469 ACP parity (app-core)', () => {
             : { items: [{ conversationId: 'agy-1', title: 'Agy 1', updatedAt: 1 }], pinnedSessionIds: ['agy-1'] }
         )),
       },
-      createWorkspace: createAntigravityWorkspace,
-      createSession: createAntigravitySession,
+      createWorkspace: (p, title) => createAcpWorkspace('antigravity', p, title),
+      createSession: input => createAcpSession({ backend: 'antigravity', ...input }),
     })
     expect(catalog.pinnedSessionIds).toEqual(['antigravity:agy-1'])
 

@@ -1,4 +1,4 @@
-import { BINARY_UPLOAD_CHUNK_BYTES } from '@dsh-remote/protocol'
+import { BINARY_UPLOAD_CHUNK_BYTES, bytesToBase64, workspaceUploadMaxBytes } from '@dsh-remote/protocol'
 import type { ImageAttachmentLimits } from '../types'
 
 /**
@@ -55,45 +55,11 @@ const MAX_DOCUMENT_IMAGE_BYTES = 8 * 1024 * 1024
 const MAX_DOCUMENT_IMAGES_BYTES = 32 * 1024 * 1024
 const MAX_UPLOAD_NAME_UTF8_BYTES = 220
 
-const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-
 export function isDirectTransportMode(mode: string | undefined): boolean {
   return mode === 'LAN' || mode === 'P2P'
 }
 
-export { workspaceUploadMaxBytes } from '@dsh-remote/protocol'
-
-/**
- * Pure TypeScript RFC 4648 base64 encoder that works uniformly across
- * Hermes, JavaScriptCore, browser, and Node.js without Buffer or btoa.
- */
-export function bytesToBase64(bytes: Uint8Array): string {
-  const len = bytes.length
-  const out: string[] = []
-  let i = 0
-
-  for (; i + 2 < len; i += 3) {
-    const n = (bytes[i]! << 16) | (bytes[i + 1]! << 8) | (bytes[i + 2]!)
-    out.push(
-      B64_ALPHABET[(n >>> 18) & 0x3f]! +
-        B64_ALPHABET[(n >>> 12) & 0x3f]! +
-        B64_ALPHABET[(n >>> 6) & 0x3f]! +
-        B64_ALPHABET[n & 0x3f]!,
-    )
-  }
-
-  if (i < len) {
-    const a = bytes[i]!
-    const b = i + 1 < len ? bytes[i + 1]! : 0
-    const n = (a << 16) | (b << 8)
-    const c1 = B64_ALPHABET[(n >>> 18) & 0x3f]!
-    const c2 = B64_ALPHABET[(n >>> 12) & 0x3f]!
-    const c3 = i + 1 < len ? B64_ALPHABET[(n >>> 6) & 0x3f]! : '='
-    out.push(`${c1}${c2}${c3}=`)
-  }
-
-  return out.join('')
-}
+export { bytesToBase64, workspaceUploadMaxBytes }
 
 /** Generate an RFC 4122 UUID v4 required by Host workspace.upload.* schema validation. */
 export function generateUploadId(): string {
