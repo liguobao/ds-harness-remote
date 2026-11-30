@@ -2350,7 +2350,8 @@ it('closes the draining WebRTC PeerConnection when the remote peer closes the dr
   } as unknown as ConnectionController
   const api = {
     baseUrl: 'https://dsh.r2049.cn',
-    forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
+    discoverHostGateway: async () => undefined,
+    forgetHostGateway: async () => {},
     authenticate: vi.fn(async () => ({ accessToken: 'access-token-value' })),
     deviceFor: vi.fn(async () => ({
       deviceId: peer.deviceId,
@@ -2431,7 +2432,7 @@ it('closes the draining WebRTC PeerConnection when the remote peer closes the dr
   })
   try {
     server.start()
-    await flush()
+    await vi.waitFor(() => expect(control.onopen).toBeTypeOf('function'))
     control.open()
     control.receive(createControlFrame('hello.ack', {
       ...helloAck('control-p2p-drain'),
@@ -2463,8 +2464,11 @@ it('closes the draining WebRTC PeerConnection when the remote peer closes the dr
       step: 1,
       data: toBase64Url(clientNoise.writeHandshake()),
     }))
-    await flush()
-    const reply = JSON.parse(control.sent.find(raw => JSON.parse(raw).type === 'secure.handshake')!)
+    const reply = await vi.waitFor(() => {
+      const frame = control.sent.map(raw => JSON.parse(raw)).find(frame => frame.type === 'secure.handshake')
+      expect(frame).toBeDefined()
+      return frame
+    })
     clientNoise.readHandshake(fromBase64UrlForTest(reply.payload.data))
     expect(accepted?.mode).toBe('P2P')
     expect(pcs).toHaveLength(1)

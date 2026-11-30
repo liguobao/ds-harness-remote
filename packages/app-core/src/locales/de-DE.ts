@@ -755,6 +755,7 @@ const deDE = {
     switchServer: "Server wechseln", saveServer: "Server speichern", switchServerHint: "Beim Speichern wird die Verbindung getrennt. Melden Sie sich beim neuen Server an.",
     google: "Mit Google fortfahren",
     qq: "Mit QQ fortfahren",
+    qqReturnHint: "Autorisiere QQ im Browser und kehre dann zu dieser App zurück.",
     oauth: "Zhihu", githubOAuth: "GitHub", passwordMethod: "E-Mail", zhihu: "Weiter mit Zhihu", github: "Fahren Sie mit GitHub fort", oauthHint: "Ein Browser wird geöffnet, um die Autorisierung abzuschließen, und kehrt dann automatisch hierher zurück.",
     qr: "Melden Sie sich mit QR-Code an", qrEntryHint: "Tippen Sie, um den Code anzuzeigen, und scannen Sie ihn dann mit Ihrem Telefon", qrScanTitle: "Melden Sie sich mit Ihrem Telefon an", qrScanHint: "Scannen Sie diesen Code mit Ihrem Telefon und bestätigen Sie ihn auf der Autorisierungsseite. Dieses Gerät meldet sich anschließend automatisch an.", qrWaiting: "Ich warte auf Ihr Telefon ...", qrExpired: "Dieser QR-Code ist abgelaufen. Aktualisieren Sie und versuchen Sie es erneut.", qrRefresh: "Code aktualisieren", qrUnsupported: "Dieser Server bietet keine QR-Anmeldung. Verwenden Sie eine andere Anmeldemethode.", qrFailed: "Die QR-Anmeldung wurde nicht abgeschlossen. Versuchen Sie es erneut.",
     email: "E-Mail", emailPlaceholder: "Geben Sie Ihre E-Mail-Adresse ein", password: "Passwort", passwordPlaceholder: "Geben Sie Ihr Passwort ein", passwordHint: "Nur Einladungs- oder Host-Konten; kein DeepSeek.",

@@ -755,6 +755,7 @@ const esES = {
     switchServer: "Cambiar servidor", saveServer: "Guardar servidor", switchServerHint: "Al guardar se desconecta la conexión actual y deberá iniciar sesión en el nuevo servidor.",
     google: "Continuar con Google",
     qq: "Continuar con QQ",
+    qqReturnHint: "Autoriza QQ en el navegador y vuelve a esta aplicación.",
     oauth: "Zhihu", githubOAuth: "GitHub", passwordMethod: "Correo electrónico", zhihu: "Continuar con Zhihu", github: "Continuar con GitHub", oauthHint: "Se abrirá un navegador para finalizar la autorización y luego regresará aquí automáticamente.",
     qr: "Iniciar sesión con código QR", qrEntryHint: "Toca para mostrar el código y luego escanéalo con tu teléfono.", qrScanTitle: "Inicia sesión con tu teléfono", qrScanHint: "Escanee este código con su teléfono y confírmelo en la página de autorización. Este dispositivo inicia sesión automáticamente después.", qrWaiting: "Esperando tu teléfono...", qrExpired: "Este código QR expiró. Actualiza e inténtalo de nuevo.", qrRefresh: "Actualizar código", qrUnsupported: "Este servidor no ofrece inicio de sesión QR. Utilice otro método de inicio de sesión.", qrFailed: "El inicio de sesión QR no se completó. Intentar otra vez.",
     email: "Correo electrónico", emailPlaceholder: "Introduce tu correo electrónico", password: "Contraseña", passwordPlaceholder: "Introduce tu contraseña", passwordHint: "Solo cuentas invitadas o propias; no DeepSeek.",
