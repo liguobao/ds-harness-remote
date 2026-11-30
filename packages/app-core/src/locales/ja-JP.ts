@@ -755,6 +755,7 @@ const jaJP = {
     switchServer: "サーバーを切り替える", saveServer: "サーバーを保存", switchServerHint: "保存すると現在の接続が切断され、新しいサーバーへのログインが必要になります。",
     google: "Google でログイン",
     qq: "QQ でログイン",
+    qqReturnHint: "ブラウザーで QQ の認証を完了してから、このアプリに戻ってください。",
     oauth: "Zhihu", githubOAuth: "GitHub", passwordMethod: "電子メール", zhihu: "志胡を続ける", github: "GitHub を続ける", oauthHint: "ブラウザが開いて認証が完了し、自動的にここに戻ります。",
     qr: "QRコードでサインイン", qrEntryHint: "タップしてコードを表示し、携帯電話でスキャンします", qrScanTitle: "携帯電話でサインインする", qrScanHint: "このコードを携帯電話でスキャンし、認証ページで確認してください。このデバイスはその後自動的にサインインします。", qrWaiting: "電話を待っています…", qrExpired: "このQRコードは有効期限が切れています。更新して再試行してください。", qrRefresh: "リフレッシュコード", qrUnsupported: "このサーバーは QR サインインを提供しません。別のサインイン方法を使用してください。", qrFailed: "QRサインインが完了しませんでした。もう一度やり直してください。",
     email: "電子メール", emailPlaceholder: "メールアドレスを入力してください", password: "パスワード", passwordPlaceholder: "パスワードを入力してください", passwordHint: "招待コードまたは自作サーバー専用、公式非対応。",
