@@ -53,6 +53,30 @@ describe('CodexRemoteDomain', () => {
     await domain.close()
   })
 
+  it('limits project management to listed project IDs and name-only updates', async () => {
+    const app = new FakeAppServer('/example')
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    await domain.start()
+    try {
+      for (const [method, params] of [
+        ['project/update', { projectId: 'allowed-project', name: 'Renamed', roots: [] }],
+        ['project/move', { projectId: 'allowed-project', beforeProjectId: 'unknown' }],
+        ['project/delete', { projectId: 'unknown' }],
+      ] as const) {
+        await expect(domain.call('peer', { method, params })).rejects.toThrow()
+        expect(app.calls.some(call => call.method === method)).toBe(false)
+      }
+      await expect(domain.call('peer', { method: 'project/update', params: { projectId: 'allowed-project', name: 'Renamed' } }))
+        .resolves.toMatchObject({ project: { id: 'allowed-project', name: 'Renamed' } })
+      for (const beforeProjectId of ['outside-project', null]) {
+        await expect(domain.call('peer', { method: 'project/move', params: { projectId: 'allowed-project', beforeProjectId } })).resolves.toEqual({})
+      }
+      await expect(domain.call('peer', { method: 'project/delete', params: { projectId: 'allowed-project' } })).resolves.toEqual({})
+    } finally {
+      await domain.close()
+    }
+  })
+
   it('stays unavailable when the optional domain is disabled', async () => {
     const create = vi.fn(() => new FakeAppServer('/unused'))
     const domain = new CodexRemoteDomain({ enabled: false, binary: 'codex' }, logger(), create)
@@ -3435,6 +3459,11 @@ class FakeAppServer implements CodexAppServerLike {
 
   async call(method: string, params: unknown): Promise<unknown> {
     this.calls.push({ method, params })
+    if (method === 'project/update') {
+      const { projectId, name } = params as { projectId: string; name: string }
+      return { project: { id: projectId, name, roots: [{ path: this.root }] } }
+    }
+    if (method === 'project/move' || method === 'project/delete') return {}
     if (method === 'thread/goal/get') return { goal: this.goal }
     if (method === 'thread/unsubscribe') {
       queueMicrotask(() => this.emit({ kind: 'notification', method: 'thread/closed', params }))

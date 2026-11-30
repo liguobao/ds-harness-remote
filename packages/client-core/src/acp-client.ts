@@ -12,6 +12,7 @@ import type {
   AcpSessionArchivedData,
 } from '@dsh-remote/protocol'
 import {
+  ACP_HISTORY_PAGE_CAPABILITY,
   AGENT_ACP_TRANSFER_CHUNK_BYTES,
   MAX_AGENT_ACP_TRANSFER_BYTES,
 } from '@dsh-remote/protocol'
@@ -50,6 +51,10 @@ export class AgentAcpClient {
 
   supportsArchive(backend: string): boolean {
     return backend === 'opencode' && this.capabilities.includes('agent.acp.opencode.archive.v1')
+  }
+
+  supportsHistoryPagination(): boolean {
+    return this.capabilities.includes(ACP_HISTORY_PAGE_CAPABILITY)
   }
 
   onSessionArchived(handler: (data: AcpSessionArchivedData) => void): () => void {
@@ -251,17 +256,27 @@ export class AgentAcpClient {
     sessionId: string,
     backend?: AcpAgentBackend,
     signal?: AbortSignal,
+    options?: { beforeSeq?: number; maxMessages?: number },
   ): Promise<{
     events: unknown[]
     permissionPreset?: string
     modes?: AcpSessionModes
     commands?: AcpAvailableCommand[]
     running?: boolean
+    hasMore?: boolean
+    oldestSeq?: number
   }> {
     const strictHistoryBackend = backend === 'pi' || backend === 'claude' || backend === 'opencode' || backend === 'hermes' || backend === 'kimi' || backend === 'antigravity'
+    const pageParams = this.supportsHistoryPagination?.() && options
+      ? {
+          ...(typeof options.beforeSeq === 'number' ? { beforeSeq: options.beforeSeq } : {}),
+          ...(typeof options.maxMessages === 'number' ? { maxMessages: options.maxMessages } : {}),
+        }
+      : {}
     const result = await this.transferCall('dsh/sessionHistory', {
       sessionId,
       ...(backend === undefined ? {} : { backend }),
+      ...pageParams,
     }, signal).catch(error => {
       if (strictHistoryBackend) throw error
       return { events: [] }
@@ -273,6 +288,10 @@ export class AgentAcpClient {
     const events = Array.isArray(result.events) ? result.events : []
     const permissionPreset = typeof result.permissionPreset === 'string' ? result.permissionPreset : undefined
     const running = typeof result.running === 'boolean' ? result.running : undefined
+    const hasMore = typeof result.hasMore === 'boolean' ? result.hasMore : undefined
+    const oldestSeq = typeof result.oldestSeq === 'number' && Number.isSafeInteger(result.oldestSeq) && result.oldestSeq >= 0
+      ? result.oldestSeq
+      : undefined
     const modes = isRecord(result.modes) && Array.isArray(result.modes.availableModes)
       ? {
           ...(typeof result.modes.currentModeId === 'string' ? { currentModeId: result.modes.currentModeId } : {}),
@@ -300,6 +319,8 @@ export class AgentAcpClient {
       ...(modes ? { modes } : {}),
       ...(commands ? { commands } : {}),
       ...(running !== undefined ? { running } : {}),
+      ...(hasMore !== undefined ? { hasMore } : {}),
+      ...(oldestSeq !== undefined ? { oldestSeq } : {}),
     }
   }
 
@@ -478,10 +499,14 @@ export class AgentAcpClient {
       const chunks: Uint8Array[] = []
       for (let index = 0; index < commit.totalChunks; index += 1) {
         const part = await this.core.rpc('agent.acp.transfer.read', { transferId, index }, signal) as AgentAcpTransferReadResult
-        if (part.transferId !== transferId || part.index !== index || typeof part.data !== 'string' || part.data.length > Math.ceil(AGENT_ACP_TRANSFER_CHUNK_BYTES / 3) * 4) throw new RemoteGatewayError('INVALID_RESPONSE', 'Invalid ACP transfer chunk.')
+        if (part.transferId !== transferId || part.index !== index || typeof part.data !== 'string'
+          || part.data.length > Math.ceil(AGENT_ACP_TRANSFER_CHUNK_BYTES / 3) * 4
+          || !CANONICAL_BASE64_RE.test(part.data)) {
+          throw new RemoteGatewayError('INVALID_RESPONSE', 'Invalid ACP transfer chunk.')
+        }
         const chunk = canonicalBase64ToBytes(part.data)
         const expected = Math.min(AGENT_ACP_TRANSFER_CHUNK_BYTES, commit.totalBytes - index * AGENT_ACP_TRANSFER_CHUNK_BYTES)
-        if (chunk.length !== expected || bytesToCanonicalBase64(chunk) !== part.data) throw new RemoteGatewayError('INVALID_RESPONSE', 'Invalid ACP transfer chunk size or encoding.')
+        if (chunk.length !== expected) throw new RemoteGatewayError('INVALID_RESPONSE', 'Invalid ACP transfer chunk size or encoding.')
         chunks.push(chunk)
       }
       const bytes = concat(chunks, commit.totalBytes)
@@ -534,10 +559,14 @@ function concat(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array {
   return output
 }
 
+const CANONICAL_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$/
+
 function bytesToCanonicalBase64(bytes: Uint8Array): string {
-  let binary = ''
-  for (const value of bytes) binary += String.fromCharCode(value)
-  return btoa(binary)
+  const parts: string[] = []
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    parts.push(String.fromCharCode(...bytes.subarray(offset, offset + 0x8000)))
+  }
+  return btoa(parts.join(''))
 }
 
 function canonicalBase64ToBytes(value: string): Uint8Array {

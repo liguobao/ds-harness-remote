@@ -43,16 +43,20 @@ class AttachedLeg {
   }
 }
 
-/** 正在 drain 的旧腿：到 Host 给出的水位即拆，另有兜底计时器防止无限挂着。 */
+/** 正在 drain 的旧腿：双方向排空门槛满足后立即回收，另有兜底计时器防止无限挂着。 */
 class DrainingLeg {
-  leg: SequencedOutboundTransport;
+  readonly replacedBy: SequencedOutboundTransport;
   /** Host 旧腿结束水位（Host 自己最后发出帧 + 1）；undefined = 还没收到。 */
-  endCounter: number | undefined = undefined;
+  inboundEndCounter: number | undefined = undefined;
+  /** Host 在 drain 响应里确认客户端旧腿帧均已收齐。 */
+  outboundDrained: boolean = false;
   /** 兜底强制 detach 的计时器；-1 表示已清理。 */
   timer: number = -1;
+  readonly dispose: () => void;
 
-  constructor(leg: SequencedOutboundTransport) {
-    this.leg = leg;
+  constructor(replacedBy: SequencedOutboundTransport, dispose: () => void) {
+    this.replacedBy = replacedBy;
+    this.dispose = dispose;
   }
 }
 
@@ -75,8 +79,8 @@ export class SecureTransport implements UpgradeableSecureChannel {
   private activeLeg: SequencedOutboundTransport | undefined = undefined;
   private attachedLegs: Map<SequencedOutboundTransport, AttachedLeg> =
     new Map<SequencedOutboundTransport, AttachedLeg>();
-  private drainingLegs: Map<SequencedOutboundTransport, DrainingLeg> =
-    new Map<SequencedOutboundTransport, DrainingLeg>();
+  private drainingLegs: Map<Object, DrainingLeg> =
+    new Map<Object, DrainingLeg>();
   private relayBytesSent: number = 0;
   private relayBytesReceived: number = 0;
   private reorderBuffer: SequencedReorderBuffer;
@@ -223,19 +227,50 @@ export class SecureTransport implements UpgradeableSecureChannel {
   }
 
   /**
-   * Host 在 activate 响应里给出它自己旧腿的结束水位：本端收到该水位之前的帧后，
-   * 旧腿就再没有要等的帧，立即拆掉（否则等兜底计时器空转）。
+   * Host 在 activate 响应里给出它自己旧腿的结束水位：入站到达水位且 Host
+   * 在 drain 响应里确认客户端出站已排空后，才提前回收旧腿。
    */
-  markPreviousLegEndCounter(previousLegEndCounter: number): void {
-    this.drainingLegs.forEach((entry: DrainingLeg, leg: SequencedOutboundTransport): void => {
-      entry.endCounter = previousLegEndCounter;
+  markPreviousLegEndCounter(previousLegEndCounter: number, replacedBy?: SequencedOutboundTransport): void {
+    this.drainingLegs.forEach((entry: DrainingLeg, legKey: Object): void => {
+      if (replacedBy !== undefined && entry.replacedBy !== replacedBy) {
+        return;
+      }
+      entry.inboundEndCounter = previousLegEndCounter;
       const noise = this.noise;
-      if (noise !== undefined && Number(noise.receivingCounter()) >= previousLegEndCounter) {
-        this.clearDrainTimer(entry);
-        this.drainingLegs.delete(leg);
-        this.detachLeg(leg).catch(() => undefined);
+      if (noise !== undefined) {
+        this.tryDisposeDrainedLeg(legKey, entry, Number(noise.receivingCounter()));
       }
     });
+  }
+
+  /**
+   * Host 在 drain 响应里确认已收齐客户端旧腿的最后一帧：若入站水位也已满足，
+   * 立即回收旧腿并清理兜底计时器。
+   */
+  markPreviousLegOutboundDrained(replacedBy?: SequencedOutboundTransport): void {
+    this.drainingLegs.forEach((entry: DrainingLeg, legKey: Object): void => {
+      if (replacedBy !== undefined && entry.replacedBy !== replacedBy) {
+        return;
+      }
+      entry.outboundDrained = true;
+      const noise = this.noise;
+      if (noise !== undefined) {
+        this.tryDisposeDrainedLeg(legKey, entry, Number(noise.receivingCounter()));
+      }
+    });
+  }
+
+  private tryDisposeDrainedLeg(legKey: Object, entry: DrainingLeg, currentReceiving: number): void {
+    if (
+      this.noise !== undefined
+      && entry.outboundDrained
+      && entry.inboundEndCounter !== undefined
+      && currentReceiving >= entry.inboundEndCounter
+    ) {
+      this.clearDrainTimer(entry);
+      this.drainingLegs.delete(legKey);
+      entry.dispose();
+    }
   }
 
   /**
@@ -254,17 +289,41 @@ export class SecureTransport implements UpgradeableSecureChannel {
       const previous: SequencedOutboundTransport | undefined = this.activeLeg;
       this.activeLeg = leg;
       const endCounter: number = this.outboundCounter();
-      // 只 drain 真正 attach 过的旧腿：未 attach 的旧腿（激活前就被 detach）没有在途帧，
-      // 直接换掉即可，不必占一个兜底计时器。
-      if (closePrevious && previous !== undefined && previous !== leg && this.attachedLegs.has(previous)) {
-        const timeoutMs: number = drainMs !== undefined ? drainMs : DEFAULT_PREVIOUS_LEG_DRAIN_MS;
-        const entry = new DrainingLeg(previous);
-        entry.timer = setTimeout((): void => {
-          this.drainingLegs.delete(previous);
-          this.detachLeg(previous).catch(() => undefined);
-        }, timeoutMs);
-        this.drainingLegs.set(previous, entry);
-        logInfo('secure: previous outbound leg draining');
+      if (closePrevious && previous !== leg) {
+        let legKey: Object | undefined = undefined;
+        let dispose: (() => void) | undefined = undefined;
+        if (previous === undefined) {
+          const isUpgradedActive = (): boolean =>
+            !this.closed && this.activeLeg !== undefined && this.activeLeg.isConnected();
+          this.inner.markRelayDataSocketDraining(isUpgradedActive);
+          legKey = this.inner;
+          dispose = (): void => {
+            this.inner.retireRelayDataSocket(isUpgradedActive);
+          };
+        } else if (this.attachedLegs.has(previous)) {
+          legKey = previous;
+          dispose = (): void => {
+            this.detachLeg(previous).catch(() => undefined);
+          };
+        }
+        if (legKey !== undefined && dispose !== undefined) {
+          const existing: DrainingLeg | undefined = this.drainingLegs.get(legKey);
+          if (existing !== undefined) {
+            this.clearDrainTimer(existing);
+          }
+          const timeoutMs: number = drainMs !== undefined ? drainMs : DEFAULT_PREVIOUS_LEG_DRAIN_MS;
+          const entry = new DrainingLeg(leg, dispose);
+          const targetKey: Object = legKey;
+          entry.timer = setTimeout((): void => {
+            const current: DrainingLeg | undefined = this.drainingLegs.get(targetKey);
+            if (current === entry) {
+              this.drainingLegs.delete(targetKey);
+              entry.dispose();
+            }
+          }, timeoutMs);
+          this.drainingLegs.set(targetKey, entry);
+          logInfo('secure: previous outbound leg draining');
+        }
       }
       return endCounter;
     });
@@ -382,13 +441,9 @@ export class SecureTransport implements UpgradeableSecureChannel {
     const plaintext: Uint8Array = noise.decrypt(ciphertext);
     const currentReceiving: number = Number(noise.receivingCounter());
     this.reorderBuffer.onExpectedAdvanced(currentReceiving);
-    // 收到 Host 旧腿水位之前的所有帧后，旧腿可以立即拆掉。
-    this.drainingLegs.forEach((entry: DrainingLeg, leg: SequencedOutboundTransport): void => {
-      if (entry.endCounter !== undefined && currentReceiving >= entry.endCounter) {
-        this.clearDrainTimer(entry);
-        this.drainingLegs.delete(leg);
-        this.detachLeg(leg).catch(() => undefined);
-      }
+    // 入站与出站双方向均确认排空后，立即回收旧腿。
+    this.drainingLegs.forEach((entry: DrainingLeg, legKey: Object): void => {
+      this.tryDisposeDrainedLeg(legKey, entry, currentReceiving);
     });
     const message: Uint8Array | undefined = this.incoming.decode(plaintext);
     if (message !== undefined && this.messageCb !== undefined) {

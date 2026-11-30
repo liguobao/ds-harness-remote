@@ -15,6 +15,11 @@ export const pairingStatusSchema = z.object({ v: z.literal(1), sessionId: z.stri
     attemptConsumed: z.boolean(), submissionId: z.string().nullable(), host: pairingDeviceSchema,
     mobile: pairingDeviceSchema.nullable(), credentials: pairingCredentialsSchema.nullable() }).strict();
 export type PairingCredentials = z.infer<typeof pairingCredentialsSchema>;
+/** Snapshot captured before the paired Host submission or status request. */
+export interface PairingAuthorization {
+    generation: string | undefined;
+    sessionId: string;
+}
 export interface HostPairingView {
     sessionId: string;
     state: z.infer<typeof pairingStatusSchema>['state'];

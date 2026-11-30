@@ -236,9 +236,10 @@ afterEach(async () => {
       } else {
         const client = connection.requireBotClient()
         if (outcome === 'current') {
+          expect(connection.requireBotClient()).toBe(client)
           vi.spyOn(core, 'rpc').mockResolvedValueOnce({ status: 200, json: { ok: true, value: { bots: [], rooms: [] } } })
           await expect(client.state()).resolves.toMatchObject({ bots: [], rooms: [] })
-          expect(core.rpc).toHaveBeenCalledWith('plugin.route.call', { route: 'api/bot', body: { endpoint: 'state', payload: null } }, undefined)
+          expect(core.rpc).toHaveBeenCalledWith('plugin.route.call', { route: 'api/bot', body: { endpoint: 'state', payload: { avatars: 'ref' } } }, undefined)
         } else {
           if (outcome === 'replaced') await connection.connect('https://server.example.com', identity, { ...host, deviceId: 'host-2' }, 'synthetic', () => undefined)
           else { testState.capabilities = ['harness.remote.v1']; await connection.refreshBackends() }
@@ -339,6 +340,7 @@ afterEach(async () => {
         { reason: 'webrtc-closed' as const, retryable: true },
         { reason: 'control-error' as const, retryable: true },
         { reason: 'control-closed' as const, closeCode: 1006, retryable: true },
+        { reason: 'control-closed' as const, closeCode: 1013, closeReason: 'rediscover gateway', rediscoverGateway: true, retryable: true },
         { reason: 'control-closed' as const, closeCode: 4001, closeReason: 'CONNECTION_FAILED', retryable: true },
         { reason: 'control-closed' as const, closeCode: 4001, closeReason: 'RATE_LIMITED', retryable: false },
         { reason: 'control-closed' as const, closeCode: 4009, closeReason: 'heartbeat timeout', retryable: true },
@@ -353,7 +355,7 @@ afterEach(async () => {
         testState.transportOptions[0]!.onDisconnect?.(event)
         await testState.cores[0]!.close()
         expect(closed).toHaveBeenCalledOnce()
-        expect(closed).toHaveBeenCalledWith({ retryable })
+        expect(closed).toHaveBeenCalledWith(event.rediscoverGateway ? { retryable, rediscoverGateway: true } : { retryable })
         expect(() => connection.requireProxy()).toThrow()
         await connection.close()
       } })), prepareScenario1)

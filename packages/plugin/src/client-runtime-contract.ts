@@ -5,7 +5,7 @@ import type { RtcConnectionDiagnostics, RtcIceServer } from '@dsh-remote/webrtc'
 import { AdaptiveTransport, stunOnlyIceServers } from '@dsh-remote/webrtc'
 import type { ResolvedConfig } from './config.js'
 import type { TrustedPeer } from './identity-store.js'
-import type { AccountVerification, AuthorizedPeerDevice, ServerHostDevice } from './server-api.js'
+import type { AccountVerification, AuthorizedPeerDevice, OwnedRoleSource, ServerHostDevice } from './server-api.js'
 import { AccountTwoFactorRequired } from './account-two-factor-required.js'
 
 export interface ConnectedRemote {
@@ -36,6 +36,7 @@ export interface RemoteHostFeatures {
   kimi?: boolean
   acpModelLoadsSession?: boolean
   acpOpencodeArchive?: boolean
+  acpHistoryPage?: boolean
   workspaceTypes?: readonly RemoteWorkspaceTypeDescription[]
   pluginRoute: boolean
 }
@@ -158,10 +159,11 @@ export interface HostAuthorizationControl {
     capabilities: Record<string, unknown>
   }>
   hasStoredAuthorization?(): Promise<boolean>
+  hasUsableStoredAuthorization?(): Promise<boolean>
   reconnectHost(): void
   clearHostAuthorization(): Promise<void>
   localHarnessVersion?(): string | undefined
-  authorizeHostAsOwned(accessToken: string, account?: string): Promise<unknown>
+  authorizeHostAsOwned(accessToken: string, account?: string, source?: OwnedRoleSource): Promise<unknown>
   authorizeHostWithAccount(email: string, password: string, verification?: AccountVerification): Promise<unknown>
   authorizeHostWithCode(code: string): Promise<unknown>
   codexStatus?(): { available: boolean }

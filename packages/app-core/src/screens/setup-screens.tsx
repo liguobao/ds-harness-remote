@@ -55,6 +55,7 @@ function qrProviderFor(method: SetupLoginMethod): string | undefined {
   if (method === 'oauth') return 'zhihu'
   if (method === 'github-oauth') return 'github'
   if (method === 'google-oauth') return 'google'
+  if (method === 'qq-oauth') return 'qq'
   return undefined
 }
 
@@ -62,6 +63,7 @@ function loginMethodLabel(method?: LoginMethod): string {
   if (method === 'oauth') return zhCN.setup.oauth
   if (method === 'github-oauth') return zhCN.setup.githubOAuth
   if (method === 'google-oauth') return 'Google'
+  if (method === 'qq-oauth') return 'QQ'
   if (method === 'password') return zhCN.setup.passwordMethod
   return zhCN.common.unknown
 }
@@ -78,6 +80,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
   const startOAuth = useAppStore(state => state.startOAuth)
   const startGithubOAuth = useAppStore(state => state.startGithubOAuth)
   const startGoogleOAuth = useAppStore(state => state.startGoogleOAuth)
+  const startQQOAuth = useAppStore(state => state.startQQOAuth)
   const listLoginProviders = useAppStore(state => state.listLoginProviders)
   const listQrProviders = useAppStore(state => state.listQrProviders)
   const startQrLogin = useAppStore(state => state.startQrLogin)
@@ -102,7 +105,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
   const [loginProviders, setLoginProviders] = useState<OAuthProviderInfo[]>([])
   const [providersPhase, setProvidersPhase] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [providerReload, setProviderReload] = useState(0)
-  const availableMethods: SetupLoginMethod[] = ([preferredLoginMethod, 'oauth', 'github-oauth', 'google-oauth'] as const)
+  const availableMethods: SetupLoginMethod[] = ([preferredLoginMethod, 'oauth', 'github-oauth', 'google-oauth', 'qq-oauth'] as const)
     .filter((method, index, methods) => methods.indexOf(method) === index)
     .filter(method => loginProviders.some(provider => provider.id === qrProviderFor(method)))
   availableMethods.push('password')
@@ -150,7 +153,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
       }
       setLoginProviders(result.providers)
       setProvidersPhase('ready')
-      const nextMethod = ([preferredLoginMethod, 'oauth', 'github-oauth', 'google-oauth'] as const)
+      const nextMethod = ([preferredLoginMethod, 'oauth', 'github-oauth', 'google-oauth', 'qq-oauth'] as const)
         .find(method => result.providers.some(provider => provider.id === qrProviderFor(method))) ?? 'password'
       setLoginMethod(nextMethod)
       setShowPassword(nextMethod === 'password')
@@ -234,6 +237,11 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
   const signInWithGoogle = async () => {
     if (serverDirty) return
     const url = await startGoogleOAuth(serverUrl)
+    if (url !== undefined) await Linking.openURL(url)
+  }
+  const signInWithQQ = async () => {
+    if (serverDirty) return
+    const url = await startQQOAuth(serverUrl)
     if (url !== undefined) await Linking.openURL(url)
   }
 
@@ -367,6 +375,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
     if (method === 'oauth') void signInWithZhihu()
     else if (method === 'github-oauth') void signInWithGithub()
     else if (method === 'google-oauth') void signInWithGoogle()
+    else if (method === 'qq-oauth') void signInWithQQ()
   }
 
   const closeQr = () => {
@@ -396,15 +405,15 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
     ? <ZhihuIcon size={size} color="#1772F6" />
     : method === 'github-oauth'
       ? <GithubIcon size={size} color={colors.ink} />
-      : <GoogleIcon size={size} />
+      : method === 'qq-oauth' ? <Text style={{ color: colors.ink }}>QQ</Text> : <GoogleIcon size={size} />
 
   const providerLabel = (method: SetupLoginMethod) => method === 'oauth'
     ? zhCN.setup.zhihu
-    : method === 'github-oauth' ? zhCN.setup.github : zhCN.setup.google
+    : method === 'github-oauth' ? zhCN.setup.github : method === 'qq-oauth' ? zhCN.setup.qq : zhCN.setup.google
 
   const providerShortName = (method: SetupLoginMethod) => method === 'oauth'
     ? zhCN.setup.oauth
-    : method === 'github-oauth' ? zhCN.setup.githubOAuth : 'Google'
+    : method === 'github-oauth' ? zhCN.setup.githubOAuth : method === 'qq-oauth' ? 'QQ' : 'Google'
 
   const qrContent = !qrVisible ? null : (
     <View style={styles.qrPanel}>

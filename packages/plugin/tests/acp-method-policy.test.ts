@@ -16,6 +16,7 @@ describe('ACP method policy', () => {
       'dsh/workspaceRename',
       'dsh/workspaceDelete',
       'dsh/workspaceReorder',
+      'dsh/sessionRename',
       'dsh/sessionPin',
       'dsh/sessionUnpin',
       'initialize',
@@ -57,5 +58,14 @@ describe('ACP method policy', () => {
       cwd: '/tmp/project',
       mcpServers: [{ name: 'blocked' }],
     })).toThrow(RpcError)
+    expect(parseAcpCall('dsh/sessionHistory', {
+      sessionId: 'sess_1',
+      backend: 'antigravity',
+      beforeSeq: 120,
+      maxMessages: 60,
+    })).toMatchObject({ method: 'dsh/sessionHistory', params: { sessionId: 'sess_1', backend: 'antigravity', beforeSeq: 120, maxMessages: 60 } })
+    for (const invalid of [{ beforeSeq: -1 }, { beforeSeq: 1.5 }, { maxMessages: 0 }, { maxMessages: 201 }, { maxMessages: 1.5 }]) {
+      expect(() => parseAcpCall('dsh/sessionHistory', { sessionId: 'sess_1', ...invalid })).toThrow(RpcError)
+    }
   })
 })

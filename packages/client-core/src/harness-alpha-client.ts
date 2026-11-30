@@ -102,7 +102,7 @@ export interface HarnessRemoteSession {
   blank: boolean
   title?: string
   parentSessionId?: string
-  origin?: 'subagent'
+  origin?: 'subagent' | 'side'
   cwd?: string
   agentPreset?: string
   projections?: {
@@ -778,6 +778,14 @@ export class HarnessAlphaClient {
     }
     const committed = await this.callValue<unknown>('agentPresets/select', { agentId: sessionId, agentPreset })
     return typeof committed === 'string' && committed.length > 0 ? committed : agentPreset
+  }
+
+  /** Enable or disable agent team collaboration for a native Harness session. */
+  async agentTeamSetEnabled(sessionId: string, enabled: boolean): Promise<void> {
+    if (typeof sessionId !== 'string' || sessionId.trim().length === 0 || typeof enabled !== 'boolean') {
+      throw new RemoteGatewayError('INVALID_MESSAGE', 'Invalid agent team toggle parameters.')
+    }
+    await this.callValue<void>('agentTeams/setEnabled', { agentId: sessionId, enabled })
   }
 
   /**

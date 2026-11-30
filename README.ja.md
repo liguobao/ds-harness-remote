@@ -190,6 +190,9 @@ Remote は `LAN -> P2P -> TURN -> Relay` の順で通信経路を選びます。
 
 WebRTC が利用できない場合や接続できない場合は、暗号化された WebSocket Relay にフォールバックします。
 
+Linux musl では Host は werift を使います。
+Host の環境変数 `DSH_REMOTE_WEBRTC_BACKEND=werift` を設定すると、すべての環境で werift を使います。
+
 すべての経路で同じ Noise 暗号文を転送し、Host／Client の識別・認可の境界を維持します。
 
 構成、制御・データプレーン、NAT の動作、フォールバック、再接続の仕様、現在の検証状況は、[ネットワークと通信方式](docs/network.md)を参照してください。
@@ -204,6 +207,7 @@ WebRTC が利用できない場合や接続できない場合は、暗号化さ�
 - 汎用ツール RPC とリモートデスクトップは公開していません。
 - ワークスペース選択画面はフォルダーのみを一覧表示し、上限付きの読み取り専用ディレクトリメタデータを返します。
 - リモートファイルプレビューから、書き込み、削除、アップロード、実行、外部アプリでパスを開く操作はできません。
+- 会話メッセージ内の Markdown 画像にも、`workspaceFiles/*` と同じセッションワークスペース境界とシンボリックリンク制限が適用されます。セッションワークスペース外（またはシンボリックリンク経由）の画像はリモート表示できないため、生成した図表や画像はセッションワークスペース内に保存するか、Host 側で確認してください。
 - Codex Remote / Agent ACP はオプションで、無効化できます。Remote の他の機能と同じ暗号化・Host 権限の境界に従います。
 - デバイスを削除すると、その認証情報、所属関係、有効な Remote 接続が失効します。
 
@@ -227,7 +231,7 @@ Remote プラグインをインストールしてログインした Harness イ�
 
 **対応する Harness のバージョンは？**
 
-現在の基準バージョンは `dsh-v0.2.3-alpha.2` です。`dsh-v0.2.1-rc.5` と `0.2.0` rc.2 / rc.1 は同じ公式 carrier 上で引き続き互換です。[互換性ガイド](docs/compatibility.md)を参照してください。
+現在の基準バージョンは `dsh-v0.2.3-alpha.3` です。`dsh-v0.2.1-rc.5` と `0.2.0` rc.2 / rc.1 は同じ公式 carrier 上で引き続き互換です。[互換性ガイド](docs/compatibility.md)を参照してください。
 
 Host プラグイン、同梱の Remote クライアント、Android では、Harness `0.1.1-rc.2` の ApiProxy 対応を削除しました。公式の Typert Remote carrier を提供する Host を使用してください。ApiProxy のみを提供する Host や機能検出に対応しない旧 Host への接続は拒否され、フォールバックは行いません。
 
@@ -278,7 +282,7 @@ DS Bot は DeepSeek Harness（dsh）を bot として利用できるようにす
 - [変更履歴](docs/CHANGELOG.md)
 - [プライバシーポリシー](docs/PRIVACY.md)
 - [Android ガイド](apps/android/README.md)
-- 現在の開発基準は `dsh-v0.2.3-alpha.2` です。検証範囲は[互換性ガイド](docs/compatibility.md)に記載しています。
+- 現在の開発基準は `dsh-v0.2.3-alpha.3` です。検証範囲は[互換性ガイド](docs/compatibility.md)に記載しています。
 
 ## 関連リンク
 

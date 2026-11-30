@@ -22,6 +22,7 @@ import {
   type OAuthQrSession,
 } from './server-api.js'
 import {
+  type AuthorizationReset,
   ServerCredentialStore,
   ServerCredentialsInvalidError,
   type ServerCredentials,
@@ -41,7 +42,7 @@ interface CliHostApi {
   pollOAuthQrLogin(
     identity: HostIdentity,
     qrId: string,
-    recoverIdentity?: () => Promise<HostIdentity>,
+    recoverIdentity?: (reset: AuthorizationReset) => Promise<HostIdentity>,
   ): Promise<OAuthQrPollResult>
   bindIdentity(identity: HostIdentity): void
   authenticate(identity?: HostIdentity): Promise<ServerCredentials>
@@ -132,8 +133,8 @@ async function login(args: readonly string[], runtime: CliRuntime): Promise<numb
   while (runtime.now() < deadline) {
     let result: OAuthQrPollResult
     try {
-      result = await context.api.pollOAuthQrLogin(identity, session.qrId, async () => {
-        identity = await context.identities.reset(context.deviceName)
+      result = await context.api.pollOAuthQrLogin(identity, session.qrId, async authorizationReset => {
+        identity = await context.identities.reset(context.deviceName, { authorizationReset })
         return identity
       })
     } catch (error) {

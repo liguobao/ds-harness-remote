@@ -5,21 +5,25 @@
 | 组件 | 范围 |
 | --- | --- |
 | Remote | 当前源码 0.6.8；Android versionCode / Expo iOS buildNumber 76。版本号不等于已经发布 |
-| Harness 开发基线 | 0.2.3-alpha.2，Node.js `^24.22.3 || >=26.13.1` |
+| Harness 开发基线 | 0.2.3-alpha.3，Node.js `^24.22.3 || >=26.13.1` |
 | 旧 Harness | 保留 0.2.2 RC、0.2.1-rc.5、0.2.0-rc.2 / rc.1 的官方 Typert / Session V3 路径 |
 | peer range | 接纳 0.2.1 / 0.2.2 / 0.2.3 预发布及正式版；范围接纳不等于每个版本均有运行时验收 |
 | TUI | 同版本独立 `ds-harness-remote-tui` 组合包；已验证 dsh-TUI 0.20.1 + Harness 0.2.2-rc.1 的 Android 核心 Relay 链路 |
-| DS-Bot | 固定路由对齐 0.3.8；覆盖命名接口不代表所有接口均完成手机端到端验证 |
+| DS-Bot | 固定路由对齐 0.4.1（含旧版兼容）；覆盖命名接口不代表所有接口均完成手机端到端验证 |
 
-0.2.3-alpha.2 已使用官方 Gateway、Connection 和 Session Controller 描述验证会话列表探测及调用，跨设备 Relay 验收记录仍对应上表的 0.2.2-rc.1 组合。
+Harness 0.2.3-alpha.3 的 Web 和 Desktop 使用 React 19，Remote 复用 Harness 提供的 React 和插槽注册表。上表的跨设备 Relay 验收使用 0.2.2-rc.1。
 
 上传钩子在尚未探测到远程模式时遇到状态路由返回 HTTP 404 或 405，会将原请求交还本地上传实现。探测到远程模式后，control 失败会中止上传，直到明确切回本地模式。已发起的远程上传不会在本地重放。
 
 TUI profile 只启用一个 Remote Host entry，授权使用 `ds-harness-remote` CLI。完整安装方式见[组合包说明](../packages/tui/README.md)。
 
+## 运行时版本识别
+
+Host 从已安装的 `@deepseek-ai/dsh` 元包读取 Harness 版本。bundle 或 patch 形态的发行版会把 `@deepseek-ai/dsh-*` 各包锁在同一版本却不带这个元包，此时 Host 改用同版本的 `dsh-app-boot` 清单——DSH 自身的 `getDshRuntimeVersion()` 读的也是它。Host 自身所在的安装位置永远先于其他位置查询，因此留在全局 npm 目录里的元包不会用来描述当前运行的 Host。两个清单都无法从 Host 进程到达时，用 `DSH_REMOTE_HARNESS_VERSION` 指定已安装的 DSH 版本。版本读不到不只是告警：Host 会声明旧版 Session v1 协议，新客户端以 `HARNESS_VERSION_INCOMPATIBLE` 拒连。
+
 ## Harness carrier 与附件
 
-Host、随包 Remote Client 和 Android 只使用官方 Typert carrier。缺少 capability discovery 或仅提供早期 ApiProxy 的 Host 会被拒绝；不恢复 `sessions.*`、`session.send`、`permissions.respond` 或 `sync.from` 自定义业务协议。独立 VS Code 中的历史兼容分支不代表当前 Host 支持该路径。
+Host、随包 Remote Client 和 Android 只使用官方 Typert carrier。缺少 capability discovery 或仅提供早期 ApiProxy 的 Host 会被拒绝；不恢复 `sessions.*`、`session.send`、`permissions.respond` 或 `sync.from` 自定义业务协议。
 
 - Harness 0.2.2 的图片附件请求使用完整 `ImageAttachmentRef`；Android 保留字节数与尺寸。Host 桥对旧 Harness 降级为 attachmentId；旧客户端不能为新 Host 补齐引用时，由官方 Gateway 明确拒绝。
 - `session/control` 内存投影同时携带旧 key/value 与新 changes；虚拟 `session/page` 提供 cursor，并接受 `session/events`。

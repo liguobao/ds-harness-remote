@@ -428,6 +428,34 @@ describe('AdaptiveTransport capability negotiation', () => {
     } })), cleanupScenario1)
   })
 
+  it('distinguishes socket errors during setup from errors on a connected Relay', async () => {
+    await runScenarios([
+      { name: 'socket error before authorization', connected: false, code: 'TRANSPORT_SETUP_FAILED' },
+      { name: 'socket error after authorization', connected: true, code: 'TRANSPORT_CLOSED' },
+    ].map(row => ({ name: row.name, run: async () => {
+      vi.stubGlobal('WebSocket', FakeWebSocket)
+      const transport = createAdaptiveTransport({ forceRelay: true })
+      const closed = vi.fn()
+      transport.onClose(closed)
+      const connecting = transport.connect()
+      const socket = FakeWebSocket.latest!
+      socket.open()
+      if (row.connected) {
+        socket.receive(helloAck({ capabilities: ['transport.relay'] }))
+        socket.receive(createControlFrame('connect.accepted', { connectionId: 'connection-1' }))
+        await connecting
+        socket.onerror?.()
+      } else {
+        const failed = expect(connecting).rejects.toMatchObject({ code: row.code })
+        socket.onerror?.()
+        await failed
+      }
+      expect(closed).toHaveBeenCalledOnce()
+      expect(closed).toHaveBeenCalledWith(expect.objectContaining({ code: row.code }))
+      await transport.close()
+    } })), cleanupScenario1)
+  })
+
   it('retries the self-hosted heartbeat close without retrying authorization or unknown application closes', async () => {
     await runScenarios([
       { code: 4001, reason: 'CONNECTION_FAILED', retryable: true },
@@ -468,8 +496,10 @@ describe('AdaptiveTransport capability negotiation', () => {
     } })), cleanupScenario1)
   })
 
-  it('fails closed on 4001/SLOW_CONSUMER even with an active ControlLease while keeping documented 4001 recovery', async () => {
+  it('retains a live lease only when recovery can reuse the same gateway', async () => {
     await runScenarios([
+      { name: '1013/rediscover gateway requires fresh discovery', code: 1013, reason: 'rediscover gateway', retain: false },
+      { name: '1013/server shutdown retains lease', code: 1013, reason: 'server shutdown', retain: true },
       { name: '4001/SLOW_CONSUMER fails closed', reason: 'SLOW_CONSUMER', retain: false },
       { name: '4001/CONNECTION_FAILED retains lease', reason: 'CONNECTION_FAILED', retain: true },
       { name: '4001/server shutdown retains lease', reason: 'server shutdown', retain: true },
@@ -477,7 +507,8 @@ describe('AdaptiveTransport capability negotiation', () => {
       vi.stubGlobal('WebSocket', FakeWebSocket)
       vi.spyOn(Math, 'random').mockReturnValue(0.5)
       const rtc = stalledRtc()
-      const transport = createAdaptiveTransport({ rtcFactory: rtc.factory })
+      const onDisconnect = vi.fn()
+      const transport = createAdaptiveTransport({ rtcFactory: rtc.factory, onDisconnect })
       const closed = vi.fn()
       transport.onClose(closed)
       try {
@@ -497,7 +528,7 @@ describe('AdaptiveTransport capability negotiation', () => {
 
         vi.useFakeTimers()
         socket.readyState = 3
-        socket.onclose?.({ code: 4001, reason: row.reason })
+        socket.onclose?.({ code: row.code ?? 4001, reason: row.reason })
         if (row.retain) {
           expect(closed).not.toHaveBeenCalled()
           expect(rtc.pc.close).not.toHaveBeenCalled()
@@ -506,7 +537,9 @@ describe('AdaptiveTransport capability negotiation', () => {
           expect(closed).not.toHaveBeenCalled()
         } else {
           expect(closed).toHaveBeenCalledOnce()
-          expect(closed).toHaveBeenCalledWith(expect.objectContaining({ code: 'TRANSPORT_CLOSED', retryable: false }))
+          const reroute = row.reason === 'rediscover gateway'
+          expect(closed).toHaveBeenCalledWith(expect.objectContaining({ code: 'TRANSPORT_CLOSED', retryable: reroute }))
+          if (reroute) expect(onDisconnect).toHaveBeenCalledWith(expect.objectContaining({ rediscoverGateway: true }))
           expect(rtc.pc.close).toHaveBeenCalled()
           await vi.advanceTimersByTimeAsync(20_000)
           expect(FakeWebSocket.instances).toHaveLength(instancesBefore)
@@ -987,6 +1020,100 @@ describe('AdaptiveTransport capability negotiation', () => {
     } finally {
       await transport.close()
     }
+  })
+
+  it('protects draining Relay dataSocket on relay.detach/close only while upgraded leg is active and fails closed otherwise', async () => {
+    await runScenarios([
+      { name: 'relay.detach while upgraded leg active retires dataSocket without closing', event: 'detach' as const, upgraded: true, active: true, expectClosed: false },
+      { name: 'dataSocket onclose while upgraded leg active retires dataSocket without closing', event: 'close' as const, upgraded: true, active: true, expectClosed: false },
+      { name: 'relay.detach when upgraded leg drops during drain fails closed', event: 'detach' as const, upgraded: true, active: false, expectClosed: true },
+      { name: 'dataSocket onclose when upgraded leg drops during drain fails closed', event: 'close' as const, upgraded: true, active: false, expectClosed: true },
+      { name: 'relay.detach without upgrade fails closed', event: 'detach' as const, upgraded: false, active: false, expectClosed: true },
+    ].map(row => ({
+      name: row.name,
+      run: async () => {
+        vi.stubGlobal('WebSocket', FakeWebSocket)
+        const transport = createAdaptiveTransport({ forceRelay: true })
+        const closed = vi.fn()
+        const received: Uint8Array[] = []
+        transport.onClose(closed)
+        transport.onSequencedMessage((_ctr, data) => received.push(data))
+        try {
+          const connecting = transport.connect()
+          const control = FakeWebSocket.latest!
+          control.open()
+          control.receive(helloAck({ capabilities: ['transport.relay', 'transport.relay.attach', 'transport.relay.resume.v1'] }))
+          await Promise.resolve()
+          control.receive(createControlFrame('connect.accepted', {
+            connectionId: 'connection-1',
+            relayEndpoint: 'wss://relay.example/ws',
+            relayTicket: 'dshrt.payload.signature',
+            relayNodeId: 'relay-1',
+            relayEpoch: 4,
+            relayRecoveryTicket: 'relay-recovery',
+          }))
+          await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2))
+          const data = FakeWebSocket.instances[1]!
+          data.open()
+          data.receive({ v: 1, id: 'ready', type: 'relay.ready', timestamp: Date.now(), payload: { connectionId: 'connection-1', epoch: 4 } })
+          await connecting
+          transport.markSecureReady()
+          const lease = lastSentPayload(control, 'connection.lease.request')
+          control.receive(createControlFrame('connection.lease.ack', { ...lease, ticket: 'renewed', leaseMs: 300_000 }))
+
+          let upgradedAlive = row.active
+          if (row.upgraded) {
+            transport.markRelayDataSocketDraining(() => upgradedAlive)
+            // Trailing inbound frame still arrives while draining.
+            data.receive({
+              v: 1,
+              id: 'r0',
+              type: 'relay',
+              timestamp: Date.now(),
+              payload: { connectionId: 'connection-1', targetDeviceId: 'client-1', counter: 0, ciphertext: 'AQID' },
+            })
+            await Promise.resolve()
+            expect(received).toHaveLength(1)
+          }
+
+          if (row.event === 'detach') {
+            data.receive({ v: 1, id: 'det', type: 'relay.detach', timestamp: Date.now(), payload: {} })
+            await Promise.resolve()
+          } else {
+            data.readyState = 3
+            data.onclose?.({ code: 1000, reason: 'transport upgraded' })
+          }
+
+          if (row.expectClosed) {
+            expect(closed).toHaveBeenCalledOnce()
+          } else {
+            expect(closed).not.toHaveBeenCalled()
+            expect(data.readyState).toBe(3)
+            expect(data.onmessage).toBeNull()
+            expect(data.onclose).toBeNull()
+
+            // Calling retireRelayDataSocket afterwards is idempotent and preserves liveness callback.
+            transport.retireRelayDataSocket()
+
+            // Transient control drop during/after draining keeps session alive while upgraded leg is active.
+            vi.spyOn(Math, 'random').mockReturnValue(0)
+            control.readyState = 3
+            control.onclose?.({ code: 1012, reason: 'restart' })
+            expect(closed).not.toHaveBeenCalled()
+            await new Promise(resolve => setTimeout(resolve, 10))
+            expect(FakeWebSocket.instances).toHaveLength(3)
+
+            // Once the upgraded leg drops, control loss fails closed.
+            upgradedAlive = false
+            FakeWebSocket.latest!.readyState = 3
+            FakeWebSocket.latest!.onclose?.({ code: 1012, reason: 'restart' })
+            expect(closed).toHaveBeenCalledOnce()
+          }
+        } finally {
+          await transport.close()
+        }
+      },
+    })), cleanupScenario1)
   })
 
   it('gates ControlLease requests on hello.ack and scales the heartbeat watchdog by hello.ack heartbeatIntervalMs', async () => {

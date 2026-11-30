@@ -194,6 +194,9 @@ Remote 按 `LAN -> P2P -> TURN -> Relay` 协商路径；
 
 WebRTC 不可用或连接失败时，会降级到加密的 WebSocket Relay。
 
+Linux musl 上，Host 使用 werift。
+在 Host 环境中设置 `DSH_REMOTE_WEBRTC_BACKEND=werift` 可在所有平台使用 werift。
+
 所有路径都承载同一份 Noise 密文，并保持相同的 Host/Client 身份边界。
 
 网络拓扑、控制面与数据面、NAT、降级、重连语义和当前验证状态详见[网络与传输](docs/network.md)。
@@ -208,6 +211,7 @@ WebRTC 不可用或连接失败时，会降级到加密的 WebSocket Relay。
 - 不开放通用工具 RPC 或远程桌面。
 - Workspace 选择器只列出文件夹，并且只返回受限的只读目录元数据。
 - 远端文件预览不能写入、删除、上传、执行文件，也不能调用远端系统的“外部打开”。
+- 对话消息中引用的 Markdown 图片遵循与 `workspaceFiles/*` 相同的会话工作区路径 containment 边界和符号链接限制：保存在会话工作区之外（或经符号链接访问）的图片无法在远程端预览，请将生成的图表或图片保存在会话工作区内，或在 Host 本地查看。
 - Codex Remote / Agent ACP是可选功能，可以关闭，并遵循与 Remote 其他能力相同的加密 Host 权限边界。
 - 移除设备后，其凭证、membership 和已建立的 Remote 连接均会失效。
 
@@ -231,7 +235,7 @@ WebRTC 不可用或连接失败时，会降级到加密的 WebSocket Relay。
 
 **支持哪些 Harness 版本？**
 
-当前基线为 `dsh-v0.2.3-alpha.2`；`dsh-v0.2.1-rc.5` 与 `0.2.0` rc.2 / rc.1 在同一官方 carrier 上继续兼容，详见[兼容性说明](docs/compatibility.zh.md)。
+当前基线为 `dsh-v0.2.3-alpha.3`；`dsh-v0.2.1-rc.5` 与 `0.2.0` rc.2 / rc.1 在同一官方 carrier 上继续兼容，详见[兼容性说明](docs/compatibility.zh.md)。
 
 Host 插件、随包 Remote 客户端和 Android 已移除 Harness `0.1.1-rc.2` ApiProxy 兼容。请使用提供官方 Typert Remote carrier 的 Host；
 
@@ -285,7 +289,7 @@ DS Bot 是一个基于 DeepSeek Harness（简称 dsh）的 bot 插件，插件�
 - [更新记录](docs/CHANGELOG.md)
 - [隐私说明](docs/PRIVACY.md)
 - [Android 说明](apps/android/README.md)
-- 当前开发适配基线为 `dsh-v0.2.3-alpha.2`，验证范围见[兼容性说明](docs/compatibility.zh.md)。
+- 当前开发适配基线为 `dsh-v0.2.3-alpha.3`，验证范围见[兼容性说明](docs/compatibility.zh.md)。
 
 ## 友情链接
 

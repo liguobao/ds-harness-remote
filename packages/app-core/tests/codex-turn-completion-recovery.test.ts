@@ -26,12 +26,14 @@ vi.mock('../src/services/network-route', () => ({
 vi.mock('../src/services/server-session', () => ({
   serverSession: {
     authenticate: async () => ({
-      api: { turnCredentials: async () => [] },
+      api: { turnCredentials: async () => [], discoverHostGateway: async () => 'https://relay.example.test' },
       credentials: { accessToken: 'token-test' },
     }),
   },
 }))
 vi.mock('../src/services/storage', () => ({
+  loadHostGateway: async () => null,
+  saveHostGateway: vi.fn(async () => undefined),
   loadCodexPermissionPresets: async () => ({}),
   saveCodexPermissionPreset: vi.fn(async () => undefined),
   saveRecentWorkspaces: vi.fn(async () => undefined),

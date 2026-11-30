@@ -9,7 +9,7 @@ import { createRpcRequest, type LoopbackRead, type LoopbackWsRead, type RemoteMe
 import { describe, expect, it, vi } from 'vitest'
 import { WebSocketServer } from 'ws'
 import type { ResolvedConfig } from '../src/config.js'
-import type { HostIdentity, IdentityStore } from '../src/identity-store.js'
+import { IdentityStore, type HostIdentity } from '../src/identity-store.js'
 import type { SafeLogger } from '../src/logging.js'
 import { HostPluginRuntime } from '../src/service.js'
 import { probeRemoteHostFeatures } from '../src/client-capabilities.js'
@@ -21,6 +21,34 @@ import type { AuthenticatedPeerChannel } from '../src/types.js'
 import type { LocalTypertGateway, TypertRpcResult } from '../src/typert-gateway-contract.js'
 
 describe('HostPluginRuntime multi-Client routing', () => {
+  it('preserves the Host identity when owned registration rejects the authorizing Client', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'remote-owned-role-revoked-'))
+    const store = new IdentityStore({ directory })
+    const host = await store.loadOrCreate('Host')
+    const credentials = new ServerCredentialStore(directory)
+    const saved = await credentials.save({
+      serverUrl: 'https://server.example', deviceId: host.deviceId, authorizationMethod: 'account',
+      accessToken: 'current-host-access', refreshToken: 'current-host-refresh',
+      accessTokenExpiresAt: Date.now() + 600_000, refreshTokenExpiresAt: Date.now() + 86_400_000,
+    })
+    const fetcher = vi.fn(async () => Response.json({ error: { code: 'DEVICE_REVOKED', message: 'device revoked', retryable: false } }, { status: 401 }))
+    vi.stubGlobal('fetch', fetcher)
+    const runtime = new HostPluginRuntime({ ...config(), serverUrl: 'https://server.example', hostControl: { enabled: false } }, store, logger())
+    try {
+      await runtime.start()
+      const before = runtime.currentIdentity()
+      await expect(runtime.authorizeHostAsOwned('revoked-client-token')).rejects.toMatchObject({ code: 'DEVICE_REVOKED' })
+      expect(runtime.currentIdentity().deviceId).toBe(before.deviceId)
+      expect((await new IdentityStore({ directory }).loadExisting())?.publicKey).toBe(before.publicKey)
+      expect(await credentials.load(saved.serverUrl, host.deviceId)).toEqual(saved)
+      expect(fetcher).toHaveBeenCalledTimes(1)
+    } finally {
+      await runtime.close()
+      vi.unstubAllGlobals()
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   it('controls inbound Host server connection startup according to hostControl and pairingHostOnly policy', async () => {
     const start = vi.spyOn(HostServerConnection.prototype, 'start').mockImplementation(() => undefined)
     try {
@@ -150,6 +178,7 @@ describe('HostPluginRuntime multi-Client routing', () => {
                       'workspace.upload.v1',
                       'codex.appserver.v1',
                       'codex.appserver.transfer.v1',
+                      'codex.project.manage.v1',
                       'remote.history.compact.v1',
                       'remote.compaction.async.v1',
                       'workspace.upload.binary.v1',

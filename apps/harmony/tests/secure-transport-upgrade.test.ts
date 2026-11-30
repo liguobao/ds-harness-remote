@@ -54,6 +54,7 @@ interface HostLike {
 interface SequencedTransportLike {
   mode(): string
   selectedTransport(): string
+  isConnected(): boolean
   sendSequenced(counter: number, ciphertext: Uint8Array): Promise<void>
   onSequencedMessage(cb: (counter: number, ciphertext: Uint8Array) => void): () => void
   onClose(cb: (error: Error | undefined) => void): () => void
@@ -68,7 +69,8 @@ interface SecureTransportLike {
   close(): Promise<void>
   outboundCounter(): number
   attachIncomingLeg(leg: SequencedTransportLike): void
-  markPreviousLegEndCounter(previousLegEndCounter: number): void
+  markPreviousLegEndCounter(previousLegEndCounter: number, replacedBy?: SequencedTransportLike): void
+  markPreviousLegOutboundDrained(replacedBy?: SequencedTransportLike): void
   switchOutboundLeg(leg: SequencedTransportLike, closePrevious: boolean, drainMs?: number): Promise<number>
   detachLeg(leg: SequencedTransportLike): Promise<void>
   relayTrafficBytes(): { sent: number; received: number }
@@ -79,6 +81,8 @@ interface FakeInnerLike {
   onMessageWithCounter?: (counter: number | undefined, data: Uint8Array) => void
   send(data: Uint8Array): Promise<void>
   close(): void
+  markRelayDataSocketDraining(isUpgradedLegActive?: () => boolean): void
+  retireRelayDataSocket(isUpgradedLegActive?: () => boolean): void
 }
 
 interface RelayTransportLike {
@@ -101,6 +105,7 @@ interface RelayTransportOptionsLike {
 }
 
 interface SecureTransportModule {
+  describeControlClose(code: number, reason: string): { rediscoverGateway: boolean; stopAutoReconnect: boolean }
   SecureTransport: new (
     inner: FakeInnerLike,
     identity: IdentityLike,
@@ -119,7 +124,7 @@ const decoder = new TextDecoder()
 beforeAll(async () => {
   const entry = `
 export { SecureTransport } from ${JSON.stringify(join(etsRoot, 'net', 'SecureTransport.ets'))}
-export { RelayTransport, RelayTransportOptions } from ${JSON.stringify(join(etsRoot, 'net', 'RelayTransport.ets'))}
+export { RelayTransport, RelayTransportOptions, describeControlClose } from ${JSON.stringify(join(etsRoot, 'net', 'RelayTransport.ets'))}
 export { utf8Encode, toBase64Url } from ${JSON.stringify(join(etsRoot, 'crypto', 'Bytes.ets'))}
 `
   writeFileSync(entryPath, entry, 'utf8')
@@ -205,6 +210,8 @@ class FakeInner implements FakeInnerLike {
   onClosed?: () => void
   sent: Uint8Array[] = []
   closeCalls = 0
+  drainingCalls = 0
+  retireCalls = 0
 
   connect(): Promise<void> {
     return Promise.resolve()
@@ -218,10 +225,19 @@ class FakeInner implements FakeInnerLike {
   close(): void {
     this.closeCalls += 1
   }
+
+  markRelayDataSocketDraining(_isUpgradedLegActive?: () => boolean): void {
+    this.drainingCalls += 1
+  }
+
+  retireRelayDataSocket(_isUpgradedLegActive?: () => boolean): void {
+    this.retireCalls += 1
+  }
 }
 
 class FakeLeg implements SequencedTransportLike {
   modeValue = 'P2P'
+  connected = true
   sent: Array<{ counter: number; ciphertext: Uint8Array }> = []
   messageHandlers: Array<(counter: number, ciphertext: Uint8Array) => void> = []
   closeHandlers: Array<(error: Error | undefined) => void> = []
@@ -233,6 +249,10 @@ class FakeLeg implements SequencedTransportLike {
 
   selectedTransport(): string {
     return this.modeValue.toLowerCase()
+  }
+
+  isConnected(): boolean {
+    return this.connected
   }
 
   sendSequenced(counter: number, ciphertext: Uint8Array): Promise<void> {
@@ -257,6 +277,7 @@ class FakeLeg implements SequencedTransportLike {
   }
 
   close(): Promise<void> {
+    this.connected = false
     this.closeCalls += 1
     return Promise.resolve()
   }
@@ -379,26 +400,87 @@ describe('SecureTransport in-band upgrade', () => {
     expect(legB.sent[0].counter).toBe(2)
   })
 
-  it('detaches a draining leg as soon as the inbound watermark reaches the Host end counter', async () => {
+  it('detaches a draining leg only once both inbound watermark and Host outbound drain confirmation arrive', async () => {
     const { secure, inner } = makeHarness()
     const legA = new FakeLeg()
     secure.attachIncomingLeg(legA)
     await secure.switchOutboundLeg(legA, false)
     const legB = new FakeLeg()
     secure.attachIncomingLeg(legB)
-    await secure.switchOutboundLeg(legB, true, 20)
+    await secure.switchOutboundLeg(legB, true, 40)
     expect(legA.closeCalls).toBe(0)
 
     // Host reports that its last old-leg frame is counter 0 (watermark 1).
-    secure.markPreviousLegEndCounter(1)
-    // Nothing received yet: the leg stays draining.
+    secure.markPreviousLegEndCounter(1, legB)
+    // Nothing received yet and outbound not confirmed: the leg stays draining.
     expect(legA.closeCalls).toBe(0)
 
+    // Inbound watermark satisfied, still waits for Host outbound drain confirmation.
     inner.onMessageWithCounter!(0, utf8('tail'))
+    expect(legA.closeCalls).toBe(0)
+
+    // Host confirms outbound drain -> legA disposes immediately and clears fallback timer.
+    secure.markPreviousLegOutboundDrained(legB)
     expect(legA.closeCalls).toBe(1)
-    // The fallback drain timer must have been cleared: no second detach.
-    await delay(50)
+    await delay(60)
     expect(legA.closeCalls).toBe(1)
+  })
+
+  it('ignores Host-initiated relay.detach and dataSocket close on RelayTransport while draining after switchover', () => {
+    const relay = makeRelay(true, new FakeBridge())
+    let closed = false
+    ;(relay as unknown as { onClosed?: () => void }).onClosed = () => { closed = true }
+    const state = relay as unknown as {
+      dataMode: string
+      dataReady: boolean
+      dataSocket: { off: (event: string) => void; close: (cb: (err: Error, ok: boolean) => void) => void } | undefined
+      handleDataSocketFrame: (frame: { type: string; payload: Record<string, object> }) => void
+      markRelayDataSocketDraining: (fn?: () => boolean) => void
+      retireRelayDataSocket: (fn?: () => boolean) => void
+    }
+    let offCalls = 0
+    let wsCloseCalls = 0
+    state.dataMode = 'relay'
+    state.dataReady = true
+    state.dataSocket = {
+      off: () => { offCalls += 1 },
+      close: () => { wsCloseCalls += 1 },
+    }
+
+    let upgradedAlive = true
+    state.markRelayDataSocketDraining(() => upgradedAlive)
+    state.handleDataSocketFrame({ type: 'relay.detach', payload: {} })
+    expect(closed).toBe(false)
+    expect(offCalls).toBeGreaterThan(0)
+    expect(wsCloseCalls).toBe(1)
+    expect(state.dataSocket).toBeUndefined()
+    state.retireRelayDataSocket()
+    expect(closed).toBe(false)
+  })
+
+  it('fails closed on RelayTransport relay.detach when the upgraded leg drops during the drain window', () => {
+    const relay = makeRelay(true, new FakeBridge())
+    let closed = false
+    ;(relay as unknown as { onClosed?: () => void }).onClosed = () => { closed = true }
+    const state = relay as unknown as {
+      dataMode: string
+      dataReady: boolean
+      dataSocket: { off: (event: string) => void; close: (cb: (err: Error, ok: boolean) => void) => void } | undefined
+      handleDataSocketFrame: (frame: { type: string; payload: Record<string, object> }) => void
+      markRelayDataSocketDraining: (fn?: () => boolean) => void
+    }
+    state.dataMode = 'relay'
+    state.dataReady = true
+    state.dataSocket = {
+      off: () => undefined,
+      close: () => undefined,
+    }
+
+    let upgradedAlive = true
+    state.markRelayDataSocketDraining(() => upgradedAlive)
+    upgradedAlive = false
+    state.handleDataSocketFrame({ type: 'relay.detach', payload: {} })
+    expect(closed).toBe(true)
   })
 
   it('fails closed on a duplicated counter', () => {
@@ -479,6 +561,12 @@ interface ConnectAcceptedFrame {
 }
 
 describe('RelayTransport relay-first data path', () => {
+  it('honors only an explicit gateway rediscovery close', () => {
+    expect(mod.describeControlClose(1013, 'rediscover gateway')).toMatchObject({ rediscoverGateway: true, stopAutoReconnect: false })
+    expect(mod.describeControlClose(1013, 'server busy').rediscoverGateway).toBe(false)
+    expect(mod.describeControlClose(4003, 'rediscover gateway').rediscoverGateway).toBe(false)
+  })
+
   it('skips the direct RTC attempt when relayFirst is enabled', () => {
     const bridge = new FakeBridge()
     const relay = makeRelay(true, bridge)

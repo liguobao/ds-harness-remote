@@ -71,6 +71,7 @@ export interface AdaptiveTransportOptions {
 }
 
 export interface AdaptiveDisconnectDiagnostic {
+  rediscoverGateway?: boolean
   reason: 'control-closed' | 'control-error' | 'invalid-control-frame' | 'webrtc-closed'
   closeCode?: number
   errorCode?: ErrorCode
@@ -191,7 +192,9 @@ export class AdaptiveTransport extends BaseTransport {
         })
       }
       socket.onerror = () => {
-        if (this.lifetime === lifetime && this.socket === socket) this.controlLost(Object.assign(new Error('Control socket failed'), { code: 'TRANSPORT_SETUP_FAILED' }), { reason: 'control-error' })
+        if (this.lifetime !== lifetime || this.socket !== socket) return
+        const code = this.connectedAt === undefined ? 'TRANSPORT_SETUP_FAILED' : 'TRANSPORT_CLOSED'
+        this.controlLost(Object.assign(new Error('Control socket failed'), { code }), { reason: 'control-error' })
       }
       socket.onclose = event => {
         if (this.lifetime === lifetime && this.socket === socket) this.controlLost(adaptiveControlCloseError(event), { reason: 'control-closed', closeCode: event.code, closeReason: event.reason })
@@ -614,16 +617,39 @@ export class AdaptiveTransport extends BaseTransport {
   }
 
   /**
+   * Register the upgraded-leg liveness predicate while the Relay data socket
+   * is draining after switchover, so Host-initiated `relay.detach` or socket
+   * close retires only `dataSocket` while failing closed if the upgraded leg
+   * itself drops during the drain window.
+   */
+  markRelayDataSocketDraining(isUpgradedLegActive?: () => boolean): void {
+    if (isUpgradedLegActive !== undefined) {
+      this.isUpgradedLegActive = isUpgradedLegActive
+    }
+  }
+
+  /**
    * Retire the independent Relay data socket once an in-band upgrade has moved
    * traffic onto WebRTC, so an idle close on the old Relay leg cannot tear down
    * the healthy upgraded connection.
    */
   retireRelayDataSocket(isUpgradedLegActive?: () => boolean): void {
-    this.isUpgradedLegActive = isUpgradedLegActive
+    if (isUpgradedLegActive !== undefined) {
+      this.isUpgradedLegActive = isUpgradedLegActive
+    }
     this.retireDataSocket(this.dataSocket)
   }
 
+  private isRelayPrimaryDataPlane(): boolean {
+    return this.dataMode === 'relay' && this.isUpgradedLegActive?.() !== true
+  }
+
   private controlLost(error: Error, diagnostic: AdaptiveDisconnectDiagnostic): void {
+    if (diagnostic.closeCode === 1013 && diagnostic.closeReason === 'rediscover gateway') {
+      // A lease can recover on the same gateway only. Let the App resolve the next endpoint.
+      this.failConnection(error, { ...diagnostic, rediscoverGateway: true })
+      return
+    }
     const dataPlaneAlive = this.dataMode === 'webrtc'
       ? this.rtc?.getStats().connected === true
       : (this.dataReady && this.dataSocket?.readyState === WebSocket.OPEN) || this.isUpgradedLegActive?.() === true
@@ -778,15 +804,23 @@ export class AdaptiveTransport extends BaseTransport {
             return
           }
           void this.handleDataSocketFrame(socket, data.type, data.payload).catch(error => {
-            if (this.dataSocket === socket && this.dataMode === 'relay') {
-              this.failConnection(error instanceof Error ? error : new Error('Invalid Relay data frame'))
+            if (this.dataSocket === socket) {
+              if (this.isRelayPrimaryDataPlane()) {
+                this.failConnection(error instanceof Error ? error : new Error('Invalid Relay data frame'))
+              } else {
+                this.retireDataSocket(socket)
+              }
             }
           })
         } catch (error) {
           clearTimer()
           reject(error instanceof Error ? error : new Error('Invalid Relay data frame'))
-          if (this.dataSocket === socket && this.dataMode === 'relay') {
-            this.failConnection(error instanceof Error ? error : new Error('Invalid Relay data frame'))
+          if (this.dataSocket === socket) {
+            if (this.isRelayPrimaryDataPlane()) {
+              this.failConnection(error instanceof Error ? error : new Error('Invalid Relay data frame'))
+            } else {
+              this.retireDataSocket(socket)
+            }
           }
         }
       }
@@ -801,7 +835,7 @@ export class AdaptiveTransport extends BaseTransport {
         if (!this.dataReady) {
           this.dataSocket = undefined
           reject(new Error('Relay data socket closed before attach'))
-        } else if (this.dataMode === 'relay') {
+        } else if (this.isRelayPrimaryDataPlane()) {
           this.failConnection(new Error('Relay data socket closed'))
         } else {
           this.retireDataSocket(socket)
@@ -830,7 +864,7 @@ export class AdaptiveTransport extends BaseTransport {
   private async handleDataSocketFrame(socket: WebSocket, type: string, payload: Record<string, unknown>): Promise<void> {
     if (this.dataSocket !== socket) return
     if (type === 'relay.detach') {
-      if (this.dataMode === 'relay') this.failConnection(new Error('Relay peer detached'))
+      if (this.isRelayPrimaryDataPlane()) this.failConnection(new Error('Relay peer detached'))
       else this.retireDataSocket(socket)
       return
     }

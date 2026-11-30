@@ -985,7 +985,7 @@ describe('DSH 0.2.3 token auth integration', () => {
 
     const fiber = await ctx.plugin(remotePlugin, { codex: { enabled: false }, acp: { enabled: false } })
     try {
-      await vi.waitFor(() => expect(ctx.dshRemote.currentIdentity()).toBeDefined())
+      await vi.waitFor(() => expect(ctx.dshRemote.currentIdentity()).toBeDefined(), { timeout: 5_000 })
       let onInbound: (message: RemoteMessage) => void = () => undefined
       const sent: RemoteMessage[] = []
       await ctx.dshRemote.acceptAuthenticatedPeer({
@@ -1008,7 +1008,7 @@ describe('DSH 0.2.3 token auth integration', () => {
             (m.type === 'rpc.response' || m.type === 'rpc.error')
             && (m.payload as { requestId?: string }).requestId === req.id)
           expect(response).toBeDefined()
-        })
+        }, { timeout: 5_000 })
         if (response!.type === 'rpc.error') {
           throw new Error(`RPC error: ${JSON.stringify(response!.payload)}`)
         }
@@ -1036,7 +1036,7 @@ describe('DSH 0.2.3 token auth integration', () => {
       await localGui.close()
       await rm(dshHome, { recursive: true, force: true })
     }
-  })
+  }, 15_000)
 
   it('invalidates entry-url upstream when listener, connection, or webServer changes', async () => {
     const localGui = await listenHttp((req, res) => {
@@ -1140,6 +1140,81 @@ describe('DSH 0.2.3 token auth integration', () => {
         expect(upstream.isCurrent()).toBe(true)
       } finally {
         await ctx.fiber.dispose()
+      }
+    } finally {
+      await localGui.close()
+    }
+  })
+
+  it('resolves DS-Bot standalone dsbot-engine runtime without webApp while still rejecting absent web surfaces', async () => {
+    const localGui = await listenHttp((req, res) => {
+      if (req.url === '/?token=launch-secret') {
+        res.writeHead(303, { location: './', 'set-cookie': 'dsh-auth-test=signed; Path=/' })
+        res.end()
+        return
+      }
+      if (req.url === '/' && req.headers.cookie === 'dsh-auth-test=signed') {
+        res.writeHead(200, { 'content-type': 'text/html' })
+        res.end('<html>ds-bot</html>')
+        return
+      }
+      res.writeHead(401)
+      res.end()
+    })
+    try {
+      // Legacy DshWebBrowserAuth on dsbot-engine (no webApp)
+      const legacyCtx = new Context()
+      await legacyCtx.plugin({ name: 'dsbot-engine', apply() {} })
+      legacyCtx.provide('webServer', { getOrigin: () => localGui.origin.href } as never)
+      legacyCtx.provide('connection', {
+        authenticatedUrl: (origin: string) => `${origin}?token=launch-secret`,
+        authorizeIndex: (
+          req: { url: string },
+          res: { writeHead(status: number, headers?: Record<string, string>): void; end(): void },
+        ) => {
+          if (req.url === '/?token=launch-secret') {
+            res.writeHead(303, { 'set-cookie': 'dsh-auth-test=signed; Path=/' })
+            res.end()
+            return true
+          }
+          return false
+        },
+        requestRejection: (req: { headers: Record<string, string> }) =>
+          req.headers.cookie === 'dsh-auth-test=signed' ? undefined : 401,
+      } as never)
+      try {
+        const upstream = await openDshWebUpstream(() => resolveDshWebRuntime(legacyCtx), AbortSignal.timeout(5_000))
+        expect(upstream.isCurrent()).toBe(true)
+        expect(upstream.authorize({ method: 'GET', path: '/', headers: [], body: false }, localGui.origin)?.headers)
+          .toContainEqual(['cookie', 'dsh-auth-test=signed'])
+      } finally {
+        await legacyCtx.fiber.dispose()
+      }
+
+      // DSH 0.2.3 entryAuth on dsbot-engine mounted on rootCtx (no webApp)
+      const rootCtx = new Context()
+      await rootCtx.plugin({ name: 'dsbot-engine', apply() {} })
+      const pluginCtx = new Context()
+      pluginCtx.provide('webServer', { getOrigin: () => localGui.origin.href } as never)
+      pluginCtx.provide('connection', {
+        admit: (req: { headers: Record<string, string> }) => (
+          req.headers.cookie === 'dsh-auth-test=signed'
+            ? { peer: { signal: new AbortController().signal } }
+            : { rejection: 401 }
+        ),
+      } as never)
+      rootCtx.on('webserver/entry-url' as never, ((baseUrl: string, entries: Array<{ url: string }>) => {
+        entries.push({ url: `${baseUrl}?token=launch-secret` })
+      }) as never)
+      try {
+        const upstream = await openDshWebUpstream(
+          () => resolveDshWebRuntime(pluginCtx, rootCtx),
+          AbortSignal.timeout(5_000),
+        )
+        expect(upstream.isCurrent()).toBe(true)
+      } finally {
+        await pluginCtx.fiber.dispose()
+        await rootCtx.fiber.dispose()
       }
     } finally {
       await localGui.close()

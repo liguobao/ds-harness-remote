@@ -2,19 +2,14 @@ import { loadAcpModels } from '../services/acp-models'
 import type { AcpStream, CodexStream, CodexTimelineState } from '@dsh-remote/client-core'
 import { isAcpManagedBackend, workspaceStableKey, type AcpCatalogFilterOptions, type AcpManagedBackend } from '../lib/workspace-key'
 import { strings as zhCN } from '../locales/i18n'
-import { loadAntigravityCatalog, mergeAntigravityCatalog } from '../services/antigravity'
+import { loadAcpBackendCatalog, mergeAcpBackendCatalog } from '../services/acp-backends'
 import * as browseMemory from '../services/browse-memory'
 import { codexModelSelectionFromSession, loadCodexModels } from '../services/codex'
-import { cursorNativeId, loadCursorCatalog, loadCustomAcpCatalog, mergeCursorCatalog, mergeCustomAcpCatalog } from '../services/cursor'
-import { loadOpencodeCatalog, loadOpencodeModels, mergeOpencodeCatalog } from '../services/opencode'
-import { loadClaudeCatalog, loadClaudeModels, mergeClaudeCatalog } from '../services/claude'
-import { loadHermesCatalog, loadHermesModels, mergeHermesCatalog } from '../services/hermes'
-import { loadKimiCatalog, loadKimiModels, mergeKimiCatalog } from '../services/kimi'
-import { loadPiCatalog, loadPiModels, mergePiCatalog } from '../services/pi'
+import { cursorNativeId } from '../services/cursor'
 import { AndroidRemoteRuntime } from '../services/remote-runtime'
 import { saveRecentWorkspaces } from '../services/storage'
-import type { ModelSelection, MuxStreamFrame, RemoteSession, WorkspaceShortcut } from '../types'
-import { acpClientForBackend, acpUnavailableMessage } from './acp-backend-helpers'
+import type { ModelSelection, MuxStreamFrame, RemoteSession, WorkspaceShortcut, WorkspaceView } from '../types'
+import { acpClientForBackend, acpUnavailableMessage, hasAcpBackendFor } from './acp-backend-helpers'
 import type { StoreAccess } from './store-state'
 
 export interface SessionAccess extends StoreAccess {
@@ -200,26 +195,22 @@ export class SessionRuntime {
     }
   }
 
-  private async refreshAcpCatalog(spec: {
-    backend: AcpManagedBackend
-    has: () => boolean
-    require: () => Parameters<typeof loadPiCatalog>[0]
-    load: typeof loadPiCatalog
-    merge: typeof mergePiCatalog
-  }): Promise<void> {
-    if (!spec.has()) return
-    const client = spec.require()
+  async refreshAcpCatalog(backend: AcpManagedBackend): Promise<void> {
+    if (!hasAcpBackendFor(this.connection, backend)) return
+    const client = acpClientForBackend(this.connection, backend)
     const deviceId = this.store.get().selectedDevice?.deviceId
     try {
       const options = this.acpCatalogOptions()
-      const catalog = await spec.load(client, this.store.get().workspaces, undefined, options)
-      if (!spec.has() || spec.require() !== client || this.store.get().selectedDevice?.deviceId !== deviceId) return
+      const catalog = await loadAcpBackendCatalog(backend, client, this.store.get().workspaces, undefined, options)
+      if (!hasAcpBackendFor(this.connection, backend)
+        || acpClientForBackend(this.connection, backend) !== client
+        || this.store.get().selectedDevice?.deviceId !== deviceId) return
       this.store.set(state => {
-        const merged = spec.merge(catalog, state.workspaces, state.sessions, this.acpCatalogOptions())
+        const merged = mergeAcpBackendCatalog(backend, catalog, state.workspaces, state.sessions, this.acpCatalogOptions())
         return {
-          workspaces: [...state.workspaces.filter(item => item.backend !== spec.backend), ...merged.workspaces],
-          sessions: [...state.sessions.filter(item => item.backend !== spec.backend), ...merged.sessions],
-          selectedSession: state.selectedSession?.backend === spec.backend
+          workspaces: [...state.workspaces.filter(item => item.backend !== backend), ...merged.workspaces],
+          sessions: [...state.sessions.filter(item => item.backend !== backend), ...merged.sessions],
+          selectedSession: state.selectedSession?.backend === backend
             ? merged.sessions.find(item => item.sessionId === state.selectedSession?.sessionId) ?? state.selectedSession
             : state.selectedSession,
         }
@@ -227,85 +218,14 @@ export class SessionRuntime {
     } catch { /* Keep the live projection while the backend is still persisting its summary. */ }
   }
 
-  async refreshAntigravityCatalog(): Promise<void> {
-    return this.refreshAcpCatalog({
-      backend: 'antigravity',
-      has: () => this.connection.hasAntigravity(),
-      require: () => this.connection.requireAntigravity(),
-      load: loadAntigravityCatalog,
-      merge: mergeAntigravityCatalog,
-    })
-  }
-
-  async refreshPiCatalog(): Promise<void> {
-    return this.refreshAcpCatalog({
-      backend: 'pi',
-      has: () => this.connection.hasPi(),
-      require: () => this.connection.requirePi(),
-      load: loadPiCatalog,
-      merge: mergePiCatalog,
-    })
-  }
-
-  async refreshOpencodeCatalog(): Promise<void> {
-    return this.refreshAcpCatalog({
-      backend: 'opencode',
-      has: () => this.connection.hasOpencode(),
-      require: () => this.connection.requireOpencode(),
-      load: loadOpencodeCatalog,
-      merge: mergeOpencodeCatalog,
-    })
-  }
-
-  async refreshClaudeCatalog(): Promise<void> {
-    return this.refreshAcpCatalog({
-      backend: 'claude',
-      has: () => this.connection.hasClaude(),
-      require: () => this.connection.requireClaude(),
-      load: loadClaudeCatalog,
-      merge: mergeClaudeCatalog,
-    })
-  }
-
-  async refreshHermesCatalog(): Promise<void> {
-    return this.refreshAcpCatalog({
-      backend: 'hermes',
-      has: () => this.connection.hasHermes(),
-      require: () => this.connection.requireHermes(),
-      load: loadHermesCatalog,
-      merge: mergeHermesCatalog,
-    })
-  }
-
-  async refreshKimiCatalog(): Promise<void> {
-    return this.refreshAcpCatalog({
-      backend: 'kimi',
-      has: () => this.connection.hasKimi(),
-      require: () => this.connection.requireKimi(),
-      load: loadKimiCatalog,
-      merge: mergeKimiCatalog,
-    })
-  }
-
-  async refreshCursorCatalog(): Promise<void> {
-    return this.refreshAcpCatalog({
-      backend: 'cursor',
-      has: () => this.connection.hasCursor(),
-      require: () => this.connection.requireCursor(),
-      load: loadCursorCatalog,
-      merge: mergeCursorCatalog,
-    })
-  }
-
-  async refreshCustomAcpCatalog(backend: AcpManagedBackend): Promise<void> {
-    return this.refreshAcpCatalog({
-      backend,
-      has: () => this.connection.hasAcpBackend(backend),
-      require: () => this.connection.requireAcpBackend(backend),
-      load: (client, remembered, warmPath, options) => loadCustomAcpCatalog(backend, client, remembered, warmPath, options),
-      merge: (catalog, workspaces, sessions, options) => mergeCustomAcpCatalog(backend, catalog, workspaces, sessions, options),
-    })
-  }
+  refreshAntigravityCatalog(): Promise<void> { return this.refreshAcpCatalog('antigravity') }
+  refreshPiCatalog(): Promise<void> { return this.refreshAcpCatalog('pi') }
+  refreshOpencodeCatalog(): Promise<void> { return this.refreshAcpCatalog('opencode') }
+  refreshClaudeCatalog(): Promise<void> { return this.refreshAcpCatalog('claude') }
+  refreshHermesCatalog(): Promise<void> { return this.refreshAcpCatalog('hermes') }
+  refreshKimiCatalog(): Promise<void> { return this.refreshAcpCatalog('kimi') }
+  refreshCursorCatalog(): Promise<void> { return this.refreshAcpCatalog('cursor') }
+  refreshCustomAcpCatalog(backend: AcpManagedBackend): Promise<void> { return this.refreshAcpCatalog(backend) }
 
   clearCodexRecoveryTimer(): void {
     if (this.codexRecoveryTimer !== undefined) clearTimeout(this.codexRecoveryTimer)
@@ -469,15 +389,23 @@ export class SessionRuntime {
     }
   }
 
-  async refreshCustomAcpModels(session: RemoteSession, current: () => boolean): Promise<void> {
+  async refreshAcpModels(session: RemoteSession, current: () => boolean): Promise<void> {
     if (!isAcpManagedBackend(session.backend)) return
     const generation = this.connectionGeneration
     try {
-      const models = await loadAcpModels(this.connection.requireAcpBackend(session.backend), cursorNativeId(session), session.backend)
+      const models = await loadAcpModels(
+        acpClientForBackend(this.connection, session.backend),
+        cursorNativeId(session),
+        session.backend,
+      )
       if (!current() || generation !== this.connectionGeneration) return
       this.store.set(state => state.selectedSession?.sessionId === session.sessionId
         ? { sessionModels: models } : {})
     } catch { /* Optional model discovery must not prevent conversation recovery. */ }
+  }
+
+  refreshCustomAcpModels(session: RemoteSession, current: () => boolean): Promise<void> {
+    return this.refreshAcpModels(session, current)
   }
 
   async rememberRecentWorkspace(session: RemoteSession): Promise<void> {
@@ -507,76 +435,6 @@ export class SessionRuntime {
       return
     }
     this.store.set({ recentWorkspaces: next })
-  }
-
-  async refreshAntigravityModels(session: RemoteSession, current: () => boolean): Promise<void> {
-    const generation = this.connectionGeneration
-    try {
-      const models = await loadAcpModels(this.connection.requireAntigravity(), cursorNativeId(session), 'antigravity')
-      if (!current() || generation !== this.connectionGeneration) return
-      this.store.set(state => state.selectedSession?.sessionId === session.sessionId
-        ? { sessionModels: models } : {})
-    } catch { /* Optional model discovery must not prevent conversation recovery. */ }
-  }
-
-  async refreshCursorModels(session: RemoteSession, current: () => boolean): Promise<void> {
-    const generation = this.connectionGeneration
-    try {
-      const models = await loadAcpModels(this.connection.requireCursor(), cursorNativeId(session), 'cursor')
-      if (!current() || generation !== this.connectionGeneration) return
-      this.store.set(state => state.selectedSession?.sessionId === session.sessionId
-        ? { sessionModels: models } : {})
-    } catch { /* Optional model discovery must not prevent conversation recovery. */ }
-  }
-
-  async refreshPiModels(session: RemoteSession, current: () => boolean): Promise<void> {
-    const generation = this.connectionGeneration
-    try {
-      const models = await loadPiModels(this.connection.requirePi(), cursorNativeId(session))
-      if (!current() || generation !== this.connectionGeneration) return
-      this.store.set(state => state.selectedSession?.sessionId === session.sessionId
-        ? { sessionModels: models } : {})
-    } catch { /* Optional model discovery must not prevent conversation recovery. */ }
-  }
-
-  async refreshOpencodeModels(session: RemoteSession, current: () => boolean): Promise<void> {
-    const generation = this.connectionGeneration
-    try {
-      const models = await loadOpencodeModels(this.connection.requireOpencode(), cursorNativeId(session))
-      if (!current() || generation !== this.connectionGeneration) return
-      this.store.set(state => state.selectedSession?.sessionId === session.sessionId
-        ? { sessionModels: models } : {})
-    } catch { /* Optional model discovery must not prevent conversation recovery. */ }
-  }
-
-  async refreshClaudeModels(session: RemoteSession, current: () => boolean): Promise<void> {
-    const generation = this.connectionGeneration
-    try {
-      const models = await loadClaudeModels(this.connection.requireClaude(), cursorNativeId(session))
-      if (!current() || generation !== this.connectionGeneration) return
-      this.store.set(state => state.selectedSession?.sessionId === session.sessionId
-        ? { sessionModels: models } : {})
-    } catch { /* Optional model discovery must not prevent conversation recovery. */ }
-  }
-
-  async refreshHermesModels(session: RemoteSession, current: () => boolean): Promise<void> {
-    const generation = this.connectionGeneration
-    try {
-      const models = await loadHermesModels(this.connection.requireHermes(), cursorNativeId(session))
-      if (!current() || generation !== this.connectionGeneration) return
-      this.store.set(state => state.selectedSession?.sessionId === session.sessionId
-        ? { sessionModels: models } : {})
-    } catch { /* Optional model discovery must not prevent conversation recovery. */ }
-  }
-
-  async refreshKimiModels(session: RemoteSession, current: () => boolean): Promise<void> {
-    const generation = this.connectionGeneration
-    try {
-      const models = await loadKimiModels(this.connection.requireKimi(), cursorNativeId(session))
-      if (!current() || generation !== this.connectionGeneration) return
-      this.store.set(state => state.selectedSession?.sessionId === session.sessionId
-        ? { sessionModels: models } : {})
-    } catch { /* Optional model discovery must not prevent conversation recovery. */ }
   }
 
   async refreshSessionModels(sessionId: string): Promise<void> {

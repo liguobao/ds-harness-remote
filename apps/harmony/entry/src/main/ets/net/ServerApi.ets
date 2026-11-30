@@ -164,6 +164,12 @@ export function normalizeServerUrl(input: string): string {
   return `${scheme}://${hostPort}${pathPart}`;
 }
 
+export function proGateway(baseUrl: string): string {
+  if (baseUrl === 'https://dsh.r2049.cn') return 'https://pro.r2049.cn';
+  if (baseUrl === 'https://test-dsh.r2049.cn') return 'https://test-pro.r2049.cn';
+  return baseUrl;
+}
+
 export function websocketUrl(baseUrl: string): string {
   const normalized = normalizeServerUrl(baseUrl);
   if (normalized.startsWith('https://')) {
@@ -473,11 +479,30 @@ export class RemoteServerApi {
    * 拉取本连接的短期 ICE 配置（STUN/TURN）。
    * 直连（lan/p2p/turn）的前提就是这个接口能返回 iceServers；返回空数组说明服务端没配 TURN。
    */
-  async iceServersJson(connectionId: string): Promise<string> {
+  async discoverHostGateway(hostId: string): Promise<string> {
+    let text: string;
+    try {
+      text = await this.requestText('/api/v1/routing/hosts/' + encodeURIComponent(hostId), 'GET', undefined, this.requireToken());
+    } catch (error) {
+      if (error instanceof RemoteApiError && error.status === 404 &&
+        ['NOT_FOUND', 'METHOD_NOT_FOUND', 'REQUEST_FAILED', 'INVALID_MESSAGE'].includes(error.code)) return this.baseUrl;
+      throw error as Error;
+    }
+    const route = JSON.parse(text) as Record<string, Object>;
+    const lane = jsonStr(route, 'lane', '');
+    if (lane === 'standard') return this.baseUrl;
+    const peer = proGateway(this.baseUrl);
+    if (lane !== 'pro' || jsonStr(route, 'apiBaseUrl', '') !== peer || jsonStr(route, 'deviceWsUrl', '') !== websocketUrl(peer)) {
+      throw new RemoteApiError('INVALID_MESSAGE', 'Unexpected Host gateway endpoint.', 0);
+    }
+    return peer;
+  }
+
+  async iceServersJson(connectionId: string, gateway: string = this.baseUrl): Promise<string> {
     const token = this.requireToken();
     const text: string = await this.requestText(
       `/api/v1/turn/credentials?connection_id=${encodeURIComponent(connectionId)}`,
-      'GET', undefined, token);
+      'GET', undefined, token, gateway);
     const root: Object = JSON.parse(text) as Object;
     const record: Record<string, Object> | undefined = asRecord(root);
     const servers: Object[] | undefined = record !== undefined ? asArray(record['iceServers']) : undefined;
@@ -507,7 +532,7 @@ export class RemoteServerApi {
   }
 
   private async requestText(path: string, method: string, body: string | undefined,
-    bearer: string | undefined): Promise<string> {
+    bearer: string | undefined, origin: string = this.baseUrl): Promise<string> {
     const client = http.createHttp();
     try {
       const header: Record<string, string> = {
@@ -533,11 +558,11 @@ export class RemoteServerApi {
         connectTimeout: this.timeoutMs,
         readTimeout: this.timeoutMs
       };
-      const resp = await client.request(`${this.baseUrl}${path}`, options);
+      const resp = await client.request(`${origin}${path}`, options);
       const text = typeof resp.result === 'string' ? resp.result : '';
       const status = resp.responseCode;
       if (status < 200 || status >= 300) {
-        throw this.mapError(text, status);
+        throw this.mapError(text, status, path);
       }
       return text;
     } catch (e) {
@@ -550,7 +575,7 @@ export class RemoteServerApi {
     }
   }
 
-  private mapError(text: string, status: number): RemoteApiError {
+  private mapError(text: string, status: number, path: string): RemoteApiError {
     let detail = 'The server rejected the request.';
     let serverCode = '';
     let serverMessage = '';
@@ -580,7 +605,7 @@ export class RemoteServerApi {
       } else if (status === 403) {
         code = 'AUTH_REQUIRED';
       } else if (status === 404) {
-        code = 'DEVICE_NOT_FOUND';
+        code = path.startsWith('/api/v1/routing/') ? 'NOT_FOUND' : 'DEVICE_NOT_FOUND';
       } else if (status === 409) {
         code = 'DEVICE_OWNERSHIP_REQUIRED';
       } else if (status === 429) {

@@ -99,7 +99,7 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         let needsWorkspaceSync = false
         set(state => {
           const existing = state.sessions.find(item => item.sessionId === incoming.sessionId)
-          const isRoot = incoming.parentSessionId === undefined && incoming.origin !== 'subagent'
+          const isRoot = incoming.parentSessionId === undefined && incoming.origin === undefined
           const assigned = state.workspaces.some(w => (w.backend ?? 'harness') === 'harness' && w.sessionIds.includes(incoming.sessionId))
           if (existing === undefined && isRoot && !assigned) needsWorkspaceSync = true
           const merged = existing === undefined
@@ -403,15 +403,8 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
           }
           : {}),
       }))
-      if (kind === 'prompt_completed') {
-        if (session.backend === 'antigravity') void runtime.refreshAntigravityCatalog()
-        else if (session.backend === 'pi') void runtime.refreshPiCatalog()
-        else if (session.backend === 'opencode') void runtime.refreshOpencodeCatalog()
-        else if (session.backend === 'claude') void runtime.refreshClaudeCatalog()
-        else if (session.backend === 'hermes') void runtime.refreshHermesCatalog()
-        else if (session.backend === 'kimi') void runtime.refreshKimiCatalog()
-        else if (session.backend === 'cursor') void runtime.refreshCursorCatalog()
-        else if (session.backend) void runtime.refreshCustomAcpCatalog(session.backend)
+      if (kind === 'prompt_completed' && isAcpManagedBackend(session.backend)) {
+        void runtime.refreshAcpCatalog(session.backend)
       }
     },
   }

@@ -3,13 +3,13 @@ import { join } from 'node:path';
 import { rm } from 'node:fs/promises';
 import { z } from 'zod';
 import { normalizeServerUrl } from './config.js';
-import { atomicWritePrivate, readPrivateJson } from './server-credentials.js';
+import { AuthorizationChangedError, ServerCredentialStore, atomicWritePrivate, readPrivateJson } from './server-credentials.js';
 import { ServerApiError, type FetchImplementation } from './server-api.js';
 import type { HostIdentity } from './identity-store.js';
-import { pairingCreatedSchema, pairingStatusSchema, savedPairingSchema, type PairingCredentials, type HostPairingView } from './pairing-contract.js';
+import { pairingCreatedSchema, pairingStatusSchema, savedPairingSchema, type PairingCredentials, type PairingAuthorization, type HostPairingView } from './pairing-contract.js';
 import { uuidV7 } from './ids.js';
 const root = '/api/v1/device-pairing/sessions';
-type Saved = z.infer<typeof savedPairingSchema>;
+type Saved = z.infer<typeof savedPairingSchema> & { generation?: string };
 const active = new Set(['created', 'claimed', 'approved']);
 function rawKey(text: string): Buffer {
     const bytes = Buffer.from(text, 'base64url');
@@ -34,11 +34,13 @@ export const fullFingerprint = (key: string): string => createHash('sha256').upd
 /** Host-only local workflow. No phone code retrieval, model tools or tunnel RPC. */
 export class HostPairing {
     private readonly path: string;
+    private readonly store: ServerCredentialStore;
     private readonly serverUrl: string;
     private readonly lifetime = new AbortController();
     private queue: Promise<unknown> = Promise.resolve();
-    constructor(serverUrl: string, directory: string, private readonly identity: HostIdentity, private readonly descriptor: Record<string, unknown>, private readonly adopt: (value: PairingCredentials) => Promise<void>, private readonly fetcher: FetchImplementation = fetch, httpServerAllowlist: readonly string[] = []) {
+    constructor(serverUrl: string, directory: string, private readonly identity: HostIdentity, private readonly descriptor: Record<string, unknown>, private readonly adopt: (value: PairingCredentials, authorization: PairingAuthorization) => Promise<void>, private readonly fetcher: FetchImplementation = fetch, httpServerAllowlist: readonly string[] = []) {
         this.serverUrl = normalizeServerUrl(serverUrl, httpServerAllowlist);
+        this.store = new ServerCredentialStore(directory);
         this.path = join(directory, 'host-pairing.json');
     }
     close(): void { this.lifetime.abort(); }
@@ -47,19 +49,22 @@ export class HostPairing {
     start(): Promise<HostPairingView> {
         return this.serial(async () => {
             const old = await this.load();
+            let previousId = old?.session.sessionId;
             if (old) {
                 const status = await this.poll(old);
+                if (status.localSaved) previousId = undefined;
                 if (active.has(status.state))
                     await this.send(old, 'host/cancel', '{}');
             }
+            const generation = await this.store.authorizationGeneration();
             const discovery = await this.request('/api/v1/auth/oauth/providers', undefined, undefined, 'GET') as { capabilities?: { devicePairingQr?: unknown } };
             const compactQr = discovery.capabilities?.devicePairingQr === 'fragment-ticket-v1';
             const session = pairingCreatedSchema.parse(await this.request(root, JSON.stringify({ v: 1, device: this.descriptor })));
             this.assertHost(session.host);
             if (session.expiresAt <= Date.now() || session.expiresAt > Date.now() + 240000)
                 throw new ServerApiError('INVALID_MESSAGE', 'Invalid pairing expiry.', false);
-            const saved: Saved = { serverUrl: this.serverUrl, deviceId: this.identity.deviceId, session, state: 'created', localSaved: false, ...(compactQr ? { qrFormat: 'fragment-ticket-v1' as const } : {}) };
-            await this.save(saved);
+            const saved: Saved = { serverUrl: this.serverUrl, deviceId: this.identity.deviceId, session, generation, state: 'created', localSaved: false, ...(compactQr ? { qrFormat: 'fragment-ticket-v1' as const } : {}) };
+            await this.save(saved, previousId);
             return this.view(saved);
         });
     }
@@ -78,13 +83,15 @@ export class HostPairing {
                     throw new ServerApiError('INVALID_MESSAGE', 'Confirm on the phone and enter 8 digits.', false);
                 raw = JSON.stringify({ submissionId: uuidV7(), verificationCode: code });
                 saved.submission = this.crypt(raw, id, true);
-                await this.save(saved);
+                await this.save(saved, saved.session.sessionId);
             }
             return this.accept(saved, await this.send(saved, 'host/confirm', raw));
         });
     }
     cancel(id: string): Promise<HostPairingView> { return this.serial(async () => { const s = await this.requireSession(id); return this.accept(s, await this.send(s, 'host/cancel', '{}')); }); }
-    private async load(): Promise<Saved | undefined> {
+    private load(): Promise<Saved | undefined> { return this.store.withRefreshLock(() => this.loadWhileLocked()); }
+    private async loadWhileLocked(): Promise<Saved | undefined> {
+        const generation = await this.store.authorizationGeneration();
         const value = await readPrivateJson(this.path);
         if (value === undefined)
             return undefined;
@@ -95,7 +102,7 @@ export class HostPairing {
             await rm(this.path, { force: true });
             return undefined;
         }
-        return s;
+        return { ...s, generation };
     }
     private async requireSession(id: string): Promise<Saved> {
         const s = await this.load();
@@ -103,7 +110,15 @@ export class HostPairing {
             throw new ServerApiError('PAIRING_CLOSED', 'This pairing was replaced or expired.', false);
         return s;
     }
-    private save(s: Saved): Promise<void> { return atomicWritePrivate(this.path, JSON.stringify(s)); }
+    private save(s: Saved, expectedSession?: string): Promise<void> {
+        const { generation, ...record } = s;
+        return this.store.withRefreshLock(async () => {
+            await this.store.requireGeneration(generation);
+            await this.store.requireIdentity(this.identity.deviceId);
+            if (await this.store.pendingPairingId() !== expectedSession) throw new AuthorizationChangedError();
+            await atomicWritePrivate(this.path, JSON.stringify(record));
+        });
+    }
     private async poll(s: Saved): Promise<HostPairingView> {
         if (!active.has(s.state) && (s.state !== 'completed' || s.localSaved))
             return this.view(s);
@@ -115,7 +130,7 @@ export class HostPairing {
                 throw e;
             s.state = 'expired';
             delete s.submission;
-            await this.save(s);
+            await this.save(s, s.session.sessionId);
             return this.view(s);
         }
     }
@@ -146,7 +161,7 @@ export class HostPairing {
             if (r.credentials.pairingRestricted && !r.credentials.inboundOnly)
                 throw new ServerApiError('DEVICE_SCOPE_REQUIRED', 'Paired Host must remain inbound only.', false);
             if (!s.localSaved) {
-                await this.adopt(r.credentials);
+                await this.adopt(r.credentials, { generation: s.generation, sessionId: s.session.sessionId });
                 s.localSaved = true;
             }
         }
@@ -154,10 +169,12 @@ export class HostPairing {
         if (!active.has(s.state))
             delete s.submission;
         if (s.state === 'completed' && s.localSaved) {
-            await rm(this.path, { force: true });
+            await this.store.withRefreshLock(async () => {
+                if (await this.store.pendingPairingId() === s.session.sessionId) await rm(this.path, { force: true });
+            });
             return this.view(s, r.failureReason);
         }
-        await this.save(s);
+        await this.save(s, s.session.sessionId);
         return this.view(s, r.failureReason);
     }
     private view(s: Saved, reason?: string | null): HostPairingView {

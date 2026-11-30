@@ -1,0 +1,93 @@
+name: Haru Android E2E
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    if: >-
+      github.repository == 'liguobao/ds-harness-remote' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    permissions:
+      actions: read
+    outputs:
+      sha: ${{ steps.target.outputs.sha }}
+    steps:
+      - id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN_ID: ${{ github.event.workflow_run.id }}
+          CI_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          count=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID/artifacts" \
+            -f "name=haru-required-$CI_SHA" --jq '.total_count')
+          if [[ "$count" -gt 0 ]]; then
+            echo "sha=$CI_SHA" >> "$GITHUB_OUTPUT"
+          fi
+
+  android:
+    needs: select
+    if: needs.select.outputs.sha != ''
+    env:
+      HARU_TARGET_SHA: ${{ needs.select.outputs.sha }}
+    runs-on: [self-hosted, linux, x64, harmonyos]
+    timeout-minutes: 90
+    steps:
+      - name: Initialize failure report
+        shell: bash
+        run: |
+          dir=$(mktemp -d "$RUNNER_TEMP/haru-report.XXXXXXXX")
+          echo "HARU_REPORT=$dir/haru-e2e.md" >> "$GITHUB_ENV"
+          echo "Haru E2E stopped during repository checkout." > "$dir/haru-e2e.md"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.select.outputs.sha }}
+          persist-credentials: false
+
+      - name: Run dsh-e2e on haru
+        shell: bash
+        run: |
+          set -eo pipefail
+          preflight() { printf 'Haru E2E preflight: %s\n' "$1" > "$HARU_REPORT"; }
+          preflight "Checking checkout against the selected commit"
+          [[ "$(git rev-parse HEAD)" == "$HARU_TARGET_SHA" ]]
+          preflight "Checking runner identity"
+          [[ "$RUNNER_NAME" == haru-harmony ]]
+          preflight "Locating Codex on the runner"
+          if ! command -v codex >/dev/null; then
+            source "$HOME/.nvm/nvm.sh"
+            nvm use default >/dev/null
+          fi
+          command -v codex >/dev/null
+          preflight "Checking installed dsh-e2e skill"
+          test -r "${CODEX_HOME:-$HOME/.codex}/skills/dsh-e2e/SKILL.md"
+          preflight "Starting report monitor"
+          python3 .github/scripts/haru_e2e.py
+
+      - name: Summarize acceptance
+        if: always() && env.HARU_REPORT != ''
+        run: cat "$HARU_REPORT" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload sanitized failure report
+        if: (failure() || cancelled()) && env.HARU_REPORT != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: haru-e2e-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.HARU_REPORT }}
+          if-no-files-found: error

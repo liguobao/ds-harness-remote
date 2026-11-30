@@ -12,7 +12,7 @@ import { createConnectionActions } from './connection-actions'
 import { createPreferenceActions } from './preference-actions'
 import { createPromptActions } from './prompt-actions'
 import { createScheduleActions } from './schedule-actions'
-import { acpClientForBackend, createSessionActions, hasAcpBackendFor } from './session-actions'
+import { ACP_PAGE_SIZE, acpClientForBackend, createSessionActions, hasAcpBackendFor } from './session-actions'
 import { createSessionEventActions } from './session-event-actions'
 import { SessionRuntime } from './session-runtime'
 import type { AppState } from './store-state'
@@ -86,7 +86,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   agentPresetOptions: undefined,
   agentPresetLoading: false,
   agentPresetSelecting: false,
+  agentTeamToggling: false,
   historyHasMore: false,
+  historyTurnIncomplete: false,
   historyLoadingOlder: false,
   previewImageUri: undefined,
   setPreviewImageUri(uri?: string) {
@@ -126,37 +128,62 @@ export const chatImageConnectionGeneration = () => runtime.connectionGeneration
 export function sessionChatImageLoader(session: RemoteSession) {
   const generation = runtime.connectionGeneration
   const proxy = runtime.connection.requireProxy()
-  let acpAttachmentsPromise: Promise<Map<string, ChatImage>> | undefined
-  const loadAcpAttachments = (backend: string): Promise<Map<string, ChatImage>> => {
-    if (acpAttachmentsPromise !== undefined) return acpAttachmentsPromise
+  const acpAttachments = new Map<string, ChatImage>()
+  let acpHistoryExhausted = false
+  let acpNextBeforeSeq: number | undefined
+  let acpPageFlight: Promise<void> | undefined
+  const fetchNextAcpAttachmentPage = (backend: string): Promise<void> => {
+    if (acpPageFlight !== undefined) return acpPageFlight
     const acpClient = acpClientForBackend(runtime.connection, backend)
     const nativeId = cursorNativeId(session)
+    const cursorBefore = acpNextBeforeSeq
     const pending = (async () => {
       let events: unknown[] = []
       if (typeof acpClient.loadSessionDetails === 'function') {
-        events = (await readAcpHistory(acpClient, nativeId, backend)).events
+        const paginated = acpClient.supportsHistoryPagination?.() === true
+        const details = paginated
+          ? await readAcpHistory(acpClient, nativeId, backend, undefined, {
+            maxMessages: ACP_PAGE_SIZE,
+            ...(cursorBefore === undefined ? {} : { beforeSeq: cursorBefore }),
+          })
+          : await readAcpHistory(acpClient, nativeId, backend)
+        events = details.events
+        if (paginated && details.hasMore === true && typeof details.oldestSeq === 'number'
+          && (cursorBefore === undefined || details.oldestSeq < cursorBefore)) {
+          acpNextBeforeSeq = details.oldestSeq
+        } else {
+          acpHistoryExhausted = true
+        }
       } else {
         const result = await acpClient.transferCall('dsh/sessionHistory', { sessionId: nativeId, backend })
         if (typeof result === 'object' && result !== null && Array.isArray((result as { events?: unknown }).events)) {
           events = (result as { events: unknown[] }).events
         }
+        acpHistoryExhausted = true
       }
-      const map = new Map<string, ChatImage>()
       for (const item of foldAcpHistory(events, session.sessionId)) {
         if (item.kind !== 'message' && item.kind !== 'tool') continue
         for (const candidate of item.images ?? []) {
           if (candidate.attachmentId !== undefined && candidate.uri?.startsWith('data:')) {
-            map.set(candidate.attachmentId, candidate)
+            acpAttachments.set(candidate.attachmentId, candidate)
           }
         }
       }
-      return map
-    })().catch(error => {
-      if (acpAttachmentsPromise === pending) acpAttachmentsPromise = undefined
-      throw error
+    })().finally(() => {
+      if (acpPageFlight === pending) acpPageFlight = undefined
     })
-    acpAttachmentsPromise = pending
+    acpPageFlight = pending
     return pending
+  }
+  const loadAcpAttachment = async (backend: string, attachmentId: string): Promise<ChatImage | undefined> => {
+    const cached = acpAttachments.get(attachmentId)
+    if (cached !== undefined) return cached
+    for (let page = 0; page < 100 && !acpHistoryExhausted; page += 1) {
+      await fetchNextAcpAttachmentPage(backend)
+      const hit = acpAttachments.get(attachmentId)
+      if (hit !== undefined) return hit
+    }
+    return acpAttachments.get(attachmentId)
   }
   return createChatImageLoader({
     sessionId: session.sessionId,
@@ -177,8 +204,7 @@ export function sessionChatImageLoader(session: RemoteSession) {
         if (image.attachmentId === undefined || !hasAcpBackendFor(runtime.connection, session.backend)) {
           throw new Error('Image attachment unavailable')
         }
-        const attachments = await loadAcpAttachments(session.backend)
-        const candidate = attachments.get(image.attachmentId)
+        const candidate = await loadAcpAttachment(session.backend, image.attachmentId)
         if (candidate?.uri === undefined) throw new Error('Image attachment unavailable')
         const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,(.+)$/u.exec(candidate.uri)
         if (!match) throw new Error('Image attachment unavailable')

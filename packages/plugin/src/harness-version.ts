@@ -1,8 +1,26 @@
 import { readFile, realpath as realpathEntrypoint } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const HARNESS_PACKAGE_NAME = '@deepseek-ai/dsh'
+
+/**
+ * Runtime packages that carry the Harness version, in lookup order.
+ *
+ * Distributions assembled from the official bundle plus `cordis.patch.yml` pin
+ * every `@deepseek-ai/dsh-*` package to one version but need not ship the
+ * `@deepseek-ai/dsh` meta package. `dsh-app-boot` is the package DSH's own
+ * `getDshRuntimeVersion()` reads, so its manifest repeats the runtime version
+ * in in-process / bundle installs where the meta package is absent.
+ */
+const HARNESS_RUNTIME_MANIFESTS: ReadonlyArray<{ name: string; rank: number }> = [
+  { name: HARNESS_PACKAGE_NAME, rank: 0 },
+  { name: '@deepseek-ai/dsh-app-boot', rank: 1 },
+]
+
+/** Explicit override for installs no filesystem anchor can describe. */
+const HARNESS_VERSION_OVERRIDE_ENV = 'DSH_REMOTE_HARNESS_VERSION'
 
 /**
  * Injectable process facts. Production callers use the real `process`, while
@@ -28,36 +46,45 @@ export function normalizeHarnessVersion(value: unknown): string | undefined {
   return version
 }
 
+interface ParsedHarnessVersion {
+  major: number
+  minor: number
+  patch: number
+}
+
+const HARNESS_VERSION_PATTERN = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u
+
+/** Split a Harness version string; unknown shapes mean "no version to reason about". */
+function parseHarnessVersion(version: string | undefined): ParsedHarnessVersion | undefined {
+  if (version === undefined) return undefined
+  const match = HARNESS_VERSION_PATTERN.exec(version.trim())
+  if (match === null) return undefined
+  return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) }
+}
+
 /**
  * Select the Typert Session wire generation used by supported DSH builds.
  * Unknown builds stay on the established v0.1.2 profile; package peer ranges
  * prevent them from being presented as supported installations.
  */
 export function harnessSessionGeneration(version: string | undefined): HarnessSessionGeneration {
-  if (version === undefined) return 'legacy'
-  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version.trim())
-  if (match === null) return 'legacy'
-  const major = Number(match[1])
-  const minor = Number(match[2])
-  const patch = Number(match[3])
+  const parsed = parseHarnessVersion(version)
+  if (parsed === undefined) return 'legacy'
   // 0.2.0 retains the existing Remote carrier; its on-disk format is unrelated.
-  return major === 0 && ((minor === 1 && patch >= 5) || minor === 2) ? 'v3' : 'legacy'
+  return parsed.major === 0 && ((parsed.minor === 1 && parsed.patch >= 5) || parsed.minor === 2) ? 'v3' : 'legacy'
 }
 /** True on DSH 0.2.x+ hosts whose Session Controller emits `api-session/*` events. */
 export function isLiveSessionEventsHarnessVersion(version: string | undefined): boolean {
-  if (version === undefined) return false
-  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version.trim())
-  if (match === null) return false
-  const major = Number(match[1])
-  const minor = Number(match[2])
-  return major > 0 || (major === 0 && minor >= 2)
+  const parsed = parseHarnessVersion(version)
+  if (parsed === undefined) return false
+  return parsed.major > 0 || (parsed.major === 0 && parsed.minor >= 2)
 }
 
-/** Read a candidate manifest, ignoring every package that is not the Harness CLI. */
-async function readHarnessManifestVersion(manifestPath: string): Promise<string | undefined> {
+/** Read a candidate manifest, ignoring every package other than the expected runtime package. */
+async function readHarnessManifestVersion(manifestPath: string, packageName: string): Promise<string | undefined> {
   try {
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, unknown>
-    if (manifest.name !== HARNESS_PACKAGE_NAME) return undefined
+    if (manifest.name !== packageName) return undefined
     return normalizeHarnessVersion(manifest.version)
   } catch {
     // Missing or malformed manifests simply mean this candidate does not hold the Harness package.
@@ -87,6 +114,18 @@ function globalNpmRoots(context: HarnessVersionLookupContext, execPath: string, 
   return roots
 }
 
+/** Directory that owns a `createRequire` scope given as a file URL or an absolute path. */
+function moduleScopeDirectory(scope: string): string | undefined {
+  if (scope.startsWith('file:')) {
+    try {
+      return dirname(fileURLToPath(scope))
+    } catch {
+      return undefined
+    }
+  }
+  return isAbsolute(scope) ? dirname(scope) : undefined
+}
+
 /**
  * Read the installed Harness CLI version from its package manifest.
  *
@@ -105,42 +144,77 @@ function globalNpmRoots(context: HarnessVersionLookupContext, execPath: string, 
  * runs in-process inside the host application, so every filesystem anchor
  * above belongs to the host. `DSHM_CORE_DIR` (exported by the launcher) and
  * this module's own resolution scope are consulted as additional candidates.
+ *
+ * Bundle/patch distributions that omit the `@deepseek-ai/dsh` meta package fall
+ * back to the `dsh-app-boot` manifest, which repeats the pinned runtime version.
+ * Anchors are consulted in discovery order (the running Host first, then
+ * fallbacks), and inside one anchor the meta package still outranks the sibling
+ * fallback. `DSH_REMOTE_HARNESS_VERSION` overrides the whole chain for installs
+ * that no anchor describes.
  */
 export async function readHarnessDistributionVersion(
   entrypoint: string | undefined = process.argv[1],
   context: HarnessVersionLookupContext = {},
 ): Promise<string | undefined> {
+  const env = context.env ?? process.env
   const cwd = context.cwd ?? process.cwd()
   const execPath = context.execPath ?? (typeof process.execPath === 'string' ? process.execPath : '')
   const globalRoots = context.globalRoots ?? globalNpmRoots(context, execPath, cwd)
 
-  const manifests: string[] = []
+  const override = normalizeHarnessVersion(env[HARNESS_VERSION_OVERRIDE_ENV])
+  if (override !== undefined && parseHarnessVersion(override) !== undefined) return override
+
+  const candidates: Array<{ path: string; name: string; rank: number; anchor: number }> = []
   const seen = new Set<string>()
-  const addManifest = (value: string | undefined) => {
-    if (typeof value !== 'string' || value.length === 0 || seen.has(value)) return
-    seen.add(value)
-    manifests.push(value)
+  // Anchors are the install locations probed below, in discovery order: the
+  // running Host's entrypoint first, then every fallback. A candidate from a
+  // later anchor must never outrank the Host it belongs to, which is why the
+  // anchor index outranks the package rank when the list is sorted.
+  let anchorIndex = 0
+  const beginAnchor = () => {
+    anchorIndex += 1
+  }
+  const addManifest = (value: string | undefined, name: string, rank: number) => {
+    if (typeof value !== 'string' || value.length === 0) return
+    const key = `${name}\u0000${value}`
+    if (seen.has(key)) return
+    seen.add(key)
+    candidates.push({ path: value, name, rank, anchor: anchorIndex })
+  }
+  /** Every runtime package that may sit directly under `directory/node_modules`. */
+  const addModuleManifests = (directory: string) => {
+    for (const runtime of HARNESS_RUNTIME_MANIFESTS) {
+      addManifest(join(directory, 'node_modules', runtime.name, 'package.json'), runtime.name, runtime.rank)
+    }
   }
   const addAncestors = (start: string) => {
     let directory = start
     for (let depth = 0; depth < 8; depth += 1) {
-      addManifest(join(directory, 'package.json'))
+      // `directory` may itself be a package root (a CLI entrypoint's ancestor),
+      // and it may also be an installation root holding `node_modules`.
+      for (const runtime of HARNESS_RUNTIME_MANIFESTS) {
+        addManifest(join(directory, 'package.json'), runtime.name, runtime.rank)
+      }
+      addModuleManifests(directory)
       const parent = dirname(directory)
       if (parent === directory) break
       directory = parent
     }
   }
   const addResolved = (base: string) => {
-    try {
-      addManifest(createRequire(base).resolve(`${HARNESS_PACKAGE_NAME}/package.json`))
-    } catch {
-      // This base cannot reach the Harness CLI package (or the package does not
-      // export ./package.json); every other candidate still applies.
+    for (const runtime of HARNESS_RUNTIME_MANIFESTS) {
+      try {
+        addManifest(createRequire(base).resolve(`${runtime.name}/package.json`), runtime.name, runtime.rank)
+      } catch {
+        // This base cannot reach that runtime package (or the package does not
+        // export ./package.json); every other candidate still applies.
+      }
     }
   }
 
   // Primary: an absolute CLI entrypoint. Resolve bin symlinks before walking
   // ancestors so a globally installed `.../bin/dsh` reaches the package root.
+  beginAnchor()
   if (typeof entrypoint === 'string' && entrypoint.length > 0 && isAbsolute(entrypoint)) {
     let resolvedEntrypoint = entrypoint
     try {
@@ -160,38 +234,54 @@ export async function readHarnessDistributionVersion(
   // exports DSHM_CORE_DIR (trusted environment variable), the directory whose
   // node_modules holds the CLI.
   // Priority chain: CLI entrypoint -> DSHM_CORE_DIR -> moduleScope -> execPath/globalRoots/cwd.
-  const rawCoreDir = (context.env ?? process.env).DSHM_CORE_DIR?.trim() ?? ''
+  beginAnchor()
+  const rawCoreDir = env.DSHM_CORE_DIR?.trim() ?? ''
   if (rawCoreDir.length > 0) {
     const dshmCoreDir = isAbsolute(rawCoreDir) ? rawCoreDir : resolve(cwd, rawCoreDir)
-    addManifest(join(dshmCoreDir, 'node_modules', HARNESS_PACKAGE_NAME, 'package.json'))
-    addManifest(join(dshmCoreDir, 'package.json'))
+    addModuleManifests(dshmCoreDir)
+    for (const runtime of HARNESS_RUNTIME_MANIFESTS) {
+      addManifest(join(dshmCoreDir, 'package.json'), runtime.name, runtime.rank)
+    }
   }
 
   // In-process hosts expose no filesystem anchor at all, but the module scope
   // that loaded this plugin can still resolve the Harness package when it is a
-  // sibling dependency of the same installation.
+  // sibling dependency of the same installation. The plugin itself usually sits
+  // in that installation's `node_modules`, so its own directory chain is walked
+  // too: runtime packages such as `dsh-app-boot` do not export `./package.json`
+  // and therefore never resolve, while their manifest stays readable on disk.
   const moduleScope = context.moduleScope === undefined ? import.meta.url : context.moduleScope
+  beginAnchor()
   if (typeof moduleScope === 'string' && moduleScope.length > 0) {
-    try {
-      addManifest(createRequire(moduleScope).resolve(`${HARNESS_PACKAGE_NAME}/package.json`))
-    } catch {
-      // The install does not expose the Harness manifest to this module scope.
-    }
+    addResolved(moduleScope)
+    const scopeDirectory = moduleScopeDirectory(moduleScope)
+    if (scopeDirectory !== undefined) addAncestors(scopeDirectory)
   }
 
   // Fallbacks for Electron/desktop Hosts without an absolute argv[1].
   // Running executable and global roots take priority over cwd.
+  beginAnchor()
   if (isAbsolute(execPath)) {
     addAncestors(dirname(execPath))
     addResolved(execPath)
   }
-  for (const root of globalRoots) addManifest(join(root, 'node_modules', HARNESS_PACKAGE_NAME, 'package.json'))
-  addManifest(join(cwd, 'node_modules', HARNESS_PACKAGE_NAME, 'package.json'))
+  for (const root of globalRoots) {
+    beginAnchor()
+    addModuleManifests(root)
+  }
+  beginAnchor()
+  addModuleManifests(cwd)
   addResolved(join(cwd, 'package.json'))
   addResolved(cwd)
 
-  for (const manifest of manifests) {
-    const version = await readHarnessManifestVersion(manifest)
+  // Anchors keep their discovery order so a stale install elsewhere can never
+  // describe the running Host; inside one anchor the meta package outranks the
+  // sibling fallback, so a stale `dsh-app-boot` next to a real meta package must
+  // not win. Sorting is stable, so same-anchor, same-rank candidates keep their
+  // probing order.
+  candidates.sort((left, right) => left.anchor - right.anchor || left.rank - right.rank)
+  for (const candidate of candidates) {
+    const version = await readHarnessManifestVersion(candidate.path, candidate.name)
     if (version !== undefined) return version
   }
   return undefined

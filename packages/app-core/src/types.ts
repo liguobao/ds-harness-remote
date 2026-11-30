@@ -1,4 +1,5 @@
 import type { AttentionDigest, TransportStats } from '@dsh-remote/protocol'
+import type { HarnessRemoteSession } from '@dsh-remote/client-core'
 import type { AdaptiveConnectionDetails } from '@dsh-remote/webrtc'
 import { strings as zhCN } from './locales/i18n'
 
@@ -20,7 +21,7 @@ export type ConnectionStage =
 
 export type ConnectionProbeTransport = 'lan' | 'p2p' | 'turn' | 'relay'
 
-export type LoginMethod = 'oauth' | 'github-oauth' | 'google-oauth' | 'password'
+export type LoginMethod = 'oauth' | 'github-oauth' | 'google-oauth' | 'qq-oauth' | 'password'
 
 export type RedirectLoginMethod = Exclude<LoginMethod, 'password'>
 
@@ -200,7 +201,8 @@ export interface TeamTaskSnapshot {
 
 /** Team state published through the `agentTeam` session projection. */
 export interface AgentTeamState {
-  id: string
+  id?: string
+  enabled?: boolean
   members: TeamMemberSnapshot[]
   tasks: TeamTaskSnapshot[]
   failure?: string
@@ -215,7 +217,7 @@ export interface RemoteSession {
   blank: boolean
   title?: string
   parentSessionId?: string
-  origin?: 'subagent'
+  origin?: HarnessRemoteSession['origin']
   cwd?: string
   agentPreset?: string
   availableCommands?: Array<{ name: string; description?: string; input?: { hint?: string } }>
