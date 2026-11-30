@@ -24,6 +24,6 @@ export function BotChoice({ label, description, checked, multiple = false, disab
   const Mark = checked ? Check : multiple ? Square : Circle
   return <Pressable accessibilityRole={multiple ? 'checkbox' : 'radio'} accessibilityState={{ checked, disabled }} disabled={disabled} onPress={onPress}
     style={({ pressed }) => [styles.choice, checked && styles.selected, pressed && styles.choicePressed, disabled && styles.footerDisabled]}>
-    <Mark size={18} color={checked ? colors.primary : colors.subtle} /><View style={styles.grow}><Text style={styles.body}>{label}</Text>{!!description && <Text style={styles.muted}>{description}</Text>}</View>
+    <Mark size={18} color={checked ? colors.primary : colors.subtle} /><View style={styles.choiceBody}><Text style={styles.body}>{label}</Text>{!!description && <Text style={styles.muted}>{description}</Text>}</View>
   </Pressable>
 }

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ControlResult } from '../src/control-result.js'
@@ -8,7 +8,7 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { resolveConfig, type Config } from '../src/config.js'
 import { CONTROL_RPC_PREFIX } from '../src/control-route.js'
 import { PluginControlRuntime, type PluginSettingsBinding } from '../src/control-runtime.js'
-import { IdentityInvalidError, IdentityStore, serverStorageDirectory } from '../src/identity-store.js'
+import { IdentityInvalidError, IdentityStore, prepareDefaultIdentityDirectory, serverStorageDirectory } from '../src/identity-store.js'
 import { HostLogStore } from '../src/host-log-store.js'
 import { SafeLogger } from '../src/logging.js'
 import { ClientServerApi } from '../src/server-api.js'
@@ -1324,6 +1324,104 @@ describe('PluginControlRuntime local log endpoints', () => {
     } finally {
       await client.close()
       await host.close()
+    }
+  })
+
+  it('recovers live via settings.legacyStorage.skip when $DSH_HOME/remote belongs to another plugin and serializes concurrent calls', async () => {
+    const home = await temporaryDirectory()
+    const originalDshHome = process.env.DSH_HOME
+    process.env.DSH_HOME = home
+    try {
+      const foreignRemote = join(home, 'remote')
+      await mkdir(join(foreignRemote, 'bin'), { recursive: true })
+      await writeFile(join(foreignRemote, 'access.json'), '{"owner":"third-party"}')
+      await writeFile(join(foreignRemote, 'machines.json'), '{"machines":[]}')
+
+      let initialError: unknown
+      try {
+        await prepareDefaultIdentityDirectory({ env: { DSH_HOME: home } })
+      } catch (error) {
+        initialError = error
+      }
+      expect(initialError).toBeDefined()
+
+      const settings = settingsBinding({ serverUrl: 'https://dsh.r2049.cn', role: 'host' })
+      const hostStatus = { deviceId: 'host-id', configured: true, online: true, reconnecting: false, authorized: false, accountRequired: true, connectedClients: [] }
+      let releaseSwitch: (() => void) | undefined
+      let markEnteredSwitch: (() => void) | undefined
+      const enteredSwitch = new Promise<void>(resolve => { markEnteredSwitch = resolve })
+      const switchServer = vi.fn(async () => {
+        markEnteredSwitch?.()
+        await new Promise<void>(resolve => { releaseSwitch = resolve })
+        await prepareDefaultIdentityDirectory({ env: { DSH_HOME: home } })
+        return {
+          host: {
+            hostStatus: () => hostStatus,
+            reconnectHost: vi.fn(),
+            clearHostAuthorization: vi.fn(),
+            authorizeHostAsOwned: vi.fn(),
+            authorizeHostWithAccount: vi.fn(),
+            authorizeHostWithCode: vi.fn(),
+          } satisfies HostAuthorizationControl,
+          client: undefined,
+        }
+      })
+
+      const runtime = new PluginControlRuntime(
+        resolveConfig(settings.get()),
+        join(home, 'ds-harness-remote'),
+        settings,
+        undefined,
+        undefined,
+        switchServer,
+        undefined,
+        true,
+      )
+      runtime.setStartupFailure(initialError, { storageAvailable: false })
+      const handler = register(runtime)
+
+      const firstSkip = handler('settings.legacyStorage.skip', {}, signal())
+      await enteredSwitch
+      const busySkip = await handler('settings.legacyStorage.skip', {}, signal())
+      expect(busySkip).toMatchObject({ ok: false, error: { details: { remoteCode: 'SERVER_SWITCH_BUSY' } } })
+      releaseSwitch?.()
+
+      const recovered = await firstSkip
+      expect(recovered).toMatchObject({ ok: true })
+      expect((recovered as { ok: true; value: { startupError?: unknown } }).value.startupError).toBeUndefined()
+      const status = await handler('status', {}, signal())
+      expect(status).toMatchObject({
+        ok: true,
+        value: {
+          host: { deviceId: 'host-id' },
+        },
+      })
+      expect((status as { ok: true; value: { startupError?: unknown } }).value.startupError).toBeUndefined()
+      expect(await readFile(join(foreignRemote, 'access.json'), 'utf8')).toBe('{"owner":"third-party"}')
+
+      const ownedHome = await temporaryDirectory()
+      process.env.DSH_HOME = ownedHome
+      await new IdentityStore({ directory: join(ownedHome, 'remote') }).loadOrCreate('Owned Host')
+      const ownedRuntime = new PluginControlRuntime(
+        resolveConfig({ serverUrl: 'https://dsh.r2049.cn', role: 'host' }),
+        join(ownedHome, 'ds-harness-remote'),
+        settingsBinding({ serverUrl: 'https://dsh.r2049.cn', role: 'host' }),
+        undefined,
+        undefined,
+        switchServer,
+        undefined,
+        true,
+      )
+      ownedRuntime.setStartupFailure(initialError, { storageAvailable: false })
+      const ownedHandler = register(ownedRuntime)
+      await expect(ownedHandler('settings.legacyStorage.skip', {}, signal())).resolves.toMatchObject({
+        ok: false,
+        error: { details: { remoteCode: 'STORAGE_CONFLICT' } },
+      })
+      await expect(stat(join(ownedHome, 'ds-harness-remote'))).rejects.toMatchObject({ code: 'ENOENT' })
+    } finally {
+      if (originalDshHome === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = originalDshHome
     }
   })
 })

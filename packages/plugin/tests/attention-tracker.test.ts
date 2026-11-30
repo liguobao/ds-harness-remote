@@ -1270,6 +1270,7 @@ describe('HostAttentionTracker', () => {
 
     const api = {
       baseUrl: 'https://server.example',
+      forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
       authenticate: vi.fn(async () => ({ accessToken: 'tok', refreshToken: 'ref', expiresAt: Date.now() + 60_000 })),
       deviceFor: vi.fn(),
       refreshCredentials: vi.fn(),
@@ -1344,11 +1345,20 @@ describe('HostAttentionTracker', () => {
   it('ownerPeerFactory passes interactions:"none" when requested for read-only observers', () => {
     const Peer = vi.fn(function (this: Record<string, unknown>, _ctx: unknown, options: { principal: unknown; interactions?: string }) {
       this.options = options
+      this.principal = options.principal
+      this.interactions = options.interactions ?? 'answer'
+      this.signal = new AbortController().signal
       this.dispose = vi.fn()
     })
     const factory = createOwnerPeerFactory({}, ownerPeerConstructor({ Peer }), undefined)
     const readOnly = factory({ interactions: 'none' }) as { options?: { principal: unknown; interactions?: string } }
     expect(readOnly.options).toEqual({ principal: { kind: 'owner' }, interactions: 'none' })
+
+    const standInReadOnly = createOwnerPeerFactory({}, undefined, undefined)({ interactions: 'none' })
+    expect(standInReadOnly).toBeDefined()
+    expect(standInReadOnly?.principal).toEqual({ kind: 'owner' })
+    expect(standInReadOnly?.interactions).toBe('none')
+    expect(standInReadOnly?.signal?.aborted).toBe(false)
   })
 
   it('exposes attention.inbox.v1 on HostPluginRuntime authenticated channels', async () => {

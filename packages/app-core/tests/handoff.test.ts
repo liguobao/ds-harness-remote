@@ -65,7 +65,7 @@ const { files, keys, proxy, transport, storage, authenticate, acp, codex } = vi.
   storage: {
     saveRecentWorkspaces: vi.fn(),
     saveFavoriteWorkspaces: vi.fn(),
-    saveLastConnectedDeviceId: vi.fn(),
+    loadHostGateway: vi.fn(async (_key: string): Promise<string | null> => null), saveHostGateway: vi.fn(async (_key: string, _origin: string | null) => undefined), saveLastConnectedDeviceId: vi.fn(),
     loadCodexPermissionPresets: vi.fn(),
     saveCodexPermissionPreset: vi.fn(),
   },
@@ -811,7 +811,9 @@ describe('session-actions handoff integration', () => {
     storage.saveRecentWorkspaces.mockResolvedValue(undefined)
     storage.saveFavoriteWorkspaces.mockResolvedValue(undefined)
     storage.saveLastConnectedDeviceId.mockResolvedValue(undefined)
-    authenticate.mockResolvedValue({ api: {}, credentials: { accessToken: 'synthetic' } })
+    storage.loadHostGateway.mockResolvedValue(null)
+    storage.saveHostGateway.mockResolvedValue(undefined)
+    authenticate.mockResolvedValue({ api: { discoverHostGateway: vi.fn(async () => 'https://remote.example.com') }, credentials: { accessToken: 'synthetic' } })
 
     for (const sid of pagedAcpIds) storeAcpPagedMessages(sid, [])
     pagedAcpIds.clear()

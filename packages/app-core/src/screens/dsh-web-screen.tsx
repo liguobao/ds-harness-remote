@@ -6,6 +6,7 @@ import WebView from 'react-native-webview'
 import { dshWebGrantSchema, type DshWebGrant } from '@dsh-remote/protocol'
 import { useAppStore } from '../state/store'
 import { ErrorBanner, TopBar } from '../ui/components'
+import { spacing } from '../ui/theme'
 import { useTheme } from '../ui/theme-context'
 
 type LanWebSession = DshWebGrant & { close(): Promise<void> }
@@ -177,6 +178,7 @@ export function DshWebScreen({ rpc, hostName, onClose }: {
         {failed ? <ErrorBanner
           message={chinese ? '无法打开 DSH Web，请重试。' : 'Could not open DSH Web. Please try again.'}
           onRetry={retry}
+          style={styles.errorBanner}
         />
           : <View style={styles.fill}>
               {source && grantUrl && sessionUri && <WebView
@@ -212,6 +214,7 @@ export function DshWebScreen({ rpc, hostName, onClose }: {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  errorBanner: { marginHorizontal: spacing.lg, marginTop: spacing.sm },
   loading: {
     alignItems: 'center',
     justifyContent: 'center',

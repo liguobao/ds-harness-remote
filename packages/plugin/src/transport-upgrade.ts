@@ -23,13 +23,24 @@ import { RpcError } from './safe-error.js'
 
 export { TRANSPORT_UPGRADE_CAPABILITY, wrapUpgradedTransportFrame, unwrapUpgradedTransportFrame, type TransportTier }
 
+const DEFAULT_ACTIVATE_CONNECT_TIMEOUT_MS = 3_000
+const DEFAULT_ATTEMPT_TTL_MS = 20_000
+// Strictly exceeds Client activateTimeoutMs (8s) + DEFAULT_REORDER_GAP_TIMEOUT_MS (5s).
+const DEFAULT_CONFIRM_TTL_MS = 15_000
+
 interface UpgradeAttempt {
   readonly attemptId: string
   readonly rtc: RtcDataChannelTransport
   readonly unsubscribeMessage: () => void
   readonly unsubscribeClose: () => void
-  readonly expiryTimer: ReturnType<typeof setTimeout>
+  expiryTimer: ReturnType<typeof setTimeout>
   activated: boolean
+}
+
+interface PendingConfirmAttempt extends UpgradeAttempt {
+  readonly verifiedMode: 'LAN' | 'P2P' | 'TURN'
+  readonly beforeMode: TransportTier
+  readonly activateOutboundCounter: number
 }
 
 export interface TransportUpgradeHostOptions {
@@ -44,11 +55,13 @@ export interface TransportUpgradeHostOptions {
     rtc: RtcDataChannelTransport,
     mode: 'LAN' | 'P2P' | 'TURN',
     attemptId: string,
+    options?: { awaitPeerCloseBeforeDispose?: boolean },
   ) => Promise<number>
-  confirmPreviousLegDrain?: (attemptId: string, clientPreviousLegEndCounter: number) => void
+  confirmPreviousLegDrain?: (attemptId: string, clientPreviousLegEndCounter: number) => boolean | Promise<boolean> | void
   publishEvent: (message: RemoteMessage) => Promise<void>
   logger?: SafeLogger
   attemptTtlMs?: number
+  confirmTtlMs?: number
 }
 
 /**
@@ -61,6 +74,7 @@ export interface TransportUpgradeHostOptions {
  */
 export class TransportUpgradeHost {
   private candidate?: UpgradeAttempt
+  private pendingConfirm?: PendingConfirmAttempt
   private closed = false
   private offerEpoch = 0
   private activating = false
@@ -75,7 +89,8 @@ export class TransportUpgradeHost {
       throw new RpcError('REQUEST_CONFLICT', 'Transport is already at LAN tier.')
     }
     const epoch = ++this.offerEpoch
-    await this.clearCandidate()
+    await this.clearSlot('candidate')
+    await this.clearSlot('pendingConfirm')
     const factory = await this.options.loadRtcFactory()
     if (this.closed || epoch !== this.offerEpoch) {
       throw new RpcError('REQUEST_CONFLICT', 'Transport upgrade offer was superseded.')
@@ -129,15 +144,17 @@ export class TransportUpgradeHost {
       }
     })
     const unsubscribeClose = rtc.onClose(() => {
-      if (this.candidate?.attemptId === attemptId && !this.candidate.activated) {
-        void this.clearCandidate()
+      if (this.candidate === attempt) {
+        void this.clearSlot('candidate')
+      } else if (this.pendingConfirm === attempt) {
+        void this.clearSlot('pendingConfirm')
       }
     })
     const expiryTimer = setTimeout(() => {
-      if (this.candidate?.attemptId === attemptId && !this.candidate.activated) {
-        void this.clearCandidate()
+      if (this.candidate === attempt) {
+        void this.clearSlot('candidate')
       }
-    }, this.options.attemptTtlMs ?? 20_000)
+    }, this.options.attemptTtlMs ?? DEFAULT_ATTEMPT_TTL_MS)
     expiryTimer.unref?.()
 
     const attempt: UpgradeAttempt = {
@@ -170,7 +187,7 @@ export class TransportUpgradeHost {
       }
       return { attemptId, sdp: answerSdp }
     } catch (error) {
-      if (this.candidate === attempt) await this.clearCandidate()
+      if (this.candidate === attempt) await this.clearSlot('candidate')
       else await this.disposeAttempt(attempt, true)
       if (error instanceof RpcError) throw error
       throw new RpcError('CONNECTION_FAILED', error instanceof Error ? error.message : 'Failed to negotiate WebRTC upgrade.', true)
@@ -201,10 +218,18 @@ export class TransportUpgradeHost {
         await Promise.race([
           attempt.rtc.connect(),
           new Promise<void>((_, reject) => {
-            timer = setTimeout(() => reject(new Error('Timed out waiting for upgraded DataChannel to open.')), 6_000)
+            timer = setTimeout(
+              () => reject(new Error('Timed out waiting for upgraded DataChannel to open.')),
+              DEFAULT_ACTIVATE_CONNECT_TIMEOUT_MS,
+            )
             timer.unref?.()
           }),
         ])
+      } catch (error) {
+        if (this.candidate === attempt) await this.clearSlot('candidate')
+        else await this.disposeAttempt(attempt, true)
+        if (error instanceof RpcError) throw error
+        throw new RpcError('CONNECTION_FAILED', error instanceof Error ? error.message : 'Failed to open upgraded DataChannel.', true)
       } finally {
         if (timer !== undefined) clearTimeout(timer)
       }
@@ -228,43 +253,82 @@ export class TransportUpgradeHost {
         return { activated: false, mode: this.options.currentMode() ?? 'Relay' }
       }
       const beforeMode = this.options.currentMode() ?? 'Relay'
-      if (verifiedMode === undefined || transportTierRank(verifiedMode) <= transportTierRank(beforeMode)) {
-        await this.clearCandidate()
+      if (!attempt.rtc.getStats().connected || verifiedMode === undefined || transportTierRank(verifiedMode) <= transportTierRank(beforeMode)) {
+        await this.clearSlot('candidate')
         return { activated: false, mode: beforeMode }
       }
 
+      // Two-phase switchover commit: keep the Host outbound leg on the existing
+      // carrier until the Client confirms on the new leg via `drain`. This keeps
+      // activate responses on the healthy carrier and prevents split-brain or
+      // dropTunnel if the Client's activate RPC times out in flight.
       clearTimeout(attempt.expiryTimer)
-      attempt.unsubscribeClose()
-      attempt.activated = true
       this.candidate = undefined
-      const hostPreviousLegEndCounter = await this.options.adoptRtc(attempt.rtc, verifiedMode, attemptId)
-      this.options.logger?.info('in-band transport upgraded', {
-        connectionId: this.options.connectionId.slice(0, 8),
-        from: beforeMode,
-        to: verifiedMode,
+      let pending!: PendingConfirmAttempt
+      const confirmTimer = setTimeout(() => {
+        if (this.pendingConfirm === pending) {
+          void this.clearSlot('pendingConfirm')
+        }
+      }, this.options.confirmTtlMs ?? DEFAULT_CONFIRM_TTL_MS)
+      confirmTimer.unref?.()
+      pending = Object.assign(attempt, {
+        expiryTimer: confirmTimer,
+        verifiedMode,
+        beforeMode,
+        activateOutboundCounter: this.options.outboundCounter(),
       })
+      this.pendingConfirm = pending
       return {
         activated: true,
         mode: verifiedMode,
-        previousLegEndCounter: hostPreviousLegEndCounter,
       }
     } finally {
       this.activating = false
     }
   }
 
-  async drain(rawParams: unknown): Promise<{ ok: true }> {
+  async drain(rawParams: unknown): Promise<{ ok: true; drained?: boolean; previousLegEndCounter?: number }> {
     const { attemptId, previousLegEndCounter } = transportUpgradeDrainSchema.parse(rawParams)
-    if (!this.closed) {
-      this.options.confirmPreviousLegDrain?.(attemptId, previousLegEndCounter)
+    if (this.closed) return { ok: true }
+    let hostPreviousLegEndCounter: number | undefined
+    const pending = this.pendingConfirm
+    if (pending !== undefined && pending.attemptId === attemptId) {
+      this.pendingConfirm = undefined
+      clearTimeout(pending.expiryTimer)
+      pending.unsubscribeClose()
+      if (!pending.rtc.getStats().connected) {
+        await this.disposeAttempt(pending, true)
+        throw new RpcError('CONNECTION_FAILED', 'Upgraded WebRTC transport closed before drain confirmation.', true)
+      }
+      pending.activated = true
+      // If Host sent extra frames on the old leg after `activate` returned,
+      // wait for Client to close a superseded WebRTC leg after receiving them
+      // instead of aborting SCTP unilaterally when Client->Host frames finish.
+      const awaitPeerCloseBeforeDispose = this.options.outboundCounter() > pending.activateOutboundCounter + 1
+      hostPreviousLegEndCounter = await this.options.adoptRtc(pending.rtc, pending.verifiedMode, attemptId, {
+        awaitPeerCloseBeforeDispose,
+      })
+      this.options.logger?.info('in-band transport upgraded', {
+        connectionId: this.options.connectionId.slice(0, 8),
+        from: pending.beforeMode,
+        to: pending.verifiedMode,
+      })
     }
-    return { ok: true }
+    const confirmed = await this.options.confirmPreviousLegDrain?.(attemptId, previousLegEndCounter)
+    return {
+      ok: true,
+      ...(confirmed === true ? { drained: true } : {}),
+      ...(hostPreviousLegEndCounter === undefined ? {} : { previousLegEndCounter: hostPreviousLegEndCounter }),
+    }
   }
 
   async abort(rawParams: unknown): Promise<{ ok: true }> {
     const { attemptId } = transportUpgradeAbortSchema.parse(rawParams ?? {})
     if (attemptId === undefined || this.candidate?.attemptId === attemptId) {
-      await this.clearCandidate()
+      await this.clearSlot('candidate')
+    }
+    if (attemptId === undefined || this.pendingConfirm?.attemptId === attemptId) {
+      await this.clearSlot('pendingConfirm')
     }
     return { ok: true }
   }
@@ -272,13 +336,14 @@ export class TransportUpgradeHost {
   async closeAll(): Promise<void> {
     this.closed = true
     this.offerEpoch += 1
-    await this.clearCandidate()
+    await this.clearSlot('candidate')
+    await this.clearSlot('pendingConfirm')
   }
 
-  private async clearCandidate(): Promise<void> {
-    const current = this.candidate
+  private async clearSlot(slot: 'candidate' | 'pendingConfirm'): Promise<void> {
+    const current = this[slot]
     if (current === undefined) return
-    this.candidate = undefined
+    this[slot] = undefined
     await this.disposeAttempt(current, !current.activated)
   }
 

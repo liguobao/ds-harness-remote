@@ -51,6 +51,8 @@ import { AcpEventCarrier } from './virtual-event-carrier.js'
 import { AcpLiveProjection, contextPressureProjection } from './virtual-live.js'
 import { AcpSessionTitles } from './virtual-titles.js'
 
+const VIRTUAL_ACP_HOST_PAGE_SIZE = 60
+
 /**
  * Browser-safe, in-memory Harness projection for the independent Agent ACP domain. Projects
  * cwd workspaces and ACP sessions onto the native DSH Workspace / Session /
@@ -70,6 +72,7 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
   private readonly follows = new Set<FollowState>()
   private readonly pendingApprovals = new Map<string, PendingApproval>()
   private readonly pendingHistory = new Map<string, Promise<void>>()
+  private readonly pendingOlderHistory = new Map<string, Promise<boolean>>()
   private selectedWorkspaceId?: string
   private lastOpenedSessionId?: string
   private readonly openedWorkspaceSessions = new Map<string, string>()
@@ -839,8 +842,16 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
     const session = this.lookupSession(requestedId)
     if ((this.backend !== 'antigravity' && this.backend !== 'hermes' && this.backend !== 'kimi') || session === undefined || !attachmentId?.startsWith('agy-image:')) return failure('attachment-error', 'The image is not referenced by this Session.')
     await this.hydrateSession(session)
-    const cached = this.imageAttachments.get(attachmentId)
+    let cached = this.imageAttachments.get(attachmentId)
+    for (let page = 0; page < 100 && cached?.sessionId !== session.sessionId && session.hostHistoryHasMore; page += 1) {
+      if (!await this.loadOlderHostPage(session)) break
+      cached = this.imageAttachments.get(attachmentId)
+    }
     return cached?.sessionId === session.sessionId ? success({ attachment: cached.attachment, data: cached.data }) : failure('attachment-error', 'The image attachment is unavailable or expired.')
+  }
+
+  private supportsHostPagination(): boolean {
+    return this.client.loadSessionDetails !== undefined && this.client.supportsHistoryPagination?.() === true
   }
 
   private async hydrateSession(session: AcpSessionState): Promise<void> {
@@ -861,17 +872,28 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
     let events: unknown[] = []
     if (this.client.loadSessionDetails !== undefined) {
       try {
-        const details = await this.client.loadSessionDetails(session.sessionId, this.backend)
+        const paginated = this.supportsHostPagination()
+        const details = paginated
+          ? await this.client.loadSessionDetails(session.sessionId, this.backend, undefined, { maxMessages: VIRTUAL_ACP_HOST_PAGE_SIZE })
+          : await this.client.loadSessionDetails(session.sessionId, this.backend)
         events = details.events
+        const commands = details.availableCommands ?? details.commands
         if (details.modes !== undefined) {
           session.modes = details.modes
           if (details.modes.currentModeId) session.agentPreset = details.modes.currentModeId
         }
-        if (details.availableCommands !== undefined) {
-          session.availableCommands = details.availableCommands
+        if (commands !== undefined) {
+          session.availableCommands = commands
         }
         if (details.permissionPreset !== undefined && isAcpPermissionPreset(details.permissionPreset) && !this.selectedPermissions.has(session.sessionId)) {
           this.selectedPermissions.set(session.sessionId, details.permissionPreset)
+        }
+        if (paginated) {
+          session.hostHistoryHasMore = details.hasMore === true && typeof details.oldestSeq === 'number'
+          session.hostHistoryOldestSeq = session.hostHistoryHasMore ? details.oldestSeq : undefined
+        } else {
+          session.hostHistoryHasMore = false
+          session.hostHistoryOldestSeq = undefined
         }
       } catch (error) {
         const stale = this.historyCache.getStale(session.sessionId)
@@ -884,6 +906,8 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
     } else if (this.client.loadSessionHistory !== undefined) {
       try {
         events = await this.client.loadSessionHistory(session.sessionId, this.backend)
+        session.hostHistoryHasMore = false
+        session.hostHistoryOldestSeq = undefined
       } catch (error) {
         const stale = this.historyCache.getStale(session.sessionId)
         if (stale !== undefined && stale.events.length > 0) {
@@ -908,10 +932,82 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
     }
   }
 
+  private async loadOlderHostPage(session: AcpSessionState): Promise<boolean> {
+    if (!this.supportsHostPagination() || !session.hostHistoryHasMore || session.hostHistoryOldestSeq === undefined) {
+      return false
+    }
+    const existing = this.pendingOlderHistory.get(session.sessionId)
+    if (existing) return existing
+    const cursorBefore = session.hostHistoryOldestSeq
+    const task = (async () => {
+      const details = await this.client.loadSessionDetails!(
+        session.sessionId,
+        this.backend,
+        undefined,
+        { beforeSeq: cursorBefore, maxMessages: VIRTUAL_ACP_HOST_PAGE_SIZE },
+      )
+      const incoming = details.events as Array<{ type: 'event'; event: NativeEvent }>
+      const seenSeq = new Set(session.events.map(entry => entry.event.seq))
+      const prepended: Array<{ type: 'event'; event: NativeEvent }> = []
+      for (const entry of incoming) {
+        if (!isRecord(entry) || !isRecord(entry.event) || typeof entry.event.seq !== 'number') continue
+        if (seenSeq.has(entry.event.seq)) continue
+        seenSeq.add(entry.event.seq)
+        prepended.push(entry)
+      }
+      if (prepended.length > 0) {
+        session.events = [...prepended, ...session.events].sort((a, b) => a.event.seq - b.event.seq)
+        for (const event of prepended) {
+          this.cacheImageAttachments(
+            session.sessionId,
+            array(record(event.event.data).content ?? record(record(event.event.data).message).content),
+          )
+        }
+      }
+      const nextOldest = typeof details.oldestSeq === 'number'
+        ? details.oldestSeq
+        : prepended[0]?.event.seq
+      const advanced = details.hasMore === true
+        && typeof nextOldest === 'number'
+        && nextOldest < cursorBefore
+      session.hostHistoryHasMore = advanced
+      session.hostHistoryOldestSeq = advanced ? nextOldest : undefined
+      this.syncSessionCache(session)
+      return prepended.length > 0 || advanced
+    })()
+    this.pendingOlderHistory.set(session.sessionId, task)
+    try {
+      return await task
+    } finally {
+      if (this.pendingOlderHistory.get(session.sessionId) === task) {
+        this.pendingOlderHistory.delete(session.sessionId)
+      }
+    }
+  }
+
+  private async ensureHostHistoryBefore(
+    session: AcpSessionState,
+    beforeSeq: number | undefined,
+    limit?: number,
+  ): Promise<void> {
+    if (beforeSeq === undefined || !session.hostHistoryHasMore) return
+    const targetCount = limit ?? 1
+    for (let page = 0; page < 2 && session.hostHistoryHasMore; page += 1) {
+      let count = 0
+      for (const entry of session.events) {
+        if (entry.event.seq < beforeSeq) count += 1
+      }
+      if (count >= targetCount) break
+      if (!await this.loadOlderHostPage(session)) break
+    }
+  }
+
   private restoreCachedSession(session: AcpSessionState, cached: CachedAcpSessionHistory, staleFallback: boolean): void {
     session.events = cached.events
     session.hydrated = !staleFallback && !cached.stale && !cached.truncated
     session.staleHistory = staleFallback || Boolean(cached.stale) || Boolean(cached.truncated)
+    session.hostHistoryHasMore = Boolean(cached.truncated)
+    session.hostHistoryOldestSeq = cached.truncated ? cached.events[0]?.event.seq : undefined
     session.blank = cached.blank
     if (cached.title !== undefined && (!session.titleOverridden || cached.titleOverridden)) {
       session.title = cached.title
@@ -942,6 +1038,7 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
       blank: session.blank && session.events.length === 0,
       hydrated: Boolean((session.hydrated || session.events.length > 0) && !session.staleHistory),
       stale: isStale,
+      ...(session.hostHistoryHasMore ? { truncated: true } : {}),
       ...(session.title === undefined ? {} : { title: session.title }),
       ...(session.titleOverridden === undefined ? {} : { titleOverridden: session.titleOverridden }),
       ...(session.titleFromPrompt === undefined ? {} : { titleFromPrompt: session.titleFromPrompt }),
@@ -958,6 +1055,8 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
     const sessionId = session.sessionId
     await this.hydrateSession(session)
     const beforeSeq = optionalInteger(request.beforeSeq)
+    const limit = optionalPositiveInteger(request.maxMessages) ?? optionalPositiveInteger(request.limit)
+    await this.ensureHostHistoryBefore(session, beforeSeq, limit)
     if (beforeSeq === undefined) {
       this.rememberOpenedSession(sessionId)
     }
@@ -979,7 +1078,7 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
       page = this.historyPage(session, {
         beforeSeq,
         throughSeq: optionalInteger(request.throughSeq),
-        limit: optionalPositiveInteger(request.maxMessages) ?? optionalPositiveInteger(request.limit),
+        limit,
         turnWindow: normalizeVirtualHistoryTurnWindow(request.turnWindow),
         extraEnvelopeBytes: utf8JsonByteLength({ events: [], projections }) + 16,
         measureRecordBytes: entry => utf8JsonByteLength(entry) + utf8JsonByteLength({ event: entry.event }) + 1,
@@ -1010,11 +1109,14 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
     const session = this.lookupSession(requestedId)
     if (session === undefined) return failure('session-not-found', 'The Session was not found.')
     await this.hydrateSession(session)
+    const beforeSeq = optionalInteger(request.beforeSeq)
+    const limit = optionalPositiveInteger(request.limit) ?? optionalPositiveInteger(request.maxMessages)
+    await this.ensureHostHistoryBefore(session, beforeSeq, limit)
     try {
       const page = this.historyPage(session, {
-        beforeSeq: optionalInteger(request.beforeSeq),
+        beforeSeq,
         throughSeq: optionalInteger(request.throughSeq),
-        limit: optionalPositiveInteger(request.limit) ?? optionalPositiveInteger(request.maxMessages),
+        limit,
         turnWindow: normalizeVirtualHistoryTurnWindow(request.turnWindow),
       })
       return success({ records: page.records, hasMore: page.hasMore, cursor: page.cursor })
@@ -1080,7 +1182,7 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
       cursor,
       nextTurn: maxTurn + 1,
       records: slice.records,
-      hasMore: slice.hasMore,
+      hasMore: slice.hasMore || Boolean(session.hostHistoryHasMore),
       ...(session.running ? { activeTurnId: 'cursor-live' } : {}),
       assistantStream: { revision: 0 },
     }

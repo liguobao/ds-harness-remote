@@ -106,6 +106,8 @@ export const cryptoFramework = {
 interface StoreModule {
   SecureStore: new () => {
     init(context: any): Promise<void>
+    loadHostGateway(scope: string): string
+    saveHostGateway(scope: string, origin: string): Promise<void>
     loadIdentity(): Promise<{ privateKey: string } | undefined>
     saveIdentity(identity: object): Promise<void>
     loadCredentials(config?: typeof activeConfig): Promise<typeof pair | undefined>
@@ -203,6 +205,20 @@ beforeEach(() => {
   mod.assetState.failAdd = false
   mod.assetState.failAddsLeft = 0
   mod.preferenceRows.clear()
+})
+
+it('restores gateway assignments independently after recreating the store', async () => {
+  const store = new mod.SecureStore()
+  await store.init({})
+  await store.saveHostGateway('alice-host-1', 'https://pro.r2049.cn')
+  await store.saveHostGateway('alice-host-2', 'https://dsh.r2049.cn')
+  const restarted = new mod.SecureStore()
+  await restarted.init({})
+  expect(restarted.loadHostGateway('alice-host-1')).toBe('https://pro.r2049.cn')
+  expect(restarted.loadHostGateway('bob-host-1')).toBe('')
+  await restarted.saveHostGateway('alice-host-1', '')
+  expect(store.loadHostGateway('alice-host-1')).toBe('')
+  expect(store.loadHostGateway('alice-host-2')).toBe('https://dsh.r2049.cn')
 })
 
 describe('legacy private key migration', () => {

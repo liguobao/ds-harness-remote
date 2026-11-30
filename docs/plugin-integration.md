@@ -34,7 +34,7 @@ https://dsh.r2049.cn
 https://remote.example.com
 ```
 
-插件应将地址规范化为不带末尾 `/` 的 HTTPS origin。除显式开发模式外，不接受 HTTP。一次接入中的登录、Host 注册、token refresh 和 WebSocket 必须使用同一个 origin：
+插件应将地址规范化为不带末尾 `/` 的 HTTPS origin。除显式开发模式外，不接受 HTTP。账号登录、Host 注册和 token refresh 使用配置的主站 origin。普通线路的默认入口如下：
 
 ```text
 REST:      {serverUrl}/api/v1/...
@@ -42,6 +42,8 @@ WebSocket: wss://{serverHost}/ws/v1/connect
 ```
 
 切换 Server 时，不得把旧 Server 的账号 token、设备 token、deviceId 或账号授权状态发送给新 Server。建议按规范化后的 `serverUrl` 隔离本地凭证和设备身份。
+
+Host 按主站地址和设备身份在本地持久化线路，无固定有效期。启动和普通断线重连优先复用有效缓存；Gateway 明确通知换线或握手失败后，下次连接向配置的 `serverUrl` 请求 `GET /api/v1/routing/host`。普通线路和不支持该接口的旧 Server 沿用原地址；获分配 Pro 时，控制 WebSocket 和该连接的 TURN 凭据请求使用对应 Gateway。身份、注册、设备查询及凭据刷新仍归属原 Server。线路改变后重新建立会话，旧 Gateway 的恢复票据仅可在原线路使用。
 
 ## 3. 账号登录
 

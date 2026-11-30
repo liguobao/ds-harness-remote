@@ -12,6 +12,35 @@ const identity: DeviceIdentity = {
 }
 
 describe('Remote Server API compatibility', () => {
+  it('discovers each target independently and sends TURN to its verified gateway', async () => {
+    const primary = 'https://dsh.r2049.cn'
+    const peer = 'https://pro.r2049.cn'
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ lane: 'standard' }))
+      .mockResolvedValueOnce(jsonResponse({ lane: 'pro', apiBaseUrl: peer, deviceWsUrl: 'wss://pro.r2049.cn/ws/v1/connect' }))
+      .mockResolvedValueOnce(jsonResponse({ iceServers: [] }))
+    const api = new RemoteServerApi(primary, 'token', fetcher)
+    expect(await api.discoverHostGateway('old')).toBe(primary)
+    const gateway = await api.discoverHostGateway('new')
+    expect(gateway).toBe(peer)
+    await api.turnCredentials('conn', gateway)
+    expect(fetcher.mock.calls.map(call => call[0])).toEqual([
+      primary + '/api/v1/routing/hosts/old', primary + '/api/v1/routing/hosts/new', peer + '/api/v1/turn/credentials?connection_id=conn',
+    ])
+  })
+
+  it('falls back for a missing discovery endpoint and propagates target errors', async () => {
+    const base = 'https://self.example'
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('Not found', { status: 404 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: 'DEVICE_NOT_FOUND' } }), { status: 404 }))
+      .mockResolvedValueOnce(jsonResponse({ lane: 'pro', apiBaseUrl: 'https://evil.example', deviceWsUrl: 'wss://evil.example/ws/v1/connect' }))
+    const api = new RemoteServerApi(base, 'token', fetcher)
+    expect(await api.discoverHostGateway('legacy')).toBe(base)
+    await expect(api.discoverHostGateway('missing')).rejects.toMatchObject({ code: 'DEVICE_NOT_FOUND' })
+    await expect(api.discoverHostGateway('other')).rejects.toThrow()
+  })
+
   it('preserves rate limits and authorization across Server and proxy response formats without replaying mutations', async () => {
     await runScenarios([
       { name: 'protocol JSON with misleading auth code', body: JSON.stringify({ error: { code: 'DEVICE_REVOKED', message: 'Retry later' } }) },

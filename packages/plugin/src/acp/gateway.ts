@@ -28,13 +28,14 @@ import { ClaudeAcpClient } from './adapters/claude-process.js'
 import { HermesAcpClient } from './adapters/hermes-process.js'
 import { KimiAcpClient } from './adapters/kimi-process.js'
 import { PiAcpClient } from './adapters/pi-process.js'
-import { AntigravityAcpClient } from './adapters/antigravity-process.js'
+import { AntigravityAcpClient, AntigravityAcpError } from './adapters/antigravity-process.js'
 import {
   AntigravityNativeAcpClient,
   isLegacyAntigravityStreamJsonArgs,
   supportsAntigravityNativeAcp,
 } from './adapters/antigravity-acp.js'
 import { OpencodeAcpClient, OpencodeAcpError } from './adapters/opencode-process.js'
+import { sliceAcpHistoryEvents } from './history-pagination.js'
 import {
   ACP_METHOD_ALLOWLIST,
   isSessionMutation,
@@ -43,7 +44,7 @@ import {
   sessionIdFromParams,
   type AllowedAcpMethod,
 } from './method-policy.js'
-import { discoverAntigravitySessions, discoverAntigravityWorkspaces, loadTranscriptEvents } from './adapters/antigravity/transcript-loader.js'
+import { discoverAntigravitySessions, discoverAntigravityWorkspaces, loadTranscriptEvents, loadTranscriptPage } from './adapters/antigravity/transcript-loader.js'
 import { catalogCwdCandidates } from './catalog-cwd.js'
 import { AcpPeerBridge, type PublishAcpFrame } from './peer-bridge.js'
 import { AcpWorkspaceStore } from './workspace-store.js'
@@ -171,6 +172,16 @@ export class AcpRemoteGateway {
     promise: Promise<unknown[]>
   }>()
   private readonly backendHistoryChains = new Map<string, Promise<void>>()
+  private readonly pagedHistoryCache = new Map<string, {
+    readEpoch: number
+    client: CursorAcpLike
+    cwd: string
+    events: unknown[]
+    metadata?: { models?: unknown; modes?: { availableModes?: unknown[] }; commands?: unknown[] }
+    bytes: number
+    cachedAt: number
+  }>()
+  private pagedHistoryCacheBytes = 0
   private readonly backendDiagnostics = new Map<string, AcpAuthDiagnostic>()
   private readonly backendErrors = new Map<string, string>()
   private readonly sessionTitles = new Map<string, string>()
@@ -656,6 +667,9 @@ export class AcpRemoteGateway {
       if (this.isNativeCatalogBackend(backend)) {
         const cwd = path ? await this.requireExistingDirectory(path) : undefined
         const sessions = await this.listCatalogSessions(backend, cwd)
+        if (call.params.prewarm !== false && sessions.length > 0) {
+          this.requireAcp(backend).prewarmHistory?.()
+        }
         sessions.sort((a, b) => (Date.parse(b.updatedAt ?? '') || 0) - (Date.parse(a.updatedAt ?? '') || 0)
           || a.sessionId.localeCompare(b.sessionId))
         const pinnedSessionIds = await this.workspaceStore.getPinnedSessions(backend)
@@ -680,6 +694,9 @@ export class AcpRemoteGateway {
         || (parsedPrefix && parsedPrefix.backend !== backend)) {
         throw new RpcError('INVALID_MESSAGE', 'The ACP session backend does not match.')
       }
+      const beforeSeq = typeof call.params.beforeSeq === 'number' ? call.params.beforeSeq : undefined
+      const maxMessages = typeof call.params.maxMessages === 'number' ? call.params.maxMessages : undefined
+      const paginated = beforeSeq !== undefined || maxMessages !== undefined
       this.requireAcp(backend)
       const persistedPreset = this.sessionPermissions.get(conversationId)
         ?? await this.workspaceStore.getSessionPermission(conversationId)
@@ -696,27 +713,83 @@ export class AcpRemoteGateway {
         if (!client.history) {
           return {
             events: [],
+            ...(paginated ? { hasMore: false } : {}),
             running: this.hasTurnInFlight(conversationId),
             ...(persistedPreset ? { permissionPreset: persistedPreset } : {}),
           }
         }
-        const events = await this.readCatalogHistory(
-          backend, client, client.history.bind(client), conversationId, cwd, assertCurrent, historySignal,
-        )
-        const cachedMeta = client.lastHistoryMetadata?.(conversationId)
+        const cacheKey = `${backend}:${conversationId}`
+        let fullEvents: unknown[]
+        let cachedMeta: { models?: unknown; modes?: { availableModes?: unknown[] }; commands?: unknown[] } | undefined
+        const cached = paginated && beforeSeq !== undefined
+          ? this.getPagedHistoryCache(cacheKey, client, conversationId, cwd)
+          : undefined
+        if (cached !== undefined) {
+          fullEvents = cached.events
+          cachedMeta = cached.metadata ?? client.lastHistoryMetadata?.(conversationId)
+        } else {
+          const cacheEpoch = ++this.historyEpoch
+          fullEvents = await this.readCatalogHistory(
+            backend, client, client.history.bind(client), conversationId, cwd, assertCurrent, historySignal,
+          )
+          cachedMeta = client.lastHistoryMetadata?.(conversationId)
+          if (!this.backendHistoryChains.has(backend)) client.prewarmHistory?.()
+          if (paginated && this.isHistoryEpochValid(conversationId, cacheEpoch)) {
+            this.setPagedHistoryCache(cacheKey, {
+              readEpoch: cacheEpoch,
+              client,
+              cwd,
+              events: fullEvents,
+              metadata: cachedMeta,
+            })
+          }
+        }
+        const page = paginated ? sliceAcpHistoryEvents(fullEvents, beforeSeq, maxMessages) : undefined
+        const events = page ? page.events : fullEvents
         const nonEmptyModes = cachedMeta?.modes && Array.isArray(cachedMeta.modes.availableModes) && cachedMeta.modes.availableModes.length > 0
           ? cachedMeta.modes
           : undefined
         return {
           events,
+          ...(page ? { hasMore: page.hasMore, ...(page.oldestSeq !== undefined ? { oldestSeq: page.oldestSeq } : {}) } : {}),
           running: this.hasTurnInFlight(conversationId),
           ...(persistedPreset ? { permissionPreset: persistedPreset } : {}),
           ...(nonEmptyModes ? { modes: nonEmptyModes } : {}),
           ...(cachedMeta?.commands && cachedMeta.commands.length > 0 ? { commands: cachedMeta.commands } : {}),
         }
       }
-      if (backend !== 'antigravity') return { events: [], running: this.hasTurnInFlight(conversationId) }
-      const events = await loadTranscriptEvents(conversationId, rawSessionId)
+      if (backend !== 'antigravity') {
+        return {
+          events: [],
+          ...(paginated ? { hasMore: false } : {}),
+          running: this.hasTurnInFlight(conversationId),
+        }
+      }
+      if (paginated) {
+        historySignal?.throwIfAborted()
+        const page = await loadTranscriptPage(conversationId, rawSessionId, {
+          ...(beforeSeq !== undefined ? { beforeSeq } : {}),
+          ...(maxMessages !== undefined ? { maxMessages } : {}),
+          signal: historySignal,
+        })
+        historySignal?.throwIfAborted()
+        assertCurrent()
+        this.logger.info('ACP session history fetched', {
+          sessionId: shortSessionId(rawSessionId),
+          eventCount: page.events.length,
+        })
+        return {
+          events: page.events,
+          hasMore: page.hasMore,
+          ...(page.oldestSeq !== undefined ? { oldestSeq: page.oldestSeq } : {}),
+          running: this.hasTurnInFlight(conversationId),
+          ...(persistedPreset ? { permissionPreset: persistedPreset } : {}),
+        }
+      }
+      historySignal?.throwIfAborted()
+      const events = await loadTranscriptEvents(conversationId, rawSessionId, undefined, { signal: historySignal })
+      historySignal?.throwIfAborted()
+      assertCurrent()
       this.logger.info('ACP session history fetched', {
         sessionId: shortSessionId(rawSessionId),
         eventCount: events.length,
@@ -1097,6 +1170,9 @@ export class AcpRemoteGateway {
       this.minValidHistoryEpoch = Math.max(this.minValidHistoryEpoch, oldestEpoch)
       this.historyInvalidatedAt.delete(oldestKey)
     }
+    for (const key of this.pagedHistoryCache.keys()) {
+      if (key.endsWith(`:${sessionId}`)) this.deletePagedHistoryCacheEntry(key)
+    }
     for (const key of this.pendingHistoryReads.keys()) {
       if (key.endsWith(`:${sessionId}`)) {
         this.pendingHistoryReads.delete(key)
@@ -1104,6 +1180,59 @@ export class AcpRemoteGateway {
     }
     for (const instance of this.backendInstances.values()) {
       ;(instance.client as { invalidateHistoryMetadata?: (id: string) => void }).invalidateHistoryMetadata?.(sessionId)
+    }
+  }
+
+  private deletePagedHistoryCacheEntry(key: string): void {
+    const existing = this.pagedHistoryCache.get(key)
+    if (!existing) return
+    this.pagedHistoryCache.delete(key)
+    this.pagedHistoryCacheBytes = Math.max(0, this.pagedHistoryCacheBytes - existing.bytes)
+  }
+
+  private clearPagedHistoryCachePrefix(prefix: string): void {
+    for (const key of [...this.pagedHistoryCache.keys()]) {
+      if (key.startsWith(prefix)) this.deletePagedHistoryCacheEntry(key)
+    }
+  }
+
+  private getPagedHistoryCache(key: string, client: CursorAcpLike, conversationId: string, cwd: string) {
+    const entry = this.pagedHistoryCache.get(key)
+    if (!entry) return undefined
+    if (entry.client !== client || entry.cwd !== cwd
+      || !this.isHistoryEpochValid(conversationId, entry.readEpoch)
+      || Date.now() - entry.cachedAt > 5 * 60_000) {
+      this.deletePagedHistoryCacheEntry(key)
+      return undefined
+    }
+    this.pagedHistoryCache.delete(key)
+    this.pagedHistoryCache.set(key, entry)
+    return entry
+  }
+
+  private setPagedHistoryCache(
+    key: string,
+    input: {
+      readEpoch: number
+      client: CursorAcpLike
+      cwd: string
+      events: unknown[]
+      metadata?: { models?: unknown; modes?: { availableModes?: unknown[] }; commands?: unknown[] }
+    },
+  ): void {
+    const now = Date.now()
+    for (const [candidateKey, candidate] of [...this.pagedHistoryCache.entries()]) {
+      if (now - candidate.cachedAt > 5 * 60_000) this.deletePagedHistoryCacheEntry(candidateKey)
+    }
+    const bytes = Buffer.byteLength(JSON.stringify(input.events))
+    if (bytes > 8 * 1024 * 1024) return
+    this.deletePagedHistoryCacheEntry(key)
+    this.pagedHistoryCache.set(key, { ...input, bytes, cachedAt: now })
+    this.pagedHistoryCacheBytes += bytes
+    while (this.pagedHistoryCache.size > 8 || this.pagedHistoryCacheBytes > 16 * 1024 * 1024) {
+      const oldestKey = this.pagedHistoryCache.keys().next().value
+      if (oldestKey === undefined) break
+      this.deletePagedHistoryCacheEntry(oldestKey)
     }
   }
 
@@ -1145,8 +1274,7 @@ export class AcpRemoteGateway {
         if (this.requireAcp(backend) !== client) {
           throw new RpcError('CURSOR_UNAVAILABLE', 'The ACP backend is not ready.')
         }
-        // Native AGY and Kimi can abort waiting on an isolated/deduplicated history read.
-        return backend === 'antigravity' || backend === 'kimi' ? history(conversationId, cwd, controller.signal) : history(conversationId, cwd)
+        return history(conversationId, cwd, controller.signal)
       }).finally(() => {
         if (this.backendHistoryChains.get(backend) === nextChain) this.backendHistoryChains.delete(backend)
         if (this.pendingHistoryReads.get(key)?.promise === promise) this.pendingHistoryReads.delete(key)
@@ -1430,7 +1558,10 @@ export class AcpRemoteGateway {
         removedApprovals.push([id, approval])
       }
     }
-    for (const id of changed) this.detachedApprovalBudget.releasePrefix(`acp:${id}:`)
+    for (const id of changed) {
+      this.clearPagedHistoryCachePrefix(`${id}:`)
+      this.detachedApprovalBudget.releasePrefix(`acp:${id}:`)
+    }
     this.scheduleApprovalExpiry()
     for (const id of changed) this.attention?.onBackendCleared('acp', id)
     if (removedApprovals.length > 0) {
@@ -1483,6 +1614,8 @@ export class AcpRemoteGateway {
     this.peers.clear()
     this.sessionCwds.clear()
     this.sessionTitles.clear()
+    this.pagedHistoryCache.clear()
+    this.pagedHistoryCacheBytes = 0
     const terminals = this.workspaceState.dispose().then(() => undefined, () => new RpcError('TERMINAL_CLEANUP_FAILED', 'Some ACP terminal processes could not be stopped.'))
     this.sessionOwners.clear()
     this.sessionBackends.clear()
@@ -1889,6 +2022,7 @@ export class AcpRemoteGateway {
     // The instance entry stays in place: a prompt already running against it
     // publishes its terminal failure only while `current()` still matches. It is
     // not ready, so `launchAcp` replaces it on the next start.
+    this.clearPagedHistoryCachePrefix(`${backend}:`)
     const instance = this.backendInstances.get(backend)
     if (instance !== undefined) await this.disposeInstance(instance).catch(() => undefined)
     // A crash after real uptime is a new episode; one shortly after launch keeps
@@ -2548,7 +2682,7 @@ function mapAcpError(error: unknown): unknown {
 }
 
 function errorCode(error: unknown): string {
-  if (error instanceof CursorAcpError || error instanceof OpencodeAcpError || error instanceof RpcError) return error.code
+  if (error instanceof CursorAcpError || error instanceof OpencodeAcpError || error instanceof AntigravityAcpError || error instanceof RpcError) return error.code
   return 'CURSOR_UNAVAILABLE'
 }
 

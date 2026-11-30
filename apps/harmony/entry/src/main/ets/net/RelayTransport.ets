@@ -14,7 +14,7 @@ export class RelayTransportOptions {
    * 只声明 relay 时服务端只会下发中继端点，中继一满就彻底没路。
    */
   capabilities: string[] = ['transport.lan', 'transport.p2p', 'transport.turn',
-    'transport.relay', 'transport.relay.attach'];
+    'transport.relay', 'transport.relay.attach', 'gateway.discovery.v1'];
   /** 优先级照原项目 network.md：LAN -> P2P -> TURN -> Relay。 */
   preferredTransports: string[] = ['lan', 'p2p', 'turn', 'relay'];
   /**
@@ -167,6 +167,7 @@ export function describeAttachFailure(code: number, reason: string): AttachVerdi
 
 /** Control 通道关闭的判词：一句人话 + 还值不值得自动重连。 */
 export class CloseVerdict {
+  rediscoverGateway: boolean = false;
   /** WebSocket 关闭码；0 表示没拿到（本地主动 close 或对端没发 close 帧）。 */
   code: number = 0;
   reason: string = '';
@@ -189,6 +190,11 @@ export function describeControlClose(code: number, reason: string): CloseVerdict
   const verdict: CloseVerdict = new CloseVerdict();
   verdict.code = code;
   verdict.reason = reason;
+  if (code === 1013 && reason === 'rediscover gateway') {
+    verdict.rediscoverGateway = true;
+    verdict.message = '服务器要求重新选择网关';
+    return verdict;
+  }
   const text: string = reason.toLowerCase();
   if (code === 4003) {
     verdict.message = '该主机已在其他设备上建立连接，本机已断开';
@@ -301,6 +307,7 @@ export class RelayTransport {
   private activeRelayHost: string = '';
   private relayTicketValue: string = '';
   private relayEpochValue: number = -1;
+  private isUpgradedLegActive: (() => boolean) | undefined = undefined;
 
   constructor(url: string, options: RelayTransportOptions) {
     this.url = url;
@@ -315,6 +322,7 @@ export class RelayTransport {
     this.attachAttempt = 0;
     this.relayCandidates = [];
     this.closeVerdict = undefined;
+    this.isUpgradedLegActive = undefined;
     return new Promise<void>((resolve, reject) => {
       this.connectResolve = resolve;
       this.connectReject = reject;
@@ -1069,7 +1077,11 @@ export class RelayTransport {
           }
           this.handleDataSocketFrame(frame);
         } catch (e) {
-          this.fail(e instanceof Error ? e : new Error('Invalid Relay data frame'));
+          if (this.isRelayPrimaryDataPlane()) {
+            this.fail(e instanceof Error ? e : new Error('Invalid Relay data frame'));
+          } else {
+            this.retireRelayDataSocket();
+          }
         }
       });
       ws.on('error', (err: Error) => {
@@ -1084,8 +1096,10 @@ export class RelayTransport {
         if (!this.dataReady) {
           const verdict: AttachVerdict = describeAttachFailure(value.code, value.reason);
           reject(new RelayAttachError(verdict.message, verdict.retryable));
-        } else {
+        } else if (this.isRelayPrimaryDataPlane()) {
           this.fail(new Error('Relay data socket closed'));
+        } else {
+          this.retireRelayDataSocket();
         }
       });
       ws.connect(relayEndpoint, (err: Error, value: boolean) => {
@@ -1101,12 +1115,44 @@ export class RelayTransport {
     });
   }
 
+  /** 切离中继但仍在等双端水位排空时注册升级腿存活探测，仅当升级腿仍活时忽略中继断链。 */
+  markRelayDataSocketDraining(isUpgradedLegActive?: () => boolean): void {
+    if (isUpgradedLegActive !== undefined) {
+      this.isUpgradedLegActive = isUpgradedLegActive;
+    }
+  }
+
+  /** 双端排空完成后安全退役旧的中继 dataSocket。 */
+  retireRelayDataSocket(isUpgradedLegActive?: () => boolean): void {
+    if (isUpgradedLegActive !== undefined) {
+      this.isUpgradedLegActive = isUpgradedLegActive;
+    }
+    const ds: webSocket.WebSocket | undefined = this.dataSocket;
+    this.dataSocket = undefined;
+    this.dataReady = false;
+    if (ds !== undefined) {
+      this.closeSocket(ds);
+    }
+  }
+
+  private isRelayPrimaryDataPlane(): boolean {
+    if (this.dataMode !== 'relay') {
+      return false;
+    }
+    const activeFn = this.isUpgradedLegActive;
+    return activeFn === undefined || !activeFn();
+  }
+
   private handleDataSocketFrame(frame: ParsedFrame): void {
     // 数据面也有服务器帧（ping / relay），同样算链路活着的证据：
     // 只看控制通道会在「控制静默但数据还在流」时误判断线。
     this.markLinkAlive();
     if (frame.type === 'relay.detach') {
-      this.fail(new Error('Relay peer detached'));
+      if (this.isRelayPrimaryDataPlane()) {
+        this.fail(new Error('Relay peer detached'));
+      } else {
+        this.retireRelayDataSocket();
+      }
       return;
     }
     if (frame.type === 'ping') {
@@ -1364,6 +1410,7 @@ export class RelayTransport {
       }
     }
     this.dataMode = '';
+    this.isUpgradedLegActive = undefined;
     this.stopLinkWatchdog();
     this.lastInboundAt = 0;
     const ds = this.dataSocket;

@@ -1,5 +1,5 @@
 import type { ChatImage } from '../types'
-import { imagePreviewMetadata } from './image-preview-metadata'
+import { imagePreviewMetadata, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from './image-preview-metadata'
 import { MAX_PREVIEW_BYTES } from './workspace-file-preview'
 
 export type ChatImageLoader = (image: ChatImage, signal: AbortSignal) => Promise<string>
@@ -43,23 +43,23 @@ export function createChatImageLoader(sources: {
     } else if (image.attachmentId !== undefined) {
       const result = await sources.attachment(image.sessionId ?? sources.sessionId, image, signal)
       active()
-      if (!record(result) || typeof result.data !== 'string') throw invalidImage()
+      if (!record(result) || typeof result.data !== 'string') throw invalidImage('invalid')
       const echoed: Record<string, unknown> = record(result.attachment) ? result.attachment : {}
       // Only reject an explicit conflict with the supplied reference. Older
       // Hosts may echo just the id (or omit the verified fields entirely), so
       // an incomplete echo must not be treated as an invalid image.
-      if (typeof echoed.attachmentId === 'string' && echoed.attachmentId !== image.attachmentId) throw invalidImage()
-      if (image.bytes !== undefined && typeof echoed.bytes === 'number' && echoed.bytes !== image.bytes) throw invalidImage()
-      if (image.width !== undefined && typeof echoed.width === 'number' && echoed.width !== image.width) throw invalidImage()
-      if (image.height !== undefined && typeof echoed.height === 'number' && echoed.height !== image.height) throw invalidImage()
+      if (typeof echoed.attachmentId === 'string' && echoed.attachmentId !== image.attachmentId) throw invalidImage('invalid')
+      if (image.bytes !== undefined && typeof echoed.bytes === 'number' && echoed.bytes !== image.bytes) throw invalidImage('invalid')
+      if (image.width !== undefined && typeof echoed.width === 'number' && echoed.width !== image.width) throw invalidImage('invalid')
+      if (image.height !== undefined && typeof echoed.height === 'number' && echoed.height !== image.height) throw invalidImage('invalid')
       const mediaType = typeof echoed.mediaType === 'string' ? echoed.mediaType
         : typeof image.mediaType === 'string' ? image.mediaType
           : typeof result.mediaType === 'string' ? result.mediaType : undefined
-      if (mediaType === undefined) throw invalidImage()
+      if (mediaType === undefined) throw invalidImage('invalid')
       uri = validatedImageDataUri(`data:${mediaType};base64,${result.data}`)
     } else {
       const path = chatImageWorkspacePath(image.uri ?? '')
-      if (path === undefined) throw invalidImage()
+      if (path === undefined) throw invalidImage('invalid-path')
       const result = await sources.workspace(path, signal)
       active()
       uri = validatedImageDataUri(`data:${result.mimeType};base64,${result.data}`)
@@ -106,23 +106,76 @@ export function markdownImageSource(source: string, file?: string): string | und
   return base.map(segment => encodeURIComponent(segment).replace(/%3A/giu, ':')).join('/')
 }
 
+const SUPPORTED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+const MAX_BASE64_PAYLOAD_LENGTH = Math.ceil(MAX_PREVIEW_BYTES / 3) * 4
+
+export type ChatImageFailureReason =
+  | 'unsupported'
+  | 'bytes-too-large'
+  | 'dimensions-too-large'
+  | 'pixels-too-large'
+  | 'invalid'
+  | 'invalid-path'
+
 /** Bound compressed bytes and decoded pixels before passing untrusted data to the native decoder. */
 export function validatedImageDataUri(uri: string): string {
-  if (uri.length > Math.ceil(MAX_PREVIEW_BYTES / 3) * 4 + 64) throw invalidImage()
-  const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/u.exec(uri)
-  if (!match || match[2]!.length % 4 !== 0) throw invalidImage()
+  if (!uri.startsWith('data:')) throw invalidImage('invalid')
+  const comma = uri.indexOf(',', 5)
+  if (comma === -1 || comma > 128) throw invalidImage('invalid')
+  const header = uri.slice(0, comma)
+  const headerMatch = /^data:([^;,]+);base64$/u.exec(header)
+  if (!headerMatch) {
+    const mimeOnly = /^data:([^;,]+)/u.exec(header)
+    if (mimeOnly && mimeOnly[1]!.startsWith('image/') && !SUPPORTED_IMAGE_MIMES.has(mimeOnly[1]!)) {
+      throw invalidImage('unsupported')
+    }
+    throw invalidImage('invalid')
+  }
+  const declaredMime = headerMatch[1]!
+  if (!SUPPORTED_IMAGE_MIMES.has(declaredMime)) throw invalidImage('unsupported')
+  const payload = uri.slice(comma + 1)
+  if (payload.length > MAX_BASE64_PAYLOAD_LENGTH) {
+    throw invalidImage('bytes-too-large', { maxBytes: MAX_PREVIEW_BYTES })
+  }
+  if (payload.length === 0 || payload.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/u.test(payload)) {
+    throw invalidImage('invalid')
+  }
   let binary: string
-  try { binary = atob(match[2]!) } catch { throw invalidImage() }
-  if (binary.length > MAX_PREVIEW_BYTES || btoa(binary) !== match[2]) throw invalidImage()
+  try { binary = atob(payload) } catch { throw invalidImage('invalid') }
+  if (binary.length > MAX_PREVIEW_BYTES) {
+    throw invalidImage('bytes-too-large', { maxBytes: MAX_PREVIEW_BYTES })
+  }
+  if (btoa(binary) !== payload) throw invalidImage('invalid')
   const bytes = Uint8Array.from(binary, char => char.charCodeAt(0))
   const metadata = imagePreviewMetadata(bytes)
-  if (!metadata.ok || metadata.mimeType !== match[1]) throw invalidImage()
+  if (!metadata.ok) {
+    if (metadata.reason === 'unsupported') throw invalidImage('unsupported')
+    if (metadata.reason === 'too-large') {
+      if (metadata.width > MAX_IMAGE_DIMENSION || metadata.height > MAX_IMAGE_DIMENSION) {
+        throw invalidImage('dimensions-too-large', {
+          width: metadata.width,
+          height: metadata.height,
+          maxDimension: MAX_IMAGE_DIMENSION,
+        })
+      }
+      throw invalidImage('pixels-too-large', {
+        width: metadata.width,
+        height: metadata.height,
+        maxPixels: MAX_IMAGE_PIXELS,
+      })
+    }
+    throw invalidImage('invalid')
+  }
+  if (metadata.mimeType !== declaredMime) throw invalidImage('invalid')
   return uri
 }
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
-function invalidImage(): Error {
-  return Object.assign(new Error('Image unavailable or outside preview limits'), { code: 'INVALID_IMAGE' })
+function invalidImage(reason: ChatImageFailureReason, details?: Record<string, unknown>): Error {
+  return Object.assign(new Error('Image unavailable or outside preview limits'), {
+    code: 'INVALID_IMAGE',
+    details: { reason, ...details },
+  })
 }

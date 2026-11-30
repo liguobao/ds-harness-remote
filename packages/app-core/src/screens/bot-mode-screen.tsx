@@ -23,7 +23,7 @@ import { browseScope } from '../services/browse-memory'
 import { canDeleteBot, objects, resolveBotTargetSessionId, text, type BotRemoteClient } from '../services/bot-catalog'
 import { getConnectionGeneration, requireBotClient, useAppStore } from '../state/store'
 import { useBotTeamStore } from '../state/bot-store'
-import { BlurHeaderFrame, Button, EmptyState, IconButton, TopBar } from '../ui/components'
+import { BlurHeaderFrame, Button, EmptyState, ErrorBanner, IconButton, TopBar } from '../ui/components'
 import { KeyboardInset } from '../ui/keyboard-inset'
 import { useTheme } from '../ui/theme-context'
 import { useReduceMotion } from '../ui/use-reduce-motion'
@@ -90,6 +90,8 @@ export function BotModeScreen({
   const [expandedComposerProps, setExpandedComposerProps] = useState<ExpandedComposerProps | null>(null)
   const device = useAppStore(store => store.selectedDevice)
   const connectionPhase = useAppStore(store => store.connection.phase)
+  const storeError = useAppStore(store => store.error)
+  const clearStoreError = useAppStore(store => store.clearError)
   const hostScope = useAppStore(browseScope)
   const connectionGen = getConnectionGeneration()
 
@@ -439,6 +441,13 @@ export function BotModeScreen({
     <KeyboardInset>
       <View style={styles.flex}>
         <BlurHeaderFrame header={header} inset>
+          {screenActive && !splitView && !drawerOpen && storeError !== undefined && (
+            <ErrorBanner
+              message={storeError}
+              onDismiss={clearStoreError}
+              style={styles.storeErrorBanner}
+            />
+          )}
           {selectedId === undefined ? (
             <BotSidebarSection
               searchQuery={rosterSearch}
