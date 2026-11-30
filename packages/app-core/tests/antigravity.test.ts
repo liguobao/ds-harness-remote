@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentAcpClient } from '@dsh-remote/client-core'
-import { loadAntigravityCatalog, mergeAntigravityCatalog, readAntigravityHistory } from '../src/services/antigravity'
-import { applyCursorFrame, createAntigravitySession, createAntigravityWorkspace, foldAcpHistory } from '../src/services/cursor'
+import { loadAcpBackendCatalog, mergeAcpBackendCatalog, readAcpBackendHistory } from '../src/services/acp-backends'
+import { applyCursorFrame, createAcpSession, createAcpWorkspace, foldAcpHistory } from '../src/services/cursor'
 
 describe('AGY catalog and recovery', () => {
   it('rediscovers Host sessions and preserves an empty local session and running state during reconnect', async () => {
@@ -9,12 +9,12 @@ describe('AGY catalog and recovery', () => {
       ? [{ path: '/host/project', title: 'Project' }]
       : { items: [{ conversationId: 'durable', title: 'Saved title', updatedAt: 123 }] })
     const client = { call } as unknown as AgentAcpClient
-    const catalog = await loadAntigravityCatalog(client)
+    const catalog = await loadAcpBackendCatalog('antigravity', client)
     expect(call).toHaveBeenCalledWith('dsh/sessionList', { backend: 'antigravity', path: '/host/project', limit: 100, prewarm: false })
-    const blank = createAntigravitySession({ acpSessionId: 'new', cwd: '/host/project' })
+    const blank = createAcpSession({ backend: 'antigravity', acpSessionId: 'new', cwd: '/host/project' })
     const running = { ...catalog.sessions[0]!, title: 'Old title', running: true }
-    const workspace = { ...createAntigravityWorkspace('/host/project'), sessionIds: [blank.sessionId, running.sessionId] }
-    const merged = mergeAntigravityCatalog(catalog, [workspace], [blank, running])
+    const workspace = { ...createAcpWorkspace('antigravity', '/host/project'), sessionIds: [blank.sessionId, running.sessionId] }
+    const merged = mergeAcpBackendCatalog('antigravity', catalog, [workspace], [blank, running])
     expect(merged.workspaces[0]?.sessionIds).toEqual(['antigravity:durable', 'antigravity:new'])
     expect(merged.sessions.find(item => item.nativeId === 'durable')).toMatchObject({ title: 'Saved title', running: true, updatedAt: 123 })
     expect(merged.sessions.find(item => item.nativeId === 'new')).toMatchObject({ blank: true })
@@ -25,14 +25,14 @@ describe('AGY catalog and recovery', () => {
       id: 'image-user', source: { kind: 'user' }, content: [{ type: 'text', text: 'Read this' },
         { type: 'image', mimeType: 'image/png', data: 'aGVsbG8=' }],
     } } }] }))
-    const events = await readAntigravityHistory({ transferCall } as unknown as AgentAcpClient, 'durable')
+    const events = await readAcpBackendHistory('antigravity', { transferCall } as unknown as AgentAcpClient, 'durable')
     expect(transferCall).toHaveBeenCalledWith('dsh/sessionHistory', { backend: 'antigravity', sessionId: 'durable' }, undefined)
     const user = foldAcpHistory(events, 'antigravity:durable')[0]
     expect(user).toMatchObject({ role: 'user', images: [{ uri: 'data:image/png;base64,aGVsbG8=' }] })
   })
 
   it('provides default permission projection on newly created AGY sessions', () => {
-    const session = createAntigravitySession({ acpSessionId: 'perm-1', cwd: '/host/project' })
+    const session = createAcpSession({ backend: 'antigravity', acpSessionId: 'perm-1', cwd: '/host/project' })
     expect(session.projections?.values?.permissions).toMatchObject({
       currentValue: 'workspace-write',
       options: [
@@ -43,7 +43,7 @@ describe('AGY catalog and recovery', () => {
   })
 
   it('propagates failed history reads instead of reporting an empty conversation', async () => {
-    await expect(readAntigravityHistory({ transferCall: vi.fn(async () => { throw new Error('offline') }) } as unknown as AgentAcpClient, 'durable')).rejects.toThrow('offline')
+    await expect(readAcpBackendHistory('antigravity', { transferCall: vi.fn(async () => { throw new Error('offline') }) } as unknown as AgentAcpClient, 'durable')).rejects.toThrow('offline')
   })
 
   it('matches AGY tool start and completion by callId and preserves its input', () => {
