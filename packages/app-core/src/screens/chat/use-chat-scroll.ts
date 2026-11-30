@@ -106,7 +106,8 @@ export function useChatScroll({
   /** Re-pin while the first session layout (markdown / images) is still settling. */
   const initialPinRef = useRef(true)
   const [newContent, setNewContent] = useState(false)
-  const initialLimitForCurrent = resolveInitialTailLimit(visibleSections, TAIL_WINDOW_SIZE)
+  const initialTailSize = resolveInitialTailLimit(visibleSections, TAIL_WINDOW_SIZE)
+  const initialLimitForCurrent = visibleSections.length > initialTailSize ? initialTailSize : undefined
   const [windowState, setWindowState] = useState<{
     key: string
     tailLimit: number | undefined
@@ -466,7 +467,7 @@ export function useChatScroll({
       if (prev.key !== memoryKey) return prev
       const shouldClearCold = prev.coldPending && hasVisibleSections
       const resolvedTailLimit = shouldClearCold
-        ? (prev.tailLimit !== undefined ? initialLimitRef.current : undefined)
+        ? (savedPosition.current?.atBottom !== false ? initialLimitRef.current : undefined)
         : prev.tailLimit
       const nextFirstKey = prev.firstKey !== undefined ? prev.firstKey : firstMountedKey
       const resolvedFirstKey = resolvedTailLimit !== undefined ? nextFirstKey : undefined
@@ -766,14 +767,12 @@ export function useChatScroll({
       initialPinRef.current = false
       scheduleScrollToBottom()
     }
-  }, [onListScroll, scheduleScrollToBottom])
+  }, [scheduleScrollToBottom])
 
   const onListDragEnd = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     onListScroll(event)
-    const velocityY = Math.abs(event.nativeEvent.velocity?.y ?? 0)
-    if (velocityY <= 0.05) {
-      finishListScroll(event)
-    }
+    // A release at the edge can report speed without starting momentum.
+    finishListScroll(event)
   }, [onListScroll, finishListScroll])
 
   const onListMomentumEnd = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
