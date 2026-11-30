@@ -71,6 +71,7 @@ export interface AdaptiveTransportOptions {
 }
 
 export interface AdaptiveDisconnectDiagnostic {
+  rediscoverGateway?: boolean
   reason: 'control-closed' | 'control-error' | 'invalid-control-frame' | 'webrtc-closed'
   closeCode?: number
   errorCode?: ErrorCode
@@ -644,6 +645,11 @@ export class AdaptiveTransport extends BaseTransport {
   }
 
   private controlLost(error: Error, diagnostic: AdaptiveDisconnectDiagnostic): void {
+    if (diagnostic.closeCode === 1013 && diagnostic.closeReason === 'rediscover gateway') {
+      // A lease can recover on the same gateway only. Let the App resolve the next endpoint.
+      this.failConnection(error, { ...diagnostic, rediscoverGateway: true })
+      return
+    }
     const dataPlaneAlive = this.dataMode === 'webrtc'
       ? this.rtc?.getStats().connected === true
       : (this.dataReady && this.dataSocket?.readyState === WebSocket.OPEN) || this.isUpgradedLegActive?.() === true

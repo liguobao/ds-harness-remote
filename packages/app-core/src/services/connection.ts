@@ -59,7 +59,7 @@ function getIpv6Pair(path: NonNullable<ConnectionNetworkDetails['webRtc']>) {
 }
 
 export type MuxFrameHandler = (frame: MuxStreamFrame) => void
-export type CloseHandler = (options?: { retryable: boolean; lastTransport?: 'lan' | 'p2p' | 'turn' | 'relay' }) => void
+export type CloseHandler = (options?: { retryable: boolean; rediscoverGateway?: boolean; lastTransport?: 'lan' | 'p2p' | 'turn' | 'relay' }) => void
 type RemoteHarnessClient = HarnessAlphaClient
 
 export interface AndroidConnectionOptions {
@@ -136,6 +136,7 @@ export class AndroidRemoteConnection {
     this.muxHandler = onFrame
     let webRtcFallback = false
     let retryableClose = true
+    let rediscoverGateway = false
     let lastTransport: 'lan' | 'p2p' | 'turn' | 'relay' | undefined
     const createTransport = () => new AdaptiveTransport(websocketUrl(baseUrl), {
       role: 'client',
@@ -171,6 +172,7 @@ export class AndroidRemoteConnection {
       iceServersTimeoutMs: 5_000,
       fetchIceServers: options.fetchIceServers,
       onDisconnect: event => {
+        rediscoverGateway = event.rediscoverGateway === true
         // Refused/replaced credentials, protocol errors and malformed frames
         // need manual recovery; do not automatically compete for ownership.
         const retryableControlClose = event.closeCode !== undefined
@@ -244,7 +246,7 @@ export class AndroidRemoteConnection {
         this.cursor = undefined
         this.acpBackends.clear()
         this.sessionTools = undefined
-        options.onClose?.({ retryable: retryableClose, ...(lastTransport !== undefined ? { lastTransport } : {}) })
+        options.onClose?.({ retryable: retryableClose, ...(rediscoverGateway && { rediscoverGateway }), ...(lastTransport !== undefined ? { lastTransport } : {}) })
       })
       await core.connect()
       if (attempt !== this.connectionAttempt || this.core !== core) throw new Error('The connection attempt was superseded.')

@@ -79748,6 +79748,10 @@ var AdaptiveTransport = class extends BaseTransport {
     return this.dataMode === "relay" && this.isUpgradedLegActive?.() !== true;
   }
   controlLost(error62, diagnostic) {
+    if (diagnostic.closeCode === 1013 && diagnostic.closeReason === "rediscover gateway") {
+      this.failConnection(error62, { ...diagnostic, rediscoverGateway: true });
+      return;
+    }
     const dataPlaneAlive = this.dataMode === "webrtc" ? this.rtc?.getStats().connected === true : this.dataReady && this.dataSocket?.readyState === WebSocket.OPEN || this.isUpgradedLegActive?.() === true;
     if (error62.retryable === false || !this.lease?.canDetach() || !dataPlaneAlive) {
       this.failConnection(error62, diagnostic);
