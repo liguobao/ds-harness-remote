@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
-import { ArrowDownToLine, Layers, Send, X } from 'lucide-react-native'
+import { ArrowDownToLine, ChevronRight, Layers, Send, X } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import { object, objects, text, type BotObject, type BotRemoteClient } from '../../services/bot-catalog'
 import { Button, IconButton } from '../../ui/components'
@@ -34,15 +34,25 @@ export function BotTaskBar({
 }) {
   const localStyles = useThemedStyles(createTaskStyles)
   const { colors } = useTheme()
+  const [barViewport, setBarViewport] = useState(0)
+  const [barContentWidth, setBarContentWidth] = useState(0)
+  const [barScrollX, setBarScrollX] = useState(0)
+  // Right-edge affordance: pills past the viewport are reachable by swiping.
+  const canScrollRight = barContentWidth > barViewport + 1 && barScrollX + barViewport < barContentWidth - 1
   if (!canBackground && tasks.length === 0) return null
 
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={localStyles.bar}
-      contentContainerStyle={localStyles.barContent}
-    >
+    <View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={localStyles.bar}
+        contentContainerStyle={localStyles.barContent}
+        onLayout={({ nativeEvent }) => setBarViewport(nativeEvent.layout.width)}
+        onContentSizeChange={setBarContentWidth}
+        onScroll={({ nativeEvent }) => setBarScrollX(nativeEvent.contentOffset.x)}
+        scrollEventThrottle={16}
+      >
       {canBackground && (
         <Pressable
           key={`bg:${botId}:${sessionId}`}
@@ -75,7 +85,13 @@ export function BotTaskBar({
           </Pressable>
         )
       })}
-    </ScrollView>
+      </ScrollView>
+      {canScrollRight && (
+        <View pointerEvents="none" style={localStyles.scrollHint}>
+          <ChevronRight size={14} color={colors.muted} />
+        </View>
+      )}
+    </View>
   )
 }
 
@@ -217,7 +233,10 @@ export function BotTaskDetailModal({
 const createTaskStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     bar: {
+      // Horizontal pill rows get squeezed by the parent conversation column under
+      // layout pressure (flexShrink defaults to 1), clipping the chips vertically.
       flexGrow: 0,
+      flexShrink: 0,
       marginBottom: 4,
     },
     barContent: {
@@ -225,14 +244,15 @@ const createTaskStyles = (colors: ThemeColors) =>
       alignItems: 'center',
       gap: spacing.xs,
       paddingHorizontal: 14,
-      paddingVertical: 4,
+      paddingVertical: 2,
     },
     bgChip: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
+      minHeight: 28,
       paddingHorizontal: 10,
-      paddingVertical: 6,
+      paddingVertical: 5,
       borderRadius: radius.pill,
       backgroundColor: colors.primarySoft,
       borderWidth: StyleSheet.hairlineWidth,
@@ -248,8 +268,9 @@ const createTaskStyles = (colors: ThemeColors) =>
       alignItems: 'center',
       gap: 6,
       maxWidth: 180,
+      minHeight: 28,
       paddingHorizontal: 10,
-      paddingVertical: 6,
+      paddingVertical: 5,
       borderRadius: radius.pill,
       backgroundColor: colors.surfaceStrong,
       borderWidth: StyleSheet.hairlineWidth,
@@ -259,6 +280,17 @@ const createTaskStyles = (colors: ThemeColors) =>
       width: 6,
       height: 6,
       borderRadius: 3,
+    },
+    scrollHint: {
+      position: 'absolute',
+      right: 2,
+      top: 0,
+      bottom: 4,
+      width: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.surfaceStrong,
+      opacity: 0.9,
     },
     taskText: {
       ...type.caption,
