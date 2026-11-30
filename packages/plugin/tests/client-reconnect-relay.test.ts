@@ -65,7 +65,7 @@ it('rechecks membership and pinned keys with a fresh Noise channel after relay l
       close() { this.readyState = 3; this.noise?.destroy() }
     }
     vi.stubGlobal('WebSocket', Socket)
-    const server = { baseUrl: 'https://relay.test', bindIdentity() {},
+    const server = { baseUrl: 'https://relay.test', bindIdentity() {}, discoverPeerGateway: async () => 'https://relay.test',
       listDevices: vi.fn(async () => [host]), deviceFor: vi.fn(async () => host),
       presenceFor: async () => ({ online: true }), authenticate: vi.fn(async () => ({ accessToken: 'test-token' })),
     }
