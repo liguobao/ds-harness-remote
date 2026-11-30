@@ -860,7 +860,8 @@ Host 拒绝指向其他位置的符号链接。Host 转发时删除 `workspaceId
 Host 要求返回的目录位于源仓库的 `.dsh/gitworktree` 直属目录下，且与源仓库共享 Git 数据目录。
 Host 只返回已验证的 `path` 和 `created`。远程工具调用 `workspace/create` 注册该目录。
 调用方可用返回的 `workspaceId` 调用 `remote_create_session`。
-远程工具用 `operationId` 保存创建结果。注册失败时，回执保留已知路径供用户检查。
+远程工具用 `operationId` 保存创建结果。HTTP 500 等结果为 `unknown`，调用方不得自动重试。
+注册失败时，回执保留已知路径供用户检查。
 
 2026-11-28 对齐 [DS-Bot v0.4.1](https://github.com/Fei2411/DS-Bot/tree/v0.4.1)：
 暴露团队与会话相关命名 endpoint（含模型供应商、密钥、连接器、IM、部分电脑/浏览器辅助动作、诊断、头像、分组、记忆编辑与 Side Chat），并保留旧 Host 兼容端点 `btw`、`btw-cancel`、`room-continue`、`bot-new-part`、`bot-open-part`。

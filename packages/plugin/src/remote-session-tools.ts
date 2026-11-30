@@ -211,7 +211,7 @@ export class RemoteSessionTools {
           } }, active) as { status?: number; json?: { path?: unknown; created?: unknown } }
           const json = result.json
           if (result.status !== 200) {
-            knownRejected = true
+            knownRejected = result.status === 404
             fail(result.status === 404 ? 'WORKTREE_PLUGIN_UNAVAILABLE' : 'WORKTREE_CREATE_FAILED')
           }
           if (typeof json?.path !== 'string' || typeof json?.created !== 'boolean') {

@@ -90580,7 +90580,7 @@ var RemoteSessionTools = class {
           } }, active2);
           const json2 = result.json;
           if (result.status !== 200) {
-            knownRejected = true;
+            knownRejected = result.status === 404;
             fail4(result.status === 404 ? "WORKTREE_PLUGIN_UNAVAILABLE" : "WORKTREE_CREATE_FAILED");
           }
           if (typeof json2?.path !== "string" || typeof json2?.created !== "boolean") {

@@ -65,7 +65,12 @@ function fixture() {
   const connect: RemoteToolConnection = async (_host, active, query) => {
     active.throwIfAborted()
     return query({ features: { remoteGateway: state.supported, pluginRoute: state.pluginRoute }, client: {
-      rpc: async () => { state.routeCalls++; return { status: state.routeStatus, json: { path: '/project/.dsh/gitworktree/branch', created: true } } },
+      rpc: async () => {
+        state.routeCalls++
+        return { status: state.routeStatus, json: state.routeStatus === 200
+          ? { path: '/project/.dsh/gitworktree/branch', created: true }
+          : { error: state.routeStatus === 404 ? 'Not Found' : 'Git failed after checkout' } }
+      },
     } } as unknown as ConnectedRemote, active)
   }
   const tools = new RemoteSessionTools(connect)
@@ -94,6 +99,18 @@ describe('Native Remote session tool boundaries', () => {
     const { sessionId: _, ...source } = target
     const receipt = await f.tools.run('remote_create_worktree', { ...source, operationId, branch: 'main' }, signal())
     expect(receipt).toMatchObject({ status: 'rejected', reason: 'WORKTREE_PLUGIN_UNAVAILABLE' })
+    expect(f.invoke).not.toHaveBeenCalled()
+  })
+  it('keeps a server error uncertain because Git may have created the worktree', async () => {
+    const f = fixture()
+    f.state.pluginRoute = true
+    f.state.routeStatus = 500
+    const { sessionId: _, ...source } = target
+    const args = { ...source, operationId, branch: 'main', cutout: true }
+    const receipt = await f.tools.run('remote_create_worktree', args, signal())
+    expect(receipt).toMatchObject({ status: 'unknown', operationId })
+    expect(await f.tools.run('remote_create_worktree', args, signal())).toEqual(receipt)
+    expect(f.state.routeCalls).toBe(1)
     expect(f.invoke).not.toHaveBeenCalled()
   })
   it('keeps the created path when workspace registration fails', async () => {
