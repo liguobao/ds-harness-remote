@@ -91137,8 +91137,11 @@ var TypertGatewaySwitch = class {
   }
   /** Original local dispatcher, used by the Host bridge without switch recursion. */
   local(callingPeer) {
-    const peer = callingPeer ?? this.fallbackPeer?.();
-    const invoke = (request2) => this.localInvoke({ ...request2, ...peer === void 0 ? {} : { peer } });
+    const resolvePeer = () => callingPeer ?? this.fallbackPeer?.();
+    const invoke = (request2) => {
+      const peer = resolvePeer();
+      return this.localInvoke({ ...request2, ...peer === void 0 ? {} : { peer } });
+    };
     const dispatch = this.localDispatch === void 0 ? (async (endpoint, payload, signal) => {
       try {
         const request2 = requestFromCarrier(endpoint, payload, signal);
@@ -91146,15 +91149,23 @@ var TypertGatewaySwitch = class {
       } catch (error62) {
         return { ok: false, error: this.failure(error62) };
       }
-    }) : (endpoint, payload, signal) => this.localDispatch(endpoint, payload, signal, peer);
+    }) : (endpoint, payload, signal) => this.localDispatch(endpoint, payload, signal, resolvePeer());
     const open8 = this.localOpen === void 0 ? (async (endpoint, payload, signal) => {
       if (this.localStream === void 0) throw new Error("The local Harness Gateway does not support Remote streams.");
+      const peer = resolvePeer();
       return this.localStream({ ...requestFromCarrier(endpoint, payload, signal), ...peer === void 0 ? {} : { peer } });
-    }) : (endpoint, payload, signal, uplink) => this.localOpen(endpoint, payload, signal, uplink, peer);
+    }) : (endpoint, payload, signal, uplink) => this.localOpen(endpoint, payload, signal, uplink, resolvePeer());
     return {
       invoke,
-      peer,
-      ...this.localStream === void 0 ? {} : { stream: (request2) => this.localStream({ ...request2, ...peer === void 0 ? {} : { peer } }) },
+      get peer() {
+        return resolvePeer();
+      },
+      ...this.localStream === void 0 ? {} : {
+        stream: (request2) => {
+          const peer = resolvePeer();
+          return this.localStream({ ...request2, ...peer === void 0 ? {} : { peer } });
+        }
+      },
       dispatch,
       open: open8,
       failure: (error62) => this.failure(error62),
@@ -91291,17 +91302,22 @@ function linkControl(signal) {
   else signal.addEventListener("abort", () => control.abort(signal.reason), { once: true });
   return control;
 }
+function hasPeerSignal(peer) {
+  if (!isRecord10(peer)) return false;
+  const signal = peer.signal;
+  return typeof signal === "object" && signal !== null && typeof signal.aborted === "boolean" && typeof signal.addEventListener === "function";
+}
 function createLocalOpen(gateway, runtime) {
   const open8 = runtime.openWireStream;
   if (open8 !== void 0) {
-    return usesRc1Arity(open8) ? (endpoint, payload, signal, uplink, peer) => peer === void 0 ? Promise.reject(missingPeerError(endpoint)) : open8.call(runtime, endpoint, payload, uplink ?? endedUplink(), peer, signal, linkControl(signal)) : (endpoint, payload, signal) => open8.call(runtime, endpoint, payload, signal);
+    return usesRc1Arity(open8) ? (endpoint, payload, signal, uplink, peer) => !hasPeerSignal(peer) ? Promise.reject(missingPeerError(endpoint)) : open8.call(runtime, endpoint, payload, uplink ?? endedUplink(), peer, signal, linkControl(signal)) : (endpoint, payload, signal) => open8.call(runtime, endpoint, payload, signal);
   }
   const wire = gateway.wireStream;
   if (wire === void 0) return void 0;
   const wireOpen = wire.open;
   if (usesRc1Arity(wireOpen)) {
     const rc1 = wireOpen;
-    return (endpoint, payload, signal, uplink, peer) => peer === void 0 ? Promise.reject(missingPeerError(endpoint)) : rc1.call(wire, endpoint, payload, uplink ?? endedUplink(), peer, signal);
+    return (endpoint, payload, signal, uplink, peer) => !hasPeerSignal(peer) ? Promise.reject(missingPeerError(endpoint)) : rc1.call(wire, endpoint, payload, uplink ?? endedUplink(), peer, signal);
   }
   const legacy = wireOpen;
   return (endpoint, payload, signal) => legacy.call(wire, endpoint, payload, signal);
@@ -119105,6 +119121,7 @@ async function assertRemoteEventSource(gateway) {
 }
 
 // packages/plugin/src/owner-peer.ts
+import { randomUUID as randomUUID23 } from "node:crypto";
 function ownerPeerConstructor(connectionExports) {
   const candidate = typeof connectionExports.Peer === "function" ? connectionExports.Peer : connectionExports.OperatorPeer;
   return typeof candidate === "function" ? candidate : void 0;
@@ -119114,17 +119131,103 @@ function createOwnerPeerFactory(ctx, constructor, connection) {
     const interactions = options?.interactions ?? "answer";
     if (constructor !== void 0) {
       try {
-        return new constructor(ctx, { principal: { kind: "owner" }, interactions });
+        const candidate = new constructor(ctx, { principal: { kind: "owner" }, interactions });
+        if (isValidOwnerPeer(candidate, interactions)) return candidate;
+        tryDisposePeer(candidate);
       } catch {
       }
     }
-    const createPeer = connection?.createPeer;
-    if (typeof createPeer !== "function") return void 0;
+    let resolvedConnection;
     try {
-      return createPeer.call(connection, { principal: { kind: "owner" }, interactions });
+      resolvedConnection = typeof connection === "function" ? connection() : connection;
+    } catch {
+      resolvedConnection = void 0;
+    }
+    const createPeer = resolvedConnection?.createPeer;
+    if (typeof createPeer === "function") {
+      try {
+        const candidate = createPeer.call(resolvedConnection, { principal: { kind: "owner" }, interactions });
+        if (isValidOwnerPeer(candidate, interactions)) return candidate;
+        tryDisposePeer(candidate);
+      } catch {
+      }
+    }
+    return createStandInOwnerPeer(ctx, interactions);
+  };
+}
+function isRecord31(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function isLiveAbortSignal(value) {
+  return typeof value === "object" && value !== null && typeof value.aborted === "boolean" && typeof value.addEventListener === "function" && value.aborted === false;
+}
+function isValidOwnerPeer(candidate, expectedInteractions) {
+  if (!isRecord31(candidate)) return false;
+  if (!isLiveAbortSignal(candidate.signal)) return false;
+  if (!isRecord31(candidate.principal) || candidate.principal.kind !== "owner") return false;
+  return candidate.interactions === expectedInteractions;
+}
+function tryDisposePeer(candidate) {
+  if (!isRecord31(candidate) || typeof candidate.dispose !== "function") return;
+  try {
+    const result = candidate.dispose.call(candidate);
+    if (result !== null && (typeof result === "object" || typeof result === "function") && typeof result.then === "function") {
+      void Promise.resolve(result).catch(() => void 0);
+    }
+  } catch {
+  }
+}
+function isDisposedContext(ctx) {
+  if (!isRecord31(ctx) || !isRecord31(ctx.fiber)) return false;
+  const fiber = ctx.fiber;
+  return fiber.uid === null || fiber.disposed === true || fiber.state === 4 || fiber.state === 5;
+}
+function createStandInOwnerPeer(ctx, interactions) {
+  if (isDisposedContext(ctx)) return void 0;
+  const id7 = randomUUID23();
+  const lifetime2 = new AbortController();
+  const abortLifetime = () => {
+    if (!lifetime2.signal.aborted) {
+      lifetime2.abort(new Error(`Peer ${id7} was disposed`));
+    }
+  };
+  let detach;
+  if (isRecord31(ctx) && typeof ctx.effect === "function") {
+    try {
+      const stop = ctx.effect(
+        () => () => {
+          abortLifetime();
+        },
+        "ds-harness-remote stand-in owner peer"
+      );
+      if (typeof stop === "function") {
+        detach = stop;
+      }
     } catch {
       return void 0;
     }
+  }
+  let disposed;
+  const dispose = () => {
+    if (disposed !== void 0) return disposed;
+    abortLifetime();
+    const stop = detach;
+    detach = void 0;
+    disposed = (async () => {
+      if (stop === void 0) return;
+      try {
+        await stop();
+      } catch {
+      }
+    })();
+    return disposed;
+  };
+  return {
+    id: id7,
+    principal: { kind: "owner" },
+    interactions,
+    signal: lifetime2.signal,
+    dispose
   };
 }
 
@@ -119730,11 +119833,10 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
       connectionExports = await import("@deepseek-ai/dsh-client-connection");
     } catch {
     }
-    const connectionService = ctx.get("connection", false);
     const createOwnerPeer = createOwnerPeerFactory(
       ctx,
       ownerPeerConstructor(connectionExports),
-      connectionService
+      () => safeGetService2(ctx, "connection")
     );
     const hostConnectionPeer = createOwnerPeer();
     let fallbackPeer = hostConnectionPeer;
@@ -119747,10 +119849,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
     localTypertGateway = hostGateway.local();
     localTypertGateway.createPeer = (options) => {
       const peer = createOwnerPeer(options);
-      if (peer === void 0) {
-        if (options?.interactions === "none") return void 0;
-        return localTypertGateway;
-      }
+      if (peer === void 0) return void 0;
       return {
         ...hostGateway.local(peer),
         dispose: async () => {
