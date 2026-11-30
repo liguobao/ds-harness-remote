@@ -605,9 +605,45 @@ export class HostServerApi {
     return parseAuthorizedPeer(result)
   }
 
-  async turnCredentials(connectionId: string): Promise<RtcIceServer[]> {
+  async discoverHostGateway(identity: HostIdentity): Promise<string | undefined> {
+    this.bindIdentity(identity)
+    const peers: Record<string, string> = {
+      'https://test-dsh.r2049.cn': 'https://test-pro.r2049.cn',
+      'https://dsh.r2049.cn': 'https://pro.r2049.cn',
+    }
+    const peer = peers[this.baseUrl] ?? this.baseUrl
+    const cached = await this.store.cachedGateway(this.baseUrl, identity.deviceId)
+    if (cached !== undefined) return cached === 'pro' ? peer : undefined
+    let route: { lane?: unknown; apiBaseUrl?: unknown; deviceWsUrl?: unknown }
+    try {
+      route = await this.request('/api/v1/routing/host', { redirect: 'error', cache: 'no-store' })
+    } catch (error) {
+      if (error instanceof ServerApiError && error.status === 404 &&
+          (['METHOD_NOT_FOUND', 'NOT_FOUND', 'REQUEST_FAILED'].includes(error.code) ||
+           error.reason === 'invalid_json' || error.reason === 'invalid_error_envelope')) {
+        await this.store.saveGateway(this.baseUrl, identity.deviceId, 'standard').catch(() => undefined)
+        return undefined
+      }
+      throw error
+    }
+    // Standard and legacy installations use the configured server origin.
+    if (route?.lane === 'standard') {
+      await this.store.saveGateway(this.baseUrl, identity.deviceId, 'standard').catch(() => undefined)
+      return undefined
+    }
+    if (route?.lane !== 'pro' || route.apiBaseUrl !== peer ||
+        route.deviceWsUrl !== peer.replace(/^http/, 'ws') + '/ws/v1/connect') {
+      throw new ServerApiError('INVALID_MESSAGE', 'Unexpected Host gateway endpoint.', false)
+    }
+    await this.store.saveGateway(this.baseUrl, identity.deviceId, 'pro').catch(() => undefined)
+    return peer
+  }
+
+  forgetHostGateway(): Promise<void> { return this.store.forgetGateway() }
+
+  async turnCredentials(connectionId: string, gatewayBaseUrl = this.baseUrl): Promise<RtcIceServer[]> {
     const result = await this.request<{ iceServers?: unknown }>(
-      `/api/v1/turn/credentials?connection_id=${encodeURIComponent(connectionId)}`,
+      `/api/v1/turn/credentials?connection_id=${encodeURIComponent(connectionId)}`, { redirect: 'error' }, gatewayBaseUrl,
     )
     if (!Array.isArray(result.iceServers)) return []
     return result.iceServers.map(parseIceServer)
@@ -748,10 +784,10 @@ export class HostServerApi {
     this.credentials = saved
   }
 
-  private async request<TResult>(path: string, init: RequestInit = {}): Promise<TResult> {
+  private async request<TResult>(path: string, init: RequestInit = {}, baseUrl = this.baseUrl): Promise<TResult> {
     const credentials = await this.authenticate()
     try {
-      return await this.publicRequest<TResult>(path, init, credentials.accessToken)
+      return await this.publicRequest<TResult>(path, init, credentials.accessToken, baseUrl)
     } catch (error) {
       // The Server may reject a bearer before its locally cached expiry.
       // Only retry an explicitly rejected, read-only request, once.
@@ -761,11 +797,11 @@ export class HostServerApi {
       init.signal?.throwIfAborted()
       const next = await this.refreshCredentials(credentials.accessToken)
       if (next.account !== credentials.account || this.identity?.deviceId !== credentials.deviceId) throw error
-      return this.publicRequest<TResult>(path, init, next.accessToken)
+      return this.publicRequest<TResult>(path, init, next.accessToken, baseUrl)
     }
   }
 
-  private async publicRequest<TResult>(path: string, init: RequestInit, accessToken?: string): Promise<TResult> {
+  private async publicRequest<TResult>(path: string, init: RequestInit, accessToken?: string, baseUrl = this.baseUrl): Promise<TResult> {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 10_000)
     const signal = AbortSignal.any([
@@ -775,7 +811,7 @@ export class HostServerApi {
     ])
     try {
       signal.throwIfAborted()
-      const response = await this.fetchImplementation(`${this.baseUrl}${path}`, {
+      const response = await this.fetchImplementation(`${baseUrl}${path}`, {
         ...init,
         signal,
         headers: {
@@ -801,7 +837,7 @@ export class HostServerApi {
           envelope?.error.retryable === true || response.status >= 500 || response.status === 429,
           response.status,
           undefined,
-          'http_error',
+          response.status === 404 && !envelope ? 'invalid_error_envelope' : 'http_error',
         )
       }
       return body as TResult

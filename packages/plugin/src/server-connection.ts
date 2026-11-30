@@ -129,6 +129,7 @@ export class HostServerConnection {
   private rtcFactory?: RtcPeerConnectionFactory
   private negotiatedCapabilities: string[] = ['transport.relay']
   private controlFrameLimits: ControlFrameByteLimits = {}
+  private gatewayBaseUrl?: string
   private heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS
   private webRtcNegotiateTimeoutMs = DEFAULT_WEBRTC_NEGOTIATE_TIMEOUT_MS
 
@@ -279,17 +280,27 @@ export class HostServerConnection {
   }
 
   private async connectOnce(): Promise<void> {
+    const gatewayBaseUrl = await this.api.discoverHostGateway(this.identity) ?? this.api.baseUrl
+    if (this.stopped) return
+    if (this.gatewayBaseUrl !== undefined && gatewayBaseUrl !== this.gatewayBaseUrl) await this.dropTunnels()
+    this.gatewayBaseUrl = gatewayBaseUrl
     const credentials = await this.api.authenticate(this.identity)
     if (this.stopped) return
     const offeredCapabilities = this.rtcFactoryProvider === undefined || this.config.forceRelay
       ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
       : [WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.lan', 'transport.p2p', 'transport.turn', 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
     const recoveryTickets = [...this.tunnels.values()].flatMap(tunnel => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64)
-    const socket = this.createWebSocket(websocketUrl(this.api.baseUrl))
+    let socket: WebSocketLike
+    try { socket = this.createWebSocket(websocketUrl(gatewayBaseUrl)) }
+    catch (error) {
+      await this.api.forgetHostGateway().catch(() => undefined)
+      throw error
+    }
     this.socket = socket
     this.controlFrameLimits = {}
     this.heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS
     this.webRtcNegotiateTimeoutMs = DEFAULT_WEBRTC_NEGOTIATE_TIMEOUT_MS
+    let reroute = false
     let acknowledged = false
     let retainOnClose = false
     let invalidControl = false
@@ -345,7 +356,9 @@ export class HostServerConnection {
         const cleanup = preserve
           ? Promise.all([...this.tunnels.values()].filter(tunnel => !tunnel.lease?.canDetach()).map(tunnel => this.dropTunnel(tunnel.connectionId)))
           : this.dropTunnels()
-        void cleanup.catch(() => undefined).finally(() => error === undefined ? resolve() : reject(error))
+        const invalidate = reroute || (!acknowledged && !this.stopped && error !== undefined)
+          ? this.api.forgetHostGateway() : Promise.resolve()
+        void Promise.allSettled([invalidate, cleanup]).finally(() => error === undefined ? resolve() : reject(error))
       }
       let forceDrainWake: (() => void) | undefined
       const handleClose = (event: { code: number; reason: string }, forced = false): void => {
@@ -358,6 +371,7 @@ export class HostServerConnection {
           return
         }
         closing = true
+        reroute = event.code === 1013 && event.reason === 'rediscover gateway'
         clearLiveness()
         const closeSemantics = classifyControlClose(event.code, event.reason)
         // Retain authenticated tunnels only for an expected Server outage or a
@@ -408,7 +422,7 @@ export class HostServerConnection {
           // tokens differently (close 4002, control `error` frame AUTH_INVALID /
           // TOKEN_EXPIRED, or close 4001 with reason AUTH_INVALID / TOKEN_EXPIRED).
           // All of them must enter the single-attempt refresh recovery path.
-          const isAuthRejection = event.code === 4002
+          const isAuthRejection = (event.code === 4002 && socketError !== 'MEMBERSHIP_REQUIRED')
             || socketError === 'AUTH_INVALID'
             || socketError === 'TOKEN_EXPIRED'
             || (event.code === 4001 && (event.reason === 'AUTH_INVALID' || event.reason === 'TOKEN_EXPIRED'))
@@ -875,7 +889,7 @@ export class HostServerConnection {
         return this.rtcFactory
       },
       fetchIceServers: async id => {
-        const servers = await this.api.turnCredentials(id).catch(() => [] as RtcIceServer[])
+        const servers = await this.api.turnCredentials(id, this.gatewayBaseUrl).catch(() => [] as RtcIceServer[])
         return tunnel.preferredTransports.includes('turn') ? servers : stunOnlyIceServers(servers)
       },
       onReceiveSequencedCiphertext: (counter, ciphertext, source) => {
@@ -1030,7 +1044,7 @@ export class HostServerConnection {
     }
     let iceServers: RtcIceServer[] = []
     try {
-      iceServers = await this.api.turnCredentials(tunnel.connectionId)
+      iceServers = await this.api.turnCredentials(tunnel.connectionId, this.gatewayBaseUrl)
     } catch (error) {
       this.logger.warn('TURN credentials unavailable; trying direct candidates', {
         connectionId: shortId(tunnel.connectionId),

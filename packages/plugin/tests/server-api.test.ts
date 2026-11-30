@@ -16,6 +16,70 @@ const cleanupContract1 = async () => {
 afterEach(cleanupContract1)
 
 describe('HostServerApi', () => {
+  it('discovers on the issuing server, scopes TURN to Pro and falls back only for a missing route', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-host-discovery-'))
+    directories.push(directory)
+    const identity = hostIdentity()
+    const store = new ServerCredentialStore(directory)
+    const primary = 'https://test-dsh.r2049.cn'
+    const pro = 'https://test-pro.r2049.cn'
+    await store.save({ serverUrl: primary, deviceId: identity.deviceId, authorizationMethod: 'account', ...tokens() })
+    const route = (base: string) => ({ lane: 'pro', apiBaseUrl: base, deviceWsUrl: base.replace('https:', 'wss:') + '/ws/v1/connect' })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json(route(pro)))
+      .mockResolvedValueOnce(json({ iceServers: [] }))
+      .mockResolvedValueOnce(errorJson('METHOD_NOT_FOUND', 'old server', 404))
+      .mockResolvedValueOnce(errorJson('DEVICE_NOT_FOUND', 'device missing', 404))
+      .mockResolvedValueOnce(errorJson('CONNECTION_FAILED', 'temporarily unavailable', 503))
+      .mockResolvedValueOnce(json(route('https://other.example')))
+    const api = new HostServerApi(primary, store, fetcher)
+    expect(await api.discoverHostGateway(identity)).toBe(pro)
+    const restarted = new HostServerApi(primary, new ServerCredentialStore(directory), fetcher)
+    expect(await restarted.discoverHostGateway(identity)).toBe(pro)
+    await api.turnCredentials('connection', pro)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 86_400_000)
+    try { expect(await store.cachedGateway(primary, identity.deviceId)).toBeUndefined() }
+    finally { clock.mockRestore() }
+    await api.forgetHostGateway()
+    expect(await api.discoverHostGateway(identity)).toBeUndefined()
+    await api.forgetHostGateway()
+    await expect(api.discoverHostGateway(identity)).rejects.toMatchObject({ status: 404, code: 'DEVICE_NOT_FOUND' })
+    await expect(api.discoverHostGateway(identity)).rejects.toMatchObject({ status: 503 })
+    await expect(api.discoverHostGateway(identity)).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+    const requests = fetcher.mock.calls.map(([url]) => String(url))
+    expect(requests[1]).toBe(pro + '/api/v1/turn/credentials?connection_id=connection')
+    expect(requests.filter((_, i) => i !== 1)).toEqual(Array(5).fill(primary + '/api/v1/routing/host'))
+    expect(fetcher.mock.calls.every(([, init]) => init?.redirect === 'error')).toBe(true)
+  })
+
+  it('uses a fixed one-day lane cache across process restarts and refreshes after expiry', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-host-gateway-cache-'))
+    directories.push(directory)
+    const primary = 'https://test-dsh.r2049.cn'
+    const pro = 'https://test-pro.r2049.cn'
+    const identity = hostIdentity()
+    const store = new ServerCredentialStore(directory)
+    const start = Date.now()
+    const day = 86_400_000
+    await store.save({ serverUrl: primary, deviceId: identity.deviceId, authorizationMethod: 'account',
+      ...tokens({ accessTokenExpiresAt: start + 2 * day, refreshTokenExpiresAt: start + 3 * day }) })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ lane: 'standard', ttlSeconds: 15 }))
+      .mockResolvedValueOnce(json({ lane: 'pro', apiBaseUrl: pro, deviceWsUrl: 'wss://test-pro.r2049.cn/ws/v1/connect' }))
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start)
+    const startHost = () => new HostServerApi(primary, new ServerCredentialStore(directory), fetcher)
+    try {
+      await expect(startHost().discoverHostGateway(identity)).resolves.toBeUndefined()
+      clock.mockReturnValue(start + day - 1)
+      await expect(startHost().discoverHostGateway(identity)).resolves.toBeUndefined()
+      expect(fetcher).toHaveBeenCalledTimes(1)
+      expect(await store.cachedGateway(primary, 'another-host')).toBeUndefined()
+      clock.mockReturnValue(start + day)
+      await expect(startHost().discoverHostGateway(identity)).resolves.toBe(pro)
+      expect(fetcher).toHaveBeenCalledTimes(2)
+    } finally { clock.mockRestore() }
+  })
+
   it('waits to register until account verification succeeds on the issuing Server', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-server-2fa-'))
     directories.push(directory)

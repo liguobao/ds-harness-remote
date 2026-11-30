@@ -1270,6 +1270,7 @@ describe('HostAttentionTracker', () => {
 
     const api = {
       baseUrl: 'https://server.example',
+      forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
       authenticate: vi.fn(async () => ({ accessToken: 'tok', refreshToken: 'ref', expiresAt: Date.now() + 60_000 })),
       deviceFor: vi.fn(),
       refreshCredentials: vi.fn(),

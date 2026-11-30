@@ -73766,6 +73766,21 @@ var ServerCredentialStore = class {
     this.migrationGate = coordination?.gate;
     this.generationPath = coordination?.generation ?? this.legacyGenerationPath;
   }
+  get gatewayCachePath() {
+    return join(dirname(this.generationPath), "host-gateway.json");
+  }
+  async cachedGateway(serverUrl, deviceId) {
+    const cache = external_exports.object({ serverUrl: external_exports.string(), deviceId: external_exports.string(), lane: external_exports.enum(["standard", "pro"]), savedAt: external_exports.number() }).safeParse(await readPrivateJson(this.gatewayCachePath).catch(() => void 0));
+    if (!cache.success || cache.data.serverUrl !== serverUrl || cache.data.deviceId !== deviceId) return void 0;
+    const age = Date.now() - cache.data.savedAt;
+    return age >= 0 && age < 24 * 60 * 60 * 1e3 ? cache.data.lane : void 0;
+  }
+  async saveGateway(serverUrl, deviceId, lane) {
+    await atomicWritePrivate(this.gatewayCachePath, JSON.stringify({ serverUrl, deviceId, lane, savedAt: Date.now() }));
+  }
+  async forgetGateway() {
+    await rm(this.gatewayCachePath, { force: true });
+  }
   /** Each process owns one queue record. A dead process cannot hold the queue. */
   async withRefreshLock(operation) {
     const gate = this.migrationGate;
@@ -73842,6 +73857,7 @@ var ServerCredentialStore = class {
   }
   async clearWhileLocked(revision) {
     await rm(join(dirname(this.path), "host-pairing.json"), { force: true });
+    await this.forgetGateway();
     await this.advanceGeneration(revision);
     await rm(this.path, { force: true });
   }
@@ -75661,9 +75677,43 @@ var HostServerApi = class {
     const result = await this.request(`/api/v1/devices/${encodeURIComponent(peerDeviceId)}`, { signal });
     return parseAuthorizedPeer(result);
   }
-  async turnCredentials(connectionId) {
+  async discoverHostGateway(identity3) {
+    this.bindIdentity(identity3);
+    const peers = {
+      "https://test-dsh.r2049.cn": "https://test-pro.r2049.cn",
+      "https://dsh.r2049.cn": "https://pro.r2049.cn"
+    };
+    const peer = peers[this.baseUrl] ?? this.baseUrl;
+    const cached2 = await this.store.cachedGateway(this.baseUrl, identity3.deviceId);
+    if (cached2 !== void 0) return cached2 === "pro" ? peer : void 0;
+    let route;
+    try {
+      route = await this.request("/api/v1/routing/host", { redirect: "error", cache: "no-store" });
+    } catch (error62) {
+      if (error62 instanceof ServerApiError && error62.status === 404 && (["METHOD_NOT_FOUND", "NOT_FOUND", "REQUEST_FAILED"].includes(error62.code) || error62.reason === "invalid_json" || error62.reason === "invalid_error_envelope")) {
+        await this.store.saveGateway(this.baseUrl, identity3.deviceId, "standard").catch(() => void 0);
+        return void 0;
+      }
+      throw error62;
+    }
+    if (route?.lane === "standard") {
+      await this.store.saveGateway(this.baseUrl, identity3.deviceId, "standard").catch(() => void 0);
+      return void 0;
+    }
+    if (route?.lane !== "pro" || route.apiBaseUrl !== peer || route.deviceWsUrl !== peer.replace(/^http/, "ws") + "/ws/v1/connect") {
+      throw new ServerApiError("INVALID_MESSAGE", "Unexpected Host gateway endpoint.", false);
+    }
+    await this.store.saveGateway(this.baseUrl, identity3.deviceId, "pro").catch(() => void 0);
+    return peer;
+  }
+  forgetHostGateway() {
+    return this.store.forgetGateway();
+  }
+  async turnCredentials(connectionId, gatewayBaseUrl = this.baseUrl) {
     const result = await this.request(
-      `/api/v1/turn/credentials?connection_id=${encodeURIComponent(connectionId)}`
+      `/api/v1/turn/credentials?connection_id=${encodeURIComponent(connectionId)}`,
+      { redirect: "error" },
+      gatewayBaseUrl
     );
     if (!Array.isArray(result.iceServers)) return [];
     return result.iceServers.map(parseIceServer);
@@ -75774,19 +75824,19 @@ var HostServerApi = class {
     }
     this.credentials = saved;
   }
-  async request(path, init = {}) {
+  async request(path, init = {}, baseUrl = this.baseUrl) {
     const credentials = await this.authenticate();
     try {
-      return await this.publicRequest(path, init, credentials.accessToken);
+      return await this.publicRequest(path, init, credentials.accessToken, baseUrl);
     } catch (error62) {
       if (this.identity?.deviceId !== credentials.deviceId || (init.method ?? "GET") !== "GET" || !(error62 instanceof ServerApiError) || error62.status !== 401 || error62.code !== "AUTH_INVALID" && error62.code !== "TOKEN_EXPIRED") throw error62;
       init.signal?.throwIfAborted();
       const next = await this.refreshCredentials(credentials.accessToken);
       if (next.account !== credentials.account || this.identity?.deviceId !== credentials.deviceId) throw error62;
-      return this.publicRequest(path, init, next.accessToken);
+      return this.publicRequest(path, init, next.accessToken, baseUrl);
     }
   }
-  async publicRequest(path, init, accessToken) {
+  async publicRequest(path, init, accessToken, baseUrl = this.baseUrl) {
     const controller = new AbortController();
     const timer2 = setTimeout(() => controller.abort(), 1e4);
     const signal = AbortSignal.any([
@@ -75796,7 +75846,7 @@ var HostServerApi = class {
     ]);
     try {
       signal.throwIfAborted();
-      const response = await this.fetchImplementation(`${this.baseUrl}${path}`, {
+      const response = await this.fetchImplementation(`${baseUrl}${path}`, {
         ...init,
         signal,
         headers: {
@@ -75826,7 +75876,7 @@ var HostServerApi = class {
           envelope?.error.retryable === true || response.status >= 500 || response.status === 429,
           response.status,
           void 0,
-          "http_error"
+          response.status === 404 && !envelope ? "invalid_error_envelope" : "http_error"
         );
       }
       return body;
@@ -114190,6 +114240,7 @@ var HostServerConnection = class {
   rtcFactory;
   negotiatedCapabilities = ["transport.relay"];
   controlFrameLimits = {};
+  gatewayBaseUrl;
   heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS;
   webRtcNegotiateTimeoutMs = DEFAULT_WEBRTC_NEGOTIATE_TIMEOUT_MS;
   start() {
@@ -114318,15 +114369,26 @@ var HostServerConnection = class {
     }
   }
   async connectOnce() {
+    const gatewayBaseUrl = await this.api.discoverHostGateway(this.identity) ?? this.api.baseUrl;
+    if (this.stopped) return;
+    if (this.gatewayBaseUrl !== void 0 && gatewayBaseUrl !== this.gatewayBaseUrl) await this.dropTunnels();
+    this.gatewayBaseUrl = gatewayBaseUrl;
     const credentials = await this.api.authenticate(this.identity);
     if (this.stopped) return;
     const offeredCapabilities = this.rtcFactoryProvider === void 0 || this.config.forceRelay ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.relay", "transport.relay.attach", ...this.hostCapabilities()] : [WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.lan", "transport.p2p", "transport.turn", "transport.relay", "transport.relay.attach", ...this.hostCapabilities()];
     const recoveryTickets = [...this.tunnels.values()].flatMap((tunnel) => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64);
-    const socket = this.createWebSocket(websocketUrl2(this.api.baseUrl));
+    let socket;
+    try {
+      socket = this.createWebSocket(websocketUrl2(gatewayBaseUrl));
+    } catch (error62) {
+      await this.api.forgetHostGateway().catch(() => void 0);
+      throw error62;
+    }
     this.socket = socket;
     this.controlFrameLimits = {};
     this.heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS;
     this.webRtcNegotiateTimeoutMs = DEFAULT_WEBRTC_NEGOTIATE_TIMEOUT_MS;
+    let reroute = false;
     let acknowledged = false;
     let retainOnClose = false;
     let invalidControl = false;
@@ -114374,7 +114436,8 @@ var HostServerConnection = class {
         }
         const preserve = this.config.reconnect.enabled && !this.stopped && !this.reconnectRequested && (error62 === void 0 ? retainOnClose : isRetryable(error62)) && !invalidControl && !TERMINAL_AUTH_ERRORS.has(this.terminalError ?? "") && [...this.tunnels.values()].some((tunnel) => tunnel.lease?.canDetach());
         const cleanup = preserve ? Promise.all([...this.tunnels.values()].filter((tunnel) => !tunnel.lease?.canDetach()).map((tunnel) => this.dropTunnel(tunnel.connectionId))) : this.dropTunnels();
-        void cleanup.catch(() => void 0).finally(() => error62 === void 0 ? resolve11() : reject(error62));
+        const invalidate = reroute || !acknowledged && !this.stopped && error62 !== void 0 ? this.api.forgetHostGateway() : Promise.resolve();
+        void Promise.allSettled([invalidate, cleanup]).finally(() => error62 === void 0 ? resolve11() : reject(error62));
       };
       let forceDrainWake;
       const handleClose = (event2, forced = false) => {
@@ -114387,6 +114450,7 @@ var HostServerConnection = class {
           return;
         }
         closing = true;
+        reroute = event2.code === 1013 && event2.reason === "rediscover gateway";
         clearLiveness();
         const closeSemantics = classifyControlClose(event2.code, event2.reason);
         retainOnClose = [1e3, 1001, 4007].includes(event2.code) || closeSemantics.retryable && !closeSemantics.replaced;
@@ -114426,7 +114490,7 @@ var HostServerConnection = class {
             finish(new ControlConnectionError("CREDENTIALS_REFRESHED", "Retry control without recovery state."));
             return;
           }
-          const isAuthRejection = event2.code === 4002 || socketError === "AUTH_INVALID" || socketError === "TOKEN_EXPIRED" || event2.code === 4001 && (event2.reason === "AUTH_INVALID" || event2.reason === "TOKEN_EXPIRED");
+          const isAuthRejection = event2.code === 4002 && socketError !== "MEMBERSHIP_REQUIRED" || socketError === "AUTH_INVALID" || socketError === "TOKEN_EXPIRED" || event2.code === 4001 && (event2.reason === "AUTH_INVALID" || event2.reason === "TOKEN_EXPIRED");
           if (isAuthRejection) {
             if (this.authRecoveryAttempted) {
               finish(new ControlConnectionError("AUTH_INVALID", "Server rejected refreshed credentials."));
@@ -114831,7 +114895,7 @@ var HostServerConnection = class {
         return this.rtcFactory;
       },
       fetchIceServers: async (id7) => {
-        const servers = await this.api.turnCredentials(id7).catch(() => []);
+        const servers = await this.api.turnCredentials(id7, this.gatewayBaseUrl).catch(() => []);
         return tunnel.preferredTransports.includes("turn") ? servers : stunOnlyIceServers(servers);
       },
       onReceiveSequencedCiphertext: (counter, ciphertext, source) => {
@@ -114971,7 +115035,7 @@ var HostServerConnection = class {
     }
     let iceServers = [];
     try {
-      iceServers = await this.api.turnCredentials(tunnel.connectionId);
+      iceServers = await this.api.turnCredentials(tunnel.connectionId, this.gatewayBaseUrl);
     } catch (error62) {
       this.logger.warn("TURN credentials unavailable; trying direct candidates", {
         connectionId: shortId3(tunnel.connectionId),

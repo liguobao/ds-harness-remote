@@ -36,6 +36,32 @@ class FakeWebSocket {
 }
 
 describe('HostServerConnection', () => {
+  it('rediscovers before reconnecting and follows a changed assignment with the same identity', async () => {
+    const primary = 'https://test-dsh.r2049.cn'
+    const discover = vi.fn().mockResolvedValueOnce('https://test-pro.r2049.cn').mockResolvedValueOnce(undefined)
+    const forgetHostGateway = vi.fn(async () => {})
+    const api = { baseUrl: primary, forgetHostGateway, discoverHostGateway: discover, authenticate: async () => ({ accessToken: 'token' }) }
+    const sockets: FakeWebSocket[] = []
+    const open = vi.fn((_url: string) => { const socket = new FakeWebSocket(); sockets.push(socket); return socket })
+    const identity = { deviceId: 'host', name: 'Host', ...generateKeyPair() } as HostIdentity
+    const server = new HostServerConnection({ ...config(), reconnect: { enabled: true, maxDelayMs: 1, initialDelayMs: 1, jitter: 0 } },
+      identity, {} as IdentityStore, api as unknown as HostServerApi, { close: async () => {} } as unknown as ConnectionController, logger(), open)
+    try {
+      server.start()
+      await vi.waitFor(() => expect(sockets).toHaveLength(1))
+      sockets[0]!.open()
+      sockets[0]!.receive(createControlFrame('hello.ack', helloAck('before-handoff')))
+      await vi.waitFor(() => expect(server.isOnline()).toBe(true))
+      sockets[0]!.close(1013, 'rediscover gateway')
+      await vi.waitFor(() => expect(sockets).toHaveLength(2))
+      expect(open.mock.calls.map(([url]) => url)).toEqual([
+        'wss://test-pro.r2049.cn/ws/v1/connect', 'wss://test-dsh.r2049.cn/ws/v1/connect',
+      ])
+      expect(discover.mock.calls).toEqual([[identity], [identity]])
+      expect(forgetHostGateway).toHaveBeenCalledTimes(1)
+    } finally { await server.stop() }
+  })
+
   it('pauses on an unsupported credential lock and reconnects on explicit request after repair', async () => {
     vi.useFakeTimers()
     const socket = new FakeWebSocket()
@@ -47,7 +73,7 @@ describe('HostServerConnection', () => {
     options.reconnect.enabled = true
     const server = new HostServerConnection(options,
       { schemaVersion: 1, deviceId: 'host-1', name: 'Host', fingerprint: 'HOST', ...generateKeyPair() },
-      {} as IdentityStore, { baseUrl: 'https://remote.test', authenticate } as unknown as HostServerApi,
+      {} as IdentityStore, { baseUrl: 'https://remote.test', forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined, authenticate } as unknown as HostServerApi,
       { close: async () => {} } as unknown as ConnectionController, logger(), createSocket)
     try {
       server.start()
@@ -74,6 +100,7 @@ describe('HostServerConnection', () => {
     const socket = new FakeWebSocket()
     const api = {
       baseUrl: 'https://remote.test',
+      forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
       authenticate: async () => ({ accessToken: 'test-token' }),
     } as unknown as HostServerApi
     const server = new HostServerConnection(
@@ -134,7 +161,7 @@ describe('HostServerConnection', () => {
       const server = new HostServerConnection({ ...config(), forceRelay: false },
         { schemaVersion: 1, deviceId: 'host-1', name: 'Host', fingerprint: 'HOST', ...hostKeys },
         { trustedPeer: () => peer } as unknown as IdentityStore,
-        { baseUrl: 'https://remote.test', authenticate: async () => ({ accessToken: 'test-token' }),
+        { baseUrl: 'https://remote.test', forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined, authenticate: async () => ({ accessToken: 'test-token' }),
           deviceFor: async () => ({ ...peer, role: 'client', identityKey: clientKeys.publicKey }),
           turnCredentials: async () => [],
         } as unknown as HostServerApi,
@@ -185,7 +212,7 @@ describe('HostServerConnection', () => {
       const server = new HostServerConnection({ ...config(), forceRelay: false },
         { schemaVersion: 1, deviceId: 'host-1', name: 'Host', fingerprint: 'HOST', ...hostKeys },
         { trustedPeer: () => peer } as unknown as IdentityStore,
-        { baseUrl: 'https://remote.test', authenticate: async () => ({ accessToken: 'test-token' }),
+        { baseUrl: 'https://remote.test', forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined, authenticate: async () => ({ accessToken: 'test-token' }),
           deviceFor: async () => ({ ...peer, role: 'client', identityKey: clientKeys.publicKey }),
           turnCredentials: async () => [],
         } as unknown as HostServerApi,
@@ -273,6 +300,7 @@ describe('HostServerConnection', () => {
     } as unknown as ConnectionController
     const api = {
       baseUrl: 'https://dsh.r2049.cn',
+      forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
       authenticate: vi.fn(async () => ({ accessToken: 'access-token-value' })),
       refreshCredentials: vi.fn(),
       deviceFor: vi.fn(async () => ({
@@ -460,6 +488,7 @@ describe('HostServerConnection', () => {
     } as unknown as ConnectionController
     const api = {
       baseUrl: 'https://dsh.r2049.cn',
+      forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
       authenticate: vi.fn(async () => ({ accessToken: 'access-token-value' })),
       deviceFor: vi.fn(async () => ({
         deviceId: peer.deviceId,
@@ -559,6 +588,7 @@ describe('HostServerConnection', () => {
     const keys = generateKeyPair(new Uint8Array(32).fill(13))
     const api = {
       baseUrl: 'https://dsh.r2049.cn',
+      forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
       authenticate: vi.fn(async () => {
         throw new ServerApiError('ACCOUNT_AUTH_REQUIRED', 'account login required', false, 401)
       }),
@@ -587,6 +617,7 @@ describe('HostServerConnection', () => {
     const createWebSocket = vi.fn(() => sockets[socketIndex++]!)
     const api = {
       baseUrl: 'https://dsh.r2049.cn',
+      forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
       authenticate: vi.fn(async () => ({ accessToken: 'access-token-value' })),
     } as unknown as HostServerApi
     const server = new HostServerConnection(
@@ -648,6 +679,7 @@ describe('HostServerConnection', () => {
             let refreshed = false
             const api = {
               baseUrl: 'https://dsh.r2049.cn',
+              forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
               authenticate: vi.fn(async () => ({
                 accessToken: refreshed ? 'new-access-value' : 'old-access-value',
               })),
@@ -851,6 +883,7 @@ describe('HostServerConnection', () => {
               })
             const api = {
               baseUrl: 'https://dsh.r2049.cn',
+              forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
               authenticate: vi.fn(async () => ({ accessToken })),
               refreshCredentials,
             } as unknown as HostServerApi
@@ -988,7 +1021,7 @@ describe('HostServerConnection', () => {
       config(),
       { schemaVersion: 1, deviceId: 'host-rtc', name: 'Host', fingerprint: 'HOST', ...generateKeyPair() },
       { trustedPeer: vi.fn() } as unknown as IdentityStore,
-      { baseUrl: 'https://dsh.r2049.cn', authenticate: vi.fn(async () => ({ accessToken: 'access-token' })) } as unknown as HostServerApi,
+      { baseUrl: 'https://dsh.r2049.cn', forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined, authenticate: vi.fn(async () => ({ accessToken: 'access-token' })) } as unknown as HostServerApi,
       connections,
       logger(),
       () => socket,
@@ -1023,7 +1056,7 @@ describe('HostServerConnection', () => {
       { ...cfg, forceRelay: false },
       { schemaVersion: 1, deviceId: 'host-rtc', name: 'Host', fingerprint: 'HOST', ...generateKeyPair() },
       { trustedPeer: vi.fn() } as unknown as IdentityStore,
-      { baseUrl: 'https://dsh.r2049.cn', authenticate: vi.fn(async () => ({ accessToken: 'access-token' })) } as unknown as HostServerApi,
+      { baseUrl: 'https://dsh.r2049.cn', forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined, authenticate: vi.fn(async () => ({ accessToken: 'access-token' })) } as unknown as HostServerApi,
       connections, logger(), () => socket, async () => undefined,
     )
     const requests: Array<{ connectionId: string; requestId: string; ticket: string }> = []
@@ -1064,7 +1097,7 @@ describe('HostServerConnection', () => {
       { ...cfg, forceRelay: false, reconnect: { ...cfg.reconnect, enabled: true, initialDelayMs: 20, maxDelayMs: 120 } },
       { schemaVersion: 1, deviceId: 'host-rtc', name: 'Host', fingerprint: 'HOST', ...generateKeyPair() },
       { trustedPeer: vi.fn() } as unknown as IdentityStore,
-      { baseUrl: 'https://dsh.r2049.cn', authenticate: vi.fn(async () => ({ accessToken: 'access-token' })), refreshCredentials: vi.fn(async () => undefined) } as unknown as HostServerApi,
+      { baseUrl: 'https://dsh.r2049.cn', forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined, authenticate: vi.fn(async () => ({ accessToken: 'access-token' })), refreshCredentials: vi.fn(async () => undefined) } as unknown as HostServerApi,
       { close: vi.fn(async () => undefined) } as unknown as ConnectionController,
       logger(),
       () => { const socket = new FakeWebSocket(); sockets.push(socket); return socket },
@@ -1146,7 +1179,7 @@ describe('HostServerConnection', () => {
           { ...cfg, forceRelay: false, reconnect: { ...cfg.reconnect, enabled: true, initialDelayMs: 100, maxDelayMs: 400, jitter: 0 } },
           { schemaVersion: 1, deviceId: 'host-shutdown', name: 'Host', fingerprint: 'HOST', ...generateKeyPair() },
           { trustedPeer: vi.fn() } as unknown as IdentityStore,
-          { baseUrl: 'https://dsh.r2049.cn', authenticate: vi.fn(async () => ({ accessToken: 'access-token' })) } as unknown as HostServerApi,
+          { baseUrl: 'https://dsh.r2049.cn', forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined, authenticate: vi.fn(async () => ({ accessToken: 'access-token' })) } as unknown as HostServerApi,
           { close: vi.fn(async () => undefined) } as unknown as ConnectionController,
           logger(), () => { const socket = new FakeWebSocket(); sockets.push(socket); return socket }, async () => undefined,
         )
@@ -1188,7 +1221,7 @@ describe('HostServerConnection', () => {
       { ...cfg, forceRelay: false, reconnect: { ...cfg.reconnect, enabled: true } },
       { schemaVersion: 1, deviceId: 'host-rtc', name: 'Host', fingerprint: 'HOST', ...generateKeyPair() },
       { trustedPeer: vi.fn() } as unknown as IdentityStore,
-      { baseUrl: 'https://dsh.r2049.cn', authenticate: vi.fn(async () => ({ accessToken: 'access-token' })) } as unknown as HostServerApi,
+      { baseUrl: 'https://dsh.r2049.cn', forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined, authenticate: vi.fn(async () => ({ accessToken: 'access-token' })) } as unknown as HostServerApi,
       { close: vi.fn(async () => undefined) } as unknown as ConnectionController,
       logger(), () => { const socket = new FakeWebSocket(); sockets.push(socket); return socket }, async () => undefined,
     )
@@ -1511,6 +1544,7 @@ describe('pinned peer identity rotation', () => {
     const socket = new FakeWebSocket()
     const api = {
       baseUrl: 'https://dsh.r2049.cn',
+      forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
       authenticate: vi.fn(async () => ({ accessToken: 'access-token-value' })),
       refreshCredentials: vi.fn(),
       deviceFor: vi.fn(async () => ({
@@ -1609,6 +1643,7 @@ it('reconnects after temporary 1013 handshakes without spending another credenti
     let accessToken = 'old-access-value'
     const api = {
       baseUrl: 'https://dsh.r2049.cn',
+      forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
       authenticate: vi.fn(async () => ({ accessToken })),
       refreshCredentials: vi.fn(async () => { accessToken = 'new-access-value' }),
       clearAuthorization: vi.fn(),
@@ -1662,7 +1697,8 @@ it('keeps reconnecting through non-protocol gateway 401 responses and becomes on
         refreshToken: 'recovered-refresh-token', refreshTokenExpiresAt: initial.refreshTokenExpiresAt,
       }), { status: 200 }),
     ]
-    const fetcher = vi.fn(async () => {
+    const fetcher = vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).endsWith('/api/v1/routing/host')) return new Response('', { status: 404 })
       expect(await store.load('https://dsh.r2049.cn', identity.deviceId)).toEqual(initial)
       return responses.shift()!
     })
@@ -1681,7 +1717,7 @@ it('keeps reconnecting through non-protocol gateway 401 responses and becomes on
     expect(JSON.parse(sockets[0]!.sent[0]!).payload.accessToken).toBe('recovered-access-token')
     sockets[0]!.receive(createControlFrame('hello.ack', helloAck('gateway-recovered')))
     await vi.waitFor(() => expect(server!.isOnline()).toBe(true))
-    expect(fetcher).toHaveBeenCalledTimes(4)
+    expect(fetcher).toHaveBeenCalledTimes(5)
     expect(responses).toHaveLength(0)
     expect(logs.warn).not.toHaveBeenCalledWith('server control connection failed', expect.objectContaining({ code: 'AUTH_INVALID' }))
     expect((await store.load('https://dsh.r2049.cn', identity.deviceId))?.refreshToken).toBe('recovered-refresh-token')
@@ -1697,6 +1733,7 @@ it('reconnects when the control WebSocket goes silent beyond 3x heartbeatInterva
   const logs = logger()
   const api = {
     baseUrl: 'https://dsh.r2049.cn',
+    forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
     authenticate: vi.fn(async () => ({ accessToken: 'access-token' })),
   } as unknown as HostServerApi
   const server = new HostServerConnection(
@@ -1759,6 +1796,7 @@ it('completes watchdog reconnect and stop even when an async control frame handl
   let resolveDeviceLookup: ((value: unknown) => void) | undefined
   const api = {
     baseUrl: 'https://dsh.r2049.cn',
+    forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
     authenticate: vi.fn(async () => ({ accessToken: 'access-token' })),
     deviceFor: vi.fn(() => new Promise(resolve => { resolveDeviceLookup = resolve })),
   } as unknown as HostServerApi
@@ -1908,6 +1946,7 @@ it('automatically recovers from a stalled CONNECTING upgrade or stalled 4002 cre
   let resolveSlowLookup: ((value: unknown) => void) | undefined
   const api = {
     baseUrl: 'https://dsh.r2049.cn',
+    forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
     authenticate: vi.fn(async () => ({ accessToken: 'access-token' })),
     refreshCredentials: vi.fn(() => new Promise<void>(resolve => { resolveRefresh = resolve })),
     deviceFor: vi.fn(() => new Promise(resolve => { resolveSlowLookup = resolve })),
@@ -2128,6 +2167,7 @@ it('retires the old Relay data socket after WebRTC upgrade drain so idle close c
   } as unknown as ConnectionController
   const api = {
     baseUrl: 'https://dsh.r2049.cn',
+    forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
     authenticate: vi.fn(async () => ({ accessToken: 'access-token-value' })),
     deviceFor: vi.fn(async () => ({
       deviceId: peer.deviceId,
@@ -2331,6 +2371,7 @@ it('attaches the assigned Relay data socket and ControlLease when handleRtcFaile
     { trustedPeer: () => peer } as unknown as IdentityStore,
     {
       baseUrl: 'https://dsh.r2049.cn',
+      forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
       authenticate: vi.fn(async () => ({ accessToken: 'access-token-value' })),
       deviceFor: vi.fn(async () => ({
         deviceId: peer.deviceId, name: peer.name, role: 'client', platform: peer.platform,
@@ -2435,7 +2476,7 @@ it('does not send connection.lease.request on a reconnecting Host socket before 
     { ...config(), forceRelay: false, reconnect: { enabled: true, initialDelayMs: 5, maxDelayMs: 10, jitter: 0 } },
     { schemaVersion: 1, deviceId: 'host-lease-gate', name: 'Host', fingerprint: 'HOST', ...hostKeys },
     { trustedPeer: () => undefined } as unknown as IdentityStore,
-    { baseUrl: 'https://dsh.r2049.cn', authenticate: vi.fn(async () => ({ accessToken: 'access-token' })) } as unknown as HostServerApi,
+    { baseUrl: 'https://dsh.r2049.cn', forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined, authenticate: vi.fn(async () => ({ accessToken: 'access-token' })) } as unknown as HostServerApi,
     { accept: vi.fn(async () => undefined), close: vi.fn(async () => undefined), closeConnection: vi.fn(async () => true) } as unknown as ConnectionController,
     logger(),
     () => { const ws = new FakeWebSocket(); sockets.push(ws); return ws },
