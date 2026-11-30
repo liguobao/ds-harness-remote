@@ -9,7 +9,7 @@
 
 ### Claude ACP Host 实验性接入（Issue #125）
 
-`claude` 是独立 ACP backend ID，默认关闭，只使用现有加密 `agent.acp.*` 数据面及固定方法 allowlist；`initialize`、`session/new`、`session/prompt` 的 backend 可显式选择 `claude`。不得按命令名称猜测后端或在其不可用时回退到 Cursor。Host 使用本机预授权的 `claude-agent-acp` stdio adapter，不发送 Cursor `authenticate(cursor_login)`。权限响应仍仅允许现有单次允许/拒绝契约。Host 通过固定 `dsh/workspaceList` / `dsh/sessionList` 使用上游 ACP `session/list` 的分页目录与 Session authority；只接受 Host realpath 验证的真实 cwd。Claude `session/load` 必须显式指定 backend，并由 Host catalog 或本机已创建的 Session 确认 cwd，不能接受 Client 自报路径；活动回复期间禁止重新 load，独立 history 读取不受此限制。`dsh/sessionHistory` 可使用 `claude:<native-session-id>`，前缀必须匹配 backend；历史只经独立临时 ACP process 的 `session/load` replay 获取，不读本机 transcript 文件，最多 8 MiB / 10,000 更新，超限显式失败，读取失败不得返回成功的部分历史或伪造空历史。保留最多 30 个 live/loading Session，以及一个临时 history process；重复 load 不重放污染 live stream。`session/cancel` 使用标准无请求 ID 的 notification；Gateway 同步撤销该会话待审批句柄并隔离迟到权限请求，其他会话/后端不受影响，最终完成状态由上游 `cancelled` 确认，不伪造停止成功。Claude Desktop/Android 使用 `claude:cwd:` 工作区与 `claude:` 会话前缀，仅作客户端内存投影。模型目录与切换复用下述固定 `dsh/sessionModels` / `dsh/selectModel`，Claude 图片输入暂不支持；直接 Files/Terminal 复用 Host 共享工作区桥接及路径、连接和终端归属校验。恢复会话发送 Prompt 前，Host 必须使用可信 cwd 加载；准备期间取消不启动迟到回复，也不清除后续重试。加密跨设备及原生设备验收仍待完成。
+`claude` 是独立 ACP backend ID，默认关闭，只使用现有加密 `agent.acp.*` 数据面及固定方法 allowlist；`initialize`、`session/new`、`session/prompt` 的 backend 可显式选择 `claude`。不得按命令名称猜测后端或在其不可用时回退到 Cursor。Host 使用本机预授权的 `claude-agent-acp` stdio adapter，不发送 Cursor `authenticate(cursor_login)`。权限响应仍仅允许现有单次允许/拒绝契约。Host 通过固定 `dsh/workspaceList` / `dsh/sessionList` 使用上游 ACP `session/list` 的分页目录与 Session authority；只接受 Host realpath 验证的真实 cwd。Claude `session/load` 必须显式指定 backend，并由 Host catalog 或本机已创建的 Session 确认 cwd，不能接受 Client 自报路径；活动回复期间禁止重新 load，独立 history 读取不受此限制。`dsh/sessionHistory` 可使用 `claude:<native-session-id>`，前缀必须匹配 backend；历史只经独立临时 ACP process 的 `session/load`（120s 超时）replay 获取，不读本机 transcript 文件，采用流式增量折叠并按完整轮次淘汰较早轮次（保留 8 MiB / 10,000 条折叠事件软窗口，单轮超 16 MiB / 20,000 折叠事件硬上限或 256 MiB / 500,000 原始更新防线 fail-closed 返回 `ACP_HISTORY_TOO_LARGE`），读取失败不得返回成功的部分历史或伪造空历史。保留最多 30 个 live/loading Session，以及一个临时 history process；重复 load 不重放污染 live stream。`session/cancel` 使用标准无请求 ID 的 notification；Gateway 同步撤销该会话待审批句柄并隔离迟到权限请求，其他会话/后端不受影响，最终完成状态由上游 `cancelled` 确认，不伪造停止成功。Claude Desktop/Android 使用 `claude:cwd:` 工作区与 `claude:` 会话前缀，仅作客户端内存投影。模型目录与切换复用下述固定 `dsh/sessionModels` / `dsh/selectModel`，Claude 图片输入暂不支持；直接 Files/Terminal 复用 Host 共享工作区桥接及路径、连接和终端归属校验。恢复会话发送 Prompt 前，Host 必须使用可信 cwd 加载；准备期间取消不启动迟到回复，也不清除后续重试。加密跨设备及原生设备验收仍待完成。
 
 ## 0. 文档地位与仓库边界（规范性）
 
@@ -1487,7 +1487,13 @@ Web / Desktop 可在 Client 内存中把 ACP Workspace / Session 投影到原生
 transfer commit 使用与普通 Prompt 相同的长超时，chunk 顺序、大小与连接归属校验不变。
 Host 声明 `agent.acp.history.page.v1` 时，`dsh/sessionHistory` 支持可选分页参数 `beforeSeq`
 （非负安全整数）与 `maxMessages`（`1..200`，默认 60）：Host 按最近可见消息与完整工具调用对
-切片返回 `{ events, hasMore, oldestSeq? }`（省略分页参数时保持全量返回，兼容旧调用方）。
+切片返回 `{ events, hasMore, oldestSeq? }`（省略分页参数时保持全量/有界尾部返回，兼容旧调用方）。
+标准 ACP `session/load` 回放类后端统一使用 120s 超时与流式增量轮次折叠（软窗口 8 MiB / 10,000 条折叠事件，
+单轮硬上限 16 MiB 或多模态后端 `antigravity`/`hermes`/`kimi` 48 MiB、20,000 折叠事件，原始流防线 256 MiB / 500,000 更新）；
+多轮长会话按完整轮次 FIFO 保留最近对话，再由网关执行 `beforeSeq` / `maxMessages` 切片。
+旧版 stream-json Antigravity 的 `dsh/sessionHistory` 分页直接下推至 `transcript.jsonl` 尾部反向分块扫描：
+以确定性 `seq`（`lineOffset * 4 + subIndex`）与全局唯一 `turn` 定位 `beforeSeq`、按页懒加载当前页 `USER_INPUT` 图片，
+仅在单行超 64 MiB 或单页超 `MAX_AGENT_ACP_TRANSFER_BYTES` 时 fail-closed 返回 `ACP_HISTORY_TOO_LARGE`。
 切换会话时，Client 可用 `agent.acp.transfer.close` 取消本连接仍在处理的历史读取。
 同一历史读取仍有其他请求等待时继续执行；最后一个等待者取消后跳过排队中的读取，
 原生 Antigravity 已开始的读取则关闭其独立历史进程。关闭 transfer 不取消 Prompt。

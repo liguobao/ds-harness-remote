@@ -2,7 +2,7 @@ import { AGENT_ACP_TRANSFER_CHUNK_BYTES, createEvent, encodeMessage, MAX_SECURE_
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -2376,6 +2376,103 @@ describe('AcpRemoteGateway', () => {
       expect(historySpy).toHaveBeenCalledTimes(2)
     } finally {
       await gateway.close()
+      await rm(storeDir, { recursive: true, force: true })
+    }
+  })
+
+  it('pushes down dsh/sessionHistory pagination for legacy stream-json antigravity and native claude/antigravity multi-page walks', async () => {
+    const tempHome = await mkdtemp(join(tmpdir(), 'dsh-acp-legacy-agy-home-'))
+    const storeDir = await mkdtemp(join(tmpdir(), 'dsh-acp-legacy-agy-store-'))
+    const prevHome = process.env.HOME
+    const prevUserProfile = process.env.USERPROFILE
+    process.env.HOME = tempHome
+    process.env.USERPROFILE = tempHome
+    const legacyDir = join(tempHome, '.gemini', 'antigravity-cli', 'brain', 'legacy-paged', '.system_generated', 'logs')
+    await mkdir(legacyDir, { recursive: true })
+    await writeFile(join(legacyDir, 'transcript.jsonl'), [
+      JSON.stringify({ type: 'USER_INPUT', step_index: 1, created_at: '2026-10-07T00:00:00Z', content: 'u1' }),
+      JSON.stringify({ type: 'PLANNER_RESPONSE', step_index: 2, created_at: '2026-10-07T00:00:01Z', content: 'a1' }),
+      JSON.stringify({ type: 'USER_INPUT', step_index: 3, created_at: '2026-10-07T00:00:02Z', content: 'u2' }),
+      JSON.stringify({ type: 'PLANNER_RESPONSE', step_index: 4, created_at: '2026-10-07T00:00:03Z', content: 'a2' }),
+    ].join('\n') + '\n')
+
+    const legacyAgy = readyAcp()
+    const legacyGateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'antigravity', enabled: true, command: 'agy', args: ['--input-format', 'stream-json'] }] },
+      silentLogger(),
+      () => legacyAgy,
+      undefined,
+      undefined,
+      undefined,
+      AcpWorkspaceStore.inDirectory(storeDir),
+    )
+
+    const claudeEvents = [
+      { type: 'event', event: { type: 'turn/start', seq: 0, time: 0, data: { turn: 1 } } },
+      { type: 'event', event: { type: 'user/message', seq: 1, time: 0, data: { content: [{ type: 'text', text: 'q1' }] } } },
+      { type: 'event', event: { type: 'assistant/message', seq: 2, time: 0, data: { message: { content: [{ type: 'text', text: 'r1' }] } } } },
+      { type: 'event', event: { type: 'turn/end', seq: 3, time: 0, data: { turn: 1 } } },
+      { type: 'event', event: { type: 'turn/start', seq: 4, time: 0, data: { turn: 2 } } },
+      { type: 'event', event: { type: 'user/message', seq: 5, time: 0, data: { content: [{ type: 'text', text: 'q2' }] } } },
+      { type: 'event', event: { type: 'assistant/message', seq: 6, time: 0, data: { message: { content: [{ type: 'text', text: 'r2' }] } } } },
+      { type: 'event', event: { type: 'turn/end', seq: 7, time: 0, data: { turn: 2 } } },
+    ]
+    const claudeHistorySpy = vi.fn(async () => claudeEvents)
+    const claude = Object.assign(readyAcp(), { history: claudeHistorySpy })
+    claude.call = vi.fn(async method => method === 'session/list'
+      ? { sessions: [{ sessionId: 'claude-paged', cwd: process.cwd(), title: 'Claude Paged', updatedAt: '2026-01-01T00:00:00Z' }], nextCursor: null }
+      : {})
+    const claudeGateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'claude', enabled: true, command: 'claude-agent-acp', args: [] }] },
+      silentLogger(),
+      () => claude,
+      undefined,
+      undefined,
+      undefined,
+      AcpWorkspaceStore.inDirectory(storeDir),
+    )
+
+    try {
+      await legacyGateway.start()
+      const legacyPage1 = await legacyGateway.call('owner', {
+        method: 'dsh/sessionHistory',
+        params: { backend: 'antigravity', sessionId: 'acp:legacy-paged', maxMessages: 2 },
+      }) as { events: Array<{ event: { seq: number; type: string } }>; hasMore: boolean; oldestSeq?: number }
+      expect(legacyPage1.hasMore).toBe(true)
+      expect(legacyPage1.oldestSeq).toBeDefined()
+      expect(legacyPage1.events.some(e => e.event.type === 'user/message')).toBe(true)
+
+      const legacyPage2 = await legacyGateway.call('owner', {
+        method: 'dsh/sessionHistory',
+        params: { backend: 'antigravity', sessionId: 'acp:legacy-paged', beforeSeq: legacyPage1.oldestSeq, maxMessages: 2 },
+      }) as { events: Array<{ event: { seq: number; type: string } }>; hasMore: boolean; oldestSeq?: number }
+      expect(legacyPage2.hasMore).toBe(false)
+      expect(legacyPage2.oldestSeq!).toBeLessThan(legacyPage1.oldestSeq!)
+      expect(legacyPage2.events.every(e => e.event.seq < legacyPage1.oldestSeq!)).toBe(true)
+
+      await claudeGateway.start()
+      const claudePage1 = await claudeGateway.call('owner', {
+        method: 'dsh/sessionHistory',
+        params: { backend: 'claude', sessionId: 'claude:claude-paged', maxMessages: 2 },
+      }) as { events: Array<{ event: { seq: number } }>; hasMore: boolean; oldestSeq?: number }
+      expect(claudePage1.hasMore).toBe(true)
+      expect(claudePage1.oldestSeq).toBe(4)
+
+      const claudePage2 = await claudeGateway.call('owner', {
+        method: 'dsh/sessionHistory',
+        params: { backend: 'claude', sessionId: 'claude:claude-paged', beforeSeq: claudePage1.oldestSeq, maxMessages: 2 },
+      }) as { events: Array<{ event: { seq: number } }>; hasMore: boolean; oldestSeq?: number }
+      expect(claudePage2.hasMore).toBe(false)
+      expect(claudePage2.oldestSeq).toBe(0)
+      expect(claudeHistorySpy).toHaveBeenCalledTimes(1)
+    } finally {
+      if (prevHome === undefined) delete process.env.HOME
+      else process.env.HOME = prevHome
+      if (prevUserProfile === undefined) delete process.env.USERPROFILE
+      else process.env.USERPROFILE = prevUserProfile
+      await legacyGateway.close()
+      await claudeGateway.close()
+      await rm(tempHome, { recursive: true, force: true })
       await rm(storeDir, { recursive: true, force: true })
     }
   })

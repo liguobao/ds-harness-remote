@@ -44,7 +44,7 @@ import {
   sessionIdFromParams,
   type AllowedAcpMethod,
 } from './method-policy.js'
-import { discoverAntigravitySessions, discoverAntigravityWorkspaces, loadTranscriptEvents } from './adapters/antigravity/transcript-loader.js'
+import { discoverAntigravitySessions, discoverAntigravityWorkspaces, loadTranscriptEvents, loadTranscriptPage } from './adapters/antigravity/transcript-loader.js'
 import { catalogCwdCandidates } from './catalog-cwd.js'
 import { AcpPeerBridge, type PublishAcpFrame } from './peer-bridge.js'
 import { AcpWorkspaceStore } from './workspace-store.js'
@@ -765,36 +765,37 @@ export class AcpRemoteGateway {
           running: this.hasTurnInFlight(conversationId),
         }
       }
-      const cacheKey = `${backend}:${conversationId}`
-      const cacheClient = this.requireAcp(backend)
-      let fullEvents: unknown[]
-      const cached = paginated && beforeSeq !== undefined
-        ? this.getPagedHistoryCache(cacheKey, cacheClient, conversationId, '')
-        : undefined
-      if (cached !== undefined) {
-        fullEvents = cached.events
-      } else {
-        const cacheEpoch = ++this.historyEpoch
-        fullEvents = await loadTranscriptEvents(conversationId, rawSessionId)
+      if (paginated) {
+        historySignal?.throwIfAborted()
+        const page = await loadTranscriptPage(conversationId, rawSessionId, {
+          ...(beforeSeq !== undefined ? { beforeSeq } : {}),
+          ...(maxMessages !== undefined ? { maxMessages } : {}),
+          signal: historySignal,
+        })
+        historySignal?.throwIfAborted()
         assertCurrent()
-        if (paginated && this.isHistoryEpochValid(conversationId, cacheEpoch)) {
-          this.setPagedHistoryCache(cacheKey, {
-            readEpoch: cacheEpoch,
-            client: cacheClient,
-            cwd: '',
-            events: fullEvents,
-          })
+        this.logger.info('ACP session history fetched', {
+          sessionId: shortSessionId(rawSessionId),
+          eventCount: page.events.length,
+        })
+        return {
+          events: page.events,
+          hasMore: page.hasMore,
+          ...(page.oldestSeq !== undefined ? { oldestSeq: page.oldestSeq } : {}),
+          running: this.hasTurnInFlight(conversationId),
+          ...(persistedPreset ? { permissionPreset: persistedPreset } : {}),
         }
       }
-      const page = paginated ? sliceAcpHistoryEvents(fullEvents, beforeSeq, maxMessages) : undefined
-      const events = page ? page.events : fullEvents
+      historySignal?.throwIfAborted()
+      const events = await loadTranscriptEvents(conversationId, rawSessionId, undefined, { signal: historySignal })
+      historySignal?.throwIfAborted()
+      assertCurrent()
       this.logger.info('ACP session history fetched', {
         sessionId: shortSessionId(rawSessionId),
         eventCount: events.length,
       })
       return {
         events,
-        ...(page ? { hasMore: page.hasMore, ...(page.oldestSeq !== undefined ? { oldestSeq: page.oldestSeq } : {}) } : {}),
         running: this.hasTurnInFlight(conversationId),
         ...(persistedPreset ? { permissionPreset: persistedPreset } : {}),
       }

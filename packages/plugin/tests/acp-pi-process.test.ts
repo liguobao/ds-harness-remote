@@ -187,11 +187,10 @@ describe('PI standard ACP isolation', () => {
     await pi.close()
   })
 
-  it('fails explicitly at history bounds and disposes failed temporary loads', async () => {
+  it('evicts older turns over soft limits, folds >10,000 updates, and fails closed at single-turn hard bounds', async () => {
     const failures: string[] = []
     for (const [name, replay, error] of [
-      ['count', Array.from({ length: 10001 }, () => ({ sessionUpdate: 'config_option_update' })), undefined],
-      ['bytes', [{ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'x'.repeat(8 * 1024 * 1024) } }], undefined],
+      ['hard-bytes', [{ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'x'.repeat(17 * 1024 * 1024) } }], undefined],
       ['load', [], new Error('load failed')],
     ] as const) {
       const client = fake([...replay], error)
@@ -203,10 +202,37 @@ describe('PI standard ACP isolation', () => {
       finally { await pi.close() }
     }
     expect(failures).toEqual([])
-    const client = fake(Array.from({ length: 10000 }, () => ({ sessionUpdate: 'config_option_update' })))
-    const pi = new PiAcpClient('pi-acp', undefined, {}, () => client)
-    await expect(pi.history('saved', '/tmp')).resolves.toEqual([])
-    await pi.close()
+
+    // >10,000 updates (config updates + fine-grained text chunks) succeed cleanly.
+    const chunkedReplay = [
+      { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'hi' } },
+      ...Array.from({ length: 10_005 }, () => ({ sessionUpdate: 'config_option_update' })),
+      ...Array.from({ length: 10_005 }, () => ({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'a' } })),
+    ]
+    const chunkClient = fake(chunkedReplay)
+    const chunkPi = new PiAcpClient('pi-acp', undefined, {}, () => chunkClient)
+    try {
+      const events = await chunkPi.history('saved', '/tmp') as Array<{ event: { type: string; data: any } }>
+      const assistant = events.find(e => e.event.type === 'assistant/message')
+      expect(assistant?.event.data.message.content).toEqual([{ type: 'text', text: 'a'.repeat(10_005) }])
+    } finally { await chunkPi.close() }
+
+    // Multi-turn >8 MiB evicts older complete turns FIFO and retains trailing turns.
+    const multiTurnReplay: Array<Record<string, unknown>> = []
+    for (let turn = 0; turn < 5; turn++) {
+      multiTurnReplay.push({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: `q-${turn}` } })
+      multiTurnReplay.push({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `a-${turn}:` + 'p'.repeat(2 * 1024 * 1024) } })
+    }
+    const multiClient = fake(multiTurnReplay)
+    const multiPi = new PiAcpClient('pi-acp', undefined, {}, () => multiClient)
+    try {
+      const events = await multiPi.history('saved', '/tmp') as Array<{ event: { seq: number; type: string; data: any } }>
+      expect(events.map(e => e.event.seq)).toEqual(events.map((_, idx) => idx))
+      const users = events.filter(e => e.event.type === 'user/message')
+      expect(users.length).toBeGreaterThanOrEqual(2)
+      expect(users.length).toBeLessThan(5)
+      expect(users.at(-1)?.event.data.content).toEqual([{ type: 'text', text: 'q-4' }])
+    } finally { await multiPi.close() }
   })
   it('deduplicates session loads, preserves live sessions across history reads and closes every wrapper', async () => {
     const clients: CursorAcpLike[] = []

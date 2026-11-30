@@ -73,10 +73,18 @@ export async function readAcpBackendHistory(
   client: AgentAcpClient,
   sessionId: string,
   signal?: AbortSignal,
+  options?: { beforeSeq?: number; maxMessages?: number },
 ): Promise<unknown[]> {
-  const result = backend === 'antigravity'
-    ? await client.transferCall('dsh/sessionHistory', { sessionId, backend }, signal)
-    : await client.transferCall('dsh/sessionHistory', { sessionId, backend })
+  const pageParams = options !== undefined && client.supportsHistoryPagination?.() === true
+    ? {
+      ...(typeof options.beforeSeq === 'number' ? { beforeSeq: options.beforeSeq } : {}),
+      ...(typeof options.maxMessages === 'number' ? { maxMessages: options.maxMessages } : {}),
+    }
+    : {}
+  const params = { sessionId, backend, ...pageParams }
+  const result = signal !== undefined || backend === 'antigravity'
+    ? await client.transferCall('dsh/sessionHistory', params, signal)
+    : await client.transferCall('dsh/sessionHistory', params)
   if (typeof result !== 'object' || result === null || Array.isArray(result) || !Array.isArray((result as { events?: unknown }).events)) {
     throw new Error(`Invalid ${acpBackendLabel(backend)} history response.`)
   }

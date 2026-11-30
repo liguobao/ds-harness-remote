@@ -1,7 +1,14 @@
+import { Buffer } from 'node:buffer'
 import type { AcpAuthDiagnostic, AcpAuthMethod } from '@dsh-remote/protocol'
 import { CursorAcpClient, CursorAcpError, type CursorAcpLike, type CursorAcpInbound, type CursorAcpInboundHandler, type CursorAcpUnavailableHandler } from './cursor-process.js'
 import type { SafeLogger } from '../../logging.js'
-import { acpHistoryEvents } from '../history-events.js'
+import {
+  AcpHistoryAccumulator,
+  ACP_HISTORY_LOAD_TIMEOUT_MS,
+  ACP_HISTORY_MAX_RAW_BYTES,
+  ACP_HISTORY_MAX_RAW_UPDATES,
+  acpHistoryLimitsForBackend,
+} from '../history-events.js'
 
 /** One process per session: Cursor shares model settings within a process; Pi also needs isolated wrappers. */
 export class IsolatedAcpClient implements CursorAcpLike {
@@ -310,6 +317,10 @@ export class IsolatedAcpClient implements CursorAcpLike {
     signal?.addEventListener('abort', onAbort, { once: true })
     let client: CursorAcpLike | undefined
     let unsubscribe: (() => void) | undefined
+    const accumulator = new AcpHistoryAccumulator(sessionId, this.backend, acpHistoryLimitsForBackend(this.backend))
+    let rawBytes = 0
+    let rawCount = 0
+    let overflow = false
     try {
       while (this.retiringHistoryStops.size >= 2) {
         await Promise.race(this.retiringHistoryStops)
@@ -338,21 +349,40 @@ export class IsolatedAcpClient implements CursorAcpLike {
         client = fresh
       }
       const reader = client
-      const updates: CursorAcpInbound[] = []
-      let bytes = 0
-      let count = 0
+      const stopReader = currentStop!
       unsubscribe = reader.onInbound(message => {
-        if (message.kind !== 'notification' || message.method !== 'session/update' || (message.params as { sessionId?: string } | null)?.sessionId !== sessionId) return
-        count++
-        bytes += Buffer.byteLength(JSON.stringify(message))
-        if (bytes <= 8 * 1024 * 1024 && count <= 10000) updates.push(message)
+        if (message.kind === 'request') {
+          void reader.respondError(message.id, -32601, 'History reader does not support requests.').catch(() => undefined)
+          return
+        }
+        if (message.method !== 'session/update'
+          || (message.params as { sessionId?: string } | null)?.sessionId !== sessionId
+          || overflow) return
+        rawCount++
+        rawBytes += Buffer.byteLength(JSON.stringify(message))
+        if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || !accumulator.push(message)) {
+          overflow = true
+          void stopReader().catch(() => undefined)
+        }
       })
-      const result = await reader.call('session/load', { sessionId, cwd, mcpServers: [] })
+      const result = await reader.call('session/load', { sessionId, cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS)
       signal?.throwIfAborted()
+      if (this.closed) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP was closed.`)
       const loadedId = (result as { sessionId?: unknown } | null)?.sessionId
       if (loadedId !== undefined && loadedId !== sessionId) throw new CursorAcpError('ACP_INVALID_SESSION', `${this.label} returned an invalid history session.`)
-      if (bytes > 8 * 1024 * 1024 || count > 10000) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
-      return acpHistoryEvents(updates, sessionId, this.backend)
+      if (overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
+      const folded = accumulator.finish()
+      if (folded.overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
+      if (folded.truncated) {
+        this.logger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
+          retainedEvents: folded.events.length,
+        })
+      }
+      return folded.events
+    } catch (error) {
+      signal?.throwIfAborted()
+      if (overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
+      throw error
     } finally {
       signal?.removeEventListener('abort', onAbort)
       unsubscribe?.()
