@@ -152,6 +152,7 @@ export class AndroidRemoteConnection {
         'transport.turn',
         'transport.relay',
         'transport.relay.attach',
+        'gateway.discovery.v1',
         'harness.api.v1',
         ATTENTION_SIGNAL_CAPABILITY,
         PUSH_WAKE_CAPABILITY,

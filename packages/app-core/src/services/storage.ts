@@ -138,6 +138,20 @@ export async function loadLastConnectedDeviceId(): Promise<string | undefined> {
     : undefined
 }
 
+async function gatewayStorageKey(scope: string): Promise<string> {
+  return 'dshremote.gateway.v1.' + await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, scope)
+}
+
+export async function loadHostGateway(scope: string): Promise<string | null> {
+  return SecureStore.getItemAsync(await gatewayStorageKey(scope), secureOptions)
+}
+
+export async function saveHostGateway(scope: string, origin: string | null): Promise<void> {
+  const key = await gatewayStorageKey(scope)
+  if (origin === null) await SecureStore.deleteItemAsync(key, secureOptions)
+  else await SecureStore.setItemAsync(key, origin, secureOptions)
+}
+
 export async function saveLastConnectedDeviceId(deviceId: string): Promise<void> {
   const trimmed = deviceId.trim()
   if (trimmed === '') return

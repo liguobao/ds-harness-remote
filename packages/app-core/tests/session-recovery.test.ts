@@ -14,7 +14,7 @@ const { proxy, transport, storage, authenticate, acp, codex, botDispatch, networ
     sessionList: vi.fn(), sessionCreate: vi.fn(), hostDescribe: vi.fn(), workspaceList: vi.fn(), workspaceArchiveSession: vi.fn(), sessionSelectPermission: vi.fn(), sessionPrompt: vi.fn(), sessionUpdateQueue: vi.fn() },
   transport: { connect: vi.fn(), close: vi.fn(), checkHealth: vi.fn(), getNetworkDetails: vi.fn(), refreshBackends: vi.fn(), hasCodex: vi.fn(), hasCursor: vi.fn(), hasAntigravity: vi.fn(), hasPi: vi.fn(), hasOpencode: vi.fn(), hasClaude: vi.fn(), hasHermes: vi.fn(), hasKimi: vi.fn(), requireClaude: vi.fn(), requireHermes: vi.fn(), requireKimi: vi.fn(), requireSessionTools: vi.fn() },
   acp: { call: vi.fn(), transferCall: vi.fn(), openStream: vi.fn(), prompt: vi.fn(), sessionModels: vi.fn(), selectModel: vi.fn(), setMode: vi.fn(), selectPermission: vi.fn(), archiveSession: vi.fn(), createSession: vi.fn() },
-  storage: { saveRecentWorkspaces: vi.fn(), saveLastConnectedDeviceId: vi.fn(), loadCodexPermissionPresets: vi.fn(), saveCodexPermissionPreset: vi.fn() },
+  storage: { saveRecentWorkspaces: vi.fn(), loadHostGateway: vi.fn(async (_key: string): Promise<string | null> => null), saveHostGateway: vi.fn(async (_key: string, _origin: string | null) => undefined), saveLastConnectedDeviceId: vi.fn(), loadCodexPermissionPresets: vi.fn(), saveCodexPermissionPreset: vi.fn() },
   codex: { request: vi.fn(), subscribe: vi.fn() },
   authenticate: vi.fn(),
   botDispatch: vi.fn(),
@@ -103,7 +103,9 @@ const prepareScenario1 = () => {
   proxy.workspaceList.mockResolvedValue({ items: [], archivedSessionIds: [] })
   proxy.hostDescribe.mockResolvedValue({})
   storage.loadCodexPermissionPresets.mockResolvedValue({})
-  authenticate.mockResolvedValue({ api: {}, credentials: { accessToken: 'synthetic' } })
+  storage.loadHostGateway.mockResolvedValue(null)
+  storage.saveHostGateway.mockResolvedValue(undefined)
+  authenticate.mockResolvedValue({ api: { discoverHostGateway: vi.fn(async () => 'https://remote.example.com') }, credentials: { accessToken: 'synthetic' } })
 }
 beforeEach(prepareScenario1)
 
@@ -748,6 +750,43 @@ describe('session restore state machine', () => {
       expect(options.preferredTransports).toEqual(row.force ? ['relay'] : row.preferred)
     } })), prepareScenario1)
   })
+  it('reuses the assigned Host gateway until a connection attempt fails', async () => {
+    const primary = 'https://test-dsh.r2049.cn'
+    const pro = 'https://test-pro.r2049.cn'
+    // Seed a route written by a prior process; the new connection starts cold.
+    const saved = new Map([[JSON.stringify([primary, null, null, 'host']), pro]])
+    storage.loadHostGateway.mockImplementation(async key => saved.get(key) ?? null)
+    storage.saveHostGateway.mockImplementation(async (key, value) => {
+      if (value === null) saved.delete(key)
+      else saved.set(key, value)
+    })
+    const api = { discoverHostGateway: vi.fn().mockResolvedValue(pro), turnCredentials: vi.fn().mockResolvedValue([]) }
+    const identity = {} as never
+    const device = { deviceId: 'host' } as never
+    authenticate.mockResolvedValue({ api, credentials: { accessToken: 'device-token' } })
+    useAppStore.setState({ config: { baseUrl: primary } as never, identity })
+    expect(await useAppStore.getState().connectDevice(device)).toBe(true)
+    const [url,,,,,options] = transport.connect.mock.calls[0]!
+    expect(url).toBe(pro)
+    await options.fetchIceServers('first')
+    expect(api.turnCredentials).toHaveBeenCalledWith('first', pro)
+    expect(await options.refreshAccessToken()).toBe('device-token')
+    api.discoverHostGateway.mockResolvedValue(primary)
+    expect(await options.refreshAccessToken()).toBe('device-token')
+    expect(await useAppStore.getState().connectDevice(device)).toBe(true)
+    expect(transport.connect.mock.calls[1]![0]).toBe(pro)
+    expect(api.discoverHostGateway).not.toHaveBeenCalled()
+    transport.connect.mockRejectedValueOnce(new Error('gateway unavailable'))
+    expect(await useAppStore.getState().connectDevice(device)).toBe(false)
+    expect(await useAppStore.getState().connectDevice(device)).toBe(true)
+    expect(transport.connect.mock.calls[3]![0]).toBe(primary)
+    await transport.connect.mock.calls[3]![5].fetchIceServers('second')
+    expect(api.turnCredentials).toHaveBeenCalledWith('second', primary)
+    expect(api.discoverHostGateway.mock.calls).toEqual([['host']])
+    expect([...saved.values()]).toEqual([primary])
+    expect(authenticate.mock.calls.every(([origin]) => origin === primary)).toBe(true)
+  })
+
   it('restores the selected conversation once for overlapping reconnect requests', async () => {
     useAppStore.setState({ selectedDevice: { deviceId: 'host' } as never, config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never })
     const first = useAppStore.getState().reconnect()

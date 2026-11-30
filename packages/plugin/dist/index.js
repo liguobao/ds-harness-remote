@@ -73852,8 +73852,7 @@ var ServerCredentialStore = class {
   async cachedGateway(serverUrl, deviceId) {
     const cache = external_exports.object({ serverUrl: external_exports.string(), deviceId: external_exports.string(), lane: external_exports.enum(["standard", "pro"]), savedAt: external_exports.number() }).safeParse(await readPrivateJson(this.gatewayCachePath).catch(() => void 0));
     if (!cache.success || cache.data.serverUrl !== serverUrl || cache.data.deviceId !== deviceId) return void 0;
-    const age = Date.now() - cache.data.savedAt;
-    return age >= 0 && age < 24 * 60 * 60 * 1e3 ? cache.data.lane : void 0;
+    return cache.data.lane;
   }
   async saveGateway(serverUrl, deviceId, lane) {
     await atomicWritePrivate(this.gatewayCachePath, JSON.stringify({ serverUrl, deviceId, lane, savedAt: Date.now() }));
