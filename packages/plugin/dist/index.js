@@ -64451,7 +64451,7 @@ var UPGRADE_SEQUENCE_HEADER_BYTES = 12;
 var MAX_REORDER_BUFFERED_FRAMES = 256;
 var MAX_REORDER_BUFFERED_BYTES = 4 * 1024 * 1024;
 var DEFAULT_REORDER_GAP_TIMEOUT_MS = 5e3;
-var DEFAULT_PREVIOUS_LEG_DRAIN_MS = 3e3;
+var DEFAULT_PREVIOUS_LEG_DRAIN_MS = 12e3;
 var UPGRADE_SEQ_MAGIC = [68, 83, 72, 85];
 var transportUpgradeCandidateSchema = external_exports.object({
   candidate: external_exports.string().max(4096).optional(),
@@ -73708,7 +73708,7 @@ function fromBase64Url(value) {
 }
 
 // packages/plugin/src/server-credentials.ts
-import { chmod, link, lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, link, lstat, mkdir, open as openPrivateFile, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, sep } from "node:path";
 
 // packages/plugin/src/ids.ts
@@ -73744,16 +73744,51 @@ var credentialSchema = external_exports.object({
   refreshToken: external_exports.string().min(16),
   refreshTokenExpiresAt: external_exports.number().int().positive()
 }).strict();
+var revisions = /* @__PURE__ */ new WeakMap();
+function sameCredentialSnapshot(a, b) {
+  return a !== void 0 && revisions.has(a) && revisions.has(b) && a.deviceId === b.deviceId && a.serverUrl === b.serverUrl && a.refreshToken === b.refreshToken && a.accessToken === b.accessToken && revisions.get(a) === revisions.get(b);
+}
+var AuthorizationChangedError = class extends Error {
+  code = "CONNECTION_CLOSED";
+  constructor() {
+    super("Authorization changed during the request.");
+  }
+};
 var ServerCredentialStore = class {
   path;
+  generationPath;
+  legacyGenerationPath;
+  migrationGate;
   constructor(directory) {
     this.path = join(directory, "server-credentials.json");
+    this.legacyGenerationPath = join(directory, "authorization-generation.json");
+    const coordination = defaultCredentialCoordination(directory);
+    this.migrationGate = coordination?.gate;
+    this.generationPath = coordination?.generation ?? this.legacyGenerationPath;
+  }
+  get gatewayCachePath() {
+    return join(dirname(this.generationPath), "host-gateway.json");
+  }
+  async cachedGateway(serverUrl, deviceId) {
+    const cache = external_exports.object({ serverUrl: external_exports.string(), deviceId: external_exports.string(), lane: external_exports.enum(["standard", "pro"]), savedAt: external_exports.number() }).safeParse(await readPrivateJson(this.gatewayCachePath).catch(() => void 0));
+    if (!cache.success || cache.data.serverUrl !== serverUrl || cache.data.deviceId !== deviceId) return void 0;
+    const age = Date.now() - cache.data.savedAt;
+    return age >= 0 && age < 24 * 60 * 60 * 1e3 ? cache.data.lane : void 0;
+  }
+  async saveGateway(serverUrl, deviceId, lane) {
+    await atomicWritePrivate(this.gatewayCachePath, JSON.stringify({ serverUrl, deviceId, lane, savedAt: Date.now() }));
+  }
+  async forgetGateway() {
+    await rm(this.gatewayCachePath, { force: true });
   }
   /** Each process owns one queue record. A dead process cannot hold the queue. */
   async withRefreshLock(operation) {
-    const gate = defaultMigrationGate(dirname(this.path));
-    const run2 = () => withQueueLock(`${this.path}.refresh-lock`, operation);
+    const gate = this.migrationGate;
+    const run2 = () => this.withRoleLock(operation);
     return gate === void 0 ? run2() : withQueueLock(gate, run2);
+  }
+  withRoleLock(operation) {
+    return withQueueLock(`${this.path}.refresh-lock`, operation);
   }
   async pairingHostOnly() {
     const policy = await readPrivateJson(join(dirname(this.path), "pairing-host-only.json"));
@@ -73765,36 +73800,65 @@ var ServerCredentialStore = class {
     await atomicWritePrivate(join(dirname(this.path), "pairing-host-only.json"), '{"hostOnly":true}');
   }
   async load(serverUrl, deviceId, onMissing) {
-    if (!await exists(this.path)) {
-      onMissing?.("credentials_missing");
-      return void 0;
-    }
-    await assertPrivateMode(this.path);
+    const generation = await this.authorizationGeneration();
     let parsed;
     try {
-      parsed = credentialSchema.parse(JSON.parse(await readFile(this.path, "utf8")));
+      const raw = await readPrivateJson(this.path);
+      if (raw === void 0) {
+        onMissing?.("credentials_missing");
+        return void 0;
+      }
+      parsed = credentialSchema.parse(raw);
     } catch (error62) {
+      if (error62 instanceof ServerCredentialsInvalidError) throw error62;
       throw new ServerCredentialsInvalidError(`server credentials are invalid: ${safeMessage(error62)}`);
     }
-    if (parsed.serverUrl === serverUrl && parsed.deviceId === deviceId) return parsed;
+    if (parsed.serverUrl === serverUrl && parsed.deviceId === deviceId) {
+      revisions.set(parsed, generation);
+      return parsed;
+    }
     onMissing?.(parsed.serverUrl !== serverUrl ? "server_url_mismatch" : "device_id_mismatch");
     return void 0;
   }
-  async save(credentials) {
+  async save(credentials, keepPairing = false) {
     const record12 = credentialSchema.parse({ schemaVersion: 1, ...credentials });
+    if (!keepPairing) await rm(join(dirname(this.path), "host-pairing.json"), { force: true });
+    const revision = await this.advanceGeneration();
+    revisions.set(record12, revision);
     await atomicWritePrivate(this.path, `${JSON.stringify(record12, null, 2)}
 `);
     return record12;
   }
+  async advanceGeneration(revision = uuidV7()) {
+    await atomicWritePrivate(this.generationPath, JSON.stringify(revision));
+    if (this.legacyGenerationPath !== this.generationPath) await rm(this.legacyGenerationPath, { force: true });
+    return revision;
+  }
   async authorizationGeneration() {
-    const value = await readPrivateJson(join(dirname(this.path), "authorization-generation.json"));
+    const legacy = this.legacyGenerationPath === this.generationPath ? void 0 : await readPrivateJson(this.legacyGenerationPath);
+    const value = legacy === void 0 ? await readPrivateJson(this.generationPath) : legacy;
     return external_exports.string().optional().parse(value);
+  }
+  async requireGeneration(expected) {
+    if (await this.authorizationGeneration() !== expected) throw new AuthorizationChangedError();
+  }
+  async requireIdentity(deviceId) {
+    const path = join(dirname(this.path), "device.json");
+    if (!await exists(path)) return;
+    const identity3 = external_exports.object({ deviceId: external_exports.string() }).parse(JSON.parse(await readFile(path, "utf8")));
+    if (identity3.deviceId !== deviceId) throw new AuthorizationChangedError();
+  }
+  async pendingPairingId() {
+    const saved = await readPrivateJson(join(dirname(this.path), "host-pairing.json"));
+    return saved === void 0 ? void 0 : external_exports.object({ session: external_exports.object({ sessionId: external_exports.string() }) }).parse(saved).session.sessionId;
   }
   async clear() {
     await this.withRefreshLock(() => this.clearWhileLocked());
   }
-  async clearWhileLocked() {
-    await atomicWritePrivate(join(dirname(this.path), "authorization-generation.json"), JSON.stringify(uuidV7()));
+  async clearWhileLocked(revision) {
+    await rm(join(dirname(this.path), "host-pairing.json"), { force: true });
+    await this.forgetGateway();
+    await this.advanceGeneration(revision);
     await rm(this.path, { force: true });
   }
   async clearPairingArtifacts() {
@@ -73805,7 +73869,7 @@ var ServerCredentialStore = class {
     ]);
   }
 };
-function defaultMigrationGate(directory) {
+function defaultCredentialCoordination(directory) {
   const parts = directory.split(sep);
   let rootIndex = -1;
   for (let index = parts.length - 1; index >= 0; index--) {
@@ -73817,7 +73881,8 @@ function defaultMigrationGate(directory) {
   if (rootIndex < 1) return void 0;
   const suffix = parts.slice(rootIndex + 1);
   if (suffix.length !== 0 && (suffix.length !== 3 || suffix[0] !== "servers" || !/^[a-f0-9]{24}$/.test(suffix[1]) || !["host", "client"].includes(suffix[2]))) return void 0;
-  return join(parts.slice(0, rootIndex).join(sep) || sep, ".ds-harness-remote-migration", "credential-refresh-gate");
+  const coordination = join(parts.slice(0, rootIndex).join(sep) || sep, ".ds-harness-remote-migration");
+  return { gate: join(coordination, "credential-refresh-gate"), generation: join(coordination, "authorization", ...suffix, "generation.json") };
 }
 function withDefaultCredentialMigrationGate(home, operation) {
   return withQueueLock(join(home, ".ds-harness-remote-migration", "credential-refresh-gate"), operation);
@@ -73999,11 +74064,6 @@ async function atomicWritePrivate(path, contents) {
   await rename(temporary, path);
   await chmod(path, 384);
 }
-async function assertPrivateMode(path) {
-  if (process.platform === "win32") return;
-  const mode2 = (await stat(path)).mode & 511;
-  if ((mode2 & 63) !== 0) throw new ServerCredentialsInvalidError("server credentials permissions must be 0600");
-}
 async function exists(path) {
   try {
     await stat(path);
@@ -74017,9 +74077,19 @@ function safeMessage(error62) {
   return error62 instanceof Error ? error62.message : "invalid credential data";
 }
 async function readPrivateJson(path) {
-  if (!await exists(path)) return void 0;
-  await assertPrivateMode(path);
-  return JSON.parse(await readFile(path, "utf8"));
+  const file2 = await openPrivateFile(path, "r").catch((error62) => {
+    if (error62.code === "ENOENT") return void 0;
+    throw error62;
+  });
+  if (!file2) return void 0;
+  try {
+    if (process.platform !== "win32" && ((await file2.stat()).mode & 63) !== 0) {
+      throw new ServerCredentialsInvalidError("server credentials permissions must be 0600");
+    }
+    return JSON.parse(await file2.readFile("utf8"));
+  } finally {
+    await file2.close();
+  }
 }
 
 // packages/plugin/src/config.ts
@@ -75170,6 +75240,7 @@ var HostServerApi = class {
   baseUrl;
   hostOnly = false;
   identity;
+  storedPolicyAuthorization;
   credentials;
   credentialsPromise;
   credentialsEpoch = 0;
@@ -75183,6 +75254,7 @@ var HostServerApi = class {
   }
   resetCachedCredentials() {
     this.credentialsEpoch += 1;
+    this.storedPolicyAuthorization = void 0;
     this.credentials = void 0;
     this.credentialsPromise = void 0;
   }
@@ -75207,38 +75279,50 @@ var HostServerApi = class {
     });
     if (epoch !== this.credentialsEpoch) return;
     this.hostOnly = this.role === "host" && (policyHostOnly || stored?.pairingRestricted === true);
-    if (stored !== void 0 && this.credentials === void 0 && stored.refreshTokenExpiresAt > Date.now()) {
-      this.credentials = stored;
-    }
+    this.storedPolicyAuthorization = stored !== void 0 && stored.refreshTokenExpiresAt > Date.now() ? { method: stored.authorizationMethod, account: stored.account } : void 0;
   }
-  async adoptPairing(result) {
+  async adoptPairing(result, authorization) {
     const identity3 = this.requireIdentity();
     if (this.role !== "host" || result.device.role !== "host" || result.device.deviceId !== identity3.deviceId || result.device.identityKey !== identity3.publicKey)
       throw new ServerApiError("PAIRING_IDENTITY_INVALID", "Pairing identity mismatch.", false);
-    if (result.pairingRestricted) {
-      if (!result.inboundOnly) throw new ServerApiError("DEVICE_SCOPE_REQUIRED", "Paired Host must remain inbound only.", false);
-      this.hostOnly = true;
-      await this.store.restrictPairingHostOnly();
-    }
-    this.credentials = await this.withRefreshLock(async () => {
+    const epoch = this.credentialsEpoch;
+    const expected = authorization === void 0 ? await this.store.authorizationGeneration() : authorization.generation;
+    if (result.pairingRestricted && !result.inboundOnly)
+      throw new ServerApiError("DEVICE_SCOPE_REQUIRED", "Paired Host must remain inbound only.", false);
+    await this.withRefreshLock(async () => {
+      this.assertCredentialsEpoch(epoch);
+      await this.store.requireIdentity(identity3.deviceId);
+      if (authorization && await this.store.pendingPairingId() !== authorization.sessionId) throw new AuthorizationChangedError();
       const existing = await this.store.load(this.baseUrl, identity3.deviceId);
       if (existing?.account !== void 0 && existing.account !== result.account)
         throw new ServerApiError("PAIRING_ACCOUNT_CONFLICT", "Pairing cannot replace the current account.", false);
-      if (existing !== void 0 && existing.refreshTokenExpiresAt > Date.now() + 3e4) return existing;
-      return this.store.save({
-        serverUrl: this.baseUrl,
-        deviceId: identity3.deviceId,
-        authorizationMethod: "device_pairing",
-        account: result.account,
-        accountKind: result.accountKind,
-        pairingRestricted: result.pairingRestricted,
-        inboundOnly: result.inboundOnly,
-        ...validateTokens(result.tokens)
-      });
+      const alreadyAdopted = existing?.authorizationMethod === "device_pairing" && existing.account === result.account && existing.refreshToken === result.tokens.refreshToken && existing.refreshTokenExpiresAt > Date.now() && existing.pairingRestricted === result.pairingRestricted && existing.inboundOnly === result.inboundOnly;
+      if (!alreadyAdopted) {
+        await this.store.requireGeneration(expected);
+        this.assertCredentialsEpoch(epoch);
+        if (result.pairingRestricted) await this.store.restrictPairingHostOnly();
+      }
+      this.assertCredentialsEpoch(epoch);
+      if (existing && (alreadyAdopted || existing.refreshTokenExpiresAt > Date.now() + 3e4)) {
+        this.credentials = existing;
+      } else {
+        await this.saveEnrollmentWhileLocked(epoch, {
+          serverUrl: this.baseUrl,
+          deviceId: identity3.deviceId,
+          authorizationMethod: "device_pairing",
+          account: result.account,
+          accountKind: result.accountKind,
+          pairingRestricted: result.pairingRestricted,
+          inboundOnly: result.inboundOnly,
+          ...validateTokens(result.tokens)
+        }, true);
+      }
+      if (result.pairingRestricted) this.hostOnly = true;
     });
+    this.assertCredentialsEpoch(epoch);
   }
   currentAuthorization() {
-    if (this.credentials === void 0) return void 0;
+    if (this.credentials === void 0) return this.storedPolicyAuthorization;
     return {
       method: this.credentials.authorizationMethod,
       ...this.credentials.account === void 0 ? {} : { account: this.credentials.account }
@@ -75249,14 +75333,31 @@ var HostServerApi = class {
     const identity3 = this.requireIdentity();
     return await this.store.load(this.baseUrl, identity3.deviceId) !== void 0;
   }
+  async hasUsableStoredAuthorization() {
+    const stored = await this.store.load(this.baseUrl, this.requireIdentity().deviceId);
+    return stored !== void 0 && stored.refreshTokenExpiresAt > Date.now();
+  }
+  async requireCurrentAuthorization(expected) {
+    const current = await this.store.load(this.baseUrl, expected.deviceId);
+    if (this.identity?.deviceId !== expected.deviceId || !sameCredentialSnapshot(current, expected)) {
+      throw new ServerApiError("CONNECTION_CLOSED", "The authorizing device credentials changed.", false);
+    }
+  }
   async clearAuthorization(revoked) {
     if (revoked !== void 0) {
-      await this.withRefreshLock(async () => {
+      return this.withRefreshLock(async () => {
         const stored = await this.store.load(this.baseUrl, revoked.deviceId);
-        if (stored?.refreshToken === revoked.refreshToken) await this.store.clearWhileLocked();
-        if (this.credentials?.refreshToken === revoked.refreshToken) this.resetCachedCredentials();
+        const current = sameCredentialSnapshot(stored, revoked);
+        if (stored !== void 0 && !current) {
+          if (sameCredentialSnapshot(this.credentials, revoked)) this.credentials = void 0;
+          return false;
+        }
+        if (current) await this.store.clearWhileLocked();
+        if (sameCredentialSnapshot(this.credentials, revoked) || current && this.credentials === void 0 && this.identity?.deviceId === revoked.deviceId) {
+          this.resetCachedCredentials();
+        }
+        return true;
       });
-      return;
     }
     this.resetCachedCredentials();
     await this.withRefreshLock(async () => {
@@ -75307,10 +75408,8 @@ var HostServerApi = class {
       await this.register(identity3, authorization, epoch, generation);
     } catch (error62) {
       if (!(error62 instanceof ServerApiError) || error62.code !== "DEVICE_REVOKED" || recoverIdentity === void 0) throw error62;
-      this.assertCredentialsEpoch(epoch);
-      const nextIdentity = await recoverIdentity();
-      this.bindIdentity(nextIdentity);
-      await this.register(nextIdentity, authorization, this.credentialsEpoch, generation);
+      const replacement = await this.recoverRevokedIdentity(recoverIdentity, epoch, generation);
+      await this.register(replacement.identity, authorization, replacement.epoch, replacement.generation);
     }
     return {
       method: "account",
@@ -75405,10 +75504,8 @@ var HostServerApi = class {
       await this.register(identity3, authorization, epoch, generation);
     } catch (error62) {
       if (!(error62 instanceof ServerApiError) || error62.code !== "DEVICE_REVOKED" || recoverIdentity === void 0) throw error62;
-      this.assertCredentialsEpoch(epoch);
-      const nextIdentity = await recoverIdentity();
-      this.bindIdentity(nextIdentity);
-      await this.register(nextIdentity, authorization, this.credentialsEpoch, generation);
+      const replacement = await this.recoverRevokedIdentity(recoverIdentity, epoch, generation);
+      await this.register(replacement.identity, authorization, replacement.epoch, replacement.generation);
     }
     return {
       status: "complete",
@@ -75435,18 +75532,29 @@ var HostServerApi = class {
     });
     return { method: "host_registration_code" };
   }
-  async authorizeOwnedRole(identity3, authorizingAccessToken, account) {
+  async authorizeOwnedRole(identity3, authorizingAccessToken, account, source) {
     this.bindIdentity(identity3);
     const epoch = this.credentialsEpoch;
     const generation = await this.store.authorizationGeneration();
-    const tokens = await this.publicRequest("/api/v1/devices/register-owned-role", {
+    const enroll = (bearer) => this.publicRequest("/api/v1/devices/register-owned-role", {
       method: "POST",
       body: JSON.stringify({ v: 1, device: this.deviceDescriptor(identity3) })
-    }, authorizingAccessToken);
+    }, bearer);
+    let tokens;
+    try {
+      tokens = await enroll(authorizingAccessToken);
+    } catch (error62) {
+      if (!source?.refresh || !(error62 instanceof ServerApiError) || error62.status !== 401 || error62.code !== "AUTH_INVALID" && error62.code !== "TOKEN_EXPIRED") throw error62;
+      const bearer = await source.refresh();
+      await this.store.requireGeneration(generation);
+      await this.store.requireIdentity(identity3.deviceId);
+      this.assertCredentialsEpoch(epoch);
+      tokens = await enroll(bearer);
+    }
     await this.saveTokens(identity3, epoch, generation, validateTokens(tokens), {
       authorizationMethod: "owned_device",
       ...account === void 0 ? {} : { account }
-    });
+    }, source);
     return {
       method: "owned_device",
       ...account === void 0 ? {} : { account }
@@ -75468,16 +75576,14 @@ var HostServerApi = class {
     })();
     const resolved = await promise2;
     this.assertCredentialsEpoch(epoch);
-    this.credentials = resolved;
-    return resolved;
+    return this.credentials ?? resolved;
   }
   async refreshCredentials(rejectedAccessToken = this.credentials?.accessToken) {
     const identity3 = this.requireIdentity();
     const epoch = this.credentialsEpoch;
     const refreshed = await this.loadForRefresh(identity3, epoch, "credential_refresh", rejectedAccessToken);
     this.assertCredentialsEpoch(epoch);
-    this.credentials = refreshed;
-    return refreshed;
+    return this.credentials ?? refreshed;
   }
   assertCredentialsEpoch(epoch) {
     if (epoch !== this.credentialsEpoch) {
@@ -75488,6 +75594,7 @@ var HostServerApi = class {
     try {
       return await this.store.withRefreshLock(operation);
     } catch (error62) {
+      if (error62 instanceof AuthorizationChangedError) throw new ServerApiError(error62.code, error62.message, false);
       if (error62 instanceof ServerCredentialsBusyError) {
         throw new ServerApiError(error62.code, error62.message, true);
       }
@@ -75570,9 +75677,43 @@ var HostServerApi = class {
     const result = await this.request(`/api/v1/devices/${encodeURIComponent(peerDeviceId)}`, { signal });
     return parseAuthorizedPeer(result);
   }
-  async turnCredentials(connectionId) {
+  async discoverHostGateway(identity3) {
+    this.bindIdentity(identity3);
+    const peers = {
+      "https://test-dsh.r2049.cn": "https://test-pro.r2049.cn",
+      "https://dsh.r2049.cn": "https://pro.r2049.cn"
+    };
+    const peer = peers[this.baseUrl] ?? this.baseUrl;
+    const cached2 = await this.store.cachedGateway(this.baseUrl, identity3.deviceId);
+    if (cached2 !== void 0) return cached2 === "pro" ? peer : void 0;
+    let route;
+    try {
+      route = await this.request("/api/v1/routing/host", { redirect: "error", cache: "no-store" });
+    } catch (error62) {
+      if (error62 instanceof ServerApiError && error62.status === 404 && (["METHOD_NOT_FOUND", "NOT_FOUND", "REQUEST_FAILED"].includes(error62.code) || error62.reason === "invalid_json" || error62.reason === "invalid_error_envelope")) {
+        await this.store.saveGateway(this.baseUrl, identity3.deviceId, "standard").catch(() => void 0);
+        return void 0;
+      }
+      throw error62;
+    }
+    if (route?.lane === "standard") {
+      await this.store.saveGateway(this.baseUrl, identity3.deviceId, "standard").catch(() => void 0);
+      return void 0;
+    }
+    if (route?.lane !== "pro" || route.apiBaseUrl !== peer || route.deviceWsUrl !== peer.replace(/^http/, "ws") + "/ws/v1/connect") {
+      throw new ServerApiError("INVALID_MESSAGE", "Unexpected Host gateway endpoint.", false);
+    }
+    await this.store.saveGateway(this.baseUrl, identity3.deviceId, "pro").catch(() => void 0);
+    return peer;
+  }
+  forgetHostGateway() {
+    return this.store.forgetGateway();
+  }
+  async turnCredentials(connectionId, gatewayBaseUrl = this.baseUrl) {
     const result = await this.request(
-      `/api/v1/turn/credentials?connection_id=${encodeURIComponent(connectionId)}`
+      `/api/v1/turn/credentials?connection_id=${encodeURIComponent(connectionId)}`,
+      { redirect: "error" },
+      gatewayBaseUrl
     );
     if (!Array.isArray(result.iceServers)) return [];
     return result.iceServers.map(parseIceServer);
@@ -75603,19 +75744,38 @@ var HostServerApi = class {
       this.assertCredentialsEpoch(epoch);
       if (!stored) throw new ServerApiError("ACCOUNT_AUTH_REQUIRED", "Device authorization is required.", false, void 0, phase, reason);
       const now = Date.now();
-      if (stored.accessToken !== rejectedAccessToken && stored.accessTokenExpiresAt > now + 3e4) return stored;
-      if (stored.refreshTokenExpiresAt <= now) {
-        throw new ServerApiError(
-          "ACCOUNT_AUTH_REQUIRED",
-          "Device refresh token expired. Authorize this device again.",
-          false,
-          void 0,
-          phase,
-          "refresh_token_expired"
-        );
+      let credentials = stored;
+      if (stored.accessToken === rejectedAccessToken || stored.accessTokenExpiresAt <= now + 3e4) {
+        if (stored.refreshTokenExpiresAt <= now) {
+          throw new ServerApiError(
+            "ACCOUNT_AUTH_REQUIRED",
+            "Device refresh token expired. Authorize this device again.",
+            false,
+            void 0,
+            phase,
+            "refresh_token_expired"
+          );
+        }
+        credentials = await this.rotateCredentials(identity3, stored, epoch);
       }
-      return this.rotateCredentials(identity3, stored, epoch);
+      this.assertCredentialsEpoch(epoch);
+      this.credentials = credentials;
+      return credentials;
     });
+  }
+  async recoverRevokedIdentity(recover, epoch, generation) {
+    await this.store.requireGeneration(generation);
+    this.assertCredentialsEpoch(epoch);
+    const reset = { deviceId: this.requireIdentity().deviceId, previous: generation, next: uuidV7() };
+    await this.store.requireIdentity(reset.deviceId);
+    this.assertCredentialsEpoch(epoch);
+    const identity3 = await recover(reset);
+    const current = await this.store.authorizationGeneration();
+    if (current !== reset.next && current !== generation) throw new AuthorizationChangedError();
+    const boundByRecovery = this.credentialsEpoch === epoch + 1 && this.identity?.deviceId === identity3.deviceId;
+    if (!boundByRecovery) this.assertCredentialsEpoch(epoch);
+    this.bindIdentity(identity3);
+    return { identity: identity3, epoch: this.credentialsEpoch, generation: current };
   }
   async register(identity3, authorization, epoch, generation) {
     this.assertCredentialsEpoch(epoch);
@@ -75642,38 +75802,41 @@ var HostServerApi = class {
       ...this.role === "host" && this.harnessVersion !== void 0 ? { harnessVersion: this.harnessVersion } : {}
     };
   }
-  async saveTokens(identity3, epoch, generation, tokens, authorization) {
+  async saveTokens(identity3, epoch, generation, tokens, authorization, source) {
     await this.withRefreshLock(async () => {
-      if (await this.store.authorizationGeneration() !== generation) {
-        throw new ServerApiError("CONNECTION_CLOSED", "Authorization changed while registration was pending.", false);
-      }
+      await this.store.requireGeneration(generation);
+      await this.store.requireIdentity(identity3.deviceId);
+      await source?.assertCurrent();
       this.assertCredentialsEpoch(epoch);
-      const saved = await this.store.save({
+      await this.saveEnrollmentWhileLocked(epoch, {
         serverUrl: this.baseUrl,
         deviceId: identity3.deviceId,
         ...authorization,
         ...tokens
       });
-      if (epoch !== this.credentialsEpoch) {
-        await this.store.clearWhileLocked();
-        this.assertCredentialsEpoch(epoch);
-      }
-      this.credentials = saved;
     });
   }
-  async request(path, init = {}) {
+  async saveEnrollmentWhileLocked(epoch, record12, keepPairing = false) {
+    const saved = await this.store.save(record12, keepPairing);
+    if (epoch !== this.credentialsEpoch) {
+      await this.store.clearWhileLocked();
+      this.assertCredentialsEpoch(epoch);
+    }
+    this.credentials = saved;
+  }
+  async request(path, init = {}, baseUrl = this.baseUrl) {
     const credentials = await this.authenticate();
     try {
-      return await this.publicRequest(path, init, credentials.accessToken);
+      return await this.publicRequest(path, init, credentials.accessToken, baseUrl);
     } catch (error62) {
       if (this.identity?.deviceId !== credentials.deviceId || (init.method ?? "GET") !== "GET" || !(error62 instanceof ServerApiError) || error62.status !== 401 || error62.code !== "AUTH_INVALID" && error62.code !== "TOKEN_EXPIRED") throw error62;
       init.signal?.throwIfAborted();
       const next = await this.refreshCredentials(credentials.accessToken);
       if (next.account !== credentials.account || this.identity?.deviceId !== credentials.deviceId) throw error62;
-      return this.publicRequest(path, init, next.accessToken);
+      return this.publicRequest(path, init, next.accessToken, baseUrl);
     }
   }
-  async publicRequest(path, init, accessToken) {
+  async publicRequest(path, init, accessToken, baseUrl = this.baseUrl) {
     const controller = new AbortController();
     const timer2 = setTimeout(() => controller.abort(), 1e4);
     const signal = AbortSignal.any([
@@ -75683,7 +75846,7 @@ var HostServerApi = class {
     ]);
     try {
       signal.throwIfAborted();
-      const response = await this.fetchImplementation(`${this.baseUrl}${path}`, {
+      const response = await this.fetchImplementation(`${baseUrl}${path}`, {
         ...init,
         signal,
         headers: {
@@ -75713,7 +75876,7 @@ var HostServerApi = class {
           envelope?.error.retryable === true || response.status >= 500 || response.status === 429,
           response.status,
           void 0,
-          "http_error"
+          response.status === 404 && !envelope ? "invalid_error_envelope" : "http_error"
         );
       }
       return body;
@@ -79503,13 +79666,29 @@ var AdaptiveTransport = class extends BaseTransport {
     this.lease.start();
   }
   /**
+   * Register the upgraded-leg liveness predicate while the Relay data socket
+   * is draining after switchover, so Host-initiated `relay.detach` or socket
+   * close retires only `dataSocket` while failing closed if the upgraded leg
+   * itself drops during the drain window.
+   */
+  markRelayDataSocketDraining(isUpgradedLegActive) {
+    if (isUpgradedLegActive !== void 0) {
+      this.isUpgradedLegActive = isUpgradedLegActive;
+    }
+  }
+  /**
    * Retire the independent Relay data socket once an in-band upgrade has moved
    * traffic onto WebRTC, so an idle close on the old Relay leg cannot tear down
    * the healthy upgraded connection.
    */
   retireRelayDataSocket(isUpgradedLegActive) {
-    this.isUpgradedLegActive = isUpgradedLegActive;
+    if (isUpgradedLegActive !== void 0) {
+      this.isUpgradedLegActive = isUpgradedLegActive;
+    }
     this.retireDataSocket(this.dataSocket);
+  }
+  isRelayPrimaryDataPlane() {
+    return this.dataMode === "relay" && this.isUpgradedLegActive?.() !== true;
   }
   controlLost(error62, diagnostic) {
     const dataPlaneAlive = this.dataMode === "webrtc" ? this.rtc?.getStats().connected === true : this.dataReady && this.dataSocket?.readyState === WebSocket.OPEN || this.isUpgradedLegActive?.() === true;
@@ -79684,15 +79863,23 @@ var AdaptiveTransport = class extends BaseTransport {
             return;
           }
           void this.handleDataSocketFrame(socket, data2.type, data2.payload).catch((error62) => {
-            if (this.dataSocket === socket && this.dataMode === "relay") {
-              this.failConnection(error62 instanceof Error ? error62 : new Error("Invalid Relay data frame"));
+            if (this.dataSocket === socket) {
+              if (this.isRelayPrimaryDataPlane()) {
+                this.failConnection(error62 instanceof Error ? error62 : new Error("Invalid Relay data frame"));
+              } else {
+                this.retireDataSocket(socket);
+              }
             }
           });
         } catch (error62) {
           clearTimer();
           reject(error62 instanceof Error ? error62 : new Error("Invalid Relay data frame"));
-          if (this.dataSocket === socket && this.dataMode === "relay") {
-            this.failConnection(error62 instanceof Error ? error62 : new Error("Invalid Relay data frame"));
+          if (this.dataSocket === socket) {
+            if (this.isRelayPrimaryDataPlane()) {
+              this.failConnection(error62 instanceof Error ? error62 : new Error("Invalid Relay data frame"));
+            } else {
+              this.retireDataSocket(socket);
+            }
           }
         }
       };
@@ -79709,7 +79896,7 @@ var AdaptiveTransport = class extends BaseTransport {
         if (!this.dataReady) {
           this.dataSocket = void 0;
           reject(new Error("Relay data socket closed before attach"));
-        } else if (this.dataMode === "relay") {
+        } else if (this.isRelayPrimaryDataPlane()) {
           this.failConnection(new Error("Relay data socket closed"));
         } else {
           this.retireDataSocket(socket);
@@ -79741,7 +79928,7 @@ var AdaptiveTransport = class extends BaseTransport {
     if (this.dataSocket !== socket)
       return;
     if (type === "relay.detach") {
-      if (this.dataMode === "relay")
+      if (this.isRelayPrimaryDataPlane())
         this.failConnection(new Error("Relay peer detached"));
       else
         this.retireDataSocket(socket);
@@ -92586,6 +92773,8 @@ var ClientModeRuntime = class {
   identity;
   identityLoadFlight;
   started = false;
+  defaultHostAuthorization;
+  clientAuthorizationEpoch = 0;
   connected;
   pendingWorkspaceSelection;
   codexVirtual;
@@ -92637,36 +92826,44 @@ var ClientModeRuntime = class {
     });
     if (this.config.hostControl?.enabled !== false && this.host !== void 0 && this.server.hasStoredAuthorization !== void 0) {
       try {
-        if (await this.server.hasStoredAuthorization() && (this.host.hasStoredAuthorization === void 0 || !await this.host.hasStoredAuthorization())) {
+        if (await this.server.hasStoredAuthorization()) {
           await this.authorizeHostByDefault();
         }
       } catch (error62) {
-        this.logger.warn("automatic Host authorization failed", { code: safeErrorCode(error62) });
+        this.logger.warn("automatic Host authorization failed", { code: error62 instanceof ServerApiError ? error62.code : safeErrorCode(error62) });
       }
     }
   }
   setHostControlEnabled(enabled) {
     this.config.hostControl = { enabled };
   }
-  async authorizeHostByDefault() {
+  authorizeHostByDefault() {
+    if (this.defaultHostAuthorization) return this.defaultHostAuthorization;
+    const pending = this.ensureHostAuthorization().finally(() => {
+      if (this.defaultHostAuthorization === pending) this.defaultHostAuthorization = void 0;
+    });
+    this.defaultHostAuthorization = pending;
+    return pending;
+  }
+  invalidateHostEnrollment() {
+    this.clientAuthorizationEpoch++;
+    this.defaultHostAuthorization = void 0;
+  }
+  async ensureHostAuthorization() {
+    const epoch = this.clientAuthorizationEpoch;
     try {
       if (this.host === void 0) return;
       if (this.config.hostControl?.enabled === false) return;
       const status2 = this.host.hostStatus();
+      if (status2.pairingHostOnly) return;
       if (!status2.accountRequired) {
-        if (status2.authorized) return;
-        if (this.host.hasStoredAuthorization !== void 0 && await this.host.hasStoredAuthorization()) return;
+        if (this.host.hasUsableStoredAuthorization) {
+          if (await this.host.hasUsableStoredAuthorization()) return;
+        } else if (status2.authorized || await this.host.hasStoredAuthorization?.()) return;
       }
-      const credentials = await this.server.authenticate(await this.ensureIdentity());
-      try {
-        await this.host.authorizeHostAsOwned(credentials.accessToken, credentials.account);
-      } catch (error62) {
-        if (!(error62 instanceof ServerApiError) || error62.status !== 401 || error62.code !== "AUTH_INVALID" && error62.code !== "TOKEN_EXPIRED") throw error62;
-        const refreshed = await this.server.refreshCredentials(credentials.accessToken);
-        await this.host.authorizeHostAsOwned(refreshed.accessToken, refreshed.account);
-      }
+      if (epoch === this.clientAuthorizationEpoch) await this.enrollLocalHost(this.host, status2.deviceId, true);
     } catch (error62) {
-      this.logger.warn("automatic Host authorization failed", { code: safeErrorCode(error62) });
+      this.logger.warn("automatic Host authorization failed", { code: error62 instanceof ServerApiError ? error62.code : safeErrorCode(error62) });
     }
   }
   registerControl(connection, webServer) {
@@ -92784,10 +92981,11 @@ var ClientModeRuntime = class {
     throw new ClientModeError(status2.error, message);
   }
   async authorizeClientWithAccount(email3, password, verification) {
-    const authorization = await this.server.authorizeWithAccount(await this.ensureIdentity(), email3, password, async () => {
-      this.identity = await this.identities.reset(this.config.deviceName);
+    const authorization = await this.server.authorizeWithAccount(await this.ensureIdentity(), email3, password, async (authorizationReset) => {
+      this.identity = await this.identities.reset(this.config.deviceName, { authorizationReset });
       return this.identity;
     }, verification);
+    this.invalidateHostEnrollment();
     await this.authorizeHostByDefault();
     this.clientAuthRequired = false;
     this.logger.info("Client account authorized");
@@ -92799,8 +92997,8 @@ var ClientModeRuntime = class {
   async pollClientOAuthQrLogin(qrId) {
     let result;
     try {
-      result = await this.server.pollOAuthQrLogin(await this.ensureIdentity(), qrId, async () => {
-        this.identity = await this.identities.reset(this.config.deviceName);
+      result = await this.server.pollOAuthQrLogin(await this.ensureIdentity(), qrId, async (authorizationReset) => {
+        this.identity = await this.identities.reset(this.config.deviceName, { authorizationReset });
         this.server.bindIdentity(this.identity);
         this.logger.info("Rotated revoked Client identity before QR authorization retry");
         return this.identity;
@@ -92811,12 +93009,14 @@ var ClientModeRuntime = class {
     }
     if (result.status === "complete") this.logger.info("Client account authorized with QR login");
     if (result.status === "complete") {
+      this.invalidateHostEnrollment();
       this.clientAuthRequired = false;
       await this.authorizeHostByDefault();
     }
     return result;
   }
   async clearClientAuthorization() {
+    this.invalidateHostEnrollment();
     const cleanup = this.leaveRemote();
     this.codexOpenedSessions.clear();
     this.acpOpenedSessions.clear();
@@ -92843,15 +93043,36 @@ var ClientModeRuntime = class {
       await this.host.clearHostAuthorization();
       return this.status();
     }
-    const credentials = await this.server.authenticate(await this.ensureIdentity());
-    try {
-      await this.host.authorizeHostAsOwned(credentials.accessToken, credentials.account);
-    } catch (error62) {
-      if (!(error62 instanceof ServerApiError) || error62.status !== 401 || error62.code !== "AUTH_INVALID" && error62.code !== "TOKEN_EXPIRED") throw error62;
-      const refreshed = await this.server.refreshCredentials(credentials.accessToken);
-      await this.host.authorizeHostAsOwned(refreshed.accessToken, refreshed.account);
-    }
+    await this.enrollLocalHost(this.host, this.host.hostStatus().deviceId, false);
     return this.status();
+  }
+  async enrollLocalHost(host, hostId, automatic) {
+    const epoch = this.clientAuthorizationEpoch;
+    const client = await this.ensureIdentity();
+    let credentials = await this.server.authenticate(client);
+    const assertCurrent = () => {
+      const status2 = host.hostStatus();
+      if (epoch !== this.clientAuthorizationEpoch || this.closed || this.identity?.deviceId !== client.deviceId || status2.deviceId !== hostId || status2.pairingHostOnly || automatic && this.config.hostControl?.enabled === false) {
+        throw new ClientModeError("CONNECTION_CLOSED", "Local authorization changed while enabling the Host.");
+      }
+    };
+    assertCurrent();
+    await host.authorizeHostAsOwned(credentials.accessToken, credentials.account, {
+      assertCurrent: async () => {
+        await this.server.requireCurrentAuthorization(credentials);
+        assertCurrent();
+      },
+      refresh: async () => {
+        assertCurrent();
+        const next = await this.server.refreshCredentials(credentials.accessToken);
+        assertCurrent();
+        if (next.account !== credentials.account || next.deviceId !== credentials.deviceId) {
+          throw new ClientModeError("CONNECTION_CLOSED", "The authorizing Client changed.");
+        }
+        credentials = next;
+        return next.accessToken;
+      }
+    });
   }
   async setMode(mode2, targetDeviceId, signal) {
     if (mode2 === "local") {
@@ -93513,6 +93734,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
   async syncIdentityIfStarted(options) {
     if (!this.started || this.closed || this.host?.hostStatus().pairingHostOnly) return;
     if (options?.reload) {
+      this.invalidateHostEnrollment();
       this.server.resetCachedCredentials?.();
       this.clientAuthRequired = false;
     }
@@ -93755,7 +93977,7 @@ var IdentityStore = class {
     if (hasDevice !== hasKey) {
       throw new IdentityInvalidError("device identity is incomplete; repair it explicitly before reconnecting");
     }
-    await assertPrivateMode2(keyPath);
+    await assertPrivateMode(keyPath);
     try {
       const record12 = identitySchema.parse(JSON.parse(await readFile4(devicePath, "utf8")));
       const privateKey = (await readFile4(keyPath, "utf8")).trim();
@@ -93810,7 +94032,7 @@ var IdentityStore = class {
     return identity3;
   }
   async readIdentity(devicePath, keyPath, deviceName) {
-    await assertPrivateMode2(keyPath);
+    await assertPrivateMode(keyPath);
     try {
       let record12 = identitySchema.parse(JSON.parse(await readFile4(devicePath, "utf8")));
       const privateKey = (await readFile4(keyPath, "utf8")).trim();
@@ -93843,7 +94065,13 @@ var IdentityStore = class {
   async reset(deviceName, options = {}) {
     if (this.defaultOptions !== void 0) this.storageDirectory = await prepareDefaultIdentityDirectory(this.defaultOptions);
     await ensureDirectory(this.directory);
-    return withIdentityLock(this.directory, async () => {
+    const credentials = new ServerCredentialStore(this.directory);
+    const replace = () => withIdentityLock(this.directory, async () => {
+      if (options.authorizationReset) {
+        await credentials.requireGeneration(options.authorizationReset.previous);
+        await credentials.requireIdentity(options.authorizationReset.deviceId);
+      }
+      await credentials.clearWhileLocked(options.authorizationReset?.next);
       await this.peerSaveChain.catch(() => void 0);
       this.identity = void 0;
       this.peers.clear();
@@ -93853,6 +94081,7 @@ var IdentityStore = class {
       if (options.clearPairingPolicy) await rm3(join5(this.directory, "pairing-host-only.json"), { force: true });
       return identity3;
     });
+    return options.migrationGateHeld ? credentials.withRoleLock(replace) : credentials.withRefreshLock(replace);
   }
   listTrustedPeers() {
     return [...this.peers.values()].map((peer) => ({ ...peer }));
@@ -93950,7 +94179,7 @@ async function prepareDefaultIdentityDirectoryLocked({ source, target: target3, 
     if (!pinMetadata.isFile() || pinMetadata.isSymbolicLink() || pinMetadata.nlink !== 1 || pinMetadata.size > 4096) {
       throw new IdentityInvalidError("Remote storage fallback record is invalid; no credentials were changed.", "STORAGE_CONFLICT");
     }
-    await assertPrivateMode2(pinPath);
+    await assertPrivateMode(pinPath);
     try {
       pin = legacyRootPinSchema.parse(JSON.parse(await readFile4(pinPath, "utf8")));
     } catch {
@@ -93996,23 +94225,17 @@ async function prepareDefaultIdentityDirectoryLocked({ source, target: target3, 
 }
 async function resetDefaultIdentityRoles(roles, serverUrl, deviceName, options = {}) {
   const createStore = options.createIdentityStore ?? ((storeOptions) => new IdentityStore(storeOptions));
-  const clearCredentials = (directory) => {
-    const store = new ServerCredentialStore(directory);
-    return options.directory === void 0 ? store.clearWhileLocked() : store.clear();
-  };
   const resetRolesInRoot = async (root2) => {
     if (serverUrl === void 0) {
       if (!roles.includes("host")) return;
       const identities = createStore({ directory: root2, env: options.env, homeDirectory: options.homeDirectory, role: "host" });
-      await identities.reset(deviceName, { clearPairingPolicy: true });
-      await clearCredentials(root2);
+      await identities.reset(deviceName, { clearPairingPolicy: true, migrationGateHeld: options.directory === void 0 });
       return;
     }
     for (const role2 of roles) {
       const directory = serverStorageDirectory(root2, serverUrl, role2);
       const identities = createStore({ directory, env: options.env, homeDirectory: options.homeDirectory, role: role2 });
-      await identities.reset(deviceName, { clearPairingPolicy: true });
-      await clearCredentials(directory);
+      await identities.reset(deviceName, { clearPairingPolicy: true, migrationGateHeld: options.directory === void 0 });
     }
   };
   if (options.directory !== void 0) {
@@ -94135,7 +94358,7 @@ async function assertOwnedRemoteStorage(root2, options = {}) {
       }
       throw rejected("IDENTITY_INVALID");
     }
-    await assertPrivateMode2(join5(directory, "device.key"));
+    await assertPrivateMode(join5(directory, "device.key"));
     let record12;
     try {
       record12 = identitySchema.parse(JSON.parse(await readFile4(join5(directory, "device.json"), "utf8")));
@@ -94171,11 +94394,11 @@ async function assertOwnedRemoteStorage(root2, options = {}) {
       }
     }
     if (names.has("pairing-host-only.json")) {
-      await assertPrivateMode2(join5(directory, "pairing-host-only.json"));
+      await assertPrivateMode(join5(directory, "pairing-host-only.json"));
       external_exports.object({ hostOnly: external_exports.literal(true) }).strict().parse(JSON.parse(await readFile4(join5(directory, "pairing-host-only.json"), "utf8")));
     }
     if (names.has("host-pairing.json")) {
-      await assertPrivateMode2(join5(directory, "host-pairing.json"));
+      await assertPrivateMode(join5(directory, "host-pairing.json"));
       const pairing = savedPairingSchema.parse(JSON.parse(await readFile4(join5(directory, "host-pairing.json"), "utf8")));
       if (pairing.deviceId !== record12.deviceId || pairing.session.host.deviceId !== record12.deviceId || pairing.session.host.identityKey !== record12.publicKey || pairing.session.host.role !== "host") throw rejected("IDENTITY_INVALID");
       const origin = new URL(pairing.serverUrl);
@@ -94276,7 +94499,7 @@ async function isRepairableLegacyClientDirectory(directory, names) {
     if (peers.length > 0) return false;
   }
   if (names.has("device.key")) {
-    await assertPrivateMode2(join5(directory, "device.key"));
+    await assertPrivateMode(join5(directory, "device.key"));
   }
   return true;
 }
@@ -94406,7 +94629,7 @@ function fingerprint2(publicKey) {
   const compact = createHash5("sha256").update(fromBase64Url(publicKey)).digest("hex").slice(0, 12).toUpperCase();
   return compact.match(/.{1,4}/g).join(" ");
 }
-async function assertPrivateMode2(path) {
+async function assertPrivateMode(path) {
   if (process.platform === "win32") return;
   const mode2 = (await stat2(path)).mode & 511;
   if ((mode2 & 63) !== 0) {
@@ -94553,7 +94776,7 @@ async function hasVerifiedScopedIdentity(directory) {
               throw new Error("invalid identity file metadata");
             }
           }
-          await assertPrivateMode2(join5(roleDir, "device.key"));
+          await assertPrivateMode(join5(roleDir, "device.key"));
           const record12 = identitySchema.parse(JSON.parse(await readFile4(join5(roleDir, "device.json"), "utf8")));
           const key = (await readFile4(join5(roleDir, "device.key"), "utf8")).trim();
           if (generateKeyPair(fromBase64Url(key)).publicKey === record12.publicKey) return true;
@@ -109130,8 +109353,8 @@ var PluginControlRuntime = class {
       if (typeof value.email !== "string" || typeof value.password !== "string") {
         throw new ClientModeError("INVALID_MESSAGE", "Email and password are required for account authorization.");
       }
-      authorization = await api.authorizeWithAccount(identity3, value.email, value.password, async () => {
-        identity3 = await identities.reset(hostname4());
+      authorization = await api.authorizeWithAccount(identity3, value.email, value.password, async (authorizationReset) => {
+        identity3 = await identities.reset(hostname4(), { authorizationReset });
         return identity3;
       }, readAccountVerification(value.verification));
     }
@@ -109542,7 +109765,9 @@ var PluginControlRuntime = class {
     const targetDirectory = serverStorageDirectory(this.identityDirectory, serverUrl, targetRole);
     const targetIdentity = await new IdentityStore({ directory: targetDirectory, role: targetRole }).loadOrCreate(hostname4());
     const targetApi = targetRole === "host" ? new HostServerApi(serverUrl, new ServerCredentialStore(targetDirectory), fetch, "host", current.httpServerAllowlist) : new ClientServerApi(serverUrl, new ServerCredentialStore(targetDirectory), fetch, current.httpServerAllowlist);
-    await targetApi.authorizeOwnedRole(targetIdentity, sourceCredentials.accessToken, sourceCredentials.account);
+    await targetApi.authorizeOwnedRole(targetIdentity, sourceCredentials.accessToken, sourceCredentials.account, {
+      assertCurrent: () => sourceApi.requireCurrentAuthorization(sourceCredentials)
+    });
   }
   logout() {
     if (this.logoutFlight !== void 0) return this.logoutFlight;
@@ -110899,9 +111124,11 @@ var HostPairing = class {
     this.adopt = adopt;
     this.fetcher = fetcher;
     this.serverUrl = normalizeServerUrl(serverUrl, httpServerAllowlist);
+    this.store = new ServerCredentialStore(directory);
     this.path = join16(directory, "host-pairing.json");
   }
   path;
+  store;
   serverUrl;
   lifetime = new AbortController();
   queue = Promise.resolve();
@@ -110921,19 +111148,22 @@ var HostPairing = class {
   start() {
     return this.serial(async () => {
       const old = await this.load();
+      let previousId = old?.session.sessionId;
       if (old) {
         const status2 = await this.poll(old);
+        if (status2.localSaved) previousId = void 0;
         if (active.has(status2.state))
           await this.send(old, "host/cancel", "{}");
       }
+      const generation = await this.store.authorizationGeneration();
       const discovery = await this.request("/api/v1/auth/oauth/providers", void 0, void 0, "GET");
       const compactQr = discovery.capabilities?.devicePairingQr === "fragment-ticket-v1";
       const session2 = pairingCreatedSchema.parse(await this.request(root, JSON.stringify({ v: 1, device: this.descriptor })));
       this.assertHost(session2.host);
       if (session2.expiresAt <= Date.now() || session2.expiresAt > Date.now() + 24e4)
         throw new ServerApiError("INVALID_MESSAGE", "Invalid pairing expiry.", false);
-      const saved = { serverUrl: this.serverUrl, deviceId: this.identity.deviceId, session: session2, state: "created", localSaved: false, ...compactQr ? { qrFormat: "fragment-ticket-v1" } : {} };
-      await this.save(saved);
+      const saved = { serverUrl: this.serverUrl, deviceId: this.identity.deviceId, session: session2, generation, state: "created", localSaved: false, ...compactQr ? { qrFormat: "fragment-ticket-v1" } : {} };
+      await this.save(saved, previousId);
       return this.view(saved);
     });
   }
@@ -110956,7 +111186,7 @@ var HostPairing = class {
           throw new ServerApiError("INVALID_MESSAGE", "Confirm on the phone and enter 8 digits.", false);
         raw = JSON.stringify({ submissionId: uuidV7(), verificationCode: code });
         saved.submission = this.crypt(raw, id7, true);
-        await this.save(saved);
+        await this.save(saved, saved.session.sessionId);
       }
       return this.accept(saved, await this.send(saved, "host/confirm", raw));
     });
@@ -110967,7 +111197,11 @@ var HostPairing = class {
       return this.accept(s, await this.send(s, "host/cancel", "{}"));
     });
   }
-  async load() {
+  load() {
+    return this.store.withRefreshLock(() => this.loadWhileLocked());
+  }
+  async loadWhileLocked() {
+    const generation = await this.store.authorizationGeneration();
     const value = await readPrivateJson(this.path);
     if (value === void 0)
       return void 0;
@@ -110978,7 +111212,7 @@ var HostPairing = class {
       await rm5(this.path, { force: true });
       return void 0;
     }
-    return s;
+    return { ...s, generation };
   }
   async requireSession(id7) {
     const s = await this.load();
@@ -110986,8 +111220,14 @@ var HostPairing = class {
       throw new ServerApiError("PAIRING_CLOSED", "This pairing was replaced or expired.", false);
     return s;
   }
-  save(s) {
-    return atomicWritePrivate(this.path, JSON.stringify(s));
+  save(s, expectedSession) {
+    const { generation, ...record12 } = s;
+    return this.store.withRefreshLock(async () => {
+      await this.store.requireGeneration(generation);
+      await this.store.requireIdentity(this.identity.deviceId);
+      if (await this.store.pendingPairingId() !== expectedSession) throw new AuthorizationChangedError();
+      await atomicWritePrivate(this.path, JSON.stringify(record12));
+    });
   }
   async poll(s) {
     if (!active.has(s.state) && (s.state !== "completed" || s.localSaved))
@@ -110999,7 +111239,7 @@ var HostPairing = class {
         throw e;
       s.state = "expired";
       delete s.submission;
-      await this.save(s);
+      await this.save(s, s.session.sessionId);
       return this.view(s);
     }
   }
@@ -111025,7 +111265,7 @@ var HostPairing = class {
       if (r.credentials.pairingRestricted && !r.credentials.inboundOnly)
         throw new ServerApiError("DEVICE_SCOPE_REQUIRED", "Paired Host must remain inbound only.", false);
       if (!s.localSaved) {
-        await this.adopt(r.credentials);
+        await this.adopt(r.credentials, { generation: s.generation, sessionId: s.session.sessionId });
         s.localSaved = true;
       }
     }
@@ -111033,10 +111273,12 @@ var HostPairing = class {
     if (!active.has(s.state))
       delete s.submission;
     if (s.state === "completed" && s.localSaved) {
-      await rm5(this.path, { force: true });
+      await this.store.withRefreshLock(async () => {
+        if (await this.store.pendingPairingId() === s.session.sessionId) await rm5(this.path, { force: true });
+      });
       return this.view(s, r.failureReason);
     }
-    await this.save(s);
+    await this.save(s, s.session.sessionId);
     return this.view(s, r.failureReason);
   }
   view(s, reason) {
@@ -113516,10 +113758,9 @@ var TransportUpgradeHost = class {
   }
   async drain(rawParams) {
     const { attemptId, previousLegEndCounter } = transportUpgradeDrainSchema.parse(rawParams);
-    if (!this.closed) {
-      this.options.confirmPreviousLegDrain?.(attemptId, previousLegEndCounter);
-    }
-    return { ok: true };
+    if (this.closed) return { ok: true };
+    const confirmed = await this.options.confirmPreviousLegDrain?.(attemptId, previousLegEndCounter);
+    return confirmed === true ? { ok: true, drained: true } : { ok: true };
   }
   async abort(rawParams) {
     const { attemptId } = transportUpgradeAbortSchema.parse(rawParams ?? {});
@@ -114158,6 +114399,7 @@ var HostServerConnection = class {
   rtcFactory;
   negotiatedCapabilities = ["transport.relay"];
   controlFrameLimits = {};
+  gatewayBaseUrl;
   heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS;
   webRtcNegotiateTimeoutMs = DEFAULT_WEBRTC_NEGOTIATE_TIMEOUT_MS;
   start() {
@@ -114286,15 +114528,26 @@ var HostServerConnection = class {
     }
   }
   async connectOnce() {
+    const gatewayBaseUrl = await this.api.discoverHostGateway(this.identity) ?? this.api.baseUrl;
+    if (this.stopped) return;
+    if (this.gatewayBaseUrl !== void 0 && gatewayBaseUrl !== this.gatewayBaseUrl) await this.dropTunnels();
+    this.gatewayBaseUrl = gatewayBaseUrl;
     const credentials = await this.api.authenticate(this.identity);
     if (this.stopped) return;
     const offeredCapabilities = this.rtcFactoryProvider === void 0 || this.config.forceRelay ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.relay", "transport.relay.attach", ...this.hostCapabilities()] : [WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.lan", "transport.p2p", "transport.turn", "transport.relay", "transport.relay.attach", ...this.hostCapabilities()];
     const recoveryTickets = [...this.tunnels.values()].flatMap((tunnel) => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64);
-    const socket = this.createWebSocket(websocketUrl2(this.api.baseUrl));
+    let socket;
+    try {
+      socket = this.createWebSocket(websocketUrl2(gatewayBaseUrl));
+    } catch (error62) {
+      await this.api.forgetHostGateway().catch(() => void 0);
+      throw error62;
+    }
     this.socket = socket;
     this.controlFrameLimits = {};
     this.heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS;
     this.webRtcNegotiateTimeoutMs = DEFAULT_WEBRTC_NEGOTIATE_TIMEOUT_MS;
+    let reroute = false;
     let acknowledged = false;
     let retainOnClose = false;
     let invalidControl = false;
@@ -114342,7 +114595,8 @@ var HostServerConnection = class {
         }
         const preserve = this.config.reconnect.enabled && !this.stopped && !this.reconnectRequested && (error62 === void 0 ? retainOnClose : isRetryable(error62)) && !invalidControl && !TERMINAL_AUTH_ERRORS.has(this.terminalError ?? "") && [...this.tunnels.values()].some((tunnel) => tunnel.lease?.canDetach());
         const cleanup = preserve ? Promise.all([...this.tunnels.values()].filter((tunnel) => !tunnel.lease?.canDetach()).map((tunnel) => this.dropTunnel(tunnel.connectionId))) : this.dropTunnels();
-        void cleanup.catch(() => void 0).finally(() => error62 === void 0 ? resolve11() : reject(error62));
+        const invalidate = reroute || !acknowledged && !this.stopped && error62 !== void 0 ? this.api.forgetHostGateway() : Promise.resolve();
+        void Promise.allSettled([invalidate, cleanup]).finally(() => error62 === void 0 ? resolve11() : reject(error62));
       };
       let forceDrainWake;
       const handleClose = (event2, forced = false) => {
@@ -114355,6 +114609,7 @@ var HostServerConnection = class {
           return;
         }
         closing = true;
+        reroute = event2.code === 1013 && event2.reason === "rediscover gateway";
         clearLiveness();
         const closeSemantics = classifyControlClose(event2.code, event2.reason);
         retainOnClose = [1e3, 1001, 4007].includes(event2.code) || closeSemantics.retryable && !closeSemantics.replaced;
@@ -114394,7 +114649,7 @@ var HostServerConnection = class {
             finish(new ControlConnectionError("CREDENTIALS_REFRESHED", "Retry control without recovery state."));
             return;
           }
-          const isAuthRejection = event2.code === 4002 || socketError === "AUTH_INVALID" || socketError === "TOKEN_EXPIRED" || event2.code === 4001 && (event2.reason === "AUTH_INVALID" || event2.reason === "TOKEN_EXPIRED");
+          const isAuthRejection = event2.code === 4002 && socketError !== "MEMBERSHIP_REQUIRED" || socketError === "AUTH_INVALID" || socketError === "TOKEN_EXPIRED" || event2.code === 4001 && (event2.reason === "AUTH_INVALID" || event2.reason === "TOKEN_EXPIRED");
           if (isAuthRejection) {
             if (this.authRecoveryAttempted) {
               finish(new ControlConnectionError("AUTH_INVALID", "Server rejected refreshed credentials."));
@@ -114565,10 +114820,14 @@ var HostServerConnection = class {
       };
     }).catch(async (error62) => {
       if (!this.stopped && errorCode4(error62) === "DEVICE_REVOKED") {
-        try {
-          await this.api.clearAuthorization(credentials);
-        } catch (clearError) {
+        const cleared = await this.api.clearAuthorization(credentials).catch((clearError) => {
           this.logger.error("failed to clear revoked Host authorization", { code: errorCode4(clearError) });
+        });
+        if (cleared === false) {
+          this.terminalError = void 0;
+          this.authRecoveryAttempted = false;
+          this.logger.info("ignored revocation for superseded Host credentials");
+          throw new ControlConnectionError("CREDENTIALS_REFRESHED", "A newer Host authorization is available.");
         }
       }
       throw error62;
@@ -114795,7 +115054,7 @@ var HostServerConnection = class {
         return this.rtcFactory;
       },
       fetchIceServers: async (id7) => {
-        const servers = await this.api.turnCredentials(id7).catch(() => []);
+        const servers = await this.api.turnCredentials(id7, this.gatewayBaseUrl).catch(() => []);
         return tunnel.preferredTransports.includes("turn") ? servers : stunOnlyIceServers(servers);
       },
       onReceiveSequencedCiphertext: (counter, ciphertext, source) => {
@@ -114847,9 +115106,7 @@ var HostServerConnection = class {
         );
         return endCounter;
       },
-      confirmPreviousLegDrain: (attemptId, clientPreviousLegEndCounter) => {
-        channel.confirmPreviousLegDrain(attemptId, clientPreviousLegEndCounter);
-      },
+      confirmPreviousLegDrain: (attemptId, clientPreviousLegEndCounter) => channel.confirmPreviousLegDrain(attemptId, clientPreviousLegEndCounter),
       publishEvent,
       logger: this.logger
     }));
@@ -114937,7 +115194,7 @@ var HostServerConnection = class {
     }
     let iceServers = [];
     try {
-      iceServers = await this.api.turnCredentials(tunnel.connectionId);
+      iceServers = await this.api.turnCredentials(tunnel.connectionId, this.gatewayBaseUrl);
     } catch (error62) {
       this.logger.warn("TURN credentials unavailable; trying direct candidates", {
         connectionId: shortId3(tunnel.connectionId),
@@ -115541,7 +115798,7 @@ var ServerNoiseChannel = class {
     return endCounter;
   }
   confirmPreviousLegDrain(attemptId, clientPreviousLegEndCounter) {
-    if (this.closed) return;
+    if (this.closed) return false;
     const received = Number(this.tunnel.noise.receivingCounter());
     for (const [legKey, leg] of this.drainingLegs) {
       if (leg.attemptId !== attemptId) continue;
@@ -115552,6 +115809,7 @@ var ServerNoiseChannel = class {
         leg.dispose();
       }
     }
+    return received >= clientPreviousLegEndCounter;
   }
   async send(message) {
     const run2 = this.sendTail.then(() => this.sendNow(message));
@@ -118660,8 +118918,8 @@ var HostPluginRuntime = class {
       platform: process.platform,
       identityKey: this.identity.publicKey,
       ...this.harnessVersion === void 0 ? {} : { harnessVersion: this.harnessVersion }
-    }, async (result) => {
-      await this.serverApi.adoptPairing(result);
+    }, async (result, authorization) => {
+      await this.serverApi.adoptPairing(result, authorization);
       if (!this.closed) this.serverConnection?.reconnect();
     }, fetch, this.config.httpServerAllowlist);
   }
@@ -118674,6 +118932,9 @@ var HostPluginRuntime = class {
   }
   async hasStoredAuthorization() {
     return this.serverApi?.hasStoredAuthorization() ?? false;
+  }
+  async hasUsableStoredAuthorization() {
+    return this.serverApi?.hasUsableStoredAuthorization() ?? false;
   }
   listConnectedClients() {
     return this.connections.connectedPeers().map((peer) => {
@@ -118713,21 +118974,23 @@ var HostPluginRuntime = class {
     if (this.serverApi === void 0) {
       throw new ServerApiError("SERVER_NOT_CONFIGURED", "Remote Host Server is unavailable.", false);
     }
-    const result = await this.serverApi.pollOAuthQrLogin(this.currentIdentity(), qrId, async () => {
-      await this.serverConnection?.stop();
-      await this.pairing?.discard();
-      this.pairing = void 0;
-      this.identity = await this.identities.reset(this.config.deviceName);
-      this.serverApi.bindIdentity(this.identity);
-      this.serverConnection = this.createServerConnection(this.identity);
-      this.initializePairing();
-      return this.identity;
-    });
+    const result = await this.serverApi.pollOAuthQrLogin(this.currentIdentity(), qrId, (reset) => this.recoverHostIdentity(reset));
     if (result.status === "complete") {
       this.serverConnection?.reconnect();
       this.logger.info("Host account authorized through OAuth QR login");
     }
     return result;
+  }
+  async recoverHostIdentity(reset) {
+    const identity3 = await this.identities.reset(this.config.deviceName, { authorizationReset: reset });
+    const oldConnection = this.serverConnection;
+    this.identity = identity3;
+    this.serverApi.bindIdentity(identity3);
+    this.serverConnection = this.createServerConnection(identity3);
+    this.initializePairing();
+    await oldConnection?.stop();
+    this.logger.info("Rotated revoked Host identity before account authorization");
+    return identity3;
   }
   async clearHostAuthorization() {
     await this.pairing?.discard();
@@ -118754,25 +119017,11 @@ var HostPluginRuntime = class {
     this.logger.info("Host authorization cleared");
     if (revokeFailure !== void 0) throw revokeFailure;
   }
-  async authorizeHostAsOwned(accessToken, account) {
+  async authorizeHostAsOwned(accessToken, account, source) {
     if (this.serverApi === void 0) {
       throw new ServerApiError("SERVER_NOT_CONFIGURED", "Configure serverUrl before enabling Host access.", false);
     }
-    let result;
-    try {
-      result = await this.serverApi.authorizeOwnedRole(this.currentIdentity(), accessToken, account);
-    } catch (error62) {
-      if (!(error62 instanceof ServerApiError) || error62.code !== "DEVICE_REVOKED") throw error62;
-      await this.serverConnection?.stop();
-      await this.pairing?.discard();
-      this.pairing = void 0;
-      this.identity = await this.identities.reset(this.config.deviceName);
-      this.serverApi.bindIdentity(this.identity);
-      this.serverConnection = this.createServerConnection(this.identity);
-      this.initializePairing();
-      result = await this.serverApi.authorizeOwnedRole(this.identity, accessToken, account);
-      this.logger.info("Rotated revoked Host identity before owned-device authorization");
-    }
+    const result = await this.serverApi.authorizeOwnedRole(this.currentIdentity(), accessToken, account, source);
     this.serverConnection?.resume();
     this.logger.info("Host authorized as an owned device");
     return result;
@@ -118781,17 +119030,7 @@ var HostPluginRuntime = class {
     if (this.serverApi === void 0) {
       throw new ServerApiError("SERVER_NOT_CONFIGURED", "Configure serverUrl before signing in.", false);
     }
-    const result = await this.serverApi.authorizeWithAccount(this.currentIdentity(), email3, password, async () => {
-      await this.serverConnection?.stop();
-      await this.pairing?.discard();
-      this.pairing = void 0;
-      this.identity = await this.identities.reset(this.config.deviceName);
-      this.serverApi.bindIdentity(this.identity);
-      this.serverConnection = this.createServerConnection(this.identity);
-      this.initializePairing();
-      this.logger.info("Rotated revoked Host identity before account authorization");
-      return this.identity;
-    }, verification);
+    const result = await this.serverApi.authorizeWithAccount(this.currentIdentity(), email3, password, (reset) => this.recoverHostIdentity(reset), verification);
     this.serverConnection?.resume();
     this.logger.info("Host account authorized");
     return result;
@@ -119804,8 +120043,8 @@ Waiting for authorization...
   while (runtime.now() < deadline) {
     let result;
     try {
-      result = await context.api.pollOAuthQrLogin(identity3, session2.qrId, async () => {
-        identity3 = await context.identities.reset(context.deviceName);
+      result = await context.api.pollOAuthQrLogin(identity3, session2.qrId, async (authorizationReset) => {
+        identity3 = await context.identities.reset(context.deviceName, { authorizationReset });
         return identity3;
       });
     } catch (error62) {

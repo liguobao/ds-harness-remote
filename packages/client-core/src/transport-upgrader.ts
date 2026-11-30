@@ -21,7 +21,8 @@ import type { RemoteClientCore } from './index.js'
 export interface UpgradeableSecureChannel {
   readonly outboundCounter: number
   attachIncomingLeg(leg: SequencedOutboundTransport): void
-  markPreviousLegEndCounter?(previousLegEndCounter: number): void
+  markPreviousLegEndCounter?(previousLegEndCounter: number, replacedBy?: SequencedOutboundTransport): void
+  markPreviousLegOutboundDrained?(replacedBy?: SequencedOutboundTransport): void
   switchOutboundLeg(leg: SequencedOutboundTransport, options?: { closePrevious?: boolean; drainMs?: number }): Promise<number>
   detachLeg(leg: SequencedOutboundTransport): Promise<void>
   relayTrafficBytes?(): { sent: number; received: number }
@@ -59,6 +60,11 @@ interface UpgradeActivateResponse {
   activated?: unknown
   mode?: unknown
   previousLegEndCounter?: unknown
+}
+
+interface UpgradeDrainResponse {
+  ok?: unknown
+  drained?: unknown
 }
 
 let nextUpgradeSeq = 1
@@ -283,17 +289,21 @@ export class ClientLiveTransportUpgrader {
       // can be written to it and its close callback cannot fail the channel.
       const finalOldLegCounter = await this.options.channel.switchOutboundLeg(upgraded, { closePrevious: true })
       if (typeof activation.previousLegEndCounter === 'number') {
-        this.options.channel.markPreviousLegEndCounter?.(activation.previousLegEndCounter)
+        this.options.channel.markPreviousLegEndCounter?.(activation.previousLegEndCounter, upgraded)
       }
       this.currentLeg = upgraded
       // Now notify the Host of the true final frame count sent on the retired leg
       // over the newly active DataChannel so the Host can drain and close it safely.
-      void this.options.rpc.rpc(
+      void this.options.rpc.rpc<UpgradeDrainResponse>(
         'remote.transport.upgrade.drain',
         { attemptId, previousLegEndCounter: finalOldLegCounter },
         undefined,
         5_000,
-      ).catch(() => undefined)
+      ).then(res => {
+        if (!this.closed && res?.drained === true) {
+          this.options.channel.markPreviousLegOutboundDrained?.(upgraded)
+        }
+      }).catch(() => undefined)
       this.options.onUpgraded?.(authoritativeMode, upgraded)
       emitTelemetry('activated', { to: authoritativeMode })
       return true
