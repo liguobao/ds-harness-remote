@@ -28,7 +28,7 @@ import { ClaudeAcpClient } from './adapters/claude-process.js'
 import { HermesAcpClient } from './adapters/hermes-process.js'
 import { KimiAcpClient } from './adapters/kimi-process.js'
 import { PiAcpClient } from './adapters/pi-process.js'
-import { AntigravityAcpClient } from './adapters/antigravity-process.js'
+import { AntigravityAcpClient, AntigravityAcpError } from './adapters/antigravity-process.js'
 import {
   AntigravityNativeAcpClient,
   isLegacyAntigravityStreamJsonArgs,
@@ -2682,7 +2682,7 @@ function mapAcpError(error: unknown): unknown {
 }
 
 function errorCode(error: unknown): string {
-  if (error instanceof CursorAcpError || error instanceof OpencodeAcpError || error instanceof RpcError) return error.code
+  if (error instanceof CursorAcpError || error instanceof OpencodeAcpError || error instanceof AntigravityAcpError || error instanceof RpcError) return error.code
   return 'CURSOR_UNAVAILABLE'
 }
 

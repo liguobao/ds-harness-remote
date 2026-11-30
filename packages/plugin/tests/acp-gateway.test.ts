@@ -1485,6 +1485,47 @@ describe('AcpRemoteGateway', () => {
     expect(init.availableBackends).toEqual(['antigravity'])
   })
 
+  it('reports the AGY adapter failure code instead of CURSOR_UNAVAILABLE', async () => {
+    const acp = readyAcp()
+    acp.start = vi.fn(async () => { throw new AntigravityAcpError('ANTIGRAVITY_BINARY_UNAVAILABLE', 'Failed to start the Antigravity CLI.') })
+    acp.isReady = () => false
+    const gateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'antigravity', enabled: true, command: 'agy', args: [] }] },
+      silentLogger(),
+      () => acp,
+    )
+    await gateway.start()
+    const diag = gateway.diagnostics().antigravity
+    expect(diag?.state).toBe('unavailable')
+    expect(diag?.errorCode).toBe('ANTIGRAVITY_BINARY_UNAVAILABLE')
+    expect(gateway.status().error).toBe('ANTIGRAVITY_BINARY_UNAVAILABLE')
+    expect(gateway.status().available).toBe(false)
+  })
+
+  it('publishes the AGY adapter failure code on the prompt_failed frame, not CURSOR_UNAVAILABLE', async () => {
+    const acp = readyAcp()
+    acp.call = vi.fn(async (method: string) => {
+      if (method === 'session/prompt') throw new AntigravityAcpError('ANTIGRAVITY_TURN_FAILED', 'Execution error')
+      return method === 'session/new' ? { sessionId: 'agy-session' } : {}
+    })
+    const frames: Array<[string, any]> = []
+    const gateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'antigravity', enabled: true, command: 'agy', args: [] }] },
+      silentLogger(),
+      () => acp,
+    )
+    await gateway.start()
+    const peer = gateway.createPeer({ connectionId: 'owner', peerDeviceId: 'device' } as never, async (event, data) => { frames.push([event, data]) })!
+    try {
+      await gateway.call('owner', { method: 'session/new', params: { backend: 'antigravity', cwd: process.cwd() } })
+      await peer.openStream({ streamId: 'agy-stream', sessionId: 'antigravity:agy-session' })
+      await gateway.call('owner', { method: 'session/prompt', params: { backend: 'antigravity', sessionId: 'agy-session', prompt: [{ type: 'text', text: 'hi' }] } })
+      await vi.waitFor(() => expect(JSON.stringify(frames)).toContain('prompt_failed'))
+      const failed = frames.find(([, data]) => JSON.stringify(data).includes('prompt_failed'))!
+      expect((failed[1] as any).frame.params.update.code).toBe('ANTIGRAVITY_TURN_FAILED')
+    } finally { await gateway.close() }
+  })
+
   it('transitions gateway state to unavailable when backend restart attempts are exhausted', async () => {
     await runScenarios([
       {

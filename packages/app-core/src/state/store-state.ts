@@ -180,6 +180,7 @@ export interface AppState {
   startOAuth(input: string): Promise<string | undefined>
   startGithubOAuth(input: string): Promise<string | undefined>
   startGoogleOAuth(input: string): Promise<string | undefined>
+  startQQOAuth(input: string): Promise<string | undefined>
   completeOAuth(token: string): Promise<boolean>
   listLoginProviders(input: string): Promise<QrProviderList | undefined>
   listQrProviders(input: string): Promise<QrProviderList | undefined>

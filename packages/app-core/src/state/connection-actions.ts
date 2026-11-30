@@ -24,6 +24,12 @@ const RELAY_DOWNGRADE_MS = 10 * 60_000
 
 export function createConnectionActions({ get, set, runtime }: SessionAccess): Pick<AppState,
   'connectDevice' | 'reconnect' | 'resumeConnection' | 'refreshConnectionNetworkDetails' | 'disconnect' | 'setOffline'> {
+  // A close can invalidate a route while the successful connection is still saving it.
+  let gatewayWrite = Promise.resolve()
+  function persistGateway(key: string, origin: string | null) {
+    gatewayWrite = gatewayWrite.then(() => saveHostGateway(key, origin)).catch(() => undefined)
+    return gatewayWrite
+  }
   return {
     async connectDevice(device, options = {}) {
       const { config, identity } = get()
@@ -92,6 +98,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         await runtime.closeActiveCodexStream(false)
         await runtime.closeActiveCursorStream(false)
         const { api, credentials } = await serverSession.authenticate(config.baseUrl, identity)
+        await gatewayWrite
         const stored = await loadHostGateway(routeKey).catch(() => null)
         const gateway = stored === config.baseUrl || stored === proGateway(config.baseUrl)
           ? stored : await api.discoverHostGateway(device.deviceId)
@@ -161,6 +168,8 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
             },
             onClose: closeOptions => {
               if (generation !== runtime.connectionGeneration) return
+              const stage = get().connectionStage
+              if (closeOptions?.rediscoverGateway || stage === 'transport' || stage === 'secure') void persistGateway(routeKey, null)
               // Drop local stream handles so reconnect opens a fresh stream.
               void useAttentionStore.getState().detachConnection(generation)
               void runtime.closeActiveCodexStream(false)
@@ -202,7 +211,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           },
         )
         if (generation !== runtime.connectionGeneration) return false
-        if (stored !== gateway) await saveHostGateway(routeKey, gateway).catch(() => undefined)
+        if (stored !== gateway) await persistGateway(routeKey, gateway)
         if (generation !== runtime.connectionGeneration) return false
         set({ connectionStage: 'loading' })
         const proxy = runtime.connection.requireProxy()
@@ -245,7 +254,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         if (generation !== runtime.connectionGeneration) return false
         // Capture before close(): the carrier's close handler clears it.
         const failedStage = get().connectionStage
-        if (failedStage === 'transport' || failedStage === 'secure') await saveHostGateway(routeKey, null).catch(() => undefined)
+        if (failedStage === 'transport' || failedStage === 'secure') await persistGateway(routeKey, null)
         if (generation !== runtime.connectionGeneration) return false
         console.warn('[dsh-remote] Connection setup failed at stage:', failedStage, error)
         await runtime.connection.close({ preserveRecovery: recovering && !isSessionAuthError(error) })

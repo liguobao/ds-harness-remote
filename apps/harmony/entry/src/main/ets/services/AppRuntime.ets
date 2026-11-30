@@ -889,6 +889,8 @@ export class AppRuntime {
     this.armConnectDeadline(deviceId);
     let routeKey: string = '';
     let openingGateway: boolean = false;
+    let routeRelay: RelayTransport | undefined = undefined;
+    let usedCachedGateway: boolean = false;
     try {
       const config: StoredServerConfig | undefined = this.config;
       const identity: DeviceIdentity | undefined = this.identity;
@@ -911,7 +913,8 @@ export class AppRuntime {
       // 二者互不依赖（RelayTransport 只需要 deviceId，身份公钥是给 Noise 用的）。
       routeKey = JSON.stringify([config.baseUrl, config.email, identity.deviceId, deviceId]);
       const stored = this.store.loadHostGateway(routeKey);
-      const gatewayOrigin = stored === config.baseUrl || stored === proGateway(config.baseUrl)
+      usedCachedGateway = stored === config.baseUrl || stored === proGateway(config.baseUrl);
+      const gatewayOrigin = usedCachedGateway
         ? stored : await (await this.ensureApi()).discoverHostGateway(deviceId);
       if (this.config !== config || this.connectCancelled) throw new Error('Connection cancelled');
       const relayOptions: RelayTransportOptions = new RelayTransportOptions();
@@ -929,6 +932,7 @@ export class AppRuntime {
         return this.ensureApi().then((api: RemoteServerApi) => api.iceServersJson(connectionId, gatewayOrigin));
       };
       let relay: RelayTransport = new RelayTransport(websocketUrl(gatewayOrigin), relayOptions);
+      routeRelay = relay;
       this.pendingRelay = relay;
       const tokenFresh: boolean = credentials.accessTokenExpiresAt - Date.now() > 120000;
       this.setConnectStage(0, '读取主机信息…');
@@ -969,6 +973,7 @@ export class AppRuntime {
       if (config !== this.config || this.credentials === undefined) throw new Error('Account changed');
       const current: TokenPair = this.credentials;
       const rotated: boolean = current.accessToken !== credentials.accessToken;
+      if (relay.closeVerdict?.rediscoverGateway) throw new Error(relay.closeVerdict.message);
       if (!warmed || rotated) {
         // 预热失败，或凭证在 REST 期间轮换过（旧 token 的 socket 不能拿去握手）就重建一条
         if (warmed) {
@@ -976,6 +981,7 @@ export class AppRuntime {
         }
         relayOptions.accessToken = current.accessToken;
         relay = new RelayTransport(websocketUrl(gatewayOrigin), relayOptions);
+        routeRelay = relay;
         this.pendingRelay = relay;
       }
       const secure: SecureTransport = new SecureTransport(relay, identity, host, pinnedHostKey);
@@ -987,6 +993,8 @@ export class AppRuntime {
       const core: RemoteClientCore = new RemoteClientCore(secure, 45000);
       this.core = core;
       this.unsubscribeClose = core.onClose((error: Error | undefined) => {
+        if (this.core !== core) return;
+        if (relay.closeVerdict?.rediscoverGateway) this.store.saveHostGateway(routeKey, '').catch(() => undefined);
         this.handleDisconnect();
       });
       this.setConnectStage(1, '建立加密通道（Noise IK 握手）…');
@@ -994,6 +1002,7 @@ export class AppRuntime {
       openingGateway = true;
       await core.connect();
       openingGateway = false;
+      if (relay.closeVerdict?.rediscoverGateway) throw new Error(relay.closeVerdict.message);
       if (stored !== gatewayOrigin) await this.store.saveHostGateway(routeKey, gatewayOrigin).catch(() => undefined);
       const tSecure: number = Date.now();
       if (this.connectCancelled) {
@@ -1142,7 +1151,7 @@ export class AppRuntime {
       }, 4000);
       return;
     } catch (error) {
-      if (openingGateway) await this.store.saveHostGateway(routeKey, '').catch(() => undefined);
+      const rediscover: boolean = routeRelay?.closeVerdict?.rediscoverGateway === true;
       logError('connect failed');
       LinkLog.write('conn', '连接失败 device');
       // 「主机不在线」= 服务器已经回来了、只是主机插件还没重新注册：这不是连接失败，
@@ -1150,6 +1159,8 @@ export class AppRuntime {
       const failureText: string = errorMessage(error);
       const hostOffline: boolean = failureText.toLowerCase().indexOf('host is offline') >= 0
         || failureText.indexOf('设备不在线') >= 0;
+      const staleRoute: boolean = rediscover || (usedCachedGateway && hostOffline);
+      if (openingGateway || staleRoute) await this.store.saveHostGateway(routeKey, '').catch(() => undefined);
       if (hostOffline && !this.connectCancelled) {
         if (this.offlineWaitSince === 0) {
           this.offlineWaitSince = Date.now();
@@ -1162,7 +1173,7 @@ export class AppRuntime {
         }
       }
       const autoRetry: boolean = !this.connectCancelled && deviceId === this.lastDeviceId
-        && (this.reconnectAttempt > 0 || this.autoRecovering)
+        && (staleRoute || this.reconnectAttempt > 0 || this.autoRecovering)
         && this.reconnectAttempt < AppRuntime.MAX_RECONNECT_ATTEMPTS;
       if (!this.connectCancelled && !autoRetry) {
         this.errorMsg = errorMessage(error);

@@ -784,7 +784,41 @@ describe('session restore state machine', () => {
     expect(api.turnCredentials).toHaveBeenCalledWith('second', primary)
     expect(api.discoverHostGateway.mock.calls).toEqual([['host']])
     expect([...saved.values()]).toEqual([primary])
+    api.discoverHostGateway.mockResolvedValue(pro)
+    transport.connect.mock.calls[3]![5].onClose({ retryable: true, rediscoverGateway: true })
+    expect(await useAppStore.getState().connectDevice(device)).toBe(true)
+    expect(transport.connect.mock.calls[4]![0]).toBe(pro)
+    expect(api.discoverHostGateway).toHaveBeenCalledTimes(2)
     expect(authenticate.mock.calls.every(([origin]) => origin === primary)).toBe(true)
+  })
+
+  it('automatically rediscovers Pro when a cold connection uses a cached standard route', async () => {
+    const standard = 'https://test-dsh.r2049.cn'
+    const pro = 'https://test-pro.r2049.cn'
+    let saved: string | null = standard
+    storage.loadHostGateway.mockImplementation(async () => saved)
+    storage.saveHostGateway.mockImplementation(async (_, value) => { saved = value })
+    const api = { discoverHostGateway: vi.fn().mockResolvedValue(pro) }
+    authenticate.mockResolvedValue({ api, credentials: { accessToken: 'device-token' } })
+    useAppStore.setState({ config: { baseUrl: standard } as never, identity: {} as never })
+    const recovery = new ForegroundConnectionRecovery(useAppStore.getState, options => useAppStore.getState().reconnect(options))
+    const unsubscribe = useAppStore.subscribe(() => recovery.update())
+    try {
+      recovery.setActive(true)
+      transport.connect.mockImplementationOnce(async (origin, _id, _device, _token, _frame, options) => {
+        expect(origin).toBe(standard)
+        options.onClose({ retryable: true, rediscoverGateway: true })
+        throw new Error('rediscover gateway')
+      })
+      await useAppStore.getState().connectDevice({ deviceId: 'host' } as never)
+      await vi.waitFor(() => expect(useAppStore.getState().connection.phase).toBe('connected'))
+      expect(transport.connect.mock.calls.map(call => call[0])).toEqual([standard, pro])
+      expect(api.discoverHostGateway).toHaveBeenCalledOnce()
+      expect(saved).toBe(pro)
+    } finally {
+      unsubscribe()
+      recovery.setActive(false)
+    }
   })
 
   it('restores the selected conversation once for overlapping reconnect requests', async () => {

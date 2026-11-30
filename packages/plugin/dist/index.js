@@ -79748,6 +79748,10 @@ var AdaptiveTransport = class extends BaseTransport {
     return this.dataMode === "relay" && this.isUpgradedLegActive?.() !== true;
   }
   controlLost(error62, diagnostic) {
+    if (diagnostic.closeCode === 1013 && diagnostic.closeReason === "rediscover gateway") {
+      this.failConnection(error62, { ...diagnostic, rediscoverGateway: true });
+      return;
+    }
     const dataPlaneAlive = this.dataMode === "webrtc" ? this.rtc?.getStats().connected === true : this.dataReady && this.dataSocket?.readyState === WebSocket.OPEN || this.isUpgradedLegActive?.() === true;
     if (error62.retryable === false || !this.lease?.canDetach() || !dataPlaneAlive) {
       this.failConnection(error62, diagnostic);
@@ -108860,7 +108864,7 @@ function mapAcpError(error62) {
   return new RpcError(code, safeAcpRpcMessage(error62));
 }
 function errorCode3(error62) {
-  if (error62 instanceof CursorAcpError || error62 instanceof OpencodeAcpError || error62 instanceof RpcError) return error62.code;
+  if (error62 instanceof CursorAcpError || error62 instanceof OpencodeAcpError || error62 instanceof AntigravityAcpError || error62 instanceof RpcError) return error62.code;
   return "CURSOR_UNAVAILABLE";
 }
 var OVERSIZED_FRAME_ERROR_CODES = /* @__PURE__ */ new Set(["RESPONSE_TOO_LARGE", "FRAME_TOO_LARGE", "PAYLOAD_TOO_LARGE"]);

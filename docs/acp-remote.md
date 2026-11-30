@@ -163,6 +163,10 @@ Pi / Claude / Hermes / Kimi 复用 Cursor 的 stdio adapter，因此它们的进
 `Pi ACP ...` / `Claude ACP ...` / `Hermes ACP ...` / `Kimi ACP ...`。禁用的 Cursor 后端不会因这些
 后端复用同一 adapter 而出现在启动日志里。
 
+AGY 使用自己的原生 adapter（`AntigravityAcpError`），其进程失败同样使用 `ANTIGRAVITY_` 前缀
+（例如 `ANTIGRAVITY_BINARY_UNAVAILABLE`、`ANTIGRAVITY_EXITED`）。设置页与 `agent.acp.*`
+诊断按该后端自身的错误码上报，不会退化成通用的 `CURSOR_UNAVAILABLE`。
+
 设置页根据 Host 上配置的命令及运行时支持的候选位置检测后端是否可发现。
 检测不可用时工作区开关显示关闭并禁用；手动检测失败会保存该后端的关闭状态，
 并立即更新 Host 运行时，适用于 Cursor、AGY、CodeX 和自定义 ACP 条目。
