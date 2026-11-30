@@ -2,7 +2,7 @@ import { connectPreferredTransport } from './preferred-connection.js'
 import type { AdaptiveTransportOptions } from '@dsh-remote/webrtc'
 import { RemoteClientCore } from '@dsh-remote/client-core'
 import type { RtcPeerConnectionFactory } from '@dsh-remote/webrtc'
-import { AdaptiveTransport } from '@dsh-remote/webrtc'
+import { AdaptiveTransport, DEFAULT_ADAPTIVE_CAPABILITIES } from '@dsh-remote/webrtc'
 import { probeRemoteHostFeatures } from './client-capabilities.js'
 import type {
   ConnectedRemote,
@@ -71,20 +71,23 @@ export class ClientConnection {
       const presence = await this.context.server.presenceFor(targetDeviceId, signal)
       signal?.throwIfAborted()
       if (!presence.online) throw new ClientModeError('HOST_OFFLINE', 'The selected Host is offline.', true)
+      const gatewayBaseUrl = await this.context.server.discoverPeerGateway(targetDeviceId, signal)
+      signal?.throwIfAborted()
       const credentials = await this.context.server.authenticate(identity)
       signal?.throwIfAborted()
       const rtcFactory = this.context.config.forceRelay
         ? undefined
-        : await this.context.rtcFactoryProvider({ routeTargets: [this.context.server.baseUrl] }).catch(() => undefined)
+        : await this.context.rtcFactoryProvider({ routeTargets: [gatewayBaseUrl] }).catch(() => undefined)
       if (!this.context.config.forceRelay && rtcFactory === undefined) {
         this.context.logger.warn('remote Harness WebRTC backend unavailable; using relay', {
           targetDeviceId: shortId(target.deviceId),
         })
       }
       const createTransport = (attempt: TransportAttempt, hooks: Partial<AdaptiveTransportOptions> = {}): AdaptiveTransport => new AdaptiveTransport(
-        websocketUrl(this.context.server.baseUrl),
+        websocketUrl(gatewayBaseUrl),
         {
           role: 'client',
+          capabilities: [...DEFAULT_ADAPTIVE_CAPABILITIES, 'gateway.discovery.v1'],
           deviceId: identity.deviceId,
           accessToken: credentials.accessToken,
           refreshAccessToken: async () => (await this.context.server.authenticate(identity)).accessToken,
@@ -92,7 +95,7 @@ export class ClientConnection {
           forceRelay: this.context.config.forceRelay || attempt === 'relay',
           preferredTransports: preferredTransportsForAttempt(attempt),
           ...(rtcFactory === undefined || attempt === 'relay' ? {} : { rtcFactory }),
-          fetchIceServers: async connectionId => iceServersForAttempt(attempt, await this.context.server.turnCredentials(connectionId)),
+          fetchIceServers: async connectionId => iceServersForAttempt(attempt, await this.context.server.turnCredentials(connectionId, gatewayBaseUrl)),
           ...hooks,
           onWebRtcFallback: (error, diagnostics) => {
             this.context.logger.warn(attempt === 'direct'

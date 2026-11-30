@@ -75758,32 +75758,31 @@ var HostServerApi = class {
   }
   async discoverHostGateway(identity3) {
     this.bindIdentity(identity3);
-    const peers = {
-      "https://test-dsh.r2049.cn": "https://test-pro.r2049.cn",
-      "https://dsh.r2049.cn": "https://pro.r2049.cn"
-    };
-    const peer = peers[this.baseUrl] ?? this.baseUrl;
     const cached2 = await this.store.cachedGateway(this.baseUrl, identity3.deviceId);
-    if (cached2 !== void 0) return cached2 === "pro" ? peer : void 0;
+    if (cached2 !== void 0) return cached2 === "pro" ? this.proGatewayBaseUrl : void 0;
+    const lane = await this.discoverGatewayLane("/api/v1/routing/host") ?? "standard";
+    await this.store.saveGateway(this.baseUrl, identity3.deviceId, lane).catch(() => void 0);
+    return lane === "pro" ? this.proGatewayBaseUrl : void 0;
+  }
+  get proGatewayBaseUrl() {
+    if (this.baseUrl === "https://test-dsh.r2049.cn") return "https://test-pro.r2049.cn";
+    if (this.baseUrl === "https://dsh.r2049.cn") return "https://pro.r2049.cn";
+    return this.baseUrl;
+  }
+  async discoverGatewayLane(path, signal) {
     let route;
     try {
-      route = await this.request("/api/v1/routing/host", { redirect: "error", cache: "no-store" });
+      route = await this.request(path, { redirect: "error", cache: "no-store", signal });
     } catch (error62) {
-      if (error62 instanceof ServerApiError && error62.status === 404 && (["METHOD_NOT_FOUND", "NOT_FOUND", "REQUEST_FAILED"].includes(error62.code) || error62.reason === "invalid_json" || error62.reason === "invalid_error_envelope")) {
-        await this.store.saveGateway(this.baseUrl, identity3.deviceId, "standard").catch(() => void 0);
-        return void 0;
-      }
+      if (error62 instanceof ServerApiError && error62.status === 404 && (["METHOD_NOT_FOUND", "NOT_FOUND", "REQUEST_FAILED"].includes(error62.code) || error62.reason === "invalid_json" || error62.reason === "invalid_error_envelope")) return void 0;
       throw error62;
     }
-    if (route?.lane === "standard") {
-      await this.store.saveGateway(this.baseUrl, identity3.deviceId, "standard").catch(() => void 0);
-      return void 0;
-    }
+    if (route?.lane === "standard") return "standard";
+    const peer = this.proGatewayBaseUrl;
     if (route?.lane !== "pro" || route.apiBaseUrl !== peer || route.deviceWsUrl !== peer.replace(/^http/, "ws") + "/ws/v1/connect") {
       throw new ServerApiError("INVALID_MESSAGE", "Unexpected Host gateway endpoint.", false);
     }
-    await this.store.saveGateway(this.baseUrl, identity3.deviceId, "pro").catch(() => void 0);
-    return peer;
+    return "pro";
   }
   forgetHostGateway() {
     return this.store.forgetGateway();
@@ -75990,6 +75989,15 @@ function normalizeOAuthScanUrl(value, baseUrl) {
 var ClientServerApi = class extends HostServerApi {
   constructor(serverUrl, store, fetchImplementation = fetch, httpServerAllowlist = []) {
     super(serverUrl, store, fetchImplementation, "client", httpServerAllowlist);
+  }
+  async discoverPeerGateway(hostId, signal) {
+    const lane = await this.discoverGatewayLane("/api/v1/routing/hosts/" + encodeURIComponent(hostId), signal);
+    if (lane === "pro") return this.proGatewayBaseUrl;
+    if (lane === "standard") {
+      if (this.baseUrl === "https://test-pro.r2049.cn") return "https://test-dsh.r2049.cn";
+      if (this.baseUrl === "https://pro.r2049.cn") return "https://dsh.r2049.cn";
+    }
+    return this.baseUrl;
   }
 };
 var ServerApiError = class extends Error {
@@ -79221,7 +79229,7 @@ var ControlLease = class {
 };
 
 // packages/webrtc/dist/adaptive-transport.js
-var DEFAULT_CAPABILITIES = [WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, "transport.lan", "transport.p2p", "transport.turn", "transport.relay", "transport.relay.attach", "harness.api.v1"];
+var DEFAULT_ADAPTIVE_CAPABILITIES = [WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, "transport.lan", "transport.p2p", "transport.turn", "transport.relay", "transport.relay.attach", "harness.api.v1"];
 var DEFAULT_PREFERRED_TRANSPORTS = ["lan", "p2p", "turn", "relay"];
 var AdaptiveTransport = class extends BaseTransport {
   url;
@@ -79303,7 +79311,7 @@ var AdaptiveTransport = class extends BaseTransport {
           deviceId: this.options.deviceId,
           accessToken: this.options.accessToken,
           protocols: [PROTOCOL_VERSION],
-          capabilities: this.options.capabilities ?? DEFAULT_CAPABILITIES
+          capabilities: this.options.capabilities ?? DEFAULT_ADAPTIVE_CAPABILITIES
         });
       };
       socket.onerror = () => {
@@ -79434,7 +79442,7 @@ var AdaptiveTransport = class extends BaseTransport {
         if (payload.protocol !== PROTOCOL_VERSION)
           throw new Error("Server selected an unsupported protocol version");
         this.heartbeatIntervalMs = payload.heartbeatIntervalMs;
-        const offered = this.options.capabilities ?? DEFAULT_CAPABILITIES;
+        const offered = this.options.capabilities ?? DEFAULT_ADAPTIVE_CAPABILITIES;
         this.negotiatedCapabilities = acceptNegotiatedCapabilities(offered, payload.capabilities);
         this.controlFrameLimits = {
           maxControlFrameBytes: payload.maxControlFrameBytes,
@@ -79794,7 +79802,7 @@ var AdaptiveTransport = class extends BaseTransport {
           deviceId: this.options.deviceId,
           accessToken: token,
           protocols: [PROTOCOL_VERSION],
-          capabilities: this.options.capabilities ?? DEFAULT_CAPABILITIES
+          capabilities: this.options.capabilities ?? DEFAULT_ADAPTIVE_CAPABILITIES
         });
       };
       socket.onmessage = (event2) => {
@@ -84784,18 +84792,21 @@ var ClientConnection = class {
       const presence = await this.context.server.presenceFor(targetDeviceId, signal);
       signal?.throwIfAborted();
       if (!presence.online) throw new ClientModeError("HOST_OFFLINE", "The selected Host is offline.", true);
+      const gatewayBaseUrl = await this.context.server.discoverPeerGateway(targetDeviceId, signal);
+      signal?.throwIfAborted();
       const credentials = await this.context.server.authenticate(identity3);
       signal?.throwIfAborted();
-      const rtcFactory = this.context.config.forceRelay ? void 0 : await this.context.rtcFactoryProvider({ routeTargets: [this.context.server.baseUrl] }).catch(() => void 0);
+      const rtcFactory = this.context.config.forceRelay ? void 0 : await this.context.rtcFactoryProvider({ routeTargets: [gatewayBaseUrl] }).catch(() => void 0);
       if (!this.context.config.forceRelay && rtcFactory === void 0) {
         this.context.logger.warn("remote Harness WebRTC backend unavailable; using relay", {
           targetDeviceId: shortId(target3.deviceId)
         });
       }
       const createTransport = (attempt, hooks = {}) => new AdaptiveTransport(
-        websocketUrl(this.context.server.baseUrl),
+        websocketUrl(gatewayBaseUrl),
         {
           role: "client",
+          capabilities: [...DEFAULT_ADAPTIVE_CAPABILITIES, "gateway.discovery.v1"],
           deviceId: identity3.deviceId,
           accessToken: credentials.accessToken,
           refreshAccessToken: async () => (await this.context.server.authenticate(identity3)).accessToken,
@@ -84803,7 +84814,7 @@ var ClientConnection = class {
           forceRelay: this.context.config.forceRelay || attempt === "relay",
           preferredTransports: preferredTransportsForAttempt(attempt),
           ...rtcFactory === void 0 || attempt === "relay" ? {} : { rtcFactory },
-          fetchIceServers: async (connectionId) => iceServersForAttempt(attempt, await this.context.server.turnCredentials(connectionId)),
+          fetchIceServers: async (connectionId) => iceServersForAttempt(attempt, await this.context.server.turnCredentials(connectionId, gatewayBaseUrl)),
           ...hooks,
           onWebRtcFallback: (error62, diagnostics) => {
             this.context.logger.warn(attempt === "direct" ? "remote Harness direct WebRTC failed; trying TURN" : "remote Harness TURN WebRTC failed; using relay", {
