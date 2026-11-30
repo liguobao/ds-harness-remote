@@ -784,6 +784,11 @@ describe('session restore state machine', () => {
     expect(api.turnCredentials).toHaveBeenCalledWith('second', primary)
     expect(api.discoverHostGateway.mock.calls).toEqual([['host']])
     expect([...saved.values()]).toEqual([primary])
+    api.discoverHostGateway.mockResolvedValue(pro)
+    transport.connect.mock.calls[3]![5].onClose({ retryable: true, rediscoverGateway: true })
+    expect(await useAppStore.getState().connectDevice(device)).toBe(true)
+    expect(transport.connect.mock.calls[4]![0]).toBe(pro)
+    expect(api.discoverHostGateway).toHaveBeenCalledTimes(2)
     expect(authenticate.mock.calls.every(([origin]) => origin === primary)).toBe(true)
   })
 

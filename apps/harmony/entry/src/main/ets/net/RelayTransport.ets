@@ -167,6 +167,7 @@ export function describeAttachFailure(code: number, reason: string): AttachVerdi
 
 /** Control 通道关闭的判词：一句人话 + 还值不值得自动重连。 */
 export class CloseVerdict {
+  rediscoverGateway: boolean = false;
   /** WebSocket 关闭码；0 表示没拿到（本地主动 close 或对端没发 close 帧）。 */
   code: number = 0;
   reason: string = '';
@@ -189,6 +190,11 @@ export function describeControlClose(code: number, reason: string): CloseVerdict
   const verdict: CloseVerdict = new CloseVerdict();
   verdict.code = code;
   verdict.reason = reason;
+  if (code === 1013 && reason === 'rediscover gateway') {
+    verdict.rediscoverGateway = true;
+    verdict.message = '服务器要求重新选择网关';
+    return verdict;
+  }
   const text: string = reason.toLowerCase();
   if (code === 4003) {
     verdict.message = '该主机已在其他设备上建立连接，本机已断开';

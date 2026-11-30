@@ -496,8 +496,10 @@ describe('AdaptiveTransport capability negotiation', () => {
     } })), cleanupScenario1)
   })
 
-  it('fails closed on 4001/SLOW_CONSUMER even with an active ControlLease while keeping documented 4001 recovery', async () => {
+  it('retains a live lease only when recovery can reuse the same gateway', async () => {
     await runScenarios([
+      { name: '1013/rediscover gateway requires fresh discovery', code: 1013, reason: 'rediscover gateway', retain: false },
+      { name: '1013/server shutdown retains lease', code: 1013, reason: 'server shutdown', retain: true },
       { name: '4001/SLOW_CONSUMER fails closed', reason: 'SLOW_CONSUMER', retain: false },
       { name: '4001/CONNECTION_FAILED retains lease', reason: 'CONNECTION_FAILED', retain: true },
       { name: '4001/server shutdown retains lease', reason: 'server shutdown', retain: true },
@@ -505,7 +507,8 @@ describe('AdaptiveTransport capability negotiation', () => {
       vi.stubGlobal('WebSocket', FakeWebSocket)
       vi.spyOn(Math, 'random').mockReturnValue(0.5)
       const rtc = stalledRtc()
-      const transport = createAdaptiveTransport({ rtcFactory: rtc.factory })
+      const onDisconnect = vi.fn()
+      const transport = createAdaptiveTransport({ rtcFactory: rtc.factory, onDisconnect })
       const closed = vi.fn()
       transport.onClose(closed)
       try {
@@ -525,7 +528,7 @@ describe('AdaptiveTransport capability negotiation', () => {
 
         vi.useFakeTimers()
         socket.readyState = 3
-        socket.onclose?.({ code: 4001, reason: row.reason })
+        socket.onclose?.({ code: row.code ?? 4001, reason: row.reason })
         if (row.retain) {
           expect(closed).not.toHaveBeenCalled()
           expect(rtc.pc.close).not.toHaveBeenCalled()
@@ -534,7 +537,9 @@ describe('AdaptiveTransport capability negotiation', () => {
           expect(closed).not.toHaveBeenCalled()
         } else {
           expect(closed).toHaveBeenCalledOnce()
-          expect(closed).toHaveBeenCalledWith(expect.objectContaining({ code: 'TRANSPORT_CLOSED', retryable: false }))
+          const reroute = row.reason === 'rediscover gateway'
+          expect(closed).toHaveBeenCalledWith(expect.objectContaining({ code: 'TRANSPORT_CLOSED', retryable: reroute }))
+          if (reroute) expect(onDisconnect).toHaveBeenCalledWith(expect.objectContaining({ rediscoverGateway: true }))
           expect(rtc.pc.close).toHaveBeenCalled()
           await vi.advanceTimersByTimeAsync(20_000)
           expect(FakeWebSocket.instances).toHaveLength(instancesBefore)

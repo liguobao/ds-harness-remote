@@ -105,6 +105,7 @@ interface RelayTransportOptionsLike {
 }
 
 interface SecureTransportModule {
+  describeControlClose(code: number, reason: string): { rediscoverGateway: boolean; stopAutoReconnect: boolean }
   SecureTransport: new (
     inner: FakeInnerLike,
     identity: IdentityLike,
@@ -123,7 +124,7 @@ const decoder = new TextDecoder()
 beforeAll(async () => {
   const entry = `
 export { SecureTransport } from ${JSON.stringify(join(etsRoot, 'net', 'SecureTransport.ets'))}
-export { RelayTransport, RelayTransportOptions } from ${JSON.stringify(join(etsRoot, 'net', 'RelayTransport.ets'))}
+export { RelayTransport, RelayTransportOptions, describeControlClose } from ${JSON.stringify(join(etsRoot, 'net', 'RelayTransport.ets'))}
 export { utf8Encode, toBase64Url } from ${JSON.stringify(join(etsRoot, 'crypto', 'Bytes.ets'))}
 `
   writeFileSync(entryPath, entry, 'utf8')
@@ -560,6 +561,12 @@ interface ConnectAcceptedFrame {
 }
 
 describe('RelayTransport relay-first data path', () => {
+  it('honors only an explicit gateway rediscovery close', () => {
+    expect(mod.describeControlClose(1013, 'rediscover gateway')).toMatchObject({ rediscoverGateway: true, stopAutoReconnect: false })
+    expect(mod.describeControlClose(1013, 'server busy').rediscoverGateway).toBe(false)
+    expect(mod.describeControlClose(4003, 'rediscover gateway').rediscoverGateway).toBe(false)
+  })
+
   it('skips the direct RTC attempt when relayFirst is enabled', () => {
     const bridge = new FakeBridge()
     const relay = makeRelay(true, bridge)

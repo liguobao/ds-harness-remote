@@ -987,6 +987,8 @@ export class AppRuntime {
       const core: RemoteClientCore = new RemoteClientCore(secure, 45000);
       this.core = core;
       this.unsubscribeClose = core.onClose((error: Error | undefined) => {
+        if (this.core !== core) return;
+        if (relay.closeVerdict?.rediscoverGateway) this.store.saveHostGateway(routeKey, '').catch(() => undefined);
         this.handleDisconnect();
       });
       this.setConnectStage(1, '建立加密通道（Noise IK 握手）…');
@@ -994,6 +996,7 @@ export class AppRuntime {
       openingGateway = true;
       await core.connect();
       openingGateway = false;
+      if (relay.closeVerdict?.rediscoverGateway) throw new Error(relay.closeVerdict.message);
       if (stored !== gatewayOrigin) await this.store.saveHostGateway(routeKey, gatewayOrigin).catch(() => undefined);
       const tSecure: number = Date.now();
       if (this.connectCancelled) {
