@@ -29,7 +29,20 @@ import { QrCode } from '../ui/qr-code'
 import Svg, { Path, Polygon } from 'react-native-svg'
 import { FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from '../ui/fish-logo'
 import { GithubIcon, GoogleIcon, ZhihuIcon } from '../ui/brand-icons'
-import { darkColors, floatingShadow, lightColors, radius, spacing, type } from '../ui/theme'
+import {
+  COLOR_PALETTES,
+  PALETTE_STOPS,
+  THEME_PALETTE_IDS,
+  buildThemeFromPalette,
+  floatingShadow,
+  radius,
+  resolveThemeColors,
+  spacing,
+  type,
+  type ActivityDockMode,
+  type ThemePaletteId,
+  type ThemePreference,
+} from '../ui/theme'
 import { monoFontFamily, tabularNumsStyle } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useResponsiveLayout } from '../ui/responsive'
@@ -38,7 +51,6 @@ import { easingCurve, resolveMotion } from '../ui/motion'
 import { useReduceMotion } from '../ui/use-reduce-motion'
 import { SheetModal } from '../ui/sheet'
 import { strings as zhCN, type LanguagePreference } from '../locales/i18n'
-import type { ActivityDockMode, ThemePreference } from '../ui/theme'
 import type { BusySendMode, QuickPromptActionMode } from '../services/storage'
 
 /** Default DSH Remote Server; a build can override it via EXPO_PUBLIC_DSH_REMOTE_SERVER. */
@@ -811,6 +823,7 @@ export function SettingsScreen({
   const [signingOut, setSigningOut] = useState(false)
   const currentTransportLabel = transportPreferenceOptions().find(option => option.value === preference)?.name ?? zhCN.transport.auto
   const chatAppearance = useAppStore(state => state.chatAppearance)
+  const setChatAppearance = useAppStore(state => state.setChatAppearance)
   const [logCount, setLogCount] = useState(() => connectionLogEntries().length)
   useEffect(() => {
     setLogCount(connectionLogEntries().length)
@@ -977,7 +990,7 @@ export function SettingsScreen({
     : chatAppearance.bubbleStyle === 'solid' ? zhCN.settings.bubbleSolid
       : chatAppearance.bubbleStyle === 'minimal' ? zhCN.settings.bubbleMinimal
         : zhCN.settings.bubbleSoft
-  const chatAppearanceSummary = `${fontLabel} · ${bubbleLabel}`
+  const chatAppearanceSummary = `${COLOR_PALETTES[chatAppearance.accent].name} · ${fontLabel} · ${bubbleLabel}`
 
   return (
     <View style={styles.flex}>
@@ -997,11 +1010,50 @@ export function SettingsScreen({
                   <ThemeTile
                     key={option.value}
                     value={option.value}
+                    paletteId={chatAppearance.accent}
                     label={option.name}
                     selected={option.value === themePreference}
                     onPress={() => void setThemePreference(option.value)}
                   />
                 ))}
+              </View>
+              <View style={styles.paletteSection}>
+                <View style={styles.paletteSectionHeader}>
+                  <Text style={styles.paletteSectionTitle}>{zhCN.settings.colorPalette}</Text>
+                  <Text style={styles.paletteSectionCurrent}>{COLOR_PALETTES[chatAppearance.accent].name}</Text>
+                </View>
+                <View style={styles.paletteGrid} accessibilityRole="radiogroup">
+                  {THEME_PALETTE_IDS.map(id => {
+                    const def = COLOR_PALETTES[id]
+                    const chosen = id === chatAppearance.accent
+                    return (
+                      <Pressable
+                        key={id}
+                        accessibilityRole="radio"
+                        accessibilityLabel={def.name}
+                        accessibilityState={{ checked: chosen }}
+                        onPress={() => void setChatAppearance({ accent: id })}
+                        style={({ pressed }) => [
+                          styles.paletteCard,
+                          chosen && styles.paletteCardSelected,
+                          pressed && styles.paletteCardPressed,
+                        ]}
+                      >
+                        <View style={styles.paletteCardHeader}>
+                          <Text style={[styles.paletteCardName, chosen && styles.paletteCardNameSelected]} numberOfLines={1}>
+                            {def.name}
+                          </Text>
+                          {chosen && <Check size={14} color={colors.primary} strokeWidth={2.5} />}
+                        </View>
+                        <View style={styles.paletteStrip}>
+                          {PALETTE_STOPS.map(stop => (
+                            <View key={stop} style={[styles.paletteStripStop, { backgroundColor: def.scale[stop] }]} />
+                          ))}
+                        </View>
+                      </Pressable>
+                    )
+                  })}
+                </View>
               </View>
             </GroupCard>
             <GroupCard style={styles.settingsGap}>
@@ -1423,11 +1475,11 @@ export function SettingsScreen({
 }
 
 /** Appearance choice drawn as a miniature page, as in the reference settings. */
-function ThemeTile({ value, label, selected, onPress }: { value: ThemePreference; label: string; selected: boolean; onPress: () => void }) {
+function ThemeTile({ value, paletteId, label, selected, onPress }: { value: ThemePreference; paletteId: ThemePaletteId; label: string; selected: boolean; onPress: () => void }) {
   const styles = useThemedStyles(createStyles)
-  const light = lightColors
-  const dark = darkColors
-  const page = (palette: typeof lightColors) => (
+  const light = resolveThemeColors('light', paletteId)
+  const dark = resolveThemeColors('dark', paletteId)
+  const page = (palette: ThemeColors) => (
     <View style={[StyleSheet.absoluteFill, styles.themeTilePage]}>
       <View style={[styles.themeTileLine, { width: '58%', backgroundColor: palette.subtle }]} />
       <View style={[styles.themeTileLine, { width: '38%', backgroundColor: palette.subtle, opacity: 0.6 }]} />
@@ -1443,12 +1495,12 @@ function ThemeTile({ value, label, selected, onPress }: { value: ThemePreference
       style={({ pressed }) => [styles.themeTile, pressed && { opacity: 0.8 }]}
     >
       <View style={[styles.themeTileFrame, selected && styles.themeTileFrameSelected]}>
-        <View style={[styles.themeTileScreen, { backgroundColor: value === 'dark' ? dark.surface : light.surface }]}>
+        <View style={[styles.themeTileScreen, { backgroundColor: value === 'dark' ? dark.background : light.background }]}>
           {value !== 'system' && page(value === 'dark' ? dark : light)}
           {value === 'system' && <>
             {page(light)}
             <Svg style={StyleSheet.absoluteFill} viewBox="0 0 100 64" preserveAspectRatio="none">
-              <Polygon points="100,0 100,64 0,64" fill={dark.surface} />
+              <Polygon points="100,0 100,64 0,64" fill={dark.background} />
             </Svg>
             <View style={[styles.themeTileDot, { backgroundColor: dark.primary }]} />
           </>}
@@ -1741,24 +1793,15 @@ function isNewerVersion(latest: string, current: string): boolean {
   return false
 }
 
-const TERMINAL_PALETTE = {
-  surface: '#0D1117',
-  border: 'rgba(255, 255, 255, 0.08)',
-  ink: '#E6EDF3',
-  muted: '#8B949E',
-  success: '#3FB950',
-  danger: '#F85149',
-} as const
-
-function classifyLogLineColor(line: string): string {
+function classifyLogLineColor(line: string, palette: ThemeColors): string {
   if (/ (disconnect|fallback|stream-failed|health-failed|secure-send-failed|secure-receive-failed) /.test(line)
     || /"keyMismatch":[1-9]|"lookupFailed":[1-9]|"status":[45]\d\d/.test(line)) {
-    return TERMINAL_PALETTE.danger
+    return palette.danger
   }
   if (/ selected-path |"(?:phase|connectionState)":"(?:ready|secure|connected)"/.test(line)) {
-    return TERMINAL_PALETTE.success
+    return palette.success
   }
-  return TERMINAL_PALETTE.ink
+  return palette.ink
 }
 
 export function DiagnosticsScreen({ onBack }: { onBack: () => void }) {
@@ -1769,7 +1812,8 @@ export function DiagnosticsScreen({ onBack }: { onBack: () => void }) {
   const selectedDevice = useAppStore(state => state.selectedDevice)
   const connection = useAppStore(state => state.connection)
   const error = useAppStore(state => state.error)
-  const { colors } = useTheme()
+  const { colors, paletteId } = useTheme()
+  const terminalPalette = buildThemeFromPalette(paletteId, 'dark')
   const styles = useThemedStyles(createStyles)
   const { contentMaxWidth, landscape } = useResponsiveLayout()
   const appVersion = Application.nativeApplicationVersion ?? appPackage.version
@@ -1854,10 +1898,10 @@ export function DiagnosticsScreen({ onBack }: { onBack: () => void }) {
             <SectionTitle action={<Text style={styles.logCountMeta}>{zhCN.settings.logLineCount(lines.length)}</Text>}>
               {zhCN.settings.connectionLog}
             </SectionTitle>
-            <View style={styles.terminalCard}>
+            <View style={[styles.terminalCard, { backgroundColor: terminalPalette.codeSurface ?? terminalPalette.background, borderColor: terminalPalette.border }]}>
               {lines.length === 0 ? (
                 <View style={styles.terminalEmpty}>
-                  <Text style={styles.terminalEmptyText}>{zhCN.settings.logEmpty}</Text>
+                  <Text style={[styles.terminalEmptyText, { color: terminalPalette.muted }]}>{zhCN.settings.logEmpty}</Text>
                 </View>
               ) : (
                 <ScrollView
@@ -1878,7 +1922,7 @@ export function DiagnosticsScreen({ onBack }: { onBack: () => void }) {
                     <Text
                       key={`${index}-${line.slice(0, 24)}`}
                       selectable
-                      style={[styles.terminalLine, { color: classifyLogLineColor(line) }]}
+                      style={[styles.terminalLine, { color: classifyLogLineColor(line, terminalPalette) }]}
                     >
                       {line}
                     </Text>
@@ -2120,6 +2164,19 @@ function createStyles(colors: ThemeColors) {
   themeTileDot: { position: 'absolute', right: 10, bottom: 10, width: 12, height: 12, borderRadius: 6 },
   themeTileLabel: { ...type.small, fontSize: 15, color: colors.ink },
   themeTileLabelSelected: { color: colors.primary, fontWeight: '600' },
+  paletteSection: { marginTop: spacing.md, paddingTop: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator, gap: spacing.sm },
+  paletteSectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4 },
+  paletteSectionTitle: { ...type.smallStrong, fontSize: 14, color: colors.muted },
+  paletteSectionCurrent: { ...type.caption, fontSize: 13, fontWeight: '600', color: colors.primary },
+  paletteGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  paletteCard: { width: '48.6%', flexGrow: 1, paddingHorizontal: 10, paddingVertical: 9, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, gap: 7 },
+  paletteCardSelected: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+  paletteCardPressed: { opacity: 0.82 },
+  paletteCardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  paletteCardName: { ...type.smallStrong, fontSize: 13.5, color: colors.ink, flexShrink: 1 },
+  paletteCardNameSelected: { color: colors.primary },
+  paletteStrip: { flexDirection: 'row', height: 9, borderRadius: 5, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  paletteStripStop: { flex: 1 },
   signOutCard: { marginTop: spacing.xxl },
   keyNoteText: { ...type.small, color: colors.muted, flex: 1 },
   homeMenuLayer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 20 },
@@ -2155,15 +2212,15 @@ function createStyles(colors: ThemeColors) {
   languageList: { paddingBottom: spacing.md },
   terminalCard: {
     borderRadius: radius.xl,
-    backgroundColor: TERMINAL_PALETTE.surface,
+    backgroundColor: colors.codeSurface ?? colors.background,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: TERMINAL_PALETTE.border,
+    borderColor: colors.border,
     overflow: 'hidden',
   },
   terminalScroll: { maxHeight: 320 },
   terminalScrollContent: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, gap: 4 },
   terminalLine: { fontFamily: monoFontFamily, fontSize: 12, lineHeight: 18 },
   terminalEmpty: { height: 160, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.lg },
-  terminalEmptyText: { fontFamily: monoFontFamily, fontSize: 12, lineHeight: 18, color: TERMINAL_PALETTE.muted, textAlign: 'center' },
+  terminalEmptyText: { fontFamily: monoFontFamily, fontSize: 12, lineHeight: 18, color: colors.muted, textAlign: 'center' },
   })
 }

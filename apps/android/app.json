@@ -35,10 +35,10 @@
           "image": "./assets/splash-brand.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#F8F8F8",
+          "backgroundColor": "#F3F1EC",
           "dark": {
             "image": "./assets/splash-brand-dark.png",
-            "backgroundColor": "#0B0D11"
+            "backgroundColor": "#252420"
           }
         }
       ],

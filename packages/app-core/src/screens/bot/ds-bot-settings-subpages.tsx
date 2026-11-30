@@ -1148,7 +1148,7 @@ const createSubStyles = (colors: ThemeColors) =>
       color: colors.ink,
     },
     smallPillTextActive: {
-      color: colors.white,
+      color: colors.onPrimary ?? colors.white,
       fontWeight: '600',
     },
     inlineCreateBtn: {

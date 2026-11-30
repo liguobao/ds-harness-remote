@@ -620,8 +620,8 @@ export function BotProfilePage({
     return s.bots.usageSummary(formatCompactTokens(total), hit)
   })()
 
-  const canvasBg = scheme === 'light' ? '#F6F7F9' : colors.background
-  const cardBg = scheme === 'light' ? '#FFFFFF' : colors.cardOpaque
+  const canvasBg = colors.background
+  const cardBg = colors.cardOpaque
 
   const memoryCountLabel =
     memoryCount === null ? '…' : memoryCount === 0 ? s.bots.memoryEmpty : s.bots.memoryCount(memoryCount)
@@ -744,7 +744,7 @@ export function BotProfilePage({
               <View
                 style={[
                   styles.segmentedWrap,
-                  { backgroundColor: scheme === 'light' ? '#EAECEF' : colors.grouped },
+                  { backgroundColor: scheme === 'light' ? (colors.surfaceMuted ?? colors.surfaceStrong) : (colors.surfaceMuted ?? colors.grouped) },
                 ]}
               >
                 {([
@@ -762,7 +762,7 @@ export function BotProfilePage({
                         styles.segmentedTab,
                         active && [
                           styles.segmentedTabActive,
-                          { backgroundColor: scheme === 'light' ? '#FFFFFF' : colors.surfaceStrong },
+                          { backgroundColor: scheme === 'light' ? colors.surface : colors.surfaceStrong },
                         ],
                       ]}
                     >
@@ -844,7 +844,7 @@ export function BotProfilePage({
                     <View
                       style={[
                         styles.permSegmented,
-                        { backgroundColor: scheme === 'light' ? '#EAECEF' : colors.grouped },
+                        { backgroundColor: scheme === 'light' ? (colors.surfaceMuted ?? colors.surfaceStrong) : (colors.surfaceMuted ?? colors.grouped) },
                       ]}
                     >
                       {(
@@ -875,7 +875,7 @@ export function BotProfilePage({
                               styles.permOption,
                               active && [
                                 styles.permOptionActive,
-                                { backgroundColor: scheme === 'light' ? '#FFFFFF' : colors.surfaceStrong },
+                                { backgroundColor: scheme === 'light' ? colors.surface : colors.surfaceStrong },
                               ],
                             ]}
                           >

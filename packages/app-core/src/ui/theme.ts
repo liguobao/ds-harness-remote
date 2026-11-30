@@ -71,89 +71,377 @@ export interface ThemeColors {
   codeHeader?: string
   /** Foreground text/icon color drawn on top of `primary`. */
   onPrimary?: string
+  /** Foreground text/icon color drawn on top of `success`. */
+  onSuccess?: string
+  /** Foreground text/icon color drawn on top of `warning`. */
+  onWarning?: string
+  /** Foreground text/icon color drawn on top of `danger`. */
+  onDanger?: string
 }
 
-// DeepSeek palette: ink #0F0F0F, DeepSeek blue (#4D6BFE) accents, white cards (#FFFFFF)
-// on a soft canvas (#F8F8F8) with #EDEDED hairline dividers and #59606D readable muted text.
-export const lightColors: ThemeColors = {
-  background: '#F8F8F8',
-  surface: '#FFFFFF',
-  card: '#FFFFFF',
-  cardOpaque: '#FFFFFF',
-  surfaceStrong: '#ECEFF4',
-  surfaceMuted: '#F1F3F7',
-  grouped: '#FFFFFF',
-  elevated: '#FFFFFF',
-  ink: '#0F0F0F',
-  muted: '#59606D',
-  subtle: '#7C8492',
-  primary: '#4D6BFE',
-  primaryPressed: '#3A56E6',
-  primarySoft: '#EBEFFF',
-  accent: '#4D6BFE',
-  accentSoft: '#EBEFFF',
-  inverse: '#0F0F0F',
-  onInverse: '#FFFFFF',
-  success: '#1E8449',
-  successSoft: '#E2F3E9',
-  warning: '#95600A',
-  warningSoft: '#FBEFD5',
-  danger: '#C2362F',
-  dangerSoft: '#FBE7E5',
-  border: '#EDEDED',
-  separator: '#EDEDED',
-  disabled: '#B3B9C4',
-  white: '#FFFFFF',
-  scrim: 'rgba(15, 15, 15, 0.40)',
-  modalBackdrop: 'rgba(15, 15, 15, 0.42)',
-  menuDismiss: 'rgba(15, 15, 15, 0.14)',
-  shadow: '#1A2638',
-  userBubble: '#ECEFF5',
-  toolSurface: '#F2F4F8',
-  codeSurface: '#F6F8FB',
-  codeHeader: '#EDF1F7',
-  onPrimary: '#FFFFFF',
+export type PaletteStop = 50 | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900
+
+export type PaletteScale = Readonly<Record<PaletteStop, string>>
+
+export const PALETTE_STOPS = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900] as const satisfies readonly PaletteStop[]
+
+export const THEME_PALETTE_IDS = [
+  'paper',
+  'stone',
+  'slate',
+  'graphite',
+  'indigo',
+  'sky',
+  'coral',
+  'amber',
+  'sage',
+  'crimson',
+] as const
+
+export type ThemePaletteId = (typeof THEME_PALETTE_IDS)[number]
+
+export interface ColorPaletteDefinition {
+  id: ThemePaletteId
+  name: string
+  role: string
+  anchorStop: PaletteStop
+  scale: PaletteScale
 }
 
-export const darkColors: ThemeColors = {
-  background: '#0B0D11',
-  surface: '#161A21',
-  card: 'rgba(255, 255, 255, 0.05)',
-  cardOpaque: '#17191D',
-  surfaceStrong: '#232832',
-  surfaceMuted: '#1E232D',
-  grouped: 'rgba(255, 255, 255, 0.05)',
-  elevated: '#1D222B',
-  ink: '#F2F4F7',
-  muted: '#A2A9B6',
-  subtle: '#7A8291',
-  primary: '#6F89FF',
-  primaryPressed: '#5672F5',
-  primarySoft: '#19213F',
-  accent: '#6F89FF',
-  accentSoft: '#19213F',
-  inverse: '#F2F4F7',
-  onInverse: '#0B0D11',
-  success: '#4CC07D',
-  successSoft: '#122A1D',
-  warning: '#E0A53A',
-  warningSoft: '#2C2312',
-  danger: '#F2736C',
-  dangerSoft: '#2E1618',
-  border: '#2B313C',
-  separator: '#252B35',
-  disabled: '#4E5562',
-  white: '#FFFFFF',
-  scrim: 'rgba(0, 0, 0, 0.58)',
-  modalBackdrop: 'rgba(0, 0, 0, 0.62)',
-  menuDismiss: 'rgba(0, 0, 0, 0.45)',
-  shadow: '#000000',
-  userBubble: '#1E2430',
-  toolSurface: '#141820',
-  codeSurface: '#131720',
-  codeHeader: '#1B212E',
-  onPrimary: '#FFFFFF',
+export const COLOR_PALETTES: Readonly<Record<ThemePaletteId, ColorPaletteDefinition>> = {
+  paper: {
+    id: 'paper',
+    name: 'Paper',
+    role: 'CANVAS',
+    anchorStop: 50,
+    scale: {
+      50: '#F3F1EC',
+      100: '#EDEBE6',
+      200: '#D9D7D2',
+      300: '#BFBDB9',
+      400: '#A3A19D',
+      500: '#888681',
+      600: '#6D6C67',
+      700: '#54524E',
+      800: '#3C3A36',
+      900: '#252420',
+    },
+  },
+  stone: {
+    id: 'stone',
+    name: 'Stone',
+    role: 'SURFACE',
+    anchorStop: 200,
+    scale: {
+      50: '#FBF6ED',
+      100: '#EFEBE2',
+      200: '#DAD6CD',
+      300: '#C1BDB5',
+      400: '#A5A199',
+      500: '#89867E',
+      600: '#6F6B63',
+      700: '#56524B',
+      800: '#3D3A33',
+      900: '#27241D',
+    },
+  },
+  slate: {
+    id: 'slate',
+    name: 'Slate',
+    role: 'MUTED',
+    anchorStop: 600,
+    scale: {
+      50: '#F3F7FE',
+      100: '#E7EBF3',
+      200: '#D3D8E0',
+      300: '#B9BEC6',
+      400: '#9DA2A9',
+      500: '#82868E',
+      600: '#6B6F76',
+      700: '#4F5359',
+      800: '#373B41',
+      900: '#21242A',
+    },
+  },
+  graphite: {
+    id: 'graphite',
+    name: 'Graphite',
+    role: 'INK',
+    anchorStop: 900,
+    scale: {
+      50: '#F8F7F4',
+      100: '#ECEBE8',
+      200: '#D9D7D4',
+      300: '#BFBDBB',
+      400: '#A3A19F',
+      500: '#878683',
+      600: '#6D6C69',
+      700: '#535250',
+      800: '#3B3A38',
+      900: '#1F1E1C',
+    },
+  },
+  indigo: {
+    id: 'indigo',
+    name: 'Indigo',
+    role: 'PRIMARY',
+    anchorStop: 600,
+    scale: {
+      50: '#F4F7FF',
+      100: '#E4EBFE',
+      200: '#C9D6FE',
+      300: '#A5BBFF',
+      400: '#7E9AFF',
+      500: '#5B78FA',
+      600: '#3A4FD1',
+      700: '#3245AC',
+      800: '#202E84',
+      900: '#10175F',
+    },
+  },
+  sky: {
+    id: 'sky',
+    name: 'Sky',
+    role: 'INFO',
+    anchorStop: 500,
+    scale: {
+      50: '#F0F8FE',
+      100: '#DBEEFE',
+      200: '#B5DDFF',
+      300: '#8EC4F1',
+      400: '#6BA8D9',
+      500: '#4C93C9',
+      600: '#3071A1',
+      700: '#1E5780',
+      800: '#0A3E60',
+      900: '#01263F',
+    },
+  },
+  coral: {
+    id: 'coral',
+    name: 'Coral',
+    role: 'ACCENT',
+    anchorStop: 500,
+    scale: {
+      50: '#FFF4F1',
+      100: '#FFE4DE',
+      200: '#FEC9BD',
+      300: '#FFA28C',
+      400: '#EC7E65',
+      500: '#E2664B',
+      600: '#B1432C',
+      700: '#8D2E1A',
+      800: '#6A1A08',
+      900: '#470A01',
+    },
+  },
+  amber: {
+    id: 'amber',
+    name: 'Amber',
+    role: 'WARNING',
+    anchorStop: 400,
+    scale: {
+      50: '#FFF5E8',
+      100: '#FFE7C7',
+      200: '#FCD090',
+      300: '#E5B46C',
+      400: '#E0A23A',
+      500: '#B27901',
+      600: '#906102',
+      700: '#6F4A03',
+      800: '#503400',
+      900: '#332001',
+    },
+  },
+  sage: {
+    id: 'sage',
+    name: 'Sage',
+    role: 'SUCCESS',
+    anchorStop: 500,
+    scale: {
+      50: '#EBFDE8',
+      100: '#DEF2DB',
+      200: '#CADFC6',
+      300: '#AEC5AB',
+      400: '#90AA8D',
+      500: '#6E8A6A',
+      600: '#5B7457',
+      700: '#445941',
+      800: '#2E402C',
+      900: '#1A2818',
+    },
+  },
+  crimson: {
+    id: 'crimson',
+    name: 'Crimson',
+    role: 'DANGER',
+    anchorStop: 600,
+    scale: {
+      50: '#FEF4F3',
+      100: '#FFE4E1',
+      200: '#FFC8C3',
+      300: '#FFA099',
+      400: '#F17771',
+      500: '#D95450',
+      600: '#C23B3B',
+      700: '#912727',
+      800: '#6D1216',
+      900: '#4A0107',
+    },
+  },
 }
+
+export const DEFAULT_THEME_PALETTE: ThemePaletteId = 'paper'
+
+export const LEGACY_ACCENT_ALIASES: Readonly<Record<string, ThemePaletteId>> = {
+  deepseek: 'paper',
+  emerald: 'sage',
+  violet: 'indigo',
+  amber: 'amber',
+  graphite: 'graphite',
+}
+
+export function isThemePaletteId(value: unknown): value is ThemePaletteId {
+  return typeof value === 'string' && Object.hasOwn(COLOR_PALETTES, value)
+}
+
+export function parseThemePaletteId(value: unknown): ThemePaletteId | undefined {
+  if (isThemePaletteId(value)) return value
+  if (typeof value === 'string' && Object.hasOwn(LEGACY_ACCENT_ALIASES, value)) {
+    return LEGACY_ACCENT_ALIASES[value]
+  }
+  return undefined
+}
+
+/** Converts a 3- or 6-digit hex color to an `rgba(...)` string with bounded opacity. */
+export function hexToRgba(hex: string, alpha: number): string {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(alpha) ? alpha : 1))
+  const clean = hex.trim().replace(/^#/, '')
+  const normalized = clean.length === 3
+    ? `${clean[0]}${clean[0]}${clean[1]}${clean[1]}${clean[2]}${clean[2]}`
+    : clean
+  if (!/^[0-9a-fA-F]{6}$/.test(normalized)) {
+    return `rgba(0, 0, 0, ${clamped})`
+  }
+  const r = Number.parseInt(normalized.slice(0, 2), 16)
+  const g = Number.parseInt(normalized.slice(2, 4), 16)
+  const b = Number.parseInt(normalized.slice(4, 6), 16)
+  return `rgba(${r}, ${g}, ${b}, ${clamped})`
+}
+
+const builtThemeCache = new Map<string, ThemeColors>()
+
+/**
+ * Builds the full page `ThemeColors` solely from one 10-stop palette (`50..900`),
+ * using every stop in both Light (`canvas 100 / card 50`) and Dark (`canvas 900 / card 800`)
+ * modes while keeping Sage / Amber / Crimson for semantic status indicators.
+ */
+export function buildThemeFromPalette(
+  paletteId: ThemePaletteId = DEFAULT_THEME_PALETTE,
+  scheme: ColorScheme = 'light',
+): ThemeColors {
+  const cacheKey = `${paletteId}:${scheme}`
+  const cached = builtThemeCache.get(cacheKey)
+  if (cached !== undefined) return cached
+
+  const scale = COLOR_PALETTES[paletteId].scale
+  const sage = COLOR_PALETTES.sage.scale
+  const amber = COLOR_PALETTES.amber.scale
+  const crimson = COLOR_PALETTES.crimson.scale
+
+  const built: ThemeColors = scheme === 'dark'
+    ? {
+        background: scale[900],
+        surface: scale[800],
+        card: scale[800],
+        cardOpaque: scale[800],
+        surfaceStrong: scale[700],
+        surfaceMuted: scale[700],
+        grouped: scale[800],
+        elevated: scale[800],
+        ink: scale[100],
+        muted: scale[200],
+        subtle: scale[300],
+        primary: scale[200],
+        primaryPressed: scale[300],
+        primarySoft: scale[700],
+        accent: scale[200],
+        accentSoft: scale[700],
+        inverse: scale[50],
+        onInverse: scale[900],
+        success: sage[300],
+        successSoft: sage[800],
+        warning: amber[300],
+        warningSoft: amber[800],
+        danger: crimson[300],
+        dangerSoft: crimson[800],
+        border: scale[500],
+        separator: scale[600],
+        disabled: scale[400],
+        white: '#FFFFFF',
+        scrim: hexToRgba(scale[900], 0.62),
+        modalBackdrop: hexToRgba(scale[900], 0.68),
+        menuDismiss: hexToRgba(scale[900], 0.45),
+        shadow: scale[900],
+        userBubble: scale[700],
+        toolSurface: scale[700],
+        codeSurface: scale[900],
+        codeHeader: scale[800],
+        onPrimary: scale[900],
+        onSuccess: sage[900],
+        onWarning: amber[900],
+        onDanger: crimson[900],
+      }
+    : {
+        background: scale[100],
+        surface: scale[50],
+        card: scale[50],
+        cardOpaque: scale[50],
+        surfaceStrong: scale[200],
+        surfaceMuted: scale[200],
+        grouped: scale[50],
+        elevated: scale[50],
+        ink: scale[900],
+        muted: scale[800],
+        subtle: scale[700],
+        primary: scale[700],
+        primaryPressed: scale[600],
+        primarySoft: scale[200],
+        accent: scale[800],
+        accentSoft: scale[200],
+        inverse: scale[800],
+        onInverse: scale[50],
+        success: sage[700],
+        successSoft: sage[100],
+        warning: amber[700],
+        warningSoft: amber[100],
+        danger: crimson[700],
+        dangerSoft: crimson[100],
+        border: scale[400],
+        separator: scale[300],
+        disabled: scale[500],
+        white: '#FFFFFF',
+        scrim: hexToRgba(scale[900], 0.40),
+        modalBackdrop: hexToRgba(scale[900], 0.44),
+        menuDismiss: hexToRgba(scale[900], 0.14),
+        shadow: scale[900],
+        userBubble: scale[200],
+        toolSurface: scale[200],
+        codeSurface: scale[100],
+        codeHeader: scale[200],
+        onPrimary: scale[50],
+        onSuccess: '#FFFFFF',
+        onWarning: '#FFFFFF',
+        onDanger: '#FFFFFF',
+      }
+
+  builtThemeCache.set(cacheKey, built)
+  return built
+}
+
+export const lightColors: ThemeColors = buildThemeFromPalette(DEFAULT_THEME_PALETTE, 'light')
+
+export const darkColors: ThemeColors = buildThemeFromPalette(DEFAULT_THEME_PALETTE, 'dark')
 
 export function colorsForScheme(scheme: ColorScheme): ThemeColors {
   return scheme === 'dark' ? darkColors : lightColors
@@ -162,7 +450,7 @@ export function colorsForScheme(scheme: ColorScheme): ThemeColors {
 export type ChatFontScale = 'sm' | 'md' | 'lg' | 'xl'
 export type ChatSpacingScale = 'tight' | 'balanced' | 'relaxed'
 export type ChatLetterSpacing = 'normal' | 'wide' | 'wider'
-export type ChatAccentPreset = 'deepseek' | 'emerald' | 'violet' | 'amber' | 'graphite'
+export type ChatAccentPreset = ThemePaletteId
 export type ChatBubbleStyle = 'soft' | 'tinted' | 'solid' | 'minimal'
 export type ChatCodeTheme = 'auto' | 'dark' | 'light'
 
@@ -179,7 +467,7 @@ export const DEFAULT_CHAT_APPEARANCE: ChatAppearance = {
   fontScale: 'md',
   spacingScale: 'balanced',
   letterSpacing: 'normal',
-  accent: 'deepseek',
+  accent: DEFAULT_THEME_PALETTE,
   bubbleStyle: 'soft',
   codeTheme: 'auto',
 }
@@ -197,7 +485,7 @@ export function isChatLetterSpacing(value: unknown): value is ChatLetterSpacing 
 }
 
 export function isChatAccentPreset(value: unknown): value is ChatAccentPreset {
-  return value === 'deepseek' || value === 'emerald' || value === 'violet' || value === 'amber' || value === 'graphite'
+  return isThemePaletteId(value)
 }
 
 export function isChatBubbleStyle(value: unknown): value is ChatBubbleStyle {
@@ -217,51 +505,35 @@ export function normalizeChatAppearance(raw: unknown): ChatAppearance {
     fontScale: isChatFontScale(obj.fontScale) ? obj.fontScale : DEFAULT_CHAT_APPEARANCE.fontScale,
     spacingScale: isChatSpacingScale(obj.spacingScale) ? obj.spacingScale : DEFAULT_CHAT_APPEARANCE.spacingScale,
     letterSpacing: isChatLetterSpacing(obj.letterSpacing) ? obj.letterSpacing : DEFAULT_CHAT_APPEARANCE.letterSpacing,
-    accent: isChatAccentPreset(obj.accent) ? obj.accent : DEFAULT_CHAT_APPEARANCE.accent,
+    accent: parseThemePaletteId(obj.accent) ?? DEFAULT_CHAT_APPEARANCE.accent,
     bubbleStyle: isChatBubbleStyle(obj.bubbleStyle) ? obj.bubbleStyle : DEFAULT_CHAT_APPEARANCE.bubbleStyle,
     codeTheme: isChatCodeTheme(obj.codeTheme) ? obj.codeTheme : DEFAULT_CHAT_APPEARANCE.codeTheme,
   }
 }
 
-export const CHAT_ACCENT_SWATCHES: Record<ChatAccentPreset, {
+export const CHAT_ACCENT_SWATCHES: Record<ThemePaletteId, {
   light: { primary: string; primaryPressed: string; primarySoft: string; onPrimary: string }
   dark: { primary: string; primaryPressed: string; primarySoft: string; onPrimary: string }
-}> = {
-  deepseek: {
-    light: { primary: '#4D6BFE', primaryPressed: '#3A56E6', primarySoft: '#EBEFFF', onPrimary: '#FFFFFF' },
-    dark: { primary: '#6F89FF', primaryPressed: '#5672F5', primarySoft: '#19213F', onPrimary: '#FFFFFF' },
-  },
-  emerald: {
-    light: { primary: '#0D9488', primaryPressed: '#0F766E', primarySoft: '#E6F7F5', onPrimary: '#FFFFFF' },
-    dark: { primary: '#2DD4BF', primaryPressed: '#14B8A6', primarySoft: '#112E2B', onPrimary: '#08201E' },
-  },
-  violet: {
-    light: { primary: '#7C5CFC', primaryPressed: '#6442EE', primarySoft: '#F1EDFF', onPrimary: '#FFFFFF' },
-    dark: { primary: '#A78BFA', primaryPressed: '#8B5CF6', primarySoft: '#221C3D', onPrimary: '#FFFFFF' },
-  },
-  amber: {
-    light: { primary: '#D97706', primaryPressed: '#B45309', primarySoft: '#FEF3C7', onPrimary: '#FFFFFF' },
-    dark: { primary: '#F59E0B', primaryPressed: '#D97706', primarySoft: '#33240E', onPrimary: '#1A1104' },
-  },
-  graphite: {
-    light: { primary: '#27272A', primaryPressed: '#18181B', primarySoft: '#ECEEF2', onPrimary: '#FFFFFF' },
-    dark: { primary: '#E4E4E7', primaryPressed: '#D4D4D8', primarySoft: '#272A32', onPrimary: '#0B0D11' },
-  },
-}
+}> = Object.fromEntries(
+  THEME_PALETTE_IDS.map((id) => {
+    const scale = COLOR_PALETTES[id].scale
+    return [
+      id,
+      {
+        light: { primary: scale[700], primaryPressed: scale[600], primarySoft: scale[200], onPrimary: scale[50] },
+        dark: { primary: scale[200], primaryPressed: scale[300], primarySoft: scale[700], onPrimary: scale[900] },
+      },
+    ]
+  }),
+) as Record<ThemePaletteId, {
+  light: { primary: string; primaryPressed: string; primarySoft: string; onPrimary: string }
+  dark: { primary: string; primaryPressed: string; primarySoft: string; onPrimary: string }
+}>
 
-export function resolveThemeColors(scheme: ColorScheme, accent: ChatAccentPreset = 'deepseek'): ThemeColors {
-  const base = colorsForScheme(scheme)
-  if (accent === 'deepseek') return base
-  const swatch = CHAT_ACCENT_SWATCHES[accent][scheme]
-  return {
-    ...base,
-    primary: swatch.primary,
-    primaryPressed: swatch.primaryPressed,
-    primarySoft: swatch.primarySoft,
-    accent: swatch.primary,
-    accentSoft: swatch.primarySoft,
-    onPrimary: swatch.onPrimary,
-  }
+export function resolveThemeColors(scheme: ColorScheme, accent: ChatAccentPreset = DEFAULT_THEME_PALETTE): ThemeColors {
+  const paletteId = parseThemePaletteId(accent) ?? DEFAULT_THEME_PALETTE
+  if (paletteId === DEFAULT_THEME_PALETTE) return colorsForScheme(scheme)
+  return buildThemeFromPalette(paletteId, scheme)
 }
 
 export interface ChatMetrics {

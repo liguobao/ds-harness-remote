@@ -10,7 +10,11 @@ import { useResponsiveLayout } from '../ui/responsive'
 import { SheetModal } from '../ui/sheet'
 import {
   CHAT_ACCENT_SWATCHES,
+  COLOR_PALETTES,
   DEFAULT_CHAT_APPEARANCE,
+  PALETTE_STOPS,
+  THEME_PALETTE_IDS,
+  hexToRgba,
   radius,
   resolveChatMetrics,
   spacing,
@@ -75,16 +79,13 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
           ? styles.previewBubbleMinimal
           : styles.previewBubbleSoft
   const bubblePalette = isSolid
-    ? { ...colors, ink: solidText, muted: solidText, subtle: solidText, primary: solidText, surfaceStrong: 'rgba(255,255,255,0.18)' }
-    : { ...colors, surfaceStrong: colors.border }
+    ? { ...colors, ink: solidText, muted: solidText, subtle: solidText, primary: solidText, surfaceStrong: hexToRgba(solidText, 0.12) }
+    : { ...colors, surfaceStrong: colors.background }
 
-  const accentOptions: { value: ChatAccentPreset; label: string }[] = [
-    { value: 'deepseek', label: zhCN.settings.accentDeepseek },
-    { value: 'emerald', label: zhCN.settings.accentEmerald },
-    { value: 'violet', label: zhCN.settings.accentViolet },
-    { value: 'amber', label: zhCN.settings.accentAmber },
-    { value: 'graphite', label: zhCN.settings.accentGraphite },
-  ]
+  const accentOptions = THEME_PALETTE_IDS.map(id => ({
+    value: id,
+    label: COLOR_PALETTES[id].name,
+  }))
 
   const bubbleOptions: { value: ChatBubbleStyle; label: string }[] = [
     { value: 'soft', label: zhCN.settings.bubbleSoft },
@@ -118,8 +119,8 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
     { value: 'light', label: zhCN.settings.codeThemeLight },
   ]
 
-  const activeAccentSwatch = CHAT_ACCENT_SWATCHES[appearance.accent][scheme]
-  const activeAccentLabel = accentOptions.find(o => o.value === appearance.accent)?.label ?? zhCN.settings.accentDeepseek
+  const activePalette = COLOR_PALETTES[appearance.accent]
+  const activeAccentLabel = activePalette.name
   const activeBubbleLabel = bubbleOptions.find(o => o.value === appearance.bubbleStyle)?.label ?? zhCN.settings.bubbleSoft
   const activeCodeThemeLabel = codeThemeOptions.find(o => o.value === appearance.codeTheme)?.label ?? zhCN.settings.codeThemeAuto
   const activeFontSizeLabel = fontSizeOptions.find(o => o.value === appearance.fontScale)?.label ?? zhCN.settings.fontSizeMd
@@ -266,7 +267,11 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
                 label={zhCN.settings.accentColor}
                 accessory={(
                   <View style={styles.accentValueRow}>
-                    <View style={[styles.accentValueDot, { backgroundColor: activeAccentSwatch.primary }]} />
+                    <View style={styles.accentValueStrip}>
+                      {([100, 300, 500, 600, 900] as const).map(stop => (
+                        <View key={stop} style={[styles.accentStripStop, { backgroundColor: activePalette.scale[stop] }]} />
+                      ))}
+                    </View>
                     <Text style={styles.accentValueText} numberOfLines={1}>{activeAccentLabel}</Text>
                   </View>
                 )}
@@ -332,7 +337,7 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
             {activePicker === 'accent'
               ? accentOptions.map((option, index) => {
                   const chosen = option.value === appearance.accent
-                  const swatch = CHAT_ACCENT_SWATCHES[option.value][scheme]
+                  const def = COLOR_PALETTES[option.value]
                   return (
                     <Pressable
                       key={option.value}
@@ -346,8 +351,10 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
                       }}
                       style={({ pressed }) => [styles.accentOptionRow, pressed && styles.accentOptionRowPressed]}
                     >
-                      <View style={styles.accentOptionIconSlot}>
-                        <View style={[styles.accentOptionDot, { backgroundColor: swatch.primary }]} />
+                      <View style={styles.accentOptionStrip}>
+                        {PALETTE_STOPS.map(stop => (
+                          <View key={stop} style={[styles.accentStripStop, { backgroundColor: def.scale[stop] }]} />
+                        ))}
                       </View>
                       <View style={[styles.accentOptionBody, index > 0 && styles.accentOptionDivider]}>
                         <Text
@@ -464,13 +471,20 @@ function createStyles(colors: ThemeColors) {
     accentValueRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 7,
-      maxWidth: '50%',
+      gap: 8,
+      maxWidth: '58%',
     },
-    accentValueDot: {
-      width: 12,
+    accentValueStrip: {
+      width: 44,
       height: 12,
       borderRadius: 6,
+      overflow: 'hidden',
+      flexDirection: 'row',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+    },
+    accentStripStop: {
+      flex: 1,
     },
     accentValueText: {
       ...type.small,
@@ -507,16 +521,15 @@ function createStyles(colors: ThemeColors) {
     accentOptionRowPressed: {
       backgroundColor: colors.surfaceStrong,
     },
-    accentOptionIconSlot: {
-      width: 28,
+    accentOptionStrip: {
+      width: 72,
+      height: 16,
       marginRight: spacing.sm,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    accentOptionDot: {
-      width: 18,
-      height: 18,
-      borderRadius: 9,
+      borderRadius: 6,
+      overflow: 'hidden',
+      flexDirection: 'row',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
     },
     accentOptionBody: {
       flex: 1,
