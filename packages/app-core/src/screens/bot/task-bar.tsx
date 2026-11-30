@@ -37,12 +37,18 @@ export function BotTaskBar({
   const [barViewport, setBarViewport] = useState(0)
   const [barContentWidth, setBarContentWidth] = useState(0)
   const [barScrollX, setBarScrollX] = useState(0)
+  const isEmpty = !canBackground && tasks.length === 0
+  // Reset the stale offset when the bar early-returns (ScrollView unmounts) or the
+  // session changes: a freshly mounted ScrollView starts at x = 0 without firing onScroll.
+  useEffect(() => { setBarScrollX(0) }, [botId, sessionId, isEmpty])
+  const maxScrollX = Math.max(0, barContentWidth - barViewport)
+  const clampedScrollX = Math.min(barScrollX, maxScrollX)
   // Right-edge affordance: pills past the viewport are reachable by swiping.
-  const canScrollRight = barContentWidth > barViewport + 1 && barScrollX + barViewport < barContentWidth - 1
-  if (!canBackground && tasks.length === 0) return null
+  const canScrollRight = barContentWidth > barViewport + 1 && clampedScrollX + barViewport < barContentWidth - 1
+  if (isEmpty) return null
 
   return (
-    <View>
+    <View style={localStyles.barWrap}>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -232,11 +238,17 @@ export function BotTaskDetailModal({
 
 const createTaskStyles = (colors: ThemeColors) =>
   StyleSheet.create({
+    barWrap: {
+      // Direct flex child of the conversation column: never let it be squeezed.
+      flexGrow: 0,
+      flexShrink: 0,
+    },
     bar: {
       // Horizontal pill rows get squeezed by the parent conversation column under
       // layout pressure (flexShrink defaults to 1), clipping the chips vertically.
       flexGrow: 0,
       flexShrink: 0,
+      minHeight: 32,
       marginBottom: 4,
     },
     barContent: {
