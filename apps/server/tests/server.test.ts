@@ -395,10 +395,16 @@ describe('account and device authorization', () => {
       },
     })))
   })
-  it('invalidates credentials when the configured password changes', async () => {
+  it('keeps stored credentials when the bootstrap password changes', async () => {
+    // Multi-account fork: the env password only bootstraps the first admin
+    // account. Once accounts exist, changing it must not wipe devices or
+    // tokens — the stored account password still logs in, and device
+    // credentials keep working.
     const d = await device(); await app.close(); await start('a-different-password')
-    expect((await request('/devices', 'GET', undefined, d.accessToken)).status).toBe(401)
-    expect((await request('/auth/refresh', 'POST', { deviceId: d.deviceId, refreshToken: d.refreshToken })).status).toBe(401)
+    expect((await request('/devices', 'GET', undefined, d.accessToken)).status).toBe(200)
+    expect((await request('/auth/refresh', 'POST', { deviceId: d.deviceId, refreshToken: d.refreshToken })).status).toBe(200)
+    expect((await request('/auth/login', 'POST', { email: account, password })).status).toBe(200)
+    expect((await request('/auth/login', 'POST', { email: account, password: 'a-different-password' })).status).toBe(401)
   })
 })
 describe('control authorization and encrypted relay', () => {
@@ -1181,7 +1187,7 @@ describe('gateway handshake state machine', () => {
     expect(closeCode).toBe(4001)
     expect(wire.messages.filter(message => message.type === 'hello.ack')).toHaveLength(0)
     expect(app.gateway.peers.has(d.deviceId)).toBe(false)
-    expect(app.store.get(d.deviceId).lastSeenAt).toBe(0)
+    expect(app.store.get(d.deviceId, account).lastSeenAt).toBe(0)
   }, 15000)
 
   it('keeps a fresh connection authenticated after a timed-out sibling', async () => {

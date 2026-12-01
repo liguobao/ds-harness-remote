@@ -42,7 +42,7 @@ it('recovers after the access bearer expires and is pruned without extending ref
 })
 
 it('keeps revoke, registration, account and device boundaries on recoverable tokens', async () => {
-  await runScenarios(['revoke', 'register', 'password', 'account', 'other-device', 'invalid-token'].map(kind => ({
+  await runScenarios(['revoke', 'register', 'other-device', 'invalid-token'].map(kind => ({
     name: kind, run: () => {
       const path = join(dir, kind + '.json'), d = descriptor(), other = descriptor()
       let s = new Store(path, account, password)
@@ -53,8 +53,6 @@ it('keeps revoke, registration, account and device boundaries on recoverable tok
         const replacement = s.register(d)
         expect(s.authenticate(replacement.accessToken).descriptor.deviceId).toBe(d.deviceId)
       }
-      if (kind === 'password') s = new Store(path, account, 'changed-password')
-      if (kind === 'account') s = new Store(path, 'different@example.com', password)
       const target = kind === 'other-device' ? other.deviceId : d.deviceId
       const token = kind === 'invalid-token' ? secret() : old.refreshToken
       expect(() => s.refresh(target, token)).toThrow()
@@ -62,6 +60,27 @@ it('keeps revoke, registration, account and device boundaries on recoverable tok
         expect(s.refresh(d.deviceId, old.refreshToken)).toEqual(pair)
         expect(s.authenticate(unrelated.accessToken).descriptor.deviceId).toBe(other.deviceId)
       } else expect(() => s.authenticate(pair.accessToken)).toThrow()
+    },
+  })))
+})
+
+it('keeps stored credentials when the bootstrap account or password changes', async () => {
+  // Multi-account fork: the env pair only bootstraps the first admin
+  // account. Once accounts exist, changing it must not wipe devices,
+  // tokens, or the stored account password.
+  await runScenarios(['password', 'account'].map(kind => ({
+    name: kind, run: () => {
+      const path = join(dir, kind + '.json'), d = descriptor(), other = descriptor()
+      let s = new Store(path, account, password)
+      const old = s.register(d), pair = s.refresh(d.deviceId, old.refreshToken)
+      const unrelated = s.register(other)
+      if (kind === 'password') s = new Store(path, account, 'changed-password')
+      if (kind === 'account') s = new Store(path, 'different@example.com', password)
+      expect(s.refresh(d.deviceId, old.refreshToken)).toEqual(pair)
+      expect(s.authenticate(pair.accessToken).descriptor.deviceId).toBe(d.deviceId)
+      expect(s.authenticate(unrelated.accessToken).descriptor.deviceId).toBe(other.deviceId)
+      expect(s.verifyAccount(account, password)).toEqual({ email: account, isAdmin: true })
+      expect(s.verifyAccount(account, 'changed-password')).toBeNull()
     },
   })))
 })

@@ -2,7 +2,7 @@
 
 [English](README.md) · **中文**
 
-单账号 Remote Server，支持 WebRTC（LAN / P2P / TURN）与端到端加密 Relay，环境变量配置账号密码，Web 提供首页、登录和设备状态页。Server 不包含在 Host 插件 bundle 中，需要单独部署。
+多账号 Remote Server（本 fork 的分叉功能，见 [MULTI-ACCOUNT.md](MULTI-ACCOUNT.md)），支持 WebRTC（LAN / P2P / TURN）与端到端加密 Relay，环境变量配置首个管理员账号密码，Web 提供首页、登录和设备状态页。Server 不包含在 Host 插件 bundle 中，需要单独部署。
 
 当前版本定位为继续维护的最小自部署 Server。完整 Server Web 的产品形态仍在调整，暂不承诺在本仓库开源当前或未来的完整站点。
 
@@ -147,6 +147,8 @@ DSH_SERVER_TRUSTED_PROXY_IPS=172.18.0.2,2001:db8::2
 ### 为什么没有多账号、完整 membership 和 Remote Web？
 
 这些能力本身实现门槛不高，但不同用户会有不同的场景和取舍，建议按自己的需求修改。Remote Web 稳定后，未来也可能加入当前 Server；目前没有固定时间表。
+
+> 本 fork 的例外：`zssshk/ds-harness-remote` 已按仓库所有者的决定实现了多账号隔离，见 [MULTI-ACCOUNT.md](MULTI-ACCOUNT.md)。
 
 ## 发布 Tag 检查
 

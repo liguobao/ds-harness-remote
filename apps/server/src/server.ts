@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
 import { z } from 'zod'
 import { MAX_DEVICE_NAME_LENGTH, deviceRegistrationRequestSchema, deviceRefreshRequestSchema, parseWireJson } from '@dsh-remote/protocol'
-import { ApiError, Store, equal, hash, secret } from './store.js'
+import { ApiError, Store, hash, secret } from './store.js'
 import { Gateway } from './gateway.js'
 import { AttentionWebhookDispatcher, type AttentionWebhookOptions } from './attention-webhook.js'
 import { buildIceServers, parseIceConfig, type IceConfig } from './ice.js'
@@ -174,7 +174,9 @@ export function createRemoteServer(config: Config) {
   const attentionWebhookUrl = parseAttentionWebhookUrl(config.attentionWebhookUrl)
   const store = new Store(config.dataFile, config.account.trim(), config.password)
   const assets = readAssets()
-  const sessions = new Map<string, number>()
+  // Web sessions are bound to one account: the login that created them.
+  // (Multi-account fork: upstream kept only an expiry here.)
+  const sessions = new Map<string, { account: string; isAdmin: boolean; expires: number }>()
   const limits = new Map<string, { count: number; until: number }>()
   function rate(key: string, max: number) {
     for (const [k, v] of limits) if (v.until < Date.now()) limits.delete(k)
@@ -187,16 +189,22 @@ export function createRemoteServer(config: Config) {
     if (authorization) return authorization.startsWith('Bearer ') ? authorization.slice(7) : ''
     return /(?:^|;\s*)dsh_session=([A-Za-z0-9_-]+)/.exec(req.headers.cookie ?? '')?.[1] ?? ''
   }
-  function accountAuth(req: IncomingMessage) {
-    const key = hash(token(req))
-    if ((sessions.get(key) ?? 0) <= Date.now()) { sessions.delete(key); throw new ApiError('ACCOUNT_AUTH_REQUIRED', 401) }
+  function accountAuth(req: IncomingMessage): { account: string; isAdmin: boolean } {
+    const session = sessions.get(hash(token(req)))
+    if (!session || session.expires <= Date.now()) { sessions.delete(hash(token(req))); throw new ApiError('ACCOUNT_AUTH_REQUIRED', 401) }
+    return session
+  }
+  function requireAdmin(req: IncomingMessage): { account: string; isAdmin: boolean } {
+    const session = accountAuth(req)
+    if (!session.isAdmin) throw new ApiError('MEMBERSHIP_REQUIRED', 403)
+    return session
   }
   function deviceAuth(req: IncomingMessage) {
     if (!req.headers.authorization?.startsWith('Bearer ')) throw new ApiError('AUTH_REQUIRED', 401)
     return store.authenticate(req.headers.authorization.slice(7))
   }
   function cookie(value: string, age: number): string { return `dsh_session=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${url.protocol === 'https:' ? '; Secure' : ''}` }
-  const profile = () => ({ account: store.account, profile: { displayName: store.account }, isAdmin: false })
+  const profile = (account: string, isAdmin: boolean) => ({ account, profile: { displayName: account }, isAdmin })
   const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -241,7 +249,7 @@ export function createRemoteServer(config: Config) {
     const attentionDigest = gateway.attentionDigest(d.descriptor.deviceId)
     return {
       ...d.descriptor,
-      membershipId: `account:${hash(store.account).slice(0, 16)}`,
+      membershipId: `account:${hash(d.account).slice(0, 16)}`,
       online: gateway.peers.has(d.descriptor.deviceId),
       lastSeenAt: d.lastSeenAt,
       ...(attentionDigest !== undefined ? { attentionDigest } : {}),
@@ -272,53 +280,97 @@ export function createRemoteServer(config: Config) {
     if (method === 'POST' && path === '/api/v1/auth/login') {
       rate(`login:${client}`, 20)
       const credentials = loginSchema.parse(await body(req))
-      if (!equal(credentials.email.trim(), store.account) || !equal(credentials.password, config.password)) throw new ApiError('AUTH_INVALID', 401)
-      for (const [key, expires] of sessions) if (expires <= Date.now()) sessions.delete(key)
+      const verified = store.verifyAccount(credentials.email.trim(), credentials.password)
+      if (!verified) throw new ApiError('AUTH_INVALID', 401)
+      for (const [key, session] of sessions) if (session.expires <= Date.now()) sessions.delete(key)
       if (sessions.size >= 256) throw new ApiError('RATE_LIMITED', 429)
       const value = secret(), expiresAt = Date.now() + 8 * 3600_000
-      sessions.set(hash(value), expiresAt)
+      sessions.set(hash(value), { account: verified.email, isAdmin: verified.isAdmin, expires: expiresAt })
       res.setHeader('Set-Cookie', cookie(value, 8 * 3600))
-      json(res, 200, { ...profile(), token: value, expiresAt }); return
+      json(res, 200, { ...profile(verified.email, verified.isAdmin), token: value, expiresAt }); return
     }
-    if (method === 'GET' && path === '/api/v1/auth/me') { accountAuth(req); json(res, 200, profile()); return }
+    if (method === 'GET' && path === '/api/v1/auth/me') { const session = accountAuth(req); json(res, 200, profile(session.account, session.isAdmin)); return }
     if (method === 'POST' && path === '/api/v1/auth/logout') {
       sessions.delete(hash(token(req))); res.setHeader('Set-Cookie', cookie('', 0)); json(res, 200, { status: 'ok' }); return
     }
+    if (method === 'POST' && path === '/api/v1/auth/password') {
+      const session = accountAuth(req)
+      const { currentPassword, newPassword } = z.object({ currentPassword: z.string().min(1).max(1024), newPassword: z.string().min(12).max(1024) }).parse(await body(req))
+      if (!store.verifyAccount(session.account, currentPassword)) throw new ApiError('AUTH_INVALID', 401)
+      store.changePassword(session.account, newPassword)
+      // A password change ends every web session of that account, including
+      // this one. Device bearer tokens are independent and keep working.
+      for (const [key, other] of sessions) if (other.account === session.account) sessions.delete(key)
+      res.setHeader('Set-Cookie', cookie('', 0)); json(res, 200, { status: 'ok' }); return
+    }
+    // Admin account management (multi-account fork; upstream has none).
+    // Only an admin session may call these. Responses never include salts
+    // or password verifiers.
+    if (method === 'GET' && path === '/api/v1/admin/accounts') {
+      requireAdmin(req); json(res, 200, { items: store.listAccounts() }); return
+    }
+    if (method === 'POST' && path === '/api/v1/admin/accounts') {
+      requireAdmin(req)
+      rate(`admin-create:${client}`, 20)
+      const input = z.object({ email: z.string().trim().min(1).max(254).email(), password: z.string().min(12).max(1024), isAdmin: z.boolean().optional() }).parse(await body(req))
+      const created = store.createAccount(input.email, input.password, input.isAdmin ?? false)
+      json(res, 200, created); return
+    }
+    const adminAccountMatch = /^\/api\/v1\/admin\/accounts\/([^/]+)$/.exec(path)
+    if (method === 'DELETE' && adminAccountMatch) {
+      const session = requireAdmin(req)
+      store.deleteAccount(decodeURIComponent(adminAccountMatch[1]!), session.account)
+      json(res, 200, { status: 'deleted' }); return
+    }
+    const adminPasswordMatch = /^\/api\/v1\/admin\/accounts\/([^/]+)\/password$/.exec(path)
+    if (method === 'POST' && adminPasswordMatch) {
+      requireAdmin(req)
+      const { password } = z.object({ password: z.string().min(12).max(1024) }).parse(await body(req))
+      const target = decodeURIComponent(adminPasswordMatch[1]!)
+      store.changePassword(target, password)
+      for (const [key, other] of sessions) if (other.account === target) sessions.delete(key)
+      json(res, 200, { status: 'ok' }); return
+    }
     if (method === 'GET' && path === '/api/v1/account/devices') {
-      accountAuth(req); json(res, 200, { items: store.list().map(descriptor), serverUrl: url.origin, transport: 'webrtc' }); return
+      const session = accountAuth(req); json(res, 200, { items: store.list(session.account).map(descriptor), serverUrl: url.origin, transport: 'webrtc' }); return
     }
     const accountDeviceMatch = /^\/api\/v1\/account\/devices\/([^/]+)$/.exec(path)
     if (method === 'PATCH' && accountDeviceMatch) {
       const targetId = accountDeviceMatch[1]!
-      if ((sessions.get(hash(token(req))) ?? 0) <= Date.now()) {
+      let account: string
+      if ((sessions.get(hash(token(req)))?.expires ?? 0) <= Date.now()) {
         const source = deviceAuth(req)
         if (source.descriptor.role !== 'client') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
+        account = source.account
+      } else {
+        account = accountAuth(req).account
       }
-      // All registered devices in this store belong to the configured account.
-      if (store.get(targetId).descriptor.role !== 'host') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
+      // Only hosts of the caller's own account can be renamed this way.
+      if (store.get(targetId, account).descriptor.role !== 'host') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
       const { name } = z.object({ name: z.string().trim().min(1)
         .refine(value => Buffer.byteLength(value) <= MAX_DEVICE_NAME_LENGTH) }).parse(await body(req))
-      store.rename(targetId, name)
+      store.rename(targetId, name, account)
       json(res, 200, { name }); return
     }
     if (method === 'DELETE' && accountDeviceMatch) {
-      accountAuth(req)
-      store.revoke(accountDeviceMatch[1]!)
+      const session = accountAuth(req)
+      store.revoke(accountDeviceMatch[1]!, session.account)
       json(res, 200, { status: 'revoked' }); return
     }
     if (method === 'POST' && (path === '/api/v1/devices/register' || path === '/api/v1/devices/register-owned-role')) {
       const source = path.endsWith('register-owned-role') ? deviceAuth(req) : undefined
-      if (!source) accountAuth(req)
+      const account = source ? source.account : accountAuth(req).account
       const { device } = deviceRegistrationRequestSchema.parse(await body(req))
       if (source && (source.descriptor.deviceId === device.deviceId || source.descriptor.role === device.role)) throw new ApiError('INVALID_MESSAGE', 409)
-      json(res, 200, store.register(device)); return
+      json(res, 200, store.register(device, account)); return
     }
     if (method === 'POST' && path === '/api/v1/auth/refresh') {
       const data = deviceRefreshRequestSchema.parse(await body(req))
       json(res, 200, store.refresh(data.deviceId, data.refreshToken)); return
     }
     if (method === 'DELETE' && path === '/api/v1/devices/self') {
-      store.revoke(deviceAuth(req).descriptor.deviceId); json(res, 200, { status: 'revoked' }); return
+      const source = deviceAuth(req)
+      store.revoke(source.descriptor.deviceId, source.account); json(res, 200, { status: 'revoked' }); return
     }
     if (method === 'GET' && path === '/api/v1/me') { json(res, 200, descriptor(deviceAuth(req))); return }
     if (method === 'GET' && path === '/api/v1/turn/credentials') {
@@ -331,7 +383,7 @@ export function createRemoteServer(config: Config) {
     if (method === 'GET' && path === '/api/v1/devices') {
       const source = deviceAuth(req)
       if (source.descriptor.role !== 'client') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
-      const items = store.list().filter(d => d.descriptor.role === 'host').map(d => {
+      const items = store.list(source.account).filter(d => d.descriptor.role === 'host').map(d => {
         const { identityKey: _key, ...item } = descriptor(d)
         return item
       })
@@ -339,14 +391,14 @@ export function createRemoteServer(config: Config) {
     }
     const renameMatch = /^\/api\/v1\/devices\/([^/]+)\/name$/.exec(path)
     if (method === 'POST' && renameMatch) {
-      accountAuth(req)
+      const session = accountAuth(req)
       const { name } = z.object({ name: z.string().trim().min(1).max(80) }).parse(await body(req))
-      store.rename(renameMatch[1]!, name)
-      json(res, 200, descriptor(store.get(renameMatch[1]!))); return
+      store.rename(renameMatch[1]!, name, session.account)
+      json(res, 200, descriptor(store.get(renameMatch[1]!, session.account))); return
     }
     const match = /^\/api\/v1\/devices\/([^/]+)(\/presence)?$/.exec(path)
     if (method === 'GET' && match) {
-      const source = deviceAuth(req), target = store.get(match[1]!)
+      const source = deviceAuth(req), target = store.get(match[1]!, source.account)
       if (source.descriptor.role === target.descriptor.role) throw new ApiError('MEMBERSHIP_REQUIRED', 403)
       const d = descriptor(target)
       json(res, 200, match[2]
