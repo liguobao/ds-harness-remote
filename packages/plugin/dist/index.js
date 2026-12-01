@@ -91251,7 +91251,7 @@ var RemoteSessionTools = class {
             return receipt;
           }
           const remoteCode = error62 instanceof Error && "code" in error62 && typeof error62.code === "string" ? error62.code : void 0;
-          const preDispatchRejected = remoteCode === "FEATURE_NOT_SUPPORTED" || remoteCode === "INVALID_MESSAGE" || remoteCode === "WORKSPACE_NOT_FOUND";
+          const preDispatchRejected = receipt.path === void 0 && (remoteCode === "FEATURE_NOT_SUPPORTED" || remoteCode === "INVALID_MESSAGE" || remoteCode === "WORKSPACE_NOT_FOUND");
           receipt.status = knownRejected || preDispatchRejected ? "rejected" : "unknown";
           receipt.reason = receipt.status === "unknown" ? "Inspect the returned path and remote workspaces before retrying." : error62 instanceof RemoteSessionToolError ? error62.message : remoteCode ?? "WORKTREE_CREATE_FAILED";
           return receipt;

@@ -262,7 +262,7 @@ function hostToneFromOverview(
     }
   }
   return {
-    dotColor: online ? colors.success : colors.subtle,
+    dotColor: online ? colors.onlineDot : colors.subtle,
     pillBg: colors.surfaceStrong,
     pillBorder: colors.border,
     pillText: colors.muted,

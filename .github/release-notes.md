@@ -5,7 +5,7 @@ Android versionCode **77** · iOS buildNumber floor **77** · HarmonyOS versionC
 ## 中文
 
 - **智能体协作** · 手机上可以开关远程 Host 的智能体团队协作。DS-Bot 适配 0.4.1，支持交互卡片、侧边对话、后台任务和统一收件箱。
-- **工作区与文件** · 可输入远程路径、浏览目录并新建文件夹。Host 支持为已注册的 Git 仓库创建工作树，也支持 Codex 项目重命名、排序和移除。智能体交付的文件会直接显示在聊天中。
+- **工作区与文件** · 可输入远程路径、浏览目录并新建文件夹。安装了 `git-worktree` 插件的 Host 可为已注册的 Git 仓库创建工作树。Codex 项目支持重命名、排序和移除。智能体交付的文件会直接显示在聊天中。
 - **ACP 与 Codex** · 新增 Kimi Code 后端。ACP 长会话历史加载更快，会话名称保存在 Host 上。Codex 回到前台或重连后会补齐已完成的回复，并修复了从指定回复创建分支时选错轮次的问题。
 - **移动端会话** · 刷新后保留置顶会话和已处理的审批结果，跨智能体移交时显示会话标题与来源。刚发送消息时可避免误触停止。修复了自动化任务的暂停、筛选和定时规则编辑问题。
 - **登录与外观** · Android 和 iOS 支持在同一部手机上用 QQ 登录，可隐藏离线主机，在外观设置中切换明暗模式及 10 种配色。Android 任务胶囊显示会话标题，iOS 修复了归档会话闪退和切换 DS-Bot 会话后屏幕变暗的问题。
@@ -15,7 +15,7 @@ Android versionCode **77** · iOS buildNumber floor **77** · HarmonyOS versionC
 ## English
 
 - **Agent collaboration** · Toggle agent teams on a remote Host from your phone. DS-Bot 0.4.1 brings interactive cards, side chats, background tasks, and a unified inbox.
-- **Workspaces and files** · Enter a remote path, browse directories, or create a folder in the workspace picker. The Host can create worktrees for registered Git repositories and rename, reorder, or remove Codex projects. Files presented by an agent appear directly in chat.
+- **Workspaces and files** · Enter a remote path, browse directories, or create a folder in the workspace picker. Hosts with the `git-worktree` plugin can create worktrees for registered Git repositories. Codex projects can be renamed, reordered, or removed. Files presented by an agent appear directly in chat.
 - **ACP and Codex** · Kimi Code is now a built-in backend. Long ACP conversations load faster, and the Host remembers their names. Codex fills in finished replies when you return or reconnect. Forking from a specific reply now uses the correct turn.
 - **Mobile conversations** · Pinned sessions and approval decisions survive a refresh. Agent handoffs show the conversation title and origin. A short delay after sending prevents accidental stops. Pausing and filtering automations and editing their schedules now work correctly.
 - **Sign-in and appearance** · Android and iOS support same-device QQ sign-in, hiding offline Hosts, and choosing light or dark mode with 10 color palettes. Android task capsules show the conversation title. On iOS, fixes address crashes when archiving chats and screen dimming after switching DS-Bot sessions.

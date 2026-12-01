@@ -292,7 +292,7 @@ export function CreateWorkspaceModal({
   const HostIcon = selectedDevice ? platformIcon(selectedDevice.platform) : FolderOpen
   const hostOnline = connectionPhase === 'connected'
   const hostConnecting = connectionPhase === 'connecting' || connectionPhase === 'reconnecting'
-  const hostStatusDot = hostOnline ? colors.success : hostConnecting ? colors.warning : colors.disabled
+  const hostStatusDot = hostOnline ? colors.onlineDot : hostConnecting ? colors.warning : colors.disabled
   const hostStatusLabel = hostOnline ? strings.status.online : hostConnecting ? strings.status.waiting : strings.status.offline
 
   return (

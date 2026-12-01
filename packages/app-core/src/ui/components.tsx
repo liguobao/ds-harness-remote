@@ -422,7 +422,7 @@ export function StatusBadge({ status, label }: {
   const badge = statusBadgeStyles(colors)[status]
   return (
     <View style={[styles.badge, { backgroundColor: badge.background }]} accessibilityLabel={label ?? badge.label}>
-      <View style={[styles.badgeDot, { backgroundColor: badge.foreground }]} />
+      <View style={[styles.badgeDot, { backgroundColor: status === 'online' ? colors.onlineDot : badge.foreground }]} />
       <Text style={[styles.badgeText, { color: badge.foreground }]}>{label ?? badge.label}</Text>
     </View>
   )
