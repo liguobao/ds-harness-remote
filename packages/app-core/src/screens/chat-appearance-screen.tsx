@@ -14,7 +14,7 @@ import {
   DEFAULT_CHAT_APPEARANCE,
   PALETTE_STOPS,
   THEME_PALETTE_IDS,
-  hexToRgba,
+  getUserBubblePalettes,
   radius,
   resolveChatMetrics,
   resolveThemeColors,
@@ -123,7 +123,6 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
     && appearance.codeTheme === DEFAULT_CHAT_APPEARANCE.codeTheme
 
   const metrics = resolveChatMetrics(appearance)
-  const solidText = colors.onPrimary ?? colors.white
   const isSolid = appearance.bubbleStyle === 'solid'
   const bubbleContainerStyle =
     appearance.bubbleStyle === 'tinted'
@@ -133,9 +132,8 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
         : appearance.bubbleStyle === 'minimal'
           ? styles.previewBubbleMinimal
           : styles.previewBubbleSoft
-  const bubblePalette = isSolid
-    ? { ...colors, ink: solidText, muted: solidText, subtle: solidText, primary: solidText, surfaceStrong: hexToRgba(solidText, 0.12) }
-    : { ...colors, primary: colors.accent, surfaceStrong: colors.background }
+  const userPalettes = getUserBubblePalettes(colors)
+  const bubblePalette = isSolid ? userPalettes.solid : userPalettes.soft
 
   const bubbleOptions: { value: ChatBubbleStyle; label: string }[] = [
     { value: 'soft', label: zhCN.settings.bubbleSoft },

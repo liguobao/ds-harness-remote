@@ -42,7 +42,8 @@ import { parseMessageQuotes, QuoteMarkIcon, QuotePreview } from '../../ui/quote-
 import { PresentedFileGroup } from '../../ui/file-card'
 import { extractUserSubmittedFiles } from './submitted-files'
 import { SubmittedFileStack } from './submitted-file-stack'
-import { COLOR_PALETTES, hexToRgba } from '../../ui/theme'
+import { COLOR_PALETTES, getUserBubblePalettes, hexToRgba } from '../../ui/theme'
+export { getUserBubblePalettes, type UserBubblePalettes } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { highlightCode, syntaxPaletteForTheme } from '../../ui/syntax-highlight'
@@ -568,27 +569,6 @@ function AssistantMessageCallout({ item, searchHighlight }: { item: ChatMessage;
         : <HeartbeatMessage text={item.text} body={body} searchHighlight={searchHighlight} />}
     </View>
   )
-}
-
-interface UserBubblePalettes {
-  bubble: ThemeColors
-  solid: ThemeColors
-  soft: ThemeColors
-}
-
-const userBubblePaletteCache = new WeakMap<ThemeColors, UserBubblePalettes>()
-
-export function getUserBubblePalettes(colors: ThemeColors): UserBubblePalettes {
-  const cached = userBubblePaletteCache.get(colors)
-  if (cached !== undefined) return cached
-  const solidText = colors.onPrimary ?? colors.white
-  const palettes: UserBubblePalettes = {
-    bubble: { ...colors, ink: colors.onInverse, muted: colors.onInverse, subtle: colors.onInverse, surfaceStrong: colors.inverse },
-    solid: { ...colors, ink: solidText, muted: solidText, subtle: solidText, primary: solidText, surfaceStrong: hexToRgba(solidText, 0.12) },
-    soft: { ...colors, primary: colors.accent, surfaceStrong: colors.background },
-  }
-  userBubblePaletteCache.set(colors, palettes)
-  return palettes
 }
 
 function HandoffContextCard({

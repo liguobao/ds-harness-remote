@@ -313,20 +313,44 @@ export function parseThemePaletteId(value: unknown): ThemePaletteId | undefined 
   return undefined
 }
 
-/** Converts a 3- or 6-digit hex color to an `rgba(...)` string with bounded opacity. */
-export function hexToRgba(hex: string, alpha: number): string {
-  const clamped = Math.max(0, Math.min(1, Number.isFinite(alpha) ? alpha : 1))
+function parseHexRgb(hex: string): [number, number, number] | undefined {
   const clean = hex.trim().replace(/^#/, '')
   const normalized = clean.length === 3
     ? `${clean[0]}${clean[0]}${clean[1]}${clean[1]}${clean[2]}${clean[2]}`
     : clean
-  if (!/^[0-9a-fA-F]{6}$/.test(normalized)) {
+  if (!/^[0-9a-fA-F]{6}$/.test(normalized)) return undefined
+  return [
+    Number.parseInt(normalized.slice(0, 2), 16),
+    Number.parseInt(normalized.slice(2, 4), 16),
+    Number.parseInt(normalized.slice(4, 6), 16),
+  ]
+}
+
+/** Converts a 3- or 6-digit hex color to an `rgba(...)` string with bounded opacity. */
+export function hexToRgba(hex: string, alpha: number): string {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(alpha) ? alpha : 1))
+  const rgb = parseHexRgb(hex)
+  if (rgb === undefined) {
     return `rgba(0, 0, 0, ${clamped})`
   }
-  const r = Number.parseInt(normalized.slice(0, 2), 16)
-  const g = Number.parseInt(normalized.slice(2, 4), 16)
-  const b = Number.parseInt(normalized.slice(4, 6), 16)
+  const [r, g, b] = rgb
   return `rgba(${r}, ${g}, ${b}, ${clamped})`
+}
+
+/** Computes WCAG relative luminance (0..1) for a 3- or 6-digit hex color; invalid hex falls back to 1. */
+export function hexRelativeLuminance(hex: string): number {
+  const rgb = parseHexRgb(hex)
+  if (rgb === undefined) return 1
+  const [r, g, b] = rgb.map((channel) => {
+    const srgb = channel / 255
+    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+}
+
+/** Returns whether a 3- or 6-digit hex color has dark relative luminance (< 0.5). */
+export function isDarkHex(hex: string): boolean {
+  return hexRelativeLuminance(hex) < 0.5
 }
 
 const builtThemeCache = new Map<string, ThemeColors>()
@@ -483,6 +507,31 @@ export function colorsForScheme(scheme: ColorScheme): ThemeColors {
   return scheme === 'dark' ? darkColors : lightColors
 }
 
+export interface UserBubblePalettes {
+  bubble: ThemeColors
+  solid: ThemeColors
+  soft: ThemeColors
+}
+
+const userBubblePaletteCache = new WeakMap<ThemeColors, UserBubblePalettes>()
+
+/** Derives memoized markdown palettes for user speech bubbles across bubble styles. */
+export function getUserBubblePalettes(colors: ThemeColors): UserBubblePalettes {
+  const cached = userBubblePaletteCache.get(colors)
+  if (cached !== undefined) return cached
+  const solidText = colors.onPrimary ?? colors.white
+  const softSurfaceStrong = isDarkHex(colors.background)
+    ? hexToRgba(colors.shadow, 0.28)
+    : hexToRgba(colors.ink, 0.08)
+  const palettes: UserBubblePalettes = {
+    bubble: { ...colors, ink: colors.onInverse, muted: colors.onInverse, subtle: colors.onInverse, surfaceStrong: colors.inverse },
+    solid: { ...colors, ink: solidText, muted: solidText, subtle: solidText, primary: solidText, surfaceStrong: hexToRgba(solidText, 0.14) },
+    soft: { ...colors, primary: colors.accent, surfaceStrong: softSurfaceStrong },
+  }
+  userBubblePaletteCache.set(colors, palettes)
+  return palettes
+}
+
 export type ChatFontScale = 'sm' | 'md' | 'lg' | 'xl'
 export type ChatSpacingScale = 'tight' | 'balanced' | 'relaxed'
 export type ChatLetterSpacing = 'normal' | 'wide' | 'wider'
@@ -621,7 +670,7 @@ export function resolveChatMetrics(
 
   const codeFontSize = Math.max(11.5, bodyFontSize - 2.5)
   const codeLineHeight = Math.round(codeFontSize * (appearance.spacingScale === 'relaxed' ? 1.58 : appearance.spacingScale === 'tight' ? 1.38 : 1.48))
-  const inlineCodeFontSize = Math.max(11.5, bodyFontSize - 2)
+  const inlineCodeFontSize = Math.max(12, Math.round((bodyFontSize - 1) * 2) / 2)
 
   const h1Size = Math.round(bodyFontSize + 6.5)
   const h2Size = Math.round(bodyFontSize + 3.5)

@@ -213,6 +213,8 @@ export function createMarkdownStyles(
     inlineCode: {
       fontFamily: monoFontFamily,
       fontSize: m.inlineCodeFontSize,
+      fontWeight: '500',
+      letterSpacing: 0,
       color: colors.ink,
       backgroundColor: colors.surfaceStrong,
       paddingHorizontal: 5,

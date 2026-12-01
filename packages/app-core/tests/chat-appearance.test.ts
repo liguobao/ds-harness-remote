@@ -7,6 +7,7 @@ import {
   LIGHT_NEUTRAL_SURFACE,
   THEME_PALETTE_IDS,
   buildThemeFromPalette,
+  getUserBubblePalettes,
   normalizeChatAppearance,
   paletteHighlightTokens,
   resolveChatMetrics,
@@ -24,6 +25,22 @@ function contrastRatio(fg: string, bg: string): number {
   const a = relativeLuminance(fg)
   const b = relativeLuminance(bg)
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+}
+
+function blendRgbaOverHex(rgba: string, bgHex: string): string {
+  const match = rgba.match(/^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/)
+  if (!match) return rgba
+  const fgR = Number(match[1])
+  const fgG = Number(match[2])
+  const fgB = Number(match[3])
+  const alpha = Number(match[4])
+  const bgR = Number.parseInt(bgHex.slice(1, 3), 16)
+  const bgG = Number.parseInt(bgHex.slice(3, 5), 16)
+  const bgB = Number.parseInt(bgHex.slice(5, 7), 16)
+  const r = Math.round(fgR * alpha + bgR * (1 - alpha))
+  const g = Math.round(fgG * alpha + bgG * (1 - alpha))
+  const b = Math.round(fgB * alpha + bgB * (1 - alpha))
+  return `#${[r, g, b].map(channel => channel.toString(16).padStart(2, '0')).join('')}`
 }
 
 describe('chat appearance normalization, metrics, 10-stop palettes and syntax highlighting', () => {
@@ -205,5 +222,33 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
 
     const oversized = 'const x = 1;\n'.repeat(500)
     expect(highlightCode(oversized, 'ts')).toEqual([{ kind: 'plain', text: oversized }])
+  })
+
+  it('maintains high contrast for tonal soft user-bubble inline code and scales inlineCodeFontSize proportionally', () => {
+    for (const id of THEME_PALETTE_IDS) {
+      for (const scheme of ['light', 'dark'] as const) {
+        const theme = buildThemeFromPalette(id, scheme)
+        const soft = getUserBubblePalettes(theme).soft
+        const blendedChipBg = blendRgbaOverHex(soft.surfaceStrong, theme.userBubble!)
+        expect(contrastRatio(theme.ink, blendedChipBg)).toBeGreaterThanOrEqual(7)
+        expect(contrastRatio(theme.accent, blendedChipBg)).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+
+    const defaultMetrics = resolveChatMetrics()
+    expect(defaultMetrics.inlineCodeFontSize).toBe(13.5)
+    expect(defaultMetrics.inlineCodeFontSize).toBeLessThan(defaultMetrics.bodyFontSize)
+    expect(defaultMetrics.inlineCodeFontSize).toBeGreaterThanOrEqual(12)
+
+    const scales = (['sm', 'md', 'lg', 'xl'] as const).map(fontScale =>
+      resolveChatMetrics({ ...DEFAULT_CHAT_APPEARANCE, fontScale }),
+    )
+    for (const metrics of scales) {
+      expect(metrics.inlineCodeFontSize).toBeLessThan(metrics.bodyFontSize)
+      expect(metrics.inlineCodeFontSize).toBeGreaterThanOrEqual(12)
+    }
+    expect(scales[0]!.inlineCodeFontSize).toBeLessThanOrEqual(scales[1]!.inlineCodeFontSize)
+    expect(scales[1]!.inlineCodeFontSize).toBeLessThanOrEqual(scales[2]!.inlineCodeFontSize)
+    expect(scales[2]!.inlineCodeFontSize).toBeLessThanOrEqual(scales[3]!.inlineCodeFontSize)
   })
 })
