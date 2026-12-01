@@ -7708,83 +7708,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     return typeof value == "object" && value !== null && !Array.isArray(value);
   }
 
-  // packages/plugin/src/remote-file-content-provider.ts
-  init_page_globals();
-
-  // packages/plugin/src/file-viewer-contract.ts
-  init_page_globals();
-
-  // packages/plugin/src/remote-file-content-provider.ts
-  function shouldUseRemoteFileViewer(status) {
-    return status.mode === "remote" && status.remoteFeatures?.fileViewer === !0;
-  }
-  var REMOTE_FILE_SAVE_AS_MAX_BYTES = 100 * 1024 * 1024, REMOTE_FILE_FAST_SAVE_AS_MAX_BYTES = 1024 * 1024 * 1024;
-  function shouldAllowRemoteFileSaveAs(status) {
-    return shouldUseRemoteFileViewer(status) && (status.transport === "LAN" || status.transport === "P2P" || status.transport === "TURN");
-  }
-  function remoteFileSaveAsMaxBytes(status) {
-    return status.transport === "LAN" || status.transport === "P2P" ? REMOTE_FILE_FAST_SAVE_AS_MAX_BYTES : REMOTE_FILE_SAVE_AS_MAX_BYTES;
-  }
-  function createRemoteFileContentProvider(call, options = {}) {
-    return {
-      id: "dsh-remote-files",
-      priority: 1e4,
-      supports: () => !0,
-      saveAsAllowed: () => ({
-        allowed: currentSaveAsAllowed(options.saveAsAllowed),
-        maxBytes: currentSaveAsMaxBytes(options.saveAsMaxBytes)
-      }),
-      async stat(locator, signal) {
-        let value = await call("fileviewer.stat", { path: locator }, signal);
-        if (value.exists)
-          return {
-            name: value.name,
-            size: value.isDirectory ? 0 : value.size,
-            mime: value.mime,
-            mtimeMs: value.mtimeMs,
-            isDirectory: value.isDirectory
-          };
-      },
-      async read(locator, request) {
-        if (!Number.isInteger(request.offset) || request.offset < 0) throw new Error2("A non-negative integer offset is required.");
-        if (!Number.isInteger(request.length) || request.length <= 0) throw new Error2("A positive integer length is required.");
-        let chunks = [], received = 0;
-        for (; received < request.length; ) {
-          request.signal.throwIfAborted();
-          let length = Math.min(524288, request.length - received), offset = request.offset + received, range = await call("fileviewer.readRange", { path: locator, offset, length }, request.signal);
-          if (range.offset !== offset) throw new Error2("The Remote Host returned a mismatched file range.");
-          let bytes = decodeBase64(range.data);
-          if (bytes.byteLength > length) throw new Error2("The Remote Host returned more file bytes than requested.");
-          if (chunks.push(bytes), received += bytes.byteLength, range.eof || bytes.byteLength === 0) break;
-        }
-        let merged = new Uint8Array(received), cursor = 0;
-        for (let chunk of chunks)
-          merged.set(chunk, cursor), cursor += chunk.byteLength;
-        return merged;
-      },
-      async list(locator, signal) {
-        return (await call("fileviewer.list", { path: locator }, signal)).entries.map((entry) => ({
-          locator: entry.path,
-          name: entry.name,
-          size: entry.isDirectory ? 0 : entry.size ?? 0,
-          mtimeMs: entry.mtimeMs,
-          isDirectory: entry.isDirectory
-        }));
-      }
-    };
-  }
-  function currentSaveAsAllowed(value) {
-    return typeof value == "function" ? value() : value === !0;
-  }
-  function currentSaveAsMaxBytes(value) {
-    return typeof value == "function" ? value() : value ?? REMOTE_FILE_SAVE_AS_MAX_BYTES;
-  }
-  function decodeBase64(value) {
-    let binary = atob(value), bytes = new Uint8Array(binary.length);
-    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-    return bytes;
-  }
-
   // packages/plugin/src/status-stream.ts
   init_page_globals();
   function parseStatus(data) {
@@ -7938,7 +7861,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       controlUnavailable: !0,
       connected: !1,
       transport: "Disconnected",
-      remoteFeatures: { commandList: !1, fileViewer: !1, terminal: !1, codex: !1, pluginRoute: !1, cursor: !1, antigravity: !1, pi: !1, opencode: !1 },
+      remoteFeatures: { commandList: !1, terminal: !1, codex: !1, pluginRoute: !1, cursor: !1, antigravity: !1, pi: !1, opencode: !1 },
       hostAuthorizationAvailable: !1
     };
   }
@@ -8224,21 +8147,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           }), () => {
             disposed = !0, unsubscribeWorkspaces?.(), unsubscribeSessions?.();
           };
-        }, "ds-harness-remote: resume selected workspace"), ctx.inject(["fileViewer"], (fileViewerContext) => {
-          let viewer = fileViewerContext.get("fileViewer");
-          viewer !== void 0 && fileViewerContext.effect(() => {
-            let unregister, latestSaveAsAllowed = !1, latestSaveAsMaxBytes = REMOTE_FILE_SAVE_AS_MAX_BYTES, unsubscribe = statusFeed.subscribe((status) => {
-              let supported = shouldUseRemoteFileViewer(status);
-              latestSaveAsAllowed = shouldAllowRemoteFileSaveAs(status), latestSaveAsMaxBytes = remoteFileSaveAsMaxBytes(status), supported && unregister === void 0 ? unregister = viewer.registerContentProvider(createRemoteFileContentProvider(
-                (endpoint, payload) => control(endpoint, payload),
-                { saveAsAllowed: () => latestSaveAsAllowed, saveAsMaxBytes: () => latestSaveAsMaxBytes }
-              )) : !supported && unregister !== void 0 && (unregister(), unregister = void 0, latestSaveAsAllowed = !1, latestSaveAsMaxBytes = REMOTE_FILE_SAVE_AS_MAX_BYTES);
-            });
-            return () => {
-              unsubscribe(), unregister?.();
-            };
-          }, "ds-harness-remote: remote file viewer provider");
-        });
+        }, "ds-harness-remote: resume selected workspace");
         let RemoteMentionIcon = (props) => React.createElement(
           "svg",
           {

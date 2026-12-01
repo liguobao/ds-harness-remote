@@ -27,7 +27,6 @@ import {
 import { z } from 'zod'
 import type { AttentionPeerRoute } from './attention-tracker.js'
 import type { LoopbackHost } from './loopback-host.js'
-import type { RemoteFileViewerBridge } from './file-viewer-bridge.js'
 import type { HarnessRemoteBridge } from './harness-remote-bridge.js'
 import type { SafeLogger } from './logging.js'
 import type { AuthenticatedPeerChannel } from './types.js'
@@ -78,7 +77,6 @@ const apiMethods = new Set([
   'harness.remote.compaction.status',
   'harness.remote.compaction.cancel',
   'loopback.call',
-  'fileviewer.call',
   'codex.app.call',
   'codex.app.respond',
   'codex.app.stream.open',
@@ -114,7 +112,6 @@ const apiMethods = new Set([
 export const HOST_CAPABILITIES = [
   'harness.remote.v1',
   'harness.remote.transfer.v1',
-  'fileviewer.read.v1',
   'workspace.upload.v1',
   'codex.appserver.v1',
   'codex.appserver.transfer.v1',
@@ -135,7 +132,8 @@ export class RpcRouter {
   constructor(
     private readonly maxPending = 128,
     private readonly logger?: SafeLogger,
-    private readonly fileViewer?: RemoteFileViewerBridge,
+    /** Retain positional constructor compatibility for downstream callers. */
+    _reserved?: undefined,
     private readonly harnessRemote?: HarnessRemoteBridge,
     private readonly capabilities: () => readonly string[] | Promise<readonly string[]> = () => HOST_CAPABILITIES,
     private readonly codex?: CodexPeerBridge,
@@ -300,12 +298,6 @@ export class RpcRouter {
       case 'loopback.call': {
         if (this.loopback === undefined) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Loopback preview is unavailable on this Host.')
         return this.loopback.call(params)
-      }
-      case 'fileviewer.call': {
-        if (this.fileViewer === undefined) {
-          throw new RpcError('FILE_VIEWER_UNAVAILABLE', 'The Remote Host does not have DSH File Viewer available.')
-        }
-        return this.fileViewer.call(params)
       }
       case 'codex.app.call': return this.requireCodex().call(params)
       case 'codex.app.respond': return this.requireCodex().respond(params)

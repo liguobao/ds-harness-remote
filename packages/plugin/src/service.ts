@@ -24,7 +24,6 @@ import {
 } from './harness-version.js'
 import type { SafeLogger } from './logging.js'
 import { RpcRouter } from './rpc-router.js'
-import { RemoteFileViewerBridge, type FileViewerHostServiceLike } from './file-viewer-bridge.js'
 import {
   HostServerApi,
   ServerApiError,
@@ -117,7 +116,8 @@ export class HostPluginRuntime {
     private readonly identities: IdentityStore,
     private readonly logger: SafeLogger,
     private readonly localGateway?: LocalTypertGateway,
-    private readonly fileViewerHost?: () => FileViewerHostServiceLike | undefined,
+    /** Retain positional constructor compatibility for downstream callers. */
+    _reserved?: undefined,
     /** PTY-backed terminal provider from the Host `subprocess` service, when present. */
     private readonly terminalSpawner?: RemoteTerminalSpawner,
     private readonly pluginRoutes?: (peer?: unknown) => PluginRouteDispatcher | undefined,
@@ -222,10 +222,6 @@ export class HostPluginRuntime {
             this.attention.createHarnessBridgeObserver(),
           )
         : undefined
-      const fileViewer = new RemoteFileViewerBridge(
-        () => this.fileViewerHost?.(),
-        this.logger,
-      )
       const codex = this.codex.createPeer(
         context,
         (event, data) => send(createEvent(event, data)),
@@ -275,7 +271,7 @@ export class HostPluginRuntime {
       return new RpcRouter(
         undefined,
         this.logger,
-        fileViewer,
+        undefined,
         harnessRemote,
         () => this.transportCapabilities(peerGateway, context.memberRelayUpload?.()),
         codex,
@@ -701,7 +697,6 @@ export class HostPluginRuntime {
       )
     }
     if (this.localGateway?.supportsCarrier && this.terminalEnabled) capabilities.push('harness.terminal.v1')
-    if (this.fileViewerHost?.() !== undefined) capabilities.push('fileviewer.read.v1')
     if (this.pluginRoutes?.() !== undefined) capabilities.push('plugin.route.v1')
     if (this.codex.isAvailable()) capabilities.push('codex.appserver.v1', 'codex.appserver.transfer.v1', 'codex.project.manage.v1')
     // Protocol support is stable during background warmup; workspaceTypes reports readiness.

@@ -58,7 +58,6 @@ export function canReplayOversizedResponse(endpoint: string, payload?: unknown):
 
 const DIRECT_REMOTE_CALL_BYTES = 2 * 1024 * 1024
 const REMOTE_COMMAND_LIST_MIN_VERSION = [0, 3, 16] as const
-const REMOTE_FILE_VIEWER_MIN_VERSION = [0, 3, 17] as const
 // A cancelled call is never replayed; cleanup must not wait out the default deadline.
 const TRANSFER_CLOSE_TIMEOUT_MS = 5_000
 const DEFAULT_TRANSFER_TIMEOUT_MS = 60_000
@@ -73,7 +72,6 @@ export interface RemoteGatewayOptions extends RemoteRpcOptions {
 
 export interface RemoteHostFeatures {
   commandList: boolean
-  fileViewer: boolean
   apiProxy: boolean
   apiTransfer: boolean
   remoteGateway: boolean
@@ -137,7 +135,6 @@ export class RemoteGatewayError extends Error {
 export function remoteHostFeatures(clientVersion?: string): RemoteHostFeatures {
   return {
     commandList: isVersionAtLeast(clientVersion, REMOTE_COMMAND_LIST_MIN_VERSION),
-    fileViewer: isVersionAtLeast(clientVersion, REMOTE_FILE_VIEWER_MIN_VERSION),
     apiProxy: true,
     apiTransfer: true,
     remoteGateway: false,
@@ -195,7 +192,6 @@ export async function probeRemoteHostFeatures(
   else streamTransferClients.delete(client)
   return {
     commandList: remoteGateway || (apiProxy && fallback.commandList),
-    fileViewer: capabilities.has('fileviewer.read.v1'),
     apiProxy,
     apiTransfer: capabilities.has('harness.api.transfer.v1') || apiProxy,
     remoteGateway,

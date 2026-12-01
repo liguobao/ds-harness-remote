@@ -65217,7 +65217,6 @@ var rpcMethods = [
   "harness.remote.compaction.status",
   "harness.remote.compaction.cancel",
   "loopback.call",
-  "fileviewer.call",
   "codex.app.call",
   "codex.app.respond",
   "codex.app.stream.open",
@@ -84784,7 +84783,6 @@ function iceServersForAttempt(attempt, iceServers) {
 function remoteHostFeatures(clientVersion) {
   return {
     commandList: false,
-    fileViewer: false,
     terminal: false,
     remoteGateway: false,
     codex: false,
@@ -84834,7 +84832,6 @@ async function probeRemoteHostFeatures(client, clientVersion) {
     ...capabilities.has(MEMBER_RELAY_UPLOAD_CAPABILITY) ? { memberRelayUpload: true } : {},
     ...capabilities.has("workspace.upload.v1") && capabilities.has("workspace.upload.binary.v1") ? { binaryUpload: true } : {},
     commandList: remoteGateway,
-    fileViewer: capabilities.has("fileviewer.read.v1"),
     terminal,
     remoteGateway,
     ...sessionFormat === void 0 ? {} : { sessionFormat },
@@ -86896,10 +86893,6 @@ var ClientControl = class {
           ...value.backend === "codex" || isValidAcpBackendId(value.backend) ? { backend: value.backend } : {},
           ...typeof value.sessionId === "string" ? { sessionId: value.sessionId } : {}
         }));
-      }
-      if (endpoint === "fileviewer.stat" || endpoint === "fileviewer.readRange" || endpoint === "fileviewer.list") {
-        const method = endpoint === "fileviewer.stat" ? "stat" : endpoint === "fileviewer.readRange" ? "readRange" : "list";
-        return ok(await this.context.callRemoteFileViewer(method, payload, signal));
       }
       if (endpoint === "codex.call") {
         const value = record3(payload);
@@ -93498,7 +93491,6 @@ var ClientModeRuntime = class {
       openCursorWorkspace: (...args) => owner.openCursorWorkspace(...args),
       createCursorWorkspace: (...args) => owner.createCursorWorkspace(...args),
       consumeWorkspaceSelection: (...args) => owner.consumeWorkspaceSelection(...args),
-      callRemoteFileViewer: (...args) => owner.callRemoteFileViewer(...args),
       activeCodexRemote: (...args) => owner.codexStreamBridge.activeCodexRemote(...args),
       requireLocalCodex: (...args) => owner.codexStreamBridge.requireLocalCodex(...args),
       localCodexAvailable: (...args) => owner.codexStreamBridge.localCodexAvailable(...args),
@@ -94230,16 +94222,6 @@ var ClientModeRuntime = class {
     ]);
     const failure4 = results.find((result) => result.status === "rejected");
     if (failure4?.status === "rejected") throw failure4.reason;
-  }
-  async callRemoteFileViewer(endpoint, payload, signal) {
-    const remote = this.connected;
-    if (remote === void 0 || this.status().mode !== "remote") {
-      throw new ClientModeError("REMOTE_NOT_CONNECTED", "No Remote Host is selected.", true);
-    }
-    if (!remote.features.fileViewer) {
-      throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Remote Host does not support remote file viewing.");
-    }
-    return remote.client.rpc("fileviewer.call", { endpoint, payload }, signal);
   }
   async pluginRoute(route, body, signal) {
     const remote = this.connected;
@@ -115084,7 +115066,6 @@ var apiMethods = /* @__PURE__ */ new Set([
   "harness.remote.compaction.status",
   "harness.remote.compaction.cancel",
   "loopback.call",
-  "fileviewer.call",
   "codex.app.call",
   "codex.app.respond",
   "codex.app.stream.open",
@@ -115119,7 +115100,6 @@ var apiMethods = /* @__PURE__ */ new Set([
 var HOST_CAPABILITIES = [
   "harness.remote.v1",
   "harness.remote.transfer.v1",
-  "fileviewer.read.v1",
   "workspace.upload.v1",
   "codex.appserver.v1",
   "codex.appserver.transfer.v1",
@@ -115128,10 +115108,9 @@ var HOST_CAPABILITIES = [
   "agent.acp.transfer.v1"
 ];
 var RpcRouter = class {
-  constructor(maxPending = 128, logger2, fileViewer, harnessRemote, capabilities = () => HOST_CAPABILITIES, codex, acp, loopback, workspaceTypes, pluginRoute, workspaceUpload, compaction, lanUpload, transportUpgrade, sessionTransfer, dshWeb, lanWeb, sameLinkIpv6Endpoints, workspaceGit, attention) {
+  constructor(maxPending = 128, logger2, _reserved, harnessRemote, capabilities = () => HOST_CAPABILITIES, codex, acp, loopback, workspaceTypes, pluginRoute, workspaceUpload, compaction, lanUpload, transportUpgrade, sessionTransfer, dshWeb, lanWeb, sameLinkIpv6Endpoints, workspaceGit, attention) {
     this.maxPending = maxPending;
     this.logger = logger2;
-    this.fileViewer = fileViewer;
     this.harnessRemote = harnessRemote;
     this.capabilities = capabilities;
     this.codex = codex;
@@ -115298,12 +115277,6 @@ var RpcRouter = class {
         if (this.loopback === void 0) throw new RpcError("FEATURE_NOT_SUPPORTED", "Loopback preview is unavailable on this Host.");
         return this.loopback.call(params);
       }
-      case "fileviewer.call": {
-        if (this.fileViewer === void 0) {
-          throw new RpcError("FILE_VIEWER_UNAVAILABLE", "The Remote Host does not have DSH File Viewer available.");
-        }
-        return this.fileViewer.call(params);
-      }
       case "codex.app.call":
         return this.requireCodex().call(params);
       case "codex.app.respond":
@@ -115449,126 +115422,6 @@ function errorResponse2(requestId2, error62) {
     code,
     code === "INVALID_MESSAGE" ? "The RPC parameters are invalid." : "The Host could not complete the request."
   );
-}
-
-// packages/plugin/src/file-viewer-contract.ts
-var REMOTE_FILE_CHUNK_BYTES = 512 * 1024;
-var MAX_REMOTE_FILE_LOCATOR_CHARS = 4096;
-var MAX_REMOTE_DIRECTORY_ENTRIES = 1e3;
-
-// packages/plugin/src/file-viewer-bridge.ts
-var locatorSchema = external_exports.string().min(1).max(MAX_REMOTE_FILE_LOCATOR_CHARS);
-var callSchema2 = external_exports.discriminatedUnion("endpoint", [
-  external_exports.object({
-    endpoint: external_exports.literal("stat"),
-    payload: external_exports.object({ path: locatorSchema }).strict()
-  }).strict(),
-  external_exports.object({
-    endpoint: external_exports.literal("readRange"),
-    payload: external_exports.object({
-      path: locatorSchema,
-      offset: external_exports.number().int().nonnegative().safe(),
-      length: external_exports.number().int().positive().max(REMOTE_FILE_CHUNK_BYTES)
-    }).strict()
-  }).strict(),
-  external_exports.object({
-    endpoint: external_exports.literal("list"),
-    payload: external_exports.object({ path: locatorSchema }).strict()
-  }).strict()
-]);
-var statResultSchema = external_exports.object({
-  path: locatorSchema,
-  name: external_exports.string().min(1).max(1024),
-  ext: external_exports.string().max(128),
-  mime: external_exports.string().min(1).max(256),
-  size: external_exports.number().int().nonnegative().safe(),
-  mtimeMs: external_exports.number().nonnegative().optional(),
-  isDirectory: external_exports.boolean(),
-  exists: external_exports.boolean()
-}).strict();
-var rangeResultSchema = external_exports.object({
-  data: external_exports.string().max(Math.ceil(REMOTE_FILE_CHUNK_BYTES / 3) * 4 + 4),
-  offset: external_exports.number().int().nonnegative().safe(),
-  size: external_exports.number().int().nonnegative().safe(),
-  eof: external_exports.boolean()
-}).strict();
-var directoryEntrySchema = external_exports.object({
-  name: external_exports.string().min(1).max(1024),
-  path: locatorSchema,
-  isDirectory: external_exports.boolean(),
-  size: external_exports.number().int().nonnegative().safe().optional(),
-  mtimeMs: external_exports.number().nonnegative().optional()
-}).strict();
-var listResultSchema = external_exports.object({
-  path: locatorSchema,
-  entries: external_exports.array(directoryEntrySchema).max(MAX_REMOTE_DIRECTORY_ENTRIES)
-}).strict();
-var RemoteFileViewerBridge = class {
-  constructor(service, logger2) {
-    this.service = service;
-    this.logger = logger2;
-  }
-  async call(input4) {
-    const params = callSchema2.parse(input4);
-    const service = this.service();
-    if (service === void 0) {
-      throw new RpcError("FILE_VIEWER_UNAVAILABLE", "The Remote Host does not have DSH File Viewer available.");
-    }
-    const startedAt = performance.now();
-    const signal = AbortSignal.timeout(3e4);
-    let raw;
-    try {
-      raw = await service.handle(params.endpoint, params.payload, signal);
-    } catch {
-      this.logger?.warn("remote file viewer service failed", { endpoint: params.endpoint });
-      throw new RpcError("FILE_VIEWER_ERROR", "The Remote File Viewer could not complete the request.");
-    }
-    const result = parseHostResult(raw);
-    if (!result.ok) throw hostFailure(result);
-    try {
-      const value = params.endpoint === "stat" ? statResultSchema.parse(result.value) : params.endpoint === "readRange" ? rangeResultSchema.parse(result.value) : listResultSchema.parse(result.value);
-      this.logger?.debug("remote file viewer call ok", {
-        endpoint: params.endpoint,
-        durationMs: Math.round(performance.now() - startedAt)
-      });
-      return value;
-    } catch (error62) {
-      if (error62 instanceof external_exports.ZodError && params.endpoint === "list" && isOversizedListing(result.value)) {
-        throw new RpcError(
-          "RESPONSE_TOO_LARGE",
-          `The remote directory contains more than ${MAX_REMOTE_DIRECTORY_ENTRIES} entries.`,
-          { maxEntries: MAX_REMOTE_DIRECTORY_ENTRIES },
-          true
-        );
-      }
-      throw error62;
-    }
-  }
-};
-function parseHostResult(input4) {
-  if (typeof input4 !== "object" || input4 === null || !("ok" in input4) || typeof input4.ok !== "boolean") {
-    throw new RpcError("FILE_VIEWER_INVALID_RESPONSE", "The Remote Host File Viewer returned an invalid response.");
-  }
-  return input4;
-}
-function hostFailure(result) {
-  const message = result.error?.message ?? "";
-  if (/access denied/i.test(message)) {
-    return new RpcError("ACCESS_DENIED", "The Remote File Viewer denied access to this locator.");
-  }
-  if (/does not exist|not exist|not found/i.test(message)) {
-    return new RpcError("NOT_FOUND", "The requested remote file does not exist.");
-  }
-  if (result.error?.code === "cancelled") {
-    return new RpcError("CANCELLED", "The Remote File Viewer request was cancelled.", void 0, true);
-  }
-  if (result.error?.code === "bad-request") {
-    return new RpcError("INVALID_MESSAGE", "The Remote File Viewer request is invalid.");
-  }
-  return new RpcError("FILE_VIEWER_ERROR", "The Remote File Viewer could not complete the request.");
-}
-function isOversizedListing(value) {
-  return typeof value === "object" && value !== null && "entries" in value && Array.isArray(value.entries) && value.entries.length > MAX_REMOTE_DIRECTORY_ENTRIES;
 }
 
 // packages/plugin/src/node-websocket.ts
@@ -117460,7 +117313,7 @@ function compareVersions(left, right) {
 
 // packages/plugin/src/harness-remote-bridge.ts
 var endpointSchema = external_exports.string().min(1).max(128).regex(/^(?:\$events(?:\/result)?|[A-Za-z0-9_$.-]+\/[A-Za-z0-9_$.-]+)$/);
-var callSchema3 = external_exports.object({ endpoint: endpointSchema, payload: external_exports.unknown() }).strict();
+var callSchema2 = external_exports.object({ endpoint: endpointSchema, payload: external_exports.unknown() }).strict();
 var streamOpenSchema3 = external_exports.object({
   streamId: external_exports.string().min(1).max(128),
   endpoint: endpointSchema,
@@ -117709,7 +117562,7 @@ var HarnessRemoteBridge = class {
   warnedMissingRemoteEvents = false;
   terminalCarrier;
   async call(input4) {
-    let params = callSchema3.parse(input4);
+    let params = callSchema2.parse(input4);
     if ((params.endpoint === "remoteUploads/upload" || params.endpoint === "remoteImages/upload") && this.uploadAttachment !== void 0) {
       const payload = external_exports.object({ args: external_exports.unknown() }).strict().parse(params.payload);
       return { ok: true, value: await this.uploadAttachment(payload.args) };
@@ -117956,7 +117809,7 @@ var HarnessRemoteBridge = class {
   }
   async commitTransfer(input4) {
     const params = transferIdSchema3.parse(input4);
-    const request2 = this.transfers.takeIncomingRequest(params.transferId, (raw) => callSchema3.parse(raw));
+    const request2 = this.transfers.takeIncomingRequest(params.transferId, (raw) => callSchema2.parse(raw));
     const response = await this.call(request2);
     return this.transfers.encodeResponse(params.transferId, response);
   }
@@ -119359,12 +119212,11 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
 // packages/plugin/src/service.ts
 var CODEX_STARTUP_GRACE_MS = 1500;
 var HostPluginRuntime = class {
-  constructor(config2, identities, logger2, localGateway, fileViewerHost, terminalSpawner, pluginRoutes, schedule, transferServices, resolveDshWeb, codexStartupGraceMs = CODEX_STARTUP_GRACE_MS, attachmentHostPath) {
+  constructor(config2, identities, logger2, localGateway, _reserved, terminalSpawner, pluginRoutes, schedule, transferServices, resolveDshWeb, codexStartupGraceMs = CODEX_STARTUP_GRACE_MS, attachmentHostPath) {
     this.config = config2;
     this.identities = identities;
     this.logger = logger2;
     this.localGateway = localGateway;
-    this.fileViewerHost = fileViewerHost;
     this.terminalSpawner = terminalSpawner;
     this.pluginRoutes = pluginRoutes;
     this.schedule = schedule;
@@ -119459,10 +119311,6 @@ var HostPluginRuntime = class {
         attachmentHostPath,
         this.attention.createHarnessBridgeObserver()
       ) : void 0;
-      const fileViewer = new RemoteFileViewerBridge(
-        () => this.fileViewerHost?.(),
-        this.logger
-      );
       const codex = this.codex.createPeer(
         context,
         (event2, data2) => send(createEvent(event2, data2))
@@ -119507,7 +119355,7 @@ var HostPluginRuntime = class {
       return new RpcRouter(
         void 0,
         this.logger,
-        fileViewer,
+        void 0,
         harnessRemote,
         () => this.transportCapabilities(peerGateway, context.memberRelayUpload?.()),
         codex,
@@ -119919,7 +119767,6 @@ var HostPluginRuntime = class {
       );
     }
     if (this.localGateway?.supportsCarrier && this.terminalEnabled) capabilities.push("harness.terminal.v1");
-    if (this.fileViewerHost?.() !== void 0) capabilities.push("fileviewer.read.v1");
     if (this.pluginRoutes?.() !== void 0) capabilities.push("plugin.route.v1");
     if (this.codex.isAvailable()) capabilities.push("codex.appserver.v1", "codex.appserver.transfer.v1", "codex.project.manage.v1");
     if (this.acp.enabledBackends().length > 0) {
@@ -120758,79 +120605,6 @@ function createStandInOwnerPeer(ctx, interactions) {
   };
 }
 
-// packages/plugin/src/remote-file-content-provider.ts
-var REMOTE_FILE_SAVE_AS_MAX_BYTES = 100 * 1024 * 1024;
-var REMOTE_FILE_FAST_SAVE_AS_MAX_BYTES = 1024 * 1024 * 1024;
-function createRemoteFileContentProvider(call, options = {}) {
-  return {
-    id: "dsh-remote-files",
-    priority: 1e4,
-    supports: () => true,
-    saveAsAllowed: () => ({
-      allowed: currentSaveAsAllowed(options.saveAsAllowed),
-      maxBytes: currentSaveAsMaxBytes(options.saveAsMaxBytes)
-    }),
-    async stat(locator2, signal) {
-      const value = await call("fileviewer.stat", { path: locator2 }, signal);
-      if (!value.exists) return void 0;
-      return {
-        name: value.name,
-        size: value.isDirectory ? 0 : value.size,
-        mime: value.mime,
-        mtimeMs: value.mtimeMs,
-        isDirectory: value.isDirectory
-      };
-    },
-    async read(locator2, request2) {
-      if (!Number.isInteger(request2.offset) || request2.offset < 0) throw new Error("A non-negative integer offset is required.");
-      if (!Number.isInteger(request2.length) || request2.length <= 0) throw new Error("A positive integer length is required.");
-      const chunks = [];
-      let received = 0;
-      while (received < request2.length) {
-        request2.signal.throwIfAborted();
-        const length = Math.min(REMOTE_FILE_CHUNK_BYTES, request2.length - received);
-        const offset2 = request2.offset + received;
-        const range = await call("fileviewer.readRange", { path: locator2, offset: offset2, length }, request2.signal);
-        if (range.offset !== offset2) throw new Error("The Remote Host returned a mismatched file range.");
-        const bytes = decodeBase64(range.data);
-        if (bytes.byteLength > length) throw new Error("The Remote Host returned more file bytes than requested.");
-        chunks.push(bytes);
-        received += bytes.byteLength;
-        if (range.eof || bytes.byteLength === 0) break;
-      }
-      const merged = new Uint8Array(received);
-      let cursor3 = 0;
-      for (const chunk of chunks) {
-        merged.set(chunk, cursor3);
-        cursor3 += chunk.byteLength;
-      }
-      return merged;
-    },
-    async list(locator2, signal) {
-      const value = await call("fileviewer.list", { path: locator2 }, signal);
-      return value.entries.map((entry) => ({
-        locator: entry.path,
-        name: entry.name,
-        size: entry.isDirectory ? 0 : entry.size ?? 0,
-        mtimeMs: entry.mtimeMs,
-        isDirectory: entry.isDirectory
-      }));
-    }
-  };
-}
-function currentSaveAsAllowed(value) {
-  return typeof value === "function" ? value() : value === true;
-}
-function currentSaveAsMaxBytes(value) {
-  return typeof value === "function" ? value() : value ?? REMOTE_FILE_SAVE_AS_MAX_BYTES;
-}
-function decodeBase64(value) {
-  const binary = atob(value);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-  return bytes;
-}
-
 // packages/plugin/src/cli.ts
 import { stat as stat12 } from "node:fs/promises";
 import { hostname as hostname5 } from "node:os";
@@ -121397,7 +121171,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
         hostIdentities,
         logger2,
         localTypertGateway,
-        () => ctx.get("fileViewerHost"),
+        void 0,
         subprocess === void 0 ? void 0 : subprocessTerminalSpawner(subprocess),
         (peer) => createPluginRouteDispatcher(
           () => ctx.get("connection"),
@@ -121847,7 +121621,6 @@ export {
   IdentityInvalidError,
   IdentityStore,
   PluginControlRuntime,
-  RemoteFileViewerBridge,
   RemoteTypertGateway2 as RemoteTypertGateway,
   RpcError,
   RpcRouter,
@@ -121857,7 +121630,6 @@ export {
   TypertGatewaySwitch,
   apply,
   applyTuiHost,
-  createRemoteFileContentProvider,
   fingerprint2 as fingerprint,
   name,
   prepareDefaultIdentityDirectory,

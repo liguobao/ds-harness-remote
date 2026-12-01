@@ -747,7 +747,7 @@ Plugin Host 的 Harness 业务路由只接受 capability 对应的官方 Typert 
 `harness.remote.transfer.commit`、`harness.remote.transfer.read`、`harness.remote.transfer.close`、
 `harness.remote.stream.open`、`harness.remote.stream.close`。所有新旧 Host 都可接受只读的
 `harness.transport.describe` capability 探测；旧 Host 对此返回 `METHOD_NOT_FOUND`。
-文件预览使用 `fileviewer.read.v1` capability 下的 `fileviewer.call`。可选 Codex 领域仍属于同一个 Remote Plugin，
+可选 Codex 领域仍属于同一个 Remote Plugin，
 但在线上仍使用独立的 `codex.appserver.v1` / `codex.appserver.transfer.v1` capability、
 `codex.app.*` RPC 和 event namespace；只有认证 Client Plugin 内的临时展示 target 可以把它包装成
 原生 Harness Session carrier，Android Client 则只能在本机内存中投影到已有移动端状态。Host、Server
@@ -946,7 +946,6 @@ Host handshake 的 capability 例子：
   "harness.remote.transfer.v1",
   "harness.remote.stream.transfer.v1",
   "remote.compaction.async.v1",
-  "fileviewer.read.v1",
   "workspace.upload.v1",
   "codex.appserver.v1",
   "codex.appserver.transfer.v1",
@@ -1323,7 +1322,7 @@ Android 用户可显式下载工作区原文件到手机（Android 10+ 使用 Me
 realpath 后的规范根目录计算，避免符号链接父目录或大小写差异造成误拒；边界本身不变。当 Host 尚未迁移或已迁移包名时，桥接层仅在收到 `gateway/invocation-unavailable` 时在 `officeKit/*` 与 `officeToPdf/*` 之间做只读回退。拒绝结果可在
 `rpc.error.details.reason` 中携带稳定的安全分类（`scope-missing`、`authority-unavailable`、`root-invalid`、
 `outside-root`、`symlink`、`not-regular-file`、`not-found`、`too-large`、`io`），不得包含路径、文件名、
-文件正文或原始文件系统错误。旧 `fileviewer.read.v1` 仍使用 provider 授权。
+文件正文或原始文件系统错误。
 桌面端点击已提交用户消息中的上传附件时，侧栏以会话 ID、附件摘要 ID 和文件名定位原件。
 Host 仅接受同一加密连接上通过官方 `session/follow` 或 `session/page` 交付给该会话的结构化附件引用，
 再通过 Host 附件服务定位原件并复用只读文件预览。浏览器提交的本机路径和消息正文中的路径均不能授予附件访问权限。
@@ -1394,36 +1393,6 @@ HTTP 请求/响应和 WS 消息在端到端加密通道中传输，Relay 只处�
 硬编码远端 localhost 地址、外部重定向、HTTPS upstream、远程 Web preview gateway、Android
 预览 UI 不在本版范围。浏览器必须支持 `.localhost` 的 loopback 解析；预览域名是临时访问凭据，
 退出 Remote 或断线关闭监听器。普通公网网页仍由原生侧栏浏览器直接访问。
-
-### File Viewer read bridge
-
-`fileviewer.read.v1` 仅用于把已安装 `dsh-file-viewer` 的现有只读能力带到 Remote UI，
-不构成通用文件系统 RPC。业务方法只有 `fileviewer.call`：
-
-```json
-{
-  "endpoint": "readRange",
-  "payload": {
-    "path": "/workspace/report.csv",
-    "offset": 0,
-    "length": 524288
-  }
-}
-```
-
-`endpoint` 只允许：
-
-- `stat`：payload `{ "path": locator }`；
-- `readRange`：payload `{ "path": locator, "offset": nonNegativeInteger, "length": 1..524288 }`；
-- `list`：payload `{ "path": locator }`，返回最多 1000 项。
-
-Host 必须调用 `fileViewerHost` 服务，让被选中的 File Viewer provider 执行根目录或 locator
-授权；Remote 不得直接调用 Node filesystem 绕过该边界。Host 必须再次验证返回 schema 和
-大小。Client 可把多个不超过 512 KiB 的 range 拼成 File Viewer 所需的较大读取。
-
-禁止 `readHead`（Client 以 offset 0 的 `readRange` 实现）、`openExternal`、写入、上传、删除、
-重命名、执行和任意 endpoint。Host 未安装 File Viewer、请求超限、provider 拒绝或返回异常时
-必须 fail closed。错误不得回显 Host 内部路径或原始 filesystem 异常。
 
 ### Agent ACP domain
 
@@ -2023,7 +1992,7 @@ pong 回显 nonce。Heartbeat 不能携带业务数据。
 错误 message 面向用户但不包含内部路径、stack、secret 或原始异常。`retryable` 只表示同一操作稍后重试可能成功，不代表 Client 应自动重放非幂等请求。`error.payload.connectionId` 为可选字段；存在时错误作用域仅限该逻辑连接。
 
 错误码字段可以使用非空扩展字符串。子系统扩展应使用稳定前缀。
-当前前缀包括 `CODEX_*`、`FILE_VIEWER_*` 和 `UPLOAD_*`。扩展码不属于上面的 v1 标准错误码集合。
+当前前缀包括 `CODEX_*` 和 `UPLOAD_*`。扩展码不属于上面的 v1 标准错误码集合。
 上传错误及重试语义见 [Workspace upload](#workspace-upload)。
 
 ## 24. 默认限制

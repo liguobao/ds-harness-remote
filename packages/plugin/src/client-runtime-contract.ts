@@ -22,7 +22,6 @@ export interface RemoteHostFeatures {
   memberRelayUpload?: boolean
   binaryUpload?: boolean
   commandList: boolean
-  fileViewer: boolean
   terminal: boolean
   remoteGateway: boolean
   sessionFormat?: 3
