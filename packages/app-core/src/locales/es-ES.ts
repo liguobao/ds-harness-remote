@@ -1030,6 +1030,7 @@ const esES = {
     formFrequency: 'Frecuencia',
     formTargetSession: 'Sesión de destino',
     formTime: 'Hora de activación',
+    formTimeInvalid: 'Introduce una hora válida en formato de 24 horas (por ejemplo, 09:30)',
     formInterval: 'Intervalo',
     formWeekdays: 'Días de la semana',
     timingDaily: 'Diario',

@@ -1028,6 +1028,7 @@ const zhTW = {
     formFrequency: '提醒週期',
     formTargetSession: '目標會話',
     formTime: '觸發時間',
+    formTimeInvalid: '請輸入有效的 24 小時制時間（格式如 09:30）',
     formInterval: '間隔時間',
     formWeekdays: '重複星期',
     timingDaily: '每日定時',

@@ -53,7 +53,7 @@ import {
 } from './automation-schedule-logic'
 import { strings } from '../locales/i18n'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
-import { androidRipple, continuousRadius } from '../ui/platform-style'
+import { continuousRadius } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 
@@ -603,7 +603,7 @@ export function AutomationTasksModal({
 
     if (formTriggerMode === 'scheduled' && ['daily', 'workdays', 'weekly', 'monthly'].includes(formPreset)) {
       if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test(formTime.trim())) {
-        Alert.alert(strings.automation.title, '请输入有效的 24 小时制时间（格式如 09:30）')
+        Alert.alert(strings.automation.title, strings.automation.formTimeInvalid)
         return
       }
     }
@@ -1161,7 +1161,6 @@ export function AutomationTasksModal({
             <View style={styles.formFooter}>
               <Pressable
                 accessibilityRole="button"
-                android_ripple={androidRipple(colors)}
                 onPress={() => {
                   formTokenRef.current++
                   setSubmitting(false)
@@ -1173,7 +1172,6 @@ export function AutomationTasksModal({
               </Pressable>
               <Pressable
                 accessibilityRole="button"
-                android_ripple={androidRipple(colors)}
                 onPress={handleSaveForm}
                 disabled={submitting}
                 style={({ pressed }) => [styles.footerSaveBtn, pressed && styles.pressedBg]}

@@ -96250,6 +96250,7 @@ var HostAttentionTracker = class {
   // ── Backend push hooks (Codex / ACP / Harness) ────────────────────────────
   onSessionRunning(info) {
     if (this.closed) return;
+    if (this.isSuppressedHarnessSession(info.backend, info.sessionId)) return;
     const key = sessionItemId(info.backend, info.sessionId, info.acpAdapter);
     this.rememberMeta(key, info);
     if (!this.turnStartedAt.has(key)) this.turnStartedAt.set(key, this.now());
@@ -96259,6 +96260,11 @@ var HostAttentionTracker = class {
   }
   onSessionCompleted(info) {
     if (this.closed) return;
+    if (this.isSuppressedHarnessSession(info.backend, info.sessionId)) {
+      this.harnessTurnFailed.delete(info.sessionId);
+      this.turnStartedAt.delete(sessionItemId("harness", info.sessionId));
+      return;
+    }
     const key = sessionItemId(info.backend, info.sessionId, info.acpAdapter);
     this.rememberMeta(key, info);
     const startedAt = this.turnStartedAt.get(key);
@@ -96283,6 +96289,7 @@ var HostAttentionTracker = class {
     if (existing !== void 0 && existing.status === "running") {
       this.removeItem(key);
     }
+    if (this.isSuppressedHarnessSession(backend, sessionId)) return;
   }
   onSessionRemoved(backend, sessionId, acpAdapter) {
     if (this.closed) return;
@@ -96612,6 +96619,45 @@ var HostAttentionTracker = class {
         }
       }
     }
+    this.pruneSuppressedHarnessItems();
+  }
+  /** True when the given session belongs to a DS-Bot bot/room/task. */
+  isBotOwnedSession(sessionId) {
+    if (sessionId.length === 0) return false;
+    if (this.taskOwnerBySessionId.has(sessionId)) return true;
+    for (const entry of this.botNamesById.values()) {
+      if (entry.sessionId === sessionId) return true;
+    }
+    for (const entry of this.roomNamesById.values()) {
+      if (entry.sessionId === sessionId) return true;
+    }
+    return false;
+  }
+  /** Harness events for bot-owned sessions never produce harness items. */
+  isSuppressedHarnessSession(backend, sessionId) {
+    return backend === "harness" && this.isBotOwnedSession(sessionId);
+  }
+  /**
+   * Removes harness items for bot-owned sessions after the bot ownership map is
+   * (re)built, covering the cold-start window where a harness event arrived
+   * before the bot state was known. Running items are always dropped because the
+   * ds-bot channel is the authoritative reporter; unread completion items are
+   * only dropped when a ds-bot item for the same session already exists, so a
+   * unique completion notice is never silently swallowed.
+   */
+  pruneSuppressedHarnessItems() {
+    const dsBotSessionIds = /* @__PURE__ */ new Set();
+    for (const item of this.items.values()) {
+      if (item.backend === "ds-bot") dsBotSessionIds.add(item.sessionId);
+    }
+    for (const item of [...this.items.values()]) {
+      if (item.backend !== "harness") continue;
+      if (!this.isBotOwnedSession(item.sessionId)) continue;
+      const unread = item.status === "completed_unread" || item.status === "failed_unread";
+      if (item.status === "running" || unread && dsBotSessionIds.has(item.sessionId)) {
+        this.removeItem(item.id);
+      }
+    }
   }
   observeBotNotices(value) {
     const entries = Array.isArray(value) ? value : isRecord11(value) && Array.isArray(value.notices) ? value.notices : isRecord11(value) && Array.isArray(value.items) ? value.items : [];
@@ -96673,6 +96719,7 @@ var HostAttentionTracker = class {
         });
       }
     }
+    this.pruneSuppressedHarnessItems();
   }
   // ── Lifecycle cleanup ─────────────────────────────────────────────────────
   async close() {

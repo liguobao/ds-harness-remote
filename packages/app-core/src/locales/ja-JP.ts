@@ -1030,6 +1030,7 @@ const jaJP = {
     formFrequency: '実行周期',
     formTargetSession: '対象セッション',
     formTime: '実行時刻',
+    formTimeInvalid: '有効な 24 時間表記の時刻を入力してください（例: 09:30）',
     formInterval: '同期間隔',
     formWeekdays: '繰り返し曜日',
     timingDaily: '毎日定時',

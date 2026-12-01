@@ -1041,6 +1041,7 @@ const ukUA = {
     formFrequency: 'Частота',
     formTargetSession: 'Цільова сесія',
     formTime: 'Час запуску',
+    formTimeInvalid: 'Введіть дійсний час у 24-годинному форматі (наприклад, 09:30)',
     formInterval: 'Інтервал',
     formWeekdays: 'Дні тижня',
     timingDaily: 'Щодня',
