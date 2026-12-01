@@ -190,8 +190,8 @@ Remote は `LAN -> P2P -> TURN -> Relay` の順で通信経路を選びます。
 
 WebRTC が利用できない場合や接続できない場合は、暗号化された WebSocket Relay にフォールバックします。
 
-Linux musl では Host は werift を使います。
-Host の環境変数 `DSH_REMOTE_WEBRTC_BACKEND=werift` を設定すると、すべての環境で werift を使います。
+musl 以外のプラットフォームでは、DSH のプラグインホットアップデート時にホストプロセス内でネイティブアドオンが再読み込みされるのを防ぐため、Host はデフォルトで独立した Node サブプロセス上でネイティブ WebRTC を実行します（利用できない場合は werift にフォールバック）。Linux musl では werift を使います。
+Host の環境変数に `DSH_REMOTE_WEBRTC_BACKEND=werift` を設定するとすべての環境で werift を使い、Electron 以外の Host で `DSH_REMOTE_WEBRTC_BACKEND=native-inprocess` を設定するとプロセス内でのネイティブ読み込みを明示的に有効化できます（ホットアップデート環境では非推奨）。
 
 すべての経路で同じ Noise 暗号文を転送し、Host／Client の識別・認可の境界を維持します。
 
