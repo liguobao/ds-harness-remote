@@ -7,8 +7,9 @@ import * as Clipboard from 'expo-clipboard'
 import { File, Paths } from 'expo-file-system'
 import { getContentUriAsync } from 'expo-file-system/legacy'
 import * as IntentLauncher from 'expo-intent-launcher'
-import { ActivityIndicator, Animated, AppState, Easing, Image, KeyboardAvoidingView, Linking, Modal, PixelRatio, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Animated, AppState, Easing, Image, Linking, PixelRatio, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { Alert } from '../ui/alert'
+import { FormDialog } from '../ui/form-dialog'
 import { Toggle } from '../ui/toggle'
 import { AlertTriangle, ArrowUp, BatteryCharging, Bell, BellRing, Bot, Cable, Check, ChevronDown, ChevronUp, Clock, Copy, Download, ExternalLink, Fingerprint, FolderPen, Globe, Hash, History, Info, KeyRound, Languages, Laptop, Layers, ListCollapse, LogOut, Mail, MoreVertical, Network, Palette, PanelTop, Puzzle, QrCode as QrCodeIcon, RotateCcw, Route, Server, Settings, ShieldAlert, ShieldCheck, SlidersHorizontal, Smartphone, Terminal, UserRound, X, Zap, type LucideIcon } from 'lucide-react-native'
 import appPackage from '../../package.json'
@@ -133,7 +134,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
-  const { width, height, sheetMaxHeight } = useResponsiveLayout()
+  const { width, height } = useResponsiveLayout()
   // Give tablets a larger code while keeping the same login tabs on all screens.
   const largeScreen = Math.min(width, height) >= 600
   const { colors } = useTheme()
@@ -672,33 +673,19 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
           </View>
         </Screen>
       </BlurHeaderFrame>
-      <Modal visible={serverExpanded} transparent animationType="fade" onRequestClose={closeServerEditor} statusBarTranslucent>
-        <KeyboardAvoidingView behavior="padding" style={styles.serverBackdrop}>
-          <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel={zhCN.common.close} onPress={closeServerEditor} />
-          <View style={[styles.serverDialog, { maxHeight: sheetMaxHeight }]} accessibilityViewIsModal>
-            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.serverDialogContent}>
-              <Text style={styles.serverDialogTitle} accessibilityRole="header">{zhCN.setup.switchServer}</Text>
-                <Field label={zhCN.setup.server} value={serverDraft} onChangeText={value => {
-                  qrRun.current += 1
-                  setQrLogin(undefined)
-                  setQrPhase('idle')
-                  setShowQr(false)
-                  setServerDraft(value)
-                  setServerError(undefined)
-                }} editable={!busy && !oauthFlowBusy} autoCapitalize="none" autoCorrect={false} keyboardType="url" hint={zhCN.setup.switchServerHint} placeholder="https://remote.example.com" />
-                {serverError !== undefined && <Text accessibilityRole="alert" style={styles.preferenceError}>{serverError}</Text>}
-                <View style={styles.serverActions}>
-                  <View style={styles.flex}>
-                    <Button label={zhCN.setup.saveServer} onPress={() => void saveServer()} loading={busy} disabled={oauthFlowBusy || !serverDirty || serverDraft.trim() === ''} />
-                  </View>
-                  <View style={styles.flex}>
-                    <Button label={zhCN.common.cancel} variant="secondary" disabled={busy} onPress={closeServerEditor} />
-                  </View>
-                </View>
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+      <FormDialog visible={serverExpanded} title={zhCN.setup.switchServer} onClose={closeServerEditor} busy={busy || oauthFlowBusy}>
+        <Field label={zhCN.setup.server} value={serverDraft} onChangeText={value => {
+          qrRun.current += 1
+          setQrLogin(undefined)
+          setQrPhase('idle')
+          setShowQr(false)
+          setServerDraft(value)
+          setServerError(undefined)
+        }} editable={!busy && !oauthFlowBusy} autoCapitalize="none" autoCorrect={false} keyboardType="url" hint={zhCN.setup.switchServerHint} placeholder="https://remote.example.com" />
+        {serverError !== undefined && <Text accessibilityRole="alert" style={styles.preferenceError}>{serverError}</Text>}
+        <Button label={zhCN.setup.saveServer} onPress={() => void saveServer()} loading={busy} disabled={oauthFlowBusy || !serverDirty || serverDraft.trim() === ''} />
+        <Button label={zhCN.common.cancel} variant="secondary" disabled={busy || oauthFlowBusy} onPress={closeServerEditor} />
+      </FormDialog>
     </View>
   )
 }
@@ -2006,11 +1993,6 @@ function createStyles(colors: ThemeColors) {
   methodTabActive: { backgroundColor: colors.surface },
   methodTabText: { ...type.smallStrong, color: colors.muted },
   methodTabTextActive: { color: colors.primary },
-  serverActions: { flexDirection: 'row', gap: spacing.sm },
-  serverBackdrop: { flex: 1, justifyContent: 'center', padding: spacing.lg, backgroundColor: colors.modalBackdrop },
-  serverDialog: { width: '100%', maxWidth: 560, alignSelf: 'center', backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.lg },
-  serverDialogContent: { gap: spacing.md },
-  serverDialogTitle: { ...type.heading, color: colors.ink },
   serverLabel: { ...type.smallStrong, color: colors.muted },
   formLarge: { width: '100%', maxWidth: 560, alignSelf: 'center' },
   qrPanel: { alignItems: 'center', gap: spacing.md },

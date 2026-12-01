@@ -9,6 +9,7 @@ import { QuoteMarkIcon } from '../../ui/quote-preview'
 import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { ExpandCornerIcon } from '../../ui/composer-expand-icons'
+import { controlSize } from '../../ui/theme'
 import { triggerLightHaptic } from '../../ui/haptics'
 import { nextStackedOverflowLength, shouldShowExpandCorner, shouldUseStackedComposer } from './composer-gate'
 import { createStyles } from './styles'
@@ -120,9 +121,10 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
   const showStopAndSend = (replyActive || commandRunning) && hasComposerContent
   const showPromptsButton = onOpenPrompts !== undefined && !showStopAndSend
   const hasHeaderSlot = headerSlot !== undefined && headerSlot !== null && headerSlot !== false
-  const rightInlineReserve = 40
-    + (showPromptsButton ? 40 : 0)
-    + (showStopAndSend ? 40 : 0)
+  const actionSlotWidth = controlSize.touch + 4
+  const rightInlineReserve = actionSlotWidth
+    + (showPromptsButton ? actionSlotWidth : 0)
+    + (showStopAndSend ? actionSlotWidth : 0)
   return <>
     <View style={{ position: 'relative', zIndex: 20 }}>
       {mentionType !== null && (
@@ -158,7 +160,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
         <View style={styles.composerBody}>
           <View
             style={[
-              isStacked ? styles.composerInputSlotStacked : [styles.composerInputSlotInline, { marginLeft: 40, marginRight: rightInlineReserve }],
+              isStacked ? styles.composerInputSlotStacked : [styles.composerInputSlotInline, { marginLeft: actionSlotWidth, marginRight: rightInlineReserve }],
               showExpand && styles.composerInputSlotExpandPad,
             ]}
           >
@@ -208,7 +210,6 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
                 triggerLightHaptic()
                 onOpenActions()
               }}
-              hitSlop={6}
               style={({ pressed }) => [styles.plusButton, pressed && styles.plusPressed, composerDisabled && styles.plusDisabled]}
             >
               <Plus size={20} color={!composerDisabled ? colors.ink : colors.disabled} />
@@ -224,7 +225,6 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
                     triggerLightHaptic()
                     onOpenPrompts()
                   }}
-                  hitSlop={6}
                   style={({ pressed }) => [styles.composerShortcutButton, pressed && styles.plusPressed, composerDisabled && styles.plusDisabled]}
                 >
                   <Zap size={19} color={!composerDisabled ? colors.ink : colors.disabled} />
@@ -240,7 +240,6 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
                     triggerLightHaptic()
                     onStop()
                   }}
-                  hitSlop={6}
                   style={({ pressed }) => [styles.stopButton, pressed && !stopping && styles.stopPressed, stopping && styles.sendDisabled]}
                 >
                   {stopping
@@ -262,7 +261,6 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
                         triggerLightHaptic()
                         onStop()
                       }}
-                      hitSlop={6}
                       style={({ pressed }) => [styles.stopButtonSmall, pressed && !stopping && styles.stopPressed, stopping && styles.sendDisabled]}
                     >
                       {stopping
@@ -276,7 +274,6 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
                     accessibilityState={{ disabled: sendDisabled, busy: sending }}
                     disabled={sendDisabled}
                     onPress={onSubmit}
-                    hitSlop={6}
                     style={({ pressed }) => [styles.sendButton, pressed && styles.sendPressed, !sending && sendDisabled && styles.sendDisabled]}
                   >
                     {sending
@@ -291,7 +288,6 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
               accessibilityRole="button"
               accessibilityLabel={strings.chat.expandComposer}
               onPress={onOpenExpand}
-              hitSlop={6}
               style={({ pressed }) => [styles.composerExpandCorner, pressed && styles.plusPressed]}
             >
               <ExpandCornerIcon size={15} color={colors.muted} />

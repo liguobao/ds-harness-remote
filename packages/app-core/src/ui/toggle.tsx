@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Animated, Easing, Platform, Pressable, StyleSheet, Switch, View } from 'react-native'
 import { triggerLightHaptic } from './haptics'
 import { useTheme, type ThemeColors } from './theme-context'
+import { controlSize } from './theme'
 import { useReduceMotion } from './use-reduce-motion'
 import { useThemedStyles } from './use-themed-styles'
 
@@ -78,17 +79,16 @@ function AndroidToggle({ value, onValueChange, disabled = false, accessibilityLa
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ checked: value, disabled }}
       disabled={disabled}
-      hitSlop={8}
       onPress={(e) => {
         e?.stopPropagation?.()
         triggerLightHaptic()
         onValueChange?.(!value)
       }}
-      style={disabled ? styles.disabled : undefined}
+      style={[styles.touchTarget, disabled && styles.disabled]}
     >
       <View style={styles.track}>
         <Animated.View style={[StyleSheet.absoluteFill, styles.trackActive, { opacity: progress }]} />
-        <Animated.View style={[styles.thumb, { transform: [{ translateX }] }]} />
+        <Animated.View style={[styles.thumb, value && styles.thumbActive, { transform: [{ translateX }] }]} />
       </View>
     </Pressable>
   )
@@ -96,6 +96,8 @@ function AndroidToggle({ value, onValueChange, disabled = false, accessibilityLa
 
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
+    touchTarget: { minWidth: controlSize.touch, minHeight: controlSize.touch, justifyContent: 'center' },
+    thumbActive: { backgroundColor: colors.onPrimary ?? colors.onInverse },
     track: {
       width: TRACK_WIDTH,
       height: TRACK_HEIGHT,

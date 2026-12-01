@@ -965,7 +965,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
       }
     }
     if (item.kind === 'tool') return null
-    return <ChatItemView item={item} compact={false} showActions={showActions} artifacts={artifacts} onSendPrompt={onSendPrompt} busyAction={storeBusy} onApproval={onApproval} onQuestion={onQuestion} userBubble={room !== undefined} />
+    return <ChatItemView item={item} compact={false} showActions={showActions} artifacts={artifacts} onSendPrompt={onSendPrompt} busyAction={storeBusy} onApproval={onApproval} onQuestion={onQuestion} />
   }
   const composerLabel = bot ? s.bots.askBot(bot.name) : room ? s.bots.askBot(room.name) : s.bots.message
   const hasComposerContent = draft.trim().length > 0 || stagedReferences.length > 0 || stagedImages.length > 0 || stagedFiles.length > 0

@@ -21,6 +21,7 @@ import {
   resolveThemeColors,
   spacing,
   type,
+  userBubbleTokens,
   type ChatAppearance,
   type ChatBubbleStyle,
   type ChatCodeTheme,
@@ -135,14 +136,6 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
 
   const metrics = resolveChatMetrics(appearance)
   const isSolid = appearance.bubbleStyle === 'solid'
-  const bubbleContainerStyle =
-    appearance.bubbleStyle === 'tinted'
-      ? styles.previewBubbleTinted
-      : appearance.bubbleStyle === 'solid'
-        ? styles.previewBubbleSolid
-        : appearance.bubbleStyle === 'minimal'
-          ? styles.previewBubbleMinimal
-          : styles.previewBubbleSoft
   const userPalettes = getUserBubblePalettes(colors)
   const bubblePalette = isSolid ? userPalettes.solid : userPalettes.soft
 
@@ -242,15 +235,7 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
                 <View pointerEvents="none">
                   <View style={[styles.previewUserWrap, { marginBottom: Math.max(8, metrics.turnBottomGap - 2) }]}>
                     <View
-                      style={[
-                        styles.previewUserBubble,
-                        {
-                          paddingHorizontal: metrics.bubblePaddingH,
-                          paddingVertical: metrics.bubblePaddingV,
-                          borderRadius: metrics.bubbleRadius,
-                        },
-                        bubbleContainerStyle,
-                      ]}
+                      style={userBubbleTokens(colors, appearance)}
                     >
                       <View style={{ marginBottom: -metrics.paragraphGap }}>
                         <NativeMarkdown text={zhCN.settings.chatAppearancePreviewUser} colors={bubblePalette} />
@@ -502,25 +487,6 @@ function createStyles(colors: ThemeColors) {
     previewUserWrap: {
       alignSelf: 'flex-end',
       maxWidth: '88%',
-    },
-    previewUserBubble: {
-      borderTopRightRadius: 6,
-    },
-    previewBubbleSoft: {
-      backgroundColor: colors.userBubble ?? colors.surfaceStrong,
-    },
-    previewBubbleTinted: {
-      backgroundColor: colors.primarySoft,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
-    },
-    previewBubbleSolid: {
-      backgroundColor: colors.primary,
-    },
-    previewBubbleMinimal: {
-      backgroundColor: 'transparent',
-      borderWidth: 1,
-      borderColor: colors.border,
     },
     previewAssistantWrap: {
       alignSelf: 'stretch',

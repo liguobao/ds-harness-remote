@@ -7,7 +7,6 @@ import {
   Animated,
   Easing,
   Keyboard,
-  KeyboardAvoidingView,
   PanResponder,
   Platform,
   TextInput,
@@ -20,6 +19,7 @@ import {
   Text,
   View,
 } from 'react-native'
+import { FormDialog } from '../ui/form-dialog'
 import { Alert } from '../ui/alert'
 import * as Haptics from 'expo-haptics'
 import * as Clipboard from 'expo-clipboard'
@@ -54,7 +54,7 @@ import { isKnownBotSessionId, useBotTeamStore } from '../state/bot-store'
 import type { AgentBackend, RemoteSession, WorkspaceView } from '../types'
 import { strings } from '../locales/i18n'
 import { FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from '../ui/fish-logo'
-import { ErrorBanner, GroupCard, GroupRow, IconButton, SectionTitle } from '../ui/components'
+import { Button, ErrorBanner, GroupCard, GroupRow, IconButton, SectionTitle } from '../ui/components'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { androidRipple, continuousRadius, elevationStyle, tabularNumsStyle } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
@@ -2243,96 +2243,53 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         }}
       />
 
-      {/* 重命名模态弹窗 */}
-      {renameTarget && (
-        <Modal
-          transparent
-          animationType="fade"
-          visible={true}
-          onRequestClose={() => {
-            if (!renaming) {
-              setRenameTarget(null)
-              setRenameError(null)
+      <FormDialog visible={renameTarget !== null} title={strings.sessions.renameSessionTitle} busy={renaming} onClose={() => {
+        setRenameTarget(null)
+        setRenameError(null)
+      }}>
+        <TextInput
+          value={renameDraft}
+          onChangeText={(text) => {
+            setRenameDraft(text)
+            if (renameError) setRenameError(null)
+          }}
+          placeholder={strings.sessions.renamePlaceholder}
+          placeholderTextColor={colors.muted}
+          style={styles.renameInput}
+          autoFocus
+          selectTextOnFocus
+          editable={!renaming}
+          accessibilityLabel={strings.sessions.renameSessionTitle}
+        />
+        {renameError ? (
+          <Text accessibilityRole="alert" style={styles.renameErrorText}>
+            {renameError}
+          </Text>
+        ) : null}
+        <Button label={strings.sessions.renameSession} loading={renaming} disabled={!renameDraft.trim()}
+          onPress={async () => {
+            if (renaming || !renameDraft.trim() || !renameTarget) return
+            const target = renameTarget
+            setRenaming(true)
+            setRenameError(null)
+            try {
+              const ok = await renameSession(target.sessionId, renameDraft.trim(), target.backend)
+              if (ok) {
+                setRenameTarget(null)
+                setRenameError(null)
+              } else {
+                setRenameError(strings.sessions.renameFailed)
+              }
+            } finally {
+              setRenaming(false)
             }
           }}
-          statusBarTranslucent
-        >
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            style={styles.renameBackdrop}
-          >
-            <View style={styles.renameCard}>
-              <Text style={styles.renameModalTitle}>{strings.sessions.renameSessionTitle}</Text>
-              <TextInput
-                value={renameDraft}
-                onChangeText={(text) => {
-                  setRenameDraft(text)
-                  if (renameError) setRenameError(null)
-                }}
-                placeholder={strings.sessions.renamePlaceholder}
-                placeholderTextColor={colors.muted}
-                style={styles.renameInput}
-                autoFocus
-                selectTextOnFocus
-                editable={!renaming}
-                accessibilityLabel={strings.sessions.renameSessionTitle}
-              />
-              {renameError ? (
-                <Text accessibilityRole="alert" style={styles.renameErrorText}>
-                  {renameError}
-                </Text>
-              ) : null}
-              <View style={styles.renameButtonRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={strings.common.cancel}
-                  disabled={renaming}
-                  onPress={() => {
-                    setRenameTarget(null)
-                    setRenameError(null)
-                  }}
-                  style={({ pressed }) => [styles.renameCancelBtn, pressed && styles.pressedBg]}
-                >
-                  <Text style={styles.renameCancelText}>{strings.common.cancel}</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={strings.sessions.renameSession}
-                  disabled={renaming || !renameDraft.trim()}
-                  onPress={async () => {
-                    if (renaming || !renameDraft.trim() || !renameTarget) return
-                    const target = renameTarget
-                    setRenaming(true)
-                    setRenameError(null)
-                    try {
-                      const ok = await renameSession(target.sessionId, renameDraft.trim(), target.backend)
-                      if (ok) {
-                        setRenameTarget(null)
-                        setRenameError(null)
-                      } else {
-                        setRenameError(strings.sessions.renameFailed)
-                      }
-                    } finally {
-                      setRenaming(false)
-                    }
-                  }}
-                  style={({ pressed }) => [
-                    styles.renameConfirmBtn,
-                    (!renameDraft.trim() || renaming) && styles.btnDisabled,
-                    pressed && styles.pressedBg,
-                  ]}
-                >
-                  {renaming ? (
-                    <ActivityIndicator size="small" color={colors.surface} />
-                  ) : (
-                    <Text style={styles.renameConfirmText}>{strings.sessions.renameSession}</Text>
-                  )}
-                </Pressable>
-              </View>
-            </View>
-          </KeyboardAvoidingView>
-        </Modal>
-      )}
+        />
+        <Button label={strings.common.cancel} variant="secondary" disabled={renaming} onPress={() => {
+          setRenameTarget(null)
+          setRenameError(null)
+        }} />
+      </FormDialog>
 
       {/* 轻量 Toast 提示 */}
       {toastMessage && (
@@ -3344,28 +3301,6 @@ const createStyles = (colors: ThemeColors) =>
       justifyContent: 'center',
     },
 
-    renameBackdrop: {
-      flex: 1,
-      backgroundColor: colors.modalBackdrop,
-      justifyContent: 'center',
-      alignItems: 'center',
-      padding: spacing.md,
-    },
-    renameCard: {
-      width: '85%',
-      maxWidth: 340,
-      backgroundColor: colors.surface,
-      borderRadius: radius.xl,
-      padding: spacing.lg,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
-      ...floatingShadow(colors, 'high'),
-    },
-    renameModalTitle: {
-      ...type.heading,
-      color: colors.ink,
-      fontWeight: '600',
-    },
     renameInput: {
       borderRadius: radius.lg,
       paddingHorizontal: spacing.md,
@@ -3378,36 +3313,10 @@ const createStyles = (colors: ThemeColors) =>
       borderColor: colors.border,
     },
     renameErrorText: {
-      ...type.caption,
-      color: colors.ink,
+      ...type.small,
+      color: colors.danger,
       fontWeight: '600',
       marginBottom: spacing.sm,
-    },
-    renameButtonRow: {
-      flexDirection: 'row',
-      justifyContent: 'flex-end',
-      gap: spacing.sm,
-    },
-    renameCancelBtn: {
-      paddingVertical: 10,
-      paddingHorizontal: spacing.lg,
-      borderRadius: radius.pill,
-      backgroundColor: colors.surfaceStrong,
-    },
-    renameCancelText: {
-      ...type.small,
-      color: colors.ink,
-    },
-    renameConfirmBtn: {
-      paddingVertical: 10,
-      paddingHorizontal: spacing.lg,
-      borderRadius: radius.pill,
-      backgroundColor: colors.primary,
-    },
-    renameConfirmText: {
-      ...type.small,
-      color: colors.onPrimary ?? colors.white,
-      fontWeight: '600',
     },
     btnDisabled: {
       opacity: 0.5,

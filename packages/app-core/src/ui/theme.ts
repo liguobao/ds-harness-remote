@@ -832,10 +832,22 @@ export const radius = {
 } as const
 
 /** Soft lift for floating controls (header chips, cards, composer). */
+export function surfaceShadow(colors: { shadow: string }, level: 0 | 1 | 2 | 3) {
+  const spec = [
+    { y: 0, opacity: 0, radius: 0, elevation: 0 },
+    { y: 1, opacity: 0.06, radius: 4, elevation: 1 },
+    { y: 3, opacity: 0.09, radius: 10, elevation: 3 },
+    { y: 8, opacity: 0.14, radius: 20, elevation: 8 },
+  ][level]!
+  return { shadowColor: colors.shadow, shadowOffset: { width: 0, height: spec.y }, shadowOpacity: spec.opacity, shadowRadius: spec.radius, elevation: spec.elevation }
+}
+
 export function floatingShadow(colors: { shadow: string }, strength: 'low' | 'high' = 'low') {
-  return strength === 'high'
-    ? { shadowColor: colors.shadow, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.14, shadowRadius: 20, elevation: 8 }
-    : { shadowColor: colors.shadow, shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 4, elevation: 1 }
+  return surfaceShadow(colors, strength === 'high' ? 3 : 1)
+}
+
+export function floatingControlTokens(colors: ThemeColors) {
+  return { minWidth: controlSize.floating, minHeight: controlSize.floating, borderRadius: radius.pill, backgroundColor: colors.elevated, ...surfaceShadow(colors, 1) }
 }
 
 /** Soft brand glow for prominent floating call-to-action pills (e.g. create session). */
@@ -872,3 +884,37 @@ export const compactType = {
 } as const
 
 export const type = standardType
+
+/** App chrome follows system text scaling; only conversation prose follows ChatAppearance.fontScale. */
+export const uiType = {
+  navigationTitle: { ...standardType.heading, fontSize: 17, lineHeight: 22, fontWeight: '700' as const, letterSpacing: -0.2 },
+  navigationSubtitle: standardType.caption,
+  dialogTitle: standardType.heading,
+  controlLabel: standardType.bodyStrong,
+  listBody: standardType.body,
+  supporting: standardType.small,
+} as const
+
+export const controlSize = { touch: 48, floating: 48 } as const
+
+/** Conversation surfaces shared by Agent messages, Bot replies and appearance previews. */
+export function userBubbleTokens(colors: ThemeColors, appearance: ChatAppearance) {
+  const metrics = resolveChatMetrics(appearance)
+  const style = appearance.bubbleStyle
+  return {
+    backgroundColor: style === 'solid' ? colors.primary
+      : style === 'tinted' ? colors.primarySoft
+        : style === 'minimal' ? 'transparent' : colors.userBubble ?? colors.surfaceStrong,
+    borderColor: colors.border,
+    borderWidth: style === 'minimal' || style === 'tinted' ? 1 : 0,
+    borderRadius: metrics.bubbleRadius,
+    borderTopRightRadius: 6,
+    paddingHorizontal: metrics.bubblePaddingH,
+    paddingVertical: metrics.bubblePaddingV,
+  }
+}
+
+export function conversationBodyType(appearance: ChatAppearance) {
+  const metrics = resolveChatMetrics(appearance)
+  return { fontSize: metrics.bodyFontSize, lineHeight: metrics.bodyLineHeight, letterSpacing: metrics.letterSpacing, includeFontPadding: false }
+}

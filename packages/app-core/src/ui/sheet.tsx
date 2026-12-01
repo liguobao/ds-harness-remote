@@ -98,8 +98,8 @@ export function SheetModal({
   /** Keep input sheets and their actions above the soft keyboard. */
   avoidKeyboard?: boolean
   dismissLabel?: string
-  /** `sheet` disables the wide-window centered-dialog promotion. */
-  presentation?: 'adaptive' | 'sheet'
+  /** `sheet` stays bottom-aligned; `dialog` centers editing forms at every window size. */
+  presentation?: 'adaptive' | 'sheet' | 'dialog'
   /** Render the top grabber bar with drag-to-dismiss gesture on bottom sheets. */
   showHandle?: boolean
 }) {
@@ -296,7 +296,7 @@ export function SheetModal({
   const content = visible ? children : retainedChildren.current
   // Wide windows promote anchor-less sheets to centered dialog cards; menus
   // marked `presentation="sheet"` keep the bottom form regardless.
-  const asDialog = sheetAsDialog && presentation === 'adaptive'
+  const asDialog = presentation === 'dialog' || (sheetAsDialog && presentation === 'adaptive')
   // Reduced motion drops the scale per motion.ts conventions; the card itself
   // stays opaque (only the backdrop fades) so Android never flashes the
   // card's elevation shadow in from nothing (see #512).

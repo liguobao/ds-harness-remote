@@ -15,7 +15,7 @@ import {
 } from 'react-native'
 import { BlurTargetView, BlurView } from 'expo-blur'
 import { AlertCircle, ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, RefreshCw, WifiOff, type LucideIcon } from 'lucide-react-native'
-import { floatingShadow, hexToRgba, radius, spacing, type } from './theme'
+import { controlSize, floatingControlTokens, floatingShadow, hexToRgba, radius, spacing, type, uiType } from './theme'
 import { androidRipple, continuousRadius, elevationStyle, monoFontFamily } from './platform-style'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTheme, type ThemeColors } from './theme-context'
@@ -311,7 +311,7 @@ export function IconButton({ label, icon: Icon, onPress, disabled = false, tint,
    * paints solid interiors in the light theme.
    */
   fill?: string
-  /** Tighter 40dp box for rows with several trailing actions; hitSlop keeps a 48dp target. */
+  /** Smaller glyph for dense rows; retains a full 48dp touch target. */
   dense?: boolean
   /** Larger 56dp controls for touch-first toolbars. */
   large?: boolean
@@ -328,7 +328,7 @@ export function IconButton({ label, icon: Icon, onPress, disabled = false, tint,
       accessibilityRole="button"
       accessibilityLabel={label}
       disabled={disabled}
-      hitSlop={hitSlop ?? (dense ? 4 : 8)}
+      hitSlop={hitSlop ?? 0}
       android_ripple={androidRipple(colors, true)}
       onPress={onPress}
       style={({ pressed }) => [
@@ -701,22 +701,14 @@ function createStyles(colors: ThemeColors) {
     topBarWithSubtitle: { minHeight: 68, paddingVertical: spacing.sm },
     topBarSide: { minWidth: 44, flexDirection: 'row', alignItems: 'center' },
     // Floating chip: a white disc for one control, a capsule for several.
-    floatingChip: { minWidth: 44, height: 44, ...continuousRadius(radius.pill), backgroundColor: colors.elevated, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
+    floatingChip: { ...floatingControlTokens(colors), ...continuousRadius(radius.pill), flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
     topBarTrailing: { justifyContent: 'flex-end' },
     topBarActions: { paddingHorizontal: 2, gap: 0 },
     topBarTitles: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xs, gap: 1 },
     topBarTitlesCompact: { gap: 2 },
     topBarTitlesLeft: { alignItems: 'flex-start', paddingLeft: spacing.sm, paddingRight: spacing.xs },
     topBarTitlesBetween: { alignItems: 'center', paddingHorizontal: spacing.sm },
-    topBarTitle: {
-      ...type.heading,
-      fontSize: 17,
-      lineHeight: 22,
-      textAlign: 'center',
-      color: colors.ink,
-      fontWeight: '700',
-      letterSpacing: -0.2,
-    },
+    topBarTitle: { ...uiType.navigationTitle, textAlign: 'center', color: colors.ink },
     topBarTitleCompact: { fontSize: 15.5, lineHeight: 20 },
     topBarTitleLeft: { textAlign: 'left' },
     topBarTitleLink: { flexShrink: 1 },
@@ -727,12 +719,12 @@ function createStyles(colors: ThemeColors) {
     topBarSubtitleRow: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 1, paddingHorizontal: spacing.xs, borderRadius: radius.pill },
     topBarSubtitleRowCompact: { alignSelf: 'flex-start', maxWidth: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', gap: 3, borderRadius: radius.sm },
     topBarSubtitleRowBetween: { alignSelf: 'center', justifyContent: 'center', paddingLeft: 13 },
-    topBarSubtitle: { ...type.caption, color: colors.muted, textAlign: 'center', flexShrink: 1 },
+    topBarSubtitle: { ...uiType.navigationSubtitle, color: colors.muted, textAlign: 'center', flexShrink: 1 },
     topBarSubtitleCompact: { fontSize: 12, lineHeight: 16 },
     topBarSubtitleLeft: { textAlign: 'left' },
-    iconButton: { width: 48, height: 48, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
-    iconButtonDense: { width: 40, height: 40 },
-    iconButtonInChip: { width: 40, height: 40 },
+    iconButton: { width: controlSize.touch, height: controlSize.touch, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+    iconButtonDense: { width: controlSize.touch, height: controlSize.touch },
+    iconButtonInChip: { width: controlSize.touch, height: controlSize.touch },
     iconButtonLarge: { width: 56, height: 56 },
     iconButtonPressed: { backgroundColor: colors.surfaceStrong },
     iconButtonFilled: { backgroundColor: colors.primary },
@@ -745,7 +737,7 @@ function createStyles(colors: ThemeColors) {
     buttonQuiet: { backgroundColor: 'transparent' },
     buttonInverse: { backgroundColor: colors.inverse },
     buttonPressed: { opacity: 0.82 },
-    buttonText: { ...type.bodyStrong, color: colors.ink },
+    buttonText: { ...uiType.controlLabel, color: colors.ink },
     buttonTextOnColor: { color: colors.white },
     disabled: { opacity: 0.52 },
     field: { gap: 7 },
@@ -796,7 +788,7 @@ function createStyles(colors: ThemeColors) {
       marginTop: spacing.sm,
     },
     errorActionButton: {
-      minHeight: 32,
+      minHeight: controlSize.touch,
       paddingHorizontal: spacing.md,
       borderRadius: radius.pill,
       flexShrink: 0,
@@ -804,7 +796,7 @@ function createStyles(colors: ThemeColors) {
       justifyContent: 'center',
     },
     errorActionButtonCompact: {
-      minHeight: 30,
+      minHeight: controlSize.touch,
       paddingHorizontal: spacing.sm,
     },
     errorRetryButton: {
@@ -857,10 +849,10 @@ function createStyles(colors: ThemeColors) {
     groupRowBody: { flex: 1, minWidth: 0, minHeight: 58, paddingRight: spacing.md, paddingVertical: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     groupRowDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
     groupRowCopy: { flex: 1, minWidth: 0, gap: 2 },
-    groupRowLabel: { ...type.body, fontSize: 16, color: colors.ink },
+    groupRowLabel: { ...uiType.listBody, color: colors.ink },
     groupRowDetail: { ...type.small, fontSize: 13, lineHeight: 18, color: colors.muted },
     groupRowValue: { ...type.small, fontSize: 15, color: colors.muted, maxWidth: '45%' },
-    filterChip: { height: 36, paddingHorizontal: 14, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'transparent' },
+    filterChip: { minHeight: controlSize.touch, paddingHorizontal: 14, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'transparent' },
     filterChipSelected: { backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
     filterChipText: { ...type.small, fontSize: 15, color: colors.muted },
     filterChipTextSelected: { color: colors.ink, fontWeight: '600' },
