@@ -4258,19 +4258,21 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       };
       React.useEffect(() => {
         if (!(failure instanceof ControlRouteUnavailableError)) return;
-        let active = !0, delay = 1e3, timer = setTimeout(retry, delay);
+        let active = !0, delay = 1e3, scheduleRetry = () => setTimeout(() => {
+          retry();
+        }, delay), timer = scheduleRetry();
         async function retry() {
           let run = associationReadRun.current;
           try {
             let view = await props.control("settings.get");
-            active && run === associationReadRun.current ? applyView(view) : active && (timer = setTimeout(retry, delay));
+            active && run === associationReadRun.current ? applyView(view) : active && (timer = scheduleRetry());
           } catch (reason) {
             if (!active) return;
             if (!(reason instanceof ControlRouteUnavailableError)) {
               setError((current) => current === failure ? messageOf(reason, t) : current);
               return;
             }
-            delay = Math.min(delay * 2, 3e4), timer = setTimeout(retry, delay);
+            delay = Math.min(delay * 2, 3e4), timer = scheduleRetry();
           }
         }
         return () => {
@@ -5503,6 +5505,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       // 9px inline paint inset and a 2px inline margin (4px between neighbours).
       ".dshRemoteSidebarEntry{box-sizing:border-box;flex:none;width:36px;min-width:36px;display:block;margin:4px 2px}.dshRemoteSidebarEntry .dshRemoteModeButton{box-sizing:border-box;width:36px;height:36px;min-height:36px;justify-content:center;gap:0;padding:0;border-radius:var(--dsw-radius-md,12px)}.dshRemoteSidebarEntry.isWide{flex:0 1 auto;width:fit-content;min-width:36px;max-width:100%;height:42px}.dshRemoteSidebarEntry.isWide .dshRemoteModeButton{width:auto;max-width:100%;min-width:0;height:42px;justify-content:flex-start;gap:var(--dsh-sidebar-label-gap,6px);padding:0 calc(var(--dsh-sidebar-row-padding,12px) - var(--dsh-sidebar-paint-inset,3px));border-inline:var(--dsh-sidebar-paint-inset,3px) solid transparent;background-clip:padding-box;border-radius:var(--dsw-radius-md,12px);font:inherit;font-size:14px;line-height:22px;text-align:start}.dshRemoteSidebarLabel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dshRemoteSidebarEntry.isRail{height:36px}.dshRemoteSidebarEntry.isActive .dshRemoteComputerIcon{color:var(--dsw-alias-brand-primary)}.dshRemoteSidebarEntry .dshRemoteModeButton:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}.dshRemoteSidebarEntry .dshRemoteModeButton:disabled{opacity:.45;cursor:default}",
       ".dshRemoteSidebarEntry.isWide.isActive .dshRemoteSidebarLabel{max-width:170px}",
+      // Share the row with neighbouring actions. In Compact mode the portal
+      // wrapper, rather than the entry itself, is the account row's flex item.
+      ".dshRemoteSidebarEntry.isWide.isActive:not(.isAccountRow),span:has(>.dshRemoteSidebarEntry.isWide.isActive.isAccountRow){min-width:0;max-width:50%}",
       ".dshRemoteComputerIcon{box-sizing:border-box;width:18px;height:18px;flex:0 0 18px;color:var(--dsw-alias-label-primary)}.dshRemoteSidebarEntry.isWide .dshRemoteComputerIcon{width:16px;height:16px;flex-basis:16px}",
       // Compact entry: the same button portalled to the end of the host account row.
       ".dshRemoteAccountEntry{display:inline-flex;align-items:center;flex:none}.dshRemoteAccountEntry .dshRemoteAccountEntryButton{box-sizing:border-box;width:26px;height:26px;min-width:26px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer}.dshRemoteAccountEntry .dshRemoteAccountEntryButton:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}.dshRemoteAccountEntry .dshRemoteAccountEntryButton:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:0}.dshRemoteAccountEntry .dshRemoteAccountEntryButton:disabled{opacity:.45;cursor:default}.dshRemoteAccountEntry.isActive .dshRemoteComputerIcon{color:var(--dsw-alias-brand-primary)}",

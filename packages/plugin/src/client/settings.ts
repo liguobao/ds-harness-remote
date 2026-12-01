@@ -185,13 +185,14 @@ export function createRemotePluginOptions(React: ClientReact) {
       if (!(failure instanceof ControlRouteUnavailableError)) return
       let active = true
       let delay = 1_000
-      let timer = setTimeout(retry, delay)
+      const scheduleRetry = () => setTimeout(() => { void retry() }, delay)
+      let timer = scheduleRetry()
       async function retry(): Promise<void> {
         const run = associationReadRun.current
         try {
           const view = await props.control<PluginSettingsView>('settings.get')
           if (active && run === associationReadRun.current) applyView(view)
-          else if (active) timer = setTimeout(retry, delay)
+          else if (active) timer = scheduleRetry()
         } catch (reason) {
           if (!active) return
           if (!(reason instanceof ControlRouteUnavailableError)) {
@@ -199,7 +200,7 @@ export function createRemotePluginOptions(React: ClientReact) {
             return
           }
           delay = Math.min(delay * 2, 30_000)
-          timer = setTimeout(retry, delay)
+          timer = scheduleRetry()
         }
       }
       return () => { active = false; clearTimeout(timer) }
