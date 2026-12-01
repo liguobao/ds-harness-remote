@@ -9,6 +9,7 @@ import type {
 } from '@dsh-remote/protocol'
 import { ACP_TOOL_CALL_ENDPOINTS } from '@dsh-remote/protocol'
 import type { TypertRpcResult } from '../typert-gateway-contract.js'
+import { projectSessionUpstreamFailure } from '../session-upstream-failure.js'
 import type { AcpImage } from './image-content.js'
 import type { AcpCatalogBackend, AcpModelSelection } from './virtual-catalog.js'
 
@@ -32,7 +33,7 @@ export type JsonRecord = Record<string, unknown>
 
 export type PiTurnOutcome = { kind: 'completed' } | { kind: 'max-tokens' }
   | { kind: 'aborted'; reason: { kind: 'user' | 'disposed' } }
-  | { kind: 'error'; error: { code: string; message: string } }
+  | { kind: 'error'; error: { code: string; message: string; [key: string]: unknown } }
 
 export function piStreamOutcome(reason: AgentAcpStreamClosedData['reason']): PiTurnOutcome {
   if (reason === 'completed') return { kind: 'completed' }
@@ -42,8 +43,32 @@ export function piStreamOutcome(reason: AgentAcpStreamClosedData['reason']): PiT
 
 export function piPromptOutcome(kind: string, update: JsonRecord): PiTurnOutcome {
   if (update.stopReason === 'cancelled') return { kind: 'aborted', reason: { kind: 'user' } }
-  if (kind === 'prompt_failed' || update.stopReason === 'error') return {
-    kind: 'error', error: { code: 'PI_PROMPT_FAILED', message: 'Pi reply failed.' },
+  if (kind === 'prompt_failed' || update.stopReason === 'error') {
+    const projected = projectSessionUpstreamFailure(update.error)
+    const updateCode = string(update.code)?.trim()
+    const projectedCode = projected
+      ? (typeof projected.code === 'string'
+        ? projected.code.trim()
+        : typeof projected.code === 'number' && Number.isFinite(projected.code)
+          ? String(projected.code)
+          : undefined)
+      : undefined
+    const code = (updateCode && updateCode.length > 0 ? updateCode : undefined)
+      ?? (projectedCode && projectedCode.length > 0 ? projectedCode : undefined)
+      ?? 'PI_PROMPT_FAILED'
+    const projectedMessage = projected
+      ? (string(projected.message)?.trim() || string(projected.reason)?.trim())
+      : undefined
+    const message = (projectedMessage && projectedMessage.length > 0 ? projectedMessage : undefined)
+      ?? 'Pi reply failed.'
+    return {
+      kind: 'error',
+      error: {
+        ...(projected ?? {}),
+        code,
+        message,
+      },
+    }
   }
   if (update.stopReason === 'max_tokens') return { kind: 'max-tokens' }
   return { kind: 'completed' }

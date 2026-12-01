@@ -2,6 +2,7 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { Buffer } from 'node:buffer'
 import { spawnCommand } from '../acp/windows-spawn.js'
 import type { SafeLogger } from '../logging.js'
+import { attachSessionUpstreamFailure } from '../session-upstream-failure.js'
 import { PLUGIN_VERSION } from '../version.js'
 
 const APP_SERVER_REQUEST_TIMEOUT_MS = 60_000
@@ -395,7 +396,10 @@ export const CODEX_UNMATERIALIZED_THREAD_MESSAGE = 'Codex thread has no turns ye
 
 function safeUpstreamError(value: unknown, method: string): CodexAppServerError {
   if (!isRecord(value) || typeof value.message !== 'string') {
-    return new CodexAppServerError('CODEX_UPSTREAM_ERROR', 'Codex App Server rejected the request.')
+    return attachSessionUpstreamFailure(
+      new CodexAppServerError('CODEX_UPSTREAM_ERROR', 'Codex App Server rejected the request.'),
+      value,
+    )
   }
   // Upstream messages may contain paths or prompt fragments. Only retain a
   // short generic category for the Remote boundary.
@@ -413,11 +417,17 @@ function safeUpstreamError(value: unknown, method: string): CodexAppServerError 
     return new CodexAppServerError(CODEX_THREAD_UNMATERIALIZED, CODEX_UNMATERIALIZED_THREAD_MESSAGE)
   }
   if (message.includes('no rollout found')) {
-    return new CodexAppServerError('CODEX_UPSTREAM_ERROR', 'Codex thread state is not persisted yet.')
+    return attachSessionUpstreamFailure(
+      new CodexAppServerError('CODEX_UPSTREAM_ERROR', 'Codex thread state is not persisted yet.'),
+      value,
+    )
   }
-  return new CodexAppServerError(
-    'CODEX_UPSTREAM_ERROR',
-    message.includes('not initialized') ? 'Codex App Server is not initialized.' : 'Codex App Server rejected the request.',
+  return attachSessionUpstreamFailure(
+    new CodexAppServerError(
+      'CODEX_UPSTREAM_ERROR',
+      message.includes('not initialized') ? 'Codex App Server is not initialized.' : 'Codex App Server rejected the request.',
+    ),
+    value,
   )
 }
 

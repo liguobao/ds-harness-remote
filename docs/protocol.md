@@ -1505,6 +1505,8 @@ Pi 使用独立 `agent.acp.pi.v1`，工作区 ID 为 `pi:cwd:<encoded-path>`、�
 
 Pi 首次 Prompt 的可信 cwd / `session/load` 准备阶段也接受 `session/cancel`；已取消的准备任务不得再向上游提交 Prompt，原 Prompt call 最终返回 `{ accepted: false, stopReason: 'cancelled' }`。旧准备任务完成或失败不能释放后续新 turn 的 reservation，不向新 turn 发送迟到的旧 completion。已提交的 Prompt 仍由上游确认停止；断线不取消 Prompt。Client 投影须区分 `prompt_failed`、`stopReason: 'cancelled'`、`max_tokens` 与正常结束，不得把失败或中断改写为完成。
 
+`session/prompt` 可选携带 `_meta['openandroidintelligence/clientRequestId']`（1–128 字符的非空控制字符安全字符串，Host 校验后剥离 `_meta`，不转发给上游适配器），受理后返回 `{ accepted: true, stopReason: 'in_progress', turnId }`。终态 `prompt_completed` / `prompt_failed` 帧携带 `turnId`，并仅向原发起连接（含同一连接的缓冲重放，绝不跨连接）回显 `clientRequestId`。`prompt_failed` 保留既有分类码 `code`，并在上游返回错误时附带经清理的 `error` 诊断详情（剥离凭据、主机路径、堆栈与隐藏提示词，UTF-8 JSON 预算不超过 32 KiB）。对已授权且当前连接有权访问（`dsh/sessionHistory` 按剥离前缀后的原生 `conversationId` 复核无其他连接独占且后端匹配）的 `agent.acp.call` 上游失败，Host 可在 `rpc.error.details.upstream` 中附带同等脱敏的上游诊断；Host 日志仍只记录安全错误码。
+
 Cursor adapter 实现细节见 [ACP Remote](acp-remote.md)。
 
 ### Codex App Server domain
@@ -1650,6 +1652,8 @@ Thread；仅当它仍属于该工作区的 Host catalog 时恢复，否则选择
 只是 Host 侧的事件过滤器，不得因纯查看自动调用 `thread/resume`。用户明确继续发送前才
 resume；如果 App Server 因 Thread 已在本进程加载而拒绝重复 resume，Host 可在已经完成
 `thread/read` 归属校验后把该操作视为幂等成功。不确定结果的 turn、rename 或 archive 不自动重放。
+
+当已通过 workspace authority、实时作用域与写租约归属校验的会话/Thread 级 `codex.app.call` 请求遭 App Server 拒绝（`CODEX_UPSTREAM_ERROR`）时，Host 可在 `rpc.error.details.upstream` 中附带经脱敏的诊断详情（剥离凭据、主机路径、堆栈与隐藏提示词，UTF-8 预算不超过 32 KiB）；`CODEX_THREAD_NOT_ALLOWED`、`CODEX_THREAD_BUSY`、`CODEX_TURN_OWNED`、`CODEX_GOALS_UNAVAILABLE`、`CODEX_THREAD_UNMATERIALIZED` 及非会话级请求均不得附带 `details.upstream`，日志仍只记录安全错误码。`thread/read(includeTurns:true)`、实时 `turn/completed`（及 `item/completed` 错误项）与 `dsh/sessionHistory` 在出站前均须统一脱敏上游失败信息并保留有限数值 `code`、`codex_error_info` 与 `codexErrorInfo`；非空 `turn.error` 全量脱敏后仍保证回退为非空 `{ message: 'CodeX turn failed.', code: 'codex-turn-failed' }`。当上游 `turn.id` 非空时，`dsh/sessionHistory` 的 `turn/start` 与 `turn/end` 可附带 `nativeTurnId`。
 
 ### Workspace upload
 
