@@ -230,7 +230,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
                   <Zap size={19} color={!composerDisabled ? colors.ink : colors.disabled} />
                 </Pressable>
               )}
-              {(replyActive || commandRunning) && !hasComposerContent
+              {(replyActive || commandRunning) && !hasComposerContent && !sending
                 ? <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={strings.chat.stop}
@@ -252,7 +252,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
                     (queueing) button — tapping where Send lives must never stop
                     the running task (official InputBar behaviour). Stop stays
                     available as its own secondary button. */}
-                  {(replyActive || commandRunning) && (
+                  {showStopAndSend && (
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={strings.chat.stop}

@@ -6,6 +6,7 @@ import { z } from 'zod'
 import type { ConnectedRemote } from './client-runtime-contract.js'
 import { RemoteTypertGateway } from './remote-typert-gateway.js'
 import { uuidV7 } from './ids.js'
+import { worktreeBranchSchema, worktreeNameSchema } from './worktree-input.js'
 
 const id = z.string().min(1).max(256)
 const presetId = z.string().min(1).max(128).refine(value => value.trim().length > 0 && !/[\u0000-\u001f\u007f]/u.test(value))
@@ -27,6 +28,8 @@ export const sessionToolInputs = {
   remote_list_sessions: workspace.extend({ offset: sequence.max(100_000).default(0), limit: z.number().int().min(1).max(100).default(30) }),
   remote_read_session: session.extend({ cursor: cursor.optional(), maxMessages: z.number().int().min(1).max(50).default(20) }),
   remote_create_session: workspace.extend({ operationId, preset: presetId.optional() }),
+  remote_create_worktree: workspace.extend({ operationId, branch: worktreeBranchSchema,
+    name: worktreeNameSchema.optional(), cutout: z.boolean().optional() }),
   remote_select_preset: session.extend({ operationId, preset: presetId }),
   remote_send_message: session.extend({ operationId, message: z.string().min(1).max(64 * 1024).refine(value => value.trim().length > 0) }),
   remote_interrupt_session: session.extend({ operationId }),
@@ -45,6 +48,8 @@ type Receipt = WorkspaceTarget & {
   requestId?: string
   agentPreset?: string | null
   reason?: string
+  path?: string
+  created?: boolean
 }
 type PresetRow = {
   id: string
@@ -183,6 +188,63 @@ export class RemoteSessionTools {
       }
       case 'remote_wait_sessions': return this.wait(sessionToolInputs[operation].parse(input), signal)
       case 'remote_create_session': return this.mutate(operation, sessionToolInputs[operation].parse(input), signal)
+      case 'remote_create_worktree': {
+        const args = sessionToolInputs[operation].parse(input)
+        const fingerprint = createHash('sha256').update(JSON.stringify([operation, args])).digest('hex')
+        const old = this.ledger.get(args.operationId)
+        if (old) {
+          if (old.fingerprint !== fingerprint) fail('OPERATION_ID_CONFLICT')
+          return old.pending
+        }
+        if (this.ledger.size >= 1024) fail('OPERATION_LIMIT')
+        const receipt: Receipt = { ...target(args), operationId: args.operationId, status: 'pending' }
+        let sent = false
+        let knownRejected = false
+        const entry: LedgerEntry = { fingerprint, receipt, pending: undefined! }
+        entry.pending = Promise.resolve().then(() => this.connect(args.hostId, signal, async (remote, active) => {
+          if (!remote.features.remoteGateway || !remote.features.pluginRoute) fail('WORKTREE_UNAVAILABLE')
+          const gateway = new RemoteTypertGateway(remote.client)
+          const source = await this.requireWorkspace(gateway, args, active)
+          sent = true
+          const result = await remote.client.rpc('plugin.route.call', { route: 'plugin/git-worktree/worktree', body: {
+            workspaceId: args.workspaceId, repoPath: source.path, branch: args.branch,
+            ...(args.name === undefined ? {} : { name: args.name }),
+            ...(args.cutout === undefined ? {} : { cutout: args.cutout }),
+          } }, active) as { status?: number; json?: { path?: unknown; created?: unknown } }
+          const json = result.json
+          if (result.status !== 200) {
+            knownRejected = result.status === 404
+            fail(result.status === 404 ? 'WORKTREE_PLUGIN_UNAVAILABLE' : 'WORKTREE_CREATE_FAILED')
+          }
+          if (typeof json?.path !== 'string' || typeof json?.created !== 'boolean') {
+            fail('WORKTREE_CREATE_FAILED')
+          }
+          const path = json!.path as string
+          receipt.path = path
+          receipt.created = json!.created as boolean
+          const registered = record(await gateway.invoke({ namespace: 'workspace', method: 'create',
+            args: { request: { path } }, signal: active }))
+          const row = record(registered.workspace)
+          if (typeof row.workspaceId !== 'string' || row.workspaceId.length === 0) fail('WORKTREE_REGISTER_FAILED')
+          return { workspaceId: row.workspaceId, path, created: json!.created as boolean }
+        })).then(created => Object.assign(receipt, created, { status: 'accepted' as const }), error => {
+          if (!sent) {
+            if (this.ledger.get(args.operationId) === entry) this.ledger.delete(args.operationId)
+            receipt.status = 'rejected'
+            receipt.reason = error instanceof RemoteSessionToolError ? error.message : 'REMOTE_PREFLIGHT_FAILED'
+            return receipt
+          }
+          const remoteCode = error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : undefined
+          const preDispatchRejected = remoteCode === 'FEATURE_NOT_SUPPORTED'
+            || remoteCode === 'INVALID_MESSAGE' || remoteCode === 'WORKSPACE_NOT_FOUND'
+          receipt.status = knownRejected || preDispatchRejected ? 'rejected' : 'unknown'
+          receipt.reason = receipt.status === 'unknown' ? 'Inspect the returned path and remote workspaces before retrying.'
+            : error instanceof RemoteSessionToolError ? error.message : remoteCode ?? 'WORKTREE_CREATE_FAILED'
+          return receipt
+        })
+        this.ledger.set(args.operationId, entry)
+        return entry.pending
+      }
       case 'remote_select_preset': return this.mutate(operation, sessionToolInputs[operation].parse(input), signal)
       case 'remote_send_message': return this.mutate(operation, sessionToolInputs[operation].parse(input), signal)
       case 'remote_interrupt_session': return this.mutate(operation, sessionToolInputs[operation].parse(input), signal)

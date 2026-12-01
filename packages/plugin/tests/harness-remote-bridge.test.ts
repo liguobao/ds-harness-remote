@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, open, readFile, realpath, rename, rm, stat, symlink, wr
 import { tmpdir } from 'node:os'
 import { join, parse } from 'node:path'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
+import { HostSessionListCache } from '../src/session-list-cache.js'
 import { CodexWorkspaceBridge, type RemoteTerminalProcess, type RemoteTerminalSpawner } from '../src/codex-workspace-bridge.js'
 import { TerminalPolicy } from '../src/terminal-policy.js'
 import { RpcError } from '../src/rpc-router.js'
@@ -731,6 +732,31 @@ describe('HarnessRemoteBridge', () => {
     }
   })
 
+  it('creates exactly one child directory without registering a workspace', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-picker-'))
+    const dispatch = vi.fn()
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined))
+    const create = (path: string, name: string) => bridge.call({
+      endpoint: 'directoryPicker/createDirectory', payload: { args: { path, name } },
+    })
+    try {
+      const result = await create(root, 'project')
+      expect(result.ok).toBe(true)
+      if (!result.ok || typeof result.value !== 'string') throw new Error('Expected a directory path')
+      expect((await stat(result.value)).isDirectory()).toBe(true)
+      await expect(create(result.value, 'nested')).resolves.toEqual({ ok: true, value: join(result.value, 'nested') })
+      await expect(create(root, 'project')).rejects.toMatchObject({ code: 'ALREADY_EXISTS' })
+      for (const name of ['', '.', '..', 'a/b', 'a\\b', 'bad\0name']) {
+        await expect(create(root, name)).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      }
+      await expect(create('relative', 'child')).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      await expect(create(join(root, 'missing'), 'child')).rejects.toMatchObject({ code: 'DIRECTORY_CREATE_FAILED' })
+      expect(dispatch).not.toHaveBeenCalled()
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('falls back to Host directory metadata for the v0.1.2-rc.1 native-only picker failure', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-remote-alpha-directory-'))
     await mkdir(join(root, 'project'))
@@ -757,6 +783,7 @@ describe('HarnessRemoteBridge', () => {
         ok: true,
         value: {
           path: root,
+          canCreateDirectory: true,
           entries: [{ name: 'project', path: join(root, 'project') }],
         },
       })
@@ -2494,3 +2521,276 @@ describe('HarnessRemoteBridge dsBot/* allowlist', () => {
     await bridge.closeAll()
   })
 })
+
+describe('HarnessRemoteBridge HostSessionListCache integration', () => {
+  it('caches and coalesces default session/list, bypasses parameterized requests, invalidates on mutations and $events, reuses cache in idle $events fallback, and logs redacted metrics', async () => {
+    const info = vi.fn()
+    const debug = vi.fn()
+    const warn = vi.fn()
+    const logger = { debug, info, warn, error: vi.fn() } as never
+
+    let listCalls = 0
+    const dispatch = vi.fn(async (endpoint: string, _payload: unknown) => {
+      if (endpoint === 'session/list') {
+        listCalls += 1
+        return {
+          ok: true as const,
+          value: {
+            items: [{
+              sessionId: 'secret-session-id',
+              cwd: '/private/user/secret-workspace',
+              title: 'Secret Session Title',
+              prompt: 'Secret prompt content',
+              updatedAt: listCalls,
+            }],
+          },
+        }
+      }
+      return { ok: true as const, value: { ok: true } }
+    })
+
+    const eventsStream = createManualStream([{ type: 'ready', clientId: 'c1', host: { home: '/tmp' } }])
+    const open = vi.fn(async (_endpoint: string, _payload: unknown, signal?: AbortSignal) => eventsStream.open(signal))
+
+    const rootGateway = gateway({ dispatch, open })
+    const cache = new HostSessionListCache(rootGateway)
+    const bridge = new HarnessRemoteBridge(
+      rootGateway,
+      vi.fn(async () => undefined),
+      logger,
+      '0.2.2',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      cache,
+    )
+
+    try {
+      // First default session/list -> miss + info log without sensitive values
+      await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+      expect(listCalls).toBe(1)
+      expect(info).toHaveBeenCalledWith('harness session/list completed', expect.objectContaining({
+        cache: 'miss',
+        scannedCount: 1,
+        returnedCount: 1,
+        ok: true,
+        durationMs: expect.any(Number),
+        scanDurationMs: expect.any(Number),
+      }))
+      const serializedLogs = JSON.stringify([...info.mock.calls, ...debug.mock.calls])
+      expect(serializedLogs).not.toMatch(/Secret Session Title|secret-workspace|secret-session-id|Secret prompt/)
+
+      // Second default session/list -> hit + debug log (no duplicate info log)
+      info.mockClear()
+      await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+      expect(listCalls).toBe(1)
+      expect(info).not.toHaveBeenCalled()
+      expect(debug).toHaveBeenCalledWith('harness session/list completed', expect.objectContaining({
+        cache: 'hit',
+        scannedCount: 1,
+        returnedCount: 1,
+        ok: true,
+      }))
+
+      // Read-only dsBot/call must NOT invalidate the session/list cache
+      await bridge.call({ endpoint: 'dsBot/call', payload: { args: { endpoint: 'state' } } })
+      await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+      expect(listCalls).toBe(1)
+
+      // Parameterized session/list bypasses cache
+      await bridge.call({ endpoint: 'session/list', payload: { args: { projectId: 'proj-1' } } })
+      expect(listCalls).toBe(2)
+
+      // Mutation endpoints invalidate cache
+      await bridge.call({ endpoint: 'session/rename', payload: { args: { request: { sessionId: 'secret-session-id', title: 'New' } } } })
+      await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+      expect(listCalls).toBe(3)
+
+      await bridge.call({ endpoint: 'agentTeams/setEnabled', payload: { args: { agentId: 'secret-session-id', enabled: true } } })
+      await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+      expect(listCalls).toBe(4)
+
+      // $events stream invalidation: api-session/activity keeps cache, api-session/status and api-session/updated invalidate
+      await bridge.openStream({ streamId: 'events-cache', endpoint: '$events', payload: { args: {} } })
+      await vi.waitFor(() => expect(eventsStream.isOpened()).toBe(true))
+      eventsStream.push({ type: 'emit', event: 'api-session/activity', args: ['secret-session-id', 100] })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+      expect(listCalls).toBe(4)
+
+      eventsStream.push({ type: 'emit', event: 'api-session/status', args: ['secret-session-id', false] })
+      await vi.waitFor(async () => {
+        await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+        expect(listCalls).toBe(5)
+      })
+
+      eventsStream.push({ type: 'emit', event: 'api-session/updated', args: [{ sessionId: 'secret-session-id' }] })
+      await vi.waitFor(async () => {
+        await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+        expect(listCalls).toBe(6)
+      })
+      eventsStream.end()
+
+      // Idle $events fallback reuses cache without extra disk scan
+      const missing = Object.assign(new Error('unavailable'), { code: 'gateway/service-unavailable' })
+      open.mockImplementationOnce(async () => (async function* () { throw missing })())
+      await bridge.openStream({ streamId: 'events-idle', endpoint: '$events', payload: { args: {} } })
+      await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(2))
+      expect(listCalls).toBe(6)
+    } finally {
+      eventsStream.end()
+      await bridge.closeAll()
+      await cache.close()
+    }
+  })
+
+  it('preserves full 60s waiter budget when a late session/list call coalesces onto a slow in-flight scan', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
+    const dispatch = vi.fn((endpoint: string, _payload: unknown, signal: AbortSignal) => {
+      if (endpoint !== 'session/list') {
+        return Promise.resolve({ ok: true as const, value: {} })
+      }
+      return new Promise<{ ok: true; value: { items: unknown[] } }>((resolve, reject) => {
+        const done = setTimeout(() => {
+          resolve({
+            ok: true,
+            value: { items: [{ sessionId: 's-bridge-late', cwd: '/repo', updatedAt: 1 }] },
+          })
+        }, 62_000)
+        signal.addEventListener('abort', () => {
+          clearTimeout(done)
+          reject(signal.reason ?? new DOMException('aborted', 'AbortError'))
+        }, { once: true })
+      })
+    })
+    const rootGateway = gateway({ dispatch })
+    const cache = new HostSessionListCache(rootGateway)
+    const bridge = new HarnessRemoteBridge(
+      rootGateway,
+      vi.fn(async () => undefined),
+      undefined,
+      '0.2.2',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      cache,
+    )
+    try {
+      const firstOutcome = bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } }).then(
+        result => ({ ok: true as const, result }),
+        (error: unknown) => ({ ok: false as const, error }),
+      )
+
+      await vi.advanceTimersByTimeAsync(59_000)
+      const secondCall = bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+      expect(dispatch).toHaveBeenCalledTimes(1)
+
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(await firstOutcome).toMatchObject({ ok: false, error: { name: 'TimeoutError' } })
+
+      await vi.advanceTimersByTimeAsync(2_000)
+      await expect(secondCall).resolves.toEqual({
+        ok: true,
+        value: { items: [{ sessionId: 's-bridge-late', cwd: '/repo', updatedAt: 1 }] },
+      })
+      expect(dispatch).toHaveBeenCalledTimes(1)
+    } finally {
+      await bridge.closeAll()
+      await cache.close()
+      vi.useRealTimers()
+    }
+  })
+})
+
+function createManualStream(initialFrames: readonly unknown[] = []) {
+  const queue: unknown[] = [...initialFrames]
+  const waiters = new Set<(result: IteratorResult<unknown>) => void>()
+  let ended = false
+  let opened = false
+
+  const finishWaiters = () => {
+    for (const resolve of waiters) {
+      resolve({ done: true, value: undefined })
+    }
+    waiters.clear()
+  }
+
+  return {
+    isOpened: () => opened,
+    push(frame: unknown) {
+      if (ended) return
+      const next = waiters.values().next()
+      if (!next.done) {
+        const resolve = next.value
+        waiters.delete(resolve)
+        resolve({ done: false, value: frame })
+        return
+      }
+      queue.push(frame)
+    },
+    end() {
+      if (ended) return
+      ended = true
+      finishWaiters()
+    },
+    open(signal?: AbortSignal): AsyncIterable<unknown> {
+      opened = true
+      return {
+        [Symbol.asyncIterator](): AsyncIterator<unknown> {
+          let iteratorClosed = false
+          let activeResolve: ((result: IteratorResult<unknown>) => void) | undefined
+          const closeIterator = () => {
+            if (iteratorClosed) return
+            iteratorClosed = true
+            signal?.removeEventListener('abort', closeIterator)
+            if (activeResolve !== undefined) {
+              const resolve = activeResolve
+              activeResolve = undefined
+              waiters.delete(resolve)
+              resolve({ done: true, value: undefined })
+            }
+          }
+          if (signal?.aborted) {
+            iteratorClosed = true
+          } else {
+            signal?.addEventListener('abort', closeIterator, { once: true })
+          }
+          return {
+            next() {
+              if (iteratorClosed || signal?.aborted) {
+                closeIterator()
+                return Promise.resolve({ done: true, value: undefined })
+              }
+              if (queue.length > 0) {
+                return Promise.resolve({ done: false, value: queue.shift() })
+              }
+              if (ended) {
+                closeIterator()
+                return Promise.resolve({ done: true, value: undefined })
+              }
+              return new Promise<IteratorResult<unknown>>(resolve => {
+                activeResolve = result => {
+                  if (activeResolve === resolve) activeResolve = undefined
+                  resolve(result)
+                }
+                waiters.add(activeResolve)
+              })
+            },
+            return() {
+              closeIterator()
+              return Promise.resolve({ done: true, value: undefined })
+            },
+          }
+        },
+      }
+    },
+  }
+}

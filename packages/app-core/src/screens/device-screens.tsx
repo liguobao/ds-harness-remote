@@ -224,7 +224,7 @@ export function ConnectionScreen({ device, onBack, onConnected, embedded = false
                 <View style={styles.stepMarker}>
                   <View style={[styles.stepCircle, done && styles.stepCircleComplete, active && styles.stepCircleActive, stepFailed && styles.stepCircleFailed]}>
                     {done
-                      ? <Check size={18} color={colors.white} />
+                      ? <Check size={18} color={colors.onPrimary ?? colors.white} />
                       : active
                         ? <ActivityIndicator size="small" color={colors.primary} />
                         : <View style={[styles.stepDot, stepFailed && styles.stepDotFailed]} />}
@@ -583,7 +583,7 @@ function createStyles(colors: ThemeColors) {
   swipeDeleteAction: { position: 'absolute', left: 0, right: 0, top: 6, bottom: 6, backgroundColor: colors.danger, borderRadius: radius.md, overflow: 'hidden', alignItems: 'flex-end' },
   swipeDeleteButton: { width: SWIPE_ACTION_WIDTH, height: '100%', alignItems: 'center', justifyContent: 'center' },
   swipeDeleteInner: { alignItems: 'center', justifyContent: 'center', gap: 2 },
-  swipeDeleteText: { ...type.caption, color: colors.white },
+  swipeDeleteText: { ...type.caption, color: colors.onDanger ?? colors.white },
   swipeContent: { backgroundColor: colors.background },
   swipeContentCard: { backgroundColor: colors.cardOpaque },
   // Inset so the red layer never bleeds through the card's anti-aliased corners.

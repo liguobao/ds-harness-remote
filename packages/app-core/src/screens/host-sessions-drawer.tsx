@@ -3406,7 +3406,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     renameConfirmText: {
       ...type.small,
-      color: colors.white,
+      color: colors.onPrimary ?? colors.white,
       fontWeight: '600',
     },
     btnDisabled: {

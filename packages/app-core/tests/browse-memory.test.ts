@@ -49,6 +49,32 @@ it('restores encrypted scoped drafts and sanitized message snapshots without raw
   await b.clearBrowseMemory(); const c = await load(); expect(c.useBrowseMemory.getState().entries).toEqual({})
 })
 
+it('persists subagent routing fields across reloads so cached sessions keep their durable parent address', async () => {
+  const a = await load()
+  const subagent = {...session(3), sessionId: 'dsh:sub', nativeId: 'sub',
+    parentSessionId: 'dsh:root', origin: 'subagent' as const}
+  a.saveBrowseCatalog('host-a', [], [subagent])
+  a.updateBrowseEntry('host-a', 'dsh:sub', {session: subagent})
+  await a.flushBrowseMemory()
+  const b = await load(), state = b.useBrowseMemory.getState()
+  // `origin` must survive sanitization: `isSubagentSession` requires the explicit
+  // origin to route through the durable parent address; dropping it while keeping
+  // `parentSessionId` makes the client send a plain session address the Host rejects
+  // with `session/agent-busy` ("subagent Sessions require their durable parent address").
+  const cached = state.entries[b.browseKey('host-a', 'dsh:sub')]!.session!
+  expect(cached).toMatchObject({origin: 'subagent', parentSessionId: 'dsh:root'})
+  expect(state.catalogs['host-a']!.sessions[0]).toMatchObject({origin: 'subagent', parentSessionId: 'dsh:root'})
+  // Sessions without subagent origin keep staying unmarked (fork routing relies on this).
+  const plain = await (async () => {
+    b.saveBrowseCatalog('host-a', [], [session(4)])
+    b.updateBrowseEntry('host-a', 'codex:s', {session: session(4)})
+    await b.flushBrowseMemory()
+    return b.useBrowseMemory.getState().entries[b.browseKey('host-a', 'codex:s')]!.session!
+  })()
+  expect(plain.origin).toBeUndefined()
+  await b.clearBrowseMemory()
+})
+
 it('enforces MAX_CACHED_MESSAGES_PER_SESSION (30) limit on messages snapshot', async () => {
   const a = await load()
   const scope = 'scope-1'

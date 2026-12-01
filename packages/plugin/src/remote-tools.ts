@@ -124,6 +124,11 @@ export function remoteSessionTools(resolve: () => Pick<ClientModeRuntime, 'runSe
         preset: { ...string, description: 'Optional agent preset id from remote_list_presets to use before the first turn.' },
       }, [...Object.keys(target), 'operationId']),
     },
+    remote_create_worktree: {
+      description: 'Create a Git worktree from an existing Harness workspace, then register its directory as a new Harness workspace. The Host requires the exact registered source path and the installed git-worktree plugin. Use branch for an existing branch. Set cutout true to create a new branch from branch; optional name selects its name. Supply a unique operationId. An unknown outcome may already have created a worktree. Inspect remote_list_workspaces and remote_get_operation before retrying. Use the returned workspaceId with remote_create_session.',
+      parameters: object({ ...target, operationId: operation, branch: string, name: string, cutout: { type: 'boolean' } },
+        [...Object.keys(target), 'operationId', 'branch']),
+    },
     remote_select_preset: {
       description: 'Select an agent preset for an existing blank native Harness session before its first turn starts. Fails if the session has already started a turn or the preset is missing or broken. Supply a unique operationId.',
       parameters: object({

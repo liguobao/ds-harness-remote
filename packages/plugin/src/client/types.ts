@@ -1,6 +1,5 @@
 import type { AcpAuthDiagnostic } from '@dsh-remote/protocol'
 import type { LocaleKey } from '../client-locale.js'
-import type { RemoteFileContentProvider } from '../remote-file-content-provider.js'
 
 export interface ControlResult<T = unknown> {
   ok: boolean
@@ -8,9 +7,6 @@ export interface ControlResult<T = unknown> {
   error?: { code?: string; message?: string; details?: Record<string, unknown> }
 }
 
-export interface FileViewerClientServiceLike {
-  registerContentProvider(provider: RemoteFileContentProvider): () => void
-}
 
 export type RemoteTransportPreference = 'lan' | 'p2p' | 'turn' | 'relay'
 
@@ -41,7 +37,6 @@ export interface RemoteStatus {
   }
   remoteFeatures?: {
     commandList: boolean
-    fileViewer: boolean
     terminal?: boolean
     pluginRoute?: boolean
     codex?: boolean
