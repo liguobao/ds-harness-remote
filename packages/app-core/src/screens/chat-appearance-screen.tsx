@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { AlignJustify, Check, Code2, MessageSquare, MoveHorizontal, RotateCcw, Type as TypeIcon, X } from 'lucide-react-native'
+import { AlignJustify, Check, Code2, MessageSquare, MoveHorizontal, Palette, RotateCcw, Type as TypeIcon, X } from 'lucide-react-native'
 import Svg, { Polygon } from 'react-native-svg'
 import { strings as zhCN } from '../locales/i18n'
 import { useAppStore } from '../state/store'
@@ -33,7 +33,7 @@ import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
-type AppearancePickerKey = 'bubble' | 'codeTheme' | 'fontSize' | 'lineSpacing' | 'letterSpacing'
+type AppearancePickerKey = 'accent' | 'bubble' | 'codeTheme' | 'fontSize' | 'lineSpacing' | 'letterSpacing'
 
 function themeOptions(): Array<{ value: ThemePreference; name: string }> {
   return [
@@ -182,12 +182,13 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
   const closePicker = () => setActivePicker(undefined)
 
   const pickerTitle =
-    activePicker === 'bubble' ? zhCN.settings.bubbleStyle
-      : activePicker === 'codeTheme' ? zhCN.settings.codeTheme
-        : activePicker === 'fontSize' ? zhCN.settings.fontSize
-          : activePicker === 'lineSpacing' ? zhCN.settings.lineSpacing
-            : activePicker === 'letterSpacing' ? zhCN.settings.letterSpacing
-              : ''
+    activePicker === 'accent' ? zhCN.settings.accentColor
+      : activePicker === 'bubble' ? zhCN.settings.bubbleStyle
+        : activePicker === 'codeTheme' ? zhCN.settings.codeTheme
+          : activePicker === 'fontSize' ? zhCN.settings.fontSize
+            : activePicker === 'lineSpacing' ? zhCN.settings.lineSpacing
+              : activePicker === 'letterSpacing' ? zhCN.settings.letterSpacing
+                : ''
 
   const pickerListOptions: readonly { value: string; label: string; chosen: boolean; onSelect: () => void }[] =
     activePicker === 'bubble'
@@ -309,57 +310,29 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
         >
           <View style={[styles.column, landscape && { maxWidth: contentMaxWidth }]}>
             <Text style={styles.sectionLabelFirst}>{zhCN.settings.themeAndColor}</Text>
-            <GroupCard style={styles.themeCard}>
-              <View style={styles.themeTiles} accessibilityRole="radiogroup">
-                {themeOptions().map(option => (
-                  <ThemeTile
-                    key={option.value}
-                    value={option.value}
-                    paletteId={appearance.accent}
-                    label={option.name}
-                    selected={option.value === themePreference}
-                    onPress={() => void setThemePreference(option.value)}
-                  />
-                ))}
-              </View>
-              <View style={styles.paletteSection}>
-                <View style={styles.paletteSectionHeader}>
-                  <Text style={styles.paletteSectionTitle}>{zhCN.settings.colorPalette}</Text>
-                  <Text style={styles.paletteSectionCurrent}>{COLOR_PALETTES[appearance.accent].name}</Text>
-                </View>
-                <View style={styles.paletteGrid} accessibilityRole="radiogroup">
-                  {THEME_PALETTE_IDS.map(id => {
-                    const def = COLOR_PALETTES[id]
-                    const chosen = id === appearance.accent
-                    return (
-                      <Pressable
-                        key={id}
-                        accessibilityRole="radio"
-                        accessibilityLabel={def.name}
-                        accessibilityState={{ checked: chosen }}
-                        onPress={() => update({ accent: id })}
-                        style={({ pressed }) => [
-                          styles.paletteCard,
-                          chosen && styles.paletteCardSelected,
-                          pressed && styles.paletteCardPressed,
-                        ]}
-                      >
-                        <View style={styles.paletteCardHeader}>
-                          <Text style={[styles.paletteCardName, chosen && styles.paletteCardNameSelected]} numberOfLines={1}>
-                            {def.name}
-                          </Text>
-                          {chosen && <Check size={14} color={colors.primary} strokeWidth={2.5} />}
-                        </View>
-                        <View style={styles.paletteStrip}>
-                          {PALETTE_STOPS.map(stop => (
-                            <View key={stop} style={[styles.paletteStripStop, { backgroundColor: def.scale[stop] }]} />
-                          ))}
-                        </View>
-                      </Pressable>
-                    )
-                  })}
+            <GroupCard>
+              <View style={styles.themeTilesWrap}>
+                <View style={styles.themeTiles} accessibilityRole="radiogroup">
+                  {themeOptions().map(option => (
+                    <ThemeTile
+                      key={option.value}
+                      value={option.value}
+                      paletteId={appearance.accent}
+                      label={option.name}
+                      selected={option.value === themePreference}
+                      onPress={() => void setThemePreference(option.value)}
+                    />
+                  ))}
                 </View>
               </View>
+              <GroupRow
+                icon={Palette}
+                label={zhCN.settings.accentColor}
+                value={COLOR_PALETTES[appearance.accent].name}
+                accessory={<View style={[styles.accentDot, { backgroundColor: colors.primary }]} />}
+                chevron
+                onPress={() => setActivePicker('accent')}
+              />
             </GroupCard>
 
             <Text style={styles.sectionLabel}>{zhCN.settings.chat}</Text>
@@ -420,19 +393,59 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
           <IconButton label={zhCN.common.close} icon={X} onPress={closePicker} />
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.pickerList}>
-          <GroupCard>
-            {pickerListOptions.map((option, index) => (
-              <GroupRow
-                key={option.value}
-                first={index === 0}
-                label={option.label}
-                selected={option.chosen}
-                chevron={false}
-                accessory={option.chosen ? <Check size={19} color={colors.primary} strokeWidth={2.2} /> : undefined}
-                onPress={option.onSelect}
-              />
-            ))}
-          </GroupCard>
+          {activePicker === 'accent'
+            ? (
+              <View style={styles.paletteGrid} accessibilityRole="radiogroup">
+                {THEME_PALETTE_IDS.map(id => {
+                  const def = COLOR_PALETTES[id]
+                  const chosen = id === appearance.accent
+                  return (
+                    <Pressable
+                      key={id}
+                      accessibilityRole="radio"
+                      accessibilityLabel={def.name}
+                      accessibilityState={{ checked: chosen }}
+                      onPress={() => {
+                        closePicker()
+                        update({ accent: id })
+                      }}
+                      style={({ pressed }) => [
+                        styles.paletteCard,
+                        chosen && styles.paletteCardSelected,
+                        pressed && styles.paletteCardPressed,
+                      ]}
+                    >
+                      <View style={styles.paletteCardHeader}>
+                        <Text style={[styles.paletteCardName, chosen && styles.paletteCardNameSelected]} numberOfLines={1}>
+                          {def.name}
+                        </Text>
+                        {chosen && <Check size={14} color={colors.primary} strokeWidth={2.5} />}
+                      </View>
+                      <View style={styles.paletteStrip}>
+                        {PALETTE_STOPS.map(stop => (
+                          <View key={stop} style={[styles.paletteStripStop, { backgroundColor: def.scale[stop] }]} />
+                        ))}
+                      </View>
+                    </Pressable>
+                  )
+                })}
+              </View>
+            )
+            : (
+              <GroupCard>
+                {pickerListOptions.map((option, index) => (
+                  <GroupRow
+                    key={option.value}
+                    first={index === 0}
+                    label={option.label}
+                    selected={option.chosen}
+                    chevron={false}
+                    accessory={option.chosen ? <Check size={19} color={colors.primary} strokeWidth={2.2} /> : undefined}
+                    onPress={option.onSelect}
+                  />
+                ))}
+              </GroupCard>
+            )}
         </ScrollView>
       </SheetModal>
     </View>
@@ -521,9 +534,16 @@ function createStyles(colors: ThemeColors) {
       marginBottom: spacing.xs,
       paddingLeft: spacing.md,
     },
-    themeCard: {
+    themeTilesWrap: {
       paddingHorizontal: spacing.sm,
       paddingVertical: spacing.md,
+    },
+    accentDot: {
+      width: 12,
+      height: 12,
+      borderRadius: 6,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
     },
     themeTiles: {
       flexDirection: 'row',
@@ -576,30 +596,6 @@ function createStyles(colors: ThemeColors) {
       color: colors.primary,
       fontWeight: '600',
     },
-    paletteSection: {
-      marginTop: spacing.md,
-      paddingTop: spacing.md,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.separator,
-      gap: spacing.sm,
-    },
-    paletteSectionHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingHorizontal: 4,
-    },
-    paletteSectionTitle: {
-      ...type.smallStrong,
-      fontSize: 14,
-      color: colors.muted,
-    },
-    paletteSectionCurrent: {
-      ...type.caption,
-      fontSize: 13,
-      fontWeight: '600',
-      color: colors.primary,
-    },
     paletteGrid: {
       flexDirection: 'row',
       flexWrap: 'wrap',
@@ -613,7 +609,7 @@ function createStyles(colors: ThemeColors) {
       borderRadius: radius.md,
       borderWidth: 1,
       borderColor: colors.border,
-      backgroundColor: colors.background,
+      backgroundColor: colors.surfaceStrong,
       gap: 7,
     },
     paletteCardSelected: {
