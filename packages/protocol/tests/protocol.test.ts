@@ -30,7 +30,6 @@ describe('protocol envelope', () => {
     expect(rpcMethods).toContain('harness.api.call')
     expect(rpcMethods).toContain('harness.api.transfer.open')
     expect(rpcMethods).toContain('harness.api.stream.open')
-    expect(rpcMethods).toContain('fileviewer.call')
     expect(remoteEvents).toContain('harness.api.frame')
     expect(remoteEvents).toContain('harness.api.stream.closed')
   })

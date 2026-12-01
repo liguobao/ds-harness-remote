@@ -133,7 +133,7 @@ describe('AcpRemoteGateway', () => {
       await expect(gateway.call('owner', prompt)).rejects.toMatchObject({ code: 'PROMPT_IN_PROGRESS' })
       finishNew({ stopReason: 'end_turn' })
       await vi.waitFor(() => expect(publish).toHaveBeenCalledWith('agent.acp.frame', expect.objectContaining({
-        frame: { method: 'session/update', params: { sessionId: 'saved', update: { sessionUpdate: 'prompt_completed', stopReason: 'end_turn' } } },
+        frame: { method: 'session/update', params: { sessionId: 'saved', update: { sessionUpdate: 'prompt_completed', stopReason: 'end_turn', turnId: expect.any(String) } } },
       })))
     } finally { finishOld?.({}); finishNew?.({}); await gateway.close() }
   })
@@ -1135,7 +1135,7 @@ describe('AcpRemoteGateway', () => {
             method: 'session/prompt',
             params: { sessionId: 'sess-1', prompt: [{ type: 'text', text: 'hi' }] },
           })
-          expect(accepted).toEqual({ accepted: true, stopReason: 'in_progress' })
+          expect(accepted).toEqual({ accepted: true, stopReason: 'in_progress', turnId: expect.any(String) })
           expect(acp.call).toHaveBeenCalledWith('session/prompt', expect.anything())
 
           inbound?.({

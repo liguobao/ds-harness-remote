@@ -490,7 +490,6 @@ describe('Remote Host feature probing', () => {
       apiProxy: true,
       remoteGateway: false,
       commandList: true,
-      fileViewer: true,
     })
   })
 

@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer'
 import type { AcpAuthDiagnostic, AcpAuthMethod } from '@dsh-remote/protocol'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import { attachSessionUpstreamFailure } from '../../session-upstream-failure.js'
 import { detectUpstreamAuthFailure } from './auth-diagnostics.js'
 import type { AcpAdapterBackend, CursorAcpInbound } from './cursor-process.js'
 
@@ -119,11 +120,13 @@ export class AcpStdioJsonRpcChannel {
       if ('error' in value && value.error !== undefined) {
         const authDiagnostic = detectUpstreamAuthFailure(this.options.getBackend(), value.error, this.options.getAuthMethods())
         if (authDiagnostic) this.options.onAuthDiagnostic(authDiagnostic)
-        pending.reject(this.options.createError(
+        const error = this.options.createError(
           this.options.errorCode('UPSTREAM_ERROR'),
           authDiagnostic?.guidance ?? safeUpstreamError(value.error, this.options.getLabel()),
           authDiagnostic ? { authDiagnostic } : undefined,
-        ))
+        )
+        attachSessionUpstreamFailure(error, value.error)
+        pending.reject(error)
       } else {
         pending.resolve(value.result)
       }

@@ -253,6 +253,7 @@ export interface HarnessDirectoryEntry {
 }
 
 export interface HarnessDirectoryListing {
+  canCreateDirectory?: boolean
   path: string
   home: string
   crumbs: HarnessDirectoryEntry[]
@@ -1066,6 +1067,12 @@ export class HarnessAlphaClient {
       throw new RemoteGatewayError('INVALID_MESSAGE', 'The Host returned an invalid directory listing.')
     }
     return result
+  }
+
+  async hostCreateDirectory(path: string, name: string): Promise<string> {
+    const value = await this.callValue<unknown>('directoryPicker/createDirectory', { path, name })
+    if (typeof value !== 'string' || !value) throw new RemoteGatewayError('INVALID_MESSAGE', 'Invalid directory creation response.')
+    return value
   }
 
   async workspaceList(): Promise<HarnessWorkspaceList> {

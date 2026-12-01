@@ -9,6 +9,7 @@ import {
   type VirtualHistoryTurnWindow,
 } from '../virtual-history-pagination.js'
 import { contentBlocks, toolOutputImageBlocks } from './codex-image-codec.js'
+import { redactDiagnosticText } from '../session-upstream-failure.js'
 import type { CodexModelSelection } from './virtual-catalog.js'
 import { modelSelection } from './virtual-catalog.js'
 import { turnEndReason } from './turn-end-reason.js'
@@ -116,8 +117,9 @@ export function projectCodexNativeHistory(
     }
     turnNumber += 1
     const turnActive = isActiveCodexTurn(turn)
+    const nativeTurnId = typeof turn.id === 'string' && turn.id.length > 0 ? turn.id : undefined
     const time = normalizeTime(turn.createdAt) || normalizeTime(turn.startedAt) || normalizeTime(thread.createdAt) || Date.now()
-    append('turn/start', { turn: turnNumber }, time)
+    append('turn/start', { turn: turnNumber, ...(nativeTurnId === undefined ? {} : { nativeTurnId }) }, time)
     append('step/start', { turn: turnNumber, step: 1 }, time)
     for (let itemIndex = 0;itemIndex < turnItems.length;itemIndex += 1) {
       const item = turnItems[itemIndex]!
@@ -156,6 +158,7 @@ export function projectCodexNativeHistory(
     append('step/end', { turn: turnNumber, step: 1 }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time)
     append('turn/end', {
       turn: turnNumber,
+      ...(nativeTurnId === undefined ? {} : { nativeTurnId }),
       reason: turnEndReason(turn),
     }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time)
   }
@@ -359,19 +362,22 @@ export function itemEvents(
       toolResultEvent(item, turn, step, id, toolResultText(item, type, text), sessionId, cacheToolImages),
     ]
   }
-  if (type === 'error') return [{
-    type: 'assistant/message',
-    data: {
-      turn,
-      step,
-      message: {
-        id,
-        role: 'assistant',
-        content: [{ type: 'text', text: text ?? 'CodeX reported an error.' }],
-        source: { kind: 'model', provider: effectiveSelection.provider, model: effectiveSelection.model },
+  if (type === 'error') {
+    const safeText = text === undefined ? undefined : redactDiagnosticText(text)
+    return [{
+      type: 'assistant/message',
+      data: {
+        turn,
+        step,
+        message: {
+          id,
+          role: 'assistant',
+          content: [{ type: 'text', text: safeText && safeText.length > 0 ? safeText : 'CodeX reported an error.' }],
+          source: { kind: 'model', provider: effectiveSelection.provider, model: effectiveSelection.model },
+        },
       },
-    },
-  }]
+    }]
+  }
   return []
 }
 

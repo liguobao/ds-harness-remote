@@ -17,6 +17,13 @@ import type { PeerConnectionContext } from '../connection-controller.js'
 import type { SafeLogger } from '../logging.js'
 import { RpcError } from '../safe-error.js'
 import {
+  projectSessionUpstreamFailure,
+  propagateSessionUpstreamFailure,
+  readSessionUpstreamFailure,
+  redactDiagnosticText,
+  sanitizeCodexTurnError,
+} from '../session-upstream-failure.js'
+import {
   normalizeVirtualHistoryTurnWindow,
   VirtualHistoryResponseTooLargeError,
 } from '../virtual-history-pagination.js'
@@ -288,13 +295,53 @@ export class CodexRemoteDomain {
     const envelope = parseCallEnvelope(input)
     const call = parseCodexCall(envelope.method, envelope.params)
     const assertCurrent = this.captureCallScope(connectionId)
-    const action = async () => {
-      const result = await this.callInternal(connectionId, call, assertCurrent)
-      assertCurrent()
-      return result
-    }
+    const diagnosticScope = { authorized: false }
     const threadId = threadIdFromParams(call.params)
+    const action = async () => {
+      try {
+        const result = await this.callInternal(connectionId, call, assertCurrent, diagnosticScope)
+        assertCurrent()
+        return result
+      } catch (error) {
+        const mapped = mapAppServerError(error)
+        const upstream = this.resolveAuthorizedUpstreamFailure(
+          connectionId,
+          threadId,
+          diagnosticScope.authorized,
+          assertCurrent,
+          mapped,
+        )
+        if (upstream !== undefined && mapped instanceof RpcError) {
+          throw new RpcError(mapped.code, mapped.message, { upstream }, mapped.retryable)
+        }
+        throw mapped
+      }
+    }
     return threadId === undefined ? action() : this.threadLifecycle.use(threadId, action)
+  }
+
+  private resolveAuthorizedUpstreamFailure(
+    connectionId: string,
+    threadId: string | undefined,
+    authorized: boolean,
+    assertCurrent: () => void,
+    mapped: Error,
+  ): Record<string, unknown> | undefined {
+    if (!authorized || !(mapped instanceof RpcError) || mapped.code !== 'CODEX_UPSTREAM_ERROR' || mapped.details !== undefined) {
+      return undefined
+    }
+    try {
+      assertCurrent()
+    } catch {
+      return undefined
+    }
+    if (threadId !== undefined) {
+      const owner = this.turnOwners.get(threadId)
+      if (owner !== undefined && owner.connectionId !== connectionId) {
+        return undefined
+      }
+    }
+    return readSessionUpstreamFailure(mapped)
   }
 
   useThread<T>(threadId: string, action: () => Promise<T>): Promise<T> {
@@ -356,7 +403,12 @@ export class CodexRemoteDomain {
     }
   }
 
-  private async callInternal(connectionId: string, call: ReturnType<typeof parseCodexCall>, assertCurrent: () => void): Promise<unknown> {
+  private async callInternal(
+    connectionId: string,
+    call: ReturnType<typeof parseCodexCall>,
+    assertCurrent: () => void,
+    diagnosticScope: { authorized: boolean },
+  ): Promise<unknown> {
     assertCurrent()
     const attached = this.peers.has(connectionId)
 
@@ -401,6 +453,7 @@ export class CodexRemoteDomain {
     if (call.method === 'thread/start') {
       const cwd = await this.requireCodexWorkspacePath(call.params.cwd as string)
       assertCurrent()
+      diagnosticScope.authorized = true
       const permission = codexPermission(call.params, 'workspace-write')
       const result = await this.callUpstream(call.method, {
         ...permission.params,
@@ -426,7 +479,9 @@ export class CodexRemoteDomain {
     if (call.method === 'dsh/sessionHistory') {
       const latestHistory = call.params.beforeSeq === undefined && call.params.throughSeq === undefined
       const watermark = latestHistory ? this.nextBufferSeq : undefined
-      const thread = await this.readThreadForHistory(connectionId, threadId!)
+      const thread = await this.readThreadForHistory(connectionId, threadId!, () => {
+        diagnosticScope.authorized = true
+      })
       assertCurrent()
       if (watermark !== undefined) this.pruneBufferedFramesAgainstHistory(threadId!, thread, watermark)
       let page: ReturnType<typeof paginateCodexNativeHistory>
@@ -462,7 +517,9 @@ export class CodexRemoteDomain {
     }
     if (call.method === 'dsh/sessionAttachment') {
       const attachmentId = call.params.attachmentId as string
-      const thread = await this.readThreadForHistory(connectionId, threadId!)
+      const thread = await this.readThreadForHistory(connectionId, threadId!, () => {
+        diagnosticScope.authorized = true
+      })
       const history = projectCodexNativeHistory(thread, `codex:${threadId}`)
       const found = findProjectedImageAttachment(history.entries, attachmentId)
       if (found === undefined) {
@@ -477,6 +534,7 @@ export class CodexRemoteDomain {
     const allowedThread = threadId === undefined ? undefined : await this.readKnownThread(threadId)
     assertCurrent()
     if (threadId !== undefined) {
+      diagnosticScope.authorized = true
       this.rememberThread(connectionId, threadId)
       if (allowedThread !== undefined) this.rememberThreadMeta(threadId, allowedThread.thread, allowedThread.cwd)
     }
@@ -489,7 +547,7 @@ export class CodexRemoteDomain {
       if (this.hasPendingApprovalForThread(threadId!)) {
         throw new RpcError('CODEX_THREAD_BUSY', 'Resolve pending CodeX approvals before changing permissions.')
       }
-      return this.changeThreadPermission(threadId!, call.params, allowedThread!, assertCurrent)
+      return this.changeThreadPermission(connectionId, threadId!, call.params, allowedThread!, assertCurrent)
     }
 
     if (call.method === 'thread/read') {
@@ -504,7 +562,7 @@ export class CodexRemoteDomain {
           this.pruneBufferedFramesAgainstHistory(threadId!, thread, watermark)
         }
       }
-      return result
+      return sanitizeCodexThreadReadResult(result)
     }
     if (call.method === 'thread/unsubscribe') {
       const bridge = this.peers.get(connectionId)
@@ -955,11 +1013,12 @@ export class CodexRemoteDomain {
       this.attention?.onSessionRemoved('codex', `codex:${threadId}`)
       if (!releasing) this.recentFrames.delete(threadId)
     }
+    const sanitizedParams = sanitizeCodexInboundParams(message.method, message.params)
     if (message.method === 'turn/completed' && threadId !== undefined) {
       this.turnOwners.delete(threadId)
       this.clearTurnWatchdog(threadId)
       this.threadLifecycle.active(threadId, false)
-      const turn = isRecord(message.params) && isRecord(message.params.turn) ? message.params.turn : undefined
+      const turn = isRecord(sanitizedParams) && isRecord(sanitizedParams.turn) ? sanitizedParams.turn : undefined
       const turnStatus = typeof turn?.status === 'string' ? turn.status : undefined
       if (turnStatus === 'interrupted' || turnStatus === 'cancelled') {
         this.attention?.onSessionCancelled('codex', `codex:${threadId}`)
@@ -1030,7 +1089,7 @@ export class CodexRemoteDomain {
     if (this.turnOwners.has(threadId)) this.armTurnWatchdog(threadId)
     await this.publishToThread(threadId, {
       method: message.method,
-      params: message.params,
+      params: sanitizedParams,
     }, receivedAt)
   }
 
@@ -1125,9 +1184,13 @@ export class CodexRemoteDomain {
 
   private async publishToThread(
     threadId: string,
-    frame: { method: string; params: unknown },
+    rawFrame: { method: string; params: unknown },
     receivedAt = Date.now(),
   ): Promise<void> {
+    const frame = {
+      method: rawFrame.method,
+      params: sanitizeCodexInboundParams(rawFrame.method, rawFrame.params),
+    }
     const subscribers = [...this.peers.values()].filter(peer => peer.hasThreadSubscription(threadId))
     if (subscribers.length === 0) {
       this.bufferFrame(threadId, frame, receivedAt)
@@ -1295,11 +1358,19 @@ export class CodexRemoteDomain {
   }
 
   private async changeThreadPermission(
+    connectionId: string,
     threadId: string,
     params: Record<string, unknown>,
     allowed: { thread: Record<string, unknown>; cwd?: string },
     assertCurrent: () => void,
   ): Promise<unknown> {
+    const assertCanMutate = () => {
+      assertCurrent()
+      const owner = this.turnOwners.get(threadId)
+      if (owner !== undefined && owner.connectionId !== connectionId) {
+        throw new RpcError('CODEX_THREAD_BUSY', 'Another Remote client is writing to this CodeX thread.')
+      }
+    }
     const permission = codexPermission(params)
     const settings: Record<string, unknown> = {
       ...codexTurnPermissionParams(permission, allowed.cwd),
@@ -1309,10 +1380,10 @@ export class CodexRemoteDomain {
     try {
       // Loaded threads can reject resume or ignore its configuration overrides.
       await this.callUpstream('thread/settings/update', { threadId, ...settings })
-      assertCurrent()
+      assertCanMutate()
       result = { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy }
     } catch (error) {
-      assertCurrent()
+      assertCanMutate()
       // Threads created in this App Server process may not be persisted yet;
       // the resume contract rejects them even though the thread is usable.
       // Treating that as a loaded thread keeps new-session permission changes
@@ -1330,19 +1401,19 @@ export class CodexRemoteDomain {
           ...codexThreadPermissionParams(permission),
           excludeTurns: true,
         })
-        assertCurrent()
+        assertCanMutate()
       } catch (resumeError) {
-        assertCurrent()
+        assertCanMutate()
         if (isUnpersistedThreadError(resumeError)) {
           return { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy }
         }
         throw resumeError
       }
       await this.assertResultThreadAllowed(result)
-      assertCurrent()
+      assertCanMutate()
       if (codexPermissionPresetFromResponse(result) !== params.permissionPreset) {
         await this.callUpstream('thread/settings/update', { threadId, ...settings })
-        assertCurrent()
+        assertCanMutate()
         result = { ...(isRecord(result) ? result : {}), ...settings, sandbox: settings.sandboxPolicy }
       }
     }
@@ -1480,8 +1551,13 @@ export class CodexRemoteDomain {
     return { thread, ...(typeof thread.cwd === 'string' && thread.cwd.length > 0 ? { cwd: thread.cwd } : {}) }
   }
 
-  private async readThreadForHistory(connectionId: string, threadId: string): Promise<Record<string, unknown>> {
+  private async readThreadForHistory(
+    connectionId: string,
+    threadId: string,
+    onAuthorized?: () => void,
+  ): Promise<Record<string, unknown>> {
     const { thread: metadata } = await this.readKnownThread(threadId)
+    onAuthorized?.()
     try {
       return { ...metadata, turns: await this.readThreadTurns(connectionId, threadId, 'full') }
     } catch (fullError) {
@@ -2510,9 +2586,153 @@ function mapAppServerError(error: unknown): Error {
     if (error.code === 'CODEX_UPSTREAM_ERROR' && isActiveWriterMessage(error.message)) {
       return new RpcError('CODEX_THREAD_BUSY', 'The selected CodeX thread is already active in another CodeX client.')
     }
-    return new RpcError(error.code, error.message, undefined, error.code === 'CODEX_REQUEST_TIMEOUT')
+    const mapped = new RpcError(error.code, error.message, undefined, error.code === 'CODEX_REQUEST_TIMEOUT')
+    if (error.code === 'CODEX_UPSTREAM_ERROR') {
+      propagateSessionUpstreamFailure(mapped, error)
+    }
+    return mapped
   }
   return new RpcError('CODEX_UPSTREAM_ERROR', 'Codex App Server could not complete the request.')
+}
+
+function sanitizeCodexThreadReadResult(result: unknown): unknown {
+  if (!isRecord(result) || !isRecord(result.thread) || !Array.isArray(result.thread.turns)) {
+    return result
+  }
+  return {
+    ...result,
+    thread: {
+      ...result.thread,
+      turns: result.thread.turns.map(rawTurn => sanitizeCodexTurn(rawTurn)),
+    },
+  }
+}
+
+function sanitizeCodexInboundParams(method: string, params: unknown): unknown {
+  if (!isRecord(params)) return params
+  if (method === 'turn/completed' && isRecord(params.turn)) {
+    return {
+      ...params,
+      turn: sanitizeCodexTurn(params.turn),
+    }
+  }
+  if ((method === 'item/completed' || method === 'item/started') && isRecord(params.item) && params.item.type === 'error') {
+    return {
+      ...params,
+      item: sanitizeCodexErrorItem(params.item),
+    }
+  }
+  return params
+}
+
+function sanitizeCodexTurn(rawTurn: unknown): unknown {
+  if (!isRecord(rawTurn)) return rawTurn
+  const hasError = rawTurn.error !== undefined && rawTurn.error !== null
+  const sanitizedError = hasError ? sanitizeCodexTurnError(rawTurn.error) : undefined
+  const items = Array.isArray(rawTurn.items)
+    ? rawTurn.items.map(item => (isRecord(item) && item.type === 'error' ? sanitizeCodexErrorItem(item) : item))
+    : undefined
+  if (!hasError && items === undefined) return rawTurn
+  return {
+    ...rawTurn,
+    ...(hasError ? { error: sanitizedError } : {}),
+    ...(items !== undefined ? { items } : {}),
+  }
+}
+
+const CODEX_ERROR_ITEM_EXPLICIT_KEYS = new Set([
+  'id',
+  'type',
+  'status',
+  'createdAt',
+  'updatedAt',
+  'text',
+  'message',
+  'content',
+  'summary',
+  'output',
+  'aggregatedOutput',
+  'error',
+])
+
+function sanitizeCodexErrorDisplayText(raw: string): string {
+  const safe = redactDiagnosticText(raw)
+  return safe.length > 0 ? safe : 'CodeX reported an error.'
+}
+
+function sanitizeCodexErrorItem(item: Record<string, unknown>): Record<string, unknown> {
+  const next: Record<string, unknown> = { type: 'error' }
+  if (typeof item.id === 'string') next.id = item.id
+  if (typeof item.status === 'string') next.status = item.status
+  for (const timeKey of ['createdAt', 'updatedAt'] as const) {
+    const value = item[timeKey]
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      next[timeKey] = value
+    } else if (typeof value === 'string') {
+      const safeTime = redactDiagnosticText(value)
+      if (safeTime.length > 0) next[timeKey] = safeTime
+    }
+  }
+  for (const textKey of ['text', 'message', 'output', 'aggregatedOutput'] as const) {
+    const value = item[textKey]
+    if (typeof value === 'string') {
+      next[textKey] = sanitizeCodexErrorDisplayText(value)
+    }
+  }
+  if (typeof item.content === 'string') {
+    next.content = sanitizeCodexErrorDisplayText(item.content)
+  } else if (Array.isArray(item.content)) {
+    next.content = item.content.flatMap<string | Record<string, unknown>>(part => {
+      if (typeof part === 'string') {
+        return [sanitizeCodexErrorDisplayText(part)]
+      }
+      if (!isRecord(part)) return []
+      const sanitizedPart: Record<string, unknown> = {}
+      if (typeof part.type === 'string') sanitizedPart.type = part.type
+      for (const partKey of ['text', 'content', 'message'] as const) {
+        if (typeof part[partKey] === 'string') {
+          sanitizedPart[partKey] = sanitizeCodexErrorDisplayText(part[partKey])
+        }
+      }
+      return Object.keys(sanitizedPart).length > 0 ? [sanitizedPart] : []
+    })
+  }
+  if (Array.isArray(item.summary)) {
+    next.summary = item.summary
+      .filter((entry): entry is string => typeof entry === 'string')
+      .map(entry => redactDiagnosticText(entry))
+      .filter(entry => entry.length > 0)
+  }
+  if (item.error !== undefined && item.error !== null) {
+    next.error = sanitizeCodexTurnError(item.error)
+  }
+  const extra: Record<string, unknown> = {}
+  let hasExtra = false
+  for (const key of Object.keys(item)) {
+    if (CODEX_ERROR_ITEM_EXPLICIT_KEYS.has(key)) continue
+    Object.defineProperty(extra, key, {
+      value: item[key],
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    })
+    hasExtra = true
+  }
+  if (hasExtra) {
+    const projectedExtra = projectSessionUpstreamFailure(extra)
+    if (projectedExtra !== undefined) {
+      for (const key of Object.keys(projectedExtra)) {
+        if (Object.prototype.hasOwnProperty.call(next, key)) continue
+        Object.defineProperty(next, key, {
+          value: projectedExtra[key],
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        })
+      }
+    }
+  }
+  return next
 }
 
 function errorCode(error: unknown): string {

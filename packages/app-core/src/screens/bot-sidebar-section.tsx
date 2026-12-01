@@ -331,8 +331,8 @@ export function BotSidebarSection({
     },
   ]
 
-  const surfaceBg = scheme === 'light' ? '#FFFFFF' : colors.surface
-  const filterPillBg = scheme === 'light' ? '#F2F2F7' : colors.grouped
+  const surfaceBg = colors.surface
+  const filterPillBg = scheme === 'light' ? (colors.surfaceMuted ?? colors.surfaceStrong) : colors.surfaceMuted ?? colors.grouped
 
   const showBots = filter === 'all' || filter === 'bots'
   const showRooms = filter === 'all' || filter === 'rooms'

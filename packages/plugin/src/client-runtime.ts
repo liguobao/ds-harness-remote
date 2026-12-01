@@ -41,7 +41,6 @@ import {
 import type { ResolvedConfig } from './config.js'
 import type { HostWebServerLike } from './control-route.js'
 import { registerControlRoute } from './control-route.js'
-import type { RemoteFileViewerEndpoint } from './file-viewer-contract.js'
 import { harnessSessionGeneration } from './harness-version.js'
 import type { HostIdentity, IdentityStore } from './identity-store.js'
 import { uuidV7 } from './ids.js'
@@ -182,7 +181,6 @@ export class ClientModeRuntime {
       openCursorWorkspace: (...args) => owner.openCursorWorkspace(...args),
       createCursorWorkspace: (...args) => owner.createCursorWorkspace(...args),
       consumeWorkspaceSelection: (...args) => owner.consumeWorkspaceSelection(...args),
-      callRemoteFileViewer: (...args) => owner.callRemoteFileViewer(...args),
       activeCodexRemote: (...args) => owner.codexStreamBridge.activeCodexRemote(...args),
       requireLocalCodex: (...args) => owner.codexStreamBridge.requireLocalCodex(...args),
       localCodexAvailable: (...args) => owner.codexStreamBridge.localCodexAvailable(...args),
@@ -910,21 +908,6 @@ export class ClientModeRuntime {
     ])
     const failure = results.find(result => result.status === 'rejected')
     if (failure?.status === 'rejected') throw failure.reason
-  }
-
-  private async callRemoteFileViewer(
-    endpoint: RemoteFileViewerEndpoint,
-    payload: unknown,
-    signal?: AbortSignal,
-  ): Promise<unknown> {
-    const remote = this.connected
-    if (remote === undefined || this.status().mode !== 'remote') {
-      throw new ClientModeError('REMOTE_NOT_CONNECTED', 'No Remote Host is selected.', true)
-    }
-    if (!remote.features.fileViewer) {
-      throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The selected Remote Host does not support remote file viewing.')
-    }
-    return remote.client.rpc('fileviewer.call', { endpoint, payload }, signal)
   }
 
   private async pluginRoute(route: string, body: unknown, signal: AbortSignal): Promise<PluginRouteCallResult> {

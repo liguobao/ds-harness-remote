@@ -2,7 +2,6 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { createRpcRequest, type RemoteWorkspaceTypeDescription } from '@dsh-remote/protocol'
 import { describe, expect, it, vi } from 'vitest'
 import type { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
-import type { RemoteFileViewerBridge } from '../src/file-viewer-bridge.js'
 import type { SafeLogger } from '../src/logging.js'
 import { RpcRouter } from '../src/rpc-router.js'
 import type { PluginRouteBridge } from '../src/plugin-route-bridge.js'
@@ -76,20 +75,6 @@ describe('RpcRouter', () => {
     expect(appendTransfer).toHaveBeenCalledOnce()
     expect(opened).toMatchObject({ type: 'rpc.response', payload: { result: { opened: true } } })
     expect(chunked).toMatchObject({ type: 'rpc.response', payload: { result: { accepted: true } } })
-  })
-
-  it('routes only the explicit File Viewer call through its bridge', async () => {
-    const fileViewer = { call: vi.fn(async () => ({ exists: true })) } as unknown as RemoteFileViewerBridge
-    const router = createRouter({}, fileViewer)
-    const response = await router.handle({
-      v: 1,
-      id: 'fileviewer-request',
-      type: 'rpc.request',
-      timestamp: Date.now(),
-      payload: { method: 'fileviewer.call', params: { endpoint: 'stat', payload: { path: '/workspace/report.md' } } },
-    })
-    expect(fileViewer.call).toHaveBeenCalledWith({ endpoint: 'stat', payload: { path: '/workspace/report.md' } })
-    expect(response).toMatchObject({ type: 'rpc.response', payload: { result: { exists: true } } })
   })
 
   it('does not log errors returned by Host bridges', async () => {
@@ -385,7 +370,7 @@ describe('RpcRouter', () => {
 
 function createRouter(
   overrides: Record<string, unknown> = {},
-  fileViewer?: RemoteFileViewerBridge,
+  _reserved?: undefined,
   logger?: SafeLogger,
   capabilities?: () => readonly string[],
   codex?: CodexPeerBridge,
@@ -395,5 +380,5 @@ function createRouter(
   const bridge = Object.keys(overrides).length === 0 ? undefined : {
     closeAll: vi.fn(async () => undefined), ...overrides,
   } as unknown as HarnessRemoteBridge
-  return new RpcRouter(undefined, logger, fileViewer, bridge, capabilities, codex, undefined, undefined, workspaceTypes, pluginRoute)
+  return new RpcRouter(undefined, logger, undefined, bridge, capabilities, codex, undefined, undefined, workspaceTypes, pluginRoute)
 }

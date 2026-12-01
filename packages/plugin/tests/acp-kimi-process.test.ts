@@ -395,7 +395,6 @@ describe('KimiAcpClient', () => {
     }
     expect(remoteHostFeatures()).toEqual({
       commandList: false,
-      fileViewer: false,
       terminal: false,
       remoteGateway: false,
       codex: false,

@@ -732,6 +732,31 @@ describe('HarnessRemoteBridge', () => {
     }
   })
 
+  it('creates exactly one child directory without registering a workspace', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-picker-'))
+    const dispatch = vi.fn()
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined))
+    const create = (path: string, name: string) => bridge.call({
+      endpoint: 'directoryPicker/createDirectory', payload: { args: { path, name } },
+    })
+    try {
+      const result = await create(root, 'project')
+      expect(result.ok).toBe(true)
+      if (!result.ok || typeof result.value !== 'string') throw new Error('Expected a directory path')
+      expect((await stat(result.value)).isDirectory()).toBe(true)
+      await expect(create(result.value, 'nested')).resolves.toEqual({ ok: true, value: join(result.value, 'nested') })
+      await expect(create(root, 'project')).rejects.toMatchObject({ code: 'ALREADY_EXISTS' })
+      for (const name of ['', '.', '..', 'a/b', 'a\\b', 'bad\0name']) {
+        await expect(create(root, name)).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      }
+      await expect(create('relative', 'child')).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      await expect(create(join(root, 'missing'), 'child')).rejects.toMatchObject({ code: 'DIRECTORY_CREATE_FAILED' })
+      expect(dispatch).not.toHaveBeenCalled()
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('falls back to Host directory metadata for the v0.1.2-rc.1 native-only picker failure', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-remote-alpha-directory-'))
     await mkdir(join(root, 'project'))
@@ -758,6 +783,7 @@ describe('HarnessRemoteBridge', () => {
         ok: true,
         value: {
           path: root,
+          canCreateDirectory: true,
           entries: [{ name: 'project', path: join(root, 'project') }],
         },
       })

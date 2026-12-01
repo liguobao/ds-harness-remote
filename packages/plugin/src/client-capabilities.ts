@@ -8,7 +8,6 @@ import { ClientModeError, isRecord } from './client-runtime-contract.js'
 export function remoteHostFeatures(clientVersion?: string): RemoteHostFeatures {
   return {
     commandList: false,
-    fileViewer: false,
     terminal: false,
     remoteGateway: false,
     codex: false,
@@ -65,7 +64,6 @@ export async function probeRemoteHostFeatures(
     ...(capabilities.has(MEMBER_RELAY_UPLOAD_CAPABILITY) ? { memberRelayUpload: true } : {}),
     ...(capabilities.has('workspace.upload.v1') && capabilities.has('workspace.upload.binary.v1') ? { binaryUpload: true } : {}),
     commandList: remoteGateway,
-    fileViewer: capabilities.has('fileviewer.read.v1'),
     terminal,
     remoteGateway,
     ...(sessionFormat === undefined ? {} : { sessionFormat }),

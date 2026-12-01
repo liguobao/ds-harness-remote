@@ -747,7 +747,7 @@ Plugin Host 的 Harness 业务路由只接受 capability 对应的官方 Typert 
 `harness.remote.transfer.commit`、`harness.remote.transfer.read`、`harness.remote.transfer.close`、
 `harness.remote.stream.open`、`harness.remote.stream.close`。所有新旧 Host 都可接受只读的
 `harness.transport.describe` capability 探测；旧 Host 对此返回 `METHOD_NOT_FOUND`。
-文件预览使用 `fileviewer.read.v1` capability 下的 `fileviewer.call`。可选 Codex 领域仍属于同一个 Remote Plugin，
+可选 Codex 领域仍属于同一个 Remote Plugin，
 但在线上仍使用独立的 `codex.appserver.v1` / `codex.appserver.transfer.v1` capability、
 `codex.app.*` RPC 和 event namespace；只有认证 Client Plugin 内的临时展示 target 可以把它包装成
 原生 Harness Session carrier，Android Client 则只能在本机内存中投影到已有移动端状态。Host、Server
@@ -846,13 +846,24 @@ Host `HostAttentionTracker`，保持多端收件箱与盲信号一致。
 ### 16.4 plugin.route.call
 
 `plugin.route.call`（capability `plugin.route.v1`）把 Host 本机其他 DSH 插件的 HTTP 路由
-（当前仅 ds-bot 的 `POST api/bot`）通过认证业务通道转发给远程 Client。Host 与 Client
-控制入口只接受 `route` 精确等于编译期固定白名单中的 `api/bot`；其他插件路径、官方
+通过认证业务通道转发给远程 Client。Host 与 Client
+控制入口只接受 `route` 精确等于固定白名单中的 `api/bot`、`api/session/uploadFileBinary` 和 `plugin/git-worktree/worktree`；其他插件路径、官方
 Harness RPC 路径、路径规范化变体及 query 均以 `INVALID_MESSAGE` 拒绝，不进入本机
 Connection handler。不得通过该入口绕过 Harness Remote allowlist、Remote 设置限制或
-终端归属与输入权校验。`body` 只允许 `{ endpoint, payload? }`，`payload` 为普通 JSON
+终端归属与输入权校验。`api/bot` 的 `body` 只允许 `{ endpoint, payload? }`，`payload` 为普通 JSON
 对象或 `null`（数组与原始值拒绝）；额外顶层字段拒绝。Host 在进入任何本机 carrier 前
 按 `endpoint` 执行编译期固定操作白名单，新增上游操作默认拒绝。
+
+`plugin/git-worktree/worktree` 只接受 `{ workspaceId, repoPath, branch, cutout?, name? }`。
+Host 从官方 `workspace/follow` 读取已注册工作区。Host 要求 `repoPath` 等于该工作区的主 Git 仓库根目录。
+Host 允许祖先目录中的系统符号链接。Host 拒绝源目录自身和 worktree 布局中的符号链接。
+Host 转发时删除 `workspaceId`，并将 `repoPath` 改为真实路径。
+Host 拒绝空白 `name`、控制字符、路径分隔符和 `..`。
+Host 要求返回的目录位于源仓库的 `.dsh/gitworktree` 直属目录下，且与源仓库共享 Git 数据目录。
+Host 只返回已验证的 `path` 和 `created`。远程工具调用 `workspace/create` 注册该目录。
+调用方可用返回的 `workspaceId` 调用 `remote_create_session`。
+远程工具用 `operationId` 保存创建结果。HTTP 500 等结果为 `unknown`，调用方不得自动重试。
+注册失败时，回执保留已知路径供用户检查。
 
 2026-11-28 对齐 [DS-Bot v0.4.1](https://github.com/Fei2411/DS-Bot/tree/v0.4.1)：
 暴露团队与会话相关命名 endpoint（含模型供应商、密钥、连接器、IM、部分电脑/浏览器辅助动作、诊断、头像、分组、记忆编辑与 Side Chat），并保留旧 Host 兼容端点 `btw`、`btw-cancel`、`room-continue`、`bot-new-part`、`bot-open-part`。
@@ -902,6 +913,7 @@ Host 未注入本机路由服务时不得宣告 `plugin.route.v1`，此时 `plug
 `FEATURE_NOT_SUPPORTED`。
 
 对于 `api/bot`，`PluginRouteBridge` 在注入了 `localDsBotCall` 且未处于 30s 终端不可用冷却期时，优先直调本机 `dsBot/call` RPC；仅当返回终端不可用错误码（`gateway/not-found`、`gateway/invocation-unavailable`、`METHOD_NOT_FOUND`）时切换 30s HTTP 冷却并回落到本地 HTTP / Shared Fetch 路径（非终端失败直接报错，不重放 mutation）。在 Shared Fetch 路径下，Host 优先通过官方 Connection 的 `createSharedFetchHandler('/api')` 调用已注册的本机 Fetch 路由；进入此处的 peer 已通过 Remote channel 的账号、信任与加密校验，无需 HTTP listener 或浏览器 Cookie，适用于 Desktop。仅旧版缺少该 carrier 时使用认证后的 loopback HTTP（401 仅当只读操作且重新换取 Cookie 成功时取消原响应体并重试一次）；不存在可用 carrier 时返回 503，未注册路由保留官方 404。
+`plugin/git-worktree/worktree` 是 webServer 路由。Host 只通过认证后的 loopback HTTP 调用它。Host 不重试创建请求。
 
 浏览器兼容入口在 Client bundle 注册时安装，仅拦截同源 `POST api/bot`（含文档代理前缀）。
 每次请求先通过本机控制接口读取当前 authority；控制 HTTP 请求必须使用官方
@@ -934,7 +946,6 @@ Host handshake 的 capability 例子：
   "harness.remote.transfer.v1",
   "harness.remote.stream.transfer.v1",
   "remote.compaction.async.v1",
-  "fileviewer.read.v1",
   "workspace.upload.v1",
   "codex.appserver.v1",
   "codex.appserver.transfer.v1",
@@ -1160,12 +1171,14 @@ Harness `0.2.1-rc.1` 要求显式 Peer：仅在 ConnectionController 完成账�
 
 固定 allowlist 包括原生 UI 所需的 Session、Workspace、Commands、Goals、Settings、
 Credentials、LLM、Skills、Subagents、Message Feedback、Plugin Inventory、File References、
-Session Reference、只读 `directoryPicker/list` 与布尔能力探测 `session/canOpenWorkspacePath`
+Session Reference、只读 `directoryPicker/list`、单次调用 `directoryPicker/createDirectory` 与布尔能力探测 `session/canOpenWorkspacePath`
 endpoints、只读 `remoteAccess/follow`，以及 Gateway 内部的 `$events` 和
-`$events/result`。明确禁止 `directoryPicker/pick`、`directoryPicker/createDirectory`、
+`$events/result`。明确禁止 `directoryPicker/pick`、
 `session/openWorkspacePath`、Settings/native open、动态 Cordis package/source/runtime 操作、
 Agent Preset copy/delete 和任何未列出的 endpoint。对于智能体协作（Agent Team），固定 allowlist 仅包含 `agentTeams/setEnabled` 一个 unary 端点，不按 `agentTeams/*` 命名空间开放其他方法，且禁止经 `harness.remote.stream.open` 打开。endpoint 必须命中代码内固定集合，不能
-根据 Typert registry 动态扩张。`directoryPicker/list` 遇到只支持 Browser capability 的 Host
+根据 Typert registry 动态扩张。Harness 的目录列表可返回 `canCreateDirectory: true`。此时 Client 可单次调用 `directoryPicker/createDirectory`，传入 `{ args: { path, name } }`，在现有绝对父目录下创建一个未占用名称的子目录并返回绝对路径字符串。该操作不注册工作区，不自动重放。
+
+`directoryPicker/list` 遇到只支持 Browser capability 的 Host
 picker 时，可以退回 Plugin Host 本地只读目录枚举；`session/canOpenWorkspacePath` 可基于该
 受限枚举返回 `true`，且仍只允许单层目录元数据。Client 的 Gateway target switch 必须让
 `dynamicCordisRunner/*` 固定调用本地 Gateway，不得因选中远端 Host 而把本机 UI/runtime
@@ -1309,7 +1322,7 @@ Android 用户可显式下载工作区原文件到手机（Android 10+ 使用 Me
 realpath 后的规范根目录计算，避免符号链接父目录或大小写差异造成误拒；边界本身不变。当 Host 尚未迁移或已迁移包名时，桥接层仅在收到 `gateway/invocation-unavailable` 时在 `officeKit/*` 与 `officeToPdf/*` 之间做只读回退。拒绝结果可在
 `rpc.error.details.reason` 中携带稳定的安全分类（`scope-missing`、`authority-unavailable`、`root-invalid`、
 `outside-root`、`symlink`、`not-regular-file`、`not-found`、`too-large`、`io`），不得包含路径、文件名、
-文件正文或原始文件系统错误。旧 `fileviewer.read.v1` 仍使用 provider 授权。
+文件正文或原始文件系统错误。
 桌面端点击已提交用户消息中的上传附件时，侧栏以会话 ID、附件摘要 ID 和文件名定位原件。
 Host 仅接受同一加密连接上通过官方 `session/follow` 或 `session/page` 交付给该会话的结构化附件引用，
 再通过 Host 附件服务定位原件并复用只读文件预览。浏览器提交的本机路径和消息正文中的路径均不能授予附件访问权限。
@@ -1380,36 +1393,6 @@ HTTP 请求/响应和 WS 消息在端到端加密通道中传输，Relay 只处�
 硬编码远端 localhost 地址、外部重定向、HTTPS upstream、远程 Web preview gateway、Android
 预览 UI 不在本版范围。浏览器必须支持 `.localhost` 的 loopback 解析；预览域名是临时访问凭据，
 退出 Remote 或断线关闭监听器。普通公网网页仍由原生侧栏浏览器直接访问。
-
-### File Viewer read bridge
-
-`fileviewer.read.v1` 仅用于把已安装 `dsh-file-viewer` 的现有只读能力带到 Remote UI，
-不构成通用文件系统 RPC。业务方法只有 `fileviewer.call`：
-
-```json
-{
-  "endpoint": "readRange",
-  "payload": {
-    "path": "/workspace/report.csv",
-    "offset": 0,
-    "length": 524288
-  }
-}
-```
-
-`endpoint` 只允许：
-
-- `stat`：payload `{ "path": locator }`；
-- `readRange`：payload `{ "path": locator, "offset": nonNegativeInteger, "length": 1..524288 }`；
-- `list`：payload `{ "path": locator }`，返回最多 1000 项。
-
-Host 必须调用 `fileViewerHost` 服务，让被选中的 File Viewer provider 执行根目录或 locator
-授权；Remote 不得直接调用 Node filesystem 绕过该边界。Host 必须再次验证返回 schema 和
-大小。Client 可把多个不超过 512 KiB 的 range 拼成 File Viewer 所需的较大读取。
-
-禁止 `readHead`（Client 以 offset 0 的 `readRange` 实现）、`openExternal`、写入、上传、删除、
-重命名、执行和任意 endpoint。Host 未安装 File Viewer、请求超限、provider 拒绝或返回异常时
-必须 fail closed。错误不得回显 Host 内部路径或原始 filesystem 异常。
 
 ### Agent ACP domain
 
@@ -1502,6 +1485,8 @@ History 显式后端及 Session 前缀必须与已绑定的后端一致；Cursor
 Pi 使用独立 `agent.acp.pi.v1`，工作区 ID 为 `pi:cwd:<encoded-path>`、展示 Session ID 为 `pi:<native-id>`。Pi 首版仅接收文字 Prompt，不因上游支持 image 而放宽 Remote 图片策略。Host 从 `pi-acp` 的标准 `session/list` 获取目录 authority，所有目录仍须 `realpath` 确认为真实目录；历史经独立 wrapper 的 `session/load` 通知恢复。活动 Session 的 wrapper 不与历史读取共享，Client 断线不取消正在运行的 Prompt。Pi 工具由本机 Pi 执行，默认无逐工具审批；Host Pi 扩展发出的 confirm 经上游 `session/request_permission` 使用同一单次审批契约，Remote 不自动安装扩展或虚构工具沙箱。Pi 目录/历史读取失败必须保留错误，不投影为成功的空结果。历史工具输出使用原生 `tool/result` 事件，并保留 bash terminal 输出及失败状态；`pi-acp@0.0.34` 未重放的原始 thinking、工具输入、消息 ID 和时间不能由 Remote 伪造，未知时间为 `0`，消息 ID 仅为稳定投影标识。后端前缀、归属和工具 scope 校验与其他 ACP 后端相同，不扩大 Harness/Codex API。
 
 Pi 首次 Prompt 的可信 cwd / `session/load` 准备阶段也接受 `session/cancel`；已取消的准备任务不得再向上游提交 Prompt，原 Prompt call 最终返回 `{ accepted: false, stopReason: 'cancelled' }`。旧准备任务完成或失败不能释放后续新 turn 的 reservation，不向新 turn 发送迟到的旧 completion。已提交的 Prompt 仍由上游确认停止；断线不取消 Prompt。Client 投影须区分 `prompt_failed`、`stopReason: 'cancelled'`、`max_tokens` 与正常结束，不得把失败或中断改写为完成。
+
+`session/prompt` 可选携带 `_meta['openandroidintelligence/clientRequestId']`（1–128 字符的非空控制字符安全字符串，Host 校验后剥离 `_meta`，不转发给上游适配器），受理后返回 `{ accepted: true, stopReason: 'in_progress', turnId }`。终态 `prompt_completed` / `prompt_failed` 帧携带 `turnId`，并仅向原发起连接（含同一连接的缓冲重放，绝不跨连接）回显 `clientRequestId`。`prompt_failed` 保留既有分类码 `code`，并在上游返回错误时附带经清理的 `error` 诊断详情（剥离凭据、主机路径、堆栈与隐藏提示词，UTF-8 JSON 预算不超过 32 KiB）。对已授权且当前连接有权访问（`dsh/sessionHistory` 按剥离前缀后的原生 `conversationId` 复核无其他连接独占且后端匹配）的 `agent.acp.call` 上游失败，Host 可在 `rpc.error.details.upstream` 中附带同等脱敏的上游诊断；Host 日志仍只记录安全错误码。
 
 Cursor adapter 实现细节见 [ACP Remote](acp-remote.md)。
 
@@ -1648,6 +1633,8 @@ Thread；仅当它仍属于该工作区的 Host catalog 时恢复，否则选择
 只是 Host 侧的事件过滤器，不得因纯查看自动调用 `thread/resume`。用户明确继续发送前才
 resume；如果 App Server 因 Thread 已在本进程加载而拒绝重复 resume，Host 可在已经完成
 `thread/read` 归属校验后把该操作视为幂等成功。不确定结果的 turn、rename 或 archive 不自动重放。
+
+当已通过 workspace authority、实时作用域与写租约归属校验的会话/Thread 级 `codex.app.call` 请求遭 App Server 拒绝（`CODEX_UPSTREAM_ERROR`）时，Host 可在 `rpc.error.details.upstream` 中附带经脱敏的诊断详情（剥离凭据、主机路径、堆栈与隐藏提示词，UTF-8 预算不超过 32 KiB）；`CODEX_THREAD_NOT_ALLOWED`、`CODEX_THREAD_BUSY`、`CODEX_TURN_OWNED`、`CODEX_GOALS_UNAVAILABLE`、`CODEX_THREAD_UNMATERIALIZED` 及非会话级请求均不得附带 `details.upstream`，日志仍只记录安全错误码。`thread/read(includeTurns:true)`、实时 `turn/completed`（及 `item/completed` 错误项）与 `dsh/sessionHistory` 在出站前均须统一脱敏上游失败信息并保留有限数值 `code`、`codex_error_info` 与 `codexErrorInfo`；非空 `turn.error` 全量脱敏后仍保证回退为非空 `{ message: 'CodeX turn failed.', code: 'codex-turn-failed' }`。当上游 `turn.id` 非空时，`dsh/sessionHistory` 的 `turn/start` 与 `turn/end` 可附带 `nativeTurnId`。
 
 ### Workspace upload
 
@@ -2005,7 +1992,7 @@ pong 回显 nonce。Heartbeat 不能携带业务数据。
 错误 message 面向用户但不包含内部路径、stack、secret 或原始异常。`retryable` 只表示同一操作稍后重试可能成功，不代表 Client 应自动重放非幂等请求。`error.payload.connectionId` 为可选字段；存在时错误作用域仅限该逻辑连接。
 
 错误码字段可以使用非空扩展字符串。子系统扩展应使用稳定前缀。
-当前前缀包括 `CODEX_*`、`FILE_VIEWER_*` 和 `UPLOAD_*`。扩展码不属于上面的 v1 标准错误码集合。
+当前前缀包括 `CODEX_*` 和 `UPLOAD_*`。扩展码不属于上面的 v1 标准错误码集合。
 上传错误及重试语义见 [Workspace upload](#workspace-upload)。
 
 ## 24. 默认限制

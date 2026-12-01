@@ -327,7 +327,7 @@ describe('HostServerConnection', () => {
       log,
       () => socket,
       undefined,
-      () => ['harness.api.v1', 'fileviewer.read.v1'],
+      () => ['harness.api.v1'],
       '0.1.0-rc.8',
     )
     server.start()
@@ -340,7 +340,7 @@ describe('HostServerConnection', () => {
         deviceId: 'host-1',
         clientVersion: PLUGIN_VERSION,
         harnessVersion: '0.1.0-rc.8',
-        capabilities: ['transport.relay.resume.v1', 'attention.signal.v1', 'transport.relay', 'transport.relay.attach', 'harness.api.v1', 'fileviewer.read.v1'],
+        capabilities: ['transport.relay.resume.v1', 'attention.signal.v1', 'transport.relay', 'transport.relay.attach', 'harness.api.v1'],
       },
     })
     socket.receive(createControlFrame('hello.ack', {
@@ -350,7 +350,7 @@ describe('HostServerConnection', () => {
       heartbeatIntervalMs: 25_000,
       maxControlFrameBytes: 65_536,
       maxRelayFrameBytes: 1_048_576,
-      capabilities: ['transport.relay', 'harness.api.v1', 'fileviewer.read.v1'],
+      capabilities: ['transport.relay', 'harness.api.v1'],
     }))
     socket.receive(createControlFrame('connect.incoming', {
       connectionId: 'connection-1',
