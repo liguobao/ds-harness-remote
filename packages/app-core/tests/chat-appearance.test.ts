@@ -7,12 +7,13 @@ import {
   LIGHT_NEUTRAL_SURFACE,
   THEME_PALETTE_IDS,
   buildThemeFromPalette,
+  getUserBubblePalettes,
   normalizeChatAppearance,
   paletteHighlightTokens,
   resolveChatMetrics,
   resolveThemeColors,
 } from '../src/ui/theme'
-import { highlightCode, syntaxPaletteForTheme } from '../src/ui/syntax-highlight'
+import { formatCodeLanguageLabel, highlightCode, syntaxPaletteForTheme } from '../src/ui/syntax-highlight'
 
 function relativeLuminance(hex: string): number {
   const rgb = [1, 3, 5].map(offset => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255)
@@ -24,6 +25,22 @@ function contrastRatio(fg: string, bg: string): number {
   const a = relativeLuminance(fg)
   const b = relativeLuminance(bg)
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+}
+
+function blendRgbaOverHex(rgba: string, bgHex: string): string {
+  const match = rgba.match(/^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/)
+  if (!match) return rgba
+  const fgR = Number(match[1])
+  const fgG = Number(match[2])
+  const fgB = Number(match[3])
+  const alpha = Number(match[4])
+  const bgR = Number.parseInt(bgHex.slice(1, 3), 16)
+  const bgG = Number.parseInt(bgHex.slice(3, 5), 16)
+  const bgB = Number.parseInt(bgHex.slice(5, 7), 16)
+  const r = Math.round(fgR * alpha + bgR * (1 - alpha))
+  const g = Math.round(fgG * alpha + bgG * (1 - alpha))
+  const b = Math.round(fgB * alpha + bgB * (1 - alpha))
+  return `#${[r, g, b].map(channel => channel.toString(16).padStart(2, '0')).join('')}`
 }
 
 describe('chat appearance normalization, metrics, 10-stop palettes and syntax highlighting', () => {
@@ -83,6 +100,8 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
         expect(theme.accent).toBe(expectedHighlight.accent)
         expect(theme.accentSoft).toBe(expectedHighlight.accentSoft)
         expect(theme.onPrimary).toBe(expectedHighlight.onPrimary)
+        expect(theme.userBubble).toBe(expectedHighlight.userBubble)
+        expect(theme.userBubble).toBe(def.scale[scheme === 'dark' ? 800 : 100])
         expect(swatch).toEqual({
           primary: expectedHighlight.primary,
           primaryPressed: expectedHighlight.primaryPressed,
@@ -96,6 +115,7 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
         expect(paletteHexes.has(theme.primarySoft)).toBe(true)
         expect(paletteHexes.has(theme.accent)).toBe(true)
         expect(paletteHexes.has(theme.accentSoft)).toBe(true)
+        expect(paletteHexes.has(theme.userBubble!)).toBe(true)
 
         expect(contrastRatio(theme.ink, theme.background)).toBeGreaterThanOrEqual(7)
         expect(contrastRatio(theme.ink, theme.card)).toBeGreaterThanOrEqual(7)
@@ -103,6 +123,8 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
         expect(contrastRatio(theme.ink, theme.surfaceStrong)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.ink, theme.primarySoft)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.ink, theme.userBubble!)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(theme.accent, theme.userBubble!)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(theme.muted, theme.userBubble!)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.muted, theme.background)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.muted, theme.card)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.muted, theme.grouped)).toBeGreaterThanOrEqual(4.5)
@@ -138,6 +160,8 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
     const indigoLight = resolveThemeColors('light', 'indigo')
     const coralLight = resolveThemeColors('light', 'coral')
     expect(new Set([skyLight.primary, indigoLight.primary, coralLight.primary]).size).toBe(3)
+    expect(skyLight.userBubble).not.toBe(coralLight.userBubble)
+    expect(resolveThemeColors('dark', 'sky').userBubble).not.toBe(resolveThemeColors('dark', 'coral').userBubble)
 
     expect(skyLight.background).toBe('#FFFFFF')
     expect(skyLight.surface).toBe('#FFFFFF')
@@ -198,5 +222,55 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
 
     const oversized = 'const x = 1;\n'.repeat(500)
     expect(highlightCode(oversized, 'ts')).toEqual([{ kind: 'plain', text: oversized }])
+  })
+
+  it('maintains high contrast for tonal soft user-bubble inline code and scales inlineCodeFontSize proportionally', () => {
+    for (const id of THEME_PALETTE_IDS) {
+      for (const scheme of ['light', 'dark'] as const) {
+        const theme = buildThemeFromPalette(id, scheme)
+        const soft = getUserBubblePalettes(theme).soft
+        const blendedChipBg = blendRgbaOverHex(soft.surfaceStrong, theme.userBubble!)
+        expect(contrastRatio(theme.ink, blendedChipBg)).toBeGreaterThanOrEqual(7)
+        expect(contrastRatio(theme.accent, blendedChipBg)).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+
+    const defaultMetrics = resolveChatMetrics()
+    expect(defaultMetrics.inlineCodeFontSize).toBe(13.5)
+    expect(defaultMetrics.inlineCodeFontSize).toBeLessThan(defaultMetrics.bodyFontSize)
+    expect(defaultMetrics.inlineCodeFontSize).toBeGreaterThanOrEqual(12)
+
+    const scales = (['sm', 'md', 'lg', 'xl'] as const).map(fontScale =>
+      resolveChatMetrics({ ...DEFAULT_CHAT_APPEARANCE, fontScale }),
+    )
+    for (const metrics of scales) {
+      expect(metrics.inlineCodeFontSize).toBeLessThan(metrics.bodyFontSize)
+      expect(metrics.inlineCodeFontSize).toBeGreaterThanOrEqual(12)
+    }
+    expect(scales[0]!.inlineCodeFontSize).toBeLessThanOrEqual(scales[1]!.inlineCodeFontSize)
+    expect(scales[1]!.inlineCodeFontSize).toBeLessThanOrEqual(scales[2]!.inlineCodeFontSize)
+    expect(scales[2]!.inlineCodeFontSize).toBeLessThanOrEqual(scales[3]!.inlineCodeFontSize)
+  })
+
+  it('formats code block language titles cleanly and keeps semantic syntax roles distinct', () => {
+    expect(formatCodeLanguageLabel(undefined)).toBe('Plain text')
+    expect(formatCodeLanguageLabel('')).toBe('Plain text')
+    expect(formatCodeLanguageLabel('text')).toBe('Plain text')
+    expect(formatCodeLanguageLabel('py')).toBe('Python')
+    expect(formatCodeLanguageLabel('python')).toBe('Python')
+    expect(formatCodeLanguageLabel('ts')).toBe('TypeScript')
+    expect(formatCodeLanguageLabel('json')).toBe('JSON')
+    expect(formatCodeLanguageLabel('rust')).toBe('Rust')
+    expect(formatCodeLanguageLabel('elixir')).toBe('Elixir')
+
+    const lightSyntax = syntaxPaletteForTheme(buildThemeFromPalette('paper', 'light'), 'light')
+    const darkSyntax = syntaxPaletteForTheme(buildThemeFromPalette('paper', 'dark'), 'dark')
+    for (const palette of [lightSyntax, darkSyntax]) {
+      const roles = new Set([palette.keyword, palette.string, palette.number, palette.comment, palette.type])
+      expect(roles.size).toBe(5)
+      expect(palette.function).toBe(palette.plain)
+      expect(palette.operator).toBe(palette.plain)
+      expect(contrastRatio(palette.headerText, palette.background)).toBeGreaterThanOrEqual(4.5)
+    }
   })
 })

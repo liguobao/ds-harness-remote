@@ -799,7 +799,7 @@ const frFR = {
     accentColor: "Palette de couleurs",
     colorPalette: "Palette de couleurs",
     bubbleStyle: "Style de bulle",
-    bubbleSoft: "Gris doux", bubbleTinted: "Teinté", bubbleSolid: "Plein", bubbleMinimal: "Minimal",
+    bubbleSoft: "Doux", bubbleTinted: "Teinté", bubbleSolid: "Plein", bubbleMinimal: "Minimal",
     codeTheme: "Thème de code",
     codeThemeAuto: "Selon l'app", codeThemeDark: "Toujours sombre", codeThemeLight: "Toujours clair",
     activityDockMode: "Widgets d'activité", activityDockModeNote: "Contrôle la manière dont les tâches en arrière-plan, les sous-agents et l'équipe d'agents apparaissent au-dessus de la zone de saisie",

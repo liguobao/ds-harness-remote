@@ -812,7 +812,7 @@ const ukUA = {
     accentColor: 'Колірна палітра',
     colorPalette: 'Колірна палітра',
     bubbleStyle: 'Стиль бульбашок користувача',
-    bubbleSoft: 'Мʼякий сірий', bubbleTinted: 'Тонований', bubbleSolid: 'Суцільний', bubbleMinimal: 'Мінімальний',
+    bubbleSoft: 'Мʼякий', bubbleTinted: 'Тонований', bubbleSolid: 'Суцільний', bubbleMinimal: 'Мінімальний',
     codeTheme: 'Тема блоків коду',
     codeThemeAuto: 'Як у застосунку', codeThemeDark: 'Завжди темна', codeThemeLight: 'Завжди світла',
     activityDockMode: 'Віджети активності', activityDockModeNote: 'Визначте, як фонові завдання, субагенти й команда агентів показуються над полем введення',

@@ -799,7 +799,7 @@ const enUS = {
     accentColor: 'Color palette',
     colorPalette: 'Color palette',
     bubbleStyle: 'User bubble style',
-    bubbleSoft: 'Soft gray', bubbleTinted: 'Tinted', bubbleSolid: 'Solid', bubbleMinimal: 'Minimal',
+    bubbleSoft: 'Soft', bubbleTinted: 'Tinted', bubbleSolid: 'Solid', bubbleMinimal: 'Minimal',
     codeTheme: 'Code block theme',
     codeThemeAuto: 'Match app', codeThemeDark: 'Always dark', codeThemeLight: 'Always light',
     activityDockMode: 'Activity widgets', activityDockModeNote: 'Control how background tasks, subagents, and agent team appear above the composer',

@@ -213,6 +213,8 @@ export function createMarkdownStyles(
     inlineCode: {
       fontFamily: monoFontFamily,
       fontSize: m.inlineCodeFontSize,
+      fontWeight: '500',
+      letterSpacing: 0,
       color: colors.ink,
       backgroundColor: colors.surfaceStrong,
       paddingHorizontal: 5,
@@ -222,7 +224,14 @@ export function createMarkdownStyles(
     },
     mentionCode: { color: colors.primary, backgroundColor: colors.primarySoft, borderRadius: 5, paddingHorizontal: 5 },
     imageAlt: { color: colors.muted, fontStyle: 'italic' },
-    codeBlock: { alignSelf: 'stretch', borderRadius: radius.md, backgroundColor: colors.codeSurface ?? colors.surface, padding: 10, marginBottom: m.paragraphGap },
+    codeBlock: {
+      alignSelf: 'stretch',
+      borderRadius: 16,
+      backgroundColor: colors.codeSurface ?? colors.surface,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      marginBottom: m.paragraphGap,
+    },
     code: { fontFamily: monoFontFamily, fontSize: m.codeFontSize, lineHeight: m.codeLineHeight, color: colors.ink, includeFontPadding: false },
     blockquote: {
       borderLeftWidth: 3,
