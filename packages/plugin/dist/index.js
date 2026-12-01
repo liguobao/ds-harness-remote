@@ -81678,8 +81678,8 @@ var URL_AND_PATH_TOKEN_RE = new RegExp(
   ].join("|"),
   "gi"
 );
-var HIDDEN_PROMPT_PAIRED_RE = /<(system-reminder|system_prompt|instructions|developer|system)\b[^>]*>[\s\S]*?<\/\1>/gi;
-var HIDDEN_PROMPT_UNCLOSED_RE = /<(?:system-reminder|system_prompt|instructions|developer)\b[^>]*>[\s\S]*$/gi;
+var HIDDEN_PROMPT_PAIRED_RE = /<(system-reminder|system_prompt|instructions|developer|system)(?:\s[^>]*)?>[\s\S]*?<\/\1>/gi;
+var HIDDEN_PROMPT_UNCLOSED_RE = /<(?:system-reminder|system_prompt|instructions|developer|system)(?:\s[^>]*)?>[\s\S]*$/gi;
 var PEM_PAIRED_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g;
 var PEM_UNCLOSED_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*$/g;
 var JS_STACK_RE = /(?:^|\r?\n)[ \t]*at[ \t]+(?:async[ \t]+)?(?:[^(\r\n]+[ \t]+\([^)\r\n]+\)|(?:https?:\/\/|file:\/\/|node:|\/|[A-Za-z]:[\\/])[^\r\n]+:\d+(?::\d+)?)/gm;

@@ -84,6 +84,7 @@ describe('session upstream failure diagnostics', () => {
             'Command: HTTP 429/401 /compact stayed intact.',
             '<system-reminder>HIDDEN_SYSTEM_PROMPT</system-reminder>',
             '<instructions>HIDDEN_INSTRUCTIONS</instructions>',
+            '<system>HIDDEN_SYSTEM_TAG</system>',
             '    at runTurn (/Users/alice/project/src/turn.ts:42:10)',
             '  File "/Users/alice/app.py", line 19, in main',
           ].join('\n')
@@ -110,11 +111,15 @@ describe('session upstream failure diagnostics', () => {
             '~/secret/.env',
             'HIDDEN_SYSTEM_PROMPT',
             'HIDDEN_INSTRUCTIONS',
+            'HIDDEN_SYSTEM_TAG',
             'at runTurn',
             'app.py',
           ]) {
             expect(redacted).not.toContain(forbidden)
           }
+          expect(redactDiagnosticText('Upstream 429\n<system>TRUNCATED_SYSTEM_PROMPT</system')).toBe('Upstream 429')
+          expect(redactDiagnosticText('Upstream 429\n<system role="internal">TRUNCATED_SYSTEM_ATTR')).toBe('Upstream 429')
+          expect(redactDiagnosticText('Provider reported <system-error> retry later')).toBe('Provider reported <system-error> retry later')
 
           const projected = projectSessionUpstreamFailure({
             code: 429,

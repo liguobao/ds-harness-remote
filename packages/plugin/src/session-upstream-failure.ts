@@ -133,8 +133,8 @@ const URL_AND_PATH_TOKEN_RE = new RegExp(
   'gi',
 )
 
-const HIDDEN_PROMPT_PAIRED_RE = /<(system-reminder|system_prompt|instructions|developer|system)\b[^>]*>[\s\S]*?<\/\1>/gi
-const HIDDEN_PROMPT_UNCLOSED_RE = /<(?:system-reminder|system_prompt|instructions|developer)\b[^>]*>[\s\S]*$/gi
+const HIDDEN_PROMPT_PAIRED_RE = /<(system-reminder|system_prompt|instructions|developer|system)(?:\s[^>]*)?>[\s\S]*?<\/\1>/gi
+const HIDDEN_PROMPT_UNCLOSED_RE = /<(?:system-reminder|system_prompt|instructions|developer|system)(?:\s[^>]*)?>[\s\S]*$/gi
 const PEM_PAIRED_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g
 const PEM_UNCLOSED_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*$/g
 
