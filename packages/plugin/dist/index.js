@@ -116513,19 +116513,32 @@ function closeCode(code) {
 // packages/plugin/src/harness-remote-bridge.ts
 import { randomUUID as randomUUID19 } from "node:crypto";
 import { homedir as homedir10 } from "node:os";
-import { lstat as lstat8, realpath as realpath9, stat as stat11 } from "node:fs/promises";
-import { dirname as dirname11, isAbsolute as isAbsolute11, join as join20, parse as parse6, relative as relative6, resolve as resolve11, sep as sep5 } from "node:path";
+import { lstat as lstat8, realpath as realpath10, stat as stat11 } from "node:fs/promises";
+import { dirname as dirname11, isAbsolute as isAbsolute11, join as join21, parse as parse6, relative as relative6, resolve as resolve11, sep as sep5 } from "node:path";
 
 // packages/plugin/src/remote-directory-browser.ts
-import { mkdir as mkdir6, readdir as readdir6, stat as stat10 } from "node:fs/promises";
+import { mkdir as mkdir6, realpath as realpath9, readdir as readdir6, stat as stat10 } from "node:fs/promises";
 import { homedir as homedir9, platform as platform2 } from "node:os";
-import { basename as basename9, dirname as dirname10, isAbsolute as isAbsolute10, parse as parse5, resolve as resolve10 } from "node:path";
+import { basename as basename9, dirname as dirname10, isAbsolute as isAbsolute10, join as join20, parse as parse5, resolve as resolve10 } from "node:path";
 var MAX_ENTRIES = 500;
 async function ensureHostWorkspaceDirectory(path) {
   if (typeof path !== "string" || path.trim() === "" || path.includes("\0") || !isAbsolute10(path) || resolve10(path) === parse5(path).root) {
     throw new RpcError("INVALID_MESSAGE", "Workspace path must be an absolute, non-root directory path.");
   }
   await mkdir6(path, { recursive: true });
+}
+async function createHostChildDirectory(parent, name2) {
+  if (typeof parent !== "string" || !isAbsolute10(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
+    throw new RpcError("INVALID_MESSAGE", "Invalid parent path or folder name.");
+  }
+  try {
+    const target3 = join20(await realpath9(parent), name2);
+    await mkdir6(target3);
+    return target3;
+  } catch (error62) {
+    if (error62.code === "EEXIST") throw new RpcError("ALREADY_EXISTS", "The name is already in use.");
+    throw new RpcError("DIRECTORY_CREATE_FAILED", "Could not create the folder.");
+  }
 }
 async function listRemoteDirectory(path, signal) {
   signal?.throwIfAborted();
@@ -116721,6 +116734,7 @@ var HARNESS_REMOTE_ALLOWLIST = [
   "credentials/set",
   "credentials/unset",
   "directoryPicker/list",
+  "directoryPicker/createDirectory",
   "dsBot/call",
   "dsBot/feed",
   "fileReferences/list",
@@ -116967,6 +116981,10 @@ var HarnessRemoteBridge = class {
     if (params.endpoint === "session/canOpenWorkspacePath") {
       return { ok: true, value: true };
     }
+    if (params.endpoint === "directoryPicker/createDirectory") {
+      const { path, name: name2 } = requestArgs(params.payload);
+      return { ok: true, value: await createHostChildDirectory(path, name2) };
+    }
     if (params.endpoint === "workspace/create") {
       const request2 = requestArgs(params.payload);
       const folder = typeof request2.path === "string" ? request2.path : "";
@@ -117027,6 +117045,9 @@ var HarnessRemoteBridge = class {
         endpoint: params.endpoint,
         durationMs: Math.round(performance.now() - startedAt)
       });
+      if (params.endpoint === "directoryPicker/list" && result.ok && isRecord28(result.value)) {
+        return { ...result, value: { ...result.value, canCreateDirectory: true } };
+      }
       const filteredResult = filterSessionListProjections(params.endpoint, result);
       const wireResult = normalizeWorkspaceBinaryResult2(
         params.endpoint,
@@ -117136,7 +117157,7 @@ var HarnessRemoteBridge = class {
   async directoryList(payload, signal) {
     const args = requestArgs(payload);
     const params = directoryListSchema.parse(args);
-    return { ok: true, value: await listRemoteDirectory(params.path, signal) };
+    return { ok: true, value: { ...await listRemoteDirectory(params.path, signal), canCreateDirectory: true } };
   }
   openTransfer(input4) {
     return this.transfers.open(transferOpenSchema3.parse(input4));
@@ -117160,6 +117181,7 @@ var HarnessRemoteBridge = class {
   async openStream(input4) {
     const params = streamOpenSchema3.parse(input4);
     this.assertAllowed(params.endpoint);
+    if (params.endpoint === "directoryPicker/createDirectory") throw new RpcError("METHOD_NOT_ALLOWED", "Folder creation is not a stream.");
     if (params.endpoint.startsWith("pluginManager/")) throw new RpcError("METHOD_NOT_ALLOWED", "Plugin management endpoints are not streams.");
     if (params.endpoint === "agentTeams/setEnabled") throw new RpcError("METHOD_NOT_ALLOWED", "Agent team configuration endpoints are not streams.");
     if (params.endpoint.startsWith("cotTranslation/")) throw new RpcError("METHOD_NOT_ALLOWED", "Translation endpoints are not streams.");
@@ -117429,7 +117451,7 @@ var HarnessRemoteBridge = class {
       if (path !== void 0 && isAbsolute11(path)) {
         const info = await lstat8(path);
         if (!info.isSymbolicLink() && info.isFile() && info.size === reference.bytes) {
-          path = await realpath9(path);
+          path = await realpath10(path);
         } else {
           path = void 0;
         }
@@ -117543,7 +117565,7 @@ var HarnessRemoteBridge = class {
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "authority-unavailable");
     }
     try {
-      const root2 = await realpath9(cwd2);
+      const root2 = await realpath10(cwd2);
       const info = await stat11(root2);
       if (!info.isDirectory()) {
         throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "root-invalid");
@@ -117580,7 +117602,7 @@ var HarnessRemoteBridge = class {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace root is invalid or a symlink.", "root-invalid");
       }
       if (endpoint === "workspaceFiles/list" || endpoint === "workspaceFiles/changes") {
-        const canonicalRel2 = relative6(root2, await realpath9(candidate));
+        const canonicalRel2 = relative6(root2, await realpath10(candidate));
         if (isPathOutside3(canonicalRel2)) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
@@ -117590,7 +117612,7 @@ var HarnessRemoteBridge = class {
       const parts = rel.split(sep5).filter((p) => p.length > 0 && p !== ".");
       let currentPath = root2;
       for (let i = 0; i < parts.length - 1; i++) {
-        currentPath = join20(currentPath, parts[i]);
+        currentPath = join21(currentPath, parts[i]);
         if (isPathOutside3(relative6(root2, currentPath))) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
@@ -117606,7 +117628,7 @@ var HarnessRemoteBridge = class {
       if (targetLstat.isSymbolicLink()) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", "symlink");
       }
-      const canonical = await realpath9(candidate);
+      const canonical = await realpath10(candidate);
       if (process.platform === "win32") {
         const rootDrive = parse6(root2).root.toLowerCase();
         const canonicalDrive = parse6(canonical).root.toLowerCase();
@@ -117627,7 +117649,7 @@ var HarnessRemoteBridge = class {
       }
       const safeRel = canonicalRel === "" ? "." : process.platform === "win32" ? canonicalRel.replaceAll("\\", "/") : canonicalRel;
       const dispatchedCandidate = resolve11(root2, safeRel);
-      const dispatchedCanonical = await realpath9(dispatchedCandidate);
+      const dispatchedCanonical = await realpath10(dispatchedCandidate);
       const dispatchedRel = relative6(root2, dispatchedCanonical);
       if (isPathOutside3(dispatchedRel)) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
@@ -120023,7 +120045,7 @@ function decodeBase64(value) {
 // packages/plugin/src/cli.ts
 import { stat as stat12 } from "node:fs/promises";
 import { hostname as hostname5 } from "node:os";
-import { join as join21 } from "node:path";
+import { join as join22 } from "node:path";
 var QR_POLL_INTERVAL_MS = 2e3;
 var TERMINAL_QR_MARGIN = 4;
 async function runCli(args = process.argv.slice(2), dependencies = {}) {
@@ -120115,7 +120137,7 @@ async function status(args, runtime) {
     `Server: ${serverUrl}`,
     "Host control: enabled"
   ];
-  if (!await exists3(join21(directory, "device.json"))) {
+  if (!await exists3(join22(directory, "device.json"))) {
     lines.push("Device: not initialized", "Authorization: logged out", "Credential: unavailable");
     write2(runtime.stdout, `${lines.join("\n")}
 
@@ -120175,9 +120197,9 @@ async function logout(args, runtime) {
   }
   const directory = serverStorageDirectory(root2, serverUrl, "host");
   const [hasDevice, hasKey, hasCredentials] = await Promise.all([
-    exists3(join21(directory, "device.json")),
-    exists3(join21(directory, "device.key")),
-    exists3(join21(directory, "server-credentials.json"))
+    exists3(join22(directory, "device.json")),
+    exists3(join22(directory, "device.key")),
+    exists3(join22(directory, "server-credentials.json"))
   ]);
   if (!hasDevice && !hasKey && !hasCredentials) {
     const store = new ServerCredentialStore(directory);

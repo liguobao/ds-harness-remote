@@ -4,6 +4,7 @@ import { Animated, Easing, Modal, Platform, Pressable, StyleSheet, Text, View } 
 import type { LucideIcon } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
+import { hexToRgba } from '../../ui/theme'
 import { useReduceMotion } from '../../ui/use-reduce-motion'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { createModalActionQueue } from '../chat/modal-action-queue'
@@ -312,9 +313,9 @@ const createPopoverStyles = (colors: ThemeColors) =>
       elevation: 12,
     },
     cardLight: {
-      backgroundColor: 'rgba(255, 255, 255, 0.96)',
+      backgroundColor: hexToRgba(colors.surface, 0.96),
       borderWidth: StyleSheet.hairlineWidth,
-      borderColor: 'rgba(0, 0, 0, 0.05)',
+      borderColor: colors.border,
     },
     cardDark: {
       backgroundColor: colors.surface,

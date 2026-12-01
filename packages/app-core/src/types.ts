@@ -122,6 +122,7 @@ export interface DirectoryEntry {
 }
 
 export interface DirectoryListing {
+  canCreateDirectory?: boolean
   path: string
   home: string
   crumbs: DirectoryEntry[]

@@ -29,7 +29,7 @@ import { z } from 'zod'
 import { TerminalPolicy, TERMINAL_CALLS, TERMINAL_STREAMS } from './terminal-policy.js'
 import { harnessSessionGeneration } from './harness-version.js'
 import type { SafeLogger } from './logging.js'
-import { ensureHostWorkspaceDirectory, listRemoteDirectory } from './remote-directory-browser.js'
+import { createHostChildDirectory, ensureHostWorkspaceDirectory, listRemoteDirectory } from './remote-directory-browser.js'
 import { RpcError } from './rpc-router.js'
 import { workspaceFileFailure, workspaceFileFailureReason } from './safe-error.js'
 import type { LocalTypertGateway, TypertRpcResult } from './typert-gateway-contract.js'
@@ -115,6 +115,7 @@ export const HARNESS_REMOTE_ALLOWLIST = [
   'credentials/set',
   'credentials/unset',
   'directoryPicker/list',
+  'directoryPicker/createDirectory',
   'dsBot/call',
   'dsBot/feed',
   'fileReferences/list',
@@ -406,6 +407,10 @@ export class HarnessRemoteBridge {
     if (params.endpoint === 'session/canOpenWorkspacePath') {
       return { ok: true, value: true }
     }
+    if (params.endpoint === 'directoryPicker/createDirectory') {
+      const { path, name } = requestArgs(params.payload)
+      return { ok: true, value: await createHostChildDirectory(path, name) }
+    }
     if (params.endpoint === 'workspace/create') {
       const request = requestArgs(params.payload)
       const folder = typeof request.path === 'string' ? request.path : ''
@@ -482,6 +487,9 @@ export class HarnessRemoteBridge {
       // contract stable by converting only the two bounded preview responses
       // to canonical base64. (Codex/ACP workspace bridges already return the
       // wire shape and are left unchanged.)
+      if (params.endpoint === 'directoryPicker/list' && result.ok && isRecord(result.value)) {
+        return { ...result, value: { ...result.value, canCreateDirectory: true } }
+      }
       const filteredResult = filterSessionListProjections(params.endpoint, result)
       const wireResult = normalizeWorkspaceBinaryResult(params.endpoint,
         this.compactHistoryEnabled && ['session/page', 'session/events', 'session/history', 'subagent/history'].includes(params.endpoint)
@@ -601,7 +609,7 @@ export class HarnessRemoteBridge {
   private async directoryList(payload: unknown, signal: AbortSignal): Promise<TypertRpcResult> {
     const args = requestArgs(payload)
     const params = directoryListSchema.parse(args)
-    return { ok: true, value: await listRemoteDirectory(params.path, signal) }
+    return { ok: true, value: { ...await listRemoteDirectory(params.path, signal), canCreateDirectory: true } }
   }
 
   openTransfer(input: unknown): { opened: true; transferId: string } {
@@ -631,6 +639,7 @@ export class HarnessRemoteBridge {
   async openStream(input: unknown): Promise<{ opened: true; streamId: string }> {
     const params = streamOpenSchema.parse(input) as HarnessRemoteStreamOpenParams
     this.assertAllowed(params.endpoint)
+    if (params.endpoint === 'directoryPicker/createDirectory') throw new RpcError('METHOD_NOT_ALLOWED', 'Folder creation is not a stream.')
     if (params.endpoint.startsWith('pluginManager/')) throw new RpcError('METHOD_NOT_ALLOWED', 'Plugin management endpoints are not streams.')
     if (params.endpoint === 'agentTeams/setEnabled') throw new RpcError('METHOD_NOT_ALLOWED', 'Agent team configuration endpoints are not streams.')
     if (params.endpoint.startsWith('cotTranslation/')) throw new RpcError('METHOD_NOT_ALLOWED', 'Translation endpoints are not streams.')

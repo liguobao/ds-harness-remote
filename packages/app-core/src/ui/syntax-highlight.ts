@@ -1,3 +1,13 @@
+import {
+  COLOR_PALETTES,
+  DARK_NEUTRAL_SURFACE,
+  LIGHT_NEUTRAL_SURFACE,
+  buildThemeFromPalette,
+  type ColorScheme,
+  type ThemeColors,
+  type ThemePaletteId,
+} from './theme'
+
 export type SyntaxTokenKind =
   | 'comment'
   | 'string'
@@ -30,36 +40,82 @@ export interface SyntaxPalette {
   operator: string
 }
 
+const paper = COLOR_PALETTES.paper.scale
+const indigo = COLOR_PALETTES.indigo.scale
+const sky = COLOR_PALETTES.sky.scale
+const coral = COLOR_PALETTES.coral.scale
+const amber = COLOR_PALETTES.amber.scale
+const sage = COLOR_PALETTES.sage.scale
+const crimson = COLOR_PALETTES.crimson.scale
+
 export const LIGHT_CODE_PALETTE: SyntaxPalette = {
-  background: '#F6F8FB',
-  headerBackground: '#EDF1F7',
-  border: '#E3E8F0',
-  headerText: '#59606D',
-  plain: '#1F2328',
-  comment: '#6E7781',
-  string: '#0A7B4F',
-  keyword: '#9333EA',
-  number: '#B45309',
-  type: '#0284C7',
-  function: '#3B5BDB',
-  property: '#0F766E',
-  operator: '#57606A',
+  background: LIGHT_NEUTRAL_SURFACE.codeSurface,
+  headerBackground: LIGHT_NEUTRAL_SURFACE.codeHeader,
+  border: LIGHT_NEUTRAL_SURFACE.border,
+  headerText: LIGHT_NEUTRAL_SURFACE.muted,
+  plain: LIGHT_NEUTRAL_SURFACE.ink,
+  comment: paper[700],
+  string: sky[700],
+  keyword: sage[700],
+  number: indigo[700],
+  type: coral[700],
+  function: amber[700],
+  property: crimson[700],
+  operator: LIGHT_NEUTRAL_SURFACE.muted,
 }
 
 export const DARK_CODE_PALETTE: SyntaxPalette = {
-  background: '#131720',
-  headerBackground: '#1B212E',
-  border: '#273041',
-  headerText: '#9AA3B5',
-  plain: '#E6EDF3',
-  comment: '#7B8496',
-  string: '#7EE787',
-  keyword: '#C792EA',
-  number: '#F78C6C',
-  type: '#79C0FF',
-  function: '#82AAFF',
-  property: '#7FDBCA',
-  operator: '#9AA3B5',
+  background: DARK_NEUTRAL_SURFACE.codeSurface,
+  headerBackground: DARK_NEUTRAL_SURFACE.codeHeader,
+  border: DARK_NEUTRAL_SURFACE.border,
+  headerText: DARK_NEUTRAL_SURFACE.muted,
+  plain: DARK_NEUTRAL_SURFACE.ink,
+  comment: paper[400],
+  string: sky[400],
+  keyword: sage[400],
+  number: indigo[400],
+  type: coral[400],
+  function: amber[400],
+  property: crimson[400],
+  operator: DARK_NEUTRAL_SURFACE.muted,
+}
+
+const themeSyntaxCache = new WeakMap<ThemeColors, { light: SyntaxPalette; dark: SyntaxPalette }>()
+
+/** Derives a code-block syntax palette anchored to the active theme palette and target scheme. */
+export function syntaxPaletteForTheme(
+  colors: ThemeColors,
+  codeScheme: ColorScheme,
+  paletteId?: ThemePaletteId,
+): SyntaxPalette {
+  const effectiveColors = paletteId !== undefined ? buildThemeFromPalette(paletteId, codeScheme) : colors
+  let cached = themeSyntaxCache.get(effectiveColors)
+  if (cached === undefined) {
+    cached = {
+      light: {
+        ...LIGHT_CODE_PALETTE,
+        background: effectiveColors.codeSurface ?? effectiveColors.background,
+        headerBackground: effectiveColors.codeHeader ?? effectiveColors.surfaceMuted ?? effectiveColors.surfaceStrong,
+        border: effectiveColors.border,
+        headerText: effectiveColors.muted,
+        plain: effectiveColors.ink,
+        comment: paper[700],
+        operator: effectiveColors.muted,
+      },
+      dark: {
+        ...DARK_CODE_PALETTE,
+        background: effectiveColors.codeSurface ?? effectiveColors.background,
+        headerBackground: effectiveColors.codeHeader ?? effectiveColors.surface,
+        border: effectiveColors.border,
+        headerText: effectiveColors.muted,
+        plain: effectiveColors.ink,
+        comment: paper[400],
+        operator: effectiveColors.muted,
+      },
+    }
+    themeSyntaxCache.set(effectiveColors, cached)
+  }
+  return codeScheme === 'dark' ? cached.dark : cached.light
 }
 
 const MAX_HIGHLIGHT_CHARS = 16_000

@@ -1172,12 +1172,14 @@ Harness `0.2.1-rc.1` 要求显式 Peer：仅在 ConnectionController 完成账�
 
 固定 allowlist 包括原生 UI 所需的 Session、Workspace、Commands、Goals、Settings、
 Credentials、LLM、Skills、Subagents、Message Feedback、Plugin Inventory、File References、
-Session Reference、只读 `directoryPicker/list` 与布尔能力探测 `session/canOpenWorkspacePath`
+Session Reference、只读 `directoryPicker/list`、单次调用 `directoryPicker/createDirectory` 与布尔能力探测 `session/canOpenWorkspacePath`
 endpoints、只读 `remoteAccess/follow`，以及 Gateway 内部的 `$events` 和
-`$events/result`。明确禁止 `directoryPicker/pick`、`directoryPicker/createDirectory`、
+`$events/result`。明确禁止 `directoryPicker/pick`、
 `session/openWorkspacePath`、Settings/native open、动态 Cordis package/source/runtime 操作、
 Agent Preset copy/delete 和任何未列出的 endpoint。对于智能体协作（Agent Team），固定 allowlist 仅包含 `agentTeams/setEnabled` 一个 unary 端点，不按 `agentTeams/*` 命名空间开放其他方法，且禁止经 `harness.remote.stream.open` 打开。endpoint 必须命中代码内固定集合，不能
-根据 Typert registry 动态扩张。`directoryPicker/list` 遇到只支持 Browser capability 的 Host
+根据 Typert registry 动态扩张。Harness 的目录列表可返回 `canCreateDirectory: true`。此时 Client 可单次调用 `directoryPicker/createDirectory`，传入 `{ args: { path, name } }`，在现有绝对父目录下创建一个未占用名称的子目录并返回绝对路径字符串。该操作不注册工作区，不自动重放。
+
+`directoryPicker/list` 遇到只支持 Browser capability 的 Host
 picker 时，可以退回 Plugin Host 本地只读目录枚举；`session/canOpenWorkspacePath` 可基于该
 受限枚举返回 `true`，且仍只允许单层目录元数据。Client 的 Gateway target switch 必须让
 `dynamicCordisRunner/*` 固定调用本地 Gateway，不得因选中远端 Host 而把本机 UI/runtime

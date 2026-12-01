@@ -10,6 +10,7 @@ import type { Token } from 'markdown-it'
 import { installMath } from './markdown-math'
 import { MathFormula } from './math-formula'
 import { MermaidBlock } from './mermaid/mermaid-block'
+import { COLOR_PALETTES } from './theme'
 import { useTheme } from './theme-context'
 import type { ThemeColors } from './theme-context'
 import { getCachedThemedStyles } from './use-themed-styles'
@@ -350,8 +351,8 @@ function renderSearchHighlightedRuns(
       <Text
         key={`${keyPrefix}:hl:${localIndex}:${idx}`}
         style={{
-          backgroundColor: isActive ? '#F59E0B' : '#FEF08A',
-          color: '#0F0F0F',
+          backgroundColor: isActive ? COLOR_PALETTES.amber.scale[400] : COLOR_PALETTES.amber.scale[200],
+          color: COLOR_PALETTES.graphite.scale[900],
           fontWeight: isActive ? '700' : undefined,
         }}
       >
@@ -392,15 +393,17 @@ function CalloutCard({
     : undefined
   const renderedTitle = renderSearchHighlightedRuns(callout.title, localSearch, `${keyPrefix ?? 'callout'}:title`)
 
+  const iconStroke = colors.onPrimary ?? colors.white
+
   return (
     <View style={[styles.calloutCard, { backgroundColor: bgColor, borderColor }]}>
       <View style={styles.calloutHeader}>
         <View style={[styles.calloutIconWrap, { backgroundColor: accentColor }]}>
           <Svg width={12} height={12} viewBox="0 0 16 16" fill="none">
             {isWarning ? (
-              <Path d="M8 2L14.5 13.5H1.5L8 2ZM8 6.5V9.5M8 11.5V12" stroke="#FFFFFF" strokeWidth={1.8} strokeLinecap="round" />
+              <Path d="M8 2L14.5 13.5H1.5L8 2ZM8 6.5V9.5M8 11.5V12" stroke={iconStroke} strokeWidth={1.8} strokeLinecap="round" />
             ) : (
-              <Path d="M8 2C4.686 2 2 4.686 2 8s2.686 6 6 6 6-2.686 6-6-2.686-6-6-6zm0 3a1 1 0 110 2 1 1 0 010-2zm0 3v4" stroke="#FFFFFF" strokeWidth={1.8} strokeLinecap="round" />
+              <Path d="M8 2C4.686 2 2 4.686 2 8s2.686 6 6 6 6-2.686 6-6-2.686-6-6-6zm0 3a1 1 0 110 2 1 1 0 010-2zm0 3v4" stroke={iconStroke} strokeWidth={1.8} strokeLinecap="round" />
             )}
           </Svg>
         </View>
@@ -719,7 +722,7 @@ function renderListItem(
             style={[styles.checkboxChecked, { backgroundColor: colors.primary }]}
           >
             <Svg width={10} height={10} viewBox="0 0 16 16" fill="none">
-              <Path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="#FFFFFF" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" />
+              <Path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke={colors.onPrimary ?? colors.white} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" />
             </Svg>
           </View>
         ) : (

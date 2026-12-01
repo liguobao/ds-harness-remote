@@ -12,9 +12,9 @@ import {
 } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import { useTheme } from './theme-context'
-import { resolveChatMetrics } from './theme'
+import { COLOR_PALETTES, hexToRgba, resolveChatMetrics } from './theme'
 import { monoFontFamily } from './platform-style'
-import { DARK_CODE_PALETTE, highlightCode, LIGHT_CODE_PALETTE, partitionHighlightedCodeTokens, type SyntaxPalette, type SyntaxToken, type SyntaxTokenKind } from './syntax-highlight'
+import { highlightCode, partitionHighlightedCodeTokens, syntaxPaletteForTheme, type SyntaxPalette, type SyntaxToken, type SyntaxTokenKind } from './syntax-highlight'
 import { IconWrapFill, IconNowrapFill, IconCopyOutline, IconCheckOutline } from './dsh-icons'
 import { findMatchRanges, type TextMatchRange } from '../screens/chat/chat-search'
 
@@ -118,8 +118,10 @@ function renderHighlightedLineTokens(
       token.kind === 'plain' ? token.text : <Text key={i} style={tokenStyles[token.kind]}>{token.text}</Text>,
     )
   }
-  const activeBg = '#F59E0B'
-  const inactiveBg = scheme === 'dark' ? 'rgba(250, 204, 21, 0.34)' : 'rgba(253, 224, 71, 0.52)'
+  const amber = COLOR_PALETTES.amber.scale
+  const activeBg = amber[400]
+  const activeFg = COLOR_PALETTES.graphite.scale[900]
+  const inactiveBg = scheme === 'dark' ? hexToRgba(amber[400], 0.34) : hexToRgba(amber[200], 0.62)
   const out: React.ReactNode[] = []
   let pos = 0
   let rangeIdx = 0
@@ -158,7 +160,7 @@ function renderHighlightedLineTokens(
                 tokenStyles[token.kind],
                 {
                   backgroundColor: isActive ? activeBg : inactiveBg,
-                  color: isActive ? '#0F0F0F' : (token.kind === 'plain' ? palette.plain : palette[token.kind]),
+                  color: isActive ? activeFg : (token.kind === 'plain' ? palette.plain : palette[token.kind]),
                   fontWeight: isActive ? '700' : undefined,
                 },
               ]}
@@ -221,11 +223,11 @@ function splitHighlightedLines(
 const ANDROID_SPLIT_LINE_TOKEN_THRESHOLD = 24
 
 export const CodeBlockView = memo(function CodeBlockView({ code, language, style, searchHighlight }: CodeBlockProps) {
-  const { colors, scheme, appearance } = useTheme()
+  const { colors, scheme, paletteId, appearance } = useTheme()
   const metrics = resolveChatMetrics(appearance)
   const useDarkCode = appearance.codeTheme === 'dark' || (appearance.codeTheme === 'auto' && scheme === 'dark')
   const codeScheme: 'light' | 'dark' = useDarkCode ? 'dark' : 'light'
-  const palette = useDarkCode ? DARK_CODE_PALETTE : LIGHT_CODE_PALETTE
+  const palette = syntaxPaletteForTheme(colors, codeScheme, codeScheme === scheme ? undefined : paletteId)
   const [wrap, setWrap] = useState<boolean>(false)
   const [copied, setCopied] = useState<boolean>(false)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)

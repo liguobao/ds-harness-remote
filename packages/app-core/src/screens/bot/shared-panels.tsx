@@ -1567,7 +1567,7 @@ const createSharedStyles = (colors: ThemeColors) =>
       color: colors.ink,
     },
     choicePillTextActive: {
-      color: '#FFFFFF',
+      color: colors.onPrimary ?? colors.white,
       fontWeight: '600',
     },
     input: {
