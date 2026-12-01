@@ -4,7 +4,7 @@ import type { LocaleKey, Translate } from './client-locale.js'
 import { en, localeNamespace, ru, uk, zh } from './client-locale.js'
 import { createRemoteSessionHeaderAction } from './client/header.js'
 import { useAccountVerification } from './client/account-verification.js'
-import { unwrapControlResult } from './client/control-result.js'
+import { ControlRouteUnavailableError, unwrapControlResult } from './client/control-result.js'
 import { pendingWorkspaceSelectionKey, storedWorkspaceSelection, workspacesReady } from './client/navigation.js'
 import { connectedProgress, connectionErrorMessage, messageOf } from './client/presentation.js'
 import { createRemoteProgressView, runConnectHostProgress } from './client/progress.js'
@@ -47,13 +47,6 @@ const clientModuleId = typeof DSH_REMOTE_CLIENT_MODULE_ID === 'string'
   ? DSH_REMOTE_CLIENT_MODULE_ID
   : 'ds-harness-remote'
 const controlRouteBackoffStepsMs = [1_000, 2_000, 5_000, 10_000, 30_000] as const
-
-class ControlRouteUnavailableError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'ControlRouteUnavailableError'
-  }
-}
 
 // Install before ModuleLoader activation and React rendering: other plugins may
 // fetch their roster as soon as their own apply() runs.
