@@ -4,8 +4,10 @@ import {
   COLOR_PALETTES,
   DARK_NEUTRAL_SURFACE,
   DEFAULT_CHAT_APPEARANCE,
+  DEFAULT_THEME_PALETTE,
   LIGHT_NEUTRAL_SURFACE,
   THEME_PALETTE_IDS,
+  TYPOGRAPHY_PRESETS,
   buildThemeFromPalette,
   getUserBubblePalettes,
   normalizeChatAppearance,
@@ -44,10 +46,11 @@ function blendRgbaOverHex(rgba: string, bgHex: string): string {
 }
 
 describe('chat appearance normalization, metrics, 10-stop palettes and syntax highlighting', () => {
-  it('normalizes invalid or legacy stored appearance payloads safely to the new palette system', () => {
+  it('normalizes invalid or legacy stored appearance payloads safely to the unified palette and typography system', () => {
     expect(normalizeChatAppearance(null)).toEqual(DEFAULT_CHAT_APPEARANCE)
     expect(normalizeChatAppearance([])).toEqual(DEFAULT_CHAT_APPEARANCE)
-    expect(DEFAULT_CHAT_APPEARANCE.accent).toBe('paper')
+    expect(DEFAULT_THEME_PALETTE).toBe('indigo')
+    expect(DEFAULT_CHAT_APPEARANCE.accent).toBe('indigo')
 
     expect(normalizeChatAppearance({
       fontScale: 'huge',
@@ -58,11 +61,21 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
       codeTheme: 'dark',
     })).toEqual({
       fontScale: DEFAULT_CHAT_APPEARANCE.fontScale,
-      spacingScale: 'relaxed',
-      letterSpacing: 'wider',
       accent: 'sage',
       bubbleStyle: 'solid',
       codeTheme: 'dark',
+    })
+
+    expect(normalizeChatAppearance({
+      fontScale: 'lg',
+      spacingScale: 'tight',
+      letterSpacing: 'wide',
+      accent: 'sky',
+    })).toEqual({
+      fontScale: 'lg',
+      accent: 'sky',
+      bubbleStyle: DEFAULT_CHAT_APPEARANCE.bubbleStyle,
+      codeTheme: DEFAULT_CHAT_APPEARANCE.codeTheme,
     })
 
     expect(normalizeChatAppearance({ accent: 'deepseek' }).accent).toBe('paper')
@@ -205,13 +218,37 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
     expect(skyDarkSyntax.background).toBe('#111113')
     expect(skyDarkSyntax.plain).toBe('#F5F5F5')
 
-    const smTight = resolveChatMetrics({ ...DEFAULT_CHAT_APPEARANCE, fontScale: 'sm', spacingScale: 'tight', letterSpacing: 'normal' })
-    const xlRelaxed = resolveChatMetrics({ ...DEFAULT_CHAT_APPEARANCE, fontScale: 'xl', spacingScale: 'relaxed', letterSpacing: 'wider' })
+    const sm = resolveChatMetrics({ ...DEFAULT_CHAT_APPEARANCE, fontScale: 'sm' })
+    const md = resolveChatMetrics({ ...DEFAULT_CHAT_APPEARANCE, fontScale: 'md' })
+    const lg = resolveChatMetrics({ ...DEFAULT_CHAT_APPEARANCE, fontScale: 'lg' })
+    const xl = resolveChatMetrics({ ...DEFAULT_CHAT_APPEARANCE, fontScale: 'xl' })
 
-    expect(xlRelaxed.bodyFontSize).toBeGreaterThan(smTight.bodyFontSize)
-    expect(xlRelaxed.bodyLineHeight).toBeGreaterThan(smTight.bodyLineHeight)
-    expect(xlRelaxed.paragraphGap).toBeGreaterThan(smTight.paragraphGap)
-    expect(xlRelaxed.letterSpacing).toBeGreaterThan(smTight.letterSpacing)
+    expect([sm.bodyFontSize, md.bodyFontSize, lg.bodyFontSize, xl.bodyFontSize]).toEqual([14, 16, 18, 20])
+    expect([sm.bodyLineHeight, md.bodyLineHeight, lg.bodyLineHeight, xl.bodyLineHeight]).toEqual([22, 25, 28, 31])
+    expect(xl.bodyFontSize).toBeGreaterThan(sm.bodyFontSize)
+    expect(xl.bodyLineHeight).toBeGreaterThan(sm.bodyLineHeight)
+    expect(xl.paragraphGap).toBeGreaterThan(sm.paragraphGap)
+    expect(xl.letterSpacing).toBeGreaterThan(sm.letterSpacing)
+
+    for (const key of ['sm', 'md', 'lg', 'xl'] as const) {
+      const m = TYPOGRAPHY_PRESETS[key]
+      const ratio = m.bodyLineHeight / m.bodyFontSize
+      expect(ratio).toBeGreaterThanOrEqual(1.5)
+      expect(ratio).toBeLessThanOrEqual(1.65)
+      expect(m.h1Size / m.bodyFontSize).toBe(1.5)
+      expect(m.h1Size).toBeGreaterThan(m.h2Size)
+      expect(m.h2Size).toBeGreaterThan(m.h3Size)
+      expect(m.h3Size).toBeGreaterThan(m.h4Size)
+      expect(m.h4Size).toBeGreaterThan(m.bodyFontSize)
+      expect(m.headingTopGap).toBeGreaterThan(m.paragraphGap)
+      expect(m.paragraphGap).toBeGreaterThan(m.headingBottomGap)
+      expect(m.listGap).toBeLessThan(m.paragraphGap)
+      expect(m.turnTopGap).toBeGreaterThan(m.turnBottomGap)
+      expect(m.displayLetterSpacing).toBeLessThan(0)
+      expect(m.headingLetterSpacing).toBeLessThan(0)
+      expect(m.codeLetterSpacing).toBe(0)
+    }
+    expect(sm.bodyLineHeight / sm.bodyFontSize).toBeGreaterThan(xl.bodyLineHeight / xl.bodyFontSize)
 
     const tokens = highlightCode('// note\nconst count = 42;\nfetchJson("https://example.invalid");', 'ts')
     expect(tokens.some(t => t.kind === 'comment' && t.text === '// note')).toBe(true)
@@ -236,7 +273,7 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
     }
 
     const defaultMetrics = resolveChatMetrics()
-    expect(defaultMetrics.inlineCodeFontSize).toBe(13.5)
+    expect(defaultMetrics.inlineCodeFontSize).toBe(14)
     expect(defaultMetrics.inlineCodeFontSize).toBeLessThan(defaultMetrics.bodyFontSize)
     expect(defaultMetrics.inlineCodeFontSize).toBeGreaterThanOrEqual(12)
 

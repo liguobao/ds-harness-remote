@@ -209,8 +209,12 @@ export const NativeMarkdown = memo(function NativeMarkdown({
     <markdownFileContext.Provider value={sourceFile}>
       <View style={styles.container}>
         {activeSearch === undefined
-          ? nodes.map(node => renderBlockCached(node, styles, colors, onLinkPress))
-          : nodes.map(node => renderBlock(node, styles, colors, onLinkPress, activeSearch))}
+          ? nodes.map((node, index) => (
+              index === 0 && !usePreparsed && node.token.type === 'heading_open'
+                ? renderBlock(node, styles, colors, onLinkPress, undefined, true)
+                : renderBlockCached(node, styles, colors, onLinkPress)
+            ))
+          : nodes.map((node, index) => renderBlock(node, styles, colors, onLinkPress, activeSearch, index === 0 && !usePreparsed))}
         {!suppressReferencedFiles && <PresentedFileGroup files={referencedFiles} onFilePress={onLinkPress} />}
       </View>
     </markdownFileContext.Provider>
@@ -628,6 +632,7 @@ function renderBlock(
   colors: ThemeColors,
   onLinkPress?: MarkdownLinkHandler,
   search?: ActiveMarkdownSearch,
+  isFirstBlock = false,
 ): ReactNode {
   const { token, key, children } = node
   if (token.type === 'math_block') return <MathFormula key={key} source={token.content} display />
@@ -635,7 +640,15 @@ function renderBlock(
     return <Text key={key} selectable style={styles.paragraph}>{renderInlineChildren(children, styles, colors, onLinkPress, search)}</Text>
   }
   if (token.type === 'heading_open') {
-    return <Text key={key} selectable style={[styles.heading, headingStyle(token.tag, styles)]}>{renderInlineChildren(children, styles, colors, onLinkPress, search)}</Text>
+    return (
+      <Text
+        key={key}
+        selectable
+        style={[styles.heading, isFirstBlock && styles.firstHeading, headingStyle(token.tag, styles)]}
+      >
+        {renderInlineChildren(children, styles, colors, onLinkPress, search)}
+      </Text>
+    )
   }
   if (token.type === 'fence' || token.type === 'code_block') {
     const lang = token.type === 'fence' ? token.info.trim().split(/\s+/u)[0] : undefined
@@ -680,7 +693,9 @@ function renderBlock(
     }
     return (
       <View key={key} style={styles.blockquote}>
-        {children.map(child => renderBlock(child, styles, colors, onLinkPress, search))}
+        <View style={styles.blockquoteContent}>
+          {children.map(child => renderBlock(child, styles, colors, onLinkPress, search))}
+        </View>
       </View>
     )
   }
@@ -711,6 +726,8 @@ function renderListItem(
 ): ReactNode {
   if (node.token.type !== 'list_item_open') return renderBlock(node, styles, colors, onLinkPress, search)
   const task = getTaskInfo(node)
+  const checkboxWidth = typeof styles.checkboxChecked.width === 'number' ? styles.checkboxChecked.width : 16
+  const checkboxIconSize = Math.round(checkboxWidth * 0.625)
   return (
     <View key={node.key} style={styles.listItem}>
       {task.isTask ? (
@@ -721,7 +738,7 @@ function renderListItem(
             accessibilityLabel={strings.common.taskComplete}
             style={[styles.checkboxChecked, { backgroundColor: colors.primary }]}
           >
-            <Svg width={10} height={10} viewBox="0 0 16 16" fill="none">
+            <Svg width={checkboxIconSize} height={checkboxIconSize} viewBox="0 0 16 16" fill="none">
               <Path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke={colors.onPrimary ?? colors.white} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" />
             </Svg>
           </View>
