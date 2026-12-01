@@ -223,6 +223,7 @@ describe('pinned session persistence across Host reconnect (#627)', () => {
       refreshBackends: vi.fn(async () => undefined),
       hasSessionEvents: vi.fn(() => true),
       hasWorkspaceGit: vi.fn(() => false),
+      hasWorkspaceGitTurns: vi.fn(() => false),
       hasCodex: vi.fn(() => false),
       hasCursor: vi.fn(() => false),
       hasAntigravity: vi.fn(() => false),

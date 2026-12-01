@@ -35,6 +35,25 @@ export interface DiffLineRange {
   end: number
 }
 
+export interface DiffLineAnchor {
+  readonly side: 'new' | 'old' | 'both'
+  readonly oldRange?: DiffLineRange
+  readonly newRange?: DiffLineRange
+  readonly displayRange: DiffLineRange
+}
+
+export interface DiffReviewComment {
+  readonly id: string
+  readonly path: string
+  readonly turnId?: string
+  readonly turnLabel?: string
+  readonly hunkHeader: string
+  readonly hunkSnippet: string
+  readonly anchor: DiffLineAnchor
+  readonly body: string
+  readonly createdAt: number
+}
+
 const HUNK_HEADER_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/
 const COMBINED_HUNK_HEADER_RE = /^(@{3,}) ((?:-\d+(?:,\d+)? )+)\+(\d+)(?:,(\d+))? \1(.*)$/
 const BINARY_FILES_RE = /^Binary files (.+) and (.+) differ$/
@@ -564,4 +583,162 @@ export function applyChangeQuoteDraft(
   const separator = /\s$/u.test(currentDraft) ? '' : ' '
   const draft = `${currentDraft}${separator}${reference} `
   return { draft, cursor: draft.length }
+}
+
+const MAX_SNIPPET_CHARS = 2_000
+
+function truncateBounded(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text
+  let end = Math.max(0, maxChars - 1)
+  if (end > 0) {
+    const code = text.charCodeAt(end - 1)
+    if (code >= 0xD800 && code <= 0xDBFF) {
+      end -= 1
+    }
+  }
+  return `${text.slice(0, end)}…`
+}
+
+function extendLineRange(current: DiffLineRange | undefined, lineNumber: number | undefined): DiffLineRange | undefined {
+  if (lineNumber === undefined || !Number.isInteger(lineNumber) || lineNumber <= 0) return current
+  if (current === undefined) return { start: lineNumber, end: lineNumber }
+  return { start: Math.min(current.start, lineNumber), end: Math.max(current.end, lineNumber) }
+}
+
+/**
+ * Resolve exact old/new line ranges and a bounded diff snippet for a selected
+ * single-line or multi-line span inside one parsed diff hunk.
+ */
+export function resolveSelectedDiffAnchor(
+  hunk: ParsedDiffHunk,
+  anchorIndex: number,
+  focusIndex: number,
+  fileDeleted: boolean,
+): { anchor: DiffLineAnchor; snippet: string } | undefined {
+  if (hunk.lines.length === 0) return undefined
+  const startIdx = Math.max(0, Math.min(anchorIndex, focusIndex))
+  const endIdx = Math.min(hunk.lines.length - 1, Math.max(anchorIndex, focusIndex))
+  if (startIdx > endIdx) return undefined
+
+  let oldRange: DiffLineRange | undefined
+  let newRange: DiffLineRange | undefined
+  let hasAnnotatedLine = false
+  const snippetLines: string[] = []
+
+  for (let index = startIdx; index <= endIdx; index += 1) {
+    const line = hunk.lines[index]
+    if (line === undefined) continue
+    if (line.kind === 'meta') {
+      snippetLines.push(line.content)
+      continue
+    }
+    if (line.kind === 'del' || line.kind === 'context') {
+      oldRange = extendLineRange(oldRange, line.oldLine)
+    }
+    if (line.kind === 'add' || line.kind === 'context') {
+      newRange = extendLineRange(newRange, line.newLine)
+    }
+    if (line.oldLine !== undefined || line.newLine !== undefined) {
+      hasAnnotatedLine = true
+    }
+    const prefix = line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' '
+    snippetLines.push(`${prefix}${line.content}`)
+  }
+
+  if (!hasAnnotatedLine) return undefined
+  const displayRange = (fileDeleted ? oldRange : newRange) ?? oldRange ?? newRange
+  if (displayRange === undefined) return undefined
+
+  const side: DiffLineAnchor['side'] = oldRange !== undefined && newRange !== undefined
+    ? 'both'
+    : newRange !== undefined
+      ? 'new'
+      : 'old'
+
+  const anchor: DiffLineAnchor = {
+    side,
+    ...(oldRange === undefined ? {} : { oldRange }),
+    ...(newRange === undefined ? {} : { newRange }),
+    displayRange,
+  }
+
+  const rawSnippet = [hunk.header, ...snippetLines].join('\n')
+  return {
+    anchor,
+    snippet: truncateBounded(rawSnippet, MAX_SNIPPET_CHARS),
+  }
+}
+
+function formatRangeLines(range: DiffLineRange): string {
+  const start = Math.min(range.start, range.end)
+  const end = Math.max(range.start, range.end)
+  return start === end ? `L${start}` : `L${start}-L${end}`
+}
+
+/**
+ * Format a human-readable line anchor label such as `New L12-L14 · Old L10-L12`,
+ * `New L12`, or `Old L8`.
+ */
+export function formatDiffLineAnchorLabel(anchor: DiffLineAnchor): string {
+  if (anchor.side === 'both' && anchor.newRange !== undefined && anchor.oldRange !== undefined) {
+    return `New ${formatRangeLines(anchor.newRange)} · Old ${formatRangeLines(anchor.oldRange)}`
+  }
+  if (anchor.newRange !== undefined) {
+    return `New ${formatRangeLines(anchor.newRange)}`
+  }
+  if (anchor.oldRange !== undefined) {
+    return `Old ${formatRangeLines(anchor.oldRange)}`
+  }
+  return formatRangeLines(anchor.displayRange)
+}
+
+function safeBacktickFence(content: string): string {
+  let longest = 2
+  const matches = content.match(/`+/g)
+  if (matches !== null) {
+    for (const run of matches) {
+      if (run.length > longest) longest = run.length
+    }
+  }
+  return '`'.repeat(longest + 1)
+}
+
+function formatBoldCommentBody(body: string): string {
+  const normalized = body.replace(/\r\n/g, '\n').trim()
+  if (normalized.length === 0) return '**(empty)**'
+  return normalized
+    .split(/\n{2,}/)
+    .map(paragraph => `**${paragraph.trim()}**`)
+    .join('\n\n')
+}
+
+/**
+ * Format staged multi-file line review comments into a structured Markdown prompt
+ * ready to send to the coding agent.
+ */
+export function formatDiffReviewPrompt(
+  comments: readonly DiffReviewComment[],
+  headerText: string,
+): string {
+  if (comments.length === 0) return ''
+  const sections: string[] = []
+  const trimmedHeader = headerText.trim()
+  if (trimmedHeader.length > 0) {
+    sections.push(trimmedHeader)
+  }
+  for (let index = 0; index < comments.length; index += 1) {
+    const comment = comments[index]!
+    const lineLabel = formatDiffLineAnchorLabel(comment.anchor)
+    const turnSuffix = comment.turnLabel !== undefined && comment.turnLabel.trim().length > 0
+      ? ` [${comment.turnLabel.trim()}]`
+      : ''
+    const snippet = comment.hunkSnippet.trimEnd()
+    const fence = safeBacktickFence(snippet)
+    sections.push([
+      `### ${index + 1}. \`${comment.path}\` (${lineLabel})${turnSuffix}`,
+      `${fence}diff\n${snippet}\n${fence}`,
+      formatBoldCommentBody(comment.body),
+    ].join('\n\n'))
+  }
+  return sections.join('\n\n')
 }

@@ -491,11 +491,17 @@ function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Rec
     }
     // Retire the live id so the next turn opens a new left-side bubble instead
     // of appending into the previous assistant message.
-    const reason = kind === 'prompt_failed' ? 'failed'
+    const reason: 'completed' | 'stopped' | 'failed' = kind === 'prompt_failed' ? 'failed'
       : update.stopReason === 'cancelled' || update.stopReason === 'aborted' || update.stopReason === 'interrupted'
         ? 'stopped' : 'completed'
     const turn = activeAcpTurn(next)
     const time = Date.now()
+    const hostTurnId = stringValue(update.turnId)
+    const turnEnd = {
+      reason,
+      time,
+      ...(hostTurnId === undefined ? {} : { turnId: hostTurnId }),
+    }
     const usage = normalizeAcpChatUsage(update.usage)
     const finalized = finalizeAssistantLive(next)
     const lastAssistantIdx = usage === undefined
@@ -510,25 +516,25 @@ function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Rec
       if (withUsage.kind === 'tool') {
         return {
           ...withUsage,
-          turnEnd: { reason, time },
+          turnEnd,
           ...(withUsage.state === 'running' ? { state: reason === 'completed' ? 'finished' as const : 'failed' as const } : {}),
         }
       }
       if (withUsage.kind === 'approval') {
         return {
           ...withUsage,
-          turnEnd: { reason, time },
+          turnEnd,
           ...(withUsage.outcome === undefined ? { outcome: 'unavailable' as const } : {}),
         }
       }
       if (withUsage.kind === 'question') {
         return {
           ...withUsage,
-          turnEnd: { reason, time },
+          turnEnd,
           ...(withUsage.outcome === undefined ? { outcome: 'cancelled' as const } : {}),
         }
       }
-      return { ...withUsage, turnEnd: { reason, time } }
+      return { ...withUsage, turnEnd }
     })
   }
   if (kind === 'user_message_chunk') {
