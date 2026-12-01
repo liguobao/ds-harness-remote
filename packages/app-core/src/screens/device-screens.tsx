@@ -336,7 +336,7 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
             )}
 
             <View style={styles.membershipAction}>
-              <Button variant="secondary" icon={ShieldCheck} label={zhCN.settings.membership.plan} onPress={onOpenMembershipPlan} />
+              <Button variant="tinted" icon={ShieldCheck} label={zhCN.devices.viewMembershipPlan} onPress={onOpenMembershipPlan} />
             </View>
 
             {!device.trusted
@@ -364,7 +364,7 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
                         {webAvailable && (
                           <Button
                             label={zhCN.dshWeb.open}
-                            variant={onWorkspaces !== undefined ? 'secondary' : 'primary'}
+                            variant={onWorkspaces !== undefined ? 'tinted' : 'primary'}
                             onPress={() => setWebRpc((current: ReturnType<typeof requireConnectionRpc> | undefined) => current ?? requireConnectionRpc())}
                           />
                         )}

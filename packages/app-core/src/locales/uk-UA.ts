@@ -829,6 +829,7 @@ const ukUA = {
     signOut: 'Вийти', resetLocal: 'Очистити локальні дані', resetTitle: 'Очистити дані на цьому телефоні?', resetBody: 'Буде видалено налаштування сервера, дані входу й довірені пристрої. Потрібно буде увійти знову. Цю дію неможливо скасувати.', reset: 'Очистити дані', signOutTitle: 'Вийти з цього облікового запису?', signOutBody: 'Щоб отримати доступ до своїх пристроїв, потрібно буде увійти знову.',
   },
   devices: {
+    viewMembershipPlan: "Переглянути план передплати",
     summary: (total: number, online: number) => `${total} · ${online} у мережі`,
     rename: 'Перейменувати', renameTitle: 'Перейменувати пристрій', namePlaceholder: 'Введіть назву пристрою', saveName: 'Зберегти', renameHint: 'Нова назва відображатиметься в списках пристроїв вашого облікового запису.',
     title: 'Пристрої', myDevices: 'Мої пристрої', lead: 'Виберіть пристрій, щоб продовжити роботу', footer: 'Продовжуйте роботу будь-коли.', favorites: 'Обране', recent: 'Нещодавно відкриті', openFavorite: (title: string, device: string) => `Відкрити «${title}» на ${device} з обраного`, openRecent: (title: string, device: string) => `Відкрити нещодавній «${title}» на ${device}`, removeFavorite: (title: string) => `Прибрати «${title}» з обраного`, emptyTitle: 'Немає доступних пристроїв', emptyBody: 'Встановіть плагін DSH Remote на компʼютері й увійдіть у той самий обліковий запис. Пристрій зʼявиться тут.', options: 'Керувати пристроєм', encrypted: 'Захищене зʼєднання',

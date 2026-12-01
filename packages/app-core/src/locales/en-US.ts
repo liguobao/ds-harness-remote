@@ -818,6 +818,7 @@ const enUS = {
     signOut: 'Sign out', resetLocal: 'Clear local data', resetTitle: 'Clear data on this phone?', resetBody: 'This removes server settings, sign-in information, and trusted devices. You will need to sign in again. This cannot be undone.', reset: 'Clear data', signOutTitle: 'Sign out of this account?', signOutBody: 'You will need to sign in again to access your devices.',
   },
   devices: {
+    viewMembershipPlan: "View membership plan",
     summary: (total: number, online: number) => `${total} · ${online} online`,
     rename: 'Rename', renameTitle: 'Rename device', namePlaceholder: 'Enter a device name', saveName: 'Save', renameHint: 'The new name is shared across your account’s device lists.',
     title: 'Devices', myDevices: 'My devices', lead: 'Choose a device to continue your work', footer: 'Continue your work anytime.', favorites: 'Favorites', recent: 'Recently visited', openFavorite: (title: string, device: string) => `Open “${title}” on ${device} from Favorites`, openRecent: (title: string, device: string) => `Open recently visited “${title}” on ${device}`, removeFavorite: (title: string) => `Remove “${title}” from Favorites`, emptyTitle: 'No devices available', emptyBody: 'Install the DSH Remote plugin on your computer and sign in to the same account. The device will appear here.', options: 'Manage device', encrypted: 'Secure connection',

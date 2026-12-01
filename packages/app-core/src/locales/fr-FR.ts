@@ -818,6 +818,7 @@ const frFR = {
     signOut: "se déconnecter", resetLocal: "Effacer les données locales", resetTitle: "Effacer les données sur ce téléphone ?", resetBody: "Cela supprime les paramètres du serveur, les informations de connexion et les appareils de confiance. Vous devrez vous reconnecter. Cela ne peut pas être annulé.", reset: "Effacer les données", signOutTitle: "Se déconnecter de ce compte ?", signOutBody: "Vous devrez vous reconnecter pour accéder à vos appareils.",
   },
   devices: {
+    viewMembershipPlan: "Voir l’offre d’abonnement",
     summary: (total: number, online: number) => `${total} · ${online} en ligne`,
     rename: "Rebaptiser", renameTitle: "Renommer l'appareil", namePlaceholder: "Entrez un nom d'appareil", saveName: "Sauvegarder", renameHint: "Le nouveau nom est partagé dans les listes d’appareils de votre compte.",
     title: "Appareils", myDevices: "Mes appareils", lead: "Choisissez un appareil pour continuer votre travail", footer: "Continuez votre travail à tout moment.", favorites: "Favoris", recent: "Récemment visité", openFavorite: (title: string, device: string) => `Ouvrez « ${title} » sur ${device} à partir des favoris`, openRecent: (title: string, device: string) => `Ouvert récemment visité « ${title} » sur ${device}`, removeFavorite: (title: string) => `Supprimer « ${title} » des favoris`, emptyTitle: "Aucun appareil disponible", emptyBody: "Installez le plugin DSH Remote sur votre ordinateur et connectez-vous au même compte. L'appareil apparaîtra ici.", options: "Gérer l'appareil", encrypted: "Connexion sécurisée",

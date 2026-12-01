@@ -826,6 +826,7 @@ const ruRU = {
     signOut: 'Выйти', resetLocal: 'Очистить локальные данные', resetTitle: 'Очистить данные на этом телефоне?', resetBody: 'Будут удалены настройки сервера, данные для входа и доверенные устройства. Потребуется войти снова. Это действие нельзя отменить.', reset: 'Очистить данные', signOutTitle: 'Выйти из аккаунта?', signOutBody: 'Чтобы получить доступ к устройствам, потребуется войти снова.',
   },
   devices: {
+    viewMembershipPlan: "Посмотреть план подписки",
     summary: (total: number, online: number) => `${total} · в сети: ${online}`,
     rename: 'Переименовать', renameTitle: 'Переименовать устройство', namePlaceholder: 'Введите имя устройства', saveName: 'Сохранить', renameHint: 'Новое имя отобразится в списках устройств вашего аккаунта.',
     title: 'Устройства', myDevices: 'Мои устройства', lead: 'Выберите устройство, чтобы продолжить работу', footer: 'Продолжайте работу в любое время.', favorites: 'Избранное', recent: 'Недавние', openFavorite: (title: string, device: string) => `Открыть «${title}» на ${device} из избранного`, openRecent: (title: string, device: string) => `Открыть недавний «${title}» на ${device}`, removeFavorite: (title: string) => `Удалить «${title}» из избранного`, emptyTitle: 'Нет доступных устройств', emptyBody: 'Установите плагин DSH Remote на компьютер и войдите в тот же аккаунт. Устройство появится здесь.', options: 'Управление устройством', encrypted: 'Защищённое подключение',
