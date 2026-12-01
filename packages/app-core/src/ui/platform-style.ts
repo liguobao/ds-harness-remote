@@ -1,5 +1,4 @@
-import { Platform, type PressableAndroidRippleConfig, type TextStyle, type ViewStyle } from 'react-native'
-import { hexToRgba } from './theme'
+import { Platform, type TextStyle, type ViewStyle } from 'react-native'
 
 function getPlatform(): typeof Platform | undefined {
   try {
@@ -54,16 +53,5 @@ export function elevationStyle(colors: { shadow: string }, level: 0 | 1 | 2 | 3)
         shadowRadius: 20,
         elevation: 8,
       }
-  }
-}
-
-export function androidRipple(
-  colors: { ink: string },
-  borderless = false,
-): PressableAndroidRippleConfig | undefined {
-  if (getPlatform()?.OS !== 'android') return undefined
-  return {
-    color: hexToRgba(colors.ink, 0.11),
-    borderless,
   }
 }
