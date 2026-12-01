@@ -1030,6 +1030,7 @@ const enUS = {
     formFrequency: 'Frequency',
     formTargetSession: 'Target session',
     formTime: 'Trigger time',
+    formTimeInvalid: 'Enter a valid 24-hour time (for example, 09:30)',
     formInterval: 'Interval',
     formWeekdays: 'Weekdays',
     timingDaily: 'Daily',

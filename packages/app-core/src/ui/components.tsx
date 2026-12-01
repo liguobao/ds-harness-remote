@@ -659,15 +659,21 @@ export function FilterChip({ label, count, selected, onPress, icon: Icon }: {
 }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
+  const ripple = androidRipple(colors)
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={count === undefined ? label : `${label} ${count}`}
       accessibilityState={{ selected }}
-      android_ripple={androidRipple(colors)}
+      android_ripple={ripple}
       onPress={onPress}
       hitSlop={4}
-      style={({ pressed }) => [styles.filterChip, selected && styles.filterChipSelected, pressed && styles.buttonPressed]}
+      style={({ pressed }) => [
+        styles.filterChip,
+        ripple !== undefined && styles.rippleClip,
+        selected && styles.filterChipSelected,
+        pressed && styles.buttonPressed,
+      ]}
     >
       {Icon !== undefined && <Icon size={15} color={selected ? colors.ink : colors.muted} strokeWidth={2} />}
       <Text style={[styles.filterChipText, selected && styles.filterChipTextSelected]} numberOfLines={1}>{label}</Text>
@@ -737,7 +743,7 @@ function createStyles(colors: ThemeColors) {
     iconButtonPressed: { backgroundColor: colors.surfaceStrong },
     iconButtonFilled: { backgroundColor: colors.primary },
     iconButtonFilledPressed: { backgroundColor: colors.primaryPressed },
-    button: { minHeight: 50, paddingHorizontal: spacing.xl, ...continuousRadius(radius.pill), flexDirection: 'row', gap: spacing.xs, alignItems: 'center', justifyContent: 'center' },
+    button: { minHeight: 50, paddingHorizontal: spacing.xl, ...continuousRadius(radius.pill), flexDirection: 'row', gap: spacing.xs, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
     buttonPrimary: { backgroundColor: colors.primary },
     buttonTinted: { backgroundColor: colors.primarySoft },
     buttonSecondary: { backgroundColor: colors.surfaceStrong },
@@ -861,6 +867,8 @@ function createStyles(colors: ThemeColors) {
     groupRowDetail: { ...type.small, fontSize: 13, lineHeight: 18, color: colors.muted },
     groupRowValue: { ...type.small, fontSize: 15, color: colors.muted, maxWidth: '45%' },
     filterChip: { height: 36, paddingHorizontal: 14, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'transparent' },
+    // Clip Android foreground ripples without setting overflow: 'hidden' on iOS where it would clip floatingShadow.
+    rippleClip: { overflow: 'hidden' },
     filterChipSelected: { backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
     filterChipText: { ...type.small, fontSize: 15, color: colors.muted },
     filterChipTextSelected: { color: colors.ink, fontWeight: '600' },

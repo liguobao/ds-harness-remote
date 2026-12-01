@@ -1030,6 +1030,7 @@ const frFR = {
     formFrequency: 'Fréquence',
     formTargetSession: 'Session cible',
     formTime: 'Heure de déclenchement',
+    formTimeInvalid: 'Saisissez une heure valide au format 24 heures (par exemple, 09:30)',
     formInterval: 'Intervalle',
     formWeekdays: 'Jours de la semaine',
     timingDaily: 'Quotidien',
