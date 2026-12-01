@@ -42,9 +42,10 @@ import { parseMessageQuotes, QuoteMarkIcon, QuotePreview } from '../../ui/quote-
 import { PresentedFileGroup } from '../../ui/file-card'
 import { extractUserSubmittedFiles } from './submitted-files'
 import { SubmittedFileStack } from './submitted-file-stack'
+import { COLOR_PALETTES, hexToRgba } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
-import { DARK_CODE_PALETTE, highlightCode, LIGHT_CODE_PALETTE } from '../../ui/syntax-highlight'
+import { highlightCode, syntaxPaletteForTheme } from '../../ui/syntax-highlight'
 import { parseBotReplyPayload } from '../bot/replies'
 import { BotReplies } from '../bot/reply-view'
 import type { BotObject } from '../../services/bot-catalog'
@@ -86,8 +87,8 @@ function renderPlainSearchRuns(
       <Text
         key={`${keyPrefix}:hl:${run.matchOffset}:${idx}`}
         style={{
-          backgroundColor: isActive ? '#F59E0B' : '#FEF08A',
-          color: '#0F0F0F',
+          backgroundColor: isActive ? COLOR_PALETTES.amber.scale[400] : COLOR_PALETTES.amber.scale[200],
+          color: COLOR_PALETTES.graphite.scale[900],
           fontWeight: isActive ? '700' : undefined,
         }}
       >
@@ -583,8 +584,8 @@ export function getUserBubblePalettes(colors: ThemeColors): UserBubblePalettes {
   const solidText = colors.onPrimary ?? colors.white
   const palettes: UserBubblePalettes = {
     bubble: { ...colors, ink: colors.onInverse, muted: colors.onInverse, subtle: colors.onInverse, surfaceStrong: colors.inverse },
-    solid: { ...colors, ink: solidText, muted: solidText, subtle: solidText, primary: solidText, surfaceStrong: 'rgba(255,255,255,0.18)' },
-    soft: { ...colors, surfaceStrong: colors.border },
+    solid: { ...colors, ink: solidText, muted: solidText, subtle: solidText, primary: solidText, surfaceStrong: hexToRgba(solidText, 0.12) },
+    soft: { ...colors, surfaceStrong: colors.background },
   }
   userBubblePaletteCache.set(colors, palettes)
   return palettes
@@ -611,25 +612,25 @@ function HandoffContextCard({
   const { meta } = parsed
   const darkSolidText = isSolid && !/^#(?:fff|ffffff)$/iu.test(solidText.trim())
   const cardBg = userBubble
-    ? (scheme === 'dark' ? 'rgba(11, 13, 17, 0.08)' : 'rgba(255, 255, 255, 0.12)')
+    ? hexToRgba(colors.onInverse, scheme === 'dark' ? 0.08 : 0.12)
     : isSolid
-      ? (darkSolidText ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.14)')
+      ? hexToRgba(solidText, darkSolidText ? 0.08 : 0.14)
       : colors.surface
   const cardBorder = userBubble
-    ? (scheme === 'dark' ? 'rgba(11, 13, 17, 0.16)' : 'rgba(255, 255, 255, 0.22)')
+    ? hexToRgba(colors.onInverse, scheme === 'dark' ? 0.16 : 0.22)
     : isSolid
-      ? (darkSolidText ? 'rgba(0, 0, 0, 0.14)' : 'rgba(255, 255, 255, 0.24)')
+      ? hexToRgba(solidText, darkSolidText ? 0.14 : 0.24)
       : palette.surfaceStrong
   const chipBg = userBubble
-    ? (scheme === 'dark' ? 'rgba(11, 13, 17, 0.12)' : 'rgba(255, 255, 255, 0.18)')
+    ? hexToRgba(colors.onInverse, scheme === 'dark' ? 0.12 : 0.18)
     : isSolid
-      ? (darkSolidText ? 'rgba(0, 0, 0, 0.12)' : palette.surfaceStrong)
+      ? (darkSolidText ? hexToRgba(solidText, 0.12) : palette.surfaceStrong)
       : colors.primarySoft
   const chipText = userBubble || isSolid ? palette.ink : colors.primary
   const bodyBg = userBubble
-    ? (scheme === 'dark' ? 'rgba(11, 13, 17, 0.06)' : 'rgba(0, 0, 0, 0.18)')
+    ? hexToRgba(colors.onInverse, scheme === 'dark' ? 0.08 : 0.16)
     : isSolid
-      ? (darkSolidText ? 'rgba(0, 0, 0, 0.06)' : 'rgba(0, 0, 0, 0.16)')
+      ? hexToRgba(solidText, darkSolidText ? 0.08 : 0.14)
       : (colors.codeSurface ?? colors.surfaceStrong)
   const stats = meta.filesCount > 0
     ? zhCN.handoff.cardStats(meta.turnsCount, meta.filesCount)
@@ -880,7 +881,7 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
     <View style={[styles.messageRow, user && styles.messageRowUser]}>
       <View style={[styles.avatar, user ? styles.avatarUser : styles.avatarAssistant]}>
         {user ? (
-          <User size={16} color={colors.white} />
+          <User size={16} color={colors.onPrimary ?? colors.white} />
         ) : (
           <Bot size={17} color={colors.primary} />
         )}
@@ -1016,10 +1017,11 @@ export function ChatImages({ images, alignEnd = false, tool = false }: { images:
 }
 
 function ToolDetailView({ label, detail }: { label: string; detail: ToolDisplayDetail }) {
-  const { scheme, appearance } = useTheme()
+  const { colors, scheme, paletteId, appearance } = useTheme()
   const styles = useThemedStyles(createStyles)
   const useDarkCode = appearance.codeTheme === 'dark' || (appearance.codeTheme === 'auto' && scheme === 'dark')
-  const palette = useDarkCode ? DARK_CODE_PALETTE : LIGHT_CODE_PALETTE
+  const codeScheme = useDarkCode ? 'dark' : 'light'
+  const palette = syntaxPaletteForTheme(colors, codeScheme, codeScheme === scheme ? undefined : paletteId)
   const trimmed = detail.text.trimStart()
   const likelyJson = detail.format !== 'markdown' && (trimmed.startsWith('{') || trimmed.startsWith('['))
   const tokens = useMemo(

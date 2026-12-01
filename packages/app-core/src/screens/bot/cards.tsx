@@ -158,9 +158,9 @@ const createCardStyles = (colors: ThemeColors) =>
       elevation: 3,
     },
     questionCardLight: {
-      backgroundColor: '#FFFFFF',
+      backgroundColor: colors.surface,
       borderWidth: StyleSheet.hairlineWidth,
-      borderColor: 'rgba(0, 0, 0, 0.05)',
+      borderColor: colors.border,
     },
     questionCardDark: {
       backgroundColor: colors.cardOpaque,
@@ -225,7 +225,7 @@ const createCardStyles = (colors: ThemeColors) =>
       justifyContent: 'center',
     },
     letterBadgeLight: {
-      backgroundColor: '#EAECEF',
+      backgroundColor: colors.surfaceMuted ?? colors.surfaceStrong,
     },
     letterBadgeDark: {
       backgroundColor: colors.surfaceStrong,

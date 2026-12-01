@@ -235,6 +235,7 @@ export interface AppState {
   removeFavoriteWorkspace(deviceId: string, key: string): Promise<boolean>
   /** Open the most recently updated conversation of a saved workspace; undefined when it has none. */
   openFavoriteWorkspaceSession(key: string): Promise<RemoteSession | undefined>
+  hostCreateDirectory(path: string, name: string): Promise<string | undefined>
   hostListDirectory(path?: string): Promise<import('../types').DirectoryListing | undefined>
   setTransportPreference(preference: TransportPreference): Promise<void>
   setLanguagePreference(preference: LanguagePreference): Promise<void>

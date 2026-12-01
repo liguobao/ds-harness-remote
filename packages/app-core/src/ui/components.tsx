@@ -15,7 +15,7 @@ import {
 } from 'react-native'
 import { BlurTargetView, BlurView } from 'expo-blur'
 import { AlertCircle, ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, RefreshCw, WifiOff, type LucideIcon } from 'lucide-react-native'
-import { floatingShadow, radius, spacing, type } from './theme'
+import { floatingShadow, hexToRgba, radius, spacing, type } from './theme'
 import { androidRipple, continuousRadius, elevationStyle, monoFontFamily } from './platform-style'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTheme, type ThemeColors } from './theme-context'
@@ -71,7 +71,7 @@ const FloatingChipContext = createContext(false)
 
 /** Frosted backdrop shared by overlaid headers inside `BlurHeaderFrame`. */
 export function HeaderBlurBackdrop() {
-  const { scheme } = useTheme()
+  const { colors, scheme } = useTheme()
   const blurTarget = useContext(HeaderBlurTargetContext)
   if (blurTarget === undefined) return null
   return (
@@ -87,7 +87,7 @@ export function HeaderBlurBackdrop() {
       <View
         style={[
           StyleSheet.absoluteFill,
-          { backgroundColor: scheme === 'dark' ? 'rgba(11, 13, 17, 0.72)' : 'rgba(248, 248, 248, 0.85)' },
+          { backgroundColor: hexToRgba(colors.background, scheme === 'dark' ? 0.76 : 0.86) },
         ]}
         pointerEvents="none"
       />
@@ -204,7 +204,7 @@ export function TopBar({
         <View
           style={[
             StyleSheet.absoluteFill,
-            { backgroundColor: scheme === 'dark' ? 'rgba(11, 13, 17, 0.72)' : 'rgba(248, 248, 248, 0.85)' }
+            { backgroundColor: hexToRgba(colors.background, scheme === 'dark' ? 0.76 : 0.86) }
           ]}
           pointerEvents="none"
         />
@@ -366,7 +366,7 @@ export function Button({ label, onPress, icon: Icon, variant = 'primary', loadin
   const foregroundColor =
     variant === 'inverse' ? colors.onInverse
       : variant === 'primary' ? (colors.onPrimary ?? colors.white)
-        : variant === 'danger' ? colors.white
+        : variant === 'danger' ? (colors.onDanger ?? colors.white)
           : colors.ink
   return (
     <Pressable
@@ -386,7 +386,7 @@ export function Button({ label, onPress, icon: Icon, variant = 'primary', loadin
       {loading
         ? <ActivityIndicator size="small" color={foregroundColor} />
         : Icon !== undefined && <Icon size={19} color={foregroundColor} />}
-      <Text style={[styles.buttonText, variant === 'primary' && styles.buttonTextPrimary, variant === 'danger' && styles.buttonTextOnColor, variant === 'inverse' && { color: colors.onInverse }]}>{label}</Text>
+      <Text style={[styles.buttonText, variant === 'primary' && styles.buttonTextPrimary, variant === 'danger' && styles.buttonTextDanger, variant === 'inverse' && { color: colors.onInverse }]}>{label}</Text>
     </Pressable>
   )
 }
@@ -744,6 +744,7 @@ function createStyles(colors: ThemeColors) {
     buttonPressed: { opacity: 0.82 },
     buttonText: { ...type.bodyStrong, color: colors.ink },
     buttonTextPrimary: { color: colors.onPrimary ?? colors.white },
+    buttonTextDanger: { color: colors.onDanger ?? colors.white },
     buttonTextOnColor: { color: colors.white },
     disabled: { opacity: 0.52 },
     field: { gap: 7 },
