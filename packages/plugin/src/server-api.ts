@@ -11,6 +11,7 @@ import {
 } from './server-credentials.js'
 import { uuidV7 } from './ids.js'
 import { normalizeServerUrl } from './config.js'
+import { SafeCodedError } from './safe-error.js'
 import { PLUGIN_VERSION } from './version.js'
 
 interface ErrorEnvelope {
@@ -171,7 +172,7 @@ export class HostServerApi {
         if (result.pairingRestricted) await this.store.restrictPairingHostOnly()
       }
       this.assertCredentialsEpoch(epoch)
-      if (existing && (alreadyAdopted || existing.refreshTokenExpiresAt > Date.now() + 30_000)) {
+      if (existing && alreadyAdopted) {
         this.credentials = existing
       } else {
         await this.saveEnrollmentWhileLocked(epoch, { serverUrl: this.baseUrl, deviceId: identity.deviceId,
@@ -892,15 +893,15 @@ export class ClientServerApi extends HostServerApi {
   }
 }
 
-export class ServerApiError extends Error {
+export class ServerApiError extends SafeCodedError {
   constructor(
-    readonly code: string,
+    code: string,
     message: string,
     readonly retryable: boolean,
     readonly status?: number,
     readonly phase?: 'credential_lookup' | 'credential_refresh',
     readonly reason?: CredentialLookupFailure | 'refresh_token_expired' | 'http_error' | 'invalid_json' | 'invalid_error_envelope' | 'timeout' | 'network_error',
-  ) { super(message) }
+  ) { super(code, message) }
 }
 
 export interface AccountVerification {

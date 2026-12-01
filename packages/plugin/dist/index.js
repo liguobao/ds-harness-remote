@@ -66643,16 +66643,24 @@ var RemoteSessionToolError = class extends Error {
     this.explicit = explicit;
   }
 };
-var RpcError = class extends Error {
-  constructor(code, message, details2, retryable = false) {
+var SAFE_ERROR_CODE_RE = /^[A-Z][A-Z0-9_]{2,63}$/;
+var SafeCodedError = class extends Error {
+  code;
+  constructor(code, message) {
     super(message);
     this.code = code;
+  }
+};
+var RpcError = class extends SafeCodedError {
+  constructor(code, message, details2, retryable = false) {
+    super(code, message);
     this.details = details2;
     this.retryable = retryable;
   }
 };
 function safeErrorCode(error62) {
   if (error62 instanceof RpcError) return error62.code;
+  if (error62 instanceof SafeCodedError) return SAFE_ERROR_CODE_RE.test(error62.code) ? error62.code : "INTERNAL_ERROR";
   if (error62 instanceof external_exports.ZodError) return "INVALID_MESSAGE";
   return "INTERNAL_ERROR";
 }
@@ -66747,13 +66755,12 @@ function safeStartupError(error62) {
 }
 
 // packages/plugin/src/account-two-factor-required.ts
-var AccountTwoFactorRequired = class extends Error {
+var AccountTwoFactorRequired = class extends SafeCodedError {
   constructor(challenge, serverUrl) {
-    super("Two-factor verification is required.");
+    super("TWO_FACTOR_REQUIRED", "Two-factor verification is required.");
     this.challenge = challenge;
     this.serverUrl = serverUrl;
   }
-  code = "TWO_FACTOR_REQUIRED";
 };
 
 // packages/plugin/src/server-api.ts
@@ -73834,10 +73841,9 @@ var revisions = /* @__PURE__ */ new WeakMap();
 function sameCredentialSnapshot(a, b) {
   return a !== void 0 && revisions.has(a) && revisions.has(b) && a.deviceId === b.deviceId && a.serverUrl === b.serverUrl && a.refreshToken === b.refreshToken && a.accessToken === b.accessToken && revisions.get(a) === revisions.get(b);
 }
-var AuthorizationChangedError = class extends Error {
-  code = "CONNECTION_CLOSED";
+var AuthorizationChangedError = class extends SafeCodedError {
   constructor() {
-    super("Authorization changed during the request.");
+    super("CONNECTION_CLOSED", "Authorization changed during the request.");
   }
 };
 var ServerCredentialStore = class {
@@ -74009,25 +74015,24 @@ async function withQueueLock(lock, operation) {
     await rm(holder, { force: true });
   }
 }
-var ServerCredentialsInvalidError = class extends Error {
-  code = "SERVER_CREDENTIALS_INVALID";
-};
-var ServerCredentialsBusyError = class extends Error {
-  code = "SERVER_CREDENTIALS_BUSY";
-  constructor() {
-    super("Credential refresh is busy. Stop other instances. Remove a legacy refresh lock only after every instance stops.");
+var ServerCredentialsInvalidError = class extends SafeCodedError {
+  constructor(message = "") {
+    super("SERVER_CREDENTIALS_INVALID", message);
   }
 };
-var ServerCredentialsLockUnsupportedError = class extends Error {
-  code = "SERVER_CREDENTIALS_LOCK_UNSUPPORTED";
+var ServerCredentialsBusyError = class extends SafeCodedError {
   constructor() {
-    super(CREDENTIALS_LOCK_UNSUPPORTED_MESSAGE);
+    super("SERVER_CREDENTIALS_BUSY", "Credential refresh is busy. Stop other instances. Remove a legacy refresh lock only after every instance stops.");
   }
 };
-var ServerCredentialsLockDirectoryError = class extends Error {
-  code = "SERVER_CREDENTIALS_LOCK_DIRECTORY";
+var ServerCredentialsLockUnsupportedError = class extends SafeCodedError {
   constructor() {
-    super(CREDENTIALS_LOCK_DIRECTORY_MESSAGE);
+    super("SERVER_CREDENTIALS_LOCK_UNSUPPORTED", CREDENTIALS_LOCK_UNSUPPORTED_MESSAGE);
+  }
+};
+var ServerCredentialsLockDirectoryError = class extends SafeCodedError {
+  constructor() {
+    super("SERVER_CREDENTIALS_LOCK_DIRECTORY", CREDENTIALS_LOCK_DIRECTORY_MESSAGE);
   }
 };
 var SERVER_CREDENTIALS_QUEUE_MARKER = "DSH_REFRESH_LOCK_V2\n";
@@ -75388,7 +75393,7 @@ var HostServerApi = class {
         if (result.pairingRestricted) await this.store.restrictPairingHostOnly();
       }
       this.assertCredentialsEpoch(epoch);
-      if (existing && (alreadyAdopted || existing.refreshTokenExpiresAt > Date.now() + 3e4)) {
+      if (existing && alreadyAdopted) {
         this.credentials = existing;
       } else {
         await this.saveEnrollmentWhileLocked(epoch, {
@@ -76006,10 +76011,9 @@ var ClientServerApi = class extends HostServerApi {
     return this.baseUrl;
   }
 };
-var ServerApiError = class extends Error {
+var ServerApiError = class extends SafeCodedError {
   constructor(code, message, retryable, status2, phase, reason) {
-    super(message);
-    this.code = code;
+    super(code, message);
     this.retryable = retryable;
     this.status = status2;
     this.phase = phase;
@@ -84661,10 +84665,9 @@ var HOST_AUTHORIZATION_ERRORS = /* @__PURE__ */ new Set([
   "DEVICE_REVOKED",
   "TOKEN_EXPIRED"
 ]);
-var ClientModeError = class extends Error {
+var ClientModeError = class extends SafeCodedError {
   constructor(code, message, retryable = false) {
-    super(message);
-    this.code = code;
+    super(code, message);
     this.retryable = retryable;
   }
 };
@@ -93773,7 +93776,7 @@ var ClientModeRuntime = class {
           await this.authorizeHostByDefault();
         }
       } catch (error62) {
-        this.logger.warn("automatic Host authorization failed", { code: error62 instanceof ServerApiError ? error62.code : safeErrorCode(error62) });
+        this.logger.warn("automatic Host authorization failed", { code: safeErrorCode(error62) });
       }
     }
   }
@@ -93806,7 +93809,7 @@ var ClientModeRuntime = class {
       }
       if (epoch === this.clientAuthorizationEpoch) await this.enrollLocalHost(this.host, status2.deviceId, true);
     } catch (error62) {
-      this.logger.warn("automatic Host authorization failed", { code: error62 instanceof ServerApiError ? error62.code : safeErrorCode(error62) });
+      this.logger.warn("automatic Host authorization failed", { code: safeErrorCode(error62) });
     }
   }
   registerControl(connection, webServer) {
@@ -94858,10 +94861,9 @@ var LEGACY_IDENTITY_RECORD_NAMES = /* @__PURE__ */ new Set([
   "host-pairing.json",
   "pairing-host-only.json"
 ]);
-var IdentityInvalidError = class extends Error {
+var IdentityInvalidError = class extends SafeCodedError {
   constructor(message, code = "IDENTITY_INVALID") {
-    super(message);
-    this.code = code;
+    super(code, message);
   }
 };
 var IdentityStore = class {

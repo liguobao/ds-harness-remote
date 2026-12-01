@@ -1,16 +1,48 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
+import { AccountTwoFactorRequired } from '../src/account-two-factor-required.js'
+import { ClientModeError, UploadSizeError } from '../src/client-runtime-contract.js'
 import { IdentityInvalidError } from '../src/identity-store.js'
 import { RpcError } from '../src/rpc-router.js'
 import { en, ru, uk, zh, type LocaleKey } from '../src/client-locale.js'
 import { isForeignLegacyStorageConflict, messageOf, startupErrorMessage } from '../src/client/presentation.js'
 import { safeErrorCode, safeStartupError, workspaceFileFailure, workspaceFileFailureReason } from '../src/safe-error.js'
-import { ServerCredentialsBusyError, ServerCredentialsInvalidError } from '../src/server-credentials.js'
+import { ServerApiError } from '../src/server-api.js'
+import {
+  AuthorizationChangedError,
+  ServerCredentialsBusyError,
+  ServerCredentialsInvalidError,
+  ServerCredentialsLockDirectoryError,
+  ServerCredentialsLockUnsupportedError,
+} from '../src/server-credentials.js'
 
 describe('safeErrorCode', () => {
   it('returns stable codes without reading error messages', () => {
     expect(safeErrorCode(new RpcError('METHOD_NOT_ALLOWED', 'prompt=secret'))).toBe('METHOD_NOT_ALLOWED')
     expect(safeErrorCode(Object.assign(new Error('prompt=secret'), { code: 'ENOENT' }))).toBe('INTERNAL_ERROR')
+  })
+
+  it('forwards validated codes from SafeCodedError subclasses while blocking untrusted or plain Error codes', () => {
+    expect(safeErrorCode(new ClientModeError('DEVICE_SCOPE_REQUIRED', 'secret'))).toBe('DEVICE_SCOPE_REQUIRED')
+    expect(safeErrorCode(new UploadSizeError(1024, false, 'too big'))).toBe('INVALID_MESSAGE')
+    expect(safeErrorCode(new ServerApiError('AUTH_INVALID', 'revoked', false, 401))).toBe('AUTH_INVALID')
+    expect(safeErrorCode(new ServerApiError('OAUTH_PROVIDER_UNAVAILABLE', 'unavailable', false))).toBe('OAUTH_PROVIDER_UNAVAILABLE')
+    expect(safeErrorCode(new AuthorizationChangedError())).toBe('CONNECTION_CLOSED')
+    expect(safeErrorCode(new IdentityInvalidError('locked', 'IDENTITY_LOCKED'))).toBe('IDENTITY_LOCKED')
+    expect(safeErrorCode(new ServerCredentialsInvalidError('invalid'))).toBe('SERVER_CREDENTIALS_INVALID')
+    expect(safeErrorCode(new ServerCredentialsBusyError())).toBe('SERVER_CREDENTIALS_BUSY')
+    expect(safeErrorCode(new ServerCredentialsLockUnsupportedError())).toBe('SERVER_CREDENTIALS_LOCK_UNSUPPORTED')
+    expect(safeErrorCode(new ServerCredentialsLockDirectoryError())).toBe('SERVER_CREDENTIALS_LOCK_DIRECTORY')
+    expect(safeErrorCode(new AccountTwoFactorRequired('challenge', 'https://dsh.r2049.cn'))).toBe('TWO_FACTOR_REQUIRED')
+
+    expect(safeErrorCode(new ServerApiError('bad code\nINJECT', 'msg', false))).toBe('INTERNAL_ERROR')
+    expect(safeErrorCode(new ServerApiError('AB', 'msg', false))).toBe('INTERNAL_ERROR')
+    expect(safeErrorCode(new ServerApiError('A'.repeat(65), 'msg', false))).toBe('INTERNAL_ERROR')
+    expect(safeErrorCode(new ClientModeError('lowercase_code', 'msg'))).toBe('INTERNAL_ERROR')
+
+    expect(safeErrorCode(Object.assign(new Error('missing'), { code: 'ENOENT' }))).toBe('INTERNAL_ERROR')
+    expect(safeErrorCode(Object.assign(new Error('denied'), { code: 'EACCES' }))).toBe('INTERNAL_ERROR')
+    expect(safeErrorCode(Object.assign(new Error('adapter failed'), { code: 'ANTIGRAVITY_TURN_FAILED' }))).toBe('INTERNAL_ERROR')
   })
 
   it('classifies schema, startup, and unknown errors without leaking raw messages or paths', () => {

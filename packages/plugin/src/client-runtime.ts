@@ -55,7 +55,7 @@ import {
 import { safeErrorCode } from './safe-error.js'
 import { RemoteSessionTools, type SessionToolOperation } from './remote-session-tools.js'
 import type { AccountVerification, OAuthProvider } from './server-api.js'
-import { ClientServerApi, ServerApiError } from './server-api.js'
+import { ClientServerApi } from './server-api.js'
 import type { TypertGatewayLike } from './typert-gateway-contract.js'
 import { TypertGatewaySwitch } from './typert-gateway-switch.js'
 import type { WeriftFactoryOptions } from './werift-rtc.js'
@@ -222,7 +222,7 @@ export class ClientModeRuntime {
           await this.authorizeHostByDefault()
         }
       } catch (error) {
-        this.logger.warn('automatic Host authorization failed', { code: error instanceof ServerApiError ? error.code : safeErrorCode(error) })
+        this.logger.warn('automatic Host authorization failed', { code: safeErrorCode(error) })
       }
     }
   }
@@ -259,7 +259,7 @@ export class ClientModeRuntime {
       }
       if (epoch === this.clientAuthorizationEpoch) await this.enrollLocalHost(this.host, status.deviceId, true)
     } catch (error) {
-      this.logger.warn('automatic Host authorization failed', { code: error instanceof ServerApiError ? error.code : safeErrorCode(error) })
+      this.logger.warn('automatic Host authorization failed', { code: safeErrorCode(error) })
     }
   }
 
