@@ -108382,7 +108382,7 @@ var AcpRemoteGateway = class {
           if (cwd2) {
             const canonical = await this.requireExistingDirectory(cwd2).catch(() => void 0);
             assertCurrent();
-            if (canonical) defaultCandidates.add(canonical);
+            if (canonical && !isUnsafeImplicitWorkspaceRoot(cwd2) && !isUnsafeImplicitWorkspaceRoot(canonical)) defaultCandidates.add(canonical);
           }
           for (const candidate of ["/var/lib/dsh/workspace/ds-harness-remote", "/srv/dsh-workspace", "/var/lib/dsh/local"]) {
             try {
@@ -108398,7 +108398,7 @@ var AcpRemoteGateway = class {
       const candidates = /* @__PURE__ */ new Set();
       if (merged.size === 0 && deletedPaths.size === 0) {
         const cwd2 = process.cwd();
-        if (cwd2) candidates.add(cwd2);
+        if (cwd2 && !isUnsafeImplicitWorkspaceRoot(cwd2)) candidates.add(cwd2);
         for (const candidate of ["/var/lib/dsh/workspace/ds-harness-remote", "/var/lib/dsh/local"]) {
           try {
             const s = await stat5(candidate);
@@ -110241,6 +110241,17 @@ function cursorBinaryCandidates(configured) {
     ];
   }
   return [configured];
+}
+function normalizeWorkspacePath2(value) {
+  const absolute = resolve7(value);
+  return process.platform === "win32" ? absolute.toLowerCase() : absolute;
+}
+function isUnsafeImplicitWorkspaceRoot(candidate, env = process.env) {
+  const target3 = normalizeWorkspacePath2(candidate);
+  if (target3 === "/" || /^[a-z]:[\\/]?$/.test(target3)) return true;
+  const home = normalizeWorkspacePath2(homedir6());
+  const dshHome = normalizeWorkspacePath2(env.DSH_HOME?.trim() ? env.DSH_HOME : join14(home, ".dsh"));
+  return target3 === home || target3 === dshHome;
 }
 var SAFE_ACP_ERROR_MESSAGES = {
   OPENCODE_HISTORY_TOO_LARGE: "OpenCode history exceeds the transfer limit.",

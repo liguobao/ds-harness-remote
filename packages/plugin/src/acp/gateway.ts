@@ -664,7 +664,7 @@ export class AcpRemoteGateway {
           if (cwd) {
             const canonical = await this.requireExistingDirectory(cwd).catch(() => undefined)
             assertCurrent()
-            if (canonical) defaultCandidates.add(canonical)
+            if (canonical && !isUnsafeImplicitWorkspaceRoot(cwd) && !isUnsafeImplicitWorkspaceRoot(canonical)) defaultCandidates.add(canonical)
           }
           for (const candidate of ['/var/lib/dsh/workspace/ds-harness-remote', '/srv/dsh-workspace', '/var/lib/dsh/local']) {
             try {
@@ -681,7 +681,7 @@ export class AcpRemoteGateway {
       const candidates = new Set<string>()
       if (merged.size === 0 && deletedPaths.size === 0) {
         const cwd = process.cwd()
-        if (cwd) candidates.add(cwd)
+        if (cwd && !isUnsafeImplicitWorkspaceRoot(cwd)) candidates.add(cwd)
         for (const candidate of ['/var/lib/dsh/workspace/ds-harness-remote', '/var/lib/dsh/local']) {
           try {
             const s = await stat(candidate)
@@ -2797,6 +2797,32 @@ export function cursorBinaryCandidates(configured: string): string[] {
     ]
   }
   return [configured]
+}
+
+function normalizeWorkspacePath(value: string): string {
+  const absolute = resolve(value)
+  return process.platform === 'win32' ? absolute.toLowerCase() : absolute
+}
+
+/**
+ * Reject paths that must never be offered as an *implicit* workspace fallback.
+ *
+ * `dsh/workspaceList` falls back to `process.cwd()` when a backend has no
+ * workspace yet. A desktop Host started from a shortcut runs with
+ * `cwd = $HOME`, so the client receives the user's home directory as a
+ * workspace candidate, persists it as a real project root, and then collides
+ * with `$DSH_HOME/skills`. Filesystem roots and `$DSH_HOME` are equally
+ * unusable as project roots.
+ *
+ * Only implicit defaults are filtered: a workspace the user registers
+ * explicitly is still served, and subdirectories of `$HOME` stay valid.
+ */
+export function isUnsafeImplicitWorkspaceRoot(candidate: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const target = normalizeWorkspacePath(candidate)
+  if (target === '/' || /^[a-z]:[\\/]?$/.test(target)) return true
+  const home = normalizeWorkspacePath(homedir())
+  const dshHome = normalizeWorkspacePath(env.DSH_HOME?.trim() ? env.DSH_HOME : join(home, '.dsh'))
+  return target === home || target === dshHome
 }
 
 const SAFE_ACP_ERROR_MESSAGES: Record<string, string> = {
