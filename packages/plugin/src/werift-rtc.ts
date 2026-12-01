@@ -144,9 +144,10 @@ interface NativeDataChannel {
  * `DSH_REMOTE_WEBRTC_BACKEND=native-inprocess` to load the addon in-process instead.
  */
 export async function loadNodeRtcFactory(options: WeriftFactoryOptions = {}): Promise<RtcPeerConnectionFactory | undefined> {
-  const nativeFactory = process.env.DSH_REMOTE_WEBRTC_BACKEND === 'werift' || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion())
+  const backend = process.env.DSH_REMOTE_WEBRTC_BACKEND?.trim().toLowerCase()
+  const nativeFactory = backend === 'werift' || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion())
     ? undefined
-    : process.env.DSH_REMOTE_WEBRTC_BACKEND === 'native-inprocess'
+    : backend === 'native-inprocess' && !isElectronRuntime()
       ? await loadNativeRtcFactory().catch(() => undefined)
       : await loadExternalNativeRtcFactory().catch(() => undefined)
   const factory = nativeFactory ?? await loadWeriftFactory(options)
@@ -194,6 +195,11 @@ async function loadNativeRtcFactory(): Promise<RtcPeerConnectionFactory | undefi
   } catch {
     return undefined
   }
+}
+
+function isElectronRuntime(): boolean {
+  const versions = process.versions as NodeJS.ProcessVersions & { electron?: string }
+  return typeof versions.electron === 'string' || process.env.ELECTRON_RUN_AS_NODE === '1'
 }
 
 function buildNativeRtcFactory(

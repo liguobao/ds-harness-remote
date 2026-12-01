@@ -92354,6 +92354,7 @@ function nodeBinaryCandidates() {
     if (!candidates.includes(value)) candidates.push(value);
   };
   add3(process.env.DSH_REMOTE_NODE);
+  if (!isElectronProcess()) add3(process.execPath);
   addBundledPrimaryRuntimeNode(candidates, process.env.DSH_PRIMARY_RUNTIME);
   addBundledPrimaryRuntimeNode(candidates, process.env.DSH_BUNDLED_PRIMARY_RUNTIME);
   add3(process.env.NODE);
@@ -92387,6 +92388,7 @@ function nvmNodeCandidates() {
 }
 function isUsableExternalNode(candidate, requireFrom) {
   if (!isExecutableFile(candidate)) return false;
+  if (!nativeRtcDependencyInstalled(requireFrom)) return false;
   const env = { ...process.env, DSH_REMOTE_RTC_HELPER_REQUIRE_FROM: requireFrom };
   env.ELECTRON_RUN_AS_NODE = "1";
   const probe = spawnSync(candidate, [
@@ -92409,6 +92411,32 @@ function isUsableExternalNode(candidate, requireFrom) {
     windowsHide: true
   });
   return probe.status === 0 && probe.stdout.startsWith("node:");
+}
+var nativeRtcInstalled;
+function nativeRtcDependencyInstalled(requireFrom) {
+  if (nativeRtcInstalled === void 0) nativeRtcInstalled = /* @__PURE__ */ new Map();
+  const cached2 = nativeRtcInstalled.get(requireFrom);
+  if (cached2 !== void 0) return cached2;
+  const env = { ...process.env, DSH_REMOTE_RTC_HELPER_REQUIRE_FROM: requireFrom };
+  env.ELECTRON_RUN_AS_NODE = "1";
+  const probe = spawnSync(process.execPath, [
+    "--input-type=module",
+    "--eval",
+    "import { createRequire } from 'node:module'; const require = createRequire(process.env.DSH_REMOTE_RTC_HELPER_REQUIRE_FROM); try { require.resolve('@roamhq/wrtc') } catch { process.exit(1) }"
+  ], {
+    cwd: dirname4(requireFrom),
+    env,
+    encoding: "utf8",
+    timeout: 3e3,
+    windowsHide: true
+  });
+  const installed = probe.status === 0;
+  nativeRtcInstalled.set(requireFrom, installed);
+  return installed;
+}
+function isElectronProcess() {
+  const versions = process.versions;
+  return typeof versions.electron === "string";
 }
 function isExecutableFile(candidate) {
   try {
@@ -92437,6 +92465,7 @@ var ExternalNativePeerConnection = class {
     this.child.on("error", (error62) => this.handleExit(error62));
     this.child.stdin.on("error", (error62) => this.handleExit(error62));
     this.ready = this.request("init", { iceServers: configuration.iceServers ?? [], iceTransportPolicy: configuration.iceTransportPolicy }).then(() => void 0);
+    void this.ready.catch(() => void 0);
   }
   connectionState = "new";
   iceConnectionState = "new";
@@ -92592,6 +92621,12 @@ var ExternalNativePeerConnection = class {
   handleExit(error62) {
     if (!this.closed) this.closed = true;
     const reason = error62 ?? new Error("native rtc helper exited");
+    if (this.connectionState !== "failed" && this.connectionState !== "closed") {
+      this.connectionState = "failed";
+      this.iceConnectionState = "failed";
+      this.onconnectionstatechange?.();
+      this.oniceconnectionstatechange?.();
+    }
     for (const pending of this.pending.values()) pending.reject(reason);
     this.pending.clear();
     for (const channel of this.channels.values()) channel.updateState("closed", 0);
@@ -92835,7 +92870,8 @@ var cachedFactory;
 var cachedWerift;
 var cachedNativeFactory;
 async function loadNodeRtcFactory(options = {}) {
-  const nativeFactory = process.env.DSH_REMOTE_WEBRTC_BACKEND === "werift" || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion()) ? void 0 : process.env.DSH_REMOTE_WEBRTC_BACKEND === "native-inprocess" ? await loadNativeRtcFactory().catch(() => void 0) : await loadExternalNativeRtcFactory().catch(() => void 0);
+  const backend = process.env.DSH_REMOTE_WEBRTC_BACKEND?.trim().toLowerCase();
+  const nativeFactory = backend === "werift" || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion()) ? void 0 : backend === "native-inprocess" && !isElectronRuntime() ? await loadNativeRtcFactory().catch(() => void 0) : await loadExternalNativeRtcFactory().catch(() => void 0);
   const factory = nativeFactory ?? await loadWeriftFactory(options);
   return factory === void 0 ? void 0 : wrapLocalCandidateFilterFactory(factory, options);
 }
@@ -92877,6 +92913,10 @@ async function loadNativeRtcFactory() {
   } catch {
     return void 0;
   }
+}
+function isElectronRuntime() {
+  const versions = process.versions;
+  return typeof versions.electron === "string" || process.env.ELECTRON_RUN_AS_NODE === "1";
 }
 function buildNativeRtcFactory(RTCPeerConnection3) {
   return {
