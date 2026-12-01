@@ -1,5 +1,4 @@
 import {
-  COLOR_PALETTES,
   DARK_NEUTRAL_SURFACE,
   LIGHT_NEUTRAL_SURFACE,
   buildThemeFromPalette,
@@ -40,44 +39,36 @@ export interface SyntaxPalette {
   operator: string
 }
 
-const paper = COLOR_PALETTES.paper.scale
-const indigo = COLOR_PALETTES.indigo.scale
-const sky = COLOR_PALETTES.sky.scale
-const coral = COLOR_PALETTES.coral.scale
-const amber = COLOR_PALETTES.amber.scale
-const sage = COLOR_PALETTES.sage.scale
-const crimson = COLOR_PALETTES.crimson.scale
-
 export const LIGHT_CODE_PALETTE: SyntaxPalette = {
   background: LIGHT_NEUTRAL_SURFACE.codeSurface,
   headerBackground: LIGHT_NEUTRAL_SURFACE.codeHeader,
-  border: LIGHT_NEUTRAL_SURFACE.border,
+  border: LIGHT_NEUTRAL_SURFACE.separator,
   headerText: LIGHT_NEUTRAL_SURFACE.muted,
   plain: LIGHT_NEUTRAL_SURFACE.ink,
-  comment: paper[700],
-  string: sky[700],
-  keyword: sage[700],
-  number: indigo[700],
-  type: coral[700],
-  function: amber[700],
-  property: crimson[700],
-  operator: LIGHT_NEUTRAL_SURFACE.muted,
+  comment: '#0F7A2E',
+  string: '#C41A16',
+  keyword: '#8B2FC9',
+  number: '#1D4ED8',
+  type: '#0E7490',
+  function: LIGHT_NEUTRAL_SURFACE.ink,
+  property: '#1E40AF',
+  operator: LIGHT_NEUTRAL_SURFACE.ink,
 }
 
 export const DARK_CODE_PALETTE: SyntaxPalette = {
   background: DARK_NEUTRAL_SURFACE.codeSurface,
   headerBackground: DARK_NEUTRAL_SURFACE.codeHeader,
-  border: DARK_NEUTRAL_SURFACE.border,
+  border: DARK_NEUTRAL_SURFACE.separator,
   headerText: DARK_NEUTRAL_SURFACE.muted,
   plain: DARK_NEUTRAL_SURFACE.ink,
-  comment: paper[400],
-  string: sky[400],
-  keyword: sage[400],
-  number: indigo[400],
-  type: coral[400],
-  function: amber[400],
-  property: crimson[400],
-  operator: DARK_NEUTRAL_SURFACE.muted,
+  comment: '#4ADE80',
+  string: '#F87171',
+  keyword: '#C084FC',
+  number: '#60A5FA',
+  type: '#2DD4BF',
+  function: DARK_NEUTRAL_SURFACE.ink,
+  property: '#93C5FD',
+  operator: DARK_NEUTRAL_SURFACE.ink,
 }
 
 const themeSyntaxCache = new WeakMap<ThemeColors, { light: SyntaxPalette; dark: SyntaxPalette }>()
@@ -96,21 +87,21 @@ export function syntaxPaletteForTheme(
         ...LIGHT_CODE_PALETTE,
         background: effectiveColors.codeSurface ?? effectiveColors.background,
         headerBackground: effectiveColors.codeHeader ?? effectiveColors.surfaceMuted ?? effectiveColors.surfaceStrong,
-        border: effectiveColors.border,
+        border: effectiveColors.separator,
         headerText: effectiveColors.muted,
         plain: effectiveColors.ink,
-        comment: paper[700],
-        operator: effectiveColors.muted,
+        function: effectiveColors.ink,
+        operator: effectiveColors.ink,
       },
       dark: {
         ...DARK_CODE_PALETTE,
         background: effectiveColors.codeSurface ?? effectiveColors.background,
         headerBackground: effectiveColors.codeHeader ?? effectiveColors.surface,
-        border: effectiveColors.border,
+        border: effectiveColors.separator,
         headerText: effectiveColors.muted,
         plain: effectiveColors.ink,
-        comment: paper[400],
-        operator: effectiveColors.muted,
+        function: effectiveColors.ink,
+        operator: effectiveColors.ink,
       },
     }
     themeSyntaxCache.set(effectiveColors, cached)
@@ -188,6 +179,66 @@ function pushToken(out: SyntaxToken[], kind: SyntaxTokenKind, text: string) {
 
 function normalizeLang(language?: string): string {
   return (language || '').trim().toLowerCase()
+}
+
+const CODE_LANGUAGE_LABELS: Readonly<Record<string, string>> = {
+  '': 'Plain text',
+  code: 'Plain text',
+  text: 'Plain text',
+  plaintext: 'Plain text',
+  txt: 'Plain text',
+  py: 'Python',
+  python: 'Python',
+  js: 'JavaScript',
+  javascript: 'JavaScript',
+  mjs: 'JavaScript',
+  cjs: 'JavaScript',
+  ts: 'TypeScript',
+  typescript: 'TypeScript',
+  tsx: 'TSX',
+  jsx: 'JSX',
+  json: 'JSON',
+  jsonc: 'JSONC',
+  json5: 'JSON5',
+  sh: 'Shell',
+  shell: 'Shell',
+  bash: 'Bash',
+  zsh: 'Zsh',
+  yml: 'YAML',
+  yaml: 'YAML',
+  sql: 'SQL',
+  html: 'HTML',
+  css: 'CSS',
+  scss: 'SCSS',
+  xml: 'XML',
+  md: 'Markdown',
+  markdown: 'Markdown',
+  cpp: 'C++',
+  c: 'C',
+  cs: 'C#',
+  csharp: 'C#',
+  rs: 'Rust',
+  rust: 'Rust',
+  go: 'Go',
+  java: 'Java',
+  kt: 'Kotlin',
+  kotlin: 'Kotlin',
+  swift: 'Swift',
+  rb: 'Ruby',
+  ruby: 'Ruby',
+  php: 'PHP',
+  toml: 'TOML',
+  ini: 'INI',
+  mermaid: 'Mermaid',
+  diff: 'Diff',
+}
+
+/** Formats raw markdown fence language info into a clean display title. */
+export function formatCodeLanguageLabel(language?: string): string {
+  const normalized = normalizeLang(language)
+  const mapped = CODE_LANGUAGE_LABELS[normalized]
+  if (mapped !== undefined) return mapped
+  return normalized.charAt(0).toUpperCase() + normalized.slice(1)
 }
 
 function supportsHashComments(lang: string): boolean {

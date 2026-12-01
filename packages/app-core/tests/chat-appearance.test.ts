@@ -13,7 +13,7 @@ import {
   resolveChatMetrics,
   resolveThemeColors,
 } from '../src/ui/theme'
-import { highlightCode, syntaxPaletteForTheme } from '../src/ui/syntax-highlight'
+import { formatCodeLanguageLabel, highlightCode, syntaxPaletteForTheme } from '../src/ui/syntax-highlight'
 
 function relativeLuminance(hex: string): number {
   const rgb = [1, 3, 5].map(offset => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255)
@@ -250,5 +250,27 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
     expect(scales[0]!.inlineCodeFontSize).toBeLessThanOrEqual(scales[1]!.inlineCodeFontSize)
     expect(scales[1]!.inlineCodeFontSize).toBeLessThanOrEqual(scales[2]!.inlineCodeFontSize)
     expect(scales[2]!.inlineCodeFontSize).toBeLessThanOrEqual(scales[3]!.inlineCodeFontSize)
+  })
+
+  it('formats code block language titles cleanly and keeps semantic syntax roles distinct', () => {
+    expect(formatCodeLanguageLabel(undefined)).toBe('Plain text')
+    expect(formatCodeLanguageLabel('')).toBe('Plain text')
+    expect(formatCodeLanguageLabel('text')).toBe('Plain text')
+    expect(formatCodeLanguageLabel('py')).toBe('Python')
+    expect(formatCodeLanguageLabel('python')).toBe('Python')
+    expect(formatCodeLanguageLabel('ts')).toBe('TypeScript')
+    expect(formatCodeLanguageLabel('json')).toBe('JSON')
+    expect(formatCodeLanguageLabel('rust')).toBe('Rust')
+    expect(formatCodeLanguageLabel('elixir')).toBe('Elixir')
+
+    const lightSyntax = syntaxPaletteForTheme(buildThemeFromPalette('paper', 'light'), 'light')
+    const darkSyntax = syntaxPaletteForTheme(buildThemeFromPalette('paper', 'dark'), 'dark')
+    for (const palette of [lightSyntax, darkSyntax]) {
+      const roles = new Set([palette.keyword, palette.string, palette.number, palette.comment, palette.type])
+      expect(roles.size).toBe(5)
+      expect(palette.function).toBe(palette.plain)
+      expect(palette.operator).toBe(palette.plain)
+      expect(contrastRatio(palette.headerText, palette.background)).toBeGreaterThanOrEqual(4.5)
+    }
   })
 })
