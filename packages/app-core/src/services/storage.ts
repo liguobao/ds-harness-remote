@@ -38,6 +38,7 @@ const KEYS = {
   memberShortcutScopes: 'dshremote.member-shortcut-scopes.v1',
   membershipLinkHiddenUntil: 'dshremote.membership-link-hidden.v1',
   statusBarVisible: 'dshremote.status-bar-visible.v1',
+  hostConnectionExpanded: 'dshremote.host-connection-expanded.v1',
   defaultPermissionPreset: 'dshremote.default-permission-preset.v1',
   collapsedWorkspaces: 'dshremote.collapsed-workspaces.v1',
   hostSessionsDrawer: 'dshremote.host-sessions-drawer.v1',
@@ -239,6 +240,19 @@ export async function loadStatusBarVisible(): Promise<boolean> {
 
 export async function saveStatusBarVisible(value: boolean): Promise<void> {
   await writeJson(KEYS.statusBarVisible, { value })
+}
+
+let hostConnectionWrite = Promise.resolve()
+
+export async function loadHostConnectionExpanded(): Promise<boolean> {
+  await hostConnectionWrite
+  return (await readJson<unknown>(KEYS.hostConnectionExpanded)) !== false
+}
+
+export function saveHostConnectionExpanded(expanded: boolean): Promise<void> {
+  const write = hostConnectionWrite.then(() => writeJson(KEYS.hostConnectionExpanded, expanded))
+  hostConnectionWrite = write.catch(() => undefined)
+  return write
 }
 
 export async function loadThemePreference(): Promise<ThemePreference> {

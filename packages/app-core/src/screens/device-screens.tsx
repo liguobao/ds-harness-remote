@@ -4,6 +4,7 @@ import { ActivityIndicator, BackHandler, StyleSheet, Text, View } from 'react-na
 import { Alert } from '../ui/alert'
 import { ArrowLeft, Check, ChevronDown, ChevronRight, ChevronUp, Laptop, MessageSquareText, Monitor, Pencil, Server, ShieldCheck, Trash2, type LucideIcon } from 'lucide-react-native'
 import { requireConnectionRpc, useAppStore } from '../state/store'
+import { loadHostConnectionExpanded, saveHostConnectionExpanded } from '../services/storage'
 import { DshWebScreen } from './dsh-web-screen'
 import { shouldPollSessionStatus } from '../state/session-catalog-commands'
 import type {
@@ -283,7 +284,14 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
   const forgetBusy = useAppStore(state => state.busyAction === `forget:${device.deviceId}`)
   const reconnect = useAppStore(state => state.reconnect)
   const [renaming, setRenaming] = useState(false)
-  const [connectionExpanded, setConnectionExpanded] = useState(false)
+  const [connectionExpanded, setConnectionExpanded] = useState<boolean>()
+  useEffect(() => {
+    let active = true
+    void loadHostConnectionExpanded().catch(() => true).then(expanded => {
+      if (active) setConnectionExpanded(expanded)
+    })
+    return () => { active = false }
+  }, [])
   useAppStore(state => state.language)
   const [webRpc, setWebRpc] = useState<ReturnType<typeof requireConnectionRpc>>()
   const isSelected = selected?.deviceId === device.deviceId
@@ -328,7 +336,7 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
             )}
 
             <View style={styles.membershipAction}>
-              <Button variant="secondary" icon={ShieldCheck} label={zhCN.settings.membership.plan} onPress={onOpenMembershipPlan} />
+              <Button variant="tinted" icon={ShieldCheck} label={zhCN.devices.viewMembershipPlan} onPress={onOpenMembershipPlan} />
             </View>
 
             {!device.trusted
@@ -356,7 +364,7 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
                         {webAvailable && (
                           <Button
                             label={zhCN.dshWeb.open}
-                            variant={onWorkspaces !== undefined ? 'secondary' : 'primary'}
+                            variant={onWorkspaces !== undefined ? 'tinted' : 'primary'}
                             onPress={() => setWebRpc((current: ReturnType<typeof requireConnectionRpc> | undefined) => current ?? requireConnectionRpc())}
                           />
                         )}
@@ -389,7 +397,12 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
                           accessory={connectionExpanded
                             ? <ChevronUp size={18} color={colors.subtle} />
                             : <ChevronDown size={18} color={colors.subtle} />}
-                          onPress={() => setConnectionExpanded(prev => !prev)}
+                          disabled={connectionExpanded === undefined}
+                          onPress={() => {
+                            const expanded = !connectionExpanded
+                            setConnectionExpanded(expanded)
+                            void saveHostConnectionExpanded(expanded).catch(() => undefined)
+                          }}
                         />
                       </GroupCard>
                       {connectionExpanded && <DeviceConnectionInfo deviceId={device.deviceId} />}
