@@ -36,6 +36,19 @@ const TERMINAL_OBSERVER_ERROR_CODES = new Set([
 ])
 const MAX_SESSION_METADATA_ENTRIES = 512
 const MAX_TRACKED_TITLES = 2048
+const SESSION_CATALOG_PROJECTION_KEYS = new Set([
+  'title',
+  'sessionTitle',
+  'conversationTitle',
+  'label',
+  'name',
+  'summary',
+  'sessionListMetadata',
+  'modelSelection',
+  'agentPreset',
+  'permissions',
+  'agentTeam',
+])
 
 export interface AttentionSessionInfo {
   backend: AttentionBackend
@@ -77,6 +90,7 @@ export interface AttentionPeerRoute {
 export interface AttentionTrackerOptions {
   localGateway?: LocalTypertGateway
   onDigest?: (digest: AttentionDigest) => void
+  onHarnessSessionCatalogChanged?: () => void
   logger?: SafeLogger
   now?: () => number
   tokenTtlMs?: number
@@ -112,6 +126,8 @@ export class HostAttentionTracker implements AttentionBackendObserver {
   private readonly projectedHarnessQuestionIds = new Map<string, Set<string>>()
   private readonly harnessQuestionProjectionSeqs = new Map<string, number>()
   private readonly harnessQuestionEventToItemId = new Map<string, string>()
+  private readonly observedControlSessionIds = new Set<string>()
+  private readonly observedControlSessionStates = new Map<string, { status?: string; turnState?: string }>()
   private readonly criticalNotifiedIds = new Set<string>()
   private readonly botNamesById = new Map<string, { name: string; sessionId: string }>()
   private readonly roomNamesById = new Map<string, { name: string; sessionId: string }>()
@@ -125,6 +141,7 @@ export class HostAttentionTracker implements AttentionBackendObserver {
   private readonly normalTurnMinMs: number
   private readonly observerBackoffMs: readonly number[]
 
+  private hasControlBaseline = false
   private revision = 0
   private previousBlockingCount = 0
   private activeHarnessEventStreams = 0
@@ -954,6 +971,9 @@ export class HostAttentionTracker implements AttentionBackendObserver {
     this.projectedHarnessQuestionIds.clear()
     this.harnessQuestionProjectionSeqs.clear()
     this.harnessQuestionEventToItemId.clear()
+    this.observedControlSessionIds.clear()
+    this.observedControlSessionStates.clear()
+    this.hasControlBaseline = false
     this.criticalNotifiedIds.clear()
     this.botNamesById.clear()
     this.roomNamesById.clear()
@@ -1177,9 +1197,18 @@ export class HostAttentionTracker implements AttentionBackendObserver {
   private handleHarnessControlFrame(frame: unknown): void {
     if (!isRecord(frame) || typeof frame.type !== 'string') return
     if (frame.type === 'baseline' && isRecord(frame.value) && isRecord(frame.value.projections)) {
+      const nextIds = new Set<string>()
       const sessionsWithUserQuestions = new Set<string>()
+      const baselineStates: Array<[string, 'status' | 'turnState', unknown]> = []
       for (const [sessionId, block] of Object.entries(frame.value.projections)) {
-        if (sessionId.length === 0 || !isRecord(block) || !isRecord(block.values)) continue
+        if (sessionId.length === 0) continue
+        nextIds.add(sessionId)
+        while (nextIds.size > MAX_TRACKED_TITLES) {
+          const oldest = nextIds.values().next().value
+          if (oldest === undefined) break
+          nextIds.delete(oldest)
+        }
+        if (!isRecord(block) || !isRecord(block.values)) continue
         const seq = typeof block.asOfSeq === 'number' ? block.asOfSeq : undefined
         if (Object.hasOwn(block.values, 'title')) {
           this.applyHarnessControlProjection(sessionId, 'title', block.values.title, seq)
@@ -1188,20 +1217,60 @@ export class HostAttentionTracker implements AttentionBackendObserver {
           sessionsWithUserQuestions.add(sessionId)
           this.applyHarnessControlProjection(sessionId, 'userQuestions', block.values.userQuestions, seq)
         }
+        if (Object.hasOwn(block.values, 'status')) {
+          baselineStates.push([sessionId, 'status', block.values.status])
+        }
+        if (Object.hasOwn(block.values, 'turnState')) {
+          baselineStates.push([sessionId, 'turnState', block.values.turnState])
+        }
       }
       for (const [sessionId, ids] of [...this.projectedHarnessQuestionIds.entries()]) {
         if (sessionsWithUserQuestions.has(sessionId)) continue
         this.projectedHarnessQuestionIds.delete(sessionId)
         for (const id of ids) this.onInteractionResolved(id)
       }
+      if (!this.hasControlBaseline) {
+        this.hasControlBaseline = true
+        this.observedControlSessionIds.clear()
+        this.observedControlSessionStates.clear()
+        for (const id of nextIds) this.observedControlSessionIds.add(id)
+        for (const [sessionId, key, value] of baselineStates) {
+          if (nextIds.has(sessionId)) {
+            this.recordControlSessionStateTransition(sessionId, key, value)
+          }
+        }
+      } else {
+        let catalogChanged = !sameStringSet(this.observedControlSessionIds, nextIds)
+        if (catalogChanged) {
+          this.observedControlSessionIds.clear()
+          for (const id of nextIds) this.observedControlSessionIds.add(id)
+          for (const sessionId of [...this.observedControlSessionStates.keys()]) {
+            if (!nextIds.has(sessionId)) this.observedControlSessionStates.delete(sessionId)
+          }
+        }
+        for (const [sessionId, key, value] of baselineStates) {
+          if (nextIds.has(sessionId) && this.recordControlSessionStateTransition(sessionId, key, value)) {
+            catalogChanged = true
+          }
+        }
+        if (catalogChanged) this.notifyHarnessSessionCatalogChanged()
+      }
       return
     }
     if (frame.type === 'projection' && typeof frame.sessionId === 'string' && frame.sessionId.length > 0) {
+      let catalogChanged = this.rememberControlSessionId(frame.sessionId)
       const seq = typeof frame.seq === 'number' ? frame.seq : undefined
       if (Array.isArray(frame.changes)) {
         for (const change of frame.changes) {
-          if (isRecord(change) && change.key === 'title') {
+          if (!isRecord(change) || typeof change.key !== 'string') continue
+          if (change.key === 'title') {
             this.applyHarnessControlProjection(frame.sessionId, 'title', change.val, seq)
+          }
+          if (SESSION_CATALOG_PROJECTION_KEYS.has(change.key)) {
+            catalogChanged = true
+          } else if ((change.key === 'status' || change.key === 'turnState')
+            && this.recordControlSessionStateTransition(frame.sessionId, change.key, change.val)) {
+            catalogChanged = true
           }
         }
         for (const change of frame.changes) {
@@ -1209,11 +1278,60 @@ export class HostAttentionTracker implements AttentionBackendObserver {
             this.applyHarnessControlProjection(frame.sessionId, 'userQuestions', change.val, seq)
           }
         }
+        if (catalogChanged) this.notifyHarnessSessionCatalogChanged()
         return
       }
       if (typeof frame.key === 'string') {
+        if (SESSION_CATALOG_PROJECTION_KEYS.has(frame.key)) {
+          catalogChanged = true
+        } else if ((frame.key === 'status' || frame.key === 'turnState')
+          && this.recordControlSessionStateTransition(frame.sessionId, frame.key, frame.value)) {
+          catalogChanged = true
+        }
         this.applyHarnessControlProjection(frame.sessionId, frame.key, frame.value, seq)
       }
+      if (catalogChanged) this.notifyHarnessSessionCatalogChanged()
+    }
+  }
+
+  private rememberControlSessionId(sessionId: string): boolean {
+    if (this.observedControlSessionIds.has(sessionId)) {
+      this.observedControlSessionIds.delete(sessionId)
+      this.observedControlSessionIds.add(sessionId)
+      return false
+    }
+    this.observedControlSessionIds.add(sessionId)
+    while (this.observedControlSessionIds.size > MAX_TRACKED_TITLES) {
+      const oldest = this.observedControlSessionIds.values().next().value
+      if (oldest === undefined) break
+      this.observedControlSessionIds.delete(oldest)
+    }
+    return true
+  }
+
+  private recordControlSessionStateTransition(
+    sessionId: string,
+    key: 'status' | 'turnState',
+    value: unknown,
+  ): boolean {
+    const signature = controlStateSignature(value)
+    const existing = this.observedControlSessionStates.get(sessionId)
+    const previous = existing?.[key]
+    this.observedControlSessionStates.delete(sessionId)
+    this.observedControlSessionStates.set(sessionId, { ...existing, [key]: signature })
+    while (this.observedControlSessionStates.size > MAX_TRACKED_TITLES) {
+      const oldest = this.observedControlSessionStates.keys().next().value
+      if (oldest === undefined) break
+      this.observedControlSessionStates.delete(oldest)
+    }
+    return previous !== signature
+  }
+
+  private notifyHarnessSessionCatalogChanged(): void {
+    try {
+      this.options.onHarnessSessionCatalogChanged?.()
+    } catch {
+      // Passive catalog invalidation must never disrupt control-stream observation.
     }
   }
 
@@ -1863,6 +1981,30 @@ function firstNonEmptyString(...values: unknown[]): string | undefined {
     if (typeof value === 'string' && value.trim().length > 0) return value.trim()
   }
   return undefined
+}
+
+function sameStringSet(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  if (left.size !== right.size) return false
+  for (const item of left) {
+    if (!right.has(item)) return false
+  }
+  return true
+}
+
+function controlStateSignature(value: unknown): string {
+  if (value === undefined) return 'u'
+  if (value === null) return 'n'
+  if (typeof value === 'string') return `s:${value}`
+  if (typeof value === 'number' || typeof value === 'boolean') return `p:${String(value)}`
+  try {
+    const serialized = JSON.stringify(value)
+    if (typeof serialized === 'string') {
+      return serialized.length <= 256 ? `j:${serialized}` : `h:${serialized.length}:${serialized.slice(0, 128)}`
+    }
+  } catch {
+    // Fall back to an opaque tag if the projection payload cannot be serialized.
+  }
+  return 'o'
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

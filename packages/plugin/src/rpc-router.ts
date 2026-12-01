@@ -190,20 +190,17 @@ export class RpcRouter {
       const subMethod = !request.payload.method.startsWith('session.transfer.') && typeof (request.payload.params as Record<string, unknown> | undefined)?.method === 'string'
         ? String((request.payload.params as Record<string, unknown>).method)
         : undefined
+      const endpoint = safeLogEndpoint(request.payload.method, request.payload.params)
       this.logger?.info('host rpc ok', {
         method: request.payload.method,
         ...(subMethod ? { subMethod } : {}),
+        ...(endpoint ? { endpoint } : {}),
         durationMs: Math.round(performance.now() - startedAt),
       })
       return createRpcResponse(request.id, result)
     } catch (error: unknown) {
       const response = errorResponse(request.id, error)
-      const failedEndpoint = !request.payload.method.startsWith('workspace.upload.')
-        && !request.payload.method.startsWith('workspace.git.')
-        && !request.payload.method.startsWith('session.transfer.')
-        && typeof (request.payload.params as Record<string, unknown> | undefined)?.endpoint === 'string'
-        ? String((request.payload.params as Record<string, unknown>).endpoint)
-        : undefined
+      const failedEndpoint = safeLogEndpoint(request.payload.method, request.payload.params)
       const reason = workspaceFileFailureReason(error)
       this.logger?.warn('host rpc failed', {
         method: request.payload.method,
@@ -418,6 +415,20 @@ export class RpcRouter {
     }
     return this.attention
   }
+}
+
+const LOGGED_ENDPOINT_METHODS = new Set([
+  'harness.remote.call',
+  'harness.remote.stream.open',
+  'fileviewer.call',
+])
+
+function safeLogEndpoint(method: string, params: unknown): string | undefined {
+  if (!LOGGED_ENDPOINT_METHODS.has(method)) {
+    return undefined
+  }
+  const endpoint = (params as Record<string, unknown> | undefined)?.endpoint
+  return typeof endpoint === 'string' && endpoint.length > 0 ? endpoint : undefined
 }
 
 function errorResponse(requestId: string, error: unknown): RemoteMessage<RpcErrorPayload> {

@@ -290,6 +290,82 @@ describe('RpcRouter', () => {
     const unavailable = await disabled.handle(createRpcRequest('plugin.route.call', { route: 'api/bot', body: {} }))
     expect(unavailable).toMatchObject({ type: 'rpc.error', payload: { code: 'FEATURE_NOT_SUPPORTED' } })
   })
+
+  it('logs sanitized endpoint on host rpc ok for harness.remote.call while omitting upload/git/transfer routes', async () => {
+    const logger = {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+    } as unknown as SafeLogger
+    const workspaceUpload = {
+      call: vi.fn(async () => ({ accepted: true })),
+      closeAll: vi.fn(async () => undefined),
+    }
+    const sessionTransfer = {
+      capabilities: () => [],
+      call: vi.fn(async () => ({ ok: true })),
+      close: vi.fn(),
+    }
+    const workspaceGit = {
+      status: vi.fn(async () => ({ branch: 'main' })),
+      diff: vi.fn(async () => ({ files: [] })),
+      closeAll: vi.fn(async () => undefined),
+    }
+    const router = new RpcRouter(
+      undefined,
+      logger,
+      undefined,
+      { call: vi.fn(async () => ({ ok: true, value: { items: [] } })), closeAll: vi.fn(async () => undefined) } as unknown as HarnessRemoteBridge,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      workspaceUpload as never,
+      undefined,
+      undefined,
+      undefined,
+      sessionTransfer as never,
+      undefined,
+      undefined,
+      undefined,
+      workspaceGit as never,
+    )
+
+    await router.handle(createRpcRequest('harness.remote.call', {
+      endpoint: 'session/list',
+      payload: { args: { secretTitle: 'do-not-log' } },
+    }))
+    expect(logger.info).toHaveBeenCalledWith('host rpc ok', expect.objectContaining({
+      method: 'harness.remote.call',
+      endpoint: 'session/list',
+      durationMs: expect.any(Number),
+    }))
+
+    vi.mocked(logger.info).mockClear()
+    await router.handle(createRpcRequest('workspace.upload.open' as never, {
+      endpoint: 'secret/upload-endpoint',
+      sessionId: 's1',
+    }))
+    await router.handle(createRpcRequest('workspace.git.status' as never, {
+      endpoint: 'secret/git-endpoint',
+      sessionId: 's1',
+    }))
+    await router.handle(createRpcRequest('session.transfer.import.open' as never, {
+      endpoint: 'secret/transfer-endpoint',
+      workspaceId: 'ws-1',
+    }))
+
+    const infoCalls = vi.mocked(logger.info).mock.calls
+    expect(infoCalls).toHaveLength(3)
+    for (const [message, meta] of infoCalls) {
+      expect(message).toBe('host rpc ok')
+      expect(meta).not.toHaveProperty('endpoint')
+    }
+    expect(JSON.stringify(infoCalls)).not.toMatch(/secret\/(upload|git|transfer)-endpoint|do-not-log/)
+  })
 })
 
 function createRouter(
