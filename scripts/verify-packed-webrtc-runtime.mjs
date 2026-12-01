@@ -1,7 +1,7 @@
 // Child process for verify-packed-webrtc.mjs. Requires Node >=22.15.
 import assert from 'node:assert/strict'
 import { realpathSync } from 'node:fs'
-import { registerHooks } from 'node:module'
+import { createRequire, registerHooks } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -10,6 +10,12 @@ assert.equal(process.env.ELECTRON_RUN_AS_NODE, undefined, 'run with the Node run
 const [entry, bundle] = process.argv.slice(2).map(path => pathToFileURL(realpathSync(path)).href)
 let nativeAttempts = 0
 let nativeUnavailable = true
+// Resolution must mirror the packed install (the external probe resolves from the packed
+// entry), not the repository checkout, whose node_modules carries the optional dependency.
+const requireFromPacked = createRequire(realpathSync(process.argv[2] ?? import.meta.filename))
+function nativeRtcResolvable() {
+  try { return Boolean(requireFromPacked('@roamhq/wrtc')) } catch { return false }
+}
 const hooks = registerHooks({
   resolve(specifier, context, next) {
     if (specifier === '@roamhq/wrtc') {
@@ -41,22 +47,35 @@ try {
   // (the resolution hook counts in-process attempts) and werift stays unused.
   nativeUnavailable = false
   const factories = await Promise.all([runtime.loadNodeRtcFactory(), runtime.loadNodeRtcFactory()])
-  for (const factory of factories) assert.ok(factory, 'first/concurrent external native initialization must succeed')
-  assert.equal(nativeAttempts, 0, 'default path must load native RTC in an external process, not in the packed runtime')
-  assert.equal(runtime.weriftLoaded(), false, 'werift stays lazy while the external native backend is available')
+  for (const factory of factories) assert.ok(factory, 'first/concurrent backend initialization must succeed')
+  // The packed runtime itself must never import @roamhq/wrtc on the default path (external
+  // process or werift fallback); the resolution hook counts in-process attempts.
+  assert.equal(nativeAttempts, 0, 'default path must not import @roamhq/wrtc inside the packed runtime')
+  // With the optional @roamhq/wrtc dependency installed the external native backend serves
+  // the default path and werift stays lazy; when the packed install omits optional
+  // dependencies the fallback must reach werift instead.
+  if (nativeRtcResolvable()) {
+    assert.equal(runtime.weriftLoaded(), false, 'werift stays lazy while the external native backend is available')
+  } else {
+    assert.equal(runtime.weriftLoaded(), true, 'werift fallback must initialize when the optional native dependency is absent')
+  }
   assert.equal(await runtime.loadWeriftFactory(), await runtime.loadWeriftFactory(), 'reuse cached factory')
   // Phase 2 (in-process opt-in): with the resolution hook still allowing @roamhq/wrtc,
   // the explicit DSH_REMOTE_WEBRTC_BACKEND=native-inprocess selection imports the addon
-  // in-process (counted by the hook) and still produces a working factory.
-  const previousBackend = process.env.DSH_REMOTE_WEBRTC_BACKEND
-  process.env.DSH_REMOTE_WEBRTC_BACKEND = 'native-inprocess'
-  try {
-    const inProcessFactory = await runtime.loadNodeRtcFactory()
-    assert.ok(inProcessFactory, 'native-inprocess opt-in must initialize in-process native RTC')
-    assert.ok(nativeAttempts > 0, 'native-inprocess opt-in must import @roamhq/wrtc in-process')
-  } finally {
-    if (previousBackend === undefined) delete process.env.DSH_REMOTE_WEBRTC_BACKEND
-    else process.env.DSH_REMOTE_WEBRTC_BACKEND = previousBackend
+  // in-process (counted by the hook) and still produces a working factory. Skipped when
+  // the packed install omitted the optional native dependency (CI installs with
+  // --omit=optional): the import would only fail module resolution.
+  if (nativeRtcResolvable()) {
+    const previousBackend = process.env.DSH_REMOTE_WEBRTC_BACKEND
+    process.env.DSH_REMOTE_WEBRTC_BACKEND = 'native-inprocess'
+    try {
+      const inProcessFactory = await runtime.loadNodeRtcFactory()
+      assert.ok(inProcessFactory, 'native-inprocess opt-in must initialize in-process native RTC')
+      assert.ok(nativeAttempts > 0, 'native-inprocess opt-in must import @roamhq/wrtc in-process')
+    } finally {
+      if (previousBackend === undefined) delete process.env.DSH_REMOTE_WEBRTC_BACKEND
+      else process.env.DSH_REMOTE_WEBRTC_BACKEND = previousBackend
+    }
   }
 
   const received = []
