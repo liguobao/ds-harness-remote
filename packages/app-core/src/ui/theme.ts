@@ -94,7 +94,7 @@ export const lightColors: ThemeColors = {
   accentSoft: '#EBEFFF',
   inverse: '#0F0F0F',
   onInverse: '#FFFFFF',
-  success: '#1E8449',
+  success: '#16A34A',
   successSoft: '#E2F3E9',
   warning: '#95600A',
   warningSoft: '#FBEFD5',
