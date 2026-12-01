@@ -101,7 +101,7 @@ describe('createChatImageSaver', () => {
     deps.downloads = { ...deps.downloads!, finish }
     const saver = createChatImageSaver(deps)
     expect(await saver(PNG_DATA_URI, 'shot.png')).toBe('downloads')
-    expect(finish).toHaveBeenCalledWith(`pending:file:///cache/chat-image-save-uuid-1-shot.png`, true)
+    expect(finish).toHaveBeenCalledWith(`pending:file:///cache/workspace-download-uuid-1-shot.png`, true)
     expect(deps.files.size).toBe(0)
   })
 
@@ -118,7 +118,7 @@ describe('createChatImageSaver', () => {
     deps.downloads = { ...deps.downloads!, prepare }
     const saver = createChatImageSaver(deps)
     expect(await saver('content://media/images/shot.gif', 'shot.gif')).toBe('downloads')
-    expect(prepare).toHaveBeenCalledWith('file:///cache/chat-image-save-uuid-1-shot.gif', 'shot.gif')
+    expect(prepare).toHaveBeenCalledWith('file:///cache/workspace-download-uuid-1-shot.gif', 'shot.gif')
     expect(deps.files.size).toBe(0)
   })
 
@@ -140,8 +140,8 @@ describe('createChatImageSaver', () => {
     deps.downloads = { supported: true, prepare: async source => `pending:${source}`, finish: finish as () => Promise<void> }
     const saver = createChatImageSaver(deps)
     await expect(saver(PNG_DATA_URI)).rejects.toThrow('publish failed')
-    expect(finish).toHaveBeenNthCalledWith(1, 'pending:file:///cache/chat-image-save-uuid-1-image.png', true)
-    expect(finish).toHaveBeenNthCalledWith(2, 'pending:file:///cache/chat-image-save-uuid-1-image.png', false)
+    expect(finish).toHaveBeenNthCalledWith(1, 'pending:file:///cache/workspace-download-uuid-1-image.png', true)
+    expect(finish).toHaveBeenNthCalledWith(2, 'pending:file:///cache/workspace-download-uuid-1-image.png', false)
     expect(deps.files.size).toBe(0)
   })
 

@@ -7,7 +7,12 @@
 
 export const IMAGE_SAVE_MAX_BYTES = 8 * 1024 * 1024
 const SUPPORTED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
-const IMAGE_SAVE_TEMP_PREFIX = 'chat-image-save-'
+/**
+ * Must match the native `DshRemoteDownloads.prepare` allowlist prefix (see
+ * `RemoteDownloadsModule.kt`); the workspace file viewer shares it, so stale
+ * sweeps can clean both pipelines' leftovers.
+ */
+const IMAGE_SAVE_TEMP_PREFIX = 'workspace-download-'
 const EXTENSION_BY_MIME: Record<string, string> = {
   'image/png': '.png',
   'image/jpeg': '.jpg',
