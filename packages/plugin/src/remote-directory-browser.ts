@@ -1,6 +1,6 @@
-import { mkdir, readdir, stat } from 'node:fs/promises'
+import { mkdir, realpath, readdir, stat } from 'node:fs/promises'
 import { homedir, platform } from 'node:os'
-import { basename, dirname, isAbsolute, parse, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, parse, resolve } from 'node:path'
 import { RpcError } from './safe-error.js'
 
 interface DirectoryEntry { name: string; path: string; hidden: boolean }
@@ -27,6 +27,23 @@ export async function ensureHostWorkspaceDirectory(path: string | undefined): Pr
   // Preserve the exact path forwarded to Harness, including whitespace and
   // symlink/.. traversal semantics; resolve() here could create a different folder.
   await mkdir(path, { recursive: true })
+}
+
+export async function createHostChildDirectory(parent: unknown, name: unknown): Promise<string> {
+  if (typeof parent !== 'string' || !isAbsolute(parent) || parent.includes('\0')
+    || typeof name !== 'string' || !name.trim() || name === '.' || name === '..' || /[/\\\0]/u.test(name)
+    || (platform() === 'win32' && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name)
+      || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name)))) {
+    throw new RpcError('INVALID_MESSAGE', 'Invalid parent path or folder name.')
+  }
+  try {
+    const target = join(await realpath(parent), name)
+    await mkdir(target)
+    return target
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new RpcError('ALREADY_EXISTS', 'The name is already in use.')
+    throw new RpcError('DIRECTORY_CREATE_FAILED', 'Could not create the folder.')
+  }
 }
 
 /** Read-only fallback used only over an authenticated Host channel when Harness has a native-only picker. */

@@ -29,7 +29,7 @@ interface WorkspaceAccess extends StoreAccess {
 }
 
 export function createWorkspaceActions({ set, get, connection, getConnectionGeneration, closeActiveCursorStream, reconcileCodexSession }: WorkspaceAccess): Pick<AppState,
-  'refreshWorkspaces' | 'workspaceRename' | 'workspaceDelete' | 'workspaceMove' | 'toggleFavoriteWorkspace' | 'removeFavoriteWorkspace' | 'openFavoriteWorkspaceSession' | 'hostListDirectory' | 'workspaceCreate'> {
+  'refreshWorkspaces' | 'workspaceRename' | 'workspaceDelete' | 'workspaceMove' | 'toggleFavoriteWorkspace' | 'removeFavoriteWorkspace' | 'openFavoriteWorkspaceSession' | 'hostCreateDirectory' | 'hostListDirectory' | 'workspaceCreate'> {
   let mutationGeneration = 0
   let refreshGeneration = 0
 
@@ -449,6 +449,13 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
       const session = latestWorkspaceSession(state.sessions, workspace, state.archivedSessionIds)
       if (session === undefined) return undefined
       return await state.openSession(session) ? session : undefined
+    },
+
+    async hostCreateDirectory(path, name) {
+      if (get().connection.phase !== 'connected') return undefined
+      const scope = captureConnection()
+      const result = await scope.bind(() => connection.requireProxy()).hostCreateDirectory(path, name)
+      return scope.current() ? result : undefined
     },
 
     async hostListDirectory(path) {
