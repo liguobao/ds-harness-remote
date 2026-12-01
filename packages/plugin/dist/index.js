@@ -77598,7 +77598,7 @@ var AgentAcpClient = class {
     return details2.events;
   }
   async loadSessionDetails(sessionId, backend, signal, options) {
-    const strictHistoryBackend = backend === "pi" || backend === "claude" || backend === "opencode" || backend === "hermes" || backend === "kimi" || backend === "antigravity";
+    const strictHistoryBackend = backend !== void 0 && backend !== "cursor";
     const pageParams = this.supportsHistoryPagination?.() && options ? {
       ...typeof options.beforeSeq === "number" ? { beforeSeq: options.beforeSeq } : {},
       ...typeof options.maxMessages === "number" ? { maxMessages: options.maxMessages } : {}

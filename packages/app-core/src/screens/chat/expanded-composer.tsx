@@ -219,7 +219,7 @@ function ExpandedComposerContent({
         </View>
 
         <View style={styles.expandedFooter}>
-          {replyActive && !hasContent ? (
+          {replyActive && !hasContent && !sending ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={strings.chat.stop}

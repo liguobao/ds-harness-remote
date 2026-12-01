@@ -946,6 +946,12 @@ const ChatConversationPane = memo(function ChatConversationPane({
   useEffect(() => () => headerPopoverActions.cancel(), [headerPopoverActions])
   const fileViewerActions = useRef(createModalActionQueue(Platform.OS === 'ios')).current
   useEffect(() => () => fileViewerActions.cancel(), [fileViewerActions])
+  const [recentSendKey, setRecentSendKey] = useState<string>()
+  const sendGraceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => {
+    setRecentSendKey(undefined)
+    return () => clearTimeout(sendGraceTimer.current)
+  }, [memoryKey])
   const quoteFocusTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const searchFocusTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => {
@@ -1525,6 +1531,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
       Alert.alert(strings.chat.draftTooLongTitle, strings.chat.draftTooLong(LONG_DRAFT_MAX))
       return
     }
+    clearTimeout(sendGraceTimer.current)
+    setRecentSendKey(memoryKey)
+    sendGraceTimer.current = setTimeout(() => setRecentSendKey(undefined), 1_500)
     applyDraft('')
     setQuotes([])
     setImages([])
@@ -1666,6 +1675,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const sendReady = connected && !acpReadOnly && !busy?.startsWith('session:')
     && (session.backend !== 'codex' || codexReadySessionId === session.sessionId)
   const hasComposerContent = draft.trim().length > 0 || quotes.length > 0 || images.length > 0 || stagedFiles.length > 0 || stagedReferences.length > 0 || pendingHandoff !== undefined
+  const sendGraceActive = recentSendKey === memoryKey && !hasComposerContent
   const commandRunning = busy === 'command'
   const stopOrCancel = () => {
     if (!commandRunning) { void stopSession(); return }
@@ -1780,9 +1790,13 @@ const ChatConversationPane = memo(function ChatConversationPane({
       Alert.alert(strings.chat.toolPromptSendFailed, strings.chat.offlineNotice)
       return
     }
+    const restoreScroll = beginSendScroll()
     const outcome = await sendMessage(prompt.text)
     if (outcome === 'sent') AccessibilityInfo.announceForAccessibility(strings.chat.toolPromptSent(prompt.title))
-    else if (outcome === 'rejected') Alert.alert(strings.chat.toolPromptSendFailed, strings.chat.toolPromptSendFailed)
+    else if (outcome === 'rejected') {
+      restoreScroll()
+      Alert.alert(strings.chat.toolPromptSendFailed, strings.chat.toolPromptSendFailed)
+    }
   }
 
   const moveSessionToWorkspace = async (workspace: WorkspaceView) => {
@@ -2250,7 +2264,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
               headerSlot={composerHeaderSlot}
               replyActive={replyActive && !acpReadOnly} stopping={stopping} commandRunning={commandRunning}
               hasComposerContent={hasComposerContent} connected={connected} editable={inputEditable}
-              composerDisabled={composerDisabled} sendDisabled={sendDisabled}
+              composerDisabled={composerDisabled} sendDisabled={sendDisabled} sending={sendGraceActive}
               compactComposer={compactComposer} composerInputMaxHeight={composerInputMaxHeight}
               onOpenExpand={() => setComposerExpanded(true)}
               onOpenActions={openPlusMenu}
@@ -2272,6 +2286,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
         input={mentionInput}
         replyActive={replyActive && !acpReadOnly}
         stopping={stopping}
+        sending={sendGraceActive}
         sendDisabled={sendDisabled}
         onSubmit={() => void submit()}
         onStop={stopOrCancel}
