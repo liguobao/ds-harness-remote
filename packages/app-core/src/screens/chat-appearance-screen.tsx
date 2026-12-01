@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { AlignJustify, Check, Code2, MessageSquare, MoveHorizontal, Palette, RotateCcw, Type as TypeIcon, X } from 'lucide-react-native'
+import { Check, Code2, MessageSquare, Palette, RotateCcw, Type as TypeIcon, X } from 'lucide-react-native'
 import Svg, { Polygon } from 'react-native-svg'
 import { strings as zhCN } from '../locales/i18n'
 import { useAppStore } from '../state/store'
 import { BlurHeaderFrame, GroupCard, GroupRow, IconButton, TopBar } from '../ui/components'
 import { NativeMarkdown } from '../ui/markdown'
-import { continuousRadius } from '../ui/platform-style'
+import { continuousRadius, tabularNumsStyle } from '../ui/platform-style'
 import { useResponsiveLayout } from '../ui/responsive'
 import { SheetModal } from '../ui/sheet'
 import {
@@ -14,6 +14,7 @@ import {
   DEFAULT_CHAT_APPEARANCE,
   PALETTE_STOPS,
   THEME_PALETTE_IDS,
+  TYPOGRAPHY_PRESETS,
   getUserBubblePalettes,
   radius,
   resolveChatMetrics,
@@ -24,8 +25,6 @@ import {
   type ChatBubbleStyle,
   type ChatCodeTheme,
   type ChatFontScale,
-  type ChatLetterSpacing,
-  type ChatSpacingScale,
   type ThemePaletteId,
   type ThemePreference,
 } from '../ui/theme'
@@ -33,7 +32,21 @@ import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
-type AppearancePickerKey = 'accent' | 'bubble' | 'codeTheme' | 'fontSize' | 'lineSpacing' | 'letterSpacing'
+type AppearancePickerKey = 'accent' | 'bubble' | 'codeTheme' | 'typography'
+
+const TYPOGRAPHY_SPECIMEN_FONT_SIZE: Readonly<Record<ChatFontScale, number>> = {
+  sm: 14,
+  md: 16,
+  lg: 18,
+  xl: 20,
+}
+
+const TYPOGRAPHY_SPECIMEN_BAR_GAP: Readonly<Record<ChatFontScale, number>> = {
+  sm: 2,
+  md: 3,
+  lg: 4,
+  xl: 5,
+}
 
 function themeOptions(): Array<{ value: ThemePreference; name: string }> {
   return [
@@ -116,8 +129,6 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
   const isDefault =
     themePreference === 'system'
     && appearance.fontScale === DEFAULT_CHAT_APPEARANCE.fontScale
-    && appearance.spacingScale === DEFAULT_CHAT_APPEARANCE.spacingScale
-    && appearance.letterSpacing === DEFAULT_CHAT_APPEARANCE.letterSpacing
     && appearance.accent === DEFAULT_CHAT_APPEARANCE.accent
     && appearance.bubbleStyle === DEFAULT_CHAT_APPEARANCE.bubbleStyle
     && appearance.codeTheme === DEFAULT_CHAT_APPEARANCE.codeTheme
@@ -142,23 +153,11 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
     { value: 'minimal', label: zhCN.settings.bubbleMinimal },
   ]
 
-  const fontSizeOptions: { value: ChatFontScale; label: string }[] = [
+  const typographyOptions: { value: ChatFontScale; label: string }[] = [
     { value: 'sm', label: zhCN.settings.fontSizeSm },
     { value: 'md', label: zhCN.settings.fontSizeMd },
     { value: 'lg', label: zhCN.settings.fontSizeLg },
     { value: 'xl', label: zhCN.settings.fontSizeXl },
-  ]
-
-  const lineSpacingOptions: { value: ChatSpacingScale; label: string }[] = [
-    { value: 'tight', label: zhCN.settings.lineSpacingTight },
-    { value: 'balanced', label: zhCN.settings.lineSpacingBalanced },
-    { value: 'relaxed', label: zhCN.settings.lineSpacingRelaxed },
-  ]
-
-  const letterSpacingOptions: { value: ChatLetterSpacing; label: string }[] = [
-    { value: 'normal', label: zhCN.settings.letterSpacingNormal },
-    { value: 'wide', label: zhCN.settings.letterSpacingWide },
-    { value: 'wider', label: zhCN.settings.letterSpacingWider },
   ]
 
   const codeThemeOptions: { value: ChatCodeTheme; label: string }[] = [
@@ -169,9 +168,8 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
 
   const activeBubbleLabel = bubbleOptions.find(o => o.value === appearance.bubbleStyle)?.label ?? zhCN.settings.bubbleSoft
   const activeCodeThemeLabel = codeThemeOptions.find(o => o.value === appearance.codeTheme)?.label ?? zhCN.settings.codeThemeAuto
-  const activeFontSizeLabel = fontSizeOptions.find(o => o.value === appearance.fontScale)?.label ?? zhCN.settings.fontSizeMd
-  const activeLineSpacingLabel = lineSpacingOptions.find(o => o.value === appearance.spacingScale)?.label ?? zhCN.settings.lineSpacingBalanced
-  const activeLetterSpacingLabel = letterSpacingOptions.find(o => o.value === appearance.letterSpacing)?.label ?? zhCN.settings.letterSpacingNormal
+  const activeTypographyLabel = typographyOptions.find(o => o.value === appearance.fontScale)?.label ?? zhCN.settings.fontSizeMd
+  const activeTypographySummary = `${activeTypographyLabel} · ${metrics.bodyFontSize} pt`
 
   const update = (patch: Partial<ChatAppearance>) => {
     void setChatAppearance(patch)
@@ -183,10 +181,8 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
     activePicker === 'accent' ? zhCN.settings.accentColor
       : activePicker === 'bubble' ? zhCN.settings.bubbleStyle
         : activePicker === 'codeTheme' ? zhCN.settings.codeTheme
-          : activePicker === 'fontSize' ? zhCN.settings.fontSize
-            : activePicker === 'lineSpacing' ? zhCN.settings.lineSpacing
-              : activePicker === 'letterSpacing' ? zhCN.settings.letterSpacing
-                : ''
+          : activePicker === 'typography' ? zhCN.settings.typographyPreset
+            : ''
 
   const pickerListOptions: readonly { value: string; label: string; chosen: boolean; onSelect: () => void }[] =
     activePicker === 'bubble'
@@ -209,37 +205,7 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
               update({ codeTheme: o.value })
             },
           }))
-        : activePicker === 'fontSize'
-          ? fontSizeOptions.map(o => ({
-              value: o.value,
-              label: o.label,
-              chosen: o.value === appearance.fontScale,
-              onSelect: () => {
-                closePicker()
-                update({ fontScale: o.value })
-              },
-            }))
-          : activePicker === 'lineSpacing'
-            ? lineSpacingOptions.map(o => ({
-                value: o.value,
-                label: o.label,
-                chosen: o.value === appearance.spacingScale,
-                onSelect: () => {
-                  closePicker()
-                  update({ spacingScale: o.value })
-                },
-              }))
-            : activePicker === 'letterSpacing'
-              ? letterSpacingOptions.map(o => ({
-                  value: o.value,
-                  label: o.label,
-                  chosen: o.value === appearance.letterSpacing,
-                  onSelect: () => {
-                    closePicker()
-                    update({ letterSpacing: o.value })
-                  },
-                }))
-              : []
+        : []
 
   return (
     <View style={styles.flex}>
@@ -275,7 +241,17 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
               >
                 <View pointerEvents="none">
                   <View style={[styles.previewUserWrap, { marginBottom: Math.max(8, metrics.turnBottomGap - 2) }]}>
-                    <View style={[styles.previewUserBubble, bubbleContainerStyle]}>
+                    <View
+                      style={[
+                        styles.previewUserBubble,
+                        {
+                          paddingHorizontal: metrics.bubblePaddingH,
+                          paddingVertical: metrics.bubblePaddingV,
+                          borderRadius: metrics.bubbleRadius,
+                        },
+                        bubbleContainerStyle,
+                      ]}
+                    >
                       <View style={{ marginBottom: -metrics.paragraphGap }}>
                         <NativeMarkdown text={zhCN.settings.chatAppearancePreviewUser} colors={bubblePalette} />
                       </View>
@@ -357,24 +333,10 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
               <GroupRow
                 first
                 icon={TypeIcon}
-                label={zhCN.settings.fontSize}
-                value={activeFontSizeLabel}
+                label={zhCN.settings.typographyPreset}
+                value={activeTypographySummary}
                 chevron
-                onPress={() => setActivePicker('fontSize')}
-              />
-              <GroupRow
-                icon={AlignJustify}
-                label={zhCN.settings.lineSpacing}
-                value={activeLineSpacingLabel}
-                chevron
-                onPress={() => setActivePicker('lineSpacing')}
-              />
-              <GroupRow
-                icon={MoveHorizontal}
-                label={zhCN.settings.letterSpacing}
-                value={activeLetterSpacingLabel}
-                chevron
-                onPress={() => setActivePicker('letterSpacing')}
+                onPress={() => setActivePicker('typography')}
               />
             </GroupCard>
           </View>
@@ -429,21 +391,75 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
                 })}
               </View>
             )
-            : (
-              <GroupCard>
-                {pickerListOptions.map((option, index) => (
-                  <GroupRow
-                    key={option.value}
-                    first={index === 0}
-                    label={option.label}
-                    selected={option.chosen}
-                    chevron={false}
-                    accessory={option.chosen ? <Check size={19} color={colors.primary} strokeWidth={2.2} /> : undefined}
-                    onPress={option.onSelect}
-                  />
-                ))}
-              </GroupCard>
-            )}
+            : activePicker === 'typography'
+              ? (
+                <View style={styles.paletteGrid} accessibilityRole="radiogroup" accessibilityLabel={zhCN.settings.typographyPreset}>
+                  {typographyOptions.map(option => {
+                    const chosen = option.value === appearance.fontScale
+                    const preset = TYPOGRAPHY_PRESETS[option.value]
+                    const trackingText = preset.letterSpacing === 0 ? '0' : `+${preset.letterSpacing}`
+                    const specText = zhCN.settings.typographySpec(preset.bodyFontSize, preset.bodyLineHeight, trackingText)
+                    const barColor = chosen ? colors.primary : colors.subtle
+                    return (
+                      <Pressable
+                        key={option.value}
+                        accessibilityRole="radio"
+                        accessibilityLabel={`${option.label} ${specText}`}
+                        accessibilityState={{ checked: chosen }}
+                        onPress={() => {
+                          closePicker()
+                          update({ fontScale: option.value })
+                        }}
+                        style={({ pressed }) => [
+                          styles.paletteCard,
+                          chosen && styles.paletteCardSelected,
+                          pressed && styles.paletteCardPressed,
+                        ]}
+                      >
+                        <View style={styles.paletteCardHeader}>
+                          <Text style={[styles.paletteCardName, chosen && styles.paletteCardNameSelected]} numberOfLines={1}>
+                            {option.label}
+                          </Text>
+                          {chosen && <Check size={14} color={colors.primary} strokeWidth={2.5} />}
+                        </View>
+                        <View style={[styles.typographyCardSpecimen, chosen && styles.typographyCardSpecimenSelected]}>
+                          <Text
+                            style={[
+                              styles.typographyCardAa,
+                              { fontSize: TYPOGRAPHY_SPECIMEN_FONT_SIZE[option.value], letterSpacing: preset.letterSpacing },
+                              chosen && styles.typographyCardAaSelected,
+                            ]}
+                          >
+                            Aa
+                          </Text>
+                          <View style={[styles.typographyCardBars, { gap: TYPOGRAPHY_SPECIMEN_BAR_GAP[option.value] }]}>
+                            <View style={[styles.typographyCardBar, { width: '100%', backgroundColor: barColor }]} />
+                            <View style={[styles.typographyCardBar, { width: '74%', backgroundColor: barColor, opacity: 0.72 }]} />
+                          </View>
+                        </View>
+                        <Text style={[styles.typographyCardMeta, chosen && styles.typographyCardMetaSelected]} numberOfLines={1}>
+                          {specText}
+                        </Text>
+                      </Pressable>
+                    )
+                  })}
+                </View>
+              )
+              : (
+                <GroupCard>
+                  {pickerListOptions.map((option, index) => (
+                    <GroupRow
+                      key={option.value}
+                      first={index === 0}
+                      label={option.label}
+                      selected={option.chosen}
+                      chevron={false}
+                      accessory={option.chosen ? <Check size={19} color={colors.primary} strokeWidth={2.2} /> : undefined}
+                      onPress={option.onSelect}
+                    />
+                  ))}
+                </GroupCard>
+              )}
         </ScrollView>
       </SheetModal>
     </View>
@@ -488,9 +504,6 @@ function createStyles(colors: ThemeColors) {
       maxWidth: '88%',
     },
     previewUserBubble: {
-      paddingHorizontal: 13,
-      paddingVertical: 8,
-      borderRadius: 17,
       borderTopRightRadius: 6,
     },
     previewBubbleSoft: {
@@ -542,6 +555,46 @@ function createStyles(colors: ThemeColors) {
       borderRadius: 6,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.border,
+    },
+    typographyCardSpecimen: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      height: 36,
+      paddingHorizontal: 9,
+      borderRadius: radius.sm,
+      backgroundColor: colors.card,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.separator,
+    },
+    typographyCardSpecimenSelected: {
+      borderColor: colors.primary,
+    },
+    typographyCardAa: {
+      fontWeight: '700',
+      color: colors.ink,
+      includeFontPadding: false,
+    },
+    typographyCardAaSelected: {
+      color: colors.primary,
+    },
+    typographyCardBars: {
+      flex: 1,
+      minWidth: 0,
+    },
+    typographyCardBar: {
+      height: 2.5,
+      borderRadius: 2,
+    },
+    typographyCardMeta: {
+      ...type.caption,
+      fontSize: 11.5,
+      lineHeight: 15,
+      color: colors.muted,
+      ...tabularNumsStyle,
+    },
+    typographyCardMetaSelected: {
+      color: colors.primary,
     },
     themeTiles: {
       flexDirection: 'row',

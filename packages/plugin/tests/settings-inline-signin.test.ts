@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ControlRouteUnavailableError } from '../src/client/control-result.js'
 import { createRemotePluginOptions } from '../src/client/settings.js'
 import { createHostPairingPanel } from '../src/client/pairing.js'
 import { createRemoteWorkspaceAction } from '../src/client/workspaces.js'
@@ -247,6 +248,46 @@ describe.each(['settings', 'workspace'] as const)('%s provider fallback', entran
     expect(findElement(tree, (node: any) => node.props?.role === 'tabpanel' && node.props?.id?.endsWith('pairing-panel'))).toBeTruthy()
     expect(findElement(tree, (node: any) => node.props?.className === 'dshRemoteError' && node.props.role === 'alert')).toBeNull()
   })
+})
+
+it('recovers a missing settings route while Host status stays online', async () => {
+  const { React, resetRender, unmount } = createTestHarness()
+  const status = { mode: 'local', host: { online: true } }
+  const statusFeed = {
+    getSnapshot: () => status,
+    subscribe(listener: (value: typeof status) => void) { listener(status); return () => {} },
+  }
+  let available = false
+  const control = vi.fn(async (endpoint: string) => {
+    if (endpoint === 'status') return status
+    if (endpoint !== 'settings.get') throw new Error('Unexpected endpoint')
+    if (!available) throw new ControlRouteUnavailableError('route unavailable')
+    return { config: {}, writable: true, associations: { host: {} } }
+  })
+  const Component = createRemotePluginOptions(React) as any
+  const render = () => {
+    resetRender()
+    return Component({ control, statusFeed, t: (key: string) => key, view: 'page' })
+  }
+  vi.useFakeTimers()
+  try {
+    render()
+    await vi.advanceTimersByTimeAsync(0)
+    const warning = (node: any) => node.children?.includes('remoteControlUnavailable')
+    expect(findElement(render(), warning)).toBeTruthy()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(findElement(render(), warning)).toBeTruthy()
+    available = true
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(findElement(render(), warning)).toBeNull()
+    expect(findElement(render(), node => node.children?.includes('allowControlCurrentDevice'))).toBeTruthy()
+    const reads = control.mock.calls.length
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(control).toHaveBeenCalledTimes(reads)
+  } finally {
+    unmount()
+    vi.useRealTimers()
+  }
 })
 
 describe('RemotePluginOptions inline sign-in suite', () => {

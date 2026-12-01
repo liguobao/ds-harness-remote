@@ -278,6 +278,7 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
       color: palette.plain,
       fontSize: metrics.codeFontSize,
       lineHeight: metrics.codeLineHeight,
+      letterSpacing: metrics.codeLetterSpacing,
       flexShrink: 0,
     },
   ]
@@ -297,7 +298,18 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
   )
 
   return (
-    <View style={[styles.container, { backgroundColor: palette.background, borderColor: palette.border }, style]}>
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: palette.background,
+          borderColor: palette.border,
+          marginTop: Math.max(2, Math.round(metrics.paragraphGap * 0.25)),
+          marginBottom: metrics.paragraphGap,
+        },
+        style,
+      ]}
+    >
       <View style={styles.header}>
         <Text numberOfLines={1} style={[styles.language, { color: palette.headerText }]}>
           {label}
@@ -338,7 +350,6 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     overflow: 'hidden',
-    marginVertical: 6,
     alignSelf: 'stretch',
   },
   header: {

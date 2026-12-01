@@ -499,6 +499,25 @@ export class AcpRemoteGateway {
       this.requireAcp(call.params.backend)
     }
 
+    const scoped = typeof call.params.workspacePath === 'string'
+    if (scoped) {
+      const { backend, workspacePath, sessionId } = call.params
+      if (typeof backend !== 'string') throw new RpcError('INVALID_MESSAGE', 'A scoped session requires its backend.')
+      const nativeId = call.method === 'dsh/sessionHistory' ? this.resolveHistoryTarget(call.params).conversationId : String(sessionId)
+      const trusted = await this.catalogSessionCwd(backend, nativeId)
+      assertCurrent()
+      if (trusted !== workspacePath) throw new RpcError('ACP_WORKSPACE_UNAVAILABLE', 'The session does not belong to this workspace.')
+      // These are Remote routing constraints, never adapter parameters.
+      delete call.params.workspacePath
+      if (call.method === 'dsh/sessionStatus') {
+        const pending = [...this.approvals.values()].some(item => item.backend === backend && item.sessionId === nativeId)
+        return { status: pending ? 'needs_user_input' : this.hasTurnInFlight(nativeId) ? 'running' : 'idle' }
+      }
+      if (call.method === 'session/cancel' && (this.sessionBackends.get(nativeId) !== backend || !this.hasTurnInFlight(nativeId))) {
+        throw new RpcError('ACP_WORKSPACE_UNAVAILABLE', 'The session backend is unavailable.')
+      }
+    }
+
     if (call.method === 'initialize') {
       const requestedBackend = typeof call.params?.backend === 'string' ? call.params.backend : undefined
       this.requireAcp(requestedBackend)
@@ -708,6 +727,7 @@ export class AcpRemoteGateway {
 
     if (call.method === 'dsh/sessionList') {
       const limit = typeof call.params.limit === 'number' ? call.params.limit : 30
+      const offset = Number(call.params.offset ?? 0)
       const path = String(call.params.path || '')
       const backend = typeof call.params.backend === 'string' ? call.params.backend : this.defaultBackend()
       const titles = await this.workspaceStore.getSessionTitles(backend)
@@ -719,15 +739,27 @@ export class AcpRemoteGateway {
           assertCurrent()
           this.requireAcp('antigravity').prewarmSession?.(cwd)
         }
-        const items = await discoverAntigravitySessions(path, limit)
+        const paged = call.params.offset !== undefined
+        const found = await discoverAntigravitySessions(path, offset + limit + (paged ? 1 : 0))
+        const items = found.slice(offset, offset + limit)
         if (path) {
           const cwd = await this.requireExistingDirectory(path)
           assertCurrent()
-          for (const item of items) this.sessionCwds.set(item.conversationId, { backend, cwd })
+          for (const { conversationId } of items) {
+            const bound = this.sessionBackends.get(conversationId)
+            const known = this.sessionCwds.get(conversationId)
+            if ((bound !== undefined && bound !== backend) || (known && (known.backend !== backend || known.cwd !== cwd))) {
+              throw new RpcError('ACP_SESSION_COLLISION', 'The session has conflicting workspace bindings.')
+            }
+            this.sessionCwds.set(conversationId, { backend, cwd })
+          }
         }
         this.logger.info('ACP session list fetched', { count: items.length })
-        return { items: items.map(item => titles.has(item.conversationId)
-          ? { ...item, title: titles.get(item.conversationId), titleOverridden: true } : item) }
+        return {
+          ...(paged ? { hasMore: found.length > offset + limit } : {}),
+          items: items.map(item => titles.has(item.conversationId)
+            ? { ...item, title: titles.get(item.conversationId), titleOverridden: true } : item),
+        }
       }
       if (this.isNativeCatalogBackend(backend)) {
         const cwd = path ? await this.requireExistingDirectory(path) : undefined
@@ -739,7 +771,8 @@ export class AcpRemoteGateway {
           || a.sessionId.localeCompare(b.sessionId))
         const pinnedSessionIds = await this.workspaceStore.getPinnedSessions(backend)
         return {
-          items: sessions.slice(0, limit).map(item => ({
+          ...(call.params.offset === undefined ? {} : { hasMore: sessions.length > offset + limit }),
+          items: sessions.slice(offset, offset + limit).map(item => ({
             conversationId: item.sessionId,
             title: titles.get(item.sessionId) ?? item.title ?? 'Untitled Session',
             ...(titles.has(item.sessionId) ? { titleOverridden: true } : {}),
@@ -750,7 +783,7 @@ export class AcpRemoteGateway {
           ...(pinnedSessionIds.length > 0 ? { pinnedSessionIds } : {}),
         }
       }
-      return { items: [] }
+      return { items: [], ...(call.params.offset === undefined ? {} : { hasMore: false }) }
     }
 
     if (call.method === 'dsh/sessionHistory') {
@@ -777,6 +810,7 @@ export class AcpRemoteGateway {
           lastHistoryMetadata?: (sessionId: string) => { models?: unknown; modes?: { availableModes?: unknown[] }; commands?: unknown[] } | undefined
         }
         if (!client.history) {
+          if (scoped) throw new RpcError('ACP_HISTORY_UNAVAILABLE', 'This backend cannot read session history.')
           return {
             events: [],
             ...(paginated ? { hasMore: false } : {}),
@@ -1116,7 +1150,7 @@ export class AcpRemoteGateway {
       this.promptsInProgress.set(sessionId, task)
       this.cancelledSessions.delete(sessionId)
       const preparationBackend = this.sessionBackends.get(sessionId)
-      if (preparationBackend && this.requiresPrePromptLoad(preparationBackend)) {
+      if (preparationBackend && (scoped || this.requiresPrePromptLoad(preparationBackend))) {
         const preparation = { cancelled: false }
         this.preparingPrompts.set(sessionId, preparation)
         try {
@@ -1175,7 +1209,7 @@ export class AcpRemoteGateway {
       // can otherwise complete the turn as end_turn before upstream sees cancel.
       try {
         diagnosticScope.authorized = true
-        return sanitizeSessionResult(await this.requireAcp(cancelBackend).call(call.method, call.params))
+        return sanitizeSessionResult(await this.requireAcp(cancelBackend).call(call.method, { sessionId }))
       } finally {
         await Promise.all(pending.map(([, approval]) => approval.client.respondError(approval.upstreamId, -32800, 'ACP session cancelled.').catch(() => undefined)))
       }

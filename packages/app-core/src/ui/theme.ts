@@ -48,6 +48,7 @@ export interface ThemeColors {
   /** High-contrast fill for the main floating call to action (black in light, white in dark). */
   inverse: string
   onInverse: string
+  onlineDot: string
   success: string
   successSoft: string
   warning: string
@@ -266,7 +267,7 @@ export const COLOR_PALETTES: Readonly<Record<ThemePaletteId, ColorPaletteDefinit
       400: '#90AA8D',
       500: '#6E8A6A',
       600: '#5B7457',
-      700: '#16A34A',
+      700: '#445941',
       800: '#2E402C',
       900: '#1A2818',
     },
@@ -291,7 +292,7 @@ export const COLOR_PALETTES: Readonly<Record<ThemePaletteId, ColorPaletteDefinit
   },
 }
 
-export const DEFAULT_THEME_PALETTE: ThemePaletteId = 'paper'
+export const DEFAULT_THEME_PALETTE: ThemePaletteId = 'indigo'
 
 export const LEGACY_ACCENT_ALIASES: Readonly<Record<string, ThemePaletteId>> = {
   deepseek: 'paper',
@@ -467,6 +468,7 @@ export function buildThemeFromPalette(
 
   const semantic = scheme === 'dark'
     ? {
+        onlineDot: sage[400],
         success: sage[400],
         successSoft: sage[900],
         onSuccess: sage[900],
@@ -478,6 +480,7 @@ export function buildThemeFromPalette(
         onDanger: crimson[900],
       }
     : {
+        onlineDot: '#16A34A',
         success: sage[700],
         successSoft: sage[50],
         onSuccess: '#FFFFFF',
@@ -533,16 +536,12 @@ export function getUserBubblePalettes(colors: ThemeColors): UserBubblePalettes {
 }
 
 export type ChatFontScale = 'sm' | 'md' | 'lg' | 'xl'
-export type ChatSpacingScale = 'tight' | 'balanced' | 'relaxed'
-export type ChatLetterSpacing = 'normal' | 'wide' | 'wider'
 export type ChatAccentPreset = ThemePaletteId
 export type ChatBubbleStyle = 'soft' | 'tinted' | 'solid' | 'minimal'
 export type ChatCodeTheme = 'auto' | 'dark' | 'light'
 
 export interface ChatAppearance {
   fontScale: ChatFontScale
-  spacingScale: ChatSpacingScale
-  letterSpacing: ChatLetterSpacing
   accent: ChatAccentPreset
   bubbleStyle: ChatBubbleStyle
   codeTheme: ChatCodeTheme
@@ -550,8 +549,6 @@ export interface ChatAppearance {
 
 export const DEFAULT_CHAT_APPEARANCE: ChatAppearance = {
   fontScale: 'md',
-  spacingScale: 'balanced',
-  letterSpacing: 'normal',
   accent: DEFAULT_THEME_PALETTE,
   bubbleStyle: 'soft',
   codeTheme: 'auto',
@@ -559,14 +556,6 @@ export const DEFAULT_CHAT_APPEARANCE: ChatAppearance = {
 
 export function isChatFontScale(value: unknown): value is ChatFontScale {
   return value === 'sm' || value === 'md' || value === 'lg' || value === 'xl'
-}
-
-export function isChatSpacingScale(value: unknown): value is ChatSpacingScale {
-  return value === 'tight' || value === 'balanced' || value === 'relaxed'
-}
-
-export function isChatLetterSpacing(value: unknown): value is ChatLetterSpacing {
-  return value === 'normal' || value === 'wide' || value === 'wider'
 }
 
 export function isChatAccentPreset(value: unknown): value is ChatAccentPreset {
@@ -588,8 +577,6 @@ export function normalizeChatAppearance(raw: unknown): ChatAppearance {
   const obj = raw as Record<string, unknown>
   return {
     fontScale: isChatFontScale(obj.fontScale) ? obj.fontScale : DEFAULT_CHAT_APPEARANCE.fontScale,
-    spacingScale: isChatSpacingScale(obj.spacingScale) ? obj.spacingScale : DEFAULT_CHAT_APPEARANCE.spacingScale,
-    letterSpacing: isChatLetterSpacing(obj.letterSpacing) ? obj.letterSpacing : DEFAULT_CHAT_APPEARANCE.letterSpacing,
     accent: parseThemePaletteId(obj.accent) ?? DEFAULT_CHAT_APPEARANCE.accent,
     bubbleStyle: isChatBubbleStyle(obj.bubbleStyle) ? obj.bubbleStyle : DEFAULT_CHAT_APPEARANCE.bubbleStyle,
     codeTheme: isChatCodeTheme(obj.codeTheme) ? obj.codeTheme : DEFAULT_CHAT_APPEARANCE.codeTheme,
@@ -627,95 +614,199 @@ export function resolveThemeColors(scheme: ColorScheme, accent: ChatAccentPreset
   return buildThemeFromPalette(paletteId, scheme)
 }
 
-export interface ChatMetrics {
-  bodyFontSize: number
-  bodyLineHeight: number
-  letterSpacing: number
-  codeFontSize: number
-  codeLineHeight: number
-  inlineCodeFontSize: number
-  h1Size: number
-  h1LineHeight: number
-  h2Size: number
-  h2LineHeight: number
-  h3Size: number
-  h3LineHeight: number
-  h4Size: number
-  h4LineHeight: number
-  paragraphGap: number
-  headingTopGap: number
-  headingBottomGap: number
-  listGap: number
-  turnTopGap: number
-  turnBottomGap: number
-  assistantGap: number
+export interface TypographyPresetSpec {
+  readonly bodyFontSize: number
+  readonly bodyLineHeight: number
+  readonly letterSpacing: number
+  readonly displayLetterSpacing: number
+  readonly headingLetterSpacing: number
+  readonly codeLetterSpacing: number
+  readonly codeFontSize: number
+  readonly codeLineHeight: number
+  readonly inlineCodeFontSize: number
+  readonly calloutBodyFontSize: number
+  readonly calloutBodyLineHeight: number
+  readonly tableFontSize: number
+  readonly tableLineHeight: number
+  readonly listMarkerWidth: number
+  readonly checkboxSize: number
+  readonly bubblePaddingH: number
+  readonly bubblePaddingV: number
+  readonly bubbleRadius: number
+  readonly h1Size: number
+  readonly h1LineHeight: number
+  readonly h2Size: number
+  readonly h2LineHeight: number
+  readonly h3Size: number
+  readonly h3LineHeight: number
+  readonly h4Size: number
+  readonly h4LineHeight: number
+  readonly paragraphGap: number
+  readonly headingTopGap: number
+  readonly headingBottomGap: number
+  readonly listGap: number
+  readonly turnTopGap: number
+  readonly turnBottomGap: number
+  readonly assistantGap: number
 }
+
+/**
+ * Curated unified typography scale presets (`sm` / `md` / `lg` / `xl`).
+ * Pairs integer font steps (+2 pt), optical line-height compensation (+3 pt),
+ * proportional tracking, Gestalt vertical rhythm, and component alignment metrics.
+ */
+export const TYPOGRAPHY_PRESETS: Readonly<Record<ChatFontScale, TypographyPresetSpec>> = {
+  sm: {
+    bodyFontSize: 14,
+    bodyLineHeight: 22,
+    letterSpacing: 0,
+    displayLetterSpacing: -0.35,
+    headingLetterSpacing: -0.15,
+    codeLetterSpacing: 0,
+    codeFontSize: 12,
+    codeLineHeight: 18,
+    inlineCodeFontSize: 12,
+    calloutBodyFontSize: 13,
+    calloutBodyLineHeight: 19,
+    tableFontSize: 12,
+    tableLineHeight: 18,
+    listMarkerWidth: 23,
+    checkboxSize: 15,
+    bubblePaddingH: 13,
+    bubblePaddingV: 9,
+    bubbleRadius: 17,
+    h1Size: 21,
+    h1LineHeight: 27,
+    h2Size: 18,
+    h2LineHeight: 24,
+    h3Size: 16,
+    h3LineHeight: 22,
+    h4Size: 15,
+    h4LineHeight: 21,
+    paragraphGap: 8,
+    headingTopGap: 15,
+    headingBottomGap: 5,
+    listGap: 5,
+    turnTopGap: 14,
+    turnBottomGap: 7,
+    assistantGap: 6,
+  },
+  md: {
+    bodyFontSize: 16,
+    bodyLineHeight: 25,
+    letterSpacing: 0.15,
+    displayLetterSpacing: -0.4,
+    headingLetterSpacing: -0.15,
+    codeLetterSpacing: 0,
+    codeFontSize: 14,
+    codeLineHeight: 21,
+    inlineCodeFontSize: 14,
+    calloutBodyFontSize: 15,
+    calloutBodyLineHeight: 22,
+    tableFontSize: 14,
+    tableLineHeight: 21,
+    listMarkerWidth: 26,
+    checkboxSize: 16,
+    bubblePaddingH: 15,
+    bubblePaddingV: 10,
+    bubbleRadius: 18,
+    h1Size: 24,
+    h1LineHeight: 31,
+    h2Size: 21,
+    h2LineHeight: 28,
+    h3Size: 19,
+    h3LineHeight: 25,
+    h4Size: 17,
+    h4LineHeight: 23,
+    paragraphGap: 10,
+    headingTopGap: 18,
+    headingBottomGap: 6,
+    listGap: 6,
+    turnTopGap: 16,
+    turnBottomGap: 8,
+    assistantGap: 7,
+  },
+  lg: {
+    bodyFontSize: 18,
+    bodyLineHeight: 28,
+    letterSpacing: 0.25,
+    displayLetterSpacing: -0.45,
+    headingLetterSpacing: -0.2,
+    codeLetterSpacing: 0,
+    codeFontSize: 15,
+    codeLineHeight: 22,
+    inlineCodeFontSize: 16,
+    calloutBodyFontSize: 17,
+    calloutBodyLineHeight: 25,
+    tableFontSize: 15,
+    tableLineHeight: 22,
+    listMarkerWidth: 30,
+    checkboxSize: 18,
+    bubblePaddingH: 16,
+    bubblePaddingV: 11,
+    bubbleRadius: 19,
+    h1Size: 27,
+    h1LineHeight: 34,
+    h2Size: 24,
+    h2LineHeight: 31,
+    h3Size: 21,
+    h3LineHeight: 28,
+    h4Size: 19,
+    h4LineHeight: 26,
+    paragraphGap: 12,
+    headingTopGap: 21,
+    headingBottomGap: 7,
+    listGap: 7,
+    turnTopGap: 18,
+    turnBottomGap: 9,
+    assistantGap: 8,
+  },
+  xl: {
+    bodyFontSize: 20,
+    bodyLineHeight: 31,
+    letterSpacing: 0.35,
+    displayLetterSpacing: -0.5,
+    headingLetterSpacing: -0.25,
+    codeLetterSpacing: 0,
+    codeFontSize: 17,
+    codeLineHeight: 25,
+    inlineCodeFontSize: 18,
+    calloutBodyFontSize: 19,
+    calloutBodyLineHeight: 28,
+    tableFontSize: 17,
+    tableLineHeight: 25,
+    listMarkerWidth: 33,
+    checkboxSize: 20,
+    bubblePaddingH: 18,
+    bubblePaddingV: 13,
+    bubbleRadius: 20,
+    h1Size: 30,
+    h1LineHeight: 38,
+    h2Size: 26,
+    h2LineHeight: 34,
+    h3Size: 23,
+    h3LineHeight: 30,
+    h4Size: 21,
+    h4LineHeight: 28,
+    paragraphGap: 14,
+    headingTopGap: 24,
+    headingBottomGap: 8,
+    listGap: 8,
+    turnTopGap: 20,
+    turnBottomGap: 10,
+    assistantGap: 9,
+  },
+}
+
+export type ChatMetrics = TypographyPresetSpec
 
 export function resolveChatMetrics(
   appearance: ChatAppearance = DEFAULT_CHAT_APPEARANCE,
 ): ChatMetrics {
-  const baseFont = 14.5
-  const fontDelta = appearance.fontScale === 'sm' ? -1
-    : appearance.fontScale === 'lg' ? 1.5
-      : appearance.fontScale === 'xl' ? 3
-        : 0
-  const bodyFontSize = baseFont + fontDelta
-  const lineRatio = appearance.spacingScale === 'tight' ? 1.48
-    : appearance.spacingScale === 'relaxed' ? 1.74
-      : 1.60
-  const bodyLineHeight = Math.round(bodyFontSize * lineRatio)
-  const letterSpacing = appearance.letterSpacing === 'normal' ? 0
-    : appearance.letterSpacing === 'wider' ? 0.5
-      : 0.25
-
-  const codeFontSize = Math.max(11.5, bodyFontSize - 2.5)
-  const codeLineHeight = Math.round(codeFontSize * (appearance.spacingScale === 'relaxed' ? 1.58 : appearance.spacingScale === 'tight' ? 1.38 : 1.48))
-  const inlineCodeFontSize = Math.max(12, Math.round((bodyFontSize - 1) * 2) / 2)
-
-  const h1Size = Math.round(bodyFontSize + 6.5)
-  const h2Size = Math.round(bodyFontSize + 3.5)
-  const h3Size = Math.round(bodyFontSize + 1.5)
-  const h4Size = Math.round(bodyFontSize)
-
-  const paragraphGap = appearance.spacingScale === 'tight' ? 5
-    : appearance.spacingScale === 'relaxed' ? 12
-      : 8
-  const listGap = appearance.spacingScale === 'tight' ? 2
-    : appearance.spacingScale === 'relaxed' ? 8
-      : 5
-  const turnTopGap = appearance.spacingScale === 'tight' ? 8
-    : appearance.spacingScale === 'relaxed' ? 18
-      : 13
-  const turnBottomGap = appearance.spacingScale === 'tight' ? 4
-    : appearance.spacingScale === 'relaxed' ? 10
-      : 6
-  const assistantGap = appearance.spacingScale === 'tight' ? 3
-    : appearance.spacingScale === 'relaxed' ? 10
-      : 6
-
-  return {
-    bodyFontSize,
-    bodyLineHeight,
-    letterSpacing,
-    codeFontSize,
-    codeLineHeight,
-    inlineCodeFontSize,
-    h1Size,
-    h1LineHeight: Math.round(h1Size * 1.32),
-    h2Size,
-    h2LineHeight: Math.round(h2Size * 1.34),
-    h3Size,
-    h3LineHeight: Math.round(h3Size * 1.36),
-    h4Size,
-    h4LineHeight: Math.round(h4Size * 1.38),
-    paragraphGap,
-    headingTopGap: paragraphGap + 4,
-    headingBottomGap: Math.max(4, paragraphGap - 1),
-    listGap,
-    turnTopGap,
-    turnBottomGap,
-    assistantGap,
-  }
+  const fontScale = isChatFontScale(appearance.fontScale)
+    ? appearance.fontScale
+    : DEFAULT_CHAT_APPEARANCE.fontScale
+  return TYPOGRAPHY_PRESETS[fontScale]
 }
 
 export const spacing = {

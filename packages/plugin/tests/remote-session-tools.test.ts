@@ -40,7 +40,7 @@ function fixture() {
     if (request.namespace === 'session' && request.method === 'list') return { items: state.rows }
     if (request.namespace === 'session' && request.method === 'page') return { records: state.history, hasMore: state.hasMore }
     if (request.namespace === 'workspace' && request.method === 'create') {
-      if (state.registerFails) throw new Error('Registration failed')
+      if (state.registerFails) throw Object.assign(new Error('Registration failed'), { code: 'INVALID_MESSAGE' })
       return { workspace: { workspaceId: 'worktree-workspace' } }
     }
     throw new Error('Unexpected query')
