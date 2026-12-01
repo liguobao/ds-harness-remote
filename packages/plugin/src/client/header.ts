@@ -272,21 +272,3 @@ export function hideLocalSessionActions(): () => void {
     document.querySelectorAll(`[${hiddenAttribute}]`).forEach(element => element.removeAttribute(hiddenAttribute))
   }
 }
-
-
-export function createRemoteHostReferenceView(React: ClientReact): unknown {
-  return function RemoteHostReferenceView(): unknown {
-    const [reference, setReference] = React.useState<{ label: string; platform: string; deviceId: string; invocation: string } | undefined>(undefined)
-    React.useEffect(() => {
-      const onReference = (event: Event): void => {
-        const detail = (event as CustomEvent).detail
-        if (detail && typeof detail === 'object' && typeof detail.label === 'string' && typeof detail.platform === 'string' && typeof detail.deviceId === 'string' && typeof detail.invocation === 'string') setReference(detail)
-      }
-      window.addEventListener('dsh-remote-host-reference', onReference)
-      return () => window.removeEventListener('dsh-remote-host-reference', onReference)
-    }, [])
-    if (!reference) return React.createElement('div', { className: 'dshRemoteHostReferenceEmpty' }, '点击消息中的主机引用查看详情')
-    const row = (label: string, value: string, mono = false): unknown => React.createElement('div', null, React.createElement('dt', null, label), React.createElement('dd', { className: mono ? 'isMono' : undefined }, value))
-    return React.createElement('section', { className: 'dshRemoteHostReferenceView' }, React.createElement('h2', null, reference.label), React.createElement('dl', null, row('系统', reference.platform), row('设备 ID', reference.deviceId, true), row('远端调用', reference.invocation)))
-  }
-}

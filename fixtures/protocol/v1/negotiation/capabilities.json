@@ -2,6 +2,18 @@
   "name": "capability-negotiation",
   "cases": [
     {
+      "name": "older-acp-client-selects-backend-without-session-tools",
+      "operation": "selectCapabilities",
+      "input": {
+        "offered": ["agent.acp.claude.v1", "agent.acp.session.tools.v1"],
+        "supported": ["agent.acp.claude.v1"]
+      },
+      "expect": {
+        "accepted": true,
+        "value": ["agent.acp.claude.v1"]
+      }
+    },
+    {
       "name": "web-client-without-lan-support-selects-public-handoff",
       "operation": "selectCapabilities",
       "input": {

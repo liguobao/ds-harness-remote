@@ -46,7 +46,7 @@ import { IconButton } from '../ui/components'
 import { androidRipple, continuousRadius, elevationStyle } from '../ui/platform-style'
 import { DIALOG_SHEET_MAX_WIDTH, useResponsiveLayout } from '../ui/responsive'
 import { SheetModal } from '../ui/sheet'
-import { radius, spacing, type, type ColorScheme, type ThemeColors } from '../ui/theme'
+import { COLOR_PALETTES, hexToRgba, radius, spacing, type, type ColorScheme, type ThemeColors } from '../ui/theme'
 import { useTheme } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 
@@ -95,70 +95,75 @@ export function attentionSurfacePalette(
   colors: ThemeColors,
   scheme: ColorScheme = 'light',
 ): AttentionSurfacePalette {
+  const amber = COLOR_PALETTES.amber.scale
+  const sky = COLOR_PALETTES.sky.scale
+  const sage = COLOR_PALETTES.sage.scale
+  const crimson = COLOR_PALETTES.crimson.scale
+
   if (scheme === 'dark') {
     return {
       approval: {
-        fg: '#F5C45E',
-        bg: 'rgba(255, 255, 255, 0.055)',
-        border: 'rgba(245, 196, 94, 0.28)',
-        dot: '#F5B942',
+        fg: amber[300],
+        bg: amber[800],
+        border: amber[600],
+        dot: amber[400],
       },
       question: {
-        fg: '#67C6F5',
-        bg: 'rgba(255, 255, 255, 0.055)',
-        border: 'rgba(103, 198, 245, 0.28)',
-        dot: '#4BB8F0',
+        fg: sky[300],
+        bg: sky[800],
+        border: sky[600],
+        dot: sky[400],
       },
       running: {
         fg: colors.primary,
-        bg: 'rgba(255, 255, 255, 0.055)',
-        border: 'rgba(111, 137, 255, 0.28)',
+        bg: colors.primarySoft,
+        border: hexToRgba(colors.primary, 0.36),
         dot: colors.primary,
       },
       completed: {
-        fg: '#52D18C',
-        bg: 'rgba(255, 255, 255, 0.055)',
-        border: 'rgba(82, 209, 140, 0.26)',
-        dot: '#4CC07D',
+        fg: sage[300],
+        bg: sage[800],
+        border: sage[600],
+        dot: sage[400],
       },
       failed: {
-        fg: '#F47B74',
-        bg: 'rgba(255, 255, 255, 0.055)',
-        border: 'rgba(244, 123, 116, 0.28)',
-        dot: '#F2736C',
+        fg: crimson[300],
+        bg: crimson[800],
+        border: crimson[600],
+        dot: crimson[400],
       },
     }
   }
   return {
     approval: {
-      fg: '#A16207',
-      bg: '#FFF8EB',
-      border: '#F2DDA8',
-      dot: '#D97706',
+      fg: amber[700],
+      bg: amber[100],
+      border: amber[300],
+      dot: amber[600],
     },
     question: {
-      fg: '#0369A1',
-      bg: '#F0F9FF',
-      border: '#BAE6FD',
-      dot: '#0284C7',
+      fg: sky[700],
+      bg: sky[100],
+      border: sky[300],
+      dot: sky[600],
     },
     running: {
       fg: colors.primary,
       bg: colors.primarySoft,
-      border: '#D4DFFF',
+      border: colors.border,
       dot: colors.primary,
     },
     completed: {
-      fg: '#15803D',
-      bg: '#ECFDF3',
-      border: '#BBEAD0',
-      dot: '#1E8449',
+      fg: sage[700],
+      bg: sage[100],
+      border: sage[300],
+      dot: sage[600],
     },
     failed: {
-      fg: '#B91C1C',
-      bg: '#FEF2F2',
-      border: '#F9CBC8',
-      dot: '#C2362F',
+      fg: crimson[700],
+      bg: crimson[100],
+      border: crimson[300],
+      dot: crimson[600],
     },
   }
 }
@@ -257,7 +262,7 @@ function hostToneFromOverview(
     }
   }
   return {
-    dotColor: online ? colors.success : colors.subtle,
+    dotColor: online ? colors.onlineDot : colors.subtle,
     pillBg: colors.surfaceStrong,
     pillBorder: colors.border,
     pillText: colors.muted,
@@ -736,7 +741,7 @@ export function AttentionInboxSheet({
               onPress={() => setOpenDropdown(null)}
               style={[
                 StyleSheet.absoluteFill,
-                { backgroundColor: scheme === 'dark' ? 'rgba(0, 0, 0, 0.36)' : 'rgba(15, 23, 42, 0.1)' },
+                { backgroundColor: colors.menuDismiss },
               ]}
             />
             <View

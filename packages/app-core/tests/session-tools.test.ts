@@ -290,13 +290,19 @@ describe('permission projection versions', () => {
 
 })
 
-it.each(['claude', 'hermes', 'kimi'] as const)('%s uses its own scope for files and terminal operations', async backend => {
+it.each(['claude', 'hermes', 'kimi', 'custom-cli'] as const)('%s uses its own scope for files and terminal operations', async backend => {
   const workspaceToolCall = vi.fn(async () => ({}))
-  const tools = new AcpSessionTools({ workspaceToolCall } as unknown as import('@dsh-remote/client-core').AgentAcpClient, backend)
+  const openStream = vi.fn(async () => ({ close: vi.fn() }))
+  const tools = new AcpSessionTools({ workspaceToolCall, openStream } as unknown as import('@dsh-remote/client-core').AgentAcpClient, backend)
   await tools.listFiles(`${backend}:saved`, '.')
   expect(workspaceToolCall).toHaveBeenLastCalledWith('saved', backend, 'workspaceFiles/list', { workspaceFileScopeId: `${backend}:saved`, path: '.' }, undefined)
   await tools.createTerminal(`${backend}:saved`, 'term', 80, 24)
   expect(workspaceToolCall).toHaveBeenLastCalledWith('saved', backend, 'terminal/create', { agentId: `${backend}:saved`, request: { id: 'term', cols: 80, rows: 24 } }, undefined)
+  const signal = new AbortController().signal
+  await tools.followTerminal(`${backend}:saved`, 'term', 'attachment', signal)
+  expect(openStream).toHaveBeenCalledWith('saved', expect.any(Function), expect.any(Function), signal, {
+    backend, endpoint: 'terminal/follow', args: { sessionId: `${backend}:saved`, id: 'term', attachmentId: 'attachment' },
+  })
 })
 
 it('finishes an ACP tool stream waiting for its next frame without yielding a phantom value', async () => {

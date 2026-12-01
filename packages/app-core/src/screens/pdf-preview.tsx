@@ -8,7 +8,7 @@ import { strings as t } from '../locales/i18n'
 import { MAX_PDF_PREVIEW_BYTES } from '../services/workspace-file-preview'
 import { Button } from '../ui/components'
 import { continuousRadius } from '../ui/platform-style'
-import { floatingShadow, spacing, type } from '../ui/theme'
+import { floatingShadow, hexToRgba, spacing, type } from '../ui/theme'
 import { useTheme } from '../ui/theme-context'
 import { isValidThumbnailDataUrl, PDF_THUMBNAIL_MAX_CACHE, ThumbnailLruCache } from './pdf-viewer-model'
 
@@ -338,7 +338,7 @@ export function PdfPreview({
               {
                 top: overlayTop,
                 bottom: Math.max(16, insets.bottom + 16),
-                backgroundColor: scheme === 'dark' ? 'rgba(22, 26, 33, 0.95)' : 'rgba(255, 255, 255, 0.95)',
+                backgroundColor: hexToRgba(colors.surface, 0.95),
                 borderColor: colors.border,
               },
             ]}

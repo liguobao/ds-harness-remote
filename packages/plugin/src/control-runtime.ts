@@ -309,8 +309,8 @@ export class PluginControlRuntime {
       if (typeof value.email !== 'string' || typeof value.password !== 'string') {
         throw new ClientModeError('INVALID_MESSAGE', 'Email and password are required for account authorization.')
       }
-      authorization = await api.authorizeWithAccount(identity, value.email, value.password, async () => {
-        identity = await identities.reset(hostname())
+      authorization = await api.authorizeWithAccount(identity, value.email, value.password, async authorizationReset => {
+        identity = await identities.reset(hostname(), { authorizationReset })
         return identity
       }, readAccountVerification(value.verification))
     }
@@ -755,7 +755,9 @@ export class PluginControlRuntime {
     const targetApi = targetRole === 'host'
       ? new HostServerApi(serverUrl, new ServerCredentialStore(targetDirectory), fetch, 'host', current.httpServerAllowlist)
       : new ClientServerApi(serverUrl, new ServerCredentialStore(targetDirectory), fetch, current.httpServerAllowlist)
-    await targetApi.authorizeOwnedRole(targetIdentity, sourceCredentials.accessToken, sourceCredentials.account)
+    await targetApi.authorizeOwnedRole(targetIdentity, sourceCredentials.accessToken, sourceCredentials.account, {
+      assertCurrent: () => sourceApi.requireCurrentAuthorization(sourceCredentials),
+    })
   }
 
   private logout(): Promise<PluginSettingsView> {

@@ -29,24 +29,23 @@ vi.mock('../src/services/codex', async importOriginal => ({
   ...await importOriginal<typeof import('../src/services/codex')>(),
   createCodexWorkspace: mocks.createCodex, loadCodexCatalog: mocks.loadCodex,
 }))
-vi.mock('../src/services/antigravity', async importOriginal => ({
-  ...await importOriginal<typeof import('../src/services/antigravity')>(), loadAntigravityCatalog: mocks.loadAgy,
-}))
-vi.mock('../src/services/claude', async importOriginal => ({
-  ...await importOriginal<typeof import('../src/services/claude')>(), loadClaudeCatalog: mocks.loadClaude,
-}))
-vi.mock('../src/services/pi', async importOriginal => ({
-  ...await importOriginal<typeof import('../src/services/pi')>(), loadPiCatalog: mocks.loadPi,
-}))
-vi.mock('../src/services/hermes', async importOriginal => ({
-  ...await importOriginal<typeof import('../src/services/hermes')>(), loadHermesCatalog: mocks.loadHermes,
-}))
-vi.mock('../src/services/kimi', async importOriginal => ({
-  ...await importOriginal<typeof import('../src/services/kimi')>(), loadKimiCatalog: mocks.loadKimi,
-}))
-vi.mock('../src/services/opencode', async importOriginal => ({
-  ...await importOriginal<typeof import('../src/services/opencode')>(), loadOpencodeCatalog: mocks.loadOpencode,
-}))
+vi.mock('../src/services/acp-backends', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/services/acp-backends')>()
+  return {
+    ...actual,
+    loadAcpBackendCatalog: (backend: Parameters<typeof actual.loadAcpBackendCatalog>[0], ...rest: unknown[]) => {
+      const mock = ({
+        antigravity: mocks.loadAgy,
+        claude: mocks.loadClaude,
+        pi: mocks.loadPi,
+        hermes: mocks.loadHermes,
+        kimi: mocks.loadKimi,
+        opencode: mocks.loadOpencode,
+      } as Record<string, ((...args: unknown[]) => unknown) | undefined>)[backend]
+      return mock ? mock(...rest) : actual.loadAcpBackendCatalog(backend, ...(rest as [never]))
+    },
+  }
+})
 import { RemoteServerApi } from '../src/services/api'
 import { createAccountActions } from '../src/state/account-actions'
 import { createWorkspaceActions } from '../src/state/workspace-actions'

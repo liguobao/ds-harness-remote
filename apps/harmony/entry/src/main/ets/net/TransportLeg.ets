@@ -25,6 +25,9 @@ export interface SequencedOutboundTransport {
   /** 订阅关闭事件；返回取消订阅函数。 */
   onClose(cb: (error: Error | undefined) => void): () => void;
 
+  /** 通道是否仍处于可用状态；用于排空窗口内判断升级腿是否存活。 */
+  isConnected(): boolean;
+
   /** 关闭底层通道；重复调用必须安全。 */
   close(): Promise<void>;
 }

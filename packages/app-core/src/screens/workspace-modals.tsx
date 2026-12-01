@@ -292,7 +292,7 @@ export function CreateWorkspaceModal({
   const HostIcon = selectedDevice ? platformIcon(selectedDevice.platform) : FolderOpen
   const hostOnline = connectionPhase === 'connected'
   const hostConnecting = connectionPhase === 'connecting' || connectionPhase === 'reconnecting'
-  const hostStatusDot = hostOnline ? colors.success : hostConnecting ? colors.warning : colors.disabled
+  const hostStatusDot = hostOnline ? colors.onlineDot : hostConnecting ? colors.warning : colors.disabled
   const hostStatusLabel = hostOnline ? strings.status.online : hostConnecting ? strings.status.waiting : strings.status.offline
 
   return (
@@ -413,6 +413,7 @@ export function CreateWorkspaceModal({
           </Screen>
         </BlurHeaderFrame>
         <DirectoryBrowserModal
+          allowCreate={backend === 'harness'}
           visible={browseOpen}
           onClose={() => setBrowseOpen(false)}
           onChoose={picked => { setPath(picked); setBrowseOpen(false) }}
@@ -482,14 +483,18 @@ export function RenameWorkspaceModal({
 }
 
 export function DirectoryBrowserModal({
+  allowCreate,
   visible,
   onClose,
   onChoose,
 }: {
   visible: boolean
   onClose: () => void
+  allowCreate: boolean
   onChoose: (path: string) => void
 }) {
+  const createDirectory = useAppStore(state => state.hostCreateDirectory)
+  const [folderName, setFolderName] = useState('')
   const listDirectory = useAppStore(state => state.hostListDirectory)
   const [listing, setListing] = useState<DirectoryListing | undefined>(undefined)
   const [pathInput, setPathInput] = useState('')
@@ -506,6 +511,7 @@ export function DirectoryBrowserModal({
     const request = ++requestRef.current
     setLoading(true)
     setError(undefined)
+    setFolderName('')
     const result = await listDirectory(path)
     if (request !== requestRef.current) return
     if (result === undefined) {
@@ -524,6 +530,23 @@ export function DirectoryBrowserModal({
     void open()
     return () => { requestRef.current += 1 }
   }, [visible, open])
+
+  const createChild = async () => {
+    if (loading || !listing?.canCreateDirectory || !folderName.trim()) return
+    const request = ++requestRef.current
+    setLoading(true)
+    setError(undefined)
+    try {
+      const child = await createDirectory(listing.path, folderName)
+      if (request !== requestRef.current) return
+      if (child === undefined) throw new Error()
+      await open(child)
+    } catch {
+      if (request !== requestRef.current) return
+      setError(strings.workspaces.folderCreateFailed)
+      setLoading(false)
+    }
+  }
 
   const openTypedPath = () => {
     const path = pathInput.trim()
@@ -568,9 +591,25 @@ export function DirectoryBrowserModal({
             <Button label={strings.workspaces.goToFolder} variant="quiet" onPress={openTypedPath} disabled={loading || pathInput.trim().length === 0} />
           </View>
         </GroupCard>
+        {allowCreate && listing?.canCreateDirectory === true && pathInput === listing.path && (
+          <View style={styles.browserPath}>
+            <TextInput
+              accessibilityLabel={strings.workspaces.folderName}
+              placeholder={strings.workspaces.folderName}
+              placeholderTextColor={colors.muted}
+              style={styles.browserPathText}
+              value={folderName}
+              onChangeText={setFolderName}
+              autoCapitalize="none"
+              autoCorrect={false}
+              editable={!loading}
+            />
+            <Button label={strings.workspaces.createFolder} variant="quiet" onPress={() => void createChild()} disabled={loading || !folderName.trim()} />
+          </View>
+        )}
         <View style={styles.crumbRow}>
           {(listing?.crumbs ?? []).map((crumb, index, all) => (
-            <Pressable key={`${crumb.path}-${index}`} onPress={() => void open(crumb.path)}>
+            <Pressable disabled={loading} key={`${crumb.path}-${index}`} onPress={() => void open(crumb.path)}>
               <Text style={styles.crumbText}>
                 {crumb.name}{index < all.length - 1 ? ' / ' : ''}
               </Text>

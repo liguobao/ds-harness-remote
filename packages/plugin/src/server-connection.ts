@@ -129,6 +129,7 @@ export class HostServerConnection {
   private rtcFactory?: RtcPeerConnectionFactory
   private negotiatedCapabilities: string[] = ['transport.relay']
   private controlFrameLimits: ControlFrameByteLimits = {}
+  private gatewayBaseUrl?: string
   private heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS
   private webRtcNegotiateTimeoutMs = DEFAULT_WEBRTC_NEGOTIATE_TIMEOUT_MS
 
@@ -253,13 +254,6 @@ export class HostServerConnection {
             ? 'Another instance is using this Host identity. Stop it or use a separate DSH_HOME; automatic reconnect is paused.'
             : 'Host authorization failed. Authorize this Host again from a Remote client or in Remote settings.')
         }
-        if (code === 'DEVICE_REVOKED') {
-          try {
-            await this.api.clearAuthorization()
-          } catch (clearError) {
-            this.logger.error('failed to clear revoked Host authorization', { code: errorCode(clearError) })
-          }
-        }
         if (TERMINAL_AUTH_ERRORS.has(code) || code === 'UNSUPPORTED_VERSION'
           || code === 'SERVER_CREDENTIALS_LOCK_DIRECTORY' || code === 'SERVER_CREDENTIALS_LOCK_UNSUPPORTED') {
           await this.dropTunnels()
@@ -286,17 +280,27 @@ export class HostServerConnection {
   }
 
   private async connectOnce(): Promise<void> {
+    const gatewayBaseUrl = await this.api.discoverHostGateway(this.identity) ?? this.api.baseUrl
+    if (this.stopped) return
+    if (this.gatewayBaseUrl !== undefined && gatewayBaseUrl !== this.gatewayBaseUrl) await this.dropTunnels()
+    this.gatewayBaseUrl = gatewayBaseUrl
     const credentials = await this.api.authenticate(this.identity)
     if (this.stopped) return
     const offeredCapabilities = this.rtcFactoryProvider === undefined || this.config.forceRelay
       ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
       : [WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.lan', 'transport.p2p', 'transport.turn', 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
     const recoveryTickets = [...this.tunnels.values()].flatMap(tunnel => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64)
-    const socket = this.createWebSocket(websocketUrl(this.api.baseUrl))
+    let socket: WebSocketLike
+    try { socket = this.createWebSocket(websocketUrl(gatewayBaseUrl)) }
+    catch (error) {
+      await this.api.forgetHostGateway().catch(() => undefined)
+      throw error
+    }
     this.socket = socket
     this.controlFrameLimits = {}
     this.heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS
     this.webRtcNegotiateTimeoutMs = DEFAULT_WEBRTC_NEGOTIATE_TIMEOUT_MS
+    let reroute = false
     let acknowledged = false
     let retainOnClose = false
     let invalidControl = false
@@ -352,7 +356,9 @@ export class HostServerConnection {
         const cleanup = preserve
           ? Promise.all([...this.tunnels.values()].filter(tunnel => !tunnel.lease?.canDetach()).map(tunnel => this.dropTunnel(tunnel.connectionId)))
           : this.dropTunnels()
-        void cleanup.catch(() => undefined).finally(() => error === undefined ? resolve() : reject(error))
+        const invalidate = reroute || (!acknowledged && !this.stopped && error !== undefined)
+          ? this.api.forgetHostGateway() : Promise.resolve()
+        void Promise.allSettled([invalidate, cleanup]).finally(() => error === undefined ? resolve() : reject(error))
       }
       let forceDrainWake: (() => void) | undefined
       const handleClose = (event: { code: number; reason: string }, forced = false): void => {
@@ -365,6 +371,7 @@ export class HostServerConnection {
           return
         }
         closing = true
+        reroute = event.code === 1013 && event.reason === 'rediscover gateway'
         clearLiveness()
         const closeSemantics = classifyControlClose(event.code, event.reason)
         // Retain authenticated tunnels only for an expected Server outage or a
@@ -415,7 +422,7 @@ export class HostServerConnection {
           // tokens differently (close 4002, control `error` frame AUTH_INVALID /
           // TOKEN_EXPIRED, or close 4001 with reason AUTH_INVALID / TOKEN_EXPIRED).
           // All of them must enter the single-attempt refresh recovery path.
-          const isAuthRejection = event.code === 4002
+          const isAuthRejection = (event.code === 4002 && socketError !== 'MEMBERSHIP_REQUIRED')
             || socketError === 'AUTH_INVALID'
             || socketError === 'TOKEN_EXPIRED'
             || (event.code === 4001 && (event.reason === 'AUTH_INVALID' || event.reason === 'TOKEN_EXPIRED'))
@@ -603,6 +610,19 @@ export class HostServerConnection {
       socket.onclose = event => {
         handleClose(event)
       }
+    }).catch(async error => {
+      if (!this.stopped && errorCode(error) === 'DEVICE_REVOKED') {
+        const cleared = await this.api.clearAuthorization(credentials).catch(clearError => {
+          this.logger.error('failed to clear revoked Host authorization', { code: errorCode(clearError) })
+        })
+        if (cleared === false) {
+          this.terminalError = undefined
+          this.authRecoveryAttempted = false
+          this.logger.info('ignored revocation for superseded Host credentials')
+          throw new ControlConnectionError('CREDENTIALS_REFRESHED', 'A newer Host authorization is available.')
+        }
+      }
+      throw error
     })
   }
 
@@ -710,6 +730,9 @@ export class HostServerConnection {
       this.logger.warn('connection rejected by account authorization', {
         clientDeviceId: shortId(payload.clientDeviceId),
         code: errorCode(error),
+        ...(error instanceof ServerApiError && error.phase !== undefined ? { phase: error.phase } : {}),
+        ...(error instanceof ServerApiError && error.reason !== undefined ? { reason: error.reason } : {}),
+        ...(error instanceof ServerApiError && error.status !== undefined ? { status: error.status } : {}),
       })
       return
     }
@@ -866,7 +889,7 @@ export class HostServerConnection {
         return this.rtcFactory
       },
       fetchIceServers: async id => {
-        const servers = await this.api.turnCredentials(id).catch(() => [] as RtcIceServer[])
+        const servers = await this.api.turnCredentials(id, this.gatewayBaseUrl).catch(() => [] as RtcIceServer[])
         return tunnel.preferredTransports.includes('turn') ? servers : stunOnlyIceServers(servers)
       },
       onReceiveSequencedCiphertext: (counter, ciphertext, source) => {
@@ -877,7 +900,7 @@ export class HostServerConnection {
           void this.dropTunnel(tunnel.connectionId, 'SECURE_CHANNEL_FAILED')
         }
       },
-      adoptRtc: async (rtc, upgradedMode, attemptId) => {
+      adoptRtc: async (rtc, upgradedMode, attemptId, adoptOptions) => {
         const prevRtc = tunnel.rtc
         const drainingRtc = prevRtc !== undefined && prevRtc !== rtc ? prevRtc : undefined
         const drainingDataSocket = drainingRtc === undefined ? tunnel.dataSocket : undefined
@@ -898,6 +921,16 @@ export class HostServerConnection {
           tunnel.drainingRtcs ??= new Set()
           tunnel.drainingRtcs.add(drainingRtc)
         }
+        let unsubscribeDrainingClose: (() => void) | undefined
+        if (drainingRtc !== undefined) {
+          unsubscribeDrainingClose = drainingRtc.onClose(() => {
+            unsubscribeDrainingClose?.()
+            unsubscribeDrainingClose = undefined
+            tunnel.drainingRtcs?.delete(drainingRtc)
+            channel.releaseDrainingLeg(drainingRtc)
+            void drainingRtc.close().catch(() => undefined)
+          })
+        }
         const endCounter = drainingRtc !== undefined
           ? await channel.upgradeTransport(
               upgradedMode,
@@ -905,9 +938,12 @@ export class HostServerConnection {
               drainingRtc,
               attemptId,
               (stale: RtcDataChannelTransport) => {
+                unsubscribeDrainingClose?.()
+                unsubscribeDrainingClose = undefined
                 tunnel.drainingRtcs?.delete(stale)
                 void stale.close().catch(() => undefined)
               },
+              adoptOptions?.awaitPeerCloseBeforeDispose,
             )
           : await channel.upgradeTransport(
               upgradedMode,
@@ -919,12 +955,12 @@ export class HostServerConnection {
                 : (stale: WebSocketLike) => {
                     this.retireDataSocket(tunnel, stale)
                   },
+              adoptOptions?.awaitPeerCloseBeforeDispose,
             )
         return endCounter
       },
-      confirmPreviousLegDrain: (attemptId, clientPreviousLegEndCounter) => {
-        channel.confirmPreviousLegDrain(attemptId, clientPreviousLegEndCounter)
-      },
+      confirmPreviousLegDrain: (attemptId, clientPreviousLegEndCounter) =>
+        channel.confirmPreviousLegDrain(attemptId, clientPreviousLegEndCounter),
       publishEvent,
       logger: this.logger,
     }))
@@ -1022,7 +1058,7 @@ export class HostServerConnection {
     }
     let iceServers: RtcIceServer[] = []
     try {
-      iceServers = await this.api.turnCredentials(tunnel.connectionId)
+      iceServers = await this.api.turnCredentials(tunnel.connectionId, this.gatewayBaseUrl)
     } catch (error) {
       this.logger.warn('TURN credentials unavailable; trying direct candidates', {
         connectionId: shortId(tunnel.connectionId),
@@ -1307,6 +1343,7 @@ export class HostServerConnection {
 
   private retireDataSocket(tunnel: PendingTunnel, socket: WebSocketLike | undefined): void {
     if (socket === undefined) return
+    tunnel.channel?.releaseDrainingLeg(socket)
     if (tunnel.dataSocket === socket) {
       tunnel.dataSocket = undefined
       tunnel.dataReady = false
@@ -1579,6 +1616,7 @@ const TERMINAL_AUTH_ERRORS = new Set([
 interface DrainingLeg {
   readonly attemptId: string
   endCounter?: number
+  readonly requirePeerClose: boolean
   readonly timer: ReturnType<typeof setTimeout>
   readonly dispose: () => void
 }
@@ -1686,6 +1724,7 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
     previousLeg?: T,
     attemptId = '',
     disposePreviousLeg?: (leg: T) => void,
+    requirePeerCloseBeforeDispose = false,
   ): Promise<number> {
     // Do NOT close the previous leg during activate: the Client is still using
     // it as activeOutbound until the activate response arrives and
@@ -1708,6 +1747,7 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
       this.drainingLegs.set(previousLeg, {
         attemptId,
         endCounter: undefined,
+        requirePeerClose: requirePeerCloseBeforeDispose,
         timer,
         dispose: () => disposePreviousLeg(previousLeg),
       })
@@ -1715,18 +1755,27 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
     return endCounter
   }
 
-  confirmPreviousLegDrain(attemptId: string, clientPreviousLegEndCounter: number): void {
-    if (this.closed) return
+  releaseDrainingLeg(legKey: object): void {
+    const leg = this.drainingLegs.get(legKey)
+    if (leg !== undefined) {
+      clearTimeout(leg.timer)
+      this.drainingLegs.delete(legKey)
+    }
+  }
+
+  confirmPreviousLegDrain(attemptId: string, clientPreviousLegEndCounter: number): boolean {
+    if (this.closed) return false
     const received = Number(this.tunnel.noise.receivingCounter())
     for (const [legKey, leg] of this.drainingLegs) {
       if (leg.attemptId !== attemptId) continue
       leg.endCounter = clientPreviousLegEndCounter
-      if (received >= clientPreviousLegEndCounter) {
+      if (!leg.requirePeerClose && received >= clientPreviousLegEndCounter) {
         clearTimeout(leg.timer)
         this.drainingLegs.delete(legKey)
         leg.dispose()
       }
     }
+    return received >= clientPreviousLegEndCounter
   }
 
   async send(message: RemoteMessage): Promise<void> {
@@ -1769,7 +1818,7 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
     const currentReceiving = Number(this.tunnel.noise.receivingCounter())
     this.reorderBuffer.onExpectedAdvanced(currentReceiving)
     for (const [legKey, leg] of this.drainingLegs) {
-      if (leg.endCounter !== undefined && currentReceiving >= leg.endCounter) {
+      if (!leg.requirePeerClose && leg.endCounter !== undefined && currentReceiving >= leg.endCounter) {
         clearTimeout(leg.timer)
         this.drainingLegs.delete(legKey)
         leg.dispose()

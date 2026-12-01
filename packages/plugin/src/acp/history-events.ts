@@ -44,6 +44,33 @@ export interface AcpHistoryLimits {
   hardMaxEvents?: number
 }
 
+export const ACP_HISTORY_SOFT_MAX_BYTES = 8 * 1024 * 1024
+export const ACP_HISTORY_HARD_MAX_BYTES = 16 * 1024 * 1024
+export const ACP_HISTORY_MULTIMODAL_HARD_MAX_BYTES = 48 * 1024 * 1024
+export const ACP_HISTORY_SOFT_MAX_EVENTS = 10_000
+export const ACP_HISTORY_HARD_MAX_EVENTS = 20_000
+export const ACP_HISTORY_MAX_RAW_BYTES = 256 * 1024 * 1024
+export const ACP_HISTORY_MAX_RAW_UPDATES = 500_000
+/** Loading large ACP transcripts over `session/load` regularly exceeds 60s. */
+export const ACP_HISTORY_LOAD_TIMEOUT_MS = 120_000
+
+const MULTIMODAL_ACP_HISTORY_BACKENDS = new Set(['antigravity', 'hermes', 'kimi'])
+
+/**
+ * Return sliding-window retention limits and per-turn fail-closed ceilings for
+ * an ACP backend (`antigravity`/`hermes`/`kimi` allow 4×8 MiB base64 images).
+ */
+export function acpHistoryLimitsForBackend(backend: string): Required<AcpHistoryLimits> {
+  return {
+    maxBytes: ACP_HISTORY_SOFT_MAX_BYTES,
+    hardMaxBytes: MULTIMODAL_ACP_HISTORY_BACKENDS.has(backend)
+      ? ACP_HISTORY_MULTIMODAL_HARD_MAX_BYTES
+      : ACP_HISTORY_HARD_MAX_BYTES,
+    maxEvents: ACP_HISTORY_SOFT_MAX_EVENTS,
+    hardMaxEvents: ACP_HISTORY_HARD_MAX_EVENTS,
+  }
+}
+
 /** Result returned by {@link AcpHistoryAccumulator.finish}. */
 export interface AcpHistoryResult {
   events: unknown[]

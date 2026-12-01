@@ -224,7 +224,7 @@ export async function loadAcpDirectoryCatalog(spec: {
 
 /** Shared ACP catalog merge preserving active turns/blank sessions while enforcing deleted workspace suppression. */
 export function mergeAcpDirectoryCatalog(spec: {
-  backend: Exclude<AcpManagedBackend, 'cursor'>
+  backend: AcpManagedBackend
   catalog: { workspaces: WorkspaceView[]; sessions: RemoteSession[]; pinnedSessionIds?: string[] }
   workspaces: WorkspaceView[]
   sessions: RemoteSession[]

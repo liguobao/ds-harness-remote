@@ -3,9 +3,11 @@ import type { PluginRouteCallParams, PluginRouteCallResult } from '@dsh-remote/p
 import { z } from 'zod'
 import type { SafeLogger } from './logging.js'
 import { RpcError } from './safe-error.js'
+import { validateWorktreeResult } from './worktree-route-guard.js'
+import { worktreeBranchSchema, worktreeNameSchema } from './worktree-input.js'
 
 /** Local plugin web routes forwardable over the authenticated channel (POST only). */
-export const PLUGIN_ROUTE_ALLOWLIST = ['api/bot', 'api/session/uploadFileBinary'] as const
+export const PLUGIN_ROUTE_ALLOWLIST = ['api/bot', 'api/session/uploadFileBinary', 'plugin/git-worktree/worktree'] as const
 
 /** DS-Bot v0.4.1 team channel endpoints + legacy compat; computer-only and dsh-update-install stay local. */
 export const BOT_REMOTE_OPERATIONS = [
@@ -63,7 +65,7 @@ export type PluginRouteDispatcher = (
 ) => Promise<{ status: number; json: unknown }>
 
 const callSchema = z.object({
-  route: z.enum(PLUGIN_ROUTE_ALLOWLIST),
+  route: z.literal('api/bot'),
   body: z.object({
     endpoint: z.enum(BOT_REMOTE_OPERATIONS),
     payload: z.record(z.string(), z.unknown()).nullable().optional(),
@@ -85,6 +87,20 @@ const imageUploadCallSchema = z.object({
     z.object({ endpoint: z.literal('file'), payload: z.object(uploadFields).strict() }).strict(),
   ]),
 }).strict()
+
+const worktreeCallSchema = z.object({
+  route: z.literal('plugin/git-worktree/worktree'),
+  body: z.object({
+    workspaceId: z.string().min(1).max(256),
+    repoPath: z.string().min(1).max(4096),
+    branch: worktreeBranchSchema,
+    name: worktreeNameSchema.optional(),
+    cutout: z.boolean().optional(),
+  }).strict(),
+}).strict()
+
+export type WorktreeRouteBody = z.infer<typeof worktreeCallSchema>['body']
+export type WorktreeRouteGuard = (body: WorktreeRouteBody, signal: AbortSignal) => Promise<string>
 
 /** Local plugin route call timeout, mirroring the Harness API bridge budget. */
 const PLUGIN_ROUTE_TIMEOUT_MS = 30_000
@@ -180,8 +196,7 @@ export function sanitizeBotResponseJson(endpoint: string, json: unknown): unknow
 }
 
 /**
- * Forwards bounded POST calls to local plugin web routes (first case: ds-bot's
- * `api/bot`) through the shared fetch handler of the Host connection service.
+ * Forwards bounded POST calls to fixed local plugin routes.
  * The route allowlist and both size bounds keep the tunnel fail-closed.
  */
 export type PluginRouteObserver = (
@@ -211,14 +226,17 @@ export class PluginRouteBridge {
     private readonly logger?: SafeLogger,
     private readonly observer?: PluginRouteObserver,
     private readonly localDsBotCall?: LocalDsBotCall,
+    private readonly worktreeGuard?: WorktreeRouteGuard,
   ) {}
 
   async call(input: unknown, transferred = false): Promise<PluginRouteCallResult> {
     let params: PluginRouteCallParams
     try {
       params = (typeof input === 'object' && input !== null && 'route' in input
-        && input.route === 'api/session/uploadFileBinary'
-        ? imageUploadCallSchema.parse(input) : callSchema.parse(input)) as PluginRouteCallParams
+        ? input.route === 'api/session/uploadFileBinary' ? imageUploadCallSchema.parse(input)
+          : input.route === 'plugin/git-worktree/worktree' ? worktreeCallSchema.parse(input)
+            : callSchema.parse(input)
+        : callSchema.parse(input)) as PluginRouteCallParams
     } catch (error) {
       if (error instanceof z.ZodError) {
         throw new RpcError('INVALID_MESSAGE', 'The plugin route call is invalid for the remote channel.')
@@ -231,6 +249,11 @@ export class PluginRouteBridge {
     const dispatchBody = params.route === 'api/bot' ? sanitizeBotRequestBody(params.body) : params.body
     const startedAt = performance.now()
     const signal = AbortSignal.timeout(PLUGIN_ROUTE_TIMEOUT_MS)
+    let worktreeRoot: string | undefined
+    if (params.route === 'plugin/git-worktree/worktree') {
+      if (this.worktreeGuard === undefined) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Worktree creation is unavailable.')
+      worktreeRoot = await this.worktreeGuard(params.body as unknown as WorktreeRouteBody, signal)
+    }
     const canTryLocalDsBot = params.route === 'api/bot'
       && this.localDsBotCall !== undefined
       && Date.now() >= this.dsBotRpcRetryAt
@@ -267,7 +290,11 @@ export class PluginRouteBridge {
     }
     if (result === undefined && (fallbackToHttp || !canTryLocalDsBot)) {
       try {
-        result = await this.dispatch(params.route, dispatchBody, signal)
+        const body = params.route === 'plugin/git-worktree/worktree'
+          ? (({ workspaceId: _workspaceId, ...upstream }) => ({ ...upstream, repoPath: worktreeRoot }))(
+            dispatchBody as unknown as WorktreeRouteBody)
+          : dispatchBody
+        result = await this.dispatch(params.route, body, signal)
       } catch (error) {
         this.logger?.warn('plugin route call failed', {
           route: params.route,
@@ -279,9 +306,11 @@ export class PluginRouteBridge {
     if (result === undefined) {
       throw new RpcError('INTERNAL_ERROR', 'The plugin route call produced no result.')
     }
-    const sanitizedJson = params.route === 'api/bot' && result.status === 200
-      ? sanitizeBotResponseJson(params.body.endpoint, result.json)
-      : result.json
+    const sanitizedJson = worktreeRoot !== undefined && result.status === 200
+      ? await validateWorktreeResult(worktreeRoot, result.json, signal)
+      : params.route === 'api/bot' && result.status === 200
+        ? sanitizeBotResponseJson(params.body.endpoint, result.json)
+        : result.json
     const output: PluginRouteCallResult = { status: result.status, json: sanitizedJson }
     if (serializedBytes(output) > MAX_SECURE_MESSAGE_BYTES) {
       throw new RpcError('RESPONSE_TOO_LARGE', 'The plugin route response exceeds the bounded remote limit.')
@@ -291,9 +320,9 @@ export class PluginRouteBridge {
       status: output.status,
       durationMs: Math.round(performance.now() - startedAt),
     })
-    if (this.observer !== undefined) {
+    if (this.observer !== undefined && params.route === 'api/bot') {
       try {
-        this.observer(params.route, dispatchBody, output)
+        this.observer(params.route, sanitizeBotRequestBody(params.body), output)
       } catch {
         // Live observation must never fail a plugin route call.
       }

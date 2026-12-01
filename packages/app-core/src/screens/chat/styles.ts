@@ -123,14 +123,16 @@ export function createStyles(
     assistantBlock: { alignSelf: 'stretch', gap: m.assistantGap, marginTop: Math.max(2, m.assistantGap - 2), marginBottom: m.turnBottomGap },
     assistantText: { paddingHorizontal: 0 },
     userBlock: { alignSelf: 'flex-end', alignItems: 'flex-end', gap: 6, maxWidth: '86%', marginTop: m.turnTopGap, marginBottom: m.turnBottomGap },
-    userContent: { paddingHorizontal: 14, paddingVertical: 10 },
+    userContent: { paddingHorizontal: m.bubblePaddingH, paddingVertical: m.bubblePaddingV },
     userMediaOnly: { paddingHorizontal: 0, paddingVertical: 0 },
-    userSoftBubble: { backgroundColor: colors.userBubble ?? colors.surfaceStrong, borderRadius: 18, borderTopRightRadius: 6, maxWidth: '100%' },
-    userTintedBubble: { backgroundColor: colors.primarySoft, borderRadius: 18, borderTopRightRadius: 6, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, maxWidth: '100%' },
-    userSolidBubble: { backgroundColor: colors.primary, borderRadius: 18, borderTopRightRadius: 6, maxWidth: '100%' },
-    userMinimalBubble: { backgroundColor: 'transparent', borderRadius: 18, borderTopRightRadius: 6, borderWidth: 1, borderColor: colors.border, maxWidth: '100%' },
-    userBubble: { backgroundColor: colors.inverse, borderRadius: 18, borderTopRightRadius: 6, maxWidth: '100%' },
+    userSoftBubble: { backgroundColor: colors.userBubble ?? colors.surfaceStrong, borderRadius: m.bubbleRadius, borderTopRightRadius: 6, maxWidth: '100%' },
+    userTintedBubble: { backgroundColor: colors.primarySoft, borderRadius: m.bubbleRadius, borderTopRightRadius: 6, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, maxWidth: '100%' },
+    userSolidBubble: { backgroundColor: colors.primary, borderRadius: m.bubbleRadius, borderTopRightRadius: 6, maxWidth: '100%' },
+    userMinimalBubble: { backgroundColor: 'transparent', borderRadius: m.bubbleRadius, borderTopRightRadius: 6, borderWidth: 1, borderColor: colors.border, maxWidth: '100%' },
+    userBubble: { backgroundColor: colors.inverse, borderRadius: m.bubbleRadius, borderTopRightRadius: 6, maxWidth: '100%' },
     userMarkdownWrap: { marginBottom: -m.paragraphGap },
+    handoffMessageBlock: { width: '100%' },
+    handoffMessageContent: { alignSelf: 'stretch' },
     handoffCard: {
       borderRadius: radius.md,
       borderWidth: StyleSheet.hairlineWidth,
@@ -187,6 +189,7 @@ export function createStyles(
       fontFamily: monoFontFamily,
       fontSize: Math.max(11, m.codeFontSize - 0.5),
       lineHeight: Math.max(15, m.codeLineHeight - 1),
+      letterSpacing: m.codeLetterSpacing,
     },
     userMessageInlineWrap: {
       flexDirection: 'row',
@@ -195,6 +198,7 @@ export function createStyles(
       gap: 4,
     },
     userTextPagination: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+    userTextPaginationLabel: { ...t.small, fontVariant: ['tabular-nums'] },
     userMessageInlineText: {
       ...t.body,
       fontSize: m.bodyFontSize,
@@ -270,7 +274,7 @@ export function createStyles(
     toolDetailLabel: { ...t.caption, color: colors.muted },
     toolDetailRetry: { alignSelf: 'flex-start', paddingVertical: 2 },
     toolDetailRetryAction: { color: colors.primary, fontWeight: '500' },
-    toolDetailCode: { fontFamily: monoFontFamily, fontSize: m.codeFontSize, lineHeight: m.codeLineHeight, color: colors.ink, backgroundColor: colors.codeSurface ?? colors.surfaceStrong, borderRadius: radius.sm, padding: 9 },
+    toolDetailCode: { fontFamily: monoFontFamily, fontSize: m.codeFontSize, lineHeight: m.codeLineHeight, letterSpacing: m.codeLetterSpacing, color: colors.ink, backgroundColor: colors.codeSurface ?? colors.surfaceStrong, borderRadius: radius.sm, padding: 9 },
     toolDetailTruncated: { ...t.caption, color: colors.warning },
     permissionCard: {
       ...continuousRadius(radius.xl),
@@ -693,7 +697,9 @@ export function createStyles(
       paddingVertical: 2,
     },
     composerInlineQuoteText: {
-      fontSize: 16,
+      fontSize: m.calloutBodyFontSize,
+      lineHeight: m.calloutBodyLineHeight,
+      letterSpacing: m.letterSpacing,
       fontWeight: '500',
     },
     messageQuotePreview: {

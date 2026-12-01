@@ -7,9 +7,6 @@ import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { useReduceMotion } from '../ui/use-reduce-motion'
 
-// DeepSeek brand blue, matching the splash mark.
-const BRAND = '#4D6BFE'
-
 const TILE = 104
 const LAPTOP_WIDTH = 72
 const LAPTOP_HEIGHT = 50
@@ -69,7 +66,7 @@ export function ConnectionHero({ secured, ready, failed }: {
   }, [done, ready])
 
   const line = failed ? colors.danger : colors.ink
-  const whale = failed ? colors.subtle : BRAND
+  const whale = failed ? colors.subtle : colors.primary
 
   return (
     <View style={styles.stage} accessible={false} importantForAccessibility="no-hide-descendants">
@@ -101,14 +98,14 @@ export function ConnectionHero({ secured, ready, failed }: {
       </View>
 
       <Animated.View style={[styles.badge, styles.badgeLock, { opacity: lock, transform: [{ scale: lock }] }]}>
-        <Lock size={10} strokeWidth={2.6} color={colors.white} />
+        <Lock size={10} strokeWidth={2.6} color={colors.onPrimary ?? colors.white} />
       </Animated.View>
       <Animated.View style={[styles.badge, styles.badgeReady, { opacity: done, transform: [{ scale: done }] }]}>
-        <Check size={11} strokeWidth={3} color={colors.white} />
+        <Check size={11} strokeWidth={3} color={colors.onPrimary ?? colors.white} />
       </Animated.View>
       {failed && (
         <View style={[styles.badge, styles.badgeFailed]}>
-          <X size={11} strokeWidth={3} color={colors.white} />
+          <X size={11} strokeWidth={3} color={colors.onDanger ?? colors.white} />
         </View>
       )}
     </View>

@@ -6,6 +6,7 @@ import { spawnCommand } from '../windows-spawn.js'
 import { Buffer } from 'node:buffer'
 import { existsSync } from 'node:fs'
 import type { SafeLogger } from '../../logging.js'
+import { attachSessionUpstreamFailure } from '../../session-upstream-failure.js'
 import type {
   CursorAcpInbound,
   CursorAcpInboundHandler,
@@ -721,7 +722,12 @@ export class AntigravityAcpClient implements CursorAcpLike {
             // ignore flush errors
           }
           if (result.status === 'ERROR') {
-            current.reject(new AntigravityAcpError('ANTIGRAVITY_TURN_FAILED', String(result.error ?? 'Execution error')))
+            const error = new AntigravityAcpError('ANTIGRAVITY_TURN_FAILED', 'Antigravity turn failed.')
+            const upstreamError = extractAntigravityResultError(result)
+            if (upstreamError !== undefined) {
+              attachSessionUpstreamFailure(error, upstreamError)
+            }
+            current.reject(error)
           } else {
             current.resolve({ stopReason: 'end_turn', response: result.response })
           }
@@ -751,6 +757,33 @@ export class AntigravityAcpClient implements CursorAcpLike {
       }
     }
   }
+}
+
+const AGY_RESULT_ERROR_FIELDS = [
+  'code',
+  'status',
+  'statusCode',
+  'httpStatusCode',
+  'type',
+  'reason',
+  'message',
+  'details',
+  'retryable',
+  'retryAfter',
+  'retryAfterMs',
+] as const
+
+function extractAntigravityResultError(result: Record<string, unknown>): unknown {
+  if (result.error !== undefined && result.error !== null) {
+    return result.error
+  }
+  const extracted: Record<string, unknown> = {}
+  for (const key of AGY_RESULT_ERROR_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(result, key) && result[key] !== undefined) {
+      extracted[key] = result[key]
+    }
+  }
+  return Object.keys(extracted).length > 0 ? extracted : undefined
 }
 
 function withoutSelectionArgs(args: string[]): string[] {

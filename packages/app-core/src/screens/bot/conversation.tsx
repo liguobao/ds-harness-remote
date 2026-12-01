@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as DocumentPicker from 'expo-document-picker'
 import { File as LocalFile } from 'expo-file-system'
 import * as ImagePicker from 'expo-image-picker'
-import { AccessibilityInfo, ActivityIndicator, FlatList, Keyboard, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { AccessibilityInfo, ActivityIndicator, FlatList, Keyboard, Pressable, ScrollView, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 import { Image as ImageIcon, MessageCircle, Paperclip, Users, X } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import { BUILT_IN_PROMPTS, type CustomPrompt } from '../../services/storage'
@@ -894,9 +894,14 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
       && room.ownParts?.[0] !== session.sessionId),
   )
   const showLoadOlder = hasMore || (hasEarlierParts && cursor !== null && client !== undefined)
-  const updateAtEnd = (nativeEvent: { contentOffset: { y: number }; contentSize: { height: number }; layoutMeasurement: { height: number } }) => {
+  const updateAtEnd = (nativeEvent: NativeScrollEvent) => {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent
     atEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 90
+  }
+  const finishScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    updateAtEnd(event.nativeEvent)
+    scrolling.current = false
+    followEnd()
   }
   const render = (item: ChatItem, artifacts?: UiArtifact[], showActions?: boolean) => {
     if (item.kind === 'tool' && item.toolKey === 'ask_user') {
@@ -1046,14 +1051,9 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
       contentContainerStyle={styles.conversation} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       onLayout={followEnd}
       onScrollBeginDrag={() => { scrolling.current = true; cancelFollowEnd() }}
-      onScrollEndDrag={event => {
-        updateAtEnd(event.nativeEvent)
-        if (Math.abs(event.nativeEvent.velocity?.y ?? 0) <= 0.05) {
-          scrolling.current = false
-        }
-      }}
+      onScrollEndDrag={finishScroll}
       onMomentumScrollBegin={() => { scrolling.current = true; cancelFollowEnd() }}
-      onMomentumScrollEnd={event => { scrolling.current = false; updateAtEnd(event.nativeEvent) }}
+      onMomentumScrollEnd={finishScroll}
       onScroll={event => { if (!scrolling.current) return; updateAtEnd(event.nativeEvent) }}
       scrollEventThrottle={32} onContentSizeChange={followEnd}
       ListEmptyComponent={null}

@@ -50,17 +50,16 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "prepare:workspace": "pnpm --filter '@dsh-remote/ios^...' -r build && pnpm run build:renderers && pnpm run verify:workspace",
+    "prepare:workspace": "pnpm --filter \"@dsh-remote/ios^...\" -r build && pnpm run build:renderers && pnpm run verify:workspace",
     "build:renderers": "pnpm --filter @dsh-remote/app-core run build:renderers",
-    "verify:workspace": "node ../../packages/app-core/scripts/verify-workspace-data-planes.mjs \"$PWD\"",
+    "verify:workspace": "node ../../packages/app-core/scripts/verify-workspace-data-planes.mjs .",
     "prestart": "pnpm run prepare:workspace",
     "start": "expo start",
     "preios": "pnpm run prepare:workspace",
     "ios": "expo run:ios",
     "check": "pnpm run build:renderers && pnpm run verify:workspace && tsc --noEmit",
-    "prebuild": "pnpm run prepare:workspace",
     "generate:ios": "expo prebuild --platform ios --no-clean",
-    "build": "expo export --platform ios"
+    "build": "pnpm run prepare:workspace && expo export --platform ios"
   },
   "private": true,
   "expo": {

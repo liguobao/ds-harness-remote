@@ -715,6 +715,6 @@ function createStyles(colors: ThemeColors) {
       marginTop: spacing.xs,
     },
     saveBtnDisabled: { backgroundColor: colors.disabled },
-    saveBtnText: { ...type.bodyStrong, color: colors.white },
+    saveBtnText: { ...type.bodyStrong, color: colors.onPrimary ?? colors.white },
   })
 }

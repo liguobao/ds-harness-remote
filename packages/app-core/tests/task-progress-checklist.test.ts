@@ -169,6 +169,10 @@ describe('Task Progress Checklist (任务进度清单)', () => {
       const path = children[1]
       expect(circle.props.fill).toBe(MOCK_THEME_COLORS.success)
       expect(path.props.stroke).toBe('#FFFFFF')
+
+      const darkElement = renderGlyph({ status: 'completed', colors: { ...MOCK_THEME_COLORS, onSuccess: '#1A2818', white: '#FFFFFF' } as any })
+      const darkPath = darkElement.props.children.props.children[1]
+      expect(darkPath.props.stroke).toBe('#1A2818')
     })
   })
 

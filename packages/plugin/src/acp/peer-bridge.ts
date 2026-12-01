@@ -1,6 +1,5 @@
 import { compactHistory } from '../compact-history.js'
 import { acpToolStreamSchema } from './method-policy.js'
-import { Buffer } from 'node:buffer'
 import type {
   AgentAcpFrameData,
   AgentAcpStreamClosedData,
@@ -23,26 +22,12 @@ import type { PeerConnectionContext } from '../connection-controller.js'
 import type { SafeLogger } from '../logging.js'
 import { RpcError } from '../safe-error.js'
 import type { AcpRemoteGateway } from './gateway.js'
+import { createTransferSchemas, PeerTransferStore } from '../virtual-peer-transfer.js'
 
 export type PublishAcpFrame = (
   event: 'agent.acp.frame' | 'agent.acp.stream.closed' | 'agent.acp.catalog.changed',
   data: AgentAcpFrameData | AgentAcpStreamClosedData | AcpSessionArchivedData,
 ) => Promise<void>
-
-interface IncomingTransfer {
-  totalBytes: number
-  totalChunks: number
-  chunks: Uint8Array[]
-  receivedBytes: number
-  touchedAt: number
-}
-
-interface OutgoingTransfer {
-  bytes: Uint8Array
-  totalChunks: number
-  nextIndex: number
-  touchedAt: number
-}
 
 const streamOpenSchema = z.object({
   streamId: z.string().min(1).max(128),
@@ -50,31 +35,28 @@ const streamOpenSchema = z.object({
   tool: acpToolStreamSchema.optional(),
 }).strict()
 const streamCloseSchema = z.object({ streamId: z.string().min(1).max(128) }).strict()
-const transferOpenSchema = z.object({
-  transferId: z.string().uuid(),
-  totalBytes: z.number().int().positive().max(MAX_AGENT_ACP_TRANSFER_BYTES),
-  totalChunks: z.number().int().positive(),
-}).strict()
-const transferChunkSchema = z.object({
-  transferId: z.string().uuid(),
-  index: z.number().int().nonnegative(),
-  data: z.string().min(1).max(Math.ceil(AGENT_ACP_TRANSFER_CHUNK_BYTES / 3) * 4),
-}).strict()
-const transferIdSchema = z.object({ transferId: z.string().uuid() }).strict()
-const transferReadSchema = z.object({ transferId: z.string().uuid(), index: z.number().int().nonnegative() }).strict()
+const {
+  open: transferOpenSchema,
+  chunk: transferChunkSchema,
+  id: transferIdSchema,
+  read: transferReadSchema,
+} = createTransferSchemas(MAX_AGENT_ACP_TRANSFER_BYTES, Math.ceil(AGENT_ACP_TRANSFER_CHUNK_BYTES / 3) * 4)
 
 const MAX_ACTIVE_STREAMS = 16
 const MAX_ACTIVE_TRANSFERS = 2
-const TRANSFER_IDLE_MS = 2 * 60_000
-const INLINE_TRANSFER_RESPONSE_BYTES = 2 * 1024 * 1024
 
 /** Per-authenticated-connection state for the Cursor Remote domain. */
 export class AcpPeerBridge {
   compactHistoryEnabled = false
   private readonly toolControllers = new Map<string, AbortController>()
   private readonly streams = new Map<string, string>()
-  private readonly incomingTransfers = new Map<string, IncomingTransfer>()
-  private readonly outgoingTransfers = new Map<string, OutgoingTransfer>()
+  private readonly transfers = new PeerTransferStore({
+    label: 'ACP',
+    responseLabel: 'Cursor',
+    chunkBytes: AGENT_ACP_TRANSFER_CHUNK_BYTES,
+    maxBytes: MAX_AGENT_ACP_TRANSFER_BYTES,
+    maxActiveTransfers: MAX_ACTIVE_TRANSFERS,
+  })
   private readonly historyCommits = new Map<string, AbortController>()
   private closed = false
 
@@ -193,68 +175,19 @@ export class AcpPeerBridge {
 
   openTransfer(input: unknown): { opened: true; transferId: string } {
     this.requireOpen()
-    this.pruneTransfers()
     const params = transferOpenSchema.parse(input) as AgentAcpTransferOpenParams
-    if (params.totalChunks !== Math.ceil(params.totalBytes / AGENT_ACP_TRANSFER_CHUNK_BYTES)) {
-      throw new RpcError('INVALID_MESSAGE', 'The ACP transfer chunk count is invalid.')
-    }
-    if (this.incomingTransfers.has(params.transferId) || this.outgoingTransfers.has(params.transferId) || this.historyCommits.has(params.transferId)) {
-      throw new RpcError('REQUEST_CONFLICT', 'The ACP transfer id is already active.')
-    }
-    if (this.incomingTransfers.size >= MAX_ACTIVE_TRANSFERS) {
-      throw new RpcError('RATE_LIMITED', 'Too many ACP transfers are active.', undefined, true)
-    }
-    this.incomingTransfers.set(params.transferId, {
-      totalBytes: params.totalBytes,
-      totalChunks: params.totalChunks,
-      chunks: [],
-      receivedBytes: 0,
-      touchedAt: Date.now(),
-    })
-    return { opened: true, transferId: params.transferId }
+    return this.transfers.open(params, transferId => this.historyCommits.has(transferId))
   }
 
   appendTransfer(input: unknown): { accepted: true; transferId: string; index: number } {
     this.requireOpen()
-    this.pruneTransfers()
-    const params = transferChunkSchema.parse(input) as AgentAcpTransferChunkParams
-    const transfer = this.incomingTransfers.get(params.transferId)
-    if (transfer === undefined) throw new RpcError('TRANSFER_NOT_FOUND', 'The ACP transfer is not active.')
-    if (params.index !== transfer.chunks.length || params.index >= transfer.totalChunks) {
-      this.incomingTransfers.delete(params.transferId)
-      throw new RpcError('INVALID_MESSAGE', 'ACP transfer chunks must arrive exactly once and in order.')
-    }
-    const chunk = decodeCanonicalBase64(params.data)
-    const expectedBytes = Math.min(
-      AGENT_ACP_TRANSFER_CHUNK_BYTES,
-      transfer.totalBytes - params.index * AGENT_ACP_TRANSFER_CHUNK_BYTES,
-    )
-    if (chunk.byteLength !== expectedBytes) {
-      this.incomingTransfers.delete(params.transferId)
-      throw new RpcError('INVALID_MESSAGE', 'The ACP transfer chunk size is invalid.')
-    }
-    transfer.chunks.push(chunk)
-    transfer.receivedBytes += chunk.byteLength
-    transfer.touchedAt = Date.now()
-    return { accepted: true, transferId: params.transferId, index: params.index }
+    return this.transfers.append(transferChunkSchema.parse(input) as AgentAcpTransferChunkParams)
   }
 
   async commitTransfer(input: unknown): Promise<AgentAcpTransferCommitResult> {
     this.requireOpen()
-    this.pruneTransfers()
     const params = transferIdSchema.parse(input)
-    const transfer = this.incomingTransfers.get(params.transferId)
-    if (transfer === undefined) throw new RpcError('TRANSFER_NOT_FOUND', 'The ACP transfer is not active.')
-    this.incomingTransfers.delete(params.transferId)
-    if (transfer.chunks.length !== transfer.totalChunks || transfer.receivedBytes !== transfer.totalBytes) {
-      throw new RpcError('INVALID_MESSAGE', 'The ACP transfer is incomplete.')
-    }
-    let request: unknown
-    try {
-      request = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(concatChunks(transfer.chunks, transfer.totalBytes)))
-    } catch {
-      throw new RpcError('INVALID_MESSAGE', 'The ACP transfer does not contain a valid request.')
-    }
+    const request = this.transfers.takeIncomingRequest(params.transferId, value => value)
     const method = safeMethod(request)
     let controller: AbortController | undefined
     if (method === 'dsh/sessionHistory') {
@@ -283,53 +216,19 @@ export class AcpPeerBridge {
       if (controller !== undefined) this.historyCommits.delete(params.transferId)
     }
     this.requireOpen()
-    const responseBytes = new TextEncoder().encode(JSON.stringify(response))
-    if (responseBytes.byteLength <= INLINE_TRANSFER_RESPONSE_BYTES) return { kind: 'inline', response }
-    if (responseBytes.byteLength > MAX_AGENT_ACP_TRANSFER_BYTES) {
-      throw new RpcError('RESPONSE_TOO_LARGE', 'The Cursor response exceeds the bounded transfer limit.')
-    }
-    if (this.outgoingTransfers.size >= MAX_ACTIVE_TRANSFERS) {
-      throw new RpcError('RATE_LIMITED', 'Too many Cursor response transfers are active.', undefined, true)
-    }
-    const totalChunks = Math.ceil(responseBytes.byteLength / AGENT_ACP_TRANSFER_CHUNK_BYTES)
-    this.outgoingTransfers.set(params.transferId, {
-      bytes: responseBytes,
-      totalChunks,
-      nextIndex: 0,
-      touchedAt: Date.now(),
-    })
-    return { kind: 'chunked', transferId: params.transferId, totalBytes: responseBytes.byteLength, totalChunks }
+    return this.transfers.encodeResponse(params.transferId, response)
   }
 
   readTransfer(input: unknown): AgentAcpTransferReadResult {
     this.requireOpen()
-    this.pruneTransfers()
-    const params = transferReadSchema.parse(input) as AgentAcpTransferReadParams
-    const transfer = this.outgoingTransfers.get(params.transferId)
-    if (transfer === undefined) throw new RpcError('TRANSFER_NOT_FOUND', 'The Cursor response transfer is not active.')
-    if (params.index !== transfer.nextIndex || params.index >= transfer.totalChunks) {
-      this.outgoingTransfers.delete(params.transferId)
-      throw new RpcError('INVALID_MESSAGE', 'Cursor response chunks must be read exactly once and in order.')
-    }
-    const start = params.index * AGENT_ACP_TRANSFER_CHUNK_BYTES
-    const end = Math.min(start + AGENT_ACP_TRANSFER_CHUNK_BYTES, transfer.bytes.byteLength)
-    transfer.nextIndex += 1
-    transfer.touchedAt = Date.now()
-    if (transfer.nextIndex >= transfer.totalChunks) {
-      this.outgoingTransfers.delete(params.transferId)
-    }
-    return {
-      transferId: params.transferId,
-      index: params.index,
-      data: Buffer.from(transfer.bytes.subarray(start, end)).toString('base64'),
-    }
+    return this.transfers.read(transferReadSchema.parse(input) as AgentAcpTransferReadParams)
   }
 
   closeTransfer(input: unknown): { closed: boolean; transferId: string } {
     const params = transferIdSchema.parse(input)
     const controller = this.historyCommits.get(params.transferId)
     controller?.abort(new RpcError('ACP_HISTORY_CANCELLED', 'The ACP history read was cancelled.'))
-    const closed = this.incomingTransfers.delete(params.transferId) || this.outgoingTransfers.delete(params.transferId) || controller !== undefined
+    const closed = this.transfers.close(params.transferId) || controller !== undefined
     return { closed, transferId: params.transferId }
   }
 
@@ -374,8 +273,7 @@ export class AcpPeerBridge {
     // to some sessions leaves them alone; only a whole-connection failure
     // invalidates every in-flight transfer.
     if (sessions === undefined) {
-      this.incomingTransfers.clear()
-      this.outgoingTransfers.clear()
+      this.transfers.clear()
     }
     await Promise.all(streamIds.map(streamId => this.publish('agent.acp.stream.closed', {
       streamId,
@@ -393,8 +291,7 @@ export class AcpPeerBridge {
     for (const controller of this.historyCommits.values()) {
       controller.abort(new RpcError('ACP_CONNECTION_CLOSED', 'The ACP connection is closed.'))
     }
-    this.incomingTransfers.clear()
-    this.outgoingTransfers.clear()
+    this.transfers.clear()
     this.domain.dropPeer(this.context.connectionId)
     await Promise.all(streamIds.map(streamId => this.publish('agent.acp.stream.closed', {
       streamId,
@@ -402,30 +299,9 @@ export class AcpPeerBridge {
     }).catch(() => undefined)))
   }
 
-  private pruneTransfers(): void {
-    const staleBefore = Date.now() - TRANSFER_IDLE_MS
-    for (const [id, transfer] of this.incomingTransfers) {
-      if (transfer.touchedAt < staleBefore) this.incomingTransfers.delete(id)
-    }
-    for (const [id, transfer] of this.outgoingTransfers) {
-      if (transfer.touchedAt < staleBefore) this.outgoingTransfers.delete(id)
-    }
-  }
-
   private requireOpen(): void {
     if (this.closed) throw new RpcError('ACP_CONNECTION_CLOSED', 'The ACP connection is closed.')
   }
-}
-
-function decodeCanonicalBase64(value: string): Uint8Array {
-  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
-    throw new RpcError('INVALID_MESSAGE', 'The ACP transfer chunk is not canonical base64.')
-  }
-  const decoded = Buffer.from(value, 'base64')
-  if (decoded.toString('base64') !== value) {
-    throw new RpcError('INVALID_MESSAGE', 'The ACP transfer chunk is not canonical base64.')
-  }
-  return decoded
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -439,14 +315,4 @@ function safeErrorCode(error: unknown): string {
 
 function safeMethod(input: unknown): string {
   return isRecord(input) && typeof input.method === 'string' ? input.method : 'invalid'
-}
-
-function concatChunks(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array {
-  const output = new Uint8Array(totalBytes)
-  let offset = 0
-  for (const chunk of chunks) {
-    output.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return output
 }

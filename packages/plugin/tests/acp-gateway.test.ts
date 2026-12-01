@@ -1,13 +1,17 @@
+import { RemoteSessionTools, type RemoteToolConnection } from '../src/remote-session-tools.js'
+import { acpCwdWorkspaceId } from '../src/acp/virtual-catalog.js'
+import type { ConnectedRemote } from '../src/client-runtime-contract.js'
 import { AGENT_ACP_TRANSFER_CHUNK_BYTES, createEvent, encodeMessage, MAX_SECURE_MESSAGE_BYTES, SecureMessageCodec } from '@dsh-remote/protocol'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { AcpRemoteGateway } from '../src/acp/gateway.js'
+import { sliceAcpHistoryEvents } from '../src/acp/history-pagination.js'
 import { AcpWorkspaceStore } from '../src/acp/workspace-store.js'
 import { AntigravityAcpError } from '../src/acp/adapters/antigravity-process.js'
 import { CursorAcpError, type CursorAcpInbound, type CursorAcpLike } from '../src/acp/adapters/cursor-process.js'
@@ -39,6 +43,95 @@ function readyAcp(): CursorAcpLike {
 }
 
 describe('AcpRemoteGateway', () => {
+  it('routes ACP session tools across temporary peers with workspace checks and one dispatch per operation', async () => {
+    const cwd = await realpath(process.cwd())
+    const backend = 'claude'
+    let finish!: () => void
+    const turn = new Promise<void>(resolve => { finish = resolve })
+    const history = [{ seq: 1, type: 'user/message', data: {} }, { seq: 2, type: 'assistant/message', data: {} }]
+    const adapter = { ...readyAcp(), history: async () => history }
+    let inbound!: (message: CursorAcpInbound) => void
+    adapter.onInbound = listener => { inbound = listener; return () => undefined }
+    adapter.call = vi.fn(async method => {
+      if (method === 'session/list') return { sessions: [{ sessionId: 'saved', cwd }] }
+      if (method === 'session/new' || method === 'session/load') return { sessionId: 'new' }
+      if (method === 'session/prompt') { await turn; return { stopReason: 'cancelled' } }
+      if (method === 'session/cancel') finish()
+      return {}
+    })
+    const gateway = new AcpRemoteGateway({ enabled: true, backends: [{ id: backend, enabled: true, command: 'fixture', args: [] }] },
+      silentLogger(), () => adapter)
+    await gateway.start()
+    let connections = 0
+    let supported = true
+    let loseSendReply = false
+    const connect: RemoteToolConnection = async (_host, signal, query) => {
+      const connectionId = String(++connections)
+      const peer = gateway.createPeer({ connectionId, peerDeviceId: 'device' } as never, async () => undefined)!
+      const rpc = async (method: string, params: unknown) => {
+        switch (method) {
+          case 'agent.acp.call': {
+            const result = await peer.call(params)
+            if (loseSendReply && (params as { method: string }).method === 'session/prompt') throw new Error('Lost response')
+            return result
+          }
+          case 'agent.acp.transfer.open': return peer.openTransfer(params)
+          case 'agent.acp.transfer.chunk': return peer.appendTransfer(params)
+          case 'agent.acp.transfer.commit': return peer.commitTransfer(params)
+          case 'agent.acp.transfer.close': return peer.closeTransfer(params)
+          default: throw new Error('Unexpected method')
+        }
+      }
+      try { return await query({ client: { rpc }, features: { claude: true, acpSessionTools: supported } } as unknown as ConnectedRemote, signal) }
+      finally { await peer.closeAll() }
+    }
+    const tools = new RemoteSessionTools(connect)
+    const signal = new AbortController().signal
+    const workspace = { hostId: 'host', backend, workspaceId: acpCwdWorkspaceId(cwd, backend) }
+    const session = { ...workspace, sessionId: 'claude:new' }
+    try {
+      expect(await tools.run('remote_list_sessions', workspace, signal)).toMatchObject({ sessions: [{ sessionId: 'claude:saved' }] })
+      const create = { ...workspace, operationId: 'create_session_0001' }
+      supported = false
+      await expect(tools.run('remote_create_session', create, signal)).rejects.toThrow()
+      supported = true
+      expect(await tools.run('remote_create_session', create, signal)).toMatchObject({ ...session, status: 'accepted' })
+      // The adapter has not listed the empty session. The Host knows its creation cwd.
+      const send = { ...session, operationId: 'send_message_0001', message: 'test' }
+      for (const method of ['dsh/sessionStatus', 'session/prompt', 'session/cancel', 'dsh/sessionHistory']) {
+        const params = { backend, sessionId: 'new', workspacePath: cwd + '/other',
+          ...(method === 'session/prompt' ? { prompt: [{ type: 'text', text: 'test' }] } : {}) }
+        await expect(gateway.call('other', { method, params })).rejects.toMatchObject({ code: 'ACP_WORKSPACE_UNAVAILABLE' })
+      }
+      const results = await Promise.all([tools.run('remote_send_message', send, signal), tools.run('remote_send_message', send, signal)])
+      expect(results[0]).toMatchObject({ status: 'accepted' })
+      expect(results[1]).toEqual(results[0])
+      expect(vi.mocked(adapter.call).mock.calls.filter(([method]) => method === 'session/prompt')).toHaveLength(1)
+      const beforeWait = connections
+      const wait = { targets: [session, { ...workspace, sessionId: 'claude:saved' }], timeoutMs: 0 }
+      expect(await tools.run('remote_wait_sessions', wait, signal)).toMatchObject({ sessions: [{ status: 'running' }, { status: 'idle' }] })
+      expect(connections).toBe(beforeWait + 1)
+      inbound({ kind: 'request', id: 17, method: 'session/request_permission', params: {
+        sessionId: 'new', options: [{ kind: 'allow_once', optionId: 'allow' }, { kind: 'reject_once', optionId: 'deny' }],
+      } })
+      await vi.waitFor(async () => {
+        expect(await tools.run('remote_wait_sessions', { targets: [session], timeoutMs: 0 }, signal))
+          .toMatchObject({ sessions: [{ status: 'needs_user_input' }] })
+      })
+      expect(adapter.respond).not.toHaveBeenCalled()
+      expect(await tools.run('remote_interrupt_session', { ...session, operationId: 'interrupt_message_01' }, signal)).toMatchObject({ status: 'accepted' })
+      const page = await tools.run('remote_read_session', { ...session, maxMessages: 1 }, signal) as { nextCursor: unknown }
+      expect(page).toMatchObject({ records: [{ seq: 2 }], status: 'idle', hasMore: true })
+      expect(await tools.run('remote_read_session', { ...session, cursor: page.nextCursor }, signal)).toMatchObject({ records: [{ seq: 1 }], hasMore: false })
+      loseSendReply = true
+      const uncertain = { ...send, operationId: 'send_message_0002' }
+      for (let attempt = 0; attempt < 2; attempt++) {
+        expect(await tools.run('remote_send_message', uncertain, signal)).toMatchObject({ status: 'unknown' })
+      }
+      expect(vi.mocked(adapter.call).mock.calls.filter(([method]) => method === 'session/prompt')).toHaveLength(2)
+    } finally { finish(); await gateway.close() }
+  })
+
   it.each(['cursor', 'antigravity'] as const)('resolves %s upload roots only for a live peer, matching backend and session owner', async backend => {
     const cwd = await realpath(process.cwd())
     const adapter = readyAcp()
@@ -132,7 +225,7 @@ describe('AcpRemoteGateway', () => {
       await expect(gateway.call('owner', prompt)).rejects.toMatchObject({ code: 'PROMPT_IN_PROGRESS' })
       finishNew({ stopReason: 'end_turn' })
       await vi.waitFor(() => expect(publish).toHaveBeenCalledWith('agent.acp.frame', expect.objectContaining({
-        frame: { method: 'session/update', params: { sessionId: 'saved', update: { sessionUpdate: 'prompt_completed', stopReason: 'end_turn' } } },
+        frame: { method: 'session/update', params: { sessionId: 'saved', update: { sessionUpdate: 'prompt_completed', stopReason: 'end_turn', turnId: expect.any(String) } } },
       })))
     } finally { finishOld?.({}); finishNew?.({}); await gateway.close() }
   })
@@ -469,7 +562,7 @@ describe('AcpRemoteGateway', () => {
       await expect(gateway.call('other', { method: 'dsh/sessionHistory', params: { backend: 'claude', sessionId: 'claude:saved' } })).resolves.toEqual({ events: await history(), running: false })
       await gateway.call('owner', { method: 'session/prompt', params: { backend: 'claude', sessionId: 'saved', prompt: [{ type: 'text', text: 'hello' }] } })
       await expect(gateway.call('owner', { method: 'dsh/sessionHistory', params: { backend: 'claude', sessionId: 'claude:saved' } })).resolves.toEqual({ events: await history(), running: true })
-      expect(history).toHaveBeenCalledWith('saved', cwd)
+      expect(history).toHaveBeenCalledWith('saved', cwd, expect.any(AbortSignal))
       gateway.dropPeer('owner')
       await expect(gateway.call('other', { method: 'session/load', params: { backend: 'claude', sessionId: 'saved' } })).rejects.toMatchObject({ code: 'PROMPT_IN_PROGRESS' })
       finish({ stopReason: 'end_turn' })
@@ -492,7 +585,7 @@ describe('AcpRemoteGateway', () => {
       const prompt = { method: 'session/prompt', params: { backend, sessionId: 'saved', prompt: [{ type: 'text', text: 'hello' }] } }
       try {
         await expect(gateway.call('reader', read)).resolves.toEqual({ events, running: false })
-        expect(history).toHaveBeenCalledWith('saved', cwd)
+        expect(history).toHaveBeenCalledWith('saved', cwd, expect.any(AbortSignal))
         expect(vi.mocked(acp.call).mock.calls.map(([method]) => method)).toEqual(['session/list'])
         // Reading first must not reserve ownership and prevent a different peer loading.
         await expect(gateway.call('owner', { method: 'session/load', params: { backend, sessionId: 'saved' } })).resolves.toBeDefined()
@@ -566,7 +659,7 @@ describe('AcpRemoteGateway', () => {
               if (transition === 'replace') {
                 await expect(gateway.call('next-owner', { method: 'dsh/sessionHistory', params: { backend, sessionId: `${backend}:saved` } })).resolves.toEqual({ events: [], running: false })
                 expect(next.call).toHaveBeenCalledWith('session/list', {})
-                expect(next.history).toHaveBeenCalledWith('saved', nextCwd)
+                expect(next.history).toHaveBeenCalledWith('saved', nextCwd, expect.any(AbortSignal))
               } else expect(next.history).not.toHaveBeenCalled()
             } finally {
               release()
@@ -848,9 +941,8 @@ describe('AcpRemoteGateway', () => {
     }
   })
 
-  it('cancels abandoned history transfers while preserving other waiters and the reader slot', async () => {
+  it.each(['antigravity', 'kimi', 'pi', 'cursor', 'opencode', 'claude', 'hermes'])('cancels abandoned %s history transfers while preserving other waiters and the reader slot', async backend => {
     const cwd = await realpath(process.cwd())
-    const backend = 'antigravity'
     const ids = ['shared', 'skipped', 'reopened']
     const activeReads: Array<{ sessionId: string; signal?: AbortSignal; finish: (events: unknown[]) => void }> = []
     const history = vi.fn((sessionId: string, _cwd: string, signal?: AbortSignal) => new Promise<unknown[]>(resolve => {
@@ -1135,7 +1227,7 @@ describe('AcpRemoteGateway', () => {
             method: 'session/prompt',
             params: { sessionId: 'sess-1', prompt: [{ type: 'text', text: 'hi' }] },
           })
-          expect(accepted).toEqual({ accepted: true, stopReason: 'in_progress' })
+          expect(accepted).toEqual({ accepted: true, stopReason: 'in_progress', turnId: expect.any(String) })
           expect(acp.call).toHaveBeenCalledWith('session/prompt', expect.anything())
 
           inbound?.({
@@ -1485,6 +1577,47 @@ describe('AcpRemoteGateway', () => {
     expect(init.availableBackends).toEqual(['antigravity'])
   })
 
+  it('reports the AGY adapter failure code instead of CURSOR_UNAVAILABLE', async () => {
+    const acp = readyAcp()
+    acp.start = vi.fn(async () => { throw new AntigravityAcpError('ANTIGRAVITY_BINARY_UNAVAILABLE', 'Failed to start the Antigravity CLI.') })
+    acp.isReady = () => false
+    const gateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'antigravity', enabled: true, command: 'agy', args: [] }] },
+      silentLogger(),
+      () => acp,
+    )
+    await gateway.start()
+    const diag = gateway.diagnostics().antigravity
+    expect(diag?.state).toBe('unavailable')
+    expect(diag?.errorCode).toBe('ANTIGRAVITY_BINARY_UNAVAILABLE')
+    expect(gateway.status().error).toBe('ANTIGRAVITY_BINARY_UNAVAILABLE')
+    expect(gateway.status().available).toBe(false)
+  })
+
+  it('publishes the AGY adapter failure code on the prompt_failed frame, not CURSOR_UNAVAILABLE', async () => {
+    const acp = readyAcp()
+    acp.call = vi.fn(async (method: string) => {
+      if (method === 'session/prompt') throw new AntigravityAcpError('ANTIGRAVITY_TURN_FAILED', 'Execution error')
+      return method === 'session/new' ? { sessionId: 'agy-session' } : {}
+    })
+    const frames: Array<[string, any]> = []
+    const gateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'antigravity', enabled: true, command: 'agy', args: [] }] },
+      silentLogger(),
+      () => acp,
+    )
+    await gateway.start()
+    const peer = gateway.createPeer({ connectionId: 'owner', peerDeviceId: 'device' } as never, async (event, data) => { frames.push([event, data]) })!
+    try {
+      await gateway.call('owner', { method: 'session/new', params: { backend: 'antigravity', cwd: process.cwd() } })
+      await peer.openStream({ streamId: 'agy-stream', sessionId: 'antigravity:agy-session' })
+      await gateway.call('owner', { method: 'session/prompt', params: { backend: 'antigravity', sessionId: 'agy-session', prompt: [{ type: 'text', text: 'hi' }] } })
+      await vi.waitFor(() => expect(JSON.stringify(frames)).toContain('prompt_failed'))
+      const failed = frames.find(([, data]) => JSON.stringify(data).includes('prompt_failed'))!
+      expect((failed[1] as any).frame.params.update.code).toBe('ANTIGRAVITY_TURN_FAILED')
+    } finally { await gateway.close() }
+  })
+
   it('transitions gateway state to unavailable when backend restart attempts are exhausted', async () => {
     await runScenarios([
       {
@@ -1730,7 +1863,7 @@ describe('AcpRemoteGateway', () => {
         method: 'dsh/sessionHistory',
         params: { sessionId: 'claude:saved' },
       })).resolves.toEqual({ events: historyEvents, running: false })
-      expect(claudeHistory).toHaveBeenCalledWith('saved', cwd)
+      expect(claudeHistory).toHaveBeenCalledWith('saved', cwd, expect.any(AbortSignal))
       expect(cursor.call).not.toHaveBeenCalled()
 
       // Prefix conflicting with an already-bound backend must still fail closed.
@@ -2270,6 +2403,209 @@ describe('AcpRemoteGateway', () => {
       expect(await gateway.call('owner', { method: 'dsh/workspaceList', params: { backend: 'antigravity' } })).toEqual([])
     } finally {
       await gateway.close()
+      await rm(storeDir, { recursive: true, force: true })
+    }
+  })
+
+  it('slices ACP history pages across interleaved tool pairs and leading turn markers', () => {
+    const events = [
+      { type: 'event', event: { type: 'turn/start', seq: 0, time: 1, data: { turn: 0 } } },
+      { type: 'event', event: { type: 'step/start', seq: 1, time: 1, data: { turn: 0, step: 0 } } },
+      { type: 'event', event: { type: 'user/message', seq: 2, time: 1, data: { text: 'u0' } } },
+      { type: 'event', event: { type: 'assistant/message', seq: 3, time: 1, data: { text: 'a0' } } },
+      { type: 'event', event: { type: 'turn/end', seq: 4, time: 1, data: { turn: 0 } } },
+      { type: 'event', event: { type: 'turn/start', seq: 5, time: 2, data: { turn: 1 } } },
+      { type: 'event', event: { type: 'step/start', seq: 6, time: 2, data: { turn: 1, step: 0 } } },
+      { type: 'event', event: { type: 'tool/call', seq: 7, time: 2, data: { callId: 'c1' } } },
+      { type: 'event', event: { type: 'tool/call', seq: 8, time: 2, data: { callId: 'c2' } } },
+      { type: 'event', event: { type: 'tool/result', seq: 9, time: 2, data: { callId: 'c2' } } },
+      { type: 'event', event: { type: 'tool/result', seq: 10, time: 2, data: { callId: 'c1' } } },
+      { type: 'event', event: { type: 'turn/end', seq: 11, time: 2, data: { turn: 1 } } },
+    ]
+    const page1 = sliceAcpHistoryEvents(events, undefined, 1)
+    expect(page1.hasMore).toBe(true)
+    expect(page1.oldestSeq).toBe(5)
+    expect(page1.events.map(e => (e as { event: { seq: number } }).event.seq)).toEqual([5, 6, 7, 8, 9, 10, 11])
+
+    const page2 = sliceAcpHistoryEvents(events, page1.oldestSeq, 2)
+    expect(page2.hasMore).toBe(false)
+    expect(page2.oldestSeq).toBe(0)
+    expect(page2.events.map(e => (e as { event: { seq: number } }).event.seq)).toEqual([0, 1, 2, 3, 4])
+
+    expect(sliceAcpHistoryEvents(events, 0, 2)).toEqual({ events: [], hasMore: false })
+  })
+
+  it('does not extend a page for results without an earlier call', () => {
+    const events = [
+      { type: 'user/message', seq: 0 },
+      { type: 'user/message', seq: 1 },
+      { type: 'tool/result', seq: 2, data: { callId: 'missing' } },
+      { type: 'user/message', seq: 3 },
+      { type: 'tool/call', seq: 4, data: { callId: 'missing' } },
+      { type: 'tool/result', seq: 5, data: { callId: 'orphan' } },
+    ]
+    expect(sliceAcpHistoryEvents(events, undefined, 2)).toEqual({ events: events.slice(3), hasMore: true, oldestSeq: 3 })
+    expect(sliceAcpHistoryEvents(events, 3, 1)).toEqual({ events: events.slice(1, 3), hasMore: true, oldestSeq: 1 })
+  })
+
+  it('prewarms ACP history on native sessionList/sessionHistory and caches older paginated reads until invalidated', async () => {
+    const storeDir = await mkdtemp(join(tmpdir(), 'dsh-acp-page-cache-'))
+    const prewarmHistory = vi.fn()
+    const historyEvents = [
+      { type: 'event', event: { type: 'user/message', seq: 0, time: 1, data: { text: 'u1' } } },
+      { type: 'event', event: { type: 'assistant/message', seq: 1, time: 2, data: { text: 'a1' } } },
+      { type: 'event', event: { type: 'user/message', seq: 2, time: 3, data: { text: 'u2' } } },
+      { type: 'event', event: { type: 'assistant/message', seq: 3, time: 4, data: { text: 'a2' } } },
+    ]
+    const historySpy = vi.fn(async () => historyEvents)
+    const agy = Object.assign(readyAcp(), { prewarmHistory, history: historySpy })
+    agy.call = vi.fn(async method => method === 'session/list'
+      ? { sessions: [{ sessionId: 'ses-page', cwd: process.cwd(), title: 'Paged', updatedAt: '2026-01-01T00:00:00Z' }], nextCursor: null }
+      : {})
+    const gateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'antigravity', enabled: true, command: 'agy', args: ['acp'] }] },
+      silentLogger(),
+      () => agy,
+      undefined,
+      undefined,
+      undefined,
+      AcpWorkspaceStore.inDirectory(storeDir),
+    )
+    await gateway.start()
+    try {
+      await gateway.call('owner', { method: 'dsh/workspaceList', params: { backend: 'antigravity' } })
+      expect(prewarmHistory).not.toHaveBeenCalled()
+
+      await gateway.call('owner', { method: 'dsh/sessionList', params: { backend: 'antigravity', path: process.cwd(), prewarm: false } })
+      expect(prewarmHistory).not.toHaveBeenCalled()
+
+      await gateway.call('owner', { method: 'dsh/sessionList', params: { backend: 'antigravity', path: process.cwd() } })
+      expect(prewarmHistory).toHaveBeenCalledTimes(1)
+
+      const page1 = await gateway.call('owner', {
+        method: 'dsh/sessionHistory',
+        params: { backend: 'antigravity', sessionId: 'ses-page', maxMessages: 2 },
+      }) as { events: unknown[]; hasMore: boolean; oldestSeq?: number }
+      expect(page1.events).toHaveLength(2)
+      expect(page1.hasMore).toBe(true)
+      expect(page1.oldestSeq).toBe(2)
+      expect(historySpy).toHaveBeenCalledTimes(1)
+      expect(prewarmHistory).toHaveBeenCalledTimes(2)
+
+      const page2 = await gateway.call('owner', {
+        method: 'dsh/sessionHistory',
+        params: { backend: 'antigravity', sessionId: 'ses-page', beforeSeq: page1.oldestSeq, maxMessages: 2 },
+      }) as { events: unknown[]; hasMore: boolean; oldestSeq?: number }
+      expect(page2.events).toHaveLength(2)
+      expect(page2.hasMore).toBe(false)
+      expect(page2.oldestSeq).toBe(0)
+      expect(historySpy).toHaveBeenCalledTimes(1)
+
+      ;(gateway as unknown as { invalidateSessionHistory: (id: string) => void }).invalidateSessionHistory('ses-page')
+      await gateway.call('owner', {
+        method: 'dsh/sessionHistory',
+        params: { backend: 'antigravity', sessionId: 'ses-page', beforeSeq: 2, maxMessages: 2 },
+      })
+      expect(historySpy).toHaveBeenCalledTimes(2)
+    } finally {
+      await gateway.close()
+      await rm(storeDir, { recursive: true, force: true })
+    }
+  })
+
+  it('pushes down dsh/sessionHistory pagination for legacy stream-json antigravity and native claude/antigravity multi-page walks', async () => {
+    const tempHome = await mkdtemp(join(tmpdir(), 'dsh-acp-legacy-agy-home-'))
+    const storeDir = await mkdtemp(join(tmpdir(), 'dsh-acp-legacy-agy-store-'))
+    const prevHome = process.env.HOME
+    const prevUserProfile = process.env.USERPROFILE
+    process.env.HOME = tempHome
+    process.env.USERPROFILE = tempHome
+    const legacyDir = join(tempHome, '.gemini', 'antigravity-cli', 'brain', 'legacy-paged', '.system_generated', 'logs')
+    await mkdir(legacyDir, { recursive: true })
+    await writeFile(join(legacyDir, 'transcript.jsonl'), [
+      JSON.stringify({ type: 'USER_INPUT', step_index: 1, created_at: '2026-10-07T00:00:00Z', content: 'u1' }),
+      JSON.stringify({ type: 'PLANNER_RESPONSE', step_index: 2, created_at: '2026-10-07T00:00:01Z', content: 'a1' }),
+      JSON.stringify({ type: 'USER_INPUT', step_index: 3, created_at: '2026-10-07T00:00:02Z', content: 'u2' }),
+      JSON.stringify({ type: 'PLANNER_RESPONSE', step_index: 4, created_at: '2026-10-07T00:00:03Z', content: 'a2' }),
+    ].join('\n') + '\n')
+
+    const legacyAgy = readyAcp()
+    const legacyGateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'antigravity', enabled: true, command: 'agy', args: ['--input-format', 'stream-json'] }] },
+      silentLogger(),
+      () => legacyAgy,
+      undefined,
+      undefined,
+      undefined,
+      AcpWorkspaceStore.inDirectory(storeDir),
+    )
+
+    const claudeEvents = [
+      { type: 'event', event: { type: 'turn/start', seq: 0, time: 0, data: { turn: 1 } } },
+      { type: 'event', event: { type: 'user/message', seq: 1, time: 0, data: { content: [{ type: 'text', text: 'q1' }] } } },
+      { type: 'event', event: { type: 'assistant/message', seq: 2, time: 0, data: { message: { content: [{ type: 'text', text: 'r1' }] } } } },
+      { type: 'event', event: { type: 'turn/end', seq: 3, time: 0, data: { turn: 1 } } },
+      { type: 'event', event: { type: 'turn/start', seq: 4, time: 0, data: { turn: 2 } } },
+      { type: 'event', event: { type: 'user/message', seq: 5, time: 0, data: { content: [{ type: 'text', text: 'q2' }] } } },
+      { type: 'event', event: { type: 'assistant/message', seq: 6, time: 0, data: { message: { content: [{ type: 'text', text: 'r2' }] } } } },
+      { type: 'event', event: { type: 'turn/end', seq: 7, time: 0, data: { turn: 2 } } },
+    ]
+    const claudeHistorySpy = vi.fn(async () => claudeEvents)
+    const claude = Object.assign(readyAcp(), { history: claudeHistorySpy })
+    claude.call = vi.fn(async method => method === 'session/list'
+      ? { sessions: [{ sessionId: 'claude-paged', cwd: process.cwd(), title: 'Claude Paged', updatedAt: '2026-01-01T00:00:00Z' }], nextCursor: null }
+      : {})
+    const claudeGateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'claude', enabled: true, command: 'claude-agent-acp', args: [] }] },
+      silentLogger(),
+      () => claude,
+      undefined,
+      undefined,
+      undefined,
+      AcpWorkspaceStore.inDirectory(storeDir),
+    )
+
+    try {
+      await legacyGateway.start()
+      const legacyPage1 = await legacyGateway.call('owner', {
+        method: 'dsh/sessionHistory',
+        params: { backend: 'antigravity', sessionId: 'acp:legacy-paged', maxMessages: 2 },
+      }) as { events: Array<{ event: { seq: number; type: string } }>; hasMore: boolean; oldestSeq?: number }
+      expect(legacyPage1.hasMore).toBe(true)
+      expect(legacyPage1.oldestSeq).toBeDefined()
+      expect(legacyPage1.events.some(e => e.event.type === 'user/message')).toBe(true)
+
+      const legacyPage2 = await legacyGateway.call('owner', {
+        method: 'dsh/sessionHistory',
+        params: { backend: 'antigravity', sessionId: 'acp:legacy-paged', beforeSeq: legacyPage1.oldestSeq, maxMessages: 2 },
+      }) as { events: Array<{ event: { seq: number; type: string } }>; hasMore: boolean; oldestSeq?: number }
+      expect(legacyPage2.hasMore).toBe(false)
+      expect(legacyPage2.oldestSeq!).toBeLessThan(legacyPage1.oldestSeq!)
+      expect(legacyPage2.events.every(e => e.event.seq < legacyPage1.oldestSeq!)).toBe(true)
+
+      await claudeGateway.start()
+      const claudePage1 = await claudeGateway.call('owner', {
+        method: 'dsh/sessionHistory',
+        params: { backend: 'claude', sessionId: 'claude:claude-paged', maxMessages: 2 },
+      }) as { events: Array<{ event: { seq: number } }>; hasMore: boolean; oldestSeq?: number }
+      expect(claudePage1.hasMore).toBe(true)
+      expect(claudePage1.oldestSeq).toBe(4)
+
+      const claudePage2 = await claudeGateway.call('owner', {
+        method: 'dsh/sessionHistory',
+        params: { backend: 'claude', sessionId: 'claude:claude-paged', beforeSeq: claudePage1.oldestSeq, maxMessages: 2 },
+      }) as { events: Array<{ event: { seq: number } }>; hasMore: boolean; oldestSeq?: number }
+      expect(claudePage2.hasMore).toBe(false)
+      expect(claudePage2.oldestSeq).toBe(0)
+      expect(claudeHistorySpy).toHaveBeenCalledTimes(1)
+    } finally {
+      if (prevHome === undefined) delete process.env.HOME
+      else process.env.HOME = prevHome
+      if (prevUserProfile === undefined) delete process.env.USERPROFILE
+      else process.env.USERPROFILE = prevUserProfile
+      await legacyGateway.close()
+      await claudeGateway.close()
+      await rm(tempHome, { recursive: true, force: true })
       await rm(storeDir, { recursive: true, force: true })
     }
   })

@@ -10,6 +10,7 @@ import type { Token } from 'markdown-it'
 import { installMath } from './markdown-math'
 import { MathFormula } from './math-formula'
 import { MermaidBlock } from './mermaid/mermaid-block'
+import { COLOR_PALETTES } from './theme'
 import { useTheme } from './theme-context'
 import type { ThemeColors } from './theme-context'
 import { getCachedThemedStyles } from './use-themed-styles'
@@ -208,8 +209,12 @@ export const NativeMarkdown = memo(function NativeMarkdown({
     <markdownFileContext.Provider value={sourceFile}>
       <View style={styles.container}>
         {activeSearch === undefined
-          ? nodes.map(node => renderBlockCached(node, styles, colors, onLinkPress))
-          : nodes.map(node => renderBlock(node, styles, colors, onLinkPress, activeSearch))}
+          ? nodes.map((node, index) => (
+              index === 0 && !usePreparsed && node.token.type === 'heading_open'
+                ? renderBlock(node, styles, colors, onLinkPress, undefined, true)
+                : renderBlockCached(node, styles, colors, onLinkPress)
+            ))
+          : nodes.map((node, index) => renderBlock(node, styles, colors, onLinkPress, activeSearch, index === 0 && !usePreparsed))}
         {!suppressReferencedFiles && <PresentedFileGroup files={referencedFiles} onFilePress={onLinkPress} />}
       </View>
     </markdownFileContext.Provider>
@@ -350,8 +355,8 @@ function renderSearchHighlightedRuns(
       <Text
         key={`${keyPrefix}:hl:${localIndex}:${idx}`}
         style={{
-          backgroundColor: isActive ? '#F59E0B' : '#FEF08A',
-          color: '#0F0F0F',
+          backgroundColor: isActive ? COLOR_PALETTES.amber.scale[400] : COLOR_PALETTES.amber.scale[200],
+          color: COLOR_PALETTES.graphite.scale[900],
           fontWeight: isActive ? '700' : undefined,
         }}
       >
@@ -392,15 +397,17 @@ function CalloutCard({
     : undefined
   const renderedTitle = renderSearchHighlightedRuns(callout.title, localSearch, `${keyPrefix ?? 'callout'}:title`)
 
+  const iconStroke = colors.onPrimary ?? colors.white
+
   return (
     <View style={[styles.calloutCard, { backgroundColor: bgColor, borderColor }]}>
       <View style={styles.calloutHeader}>
         <View style={[styles.calloutIconWrap, { backgroundColor: accentColor }]}>
           <Svg width={12} height={12} viewBox="0 0 16 16" fill="none">
             {isWarning ? (
-              <Path d="M8 2L14.5 13.5H1.5L8 2ZM8 6.5V9.5M8 11.5V12" stroke="#FFFFFF" strokeWidth={1.8} strokeLinecap="round" />
+              <Path d="M8 2L14.5 13.5H1.5L8 2ZM8 6.5V9.5M8 11.5V12" stroke={iconStroke} strokeWidth={1.8} strokeLinecap="round" />
             ) : (
-              <Path d="M8 2C4.686 2 2 4.686 2 8s2.686 6 6 6 6-2.686 6-6-2.686-6-6-6zm0 3a1 1 0 110 2 1 1 0 010-2zm0 3v4" stroke="#FFFFFF" strokeWidth={1.8} strokeLinecap="round" />
+              <Path d="M8 2C4.686 2 2 4.686 2 8s2.686 6 6 6 6-2.686 6-6-2.686-6-6-6zm0 3a1 1 0 110 2 1 1 0 010-2zm0 3v4" stroke={iconStroke} strokeWidth={1.8} strokeLinecap="round" />
             )}
           </Svg>
         </View>
@@ -625,6 +632,7 @@ function renderBlock(
   colors: ThemeColors,
   onLinkPress?: MarkdownLinkHandler,
   search?: ActiveMarkdownSearch,
+  isFirstBlock = false,
 ): ReactNode {
   const { token, key, children } = node
   if (token.type === 'math_block') return <MathFormula key={key} source={token.content} display />
@@ -632,7 +640,15 @@ function renderBlock(
     return <Text key={key} selectable style={styles.paragraph}>{renderInlineChildren(children, styles, colors, onLinkPress, search)}</Text>
   }
   if (token.type === 'heading_open') {
-    return <Text key={key} selectable style={[styles.heading, headingStyle(token.tag, styles)]}>{renderInlineChildren(children, styles, colors, onLinkPress, search)}</Text>
+    return (
+      <Text
+        key={key}
+        selectable
+        style={[styles.heading, isFirstBlock && styles.firstHeading, headingStyle(token.tag, styles)]}
+      >
+        {renderInlineChildren(children, styles, colors, onLinkPress, search)}
+      </Text>
+    )
   }
   if (token.type === 'fence' || token.type === 'code_block') {
     const lang = token.type === 'fence' ? token.info.trim().split(/\s+/u)[0] : undefined
@@ -677,7 +693,9 @@ function renderBlock(
     }
     return (
       <View key={key} style={styles.blockquote}>
-        {children.map(child => renderBlock(child, styles, colors, onLinkPress, search))}
+        <View style={styles.blockquoteContent}>
+          {children.map(child => renderBlock(child, styles, colors, onLinkPress, search))}
+        </View>
       </View>
     )
   }
@@ -708,6 +726,8 @@ function renderListItem(
 ): ReactNode {
   if (node.token.type !== 'list_item_open') return renderBlock(node, styles, colors, onLinkPress, search)
   const task = getTaskInfo(node)
+  const checkboxWidth = typeof styles.checkboxChecked.width === 'number' ? styles.checkboxChecked.width : 16
+  const checkboxIconSize = Math.round(checkboxWidth * 0.625)
   return (
     <View key={node.key} style={styles.listItem}>
       {task.isTask ? (
@@ -718,8 +738,8 @@ function renderListItem(
             accessibilityLabel={strings.common.taskComplete}
             style={[styles.checkboxChecked, { backgroundColor: colors.primary }]}
           >
-            <Svg width={10} height={10} viewBox="0 0 16 16" fill="none">
-              <Path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="#FFFFFF" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" />
+            <Svg width={checkboxIconSize} height={checkboxIconSize} viewBox="0 0 16 16" fill="none">
+              <Path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke={colors.onPrimary ?? colors.white} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" />
             </Svg>
           </View>
         ) : (

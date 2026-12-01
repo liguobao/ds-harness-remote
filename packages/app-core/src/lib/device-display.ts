@@ -44,6 +44,7 @@ export function loginMethodDisplayLabel(method: LoginMethod | undefined, s: Mess
   if (method === 'oauth') return s.setup.oauth
   if (method === 'github-oauth') return s.setup.githubOAuth
   if (method === 'google-oauth') return 'Google'
+  if (method === 'qq-oauth') return 'QQ'
   if (method === 'password') return s.setup.passwordMethod
   return s.common.unknown
 }

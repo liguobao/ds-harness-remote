@@ -88,7 +88,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
             <Code size={14} color={colors.muted} />
           </HeaderButton>
           <HeaderButton label={copied ? t.diagram.copied : t.diagram.copySource} onPress={copy}>
-            {copied ? <IconCheckOutline size={14} color="#10B981" /> : <IconCopyOutline size={14} color={colors.muted} />}
+            {copied ? <IconCheckOutline size={14} color={colors.success} /> : <IconCopyOutline size={14} color={colors.muted} />}
           </HeaderButton>
           {diagram !== undefined && <HeaderButton label={t.diagram.openFullScreen} onPress={() => setViewer(true)}>
             <Maximize2 size={14} color={colors.muted} />
@@ -151,7 +151,7 @@ function DiagramViewer({ diagram, onClose, onCopy, copied }: { diagram: MermaidD
         </Pressable>
         <Text style={[styles.viewerTitle, { color: colors.ink }]}>{t.diagram.label}</Text>
         <Pressable onPress={onCopy} accessibilityRole="button" accessibilityLabel={copied ? t.diagram.copied : t.diagram.copySource} hitSlop={8} style={styles.viewerButton}>
-          {copied ? <IconCheckOutline size={20} color="#10B981" /> : <IconCopyOutline size={20} color={colors.ink} />}
+          {copied ? <IconCheckOutline size={20} color={colors.success} /> : <IconCopyOutline size={20} color={colors.ink} />}
         </Pressable>
       </View>
       <WebView source={{ html, baseUrl: 'about:blank' }} style={{ flex: 1, backgroundColor: colors.background }}

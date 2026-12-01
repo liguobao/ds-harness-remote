@@ -56,6 +56,12 @@ export function normalizeServerUrl(input: string): string {
   return url.toString().replace(/\/$/, '')
 }
 
+export function proGateway(baseUrl: string): string {
+  if (baseUrl === 'https://dsh.r2049.cn') return 'https://pro.r2049.cn'
+  if (baseUrl === 'https://test-dsh.r2049.cn') return 'https://test-pro.r2049.cn'
+  return baseUrl
+}
+
 export function websocketUrl(baseUrl: string): string {
   const url = new URL(normalizeServerUrl(baseUrl))
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'

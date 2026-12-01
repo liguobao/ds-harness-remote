@@ -1,7 +1,7 @@
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it } from 'vitest'
 import type { ChatItem, MuxStreamFrame, NativeSessionEvent } from '../src/types'
-import { applyMuxFrame, applyMuxFrameToMessages, foldHistory, sessionRunningForMuxFrame } from '../src/state/event-reducer'
+import { applyMuxFrame, applyMuxFrameToMessages, foldHistory, sessionRunningForMuxFrame, settleTurnItems } from '../src/state/event-reducer'
 
 let syntheticSeq = 0
 function sessionEvent(event: Partial<NativeSessionEvent> & { type: string; data: Record<string, unknown> }): NativeSessionEvent {
@@ -737,5 +737,39 @@ describe('assistant attempt abandonment', () => {
       expect.objectContaining({ id: 'settled-step', text: 'Kept' }),
       expect.objectContaining({ id: 'final-step', text: 'fresh reply' }),
     ])
+  })
+
+  it('preserves reference identity on no-op turns and matches slow-path metadata on fast-path appends', () => {
+    const base = foldHistory([
+      { event: sessionEvent({ type: 'user/message', seq: 1, time: 10, data: { turn: 1, message: { id: 'u1', role: 'user', content: [{ type: 'text', text: 'hi' }] } } }) },
+      { event: sessionEvent({ type: 'assistant/message', seq: 2, time: 20, data: { turn: 1, message: { id: 'a1', role: 'assistant', content: [{ type: 'text', text: 'ok' }] } } }) },
+    ], 's1')
+    expect(settleTurnItems(base, '1')).toBe(base)
+    const noopTurnStart = applyMuxFrame(base, frame('', {
+      type: 'session/event',
+      sessionId: 's1',
+      event: sessionEvent({ type: 'turn/start', seq: 3, time: 30, data: {} }),
+    }))
+    expect(noopTurnStart).toBe(base)
+
+    const withOpenApproval = applyMuxFrame([], frame('rpc-app-1', {
+      type: 'approval/requested',
+      sessionId: 's1',
+      approvalId: 'ap1',
+      toolName: 'bash',
+    }))
+    const backfilled = applyMuxFrame(withOpenApproval, frame('', {
+      type: 'session/event',
+      sessionId: 's1',
+      event: sessionEvent({ type: 'assistant/message', seq: 4, time: 40, data: { turn: 2, message: { id: 'a2', role: 'assistant', content: [{ type: 'text', text: 'next' }] } } }),
+    }))
+    expect(backfilled.find(item => item.kind === 'approval')).toMatchObject({ turn: '2' })
+
+    const olderOverwrite = applyMuxFrame(base, frame('', {
+      type: 'session/event',
+      sessionId: 's1',
+      event: sessionEvent({ type: 'assistant/message', seq: 1, time: 5, data: { turn: 1, message: { id: 'a1', role: 'assistant', content: [{ type: 'text', text: 'stale' }] } } }),
+    }))
+    expect(olderOverwrite.find(item => item.id === 'a1')).toMatchObject({ text: 'ok', nativeSeq: 2 })
   })
 })

@@ -14,7 +14,7 @@ Continue DeepSeek Harness sessions and experimental Codex, Cursor, and Antigravi
 
 After signing in through the local Desktop/web-profile Remote panel, ask a native Harness Agent to list online Remote machines and the workspaces on a selected machine. The plugin registers `remote_list_hosts` (no arguments) and `remote_list_workspaces` (`hostId` from the first tool) when the official `tools` service is available.
 
-Discovery reuses Remote account authorization, pinned Host identities and encrypted transport. Each workspace query owns a temporary connection and leaves the UI selection unchanged. Results identify the backend (`harness`, `codex`, or an available ACP backend); failed backend catalogs appear in `unavailable`. Host names, workspace paths and explicitly requested session history become part of the calling Agent's tool context and normal Harness tool history; credentials are not returned.
+Discovery reuses Remote account authorization, pinned Host identities and encrypted transport. Queries reuse the connection to the selected Host when available and otherwise open a temporary connection. Results identify the backend (`harness`, `codex`, or an available ACP backend); failed backend catalogs appear in `unavailable`. Host names, workspace paths and explicitly requested session history become part of the calling Agent's tool context and normal Harness tool history; credentials are not returned.
 
 For native Harness workspaces (`backend: "harness"`), the same Agent can use:
 
@@ -36,7 +36,7 @@ Session tools require explicit `hostId`, `backend` and `workspaceId`; existing-s
 
 For example, ask: “On the Linux Host, create a Harness session in my project, run its tests, and report the result here.” The Agent discovers the target, creates and messages a session, then waits and reads its history. An `idle` status does not prove the task objective succeeded. Pending approval/question detection is limited to retained history; use the native UI to handle those requests. Waiting never approves or interrupts work automatically.
 
-CodeX/ACP currently support workspace discovery only through these tools. This entry does not register an external MCP server. For a dsh-TUI Host, install the matching standalone bundle. [dsh-TUI package guide](https://github.com/liguobao/ds-harness-remote/tree/main/packages/tui#readme)
+For an ACP workspace, pass its discovered backend and workspaceId to list, create, read, send, wait, or interrupt. Both installations need ACP session tool support. A text send starts one turn in an idle ACP session. Handle pending approvals in the Remote UI. Codex supports workspace discovery. This entry does not register an external MCP server. For a dsh-TUI Host, install the matching standalone bundle. [dsh-TUI package guide](https://github.com/liguobao/ds-harness-remote/tree/main/packages/tui#readme)
 
 ## Install
 

@@ -150,6 +150,9 @@ class FakeChannel {
   detachCalls: any[] = []
   switchCalls: Array<{ leg: any; closePrevious: boolean; drainMs: number | undefined }> = []
   markCalls: number[] = []
+  markReplacedBy: any[] = []
+  outboundDrainedCalls = 0
+  outboundDrainedReplacedBy: any[] = []
   switchReturn = 7
   relaySent = 120
   relayReceived = 340
@@ -167,9 +170,16 @@ class FakeChannel {
     this.order.push('attachIncomingLeg')
   }
 
-  markPreviousLegEndCounter(previousLegEndCounter: number): void {
+  markPreviousLegEndCounter(previousLegEndCounter: number, replacedBy?: any): void {
     this.markCalls.push(previousLegEndCounter)
+    this.markReplacedBy.push(replacedBy)
     this.order.push('markPreviousLegEndCounter')
+  }
+
+  markPreviousLegOutboundDrained(replacedBy?: any): void {
+    this.outboundDrainedCalls += 1
+    this.outboundDrainedReplacedBy.push(replacedBy)
+    this.order.push('markPreviousLegOutboundDrained')
   }
 
   async switchOutboundLeg(leg: any, closePrevious: boolean, drainMs?: number): Promise<number> {
@@ -364,6 +374,8 @@ describe('TransportUpgrader', () => {
     // Host watermark for the retired inbound leg is applied after the switch.
     expect(ctx.channel.markCalls).toEqual([41])
     expect(ctx.channel.markCalls).toHaveLength(1)
+    // Legacy drain reply ({ ok: true } without drained: true) must NOT signal early outbound drain.
+    expect(ctx.channel.outboundDrainedCalls).toBe(0)
 
     // Switch hands the attached leg over with closePrevious=true.
     expect(ctx.channel.switchCalls).toHaveLength(1)
@@ -583,5 +595,76 @@ describe('TransportUpgrader', () => {
     const closesBefore = bridge.closeAllCount
     await leg.close()
     expect(bridge.closeAllCount).toBe(closesBefore)
+  })
+
+  it('applies previousLegEndCounter from two-phase drain response, scopes ack to the attempt leg, and does not roll back after switchOutboundLeg', async () => {
+    const local = createContext()
+    local.rpc.handlers.set('remote.transport.upgrade.offer', () => ({ sdp: 'v=0 answer' }))
+    local.rpc.handlers.set('remote.transport.upgrade.activate', () => ({ activated: true, mode: 'LAN' }))
+    local.rpc.handlers.set('remote.transport.upgrade.drain', () => ({ ok: true, drained: true, previousLegEndCounter: 19 }))
+    const options = new mod.TransportUpgraderOptions(local.rpc, local.channel, local.bridge)
+    options.connectionId = 'conn-harmony-post-commit'
+    options.fetchIceServers = async (): Promise<string> => '[]'
+    options.iceServersTimeoutMs = 200
+    options.negotiateTimeoutMs = 300
+    options.onUpgraded = (): void => {
+      throw new Error('ui error after commit')
+    }
+    const upgrader = new mod.TransportUpgrader(options)
+    local.upgrader = upgrader
+
+    const promoted = await startAttempt(local, 'lan')
+    expect(await promoted).toBe(true)
+    await flush()
+
+    const expectedLeg = local.channel.switchCalls[0]?.leg
+    expect(expectedLeg).toBeDefined()
+    expect(local.channel.markCalls).toEqual([19])
+    expect(local.channel.markReplacedBy).toEqual([expectedLeg])
+    expect(local.channel.outboundDrainedCalls).toBe(1)
+    expect(local.channel.outboundDrainedReplacedBy).toEqual([expectedLeg])
+    expect(local.rpc.callsOf('remote.transport.upgrade.abort')).toHaveLength(0)
+    expect(local.channel.detachCalls).toHaveLength(0)
+    expect(upgrader.currentMode()).toBe('LAN')
+
+    await upgrader.close()
+  })
+
+  it('calls markPreviousLegOutboundDrained only when Host drain confirms drained=true and isolates late drain replies across hops', async () => {
+    ctx.rpc.handlers.set('remote.transport.upgrade.offer', () => ({ sdp: 'v=0 answer' }))
+    let currentTier = 'P2P'
+    ctx.rpc.handlers.set('remote.transport.upgrade.activate',
+      () => ({ activated: true, mode: currentTier, previousLegEndCounter: 41 }))
+    const drainResolvers: Array<(res: any) => void> = []
+    ctx.rpc.handlers.set('remote.transport.upgrade.drain', () => new Promise(resolve => {
+      drainResolvers.push(resolve)
+    }))
+
+    const promoted1 = await startAttempt(ctx, 'p2p')
+    expect(await promoted1).toBe(true)
+    expect(drainResolvers).toHaveLength(1)
+    const leg1 = ctx.channel.switchCalls[0]?.leg
+
+    currentTier = 'LAN'
+    const promoted2 = await startAttempt(ctx, 'lan')
+    expect(await promoted2).toBe(true)
+    expect(drainResolvers).toHaveLength(2)
+    const leg2 = ctx.channel.switchCalls[1]?.leg
+    expect(leg2).not.toBe(leg1)
+
+    // Late drain reply from hop 1 scopes strictly to leg1, never leg2.
+    drainResolvers[0]!({ ok: true, drained: true, previousLegEndCounter: 45 })
+    await flush()
+    expect(ctx.channel.markReplacedBy).toEqual([leg1, leg2, leg1])
+    expect(ctx.channel.outboundDrainedReplacedBy).toEqual([leg1])
+
+    // Hop 2 drain omitting drained=true sets watermark on leg2 without marking outboundDrained.
+    drainResolvers[1]!({ ok: true, previousLegEndCounter: 52 })
+    await flush()
+    expect(ctx.channel.markCalls).toEqual([41, 41, 45, 52])
+    expect(ctx.channel.markReplacedBy).toEqual([leg1, leg2, leg1, leg2])
+    expect(ctx.channel.outboundDrainedCalls).toBe(1)
+
+    await ctx.upgrader.close()
   })
 })

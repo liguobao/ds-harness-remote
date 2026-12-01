@@ -333,9 +333,7 @@ vi.mock('../src/ui/theme-context', () => ({
     scheme: 'light',
     appearance: {
       fontScale: 'md',
-      spacingScale: 'balanced',
-      letterSpacing: 'wide',
-      accent: 'deepseek',
+      accent: 'indigo',
       bubbleStyle: 'soft',
       codeTheme: 'auto',
     },

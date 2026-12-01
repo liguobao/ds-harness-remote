@@ -31,6 +31,25 @@ const lockPath = (directory: string) => join(directory, 'server-credentials.json
 const holderPath = (directory: string, pid: number, suffix: string) => `${lockPath(directory)}.holder-${pid}-${suffix}`
 
 describe('credential refresh process lock', () => {
+  it('preserves a previous generation across storage migration without adding files to v1 role directories', async () => {
+    const home = await directory()
+    const scope = '0123456789abcdef01234567'
+    const hostDir = join(home, 'remote', 'servers', scope, 'host')
+    await mkdir(hostDir, { recursive: true })
+    const oldPath = join(hostDir, 'authorization-generation.json')
+    await writeFile(oldPath, JSON.stringify('previous-generation'), { mode: 0o600 })
+    const store = new ServerCredentialStore(hostDir)
+    expect(await store.authorizationGeneration()).toBe('previous-generation')
+    await store.clear()
+    const generation = await store.authorizationGeneration()
+    expect(generation).toEqual(expect.any(String))
+    expect(generation).not.toBe('previous-generation')
+    expect(await readdir(hostDir)).toEqual(['server-credentials.json.refresh-lock'])
+    const renamed = join(home, 'ds-harness-remote', 'servers', scope)
+    expect(await new ServerCredentialStore(join(renamed, 'host')).authorizationGeneration()).toBe(generation)
+    expect(await new ServerCredentialStore(join(renamed, 'client')).authorizationGeneration()).toBeUndefined()
+  })
+
   it('allows only one process to consume the same expired credential', async () => {
     const path = await directory()
     const entry = join(path, 'store.mjs')

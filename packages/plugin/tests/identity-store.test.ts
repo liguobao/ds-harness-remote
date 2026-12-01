@@ -509,8 +509,8 @@ describe('IdentityStore', () => {
     let releaseClear!: () => void
     const clearing = new Promise<void>(resolve => { enteredClear = resolve })
     const finishClear = new Promise<void>(resolve => { releaseClear = resolve })
-    const originalClear = ServerCredentialStore.prototype.clear
-    const clear = vi.spyOn(ServerCredentialStore.prototype, 'clear')
+    const originalClear = ServerCredentialStore.prototype.clearWhileLocked
+    const clear = vi.spyOn(ServerCredentialStore.prototype, 'clearWhileLocked')
     clear.mockImplementation(async function (this: ServerCredentialStore) {
       enteredClear()
       await finishClear
@@ -761,13 +761,15 @@ describe('IdentityStore', () => {
     await expect(readFile(residue, 'utf8')).resolves.toContain(original.privateKey)
   })
 
-  it('resets onto a fresh identity without leaving lock artifacts behind', async () => {
+  it('resets onto a fresh identity and retains only the credential generation and permanent lock marker', async () => {
     const directory = await temporaryDirectory()
     const first = await new IdentityStore({ directory }).loadOrCreate('Workstation')
     const second = await new IdentityStore({ directory }).reset('Workstation')
 
     expect(second.deviceId).not.toBe(first.deviceId)
-    expect((await readdir(directory)).sort()).toEqual(['device.json', 'device.key', 'trusted-peers.json'])
+    expect((await readdir(directory)).sort()).toEqual([
+      'authorization-generation.json', 'device.json', 'device.key', 'server-credentials.json.refresh-lock', 'trusted-peers.json',
+    ])
     await expect(new IdentityStore({ directory }).loadOrCreate('Workstation')).resolves.toMatchObject({
       deviceId: second.deviceId, publicKey: second.publicKey,
     })

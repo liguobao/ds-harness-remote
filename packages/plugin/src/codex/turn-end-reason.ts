@@ -1,5 +1,6 @@
 import type { JsonRecord } from './virtual-values.js'
-import { record, string } from './virtual-values.js'
+import { projectSessionUpstreamFailure } from '../session-upstream-failure.js'
+import { string } from './virtual-values.js'
 
 /**
  * Map an upstream CodeX turn into the virtual Harness `turn/end` reason.
@@ -17,22 +18,20 @@ export function turnEndReason(turn: JsonRecord): JsonRecord {
 }
 
 export function projectTurnError(error: unknown): JsonRecord {
-  if (typeof error === 'string') {
-    const message = error.trim()
-    return {
-      message: message === '' ? 'CodeX turn failed.' : message,
-      code: 'codex-turn-failed',
-    }
-  }
-  const value = record(error)
-  const message = string(value.message)?.trim()
-  const codexInfo = string(value.codex_error_info)?.trim()
-  const code = (codexInfo && codexInfo !== '' ? codexInfo : undefined)
-    ?? string(value.code)?.trim()
-    ?? 'codex-turn-failed'
+  const value = projectSessionUpstreamFailure(error) ?? {}
+  const message = string(value.message)?.trim() || string(value.rawText)?.trim()
+  const codexInfo = string(value.codex_error_info)?.trim() || string(value.codexErrorInfo)?.trim()
+  const rawCode = typeof value.code === 'number' && Number.isFinite(value.code)
+    ? value.code
+    : string(value.code)?.trim() || undefined
+  const code = codexInfo !== undefined && codexInfo !== ''
+    ? codexInfo
+    : rawCode !== undefined
+      ? rawCode
+      : 'codex-turn-failed'
   return {
-    message: message && message !== '' ? message : 'CodeX turn failed.',
-    code: code === '' ? 'codex-turn-failed' : code,
-    ...(codexInfo && codexInfo !== '' ? { codex_error_info: codexInfo } : {}),
+    ...value,
+    message: message || 'CodeX turn failed.',
+    code,
   }
 }

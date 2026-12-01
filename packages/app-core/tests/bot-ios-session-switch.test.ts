@@ -1120,7 +1120,6 @@ describe('iOS DS-Bot session switching modal, scrim, and opacity regression suit
       shouldRenderBotModalsHost({
         visible: true,
         hasStoreModal: false,
-        deleteConfirmActive: false,
         lingerMounted: false,
       }),
     ).toBe(false)
@@ -1128,17 +1127,15 @@ describe('iOS DS-Bot session switching modal, scrim, and opacity regression suit
       shouldRenderBotModalsHost({
         visible: false,
         hasStoreModal: false,
-        deleteConfirmActive: false,
         lingerMounted: false,
       }),
     ).toBe(false)
 
-    // Modal just closed (`!hasStoreModal && !deleteConfirmActive`) right before drawer/screen hid -> stays mounted during linger!
+    // Modal just closed (`!hasStoreModal`) right before drawer/screen hid -> stays mounted during linger!
     expect(
       shouldRenderBotModalsHost({
         visible: false,
         hasStoreModal: false,
-        deleteConfirmActive: false,
         lingerMounted: true,
       }),
     ).toBe(true)
@@ -1148,13 +1145,12 @@ describe('iOS DS-Bot session switching modal, scrim, and opacity regression suit
       shouldRenderBotModalsHost({
         visible: false,
         hasStoreModal: true,
-        deleteConfirmActive: false,
         lingerMounted: true,
       }),
     ).toBe(false)
   })
 
-  it('useBotModalsGate manages delete-confirm state, linger timer, and visibility handover cleanly', async () => {
+  it('useBotModalsGate manages linger timer and visibility handover cleanly', async () => {
     type GateParams = Parameters<typeof useBotModalsGate>[0]
     type GateResult = ReturnType<typeof useBotModalsGate>
     function mountGate(initial: GateParams) {
@@ -1197,22 +1193,21 @@ describe('iOS DS-Bot session switching modal, scrim, and opacity regression suit
         },
       },
       {
-        name: 'hiding host while deleteConfirm is active yields immediately and resets stale deleteConfirm state',
+        name: 'hiding host while a store modal is active yields immediately and clears linger state',
         run: () => {
           vi.useFakeTimers()
           const gate = mountGate({ visible: true, hasStoreModal: true })
-          reactHarness.act(() => {
-            gate.state.onDeleteConfirmChange(true)
-          })
-          // Store modal closed, deleteConfirm keeps host mounted.
-          gate.update({ hasStoreModal: false })
           expect(gate.state.shouldRender).toBe(true)
 
-          // Host hides while deleteConfirm is still active -> yields immediately and clears deleteConfirm.
+          // Host hides while modal is still active -> yields immediately and clears lingerMounted.
           gate.update({ visible: false })
           expect(gate.state.shouldRender).toBe(false)
 
-          // Re-showing the host must NOT resurrect the stale deleteConfirm.
+          // Closing the store modal while host remains hidden must NOT trigger linger mount.
+          gate.update({ hasStoreModal: false })
+          expect(gate.state.shouldRender).toBe(false)
+
+          // Re-showing the host stays unmounted cleanly.
           gate.update({ visible: true })
           expect(gate.state.shouldRender).toBe(false)
           expect(vi.getTimerCount()).toBe(0)

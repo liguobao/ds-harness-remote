@@ -15,7 +15,8 @@ export const UPGRADE_SEQUENCE_HEADER_BYTES: number = 12;
 export const MAX_REORDER_BUFFERED_FRAMES: number = 256;
 export const MAX_REORDER_BUFFERED_BYTES: number = 4 * 1024 * 1024;
 export const DEFAULT_REORDER_GAP_TIMEOUT_MS: number = 5000;
-export const DEFAULT_PREVIOUS_LEG_DRAIN_MS: number = 3000;
+/** Strictly exceeds the 6s activate RPC timeout + 5s reorder window so slow Relay frames are not dropped mid-drain. */
+export const DEFAULT_PREVIOUS_LEG_DRAIN_MS: number = 12000;
 
 // 'D' 'S' 'H' 'U'
 const UPGRADE_SEQ_MAGIC_D: number = 0x44;

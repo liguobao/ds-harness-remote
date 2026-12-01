@@ -1,11 +1,23 @@
 import { VIRTUAL_HISTORY_MAX_MESSAGES } from '../virtual-history-pagination.js'
+import {
+  array,
+  integer,
+  isRecord,
+  optionalInteger as parseOptionalInteger,
+  optionalPositiveInteger as parseOptionalPositiveInteger,
+  record,
+  requiredString as parseRequiredString,
+  string,
+  type JsonRecord,
+} from '../virtual-harness-core.js'
 
 export const CODEX_SESSION_PREFIX = 'codex:'
 
 /** The strict Remote history schema accepts at most 200 messages per page. */
 export const CODEX_HISTORY_PAGE_MAX_MESSAGES = VIRTUAL_HISTORY_MAX_MESSAGES
 
-export type JsonRecord = Record<string, unknown>
+export type { JsonRecord }
+export { array, integer, isRecord, record, string }
 
 export interface CodexClientLike {
   request(method: string, params: unknown, signal?: AbortSignal): Promise<unknown>
@@ -25,35 +37,12 @@ export function nativeThreadId(sessionId: string): string {
   return sessionId.slice(CODEX_SESSION_PREFIX.length)
 }
 
-export function record(value: unknown): JsonRecord {
-  return isRecord(value) ? value : {}
-}
-
-export function isRecord(value: unknown): value is JsonRecord {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-export function array(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : []
-}
-
-export function string(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined
-}
-
-export function integer(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isSafeInteger(value) ? value : undefined
-}
-
 export function finiteNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
 
 export function optionalInteger(value: unknown): number | undefined {
-  if (value === undefined) return undefined
-  const parsed = integer(value)
-  if (parsed === undefined) throw new Error('The CodeX History cursor is invalid.')
-  return parsed
+  return parseOptionalInteger(value, 'The CodeX History cursor is invalid.')
 }
 
 export function optionalNonNegativeInteger(value: unknown): number | undefined {
@@ -63,9 +52,7 @@ export function optionalNonNegativeInteger(value: unknown): number | undefined {
 }
 
 export function optionalPositiveInteger(value: unknown): number | undefined {
-  const parsed = optionalInteger(value)
-  if (parsed !== undefined && parsed <= 0) throw new Error('The CodeX History page size is invalid.')
-  return parsed
+  return parseOptionalPositiveInteger(value, 'The CodeX History page size is invalid.')
 }
 
 /** Cap native DSH's larger history window requests at the Remote page limit. */
@@ -74,8 +61,7 @@ export function boundedCodexHistoryPageSize(value: number | undefined): number |
 }
 
 export function requiredString(value: unknown, field: string): string {
-  if (typeof value !== 'string' || value.length === 0) throw new Error(`The CodeX ${field} is required.`)
-  return value
+  return parseRequiredString(value, field, 'CodeX ')
 }
 
 export function normalizeTime(value: unknown): number {

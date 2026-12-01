@@ -1,5 +1,9 @@
 import { z } from 'zod'
 
+export class RemoteSessionToolError extends Error {
+  constructor(message: string, readonly explicit = false) { super(message) }
+}
+
 export class RpcError extends Error {
   constructor(readonly code: string, message: string, readonly details?: unknown, readonly retryable = false) { super(message) }
 }

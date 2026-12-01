@@ -114,7 +114,7 @@ export const TaskStatusGlyph = memo(function TaskStatusGlyph({
           <Circle cx="8" cy="8" r="7" fill={colors.success} />
           <Path
             d="M4.5 8.2L6.8 10.5L11.5 5.5"
-            stroke="#FFFFFF"
+            stroke={colors.onSuccess ?? colors.white ?? '#FFFFFF'}
             strokeWidth={1.6}
             strokeLinecap="round"
             strokeLinejoin="round"

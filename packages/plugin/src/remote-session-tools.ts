@@ -1,3 +1,8 @@
+import { RemoteSessionToolError } from './safe-error.js'
+export { RemoteSessionToolError } from './safe-error.js'
+import { setTimeout as delay } from 'node:timers/promises'
+import { RemoteAcpToolWorkspace } from './remote-acp-session-tools.js'
+import { isValidAcpBackendId } from './acp/method-policy.js'
 import { uploadRemoteFile } from './remote-file-upload.js'
 import { basename, isAbsolute } from 'node:path'
 import { downloadRemoteFile } from './remote-file-download.js'
@@ -6,6 +11,7 @@ import { z } from 'zod'
 import type { ConnectedRemote } from './client-runtime-contract.js'
 import { RemoteTypertGateway } from './remote-typert-gateway.js'
 import { uuidV7 } from './ids.js'
+import { worktreeBranchSchema, worktreeNameSchema } from './worktree-input.js'
 
 const id = z.string().min(1).max(256)
 const presetId = z.string().min(1).max(128).refine(value => value.trim().length > 0 && !/[\u0000-\u001f\u007f]/u.test(value))
@@ -15,19 +21,26 @@ const MAX_SESSIONS_PER_WORKSPACE = 2048
 const MAX_REMOTE_PRESETS = 256
 const sequence = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)
 const hostTarget = z.object({ hostId: id, backend: z.literal('harness') }).strict()
-const workspace = hostTarget.extend({ workspaceId: id })
-const session = workspace.extend({ sessionId: id })
+const harnessWorkspace = hostTarget.extend({ workspaceId: id })
+const harnessSession = harnessWorkspace.extend({ sessionId: id })
+const workspace = harnessWorkspace.extend({
+  backend: z.string().refine(value => value === 'harness' || (value === value.trim() && isValidAcpBackendId(value))),
+  workspaceId: z.string().min(1).max(50_000),
+})
+const session = workspace.extend({ sessionId: z.string().min(1).max(290) })
 const operationId = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/)
 const cursor = z.object({ throughSeq: sequence, beforeSeq: sequence }).strict().refine(value => value.beforeSeq <= value.throughSeq)
 export const sessionToolInputs = {
-  remote_upload_file: session.extend({ operationId, localPath: z.string().min(1).max(4096).refine(value => isAbsolute(value) && !value.includes('\0')),
+  remote_upload_file: harnessSession.extend({ operationId, localPath: z.string().min(1).max(4096).refine(value => isAbsolute(value) && !value.includes('\0')),
     name: z.string().min(1).refine(value => Buffer.byteLength(value, 'utf8') <= 220 && value !== '.' && value !== '..' && !/[\\/:\x00-\x1f\x7f]/u.test(value)).optional() }),
-  remote_download_file: session.extend({ path: z.string().min(1).max(4096).refine(value => !value.includes("\0") && !value.startsWith("/") && !value.includes("\\") && !value.includes(":") && value.split("/").every(part => part !== ".." && part !== "")) }),
+  remote_download_file: harnessSession.extend({ path: z.string().min(1).max(4096).refine(value => !value.includes("\0") && !value.startsWith("/") && !value.includes("\\") && !value.includes(":") && value.split("/").every(part => part !== ".." && part !== "")) }),
   remote_list_presets: hostTarget.extend({ workspaceId: id.optional() }),
   remote_list_sessions: workspace.extend({ offset: sequence.max(100_000).default(0), limit: z.number().int().min(1).max(100).default(30) }),
   remote_read_session: session.extend({ cursor: cursor.optional(), maxMessages: z.number().int().min(1).max(50).default(20) }),
-  remote_create_session: workspace.extend({ operationId, preset: presetId.optional() }),
-  remote_select_preset: session.extend({ operationId, preset: presetId }),
+  remote_create_session: workspace.extend({ operationId, preset: presetId.optional() }).refine(args => args.backend === 'harness' || args.preset === undefined),
+  remote_create_worktree: harnessWorkspace.extend({ operationId, branch: worktreeBranchSchema,
+    name: worktreeNameSchema.optional(), cutout: z.boolean().optional() }),
+  remote_select_preset: harnessSession.extend({ operationId, preset: presetId }),
   remote_send_message: session.extend({ operationId, message: z.string().min(1).max(64 * 1024).refine(value => value.trim().length > 0) }),
   remote_interrupt_session: session.extend({ operationId }),
   remote_wait_sessions: z.object({ targets: z.array(session).min(1).max(8), timeoutMs: z.number().int().min(0).max(60_000).default(30_000) }).strict(),
@@ -45,6 +58,8 @@ type Receipt = WorkspaceTarget & {
   requestId?: string
   agentPreset?: string | null
   reason?: string
+  path?: string
+  created?: boolean
 }
 type PresetRow = {
   id: string
@@ -64,9 +79,6 @@ const rowSchema = z.object({
 type SessionRow = z.infer<typeof rowSchema>
 const workspaceRow = z.object({ workspaceId: id, path: z.string(), title: z.string(), sessionIds: z.array(id).max(MAX_SESSIONS_PER_WORKSPACE) })
 const record = (value: unknown): Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
-export class RemoteSessionToolError extends Error {
-  constructor(message: string, readonly explicit = false) { super(message) }
-}
 const fail = (code: string, explicit = false): never => { throw new RemoteSessionToolError(code, explicit) }
 
 /** Fixed native operations over the existing carrier. No alternate Harness wire API. */
@@ -151,6 +163,10 @@ export class RemoteSessionTools {
       }
       case 'remote_list_sessions': {
         const args = sessionToolInputs[operation].parse(input)
+        if (args.backend !== 'harness') return this.connect(args.hostId, signal, async (remote, active) => {
+          const workspace = await RemoteAcpToolWorkspace.open(remote, args, active)
+          return { ...target(args), ...await workspace.list(args.offset, args.limit) }
+        })
         return this.onHost(args, signal, async (gateway, active) => {
           const rows = await this.catalog(gateway, args, active)
           const sorted = rows.sort((a, b) => b.updatedAt - a.updatedAt || a.sessionId.localeCompare(b.sessionId))
@@ -161,6 +177,18 @@ export class RemoteSessionTools {
       }
       case 'remote_read_session': {
         const args = sessionToolInputs[operation].parse(input)
+        if (args.backend !== 'harness') return this.connect(args.hostId, signal, async (remote, active) => {
+          const workspace = await RemoteAcpToolWorkspace.open(remote, args, active)
+          const page = await workspace.read(args.sessionId, args.maxMessages, args.cursor?.beforeSeq)
+          const records = historyRecords({ hasMore: page.hasMore, records: page.events.map(value => {
+            const row = record(value)
+            return row.type === 'event' || row.type === 'chunks' ? row : { type: 'event', event: row }
+          }) })
+          if (args.cursor && records.some(row => Number(record(row.event).seq) >= args.cursor!.beforeSeq)) fail('INVALID_HISTORY_PAGE')
+          const throughSeq = args.cursor?.throughSeq ?? record(records.at(-1)?.event).seq ?? -1
+          return { ...target(args), sessionId: args.sessionId, status: await workspace.status(args.sessionId),
+            ...boundedHistory(records, page.hasMore, throughSeq) }
+        })
         return this.onHost(args, signal, async (gateway, active) => {
           const row = await this.requireSession(gateway, args, active)
           const page = args.cursor === undefined
@@ -183,6 +211,64 @@ export class RemoteSessionTools {
       }
       case 'remote_wait_sessions': return this.wait(sessionToolInputs[operation].parse(input), signal)
       case 'remote_create_session': return this.mutate(operation, sessionToolInputs[operation].parse(input), signal)
+      case 'remote_create_worktree': {
+        const args = sessionToolInputs[operation].parse(input)
+        const fingerprint = createHash('sha256').update(JSON.stringify([operation, args])).digest('hex')
+        const old = this.ledger.get(args.operationId)
+        if (old) {
+          if (old.fingerprint !== fingerprint) fail('OPERATION_ID_CONFLICT')
+          return old.pending
+        }
+        if (this.ledger.size >= 1024) fail('OPERATION_LIMIT')
+        const receipt: Receipt = { ...target(args), operationId: args.operationId, status: 'pending' }
+        let sent = false
+        let knownRejected = false
+        const entry: LedgerEntry = { fingerprint, receipt, pending: undefined! }
+        entry.pending = Promise.resolve().then(() => this.connect(args.hostId, signal, async (remote, active) => {
+          if (!remote.features.remoteGateway || !remote.features.pluginRoute) fail('WORKTREE_UNAVAILABLE')
+          const gateway = new RemoteTypertGateway(remote.client)
+          const source = await this.requireWorkspace(gateway, args, active)
+          sent = true
+          const result = await remote.client.rpc('plugin.route.call', { route: 'plugin/git-worktree/worktree', body: {
+            workspaceId: args.workspaceId, repoPath: source.path, branch: args.branch,
+            ...(args.name === undefined ? {} : { name: args.name }),
+            ...(args.cutout === undefined ? {} : { cutout: args.cutout }),
+          } }, active) as { status?: number; json?: { path?: unknown; created?: unknown } }
+          const json = result.json
+          if (result.status !== 200) {
+            knownRejected = result.status === 404
+            fail(result.status === 404 ? 'WORKTREE_PLUGIN_UNAVAILABLE' : 'WORKTREE_CREATE_FAILED')
+          }
+          if (typeof json?.path !== 'string' || typeof json?.created !== 'boolean') {
+            fail('WORKTREE_CREATE_FAILED')
+          }
+          const path = json!.path as string
+          receipt.path = path
+          receipt.created = json!.created as boolean
+          const registered = record(await gateway.invoke({ namespace: 'workspace', method: 'create',
+            args: { request: { path } }, signal: active }))
+          const row = record(registered.workspace)
+          if (typeof row.workspaceId !== 'string' || row.workspaceId.length === 0) fail('WORKTREE_REGISTER_FAILED')
+          return { workspaceId: row.workspaceId, path, created: json!.created as boolean }
+        })).then(created => Object.assign(receipt, created, { status: 'accepted' as const }), error => {
+          if (!sent) {
+            if (this.ledger.get(args.operationId) === entry) this.ledger.delete(args.operationId)
+            receipt.status = 'rejected'
+            receipt.reason = error instanceof RemoteSessionToolError ? error.message : 'REMOTE_PREFLIGHT_FAILED'
+            return receipt
+          }
+          const remoteCode = error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : undefined
+          // After a validated path is returned, registration errors cannot undo Git creation.
+          const preDispatchRejected = receipt.path === undefined && (remoteCode === 'FEATURE_NOT_SUPPORTED'
+            || remoteCode === 'INVALID_MESSAGE' || remoteCode === 'WORKSPACE_NOT_FOUND')
+          receipt.status = knownRejected || preDispatchRejected ? 'rejected' : 'unknown'
+          receipt.reason = receipt.status === 'unknown' ? 'Inspect the returned path and remote workspaces before retrying.'
+            : error instanceof RemoteSessionToolError ? error.message : remoteCode ?? 'WORKTREE_CREATE_FAILED'
+          return receipt
+        })
+        this.ledger.set(args.operationId, entry)
+        return entry.pending
+      }
       case 'remote_select_preset': return this.mutate(operation, sessionToolInputs[operation].parse(input), signal)
       case 'remote_send_message': return this.mutate(operation, sessionToolInputs[operation].parse(input), signal)
       case 'remote_interrupt_session': return this.mutate(operation, sessionToolInputs[operation].parse(input), signal)
@@ -286,6 +372,27 @@ export class RemoteSessionTools {
     const entry: LedgerEntry = { fingerprint, receipt, pending: undefined! }
     entry.pending = Promise.resolve().then(async () => {
       try {
+        if (args.backend !== 'harness') {
+          await this.connect(args.hostId, signal, async (remote, active) => {
+            const workspace = await RemoteAcpToolWorkspace.open(remote, args, active)
+            if (args.sessionId !== undefined) {
+              const state = await workspace.status(args.sessionId)
+              if (operation === 'remote_send_message' && state !== 'idle') fail('ACP_SESSION_BUSY', true)
+              if (operation === 'remote_interrupt_session' && state === 'idle') fail('ACP_SESSION_IDLE', true)
+            }
+            active.throwIfAborted()
+            dispatched = true
+            if (operation === 'remote_create_session') receipt.sessionId = await workspace.create()
+            else if (operation === 'remote_send_message') {
+              if (!await workspace.send(args.sessionId!, args.message!, receipt.requestId!)) {
+                receipt.status = 'rejected'
+                return
+              }
+            } else await workspace.interrupt(args.sessionId!)
+            receipt.status = 'accepted'
+          })
+          return receipt
+        }
         await this.onHost(args, signal, async (gateway, active) => {
           if (operation === 'remote_create_session') {
             await this.requireWorkspace(gateway, args, active)
@@ -390,31 +497,62 @@ export class RemoteSessionTools {
     // A zero timeout is an immediate snapshot, not a zero-budget connection attempt.
     let timer: ReturnType<typeof setTimeout> | undefined
     if (args.timeoutMs > 0) timer = setTimeout(() => { timedOut = true; stop.abort() }, args.timeoutMs)
-    const workers = args.targets.map(async (item, index) => {
+    // A device has one control connection. Share it across targets on that Host.
+    const hostIds = new Set(states.map(item => item.hostId))
+    const observe = async (remote: ConnectedRemote, current: AbortSignal, index: number) => {
+      const item = states[index]!
       try {
-        await this.onHost(item, active, async (gateway, current) => {
-          const row = await this.requireSession(gateway, item, current)
-          const source = await gateway.open('session/follow', { args: { request: { address: address(item.sessionId), maxMessages: 20 } } }, current)
-          const iterator = source[Symbol.asyncIterator]()
-          try {
-            const observed = new ObservedState(row)
-            const snapshot = await iterator.next()
-            if (snapshot.done || record(snapshot.value).type !== 'snapshot') fail('INVALID_SESSION_SNAPSHOT')
-            observed.snapshot(record(snapshot.value))
+        if (item.backend !== 'harness') {
+          const workspace = await RemoteAcpToolWorkspace.open(remote, item, current)
+          do {
+            item.status = await workspace.status(item.sessionId)
+            if (args.timeoutMs === 0 || item.status !== 'running') return
+            await delay(1000, undefined, { signal: current })
+          } while (!current.aborted)
+          return
+        }
+        if (!remote.features.remoteGateway) fail('HARNESS_SESSIONS_UNAVAILABLE')
+        const gateway = new RemoteTypertGateway(remote.client)
+        const row = await this.requireSession(gateway, item, current)
+        const source = await gateway.open('session/follow', { args: { request: { address: address(item.sessionId), maxMessages: 20 } } }, current)
+        const iterator = source[Symbol.asyncIterator]()
+        try {
+          const observed = new ObservedState(row)
+          const snapshot = await iterator.next()
+          if (snapshot.done || record(snapshot.value).type !== 'snapshot') fail('INVALID_SESSION_SNAPSHOT')
+          observed.snapshot(record(snapshot.value))
+          states[index]!.status = observed.status
+          if (args.timeoutMs === 0 || observed.status !== 'running') return
+          while (!current.aborted) {
+            const next = await iterator.next()
+            if (next.done) { current.throwIfAborted(); fail('SESSION_STREAM_CLOSED') }
+            observed.frame(record(next.value))
             states[index]!.status = observed.status
-            if (args.timeoutMs === 0 || observed.status !== 'running') return
-            while (!current.aborted) {
-              const next = await iterator.next()
-              if (next.done) { current.throwIfAborted(); fail('SESSION_STREAM_CLOSED') }
-              observed.frame(record(next.value))
-              states[index]!.status = observed.status
-              if (observed.status !== 'running') return
-            }
-            current.throwIfAborted()
-          } finally { await iterator.return?.() }
+            if (observed.status !== 'running') return
+          }
+          current.throwIfAborted()
+        } finally { await iterator.return?.() }
+      } catch {
+        if (!current.aborted) item.status = 'unavailable'
+      }
+    }
+    const workers = [...hostIds].map(async hostId => {
+      const entries = [...states.entries()].filter(([, item]) => item.hostId === hostId)
+      try {
+        await this.connect(hostId, active, async (remote, current) => {
+          const groupStop = new AbortController()
+          const observation = AbortSignal.any([current, groupStop.signal])
+          const readers = entries.map(([index]) => observe(remote, observation, index))
+          try {
+            if (args.timeoutMs === 0) await Promise.all(readers)
+            else await Promise.race(readers)
+          } finally {
+            groupStop.abort()
+            await Promise.allSettled(readers)
+          }
         })
       } catch {
-        if (!active.aborted) states[index]!.status = 'unavailable'
+        if (!active.aborted) for (const [, item] of entries) item.status = 'unavailable'
       }
     })
     try {
@@ -431,7 +569,7 @@ export class RemoteSessionTools {
 }
 
 function target(args: WorkspaceTarget): WorkspaceTarget {
-  return { hostId: args.hostId, backend: 'harness', workspaceId: args.workspaceId }
+  return { hostId: args.hostId, backend: args.backend, workspaceId: args.workspaceId }
 }
 function address(sessionId: string) { return { kind: 'session', sessionId } }
 function extractAgentPreset(...sources: unknown[]): string | null | undefined {

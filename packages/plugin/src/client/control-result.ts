@@ -1,5 +1,12 @@
 import type { ControlResult } from './types.js'
 
+export class ControlRouteUnavailableError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ControlRouteUnavailableError'
+  }
+}
+
 /** Preserve domain errors across the loopback RPC envelope for auth recovery. */
 export function unwrapControlResult<T>(result: ControlResult<T>, fallbackMessage: string): T {
   if (!result.ok) {

@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path'
 import { fromBase64Url, generateKeyPair } from '@dsh-remote/crypto'
 import { z } from 'zod'
 import { uuidV7 } from './ids.js'
-import { SERVER_CREDENTIALS_QUEUE_MARKER, ServerCredentialStore, ServerCredentialsBusyError, ServerCredentialsLockDirectoryError, assertRefreshQueueIdle, withDefaultCredentialMigrationGate } from './server-credentials.js'
+import { type AuthorizationReset, SERVER_CREDENTIALS_QUEUE_MARKER, ServerCredentialStore, ServerCredentialsBusyError, ServerCredentialsLockDirectoryError, assertRefreshQueueIdle, withDefaultCredentialMigrationGate } from './server-credentials.js'
 
 const identitySchema = z.object({
   schemaVersion: z.literal(1),
@@ -75,13 +75,14 @@ const STORAGE_CONFLICT_MESSAGE = 'Remote storage ownership could not be verified
 const STORAGE_CONFLICT_FOREIGN_MESSAGE = 'Remote storage ownership could not be verified; nothing was moved. Legacy directory contains no Remote identity records and may belong to another plugin. Skip legacy migration in Remote settings, or inspect it manually.'
 const STORAGE_CONFLICT_TUNNEL_PLUGIN_MESSAGE = 'Remote storage ownership could not be verified; nothing was moved. Legacy directory contains no Remote identity records and matches another Remote/tunnel plugin layout. Skip legacy migration in Remote settings to start with fresh ds-harness-remote storage.'
 const MAX_REPORTED_CONFLICT_ENTRIES = 8
-const STORAGE_CONFLICT_ENTRY_PATTERN = /^(?:device\.json|device\.key|trusted-peers\.json|server-credentials\.json|host-pairing\.json|pairing-host-only\.json)(?:\.bak(?:-[0-9]+)?|\.old|\.orig|~|\.swp)$/
+const STORAGE_CONFLICT_ENTRY_PATTERN = /^(?:device\.json|device\.key|trusted-peers\.json|server-credentials\.json|authorization-generation\.json|host-pairing\.json|pairing-host-only\.json)(?:\.bak(?:-[0-9]+)?|\.old|\.orig|~|\.swp)$/
 /** Every record this plugin writes directly into a storage root or role directory. */
 const LEGACY_IDENTITY_RECORD_NAMES: ReadonlySet<string> = new Set([
   'device.json',
   'device.key',
   'trusted-peers.json',
   'server-credentials.json',
+  'authorization-generation.json',
   'server-credentials.json.refresh-lock',
   'host-pairing.json',
   'pairing-host-only.json',
@@ -241,10 +242,16 @@ export class IdentityStore {
    * file lives outside `removeIdentityRecords`, so resetting cannot delete a
    * lock another process holds — and cannot leave itself unprotected either.
    */
-  async reset(deviceName: string, options: { clearPairingPolicy?: boolean } = {}): Promise<HostIdentity> {
+  async reset(deviceName: string, options: { clearPairingPolicy?: boolean; authorizationReset?: AuthorizationReset; migrationGateHeld?: boolean } = {}): Promise<HostIdentity> {
     if (this.defaultOptions !== undefined) this.storageDirectory = await prepareDefaultIdentityDirectory(this.defaultOptions)
     await ensureDirectory(this.directory)
-    return withIdentityLock(this.directory, async () => {
+    const credentials = new ServerCredentialStore(this.directory)
+    const replace = () => withIdentityLock(this.directory, async () => {
+      if (options.authorizationReset) {
+        await credentials.requireGeneration(options.authorizationReset.previous)
+        await credentials.requireIdentity(options.authorizationReset.deviceId)
+      }
+      await credentials.clearWhileLocked(options.authorizationReset?.next)
       await this.peerSaveChain.catch(() => undefined)
       this.identity = undefined
       this.peers.clear()
@@ -254,6 +261,7 @@ export class IdentityStore {
       if (options.clearPairingPolicy) await rm(join(this.directory, 'pairing-host-only.json'), { force: true })
       return identity
     })
+    return options.migrationGateHeld ? credentials.withRoleLock(replace) : credentials.withRefreshLock(replace)
   }
 
   listTrustedPeers(): TrustedPeer[] {
@@ -450,15 +458,13 @@ export async function resetDefaultIdentityRoles(
     if (serverUrl === undefined) {
       if (!roles.includes('host')) return
       const identities = createStore({ directory: root, env: options.env, homeDirectory: options.homeDirectory, role: 'host' })
-      await identities.reset(deviceName, { clearPairingPolicy: true })
-      await new ServerCredentialStore(root).clear()
+      await identities.reset(deviceName, { clearPairingPolicy: true, migrationGateHeld: options.directory === undefined })
       return
     }
     for (const role of roles) {
       const directory = serverStorageDirectory(root, serverUrl, role)
       const identities = createStore({ directory, env: options.env, homeDirectory: options.homeDirectory, role })
-      await identities.reset(deviceName, { clearPairingPolicy: true })
-      await new ServerCredentialStore(directory).clear()
+      await identities.reset(deviceName, { clearPairingPolicy: true, migrationGateHeld: options.directory === undefined })
     }
   }
 
@@ -1239,7 +1245,7 @@ function isPeerTempArtifact(name: string): boolean {
   return /^trusted-peers\.json\.[1-9]\d*\.[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/.test(name)
 }
 
-const OWNED_TEMP_ARTIFACT_PATTERN = /^(?:device\.json|device\.key|trusted-peers\.json|server-credentials\.json|host-pairing\.json|pairing-host-only\.json)\.([1-9]\d*)\.[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/
+const OWNED_TEMP_ARTIFACT_PATTERN = /^(?:device\.json|device\.key|trusted-peers\.json|server-credentials\.json|authorization-generation\.json|host-pairing\.json|pairing-host-only\.json)\.([1-9]\d*)\.[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/
 
 // Only the exact atomic writer format for our owned storage files is accepted.
 function isOwnedTempArtifact(name: string): boolean {

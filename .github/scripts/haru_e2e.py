@@ -46,6 +46,13 @@ def run():
     stage = "STARTUP"
     observed = {}
 
+    def record(name, value):
+        previous = observed.get(name)
+        if previous is None or previous == "passed" or (
+            previous.startswith("unverified:") and value.startswith("failed:")
+        ):
+            observed[name] = value
+
     def publish(outcome):
         lines = ["## Haru Android E2E", "", f"- Host and Server commit: `{os.environ['HARU_TARGET_SHA']}`",
                  "- Android client: device-installed APK", f"- Last reported stage: {stage}",
@@ -81,7 +88,7 @@ def run():
                         continue
                     stage = name
                     if sep:
-                        observed[name] = value
+                        record(name, value)
                     print(marker, flush=True)
                     publish("Running; final result pending")
                 code = proc.wait()
@@ -93,8 +100,9 @@ def run():
                 data[s] not in choices for s, choices in OPTIONS.items()
             ):
                 raise ValueError()
-            observed.update(data)
-            passed = all(v == "passed" for v in data.values())
+            for name, value in data.items():
+                record(name, value)
+            passed = all(v == "passed" for v in observed.values())
             publish("Passed" if passed else "Failed or incomplete checks")
             return int(not passed)
     except (OSError, ValueError):

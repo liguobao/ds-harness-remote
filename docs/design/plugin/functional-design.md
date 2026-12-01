@@ -9,7 +9,6 @@
 | Harness Typert | `harness.remote.*` | 官方 Gateway endpoint 与事件关联 |
 | CodeX | `codex.app.*` | stdio App Server、Project / Thread 根目录 |
 | Cursor / AGY / Pi / OpenCode / Claude / Hermes | `agent.acp.*` | backend adapter、Host 会话/catalog |
-| File Viewer | `fileviewer.call` | provider 已授权的 root / locator |
 | 开发预览 | `loopback.call` | Host 本地端口白名单 |
 
 业务都复用认证后的 Noise channel，但独立 capability、allowlist、RPC/event 和状态。
@@ -58,7 +57,7 @@ Client 先调用 `harness.transport.describe`。缺少能力发现或仅提供 A
 
 ## 4. 原生文件与终端
 
-Harness 复用官方 `workspaceFiles` / `officeKit`（兼容旧 `officeToPdf`）固定 allowlist，并保留 dsh-file-viewer 的 stat/readRange/list 桥。
+Harness 复用官方 `workspaceFiles` / `officeKit`（兼容旧 `officeToPdf`）固定 allowlist。
 CodeX `codex:<threadId>` 由 Host 解析成独立 Thread cwd scope，不当作 Harness agent ID。
 共享工作区桥对路径、realpath、符号链接、读取大小与终端操作执行有界校验。
 

@@ -48,6 +48,7 @@ function git(cwd: string, args: string[]): string {
   return execFileSync(
     'git',
     [
+      '-c', `core.hooksPath=${join(cwd, '.test-hooks-disabled')}`,
       '-c', 'user.name=Test User',
       '-c', 'user.email=test@example.com',
       '-c', 'commit.gpgsign=false',

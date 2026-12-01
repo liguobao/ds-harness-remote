@@ -283,9 +283,14 @@ export class HarnessSessionTools implements SessionTools {
 /** ACP workspace/terminal carrier. The Host keeps the same path and ownership checks. */
 export class AcpSessionTools implements SessionTools {
   constructor(private readonly client: AgentAcpClient, private readonly backend: string) {}
+  private sessionScope(sessionId: string) {
+    const prefix = `${this.backend}:`
+    const nativeId = sessionId.startsWith(prefix) ? sessionId.slice(prefix.length) : sessionId
+    return { nativeId, scope: `${this.backend === 'antigravity' ? 'acp' : this.backend}:${nativeId}` }
+  }
+
   private call<T>(sessionId: string, endpoint: AcpWorkspaceToolCallEndpoint, args: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
-    const nativeId = sessionId.replace(/^\w+:/u, '')
-    const scope = `${this.backend === 'antigravity' ? 'acp' : this.backend}:${nativeId}`
+    const { nativeId, scope } = this.sessionScope(sessionId)
     const scopedArgs = endpoint.startsWith('workspaceFiles/')
       ? { workspaceFileScopeId: scope, ...args }
       : endpoint === 'terminal/list' || endpoint === 'terminal/close'
@@ -331,8 +336,7 @@ export class AcpSessionTools implements SessionTools {
       done = true
       for (const waiter of waiters.splice(0)) waiter({ done: true, value: undefined })
     }
-    const nativeId = sessionId.replace(/^\w+:/u, '')
-    const scope = `${this.backend === 'antigravity' ? 'acp' : this.backend}:${nativeId}`
+    const { nativeId, scope } = this.sessionScope(sessionId)
     const scopedArgs = endpoint === 'terminal/retain' || endpoint === 'terminal/follow'
       ? { sessionId: scope, ...args }
       : { workspaceFileScopeId: scope, ...args }

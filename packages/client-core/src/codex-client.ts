@@ -5,6 +5,8 @@ import type {
   CodexAppTransferReadResult,
 } from '@dsh-remote/protocol'
 import {
+  base64ToBytes as decodeCanonicalBase64,
+  bytesToBase64,
   CODEX_APP_TRANSFER_CHUNK_BYTES,
   MAX_CODEX_APP_TRANSFER_BYTES,
 } from '@dsh-remote/protocol'
@@ -1089,23 +1091,8 @@ function normalizeTimestamp(value: unknown): number {
   return value < 10_000_000_000 ? value * 1_000 : value
 }
 
-function bytesToBase64(value: Uint8Array): string {
-  let binary = ''
-  for (let index = 0; index < value.length; index += 1) binary += String.fromCharCode(value[index]!)
-  return btoa(binary)
-}
-
 function base64ToBytes(value: string): Uint8Array {
-  let binary: string
-  try {
-    binary = atob(value)
-  } catch {
-    throw invalidResponse('transfer data')
-  }
-  const bytes = new Uint8Array(binary.length)
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
-  if (bytesToBase64(bytes) !== value) throw invalidResponse('transfer data')
-  return bytes
+  return decodeCanonicalBase64(value, { canonical: true, createError: () => invalidResponse('transfer data') })
 }
 
 function invalidResponse(part: string): RemoteGatewayError {

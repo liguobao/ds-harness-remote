@@ -2,7 +2,6 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { createRpcRequest, type RemoteWorkspaceTypeDescription } from '@dsh-remote/protocol'
 import { describe, expect, it, vi } from 'vitest'
 import type { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
-import type { RemoteFileViewerBridge } from '../src/file-viewer-bridge.js'
 import type { SafeLogger } from '../src/logging.js'
 import { RpcRouter } from '../src/rpc-router.js'
 import type { PluginRouteBridge } from '../src/plugin-route-bridge.js'
@@ -76,20 +75,6 @@ describe('RpcRouter', () => {
     expect(appendTransfer).toHaveBeenCalledOnce()
     expect(opened).toMatchObject({ type: 'rpc.response', payload: { result: { opened: true } } })
     expect(chunked).toMatchObject({ type: 'rpc.response', payload: { result: { accepted: true } } })
-  })
-
-  it('routes only the explicit File Viewer call through its bridge', async () => {
-    const fileViewer = { call: vi.fn(async () => ({ exists: true })) } as unknown as RemoteFileViewerBridge
-    const router = createRouter({}, fileViewer)
-    const response = await router.handle({
-      v: 1,
-      id: 'fileviewer-request',
-      type: 'rpc.request',
-      timestamp: Date.now(),
-      payload: { method: 'fileviewer.call', params: { endpoint: 'stat', payload: { path: '/workspace/report.md' } } },
-    })
-    expect(fileViewer.call).toHaveBeenCalledWith({ endpoint: 'stat', payload: { path: '/workspace/report.md' } })
-    expect(response).toMatchObject({ type: 'rpc.response', payload: { result: { exists: true } } })
   })
 
   it('does not log errors returned by Host bridges', async () => {
@@ -305,11 +290,87 @@ describe('RpcRouter', () => {
     const unavailable = await disabled.handle(createRpcRequest('plugin.route.call', { route: 'api/bot', body: {} }))
     expect(unavailable).toMatchObject({ type: 'rpc.error', payload: { code: 'FEATURE_NOT_SUPPORTED' } })
   })
+
+  it('logs sanitized endpoint on host rpc ok for harness.remote.call while omitting upload/git/transfer routes', async () => {
+    const logger = {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+    } as unknown as SafeLogger
+    const workspaceUpload = {
+      call: vi.fn(async () => ({ accepted: true })),
+      closeAll: vi.fn(async () => undefined),
+    }
+    const sessionTransfer = {
+      capabilities: () => [],
+      call: vi.fn(async () => ({ ok: true })),
+      close: vi.fn(),
+    }
+    const workspaceGit = {
+      status: vi.fn(async () => ({ branch: 'main' })),
+      diff: vi.fn(async () => ({ files: [] })),
+      closeAll: vi.fn(async () => undefined),
+    }
+    const router = new RpcRouter(
+      undefined,
+      logger,
+      undefined,
+      { call: vi.fn(async () => ({ ok: true, value: { items: [] } })), closeAll: vi.fn(async () => undefined) } as unknown as HarnessRemoteBridge,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      workspaceUpload as never,
+      undefined,
+      undefined,
+      undefined,
+      sessionTransfer as never,
+      undefined,
+      undefined,
+      undefined,
+      workspaceGit as never,
+    )
+
+    await router.handle(createRpcRequest('harness.remote.call', {
+      endpoint: 'session/list',
+      payload: { args: { secretTitle: 'do-not-log' } },
+    }))
+    expect(logger.info).toHaveBeenCalledWith('host rpc ok', expect.objectContaining({
+      method: 'harness.remote.call',
+      endpoint: 'session/list',
+      durationMs: expect.any(Number),
+    }))
+
+    vi.mocked(logger.info).mockClear()
+    await router.handle(createRpcRequest('workspace.upload.open' as never, {
+      endpoint: 'secret/upload-endpoint',
+      sessionId: 's1',
+    }))
+    await router.handle(createRpcRequest('workspace.git.status' as never, {
+      endpoint: 'secret/git-endpoint',
+      sessionId: 's1',
+    }))
+    await router.handle(createRpcRequest('session.transfer.import.open' as never, {
+      endpoint: 'secret/transfer-endpoint',
+      workspaceId: 'ws-1',
+    }))
+
+    const infoCalls = vi.mocked(logger.info).mock.calls
+    expect(infoCalls).toHaveLength(3)
+    for (const [message, meta] of infoCalls) {
+      expect(message).toBe('host rpc ok')
+      expect(meta).not.toHaveProperty('endpoint')
+    }
+    expect(JSON.stringify(infoCalls)).not.toMatch(/secret\/(upload|git|transfer)-endpoint|do-not-log/)
+  })
 })
 
 function createRouter(
   overrides: Record<string, unknown> = {},
-  fileViewer?: RemoteFileViewerBridge,
+  _reserved?: undefined,
   logger?: SafeLogger,
   capabilities?: () => readonly string[],
   codex?: CodexPeerBridge,
@@ -319,5 +380,5 @@ function createRouter(
   const bridge = Object.keys(overrides).length === 0 ? undefined : {
     closeAll: vi.fn(async () => undefined), ...overrides,
   } as unknown as HarnessRemoteBridge
-  return new RpcRouter(undefined, logger, fileViewer, bridge, capabilities, codex, undefined, undefined, workspaceTypes, pluginRoute)
+  return new RpcRouter(undefined, logger, undefined, bridge, capabilities, codex, undefined, undefined, workspaceTypes, pluginRoute)
 }

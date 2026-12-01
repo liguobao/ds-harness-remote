@@ -140,7 +140,7 @@ export function enforceSessionMessageLimits(
 function safeSession(session: RemoteSession): RemoteSession {
   return { sessionId: session.sessionId, nativeId: session.nativeId, backend: session.backend,
     title: session.title, cwd: session.cwd, updatedAt: session.updatedAt, blank: session.blank,
-    parentSessionId: session.parentSessionId, running: false,
+    parentSessionId: session.parentSessionId, origin: session.origin, running: false,
     projections: {values: {remoteStatusKnown: false, codexStatus: 'unknown'}} }
 }
 function sanitizeHandoffOrigin(value: unknown): SessionHandoffOrigin | undefined {

@@ -205,9 +205,9 @@ interface HostStatus {
 function hostStatus(device: RemoteDevice, isCurrent: boolean, phase: ConnectionPhase, colors: ThemeColors, s: Messages): HostStatus {
   const connected = isCurrent && phase === 'connected'
   const connecting = isCurrent && (phase === 'connecting' || phase === 'reconnecting')
-  if (connected) return { dot: colors.success, label: s.status.online }
+  if (connected) return { dot: colors.onlineDot, label: s.status.online }
   if (connecting) return { dot: colors.warning, label: s.status.waiting }
-  if (device.online) return { dot: colors.success, label: s.status.online }
+  if (device.online) return { dot: colors.onlineDot, label: s.status.online }
   return { dot: colors.disabled, label: s.status.offline }
 }
 

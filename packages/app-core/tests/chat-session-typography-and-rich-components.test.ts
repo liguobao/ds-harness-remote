@@ -24,39 +24,42 @@ describe('chat session typography and rich components', () => {
       const styles = createStyles(lightColors)
 
       // H1-H4 size ladder
-      expect(styles.h1.fontSize).toBe(21)
-      expect(styles.h1.lineHeight).toBe(28)
-      expect(styles.h2.fontSize).toBe(18)
-      expect(styles.h2.lineHeight).toBe(24)
-      expect(styles.h3.fontSize).toBe(16)
-      expect(styles.h3.lineHeight).toBe(22)
-      expect(styles.h4.fontSize).toBe(15)
-      expect(styles.h4.lineHeight).toBe(21)
+      expect(styles.h1.fontSize).toBe(24)
+      expect(styles.h1.lineHeight).toBe(31)
+      expect(styles.h2.fontSize).toBe(21)
+      expect(styles.h2.lineHeight).toBe(28)
+      expect(styles.h3.fontSize).toBe(19)
+      expect(styles.h3.lineHeight).toBe(25)
+      expect(styles.h4.fontSize).toBe(17)
+      expect(styles.h4.lineHeight).toBe(23)
 
       // Paragraph line-height ratio >= 1.5 for comfortable continuous reading
-      expect(styles.paragraph.fontSize).toBe(14.5)
-      expect(styles.paragraph.lineHeight).toBe(23)
+      expect(styles.paragraph.fontSize).toBe(16)
+      expect(styles.paragraph.lineHeight).toBe(25)
       const ratio = (styles.paragraph.lineHeight as number) / (styles.paragraph.fontSize as number)
       expect(ratio).toBeGreaterThanOrEqual(1.5)
       expect(ratio).toBeLessThanOrEqual(1.65)
+      expect(styles.firstHeading.marginTop).toBe(0)
+      expect(styles.blockquoteContent.marginBottom).toBe(-(styles.paragraph.marginBottom as number))
+      expect(styles.calloutBodyContainer.marginBottom).toBe(-(styles.paragraph.marginBottom as number))
     })
 
-    it('chat appearance font and spacing presets scale headings and paragraph rhythm proportionally', () => {
-      const smallTight = createStyles(lightColors, {
+    it('chat appearance unified typography presets scale headings, alignment geometry and rhythm proportionally', () => {
+      const small = createStyles(lightColors, {
         ...DEFAULT_CHAT_APPEARANCE,
         fontScale: 'sm',
-        spacingScale: 'tight',
       })
-      const largeRelaxed = createStyles(lightColors, {
+      const large = createStyles(lightColors, {
         ...DEFAULT_CHAT_APPEARANCE,
         fontScale: 'lg',
-        spacingScale: 'relaxed',
       })
 
-      expect(largeRelaxed.paragraph.fontSize).toBeGreaterThan(smallTight.paragraph.fontSize as number)
-      expect(largeRelaxed.paragraph.lineHeight).toBeGreaterThan(smallTight.paragraph.lineHeight as number)
-      expect(largeRelaxed.paragraph.marginBottom).toBeGreaterThan(smallTight.paragraph.marginBottom as number)
-      expect(largeRelaxed.h1.fontSize).toBeGreaterThan(smallTight.h1.fontSize as number)
+      expect(large.paragraph.fontSize).toBeGreaterThan(small.paragraph.fontSize as number)
+      expect(large.paragraph.lineHeight).toBeGreaterThan(small.paragraph.lineHeight as number)
+      expect(large.paragraph.marginBottom).toBeGreaterThan(small.paragraph.marginBottom as number)
+      expect(large.h1.fontSize).toBeGreaterThan(small.h1.fontSize as number)
+      expect(large.listMarker.width).toBeGreaterThan(small.listMarker.width as number)
+      expect(large.checkboxChecked.width).toBeGreaterThan(small.checkboxChecked.width as number)
     })
 
     it('inline code has padded pill background with rounded corners', () => {

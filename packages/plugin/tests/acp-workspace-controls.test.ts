@@ -101,7 +101,17 @@ it('ACP tools enforce session authority, containment, terminal ownership and str
       await peer.call({ method: 'session/new', params: { backend, cwd } })
       const call = (endpoint: string, args: Record<string, unknown>) => peer.call({ method: 'dsh/toolCall', params: { backend, sessionId: 'native-1', endpoint, args } })
       await expect(call('workspaceFiles/list', { workspaceFileScopeId: scope, path: '.' })).resolves.toMatchObject({ path: '.', entries: expect.arrayContaining([expect.objectContaining({ name: 'a.txt' })]) })
-      for (const path of ['..', 'outside']) await expect(call('workspaceFiles/list', { workspaceFileScopeId: scope, path })).rejects.toMatchObject({ code: 'ACP_WORKSPACE_PATH_DENIED' })
+      for (const [path, reason] of [
+        ['..', 'outside-root'],
+        ['outside', 'symlink'],
+        ['missing.txt', 'not-found'],
+        ['a.txt', 'not-regular-file'],
+      ] as const) {
+        await expect(call('workspaceFiles/list', { workspaceFileScopeId: scope, path })).rejects.toMatchObject({
+          code: 'ACP_WORKSPACE_PATH_DENIED',
+          details: { reason },
+        })
+      }
       await expect(call('workspaceFiles/list', { workspaceFileScopeId: otherScope })).rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
       for (const args of [{}, { workspaceFileScopeId: wrongBackendScope }, { workspaceFileScopeId: scope, agentId: otherScope }]) {
         await expect(call('workspaceFiles/list', args)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' })

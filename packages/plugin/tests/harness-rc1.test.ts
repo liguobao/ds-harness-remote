@@ -6,6 +6,7 @@ import Registry from '@deepseek-ai/dsh-typert-registry'
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
+import { createOwnerPeerFactory } from '../src/owner-peer.js'
 import { TypertGatewaySwitch } from '../src/typert-gateway-switch.js'
 import type { TypertGatewayLike } from '../src/typert-gateway-contract.js'
 
@@ -117,5 +118,80 @@ describe('Harness authenticated carrier', () => {
       await Promise.all([streamA.return?.(), streamB.return?.(), access.return?.()])
       switching.restore()
     } finally { await ctx.fiber.dispose() }
+  })
+
+  it('operates end-to-end with stand-in owner Peers when official Peer construction is unavailable', async () => {
+    const ctx = new Context()
+    const control = new AbortController()
+    const iterators: AsyncIterator<unknown>[] = []
+    try {
+      await ctx.plugin(Registry).await()
+      await ctx.plugin(RemoteAccess).await()
+      await ctx.plugin(Gateway).await()
+      let pluginCtx!: Context
+      await ctx.plugin(c => { pluginCtx = c }).await()
+
+      const gateway = ctx.get('typertGateway') as Gateway
+      gateway.registerRemoteEvents(async function* (signal) {
+        if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
+      }, { home: '/fixture' })
+
+      const factory = createOwnerPeerFactory(pluginCtx, undefined, undefined)
+      const peerA = factory()
+      const peerB = factory()
+      const readOnlyPeer = factory({ interactions: 'none' })
+      expect(peerA).toBeDefined()
+      expect(peerB).toBeDefined()
+      expect(readOnlyPeer).toBeDefined()
+      expect(peerA).not.toBe(peerB)
+      expect(peerA).not.toBe(readOnlyPeer)
+
+      const switching = new TypertGatewaySwitch(gateway as unknown as TypertGatewayLike)
+      const a = switching.local(peerA)
+      const b = switching.local(peerB)
+      const ro = switching.local(readOnlyPeer)
+
+      const streamA = (await a.open('$events', { args: {} }, control.signal))[Symbol.asyncIterator]()
+      iterators.push(streamA)
+      const streamB = (await b.open('$events', { args: {} }, control.signal))[Symbol.asyncIterator]()
+      iterators.push(streamB)
+
+      const readyA = (await streamA.next()).value as { type: string; clientId: string }
+      const readyB = (await streamB.next()).value as { type: string; clientId: string }
+      expect(readyA.type).toBe('ready')
+      expect(readyB.type).toBe('ready')
+
+      const crossPeerPayload = {
+        args: { clientId: readyA.clientId, eventId: '00000000-0000-4000-8000-000000000001', outcome: { kind: 'next' } },
+      }
+      expect(await b.dispatch('$events/result', crossPeerPayload, control.signal))
+        .toMatchObject({ ok: false, error: { code: 'gateway/interactions-forbidden' } })
+
+      await expect(ro.open('$events', { args: {} }, control.signal))
+        .rejects.toMatchObject({ code: 'gateway/interactions-forbidden' })
+      const roAccess = (await ro.open('remoteAccess/follow', { args: {} }, control.signal))[Symbol.asyncIterator]()
+      iterators.push(roAccess)
+      expect((await roAccess.next()).value).toMatchObject({ type: 'baseline', owner: true })
+
+      await peerA!.dispose?.()
+      expect(await a.dispatch('session/list', { args: {} }, control.signal))
+        .toMatchObject({ ok: false, error: { code: 'gateway/peer-disposed' } })
+      await expect(a.open('$events', { args: {} }, control.signal))
+        .rejects.toMatchObject({ code: 'gateway/peer-disposed' })
+      expect(peerB!.signal?.aborted).toBe(false)
+
+      const bAccess = (await b.open('remoteAccess/follow', { args: {} }, control.signal))[Symbol.asyncIterator]()
+      iterators.push(bAccess)
+      expect((await bAccess.next()).value).toMatchObject({ type: 'baseline', owner: true })
+
+      await pluginCtx.fiber.dispose()
+      expect(peerB!.signal?.aborted).toBe(true)
+      expect(readOnlyPeer!.signal?.aborted).toBe(true)
+      expect(factory()).toBeUndefined()
+    } finally {
+      control.abort()
+      await Promise.all(iterators.map(iterator => iterator.return?.().catch(() => undefined)))
+      await ctx.fiber.dispose()
+    }
   })
 })

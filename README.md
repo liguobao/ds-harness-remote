@@ -192,6 +192,9 @@ Remote negotiates paths in the order `LAN -> P2P -> TURN -> Relay`.
 
 When WebRTC is unavailable or cannot connect, it falls back to the encrypted WebSocket Relay.
 
+On Linux musl, the Host uses werift.
+Set `DSH_REMOTE_WEBRTC_BACKEND=werift` in the Host environment to use werift on all platforms.
+
 Every path carries the same Noise ciphertext and keeps the same Host/Client identity boundary.
 
 See [Network and transport](docs/network.md) for the topology, control and data planes, NAT behavior, fallback, reconnect semantics, and current validation status.
@@ -206,6 +209,7 @@ See [Network and transport](docs/network.md) for the topology, control and data 
 - General tool RPC and remote desktop are not exposed.
 - The workspace picker lists folders only and returns bounded, read-only directory metadata.
 - Remote file preview cannot write, delete, upload, execute, or open a path in an external application.
+- Markdown images referenced in chat messages follow the same session workspace containment rules and symlink restrictions as `workspaceFiles/*`. Images stored outside the session workspace (or reached through symlinks) cannot be previewed remotely; write generated charts or images inside the session workspace or view them locally on the Host.
 - Codex Remote / Agent ACP is optional, can be disabled, and follows the same encrypted Host permission boundary as the rest of Remote.
 - Removing a device revokes its credentials, membership, and active Remote connections.
 

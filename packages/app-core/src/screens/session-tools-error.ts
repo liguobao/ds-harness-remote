@@ -2,6 +2,11 @@ import { strings } from '../locales/i18n'
 
 export function sessionToolsError(error: unknown, scope: 'general' | 'changes' = 'general'): string {
   const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined
+  const details = typeof error === 'object' && error !== null && 'details' in error ? error.details : undefined
+  const reason = typeof details === 'object' && details !== null && 'reason' in details ? details.reason : undefined
+  if (scope === 'general' && code === 'WORKSPACE_PATH_DENIED' && reason === 'outside-root') {
+    return strings.tools.fileOutsideWorkspace
+  }
   if (code === 'TERMINAL_DISABLED') return strings.tools.terminalDisabled
   if (code === 'terminal/control-unavailable') return strings.tools.controlDenied
   if (code === 'PERMISSION_DENIED') return strings.tools.accessDenied

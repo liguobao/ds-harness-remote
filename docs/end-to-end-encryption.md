@@ -92,7 +92,6 @@ Noise transport plaintext 承载 Remote RPC/Event envelope，以及 envelope 内
 - Prompt、回复、问题与 permission 响应；
 - Workspace、Session、模型与设置操作的数据；
 - 图片 Prompt 的有界分块；
-- 可选 `dsh-file-viewer` provider 授权后的只读文件 stat、list 和 range read。
 
 Host 解密后仍会通过固定 allowlist 限制可调用的官方 Harness endpoint。端到端加密回答的是“谁能读取或篡改消息”，allowlist 回答的是“已授权远端能调用什么”；两者不能互相替代。
 

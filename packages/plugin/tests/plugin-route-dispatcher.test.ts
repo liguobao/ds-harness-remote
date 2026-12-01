@@ -8,6 +8,38 @@ import { PluginRouteBridge } from '../src/plugin-route-bridge.js'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 
 describe('Host plugin route carrier', () => {
+  it('uses the authenticated local web server for worktree plugin routes', async () => {
+    const received: Array<{ path: string; body: string; cookie: string }> = []
+    const server = createServer((request, response) => {
+      if (request.url === '/') {
+        response.setHeader('set-cookie', 'session=test; HttpOnly')
+        response.end()
+        return
+      }
+      const chunks: Buffer[] = []
+      request.on('data', chunk => chunks.push(Buffer.from(chunk)))
+      request.on('end', () => {
+        received.push({ path: request.url ?? '', body: Buffer.concat(chunks).toString(), cookie: request.headers.cookie ?? '' })
+        response.setHeader('content-type', 'application/json')
+        response.end(JSON.stringify({ path: '/repo/.dsh/gitworktree/new', created: true }))
+      })
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const port = (server.address() as AddressInfo).port
+      const shared = vi.fn()
+      const dispatch = createPluginRouteDispatcher(() => ({
+        createSharedFetchHandler: () => ({ fetch: shared }), authenticatedUrl: url => url,
+      }), () => port)
+      const result = await dispatch('plugin/git-worktree/worktree', { repoPath: '/repo', branch: 'main' }, new AbortController().signal)
+      expect(result).toEqual({ status: 200, json: { path: '/repo/.dsh/gitworktree/new', created: true } })
+      expect(received).toEqual([{ path: '/plugin/git-worktree/worktree',
+        body: JSON.stringify({ repoPath: '/repo', branch: 'main' }), cookie: 'session=test' }])
+      expect(shared).not.toHaveBeenCalled()
+    } finally {
+      server.close()
+    }
+  })
   it('dispatches registered Fetch routes through the official Connection without an HTTP server', async () => {
     const ctx = new Context()
     try {

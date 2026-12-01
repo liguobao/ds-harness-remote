@@ -9,6 +9,7 @@ import type { LoginOutcome } from '../services/login'
 import {
   githubOAuthLoginChannel,
   googleOAuthLoginChannel,
+  qqOAuthLoginChannel,
   loginFlow,
   oauthLoginChannel,
   passwordLoginChannel,
@@ -64,7 +65,7 @@ import { useAttentionStore } from './attention-store'
 import { initialData } from './store-state'
 
 type AccountActions = Pick<AppState,
-  'bootstrap' | 'requireReauth' | 'consumePendingAutoConnect' | 'configureServer' | 'selectServer' | 'startOAuth' | 'startGithubOAuth' | 'startGoogleOAuth' | 'completeOAuth' | 'listQrProviders' | 'listLoginProviders' | 'startQrLogin' | 'pollQrLogin' | 'completeQrLogin' | 'refreshDevices' | 'trustDevice' | 'renameDevice' | 'forgetDevice' | 'resetLocalData' | 'signOut'>
+  'bootstrap' | 'requireReauth' | 'consumePendingAutoConnect' | 'configureServer' | 'selectServer' | 'startOAuth' | 'startGithubOAuth' | 'startGoogleOAuth' | 'startQQOAuth' | 'completeOAuth' | 'listQrProviders' | 'listLoginProviders' | 'startQrLogin' | 'pollQrLogin' | 'completeQrLogin' | 'refreshDevices' | 'trustDevice' | 'renameDevice' | 'forgetDevice' | 'resetLocalData' | 'signOut'>
 
 export function createAccountActions({ set, get }: StoreAccess): AccountActions {
   let accountGeneration = 0
@@ -290,6 +291,24 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
         set({
           pendingOAuthBaseUrl: context.baseUrl,
           pendingOAuthLoginMethod: 'google-oauth',
+          busyAction: undefined,
+        })
+        return url
+      } catch (error) {
+        set({ busyAction: undefined, error: friendlyError(error) })
+        return undefined
+      }
+    },
+    async startQQOAuth(input) {
+      set({ busyAction: qqOAuthLoginChannel.prepareBusyAction, error: undefined })
+      try {
+        const identity = get().identity
+        if (identity === undefined) throw new Error(zhCN.runtime.identityNotReady)
+        const context = await loginFlow.createContext(input, identity)
+        const url = await loginFlow.prepareRedirect(qqOAuthLoginChannel, context)
+        set({
+          pendingOAuthBaseUrl: context.baseUrl,
+          pendingOAuthLoginMethod: 'qq-oauth',
           busyAction: undefined,
         })
         return url
@@ -669,6 +688,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
     startOAuth: input => redirect(() => actions.startOAuth(input)),
     startGithubOAuth: input => redirect(() => actions.startGithubOAuth(input)),
     startGoogleOAuth: input => redirect(() => actions.startGoogleOAuth(input)),
+    startQQOAuth: input => redirect(() => actions.startQQOAuth(input)),
     requireReauth: message => change(() => actions.requireReauth(message)),
     signOut: () => change(() => actions.signOut()),
     resetLocalData: () => change(() => actions.resetLocalData()),

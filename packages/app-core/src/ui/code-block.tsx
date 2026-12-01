@@ -12,10 +12,10 @@ import {
 } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import { useTheme } from './theme-context'
-import { resolveChatMetrics } from './theme'
+import { COLOR_PALETTES, hexToRgba, resolveChatMetrics } from './theme'
 import { monoFontFamily } from './platform-style'
-import { DARK_CODE_PALETTE, highlightCode, LIGHT_CODE_PALETTE, partitionHighlightedCodeTokens, type SyntaxPalette, type SyntaxToken, type SyntaxTokenKind } from './syntax-highlight'
-import { IconWrapFill, IconNowrapFill, IconCopyOutline, IconCheckOutline } from './dsh-icons'
+import { formatCodeLanguageLabel, highlightCode, partitionHighlightedCodeTokens, syntaxPaletteForTheme, type SyntaxPalette, type SyntaxToken, type SyntaxTokenKind } from './syntax-highlight'
+import { IconCopyOutline, IconCheckOutline } from './dsh-icons'
 import { findMatchRanges, type TextMatchRange } from '../screens/chat/chat-search'
 
 export interface CodeBlockSearchHighlight {
@@ -64,9 +64,9 @@ function getPaletteTokenStyles(palette: SyntaxPalette): Record<SyntaxTokenKind, 
   if (cached !== undefined) return cached
   const map: Record<SyntaxTokenKind, StyleProp<TextStyle>> = {
     plain: undefined,
-    comment: [{ color: palette.comment }, styles.commentToken],
+    comment: { color: palette.comment },
     string: { color: palette.string },
-    keyword: [{ color: palette.keyword }, styles.keywordToken],
+    keyword: { color: palette.keyword },
     number: { color: palette.number },
     type: { color: palette.type },
     function: { color: palette.function },
@@ -118,8 +118,10 @@ function renderHighlightedLineTokens(
       token.kind === 'plain' ? token.text : <Text key={i} style={tokenStyles[token.kind]}>{token.text}</Text>,
     )
   }
-  const activeBg = '#F59E0B'
-  const inactiveBg = scheme === 'dark' ? 'rgba(250, 204, 21, 0.34)' : 'rgba(253, 224, 71, 0.52)'
+  const amber = COLOR_PALETTES.amber.scale
+  const activeBg = amber[400]
+  const activeFg = COLOR_PALETTES.graphite.scale[900]
+  const inactiveBg = scheme === 'dark' ? hexToRgba(amber[400], 0.34) : hexToRgba(amber[200], 0.62)
   const out: React.ReactNode[] = []
   let pos = 0
   let rangeIdx = 0
@@ -158,7 +160,7 @@ function renderHighlightedLineTokens(
                 tokenStyles[token.kind],
                 {
                   backgroundColor: isActive ? activeBg : inactiveBg,
-                  color: isActive ? '#0F0F0F' : (token.kind === 'plain' ? palette.plain : palette[token.kind]),
+                  color: isActive ? activeFg : (token.kind === 'plain' ? palette.plain : palette[token.kind]),
                   fontWeight: isActive ? '700' : undefined,
                 },
               ]}
@@ -220,18 +222,19 @@ function splitHighlightedLines(
 
 const ANDROID_SPLIT_LINE_TOKEN_THRESHOLD = 24
 
+export { formatCodeLanguageLabel }
+
 export const CodeBlockView = memo(function CodeBlockView({ code, language, style, searchHighlight }: CodeBlockProps) {
-  const { colors, scheme, appearance } = useTheme()
+  const { colors, scheme, paletteId, appearance } = useTheme()
   const metrics = resolveChatMetrics(appearance)
   const useDarkCode = appearance.codeTheme === 'dark' || (appearance.codeTheme === 'auto' && scheme === 'dark')
   const codeScheme: 'light' | 'dark' = useDarkCode ? 'dark' : 'light'
-  const palette = useDarkCode ? DARK_CODE_PALETTE : LIGHT_CODE_PALETTE
-  const [wrap, setWrap] = useState<boolean>(false)
+  const palette = syntaxPaletteForTheme(colors, codeScheme, codeScheme === scheme ? undefined : paletteId)
   const [copied, setCopied] = useState<boolean>(false)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const cleanCode = (code || '').replace(/\n+$/u, '')
-  const label = (language || 'code').toLowerCase()
+  const label = formatCodeLanguageLabel(language)
   const tokens = React.useMemo(() => highlightCodeCached(cleanCode, language), [cleanCode, language])
   const splitByLine = Platform.OS === 'android' && tokens.length > ANDROID_SPLIT_LINE_TOKEN_THRESHOLD
   const tokenChildren = React.useMemo(() => {
@@ -258,10 +261,6 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
     }
   }, [])
 
-  const handleToggleWrap = useCallback(() => {
-    setWrap(prev => !prev)
-  }, [])
-
   const handleCopy = useCallback(async () => {
     try {
       await Clipboard.setStringAsync(cleanCode)
@@ -279,12 +278,13 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
       color: palette.plain,
       fontSize: metrics.codeFontSize,
       lineHeight: metrics.codeLineHeight,
-      flexShrink: wrap ? 1 : 0,
+      letterSpacing: metrics.codeLetterSpacing,
+      flexShrink: 0,
     },
   ]
 
   const renderedTokens = highlightedLines !== null ? (
-    <View style={wrap ? styles.codeLinesWrap : styles.codeLinesScroll}>
+    <View style={styles.codeLinesScroll}>
       {highlightedLines.map((lineNodes, lineIdx) => (
         <Text key={lineIdx} selectable style={codeTextStyle}>
           {lineNodes}
@@ -298,118 +298,90 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
   )
 
   return (
-    <View style={[styles.container, { backgroundColor: palette.background, borderColor: palette.border }, style]}>
-      <View style={[styles.header, { borderBottomColor: palette.border, backgroundColor: palette.headerBackground }]}>
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: palette.background,
+          borderColor: palette.border,
+          marginTop: Math.max(2, Math.round(metrics.paragraphGap * 0.25)),
+          marginBottom: metrics.paragraphGap,
+        },
+        style,
+      ]}
+    >
+      <View style={styles.header}>
         <Text numberOfLines={1} style={[styles.language, { color: palette.headerText }]}>
           {label}
         </Text>
-        <View style={styles.actions}>
-          <Pressable
-            onPress={handleToggleWrap}
-            accessibilityRole="button"
-            accessibilityLabel={wrap ? 'Switch to scroll mode' : 'Switch to wrap mode'}
-            hitSlop={8}
-            style={({ pressed }) => [
-              styles.actionButton,
-              { opacity: pressed ? 0.6 : 1 },
-            ]}
-          >
-            {wrap ? (
-              <IconNowrapFill size={14} color={palette.plain} />
-            ) : (
-              <IconWrapFill size={14} color={palette.headerText} />
-            )}
-          </Pressable>
-          <Pressable
-            onPress={handleCopy}
-            accessibilityRole="button"
-            accessibilityLabel={copied ? 'Copied' : 'Copy code'}
-            hitSlop={8}
-            style={({ pressed }) => [
-              styles.actionButton,
-              { opacity: pressed ? 0.6 : 1 },
-            ]}
-          >
-            {copied ? (
-              <IconCheckOutline size={14} color={colors.success} />
-            ) : (
-              <IconCopyOutline size={14} color={palette.headerText} />
-            )}
-          </Pressable>
-        </View>
+        <Pressable
+          onPress={handleCopy}
+          accessibilityRole="button"
+          accessibilityLabel={copied ? 'Copied' : 'Copy code'}
+          hitSlop={8}
+          style={({ pressed }) => [
+            styles.actionButton,
+            { opacity: pressed ? 0.6 : 1 },
+          ]}
+        >
+          {copied ? (
+            <IconCheckOutline size={16} color={colors.success} />
+          ) : (
+            <IconCopyOutline size={16} color={palette.headerText} />
+          )}
+        </Pressable>
       </View>
 
-      {wrap ? (
-        <View style={[styles.wrapBody, { padding: 10 }]}>
-          {renderedTokens}
-        </View>
-      ) : (
-        <ScrollView
-          horizontal
-          nestedScrollEnabled
-          showsHorizontalScrollIndicator
-          contentContainerStyle={[styles.scrollContent, { padding: 10 }]}
-          keyboardShouldPersistTaps="handled"
-        >
-          {renderedTokens}
-        </ScrollView>
-      )}
+      <ScrollView
+        horizontal
+        nestedScrollEnabled
+        showsHorizontalScrollIndicator
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+      >
+        {renderedTokens}
+      </ScrollView>
     </View>
   )
 })
 
 const styles = StyleSheet.create({
   container: {
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 16,
+    borderWidth: 1,
     overflow: 'hidden',
-    marginVertical: 6,
     alignSelf: 'stretch',
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 4,
   },
   language: {
-    fontSize: 11,
-    fontWeight: '600',
-    letterSpacing: 0.3,
-    textTransform: 'uppercase',
-  },
-  actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    fontSize: 13,
+    fontWeight: '400',
   },
   actionButton: {
-    width: 26,
-    height: 26,
-    borderRadius: 4,
+    width: 28,
+    height: 28,
+    borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
   scrollContent: {
     minWidth: '100%',
+    paddingHorizontal: 16,
+    paddingTop: 6,
+    paddingBottom: 14,
   },
-  wrapBody: {},
   codeLinesScroll: {
     alignItems: 'flex-start',
-  },
-  codeLinesWrap: {
-    alignSelf: 'stretch',
   },
   codeText: {
     fontFamily: monoFontFamily,
     includeFontPadding: false,
-  },
-  commentToken: {
-    fontStyle: 'italic',
-  },
-  keywordToken: {
-    fontWeight: '600',
   },
 })

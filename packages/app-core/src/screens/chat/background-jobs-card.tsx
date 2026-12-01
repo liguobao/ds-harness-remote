@@ -109,7 +109,7 @@ export const JobStatusGlyph = memo(function JobStatusGlyph({
           <Circle cx="8" cy="8" r="7" fill={colors.success} />
           <Path
             d="M4.5 8.2L6.8 10.5L11.5 5.5"
-            stroke="#FFFFFF"
+            stroke={colors.onSuccess ?? colors.white ?? '#FFFFFF'}
             strokeWidth={1.6}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -176,7 +176,7 @@ export const JobStatusGlyph = memo(function JobStatusGlyph({
       <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }} testID="job-glyph-killed">
         <Svg width={size} height={size} viewBox="0 0 16 16" fill="none">
           <Circle cx="8" cy="8" r="7" fill={colors.muted} />
-          <Rect x="5" y="5" width="6" height="6" rx="1" fill="#FFFFFF" />
+          <Rect x="5" y="5" width="6" height="6" rx="1" fill={colors.background} />
         </Svg>
       </View>
     )
@@ -187,7 +187,7 @@ export const JobStatusGlyph = memo(function JobStatusGlyph({
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }} testID="job-glyph-failed">
       <Svg width={size} height={size} viewBox="0 0 16 16" fill="none">
         <Circle cx="8" cy="8" r="7" fill={colors.danger ?? '#EF4444'} />
-        <Path d="M5.5 5.5L10.5 10.5M10.5 5.5L5.5 10.5" stroke="#FFFFFF" strokeWidth={1.6} strokeLinecap="round" />
+        <Path d="M5.5 5.5L10.5 10.5M10.5 5.5L5.5 10.5" stroke={colors.onDanger ?? colors.white ?? '#FFFFFF'} strokeWidth={1.6} strokeLinecap="round" />
       </Svg>
     </View>
   )

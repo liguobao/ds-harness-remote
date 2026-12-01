@@ -67,6 +67,10 @@ vi.mock('../src/ui/use-themed-styles', () => ({
 vi.mock('../src/screens/dsh-web-screen', () => ({ DshWebScreen: 'DshWebScreen' }))
 vi.mock('../src/screens/device-rename-modal', () => ({ DeviceRenameModal: 'DeviceRenameModal' }))
 vi.mock('../src/screens/connection-hero', () => ({ ConnectionHero: 'ConnectionHero' }))
+vi.mock('../src/services/storage', () => ({
+  loadHostConnectionExpanded: vi.fn(async () => true),
+  saveHostConnectionExpanded: vi.fn(async () => undefined),
+}))
 vi.mock('../src/state/session-catalog-commands', () => ({ shouldPollSessionStatus: () => false }))
 vi.mock('../src/state/store', () => ({
   requireConnectionRpc: vi.fn(),

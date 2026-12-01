@@ -18,3 +18,8 @@ export const googleOAuthLoginChannel = createOAuthRedirectChannel({
   providerId: 'google',
   unsupportedError: zhCN.runtime.googleUnsupported,
 })
+export const qqOAuthLoginChannel = createOAuthRedirectChannel({
+  method: 'qq-oauth',
+  providerId: 'qq',
+  unsupportedError: zhCN.runtime.qqUnsupported,
+})

@@ -15,7 +15,6 @@ import type {
 } from './client-runtime-contract.js'
 import { ClientModeError, fail, isRecord, ok, readAccountVerification, record } from './client-runtime-contract.js'
 import type { CodexVirtualWorkspaceView } from './codex/virtual-harness.js'
-import type { RemoteFileViewerEndpoint } from './file-viewer-contract.js'
 import { LoopbackPreview } from './loopback-preview.js'
 import { isAllowedPluginRoute } from './plugin-route-bridge.js'
 import type { AccountVerification, ClientServerApi, OAuthProvider } from './server-api.js'
@@ -40,7 +39,6 @@ export interface ClientControlContext {
   readonly openCursorWorkspace: (targetDeviceId: string, workspaceId: string, signal?: AbortSignal, backend?: string) => Promise<Record<string, unknown>>
   readonly createCursorWorkspace: (targetDeviceId: string, path: string, signal?: AbortSignal, backend?: string) => Promise<Record<string, unknown>>
   readonly consumeWorkspaceSelection: (selection: RemoteWorkspaceSelection) => Record<string, unknown>
-  readonly callRemoteFileViewer: (endpoint: RemoteFileViewerEndpoint, payload: unknown, signal?: AbortSignal) => Promise<unknown>
   readonly activeCodexRemote: () => ConnectedRemote | undefined
   readonly requireLocalCodex: () => Required<Pick<HostAuthorizationControl, "codexCall" | "codexRespond" | "codexOpenStream" | "codexCloseStream">>
   readonly localCodexAvailable: () => boolean
@@ -300,12 +298,6 @@ export class ClientControl {
           ...(value.backend === 'codex' || isValidAcpBackendId(value.backend) ? { backend: value.backend } : {}),
           ...(typeof value.sessionId === 'string' ? { sessionId: value.sessionId } : {}),
         }))
-      }
-      if (endpoint === 'fileviewer.stat' || endpoint === 'fileviewer.readRange' || endpoint === 'fileviewer.list') {
-        const method = endpoint === 'fileviewer.stat'
-          ? 'stat'
-          : endpoint === 'fileviewer.readRange' ? 'readRange' : 'list'
-        return ok(await this.context.callRemoteFileViewer(method, payload, signal))
       }
       if (endpoint === 'codex.call') {
         const value = record(payload)

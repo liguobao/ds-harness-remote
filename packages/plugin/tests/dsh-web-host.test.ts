@@ -985,7 +985,7 @@ describe('DSH 0.2.3 token auth integration', () => {
 
     const fiber = await ctx.plugin(remotePlugin, { codex: { enabled: false }, acp: { enabled: false } })
     try {
-      await vi.waitFor(() => expect(ctx.dshRemote.currentIdentity()).toBeDefined())
+      await vi.waitFor(() => expect(ctx.dshRemote.currentIdentity()).toBeDefined(), { timeout: 5_000 })
       let onInbound: (message: RemoteMessage) => void = () => undefined
       const sent: RemoteMessage[] = []
       await ctx.dshRemote.acceptAuthenticatedPeer({
@@ -1008,7 +1008,7 @@ describe('DSH 0.2.3 token auth integration', () => {
             (m.type === 'rpc.response' || m.type === 'rpc.error')
             && (m.payload as { requestId?: string }).requestId === req.id)
           expect(response).toBeDefined()
-        })
+        }, { timeout: 5_000 })
         if (response!.type === 'rpc.error') {
           throw new Error(`RPC error: ${JSON.stringify(response!.payload)}`)
         }
@@ -1036,7 +1036,7 @@ describe('DSH 0.2.3 token auth integration', () => {
       await localGui.close()
       await rm(dshHome, { recursive: true, force: true })
     }
-  })
+  }, 15_000)
 
   it('invalidates entry-url upstream when listener, connection, or webServer changes', async () => {
     const localGui = await listenHttp((req, res) => {

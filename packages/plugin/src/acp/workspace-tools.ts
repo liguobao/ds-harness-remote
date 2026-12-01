@@ -20,7 +20,7 @@ export class AcpWorkspaceTools {
       const result = await this.bridge.call(endpoint, payload, AbortSignal.timeout(60_000))
       if (!result) throw new RpcError('METHOD_NOT_ALLOWED', 'The ACP workspace tool is unavailable.')
       const checked = reservation ? this.terminal.result(endpoint, payload, result, reservation) : result
-      if (!checked.ok) throw new RpcError(checked.error.code, checked.error.message)
+      if (!checked.ok) throw new RpcError(checked.error.code, checked.error.message, checked.error.details)
       return checked.value
     } catch (error) {
       if (reservation) this.terminal.result(endpoint, payload, { ok: false, error: { code: error instanceof RpcError ? error.code : 'FAILED', message: '', details: {} } }, reservation)

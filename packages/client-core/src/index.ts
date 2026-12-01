@@ -176,7 +176,12 @@ export class RemoteClientCore {
   private handleError(message: RemoteMessage<RpcErrorPayload>): void {
     const pending = this.takePending(message.payload.requestId)
     if (pending === undefined) return
-    pending.reject(Object.assign(new Error(message.payload.message), { code: message.payload.code }))
+    pending.reject(Object.assign(
+      new Error(message.payload.message),
+      { code: message.payload.code },
+      message.payload.details === undefined ? undefined : { details: message.payload.details },
+      message.payload.retryable === undefined ? undefined : { retryable: message.payload.retryable },
+    ))
   }
 
   private takePending(requestId: string): PendingCall | undefined {

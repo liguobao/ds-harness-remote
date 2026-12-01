@@ -115,26 +115,62 @@ function applyNativeEvent(
   const time = typeof event.time === 'number' && Number.isFinite(event.time) && event.time > 0 ? event.time : undefined
   const usage = nativeUsage(event.data)
   const eventTurn = replyGroup(event.data)
+  const hasUnownedPendingRequest = eventTurn !== undefined && current.some(
+    item => item.turn === undefined && (item.kind === 'approval' || item.kind === 'question') && item.outcome === undefined,
+  )
+  if (next === current && !hasUnownedPendingRequest) return current
+  if (!hasUnownedPendingRequest && isAppendedSingleItem(current, next)) {
+    const appended = next[current.length]!
+    const previous = current.find(old => old.id === appended.id)
+    const enriched = finalizeNativeItem(appended, previous, event, time, eventTurn, usage)
+    return enriched === appended ? next : [...current, enriched]
+  }
+  const currentSet = new Set(current)
+  let previousById: Map<string, ChatItem> | undefined
   return next.map(item => {
-    if (current.includes(item)) {
+    if (currentSet.has(item)) {
       if (eventTurn !== undefined && item.turn === undefined && (item.kind === 'approval' || item.kind === 'question') && item.outcome === undefined) {
         return { ...item, turn: eventTurn }
       }
       return item
     }
-    const previous = current.find(old => old.id === item.id)
-    const previousSeq = previous?.nativeRevisionSeq ?? previous?.nativeSeq
-    if (previousSeq !== undefined && event.seq <= previousSeq) return previous!
-    return {
-      ...item,
-      ...(Number.isSafeInteger(event.seq) && event.seq >= 0 ? { nativeSeq: event.seq } : {}),
-      ...(Number.isFinite(event.seq) && event.seq >= 0 ? { nativeOrderSeq: item.nativeOrderSeq ?? event.seq } : {}),
-      ...(Number.isFinite(event.seq) && event.seq >= 0 ? { nativeRevisionSeq: event.seq } : {}),
-      ...(time === undefined ? {} : { createdAt: time, nativeTime: time }),
-      ...(eventTurn === undefined ? {} : { turn: item.turn ?? eventTurn }),
-      ...(item.kind === 'message' && usage !== undefined ? { usage } : {}),
+    if (!previousById) {
+      previousById = new Map()
+      for (const old of current) {
+        if (!previousById.has(old.id)) previousById.set(old.id, old)
+      }
     }
+    return finalizeNativeItem(item, previousById.get(item.id), event, time, eventTurn, usage)
   })
+}
+
+function isAppendedSingleItem(current: readonly ChatItem[], next: readonly ChatItem[]): boolean {
+  if (next.length !== current.length + 1) return false
+  for (let index = 0; index < current.length; index += 1) {
+    if (next[index] !== current[index]) return false
+  }
+  return true
+}
+
+function finalizeNativeItem(
+  item: ChatItem,
+  previous: ChatItem | undefined,
+  event: NativeSessionEvent,
+  time: number | undefined,
+  eventTurn: string | undefined,
+  usage: ChatMessage['usage'] | undefined,
+): ChatItem {
+  const previousSeq = previous?.nativeRevisionSeq ?? previous?.nativeSeq
+  if (previousSeq !== undefined && event.seq <= previousSeq) return previous!
+  return {
+    ...item,
+    ...(Number.isSafeInteger(event.seq) && event.seq >= 0 ? { nativeSeq: event.seq } : {}),
+    ...(Number.isFinite(event.seq) && event.seq >= 0 ? { nativeOrderSeq: item.nativeOrderSeq ?? event.seq } : {}),
+    ...(Number.isFinite(event.seq) && event.seq >= 0 ? { nativeRevisionSeq: event.seq } : {}),
+    ...(time === undefined ? {} : { createdAt: time, nativeTime: time }),
+    ...(eventTurn === undefined ? {} : { turn: item.turn ?? eventTurn }),
+    ...(item.kind === 'message' && usage !== undefined ? { usage } : {}),
+  }
 }
 
 /** Best-effort Host failure detail from the official turn/end reason shape. */
@@ -208,6 +244,22 @@ export function settleTurnItems(current: ChatItem[], turn?: string, exceptTurn?:
     const owner = item.turn ?? (item.kind === 'message' ? item.replyGroup : undefined)
     return owner !== undefined && owner !== turn
   })
+  let changed = false
+  for (const item of current) {
+    const owner = item.turn ?? (item.kind === 'message' ? item.replyGroup : undefined)
+    if ((turn !== undefined && ((owner !== undefined && owner !== turn) || (owner === undefined && hasOtherOpenTurn)))
+      || (exceptTurn !== undefined && owner === exceptTurn)) continue
+    if ((turn === undefined && exceptTurn !== undefined && owner === undefined
+      && (item.kind === 'approval' || item.kind === 'question') && item.outcome === undefined)
+      || (item.kind === 'message' && item.streaming)
+      || (item.kind === 'tool' && item.state === 'running')
+      || (item.kind === 'approval' && item.outcome === undefined)
+      || (item.kind === 'question' && item.callId === undefined && item.outcome === undefined)) {
+      changed = true
+      break
+    }
+  }
+  if (!changed) return current
   return current.map(item => {
     const owner = item.turn ?? (item.kind === 'message' ? item.replyGroup : undefined)
     if ((turn !== undefined && ((owner !== undefined && owner !== turn) || (owner === undefined && hasOtherOpenTurn)))

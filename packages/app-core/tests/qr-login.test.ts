@@ -23,6 +23,7 @@ describe('QR sign-in Server API', () => {
       { id: 'zhihu', method: 'oauth' },
       { id: 'github', method: 'github-oauth' },
       { id: 'google', method: 'google-oauth' },
+      { id: 'qq', method: 'qq-oauth' },
     ].map(({ id, method }) => ({
       name: id,
       run: async () => {

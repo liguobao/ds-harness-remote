@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { generateKeyPair, NoiseIkSession, createNoisePrologue } from '@dsh-remote/crypto'
 import {
+  SecureMessageCodec,
   SequencedCiphertextReorderBuffer,
   createRpcRequest,
   createRpcResponse,
+  decodeMessage,
+  encodeMessage,
   type RemoteMessage,
 } from '@dsh-remote/protocol'
 import { ClientLiveTransportUpgrader, RemoteClientCore, type UpgradeableSecureChannel } from '@dsh-remote/client-core'
@@ -218,6 +221,9 @@ describe('In-band Transport Upgrade & Reorder / Drain Boundaries', () => {
     const res = await host.activate({ attemptId: 'a1', transport: 'lan', previousLegEndCounter: 0 })
     expect(res.activated).toBe(true)
     expect(res.mode).toBe('TURN')
+    // Two-phase commit: Host stays on Relay until Client confirms switchover via drain.
+    expect(mode).toBe('Relay')
+    await host.drain({ attemptId: 'a1', previousLegEndCounter: 0 })
     expect(mode).toBe('TURN')
 
     // Unverified stats on Host -> rejected cleanly without elevating tier
@@ -332,13 +338,14 @@ describe('In-band Transport Upgrade & Reorder / Drain Boundaries', () => {
     expect(oldP2pDisposed).toBe(false)
 
     // Client confirms drain watermark = 4 over new LAN leg, and c4 arrives on LAN before trailing c3:
-    serverChannel.confirmPreviousLegDrain('att-lan', 4)
+    expect(serverChannel.confirmPreviousLegDrain('att-lan', 4)).toBe(false)
     serverChannel.receive(4, c4)
     expect(oldP2pDisposed).toBe(false)
 
     // Trailing c3 arrives from old P2P leg -> receivingCounter reaches 5 >= 4, old P2P leg disposes immediately!
     serverChannel.receive(3, c3)
     expect(oldP2pDisposed).toBe(true)
+    expect(serverChannel.confirmPreviousLegDrain('att-lan', 4)).toBe(true)
     expect(hostReceived.map(m => m.id)).toEqual(['m0', 'm1', 'm2', 'm3', 'm4'])
   })
 
@@ -406,6 +413,7 @@ describe('In-band Transport Upgrade & Reorder / Drain Boundaries', () => {
         rtc.onClose(() => { hostClosed = true })
         return hostOutboundCounter
       },
+      confirmPreviousLegDrain: () => true,
       publishEvent: async evt => {
         clientMsgHandler?.(new TextEncoder().encode(JSON.stringify(evt)))
       },
@@ -475,5 +483,550 @@ describe('In-band Transport Upgrade & Reorder / Drain Boundaries', () => {
     expect(mode).toBe('Relay')
 
     await host.closeAll()
+  })
+
+  it('survives Client activate RPC timeout racing Host activate without tearing down the healthy old leg or splitting Noise counters', async () => {
+    const runTimeoutRaceScenario = async (activateRelayDelayMs: number, expectUpgraded: boolean) => {
+      vi.useFakeTimers()
+      try {
+        const hostKeys = generateKeyPair()
+        const clientKeys = generateKeyPair()
+        const connectionId = `conn-activate-race-${activateRelayDelayMs}`
+        const prologue = createNoisePrologue(connectionId, 'host-1', 'client-1')
+        const clientNoise = new NoiseIkSession({
+          role: 'initiator',
+          localPrivateKey: clientKeys.privateKey,
+          localPublicKey: clientKeys.publicKey,
+          remotePublicKey: hostKeys.publicKey,
+          prologue,
+        })
+        const hostNoise = new NoiseIkSession({
+          role: 'responder',
+          localPrivateKey: hostKeys.privateKey,
+          localPublicKey: hostKeys.publicKey,
+          remotePublicKey: clientKeys.publicKey,
+          prologue,
+        })
+        hostNoise.readHandshake(clientNoise.writeHandshake())
+        clientNoise.readHandshake(hostNoise.writeHandshake())
+
+        const { clientFactory, hostFactory, pairs } = createPairedRtcFactories(() => 'P2P')
+        const clientCodecIn = new SecureMessageCodec()
+        const clientCodecOut = new SecureMessageCodec()
+        const attachedLegs = new Set<SequencedOutboundTransport>()
+        const detachedLegs: SequencedOutboundTransport[] = []
+        let clientActiveLeg: SequencedOutboundTransport | undefined
+        let clientMsgCb: ((data: Uint8Array) => void) | undefined
+        let hostDroppedTunnel = false
+        let hostActiveRtc: unknown
+        let hostMode: TransportTier = 'Relay'
+
+        // Propagate Client PC/DC close to Host DC after one RTT, matching real SCTP close propagation.
+        const propagatingClientFactory: RtcPeerConnectionFactory = {
+          create(cfg) {
+            const pc = clientFactory.create(cfg)
+            const pair = pairs[pairs.length - 1]!
+            const origClose = pc.close.bind(pc)
+            pc.close = () => {
+              origClose()
+              setTimeout(() => {
+                if (pair.hostDc && pair.hostDc.readyState !== 'closed') {
+                  pair.hostDc.readyState = 'closed'
+                  pair.hostDc.onclose?.()
+                }
+              }, 80)
+            }
+            return pc
+          },
+        }
+
+        const deliverToClient = (counter: number | undefined, ciphertext: Uint8Array) => {
+          if (counter !== undefined && counter !== Number(clientNoise.receivingCounter())) {
+            throw new Error(`Client Noise counter mismatch: got ${counter}, expected ${clientNoise.receivingCounter()}`)
+          }
+          const pt = clientCodecIn.decode(clientNoise.decrypt(ciphertext))
+          if (pt !== undefined) clientMsgCb?.(pt)
+        }
+
+        let hostChannel!: ServerNoiseChannel
+        const hostUpgrade = new TransportUpgradeHost({
+          connectionId,
+          peerDeviceId: 'client-1',
+          currentMode: () => hostChannel.mode,
+          outboundCounter: () => hostChannel.outboundCounter,
+          loadRtcFactory: async () => hostFactory,
+          fetchIceServers: async () => [],
+          onReceiveSequencedCiphertext: (counter, cipher, src) => hostChannel.receive(counter, cipher, src),
+          adoptRtc: async (rtc, nextMode, attemptId) => {
+            hostActiveRtc = rtc
+            hostMode = nextMode
+            rtc.onClose(() => {
+              if (hostActiveRtc === rtc) {
+                hostDroppedTunnel = true
+                void hostChannel.close('CONNECTION_FAILED')
+              }
+            })
+            return hostChannel.upgradeTransport(
+              nextMode,
+              async (counter, ciphertext) => {
+                const framed = wrapUpgradedTransportFrame(counter, ciphertext)
+                await rtc.send(framed)
+              },
+              undefined,
+              attemptId,
+            )
+          },
+          confirmPreviousLegDrain: (attemptId, ctr) => hostChannel.confirmPreviousLegDrain(attemptId, ctr),
+          publishEvent: async () => undefined,
+        })
+
+        hostChannel = new ServerNoiseChannel(
+          {
+            connectionId,
+            membershipId: 'mem-1',
+            peer: {
+              deviceId: 'client-1',
+              name: 'Client',
+              platform: 'android',
+              publicKey: clientKeys.publicKey,
+              membershipId: 'mem-1',
+              trustedAt: '2026-01-01T00:00:00Z',
+            },
+            preferredTransports: ['lan', 'p2p', 'relay'],
+            noise: hostNoise,
+            transport: 'relay',
+          } as never,
+          async ciphertext => {
+            setTimeout(() => {
+              if (!hostDroppedTunnel) deliverToClient(undefined, ciphertext)
+            }, 10)
+          },
+          async () => { hostDroppedTunnel = true },
+          'Relay',
+        )
+
+        hostChannel.onMessage(msg => {
+          if (msg.type !== 'rpc.request') return
+          const payload = msg.payload as { method: string; params: unknown }
+          void (async () => {
+            let result: unknown
+            switch (payload.method) {
+              case 'remote.transport.upgrade.offer': result = await hostUpgrade.offer(payload.params); break
+              case 'remote.transport.upgrade.ice': result = await hostUpgrade.addIce(payload.params); break
+              case 'remote.transport.upgrade.activate': result = await hostUpgrade.activate(payload.params); break
+              case 'remote.transport.upgrade.drain': result = await hostUpgrade.drain(payload.params); break
+              case 'remote.transport.upgrade.abort': result = await hostUpgrade.abort(payload.params); break
+              case 'ping.health': result = { ok: true }; break
+            }
+            await hostChannel.send(createRpcResponse(msg.id, result))
+          })()
+        })
+
+        const clientChannel: UpgradeableSecureChannel = {
+          get outboundCounter() { return Number(clientNoise.sendingCounter()) },
+          attachIncomingLeg: leg => {
+            attachedLegs.add(leg)
+            leg.onSequencedMessage((counter, cipher) => deliverToClient(counter, cipher))
+          },
+          switchOutboundLeg: async leg => {
+            clientActiveLeg = leg
+            return Number(clientNoise.sendingCounter())
+          },
+          detachLeg: async leg => {
+            attachedLegs.delete(leg)
+            detachedLegs.push(leg)
+            await leg.close()
+          },
+        }
+
+        let nextRelayArrivalAt = 0
+        const clientTransport = {
+          connect: async () => undefined,
+          send: async (bytes: Uint8Array) => {
+            for (const pt of clientCodecOut.encode(bytes)) {
+              const cipher = clientNoise.encrypt(pt)
+              const counter = Number(clientNoise.sendingCounter() - 1n)
+              if (clientActiveLeg !== undefined && isSequencedOutboundTransport(clientActiveLeg)) {
+                await clientActiveLeg.sendSequenced(counter, cipher)
+              } else {
+                const text = new TextDecoder().decode(bytes)
+                const now = Date.now()
+                const baseDelay = text.includes('remote.transport.upgrade.activate')
+                  ? activateRelayDelayMs
+                  : 10
+                nextRelayArrivalAt = Math.max(nextRelayArrivalAt + 15, now + baseDelay)
+                const delayMs = Math.max(10, nextRelayArrivalAt - now)
+                setTimeout(() => {
+                  hostChannel.receive(counter, cipher)
+                }, delayMs)
+              }
+            }
+          },
+          onMessage: (cb: (data: Uint8Array) => void) => { clientMsgCb = cb; return () => { clientMsgCb = undefined } },
+          onClose: () => () => undefined,
+          close: async () => undefined,
+          getStats: () => ({ mode: hostMode, connected: !hostDroppedTunnel, bytesSent: 0, bytesReceived: 0 }),
+        }
+
+        const clientCore = new RemoteClientCore(clientTransport)
+        await clientCore.connect()
+
+        const upgrader = new ClientLiveTransportUpgrader({
+          connectionId,
+          rpc: clientCore,
+          channel: clientChannel,
+          rtcFactory: propagatingClientFactory,
+        })
+
+        const promotePromise = upgrader.promote()
+        await vi.advanceTimersByTimeAsync(9_000)
+        const upgraded = await promotePromise
+        expect(upgraded).toBe(expectUpgraded)
+        if (!expectUpgraded) {
+          expect(detachedLegs).toHaveLength(1)
+        }
+        expect(attachedLegs.size).toBe(expectUpgraded ? 1 : 0)
+
+        await vi.advanceTimersByTimeAsync(1_000)
+
+        // Healthy session must survive intact without Noise counter split or Host dropTunnel.
+        expect(hostDroppedTunnel).toBe(false)
+        expect(hostChannel.mode).toBe(expectUpgraded ? 'P2P' : 'Relay')
+        const pingPromise = clientCore.rpc('ping.health', {}, undefined, 2_000)
+        await vi.advanceTimersByTimeAsync(100)
+        await expect(pingPromise).resolves.toEqual({ ok: true })
+
+        await upgrader.close()
+        await hostUpgrade.closeAll()
+        await clientCore.close()
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+
+    // 1. 6.005s delay: beats 8s Client timeout cleanly after fix; used to race 6s Client timeout and trigger dropTunnel.
+    await runTimeoutRaceScenario(6_005, true)
+    // 2. 8.005s delay: exceeds even 8s Client timeout so Client aborts & closes RTC before Host receives activate;
+    //    Host must stay on Relay without adopting/tearing down the tunnel, and Noise counters must stay aligned.
+    await runTimeoutRaceScenario(8_005, false)
+  })
+
+  it('does not roll back or close the upgraded leg if onUpgraded throws after switchOutboundLeg commits', async () => {
+    const { clientFactory, hostFactory, pairs } = createPairedRtcFactories(() => 'P2P')
+    let hostMode: TransportTier = 'Relay'
+    let abortCalled = false
+    let detachCalled = false
+    let clientMsgHandler: ((data: Uint8Array) => void) | undefined
+    let hostUpgrade!: TransportUpgradeHost
+
+    const channel: UpgradeableSecureChannel = {
+      get outboundCounter() { return 1 },
+      attachIncomingLeg: () => undefined,
+      switchOutboundLeg: async () => 1,
+      detachLeg: async leg => { detachCalled = true; await leg.close() },
+    }
+    const clientTransport = {
+      connect: async () => undefined,
+      send: async (bytes: Uint8Array) => {
+        const msg = JSON.parse(new TextDecoder().decode(bytes)) as RemoteMessage<{ method: string; params: unknown }>
+        if (msg.type !== 'rpc.request') return
+        let result: unknown
+        switch (msg.payload.method) {
+          case 'remote.transport.upgrade.offer': result = await hostUpgrade.offer(msg.payload.params); break
+          case 'remote.transport.upgrade.ice': result = await hostUpgrade.addIce(msg.payload.params); break
+          case 'remote.transport.upgrade.activate': result = await hostUpgrade.activate(msg.payload.params); break
+          case 'remote.transport.upgrade.drain': result = await hostUpgrade.drain(msg.payload.params); break
+          case 'remote.transport.upgrade.abort': abortCalled = true; result = await hostUpgrade.abort(msg.payload.params); break
+        }
+        clientMsgHandler?.(new TextEncoder().encode(JSON.stringify(createRpcResponse(msg.id, result))))
+      },
+      onMessage: (cb: (data: Uint8Array) => void) => { clientMsgHandler = cb; return () => { clientMsgHandler = undefined } },
+      onClose: () => () => undefined,
+      close: async () => undefined,
+      getStats: () => ({ mode: hostMode, connected: true, bytesSent: 0, bytesReceived: 0 }),
+    }
+    const clientCore = new RemoteClientCore(clientTransport)
+    await clientCore.connect()
+
+    hostUpgrade = new TransportUpgradeHost({
+      connectionId: 'conn-post-commit',
+      peerDeviceId: 'client-1',
+      currentMode: () => hostMode,
+      outboundCounter: () => 0,
+      loadRtcFactory: async () => hostFactory,
+      fetchIceServers: async () => [],
+      onReceiveSequencedCiphertext: () => undefined,
+      adoptRtc: async (_rtc, next) => { hostMode = next; return 0 },
+      publishEvent: async evt => { clientMsgHandler?.(new TextEncoder().encode(JSON.stringify(evt))) },
+    })
+
+    const upgrader = new ClientLiveTransportUpgrader({
+      connectionId: 'conn-post-commit',
+      rpc: clientCore,
+      channel,
+      rtcFactory: clientFactory,
+      onUpgraded: () => { throw new Error('UI callback failure') },
+    })
+
+    await expect(upgrader.promote()).resolves.toBe(true)
+    expect(upgrader.currentMode).toBe('P2P')
+    expect(abortCalled).toBe(false)
+    expect(detachCalled).toBe(false)
+    expect(pairs[0]?.clientDc?.readyState).toBe('open')
+
+    await upgrader.close()
+    await hostUpgrade.closeAll()
+    await clientCore.close()
+  })
+
+  it('rejects disconnected candidate RTC in activate and drain without calling adoptRtc', async () => {
+    let adoptCalls = 0
+    const { clientFactory, hostFactory, pairs } = createPairedRtcFactories(() => 'P2P')
+    const host = new TransportUpgradeHost({
+      connectionId: 'conn-disconnected-guard',
+      peerDeviceId: 'peer-1',
+      currentMode: () => 'Relay',
+      outboundCounter: () => 0,
+      loadRtcFactory: async () => hostFactory,
+      fetchIceServers: async () => [],
+      onReceiveSequencedCiphertext: () => undefined,
+      adoptRtc: async () => { adoptCalls += 1; return 0 },
+      publishEvent: async () => undefined,
+    })
+
+    const pc1 = clientFactory.create({})
+    pc1.createDataChannel('dsh')
+    const ans1 = await host.offer({ attemptId: 'disc-1', sdp: 'v=0\r\noffer1' })
+    await pc1.setRemoteDescription({ type: 'answer', sdp: ans1.sdp })
+    // Wait for RtcDataChannelTransport.resolveSelectedTransport() to finish opening, then mark DC closed.
+    await new Promise(resolve => setTimeout(resolve, 350))
+    pairs[0]!.hostDc!.readyState = 'closed'
+    const act1 = await host.activate({ attemptId: 'disc-1' })
+    expect(act1.activated).toBe(false)
+    expect(adoptCalls).toBe(0)
+
+    // Simulate Host DataChannel disconnecting after activate succeeded, right before drain arrives.
+    const pc2 = clientFactory.create({})
+    pc2.createDataChannel('dsh')
+    const ans2 = await host.offer({ attemptId: 'disc-2', sdp: 'v=0\r\noffer2' })
+    await pc2.setRemoteDescription({ type: 'answer', sdp: ans2.sdp })
+    await Promise.resolve()
+    const act2 = await host.activate({ attemptId: 'disc-2' })
+    expect(act2.activated).toBe(true)
+    pairs[1]!.hostDc!.readyState = 'closed'
+    await expect(host.drain({ attemptId: 'disc-2', previousLegEndCounter: 0 })).rejects.toThrow(/no longer connected|closed/)
+    expect(adoptCalls).toBe(0)
+
+    await host.closeAll()
+  })
+
+  it('defers Host disposal of old WebRTC leg until Client finishes draining when Host sent extra frames between activate and drain', async () => {
+    const hostKeys = generateKeyPair()
+    const clientKeys = generateKeyPair()
+    const connectionId = 'conn-p2p-lan-inflight'
+    const prologue = createNoisePrologue(connectionId, 'host-1', 'client-1')
+    const clientNoise = new NoiseIkSession({
+      role: 'initiator',
+      localPrivateKey: clientKeys.privateKey,
+      localPublicKey: clientKeys.publicKey,
+      remotePublicKey: hostKeys.publicKey,
+      prologue,
+    })
+    const hostNoise = new NoiseIkSession({
+      role: 'responder',
+      localPrivateKey: hostKeys.privateKey,
+      localPublicKey: hostKeys.publicKey,
+      remotePublicKey: clientKeys.publicKey,
+      prologue,
+    })
+    hostNoise.readHandshake(clientNoise.writeHandshake())
+    clientNoise.readHandshake(hostNoise.writeHandshake())
+
+    const { clientFactory, hostFactory } = createPairedRtcFactories(() => 'LAN')
+    let oldP2pClosed = false
+    const oldP2pRtc = { close: vi.fn(async () => { oldP2pClosed = true }) } as never
+    let hostChannel!: ServerNoiseChannel
+    let awaitPeerCloseSeen: boolean | undefined
+
+    const hostUpgrade = new TransportUpgradeHost({
+      connectionId,
+      peerDeviceId: 'client-1',
+      currentMode: () => hostChannel.mode,
+      outboundCounter: () => hostChannel.outboundCounter,
+      loadRtcFactory: async () => hostFactory,
+      fetchIceServers: async () => [],
+      onReceiveSequencedCiphertext: (counter, cipher, src) => hostChannel.receive(counter, cipher, src),
+      adoptRtc: async (rtc, nextMode, attemptId, adoptOptions) => {
+        awaitPeerCloseSeen = adoptOptions?.awaitPeerCloseBeforeDispose
+        return hostChannel.upgradeTransport(
+          nextMode,
+          async (counter, cipher) => { await rtc.send(wrapUpgradedTransportFrame(counter, cipher)) },
+          oldP2pRtc,
+          attemptId,
+          () => { oldP2pClosed = true },
+          adoptOptions?.awaitPeerCloseBeforeDispose,
+        )
+      },
+      confirmPreviousLegDrain: (attemptId, ctr) => hostChannel.confirmPreviousLegDrain(attemptId, ctr),
+      publishEvent: async () => undefined,
+    })
+
+    const sentOnOldP2p: Uint8Array[] = []
+    hostChannel = new ServerNoiseChannel(
+      {
+        connectionId,
+        membershipId: 'mem-1',
+        peer: { deviceId: 'client-1', name: 'Client', platform: 'android', publicKey: clientKeys.publicKey, membershipId: 'mem-1', trustedAt: '2026-01-01T00:00:00Z' },
+        preferredTransports: ['lan', 'p2p', 'relay'],
+        noise: hostNoise,
+        transport: 'p2p',
+      } as never,
+      async cipher => { sentOnOldP2p.push(cipher) },
+      async () => undefined,
+      'P2P',
+    )
+
+    const pc = clientFactory.create({})
+    pc.createDataChannel('dsh')
+    const ans = await hostUpgrade.offer({ attemptId: 'p2p-lan-1', sdp: 'v=0\r\noffer' })
+    await pc.setRemoteDescription({ type: 'answer', sdp: ans.sdp })
+
+    // Simulate activate returning, activateResp sent (ctr 0), plus an extra Host app event sent on old P2P (ctr 1) before drain!
+    const act = await hostUpgrade.activate({ attemptId: 'p2p-lan-1' })
+    expect(act.activated).toBe(true)
+    await hostChannel.send(createRpcResponse('act-id', act))
+    await hostChannel.send(createRpcRequest('harness.transport.describe', { step: 'between-activate-and-drain' }))
+    expect(sentOnOldP2p).toHaveLength(2)
+
+    // Now Client sends drain on LAN: Host must NOT unilaterally close oldP2pRtc because ctr 1 may still be in flight!
+    const drained = await hostUpgrade.drain({ attemptId: 'p2p-lan-1', previousLegEndCounter: 0 })
+    expect(drained.previousLegEndCounter).toBe(2)
+    expect(awaitPeerCloseSeen).toBe(true)
+    expect(oldP2pClosed).toBe(false)
+
+    // Client receives both old P2P frames in order and then releases oldP2pRtc cleanly.
+    const c0 = clientNoise.decrypt(sentOnOldP2p[0]!)
+    const c1 = clientNoise.decrypt(sentOnOldP2p[1]!)
+    expect(decodeMessage(c0).type).toBe('rpc.response')
+    expect(decodeMessage(c1).type).toBe('rpc.request')
+    hostChannel.releaseDrainingLeg(oldP2pRtc)
+
+    await hostUpgrade.closeAll()
+  })
+
+  it('keeps pendingConfirm alive across 8s activate + 5s reorder delay (12s) and reports drained=true', async () => {
+    vi.useFakeTimers()
+    try {
+      let adoptCalls = 0
+      const { clientFactory, hostFactory } = createPairedRtcFactories(() => 'LAN')
+      const host = new TransportUpgradeHost({
+        connectionId: 'conn-confirm-ttl',
+        peerDeviceId: 'peer-1',
+        currentMode: () => 'Relay',
+        outboundCounter: () => 0,
+        loadRtcFactory: async () => hostFactory,
+        fetchIceServers: async () => [],
+        onReceiveSequencedCiphertext: () => undefined,
+        adoptRtc: async () => { adoptCalls += 1; return 4 },
+        confirmPreviousLegDrain: () => true,
+        publishEvent: async () => undefined,
+      })
+
+      const pc = clientFactory.create({})
+      pc.createDataChannel('dsh')
+      const ans = await host.offer({ attemptId: 'ttl-1', sdp: 'v=0\r\noffer' })
+      await pc.setRemoteDescription({ type: 'answer', sdp: ans.sdp })
+      await vi.advanceTimersByTimeAsync(350)
+
+      const act = await host.activate({ attemptId: 'ttl-1' })
+      expect(act.activated).toBe(true)
+
+      // Simulate slow activate delivery + reorder delay totaling 12s (< 15s DEFAULT_CONFIRM_TTL_MS).
+      await vi.advanceTimersByTimeAsync(12_000)
+      const drained = await host.drain({ attemptId: 'ttl-1', previousLegEndCounter: 2 })
+      expect(drained).toEqual({ ok: true, drained: true, previousLegEndCounter: 4 })
+      expect(adoptCalls).toBe(1)
+
+      await host.closeAll()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps draining old Relay leg open across the 5s reorder window so slow in-flight Relay frames are not dropped at 3s', async () => {
+    vi.useFakeTimers()
+    try {
+      const hostKeys = generateKeyPair()
+      const clientKeys = generateKeyPair()
+      const connectionId = 'conn-relay-drain-window'
+      const prologue = createNoisePrologue(connectionId, 'host-1', 'client-1')
+      const clientNoise = new NoiseIkSession({
+        role: 'initiator',
+        localPrivateKey: clientKeys.privateKey,
+        localPublicKey: clientKeys.publicKey,
+        remotePublicKey: hostKeys.publicKey,
+        prologue,
+      })
+      const hostNoise = new NoiseIkSession({
+        role: 'responder',
+        localPrivateKey: hostKeys.privateKey,
+        localPublicKey: hostKeys.publicKey,
+        remotePublicKey: clientKeys.publicKey,
+        prologue,
+      })
+      hostNoise.readHandshake(clientNoise.writeHandshake())
+      clientNoise.readHandshake(hostNoise.writeHandshake())
+
+      const hostReceived: RemoteMessage[] = []
+      let channelClosed = false
+      let oldRelayDisposed = false
+      const oldRelaySocket = {}
+      const serverChannel = new ServerNoiseChannel(
+        {
+          connectionId,
+          membershipId: 'mem-1',
+          peer: { deviceId: 'client-1', name: 'Client', platform: 'android', publicKey: clientKeys.publicKey, membershipId: 'mem-1', trustedAt: '2026-01-01T00:00:00Z' },
+          preferredTransports: ['lan', 'p2p', 'relay'],
+          noise: hostNoise,
+          transport: 'relay',
+        } as never,
+        async () => undefined,
+        async () => { channelClosed = true },
+        'Relay',
+      )
+      serverChannel.onMessage(msg => hostReceived.push(msg))
+
+      const encodeClientMsg = (id: string) => {
+        const req = createRpcRequest('harness.transport.describe', {})
+        req.id = id
+        return clientNoise.encrypt(new TextEncoder().encode(JSON.stringify(req)))
+      }
+      const c0 = encodeClientMsg('slow-relay-0')
+      const c1 = encodeClientMsg('fast-webrtc-1')
+
+      await serverChannel.upgradeTransport('LAN', async () => undefined, oldRelaySocket, 'att-1', () => {
+        oldRelayDisposed = true
+      })
+
+      // Fast WebRTC frame c1 overtakes slow Relay frame c0 at +100ms, arming the 5s reorder window.
+      vi.advanceTimersByTime(100)
+      serverChannel.receive(1, c1)
+      expect(hostReceived).toHaveLength(0)
+
+      // At +4,500ms (past the old 3s drain timer, still within the 5s reorder window),
+      // the old Relay leg must STILL be alive so trailing c0 is not dropped.
+      vi.advanceTimersByTime(4_400)
+      expect(oldRelayDisposed).toBe(false)
+      expect(channelClosed).toBe(false)
+
+      serverChannel.receive(0, c0)
+      expect(hostReceived.map(m => m.id)).toEqual(['slow-relay-0', 'fast-webrtc-1'])
+      expect(channelClosed).toBe(false)
+
+      expect(serverChannel.confirmPreviousLegDrain('att-1', 2)).toBe(true)
+      expect(oldRelayDisposed).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

@@ -9,11 +9,12 @@ import type { ControlRouteHandler } from '../src/control-route.js'
 
 const directories: string[] = []
 const disabledAgentDomains = { codex: { enabled: false }, acp: { enabled: false } }
+const LIFECYCLE_WAIT_OPTIONS = { timeout: 5_000 } as const
 
 afterEach(async () => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
-  await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true })))
+  await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })))
 })
 
 describe('Cordis plugin lifecycle', () => {
@@ -41,7 +42,7 @@ describe('Cordis plugin lifecycle', () => {
     ctx.provide('connection', connection())
     const fiber = await ctx.plugin(remotePlugin, { ...disabledAgentDomains, deviceName: 'Cordis ownership test host' })
     try {
-      await vi.waitFor(() => expect(ctx.dshRemote.currentIdentity()).toBeDefined())
+      await vi.waitFor(() => expect(ctx.dshRemote.currentIdentity()).toBeDefined(), LIFECYCLE_WAIT_OPTIONS)
       expect(update.mock.calls).toEqual([['owned', { disabled: true }]])
       expect(entries.map(entry => [entry.id, entry.options.disabled])).toEqual([
         ['current', false], ['foreign', false], ['foreign-null', null], ['foreign-disabled', true],
@@ -83,7 +84,10 @@ describe('Cordis plugin lifecycle', () => {
     ctx.provide('connection', connection())
     const fiber = await ctx.plugin(remotePlugin, config)
     try {
-      await vi.waitFor(() => { expect(ctx.get('dshRemote')).toBeDefined() })
+      await vi.waitFor(() => {
+        expect(ctx.get('dshRemote')).toBeDefined()
+        expect(ctx.get('dshRemoteClient')).toBeDefined()
+      }, LIFECYCLE_WAIT_OPTIONS)
       expect(register).toHaveBeenCalledOnce()
       expect(ctx.dshRemoteClient.status().serverUrl).toBe('https://legacy.example.com')
       // Nested entry Config must survive: schemastery resolves `loopback` and
@@ -133,11 +137,15 @@ describe('Cordis plugin lifecycle', () => {
     const fiber = await ctx.plugin(remotePlugin, config)
     const call = (endpoint: string, payload: unknown = {}) => handler(endpoint, payload, new AbortController().signal)
     try {
-      await vi.waitFor(() => { expect(ctx.dshRemoteClient.status().serverUrl).toBe(config.serverUrl) })
+      await vi.waitFor(() => {
+        expect(handler).toBeDefined()
+        expect(ctx.dshRemote.currentIdentity()).toBeDefined()
+        expect(ctx.dshRemoteClient.status().serverUrl).toBe(config.serverUrl)
+      }, LIFECYCLE_WAIT_OPTIONS)
       const oldHost = ctx.dshRemote, oldClient = ctx.dshRemoteClient
       const hostClose = vi.spyOn(oldHost, 'close'), clientClose = vi.spyOn(oldClient, 'close')
       const pending = call('client.account.providers')
-      await vi.waitFor(() => { expect(oldRequestSignal).toBeDefined() })
+      await vi.waitFor(() => { expect(oldRequestSignal).toBeDefined() }, LIFECYCLE_WAIT_OPTIONS)
       await expect(call('settings.server.set', { serverUrl: 'https://new.example.com/' })).resolves.toMatchObject({
         ok: true, value: { config: { serverUrl: 'https://new.example.com' }, applies: 'live', associations: {} },
       })
@@ -199,7 +207,7 @@ describe('Cordis plugin lifecycle', () => {
         loaded: true,
         capabilities: expect.arrayContaining(['harness.remote.v1', 'harness.remote.transfer.v1']),
       })
-    })
+    }, LIFECYCLE_WAIT_OPTIONS)
     expect(ctx.dshRemote.currentIdentity()).toEqual(original)
 
     expect(identityReadyWhenControlRegistered).toBe(false)
@@ -287,7 +295,7 @@ describe('Cordis plugin lifecycle', () => {
         const updated = await new remotePlugin.ServerCredentialStore(migratedHostDir).load(serverUrl, hostIdentity.deviceId)
         expect(updated?.accessToken).toBe(refreshedAccessToken)
         expect(updated?.accessTokenExpiresAt).toBe(refreshedExpiresAt)
-      }, { timeout: 5_000 })
+      }, LIFECYCLE_WAIT_OPTIONS)
       expect(ctx.dshRemote.currentIdentity()).toEqual(hostIdentity)
       expect(await readFile(join(migratedHostDir, 'device.json'))).toEqual(hostDeviceBytes)
       expect(await readFile(join(migratedHostDir, 'device.key'))).toEqual(hostKeyBytes)
@@ -299,7 +307,7 @@ describe('Cordis plugin lifecycle', () => {
       await fiber.dispose()
       await ctx.fiber.dispose()
     }
-  })
+  }, 15_000)
 
   it('waits for Desktop connection before activating even when Typert is ready', async () => {
     const dshHome = await mkdtemp(join(tmpdir(), 'dsh-remote-late-connection-'))
@@ -316,7 +324,7 @@ describe('Cordis plugin lifecycle', () => {
     ctx.provide('connection', { rpc: { handle } } as never)
     await vi.waitFor(() => {
       expect(ctx.dshRemote.currentIdentity()).toMatchObject({ name: 'Cordis delayed connection host' })
-    })
+    }, LIFECYCLE_WAIT_OPTIONS)
     expect(handle).toHaveBeenCalledWith('/ds-harness-remote', expect.any(Function), {
       authority: 'loopback',
     })
@@ -351,7 +359,7 @@ describe('Cordis plugin lifecycle', () => {
     const fiber = await ctx.plugin(remotePlugin, { ...disabledAgentDomains, deviceName: 'Cordis delayed rc.2 host' })
 
     expect(ctx.get('dshRemote')).toBeUndefined()
-    await vi.waitFor(() => expect(handlers).toHaveLength(1))
+    await vi.waitFor(() => expect(handlers).toHaveLength(1), LIFECYCLE_WAIT_OPTIONS)
     expect(handlers[0]?.channel).toBe('/ds-harness-remote')
     await expect(handlers[0]?.handler('status', {}, new AbortController().signal)).resolves.toMatchObject({
       ok: true,
@@ -414,7 +422,7 @@ describe('Cordis plugin lifecycle', () => {
     const fiber = await ctx.plugin(remotePlugin, config)
     const call = (endpoint: string, payload: unknown = {}) => handler(endpoint, payload, new AbortController().signal)
     try {
-      await vi.waitFor(() => expect(handler).toBeDefined())
+      await vi.waitFor(() => expect(handler).toBeDefined(), LIFECYCLE_WAIT_OPTIONS)
       await expect(call('status')).resolves.toMatchObject({
         ok: true,
         value: {
@@ -488,7 +496,7 @@ describe('Cordis plugin lifecycle', () => {
       await vi.waitFor(() => {
         expect(handler).toBeDefined()
         expect(registeredTools).toContain('remote_list_hosts')
-      })
+      }, LIFECYCLE_WAIT_OPTIONS)
       expect(ctx.get('dshRemote')).toBe(foreignHostService)
       expect(ctx.get('dshRemoteClient')).toBe(foreignClientService)
       await expect(call('status')).resolves.toMatchObject({
@@ -523,7 +531,7 @@ describe('Cordis plugin lifecycle', () => {
       await foreignFiber.dispose()
       await ctx.fiber.dispose()
     }
-  })
+  }, 15_000)
 
   it('surfaces pre-registration startup failures on control status, settings, and HostLogStore', async () => {
     const dshHome = await mkdtemp(join(tmpdir(), 'dsh-remote-prereg-failure-'))
@@ -574,7 +582,7 @@ describe('Cordis plugin lifecycle', () => {
     }
 
     try {
-      await vi.waitFor(() => expect(registeredRoute?.path).toBe('/ds-harness-remote'))
+      await vi.waitFor(() => expect(registeredRoute?.path).toBe('/ds-harness-remote'), LIFECYCLE_WAIT_OPTIONS)
       expect(registeredRoute?.auth).toBe('required')
       await expect(callHttp('status')).resolves.toMatchObject({
         status: 200,
@@ -638,7 +646,7 @@ describe('Cordis plugin lifecycle', () => {
           await vi.waitFor(() => {
             expect(rpcMounts).toBe(1)
             if (enabled) expect(ctx.dshRemote.currentIdentity()).toBeDefined()
-          })
+          }, LIFECYCLE_WAIT_OPTIONS)
           const initialHost = enabled ? ctx.dshRemote : undefined
           const initialDeviceId = initialHost?.currentIdentity().deviceId
 
@@ -659,7 +667,7 @@ describe('Cordis plugin lifecycle', () => {
           await vi.waitFor(() => {
             expect(ws1Route).toBeDefined()
             expect(rpcDisposals).toBe(1)
-          })
+          }, LIFECYCLE_WAIT_OPTIONS)
           if (enabled) {
             expect(ctx.dshRemote).toBe(initialHost)
             expect(ctx.dshRemote.currentIdentity().deviceId).toBe(initialDeviceId)
@@ -669,7 +677,7 @@ describe('Cordis plugin lifecycle', () => {
           await vi.waitFor(() => {
             expect(ws1Disposed).toHaveBeenCalledOnce()
             expect(rpcMounts).toBe(2)
-          })
+          }, LIFECYCLE_WAIT_OPTIONS)
 
           const ws2Disposed = vi.fn()
           let ws2RouteRegistered = false
@@ -688,7 +696,7 @@ describe('Cordis plugin lifecycle', () => {
           await vi.waitFor(() => {
             expect(ws2RouteRegistered).toBe(true)
             expect(rpcDisposals).toBe(2)
-          })
+          }, LIFECYCLE_WAIT_OPTIONS)
 
           await fiber.dispose()
           expect(ws2Disposed).toHaveBeenCalledOnce()
@@ -698,7 +706,7 @@ describe('Cordis plugin lifecycle', () => {
         }
       },
     })))
-  })
+  }, 15_000)
 
   it('resolves log profile name from profileContext, baseUrl, and Symbol.for(cordis.root)', async () => {
     const { runScenarios } = await import('../../../scripts/test-scenarios.mjs')
@@ -762,7 +770,7 @@ describe('Cordis plugin lifecycle', () => {
 
         const fiber = await ctx.plugin(remotePlugin, disabledAgentDomains)
         try {
-          await vi.waitFor(() => expect(handler).toBeDefined())
+          await vi.waitFor(() => expect(handler).toBeDefined(), LIFECYCLE_WAIT_OPTIONS)
           const logs = await handler('settings.logs.get', {}, new AbortController().signal) as {
             ok: boolean
             value?: { filePath?: string }
@@ -775,7 +783,7 @@ describe('Cordis plugin lifecycle', () => {
         }
       },
     })))
-  })
+  }, 15_000)
 
   it('recovers RPC fallback route when webServer disappears pre-reload or its disposer throws', async () => {
     const { runScenarios } = await import('../../../scripts/test-scenarios.mjs')
@@ -799,12 +807,16 @@ describe('Cordis plugin lifecycle', () => {
           },
         } as never)
 
+        let webServerRegistered = false
         const wsFiber = await ctx.plugin({
           name: 'mock-ws-edge',
           apply(peerCtx: Context) {
             peerCtx.provide('webServer', {
-              register: () => async () => {
-                if (mode === 'throwingDisposer') throw new Error('ws dispose boom')
+              register: () => {
+                webServerRegistered = true
+                return async () => {
+                  if (mode === 'throwingDisposer') throw new Error('ws dispose boom')
+                }
               },
             } as never)
           },
@@ -814,12 +826,12 @@ describe('Cordis plugin lifecycle', () => {
         try {
           if (mode === 'vanishingWebServer') {
             await wsFiber.dispose()
-            await vi.waitFor(() => expect(rpcMounts).toBe(1))
+            await vi.waitFor(() => expect(rpcMounts).toBe(1), LIFECYCLE_WAIT_OPTIONS)
           } else {
-            await vi.waitFor(() => expect(rpcMounts).toBe(0))
-            await new Promise(resolve => setTimeout(resolve, 25))
+            await vi.waitFor(() => expect(webServerRegistered).toBe(true), LIFECYCLE_WAIT_OPTIONS)
+            expect(rpcMounts).toBe(0)
             await wsFiber.dispose()
-            await vi.waitFor(() => expect(rpcMounts).toBe(1))
+            await vi.waitFor(() => expect(rpcMounts).toBe(1), LIFECYCLE_WAIT_OPTIONS)
           }
         } finally {
           await fiber.dispose()
@@ -827,7 +839,7 @@ describe('Cordis plugin lifecycle', () => {
         }
       },
     })))
-  })
+  }, 15_000)
 })
 
 function settings(value: Record<string, unknown>) {

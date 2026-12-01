@@ -33,7 +33,6 @@ import { ServerCredentialStore } from './server-credentials.js'
 import type { LocalTypertGateway, TypertGatewayLike } from './typert-gateway-contract.js'
 import { subprocessTerminalSpawner, type HostSubprocessLike } from './codex-workspace-bridge.js'
 import { TypertGatewaySwitch } from './typert-gateway-switch.js'
-import type { FileViewerHostServiceLike } from './file-viewer-bridge.js'
 import { createPluginRouteDispatcher, type PluginRouteConnectionLike } from './plugin-route-dispatcher.js'
 import { installRemoteDiscoveryTools } from './remote-tools.js'
 import { runHmrSafe, type HmrContextLike } from './hmr-safe-settings.js'
@@ -335,14 +334,12 @@ async function activate(
       // The peer is optional; the Connection Host service below provides Peer.
     }
     // Harness 0.2.2 dereferences `peer.signal` for forwarded Remote events. Prefer
-    // the official Peer export, but fall back to the Connection Host service when a
-    // build's module shape no longer exposes it, so a local carrier never opens
-    // peerless.
-    const connectionService = ctx.get('connection', false) as OwnerPeerServiceLike | undefined
+    // the official Peer export, then the Connection Host service (resolved lazily),
+    // and finally an isolated stand-in owner Peer when neither is available.
     const createOwnerPeer = createOwnerPeerFactory(
       ctx,
       ownerPeerConstructor(connectionExports),
-      connectionService,
+      () => safeGetService(ctx, 'connection') as OwnerPeerServiceLike | undefined,
     )
     const hostConnectionPeer = createOwnerPeer()
     let fallbackPeer: OwnerPeerLike | undefined = hostConnectionPeer
@@ -357,10 +354,7 @@ async function activate(
     localTypertGateway = hostGateway.local()
     localTypertGateway.createPeer = (options) => {
       const peer = createOwnerPeer(options)
-      if (peer === undefined) {
-        if (options?.interactions === 'none') return undefined
-        return localTypertGateway
-      }
+      if (peer === undefined) return undefined
       return {
         ...hostGateway.local(peer),
         dispose: async () => {
@@ -393,7 +387,7 @@ async function activate(
         hostIdentities,
         logger,
         localTypertGateway,
-        () => ctx.get('fileViewerHost') as FileViewerHostServiceLike | undefined,
+        undefined,
         subprocess === undefined ? undefined : subprocessTerminalSpawner(subprocess),
         peer => createPluginRouteDispatcher(
           () => ctx.get('connection') as PluginRouteConnectionLike | undefined,
@@ -947,7 +941,6 @@ export { PluginControlRuntime } from './control-runtime.js'
 export { ClientSecureTransport } from './client-secure-transport.js'
 export { HARNESS_REMOTE_ALLOWLIST, HarnessRemoteBridge } from './harness-remote-bridge.js'
 export { RemoteTypertGateway } from './remote-typert-gateway.js'
-export { RemoteFileViewerBridge } from './file-viewer-bridge.js'
 export { CodexRemoteDomain } from './codex/domain.js'
 export { CodexPeerBridge } from './codex/peer-bridge.js'
 export { CodexAppServerClient, CodexAppServerError } from './codex/app-server.js'
@@ -956,7 +949,6 @@ export { AcpRemoteGateway } from './acp/gateway.js'
 export { AcpPeerBridge } from './acp/peer-bridge.js'
 export { CursorAcpClient, CursorAcpError } from './acp/adapters/cursor-process.js'
 export { ACP_METHOD_ALLOWLIST } from './acp/method-policy.js'
-export { createRemoteFileContentProvider } from './remote-file-content-provider.js'
 export { TypertGatewaySwitch } from './typert-gateway-switch.js'
 export { runCli } from './cli.js'
 export type { RemoteCliDependencies } from './cli.js'

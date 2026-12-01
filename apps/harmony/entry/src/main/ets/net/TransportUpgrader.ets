@@ -130,6 +130,10 @@ export class UpgradedRtcLeg implements SequencedOutboundTransport {
     return this.currentModeValue;
   }
 
+  isConnected(): boolean {
+    return !this.closed;
+  }
+
   async sendSequenced(counter: number, ciphertext: Uint8Array): Promise<void> {
     if (this.closed) {
       throw new Error('Upgraded WebRTC transport is closed.');
@@ -360,6 +364,7 @@ export class TransportUpgrader {
     let offerSent: boolean = false;
     let detectedMode: string = '';
     let succeeded: boolean = false;
+    let committed: boolean = false;
     const localIceQueue: string[] = [];
 
     let offerResolve: ((sdp: string) => void) | undefined = undefined;
@@ -506,7 +511,7 @@ export class TransportUpgrader {
       if (detectedMode.length > 0) {
         activateParams['transport'] = wireFromTransportTier(detectedMode);
       }
-      const activateResponse: Object = await this.rpc.rpc('remote.transport.upgrade.activate', activateParams, 6000);
+      const activateResponse: Object = await this.rpc.rpc('remote.transport.upgrade.activate', activateParams, 8000);
       const activation: Record<string, Object> | undefined = asRecord(activateResponse);
       const activated: boolean = activation !== undefined && asBool(activation['activated']) === true;
       if (!activated) {
@@ -525,21 +530,43 @@ export class TransportUpgrader {
       // 7) 先原子退役旧出站腿（此后旧腿不会再收到帧，其 close 也不会误伤新腿），
       // 再按 Host 水位回收旧入站腿；`switchOutboundLeg` 的返回值是旧腿最后一帧序号。
       const finalOldLegCounter: number = await this.channel.switchOutboundLeg(leg, true);
+      if (this.closed) {
+        this.attachedLeg = undefined;
+        this.emitTelemetry(attemptId, fromMode, startedAt, 'aborted', '', '');
+        return false;
+      }
+      // 不可逆切换点：出站已切至新腿，后续绝不能再走 catch 回退到旧腿或关闭新腿。
+      committed = true;
       if (activation !== undefined) {
         const previousLegEndCounter: number | undefined = asNum(activation['previousLegEndCounter']);
         if (previousLegEndCounter !== undefined) {
-          this.channel.markPreviousLegEndCounter(previousLegEndCounter);
+          this.channel.markPreviousLegEndCounter(previousLegEndCounter, leg);
         }
       }
       this.currentLeg = leg;
       this.attachedLeg = undefined;
 
-      // 8) 通过新腿把「旧腿真实末帧序号」回报 Host，Host 据此 drain 并关旧腿。
+      // 8) 通过新腿把「旧腿真实末帧序号」回报 Host，Host 据此提交切换并回收旧腿，
+      // 仅当 Host 显式返回 drained=true 时才通知 SecureTransport 提前回收旧腿。
       const drainParams: Record<string, Object> = {
         'attemptId': attemptId,
         'previousLegEndCounter': finalOldLegCounter
       };
-      void this.rpc.rpc('remote.transport.upgrade.drain', drainParams, 5000).catch(() => undefined);
+      void this.rpc.rpc('remote.transport.upgrade.drain', drainParams, 5000).then((response: Object): void => {
+        if (this.closed) {
+          return;
+        }
+        const drainResult: Record<string, Object> | undefined = asRecord(response);
+        if (drainResult !== undefined) {
+          const endCounter: number | undefined = asNum(drainResult['previousLegEndCounter']);
+          if (endCounter !== undefined) {
+            this.channel.markPreviousLegEndCounter(endCounter, leg);
+          }
+          if (asBool(drainResult['drained']) === true) {
+            this.channel.markPreviousLegOutboundDrained(leg);
+          }
+        }
+      }, (): void => undefined);
 
       succeeded = true;
       this.emitTelemetry(attemptId, fromMode, startedAt, 'activated', authoritativeMode, '');
@@ -547,6 +574,10 @@ export class TransportUpgrader {
       logInfo('[upgrade] transport upgraded mode=' + authoritativeMode.toLowerCase());
       return true;
     } catch (error) {
+      if (committed) {
+        succeeded = true;
+        return true;
+      }
       const detached: UpgradedRtcLeg | undefined = this.attachedLeg;
       this.attachedLeg = undefined;
       this.abortAttempt(attemptId);

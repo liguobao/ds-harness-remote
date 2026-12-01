@@ -196,7 +196,7 @@ export function BotSecretRequestCard({
                     onPress={() => setScopeMode(mode)}
                     style={[styles.pill, active && { backgroundColor: colors.primary }]}
                   >
-                    <Text style={[styles.pillText, active && { color: colors.white }]}>{label}</Text>
+                    <Text style={[styles.pillText, active && { color: colors.onPrimary ?? colors.white }]}>{label}</Text>
                   </Pressable>
                 )
               })}

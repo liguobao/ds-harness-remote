@@ -119,6 +119,7 @@ export interface AppState {
   agentPresetOptions?: AgentPresetOption[]
   agentPresetLoading: boolean
   agentPresetSelecting: boolean
+  agentTeamToggling: boolean
   historyHasMore: boolean
   historyTurnIncomplete: boolean
   historyLoadingOlder: boolean
@@ -179,6 +180,7 @@ export interface AppState {
   startOAuth(input: string): Promise<string | undefined>
   startGithubOAuth(input: string): Promise<string | undefined>
   startGoogleOAuth(input: string): Promise<string | undefined>
+  startQQOAuth(input: string): Promise<string | undefined>
   completeOAuth(token: string): Promise<boolean>
   listLoginProviders(input: string): Promise<QrProviderList | undefined>
   listQrProviders(input: string): Promise<QrProviderList | undefined>
@@ -222,6 +224,7 @@ export interface AppState {
   selectPermission(preset: string): Promise<boolean>
   loadAgentPresets(): Promise<boolean>
   selectAgentPreset(preset: string): Promise<boolean>
+  setAgentTeamEnabled(enabled: boolean): Promise<boolean>
   loadOlderHistory(mode?: 'page' | 'auto' | 'turn'): Promise<void>
   workspaceCreate(path: string, backend?: AgentBackend): Promise<WorkspaceView | undefined>
   workspaceRename(workspaceId: string, title: string): Promise<boolean>
@@ -232,6 +235,7 @@ export interface AppState {
   removeFavoriteWorkspace(deviceId: string, key: string): Promise<boolean>
   /** Open the most recently updated conversation of a saved workspace; undefined when it has none. */
   openFavoriteWorkspaceSession(key: string): Promise<RemoteSession | undefined>
+  hostCreateDirectory(path: string, name: string): Promise<string | undefined>
   hostListDirectory(path?: string): Promise<import('../types').DirectoryListing | undefined>
   setTransportPreference(preference: TransportPreference): Promise<void>
   setLanguagePreference(preference: LanguagePreference): Promise<void>
@@ -269,7 +273,7 @@ export function selectCustomAcpBackends(state: Pick<AppState, 'customAcpBackends
 
 export function initialData(): Pick<AppState,
   'config' | 'account' | 'devices' | 'selectedDevice' | 'connection' | 'hostDescriptor' | 'hostSessionEvents' | 'hostWorkspaceGit' | 'codexAvailable' | 'cursorAvailable' | 'antigravityAvailable' | 'piAvailable' | 'opencodeAvailable' | 'claudeAvailable' | 'hermesAvailable' | 'kimiAvailable' | 'customAcpBackends' | 'workspaceCatalog' | 'workspaces' |
-  'favoriteWorkspaces' | 'recentWorkspaces' | 'archivedSessionIds' | 'pinnedSessionIds' | 'sessions' | 'selectedSession' | 'codexReadySessionId' | 'currentWorkSessionIds' | 'messages' | 'sessionModels' | 'modelSelecting' | 'permissionSelecting' | 'agentPresetOptions' | 'agentPresetLoading' | 'agentPresetSelecting' |
+  'favoriteWorkspaces' | 'recentWorkspaces' | 'archivedSessionIds' | 'pinnedSessionIds' | 'sessions' | 'selectedSession' | 'codexReadySessionId' | 'currentWorkSessionIds' | 'messages' | 'sessionModels' | 'modelSelecting' | 'permissionSelecting' | 'agentPresetOptions' | 'agentPresetLoading' | 'agentPresetSelecting' | 'agentTeamToggling' |
   'acpReadOnlySessionId' | 'historyHasMore' | 'historyTurnIncomplete' | 'historyLoadingOlder' | 'oldestLoadedSeq' | 'transportPreference' | 'authPhase' | 'refreshing' | 'busyAction' | 'error' |
   'connectionProbeOrder' | 'connectionNetworkDetails' | 'reauthRequired' | 'feedbackBySession' | 'commandResult' | 'sessionLifecycles' | 'sessionProjectionSeqs'> {
   return {
@@ -314,6 +318,7 @@ export function initialData(): Pick<AppState,
     agentPresetOptions: undefined,
     agentPresetLoading: false,
     agentPresetSelecting: false,
+    agentTeamToggling: false,
     historyHasMore: false,
     historyTurnIncomplete: false,
     historyLoadingOlder: false,
