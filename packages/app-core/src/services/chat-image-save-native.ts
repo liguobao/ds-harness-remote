@@ -1,22 +1,18 @@
-import { NativeModules, Platform } from 'react-native'
+import * as RN from 'react-native'
 import { File as LocalFile, Paths } from 'expo-file-system'
 import * as FileSystem from 'expo-file-system/legacy'
 import { randomUUID } from 'expo-crypto'
-import {
-  createChatImageSaver,
-  type ChatImageSaveDeps,
-} from './chat-image-save'
-
-const downloads = NativeModules.DshRemoteDownloads as {
-  supported: boolean
-  prepare(source: string, name: string): Promise<string>
-  finish(uri: string, publish: boolean): Promise<void>
-} | undefined
+import { createChatImageSaver, type ChatImageSaveDeps } from './chat-image-save'
 
 /** Platform defaults for `createChatImageSaver`; see workspace-file-viewer for the same pipeline. */
 export function createDefaultChatImageSaver() {
+  const downloads = RN.NativeModules.DshRemoteDownloads as {
+    supported: boolean
+    prepare(source: string, name: string): Promise<string>
+    finish(uri: string, publish: boolean): Promise<void>
+  } | undefined
   const deps: ChatImageSaveDeps = {
-    platform: Platform.OS,
+    platform: RN.Platform.OS,
     downloads,
     requestDirectoryPermissions: typeof FileSystem?.StorageAccessFramework?.requestDirectoryPermissionsAsync === 'function'
       ? async () => {
@@ -26,17 +22,17 @@ export function createDefaultChatImageSaver() {
       : undefined,
     createSafFile: (directoryUri, name, mediaType) =>
       FileSystem.StorageAccessFramework.createFileAsync(directoryUri, name, mediaType),
-    writeSafFile: (safUri, bytes) => FileSystem.writeAsStringAsync(safUri, bytesToBase64(bytes), {
+    writeSafFile: (safUri, base64) => FileSystem.writeAsStringAsync(safUri, base64, {
       encoding: FileSystem.EncodingType.Base64,
     }),
     cacheUri: Paths.cache.uri,
     joinCachePath: name => `${Paths.cache.uri.replace(/\/+$/u, '')}/${name}`,
     copyToCache: (sourceUri, targetUri) => FileSystem.copyAsync({ from: sourceUri, to: targetUri }),
-    writeCacheBytes: (targetUri, bytes) => FileSystem.writeAsStringAsync(targetUri, bytesToBase64(bytes), {
+    // The payload is already validated base64; write it without a decode/re-encode round trip.
+    writeCacheBase64: (targetUri, base64) => FileSystem.writeAsStringAsync(targetUri, base64, {
       encoding: FileSystem.EncodingType.Base64,
     }),
-    readCacheBytes: async sourceUri =>
-      base64ToBytes(await FileSystem.readAsStringAsync(sourceUri, { encoding: FileSystem.EncodingType.Base64 })),
+    readCacheBase64: sourceUri => FileSystem.readAsStringAsync(sourceUri, { encoding: FileSystem.EncodingType.Base64 }),
     deleteFile: uri => FileSystem.deleteAsync(uri, { idempotent: true }),
     moveToDocument: async (tempUri, name) => {
       const saved = new LocalFile(Paths.document, name)
@@ -62,20 +58,4 @@ export function createDefaultChatImageSaver() {
     uuid: () => randomUUID(),
   }
   return createChatImageSaver(deps)
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = ''
-  const chunk = 0x8000
-  for (let offset = 0; offset < bytes.length; offset += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk))
-  }
-  return btoa(binary)
-}
-
-function base64ToBytes(value: string): Uint8Array {
-  const binary = atob(value)
-  const bytes = new Uint8Array(binary.length)
-  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index)
-  return bytes
 }

@@ -124,7 +124,12 @@ export function PinchZoomView({
         clearLongPress()
         state.longPressTimer = setTimeout(() => {
           state.longPressTimer = undefined
-          if (!state.moved && state.activeCount === 1 && state.scale <= 1) onLongPress()
+          if (!state.moved && state.activeCount === 1 && state.scale <= 1) {
+            // Treat the press as consumed so the following release cannot run
+            // the tap/double-tap branch while a save is in progress.
+            state.moved = true
+            onLongPress()
+          }
         }, longPressMs)
       }
     },
@@ -208,6 +213,10 @@ export function PinchZoomView({
       state.startDistance = 0
       state.lastTapAt = 0
       state.pressAt = 0
+      // The system took the gesture away mid-flight: settle to the nearest
+      // legal zoom so the view never freezes at an arbitrary transform.
+      const release = resolveRelease(state.scale, state.size, state.offset)
+      animateTo(release.scale, release.offset)
     },
   }), [disabled, longPressMs, onLongPress])
 

@@ -7,13 +7,14 @@ import {
   decodeDataUri,
   IMAGE_SAVE_MAX_BYTES,
   sanitizeImageFileName,
+  validatedDataUriPayload,
   type ChatImageSaveDeps,
 } from '../src/services/chat-image-save'
 
 const PNG_DATA_URI = 'data:image/png;base64,iVBORw0KGgo='
 
-function makeDeps(overrides: Partial<ChatImageSaveDeps> = {}): ChatImageSaveDeps & { files: Map<string, Uint8Array> } {
-  const files = new Map<string, Uint8Array>()
+function makeDeps(overrides: Partial<ChatImageSaveDeps> = {}): ChatImageSaveDeps & { files: Map<string, string> } {
+  const files = new Map<string, string>()
   let uuidCount = 0
   return {
     files,
@@ -21,12 +22,12 @@ function makeDeps(overrides: Partial<ChatImageSaveDeps> = {}): ChatImageSaveDeps
     downloads: { supported: true, prepare: async source => `pending:${source}`, finish: async () => undefined },
     requestDirectoryPermissions: async () => ({ granted: true, directoryUri: 'saf:dir' }),
     createSafFile: async (_dir, name, mediaType) => `saf:file:${name}:${mediaType}`,
-    writeSafFile: async (uri, bytes) => { files.set(uri, bytes) },
+    writeSafFile: async (uri, base64) => { files.set(uri, base64) },
     cacheUri: 'file:///cache/',
     joinCachePath: name => `file:///cache/${name}`,
-    copyToCache: async (source, target) => { files.set(target, new TextEncoder().encode(source)) },
-    writeCacheBytes: async (target, bytes) => { files.set(target, bytes) },
-    readCacheBytes: async source => files.get(source) ?? new Uint8Array(),
+    copyToCache: async (source, target) => { files.set(target, source) },
+    writeCacheBase64: async (target, base64) => { files.set(target, base64) },
+    readCacheBase64: async source => files.get(source) ?? '',
     deleteFile: async uri => { files.delete(uri) },
     moveToDocument: async (tempUri, name) => { files.set(`document:${name}`, files.get(tempUri)!) },
     sweepStaleCacheFiles: async () => undefined,
@@ -55,6 +56,8 @@ describe('decodeBase64 / decodeDataUri', () => {
     expect(() => decodeDataUri('data:image/png;utf8,hello')).toThrow('Unsupported image data')
     expect(() => decodeDataUri('data:image/png')).toThrow('Unsupported image data')
     expect(() => decodeDataUri('data:image/png;base64,')).toThrow()
+    expect(() => validatedDataUriPayload('data:image/png;base64,***')).toThrow('Invalid base64 payload')
+    expect(validatedDataUriPayload(PNG_DATA_URI)).toEqual({ mediaType: 'image/png', base64: 'iVBORw0KGgo=' })
   })
 
   it('rejects oversized payloads', () => {
@@ -125,7 +128,20 @@ describe('createChatImageSaver', () => {
     deps.writeSafFile = writeSafFile
     const saver = createChatImageSaver(deps)
     await expect(saver(PNG_DATA_URI)).rejects.toThrow('write failed')
-    expect(writeSafFile).toHaveBeenCalledWith('saf:file:image.png:image/png', expect.any(Uint8Array))
+    expect(writeSafFile).toHaveBeenCalledWith('saf:file:image.png:image/png', 'iVBORw0KGgo=')
+    expect(deps.files.size).toBe(0)
+  })
+
+  it('aborts the pending downloads entry when finish fails and still cleans the temp file', async () => {
+    const deps = makeDeps()
+    const finish = vi.fn()
+      .mockRejectedValueOnce(new Error('publish failed'))
+      .mockResolvedValueOnce(undefined)
+    deps.downloads = { supported: true, prepare: async source => `pending:${source}`, finish: finish as () => Promise<void> }
+    const saver = createChatImageSaver(deps)
+    await expect(saver(PNG_DATA_URI)).rejects.toThrow('publish failed')
+    expect(finish).toHaveBeenNthCalledWith(1, 'pending:file:///cache/chat-image-save-uuid-1-image.png', true)
+    expect(finish).toHaveBeenNthCalledWith(2, 'pending:file:///cache/chat-image-save-uuid-1-image.png', false)
     expect(deps.files.size).toBe(0)
   })
 

@@ -14,6 +14,13 @@ const EXTENSION_BY_MIME: Record<string, string> = {
   'image/webp': '.webp',
   'image/gif': '.gif',
 }
+const MIME_BY_EXTENSION: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+}
 const MAX_FILE_NAME_LENGTH = 120
 
 export interface ImageBytes { mediaType: string; bytes: Uint8Array }
@@ -30,12 +37,12 @@ export interface ChatImageSaveDeps {
   /** Android SAF permission prompt; undefined when SAF is unavailable. */
   requestDirectoryPermissions: (() => Promise<{ granted: boolean; directoryUri: string }>) | undefined
   createSafFile(directoryUri: string, name: string, mediaType: string): Promise<string>
-  writeSafFile(safUri: string, bytes: Uint8Array): Promise<void>
+  writeSafFile(safUri: string, base64: string): Promise<void>
   cacheUri: string
   joinCachePath(name: string): string
   copyToCache(sourceUri: string, targetUri: string): Promise<void>
-  writeCacheBytes(targetUri: string, bytes: Uint8Array): Promise<void>
-  readCacheBytes(sourceUri: string): Promise<Uint8Array>
+  writeCacheBase64(targetUri: string, base64: string): Promise<void>
+  readCacheBase64(sourceUri: string): Promise<string>
   deleteFile(uri: string): Promise<void>
   moveToDocument(tempUri: string, name: string): Promise<void>
   /** Best-effort sweep of stale temp files from crashed runs. */
@@ -70,18 +77,26 @@ export function decodeBase64(value: string): Uint8Array {
 }
 
 /**
- * Decode an already-screened data URI. Re-checks the same boundaries as
- * `validatedImageDataUri` (mime whitelist, size cap) so there is a single
- * verified path into native decoders and the file system.
+ * Validate an already-screened data URI without decoding it. Re-checks the
+ * same boundaries as `validatedImageDataUri` (mime whitelist, size cap, base64
+ * charset) so the verified payload can be written to disk as-is instead of
+ * being decoded and re-encoded.
  */
-export function decodeDataUri(uri: string): ImageBytes {
+export function validatedDataUriPayload(uri: string): { mediaType: string; base64: string } {
   const match = /^data:([^;,]+);base64,([\s\S]+)$/u.exec(uri)
   if (match === null || !SUPPORTED_IMAGE_MIMES.has(match[1]!)) throw new Error('Unsupported image data')
-  const payload = match[2]!
-  if (payload.length > Math.ceil(IMAGE_SAVE_MAX_BYTES / 3) * 4) throw new Error('Image too large to save')
-  const bytes = decodeBase64(payload)
+  const base64 = match[2]!
+  if (base64.length > Math.ceil(IMAGE_SAVE_MAX_BYTES / 3) * 4) throw new Error('Image too large to save')
+  if (!/^[A-Za-z\d+/=\s]+$/u.test(base64)) throw new Error('Invalid base64 payload')
+  return { mediaType: match[1]!, base64 }
+}
+
+/** Decode a validated data URI; used by tests and any caller that needs raw bytes. */
+export function decodeDataUri(uri: string): ImageBytes {
+  const { mediaType, base64 } = validatedDataUriPayload(uri)
+  const bytes = decodeBase64(base64)
   if (bytes.byteLength === 0 || bytes.byteLength > IMAGE_SAVE_MAX_BYTES) throw new Error('Image too large to save')
-  return { mediaType: match[1]!, bytes }
+  return { mediaType, bytes }
 }
 
 /** Strip paths, control characters and oversized names; default a matching extension. */
@@ -129,17 +144,19 @@ export function createChatImageSaver(deps: ChatImageSaveDeps): ChatImageSaver {
     try {
       await deps.sweepStaleCacheFiles(IMAGE_SAVE_TEMP_PREFIX, IMAGE_SAVE_TEMP_MAX_AGE_MS).catch(() => {})
       let fileName: string
-      let bytes: Uint8Array | undefined
+      let base64Payload: string | undefined
       let mediaType: string | undefined
       if (uri.startsWith('data:')) {
-        const decoded = decodeDataUri(uri)
-        bytes = decoded.bytes
-        mediaType = decoded.mediaType
+        const validated = validatedDataUriPayload(uri)
+        base64Payload = validated.base64
+        mediaType = validated.mediaType
         fileName = sanitizeImageFileName(name, mediaType)
         tempUri = deps.joinCachePath(`${IMAGE_SAVE_TEMP_PREFIX}${deps.uuid()}-${fileName}`)
-        await deps.writeCacheBytes(tempUri, bytes)
+        await deps.writeCacheBase64(tempUri, base64Payload)
       } else if (/^(?:file|content):/u.test(uri)) {
-        fileName = sanitizeImageFileName(name, extensionFromUri(uri))
+        const extension = extensionFromUri(uri)
+        fileName = sanitizeImageFileName(name, extension)
+        mediaType = extension === undefined ? undefined : MIME_BY_EXTENSION[extension]
         tempUri = deps.joinCachePath(`${IMAGE_SAVE_TEMP_PREFIX}${deps.uuid()}-${fileName}`)
         await deps.copyToCache(uri, tempUri)
       } else {
@@ -164,7 +181,7 @@ export function createChatImageSaver(deps: ChatImageSaveDeps): ChatImageSaver {
       if (!directory.granted) return 'cancelled'
       const safUri = await deps.createSafFile(directory.directoryUri, fileName, mediaType ?? 'application/octet-stream')
       try {
-        const payload = bytes ?? await deps.readCacheBytes(tempUri!)
+        const payload = base64Payload ?? await deps.readCacheBase64(tempUri!)
         await deps.writeSafFile(safUri, payload)
       } catch (error) {
         await deps.deleteFile(safUri).catch(() => {})
