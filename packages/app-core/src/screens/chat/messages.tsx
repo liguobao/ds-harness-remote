@@ -39,7 +39,7 @@ import { Button, IconButton } from '../../ui/components'
 import { FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from '../../ui/fish-logo'
 import { NativeMarkdown, parseMarkdownBlocks, useWorkspaceFilePress } from '../../ui/markdown'
 import { parseMessageQuotes, QuoteMarkIcon, QuotePreview } from '../../ui/quote-preview'
-import { PresentedFileGroup } from '../../ui/file-card'
+import { PresentedFileGroup, type PresentedFileItem } from '../../ui/file-card'
 import { extractUserSubmittedFiles } from './submitted-files'
 import { SubmittedFileStack } from './submitted-file-stack'
 import { COLOR_PALETTES, getUserBubblePalettes, hexToRgba } from '../../ui/theme'
@@ -99,8 +99,8 @@ function renderPlainSearchRuns(
   })
 }
 
-function collectEditedFiles(items: readonly ChatItem[]): { path: string; name?: string; action?: 'created' | 'edited' }[] {
-  const files: { path: string; name?: string; action?: 'created' | 'edited' }[] = []
+function collectEditedFiles(items: readonly ChatItem[]): PresentedFileItem[] {
+  const files: PresentedFileItem[] = []
   const seen = new Set<string>()
   for (const item of items) {
     if (item.kind !== 'tool' || item.state !== 'finished') continue
@@ -108,6 +108,23 @@ function collectEditedFiles(items: readonly ChatItem[]): { path: string; name?: 
     if (!item.arguments) continue
     try {
       const args = JSON.parse(item.arguments) as Record<string, unknown>
+      if (name === 'present' || name === 'present_files') {
+        if (!Array.isArray(args.files)) continue
+        for (const entry of args.files) {
+          if (typeof entry !== 'object' || entry === null || typeof entry.path !== 'string' || !entry.path.trim()) continue
+          const path = entry.path.trim()
+          const file: PresentedFileItem = {
+            path,
+            action: 'presented',
+            description: typeof entry.description === 'string' ? entry.description : undefined,
+          }
+          const existing = files.findIndex(file => file.path === path)
+          if (existing >= 0) files[existing] = file
+          else files.push(file)
+          seen.add(path)
+        }
+        continue
+      }
       let path: string | undefined
       let action: 'created' | 'edited' = 'edited'
       if (name === 'write' || name === 'write_file') {
@@ -723,7 +740,7 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
   turnUsage?: ChatMessage['usage']
   userBubble?: boolean
   artifacts?: UiArtifact[]
-  editedFiles?: { path: string; name?: string; action?: 'created' | 'edited' }[]
+  editedFiles?: PresentedFileItem[]
   onFilePress?: (path: string) => void
   onSendPrompt?: (text: string) => Promise<boolean>
   searchHighlight?: SearchHighlightState

@@ -691,6 +691,7 @@ const deDE = {
     "tooLarge": "Die Datei oder Seite überschreitet das Leselimit des Hosts.",
     previewUnsupported: "Für diesen Dateityp ist keine Vorschau verfügbar.",
     previewTooLarge: "Grenzwerte für Mobilgeräte: PDFs 16 MiB; Bilder 8 MiB; Bildabmessungen von 8192 Pixeln und insgesamt 16 Millionen Pixel; Office-Quellen: 50 MiB.",
+    fileOutsideWorkspace: 'Diese Datei liegt außerhalb des Sitzungsarbeitsbereichs. Verschieben Sie sie in den Arbeitsbereich oder öffnen Sie sie am Computer.',
     accessDenied: "Der Host hat den Zugriff für diese Sitzung verweigert. Überprüfen Sie die Berechtigung am Computer.",
     previewChanged: "Die Datei wurde beim Lesen geändert. Aktualisieren Sie und versuchen Sie es erneut.",
     previewInvalid: "Der Host hat ungültige Dateidaten zurückgegeben. Die Vorschau wurde gestoppt.",

@@ -689,6 +689,7 @@ const zhCN = {
     "tooLarge": "文件或页面超过 Host 读取限制。",
     previewUnsupported: '此文件暂不支持预览。',
     previewTooLarge: '超过手机预览限制：PDF 16 MiB、图片 8 MiB、图片边长 8192 像素及 1600 万像素；Office 源文件最多 50 MiB。',
+    fileOutsideWorkspace: '文件位于会话工作区之外。请将文件移入工作区，或在电脑端查看。',
     accessDenied: 'Host 拒绝了此会话的访问，请检查电脑端的授权。',
     previewChanged: '文件在读取期间发生变化，请刷新后重试。',
     previewInvalid: 'Host 返回的文件数据无效，已停止预览。',
