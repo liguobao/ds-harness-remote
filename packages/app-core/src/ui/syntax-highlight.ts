@@ -1,4 +1,12 @@
-import { COLOR_PALETTES, buildThemeFromPalette, type ColorScheme, type ThemeColors, type ThemePaletteId } from './theme'
+import {
+  COLOR_PALETTES,
+  DARK_NEUTRAL_SURFACE,
+  LIGHT_NEUTRAL_SURFACE,
+  buildThemeFromPalette,
+  type ColorScheme,
+  type ThemeColors,
+  type ThemePaletteId,
+} from './theme'
 
 export type SyntaxTokenKind =
   | 'comment'
@@ -41,11 +49,11 @@ const sage = COLOR_PALETTES.sage.scale
 const crimson = COLOR_PALETTES.crimson.scale
 
 export const LIGHT_CODE_PALETTE: SyntaxPalette = {
-  background: paper[100],
-  headerBackground: paper[200],
-  border: paper[400],
-  headerText: paper[800],
-  plain: paper[900],
+  background: LIGHT_NEUTRAL_SURFACE.codeSurface,
+  headerBackground: LIGHT_NEUTRAL_SURFACE.codeHeader,
+  border: LIGHT_NEUTRAL_SURFACE.border,
+  headerText: LIGHT_NEUTRAL_SURFACE.muted,
+  plain: LIGHT_NEUTRAL_SURFACE.ink,
   comment: paper[700],
   string: sky[700],
   keyword: sage[700],
@@ -53,15 +61,15 @@ export const LIGHT_CODE_PALETTE: SyntaxPalette = {
   type: coral[700],
   function: amber[700],
   property: crimson[700],
-  operator: paper[800],
+  operator: LIGHT_NEUTRAL_SURFACE.muted,
 }
 
 export const DARK_CODE_PALETTE: SyntaxPalette = {
-  background: paper[900],
-  headerBackground: paper[800],
-  border: paper[500],
-  headerText: paper[200],
-  plain: paper[100],
+  background: DARK_NEUTRAL_SURFACE.codeSurface,
+  headerBackground: DARK_NEUTRAL_SURFACE.codeHeader,
+  border: DARK_NEUTRAL_SURFACE.border,
+  headerText: DARK_NEUTRAL_SURFACE.muted,
+  plain: DARK_NEUTRAL_SURFACE.ink,
   comment: paper[400],
   string: sky[400],
   keyword: sage[400],
@@ -69,7 +77,7 @@ export const DARK_CODE_PALETTE: SyntaxPalette = {
   type: coral[400],
   function: amber[400],
   property: crimson[400],
-  operator: paper[200],
+  operator: DARK_NEUTRAL_SURFACE.muted,
 }
 
 const themeSyntaxCache = new WeakMap<ThemeColors, { light: SyntaxPalette; dark: SyntaxPalette }>()

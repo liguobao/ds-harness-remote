@@ -331,10 +331,100 @@ export function hexToRgba(hex: string, alpha: number): string {
 
 const builtThemeCache = new Map<string, ThemeColors>()
 
+export const LIGHT_NEUTRAL_SURFACE = {
+  background: '#FFFFFF',
+  surface: '#FFFFFF',
+  card: '#FFFFFF',
+  cardOpaque: '#FFFFFF',
+  elevated: '#FFFFFF',
+  grouped: '#F7F7F8',
+  surfaceStrong: '#F4F4F5',
+  surfaceMuted: '#F5F5F7',
+  userBubble: '#F2F2F4',
+  toolSurface: '#F6F6F8',
+  codeSurface: '#F7F7F8',
+  codeHeader: '#EEEEF0',
+  ink: '#0D0D0D',
+  muted: '#525252',
+  subtle: '#636366',
+  border: '#D4D4D8',
+  separator: '#E5E5EA',
+  disabled: '#8E8E93',
+  inverse: '#0D0D0D',
+  onInverse: '#FFFFFF',
+  white: '#FFFFFF',
+  shadow: '#000000',
+  scrim: 'rgba(0, 0, 0, 0.40)',
+  modalBackdrop: 'rgba(0, 0, 0, 0.44)',
+  menuDismiss: 'rgba(0, 0, 0, 0.14)',
+} as const
+
+export const DARK_NEUTRAL_SURFACE = {
+  background: '#000000',
+  surface: '#171717',
+  card: '#171717',
+  cardOpaque: '#171717',
+  grouped: '#171717',
+  elevated: '#1C1C1E',
+  surfaceStrong: '#262626',
+  surfaceMuted: '#222222',
+  userBubble: '#262626',
+  toolSurface: '#1D1D1F',
+  codeSurface: '#111113',
+  codeHeader: '#1D1D1F',
+  ink: '#F5F5F5',
+  muted: '#B4B4B4',
+  subtle: '#9A9A9A',
+  border: '#3A3A3C',
+  separator: '#2C2C2E',
+  disabled: '#737373',
+  inverse: '#F5F5F5',
+  onInverse: '#000000',
+  white: '#FFFFFF',
+  shadow: '#000000',
+  scrim: 'rgba(0, 0, 0, 0.62)',
+  modalBackdrop: 'rgba(0, 0, 0, 0.68)',
+  menuDismiss: 'rgba(0, 0, 0, 0.45)',
+} as const
+
+export interface PaletteHighlightTokens {
+  primary: string
+  primaryPressed: string
+  primarySoft: string
+  accent: string
+  accentSoft: string
+  onPrimary: string
+}
+
+export function paletteHighlightTokens(
+  paletteId: ThemePaletteId,
+  scheme: ColorScheme,
+): PaletteHighlightTokens {
+  const scale = COLOR_PALETTES[paletteId].scale
+  return scheme === 'dark'
+    ? {
+        primary: scale[400],
+        primaryPressed: scale[300],
+        primarySoft: scale[900],
+        accent: scale[300],
+        accentSoft: scale[800],
+        onPrimary: scale[900],
+      }
+    : {
+        primary: scale[600],
+        primaryPressed: scale[700],
+        primarySoft: scale[50],
+        accent: scale[700],
+        accentSoft: scale[100],
+        onPrimary: '#FFFFFF',
+      }
+}
+
 /**
- * Builds the full page `ThemeColors` solely from one 10-stop palette (`50..900`),
- * using every stop in both Light (`canvas 100 / card 50`) and Dark (`canvas 900 / card 800`)
- * modes while keeping Sage / Amber / Crimson for semantic status indicators.
+ * Builds the full page `ThemeColors` by pairing pure white/black neutral canvas and chrome
+ * (`LIGHT_NEUTRAL_SURFACE` / `DARK_NEUTRAL_SURFACE`) with highlights derived from the selected
+ * 10-stop palette (`50..900`) and Sage / Amber / Crimson semantic status tokens; memoized by
+ * `(paletteId, scheme)`.
  */
 export function buildThemeFromPalette(
   paletteId: ThemePaletteId = DEFAULT_THEME_PALETTE,
@@ -344,96 +434,41 @@ export function buildThemeFromPalette(
   const cached = builtThemeCache.get(cacheKey)
   if (cached !== undefined) return cached
 
-  const scale = COLOR_PALETTES[paletteId].scale
   const sage = COLOR_PALETTES.sage.scale
   const amber = COLOR_PALETTES.amber.scale
   const crimson = COLOR_PALETTES.crimson.scale
+  const neutral = scheme === 'dark' ? DARK_NEUTRAL_SURFACE : LIGHT_NEUTRAL_SURFACE
+  const highlight = paletteHighlightTokens(paletteId, scheme)
 
-  const built: ThemeColors = scheme === 'dark'
+  const semantic = scheme === 'dark'
     ? {
-        background: scale[900],
-        surface: scale[800],
-        card: scale[800],
-        cardOpaque: scale[800],
-        surfaceStrong: scale[700],
-        surfaceMuted: scale[700],
-        grouped: scale[800],
-        elevated: scale[800],
-        ink: scale[100],
-        muted: scale[200],
-        subtle: scale[300],
-        primary: scale[200],
-        primaryPressed: scale[300],
-        primarySoft: scale[700],
-        accent: scale[200],
-        accentSoft: scale[700],
-        inverse: scale[50],
-        onInverse: scale[900],
-        success: sage[300],
-        successSoft: sage[800],
-        warning: amber[300],
-        warningSoft: amber[800],
-        danger: crimson[300],
-        dangerSoft: crimson[800],
-        border: scale[500],
-        separator: scale[600],
-        disabled: scale[400],
-        white: '#FFFFFF',
-        scrim: hexToRgba(scale[900], 0.62),
-        modalBackdrop: hexToRgba(scale[900], 0.68),
-        menuDismiss: hexToRgba(scale[900], 0.45),
-        shadow: scale[900],
-        userBubble: scale[700],
-        toolSurface: scale[700],
-        codeSurface: scale[900],
-        codeHeader: scale[800],
-        onPrimary: scale[900],
+        success: sage[400],
+        successSoft: sage[900],
         onSuccess: sage[900],
+        warning: amber[400],
+        warningSoft: amber[900],
         onWarning: amber[900],
+        danger: crimson[400],
+        dangerSoft: crimson[900],
         onDanger: crimson[900],
       }
     : {
-        background: scale[100],
-        surface: scale[50],
-        card: scale[50],
-        cardOpaque: scale[50],
-        surfaceStrong: scale[200],
-        surfaceMuted: scale[200],
-        grouped: scale[50],
-        elevated: scale[50],
-        ink: scale[900],
-        muted: scale[800],
-        subtle: scale[700],
-        primary: scale[700],
-        primaryPressed: scale[600],
-        primarySoft: scale[200],
-        accent: scale[800],
-        accentSoft: scale[200],
-        inverse: scale[800],
-        onInverse: scale[50],
         success: sage[700],
-        successSoft: sage[100],
-        warning: amber[700],
-        warningSoft: amber[100],
-        danger: crimson[700],
-        dangerSoft: crimson[100],
-        border: scale[400],
-        separator: scale[300],
-        disabled: scale[500],
-        white: '#FFFFFF',
-        scrim: hexToRgba(scale[900], 0.40),
-        modalBackdrop: hexToRgba(scale[900], 0.44),
-        menuDismiss: hexToRgba(scale[900], 0.14),
-        shadow: scale[900],
-        userBubble: scale[200],
-        toolSurface: scale[200],
-        codeSurface: scale[100],
-        codeHeader: scale[200],
-        onPrimary: scale[50],
+        successSoft: sage[50],
         onSuccess: '#FFFFFF',
+        warning: amber[700],
+        warningSoft: amber[50],
         onWarning: '#FFFFFF',
+        danger: crimson[700],
+        dangerSoft: crimson[50],
         onDanger: '#FFFFFF',
       }
+
+  const built: ThemeColors = {
+    ...neutral,
+    ...highlight,
+    ...semantic,
+  }
 
   builtThemeCache.set(cacheKey, built)
   return built
@@ -511,20 +546,26 @@ export function normalizeChatAppearance(raw: unknown): ChatAppearance {
   }
 }
 
+function pickAccentSwatch(tokens: PaletteHighlightTokens) {
+  return {
+    primary: tokens.primary,
+    primaryPressed: tokens.primaryPressed,
+    primarySoft: tokens.primarySoft,
+    onPrimary: tokens.onPrimary,
+  }
+}
+
 export const CHAT_ACCENT_SWATCHES: Record<ThemePaletteId, {
   light: { primary: string; primaryPressed: string; primarySoft: string; onPrimary: string }
   dark: { primary: string; primaryPressed: string; primarySoft: string; onPrimary: string }
 }> = Object.fromEntries(
-  THEME_PALETTE_IDS.map((id) => {
-    const scale = COLOR_PALETTES[id].scale
-    return [
-      id,
-      {
-        light: { primary: scale[700], primaryPressed: scale[600], primarySoft: scale[200], onPrimary: scale[50] },
-        dark: { primary: scale[200], primaryPressed: scale[300], primarySoft: scale[700], onPrimary: scale[900] },
-      },
-    ]
-  }),
+  THEME_PALETTE_IDS.map((id) => [
+    id,
+    {
+      light: pickAccentSwatch(paletteHighlightTokens(id, 'light')),
+      dark: pickAccentSwatch(paletteHighlightTokens(id, 'dark')),
+    },
+  ]),
 ) as Record<ThemePaletteId, {
   light: { primary: string; primaryPressed: string; primarySoft: string; onPrimary: string }
   dark: { primary: string; primaryPressed: string; primarySoft: string; onPrimary: string }

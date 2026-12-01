@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
+  CHAT_ACCENT_SWATCHES,
   COLOR_PALETTES,
+  DARK_NEUTRAL_SURFACE,
   DEFAULT_CHAT_APPEARANCE,
-  PALETTE_STOPS,
+  LIGHT_NEUTRAL_SURFACE,
   THEME_PALETTE_IDS,
   buildThemeFromPalette,
   normalizeChatAppearance,
+  paletteHighlightTokens,
   resolveChatMetrics,
   resolveThemeColors,
 } from '../src/ui/theme'
@@ -49,50 +52,67 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
     expect(normalizeChatAppearance({ accent: 'sky' }).accent).toBe('sky')
   })
 
-  it('uses every stop (50..900) of each selected palette across Light and Dark themes and satisfies WCAG AA contrast', () => {
+  it('pairs pure white/black neutral chrome with 10-palette highlights and satisfies WCAG AA contrast', () => {
     for (const id of THEME_PALETTE_IDS) {
       const def = COLOR_PALETTES[id]
-      const expectedStops = PALETTE_STOPS.map(stop => def.scale[stop])
 
       for (const scheme of ['light', 'dark'] as const) {
         const theme = buildThemeFromPalette(id, scheme)
-        const themeValues = new Set([
-          theme.background,
-          theme.surface,
-          theme.card,
-          theme.surfaceStrong,
-          theme.surfaceMuted,
-          theme.ink,
-          theme.muted,
-          theme.subtle,
-          theme.primary,
-          theme.primaryPressed,
-          theme.primarySoft,
-          theme.accent,
-          theme.inverse,
-          theme.onInverse,
-          theme.border,
-          theme.separator,
-          theme.disabled,
-          theme.onPrimary,
-        ])
+        const expectedNeutral = scheme === 'dark' ? DARK_NEUTRAL_SURFACE : LIGHT_NEUTRAL_SURFACE
+        const expectedHighlight = paletteHighlightTokens(id, scheme)
+        const swatch = CHAT_ACCENT_SWATCHES[id][scheme]
 
-        for (const hex of expectedStops) {
-          expect(themeValues.has(hex)).toBe(true)
+        expect(theme.background).toBe(scheme === 'dark' ? '#000000' : '#FFFFFF')
+        expect(theme.card).toBe(expectedNeutral.card)
+        expect(theme.surface).toBe(expectedNeutral.surface)
+        expect(theme.grouped).toBe(expectedNeutral.grouped)
+        expect(theme.codeSurface).toBe(expectedNeutral.codeSurface)
+        if (scheme === 'dark') {
+          expect(theme.card).not.toBe(theme.background)
+          expect(theme.codeSurface).not.toBe(theme.background)
+          expect(theme.codeSurface).not.toBe(theme.card)
+        } else {
+          expect(theme.grouped).not.toBe(theme.background)
+          expect(theme.codeSurface).not.toBe(theme.background)
+          expect(theme.surfaceStrong).not.toBe(theme.background)
         }
+
+        expect(theme.primary).toBe(expectedHighlight.primary)
+        expect(theme.primaryPressed).toBe(expectedHighlight.primaryPressed)
+        expect(theme.primarySoft).toBe(expectedHighlight.primarySoft)
+        expect(theme.accent).toBe(expectedHighlight.accent)
+        expect(theme.accentSoft).toBe(expectedHighlight.accentSoft)
+        expect(theme.onPrimary).toBe(expectedHighlight.onPrimary)
+        expect(swatch).toEqual({
+          primary: expectedHighlight.primary,
+          primaryPressed: expectedHighlight.primaryPressed,
+          primarySoft: expectedHighlight.primarySoft,
+          onPrimary: expectedHighlight.onPrimary,
+        })
+
+        const paletteHexes = new Set(Object.values(def.scale))
+        expect(paletteHexes.has(theme.primary)).toBe(true)
+        expect(paletteHexes.has(theme.primaryPressed)).toBe(true)
+        expect(paletteHexes.has(theme.primarySoft)).toBe(true)
+        expect(paletteHexes.has(theme.accent)).toBe(true)
+        expect(paletteHexes.has(theme.accentSoft)).toBe(true)
 
         expect(contrastRatio(theme.ink, theme.background)).toBeGreaterThanOrEqual(7)
         expect(contrastRatio(theme.ink, theme.card)).toBeGreaterThanOrEqual(7)
+        expect(contrastRatio(theme.ink, theme.grouped)).toBeGreaterThanOrEqual(7)
         expect(contrastRatio(theme.ink, theme.surfaceStrong)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.ink, theme.primarySoft)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.ink, theme.userBubble!)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.muted, theme.background)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.muted, theme.card)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(theme.muted, theme.grouped)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.muted, theme.surfaceStrong)).toBeGreaterThanOrEqual(4.5)
-        expect(contrastRatio(theme.subtle, theme.card)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.subtle, theme.background)).toBeGreaterThanOrEqual(4.5)
-        expect(contrastRatio(theme.primary, theme.card)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(theme.subtle, theme.card)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(theme.subtle, theme.grouped)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.primary, theme.background)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(theme.primary, theme.card)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(theme.primary, theme.grouped)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.primary, theme.primarySoft)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.primary, theme.surfaceStrong)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.accent, theme.accentSoft)).toBeGreaterThanOrEqual(4.5)
@@ -102,25 +122,33 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
         expect(contrastRatio(theme.onSuccess!, theme.success)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.onWarning!, theme.warning)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.onDanger!, theme.danger)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(theme.success, theme.background)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.success, theme.card)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.success, theme.successSoft)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(theme.warning, theme.background)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.warning, theme.card)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.warning, theme.warningSoft)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(theme.danger, theme.background)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.danger, theme.card)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.danger, theme.dangerSoft)).toBeGreaterThanOrEqual(4.5)
       }
     }
 
     const skyLight = resolveThemeColors('light', 'sky')
-    expect(skyLight.background).toBe('#DBEEFE')
-    expect(skyLight.surface).toBe('#F0F8FE')
-    expect(skyLight.primary).toBe('#1E5780')
-    expect(skyLight.ink).toBe('#01263F')
+    const indigoLight = resolveThemeColors('light', 'indigo')
+    const coralLight = resolveThemeColors('light', 'coral')
+    expect(new Set([skyLight.primary, indigoLight.primary, coralLight.primary]).size).toBe(3)
+
+    expect(skyLight.background).toBe('#FFFFFF')
+    expect(skyLight.surface).toBe('#FFFFFF')
+    expect(skyLight.primary).toBe('#3071A1')
+    expect(skyLight.primarySoft).toBe('#F0F8FE')
+    expect(skyLight.ink).toBe('#0D0D0D')
 
     const graphiteDark = resolveThemeColors('dark', 'graphite')
-    expect(graphiteDark.background).toBe('#1F1E1C')
-    expect(graphiteDark.surface).toBe('#3B3A38')
-    expect(graphiteDark.primary).toBe('#D9D7D4')
+    expect(graphiteDark.background).toBe('#000000')
+    expect(graphiteDark.surface).toBe('#171717')
+    expect(graphiteDark.primary).toBe('#A3A19F')
     expect(graphiteDark.onPrimary).toBe('#1F1E1C')
   })
 
@@ -150,8 +178,8 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
     expect(skySyntax.plain).toBe(skyLight.ink)
 
     const skyDarkSyntax = syntaxPaletteForTheme(skyLight, 'dark', 'sky')
-    expect(skyDarkSyntax.background).toBe('#01263F')
-    expect(skyDarkSyntax.plain).toBe('#DBEEFE')
+    expect(skyDarkSyntax.background).toBe('#111113')
+    expect(skyDarkSyntax.plain).toBe('#F5F5F5')
 
     const smTight = resolveChatMetrics({ ...DEFAULT_CHAT_APPEARANCE, fontScale: 'sm', spacingScale: 'tight', letterSpacing: 'normal' })
     const xlRelaxed = resolveChatMetrics({ ...DEFAULT_CHAT_APPEARANCE, fontScale: 'xl', spacingScale: 'relaxed', letterSpacing: 'wider' })
