@@ -43,7 +43,7 @@ import {
 import { useAppStore } from '../state/store'
 import type { RemoteDevice } from '../types'
 import { IconButton } from '../ui/components'
-import { androidRipple, continuousRadius, elevationStyle } from '../ui/platform-style'
+import { continuousRadius, elevationStyle } from '../ui/platform-style'
 import { DIALOG_SHEET_MAX_WIDTH, useResponsiveLayout } from '../ui/responsive'
 import { SheetModal } from '../ui/sheet'
 import { COLOR_PALETTES, hexToRgba, radius, spacing, type, type ColorScheme, type ThemeColors } from '../ui/theme'
@@ -1158,7 +1158,6 @@ export function AttentionInboxPill({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={strings.attention.pillA11y(counts.totalUrgent, counts.totalActive)}
-      android_ripple={androidRipple(colors)}
       onPress={onPress}
       hitSlop={6}
       style={({ pressed }) => [
