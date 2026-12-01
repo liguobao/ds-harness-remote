@@ -134,13 +134,21 @@ interface NativeDataChannel {
   close(): void
 }
 
-/** Use werift on Linux without glibc to avoid loading an incompatible native RTC binary. */
+/**
+ * Use werift on Linux without glibc to avoid loading an incompatible native RTC binary.
+ *
+ * Native RTC runs in an external Node process on every runtime, so the Host process never
+ * loads `@roamhq/wrtc` itself: DSH HMR re-requires replaced plugin files during an in-place
+ * update, and a native addon registered twice in one process aborts the Host
+ * (https://github.com/liguobao/ds-harness-remote/issues/725). Set
+ * `DSH_REMOTE_WEBRTC_BACKEND=native-inprocess` to load the addon in-process instead.
+ */
 export async function loadNodeRtcFactory(options: WeriftFactoryOptions = {}): Promise<RtcPeerConnectionFactory | undefined> {
   const nativeFactory = process.env.DSH_REMOTE_WEBRTC_BACKEND === 'werift' || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion())
     ? undefined
-    : isElectronRuntime()
-      ? await loadExternalNativeRtcFactory().catch(() => undefined)
-      : await loadNativeRtcFactory().catch(() => undefined)
+    : process.env.DSH_REMOTE_WEBRTC_BACKEND === 'native-inprocess'
+      ? await loadNativeRtcFactory().catch(() => undefined)
+      : await loadExternalNativeRtcFactory().catch(() => undefined)
   const factory = nativeFactory ?? await loadWeriftFactory(options)
   return factory === undefined ? undefined : wrapLocalCandidateFilterFactory(factory, options)
 }
@@ -186,11 +194,6 @@ async function loadNativeRtcFactory(): Promise<RtcPeerConnectionFactory | undefi
   } catch {
     return undefined
   }
-}
-
-function isElectronRuntime(): boolean {
-  const versions = process.versions as NodeJS.ProcessVersions & { electron?: string }
-  return typeof versions.electron === 'string' || process.env.ELECTRON_RUN_AS_NODE === '1'
 }
 
 function buildNativeRtcFactory(

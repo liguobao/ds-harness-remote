@@ -192,6 +192,7 @@ WebRTC が利用できない場合や接続できない場合は、暗号化さ�
 
 Linux musl では Host は werift を使います。
 Host の環境変数 `DSH_REMOTE_WEBRTC_BACKEND=werift` を設定すると、すべての環境で werift を使います。
+ネイティブ WebRTC バックエンドは外部 Node プロセスで動作するため、プラグインのその場更新で Host プロセス内に再ロードされることはありません。プロセス内でロードするには `DSH_REMOTE_WEBRTC_BACKEND=native-inprocess` を設定してください。
 
 すべての経路で同じ Noise 暗号文を転送し、Host／Client の識別・認可の境界を維持します。
 

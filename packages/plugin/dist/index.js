@@ -92835,7 +92835,7 @@ var cachedFactory;
 var cachedWerift;
 var cachedNativeFactory;
 async function loadNodeRtcFactory(options = {}) {
-  const nativeFactory = process.env.DSH_REMOTE_WEBRTC_BACKEND === "werift" || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion()) ? void 0 : isElectronRuntime() ? await loadExternalNativeRtcFactory().catch(() => void 0) : await loadNativeRtcFactory().catch(() => void 0);
+  const nativeFactory = process.env.DSH_REMOTE_WEBRTC_BACKEND === "werift" || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion()) ? void 0 : process.env.DSH_REMOTE_WEBRTC_BACKEND === "native-inprocess" ? await loadNativeRtcFactory().catch(() => void 0) : await loadExternalNativeRtcFactory().catch(() => void 0);
   const factory = nativeFactory ?? await loadWeriftFactory(options);
   return factory === void 0 ? void 0 : wrapLocalCandidateFilterFactory(factory, options);
 }
@@ -92877,10 +92877,6 @@ async function loadNativeRtcFactory() {
   } catch {
     return void 0;
   }
-}
-function isElectronRuntime() {
-  const versions = process.versions;
-  return typeof versions.electron === "string" || process.env.ELECTRON_RUN_AS_NODE === "1";
 }
 function buildNativeRtcFactory(RTCPeerConnection3) {
   return {

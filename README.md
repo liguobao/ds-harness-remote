@@ -194,6 +194,7 @@ When WebRTC is unavailable or cannot connect, it falls back to the encrypted Web
 
 On Linux musl, the Host uses werift.
 Set `DSH_REMOTE_WEBRTC_BACKEND=werift` in the Host environment to use werift on all platforms.
+The native WebRTC backend runs in an external Node process, so an in-place plugin update cannot re-load it inside the Host; set `DSH_REMOTE_WEBRTC_BACKEND=native-inprocess` to load it in-process instead.
 
 Every path carries the same Noise ciphertext and keeps the same Host/Client identity boundary.
 

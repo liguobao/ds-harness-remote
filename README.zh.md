@@ -196,6 +196,7 @@ WebRTC 不可用或连接失败时，会降级到加密的 WebSocket Relay。
 
 Linux musl 上，Host 使用 werift。
 在 Host 环境中设置 `DSH_REMOTE_WEBRTC_BACKEND=werift` 可在所有平台使用 werift。
+原生 WebRTC 后端运行在外部 Node 进程中，插件原地更新不会在 Host 进程内重新加载它；如需进程内加载，可设置 `DSH_REMOTE_WEBRTC_BACKEND=native-inprocess`。
 
 所有路径都承载同一份 Noise 密文，并保持相同的 Host/Client 身份边界。
 
