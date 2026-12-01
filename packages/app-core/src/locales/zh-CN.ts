@@ -1028,6 +1028,7 @@ const zhCN = {
     formFrequency: '提醒周期',
     formTargetSession: '目标会话',
     formTime: '触发时间',
+    formTimeInvalid: '请输入有效的 24 小时制时间（格式如 09:30）',
     formInterval: '间隔时间',
     formWeekdays: '重复星期',
     timingDaily: '每日定时',

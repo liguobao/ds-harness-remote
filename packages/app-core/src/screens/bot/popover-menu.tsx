@@ -9,23 +9,21 @@ import { useReduceMotion } from '../../ui/use-reduce-motion'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { createModalActionQueue } from '../chat/modal-action-queue'
 
-/** Keep BotModalsHost alive briefly after store modals close so popover action delays, ConfirmDialog fade/onDismiss, and BotProfilePage slide-out + iOS native dismiss can finish cleanly. */
+/** Keep BotModalsHost alive briefly after store modals close so popover action delays and BotProfilePage slide-out + iOS native dismiss can finish cleanly. */
 export const BOT_MODALS_LINGER_MS = 500
 
 export function shouldRenderBotModalsHost(params: {
   visible: boolean
   hasStoreModal: boolean
-  deleteConfirmActive: boolean
   lingerMounted: boolean
 }): boolean {
-  const active = params.hasStoreModal || params.deleteConfirmActive
   if (params.visible) {
-    return active || params.lingerMounted
+    return params.hasStoreModal || params.lingerMounted
   }
   // When the host container hides right after a modal closed, keep BotModalsHost
   // mounted until the linger timer expires so iOS Modal(visible=false) finishes
   // dismissing cleanly, while avoiding duplicate presentation if a store modal is open.
-  return !active && params.lingerMounted
+  return !params.hasStoreModal && params.lingerMounted
 }
 
 /**
@@ -42,17 +40,13 @@ export function useBotModalsGate({
   hasStoreModal: boolean
 }): {
   shouldRender: boolean
-  onDeleteConfirmChange: (active: boolean) => void
 } {
-  const [deleteConfirmActive, setDeleteConfirmActive] = useState(false)
-  const active = hasStoreModal || deleteConfirmActive
   const [lingerMounted, setLingerMounted] = useState(false)
 
   useEffect(() => {
-    if (active) {
+    if (hasStoreModal) {
       if (!visible) {
         if (lingerMounted) setLingerMounted(false)
-        if (deleteConfirmActive) setDeleteConfirmActive(false)
         return
       }
       if (!lingerMounted) setLingerMounted(true)
@@ -61,16 +55,14 @@ export function useBotModalsGate({
     if (!lingerMounted) return
     const timer = setTimeout(() => setLingerMounted(false), BOT_MODALS_LINGER_MS)
     return () => clearTimeout(timer)
-  }, [visible, active, lingerMounted, deleteConfirmActive])
+  }, [visible, hasStoreModal, lingerMounted])
 
   return {
     shouldRender: shouldRenderBotModalsHost({
       visible,
       hasStoreModal,
-      deleteConfirmActive,
       lingerMounted,
     }),
-    onDeleteConfirmChange: setDeleteConfirmActive,
   }
 }
 

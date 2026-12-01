@@ -603,7 +603,7 @@ export function AutomationTasksModal({
 
     if (formTriggerMode === 'scheduled' && ['daily', 'workdays', 'weekly', 'monthly'].includes(formPreset)) {
       if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test(formTime.trim())) {
-        Alert.alert(strings.automation.title, '请输入有效的 24 小时制时间（格式如 09:30）')
+        Alert.alert(strings.automation.title, strings.automation.formTimeInvalid)
         return
       }
     }

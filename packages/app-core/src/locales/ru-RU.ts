@@ -1038,6 +1038,7 @@ const ruRU = {
     formFrequency: 'Периодичность',
     formTargetSession: 'Целевая сессия',
     formTime: 'Время запуска',
+    formTimeInvalid: 'Введите корректное время в 24-часовом формате (например, 09:30)',
     formInterval: 'Интервал',
     formWeekdays: 'Дни недели',
     timingDaily: 'Ежедневно',
