@@ -54,7 +54,8 @@ export function PinchZoomView({
   children?: React.ReactNode
 }) {
   const scaleValue = useRef<Animated.Value | undefined>(undefined)
-  const translateValue = useRef<Animated.ValueXY | undefined>(undefined)
+  const translateXValue = useRef<Animated.Value | undefined>(undefined)
+  const translateYValue = useRef<Animated.Value | undefined>(undefined)
   const gesture = useRef<GestureRefs>({
     size: { width: 0, height: 0 },
     origin: { x: 0, y: 0 },
@@ -73,7 +74,8 @@ export function PinchZoomView({
   })
 
   if (scaleValue.current === undefined) scaleValue.current = new Animated.Value(1)
-  if (translateValue.current === undefined) translateValue.current = new Animated.ValueXY({ x: 0, y: 0 })
+  if (translateXValue.current === undefined) translateXValue.current = new Animated.Value(0)
+  if (translateYValue.current === undefined) translateYValue.current = new Animated.Value(0)
 
   const clearLongPress = () => {
     const state = gesture.current
@@ -91,7 +93,8 @@ export function PinchZoomView({
     state.offset = offset
     Animated.parallel([
       Animated.spring(scaleValue.current!, { toValue: scale, speed: 24, bounciness: 5, useNativeDriver: false }),
-      Animated.spring(translateValue.current!, { toValue: offset, speed: 24, bounciness: 5, useNativeDriver: false }),
+      Animated.spring(translateXValue.current!, { toValue: offset.x, speed: 24, bounciness: 5, useNativeDriver: false }),
+      Animated.spring(translateYValue.current!, { toValue: offset.y, speed: 24, bounciness: 5, useNativeDriver: false }),
     ]).start()
   }
 
@@ -164,7 +167,8 @@ export function PinchZoomView({
         state.scale = scale
         state.offset = offset
         scaleValue.current!.setValue(scale)
-        translateValue.current!.setValue(offset)
+        translateXValue.current!.setValue(offset.x)
+        translateYValue.current!.setValue(offset.y)
       } else if (state.scale > 1) {
         state.moved = true
         const offset = clampTranslate(state.scale, state.size, {
@@ -172,7 +176,8 @@ export function PinchZoomView({
           y: state.offset.y + (mid.y - state.lastTranslateMid.y),
         })
         state.offset = offset
-        translateValue.current!.setValue(offset)
+        translateXValue.current!.setValue(offset.x)
+        translateYValue.current!.setValue(offset.y)
       }
       state.lastTranslateMid = mid
     },
@@ -232,8 +237,8 @@ export function PinchZoomView({
     }}
   >
     <Animated.View style={{ flex: 1, transform: [
-      { translateX: translateValue.current! },
-      { translateY: translateValue.current! },
+      { translateX: translateXValue.current! },
+      { translateY: translateYValue.current! },
       { scale: scaleValue.current! },
     ] }}>
       {children}
