@@ -1214,8 +1214,9 @@ describe('session restore state machine', () => {
             if (backend !== 'cursor') {
               // Restoring a session must read its history from its own backend.
               expect(acp.transferCall).toHaveBeenCalledWith(
-                'dsh/sessionHistory', { sessionId: 'native-session', backend },
-                ...(backend === 'antigravity' ? [expect.any(AbortSignal)] : []),
+                'dsh/sessionHistory',
+                { sessionId: 'native-session', backend },
+                expect.any(AbortSignal),
               )
             }
             expect(await useAppStore.getState().reconnect({ restoreSession: false })).toBe(true)
@@ -2745,6 +2746,76 @@ describe('Issue #468 remaining fixes (image loader, cursor blank session, ACP re
     useAppStore.setState({ selectedSession: codexSession, sessions: [codexSession] })
     await expect(sessionChatImageLoader(codexSession)({ uri: '/work/chart.png' }, new AbortController().signal))
       .rejects.toThrow('Image preview unavailable')
+
+    // Paginated Host: starts with { maxMessages: 60 }, deduplicates concurrent same-page loads,
+    // and walks older pages via beforeSeq when target attachmentId resides in an earlier page.
+    const loadSessionDetails = vi.fn(async (_sid: string, _backend?: string, _signal?: AbortSignal, options?: { beforeSeq?: number; maxMessages?: number }) => {
+      if (options?.beforeSeq === undefined) {
+        return {
+          events: [{
+            event: {
+              type: 'user/message',
+              seq: 10,
+              time: 200,
+              data: {
+                id: 'u-page-1',
+                source: { kind: 'user' },
+                content: [
+                  { type: 'image', attachment: { attachmentId: 'agy-image:p1-a', mediaType: 'image/png', bytes: 68 }, mediaType: 'image/png', data: pngBase64 },
+                  { type: 'image', attachment: { attachmentId: 'agy-image:p1-b', mediaType: 'image/png', bytes: 68 }, mediaType: 'image/png', data: pngBase64 },
+                ],
+              },
+            },
+          }],
+          hasMore: true,
+          oldestSeq: 10,
+        }
+      }
+      return {
+        events: [{
+          event: {
+            type: 'user/message',
+            seq: 2,
+            time: 100,
+            data: {
+              id: 'u-page-2',
+              source: { kind: 'user' },
+              content: [
+                { type: 'image', attachment: { attachmentId: 'agy-image:p2-old', mediaType: 'image/png', bytes: 68 }, mediaType: 'image/png', data: pngBase64 },
+              ],
+            },
+          },
+        }],
+        hasMore: false,
+        oldestSeq: 2,
+      }
+    })
+    Object.assign(acp, {
+      supportsHistoryPagination: () => true,
+      loadSessionDetails,
+    })
+    try {
+      transport.hasAntigravity.mockReturnValue(true)
+      const pagedAgy: RemoteSession = { sessionId: 'antigravity:paged-img', nativeId: 'paged-img', backend: 'antigravity', updatedAt: 1, running: false, blank: false }
+      useAppStore.setState({ selectedSession: pagedAgy, sessions: [pagedAgy] })
+      const pagedLoader = sessionChatImageLoader(pagedAgy)
+      const [imgA, imgB] = await Promise.all([
+        pagedLoader({ attachmentId: 'agy-image:p1-a', mediaType: 'image/png' }, new AbortController().signal),
+        pagedLoader({ attachmentId: 'agy-image:p1-b', mediaType: 'image/png' }, new AbortController().signal),
+      ])
+      expect(imgA).toBe(expectedUri)
+      expect(imgB).toBe(expectedUri)
+      expect(loadSessionDetails).toHaveBeenCalledTimes(1)
+      expect(loadSessionDetails).toHaveBeenCalledWith('paged-img', 'antigravity', undefined, { maxMessages: 60 })
+
+      const imgOld = await pagedLoader({ attachmentId: 'agy-image:p2-old', mediaType: 'image/png' }, new AbortController().signal)
+      expect(imgOld).toBe(expectedUri)
+      expect(loadSessionDetails).toHaveBeenCalledTimes(2)
+      expect(loadSessionDetails).toHaveBeenLastCalledWith('paged-img', 'antigravity', undefined, { maxMessages: 60, beforeSeq: 10 })
+    } finally {
+      delete (acp as Record<string, unknown>).supportsHistoryPagination
+      delete (acp as Record<string, unknown>).loadSessionDetails
+    }
   })
 
   it('creates new Cursor sessions with blank: true and no hardcoded title', async () => {

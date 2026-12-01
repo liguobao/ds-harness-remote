@@ -7,7 +7,7 @@ import * as Clipboard from 'expo-clipboard'
 import { File, Paths } from 'expo-file-system'
 import { getContentUriAsync } from 'expo-file-system/legacy'
 import * as IntentLauncher from 'expo-intent-launcher'
-import { ActivityIndicator, Animated, Easing, Image, KeyboardAvoidingView, Linking, Modal, PixelRatio, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Animated, AppState, Easing, Image, KeyboardAvoidingView, Linking, Modal, PixelRatio, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { Alert } from '../ui/alert'
 import { Toggle } from '../ui/toggle'
 import { AlertTriangle, ArrowUp, BatteryCharging, Bell, BellRing, Bot, Cable, Check, ChevronDown, ChevronUp, Clock, Copy, Download, ExternalLink, Fingerprint, FolderPen, Globe, Hash, History, Info, KeyRound, Languages, Laptop, Layers, ListCollapse, LogOut, Mail, MoreVertical, Network, Palette, PanelTop, Puzzle, QrCode as QrCodeIcon, RotateCcw, Route, Server, Settings, ShieldAlert, ShieldCheck, SlidersHorizontal, Smartphone, Terminal, UserRound, X, Zap, type LucideIcon } from 'lucide-react-native'
@@ -241,8 +241,31 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
   }
   const signInWithQQ = async () => {
     if (serverDirty) return
-    const url = await startQQOAuth(serverUrl)
-    if (url !== undefined) await Linking.openURL(url)
+    if (!loginProviders.some(provider => provider.id === 'qq' && provider.qrStartUrl)) {
+      const url = await startQQOAuth(serverUrl)
+      if (url !== undefined) await Linking.openURL(url)
+      return
+    }
+    const run = ++qrRun.current
+    qrCompleted.current = false
+    setQrLogin(undefined)
+    setQrPhase('loading')
+    const started = await startQrLogin(serverUrl, 'qq')
+    if (!mounted.current || qrRun.current !== run) return
+    if (!started) {
+      setQrPhase('failed')
+      return
+    }
+    setQrLogin(started)
+    setQrPhase('waiting')
+    try {
+      await Linking.openURL(started.session.scanUrl)
+    } catch {
+      if (mounted.current && qrRun.current === run) {
+        setQrLogin(undefined)
+        setQrPhase('failed')
+      }
+    }
   }
 
   const canSubmit = challenge === undefined
@@ -294,14 +317,19 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
     setQrPhase('idle')
   }, [serverUrl])
 
-  // Poll only the selected provider while its QR panel is visible.
+  // The QQ button opens the scan URL on this phone and claims the result on return.
   useEffect(() => {
-    if (serverDirty || !showQr || qrLogin === undefined || qrLogin.provider.id !== qrProviderFor(loginMethod) || qrCompleted.current) return
+    if (serverDirty || (!showQr && loginMethod !== 'qq-oauth') || qrLogin === undefined || qrLogin.provider.id !== qrProviderFor(loginMethod) || qrCompleted.current) return
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | undefined
     let failures = 0
+    let waitingForForeground = false
     const poll = async () => {
       if (cancelled || qrCompleted.current) return
+      if (!showQr && AppState.currentState !== 'active') {
+        waitingForForeground = true
+        return
+      }
       const result = await pollQrLogin(qrLogin.baseUrl, qrLogin.session.qrId)
       if (cancelled || qrCompleted.current) return
       if (result === undefined) {
@@ -339,8 +367,15 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
       }
       timer = setTimeout(() => void poll(), 2000)
     }
+    const subscription = showQr ? undefined : AppState.addEventListener('change', state => {
+      if (state === 'active' && waitingForForeground) {
+        waitingForForeground = false
+        void poll()
+      }
+    })
     timer = setTimeout(() => void poll(), 1200)
     return () => {
+      subscription?.remove()
       cancelled = true
       if (timer !== undefined) clearTimeout(timer)
     }
@@ -363,12 +398,10 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
   const oauthMethods = availableMethods.filter(method => method !== 'password')
 
   const signInWithProvider = (method: SetupLoginMethod) => {
-    if (showQr) {
-      qrRun.current += 1
-      setShowQr(false)
-      setQrLogin(undefined)
-      setQrPhase('idle')
-    }
+    qrRun.current += 1
+    setShowQr(false)
+    setQrLogin(undefined)
+    setQrPhase('idle')
     setLoginMethod(method)
     setShowPassword(false)
     clearVerification()
@@ -566,7 +599,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
                       )
                     })}
                     {providersPhase === 'ready' && oauthMethods.length > 0 && (
-                      <Text style={styles.oauthHint}>{zhCN.setup.oauthHint}</Text>
+                      <Text style={styles.oauthHint}>{loginMethod === 'qq-oauth' && qrPhase !== 'idle' ? (qrPhase === 'failed' ? zhCN.setup.qrFailed : qrPhase === 'expired' ? zhCN.setup.qrExpired : zhCN.setup.qqReturnHint) : zhCN.setup.oauthHint}</Text>
                     )}
                     {providersPhase === 'failed' && (
                       <View style={styles.retryRow}><Button label={zhCN.common.retry} variant="secondary" onPress={() => setProviderReload(value => value + 1)} /></View>

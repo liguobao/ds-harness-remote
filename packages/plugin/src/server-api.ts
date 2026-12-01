@@ -607,36 +607,36 @@ export class HostServerApi {
 
   async discoverHostGateway(identity: HostIdentity): Promise<string | undefined> {
     this.bindIdentity(identity)
-    const peers: Record<string, string> = {
-      'https://test-dsh.r2049.cn': 'https://test-pro.r2049.cn',
-      'https://dsh.r2049.cn': 'https://pro.r2049.cn',
-    }
-    const peer = peers[this.baseUrl] ?? this.baseUrl
     const cached = await this.store.cachedGateway(this.baseUrl, identity.deviceId)
-    if (cached !== undefined) return cached === 'pro' ? peer : undefined
+    if (cached !== undefined) return cached === 'pro' ? this.proGatewayBaseUrl : undefined
+    const lane = await this.discoverGatewayLane('/api/v1/routing/host') ?? 'standard'
+    await this.store.saveGateway(this.baseUrl, identity.deviceId, lane).catch(() => undefined)
+    return lane === 'pro' ? this.proGatewayBaseUrl : undefined
+  }
+
+  protected get proGatewayBaseUrl(): string {
+    if (this.baseUrl === 'https://test-dsh.r2049.cn') return 'https://test-pro.r2049.cn'
+    if (this.baseUrl === 'https://dsh.r2049.cn') return 'https://pro.r2049.cn'
+    return this.baseUrl
+  }
+
+  protected async discoverGatewayLane(path: string, signal?: AbortSignal): Promise<'standard' | 'pro' | undefined> {
     let route: { lane?: unknown; apiBaseUrl?: unknown; deviceWsUrl?: unknown }
     try {
-      route = await this.request('/api/v1/routing/host', { redirect: 'error', cache: 'no-store' })
+      route = await this.request(path, { redirect: 'error', cache: 'no-store', signal })
     } catch (error) {
       if (error instanceof ServerApiError && error.status === 404 &&
           (['METHOD_NOT_FOUND', 'NOT_FOUND', 'REQUEST_FAILED'].includes(error.code) ||
-           error.reason === 'invalid_json' || error.reason === 'invalid_error_envelope')) {
-        await this.store.saveGateway(this.baseUrl, identity.deviceId, 'standard').catch(() => undefined)
-        return undefined
-      }
+           error.reason === 'invalid_json' || error.reason === 'invalid_error_envelope')) return undefined
       throw error
     }
-    // Standard and legacy installations use the configured server origin.
-    if (route?.lane === 'standard') {
-      await this.store.saveGateway(this.baseUrl, identity.deviceId, 'standard').catch(() => undefined)
-      return undefined
-    }
+    if (route?.lane === 'standard') return 'standard'
+    const peer = this.proGatewayBaseUrl
     if (route?.lane !== 'pro' || route.apiBaseUrl !== peer ||
         route.deviceWsUrl !== peer.replace(/^http/, 'ws') + '/ws/v1/connect') {
       throw new ServerApiError('INVALID_MESSAGE', 'Unexpected Host gateway endpoint.', false)
     }
-    await this.store.saveGateway(this.baseUrl, identity.deviceId, 'pro').catch(() => undefined)
-    return peer
+    return 'pro'
   }
 
   forgetHostGateway(): Promise<void> { return this.store.forgetGateway() }
@@ -879,6 +879,16 @@ function normalizeOAuthScanUrl(value: unknown, baseUrl: string): string | undefi
 export class ClientServerApi extends HostServerApi {
   constructor(serverUrl: string, store: ServerCredentialStore, fetchImplementation: FetchImplementation = fetch, httpServerAllowlist: readonly string[] = []) {
     super(serverUrl, store, fetchImplementation, 'client', httpServerAllowlist)
+  }
+
+  async discoverPeerGateway(hostId: string, signal?: AbortSignal): Promise<string> {
+    const lane = await this.discoverGatewayLane('/api/v1/routing/hosts/' + encodeURIComponent(hostId), signal)
+    if (lane === 'pro') return this.proGatewayBaseUrl
+    if (lane === 'standard') {
+      if (this.baseUrl === 'https://test-pro.r2049.cn') return 'https://test-dsh.r2049.cn'
+      if (this.baseUrl === 'https://pro.r2049.cn') return 'https://dsh.r2049.cn'
+    }
+    return this.baseUrl
   }
 }
 

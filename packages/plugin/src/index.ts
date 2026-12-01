@@ -335,14 +335,12 @@ async function activate(
       // The peer is optional; the Connection Host service below provides Peer.
     }
     // Harness 0.2.2 dereferences `peer.signal` for forwarded Remote events. Prefer
-    // the official Peer export, but fall back to the Connection Host service when a
-    // build's module shape no longer exposes it, so a local carrier never opens
-    // peerless.
-    const connectionService = ctx.get('connection', false) as OwnerPeerServiceLike | undefined
+    // the official Peer export, then the Connection Host service (resolved lazily),
+    // and finally an isolated stand-in owner Peer when neither is available.
     const createOwnerPeer = createOwnerPeerFactory(
       ctx,
       ownerPeerConstructor(connectionExports),
-      connectionService,
+      () => safeGetService(ctx, 'connection') as OwnerPeerServiceLike | undefined,
     )
     const hostConnectionPeer = createOwnerPeer()
     let fallbackPeer: OwnerPeerLike | undefined = hostConnectionPeer
@@ -357,10 +355,7 @@ async function activate(
     localTypertGateway = hostGateway.local()
     localTypertGateway.createPeer = (options) => {
       const peer = createOwnerPeer(options)
-      if (peer === undefined) {
-        if (options?.interactions === 'none') return undefined
-        return localTypertGateway
-      }
+      if (peer === undefined) return undefined
       return {
         ...hostGateway.local(peer),
         dispose: async () => {

@@ -64,6 +64,8 @@ export interface AcpSessionState {
   titleFromPrompt?: boolean
   hydrated?: boolean
   staleHistory?: boolean
+  hostHistoryHasMore?: boolean
+  hostHistoryOldestSeq?: number
   blank: boolean
   running: boolean
   projectionSeq?: number
@@ -151,8 +153,23 @@ export interface AcpClientLike {
   listDirectory(path: string, signal?: AbortSignal): Promise<unknown>
   listWorkspaces?(backend?: string, signal?: AbortSignal): Promise<Array<{ path: string; title?: string; sessionCount?: number }>>
   listSessions?(path: string, backend?: string, limit?: number, signal?: AbortSignal): Promise<Array<{ conversationId: string; title: string; createdAt: number; updatedAt: number; pinned?: boolean }>>
+  supportsHistoryPagination?(): boolean
   loadSessionHistory?(sessionId: string, backend?: string, signal?: AbortSignal): Promise<unknown[]>
-  loadSessionDetails?(sessionId: string, backend?: string, signal?: AbortSignal): Promise<{ events: unknown[]; modes?: AcpSessionModes; availableCommands?: AcpAvailableCommand[]; permissionPreset?: string }>
+  loadSessionDetails?(
+    sessionId: string,
+    backend?: string,
+    signal?: AbortSignal,
+    options?: { beforeSeq?: number; maxMessages?: number },
+  ): Promise<{
+    events: unknown[]
+    modes?: AcpSessionModes
+    availableCommands?: AcpAvailableCommand[]
+    commands?: AcpAvailableCommand[]
+    permissionPreset?: string
+    running?: boolean
+    hasMore?: boolean
+    oldestSeq?: number
+  }>
   openStream(
     sessionId: string,
     onFrame: (frame: AgentAcpFrameData) => void,

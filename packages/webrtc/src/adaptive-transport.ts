@@ -96,7 +96,7 @@ export interface AdaptiveConnectionDetails {
   webRtc?: RtcConnectionDetails
 }
 
-const DEFAULT_CAPABILITIES = [WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, 'transport.lan', 'transport.p2p', 'transport.turn', 'transport.relay', 'transport.relay.attach', 'harness.api.v1']
+export const DEFAULT_ADAPTIVE_CAPABILITIES = [WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, 'transport.lan', 'transport.p2p', 'transport.turn', 'transport.relay', 'transport.relay.attach', 'harness.api.v1'] as const
 const DEFAULT_PREFERRED_TRANSPORTS = ['lan', 'p2p', 'turn', 'relay'] as const
 
 /**
@@ -188,7 +188,7 @@ export class AdaptiveTransport extends BaseTransport {
           deviceId: this.options.deviceId,
           accessToken: this.options.accessToken,
           protocols: [PROTOCOL_VERSION],
-          capabilities: this.options.capabilities ?? DEFAULT_CAPABILITIES,
+          capabilities: this.options.capabilities ?? DEFAULT_ADAPTIVE_CAPABILITIES,
         })
       }
       socket.onerror = () => {
@@ -321,7 +321,7 @@ export class AdaptiveTransport extends BaseTransport {
         const payload = frame.payload as Partial<HelloAckPayload>
         if (payload.protocol !== PROTOCOL_VERSION) throw new Error('Server selected an unsupported protocol version')
         this.heartbeatIntervalMs = payload.heartbeatIntervalMs
-        const offered = this.options.capabilities ?? DEFAULT_CAPABILITIES
+        const offered = this.options.capabilities ?? DEFAULT_ADAPTIVE_CAPABILITIES
         this.negotiatedCapabilities = acceptNegotiatedCapabilities(offered, payload.capabilities)
         this.controlFrameLimits = {
           maxControlFrameBytes: payload.maxControlFrameBytes,
@@ -686,7 +686,7 @@ export class AdaptiveTransport extends BaseTransport {
       socket.onopen = () => {
         if (this.socket !== socket || this.lifetime !== lifetime) return
         this.sendControl('hello', { role: this.options.role, deviceId: this.options.deviceId,
-          accessToken: token, protocols: [PROTOCOL_VERSION], capabilities: this.options.capabilities ?? DEFAULT_CAPABILITIES })
+          accessToken: token, protocols: [PROTOCOL_VERSION], capabilities: this.options.capabilities ?? DEFAULT_ADAPTIVE_CAPABILITIES })
       }
       socket.onmessage = event => {
         if (this.socket === socket && this.lifetime === lifetime) void this.handleSocketMessage(event.data, lifetime)

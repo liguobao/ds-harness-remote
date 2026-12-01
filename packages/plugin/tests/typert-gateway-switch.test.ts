@@ -386,6 +386,81 @@ describe('TypertGatewaySwitch', () => {
     expect(remote.open).toHaveBeenCalledWith('$events', { args: {} }, muxSignal)
   })
 
+  it('rejects rc.1 opens with malformed peers missing signal, preserves aborted peers, and resolves fallbackPeer lazily', async () => {
+    const calls: unknown[][] = []
+    function rc1Open(
+      endpoint: string,
+      payload: unknown,
+      uplink: AsyncIterable<unknown>,
+      peer: unknown,
+      signal: AbortSignal,
+      control: AbortController,
+    ): Promise<AsyncIterable<unknown>> {
+      calls.push([endpoint, payload, uplink, peer, signal, control])
+      return Promise.resolve((async function* () { yield 'rc1-open' })())
+    }
+    function rc1WireOpen(
+      endpoint: string,
+      payload: unknown,
+      uplink: AsyncIterable<unknown>,
+      peer: unknown,
+      signal: AbortSignal,
+    ): Promise<AsyncIterable<unknown>> {
+      calls.push([endpoint, payload, uplink, peer, signal])
+      return Promise.resolve((async function* () { yield 'rc1-wire' })())
+    }
+    const signal = new AbortController().signal
+    const openWireGateway = {
+      invoke: vi.fn(async () => 'local-invoke'),
+      dispatchRpc: vi.fn(async () => ({ ok: true as const, value: 'local-dispatch' })),
+      openWireStream: rc1Open,
+      wireStream: {
+        open: rc1WireOpen,
+        failure: () => ({ code: 'internal', message: 'failed', details: {} }),
+      },
+    }
+    const wireOnlyGateway = {
+      invoke: vi.fn(async () => 'local-invoke'),
+      dispatchRpc: vi.fn(async () => ({ ok: true as const, value: 'local-dispatch' })),
+      wireStream: {
+        open: rc1WireOpen,
+        failure: () => ({ code: 'internal', message: 'failed', details: {} }),
+      },
+    }
+
+    const switchOpen = new TypertGatewaySwitch(openWireGateway)
+    const switchWire = new TypertGatewaySwitch(wireOnlyGateway)
+    for (const malformed of [{ principal: { kind: 'owner' } }, { invoke: () => {} }]) {
+      await expect(switchOpen.local(malformed).open('$events', { args: {} }, signal)).rejects.toThrow(/requires an owner Peer/)
+      await expect(switchWire.local(malformed).open('$events', { args: {} }, signal)).rejects.toThrow(/requires an owner Peer/)
+    }
+    expect(calls).toHaveLength(0)
+
+    const abortedController = new AbortController()
+    abortedController.abort(new Error('disposed'))
+    const abortedPeer = { signal: abortedController.signal, principal: { kind: 'owner' } }
+    await expect(values(await switchOpen.local(abortedPeer).open('$events', { args: {} }, signal))).resolves.toEqual(['rc1-open'])
+    await expect(values(await switchWire.local(abortedPeer).open('$events', { args: {} }, signal))).resolves.toEqual(['rc1-wire'])
+    expect(calls).toHaveLength(2)
+    expect(calls[0]![3]).toBe(abortedPeer)
+    expect(calls[1]![3]).toBe(abortedPeer)
+
+    calls.length = 0
+    const firstPeer = { signal: new AbortController().signal, principal: { kind: 'owner' } }
+    let fallback: unknown = firstPeer
+    const lazyTarget = new TypertGatewaySwitch(openWireGateway, () => fallback)
+    const alwaysLocal = lazyTarget.local()
+    expect(alwaysLocal.peer).toBe(firstPeer)
+    await expect(values(await alwaysLocal.open('$events', { args: {} }, signal))).resolves.toEqual(['rc1-open'])
+    expect(calls).toHaveLength(1)
+    expect(calls[0]![3]).toBe(firstPeer)
+
+    fallback = undefined
+    expect(alwaysLocal.peer).toBeUndefined()
+    await expect(alwaysLocal.open('$events', { args: {} }, signal)).rejects.toThrow(/requires an owner Peer/)
+    expect(calls).toHaveLength(1)
+  })
+
   it('keeps the legacy three-argument carrier contract for older Hosts', async () => {
     const legacy = vi.fn(async (_endpoint: string, _payload: unknown, _signal: AbortSignal) => (
       async function* () { yield 'legacy-open' }

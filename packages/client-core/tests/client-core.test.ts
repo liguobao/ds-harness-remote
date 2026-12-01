@@ -62,6 +62,43 @@ describe('RemoteClientCore', () => {
     await expect(call).resolves.toEqual({ ok: true })
   })
 
+  it('preserves rpc.error details and retryable across RemoteClientCore.rpc and RemoteTypertGateway.call', async () => {
+    const transport = new LoopbackTransport()
+    const client = new RemoteClientCore(transport)
+    const gateway = new RemoteTypertGateway(client)
+    await client.connect()
+
+    const directCall = client.rpc('harness.remote.call', { endpoint: 'workspaceFiles/readBytes', payload: { args: {} } })
+    const directRequest = JSON.parse(new TextDecoder().decode(transport.sent[0]!))
+    transport.push(encodeMessage(createRpcError(
+      directRequest.id,
+      'WORKSPACE_PATH_DENIED',
+      'The requested workspace path is outside the workspace.',
+      { reason: 'outside-root' },
+      false,
+    )))
+    await expect(directCall).rejects.toMatchObject({
+      code: 'WORKSPACE_PATH_DENIED',
+      details: { reason: 'outside-root' },
+      retryable: false,
+    })
+
+    const gatewayCall = gateway.call('workspaceFiles/readBytes', { args: {} })
+    const gatewayRequest = JSON.parse(new TextDecoder().decode(transport.sent[1]!))
+    transport.push(encodeMessage(createRpcError(
+      gatewayRequest.id,
+      'WORKSPACE_PATH_DENIED',
+      'The requested workspace path is outside the workspace.',
+      { reason: 'outside-root' },
+      false,
+    )))
+    await expect(gatewayCall).rejects.toMatchObject({
+      code: 'WORKSPACE_PATH_DENIED',
+      details: { reason: 'outside-root' },
+      retryable: false,
+    })
+  })
+
   it('terminates pending RPCs with the correct close reason', async () => {
     await runScenarios(
       [
