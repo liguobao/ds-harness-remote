@@ -266,7 +266,8 @@ export class AgentAcpClient {
     hasMore?: boolean
     oldestSeq?: number
   }> {
-    const strictHistoryBackend = backend === 'pi' || backend === 'claude' || backend === 'opencode' || backend === 'hermes' || backend === 'kimi' || backend === 'antigravity'
+    // Legacy callers and Cursor can connect to Hosts without a history reader.
+    const strictHistoryBackend = backend !== undefined && backend !== 'cursor'
     const pageParams = this.supportsHistoryPagination?.() && options
       ? {
           ...(typeof options.beforeSeq === 'number' ? { beforeSeq: options.beforeSeq } : {}),
