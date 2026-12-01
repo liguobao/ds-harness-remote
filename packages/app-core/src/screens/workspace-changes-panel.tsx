@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   FlatList,
   Keyboard,
   Pressable,
@@ -15,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
   Check,
   ChevronRight,
+  ChevronUp,
   CircleCheck,
   Copy,
   FileDiff,
@@ -57,10 +60,13 @@ import {
   fetchWorkspaceGitTurns,
 } from '../services/workspace-git'
 import { BlurHeaderFrame, Button, IconButton, TopBar } from '../ui/components'
-import { monoFontFamily } from '../ui/platform-style'
+import { triggerLightHaptic } from '../ui/haptics'
+import { easingCurve, motionTokens } from '../ui/motion'
+import { continuousRadius, elevationStyle, monoFontFamily, tabularNumsStyle } from '../ui/platform-style'
 import { useResponsiveLayout } from '../ui/responsive'
 import { floatingShadow, radius, spacing, type, type ThemeColors } from '../ui/theme'
 import { useTheme } from '../ui/theme-context'
+import { useReduceMotion } from '../ui/use-reduce-motion'
 import { sessionToolsError } from './session-tools-error'
 
 export interface WorkspaceChangesPanelProps {
@@ -113,6 +119,45 @@ interface HunkRenderSegment {
 
 const EMPTY_COMMENTS: readonly DiffReviewComment[] = []
 const COPY_FEEDBACK_MS = 1_800
+const EXPAND_EASING = Easing.bezier(...easingCurve('expand'))
+
+function useEntranceAnimation(visible: boolean, travel: number, duration: number, reduceMotion: boolean) {
+  const opacity = useRef(new Animated.Value(visible ? 1 : 0)).current
+  const translateY = useRef(new Animated.Value(visible || reduceMotion ? 0 : travel)).current
+
+  useEffect(() => {
+    if (!visible) {
+      opacity.setValue(0)
+      translateY.setValue(reduceMotion ? 0 : travel)
+      return
+    }
+    opacity.setValue(0)
+    translateY.setValue(reduceMotion ? 0 : travel)
+    const effectiveDuration = reduceMotion ? motionTokens.duration.reduced : duration
+    const anim = Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: effectiveDuration,
+        easing: EXPAND_EASING,
+        useNativeDriver: true,
+      }),
+      ...(reduceMotion
+        ? []
+        : [
+            Animated.timing(translateY, {
+              toValue: 0,
+              duration: effectiveDuration,
+              easing: EXPAND_EASING,
+              useNativeDriver: true,
+            }),
+          ]),
+    ])
+    anim.start()
+    return () => anim.stop()
+  }, [visible, travel, duration, reduceMotion, opacity, translateY])
+
+  return { opacity, translateY }
+}
 
 function fileBasename(filePath: string): string {
   const index = filePath.lastIndexOf('/')
@@ -286,6 +331,7 @@ export function WorkspaceChangesPanel({
   const { colors } = useTheme()
   const { width } = useResponsiveLayout()
   const insets = useSafeAreaInsets()
+  const reduceMotion = useReduceMotion()
   const narrow = width < 520
 
   const [viewMode, setViewMode] = useState<ChangesViewMode>(() =>
@@ -540,6 +586,7 @@ export function WorkspaceChangesPanel({
 
   const handleModeChange = useCallback((nextMode: ChangesViewMode) => {
     if (nextMode === effectiveMode) return
+    triggerLightHaptic()
     setSelection(undefined)
     if (nextMode === 'turn') {
       const targetId = activeTurnId ?? (turnsResult ? defaultTurnIdFromResult(turnsResult.turns) : undefined)
@@ -572,6 +619,7 @@ export function WorkspaceChangesPanel({
   }, [activeTurnId, effectiveMode, selectedFile, status, turnsResult])
 
   const handleTurnSelect = useCallback((turn: WorkspaceGitTurnSummary) => {
+    triggerLightHaptic()
     setActiveTurnId(turn.turnId)
     setSelection(undefined)
     if (selectedFile !== undefined) {
@@ -588,6 +636,7 @@ export function WorkspaceChangesPanel({
 
   const handleScopeChange = useCallback((nextScope: WorkspaceGitScope) => {
     if (nextScope === scope) return
+    triggerLightHaptic()
     setScope(nextScope)
     setSelectedFile(undefined)
     setSelection(undefined)
@@ -640,6 +689,7 @@ export function WorkspaceChangesPanel({
   }, [])
 
   const handleToggleLine = useCallback((hunkIndex: number, lineIndex: number) => {
+    triggerLightHaptic()
     setSelection(current => {
       if (current === undefined || current.hunkIndex !== hunkIndex) {
         return { hunkIndex, anchorIndex: lineIndex, focusIndex: lineIndex }
@@ -682,6 +732,7 @@ export function WorkspaceChangesPanel({
     if (commentDrawer === undefined) return
     const trimmed = commentDrawer.body.trim()
     if (trimmed.length === 0) return
+    triggerLightHaptic()
     Keyboard.dismiss()
     if (commentDrawer.mode === 'create') {
       onAddReviewComment?.({
@@ -704,6 +755,7 @@ export function WorkspaceChangesPanel({
     if (reviewComments.length === 0 || onSubmitReviewComments === undefined || submittingReview) return
     const prompt = formatDiffReviewPrompt(reviewComments, t.tools.changesReviewPromptHeader)
     if (prompt.length === 0) return
+    triggerLightHaptic()
     Keyboard.dismiss()
     setSubmittingReview(true)
     try {
@@ -764,7 +816,7 @@ export function WorkspaceChangesPanel({
               onPress={() => handleModeChange(option.id)}
               style={({ pressed }) => [
                 styles.modePill,
-                active && [styles.modePillSelected, { backgroundColor: colors.surface, borderColor: colors.border }],
+                active && [styles.modePillSelected, { backgroundColor: colors.surface }, elevationStyle(colors, 1)],
                 pressed && !active && styles.pressed,
               ]}
             >
@@ -802,13 +854,14 @@ export function WorkspaceChangesPanel({
             <Pressable
               key={turn.turnId}
               accessibilityRole="button"
+              accessibilityLabel={t.tools.changesTurnPill(turn.turnIndex, turn.totalAdditions, turn.totalDeletions)}
               accessibilityState={{ selected: active }}
               onPress={() => handleTurnSelect(turn)}
               style={({ pressed }) => [
                 styles.turnPill,
                 active
-                  ? { backgroundColor: colors.primarySoft, borderColor: colors.primary }
-                  : { backgroundColor: colors.surfaceStrong, borderColor: colors.border },
+                  ? [{ backgroundColor: colors.primarySoft, borderColor: colors.primary }, elevationStyle(colors, 1)]
+                  : { backgroundColor: colors.surface, borderColor: colors.border },
                 pressed && styles.pressed,
               ]}
             >
@@ -820,8 +873,18 @@ export function WorkspaceChangesPanel({
                   active && styles.turnPillTextActive,
                 ]}
               >
-                {t.tools.changesTurnPill(turn.turnIndex, turn.totalAdditions, turn.totalDeletions)}
+                {t.tools.changesTurnLabel(turn.turnIndex)}
               </Text>
+              {(turn.totalAdditions > 0 || turn.totalDeletions > 0) && (
+                <View style={styles.turnPillStats}>
+                  {turn.totalAdditions > 0 && (
+                    <Text style={[styles.turnPillStat, { color: colors.success }]}>+{turn.totalAdditions}</Text>
+                  )}
+                  {turn.totalDeletions > 0 && (
+                    <Text style={[styles.turnPillStat, { color: colors.danger }]}>-{turn.totalDeletions}</Text>
+                  )}
+                </View>
+              )}
             </Pressable>
           )
         })}
@@ -839,27 +902,30 @@ export function WorkspaceChangesPanel({
         styles.inlineCommentCard,
         {
           backgroundColor: colors.surface,
-          borderColor: colors.primary,
+          borderColor: colors.border,
           borderLeftColor: colors.primary,
         },
+        elevationStyle(colors, 1),
         pressed && styles.pressed,
       ]}
     >
       <View style={styles.inlineCommentHeader}>
         <View style={styles.inlineCommentMeta}>
-          <MessageSquare size={12} color={colors.primary} />
-          <Text style={[styles.inlineCommentAnchor, { color: colors.primary }]} numberOfLines={1}>
-            {formatDiffLineAnchorLabel(comment.anchor)}
-          </Text>
+          <View style={[styles.inlineAnchorBadge, { backgroundColor: colors.primarySoft }]}>
+            <MessageSquare size={11} color={colors.primary} />
+            <Text style={[styles.inlineCommentAnchor, { color: colors.primary }]} numberOfLines={1}>
+              {formatDiffLineAnchorLabel(comment.anchor)}
+            </Text>
+          </View>
           {comment.turnLabel !== undefined && (
-            <View style={[styles.inlineTurnBadge, { backgroundColor: colors.primarySoft }]}>
-              <Text style={[styles.inlineTurnBadgeText, { color: colors.primary }]} numberOfLines={1}>
+            <View style={[styles.inlineTurnBadge, { backgroundColor: colors.surfaceStrong }]}>
+              <Text style={[styles.inlineTurnBadgeText, { color: colors.muted }]} numberOfLines={1}>
                 {comment.turnLabel}
               </Text>
             </View>
           )}
         </View>
-        <Pencil size={12} color={colors.muted} />
+        <Pencil size={12} color={colors.subtle} />
       </View>
       <Text style={[styles.inlineCommentBody, { color: colors.ink }]}>
         {comment.body}
@@ -1040,6 +1106,55 @@ export function WorkspaceChangesPanel({
     && !draftDrawerOpen
   const hasBottomBar = showSelectionBar || showDraftBar
 
+  const selectionBarAnim = useEntranceAnimation(showSelectionBar, 14, motionTokens.duration.micro, reduceMotion)
+  const draftBarAnim = useEntranceAnimation(showDraftBar, 14, motionTokens.duration.micro, reduceMotion)
+  const commentDrawerAnim = useEntranceAnimation(
+    commentDrawer !== undefined,
+    motionTokens.duration.micro > 0 ? 28 : 0,
+    motionTokens.duration.sheet,
+    reduceMotion,
+  )
+  const draftDrawerAnim = useEntranceAnimation(draftDrawerOpen, 28, motionTokens.duration.sheet, reduceMotion)
+  const viewKey = `${effectiveMode}:${effectiveTurnId ?? ''}:${scope}:${selectedFile?.path ?? ''}`
+  const contentFade = useRef(new Animated.Value(1)).current
+  const contentShift = useRef(new Animated.Value(0)).current
+  const lastViewKeyRef = useRef(viewKey)
+
+  useEffect(() => {
+    if (lastViewKeyRef.current === viewKey) return
+    lastViewKeyRef.current = viewKey
+    if (reduceMotion) {
+      contentFade.setValue(0.85)
+      contentShift.setValue(0)
+      const a = Animated.timing(contentFade, {
+        toValue: 1,
+        duration: motionTokens.duration.reduced,
+        easing: EXPAND_EASING,
+        useNativeDriver: true,
+      })
+      a.start()
+      return () => a.stop()
+    }
+    contentFade.setValue(0.6)
+    contentShift.setValue(4)
+    const anim = Animated.parallel([
+      Animated.timing(contentFade, {
+        toValue: 1,
+        duration: motionTokens.duration.micro,
+        easing: EXPAND_EASING,
+        useNativeDriver: true,
+      }),
+      Animated.timing(contentShift, {
+        toValue: 0,
+        duration: motionTokens.duration.micro,
+        easing: EXPAND_EASING,
+        useNativeDriver: true,
+      }),
+    ])
+    anim.start()
+    return () => anim.stop()
+  }, [viewKey, reduceMotion, contentFade, contentShift])
+
   return (
     <View style={styles.container}>
       <BlurHeaderFrame
@@ -1072,7 +1187,7 @@ export function WorkspaceChangesPanel({
 
                 {effectiveMode === 'workspace' && status?.isGitRepo && (
                   <>
-                    <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                    <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }, elevationStyle(colors, 1)]}>
                       <View style={styles.summaryTopRow}>
                         <View style={styles.branchRow}>
                           <GitBranch size={15} color={colors.primary} />
@@ -1131,7 +1246,7 @@ export function WorkspaceChangesPanel({
 
                 {effectiveMode === 'turn' && turnsResult?.isGitRepo && activeTurn !== undefined && (
                   <>
-                    <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                    <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }, elevationStyle(colors, 1)]}>
                       <View style={styles.summaryTopRow}>
                         <View style={styles.branchRow}>
                           <GitBranch size={15} color={colors.primary} />
@@ -1189,34 +1304,41 @@ export function WorkspaceChangesPanel({
             )}
 
             {!listLoading && listError === undefined && listIsGitRepo === true && (
-              <FlatList
-                data={listFiles}
-                keyExtractor={item => item.path}
-                renderItem={renderFileRow}
-                contentContainerStyle={[
-                  styles.listContent,
-                  listFiles.length === 0 && styles.emptyListContent,
-                  {
-                    paddingBottom: hasBottomBar
-                      ? Math.max(96, insets.bottom + 84)
-                      : Math.max(spacing.lg, insets.bottom + spacing.md),
-                  },
+              <Animated.View
+                style={[
+                  styles.container,
+                  { opacity: contentFade, transform: [{ translateY: contentShift }] },
                 ]}
-                ListEmptyComponent={
-                  <View style={styles.emptyWrap}>
-                    <View style={[styles.emptyIconBox, { backgroundColor: colors.successSoft }]}>
-                      <CircleCheck size={24} color={colors.success} />
+              >
+                <FlatList
+                  data={listFiles}
+                  keyExtractor={item => item.path}
+                  renderItem={renderFileRow}
+                  contentContainerStyle={[
+                    styles.listContent,
+                    listFiles.length === 0 && styles.emptyListContent,
+                    {
+                      paddingBottom: hasBottomBar
+                        ? Math.max(96, insets.bottom + 84)
+                        : Math.max(spacing.lg, insets.bottom + spacing.md),
+                    },
+                  ]}
+                  ListEmptyComponent={
+                    <View style={styles.emptyWrap}>
+                      <View style={[styles.emptyIconBox, { backgroundColor: colors.successSoft }]}>
+                        <CircleCheck size={24} color={colors.success} />
+                      </View>
+                      <Text style={[styles.emptyTitle, { color: colors.ink }]}>
+                        {effectiveMode === 'turn'
+                          ? (turnsResult !== undefined && turnsResult.turns.length === 0
+                            ? t.tools.changesTurnsEmpty
+                            : t.tools.changesTurnClean)
+                          : t.tools.changesClean}
+                      </Text>
                     </View>
-                    <Text style={[styles.emptyTitle, { color: colors.ink }]}>
-                      {effectiveMode === 'turn'
-                        ? (turnsResult !== undefined && turnsResult.turns.length === 0
-                          ? t.tools.changesTurnsEmpty
-                          : t.tools.changesTurnClean)
-                        : t.tools.changesClean}
-                    </Text>
-                  </View>
-                }
-              />
+                  }
+                />
+              </Animated.View>
             )}
           </View>
         ) : (
@@ -1229,69 +1351,77 @@ export function WorkspaceChangesPanel({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={selectedFile.path}
-                  onPress={() => { void handleCopyPath(selectedFile.path) }}
+                  onPress={() => {
+                    triggerLightHaptic()
+                    void handleCopyPath(selectedFile.path)
+                  }}
                   style={({ pressed }) => [styles.copyPathButton, pressed && styles.pressed]}
                 >
                   <Text style={[styles.diffPathText, { color: colors.ink }]} numberOfLines={1} ellipsizeMode="middle">
                     {selectedFile.path}
                   </Text>
                   {copiedPath
-                    ? <Check size={14} color={colors.success} />
-                    : <Copy size={14} color={colors.muted} />}
+                    ? <Check size={13} color={colors.success} />
+                    : <Copy size={13} color={colors.subtle} />}
                 </Pressable>
-                <View style={styles.summaryStats}>
-                  {isDiffBinary ? (
-                    <View style={[styles.binTag, { backgroundColor: colors.surfaceStrong }]}>
-                      <Text style={[styles.binTagText, { color: colors.muted }]}>BIN</Text>
-                    </View>
-                  ) : (
-                    <>
-                      {diffAdditions !== null && diffAdditions !== undefined && (
-                        <Text style={[styles.statAdd, { color: colors.success }]}>+{diffAdditions}</Text>
-                      )}
-                      {diffDeletions !== null && diffDeletions !== undefined && (
-                        <Text style={[styles.statDel, { color: colors.danger }]}>-{diffDeletions}</Text>
-                      )}
-                    </>
-                  )}
-                </View>
-              </View>
-
-              <View style={styles.diffToolbarActions}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: wrap }}
-                  onPress={() => setWrap(current => !current)}
-                  style={({ pressed }) => [
-                    styles.toolbarPill,
-                    { backgroundColor: colors.surfaceStrong, borderColor: colors.border },
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  {wrap
-                    ? <TextWrap size={14} color={colors.primary} />
-                    : <MoveHorizontal size={14} color={colors.muted} />}
-                  <Text style={[styles.toolbarPillText, { color: wrap ? colors.ink : colors.muted }]}>
-                    {wrap ? t.tools.changesWrapOn : t.tools.changesWrapOff}
-                  </Text>
-                </Pressable>
-
-                {onQuoteToComposer !== undefined && (
+                <View style={styles.diffRightControls}>
+                  <View style={styles.summaryStats}>
+                    {isDiffBinary ? (
+                      <View style={[styles.binTag, { backgroundColor: colors.surfaceStrong }]}>
+                        <Text style={[styles.binTagText, { color: colors.muted }]}>BIN</Text>
+                      </View>
+                    ) : (
+                      <>
+                        {diffAdditions !== null && diffAdditions !== undefined && (
+                          <Text style={[styles.statAdd, { color: colors.success }]}>+{diffAdditions}</Text>
+                        )}
+                        {diffDeletions !== null && diffDeletions !== undefined && (
+                          <Text style={[styles.statDel, { color: colors.danger }]}>-{diffDeletions}</Text>
+                        )}
+                      </>
+                    )}
+                  </View>
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() => onQuoteToComposer(formatDiffReference(selectedFile.path))}
+                    accessibilityLabel={wrap ? t.tools.changesWrapOn : t.tools.changesWrapOff}
+                    accessibilityState={{ selected: wrap }}
+                    onPress={() => {
+                      triggerLightHaptic()
+                      setWrap(current => !current)
+                    }}
                     style={({ pressed }) => [
-                      styles.toolbarPill,
-                      { backgroundColor: colors.primarySoft, borderColor: colors.primary },
+                      styles.wrapIconButton,
+                      wrap
+                        ? { backgroundColor: colors.primarySoft }
+                        : { backgroundColor: colors.surfaceStrong },
                       pressed && styles.pressed,
                     ]}
                   >
-                    <MessageSquarePlus size={14} color={colors.primary} />
-                    <Text style={[styles.toolbarPillText, { color: colors.primary, fontWeight: '600' }]}>
-                      {t.tools.changesQuoteFile}
-                    </Text>
+                    {wrap
+                      ? <TextWrap size={14} color={colors.primary} />
+                      : <MoveHorizontal size={14} color={colors.muted} />}
                   </Pressable>
-                )}
+                  {onQuoteToComposer !== undefined && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t.tools.changesQuoteFile}
+                      onPress={() => {
+                        triggerLightHaptic()
+                        onQuoteToComposer(formatDiffReference(selectedFile.path))
+                      }}
+                      style={({ pressed }) => [
+                        styles.toolbarTonalPill,
+                        { backgroundColor: colors.primarySoft },
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <MessageSquarePlus size={13} color={colors.primary} />
+                      <Text style={[styles.toolbarPillText, { color: colors.primary, fontWeight: '600' }]}>
+                        {t.tools.changesQuoteShort}
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
               </View>
             </View>
 
@@ -1344,12 +1474,12 @@ export function WorkspaceChangesPanel({
                     <Text style={[styles.emptyTitle, { color: colors.ink }]}>{t.tools.changesEmptyDiff}</Text>
                   </View>
                 ) : (
-                  <>
-                    {(onQuoteToComposer !== undefined || onAddReviewComment !== undefined) && (
-                      <Text style={[styles.selectionHint, { color: colors.muted }]}>
-                        {t.tools.changesSelectionHint}
-                      </Text>
-                    )}
+                  <Animated.View
+                    style={[
+                      styles.hunksStack,
+                      { opacity: contentFade, transform: [{ translateY: contentShift }] },
+                    ]}
+                  >
                     {allHunks.map((hunk, hunkIndex) => {
                       const hunkRange = hunkQuoteRange(hunk, isSelectedDeleted)
                       const commentsByLine = hunkCommentsMap.get(hunkIndex)
@@ -1382,16 +1512,20 @@ export function WorkspaceChangesPanel({
                             {onQuoteToComposer !== undefined && (
                               <Pressable
                                 accessibilityRole="button"
-                                onPress={() => onQuoteToComposer(formatDiffReference(selectedFile.path, hunkRange))}
+                                accessibilityLabel={t.tools.changesQuoteModify}
+                                onPress={() => {
+                                  triggerLightHaptic()
+                                  onQuoteToComposer(formatDiffReference(selectedFile.path, hunkRange))
+                                }}
                                 style={({ pressed }) => [
                                   styles.hunkQuoteButton,
-                                  { backgroundColor: colors.primary },
+                                  { backgroundColor: colors.surface, borderColor: colors.border },
                                   pressed && styles.pressed,
                                 ]}
                               >
-                                <MessageSquarePlus size={13} color={onPrimaryColor} />
-                                <Text style={[styles.hunkQuoteText, { color: onPrimaryColor }]} numberOfLines={1}>
-                                  {t.tools.changesQuoteModify}
+                                <MessageSquarePlus size={12} color={colors.primary} />
+                                <Text style={[styles.hunkQuoteText, { color: colors.ink }]} numberOfLines={1}>
+                                  {t.tools.changesQuoteShort}
                                 </Text>
                               </Pressable>
                             )}
@@ -1432,7 +1566,7 @@ export function WorkspaceChangesPanel({
                         </View>
                       )
                     })}
-                  </>
+                  </Animated.View>
                 )}
               </ScrollView>
             )}
@@ -1441,48 +1575,47 @@ export function WorkspaceChangesPanel({
       </BlurHeaderFrame>
 
       {showSelectionBar && selectedFile !== undefined && selectedAnchorLabel !== undefined && (
-        <View
+        <Animated.View
           style={[
-            styles.bottomBar,
+            styles.floatingCapsule,
             {
               backgroundColor: colors.surface,
-              borderTopColor: colors.border,
-              paddingBottom: spacing.sm,
+              borderColor: colors.border,
+              bottom: Math.max(spacing.sm, insets.bottom + spacing.xs),
+              opacity: selectionBarAnim.opacity,
+              transform: [{ translateY: selectionBarAnim.translateY }],
             },
             floatingShadow(colors, 'high'),
           ]}
         >
-          <Text
-            style={[styles.selectionRefText, { color: colors.ink }]}
-            numberOfLines={1}
-            ellipsizeMode="middle"
-          >
-            {selectedAnchorLabel}
-          </Text>
-          <View style={styles.bottomBarActions}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setSelection(undefined)}
-              style={({ pressed }) => [
-                styles.secondaryBarButton,
-                { backgroundColor: colors.surfaceStrong },
-                pressed && styles.pressed,
-              ]}
-            >
-              <X size={14} color={colors.muted} />
-              <Text style={[styles.secondaryBarButtonText, { color: colors.ink }]} numberOfLines={1}>
-                {t.tools.changesSelectionClear}
+          <View style={styles.selectionHeaderRow}>
+            <View style={[styles.selectionAnchorPill, { backgroundColor: colors.primarySoft }]}>
+              <Text style={[styles.selectionRefText, { color: colors.primary }]} numberOfLines={1}>
+                {selectedAnchorLabel}
               </Text>
-            </Pressable>
+            </View>
+            <IconButton
+              label={t.tools.changesSelectionClear}
+              icon={X}
+              dense
+              onPress={() => {
+                triggerLightHaptic()
+                setSelection(undefined)
+              }}
+            />
+          </View>
+          <View style={styles.selectionActionRow}>
             {onQuoteToComposer !== undefined && selectedReference !== undefined && (
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
+                  triggerLightHaptic()
                   onQuoteToComposer(selectedReference)
                   setSelection(undefined)
                 }}
                 style={({ pressed }) => [
                   styles.secondaryBarButton,
+                  styles.selectionActionButton,
                   { backgroundColor: colors.primarySoft },
                   pressed && styles.pressed,
                 ]}
@@ -1496,9 +1629,13 @@ export function WorkspaceChangesPanel({
             {onAddReviewComment !== undefined && (
               <Pressable
                 accessibilityRole="button"
-                onPress={openCreateCommentDrawer}
+                onPress={() => {
+                  triggerLightHaptic()
+                  openCreateCommentDrawer()
+                }}
                 style={({ pressed }) => [
                   styles.primaryBarButton,
+                  styles.selectionActionPrimary,
                   { backgroundColor: colors.primary },
                   pressed && styles.pressed,
                 ]}
@@ -1510,86 +1647,94 @@ export function WorkspaceChangesPanel({
               </Pressable>
             )}
           </View>
-        </View>
+        </Animated.View>
       )}
 
       {showDraftBar && (
-        <View
+        <Animated.View
           style={[
-            styles.bottomBar,
+            styles.floatingCapsule,
             {
               backgroundColor: colors.surface,
-              borderTopColor: colors.border,
-              paddingBottom: spacing.sm,
+              borderColor: colors.border,
+              bottom: Math.max(spacing.sm, insets.bottom + spacing.xs),
+              opacity: draftBarAnim.opacity,
+              transform: [{ translateY: draftBarAnim.translateY }],
             },
             floatingShadow(colors, 'high'),
           ]}
         >
           <View style={styles.draftBarRow}>
-            <Text style={[styles.draftSummaryText, { color: colors.ink }]} numberOfLines={1}>
-              {t.tools.changesDraftSummary(reviewComments.length, stagedFileCount)}
-            </Text>
-            <View style={styles.draftBarActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${t.tools.changesDraftOpen}: ${t.tools.changesDraftSummary(reviewComments.length, stagedFileCount)}`}
+              onPress={() => {
+                triggerLightHaptic()
+                setDraftDrawerOpen(true)
+              }}
+              style={({ pressed }) => [
+                styles.draftSummaryPill,
+                { backgroundColor: colors.surfaceStrong },
+                pressed && styles.pressed,
+              ]}
+            >
+              <MessageSquare size={14} color={colors.primary} />
+              <Text style={[styles.draftSummaryText, { color: colors.ink }]} numberOfLines={1}>
+                {t.tools.changesDraftSummary(reviewComments.length, stagedFileCount)}
+              </Text>
+              <ChevronUp size={14} color={colors.muted} />
+            </Pressable>
+            {onSubmitReviewComments !== undefined && (
               <Pressable
                 accessibilityRole="button"
-                onPress={() => setDraftDrawerOpen(true)}
+                disabled={submittingReview}
+                onPress={() => { void handleSubmitReview() }}
                 style={({ pressed }) => [
-                  styles.secondaryBarButton,
-                  { backgroundColor: colors.surfaceStrong },
-                  pressed && styles.pressed,
+                  styles.primaryBarButton,
+                  { backgroundColor: colors.primary },
+                  submittingReview && styles.disabledButton,
+                  pressed && !submittingReview && styles.pressed,
                 ]}
               >
-                <MessageSquare size={14} color={colors.ink} />
-                <Text style={[styles.secondaryBarButtonText, { color: colors.ink }]} numberOfLines={1}>
-                  {t.tools.changesDraftOpen}
+                {submittingReview
+                  ? <ActivityIndicator size="small" color={onPrimaryColor} style={{ transform: [{ scale: 0.75 }] }} />
+                  : <Send size={14} color={onPrimaryColor} />}
+                <Text style={[styles.primaryBarButtonText, { color: onPrimaryColor }]} numberOfLines={1}>
+                  {submittingReview ? t.tools.changesSendingReview : t.tools.changesSendReview}
                 </Text>
               </Pressable>
-              {onSubmitReviewComments !== undefined && (
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={submittingReview}
-                  onPress={() => { void handleSubmitReview() }}
-                  style={({ pressed }) => [
-                    styles.primaryBarButton,
-                    { backgroundColor: colors.primary },
-                    submittingReview && styles.disabledButton,
-                    pressed && !submittingReview && styles.pressed,
-                  ]}
-                >
-                  {submittingReview
-                    ? <ActivityIndicator size="small" color={onPrimaryColor} style={{ transform: [{ scale: 0.75 }] }} />
-                    : <Send size={14} color={onPrimaryColor} />}
-                  <Text style={[styles.primaryBarButtonText, { color: onPrimaryColor }]} numberOfLines={1}>
-                    {submittingReview ? t.tools.changesSendingReview : t.tools.changesSendReview}
-                  </Text>
-                </Pressable>
-              )}
-            </View>
+            )}
           </View>
-        </View>
+        </Animated.View>
       )}
 
       {commentDrawer !== undefined && (
         <View style={styles.drawerOverlay} pointerEvents="box-none">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t.common.close}
-            style={[styles.drawerBackdrop, { backgroundColor: colors.menuDismiss }]}
-            onPress={() => {
-              Keyboard.dismiss()
-              setCommentDrawer(undefined)
-            }}
-          />
-          <View
+          <Animated.View style={[styles.drawerBackdropWrap, { opacity: commentDrawerAnim.opacity }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t.common.close}
+              style={[styles.drawerBackdrop, { backgroundColor: colors.menuDismiss }]}
+              onPress={() => {
+                Keyboard.dismiss()
+                setCommentDrawer(undefined)
+              }}
+            />
+          </Animated.View>
+          <Animated.View
             style={[
               styles.drawerCard,
               {
                 backgroundColor: colors.surface,
                 borderTopColor: colors.border,
+                paddingBottom: Math.max(spacing.md, insets.bottom + spacing.sm),
+                opacity: commentDrawerAnim.opacity,
+                transform: [{ translateY: commentDrawerAnim.translateY }],
               },
               floatingShadow(colors, 'high'),
             ]}
           >
+            <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
             <View style={styles.drawerHeader}>
               <Text style={[styles.drawerTitle, { color: colors.ink }]} numberOfLines={1}>
                 {commentDrawer.mode === 'create' ? t.tools.changesAddComment : t.tools.changesEditComment}
@@ -1624,9 +1769,27 @@ export function WorkspaceChangesPanel({
             </View>
 
             <View style={[styles.snippetPreviewBox, { backgroundColor: codeSurfaceColor, borderColor: colors.border }]}>
-              <Text style={[styles.snippetPreviewText, { color: colors.muted }]} numberOfLines={4}>
-                {commentDrawer.mode === 'create' ? commentDrawer.hunkSnippet : commentDrawer.comment.hunkSnippet}
-              </Text>
+              {(commentDrawer.mode === 'create' ? commentDrawer.hunkSnippet : commentDrawer.comment.hunkSnippet)
+                .split('\n')
+                .slice(0, 4)
+                .map((snippetLine, idx) => {
+                  const lineColor = snippetLine.startsWith('+')
+                    ? colors.success
+                    : snippetLine.startsWith('-')
+                      ? colors.danger
+                      : snippetLine.startsWith('@@')
+                        ? colors.muted
+                        : colors.ink
+                  return (
+                    <Text
+                      key={idx}
+                      style={[styles.snippetPreviewText, { color: lineColor }]}
+                      numberOfLines={1}
+                    >
+                      {snippetLine}
+                    </Text>
+                  )
+                })}
             </View>
 
             <TextInput
@@ -1679,12 +1842,11 @@ export function WorkspaceChangesPanel({
                     setCommentDrawer(undefined)
                   }}
                   style={({ pressed }) => [
-                    styles.secondaryBarButton,
-                    { backgroundColor: colors.surfaceStrong },
+                    styles.ghostBarButton,
                     pressed && styles.pressed,
                   ]}
                 >
-                  <Text style={[styles.secondaryBarButtonText, { color: colors.ink }]}>
+                  <Text style={[styles.secondaryBarButtonText, { color: colors.muted }]}>
                     {t.common.cancel}
                   </Text>
                 </Pressable>
@@ -1706,28 +1868,34 @@ export function WorkspaceChangesPanel({
                 </Pressable>
               </View>
             </View>
-          </View>
+          </Animated.View>
         </View>
       )}
 
       {draftDrawerOpen && (
         <View style={styles.drawerOverlay} pointerEvents="box-none">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t.common.close}
-            style={[styles.drawerBackdrop, { backgroundColor: colors.menuDismiss }]}
-            onPress={() => setDraftDrawerOpen(false)}
-          />
-          <View
+          <Animated.View style={[styles.drawerBackdropWrap, { opacity: draftDrawerAnim.opacity }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t.common.close}
+              style={[styles.drawerBackdrop, { backgroundColor: colors.menuDismiss }]}
+              onPress={() => setDraftDrawerOpen(false)}
+            />
+          </Animated.View>
+          <Animated.View
             style={[
               styles.drawerCard,
               {
                 backgroundColor: colors.surface,
                 borderTopColor: colors.border,
+                paddingBottom: Math.max(spacing.md, insets.bottom + spacing.sm),
+                opacity: draftDrawerAnim.opacity,
+                transform: [{ translateY: draftDrawerAnim.translateY }],
               },
               floatingShadow(colors, 'high'),
             ]}
           >
+            <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
             <View style={styles.drawerHeader}>
               <Text style={[styles.drawerTitle, { color: colors.ink }]} numberOfLines={1}>
                 {t.tools.changesDraftTitle(reviewComments.length)}
@@ -1856,7 +2024,7 @@ export function WorkspaceChangesPanel({
                 </Pressable>
               )}
             </View>
-          </View>
+          </Animated.View>
         </View>
       )}
     </View>
@@ -1875,21 +2043,20 @@ const styles = StyleSheet.create({
   modeTrack: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: radius.md,
+    ...continuousRadius(12),
     padding: 3,
     gap: 3,
   },
   modePill: {
     flex: 1,
     minWidth: 0,
-    minHeight: 32,
-    borderRadius: radius.sm,
+    minHeight: 31,
+    ...continuousRadius(9),
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.xs,
   },
   modePillSelected: {
-    borderWidth: StyleSheet.hairlineWidth,
   },
   modePillText: {
     ...type.caption,
@@ -1907,27 +2074,41 @@ const styles = StyleSheet.create({
   },
   turnPill: {
     height: 30,
-    paddingHorizontal: 12,
+    paddingHorizontal: 11,
     borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
     flexShrink: 0,
   },
   turnPillText: {
-    fontFamily: monoFontFamily,
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '500',
     includeFontPadding: false,
   },
   turnPillTextActive: {
-    fontWeight: '700',
+    fontWeight: '600',
+  },
+  turnPillStats: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  turnPillStat: {
+    fontFamily: monoFontFamily,
+    fontSize: 11.5,
+    fontWeight: '600',
+    ...tabularNumsStyle,
+    includeFontPadding: false,
   },
   summaryCard: {
-    borderRadius: radius.lg,
+    ...continuousRadius(radius.lg),
     borderWidth: StyleSheet.hairlineWidth,
-    padding: spacing.sm,
-    gap: spacing.xxs,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    gap: 3,
   },
   summaryTopRow: {
     flexDirection: 'row',
@@ -1962,10 +2143,10 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   scopePill: {
-    height: 32,
-    paddingHorizontal: 14,
+    height: 30,
+    paddingHorizontal: 13,
     borderRadius: radius.pill,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2131,14 +2312,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: spacing.sm,
+    gap: spacing.xs,
+    minHeight: 32,
+  },
+  diffRightControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
   },
   copyPathButton: {
     flex: 1,
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     paddingVertical: 2,
   },
   diffPathText: {
@@ -2147,20 +2335,20 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     includeFontPadding: false,
   },
-  diffToolbarActions: {
-    flexDirection: 'row',
+  wrapIconButton: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
+    justifyContent: 'center',
   },
-  toolbarPill: {
+  toolbarTonalPill: {
     height: 30,
     paddingHorizontal: 10,
     borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
   },
   toolbarPillText: {
     ...type.caption,
@@ -2170,12 +2358,11 @@ const styles = StyleSheet.create({
     padding: spacing.sm,
     gap: spacing.sm,
   },
-  selectionHint: {
-    ...type.caption,
-    paddingHorizontal: spacing.xxs,
+  hunksStack: {
+    gap: spacing.sm,
   },
   hunkCard: {
-    borderRadius: radius.md,
+    ...continuousRadius(radius.md),
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
@@ -2185,7 +2372,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.xs,
     paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
+    paddingVertical: 7,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   hunkHeaderMeta: {
@@ -2205,16 +2392,17 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   hunkQuoteButton: {
-    height: 28,
-    paddingHorizontal: 10,
+    height: 26,
+    paddingHorizontal: 9,
     borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     flexShrink: 0,
   },
   hunkQuoteText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '600',
     includeFontPadding: false,
   },
@@ -2286,12 +2474,12 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   inlineCommentCard: {
-    borderRadius: radius.sm,
+    ...continuousRadius(10),
     borderWidth: StyleSheet.hairlineWidth,
     borderLeftWidth: 3,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 5,
   },
   inlineCommentHeader: {
     flexDirection: 'row',
@@ -2306,6 +2494,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: 6,
+  },
+  inlineAnchorBadge: {
+    borderRadius: radius.pill,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   inlineCommentAnchor: {
     fontFamily: monoFontFamily,
@@ -2327,49 +2523,77 @@ const styles = StyleSheet.create({
   },
   inlineCommentBody: {
     ...type.small,
-    lineHeight: 18,
+    lineHeight: 19,
   },
-  bottomBar: {
+  floatingCapsule: {
     position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.xs,
+    left: spacing.sm,
+    right: spacing.sm,
+    ...continuousRadius(18),
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  selectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: spacing.xs,
+  },
+  selectionAnchorPill: {
+    borderRadius: radius.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    flexShrink: 1,
   },
   selectionRefText: {
     fontFamily: monoFontFamily,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 11.5,
+    fontWeight: '700',
     includeFontPadding: false,
   },
-  bottomBarActions: {
+  selectionActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'flex-end',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
+    gap: 8,
+  },
+  selectionActionButton: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  selectionActionPrimary: {
+    flex: 1.25,
+    justifyContent: 'center',
   },
   draftBarRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
+    gap: 10,
+  },
+  draftSummaryPill: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 36,
+    paddingHorizontal: 11,
+    borderRadius: radius.pill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   draftSummaryText: {
     ...type.smallStrong,
+    flex: 1,
     flexShrink: 1,
     minWidth: 0,
   },
-  draftBarActions: {
-    flexDirection: 'row',
+  ghostBarButton: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
-    marginLeft: 'auto',
+    justifyContent: 'center',
   },
   secondaryBarButton: {
     minHeight: 36,
@@ -2386,10 +2610,11 @@ const styles = StyleSheet.create({
   },
   primaryBarButton: {
     minHeight: 36,
-    paddingHorizontal: 14,
+    paddingHorizontal: 15,
     borderRadius: radius.pill,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 5,
   },
   primaryBarButtonText: {
@@ -2405,6 +2630,9 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     zIndex: 20,
   },
+  drawerBackdropWrap: {
+    ...StyleSheet.absoluteFill,
+  },
   drawerBackdrop: {
     ...StyleSheet.absoluteFill,
   },
@@ -2414,9 +2642,16 @@ const styles = StyleSheet.create({
     borderTopRightRadius: radius.xl,
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
+    paddingTop: spacing.xs,
     paddingBottom: spacing.md,
     gap: spacing.sm,
+  },
+  sheetHandle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    marginBottom: 2,
   },
   drawerHeader: {
     flexDirection: 'row',

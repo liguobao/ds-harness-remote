@@ -20,6 +20,7 @@ import {
 import { Alert } from '../../ui/alert'
 import * as Clipboard from 'expo-clipboard'
 import { triggerLightHaptic } from '../../ui/haptics'
+import { elevationStyle, tabularNumsStyle } from '../../ui/platform-style'
 import Svg, { Path } from 'react-native-svg'
 import { parseHandoffMessage, type ParsedHandoffMessage } from '../../lib/handoff-context'
 import { strings as zhCN } from '../../locales/i18n'
@@ -194,17 +195,21 @@ function TurnDiffChip({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${zhCN.tools.changesTurnChip(summary.totalFiles)} +${summary.totalAdditions} -${summary.totalDeletions}`}
-      onPress={onPress}
+      onPress={() => {
+        triggerLightHaptic()
+        onPress()
+      }}
       style={({ pressed }) => [
         turnDiffChipStyles.chip,
         {
           backgroundColor: colors.surface,
           borderColor: colors.border,
-          opacity: pressed ? 0.72 : 1,
+          opacity: pressed ? 0.78 : 1,
         },
+        elevationStyle(colors, 1),
       ]}
     >
-      <GitCompareArrows size={14} color={colors.primary} />
+      <GitCompareArrows size={13.5} color={colors.primary} />
       <Text style={[turnDiffChipStyles.label, { color: colors.ink }]} numberOfLines={1}>
         {zhCN.tools.changesTurnChip(summary.totalFiles)}
       </Text>
@@ -218,7 +223,7 @@ function TurnDiffChip({
           -{summary.totalDeletions}
         </Text>
       )}
-      <ChevronRight size={14} color={colors.muted} />
+      <ChevronRight size={13.5} color={colors.subtle} />
     </Pressable>
   )
 }
@@ -227,10 +232,10 @@ const turnDiffChipStyles = StyleSheet.create({
   chip: {
     alignSelf: 'flex-start',
     maxWidth: '100%',
-    minHeight: 32,
+    minHeight: 30,
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 10,
+    paddingHorizontal: 11,
     paddingVertical: 5,
     marginTop: 6,
     flexDirection: 'row',
@@ -246,7 +251,7 @@ const turnDiffChipStyles = StyleSheet.create({
   stat: {
     fontSize: 11.5,
     fontWeight: '600',
-    fontVariant: ['tabular-nums'],
+    ...tabularNumsStyle,
   },
 })
 
