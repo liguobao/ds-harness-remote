@@ -681,7 +681,11 @@ export class AcpRemoteGateway {
       const candidates = new Set<string>()
       if (merged.size === 0 && deletedPaths.size === 0) {
         const cwd = process.cwd()
-        if (cwd && !isUnsafeImplicitWorkspaceRoot(cwd)) candidates.add(cwd)
+        if (cwd) {
+          const canonical = await this.requireExistingDirectory(cwd).catch(() => undefined)
+          assertCurrent()
+          if (canonical && !isUnsafeImplicitWorkspaceRoot(cwd) && !isUnsafeImplicitWorkspaceRoot(canonical)) candidates.add(canonical)
+        }
         for (const candidate of ['/var/lib/dsh/workspace/ds-harness-remote', '/var/lib/dsh/local']) {
           try {
             const s = await stat(candidate)
