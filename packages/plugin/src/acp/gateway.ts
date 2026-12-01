@@ -18,6 +18,7 @@ import { DetachedApprovalBudget } from '../detached-approval-budget.js'
 import type { PeerConnectionContext } from '../connection-controller.js'
 import type { SafeLogger } from '../logging.js'
 import { RpcError } from '../safe-error.js'
+import { assertAllowedWorkspacePath } from '../workspace-path-guard.js'
 import { readSessionUpstreamFailure } from '../session-upstream-failure.js'
 import { PLUGIN_VERSION } from '../version.js'
 import {
@@ -527,7 +528,7 @@ export class AcpRemoteGateway {
     if (call.method === 'dsh/workspaceCreate') {
       const backend = String(call.params.backend)
       this.requireAcp(backend)
-      const canonical = await this.requireExistingDirectory(String(call.params.path))
+      const canonical = await this.requireAllowedWorkspaceDirectory(String(call.params.path))
       assertCurrent()
       const title = typeof call.params.title === 'string' ? call.params.title : undefined
       const entry = await this.workspaceStore.upsertWorkspace(backend, canonical, title)
@@ -537,9 +538,22 @@ export class AcpRemoteGateway {
     if (call.method === 'dsh/workspaceRename') {
       const backend = String(call.params.backend)
       this.requireAcp(backend)
-      const canonical = await this.requireExistingDirectory(String(call.params.path)).catch(() => String(call.params.path))
+      const rawPath = String(call.params.path)
+      const { workspaces: persisted } = await this.workspaceStore.listWorkspaces(backend)
       assertCurrent()
-      const entry = await this.workspaceStore.renameWorkspace(backend, canonical, String(call.params.title))
+      const persistedPaths = new Set(persisted.map(item => item.path))
+      const resolved = await this.requireExistingDirectory(rawPath).catch(() => undefined)
+      assertCurrent()
+      let targetPath: string
+      if (resolved !== undefined && persistedPaths.has(resolved)) {
+        targetPath = resolved
+      } else if (persistedPaths.has(rawPath)) {
+        targetPath = rawPath
+      } else {
+        targetPath = await this.requireAllowedWorkspaceDirectory(rawPath)
+        assertCurrent()
+      }
+      const entry = await this.workspaceStore.renameWorkspace(backend, targetPath, String(call.params.title))
       return { path: entry.path, title: entry.title ?? (basename(entry.path) || 'workspace'), updatedAt: entry.updatedAt }
     }
 
@@ -558,8 +572,23 @@ export class AcpRemoteGateway {
       const backend = String(call.params.backend)
       this.requireAcp(backend)
       const rawPaths = Array.isArray(call.params.paths) ? call.params.paths.filter((p): p is string => typeof p === 'string') : []
-      const canonicalPaths = await Promise.all(rawPaths.map(p => realpath(p).catch(() => p)))
+      const { workspaces: persisted } = await this.workspaceStore.listWorkspaces(backend)
       assertCurrent()
+      const persistedPaths = new Set(persisted.map(item => item.path))
+      const canonicalPaths: string[] = []
+      for (const rawPath of rawPaths) {
+        const resolved = await realpath(rawPath).catch(() => undefined)
+        assertCurrent()
+        if (resolved !== undefined && persistedPaths.has(resolved)) {
+          canonicalPaths.push(resolved)
+        } else if (persistedPaths.has(rawPath)) {
+          canonicalPaths.push(rawPath)
+        } else {
+          const allowed = await this.requireAllowedWorkspaceDirectory(rawPath)
+          assertCurrent()
+          canonicalPaths.push(allowed)
+        }
+      }
       const paths = await this.workspaceStore.reorderWorkspaces(backend, canonicalPaths)
       return { paths }
     }
@@ -660,19 +689,10 @@ export class AcpRemoteGateway {
         if (merged.size === 0 && deletedPaths.size === 0
           && (requestedBackend === 'opencode' || requestedBackend === 'cursor' || requestedBackend === 'antigravity')) {
           const defaultCandidates = new Set<string>()
-          const cwd = process.cwd()
-          if (cwd) {
-            const canonical = await this.requireExistingDirectory(cwd).catch(() => undefined)
-            assertCurrent()
-            if (canonical) defaultCandidates.add(canonical)
-          }
           for (const candidate of ['/var/lib/dsh/workspace/ds-harness-remote', '/srv/dsh-workspace', '/var/lib/dsh/local']) {
-            try {
-              const s = await stat(candidate)
-              if (s.isDirectory()) defaultCandidates.add(candidate)
-            } catch {
-              // ignore
-            }
+            const canonical = await this.requireAllowedWorkspaceDirectory(candidate).catch(() => undefined)
+            assertCurrent()
+            if (canonical && !deletedPaths.has(canonical)) defaultCandidates.add(canonical)
           }
           return [...defaultCandidates].map(path => ({ path, title: basename(path) || 'workspace' }))
         }
@@ -680,15 +700,10 @@ export class AcpRemoteGateway {
       }
       const candidates = new Set<string>()
       if (merged.size === 0 && deletedPaths.size === 0) {
-        const cwd = process.cwd()
-        if (cwd) candidates.add(cwd)
-        for (const candidate of ['/var/lib/dsh/workspace/ds-harness-remote', '/var/lib/dsh/local']) {
-          try {
-            const s = await stat(candidate)
-            if (s.isDirectory()) candidates.add(candidate)
-          } catch {
-            // ignore
-          }
+        for (const candidate of ['/var/lib/dsh/workspace/ds-harness-remote', '/srv/dsh-workspace', '/var/lib/dsh/local']) {
+          const canonical = await this.requireAllowedWorkspaceDirectory(candidate).catch(() => undefined)
+          assertCurrent()
+          if (canonical && !deletedPaths.has(canonical)) candidates.add(canonical)
         }
       }
       if (requestedBackend === 'antigravity') {
@@ -902,7 +917,7 @@ export class AcpRemoteGateway {
     }
 
     if (call.method === 'session/new') {
-      const cwd = await this.requireExistingDirectory(String(call.params.cwd))
+      const cwd = await this.requireAllowedWorkspaceDirectory(String(call.params.cwd))
       assertCurrent()
       const requestedBackend = typeof call.params.backend === 'string'
         ? call.params.backend
@@ -2567,6 +2582,19 @@ export class AcpRemoteGateway {
       if (error instanceof RpcError) throw error
       throw new RpcError('CURSOR_PATH_NOT_ALLOWED', 'The Cursor working directory must be an existing directory.')
     }
+  }
+
+  private async requireAllowedWorkspaceDirectory(path: string): Promise<string> {
+    const canonical = await this.requireExistingDirectory(path)
+    await assertAllowedWorkspacePath(path, {
+      invalidCode: 'CURSOR_PATH_NOT_ALLOWED',
+      deniedCode: 'CURSOR_PATH_NOT_ALLOWED',
+    })
+    await assertAllowedWorkspacePath(canonical, {
+      invalidCode: 'CURSOR_PATH_NOT_ALLOWED',
+      deniedCode: 'CURSOR_PATH_NOT_ALLOWED',
+    })
+    return canonical
   }
 
   private async listDirectory(path: string): Promise<AcpDirectoryListing> {

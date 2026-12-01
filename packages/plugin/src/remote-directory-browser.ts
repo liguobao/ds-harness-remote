@@ -2,6 +2,7 @@ import { mkdir, realpath, readdir, stat } from 'node:fs/promises'
 import { homedir, platform } from 'node:os'
 import { basename, dirname, isAbsolute, join, parse, resolve } from 'node:path'
 import { RpcError } from './safe-error.js'
+import { assertAllowedWorkspacePath } from './workspace-path-guard.js'
 
 interface DirectoryEntry { name: string; path: string; hidden: boolean }
 export interface DirectoryListing {
@@ -17,16 +18,13 @@ const MAX_ENTRIES = 500
 /**
  * Native Harness `workspace/create` realpath's the folder and fails with ENOENT
  * when parent directories are missing. Create them on the Host before forwarding.
- * Only absolute, non-root paths are accepted.
+ * Only absolute, non-root, non-disallowed paths are accepted.
  */
 export async function ensureHostWorkspaceDirectory(path: string | undefined): Promise<void> {
-  if (typeof path !== 'string' || path.trim() === '' || path.includes('\0') || !isAbsolute(path)
-    || resolve(path) === parse(path).root) {
-    throw new RpcError('INVALID_MESSAGE', 'Workspace path must be an absolute, non-root directory path.')
-  }
+  const validPath = await assertAllowedWorkspacePath(path)
   // Preserve the exact path forwarded to Harness, including whitespace and
   // symlink/.. traversal semantics; resolve() here could create a different folder.
-  await mkdir(path, { recursive: true })
+  await mkdir(validPath, { recursive: true })
 }
 
 export async function createHostChildDirectory(parent: unknown, name: unknown): Promise<string> {

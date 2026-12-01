@@ -16,6 +16,7 @@ import { DetachedApprovalBudget } from '../detached-approval-budget.js'
 import type { PeerConnectionContext } from '../connection-controller.js'
 import type { SafeLogger } from '../logging.js'
 import { RpcError } from '../safe-error.js'
+import { assertAllowedWorkspacePath } from '../workspace-path-guard.js'
 import {
   projectSessionUpstreamFailure,
   propagateSessionUpstreamFailure,
@@ -2124,8 +2125,17 @@ export class CodexRemoteDomain {
     try {
       const canonical = await realpath(resolve(path))
       if (!(await stat(canonical)).isDirectory()) throw new Error('not a directory')
+      await assertAllowedWorkspacePath(path, {
+        invalidCode: 'CODEX_PATH_NOT_ALLOWED',
+        deniedCode: 'CODEX_PATH_NOT_ALLOWED',
+      })
+      await assertAllowedWorkspacePath(canonical, {
+        invalidCode: 'CODEX_PATH_NOT_ALLOWED',
+        deniedCode: 'CODEX_PATH_NOT_ALLOWED',
+      })
       return canonical
-    } catch {
+    } catch (error) {
+      if (error instanceof RpcError) throw error
       throw new RpcError('CODEX_PATH_NOT_ALLOWED', 'The CodeX project directory must be an existing absolute directory.')
     }
   }

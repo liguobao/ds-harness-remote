@@ -2,7 +2,7 @@ import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, mkdir, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   CODEX_APP_TRANSFER_CHUNK_BYTES,
@@ -275,6 +275,34 @@ describe('CodexRemoteDomain', () => {
                 },
               }),
             ).rejects.toMatchObject({ code: 'CODEX_PATH_NOT_ALLOWED' })
+            const customDshHome = join(base, 'codex-dsh-home')
+            await mkdir(customDshHome, { recursive: true })
+            const prevDshHome = process.env.DSH_HOME
+            process.env.DSH_HOME = customDshHome
+            try {
+              const disallowedPaths = [
+                homedir(),
+                customDshHome,
+                ...(process.platform === 'win32' ? [] : ['/etc']),
+              ]
+              for (const [index, disallowed] of disallowedPaths.entries()) {
+                const callsBefore = app.calls.length
+                await expect(
+                  domain.call('connection-1', {
+                    method: 'project/create',
+                    params: {
+                      name: `Disallowed-${index}`,
+                      roots: [{ path: disallowed }],
+                      idempotencyKey: `018f47f6-5f5a-7b5a-8d74-2e797b4d74a${index}`,
+                    },
+                  }),
+                ).rejects.toMatchObject({ code: 'CODEX_PATH_NOT_ALLOWED' })
+                expect(app.calls).toHaveLength(callsBefore)
+              }
+            } finally {
+              if (prevDshHome === undefined) delete process.env.DSH_HOME
+              else process.env.DSH_HOME = prevDshHome
+            }
             await domain.close()
           },
         },

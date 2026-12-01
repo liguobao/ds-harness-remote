@@ -1,7 +1,7 @@
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, open, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join, parse } from 'node:path'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
 import { HostSessionListCache } from '../src/session-list-cache.js'
@@ -685,6 +685,84 @@ describe('HarnessRemoteBridge', () => {
         expect(dispatch).not.toHaveBeenCalled()
       },
     })))
+  })
+
+  it('rejects disallowed workspace paths and empty session creation', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-remote-guard-'))
+    const customDshHome = join(root, 'custom-dsh-home')
+    const projectDir = join(root, 'project')
+    await mkdir(projectDir, { recursive: true })
+    const prevDshHome = process.env.DSH_HOME
+    process.env.DSH_HOME = customDshHome
+    try {
+      const home = homedir()
+      const disallowedPaths = [
+        { name: 'homedir', path: home },
+        { name: 'default .dsh', path: join(home, '.dsh') },
+        { name: 'default .dsh/skills', path: join(home, '.dsh', 'skills') },
+        { name: 'custom DSH_HOME', path: customDshHome },
+        { name: 'custom DSH_HOME child', path: join(customDshHome, 'storages') },
+        ...(process.platform === 'win32' ? [] : [{ name: 'system /etc', path: '/etc' }]),
+      ]
+      await runScenarios([
+        ...disallowedPaths.map(({ name, path }) => ({
+          name: `workspace/create rejects ${name}`,
+          run: async () => {
+            const dispatch = vi.fn()
+            const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined))
+            await expect(bridge.call({ endpoint: 'workspace/create', payload: { args: { request: { path } } } }))
+              .rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED' })
+            expect(dispatch).not.toHaveBeenCalled()
+          },
+        })),
+        ...[
+          { name: 'empty request', request: {} },
+          { name: 'blank workspaceId', request: { workspaceId: '   ' } },
+          { name: 'blank cwd', request: { cwd: '   ' } },
+          { name: 'relative cwd', request: { cwd: 'relative/project' } },
+          { name: 'root cwd', request: { cwd: parse(tmpdir()).root } },
+        ].map(({ name, request }) => ({
+          name: `session/create rejects ${name}`,
+          run: async () => {
+            const dispatch = vi.fn()
+            const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined))
+            await expect(bridge.call({ endpoint: 'session/create', payload: { args: { request } } }))
+              .rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+            expect(dispatch).not.toHaveBeenCalled()
+          },
+        })),
+        ...disallowedPaths.map(({ name, path }) => ({
+          name: `session/create rejects disallowed cwd (${name})`,
+          run: async () => {
+            const dispatch = vi.fn()
+            const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined))
+            await expect(bridge.call({ endpoint: 'session/create', payload: { args: { request: { cwd: path } } } }))
+              .rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED' })
+            expect(dispatch).not.toHaveBeenCalled()
+          },
+        })),
+        {
+          name: 'session/create forwards valid workspaceId and valid cwd',
+          run: async () => {
+            const dispatch = vi.fn(async () => ({ ok: true as const, value: { sessionId: 's-1' } }))
+            const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined))
+            await expect(bridge.call({
+              endpoint: 'session/create',
+              payload: { args: { request: { workspaceId: 'ws-1' } } },
+            })).resolves.toEqual({ ok: true, value: { sessionId: 's-1' } })
+            await expect(bridge.call({
+              endpoint: 'session/create',
+              payload: { args: { request: { cwd: projectDir } } },
+            })).resolves.toEqual({ ok: true, value: { sessionId: 's-1' } })
+            expect(dispatch).toHaveBeenCalledTimes(2)
+          },
+        },
+      ])
+    } finally {
+      if (prevDshHome === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = prevDshHome
+      await rm(root, { recursive: true, force: true })
+    }
   })
 
   it('creates missing Host folders before forwarding workspace/create', async () => {

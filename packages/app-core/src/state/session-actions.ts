@@ -242,10 +242,12 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       if (reusable !== undefined) {
         return await openOnSameHost(reusable)
       }
-      const existingPath = workspace?.path || get().workspaces.find(w => !!w.path)?.path
-      const isWin = get().selectedDevice?.platform === 'windows'
-      const cwd = existingPath || (isWin ? 'C:\\' : '/')
+      const explicitPath = typeof workspace?.path === 'string' && workspace.path.trim().length > 0
+        ? workspace.path
+        : undefined
       if (backend === 'codex') {
+        if (explicitPath === undefined) throw new Error(zhCN.handoff.noWorkspaceAvailable)
+        const cwd = explicitPath
         const client = runtime.connection.requireCodex()
         const result = record(await client.request('thread/start', {
           cwd,
@@ -273,6 +275,8 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         return await openOnSameHost(created)
       }
       if (isAcpManagedBackend(backend)) {
+        if (explicitPath === undefined) throw new Error(zhCN.handoff.noWorkspaceAvailable)
+        const cwd = explicitPath
         const client = acpClientForBackend(runtime.connection, backend)
         const created = await client.createSession(cwd, 'agent', backend)
         if (generation !== runtime.connectionGeneration) return { ok: false }
@@ -298,8 +302,10 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         }))
         return await openOnSameHost(session)
       }
+      const targetWorkspaceId = (workspaceId ?? workspace?.workspaceId)?.trim()
+      if (!targetWorkspaceId) throw new Error(zhCN.handoff.noWorkspaceAvailable)
       const proxy = runtime.connection.requireProxy()
-      const { sessionId } = await proxy.sessionCreate(workspaceId ?? workspace?.workspaceId)
+      const { sessionId } = await proxy.sessionCreate(targetWorkspaceId)
       if (generation !== runtime.connectionGeneration) return { ok: false }
       if (defaultPermission !== 'default') {
         await proxy.sessionSelectPermission(sessionId, defaultPermission)
