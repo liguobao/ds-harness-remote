@@ -29,6 +29,7 @@ describe('ACP method policy', () => {
       'dsh/directoryList',
       'dsh/workspaceList',
       'dsh/sessionList',
+      'dsh/sessionStatus',
       'dsh/sessionHistory',
     ])
   })

@@ -9,7 +9,7 @@ import type { RtcPeerConnectionFactory } from '@dsh-remote/webrtc'
 import type { AcpVirtualWorkspaceView } from './acp/virtual-harness.js'
 import { acpCwdWorkspaceId, AcpVirtualHarness, discoverAcpVirtualWorkspaces } from './acp/virtual-harness.js'
 import type { HarnessMode } from './harness-target.js'
-import { probeRemoteHostFeatures, remoteHostFeatures } from './client-capabilities.js'
+import { hasAcpFeature, probeRemoteHostFeatures, remoteHostFeatures } from './client-capabilities.js'
 import { ClientCodexStreams } from './client-codex-streams.js'
 import { ClientConnection } from './client-connection.js'
 import { ClientReconnect } from './client-reconnect.js'
@@ -1297,17 +1297,6 @@ export class ClientModeRuntime {
       }
     }, error)
   }
-}
-
-function hasAcpFeature(features: RemoteHostFeatures, backend: string): boolean {
-  if (backend === 'cursor') return features.cursor
-  if (backend === 'antigravity') return features.antigravity
-  if (backend === 'pi') return Boolean(features.pi)
-  if (backend === 'opencode') return features.opencode
-  if (backend === 'claude') return Boolean(features.claude)
-  if (backend === 'hermes') return Boolean(features.hermes)
-  if (backend === 'kimi') return Boolean(features.kimi)
-  return features.workspaceTypes?.some(item => item.id === backend && item.available) ?? false
 }
 
 function remoteAcpCapabilities(features: RemoteHostFeatures): string[] {
