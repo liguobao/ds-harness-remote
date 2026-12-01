@@ -266,7 +266,7 @@ export const COLOR_PALETTES: Readonly<Record<ThemePaletteId, ColorPaletteDefinit
       400: '#90AA8D',
       500: '#6E8A6A',
       600: '#5B7457',
-      700: '#445941',
+      700: '#16A34A',
       800: '#2E402C',
       900: '#1A2818',
     },
