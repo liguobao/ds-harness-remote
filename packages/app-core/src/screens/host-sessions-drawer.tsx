@@ -1837,7 +1837,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   )
 
   const hostStatusDotColor = connectionPhase === 'connected'
-    ? colors.success
+    ? colors.onlineDot
     : connectionPhase === 'connecting' || connectionPhase === 'reconnecting'
       ? colors.warning
       : colors.disabled

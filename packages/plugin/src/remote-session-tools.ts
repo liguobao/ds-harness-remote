@@ -235,8 +235,9 @@ export class RemoteSessionTools {
             return receipt
           }
           const remoteCode = error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : undefined
-          const preDispatchRejected = remoteCode === 'FEATURE_NOT_SUPPORTED'
-            || remoteCode === 'INVALID_MESSAGE' || remoteCode === 'WORKSPACE_NOT_FOUND'
+          // After a validated path is returned, registration errors cannot undo Git creation.
+          const preDispatchRejected = receipt.path === undefined && (remoteCode === 'FEATURE_NOT_SUPPORTED'
+            || remoteCode === 'INVALID_MESSAGE' || remoteCode === 'WORKSPACE_NOT_FOUND')
           receipt.status = knownRejected || preDispatchRejected ? 'rejected' : 'unknown'
           receipt.reason = receipt.status === 'unknown' ? 'Inspect the returned path and remote workspaces before retrying.'
             : error instanceof RemoteSessionToolError ? error.message : remoteCode ?? 'WORKTREE_CREATE_FAILED'

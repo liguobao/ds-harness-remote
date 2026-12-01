@@ -48,6 +48,7 @@ export interface ThemeColors {
   /** High-contrast fill for the main floating call to action (black in light, white in dark). */
   inverse: string
   onInverse: string
+  onlineDot: string
   success: string
   successSoft: string
   warning: string
@@ -266,7 +267,7 @@ export const COLOR_PALETTES: Readonly<Record<ThemePaletteId, ColorPaletteDefinit
       400: '#90AA8D',
       500: '#6E8A6A',
       600: '#5B7457',
-      700: '#16A34A',
+      700: '#445941',
       800: '#2E402C',
       900: '#1A2818',
     },
@@ -467,6 +468,7 @@ export function buildThemeFromPalette(
 
   const semantic = scheme === 'dark'
     ? {
+        onlineDot: sage[400],
         success: sage[400],
         successSoft: sage[900],
         onSuccess: sage[900],
@@ -478,6 +480,7 @@ export function buildThemeFromPalette(
         onDanger: crimson[900],
       }
     : {
+        onlineDot: '#16A34A',
         success: sage[700],
         successSoft: sage[50],
         onSuccess: '#FFFFFF',
