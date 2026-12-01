@@ -1030,6 +1030,7 @@ const deDE = {
     formFrequency: 'Häufigkeit',
     formTargetSession: 'Zielsitzung',
     formTime: 'Ausführungszeit',
+    formTimeInvalid: 'Gib eine gültige 24-Stunden-Uhrzeit ein (z. B. 09:30)',
     formInterval: 'Intervall',
     formWeekdays: 'Wochentage',
     timingDaily: 'Täglich',
