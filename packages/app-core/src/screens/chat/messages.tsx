@@ -727,7 +727,7 @@ function PagedUserText({
     </Text>
     <View style={styles.userTextPagination}>
       <IconButton dense label={zhCN.tools.previous} icon={ChevronLeft} tint={tint} disabled={page === 0} onPress={() => setSelectedPage(page - 1)} />
-      <Text style={{ color: tint }}>{page + 1} / {count}</Text>
+      <Text style={[styles.userTextPaginationLabel, { color: tint }]}>{page + 1} / {count}</Text>
       <IconButton dense label={zhCN.tools.next} icon={ChevronRight} tint={tint} disabled={page + 1 === count} onPress={() => setSelectedPage(page + 1)} />
     </View>
   </View>
