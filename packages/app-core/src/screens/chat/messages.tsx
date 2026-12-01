@@ -585,7 +585,7 @@ export function getUserBubblePalettes(colors: ThemeColors): UserBubblePalettes {
   const palettes: UserBubblePalettes = {
     bubble: { ...colors, ink: colors.onInverse, muted: colors.onInverse, subtle: colors.onInverse, surfaceStrong: colors.inverse },
     solid: { ...colors, ink: solidText, muted: solidText, subtle: solidText, primary: solidText, surfaceStrong: hexToRgba(solidText, 0.12) },
-    soft: { ...colors, surfaceStrong: colors.background },
+    soft: { ...colors, primary: colors.accent, surfaceStrong: colors.background },
   }
   userBubblePaletteCache.set(colors, palettes)
   return palettes
@@ -821,7 +821,7 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
             : appearance.bubbleStyle === 'minimal'
               ? styles.userMinimalBubble
               : styles.userSoftBubble
-    const quoteTint = userBubble ? colors.onInverse : isSolid ? solidText : colors.primary
+    const quoteTint = userBubble ? colors.onInverse : isSolid ? solidText : colors.accent
     const hasTrailingInstruction = quotes.length > 0 || hasVisibleMessageText(displayBody)
     return <View style={styles.userBlock}>
       {submittedFiles.length > 0 && (

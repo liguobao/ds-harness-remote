@@ -62,7 +62,7 @@ export interface ThemeColors {
   modalBackdrop: string
   menuDismiss: string
   shadow: string
-  /** Soft neutral user message bubble fill in standard 1:1 chats. */
+  /** Palette-tinted user message bubble fill in standard 1:1 chats. */
   userBubble?: string
   /** Subtle nested surface for tool cards and reasoning bodies. */
   toolSurface?: string
@@ -340,7 +340,6 @@ export const LIGHT_NEUTRAL_SURFACE = {
   grouped: '#F7F7F8',
   surfaceStrong: '#F4F4F5',
   surfaceMuted: '#F5F5F7',
-  userBubble: '#F2F2F4',
   toolSurface: '#F6F6F8',
   codeSurface: '#F7F7F8',
   codeHeader: '#EEEEF0',
@@ -368,7 +367,6 @@ export const DARK_NEUTRAL_SURFACE = {
   elevated: '#1C1C1E',
   surfaceStrong: '#262626',
   surfaceMuted: '#222222',
-  userBubble: '#262626',
   toolSurface: '#1D1D1F',
   codeSurface: '#111113',
   codeHeader: '#1D1D1F',
@@ -394,6 +392,7 @@ export interface PaletteHighlightTokens {
   accent: string
   accentSoft: string
   onPrimary: string
+  userBubble: string
 }
 
 export function paletteHighlightTokens(
@@ -409,6 +408,7 @@ export function paletteHighlightTokens(
         accent: scale[300],
         accentSoft: scale[800],
         onPrimary: scale[900],
+        userBubble: scale[800],
       }
     : {
         primary: scale[600],
@@ -417,14 +417,15 @@ export function paletteHighlightTokens(
         accent: scale[700],
         accentSoft: scale[100],
         onPrimary: '#FFFFFF',
+        userBubble: scale[100],
       }
 }
 
 /**
  * Builds the full page `ThemeColors` by pairing pure white/black neutral canvas and chrome
- * (`LIGHT_NEUTRAL_SURFACE` / `DARK_NEUTRAL_SURFACE`) with highlights derived from the selected
- * 10-stop palette (`50..900`) and Sage / Amber / Crimson semantic status tokens; memoized by
- * `(paletteId, scheme)`.
+ * (`LIGHT_NEUTRAL_SURFACE` / `DARK_NEUTRAL_SURFACE`) with palette highlights & `userBubble`
+ * derived from the selected 10-stop palette (`50..900`) and Sage / Amber / Crimson semantic
+ * status tokens; memoized by `(paletteId, scheme)`.
  */
 export function buildThemeFromPalette(
   paletteId: ThemePaletteId = DEFAULT_THEME_PALETTE,

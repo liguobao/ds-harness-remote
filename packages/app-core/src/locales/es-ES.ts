@@ -799,7 +799,7 @@ const esES = {
     accentColor: "Paleta de color",
     colorPalette: "Paleta de color",
     bubbleStyle: "Estilo de burbuja",
-    bubbleSoft: "Gris suave", bubbleTinted: "Tintado", bubbleSolid: "Sólido", bubbleMinimal: "Minimalista",
+    bubbleSoft: "Suave", bubbleTinted: "Tintado", bubbleSolid: "Sólido", bubbleMinimal: "Minimalista",
     codeTheme: "Tema de código",
     codeThemeAuto: "Según app", codeThemeDark: "Siempre oscuro", codeThemeLight: "Siempre claro",
     activityDockMode: "Widgets de actividad", activityDockModeNote: "Controla cómo aparecen las tareas en segundo plano, los subagentes y el equipo de agentes sobre el campo de entrada",

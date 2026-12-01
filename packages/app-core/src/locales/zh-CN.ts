@@ -797,7 +797,7 @@ const zhCN = {
     accentColor: '强调色',
     colorPalette: '强调色',
     bubbleStyle: '用户气泡样式',
-    bubbleSoft: '柔和灰', bubbleTinted: '淡雅主题', bubbleSolid: '品牌实心', bubbleMinimal: '极简描边',
+    bubbleSoft: '柔和', bubbleTinted: '淡雅主题', bubbleSolid: '品牌实心', bubbleMinimal: '极简描边',
     codeTheme: '代码块风格',
     codeThemeAuto: '跟随主题', codeThemeDark: '深邃暗色', codeThemeLight: '明亮浅色',
     activityDockMode: '活动组件展示', activityDockModeNote: '设置输入框上方的任务与团队视图',

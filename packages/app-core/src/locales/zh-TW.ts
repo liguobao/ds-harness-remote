@@ -797,7 +797,7 @@ const zhTW = {
     accentColor: '強調色',
     colorPalette: '強調色',
     bubbleStyle: '使用者氣泡樣式',
-    bubbleSoft: '柔和灰', bubbleTinted: '淡雅主題', bubbleSolid: '品牌實心', bubbleMinimal: '極簡描邊',
+    bubbleSoft: '柔和', bubbleTinted: '淡雅主題', bubbleSolid: '品牌實心', bubbleMinimal: '極簡描邊',
     codeTheme: '程式碼區塊風格',
     codeThemeAuto: '跟隨主題', codeThemeDark: '深邃暗色', codeThemeLight: '明亮淺色',
     activityDockMode: '活動組件展示', activityDockModeNote: '控制對話輸入框上方背景工作、子任務與智能體團隊的展示方式',

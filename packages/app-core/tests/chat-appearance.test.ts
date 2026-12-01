@@ -83,6 +83,8 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
         expect(theme.accent).toBe(expectedHighlight.accent)
         expect(theme.accentSoft).toBe(expectedHighlight.accentSoft)
         expect(theme.onPrimary).toBe(expectedHighlight.onPrimary)
+        expect(theme.userBubble).toBe(expectedHighlight.userBubble)
+        expect(theme.userBubble).toBe(def.scale[scheme === 'dark' ? 800 : 100])
         expect(swatch).toEqual({
           primary: expectedHighlight.primary,
           primaryPressed: expectedHighlight.primaryPressed,
@@ -96,6 +98,7 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
         expect(paletteHexes.has(theme.primarySoft)).toBe(true)
         expect(paletteHexes.has(theme.accent)).toBe(true)
         expect(paletteHexes.has(theme.accentSoft)).toBe(true)
+        expect(paletteHexes.has(theme.userBubble!)).toBe(true)
 
         expect(contrastRatio(theme.ink, theme.background)).toBeGreaterThanOrEqual(7)
         expect(contrastRatio(theme.ink, theme.card)).toBeGreaterThanOrEqual(7)
@@ -103,6 +106,8 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
         expect(contrastRatio(theme.ink, theme.surfaceStrong)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.ink, theme.primarySoft)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.ink, theme.userBubble!)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(theme.accent, theme.userBubble!)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(theme.muted, theme.userBubble!)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.muted, theme.background)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.muted, theme.card)).toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(theme.muted, theme.grouped)).toBeGreaterThanOrEqual(4.5)
@@ -138,6 +143,8 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
     const indigoLight = resolveThemeColors('light', 'indigo')
     const coralLight = resolveThemeColors('light', 'coral')
     expect(new Set([skyLight.primary, indigoLight.primary, coralLight.primary]).size).toBe(3)
+    expect(skyLight.userBubble).not.toBe(coralLight.userBubble)
+    expect(resolveThemeColors('dark', 'sky').userBubble).not.toBe(resolveThemeColors('dark', 'coral').userBubble)
 
     expect(skyLight.background).toBe('#FFFFFF')
     expect(skyLight.surface).toBe('#FFFFFF')

@@ -135,7 +135,7 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
           : styles.previewBubbleSoft
   const bubblePalette = isSolid
     ? { ...colors, ink: solidText, muted: solidText, subtle: solidText, primary: solidText, surfaceStrong: hexToRgba(solidText, 0.12) }
-    : { ...colors, surfaceStrong: colors.background }
+    : { ...colors, primary: colors.accent, surfaceStrong: colors.background }
 
   const bubbleOptions: { value: ChatBubbleStyle; label: string }[] = [
     { value: 'soft', label: zhCN.settings.bubbleSoft },
