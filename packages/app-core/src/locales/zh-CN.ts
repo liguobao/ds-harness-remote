@@ -794,7 +794,7 @@ const zhCN = {
     chatAppearancePreviewAssistant: '默认最多重试 **2 次**，可在 `/retry` 中配置 `5xx` 退避：\n\n```ts\nasync function fetchJson(url: string) {\n  const res = await fetch(url)\n  return res.ok ? res.json() : null\n}\n```',
     fontSize: '字体大小', fontSizeSm: '小', fontSizeMd: '标准', fontSizeLg: '大', fontSizeXl: '特大',
     typographyPreset: '字体排版',
-    typographySpec: (body: number, lineHeight: number, tracking: string) => `${body} pt · 行高 ${lineHeight} · 字距 ${tracking}`,
+    typographySpec: (body: number, lineHeight: number, tracking: string) => `${body} pt · 行高 ${lineHeight} · ${tracking}`,
     accentColor: '强调色',
     colorPalette: '强调色',
     bubbleStyle: '用户气泡样式',

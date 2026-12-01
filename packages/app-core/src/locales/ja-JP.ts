@@ -796,7 +796,7 @@ const jaJP = {
     chatAppearancePreviewAssistant: "デフォルトで最大 **2 回** リトライし、`/retry` で `5xx` バックオフを設定できます:\n\n```ts\nasync function fetchJson(url: string) {\n  const res = await fetch(url)\n  return res.ok ? res.json() : null\n}\n```",
     fontSize: "文字サイズ", fontSizeSm: "小", fontSizeMd: "標準", fontSizeLg: "大", fontSizeXl: "特大",
     typographyPreset: "文字とレイアウト",
-    typographySpec: (body: number, lineHeight: number, tracking: string) => `${body} pt · 行高 ${lineHeight} · 字間 ${tracking}`,
+    typographySpec: (body: number, lineHeight: number, tracking: string) => `${body} pt · 行高 ${lineHeight} · ${tracking}`,
     accentColor: "カラーパレット",
     colorPalette: "カラーパレット",
     bubbleStyle: "ユーザー吹き出し",
