@@ -10,6 +10,7 @@ export function resolveSessionWorkspaceRoot(
   codex: (threadId: string) => Promise<string | undefined>,
   acp: (publicId: string) => string | Promise<string | undefined>,
   unavailableError: () => RpcError = unavailable,
+  lookupHarnessSessionRoot?: (sessionId: string, signal: AbortSignal) => Promise<string | undefined>,
 ): (sessionId: string, signal: AbortSignal) => Promise<string | undefined> {
   return async (sessionId, signal) => {
     signal.throwIfAborted()
@@ -34,6 +35,11 @@ export function resolveSessionWorkspaceRoot(
       }
     }
     if (!gateway?.supportsCarrier || !supportsHarnessSessions()) throw unavailableError()
+    if (lookupHarnessSessionRoot !== undefined) {
+      const root = await lookupHarnessSessionRoot(sessionId, signal)
+      signal.throwIfAborted()
+      return root
+    }
     // The official authenticated Peer filters this list by session visibility.
     const result = await gateway.dispatch('session/list', { args: { _request: {} } }, signal)
     signal.throwIfAborted()
@@ -48,8 +54,9 @@ export function workspaceUploadRootResolver(
   supportsHarnessSessions: () => boolean,
   codex: (threadId: string) => Promise<string | undefined>,
   acp: (publicId: string) => string,
+  lookupHarnessSessionRoot?: (sessionId: string, signal: AbortSignal) => Promise<string | undefined>,
 ): (sessionId: string, signal: AbortSignal) => Promise<string | undefined> {
-  return resolveSessionWorkspaceRoot(gateway, supportsHarnessSessions, codex, acp, unavailable)
+  return resolveSessionWorkspaceRoot(gateway, supportsHarnessSessions, codex, acp, unavailable, lookupHarnessSessionRoot)
 }
 
 function unavailable() {
