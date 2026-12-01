@@ -796,7 +796,7 @@ const enUS = {
     chatAppearancePreviewAssistant: 'Retries up to **2 times** by default; configure `5xx` backoff in `/retry`:\n\n```ts\nasync function fetchJson(url: string) {\n  const res = await fetch(url)\n  return res.ok ? res.json() : null\n}\n```',
     fontSize: 'Font size', fontSizeSm: 'Small', fontSizeMd: 'Medium', fontSizeLg: 'Large', fontSizeXl: 'XL',
     typographyPreset: 'Typography',
-    typographySpec: (body: number, lineHeight: number, tracking: string) => `${body} pt · ${lineHeight} lh · ${tracking} tracking`,
+    typographySpec: (body: number, lineHeight: number, tracking: string) => `${body} pt · ${lineHeight} lh · ${tracking}`,
     accentColor: 'Color palette',
     colorPalette: 'Color palette',
     bubbleStyle: 'User bubble style',

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { Check, ChevronDown, ChevronUp, Code2, MessageSquare, Palette, RotateCcw, Type as TypeIcon, X } from 'lucide-react-native'
+import { Check, Code2, MessageSquare, Palette, RotateCcw, Type as TypeIcon, X } from 'lucide-react-native'
 import Svg, { Polygon } from 'react-native-svg'
 import { strings as zhCN } from '../locales/i18n'
 import { useAppStore } from '../state/store'
 import { BlurHeaderFrame, GroupCard, GroupRow, IconButton, TopBar } from '../ui/components'
 import { NativeMarkdown } from '../ui/markdown'
-import { androidRipple, continuousRadius, tabularNumsStyle } from '../ui/platform-style'
+import { continuousRadius, tabularNumsStyle } from '../ui/platform-style'
 import { useResponsiveLayout } from '../ui/responsive'
 import { SheetModal } from '../ui/sheet'
 import {
@@ -16,7 +16,6 @@ import {
   THEME_PALETTE_IDS,
   TYPOGRAPHY_PRESETS,
   getUserBubblePalettes,
-  hexToRgba,
   radius,
   resolveChatMetrics,
   resolveThemeColors,
@@ -33,13 +32,20 @@ import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
-type AppearancePickerKey = 'accent' | 'bubble' | 'codeTheme'
+type AppearancePickerKey = 'accent' | 'bubble' | 'codeTheme' | 'typography'
 
-const TYPOGRAPHY_BADGE_FONT_SIZE: Readonly<Record<ChatFontScale, number>> = {
-  sm: 13,
-  md: 15,
-  lg: 17,
-  xl: 19,
+const TYPOGRAPHY_SPECIMEN_FONT_SIZE: Readonly<Record<ChatFontScale, number>> = {
+  sm: 14,
+  md: 16,
+  lg: 18,
+  xl: 20,
+}
+
+const TYPOGRAPHY_SPECIMEN_BAR_GAP: Readonly<Record<ChatFontScale, number>> = {
+  sm: 2,
+  md: 3,
+  lg: 4,
+  xl: 5,
 }
 
 function themeOptions(): Array<{ value: ThemePreference; name: string }> {
@@ -102,10 +108,8 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
   const insets = useSafeAreaInsets()
   const { contentMaxWidth, landscape, compactHeight, sheetMaxHeight } = useResponsiveLayout()
   const [activePicker, setActivePicker] = useState<AppearancePickerKey | undefined>(undefined)
-  const [typographyExpanded, setTypographyExpanded] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const scrolledRef = useRef(false)
-  const scrollViewRef = useRef<ScrollView>(null)
   const backStateRef = useRef({ active, activePicker, onBack })
   backStateRef.current = { active, activePicker, onBack }
 
@@ -171,23 +175,14 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
     void setChatAppearance(patch)
   }
 
-  const toggleTypographyDropdown = () => {
-    setTypographyExpanded(prev => {
-      const next = !prev
-      if (next) {
-        setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 48)
-      }
-      return next
-    })
-  }
-
   const closePicker = () => setActivePicker(undefined)
 
   const pickerTitle =
     activePicker === 'accent' ? zhCN.settings.accentColor
       : activePicker === 'bubble' ? zhCN.settings.bubbleStyle
         : activePicker === 'codeTheme' ? zhCN.settings.codeTheme
-          : ''
+          : activePicker === 'typography' ? zhCN.settings.typographyPreset
+            : ''
 
   const pickerListOptions: readonly { value: string; label: string; chosen: boolean; onSelect: () => void }[] =
     activePicker === 'bubble'
@@ -272,7 +267,6 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
         </View>
 
         <ScrollView
-          ref={scrollViewRef}
           style={styles.flex}
           contentContainerStyle={[
             styles.scrollContent,
@@ -341,75 +335,9 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
                 icon={TypeIcon}
                 label={zhCN.settings.typographyPreset}
                 value={activeTypographySummary}
-                chevron={false}
-                accessory={typographyExpanded
-                  ? <ChevronUp size={18} color={colors.subtle} />
-                  : <ChevronDown size={18} color={colors.subtle} />}
-                onPress={toggleTypographyDropdown}
+                chevron
+                onPress={() => setActivePicker('typography')}
               />
-              {typographyExpanded && (
-                <View
-                  style={styles.dropdownList}
-                  accessibilityRole="radiogroup"
-                  accessibilityLabel={zhCN.settings.typographyPreset}
-                >
-                  {typographyOptions.map(option => {
-                    const chosen = option.value === appearance.fontScale
-                    const preset = TYPOGRAPHY_PRESETS[option.value]
-                    const trackingText = preset.letterSpacing === 0 ? '0' : `+${preset.letterSpacing}`
-                    const specText = zhCN.settings.typographySpec(preset.bodyFontSize, preset.bodyLineHeight, trackingText)
-                    return (
-                      <Pressable
-                        key={option.value}
-                        accessibilityRole="radio"
-                        accessibilityLabel={`${option.label} ${specText}`}
-                        accessibilityState={{ checked: chosen }}
-                        android_ripple={androidRipple(colors)}
-                        onPress={() => update({ fontScale: option.value })}
-                        style={({ pressed }) => [
-                          styles.dropdownOption,
-                          chosen && styles.dropdownOptionSelected,
-                          pressed && styles.dropdownOptionPressed,
-                        ]}
-                      >
-                        <View
-                          style={[
-                            styles.dropdownSpecimenBadge,
-                            chosen && styles.dropdownSpecimenBadgeSelected,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.dropdownSpecimenText,
-                              { fontSize: TYPOGRAPHY_BADGE_FONT_SIZE[option.value] },
-                              chosen && styles.dropdownSpecimenTextSelected,
-                            ]}
-                          >
-                            Aa
-                          </Text>
-                        </View>
-                        <View style={styles.dropdownOptionCopy}>
-                          <Text
-                            style={[
-                              styles.dropdownOptionLabel,
-                              chosen && styles.dropdownOptionLabelSelected,
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {option.label}
-                          </Text>
-                          <Text style={styles.dropdownOptionSpec} numberOfLines={1}>
-                            {specText}
-                          </Text>
-                        </View>
-                        <View style={styles.dropdownCheckSlot}>
-                          {chosen && <Check size={18} color={colors.primary} strokeWidth={2.2} />}
-                        </View>
-                      </Pressable>
-                    )
-                  })}
-                </View>
-              )}
             </GroupCard>
           </View>
         </ScrollView>
@@ -463,21 +391,75 @@ export function ChatAppearanceScreen({ active = true, onBack }: { active?: boole
                 })}
               </View>
             )
-            : (
-              <GroupCard>
-                {pickerListOptions.map((option, index) => (
-                  <GroupRow
-                    key={option.value}
-                    first={index === 0}
-                    label={option.label}
-                    selected={option.chosen}
-                    chevron={false}
-                    accessory={option.chosen ? <Check size={19} color={colors.primary} strokeWidth={2.2} /> : undefined}
-                    onPress={option.onSelect}
-                  />
-                ))}
-              </GroupCard>
-            )}
+            : activePicker === 'typography'
+              ? (
+                <View style={styles.paletteGrid} accessibilityRole="radiogroup" accessibilityLabel={zhCN.settings.typographyPreset}>
+                  {typographyOptions.map(option => {
+                    const chosen = option.value === appearance.fontScale
+                    const preset = TYPOGRAPHY_PRESETS[option.value]
+                    const trackingText = preset.letterSpacing === 0 ? '0' : `+${preset.letterSpacing}`
+                    const specText = zhCN.settings.typographySpec(preset.bodyFontSize, preset.bodyLineHeight, trackingText)
+                    const barColor = chosen ? colors.primary : colors.subtle
+                    return (
+                      <Pressable
+                        key={option.value}
+                        accessibilityRole="radio"
+                        accessibilityLabel={`${option.label} ${specText}`}
+                        accessibilityState={{ checked: chosen }}
+                        onPress={() => {
+                          closePicker()
+                          update({ fontScale: option.value })
+                        }}
+                        style={({ pressed }) => [
+                          styles.paletteCard,
+                          chosen && styles.paletteCardSelected,
+                          pressed && styles.paletteCardPressed,
+                        ]}
+                      >
+                        <View style={styles.paletteCardHeader}>
+                          <Text style={[styles.paletteCardName, chosen && styles.paletteCardNameSelected]} numberOfLines={1}>
+                            {option.label}
+                          </Text>
+                          {chosen && <Check size={14} color={colors.primary} strokeWidth={2.5} />}
+                        </View>
+                        <View style={[styles.typographyCardSpecimen, chosen && styles.typographyCardSpecimenSelected]}>
+                          <Text
+                            style={[
+                              styles.typographyCardAa,
+                              { fontSize: TYPOGRAPHY_SPECIMEN_FONT_SIZE[option.value], letterSpacing: preset.letterSpacing },
+                              chosen && styles.typographyCardAaSelected,
+                            ]}
+                          >
+                            Aa
+                          </Text>
+                          <View style={[styles.typographyCardBars, { gap: TYPOGRAPHY_SPECIMEN_BAR_GAP[option.value] }]}>
+                            <View style={[styles.typographyCardBar, { width: '100%', backgroundColor: barColor }]} />
+                            <View style={[styles.typographyCardBar, { width: '74%', backgroundColor: barColor, opacity: 0.72 }]} />
+                          </View>
+                        </View>
+                        <Text style={[styles.typographyCardMeta, chosen && styles.typographyCardMetaSelected]} numberOfLines={1}>
+                          {specText}
+                        </Text>
+                      </Pressable>
+                    )
+                  })}
+                </View>
+              )
+              : (
+                <GroupCard>
+                  {pickerListOptions.map((option, index) => (
+                    <GroupRow
+                      key={option.value}
+                      first={index === 0}
+                      label={option.label}
+                      selected={option.chosen}
+                      chevron={false}
+                      accessory={option.chosen ? <Check size={19} color={colors.primary} strokeWidth={2.2} /> : undefined}
+                      onPress={option.onSelect}
+                    />
+                  ))}
+                </GroupCard>
+              )}
         </ScrollView>
       </SheetModal>
     </View>
@@ -574,75 +556,45 @@ function createStyles(colors: ThemeColors) {
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.border,
     },
-    dropdownList: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.separator,
-      paddingVertical: 6,
-      gap: 2,
-    },
-    dropdownOption: {
+    typographyCardSpecimen: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
-      marginHorizontal: 6,
-      paddingHorizontal: 8,
-      paddingVertical: 9,
-      minHeight: 54,
-      borderRadius: radius.md,
-    },
-    dropdownOptionSelected: {
-      backgroundColor: hexToRgba(colors.primary, 0.08),
-    },
-    dropdownOptionPressed: {
-      backgroundColor: colors.surfaceStrong,
-    },
-    dropdownSpecimenBadge: {
-      width: 32,
-      height: 32,
+      height: 36,
+      paddingHorizontal: 9,
       borderRadius: radius.sm,
-      backgroundColor: colors.surfaceStrong,
+      backgroundColor: colors.card,
       borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
-      alignItems: 'center',
-      justifyContent: 'center',
+      borderColor: colors.separator,
     },
-    dropdownSpecimenBadgeSelected: {
-      backgroundColor: colors.primarySoft,
+    typographyCardSpecimenSelected: {
       borderColor: colors.primary,
     },
-    dropdownSpecimenText: {
+    typographyCardAa: {
       fontWeight: '700',
       color: colors.ink,
       includeFontPadding: false,
     },
-    dropdownSpecimenTextSelected: {
+    typographyCardAaSelected: {
       color: colors.primary,
     },
-    dropdownOptionCopy: {
+    typographyCardBars: {
       flex: 1,
       minWidth: 0,
-      gap: 2,
     },
-    dropdownOptionLabel: {
-      ...type.bodyStrong,
-      fontSize: 15,
-      lineHeight: 20,
-      color: colors.ink,
+    typographyCardBar: {
+      height: 2.5,
+      borderRadius: 2,
     },
-    dropdownOptionLabelSelected: {
-      color: colors.primary,
-    },
-    dropdownOptionSpec: {
+    typographyCardMeta: {
       ...type.caption,
-      fontSize: 12.5,
-      lineHeight: 17,
+      fontSize: 11.5,
+      lineHeight: 15,
       color: colors.muted,
       ...tabularNumsStyle,
     },
-    dropdownCheckSlot: {
-      width: 24,
-      alignItems: 'flex-end',
-      justifyContent: 'center',
+    typographyCardMetaSelected: {
+      color: colors.primary,
     },
     themeTiles: {
       flexDirection: 'row',
