@@ -605,7 +605,7 @@ function HandoffContextCard({
 }) {
   const { colors, scheme } = useTheme()
   const styles = useThemedStyles(createStyles)
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(true)
   const { meta } = parsed
   const darkSolidText = isSolid && !/^#(?:fff|ffffff)$/iu.test(solidText.trim())
   const cardBg = userBubble
@@ -820,12 +820,12 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
               : styles.userSoftBubble
     const quoteTint = userBubble ? colors.onInverse : isSolid ? solidText : colors.accent
     const hasTrailingInstruction = quotes.length > 0 || hasVisibleMessageText(displayBody)
-    return <View style={styles.userBlock}>
+    return <View style={[styles.userBlock, parsedHandoff !== undefined && styles.handoffMessageBlock]}>
       {submittedFiles.length > 0 && (
         <SubmittedFileStack files={submittedFiles} sessionId={item.sessionId} onFilePress={resolvedFilePress} />
       )}
       {showBubbleContent && (
-        <View style={[styles.userContent, userBubbleStyle]}>
+        <View style={[styles.userContent, userBubbleStyle, parsedHandoff !== undefined && styles.handoffMessageContent]}>
           {showImages && <ChatImages images={item.images!} alignEnd />}
           {parsedHandoff !== undefined && (
             <HandoffContextCard

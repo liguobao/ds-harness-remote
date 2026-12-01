@@ -131,6 +131,8 @@ export function createStyles(
     userMinimalBubble: { backgroundColor: 'transparent', borderRadius: m.bubbleRadius, borderTopRightRadius: 6, borderWidth: 1, borderColor: colors.border, maxWidth: '100%' },
     userBubble: { backgroundColor: colors.inverse, borderRadius: m.bubbleRadius, borderTopRightRadius: 6, maxWidth: '100%' },
     userMarkdownWrap: { marginBottom: -m.paragraphGap },
+    handoffMessageBlock: { width: '100%' },
+    handoffMessageContent: { alignSelf: 'stretch' },
     handoffCard: {
       borderRadius: radius.md,
       borderWidth: StyleSheet.hairlineWidth,
