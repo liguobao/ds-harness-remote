@@ -30,6 +30,10 @@ export function useComposerDraftMirror(draft: string, onChangeText: (value: stri
     localDraftRef.current = next
     setLocalDraft(next)
     const reported = reportedRef.current
+    // Re-adding refreshes insertion order when the value is already tracked,
+    // so re-typing a just-deleted value cannot get evicted as the "oldest"
+    // entry while genuinely older echoes are still in flight.
+    reported.delete(next)
     reported.add(next)
     if (reported.size > REPORTED_HISTORY_LIMIT) {
       // Set preserves insertion order; drop the oldest entries first.

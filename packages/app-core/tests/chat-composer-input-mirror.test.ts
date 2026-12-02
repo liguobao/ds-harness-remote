@@ -226,6 +226,39 @@ describe('useComposerDraftMirror', () => {
     expect(state.localDraft).toBe('seed')
   })
 
+  it('refreshes insertion order when re-reporting a tracked value so it is not evicted as the oldest echo', () => {
+    const onChangeText = vi.fn()
+    let draft = ''
+    const render = makeRender({ draft: () => draft, onChangeText })
+    let state = settle(render)
+
+    // Fill the history to its cap with distinct values.
+    let value = ''
+    for (let i = 0; i < 16; i += 1) {
+      value += String(i)
+      state.report(value)
+    }
+
+    // Delete then re-type the just-deleted value: re-reporting it must move
+    // it back to the newest slot instead of keeping the stale mount-time
+    // position that would let the trim evict it.
+    state.report(value.slice(0, -1))
+    state.report(value)
+    state = settle(render)
+    expect(state.localDraft).toBe(value)
+
+    // Overflow once more: the re-typed value must survive the trim.
+    state.report(`${value}!`)
+    state = settle(render)
+    expect(state.localDraft).toBe(`${value}!`)
+
+    // And a lagging echo of the re-typed value is still ignored.
+    draft = value
+    state = settle(render)
+    expect(state.localDraft).toBe(`${value}!`)
+    expect(onChangeText).toHaveBeenCalledTimes(19)
+  })
+
   it('rolls the mirror back only for a truly external value that is neither the mirror nor a reported echo', () => {
     const onChangeText = vi.fn()
     let draft = 'session-a-draft'
