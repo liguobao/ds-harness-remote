@@ -1831,6 +1831,32 @@ If a code was sent, recover the original submission without changing it.`,
     debugLogsClear: "Clear",
     debugLogsLoading: "Loading logs\u2026",
     debugLogsEmpty: "No matching log entries yet.",
+    worktreeToggleLabel: "Run in isolated Git Worktree",
+    worktreeToggleHint: "Creates or attaches a dedicated branch under .dsh/gitworktree so parallel sessions never overwrite each other.",
+    worktreeInspecting: "Checking Git repository\u2026",
+    worktreeModeAuto: "Auto branch",
+    worktreeModeCreate: "New branch",
+    worktreeModeExisting: "Existing branch",
+    worktreeBaseBranch: "Base branch",
+    worktreeBranchName: "Branch name",
+    worktreeBranchPlaceholder: "wt/feat-topic",
+    worktreeCurrentHead: "Current ({branch})",
+    worktreeCreateAndOpen: "Create & open worktree",
+    worktreeCreating: "Creating worktree\u2026",
+    worktreeNotGitRepo: "This directory is not a Git repository. Worktree isolation cannot fall back to the main directory.",
+    worktreeBareRepo: "Bare Git repositories are not supported for worktrees.",
+    worktreeUnsafeRepo: "Git safety verification failed for this workspace.",
+    worktreeUnavailable: "Git is unavailable on this Host.",
+    worktreeBadgeLabel: "Worktree",
+    worktreeDirtyBadge: "Uncommitted changes",
+    worktreeCleanup: "Clean up",
+    worktreeCleaning: "Cleaning\u2026",
+    worktreeCleanupConfirmTitle: "Worktree has uncommitted changes",
+    worktreeCleanupConfirmBody: "Branch {branch} has {count} uncommitted file change(s). Force-removing will permanently discard them.",
+    worktreeForceCleanup: "Force delete",
+    worktreeCleaned: "Removed isolated worktree {branch}.",
+    worktreeLocation: "Worktree path",
+    worktreeBranchLabel: "Worktree branch",
     debugLogsFileLabel: "Log file:",
     debugLogsFileFallback: "Memory only ({error})",
     debugLogsCount: "{count} entries",
@@ -2244,6 +2270,32 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     debugLogsClear: "\u6E05\u7A7A",
     debugLogsLoading: "\u6B63\u5728\u52A0\u8F7D\u65E5\u5FD7\u2026",
     debugLogsEmpty: "\u6682\u65E0\u5339\u914D\u65E5\u5FD7\u3002",
+    worktreeToggleLabel: "\u5728\u72EC\u7ACB Git Worktree \u4E2D\u8FD0\u884C",
+    worktreeToggleHint: "\u5728\u53D7\u63A7\u76EE\u5F55 .dsh/gitworktree \u4E0B\u521B\u5EFA\u6216\u6302\u8F7D\u72EC\u7ACB\u5206\u652F\uFF0C\u5E76\u884C\u4FEE\u6539\u540C\u540D\u6587\u4EF6\u4E92\u4E0D\u5E72\u6270\u3002",
+    worktreeInspecting: "\u6B63\u5728\u68C0\u6D4B Git \u4ED3\u5E93\u2026",
+    worktreeModeAuto: "\u81EA\u52A8\u6D3E\u751F\u5206\u652F",
+    worktreeModeCreate: "\u65B0\u5EFA\u5206\u652F",
+    worktreeModeExisting: "\u5DF2\u6709\u5206\u652F",
+    worktreeBaseBranch: "\u57FA\u51C6\u5206\u652F",
+    worktreeBranchName: "\u5206\u652F\u540D",
+    worktreeBranchPlaceholder: "wt/feat-topic",
+    worktreeCurrentHead: "\u5F53\u524D ({branch})",
+    worktreeCreateAndOpen: "\u521B\u5EFA\u5E76\u8FDB\u5165 Worktree",
+    worktreeCreating: "\u6B63\u5728\u521B\u5EFA Worktree\u2026",
+    worktreeNotGitRepo: "\u5F53\u524D\u76EE\u5F55\u4E0D\u662F Git \u4ED3\u5E93\uFF0C\u5DF2\u963B\u6B62\u9759\u9ED8\u56DE\u9000\u5230\u4E3B\u76EE\u5F55\u3002",
+    worktreeBareRepo: "\u4E0D\u652F\u6301\u4E3A Bare Git \u4ED3\u5E93\u521B\u5EFA Worktree\u3002",
+    worktreeUnsafeRepo: "\u8BE5\u5DE5\u4F5C\u533A\u672A\u901A\u8FC7 Git \u5B89\u5168\u6821\u9A8C\uFF0C\u65E0\u6CD5\u521B\u5EFA Worktree\u3002",
+    worktreeUnavailable: "Host \u672A\u68C0\u6D4B\u5230\u53EF\u7528\u7684 Git\u3002",
+    worktreeBadgeLabel: "Worktree",
+    worktreeDirtyBadge: "\u6709\u672A\u63D0\u4EA4\u6539\u52A8",
+    worktreeCleanup: "\u6E05\u7406",
+    worktreeCleaning: "\u6E05\u7406\u4E2D\u2026",
+    worktreeCleanupConfirmTitle: "Worktree \u5B58\u5728\u672A\u63D0\u4EA4\u6539\u52A8",
+    worktreeCleanupConfirmBody: "\u5206\u652F {branch} \u5B58\u5728 {count} \u5904\u672A\u63D0\u4EA4\u6539\u52A8\uFF0C\u5F3A\u5236\u6E05\u7406\u5C06\u6C38\u4E45\u4E22\u5F03\u8FD9\u4E9B\u6539\u52A8\u3002",
+    worktreeForceCleanup: "\u786E\u8BA4\u5F3A\u5236\u5220\u9664",
+    worktreeCleaned: "\u5DF2\u6E05\u7406\u9694\u79BB Worktree\uFF1A{branch}\u3002",
+    worktreeLocation: "Worktree \u8DEF\u5F84",
+    worktreeBranchLabel: "Worktree \u5206\u652F",
     debugLogsFileLabel: "\u65E5\u5FD7\u6587\u4EF6\uFF1A",
     debugLogsFileFallback: "\u4EC5\u5185\u5B58\u6A21\u5F0F\uFF08{error}\uFF09",
     debugLogsCount: "{count} \u6761",
@@ -2657,6 +2709,32 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     debugLogsClear: "\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u044C",
     debugLogsLoading: "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0436\u0443\u0440\u043D\u0430\u043B\u0430\u2026",
     debugLogsEmpty: "\u041F\u043E\u0434\u0445\u043E\u0434\u044F\u0449\u0438\u0445 \u0437\u0430\u043F\u0438\u0441\u0435\u0439 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442.",
+    worktreeToggleLabel: "\u0417\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u0432 \u0438\u0437\u043E\u043B\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u043E\u043C Git Worktree",
+    worktreeToggleHint: "\u0421\u043E\u0437\u0434\u0430\u0451\u0442 \u0438\u043B\u0438 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0430\u0435\u0442 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u0443\u044E \u0432\u0435\u0442\u043A\u0443 \u0432 .dsh/gitworktree, \u0447\u0442\u043E\u0431\u044B \u043F\u0430\u0440\u0430\u043B\u043B\u0435\u043B\u044C\u043D\u044B\u0435 \u0441\u0435\u0441\u0441\u0438\u0438 \u043D\u0435 \u043C\u0435\u0448\u0430\u043B\u0438 \u0434\u0440\u0443\u0433 \u0434\u0440\u0443\u0433\u0443.",
+    worktreeInspecting: "\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 Git-\u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u044F\u2026",
+    worktreeModeAuto: "\u0410\u0432\u0442\u043E-\u0432\u0435\u0442\u043A\u0430",
+    worktreeModeCreate: "\u041D\u043E\u0432\u0430\u044F \u0432\u0435\u0442\u043A\u0430",
+    worktreeModeExisting: "\u0421\u0443\u0449\u0435\u0441\u0442\u0432\u0443\u044E\u0449\u0430\u044F \u0432\u0435\u0442\u043A\u0430",
+    worktreeBaseBranch: "\u0411\u0430\u0437\u043E\u0432\u0430\u044F \u0432\u0435\u0442\u043A\u0430",
+    worktreeBranchName: "\u0418\u043C\u044F \u0432\u0435\u0442\u043A\u0438",
+    worktreeBranchPlaceholder: "wt/feat-topic",
+    worktreeCurrentHead: "\u0422\u0435\u043A\u0443\u0449\u0430\u044F ({branch})",
+    worktreeCreateAndOpen: "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0438 \u043E\u0442\u043A\u0440\u044B\u0442\u044C Worktree",
+    worktreeCreating: "\u0421\u043E\u0437\u0434\u0430\u043D\u0438\u0435 Worktree\u2026",
+    worktreeNotGitRepo: "\u042D\u0442\u043E\u0442 \u043A\u0430\u0442\u0430\u043B\u043E\u0433 \u043D\u0435 \u044F\u0432\u043B\u044F\u0435\u0442\u0441\u044F Git-\u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0435\u043C. \u041E\u0442\u043A\u0430\u0442 \u043A \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u043C\u0443 \u043A\u0430\u0442\u0430\u043B\u043E\u0433\u0443 \u0437\u0430\u0431\u043B\u043E\u043A\u0438\u0440\u043E\u0432\u0430\u043D.",
+    worktreeBareRepo: "Bare-\u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0438 Git \u043D\u0435 \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u044E\u0442\u0441\u044F \u0434\u043B\u044F Worktree.",
+    worktreeUnsafeRepo: "\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 \u0431\u0435\u0437\u043E\u043F\u0430\u0441\u043D\u043E\u0441\u0442\u0438 Git \u0434\u043B\u044F \u044D\u0442\u043E\u0433\u043E \u0440\u0430\u0431\u043E\u0447\u0435\u0433\u043E \u043F\u0440\u043E\u0441\u0442\u0440\u0430\u043D\u0441\u0442\u0432\u0430 \u043D\u0435 \u043F\u0440\u043E\u0439\u0434\u0435\u043D\u0430.",
+    worktreeUnavailable: "Git \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u043D\u0430 \u044D\u0442\u043E\u043C Host.",
+    worktreeBadgeLabel: "Worktree",
+    worktreeDirtyBadge: "\u041D\u0435\u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F",
+    worktreeCleanup: "\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u044C",
+    worktreeCleaning: "\u041E\u0447\u0438\u0441\u0442\u043A\u0430\u2026",
+    worktreeCleanupConfirmTitle: "\u0412 Worktree \u0435\u0441\u0442\u044C \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u043C\u0438\u0447\u0435\u043D\u043D\u044B\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F",
+    worktreeCleanupConfirmBody: "\u0412 \u0432\u0435\u0442\u043A\u0435 {branch} \u0435\u0441\u0442\u044C {count} \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u043C\u0438\u0447\u0435\u043D\u043D\u044B\u0445 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0439. \u041F\u0440\u0438\u043D\u0443\u0434\u0438\u0442\u0435\u043B\u044C\u043D\u043E\u0435 \u0443\u0434\u0430\u043B\u0435\u043D\u0438\u0435 \u0431\u0435\u0437\u0432\u043E\u0437\u0432\u0440\u0430\u0442\u043D\u043E \u0443\u0434\u0430\u043B\u0438\u0442 \u0438\u0445.",
+    worktreeForceCleanup: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043F\u0440\u0438\u043D\u0443\u0434\u0438\u0442\u0435\u043B\u044C\u043D\u043E",
+    worktreeCleaned: "\u0418\u0437\u043E\u043B\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0439 Worktree {branch} \u0443\u0434\u0430\u043B\u0451\u043D.",
+    worktreeLocation: "\u041F\u0443\u0442\u044C Worktree",
+    worktreeBranchLabel: "\u0412\u0435\u0442\u043A\u0430 Worktree",
     debugLogsFileLabel: "\u0424\u0430\u0439\u043B \u0436\u0443\u0440\u043D\u0430\u043B\u0430:",
     debugLogsFileFallback: "\u0422\u043E\u043B\u044C\u043A\u043E \u0432 \u043F\u0430\u043C\u044F\u0442\u0438 ({error})",
     debugLogsCount: "\u0417\u0430\u043F\u0438\u0441\u0435\u0439: {count}",
@@ -3070,6 +3148,32 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     debugLogsClear: "\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u0438",
     debugLogsLoading: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F \u0436\u0443\u0440\u043D\u0430\u043B\u0443\u2026",
     debugLogsEmpty: "\u0412\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u043D\u0438\u0445 \u0437\u0430\u043F\u0438\u0441\u0456\u0432 \u0443 \u0436\u0443\u0440\u043D\u0430\u043B\u0456 \u0449\u0435 \u043D\u0435\u043C\u0430\u0454.",
+    worktreeToggleLabel: "\u0417\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0438 \u0432 \u0456\u0437\u043E\u043B\u044C\u043E\u0432\u0430\u043D\u043E\u043C\u0443 Git Worktree",
+    worktreeToggleHint: "\u0421\u0442\u0432\u043E\u0440\u044E\u0454 \u0430\u0431\u043E \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0430\u0454 \u043E\u043A\u0440\u0435\u043C\u0443 \u0433\u0456\u043B\u043A\u0443 \u0432 .dsh/gitworktree, \u0449\u043E\u0431 \u043F\u0430\u0440\u0430\u043B\u0435\u043B\u044C\u043D\u0456 \u0441\u0435\u0441\u0456\u0457 \u043D\u0435 \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0438\u0441\u0443\u0432\u0430\u043B\u0438 \u043E\u0434\u043D\u0430 \u043E\u0434\u043D\u0443.",
+    worktreeInspecting: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430 Git-\u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0456\u044E\u2026",
+    worktreeModeAuto: "\u0410\u0432\u0442\u043E\u0433\u0456\u043B\u043A\u0430",
+    worktreeModeCreate: "\u041D\u043E\u0432\u0430 \u0433\u0456\u043B\u043A\u0430",
+    worktreeModeExisting: "\u0406\u0441\u043D\u0443\u044E\u0447\u0430 \u0433\u0456\u043B\u043A\u0430",
+    worktreeBaseBranch: "\u0411\u0430\u0437\u043E\u0432\u0430 \u0433\u0456\u043B\u043A\u0430",
+    worktreeBranchName: "\u041D\u0430\u0437\u0432\u0430 \u0433\u0456\u043B\u043A\u0438",
+    worktreeBranchPlaceholder: "wt/feat-topic",
+    worktreeCurrentHead: "\u041F\u043E\u0442\u043E\u0447\u043D\u0430 ({branch})",
+    worktreeCreateAndOpen: "\u0421\u0442\u0432\u043E\u0440\u0438\u0442\u0438 \u0442\u0430 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 Worktree",
+    worktreeCreating: "\u0421\u0442\u0432\u043E\u0440\u0435\u043D\u043D\u044F Worktree\u2026",
+    worktreeNotGitRepo: "\u0426\u0435\u0439 \u043A\u0430\u0442\u0430\u043B\u043E\u0433 \u043D\u0435 \u0454 Git-\u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0456\u0454\u043C. \u041F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u0434\u043E \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u0433\u043E \u043A\u0430\u0442\u0430\u043B\u043E\u0433\u0443 \u0437\u0430\u0431\u043B\u043E\u043A\u043E\u0432\u0430\u043D\u043E.",
+    worktreeBareRepo: "Bare-\u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0456\u0457 Git \u043D\u0435 \u043F\u0456\u0434\u0442\u0440\u0438\u043C\u0443\u044E\u0442\u044C\u0441\u044F \u0434\u043B\u044F Worktree.",
+    worktreeUnsafeRepo: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430 \u0431\u0435\u0437\u043F\u0435\u043A\u0438 Git \u0434\u043B\u044F \u0446\u044C\u043E\u0433\u043E \u0440\u043E\u0431\u043E\u0447\u043E\u0433\u043E \u043F\u0440\u043E\u0441\u0442\u043E\u0440\u0443 \u043D\u0435 \u043F\u0440\u043E\u0439\u0434\u0435\u043D\u0430.",
+    worktreeUnavailable: "Git \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u043D\u0430 \u0446\u044C\u043E\u043C\u0443 Host.",
+    worktreeBadgeLabel: "Worktree",
+    worktreeDirtyBadge: "\u041D\u0435\u0437\u0430\u043A\u043E\u043C\u0456\u0447\u0435\u043D\u0456 \u0437\u043C\u0456\u043D\u0438",
+    worktreeCleanup: "\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u0438",
+    worktreeCleaning: "\u041E\u0447\u0438\u0449\u0435\u043D\u043D\u044F\u2026",
+    worktreeCleanupConfirmTitle: "\u0423 Worktree \u0454 \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u0456\u0447\u0435\u043D\u0456 \u0437\u043C\u0456\u043D\u0438",
+    worktreeCleanupConfirmBody: "\u0423 \u0433\u0456\u043B\u0446\u0456 {branch} \u0454 {count} \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u0456\u0447\u0435\u043D\u0438\u0445 \u0437\u043C\u0456\u043D. \u041F\u0440\u0438\u043C\u0443\u0441\u043E\u0432\u0435 \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043D\u044F \u043D\u0430\u0437\u0430\u0432\u0436\u0434\u0438 \u0432\u0438\u0434\u0430\u043B\u0438\u0442\u044C \u0457\u0445.",
+    worktreeForceCleanup: "\u0412\u0438\u0434\u0430\u043B\u0438\u0442\u0438 \u043F\u0440\u0438\u043C\u0443\u0441\u043E\u0432\u043E",
+    worktreeCleaned: "\u0406\u0437\u043E\u043B\u044C\u043E\u0432\u0430\u043D\u0438\u0439 Worktree {branch} \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E.",
+    worktreeLocation: "\u0428\u043B\u044F\u0445 Worktree",
+    worktreeBranchLabel: "\u0413\u0456\u043B\u043A\u0430 Worktree",
     debugLogsFileLabel: "\u0424\u0430\u0439\u043B \u0436\u0443\u0440\u043D\u0430\u043B\u0443:",
     debugLogsFileFallback: "\u041B\u0438\u0448\u0435 \u0432 \u043F\u0430\u043C\u02BC\u044F\u0442\u0456 ({error})",
     debugLogsCount: "\u0417\u0430\u043F\u0438\u0441\u0456\u0432: {count}",
@@ -3716,6 +3820,32 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           "aria-hidden": !0
         }, React.createElement("rect", { x: 3, y: 4, width: 18, height: 13, rx: 2 }), React.createElement("path", { d: "M8 21h8M12 17v4" })),
         React.createElement("span", { className: "dshRemoteSessionTarget" }, t("remoteModeLabel", { name: status.target?.name ?? t("host") })),
+        status.worktree?.isManagedWorktree && status.worktree.branch ? React.createElement(
+          "span",
+          {
+            className: "dshRemoteWorktreeBadge",
+            title: status.worktree.path
+          },
+          React.createElement(
+            "svg",
+            {
+              viewBox: "0 0 16 16",
+              width: 12,
+              height: 12,
+              fill: "none",
+              stroke: "currentColor",
+              strokeWidth: 1.5,
+              strokeLinecap: "round",
+              strokeLinejoin: "round",
+              "aria-hidden": !0
+            },
+            React.createElement("circle", { cx: 4.5, cy: 3.5, r: 1.5 }),
+            React.createElement("circle", { cx: 4.5, cy: 12.5, r: 1.5 }),
+            React.createElement("circle", { cx: 11.5, cy: 5.5, r: 1.5 }),
+            React.createElement("path", { d: "M4.5 5v6M11.5 7c0 2.5-7 1.5-7 4" })
+          ),
+          React.createElement("span", null, status.worktree.branch)
+        ) : null,
         status.clientAuthRequired ? React.createElement("button", {
           type: "button",
           className: "dshRemoteNetwork isOffline",
@@ -3802,7 +3932,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               fact(t("connectedAt"), network.connectedAt === void 0 ? t("notProvided") : formatLocalTime(network.connectedAt)),
               fact(t("preferredTransports"), network.preferredTransports.map((value) => transportLabel(value, t)).join(" \u2192 ")),
               fact(t("controlChannel"), `WebSocket \xB7 ${controlStateLabel}`),
-              fact(t("controlAddress"), network.controlChannelUrl, !0)
+              fact(t("controlAddress"), network.controlChannelUrl, !0),
+              ...status.worktree?.isManagedWorktree ? [
+                fact(t("worktreeBranchLabel"), detailValue(status.worktree.branch), !0),
+                fact(t("worktreeLocation"), detailValue(status.worktree.path), !0)
+              ] : []
             )
           ),
           webRtc === void 0 ? null : React.createElement(
@@ -5612,6 +5746,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       ".dshRemoteSettingsFooter{border-top:1px solid var(--dsw-alias-border-l2);display:flex;justify-content:flex-end;align-items:center;gap:12px;padding:14px 0 4px}.dshRemoteSettingsFooter .dshRemoteError,.dshRemoteNotice{min-width:0;flex:1;margin:0;font-size:12px;line-height:1.5}.dshRemoteNotice{color:var(--dsw-alias-label-tertiary)}.dshRemoteDiscard,.dshRemoteSave{appearance:none;box-sizing:border-box;font:inherit;cursor:pointer;border:1px solid transparent;border-radius:7px;padding:5px 14px;font-size:12.5px;font-weight:500;line-height:1.5;transition:color .15s,border-color .15s,background .15s}.dshRemoteDiscard{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);background:transparent}.dshRemoteDiscard:hover:not(:disabled){color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-label-dimmed);background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteSave{background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-layer-3)}.dshRemoteDiscard:disabled,.dshRemoteSave:disabled{opacity:.4;cursor:default}.dshRemoteDiscard:focus-visible,.dshRemoteSave:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}",
       '.dshRemoteDebugLogGroup{border-top:1px solid var(--dsw-alias-border-l2);padding:14px 0}.dshRemoteDevelopmentSettings>.dshRemoteDebugLogGroup:first-child{border-top:0}.dshRemoteError+.dshRemoteDevelopmentSettings>.dshRemoteDebugLogGroup:first-child{border-top:1px solid var(--dsw-alias-border-l2)}.dshRemoteDebugLogHeader{display:flex;align-items:center;justify-content:space-between;gap:24px}.dshRemoteDebugLogTrigger{appearance:none;border:0;border-radius:6px;background:transparent;padding:0;margin:0;text-align:left;color:inherit;font:inherit;cursor:pointer;min-width:0;flex:1;white-space:normal}.dshRemoteDebugLogTrigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:4px;border-radius:6px}.dshRemoteDebugLogTitleRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.dshRemoteDebugLogTitleRow strong{font-size:13px;font-weight:500;line-height:1.45;color:var(--dsw-alias-label-primary)}.dshRemoteDebugLogTrigger p{max-width:58ch;margin:4px 0 0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.45;white-space:normal}.dshRemoteDebugLogLevelBadge{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:500;line-height:1.45;color:var(--dsw-alias-label-tertiary)}.dshRemoteDebugLogLevelBadge::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-label-dimmed);flex:0 0 auto}.dshRemoteDebugLogLevelBadge.isDebug{color:var(--dsw-alias-label-secondary)}.dshRemoteDebugLogLevelBadge.isDebug::before{background:var(--dsw-alias-state-success-primary)}.dshRemoteDebugLogControls{display:flex;align-items:center;gap:10px;flex:0 0 auto}',
       '.dshRemoteLogToggleBtn,.dshRemoteLogActionBtn,.dshRemoteLogFilterBtn{appearance:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:4px;font:inherit;cursor:pointer;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);min-height:28px;padding:0 10px;font-size:12px;font-weight:500;line-height:1;white-space:nowrap;transition:color .14s,border-color .14s,background .14s}.dshRemoteLogToggleBtn{border-color:transparent;background:transparent;padding:0 8px}.dshRemoteLogToggleChevron{flex:0 0 auto;transition:transform .18s ease-out}.dshRemoteLogToggleBtn[aria-expanded="true"] .dshRemoteLogToggleChevron{transform:rotate(180deg)}.dshRemoteLogToggleBtn:hover:not(:disabled){color:var(--dsw-alias-label-primary);border-color:transparent;background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteLogActionBtn:hover:not(:disabled),.dshRemoteLogFilterBtn:hover:not(:disabled){color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-label-dimmed);background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteLogToggleBtn:disabled,.dshRemoteLogActionBtn:disabled,.dshRemoteLogFilterBtn:disabled{opacity:.45;cursor:default}.dshRemoteLogFilterBtn.isActive{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-3);border-color:var(--dsw-alias-label-secondary);font-weight:500}.dshRemoteLogDrawer{margin-top:12px;padding:12px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-layer-1));display:flex;flex-direction:column;gap:8px}.dshRemoteLogToolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.dshRemoteLogFilterGroup,.dshRemoteLogActions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.dshRemoteLogMeta{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--dsw-alias-label-tertiary);line-height:1.4}.dshRemoteLogMeta code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}.dshRemoteLogFallback{color:var(--dsw-alias-state-warn-primary)}.dshRemoteLogViewport{box-sizing:border-box;width:100%;max-height:260px;min-height:120px;overflow:auto;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-3);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.55;margin:0;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal}.dshRemoteLogLine{display:block;color:var(--dsw-alias-label-primary);margin-bottom:3px}.dshRemoteLogLine:last-child{margin-bottom:0}.dshRemoteLogLine.isDebug{color:var(--dsw-alias-label-tertiary)}.dshRemoteLogLine.isWarn{color:var(--dsw-alias-state-warn-primary)}.dshRemoteLogLine.isError{color:var(--dsw-alias-state-error-primary)}.dshRemoteLogEmpty{color:var(--dsw-alias-label-tertiary);font-size:12px;margin:0;padding:16px 0;text-align:center}',
+      ".dshRemoteWorktreeBadge{display:inline-flex;align-items:center;gap:4px;max-width:160px;height:20px;padding:0 7px;border-radius:999px;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 28%,transparent);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent);color:var(--dsw-alias-brand-primary);font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:11px;font-weight:500;line-height:1;white-space:nowrap}.dshRemoteWorktreeBadge>span{min-width:0;overflow:hidden;text-overflow:ellipsis}",
+      ".dshRemoteWorkspaceRow{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--dsw-alias-border-l2)}.dshRemoteWorkspaceRow>.dshRemoteWorkspaceSelect{flex:1 1 auto;min-width:0;min-height:52px;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;text-align:left;border:0;background:transparent;padding:8px 4px;cursor:pointer}.dshRemoteWorkspaceRow>.dshRemoteWorkspaceSelect:hover,.dshRemoteWorkspaceRow>.dshRemoteWorkspaceSelect.isSelected{background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteWorkspaceRow>.dshRemoteWorkspaceSelect.isSelected{color:var(--dsw-alias-label-primary)}.dshRemoteWorkspaceRow>.dshRemoteWorkspaceSelect>span:first-child,.dshRemoteWorkspaceRow>.dshRemoteWorkspaceSelect>.dshRemoteWorkspaceIcon{grid-row:1/3}.dshRemoteWorkspaceRow>.dshRemoteWorkspaceSelect>span:not(:first-child),.dshRemoteWorkspaceRow>.dshRemoteWorkspaceSelect>small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dshRemoteWorkspaceRow>.dshRemoteWorkspaceSelect>small{grid-column:2;color:var(--dsw-alias-label-secondary)}.dshRemoteWorkspaceTitleLine{display:flex;align-items:center;gap:8px;min-width:0}.dshRemoteWorkspaceTitleLine>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}.dshRemoteWorktreeDirtyDot{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-warn-primary,#d97706);flex:0 0 auto}.dshRemoteWorktreeCleanBtn{flex:0 0 auto;height:28px;padding:0 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap;transition:color .14s,border-color .14s,background .14s}.dshRemoteWorktreeCleanBtn:hover:not(:disabled){color:var(--dsw-alias-state-danger-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-danger-primary) 40%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-danger-primary) 8%,transparent)}.dshRemoteWorktreeCleanBtn:disabled{opacity:.45;cursor:default}",
+      ".dshRemoteWorktreePanel{flex-shrink:0;margin-top:12px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2);display:flex;flex-direction:column;gap:10px}.dshRemoteWorktreeToggleRow{display:flex;align-items:center;justify-content:space-between;gap:12px}.dshRemoteWorktreeToggleText{min-width:0;display:flex;flex-direction:column;gap:2px}.dshRemoteWorktreeToggleText>strong{font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary)}.dshRemoteWorktreeToggleText>small{font-size:11.5px;line-height:1.4;color:var(--dsw-alias-label-tertiary)}.dshRemoteWorktreeConfig{display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l3)}.dshRemoteWorktreeModeTabs{display:inline-flex;align-self:flex-start;gap:2px;padding:2px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-3)}.dshRemoteWorktreeModeTabs>button{height:26px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:500;cursor:pointer}.dshRemoteWorktreeModeTabs>button.isActive{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);box-shadow:0 1px 2px rgba(0,0,0,.12)}.dshRemoteWorktreeInputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}.dshRemoteWorktreeInputs label{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--dsw-alias-label-secondary)}.dshRemoteWorktreeInputs input,.dshRemoteWorktreeInputs select{box-sizing:border-box;width:100%;height:32px;padding:0 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px}",
+      ".dshRemoteWorktreeDirtyCard{flex-shrink:0;margin-top:10px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-danger-primary) 35%,transparent);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-state-danger-primary) 7%,transparent);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}.dshRemoteWorktreeDirtyCopy{min-width:0;flex:1 1 220px;display:flex;flex-direction:column;gap:2px}.dshRemoteWorktreeDirtyCopy>strong{font-size:12.5px;color:var(--dsw-alias-state-danger-primary)}.dshRemoteWorktreeDirtyCopy>small{font-size:12px;color:var(--dsw-alias-label-secondary)}.dshRemoteWorktreeDirtyActions{display:inline-flex;align-items:center;gap:8px}.dshRemoteWorktreeDirtyActions>button{height:30px;padding:0 12px;border-radius:7px;font-size:12px;font-weight:500;cursor:pointer;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary)}.dshRemoteWorktreeDirtyActions>button.isDanger{border-color:transparent;background:var(--dsw-alias-state-danger-primary);color:#fff}",
       "@media(max-width:620px){.dshRemotePluginCardStatus{display:none}.dshRemoteSettingsTop{gap:10px}.dshRemoteAssociation{grid-template-columns:1fr}.dshRemoteAssociation p{grid-column:1;grid-row:3}.dshRemoteHostIdentity{grid-template-columns:1fr}.dshRemoteConnection{align-items:flex-start}.dshRemoteReconnect{min-height:36px}.dshRemotePortsRow{flex-direction:column}.dshRemoteAcpList{padding-left:8px}.dshRemoteAcpRowMain{column-gap:10px}.dshRemoteAcpAddInputs{grid-template-columns:1fr}.dshRemoteAcpAddInputs button{min-height:36px}}"
     ].join(""), pageDocument.head.append(style), () => style.remove();
   }
@@ -5831,7 +5969,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           if (typeof code == "string") return connectionErrorMessage(code, translate);
         }
         return messageOf(reason, translate);
-      }, [open, setOpen] = React.useState(!1), [status, setStatus] = React.useState(void 0), [devices, setDevices] = React.useState([]), [discoveryUnavailable, setDiscoveryUnavailable] = React.useState(!1), [selectedHost, setSelectedHost] = React.useState(void 0), [connectingHost, setConnectingHost] = React.useState(void 0), [workspaces, setWorkspaces] = React.useState([]), [codexWorkspaces, setCodexWorkspaces] = React.useState([]), [cursorWorkspaces, setCursorWorkspaces] = React.useState([]), [antigravityWorkspaces, setAntigravityWorkspaces] = React.useState([]), [piWorkspaces, setPiWorkspaces] = React.useState([]), [opencodeWorkspaces, setOpencodeWorkspaces] = React.useState([]), [claudeWorkspaces, setClaudeWorkspaces] = React.useState([]), [hermesWorkspaces, setHermesWorkspaces] = React.useState([]), [kimiWorkspaces, setKimiWorkspaces] = React.useState([]), [customAcpWorkspaces, setCustomAcpWorkspaces] = React.useState({}), [workspaceBackend, setWorkspaceBackend] = React.useState("harness"), [codexWorkspaceId, setCodexWorkspaceId] = React.useState(void 0), [cursorWorkspaceId, setCursorWorkspaceId] = React.useState(void 0), [antigravityWorkspaceId, setAntigravityWorkspaceId] = React.useState(void 0), [piWorkspaceId, setPiWorkspaceId] = React.useState(void 0), [opencodeWorkspaceId, setOpencodeWorkspaceId] = React.useState(void 0), [claudeWorkspaceId, setClaudeWorkspaceId] = React.useState(void 0), [hermesWorkspaceId, setHermesWorkspaceId] = React.useState(void 0), [kimiWorkspaceId, setKimiWorkspaceId] = React.useState(void 0), [customAcpWorkspaceIds, setCustomAcpWorkspaceIds] = React.useState({}), [directory, setDirectory] = React.useState(void 0), [path, setPath] = React.useState(""), [previewPath, setPreviewPath] = React.useState(void 0), [addingWorkspace, setAddingWorkspace] = React.useState(!1), [showAllWorkspaces, setShowAllWorkspaces] = React.useState(!1), [showAllCodexWorkspaces, setShowAllCodexWorkspaces] = React.useState(!1), [devicesOpen, setDevicesOpen] = React.useState(!1), [upgradePhase, setUpgradePhase] = React.useState("idle"), [upgradeError, setUpgradeError] = React.useState(void 0), [showAllCursorWorkspaces, setShowAllCursorWorkspaces] = React.useState(!1), [showAllAntigravityWorkspaces, setShowAllAntigravityWorkspaces] = React.useState(!1), [showAllPiWorkspaces, setShowAllPiWorkspaces] = React.useState(!1), [showAllOpencodeWorkspaces, setShowAllOpencodeWorkspaces] = React.useState(!1), [showAllClaudeWorkspaces, setShowAllClaudeWorkspaces] = React.useState(!1), [showAllHermesWorkspaces, setShowAllHermesWorkspaces] = React.useState(!1), [showAllKimiWorkspaces, setShowAllKimiWorkspaces] = React.useState(!1), [showAllCustomAcpWorkspaces, setShowAllCustomAcpWorkspaces] = React.useState({}), workspaceListId = "dsh-remote-workspace-list", codexWorkspaceHeadingId = "dsh-remote-codex-workspace-heading", codexWorkspaceListId = "dsh-remote-codex-workspace-list", cursorWorkspaceHeadingId = "dsh-remote-cursor-workspace-heading", cursorWorkspaceListId = "dsh-remote-cursor-workspace-list", antigravityWorkspaceHeadingId = "dsh-remote-antigravity-workspace-heading", piWorkspaceHeadingId = "dsh-remote-pi-workspace-heading", opencodeWorkspaceHeadingId = "dsh-remote-opencode-workspace-heading", claudeWorkspaceHeadingId = "dsh-remote-claude-workspace-heading", hermesWorkspaceHeadingId = "dsh-remote-hermes-workspace-heading", kimiWorkspaceHeadingId = "dsh-remote-kimi-workspace-heading", antigravityWorkspaceListId = "dsh-remote-antigravity-workspace-list", piWorkspaceListId = "dsh-remote-pi-workspace-list", opencodeWorkspaceListId = "dsh-remote-opencode-workspace-list", claudeWorkspaceListId = "dsh-remote-claude-workspace-list", hermesWorkspaceListId = "dsh-remote-hermes-workspace-list", kimiWorkspaceListId = "dsh-remote-kimi-workspace-list", [busy, setBusy] = React.useState(!1), [refreshingHosts, setRefreshingHosts] = React.useState(!1), [needsAuthorization, setNeedsAuthorization] = React.useState(void 0), [email, setEmail] = React.useState(""), [password, setPassword] = React.useState(""), [loginServerUrl, setLoginServerUrl] = React.useState(hostedServerUrl), [editingServer, setEditingServer] = React.useState(!1), [savingServer, setSavingServer] = React.useState(!1), serverDirty = loginServerUrl.trim() !== (status?.serverUrl ?? ""), [loginMethod, setLoginMethod] = React.useState("password"), loginMethodManuallySelected = React.useRef(!1), [oauthProviders, setOAuthProviders] = React.useState([]), [providersLoading, setProvidersLoading] = React.useState(!1), [providersFailed, setProvidersFailed] = React.useState(!1), [pairingServerUrl, setPairingServerUrl] = React.useState(void 0), pairingAvailable = pairingServerUrl !== void 0 && pairingServerUrl === status?.serverUrl, [providerReload, setProviderReload] = React.useState(0), providerRequestRun = React.useRef(0), [qrSession, setQrSession] = React.useState(void 0), [qrImage, setQrImage] = React.useState(void 0), [qrExpired, setQrExpired] = React.useState(!1), [qrFailed, setQrFailed] = React.useState(!1), [hostEmail, setHostEmail] = React.useState(""), [hostPassword, setHostPassword] = React.useState(""), [hostRegistrationCode, setHostRegistrationCode] = React.useState(""), [progress, setProgress] = React.useState(void 0), progressRun = React.useRef(0), qrFlowRun = React.useRef(0), pageRef = React.useRef(null), [notice, setNotice] = React.useState(void 0), [error, setError] = React.useState(void 0), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry.read());
+      }, [open, setOpen] = React.useState(!1), [status, setStatus] = React.useState(void 0), [devices, setDevices] = React.useState([]), [discoveryUnavailable, setDiscoveryUnavailable] = React.useState(!1), [selectedHost, setSelectedHost] = React.useState(void 0), [connectingHost, setConnectingHost] = React.useState(void 0), [workspaces, setWorkspaces] = React.useState([]), [codexWorkspaces, setCodexWorkspaces] = React.useState([]), [cursorWorkspaces, setCursorWorkspaces] = React.useState([]), [antigravityWorkspaces, setAntigravityWorkspaces] = React.useState([]), [piWorkspaces, setPiWorkspaces] = React.useState([]), [opencodeWorkspaces, setOpencodeWorkspaces] = React.useState([]), [claudeWorkspaces, setClaudeWorkspaces] = React.useState([]), [hermesWorkspaces, setHermesWorkspaces] = React.useState([]), [kimiWorkspaces, setKimiWorkspaces] = React.useState([]), [customAcpWorkspaces, setCustomAcpWorkspaces] = React.useState({}), [workspaceBackend, setWorkspaceBackend] = React.useState("harness"), [codexWorkspaceId, setCodexWorkspaceId] = React.useState(void 0), [cursorWorkspaceId, setCursorWorkspaceId] = React.useState(void 0), [antigravityWorkspaceId, setAntigravityWorkspaceId] = React.useState(void 0), [piWorkspaceId, setPiWorkspaceId] = React.useState(void 0), [opencodeWorkspaceId, setOpencodeWorkspaceId] = React.useState(void 0), [claudeWorkspaceId, setClaudeWorkspaceId] = React.useState(void 0), [hermesWorkspaceId, setHermesWorkspaceId] = React.useState(void 0), [kimiWorkspaceId, setKimiWorkspaceId] = React.useState(void 0), [customAcpWorkspaceIds, setCustomAcpWorkspaceIds] = React.useState({}), [directory, setDirectory] = React.useState(void 0), [path, setPath] = React.useState(""), [previewPath, setPreviewPath] = React.useState(void 0), [addingWorkspace, setAddingWorkspace] = React.useState(!1), [showAllWorkspaces, setShowAllWorkspaces] = React.useState(!1), [showAllCodexWorkspaces, setShowAllCodexWorkspaces] = React.useState(!1), [devicesOpen, setDevicesOpen] = React.useState(!1), [upgradePhase, setUpgradePhase] = React.useState("idle"), [upgradeError, setUpgradeError] = React.useState(void 0), [showAllCursorWorkspaces, setShowAllCursorWorkspaces] = React.useState(!1), [showAllAntigravityWorkspaces, setShowAllAntigravityWorkspaces] = React.useState(!1), [showAllPiWorkspaces, setShowAllPiWorkspaces] = React.useState(!1), [showAllOpencodeWorkspaces, setShowAllOpencodeWorkspaces] = React.useState(!1), [showAllClaudeWorkspaces, setShowAllClaudeWorkspaces] = React.useState(!1), [showAllHermesWorkspaces, setShowAllHermesWorkspaces] = React.useState(!1), [showAllKimiWorkspaces, setShowAllKimiWorkspaces] = React.useState(!1), [showAllCustomAcpWorkspaces, setShowAllCustomAcpWorkspaces] = React.useState({}), workspaceListId = "dsh-remote-workspace-list", codexWorkspaceHeadingId = "dsh-remote-codex-workspace-heading", codexWorkspaceListId = "dsh-remote-codex-workspace-list", cursorWorkspaceHeadingId = "dsh-remote-cursor-workspace-heading", cursorWorkspaceListId = "dsh-remote-cursor-workspace-list", antigravityWorkspaceHeadingId = "dsh-remote-antigravity-workspace-heading", piWorkspaceHeadingId = "dsh-remote-pi-workspace-heading", opencodeWorkspaceHeadingId = "dsh-remote-opencode-workspace-heading", claudeWorkspaceHeadingId = "dsh-remote-claude-workspace-heading", hermesWorkspaceHeadingId = "dsh-remote-hermes-workspace-heading", kimiWorkspaceHeadingId = "dsh-remote-kimi-workspace-heading", antigravityWorkspaceListId = "dsh-remote-antigravity-workspace-list", piWorkspaceListId = "dsh-remote-pi-workspace-list", opencodeWorkspaceListId = "dsh-remote-opencode-workspace-list", claudeWorkspaceListId = "dsh-remote-claude-workspace-list", hermesWorkspaceListId = "dsh-remote-hermes-workspace-list", kimiWorkspaceListId = "dsh-remote-kimi-workspace-list", [busy, setBusy] = React.useState(!1), [refreshingHosts, setRefreshingHosts] = React.useState(!1), [needsAuthorization, setNeedsAuthorization] = React.useState(void 0), [email, setEmail] = React.useState(""), [password, setPassword] = React.useState(""), [loginServerUrl, setLoginServerUrl] = React.useState(hostedServerUrl), [editingServer, setEditingServer] = React.useState(!1), [savingServer, setSavingServer] = React.useState(!1), serverDirty = loginServerUrl.trim() !== (status?.serverUrl ?? ""), [loginMethod, setLoginMethod] = React.useState("password"), loginMethodManuallySelected = React.useRef(!1), [oauthProviders, setOAuthProviders] = React.useState([]), [providersLoading, setProvidersLoading] = React.useState(!1), [providersFailed, setProvidersFailed] = React.useState(!1), [pairingServerUrl, setPairingServerUrl] = React.useState(void 0), pairingAvailable = pairingServerUrl !== void 0 && pairingServerUrl === status?.serverUrl, [providerReload, setProviderReload] = React.useState(0), providerRequestRun = React.useRef(0), [qrSession, setQrSession] = React.useState(void 0), [qrImage, setQrImage] = React.useState(void 0), [qrExpired, setQrExpired] = React.useState(!1), [qrFailed, setQrFailed] = React.useState(!1), [hostEmail, setHostEmail] = React.useState(""), [hostPassword, setHostPassword] = React.useState(""), [hostRegistrationCode, setHostRegistrationCode] = React.useState(""), [progress, setProgress] = React.useState(void 0), progressRun = React.useRef(0), qrFlowRun = React.useRef(0), pageRef = React.useRef(null), [notice, setNotice] = React.useState(void 0), [error, setError] = React.useState(void 0), [worktreeListMap, setWorktreeListMap] = React.useState({}), [useWorktree, setUseWorktree] = React.useState(!1), [worktreeMode, setWorktreeMode] = React.useState("auto"), [worktreeBaseBranch, setWorktreeBaseBranch] = React.useState(""), [worktreeBranch, setWorktreeBranch] = React.useState(""), [worktreeInspect, setWorktreeInspect] = React.useState(void 0), [worktreeInspecting, setWorktreeInspecting] = React.useState(!1), [dirtyConfirm, setDirtyConfirm] = React.useState(void 0), [removingWorktreeKey, setRemovingWorktreeKey] = React.useState(void 0), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry.read());
       React.useEffect(
         () => props.sidebarEntry.subscribe(() => setSidebarEntry(props.sidebarEntry.read())),
         [props.sidebarEntry]
@@ -6014,7 +6152,18 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             },
             (result2) => connectedProgress(result2.status)
           );
-          setWorkspaces(result.workspaces), setCodexWorkspaces(result.codexWorkspaces), setCursorWorkspaces(result.cursorWorkspaces), setAntigravityWorkspaces(result.antigravityWorkspaces), setPiWorkspaces(result.piWorkspaces), setOpencodeWorkspaces(result.opencodeWorkspaces), setClaudeWorkspaces(result.claudeWorkspaces), setHermesWorkspaces(result.hermesWorkspaces), setKimiWorkspaces(result.kimiWorkspaces), setCustomAcpWorkspaces(result.customAcpWorkspaces), setWorkspaceBackend("harness"), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCustomAcpWorkspaceIds({}), setSelectedHost(host), setPath(""), setAddingWorkspace(!1), setDirectory(void 0);
+          setWorkspaces(result.workspaces), setCodexWorkspaces(result.codexWorkspaces), setCursorWorkspaces(result.cursorWorkspaces), setAntigravityWorkspaces(result.antigravityWorkspaces), setPiWorkspaces(result.piWorkspaces), setOpencodeWorkspaces(result.opencodeWorkspaces), setClaudeWorkspaces(result.claudeWorkspaces), setHermesWorkspaces(result.hermesWorkspaces), setKimiWorkspaces(result.kimiWorkspaces), setCustomAcpWorkspaces(result.customAcpWorkspaces), setWorkspaceBackend("harness"), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCustomAcpWorkspaceIds({}), setSelectedHost(host), setPath(""), setAddingWorkspace(!1), setDirectory(void 0), setUseWorktree(!1), setWorktreeInspect(void 0), setDirtyConfirm(void 0), result.status?.remoteFeatures?.workspaceWorktree === !0 ? refreshWorktreeMetadata(host.deviceId, [
+            ...result.workspaces.map((w) => ({ kind: "workspace", backend: "harness", workspaceId: w.workspaceId })),
+            ...result.codexWorkspaces.map((w) => ({ kind: "workspace", backend: "codex", workspaceId: w.workspaceId })),
+            ...result.cursorWorkspaces.map((w) => ({ kind: "workspace", backend: "cursor", workspaceId: w.workspaceId })),
+            ...result.antigravityWorkspaces.map((w) => ({ kind: "workspace", backend: "antigravity", workspaceId: w.workspaceId })),
+            ...result.piWorkspaces.map((w) => ({ kind: "workspace", backend: "pi", workspaceId: w.workspaceId })),
+            ...result.opencodeWorkspaces.map((w) => ({ kind: "workspace", backend: "opencode", workspaceId: w.workspaceId })),
+            ...result.claudeWorkspaces.map((w) => ({ kind: "workspace", backend: "claude", workspaceId: w.workspaceId })),
+            ...result.hermesWorkspaces.map((w) => ({ kind: "workspace", backend: "hermes", workspaceId: w.workspaceId })),
+            ...result.kimiWorkspaces.map((w) => ({ kind: "workspace", backend: "kimi", workspaceId: w.workspaceId })),
+            ...Object.entries(result.customAcpWorkspaces).flatMap(([customId, list]) => list.map((w) => ({ kind: "workspace", backend: customId, workspaceId: w.workspaceId })))
+          ]) : setWorktreeListMap({});
         } catch (reason) {
           setError(connectionErrorMessageFor(reason, t));
         } finally {
@@ -6112,7 +6261,23 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         setStatus(next), next.host?.pairingHostOnly && (setNeedsAuthorization(!next.host.authorized || next.host.accountRequired), setDevices([]), setSelectedHost(void 0), setConnectingHost(void 0)), next.host?.online && setDiscoveryUnavailable(!1);
       }), [props.statusFeed]);
       let chooseAnotherHost = () => {
-        setSelectedHost(void 0), setWorkspaces([]), setCodexWorkspaces([]), setCursorWorkspaces([]), setAntigravityWorkspaces([]), setPiWorkspaces([]), setOpencodeWorkspaces([]), setClaudeWorkspaces([]), setHermesWorkspaces([]), setKimiWorkspaces([]), setShowAllWorkspaces(!1), setShowAllCodexWorkspaces(!1), setShowAllCursorWorkspaces(!1), setShowAllAntigravityWorkspaces(!1), setShowAllPiWorkspaces(!1), setShowAllOpencodeWorkspaces(!1), setShowAllClaudeWorkspaces(!1), setShowAllHermesWorkspaces(!1), setShowAllKimiWorkspaces(!1), setWorkspaceBackend("harness"), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setDirectory(void 0), setPath(""), setAddingWorkspace(!1), setError(void 0);
+        setSelectedHost(void 0), setWorkspaces([]), setCodexWorkspaces([]), setCursorWorkspaces([]), setAntigravityWorkspaces([]), setPiWorkspaces([]), setOpencodeWorkspaces([]), setClaudeWorkspaces([]), setHermesWorkspaces([]), setKimiWorkspaces([]), setShowAllWorkspaces(!1), setShowAllCodexWorkspaces(!1), setShowAllCursorWorkspaces(!1), setShowAllAntigravityWorkspaces(!1), setShowAllPiWorkspaces(!1), setShowAllOpencodeWorkspaces(!1), setShowAllClaudeWorkspaces(!1), setShowAllHermesWorkspaces(!1), setShowAllKimiWorkspaces(!1), setWorkspaceBackend("harness"), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setDirectory(void 0), setPath(""), setAddingWorkspace(!1), setUseWorktree(!1), setWorktreeInspect(void 0), setDirtyConfirm(void 0), setWorktreeListMap({}), setError(void 0);
+      }, worktreeKey = (backend, workspaceId) => `${backend}:${workspaceId}`, refreshWorktreeMetadata = async (targetDeviceId, targets) => {
+        if (targets.length === 0) {
+          setWorktreeListMap({});
+          return;
+        }
+        try {
+          let res = await props.control("worktree.list", {
+            targetDeviceId,
+            targets: targets.slice(0, 64),
+            includeDirty: !0
+          }), next = {};
+          for (let item of res.items)
+            item.target.kind === "workspace" && (next[worktreeKey(item.target.backend, item.target.workspaceId)] = item);
+          setWorktreeListMap(next);
+        } catch {
+        }
       }, resetLoginFlow = () => {
         providerRequestRun.current += 1, qrFlowRun.current += 1, setQrSession(void 0), setQrImage(void 0), setQrExpired(!1), setQrFailed(!1), setOAuthProviders([]), setPairingServerUrl(void 0), setProvidersFailed(!1), setProvidersLoading(!1), setLoginMethod("password"), loginMethodManuallySelected.current = !1, setPassword(""), setError(void 0), setNotice(void 0);
       }, saveLoginServer = async (serverUrlOverride) => {
@@ -6216,6 +6381,147 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             setError(messageOf(reason, t)), setBusy(!1);
           }
         }
+      }, worktreeSupported = status?.remoteFeatures?.workspaceWorktree === !0, activeSelectedWorkspaceId = (() => {
+        if (!(addingWorkspace || path.trim() === ""))
+          return workspaceBackend === "harness" ? workspaces.find((w) => w.path === path)?.workspaceId : workspaceBackend === "codex" ? codexWorkspaceId : workspaceBackend === "cursor" ? cursorWorkspaceId : workspaceBackend === "antigravity" ? antigravityWorkspaceId : workspaceBackend === "pi" ? piWorkspaceId : workspaceBackend === "opencode" ? opencodeWorkspaceId : workspaceBackend === "claude" ? claudeWorkspaceId : workspaceBackend === "hermes" ? hermesWorkspaceId : workspaceBackend === "kimi" ? kimiWorkspaceId : customAcpWorkspaceIds[workspaceBackend];
+      })(), selectedWorktreeTarget = activeSelectedWorkspaceId === void 0 ? void 0 : { kind: "workspace", backend: workspaceBackend, workspaceId: activeSelectedWorkspaceId };
+      React.useEffect(() => {
+        if (!open || !worktreeSupported || !useWorktree || selectedHost === void 0 || selectedWorktreeTarget === void 0) {
+          setWorktreeInspect(void 0), setWorktreeInspecting(!1);
+          return;
+        }
+        let active = !0;
+        return setWorktreeInspecting(!0), setError(void 0), props.control("worktree.inspect", {
+          targetDeviceId: selectedHost.deviceId,
+          target: selectedWorktreeTarget
+        }).then((res) => {
+          active && (setWorktreeInspect(res), res.currentBranch && !worktreeBaseBranch && setWorktreeBaseBranch(res.currentBranch));
+        }).catch((reason) => {
+          active && (setWorktreeInspect(void 0), setError(messageOf(reason, t)));
+        }).finally(() => {
+          active && setWorktreeInspecting(!1);
+        }), () => {
+          active = !1;
+        };
+      }, [open, worktreeSupported, useWorktree, selectedHost?.deviceId, workspaceBackend, activeSelectedWorkspaceId]);
+      let worktreeInspectErrorText = (res) => {
+        if (!res.isGitRepo)
+          switch (res.reason) {
+            case "bare-repo":
+              return t("worktreeBareRepo");
+            case "unsafe-repo":
+              return t("worktreeUnsafeRepo");
+            case "git-unavailable":
+              return t("worktreeUnavailable");
+            default:
+              return t("worktreeNotGitRepo");
+          }
+      }, createAndOpenWorktree = async () => {
+        if (selectedHost === void 0 || selectedWorktreeTarget === void 0) return;
+        if (!worktreeInspect?.isGitRepo) {
+          setError(worktreeInspect ? worktreeInspectErrorText(worktreeInspect) ?? t("worktreeNotGitRepo") : t("worktreeNotGitRepo"));
+          return;
+        }
+        let trimmedBranch = worktreeBranch.trim(), branchSpec = worktreeMode === "existing" ? { mode: "existing", branch: trimmedBranch } : worktreeMode === "create" ? {
+          mode: "create",
+          branch: trimmedBranch,
+          ...worktreeBaseBranch.trim() ? { baseBranch: worktreeBaseBranch.trim() } : {}
+        } : {
+          mode: "auto",
+          ...worktreeBaseBranch.trim() ? { baseBranch: worktreeBaseBranch.trim() } : {}
+        };
+        setBusy(!0), setError(void 0);
+        try {
+          let created = await props.control("worktree.create", {
+            targetDeviceId: selectedHost.deviceId,
+            target: selectedWorktreeTarget,
+            branchSpec,
+            registerWorkspace: !0
+          });
+          await openWorkspace({
+            backend: workspaceBackend,
+            path: created.worktreePath,
+            ...created.workspaceId === void 0 ? {} : { workspaceId: created.workspaceId }
+          });
+        } catch (reason) {
+          setError(messageOf(reason, t)), setBusy(!1);
+        }
+      }, removeManagedWorktree = async (backend, workspaceId, branch, force = !1) => {
+        if (selectedHost === void 0) return;
+        let key = worktreeKey(backend, workspaceId), target = { kind: "workspace", backend, workspaceId };
+        setRemovingWorktreeKey(key), setError(void 0);
+        try {
+          let removed = await props.control("worktree.remove", {
+            targetDeviceId: selectedHost.deviceId,
+            target,
+            force,
+            deleteBranch: !0,
+            unregisterWorkspace: !0
+          });
+          setDirtyConfirm(void 0), setNotice(t("worktreeCleaned", { branch: removed.branch ?? branch })), backend === "harness" ? setWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "codex" ? setCodexWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "cursor" ? setCursorWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "antigravity" ? setAntigravityWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "pi" ? setPiWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "opencode" ? setOpencodeWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "claude" ? setClaudeWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "hermes" ? setHermesWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "kimi" ? setKimiWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : setCustomAcpWorkspaces((prev) => ({
+            ...prev,
+            [backend]: (prev[backend] ?? []).filter((item) => item.workspaceId !== workspaceId)
+          })), setWorktreeListMap((prev) => {
+            let next = { ...prev };
+            return delete next[key], next;
+          });
+        } catch (reason) {
+          let code = typeof reason == "object" && reason !== null && "code" in reason ? reason.code : void 0, details = typeof reason == "object" && reason !== null && "details" in reason ? reason.details : void 0;
+          !force && code === "WORKTREE_DIRTY" ? setDirtyConfirm({
+            target,
+            branch: typeof details?.branch == "string" ? details.branch : branch,
+            changedFilesCount: typeof details?.changedFilesCount == "number" ? details.changedFilesCount : 1
+          }) : setError(messageOf(reason, t));
+        } finally {
+          setRemovingWorktreeKey(void 0);
+        }
+      }, renderWorkspaceRow = (params) => {
+        let key = worktreeKey(params.backend, params.workspaceId), wtInfo = worktreeListMap[key], isManaged = wtInfo?.isManagedWorktree === !0 && typeof wtInfo.branch == "string" && wtInfo.branch.length > 0, removing = removingWorktreeKey === key;
+        return React.createElement(
+          "div",
+          { key: params.workspaceId, className: "dshRemoteWorkspaceRow" },
+          React.createElement(
+            "button",
+            {
+              type: "button",
+              disabled: busy || removing,
+              className: `dshRemoteWorkspaceSelect${params.selected ? " isSelected" : ""}`,
+              "aria-pressed": params.selected,
+              onClick: params.onSelect,
+              onDoubleClick: params.onDoubleClick
+            },
+            React.createElement("img", {
+              className: params.iconClassName ?? "dshRemoteWorkspaceIcon",
+              src: params.iconSrc,
+              alt: "",
+              "aria-hidden": !0
+            }),
+            React.createElement(
+              "span",
+              { className: "dshRemoteWorkspaceTitleLine" },
+              React.createElement("span", null, params.title),
+              isManaged ? React.createElement(
+                "span",
+                {
+                  className: "dshRemoteWorktreeBadge",
+                  title: wtInfo.branch
+                },
+                wtInfo.dirty ? React.createElement("span", {
+                  className: "dshRemoteWorktreeDirtyDot",
+                  title: t("worktreeDirtyBadge")
+                }) : null,
+                React.createElement("span", null, wtInfo.branch)
+              ) : null
+            ),
+            React.createElement("small", null, params.detail)
+          ),
+          isManaged ? React.createElement("button", {
+            type: "button",
+            className: "dshRemoteWorktreeCleanBtn",
+            disabled: busy || removing,
+            onClick: () => void removeManagedWorktree(params.backend, params.workspaceId, wtInfo.branch)
+          }, t(removing ? "worktreeCleaning" : "worktreeCleanup")) : null
+        );
       }, reauth = status?.clientAuthRequired === !0, remoteLabel = reauth ? t("clientSignInAgain") : status?.mode === "remote" ? t("activeRemote", { name: status.target?.name ?? t("host") }) : t("remoteEntry"), remoteActionLabel = !reauth && status?.mode === "remote" ? `${remoteLabel} \xB7 ${t("exitRemote")}` : remoteLabel, visibleWorkspaces = showAllWorkspaces ? workspaces : workspaces.slice(0, 3), visibleCodexWorkspaces = showAllCodexWorkspaces ? codexWorkspaces : codexWorkspaces.slice(0, 3), visibleCursorWorkspaces = showAllCursorWorkspaces ? cursorWorkspaces : cursorWorkspaces.slice(0, 3), visibleAntigravityWorkspaces = showAllAntigravityWorkspaces ? antigravityWorkspaces : antigravityWorkspaces.slice(0, 3), visiblePiWorkspaces = showAllPiWorkspaces ? piWorkspaces : piWorkspaces.slice(0, 3), visibleOpencodeWorkspaces = showAllOpencodeWorkspaces ? opencodeWorkspaces : opencodeWorkspaces.slice(0, 3), visibleClaudeWorkspaces = showAllClaudeWorkspaces ? claudeWorkspaces : claudeWorkspaces.slice(0, 3), visibleHermesWorkspaces = showAllHermesWorkspaces ? hermesWorkspaces : hermesWorkspaces.slice(0, 3), visibleKimiWorkspaces = showAllKimiWorkspaces ? kimiWorkspaces : kimiWorkspaces.slice(0, 3), codexAvailable = status?.remoteFeatures?.codex === !0, cursorAvailable = status?.remoteFeatures?.cursor === !0, antigravityAvailable = status?.remoteFeatures?.antigravity === !0, piAvailable = status?.remoteFeatures?.pi === !0, opencodeAvailable = status?.remoteFeatures?.opencode === !0, claudeAvailable = status?.remoteFeatures?.claude === !0, hermesAvailable = status?.remoteFeatures?.hermes === !0, kimiAvailable = status?.remoteFeatures?.kimi === !0, customAcpBackends = (status?.remoteFeatures?.workspaceTypes ?? []).filter((wt) => wt.available && !["harness", "codex", "cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi"].includes(wt.id)), rawUpdate = status?.update, updateInfo = rawUpdate !== void 0 && typeof rawUpdate.currentVersion == "string" && typeof rawUpdate.latestVersion == "string" ? rawUpdate : void 0, localUpdateAvailable = updateInfo !== void 0 && compareVersions(updateInfo.currentVersion, updateInfo.latestVersion) < 0, updateNotice = updateInfo !== void 0 && localUpdateAvailable ? t("updateAvailable", { latest: updateInfo.latestVersion, current: updateInfo.currentVersion }) : void 0, releasesUrl = "https://github.com/liguobao/ds-harness-remote/releases", canUpgradeInPlace = updateInfo?.upgrade === "ready", startLocalUpgrade = async () => {
         if (!(!canUpgradeInPlace || updateInfo === void 0)) {
           setUpgradePhase("running"), setUpgradeError(void 0);
@@ -6910,301 +7216,485 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                     React.createElement(
                       React.Fragment,
                       null,
+                      React.createElement("div", { id: workspaceListId, className: "dshRemoteDirectoryList" }, workspaces.length === 0 ? React.createElement("p", null, t("noRemoteWorkspaces")) : visibleWorkspaces.map((workspace) => renderWorkspaceRow({
+                        backend: "harness",
+                        workspaceId: workspace.workspaceId,
+                        title: workspace.title,
+                        detail: workspace.path,
+                        selected: workspaceBackend === "harness" && path === workspace.path,
+                        iconSrc: deepSeekWorkspaceIcon,
+                        onSelect: () => {
+                          setWorkspaceBackend("harness"), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                        },
+                        onDoubleClick: () => void openWorkspace({ backend: "harness", path: workspace.path })
+                      }))),
+                      workspaces.length <= 3 || showAllWorkspaces ? null : React.createElement("button", {
+                        type: "button",
+                        className: "dshRemoteWorkspaceMore",
+                        disabled: busy,
+                        "aria-controls": workspaceListId,
+                        "aria-label": t("showAllWorkspaces"),
+                        onClick: () => setShowAllWorkspaces(!0)
+                      }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
+                    )
+                  ),
+                  codexAvailable ? React.createElement(
+                    "section",
+                    { className: "dshRemoteCodexWorkspaceGroup" },
+                    React.createElement(
+                      "div",
+                      {
+                        id: codexWorkspaceHeadingId,
+                        className: "dshRemoteWorkspaceSourceHeading"
+                      },
                       React.createElement(
-                        "div",
-                        { id: workspaceListId, className: "dshRemoteDirectoryList" },
-                        workspaces.length === 0 ? React.createElement("p", null, t("noRemoteWorkspaces")) : visibleWorkspaces.map((workspace) => React.createElement(
-                          "button",
-                          {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === "harness" && path === workspace.path ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "harness" && path === workspace.path,
-                            onClick: () => {
-                              setWorkspaceBackend("harness"), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({ backend: "harness", path: workspace.path })
-                          },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          React.createElement("span", null, workspace.title),
-                          React.createElement("small", null, workspace.path)
-                        )),
-                        workspaces.length <= 3 || showAllWorkspaces ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": workspaceListId,
-                          "aria-label": t("showAllWorkspaces"),
-                          onClick: () => setShowAllWorkspaces(!0)
-                        }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                      )
+                        "span",
+                        { className: "dshRemoteWorkspaceSourceText" },
+                        React.createElement("strong", null, t("codexVirtualWorkspace"))
+                      ),
+                      codexAvailable ? React.createElement("button", {
+                        type: "button",
+                        className: "dshRemoteAddWorkspace",
+                        disabled: busy,
+                        title: t("addCodexWorkspace"),
+                        "aria-label": t("addCodexWorkspace"),
+                        onClick: () => startAddingWorkspace("codex")
+                      }, React.createElement("svg", {
+                        className: "dshRemoteAddWorkspaceIcon",
+                        viewBox: "0 0 16 16",
+                        "aria-hidden": !0,
+                        focusable: !1
+                      }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
                     ),
-                    codexAvailable ? React.createElement(
-                      "section",
-                      { className: "dshRemoteCodexWorkspaceGroup" },
+                    React.createElement("div", {
+                      id: codexWorkspaceListId,
+                      className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                      "aria-labelledby": codexWorkspaceHeadingId
+                    }, visibleCodexWorkspaces.length === 0 ? React.createElement("p", null, t("noCodexWorkspaces")) : visibleCodexWorkspaces.map((workspace) => renderWorkspaceRow({
+                      backend: "codex",
+                      workspaceId: workspace.workspaceId,
+                      title: workspace.title,
+                      detail: `${workspace.path} \xB7 ${workspace.sessionCount}`,
+                      selected: workspaceBackend === "codex" && codexWorkspaceId === workspace.workspaceId,
+                      iconSrc: gptWorkspaceIcon,
+                      iconClassName: "dshRemoteWorkspaceIcon isGpt",
+                      onSelect: () => {
+                        setWorkspaceBackend("codex"), setCodexWorkspaceId(workspace.workspaceId), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                      },
+                      onDoubleClick: () => void openWorkspace({
+                        backend: "codex",
+                        path: workspace.path,
+                        workspaceId: workspace.workspaceId
+                      })
+                    }))),
+                    codexWorkspaces.length <= 3 || showAllCodexWorkspaces ? null : React.createElement("button", {
+                      type: "button",
+                      className: "dshRemoteWorkspaceMore",
+                      disabled: busy,
+                      "aria-controls": codexWorkspaceListId,
+                      "aria-label": t("showAllCodexWorkspaces"),
+                      onClick: () => setShowAllCodexWorkspaces(!0)
+                    }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
+                  ) : null,
+                  cursorAvailable ? React.createElement(
+                    "section",
+                    { className: "dshRemoteCodexWorkspaceGroup" },
+                    React.createElement(
+                      "div",
+                      {
+                        id: cursorWorkspaceHeadingId,
+                        className: "dshRemoteWorkspaceSourceHeading"
+                      },
                       React.createElement(
-                        "div",
-                        {
-                          id: codexWorkspaceHeadingId,
-                          className: "dshRemoteWorkspaceSourceHeading"
-                        },
-                        React.createElement(
-                          "span",
-                          { className: "dshRemoteWorkspaceSourceText" },
-                          React.createElement("strong", null, t("codexVirtualWorkspace"))
-                        ),
-                        codexAvailable ? React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteAddWorkspace",
-                          disabled: busy,
-                          title: t("addCodexWorkspace"),
-                          "aria-label": t("addCodexWorkspace"),
-                          onClick: () => startAddingWorkspace("codex")
-                        }, React.createElement("svg", {
-                          className: "dshRemoteAddWorkspaceIcon",
-                          viewBox: "0 0 16 16",
-                          "aria-hidden": !0,
-                          focusable: !1
-                        }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
+                        "span",
+                        { className: "dshRemoteWorkspaceSourceText" },
+                        React.createElement("strong", null, t("cursorVirtualWorkspace"))
                       ),
-                      React.createElement("div", {
-                        id: codexWorkspaceListId,
-                        className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                        "aria-labelledby": codexWorkspaceHeadingId
-                      }, visibleCodexWorkspaces.length === 0 ? React.createElement("p", null, t("noCodexWorkspaces")) : visibleCodexWorkspaces.map((workspace) => React.createElement(
-                        "button",
-                        {
-                          type: "button",
-                          key: workspace.workspaceId,
-                          disabled: busy,
-                          className: workspaceBackend === "codex" && codexWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "codex" && codexWorkspaceId === workspace.workspaceId,
-                          onClick: () => {
-                            setWorkspaceBackend("codex"), setCodexWorkspaceId(workspace.workspaceId), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                          },
-                          onDoubleClick: () => void openWorkspace({
-                            backend: "codex",
-                            path: workspace.path,
-                            workspaceId: workspace.workspaceId
-                          })
-                        },
-                        React.createElement("img", { className: "dshRemoteWorkspaceIcon isGpt", src: gptWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                        React.createElement("span", null, workspace.title),
-                        React.createElement("small", null, `${workspace.path} \xB7 ${workspace.sessionCount}`)
-                      ))),
-                      codexWorkspaces.length <= 3 || showAllCodexWorkspaces ? null : React.createElement("button", {
+                      cursorAvailable ? React.createElement("button", {
                         type: "button",
-                        className: "dshRemoteWorkspaceMore",
+                        className: "dshRemoteAddWorkspace",
                         disabled: busy,
-                        "aria-controls": codexWorkspaceListId,
-                        "aria-label": t("showAllCodexWorkspaces"),
-                        onClick: () => setShowAllCodexWorkspaces(!0)
-                      }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                    ) : null,
-                    cursorAvailable ? React.createElement(
-                      "section",
-                      { className: "dshRemoteCodexWorkspaceGroup" },
+                        title: t("addCursorWorkspace"),
+                        "aria-label": t("addCursorWorkspace"),
+                        onClick: () => startAddingWorkspace("cursor")
+                      }, React.createElement("svg", {
+                        className: "dshRemoteAddWorkspaceIcon",
+                        viewBox: "0 0 16 16",
+                        "aria-hidden": !0,
+                        focusable: !1
+                      }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
+                    ),
+                    React.createElement("div", {
+                      id: cursorWorkspaceListId,
+                      className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                      "aria-labelledby": cursorWorkspaceHeadingId
+                    }, visibleCursorWorkspaces.length === 0 ? React.createElement("p", null, t("noCursorWorkspaces")) : visibleCursorWorkspaces.map((workspace) => renderWorkspaceRow({
+                      backend: "cursor",
+                      workspaceId: workspace.workspaceId,
+                      title: workspace.title,
+                      detail: `${workspace.path} \xB7 ${workspace.sessionCount}`,
+                      selected: workspaceBackend === "cursor" && cursorWorkspaceId === workspace.workspaceId,
+                      iconSrc: deepSeekWorkspaceIcon,
+                      onSelect: () => {
+                        setWorkspaceBackend("cursor"), setCursorWorkspaceId(workspace.workspaceId), setCodexWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setPath(workspace.path);
+                      },
+                      onDoubleClick: () => void openWorkspace({
+                        backend: "cursor",
+                        path: workspace.path,
+                        workspaceId: workspace.workspaceId
+                      })
+                    }))),
+                    cursorWorkspaces.length <= 3 || showAllCursorWorkspaces ? null : React.createElement("button", {
+                      type: "button",
+                      className: "dshRemoteWorkspaceMore",
+                      disabled: busy,
+                      "aria-controls": cursorWorkspaceListId,
+                      "aria-label": t("showAllCursorWorkspaces"),
+                      onClick: () => setShowAllCursorWorkspaces(!0)
+                    }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
+                  ) : null,
+                  antigravityAvailable ? React.createElement(
+                    "section",
+                    { className: "dshRemoteCodexWorkspaceGroup" },
+                    React.createElement(
+                      "div",
+                      {
+                        id: antigravityWorkspaceHeadingId,
+                        className: "dshRemoteWorkspaceSourceHeading"
+                      },
                       React.createElement(
-                        "div",
-                        {
-                          id: cursorWorkspaceHeadingId,
-                          className: "dshRemoteWorkspaceSourceHeading"
-                        },
-                        React.createElement(
-                          "span",
-                          { className: "dshRemoteWorkspaceSourceText" },
-                          React.createElement("strong", null, t("cursorVirtualWorkspace"))
-                        ),
-                        cursorAvailable ? React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteAddWorkspace",
-                          disabled: busy,
-                          title: t("addCursorWorkspace"),
-                          "aria-label": t("addCursorWorkspace"),
-                          onClick: () => startAddingWorkspace("cursor")
-                        }, React.createElement("svg", {
-                          className: "dshRemoteAddWorkspaceIcon",
-                          viewBox: "0 0 16 16",
-                          "aria-hidden": !0,
-                          focusable: !1
-                        }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
+                        "span",
+                        { className: "dshRemoteWorkspaceSourceText" },
+                        React.createElement("strong", null, t("antigravityVirtualWorkspace"))
                       ),
-                      React.createElement("div", {
-                        id: cursorWorkspaceListId,
-                        className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                        "aria-labelledby": cursorWorkspaceHeadingId
-                      }, visibleCursorWorkspaces.length === 0 ? React.createElement("p", null, t("noCursorWorkspaces")) : visibleCursorWorkspaces.map((workspace) => React.createElement(
-                        "button",
-                        {
-                          type: "button",
-                          key: workspace.workspaceId,
-                          disabled: busy,
-                          className: workspaceBackend === "cursor" && cursorWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "cursor" && cursorWorkspaceId === workspace.workspaceId,
-                          onClick: () => {
-                            setWorkspaceBackend("cursor"), setCursorWorkspaceId(workspace.workspaceId), setCodexWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setPath(workspace.path);
-                          },
-                          onDoubleClick: () => void openWorkspace({
-                            backend: "cursor",
-                            path: workspace.path,
-                            workspaceId: workspace.workspaceId
-                          })
-                        },
-                        React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                        React.createElement("span", null, workspace.title),
-                        React.createElement("small", null, `${workspace.path} \xB7 ${workspace.sessionCount}`)
-                      ))),
-                      cursorWorkspaces.length <= 3 || showAllCursorWorkspaces ? null : React.createElement("button", {
+                      antigravityAvailable ? React.createElement("button", {
                         type: "button",
-                        className: "dshRemoteWorkspaceMore",
+                        className: "dshRemoteAddWorkspace",
                         disabled: busy,
-                        "aria-controls": cursorWorkspaceListId,
-                        "aria-label": t("showAllCursorWorkspaces"),
-                        onClick: () => setShowAllCursorWorkspaces(!0)
-                      }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                    ) : null,
-                    antigravityAvailable ? React.createElement(
-                      "section",
-                      { className: "dshRemoteCodexWorkspaceGroup" },
+                        title: t("addAntigravityWorkspace"),
+                        "aria-label": t("addAntigravityWorkspace"),
+                        onClick: () => startAddingWorkspace("antigravity")
+                      }, React.createElement("svg", {
+                        className: "dshRemoteAddWorkspaceIcon",
+                        viewBox: "0 0 16 16",
+                        "aria-hidden": !0,
+                        focusable: !1
+                      }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
+                    ),
+                    React.createElement("div", {
+                      id: antigravityWorkspaceListId,
+                      className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                      "aria-labelledby": antigravityWorkspaceHeadingId
+                    }, visibleAntigravityWorkspaces.length === 0 ? React.createElement("p", null, t("noAntigravityWorkspaces")) : visibleAntigravityWorkspaces.map((workspace) => renderWorkspaceRow({
+                      backend: "antigravity",
+                      workspaceId: workspace.workspaceId,
+                      title: workspace.title,
+                      detail: `${workspace.path} \xB7 ${workspace.sessionCount}`,
+                      selected: workspaceBackend === "antigravity" && antigravityWorkspaceId === workspace.workspaceId,
+                      iconSrc: deepSeekWorkspaceIcon,
+                      onSelect: () => {
+                        setWorkspaceBackend("antigravity"), setAntigravityWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                      },
+                      onDoubleClick: () => void openWorkspace({
+                        backend: "antigravity",
+                        path: workspace.path,
+                        workspaceId: workspace.workspaceId
+                      })
+                    }))),
+                    antigravityWorkspaces.length <= 3 || showAllAntigravityWorkspaces ? null : React.createElement("button", {
+                      type: "button",
+                      className: "dshRemoteWorkspaceMore",
+                      disabled: busy,
+                      "aria-controls": antigravityWorkspaceListId,
+                      "aria-label": t("showAllAntigravityWorkspaces"),
+                      onClick: () => setShowAllAntigravityWorkspaces(!0)
+                    }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
+                  ) : null,
+                  piAvailable ? React.createElement(
+                    "section",
+                    { className: "dshRemoteCodexWorkspaceGroup" },
+                    React.createElement(
+                      "div",
+                      {
+                        id: piWorkspaceHeadingId,
+                        className: "dshRemoteWorkspaceSourceHeading"
+                      },
                       React.createElement(
-                        "div",
-                        {
-                          id: antigravityWorkspaceHeadingId,
-                          className: "dshRemoteWorkspaceSourceHeading"
-                        },
-                        React.createElement(
-                          "span",
-                          { className: "dshRemoteWorkspaceSourceText" },
-                          React.createElement("strong", null, t("antigravityVirtualWorkspace"))
-                        ),
-                        antigravityAvailable ? React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteAddWorkspace",
-                          disabled: busy,
-                          title: t("addAntigravityWorkspace"),
-                          "aria-label": t("addAntigravityWorkspace"),
-                          onClick: () => startAddingWorkspace("antigravity")
-                        }, React.createElement("svg", {
-                          className: "dshRemoteAddWorkspaceIcon",
-                          viewBox: "0 0 16 16",
-                          "aria-hidden": !0,
-                          focusable: !1
-                        }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
+                        "span",
+                        { className: "dshRemoteWorkspaceSourceText" },
+                        React.createElement("strong", null, t("piVirtualWorkspace"))
                       ),
-                      React.createElement("div", {
-                        id: antigravityWorkspaceListId,
-                        className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                        "aria-labelledby": antigravityWorkspaceHeadingId
-                      }, visibleAntigravityWorkspaces.length === 0 ? React.createElement("p", null, t("noAntigravityWorkspaces")) : visibleAntigravityWorkspaces.map((workspace) => React.createElement(
-                        "button",
-                        {
-                          type: "button",
-                          key: workspace.workspaceId,
-                          disabled: busy,
-                          className: workspaceBackend === "antigravity" && antigravityWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "antigravity" && antigravityWorkspaceId === workspace.workspaceId,
-                          onClick: () => {
-                            setWorkspaceBackend("antigravity"), setAntigravityWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                          },
-                          onDoubleClick: () => void openWorkspace({
-                            backend: "antigravity",
-                            path: workspace.path,
-                            workspaceId: workspace.workspaceId
-                          })
-                        },
-                        React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                        React.createElement("span", null, workspace.title),
-                        React.createElement("small", null, `${workspace.path} \xB7 ${workspace.sessionCount}`)
-                      ))),
-                      antigravityWorkspaces.length <= 3 || showAllAntigravityWorkspaces ? null : React.createElement("button", {
+                      piAvailable ? React.createElement("button", {
                         type: "button",
-                        className: "dshRemoteWorkspaceMore",
+                        className: "dshRemoteAddWorkspace",
                         disabled: busy,
-                        "aria-controls": antigravityWorkspaceListId,
-                        "aria-label": t("showAllAntigravityWorkspaces"),
-                        onClick: () => setShowAllAntigravityWorkspaces(!0)
-                      }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                    ) : null,
-                    piAvailable ? React.createElement(
+                        title: t("addPiWorkspace"),
+                        "aria-label": t("addPiWorkspace"),
+                        onClick: () => startAddingWorkspace("pi")
+                      }, React.createElement("svg", {
+                        className: "dshRemoteAddWorkspaceIcon",
+                        viewBox: "0 0 16 16",
+                        "aria-hidden": !0,
+                        focusable: !1
+                      }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
+                    ),
+                    React.createElement("div", {
+                      id: piWorkspaceListId,
+                      className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                      "aria-labelledby": piWorkspaceHeadingId
+                    }, visiblePiWorkspaces.length === 0 ? React.createElement("p", null, t("noPiWorkspaces")) : visiblePiWorkspaces.map((workspace) => renderWorkspaceRow({
+                      backend: "pi",
+                      workspaceId: workspace.workspaceId,
+                      title: workspace.title,
+                      detail: `${workspace.path} \xB7 ${workspace.sessionCount}`,
+                      selected: workspaceBackend === "pi" && piWorkspaceId === workspace.workspaceId,
+                      iconSrc: deepSeekWorkspaceIcon,
+                      onSelect: () => {
+                        setWorkspaceBackend("pi"), setPiWorkspaceId(workspace.workspaceId), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                      },
+                      onDoubleClick: () => void openWorkspace({
+                        backend: "pi",
+                        path: workspace.path,
+                        workspaceId: workspace.workspaceId
+                      })
+                    }))),
+                    piWorkspaces.length <= 3 || showAllPiWorkspaces ? null : React.createElement("button", {
+                      type: "button",
+                      className: "dshRemoteWorkspaceMore",
+                      disabled: busy,
+                      "aria-controls": piWorkspaceListId,
+                      "aria-label": t("showAllPiWorkspaces"),
+                      onClick: () => setShowAllPiWorkspaces(!0)
+                    }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
+                  ) : null,
+                  opencodeAvailable ? React.createElement(
+                    "section",
+                    { className: "dshRemoteCodexWorkspaceGroup" },
+                    React.createElement(
+                      "div",
+                      {
+                        id: opencodeWorkspaceHeadingId,
+                        className: "dshRemoteWorkspaceSourceHeading"
+                      },
+                      React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("opencodeVirtualWorkspace"))),
+                      React.createElement("button", {
+                        type: "button",
+                        className: "dshRemoteAddWorkspace",
+                        disabled: busy,
+                        title: t("addOpencodeWorkspace"),
+                        "aria-label": t("addOpencodeWorkspace"),
+                        onClick: () => startAddingWorkspace("opencode")
+                      }, React.createElement("svg", {
+                        className: "dshRemoteAddWorkspaceIcon",
+                        viewBox: "0 0 16 16",
+                        "aria-hidden": !0,
+                        focusable: !1
+                      }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
+                    ),
+                    React.createElement("div", {
+                      id: opencodeWorkspaceListId,
+                      className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                      "aria-labelledby": opencodeWorkspaceHeadingId
+                    }, visibleOpencodeWorkspaces.length === 0 ? React.createElement("p", null, t("noOpencodeWorkspaces")) : visibleOpencodeWorkspaces.map((workspace) => renderWorkspaceRow({
+                      backend: "opencode",
+                      workspaceId: workspace.workspaceId,
+                      title: workspace.title,
+                      detail: `${workspace.path} \xB7 ${workspace.sessionCount}`,
+                      selected: workspaceBackend === "opencode" && opencodeWorkspaceId === workspace.workspaceId,
+                      iconSrc: deepSeekWorkspaceIcon,
+                      onSelect: () => {
+                        setWorkspaceBackend("opencode"), setOpencodeWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                      },
+                      onDoubleClick: () => void openWorkspace({
+                        backend: "opencode",
+                        path: workspace.path,
+                        workspaceId: workspace.workspaceId
+                      })
+                    }))),
+                    opencodeWorkspaces.length <= 3 || showAllOpencodeWorkspaces ? null : React.createElement("button", {
+                      type: "button",
+                      className: "dshRemoteWorkspaceMore",
+                      disabled: busy,
+                      "aria-controls": opencodeWorkspaceListId,
+                      "aria-label": t("showAllOpencodeWorkspaces"),
+                      onClick: () => setShowAllOpencodeWorkspaces(!0)
+                    }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
+                  ) : null,
+                  hermesAvailable ? React.createElement(
+                    "section",
+                    { className: "dshRemoteCodexWorkspaceGroup" },
+                    React.createElement(
+                      "div",
+                      {
+                        id: hermesWorkspaceHeadingId,
+                        className: "dshRemoteWorkspaceSourceHeading"
+                      },
+                      React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("hermesVirtualWorkspace"))),
+                      React.createElement("button", {
+                        type: "button",
+                        className: "dshRemoteAddWorkspace",
+                        disabled: busy,
+                        title: t("addHermesWorkspace"),
+                        "aria-label": t("addHermesWorkspace"),
+                        onClick: () => startAddingWorkspace("hermes")
+                      }, React.createElement("svg", {
+                        className: "dshRemoteAddWorkspaceIcon",
+                        viewBox: "0 0 16 16",
+                        "aria-hidden": !0,
+                        focusable: !1
+                      }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
+                    ),
+                    React.createElement("div", {
+                      id: hermesWorkspaceListId,
+                      className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                      "aria-labelledby": hermesWorkspaceHeadingId
+                    }, visibleHermesWorkspaces.length === 0 ? React.createElement("p", null, t("noHermesWorkspaces")) : visibleHermesWorkspaces.map((workspace) => renderWorkspaceRow({
+                      backend: "hermes",
+                      workspaceId: workspace.workspaceId,
+                      title: workspace.title,
+                      detail: `${workspace.path} \xB7 ${workspace.sessionCount}`,
+                      selected: workspaceBackend === "hermes" && hermesWorkspaceId === workspace.workspaceId,
+                      iconSrc: deepSeekWorkspaceIcon,
+                      onSelect: () => {
+                        setWorkspaceBackend("hermes"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(workspace.workspaceId), setKimiWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                      },
+                      onDoubleClick: () => void openWorkspace({
+                        backend: "hermes",
+                        path: workspace.path,
+                        workspaceId: workspace.workspaceId
+                      })
+                    }))),
+                    hermesWorkspaces.length <= 3 || showAllHermesWorkspaces ? null : React.createElement("button", {
+                      type: "button",
+                      className: "dshRemoteWorkspaceMore",
+                      disabled: busy,
+                      "aria-controls": hermesWorkspaceListId,
+                      "aria-label": t("showAllHermesWorkspaces"),
+                      onClick: () => setShowAllHermesWorkspaces(!0)
+                    }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
+                  ) : null,
+                  kimiAvailable ? React.createElement(
+                    "section",
+                    { className: "dshRemoteCodexWorkspaceGroup" },
+                    React.createElement(
+                      "div",
+                      {
+                        id: kimiWorkspaceHeadingId,
+                        className: "dshRemoteWorkspaceSourceHeading"
+                      },
+                      React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("kimiVirtualWorkspace"))),
+                      React.createElement("button", {
+                        type: "button",
+                        className: "dshRemoteAddWorkspace",
+                        disabled: busy,
+                        title: t("addKimiWorkspace"),
+                        "aria-label": t("addKimiWorkspace"),
+                        onClick: () => startAddingWorkspace("kimi")
+                      }, React.createElement("svg", {
+                        className: "dshRemoteAddWorkspaceIcon",
+                        viewBox: "0 0 16 16",
+                        "aria-hidden": !0,
+                        focusable: !1
+                      }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
+                    ),
+                    React.createElement("div", {
+                      id: kimiWorkspaceListId,
+                      className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                      "aria-labelledby": kimiWorkspaceHeadingId
+                    }, visibleKimiWorkspaces.length === 0 ? React.createElement("p", null, t("noKimiWorkspaces")) : visibleKimiWorkspaces.map((workspace) => renderWorkspaceRow({
+                      backend: "kimi",
+                      workspaceId: workspace.workspaceId,
+                      title: workspace.title,
+                      detail: `${workspace.path} \xB7 ${workspace.sessionCount}`,
+                      selected: workspaceBackend === "kimi" && kimiWorkspaceId === workspace.workspaceId,
+                      iconSrc: deepSeekWorkspaceIcon,
+                      onSelect: () => {
+                        setWorkspaceBackend("kimi"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                      },
+                      onDoubleClick: () => void openWorkspace({
+                        backend: "kimi",
+                        path: workspace.path,
+                        workspaceId: workspace.workspaceId
+                      })
+                    }))),
+                    kimiWorkspaces.length <= 3 || showAllKimiWorkspaces ? null : React.createElement("button", {
+                      type: "button",
+                      className: "dshRemoteWorkspaceMore",
+                      disabled: busy,
+                      "aria-controls": kimiWorkspaceListId,
+                      "aria-label": t("showAllKimiWorkspaces"),
+                      onClick: () => setShowAllKimiWorkspaces(!0)
+                    }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
+                  ) : null,
+                  claudeAvailable ? React.createElement(
+                    "section",
+                    { className: "dshRemoteCodexWorkspaceGroup" },
+                    React.createElement(
+                      "div",
+                      {
+                        id: claudeWorkspaceHeadingId,
+                        className: "dshRemoteWorkspaceSourceHeading"
+                      },
+                      React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("claudeVirtualWorkspace"))),
+                      React.createElement("button", {
+                        type: "button",
+                        className: "dshRemoteAddWorkspace",
+                        disabled: busy,
+                        title: t("addClaudeWorkspace"),
+                        "aria-label": t("addClaudeWorkspace"),
+                        onClick: () => startAddingWorkspace("claude")
+                      }, React.createElement("svg", {
+                        className: "dshRemoteAddWorkspaceIcon",
+                        viewBox: "0 0 16 16",
+                        "aria-hidden": !0,
+                        focusable: !1
+                      }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
+                    ),
+                    React.createElement("div", {
+                      id: claudeWorkspaceListId,
+                      className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
+                      "aria-labelledby": claudeWorkspaceHeadingId
+                    }, visibleClaudeWorkspaces.length === 0 ? React.createElement("p", null, t("noClaudeWorkspaces")) : visibleClaudeWorkspaces.map((workspace) => renderWorkspaceRow({
+                      backend: "claude",
+                      workspaceId: workspace.workspaceId,
+                      title: workspace.title,
+                      detail: `${workspace.path} \xB7 ${workspace.sessionCount}`,
+                      selected: workspaceBackend === "claude" && claudeWorkspaceId === workspace.workspaceId,
+                      iconSrc: deepSeekWorkspaceIcon,
+                      onSelect: () => {
+                        setWorkspaceBackend("claude"), setClaudeWorkspaceId(workspace.workspaceId), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
+                      },
+                      onDoubleClick: () => void openWorkspace({
+                        backend: "claude",
+                        path: workspace.path,
+                        workspaceId: workspace.workspaceId
+                      })
+                    }))),
+                    claudeWorkspaces.length <= 3 || showAllClaudeWorkspaces ? null : React.createElement("button", {
+                      type: "button",
+                      className: "dshRemoteWorkspaceMore",
+                      disabled: busy,
+                      "aria-controls": claudeWorkspaceListId,
+                      "aria-label": t("showAllClaudeWorkspaces"),
+                      onClick: () => setShowAllClaudeWorkspaces(!0)
+                    }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
+                  ) : null,
+                  ...customAcpBackends.map((customBackend) => {
+                    let list = customAcpWorkspaces[customBackend.id] ?? [], showAll = showAllCustomAcpWorkspaces[customBackend.id] === !0, visible = showAll ? list : list.slice(0, 3), selectedCustomId = customAcpWorkspaceIds[customBackend.id], headingId = `dsh-remote-${customBackend.id}-workspace-heading`, listId = `dsh-remote-${customBackend.id}-workspace-list`;
+                    return React.createElement(
                       "section",
-                      { className: "dshRemoteCodexWorkspaceGroup" },
+                      { key: customBackend.id, className: "dshRemoteCodexWorkspaceGroup" },
                       React.createElement(
                         "div",
-                        {
-                          id: piWorkspaceHeadingId,
-                          className: "dshRemoteWorkspaceSourceHeading"
-                        },
-                        React.createElement(
-                          "span",
-                          { className: "dshRemoteWorkspaceSourceText" },
-                          React.createElement("strong", null, t("piVirtualWorkspace"))
-                        ),
-                        piAvailable ? React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteAddWorkspace",
-                          disabled: busy,
-                          title: t("addPiWorkspace"),
-                          "aria-label": t("addPiWorkspace"),
-                          onClick: () => startAddingWorkspace("pi")
-                        }, React.createElement("svg", {
-                          className: "dshRemoteAddWorkspaceIcon",
-                          viewBox: "0 0 16 16",
-                          "aria-hidden": !0,
-                          focusable: !1
-                        }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" }))) : null
-                      ),
-                      React.createElement("div", {
-                        id: piWorkspaceListId,
-                        className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                        "aria-labelledby": piWorkspaceHeadingId
-                      }, visiblePiWorkspaces.length === 0 ? React.createElement("p", null, t("noPiWorkspaces")) : visiblePiWorkspaces.map((workspace) => React.createElement(
-                        "button",
-                        {
-                          type: "button",
-                          key: workspace.workspaceId,
-                          disabled: busy,
-                          className: workspaceBackend === "pi" && piWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "pi" && piWorkspaceId === workspace.workspaceId,
-                          onClick: () => {
-                            setWorkspaceBackend("pi"), setPiWorkspaceId(workspace.workspaceId), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                          },
-                          onDoubleClick: () => void openWorkspace({
-                            backend: "pi",
-                            path: workspace.path,
-                            workspaceId: workspace.workspaceId
-                          })
-                        },
-                        React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                        React.createElement("span", null, workspace.title),
-                        React.createElement("small", null, `${workspace.path} \xB7 ${workspace.sessionCount}`)
-                      ))),
-                      piWorkspaces.length <= 3 || showAllPiWorkspaces ? null : React.createElement("button", {
-                        type: "button",
-                        className: "dshRemoteWorkspaceMore",
-                        disabled: busy,
-                        "aria-controls": piWorkspaceListId,
-                        "aria-label": t("showAllPiWorkspaces"),
-                        onClick: () => setShowAllPiWorkspaces(!0)
-                      }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                    ) : null,
-                    opencodeAvailable ? React.createElement(
-                      "section",
-                      { className: "dshRemoteCodexWorkspaceGroup" },
-                      React.createElement(
-                        "div",
-                        {
-                          id: opencodeWorkspaceHeadingId,
-                          className: "dshRemoteWorkspaceSourceHeading"
-                        },
-                        React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("opencodeVirtualWorkspace"))),
+                        { id: headingId, className: "dshRemoteWorkspaceSourceHeading" },
+                        React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("customAcpWorkspaces", { name: customBackend.name }))),
                         React.createElement("button", {
                           type: "button",
                           className: "dshRemoteAddWorkspace",
                           disabled: busy,
-                          title: t("addOpencodeWorkspace"),
-                          "aria-label": t("addOpencodeWorkspace"),
-                          onClick: () => startAddingWorkspace("opencode")
+                          title: t("addCustomAcpWorkspace", { name: customBackend.name }),
+                          "aria-label": t("addCustomAcpWorkspace", { name: customBackend.name }),
+                          onClick: () => startAddingWorkspace(customBackend.id)
                         }, React.createElement("svg", {
                           className: "dshRemoteAddWorkspaceIcon",
                           viewBox: "0 0 16 16",
@@ -7213,281 +7703,176 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                         }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
                       ),
                       React.createElement("div", {
-                        id: opencodeWorkspaceListId,
+                        id: listId,
                         className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                        "aria-labelledby": opencodeWorkspaceHeadingId
-                      }, visibleOpencodeWorkspaces.length === 0 ? React.createElement("p", null, t("noOpencodeWorkspaces")) : visibleOpencodeWorkspaces.map((workspace) => React.createElement(
-                        "button",
-                        {
-                          type: "button",
-                          key: workspace.workspaceId,
-                          disabled: busy,
-                          className: workspaceBackend === "opencode" && opencodeWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "opencode" && opencodeWorkspaceId === workspace.workspaceId,
-                          onClick: () => {
-                            setWorkspaceBackend("opencode"), setOpencodeWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                          },
-                          onDoubleClick: () => void openWorkspace({
-                            backend: "opencode",
-                            path: workspace.path,
-                            workspaceId: workspace.workspaceId
-                          })
+                        "aria-labelledby": headingId
+                      }, visible.length === 0 ? React.createElement("p", null, t("noCustomAcpWorkspaces", { name: customBackend.name })) : visible.map((workspace) => renderWorkspaceRow({
+                        backend: customBackend.id,
+                        workspaceId: workspace.workspaceId,
+                        title: workspace.title,
+                        detail: `${workspace.path} \xB7 ${workspace.sessionCount}`,
+                        selected: workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId,
+                        iconSrc: deepSeekWorkspaceIcon,
+                        onSelect: () => {
+                          setWorkspaceBackend(customBackend.id), setCustomAcpWorkspaceIds({ [customBackend.id]: workspace.workspaceId }), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
                         },
-                        React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                        React.createElement("span", null, workspace.title),
-                        React.createElement("small", null, `${workspace.path} \xB7 ${workspace.sessionCount}`)
-                      ))),
-                      opencodeWorkspaces.length <= 3 || showAllOpencodeWorkspaces ? null : React.createElement("button", {
+                        onDoubleClick: () => void openWorkspace({
+                          backend: customBackend.id,
+                          path: workspace.path,
+                          workspaceId: workspace.workspaceId
+                        })
+                      }))),
+                      list.length <= 3 || showAll ? null : React.createElement("button", {
                         type: "button",
                         className: "dshRemoteWorkspaceMore",
                         disabled: busy,
-                        "aria-controls": opencodeWorkspaceListId,
-                        "aria-label": t("showAllOpencodeWorkspaces"),
-                        onClick: () => setShowAllOpencodeWorkspaces(!0)
+                        "aria-controls": listId,
+                        onClick: () => setShowAllCustomAcpWorkspaces((prev) => ({ ...prev, [customBackend.id]: !0 }))
                       }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                    ) : null,
-                    hermesAvailable ? React.createElement(
-                      "section",
-                      { className: "dshRemoteCodexWorkspaceGroup" },
-                      React.createElement(
-                        "div",
-                        {
-                          id: hermesWorkspaceHeadingId,
-                          className: "dshRemoteWorkspaceSourceHeading"
-                        },
-                        React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("hermesVirtualWorkspace"))),
-                        React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteAddWorkspace",
-                          disabled: busy,
-                          title: t("addHermesWorkspace"),
-                          "aria-label": t("addHermesWorkspace"),
-                          onClick: () => startAddingWorkspace("hermes")
-                        }, React.createElement("svg", {
-                          className: "dshRemoteAddWorkspaceIcon",
-                          viewBox: "0 0 16 16",
-                          "aria-hidden": !0,
-                          focusable: !1
-                        }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
-                      ),
-                      React.createElement("div", {
-                        id: hermesWorkspaceListId,
-                        className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                        "aria-labelledby": hermesWorkspaceHeadingId
-                      }, visibleHermesWorkspaces.length === 0 ? React.createElement("p", null, t("noHermesWorkspaces")) : visibleHermesWorkspaces.map((workspace) => React.createElement(
-                        "button",
-                        {
-                          type: "button",
-                          key: workspace.workspaceId,
-                          disabled: busy,
-                          className: workspaceBackend === "hermes" && hermesWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "hermes" && hermesWorkspaceId === workspace.workspaceId,
-                          onClick: () => {
-                            setWorkspaceBackend("hermes"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(workspace.workspaceId), setKimiWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                          },
-                          onDoubleClick: () => void openWorkspace({
-                            backend: "hermes",
-                            path: workspace.path,
-                            workspaceId: workspace.workspaceId
-                          })
-                        },
-                        React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                        React.createElement("span", null, workspace.title),
-                        React.createElement("small", null, `${workspace.path} \xB7 ${workspace.sessionCount}`)
-                      ))),
-                      hermesWorkspaces.length <= 3 || showAllHermesWorkspaces ? null : React.createElement("button", {
-                        type: "button",
-                        className: "dshRemoteWorkspaceMore",
-                        disabled: busy,
-                        "aria-controls": hermesWorkspaceListId,
-                        "aria-label": t("showAllHermesWorkspaces"),
-                        onClick: () => setShowAllHermesWorkspaces(!0)
-                      }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                    ) : null,
-                    kimiAvailable ? React.createElement(
-                      "section",
-                      { className: "dshRemoteCodexWorkspaceGroup" },
-                      React.createElement(
-                        "div",
-                        {
-                          id: kimiWorkspaceHeadingId,
-                          className: "dshRemoteWorkspaceSourceHeading"
-                        },
-                        React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("kimiVirtualWorkspace"))),
-                        React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteAddWorkspace",
-                          disabled: busy,
-                          title: t("addKimiWorkspace"),
-                          "aria-label": t("addKimiWorkspace"),
-                          onClick: () => startAddingWorkspace("kimi")
-                        }, React.createElement("svg", {
-                          className: "dshRemoteAddWorkspaceIcon",
-                          viewBox: "0 0 16 16",
-                          "aria-hidden": !0,
-                          focusable: !1
-                        }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
-                      ),
-                      React.createElement("div", {
-                        id: kimiWorkspaceListId,
-                        className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                        "aria-labelledby": kimiWorkspaceHeadingId
-                      }, visibleKimiWorkspaces.length === 0 ? React.createElement("p", null, t("noKimiWorkspaces")) : visibleKimiWorkspaces.map((workspace) => React.createElement(
-                        "button",
-                        {
-                          type: "button",
-                          key: workspace.workspaceId,
-                          disabled: busy,
-                          className: workspaceBackend === "kimi" && kimiWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "kimi" && kimiWorkspaceId === workspace.workspaceId,
-                          onClick: () => {
-                            setWorkspaceBackend("kimi"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                          },
-                          onDoubleClick: () => void openWorkspace({
-                            backend: "kimi",
-                            path: workspace.path,
-                            workspaceId: workspace.workspaceId
-                          })
-                        },
-                        React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                        React.createElement("span", null, workspace.title),
-                        React.createElement("small", null, `${workspace.path} \xB7 ${workspace.sessionCount}`)
-                      ))),
-                      kimiWorkspaces.length <= 3 || showAllKimiWorkspaces ? null : React.createElement("button", {
-                        type: "button",
-                        className: "dshRemoteWorkspaceMore",
-                        disabled: busy,
-                        "aria-controls": kimiWorkspaceListId,
-                        "aria-label": t("showAllKimiWorkspaces"),
-                        onClick: () => setShowAllKimiWorkspaces(!0)
-                      }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                    ) : null,
-                    claudeAvailable ? React.createElement(
-                      "section",
-                      { className: "dshRemoteCodexWorkspaceGroup" },
-                      React.createElement(
-                        "div",
-                        {
-                          id: claudeWorkspaceHeadingId,
-                          className: "dshRemoteWorkspaceSourceHeading"
-                        },
-                        React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("claudeVirtualWorkspace"))),
-                        React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteAddWorkspace",
-                          disabled: busy,
-                          title: t("addClaudeWorkspace"),
-                          "aria-label": t("addClaudeWorkspace"),
-                          onClick: () => startAddingWorkspace("claude")
-                        }, React.createElement("svg", {
-                          className: "dshRemoteAddWorkspaceIcon",
-                          viewBox: "0 0 16 16",
-                          "aria-hidden": !0,
-                          focusable: !1
-                        }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
-                      ),
-                      React.createElement("div", {
-                        id: claudeWorkspaceListId,
-                        className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                        "aria-labelledby": claudeWorkspaceHeadingId
-                      }, visibleClaudeWorkspaces.length === 0 ? React.createElement("p", null, t("noClaudeWorkspaces")) : visibleClaudeWorkspaces.map((workspace) => React.createElement(
-                        "button",
-                        {
-                          type: "button",
-                          key: workspace.workspaceId,
-                          disabled: busy,
-                          className: workspaceBackend === "claude" && claudeWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "claude" && claudeWorkspaceId === workspace.workspaceId,
-                          onClick: () => {
-                            setWorkspaceBackend("claude"), setClaudeWorkspaceId(workspace.workspaceId), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                          },
-                          onDoubleClick: () => void openWorkspace({
-                            backend: "claude",
-                            path: workspace.path,
-                            workspaceId: workspace.workspaceId
-                          })
-                        },
-                        React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                        React.createElement("span", null, workspace.title),
-                        React.createElement("small", null, `${workspace.path} \xB7 ${workspace.sessionCount}`)
-                      ))),
-                      claudeWorkspaces.length <= 3 || showAllClaudeWorkspaces ? null : React.createElement("button", {
-                        type: "button",
-                        className: "dshRemoteWorkspaceMore",
-                        disabled: busy,
-                        "aria-controls": claudeWorkspaceListId,
-                        "aria-label": t("showAllClaudeWorkspaces"),
-                        onClick: () => setShowAllClaudeWorkspaces(!0)
-                      }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                    ) : null,
-                    ...customAcpBackends.map((customBackend) => {
-                      let list = customAcpWorkspaces[customBackend.id] ?? [], showAll = showAllCustomAcpWorkspaces[customBackend.id] === !0, visible = showAll ? list : list.slice(0, 3), selectedCustomId = customAcpWorkspaceIds[customBackend.id], headingId = `dsh-remote-${customBackend.id}-workspace-heading`, listId = `dsh-remote-${customBackend.id}-workspace-list`;
-                      return React.createElement(
-                        "section",
-                        { key: customBackend.id, className: "dshRemoteCodexWorkspaceGroup" },
-                        React.createElement(
-                          "div",
-                          { id: headingId, className: "dshRemoteWorkspaceSourceHeading" },
-                          React.createElement("span", { className: "dshRemoteWorkspaceSourceText" }, React.createElement("strong", null, t("customAcpWorkspaces", { name: customBackend.name }))),
-                          React.createElement("button", {
-                            type: "button",
-                            className: "dshRemoteAddWorkspace",
-                            disabled: busy,
-                            title: t("addCustomAcpWorkspace", { name: customBackend.name }),
-                            "aria-label": t("addCustomAcpWorkspace", { name: customBackend.name }),
-                            onClick: () => startAddingWorkspace(customBackend.id)
-                          }, React.createElement("svg", {
-                            className: "dshRemoteAddWorkspaceIcon",
-                            viewBox: "0 0 16 16",
-                            "aria-hidden": !0,
-                            focusable: !1
-                          }, React.createElement("path", { d: "M8 3v10M3 8h10", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" })))
-                        ),
-                        React.createElement("div", {
-                          id: listId,
-                          className: "dshRemoteDirectoryList dshRemoteCodexWorkspaceList",
-                          "aria-labelledby": headingId
-                        }, visible.length === 0 ? React.createElement("p", null, t("noCustomAcpWorkspaces", { name: customBackend.name })) : visible.map((workspace) => React.createElement(
-                          "button",
-                          {
-                            type: "button",
-                            key: workspace.workspaceId,
-                            disabled: busy,
-                            className: workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId,
-                            onClick: () => {
-                              setWorkspaceBackend(customBackend.id), setCustomAcpWorkspaceIds({ [customBackend.id]: workspace.workspaceId }), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
-                            },
-                            onDoubleClick: () => void openWorkspace({
-                              backend: customBackend.id,
-                              path: workspace.path,
-                              workspaceId: workspace.workspaceId
-                            })
-                          },
-                          React.createElement("img", { className: "dshRemoteWorkspaceIcon", src: deepSeekWorkspaceIcon, alt: "", "aria-hidden": !0 }),
-                          React.createElement("span", null, workspace.title),
-                          React.createElement("small", null, `${workspace.path} \xB7 ${workspace.sessionCount}`)
-                        ))),
-                        list.length <= 3 || showAll ? null : React.createElement("button", {
-                          type: "button",
-                          className: "dshRemoteWorkspaceMore",
-                          disabled: busy,
-                          "aria-controls": listId,
-                          onClick: () => setShowAllCustomAcpWorkspaces((prev) => ({ ...prev, [customBackend.id]: !0 }))
-                        }, React.createElement("span", { "aria-hidden": !0 }, "\u2026"))
-                      );
-                    })
+                    );
+                  })
+                ),
+                dirtyConfirm === void 0 ? null : React.createElement(
+                  "section",
+                  {
+                    className: "dshRemoteWorktreeDirtyCard",
+                    role: "alertdialog",
+                    "aria-label": t("worktreeCleanupConfirmTitle")
+                  },
+                  React.createElement(
+                    "div",
+                    { className: "dshRemoteWorktreeDirtyCopy" },
+                    React.createElement("strong", null, t("worktreeCleanupConfirmTitle")),
+                    React.createElement("small", null, t("worktreeCleanupConfirmBody", {
+                      branch: dirtyConfirm.branch,
+                      count: String(dirtyConfirm.changedFilesCount)
+                    }))
                   ),
                   React.createElement(
-                    "footer",
-                    { className: "dshRemoteOpenBar" },
-                    React.createElement("div", null, React.createElement("span", null, t("currentDirectory")), React.createElement("strong", null, path || "\u2014")),
+                    "div",
+                    { className: "dshRemoteWorktreeDirtyActions" },
                     React.createElement("button", {
                       type: "button",
-                      disabled: busy || path.trim() === "" || !addingWorkspace && workspaceBackend === "codex" && codexWorkspaceId === void 0 || !addingWorkspace && workspaceBackend === "cursor" && cursorWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "antigravity" && antigravityWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "pi" && piWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "opencode" && opencodeWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "claude" && claudeWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "hermes" && hermesWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "kimi" && kimiWorkspaceId === void 0 && path === "",
-                      onClick: () => void openWorkspace()
-                    }, t(busy ? "openingWorkspace" : addingWorkspace ? "confirmAddWorkspace" : "openWorkspace"))
+                      disabled: busy || removingWorktreeKey !== void 0,
+                      onClick: () => setDirtyConfirm(void 0)
+                    }, t("cancelAddWorkspace")),
+                    React.createElement("button", {
+                      type: "button",
+                      className: "isDanger",
+                      disabled: busy || removingWorktreeKey !== void 0,
+                      onClick: () => {
+                        dirtyConfirm.target.kind === "workspace" && removeManagedWorktree(
+                          dirtyConfirm.target.backend,
+                          dirtyConfirm.target.workspaceId,
+                          dirtyConfirm.branch,
+                          !0
+                        );
+                      }
+                    }, t("worktreeForceCleanup"))
                   )
+                ),
+                !worktreeSupported || addingWorkspace || selectedWorktreeTarget === void 0 ? null : React.createElement(
+                  "section",
+                  {
+                    className: "dshRemoteWorktreePanel",
+                    "aria-label": t("worktreeToggleLabel")
+                  },
+                  React.createElement(
+                    "div",
+                    { className: "dshRemoteWorktreeToggleRow" },
+                    React.createElement(
+                      "div",
+                      { className: "dshRemoteWorktreeToggleText" },
+                      React.createElement("strong", null, t("worktreeToggleLabel")),
+                      React.createElement("small", null, t("worktreeToggleHint"))
+                    ),
+                    React.createElement("input", {
+                      type: "checkbox",
+                      role: "switch",
+                      className: "dshRemoteSwitch",
+                      disabled: busy,
+                      "aria-label": t("worktreeToggleLabel"),
+                      checked: useWorktree,
+                      onChange: (event) => {
+                        let checked = event.target.checked;
+                        setUseWorktree(checked), setError(void 0);
+                      }
+                    })
+                  ),
+                  useWorktree ? React.createElement(
+                    "div",
+                    { className: "dshRemoteWorktreeConfig" },
+                    worktreeInspecting ? React.createElement("small", null, t("worktreeInspecting")) : worktreeInspect !== void 0 && !worktreeInspect.isGitRepo ? React.createElement("p", { className: "dshRemoteError", role: "alert" }, worktreeInspectErrorText(worktreeInspect)) : React.createElement(
+                      React.Fragment,
+                      null,
+                      React.createElement(
+                        "div",
+                        { className: "dshRemoteWorktreeModeTabs", role: "tablist" },
+                        ["auto", "create", "existing"].map((mode) => React.createElement("button", {
+                          type: "button",
+                          key: mode,
+                          role: "tab",
+                          "aria-selected": worktreeMode === mode,
+                          className: worktreeMode === mode ? "isActive" : "",
+                          disabled: busy,
+                          onClick: () => setWorktreeMode(mode)
+                        }, t(mode === "auto" ? "worktreeModeAuto" : mode === "create" ? "worktreeModeCreate" : "worktreeModeExisting")))
+                      ),
+                      React.createElement(
+                        "div",
+                        { className: "dshRemoteWorktreeInputs" },
+                        worktreeMode !== "existing" ? React.createElement(
+                          "label",
+                          null,
+                          React.createElement("span", null, t("worktreeBaseBranch")),
+                          React.createElement(
+                            "select",
+                            {
+                              value: worktreeBaseBranch,
+                              disabled: busy,
+                              "aria-label": t("worktreeBaseBranch"),
+                              onChange: (event) => setWorktreeBaseBranch(event.target.value)
+                            },
+                            worktreeInspect?.currentBranch ? React.createElement("option", { value: worktreeInspect.currentBranch }, t("worktreeCurrentHead", { branch: worktreeInspect.currentBranch })) : null,
+                            ...(worktreeInspect?.branches ?? []).filter((branch) => branch.name !== worktreeInspect?.currentBranch).map((branch) => React.createElement("option", { key: branch.name, value: branch.name }, branch.name))
+                          )
+                        ) : null,
+                        worktreeMode === "auto" ? null : React.createElement(
+                          "label",
+                          null,
+                          React.createElement("span", null, t("worktreeBranchName")),
+                          worktreeMode === "existing" ? React.createElement(
+                            "select",
+                            {
+                              value: worktreeBranch,
+                              disabled: busy,
+                              "aria-label": t("worktreeBranchName"),
+                              onChange: (event) => setWorktreeBranch(event.target.value)
+                            },
+                            React.createElement("option", { value: "" }, "\u2014"),
+                            ...(worktreeInspect?.branches ?? []).filter((branch) => !branch.checkedOutInWorktree).map((branch) => React.createElement("option", { key: branch.name, value: branch.name }, branch.name))
+                          ) : React.createElement("input", {
+                            type: "text",
+                            value: worktreeBranch,
+                            disabled: busy,
+                            placeholder: t("worktreeBranchPlaceholder"),
+                            "aria-label": t("worktreeBranchName"),
+                            onChange: (event) => setWorktreeBranch(event.target.value)
+                          })
+                        )
+                      )
+                    )
+                  ) : null
+                ),
+                React.createElement(
+                  "footer",
+                  { className: "dshRemoteOpenBar" },
+                  React.createElement("div", null, React.createElement("span", null, t("currentDirectory")), React.createElement("strong", null, path || "\u2014")),
+                  React.createElement("button", {
+                    type: "button",
+                    disabled: busy || path.trim() === "" || !addingWorkspace && workspaceBackend === "codex" && codexWorkspaceId === void 0 || !addingWorkspace && workspaceBackend === "cursor" && cursorWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "antigravity" && antigravityWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "pi" && piWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "opencode" && opencodeWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "claude" && claudeWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "hermes" && hermesWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "kimi" && kimiWorkspaceId === void 0 && path === "" || worktreeSupported && useWorktree && (worktreeInspecting || !worktreeInspect?.isGitRepo || worktreeMode !== "auto" && worktreeBranch.trim() === ""),
+                    onClick: () => void (worktreeSupported && useWorktree ? createAndOpenWorktree() : openWorkspace())
+                  }, t(busy ? worktreeSupported && useWorktree ? "worktreeCreating" : "openingWorkspace" : addingWorkspace ? "confirmAddWorkspace" : worktreeSupported && useWorktree ? "worktreeCreateAndOpen" : "openWorkspace"))
                 )
               )
             ),

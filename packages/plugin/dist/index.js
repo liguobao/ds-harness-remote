@@ -2125,7 +2125,7 @@ var require_extension = __commonJS({
       if (dest[name2] === void 0) dest[name2] = [elem];
       else dest[name2].push(elem);
     }
-    function parse7(header) {
+    function parse8(header) {
       const offers = /* @__PURE__ */ Object.create(null);
       let params = /* @__PURE__ */ Object.create(null);
       let mustUnescape = false;
@@ -2265,7 +2265,7 @@ var require_extension = __commonJS({
         }).join(", ");
       }).join(", ");
     }
-    module.exports = { format, parse: parse7 };
+    module.exports = { format, parse: parse8 };
   }
 });
 
@@ -2278,7 +2278,7 @@ var require_websocket = __commonJS({
     var http2 = __require("http");
     var net2 = __require("net");
     var tls3 = __require("tls");
-    var { randomBytes: randomBytes17, createHash: createHash10 } = __require("crypto");
+    var { randomBytes: randomBytes18, createHash: createHash11 } = __require("crypto");
     var { Duplex, Readable } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -2299,7 +2299,7 @@ var require_websocket = __commonJS({
     var {
       EventTarget: { addEventListener, removeEventListener }
     } = require_event_target();
-    var { format, parse: parse7 } = require_extension();
+    var { format, parse: parse8 } = require_extension();
     var { toBuffer } = require_buffer_util();
     var kAborted = Symbol("kAborted");
     var protocolVersions = [8, 13];
@@ -2816,7 +2816,7 @@ var require_websocket = __commonJS({
         }
       }
       const defaultPort2 = isSecure ? 443 : 80;
-      const key = randomBytes17(16).toString("base64");
+      const key = randomBytes18(16).toString("base64");
       const request2 = isSecure ? https2.request : http2.request;
       const protocolSet = /* @__PURE__ */ new Set();
       let perMessageDeflate;
@@ -2946,7 +2946,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash10("sha1").update(key + GUID).digest("base64");
+        const digest = createHash11("sha1").update(key + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -2976,7 +2976,7 @@ var require_websocket = __commonJS({
           }
           let extensions;
           try {
-            extensions = parse7(secWebSocketExtensions);
+            extensions = parse8(secWebSocketExtensions);
           } catch (err5) {
             const message = "Invalid Sec-WebSocket-Extensions header";
             abortHandshake(websocket, socket, message);
@@ -3268,7 +3268,7 @@ var require_subprotocol = __commonJS({
   "node_modules/ws/lib/subprotocol.js"(exports, module) {
     "use strict";
     var { tokenChars } = require_validation();
-    function parse7(header) {
+    function parse8(header) {
       const protocols = /* @__PURE__ */ new Set();
       let start = -1;
       let end = -1;
@@ -3304,7 +3304,7 @@ var require_subprotocol = __commonJS({
       protocols.add(protocol);
       return protocols;
     }
-    module.exports = { parse: parse7 };
+    module.exports = { parse: parse8 };
   }
 });
 
@@ -3315,7 +3315,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter3 = __require("events");
     var http2 = __require("http");
     var { Duplex } = __require("stream");
-    var { createHash: createHash10 } = __require("crypto");
+    var { createHash: createHash11 } = __require("crypto");
     var extension2 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -3622,7 +3622,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash10("sha1").update(key + GUID).digest("base64");
+        const digest = createHash11("sha1").update(key + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -8148,9 +8148,9 @@ function assertAuthenticatedPacketLength(condition, message) {
     throw new SrtpAuthenticationError(message);
   }
 }
-function wrapAuthenticationError(parse7, message) {
+function wrapAuthenticationError(parse8, message) {
   try {
-    return parse7();
+    return parse8();
   } catch {
     throw new SrtpAuthenticationError(message);
   }
@@ -8772,14 +8772,14 @@ function addressFromSocket(socket) {
   return [socket.remoteAddress, socket.remotePort];
 }
 async function waitForListening(server, host, port) {
-  return await new Promise((resolve12, reject) => {
+  return await new Promise((resolve13, reject) => {
     const onError = (error62) => {
       server.off("listening", onListening);
       reject(error62);
     };
     const onListening = () => {
       server.off("error", onError);
-      resolve12();
+      resolve13();
     };
     server.once("error", onError);
     server.once("listening", onListening);
@@ -10109,18 +10109,18 @@ function normalizeCandidateUfrag(message) {
   return { ...init, usernameFragment: fromString };
 }
 function settledState(event2, current, done) {
-  return new Promise((resolve12) => {
+  return new Promise((resolve13) => {
     if (done(current()) || event2.ended) {
-      resolve12(current());
+      resolve13(current());
       return;
     }
     const { unSubscribe } = event2.subscribe(
       (state2) => {
         if (!done(state2)) return;
         unSubscribe();
-        resolve12(state2);
+        resolve13(state2);
       },
-      () => resolve12(current())
+      () => resolve13(current())
     );
   });
 }
@@ -10635,7 +10635,7 @@ var init_lib = __esm({
           error62
         );
       };
-      watch = (cb, timeLimit) => new Promise((resolve12, reject) => {
+      watch = (cb, timeLimit) => new Promise((resolve13, reject) => {
         const timeout = timeLimit && setTimeout(() => {
           reject("Event watch timeout");
         }, timeLimit);
@@ -10644,22 +10644,22 @@ var init_lib = __esm({
           if (done) {
             if (timeout) clearTimeout(timeout);
             unSubscribe();
-            resolve12(args);
+            resolve13(args);
           }
         });
       });
-      asPromise = (timeLimit) => new Promise((resolve12, reject) => {
+      asPromise = (timeLimit) => new Promise((resolve13, reject) => {
         const timeout = timeLimit && setTimeout(() => {
           reject("Event asPromise timeout");
         }, timeLimit);
         this.once(
           (...args) => {
             if (timeout) clearTimeout(timeout);
-            resolve12(args);
+            resolve13(args);
           },
           () => {
             if (timeout) clearTimeout(timeout);
-            resolve12([]);
+            resolve13([]);
           },
           (err5) => {
             if (timeout) clearTimeout(timeout);
@@ -10961,7 +10961,7 @@ var init_lib = __esm({
         if (this.closed) {
           throw new Error("udp transport closed");
         }
-        await new Promise((resolve12, reject) => {
+        await new Promise((resolve13, reject) => {
           let settled = false;
           const settle2 = (error62) => {
             if (settled) return;
@@ -10969,7 +10969,7 @@ var init_lib = __esm({
             this.socket.off("listening", onListening);
             this.socket.off("error", onBindError);
             this.socket.off("close", onClose);
-            error62 ? reject(error62) : resolve12();
+            error62 ? reject(error62) : resolve13();
           };
           const onListening = () => {
             this.listening = true;
@@ -11167,7 +11167,7 @@ var init_lib = __esm({
         }
         const client = this.createClient();
         this.client = client;
-        this.connecting = new Promise((resolve12, reject) => {
+        this.connecting = new Promise((resolve13, reject) => {
           let settled = false;
           const settle2 = (error62) => {
             if (settled) return;
@@ -11176,7 +11176,7 @@ var init_lib = __esm({
             client.off(this.connectEvent, onConnect);
             client.off("error", onConnectError);
             this.rejectConnecting = void 0;
-            error62 ? reject(error62) : resolve12();
+            error62 ? reject(error62) : resolve13();
           };
           const onConnect = () => {
             settle2();
@@ -11223,13 +11223,13 @@ var init_lib = __esm({
       send = async (data2, addr) => {
         void addr;
         await this.connecting;
-        await new Promise((resolve12, reject) => {
+        await new Promise((resolve13, reject) => {
           this.client.write(data2, (err5) => {
             if (err5) {
               reject(err5);
               return;
             }
-            resolve12();
+            resolve13();
           });
         });
       };
@@ -18480,10 +18480,10 @@ var init_lib = __esm({
       }
     };
     cancelable = (ex) => {
-      let resolve12;
+      let resolve13;
       let reject;
       const p = new Promise((r, f) => {
-        resolve12 = r;
+        resolve13 = r;
         reject = f;
       });
       p.then(() => {
@@ -18494,9 +18494,9 @@ var init_lib = __esm({
         onCancel.complete();
       });
       const onCancel = new Event2();
-      ex(resolve12, reject, onCancel).catch(() => {
+      ex(resolve13, reject, onCancel).catch(() => {
       });
-      return { awaitable: p, resolve: resolve12, reject };
+      return { awaitable: p, resolve: resolve13, reject };
     };
     COOKIE = 554869826;
     FINGERPRINT_LENGTH = 8;
@@ -18989,21 +18989,21 @@ var init_lib = __esm({
           clearTimeout(this.waitTimer);
           this.waitTimer = void 0;
         }
-        const resolve12 = this.waitResolve;
+        const resolve13 = this.waitResolve;
         this.waitResolve = void 0;
-        resolve12?.();
+        resolve13?.();
       }
       wait(ms) {
-        return new Promise((resolve12) => {
+        return new Promise((resolve13) => {
           if (this.ended || this.signal?.aborted) {
-            resolve12();
+            resolve13();
             return;
           }
-          this.waitResolve = resolve12;
+          this.waitResolve = resolve13;
           this.waitTimer = setTimeout(() => {
             this.waitTimer = void 0;
             this.waitResolve = void 0;
-            resolve12();
+            resolve13();
           }, ms);
         });
       }
@@ -19284,13 +19284,13 @@ var init_lib = __esm({
       async sendFrame(data2, addr) {
         const entry = await this.getSocket(addr);
         try {
-          await new Promise((resolve12, reject) => {
+          await new Promise((resolve13, reject) => {
             entry.socket.write(encodeTcpFrame(data2), (error62) => {
               if (error62) {
                 reject(error62);
                 return;
               }
-              resolve12();
+              resolve13();
             });
           });
         } catch (error62) {
@@ -19373,7 +19373,7 @@ var init_lib = __esm({
         if (pending) {
           return await pending;
         }
-        const connecting = new Promise((resolve12, reject) => {
+        const connecting = new Promise((resolve13, reject) => {
           const socket = connect3({
             host: addr[0],
             port: addr[1],
@@ -19386,7 +19386,7 @@ var init_lib = __esm({
           };
           const onConnect = () => {
             socket.off("error", onError);
-            resolve12(entry);
+            resolve13(entry);
           };
           socket.once("error", onError);
           socket.once("connect", onConnect);
@@ -19435,8 +19435,8 @@ var init_lib = __esm({
       }
       async close() {
         await super.close();
-        await new Promise((resolve12) => {
-          this.server.close(() => resolve12());
+        await new Promise((resolve13) => {
+          this.server.close(() => resolve13());
         });
       }
     };
@@ -20091,8 +20091,8 @@ var init_lib = __esm({
     Connection2 = class {
       constructor(_iceControlling, options) {
         this._iceControlling = _iceControlling;
-        this.closedSignal = new Promise((resolve12) => {
-          this.signalClosed = resolve12;
+        this.closedSignal = new Promise((resolve13) => {
+          this.signalClosed = resolve13;
         });
         this.options = {
           ...defaultOptions,
@@ -21058,8 +21058,8 @@ var init_lib = __esm({
               serverReflexiveCandidate(protocol, stunServer).catch(
                 () => void 0
               ),
-              new Promise((resolve12) => {
-                timer2 = setTimeout(() => resolve12(void 0), timeout * 1e3);
+              new Promise((resolve13) => {
+                timer2 = setTimeout(() => resolve13(void 0), timeout * 1e3);
               })
             ]);
             clearTimeout(timer2);
@@ -21325,14 +21325,14 @@ var init_lib = __esm({
         return this.consentFresh;
       }
       abortableDelay(ms, signal) {
-        return new Promise((resolve12, reject) => {
+        return new Promise((resolve13, reject) => {
           if (signal.aborted) {
             reject(new DOMException("The operation was aborted", "AbortError"));
             return;
           }
           const timer2 = setTimeout(() => {
             signal.removeEventListener("abort", onAbort);
-            resolve12();
+            resolve13();
           }, ms);
           const onAbort = () => {
             clearTimeout(timer2);
@@ -23359,8 +23359,8 @@ var init_lib = __esm({
           this.outboundStreamSeq[streamId] = uint16Add(streamSeqNum, 1);
         }
         const lastChunk = chunks[chunks.length - 1];
-        const sent = lastChunk && !this.isStopped ? new Promise((resolve12) => {
-          this.sendWaiters.push({ chunk: lastChunk, resolve: resolve12 });
+        const sent = lastChunk && !this.isStopped ? new Promise((resolve13) => {
+          this.sendWaiters.push({ chunk: lastChunk, resolve: resolve13 });
         }) : void 0;
         await this.transmit();
         await sent;
@@ -29335,9 +29335,9 @@ var init_lib = __esm({
           this.settlePendingRtp(item);
         }
       }
-      enqueuePendingRtp(rtp, resolve12, reject) {
+      enqueuePendingRtp(rtp, resolve13, reject) {
         const packet = Buffer.isBuffer(rtp) ? RtpPacket.deSerialize(rtp) : rtp.clone();
-        this.pendingRtp.push({ packet, resolve: resolve12, reject });
+        this.pendingRtp.push({ packet, resolve: resolve13, reject });
         while (this.pendingRtp.length > this.pendingRtpMaxLength) {
           const dropped = this.pendingRtp.shift();
           if (dropped) {
@@ -29540,8 +29540,8 @@ var init_lib = __esm({
           await this.dispatchRtp(rtp);
           return;
         }
-        await new Promise((resolve12, reject) => {
-          this.enqueuePendingRtp(rtp, resolve12, reject);
+        await new Promise((resolve13, reject) => {
+          this.enqueuePendingRtp(rtp, resolve13, reject);
           void this.drainPendingRtp();
         });
       }
@@ -31851,7 +31851,7 @@ var init_lib = __esm({
       async close() {
         if (this.sctpTransport) {
           await this.sctpTransport.stop();
-          await new Promise((resolve12) => setImmediate(resolve12));
+          await new Promise((resolve13) => setImmediate(resolve13));
         }
         this.onDataChannel.allUnsubscribe();
       }
@@ -33818,11 +33818,11 @@ var init_lib = __esm({
         const previous = this.descriptionTail;
         let releaseDone;
         let releaseApplied;
-        const done = new Promise((resolve12) => {
-          releaseDone = resolve12;
+        const done = new Promise((resolve13) => {
+          releaseDone = resolve13;
         });
-        const applied = new Promise((resolve12) => {
-          releaseApplied = resolve12;
+        const applied = new Promise((resolve13) => {
+          releaseApplied = resolve13;
         });
         this.descriptionTail = afterApplied ? {
           done: Promise.all([previous.done, done]).then(() => void 0),
@@ -34394,7 +34394,7 @@ var init_lib = __esm({
             this.negotiationNeed.discardPendingOffer();
             this.negotiationNeed.recheck = true;
             this.setSignalingState("stable");
-            await new Promise((resolve12) => setImmediate(resolve12));
+            await new Promise((resolve13) => setImmediate(resolve13));
             this.assertOpenAfterYield();
           }
           if (remoteSdp.type === "offer" && this.signalingState === "have-remote-offer") {
@@ -43914,10 +43914,10 @@ var require_packer_sync = __commonJS({
 var require_png_sync = __commonJS({
   "node_modules/pngjs/lib/png-sync.js"(exports) {
     "use strict";
-    var parse7 = require_parser_sync();
+    var parse8 = require_parser_sync();
     var pack2 = require_packer_sync();
     exports.read = function(buffer3, options) {
-      return parse7(buffer3, options || {});
+      return parse8(buffer3, options || {});
     };
     exports.write = function(png, options) {
       return pack2(png, options);
@@ -44546,10 +44546,10 @@ var require_browser = __commonJS({
           text = canvas;
           canvas = void 0;
         }
-        return new Promise(function(resolve12, reject) {
+        return new Promise(function(resolve13, reject) {
           try {
             const data2 = QRCode.create(text, opts);
-            resolve12(renderFunc(data2, canvas, opts));
+            resolve13(renderFunc(data2, canvas, opts));
           } catch (e) {
             reject(e);
           }
@@ -44630,11 +44630,11 @@ var require_server = __commonJS({
     }
     function render(renderFunc, text, params) {
       if (!params.cb) {
-        return new Promise(function(resolve12, reject) {
+        return new Promise(function(resolve13, reject) {
           try {
             const data2 = QRCode.create(text, params.opts);
             return renderFunc(data2, params.opts, function(err5, data3) {
-              return err5 ? reject(err5) : resolve12(data3);
+              return err5 ? reject(err5) : resolve13(data3);
             });
           } catch (e) {
             reject(e);
@@ -46560,18 +46560,18 @@ var validateAsync = async (schema, value, _ctx) => {
   return result.issues.length === 0;
 };
 var _encode = (_Err) => {
-  const parse7 = _parse(_Err);
+  const parse8 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
     const ctx = _ctx ? { ..._ctx, direction: "backward" } : { direction: "backward" };
-    return parse7(schema, value, ctx, finalizeParams(fn, _params));
+    return parse8(schema, value, ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
 var encode = /* @__PURE__ */ _encode($ZodRealError);
 var _decode = (_Err) => {
-  const parse7 = _parse(_Err);
+  const parse8 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
-    return parse7(schema, value, _ctx, finalizeParams(fn, _params));
+    return parse8(schema, value, _ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
@@ -48066,7 +48066,7 @@ function capSize(inst, size2) {
   if (!caps.length)
     return;
   const cap = Math.min(...caps.map((c) => c[0]));
-  const parse7 = inst._zod.parse;
+  const parse8 = inst._zod.parse;
   inst._zod.parse = (payload, ctx) => {
     const n = size2(payload.value);
     if (n > cap && !ctx?.skipChecks && ctx?.direction !== "backward") {
@@ -48080,7 +48080,7 @@ function capSize(inst, size2) {
         }
       }
     }
-    return parse7(payload, ctx);
+    return parse8(payload, ctx);
   };
 }
 var arraySize = (input4) => Array.isArray(input4) ? input4.length : -1;
@@ -49769,7 +49769,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve12) {
+function isRecursive(inst, stack, resolve13) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -49779,7 +49779,7 @@ function isRecursive(inst, stack, resolve12) {
   let result = NONE;
   const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve12);
+      const answer = isRecursive(child, stack, resolve13);
       if (answer > result)
         result = answer;
     }
@@ -49790,7 +49790,7 @@ function isRecursive(inst, stack, resolve12) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve12) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve13) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -49854,7 +49854,7 @@ function isRecursive(inst, stack, resolve12) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve12 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve13 ? inst._zod.innerType : void 0);
       merge3(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -64980,6 +64980,172 @@ var workspaceGitTurnsResultSchema = external_exports.object({
   turns: external_exports.array(workspaceGitTurnSummarySchema).max(WORKSPACE_GIT_MAX_TURNS)
 }).strict();
 
+// packages/protocol/dist/workspace-worktree.js
+var WORKSPACE_WORKTREE_CAPABILITY = "workspace.worktree.v1";
+var WORKSPACE_WORKTREE_METHODS = [
+  "workspace.worktree.inspect",
+  "workspace.worktree.list",
+  "workspace.worktree.create",
+  "workspace.worktree.remove"
+];
+var WORKSPACE_WORKTREE_MAX_BRANCH_LENGTH = 128;
+var WORKSPACE_WORKTREE_MAX_NAME_LENGTH = 128;
+var WORKSPACE_WORKTREE_MAX_LIST_TARGETS = 64;
+var WORKSPACE_WORKTREE_MAX_BRANCHES = 512;
+var WORKSPACE_WORKTREE_MAX_WORKTREES = 256;
+var WORKSPACE_WORKTREE_INSPECT_REASONS = [
+  "not-git-repo",
+  "bare-repo",
+  "unsafe-repo",
+  "git-unavailable"
+];
+var GIT_BRANCH_FORBIDDEN_CHARS = /[\u0000-\u001f\u007f\s~^:?*[\\]/u;
+var WORKTREE_NAME_PATTERN = /^[A-Za-z0-9._-]+$/;
+var WORKTREE_OPERATION_ID_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
+function isSafeGitBranchName(value) {
+  if (value.length === 0 || value.length > WORKSPACE_WORKTREE_MAX_BRANCH_LENGTH)
+    return false;
+  if (value.trim() !== value || value.trim().length === 0)
+    return false;
+  if (value === "@")
+    return false;
+  if (GIT_BRANCH_FORBIDDEN_CHARS.test(value))
+    return false;
+  if (value.startsWith("-") || value.startsWith("/") || value.startsWith("."))
+    return false;
+  if (value.endsWith("/") || value.endsWith(".") || value.endsWith(".lock"))
+    return false;
+  if (value.includes("//") || value.includes("..") || value.includes("@{") || value.includes("/.")) {
+    return false;
+  }
+  const segments = value.split("/");
+  for (const segment of segments) {
+    if (segment.length === 0 || segment === "." || segment === ".." || segment.endsWith(".lock")) {
+      return false;
+    }
+  }
+  return true;
+}
+function isSafeWorktreeName(value) {
+  if (value.length === 0 || value.length > WORKSPACE_WORKTREE_MAX_NAME_LENGTH)
+    return false;
+  if (value === "." || value === "..")
+    return false;
+  if (value.startsWith("-") || value.startsWith("."))
+    return false;
+  return WORKTREE_NAME_PATTERN.test(value);
+}
+var worktreeBranchNameSchema = external_exports.string().min(1).max(WORKSPACE_WORKTREE_MAX_BRANCH_LENGTH).refine(isSafeGitBranchName, "Invalid git branch name.");
+var worktreeDirNameSchema = external_exports.string().min(1).max(WORKSPACE_WORKTREE_MAX_NAME_LENGTH).refine(isSafeWorktreeName, "Invalid worktree directory name.");
+var worktreeTargetSchema = external_exports.discriminatedUnion("kind", [
+  external_exports.object({
+    kind: external_exports.literal("workspace"),
+    backend: external_exports.string().min(1).max(64),
+    workspaceId: external_exports.string().min(1).max(4096)
+  }).strict(),
+  external_exports.object({
+    kind: external_exports.literal("session"),
+    sessionId: external_exports.string().min(1).max(512)
+  }).strict()
+]);
+var worktreeBranchSpecSchema = external_exports.discriminatedUnion("mode", [
+  external_exports.object({
+    mode: external_exports.literal("auto"),
+    baseBranch: worktreeBranchNameSchema.optional()
+  }).strict(),
+  external_exports.object({
+    mode: external_exports.literal("create"),
+    branch: worktreeBranchNameSchema,
+    baseBranch: worktreeBranchNameSchema.optional()
+  }).strict(),
+  external_exports.object({
+    mode: external_exports.literal("existing"),
+    branch: worktreeBranchNameSchema
+  }).strict()
+]);
+var workspaceWorktreeInspectParamsSchema = external_exports.object({
+  target: worktreeTargetSchema
+}).strict();
+var workspaceWorktreeInspectBranchSchema = external_exports.object({
+  name: external_exports.string().min(1).max(256),
+  current: external_exports.boolean(),
+  checkedOutInWorktree: external_exports.boolean()
+}).strict();
+var workspaceWorktreeInspectEntrySchema = external_exports.object({
+  path: external_exports.string().min(1).max(4096),
+  branch: external_exports.string().max(256).optional(),
+  headShortSha: external_exports.string().max(64).optional(),
+  isMain: external_exports.boolean(),
+  managed: external_exports.boolean(),
+  isCurrent: external_exports.boolean()
+}).strict();
+var workspaceWorktreeInspectReasonSchema = external_exports.enum(WORKSPACE_WORKTREE_INSPECT_REASONS);
+var workspaceWorktreeInspectResultSchema = external_exports.object({
+  isGitRepo: external_exports.boolean(),
+  reason: workspaceWorktreeInspectReasonSchema.optional(),
+  mainRepoPath: external_exports.string().max(4096).optional(),
+  workspacePath: external_exports.string().max(4096).optional(),
+  isWorktree: external_exports.boolean(),
+  isManagedWorktree: external_exports.boolean(),
+  currentBranch: external_exports.string().max(256).optional(),
+  headShortSha: external_exports.string().max(64).optional(),
+  hasHead: external_exports.boolean(),
+  dirty: external_exports.boolean(),
+  changedFilesCount: external_exports.number().int().min(0),
+  branches: external_exports.array(workspaceWorktreeInspectBranchSchema).max(WORKSPACE_WORKTREE_MAX_BRANCHES),
+  worktrees: external_exports.array(workspaceWorktreeInspectEntrySchema).max(WORKSPACE_WORKTREE_MAX_WORKTREES)
+}).strict();
+var workspaceWorktreeListParamsSchema = external_exports.object({
+  targets: external_exports.array(worktreeTargetSchema).max(WORKSPACE_WORKTREE_MAX_LIST_TARGETS),
+  includeDirty: external_exports.boolean().optional()
+}).strict();
+var workspaceWorktreeListItemSchema = external_exports.object({
+  target: worktreeTargetSchema,
+  isGitRepo: external_exports.boolean(),
+  isWorktree: external_exports.boolean(),
+  isManagedWorktree: external_exports.boolean(),
+  mainRepoPath: external_exports.string().max(4096).optional(),
+  worktreePath: external_exports.string().max(4096).optional(),
+  branch: external_exports.string().max(256).optional(),
+  headShortSha: external_exports.string().max(64).optional(),
+  dirty: external_exports.boolean().optional(),
+  changedFilesCount: external_exports.number().int().min(0).optional()
+}).strict();
+var workspaceWorktreeListResultSchema = external_exports.object({
+  items: external_exports.array(workspaceWorktreeListItemSchema).max(WORKSPACE_WORKTREE_MAX_LIST_TARGETS)
+}).strict();
+var workspaceWorktreeCreateParamsSchema = external_exports.object({
+  target: worktreeTargetSchema,
+  branchSpec: worktreeBranchSpecSchema,
+  name: worktreeDirNameSchema.optional(),
+  registerWorkspace: external_exports.boolean().optional(),
+  operationId: external_exports.string().regex(WORKTREE_OPERATION_ID_PATTERN).optional()
+}).strict();
+var workspaceWorktreeCreateResultSchema = external_exports.object({
+  backend: external_exports.string().min(1).max(64),
+  mainRepoPath: external_exports.string().min(1).max(4096),
+  worktreePath: external_exports.string().min(1).max(4096),
+  worktreeName: external_exports.string().min(1).max(256),
+  branch: external_exports.string().min(1).max(256),
+  baseBranch: external_exports.string().min(1).max(256).optional(),
+  headShortSha: external_exports.string().max(64).optional(),
+  created: external_exports.boolean(),
+  workspaceId: external_exports.string().min(1).max(4096).optional()
+}).strict();
+var workspaceWorktreeRemoveParamsSchema = external_exports.object({
+  target: worktreeTargetSchema,
+  force: external_exports.boolean().optional(),
+  deleteBranch: external_exports.boolean().optional(),
+  unregisterWorkspace: external_exports.boolean().optional()
+}).strict();
+var workspaceWorktreeRemoveResultSchema = external_exports.object({
+  removed: external_exports.boolean(),
+  worktreePath: external_exports.string().min(1).max(4096),
+  branch: external_exports.string().min(1).max(256).optional(),
+  branchDeleted: external_exports.boolean(),
+  workspaceUnregistered: external_exports.boolean()
+}).strict();
+
 // packages/protocol/dist/close-semantics.js
 var SERVER_SHUTDOWN_REASON = "server shutdown";
 var SERVER_SHUTDOWN_CLOSE_CODES = [4009, 4001, 1013];
@@ -65216,6 +65382,7 @@ var rpcMethods = [
   ...sessionTransferMethods,
   ...attentionRpcMethods,
   ...WORKSPACE_GIT_METHODS,
+  ...WORKSPACE_WORKTREE_METHODS,
   "workspace.upload.lan.open",
   "workspace.upload.open",
   "workspace.upload.chunk",
@@ -66331,8 +66498,8 @@ var HttpStream = class {
         for (let offset2 = 0; offset2 < chunk.byteLength; offset2 += MAX_CHUNK_BYTES) {
           const part = chunk.subarray(offset2, offset2 + MAX_CHUNK_BYTES);
           while (!this.finished && this.sendCredit < part.byteLength) {
-            await new Promise((resolve12) => {
-              this.wakeSender = resolve12;
+            await new Promise((resolve13) => {
+              this.wakeSender = resolve13;
             });
           }
           if (this.finished) {
@@ -66536,7 +66703,7 @@ var Connection = class _Connection {
   heartbeat;
   pongTimeout;
   static open(options, signal) {
-    return new Promise((resolve12, reject) => {
+    return new Promise((resolve13, reject) => {
       signal?.throwIfAborted();
       const socket = new import_websocket.default(options.tunnel.connectUrl, {
         headers: { authorization: `Bearer ${options.tunnel.token}`, ...PROTOCOL_HEADERS },
@@ -66558,7 +66725,7 @@ var Connection = class _Connection {
       socket.once("open", () => {
         removeAbort();
         socket.removeAllListeners("error");
-        resolve12(new _Connection(socket, options));
+        resolve13(new _Connection(socket, options));
       });
     });
   }
@@ -66566,8 +66733,8 @@ var Connection = class _Connection {
     this.socket = socket;
     this.options = options;
     let resolveClosed;
-    this.closed = new Promise((resolve12) => {
-      resolveClosed = resolve12;
+    this.closed = new Promise((resolve13) => {
+      resolveClosed = resolve13;
     });
     socket.on("message", (data2, isBinary2) => {
       clearTimeout(this.pongTimeout);
@@ -68362,7 +68529,7 @@ function eddsa(Point, cHash, eddsaOpts = {}) {
   });
   const { prehash } = eddsaOpts;
   const { BASE, Fp: Fp2, Fn: Fn2 } = Point;
-  const randomBytes17 = eddsaOpts.randomBytes || randomBytes2;
+  const randomBytes18 = eddsaOpts.randomBytes || randomBytes2;
   const adjustScalarBytes3 = eddsaOpts.adjustScalarBytes || ((bytes) => bytes);
   const domain2 = eddsaOpts.domain || ((data2, ctx, phflag) => {
     _abool2(phflag, "phflag");
@@ -68444,7 +68611,7 @@ function eddsa(Point, cHash, eddsaOpts = {}) {
     signature: 2 * _size2,
     seed: _size2
   };
-  function randomSecretKey(seed = randomBytes17(lengths.seed)) {
+  function randomSecretKey(seed = randomBytes18(lengths.seed)) {
     return _abytes2(seed, lengths.seed, "seed");
   }
   function keygen(seed) {
@@ -70768,18 +70935,18 @@ function validateTableBytes(numPoints, fpBytes) {
   if (bytes > TABLE_BYTES_MAX)
     throw new Error("invalid window size: table would need ~" + Math.ceil(bytes / 2 ** 20) + " MiB, max " + TABLE_BYTES_MAX / 2 ** 20 + " MiB");
 }
-function probeRandomBytes(randomBytes17, length) {
-  if (randomBytes17 === void 0)
+function probeRandomBytes(randomBytes18, length) {
+  if (randomBytes18 === void 0)
     return void 0;
-  afunction(randomBytes17, "randomBytes");
+  afunction(randomBytes18, "randomBytes");
   try {
-    const probe = randomBytes17(length);
+    const probe = randomBytes18(length);
     if (!isBytes3(probe) || probe.length !== length)
       return void 0;
   } catch {
     return void 0;
   }
-  return randomBytes17;
+  return randomBytes18;
 }
 function validateMSMPoints2(points, c) {
   aarray(points, "points");
@@ -70872,9 +71039,9 @@ var ScalarMultiplier = class {
   baseCanBeBlinded;
   bits;
   // Parametrized with a given Point class (not individual point)
-  constructor(Point, randomBytes17) {
+  constructor(Point, randomBytes18) {
     validatePointCons(Point);
-    this.randomBytes = probeRandomBytes(randomBytes17, BLIND_BYTES);
+    this.randomBytes = probeRandomBytes(randomBytes18, BLIND_BYTES);
     this.Point = Point;
     this.BASE = Point.BASE;
     this.ZERO = Point.ZERO;
@@ -71145,7 +71312,7 @@ function edwards2(params, extraOpts = {}) {
   if (FpLegendre2(Fp2, CURVE.d) !== -1)
     throw new Error("edwards: CURVE.d must be a non-square in Fp for complete addition formulas");
   validateObject2(opts, {}, { uvRatio: "function", randomBytes: "function" });
-  const randomBytes17 = opts.randomBytes === void 0 ? randomBytes4 : opts.randomBytes;
+  const randomBytes18 = opts.randomBytes === void 0 ? randomBytes4 : opts.randomBytes;
   const MASK = _2n6 << BigInt(Fp2.BYTES * 8) - _1n10;
   function isOdd(n) {
     if (!Fp2.isOdd)
@@ -71406,7 +71573,7 @@ function edwards2(params, extraOpts = {}) {
     }
   }
   const normalize2 = (points) => normalizeZ2(Point, points);
-  const wnaf = new ScalarMultiplier(Point, randomBytes17);
+  const wnaf = new ScalarMultiplier(Point, randomBytes18);
   if (wnaf.bits >= 6)
     Point.BASE.precompute(6);
   Object.freeze(Point.prototype);
@@ -74033,7 +74200,7 @@ async function withQueueLock(lock, operation) {
       const preceding = entries.some((entry) => entry.id !== id7 && (entry.ticket === void 0 || entry.ticket < ticket || entry.ticket === ticket && entry.id < id7));
       if (!preceding) break;
       if (Date.now() >= deadline) throw new ServerCredentialsBusyError();
-      await new Promise((resolve12) => setTimeout(resolve12, 50));
+      await new Promise((resolve13) => setTimeout(resolve13, 50));
     }
     return await operation();
   } finally {
@@ -74075,7 +74242,7 @@ async function ensureQueueMarker(lock, deadline) {
       if (!await isLockContention(error62, lock)) throw error62;
       if (await readQueueMarker(lock) === SERVER_CREDENTIALS_QUEUE_MARKER) return;
       if (Date.now() >= deadline) throw new ServerCredentialsBusyError();
-      await new Promise((resolve12) => setTimeout(resolve12, 50));
+      await new Promise((resolve13) => setTimeout(resolve13, 50));
     }
   }
 }
@@ -74689,8 +74856,8 @@ function validateVolatileSchema(schema, path = [], blocked = false, seen = /* @_
   if (schema.inner && (schema.type !== "lazy" || schema.inner[kSchema])) validateVolatileSchema(schema.inner, [...path, "*"], true, seen);
   if (schema.list) for (let index = 0; index < schema.list.length; index++) validateVolatileSchema(schema.list[index], [...path, String(index)], true, seen);
 }
-Schema.extend = function extend2(type, resolve12) {
-  resolvers[type] = resolve12;
+Schema.extend = function extend2(type, resolve13) {
+  resolvers[type] = resolve13;
 };
 Schema.resolve = function resolve(data2, schema, options = {}, strict = false) {
   if (!schema) return [data2];
@@ -76517,8 +76684,8 @@ async function waitForCheck(connector, signal) {
   let timer2;
   let onAbort;
   try {
-    return await Promise.race([connector.closed, new Promise((resolve12) => {
-      onAbort = () => resolve12(void 0);
+    return await Promise.race([connector.closed, new Promise((resolve13) => {
+      onAbort = () => resolve13(void 0);
       signal.addEventListener("abort", onAbort, { once: true });
       timer2 = setTimeout(onAbort, 12e4);
       timer2.unref();
@@ -77928,8 +78095,8 @@ var DirectPreferredRace = class {
   constructor(signal, windowMs = 3e3, deadlineMs = 12e3, deferWindow = false) {
     this.signal = signal;
     this.windowMs = windowMs;
-    this.result = new Promise((resolve12, reject) => {
-      this.resolve = resolve12;
+    this.result = new Promise((resolve13, reject) => {
+      this.resolve = resolve13;
       this.reject = reject;
     });
     this.deadlineAt = Date.now() + deadlineMs;
@@ -78020,7 +78187,7 @@ async function waitForRelayCapacity(socket) {
   while ((socket.bufferedAmount ?? 0) > 512 * 1024) {
     if (socket.readyState !== 1 || Date.now() - started > 1e4)
       throw new Error("Relay consumer is too slow or disconnected");
-    await new Promise((resolve12) => setTimeout(resolve12, 10));
+    await new Promise((resolve13) => setTimeout(resolve13, 10));
   }
   if (socket.readyState !== 1)
     throw new Error("Relay transport closed");
@@ -78500,8 +78667,8 @@ var RtcDataChannelTransport = class {
     if (this.connectPromise !== void 0)
       return this.connectPromise;
     this.armAbort(signal);
-    this.connectPromise = new Promise((resolve12, reject) => {
-      this.openResolve = resolve12;
+    this.connectPromise = new Promise((resolve13, reject) => {
+      this.openResolve = resolve13;
       this.openReject = reject;
       this.negotiateTimer = setTimeout(() => {
         void this.failOpenAfterStats(new RtcConnectError("RTC_CONNECT_TIMEOUT", `WebRTC negotiation timed out after ${this.negotiateTimeoutMs}ms.`));
@@ -78747,10 +78914,10 @@ var RtcDataChannelTransport = class {
           return;
         }
         this.opened = true;
-        const resolve12 = this.openResolve;
+        const resolve13 = this.openResolve;
         this.openResolve = void 0;
         this.openReject = void 0;
-        resolve12?.();
+        resolve13?.();
       });
     };
     channel.onmessage = (event2) => {
@@ -78883,9 +79050,9 @@ var RtcDataChannelTransport = class {
     this.lastBufferedAmount = 0;
   }
   async refreshStatsDiagnostics(onGlobalIpv6Pair) {
-    const stats = [...await new Promise((resolve12, reject) => {
+    const stats = [...await new Promise((resolve13, reject) => {
       const timer2 = setTimeout(() => reject(new Error("WebRTC statistics timed out.")), 250);
-      Promise.resolve().then(() => this.pc.getStats()).then(resolve12, reject).finally(() => clearTimeout(timer2));
+      Promise.resolve().then(() => this.pc.getStats()).then(resolve13, reject).finally(() => clearTimeout(timer2));
     })];
     if (this.closed)
       return {};
@@ -79176,7 +79343,7 @@ function asError(error62) {
   return error62 instanceof Error ? error62 : new RtcConnectError("RTC_FAILED", "WebRTC negotiation failed.");
 }
 function sleep2(ms) {
-  return new Promise((resolve12) => setTimeout(resolve12, ms));
+  return new Promise((resolve13) => setTimeout(resolve13, ms));
 }
 
 // packages/webrtc/dist/control-lease.js
@@ -79328,8 +79495,8 @@ var AdaptiveTransport = class extends BaseTransport {
     this.socket = new WebSocket(this.url);
     this.controlFrameLimits = {};
     this.socket.binaryType = "arraybuffer";
-    await new Promise((resolve12, reject) => {
-      this.readyResolve = resolve12;
+    await new Promise((resolve13, reject) => {
+      this.readyResolve = resolve13;
       this.readyReject = reject;
       const onAbort = () => this.failConnection(new Error("Adaptive connection was aborted"));
       this.options.signal?.addEventListener("abort", onAbort, { once: true });
@@ -79866,7 +80033,7 @@ var AdaptiveTransport = class extends BaseTransport {
   async fetchIceServers(connectionId, signal) {
     if (this.options.fetchIceServers === void 0)
       return [];
-    return new Promise((resolve12, reject) => {
+    return new Promise((resolve13, reject) => {
       const request2 = new AbortController();
       let settled = false;
       const finish = (error62, servers = []) => {
@@ -79878,7 +80045,7 @@ var AdaptiveTransport = class extends BaseTransport {
         if (error62)
           reject(error62);
         else
-          resolve12(servers);
+          resolve13(servers);
       };
       const onAbort = () => {
         finish(new Error("ICE configuration request was aborted"));
@@ -79928,7 +80095,7 @@ var AdaptiveTransport = class extends BaseTransport {
     const socket = new WebSocket(assignment.relayEndpoint);
     socket.binaryType = "arraybuffer";
     this.dataSocket = socket;
-    await new Promise((resolve12, reject) => {
+    await new Promise((resolve13, reject) => {
       const clearTimer = () => {
         if (this.dataSocketTimer !== void 0)
           clearTimeout(this.dataSocketTimer);
@@ -79965,7 +80132,7 @@ var AdaptiveTransport = class extends BaseTransport {
             }
             clearTimer();
             this.dataReady = true;
-            resolve12();
+            resolve13();
             return;
           }
           void this.handleDataSocketFrame(socket, data2.type, data2.payload).catch((error62) => {
@@ -80206,6 +80373,31 @@ var SerialSend = class {
   }
 };
 
+// packages/client-core/dist/workspace-worktree-client.js
+var WorkspaceWorktreeClient = class {
+  client;
+  constructor(client) {
+    this.client = client;
+  }
+  async inspect(params, signal) {
+    return this.callValidated("workspace.worktree.inspect", params, workspaceWorktreeInspectParamsSchema, workspaceWorktreeInspectResultSchema, signal);
+  }
+  async list(params, signal) {
+    return this.callValidated("workspace.worktree.list", params, workspaceWorktreeListParamsSchema, workspaceWorktreeListResultSchema, signal);
+  }
+  async create(params, signal) {
+    return this.callValidated("workspace.worktree.create", params, workspaceWorktreeCreateParamsSchema, workspaceWorktreeCreateResultSchema, signal);
+  }
+  async remove(params, signal) {
+    return this.callValidated("workspace.worktree.remove", params, workspaceWorktreeRemoveParamsSchema, workspaceWorktreeRemoveResultSchema, signal);
+  }
+  async callValidated(method, params, paramsSchema, resultSchema, signal) {
+    const validatedParams = paramsSchema.parse(params);
+    const rawResult = await this.client.rpc(method, validatedParams, signal);
+    return resultSchema.parse(rawResult);
+  }
+};
+
 // packages/client-core/dist/index.js
 var RemoteClientCore = class {
   transport;
@@ -80248,13 +80440,13 @@ var RemoteClientCore = class {
     }
     const timeoutMs = typeof options === "number" ? options : callTimeoutMs(this.timeoutMs, options);
     const request2 = createRpcRequest(method, params);
-    const result = new Promise((resolve12, reject) => {
+    const result = new Promise((resolve13, reject) => {
       const timer2 = setTimeout(() => {
         this.rejectPending(request2.id, new RemoteClientError("RPC_TIMEOUT", `RPC ${method} timed out after ${timeoutMs}ms`));
       }, timeoutMs);
       const pending = {
         method,
-        resolve: resolve12,
+        resolve: resolve13,
         reject,
         timer: timer2
       };
@@ -80418,7 +80610,7 @@ function attachSharedInFlight(entry, signal) {
     return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
   }
   entry.waiters += 1;
-  return new Promise((resolve12, reject) => {
+  return new Promise((resolve13, reject) => {
     let finished = false;
     const onAbort = () => {
       if (finished) return;
@@ -80435,7 +80627,7 @@ function attachSharedInFlight(entry, signal) {
         if (finished) return;
         finished = true;
         signal?.removeEventListener("abort", onAbort);
-        resolve12(cloneStructured(value));
+        resolve13(cloneStructured(value));
       },
       (error62) => {
         if (finished) return;
@@ -82154,7 +82346,7 @@ var AsyncValueQueue = class {
         continue;
       }
       if (this.closed) return;
-      const next = await new Promise((resolve12) => this.waiters.push(resolve12));
+      const next = await new Promise((resolve13) => this.waiters.push(resolve13));
       if (next.done) return;
       yield next.value;
     }
@@ -83217,11 +83409,11 @@ var AcpSessionTitles = class {
   }
 };
 function waitForTitle(delay2, signal) {
-  return new Promise((resolve12) => {
+  return new Promise((resolve13) => {
     const finish = () => {
       clearTimeout(timer2);
       signal.removeEventListener("abort", finish);
-      resolve12();
+      resolve13();
     };
     const timer2 = setTimeout(finish, delay2);
     signal.addEventListener("abort", finish, { once: true });
@@ -84773,7 +84965,7 @@ function shortId(value) {
 }
 async function waitForCodexFrames(stream, signal) {
   if (signal?.aborted) throw new ClientModeError("RPC_ABORTED", "The Codex event poll was cancelled.");
-  await new Promise((resolve12, reject) => {
+  await new Promise((resolve13, reject) => {
     const previousWake = stream.wake;
     const timer2 = setTimeout(done, 25e3);
     const onAbort = () => {
@@ -84787,7 +84979,7 @@ async function waitForCodexFrames(stream, signal) {
     }
     function done() {
       cleanup();
-      resolve12();
+      resolve13();
     }
     stream.wake = () => {
       previousWake();
@@ -84885,6 +85077,7 @@ async function probeRemoteHostFeatures(client, clientVersion) {
     ...capabilities.has("agent.acp.opencode.archive.v1") ? { acpOpencodeArchive: true } : {},
     ...capabilities.has(ACP_SESSION_TOOLS_CAPABILITY) ? { acpSessionTools: true } : {},
     ...capabilities.has("agent.acp.history.page.v1") ? { acpHistoryPage: true } : {},
+    ...capabilities.has(WORKSPACE_WORKTREE_CAPABILITY) ? { workspaceWorktree: true } : {},
     ...workspaceTypes === void 0 ? {} : { workspaceTypes: workspaceTypes.map((item) => item.available && !capabilities.has(item.capability) ? { ...item, available: false } : item) },
     pluginRoute: capabilities.has("plugin.route.v1")
   };
@@ -85235,7 +85428,7 @@ var ClientSecureTransport = class {
   }
 };
 async function waitForResponder(inner, noise, signal) {
-  await new Promise((resolve12, reject) => {
+  await new Promise((resolve13, reject) => {
     let settled = false;
     let unsubscribe = () => {
     };
@@ -85250,7 +85443,7 @@ async function waitForResponder(inner, noise, signal) {
       unsubscribe();
       unsubscribeClose();
       signal.removeEventListener("abort", onAbort);
-      if (error62 === void 0) resolve12();
+      if (error62 === void 0) resolve13();
       else reject(error62);
     };
     unsubscribe = inner.onHandshake((step, data2) => {
@@ -85484,11 +85677,11 @@ var ClientReconnect = class {
   async run(connect4, pending) {
     while (!pending.signal.aborted) {
       const delay2 = Math.random() * this.config.maxDelayMs;
-      await new Promise((resolve12) => {
+      await new Promise((resolve13) => {
         const finish = () => {
           clearTimeout(timer2);
           pending.signal.removeEventListener("abort", finish);
-          resolve12();
+          resolve13();
         };
         const timer2 = setTimeout(finish, delay2);
         pending.signal.addEventListener("abort", finish, { once: true });
@@ -85786,7 +85979,7 @@ var LoopbackHost = class {
         const response = handle.response;
         let chunk = response.read(Math.min(response.readableLength || LOOPBACK_CHUNK_BYTES, LOOPBACK_CHUNK_BYTES));
         if (chunk === null && !response.readableEnded && !response.destroyed) {
-          await new Promise((resolve12, reject) => {
+          await new Promise((resolve13, reject) => {
             const timer2 = setTimeout(() => finish(new Error("timeout")), 2e4);
             const ready = () => finish();
             const fail6 = () => finish(new Error("closed"));
@@ -85796,7 +85989,7 @@ var LoopbackHost = class {
               response.off("end", ready);
               response.off("close", ready);
               response.off("error", fail6);
-              error62 === void 0 ? resolve12() : reject(error62);
+              error62 === void 0 ? resolve13() : reject(error62);
             };
             response.once("readable", ready);
             response.once("end", ready);
@@ -85827,22 +86020,22 @@ var LoopbackHost = class {
           this.close(value.id);
           throw new RpcError("RATE_LIMITED", "Preview WebSocket buffer exceeded its limit.");
         }
-        await new Promise((resolve12, reject) => handle.socket.send(data2, { binary: value.binary }, (error62) => error62 ? reject(new RpcError("LOOPBACK_CLOSED", "Preview socket closed.")) : resolve12()));
+        await new Promise((resolve13, reject) => handle.socket.send(data2, { binary: value.binary }, (error62) => error62 ? reject(new RpcError("LOOPBACK_CLOSED", "Preview socket closed.")) : resolve13()));
         return { sent: true };
       }
       if (value.op === "ws.read") {
         if (handle.reading) throw new RpcError("REQUEST_CONFLICT", "Only one preview read may be pending.");
         handle.reading = true;
         try {
-          if (handle.messages.length === 0 && !handle.closed) await new Promise((resolve12) => {
+          if (handle.messages.length === 0 && !handle.closed) await new Promise((resolve13) => {
             const timer2 = setTimeout(() => {
               handle.wake = void 0;
-              resolve12();
+              resolve13();
             }, 2e4);
             handle.wake = () => {
               clearTimeout(timer2);
               handle.wake = void 0;
-              resolve12();
+              resolve13();
             };
           });
           let bytes = 0;
@@ -85889,7 +86082,7 @@ var LoopbackHost = class {
   openHttp(value) {
     const body = value.body === void 0 ? void 0 : Buffer.from(value.body, "base64");
     if ((body?.length ?? 0) > LOOPBACK_MAX_BODY_BYTES) throw new Error("body limit");
-    return new Promise((resolve12, reject) => {
+    return new Promise((resolve13, reject) => {
       const headers = Object.fromEntries(cleanHeaders(value.headers));
       let handle;
       const request2 = httpRequest({
@@ -85908,7 +86101,7 @@ var LoopbackHost = class {
         handle.response = response;
         response.on("error", () => void 0);
         clearTimeout(timer2);
-        resolve12({ status: response.statusCode ?? 502, headers: cleanHeaders(headerPairs(response.headers)) });
+        resolve13({ status: response.statusCode ?? 502, headers: cleanHeaders(headerPairs(response.headers)) });
       });
       const timer2 = setTimeout(() => {
         request2.destroy();
@@ -85924,7 +86117,7 @@ var LoopbackHost = class {
     });
   }
   openWs(value) {
-    return new Promise((resolve12, reject) => {
+    return new Promise((resolve13, reject) => {
       const socket = new import_websocket.default(`ws://127.0.0.1:${value.port}${value.path}`, value.protocols, {
         headers: Object.fromEntries(cleanHeaders(value.headers)),
         followRedirects: false,
@@ -85934,7 +86127,7 @@ var LoopbackHost = class {
       });
       const handle = { kind: "ws", port: value.port, socket, messages: [], bytes: 0, reading: false, closed: false, touched: Date.now() };
       this.handles.set(value.id, handle);
-      socket.once("open", () => resolve12({ protocol: socket.protocol }));
+      socket.once("open", () => resolve13({ protocol: socket.protocol }));
       socket.on("message", (data2, binary) => {
         if (handle.closed) return;
         const message = { data: Buffer.from(data2).toString("base64"), binary };
@@ -85993,7 +86186,7 @@ var LoopbackPreview = class {
       for (const client of running.ws.clients) client.terminate();
       running.ws.close();
       running.server.closeAllConnections();
-      await new Promise((resolve12) => running.server.close(() => resolve12()));
+      await new Promise((resolve13) => running.server.close(() => resolve13()));
     }
     this.servers.clear();
   }
@@ -86048,11 +86241,11 @@ var LoopbackPreview = class {
         void this.release(id7);
       });
     });
-    await new Promise((resolve12, reject) => {
+    await new Promise((resolve13, reject) => {
       server.once("error", reject);
       server.listen(0, "127.0.0.1", () => {
         server.off("error", reject);
-        resolve12();
+        resolve13();
       });
     });
     const address2 = server.address();
@@ -86118,10 +86311,10 @@ var LoopbackPreview = class {
       while (!signal.aborted) {
         const chunk = await this.client.rpc("loopback.call", { op: "http.read", id: id7 }, signal);
         if (chunk.data !== "" && !res.write(Buffer.from(chunk.data, "base64"))) {
-          await new Promise((resolve12, reject) => {
+          await new Promise((resolve13, reject) => {
             const ready = () => {
               cleanup();
-              resolve12();
+              resolve13();
             };
             const closed = () => {
               cleanup();
@@ -86181,7 +86374,7 @@ var LoopbackPreview = class {
           const result = await this.client.rpc("loopback.call", { op: "ws.read", id: id7 }, signal);
           for (const message of result.messages) {
             if (socket.bufferedAmount > 1024 * 1024) throw new Error("slow preview");
-            await new Promise((resolve12, reject) => socket.send(Buffer.from(message.data, "base64"), { binary: message.binary }, (error62) => error62 ? reject(error62) : resolve12()));
+            await new Promise((resolve13, reject) => socket.send(Buffer.from(message.data, "base64"), { binary: message.binary }, (error62) => error62 ? reject(error62) : resolve13()));
           }
           if (result.closed) break;
         }
@@ -86202,8 +86395,7 @@ import { lstat as lstat3, realpath } from "node:fs/promises";
 import { dirname as dirname2, join as join2, resolve as resolve2 } from "node:path";
 import { promisify } from "node:util";
 var exec = promisify(execFile);
-async function guardWorktreeRoute(gateway, body, signal) {
-  if (gateway?.supportsCarrier !== true) throw new RpcError("FEATURE_NOT_SUPPORTED", "Harness workspaces are unavailable.");
+async function readHarnessWorkspaceBaseline(gateway, signal) {
   signal.throwIfAborted();
   const stream = await gateway.open("workspace/follow", { args: {} }, signal);
   const iterator = stream[Symbol.asyncIterator]();
@@ -86216,8 +86408,19 @@ async function guardWorktreeRoute(gateway, body, signal) {
   const event2 = record4(baseline);
   const value = record4(event2.value);
   const items = Array.isArray(value.items) ? value.items : [];
-  const item = items.map(record4).find((row) => row.workspaceId === body.workspaceId);
-  if (event2.type !== "baseline" || typeof item?.path !== "string" || items.length > 512 || body.repoPath !== item.path) {
+  if (event2.type !== "baseline" || items.length > 512) {
+    throw new RpcError("WORKSPACE_NOT_FOUND", "The source workspace is unavailable.");
+  }
+  return items.flatMap((raw) => {
+    const row = record4(raw);
+    return typeof row.workspaceId === "string" && typeof row.path === "string" ? [{ workspaceId: row.workspaceId, path: row.path }] : [];
+  });
+}
+async function guardWorktreeRoute(gateway, body, signal) {
+  if (gateway?.supportsCarrier !== true) throw new RpcError("FEATURE_NOT_SUPPORTED", "Harness workspaces are unavailable.");
+  const items = await readHarnessWorkspaceBaseline(gateway, signal);
+  const item = items.find((row) => row.workspaceId === body.workspaceId);
+  if (item === void 0 || body.repoPath !== item.path) {
     throw new RpcError("WORKSPACE_NOT_FOUND", "The source workspace is unavailable.");
   }
   try {
@@ -86935,6 +87138,44 @@ var ClientControl = class {
           throw new ClientModeError("INVALID_MESSAGE", `A Host and ${dynamicCreateMatch[1]} project directory are required.`);
         }
         return ok(await this.context.createCursorWorkspace(value.targetDeviceId, value.path, signal, dynamicCreateMatch[1]));
+      }
+      if (endpoint === "worktree.inspect") {
+        if (this.context.inspectWorktree === void 0) throw new ClientModeError("FEATURE_NOT_SUPPORTED", "Git worktrees are not supported.");
+        const value = record3(payload);
+        if (typeof value.targetDeviceId !== "string") throw new ClientModeError("INVALID_MESSAGE", "A Host is required.");
+        return ok(await this.context.inspectWorktree(value.targetDeviceId, { target: value.target }, signal));
+      }
+      if (endpoint === "worktree.list") {
+        if (this.context.listWorktrees === void 0) throw new ClientModeError("FEATURE_NOT_SUPPORTED", "Git worktrees are not supported.");
+        const value = record3(payload);
+        if (typeof value.targetDeviceId !== "string") throw new ClientModeError("INVALID_MESSAGE", "A Host is required.");
+        return ok(await this.context.listWorktrees(value.targetDeviceId, {
+          targets: value.targets,
+          ...typeof value.includeDirty === "boolean" ? { includeDirty: value.includeDirty } : {}
+        }, signal));
+      }
+      if (endpoint === "worktree.create") {
+        if (this.context.createWorktree === void 0) throw new ClientModeError("FEATURE_NOT_SUPPORTED", "Git worktrees are not supported.");
+        const value = record3(payload);
+        if (typeof value.targetDeviceId !== "string") throw new ClientModeError("INVALID_MESSAGE", "A Host is required.");
+        return ok(await this.context.createWorktree(value.targetDeviceId, {
+          target: value.target,
+          branchSpec: value.branchSpec,
+          ...typeof value.name === "string" ? { name: value.name } : {},
+          ...typeof value.registerWorkspace === "boolean" ? { registerWorkspace: value.registerWorkspace } : {},
+          ...typeof value.operationId === "string" ? { operationId: value.operationId } : {}
+        }, signal));
+      }
+      if (endpoint === "worktree.remove") {
+        if (this.context.removeWorktree === void 0) throw new ClientModeError("FEATURE_NOT_SUPPORTED", "Git worktrees are not supported.");
+        const value = record3(payload);
+        if (typeof value.targetDeviceId !== "string") throw new ClientModeError("INVALID_MESSAGE", "A Host is required.");
+        return ok(await this.context.removeWorktree(value.targetDeviceId, {
+          target: value.target,
+          ...typeof value.force === "boolean" ? { force: value.force } : {},
+          ...typeof value.deleteBranch === "boolean" ? { deleteBranch: value.deleteBranch } : {},
+          ...typeof value.unregisterWorkspace === "boolean" ? { unregisterWorkspace: value.unregisterWorkspace } : {}
+        }, signal));
       }
       if (endpoint === "workspace.selection.consume") {
         const value = record3(payload);
@@ -89843,13 +90084,13 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
 function awaitWithAbort(promise2, signal) {
   if (signal === void 0) return promise2;
   signal.throwIfAborted();
-  return new Promise((resolve12, reject) => {
+  return new Promise((resolve13, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     promise2.then(
       (value) => {
         signal.removeEventListener("abort", onAbort);
-        resolve12(value);
+        resolve13(value);
       },
       (error62) => {
         signal.removeEventListener("abort", onAbort);
@@ -90703,7 +90944,7 @@ var RemoteTypertGateway2 = class {
       if (signal.aborted) return;
       if (resyncRequired || isRecord8(error62) && error62.isDSHRemoteError === true) throw error62;
       if (this.deferStreamDisconnect) {
-        await new Promise((resolve12) => signal.addEventListener("abort", () => resolve12(), { once: true }));
+        await new Promise((resolve13) => signal.addEventListener("abort", () => resolve13(), { once: true }));
         return;
       }
       throw error62;
@@ -90717,7 +90958,7 @@ var RemoteTypertGateway2 = class {
     signal.throwIfAborted();
     yield snapshot2;
     if (this.deferStreamDisconnect && !signal.aborted) {
-      await new Promise((resolve12) => signal.addEventListener("abort", () => resolve12(), { once: true }));
+      await new Promise((resolve13) => signal.addEventListener("abort", () => resolve13(), { once: true }));
     }
   }
   async *iterate(streamId, endpoint, queue, unsubscribe, unsubscribeClose, signal, onAbort, lifetime2, transferSignal, disconnected, sessionId, fallbackSnapshot) {
@@ -90771,7 +91012,7 @@ var RemoteTypertGateway2 = class {
   async deferDisconnect(error62, disconnected, signal) {
     if (!this.deferStreamDisconnect || !disconnected || signal.aborted) return;
     if (isRecord8(error62) && error62.isDSHRemoteError === true) return;
-    await new Promise((resolve12) => signal.addEventListener("abort", () => resolve12(), { once: true }));
+    await new Promise((resolve13) => signal.addEventListener("abort", () => resolve13(), { once: true }));
   }
   async callTransferred(encoded, signal, rpcOptions) {
     if (encoded.byteLength > MAX_HARNESS_API_TRANSFER_BYTES) {
@@ -90888,7 +91129,7 @@ var AsyncValueQueue3 = class {
         if (this.error !== void 0) throw this.error;
         return;
       }
-      const next = await new Promise((resolve12) => this.waiters.push(resolve12));
+      const next = await new Promise((resolve13) => this.waiters.push(resolve13));
       if (next.done) {
         if (this.error !== void 0) throw this.error;
         return;
@@ -91065,8 +91306,8 @@ var RemoteAcpToolWorkspace = class _RemoteAcpToolWorkspace {
       ...beforeSeq === void 0 ? {} : { beforeSeq }
     }, this.signal));
   }
-  async create() {
-    const result = await this.client.createSession(this.path, void 0, this.backend, this.signal);
+  async create(cwdOverride) {
+    const result = await this.client.createSession(cwdOverride ?? this.path, void 0, this.backend, this.signal);
     return sessionPrefix(this.backend) + nativeId.parse(result.sessionId);
   }
   async send(publicId, text, requestId2) {
@@ -91162,6 +91403,44 @@ var workspace = harnessWorkspace.extend({
 var session = workspace.extend({ sessionId: external_exports.string().min(1).max(290) });
 var operationId = external_exports.string().regex(/^[A-Za-z0-9_-]{16,128}$/);
 var cursor = external_exports.object({ throughSeq: sequence, beforeSeq: sequence }).strict().refine((value) => value.beforeSeq <= value.throughSeq);
+var worktreeOptionSchema = external_exports.object({
+  enabled: external_exports.boolean().default(true),
+  mode: external_exports.enum(["auto", "create", "existing"]).optional(),
+  branch: worktreeBranchNameSchema.optional(),
+  baseBranch: worktreeBranchNameSchema.optional(),
+  name: worktreeDirNameSchema.optional()
+}).strict().superRefine((value, ctx) => {
+  if (value.mode === "existing" && value.branch === void 0) {
+    ctx.addIssue({
+      code: external_exports.ZodIssueCode.custom,
+      message: "Existing worktree mode requires branch.",
+      path: ["branch"]
+    });
+  }
+  if (value.mode === "existing" && value.baseBranch !== void 0) {
+    ctx.addIssue({
+      code: external_exports.ZodIssueCode.custom,
+      message: "Existing worktree mode cannot specify baseBranch.",
+      path: ["baseBranch"]
+    });
+  }
+  if (value.mode === "create" && value.branch === void 0) {
+    ctx.addIssue({
+      code: external_exports.ZodIssueCode.custom,
+      message: "Create worktree mode requires branch.",
+      path: ["branch"]
+    });
+  }
+  if (value.mode === "auto" && value.branch !== void 0) {
+    ctx.addIssue({
+      code: external_exports.ZodIssueCode.custom,
+      message: "Auto worktree mode cannot specify branch.",
+      path: ["branch"]
+    });
+  }
+});
+var forkSessionId = external_exports.string().min(1).max(290);
+var forkInstructionSchema = external_exports.string().min(1).max(16 * 1024).refine((value) => value.trim().length > 0);
 var sessionToolInputs = {
   remote_upload_file: harnessSession.extend({
     operationId,
@@ -91172,7 +91451,35 @@ var sessionToolInputs = {
   remote_list_presets: hostTarget.extend({ workspaceId: id3.optional() }),
   remote_list_sessions: workspace.extend({ offset: sequence.max(1e5).default(0), limit: external_exports.number().int().min(1).max(100).default(30) }),
   remote_read_session: session.extend({ cursor: cursor.optional(), maxMessages: external_exports.number().int().min(1).max(50).default(20) }),
-  remote_create_session: workspace.extend({ operationId, preset: presetId.optional() }).refine((args) => args.backend === "harness" || args.preset === void 0),
+  remote_create_session: workspace.extend({
+    operationId,
+    preset: presetId.optional(),
+    forkFromSessionId: forkSessionId.optional(),
+    forkInstruction: forkInstructionSchema.optional(),
+    worktree: worktreeOptionSchema.optional()
+  }).superRefine((args, ctx) => {
+    if (args.backend !== "harness" && args.preset !== void 0) {
+      ctx.addIssue({
+        code: external_exports.ZodIssueCode.custom,
+        message: "Agent preset is only supported for Harness sessions.",
+        path: ["preset"]
+      });
+    }
+    if (args.forkInstruction !== void 0 && args.forkFromSessionId === void 0) {
+      ctx.addIssue({
+        code: external_exports.ZodIssueCode.custom,
+        message: "forkInstruction requires forkFromSessionId.",
+        path: ["forkInstruction"]
+      });
+    }
+    if (args.forkFromSessionId !== void 0 && args.worktree?.enabled === false) {
+      ctx.addIssue({
+        code: external_exports.ZodIssueCode.custom,
+        message: "Forking a session requires an isolated Git worktree.",
+        path: ["worktree", "enabled"]
+      });
+    }
+  }),
   remote_create_worktree: harnessWorkspace.extend({
     operationId,
     branch: worktreeBranchSchema,
@@ -91482,7 +91789,10 @@ var RemoteSessionTools = class {
       args.workspaceId,
       args.sessionId ?? null,
       args.message ?? null,
-      args.preset ?? null
+      args.preset ?? null,
+      args.forkFromSessionId ?? null,
+      args.forkInstruction ?? null,
+      args.worktree ?? null
     ])).digest("hex");
     const old = this.ledger.get(args.operationId);
     if (old) {
@@ -91495,9 +91805,11 @@ var RemoteSessionTools = class {
       operationId: args.operationId,
       status: "pending",
       ...args.sessionId === void 0 ? {} : { sessionId: args.sessionId },
+      ...args.forkFromSessionId === void 0 ? {} : { forkedFromSessionId: args.forkFromSessionId },
       ...operation === "remote_send_message" ? { requestId: uuidV7() } : {}
     };
     let dispatched = false;
+    const effectiveWorktree = operation === "remote_create_session" ? args.worktree ?? (args.forkFromSessionId !== void 0 ? { enabled: true, mode: "auto" } : void 0) : void 0;
     const entry = { fingerprint: fingerprint3, receipt, pending: void 0 };
     entry.pending = Promise.resolve().then(async () => {
       try {
@@ -91509,10 +91821,45 @@ var RemoteSessionTools = class {
               if (operation === "remote_send_message" && state2 !== "idle") fail3("ACP_SESSION_BUSY", true);
               if (operation === "remote_interrupt_session" && state2 === "idle") fail3("ACP_SESSION_IDLE", true);
             }
+            let forkPrompt;
+            if (operation === "remote_create_session" && args.forkFromSessionId !== void 0) {
+              const page = await workspace2.read(args.forkFromSessionId, 20);
+              const records = historyRecords({
+                hasMore: page.hasMore,
+                records: page.events.map((value) => {
+                  const row = record8(value);
+                  return row.type === "event" || row.type === "chunks" ? row : { type: "event", event: row };
+                })
+              });
+              forkPrompt = buildRemoteForkHandoffPrompt({
+                backend: args.backend,
+                sourceSessionId: args.forkFromSessionId,
+                cwd: workspace2.path,
+                records,
+                instruction: args.forkInstruction
+              });
+            }
+            let worktreeCwd;
+            if (operation === "remote_create_session" && effectiveWorktree !== void 0 && effectiveWorktree.enabled !== false) {
+              const createdWorktree = await createWorktreeForSession(remote, args, effectiveWorktree, active2);
+              worktreeCwd = createdWorktree.worktreePath;
+              if (createdWorktree.workspaceId !== void 0) {
+                receipt.workspaceId = createdWorktree.workspaceId;
+              }
+              receipt.worktree = toWorktreeReceipt(createdWorktree);
+            }
             active2.throwIfAborted();
             dispatched = true;
-            if (operation === "remote_create_session") receipt.sessionId = await workspace2.create();
-            else if (operation === "remote_send_message") {
+            if (operation === "remote_create_session") {
+              receipt.sessionId = await workspace2.create(worktreeCwd);
+              if (forkPrompt !== void 0) {
+                try {
+                  receipt.handoffDelivered = await workspace2.send(receipt.sessionId, forkPrompt, uuidV7());
+                } catch {
+                  receipt.handoffDelivered = false;
+                }
+              }
+            } else if (operation === "remote_send_message") {
               if (!await workspace2.send(args.sessionId, args.message, receipt.requestId)) {
                 receipt.status = "rejected";
                 return;
@@ -91522,10 +91869,41 @@ var RemoteSessionTools = class {
           });
           return receipt;
         }
-        await this.onHost(args, signal, async (gateway, active2) => {
+        await this.connect(args.hostId, signal, async (remote, active2) => {
+          if (!remote.features.remoteGateway) fail3("HARNESS_SESSIONS_UNAVAILABLE");
+          const gateway = new RemoteTypertGateway2(remote.client);
+          let targetWorkspaceId = args.workspaceId;
+          let forkPrompt;
           if (operation === "remote_create_session") {
-            await this.requireWorkspace(gateway, args, active2);
+            const sourceWorkspace = await this.requireWorkspace(gateway, args, active2);
             if (args.preset !== void 0) await this.requirePresetAvailable(gateway, args.preset, active2);
+            if (args.forkFromSessionId !== void 0) {
+              const sourceRow = await this.requireSession(gateway, { ...args, sessionId: args.forkFromSessionId }, active2);
+              const page = await first(
+                gateway,
+                "session/follow",
+                { request: { address: address(args.forkFromSessionId), maxMessages: 20 } },
+                active2
+              );
+              if (page.type !== "snapshot") fail3("INVALID_SESSION_SNAPSHOT");
+              forkPrompt = buildRemoteForkHandoffPrompt({
+                backend: "harness",
+                sourceSessionId: args.forkFromSessionId,
+                sourceTitle: sourceRow.title,
+                cwd: sourceWorkspace.path,
+                records: historyRecords(page),
+                instruction: args.forkInstruction
+              });
+            }
+            if (effectiveWorktree !== void 0 && effectiveWorktree.enabled !== false) {
+              const createdWorktree = await createWorktreeForSession(remote, args, effectiveWorktree, active2);
+              if (typeof createdWorktree.workspaceId !== "string" || createdWorktree.workspaceId.length === 0) {
+                fail3("WORKTREE_REGISTER_FAILED", true);
+              }
+              targetWorkspaceId = createdWorktree.workspaceId;
+              receipt.workspaceId = targetWorkspaceId;
+              receipt.worktree = toWorktreeReceipt(createdWorktree);
+            }
           } else {
             const row = await this.requireSession(gateway, args, active2);
             if (operation === "remote_select_preset") {
@@ -91536,18 +91914,22 @@ var RemoteSessionTools = class {
           active2.throwIfAborted();
           if (operation === "remote_create_session") {
             dispatched = true;
-            const createRequest = args.preset === void 0 ? { workspaceId: args.workspaceId } : { workspaceId: args.workspaceId, agentPreset: args.preset };
+            const createRequest = args.preset === void 0 ? { workspaceId: targetWorkspaceId } : { workspaceId: targetWorkspaceId, agentPreset: args.preset };
             const result2 = await gateway.dispatch("session/create", { args: { request: createRequest } }, active2);
             if (!result2.ok) {
               if (args.preset !== void 0 && result2.error?.code === "gateway/arguments-invalid") {
-                const fallback = await gateway.dispatch("session/create", { args: { request: { workspaceId: args.workspaceId } } }, active2);
+                const fallback = await gateway.dispatch("session/create", { args: { request: { workspaceId: targetWorkspaceId } } }, active2);
                 if (!fallback.ok) {
                   entry.receipt = { ...receipt, status: "rejected" };
                   return;
                 }
                 const sessionId2 = id3.parse(record8(fallback.value).sessionId);
                 receipt.sessionId = sessionId2;
-                entry.receipt = await this.selectPresetOnCreatedSession(gateway, receipt, sessionId2, args.preset, active2);
+                const selectedReceipt2 = await this.selectPresetOnCreatedSession(gateway, receipt, sessionId2, args.preset, active2);
+                if (selectedReceipt2.status === "accepted" && forkPrompt !== void 0) {
+                  selectedReceipt2.handoffDelivered = await dispatchHarnessForkHandoff(gateway, sessionId2, forkPrompt, active2);
+                }
+                entry.receipt = selectedReceipt2;
                 return;
               }
               entry.receipt = {
@@ -91562,18 +91944,36 @@ var RemoteSessionTools = class {
             receipt.sessionId = sessionId;
             const createdPreset = extractAgentPreset(value2);
             if (args.preset === void 0) {
-              entry.receipt = { ...receipt, sessionId, ...createdPreset === void 0 ? {} : { agentPreset: createdPreset }, status: "accepted" };
+              const handoffDelivered = forkPrompt === void 0 ? void 0 : await dispatchHarnessForkHandoff(gateway, sessionId, forkPrompt, active2);
+              entry.receipt = {
+                ...receipt,
+                sessionId,
+                ...createdPreset === void 0 ? {} : { agentPreset: createdPreset },
+                ...handoffDelivered === void 0 ? {} : { handoffDelivered },
+                status: "accepted"
+              };
               return;
             }
             if (createdPreset === args.preset) {
-              entry.receipt = { ...receipt, sessionId, agentPreset: createdPreset, status: "accepted" };
+              const handoffDelivered = forkPrompt === void 0 ? void 0 : await dispatchHarnessForkHandoff(gateway, sessionId, forkPrompt, active2);
+              entry.receipt = {
+                ...receipt,
+                sessionId,
+                agentPreset: createdPreset,
+                ...handoffDelivered === void 0 ? {} : { handoffDelivered },
+                status: "accepted"
+              };
               return;
             }
             if (createdPreset !== void 0) {
               entry.receipt = { ...receipt, sessionId, agentPreset: createdPreset, status: "rejected", reason: "PRESET_MISMATCH" };
               return;
             }
-            entry.receipt = await this.selectPresetOnCreatedSession(gateway, receipt, sessionId, args.preset, active2);
+            const selectedReceipt = await this.selectPresetOnCreatedSession(gateway, receipt, sessionId, args.preset, active2);
+            if (selectedReceipt.status === "accepted" && forkPrompt !== void 0) {
+              selectedReceipt.handoffDelivered = await dispatchHarnessForkHandoff(gateway, sessionId, forkPrompt, active2);
+            }
+            entry.receipt = selectedReceipt;
             return;
           }
           if (operation === "remote_select_preset") {
@@ -91704,6 +92104,148 @@ function target2(args) {
 }
 function address(sessionId) {
   return { kind: "session", sessionId };
+}
+async function createWorktreeForSession(remote, args, worktree, signal) {
+  if (remote.features.workspaceWorktree !== true) {
+    fail3("WORKTREE_UNAVAILABLE: This Host does not support isolated Git worktree sessions.", true);
+  }
+  const branchSpec = worktree.mode === "existing" ? { mode: "existing", branch: worktree.branch } : worktree.mode === "create" || worktree.mode === void 0 && worktree.branch !== void 0 ? {
+    mode: "create",
+    branch: worktree.branch,
+    ...worktree.baseBranch === void 0 ? {} : { baseBranch: worktree.baseBranch }
+  } : {
+    mode: "auto",
+    ...worktree.baseBranch === void 0 ? {} : { baseBranch: worktree.baseBranch }
+  };
+  const client = new WorkspaceWorktreeClient(remote.client);
+  try {
+    return await client.create({
+      target: { kind: "workspace", backend: args.backend, workspaceId: args.workspaceId },
+      branchSpec,
+      ...worktree.name === void 0 ? {} : { name: worktree.name },
+      registerWorkspace: true,
+      operationId: args.operationId
+    }, signal);
+  } catch (error62) {
+    if (error62 instanceof RemoteSessionToolError) throw error62;
+    const code = error62 instanceof Error && "code" in error62 && typeof error62.code === "string" ? error62.code : void 0;
+    if (code !== void 0 && (code.startsWith("WORKTREE_") || code === "REQUEST_CONFLICT" || code === "RATE_LIMITED" || code === "RPC_TIMEOUT" || code === "FEATURE_NOT_SUPPORTED" || code === "INVALID_MESSAGE")) {
+      fail3(code, true);
+    }
+    fail3("WORKTREE_CREATE_FAILED", true);
+    throw new RemoteSessionToolError("WORKTREE_CREATE_FAILED", true);
+  }
+}
+function toWorktreeReceipt(created) {
+  return {
+    path: created.worktreePath,
+    branch: created.branch,
+    ...created.baseBranch === void 0 ? {} : { baseBranch: created.baseBranch },
+    mainRepoPath: created.mainRepoPath,
+    worktreeName: created.worktreeName,
+    created: created.created
+  };
+}
+async function dispatchHarnessForkHandoff(gateway, sessionId, handoffPrompt, signal) {
+  try {
+    const res = await gateway.dispatch("session/prompt", {
+      args: {
+        request: {
+          sessionId,
+          requestId: uuidV7(),
+          mode: "queue",
+          content: [{ type: "text", text: handoffPrompt }]
+        }
+      }
+    }, signal);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+function escapeHandoffTags(text) {
+  return text.replace(/<(\/?handoff_context)/giu, "&lt;$1").replace(/<!--(\s*dsh-handoff:)/giu, "&lt;!--$1");
+}
+function extractTextFromEventData(data2) {
+  const parts = [];
+  const content = data2.content ?? record8(data2.message).content;
+  if (typeof content === "string") {
+    parts.push(content);
+  } else if (Array.isArray(content)) {
+    for (const block of content) {
+      const item = record8(block);
+      if (item.type === "text" && typeof item.text === "string") {
+        parts.push(item.text);
+      }
+    }
+  }
+  if (parts.length === 0 && typeof data2.text === "string") {
+    parts.push(data2.text);
+  }
+  return parts.join("\n").trim();
+}
+function buildRemoteForkHandoffPrompt(input4) {
+  const entries = [];
+  for (const row of input4.records) {
+    const event2 = record8(row.event);
+    const type = String(event2.type ?? "");
+    const data2 = record8(event2.data);
+    if (type === "user/message" || type === "user_message" || type === "user") {
+      const text = extractTextFromEventData(data2);
+      if (text.length > 0) entries.push(`[User]
+${escapeHandoffTags(text.slice(0, 2e3))}`);
+    } else if (type === "agent/message" || type === "agent_message" || type === "assistant/message" || type === "assistant_message" || type === "assistant") {
+      const text = extractTextFromEventData(data2);
+      if (text.length > 0) entries.push(`[Assistant]
+${escapeHandoffTags(text.slice(0, 2e3))}`);
+    }
+  }
+  const maxTranscriptChars = 18e3;
+  const selected = [];
+  let used = 0;
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const block = entries[i];
+    if (selected.length > 0 && used + block.length + 2 > maxTranscriptChars) break;
+    selected.unshift(block.slice(0, maxTranscriptChars));
+    used += block.length + 2;
+  }
+  const omittedTurns = entries.length - selected.length;
+  const meta3 = {
+    sourceBackend: input4.backend,
+    targetBackend: input4.backend,
+    ...input4.sourceTitle ? { sourceTitle: input4.sourceTitle.slice(0, 200) } : {},
+    version: 1,
+    sourceSessionId: input4.sourceSessionId,
+    ...input4.cwd ? { cwd: input4.cwd.slice(0, 512) } : {},
+    preset: "continue",
+    turnsCount: selected.length,
+    filesCount: 0,
+    omittedTurns,
+    createdAt: Date.now()
+  };
+  const metaJson = JSON.stringify(meta3).replace(/--/gu, "\\u002d\\u002d").replace(/</gu, "\\u003c").replace(/>/gu, "\\u003e");
+  const headerLines = [
+    `Handoff from ${input4.backend} to ${input4.backend} (source session: ${input4.sourceSessionId}${input4.sourceTitle ? `, title: "${escapeHandoffTags(input4.sourceTitle.replace(/\s+/gu, " ").trim())}"` : ""}).`,
+    `Workspace directory: ${input4.cwd ? escapeHandoffTags(input4.cwd.trim()) : "(unspecified)"}`,
+    "Forked into an isolated Git worktree. Original session and main workspace remain isolated.",
+    "Do NOT re-run completed steps, do NOT revert prior work unless instructed, and do NOT spawn another handoff or sub-thread. Proceed directly with the user instruction after this handoff context block."
+  ];
+  const sections = [headerLines.join("\n")];
+  if (selected.length > 0) {
+    const omittedSuffix = omittedTurns > 0 ? `, ${omittedTurns} earlier items omitted` : "";
+    sections.push(`Conversation history (${selected.length} turns${omittedSuffix}):
+
+${selected.join("\n\n")}`);
+  }
+  const envelope = `<!-- dsh-handoff:v1 ${metaJson} -->
+<handoff_context>
+${sections.join("\n\n")}
+</handoff_context>`;
+  const rawInstruction = input4.instruction?.trim();
+  const safeInstruction = rawInstruction && rawInstruction.length > 0 ? rawInstruction.startsWith("/") ? `Continue: ${rawInstruction}` : rawInstruction : "Continue from the forked session context above in this isolated Git worktree.";
+  return `${envelope}
+
+${safeInstruction}`;
 }
 function extractAgentPreset(...sources) {
   for (const source of sources) {
@@ -91901,8 +92443,8 @@ var Queue = class {
         this.bytes -= entry.bytes;
         yield entry.value;
       } else if (this.closed) break;
-      else await new Promise((resolve12) => {
-        this.wake = resolve12;
+      else await new Promise((resolve13) => {
+        this.wake = resolve13;
       });
     }
     if (this.error) throw this.error;
@@ -91975,8 +92517,8 @@ var TerminalCarrierCompat = class {
     const abort = () => entry.control.abort();
     signal.addEventListener("abort", abort, { once: true });
     try {
-      await new Promise((resolve12, reject) => {
-        entry.pending.set(sequence2, { resolve: resolve12, reject });
+      await new Promise((resolve13, reject) => {
+        entry.pending.set(sequence2, { resolve: resolve13, reject });
         try {
           entry.queue.push(value);
         } catch (error62) {
@@ -92013,8 +92555,8 @@ async function openRemoteTerminal(target3, payload, signal, uplink) {
     throw error62;
   }
   let startInput;
-  const ready = new Promise((resolve12) => {
-    startInput = resolve12;
+  const ready = new Promise((resolve13) => {
+    startInput = resolve13;
   });
   lifetime2.addEventListener("abort", startInput, { once: true });
   if (lifetime2.aborted) startInput();
@@ -92536,8 +93078,8 @@ var ExternalNativePeerConnection = class {
   request(method, payload) {
     if (this.closed) return Promise.reject(new Error("native rtc helper is closed"));
     const id7 = this.nextRequestId++;
-    const promise2 = new Promise((resolve12, reject) => {
-      this.pending.set(id7, { resolve: resolve12, reject });
+    const promise2 = new Promise((resolve13, reject) => {
+      this.pending.set(id7, { resolve: resolve13, reject });
     });
     this.write({ id: id7, method, payload });
     return promise2;
@@ -93515,10 +94057,10 @@ function parseRouteTarget(value) {
 async function detectRouteHostIpv4(target3, timeoutMs) {
   const socket = createSocket4("udp4");
   try {
-    return await new Promise((resolve12, reject) => {
+    return await new Promise((resolve13, reject) => {
       const timer2 = setTimeout(() => {
         cleanup();
-        resolve12(void 0);
+        resolve13(void 0);
       }, timeoutMs);
       const cleanup = () => {
         clearTimeout(timer2);
@@ -93532,7 +94074,7 @@ async function detectRouteHostIpv4(target3, timeoutMs) {
       socket.connect(target3.port, target3.host, () => {
         cleanup();
         const address2 = socket.address();
-        resolve12(typeof address2 === "string" ? void 0 : address2.address);
+        resolve13(typeof address2 === "string" ? void 0 : address2.address);
       });
     });
   } finally {
@@ -93690,6 +94232,10 @@ var ClientModeRuntime = class {
       listCursorWorkspaces: (...args) => owner.listCursorWorkspaces(...args),
       openCursorWorkspace: (...args) => owner.openCursorWorkspace(...args),
       createCursorWorkspace: (...args) => owner.createCursorWorkspace(...args),
+      inspectWorktree: (...args) => owner.inspectWorktree(...args),
+      listWorktrees: (...args) => owner.listWorktrees(...args),
+      createWorktree: (...args) => owner.createWorktree(...args),
+      removeWorktree: (...args) => owner.removeWorktree(...args),
       consumeWorkspaceSelection: (...args) => owner.consumeWorkspaceSelection(...args),
       activeCodexRemote: (...args) => owner.codexStreamBridge.activeCodexRemote(...args),
       requireLocalCodex: (...args) => owner.codexStreamBridge.requireLocalCodex(...args),
@@ -93751,6 +94297,7 @@ var ClientModeRuntime = class {
   clientAuthorizationEpoch = 0;
   connected;
   pendingWorkspaceSelection;
+  activeWorktree;
   codexVirtual;
   codexVirtualSelection;
   codexOpenedSessions = /* @__PURE__ */ new Map();
@@ -93866,6 +94413,7 @@ var ClientModeRuntime = class {
         }
       },
       remoteFeatures: this.connected?.features ?? remoteHostFeatures(),
+      ...this.activeWorktree === void 0 ? {} : { worktree: { ...this.activeWorktree } },
       ...this.pendingWorkspaceSelection === void 0 ? {} : { workspaceSelection: { ...this.pendingWorkspaceSelection } },
       backend: this.cursorVirtual !== void 0 ? this.acpVirtualBackend : this.codexVirtual === void 0 ? "harness" : "codex",
       hostAuthorizationAvailable: this.host !== void 0,
@@ -94191,8 +94739,57 @@ var ClientModeRuntime = class {
     this.selectRemoteTarget(remote);
     const workspaceId = workspaceRecordId(workspace2.workspace);
     this.pendingWorkspaceSelection = { targetDeviceId: remote.target.deviceId, workspaceId };
+    await this.refreshActiveWorktree(remote, { kind: "workspace", backend: "harness", workspaceId }, path, signal);
     this.logger.info("Remote workspace opened", { targetDeviceId: shortId(remote.target.deviceId) });
     return { ...this.status(), workspace: workspace2 };
+  }
+  async requireWorktreeClient(targetDeviceId, signal) {
+    const remote = await this.ensureConnected(targetDeviceId, signal);
+    await this.refreshRemoteFeatures(remote);
+    if (remote.features.workspaceWorktree !== true) {
+      throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not support isolated Git worktrees.");
+    }
+    return { remote, client: new WorkspaceWorktreeClient(remote.client) };
+  }
+  async refreshActiveWorktree(remote, target3, fallbackPath, signal) {
+    if (remote.features.workspaceWorktree !== true) {
+      this.activeWorktree = void 0;
+      return;
+    }
+    try {
+      const inspected = await new WorkspaceWorktreeClient(remote.client).inspect({ target: target3 }, signal);
+      if (inspected.isGitRepo && inspected.isManagedWorktree) {
+        this.activeWorktree = {
+          ...inspected.currentBranch === void 0 ? {} : { branch: inspected.currentBranch },
+          path: inspected.workspacePath ?? fallbackPath ?? "",
+          isManagedWorktree: true
+        };
+        return;
+      }
+      this.activeWorktree = void 0;
+    } catch {
+      this.activeWorktree = void 0;
+    }
+  }
+  async inspectWorktree(targetDeviceId, params, signal) {
+    const { client } = await this.requireWorktreeClient(targetDeviceId, signal);
+    return client.inspect(params, signal);
+  }
+  async listWorktrees(targetDeviceId, params, signal) {
+    const { client } = await this.requireWorktreeClient(targetDeviceId, signal);
+    return client.list(params, signal);
+  }
+  async createWorktree(targetDeviceId, params, signal) {
+    const { client } = await this.requireWorktreeClient(targetDeviceId, signal);
+    return client.create(params, signal);
+  }
+  async removeWorktree(targetDeviceId, params, signal) {
+    const { client } = await this.requireWorktreeClient(targetDeviceId, signal);
+    const removed = await client.remove(params, signal);
+    if (this.activeWorktree !== void 0 && this.activeWorktree.path === removed.worktreePath) {
+      this.activeWorktree = void 0;
+    }
+    return removed;
   }
   async listCodexWorkspaces(targetDeviceId, signal) {
     const remote = await this.ensureConnected(targetDeviceId, signal);
@@ -94247,6 +94844,7 @@ var ClientModeRuntime = class {
         backend: "codex",
         ...preferredSessionId === void 0 ? {} : { sessionId: preferredSessionId }
       };
+      await this.refreshActiveWorktree(remote, { kind: "workspace", backend: "codex", workspaceId }, workspace2.path, signal);
       this.logger.info("CodeX virtual workspace opened", { targetDeviceId: shortId(remote.target.deviceId) });
       return { ...this.status(), workspace: workspace2 };
     } catch (error62) {
@@ -94333,6 +94931,7 @@ var ClientModeRuntime = class {
         backend,
         ...preferredSessionId === void 0 ? {} : { sessionId: preferredSessionId }
       };
+      await this.refreshActiveWorktree(remote, { kind: "workspace", backend, workspaceId: workspace2.workspaceId }, workspace2.path, signal);
     } catch (error62) {
       await virtual.close();
       throw error62;
@@ -94376,6 +94975,7 @@ var ClientModeRuntime = class {
         workspaceId: workspace2.workspaceId,
         backend
       };
+      await this.refreshActiveWorktree(remote, { kind: "workspace", backend, workspaceId: workspace2.workspaceId }, workspace2.path, signal);
       this.logger.info(`${backend} virtual workspace created`, { targetDeviceId: shortId(remote.target.deviceId) });
       return { ...this.status(), workspace: workspace2 };
     } catch (error62) {
@@ -94412,6 +95012,7 @@ var ClientModeRuntime = class {
     this.connected = void 0;
     this.connectionProgress = void 0;
     this.pendingWorkspaceSelection = void 0;
+    this.activeWorktree = void 0;
     this.gatewaySwitch.selectLocal();
     const results = await Promise.allSettled([
       this.closeCodexVirtual(),
@@ -95640,7 +96241,7 @@ async function withIdentityLock(directory, operation) {
         "IDENTITY_LOCKED"
       );
     }
-    await new Promise((resolve12) => setTimeout(resolve12, delay2));
+    await new Promise((resolve13) => setTimeout(resolve13, delay2));
     delay2 = Math.min(delay2 * 2, LOCK_RETRY_MAX_MS);
   }
   try {
@@ -96940,7 +97541,7 @@ var HostAttentionTracker = class {
   }
   waitBotBackoff(delayMs) {
     if (this.closed) return Promise.resolve();
-    return new Promise((resolve12) => {
+    return new Promise((resolve13) => {
       const done = () => {
         if (this.botObserverRetryTimer !== void 0) {
           clearTimeout(this.botObserverRetryTimer);
@@ -96949,7 +97550,7 @@ var HostAttentionTracker = class {
         if (this.botObserverRetryWake === done) {
           this.botObserverRetryWake = void 0;
         }
-        resolve12();
+        resolve13();
       };
       this.botObserverRetryWake = done;
       this.botObserverRetryTimer = setTimeout(done, delayMs);
@@ -97207,7 +97808,7 @@ var HostAttentionTracker = class {
   }
   waitBackoff(delayMs) {
     if (this.closed) return Promise.resolve();
-    return new Promise((resolve12) => {
+    return new Promise((resolve13) => {
       let settled = false;
       const done = () => {
         if (settled) return;
@@ -97217,7 +97818,7 @@ var HostAttentionTracker = class {
           this.observerRetryTimer = void 0;
         }
         this.observerRetryWake = void 0;
-        resolve12();
+        resolve13();
       };
       this.observerRetryWake = done;
       this.observerRetryTimer = setTimeout(done, Math.max(0, delayMs));
@@ -97869,42 +98470,404 @@ async function resolveGitExecutable(options = {}) {
   }
   return void 0;
 }
-var WorkspaceGitHost = class {
-  constructor(resolveRoot, options = {}) {
-    this.resolveRoot = resolveRoot;
-    this.timeoutMs = options.timeoutMs ?? WORKSPACE_GIT_TIMEOUT_MS;
-    this.maxConcurrent = options.maxConcurrent ?? WORKSPACE_GIT_MAX_CONCURRENT;
-    this.rootCacheTtlMs = options.rootCacheTtlMs ?? ROOT_CACHE_TTL_MS;
-    this.now = options.now ?? Date.now;
-    this.env = options.env ?? process.env;
-    this.sanitizedEnv = buildSanitizedGitEnv(this.env);
-    this.platform = options.platform ?? process.platform;
-    this.gitExecutableOverride = options.gitExecutable;
-    this.spawnProcess = options.spawnProcess ?? spawn2;
-    this.turnDiffStore = options.turnDiffStore;
-  }
+var GitRepoRunner = class {
   lifetime = new AbortController();
   activeChildren = /* @__PURE__ */ new Set();
-  rootCache = /* @__PURE__ */ new Map();
   timeoutMs;
   maxConcurrent;
-  rootCacheTtlMs;
   now;
   env;
   sanitizedEnv;
   platform;
   gitExecutableOverride;
   spawnProcess;
-  turnDiffStore;
+  closedCode;
+  unavailableCode;
+  unsafeRepoCode;
+  failedCode;
   cachedGitBin;
   inFlight = 0;
   closed = false;
+  constructor(options = {}) {
+    this.timeoutMs = options.timeoutMs ?? WORKSPACE_GIT_TIMEOUT_MS;
+    this.maxConcurrent = options.maxConcurrent ?? WORKSPACE_GIT_MAX_CONCURRENT;
+    this.now = options.now ?? Date.now;
+    this.env = options.env ?? process.env;
+    this.sanitizedEnv = buildSanitizedGitEnv(this.env);
+    this.platform = options.platform ?? process.platform;
+    this.gitExecutableOverride = options.gitExecutable;
+    this.spawnProcess = options.spawnProcess ?? spawn2;
+    this.closedCode = options.errorCodes?.closed ?? "WORKSPACE_GIT_CLOSED";
+    this.unavailableCode = options.errorCodes?.unavailable ?? "WORKSPACE_GIT_UNAVAILABLE";
+    this.unsafeRepoCode = options.errorCodes?.unsafeRepo ?? "WORKSPACE_GIT_UNSAFE_REPO";
+    this.failedCode = options.errorCodes?.failed ?? "WORKSPACE_GIT_FAILED";
+  }
+  isClosed() {
+    return this.closed || this.lifetime.signal.aborted;
+  }
+  assertLive() {
+    if (this.closed || this.lifetime.signal.aborted) {
+      throw new RpcError(this.closedCode, "The workspace git service is closed.");
+    }
+  }
+  remainingTimeoutMs(deadlineMs) {
+    if (deadlineMs === void 0) return this.timeoutMs;
+    const remaining = deadlineMs - this.now();
+    if (remaining <= 0) {
+      throw new RpcError("RPC_TIMEOUT", "The workspace git command timed out.", void 0, true);
+    }
+    return Math.min(this.timeoutMs, remaining);
+  }
+  async withConcurrencySlot(operation) {
+    this.assertLive();
+    if (this.inFlight >= this.maxConcurrent) {
+      throw new RpcError("RATE_LIMITED", "Too many workspace git requests are pending.", void 0, true);
+    }
+    this.inFlight += 1;
+    try {
+      return await operation();
+    } finally {
+      this.inFlight -= 1;
+    }
+  }
+  async closeAll() {
+    this.closed = true;
+    this.lifetime.abort();
+    const pending = [];
+    for (const active2 of this.activeChildren) {
+      killProcess(active2.child);
+      pending.push(active2.done);
+    }
+    if (pending.length === 0) return;
+    let timer2;
+    await Promise.race([
+      Promise.allSettled(pending),
+      new Promise((resolve13) => {
+        timer2 = setTimeout(resolve13, CLOSE_GRACE_MS);
+        timer2.unref?.();
+      })
+    ]);
+    if (timer2 !== void 0) clearTimeout(timer2);
+  }
+  async getGitBin(cwd2) {
+    if (typeof this.gitExecutableOverride === "string") {
+      return this.gitExecutableOverride;
+    }
+    if (typeof this.gitExecutableOverride === "function") {
+      const resolved2 = await this.gitExecutableOverride();
+      if (!resolved2) {
+        throw new RpcError(this.unavailableCode, "Git is unavailable on this Host.");
+      }
+      return resolved2;
+    }
+    if (this.cachedGitBin !== void 0) {
+      const binDir = dirname6(this.cachedGitBin);
+      if (!await isSameDirectory(binDir, cwd2, this.platform)) {
+        return this.cachedGitBin;
+      }
+    }
+    const resolved = await resolveGitExecutable({ cwd: cwd2, env: this.env, platform: this.platform });
+    if (resolved === void 0) {
+      throw new RpcError(this.unavailableCode, "Git is unavailable on this Host.");
+    }
+    this.cachedGitBin = resolved;
+    return resolved;
+  }
+  async runGit(args, options) {
+    this.assertLive();
+    if (options.signal?.aborted) {
+      throw new RpcError(this.closedCode, "The workspace git operation was aborted.");
+    }
+    const remainingMs = this.remainingTimeoutMs(options.deadlineMs);
+    const gitBin = await this.getGitBin(options.cwd);
+    this.assertLive();
+    if (options.signal?.aborted) {
+      throw new RpcError(this.closedCode, "The workspace git operation was aborted.");
+    }
+    const childTimeoutMs = this.remainingTimeoutMs(options.deadlineMs);
+    const spawnArgs = options.filterOverrides !== void 0 ? [...SAFE_GIT_ARGS, ...options.filterOverrides.args, ...args] : [...SAFE_GIT_ARGS, ...args];
+    const spawnEnv = options.filterOverrides !== void 0 ? options.filterOverrides.env : this.sanitizedEnv;
+    return new Promise((resolvePromise, rejectPromise) => {
+      const child = this.spawnProcess(gitBin, spawnArgs, {
+        cwd: options.cwd,
+        env: spawnEnv,
+        stdio: ["ignore", "pipe", "pipe"],
+        windowsHide: true
+      });
+      let settled = false;
+      let timedOut = false;
+      let aborted2 = false;
+      let stdoutTruncated = false;
+      let stdoutBytes = 0;
+      let stderrBytes = 0;
+      const stdoutChunks = [];
+      const stderrChunks = [];
+      let markDone;
+      const done = new Promise((resolveDone) => {
+        markDone = resolveDone;
+      });
+      const activeEntry = { child, done };
+      this.activeChildren.add(activeEntry);
+      const cleanup = () => {
+        clearTimeout(timer2);
+        this.lifetime.signal.removeEventListener("abort", onAbort);
+        options.signal?.removeEventListener("abort", onAbort);
+        this.activeChildren.delete(activeEntry);
+        markDone();
+      };
+      const onAbort = () => {
+        aborted2 = true;
+        killProcess(child);
+      };
+      this.lifetime.signal.addEventListener("abort", onAbort, { once: true });
+      options.signal?.addEventListener("abort", onAbort, { once: true });
+      if (this.lifetime.signal.aborted || options.signal?.aborted) {
+        onAbort();
+      }
+      const timer2 = setTimeout(() => {
+        timedOut = true;
+        killProcess(child);
+      }, Math.min(remainingMs, childTimeoutMs));
+      timer2.unref?.();
+      child.stdout.on("data", (chunk) => {
+        if (stdoutTruncated) return;
+        if (stdoutBytes + chunk.length > options.maxStdoutBytes) {
+          const remaining = options.maxStdoutBytes - stdoutBytes;
+          if (remaining > 0) {
+            stdoutChunks.push(chunk.subarray(0, remaining));
+            stdoutBytes += remaining;
+          }
+          stdoutTruncated = true;
+          killProcess(child);
+          return;
+        }
+        stdoutChunks.push(chunk);
+        stdoutBytes += chunk.length;
+      });
+      child.stderr.on("data", (chunk) => {
+        if (stderrBytes >= MAX_STDERR_BYTES) return;
+        const remaining = MAX_STDERR_BYTES - stderrBytes;
+        const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+        stderrChunks.push(slice);
+        stderrBytes += slice.length;
+      });
+      child.once("error", (error62) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (aborted2) {
+          rejectPromise(new RpcError(this.closedCode, "The workspace git service is closed."));
+          return;
+        }
+        if (error62.code === "ENOENT") {
+          rejectPromise(new RpcError(this.unavailableCode, "Git is unavailable on this Host."));
+          return;
+        }
+        rejectPromise(new RpcError(this.failedCode, "The workspace git command failed."));
+      });
+      child.once("close", (code) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        const stdout = Buffer.concat(stdoutChunks);
+        const stderr = Buffer.concat(stderrChunks).toString("utf8");
+        if (aborted2) {
+          rejectPromise(new RpcError(this.closedCode, "The workspace git service is closed."));
+          return;
+        }
+        if (timedOut) {
+          rejectPromise(new RpcError("RPC_TIMEOUT", "The workspace git command timed out.", void 0, true));
+          return;
+        }
+        if (stdoutTruncated && options.allowTruncate) {
+          resolvePromise({ exitCode: 0, stdout, stderr, stdoutTruncated: true });
+          return;
+        }
+        if (code !== 0 && isDubiousOwnershipStderr(stderr)) {
+          rejectPromise(new RpcError(
+            this.unsafeRepoCode,
+            "Git rejected this workspace because of repository ownership checks."
+          ));
+          return;
+        }
+        resolvePromise({
+          exitCode: code ?? 1,
+          stdout,
+          stderr,
+          stdoutTruncated
+        });
+      });
+    });
+  }
+  /**
+   * Prevent forged `.git` gitfile escapes pointing at an unrelated repository on
+   * the host: allow `.git` inside `canonicalToplevel`, or external gitdirs only
+   * when a host-owned backlink (`<gitdir>/gitdir` for linked worktrees or
+   * `<gitdir>/config` `core.worktree` for submodules) resolves back to
+   * `canonicalToplevel`.
+   */
+  async verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal) {
+    if (rawGitDir.length === 0) {
+      throw new RpcError(this.unsafeRepoCode, "Git directory does not match the workspace repository.");
+    }
+    let canonicalGitDir;
+    try {
+      canonicalGitDir = await realpath2(rawGitDir);
+    } catch {
+      throw new RpcError(this.unsafeRepoCode, "Git directory does not match the workspace repository.");
+    }
+    const sameDrive = !(this.platform === "win32" && process.platform === "win32") || parse3(canonicalToplevel).root.toLowerCase() === parse3(canonicalGitDir).root.toLowerCase();
+    if (sameDrive && !isPathOutside(relative(canonicalToplevel, canonicalGitDir))) {
+      return;
+    }
+    let dotGitInfo;
+    try {
+      dotGitInfo = await lstat5(join7(canonicalToplevel, ".git"));
+    } catch {
+      throw new RpcError(this.unsafeRepoCode, "Git directory does not match the workspace repository.");
+    }
+    if (dotGitInfo.isSymbolicLink() || !dotGitInfo.isFile()) {
+      throw new RpcError(this.unsafeRepoCode, "Git directory does not match the workspace repository.");
+    }
+    const backlink = await readBoundedRegularText(join7(canonicalGitDir, "gitdir"), MAX_GITDIR_BACKLINK_BYTES);
+    if (backlink !== void 0) {
+      const trimmed = backlink.trim();
+      if (trimmed.length > 0) {
+        const resolvedBacklink = resolve4(canonicalGitDir, trimmed);
+        const expectedName = basename5(resolvedBacklink);
+        const nameMatches = this.platform === "win32" ? expectedName.toLowerCase() === ".git" : expectedName === ".git";
+        if (nameMatches) {
+          try {
+            const backlinkParent = await realpath2(dirname6(resolvedBacklink));
+            if (normalizeDirForCompare(backlinkParent, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
+              return;
+            }
+          } catch {
+          }
+        }
+      }
+    }
+    const configPath = join7(canonicalGitDir, "config");
+    let configInfo;
+    try {
+      configInfo = await lstat5(configPath);
+    } catch {
+      configInfo = void 0;
+    }
+    if (configInfo !== void 0 && !configInfo.isSymbolicLink() && configInfo.isFile()) {
+      const wtResult = await this.runGit(["config", "--no-includes", "--file", configPath, "--get", "core.worktree"], {
+        cwd: canonicalToplevel,
+        allowTruncate: false,
+        maxStdoutBytes: MAX_GITDIR_BACKLINK_BYTES,
+        deadlineMs,
+        signal
+      });
+      if (wtResult.exitCode === 0) {
+        const rawWorktree = wtResult.stdout.toString("utf8").trim();
+        if (rawWorktree.length > 0) {
+          try {
+            const resolvedWt = await realpath2(resolve4(canonicalGitDir, rawWorktree));
+            if (normalizeDirForCompare(resolvedWt, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
+              return;
+            }
+          } catch {
+          }
+        }
+      }
+    }
+    throw new RpcError(this.unsafeRepoCode, "Git directory does not match the workspace repository.");
+  }
+  async collectFilterOverrides(canonicalRoot, deadlineMs, signal) {
+    const configResult = await this.runGit(
+      ["config", "--includes", "--null", "--name-only", "--get-regexp", "^(filter\\.|extensions\\.partialclone$|remote\\..*\\.promisor$)"],
+      {
+        cwd: canonicalRoot,
+        allowTruncate: false,
+        maxStdoutBytes: MAX_FILTER_CONFIG_BYTES,
+        deadlineMs,
+        signal
+      }
+    );
+    if (configResult.stdoutTruncated) {
+      throw new RpcError(this.unsafeRepoCode, "Repository filter configuration exceeded safe limits.");
+    }
+    if (configResult.exitCode === 1) {
+      return void 0;
+    }
+    if (configResult.exitCode !== 0) {
+      throw new RpcError(this.failedCode, "Failed to inspect repository filter configuration.");
+    }
+    const { tokens } = splitNulTerminated(configResult.stdout);
+    const names = /* @__PURE__ */ new Set();
+    for (const key of tokens) {
+      if (key.length === 0) continue;
+      const lower = key.toLowerCase();
+      if (lower === "extensions.partialclone" || lower.startsWith("remote.") && lower.endsWith(".promisor")) {
+        throw new RpcError(this.unsafeRepoCode, "Partial-clone promisor repositories are not supported for read-only inspection.");
+      }
+      const firstDot = key.indexOf(".");
+      const lastDot = key.lastIndexOf(".");
+      if (firstDot <= 0 || lastDot <= firstDot) continue;
+      const subsection = key.slice(firstDot + 1, lastDot);
+      if (subsection.length === 0) continue;
+      if (/[\r\n\0]/.test(subsection)) {
+        throw new RpcError(this.unsafeRepoCode, "Repository filter configuration contains an unsafe filter name.");
+      }
+      names.add(subsection);
+      if (names.size > MAX_FILTER_DRIVERS) {
+        throw new RpcError(this.unsafeRepoCode, "Repository filter configuration exceeded safe limits.");
+      }
+    }
+    if (names.size === 0) return void 0;
+    const args = [];
+    const env = { ...this.sanitizedEnv };
+    let count = 0;
+    for (const name2 of names) {
+      for (const [field, value] of [
+        ["clean", ""],
+        ["smudge", ""],
+        ["process", ""],
+        ["required", "false"]
+      ]) {
+        const key = `filter.${name2}.${field}`;
+        env[`GIT_CONFIG_KEY_${count}`] = key;
+        env[`GIT_CONFIG_VALUE_${count}`] = value;
+        count += 1;
+        if (!name2.includes("=")) {
+          args.push("-c", `${key}=${value}`);
+        }
+      }
+    }
+    env.GIT_CONFIG_COUNT = String(count);
+    return { args, env };
+  }
+};
+var WorkspaceGitHost = class {
+  constructor(resolveRoot, options = {}) {
+    this.resolveRoot = resolveRoot;
+    this.runner = new GitRepoRunner(options);
+    this.rootCacheTtlMs = options.rootCacheTtlMs ?? ROOT_CACHE_TTL_MS;
+    this.turnDiffStore = options.turnDiffStore;
+  }
+  runner;
+  rootCache = /* @__PURE__ */ new Map();
+  rootCacheTtlMs;
+  turnDiffStore;
+  get timeoutMs() {
+    return this.runner.timeoutMs;
+  }
+  get now() {
+    return this.runner.now;
+  }
+  get platform() {
+    return this.runner.platform;
+  }
   /**
    * Resolve and verify the session's Git repository for Host-side turn-diff
    * capture, sharing the same canonical-root and gitdir safety checks.
    */
   async inspectSessionRepo(sessionId, signal) {
-    if (this.closed || this.lifetime.signal.aborted || signal?.aborted) return void 0;
+    if (this.runner.isClosed() || signal?.aborted) return void 0;
     const deadlineMs = this.now() + this.timeoutMs;
     let canonicalRoot;
     try {
@@ -98232,49 +99195,17 @@ var WorkspaceGitHost = class {
     });
   }
   async closeAll() {
-    this.closed = true;
-    this.lifetime.abort();
     this.rootCache.clear();
-    const pending = [];
-    for (const active2 of this.activeChildren) {
-      killProcess(active2.child);
-      pending.push(active2.done);
-    }
-    if (pending.length === 0) return;
-    let timer2;
-    await Promise.race([
-      Promise.allSettled(pending),
-      new Promise((resolve12) => {
-        timer2 = setTimeout(resolve12, CLOSE_GRACE_MS);
-        timer2.unref?.();
-      })
-    ]);
-    if (timer2 !== void 0) clearTimeout(timer2);
+    await this.runner.closeAll();
   }
-  async withConcurrencySlot(operation) {
-    this.assertLive();
-    if (this.inFlight >= this.maxConcurrent) {
-      throw new RpcError("RATE_LIMITED", "Too many workspace git requests are pending.", void 0, true);
-    }
-    this.inFlight += 1;
-    try {
-      return await operation();
-    } finally {
-      this.inFlight -= 1;
-    }
+  withConcurrencySlot(operation) {
+    return this.runner.withConcurrencySlot(operation);
   }
   assertLive() {
-    if (this.closed || this.lifetime.signal.aborted) {
-      throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git service is closed.");
-    }
+    this.runner.assertLive();
   }
   remainingTimeoutMs(deadlineMs) {
-    if (deadlineMs === void 0) return this.timeoutMs;
-    const remaining = deadlineMs - this.now();
-    if (remaining <= 0) {
-      throw new RpcError("RPC_TIMEOUT", "The workspace git command timed out.", void 0, true);
-    }
-    return Math.min(this.timeoutMs, remaining);
+    return this.runner.remainingTimeoutMs(deadlineMs);
   }
   async resolveCanonicalRoot(sessionId, deadlineMs, externalSignal) {
     this.assertLive();
@@ -98284,14 +99215,14 @@ var WorkspaceGitHost = class {
     const cached2 = this.rootCache.get(sessionId);
     if (cached2 !== void 0 && this.now() - cached2.checkedAt < this.rootCacheTtlMs) {
       try {
-        const canonical2 = await validateCanonicalDirectory(cached2.sourceRoot);
+        const canonical2 = await validateWorkspaceDirectory(cached2.sourceRoot);
         if (canonical2 === cached2.root) return canonical2;
       } catch {
       }
       this.rootCache.delete(sessionId);
     }
     const remainingMs = this.remainingTimeoutMs(deadlineMs);
-    const signal = externalSignal === void 0 ? AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(remainingMs)]) : AbortSignal.any([this.lifetime.signal, externalSignal, AbortSignal.timeout(remainingMs)]);
+    const signal = externalSignal === void 0 ? AbortSignal.any([this.runner.lifetime.signal, AbortSignal.timeout(remainingMs)]) : AbortSignal.any([this.runner.lifetime.signal, externalSignal, AbortSignal.timeout(remainingMs)]);
     let sourceRoot;
     try {
       sourceRoot = await this.resolveRoot(sessionId, signal);
@@ -98308,7 +99239,7 @@ var WorkspaceGitHost = class {
     }
     let canonical;
     try {
-      canonical = await validateCanonicalDirectory(sourceRoot);
+      canonical = await validateWorkspaceDirectory(sourceRoot);
     } catch {
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
     }
@@ -98319,30 +99250,6 @@ var WorkspaceGitHost = class {
       if (oldest !== void 0) this.rootCache.delete(oldest);
     }
     return canonical;
-  }
-  async getGitBin(cwd2) {
-    if (typeof this.gitExecutableOverride === "string") {
-      return this.gitExecutableOverride;
-    }
-    if (typeof this.gitExecutableOverride === "function") {
-      const resolved2 = await this.gitExecutableOverride();
-      if (!resolved2) {
-        throw new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this Host.");
-      }
-      return resolved2;
-    }
-    if (this.cachedGitBin !== void 0) {
-      const binDir = dirname6(this.cachedGitBin);
-      if (!await isSameDirectory(binDir, cwd2, this.platform)) {
-        return this.cachedGitBin;
-      }
-    }
-    const resolved = await resolveGitExecutable({ cwd: cwd2, env: this.env, platform: this.platform });
-    if (resolved === void 0) {
-      throw new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this Host.");
-    }
-    this.cachedGitBin = resolved;
-    return resolved;
   }
   async inspectRepo(canonicalRoot, includeBranchInfo, deadlineMs, signal) {
     const toplevelResult = await this.runGit(["rev-parse", "--show-toplevel", "--absolute-git-dir"], {
@@ -98380,7 +99287,7 @@ var WorkspaceGitHost = class {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace is outside its Git repository.", "outside-root");
     }
     const prefix = rel.length === 0 ? "" : `${rel.split(sep2).join("/")}/`;
-    await this.verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal);
+    await this.runner.verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal);
     const [headResult, branchResult, filterOverrides] = await Promise.all([
       this.runGit(["rev-parse", "--verify", "--quiet", "--short", "HEAD"], {
         cwd: canonicalRoot,
@@ -98396,7 +99303,7 @@ var WorkspaceGitHost = class {
         deadlineMs,
         signal
       }) : Promise.resolve(void 0),
-      this.collectFilterOverrides(canonicalRoot, deadlineMs, signal)
+      this.runner.collectFilterOverrides(canonicalRoot, deadlineMs, signal)
     ]);
     const hasHead = headResult.exitCode === 0;
     const rawSha = hasHead ? headResult.stdout.toString("utf8").replace(/\r?\n$/, "") : "";
@@ -98415,148 +99322,6 @@ var WorkspaceGitHost = class {
       branch,
       filterOverrides
     };
-  }
-  /**
-   * Prevent forged `.git` gitfile escapes pointing at an unrelated repository on
-   * the host: allow `.git` inside `canonicalToplevel`, or external gitdirs only
-   * when a host-owned backlink (`<gitdir>/gitdir` for linked worktrees or
-   * `<gitdir>/config` `core.worktree` for submodules) resolves back to
-   * `canonicalToplevel`.
-   */
-  async verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal) {
-    if (rawGitDir.length === 0) {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-    }
-    let canonicalGitDir;
-    try {
-      canonicalGitDir = await realpath2(rawGitDir);
-    } catch {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-    }
-    const sameDrive = !(this.platform === "win32" && process.platform === "win32") || parse3(canonicalToplevel).root.toLowerCase() === parse3(canonicalGitDir).root.toLowerCase();
-    if (sameDrive && !isPathOutside(relative(canonicalToplevel, canonicalGitDir))) {
-      return;
-    }
-    let dotGitInfo;
-    try {
-      dotGitInfo = await lstat5(join7(canonicalToplevel, ".git"));
-    } catch {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-    }
-    if (dotGitInfo.isSymbolicLink() || !dotGitInfo.isFile()) {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-    }
-    const backlink = await readBoundedRegularText(join7(canonicalGitDir, "gitdir"), MAX_GITDIR_BACKLINK_BYTES);
-    if (backlink !== void 0) {
-      const trimmed = backlink.trim();
-      if (trimmed.length > 0) {
-        const resolvedBacklink = resolve4(canonicalGitDir, trimmed);
-        const expectedName = basename5(resolvedBacklink);
-        const nameMatches = this.platform === "win32" ? expectedName.toLowerCase() === ".git" : expectedName === ".git";
-        if (nameMatches) {
-          try {
-            const backlinkParent = await realpath2(dirname6(resolvedBacklink));
-            if (normalizeDirForCompare(backlinkParent, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
-              return;
-            }
-          } catch {
-          }
-        }
-      }
-    }
-    const configPath = join7(canonicalGitDir, "config");
-    let configInfo;
-    try {
-      configInfo = await lstat5(configPath);
-    } catch {
-      configInfo = void 0;
-    }
-    if (configInfo !== void 0 && !configInfo.isSymbolicLink() && configInfo.isFile()) {
-      const wtResult = await this.runGit(["config", "--no-includes", "--file", configPath, "--get", "core.worktree"], {
-        cwd: canonicalToplevel,
-        allowTruncate: false,
-        maxStdoutBytes: MAX_GITDIR_BACKLINK_BYTES,
-        deadlineMs,
-        signal
-      });
-      if (wtResult.exitCode === 0) {
-        const rawWorktree = wtResult.stdout.toString("utf8").trim();
-        if (rawWorktree.length > 0) {
-          try {
-            const resolvedWt = await realpath2(resolve4(canonicalGitDir, rawWorktree));
-            if (normalizeDirForCompare(resolvedWt, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
-              return;
-            }
-          } catch {
-          }
-        }
-      }
-    }
-    throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-  }
-  async collectFilterOverrides(canonicalRoot, deadlineMs, signal) {
-    const configResult = await this.runGit(
-      ["config", "--includes", "--null", "--name-only", "--get-regexp", "^(filter\\.|extensions\\.partialclone$|remote\\..*\\.promisor$)"],
-      {
-        cwd: canonicalRoot,
-        allowTruncate: false,
-        maxStdoutBytes: MAX_FILTER_CONFIG_BYTES,
-        deadlineMs,
-        signal
-      }
-    );
-    if (configResult.stdoutTruncated) {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration exceeded safe limits.");
-    }
-    if (configResult.exitCode === 1) {
-      return void 0;
-    }
-    if (configResult.exitCode !== 0) {
-      throw new RpcError("WORKSPACE_GIT_FAILED", "Failed to inspect repository filter configuration.");
-    }
-    const { tokens } = splitNulTerminated(configResult.stdout);
-    const names = /* @__PURE__ */ new Set();
-    for (const key of tokens) {
-      if (key.length === 0) continue;
-      const lower = key.toLowerCase();
-      if (lower === "extensions.partialclone" || lower.startsWith("remote.") && lower.endsWith(".promisor")) {
-        throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Partial-clone promisor repositories are not supported for read-only inspection.");
-      }
-      const firstDot = key.indexOf(".");
-      const lastDot = key.lastIndexOf(".");
-      if (firstDot <= 0 || lastDot <= firstDot) continue;
-      const subsection = key.slice(firstDot + 1, lastDot);
-      if (subsection.length === 0) continue;
-      if (/[\r\n\0]/.test(subsection)) {
-        throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration contains an unsafe filter name.");
-      }
-      names.add(subsection);
-      if (names.size > MAX_FILTER_DRIVERS) {
-        throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration exceeded safe limits.");
-      }
-    }
-    if (names.size === 0) return void 0;
-    const args = [];
-    const env = { ...this.sanitizedEnv };
-    let count = 0;
-    for (const name2 of names) {
-      for (const [field, value] of [
-        ["clean", ""],
-        ["smudge", ""],
-        ["process", ""],
-        ["required", "false"]
-      ]) {
-        const key = `filter.${name2}.${field}`;
-        env[`GIT_CONFIG_KEY_${count}`] = key;
-        env[`GIT_CONFIG_VALUE_${count}`] = value;
-        count += 1;
-        if (!name2.includes("=")) {
-          args.push("-c", `${key}=${value}`);
-        }
-      }
-    }
-    env.GIT_CONFIG_COUNT = String(count);
-    return { args, env };
   }
   async isPathTrackedInIndexOrHead(canonicalRoot, relPath, prefix, hasHead, filterOverrides, deadlineMs) {
     const lsFiles = await this.runGit(["--literal-pathspecs", "ls-files", "--error-unmatch", "--", relPath], {
@@ -98601,131 +99366,8 @@ var WorkspaceGitHost = class {
       deadlineMs
     );
   }
-  async runGit(args, options) {
-    this.assertLive();
-    if (options.signal?.aborted) {
-      throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git operation was aborted.");
-    }
-    const remainingMs = this.remainingTimeoutMs(options.deadlineMs);
-    const gitBin = await this.getGitBin(options.cwd);
-    this.assertLive();
-    if (options.signal?.aborted) {
-      throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git operation was aborted.");
-    }
-    const childTimeoutMs = this.remainingTimeoutMs(options.deadlineMs);
-    const spawnArgs = options.filterOverrides !== void 0 ? [...SAFE_GIT_ARGS, ...options.filterOverrides.args, ...args] : [...SAFE_GIT_ARGS, ...args];
-    const spawnEnv = options.filterOverrides !== void 0 ? options.filterOverrides.env : this.sanitizedEnv;
-    return new Promise((resolvePromise, rejectPromise) => {
-      const child = this.spawnProcess(gitBin, spawnArgs, {
-        cwd: options.cwd,
-        env: spawnEnv,
-        stdio: ["ignore", "pipe", "pipe"],
-        windowsHide: true
-      });
-      let settled = false;
-      let timedOut = false;
-      let aborted2 = false;
-      let stdoutTruncated = false;
-      let stdoutBytes = 0;
-      let stderrBytes = 0;
-      const stdoutChunks = [];
-      const stderrChunks = [];
-      let markDone;
-      const done = new Promise((resolveDone) => {
-        markDone = resolveDone;
-      });
-      const activeEntry = { child, done };
-      this.activeChildren.add(activeEntry);
-      const cleanup = () => {
-        clearTimeout(timer2);
-        this.lifetime.signal.removeEventListener("abort", onAbort);
-        options.signal?.removeEventListener("abort", onAbort);
-        this.activeChildren.delete(activeEntry);
-        markDone();
-      };
-      const onAbort = () => {
-        aborted2 = true;
-        killProcess(child);
-      };
-      this.lifetime.signal.addEventListener("abort", onAbort, { once: true });
-      options.signal?.addEventListener("abort", onAbort, { once: true });
-      if (this.lifetime.signal.aborted || options.signal?.aborted) {
-        onAbort();
-      }
-      const timer2 = setTimeout(() => {
-        timedOut = true;
-        killProcess(child);
-      }, Math.min(remainingMs, childTimeoutMs));
-      timer2.unref?.();
-      child.stdout.on("data", (chunk) => {
-        if (stdoutTruncated) return;
-        if (stdoutBytes + chunk.length > options.maxStdoutBytes) {
-          const remaining = options.maxStdoutBytes - stdoutBytes;
-          if (remaining > 0) {
-            stdoutChunks.push(chunk.subarray(0, remaining));
-            stdoutBytes += remaining;
-          }
-          stdoutTruncated = true;
-          killProcess(child);
-          return;
-        }
-        stdoutChunks.push(chunk);
-        stdoutBytes += chunk.length;
-      });
-      child.stderr.on("data", (chunk) => {
-        if (stderrBytes >= MAX_STDERR_BYTES) return;
-        const remaining = MAX_STDERR_BYTES - stderrBytes;
-        const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
-        stderrChunks.push(slice);
-        stderrBytes += slice.length;
-      });
-      child.once("error", (error62) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        if (aborted2) {
-          rejectPromise(new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git service is closed."));
-          return;
-        }
-        if (error62.code === "ENOENT") {
-          rejectPromise(new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this Host."));
-          return;
-        }
-        rejectPromise(new RpcError("WORKSPACE_GIT_FAILED", "The workspace git command failed."));
-      });
-      child.once("close", (code) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        const stdout = Buffer.concat(stdoutChunks);
-        const stderr = Buffer.concat(stderrChunks).toString("utf8");
-        if (aborted2) {
-          rejectPromise(new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git service is closed."));
-          return;
-        }
-        if (timedOut) {
-          rejectPromise(new RpcError("RPC_TIMEOUT", "The workspace git command timed out.", void 0, true));
-          return;
-        }
-        if (stdoutTruncated && options.allowTruncate) {
-          resolvePromise({ exitCode: 0, stdout, stderr, stdoutTruncated: true });
-          return;
-        }
-        if (code !== 0 && isDubiousOwnershipStderr(stderr)) {
-          rejectPromise(new RpcError(
-            "WORKSPACE_GIT_UNSAFE_REPO",
-            "Git rejected this workspace because of repository ownership checks."
-          ));
-          return;
-        }
-        resolvePromise({
-          exitCode: code ?? 1,
-          stdout,
-          stderr,
-          stdoutTruncated
-        });
-      });
-    });
+  runGit(args, options) {
+    return this.runner.runGit(args, options);
   }
 };
 function emptyStatusResult(scope3) {
@@ -98817,6 +99459,9 @@ function killProcess(child) {
 function isDubiousOwnershipStderr(stderr) {
   return /dubious ownership/i.test(stderr);
 }
+function isBareRepoStderr(stderr) {
+  return /cannot use bare repository/i.test(stderr);
+}
 function isNotGitRepoStderr(stderr) {
   return /not a git repository/i.test(stderr) || /must be run in a work tree/i.test(stderr) || /cannot use bare repository/i.test(stderr);
 }
@@ -98827,7 +99472,7 @@ function isAllowedWorkspaceGitPath(relPath) {
   if (!isSafeWorkspaceGitRelativePath(relPath)) return false;
   return !relPath.split("/").some((segment) => segment.toLowerCase() === ".git");
 }
-async function validateCanonicalDirectory(sourceRoot) {
+async function validateWorkspaceDirectory(sourceRoot) {
   if (!isAbsolute3(sourceRoot)) {
     throw new Error("Workspace root must be absolute.");
   }
@@ -99544,8 +100189,8 @@ async function raceTurnStarting(observer, sessionId, nativeTurnId, timeoutMs = D
   try {
     await Promise.race([
       Promise.resolve(observer.onTurnStarting(sessionId, nativeTurnId)).catch(() => void 0),
-      new Promise((resolve12) => {
-        timer2 = setTimeout(resolve12, timeoutMs);
+      new Promise((resolve13) => {
+        timer2 = setTimeout(resolve13, timeoutMs);
         timer2.unref?.();
       })
     ]);
@@ -100993,8 +101638,8 @@ var CodexAppServerClient = class {
       throw new CodexAppServerError("CODEX_BINARY_UNAVAILABLE", "Codex App Server binary is unavailable.", { cause });
     }
     let resolveExit;
-    const exitPromise = new Promise((resolve12) => {
-      resolveExit = resolve12;
+    const exitPromise = new Promise((resolve13) => {
+      resolveExit = resolve13;
     });
     this.childExitPromises.set(child, exitPromise);
     this.process = child;
@@ -101066,13 +101711,13 @@ var CodexAppServerClient = class {
   }
   request(method, params, timeoutMs) {
     const id7 = this.nextId++;
-    const result = new Promise((resolve12, reject) => {
+    const result = new Promise((resolve13, reject) => {
       const timer2 = setTimeout(() => {
         this.pending.delete(id7);
         reject(new CodexAppServerError("CODEX_REQUEST_TIMEOUT", "Codex App Server request timed out."));
       }, timeoutMs);
       timer2.unref?.();
-      this.pending.set(id7, { method, resolve: resolve12, reject, timer: timer2 });
+      this.pending.set(id7, { method, resolve: resolve13, reject, timer: timer2 });
     });
     try {
       this.write({ id: id7, method, params });
@@ -101166,13 +101811,13 @@ var CodexAppServerClient = class {
     const existing = this.terminatingChildren.get(child);
     if (existing !== void 0) return existing;
     const exitPromise = this.childExitPromises.get(child);
-    const termination = new Promise((resolve12) => {
+    const termination = new Promise((resolve13) => {
       let finished = false;
       const finish = () => {
         if (finished) return;
         finished = true;
         clearTimeout(timer2);
-        resolve12();
+        resolve13();
       };
       const timer2 = setTimeout(() => {
         if (!this.hasChildExited(child)) {
@@ -102314,9 +102959,9 @@ var CodexThreadLifecycle = class {
   async unload(threadId, state2) {
     let timer2;
     let onClosed;
-    const closed = new Promise((resolve12, reject) => {
-      onClosed = resolve12;
-      state2.closed = resolve12;
+    const closed = new Promise((resolve13, reject) => {
+      onClosed = resolve13;
+      state2.closed = resolve13;
       timer2 = setTimeout(() => reject(new RpcError("CODEX_THREAD_CLOSING", "The CodeX thread is still closing. Please retry shortly.")), this.closeTimeoutMs);
       timer2.unref?.();
     });
@@ -102512,6 +103157,19 @@ var CodexRemoteDomain = class {
     try {
       const known = await this.readKnownThread(threadId);
       return known.cwd;
+    } catch {
+      return void 0;
+    }
+  }
+  /** Resolve a `codex-workspace:project:<id>` workspace ID via authoritative Codex project/thread catalog. */
+  async resolveWorkspacePath(workspaceId) {
+    const prefix = "codex-workspace:project:";
+    if (this.closed || !this.isAvailable() || !workspaceId.startsWith(prefix)) return void 0;
+    const projectId = workspaceId.slice(prefix.length);
+    if (projectId.length === 0) return void 0;
+    try {
+      const authority = await this.readWorkspaceAuthority();
+      return authority.projectRootById.get(projectId);
     } catch {
       return void 0;
     }
@@ -104056,6 +104714,7 @@ var CodexRemoteDomain = class {
   async readWorkspaceAuthorityUncached(listedThreads) {
     const projectIds = /* @__PURE__ */ new Set();
     const roots = [];
+    const projectRootById = /* @__PURE__ */ new Map();
     let cursor3;
     try {
       for (let page = 0; page < MAX_CODEX_PAGES2; page += 1) {
@@ -104068,6 +104727,9 @@ var CodexRemoteDomain = class {
           if (projectRoots.length === 0) continue;
           projectIds.add(project2.id);
           roots.push(...projectRoots);
+          if (!projectRootById.has(project2.id)) {
+            projectRootById.set(project2.id, projectRoots[0]);
+          }
         }
         cursor3 = typeof result.nextCursor === "string" && result.nextCursor.length > 0 ? result.nextCursor : void 0;
         if (cursor3 === void 0) break;
@@ -104075,7 +104737,7 @@ var CodexRemoteDomain = class {
     } catch (error62) {
       if (!isProjectListFallbackError(error62)) throw error62;
     }
-    if (roots.length > 0) return { projectIds, roots };
+    if (roots.length > 0) return { projectIds, roots, projectRootById };
     const threads = listedThreads === void 0 ? [] : [...listedThreads];
     if (listedThreads === void 0) {
       cursor3 = void 0;
@@ -104093,9 +104755,14 @@ var CodexRemoteDomain = class {
       }
     }
     for (const workspace2 of deriveCodexCwdWorkspaces(threads)) {
-      if (isAbsolute4(workspace2.path)) roots.push(workspace2.path);
+      if (isAbsolute4(workspace2.path)) {
+        roots.push(workspace2.path);
+        if (!projectRootById.has(workspace2.id)) {
+          projectRootById.set(workspace2.id, workspace2.path);
+        }
+      }
     }
-    return { projectIds, roots };
+    return { projectIds, roots, projectRootById };
   }
   async findKnownThreadInList(threadId, authority) {
     let cursor3;
@@ -105033,7 +105700,7 @@ var AcpStdioJsonRpcChannel = class {
   }
   request(method, params, timeoutMs) {
     const id7 = this.nextId++;
-    const result = new Promise((resolve12, reject) => {
+    const result = new Promise((resolve13, reject) => {
       const timer2 = setTimeout(() => {
         this.pending.delete(id7);
         reject(this.options.createError(
@@ -105042,7 +105709,7 @@ var AcpStdioJsonRpcChannel = class {
         ));
       }, timeoutMs);
       timer2.unref?.();
-      this.pending.set(id7, { resolve: resolve12, reject, timer: timer2 });
+      this.pending.set(id7, { resolve: resolve13, reject, timer: timer2 });
     });
     try {
       this.write({ jsonrpc: "2.0", id: id7, method, params });
@@ -105351,15 +106018,15 @@ var CursorAcpClient = class {
     const child = this.process;
     this.process = void 0;
     if (child === void 0 || child.exitCode !== null || child.killed) return;
-    await new Promise((resolve12) => {
+    await new Promise((resolve13) => {
       const timer2 = setTimeout(() => {
         child.kill("SIGKILL");
-        resolve12();
+        resolve13();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve12();
+        resolve13();
       });
       child.kill("SIGTERM");
     });
@@ -106251,14 +106918,14 @@ async function discoverTerminalShells(provider, signal = new AbortController().s
     platform: process.platform === "win32" ? "windows" : "posix",
     defaultShell: process.platform === "win32" ? process.env.ComSpec : process.env.SHELL || userInfo().shell || void 0
   } : await provider.terminalEnvironment(signal);
-  const resolve12 = provider?.resolveExecutable?.bind(provider) ?? localExecutable;
+  const resolve13 = provider?.resolveExecutable?.bind(provider) ?? localExecutable;
   const preferred = profile(environment.defaultShell || (environment.platform === "windows" ? "cmd.exe" : "/bin/sh"));
-  preferred.path = await resolve12(preferred.path, void 0, signal);
+  preferred.path = await resolve13(preferred.path, void 0, signal);
   if (provider && !provider.terminalEnvironment) return [preferred];
   const candidates = ["zsh", "bash", "fish", "pwsh", "powershell", "cmd"];
   const found = await Promise.all(candidates.map(async (file2) => {
     try {
-      return { ...profile(file2), path: await resolve12(file2, void 0, signal) };
+      return { ...profile(file2), path: await resolve13(file2, void 0, signal) };
     } catch (error62) {
       if (error62 instanceof RpcError && error62.code === "TERMINAL_SHELL_UNAVAILABLE" || error62 instanceof Error && error62.name === "SubprocessExecutableNotFoundError") return void 0;
       throw error62;
@@ -106285,14 +106952,14 @@ function pipeTerminalSpawner() {
     output2.setEncoding("utf8");
     child.stdout.pipe(output2, { end: false });
     child.stderr.pipe(output2, { end: false });
-    const completed = new Promise((resolve12, reject) => {
+    const completed = new Promise((resolve13, reject) => {
       child.once("error", (error62) => {
         output2.destroy();
         reject(error62);
       });
       child.once("close", (exitCode) => {
         output2.end();
-        resolve12({ exitCode });
+        resolve13({ exitCode });
       });
     });
     void completed.catch(() => void 0);
@@ -106301,8 +106968,8 @@ function pipeTerminalSpawner() {
     };
     spec.signal.addEventListener("abort", abort, { once: true });
     try {
-      await new Promise((resolve12, reject) => {
-        child.once("spawn", resolve12);
+      await new Promise((resolve13, reject) => {
+        child.once("spawn", resolve13);
         child.once("error", reject);
       });
       spec.signal.throwIfAborted();
@@ -106415,8 +107082,8 @@ var TerminalFollower = class {
           this.bytes -= next.bytes;
           yield next.value;
         } else if (this.finished) break;
-        else await new Promise((resolve12) => {
-          this.wake = resolve12;
+        else await new Promise((resolve13) => {
+          this.wake = resolve13;
         });
       }
       if (this.failure) throw this.failure;
@@ -106499,7 +107166,7 @@ var OwnedTerminal = class {
           start = end;
           await this.enqueue(async () => {
             if (this.disposed) return;
-            await new Promise((resolve12) => this.screen.write(data2, resolve12));
+            await new Promise((resolve13) => this.screen.write(data2, resolve13));
             this.sequence++;
             this.emit({ type: "output", sequence: this.sequence, data: data2 });
           });
@@ -106745,8 +107412,8 @@ var RemoteTerminalController = class {
           dirty = false;
           yield this.roster(sessionId);
         } else {
-          await new Promise((resolve12) => {
-            wake = resolve12;
+          await new Promise((resolve13) => {
+            wake = resolve13;
           });
           wake = void 0;
         }
@@ -106869,7 +107536,7 @@ var AsyncQueue = class {
     const value = this.values.shift();
     if (value !== void 0) return Promise.resolve({ done: false, value });
     if (this.ended) return Promise.resolve({ done: true, value: void 0 });
-    return new Promise((resolve12) => this.waiters.push(resolve12));
+    return new Promise((resolve13) => this.waiters.push(resolve13));
   }
   [Symbol.asyncIterator]() {
     return this;
@@ -107874,13 +108541,13 @@ var KimiAcpClient = class extends ClaudeAcpClient {
 function raceAbortSignal(promise2, signal) {
   if (!signal) return promise2;
   if (signal.aborted) return Promise.reject(abortReasonError(signal));
-  return new Promise((resolve12, reject) => {
+  return new Promise((resolve13, reject) => {
     const onAbort = () => reject(abortReasonError(signal));
     signal.addEventListener("abort", onAbort, { once: true });
     promise2.then(
       (value) => {
         signal.removeEventListener("abort", onAbort);
-        resolve12(value);
+        resolve13(value);
       },
       (error62) => {
         signal.removeEventListener("abort", onAbort);
@@ -108552,7 +109219,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
   }
   async stopChildProcess(child) {
     if (child.exitCode !== null || child.signalCode !== null || child.killed) return;
-    await new Promise((resolve12) => {
+    await new Promise((resolve13) => {
       let settled = false;
       const finish = () => {
         if (settled) return;
@@ -108560,7 +109227,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
         clearTimeout(sigkillTimer);
         clearTimeout(fallbackTimer);
         child.removeListener("exit", onExit);
-        resolve12();
+        resolve13();
       };
       const onExit = () => finish();
       const sigkillTimer = setTimeout(() => {
@@ -108597,15 +109264,15 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       await this.stopPending;
       return;
     }
-    await Promise.all([this.stopPending, new Promise((resolve12) => {
+    await Promise.all([this.stopPending, new Promise((resolve13) => {
       const timer2 = setTimeout(() => {
         child.kill("SIGKILL");
-        resolve12();
+        resolve13();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve12();
+        resolve13();
       });
       child.kill("SIGTERM");
     })]);
@@ -108646,7 +109313,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     let streamFailure;
     let initResolved = false;
     let rejectInit;
-    const initPromise = new Promise((resolve12, reject) => {
+    const initPromise = new Promise((resolve13, reject) => {
       rejectInit = reject;
       const timer2 = setTimeout(() => {
         if (!initResolved) {
@@ -108664,7 +109331,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
               this.activeConversationId = conversationId;
               this.attachWatcher(conversationId);
             }
-            resolve12();
+            resolve13();
           }
         });
       };
@@ -108750,7 +109417,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     }
     const selected = this.selections.get(sessionId);
     if (selected) this.emitNotification("session/update", { sessionId, update: { sessionUpdate: "model_selection", selected } });
-    return new Promise((resolve12, reject) => {
+    return new Promise((resolve13, reject) => {
       const timer2 = setTimeout(() => {
         if (this.currentPromptPending) {
           this.currentPromptPending = void 0;
@@ -108758,7 +109425,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
         }
       }, timeoutMs);
       timer2.unref?.();
-      this.currentPromptPending = { sessionId, resolve: resolve12, reject, timer: timer2 };
+      this.currentPromptPending = { sessionId, resolve: resolve13, reject, timer: timer2 };
       const payload = {
         event: "user",
         message: { content: promptText }
@@ -109127,12 +109794,12 @@ function isNativeRecord(value) {
 }
 async function opencodeLoopbackPort() {
   const server = createServer3();
-  await new Promise((resolve12, reject) => {
+  await new Promise((resolve13, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve12());
+    server.listen(0, "127.0.0.1", () => resolve13());
   });
   const address2 = server.address();
-  await new Promise((resolve12, reject) => server.close((error62) => error62 ? reject(error62) : resolve12()));
+  await new Promise((resolve13, reject) => server.close((error62) => error62 ? reject(error62) : resolve13()));
   if (!address2 || typeof address2 === "string") throw unavailable();
   return address2.port;
 }
@@ -109592,15 +110259,15 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     const history2 = this.historyStop?.();
     const child = this.process;
     this.process = void 0;
-    const childExit = child === void 0 || child.exitCode !== null || child.killed ? Promise.resolve() : new Promise((resolve12) => {
+    const childExit = child === void 0 || child.exitCode !== null || child.killed ? Promise.resolve() : new Promise((resolve13) => {
       const timer2 = setTimeout(() => {
         child.kill("SIGKILL");
-        resolve12();
+        resolve13();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve12();
+        resolve13();
       });
       child.kill("SIGTERM");
     });
@@ -112251,6 +112918,98 @@ var AcpRemoteGateway = class {
     if (!parsed || !session2 || session2.backend !== parsed.backend) return void 0;
     return session2.cwd;
   }
+  /** Connection-scoped session workspace lookup (falls back to native catalog when not yet cached). */
+  async resolveSessionWorkspace(connectionId, publicId) {
+    if (this.closed || !this.peers.has(connectionId)) return void 0;
+    const parsed = parsePublicSessionId(publicId);
+    if (!parsed) return void 0;
+    this.requireAcp(parsed.backend);
+    const owner = this.sessionOwners.get(parsed.nativeId);
+    if (owner !== void 0 && owner !== connectionId) {
+      throw new RpcError("CURSOR_SESSION_OWNED", "Another Remote connection owns this session.");
+    }
+    const session2 = this.sessionCwds.get(parsed.nativeId);
+    if (session2 && session2.backend === parsed.backend) {
+      return session2.cwd;
+    }
+    if (this.isNativeCatalogBackend(parsed.backend)) {
+      try {
+        return await this.catalogSessionCwd(parsed.backend, parsed.nativeId);
+      } catch (error62) {
+        if (error62 instanceof RpcError && error62.code === "ACP_WORKSPACE_UNAVAILABLE") {
+          return void 0;
+        }
+        throw error62;
+      }
+    }
+    return void 0;
+  }
+  /** Resolve an `<acpBackend>:cwd:<encoded>` workspace ID via authoritative ACP workspace sources. */
+  async resolveWorkspacePath(backend, workspaceId) {
+    if (this.closed || !this.config.enabled || !isValidAcpBackendId(backend) || !this.enabledBackends().includes(backend)) {
+      return void 0;
+    }
+    const { workspaces: persisted, deletedPaths } = await this.workspaceStore.listWorkspaces(backend);
+    for (const item of persisted) {
+      const canonical = await this.requireExistingDirectory(item.path).catch(() => void 0);
+      if (!canonical || deletedPaths.has(canonical)) continue;
+      if (acpCwdWorkspaceId(canonical, backend) === workspaceId) return canonical;
+    }
+    for (const session2 of this.sessionCwds.values()) {
+      if (session2.backend !== backend) continue;
+      const canonical = await this.requireExistingDirectory(session2.cwd).catch(() => void 0);
+      if (!canonical || deletedPaths.has(canonical)) continue;
+      if (acpCwdWorkspaceId(canonical, backend) === workspaceId) return canonical;
+    }
+    if (this.isAvailable() && this.backendInstances.get(backend)?.client.isReady() === true) {
+      if (this.isNativeCatalogBackend(backend)) {
+        const sessions = await this.listCatalogSessions(backend).catch(() => []);
+        for (const item of sessions) {
+          if (deletedPaths.has(item.cwd)) continue;
+          if (acpCwdWorkspaceId(item.cwd, backend) === workspaceId) return item.cwd;
+        }
+      }
+    }
+    if (backend === "antigravity" && !this.isNativeCatalogBackend("antigravity")) {
+      const agyDirs = await discoverAntigravityWorkspaces().catch(() => []);
+      for (const dir of agyDirs) {
+        const canonical = await this.requireExistingDirectory(dir).catch(() => void 0);
+        if (!canonical || deletedPaths.has(canonical)) continue;
+        if (acpCwdWorkspaceId(canonical, backend) === workspaceId) return canonical;
+      }
+    }
+    if (persisted.length === 0 && deletedPaths.size === 0) {
+      for (const candidate of [
+        process.cwd(),
+        "/var/lib/dsh/workspace/ds-harness-remote",
+        "/srv/dsh-workspace",
+        "/var/lib/dsh/local"
+      ]) {
+        if (!candidate) continue;
+        const canonical = await this.requireExistingDirectory(candidate).catch(() => void 0);
+        if (!canonical || deletedPaths.has(canonical)) continue;
+        if (acpCwdWorkspaceId(canonical, backend) === workspaceId) return canonical;
+      }
+    }
+    return void 0;
+  }
+  /** Register a directory in the ACP workspace store and return its `acpCwdWorkspaceId`. */
+  async registerWorkspacePath(backend, path, title) {
+    this.requireAcp(backend);
+    const canonical = await this.requireExistingDirectory(path);
+    const entry = await this.workspaceStore.upsertWorkspace(backend, canonical, title);
+    return acpCwdWorkspaceId(entry.path, backend);
+  }
+  /** Unregister a directory from the ACP workspace store, returning true if it was previously registered. */
+  async unregisterWorkspacePath(backend, path) {
+    if (this.closed || !isValidAcpBackendId(backend)) return false;
+    const canonical = await realpath7(path).catch(() => path);
+    const before = await this.workspaceStore.listWorkspaces(backend);
+    const existed = before.workspaces.some((item) => item.path === canonical || item.path === path);
+    await this.workspaceStore.deleteWorkspace(backend, canonical);
+    if (canonical !== path) await this.workspaceStore.deleteWorkspace(backend, path);
+    return existed;
+  }
   async openToolStream(connectionId, sessionId, backend, endpoint, args, signal) {
     const session2 = this.sessionCwds.get(sessionId);
     if (!session2 || session2.backend !== backend) throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
@@ -114654,7 +115413,7 @@ function fail4(error62) {
 }
 
 // packages/plugin/src/index.ts
-import { basename as basename10, dirname as dirname12 } from "node:path";
+import { basename as basename11, dirname as dirname13 } from "node:path";
 
 // packages/plugin/src/host-log-store.ts
 import { mkdir as mkdir5, open as open7, readFile as readFile6, rename as rename4, rm as rm4, stat as stat7, writeFile as writeFile4 } from "node:fs/promises";
@@ -115203,7 +115962,7 @@ var DshWebLanPeer = class {
         server.close();
         for (const socket of sockets) socket.destroy();
       }, { once: true });
-      await new Promise((resolve12, reject) => {
+      await new Promise((resolve13, reject) => {
         const cancelled = () => reject(new Error("LAN Web closed"));
         signal.addEventListener("abort", cancelled, { once: true });
         server.once("error", (error62) => {
@@ -115211,7 +115970,7 @@ var DshWebLanPeer = class {
         });
         server.listen({ host: address2, port: 0, signal }, () => {
           signal.removeEventListener("abort", cancelled);
-          resolve12();
+          resolve13();
         });
       });
       const bound = server.address();
@@ -115582,7 +116341,7 @@ var LanUploadHost = class {
     const entry = { server, wss, sessionId: p.sessionId, uploadId: p.uploadId, used: false, opened: false, committed: false, disposed: false, queuedBytes: 0, requests: 0 };
     this.entries.add(entry);
     try {
-      await new Promise((resolve12, reject) => {
+      await new Promise((resolve13, reject) => {
         entry.rejectBinding = () => reject(unavailable2());
         server.once("error", reject);
         server.listen(0, p.address, () => {
@@ -115591,7 +116350,7 @@ var LanUploadHost = class {
           if (entry.disposed) {
             server.close();
             reject(unavailable2());
-          } else resolve12();
+          } else resolve13();
         });
       });
       if (!this.live() || entry.disposed) throw unavailable2();
@@ -115666,7 +116425,7 @@ var LanUploadHost = class {
     const send = async (message) => {
       for (const frame of outgoing.encode(encodeMessage(message))) {
         if (!this.live() || entry.disposed || socket.readyState !== import_websocket.default.OPEN) throw unavailable2();
-        await new Promise((resolve12, reject) => socket.send(noise.encrypt(frame), { binary: true }, (error62) => error62 ? reject(error62) : resolve12()));
+        await new Promise((resolve13, reject) => socket.send(noise.encrypt(frame), { binary: true }, (error62) => error62 ? reject(error62) : resolve13()));
       }
     };
     const touch = () => {
@@ -115997,11 +116756,954 @@ var HostPairing = class {
   }
 };
 
+// packages/plugin/src/workspace-worktree.ts
+import { createHash as createHash10, randomBytes as randomBytes17 } from "node:crypto";
+import { lstat as lstat7, mkdir as mkdir6, realpath as realpath8 } from "node:fs/promises";
+import { basename as basename9, dirname as dirname10, isAbsolute as isAbsolute9, join as join19, parse as parse5, relative as relative6, resolve as resolve10 } from "node:path";
+var DEFAULT_WORKTREE_TIMEOUT_MS = 3e4;
+var MAX_OPERATION_CACHE = 256;
+var MAX_WORKTREE_STDOUT_BYTES = 1024 * 1024;
+var MANAGED_PARENT_SEGMENTS = [".dsh", "gitworktree"];
+var WorkspaceWorktreeHost = class {
+  constructor(authority, options = {}) {
+    this.authority = authority;
+    this.runner = new GitRepoRunner({
+      timeoutMs: options.timeoutMs ?? DEFAULT_WORKTREE_TIMEOUT_MS,
+      maxConcurrent: options.maxConcurrent ?? WORKSPACE_GIT_MAX_CONCURRENT,
+      now: options.now,
+      gitExecutable: options.gitExecutable,
+      env: options.env,
+      platform: options.platform,
+      spawnProcess: options.spawnProcess,
+      errorCodes: {
+        closed: "WORKTREE_CLOSED",
+        unavailable: "WORKTREE_UNAVAILABLE",
+        unsafeRepo: "WORKTREE_UNSAFE_REPO",
+        failed: "WORKTREE_FAILED"
+      }
+    });
+  }
+  runner;
+  operations = /* @__PURE__ */ new Map();
+  get platform() {
+    return this.runner.platform;
+  }
+  get now() {
+    return this.runner.now;
+  }
+  get timeoutMs() {
+    return this.runner.timeoutMs;
+  }
+  async close() {
+    this.operations.clear();
+    await this.runner.closeAll();
+  }
+  async inspect(input4) {
+    const params = workspaceWorktreeInspectParamsSchema.parse(input4);
+    return this.runner.withConcurrencySlot(async () => {
+      const deadlineMs = this.now() + this.timeoutMs;
+      const signal = this.createSignal(deadlineMs);
+      const resolved = await this.resolveTargetStrict(params.target, signal);
+      const repo = await this.verifyRepo(resolved.workspacePath, { includeDirty: true, deadlineMs, signal });
+      if (repo.kind === "invalid") {
+        return {
+          isGitRepo: false,
+          reason: repo.reason,
+          ...repo.workspacePath === void 0 ? {} : { workspacePath: repo.workspacePath },
+          isWorktree: false,
+          isManagedWorktree: false,
+          hasHead: false,
+          dirty: false,
+          changedFilesCount: 0,
+          branches: [],
+          worktrees: []
+        };
+      }
+      const [worktrees, branches] = await Promise.all([
+        this.listRepoWorktrees(repo, deadlineMs, signal),
+        this.listRepoBranches(repo, deadlineMs, signal)
+      ]);
+      const checkedOutBranches = new Set(
+        worktrees.map((item) => item.branch).filter((b) => b !== void 0)
+      );
+      const branchEntries = branches.map((item) => ({
+        name: item.name,
+        current: item.name === repo.currentBranch || item.current,
+        checkedOutInWorktree: checkedOutBranches.has(item.name)
+      }));
+      return {
+        isGitRepo: true,
+        mainRepoPath: repo.mainRepoRoot,
+        workspacePath: repo.canonicalWorkspacePath,
+        isWorktree: repo.isWorktree,
+        isManagedWorktree: repo.isManagedWorktree,
+        ...repo.currentBranch === void 0 ? {} : { currentBranch: repo.currentBranch },
+        ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha },
+        hasHead: repo.hasHead,
+        dirty: repo.dirty,
+        changedFilesCount: repo.changedFilesCount,
+        branches: branchEntries,
+        worktrees
+      };
+    });
+  }
+  async list(input4) {
+    const params = workspaceWorktreeListParamsSchema.parse(input4);
+    return this.runner.withConcurrencySlot(async () => {
+      const deadlineMs = this.now() + this.timeoutMs;
+      const signal = this.createSignal(deadlineMs);
+      const includeDirty = params.includeDirty === true;
+      const items = [];
+      for (const target3 of params.targets) {
+        this.runner.assertLive();
+        let resolved;
+        try {
+          resolved = await this.authority.resolveTarget(target3, signal);
+        } catch (error62) {
+          this.runner.assertLive();
+          if (error62 instanceof RpcError && (error62.code === "WORKTREE_CLOSED" || error62.code === "RPC_TIMEOUT")) {
+            throw error62;
+          }
+          resolved = void 0;
+        }
+        if (resolved === void 0) {
+          items.push({
+            target: target3,
+            isGitRepo: false,
+            isWorktree: false,
+            isManagedWorktree: false
+          });
+          continue;
+        }
+        const repo = await this.verifyRepo(resolved.workspacePath, { includeDirty, deadlineMs, signal });
+        if (repo.kind === "invalid") {
+          items.push({
+            target: target3,
+            isGitRepo: false,
+            isWorktree: false,
+            isManagedWorktree: false
+          });
+          continue;
+        }
+        items.push({
+          target: target3,
+          isGitRepo: true,
+          isWorktree: repo.isWorktree,
+          isManagedWorktree: repo.isManagedWorktree,
+          mainRepoPath: repo.mainRepoRoot,
+          worktreePath: repo.canonicalToplevel,
+          ...repo.currentBranch === void 0 ? {} : { branch: repo.currentBranch },
+          ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha },
+          ...includeDirty ? { dirty: repo.dirty, changedFilesCount: repo.changedFilesCount } : {}
+        });
+      }
+      return { items };
+    });
+  }
+  async create(input4) {
+    const params = workspaceWorktreeCreateParamsSchema.parse(input4);
+    const operationId2 = params.operationId;
+    if (operationId2 !== void 0) {
+      const fingerprint3 = createFingerprint(params);
+      const existing = this.operations.get(operationId2);
+      if (existing !== void 0) {
+        if (existing.fingerprint !== fingerprint3) {
+          throw new RpcError("REQUEST_CONFLICT", "The operationId was already used with different worktree parameters.");
+        }
+        return existing.pending;
+      }
+      const entry = {
+        fingerprint: fingerprint3,
+        pending: void 0
+      };
+      let mutated = false;
+      let rolledBack = false;
+      const pending = this.executeCreate(params, () => {
+        mutated = true;
+      }, () => {
+        rolledBack = true;
+      }).catch((error62) => {
+        if ((!mutated || rolledBack) && this.operations.get(operationId2) === entry) {
+          this.operations.delete(operationId2);
+        }
+        throw error62;
+      });
+      entry.pending = pending;
+      this.rememberOperation(operationId2, entry);
+      return pending;
+    }
+    return this.executeCreate(params, () => void 0, () => void 0);
+  }
+  async remove(input4) {
+    const params = workspaceWorktreeRemoveParamsSchema.parse(input4);
+    return this.runner.withConcurrencySlot(async () => {
+      const deadlineMs = this.now() + this.timeoutMs;
+      const signal = this.createSignal(deadlineMs);
+      const resolved = await this.resolveTargetStrict(params.target, signal);
+      const repo = await this.requireReadyRepo(resolved.workspacePath, { includeDirty: true, deadlineMs, signal });
+      if (!repo.isWorktree || !repo.isManagedWorktree || normalizeDirForCompare(repo.canonicalWorkspacePath, this.platform) !== normalizeDirForCompare(repo.canonicalToplevel, this.platform)) {
+        throw new RpcError("WORKTREE_NOT_MANAGED", "Only Host-managed worktrees under .dsh/gitworktree can be removed.");
+      }
+      if (repo.dirty && params.force !== true) {
+        throw new RpcError(
+          "WORKTREE_DIRTY",
+          "Worktree has uncommitted changes.",
+          {
+            dirty: true,
+            changedFilesCount: repo.changedFilesCount,
+            ...repo.currentBranch === void 0 ? {} : { branch: repo.currentBranch },
+            worktreePath: repo.canonicalToplevel
+          }
+        );
+      }
+      const removeArgs = params.force === true ? ["worktree", "remove", "--force", "--", repo.canonicalToplevel] : ["worktree", "remove", "--", repo.canonicalToplevel];
+      const removeResult = await this.runner.runGit(removeArgs, {
+        cwd: repo.mainRepoRoot,
+        allowTruncate: false,
+        maxStdoutBytes: MAX_WORKTREE_STDOUT_BYTES,
+        filterOverrides: repo.filterOverrides,
+        deadlineMs,
+        signal
+      });
+      if (removeResult.exitCode !== 0) {
+        throw new RpcError("WORKTREE_FAILED", "Failed to remove the Git worktree.");
+      }
+      let branchDeleted = false;
+      if (params.deleteBranch === true && repo.currentBranch !== void 0) {
+        branchDeleted = await this.tryDeleteUnusedBranch(
+          repo.mainRepoRoot,
+          repo.currentBranch,
+          params.force === true,
+          repo.filterOverrides,
+          deadlineMs,
+          signal
+        );
+      }
+      let workspaceUnregistered = false;
+      if (params.unregisterWorkspace !== false) {
+        workspaceUnregistered = await this.authority.unregisterWorktreeWorkspace(resolved.backend, repo.canonicalToplevel, signal).catch(() => false);
+      }
+      return {
+        removed: true,
+        worktreePath: repo.canonicalToplevel,
+        ...repo.currentBranch === void 0 ? {} : { branch: repo.currentBranch },
+        branchDeleted,
+        workspaceUnregistered
+      };
+    });
+  }
+  async executeCreate(params, onMutated, onRolledBack) {
+    return this.runner.withConcurrencySlot(async () => {
+      const deadlineMs = this.now() + this.timeoutMs;
+      const signal = this.createSignal(deadlineMs);
+      const resolved = await this.resolveTargetStrict(params.target, signal);
+      const repo = await this.requireReadyRepo(resolved.workspacePath, { includeDirty: false, deadlineMs, signal });
+      const worktrees = await this.listRepoWorktrees(repo, deadlineMs, signal);
+      if (worktrees.length >= WORKSPACE_WORKTREE_MAX_WORKTREES) {
+        throw new RpcError("WORKTREE_FAILED", "Maximum number of worktrees reached for this repository.");
+      }
+      const { branchSpec } = params;
+      if (branchSpec.mode === "create" || branchSpec.mode === "existing") {
+        await this.assertValidBranchName(branchSpec.branch, repo.mainRepoRoot, repo.filterOverrides, deadlineMs, signal);
+      }
+      if (branchSpec.mode !== "existing" && branchSpec.baseBranch !== void 0) {
+        await this.assertValidBranchName(branchSpec.baseBranch, repo.mainRepoRoot, repo.filterOverrides, deadlineMs, signal);
+      }
+      if (branchSpec.mode !== "existing" && !repo.hasHead) {
+        throw new RpcError("WORKTREE_UNBORN_HEAD", "Cannot create a new branch because the repository has no commits yet.");
+      }
+      let startPoint = "HEAD";
+      let resolvedBaseBranch;
+      if (branchSpec.mode !== "existing") {
+        if (branchSpec.baseBranch !== void 0) {
+          const exists4 = await this.localBranchExists(
+            repo.mainRepoRoot,
+            branchSpec.baseBranch,
+            repo.filterOverrides,
+            deadlineMs,
+            signal
+          );
+          if (!exists4) {
+            throw new RpcError("WORKTREE_BASE_BRANCH_NOT_FOUND", "The requested base branch does not exist.");
+          }
+          startPoint = `refs/heads/${branchSpec.baseBranch}`;
+          resolvedBaseBranch = branchSpec.baseBranch;
+        } else {
+          resolvedBaseBranch = repo.currentBranch;
+        }
+      }
+      await assertSafeWorktreeLayout(repo.mainRepoRoot, this.platform);
+      await mkdir6(repo.managedParent, { recursive: true });
+      await assertSafeWorktreeLayout(repo.mainRepoRoot, this.platform);
+      let branchName;
+      let worktreeName;
+      if (branchSpec.mode === "auto") {
+        const slug = sanitizeSlug(params.name ?? resolvedBaseBranch ?? "session");
+        const derived2 = await this.deriveAutoBranchAndName(
+          repo.mainRepoRoot,
+          repo.managedParent,
+          slug,
+          params.name,
+          repo.filterOverrides,
+          deadlineMs,
+          signal
+        );
+        branchName = derived2.branchName;
+        worktreeName = derived2.worktreeName;
+      } else if (branchSpec.mode === "create") {
+        branchName = branchSpec.branch;
+        const exists4 = await this.localBranchExists(repo.mainRepoRoot, branchName, repo.filterOverrides, deadlineMs, signal);
+        if (exists4) {
+          throw new RpcError("WORKTREE_BRANCH_EXISTS", "The requested Git branch already exists.");
+        }
+        worktreeName = await this.resolveCreateDirName(repo.managedParent, branchName, params.name);
+      } else {
+        branchName = branchSpec.branch;
+        const exists4 = await this.localBranchExists(repo.mainRepoRoot, branchName, repo.filterOverrides, deadlineMs, signal);
+        if (!exists4) {
+          throw new RpcError("WORKTREE_BRANCH_NOT_FOUND", "The requested Git branch does not exist.");
+        }
+        if (worktrees.some((item) => item.branch === branchName)) {
+          throw new RpcError("WORKTREE_BRANCH_IN_USE", "The requested Git branch is already checked out in another worktree.");
+        }
+        worktreeName = await this.resolveCreateDirName(repo.managedParent, branchName, params.name);
+      }
+      if (!isSafeWorktreeName(worktreeName)) {
+        throw new RpcError("WORKTREE_INVALID_NAME", "The worktree directory name is invalid.");
+      }
+      const targetPath = join19(repo.managedParent, worktreeName);
+      if (normalizeDirForCompare(dirname10(targetPath), this.platform) !== normalizeDirForCompare(repo.managedParent, this.platform)) {
+        throw new RpcError("WORKTREE_INVALID_NAME", "The worktree directory escapes the managed parent directory.");
+      }
+      const addArgs = branchSpec.mode === "existing" ? ["worktree", "add", "--", targetPath, branchName] : ["worktree", "add", "-b", branchName, "--", targetPath, startPoint];
+      const addResult = await this.runner.runGit(addArgs, {
+        cwd: repo.mainRepoRoot,
+        allowTruncate: false,
+        maxStdoutBytes: MAX_WORKTREE_STDOUT_BYTES,
+        filterOverrides: repo.filterOverrides,
+        deadlineMs,
+        signal
+      });
+      if (addResult.exitCode !== 0) {
+        throw new RpcError("WORKTREE_FAILED", "Failed to create the Git worktree.");
+      }
+      onMutated();
+      let canonicalWorktreePath;
+      let headShortSha;
+      try {
+        await assertSafeWorktreeLayout(repo.mainRepoRoot, this.platform);
+        const targetInfo = await lstat7(targetPath);
+        if (targetInfo.isSymbolicLink() || !targetInfo.isDirectory()) {
+          throw new RpcError("WORKTREE_UNSAFE_REPO", "Created worktree path is not a regular directory.");
+        }
+        canonicalWorktreePath = await realpath8(targetPath);
+        if (normalizeDirForCompare(dirname10(canonicalWorktreePath), this.platform) !== normalizeDirForCompare(repo.managedParent, this.platform)) {
+          throw new RpcError("WORKTREE_UNSAFE_REPO", "Created worktree path escaped the managed parent directory.");
+        }
+        const dotGitInfo = await lstat7(join19(canonicalWorktreePath, ".git"));
+        if (dotGitInfo.isSymbolicLink() || !dotGitInfo.isFile()) {
+          throw new RpcError("WORKTREE_UNSAFE_REPO", "Created worktree .git metadata is invalid.");
+        }
+        const commonResult = await this.runner.runGit(
+          ["rev-parse", "--git-common-dir", "--verify", "--quiet", "--short", "HEAD"],
+          {
+            cwd: canonicalWorktreePath,
+            allowTruncate: false,
+            maxStdoutBytes: 8 * 1024,
+            filterOverrides: repo.filterOverrides,
+            deadlineMs,
+            signal
+          }
+        );
+        if (commonResult.exitCode !== 0) {
+          throw new RpcError("WORKTREE_UNSAFE_REPO", "Failed to verify the created Git worktree.");
+        }
+        const verifyLines = splitOutputLines(commonResult.stdout);
+        const createdCommonRaw = verifyLines[0] ?? "";
+        const createdHeadSha = verifyLines[1] ?? "";
+        if (createdCommonRaw.length === 0) {
+          throw new RpcError("WORKTREE_UNSAFE_REPO", "Created worktree has no Git common directory.");
+        }
+        const createdCommonCanonical = await realpath8(resolve10(canonicalWorktreePath, createdCommonRaw));
+        if (normalizeDirForCompare(createdCommonCanonical, this.platform) !== normalizeDirForCompare(repo.canonicalCommonDir, this.platform)) {
+          throw new RpcError("WORKTREE_UNSAFE_REPO", "Created worktree points to an unexpected Git repository.");
+        }
+        if (createdHeadSha.length > 0) headShortSha = createdHeadSha.slice(0, 64);
+      } catch (error62) {
+        await this.rollbackCreatedWorktree(
+          repo.mainRepoRoot,
+          targetPath,
+          branchSpec.mode === "existing" ? void 0 : branchName,
+          repo.filterOverrides
+        );
+        onRolledBack();
+        throw error62;
+      }
+      let workspaceId;
+      if (params.registerWorkspace !== false) {
+        try {
+          workspaceId = await this.authority.registerWorktreeWorkspace(
+            resolved.backend,
+            canonicalWorktreePath,
+            worktreeName,
+            resolved.workspaceId,
+            signal
+          );
+        } catch (error62) {
+          await this.rollbackCreatedWorktree(
+            repo.mainRepoRoot,
+            canonicalWorktreePath,
+            branchSpec.mode === "existing" ? void 0 : branchName,
+            repo.filterOverrides
+          );
+          onRolledBack();
+          if (error62 instanceof RpcError) throw error62;
+          throw new RpcError("WORKTREE_FAILED", "Failed to register the created worktree workspace.");
+        }
+      }
+      return {
+        backend: resolved.backend,
+        mainRepoPath: repo.mainRepoRoot,
+        worktreePath: canonicalWorktreePath,
+        worktreeName,
+        branch: branchName,
+        ...resolvedBaseBranch === void 0 ? {} : { baseBranch: resolvedBaseBranch },
+        ...headShortSha === void 0 ? {} : { headShortSha },
+        created: true,
+        ...workspaceId === void 0 ? {} : { workspaceId }
+      };
+    });
+  }
+  createSignal(deadlineMs) {
+    const remainingMs = this.runner.remainingTimeoutMs(deadlineMs);
+    return AbortSignal.any([this.runner.lifetime.signal, AbortSignal.timeout(remainingMs)]);
+  }
+  rememberOperation(operationId2, entry) {
+    this.operations.delete(operationId2);
+    this.operations.set(operationId2, entry);
+    while (this.operations.size > MAX_OPERATION_CACHE) {
+      const oldest = this.operations.keys().next().value;
+      if (oldest === void 0) break;
+      this.operations.delete(oldest);
+    }
+  }
+  async resolveTargetStrict(target3, signal) {
+    this.runner.assertLive();
+    let resolved;
+    try {
+      resolved = await this.authority.resolveTarget(target3, signal);
+    } catch (error62) {
+      this.runner.assertLive();
+      if (error62 instanceof RpcError) {
+        if (error62.code === "WORKTREE_CLOSED" || error62.code === "RPC_TIMEOUT" || error62.code.startsWith("WORKTREE_")) {
+          throw error62;
+        }
+      }
+      throw new RpcError("WORKTREE_UNAVAILABLE", "The target workspace or session is unavailable.");
+    }
+    this.runner.assertLive();
+    if (resolved === void 0 || resolved.workspacePath.length === 0 || !isAbsolute9(resolved.workspacePath)) {
+      throw new RpcError("WORKTREE_UNAVAILABLE", "The target workspace or session is unavailable.");
+    }
+    return resolved;
+  }
+  async requireReadyRepo(workspacePath, options) {
+    const repo = await this.verifyRepo(workspacePath, options);
+    if (repo.kind === "ready") return repo;
+    switch (repo.reason) {
+      case "not-git-repo":
+        throw new RpcError("WORKTREE_NOT_GIT_REPO", "The workspace is not a Git repository.");
+      case "bare-repo":
+        throw new RpcError("WORKTREE_UNSUPPORTED_REPO", "Bare Git repositories are not supported for worktrees.");
+      case "unsafe-repo":
+        throw new RpcError("WORKTREE_UNSAFE_REPO", "The Git repository failed safety verification.");
+      case "git-unavailable":
+        throw new RpcError("WORKTREE_UNAVAILABLE", "Git is unavailable on this Host.");
+    }
+  }
+  async verifyRepo(sourcePath, options) {
+    let rawInfo;
+    try {
+      rawInfo = await lstat7(sourcePath);
+    } catch {
+      return { kind: "invalid", reason: "not-git-repo" };
+    }
+    if (rawInfo.isSymbolicLink()) {
+      return { kind: "invalid", reason: "unsafe-repo" };
+    }
+    if (!rawInfo.isDirectory()) {
+      return { kind: "invalid", reason: "not-git-repo" };
+    }
+    let canonicalWorkspacePath;
+    try {
+      canonicalWorkspacePath = await validateWorkspaceDirectory(sourcePath);
+    } catch {
+      return { kind: "invalid", reason: "unsafe-repo" };
+    }
+    let revResult;
+    try {
+      revResult = await this.runner.runGit(
+        ["rev-parse", "--is-inside-work-tree", "--is-bare-repository", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"],
+        {
+          cwd: canonicalWorkspacePath,
+          allowTruncate: false,
+          maxStdoutBytes: 32 * 1024,
+          deadlineMs: options.deadlineMs,
+          signal: options.signal
+        }
+      );
+    } catch (error62) {
+      if (error62 instanceof RpcError) {
+        if (error62.code === "WORKTREE_UNAVAILABLE") {
+          return { kind: "invalid", reason: "git-unavailable", workspacePath: canonicalWorkspacePath };
+        }
+        if (error62.code === "WORKTREE_UNSAFE_REPO") {
+          return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+        }
+      }
+      throw error62;
+    }
+    if (revResult.exitCode !== 0) {
+      if (isBareRepoStderr(revResult.stderr)) {
+        return { kind: "invalid", reason: "bare-repo", workspacePath: canonicalWorkspacePath };
+      }
+      if (isNotGitRepoStderr(revResult.stderr)) {
+        return { kind: "invalid", reason: "not-git-repo", workspacePath: canonicalWorkspacePath };
+      }
+      throw new RpcError("WORKTREE_FAILED", "Failed to inspect the Git repository.");
+    }
+    const lines = splitOutputLines(revResult.stdout);
+    const isInsideWorkTree = lines[0] === "true";
+    const isBare = lines[1] === "true";
+    const rawToplevel = lines[2] ?? "";
+    const rawGitDir = lines[3] ?? "";
+    const rawCommonDir = lines[4] ?? "";
+    if (isBare) {
+      return { kind: "invalid", reason: "bare-repo", workspacePath: canonicalWorkspacePath };
+    }
+    if (!isInsideWorkTree || rawToplevel.length === 0 || rawGitDir.length === 0 || rawCommonDir.length === 0) {
+      return { kind: "invalid", reason: "not-git-repo", workspacePath: canonicalWorkspacePath };
+    }
+    let canonicalToplevel;
+    let canonicalCommonDir;
+    let canonicalGitDir;
+    try {
+      const toplevelStat = await lstat7(rawToplevel);
+      if (toplevelStat.isSymbolicLink() || !toplevelStat.isDirectory()) {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+      canonicalToplevel = await validateWorkspaceDirectory(rawToplevel);
+      if (this.platform === "win32" && process.platform === "win32") {
+        if (parse5(canonicalToplevel).root.toLowerCase() !== parse5(canonicalWorkspacePath).root.toLowerCase()) {
+          return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+        }
+      }
+      if (isPathOutside(relative6(canonicalToplevel, canonicalWorkspacePath))) {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+      const toplevelDotGitStat = await lstat7(join19(canonicalToplevel, ".git"));
+      if (toplevelDotGitStat.isSymbolicLink()) {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+      await this.runner.verifyGitDirOwnership(canonicalToplevel, rawGitDir, options.deadlineMs, options.signal);
+      const resolvedCommon = resolve10(canonicalWorkspacePath, rawCommonDir);
+      const commonStat = await lstat7(resolvedCommon);
+      if (commonStat.isSymbolicLink() || !commonStat.isDirectory()) {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+      canonicalCommonDir = await realpath8(resolvedCommon);
+      const gitDirStat = await lstat7(rawGitDir);
+      if (gitDirStat.isSymbolicLink() || !gitDirStat.isDirectory()) {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+      canonicalGitDir = await realpath8(rawGitDir);
+    } catch (error62) {
+      if (error62 instanceof RpcError && (error62.code === "WORKTREE_CLOSED" || error62.code === "RPC_TIMEOUT")) {
+        throw error62;
+      }
+      return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+    }
+    const commonBasename = this.platform === "win32" ? basename9(canonicalCommonDir).toLowerCase() : basename9(canonicalCommonDir);
+    if (commonBasename !== ".git") {
+      return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+    }
+    let mainRepoRoot;
+    try {
+      const candidateMain = dirname10(canonicalCommonDir);
+      const mainStat = await lstat7(candidateMain);
+      if (mainStat.isSymbolicLink() || !mainStat.isDirectory()) {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+      mainRepoRoot = await realpath8(candidateMain);
+      const mainDotGit = join19(mainRepoRoot, ".git");
+      const mainDotGitStat = await lstat7(mainDotGit);
+      if (mainDotGitStat.isSymbolicLink() || !mainDotGitStat.isDirectory()) {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+      const mainDotGitCanonical = await realpath8(mainDotGit);
+      if (normalizeDirForCompare(mainDotGitCanonical, this.platform) !== normalizeDirForCompare(canonicalCommonDir, this.platform)) {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+      await assertSafeWorktreeLayout(mainRepoRoot, this.platform);
+    } catch (error62) {
+      if (error62 instanceof RpcError && (error62.code === "WORKTREE_CLOSED" || error62.code === "RPC_TIMEOUT")) {
+        throw error62;
+      }
+      return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+    }
+    const isWorktree = normalizeDirForCompare(canonicalGitDir, this.platform) !== normalizeDirForCompare(canonicalCommonDir, this.platform) || normalizeDirForCompare(canonicalToplevel, this.platform) !== normalizeDirForCompare(mainRepoRoot, this.platform);
+    if (isWorktree) {
+      try {
+        const dotGitStat = await lstat7(join19(canonicalToplevel, ".git"));
+        if (dotGitStat.isSymbolicLink() || !dotGitStat.isFile()) {
+          return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+        }
+      } catch {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+    }
+    const managedParent = join19(mainRepoRoot, ...MANAGED_PARENT_SEGMENTS);
+    const isManagedWorktree = isWorktree && normalizeDirForCompare(dirname10(canonicalToplevel), this.platform) === normalizeDirForCompare(managedParent, this.platform);
+    let filterOverrides;
+    try {
+      filterOverrides = await this.runner.collectFilterOverrides(canonicalWorkspacePath, options.deadlineMs, options.signal);
+    } catch (error62) {
+      if (error62 instanceof RpcError && error62.code === "WORKTREE_UNSAFE_REPO") {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+      throw error62;
+    }
+    const [headResult, branchResult, statusResult2] = await Promise.all([
+      this.runner.runGit(["rev-parse", "--verify", "--quiet", "--short", "HEAD"], {
+        cwd: canonicalToplevel,
+        allowTruncate: false,
+        maxStdoutBytes: 1024,
+        filterOverrides,
+        deadlineMs: options.deadlineMs,
+        signal: options.signal
+      }),
+      this.runner.runGit(["symbolic-ref", "--quiet", "--short", "HEAD"], {
+        cwd: canonicalToplevel,
+        allowTruncate: false,
+        maxStdoutBytes: 1024,
+        filterOverrides,
+        deadlineMs: options.deadlineMs,
+        signal: options.signal
+      }),
+      options.includeDirty ? this.runner.runGit(
+        ["--literal-pathspecs", "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all", "--", "."],
+        {
+          cwd: canonicalToplevel,
+          allowTruncate: true,
+          maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
+          filterOverrides,
+          deadlineMs: options.deadlineMs,
+          signal: options.signal
+        }
+      ) : Promise.resolve(void 0)
+    ]);
+    const hasHead = headResult.exitCode === 0;
+    const rawSha = hasHead ? headResult.stdout.toString("utf8").trim() : "";
+    const headShortSha = rawSha.length > 0 ? rawSha.slice(0, 64) : void 0;
+    const rawBranch = branchResult.exitCode === 0 ? branchResult.stdout.toString("utf8").trim() : "";
+    const currentBranch = rawBranch.length > 0 ? rawBranch.slice(0, 256) : void 0;
+    let dirty = false;
+    let changedFilesCount = 0;
+    if (statusResult2 !== void 0 && statusResult2.exitCode === 0) {
+      const parsed = parsePorcelainZ(statusResult2.stdout, statusResult2.stdoutTruncated);
+      const nonIgnored = parsed.entries.filter((entry) => !(entry.x === "!" && entry.y === "!"));
+      changedFilesCount = nonIgnored.length;
+      dirty = changedFilesCount > 0 || parsed.truncated;
+      if (dirty && changedFilesCount === 0) changedFilesCount = 1;
+    }
+    return {
+      kind: "ready",
+      canonicalWorkspacePath,
+      canonicalToplevel,
+      mainRepoRoot,
+      canonicalCommonDir,
+      managedParent,
+      isWorktree,
+      isManagedWorktree,
+      hasHead,
+      headShortSha,
+      currentBranch,
+      dirty,
+      changedFilesCount,
+      filterOverrides
+    };
+  }
+  async listRepoWorktrees(repo, deadlineMs, signal) {
+    const result = await this.runner.runGit(["worktree", "list", "--porcelain", "-z"], {
+      cwd: repo.mainRepoRoot,
+      allowTruncate: true,
+      maxStdoutBytes: MAX_WORKTREE_STDOUT_BYTES,
+      filterOverrides: repo.filterOverrides,
+      deadlineMs,
+      signal
+    });
+    if (result.exitCode !== 0) {
+      throw new RpcError("WORKTREE_FAILED", "Failed to list repository worktrees.");
+    }
+    const { tokens } = splitNulTerminated(result.stdout);
+    const entries = [];
+    let current = {};
+    const flush = async () => {
+      if (current.path === void 0 || entries.length >= WORKSPACE_WORKTREE_MAX_WORKTREES) {
+        current = {};
+        return;
+      }
+      const rawPath = current.path;
+      const canonical = await realpath8(rawPath).catch(() => resolve10(rawPath));
+      const isMain = normalizeDirForCompare(canonical, this.platform) === normalizeDirForCompare(repo.mainRepoRoot, this.platform);
+      const managed = !isMain && normalizeDirForCompare(dirname10(canonical), this.platform) === normalizeDirForCompare(repo.managedParent, this.platform);
+      const isCurrent = normalizeDirForCompare(canonical, this.platform) === normalizeDirForCompare(repo.canonicalToplevel, this.platform);
+      const headShortSha = current.head && /^[0-9a-f]{7,64}$/i.test(current.head) && !/^0+$/.test(current.head) ? current.head.slice(0, 7) : void 0;
+      entries.push({
+        path: canonical,
+        ...current.branch === void 0 ? {} : { branch: current.branch },
+        ...headShortSha === void 0 ? {} : { headShortSha },
+        isMain,
+        managed,
+        isCurrent
+      });
+      current = {};
+    };
+    for (const token of tokens) {
+      if (token.length === 0) {
+        await flush();
+        continue;
+      }
+      if (token.startsWith("worktree ")) {
+        current.path = token.slice("worktree ".length);
+      } else if (token.startsWith("HEAD ")) {
+        current.head = token.slice("HEAD ".length);
+      } else if (token.startsWith("branch ")) {
+        const ref = token.slice("branch ".length);
+        current.branch = ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : ref;
+      } else if (token === "bare") {
+        current.bare = true;
+      }
+    }
+    await flush();
+    return entries;
+  }
+  async listRepoBranches(repo, deadlineMs, signal) {
+    const result = await this.runner.runGit(
+      ["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)%09%(HEAD)", "refs/heads"],
+      {
+        cwd: repo.mainRepoRoot,
+        allowTruncate: true,
+        maxStdoutBytes: MAX_WORKTREE_STDOUT_BYTES,
+        filterOverrides: repo.filterOverrides,
+        deadlineMs,
+        signal
+      }
+    );
+    if (result.exitCode !== 0) {
+      throw new RpcError("WORKTREE_FAILED", "Failed to list repository branches.");
+    }
+    const lines = splitOutputLines(result.stdout);
+    const branches = [];
+    for (const line of lines) {
+      if (line.length === 0) continue;
+      const tabIndex = line.indexOf("	");
+      const name2 = (tabIndex >= 0 ? line.slice(0, tabIndex) : line).slice(0, 256);
+      const mark = tabIndex >= 0 ? line.slice(tabIndex + 1).trim() : "";
+      if (name2.length === 0) continue;
+      branches.push({ name: name2, current: mark === "*" });
+      if (branches.length >= WORKSPACE_WORKTREE_MAX_BRANCHES) break;
+    }
+    return branches;
+  }
+  async assertValidBranchName(branch, mainRepoRoot, filterOverrides, deadlineMs, signal) {
+    if (!worktreeBranchNameSchema.safeParse(branch).success) {
+      throw new RpcError("WORKTREE_INVALID_BRANCH", "The requested Git branch name is invalid.");
+    }
+    const check2 = await this.runner.runGit(["check-ref-format", "--branch", branch], {
+      cwd: mainRepoRoot,
+      allowTruncate: false,
+      maxStdoutBytes: 1024,
+      filterOverrides,
+      deadlineMs,
+      signal
+    });
+    if (check2.exitCode !== 0) {
+      throw new RpcError("WORKTREE_INVALID_BRANCH", "The requested Git branch name is invalid.");
+    }
+  }
+  async localBranchExists(mainRepoRoot, branch, filterOverrides, deadlineMs, signal) {
+    const res = await this.runner.runGit(["show-ref", "--verify", "--quiet", `refs/heads/${branch}`], {
+      cwd: mainRepoRoot,
+      allowTruncate: false,
+      maxStdoutBytes: 1024,
+      filterOverrides,
+      deadlineMs,
+      signal
+    });
+    return res.exitCode === 0;
+  }
+  async deriveAutoBranchAndName(mainRepoRoot, managedParent, slug, explicitName, filterOverrides, deadlineMs, signal) {
+    if (explicitName !== void 0) {
+      if (!worktreeDirNameSchema.safeParse(explicitName).success) {
+        throw new RpcError("WORKTREE_INVALID_NAME", "The worktree directory name is invalid.");
+      }
+      if (await pathExistsLstat(join19(managedParent, explicitName))) {
+        throw new RpcError("WORKTREE_ALREADY_EXISTS", "A worktree with this name already exists.");
+      }
+    }
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const hex3 = randomBytes17(3).toString("hex");
+      const candidateBranch = `wt/${slug}-${hex3}`.slice(0, 128);
+      if (!isSafeGitBranchName(candidateBranch)) continue;
+      const check2 = await this.runner.runGit(["check-ref-format", "--branch", candidateBranch], {
+        cwd: mainRepoRoot,
+        allowTruncate: false,
+        maxStdoutBytes: 1024,
+        filterOverrides,
+        deadlineMs,
+        signal
+      });
+      if (check2.exitCode !== 0) continue;
+      const branchExists = await this.localBranchExists(mainRepoRoot, candidateBranch, filterOverrides, deadlineMs, signal);
+      if (branchExists) continue;
+      const candidateDir = explicitName ?? sanitizeWorktreeDirName(`${slug}-${hex3}`);
+      if (explicitName === void 0 && await pathExistsLstat(join19(managedParent, candidateDir))) {
+        continue;
+      }
+      return { branchName: candidateBranch, worktreeName: candidateDir };
+    }
+    throw new RpcError("WORKTREE_FAILED", "Could not allocate a unique worktree branch and directory name.");
+  }
+  async resolveCreateDirName(managedParent, branchName, explicitName) {
+    if (explicitName !== void 0) {
+      if (!worktreeDirNameSchema.safeParse(explicitName).success) {
+        throw new RpcError("WORKTREE_INVALID_NAME", "The worktree directory name is invalid.");
+      }
+      if (await pathExistsLstat(join19(managedParent, explicitName))) {
+        throw new RpcError("WORKTREE_ALREADY_EXISTS", "A worktree with this name already exists.");
+      }
+      return explicitName;
+    }
+    const base = sanitizeWorktreeDirName(branchName);
+    if (!await pathExistsLstat(join19(managedParent, base))) {
+      return base;
+    }
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const hex3 = randomBytes17(3).toString("hex");
+      const candidate = sanitizeWorktreeDirName(`${base.slice(0, 100)}-${hex3}`);
+      if (!await pathExistsLstat(join19(managedParent, candidate))) {
+        return candidate;
+      }
+    }
+    throw new RpcError("WORKTREE_ALREADY_EXISTS", "A worktree directory with this name already exists.");
+  }
+  async tryDeleteUnusedBranch(mainRepoRoot, branch, force, filterOverrides, deadlineMs, signal) {
+    if (!isSafeGitBranchName(branch)) return false;
+    const exists4 = await this.localBranchExists(mainRepoRoot, branch, filterOverrides, deadlineMs, signal);
+    if (!exists4) return false;
+    const listRes = await this.runner.runGit(["worktree", "list", "--porcelain", "-z"], {
+      cwd: mainRepoRoot,
+      allowTruncate: true,
+      maxStdoutBytes: MAX_WORKTREE_STDOUT_BYTES,
+      filterOverrides,
+      deadlineMs,
+      signal
+    });
+    if (listRes.exitCode === 0) {
+      const { tokens } = splitNulTerminated(listRes.stdout);
+      if (tokens.some((token) => token === `branch refs/heads/${branch}`)) {
+        return false;
+      }
+    }
+    const delRes = await this.runner.runGit(["branch", force ? "-D" : "-d", "--", branch], {
+      cwd: mainRepoRoot,
+      allowTruncate: false,
+      maxStdoutBytes: 4 * 1024,
+      filterOverrides,
+      deadlineMs,
+      signal
+    });
+    return delRes.exitCode === 0;
+  }
+  async rollbackCreatedWorktree(mainRepoRoot, worktreePath, createdBranch, filterOverrides) {
+    const rollbackSignal = AbortSignal.timeout(5e3);
+    await this.runner.runGit(["worktree", "remove", "--force", "--", worktreePath], {
+      cwd: mainRepoRoot,
+      allowTruncate: false,
+      maxStdoutBytes: 8 * 1024,
+      filterOverrides,
+      signal: rollbackSignal
+    }).catch(() => void 0);
+    if (createdBranch !== void 0 && isSafeGitBranchName(createdBranch)) {
+      await this.runner.runGit(["branch", "-D", "--", createdBranch], {
+        cwd: mainRepoRoot,
+        allowTruncate: false,
+        maxStdoutBytes: 4 * 1024,
+        filterOverrides,
+        signal: rollbackSignal
+      }).catch(() => void 0);
+    }
+  }
+};
+async function assertSafeWorktreeLayout(mainRepoRoot, platform3) {
+  const dshDir = join19(mainRepoRoot, ".dsh");
+  const gitWorktreeDir = join19(dshDir, "gitworktree");
+  for (const dirPath of [dshDir, gitWorktreeDir]) {
+    let info;
+    try {
+      info = await lstat7(dirPath);
+    } catch (error62) {
+      if (error62.code === "ENOENT") continue;
+      throw new RpcError("WORKTREE_UNSAFE_REPO", "The worktree directory layout could not be verified.");
+    }
+    if (info.isSymbolicLink() || !info.isDirectory()) {
+      throw new RpcError("WORKTREE_UNSAFE_REPO", "The worktree directory layout contains an invalid entry or symlink.");
+    }
+    const canonical = await realpath8(dirPath);
+    const expected = await realpath8(dirname10(dirPath)).then((parent) => join19(parent, basename9(dirPath)));
+    if (normalizeDirForCompare(canonical, platform3) !== normalizeDirForCompare(expected, platform3)) {
+      throw new RpcError("WORKTREE_UNSAFE_REPO", "The worktree directory layout escaped the repository.");
+    }
+  }
+}
+async function pathExistsLstat(targetPath) {
+  try {
+    await lstat7(targetPath);
+    return true;
+  } catch (error62) {
+    if (error62.code === "ENOENT") return false;
+    return true;
+  }
+}
+function splitOutputLines(buffer3) {
+  return buffer3.toString("utf8").replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
+}
+function sanitizeSlug(raw) {
+  const cleaned = raw.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "").replace(/[.-]+$/, "").slice(0, 48).replace(/[.-]+$/, "");
+  return cleaned.length > 0 ? cleaned : "session";
+}
+function sanitizeWorktreeDirName(raw) {
+  const cleaned = raw.replace(/\//g, "-").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "").replace(/-+/g, "-").slice(0, 120).replace(/[.-]+$/, "");
+  if (cleaned.length > 0 && isSafeWorktreeName(cleaned)) {
+    return cleaned;
+  }
+  return `wt-${randomBytes17(3).toString("hex")}`;
+}
+function createFingerprint(params) {
+  return createHash10("sha256").update(JSON.stringify([
+    params.target,
+    params.branchSpec,
+    params.name ?? null,
+    params.registerWorkspace ?? null
+  ])).digest("hex");
+}
+
 // packages/plugin/src/workspace-upload.ts
 import { randomUUID as randomUUID19 } from "node:crypto";
 import { constants as constants8 } from "node:fs";
-import { link as link2, lstat as lstat7, open as open8, realpath as realpath8, stat as stat9, unlink as unlink2 } from "node:fs/promises";
-import { extname, isAbsolute as isAbsolute9, join as join19 } from "node:path";
+import { link as link2, lstat as lstat8, open as open8, realpath as realpath9, stat as stat9, unlink as unlink2 } from "node:fs/promises";
+import { extname, isAbsolute as isAbsolute10, join as join20 } from "node:path";
 
 // packages/plugin/src/workspace-upload-budget.ts
 import { statfs } from "node:fs/promises";
@@ -116145,12 +117847,12 @@ var WorkspaceUploadHost = class {
     if (this.uploads.size >= 2) throw failure3("UPLOAD_LIMIT");
     const sourceRoot = await this.sessionRoot(p.sessionId);
     this.assertLive();
-    if (!sourceRoot || !isAbsolute9(sourceRoot)) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
-    const root2 = await realpath8(sourceRoot);
+    if (!sourceRoot || !isAbsolute10(sourceRoot)) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
+    const root2 = await realpath9(sourceRoot);
     const directory = await stat9(root2);
     if (!directory.isDirectory()) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
     const reservation = await this.budget.reserve(root2, directory.dev, p.sessionId, p.totalBytes);
-    const temp = join19(root2, `.dsh-upload-${randomUUID19()}.part`);
+    const temp = join20(root2, `.dsh-upload-${randomUUID19()}.part`);
     let handle;
     try {
       handle = await open8(temp, constants8.O_CREAT | constants8.O_EXCL | constants8.O_RDWR | (constants8.O_NOFOLLOW ?? 0), 384);
@@ -116212,7 +117914,7 @@ var WorkspaceUploadHost = class {
     await this.validateRoot(upload);
     await upload.handle.sync();
     const original = await upload.handle.stat();
-    const temp = await lstat7(upload.temp);
+    const temp = await lstat8(upload.temp);
     if (!temp.isFile() || temp.dev !== original.dev || temp.ino !== original.ino || temp.size !== upload.totalBytes) throw failure3("UPLOAD_WORKSPACE_CHANGED");
     const extension2 = extname(upload.name);
     const stem = upload.name.slice(0, upload.name.length - extension2.length);
@@ -116220,7 +117922,7 @@ var WorkspaceUploadHost = class {
       await this.validateRoot(upload);
       const name2 = suffix === 0 ? upload.name : `${stem} (${suffix})${extension2}`;
       try {
-        await link2(upload.temp, join19(upload.root, name2));
+        await link2(upload.temp, join20(upload.root, name2));
       } catch (error62) {
         if (error62.code === "EEXIST") continue;
         throw error62;
@@ -116272,11 +117974,11 @@ var WorkspaceUploadHost = class {
     if (recheckAuthority) {
       const current = await this.sessionRoot(upload.sessionId);
       this.assertLive();
-      if (current !== upload.sourceRoot || await realpath8(current) !== upload.root) throw failure3("UPLOAD_WORKSPACE_CHANGED");
+      if (current !== upload.sourceRoot || await realpath9(current) !== upload.root) throw failure3("UPLOAD_WORKSPACE_CHANGED");
       upload.authorityCheckedAt = this.now();
       upload.authorityBytes = upload.received;
     }
-    if (await realpath8(upload.root) !== upload.root) throw failure3("UPLOAD_WORKSPACE_CHANGED");
+    if (await realpath9(upload.root) !== upload.root) throw failure3("UPLOAD_WORKSPACE_CHANGED");
     const directory = await stat9(upload.root);
     if (!directory.isDirectory() || directory.dev !== upload.dev || directory.ino !== upload.ino) throw failure3("UPLOAD_WORKSPACE_CHANGED");
   }
@@ -116286,8 +117988,8 @@ var WorkspaceUploadHost = class {
     const original = await upload.handle.stat().catch(() => void 0);
     await upload.handle.close().catch(() => void 0);
     try {
-      const root2 = await lstat7(upload.root);
-      const temp = await lstat7(upload.temp);
+      const root2 = await lstat8(upload.root);
+      const temp = await lstat8(upload.temp);
       if (original && root2.isDirectory() && root2.dev === upload.dev && root2.ino === upload.ino && temp.isFile() && temp.dev === original.dev && temp.ino === original.ino) await unlink2(upload.temp);
     } catch {
     }
@@ -116603,8 +118305,8 @@ var TransportUpgradeHost = class {
     }
     let answerResolve;
     let answerReject;
-    const answerReady = new Promise((resolve12, reject) => {
-      answerResolve = resolve12;
+    const answerReady = new Promise((resolve13, reject) => {
+      answerResolve = resolve13;
       answerReject = reject;
     });
     const rtc = new RtcDataChannelTransport({
@@ -116728,7 +118430,7 @@ var TransportUpgradeHost = class {
         const details2 = await attempt.rtc.connectionDetails().catch(() => void 0);
         verifiedMode = details2?.mode;
         if (verifiedMode !== void 0) break;
-        if (i < 4) await new Promise((resolve12) => setTimeout(resolve12, 40));
+        if (i < 4) await new Promise((resolve13) => setTimeout(resolve13, 40));
       }
       if (this.closed || this.candidate !== attempt) {
         await this.disposeAttempt(attempt, true);
@@ -116844,6 +118546,7 @@ var apiMethods = /* @__PURE__ */ new Set([
   ...sessionTransferMethods,
   ...attentionRpcMethods,
   ...WORKSPACE_GIT_METHODS,
+  ...WORKSPACE_WORKTREE_METHODS,
   "harness.transport.describe",
   "dsh.web.open",
   "dsh.web.close",
@@ -116904,7 +118607,7 @@ var HOST_CAPABILITIES = [
   "agent.acp.transfer.v1"
 ];
 var RpcRouter = class {
-  constructor(maxPending = 128, logger2, _reserved, harnessRemote, capabilities = () => HOST_CAPABILITIES, codex, acp, loopback, workspaceTypes, pluginRoute, workspaceUpload, compaction, lanUpload, transportUpgrade, sessionTransfer, dshWeb, lanWeb, sameLinkIpv6Endpoints, workspaceGit, attention) {
+  constructor(maxPending = 128, logger2, _reserved, harnessRemote, capabilities = () => HOST_CAPABILITIES, codex, acp, loopback, workspaceTypes, pluginRoute, workspaceUpload, compaction, lanUpload, transportUpgrade, sessionTransfer, dshWeb, lanWeb, sameLinkIpv6Endpoints, workspaceGit, attention, workspaceWorktree) {
     this.maxPending = maxPending;
     this.logger = logger2;
     this.harnessRemote = harnessRemote;
@@ -116924,6 +118627,7 @@ var RpcRouter = class {
     this.sameLinkIpv6Endpoints = sameLinkIpv6Endpoints;
     this.workspaceGit = workspaceGit;
     this.attention = attention;
+    this.workspaceWorktree = workspaceWorktree;
   }
   active = 0;
   async closePeerStreams() {
@@ -116939,7 +118643,8 @@ var RpcRouter = class {
       this.lanUpload?.closeAll(),
       this.transportUpgrade?.closeAll(),
       this.dshWeb?.dispose(),
-      this.workspaceGit?.closeAll()
+      this.workspaceGit?.closeAll(),
+      this.workspaceWorktree?.close()
     ]);
   }
   async handle(message) {
@@ -117011,6 +118716,7 @@ var RpcRouter = class {
           ...this.compaction === void 0 ? [] : [REMOTE_COMPACTION_CAPABILITY],
           ...this.workspaceUpload === void 0 || !hostCapabilities.includes("workspace.upload.v1") ? [] : [BINARY_UPLOAD_CAPABILITY, ...this.lanUpload ? [LAN_UPLOAD_CAPABILITY] : []],
           ...this.workspaceGit === void 0 ? [] : [WORKSPACE_GIT_CAPABILITY, WORKSPACE_GIT_TURN_CAPABILITY],
+          ...this.workspaceWorktree === void 0 ? [] : [WORKSPACE_WORKTREE_CAPABILITY],
           ...this.sessionTransfer?.capabilities() ?? [],
           ...this.lanWeb?.available() ? [DSH_WEB_LAN_CAPABILITY] : [],
           ...this.lanWeb?.available() && this.sameLinkIpv6Endpoints && process.platform === "linux" ? [DSH_WEB_LAN_IPV6_CAPABILITY] : [],
@@ -117134,6 +118840,22 @@ var RpcRouter = class {
       case "workspace.git.turns": {
         if (!this.workspaceGit) throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace Git is unavailable on this Host.");
         return this.workspaceGit.turns(params);
+      }
+      case "workspace.worktree.inspect": {
+        if (!this.workspaceWorktree) throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace worktree is unavailable on this Host.");
+        return this.workspaceWorktree.inspect(params);
+      }
+      case "workspace.worktree.list": {
+        if (!this.workspaceWorktree) throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace worktree is unavailable on this Host.");
+        return this.workspaceWorktree.list(params);
+      }
+      case "workspace.worktree.create": {
+        if (!this.workspaceWorktree) throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace worktree is unavailable on this Host.");
+        return this.workspaceWorktree.create(params);
+      }
+      case "workspace.worktree.remove": {
+        if (!this.workspaceWorktree) throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace worktree is unavailable on this Host.");
+        return this.workspaceWorktree.remove(params);
       }
       case "plugin.route.call":
         return this.requirePluginRoute().call(params);
@@ -117464,7 +119186,7 @@ var HostServerConnection = class {
     let invalidControl = false;
     let socketError;
     let messageQueue = Promise.resolve();
-    await new Promise((resolve12, reject) => {
+    await new Promise((resolve13, reject) => {
       let settled = false;
       let closing = false;
       let upgradeTimer;
@@ -117507,7 +119229,7 @@ var HostServerConnection = class {
         const preserve = this.config.reconnect.enabled && !this.stopped && !this.reconnectRequested && (error62 === void 0 ? retainOnClose : isRetryable(error62)) && !invalidControl && !TERMINAL_AUTH_ERRORS.has(this.terminalError ?? "") && [...this.tunnels.values()].some((tunnel) => tunnel.lease?.canDetach());
         const cleanup = preserve ? Promise.all([...this.tunnels.values()].filter((tunnel) => !tunnel.lease?.canDetach()).map((tunnel) => this.dropTunnel(tunnel.connectionId))) : this.dropTunnels();
         const invalidate = reroute || !acknowledged && !this.stopped && error62 !== void 0 ? this.api.forgetHostGateway() : Promise.resolve();
-        void Promise.allSettled([invalidate, cleanup]).finally(() => error62 === void 0 ? resolve12() : reject(error62));
+        void Promise.allSettled([invalidate, cleanup]).finally(() => error62 === void 0 ? resolve13() : reject(error62));
       };
       let forceDrainWake;
       const handleClose = (event2, forced = false) => {
@@ -117529,9 +119251,9 @@ var HostServerConnection = class {
             let drainTimer;
             await Promise.race([
               messageQueue.catch(() => void 0),
-              new Promise((resolve13) => {
-                forceDrainWake = resolve13;
-                drainTimer = setTimeout(resolve13, 50);
+              new Promise((resolve14) => {
+                forceDrainWake = resolve14;
+                drainTimer = setTimeout(resolve14, 50);
               })
             ]);
             if (drainTimer !== void 0) clearTimeout(drainTimer);
@@ -118442,7 +120164,7 @@ var HostServerConnection = class {
     const socket = this.createWebSocket(assignment.relayEndpoint);
     socket.binaryType = "arraybuffer";
     tunnel.dataSocket = socket;
-    const opening = new Promise((resolve12, reject) => {
+    const opening = new Promise((resolve13, reject) => {
       let settled = false;
       const timer2 = setTimeout(() => finish(new Error("Relay data attach timed out")), 15e3);
       const finish = (error62) => {
@@ -118452,7 +120174,7 @@ var HostServerConnection = class {
         if (tunnel.abortDataSocketOpen === abort) tunnel.abortDataSocketOpen = void 0;
         if (tunnel.dataSocketOpening === opening) tunnel.dataSocketOpening = void 0;
         if (error62 === void 0) {
-          resolve12();
+          resolve13();
         } else {
           if (!tunnel.dataReady) this.retireDataSocket(tunnel, socket);
           reject(error62);
@@ -118599,14 +120321,14 @@ var HostServerConnection = class {
   }
   waitBeforeRetry() {
     const delay2 = Math.round(Math.random() * this.config.reconnect.maxDelayMs);
-    return new Promise((resolve12) => {
+    return new Promise((resolve13) => {
       const timer2 = setTimeout(() => {
         this.retryWake = void 0;
-        resolve12();
+        resolve13();
       }, delay2);
       this.retryWake = () => {
         clearTimeout(timer2);
-        resolve12();
+        resolve13();
       };
     });
   }
@@ -118969,27 +120691,27 @@ function closeCode(code) {
 // packages/plugin/src/harness-remote-bridge.ts
 import { randomUUID as randomUUID20 } from "node:crypto";
 import { homedir as homedir10 } from "node:os";
-import { lstat as lstat8, realpath as realpath10, stat as stat11 } from "node:fs/promises";
-import { dirname as dirname11, isAbsolute as isAbsolute11, join as join21, parse as parse6, relative as relative6, resolve as resolve11, sep as sep5 } from "node:path";
+import { lstat as lstat9, realpath as realpath11, stat as stat11 } from "node:fs/promises";
+import { dirname as dirname12, isAbsolute as isAbsolute12, join as join22, parse as parse7, relative as relative7, resolve as resolve12, sep as sep5 } from "node:path";
 
 // packages/plugin/src/remote-directory-browser.ts
-import { mkdir as mkdir6, realpath as realpath9, readdir as readdir6, stat as stat10 } from "node:fs/promises";
+import { mkdir as mkdir7, realpath as realpath10, readdir as readdir6, stat as stat10 } from "node:fs/promises";
 import { homedir as homedir9, platform as platform2 } from "node:os";
-import { basename as basename9, dirname as dirname10, isAbsolute as isAbsolute10, join as join20, parse as parse5, resolve as resolve10 } from "node:path";
+import { basename as basename10, dirname as dirname11, isAbsolute as isAbsolute11, join as join21, parse as parse6, resolve as resolve11 } from "node:path";
 var MAX_ENTRIES = 500;
 async function ensureHostWorkspaceDirectory(path) {
-  if (typeof path !== "string" || path.trim() === "" || path.includes("\0") || !isAbsolute10(path) || resolve10(path) === parse5(path).root) {
+  if (typeof path !== "string" || path.trim() === "" || path.includes("\0") || !isAbsolute11(path) || resolve11(path) === parse6(path).root) {
     throw new RpcError("INVALID_MESSAGE", "Workspace path must be an absolute, non-root directory path.");
   }
-  await mkdir6(path, { recursive: true });
+  await mkdir7(path, { recursive: true });
 }
 async function createHostChildDirectory(parent, name2) {
-  if (typeof parent !== "string" || !isAbsolute10(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
+  if (typeof parent !== "string" || !isAbsolute11(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
     throw new RpcError("INVALID_MESSAGE", "Invalid parent path or folder name.");
   }
   try {
-    const target3 = join20(await realpath9(parent), name2);
-    await mkdir6(target3);
+    const target3 = join21(await realpath10(parent), name2);
+    await mkdir7(target3);
     return target3;
   } catch (error62) {
     if (error62.code === "EEXIST") throw new RpcError("ALREADY_EXISTS", "The name is already in use.");
@@ -118998,14 +120720,14 @@ async function createHostChildDirectory(parent, name2) {
 }
 async function listRemoteDirectory(path, signal) {
   signal?.throwIfAborted();
-  const home = resolve10(homedir9());
-  const target3 = path === void 0 || path.trim() === "" ? home : resolve10(path);
-  if (!isAbsolute10(target3)) throw new Error("The remote directory path must be absolute.");
+  const home = resolve11(homedir9());
+  const target3 = path === void 0 || path.trim() === "" ? home : resolve11(path);
+  if (!isAbsolute11(target3)) throw new Error("The remote directory path must be absolute.");
   const rows = await readdir6(target3, { withFileTypes: true });
   const directories = [];
   for (const row of rows) {
     signal?.throwIfAborted();
-    const child = resolve10(target3, row.name);
+    const child = resolve11(target3, row.name);
     let directory = row.isDirectory();
     if (!directory && row.isSymbolicLink()) directory = await stat10(child).then((value) => value.isDirectory()).catch(() => false);
     if (!directory) continue;
@@ -119021,16 +120743,16 @@ async function listRemoteDirectory(path, signal) {
   };
 }
 function crumbs(path) {
-  const root2 = parse5(path).root;
+  const root2 = parse6(path).root;
   const result = [{ name: root2, path: root2, hidden: false }];
   const segments = [];
   let current = path;
   while (current !== root2) {
-    segments.unshift(basename9(current));
-    current = dirname10(current);
+    segments.unshift(basename10(current));
+    current = dirname11(current);
   }
   for (const segment of segments) {
-    current = resolve10(current, segment);
+    current = resolve11(current, segment);
     result.push({ name: segment, path: current, hidden: false });
   }
   return result;
@@ -119565,7 +121287,7 @@ function waitWithSignal(promise2, signal) {
   if (signal.aborted) {
     return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
   }
-  return new Promise((resolve12, reject) => {
+  return new Promise((resolve13, reject) => {
     let settled = false;
     const onAbort = () => {
       if (settled) return;
@@ -119578,7 +121300,7 @@ function waitWithSignal(promise2, signal) {
         if (settled) return;
         settled = true;
         signal.removeEventListener("abort", onAbort);
-        resolve12(value);
+        resolve13(value);
       },
       (error62) => {
         if (settled) return;
@@ -120229,12 +121951,12 @@ var HarnessRemoteBridge = class {
     } catch (error62) {
       if (!await this.canUseIdleRemoteEvents(error62, signal)) throw error62;
       yield { type: "ready", clientId: randomUUID20(), host: { home: homedir10() } };
-      await new Promise((resolve12) => {
+      await new Promise((resolve13) => {
         if (signal.aborted) {
-          resolve12();
+          resolve13();
           return;
         }
-        signal.addEventListener("abort", () => resolve12(), { once: true });
+        signal.addEventListener("abort", () => resolve13(), { once: true });
       });
       return;
     }
@@ -120421,8 +122143,8 @@ var HarnessRemoteBridge = class {
     const transferId = randomUUID20();
     const totalChunks = Math.ceil(bytes.byteLength / HARNESS_API_TRANSFER_CHUNK_BYTES);
     let finish;
-    const completed = new Promise((resolve12, reject) => {
-      finish = (error62) => error62 === void 0 ? resolve12() : reject(error62);
+    const completed = new Promise((resolve13, reject) => {
+      finish = (error62) => error62 === void 0 ? resolve13() : reject(error62);
     });
     void completed.catch(() => void 0);
     const transfer = this.transfers.registerOutgoing(transferId, bytes, totalChunks, finish);
@@ -120457,10 +122179,10 @@ var HarnessRemoteBridge = class {
     let path;
     try {
       path = this.attachmentHostPath(reference);
-      if (path !== void 0 && isAbsolute11(path)) {
-        const info = await lstat8(path);
+      if (path !== void 0 && isAbsolute12(path)) {
+        const info = await lstat9(path);
         if (!info.isSymbolicLink() && info.isFile() && info.size === reference.bytes) {
-          path = await realpath10(path);
+          path = await realpath11(path);
         } else {
           path = void 0;
         }
@@ -120468,7 +122190,7 @@ var HarnessRemoteBridge = class {
     } catch {
       throw deny();
     }
-    if (path === void 0 || !isAbsolute11(path)) throw deny();
+    if (path === void 0 || !isAbsolute12(path)) throw deny();
     if (endpoint === "workspaceFiles/readAll" && reference.bytes > MAX_READ_BYTES2) {
       throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
     }
@@ -120515,8 +122237,8 @@ var HarnessRemoteBridge = class {
     let safeRel;
     if (rawBaseFile !== void 0) {
       const path = typeof args.path === "string" ? args.path : "";
-      const relative7 = path.replaceAll("\\", "/");
-      if (relative7.length === 0 || relative7.startsWith("/") || /^[a-z][a-z\d+.-]*:/iu.test(relative7) || relative7.includes("\0")) {
+      const relative8 = path.replaceAll("\\", "/");
+      if (relative8.length === 0 || relative8.startsWith("/") || /^[a-z][a-z\d+.-]*:/iu.test(relative8) || relative8.includes("\0")) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
       const baseSegments = process.platform === "win32" ? rawBaseFile.replaceAll("\\", "/").split("/") : rawBaseFile.split("/");
@@ -120524,9 +122246,9 @@ var HarnessRemoteBridge = class {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
       const safeBaseRel = await this.verifyWorkspacePathContainment(sessionWorkspace.root, rawBaseFile, endpoint, sessionWorkspace.cwd);
-      const baseCandidate = resolve11(sessionWorkspace.root, safeBaseRel);
-      const baseDir = dirname11(baseCandidate);
-      const targetCandidate = resolve11(baseDir, path);
+      const baseCandidate = resolve12(sessionWorkspace.root, safeBaseRel);
+      const baseDir = dirname12(baseCandidate);
+      const targetCandidate = resolve12(baseDir, path);
       safeRel = await this.verifyWorkspacePathContainment(sessionWorkspace.root, targetCandidate, endpoint, sessionWorkspace.cwd);
     } else {
       const path = typeof args.path === "string" ? args.path : ".";
@@ -120574,7 +122296,7 @@ var HarnessRemoteBridge = class {
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "authority-unavailable");
     }
     try {
-      const root2 = await realpath10(cwd2);
+      const root2 = await realpath11(cwd2);
       const info = await stat11(root2);
       if (!info.isDirectory()) {
         throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "root-invalid");
@@ -120592,40 +122314,40 @@ var HarnessRemoteBridge = class {
    * unchanged: the canonical target must stay inside the canonical root.
    */
   async verifyWorkspacePathContainment(root2, path, endpoint, cwd2 = root2) {
-    const supplied = isAbsolute11(path) ? resolve11(path) : resolve11(root2, path);
-    const cwdRelative = relative6(resolve11(cwd2), supplied);
-    const candidate = isAbsolute11(path) && !isPathOutside3(cwdRelative) ? resolve11(root2, cwdRelative) : supplied;
+    const supplied = isAbsolute12(path) ? resolve12(path) : resolve12(root2, path);
+    const cwdRelative = relative7(resolve12(cwd2), supplied);
+    const candidate = isAbsolute12(path) && !isPathOutside3(cwdRelative) ? resolve12(root2, cwdRelative) : supplied;
     if (process.platform === "win32") {
-      const rootDrive = parse6(root2).root.toLowerCase();
-      const candDrive = parse6(candidate).root.toLowerCase();
+      const rootDrive = parse7(root2).root.toLowerCase();
+      const candDrive = parse7(candidate).root.toLowerCase();
       if (rootDrive !== candDrive) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
     }
-    if (isPathOutside3(relative6(root2, candidate))) {
+    if (isPathOutside3(relative7(root2, candidate))) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
     }
     try {
-      const rootLstat = await lstat8(root2);
+      const rootLstat = await lstat9(root2);
       if (rootLstat.isSymbolicLink() || !rootLstat.isDirectory()) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace root is invalid or a symlink.", "root-invalid");
       }
       if (endpoint === "workspaceFiles/list" || endpoint === "workspaceFiles/changes") {
-        const canonicalRel2 = relative6(root2, await realpath10(candidate));
+        const canonicalRel2 = relative7(root2, await realpath11(candidate));
         if (isPathOutside3(canonicalRel2)) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
         return canonicalRel2 === "" ? "." : process.platform === "win32" ? canonicalRel2.replaceAll("\\", "/") : canonicalRel2;
       }
-      const rel = relative6(root2, candidate);
+      const rel = relative7(root2, candidate);
       const parts = rel.split(sep5).filter((p) => p.length > 0 && p !== ".");
       let currentPath = root2;
       for (let i = 0; i < parts.length - 1; i++) {
-        currentPath = join21(currentPath, parts[i]);
-        if (isPathOutside3(relative6(root2, currentPath))) {
+        currentPath = join22(currentPath, parts[i]);
+        if (isPathOutside3(relative7(root2, currentPath))) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
-        const dirLstat = await lstat8(currentPath);
+        const dirLstat = await lstat9(currentPath);
         if (dirLstat.isSymbolicLink()) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "An ancestor directory is invalid or a symlink.", "symlink");
         }
@@ -120633,19 +122355,19 @@ var HarnessRemoteBridge = class {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "An ancestor directory is invalid or a symlink.", "not-regular-file");
         }
       }
-      const targetLstat = await lstat8(candidate);
+      const targetLstat = await lstat9(candidate);
       if (targetLstat.isSymbolicLink()) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", "symlink");
       }
-      const canonical = await realpath10(candidate);
+      const canonical = await realpath11(candidate);
       if (process.platform === "win32") {
-        const rootDrive = parse6(root2).root.toLowerCase();
-        const canonicalDrive = parse6(canonical).root.toLowerCase();
+        const rootDrive = parse7(root2).root.toLowerCase();
+        const canonicalDrive = parse7(canonical).root.toLowerCase();
         if (rootDrive !== canonicalDrive) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
       }
-      const canonicalRel = relative6(root2, canonical);
+      const canonicalRel = relative7(root2, canonical);
       if (isPathOutside3(canonicalRel)) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
@@ -120657,9 +122379,9 @@ var HarnessRemoteBridge = class {
         throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
       }
       const safeRel = canonicalRel === "" ? "." : process.platform === "win32" ? canonicalRel.replaceAll("\\", "/") : canonicalRel;
-      const dispatchedCandidate = resolve11(root2, safeRel);
-      const dispatchedCanonical = await realpath10(dispatchedCandidate);
-      const dispatchedRel = relative6(root2, dispatchedCanonical);
+      const dispatchedCandidate = resolve12(root2, safeRel);
+      const dispatchedCanonical = await realpath11(dispatchedCandidate);
+      const dispatchedRel = relative7(root2, dispatchedCanonical);
       if (isPathOutside3(dispatchedRel)) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
@@ -120679,7 +122401,7 @@ function journalSessionId(payload) {
   return isRecord29(address2) && address2.kind === "session" && typeof address2.sessionId === "string" ? address2.sessionId : void 0;
 }
 function isPathOutside3(rel) {
-  if (rel === ".." || isAbsolute11(rel)) return true;
+  if (rel === ".." || isAbsolute12(rel)) return true;
   if (process.platform === "win32") {
     return rel.startsWith("..\\") || rel.startsWith("../");
   }
@@ -121047,8 +122769,8 @@ var RemoteCompactionOperations = class {
   createOperation(params, owner, budgetMs) {
     let resolveCommandSettled = () => {
     };
-    const commandSettled = new Promise((resolve12) => {
-      resolveCommandSettled = resolve12;
+    const commandSettled = new Promise((resolve13) => {
+      resolveCommandSettled = resolve13;
     });
     return {
       operationId: randomUUID21(),
@@ -121382,14 +123104,14 @@ function sanitizeMessage(message) {
   return message.length <= 2e3 ? message : `${message.slice(0, 2e3)}\u2026`;
 }
 function waitWithTimeout(promise2, ms) {
-  return new Promise((resolve12) => {
+  return new Promise((resolve13) => {
     const timer2 = setTimeout(() => {
-      resolve12();
+      resolve13();
     }, ms);
     timer2.unref?.();
     void promise2.finally(() => {
       clearTimeout(timer2);
-      resolve12();
+      resolve13();
     });
   });
 }
@@ -121460,6 +123182,7 @@ function errorText(error62) {
 // packages/plugin/src/service.ts
 import { execFileSync as execFileSync4 } from "node:child_process";
 import { existsSync as existsSync5 } from "node:fs";
+import { realpath as realpath12 } from "node:fs/promises";
 
 // packages/plugin/src/codex-workspace-bridge.ts
 var CodexWorkspaceBridge = class extends WorkspaceBridge {
@@ -121639,6 +123362,83 @@ var HostPluginRuntime = class {
         () => workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable"),
         lookupHarnessSessionRoot
       ), { turnDiffStore: this.turnDiff });
+      const resolveWorktreeSessionRoot = resolveSessionWorkspaceRoot(
+        peerGateway,
+        () => harnessSessionGeneration(this.harnessVersion) === "v3",
+        (threadId) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
+        (sessionId) => this.acp.resolveSessionWorkspace(context.connectionId, sessionId),
+        () => new RpcError("WORKTREE_UNAVAILABLE", "The session workspace is unavailable."),
+        lookupHarnessSessionRoot
+      );
+      const worktreeAuthority = {
+        resolveTarget: async (target3, signal) => {
+          if (target3.kind === "session") {
+            const backend = target3.sessionId.startsWith("codex:") ? "codex" : parsePublicSessionId(target3.sessionId)?.backend ?? "harness";
+            const workspacePath2 = await resolveWorktreeSessionRoot(target3.sessionId, signal);
+            if (typeof workspacePath2 !== "string" || workspacePath2.length === 0) return void 0;
+            return { backend, workspacePath: workspacePath2 };
+          }
+          if (target3.backend === "harness") {
+            if (peerGateway?.supportsCarrier !== true) return void 0;
+            const items = await readHarnessWorkspaceBaseline(peerGateway, signal);
+            const found = items.find((item) => item.workspaceId === target3.workspaceId);
+            if (found === void 0 || found.path.length === 0) return void 0;
+            return { backend: "harness", workspacePath: found.path, workspaceId: target3.workspaceId };
+          }
+          if (target3.backend === "codex") {
+            const workspacePath2 = await this.codex.resolveWorkspacePath(target3.workspaceId);
+            if (workspacePath2 === void 0) return void 0;
+            return { backend: "codex", workspacePath: workspacePath2, workspaceId: target3.workspaceId };
+          }
+          const workspacePath = await this.acp.resolveWorkspacePath(target3.backend, target3.workspaceId);
+          if (workspacePath === void 0) return void 0;
+          return { backend: target3.backend, workspacePath, workspaceId: target3.workspaceId };
+        },
+        registerWorktreeWorkspace: async (backend, worktreePath, title, parentWorkspaceId, signal) => {
+          if (backend === "harness") {
+            if (peerGateway?.supportsCarrier !== true) {
+              throw new RpcError("WORKTREE_UNAVAILABLE", "Harness workspaces are unavailable.");
+            }
+            const res = await peerGateway.dispatch("workspace/create", { args: { request: { path: worktreePath } } }, signal);
+            if (!res.ok) throw new RpcError("WORKTREE_FAILED", "Failed to register the created worktree workspace.");
+            const value = isPlainRecord4(res.value) ? res.value : void 0;
+            const workspace2 = value && isPlainRecord4(value.workspace) ? value.workspace : value;
+            const workspaceId = workspace2 && typeof workspace2.workspaceId === "string" && workspace2.workspaceId.length > 0 ? workspace2.workspaceId : void 0;
+            if (workspaceId === void 0) {
+              throw new RpcError("WORKTREE_FAILED", "Failed to register the created worktree workspace.");
+            }
+            return workspaceId;
+          }
+          if (backend === "codex") {
+            return parentWorkspaceId;
+          }
+          return this.acp.registerWorkspacePath(backend, worktreePath, title);
+        },
+        unregisterWorktreeWorkspace: async (backend, worktreePath, signal) => {
+          if (backend === "harness") {
+            if (peerGateway?.supportsCarrier !== true) return false;
+            const items = await readHarnessWorkspaceBaseline(peerGateway, signal).catch(() => []);
+            const canonicalTarget = await realpath12(worktreePath).catch(() => worktreePath);
+            const normalizedTarget = normalizeDirForCompare(canonicalTarget, process.platform);
+            let matchedId;
+            for (const item of items) {
+              const canonicalItem = await realpath12(item.path).catch(() => item.path);
+              if (normalizeDirForCompare(canonicalItem, process.platform) === normalizedTarget) {
+                matchedId = item.workspaceId;
+                break;
+              }
+            }
+            if (matchedId === void 0) return false;
+            const res = await peerGateway.dispatch("workspace/delete", { args: { request: { workspaceId: matchedId } } }, signal).catch(() => void 0);
+            return res?.ok === true;
+          }
+          if (backend === "codex") {
+            return false;
+          }
+          return this.acp.unregisterWorkspacePath(backend, worktreePath);
+        }
+      };
+      const workspaceWorktree = new WorkspaceWorktreeHost(worktreeAuthority);
       const lanUpload = context.peerIdentityKey && context.transportMode ? new LanUploadHost(workspaceUpload, {
         connectionId: context.connectionId,
         peerIdentityKey: context.peerIdentityKey,
@@ -121675,7 +123475,8 @@ var HostPluginRuntime = class {
         this.attention.createPeerRoute(
           context.connectionId,
           (event2) => send(createEvent("attention.follow.event", event2))
-        )
+        ),
+        workspaceWorktree
       );
     }, this.logger);
     if (config2.serverUrl !== void 0) {
@@ -122222,10 +124023,10 @@ async function waitForStartupGrace(promise2, graceMs) {
   try {
     return await Promise.race([
       guarded,
-      new Promise((resolve12) => {
+      new Promise((resolve13) => {
         timer2 = setTimeout(() => {
           settledByTimer = true;
-          resolve12(true);
+          resolve13(true);
         }, graceMs);
         timer2.unref?.();
       })
@@ -122334,11 +124135,11 @@ function createPluginRouteDispatcher(readConnection, readPort, peer) {
   };
 }
 function withSignal(pending, signal) {
-  return new Promise((resolve12, reject) => {
+  return new Promise((resolve13, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     if (signal.aborted) onAbort();
-    void pending.then(resolve12, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    void pending.then(resolve13, reject).finally(() => signal.removeEventListener("abort", onAbort));
   });
 }
 
@@ -122358,7 +124159,7 @@ var workspaceSchema = object5(
   { backend: string8, workspaceId: string8, path: string8, title: string8 },
   ["backend", "workspaceId", "path", "title"]
 );
-function remoteDiscoveryTools(resolve12) {
+function remoteDiscoveryTools(resolve13) {
   const output2 = (schema) => ({
     schema,
     render: (_args, value) => [{ type: "text", text: JSON.stringify(value) }]
@@ -122366,12 +124167,12 @@ function remoteDiscoveryTools(resolve12) {
   const run2 = async (signal, query) => {
     const lifetime2 = AbortSignal.any([signal, AbortSignal.timeout(12e4)]);
     lifetime2.throwIfAborted();
-    const client = resolve12();
+    const client = resolve13();
     if (client === void 0) throw new Error("REMOTE_UNAVAILABLE: Configure Remote and sign in through the local Remote panel first.");
     try {
       const result = await query(client, lifetime2);
       lifetime2.throwIfAborted();
-      if (resolve12() !== client) throw new Error("Remote runtime changed.");
+      if (resolve13() !== client) throw new Error("Remote runtime changed.");
       return result;
     } catch {
       lifetime2.throwIfAborted();
@@ -122411,7 +124212,7 @@ function remoteDiscoveryTools(resolve12) {
     }
   ];
 }
-function remoteSessionTools(resolve12) {
+function remoteSessionTools(resolve13) {
   const target3 = {
     hostId: { ...string8, description: "Exact hostId from remote_list_hosts." },
     backend: { type: "string", enum: ["harness"], description: "This operation requires a native Harness workspace." },
@@ -122455,11 +124256,20 @@ function remoteSessionTools(resolve12) {
       }, Object.keys(agentSession))
     },
     remote_create_session: {
-      description: "Create an Harness or ACP session in an existing remote workspace when the user requests a new remote task. Harness-only optional preset composes the requested agent preset before the first turn and fails before creating a session if the preset is missing or broken (never silently falls back to default). Does not create directories, send a prompt or alter permissions. Supply a unique operationId. Accepted receipts contain sessionId; unknown outcomes must be inspected with remote_get_operation and remote_list_sessions before considering another creation.",
+      description: 'Create an Harness or ACP session in an existing remote workspace when the user requests a new remote task, or fork an existing session into a fresh isolated Git worktree. Optional worktree ({ enabled?, mode?: "auto" | "create" | "existing", branch?, baseBranch?, name? }) creates/attaches an isolated Git worktree via workspace.worktree.create before creating the session and fails closed if worktrees are unavailable (never falls back to the main directory). Optional forkFromSessionId snapshots bounded history from an existing session in the source workspace, creates an isolated Git worktree (mode defaults to "auto"), creates the new session there, and seeds a bounded <handoff_context> prompt (with optional forkInstruction). Harness-only optional preset composes the requested agent preset before the first turn and fails before creating a session if the preset is missing or broken (never silently falls back to default). Supply a unique operationId. Accepted receipts contain sessionId (and workspaceId/worktree/forkedFromSessionId when applicable); unknown outcomes must be inspected with remote_get_operation and remote_list_sessions before considering another creation.',
       parameters: object5({
         ...agentTarget,
         operationId: operation,
-        preset: { ...string8, description: "Harness-only agent preset id from remote_list_presets to use before the first turn." }
+        preset: { ...string8, description: "Harness-only agent preset id from remote_list_presets to use before the first turn." },
+        forkFromSessionId: { ...string8, description: "Optional existing sessionId in the target workspace to fork with bounded conversation handoff into a fresh isolated worktree." },
+        forkInstruction: { ...string8, description: "Optional trailing instruction delivered after the forked handoff context block." },
+        worktree: object5({
+          enabled: { type: "boolean", description: "When true (default if worktree or forkFromSessionId is provided), isolate the session in a Git worktree." },
+          mode: { type: "string", enum: ["auto", "create", "existing"], description: "auto generates a branch, create creates a new branch, existing checks out an existing local branch." },
+          branch: { ...string8, description: "Git branch name for create or existing mode." },
+          baseBranch: { ...string8, description: "Optional local base branch for auto or create mode." },
+          name: { ...string8, description: "Optional worktree directory name under .dsh/gitworktree." }
+        }, [])
       }, [...Object.keys(agentTarget), "operationId"])
     },
     remote_create_worktree: {
@@ -122505,11 +124315,11 @@ function remoteSessionTools(resolve12) {
       sessionToolInputs[name2].parse(args);
       const signal = AbortSignal.any([exec3.signal, AbortSignal.timeout(name2 === "remote_upload_file" ? 60 * 6e4 : 12e4)]);
       signal.throwIfAborted();
-      const client = resolve12();
+      const client = resolve13();
       if (!client) throw new Error("REMOTE_UNAVAILABLE: Sign in through the local Remote panel.");
       try {
         const result = await client.runSessionTool(name2, args, signal);
-        if (resolve12() !== client) throw new RemoteSessionToolError("REMOTE_AUTHORITY_CHANGED: Inspect remote state; do not replay mutations.");
+        if (resolve13() !== client) throw new RemoteSessionToolError("REMOTE_AUTHORITY_CHANGED: Inspect remote state; do not replay mutations.");
         return result;
       } catch (error62) {
         if (error62 instanceof RemoteSessionToolError) throw error62;
@@ -122518,10 +124328,10 @@ function remoteSessionTools(resolve12) {
     }
   }));
 }
-function installRemoteDiscoveryTools(ctx, resolve12) {
+function installRemoteDiscoveryTools(ctx, resolve13) {
   ctx.inject(["tools"], (toolContext) => {
     const tools = toolContext.get("tools");
-    for (const definition of [...remoteDiscoveryTools(resolve12), ...remoteSessionTools(resolve12)]) {
+    for (const definition of [...remoteDiscoveryTools(resolve13), ...remoteSessionTools(resolve13)]) {
       toolContext.effect(() => tools.register(definition));
     }
   });
@@ -122532,15 +124342,15 @@ var PUMP_KEY = Symbol.for("ds-harness-remote.hmr-safe-settings-pump");
 function createPump() {
   const queue = [];
   let wake;
-  let sleeping = new Promise((resolve12) => {
-    wake = resolve12;
+  let sleeping = new Promise((resolve13) => {
+    wake = resolve13;
   });
   void (async () => {
     for (; ; ) {
       if (queue.length === 0) {
         await sleeping;
-        sleeping = new Promise((resolve12) => {
-          wake = resolve12;
+        sleeping = new Promise((resolve13) => {
+          wake = resolve13;
         });
       }
       const job = queue.shift();
@@ -122554,8 +124364,8 @@ function createPump() {
   })();
   return {
     enqueue(run2) {
-      return new Promise((resolve12, reject) => {
-        queue.push({ run: run2, resolve: resolve12, reject });
+      return new Promise((resolve13, reject) => {
+        queue.push({ run: run2, resolve: resolve13, reject });
         wake();
       });
     }
@@ -122631,18 +124441,18 @@ var PluginUpdateChecker = class {
    * before the mirror is consulted.
    */
   fetchLatestVersion() {
-    return new Promise((resolve12) => {
+    return new Promise((resolve13) => {
       let pending = DIST_TAG_URLS.length;
       let settled = false;
       const settle2 = (latest) => {
         if (settled) return;
         if (latest !== void 0) {
           settled = true;
-          resolve12(latest);
+          resolve13(latest);
           return;
         }
         pending -= 1;
-        if (pending === 0) resolve12(void 0);
+        if (pending === 0) resolve13(void 0);
       };
       if (pending === 0) {
         settle2(void 0);
@@ -122744,10 +124554,10 @@ var LocalPluginUpgrade = class {
     const requestId2 = this.requestId();
     let dispose = () => {
     };
-    const started = new Promise((resolve12) => {
+    const started = new Promise((resolve13) => {
       dispose = this.subscribe((event2) => {
         if (event2.requestId !== requestId2) return;
-        if (event2.step === "removing" || event2.step === "installing") resolve12({ status: "started" });
+        if (event2.step === "removing" || event2.step === "installing") resolve13({ status: "started" });
       });
     });
     try {
@@ -122917,7 +124727,7 @@ function createStandInOwnerPeer(ctx, interactions) {
 // packages/plugin/src/cli.ts
 import { stat as stat12 } from "node:fs/promises";
 import { hostname as hostname5 } from "node:os";
-import { join as join22 } from "node:path";
+import { join as join23 } from "node:path";
 var QR_POLL_INTERVAL_MS = 2e3;
 var TERMINAL_QR_MARGIN = 4;
 async function runCli(args = process.argv.slice(2), dependencies = {}) {
@@ -123009,7 +124819,7 @@ async function status(args, runtime) {
     `Server: ${serverUrl}`,
     "Host control: enabled"
   ];
-  if (!await exists3(join22(directory, "device.json"))) {
+  if (!await exists3(join23(directory, "device.json"))) {
     lines.push("Device: not initialized", "Authorization: logged out", "Credential: unavailable");
     write2(runtime.stdout, `${lines.join("\n")}
 
@@ -123069,9 +124879,9 @@ async function logout(args, runtime) {
   }
   const directory = serverStorageDirectory(root2, serverUrl, "host");
   const [hasDevice, hasKey, hasCredentials] = await Promise.all([
-    exists3(join22(directory, "device.json")),
-    exists3(join22(directory, "device.key")),
-    exists3(join22(directory, "server-credentials.json"))
+    exists3(join23(directory, "device.json")),
+    exists3(join23(directory, "device.key")),
+    exists3(join23(directory, "server-credentials.json"))
   ]);
   if (!hasDevice && !hasKey && !hasCredentials) {
     const store = new ServerCredentialStore(directory);
@@ -123139,7 +124949,7 @@ function resolveDependencies(input4) {
     stdout: input4.stdout ?? process.stdout,
     stderr: input4.stderr ?? process.stderr,
     now: input4.now ?? Date.now,
-    wait: input4.wait ?? ((milliseconds) => new Promise((resolve12) => setTimeout(resolve12, milliseconds))),
+    wait: input4.wait ?? ((milliseconds) => new Promise((resolve13) => setTimeout(resolve13, milliseconds))),
     renderQr: input4.renderQr ?? renderTerminalQr,
     createIdentityStore: input4.createIdentityStore ?? ((options) => new IdentityStore(options)),
     createHostApi: input4.createHostApi ?? ((serverUrl, store) => new HostServerApi(serverUrl, store))
@@ -123780,8 +125590,8 @@ function extractProfileFromDirectoryPath(candidate) {
   if (typeof candidate !== "string") return void 0;
   const trimmed = candidate.trim().replace(/[\\/]+$/, "");
   if (trimmed.length === 0) return void 0;
-  if (basename10(dirname12(trimmed)) === "profiles") {
-    const segment = basename10(trimmed);
+  if (basename11(dirname13(trimmed)) === "profiles") {
+    const segment = basename11(trimmed);
     if (segment.length > 0) return segment;
   }
   return void 0;
