@@ -184,6 +184,48 @@ describe('useComposerDraftMirror', () => {
     expect(onChangeText).toHaveBeenCalledTimes(31)
   })
 
+  it('applies an external reset to "" after the store caught up (sendMessage must clear the composer)', () => {
+    const onChangeText = vi.fn()
+    let draft = ''
+    const render = makeRender({ draft: () => draft, onChangeText })
+    let state = settle(render)
+
+    // User types a short message; the store round-trip lands before sending.
+    state.report('hi')
+    draft = 'hi'
+    state = settle(render)
+    expect(state.localDraft).toBe('hi')
+
+    // sendMessage applies applyDraft('') on the same composer instance
+    // (memoryKey and expansion state are unchanged, so it does not remount).
+    // A stale "" seeded at mount must not make this reset look like an echo.
+    draft = ''
+    state = settle(render)
+    expect(state.localDraft).toBe('')
+    expect(onChangeText).toHaveBeenCalledTimes(1)
+  })
+
+  it('frees a consumed echo so the same value can arrive later as a genuine external write', () => {
+    const onChangeText = vi.fn()
+    let draft = 'seed'
+    const render = makeRender({ draft: () => draft, onChangeText })
+    let state = settle(render)
+
+    state.report('next')
+    // Lagging echo of the pre-edit store value is ignored and consumed.
+    draft = 'seed'
+    state = settle(render)
+    expect(state.localDraft).toBe('next')
+
+    // The same value returns later as a genuine external rewrite and is applied.
+    draft = 'other'
+    state = settle(render)
+    expect(state.localDraft).toBe('other')
+    draft = 'seed'
+    state = settle(render)
+    expect(state.localDraft).toBe('seed')
+  })
+
   it('rolls the mirror back only for a truly external value that is neither the mirror nor a reported echo', () => {
     const onChangeText = vi.fn()
     let draft = 'session-a-draft'

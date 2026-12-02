@@ -14,9 +14,12 @@ const REPORTED_HISTORY_LIMIT = 16
  * keystroke removes that window, while the store stays the single source of
  * truth for sending and mention logic.
  *
- * A store echo of a value this component itself reported must never be
- * treated as an external edit (that would re-introduce the rollback), so
- * recently reported values are remembered and ignored as overrides.
+ * Values the store may still re-deliver after this composer has moved on —
+ * the prop it mounted with plus every value reported but not yet confirmed by
+ * a matching store commit — are remembered and ignored as overrides. The set
+ * is emptied as soon as the store catches up with the mirror, so a later
+ * external reset that coincides with an older value (e.g. `sendMessage`
+ * clearing the draft back to `""`) is still applied.
  */
 export function useComposerDraftMirror(draft: string, onChangeText: (value: string) => void) {
   const [localDraft, setLocalDraft] = useState(draft)
@@ -39,14 +42,24 @@ export function useComposerDraftMirror(draft: string, onChangeText: (value: stri
   }
 
   useEffect(() => {
-    if (draft === localDraftRef.current) return
-    // Known blind spot: an external injection whose value coincides with one
-    // of the last REPORTED_HISTORY_LIMIT locally reported drafts is treated as
-    // an echo and dropped (e.g. a quick-prompt re-inserting just-cleared
-    // text). Session switches and expand/close cycles remount the composer,
-    // which resets the mirror from the fresh prop.
-    if (reportedRef.current.has(draft)) return
-    reportedRef.current.add(draft)
+    if (draft === localDraftRef.current) {
+      // The store has caught up with the mirror: nothing is in flight, so
+      // later external writes must never be filtered by stale history.
+      reportedRef.current.clear()
+      return
+    }
+    const reported = reportedRef.current
+    if (reported.has(draft)) {
+      // Lagging echo of a value this composer already superseded. Consume it
+      // so the same value arriving again as a genuine external write is
+      // still accepted (each distinct prop value is delivered once).
+      reported.delete(draft)
+      return
+    }
+    // Genuine external edit (mention insert, sendMessage reset, backfill).
+    // Re-seed with the store value it now holds, mirroring the mount state.
+    reported.clear()
+    reported.add(draft)
     localDraftRef.current = draft
     setLocalDraft(draft)
   }, [draft])
