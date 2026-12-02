@@ -4,7 +4,7 @@ import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
 import { uploadLocalMentions } from './local-mention-upload.js'
 import type { ControlResult } from './control-result.js'
 import { AgentAcpClient, CodexRemoteClient } from '@dsh-remote/client-core'
-import type { PluginRouteCallResult } from '@dsh-remote/protocol'
+import { ACP_STREAM_SEQUENCE_CAPABILITY, type PluginRouteCallResult } from '@dsh-remote/protocol'
 import type { RtcPeerConnectionFactory } from '@dsh-remote/webrtc'
 import type { AcpVirtualWorkspaceView } from './acp/virtual-harness.js'
 import { acpCwdWorkspaceId, AcpVirtualHarness, discoverAcpVirtualWorkspaces } from './acp/virtual-harness.js'
@@ -1304,6 +1304,7 @@ function remoteAcpCapabilities(features: RemoteHostFeatures): string[] {
     ...(features.acpModelLoadsSession ? ['agent.acp.antigravity.model-load.v1'] : []),
     ...(features.acpOpencodeArchive ? ['agent.acp.opencode.archive.v1'] : []),
     ...(features.acpHistoryPage ? ['agent.acp.history.page.v1'] : []),
+    ...(features.acpStreamSequence ? [ACP_STREAM_SEQUENCE_CAPABILITY] : []),
   ]
 }
 

@@ -1473,6 +1473,11 @@ Host 声明 `agent.acp.session.tools.v1` 后，Remote Tools 可将已发现的 A
 `dsh/sessionStatus` 接收显式 `backend`、原生 `sessionId` 与 `workspacePath`，根据 Host 已创建或从后端目录验证的会话根核对路径，再返回 `{ status }`（`idle`、`running`、`needs_user_input`）。查询不认领会话。
 `session/prompt`、`session/cancel` 和 `dsh/sessionHistory` 可携带同样的 backend 和 workspacePath 约束。路径必须等于经 Host realpath 校验的会话根，历史读取兼容带后端前缀的 sessionId。Host 保留原连接归属、审批和中断边界，向上游发送前移除 workspacePath。ACP 工具使用原有 `session/new` 和文字 Prompt，一次操作使用一个本机内存去重的 operationId。
 
+Host 声明 `agent.acp.stream.seq.v1` 时，启用统一 ACP 事件序列与历史水位线模型：
+- Host 为每会话推送的非工具 `agent.acp.frame` 分配单调递增正整数 `streamSeq`（从 1 开始），并附带 `hostTurnActive?: boolean`（仅 Host 持有进行中的 `session/prompt` 时为 `true`，终态帧及外部 daemon 通知为 `false`）。
+- 省略 `beforeSeq` 首次拉取 `dsh/sessionHistory` 时，Host 在读取历史前捕获保守的 `streamSeq` 水位线，并在响应中一并返回 `{ streamSeq, activeTurnId? }`。
+- `agent.acp.stream.open` 仅在 Host 声明 `agent.acp.stream.seq.v1` 后才可由 Client 传入可选非负安全整数 `afterSeq`（以兼容旧 Host 的严格参数校验），返回 `{ opened: true, streamId, sessionId, streamSeq?, replayTruncated? }`。Host 只重放 `streamSeq > afterSeq` 的缓冲帧；若发生环形缓冲（200 帧）淘汰、TTL 过期、超大丢弃或相对 `afterSeq` 存在缺口，则置 `replayTruncated: true`。
+
 Host 声明 `agent.acp.history.page.v1` 时，`dsh/sessionHistory` 支持可选分页参数 `beforeSeq`
 （非负安全整数）与 `maxMessages`（`1..200`，默认 60）：Host 按最近可见消息与完整工具调用对
 切片返回 `{ events, hasMore, oldestSeq? }`（省略分页参数时保持全量/有界尾部返回，兼容旧调用方）。

@@ -950,4 +950,133 @@ describe('useChatScroll progressive tail expansion state machine', () => {
     flushRafs()
     expect(responderScrollToEnd).toHaveBeenCalledWith({ animated: false })
   })
+
+  it('does not re-pin on upward drag ending within LATEST_EDGE_PX or upward velocity, and preserves tail window across firstKey rename', () => {
+    const session = makeSession('sess-upward-guard')
+    let messages: ChatItem[] = [
+      ...makeMessages(session.sessionId, 10),
+      {
+        kind: 'message',
+        id: 'cursor-assistant-live',
+        sessionId: session.sessionId,
+        createdAt: 20_000,
+        role: 'assistant',
+        text: 'Streaming chunk 1',
+        streaming: true,
+      },
+    ]
+    let visibleSections = chatSections(messages)
+    const setTrajectory = vi.fn()
+    const responderScrollToEnd = vi.fn()
+
+    const render = () => {
+      const hook = useChatScroll({
+        session,
+        messages,
+        visibleMessages: messages,
+        visibleSections,
+        memoryScope: 'scope',
+        memoryKey: `scope:${session.sessionId}`,
+        panelOpen: false,
+        historyLoadingOlder: false,
+        busy: undefined,
+        setTrajectory,
+      })
+      hook.listRef.current = {
+        scrollToEnd: vi.fn(),
+        scrollToOffset: vi.fn(),
+        scrollToIndex: vi.fn(),
+        getScrollResponder: () => ({ scrollToEnd: responderScrollToEnd }),
+      } as never
+      return hook
+    }
+
+    let state = settle(render)
+    state.onListLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 800 } } } as never)
+    state.onListContentSizeChange(400, 2400)
+    flushRafs()
+    expect(responderScrollToEnd).toHaveBeenCalledTimes(1)
+
+    // Land at bottom
+    state.onListScroll({
+      nativeEvent: {
+        contentOffset: { x: 0, y: 1600 },
+        contentSize: { width: 400, height: 2400 },
+        layoutMeasurement: { width: 400, height: 800 },
+      },
+    } as never)
+
+    // Expand tail window first so firstKey is anchored on a real section (e.g. cursor-assistant-live or earlier)
+    responderScrollToEnd.mockClear()
+
+    // Simulate upward drag starting at y=1600 and releasing at y=1560 (within LATEST_EDGE_PX = 64) with upward velocity
+    state.onScrollBeginDrag({
+      nativeEvent: {
+        contentOffset: { x: 0, y: 1600 },
+        contentSize: { width: 400, height: 2400 },
+        layoutMeasurement: { width: 400, height: 800 },
+      },
+    } as never)
+    state.onListScroll({
+      nativeEvent: {
+        contentOffset: { x: 0, y: 1560 },
+        contentSize: { width: 400, height: 2400 },
+        layoutMeasurement: { width: 400, height: 800 },
+        velocity: { x: 0, y: -1.5 },
+      },
+    } as never)
+    state.onListDragEnd({
+      nativeEvent: {
+        contentOffset: { x: 0, y: 1560 },
+        contentSize: { width: 400, height: 2400 },
+        layoutMeasurement: { width: 400, height: 800 },
+        velocity: { x: 0, y: -1.5 },
+      },
+    } as never)
+    vi.advanceTimersByTime(50)
+    flushRafs()
+    // Upward drag release within LATEST_EDGE_PX must NOT re-pin or pull back to bottom
+    expect(responderScrollToEnd).not.toHaveBeenCalled()
+
+    // Subsequent streaming content size growth while detached must also NOT pull back to bottom
+    messages = [
+      ...messages.slice(0, -1),
+      {
+        kind: 'message',
+        id: 'cursor-assistant-live',
+        sessionId: session.sessionId,
+        createdAt: 20_000,
+        role: 'assistant',
+        text: 'Streaming chunk 1 + chunk 2',
+        streaming: true,
+      },
+    ]
+    visibleSections = chatSections(messages)
+    state = settle(render)
+    state.onListContentSizeChange(400, 2600)
+    vi.advanceTimersByTime(50)
+    flushRafs()
+    expect(responderScrollToEnd).not.toHaveBeenCalled()
+
+    // Now test effectiveFirstKey disappearance (e.g. cursor-assistant-live finalized or history replaced)
+    // Expand tail window first via top-edge scroll
+    state.onListScroll({
+      nativeEvent: {
+        contentOffset: { x: 0, y: 100 },
+        contentSize: { width: 400, height: 2600 },
+        layoutMeasurement: { width: 400, height: 800 },
+      },
+    } as never)
+    state = settle(render)
+    flushRafs()
+    state = settle(render)
+    const expandedCount = state.displaySections.length
+    expect(expandedCount).toBeGreaterThan(TAIL_WINDOW_SIZE)
+
+    // Rename all section keys (simulating history replacement or finalizeAssistantLive renaming)
+    messages = messages.map((item, idx) => ({ ...item, id: `renamed-${idx}` }))
+    visibleSections = chatSections(messages)
+    state = settle(render)
+    expect(state.displaySections.length).toBe(expandedCount)
+  })
 })

@@ -115,6 +115,8 @@ export async function readAcpHistory(
   running?: boolean
   hasMore?: boolean
   oldestSeq?: number
+  streamSeq?: number
+  activeTurnId?: string
 }> {
   if (typeof client.loadSessionDetails === 'function') {
     const paginatedOptions = options !== undefined && client.supportsHistoryPagination?.() === true
@@ -131,6 +133,8 @@ export async function readAcpHistory(
       ...(details.running !== undefined ? { running: details.running } : {}),
       ...(details.hasMore !== undefined ? { hasMore: details.hasMore } : {}),
       ...(details.oldestSeq !== undefined ? { oldestSeq: details.oldestSeq } : {}),
+      ...(details.streamSeq !== undefined ? { streamSeq: details.streamSeq } : {}),
+      ...(details.activeTurnId !== undefined ? { activeTurnId: details.activeTurnId } : {}),
     }
   }
   const events = await client.loadSessionHistory(sessionId, backend, signal)
@@ -367,6 +371,9 @@ export function mergeAcpHistoryAndLive(history: ChatItem[], live: ChatItem[]): C
       nonTerminalLive.push(item)
     }
   }
+  if (nonTerminalLive.length === 0) {
+    return insertTerminalLocalMessages(history, terminalLocals)
+  }
   const sameMessageImages = (a?: ChatImage[], b?: ChatImage[]): boolean => {
     const left = a ?? []
     const right = b ?? []
@@ -387,57 +394,158 @@ export function mergeAcpHistoryAndLive(history: ChatItem[], live: ChatItem[]): C
     }
     if (a.kind === 'tool' && b.kind === 'tool') {
       // ACP live tool IDs contain a local turn prefix; history uses the call ID.
-      return b.id.endsWith(`:${a.id}`) && a.toolName === b.toolName
+      return (a.id === b.id || b.id.endsWith(`:${a.id}`)) && a.toolName === b.toolName
     }
     return a.id === b.id
   }
+  const sameAssistantPrefix = (a: ChatItem, b: ChatItem): boolean => {
+    if (a.kind !== 'message' || b.kind !== 'message' || a.role !== 'assistant' || b.role !== 'assistant') {
+      return false
+    }
+    if (b.id !== CURSOR_ASSISTANT_LIVE_ID && b.streaming !== true) {
+      return same(a, b)
+    }
+    if (!sameMessageImages(a.images, b.images)) return false
+    const aReason = a.reasoning ?? ''
+    const bReason = b.reasoning ?? ''
+    const hasContent = a.text.length > 0 || b.text.length > 0 || aReason.length > 0 || bReason.length > 0
+    if (!hasContent) return false
+    const textMatches = a.text === b.text || a.text.startsWith(b.text) || b.text.startsWith(a.text)
+    const reasonMatches = aReason === bReason || aReason.startsWith(bReason) || bReason.startsWith(aReason)
+    return textMatches && reasonMatches
+  }
+  const isAnchoredSlice = (historySlice: readonly ChatItem[], liveSlice: readonly ChatItem[]): boolean => {
+    if (liveSlice.some((item, index) => {
+      const previous = historySlice[index]!
+      return previous.id === item.id
+        || (previous.kind === 'tool' && item.kind === 'tool' && same(previous, item))
+        || (previous.kind === 'message' && item.kind === 'message' && previous.role === 'user' && item.id.startsWith('local:'))
+        || (previous.kind === 'message' && item.kind === 'message' && previous.role === 'assistant'
+          && (item.id === CURSOR_ASSISTANT_LIVE_ID || item.streaming === true))
+    })) {
+      return true
+    }
+    return liveSlice.length >= 2
+      && liveSlice.some((item, index) => historySlice[index]!.kind === 'message' && item.kind === 'message' && item.role === 'user')
+      && liveSlice.some((item, index) => historySlice[index]!.kind === 'message' && item.kind === 'message' && item.role === 'assistant')
+  }
+  const sliceMatches = (historySlice: readonly ChatItem[], liveSlice: readonly ChatItem[], allowTrailingPrefix: boolean): boolean => (
+    liveSlice.every((item, index) => (
+      same(historySlice[index]!, item)
+      || (allowTrailingPrefix && index === liveSlice.length - 1 && sameAssistantPrefix(historySlice[index]!, item))
+    ))
+  )
+  const mergeOverlapItem = (previous: ChatItem, item: ChatItem): ChatItem => {
+    const nativeTime = item.nativeTime ?? previous.nativeTime
+    if (item.kind === 'tool' && previous.kind === 'tool') {
+      return {
+        ...previous,
+        ...item,
+        state: item.state === 'running' && previous.state !== 'running' ? previous.state : item.state,
+        arguments: item.arguments ?? previous.arguments,
+        callDetail: item.callDetail ?? previous.callDetail,
+        resultDetail: item.resultDetail ?? previous.resultDetail,
+      }
+    }
+    if (item.kind === 'message' && previous.kind === 'message') {
+      const prevReason = previous.reasoning ?? ''
+      const nextReason = item.reasoning ?? ''
+      const mergedText = item.text.length >= previous.text.length ? item.text : previous.text
+      const mergedReasoning = nextReason.length >= prevReason.length ? item.reasoning : previous.reasoning
+      const liveExtends = item.text.length > previous.text.length || nextReason.length > prevReason.length
+      const preserveImages = previous.images !== undefined && previous.images.length > 0
+        && (item.images === undefined || !item.images.some(img => img.attachmentId !== undefined || img.uri?.startsWith('data:')))
+      const mergedFiles = item.files !== undefined && item.files.length > 0 ? item.files : previous.files
+      const keepStreaming = previous.streaming === true || (liveExtends && item.streaming === true)
+      return {
+        ...previous,
+        ...item,
+        text: mergedText,
+        ...(mergedReasoning !== undefined ? { reasoning: mergedReasoning } : {}),
+        ...(keepStreaming ? { streaming: item.streaming } : item.streaming !== undefined || previous.streaming !== undefined ? { streaming: false, streamingPhase: undefined } : {}),
+        ...(nativeTime === undefined ? {} : { nativeTime }),
+        ...(previous.nativeSeq === undefined ? {} : { nativeSeq: previous.nativeSeq }),
+        ...(preserveImages ? { images: previous.images } : {}),
+        ...(mergedFiles === undefined ? {} : { files: mergedFiles }),
+      }
+    }
+    return nativeTime === undefined ? item : { ...item, nativeTime }
+  }
+
   for (let count = Math.min(history.length, nonTerminalLive.length); count > 0; count--) {
     const suffix = history.slice(history.length - count)
     const slice = nonTerminalLive.slice(0, count)
     // Text alone is not identity: two independent assistant replies can say the
     // same thing. Require a shared ID, a tool call anchor, a local optimistic
-    // user prompt matching the history suffix, or a full user+assistant turn.
-    const anchored = slice.some((item, index) => {
-      const previous = suffix[index]!
-      return previous.id === item.id
-        || (previous.kind === 'tool' && item.kind === 'tool' && same(previous, item))
-        || (previous.kind === 'message' && item.kind === 'message' && previous.role === 'user' && item.id.startsWith('local:'))
-    }) || (
-      count >= 2
-      && slice.some((item, index) => suffix[index]!.kind === 'message' && item.kind === 'message' && item.role === 'user')
-      && slice.some((item, index) => suffix[index]!.kind === 'message' && item.kind === 'message' && item.role === 'assistant')
-    )
-    if (anchored && slice.every((item, index) => same(suffix[index]!, item))) {
+    // user prompt matching the history suffix, a live streaming assistant bubble,
+    // or a full user+assistant turn.
+    if (isAnchoredSlice(suffix, slice) && sliceMatches(suffix, slice, true)) {
       // Prefer live rows at the boundary: preserve completion/stream state and
       // keep their IDs so subsequent chunks update rather than duplicate them.
-      const overlap = slice.map((item, index) => {
-        const previous = suffix[index]!
-        const nativeTime = item.nativeTime ?? previous.nativeTime
-        if (item.kind === 'tool' && previous.kind === 'tool') {
-          return { ...previous, ...item,
-            state: item.state === 'running' && previous.state !== 'running' ? previous.state : item.state,
-            arguments: item.arguments ?? previous.arguments,
-            callDetail: item.callDetail ?? previous.callDetail, resultDetail: item.resultDetail ?? previous.resultDetail }
-        }
-        if (item.kind === 'message' && previous.kind === 'message') {
-          const preserveImages = previous.images !== undefined && previous.images.length > 0
-            && (item.images === undefined || !item.images.some(img => img.attachmentId !== undefined || img.uri?.startsWith('data:')))
-          const mergedFiles = item.files !== undefined && item.files.length > 0 ? item.files : previous.files
-          if (preserveImages || mergedFiles !== item.files) {
-            return {
-              ...item,
-              ...(nativeTime === undefined ? {} : { nativeTime }),
-              ...(preserveImages ? { images: previous.images } : {}),
-              ...(mergedFiles === undefined ? {} : { files: mergedFiles }),
-            }
-          }
-        }
-        return nativeTime === undefined ? item : { ...item, nativeTime }
-      })
+      const overlap = slice.map((item, index) => mergeOverlapItem(suffix[index]!, item))
       const merged = [...history.slice(0, history.length - count), ...overlap, ...nonTerminalLive.slice(count)]
       return insertTerminalLocalMessages(merged, terminalLocals)
     }
   }
+
+  // Fallback 1: history is a superset containing the entire live subsequence inside its tail window
+  // (e.g. after 200-frame buffer eviction or concurrent snapshot/replay).
+  // Never absorb unconfirmed `local:*` prompts into earlier turns; `reconcileAcpCachedPrompts`
+  // already reconciles cached local prompts before `mergeAcpHistoryAndLive` runs.
+  const hasLocalLivePrompt = nonTerminalLive.some(item => item.id.startsWith('local:'))
+  const tailWindowStart = Math.max(0, history.length - 200)
+  if (!hasLocalLivePrompt && history.length >= nonTerminalLive.length) {
+    for (let start = history.length - nonTerminalLive.length; start >= tailWindowStart; start--) {
+      const windowSlice = history.slice(start, start + nonTerminalLive.length)
+      if (isAnchoredSlice(windowSlice, nonTerminalLive) && sliceMatches(windowSlice, nonTerminalLive, true)) {
+        const overlap = nonTerminalLive.map((item, index) => {
+          const previous = windowSlice[index]!
+          const mergedItem = mergeOverlapItem(previous, item)
+          return start + nonTerminalLive.length < history.length
+            ? { ...mergedItem, id: previous.id, createdAt: previous.createdAt }
+            : mergedItem
+        })
+        const merged = [
+          ...history.slice(0, start),
+          ...overlap,
+          ...history.slice(start + nonTerminalLive.length),
+        ]
+        return insertTerminalLocalMessages(merged, terminalLocals)
+      }
+    }
+  }
+
+  // Fallback 2: a truncated leading assistant fragment precedes an anchored history match
+  // (e.g. replay began mid-assistant-message and continued into subsequent turns).
+  const lead = nonTerminalLive[0]
+  if (!hasLocalLivePrompt && nonTerminalLive.length >= 2 && lead?.kind === 'message' && lead.role === 'assistant') {
+    const rest = nonTerminalLive.slice(1)
+    for (let start = history.length - 1; start >= Math.max(1, tailWindowStart); start--) {
+      const prevHistory = history[start - 1]!
+      if (prevHistory.kind !== 'message' || prevHistory.role !== 'assistant') continue
+      const leadReason = lead.reasoning ?? ''
+      const prevReason = prevHistory.reasoning ?? ''
+      const matchesPrevAssistant =
+        (lead.text.length > 0 && (prevHistory.text.endsWith(lead.text) || prevHistory.text.startsWith(lead.text)))
+        || (leadReason.length > 0 && (prevReason.endsWith(leadReason) || prevReason.startsWith(leadReason)))
+      if (!matchesPrevAssistant) continue
+      const matchLen = Math.min(history.length - start, rest.length)
+      if (matchLen < 1) continue
+      const historySlice = history.slice(start, start + matchLen)
+      const restSlice = rest.slice(0, matchLen)
+      if (isAnchoredSlice(historySlice, restSlice) && sliceMatches(historySlice, restSlice, matchLen === rest.length)) {
+        const overlap = restSlice.map((item, index) => mergeOverlapItem(historySlice[index]!, item))
+        const merged = [
+          ...history.slice(0, start),
+          ...overlap,
+          ...history.slice(start + matchLen),
+          ...rest.slice(matchLen),
+        ]
+        return insertTerminalLocalMessages(merged, terminalLocals)
+      }
+    }
+  }
+
   return insertTerminalLocalMessages([...history, ...nonTerminalLive], terminalLocals)
 }
 
@@ -540,6 +648,11 @@ function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Rec
   if (kind === 'user_message_chunk') {
     const text = extractText(update)
     if (text === undefined || text.length === 0) return messages
+    const hasLiveAssistant = messages.some(item => item.id === CURSOR_ASSISTANT_LIVE_ID)
+    const liveUserIndex = messages.findIndex(item => item.id === 'cursor-user-live')
+    if (hasLiveAssistant || (liveUserIndex >= 0 && liveUserIndex < messages.length - 1)) {
+      messages = finalizeAssistantLive(messages)
+    }
     return appendUserDelta(messages, sessionId, text, 'cursor-user-live')
   }
   if (kind === 'tool_call' || kind === 'tool_call_update') {

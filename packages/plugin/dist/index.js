@@ -65153,6 +65153,7 @@ var MIN_REPLAY_WINDOW_MS = 15 * 6e4;
 var MAX_ALPHA_STREAMS_PER_CONNECTION = 16;
 var ACP_SESSION_TOOLS_CAPABILITY = "agent.acp.session.tools.v1";
 var ACP_HISTORY_PAGE_CAPABILITY = "agent.acp.history.page.v1";
+var ACP_STREAM_SEQUENCE_CAPABILITY = "agent.acp.stream.seq.v1";
 var ACP_TOOL_CALL_ENDPOINTS = [
   "workspaceFiles/list",
   "workspaceFiles/stat",
@@ -77490,6 +77491,9 @@ var AgentAcpClient = class {
   supportsHistoryPagination() {
     return this.capabilities.includes(ACP_HISTORY_PAGE_CAPABILITY);
   }
+  supportsStreamSequence() {
+    return this.capabilities.includes(ACP_STREAM_SEQUENCE_CAPABILITY);
+  }
   onSessionArchived(handler) {
     return this.core.onEvent((event2) => {
       if (event2.event === "agent.acp.catalog.changed" && isRecord2(event2.data) && event2.data.backend === "opencode" && event2.data.archived === true && typeof event2.data.sessionId === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(event2.data.sessionId))
@@ -77660,6 +77664,8 @@ var AgentAcpClient = class {
     const running = typeof result.running === "boolean" ? result.running : void 0;
     const hasMore = typeof result.hasMore === "boolean" ? result.hasMore : void 0;
     const oldestSeq = typeof result.oldestSeq === "number" && Number.isSafeInteger(result.oldestSeq) && result.oldestSeq >= 0 ? result.oldestSeq : void 0;
+    const streamSeq = typeof result.streamSeq === "number" && Number.isSafeInteger(result.streamSeq) && result.streamSeq >= 0 ? result.streamSeq : void 0;
+    const activeTurnId2 = typeof result.activeTurnId === "string" && result.activeTurnId.length > 0 ? result.activeTurnId : void 0;
     const modes = isRecord2(result.modes) && Array.isArray(result.modes.availableModes) ? {
       ...typeof result.modes.currentModeId === "string" ? { currentModeId: result.modes.currentModeId } : {},
       availableModes: result.modes.availableModes.flatMap((item) => isRecord2(item) && typeof item.id === "string" && typeof item.name === "string" ? [{ id: item.id, name: item.name, ...typeof item.description === "string" ? { description: item.description } : {} }] : [])
@@ -77676,7 +77682,9 @@ var AgentAcpClient = class {
       ...commands ? { commands } : {},
       ...running !== void 0 ? { running } : {},
       ...hasMore !== void 0 ? { hasMore } : {},
-      ...oldestSeq !== void 0 ? { oldestSeq } : {}
+      ...oldestSeq !== void 0 ? { oldestSeq } : {},
+      ...streamSeq !== void 0 ? { streamSeq } : {},
+      ...activeTurnId2 !== void 0 ? { activeTurnId: activeTurnId2 } : {}
     };
   }
   async createSession(cwd2, mode2, backend, signal) {
@@ -77705,7 +77713,7 @@ var AgentAcpClient = class {
   async listDirectory(path, signal) {
     return this.call("dsh/directoryList", { path }, signal);
   }
-  async openStream(sessionId, onFrame, onClosed, signal, tool) {
+  async openStream(sessionId, onFrame, onClosed, signal, tool, options) {
     const streamId = createRemoteId();
     let closed = false;
     let opened = false;
@@ -77757,8 +77765,23 @@ var AgentAcpClient = class {
         return;
       onClosed?.({ streamId, reason: "peer-disconnected" });
     });
+    const afterSeq = !tool && this.supportsStreamSequence() && typeof options?.afterSeq === "number" && Number.isSafeInteger(options.afterSeq) && options.afterSeq >= 0 ? options.afterSeq : void 0;
+    let replayTruncated = false;
+    let streamSeq;
     try {
-      await this.core.rpc("agent.acp.stream.open", { streamId, sessionId, ...tool ? { tool } : {} }, signal);
+      const openResult = await this.core.rpc("agent.acp.stream.open", {
+        streamId,
+        sessionId,
+        ...tool ? { tool } : {},
+        ...afterSeq === void 0 ? {} : { afterSeq }
+      }, signal);
+      if (isRecord2(openResult)) {
+        if (openResult.replayTruncated === true)
+          replayTruncated = true;
+        if (typeof openResult.streamSeq === "number" && Number.isSafeInteger(openResult.streamSeq) && openResult.streamSeq >= 0) {
+          streamSeq = openResult.streamSeq;
+        }
+      }
       if (signal?.aborted) {
         callerClosed = true;
         const shouldCloseRemote = !closed;
@@ -77801,6 +77824,8 @@ var AgentAcpClient = class {
     }
     return {
       streamId,
+      ...replayTruncated ? { replayTruncated: true } : {},
+      ...streamSeq !== void 0 ? { streamSeq } : {},
       close: async () => {
         callerClosed = true;
         if (!markClosed())
@@ -82818,7 +82843,7 @@ var AcpLiveProjection = class {
       if (session2 !== void 0) session2.updatedAt = Date.now();
       return;
     }
-    if (kind === "agent_thought_chunk") {
+    if (kind === "agent_thought_chunk" || kind === "agent_thought") {
       const text = extractText(update);
       if (text === void 0 || text.length === 0) return;
       this.appendReasoningDelta(follow, text);
@@ -83054,7 +83079,9 @@ var AcpLiveProjection = class {
   }
   pushEvent(follow, type, data2) {
     const session2 = this.context.sessions.get(follow.sessionId);
-    const seq = session2 !== void 0 ? session2.events.length : follow.nextSeq++;
+    const lastSessionSeq = session2?.events.at(-1)?.event.seq ?? -1;
+    const seq = Math.max(follow.nextSeq, lastSessionSeq + 1);
+    follow.nextSeq = seq + 1;
     const event2 = {
       type,
       seq,
@@ -83069,7 +83096,7 @@ var AcpLiveProjection = class {
     for (const f of this.context.follows) {
       if (f.sessionId === follow.sessionId) {
         f.queue.push({ type: "event", event: event2 });
-        f.nextSeq = seq + 1;
+        f.nextSeq = Math.max(f.nextSeq, seq + 1);
       }
     }
     return seq;
@@ -84862,7 +84889,7 @@ async function probeRemoteHostFeatures(client, clientVersion) {
   }
   const sessionFormat = remoteV3 ? 3 : void 0;
   const remoteGateway = remoteV3 || remoteV1;
-  const anyCustomAcp = workspaceTypes?.some((type) => type.available && type.id !== "codex" && type.id !== "harness") || value.capabilities.some((cap) => cap.startsWith("agent.acp.") && cap.endsWith(".v1") && cap !== "agent.acp.v1" && cap !== "agent.acp.transfer.v1" && cap !== "agent.acp.workspace-files.v1" && cap !== "agent.acp.terminal.v1" && cap !== "agent.acp.history.page.v1" && cap !== ACP_SESSION_TOOLS_CAPABILITY);
+  const anyCustomAcp = workspaceTypes?.some((type) => type.available && type.id !== "codex" && type.id !== "harness") || value.capabilities.some((cap) => cap.startsWith("agent.acp.") && cap.endsWith(".v1") && cap !== "agent.acp.v1" && cap !== "agent.acp.transfer.v1" && cap !== "agent.acp.workspace-files.v1" && cap !== "agent.acp.terminal.v1" && cap !== "agent.acp.history.page.v1" && cap !== ACP_SESSION_TOOLS_CAPABILITY && cap !== ACP_STREAM_SEQUENCE_CAPABILITY);
   if (!remoteGateway && !codex && !cursor3 && !antigravity && !pi && !opencode && !claude && !hermes && !kimi && !anyCustomAcp) {
     throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The remote Host exposes no supported Harness transport.");
   }
@@ -84885,6 +84912,7 @@ async function probeRemoteHostFeatures(client, clientVersion) {
     ...capabilities.has("agent.acp.opencode.archive.v1") ? { acpOpencodeArchive: true } : {},
     ...capabilities.has(ACP_SESSION_TOOLS_CAPABILITY) ? { acpSessionTools: true } : {},
     ...capabilities.has("agent.acp.history.page.v1") ? { acpHistoryPage: true } : {},
+    ...capabilities.has(ACP_STREAM_SEQUENCE_CAPABILITY) ? { acpStreamSequence: true } : {},
     ...workspaceTypes === void 0 ? {} : { workspaceTypes: workspaceTypes.map((item) => item.available && !capabilities.has(item.capability) ? { ...item, available: false } : item) },
     pluginRoute: capabilities.has("plugin.route.v1")
   };
@@ -94791,7 +94819,8 @@ function remoteAcpCapabilities(features) {
   return [
     ...features.acpModelLoadsSession ? ["agent.acp.antigravity.model-load.v1"] : [],
     ...features.acpOpencodeArchive ? ["agent.acp.opencode.archive.v1"] : [],
-    ...features.acpHistoryPage ? ["agent.acp.history.page.v1"] : []
+    ...features.acpHistoryPage ? ["agent.acp.history.page.v1"] : [],
+    ...features.acpStreamSequence ? [ACP_STREAM_SEQUENCE_CAPABILITY] : []
   ];
 }
 
@@ -105529,9 +105558,10 @@ var AcpHistoryAccumulator = class {
     const update = params.update;
     if (!update) return true;
     const kind = update.sessionUpdate;
-    if (kind === "user_message_chunk" || kind === "agent_message_chunk" || kind === "agent_thought_chunk") {
+    if (kind === "user_message_chunk" || kind === "agent_message_chunk" || kind === "agent_thought_chunk" || kind === "agent_thought") {
       const content = update.content;
-      const isText = content?.type === "text" && typeof content.text === "string";
+      const extractedText = extractHistoryUpdateText(update);
+      const isText = extractedText !== void 0;
       const isImage = kind === "user_message_chunk" && content?.type === "image" && typeof content.mimeType === "string" && typeof content.data === "string";
       if (!isText && !isImage) return true;
       const role2 = kind === "user_message_chunk" ? "user" : "assistant";
@@ -105571,14 +105601,14 @@ var AcpHistoryAccumulator = class {
           this.pending.bytes += Buffer6.byteLength(content.data, "utf8") + Buffer6.byteLength(content.mimeType, "utf8") + 64;
         }
       } else {
-        const type = kind === "agent_thought_chunk" ? "reasoning" : "text";
+        const type = kind === "agent_thought_chunk" || kind === "agent_thought" ? "reasoning" : "text";
         const previous = this.pending.content.at(-1);
-        const textBytes = Buffer6.byteLength(content.text, "utf8");
+        const textBytes = Buffer6.byteLength(extractedText, "utf8");
         if (previous?.type === type && typeof previous.text === "string") {
-          previous.text += content.text;
+          previous.text += extractedText;
           this.pending.bytes += textBytes;
         } else {
-          this.pending.content.push({ type, text: content.text });
+          this.pending.content.push({ type, text: extractedText });
           this.pending.bytes += textBytes + 32;
         }
       }
@@ -105749,6 +105779,20 @@ var AcpHistoryAccumulator = class {
     return true;
   }
 };
+function extractHistoryUpdateText(update) {
+  const content = update.content;
+  if (typeof content === "string") return content;
+  if (content !== null && typeof content === "object" && !Array.isArray(content)) {
+    if (content.type === "text" && typeof content.text === "string") return content.text;
+    if (content.type === void 0 && typeof content.text === "string") return content.text;
+    return void 0;
+  }
+  if (Array.isArray(content)) {
+    const parts = content.map((part) => part !== null && typeof part === "object" && part.type === "text" && typeof part.text === "string" ? part.text : void 0).filter((part) => part !== void 0);
+    return parts.length === 0 ? void 0 : parts.join("");
+  }
+  return typeof update.text === "string" ? update.text : void 0;
+}
 
 // packages/plugin/src/acp/adapters/isolated-process.ts
 var IsolatedAcpClient = class {
@@ -110477,6 +110521,7 @@ function buildWindowsDrivePath(drive, rest, decodeSegments) {
 var streamOpenSchema2 = external_exports.object({
   streamId: external_exports.string().min(1).max(128),
   sessionId: external_exports.string().min(1).max(256),
+  afterSeq: external_exports.number().int().min(0).safe().optional(),
   tool: acpToolStreamSchema.optional()
 }).strict();
 var streamCloseSchema2 = external_exports.object({ streamId: external_exports.string().min(1).max(128) }).strict();
@@ -110498,6 +110543,7 @@ var AcpPeerBridge = class {
   compactHistoryEnabled = false;
   toolControllers = /* @__PURE__ */ new Map();
   streams = /* @__PURE__ */ new Map();
+  openingStreams = /* @__PURE__ */ new Map();
   transfers = new PeerTransferStore({
     label: "ACP",
     responseLabel: "Cursor",
@@ -110536,13 +110582,15 @@ var AcpPeerBridge = class {
   async openStream(input4) {
     this.requireOpen();
     const params = streamOpenSchema2.parse(input4);
-    if (this.streams.has(params.streamId)) throw new RpcError("REQUEST_CONFLICT", "The ACP stream id is already active.");
-    if (this.streams.size >= MAX_ACTIVE_STREAMS2) {
+    if (this.streams.has(params.streamId) || this.openingStreams.has(params.streamId)) {
+      throw new RpcError("REQUEST_CONFLICT", "The ACP stream id is already active.");
+    }
+    if (this.streams.size + this.openingStreams.size >= MAX_ACTIVE_STREAMS2) {
       throw new RpcError("RATE_LIMITED", "Too many ACP streams are active for this connection.", void 0, true);
     }
     this.domain.assertStreamable(this.context.connectionId, params.sessionId);
-    this.streams.set(params.streamId, params.sessionId);
     if (params.tool) {
+      this.streams.set(params.streamId, params.sessionId);
       const controller = new AbortController();
       this.toolControllers.set(params.streamId, controller);
       try {
@@ -110565,22 +110613,92 @@ var AcpPeerBridge = class {
         this.toolControllers.delete(params.streamId);
         throw error62;
       }
-    } else {
-      try {
-        await this.domain.replayBufferedFrames(this.context.connectionId, params.sessionId);
-        if (typeof this.domain.deliverPendingApprovals === "function") {
-          await this.domain.deliverPendingApprovals(this.context.connectionId, params.sessionId);
-        }
-        if (!this.domain.isSessionBackendReady(params.sessionId) && !this.domain.hasTurnInFlight(params.sessionId)) {
-          this.streams.delete(params.streamId);
-          await this.publish("agent.acp.stream.closed", { streamId: params.streamId, reason: "failed" }).catch(() => void 0);
-        }
-      } catch (error62) {
-        this.streams.delete(params.streamId);
-        throw error62;
-      }
+      return { opened: true, streamId: params.streamId, sessionId: params.sessionId };
     }
-    return { opened: true, streamId: params.streamId, sessionId: params.sessionId };
+    const opening = {
+      sessionId: params.sessionId,
+      afterSeq: params.afterSeq,
+      queue: [],
+      truncated: false
+    };
+    this.openingStreams.set(params.streamId, opening);
+    let replayTruncated = false;
+    let lastSentSeq = params.afterSeq ?? 0;
+    try {
+      const replay = await this.domain.replayBufferedFrames(this.context.connectionId, params.sessionId, params.afterSeq);
+      if (replay?.truncated) replayTruncated = true;
+      if (typeof replay?.lastReplayedSeq === "number") {
+        lastSentSeq = Math.max(lastSentSeq, replay.lastReplayedSeq);
+      }
+      while (opening.queue.length > 0) {
+        this.requireOpen();
+        if (this.openingStreams.get(params.streamId) !== opening) {
+          if (this.closed) throw new RpcError("ACP_CONNECTION_CLOSED", "The ACP stream was closed while opening.");
+          if (opening.queue.length > 0 && typeof this.domain.rebufferOpeningFrames === "function") {
+            this.domain.rebufferOpeningFrames(params.sessionId, opening.queue, replayTruncated || opening.truncated);
+          }
+          return { opened: true, streamId: params.streamId, sessionId: params.sessionId };
+        }
+        if (opening.truncated) {
+          replayTruncated = true;
+          opening.truncated = false;
+        }
+        const entry = opening.queue.shift();
+        if (entry.meta?.streamSeq !== void 0 && entry.meta.streamSeq <= lastSentSeq) continue;
+        try {
+          await this.publishReplayFrame(params.sessionId, entry.frame, entry.meta);
+          if (entry.meta?.streamSeq !== void 0) {
+            lastSentSeq = Math.max(lastSentSeq, entry.meta.streamSeq);
+          }
+        } catch (error62) {
+          if (isResponseTooLargeError3(error62)) {
+            replayTruncated = true;
+            this.logger?.warn("Skipped oversized staged ACP frame during stream open", {
+              streamId: params.streamId,
+              method: entry.frame.method
+            });
+            continue;
+          }
+          opening.queue.unshift(entry);
+          throw error62;
+        }
+      }
+      this.requireOpen();
+      if (this.openingStreams.get(params.streamId) !== opening) {
+        if (this.closed) throw new RpcError("ACP_CONNECTION_CLOSED", "The ACP stream was closed while opening.");
+        if (opening.queue.length > 0 && typeof this.domain.rebufferOpeningFrames === "function") {
+          this.domain.rebufferOpeningFrames(params.sessionId, opening.queue, replayTruncated || opening.truncated);
+        }
+        return { opened: true, streamId: params.streamId, sessionId: params.sessionId };
+      }
+      if (opening.truncated) replayTruncated = true;
+      this.openingStreams.delete(params.streamId);
+      this.streams.set(params.streamId, params.sessionId);
+      if (typeof this.domain.deliverPendingApprovals === "function") {
+        await this.domain.deliverPendingApprovals(this.context.connectionId, params.sessionId);
+      }
+      if (!this.domain.isSessionBackendReady(params.sessionId) && !this.domain.hasTurnInFlight(params.sessionId)) {
+        this.streams.delete(params.streamId);
+        await this.publish("agent.acp.stream.closed", { streamId: params.streamId, reason: "failed" }).catch(() => void 0);
+      }
+    } catch (error62) {
+      if (this.openingStreams.get(params.streamId) === opening) {
+        this.openingStreams.delete(params.streamId);
+      }
+      this.streams.delete(params.streamId);
+      if (opening.queue.length > 0 && typeof this.domain.rebufferOpeningFrames === "function") {
+        this.domain.rebufferOpeningFrames(params.sessionId, opening.queue, replayTruncated || opening.truncated);
+      }
+      throw error62;
+    }
+    const streamSeq = typeof this.domain.currentStreamSeq === "function" ? this.domain.currentStreamSeq(params.sessionId) : void 0;
+    return {
+      opened: true,
+      streamId: params.streamId,
+      sessionId: params.sessionId,
+      ...streamSeq !== void 0 ? { streamSeq } : {},
+      ...replayTruncated ? { replayTruncated: true } : {}
+    };
   }
   async followTool(streamId, source, controller) {
     let reason = "completed";
@@ -110605,11 +110723,15 @@ var AcpPeerBridge = class {
     for (const target3 of this.streams.values()) {
       if (target3 === sessionId) return true;
     }
+    for (const opening of this.openingStreams.values()) {
+      if (opening.sessionId === sessionId) return true;
+    }
     return false;
   }
   closeStream(input4) {
     const params = streamCloseSchema2.parse(input4);
     this.streams.delete(params.streamId);
+    this.openingStreams.delete(params.streamId);
     this.toolControllers.get(params.streamId)?.abort();
     this.toolControllers.delete(params.streamId);
     return { closed: true, streamId: params.streamId };
@@ -110668,15 +110790,49 @@ var AcpPeerBridge = class {
     const closed = this.transfers.close(params.transferId) || controller !== void 0;
     return { closed, transferId: params.transferId };
   }
-  async publishInbound(sessionId, frame) {
+  async publishReplayFrame(sessionId, frame, meta3) {
+    this.requireOpen();
+    const data2 = {
+      streamId: `session:${sessionId}`,
+      ...meta3?.streamSeq !== void 0 ? { streamSeq: meta3.streamSeq } : {},
+      ...meta3?.hostTurnActive !== void 0 ? { hostTurnActive: meta3.hostTurnActive } : {},
+      frame
+    };
+    if (encodeMessage(createEvent("agent.acp.frame", data2)).byteLength > MAX_SECURE_MESSAGE_BYTES) {
+      throw new RpcError("RESPONSE_TOO_LARGE", "The ACP frame exceeds the secure channel limit.");
+    }
+    await this.publish("agent.acp.frame", data2);
+  }
+  async publishInbound(sessionId, frame, meta3) {
     if (this.closed) throw new RpcError("ACP_CONNECTION_CLOSED", "The ACP connection is closed.");
     const streamIds = [...this.streams.entries()].filter(([id7, targetSessionId]) => !this.toolControllers.has(id7) && targetSessionId === sessionId).map(([streamId]) => streamId);
+    const matchingOpening = [...this.openingStreams.values()].filter((opening) => opening.sessionId === sessionId);
+    const data2 = {
+      streamId: `session:${sessionId}`,
+      ...meta3?.streamSeq !== void 0 ? { streamSeq: meta3.streamSeq } : {},
+      ...meta3?.hostTurnActive !== void 0 ? { hostTurnActive: meta3.hostTurnActive } : {},
+      frame
+    };
+    if (streamIds.length === 0 && matchingOpening.length > 0) {
+      if (encodeMessage(createEvent("agent.acp.frame", data2)).byteLength > MAX_SECURE_MESSAGE_BYTES) {
+        for (const opening of matchingOpening) opening.truncated = true;
+        this.logger?.warn("Dropped oversized live ACP frame while stream is opening", { method: frame.method });
+        throw new RpcError("RESPONSE_TOO_LARGE", "The ACP frame exceeds the secure channel limit.");
+      }
+      for (const opening of matchingOpening) {
+        opening.queue.push({ frame, meta: meta3 });
+        while (opening.queue.length > MAX_BUFFERED_ACP_FRAMES) {
+          opening.queue.shift();
+          opening.truncated = true;
+        }
+      }
+      return;
+    }
     if (streamIds.length === 0) {
       this.logger?.warn("Publishing ACP frame without an open stream; using session-scoped delivery", {
         method: frame.method
       });
     }
-    const data2 = { streamId: `session:${sessionId}`, frame };
     if (encodeMessage(createEvent("agent.acp.frame", data2)).byteLength > MAX_SECURE_MESSAGE_BYTES) {
       for (const streamId of streamIds) {
         this.streams.delete(streamId);
@@ -110697,9 +110853,12 @@ var AcpPeerBridge = class {
   }
   async failStreams(reason = "failed", sessions) {
     if (this.closed) return;
-    const streamIds = [...this.streams].filter(([, sessionId]) => sessions === void 0 || sessions.has(sessionId)).map(([id7]) => id7);
+    const activeIds = [...this.streams].filter(([, sessionId]) => sessions === void 0 || sessions.has(sessionId)).map(([id7]) => id7);
+    const openingIds = [...this.openingStreams].filter(([, opening]) => sessions === void 0 || sessions.has(opening.sessionId)).map(([id7]) => id7);
+    const streamIds = [.../* @__PURE__ */ new Set([...activeIds, ...openingIds])];
     for (const id7 of streamIds) {
       this.streams.delete(id7);
+      this.openingStreams.delete(id7);
       this.toolControllers.get(id7)?.abort();
       this.toolControllers.delete(id7);
     }
@@ -110714,8 +110873,9 @@ var AcpPeerBridge = class {
   async closeAll() {
     if (this.closed) return;
     this.closed = true;
-    const streamIds = [...this.streams.keys()];
+    const streamIds = [.../* @__PURE__ */ new Set([...this.streams.keys(), ...this.openingStreams.keys()])];
     this.streams.clear();
+    this.openingStreams.clear();
     for (const controller of this.toolControllers.values()) controller.abort();
     this.toolControllers.clear();
     for (const controller of this.historyCommits.values()) {
@@ -110738,6 +110898,9 @@ function isRecord23(value) {
 function safeErrorCode3(error62) {
   if (isRecord23(error62) && typeof error62.code === "string") return error62.code;
   return "UNKNOWN";
+}
+function isResponseTooLargeError3(error62) {
+  return isRecord23(error62) && error62.code === "RESPONSE_TOO_LARGE";
 }
 function safeMethod2(input4) {
   return isRecord23(input4) && typeof input4.method === "string" ? input4.method : "invalid";
@@ -111055,6 +111218,12 @@ var AcpRemoteGateway = class {
   inboundChain = Promise.resolve();
   /** Catch-up buffer for turns that finish while the Client is reconnecting. */
   recentFrames = /* @__PURE__ */ new Map();
+  /** Per-session monotonic frame sequence counter for ACP stream/history watermark alignment. */
+  sessionStreamSeq = /* @__PURE__ */ new Map();
+  /** Highest streamSeq lost from the buffer (ring eviction, TTL expiry, or oversized drop). */
+  truncatedFrameSeq = /* @__PURE__ */ new Map();
+  /** Legacy drain truncation flag when Clients open without afterSeq. */
+  bufferTruncatedSinceDrain = /* @__PURE__ */ new Set();
   /** Per-prompt live updates; attached to prompt_completed when streaming was lossy. */
   promptsInProgress = /* @__PURE__ */ new Map();
   cancelledSessions = /* @__PURE__ */ new Set();
@@ -111547,9 +111716,11 @@ var AcpRemoteGateway = class {
       const beforeSeq = typeof call.params.beforeSeq === "number" ? call.params.beforeSeq : void 0;
       const maxMessages = typeof call.params.maxMessages === "number" ? call.params.maxMessages : void 0;
       const paginated = beforeSeq !== void 0 || maxMessages !== void 0;
+      const includeWatermark = beforeSeq === void 0;
       this.requireAcp(backend);
       const persistedPreset = this.sessionPermissions.get(conversationId) ?? await this.workspaceStore.getSessionPermission(conversationId);
       if (persistedPreset) this.sessionPermissions.set(conversationId, persistedPreset);
+      const activeTurnId2 = includeWatermark ? this.promptsInProgress.get(conversationId)?.turnId : void 0;
       if (this.isNativeCatalogBackend(backend)) {
         const cwd2 = await this.catalogSessionCwd(backend, conversationId);
         assertCurrent();
@@ -111557,23 +111728,27 @@ var AcpRemoteGateway = class {
         const client = this.requireAcp(backend);
         if (!client.history) {
           if (scoped) throw new RpcError("ACP_HISTORY_UNAVAILABLE", "This backend cannot read session history.");
+          const snapshotStreamSeq3 = includeWatermark ? this.currentStreamSeq(conversationId) : void 0;
           return {
             events: [],
             ...paginated ? { hasMore: false } : {},
             running: this.hasTurnInFlight(conversationId),
+            ...snapshotStreamSeq3 !== void 0 ? { streamSeq: snapshotStreamSeq3 } : {},
+            ...activeTurnId2 !== void 0 ? { activeTurnId: activeTurnId2 } : {},
             ...persistedPreset ? { permissionPreset: persistedPreset } : {}
           };
         }
         const cacheKey = `${backend}:${conversationId}`;
         let fullEvents;
         let cachedMeta;
+        let snapshotStreamSeq2;
         const cached2 = paginated && beforeSeq !== void 0 ? this.getPagedHistoryCache(cacheKey, client, conversationId, cwd2) : void 0;
         if (cached2 !== void 0) {
           fullEvents = cached2.events;
           cachedMeta = cached2.metadata ?? client.lastHistoryMetadata?.(conversationId);
         } else {
           const cacheEpoch = ++this.historyEpoch;
-          fullEvents = await this.readCatalogHistory(
+          const readResult = await this.readCatalogHistory(
             backend,
             client,
             client.history.bind(client),
@@ -111582,6 +111757,8 @@ var AcpRemoteGateway = class {
             assertCurrent,
             historySignal
           );
+          fullEvents = readResult.events;
+          if (includeWatermark) snapshotStreamSeq2 = readResult.snapshotStreamSeq;
           cachedMeta = client.lastHistoryMetadata?.(conversationId);
           if (!this.backendHistoryChains.has(backend)) client.prewarmHistory?.();
           if (paginated && this.isHistoryEpochValid(conversationId, cacheEpoch)) {
@@ -111601,20 +111778,26 @@ var AcpRemoteGateway = class {
           events: events2,
           ...page ? { hasMore: page.hasMore, ...page.oldestSeq !== void 0 ? { oldestSeq: page.oldestSeq } : {} } : {},
           running: this.hasTurnInFlight(conversationId),
+          ...snapshotStreamSeq2 !== void 0 ? { streamSeq: snapshotStreamSeq2 } : {},
+          ...activeTurnId2 !== void 0 ? { activeTurnId: activeTurnId2 } : {},
           ...persistedPreset ? { permissionPreset: persistedPreset } : {},
           ...nonEmptyModes ? { modes: nonEmptyModes } : {},
           ...cachedMeta?.commands && cachedMeta.commands.length > 0 ? { commands: cachedMeta.commands } : {}
         };
       }
       if (backend !== "antigravity") {
+        const snapshotStreamSeq2 = includeWatermark ? this.currentStreamSeq(conversationId) : void 0;
         return {
           events: [],
           ...paginated ? { hasMore: false } : {},
-          running: this.hasTurnInFlight(conversationId)
+          running: this.hasTurnInFlight(conversationId),
+          ...snapshotStreamSeq2 !== void 0 ? { streamSeq: snapshotStreamSeq2 } : {},
+          ...activeTurnId2 !== void 0 ? { activeTurnId: activeTurnId2 } : {}
         };
       }
       if (paginated) {
         historySignal?.throwIfAborted();
+        const snapshotStreamSeq2 = includeWatermark ? this.currentStreamSeq(conversationId) : void 0;
         const page = await loadTranscriptPage(conversationId, rawSessionId, {
           ...beforeSeq !== void 0 ? { beforeSeq } : {},
           ...maxMessages !== void 0 ? { maxMessages } : {},
@@ -111631,10 +111814,13 @@ var AcpRemoteGateway = class {
           hasMore: page.hasMore,
           ...page.oldestSeq !== void 0 ? { oldestSeq: page.oldestSeq } : {},
           running: this.hasTurnInFlight(conversationId),
+          ...snapshotStreamSeq2 !== void 0 ? { streamSeq: snapshotStreamSeq2 } : {},
+          ...activeTurnId2 !== void 0 ? { activeTurnId: activeTurnId2 } : {},
           ...persistedPreset ? { permissionPreset: persistedPreset } : {}
         };
       }
       historySignal?.throwIfAborted();
+      const snapshotStreamSeq = this.currentStreamSeq(conversationId);
       const events = await loadTranscriptEvents(conversationId, rawSessionId, void 0, { signal: historySignal });
       historySignal?.throwIfAborted();
       assertCurrent();
@@ -111645,6 +111831,8 @@ var AcpRemoteGateway = class {
       return {
         events,
         running: this.hasTurnInFlight(conversationId),
+        streamSeq: snapshotStreamSeq,
+        ...activeTurnId2 !== void 0 ? { activeTurnId: activeTurnId2 } : {},
         ...persistedPreset ? { permissionPreset: persistedPreset } : {}
       };
     }
@@ -112079,6 +112267,7 @@ var AcpRemoteGateway = class {
     let read = this.pendingHistoryReads.get(key);
     if (read === void 0 || read.client !== client || read.controller.signal.aborted || !this.isHistoryEpochValid(conversationId, read.readEpoch)) {
       const readEpoch = ++this.historyEpoch;
+      const snapshotStreamSeq2 = this.currentStreamSeq(conversationId);
       const controller2 = new AbortController();
       const waiters2 = /* @__PURE__ */ new Set();
       const previous = this.backendHistoryChains.get(backend) ?? Promise.resolve();
@@ -112105,10 +112294,10 @@ var AcpRemoteGateway = class {
       });
       const nextChain = promise3.then(() => void 0, () => void 0);
       this.backendHistoryChains.set(backend, nextChain);
-      read = { client, readEpoch, controller: controller2, waiters: waiters2, promise: promise3 };
+      read = { client, readEpoch, snapshotStreamSeq: snapshotStreamSeq2, controller: controller2, waiters: waiters2, promise: promise3 };
       this.pendingHistoryReads.set(key, read);
     }
-    const { controller, waiters, promise: promise2 } = read;
+    const { controller, waiters, promise: promise2, snapshotStreamSeq } = read;
     waiters.add(assertCurrent);
     const onAbort = () => {
       waiters.delete(assertCurrent);
@@ -112118,7 +112307,7 @@ var AcpRemoteGateway = class {
     try {
       const events = await promise2;
       assertCurrent();
-      return events;
+      return { events, snapshotStreamSeq };
     } finally {
       signal?.removeEventListener("abort", onAbort);
       waiters.delete(assertCurrent);
@@ -112289,32 +112478,107 @@ var AcpRemoteGateway = class {
       throw new RpcError("CURSOR_SESSION_OWNED", "Another Remote connection owns this session.");
     }
   }
-  /** Replay frames buffered while no healthy peer could receive them. */
-  async replayBufferedFrames(connectionId, sessionId) {
-    const peer = this.peers.get(connectionId);
-    if (peer === void 0) return;
+  /** Current per-session monotonic ACP stream sequence watermark. */
+  currentStreamSeq(sessionId) {
+    return this.sessionStreamSeq.get(sessionId) ?? 0;
+  }
+  nextSessionStreamSeq(sessionId) {
+    const next = (this.sessionStreamSeq.get(sessionId) ?? 0) + 1;
+    this.sessionStreamSeq.set(sessionId, next);
+    return next;
+  }
+  markFrameBufferTruncated(sessionId, seq) {
+    this.bufferTruncatedSinceDrain.add(sessionId);
+    const targetSeq = seq ?? this.currentStreamSeq(sessionId);
+    if (targetSeq > 0) {
+      const prev = this.truncatedFrameSeq.get(sessionId) ?? 0;
+      if (targetSeq > prev) this.truncatedFrameSeq.set(sessionId, targetSeq);
+    }
+  }
+  /** Return unsent opening-queue frames to the shared buffer if stream open fails. */
+  rebufferOpeningFrames(sessionId, frames, truncated) {
     this.pruneFrameBuffer(sessionId);
+    if (truncated) this.markFrameBufferTruncated(sessionId);
+    const existing = this.recentFrames.get(sessionId) ?? [];
+    const now = Date.now();
+    const merged = [
+      ...existing,
+      ...frames.map((item) => ({
+        method: item.frame.method,
+        params: item.frame.params,
+        at: now,
+        streamSeq: item.meta?.streamSeq ?? this.nextSessionStreamSeq(sessionId),
+        hostTurnActive: item.meta?.hostTurnActive ?? false
+      }))
+    ];
+    merged.sort((a, b) => a.streamSeq - b.streamSeq);
+    while (merged.length > MAX_BUFFERED_ACP_FRAMES) {
+      const evicted = merged.shift();
+      this.markFrameBufferTruncated(sessionId, evicted.streamSeq);
+    }
+    if (merged.length > 0) this.recentFrames.set(sessionId, merged);
+  }
+  /** Replay frames buffered while no healthy peer could receive them. */
+  async replayBufferedFrames(connectionId, sessionId, afterSeq) {
+    const peer = this.peers.get(connectionId);
+    if (peer === void 0) return { replayed: 0, truncated: false, lastReplayedSeq: 0 };
+    this.pruneFrameBuffer(sessionId);
+    const currentSeq = this.currentStreamSeq(sessionId);
     const buffered = this.recentFrames.get(sessionId) ?? [];
-    if (buffered.length === 0) return;
+    const toReplay = afterSeq === void 0 ? buffered : buffered.filter((frame) => frame.streamSeq > afterSeq);
+    let truncated = false;
+    if (afterSeq === void 0) {
+      truncated = this.bufferTruncatedSinceDrain.has(sessionId);
+    } else if (afterSeq < currentSeq) {
+      const evictedUpTo = this.truncatedFrameSeq.get(sessionId) ?? 0;
+      if (evictedUpTo > afterSeq || toReplay.length === 0 || toReplay[0].streamSeq > afterSeq + 1 || toReplay.at(-1).streamSeq < currentSeq) {
+        truncated = true;
+      } else {
+        for (let i = 1; i < toReplay.length; i += 1) {
+          if (toReplay[i].streamSeq !== toReplay[i - 1].streamSeq + 1) {
+            truncated = true;
+            break;
+          }
+        }
+      }
+    }
     this.recentFrames.delete(sessionId);
+    this.bufferTruncatedSinceDrain.delete(sessionId);
+    if (toReplay.length === 0) return { replayed: 0, truncated, lastReplayedSeq: 0 };
     this.logger.info("Replaying buffered ACP frames", {
       sessionId: shortSessionId(sessionId),
-      count: buffered.length
+      count: toReplay.length
     });
-    for (const frame of buffered) {
+    let replayed = 0;
+    let lastReplayedSeq = 0;
+    for (let index = 0; index < toReplay.length; index += 1) {
+      const frame = toReplay[index];
+      const meta3 = { streamSeq: frame.streamSeq, hostTurnActive: frame.hostTurnActive };
       try {
-        await peer.publishInbound(sessionId, this.resolveReplayedFrame(connectionId, peer, sessionId, frame));
+        await peer.publishReplayFrame(
+          sessionId,
+          this.resolveReplayedFrame(connectionId, peer, sessionId, frame),
+          meta3
+        );
+        replayed += 1;
+        lastReplayedSeq = Math.max(lastReplayedSeq, frame.streamSeq);
       } catch (error62) {
         if (isResponseTooLarge(error62)) {
+          truncated = true;
+          this.markFrameBufferTruncated(sessionId, frame.streamSeq);
           this.logger.warn("Skipped oversized buffered ACP frame during replay", {
             sessionId: shortSessionId(sessionId),
             method: frame.method
           });
           continue;
         }
+        const remaining = toReplay.slice(index);
+        if (truncated) this.markFrameBufferTruncated(sessionId);
+        this.recentFrames.set(sessionId, remaining);
         throw error62;
       }
     }
+    return { replayed, truncated, lastReplayedSeq };
   }
   async reconfigure(config2) {
     if (this.closed) throw new RpcError("CURSOR_CLOSED", "The ACP Remote domain is closed.");
@@ -112358,6 +112622,9 @@ var AcpRemoteGateway = class {
       this.preparingPrompts.delete(id7);
       this.sessionBackends.delete(id7);
       this.recentFrames.delete(id7);
+      this.sessionStreamSeq.delete(id7);
+      this.truncatedFrameSeq.delete(id7);
+      this.bufferTruncatedSinceDrain.delete(id7);
       this.turnCatchUp.delete(id7);
     }
     const removedApprovals = [];
@@ -112421,6 +112688,9 @@ var AcpRemoteGateway = class {
     this.sessionOwners.clear();
     this.sessionBackends.clear();
     this.recentFrames.clear();
+    this.sessionStreamSeq.clear();
+    this.truncatedFrameSeq.clear();
+    this.bufferTruncatedSinceDrain.clear();
     this.turnCatchUp.clear();
     this.promptsInProgress.clear();
     for (const preparation of this.preparingPrompts.values()) preparation.cancelled = true;
@@ -112673,51 +112943,58 @@ var AcpRemoteGateway = class {
     if (frame.origin === void 0 || frame.origin.connectionId !== connectionId || frame.origin.peer !== void 0 && frame.origin.peer !== peer || !isRecord25(frame.params) || !isRecord25(frame.params.update)) {
       return { method: frame.method, params: frame.params };
     }
+    const meta3 = { streamSeq: frame.streamSeq, hostTurnActive: frame.hostTurnActive };
     const updateWithOrigin = { ...frame.params.update, clientRequestId: frame.origin.clientRequestId };
     const candidate = {
       method: frame.method,
       params: { ...frame.params, update: updateWithOrigin }
     };
-    if (!isOversizedAcpFrame(sessionId, candidate)) return candidate;
+    if (!isOversizedAcpFrame(sessionId, candidate, meta3)) return candidate;
     const catchUp = Array.isArray(frame.params.update.catchUp) ? frame.params.update.catchUp.filter(
       (item) => isRecord25(item) && typeof item.method === "string"
     ) : [];
     const { catchUp: _ignored, ...baseUpdate } = updateWithOrigin;
-    return this.buildTerminalPromptFrame(sessionId, baseUpdate, catchUp);
+    return this.buildTerminalPromptFrame(sessionId, baseUpdate, catchUp, meta3);
   }
   async publishToSession(sessionId, frame, originFrame) {
-    const oversized = isOversizedAcpFrame(sessionId, frame);
+    const streamSeq = this.nextSessionStreamSeq(sessionId);
+    const hostTurnActive = !isPromptTerminalFrame(frame) && this.promptsInProgress.has(sessionId);
+    const meta3 = { streamSeq, hostTurnActive };
+    const oversized = isOversizedAcpFrame(sessionId, frame, meta3);
     if (!oversized) this.recordTurnCatchUp(sessionId, frame);
     const ownerId = this.sessionOwners.get(sessionId);
     const owner = ownerId === void 0 ? void 0 : this.peers.get(ownerId);
     if (owner === void 0) {
       if (oversized) {
+        this.markFrameBufferTruncated(sessionId, streamSeq);
         this.logger.warn("Dropped oversized ACP frame without buffering", {
           sessionId: shortSessionId(sessionId),
           method: frame.method
         });
         return;
       }
-      this.bufferFrame(sessionId, frame, originFrame?.origin);
+      this.bufferFrame(sessionId, frame, meta3, originFrame?.origin);
       return;
     }
     const outbound = originFrame !== void 0 && ownerId === originFrame.origin.connectionId && (originFrame.origin.peer === void 0 || owner === originFrame.origin.peer) ? originFrame.build() : frame;
     try {
-      await owner.publishInbound(sessionId, outbound);
+      await owner.publishInbound(sessionId, outbound, meta3);
     } catch (error62) {
       if (oversized || isResponseTooLarge(error62)) {
         const list2 = this.turnCatchUp.get(sessionId);
         if (list2 !== void 0 && list2.at(-1)?.params === frame.params) list2.pop();
+        this.markFrameBufferTruncated(sessionId, streamSeq);
         this.logger.warn("Dropped oversized ACP frame without buffering", {
           sessionId: shortSessionId(sessionId),
           method: frame.method
         });
         return;
       }
-      this.bufferFrame(sessionId, frame, originFrame?.origin);
+      this.bufferFrame(sessionId, frame, meta3, originFrame?.origin);
     }
   }
-  buildTerminalPromptFrame(sessionId, baseUpdate, catchUp) {
+  buildTerminalPromptFrame(sessionId, baseUpdate, catchUp, meta3) {
+    const effectiveMeta = meta3 ?? { streamSeq: (this.sessionStreamSeq.get(sessionId) ?? 0) + 1, hostTurnActive: false };
     const build = (items) => ({
       method: "session/update",
       params: {
@@ -112730,14 +113007,14 @@ var AcpRemoteGateway = class {
     });
     if (catchUp.length === 0) return build([]);
     const full = build(catchUp);
-    if (!isOversizedAcpFrame(sessionId, full)) return full;
+    if (!isOversizedAcpFrame(sessionId, full, effectiveMeta)) return full;
     let low = 1;
     let high = catchUp.length - 1;
     let best = build([]);
     while (low <= high) {
       const mid = Math.floor((low + high) / 2);
       const candidate = build(catchUp.slice(catchUp.length - mid));
-      if (!isOversizedAcpFrame(sessionId, candidate)) {
+      if (!isOversizedAcpFrame(sessionId, candidate, effectiveMeta)) {
         best = candidate;
         low = mid + 1;
       } else {
@@ -112760,8 +113037,9 @@ var AcpRemoteGateway = class {
     list2.push({ method: frame.method, params: frame.params });
     while (list2.length > MAX_TURN_CATCH_UP_FRAMES) list2.shift();
   }
-  bufferFrame(sessionId, frame, origin) {
-    if (isOversizedAcpFrame(sessionId, frame)) {
+  bufferFrame(sessionId, frame, meta3, origin) {
+    if (isOversizedAcpFrame(sessionId, frame, meta3)) {
+      this.markFrameBufferTruncated(sessionId, meta3.streamSeq);
       this.logger.warn("Dropped oversized ACP frame without buffering", {
         sessionId: shortSessionId(sessionId),
         method: frame.method
@@ -112770,8 +113048,18 @@ var AcpRemoteGateway = class {
     }
     this.pruneFrameBuffer(sessionId);
     const list2 = this.recentFrames.get(sessionId) ?? [];
-    list2.push({ method: frame.method, params: frame.params, at: Date.now(), ...origin ? { origin } : {} });
-    while (list2.length > MAX_BUFFERED_ACP_FRAMES) list2.shift();
+    list2.push({
+      method: frame.method,
+      params: frame.params,
+      at: Date.now(),
+      streamSeq: meta3.streamSeq,
+      hostTurnActive: meta3.hostTurnActive,
+      ...origin ? { origin } : {}
+    });
+    while (list2.length > MAX_BUFFERED_ACP_FRAMES) {
+      const evicted = list2.shift();
+      this.markFrameBufferTruncated(sessionId, evicted.streamSeq);
+    }
     this.recentFrames.set(sessionId, list2);
     this.logger.warn("Buffered ACP frame for later replay", {
       sessionId: shortSessionId(sessionId),
@@ -112783,7 +113071,13 @@ var AcpRemoteGateway = class {
     const list2 = this.recentFrames.get(sessionId);
     if (list2 === void 0) return;
     const validAfter = Date.now() - ACP_FRAME_BUFFER_TTL_MS;
-    const next = list2.filter((frame) => frame.at >= validAfter);
+    let maxExpiredSeq = 0;
+    const next = [];
+    for (const frame of list2) {
+      if (frame.at >= validAfter) next.push(frame);
+      else if (frame.streamSeq > maxExpiredSeq) maxExpiredSeq = frame.streamSeq;
+    }
+    if (maxExpiredSeq > 0) this.markFrameBufferTruncated(sessionId, maxExpiredSeq);
     if (next.length === 0) this.recentFrames.delete(sessionId);
     else this.recentFrames.set(sessionId, next);
   }
@@ -113387,9 +113681,16 @@ function errorCode3(error62) {
   return "CURSOR_UNAVAILABLE";
 }
 var OVERSIZED_FRAME_ERROR_CODES = /* @__PURE__ */ new Set(["RESPONSE_TOO_LARGE", "FRAME_TOO_LARGE", "PAYLOAD_TOO_LARGE"]);
-function isOversizedAcpFrame(sessionId, frame) {
+function isPromptTerminalFrame(frame) {
+  if (frame.method !== "session/update" || !isRecord25(frame.params)) return false;
+  const update = isRecord25(frame.params.update) ? frame.params.update : frame.params;
+  return update.sessionUpdate === "prompt_completed" || update.sessionUpdate === "prompt_failed";
+}
+function isOversizedAcpFrame(sessionId, frame, meta3) {
   return encodeMessage(createEvent("agent.acp.frame", {
     streamId: `session:${sessionId}`,
+    ...meta3?.streamSeq !== void 0 ? { streamSeq: meta3.streamSeq } : {},
+    ...meta3?.hostTurnActive !== void 0 ? { hostTurnActive: meta3.hostTurnActive } : {},
     frame
   })).byteLength > MAX_SECURE_MESSAGE_BYTES;
 }
@@ -122073,7 +122374,7 @@ var HostPluginRuntime = class {
     if (this.pluginRoutes?.() !== void 0) capabilities.push("plugin.route.v1");
     if (this.codex.isAvailable()) capabilities.push("codex.appserver.v1", "codex.appserver.transfer.v1", "codex.project.manage.v1");
     if (this.acp.enabledBackends().length > 0) {
-      capabilities.push("agent.acp.v1", "agent.acp.transfer.v1", "agent.acp.workspace-files.v1", "agent.acp.history.page.v1", ACP_SESSION_TOOLS_CAPABILITY);
+      capabilities.push("agent.acp.v1", "agent.acp.transfer.v1", "agent.acp.workspace-files.v1", "agent.acp.history.page.v1", ACP_SESSION_TOOLS_CAPABILITY, ACP_STREAM_SEQUENCE_CAPABILITY);
       if (this.acp.enabledBackends().includes("opencode")) capabilities.push("agent.acp.opencode.archive.v1");
       if (this.terminalEnabled) capabilities.push("agent.acp.terminal.v1");
       if (this.acp.enabledBackends().includes("antigravity")) capabilities.push("agent.acp.antigravity.models.v1", "agent.acp.antigravity.model-load.v1");

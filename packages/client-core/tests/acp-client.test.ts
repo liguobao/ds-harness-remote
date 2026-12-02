@@ -560,6 +560,49 @@ describe('AgentAcpClient.openStream', () => {
           })
         },
       },
+      {
+        name: 'negotiates ACP stream sequence capability and passes afterSeq/streamSeq/replayTruncated/activeTurnId',
+        run: async () => {
+          const openCalls: unknown[] = []
+          const rpc = vi.fn(async (method: string, params: unknown) => {
+            if (method === 'agent.acp.stream.open') {
+              openCalls.push(params)
+              return { opened: true, streamSeq: 42, replayTruncated: true }
+            }
+            if (method === 'agent.acp.transfer.open') return {}
+            if (method === 'agent.acp.transfer.chunk') return {}
+            if (method === 'agent.acp.transfer.commit') {
+              return { kind: 'inline', response: { events: [], streamSeq: 40, activeTurnId: 'turn-7' } }
+            }
+            return {}
+          })
+          const legacyCore = createStreamCore(method => (
+            method === 'agent.acp.stream.open' ? Promise.resolve({ opened: true }) : Promise.resolve({})
+          ))
+          const legacyClient = new AgentAcpClient(legacyCore as never, ['agent.acp.v1'])
+          expect(legacyClient.supportsStreamSequence()).toBe(false)
+          await legacyClient.openStream('ses-legacy', () => undefined, undefined, undefined, undefined, { afterSeq: 12 })
+          expect(legacyCore.rpc).toHaveBeenCalledWith(
+            'agent.acp.stream.open',
+            expect.objectContaining({ sessionId: 'ses-legacy' }),
+            undefined,
+          )
+          const legacyOpenParams = (legacyCore.rpc as ReturnType<typeof vi.fn>).mock.calls[0]?.[1] as Record<string, unknown>
+          expect(legacyOpenParams).not.toHaveProperty('afterSeq')
+          expect(legacyOpenParams).not.toHaveProperty('tool')
+
+          const core = createStreamCore(rpc)
+          const client = new AgentAcpClient(core as never, ['agent.acp.v1', 'agent.acp.stream.seq.v1'])
+          expect(client.supportsStreamSequence()).toBe(true)
+          const details = await client.loadSessionDetails('ses-1', 'antigravity')
+          expect(details).toMatchObject({ streamSeq: 40, activeTurnId: 'turn-7' })
+          const stream = await client.openStream('ses-1', () => undefined, undefined, undefined, undefined, { afterSeq: 40 })
+          expect(openCalls[0]).toMatchObject({ sessionId: 'ses-1', afterSeq: 40 })
+          expect(stream.streamSeq).toBe(42)
+          expect(stream.replayTruncated).toBe(true)
+          await stream.close()
+        },
+      },
     ])
   })
 })

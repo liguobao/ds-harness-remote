@@ -40,6 +40,9 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       ++runtime.sessionLoadGeneration
       runtime.sessionReadAbort?.abort()
       runtime.clearHarnessCatalogSync()
+      runtime.clearAllAcpStreamWatermarks?.()
+      runtime.clearAcpExternalIdleTimer?.()
+      runtime.clearPendingCursorFrames?.()
       sessionFileStatCache.clear()
       const memory = useBrowseMemory.getState()
       const scope = browseScope({...get(), selectedDevice: device})
@@ -390,6 +393,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           // The live subscription is still open. Closing it via openSession drops
           // in-flight deltas, approvals and prompt_completed, and the reopen would
           // discard the already streamed reply. Reconcile read-only with Host truth.
+          runtime.flushPendingCursorFrames()
           const stream = runtime.activeCursorStream
           const frameRevision = runtime.acpFrameRevision
           const sessionGeneration = runtime.sessionLoadGeneration
@@ -397,6 +401,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           const acpClient = acpClientForBackend(runtime.connection, selected.backend)
           const readOptions = acpClient.supportsHistoryPagination?.() ? { maxMessages: ACP_PAGE_SIZE } : undefined
           void readAcpHistory(acpClient, cursorNativeId(selected), selected.backend, undefined, readOptions).then(details => {
+            runtime.flushPendingCursorFrames()
             // Settle only if Host explicitly ended the turn, nothing streamed or mutated
             // messages while reading, and the stream/connection/session generation is unchanged.
             if (details.running !== false || generation !== runtime.connectionGeneration || sessionGeneration !== runtime.sessionLoadGeneration
@@ -404,6 +409,9 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
               || get().busyAction?.startsWith('session:') || get().busyAction === 'send-message'
               || get().messages[selected.sessionId] !== messagesAtRead
               || get().selectedSession?.sessionId !== selected.sessionId || get().connection.phase !== 'connected') return
+            if (details.streamSeq !== undefined) {
+              runtime.advanceAcpStreamWatermark(selected.sessionId, details.streamSeq)
+            }
             const folded = foldAcpHistory(details.events, selected.sessionId)
             const canPersistSnapshot = Boolean(get().config?.baseUrl && get().selectedDevice?.identityKey)
             const memoryScope = browseScope(get())
@@ -418,7 +426,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
                 // retain only terminal local rows and approval/question cards absent from history.
                 const preserved = existing.filter(item =>
                   isTerminalLocalMessage(item) || isPendingInteraction(item))
-                const merged = settleTurnItems(mergeAcpHistoryAndLive(folded, preserved))
+                const merged = settleTurnItems(finalizeAssistantLive(mergeAcpHistoryAndLive(folded, preserved)))
                 const paged = resolveAcpHistoryPage(selected.sessionId, merged, details)
                 if (canPersistSnapshot) saveSessionMessagesSnapshot(memoryScope, selected.sessionId, paged.tail)
                 return {
@@ -485,6 +493,9 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       runtime.reconnectFlight = undefined
       runtime.clearPendingMuxFrames()
       runtime.clearHarnessCatalogSync()
+      runtime.clearAllAcpStreamWatermarks?.()
+      runtime.clearAcpExternalIdleTimer?.()
+      runtime.clearPendingCursorFrames?.()
       void useAttentionStore.getState().detachConnection()
       sessionFileStatCache.clear()
       await runtime.closeActiveCodexStream(false)
@@ -544,6 +555,9 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         ++runtime.sessionLoadGeneration
         runtime.clearPendingMuxFrames()
         runtime.clearHarnessCatalogSync()
+        runtime.clearAllAcpStreamWatermarks?.()
+        runtime.clearAcpExternalIdleTimer?.()
+        runtime.clearPendingCursorFrames?.()
         void useAttentionStore.getState().detachConnection()
         sessionFileStatCache.clear()
         void runtime.closeActiveCodexStream(false)

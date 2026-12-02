@@ -37,6 +37,7 @@ export interface RemoteHostFeatures {
   acpOpencodeArchive?: boolean
   acpSessionTools?: boolean
   acpHistoryPage?: boolean
+  acpStreamSequence?: boolean
   workspaceTypes?: readonly RemoteWorkspaceTypeDescription[]
   pluginRoute: boolean
 }

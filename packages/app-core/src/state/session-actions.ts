@@ -42,7 +42,16 @@ import type { SessionAccess } from './session-runtime'
 import { applyFeedback, latestHistoryLifecycle, record } from './session-state'
 import type { AppState, HandoffSessionResult } from './store-state'
 
-export const ACP_PAGE_SIZE = 60
+import {
+  ACP_PAGE_SIZE,
+  acpClientForBackend,
+  acpOlderHistory,
+  hasAcpBackendFor,
+  resolveAcpHistoryPage,
+  storeAcpPagedMessages,
+} from './acp-backend-helpers'
+export { ACP_PAGE_SIZE, acpClientForBackend, hasAcpBackendFor, resolveAcpHistoryPage, storeAcpPagedMessages }
+
 const BUILT_IN_ACP_HISTORY_BACKENDS = new Set<string>(ACP_BUILT_IN_BACKENDS.filter(backend => backend !== 'cursor'))
 const AUTO_HISTORY_PAGES = 3
 
@@ -55,43 +64,6 @@ function canFillTurn(state: AppState, id: string): boolean {
     && !(state.messages[id] ?? []).some(item => isPendingInteraction(item)
       || (item.kind === 'message' && (item.streaming || item.sendState === 'queued')))
 }
-const acpOlderHistory = new Map<string, import('../types').ChatItem[]>()
-
-export function resolveAcpHistoryPage(
-  sessionId: string,
-  merged: import('../types').ChatItem[],
-  details: { hasMore?: boolean; oldestSeq?: number },
-): { tail: import('../types').ChatItem[]; historyHasMore: boolean; oldestLoadedSeq?: number } {
-  if (details.hasMore !== undefined) {
-    acpOlderHistory.delete(sessionId)
-    const hasMore = details.hasMore === true && details.oldestSeq !== undefined
-    return {
-      tail: merged,
-      historyHasMore: hasMore,
-      ...(hasMore ? { oldestLoadedSeq: details.oldestSeq } : {}),
-    }
-  }
-  return storeAcpPagedMessages(sessionId, merged)
-}
-
-export function storeAcpPagedMessages(
-  sessionId: string,
-  merged: import('../types').ChatItem[],
-): { tail: import('../types').ChatItem[]; historyHasMore: boolean; oldestLoadedSeq?: number } {
-  const splitAt = Math.max(0, merged.length - ACP_PAGE_SIZE)
-  const older = merged.slice(0, splitAt)
-  const tail = merged.slice(splitAt)
-  if (older.length > 0) acpOlderHistory.set(sessionId, older)
-  else acpOlderHistory.delete(sessionId)
-  return {
-    tail,
-    historyHasMore: older.length > 0,
-    oldestLoadedSeq: older.length > 0 ? older.length : undefined,
-  }
-}
-
-import { acpClientForBackend, hasAcpBackendFor } from './acp-backend-helpers'
-export { acpClientForBackend, hasAcpBackendFor }
 
 /** Session actions use the store's single connection/session runtime. */
 export function createSessionActions({ get, set, runtime }: SessionAccess): Pick<AppState,
@@ -463,6 +435,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
     async openSession(session, options) {
       runtime.flushPendingMuxFrames()
       runtime.flushPendingCodexFrames()
+      runtime.flushPendingCursorFrames()
       const compact = get().compactHistory
       const historyModeChanged = runtime.historyCompactMode !== undefined && runtime.historyCompactMode !== compact
       if (historyModeChanged) {
@@ -855,28 +828,30 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               : {}),
           }))
           const acpClient = acpClientForBackend(runtime.connection, acpBackend)
-          const [details, readOnly] = await Promise.all([
-            (async () => {
-              if (typeof acpClient.loadSessionDetails === 'function') {
-                try {
-                  const readOptions = acpClient.supportsHistoryPagination?.() ? { maxMessages: ACP_PAGE_SIZE } : undefined
-                  return await readAcpHistory(acpClient, cursorNativeId(session), acpBackend, readAbort.signal, readOptions)
-                } catch (err) {
-                  if (acpBackend !== 'cursor') throw err
-                  return { events: [] as unknown[] }
-                }
+          const readHistoryDetails = async () => {
+            if (typeof acpClient.loadSessionDetails === 'function') {
+              try {
+                const readOptions = acpClient.supportsHistoryPagination?.() ? { maxMessages: ACP_PAGE_SIZE } : undefined
+                return await readAcpHistory(acpClient, cursorNativeId(session), acpBackend, readAbort.signal, readOptions)
+              } catch (err) {
+                if (acpBackend !== 'cursor') throw err
+                return { events: [] as unknown[] }
               }
-              const events = BUILT_IN_ACP_HISTORY_BACKENDS.has(acpBackend)
-                ? await readAcpBackendHistory(acpBackend, acpClient, cursorNativeId(session), readAbort.signal)
-                : [] as unknown[]
-              return { events }
-            })(),
-            runtime.ensureCursorStream(session, current).catch((error: unknown) => {
-              if (!(error instanceof Error) || !('code' in error) || error.code !== 'CURSOR_SESSION_OWNED') throw error
-              return true
-            }),
-          ])
+            }
+            const events = BUILT_IN_ACP_HISTORY_BACKENDS.has(acpBackend)
+              ? await readAcpBackendHistory(acpBackend, acpClient, cursorNativeId(session), readAbort.signal)
+              : [] as unknown[]
+            return { events }
+          }
+          // Snapshot before subscribe: load history and capture its streamSeq watermark
+          // before opening the live stream so replayed frames cannot race or duplicate history.
+          const details = await readHistoryDetails()
           if (!current()) return
+          if (details.streamSeq !== undefined) {
+            runtime.setAcpStreamWatermark(session.sessionId, details.streamSeq)
+          } else {
+            runtime.clearAcpStreamWatermark(session.sessionId)
+          }
           // Every native-catalog ACP backend serves `dsh/sessionHistory`: a read
           // that reports an idle turn with no events means the session has no
           // history yet, so its first prompt has no predecessor to reconcile
@@ -888,7 +863,6 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           } else if (runtime.emptyAcpHistory?.sessionId === session.sessionId) {
             runtime.emptyAcpHistory = undefined
           }
-          const items = foldAcpHistory(details.events, session.sessionId)
           let enrichedSession: RemoteSession = {
             ...session,
             ...(details.modes?.currentModeId ? { agentPreset: details.modes.currentModeId } : {}),
@@ -903,77 +877,184 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               },
             },
           }
-          set(state => {
-            const prevList = state.messages[session.sessionId]
-            const currentMessages = prevList ?? []
-            const hasAcpHistory = details.events.length > 0 || acpBackend !== 'cursor'
-            const currentLocals = new Map(currentMessages.filter(item => item.id.startsWith('local:')).map(item => [item.id, item]))
-            const cached = hasAcpHistory ? cleanExisting.map(item => currentLocals.get(item.id) ?? item) : []
-            const { history, confirmedIds, retainedIds } = reconcileAcpCachedPrompts(items, cached)
-            const historyWithCachedTail = retainedIds.size === 0 ? history
-              : [...history, ...currentMessages.filter(item => retainedIds.has(item.id))]
-            const liveDeltas = currentMessages.filter(item => !retainedIds.has(item.id) && !isSettledEphemeralInteraction(item) && (!initialAcpIds.has(item.id)
-              || (item.id.startsWith('local:') && !confirmedIds.has(item.id))
-              || isPendingInteraction(item)))
-            const merged = hasAcpHistory
-              ? mergeAcpHistoryAndLive(historyWithCachedTail, liveDeltas)
-              : mergeHistoryAndLive(items, liveDeltas)
-            const currentSession = state.selectedSession?.sessionId === session.sessionId
-              ? state.selectedSession
-              : state.sessions.find(item => item.sessionId === session.sessionId)
-            const hasLiveTurnInFlight = merged.some(item =>
-              (item.kind === 'message' && item.streaming === true)
-              || ((item.kind === 'message' || item.kind === 'tool') && item.turn?.startsWith('acp-live:') && item.turnEnd === undefined),
-            )
-            const liveTurnSettled = liveDeltas.some(item =>
-              (item.kind === 'message' || item.kind === 'tool') && item.turn?.startsWith('acp-live:') && item.turnEnd !== undefined,
-            )
-            const resolvedRunning = hasLiveTurnInFlight
-              ? true
-              : details.running === false
-                ? false
-                : details.running === true
-                  ? (liveTurnSettled || (runtime.acpTerminalRevisions.get(session.sessionId) ?? 0) !== terminalRevision || (preOpenRunning && currentSession?.running === false) ? false : true)
-                  : (currentSession?.running ?? session.running)
-            const settled = resolvedRunning === false ? settleTurnItems(merged) : merged
-            const paged = resolveAcpHistoryPage(session.sessionId, settled, details)
-            completed = details.running === false && resolvedRunning === false && !merged.some(isPendingInteraction)
-            hasPrompt = paged.tail.some(isHistoryPrompt)
-            const nextList = reuseUnchangedChatItems(prevList, paged.tail)
-            if (nextList !== prevList && canPersistSnapshot()) saveSessionMessagesSnapshot(memoryScope, session.sessionId, nextList)
-            syncHandoffOrigin(settled)
-            const active = state.selectedSession?.sessionId === session.sessionId
-              ? { ...state.selectedSession, ...enrichedSession, running: resolvedRunning }
-              : { ...enrichedSession, running: resolvedRunning }
-            enrichedSession = active
-            return {
-              selectedSession: active,
-              sessions: state.sessions.some(item => item.sessionId === session.sessionId)
-                ? state.sessions.map(item => item.sessionId === session.sessionId ? active : item)
-                : [active, ...state.sessions],
-              messages: nextList === prevList
-                ? state.messages
-                : {
-                  ...state.messages,
-                  [session.sessionId]: nextList,
-                },
-              sessionModels: undefined,
-              historyHasMore: paged.historyHasMore,
-              oldestLoadedSeq: paged.oldestLoadedSeq,
-              busyAction: undefined,
-              acpReadOnlySessionId: readOnly ? session.sessionId : undefined,
-              ...(details.modes?.availableModes
-                ? {
-                    agentPresetOptions: details.modes.availableModes.map(m => ({
-                      id: m.id,
-                      isDefault: m.id === 'default' || m.id === details.modes?.currentModeId,
-                      ...(m.name !== undefined ? { name: m.name } : {}),
-                      ...(m.description !== undefined ? { description: m.description } : {}),
-                    })),
-                  }
-                : {}),
+          const hasLiveTurn = (list: readonly ChatItem[]) => list.some(item =>
+            (item.kind === 'message' && item.streaming === true)
+            || ((item.kind === 'message' || item.kind === 'tool') && item.turn?.startsWith('acp-live:') && item.turnEnd === undefined),
+          )
+          const applySnapshot = (
+            snapshotDetails: Awaited<ReturnType<typeof readHistoryDetails>>,
+            snapshotCached: ChatItem[],
+            snapshotCachedIds: Set<string>,
+            allowLiveOverride: boolean,
+            clearBusy: boolean,
+            readOnlyFlag?: boolean,
+          ) => {
+            const items = foldAcpHistory(snapshotDetails.events, session.sessionId)
+            set(state => {
+              const prevList = state.messages[session.sessionId]
+              const currentMessages = prevList ?? []
+              const hasAcpHistory = snapshotDetails.events.length > 0 || acpBackend !== 'cursor'
+              const currentLocals = new Map(currentMessages.filter(item => item.id.startsWith('local:')).map(item => [item.id, item]))
+              const cached = hasAcpHistory ? snapshotCached.map(item => currentLocals.get(item.id) ?? item) : []
+              const { history, confirmedIds, retainedIds } = reconcileAcpCachedPrompts(items, cached)
+              const historyWithCachedTail = retainedIds.size === 0 ? history
+                : [...history, ...currentMessages.filter(item => retainedIds.has(item.id))]
+              const liveDeltas = currentMessages.filter(item => !retainedIds.has(item.id) && !isSettledEphemeralInteraction(item) && (!snapshotCachedIds.has(item.id)
+                || (item.id.startsWith('local:') && !confirmedIds.has(item.id))
+                || isPendingInteraction(item)))
+              const merged = hasAcpHistory
+                ? mergeAcpHistoryAndLive(historyWithCachedTail, liveDeltas)
+                : mergeHistoryAndLive(items, liveDeltas)
+              const currentSession = state.selectedSession?.sessionId === session.sessionId
+                ? state.selectedSession
+                : state.sessions.find(item => item.sessionId === session.sessionId)
+              const hasLiveTurnInFlight = hasLiveTurn(merged)
+              const liveTurnSettled = liveDeltas.some(item =>
+                (item.kind === 'message' || item.kind === 'tool') && item.turn?.startsWith('acp-live:') && item.turnEnd !== undefined,
+              )
+              const resolvedRunning = allowLiveOverride && hasLiveTurnInFlight
+                ? true
+                : snapshotDetails.running === false
+                  ? false
+                  : snapshotDetails.running === true
+                    ? (liveTurnSettled || (runtime.acpTerminalRevisions.get(session.sessionId) ?? 0) !== terminalRevision || (preOpenRunning && currentSession?.running === false) ? false : true)
+                    : (hasLiveTurnInFlight ? true : (currentSession?.running ?? session.running))
+              const settled = resolvedRunning === false ? settleTurnItems(finalizeAssistantLive(merged)) : merged
+              const paged = resolveAcpHistoryPage(session.sessionId, settled, snapshotDetails)
+              completed = snapshotDetails.running === false && resolvedRunning === false && !merged.some(isPendingInteraction)
+              hasPrompt = paged.tail.some(isHistoryPrompt)
+              const nextList = reuseUnchangedChatItems(prevList, paged.tail)
+              if (nextList !== prevList && canPersistSnapshot()) saveSessionMessagesSnapshot(memoryScope, session.sessionId, nextList)
+              syncHandoffOrigin(settled)
+              const active = state.selectedSession?.sessionId === session.sessionId
+                ? { ...state.selectedSession, ...enrichedSession, running: resolvedRunning }
+                : { ...enrichedSession, running: resolvedRunning }
+              enrichedSession = active
+              return {
+                selectedSession: active,
+                sessions: state.sessions.some(item => item.sessionId === session.sessionId)
+                  ? state.sessions.map(item => item.sessionId === session.sessionId ? active : item)
+                  : [active, ...state.sessions],
+                messages: nextList === prevList
+                  ? state.messages
+                  : {
+                    ...state.messages,
+                    [session.sessionId]: nextList,
+                  },
+                sessionModels: undefined,
+                historyHasMore: paged.historyHasMore,
+                oldestLoadedSeq: paged.oldestLoadedSeq,
+                ...(clearBusy ? { busyAction: undefined } : {}),
+                ...(readOnlyFlag !== undefined ? { acpReadOnlySessionId: readOnlyFlag ? session.sessionId : undefined } : {}),
+                ...(snapshotDetails.modes?.availableModes
+                  ? {
+                      agentPresetOptions: snapshotDetails.modes.availableModes.map(m => ({
+                        id: m.id,
+                        isDefault: m.id === 'default' || m.id === snapshotDetails.modes?.currentModeId,
+                        ...(m.name !== undefined ? { name: m.name } : {}),
+                        ...(m.description !== undefined ? { description: m.description } : {}),
+                      })),
+                    }
+                  : {}),
+              }
+            })
+          }
+          applySnapshot(details, cleanExisting, initialAcpIds, false, false)
+          const baselineMessages = get().messages[session.sessionId] ?? []
+          const baselineIds = new Set(baselineMessages.map(item => item.id))
+          const preOpenRevision = runtime.acpFrameRevision
+          const preOpenTerminalRevision = runtime.acpTerminalRevisions.get(session.sessionId) ?? 0
+          let stream: Awaited<ReturnType<typeof runtime.ensureCursorStream>>
+          let readOnly = false
+          try {
+            stream = await runtime.ensureCursorStream(session, current, 0, details.streamSeq)
+          } catch (error: unknown) {
+            if (!(error instanceof Error) || !('code' in error) || error.code !== 'CURSOR_SESSION_OWNED') throw error
+            readOnly = true
+          }
+          if (!current()) return
+          if (!readOnly && stream?.replayTruncated === true) {
+            const beforeRefreshRevision = runtime.acpFrameRevision
+            const refreshed = await readHistoryDetails()
+            if (!current()) return
+            runtime.flushPendingCursorFrames()
+            if (refreshed.streamSeq !== undefined) {
+              runtime.advanceAcpStreamWatermark(session.sessionId, refreshed.streamSeq)
             }
-          })
+            enrichedSession = {
+              ...enrichedSession,
+              ...(refreshed.modes?.currentModeId ? { agentPreset: refreshed.modes.currentModeId } : {}),
+              ...(refreshed.availableCommands ? { availableCommands: refreshed.availableCommands } : {}),
+              projections: {
+                ...enrichedSession.projections,
+                values: {
+                  ...enrichedSession.projections?.values,
+                  permissions: refreshed.permissionPreset
+                    ? acpPermissionsValue(refreshed.permissionPreset)
+                    : (enrichedSession.projections?.values?.permissions ?? acpPermissionsValue()),
+                },
+              },
+            }
+            const allowLiveOverride = runtime.acpFrameRevision !== beforeRefreshRevision
+            applySnapshot(refreshed, cleanExisting, baselineIds, allowLiveOverride, true, false)
+          } else {
+            if (!readOnly) {
+              runtime.flushPendingCursorFrames()
+            }
+            if (!readOnly && runtime.acpFrameRevision !== preOpenRevision) {
+              set(state => {
+                const prevList = state.messages[session.sessionId]
+                const currentMessages = prevList ?? []
+                const replayedLive = currentMessages.filter(item =>
+                  !baselineIds.has(item.id) || (item.kind === 'message' && item.id === 'cursor-assistant-live'))
+                const reconciled = replayedLive.length > 0
+                  ? mergeAcpHistoryAndLive(baselineMessages, replayedLive)
+                  : baselineMessages
+                const terminalArrived = (runtime.acpTerminalRevisions.get(session.sessionId) ?? 0) !== preOpenTerminalRevision
+                const liveInFlight = !terminalArrived && hasLiveTurn(reconciled)
+                const legacyIdleReplayOnly = details.streamSeq === undefined && details.running === false
+                  && reconciled.length === baselineMessages.length && !liveInFlight
+                const currentSession = state.selectedSession?.sessionId === session.sessionId
+                  ? state.selectedSession
+                  : state.sessions.find(item => item.sessionId === session.sessionId)
+                const resolvedRunning = legacyIdleReplayOnly
+                  ? false
+                  : terminalArrived
+                    ? false
+                    : liveInFlight
+                      ? true
+                      : (currentSession?.running ?? false)
+                const settled = resolvedRunning === false ? settleTurnItems(finalizeAssistantLive(reconciled)) : reconciled
+                const paged = resolveAcpHistoryPage(session.sessionId, settled, details)
+                completed = details.running === false && resolvedRunning === false && !settled.some(isPendingInteraction)
+                hasPrompt = paged.tail.some(isHistoryPrompt)
+                const nextList = reuseUnchangedChatItems(prevList, paged.tail)
+                if (nextList !== prevList && canPersistSnapshot()) saveSessionMessagesSnapshot(memoryScope, session.sessionId, nextList)
+                const active = state.selectedSession?.sessionId === session.sessionId
+                  ? { ...state.selectedSession, running: resolvedRunning }
+                  : { ...enrichedSession, running: resolvedRunning }
+                enrichedSession = active
+                return {
+                  selectedSession: active,
+                  sessions: state.sessions.some(item => item.sessionId === session.sessionId)
+                    ? state.sessions.map(item => item.sessionId === session.sessionId ? active : item)
+                    : [active, ...state.sessions],
+                  messages: nextList === prevList
+                    ? state.messages
+                    : { ...state.messages, [session.sessionId]: nextList },
+                  historyHasMore: paged.historyHasMore,
+                  oldestLoadedSeq: paged.oldestLoadedSeq,
+                  busyAction: undefined,
+                  acpReadOnlySessionId: undefined,
+                }
+              })
+            } else {
+              set({
+                busyAction: undefined,
+                acpReadOnlySessionId: readOnly ? session.sessionId : undefined,
+              })
+            }
+          }
           if (readOnly) return
           void runtime.refreshAcpModels(enrichedSession, current)
           return

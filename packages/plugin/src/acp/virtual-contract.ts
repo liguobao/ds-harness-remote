@@ -179,6 +179,7 @@ export interface AcpClientLike {
   listWorkspaces?(backend?: string, signal?: AbortSignal): Promise<Array<{ path: string; title?: string; sessionCount?: number }>>
   listSessions?(path: string, backend?: string, limit?: number, signal?: AbortSignal): Promise<Array<{ conversationId: string; title: string; createdAt: number; updatedAt: number; pinned?: boolean }>>
   supportsHistoryPagination?(): boolean
+  supportsStreamSequence?(): boolean
   loadSessionHistory?(sessionId: string, backend?: string, signal?: AbortSignal): Promise<unknown[]>
   loadSessionDetails?(
     sessionId: string,
@@ -194,6 +195,8 @@ export interface AcpClientLike {
     running?: boolean
     hasMore?: boolean
     oldestSeq?: number
+    streamSeq?: number
+    activeTurnId?: string
   }>
   openStream(
     sessionId: string,
@@ -201,7 +204,8 @@ export interface AcpClientLike {
     onClosed?: (closed: AgentAcpStreamClosedData) => void,
     signal?: AbortSignal,
     tool?: AgentAcpStreamOpenParams['tool'],
-  ): Promise<{ close(): Promise<void> }>
+    options?: { afterSeq?: number },
+  ): Promise<{ replayTruncated?: boolean; streamSeq?: number; close(): Promise<void> }>
   respond(
     requestHandle: string,
     decision: 'allow-once' | 'reject-once' | 'cancel',

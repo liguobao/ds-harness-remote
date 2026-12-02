@@ -1,5 +1,6 @@
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { AgentAcpClient } from '@dsh-remote/client-core'
+import type { AgentAcpFrameData } from '@dsh-remote/protocol'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatItem, HistoryEntry, MuxStreamFrame, RemoteSession } from '../src/types'
 import { applyMuxFrame, foldHistory } from '../src/state/event-reducer'
@@ -1445,7 +1446,7 @@ describe('session restore state machine', () => {
     }
   })
 
-  it('keeps only new ACP subscription deltas while history is loading', async () => {
+  it('keeps only new ACP subscription deltas across snapshot-first open and navigation', async () => {
     await runScenarios((['pi', 'antigravity'] as const).flatMap(backend =>
       ['live', 'completed', 'switch', 'reject'].map(mode => ({ name: `${backend}: ${mode}`, run: async () => {
         const selected = { ...session, backend, sessionId: `${backend}:old`, nativeId: 'old' }
@@ -1453,12 +1454,29 @@ describe('session restore state machine', () => {
           { kind: 'message', id: 'cursor-assistant-live', sessionId: selected.sessionId, role: 'assistant', text: 'stale cache', createdAt: 1, streaming: true },
           { kind: 'approval', id: 'cursor-approval:pre-open', sessionId: selected.sessionId, approvalId: 'pre-open', toolName: 'Ask Question', frameRpcId: 'pre-open', createdAt: 2 },
         ] } })
-        let finish!: (value: { events: HistoryEntry[] }) => void
-        let fail!: (error: Error) => void
-        acp.transferCall.mockReturnValueOnce(new Promise((resolve, reject) => { finish = resolve; fail = reject }))
+        if (mode === 'reject') {
+          acp.transferCall.mockRejectedValueOnce(new Error('history unavailable'))
+          expect(await useAppStore.getState().openSession(selected)).toBe(false)
+          expect(acp.openStream).not.toHaveBeenCalled()
+          expect(useAppStore.getState().error).toContain('history unavailable')
+          const items = useAppStore.getState().messages[selected.sessionId] ?? []
+          expect(items.some(item => item.kind === 'message' && item.text.includes('stale cache'))).toBe(false)
+          expect(items).toEqual(expect.arrayContaining([
+            expect.objectContaining({ kind: 'approval', approvalId: 'pre-open' }),
+          ]))
+          return
+        }
+        acp.transferCall.mockResolvedValueOnce({ events: [entry('assistant/message', 1, { turn: 1, message: { id: 'history',
+          content: [{ type: 'text', text: 'old history' }] } })] })
+        let receive!: (frame: AgentAcpFrameData) => void
+        let finishOpen!: (stream: { streamId: string; close: () => Promise<void> }) => void
+        const close = vi.fn(async () => undefined)
+        acp.openStream.mockImplementationOnce((_sid: string, onFrame: typeof receive) => {
+          receive = onFrame
+          return new Promise(resolve => { finishOpen = resolve })
+        })
         const opening = useAppStore.getState().openSession(selected)
         await vi.waitFor(() => expect(acp.openStream).toHaveBeenCalled())
-        const receive = acp.openStream.mock.calls[0]![1]
         const update = (value: Record<string, unknown>) => receive({ streamId: 'acp-test',
           frame: { method: 'session/update', params: { sessionId: 'old', update: value } } })
         const chunks = [
@@ -1474,8 +1492,7 @@ describe('session restore state machine', () => {
           sessionId: 'old', requestHandle: 'current-approval', toolCall: { title: 'Run bash' },
           options: [{ optionId: 'once', kind: 'allow_once' }],
         } } })
-        // The catalog explicitly says running:false, but this subscription has
-        // already delivered live content and an actionable approval.
+        // Permission request flushes pending batched deltas immediately, even before openStream finishes.
         expect(selected.running).toBe(false)
         expect(useAppStore.getState().messages[selected.sessionId]).toEqual(expect.arrayContaining([
           expect.objectContaining({ kind: 'approval', approvalId: 'current-approval' }),
@@ -1484,10 +1501,11 @@ describe('session restore state machine', () => {
           expect(await useAppStore.getState().openSession({ ...session, sessionId: 'new' })).toBe(true)
           update({ sessionUpdate: 'agent_message_chunk', content: { text: 'late old delta' } })
         }
-        if (mode === 'reject') fail(new Error('history unavailable'))
-        else finish({ events: [entry('assistant/message', 1, { turn: 1, message: { id: 'history',
-          content: [{ type: 'text', text: 'old history' }] } })] })
-        expect(await opening).toBe(mode !== 'switch' && mode !== 'reject')
+        finishOpen({ streamId: 'acp-test', close })
+        expect(await opening).toBe(mode !== 'switch')
+        if (mode === 'switch') {
+          expect(close).toHaveBeenCalledOnce()
+        }
         const items = useAppStore.getState().messages[selected.sessionId] ?? []
         expect(items.some(item => item.kind === 'message' && item.text.includes('stale cache'))).toBe(false)
         expect(items).toEqual(expect.arrayContaining([
@@ -1502,7 +1520,6 @@ describe('session restore state machine', () => {
           expect(useAppStore.getState().messages.new).toEqual([])
           expect(items.some(item => item.kind === 'message' && item.text.includes('late old delta'))).toBe(false)
         }
-        if (mode === 'reject') expect(useAppStore.getState().error).toContain('history unavailable')
       } }))), prepareScenario1)
   })
 
@@ -2843,17 +2860,13 @@ describe('Issue #468 remaining fixes (image loader, cursor blank session, ACP re
       receive = onFrame
       return { streamId: 's-live', close: streamClose }
     })
-    let finishHistory!: (v: unknown) => void
-    acp.transferCall.mockReturnValueOnce(new Promise(resolve => { finishHistory = resolve }))
+    acp.transferCall.mockResolvedValueOnce({ events: [] })
 
     const opening = useAppStore.getState().openSession(agy)
     await vi.waitFor(() => expect(acp.openStream).toHaveBeenCalled())
-    receive({ streamId: 's-live', frame: { method: 'session/update', params: { sessionId: 'live-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'still streaming' } } } } })
-    expect(useAppStore.getState().selectedSession?.running).toBe(true)
-
-    finishHistory({ events: [] })
     expect(await opening).toBe(true)
-    expect(useAppStore.getState().selectedSession?.running).toBe(true)
+    receive({ streamId: 's-live', frame: { method: 'session/update', params: { sessionId: 'live-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'still streaming' } } } } })
+    await vi.waitFor(() => expect(useAppStore.getState().selectedSession?.running).toBe(true))
     expect(useAppStore.getState().sessions.find(s => s.sessionId === agy.sessionId)?.running).toBe(true)
 
     // setOffline must clear active Cursor & Codex stream handles so no remote close or ghost frames fire.
@@ -3812,6 +3825,209 @@ describe('Agent team toggle state machine', () => {
               expect(await pending).toBe(false)
               expect(useAppStore.getState().error).toBeUndefined()
             }
+          }
+        },
+      },
+    ], prepareScenario1)
+  })
+
+  it('enforces ACP snapshot-before-subscribe watermark, replayTruncated single refresh, terminal running convergence, hostTurnActive 4s idle reconcile, and 100ms frame batching', async () => {
+    await runScenarios([
+      {
+        name: 'passes snapshot streamSeq as afterSeq, drops <=watermark frames, and triggers single refresh on replayTruncated',
+        run: async () => {
+          transport.hasAntigravity.mockReturnValue(true)
+          const agy: RemoteSession = {
+            sessionId: 'antigravity:seq-1',
+            nativeId: 'seq-1',
+            backend: 'antigravity',
+            updatedAt: 1,
+            running: true,
+            blank: false,
+          }
+          useAppStore.setState({
+            selectedSession: agy,
+            sessions: [agy],
+            messages: {
+              [agy.sessionId]: [
+                { kind: 'message', id: 'cursor-assistant-live', sessionId: agy.sessionId, role: 'assistant', text: 'stale', createdAt: 1, streaming: true },
+              ],
+            },
+          })
+          const capClient = acp as typeof acp & Partial<Pick<AgentAcpClient, 'supportsStreamSequence' | 'loadSessionDetails'>>
+          capClient.supportsStreamSequence = () => true
+          capClient.loadSessionDetails = AgentAcpClient.prototype.loadSessionDetails
+          try {
+            let receive!: (frame: AgentAcpFrameData) => void
+            acp.transferCall
+              .mockResolvedValueOnce({
+                events: [
+                  entry('user/message', 10, { id: 'u-1', source: { kind: 'user' }, content: [{ type: 'text', text: 'hi' }] }),
+                  entry('assistant/message', 11, { turn: 1, message: { id: 'a-1', content: [{ type: 'text', text: 'done' }] } }),
+                  entry('turn/end', 12, { turn: 1, reason: { kind: 'completed' } }),
+                ],
+                running: false,
+                streamSeq: 50,
+              })
+              .mockResolvedValueOnce({
+                events: [
+                  entry('user/message', 10, { id: 'u-1', source: { kind: 'user' }, content: [{ type: 'text', text: 'hi' }] }),
+                  entry('assistant/message', 11, { turn: 1, message: { id: 'a-1', content: [{ type: 'text', text: 'done' }] } }),
+                  entry('turn/end', 12, { turn: 1, reason: { kind: 'completed' } }),
+                  entry('assistant/message', 13, { turn: 2, message: { id: 'a-2', content: [{ type: 'text', text: 'missed' }] } }),
+                  entry('turn/end', 14, { turn: 2, reason: { kind: 'completed' } }),
+                ],
+                running: false,
+                streamSeq: 65,
+              })
+            acp.openStream.mockImplementationOnce(async (_sid: string, onFrame: typeof receive) => {
+              receive = onFrame
+              return { streamId: 's-seq', streamSeq: 60, replayTruncated: true, close: async () => undefined }
+            })
+
+            expect(await useAppStore.getState().openSession(agy)).toBe(true)
+            expect(acp.openStream).toHaveBeenCalledWith(
+              'seq-1',
+              expect.any(Function),
+              expect.any(Function),
+              undefined,
+              undefined,
+              { afterSeq: 50 },
+            )
+            // Single incremental refresh from replayTruncated: total transferCall count === 2
+            expect(acp.transferCall).toHaveBeenCalledTimes(2)
+            expect(useAppStore.getState().selectedSession?.running).toBe(false)
+            expect(useAppStore.getState().messages[agy.sessionId]?.map(m => m.kind === 'message' ? m.text : '')).toEqual(['hi', 'done', 'missed'])
+
+            // Stale frame <= 65 must be dropped; frame 66 accepted after 100ms batch flush.
+            receive({ streamId: 's-seq', streamSeq: 65, frame: { method: 'session/update', params: { sessionId: 'seq-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'dup' } } } } })
+            receive({ streamId: 's-seq', streamSeq: 66, frame: { method: 'session/update', params: { sessionId: 'seq-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'fresh' } } } } })
+            await vi.waitFor(() => expect(useAppStore.getState().messages[agy.sessionId]?.some(m => m.kind === 'message' && m.text === 'fresh')).toBe(true))
+            expect(useAppStore.getState().messages[agy.sessionId]?.some(m => m.kind === 'message' && m.text.includes('dup'))).toBe(false)
+          } finally {
+            delete capClient.supportsStreamSequence
+            delete capClient.loadSessionDetails
+          }
+        },
+      },
+      {
+        name: 'terminal tool_call_update does not set running=true, hostTurnActive=false reconciles after 4s idle while hostTurnActive=true does not',
+        run: async () => {
+          vi.useFakeTimers()
+          const capClient = acp as typeof acp & Partial<Pick<AgentAcpClient, 'supportsStreamSequence' | 'loadSessionDetails'>>
+          capClient.loadSessionDetails = AgentAcpClient.prototype.loadSessionDetails
+          try {
+            transport.hasPi.mockReturnValue(true)
+            const piSession: RemoteSession = {
+              sessionId: 'pi:idle-check',
+              nativeId: 'idle-check',
+              backend: 'pi',
+              updatedAt: 1,
+              running: false,
+              blank: false,
+            }
+            useAppStore.setState({ selectedSession: piSession, sessions: [piSession], messages: {} })
+
+            let receive!: (frame: AgentAcpFrameData) => void
+            acp.transferCall.mockResolvedValueOnce({ events: [], running: false, streamSeq: 1 })
+            acp.openStream.mockImplementationOnce(async (_sid: string, onFrame: typeof receive) => {
+              receive = onFrame
+              return { streamId: 's-pi', close: async () => undefined }
+            })
+            expect(await useAppStore.getState().openSession(piSession)).toBe(true)
+
+            // Terminal tool_call_update must NOT flip running to true.
+            receive({
+              streamId: 's-pi',
+              streamSeq: 2,
+              hostTurnActive: false,
+              frame: { method: 'session/update', params: { sessionId: 'idle-check', update: { sessionUpdate: 'tool_call_update', toolCallId: 't-1', status: 'completed', rawOutput: 'ok' } } },
+            })
+            await vi.advanceTimersByTimeAsync(150)
+            expect(useAppStore.getState().selectedSession?.running).toBe(false)
+
+            // hostTurnActive: true keeps running=true and does NOT trigger 4s external idle reconcile.
+            receive({
+              streamId: 's-pi',
+              streamSeq: 3,
+              hostTurnActive: true,
+              frame: { method: 'session/update', params: { sessionId: 'idle-check', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'host work' } } } },
+            })
+            await vi.advanceTimersByTimeAsync(5_000)
+            expect(useAppStore.getState().selectedSession?.running).toBe(true)
+            expect(acp.transferCall).toHaveBeenCalledTimes(1)
+
+            // hostTurnActive: false schedules 4s silent read-only reconcile to settle running=false when Host finished.
+            acp.transferCall.mockResolvedValueOnce({
+              events: [
+                entry('user/message', 10, { id: 'u-ext', source: { kind: 'user' }, content: [{ type: 'text', text: 'ext' }] }),
+                entry('assistant/message', 11, { turn: 1, message: { id: 'a-ext', content: [{ type: 'text', text: 'ext done' }] } }),
+                entry('turn/end', 12, { turn: 1, reason: { kind: 'completed' } }),
+              ],
+              running: false,
+              streamSeq: 5,
+            })
+            receive({
+              streamId: 's-pi',
+              streamSeq: 4,
+              hostTurnActive: false,
+              frame: { method: 'session/update', params: { sessionId: 'idle-check', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'daemon chunk' } } } },
+            })
+            await vi.advanceTimersByTimeAsync(150)
+            expect(useAppStore.getState().selectedSession?.running).toBe(true)
+            await vi.advanceTimersByTimeAsync(4_000)
+            await vi.advanceTimersByTimeAsync(0)
+            expect(useAppStore.getState().selectedSession?.running).toBe(false)
+            expect(acp.transferCall).toHaveBeenCalledTimes(2)
+          } finally {
+            delete capClient.loadSessionDetails
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'batches ACP message chunks in 100ms window and flushes immediately on prompt_completed and request_permission',
+        run: async () => {
+          vi.useFakeTimers()
+          try {
+            transport.hasAntigravity.mockReturnValue(true)
+            const agy: RemoteSession = {
+              sessionId: 'antigravity:batch-1',
+              nativeId: 'batch-1',
+              backend: 'antigravity',
+              updatedAt: 1,
+              running: true,
+              blank: false,
+            }
+            useAppStore.setState({ selectedSession: agy, sessions: [agy], messages: {} })
+
+            let receive!: (frame: AgentAcpFrameData) => void
+            acp.transferCall.mockResolvedValueOnce({ events: [], running: true, streamSeq: 1 })
+            acp.openStream.mockImplementationOnce(async (_sid: string, onFrame: typeof receive) => {
+              receive = onFrame
+              return { streamId: 's-batch', close: async () => undefined }
+            })
+            expect(await useAppStore.getState().openSession(agy)).toBe(true)
+
+            receive({ streamId: 's-batch', streamSeq: 2, frame: { method: 'session/update', params: { sessionId: 'batch-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hel' } } } } })
+            receive({ streamId: 's-batch', streamSeq: 3, frame: { method: 'session/update', params: { sessionId: 'batch-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'lo' } } } } })
+            // Still buffered before 100ms elapses.
+            expect(useAppStore.getState().messages[agy.sessionId] ?? []).toHaveLength(0)
+
+            await vi.advanceTimersByTimeAsync(100)
+            expect(useAppStore.getState().messages[agy.sessionId]).toEqual([
+              expect.objectContaining({ role: 'assistant', text: 'hello', streaming: true }),
+            ])
+
+            // prompt_completed flushes buffered chunk immediately without waiting 100ms.
+            receive({ streamId: 's-batch', streamSeq: 4, frame: { method: 'session/update', params: { sessionId: 'batch-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '!' } } } } })
+            receive({ streamId: 's-batch', streamSeq: 5, frame: { method: 'session/update', params: { sessionId: 'batch-1', update: { sessionUpdate: 'prompt_completed', stopReason: 'end_turn' } } } })
+            expect(useAppStore.getState().selectedSession?.running).toBe(false)
+            expect(useAppStore.getState().messages[agy.sessionId]).toEqual([
+              expect.objectContaining({ role: 'assistant', text: 'hello!', streaming: false }),
+            ])
+          } finally {
+            vi.useRealTimers()
           }
         },
       },

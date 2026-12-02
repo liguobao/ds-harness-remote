@@ -69,7 +69,7 @@ const BACKEND_STABLE_MS = 30_000
 const DEFAULT_RESTART_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000] as const
 const STRICT_CATALOG_BACKENDS: ReadonlySet<string> = new Set(['pi', 'claude', 'opencode', 'hermes', 'kimi'])
 const ACP_DIRECTORY_ENTRY_LIMIT = 500
-const MAX_BUFFERED_ACP_FRAMES = 200
+export const MAX_BUFFERED_ACP_FRAMES = 200
 const ACP_FRAME_BUFFER_TTL_MS = 5 * 60_000
 const MAX_TURN_CATCH_UP_FRAMES = 120
 const CATCH_UP_SESSION_UPDATES = new Set([
@@ -105,6 +105,8 @@ interface BufferedAcpFrame {
   method: string
   params: unknown
   at: number
+  streamSeq: number
+  hostTurnActive: boolean
   origin?: BufferedAcpFrameOrigin
 }
 
@@ -165,6 +167,12 @@ export class AcpRemoteGateway {
   private inboundChain: Promise<void> = Promise.resolve()
   /** Catch-up buffer for turns that finish while the Client is reconnecting. */
   private readonly recentFrames = new Map<string, BufferedAcpFrame[]>()
+  /** Per-session monotonic frame sequence counter for ACP stream/history watermark alignment. */
+  private readonly sessionStreamSeq = new Map<string, number>()
+  /** Highest streamSeq lost from the buffer (ring eviction, TTL expiry, or oversized drop). */
+  private readonly truncatedFrameSeq = new Map<string, number>()
+  /** Legacy drain truncation flag when Clients open without afterSeq. */
+  private readonly bufferTruncatedSinceDrain = new Set<string>()
   /** Per-prompt live updates; attached to prompt_completed when streaming was lossy. */
   private readonly promptsInProgress = new Map<string, PromptTask>()
   private readonly cancelledSessions = new Set<string>()
@@ -184,6 +192,7 @@ export class AcpRemoteGateway {
   private readonly pendingHistoryReads = new Map<string, {
     client: CursorAcpLike
     readEpoch: number
+    snapshotStreamSeq: number
     controller: AbortController
     waiters: Set<() => void>
     promise: Promise<unknown[]>
@@ -803,10 +812,12 @@ export class AcpRemoteGateway {
       const beforeSeq = typeof call.params.beforeSeq === 'number' ? call.params.beforeSeq : undefined
       const maxMessages = typeof call.params.maxMessages === 'number' ? call.params.maxMessages : undefined
       const paginated = beforeSeq !== undefined || maxMessages !== undefined
+      const includeWatermark = beforeSeq === undefined
       this.requireAcp(backend)
       const persistedPreset = this.sessionPermissions.get(conversationId)
         ?? await this.workspaceStore.getSessionPermission(conversationId)
       if (persistedPreset) this.sessionPermissions.set(conversationId, persistedPreset)
+      const activeTurnId = includeWatermark ? this.promptsInProgress.get(conversationId)?.turnId : undefined
       if (this.isNativeCatalogBackend(backend)) {
         const cwd = await this.catalogSessionCwd(backend, conversationId)
         assertCurrent()
@@ -819,16 +830,20 @@ export class AcpRemoteGateway {
         }
         if (!client.history) {
           if (scoped) throw new RpcError('ACP_HISTORY_UNAVAILABLE', 'This backend cannot read session history.')
+          const snapshotStreamSeq = includeWatermark ? this.currentStreamSeq(conversationId) : undefined
           return {
             events: [],
             ...(paginated ? { hasMore: false } : {}),
             running: this.hasTurnInFlight(conversationId),
+            ...(snapshotStreamSeq !== undefined ? { streamSeq: snapshotStreamSeq } : {}),
+            ...(activeTurnId !== undefined ? { activeTurnId } : {}),
             ...(persistedPreset ? { permissionPreset: persistedPreset } : {}),
           }
         }
         const cacheKey = `${backend}:${conversationId}`
         let fullEvents: unknown[]
         let cachedMeta: { models?: unknown; modes?: { availableModes?: unknown[] }; commands?: unknown[] } | undefined
+        let snapshotStreamSeq: number | undefined
         const cached = paginated && beforeSeq !== undefined
           ? this.getPagedHistoryCache(cacheKey, client, conversationId, cwd)
           : undefined
@@ -837,9 +852,11 @@ export class AcpRemoteGateway {
           cachedMeta = cached.metadata ?? client.lastHistoryMetadata?.(conversationId)
         } else {
           const cacheEpoch = ++this.historyEpoch
-          fullEvents = await this.readCatalogHistory(
+          const readResult = await this.readCatalogHistory(
             backend, client, client.history.bind(client), conversationId, cwd, assertCurrent, historySignal,
           )
+          fullEvents = readResult.events
+          if (includeWatermark) snapshotStreamSeq = readResult.snapshotStreamSeq
           cachedMeta = client.lastHistoryMetadata?.(conversationId)
           if (!this.backendHistoryChains.has(backend)) client.prewarmHistory?.()
           if (paginated && this.isHistoryEpochValid(conversationId, cacheEpoch)) {
@@ -861,20 +878,26 @@ export class AcpRemoteGateway {
           events,
           ...(page ? { hasMore: page.hasMore, ...(page.oldestSeq !== undefined ? { oldestSeq: page.oldestSeq } : {}) } : {}),
           running: this.hasTurnInFlight(conversationId),
+          ...(snapshotStreamSeq !== undefined ? { streamSeq: snapshotStreamSeq } : {}),
+          ...(activeTurnId !== undefined ? { activeTurnId } : {}),
           ...(persistedPreset ? { permissionPreset: persistedPreset } : {}),
           ...(nonEmptyModes ? { modes: nonEmptyModes } : {}),
           ...(cachedMeta?.commands && cachedMeta.commands.length > 0 ? { commands: cachedMeta.commands } : {}),
         }
       }
       if (backend !== 'antigravity') {
+        const snapshotStreamSeq = includeWatermark ? this.currentStreamSeq(conversationId) : undefined
         return {
           events: [],
           ...(paginated ? { hasMore: false } : {}),
           running: this.hasTurnInFlight(conversationId),
+          ...(snapshotStreamSeq !== undefined ? { streamSeq: snapshotStreamSeq } : {}),
+          ...(activeTurnId !== undefined ? { activeTurnId } : {}),
         }
       }
       if (paginated) {
         historySignal?.throwIfAborted()
+        const snapshotStreamSeq = includeWatermark ? this.currentStreamSeq(conversationId) : undefined
         const page = await loadTranscriptPage(conversationId, rawSessionId, {
           ...(beforeSeq !== undefined ? { beforeSeq } : {}),
           ...(maxMessages !== undefined ? { maxMessages } : {}),
@@ -891,10 +914,13 @@ export class AcpRemoteGateway {
           hasMore: page.hasMore,
           ...(page.oldestSeq !== undefined ? { oldestSeq: page.oldestSeq } : {}),
           running: this.hasTurnInFlight(conversationId),
+          ...(snapshotStreamSeq !== undefined ? { streamSeq: snapshotStreamSeq } : {}),
+          ...(activeTurnId !== undefined ? { activeTurnId } : {}),
           ...(persistedPreset ? { permissionPreset: persistedPreset } : {}),
         }
       }
       historySignal?.throwIfAborted()
+      const snapshotStreamSeq = this.currentStreamSeq(conversationId)
       const events = await loadTranscriptEvents(conversationId, rawSessionId, undefined, { signal: historySignal })
       historySignal?.throwIfAborted()
       assertCurrent()
@@ -905,6 +931,8 @@ export class AcpRemoteGateway {
       return {
         events,
         running: this.hasTurnInFlight(conversationId),
+        streamSeq: snapshotStreamSeq,
+        ...(activeTurnId !== undefined ? { activeTurnId } : {}),
         ...(persistedPreset ? { permissionPreset: persistedPreset } : {}),
       }
     }
@@ -1410,13 +1438,14 @@ export class AcpRemoteGateway {
     cwd: string,
     assertCurrent: () => void,
     signal?: AbortSignal,
-  ): Promise<unknown[]> {
+  ): Promise<{ events: unknown[]; snapshotStreamSeq: number }> {
     assertCurrent()
     const key = `${backend}:${conversationId}`
     let read = this.pendingHistoryReads.get(key)
     if (read === undefined || read.client !== client || read.controller.signal.aborted
       || !this.isHistoryEpochValid(conversationId, read.readEpoch)) {
       const readEpoch = ++this.historyEpoch
+      const snapshotStreamSeq = this.currentStreamSeq(conversationId)
       const controller = new AbortController()
       const waiters = new Set<() => void>()
       const previous = this.backendHistoryChains.get(backend) ?? Promise.resolve()
@@ -1443,10 +1472,10 @@ export class AcpRemoteGateway {
       })
       const nextChain = promise.then(() => undefined, () => undefined)
       this.backendHistoryChains.set(backend, nextChain)
-      read = { client, readEpoch, controller, waiters, promise }
+      read = { client, readEpoch, snapshotStreamSeq, controller, waiters, promise }
       this.pendingHistoryReads.set(key, read)
     }
-    const { controller, waiters, promise } = read
+    const { controller, waiters, promise, snapshotStreamSeq } = read
     waiters.add(assertCurrent)
     const onAbort = () => {
       waiters.delete(assertCurrent)
@@ -1456,7 +1485,7 @@ export class AcpRemoteGateway {
     try {
       const events = await promise
       assertCurrent()
-      return events
+      return { events, snapshotStreamSeq }
     } finally {
       signal?.removeEventListener('abort', onAbort)
       waiters.delete(assertCurrent)
@@ -1646,32 +1675,120 @@ export class AcpRemoteGateway {
     }
   }
 
-  /** Replay frames buffered while no healthy peer could receive them. */
-  async replayBufferedFrames(connectionId: string, sessionId: string): Promise<void> {
-    const peer = this.peers.get(connectionId)
-    if (peer === undefined) return
+  /** Current per-session monotonic ACP stream sequence watermark. */
+  currentStreamSeq(sessionId: string): number {
+    return this.sessionStreamSeq.get(sessionId) ?? 0
+  }
+
+  private nextSessionStreamSeq(sessionId: string): number {
+    const next = (this.sessionStreamSeq.get(sessionId) ?? 0) + 1
+    this.sessionStreamSeq.set(sessionId, next)
+    return next
+  }
+
+  private markFrameBufferTruncated(sessionId: string, seq?: number): void {
+    this.bufferTruncatedSinceDrain.add(sessionId)
+    const targetSeq = seq ?? this.currentStreamSeq(sessionId)
+    if (targetSeq > 0) {
+      const prev = this.truncatedFrameSeq.get(sessionId) ?? 0
+      if (targetSeq > prev) this.truncatedFrameSeq.set(sessionId, targetSeq)
+    }
+  }
+
+  /** Return unsent opening-queue frames to the shared buffer if stream open fails. */
+  rebufferOpeningFrames(
+    sessionId: string,
+    frames: Array<{ frame: { method: string; params: unknown }; meta?: { streamSeq?: number; hostTurnActive?: boolean } }>,
+    truncated: boolean,
+  ): void {
     this.pruneFrameBuffer(sessionId)
+    if (truncated) this.markFrameBufferTruncated(sessionId)
+    const existing = this.recentFrames.get(sessionId) ?? []
+    const now = Date.now()
+    const merged: BufferedAcpFrame[] = [
+      ...existing,
+      ...frames.map(item => ({
+        method: item.frame.method,
+        params: item.frame.params,
+        at: now,
+        streamSeq: item.meta?.streamSeq ?? this.nextSessionStreamSeq(sessionId),
+        hostTurnActive: item.meta?.hostTurnActive ?? false,
+      })),
+    ]
+    merged.sort((a, b) => a.streamSeq - b.streamSeq)
+    while (merged.length > MAX_BUFFERED_ACP_FRAMES) {
+      const evicted = merged.shift()!
+      this.markFrameBufferTruncated(sessionId, evicted.streamSeq)
+    }
+    if (merged.length > 0) this.recentFrames.set(sessionId, merged)
+  }
+
+  /** Replay frames buffered while no healthy peer could receive them. */
+  async replayBufferedFrames(
+    connectionId: string,
+    sessionId: string,
+    afterSeq?: number,
+  ): Promise<{ replayed: number; truncated: boolean; lastReplayedSeq: number }> {
+    const peer = this.peers.get(connectionId)
+    if (peer === undefined) return { replayed: 0, truncated: false, lastReplayedSeq: 0 }
+    this.pruneFrameBuffer(sessionId)
+    const currentSeq = this.currentStreamSeq(sessionId)
     const buffered = this.recentFrames.get(sessionId) ?? []
-    if (buffered.length === 0) return
+    const toReplay = afterSeq === undefined ? buffered : buffered.filter(frame => frame.streamSeq > afterSeq)
+    let truncated = false
+    if (afterSeq === undefined) {
+      truncated = this.bufferTruncatedSinceDrain.has(sessionId)
+    } else if (afterSeq < currentSeq) {
+      const evictedUpTo = this.truncatedFrameSeq.get(sessionId) ?? 0
+      if (evictedUpTo > afterSeq || toReplay.length === 0 || toReplay[0]!.streamSeq > afterSeq + 1
+        || toReplay.at(-1)!.streamSeq < currentSeq) {
+        truncated = true
+      } else {
+        for (let i = 1; i < toReplay.length; i += 1) {
+          if (toReplay[i]!.streamSeq !== toReplay[i - 1]!.streamSeq + 1) {
+            truncated = true
+            break
+          }
+        }
+      }
+    }
     this.recentFrames.delete(sessionId)
+    this.bufferTruncatedSinceDrain.delete(sessionId)
+    if (toReplay.length === 0) return { replayed: 0, truncated, lastReplayedSeq: 0 }
     this.logger.info('Replaying buffered ACP frames', {
       sessionId: shortSessionId(sessionId),
-      count: buffered.length,
+      count: toReplay.length,
     })
-    for (const frame of buffered) {
+    let replayed = 0
+    let lastReplayedSeq = 0
+    for (let index = 0; index < toReplay.length; index += 1) {
+      const frame = toReplay[index]!
+      const meta = { streamSeq: frame.streamSeq, hostTurnActive: frame.hostTurnActive }
       try {
-        await peer.publishInbound(sessionId, this.resolveReplayedFrame(connectionId, peer, sessionId, frame))
+        await peer.publishReplayFrame(
+          sessionId,
+          this.resolveReplayedFrame(connectionId, peer, sessionId, frame),
+          meta,
+        )
+        replayed += 1
+        lastReplayedSeq = Math.max(lastReplayedSeq, frame.streamSeq)
       } catch (error) {
         if (isResponseTooLarge(error)) {
+          truncated = true
+          this.markFrameBufferTruncated(sessionId, frame.streamSeq)
           this.logger.warn('Skipped oversized buffered ACP frame during replay', {
             sessionId: shortSessionId(sessionId),
             method: frame.method,
           })
           continue
         }
+        const remaining = toReplay.slice(index)
+        if (truncated) this.markFrameBufferTruncated(sessionId)
+        this.recentFrames.set(sessionId, remaining)
         throw error
       }
     }
+    return { replayed, truncated, lastReplayedSeq }
   }
 
   async reconfigure(config: ResolvedAcpConfig): Promise<void> {
@@ -1719,6 +1836,9 @@ export class AcpRemoteGateway {
       this.preparingPrompts.delete(id)
       this.sessionBackends.delete(id)
       this.recentFrames.delete(id)
+      this.sessionStreamSeq.delete(id)
+      this.truncatedFrameSeq.delete(id)
+      this.bufferTruncatedSinceDrain.delete(id)
       this.turnCatchUp.delete(id)
     }
     const removedApprovals: Array<[string, PendingApproval]> = []
@@ -1791,6 +1911,9 @@ export class AcpRemoteGateway {
     this.sessionOwners.clear()
     this.sessionBackends.clear()
     this.recentFrames.clear()
+    this.sessionStreamSeq.clear()
+    this.truncatedFrameSeq.clear()
+    this.bufferTruncatedSinceDrain.clear()
     this.turnCatchUp.clear()
     this.promptsInProgress.clear()
     for (const preparation of this.preparingPrompts.values()) preparation.cancelled = true
@@ -2077,19 +2200,20 @@ export class AcpRemoteGateway {
     ) {
       return { method: frame.method, params: frame.params }
     }
+    const meta = { streamSeq: frame.streamSeq, hostTurnActive: frame.hostTurnActive }
     const updateWithOrigin: Record<string, unknown> = { ...frame.params.update, clientRequestId: frame.origin.clientRequestId }
     const candidate = {
       method: frame.method,
       params: { ...frame.params, update: updateWithOrigin },
     }
-    if (!isOversizedAcpFrame(sessionId, candidate)) return candidate
+    if (!isOversizedAcpFrame(sessionId, candidate, meta)) return candidate
     const catchUp = Array.isArray(frame.params.update.catchUp)
       ? frame.params.update.catchUp.filter(
         (item): item is { method: string; params: unknown } => isRecord(item) && typeof item.method === 'string',
       )
       : []
     const { catchUp: _ignored, ...baseUpdate } = updateWithOrigin
-    return this.buildTerminalPromptFrame(sessionId, baseUpdate, catchUp)
+    return this.buildTerminalPromptFrame(sessionId, baseUpdate, catchUp, meta)
   }
 
   private async publishToSession(
@@ -2097,7 +2221,10 @@ export class AcpRemoteGateway {
     frame: { method: string; params: unknown },
     originFrame?: { origin: BufferedAcpFrameOrigin; build: () => { method: string; params: unknown } },
   ): Promise<void> {
-    const oversized = isOversizedAcpFrame(sessionId, frame)
+    const streamSeq = this.nextSessionStreamSeq(sessionId)
+    const hostTurnActive = !isPromptTerminalFrame(frame) && this.promptsInProgress.has(sessionId)
+    const meta = { streamSeq, hostTurnActive }
+    const oversized = isOversizedAcpFrame(sessionId, frame, meta)
     if (!oversized) this.recordTurnCatchUp(sessionId, frame)
     const ownerId = this.sessionOwners.get(sessionId)
     const owner = ownerId === undefined ? undefined : this.peers.get(ownerId)
@@ -2106,13 +2233,14 @@ export class AcpRemoteGateway {
     // departed owners buffer for the next claimer instead of broadcasting.
     if (owner === undefined) {
       if (oversized) {
+        this.markFrameBufferTruncated(sessionId, streamSeq)
         this.logger.warn('Dropped oversized ACP frame without buffering', {
           sessionId: shortSessionId(sessionId),
           method: frame.method,
         })
         return
       }
-      this.bufferFrame(sessionId, frame, originFrame?.origin)
+      this.bufferFrame(sessionId, frame, meta, originFrame?.origin)
       return
     }
     const outbound = originFrame !== undefined
@@ -2121,18 +2249,19 @@ export class AcpRemoteGateway {
       ? originFrame.build()
       : frame
     try {
-      await owner.publishInbound(sessionId, outbound)
+      await owner.publishInbound(sessionId, outbound, meta)
     } catch (error) {
       if (oversized || isResponseTooLarge(error)) {
         const list = this.turnCatchUp.get(sessionId)
         if (list !== undefined && list.at(-1)?.params === frame.params) list.pop()
+        this.markFrameBufferTruncated(sessionId, streamSeq)
         this.logger.warn('Dropped oversized ACP frame without buffering', {
           sessionId: shortSessionId(sessionId),
           method: frame.method,
         })
         return
       }
-      this.bufferFrame(sessionId, frame, originFrame?.origin)
+      this.bufferFrame(sessionId, frame, meta, originFrame?.origin)
     }
   }
 
@@ -2140,7 +2269,9 @@ export class AcpRemoteGateway {
     sessionId: string,
     baseUpdate: Record<string, unknown>,
     catchUp: Array<{ method: string; params: unknown }>,
+    meta?: { streamSeq?: number; hostTurnActive?: boolean },
   ): { method: string; params: unknown } {
+    const effectiveMeta = meta ?? { streamSeq: (this.sessionStreamSeq.get(sessionId) ?? 0) + 1, hostTurnActive: false }
     const build = (items: Array<{ method: string; params: unknown }>) => ({
       method: 'session/update',
       params: {
@@ -2153,14 +2284,14 @@ export class AcpRemoteGateway {
     })
     if (catchUp.length === 0) return build([])
     const full = build(catchUp)
-    if (!isOversizedAcpFrame(sessionId, full)) return full
+    if (!isOversizedAcpFrame(sessionId, full, effectiveMeta)) return full
     let low = 1
     let high = catchUp.length - 1
     let best: { method: string; params: unknown } = build([])
     while (low <= high) {
       const mid = Math.floor((low + high) / 2)
       const candidate = build(catchUp.slice(catchUp.length - mid))
-      if (!isOversizedAcpFrame(sessionId, candidate)) {
+      if (!isOversizedAcpFrame(sessionId, candidate, effectiveMeta)) {
         best = candidate
         low = mid + 1
       } else {
@@ -2191,9 +2322,11 @@ export class AcpRemoteGateway {
   private bufferFrame(
     sessionId: string,
     frame: { method: string; params: unknown },
+    meta: { streamSeq: number; hostTurnActive: boolean },
     origin?: BufferedAcpFrameOrigin,
   ): void {
-    if (isOversizedAcpFrame(sessionId, frame)) {
+    if (isOversizedAcpFrame(sessionId, frame, meta)) {
+      this.markFrameBufferTruncated(sessionId, meta.streamSeq)
       this.logger.warn('Dropped oversized ACP frame without buffering', {
         sessionId: shortSessionId(sessionId),
         method: frame.method,
@@ -2202,8 +2335,18 @@ export class AcpRemoteGateway {
     }
     this.pruneFrameBuffer(sessionId)
     const list = this.recentFrames.get(sessionId) ?? []
-    list.push({ method: frame.method, params: frame.params, at: Date.now(), ...(origin ? { origin } : {}) })
-    while (list.length > MAX_BUFFERED_ACP_FRAMES) list.shift()
+    list.push({
+      method: frame.method,
+      params: frame.params,
+      at: Date.now(),
+      streamSeq: meta.streamSeq,
+      hostTurnActive: meta.hostTurnActive,
+      ...(origin ? { origin } : {}),
+    })
+    while (list.length > MAX_BUFFERED_ACP_FRAMES) {
+      const evicted = list.shift()!
+      this.markFrameBufferTruncated(sessionId, evicted.streamSeq)
+    }
     this.recentFrames.set(sessionId, list)
     this.logger.warn('Buffered ACP frame for later replay', {
       sessionId: shortSessionId(sessionId),
@@ -2216,7 +2359,13 @@ export class AcpRemoteGateway {
     const list = this.recentFrames.get(sessionId)
     if (list === undefined) return
     const validAfter = Date.now() - ACP_FRAME_BUFFER_TTL_MS
-    const next = list.filter(frame => frame.at >= validAfter)
+    let maxExpiredSeq = 0
+    const next: BufferedAcpFrame[] = []
+    for (const frame of list) {
+      if (frame.at >= validAfter) next.push(frame)
+      else if (frame.streamSeq > maxExpiredSeq) maxExpiredSeq = frame.streamSeq
+    }
+    if (maxExpiredSeq > 0) this.markFrameBufferTruncated(sessionId, maxExpiredSeq)
     if (next.length === 0) this.recentFrames.delete(sessionId)
     else this.recentFrames.set(sessionId, next)
   }
@@ -2921,9 +3070,21 @@ function errorCode(error: unknown): string {
 
 const OVERSIZED_FRAME_ERROR_CODES = new Set(['RESPONSE_TOO_LARGE', 'FRAME_TOO_LARGE', 'PAYLOAD_TOO_LARGE'])
 
-function isOversizedAcpFrame(sessionId: string, frame: { method: string; params: unknown }): boolean {
+function isPromptTerminalFrame(frame: { method: string; params: unknown }): boolean {
+  if (frame.method !== 'session/update' || !isRecord(frame.params)) return false
+  const update = isRecord(frame.params.update) ? frame.params.update : frame.params
+  return update.sessionUpdate === 'prompt_completed' || update.sessionUpdate === 'prompt_failed'
+}
+
+function isOversizedAcpFrame(
+  sessionId: string,
+  frame: { method: string; params: unknown },
+  meta?: { streamSeq?: number; hostTurnActive?: boolean },
+): boolean {
   return encodeMessage(createEvent('agent.acp.frame', {
     streamId: `session:${sessionId}`,
+    ...(meta?.streamSeq !== undefined ? { streamSeq: meta.streamSeq } : {}),
+    ...(meta?.hostTurnActive !== undefined ? { hostTurnActive: meta.hostTurnActive } : {}),
     frame,
   })).byteLength > MAX_SECURE_MESSAGE_BYTES
 }

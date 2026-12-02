@@ -1,7 +1,43 @@
 import type { AgentAcpClient } from '@dsh-remote/client-core'
 import { strings as zhCN } from '../locales/i18n'
-import type { RemoteSession } from '../types'
+import type { ChatItem, RemoteSession } from '../types'
 import type { SessionAccess } from './session-runtime'
+
+export const ACP_PAGE_SIZE = 60
+export const acpOlderHistory = new Map<string, ChatItem[]>()
+
+export function resolveAcpHistoryPage(
+  sessionId: string,
+  merged: ChatItem[],
+  details: { hasMore?: boolean; oldestSeq?: number },
+): { tail: ChatItem[]; historyHasMore: boolean; oldestLoadedSeq?: number } {
+  if (details.hasMore !== undefined) {
+    acpOlderHistory.delete(sessionId)
+    const hasMore = details.hasMore === true && details.oldestSeq !== undefined
+    return {
+      tail: merged,
+      historyHasMore: hasMore,
+      ...(hasMore ? { oldestLoadedSeq: details.oldestSeq } : {}),
+    }
+  }
+  return storeAcpPagedMessages(sessionId, merged)
+}
+
+export function storeAcpPagedMessages(
+  sessionId: string,
+  merged: ChatItem[],
+): { tail: ChatItem[]; historyHasMore: boolean; oldestLoadedSeq?: number } {
+  const splitAt = Math.max(0, merged.length - ACP_PAGE_SIZE)
+  const older = merged.slice(0, splitAt)
+  const tail = merged.slice(splitAt)
+  if (older.length > 0) acpOlderHistory.set(sessionId, older)
+  else acpOlderHistory.delete(sessionId)
+  return {
+    tail,
+    historyHasMore: older.length > 0,
+    oldestLoadedSeq: older.length > 0 ? older.length : undefined,
+  }
+}
 
 type AcpConnection = SessionAccess['runtime']['connection']
 

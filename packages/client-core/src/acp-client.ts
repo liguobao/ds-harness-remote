@@ -13,6 +13,7 @@ import type {
 } from '@dsh-remote/protocol'
 import {
   ACP_HISTORY_PAGE_CAPABILITY,
+  ACP_STREAM_SEQUENCE_CAPABILITY,
   AGENT_ACP_TRANSFER_CHUNK_BYTES,
   MAX_AGENT_ACP_TRANSFER_BYTES,
 } from '@dsh-remote/protocol'
@@ -42,6 +43,8 @@ export interface AcpRemoteSession {
 
 export interface AcpStream {
   streamId: string
+  replayTruncated?: boolean
+  streamSeq?: number
   close(): Promise<void>
 }
 
@@ -55,6 +58,10 @@ export class AgentAcpClient {
 
   supportsHistoryPagination(): boolean {
     return this.capabilities.includes(ACP_HISTORY_PAGE_CAPABILITY)
+  }
+
+  supportsStreamSequence(): boolean {
+    return this.capabilities.includes(ACP_STREAM_SEQUENCE_CAPABILITY)
   }
 
   onSessionArchived(handler: (data: AcpSessionArchivedData) => void): () => void {
@@ -265,6 +272,8 @@ export class AgentAcpClient {
     running?: boolean
     hasMore?: boolean
     oldestSeq?: number
+    streamSeq?: number
+    activeTurnId?: string
   }> {
     // Legacy callers and Cursor can connect to Hosts without a history reader.
     const strictHistoryBackend = backend !== undefined && backend !== 'cursor'
@@ -292,6 +301,12 @@ export class AgentAcpClient {
     const hasMore = typeof result.hasMore === 'boolean' ? result.hasMore : undefined
     const oldestSeq = typeof result.oldestSeq === 'number' && Number.isSafeInteger(result.oldestSeq) && result.oldestSeq >= 0
       ? result.oldestSeq
+      : undefined
+    const streamSeq = typeof result.streamSeq === 'number' && Number.isSafeInteger(result.streamSeq) && result.streamSeq >= 0
+      ? result.streamSeq
+      : undefined
+    const activeTurnId = typeof result.activeTurnId === 'string' && result.activeTurnId.length > 0
+      ? result.activeTurnId
       : undefined
     const modes = isRecord(result.modes) && Array.isArray(result.modes.availableModes)
       ? {
@@ -322,6 +337,8 @@ export class AgentAcpClient {
       ...(running !== undefined ? { running } : {}),
       ...(hasMore !== undefined ? { hasMore } : {}),
       ...(oldestSeq !== undefined ? { oldestSeq } : {}),
+      ...(streamSeq !== undefined ? { streamSeq } : {}),
+      ...(activeTurnId !== undefined ? { activeTurnId } : {}),
     }
   }
 
@@ -365,6 +382,7 @@ export class AgentAcpClient {
     onClosed?: (closed: AgentAcpStreamClosedData) => void,
     signal?: AbortSignal,
     tool?: AgentAcpStreamOpenParams['tool'],
+    options?: { afterSeq?: number },
   ): Promise<AcpStream> {
     const streamId = createRemoteId()
     let closed = false
@@ -416,8 +434,28 @@ export class AgentAcpClient {
       if (!markClosed()) return
       onClosed?.({ streamId, reason: 'peer-disconnected' })
     })
+    const afterSeq = !tool
+      && this.supportsStreamSequence()
+      && typeof options?.afterSeq === 'number'
+      && Number.isSafeInteger(options.afterSeq)
+      && options.afterSeq >= 0
+      ? options.afterSeq
+      : undefined
+    let replayTruncated = false
+    let streamSeq: number | undefined
     try {
-      await this.core.rpc('agent.acp.stream.open', { streamId, sessionId, ...(tool ? { tool } : {}) }, signal)
+      const openResult = await this.core.rpc('agent.acp.stream.open', {
+        streamId,
+        sessionId,
+        ...(tool ? { tool } : {}),
+        ...(afterSeq === undefined ? {} : { afterSeq }),
+      }, signal)
+      if (isRecord(openResult)) {
+        if (openResult.replayTruncated === true) replayTruncated = true
+        if (typeof openResult.streamSeq === 'number' && Number.isSafeInteger(openResult.streamSeq) && openResult.streamSeq >= 0) {
+          streamSeq = openResult.streamSeq
+        }
+      }
       if (signal?.aborted) {
         callerClosed = true
         const shouldCloseRemote = !closed
@@ -462,6 +500,8 @@ export class AgentAcpClient {
     }
     return {
       streamId,
+      ...(replayTruncated ? { replayTruncated: true } : {}),
+      ...(streamSeq !== undefined ? { streamSeq } : {}),
       close: async () => {
         callerClosed = true
         if (!markClosed()) return

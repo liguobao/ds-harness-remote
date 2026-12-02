@@ -136,6 +136,7 @@ export const ACP_OPENCODE_CAPABILITY = 'agent.acp.opencode.v1' as const
 export const ACP_OPENCODE_ARCHIVE_CAPABILITY = 'agent.acp.opencode.archive.v1' as const
 export const ACP_SESSION_TOOLS_CAPABILITY = 'agent.acp.session.tools.v1' as const
 export const ACP_HISTORY_PAGE_CAPABILITY = 'agent.acp.history.page.v1' as const
+export const ACP_STREAM_SEQUENCE_CAPABILITY = 'agent.acp.stream.seq.v1' as const
 export const ACP_TOOL_CALL_ENDPOINTS = ['workspaceFiles/list', 'workspaceFiles/stat', 'workspaceFiles/read', 'workspaceFiles/readBytes', 'workspaceFiles/readAll',
   'terminal/environment', 'terminal/shells', 'terminal/list', 'terminal/create', 'terminal/write', 'terminal/resize', 'terminal/rename', 'terminal/close'] as const
 export const ACP_TOOL_STREAM_ENDPOINTS = ['workspaceFiles/changes', 'terminal/follow', 'terminal/retain'] as const
@@ -1023,6 +1024,7 @@ export interface AcpModelSelectionParams extends AcpModelParams { model: string;
 export interface AgentAcpStreamOpenParams {
   streamId: string
   sessionId: string
+  afterSeq?: number
   tool?: { backend: AcpBackend; endpoint: AcpWorkspaceToolStreamEndpoint; args: Record<string, unknown> }
 }
 
@@ -1032,6 +1034,8 @@ export interface AgentAcpStreamCloseParams {
 
 export interface AgentAcpFrameData {
   streamId: string
+  streamSeq?: number
+  hostTurnActive?: boolean
   frame: {
     method: string
     params: unknown
