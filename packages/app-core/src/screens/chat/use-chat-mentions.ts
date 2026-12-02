@@ -3,6 +3,7 @@ import { TextInput } from 'react-native'
 import { Alert } from '../../ui/alert'
 import { isAcpManagedBackend } from '../../lib/workspace-key'
 import { strings } from '../../locales/i18n'
+import { useProgrammaticSelection } from './composer-input-mirror'
 import type { SkillEntry } from '../../services/session-tools'
 import { requireSessionTools } from '../../state/store'
 import type { RemoteSession, WorkspaceView } from '../../types'
@@ -26,7 +27,10 @@ export function useChatMentions({ session, sessions, workspaces, connectionPhase
   // `/` command and `@` reference popover state anchored to the composer cursor.
   const [mentionType, setMentionType] = useState<MentionType | null>(null)
   const [mentionQuery, setMentionQuery] = useState('')
-  const [selection, setSelection] = useState({ start: 0, end: 0 })
+  // Native typing/deleting must never forward a controlled selection (it races
+  // the controlled value and can flash stale text on Android); only explicit
+  // cursor placement goes through `selection` for the TextInput.
+  const programmaticSelection = useProgrammaticSelection()
   const composerInputRef = useRef<TextInput>(null)
   const draftRef = useRef(draft)
   draftRef.current = draft
@@ -129,20 +133,23 @@ export function useChatMentions({ session, sessions, workspaces, connectionPhase
     const cursor = start + text.length
     applyDraft(next)
     selectionRef.current = { start: cursor, end: cursor }
-    setSelection({ start: cursor, end: cursor })
+    programmaticSelection.push({ start: cursor, end: cursor })
     setMentionType(null)
     composerInputRef.current?.focus()
   }
 
   const onChangeText = (next: string) => {
     if (next === draftRef.current) return
-    // Keep the tracked caret in step with the edit so the controlled selection
-    // never yanks the cursor; onSelectionChange refines it right afterwards.
+    // Keep the tracked caret in step with the edit so mention detection sees
+    // the right cursor; the native caret is left untouched (no controlled
+    // selection on the input path).
     const delta = next.length - draftRef.current.length
     applyDraft(next)
     const cursor = Math.max(0, Math.min(next.length, selectionRef.current.end + delta))
     selectionRef.current = { start: cursor, end: cursor }
-    setSelection({ start: cursor, end: cursor })
+    // A pending programmatic selection is stale once the text changes; clear
+    // it here because Android may not emit another onSelectionChange.
+    programmaticSelection.clear()
     updateMention(next, cursor)
   }
 
@@ -150,7 +157,7 @@ export function useChatMentions({ session, sessions, workspaces, connectionPhase
     const next = event.nativeEvent.selection
     if (next.start === selectionRef.current.start && next.end === selectionRef.current.end) return
     selectionRef.current = next
-    setSelection(next)
+    programmaticSelection.trackNativeSelection(next)
     if (next.start === next.end) updateMention(draftRef.current, next.end)
   }
 
@@ -245,22 +252,22 @@ export function useChatMentions({ session, sessions, workspaces, connectionPhase
     const cursor = before.length + inserted.length
     applyDraft(next)
     selectionRef.current = { start: cursor, end: cursor }
-    setSelection({ start: cursor, end: cursor })
+    programmaticSelection.push({ start: cursor, end: cursor })
     setMentionType(null)
     composerInputRef.current?.focus()
   }
 
   const resetSelection = () => {
     selectionRef.current = { start: 0, end: 0 }
-    setSelection({ start: 0, end: 0 })
+    programmaticSelection.push({ start: 0, end: 0 })
   }
   const setCursor = (cursor: number) => {
     const clamped = Math.max(0, Math.min(draftRef.current.length, cursor))
     selectionRef.current = { start: clamped, end: clamped }
-    setSelection({ start: clamped, end: clamped })
+    programmaticSelection.push({ start: clamped, end: clamped })
   }
   return {
-    composerInputRef, draftRef, mentionType, setMentionType, selection, mentionGroups,
+    composerInputRef, draftRef, mentionType, setMentionType, selection: programmaticSelection.selection, mentionGroups,
     applyDraft, closeMention, onChangeText, onSelectionChange, resetSelection, setCursor, insertAtSelection
   }
 }

@@ -23,6 +23,7 @@ import {
 import { isLiveSessionEventsHarnessVersion } from './harness-version.js'
 import type { SafeLogger } from './logging.js'
 import type { LocalTypertGateway } from './typert-gateway-contract.js'
+import type { TurnDiffLifecycleObserver } from './workspace-turn-diff.js'
 
 export const DEFAULT_ATTENTION_TOKEN_TTL_MS = 15 * 60_000
 export const MAX_ATTENTION_TOKENS = 128
@@ -98,6 +99,7 @@ export interface AttentionTrackerOptions {
   debounceMs?: number
   normalTurnMinMs?: number
   observerBackoffMs?: readonly number[]
+  turnDiff?: TurnDiffLifecycleObserver
 }
 
 interface StoredToken {
@@ -410,6 +412,9 @@ export class HostAttentionTracker implements AttentionBackendObserver {
     // DS-Bot owns reporting for its sessions: a harness-side duplicate would
     // surface as a second notification titled with the raw fallback label.
     if (this.isSuppressedHarnessSession(info.backend, info.sessionId)) return
+    if (info.backend === 'harness') {
+      this.options.turnDiff?.onTurnStarted(info.sessionId)
+    }
     const key = sessionItemId(info.backend, info.sessionId, info.acpAdapter)
     this.rememberMeta(key, info)
     if (!this.turnStartedAt.has(key)) this.turnStartedAt.set(key, this.now())
@@ -427,6 +432,9 @@ export class HostAttentionTracker implements AttentionBackendObserver {
       this.harnessTurnFailed.delete(info.sessionId)
       this.turnStartedAt.delete(sessionItemId('harness', info.sessionId))
       return
+    }
+    if (info.backend === 'harness') {
+      this.options.turnDiff?.onTurnEnded(info.sessionId, info.failed === true ? 'failed' : 'completed')
     }
     const key = sessionItemId(info.backend, info.sessionId, info.acpAdapter)
     this.rememberMeta(key, info)
@@ -446,6 +454,9 @@ export class HostAttentionTracker implements AttentionBackendObserver {
 
   onSessionCancelled(backend: AttentionBackend, sessionId: string, acpAdapter?: string): void {
     if (this.closed) return
+    if (backend === 'harness' && !this.isSuppressedHarnessSession(backend, sessionId)) {
+      this.options.turnDiff?.onTurnEnded(sessionId, 'stopped')
+    }
     const key = sessionItemId(backend, sessionId, acpAdapter)
     this.turnStartedAt.delete(key)
     this.harnessTurnFailed.delete(sessionId)

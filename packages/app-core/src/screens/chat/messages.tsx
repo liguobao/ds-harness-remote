@@ -1,7 +1,9 @@
 import { heartbeatMessageBody } from '../../ui/heartbeat-message'
 import { ChatImageView } from '../../ui/chat-image'
-import { ArrowRightLeft, ArrowUp, Bot, Check, CircleCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Code2, FilePenLine, FileSearch, HelpCircle, ListTree, RefreshCw, ShieldAlert, Sparkles, Terminal, Wrench, User, X } from 'lucide-react-native'
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowRightLeft, ArrowUp, Bot, Check, CircleCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Code2, FilePenLine, FileSearch, GitCompareArrows, HelpCircle, ListTree, RefreshCw, ShieldAlert, Sparkles, Terminal, Wrench, User, X } from 'lucide-react-native'
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { WorkspaceGitTurnSummary } from '@dsh-remote/protocol'
+import { matchTurnSummaryForSection } from '../../lib/turn-diff-matching'
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -18,8 +20,10 @@ import {
 import { Alert } from '../../ui/alert'
 import * as Clipboard from 'expo-clipboard'
 import { triggerLightHaptic } from '../../ui/haptics'
+import { elevationStyle, tabularNumsStyle } from '../../ui/platform-style'
 import Svg, { Path } from 'react-native-svg'
 import { parseHandoffMessage, type ParsedHandoffMessage } from '../../lib/handoff-context'
+import { parseDiffReviewPrompt, type ParsedDiffReviewPrompt } from '../../lib/unified-diff'
 import { strings as zhCN } from '../../locales/i18n'
 import { foldHistory, hasVisibleMessageText } from '../../state/event-reducer'
 import { readToolHistoryDetail, useAppStore } from '../../state/store'
@@ -42,6 +46,7 @@ import { parseMessageQuotes, QuoteMarkIcon, QuotePreview } from '../../ui/quote-
 import { PresentedFileGroup, type PresentedFileItem } from '../../ui/file-card'
 import { extractUserSubmittedFiles } from './submitted-files'
 import { SubmittedFileStack } from './submitted-file-stack'
+import { SubmittedReviewCard } from '../../ui/review-card'
 import { COLOR_PALETTES, getUserBubblePalettes, hexToRgba } from '../../ui/theme'
 export { getUserBubblePalettes, type UserBubblePalettes } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
@@ -156,9 +161,106 @@ function collectUnavailableUi(items: readonly ChatItem[], availableUiIds: Readon
       || (item.uiResultMeta as { ok?: unknown }).ok !== false))
 }
 
+interface TurnDiffContextValue {
+  turns: readonly WorkspaceGitTurnSummary[]
+  onOpenTurnDiff?: (turnId?: string) => void
+}
+
+const EMPTY_TURN_DIFFS: readonly WorkspaceGitTurnSummary[] = []
+const TurnDiffContext = createContext<TurnDiffContextValue>({ turns: EMPTY_TURN_DIFFS })
+
+export function TurnDiffProvider({
+  turns,
+  onOpenTurnDiff,
+  children,
+}: {
+  turns: readonly WorkspaceGitTurnSummary[]
+  onOpenTurnDiff?: (turnId?: string) => void
+  children: ReactNode
+}) {
+  const value = useMemo<TurnDiffContextValue>(
+    () => ({ turns, onOpenTurnDiff }),
+    [turns, onOpenTurnDiff],
+  )
+  return <TurnDiffContext.Provider value={value}>{children}</TurnDiffContext.Provider>
+}
+
+function TurnDiffChip({
+  summary,
+  onPress,
+}: {
+  summary: WorkspaceGitTurnSummary
+  onPress: () => void
+}) {
+  const { colors } = useTheme()
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${zhCN.tools.changesTurnChip(summary.totalFiles)} +${summary.totalAdditions} -${summary.totalDeletions}`}
+      onPress={() => {
+        triggerLightHaptic()
+        onPress()
+      }}
+      style={({ pressed }) => [
+        turnDiffChipStyles.chip,
+        {
+          backgroundColor: colors.surface,
+          borderColor: colors.border,
+          opacity: pressed ? 0.78 : 1,
+        },
+        elevationStyle(colors, 1),
+      ]}
+    >
+      <GitCompareArrows size={13.5} color={colors.primary} />
+      <Text style={[turnDiffChipStyles.label, { color: colors.ink }]} numberOfLines={1}>
+        {zhCN.tools.changesTurnChip(summary.totalFiles)}
+      </Text>
+      {summary.totalAdditions > 0 && (
+        <Text style={[turnDiffChipStyles.stat, { color: colors.success }]}>
+          +{summary.totalAdditions}
+        </Text>
+      )}
+      {summary.totalDeletions > 0 && (
+        <Text style={[turnDiffChipStyles.stat, { color: colors.danger }]}>
+          -{summary.totalDeletions}
+        </Text>
+      )}
+      <ChevronRight size={13.5} color={colors.subtle} />
+    </Pressable>
+  )
+}
+
+const turnDiffChipStyles = StyleSheet.create({
+  chip: {
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    minHeight: 30,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    marginTop: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  label: {
+    fontSize: 12,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  stat: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    ...tabularNumsStyle,
+  },
+})
+
 /** Only activity ranges fold; completing a turn must never hide spoken replies. */
-export const ChatProcessGroup = memo(function ChatProcessGroup({ items, artifacts, updatedArtifacts, availableUiIds, busyAction, isTurnRunning = false, turnUsage, hiddenResponseItemId, searchHighlight, onApproval, onQuestion }: {
+export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, artifacts, updatedArtifacts, availableUiIds, busyAction, isTurnRunning = false, turnUsage, hiddenResponseItemId, searchHighlight, turnDiffs, onOpenTurnDiff, onApproval, onQuestion }: {
   items: ChatItem[]
+  turn?: string
   artifacts: UiArtifact[]
   updatedArtifacts: UiArtifact[]
   availableUiIds: ReadonlySet<string>
@@ -168,11 +270,16 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, artifact
   /** When the final assistant response is split into markdown-chunk FlatList rows, hide it here. */
   hiddenResponseItemId?: string
   searchHighlight?: SearchHighlightState
+  turnDiffs?: readonly WorkspaceGitTurnSummary[]
+  onOpenTurnDiff?: (turnId?: string) => void
   onApproval: (itemId: string, outcome: 'allowed-once' | 'rejected', sessionId: string) => Promise<void>
   onQuestion: (itemId: string, selected: Record<string, string[]>, custom?: Record<string, string>) => Promise<void>
 }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
+  const turnDiffCtx = useContext(TurnDiffContext)
+  const resolvedTurnDiffs = turnDiffs ?? turnDiffCtx.turns
+  const resolvedOpenTurnDiff = onOpenTurnDiff ?? turnDiffCtx.onOpenTurnDiff
   const backend = useAppStore(state => state.selectedSession?.backend)
   const last = items.at(-1)
   const hasActiveItem = items.some(isActiveChatItem)
@@ -180,6 +287,23 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, artifact
     && last?.kind === 'message' && last.role === 'assistant'
   const end = items.find(item => item.turnEnd !== undefined)?.turnEnd
     ?? (codexClosed ? { reason: 'completed' as const, time: 0 } : undefined)
+  const sectionTurn = turn
+    ?? items.find(item => item.turn !== undefined)?.turn
+    ?? items.find((item): item is ChatMessage => item.kind === 'message' && item.replyGroup !== undefined)?.replyGroup
+    ?? items.find((item): item is ChatMessage => item.kind === 'message' && item.codexTurnId !== undefined)?.codexTurnId
+  const matchedTurnDiff = useMemo(
+    () => (
+      hiddenResponseItemId === undefined
+      && !isTurnRunning
+      && !hasActiveItem
+      && end !== undefined
+      && resolvedOpenTurnDiff !== undefined
+      && resolvedTurnDiffs.length > 0
+        ? matchTurnSummaryForSection(resolvedTurnDiffs, sectionTurn, end.time, end.turnId)
+        : undefined
+    ),
+    [hiddenResponseItemId, isTurnRunning, hasActiveItem, end, resolvedOpenTurnDiff, resolvedTurnDiffs, sectionTurn],
+  )
   const fallbackTurnUsage = useMemo(() => aggregateTurnUsage(items), [items])
   const resolvedTurnUsage = turnUsage ?? fallbackTurnUsage
   const segments = useMemo(() => processSegments(items).flatMap((segment):
@@ -284,6 +408,9 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, artifact
       )
     })}
     {hiddenResponseItemId === undefined && lastResponseIndex === -1 && <PresentedFileGroup files={editedFiles} onFilePress={onFilePress} />}
+    {hiddenResponseItemId === undefined && matchedTurnDiff !== undefined && matchedTurnDiff.totalFiles > 0 && resolvedOpenTurnDiff !== undefined && (
+      <TurnDiffChip summary={matchedTurnDiff} onPress={() => resolvedOpenTurnDiff(matchedTurnDiff.turnId)} />
+    )}
     {hiddenResponseItemId === undefined && lastResponseIndex === -1 && artifacts.map(ui => <IntelligentUiCard key={ui.hostId + ':' + ui.sessionId + ':' + ui.uiId} artifact={ui} />)}
     {hiddenResponseItemId === undefined && updatedArtifacts.map(ui => <Text key={'updated:' + ui.uiId} style={[styles.pickerHint, { marginTop: 6 }]}>{ui.title || 'Interactive UI'} updated to version {ui.version}; see its original card above.</Text>)}
     {hiddenResponseItemId === undefined && unavailableUi.map(item => <Text key={'ui-missing:' + item.id} style={[styles.pickerHint, { color: colors.danger, marginTop: 6 }]}>Interactive UI could not be restored from this Host result. Check the original tool output and history metadata.</Text>)}
@@ -292,6 +419,7 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, artifact
   // Every field below is a reference that streaming rebuilds, so compare their
   // contents: a group whose text did not change keeps its rendered subtree.
   if (prev.hiddenResponseItemId !== next.hiddenResponseItemId) return false
+  if (prev.turn !== next.turn || prev.turnDiffs !== next.turnDiffs || prev.onOpenTurnDiff !== next.onOpenTurnDiff) return false
   if (!sameSearchHighlight(prev.searchHighlight, next.searchHighlight)) return false
   if (prev.busyAction !== next.busyAction) {
     const needsBusy = next.items.some(
@@ -328,6 +456,8 @@ export const MarkdownChunkRow = memo(function MarkdownChunkRow({
   availableUiIds,
   turnUsage,
   searchHighlight,
+  turnDiffs,
+  onOpenTurnDiff,
 }: {
   section: MarkdownChunkSection
   artifacts: UiArtifact[]
@@ -335,10 +465,15 @@ export const MarkdownChunkRow = memo(function MarkdownChunkRow({
   availableUiIds: ReadonlySet<string>
   turnUsage?: ChatMessage['usage']
   searchHighlight?: SearchHighlightState
+  turnDiffs?: readonly WorkspaceGitTurnSummary[]
+  onOpenTurnDiff?: (turnId?: string) => void
 }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const onFilePress = useWorkspaceFilePress()
+  const turnDiffCtx = useContext(TurnDiffContext)
+  const resolvedTurnDiffs = turnDiffs ?? turnDiffCtx.turns
+  const resolvedOpenTurnDiff = onOpenTurnDiff ?? turnDiffCtx.onOpenTurnDiff
   const { item, nodes, referencedFiles, chunkIndex, chunkCount, compact, showActions, isProcessSection, processItems } = section
   const isFirst = chunkIndex === 0
   const isLast = chunkIndex === chunkCount - 1
@@ -356,6 +491,27 @@ export const MarkdownChunkRow = memo(function MarkdownChunkRow({
   const unavailableUi = useMemo(
     () => (isLast && isProcessSection && processItems !== undefined ? collectUnavailableUi(processItems, availableUiIds) : []),
     [isLast, isProcessSection, processItems, availableUiIds],
+  )
+  const turnEnd = useMemo(
+    () => (isLast ? (processItems?.find(entry => entry.turnEnd !== undefined)?.turnEnd ?? item.turnEnd) : undefined),
+    [isLast, processItems, item.turnEnd],
+  )
+  const matchedTurnDiff = useMemo(
+    () => (
+      isLast
+      && !item.streaming
+      && (turnEnd !== undefined || isProcessSection)
+      && resolvedOpenTurnDiff !== undefined
+      && resolvedTurnDiffs.length > 0
+        ? matchTurnSummaryForSection(
+            resolvedTurnDiffs,
+            section.turn ?? item.replyGroup ?? item.codexTurnId,
+            turnEnd?.time,
+            turnEnd?.turnId,
+          )
+        : undefined
+    ),
+    [isLast, item.streaming, item.replyGroup, item.codexTurnId, turnEnd, isProcessSection, resolvedOpenTurnDiff, resolvedTurnDiffs, section.turn],
   )
   const actionsItem = resolvedTurnUsage === undefined || resolvedTurnUsage === item.usage
     ? item
@@ -384,6 +540,9 @@ export const MarkdownChunkRow = memo(function MarkdownChunkRow({
         <IntelligentUiCard key={ui.hostId + ':' + ui.sessionId + ':' + ui.uiId} artifact={ui} />
       ))}
       {isLast && editedFiles.length > 0 && onFilePress ? <PresentedFileGroup files={editedFiles} onFilePress={onFilePress} /> : null}
+      {isLast && matchedTurnDiff !== undefined && matchedTurnDiff.totalFiles > 0 && resolvedOpenTurnDiff !== undefined && (
+        <TurnDiffChip summary={matchedTurnDiff} onPress={() => resolvedOpenTurnDiff(matchedTurnDiff.turnId)} />
+      )}
       {isLast && showActions && !item.streaming && <MessageActions item={actionsItem} />}
       {isLast && updatedArtifacts.map(ui => (
         <Text key={'updated:' + ui.uiId} style={[styles.pickerHint, { marginTop: 6 }]}>
@@ -399,6 +558,7 @@ export const MarkdownChunkRow = memo(function MarkdownChunkRow({
   )
 }, (prev, next) => {
   if (prev.section !== next.section) return false
+  if (prev.turnDiffs !== next.turnDiffs || prev.onOpenTurnDiff !== next.onOpenTurnDiff) return false
   if (!sameSearchHighlight(prev.searchHighlight, next.searchHighlight)) return false
   if (prev.section.chunkIndex !== prev.section.chunkCount - 1) return true
   if (!sameUsage(prev.turnUsage, next.turnUsage)) return false
@@ -748,6 +908,7 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
   const { colors, appearance } = useTheme()
   const styles = useThemedStyles(createStyles)
   const fallbackFilePress = useWorkspaceFilePress()
+  const turnDiffCtx = useContext(TurnDiffContext)
   const resolvedFilePress = onFilePress ?? fallbackFilePress
   const user = item.role === 'user'
   const remote = item.role === 'assistant'
@@ -765,12 +926,25 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
     const extracted = heartbeatBody === undefined
       ? extractUserSubmittedFiles(body, item.files)
       : { files: [], displayText: body }
-    return { parsedHandoff, heartbeatBody, quotes, extracted }
+    const parsedReview: ParsedDiffReviewPrompt | undefined =
+      parsedHandoff === undefined && heartbeatBody === undefined
+        ? parseDiffReviewPrompt(extracted.displayText)
+        : undefined
+    return { parsedHandoff, heartbeatBody, quotes, extracted, parsedReview }
   }, [user, item.text, item.files])
 
   // Harness renders assistant prose directly on the conversation canvas.
   if (remote) {
     const actionsItem = turnUsage === undefined || turnUsage === item.usage ? item : { ...item, usage: turnUsage }
+    const standaloneTurnDiff = !compact && showActions && !item.streaming && item.turnEnd !== undefined
+      && turnDiffCtx.onOpenTurnDiff !== undefined && turnDiffCtx.turns.length > 0
+      ? matchTurnSummaryForSection(
+          turnDiffCtx.turns,
+          item.turn ?? item.replyGroup ?? item.codexTurnId,
+          item.turnEnd.time,
+          item.turnEnd.turnId,
+        )
+      : undefined
     return (
       <View style={styles.assistantBlock}>
         {showReasoning && <ReasoningDisclosure item={item} />}
@@ -787,6 +961,9 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
           <IntelligentUiCard key={ui.hostId + ':' + ui.sessionId + ':' + ui.uiId} artifact={ui} onSendPrompt={onSendPrompt} />
         ))}
         {editedFiles?.length && onFilePress ? <PresentedFileGroup files={editedFiles} onFilePress={onFilePress} /> : null}
+        {standaloneTurnDiff !== undefined && standaloneTurnDiff.totalFiles > 0 && turnDiffCtx.onOpenTurnDiff !== undefined && (
+          <TurnDiffChip summary={standaloneTurnDiff} onPress={() => turnDiffCtx.onOpenTurnDiff!(standaloneTurnDiff.turnId)} />
+        )}
         {showActions && !item.streaming && (showText || hasArtifacts) && <MessageActions item={actionsItem} />}
       </View>
     )
@@ -795,10 +972,13 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
   if (user && userMessageParts !== undefined) {
     const undelivered = item.sendState === 'failed' || item.sendState === 'unconfirmed'
     const status = item.sendError ?? (item.sendState === 'failed' ? zhCN.chat.sendFailed : zhCN.chat.sendUnconfirmed)
-    const { parsedHandoff, heartbeatBody, quotes, extracted } = userMessageParts
+    const { parsedHandoff, heartbeatBody, quotes, extracted, parsedReview } = userMessageParts
     const submittedFiles = extracted.files
     const displayBody = extracted.displayText
-    const hasBubbleText = parsedHandoff !== undefined || heartbeatBody !== undefined || quotes.length > 0 || hasVisibleMessageText(displayBody)
+    const hasBubbleText = parsedHandoff !== undefined
+      || heartbeatBody !== undefined
+      || quotes.length > 0
+      || (parsedReview === undefined && hasVisibleMessageText(displayBody))
     const showBubbleContent = hasBubbleText || showImages
     const solidText = colors.onPrimary ?? colors.white
     const isSolid = !userBubble && appearance.bubbleStyle === 'solid'
@@ -820,12 +1000,20 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
               : styles.userSoftBubble
     const quoteTint = userBubble ? colors.onInverse : isSolid ? solidText : colors.accent
     const hasTrailingInstruction = quotes.length > 0 || hasVisibleMessageText(displayBody)
-    return <View style={[styles.userBlock, parsedHandoff !== undefined && styles.handoffMessageBlock]}>
+    const hasWideMarkdownBlock = parsedHandoff === undefined
+      && heartbeatBody === undefined
+      && quotes.length === 0
+      && pagedBody === undefined
+      && /```|~~~|^\|.+\|/mu.test(displayBody)
+    return <View style={[styles.userBlock, (hasWideMarkdownBlock || parsedReview !== undefined) && styles.wideUserMessageBlock, parsedHandoff !== undefined && styles.handoffMessageBlock]}>
       {submittedFiles.length > 0 && (
         <SubmittedFileStack files={submittedFiles} sessionId={item.sessionId} onFilePress={resolvedFilePress} />
       )}
+      {parsedReview !== undefined && (
+        <SubmittedReviewCard parsed={parsedReview} />
+      )}
       {showBubbleContent && (
-        <View style={[styles.userContent, userBubbleStyle, parsedHandoff !== undefined && styles.handoffMessageContent]}>
+        <View style={[styles.userContent, userBubbleStyle, hasWideMarkdownBlock && styles.wideUserMessageContent, parsedHandoff !== undefined && styles.handoffMessageContent]}>
           {showImages && <ChatImages images={item.images!} alignEnd />}
           {parsedHandoff !== undefined && (
             <HandoffContextCard

@@ -13,6 +13,7 @@ import {
   attentionRpcMethods,
   WORKSPACE_GIT_CAPABILITY,
   WORKSPACE_GIT_METHODS,
+  WORKSPACE_GIT_TURN_CAPABILITY,
   createRpcError,
   createRpcResponse,
   parseRemoteWorkspaceTypes,
@@ -239,7 +240,7 @@ export class RpcRouter {
           ...(this.harnessRemote === undefined || !remoteAvailable ? [] : ['harness.remote.stream.transfer.v1']),
           ...(this.compaction === undefined ? [] : [REMOTE_COMPACTION_CAPABILITY]),
           ...(this.workspaceUpload === undefined || !hostCapabilities.includes('workspace.upload.v1') ? [] : [BINARY_UPLOAD_CAPABILITY, ...(this.lanUpload ? [LAN_UPLOAD_CAPABILITY] : [])]),
-          ...(this.workspaceGit === undefined ? [] : [WORKSPACE_GIT_CAPABILITY]),
+          ...(this.workspaceGit === undefined ? [] : [WORKSPACE_GIT_CAPABILITY, WORKSPACE_GIT_TURN_CAPABILITY]),
           ...(this.sessionTransfer?.capabilities() ?? []),
           ...(this.lanWeb?.available() ? [DSH_WEB_LAN_CAPABILITY] : []),
           ...(this.lanWeb?.available() && this.sameLinkIpv6Endpoints && process.platform === 'linux' ? [DSH_WEB_LAN_IPV6_CAPABILITY] : []),
@@ -333,6 +334,10 @@ export class RpcRouter {
       case 'workspace.git.diff': {
         if (!this.workspaceGit) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Workspace Git is unavailable on this Host.')
         return this.workspaceGit.diff(params)
+      }
+      case 'workspace.git.turns': {
+        if (!this.workspaceGit) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Workspace Git is unavailable on this Host.')
+        return this.workspaceGit.turns(params)
       }
       case 'plugin.route.call': return this.requirePluginRoute().call(params)
       case 'remote.transport.upgrade.offer': return this.requireTransportUpgrade().offer(params)

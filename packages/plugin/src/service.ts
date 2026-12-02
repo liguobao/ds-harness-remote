@@ -8,6 +8,7 @@ import { LanUploadHost } from './lan-upload.js'
 import { HostPairing } from './host-pairing.js'
 import type { HostPairingView } from './pairing-contract.js'
 import { WorkspaceGitHost } from './workspace-git.js'
+import { WorkspaceTurnDiffStore } from './workspace-turn-diff.js'
 import { WorkspaceUploadHost } from './workspace-upload.js'
 import { WorkspaceUploadBudget } from './workspace-upload-budget.js'
 import { resolveSessionWorkspaceRoot, workspaceUploadRootResolver } from './workspace-upload-authority.js'
@@ -97,6 +98,8 @@ export class HostPluginRuntime {
   private pairing?: HostPairing
   private closed = false
   private readonly detachedApprovalBudget = new DetachedApprovalBudget()
+  private readonly turnDiffGitHost: WorkspaceGitHost
+  private readonly turnDiff: WorkspaceTurnDiffStore
   private readonly attention: HostAttentionTracker
   private readonly sessionListCache?: HostSessionListCache
   private readonly codex: CodexRemoteDomain
@@ -133,11 +136,25 @@ export class HostPluginRuntime {
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
     this.sessionListCache = localGateway?.supportsCarrier === true ? new HostSessionListCache(localGateway) : undefined
+    const lookupHarnessSessionRoot = this.sessionListCache === undefined
+      ? undefined
+      : (sessionId: string, signal: AbortSignal) => this.sessionListCache!.resolveWorkspaceRoot(sessionId, signal)
+    this.turnDiffGitHost = new WorkspaceGitHost(resolveSessionWorkspaceRoot(
+      localGateway,
+      () => harnessSessionGeneration(this.harnessVersion) === 'v3',
+      threadId => this.codex.resolveThreadWorkspaceForHost(threadId),
+      async sessionId => this.acp.resolveSessionWorkspaceForHost(sessionId),
+      () => workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'authority-unavailable'),
+      lookupHarnessSessionRoot,
+    ))
+    this.turnDiff = new WorkspaceTurnDiffStore((sessionId, signal) =>
+      this.turnDiffGitHost.inspectSessionRepo(sessionId, signal))
     this.attention = new HostAttentionTracker({
       localGateway,
       onDigest: digest => this.serverConnection?.publishAttentionDigest(digest),
       onHarnessSessionCatalogChanged: () => this.sessionListCache?.invalidate(),
       logger,
+      turnDiff: this.turnDiff,
     })
     this.codex = new CodexRemoteDomain(
       config.codex,
@@ -149,6 +166,7 @@ export class HostPluginRuntime {
       config.detachedApprovalGraceSec,
       this.attention,
       this.detachedApprovalBudget,
+      this.turnDiff,
     )
     this.acp = new AcpRemoteGateway(
       config.acp ?? { enabled: false, backends: [] },
@@ -161,6 +179,7 @@ export class HostPluginRuntime {
       config.detachedApprovalGraceSec,
       this.attention,
       this.detachedApprovalBudget,
+      this.turnDiff,
     )
     // Each operation runs on its own owner Peer minted from the Host gateway,
     // so its lifetime is independent of the client connection that submitted it.
@@ -201,9 +220,6 @@ export class HostPluginRuntime {
       },
     })
     const sessionTransfer = transferServices && new SessionTransferHost(transferServices, () => this.sessionListCache?.invalidate())
-    const lookupHarnessSessionRoot = this.sessionListCache === undefined
-      ? undefined
-      : (sessionId: string, signal: AbortSignal) => this.sessionListCache!.resolveWorkspaceRoot(sessionId, signal)
     this.connections = new ConnectionController(this.identities, (context, send) => {
       const peerGateway = this.localGateway?.createPeer?.() ?? this.localGateway
       const uploadDispatcher = this.pluginRoutes?.(peerGateway?.peer)
@@ -233,6 +249,7 @@ export class HostPluginRuntime {
             attachmentHostPath,
             this.attention.createHarnessBridgeObserver(),
             this.sessionListCache,
+            this.turnDiff,
           )
         : undefined
       const codex = this.codex.createPeer(
@@ -278,7 +295,7 @@ export class HostPluginRuntime {
         sessionId => this.acp.resolveUploadWorkspace(context.connectionId, sessionId),
         () => workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'authority-unavailable'),
         lookupHarnessSessionRoot,
-      ))
+      ), { turnDiffStore: this.turnDiff })
       const lanUpload = context.peerIdentityKey && context.transportMode ? new LanUploadHost(workspaceUpload, {
         connectionId: context.connectionId, peerIdentityKey: context.peerIdentityKey,
         identity: () => this.currentIdentity(), mode: context.transportMode,
@@ -638,6 +655,7 @@ export class HostPluginRuntime {
     if (this.closed) return
     this.closed = true
     this.pairing?.close()
+    this.turnDiff.close()
     await this.attention.close()
     await this.serverConnection?.stop()
     this.compactionOperations.closeAll()
@@ -648,7 +666,12 @@ export class HostPluginRuntime {
     this.localCodexPeer = undefined
     await this.localAcpPeer?.closeAll()
     this.localAcpPeer = undefined
-    const shutdown = await Promise.allSettled([this.codexWorkspaceState.dispose(), this.codex.close(), this.acp.close()])
+    const shutdown = await Promise.allSettled([
+      this.turnDiffGitHost.closeAll(),
+      this.codexWorkspaceState.dispose(),
+      this.codex.close(),
+      this.acp.close(),
+    ])
     if (shutdown.some(result => result.status === 'rejected')) throw new RpcError('HOST_SHUTDOWN_FAILED', 'Some Host backend processes could not be stopped.')
     this.logger.info('host runtime stopped')
   }

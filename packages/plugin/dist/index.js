@@ -2278,7 +2278,7 @@ var require_websocket = __commonJS({
     var http2 = __require("http");
     var net2 = __require("net");
     var tls3 = __require("tls");
-    var { randomBytes: randomBytes17, createHash: createHash9 } = __require("crypto");
+    var { randomBytes: randomBytes17, createHash: createHash10 } = __require("crypto");
     var { Duplex, Readable } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -2946,7 +2946,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash9("sha1").update(key + GUID).digest("base64");
+        const digest = createHash10("sha1").update(key + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -3227,7 +3227,7 @@ var require_stream = __commonJS({
       };
       duplex._final = function(callback) {
         if (ws.readyState === ws.CONNECTING) {
-          ws.once("open", function open8() {
+          ws.once("open", function open9() {
             duplex._final(callback);
           });
           return;
@@ -3248,7 +3248,7 @@ var require_stream = __commonJS({
       };
       duplex._write = function(chunk, encoding, callback) {
         if (ws.readyState === ws.CONNECTING) {
-          ws.once("open", function open8() {
+          ws.once("open", function open9() {
             duplex._write(chunk, encoding, callback);
           });
           return;
@@ -3315,7 +3315,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter3 = __require("events");
     var http2 = __require("http");
     var { Duplex } = __require("stream");
-    var { createHash: createHash9 } = __require("crypto");
+    var { createHash: createHash10 } = __require("crypto");
     var extension2 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -3622,7 +3622,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash9("sha1").update(key + GUID).digest("base64");
+        const digest = createHash10("sha1").update(key + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -7337,15 +7337,15 @@ function createCipher2(cipher) {
   }
   return null;
 }
-function createAEADCipher(id7, name2, block, kx, constants8, hash22 = "sha256") {
+function createAEADCipher(id7, name2, block, kx, constants9, hash22 = "sha256") {
   const cipher = new AEADCipher();
   cipher.id = id7;
   cipher.name = name2;
   cipher.blockAlgorithm = block;
   cipher.kx = kx;
   cipher.hashAlgorithm = hash22;
-  cipher.keyLength = constants8.K_LEN;
-  cipher.nonceLength = constants8.N_MAX;
+  cipher.keyLength = constants9.K_LEN;
+  cipher.nonceLength = constants9.N_MAX;
   cipher.nonceImplicitLength = 4;
   cipher.nonceExplicitLength = 8;
   cipher.ivLength = cipher.nonceImplicitLength;
@@ -41443,11 +41443,11 @@ var require_dijkstra = __commonJS({
         var predecessors = {};
         var costs = {};
         costs[s] = 0;
-        var open8 = dijkstra.PriorityQueue.make();
-        open8.push(s, 0);
+        var open9 = dijkstra.PriorityQueue.make();
+        open9.push(s, 0);
         var closest, u, v, cost_of_s_to_u, adjacent_nodes, cost_of_e, cost_of_s_to_u_plus_cost_of_e, cost_of_s_to_v, first_visit;
-        while (!open8.empty()) {
-          closest = open8.pop();
+        while (!open9.empty()) {
+          closest = open9.pop();
           u = closest.value;
           cost_of_s_to_u = closest.cost;
           adjacent_nodes = graph[u] || {};
@@ -41459,7 +41459,7 @@ var require_dijkstra = __commonJS({
               first_visit = typeof costs[v] === "undefined";
               if (first_visit || cost_of_s_to_v > cost_of_s_to_u_plus_cost_of_e) {
                 costs[v] = cost_of_s_to_u_plus_cost_of_e;
-                open8.push(v, cost_of_s_to_u_plus_cost_of_e);
+                open9.push(v, cost_of_s_to_u_plus_cost_of_e);
                 predecessors[v] = u;
               }
             }
@@ -42469,7 +42469,7 @@ var require_crc = __commonJS({
 var require_parser = __commonJS({
   "node_modules/pngjs/lib/parser.js"(exports, module) {
     "use strict";
-    var constants8 = require_constants2();
+    var constants9 = require_constants2();
     var CrcCalculator = require_crc();
     var Parser = module.exports = function(options, dependencies) {
       this._options = options;
@@ -42480,12 +42480,12 @@ var require_parser = __commonJS({
       this._palette = [];
       this._colorType = 0;
       this._chunks = {};
-      this._chunks[constants8.TYPE_IHDR] = this._handleIHDR.bind(this);
-      this._chunks[constants8.TYPE_IEND] = this._handleIEND.bind(this);
-      this._chunks[constants8.TYPE_IDAT] = this._handleIDAT.bind(this);
-      this._chunks[constants8.TYPE_PLTE] = this._handlePLTE.bind(this);
-      this._chunks[constants8.TYPE_tRNS] = this._handleTRNS.bind(this);
-      this._chunks[constants8.TYPE_gAMA] = this._handleGAMA.bind(this);
+      this._chunks[constants9.TYPE_IHDR] = this._handleIHDR.bind(this);
+      this._chunks[constants9.TYPE_IEND] = this._handleIEND.bind(this);
+      this._chunks[constants9.TYPE_IDAT] = this._handleIDAT.bind(this);
+      this._chunks[constants9.TYPE_PLTE] = this._handlePLTE.bind(this);
+      this._chunks[constants9.TYPE_tRNS] = this._handleTRNS.bind(this);
+      this._chunks[constants9.TYPE_gAMA] = this._handleGAMA.bind(this);
       this.read = dependencies.read;
       this.error = dependencies.error;
       this.metadata = dependencies.metadata;
@@ -42500,10 +42500,10 @@ var require_parser = __commonJS({
       };
     };
     Parser.prototype.start = function() {
-      this.read(constants8.PNG_SIGNATURE.length, this._parseSignature.bind(this));
+      this.read(constants9.PNG_SIGNATURE.length, this._parseSignature.bind(this));
     };
     Parser.prototype._parseSignature = function(data2) {
-      let signature = constants8.PNG_SIGNATURE;
+      let signature = constants9.PNG_SIGNATURE;
       for (let i = 0; i < signature.length; i++) {
         if (data2[i] !== signature[i]) {
           this.error(new Error("Invalid file signature"));
@@ -42520,7 +42520,7 @@ var require_parser = __commonJS({
         name2 += String.fromCharCode(data2[i]);
       }
       let ancillary = Boolean(data2[4] & 32);
-      if (!this._hasIHDR && type !== constants8.TYPE_IHDR) {
+      if (!this._hasIHDR && type !== constants9.TYPE_IHDR) {
         this.error(new Error("Expected IHDR on beggining"));
         return;
       }
@@ -42568,7 +42568,7 @@ var require_parser = __commonJS({
         this.error(new Error("Unsupported bit depth " + depth));
         return;
       }
-      if (!(colorType in constants8.COLORTYPE_TO_BPP_MAP)) {
+      if (!(colorType in constants9.COLORTYPE_TO_BPP_MAP)) {
         this.error(new Error("Unsupported color type"));
         return;
       }
@@ -42585,16 +42585,16 @@ var require_parser = __commonJS({
         return;
       }
       this._colorType = colorType;
-      let bpp = constants8.COLORTYPE_TO_BPP_MAP[this._colorType];
+      let bpp = constants9.COLORTYPE_TO_BPP_MAP[this._colorType];
       this._hasIHDR = true;
       this.metadata({
         width,
         height,
         depth,
         interlace: Boolean(interlace),
-        palette: Boolean(colorType & constants8.COLORTYPE_PALETTE),
-        color: Boolean(colorType & constants8.COLORTYPE_COLOR),
-        alpha: Boolean(colorType & constants8.COLORTYPE_ALPHA),
+        palette: Boolean(colorType & constants9.COLORTYPE_PALETTE),
+        color: Boolean(colorType & constants9.COLORTYPE_COLOR),
+        alpha: Boolean(colorType & constants9.COLORTYPE_ALPHA),
         bpp,
         colorType
       });
@@ -42618,7 +42618,7 @@ var require_parser = __commonJS({
     };
     Parser.prototype._parseTRNS = function(data2) {
       this._crc.write(data2);
-      if (this._colorType === constants8.COLORTYPE_PALETTE_COLOR) {
+      if (this._colorType === constants9.COLORTYPE_PALETTE_COLOR) {
         if (this._palette.length === 0) {
           this.error(new Error("Transparency chunk must be after palette"));
           return;
@@ -42632,10 +42632,10 @@ var require_parser = __commonJS({
         }
         this.palette(this._palette);
       }
-      if (this._colorType === constants8.COLORTYPE_GRAYSCALE) {
+      if (this._colorType === constants9.COLORTYPE_GRAYSCALE) {
         this.transColor([data2.readUInt16BE(0)]);
       }
-      if (this._colorType === constants8.COLORTYPE_COLOR) {
+      if (this._colorType === constants9.COLORTYPE_COLOR) {
         this.transColor([
           data2.readUInt16BE(0),
           data2.readUInt16BE(2),
@@ -42649,7 +42649,7 @@ var require_parser = __commonJS({
     };
     Parser.prototype._parseGAMA = function(data2) {
       this._crc.write(data2);
-      this.gamma(data2.readUInt32BE(0) / constants8.GAMMA_DIVISION);
+      this.gamma(data2.readUInt32BE(0) / constants9.GAMMA_DIVISION);
       this._handleChunkEnd();
     };
     Parser.prototype._handleIDAT = function(length) {
@@ -42661,7 +42661,7 @@ var require_parser = __commonJS({
     };
     Parser.prototype._parseIDAT = function(length, data2) {
       this._crc.write(data2);
-      if (this._colorType === constants8.COLORTYPE_PALETTE_COLOR && this._palette.length === 0) {
+      if (this._colorType === constants9.COLORTYPE_PALETTE_COLOR && this._palette.length === 0) {
         throw new Error("Expected palette not found");
       }
       this.inflateData(data2);
@@ -43145,9 +43145,9 @@ var require_parser_async = __commonJS({
 var require_bitpacker = __commonJS({
   "node_modules/pngjs/lib/bitpacker.js"(exports, module) {
     "use strict";
-    var constants8 = require_constants2();
+    var constants9 = require_constants2();
     module.exports = function(dataIn, width, height, options) {
-      let outHasAlpha = [constants8.COLORTYPE_COLOR_ALPHA, constants8.COLORTYPE_ALPHA].indexOf(
+      let outHasAlpha = [constants9.COLORTYPE_COLOR_ALPHA, constants9.COLORTYPE_ALPHA].indexOf(
         options.colorType
       ) !== -1;
       if (options.colorType === options.inputColorType) {
@@ -43167,11 +43167,11 @@ var require_bitpacker = __commonJS({
       }
       let data2 = options.bitDepth !== 16 ? dataIn : new Uint16Array(dataIn.buffer);
       let maxValue = 255;
-      let inBpp = constants8.COLORTYPE_TO_BPP_MAP[options.inputColorType];
+      let inBpp = constants9.COLORTYPE_TO_BPP_MAP[options.inputColorType];
       if (inBpp === 4 && !options.inputHasAlpha) {
         inBpp = 3;
       }
-      let outBpp = constants8.COLORTYPE_TO_BPP_MAP[options.colorType];
+      let outBpp = constants9.COLORTYPE_TO_BPP_MAP[options.colorType];
       if (options.bitDepth === 16) {
         maxValue = 65535;
         outBpp *= 2;
@@ -43195,24 +43195,24 @@ var require_bitpacker = __commonJS({
         let blue;
         let alpha = maxValue;
         switch (options.inputColorType) {
-          case constants8.COLORTYPE_COLOR_ALPHA:
+          case constants9.COLORTYPE_COLOR_ALPHA:
             alpha = data2[inIndex + 3];
             red = data2[inIndex];
             green = data2[inIndex + 1];
             blue = data2[inIndex + 2];
             break;
-          case constants8.COLORTYPE_COLOR:
+          case constants9.COLORTYPE_COLOR:
             red = data2[inIndex];
             green = data2[inIndex + 1];
             blue = data2[inIndex + 2];
             break;
-          case constants8.COLORTYPE_ALPHA:
+          case constants9.COLORTYPE_ALPHA:
             alpha = data2[inIndex + 1];
             red = data2[inIndex];
             green = red;
             blue = red;
             break;
-          case constants8.COLORTYPE_GRAYSCALE:
+          case constants9.COLORTYPE_GRAYSCALE:
             red = data2[inIndex];
             green = red;
             blue = red;
@@ -43245,8 +43245,8 @@ var require_bitpacker = __commonJS({
         for (let x = 0; x < width; x++) {
           let rgba = getRGBA(data2, inIndex);
           switch (options.colorType) {
-            case constants8.COLORTYPE_COLOR_ALPHA:
-            case constants8.COLORTYPE_COLOR:
+            case constants9.COLORTYPE_COLOR_ALPHA:
+            case constants9.COLORTYPE_COLOR:
               if (options.bitDepth === 8) {
                 outData[outIndex] = rgba.red;
                 outData[outIndex + 1] = rgba.green;
@@ -43263,8 +43263,8 @@ var require_bitpacker = __commonJS({
                 }
               }
               break;
-            case constants8.COLORTYPE_ALPHA:
-            case constants8.COLORTYPE_GRAYSCALE: {
+            case constants9.COLORTYPE_ALPHA:
+            case constants9.COLORTYPE_GRAYSCALE: {
               let grayscale = (rgba.red + rgba.green + rgba.blue) / 3;
               if (options.bitDepth === 8) {
                 outData[outIndex] = grayscale;
@@ -43437,7 +43437,7 @@ var require_filter_pack = __commonJS({
 var require_packer = __commonJS({
   "node_modules/pngjs/lib/packer.js"(exports, module) {
     "use strict";
-    var constants8 = require_constants2();
+    var constants9 = require_constants2();
     var CrcStream = require_crc();
     var bitPacker = require_bitpacker();
     var filter = require_filter_pack();
@@ -43450,23 +43450,23 @@ var require_packer = __commonJS({
       options.inputHasAlpha = options.inputHasAlpha != null ? options.inputHasAlpha : true;
       options.deflateFactory = options.deflateFactory || zlib.createDeflate;
       options.bitDepth = options.bitDepth || 8;
-      options.colorType = typeof options.colorType === "number" ? options.colorType : constants8.COLORTYPE_COLOR_ALPHA;
-      options.inputColorType = typeof options.inputColorType === "number" ? options.inputColorType : constants8.COLORTYPE_COLOR_ALPHA;
+      options.colorType = typeof options.colorType === "number" ? options.colorType : constants9.COLORTYPE_COLOR_ALPHA;
+      options.inputColorType = typeof options.inputColorType === "number" ? options.inputColorType : constants9.COLORTYPE_COLOR_ALPHA;
       if ([
-        constants8.COLORTYPE_GRAYSCALE,
-        constants8.COLORTYPE_COLOR,
-        constants8.COLORTYPE_COLOR_ALPHA,
-        constants8.COLORTYPE_ALPHA
+        constants9.COLORTYPE_GRAYSCALE,
+        constants9.COLORTYPE_COLOR,
+        constants9.COLORTYPE_COLOR_ALPHA,
+        constants9.COLORTYPE_ALPHA
       ].indexOf(options.colorType) === -1) {
         throw new Error(
           "option color type:" + options.colorType + " is not supported at present"
         );
       }
       if ([
-        constants8.COLORTYPE_GRAYSCALE,
-        constants8.COLORTYPE_COLOR,
-        constants8.COLORTYPE_COLOR_ALPHA,
-        constants8.COLORTYPE_ALPHA
+        constants9.COLORTYPE_GRAYSCALE,
+        constants9.COLORTYPE_COLOR,
+        constants9.COLORTYPE_COLOR_ALPHA,
+        constants9.COLORTYPE_ALPHA
       ].indexOf(options.inputColorType) === -1) {
         throw new Error(
           "option input color type:" + options.inputColorType + " is not supported at present"
@@ -43490,7 +43490,7 @@ var require_packer = __commonJS({
     };
     Packer.prototype.filterData = function(data2, width, height) {
       let packedData = bitPacker(data2, width, height, this._options);
-      let bpp = constants8.COLORTYPE_TO_BPP_MAP[this._options.colorType];
+      let bpp = constants9.COLORTYPE_TO_BPP_MAP[this._options.colorType];
       let filteredData = filter(packedData, width, height, this._options, bpp);
       return filteredData;
     };
@@ -43510,8 +43510,8 @@ var require_packer = __commonJS({
     };
     Packer.prototype.packGAMA = function(gamma) {
       let buf = Buffer.alloc(4);
-      buf.writeUInt32BE(Math.floor(gamma * constants8.GAMMA_DIVISION), 0);
-      return this._packChunk(constants8.TYPE_gAMA, buf);
+      buf.writeUInt32BE(Math.floor(gamma * constants9.GAMMA_DIVISION), 0);
+      return this._packChunk(constants9.TYPE_gAMA, buf);
     };
     Packer.prototype.packIHDR = function(width, height) {
       let buf = Buffer.alloc(13);
@@ -43522,13 +43522,13 @@ var require_packer = __commonJS({
       buf[10] = 0;
       buf[11] = 0;
       buf[12] = 0;
-      return this._packChunk(constants8.TYPE_IHDR, buf);
+      return this._packChunk(constants9.TYPE_IHDR, buf);
     };
     Packer.prototype.packIDAT = function(data2) {
-      return this._packChunk(constants8.TYPE_IDAT, data2);
+      return this._packChunk(constants9.TYPE_IDAT, data2);
     };
     Packer.prototype.packIEND = function() {
-      return this._packChunk(constants8.TYPE_IEND, null);
+      return this._packChunk(constants9.TYPE_IEND, null);
     };
   }
 });
@@ -43539,7 +43539,7 @@ var require_packer_async = __commonJS({
     "use strict";
     var util = __require("util");
     var Stream = __require("stream");
-    var constants8 = require_constants2();
+    var constants9 = require_constants2();
     var Packer = require_packer();
     var PackerAsync = module.exports = function(opt) {
       Stream.call(this);
@@ -43550,7 +43550,7 @@ var require_packer_async = __commonJS({
     };
     util.inherits(PackerAsync, Stream);
     PackerAsync.prototype.pack = function(data2, width, height, gamma) {
-      this.emit("data", Buffer.from(constants8.PNG_SIGNATURE));
+      this.emit("data", Buffer.from(constants9.PNG_SIGNATURE));
       this.emit("data", this._packer.packIHDR(width, height));
       if (gamma) {
         this.emit("data", this._packer.packGAMA(gamma));
@@ -43874,7 +43874,7 @@ var require_packer_sync = __commonJS({
     if (!zlib.deflateSync) {
       hasSyncZlib = false;
     }
-    var constants8 = require_constants2();
+    var constants9 = require_constants2();
     var Packer = require_packer();
     module.exports = function(metaData, opt) {
       if (!hasSyncZlib) {
@@ -43885,7 +43885,7 @@ var require_packer_sync = __commonJS({
       let options = opt || {};
       let packer = new Packer(options);
       let chunks = [];
-      chunks.push(Buffer.from(constants8.PNG_SIGNATURE));
+      chunks.push(Buffer.from(constants9.PNG_SIGNATURE));
       chunks.push(packer.packIHDR(metaData.width, metaData.height));
       if (metaData.gamma) {
         chunks.push(packer.packGAMA(metaData.gamma));
@@ -64864,11 +64864,14 @@ var liveActivityTokenRegistrationRequestSchema = external_exports.object({
 
 // packages/protocol/dist/workspace-git.js
 var WORKSPACE_GIT_CAPABILITY = "workspace.git.read.v1";
+var WORKSPACE_GIT_TURN_CAPABILITY = "workspace.git.turn.v1";
 var WORKSPACE_GIT_METHODS = [
   "workspace.git.status",
-  "workspace.git.diff"
+  "workspace.git.diff",
+  "workspace.git.turns"
 ];
 var WORKSPACE_GIT_SCOPES = ["all", "staged", "unstaged"];
+var WORKSPACE_GIT_TURN_OUTCOMES = ["completed", "stopped", "failed"];
 var WORKSPACE_GIT_FILE_STATUSES = [
   "modified",
   "added",
@@ -64879,6 +64882,7 @@ var WORKSPACE_GIT_FILE_STATUSES = [
   "unmerged"
 ];
 var WORKSPACE_GIT_MAX_FILES = 200;
+var WORKSPACE_GIT_MAX_TURNS = 32;
 var WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES = 512 * 1024;
 var WORKSPACE_GIT_MAX_DIFF_BYTES = 256 * 1024;
 var WORKSPACE_GIT_MAX_DIFF_LINES = 2500;
@@ -64902,10 +64906,12 @@ function isSafeWorkspaceGitRelativePath(value) {
   return true;
 }
 var workspaceGitScopeSchema = external_exports.enum(WORKSPACE_GIT_SCOPES);
+var workspaceGitTurnOutcomeSchema = external_exports.enum(WORKSPACE_GIT_TURN_OUTCOMES);
 var workspaceGitFileStatusSchema = external_exports.enum(WORKSPACE_GIT_FILE_STATUSES);
 var workspaceGitStatusParamsSchema = external_exports.object({
   sessionId: external_exports.string().min(1).max(512),
-  scope: workspaceGitScopeSchema.optional()
+  scope: workspaceGitScopeSchema.optional(),
+  turnId: external_exports.string().min(1).max(128).optional()
 }).strict();
 var workspaceGitFileEntrySchema = external_exports.object({
   path: external_exports.string().min(1).max(WORKSPACE_GIT_MAX_PATH_LENGTH),
@@ -64923,6 +64929,7 @@ var workspaceGitStatusResultSchema = external_exports.object({
   headShortSha: external_exports.string().max(64).optional(),
   hasHead: external_exports.boolean(),
   scope: workspaceGitScopeSchema,
+  turnId: external_exports.string().min(1).max(128).optional(),
   files: external_exports.array(workspaceGitFileEntrySchema).max(WORKSPACE_GIT_MAX_FILES),
   totalFiles: external_exports.number().int().min(0),
   truncated: external_exports.boolean(),
@@ -64933,12 +64940,14 @@ var workspaceGitDiffParamsSchema = external_exports.object({
   sessionId: external_exports.string().min(1).max(512),
   path: external_exports.string().min(1).max(WORKSPACE_GIT_MAX_PATH_LENGTH).optional(),
   scope: workspaceGitScopeSchema.optional(),
-  contextLines: external_exports.number().int().min(0).max(WORKSPACE_GIT_MAX_CONTEXT_LINES).optional()
+  contextLines: external_exports.number().int().min(0).max(WORKSPACE_GIT_MAX_CONTEXT_LINES).optional(),
+  turnId: external_exports.string().min(1).max(128).optional()
 }).strict();
 var workspaceGitDiffResultSchema = external_exports.object({
   isGitRepo: external_exports.boolean(),
   path: external_exports.string().min(1).max(WORKSPACE_GIT_MAX_PATH_LENGTH).optional(),
   scope: workspaceGitScopeSchema,
+  turnId: external_exports.string().min(1).max(128).optional(),
   diff: external_exports.string(),
   bytes: external_exports.number().int().min(0),
   lines: external_exports.number().int().min(0),
@@ -64947,6 +64956,28 @@ var workspaceGitDiffResultSchema = external_exports.object({
   isBinary: external_exports.boolean(),
   truncated: external_exports.boolean(),
   truncatedReason: external_exports.enum(["max-bytes", "max-lines"]).optional()
+}).strict();
+var workspaceGitTurnsParamsSchema = external_exports.object({
+  sessionId: external_exports.string().min(1).max(512)
+}).strict();
+var workspaceGitTurnSummarySchema = external_exports.object({
+  turnId: external_exports.string().min(1).max(128),
+  nativeTurnId: external_exports.string().min(1).max(256).optional(),
+  turnIndex: external_exports.number().int().min(1),
+  startedAt: external_exports.number().int().min(0),
+  endedAt: external_exports.number().int().min(0),
+  outcome: workspaceGitTurnOutcomeSchema,
+  files: external_exports.array(workspaceGitFileEntrySchema).max(WORKSPACE_GIT_MAX_FILES),
+  totalFiles: external_exports.number().int().min(0),
+  truncated: external_exports.boolean(),
+  totalAdditions: external_exports.number().int().min(0),
+  totalDeletions: external_exports.number().int().min(0)
+}).strict();
+var workspaceGitTurnsResultSchema = external_exports.object({
+  isGitRepo: external_exports.boolean(),
+  branch: external_exports.string().max(256).optional(),
+  headShortSha: external_exports.string().max(64).optional(),
+  turns: external_exports.array(workspaceGitTurnSummarySchema).max(WORKSPACE_GIT_MAX_TURNS)
 }).strict();
 
 // packages/protocol/dist/close-semantics.js
@@ -66186,8 +66217,8 @@ function toRawHeaders(headers) {
 
 // packages/plugin/src/hostc/streams.ts
 var MAX_LOCAL_QUEUE_BYTES = 32 * 1024 * 1024;
-function createStream(context, id7, open8) {
-  return open8.websocket ? new WebSocketStream(context, id7, open8) : new HttpStream(context, id7, open8);
+function createStream(context, id7, open9) {
+  return open9.websocket ? new WebSocketStream(context, id7, open9) : new HttpStream(context, id7, open9);
 }
 var HttpStream = class {
   context;
@@ -66202,10 +66233,10 @@ var HttpStream = class {
   window;
   requestEnded = false;
   finished = false;
-  constructor(context, id7, open8) {
+  constructor(context, id7, open9) {
     this.context = context;
     this.id = id7;
-    this.open = open8;
+    this.open = open9;
     this.window = new GrowingWindow(context.windowBudget);
   }
   start() {
@@ -66350,10 +66381,10 @@ var WebSocketStream = class {
   ended = false;
   /** Messages from the local server not yet written to the tunnel. */
   unflushed = 0;
-  constructor(context, id7, open8) {
+  constructor(context, id7, open9) {
     this.context = context;
     this.id = id7;
-    this.open = open8;
+    this.open = open9;
   }
   start() {
     const { target: target3, publicOrigin, send } = this.context;
@@ -92100,7 +92131,7 @@ var TypertGatewaySwitch = class {
         return { ok: false, error: this.failure(error62) };
       }
     }) : (endpoint, payload, signal) => this.localDispatch(endpoint, payload, signal, resolvePeer());
-    const open8 = this.localOpen === void 0 ? (async (endpoint, payload, signal) => {
+    const open9 = this.localOpen === void 0 ? (async (endpoint, payload, signal) => {
       if (this.localStream === void 0) throw new Error("The local Harness Gateway does not support Remote streams.");
       const peer = resolvePeer();
       return this.localStream({ ...requestFromCarrier(endpoint, payload, signal), ...peer === void 0 ? {} : { peer } });
@@ -92117,7 +92148,7 @@ var TypertGatewaySwitch = class {
         }
       },
       dispatch,
-      open: open8,
+      open: open9,
       failure: (error62) => this.failure(error62),
       supportsCarrier: this.localDispatch !== void 0 && this.localOpen !== void 0
     };
@@ -92144,12 +92175,12 @@ var TypertGatewaySwitch = class {
       };
     }
     if (this.originalOpen !== void 0) {
-      const open8 = this.originalOpen;
-      const rc1 = usesRc1Arity(open8);
+      const open9 = this.originalOpen;
+      const rc1 = usesRc1Arity(open9);
       this.runtime.openWireStream = (...callArgs) => {
         const endpoint = callArgs[0];
         if (this.remoteTarget === void 0 || isLocalOnlyEndpoint(endpoint)) {
-          return rc1 ? Reflect.apply(open8, this.runtime, callArgs) : open8.call(this.runtime, endpoint, callArgs[1], callArgs[2]);
+          return rc1 ? Reflect.apply(open9, this.runtime, callArgs) : open9.call(this.runtime, endpoint, callArgs[1], callArgs[2]);
         }
         const signal = rc1 ? callArgs[4] : callArgs[2];
         return this.openRemote(endpoint, callArgs[1], signal ?? new AbortController().signal, rc1 ? callArgs[2] : void 0);
@@ -92233,8 +92264,8 @@ function workspaceConnectionResult(endpoint, result) {
     ]
   };
 }
-function usesRc1Arity(open8) {
-  return open8.length >= 5;
+function usesRc1Arity(open9) {
+  return open9.length >= 5;
 }
 function endedUplink() {
   return {
@@ -92258,9 +92289,9 @@ function hasPeerSignal(peer) {
   return typeof signal === "object" && signal !== null && typeof signal.aborted === "boolean" && typeof signal.addEventListener === "function";
 }
 function createLocalOpen(gateway, runtime) {
-  const open8 = runtime.openWireStream;
-  if (open8 !== void 0) {
-    return usesRc1Arity(open8) ? (endpoint, payload, signal, uplink, peer) => !hasPeerSignal(peer) ? Promise.reject(missingPeerError(endpoint)) : open8.call(runtime, endpoint, payload, uplink ?? endedUplink(), peer, signal, linkControl(signal)) : (endpoint, payload, signal) => open8.call(runtime, endpoint, payload, signal);
+  const open9 = runtime.openWireStream;
+  if (open9 !== void 0) {
+    return usesRc1Arity(open9) ? (endpoint, payload, signal, uplink, peer) => !hasPeerSignal(peer) ? Promise.reject(missingPeerError(endpoint)) : open9.call(runtime, endpoint, payload, uplink ?? endedUplink(), peer, signal, linkControl(signal)) : (endpoint, payload, signal) => open9.call(runtime, endpoint, payload, signal);
   }
   const wire = gateway.wireStream;
   if (wire === void 0) return void 0;
@@ -95964,11 +95995,11 @@ var ControlStatusStream = class {
 };
 
 // packages/plugin/src/codex/domain.ts
-import { randomUUID as randomUUID13 } from "node:crypto";
-import { accessSync, constants as constants2, existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync2, statSync as statSync3 } from "node:fs";
-import { readdir as readdir3, realpath as realpath2, stat as stat3 } from "node:fs/promises";
+import { randomUUID as randomUUID14 } from "node:crypto";
+import { accessSync, constants as constants4, existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync2, statSync as statSync3 } from "node:fs";
+import { readdir as readdir3, realpath as realpath3, stat as stat4 } from "node:fs/promises";
 import { homedir as homedir3 } from "node:os";
-import { basename as basename5, isAbsolute as isAbsolute3, join as join7, relative, resolve as resolve4 } from "node:path";
+import { basename as basename6, isAbsolute as isAbsolute4, join as join8, relative as relative2, resolve as resolve5 } from "node:path";
 
 // packages/plugin/src/attention-tracker.ts
 import { randomBytes as randomBytes12 } from "node:crypto";
@@ -96251,6 +96282,9 @@ var HostAttentionTracker = class {
   onSessionRunning(info) {
     if (this.closed) return;
     if (this.isSuppressedHarnessSession(info.backend, info.sessionId)) return;
+    if (info.backend === "harness") {
+      this.options.turnDiff?.onTurnStarted(info.sessionId);
+    }
     const key = sessionItemId(info.backend, info.sessionId, info.acpAdapter);
     this.rememberMeta(key, info);
     if (!this.turnStartedAt.has(key)) this.turnStartedAt.set(key, this.now());
@@ -96264,6 +96298,9 @@ var HostAttentionTracker = class {
       this.harnessTurnFailed.delete(info.sessionId);
       this.turnStartedAt.delete(sessionItemId("harness", info.sessionId));
       return;
+    }
+    if (info.backend === "harness") {
+      this.options.turnDiff?.onTurnEnded(info.sessionId, info.failed === true ? "failed" : "completed");
     }
     const key = sessionItemId(info.backend, info.sessionId, info.acpAdapter);
     this.rememberMeta(key, info);
@@ -96282,6 +96319,9 @@ var HostAttentionTracker = class {
   }
   onSessionCancelled(backend, sessionId, acpAdapter) {
     if (this.closed) return;
+    if (backend === "harness" && !this.isSuppressedHarnessSession(backend, sessionId)) {
+      this.options.turnDiff?.onTurnEnded(sessionId, "stopped");
+    }
     const key = sessionItemId(backend, sessionId, acpAdapter);
     this.turnStartedAt.delete(key);
     this.harnessTurnFailed.delete(sessionId);
@@ -97717,6 +97757,2978 @@ var DetachedApprovalBudget = class {
   }
 };
 
+// packages/plugin/src/workspace-turn-diff.ts
+import { createHash as createHash6, randomUUID as randomUUID12 } from "node:crypto";
+import { constants as constants3 } from "node:fs";
+import { open as open5 } from "node:fs/promises";
+
+// packages/plugin/src/workspace-git.ts
+import { spawn as spawn2 } from "node:child_process";
+import { constants as constants2 } from "node:fs";
+import { access, lstat as lstat5, open as open4, realpath as realpath2, stat as stat3 } from "node:fs/promises";
+import { basename as basename5, dirname as dirname6, isAbsolute as isAbsolute3, join as join7, normalize, parse as parse3, relative, resolve as resolve4, sep as sep2 } from "node:path";
+var EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+var ROOT_CACHE_TTL_MS = 5e3;
+var ROOT_CACHE_MAX_ENTRIES = 64;
+var MAX_STDERR_BYTES = 16 * 1024;
+var MAX_FILTER_CONFIG_BYTES = 64 * 1024;
+var MAX_FILTER_DRIVERS = 128;
+var MAX_GITDIR_BACKLINK_BYTES = 4 * 1024;
+var UNTRACKED_STAT_LIMIT = 50;
+var UNTRACKED_MAX_BYTES = 256 * 1024;
+var BINARY_SNIFF_BYTES = 8 * 1024;
+var CLOSE_GRACE_MS = 2e3;
+var COMBINED_HUNK_HEADER_RE = /^(@{3,}) (?:-\d+(?:,\d+)? )+\+\d+(?:,\d+)? \1/;
+var SAFE_GIT_ARGS = [
+  "--no-pager",
+  "--no-optional-locks",
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "core.quotepath=false",
+  "-c",
+  "core.sshCommand=false",
+  "-c",
+  "credential.helper=",
+  "-c",
+  "protocol.allow=never",
+  "-c",
+  "protocol.ext.allow=never",
+  "-c",
+  "diff.external=",
+  "-c",
+  "diff.noprefix=false",
+  "-c",
+  "diff.mnemonicPrefix=false",
+  "-c",
+  "diff.submodule=short",
+  "-c",
+  "status.submoduleSummary=false",
+  "-c",
+  "color.ui=never",
+  "-c",
+  "safe.bareRepository=explicit",
+  "-c",
+  "i18n.logOutputEncoding=UTF-8"
+];
+function buildSanitizedGitEnv(baseEnv = process.env) {
+  const sanitized = {};
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (value === void 0) continue;
+    if (/^GIT_/i.test(key) || /^PAGER$/i.test(key) || /^SSH_ASKPASS$/i.test(key)) continue;
+    sanitized[key] = value;
+  }
+  sanitized.GIT_TERMINAL_PROMPT = "0";
+  sanitized.GIT_OPTIONAL_LOCKS = "0";
+  sanitized.GIT_NO_LAZY_FETCH = "1";
+  sanitized.GIT_ALLOW_PROTOCOL = "";
+  sanitized.GIT_PAGER = "cat";
+  sanitized.LC_ALL = "C";
+  return sanitized;
+}
+async function resolveGitExecutable(options = {}) {
+  const platform3 = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const rawPath = readPathEnv(env, platform3);
+  if (!rawPath) return void 0;
+  const delimiter3 = platform3 === "win32" ? ";" : ":";
+  const excludedDirs = await collectExcludedDirs(options.cwd, platform3);
+  const binaryName = platform3 === "win32" ? "git.exe" : "git";
+  for (const rawEntry of rawPath.split(delimiter3)) {
+    const dir = stripOuterQuotes(rawEntry, platform3);
+    if (dir.length === 0 || dir.trim().length === 0) continue;
+    if (!isStrictAbsolutePath(dir, platform3)) continue;
+    if (excludedDirs.has(normalizeDirForCompare(dir, platform3))) continue;
+    let realDir;
+    try {
+      realDir = await realpath2(dir);
+    } catch {
+      continue;
+    }
+    if (excludedDirs.has(normalizeDirForCompare(realDir, platform3))) continue;
+    const candidate = join7(dir, binaryName);
+    let info;
+    try {
+      info = await stat3(candidate);
+    } catch {
+      continue;
+    }
+    if (!info.isFile()) continue;
+    if (excludedDirs.size > 0) {
+      try {
+        const realCandidate = await realpath2(candidate);
+        if (excludedDirs.has(normalizeDirForCompare(dirname6(realCandidate), platform3))) continue;
+      } catch {
+        continue;
+      }
+    }
+    try {
+      await access(candidate, platform3 === "win32" ? constants2.F_OK : constants2.X_OK);
+    } catch {
+      continue;
+    }
+    return candidate;
+  }
+  return void 0;
+}
+var WorkspaceGitHost = class {
+  constructor(resolveRoot, options = {}) {
+    this.resolveRoot = resolveRoot;
+    this.timeoutMs = options.timeoutMs ?? WORKSPACE_GIT_TIMEOUT_MS;
+    this.maxConcurrent = options.maxConcurrent ?? WORKSPACE_GIT_MAX_CONCURRENT;
+    this.rootCacheTtlMs = options.rootCacheTtlMs ?? ROOT_CACHE_TTL_MS;
+    this.now = options.now ?? Date.now;
+    this.env = options.env ?? process.env;
+    this.sanitizedEnv = buildSanitizedGitEnv(this.env);
+    this.platform = options.platform ?? process.platform;
+    this.gitExecutableOverride = options.gitExecutable;
+    this.spawnProcess = options.spawnProcess ?? spawn2;
+    this.turnDiffStore = options.turnDiffStore;
+  }
+  lifetime = new AbortController();
+  activeChildren = /* @__PURE__ */ new Set();
+  rootCache = /* @__PURE__ */ new Map();
+  timeoutMs;
+  maxConcurrent;
+  rootCacheTtlMs;
+  now;
+  env;
+  sanitizedEnv;
+  platform;
+  gitExecutableOverride;
+  spawnProcess;
+  turnDiffStore;
+  cachedGitBin;
+  inFlight = 0;
+  closed = false;
+  /**
+   * Resolve and verify the session's Git repository for Host-side turn-diff
+   * capture, sharing the same canonical-root and gitdir safety checks.
+   */
+  async inspectSessionRepo(sessionId, signal) {
+    if (this.closed || this.lifetime.signal.aborted || signal?.aborted) return void 0;
+    const deadlineMs = this.now() + this.timeoutMs;
+    let canonicalRoot;
+    try {
+      canonicalRoot = await this.resolveCanonicalRoot(sessionId, deadlineMs, signal);
+    } catch (error62) {
+      if (error62 instanceof RpcError && error62.code === "WORKSPACE_UNAVAILABLE") return void 0;
+      throw error62;
+    }
+    const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs, signal);
+    return {
+      canonicalRoot,
+      isGitRepo: repo.isGitRepo,
+      prefix: repo.prefix,
+      hasHead: repo.hasHead,
+      ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha },
+      ...repo.branch === void 0 ? {} : { branch: repo.branch },
+      runGit: (args, opts) => this.runGit(args, {
+        ...opts,
+        filterOverrides: repo.filterOverrides,
+        signal
+      })
+    };
+  }
+  async turns(input4) {
+    const params = workspaceGitTurnsParamsSchema.parse(input4);
+    return this.withConcurrencySlot(async () => {
+      const deadlineMs = this.now() + this.timeoutMs;
+      const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
+      const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs);
+      if (!repo.isGitRepo) {
+        return { isGitRepo: false, turns: [] };
+      }
+      if (this.turnDiffStore === void 0) {
+        return {
+          isGitRepo: true,
+          ...repo.branch === void 0 ? {} : { branch: repo.branch },
+          ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha },
+          turns: []
+        };
+      }
+      const turnsResult = await this.turnDiffStore.listTurns(params.sessionId);
+      return {
+        ...turnsResult,
+        ...repo.branch === void 0 ? {} : { branch: repo.branch },
+        ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha }
+      };
+    });
+  }
+  async status(input4) {
+    const params = workspaceGitStatusParamsSchema.parse(input4);
+    const scope3 = params.scope ?? "all";
+    return this.withConcurrencySlot(async () => {
+      const deadlineMs = this.now() + this.timeoutMs;
+      const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
+      const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs);
+      if (!repo.isGitRepo) {
+        return emptyStatusResult(scope3);
+      }
+      if (params.turnId !== void 0) {
+        if (this.turnDiffStore === void 0) {
+          throw new RpcError("NOT_FOUND", "The requested turn diff is unavailable.");
+        }
+        return this.turnDiffStore.getTurnStatus(params.sessionId, params.turnId, scope3, {
+          branch: repo.branch,
+          headShortSha: repo.headShortSha,
+          hasHead: repo.hasHead
+        });
+      }
+      const porcelain = await this.runGit(
+        ["--literal-pathspecs", "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all", "--", "."],
+        {
+          cwd: canonicalRoot,
+          allowTruncate: true,
+          maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
+          filterOverrides: repo.filterOverrides,
+          deadlineMs
+        }
+      );
+      if (porcelain.exitCode !== 0) {
+        if (isNotGitRepoStderr(porcelain.stderr)) return emptyStatusResult(scope3);
+        throw new RpcError("WORKSPACE_GIT_FAILED", "The workspace git status command failed.");
+      }
+      const parsedPorcelain = parsePorcelainZ(porcelain.stdout, porcelain.stdoutTruncated);
+      let truncated = parsedPorcelain.truncated;
+      const entries = [];
+      const seenPaths = /* @__PURE__ */ new Set();
+      const untrackedDirRelPaths = [];
+      let hasTrackedChanges = false;
+      for (const item of parsedPorcelain.entries) {
+        const isIgnored = item.x === "!" && item.y === "!";
+        if (isIgnored) continue;
+        const isUntracked = item.x === "?" && item.y === "?";
+        if (isUntracked) {
+          if (scope3 === "staged") continue;
+          if (item.rawPath.endsWith("/")) {
+            const dirRel = stripUntrackedDirPrefix(item.rawPath, repo.prefix);
+            if (dirRel !== void 0) untrackedDirRelPaths.push(dirRel);
+            continue;
+          }
+          const relPath2 = stripRepoPrefix(item.rawPath, repo.prefix);
+          if (relPath2 === void 0 || !isAllowedWorkspaceGitPath(relPath2) || seenPaths.has(relPath2)) continue;
+          if (entries.length >= WORKSPACE_GIT_MAX_FILES) {
+            if (!truncated && await isRegularUntrackedFile(canonicalRoot, relPath2)) {
+              truncated = true;
+            }
+            continue;
+          }
+          if (!await isRegularUntrackedFile(canonicalRoot, relPath2)) continue;
+          seenPaths.add(relPath2);
+          entries.push({
+            path: relPath2,
+            status: "untracked",
+            staged: false,
+            unstaged: true,
+            additions: null,
+            deletions: null,
+            isBinary: false
+          });
+          continue;
+        }
+        const isUnmerged = isUnmergedPair(item.x, item.y);
+        const staged = item.x !== " " && item.x !== "?";
+        const unstaged = item.y !== " " && item.y !== "?";
+        if (scope3 === "staged" && !staged) continue;
+        if (scope3 === "unstaged" && !unstaged) continue;
+        if (scope3 === "all" && !staged && !unstaged) continue;
+        const relPath = stripRepoPrefix(item.rawPath, repo.prefix);
+        if (relPath === void 0 || !isAllowedWorkspaceGitPath(relPath) || seenPaths.has(relPath)) continue;
+        let oldPath;
+        if (item.rawOldPath !== void 0 && scope3 !== "unstaged") {
+          const strippedOld = stripRepoPrefix(item.rawOldPath, repo.prefix);
+          if (strippedOld !== void 0 && isAllowedWorkspaceGitPath(strippedOld)) {
+            oldPath = strippedOld;
+          }
+        }
+        const status2 = classifyTrackedStatus(item.x, item.y, isUnmerged, scope3);
+        seenPaths.add(relPath);
+        hasTrackedChanges = true;
+        entries.push({
+          path: relPath,
+          ...oldPath === void 0 ? {} : { oldPath },
+          status: status2,
+          staged,
+          unstaged,
+          additions: null,
+          deletions: null,
+          isBinary: false
+        });
+      }
+      if (scope3 !== "staged" && untrackedDirRelPaths.length > 0) {
+        const expanded = await this.expandUntrackedDirs(
+          canonicalRoot,
+          untrackedDirRelPaths,
+          seenPaths,
+          Math.max(0, WORKSPACE_GIT_MAX_FILES - entries.length),
+          repo.filterOverrides,
+          deadlineMs
+        );
+        if (expanded.truncated) truncated = true;
+        for (const relPath of expanded.files) {
+          entries.push({
+            path: relPath,
+            status: "untracked",
+            staged: false,
+            unstaged: true,
+            additions: null,
+            deletions: null,
+            isBinary: false
+          });
+        }
+      }
+      const totalFiles = entries.length;
+      if (entries.length > WORKSPACE_GIT_MAX_FILES) {
+        truncated = true;
+      }
+      const files = entries.slice(0, WORKSPACE_GIT_MAX_FILES);
+      if (hasTrackedChanges) {
+        const numstatArgs = [
+          "--literal-pathspecs",
+          "diff",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--ignore-submodules=all",
+          "--numstat",
+          "-z",
+          "-M",
+          "--relative"
+        ];
+        if (scope3 === "staged") {
+          numstatArgs.push("--cached");
+        } else if (scope3 === "all") {
+          numstatArgs.push(repo.hasHead ? "HEAD" : EMPTY_TREE_SHA);
+        }
+        numstatArgs.push("--", ".");
+        const numstat = await this.runGit(numstatArgs, {
+          cwd: canonicalRoot,
+          allowTruncate: true,
+          maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
+          filterOverrides: repo.filterOverrides,
+          deadlineMs
+        });
+        if (numstat.exitCode === 0) {
+          const statsMap = parseNumstatZ(numstat.stdout, numstat.stdoutTruncated);
+          for (const entry of files) {
+            if (entry.status === "untracked") continue;
+            const statEntry = statsMap.get(entry.path);
+            if (statEntry !== void 0) {
+              entry.additions = statEntry.additions;
+              entry.deletions = statEntry.deletions;
+              entry.isBinary = statEntry.isBinary;
+            }
+          }
+        } else if (isNotGitRepoStderr(numstat.stderr)) {
+          return emptyStatusResult(scope3);
+        }
+      }
+      let untrackedCounted = 0;
+      for (const entry of files) {
+        if (entry.status !== "untracked") continue;
+        if (untrackedCounted >= UNTRACKED_STAT_LIMIT) break;
+        untrackedCounted += 1;
+        const stats = await inspectUntrackedFile(canonicalRoot, entry.path);
+        if (stats !== void 0) {
+          entry.additions = stats.additions;
+          entry.deletions = stats.deletions;
+          entry.isBinary = stats.isBinary;
+        }
+      }
+      let totalAdditions = 0;
+      let totalDeletions = 0;
+      for (const entry of files) {
+        if (entry.additions !== null) totalAdditions += entry.additions;
+        if (entry.deletions !== null) totalDeletions += entry.deletions;
+      }
+      return {
+        isGitRepo: true,
+        ...repo.branch === void 0 ? {} : { branch: repo.branch },
+        ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha },
+        hasHead: repo.hasHead,
+        scope: scope3,
+        files,
+        totalFiles,
+        truncated,
+        totalAdditions,
+        totalDeletions
+      };
+    });
+  }
+  async diff(input4) {
+    const params = workspaceGitDiffParamsSchema.parse(input4);
+    const scope3 = params.scope ?? "all";
+    const contextLines = params.contextLines ?? WORKSPACE_GIT_DEFAULT_CONTEXT_LINES;
+    const requestedPath = params.path;
+    if (requestedPath !== void 0 && !isAllowedWorkspaceGitPath(requestedPath)) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is invalid.", "outside-root");
+    }
+    return this.withConcurrencySlot(async () => {
+      const deadlineMs = this.now() + this.timeoutMs;
+      const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
+      let targetCheck;
+      if (requestedPath !== void 0) {
+        targetCheck = await validateTargetPath(canonicalRoot, requestedPath);
+      }
+      const repo = await this.inspectRepo(canonicalRoot, false, deadlineMs);
+      if (!repo.isGitRepo) {
+        return emptyDiffResult(scope3, requestedPath, false);
+      }
+      if (params.turnId !== void 0) {
+        if (this.turnDiffStore === void 0) {
+          throw new RpcError("NOT_FOUND", "The requested turn diff is unavailable.");
+        }
+        return this.turnDiffStore.getTurnDiff(params.sessionId, params.turnId, requestedPath, scope3, contextLines);
+      }
+      if (requestedPath !== void 0 && scope3 !== "staged" && targetCheck?.exists && targetCheck.isFile) {
+        const [tracked, ignored] = await Promise.all([
+          this.isPathTrackedInIndexOrHead(
+            canonicalRoot,
+            requestedPath,
+            repo.prefix,
+            repo.hasHead,
+            repo.filterOverrides,
+            deadlineMs
+          ),
+          this.isPathIgnored(canonicalRoot, requestedPath, repo.filterOverrides, deadlineMs)
+        ]);
+        if (!tracked) {
+          if (ignored) {
+            return emptyDiffResult(scope3, requestedPath, true);
+          }
+          return synthesizeUntrackedFileDiff(targetCheck.absolutePath, requestedPath, scope3);
+        }
+      }
+      const args = [
+        "--literal-pathspecs",
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--ignore-submodules=all",
+        "--no-color",
+        "--relative",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        `--unified=${contextLines}`
+      ];
+      if (scope3 === "staged") {
+        args.push("--cached");
+      } else if (scope3 === "all") {
+        args.push(repo.hasHead ? "HEAD" : EMPTY_TREE_SHA);
+      }
+      args.push("--", requestedPath ?? ".");
+      const diffResult = await this.runGit(args, {
+        cwd: canonicalRoot,
+        allowTruncate: true,
+        maxStdoutBytes: WORKSPACE_GIT_MAX_DIFF_BYTES,
+        filterOverrides: repo.filterOverrides,
+        deadlineMs
+      });
+      if (diffResult.exitCode !== 0) {
+        if (isNotGitRepoStderr(diffResult.stderr)) {
+          return emptyDiffResult(scope3, requestedPath, false);
+        }
+        throw new RpcError("WORKSPACE_GIT_FAILED", "The workspace git diff command failed.");
+      }
+      return formatDiffOutput(diffResult.stdout, diffResult.stdoutTruncated, scope3, requestedPath);
+    });
+  }
+  async closeAll() {
+    this.closed = true;
+    this.lifetime.abort();
+    this.rootCache.clear();
+    const pending = [];
+    for (const active2 of this.activeChildren) {
+      killProcess(active2.child);
+      pending.push(active2.done);
+    }
+    if (pending.length === 0) return;
+    let timer2;
+    await Promise.race([
+      Promise.allSettled(pending),
+      new Promise((resolve12) => {
+        timer2 = setTimeout(resolve12, CLOSE_GRACE_MS);
+        timer2.unref?.();
+      })
+    ]);
+    if (timer2 !== void 0) clearTimeout(timer2);
+  }
+  async withConcurrencySlot(operation) {
+    this.assertLive();
+    if (this.inFlight >= this.maxConcurrent) {
+      throw new RpcError("RATE_LIMITED", "Too many workspace git requests are pending.", void 0, true);
+    }
+    this.inFlight += 1;
+    try {
+      return await operation();
+    } finally {
+      this.inFlight -= 1;
+    }
+  }
+  assertLive() {
+    if (this.closed || this.lifetime.signal.aborted) {
+      throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git service is closed.");
+    }
+  }
+  remainingTimeoutMs(deadlineMs) {
+    if (deadlineMs === void 0) return this.timeoutMs;
+    const remaining = deadlineMs - this.now();
+    if (remaining <= 0) {
+      throw new RpcError("RPC_TIMEOUT", "The workspace git command timed out.", void 0, true);
+    }
+    return Math.min(this.timeoutMs, remaining);
+  }
+  async resolveCanonicalRoot(sessionId, deadlineMs, externalSignal) {
+    this.assertLive();
+    if (externalSignal?.aborted) {
+      throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git operation was aborted.");
+    }
+    const cached2 = this.rootCache.get(sessionId);
+    if (cached2 !== void 0 && this.now() - cached2.checkedAt < this.rootCacheTtlMs) {
+      try {
+        const canonical2 = await validateCanonicalDirectory(cached2.sourceRoot);
+        if (canonical2 === cached2.root) return canonical2;
+      } catch {
+      }
+      this.rootCache.delete(sessionId);
+    }
+    const remainingMs = this.remainingTimeoutMs(deadlineMs);
+    const signal = externalSignal === void 0 ? AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(remainingMs)]) : AbortSignal.any([this.lifetime.signal, externalSignal, AbortSignal.timeout(remainingMs)]);
+    let sourceRoot;
+    try {
+      sourceRoot = await this.resolveRoot(sessionId, signal);
+    } catch {
+      this.assertLive();
+      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable");
+    }
+    this.assertLive();
+    if (typeof sourceRoot !== "string" || sourceRoot.length === 0) {
+      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable");
+    }
+    if (!isAbsolute3(sourceRoot)) {
+      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
+    }
+    let canonical;
+    try {
+      canonical = await validateCanonicalDirectory(sourceRoot);
+    } catch {
+      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
+    }
+    this.rootCache.delete(sessionId);
+    this.rootCache.set(sessionId, { sourceRoot, root: canonical, checkedAt: this.now() });
+    if (this.rootCache.size > ROOT_CACHE_MAX_ENTRIES) {
+      const oldest = this.rootCache.keys().next().value;
+      if (oldest !== void 0) this.rootCache.delete(oldest);
+    }
+    return canonical;
+  }
+  async getGitBin(cwd2) {
+    if (typeof this.gitExecutableOverride === "string") {
+      return this.gitExecutableOverride;
+    }
+    if (typeof this.gitExecutableOverride === "function") {
+      const resolved2 = await this.gitExecutableOverride();
+      if (!resolved2) {
+        throw new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this Host.");
+      }
+      return resolved2;
+    }
+    if (this.cachedGitBin !== void 0) {
+      const binDir = dirname6(this.cachedGitBin);
+      if (!await isSameDirectory(binDir, cwd2, this.platform)) {
+        return this.cachedGitBin;
+      }
+    }
+    const resolved = await resolveGitExecutable({ cwd: cwd2, env: this.env, platform: this.platform });
+    if (resolved === void 0) {
+      throw new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this Host.");
+    }
+    this.cachedGitBin = resolved;
+    return resolved;
+  }
+  async inspectRepo(canonicalRoot, includeBranchInfo, deadlineMs, signal) {
+    const toplevelResult = await this.runGit(["rev-parse", "--show-toplevel", "--absolute-git-dir"], {
+      cwd: canonicalRoot,
+      allowTruncate: false,
+      maxStdoutBytes: 16 * 1024,
+      deadlineMs,
+      signal
+    });
+    if (toplevelResult.exitCode !== 0) {
+      if (isNotGitRepoStderr(toplevelResult.stderr)) {
+        return { isGitRepo: false, prefix: "", hasHead: false };
+      }
+      throw new RpcError("WORKSPACE_GIT_FAILED", "Failed to inspect the Git repository.");
+    }
+    const revLines = toplevelResult.stdout.toString("utf8").replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
+    const rawToplevel = revLines[0] ?? "";
+    const rawGitDir = revLines[1] ?? "";
+    if (rawToplevel.length === 0) {
+      return { isGitRepo: false, prefix: "", hasHead: false };
+    }
+    let canonicalToplevel;
+    try {
+      canonicalToplevel = await realpath2(rawToplevel);
+    } catch {
+      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
+    }
+    if (this.platform === "win32" && process.platform === "win32") {
+      if (parse3(canonicalToplevel).root.toLowerCase() !== parse3(canonicalRoot).root.toLowerCase()) {
+        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace is outside its Git repository.", "outside-root");
+      }
+    }
+    const rel = relative(canonicalToplevel, canonicalRoot);
+    if (isPathOutside(rel)) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace is outside its Git repository.", "outside-root");
+    }
+    const prefix = rel.length === 0 ? "" : `${rel.split(sep2).join("/")}/`;
+    await this.verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal);
+    const [headResult, branchResult, filterOverrides] = await Promise.all([
+      this.runGit(["rev-parse", "--verify", "--quiet", "--short", "HEAD"], {
+        cwd: canonicalRoot,
+        allowTruncate: false,
+        maxStdoutBytes: 1024,
+        deadlineMs,
+        signal
+      }),
+      includeBranchInfo ? this.runGit(["symbolic-ref", "--quiet", "--short", "HEAD"], {
+        cwd: canonicalRoot,
+        allowTruncate: false,
+        maxStdoutBytes: 1024,
+        deadlineMs,
+        signal
+      }) : Promise.resolve(void 0),
+      this.collectFilterOverrides(canonicalRoot, deadlineMs, signal)
+    ]);
+    const hasHead = headResult.exitCode === 0;
+    const rawSha = hasHead ? headResult.stdout.toString("utf8").replace(/\r?\n$/, "") : "";
+    const headShortSha = rawSha.length > 0 ? rawSha.slice(0, 64) : void 0;
+    let branch;
+    if (branchResult !== void 0 && branchResult.exitCode === 0) {
+      const rawBranch = branchResult.stdout.toString("utf8").replace(/\r?\n$/, "");
+      if (rawBranch.length > 0) branch = rawBranch.slice(0, 256);
+    }
+    return {
+      isGitRepo: true,
+      canonicalToplevel,
+      prefix,
+      hasHead,
+      headShortSha,
+      branch,
+      filterOverrides
+    };
+  }
+  /**
+   * Prevent forged `.git` gitfile escapes pointing at an unrelated repository on
+   * the host: allow `.git` inside `canonicalToplevel`, or external gitdirs only
+   * when a host-owned backlink (`<gitdir>/gitdir` for linked worktrees or
+   * `<gitdir>/config` `core.worktree` for submodules) resolves back to
+   * `canonicalToplevel`.
+   */
+  async verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal) {
+    if (rawGitDir.length === 0) {
+      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
+    }
+    let canonicalGitDir;
+    try {
+      canonicalGitDir = await realpath2(rawGitDir);
+    } catch {
+      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
+    }
+    const sameDrive = !(this.platform === "win32" && process.platform === "win32") || parse3(canonicalToplevel).root.toLowerCase() === parse3(canonicalGitDir).root.toLowerCase();
+    if (sameDrive && !isPathOutside(relative(canonicalToplevel, canonicalGitDir))) {
+      return;
+    }
+    let dotGitInfo;
+    try {
+      dotGitInfo = await lstat5(join7(canonicalToplevel, ".git"));
+    } catch {
+      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
+    }
+    if (dotGitInfo.isSymbolicLink() || !dotGitInfo.isFile()) {
+      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
+    }
+    const backlink = await readBoundedRegularText(join7(canonicalGitDir, "gitdir"), MAX_GITDIR_BACKLINK_BYTES);
+    if (backlink !== void 0) {
+      const trimmed = backlink.trim();
+      if (trimmed.length > 0) {
+        const resolvedBacklink = resolve4(canonicalGitDir, trimmed);
+        const expectedName = basename5(resolvedBacklink);
+        const nameMatches = this.platform === "win32" ? expectedName.toLowerCase() === ".git" : expectedName === ".git";
+        if (nameMatches) {
+          try {
+            const backlinkParent = await realpath2(dirname6(resolvedBacklink));
+            if (normalizeDirForCompare(backlinkParent, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
+              return;
+            }
+          } catch {
+          }
+        }
+      }
+    }
+    const configPath = join7(canonicalGitDir, "config");
+    let configInfo;
+    try {
+      configInfo = await lstat5(configPath);
+    } catch {
+      configInfo = void 0;
+    }
+    if (configInfo !== void 0 && !configInfo.isSymbolicLink() && configInfo.isFile()) {
+      const wtResult = await this.runGit(["config", "--no-includes", "--file", configPath, "--get", "core.worktree"], {
+        cwd: canonicalToplevel,
+        allowTruncate: false,
+        maxStdoutBytes: MAX_GITDIR_BACKLINK_BYTES,
+        deadlineMs,
+        signal
+      });
+      if (wtResult.exitCode === 0) {
+        const rawWorktree = wtResult.stdout.toString("utf8").trim();
+        if (rawWorktree.length > 0) {
+          try {
+            const resolvedWt = await realpath2(resolve4(canonicalGitDir, rawWorktree));
+            if (normalizeDirForCompare(resolvedWt, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
+              return;
+            }
+          } catch {
+          }
+        }
+      }
+    }
+    throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
+  }
+  async collectFilterOverrides(canonicalRoot, deadlineMs, signal) {
+    const configResult = await this.runGit(
+      ["config", "--includes", "--null", "--name-only", "--get-regexp", "^(filter\\.|extensions\\.partialclone$|remote\\..*\\.promisor$)"],
+      {
+        cwd: canonicalRoot,
+        allowTruncate: false,
+        maxStdoutBytes: MAX_FILTER_CONFIG_BYTES,
+        deadlineMs,
+        signal
+      }
+    );
+    if (configResult.stdoutTruncated) {
+      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration exceeded safe limits.");
+    }
+    if (configResult.exitCode === 1) {
+      return void 0;
+    }
+    if (configResult.exitCode !== 0) {
+      throw new RpcError("WORKSPACE_GIT_FAILED", "Failed to inspect repository filter configuration.");
+    }
+    const { tokens } = splitNulTerminated(configResult.stdout);
+    const names = /* @__PURE__ */ new Set();
+    for (const key of tokens) {
+      if (key.length === 0) continue;
+      const lower = key.toLowerCase();
+      if (lower === "extensions.partialclone" || lower.startsWith("remote.") && lower.endsWith(".promisor")) {
+        throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Partial-clone promisor repositories are not supported for read-only inspection.");
+      }
+      const firstDot = key.indexOf(".");
+      const lastDot = key.lastIndexOf(".");
+      if (firstDot <= 0 || lastDot <= firstDot) continue;
+      const subsection = key.slice(firstDot + 1, lastDot);
+      if (subsection.length === 0) continue;
+      if (/[\r\n\0]/.test(subsection)) {
+        throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration contains an unsafe filter name.");
+      }
+      names.add(subsection);
+      if (names.size > MAX_FILTER_DRIVERS) {
+        throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration exceeded safe limits.");
+      }
+    }
+    if (names.size === 0) return void 0;
+    const args = [];
+    const env = { ...this.sanitizedEnv };
+    let count = 0;
+    for (const name2 of names) {
+      for (const [field, value] of [
+        ["clean", ""],
+        ["smudge", ""],
+        ["process", ""],
+        ["required", "false"]
+      ]) {
+        const key = `filter.${name2}.${field}`;
+        env[`GIT_CONFIG_KEY_${count}`] = key;
+        env[`GIT_CONFIG_VALUE_${count}`] = value;
+        count += 1;
+        if (!name2.includes("=")) {
+          args.push("-c", `${key}=${value}`);
+        }
+      }
+    }
+    env.GIT_CONFIG_COUNT = String(count);
+    return { args, env };
+  }
+  async isPathTrackedInIndexOrHead(canonicalRoot, relPath, prefix, hasHead, filterOverrides, deadlineMs) {
+    const lsFiles = await this.runGit(["--literal-pathspecs", "ls-files", "--error-unmatch", "--", relPath], {
+      cwd: canonicalRoot,
+      allowTruncate: false,
+      maxStdoutBytes: 8 * 1024,
+      filterOverrides,
+      deadlineMs
+    });
+    if (lsFiles.exitCode === 0) return true;
+    if (!hasHead) return false;
+    const repoPath = `${prefix}${relPath}`;
+    const inHead = await this.runGit(["cat-file", "-e", `HEAD:${repoPath}`], {
+      cwd: canonicalRoot,
+      allowTruncate: false,
+      maxStdoutBytes: 1024,
+      filterOverrides,
+      deadlineMs
+    });
+    return inHead.exitCode === 0;
+  }
+  async isPathIgnored(canonicalRoot, relPath, filterOverrides, deadlineMs) {
+    const check2 = await this.runGit(["check-ignore", "-q", "--", relPath], {
+      cwd: canonicalRoot,
+      allowTruncate: false,
+      maxStdoutBytes: 4 * 1024,
+      filterOverrides,
+      deadlineMs
+    });
+    if (check2.exitCode === 0) return true;
+    if (check2.exitCode === 1) return false;
+    return true;
+  }
+  async expandUntrackedDirs(canonicalRoot, dirRelPaths, seenPaths, remainingBudget, filterOverrides, deadlineMs) {
+    return expandWorkspaceUntrackedDirs(
+      canonicalRoot,
+      dirRelPaths,
+      seenPaths,
+      remainingBudget,
+      (args, opts) => this.runGit(args, { ...opts, filterOverrides }),
+      () => this.assertLive(),
+      deadlineMs
+    );
+  }
+  async runGit(args, options) {
+    this.assertLive();
+    if (options.signal?.aborted) {
+      throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git operation was aborted.");
+    }
+    const remainingMs = this.remainingTimeoutMs(options.deadlineMs);
+    const gitBin = await this.getGitBin(options.cwd);
+    this.assertLive();
+    if (options.signal?.aborted) {
+      throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git operation was aborted.");
+    }
+    const childTimeoutMs = this.remainingTimeoutMs(options.deadlineMs);
+    const spawnArgs = options.filterOverrides !== void 0 ? [...SAFE_GIT_ARGS, ...options.filterOverrides.args, ...args] : [...SAFE_GIT_ARGS, ...args];
+    const spawnEnv = options.filterOverrides !== void 0 ? options.filterOverrides.env : this.sanitizedEnv;
+    return new Promise((resolvePromise, rejectPromise) => {
+      const child = this.spawnProcess(gitBin, spawnArgs, {
+        cwd: options.cwd,
+        env: spawnEnv,
+        stdio: ["ignore", "pipe", "pipe"],
+        windowsHide: true
+      });
+      let settled = false;
+      let timedOut = false;
+      let aborted2 = false;
+      let stdoutTruncated = false;
+      let stdoutBytes = 0;
+      let stderrBytes = 0;
+      const stdoutChunks = [];
+      const stderrChunks = [];
+      let markDone;
+      const done = new Promise((resolveDone) => {
+        markDone = resolveDone;
+      });
+      const activeEntry = { child, done };
+      this.activeChildren.add(activeEntry);
+      const cleanup = () => {
+        clearTimeout(timer2);
+        this.lifetime.signal.removeEventListener("abort", onAbort);
+        options.signal?.removeEventListener("abort", onAbort);
+        this.activeChildren.delete(activeEntry);
+        markDone();
+      };
+      const onAbort = () => {
+        aborted2 = true;
+        killProcess(child);
+      };
+      this.lifetime.signal.addEventListener("abort", onAbort, { once: true });
+      options.signal?.addEventListener("abort", onAbort, { once: true });
+      if (this.lifetime.signal.aborted || options.signal?.aborted) {
+        onAbort();
+      }
+      const timer2 = setTimeout(() => {
+        timedOut = true;
+        killProcess(child);
+      }, Math.min(remainingMs, childTimeoutMs));
+      timer2.unref?.();
+      child.stdout.on("data", (chunk) => {
+        if (stdoutTruncated) return;
+        if (stdoutBytes + chunk.length > options.maxStdoutBytes) {
+          const remaining = options.maxStdoutBytes - stdoutBytes;
+          if (remaining > 0) {
+            stdoutChunks.push(chunk.subarray(0, remaining));
+            stdoutBytes += remaining;
+          }
+          stdoutTruncated = true;
+          killProcess(child);
+          return;
+        }
+        stdoutChunks.push(chunk);
+        stdoutBytes += chunk.length;
+      });
+      child.stderr.on("data", (chunk) => {
+        if (stderrBytes >= MAX_STDERR_BYTES) return;
+        const remaining = MAX_STDERR_BYTES - stderrBytes;
+        const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+        stderrChunks.push(slice);
+        stderrBytes += slice.length;
+      });
+      child.once("error", (error62) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (aborted2) {
+          rejectPromise(new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git service is closed."));
+          return;
+        }
+        if (error62.code === "ENOENT") {
+          rejectPromise(new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this Host."));
+          return;
+        }
+        rejectPromise(new RpcError("WORKSPACE_GIT_FAILED", "The workspace git command failed."));
+      });
+      child.once("close", (code) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        const stdout = Buffer.concat(stdoutChunks);
+        const stderr = Buffer.concat(stderrChunks).toString("utf8");
+        if (aborted2) {
+          rejectPromise(new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git service is closed."));
+          return;
+        }
+        if (timedOut) {
+          rejectPromise(new RpcError("RPC_TIMEOUT", "The workspace git command timed out.", void 0, true));
+          return;
+        }
+        if (stdoutTruncated && options.allowTruncate) {
+          resolvePromise({ exitCode: 0, stdout, stderr, stdoutTruncated: true });
+          return;
+        }
+        if (code !== 0 && isDubiousOwnershipStderr(stderr)) {
+          rejectPromise(new RpcError(
+            "WORKSPACE_GIT_UNSAFE_REPO",
+            "Git rejected this workspace because of repository ownership checks."
+          ));
+          return;
+        }
+        resolvePromise({
+          exitCode: code ?? 1,
+          stdout,
+          stderr,
+          stdoutTruncated
+        });
+      });
+    });
+  }
+};
+function emptyStatusResult(scope3) {
+  return {
+    isGitRepo: false,
+    hasHead: false,
+    scope: scope3,
+    files: [],
+    totalFiles: 0,
+    truncated: false,
+    totalAdditions: 0,
+    totalDeletions: 0
+  };
+}
+function emptyDiffResult(scope3, path, isGitRepo) {
+  return {
+    isGitRepo,
+    ...path === void 0 ? {} : { path },
+    scope: scope3,
+    diff: "",
+    bytes: 0,
+    lines: 0,
+    additions: 0,
+    deletions: 0,
+    isBinary: false,
+    truncated: false
+  };
+}
+function readPathEnv(env, platform3) {
+  if (platform3 !== "win32") return env.PATH;
+  if (typeof env.PATH === "string") return env.PATH;
+  if (typeof env.Path === "string") return env.Path;
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toLowerCase() === "path" && typeof value === "string") return value;
+  }
+  return void 0;
+}
+function stripOuterQuotes(value, platform3) {
+  if (platform3 !== "win32") return value;
+  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+    return value.slice(1, -1);
+  }
+  return value;
+}
+function isStrictAbsolutePath(value, platform3) {
+  if (platform3 === "win32") {
+    if (/^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\")) return true;
+    if (process.platform !== "win32" && value.startsWith("/")) return true;
+    return false;
+  }
+  return value.startsWith("/");
+}
+function normalizeDirForCompare(dir, platform3) {
+  let normalized = normalize(dir);
+  if (platform3 === "win32") {
+    normalized = normalized.replaceAll("/", "\\").replace(/[\\]+$/, "");
+    if (/^[A-Za-z]:$/.test(normalized)) normalized += "\\";
+    return normalized.toLowerCase();
+  }
+  normalized = normalized.replace(/\/+$/, "");
+  return normalized.length === 0 ? "/" : normalized;
+}
+async function collectExcludedDirs(cwd2, platform3) {
+  const excluded = /* @__PURE__ */ new Set();
+  if (!cwd2) return excluded;
+  excluded.add(normalizeDirForCompare(cwd2, platform3));
+  try {
+    const canonical = await realpath2(cwd2);
+    excluded.add(normalizeDirForCompare(canonical, platform3));
+  } catch {
+  }
+  return excluded;
+}
+async function isSameDirectory(left, right, platform3) {
+  if (normalizeDirForCompare(left, platform3) === normalizeDirForCompare(right, platform3)) return true;
+  try {
+    const [realLeft, realRight] = await Promise.all([realpath2(left), realpath2(right)]);
+    return normalizeDirForCompare(realLeft, platform3) === normalizeDirForCompare(realRight, platform3);
+  } catch {
+    return false;
+  }
+}
+function killProcess(child) {
+  try {
+    child.kill("SIGKILL");
+  } catch {
+  }
+}
+function isDubiousOwnershipStderr(stderr) {
+  return /dubious ownership/i.test(stderr);
+}
+function isNotGitRepoStderr(stderr) {
+  return /not a git repository/i.test(stderr) || /must be run in a work tree/i.test(stderr) || /cannot use bare repository/i.test(stderr);
+}
+function isPathOutside(rel) {
+  return rel === ".." || rel.startsWith(`..${sep2}`) || isAbsolute3(rel);
+}
+function isAllowedWorkspaceGitPath(relPath) {
+  if (!isSafeWorkspaceGitRelativePath(relPath)) return false;
+  return !relPath.split("/").some((segment) => segment.toLowerCase() === ".git");
+}
+async function validateCanonicalDirectory(sourceRoot) {
+  if (!isAbsolute3(sourceRoot)) {
+    throw new Error("Workspace root must be absolute.");
+  }
+  const canonical = await realpath2(sourceRoot);
+  const info = await lstat5(canonical);
+  if (info.isSymbolicLink() || !info.isDirectory()) {
+    throw new Error("Workspace root must be a directory.");
+  }
+  return canonical;
+}
+async function verifyDirectoryNoSymlinks(canonicalRoot, relDir) {
+  const segments = relDir.split("/");
+  let current = canonicalRoot;
+  for (const segment of segments) {
+    current = join7(current, segment);
+    if (isPathOutside(relative(canonicalRoot, current))) return void 0;
+    try {
+      const info = await lstat5(current);
+      if (info.isSymbolicLink() || !info.isDirectory()) return void 0;
+    } catch {
+      return void 0;
+    }
+  }
+  try {
+    const canonical = await realpath2(current);
+    if (isPathOutside(relative(canonicalRoot, canonical))) return void 0;
+    return canonical;
+  } catch {
+    return void 0;
+  }
+}
+async function validateTargetPath(canonicalRoot, relPath) {
+  const segments = relPath.split("/");
+  let current = canonicalRoot;
+  for (let index = 0; index < segments.length - 1; index += 1) {
+    current = join7(current, segments[index]);
+    if (isPathOutside(relative(canonicalRoot, current))) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+    }
+    let dirInfo;
+    try {
+      dirInfo = await lstat5(current);
+    } catch (error62) {
+      if (error62.code === "ENOENT") {
+        return { exists: false, isFile: false, absolutePath: join7(canonicalRoot, ...segments) };
+      }
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
+    }
+    if (dirInfo.isSymbolicLink()) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
+    }
+    if (!dirInfo.isDirectory()) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "An ancestor path is not a directory.", "not-regular-file");
+    }
+  }
+  const target3 = join7(current, segments[segments.length - 1]);
+  if (isPathOutside(relative(canonicalRoot, target3))) {
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+  }
+  let targetInfo;
+  try {
+    targetInfo = await lstat5(target3);
+  } catch (error62) {
+    if (error62.code === "ENOENT") {
+      return { exists: false, isFile: false, absolutePath: target3 };
+    }
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
+  }
+  if (targetInfo.isSymbolicLink()) {
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
+  }
+  try {
+    const canonicalTarget = await realpath2(target3);
+    if (process.platform === "win32") {
+      if (parse3(canonicalRoot).root.toLowerCase() !== parse3(canonicalTarget).root.toLowerCase()) {
+        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+      }
+    }
+    if (isPathOutside(relative(canonicalRoot, canonicalTarget))) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+    }
+  } catch (error62) {
+    if (error62 instanceof RpcError) throw error62;
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
+  }
+  return {
+    exists: true,
+    isFile: targetInfo.isFile(),
+    absolutePath: target3
+  };
+}
+async function isRegularUntrackedFile(canonicalRoot, relPath) {
+  try {
+    const check2 = await validateTargetPath(canonicalRoot, relPath);
+    return check2.exists && check2.isFile;
+  } catch {
+    return false;
+  }
+}
+async function readBoundedRegularText(filePath, maxBytes2) {
+  let info;
+  try {
+    info = await lstat5(filePath);
+  } catch {
+    return void 0;
+  }
+  if (info.isSymbolicLink() || !info.isFile()) return void 0;
+  let handle;
+  try {
+    handle = await open4(filePath, constants2.O_RDONLY | (constants2.O_NOFOLLOW ?? 0));
+  } catch {
+    return void 0;
+  }
+  try {
+    const statInfo = await handle.stat();
+    if (!statInfo.isFile() || statInfo.size > maxBytes2) return void 0;
+    const readResult = await readHandleBounded(handle, maxBytes2);
+    if (readResult.exceededLimit) return void 0;
+    return readResult.data.toString("utf8");
+  } catch {
+    return void 0;
+  } finally {
+    await handle.close().catch(() => void 0);
+  }
+}
+function splitNulTerminated(buffer3) {
+  const tokens = [];
+  let start = 0;
+  for (let index = 0; index < buffer3.length; index += 1) {
+    if (buffer3[index] === 0) {
+      tokens.push(buffer3.subarray(start, index).toString("utf8"));
+      start = index + 1;
+    }
+  }
+  return {
+    tokens,
+    hadTrailingRemainder: start < buffer3.length
+  };
+}
+function parsePorcelainZ(buffer3, stdoutTruncated) {
+  const { tokens, hadTrailingRemainder } = splitNulTerminated(buffer3);
+  let truncated = stdoutTruncated || hadTrailingRemainder;
+  const entries = [];
+  let index = 0;
+  while (index < tokens.length) {
+    const token = tokens[index++];
+    if (token.length < 4 || token[2] !== " ") {
+      if (stdoutTruncated) truncated = true;
+      continue;
+    }
+    const x = token[0];
+    const y = token[1];
+    const rawPath = token.slice(3);
+    if (x === "R" || x === "C" || y === "R" || y === "C") {
+      const rawOldPath = tokens[index++];
+      if (rawOldPath === void 0) {
+        truncated = true;
+        break;
+      }
+      entries.push({ x, y, rawPath, rawOldPath });
+    } else {
+      entries.push({ x, y, rawPath });
+    }
+  }
+  return { entries, truncated };
+}
+function parseNumstatZ(buffer3, stdoutTruncated) {
+  const { tokens } = splitNulTerminated(buffer3);
+  const map2 = /* @__PURE__ */ new Map();
+  let index = 0;
+  while (index < tokens.length) {
+    const token = tokens[index++];
+    const firstTab = token.indexOf("	");
+    if (firstTab < 0) continue;
+    const secondTab = token.indexOf("	", firstTab + 1);
+    if (secondTab < 0) continue;
+    const addStr = token.slice(0, firstTab);
+    const delStr = token.slice(firstTab + 1, secondTab);
+    let filePath = token.slice(secondTab + 1);
+    if (filePath.length === 0) {
+      const oldPath = tokens[index++];
+      const newPath = tokens[index++];
+      if (oldPath === void 0 || newPath === void 0) {
+        if (stdoutTruncated) break;
+        break;
+      }
+      filePath = newPath;
+    }
+    if (!isAllowedWorkspaceGitPath(filePath)) continue;
+    const isBinary2 = addStr === "-" || delStr === "-";
+    const parsedAdd = isBinary2 ? null : Number.parseInt(addStr, 10);
+    const parsedDel = isBinary2 ? null : Number.parseInt(delStr, 10);
+    map2.set(filePath, {
+      additions: parsedAdd !== null && Number.isSafeInteger(parsedAdd) && parsedAdd >= 0 ? parsedAdd : null,
+      deletions: parsedDel !== null && Number.isSafeInteger(parsedDel) && parsedDel >= 0 ? parsedDel : null,
+      isBinary: isBinary2
+    });
+  }
+  return map2;
+}
+function stripRepoPrefix(repoRelativePath, prefix) {
+  if (prefix.length === 0) return repoRelativePath;
+  if (!repoRelativePath.startsWith(prefix)) return void 0;
+  return repoRelativePath.slice(prefix.length);
+}
+function stripUntrackedDirPrefix(repoDirPath, prefix) {
+  if (prefix.length === 0) {
+    const stripped2 = repoDirPath.replace(/\/+$/, "");
+    return stripped2.length === 0 ? void 0 : stripped2;
+  }
+  if (repoDirPath === prefix) return "";
+  if (!repoDirPath.startsWith(prefix)) return void 0;
+  const stripped = repoDirPath.slice(prefix.length).replace(/\/+$/, "");
+  return stripped.length === 0 ? "" : stripped;
+}
+function isUnmergedPair(x, y) {
+  return x === "U" || y === "U" || x === "A" && y === "A" || x === "D" && y === "D";
+}
+function mapPorcelainChar(ch) {
+  switch (ch) {
+    case "A":
+      return "added";
+    case "D":
+      return "deleted";
+    case "R":
+      return "renamed";
+    case "C":
+      return "copied";
+    default:
+      return "modified";
+  }
+}
+function classifyTrackedStatus(x, y, isUnmerged, scope3) {
+  if (isUnmerged) return "unmerged";
+  if (scope3 === "staged") return mapPorcelainChar(x);
+  if (scope3 === "unstaged") return mapPorcelainChar(y);
+  if (x === "R") return "renamed";
+  if (x === "C") return "copied";
+  if (x === "D" || y === "D") return "deleted";
+  if (x !== " ") return mapPorcelainChar(x);
+  return mapPorcelainChar(y);
+}
+async function inspectUntrackedFile(canonicalRoot, relPath) {
+  let check2;
+  try {
+    check2 = await validateTargetPath(canonicalRoot, relPath);
+  } catch {
+    return void 0;
+  }
+  if (!check2.exists || !check2.isFile) return void 0;
+  let handle;
+  try {
+    handle = await open4(check2.absolutePath, constants2.O_RDONLY | (constants2.O_NOFOLLOW ?? 0));
+  } catch {
+    return void 0;
+  }
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > UNTRACKED_MAX_BYTES) return void 0;
+    const readResult = await readHandleBounded(handle, UNTRACKED_MAX_BYTES);
+    if (readResult.exceededLimit) return void 0;
+    const data2 = readResult.data;
+    if (isBinaryBuffer(data2)) {
+      return { additions: null, deletions: null, isBinary: true };
+    }
+    return {
+      additions: countBufferLines(data2),
+      deletions: 0,
+      isBinary: false
+    };
+  } catch {
+    return void 0;
+  } finally {
+    await handle.close().catch(() => void 0);
+  }
+}
+async function synthesizeUntrackedFileDiff(absolutePath, relPath, scope3) {
+  let handle;
+  try {
+    handle = await open4(absolutePath, constants2.O_RDONLY | (constants2.O_NOFOLLOW ?? 0));
+  } catch (error62) {
+    const code = error62.code;
+    if (code === "ELOOP") {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
+    }
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
+  }
+  let data2;
+  let exceededBytes;
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", "not-regular-file");
+    }
+    const readResult = await readHandleBounded(handle, WORKSPACE_GIT_MAX_DIFF_BYTES);
+    data2 = readResult.data;
+    exceededBytes = readResult.exceededLimit;
+  } finally {
+    await handle.close().catch(() => void 0);
+  }
+  if (isBinaryBuffer(data2)) {
+    return {
+      isGitRepo: true,
+      path: relPath,
+      scope: scope3,
+      diff: "",
+      bytes: 0,
+      lines: 0,
+      additions: 0,
+      deletions: 0,
+      isBinary: true,
+      truncated: false
+    };
+  }
+  const oldHeaderPath = formatGitDiffPath("a/", relPath);
+  const newHeaderPath = formatGitDiffPath("b/", relPath);
+  if (data2.length === 0) {
+    const emptyDiff = `diff --git ${oldHeaderPath} ${newHeaderPath}
+new file mode 100644
+`;
+    return {
+      isGitRepo: true,
+      path: relPath,
+      scope: scope3,
+      diff: emptyDiff,
+      bytes: Buffer.byteLength(emptyDiff, "utf8"),
+      lines: 2,
+      additions: 0,
+      deletions: 0,
+      isBinary: false,
+      truncated: false
+    };
+  }
+  let text = (exceededBytes ? trimIncompleteUtf8Tail(data2) : data2).toString("utf8");
+  let truncated = exceededBytes;
+  let truncatedReason = exceededBytes ? "max-bytes" : void 0;
+  if (exceededBytes && !text.endsWith("\n")) {
+    const lastNewline = text.lastIndexOf("\n");
+    if (lastNewline >= 0) {
+      text = text.slice(0, lastNewline + 1);
+    }
+  }
+  const hasTrailingNewline = text.endsWith("\n");
+  const contentLines = (hasTrailingNewline ? text.slice(0, -1) : text).split("\n");
+  const candidateLines = [
+    `diff --git ${oldHeaderPath} ${newHeaderPath}`,
+    "new file mode 100644",
+    "--- /dev/null",
+    `+++ ${newHeaderPath}`,
+    `@@ -0,0 +1,${contentLines.length} @@`,
+    ...contentLines.map((line) => `+${line}`)
+  ];
+  if (!hasTrailingNewline && !exceededBytes) {
+    candidateLines.push("\\ No newline at end of file");
+  }
+  const keptLines = [];
+  let keptBytes = 0;
+  let endedWithNewline = true;
+  for (const line of candidateLines) {
+    if (keptLines.length >= WORKSPACE_GIT_MAX_DIFF_LINES) {
+      truncated = true;
+      truncatedReason = "max-lines";
+      break;
+    }
+    const lineBytes = Buffer.byteLength(line, "utf8") + 1;
+    if (keptBytes + lineBytes > WORKSPACE_GIT_MAX_DIFF_BYTES) {
+      const remaining = WORKSPACE_GIT_MAX_DIFF_BYTES - keptBytes;
+      const hasAddedContentLine = keptLines.some((existing) => existing.startsWith("+") && !existing.startsWith("+++ "));
+      if (remaining > 1 && line.startsWith("+") && !hasAddedContentLine) {
+        const sliced = trimIncompleteUtf8Tail(Buffer.from(line, "utf8").subarray(0, remaining)).toString("utf8");
+        if (sliced.length > 0) {
+          keptLines.push(sliced);
+          keptBytes += Buffer.byteLength(sliced, "utf8");
+          endedWithNewline = false;
+        }
+      }
+      truncated = true;
+      truncatedReason = "max-bytes";
+      break;
+    }
+    keptLines.push(line);
+    keptBytes += lineBytes;
+  }
+  const diff = keptLines.length === 0 ? "" : endedWithNewline ? `${keptLines.join("\n")}
+` : keptLines.join("\n");
+  const { additions, deletions } = countUnifiedDiffChanges(keptLines);
+  return {
+    isGitRepo: true,
+    path: relPath,
+    scope: scope3,
+    diff,
+    bytes: Buffer.byteLength(diff, "utf8"),
+    lines: keptLines.length,
+    additions,
+    deletions,
+    isBinary: false,
+    truncated,
+    ...truncated && truncatedReason !== void 0 ? { truncatedReason } : {}
+  };
+}
+async function readHandleBounded(handle, maxBytes2) {
+  const chunks = [];
+  let total = 0;
+  const chunkSize = 32 * 1024;
+  while (total <= maxBytes2) {
+    const remaining = maxBytes2 + 1 - total;
+    const buffer3 = Buffer.allocUnsafe(Math.min(chunkSize, remaining));
+    const { bytesRead } = await handle.read(buffer3, 0, buffer3.length, total);
+    if (bytesRead === 0) break;
+    chunks.push(buffer3.subarray(0, bytesRead));
+    total += bytesRead;
+  }
+  const combined = Buffer.concat(chunks);
+  if (combined.length > maxBytes2) {
+    return { data: combined.subarray(0, maxBytes2), exceededLimit: true };
+  }
+  return { data: combined, exceededLimit: false };
+}
+function isBinaryBuffer(data2) {
+  const sniffLength = Math.min(data2.length, BINARY_SNIFF_BYTES);
+  return data2.subarray(0, sniffLength).includes(0);
+}
+function countBufferLines(data2) {
+  if (data2.length === 0) return 0;
+  let count = 0;
+  for (let index = 0; index < data2.length; index += 1) {
+    if (data2[index] === 10) count += 1;
+  }
+  if (data2[data2.length - 1] !== 10) count += 1;
+  return count;
+}
+function trimIncompleteUtf8Tail(buffer3) {
+  if (buffer3.length === 0) return buffer3;
+  let index = buffer3.length - 1;
+  let continuations = 0;
+  while (index >= 0 && continuations < 3 && (buffer3[index] & 192) === 128) {
+    index -= 1;
+    continuations += 1;
+  }
+  if (index < 0) return buffer3.subarray(0, 0);
+  const lead = buffer3[index];
+  let expectedLength = 1;
+  if ((lead & 128) === 0) {
+    expectedLength = 1;
+  } else if ((lead & 224) === 192) {
+    expectedLength = 2;
+  } else if ((lead & 240) === 224) {
+    expectedLength = 3;
+  } else if ((lead & 248) === 240) {
+    expectedLength = 4;
+  } else {
+    return buffer3.subarray(0, index);
+  }
+  const actualLength = buffer3.length - index;
+  return actualLength < expectedLength ? buffer3.subarray(0, index) : buffer3;
+}
+function formatGitDiffPath(prefix, relPath) {
+  const full = `${prefix}${relPath}`;
+  if (!/[\x00-\x1f\x7f"\\]/.test(relPath)) return full;
+  let escaped = "";
+  for (const ch of full) {
+    const code = ch.charCodeAt(0);
+    if (ch === "\\") escaped += "\\\\";
+    else if (ch === '"') escaped += '\\"';
+    else if (ch === "	") escaped += "\\t";
+    else if (ch === "\n") escaped += "\\n";
+    else if (ch === "\r") escaped += "\\r";
+    else if (code < 32 || code === 127) escaped += `\\${code.toString(8).padStart(3, "0")}`;
+    else escaped += ch;
+  }
+  return `"${escaped}"`;
+}
+function unquoteGitHeaderPath(raw) {
+  const trimmed = raw.trim();
+  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    return trimmed.slice(1, -1).replace(/\\(["\\tnr])/g, (_, ch) => {
+      if (ch === "t") return "	";
+      if (ch === "n") return "\n";
+      if (ch === "r") return "\r";
+      return ch;
+    });
+  }
+  return trimmed;
+}
+function extractDiffSectionPaths(headerLine) {
+  if (headerLine.startsWith("diff --cc ")) {
+    const p = unquoteGitHeaderPath(headerLine.slice("diff --cc ".length));
+    return p.length > 0 ? [p] : [];
+  }
+  if (headerLine.startsWith("diff --combined ")) {
+    const p = unquoteGitHeaderPath(headerLine.slice("diff --combined ".length));
+    return p.length > 0 ? [p] : [];
+  }
+  if (!headerLine.startsWith("diff --git ")) return [];
+  const rest = headerLine.slice("diff --git ".length);
+  const paths = [];
+  const stripPrefix = (raw, prefix) => {
+    const unquoted = unquoteGitHeaderPath(raw);
+    return unquoted.startsWith(prefix) ? unquoted.slice(prefix.length) : unquoted;
+  };
+  if (rest.startsWith('"')) {
+    let idx = 1;
+    while (idx < rest.length) {
+      if (rest[idx] === "\\") {
+        idx += 2;
+        continue;
+      }
+      if (rest[idx] === '"') {
+        idx += 1;
+        break;
+      }
+      idx += 1;
+    }
+    const left = rest.slice(0, idx);
+    const right = rest.slice(idx + 1);
+    if (left.length > 0) paths.push(stripPrefix(left, "a/"));
+    if (right.length > 0) paths.push(stripPrefix(right, "b/"));
+    return paths;
+  }
+  if (rest.endsWith('"')) {
+    const split3 = rest.indexOf(' "b/');
+    if (split3 > 0) {
+      paths.push(stripPrefix(rest.slice(0, split3), "a/"));
+      paths.push(stripPrefix(rest.slice(split3 + 1), "b/"));
+      return paths;
+    }
+  }
+  if (rest.startsWith("a/") && (rest.length - 1) % 2 === 0) {
+    const half = (rest.length - 1) / 2;
+    if (rest[half] === " " && rest.slice(half + 1, half + 3) === "b/" && rest.slice(2, half) === rest.slice(half + 3)) {
+      const same = rest.slice(2, half);
+      return [same, same];
+    }
+  }
+  const plain = /^a\/(.+?) b\/(.+)$/.exec(rest);
+  if (plain !== null && plain[1] !== void 0 && plain[2] !== void 0) {
+    return [plain[1], plain[2]];
+  }
+  return [];
+}
+function isDiffFileHeaderLine(line) {
+  return line.startsWith("diff --git ") || line.startsWith("diff --cc ") || line.startsWith("diff --combined ");
+}
+function filterAllowedDiffSections(lines) {
+  const result = [];
+  let keepCurrent = true;
+  for (const line of lines) {
+    if (isDiffFileHeaderLine(line)) {
+      const paths = extractDiffSectionPaths(line);
+      keepCurrent = paths.length > 0 && paths.every((p) => isAllowedWorkspaceGitPath(p));
+    }
+    if (keepCurrent) result.push(line);
+  }
+  return result;
+}
+function formatDiffOutput(rawStdout, stdoutTruncated, scope3, path) {
+  let truncated = stdoutTruncated;
+  let truncatedReason = stdoutTruncated ? "max-bytes" : void 0;
+  const cleanBuffer = stdoutTruncated ? trimIncompleteUtf8Tail(rawStdout) : rawStdout;
+  let text = cleanBuffer.toString("utf8");
+  if (stdoutTruncated && !text.endsWith("\n")) {
+    const lastNewline = text.lastIndexOf("\n");
+    if (lastNewline >= 0) {
+      text = text.slice(0, lastNewline + 1);
+    }
+  }
+  let linesList = text.length === 0 ? [] : text.endsWith("\n") ? text.slice(0, -1).split("\n") : text.split("\n");
+  if (path === void 0 && linesList.length > 0) {
+    const filtered = filterAllowedDiffSections(linesList);
+    if (filtered.length !== linesList.length) {
+      linesList = filtered;
+      text = linesList.length === 0 ? "" : `${linesList.join("\n")}
+`;
+    }
+  }
+  if (linesList.length > WORKSPACE_GIT_MAX_DIFF_LINES) {
+    linesList = linesList.slice(0, WORKSPACE_GIT_MAX_DIFF_LINES);
+    text = `${linesList.join("\n")}
+`;
+    truncated = true;
+    truncatedReason = "max-lines";
+  }
+  const isBinary2 = linesList.some(
+    (line) => /^Binary files .* differ$/.test(line) || line === "GIT binary patch"
+  );
+  const { additions, deletions } = countUnifiedDiffChanges(linesList);
+  return {
+    isGitRepo: true,
+    ...path === void 0 ? {} : { path },
+    scope: scope3,
+    diff: text,
+    bytes: Buffer.byteLength(text, "utf8"),
+    lines: linesList.length,
+    additions,
+    deletions,
+    isBinary: isBinary2,
+    truncated,
+    ...truncated && truncatedReason !== void 0 ? { truncatedReason } : {}
+  };
+}
+function countUnifiedDiffChanges(lines) {
+  let additions = 0;
+  let deletions = 0;
+  let hunkPrefixWidth = 0;
+  for (const line of lines) {
+    if (isDiffFileHeaderLine(line)) {
+      hunkPrefixWidth = 0;
+      continue;
+    }
+    if (line.startsWith("@@ ")) {
+      hunkPrefixWidth = 1;
+      continue;
+    }
+    const combinedMatch = COMBINED_HUNK_HEADER_RE.exec(line);
+    if (combinedMatch !== null && combinedMatch[1] !== void 0) {
+      hunkPrefixWidth = combinedMatch[1].length - 1;
+      continue;
+    }
+    if (hunkPrefixWidth === 0) continue;
+    if (line.startsWith("\\")) continue;
+    if (hunkPrefixWidth === 1) {
+      if (line.startsWith("+")) {
+        additions += 1;
+      } else if (line.startsWith("-")) {
+        deletions += 1;
+      } else if (!line.startsWith(" ")) {
+        hunkPrefixWidth = 0;
+      }
+      continue;
+    }
+    if (line.length < hunkPrefixWidth) {
+      hunkPrefixWidth = 0;
+      continue;
+    }
+    const prefix = line.slice(0, hunkPrefixWidth);
+    if (!/^[ +-]+$/.test(prefix)) {
+      hunkPrefixWidth = 0;
+      continue;
+    }
+    if (prefix.includes("+")) {
+      additions += 1;
+    } else if (prefix.includes("-")) {
+      deletions += 1;
+    }
+  }
+  return { additions, deletions };
+}
+async function expandWorkspaceUntrackedDirs(canonicalRoot, dirRelPaths, seenPaths, remainingBudget, runGit, assertLive, deadlineMs) {
+  const verifiedDirs = [];
+  let includeWholeWorkspace = false;
+  for (const dirRel of dirRelPaths) {
+    if (dirRel.length === 0) {
+      includeWholeWorkspace = true;
+      break;
+    }
+    if (!isAllowedWorkspaceGitPath(dirRel)) continue;
+    if (dirRel.split("/").includes("node_modules")) continue;
+    const verified = await verifyDirectoryNoSymlinks(canonicalRoot, dirRel);
+    if (verified !== void 0) {
+      verifiedDirs.push(dirRel);
+    }
+  }
+  const targets = includeWholeWorkspace ? ["."] : verifiedDirs;
+  if (targets.length === 0) {
+    return { files: [], truncated: false };
+  }
+  const lsResult = await runGit(
+    ["--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--", ...targets],
+    {
+      cwd: canonicalRoot,
+      allowTruncate: true,
+      maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
+      deadlineMs
+    }
+  );
+  if (lsResult.exitCode !== 0 && !lsResult.stdoutTruncated) {
+    return { files: [], truncated: false };
+  }
+  const { tokens, hadTrailingRemainder } = splitNulTerminated(lsResult.stdout);
+  const collected = [];
+  let truncated = lsResult.stdoutTruncated || hadTrailingRemainder;
+  for (const rawPath of tokens) {
+    assertLive();
+    if (rawPath.length === 0) continue;
+    const relPath = rawPath.replace(/\/+$/, "");
+    if (!isAllowedWorkspaceGitPath(relPath)) continue;
+    if (relPath.split("/").includes("node_modules")) continue;
+    if (seenPaths.has(relPath)) continue;
+    if (!await isRegularUntrackedFile(canonicalRoot, relPath)) continue;
+    if (collected.length >= remainingBudget) {
+      truncated = true;
+      break;
+    }
+    seenPaths.add(relPath);
+    collected.push(relPath);
+  }
+  return { files: collected, truncated };
+}
+
+// packages/plugin/src/workspace-turn-diff.ts
+var MAX_TURN_SNAPSHOT_FILE_BYTES = 256 * 1024;
+var MAX_TURN_BYTES = 2 * 1024 * 1024;
+var MAX_GLOBAL_TURN_DIFF_BYTES = 16 * 1024 * 1024;
+var MAX_PRE_DIRTY_FILES = 500;
+var MAX_PRE_DIRTY_STATUS_ENTRIES = 2e3;
+var MAX_PRE_DIRTY_BYTES = 8 * 1024 * 1024;
+var DEFAULT_MAX_TRACKED_SESSIONS = 256;
+var DEFAULT_TURN_STARTING_TIMEOUT_MS = 1200;
+var MAX_MYERS_PATHOLOGICAL_LINES = 8192;
+var MAX_MYERS_PATHOLOGICAL_D = 2048;
+async function raceTurnStarting(observer, sessionId, nativeTurnId, timeoutMs = DEFAULT_TURN_STARTING_TIMEOUT_MS) {
+  if (observer === void 0) return;
+  let timer2;
+  try {
+    await Promise.race([
+      Promise.resolve(observer.onTurnStarting(sessionId, nativeTurnId)).catch(() => void 0),
+      new Promise((resolve12) => {
+        timer2 = setTimeout(resolve12, timeoutMs);
+        timer2.unref?.();
+      })
+    ]);
+  } finally {
+    if (timer2 !== void 0) clearTimeout(timer2);
+  }
+}
+function computeUnifiedDiff(oldText, newText, path, contextLines = WORKSPACE_GIT_DEFAULT_CONTEXT_LINES, options = {}) {
+  const oldMissing = options.oldMissing === true;
+  const newMissing = options.newMissing === true;
+  const maxBytes2 = options.maxBytes ?? WORKSPACE_GIT_MAX_DIFF_BYTES;
+  const maxLines = options.maxLines ?? WORKSPACE_GIT_MAX_DIFF_LINES;
+  const clampedContext = Math.max(0, Math.min(WORKSPACE_GIT_MAX_CONTEXT_LINES, Math.floor(contextLines)));
+  if (!oldMissing && !newMissing && oldText === newText) {
+    return { diff: "", bytes: 0, lines: 0, additions: 0, deletions: 0, truncated: false };
+  }
+  const oldHeaderPath = formatGitDiffPath("a/", path);
+  const newHeaderPath = formatGitDiffPath("b/", path);
+  if (oldMissing && newText.length === 0) {
+    return formatCandidateDiffLines(
+      [`diff --git ${oldHeaderPath} ${newHeaderPath}`, "new file mode 100644"],
+      maxBytes2,
+      maxLines
+    );
+  }
+  if (newMissing && oldText.length === 0) {
+    return formatCandidateDiffLines(
+      [`diff --git ${oldHeaderPath} ${newHeaderPath}`, "deleted file mode 100644"],
+      maxBytes2,
+      maxLines
+    );
+  }
+  const oldSplit = splitDiffLines(oldMissing ? "" : oldText);
+  const newSplit = splitDiffLines(newMissing ? "" : newText);
+  const ops = computeLineOps(oldSplit.lines, newSplit.lines, oldSplit.noNewline, newSplit.noNewline);
+  const hunks = groupOpsIntoHunks(ops, clampedContext);
+  if (hunks.length === 0 && !oldMissing && !newMissing) {
+    return { diff: "", bytes: 0, lines: 0, additions: 0, deletions: 0, truncated: false };
+  }
+  const candidateLines = [`diff --git ${oldHeaderPath} ${newHeaderPath}`];
+  if (oldMissing) {
+    candidateLines.push("new file mode 100644", "--- /dev/null", `+++ ${newHeaderPath}`);
+  } else if (newMissing) {
+    candidateLines.push("deleted file mode 100644", `--- ${oldHeaderPath}`, "+++ /dev/null");
+  } else {
+    candidateLines.push(`--- ${oldHeaderPath}`, `+++ ${newHeaderPath}`);
+  }
+  for (const hunk of hunks) {
+    const orderedOps = orderHunkOps(ops.slice(hunk.startOp, hunk.endOp));
+    let oldCount = 0;
+    let newCount = 0;
+    for (const op of orderedOps) {
+      if (op.kind === "equal") {
+        oldCount += 1;
+        newCount += 1;
+      } else if (op.kind === "delete") {
+        oldCount += 1;
+      } else {
+        newCount += 1;
+      }
+    }
+    const oldStart = oldCount === 0 ? hunk.oldBefore : hunk.oldBefore + 1;
+    const newStart = newCount === 0 ? hunk.newBefore : hunk.newBefore + 1;
+    candidateLines.push(`@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`);
+    for (let idx = 0; idx < orderedOps.length; idx += 1) {
+      const op = orderedOps[idx];
+      if (op.kind === "equal") {
+        candidateLines.push(` ${oldSplit.lines[op.oldIdx]}`);
+        if (op.oldIdx === oldSplit.lines.length - 1 && op.newIdx === newSplit.lines.length - 1 && oldSplit.noNewline && newSplit.noNewline) {
+          candidateLines.push("\\ No newline at end of file");
+        }
+      } else if (op.kind === "delete") {
+        candidateLines.push(`-${oldSplit.lines[op.oldIdx]}`);
+        if (op.oldIdx === oldSplit.lines.length - 1 && oldSplit.noNewline) {
+          candidateLines.push("\\ No newline at end of file");
+        }
+      } else {
+        candidateLines.push(`+${newSplit.lines[op.newIdx]}`);
+        if (op.newIdx === newSplit.lines.length - 1 && newSplit.noNewline) {
+          candidateLines.push("\\ No newline at end of file");
+        }
+      }
+    }
+  }
+  return formatCandidateDiffLines(candidateLines, maxBytes2, maxLines);
+}
+var WorkspaceTurnDiffStore = class {
+  constructor(resolveRepo, options = {}) {
+    this.resolveRepo = resolveRepo;
+    this.maxSnapshotFileBytes = options.maxSnapshotFileBytes ?? MAX_TURN_SNAPSHOT_FILE_BYTES;
+    this.maxTurnBytes = options.maxTurnBytes ?? MAX_TURN_BYTES;
+    this.maxGlobalBytes = options.maxGlobalBytes ?? MAX_GLOBAL_TURN_DIFF_BYTES;
+    this.maxTurnsPerSession = options.maxTurnsPerSession ?? WORKSPACE_GIT_MAX_TURNS;
+    this.maxFilesPerTurn = options.maxFilesPerTurn ?? WORKSPACE_GIT_MAX_FILES;
+    this.maxTrackedSessions = Math.max(1, options.maxTrackedSessions ?? DEFAULT_MAX_TRACKED_SESSIONS);
+    this.operationTimeoutMs = options.operationTimeoutMs ?? WORKSPACE_GIT_TIMEOUT_MS;
+    this.now = options.now ?? Date.now;
+  }
+  lifetime = new AbortController();
+  sessions = /* @__PURE__ */ new Map();
+  globalOrder = /* @__PURE__ */ new Map();
+  maxSnapshotFileBytes;
+  maxTurnBytes;
+  maxGlobalBytes;
+  maxTurnsPerSession;
+  maxFilesPerTurn;
+  maxTrackedSessions;
+  operationTimeoutMs;
+  now;
+  totalBytes = 0;
+  closed = false;
+  onTurnStarting(sessionId, nativeTurnId) {
+    if (this.closed || sessionId.length === 0) return Promise.resolve();
+    return this.enqueue(sessionId, () => this.handleTurnStart(sessionId, normalizeNativeTurnId(nativeTurnId)));
+  }
+  onTurnStarted(sessionId, nativeTurnId) {
+    if (this.closed || sessionId.length === 0) return;
+    void this.enqueue(sessionId, () => this.handleTurnStart(sessionId, normalizeNativeTurnId(nativeTurnId)));
+  }
+  onTurnEnded(sessionId, outcome, nativeTurnId) {
+    if (this.closed || sessionId.length === 0) return;
+    void this.enqueue(sessionId, () => this.handleTurnEnd(sessionId, outcome, normalizeNativeTurnId(nativeTurnId)));
+  }
+  async listTurns(sessionId) {
+    this.assertLive();
+    await this.flushSession(sessionId);
+    this.assertLive();
+    const session2 = this.sessions.get(sessionId);
+    if (session2 === void 0 || session2.turns.length === 0) {
+      return { isGitRepo: true, turns: [] };
+    }
+    const turns = session2.turns.map((turn) => ({
+      turnId: turn.turnId,
+      ...turn.nativeTurnId === void 0 ? {} : { nativeTurnId: turn.nativeTurnId },
+      turnIndex: turn.turnIndex,
+      startedAt: turn.startedAt,
+      endedAt: turn.endedAt,
+      outcome: turn.outcome,
+      files: turn.files.map((file2) => ({ ...file2.entry })),
+      totalFiles: turn.totalFiles,
+      truncated: turn.truncated,
+      totalAdditions: turn.totalAdditions,
+      totalDeletions: turn.totalDeletions
+    }));
+    return { isGitRepo: true, turns };
+  }
+  async getTurnStatus(sessionId, turnId, scope3, fallbackRepoMeta) {
+    this.assertLive();
+    await this.flushSession(sessionId);
+    this.assertLive();
+    const turn = this.findAndTouchTurn(sessionId, turnId);
+    const scopedFiles = turn.files.filter((file2) => matchesScope(file2.entry, scope3)).map((file2) => ({ ...file2.entry }));
+    let totalAdditions = 0;
+    let totalDeletions = 0;
+    for (const file2 of scopedFiles) {
+      if (file2.additions !== null) totalAdditions += file2.additions;
+      if (file2.deletions !== null) totalDeletions += file2.deletions;
+    }
+    const branch = turn.branch ?? fallbackRepoMeta?.branch;
+    const headShortSha = turn.headShortSha ?? fallbackRepoMeta?.headShortSha;
+    const hasHead = turn.hasHead || fallbackRepoMeta?.hasHead === true;
+    return {
+      isGitRepo: true,
+      ...branch === void 0 ? {} : { branch },
+      ...headShortSha === void 0 ? {} : { headShortSha },
+      hasHead,
+      scope: scope3,
+      turnId: turn.turnId,
+      files: scopedFiles,
+      totalFiles: scope3 === "all" ? turn.totalFiles : scopedFiles.length,
+      truncated: scope3 === "all" ? turn.truncated : false,
+      totalAdditions,
+      totalDeletions
+    };
+  }
+  async getTurnDiff(sessionId, turnId, path, scope3, contextLines = WORKSPACE_GIT_DEFAULT_CONTEXT_LINES) {
+    this.assertLive();
+    await this.flushSession(sessionId);
+    this.assertLive();
+    const turn = this.findAndTouchTurn(sessionId, turnId);
+    const scopedFiles = turn.files.filter((file2) => matchesScope(file2.entry, scope3));
+    if (path !== void 0) {
+      const target3 = scopedFiles.find((file2) => file2.entry.path === path);
+      if (target3 === void 0) {
+        return emptyTurnDiffResult(scope3, turn.turnId, path);
+      }
+      if (target3.entry.isBinary) {
+        return {
+          isGitRepo: true,
+          path,
+          scope: scope3,
+          turnId: turn.turnId,
+          diff: "",
+          bytes: 0,
+          lines: 0,
+          additions: 0,
+          deletions: 0,
+          isBinary: true,
+          truncated: false
+        };
+      }
+      if (target3.tooLarge) {
+        return {
+          isGitRepo: true,
+          path,
+          scope: scope3,
+          turnId: turn.turnId,
+          diff: "",
+          bytes: 0,
+          lines: 0,
+          additions: 0,
+          deletions: 0,
+          isBinary: false,
+          truncated: true,
+          truncatedReason: "max-bytes"
+        };
+      }
+      const computed = computeUnifiedDiff(target3.beforeText, target3.afterText, target3.entry.path, contextLines, {
+        oldMissing: target3.beforeMissing,
+        newMissing: target3.afterMissing,
+        maxBytes: WORKSPACE_GIT_MAX_DIFF_BYTES,
+        maxLines: WORKSPACE_GIT_MAX_DIFF_LINES
+      });
+      return {
+        isGitRepo: true,
+        path,
+        scope: scope3,
+        turnId: turn.turnId,
+        diff: computed.diff,
+        bytes: computed.bytes,
+        lines: computed.lines,
+        additions: computed.additions,
+        deletions: computed.deletions,
+        isBinary: false,
+        truncated: computed.truncated,
+        ...computed.truncated && computed.truncatedReason !== void 0 ? { truncatedReason: computed.truncatedReason } : {}
+      };
+    }
+    const parts = [];
+    let totalBytes = 0;
+    let totalLines = 0;
+    let totalAdditions = 0;
+    let totalDeletions = 0;
+    let anyBinary = false;
+    let truncated = turn.truncated;
+    let truncatedReason = turn.truncated ? "max-bytes" : void 0;
+    for (const file2 of scopedFiles) {
+      if (totalLines >= WORKSPACE_GIT_MAX_DIFF_LINES) {
+        truncated = true;
+        truncatedReason = "max-lines";
+        break;
+      }
+      if (totalBytes >= WORKSPACE_GIT_MAX_DIFF_BYTES) {
+        truncated = true;
+        truncatedReason = "max-bytes";
+        break;
+      }
+      const remainingBytes = WORKSPACE_GIT_MAX_DIFF_BYTES - totalBytes;
+      const remainingLines = WORKSPACE_GIT_MAX_DIFF_LINES - totalLines;
+      if (file2.entry.isBinary) {
+        anyBinary = true;
+        const oldHeader = formatGitDiffPath("a/", file2.entry.path);
+        const newHeader = formatGitDiffPath("b/", file2.entry.path);
+        const binarySection = formatCandidateDiffLines(
+          [
+            `diff --git ${oldHeader} ${newHeader}`,
+            `Binary files ${file2.beforeMissing ? "/dev/null" : oldHeader} and ${file2.afterMissing ? "/dev/null" : newHeader} differ`
+          ],
+          remainingBytes,
+          remainingLines
+        );
+        if (binarySection.diff.length > 0) {
+          parts.push(binarySection.diff);
+          totalBytes += binarySection.bytes;
+          totalLines += binarySection.lines;
+        }
+        if (binarySection.truncated) {
+          truncated = true;
+          truncatedReason = binarySection.truncatedReason;
+          break;
+        }
+        continue;
+      }
+      if (file2.tooLarge) {
+        truncated = true;
+        truncatedReason ??= "max-bytes";
+        continue;
+      }
+      const computed = computeUnifiedDiff(file2.beforeText, file2.afterText, file2.entry.path, contextLines, {
+        oldMissing: file2.beforeMissing,
+        newMissing: file2.afterMissing,
+        maxBytes: remainingBytes,
+        maxLines: remainingLines
+      });
+      if (computed.diff.length > 0) {
+        parts.push(computed.diff);
+        totalBytes += computed.bytes;
+        totalLines += computed.lines;
+        totalAdditions += computed.additions;
+        totalDeletions += computed.deletions;
+      }
+      if (computed.truncated) {
+        truncated = true;
+        truncatedReason = computed.truncatedReason;
+        break;
+      }
+    }
+    const combinedDiff = parts.join("");
+    return {
+      isGitRepo: true,
+      scope: scope3,
+      turnId: turn.turnId,
+      diff: combinedDiff,
+      bytes: Buffer.byteLength(combinedDiff, "utf8"),
+      lines: totalLines,
+      additions: totalAdditions,
+      deletions: totalDeletions,
+      isBinary: anyBinary,
+      truncated,
+      ...truncated && truncatedReason !== void 0 ? { truncatedReason } : {}
+    };
+  }
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.lifetime.abort();
+    this.sessions.clear();
+    this.globalOrder.clear();
+    this.totalBytes = 0;
+  }
+  assertLive() {
+    if (this.closed || this.lifetime.signal.aborted) {
+      throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git service is closed.");
+    }
+  }
+  getOrCreateSession(sessionId) {
+    let state2 = this.sessions.get(sessionId);
+    if (state2 !== void 0) {
+      this.sessions.delete(sessionId);
+      this.sessions.set(sessionId, state2);
+      return state2;
+    }
+    while (this.sessions.size >= this.maxTrackedSessions) {
+      let evicted = false;
+      for (const [candidateId, candidateState] of this.sessions) {
+        if (candidateState.activeTurn !== void 0) continue;
+        for (const turn of candidateState.turns) {
+          this.removeFromGlobalOrder(candidateId, turn.turnId, turn.storedBytes);
+        }
+        candidateState.turns.length = 0;
+        candidateState.lastEndSnapshots = void 0;
+        this.sessions.delete(candidateId);
+        evicted = true;
+        break;
+      }
+      if (!evicted) break;
+    }
+    state2 = {
+      chain: Promise.resolve(),
+      nextTurnIndex: 1,
+      turns: []
+    };
+    this.sessions.set(sessionId, state2);
+    return state2;
+  }
+  pruneSessionIfEmpty(sessionId) {
+    const session2 = this.sessions.get(sessionId);
+    if (session2 === void 0) return;
+    if (session2.turns.length === 0 && session2.activeTurn === void 0) {
+      session2.lastEndSnapshots = void 0;
+      this.sessions.delete(sessionId);
+    }
+  }
+  enqueue(sessionId, work) {
+    const session2 = this.getOrCreateSession(sessionId);
+    const next = session2.chain.catch(() => void 0).then(async () => {
+      if (this.closed) return;
+      await work();
+    }).catch(() => void 0);
+    session2.chain = next;
+    return next;
+  }
+  async flushSession(sessionId) {
+    const session2 = this.sessions.get(sessionId);
+    if (session2 === void 0) return;
+    await session2.chain.catch(() => void 0);
+  }
+  findAndTouchTurn(sessionId, turnId) {
+    const session2 = this.sessions.get(sessionId);
+    const turn = session2?.turns.find((entry) => entry.turnId === turnId);
+    if (turn === void 0) {
+      throw new RpcError("NOT_FOUND", "The requested turn diff is unavailable.");
+    }
+    const lruKey = globalTurnKey(sessionId, turnId);
+    const existing = this.globalOrder.get(lruKey);
+    if (existing !== void 0) {
+      this.globalOrder.delete(lruKey);
+      this.globalOrder.set(lruKey, existing);
+    }
+    return turn;
+  }
+  async handleTurnStart(sessionId, nativeTurnId) {
+    const session2 = this.getOrCreateSession(sessionId);
+    if (session2.activeTurn !== void 0) {
+      if (nativeTurnId !== void 0) {
+        session2.activeTurn.nativeTurnId = nativeTurnId;
+      }
+      return;
+    }
+    const startedAt = this.now();
+    const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(this.operationTimeoutMs)]);
+    let repo;
+    try {
+      repo = await this.resolveRepo(sessionId, signal);
+    } catch {
+      this.pruneSessionIfEmpty(sessionId);
+      return;
+    }
+    if (this.closed || repo === void 0 || !repo.isGitRepo) {
+      this.pruneSessionIfEmpty(sessionId);
+      return;
+    }
+    const baseHeadSha = repo.hasHead ? await this.readFullHeadSha(repo) : void 0;
+    const status2 = await this.collectDirtyStatus(repo, MAX_PRE_DIRTY_STATUS_ENTRIES);
+    const cachedSnapshots = session2.lastEndSnapshots;
+    const preDirtyFiles = /* @__PURE__ */ new Map();
+    const omittedPreDirtyPaths = /* @__PURE__ */ new Set();
+    let preBytes = 0;
+    for (const relPath of status2.entries.keys()) {
+      if (this.closed) return;
+      if (preDirtyFiles.size >= MAX_PRE_DIRTY_FILES) {
+        omittedPreDirtyPaths.add(relPath);
+        continue;
+      }
+      const snapshot2 = await this.readDiskSnapshot(repo.canonicalRoot, relPath, cachedSnapshots?.get(relPath));
+      if (snapshot2.kind === "text") {
+        const textBytes = Buffer.byteLength(snapshot2.text, "utf8");
+        if (preBytes + textBytes > MAX_PRE_DIRTY_BYTES) {
+          preDirtyFiles.set(relPath, {
+            kind: "too-large",
+            sha256: snapshot2.sha256,
+            bytes: snapshot2.bytes,
+            isBinary: false,
+            ...snapshot2.mtimeMs === void 0 ? {} : { mtimeMs: snapshot2.mtimeMs }
+          });
+          continue;
+        }
+        preBytes += textBytes;
+      }
+      preDirtyFiles.set(relPath, snapshot2);
+    }
+    if (this.closed) return;
+    session2.activeTurn = {
+      startedAt,
+      ...nativeTurnId === void 0 ? {} : { nativeTurnId },
+      ...baseHeadSha === void 0 ? {} : { baseHeadSha },
+      preDirtyFiles,
+      omittedPreDirtyPaths
+    };
+  }
+  async handleTurnEnd(sessionId, outcome, nativeTurnId) {
+    const session2 = this.sessions.get(sessionId);
+    const activeTurn = session2?.activeTurn;
+    if (session2 === void 0 || activeTurn === void 0) return;
+    session2.activeTurn = void 0;
+    const resolvedNativeTurnId = nativeTurnId ?? activeTurn.nativeTurnId;
+    const endedAt = Math.max(activeTurn.startedAt, this.now());
+    const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(this.operationTimeoutMs)]);
+    let repo;
+    try {
+      repo = await this.resolveRepo(sessionId, signal);
+    } catch {
+      this.pruneSessionIfEmpty(sessionId);
+      return;
+    }
+    if (this.closed || repo === void 0 || !repo.isGitRepo) {
+      this.pruneSessionIfEmpty(sessionId);
+      return;
+    }
+    const postHeadSha = repo.hasHead ? await this.readFullHeadSha(repo) : void 0;
+    const committedPaths = await this.collectCommittedDiffPaths(
+      repo,
+      activeTurn.baseHeadSha,
+      postHeadSha
+    );
+    const committedPathSet = new Set(committedPaths);
+    const postStatus = await this.collectDirtyStatus(repo, this.maxFilesPerTurn * 2);
+    const candidateSet = /* @__PURE__ */ new Set();
+    for (const relPath of activeTurn.preDirtyFiles.keys()) candidateSet.add(relPath);
+    for (const relPath of postStatus.entries.keys()) candidateSet.add(relPath);
+    for (const relPath of committedPaths) candidateSet.add(relPath);
+    const candidates = [...candidateSet].filter((relPath) => isAllowedWorkspaceGitPath(relPath)).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+    const storedFiles = [];
+    const nextEndSnapshots = /* @__PURE__ */ new Map();
+    for (const [cachedPath, cachedSnap] of activeTurn.preDirtyFiles) {
+      if (nextEndSnapshots.size >= MAX_PRE_DIRTY_FILES) break;
+      if (cachedSnap.kind === "text" || cachedSnap.kind === "binary") {
+        nextEndSnapshots.set(cachedPath, cachedSnap);
+      }
+    }
+    let turnStoredBytes = 0;
+    let totalChangedFiles = 0;
+    let truncated = postStatus.truncated;
+    let totalAdditions = 0;
+    let totalDeletions = 0;
+    for (const relPath of candidates) {
+      if (this.closed) return;
+      const postEntry = postStatus.entries.get(relPath);
+      const isOmittedPreDirty = !committedPathSet.has(relPath) && (activeTurn.omittedPreDirtyPaths.has(relPath) || postEntry?.oldPath !== void 0 && activeTurn.omittedPreDirtyPaths.has(postEntry.oldPath));
+      if (isOmittedPreDirty) {
+        truncated = true;
+        continue;
+      }
+      const before = await this.resolveBeforeSnapshot(repo, activeTurn, relPath, postEntry);
+      const after = await this.readDiskSnapshot(repo.canonicalRoot, relPath);
+      if (after.kind === "missing") {
+        nextEndSnapshots.delete(relPath);
+      } else if (nextEndSnapshots.size < MAX_PRE_DIRTY_FILES || nextEndSnapshots.has(relPath)) {
+        nextEndSnapshots.set(relPath, after);
+      }
+      if (snapshotsIdentical(before, after)) {
+        continue;
+      }
+      totalChangedFiles += 1;
+      if (storedFiles.length >= this.maxFilesPerTurn) {
+        truncated = true;
+        continue;
+      }
+      const beforeMissing = before.kind === "missing";
+      const afterMissing = after.kind === "missing";
+      const isBinary2 = before.kind === "binary" || after.kind === "binary" || before.kind === "too-large" && before.isBinary || after.kind === "too-large" && after.isBinary;
+      let tooLarge = !isBinary2 && (before.kind === "too-large" || after.kind === "too-large");
+      const status2 = classifyTurnFileStatus(beforeMissing, afterMissing, postEntry);
+      const oldPath = status2 === "renamed" || status2 === "copied" ? postEntry?.oldPath : void 0;
+      const staged = postEntry?.staged ?? false;
+      const unstaged = postEntry?.unstaged ?? false;
+      let beforeText = before.kind === "text" ? before.text : "";
+      let afterText = after.kind === "text" ? before.kind === "text" && before.fromGitBlob === true && after.fromGitBlob !== true ? normalizeCrLf(after.text) : after.text : "";
+      let additions = null;
+      let deletions = null;
+      if (!isBinary2 && !tooLarge) {
+        const computed = computeUnifiedDiff(beforeText, afterText, relPath, WORKSPACE_GIT_DEFAULT_CONTEXT_LINES, {
+          oldMissing: beforeMissing,
+          newMissing: afterMissing,
+          maxBytes: Number.MAX_SAFE_INTEGER,
+          maxLines: Number.MAX_SAFE_INTEGER
+        });
+        additions = computed.additions;
+        deletions = computed.deletions;
+        totalAdditions += additions;
+        totalDeletions += deletions;
+        const entryBytes = Buffer.byteLength(beforeText, "utf8") + Buffer.byteLength(afterText, "utf8");
+        if (turnStoredBytes + entryBytes > this.maxTurnBytes) {
+          tooLarge = true;
+          beforeText = "";
+          afterText = "";
+          truncated = true;
+        } else {
+          turnStoredBytes += entryBytes;
+        }
+      }
+      storedFiles.push({
+        entry: {
+          path: relPath,
+          ...oldPath === void 0 ? {} : { oldPath },
+          status: status2,
+          staged,
+          unstaged,
+          additions,
+          deletions,
+          isBinary: isBinary2
+        },
+        ...oldPath === void 0 ? {} : { oldPath },
+        beforeMissing,
+        afterMissing,
+        beforeText,
+        afterText,
+        tooLarge
+      });
+    }
+    const turnId = randomUUID12();
+    const record13 = {
+      turnId,
+      ...resolvedNativeTurnId === void 0 ? {} : { nativeTurnId: resolvedNativeTurnId },
+      turnIndex: session2.nextTurnIndex,
+      startedAt: activeTurn.startedAt,
+      endedAt,
+      outcome,
+      ...repo.branch === void 0 ? {} : { branch: repo.branch },
+      ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha },
+      hasHead: repo.hasHead,
+      files: storedFiles,
+      totalFiles: totalChangedFiles,
+      truncated,
+      totalAdditions,
+      totalDeletions,
+      storedBytes: turnStoredBytes
+    };
+    session2.nextTurnIndex += 1;
+    session2.lastEndSnapshots = nextEndSnapshots;
+    this.insertTurnRecord(sessionId, session2, record13);
+  }
+  insertTurnRecord(sessionId, session2, record13) {
+    session2.turns.push(record13);
+    this.totalBytes += record13.storedBytes;
+    this.globalOrder.set(globalTurnKey(sessionId, record13.turnId), {
+      sessionId,
+      turnId: record13.turnId,
+      bytes: record13.storedBytes
+    });
+    while (session2.turns.length > this.maxTurnsPerSession) {
+      const oldest = session2.turns.shift();
+      if (oldest === void 0) break;
+      this.removeFromGlobalOrder(sessionId, oldest.turnId, oldest.storedBytes);
+    }
+    while (this.totalBytes > this.maxGlobalBytes && this.globalOrder.size > 0) {
+      const oldest = this.globalOrder.values().next().value;
+      if (oldest === void 0) break;
+      this.evictTurn(oldest.sessionId, oldest.turnId);
+    }
+  }
+  removeFromGlobalOrder(sessionId, turnId, bytes) {
+    const key = globalTurnKey(sessionId, turnId);
+    if (this.globalOrder.delete(key)) {
+      this.totalBytes = Math.max(0, this.totalBytes - bytes);
+    }
+  }
+  evictTurn(sessionId, turnId) {
+    const session2 = this.sessions.get(sessionId);
+    if (session2 !== void 0) {
+      const index = session2.turns.findIndex((turn) => turn.turnId === turnId);
+      if (index >= 0) {
+        const [removed] = session2.turns.splice(index, 1);
+        this.removeFromGlobalOrder(sessionId, turnId, removed?.storedBytes ?? 0);
+        this.pruneSessionIfEmpty(sessionId);
+        return;
+      }
+    }
+    const key = globalTurnKey(sessionId, turnId);
+    const entry = this.globalOrder.get(key);
+    if (entry !== void 0) {
+      this.globalOrder.delete(key);
+      this.totalBytes = Math.max(0, this.totalBytes - entry.bytes);
+    }
+  }
+  async readFullHeadSha(repo) {
+    try {
+      const res = await repo.runGit(["rev-parse", "--verify", "--quiet", "HEAD"], {
+        cwd: repo.canonicalRoot,
+        allowTruncate: false,
+        maxStdoutBytes: 1024
+      });
+      if (res.exitCode !== 0) return void 0;
+      const sha = res.stdout.toString("utf8").trim();
+      return sha.length > 0 ? sha : void 0;
+    } catch {
+      return void 0;
+    }
+  }
+  async collectCommittedDiffPaths(repo, baseHeadSha, postHeadSha) {
+    if (postHeadSha === void 0 || baseHeadSha === postHeadSha) return [];
+    const baseRef = baseHeadSha ?? EMPTY_TREE_SHA;
+    try {
+      const res = await repo.runGit(
+        ["--literal-pathspecs", "diff", "--name-only", "-z", "--relative", baseRef, postHeadSha, "--", "."],
+        {
+          cwd: repo.canonicalRoot,
+          allowTruncate: true,
+          maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES
+        }
+      );
+      if (res.exitCode !== 0 && !res.stdoutTruncated) return [];
+      const { tokens } = splitNulTerminated(res.stdout);
+      return tokens.filter((token) => token.length > 0 && isAllowedWorkspaceGitPath(token));
+    } catch {
+      return [];
+    }
+  }
+  async collectDirtyStatus(repo, maxUntrackedFiles) {
+    const porcelain = await repo.runGit(
+      ["--literal-pathspecs", "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all", "--", "."],
+      {
+        cwd: repo.canonicalRoot,
+        allowTruncate: true,
+        maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES
+      }
+    );
+    if (porcelain.exitCode !== 0) {
+      if (isNotGitRepoStderr(porcelain.stderr)) {
+        return { entries: /* @__PURE__ */ new Map(), truncated: false };
+      }
+      return { entries: /* @__PURE__ */ new Map(), truncated: false };
+    }
+    const parsed = parsePorcelainZ(porcelain.stdout, porcelain.stdoutTruncated);
+    let truncated = parsed.truncated;
+    const entries = /* @__PURE__ */ new Map();
+    const seenPaths = /* @__PURE__ */ new Set();
+    const untrackedDirRelPaths = [];
+    for (const item of parsed.entries) {
+      if (item.x === "!" && item.y === "!") continue;
+      if (item.x === "?" && item.y === "?") {
+        if (item.rawPath.endsWith("/")) {
+          const dirRel = stripUntrackedDirPrefix(item.rawPath, repo.prefix);
+          if (dirRel !== void 0) untrackedDirRelPaths.push(dirRel);
+          continue;
+        }
+        const relPath2 = stripRepoPrefix(item.rawPath, repo.prefix);
+        if (relPath2 === void 0 || !isAllowedWorkspaceGitPath(relPath2) || seenPaths.has(relPath2)) continue;
+        if (!await isRegularUntrackedFile(repo.canonicalRoot, relPath2)) continue;
+        seenPaths.add(relPath2);
+        entries.set(relPath2, { status: "untracked", staged: false, unstaged: true });
+        continue;
+      }
+      const relPath = stripRepoPrefix(item.rawPath, repo.prefix);
+      if (relPath === void 0 || !isAllowedWorkspaceGitPath(relPath) || seenPaths.has(relPath)) continue;
+      const isUnmerged = isUnmergedPair(item.x, item.y);
+      const staged = item.x !== " " && item.x !== "?";
+      const unstaged = item.y !== " " && item.y !== "?";
+      let oldPath;
+      if (item.rawOldPath !== void 0) {
+        const strippedOld = stripRepoPrefix(item.rawOldPath, repo.prefix);
+        if (strippedOld !== void 0 && isAllowedWorkspaceGitPath(strippedOld)) {
+          oldPath = strippedOld;
+        }
+      }
+      seenPaths.add(relPath);
+      entries.set(relPath, {
+        status: classifyTrackedStatus(item.x, item.y, isUnmerged, "all"),
+        ...oldPath === void 0 ? {} : { oldPath },
+        staged,
+        unstaged
+      });
+    }
+    if (untrackedDirRelPaths.length > 0 && seenPaths.size < maxUntrackedFiles) {
+      const expanded = await expandWorkspaceUntrackedDirs(
+        repo.canonicalRoot,
+        untrackedDirRelPaths,
+        seenPaths,
+        Math.max(0, maxUntrackedFiles - seenPaths.size),
+        (args, opts) => repo.runGit(args, opts),
+        () => {
+          if (this.closed) throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git service is closed.");
+        }
+      );
+      if (expanded.truncated) truncated = true;
+      for (const relPath of expanded.files) {
+        entries.set(relPath, { status: "untracked", staged: false, unstaged: true });
+      }
+    }
+    return { entries, truncated };
+  }
+  async resolveBeforeSnapshot(repo, activeTurn, relPath, postEntry) {
+    const pre = activeTurn.preDirtyFiles.get(relPath);
+    if (pre !== void 0) return pre;
+    if (postEntry?.oldPath !== void 0) {
+      const preOld = activeTurn.preDirtyFiles.get(postEntry.oldPath);
+      if (preOld !== void 0) return preOld;
+    }
+    if (activeTurn.baseHeadSha !== void 0) {
+      const directBlob = await this.readGitBlobSnapshot(
+        repo,
+        activeTurn.baseHeadSha,
+        `${repo.prefix}${relPath}`
+      );
+      if (directBlob.kind !== "missing") return directBlob;
+      if (postEntry?.oldPath !== void 0) {
+        return this.readGitBlobSnapshot(
+          repo,
+          activeTurn.baseHeadSha,
+          `${repo.prefix}${postEntry.oldPath}`
+        );
+      }
+    }
+    return { kind: "missing" };
+  }
+  async readGitBlobSnapshot(repo, commitSha, repoPath) {
+    try {
+      const res = await repo.runGit(["cat-file", "blob", `${commitSha}:${repoPath}`], {
+        cwd: repo.canonicalRoot,
+        allowTruncate: true,
+        maxStdoutBytes: this.maxSnapshotFileBytes + 1
+      });
+      if (res.exitCode !== 0 && !res.stdoutTruncated) {
+        return { kind: "missing" };
+      }
+      const data2 = res.stdout;
+      const isBinary2 = isBinaryBuffer(data2);
+      const sha2562 = createHash6("sha256").update(data2).digest("hex");
+      if (res.stdoutTruncated || data2.length > this.maxSnapshotFileBytes) {
+        return { kind: "too-large", sha256: sha2562, bytes: data2.length, isBinary: isBinary2, fromGitBlob: true };
+      }
+      if (isBinary2) {
+        return { kind: "binary", sha256: sha2562, bytes: data2.length, fromGitBlob: true };
+      }
+      return { kind: "text", text: data2.toString("utf8"), sha256: sha2562, bytes: data2.length, fromGitBlob: true };
+    } catch {
+      return { kind: "missing" };
+    }
+  }
+  async readDiskSnapshot(canonicalRoot, relPath, cached2) {
+    let check2;
+    try {
+      check2 = await validateTargetPath(canonicalRoot, relPath);
+    } catch {
+      return { kind: "missing" };
+    }
+    if (!check2.exists || !check2.isFile) {
+      return { kind: "missing" };
+    }
+    let handle;
+    try {
+      handle = await open5(check2.absolutePath, constants3.O_RDONLY | (constants3.O_NOFOLLOW ?? 0));
+    } catch {
+      return { kind: "missing" };
+    }
+    try {
+      const info = await handle.stat();
+      if (!info.isFile()) return { kind: "missing" };
+      if (cached2 !== void 0 && cached2.kind !== "missing" && cached2.fromGitBlob !== true && cached2.mtimeMs !== void 0 && cached2.mtimeMs === info.mtimeMs && cached2.bytes === info.size && (cached2.kind !== "too-large" || cached2.bytes > this.maxSnapshotFileBytes)) {
+        return cached2;
+      }
+      const hash3 = createHash6("sha256");
+      const chunkSize = 32 * 1024;
+      const buf = Buffer.allocUnsafe(chunkSize);
+      const retainedChunks = [];
+      let retainedBytes = 0;
+      let totalBytes = 0;
+      let exceededSnapshot = false;
+      let binary = false;
+      let sniffed = 0;
+      while (true) {
+        const { bytesRead } = await handle.read(buf, 0, chunkSize, totalBytes);
+        if (bytesRead === 0) break;
+        const slice = buf.subarray(0, bytesRead);
+        hash3.update(slice);
+        if (sniffed < 8 * 1024) {
+          const sniffLen = Math.min(bytesRead, 8 * 1024 - sniffed);
+          if (slice.subarray(0, sniffLen).includes(0)) {
+            binary = true;
+          }
+          sniffed += sniffLen;
+        }
+        totalBytes += bytesRead;
+        if (!exceededSnapshot) {
+          if (totalBytes > this.maxSnapshotFileBytes) {
+            exceededSnapshot = true;
+            retainedChunks.length = 0;
+            retainedBytes = 0;
+          } else if (!binary) {
+            retainedChunks.push(Buffer.from(slice));
+            retainedBytes += bytesRead;
+          }
+        }
+      }
+      const sha2562 = hash3.digest("hex");
+      if (exceededSnapshot) {
+        return { kind: "too-large", sha256: sha2562, bytes: totalBytes, isBinary: binary, mtimeMs: info.mtimeMs };
+      }
+      if (binary) {
+        return { kind: "binary", sha256: sha2562, bytes: totalBytes, mtimeMs: info.mtimeMs };
+      }
+      const combined = Buffer.concat(retainedChunks, retainedBytes);
+      return { kind: "text", text: combined.toString("utf8"), sha256: sha2562, bytes: totalBytes, mtimeMs: info.mtimeMs };
+    } catch {
+      return { kind: "missing" };
+    } finally {
+      await handle.close().catch(() => void 0);
+    }
+  }
+};
+function normalizeNativeTurnId(value) {
+  if (typeof value !== "string") return void 0;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return void 0;
+  return trimmed.slice(0, 256);
+}
+function globalTurnKey(sessionId, turnId) {
+  return `${sessionId}\0${turnId}`;
+}
+function matchesScope(entry, scope3) {
+  if (scope3 === "all") return true;
+  if (scope3 === "staged") return entry.staged;
+  return entry.unstaged;
+}
+function normalizeCrLf(text) {
+  return text.includes("\r") ? text.replace(/\r\n/g, "\n") : text;
+}
+function snapshotsIdentical(before, after) {
+  if (before.kind === "missing" && after.kind === "missing") return true;
+  if (before.kind === "missing" || after.kind === "missing") return false;
+  if (before.sha256 === after.sha256) return true;
+  if (before.fromGitBlob === true && after.fromGitBlob !== true && before.kind === "text" && after.kind === "text") {
+    return before.text === normalizeCrLf(after.text);
+  }
+  return false;
+}
+function classifyTurnFileStatus(beforeMissing, afterMissing, postEntry) {
+  if (beforeMissing && !afterMissing) {
+    return postEntry?.status === "untracked" ? "untracked" : "added";
+  }
+  if (!beforeMissing && afterMissing) {
+    return "deleted";
+  }
+  if (postEntry?.status === "renamed" && postEntry.oldPath !== void 0) {
+    return "renamed";
+  }
+  if (postEntry?.status === "copied" && postEntry.oldPath !== void 0) {
+    return "copied";
+  }
+  return "modified";
+}
+function emptyTurnDiffResult(scope3, turnId, path) {
+  return {
+    isGitRepo: true,
+    ...path === void 0 ? {} : { path },
+    scope: scope3,
+    turnId,
+    diff: "",
+    bytes: 0,
+    lines: 0,
+    additions: 0,
+    deletions: 0,
+    isBinary: false,
+    truncated: false
+  };
+}
+function splitDiffLines(text) {
+  if (text.length === 0) return { lines: [], noNewline: false };
+  const noNewline = !text.endsWith("\n");
+  const body = noNewline ? text : text.slice(0, -1);
+  return { lines: body.split("\n"), noNewline };
+}
+function computeLineOps(oldLines, newLines, oldNoNewline, newNoNewline) {
+  const ops = [];
+  const lastOld = oldLines.length - 1;
+  const lastNew = newLines.length - 1;
+  const linesEqual = (iOld, iNew) => {
+    if (oldLines[iOld] !== newLines[iNew]) return false;
+    if (oldNoNewline !== newNoNewline && iOld === lastOld && iNew === lastNew) return false;
+    return true;
+  };
+  let a0 = 0;
+  let a1 = oldLines.length;
+  let b0 = 0;
+  let b1 = newLines.length;
+  while (a0 < a1 && b0 < b1 && linesEqual(a0, b0)) {
+    ops.push({ kind: "equal", oldIdx: a0, newIdx: b0 });
+    a0 += 1;
+    b0 += 1;
+  }
+  const suffixOps = [];
+  while (a1 > a0 && b1 > b0 && linesEqual(a1 - 1, b1 - 1)) {
+    a1 -= 1;
+    b1 -= 1;
+    suffixOps.push({ kind: "equal", oldIdx: a1, newIdx: b1 });
+  }
+  suffixOps.reverse();
+  const workN = a1 - a0;
+  const workM = b1 - b0;
+  if (workN === 0) {
+    for (let j = b0; j < b1; j += 1) ops.push({ kind: "insert", oldIdx: a0, newIdx: j });
+  } else if (workM === 0) {
+    for (let i = a0; i < a1; i += 1) ops.push({ kind: "delete", oldIdx: i, newIdx: b0 });
+  } else {
+    myersDiffRange(a0, a1, b0, b1, linesEqual, ops);
+  }
+  for (const op of suffixOps) ops.push(op);
+  return ops;
+}
+function myersDiffRange(startA, endA, startB, endB, linesEqual, out) {
+  let a0 = startA;
+  let a1 = endA;
+  let b0 = startB;
+  let b1 = endB;
+  while (a0 < a1 && b0 < b1 && linesEqual(a0, b0)) {
+    out.push({ kind: "equal", oldIdx: a0, newIdx: b0 });
+    a0 += 1;
+    b0 += 1;
+  }
+  const suffix = [];
+  while (a1 > a0 && b1 > b0 && linesEqual(a1 - 1, b1 - 1)) {
+    a1 -= 1;
+    b1 -= 1;
+    suffix.push({ kind: "equal", oldIdx: a1, newIdx: b1 });
+  }
+  suffix.reverse();
+  const n = a1 - a0;
+  const m = b1 - b0;
+  if (n === 0) {
+    for (let j = b0; j < b1; j += 1) out.push({ kind: "insert", oldIdx: a0, newIdx: j });
+    for (const op of suffix) out.push(op);
+    return;
+  }
+  if (m === 0) {
+    for (let i = a0; i < a1; i += 1) out.push({ kind: "delete", oldIdx: i, newIdx: b0 });
+    for (const op of suffix) out.push(op);
+    return;
+  }
+  const snake = findMiddleSnake(a0, a1, b0, b1, linesEqual);
+  if (snake === void 0) {
+    for (let i = a0; i < a1; i += 1) out.push({ kind: "delete", oldIdx: i, newIdx: b0 });
+    for (let j = b0; j < b1; j += 1) out.push({ kind: "insert", oldIdx: a1, newIdx: j });
+    for (const op of suffix) out.push(op);
+    return;
+  }
+  myersDiffRange(a0, snake.xStart, b0, snake.yStart, linesEqual, out);
+  for (let i = 0; i < snake.xEnd - snake.xStart; i += 1) {
+    out.push({ kind: "equal", oldIdx: snake.xStart + i, newIdx: snake.yStart + i });
+  }
+  myersDiffRange(snake.xEnd, a1, snake.yEnd, b1, linesEqual, out);
+  for (const op of suffix) out.push(op);
+}
+function findMiddleSnake(a0, a1, b0, b1, linesEqual) {
+  const n = a1 - a0;
+  const m = b1 - b0;
+  const delta = n - m;
+  const odd = (delta & 1) !== 0;
+  const maxD = Math.ceil((n + m) / 2);
+  const dLimit = n + m > MAX_MYERS_PATHOLOGICAL_LINES ? Math.min(maxD, MAX_MYERS_PATHOLOGICAL_D) : maxD;
+  const offset2 = dLimit + 1;
+  const size2 = 2 * dLimit + 3;
+  const vf = new Int32Array(size2);
+  const vb = new Int32Array(size2);
+  vf[offset2 + 1] = 0;
+  vb[offset2 + 1] = n + 1;
+  for (let d = 0; d <= dLimit; d += 1) {
+    for (let k = -d; k <= d; k += 2) {
+      let x = k === -d || k !== d && vf[offset2 + k - 1] < vf[offset2 + k + 1] ? vf[offset2 + k + 1] : vf[offset2 + k - 1] + 1;
+      let y = x - k;
+      const xStart = x;
+      const yStart = y;
+      while (x < n && y < m && linesEqual(a0 + x, b0 + y)) {
+        x += 1;
+        y += 1;
+      }
+      vf[offset2 + k] = x;
+      if (odd) {
+        const c = k - delta;
+        if (c >= -(d - 1) && c <= d - 1 && x >= vb[offset2 + c]) {
+          return {
+            xStart: a0 + xStart,
+            yStart: b0 + yStart,
+            xEnd: a0 + x,
+            yEnd: b0 + y
+          };
+        }
+      }
+    }
+    for (let c = -d; c <= d; c += 2) {
+      const k = c + delta;
+      let x = c === -d || c !== d && vb[offset2 + c - 1] >= vb[offset2 + c + 1] ? vb[offset2 + c + 1] - 1 : vb[offset2 + c - 1];
+      let y = x - k;
+      const xEnd = x;
+      const yEnd = y;
+      while (x > 0 && y > 0 && linesEqual(a0 + x - 1, b0 + y - 1)) {
+        x -= 1;
+        y -= 1;
+      }
+      vb[offset2 + c] = x;
+      if (!odd && k >= -d && k <= d && vf[offset2 + k] >= x) {
+        return {
+          xStart: a0 + x,
+          yStart: b0 + y,
+          xEnd: a0 + xEnd,
+          yEnd: b0 + yEnd
+        };
+      }
+    }
+  }
+  return void 0;
+}
+function groupOpsIntoHunks(ops, contextLines) {
+  const changeIndices = [];
+  for (let i = 0; i < ops.length; i += 1) {
+    if (ops[i].kind !== "equal") changeIndices.push(i);
+  }
+  if (changeIndices.length === 0) return [];
+  const oldPrefixCount = new Array(ops.length + 1);
+  const newPrefixCount = new Array(ops.length + 1);
+  oldPrefixCount[0] = 0;
+  newPrefixCount[0] = 0;
+  for (let i = 0; i < ops.length; i += 1) {
+    const op = ops[i];
+    oldPrefixCount[i + 1] = oldPrefixCount[i] + (op.kind !== "insert" ? 1 : 0);
+    newPrefixCount[i + 1] = newPrefixCount[i] + (op.kind !== "delete" ? 1 : 0);
+  }
+  const hunks = [];
+  let clusterStart = changeIndices[0];
+  let clusterEnd = changeIndices[0];
+  const flushCluster = (startChange, endChange) => {
+    const prevEnd = hunks.length > 0 ? hunks[hunks.length - 1].endOp : 0;
+    const startOp = Math.max(prevEnd, startChange - contextLines);
+    const endOp = Math.min(ops.length, endChange + 1 + contextLines);
+    hunks.push({
+      startOp,
+      endOp,
+      oldBefore: oldPrefixCount[startOp],
+      newBefore: newPrefixCount[startOp]
+    });
+  };
+  for (let i = 1; i < changeIndices.length; i += 1) {
+    const idx = changeIndices[i];
+    if (idx - clusterEnd - 1 <= contextLines * 2) {
+      clusterEnd = idx;
+    } else {
+      flushCluster(clusterStart, clusterEnd);
+      clusterStart = idx;
+      clusterEnd = idx;
+    }
+  }
+  flushCluster(clusterStart, clusterEnd);
+  return hunks;
+}
+function orderHunkOps(hunkOps) {
+  const ordered = [];
+  const deletes = [];
+  const inserts = [];
+  const flushEdits = () => {
+    for (const op of deletes) ordered.push(op);
+    for (const op of inserts) ordered.push(op);
+    deletes.length = 0;
+    inserts.length = 0;
+  };
+  for (const op of hunkOps) {
+    if (op.kind === "equal") {
+      flushEdits();
+      ordered.push(op);
+    } else if (op.kind === "delete") {
+      deletes.push(op);
+    } else {
+      inserts.push(op);
+    }
+  }
+  flushEdits();
+  return ordered;
+}
+function formatCandidateDiffLines(candidateLines, maxBytes2, maxLines) {
+  const keptLines = [];
+  let keptBytes = 0;
+  let endedWithNewline = true;
+  let truncated = false;
+  let truncatedReason;
+  for (const line of candidateLines) {
+    if (keptLines.length >= maxLines) {
+      truncated = true;
+      truncatedReason = "max-lines";
+      break;
+    }
+    const lineBytes = Buffer.byteLength(line, "utf8") + 1;
+    if (keptBytes + lineBytes > maxBytes2) {
+      const remaining = maxBytes2 - keptBytes;
+      const hasContentChange = keptLines.some((existing) => existing.startsWith("+") && !existing.startsWith("+++ ") || existing.startsWith("-") && !existing.startsWith("--- "));
+      if (remaining > 1 && (line.startsWith("+") || line.startsWith("-")) && !hasContentChange) {
+        const sliced = trimIncompleteUtf8Tail(Buffer.from(line, "utf8").subarray(0, remaining)).toString("utf8");
+        if (sliced.length > 0) {
+          keptLines.push(sliced);
+          keptBytes += Buffer.byteLength(sliced, "utf8");
+          endedWithNewline = false;
+        }
+      }
+      truncated = true;
+      truncatedReason = "max-bytes";
+      break;
+    }
+    keptLines.push(line);
+    keptBytes += lineBytes;
+  }
+  const diff = keptLines.length === 0 ? "" : endedWithNewline ? `${keptLines.join("\n")}
+` : keptLines.join("\n");
+  const { additions, deletions } = countUnifiedDiffChanges(keptLines);
+  return {
+    diff,
+    bytes: Buffer.byteLength(diff, "utf8"),
+    lines: keptLines.length,
+    additions,
+    deletions,
+    truncated,
+    ...truncated && truncatedReason !== void 0 ? { truncatedReason } : {}
+  };
+}
+
 // packages/plugin/src/codex/app-server.ts
 import { Buffer as Buffer2 } from "node:buffer";
 
@@ -97724,7 +100736,7 @@ import { Buffer as Buffer2 } from "node:buffer";
 import {
   execFile as execFile2,
   execFileSync,
-  spawn as spawn2
+  spawn as spawn3
 } from "node:child_process";
 import { readFileSync, statSync as statSync2 } from "node:fs";
 import { win32 as win322 } from "node:path";
@@ -97852,7 +100864,7 @@ function resolveSpawnTarget(command, args, options, hooks = {}) {
 }
 function spawnCommand(command, args, options = {}) {
   const target3 = resolveSpawnTarget(command, args, options);
-  return spawn2(target3.file, target3.args, target3.options);
+  return spawn3(target3.file, target3.args, target3.options);
 }
 async function execFileCommand(command, args, options = {}) {
   const target3 = resolveSpawnTarget(command, args, options);
@@ -98654,7 +101666,7 @@ function compactHistory(value) {
 }
 
 // packages/plugin/src/codex/history-preview.ts
-import { randomUUID as randomUUID12 } from "node:crypto";
+import { randomUUID as randomUUID13 } from "node:crypto";
 var object4 = (v) => v !== null && typeof v === "object" && !Array.isArray(v) ? v : {};
 var details = /* @__PURE__ */ new WeakMap();
 var MAX_CACHE = 16 * 1024 * 1024;
@@ -98686,7 +101698,7 @@ async function previewCall(peer, input4, invoke) {
     if (pending.size >= 64 || pendingBytes + bytes > MAX_CACHE) {
       throw new RpcError("RESPONSE_TOO_LARGE", "History requires chunked transfer.");
     }
-    const id7 = randomUUID12();
+    const id7 = randomUUID13();
     pending.set(id7, { threadId: params.threadId, record: raw, bytes, until: Date.now() + 10 * 6e4 });
     pendingBytes += bytes;
     const message = object4(data2.message);
@@ -99365,7 +102377,7 @@ var BUFFERABLE_CODEX_METHODS = /* @__PURE__ */ new Set([
 ]);
 var TURN_SILENCE_MESSAGE = "CodeX turn timed out waiting for the App Server. The model provider may be unavailable or rate-limited. Please try again later.";
 var CodexRemoteDomain = class {
-  constructor(config2, logger2, createAppServer = (binary, targetLogger) => new CodexAppServerClient(binary, targetLogger), restartDelaysMs = DEFAULT_RESTART_DELAYS_MS, turnSilenceTimeoutMs = DEFAULT_TURN_SILENCE_TIMEOUT_MS, onDemandCooldownMs = 3e4, detachedApprovalGraceSec = DEFAULT_DETACHED_APPROVAL_GRACE_SEC, attention, detachedApprovalBudget = new DetachedApprovalBudget()) {
+  constructor(config2, logger2, createAppServer = (binary, targetLogger) => new CodexAppServerClient(binary, targetLogger), restartDelaysMs = DEFAULT_RESTART_DELAYS_MS, turnSilenceTimeoutMs = DEFAULT_TURN_SILENCE_TIMEOUT_MS, onDemandCooldownMs = 3e4, detachedApprovalGraceSec = DEFAULT_DETACHED_APPROVAL_GRACE_SEC, attention, detachedApprovalBudget = new DetachedApprovalBudget(), turnDiff) {
     this.config = config2;
     this.logger = logger2;
     this.createAppServer = createAppServer;
@@ -99374,6 +102386,7 @@ var CodexRemoteDomain = class {
     this.onDemandCooldownMs = onDemandCooldownMs;
     this.attention = attention;
     this.detachedApprovalBudget = detachedApprovalBudget;
+    this.turnDiff = turnDiff;
     this.detachedApprovalGraceMs = clampDetachedApprovalGraceSec(detachedApprovalGraceSec) * 1e3;
   }
   appServer;
@@ -99491,6 +102504,18 @@ var CodexRemoteDomain = class {
         throw new RpcError("CODEX_THREAD_UNAVAILABLE", "The CodeX thread is not available.");
       }
       throw new RpcError("CODEX_THREAD_UNAVAILABLE", "The CodeX thread is not available.");
+    }
+  }
+  /** Host-level workspace lookup (independent of a specific peer connection) for turn-diff capture. */
+  async resolveThreadWorkspaceForHost(threadId) {
+    if (this.closed) return void 0;
+    const cachedCwd = this.threadMeta.get(threadId)?.cwd;
+    if (cachedCwd !== void 0) return cachedCwd;
+    try {
+      const known = await this.readKnownThread(threadId);
+      return known.cwd;
+    } catch {
+      return void 0;
     }
   }
   createPeer(context, publish) {
@@ -99791,6 +102816,10 @@ var CodexRemoteDomain = class {
         ...allowedThread?.cwd === void 0 ? {} : { cwd: allowedThread.cwd },
         ...codexTurnPermissionParams(permission, allowedThread?.cwd)
       } : permission.params;
+      if (call.method === "turn/start" && threadId !== void 0) {
+        await raceTurnStarting(this.turnDiff, `codex:${threadId}`);
+        assertCurrent();
+      }
       let result;
       try {
         result = await this.callUpstream(call.method, upstreamParams);
@@ -99819,9 +102848,11 @@ var CodexRemoteDomain = class {
         }
       }
       if (call.method === "turn/start" && threadId !== void 0) {
-        this.rememberTurnId(threadId, connectionId, extractTurnId(result));
+        const startedTurnId = extractTurnId(result);
+        this.rememberTurnId(threadId, connectionId, startedTurnId);
         this.armTurnWatchdog(threadId);
         this.attention?.onSessionRunning(this.attentionSessionInfo(threadId));
+        this.turnDiff?.onTurnStarted(`codex:${threadId}`, startedTurnId);
         if (call.params.permissionPreset !== void 0) {
           await this.publishPermission(threadId, codexTurnPermissionParams(permission, allowedThread?.cwd));
         }
@@ -99830,9 +102861,15 @@ var CodexRemoteDomain = class {
     } catch (error62) {
       finishStart?.(errorCode2(error62) === "CODEX_REQUEST_TIMEOUT");
       if (claimed && threadId !== void 0 && this.turnOwners.get(threadId) === claimedOwner) {
-        if (previousOwner === void 0) this.turnOwners.delete(threadId);
-        else this.turnOwners.set(threadId, previousOwner);
-        if (previousOwner === void 0) this.clearTurnWatchdog(threadId);
+        if (previousOwner === void 0) {
+          this.turnOwners.delete(threadId);
+          this.clearTurnWatchdog(threadId);
+          if (call.method === "turn/start") {
+            this.turnDiff?.onTurnEnded(`codex:${threadId}`, "failed");
+          }
+        } else {
+          this.turnOwners.set(threadId, previousOwner);
+        }
       }
       throw mapAppServerError(error62);
     }
@@ -100164,11 +103201,14 @@ var CodexRemoteDomain = class {
       this.clearTurnWatchdog(threadId);
       this.threadLifecycle.active(threadId, false);
       const turn = isRecord14(sanitizedParams) && isRecord14(sanitizedParams.turn) ? sanitizedParams.turn : void 0;
+      const turnId = extractTurnId(sanitizedParams);
       const turnStatus = typeof turn?.status === "string" ? turn.status : void 0;
-      if (turnStatus === "interrupted" || turnStatus === "cancelled") {
+      if (turnStatus === "interrupted" || turnStatus === "cancelled" || turnStatus === "canceled" || turnStatus === "aborted") {
+        this.turnDiff?.onTurnEnded(`codex:${threadId}`, "stopped", turnId);
         this.attention?.onSessionCancelled("codex", `codex:${threadId}`);
       } else {
         const failed = turnStatus === "failed";
+        this.turnDiff?.onTurnEnded(`codex:${threadId}`, failed ? "failed" : "completed", turnId);
         const errorMessage = failed && isRecord14(turn?.error) && typeof turn.error.message === "string" ? turn.error.message : void 0;
         this.attention?.onSessionCompleted({
           ...this.attentionSessionInfo(threadId),
@@ -100185,7 +103225,9 @@ var CodexRemoteDomain = class {
       this.threadLifecycle.active(threadId, false);
       if (wasActive) {
         const statusType = isRecord14(message.params) && isRecord14(message.params.status) && typeof message.params.status.type === "string" ? message.params.status.type : void 0;
-        if (statusType === "systemError" || statusType === "failed") {
+        const failed = statusType === "systemError" || statusType === "failed";
+        this.turnDiff?.onTurnEnded(`codex:${threadId}`, failed ? "failed" : "stopped");
+        if (failed) {
           this.attention?.onSessionCompleted({ ...this.attentionSessionInfo(threadId), failed: true });
         }
       }
@@ -100199,6 +103241,7 @@ var CodexRemoteDomain = class {
       }
       this.armTurnWatchdog(threadId);
       this.attention?.onSessionRunning(this.attentionSessionInfo(threadId));
+      this.turnDiff?.onTurnStarted(`codex:${threadId}`, turnId);
     }
     if (message.method === "thread/status/changed" && threadId !== void 0 && isRecord14(message.params) && isRecord14(message.params.status) && message.params.status.type === "active") {
       this.threadLifecycle.active(threadId, true);
@@ -100518,7 +103561,7 @@ var CodexRemoteDomain = class {
     const peer = owner === void 0 ? void 0 : this.peers.get(owner.connectionId);
     const hasLiveOwner = threadId !== void 0 && owner !== void 0 && peer !== void 0 && peer.hasThreadSubscription(threadId);
     if (!hasLiveOwner) {
-      const requestHandle2 = randomUUID13();
+      const requestHandle2 = randomUUID14();
       const canDetach = threadId !== void 0 && this.threadLifecycle.isActive(threadId) && this.detachedApprovalGraceMs > 0 && this.detachedApprovalBudget.tryAcquire(codexDetachedBudgetKey(requestHandle2));
       if (!canDetach) {
         await appServer.respond(message.id, { decision: "decline" });
@@ -100546,7 +103589,7 @@ var CodexRemoteDomain = class {
       });
       return;
     }
-    const requestHandle = randomUUID13();
+    const requestHandle = randomUUID14();
     const sanitizedParams = sanitizeApprovalParams(message.params, requestHandle);
     this.approvals.set(requestHandle, {
       upstreamId: message.id,
@@ -100897,7 +103940,7 @@ var CodexRemoteDomain = class {
   }
   attentionSessionInfo(threadId) {
     const meta3 = this.threadMeta.get(threadId);
-    const workspaceLabel = meta3?.cwd === void 0 ? void 0 : basename5(meta3.cwd) || meta3.cwd;
+    const workspaceLabel = meta3?.cwd === void 0 ? void 0 : basename6(meta3.cwd) || meta3.cwd;
     return {
       backend: "codex",
       mode: "agent",
@@ -100958,6 +104001,7 @@ var CodexRemoteDomain = class {
     if (owner === void 0 || this.closed) return;
     this.turnOwners.delete(threadId);
     this.declineApprovalsForThreadSync(threadId);
+    this.turnDiff?.onTurnEnded(`codex:${threadId}`, "failed", owner.turnId);
     this.attention?.onSessionCompleted({
       ...this.attentionSessionInfo(threadId),
       failed: true,
@@ -101022,7 +104066,7 @@ var CodexRemoteDomain = class {
           ...cursor3 === void 0 ? {} : { cursor: cursor3 }
         }));
         for (const project2 of result.data) {
-          const projectRoots = project2.roots.map((root2) => root2.path).filter((path) => isAbsolute3(path));
+          const projectRoots = project2.roots.map((root2) => root2.path).filter((path) => isAbsolute4(path));
           if (projectRoots.length === 0) continue;
           projectIds.add(project2.id);
           roots.push(...projectRoots);
@@ -101051,7 +104095,7 @@ var CodexRemoteDomain = class {
       }
     }
     for (const workspace2 of deriveCodexCwdWorkspaces(threads)) {
-      if (isAbsolute3(workspace2.path)) roots.push(workspace2.path);
+      if (isAbsolute4(workspace2.path)) roots.push(workspace2.path);
     }
     return { projectIds, roots };
   }
@@ -101075,22 +104119,22 @@ var CodexRemoteDomain = class {
     return void 0;
   }
   async requireCodexWorkspacePath(path) {
-    if (!isAbsolute3(path)) {
+    if (!isAbsolute4(path)) {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
     }
     const paths = await this.listCodexWorkspacePaths();
-    const lexicalCandidate = resolve4(path);
+    const lexicalCandidate = resolve5(path);
     let candidate;
     try {
-      candidate = await realpath2(path);
-      if (!(await stat3(candidate)).isDirectory()) throw new Error("not a directory");
+      candidate = await realpath3(path);
+      if (!(await stat4(candidate)).isDirectory()) throw new Error("not a directory");
     } catch {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
     }
     for (const root2 of paths.values()) {
       try {
-        if (!containsCodexPath(resolve4(root2), lexicalCandidate)) continue;
-        const canonicalRoot = await realpath2(root2);
+        if (!containsCodexPath(resolve5(root2), lexicalCandidate)) continue;
+        const canonicalRoot = await realpath3(root2);
         if (containsCodexPath(canonicalRoot, candidate)) return lexicalCandidate;
       } catch {
       }
@@ -101098,12 +104142,12 @@ var CodexRemoteDomain = class {
     throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
   }
   async requireNewCodexProjectPath(path) {
-    if (!isAbsolute3(path)) {
+    if (!isAbsolute4(path)) {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX project directory must be an existing absolute directory.");
     }
     try {
-      const canonical = await realpath2(resolve4(path));
-      if (!(await stat3(canonical)).isDirectory()) throw new Error("not a directory");
+      const canonical = await realpath3(resolve5(path));
+      if (!(await stat4(canonical)).isDirectory()) throw new Error("not a directory");
       return canonical;
     } catch {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX project directory must be an existing absolute directory.");
@@ -101117,15 +104161,15 @@ var CodexRemoteDomain = class {
     }
     const entries = [];
     for (const row of rows) {
-      const child = resolve4(target3.path, row.name);
+      const child = resolve5(target3.path, row.name);
       let directory = row.isDirectory();
       if (!directory && row.isSymbolicLink()) {
-        directory = await stat3(child).then((value) => value.isDirectory()).catch(() => false);
+        directory = await stat4(child).then((value) => value.isDirectory()).catch(() => false);
       }
       if (!directory) continue;
       try {
-        const canonicalChild = await realpath2(child);
-        if (!(await stat3(canonicalChild)).isDirectory()) continue;
+        const canonicalChild = await realpath3(child);
+        if (!(await stat4(canonicalChild)).isDirectory()) continue;
         if (!containsCodexPath(target3.canonicalRoot, canonicalChild)) continue;
       } catch {
         continue;
@@ -101146,23 +104190,23 @@ var CodexRemoteDomain = class {
     };
   }
   async resolveCodexDirectory(path) {
-    if (!isAbsolute3(path)) {
+    if (!isAbsolute4(path)) {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
     }
     const authority = await this.readWorkspaceAuthority();
-    const lexicalCandidate = resolve4(path);
+    const lexicalCandidate = resolve5(path);
     let canonicalCandidate;
     try {
-      canonicalCandidate = await realpath2(path);
-      if (!(await stat3(canonicalCandidate)).isDirectory()) throw new Error("not a directory");
+      canonicalCandidate = await realpath3(path);
+      if (!(await stat4(canonicalCandidate)).isDirectory()) throw new Error("not a directory");
     } catch {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
     }
     for (const root2 of authority.roots) {
       try {
-        const lexicalRoot = resolve4(root2);
+        const lexicalRoot = resolve5(root2);
         if (!containsCodexPath(lexicalRoot, lexicalCandidate)) continue;
-        const canonicalRoot = await realpath2(root2);
+        const canonicalRoot = await realpath3(root2);
         if (containsCodexPath(canonicalRoot, canonicalCandidate)) {
           return { path: lexicalCandidate, root: lexicalRoot, canonicalRoot };
         }
@@ -101214,17 +104258,17 @@ function codexBinaryCandidates(configured, hostPlatform = process.platform, user
 function macOSCodexBinaryCandidates(userHome) {
   const bundledCandidates = [
     "/Applications/ChatGPT.app",
-    join7(userHome, "Applications", "ChatGPT.app")
+    join8(userHome, "Applications", "ChatGPT.app")
   ].flatMap((chatGptApp) => {
-    const codexCli = join7(chatGptApp, "Contents", "Resources", "codex-cli");
+    const codexCli = join8(chatGptApp, "Contents", "Resources", "codex-cli");
     try {
-      const manifest = JSON.parse(readFileSync2(join7(codexCli, "codex-package.json"), "utf8"));
+      const manifest = JSON.parse(readFileSync2(join8(codexCli, "codex-package.json"), "utf8"));
       if (!isRecord14(manifest) || typeof manifest.entrypoint !== "string" || manifest.entrypoint.length === 0) {
         return [];
       }
-      const candidate = join7(codexCli, manifest.entrypoint);
+      const candidate = join8(codexCli, manifest.entrypoint);
       if (!existsSync2(candidate)) return [];
-      accessSync(candidate, constants2.X_OK);
+      accessSync(candidate, constants4.X_OK);
       return [candidate];
     } catch {
       return [];
@@ -101233,15 +104277,15 @@ function macOSCodexBinaryCandidates(userHome) {
   return [.../* @__PURE__ */ new Set([
     ...bundledCandidates,
     "/Applications/ChatGPT.app/Contents/Resources/codex",
-    join7(userHome, "Applications", "ChatGPT.app", "Contents", "Resources", "codex"),
+    join8(userHome, "Applications", "ChatGPT.app", "Contents", "Resources", "codex"),
     "codex"
   ])];
 }
 function windowsBundledCodexCandidates(userHome) {
-  const localAppData = process.env.LOCALAPPDATA ?? join7(userHome, "AppData", "Local");
-  const binRoot = join7(localAppData, "OpenAI", "Codex", "bin");
+  const localAppData = process.env.LOCALAPPDATA ?? join8(userHome, "AppData", "Local");
+  const binRoot = join8(localAppData, "OpenAI", "Codex", "bin");
   try {
-    return readdirSync2(binRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => join7(binRoot, entry.name, "codex.exe")).filter((candidate) => existsSync2(candidate)).map((candidate) => {
+    return readdirSync2(binRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => join8(binRoot, entry.name, "codex.exe")).filter((candidate) => existsSync2(candidate)).map((candidate) => {
       try {
         return { candidate, mtime: statSync3(candidate).mtimeMs };
       } catch {
@@ -101321,7 +104365,7 @@ function sanitizeProject(value) {
   if (!isRecord14(value) || typeof value.id !== "string" || typeof value.name !== "string") return void 0;
   const roots = Array.isArray(value.roots) ? value.roots.flatMap((root2) => {
     const path = isRecord14(root2) && typeof root2.path === "string" && root2.path.length > 0 ? root2.path : void 0;
-    return path === void 0 || !isAbsolute3(path) ? [] : [{ path }];
+    return path === void 0 || !isAbsolute4(path) ? [] : [{ path }];
   }) : [];
   if (roots.length === 0) return void 0;
   return {
@@ -101365,12 +104409,12 @@ function normalizeCodexPathForCompare(path) {
   return path.replace(/[\\/]+$/u, "") || path;
 }
 function codexDirectoryCrumbs(root2, path) {
-  const crumbs2 = [{ name: basename5(root2) || root2, path: root2, hidden: false }];
-  const remainder = relative(root2, path);
+  const crumbs2 = [{ name: basename6(root2) || root2, path: root2, hidden: false }];
+  const remainder = relative2(root2, path);
   if (remainder === "") return crumbs2;
   let current = root2;
   for (const segment of remainder.split(/[\\/]+/u).filter(Boolean)) {
-    current = resolve4(current, segment);
+    current = resolve5(current, segment);
     crumbs2.push({ name: segment, path: current, hidden: false });
   }
   return crumbs2;
@@ -103168,19 +106212,19 @@ var IsolatedAcpClient = class {
 };
 
 // packages/plugin/src/workspace-bridge.ts
-import { realpath as realpath3, lstat as lstat5, readdir as readdir4, open as open4, stat as stat4, watch } from "node:fs/promises";
-import { isAbsolute as isAbsolute5, join as join9, parse as parse3, relative as relative2, resolve as resolve5, sep as sep2 } from "node:path";
+import { realpath as realpath4, lstat as lstat6, readdir as readdir4, open as open6, stat as stat5, watch } from "node:fs/promises";
+import { isAbsolute as isAbsolute6, join as join10, parse as parse4, relative as relative3, resolve as resolve6, sep as sep3 } from "node:path";
 
 // packages/plugin/src/remote-terminal-controller.ts
 var import_headless = __toESM(require_xterm_headless(), 1);
 var import_addon_serialize = __toESM(require_addon_serialize(), 1);
 
 // packages/plugin/src/remote-terminal-provider.ts
-import { spawn as spawn3 } from "node:child_process";
-import { access } from "node:fs/promises";
-import { constants as constants3 } from "node:fs";
+import { spawn as spawn4 } from "node:child_process";
+import { access as access2 } from "node:fs/promises";
+import { constants as constants5 } from "node:fs";
 import { userInfo } from "node:os";
-import { delimiter as delimiter2, isAbsolute as isAbsolute4, join as join8 } from "node:path";
+import { delimiter as delimiter2, isAbsolute as isAbsolute5, join as join9 } from "node:path";
 import { PassThrough } from "node:stream";
 function profile(path) {
   const name2 = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
@@ -103190,10 +106234,10 @@ function profile(path) {
 async function localExecutable(file2, _env, signal) {
   signal?.throwIfAborted();
   const extensions = process.platform === "win32" && !/\.[^\\/]+$/.test(file2) ? (process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";") : [""];
-  const paths = isAbsolute4(file2) ? [file2] : (process.env.PATH ?? "").split(delimiter2).filter(Boolean).map((dir) => join8(dir, file2));
+  const paths = isAbsolute5(file2) ? [file2] : (process.env.PATH ?? "").split(delimiter2).filter(Boolean).map((dir) => join9(dir, file2));
   for (const path of paths) for (const extension2 of extensions) {
     try {
-      await access(path + extension2, process.platform === "win32" ? constants3.F_OK : constants3.X_OK);
+      await access2(path + extension2, process.platform === "win32" ? constants5.F_OK : constants5.X_OK);
       signal?.throwIfAborted();
       return path + extension2;
     } catch (error62) {
@@ -103233,7 +106277,7 @@ async function discoverTerminalShells(provider, signal = new AbortController().s
 function pipeTerminalSpawner() {
   return Object.assign(async (spec) => {
     spec.signal.throwIfAborted();
-    const child = spawn3(spec.argv[0], spec.argv.slice(1), {
+    const child = spawn4(spec.argv[0], spec.argv.slice(1), {
       cwd: spec.cwd,
       stdio: "pipe",
       windowsHide: true,
@@ -103896,14 +106940,14 @@ var WorkspaceBridge = class {
         const entries = await readdir4(target3, { withFileTypes: true });
         const result = [];
         for (const entry of entries.slice(0, 500)) {
-          const item = join9(target3, entry.name);
-          const info2 = await lstat5(item);
+          const item = join10(target3, entry.name);
+          const info2 = await lstat6(item);
           if (info2.isSymbolicLink()) continue;
           result.push({ name: entry.name, type: info2.isDirectory() ? "directory" : info2.isFile() ? "file" : "other", ...info2.isFile() ? { size: info2.size } : {} });
         }
         return { ok: true, value: { path, entries: result, truncated: entries.length > 500 } };
       }
-      const info = await lstat5(target3);
+      const info = await lstat6(target3);
       const absolutePath = target3;
       const version2 = `${info.mtimeMs}:${info.size}`;
       if (endpoint === "workspaceFiles/stat") {
@@ -103916,7 +106960,7 @@ var WorkspaceBridge = class {
       const limit = readLimit(args);
       const start = binary ? offset2 : 0;
       const capacity = binary ? Math.min(limit, Math.max(0, info.size - start)) : info.size + 1;
-      const file2 = await open4(target3, "r");
+      const file2 = await open6(target3, "r");
       let bytes;
       try {
         const current = await file2.stat();
@@ -103993,8 +107037,8 @@ var WorkspaceBridge = class {
     const cwd2 = await this.resolveCwd(parsed.nativeId, signal);
     if (!cwd2) throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX thread has no available workspace.", { reason: "authority-unavailable" });
     try {
-      const root2 = await realpath3(cwd2);
-      const info = await stat4(root2);
+      const root2 = await realpath4(cwd2);
+      const info = await stat5(root2);
       if (!info.isDirectory()) throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX workspace is unavailable.", { reason: "root-invalid" });
       return root2;
     } catch (error62) {
@@ -104003,29 +107047,29 @@ var WorkspaceBridge = class {
     }
   }
   async safePath(root2, path, directory) {
-    const candidate = isAbsolute5(path) ? resolve5(path) : resolve5(root2, path);
+    const candidate = isAbsolute6(path) ? resolve6(path) : resolve6(root2, path);
     if (process.platform === "win32") {
-      const rootDrive = parse3(root2).root.toLowerCase();
-      const candDrive = parse3(candidate).root.toLowerCase();
+      const rootDrive = parse4(root2).root.toLowerCase();
+      const candDrive = parse4(candidate).root.toLowerCase();
       if (rootDrive !== candDrive) {
         throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
       }
     }
-    const rel = relative2(root2, candidate);
-    if (isPathOutside(rel)) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
+    const rel = relative3(root2, candidate);
+    if (isPathOutside2(rel)) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
     try {
-      const rootLstat = await lstat5(root2);
+      const rootLstat = await lstat6(root2);
       if (rootLstat.isSymbolicLink() || !rootLstat.isDirectory()) {
         throw this.scopeError("WORKSPACE_PATH_DENIED", "The workspace root is invalid or a symlink.", { reason: "root-invalid" });
       }
-      const parts = rel.split(sep2).filter((p) => p.length > 0 && p !== ".");
+      const parts = rel.split(sep3).filter((p) => p.length > 0 && p !== ".");
       let currentPath = root2;
       for (let i = 0; i < parts.length - 1; i++) {
-        currentPath = join9(currentPath, parts[i]);
-        if (isPathOutside(relative2(root2, currentPath))) {
+        currentPath = join10(currentPath, parts[i]);
+        if (isPathOutside2(relative3(root2, currentPath))) {
           throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
         }
-        const dirLstat = await lstat5(currentPath);
+        const dirLstat = await lstat6(currentPath);
         if (dirLstat.isSymbolicLink()) {
           throw this.scopeError("WORKSPACE_PATH_DENIED", "An ancestor directory is invalid or a symlink.", { reason: "symlink" });
         }
@@ -104033,20 +107077,20 @@ var WorkspaceBridge = class {
           throw this.scopeError("WORKSPACE_PATH_DENIED", "An ancestor directory is invalid or a symlink.", { reason: "not-regular-file" });
         }
       }
-      const info = await lstat5(candidate);
+      const info = await lstat6(candidate);
       if (info.isSymbolicLink()) {
         throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", { reason: "symlink" });
       }
-      const canonical = await realpath3(candidate);
+      const canonical = await realpath4(candidate);
       if (process.platform === "win32") {
-        const rootDrive = parse3(root2).root.toLowerCase();
-        const canonicalDrive = parse3(canonical).root.toLowerCase();
+        const rootDrive = parse4(root2).root.toLowerCase();
+        const canonicalDrive = parse4(canonical).root.toLowerCase();
         if (rootDrive !== canonicalDrive) {
           throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
         }
       }
-      const canonicalRel = relative2(root2, canonical);
-      if (isPathOutside(canonicalRel)) {
+      const canonicalRel = relative3(root2, canonical);
+      if (isPathOutside2(canonicalRel)) {
         throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
       }
       if (directory && !info.isDirectory()) {
@@ -104060,8 +107104,8 @@ var WorkspaceBridge = class {
     }
   }
 };
-function isPathOutside(rel) {
-  if (rel === ".." || isAbsolute5(rel)) return true;
+function isPathOutside2(rel) {
+  if (rel === ".." || isAbsolute6(rel)) return true;
   if (process.platform === "win32") {
     return rel.startsWith("..\\") || rel.startsWith("../");
   }
@@ -104234,10 +107278,10 @@ var AcpWorkspaceTools = class {
 };
 
 // packages/plugin/src/acp/gateway.ts
-import { randomUUID as randomUUID15 } from "node:crypto";
-import { readdir as readdir5, realpath as realpath6, stat as stat5 } from "node:fs/promises";
+import { randomUUID as randomUUID16 } from "node:crypto";
+import { readdir as readdir5, realpath as realpath7, stat as stat6 } from "node:fs/promises";
 import { homedir as homedir6 } from "node:os";
-import { basename as basename7, isAbsolute as isAbsolute7, join as join14, relative as relative4, resolve as resolve7 } from "node:path";
+import { basename as basename8, isAbsolute as isAbsolute8, join as join15, relative as relative5, resolve as resolve8 } from "node:path";
 
 // packages/plugin/src/acp/adapters/claude-process.ts
 import { Buffer as Buffer8 } from "node:buffer";
@@ -104922,16 +107966,16 @@ function agySelectionArgs(catalog, modelId, effort) {
 }
 
 // packages/plugin/src/acp/adapters/antigravity/image-store.ts
-import { promises as fs, realpathSync as realpathSync2, constants as constants4 } from "node:fs";
+import { promises as fs, realpathSync as realpathSync2, constants as constants6 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join as join10, basename as basename6 } from "node:path";
-import { createHash as createHash6, randomUUID as randomUUID14 } from "node:crypto";
+import { join as join11, basename as basename7 } from "node:path";
+import { createHash as createHash7, randomUUID as randomUUID15 } from "node:crypto";
 var EXTENSIONS = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
 var IMAGE_NAME = /^[0-9a-f-]{36}\.(png|jpg|webp|gif)$/;
 var TTL = 24 * 60 * 60 * 1e3;
-var AGY_IMAGE_ROOT = join10(realpathSync2(tmpdir()), `dsh-remote-agy-images-${process.getuid?.() ?? "user"}`);
+var AGY_IMAGE_ROOT = join11(realpathSync2(tmpdir()), `dsh-remote-agy-images-${process.getuid?.() ?? "user"}`);
 var stagingChain = Promise.resolve();
-var sessionFolder = (sessionId) => createHash6("sha256").update(sessionId).digest("hex");
+var sessionFolder = (sessionId) => createHash7("sha256").update(sessionId).digest("hex");
 async function privateDirectory(path) {
   await fs.mkdir(path, { recursive: true, mode: 448 });
   const info = await fs.lstat(path);
@@ -104951,12 +107995,12 @@ async function stageImages(sessionId, images, root2) {
   let total = 0;
   for (const entry of await fs.readdir(root2)) {
     if (!/^[0-9a-f]{64}$/.test(entry)) continue;
-    const dir = join10(root2, entry);
+    const dir = join11(root2, entry);
     const info = await fs.lstat(dir);
     if (!info.isDirectory() || info.isSymbolicLink()) continue;
     for (const name2 of await fs.readdir(dir)) {
       if (!IMAGE_NAME.test(name2)) continue;
-      const path = join10(dir, name2);
+      const path = join11(dir, name2);
       const file2 = await fs.lstat(path);
       if (!file2.isFile() || file2.isSymbolicLink()) continue;
       if (Date.now() - file2.mtimeMs > TTL) await fs.unlink(path);
@@ -104965,12 +108009,12 @@ async function stageImages(sessionId, images, root2) {
   }
   const parsed = images.map(parseAcpImage);
   if (total + parsed.reduce((sum, image) => sum + imageByteLength(image.data), 0) > 512 * 1024 * 1024) throw new Error("AGY temporary image cache is full.");
-  const directory = join10(root2, sessionFolder(sessionId));
+  const directory = join11(root2, sessionFolder(sessionId));
   await privateDirectory(directory);
   const paths = [];
   try {
     for (const image of parsed) {
-      const path = join10(directory, `${randomUUID14()}.${EXTENSIONS[image.mimeType]}`);
+      const path = join11(directory, `${randomUUID15()}.${EXTENSIONS[image.mimeType]}`);
       await fs.writeFile(path, Buffer.from(image.data, "base64"), { flag: "wx", mode: 384 });
       paths.push(path);
     }
@@ -105001,14 +108045,14 @@ function agyImageReferences(text) {
   }
 }
 async function readAgyImage(sessionId, path, root2 = AGY_IMAGE_ROOT) {
-  const name2 = basename6(path);
-  if (!IMAGE_NAME.test(name2) || path !== join10(root2, sessionFolder(sessionId), name2)) return void 0;
+  const name2 = basename7(path);
+  if (!IMAGE_NAME.test(name2) || path !== join11(root2, sessionFolder(sessionId), name2)) return void 0;
   try {
     await privateDirectory(root2);
-    await privateDirectory(join10(root2, sessionFolder(sessionId)));
+    await privateDirectory(join11(root2, sessionFolder(sessionId)));
     const info = await fs.lstat(path);
     if (!info.isFile() || info.isSymbolicLink() || info.size > 8 * 1024 * 1024 || Date.now() - info.mtimeMs > TTL) return void 0;
-    const file2 = await fs.open(path, constants4.O_RDONLY | (constants4.O_NOFOLLOW ?? 0));
+    const file2 = await fs.open(path, constants6.O_RDONLY | (constants6.O_NOFOLLOW ?? 0));
     try {
       const current = await file2.stat();
       if (current.ino !== info.ino || current.dev !== info.dev || current.size !== info.size) return void 0;
@@ -105029,18 +108073,18 @@ import { existsSync as existsSync3 } from "node:fs";
 
 // packages/plugin/src/acp/adapters/antigravity/transcript-watcher.ts
 import { promises as fs2 } from "node:fs";
-import { join as join11 } from "node:path";
+import { join as join12 } from "node:path";
 import { EventEmitter as EventEmitter2 } from "node:events";
 import { homedir as homedir4 } from "node:os";
 import { StringDecoder } from "node:string_decoder";
 var TranscriptWatcher = class extends EventEmitter2 {
-  constructor(conversationId, baseDir = join11(homedir4(), ".gemini/antigravity-cli/brain")) {
+  constructor(conversationId, baseDir = join12(homedir4(), ".gemini/antigravity-cli/brain")) {
     super();
     this.conversationId = conversationId;
     this.baseDir = baseDir;
-    const brainDir = join11(this.baseDir, conversationId, ".system_generated/logs");
-    this.transcriptPath = join11(brainDir, "transcript.jsonl");
-    this.transcriptFullPath = join11(brainDir, "transcript_full.jsonl");
+    const brainDir = join12(this.baseDir, conversationId, ".system_generated/logs");
+    this.transcriptPath = join12(brainDir, "transcript.jsonl");
+    this.transcriptFullPath = join12(brainDir, "transcript_full.jsonl");
   }
   offset = 0;
   lineRemainder = "";
@@ -105954,12 +108998,12 @@ var AntigravityNativeAcpClient = class extends ClaudeAcpClient {
 
 // packages/plugin/src/acp/adapters/opencode-process.ts
 import { Buffer as Buffer10 } from "node:buffer";
-import { realpath as realpath5 } from "node:fs/promises";
+import { realpath as realpath6 } from "node:fs/promises";
 
 // packages/plugin/src/acp/adapters/opencode-native-api.ts
 import { randomBytes as randomBytes13 } from "node:crypto";
 import { createServer as createServer3 } from "node:net";
-import { realpath as realpath4 } from "node:fs/promises";
+import { realpath as realpath5 } from "node:fs/promises";
 import { stripVTControlCharacters } from "node:util";
 var MAX_RESPONSE_BYTES = 64 * 1024;
 var MAX_LIST_RESPONSE_BYTES = 4 * 1024 * 1024;
@@ -106011,7 +109055,7 @@ var OpencodeNativeApi = class {
         if (archived.has(row.id) || typeof row.directory !== "string" || !isNativeRecord(row.time)) throw unavailable();
         let path = paths.get(row.directory);
         if (!path) {
-          path = realpath4(row.directory);
+          path = realpath5(row.directory);
           paths.set(row.directory, path);
         }
         if (await path !== cwd2) throw unavailable();
@@ -106042,7 +109086,7 @@ var OpencodeNativeApi = class {
         MAX_RESPONSE_BYTES,
         method === "PATCH" ? JSON.stringify({ time: { archived: Date.now() } }) : void 0
       );
-      if (!isNativeRecord(result) || result.id !== sessionId || typeof result.directory !== "string" || !isNativeRecord(result.time) || await realpath4(result.directory) !== cwd2) throw unavailable();
+      if (!isNativeRecord(result) || result.id !== sessionId || typeof result.directory !== "string" || !isNativeRecord(result.time) || await realpath5(result.directory) !== cwd2) throw unavailable();
       return result;
     } catch {
       throw unavailable();
@@ -106446,7 +109490,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
       const resolveCwd = (rawCwd) => {
         let cached2 = realpathCache.get(rawCwd);
         if (!cached2) {
-          cached2 = realpath5(rawCwd).catch(() => void 0);
+          cached2 = realpath6(rawCwd).catch(() => void 0);
           realpathCache.set(rawCwd, cached2);
         }
         return cached2;
@@ -106785,7 +109829,7 @@ function isRecord22(value) {
 // packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts
 import { Buffer as Buffer11 } from "node:buffer";
 import { promises as fs3 } from "node:fs";
-import { isAbsolute as isAbsolute6, join as join12, relative as relative3, resolve as resolve6, sep as sep3 } from "node:path";
+import { isAbsolute as isAbsolute7, join as join13, relative as relative4, resolve as resolve7, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 import { homedir as homedir5 } from "node:os";
 import { createRequire as createRequire2 } from "node:module";
@@ -107063,7 +110107,7 @@ async function loadTranscriptPage(conversationId, sessionId, options = {}) {
   if (options.beforeSeq !== void 0 && options.beforeSeq <= 0) {
     return { events: [], hasMore: false };
   }
-  const baseDir = options.baseDir ?? join12(homedir5(), ".gemini/antigravity-cli/brain");
+  const baseDir = options.baseDir ?? join13(homedir5(), ".gemini/antigravity-cli/brain");
   const rawMaxMessages = options.maxMessages;
   const limit = typeof rawMaxMessages === "number" && Number.isFinite(rawMaxMessages) ? Math.max(1, Math.min(MAX_TRANSCRIPT_PAGE_MESSAGES, Math.floor(rawMaxMessages))) : DEFAULT_TRANSCRIPT_PAGE_MESSAGES;
   const maxPageBytes = options.maxPageBytes ?? MAX_AGENT_ACP_TRANSFER_BYTES;
@@ -107116,7 +110160,7 @@ async function loadTranscriptPage(conversationId, sessionId, options = {}) {
     await handle?.close().catch(() => void 0);
   }
 }
-async function loadTranscriptEvents(conversationId, sessionId, baseDir = join12(homedir5(), ".gemini/antigravity-cli/brain"), options = {}) {
+async function loadTranscriptEvents(conversationId, sessionId, baseDir = join13(homedir5(), ".gemini/antigravity-cli/brain"), options = {}) {
   options.signal?.throwIfAborted();
   const maxBytes2 = options.maxBytes ?? MAX_AGENT_ACP_TRANSFER_BYTES;
   const readImage = options.readImage ?? readAgyImage;
@@ -107204,7 +110248,7 @@ async function querySqliteJson(dbPath, sql, params = []) {
     return [];
   }
 }
-async function discoverAntigravityWorkspaces(dbPath = join12(homedir5(), ".gemini/antigravity-cli/conversation_summaries.db"), baseDir = join12(homedir5(), ".gemini/antigravity-cli/brain")) {
+async function discoverAntigravityWorkspaces(dbPath = join13(homedir5(), ".gemini/antigravity-cli/conversation_summaries.db"), baseDir = join13(homedir5(), ".gemini/antigravity-cli/brain")) {
   try {
     await fs3.stat(dbPath);
   } catch {
@@ -107223,8 +110267,8 @@ async function discoverAntigravityWorkspaces(dbPath = join12(homedir5(), ".gemin
           if (typeof u === "string" && u.startsWith("file://")) {
             try {
               const p = fileURLToPath3(u);
-              const imageRelative = relative3(AGY_IMAGE_ROOT, p);
-              const imageCache = imageRelative === "" || !isAbsolute6(imageRelative) && imageRelative !== ".." && !imageRelative.startsWith(`..${sep3}`);
+              const imageRelative = relative4(AGY_IMAGE_ROOT, p);
+              const imageCache = imageRelative === "" || !isAbsolute7(imageRelative) && imageRelative !== ".." && !imageRelative.startsWith(`..${sep4}`);
               if (!imageCache) paths.add(p);
             } catch {
             }
@@ -107265,8 +110309,8 @@ async function readTranscriptSummary(baseDir, conversationId) {
     return void 0;
   }
 }
-async function discoverAntigravitySessions(workspacePath, limit = 30, baseDir = join12(homedir5(), ".gemini/antigravity-cli/brain"), dbPath = join12(homedir5(), ".gemini/antigravity-cli/conversation_summaries.db")) {
-  const requestedWorkspace = workspacePath.trim() === "" ? void 0 : resolve6(workspacePath);
+async function discoverAntigravitySessions(workspacePath, limit = 30, baseDir = join13(homedir5(), ".gemini/antigravity-cli/brain"), dbPath = join13(homedir5(), ".gemini/antigravity-cli/conversation_summaries.db")) {
+  const requestedWorkspace = workspacePath.trim() === "" ? void 0 : resolve7(workspacePath);
   try {
     await fs3.stat(dbPath);
     const rows = await querySqliteJson(
@@ -107339,7 +110383,7 @@ function workspaceMatches(rawUris, requestedWorkspace) {
     return Array.isArray(uris) && uris.some((uri) => {
       if (typeof uri !== "string") return false;
       try {
-        return resolve6(fileURLToPath3(uri)) === requestedWorkspace;
+        return resolve7(fileURLToPath3(uri)) === requestedWorkspace;
       } catch {
         return false;
       }
@@ -107352,7 +110396,7 @@ async function transcriptPath(baseDir, conversationId) {
   if (!/^[a-zA-Z0-9_-]{1,256}$/.test(conversationId)) return void 0;
   try {
     const root2 = await fs3.realpath(baseDir);
-    const expected = join12(root2, conversationId, ".system_generated", "logs", "transcript.jsonl");
+    const expected = join13(root2, conversationId, ".system_generated", "logs", "transcript.jsonl");
     return await fs3.realpath(expected) === expected ? expected : void 0;
   } catch {
     return void 0;
@@ -107703,7 +110747,7 @@ function safeMethod2(input4) {
 
 // packages/plugin/src/acp/workspace-store.ts
 import { mkdir as mkdir4, readFile as readFile5, rename as rename3, writeFile as writeFile3 } from "node:fs/promises";
-import { dirname as dirname6, join as join13 } from "node:path";
+import { dirname as dirname7, join as join14 } from "node:path";
 var PROTOTYPE_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
 function emptyBackends() {
   return /* @__PURE__ */ Object.create(null);
@@ -107727,7 +110771,7 @@ var AcpWorkspaceStore = class _AcpWorkspaceStore {
   loadPromise;
   writeChain = Promise.resolve();
   static inDirectory(directory) {
-    return typeof directory === "string" && directory.length > 0 ? new _AcpWorkspaceStore(join13(directory, "acp-state.json")) : new _AcpWorkspaceStore();
+    return typeof directory === "string" && directory.length > 0 ? new _AcpWorkspaceStore(join14(directory, "acp-state.json")) : new _AcpWorkspaceStore();
   }
   async load() {
     if (this.loaded) return;
@@ -107770,7 +110814,7 @@ var AcpWorkspaceStore = class _AcpWorkspaceStore {
     const filePath = this.filePath;
     const snapshot2 = JSON.stringify(this.data, null, 2);
     const next = this.writeChain.catch(() => void 0).then(async () => {
-      await mkdir4(dirname6(filePath), { recursive: true });
+      await mkdir4(dirname7(filePath), { recursive: true });
       const temp = `${filePath}.${process.pid}.tmp`;
       await writeFile3(temp, snapshot2, "utf8");
       await rename3(temp, filePath);
@@ -107959,7 +111003,7 @@ var CATCH_UP_SESSION_UPDATES = /* @__PURE__ */ new Set([
   "tool_call_update"
 ]);
 var AcpRemoteGateway = class {
-  constructor(config2, logger2, createAcp, restartDelaysMs = DEFAULT_RESTART_DELAYS_MS2, terminalEnabled = () => false, terminalSpawner, workspaceStore = new AcpWorkspaceStore(), detachedApprovalGraceSec = DEFAULT_DETACHED_APPROVAL_GRACE_SEC, attention, detachedApprovalBudget = new DetachedApprovalBudget()) {
+  constructor(config2, logger2, createAcp, restartDelaysMs = DEFAULT_RESTART_DELAYS_MS2, terminalEnabled = () => false, terminalSpawner, workspaceStore = new AcpWorkspaceStore(), detachedApprovalGraceSec = DEFAULT_DETACHED_APPROVAL_GRACE_SEC, attention, detachedApprovalBudget = new DetachedApprovalBudget(), turnDiff) {
     this.config = config2;
     this.logger = logger2;
     this.restartDelaysMs = restartDelaysMs;
@@ -107968,6 +111012,7 @@ var AcpRemoteGateway = class {
     this.workspaceStore = workspaceStore;
     this.attention = attention;
     this.detachedApprovalBudget = detachedApprovalBudget;
+    this.turnDiff = turnDiff;
     this.detachedApprovalGraceMs = clampDetachedApprovalGraceSec(detachedApprovalGraceSec) * 1e3;
     this.customCreateAcp = createAcp !== void 0;
     this.createAcp = createAcp ?? ((binary, targetLogger, backend) => {
@@ -108263,7 +111308,7 @@ var AcpRemoteGateway = class {
       assertCurrent();
       const title = typeof call.params.title === "string" ? call.params.title : void 0;
       const entry = await this.workspaceStore.upsertWorkspace(backend, canonical, title);
-      return { path: entry.path, title: entry.title ?? (basename7(entry.path) || "workspace"), updatedAt: entry.updatedAt };
+      return { path: entry.path, title: entry.title ?? (basename8(entry.path) || "workspace"), updatedAt: entry.updatedAt };
     }
     if (call.method === "dsh/workspaceRename") {
       const backend = String(call.params.backend);
@@ -108271,13 +111316,13 @@ var AcpRemoteGateway = class {
       const canonical = await this.requireExistingDirectory(String(call.params.path)).catch(() => String(call.params.path));
       assertCurrent();
       const entry = await this.workspaceStore.renameWorkspace(backend, canonical, String(call.params.title));
-      return { path: entry.path, title: entry.title ?? (basename7(entry.path) || "workspace"), updatedAt: entry.updatedAt };
+      return { path: entry.path, title: entry.title ?? (basename8(entry.path) || "workspace"), updatedAt: entry.updatedAt };
     }
     if (call.method === "dsh/workspaceDelete") {
       const backend = String(call.params.backend);
       this.requireAcp(backend);
       const rawPath = String(call.params.path);
-      const canonical = await realpath6(rawPath).catch(() => rawPath);
+      const canonical = await realpath7(rawPath).catch(() => rawPath);
       assertCurrent();
       await this.workspaceStore.deleteWorkspace(backend, canonical);
       if (canonical !== rawPath) await this.workspaceStore.deleteWorkspace(backend, rawPath);
@@ -108287,7 +111332,7 @@ var AcpRemoteGateway = class {
       const backend = String(call.params.backend);
       this.requireAcp(backend);
       const rawPaths = Array.isArray(call.params.paths) ? call.params.paths.filter((p) => typeof p === "string") : [];
-      const canonicalPaths = await Promise.all(rawPaths.map((p) => realpath6(p).catch(() => p)));
+      const canonicalPaths = await Promise.all(rawPaths.map((p) => realpath7(p).catch(() => p)));
       assertCurrent();
       const paths = await this.workspaceStore.reorderWorkspaces(backend, canonicalPaths);
       return { paths };
@@ -108368,14 +111413,14 @@ var AcpRemoteGateway = class {
         const canonical = await this.requireExistingDirectory(item.path).catch(() => void 0);
         assertCurrent();
         if (!canonical || deletedPaths.has(canonical)) continue;
-        merged.set(canonical, { path: canonical, title: item.title ?? (basename7(canonical) || "workspace") });
+        merged.set(canonical, { path: canonical, title: item.title ?? (basename8(canonical) || "workspace") });
       }
       if (this.isNativeCatalogBackend(requestedBackend)) {
         const sessions = await this.listCatalogSessions(requestedBackend);
         for (const item of sessions) {
           if (deletedPaths.has(item.cwd)) continue;
           if (!merged.has(item.cwd)) {
-            merged.set(item.cwd, { path: item.cwd, title: basename7(item.cwd) || "workspace" });
+            merged.set(item.cwd, { path: item.cwd, title: basename8(item.cwd) || "workspace" });
           }
         }
         if (merged.size === 0 && deletedPaths.size === 0 && (requestedBackend === "opencode" || requestedBackend === "cursor" || requestedBackend === "antigravity")) {
@@ -108388,12 +111433,12 @@ var AcpRemoteGateway = class {
           }
           for (const candidate of ["/var/lib/dsh/workspace/ds-harness-remote", "/srv/dsh-workspace", "/var/lib/dsh/local"]) {
             try {
-              const s = await stat5(candidate);
+              const s = await stat6(candidate);
               if (s.isDirectory()) defaultCandidates.add(candidate);
             } catch {
             }
           }
-          return [...defaultCandidates].map((path) => ({ path, title: basename7(path) || "workspace" }));
+          return [...defaultCandidates].map((path) => ({ path, title: basename8(path) || "workspace" }));
         }
         return [...merged.values()];
       }
@@ -108403,7 +111448,7 @@ var AcpRemoteGateway = class {
         if (cwd2) candidates.add(cwd2);
         for (const candidate of ["/var/lib/dsh/workspace/ds-harness-remote", "/var/lib/dsh/local"]) {
           try {
-            const s = await stat5(candidate);
+            const s = await stat6(candidate);
             if (s.isDirectory()) candidates.add(candidate);
           } catch {
           }
@@ -108420,7 +111465,7 @@ var AcpRemoteGateway = class {
       }
       for (const candidate of candidates) {
         if (!deletedPaths.has(candidate) && !merged.has(candidate)) {
-          merged.set(candidate, { path: candidate, title: basename7(candidate) || "workspace" });
+          merged.set(candidate, { path: candidate, title: basename8(candidate) || "workspace" });
         }
       }
       const results = await Promise.all([...merged.values()].map(async (entry) => {
@@ -108813,14 +111858,14 @@ var AcpRemoteGateway = class {
       const task = {
         backend,
         client: this.requireAcp(backend),
-        turnId: randomUUID15(),
+        turnId: randomUUID16(),
         ...clientRequestId2 !== void 0 ? { origin: { connectionId, peer: this.peers.get(connectionId), clientRequestId: clientRequestId2 } } : {}
       };
       this.promptsInProgress.set(sessionId, task);
       this.cancelledSessions.delete(sessionId);
       const preparationBackend = this.sessionBackends.get(sessionId);
       if (preparationBackend && (scoped || this.requiresPrePromptLoad(preparationBackend))) {
-        const preparation = { cancelled: false };
+        const preparation = { cancelled: false, turnId: task.turnId };
         this.preparingPrompts.set(sessionId, preparation);
         try {
           const cwd2 = await this.catalogSessionCwd(preparationBackend, sessionId);
@@ -108847,6 +111892,13 @@ var AcpRemoteGateway = class {
           sessionId: shortSessionId(sessionId)
         });
       }
+      await raceTurnStarting(this.turnDiff, `${backend}:${sessionId}`, task.turnId);
+      if (this.promptsInProgress.get(sessionId) !== task || this.cancelledSessions.has(sessionId) || this.closed) {
+        if (this.promptsInProgress.get(sessionId) === task) this.promptsInProgress.delete(sessionId);
+        this.turnDiff?.onTurnEnded(`${backend}:${sessionId}`, "stopped", task.turnId);
+        return { accepted: false, stopReason: "cancelled" };
+      }
+      assertCurrent();
       this.turnCatchUp.set(sessionId, []);
       this.attention?.onSessionRunning(this.attentionSessionInfo(backend, sessionId));
       void this.runPromptInBackground(sessionId, upstreamPromptParams, task);
@@ -108861,7 +111913,10 @@ var AcpRemoteGateway = class {
         preparation.cancelled = true;
         this.preparingPrompts.delete(sessionId);
         this.promptsInProgress.delete(sessionId);
-        if (cancelBackend !== void 0) this.attention?.onSessionCancelled("acp", `${cancelBackend}:${sessionId}`, cancelBackend);
+        if (cancelBackend !== void 0) {
+          this.attention?.onSessionCancelled("acp", `${cancelBackend}:${sessionId}`, cancelBackend);
+          this.turnDiff?.onTurnEnded(`${cancelBackend}:${sessionId}`, "stopped", preparation.turnId);
+        }
         return { stopReason: "cancelled" };
       }
       const pending = [...this.approvals].filter(([, approval]) => approval.sessionId === sessionId && approval.backend === cancelBackend);
@@ -108885,10 +111940,20 @@ var AcpRemoteGateway = class {
   async runPromptInBackground(sessionId, params, task) {
     const accepted = () => !this.closed && this.promptsInProgress.get(sessionId) === task;
     const current = () => accepted() && !this.pendingReconfiguration.has(task.backend) && this.backendInstances.get(task.backend)?.client === task.client;
+    const publicSessionId = `${task.backend}:${sessionId}`;
+    let turnDiffEnded = false;
+    const endTurnDiff = (outcome) => {
+      if (turnDiffEnded) return;
+      turnDiffEnded = true;
+      this.turnDiff?.onTurnEnded(publicSessionId, outcome, task.turnId);
+    };
     try {
       const result = await task.client.call("session/prompt", params);
       await this.inboundChain;
-      if (!current()) return;
+      if (!current()) {
+        endTurnDiff("stopped");
+        return;
+      }
       const stopReason = isRecord25(result) && typeof result.stopReason === "string" ? result.stopReason : "end_turn";
       const usage = isRecord25(result) ? sanitizeUsage(result.usage) : void 0;
       const catchUp = takeTurnCatchUp(this.turnCatchUp, sessionId);
@@ -108903,18 +111968,26 @@ var AcpRemoteGateway = class {
         ...usage ? { usage } : {}
       }, catchUp);
       if (stopReason === "cancelled" || this.cancelledSessions.has(sessionId)) {
+        endTurnDiff("stopped");
         this.attention?.onSessionCancelled("acp", `${task.backend}:${sessionId}`, task.backend);
       } else {
+        endTurnDiff("completed");
         this.attention?.onSessionCompleted({
           ...this.attentionSessionInfo(task.backend, sessionId),
           failed: false
         });
       }
     } catch (error62) {
-      if (!accepted()) return;
+      if (!accepted()) {
+        endTurnDiff("failed");
+        return;
+      }
       this.logger?.warn("ACP session/prompt failed", { code: errorCode3(error62) });
       await this.inboundChain.catch(() => void 0);
-      if (!accepted()) return;
+      if (!accepted()) {
+        endTurnDiff("failed");
+        return;
+      }
       const catchUp = takeTurnCatchUp(this.turnCatchUp, sessionId);
       const upstreamError = readSessionUpstreamFailure(error62);
       await this.publishPromptTerminal(sessionId, task, {
@@ -108922,12 +111995,14 @@ var AcpRemoteGateway = class {
         code: errorCode3(error62),
         ...upstreamError ? { error: upstreamError } : {}
       }, catchUp).catch(() => void 0);
+      endTurnDiff("failed");
       this.attention?.onSessionCompleted({
         ...this.attentionSessionInfo(task.backend, sessionId),
         failed: true,
         summary: errorCode3(error62)
       });
     } finally {
+      endTurnDiff("stopped");
       if (this.promptsInProgress.get(sessionId) === task) {
         this.promptsInProgress.delete(sessionId);
         this.invalidateSessionHistory(sessionId);
@@ -109168,6 +112243,14 @@ var AcpRemoteGateway = class {
     }
     this.requireAcp(parsed.backend);
     this.requireSessionOwner(connectionId, parsed.nativeId);
+    return session2.cwd;
+  }
+  /** Host-level workspace lookup (independent of a specific peer connection) for turn-diff capture. */
+  resolveSessionWorkspaceForHost(publicId) {
+    if (this.closed) return void 0;
+    const parsed = parsePublicSessionId(publicId);
+    const session2 = parsed ? this.sessionCwds.get(parsed.nativeId) : void 0;
+    if (!parsed || !session2 || session2.backend !== parsed.backend) return void 0;
     return session2.cwd;
   }
   async openToolStream(connectionId, sessionId, backend, endpoint, args, signal) {
@@ -109517,7 +112600,7 @@ var AcpRemoteGateway = class {
       await client.respondError(message.id, -32602, "The ACP permission options are invalid.");
       return;
     }
-    const requestHandle = randomUUID15();
+    const requestHandle = randomUUID16();
     const interactionStatus = message.method === "cursor/ask_question" ? "waiting_question" : "waiting_approval";
     const summary3 = acpApprovalSummary(message.method, message.params);
     if (!hasLiveOwner) {
@@ -109839,7 +112922,7 @@ var AcpRemoteGateway = class {
   attentionSessionInfo(backend, sessionId) {
     const cwd2 = this.sessionCwds.get(sessionId)?.cwd;
     const title = this.sessionTitles.get(sessionId);
-    const workspaceLabel = cwd2 === void 0 ? void 0 : basename7(cwd2) || cwd2;
+    const workspaceLabel = cwd2 === void 0 ? void 0 : basename8(cwd2) || cwd2;
     return {
       backend: "acp",
       acpAdapter: backend,
@@ -110036,12 +113119,12 @@ var AcpRemoteGateway = class {
     return canonical;
   }
   async requireExistingDirectory(path) {
-    if (!isAbsolute7(path)) {
+    if (!isAbsolute8(path)) {
       throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an absolute path.");
     }
     try {
-      const canonical = await realpath6(path);
-      const info = await stat5(canonical);
+      const canonical = await realpath7(path);
+      const info = await stat6(canonical);
       if (!info.isDirectory()) {
         throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an existing directory.");
       }
@@ -110053,8 +113136,8 @@ var AcpRemoteGateway = class {
   }
   async listDirectory(path) {
     const home = homedir6();
-    const target3 = path.trim() === "~" || path.trim() === "" ? home : path.startsWith("~/") ? join14(home, path.slice(2)) : path;
-    const canonical = await this.requireExistingDirectory(isAbsolute7(target3) ? target3 : resolve7(target3));
+    const target3 = path.trim() === "~" || path.trim() === "" ? home : path.startsWith("~/") ? join15(home, path.slice(2)) : path;
+    const canonical = await this.requireExistingDirectory(isAbsolute8(target3) ? target3 : resolve8(target3));
     const names = await readdir5(canonical);
     const entries = [];
     let truncated = false;
@@ -110063,9 +113146,9 @@ var AcpRemoteGateway = class {
         truncated = true;
         break;
       }
-      const child = join14(canonical, name2);
+      const child = join15(canonical, name2);
       try {
-        const info = await stat5(child);
+        const info = await stat6(child);
         if (!info.isDirectory()) continue;
         entries.push({ name: name2, path: child, hidden: name2.startsWith(".") });
       } catch {
@@ -110201,13 +113284,13 @@ function buildCrumbs(path, home) {
   let current = path;
   while (true) {
     crumbs2.unshift({
-      name: current === home ? "~" : basename7(current) || current,
+      name: current === home ? "~" : basename8(current) || current,
       path: current,
       hidden: false
     });
-    const parent = resolve7(current, "..");
+    const parent = resolve8(current, "..");
     if (parent === current) break;
-    if (home !== "" && relative4(home, current) === "" && current !== home) break;
+    if (home !== "" && relative5(home, current) === "" && current !== home) break;
     current = parent;
     if (crumbs2.length >= 32) break;
   }
@@ -110217,28 +113300,28 @@ function cursorBinaryCandidates(configured) {
   const userHome = homedir6();
   if (configured === "agy" || configured === "antigravity") {
     return [
-      join14(userHome, ".local", "bin", "agy"),
+      join15(userHome, ".local", "bin", "agy"),
       "agy"
     ];
   }
   if (configured === "agent" || configured === "cursor") {
     return [
-      join14(userHome, ".local", "bin", "agent"),
+      join15(userHome, ".local", "bin", "agent"),
       "agent"
     ];
   }
   if (configured === "opencode") {
     return [
       // Official installer location (curl -fsSL https://opencode.ai/install | bash).
-      join14(userHome, ".opencode", "bin", "opencode"),
-      join14(userHome, ".local", "bin", "opencode"),
+      join15(userHome, ".opencode", "bin", "opencode"),
+      join15(userHome, ".local", "bin", "opencode"),
       "opencode"
     ];
   }
   if (configured === "kimi") {
     return [
-      join14(userHome, ".kimi-code", "bin", "kimi"),
-      join14(userHome, ".local", "bin", "kimi"),
+      join15(userHome, ".kimi-code", "bin", "kimi"),
+      join15(userHome, ".local", "bin", "kimi"),
       "kimi"
     ];
   }
@@ -110366,9 +113449,9 @@ function acpDetachedBudgetKey(backend, handle) {
 
 // packages/plugin/src/acp/backend-installer.ts
 import { execFile as execFile4, execFileSync as execFileSync2 } from "node:child_process";
-import { existsSync as existsSync4, constants as constants5, accessSync as accessSync2, statSync as statSync4 } from "node:fs";
+import { existsSync as existsSync4, constants as constants7, accessSync as accessSync2, statSync as statSync4 } from "node:fs";
 import { homedir as homedir7 } from "node:os";
-import { dirname as dirname7, join as join15, posix as posix2, win32 as win323 } from "node:path";
+import { dirname as dirname8, join as join16, posix as posix2, win32 as win323 } from "node:path";
 import { promisify as promisify5 } from "node:util";
 var execFileAsync2 = promisify5(execFile4);
 var BUILTIN_ACP_SPECS = Object.freeze({
@@ -110434,7 +113517,7 @@ function defaultCheckExecutable(candidate, platform3 = process.platform) {
     const stat13 = statSync4(candidate);
     if (!stat13.isFile()) return false;
     if (platform3 === "win32") return isWindowsExecutablePath(candidate);
-    accessSync2(candidate, constants5.X_OK);
+    accessSync2(candidate, constants7.X_OK);
     return true;
   } catch {
     return false;
@@ -110669,10 +113752,10 @@ function findExistingBinary(id7, options = {}) {
   return void 0;
 }
 function findNodeNpmCli(nodeExecPath = process.execPath) {
-  const nodeDir = dirname7(nodeExecPath);
+  const nodeDir = dirname8(nodeExecPath);
   const candidates = [
-    join15(nodeDir, "node_modules", "npm", "bin", "npm-cli.js"),
-    join15(nodeDir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
+    join16(nodeDir, "node_modules", "npm", "bin", "npm-cli.js"),
+    join16(nodeDir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
     "D:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js",
     "C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js"
   ];
@@ -111576,9 +114659,9 @@ function fail4(error62) {
 import { basename as basename10, dirname as dirname12 } from "node:path";
 
 // packages/plugin/src/host-log-store.ts
-import { mkdir as mkdir5, open as open5, readFile as readFile6, rename as rename4, rm as rm4, stat as stat6, writeFile as writeFile4 } from "node:fs/promises";
+import { mkdir as mkdir5, open as open7, readFile as readFile6, rename as rename4, rm as rm4, stat as stat7, writeFile as writeFile4 } from "node:fs/promises";
 import { homedir as homedir8 } from "node:os";
-import { dirname as dirname8, join as join16 } from "node:path";
+import { dirname as dirname9, join as join17 } from "node:path";
 var DEFAULT_MAX_ENTRIES = 1e3;
 var DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024;
 var DEFAULT_MAX_BACKUPS = 2;
@@ -111586,10 +114669,10 @@ var MAX_LINE_CHARS = 8192;
 var TAIL_READ_BYTES = 512 * 1024;
 function resolveHostLogPath(options = {}) {
   const env = options.env ?? process.env;
-  const home = env.DSH_HOME || join16(options.homeDirectory ?? homedir8(), ".dsh");
+  const home = env.DSH_HOME || join17(options.homeDirectory ?? homedir8(), ".dsh");
   const rawProfile = options.profile ?? env.DSH_PROFILE ?? "";
   const profileSlug = rawProfile.trim().replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "host";
-  return join16(home, "logs", "ds-harness-remote", `${profileSlug}.log`);
+  return join17(home, "logs", "ds-harness-remote", `${profileSlug}.log`);
 }
 var HostLogStore = class {
   filePath;
@@ -111707,7 +114790,7 @@ var HostLogStore = class {
   async loadInitialFile() {
     if (this.filePath === void 0) return;
     try {
-      const info = await stat6(this.filePath);
+      const info = await stat7(this.filePath);
       this.currentBytes = info.size;
       this.sizeVerified = true;
       if (this.clearedBeforeInit || info.size === 0) return;
@@ -111739,11 +114822,11 @@ var HostLogStore = class {
   async appendToDisk(payload) {
     const target3 = this.filePath;
     if (!this.dirEnsured) {
-      await mkdir5(dirname8(target3), { recursive: true, mode: 448 });
+      await mkdir5(dirname9(target3), { recursive: true, mode: 448 });
       this.dirEnsured = true;
     }
     if (!this.sizeVerified) {
-      const existing = await stat6(target3).catch((err5) => isEnoent(err5) ? void 0 : Promise.reject(err5));
+      const existing = await stat7(target3).catch((err5) => isEnoent(err5) ? void 0 : Promise.reject(err5));
       this.currentBytes = existing?.size ?? 0;
       this.sizeVerified = true;
     }
@@ -111777,7 +114860,7 @@ var HostLogStore = class {
   async clearDisk() {
     const target3 = this.filePath;
     if (!this.dirEnsured) {
-      await mkdir5(dirname8(target3), { recursive: true, mode: 448 });
+      await mkdir5(dirname9(target3), { recursive: true, mode: 448 });
       this.dirEnsured = true;
     }
     await writeFile4(target3, "", { encoding: "utf8", mode: 384 });
@@ -111828,7 +114911,7 @@ async function readTailUtf8(filePath, totalSize, maxBytes2) {
   if (totalSize <= maxBytes2) {
     return readFile6(filePath, "utf8");
   }
-  const handle = await open5(filePath, "r");
+  const handle = await open7(filePath, "r");
   try {
     const start = totalSize - maxBytes2;
     const buffer3 = Buffer.allocUnsafe(maxBytes2);
@@ -111887,7 +114970,7 @@ function redact(value, key = "") {
 }
 
 // packages/plugin/src/dsh-web-lan.ts
-import { randomBytes as randomBytes14, randomUUID as randomUUID16 } from "node:crypto";
+import { randomBytes as randomBytes14, randomUUID as randomUUID17 } from "node:crypto";
 import { createServer as createServer4, request } from "node:http";
 import { request as secureRequest } from "node:https";
 import { networkInterfaces as networkInterfaces3 } from "node:os";
@@ -111932,7 +115015,7 @@ var DshWebLanPeer = class {
     const { sameLinkIpv6Pair } = dshWebLanOpenSchema.parse(params);
     if (!this.available()) throw new RpcError("FEATURE_NOT_SUPPORTED", "LAN Web is unavailable.");
     this.lease?.abort.abort();
-    const lease = { id: randomUUID16(), abort: new AbortController() };
+    const lease = { id: randomUUID17(), abort: new AbortController() };
     this.lease = lease;
     const signal = lease.abort.signal;
     try {
@@ -112154,8 +115237,8 @@ var DshWebLanPeer = class {
 };
 
 // packages/plugin/src/session-transfer.ts
-import { createHash as createHash7, randomUUID as randomUUID17 } from "node:crypto";
-import { stat as stat7 } from "node:fs/promises";
+import { createHash as createHash8, randomUUID as randomUUID18 } from "node:crypto";
+import { stat as stat8 } from "node:fs/promises";
 import { promisify as promisify6 } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 var pack = promisify6(gzip);
@@ -112273,7 +115356,7 @@ var SessionTransferPeer = class {
           }
           sessions.set(sessionId, { throughSeq, inheritedEventCount: snapshot2.inheritedEventCount });
         }
-        const handle = randomUUID17();
+        const handle = randomUUID18();
         this.outgoing = { handle, sessions };
         return { handle, sessions: [...sessions].map(([sessionId, { throughSeq }]) => ({ sessionId, throughSeq })), chunkBytes };
       }
@@ -112298,7 +115381,7 @@ var SessionTransferPeer = class {
           if (json2.length > maxBytes) fail5("SESSION_TRANSFER_LIMIT", "The session history is too large.");
           const data3 = await pack(json2);
           if (data3.length > maxBytes) fail5("SESSION_TRANSFER_LIMIT", "The compressed history is too large.");
-          state2.packed = { sessionId: input4.sessionId, data: data3, sha256: createHash7("sha256").update(data3).digest("hex") };
+          state2.packed = { sessionId: input4.sessionId, data: data3, sha256: createHash8("sha256").update(data3).digest("hex") };
         }
         const { data: data2, sha256: sha2562 } = state2.packed;
         if (input4.offset >= data2.length) fail5("INVALID_PARAMS", "The offset is outside the session history.");
@@ -112324,7 +115407,7 @@ var SessionTransferPeer = class {
         if (!this.capabilities().includes("session.transfer.import.v1")) fail5("FEATURE_NOT_SUPPORTED", "Session import is unavailable.");
         if (this.incoming) fail5("RATE_LIMITED", "An import is already open.");
         this.workspace(input4.workspaceId);
-        const handle = randomUUID17();
+        const handle = randomUUID18();
         this.incoming = { ...input4, handle, received: 0, chunks: [] };
         return { handle, chunkBytes, maxBytes };
       }
@@ -112355,7 +115438,7 @@ var SessionTransferPeer = class {
         }).parse(params);
         const state2 = this.importState(input4.handle);
         const data2 = Buffer.concat(state2.chunks, state2.received);
-        if (state2.received !== input4.totalBytes || createHash7("sha256").update(data2).digest("hex") !== input4.sha256) {
+        if (state2.received !== input4.totalBytes || createHash8("sha256").update(data2).digest("hex") !== input4.sha256) {
           fail5("INVALID_PARAMS", "The imported data does not match its size or digest.");
         }
         const key = this.commitKey(state2.batchId, input4.requestId);
@@ -112415,10 +115498,10 @@ var SessionTransferPeer = class {
       return fail5("SESSION_TRANSFER_INVALID_HISTORY", "The session history is invalid or unsupported.");
     }
     const cwd2 = this.workspace(workspaceId).path;
-    if (!(await stat7(cwd2).catch(() => void 0))?.isDirectory() || this.workspace(workspaceId).path !== cwd2) {
+    if (!(await stat8(cwd2).catch(() => void 0))?.isDirectory() || this.workspace(workspaceId).path !== cwd2) {
       fail5("SESSION_TRANSFER_WORKSPACE_UNAVAILABLE", "The target workspace directory is unavailable.");
     }
-    const sessionId = `session-${randomUUID17()}`;
+    const sessionId = `session-${randomUUID18()}`;
     const { inheritedEventCount } = source;
     const events = source.events.map((item) => {
       if (item.type === "working-directory/change") return { ...item, data: { cwd: cwd2 } };
@@ -112666,8 +115749,8 @@ function unavailable2() {
 }
 
 // packages/plugin/src/host-pairing.ts
-import { createHash as createHash8, createHmac as createHmac6, createPrivateKey as createPrivateKey4, createPublicKey as createPublicKey2, diffieHellman as diffieHellman2, hkdfSync, randomBytes as randomBytes16, createCipheriv as createCipheriv5, createDecipheriv as createDecipheriv4 } from "node:crypto";
-import { join as join17 } from "node:path";
+import { createHash as createHash9, createHmac as createHmac6, createPrivateKey as createPrivateKey4, createPublicKey as createPublicKey2, diffieHellman as diffieHellman2, hkdfSync, randomBytes as randomBytes16, createCipheriv as createCipheriv5, createDecipheriv as createDecipheriv4 } from "node:crypto";
+import { join as join18 } from "node:path";
 import { rm as rm5 } from "node:fs/promises";
 var root = "/api/v1/device-pairing/sessions";
 var active = /* @__PURE__ */ new Set(["created", "claimed", "approved"]);
@@ -112685,13 +115768,13 @@ function pairingProof(privateKey, serverKey, id7, path, raw, side = "host") {
   try {
     return createHmac6("sha256", key).update(`POST
 ${path}
-${createHash8("sha256").update(raw).digest("hex")}`).digest("base64url");
+${createHash9("sha256").update(raw).digest("hex")}`).digest("base64url");
   } finally {
     shared.fill(0);
     key.fill(0);
   }
 }
-var fullFingerprint = (key) => createHash8("sha256").update(rawKey(key)).digest("hex");
+var fullFingerprint = (key) => createHash9("sha256").update(rawKey(key)).digest("hex");
 var HostPairing = class {
   constructor(serverUrl, directory, identity3, descriptor, adopt, fetcher = fetch, httpServerAllowlist = []) {
     this.identity = identity3;
@@ -112700,7 +115783,7 @@ var HostPairing = class {
     this.fetcher = fetcher;
     this.serverUrl = normalizeServerUrl(serverUrl, httpServerAllowlist);
     this.store = new ServerCredentialStore(directory);
-    this.path = join17(directory, "host-pairing.json");
+    this.path = join18(directory, "host-pairing.json");
   }
   path;
   store;
@@ -112896,7 +115979,7 @@ var HostPairing = class {
     }
   }
   crypt(value, id7, encrypt) {
-    const key = createHash8("sha256").update("dsh-pairing-host-submission-v1\0").update(rawKey(this.identity.privateKey)).digest();
+    const key = createHash9("sha256").update("dsh-pairing-host-submission-v1\0").update(rawKey(this.identity.privateKey)).digest();
     try {
       if (encrypt) {
         const iv = randomBytes16(12);
@@ -112916,1679 +115999,10 @@ var HostPairing = class {
   }
 };
 
-// packages/plugin/src/workspace-git.ts
-import { spawn as spawn4 } from "node:child_process";
-import { constants as constants6 } from "node:fs";
-import { access as access2, lstat as lstat6, open as open6, realpath as realpath7, stat as stat8 } from "node:fs/promises";
-import { basename as basename8, dirname as dirname9, isAbsolute as isAbsolute8, join as join18, normalize, parse as parse4, relative as relative5, resolve as resolve9, sep as sep4 } from "node:path";
-var EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-var ROOT_CACHE_TTL_MS = 5e3;
-var ROOT_CACHE_MAX_ENTRIES = 64;
-var MAX_STDERR_BYTES = 16 * 1024;
-var MAX_FILTER_CONFIG_BYTES = 64 * 1024;
-var MAX_FILTER_DRIVERS = 128;
-var MAX_GITDIR_BACKLINK_BYTES = 4 * 1024;
-var UNTRACKED_STAT_LIMIT = 50;
-var UNTRACKED_MAX_BYTES = 256 * 1024;
-var BINARY_SNIFF_BYTES = 8 * 1024;
-var CLOSE_GRACE_MS = 2e3;
-var COMBINED_HUNK_HEADER_RE = /^(@{3,}) (?:-\d+(?:,\d+)? )+\+\d+(?:,\d+)? \1/;
-var SAFE_GIT_ARGS = [
-  "--no-pager",
-  "--no-optional-locks",
-  "-c",
-  "core.fsmonitor=false",
-  "-c",
-  "core.quotepath=false",
-  "-c",
-  "core.sshCommand=false",
-  "-c",
-  "credential.helper=",
-  "-c",
-  "protocol.allow=never",
-  "-c",
-  "protocol.ext.allow=never",
-  "-c",
-  "diff.external=",
-  "-c",
-  "diff.noprefix=false",
-  "-c",
-  "diff.mnemonicPrefix=false",
-  "-c",
-  "diff.submodule=short",
-  "-c",
-  "status.submoduleSummary=false",
-  "-c",
-  "color.ui=never",
-  "-c",
-  "safe.bareRepository=explicit",
-  "-c",
-  "i18n.logOutputEncoding=UTF-8"
-];
-function buildSanitizedGitEnv(baseEnv = process.env) {
-  const sanitized = {};
-  for (const [key, value] of Object.entries(baseEnv)) {
-    if (value === void 0) continue;
-    if (/^GIT_/i.test(key) || /^PAGER$/i.test(key) || /^SSH_ASKPASS$/i.test(key)) continue;
-    sanitized[key] = value;
-  }
-  sanitized.GIT_TERMINAL_PROMPT = "0";
-  sanitized.GIT_OPTIONAL_LOCKS = "0";
-  sanitized.GIT_NO_LAZY_FETCH = "1";
-  sanitized.GIT_ALLOW_PROTOCOL = "";
-  sanitized.GIT_PAGER = "cat";
-  sanitized.LC_ALL = "C";
-  return sanitized;
-}
-async function resolveGitExecutable(options = {}) {
-  const platform3 = options.platform ?? process.platform;
-  const env = options.env ?? process.env;
-  const rawPath = readPathEnv(env, platform3);
-  if (!rawPath) return void 0;
-  const delimiter3 = platform3 === "win32" ? ";" : ":";
-  const excludedDirs = await collectExcludedDirs(options.cwd, platform3);
-  const binaryName = platform3 === "win32" ? "git.exe" : "git";
-  for (const rawEntry of rawPath.split(delimiter3)) {
-    const dir = stripOuterQuotes(rawEntry, platform3);
-    if (dir.length === 0 || dir.trim().length === 0) continue;
-    if (!isStrictAbsolutePath(dir, platform3)) continue;
-    if (excludedDirs.has(normalizeDirForCompare(dir, platform3))) continue;
-    let realDir;
-    try {
-      realDir = await realpath7(dir);
-    } catch {
-      continue;
-    }
-    if (excludedDirs.has(normalizeDirForCompare(realDir, platform3))) continue;
-    const candidate = join18(dir, binaryName);
-    let info;
-    try {
-      info = await stat8(candidate);
-    } catch {
-      continue;
-    }
-    if (!info.isFile()) continue;
-    if (excludedDirs.size > 0) {
-      try {
-        const realCandidate = await realpath7(candidate);
-        if (excludedDirs.has(normalizeDirForCompare(dirname9(realCandidate), platform3))) continue;
-      } catch {
-        continue;
-      }
-    }
-    try {
-      await access2(candidate, platform3 === "win32" ? constants6.F_OK : constants6.X_OK);
-    } catch {
-      continue;
-    }
-    return candidate;
-  }
-  return void 0;
-}
-var WorkspaceGitHost = class {
-  constructor(resolveRoot, options = {}) {
-    this.resolveRoot = resolveRoot;
-    this.timeoutMs = options.timeoutMs ?? WORKSPACE_GIT_TIMEOUT_MS;
-    this.maxConcurrent = options.maxConcurrent ?? WORKSPACE_GIT_MAX_CONCURRENT;
-    this.rootCacheTtlMs = options.rootCacheTtlMs ?? ROOT_CACHE_TTL_MS;
-    this.now = options.now ?? Date.now;
-    this.env = options.env ?? process.env;
-    this.sanitizedEnv = buildSanitizedGitEnv(this.env);
-    this.platform = options.platform ?? process.platform;
-    this.gitExecutableOverride = options.gitExecutable;
-    this.spawnProcess = options.spawnProcess ?? spawn4;
-  }
-  lifetime = new AbortController();
-  activeChildren = /* @__PURE__ */ new Set();
-  rootCache = /* @__PURE__ */ new Map();
-  timeoutMs;
-  maxConcurrent;
-  rootCacheTtlMs;
-  now;
-  env;
-  sanitizedEnv;
-  platform;
-  gitExecutableOverride;
-  spawnProcess;
-  cachedGitBin;
-  inFlight = 0;
-  closed = false;
-  async status(input4) {
-    const params = workspaceGitStatusParamsSchema.parse(input4);
-    const scope3 = params.scope ?? "all";
-    return this.withConcurrencySlot(async () => {
-      const deadlineMs = this.now() + this.timeoutMs;
-      const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
-      const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs);
-      if (!repo.isGitRepo) {
-        return emptyStatusResult(scope3);
-      }
-      const porcelain = await this.runGit(
-        ["--literal-pathspecs", "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all", "--", "."],
-        {
-          cwd: canonicalRoot,
-          allowTruncate: true,
-          maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
-          filterOverrides: repo.filterOverrides,
-          deadlineMs
-        }
-      );
-      if (porcelain.exitCode !== 0) {
-        if (isNotGitRepoStderr(porcelain.stderr)) return emptyStatusResult(scope3);
-        throw new RpcError("WORKSPACE_GIT_FAILED", "The workspace git status command failed.");
-      }
-      const parsedPorcelain = parsePorcelainZ(porcelain.stdout, porcelain.stdoutTruncated);
-      let truncated = parsedPorcelain.truncated;
-      const entries = [];
-      const seenPaths = /* @__PURE__ */ new Set();
-      const untrackedDirRelPaths = [];
-      let hasTrackedChanges = false;
-      for (const item of parsedPorcelain.entries) {
-        const isIgnored = item.x === "!" && item.y === "!";
-        if (isIgnored) continue;
-        const isUntracked = item.x === "?" && item.y === "?";
-        if (isUntracked) {
-          if (scope3 === "staged") continue;
-          if (item.rawPath.endsWith("/")) {
-            const dirRel = stripUntrackedDirPrefix(item.rawPath, repo.prefix);
-            if (dirRel !== void 0) untrackedDirRelPaths.push(dirRel);
-            continue;
-          }
-          const relPath2 = stripRepoPrefix(item.rawPath, repo.prefix);
-          if (relPath2 === void 0 || !isAllowedWorkspaceGitPath(relPath2) || seenPaths.has(relPath2)) continue;
-          if (entries.length >= WORKSPACE_GIT_MAX_FILES) {
-            if (!truncated && await isRegularUntrackedFile(canonicalRoot, relPath2)) {
-              truncated = true;
-            }
-            continue;
-          }
-          if (!await isRegularUntrackedFile(canonicalRoot, relPath2)) continue;
-          seenPaths.add(relPath2);
-          entries.push({
-            path: relPath2,
-            status: "untracked",
-            staged: false,
-            unstaged: true,
-            additions: null,
-            deletions: null,
-            isBinary: false
-          });
-          continue;
-        }
-        const isUnmerged = isUnmergedPair(item.x, item.y);
-        const staged = item.x !== " " && item.x !== "?";
-        const unstaged = item.y !== " " && item.y !== "?";
-        if (scope3 === "staged" && !staged) continue;
-        if (scope3 === "unstaged" && !unstaged) continue;
-        if (scope3 === "all" && !staged && !unstaged) continue;
-        const relPath = stripRepoPrefix(item.rawPath, repo.prefix);
-        if (relPath === void 0 || !isAllowedWorkspaceGitPath(relPath) || seenPaths.has(relPath)) continue;
-        let oldPath;
-        if (item.rawOldPath !== void 0 && scope3 !== "unstaged") {
-          const strippedOld = stripRepoPrefix(item.rawOldPath, repo.prefix);
-          if (strippedOld !== void 0 && isAllowedWorkspaceGitPath(strippedOld)) {
-            oldPath = strippedOld;
-          }
-        }
-        const status2 = classifyTrackedStatus(item.x, item.y, isUnmerged, scope3);
-        seenPaths.add(relPath);
-        hasTrackedChanges = true;
-        entries.push({
-          path: relPath,
-          ...oldPath === void 0 ? {} : { oldPath },
-          status: status2,
-          staged,
-          unstaged,
-          additions: null,
-          deletions: null,
-          isBinary: false
-        });
-      }
-      if (scope3 !== "staged" && untrackedDirRelPaths.length > 0) {
-        const expanded = await this.expandUntrackedDirs(
-          canonicalRoot,
-          untrackedDirRelPaths,
-          seenPaths,
-          Math.max(0, WORKSPACE_GIT_MAX_FILES - entries.length),
-          repo.filterOverrides,
-          deadlineMs
-        );
-        if (expanded.truncated) truncated = true;
-        for (const relPath of expanded.files) {
-          entries.push({
-            path: relPath,
-            status: "untracked",
-            staged: false,
-            unstaged: true,
-            additions: null,
-            deletions: null,
-            isBinary: false
-          });
-        }
-      }
-      const totalFiles = entries.length;
-      if (entries.length > WORKSPACE_GIT_MAX_FILES) {
-        truncated = true;
-      }
-      const files = entries.slice(0, WORKSPACE_GIT_MAX_FILES);
-      if (hasTrackedChanges) {
-        const numstatArgs = [
-          "--literal-pathspecs",
-          "diff",
-          "--no-ext-diff",
-          "--no-textconv",
-          "--ignore-submodules=all",
-          "--numstat",
-          "-z",
-          "-M",
-          "--relative"
-        ];
-        if (scope3 === "staged") {
-          numstatArgs.push("--cached");
-        } else if (scope3 === "all") {
-          numstatArgs.push(repo.hasHead ? "HEAD" : EMPTY_TREE_SHA);
-        }
-        numstatArgs.push("--", ".");
-        const numstat = await this.runGit(numstatArgs, {
-          cwd: canonicalRoot,
-          allowTruncate: true,
-          maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
-          filterOverrides: repo.filterOverrides,
-          deadlineMs
-        });
-        if (numstat.exitCode === 0) {
-          const statsMap = parseNumstatZ(numstat.stdout, numstat.stdoutTruncated);
-          for (const entry of files) {
-            if (entry.status === "untracked") continue;
-            const statEntry = statsMap.get(entry.path);
-            if (statEntry !== void 0) {
-              entry.additions = statEntry.additions;
-              entry.deletions = statEntry.deletions;
-              entry.isBinary = statEntry.isBinary;
-            }
-          }
-        } else if (isNotGitRepoStderr(numstat.stderr)) {
-          return emptyStatusResult(scope3);
-        }
-      }
-      let untrackedCounted = 0;
-      for (const entry of files) {
-        if (entry.status !== "untracked") continue;
-        if (untrackedCounted >= UNTRACKED_STAT_LIMIT) break;
-        untrackedCounted += 1;
-        const stats = await inspectUntrackedFile(canonicalRoot, entry.path);
-        if (stats !== void 0) {
-          entry.additions = stats.additions;
-          entry.deletions = stats.deletions;
-          entry.isBinary = stats.isBinary;
-        }
-      }
-      let totalAdditions = 0;
-      let totalDeletions = 0;
-      for (const entry of files) {
-        if (entry.additions !== null) totalAdditions += entry.additions;
-        if (entry.deletions !== null) totalDeletions += entry.deletions;
-      }
-      return {
-        isGitRepo: true,
-        ...repo.branch === void 0 ? {} : { branch: repo.branch },
-        ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha },
-        hasHead: repo.hasHead,
-        scope: scope3,
-        files,
-        totalFiles,
-        truncated,
-        totalAdditions,
-        totalDeletions
-      };
-    });
-  }
-  async diff(input4) {
-    const params = workspaceGitDiffParamsSchema.parse(input4);
-    const scope3 = params.scope ?? "all";
-    const contextLines = params.contextLines ?? WORKSPACE_GIT_DEFAULT_CONTEXT_LINES;
-    const requestedPath = params.path;
-    if (requestedPath !== void 0 && !isAllowedWorkspaceGitPath(requestedPath)) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is invalid.", "outside-root");
-    }
-    return this.withConcurrencySlot(async () => {
-      const deadlineMs = this.now() + this.timeoutMs;
-      const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
-      let targetCheck;
-      if (requestedPath !== void 0) {
-        targetCheck = await validateTargetPath(canonicalRoot, requestedPath);
-      }
-      const repo = await this.inspectRepo(canonicalRoot, false, deadlineMs);
-      if (!repo.isGitRepo) {
-        return emptyDiffResult(scope3, requestedPath, false);
-      }
-      if (requestedPath !== void 0 && scope3 !== "staged" && targetCheck?.exists && targetCheck.isFile) {
-        const [tracked, ignored] = await Promise.all([
-          this.isPathTrackedInIndexOrHead(
-            canonicalRoot,
-            requestedPath,
-            repo.prefix,
-            repo.hasHead,
-            repo.filterOverrides,
-            deadlineMs
-          ),
-          this.isPathIgnored(canonicalRoot, requestedPath, repo.filterOverrides, deadlineMs)
-        ]);
-        if (!tracked) {
-          if (ignored) {
-            return emptyDiffResult(scope3, requestedPath, true);
-          }
-          return synthesizeUntrackedFileDiff(targetCheck.absolutePath, requestedPath, scope3);
-        }
-      }
-      const args = [
-        "--literal-pathspecs",
-        "diff",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--ignore-submodules=all",
-        "--no-color",
-        "--relative",
-        "--src-prefix=a/",
-        "--dst-prefix=b/",
-        `--unified=${contextLines}`
-      ];
-      if (scope3 === "staged") {
-        args.push("--cached");
-      } else if (scope3 === "all") {
-        args.push(repo.hasHead ? "HEAD" : EMPTY_TREE_SHA);
-      }
-      args.push("--", requestedPath ?? ".");
-      const diffResult = await this.runGit(args, {
-        cwd: canonicalRoot,
-        allowTruncate: true,
-        maxStdoutBytes: WORKSPACE_GIT_MAX_DIFF_BYTES,
-        filterOverrides: repo.filterOverrides,
-        deadlineMs
-      });
-      if (diffResult.exitCode !== 0) {
-        if (isNotGitRepoStderr(diffResult.stderr)) {
-          return emptyDiffResult(scope3, requestedPath, false);
-        }
-        throw new RpcError("WORKSPACE_GIT_FAILED", "The workspace git diff command failed.");
-      }
-      return formatDiffOutput(diffResult.stdout, diffResult.stdoutTruncated, scope3, requestedPath);
-    });
-  }
-  async closeAll() {
-    this.closed = true;
-    this.lifetime.abort();
-    this.rootCache.clear();
-    const pending = [];
-    for (const active2 of this.activeChildren) {
-      killProcess(active2.child);
-      pending.push(active2.done);
-    }
-    if (pending.length === 0) return;
-    let timer2;
-    await Promise.race([
-      Promise.allSettled(pending),
-      new Promise((resolve12) => {
-        timer2 = setTimeout(resolve12, CLOSE_GRACE_MS);
-        timer2.unref?.();
-      })
-    ]);
-    if (timer2 !== void 0) clearTimeout(timer2);
-  }
-  async withConcurrencySlot(operation) {
-    this.assertLive();
-    if (this.inFlight >= this.maxConcurrent) {
-      throw new RpcError("RATE_LIMITED", "Too many workspace git requests are pending.", void 0, true);
-    }
-    this.inFlight += 1;
-    try {
-      return await operation();
-    } finally {
-      this.inFlight -= 1;
-    }
-  }
-  assertLive() {
-    if (this.closed || this.lifetime.signal.aborted) {
-      throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git service is closed.");
-    }
-  }
-  remainingTimeoutMs(deadlineMs) {
-    if (deadlineMs === void 0) return this.timeoutMs;
-    const remaining = deadlineMs - this.now();
-    if (remaining <= 0) {
-      throw new RpcError("RPC_TIMEOUT", "The workspace git command timed out.", void 0, true);
-    }
-    return Math.min(this.timeoutMs, remaining);
-  }
-  async resolveCanonicalRoot(sessionId, deadlineMs) {
-    this.assertLive();
-    const cached2 = this.rootCache.get(sessionId);
-    if (cached2 !== void 0 && this.now() - cached2.checkedAt < this.rootCacheTtlMs) {
-      try {
-        const canonical2 = await validateCanonicalDirectory(cached2.sourceRoot);
-        if (canonical2 === cached2.root) return canonical2;
-      } catch {
-      }
-      this.rootCache.delete(sessionId);
-    }
-    const remainingMs = this.remainingTimeoutMs(deadlineMs);
-    const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(remainingMs)]);
-    let sourceRoot;
-    try {
-      sourceRoot = await this.resolveRoot(sessionId, signal);
-    } catch {
-      this.assertLive();
-      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable");
-    }
-    this.assertLive();
-    if (typeof sourceRoot !== "string" || sourceRoot.length === 0) {
-      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable");
-    }
-    if (!isAbsolute8(sourceRoot)) {
-      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
-    }
-    let canonical;
-    try {
-      canonical = await validateCanonicalDirectory(sourceRoot);
-    } catch {
-      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
-    }
-    this.rootCache.delete(sessionId);
-    this.rootCache.set(sessionId, { sourceRoot, root: canonical, checkedAt: this.now() });
-    if (this.rootCache.size > ROOT_CACHE_MAX_ENTRIES) {
-      const oldest = this.rootCache.keys().next().value;
-      if (oldest !== void 0) this.rootCache.delete(oldest);
-    }
-    return canonical;
-  }
-  async getGitBin(cwd2) {
-    if (typeof this.gitExecutableOverride === "string") {
-      return this.gitExecutableOverride;
-    }
-    if (typeof this.gitExecutableOverride === "function") {
-      const resolved2 = await this.gitExecutableOverride();
-      if (!resolved2) {
-        throw new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this Host.");
-      }
-      return resolved2;
-    }
-    if (this.cachedGitBin !== void 0) {
-      const binDir = dirname9(this.cachedGitBin);
-      if (!await isSameDirectory(binDir, cwd2, this.platform)) {
-        return this.cachedGitBin;
-      }
-    }
-    const resolved = await resolveGitExecutable({ cwd: cwd2, env: this.env, platform: this.platform });
-    if (resolved === void 0) {
-      throw new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this Host.");
-    }
-    this.cachedGitBin = resolved;
-    return resolved;
-  }
-  async inspectRepo(canonicalRoot, includeBranchInfo, deadlineMs) {
-    const toplevelResult = await this.runGit(["rev-parse", "--show-toplevel", "--absolute-git-dir"], {
-      cwd: canonicalRoot,
-      allowTruncate: false,
-      maxStdoutBytes: 16 * 1024,
-      deadlineMs
-    });
-    if (toplevelResult.exitCode !== 0) {
-      if (isNotGitRepoStderr(toplevelResult.stderr)) {
-        return { isGitRepo: false, prefix: "", hasHead: false };
-      }
-      throw new RpcError("WORKSPACE_GIT_FAILED", "Failed to inspect the Git repository.");
-    }
-    const revLines = toplevelResult.stdout.toString("utf8").replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
-    const rawToplevel = revLines[0] ?? "";
-    const rawGitDir = revLines[1] ?? "";
-    if (rawToplevel.length === 0) {
-      return { isGitRepo: false, prefix: "", hasHead: false };
-    }
-    let canonicalToplevel;
-    try {
-      canonicalToplevel = await realpath7(rawToplevel);
-    } catch {
-      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
-    }
-    if (this.platform === "win32" && process.platform === "win32") {
-      if (parse4(canonicalToplevel).root.toLowerCase() !== parse4(canonicalRoot).root.toLowerCase()) {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace is outside its Git repository.", "outside-root");
-      }
-    }
-    const rel = relative5(canonicalToplevel, canonicalRoot);
-    if (isPathOutside2(rel)) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace is outside its Git repository.", "outside-root");
-    }
-    const prefix = rel.length === 0 ? "" : `${rel.split(sep4).join("/")}/`;
-    await this.verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs);
-    const [headResult, branchResult, filterOverrides] = await Promise.all([
-      this.runGit(["rev-parse", "--verify", "--quiet", "--short", "HEAD"], {
-        cwd: canonicalRoot,
-        allowTruncate: false,
-        maxStdoutBytes: 1024,
-        deadlineMs
-      }),
-      includeBranchInfo ? this.runGit(["symbolic-ref", "--quiet", "--short", "HEAD"], {
-        cwd: canonicalRoot,
-        allowTruncate: false,
-        maxStdoutBytes: 1024,
-        deadlineMs
-      }) : Promise.resolve(void 0),
-      this.collectFilterOverrides(canonicalRoot, deadlineMs)
-    ]);
-    const hasHead = headResult.exitCode === 0;
-    const rawSha = hasHead ? headResult.stdout.toString("utf8").replace(/\r?\n$/, "") : "";
-    const headShortSha = rawSha.length > 0 ? rawSha.slice(0, 64) : void 0;
-    let branch;
-    if (branchResult !== void 0 && branchResult.exitCode === 0) {
-      const rawBranch = branchResult.stdout.toString("utf8").replace(/\r?\n$/, "");
-      if (rawBranch.length > 0) branch = rawBranch.slice(0, 256);
-    }
-    return {
-      isGitRepo: true,
-      canonicalToplevel,
-      prefix,
-      hasHead,
-      headShortSha,
-      branch,
-      filterOverrides
-    };
-  }
-  /**
-   * Prevent forged `.git` gitfile escapes pointing at an unrelated repository on
-   * the host: allow `.git` inside `canonicalToplevel`, or external gitdirs only
-   * when a host-owned backlink (`<gitdir>/gitdir` for linked worktrees or
-   * `<gitdir>/config` `core.worktree` for submodules) resolves back to
-   * `canonicalToplevel`.
-   */
-  async verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs) {
-    if (rawGitDir.length === 0) {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-    }
-    let canonicalGitDir;
-    try {
-      canonicalGitDir = await realpath7(rawGitDir);
-    } catch {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-    }
-    const sameDrive = !(this.platform === "win32" && process.platform === "win32") || parse4(canonicalToplevel).root.toLowerCase() === parse4(canonicalGitDir).root.toLowerCase();
-    if (sameDrive && !isPathOutside2(relative5(canonicalToplevel, canonicalGitDir))) {
-      return;
-    }
-    let dotGitInfo;
-    try {
-      dotGitInfo = await lstat6(join18(canonicalToplevel, ".git"));
-    } catch {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-    }
-    if (dotGitInfo.isSymbolicLink() || !dotGitInfo.isFile()) {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-    }
-    const backlink = await readBoundedRegularText(join18(canonicalGitDir, "gitdir"), MAX_GITDIR_BACKLINK_BYTES);
-    if (backlink !== void 0) {
-      const trimmed = backlink.trim();
-      if (trimmed.length > 0) {
-        const resolvedBacklink = resolve9(canonicalGitDir, trimmed);
-        const expectedName = basename8(resolvedBacklink);
-        const nameMatches = this.platform === "win32" ? expectedName.toLowerCase() === ".git" : expectedName === ".git";
-        if (nameMatches) {
-          try {
-            const backlinkParent = await realpath7(dirname9(resolvedBacklink));
-            if (normalizeDirForCompare(backlinkParent, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
-              return;
-            }
-          } catch {
-          }
-        }
-      }
-    }
-    const configPath = join18(canonicalGitDir, "config");
-    let configInfo;
-    try {
-      configInfo = await lstat6(configPath);
-    } catch {
-      configInfo = void 0;
-    }
-    if (configInfo !== void 0 && !configInfo.isSymbolicLink() && configInfo.isFile()) {
-      const wtResult = await this.runGit(["config", "--no-includes", "--file", configPath, "--get", "core.worktree"], {
-        cwd: canonicalToplevel,
-        allowTruncate: false,
-        maxStdoutBytes: MAX_GITDIR_BACKLINK_BYTES,
-        deadlineMs
-      });
-      if (wtResult.exitCode === 0) {
-        const rawWorktree = wtResult.stdout.toString("utf8").trim();
-        if (rawWorktree.length > 0) {
-          try {
-            const resolvedWt = await realpath7(resolve9(canonicalGitDir, rawWorktree));
-            if (normalizeDirForCompare(resolvedWt, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
-              return;
-            }
-          } catch {
-          }
-        }
-      }
-    }
-    throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-  }
-  async collectFilterOverrides(canonicalRoot, deadlineMs) {
-    const configResult = await this.runGit(
-      ["config", "--includes", "--null", "--name-only", "--get-regexp", "^(filter\\.|extensions\\.partialclone$|remote\\..*\\.promisor$)"],
-      {
-        cwd: canonicalRoot,
-        allowTruncate: false,
-        maxStdoutBytes: MAX_FILTER_CONFIG_BYTES,
-        deadlineMs
-      }
-    );
-    if (configResult.stdoutTruncated) {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration exceeded safe limits.");
-    }
-    if (configResult.exitCode === 1) {
-      return void 0;
-    }
-    if (configResult.exitCode !== 0) {
-      throw new RpcError("WORKSPACE_GIT_FAILED", "Failed to inspect repository filter configuration.");
-    }
-    const { tokens } = splitNulTerminated(configResult.stdout);
-    const names = /* @__PURE__ */ new Set();
-    for (const key of tokens) {
-      if (key.length === 0) continue;
-      const lower = key.toLowerCase();
-      if (lower === "extensions.partialclone" || lower.startsWith("remote.") && lower.endsWith(".promisor")) {
-        throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Partial-clone promisor repositories are not supported for read-only inspection.");
-      }
-      const firstDot = key.indexOf(".");
-      const lastDot = key.lastIndexOf(".");
-      if (firstDot <= 0 || lastDot <= firstDot) continue;
-      const subsection = key.slice(firstDot + 1, lastDot);
-      if (subsection.length === 0) continue;
-      if (/[\r\n\0]/.test(subsection)) {
-        throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration contains an unsafe filter name.");
-      }
-      names.add(subsection);
-      if (names.size > MAX_FILTER_DRIVERS) {
-        throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration exceeded safe limits.");
-      }
-    }
-    if (names.size === 0) return void 0;
-    const args = [];
-    const env = { ...this.sanitizedEnv };
-    let count = 0;
-    for (const name2 of names) {
-      for (const [field, value] of [
-        ["clean", ""],
-        ["smudge", ""],
-        ["process", ""],
-        ["required", "false"]
-      ]) {
-        const key = `filter.${name2}.${field}`;
-        env[`GIT_CONFIG_KEY_${count}`] = key;
-        env[`GIT_CONFIG_VALUE_${count}`] = value;
-        count += 1;
-        if (!name2.includes("=")) {
-          args.push("-c", `${key}=${value}`);
-        }
-      }
-    }
-    env.GIT_CONFIG_COUNT = String(count);
-    return { args, env };
-  }
-  async isPathTrackedInIndexOrHead(canonicalRoot, relPath, prefix, hasHead, filterOverrides, deadlineMs) {
-    const lsFiles = await this.runGit(["--literal-pathspecs", "ls-files", "--error-unmatch", "--", relPath], {
-      cwd: canonicalRoot,
-      allowTruncate: false,
-      maxStdoutBytes: 8 * 1024,
-      filterOverrides,
-      deadlineMs
-    });
-    if (lsFiles.exitCode === 0) return true;
-    if (!hasHead) return false;
-    const repoPath = `${prefix}${relPath}`;
-    const inHead = await this.runGit(["cat-file", "-e", `HEAD:${repoPath}`], {
-      cwd: canonicalRoot,
-      allowTruncate: false,
-      maxStdoutBytes: 1024,
-      filterOverrides,
-      deadlineMs
-    });
-    return inHead.exitCode === 0;
-  }
-  async isPathIgnored(canonicalRoot, relPath, filterOverrides, deadlineMs) {
-    const check2 = await this.runGit(["check-ignore", "-q", "--", relPath], {
-      cwd: canonicalRoot,
-      allowTruncate: false,
-      maxStdoutBytes: 4 * 1024,
-      filterOverrides,
-      deadlineMs
-    });
-    if (check2.exitCode === 0) return true;
-    if (check2.exitCode === 1) return false;
-    return true;
-  }
-  async expandUntrackedDirs(canonicalRoot, dirRelPaths, seenPaths, remainingBudget, filterOverrides, deadlineMs) {
-    const verifiedDirs = [];
-    let includeWholeWorkspace = false;
-    for (const dirRel of dirRelPaths) {
-      if (dirRel.length === 0) {
-        includeWholeWorkspace = true;
-        break;
-      }
-      if (!isAllowedWorkspaceGitPath(dirRel)) continue;
-      if (dirRel.split("/").includes("node_modules")) continue;
-      const verified = await verifyDirectoryNoSymlinks(canonicalRoot, dirRel);
-      if (verified !== void 0) {
-        verifiedDirs.push(dirRel);
-      }
-    }
-    const targets = includeWholeWorkspace ? ["."] : verifiedDirs;
-    if (targets.length === 0) {
-      return { files: [], truncated: false };
-    }
-    const lsResult = await this.runGit(
-      ["--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--", ...targets],
-      {
-        cwd: canonicalRoot,
-        allowTruncate: true,
-        maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
-        filterOverrides,
-        deadlineMs
-      }
-    );
-    if (lsResult.exitCode !== 0 && !lsResult.stdoutTruncated) {
-      return { files: [], truncated: false };
-    }
-    const { tokens, hadTrailingRemainder } = splitNulTerminated(lsResult.stdout);
-    const collected = [];
-    let truncated = lsResult.stdoutTruncated || hadTrailingRemainder;
-    for (const rawPath of tokens) {
-      this.assertLive();
-      if (rawPath.length === 0) continue;
-      const relPath = rawPath.replace(/\/+$/, "");
-      if (!isAllowedWorkspaceGitPath(relPath)) continue;
-      if (relPath.split("/").includes("node_modules")) continue;
-      if (seenPaths.has(relPath)) continue;
-      if (!await isRegularUntrackedFile(canonicalRoot, relPath)) continue;
-      if (collected.length >= remainingBudget) {
-        truncated = true;
-        break;
-      }
-      seenPaths.add(relPath);
-      collected.push(relPath);
-    }
-    return { files: collected, truncated };
-  }
-  async runGit(args, options) {
-    this.assertLive();
-    const remainingMs = this.remainingTimeoutMs(options.deadlineMs);
-    const gitBin = await this.getGitBin(options.cwd);
-    this.assertLive();
-    const childTimeoutMs = this.remainingTimeoutMs(options.deadlineMs);
-    const spawnArgs = options.filterOverrides !== void 0 ? [...SAFE_GIT_ARGS, ...options.filterOverrides.args, ...args] : [...SAFE_GIT_ARGS, ...args];
-    const spawnEnv = options.filterOverrides !== void 0 ? options.filterOverrides.env : this.sanitizedEnv;
-    return new Promise((resolvePromise, rejectPromise) => {
-      const child = this.spawnProcess(gitBin, spawnArgs, {
-        cwd: options.cwd,
-        env: spawnEnv,
-        stdio: ["ignore", "pipe", "pipe"],
-        windowsHide: true
-      });
-      let settled = false;
-      let timedOut = false;
-      let aborted2 = false;
-      let stdoutTruncated = false;
-      let stdoutBytes = 0;
-      let stderrBytes = 0;
-      const stdoutChunks = [];
-      const stderrChunks = [];
-      let markDone;
-      const done = new Promise((resolveDone) => {
-        markDone = resolveDone;
-      });
-      const activeEntry = { child, done };
-      this.activeChildren.add(activeEntry);
-      const cleanup = () => {
-        clearTimeout(timer2);
-        this.lifetime.signal.removeEventListener("abort", onAbort);
-        this.activeChildren.delete(activeEntry);
-        markDone();
-      };
-      const onAbort = () => {
-        aborted2 = true;
-        killProcess(child);
-      };
-      this.lifetime.signal.addEventListener("abort", onAbort, { once: true });
-      if (this.lifetime.signal.aborted) {
-        onAbort();
-      }
-      const timer2 = setTimeout(() => {
-        timedOut = true;
-        killProcess(child);
-      }, Math.min(remainingMs, childTimeoutMs));
-      timer2.unref?.();
-      child.stdout.on("data", (chunk) => {
-        if (stdoutTruncated) return;
-        if (stdoutBytes + chunk.length > options.maxStdoutBytes) {
-          const remaining = options.maxStdoutBytes - stdoutBytes;
-          if (remaining > 0) {
-            stdoutChunks.push(chunk.subarray(0, remaining));
-            stdoutBytes += remaining;
-          }
-          stdoutTruncated = true;
-          killProcess(child);
-          return;
-        }
-        stdoutChunks.push(chunk);
-        stdoutBytes += chunk.length;
-      });
-      child.stderr.on("data", (chunk) => {
-        if (stderrBytes >= MAX_STDERR_BYTES) return;
-        const remaining = MAX_STDERR_BYTES - stderrBytes;
-        const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
-        stderrChunks.push(slice);
-        stderrBytes += slice.length;
-      });
-      child.once("error", (error62) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        if (aborted2) {
-          rejectPromise(new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git service is closed."));
-          return;
-        }
-        if (error62.code === "ENOENT") {
-          rejectPromise(new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this Host."));
-          return;
-        }
-        rejectPromise(new RpcError("WORKSPACE_GIT_FAILED", "The workspace git command failed."));
-      });
-      child.once("close", (code) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        const stdout = Buffer.concat(stdoutChunks);
-        const stderr = Buffer.concat(stderrChunks).toString("utf8");
-        if (aborted2) {
-          rejectPromise(new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git service is closed."));
-          return;
-        }
-        if (timedOut) {
-          rejectPromise(new RpcError("RPC_TIMEOUT", "The workspace git command timed out.", void 0, true));
-          return;
-        }
-        if (stdoutTruncated && options.allowTruncate) {
-          resolvePromise({ exitCode: 0, stdout, stderr, stdoutTruncated: true });
-          return;
-        }
-        if (code !== 0 && isDubiousOwnershipStderr(stderr)) {
-          rejectPromise(new RpcError(
-            "WORKSPACE_GIT_UNSAFE_REPO",
-            "Git rejected this workspace because of repository ownership checks."
-          ));
-          return;
-        }
-        resolvePromise({
-          exitCode: code ?? 1,
-          stdout,
-          stderr,
-          stdoutTruncated
-        });
-      });
-    });
-  }
-};
-function emptyStatusResult(scope3) {
-  return {
-    isGitRepo: false,
-    hasHead: false,
-    scope: scope3,
-    files: [],
-    totalFiles: 0,
-    truncated: false,
-    totalAdditions: 0,
-    totalDeletions: 0
-  };
-}
-function emptyDiffResult(scope3, path, isGitRepo) {
-  return {
-    isGitRepo,
-    ...path === void 0 ? {} : { path },
-    scope: scope3,
-    diff: "",
-    bytes: 0,
-    lines: 0,
-    additions: 0,
-    deletions: 0,
-    isBinary: false,
-    truncated: false
-  };
-}
-function readPathEnv(env, platform3) {
-  if (platform3 !== "win32") return env.PATH;
-  if (typeof env.PATH === "string") return env.PATH;
-  if (typeof env.Path === "string") return env.Path;
-  for (const [key, value] of Object.entries(env)) {
-    if (key.toLowerCase() === "path" && typeof value === "string") return value;
-  }
-  return void 0;
-}
-function stripOuterQuotes(value, platform3) {
-  if (platform3 !== "win32") return value;
-  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
-    return value.slice(1, -1);
-  }
-  return value;
-}
-function isStrictAbsolutePath(value, platform3) {
-  if (platform3 === "win32") {
-    if (/^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\")) return true;
-    if (process.platform !== "win32" && value.startsWith("/")) return true;
-    return false;
-  }
-  return value.startsWith("/");
-}
-function normalizeDirForCompare(dir, platform3) {
-  let normalized = normalize(dir);
-  if (platform3 === "win32") {
-    normalized = normalized.replaceAll("/", "\\").replace(/[\\]+$/, "");
-    if (/^[A-Za-z]:$/.test(normalized)) normalized += "\\";
-    return normalized.toLowerCase();
-  }
-  normalized = normalized.replace(/\/+$/, "");
-  return normalized.length === 0 ? "/" : normalized;
-}
-async function collectExcludedDirs(cwd2, platform3) {
-  const excluded = /* @__PURE__ */ new Set();
-  if (!cwd2) return excluded;
-  excluded.add(normalizeDirForCompare(cwd2, platform3));
-  try {
-    const canonical = await realpath7(cwd2);
-    excluded.add(normalizeDirForCompare(canonical, platform3));
-  } catch {
-  }
-  return excluded;
-}
-async function isSameDirectory(left, right, platform3) {
-  if (normalizeDirForCompare(left, platform3) === normalizeDirForCompare(right, platform3)) return true;
-  try {
-    const [realLeft, realRight] = await Promise.all([realpath7(left), realpath7(right)]);
-    return normalizeDirForCompare(realLeft, platform3) === normalizeDirForCompare(realRight, platform3);
-  } catch {
-    return false;
-  }
-}
-function killProcess(child) {
-  try {
-    child.kill("SIGKILL");
-  } catch {
-  }
-}
-function isDubiousOwnershipStderr(stderr) {
-  return /dubious ownership/i.test(stderr);
-}
-function isNotGitRepoStderr(stderr) {
-  return /not a git repository/i.test(stderr) || /must be run in a work tree/i.test(stderr) || /cannot use bare repository/i.test(stderr);
-}
-function isPathOutside2(rel) {
-  return rel === ".." || rel.startsWith(`..${sep4}`) || isAbsolute8(rel);
-}
-function isAllowedWorkspaceGitPath(relPath) {
-  if (!isSafeWorkspaceGitRelativePath(relPath)) return false;
-  return !relPath.split("/").some((segment) => segment.toLowerCase() === ".git");
-}
-async function validateCanonicalDirectory(sourceRoot) {
-  if (!isAbsolute8(sourceRoot)) {
-    throw new Error("Workspace root must be absolute.");
-  }
-  const canonical = await realpath7(sourceRoot);
-  const info = await lstat6(canonical);
-  if (info.isSymbolicLink() || !info.isDirectory()) {
-    throw new Error("Workspace root must be a directory.");
-  }
-  return canonical;
-}
-async function verifyDirectoryNoSymlinks(canonicalRoot, relDir) {
-  const segments = relDir.split("/");
-  let current = canonicalRoot;
-  for (const segment of segments) {
-    current = join18(current, segment);
-    if (isPathOutside2(relative5(canonicalRoot, current))) return void 0;
-    try {
-      const info = await lstat6(current);
-      if (info.isSymbolicLink() || !info.isDirectory()) return void 0;
-    } catch {
-      return void 0;
-    }
-  }
-  try {
-    const canonical = await realpath7(current);
-    if (isPathOutside2(relative5(canonicalRoot, canonical))) return void 0;
-    return canonical;
-  } catch {
-    return void 0;
-  }
-}
-async function validateTargetPath(canonicalRoot, relPath) {
-  const segments = relPath.split("/");
-  let current = canonicalRoot;
-  for (let index = 0; index < segments.length - 1; index += 1) {
-    current = join18(current, segments[index]);
-    if (isPathOutside2(relative5(canonicalRoot, current))) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-    }
-    let dirInfo;
-    try {
-      dirInfo = await lstat6(current);
-    } catch (error62) {
-      if (error62.code === "ENOENT") {
-        return { exists: false, isFile: false, absolutePath: join18(canonicalRoot, ...segments) };
-      }
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
-    }
-    if (dirInfo.isSymbolicLink()) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
-    }
-    if (!dirInfo.isDirectory()) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "An ancestor path is not a directory.", "not-regular-file");
-    }
-  }
-  const target3 = join18(current, segments[segments.length - 1]);
-  if (isPathOutside2(relative5(canonicalRoot, target3))) {
-    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-  }
-  let targetInfo;
-  try {
-    targetInfo = await lstat6(target3);
-  } catch (error62) {
-    if (error62.code === "ENOENT") {
-      return { exists: false, isFile: false, absolutePath: target3 };
-    }
-    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
-  }
-  if (targetInfo.isSymbolicLink()) {
-    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
-  }
-  try {
-    const canonicalTarget = await realpath7(target3);
-    if (process.platform === "win32") {
-      if (parse4(canonicalRoot).root.toLowerCase() !== parse4(canonicalTarget).root.toLowerCase()) {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-      }
-    }
-    if (isPathOutside2(relative5(canonicalRoot, canonicalTarget))) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-    }
-  } catch (error62) {
-    if (error62 instanceof RpcError) throw error62;
-    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
-  }
-  return {
-    exists: true,
-    isFile: targetInfo.isFile(),
-    absolutePath: target3
-  };
-}
-async function isRegularUntrackedFile(canonicalRoot, relPath) {
-  try {
-    const check2 = await validateTargetPath(canonicalRoot, relPath);
-    return check2.exists && check2.isFile;
-  } catch {
-    return false;
-  }
-}
-async function readBoundedRegularText(filePath, maxBytes2) {
-  let info;
-  try {
-    info = await lstat6(filePath);
-  } catch {
-    return void 0;
-  }
-  if (info.isSymbolicLink() || !info.isFile()) return void 0;
-  let handle;
-  try {
-    handle = await open6(filePath, constants6.O_RDONLY | (constants6.O_NOFOLLOW ?? 0));
-  } catch {
-    return void 0;
-  }
-  try {
-    const statInfo = await handle.stat();
-    if (!statInfo.isFile() || statInfo.size > maxBytes2) return void 0;
-    const readResult = await readHandleBounded(handle, maxBytes2);
-    if (readResult.exceededLimit) return void 0;
-    return readResult.data.toString("utf8");
-  } catch {
-    return void 0;
-  } finally {
-    await handle.close().catch(() => void 0);
-  }
-}
-function splitNulTerminated(buffer3) {
-  const tokens = [];
-  let start = 0;
-  for (let index = 0; index < buffer3.length; index += 1) {
-    if (buffer3[index] === 0) {
-      tokens.push(buffer3.subarray(start, index).toString("utf8"));
-      start = index + 1;
-    }
-  }
-  return {
-    tokens,
-    hadTrailingRemainder: start < buffer3.length
-  };
-}
-function parsePorcelainZ(buffer3, stdoutTruncated) {
-  const { tokens, hadTrailingRemainder } = splitNulTerminated(buffer3);
-  let truncated = stdoutTruncated || hadTrailingRemainder;
-  const entries = [];
-  let index = 0;
-  while (index < tokens.length) {
-    const token = tokens[index++];
-    if (token.length < 4 || token[2] !== " ") {
-      if (stdoutTruncated) truncated = true;
-      continue;
-    }
-    const x = token[0];
-    const y = token[1];
-    const rawPath = token.slice(3);
-    if (x === "R" || x === "C" || y === "R" || y === "C") {
-      const rawOldPath = tokens[index++];
-      if (rawOldPath === void 0) {
-        truncated = true;
-        break;
-      }
-      entries.push({ x, y, rawPath, rawOldPath });
-    } else {
-      entries.push({ x, y, rawPath });
-    }
-  }
-  return { entries, truncated };
-}
-function parseNumstatZ(buffer3, stdoutTruncated) {
-  const { tokens } = splitNulTerminated(buffer3);
-  const map2 = /* @__PURE__ */ new Map();
-  let index = 0;
-  while (index < tokens.length) {
-    const token = tokens[index++];
-    const firstTab = token.indexOf("	");
-    if (firstTab < 0) continue;
-    const secondTab = token.indexOf("	", firstTab + 1);
-    if (secondTab < 0) continue;
-    const addStr = token.slice(0, firstTab);
-    const delStr = token.slice(firstTab + 1, secondTab);
-    let filePath = token.slice(secondTab + 1);
-    if (filePath.length === 0) {
-      const oldPath = tokens[index++];
-      const newPath = tokens[index++];
-      if (oldPath === void 0 || newPath === void 0) {
-        if (stdoutTruncated) break;
-        break;
-      }
-      filePath = newPath;
-    }
-    if (!isAllowedWorkspaceGitPath(filePath)) continue;
-    const isBinary2 = addStr === "-" || delStr === "-";
-    const parsedAdd = isBinary2 ? null : Number.parseInt(addStr, 10);
-    const parsedDel = isBinary2 ? null : Number.parseInt(delStr, 10);
-    map2.set(filePath, {
-      additions: parsedAdd !== null && Number.isSafeInteger(parsedAdd) && parsedAdd >= 0 ? parsedAdd : null,
-      deletions: parsedDel !== null && Number.isSafeInteger(parsedDel) && parsedDel >= 0 ? parsedDel : null,
-      isBinary: isBinary2
-    });
-  }
-  return map2;
-}
-function stripRepoPrefix(repoRelativePath, prefix) {
-  if (prefix.length === 0) return repoRelativePath;
-  if (!repoRelativePath.startsWith(prefix)) return void 0;
-  return repoRelativePath.slice(prefix.length);
-}
-function stripUntrackedDirPrefix(repoDirPath, prefix) {
-  if (prefix.length === 0) {
-    const stripped2 = repoDirPath.replace(/\/+$/, "");
-    return stripped2.length === 0 ? void 0 : stripped2;
-  }
-  if (repoDirPath === prefix) return "";
-  if (!repoDirPath.startsWith(prefix)) return void 0;
-  const stripped = repoDirPath.slice(prefix.length).replace(/\/+$/, "");
-  return stripped.length === 0 ? "" : stripped;
-}
-function isUnmergedPair(x, y) {
-  return x === "U" || y === "U" || x === "A" && y === "A" || x === "D" && y === "D";
-}
-function mapPorcelainChar(ch) {
-  switch (ch) {
-    case "A":
-      return "added";
-    case "D":
-      return "deleted";
-    case "R":
-      return "renamed";
-    case "C":
-      return "copied";
-    default:
-      return "modified";
-  }
-}
-function classifyTrackedStatus(x, y, isUnmerged, scope3) {
-  if (isUnmerged) return "unmerged";
-  if (scope3 === "staged") return mapPorcelainChar(x);
-  if (scope3 === "unstaged") return mapPorcelainChar(y);
-  if (x === "R") return "renamed";
-  if (x === "C") return "copied";
-  if (x === "D" || y === "D") return "deleted";
-  if (x !== " ") return mapPorcelainChar(x);
-  return mapPorcelainChar(y);
-}
-async function inspectUntrackedFile(canonicalRoot, relPath) {
-  let check2;
-  try {
-    check2 = await validateTargetPath(canonicalRoot, relPath);
-  } catch {
-    return void 0;
-  }
-  if (!check2.exists || !check2.isFile) return void 0;
-  let handle;
-  try {
-    handle = await open6(check2.absolutePath, constants6.O_RDONLY | (constants6.O_NOFOLLOW ?? 0));
-  } catch {
-    return void 0;
-  }
-  try {
-    const info = await handle.stat();
-    if (!info.isFile() || info.size > UNTRACKED_MAX_BYTES) return void 0;
-    const readResult = await readHandleBounded(handle, UNTRACKED_MAX_BYTES);
-    if (readResult.exceededLimit) return void 0;
-    const data2 = readResult.data;
-    if (isBinaryBuffer(data2)) {
-      return { additions: null, deletions: null, isBinary: true };
-    }
-    return {
-      additions: countBufferLines(data2),
-      deletions: 0,
-      isBinary: false
-    };
-  } catch {
-    return void 0;
-  } finally {
-    await handle.close().catch(() => void 0);
-  }
-}
-async function synthesizeUntrackedFileDiff(absolutePath, relPath, scope3) {
-  let handle;
-  try {
-    handle = await open6(absolutePath, constants6.O_RDONLY | (constants6.O_NOFOLLOW ?? 0));
-  } catch (error62) {
-    const code = error62.code;
-    if (code === "ELOOP") {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
-    }
-    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
-  }
-  let data2;
-  let exceededBytes;
-  try {
-    const info = await handle.stat();
-    if (!info.isFile()) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", "not-regular-file");
-    }
-    const readResult = await readHandleBounded(handle, WORKSPACE_GIT_MAX_DIFF_BYTES);
-    data2 = readResult.data;
-    exceededBytes = readResult.exceededLimit;
-  } finally {
-    await handle.close().catch(() => void 0);
-  }
-  if (isBinaryBuffer(data2)) {
-    return {
-      isGitRepo: true,
-      path: relPath,
-      scope: scope3,
-      diff: "",
-      bytes: 0,
-      lines: 0,
-      additions: 0,
-      deletions: 0,
-      isBinary: true,
-      truncated: false
-    };
-  }
-  const oldHeaderPath = formatGitDiffPath("a/", relPath);
-  const newHeaderPath = formatGitDiffPath("b/", relPath);
-  if (data2.length === 0) {
-    const emptyDiff = `diff --git ${oldHeaderPath} ${newHeaderPath}
-new file mode 100644
-`;
-    return {
-      isGitRepo: true,
-      path: relPath,
-      scope: scope3,
-      diff: emptyDiff,
-      bytes: Buffer.byteLength(emptyDiff, "utf8"),
-      lines: 2,
-      additions: 0,
-      deletions: 0,
-      isBinary: false,
-      truncated: false
-    };
-  }
-  let text = (exceededBytes ? trimIncompleteUtf8Tail(data2) : data2).toString("utf8");
-  let truncated = exceededBytes;
-  let truncatedReason = exceededBytes ? "max-bytes" : void 0;
-  if (exceededBytes && !text.endsWith("\n")) {
-    const lastNewline = text.lastIndexOf("\n");
-    if (lastNewline >= 0) {
-      text = text.slice(0, lastNewline + 1);
-    }
-  }
-  const hasTrailingNewline = text.endsWith("\n");
-  const contentLines = (hasTrailingNewline ? text.slice(0, -1) : text).split("\n");
-  const candidateLines = [
-    `diff --git ${oldHeaderPath} ${newHeaderPath}`,
-    "new file mode 100644",
-    "--- /dev/null",
-    `+++ ${newHeaderPath}`,
-    `@@ -0,0 +1,${contentLines.length} @@`,
-    ...contentLines.map((line) => `+${line}`)
-  ];
-  if (!hasTrailingNewline && !exceededBytes) {
-    candidateLines.push("\\ No newline at end of file");
-  }
-  const keptLines = [];
-  let keptBytes = 0;
-  let endedWithNewline = true;
-  for (const line of candidateLines) {
-    if (keptLines.length >= WORKSPACE_GIT_MAX_DIFF_LINES) {
-      truncated = true;
-      truncatedReason = "max-lines";
-      break;
-    }
-    const lineBytes = Buffer.byteLength(line, "utf8") + 1;
-    if (keptBytes + lineBytes > WORKSPACE_GIT_MAX_DIFF_BYTES) {
-      const remaining = WORKSPACE_GIT_MAX_DIFF_BYTES - keptBytes;
-      const hasAddedContentLine = keptLines.some((existing) => existing.startsWith("+") && !existing.startsWith("+++ "));
-      if (remaining > 1 && line.startsWith("+") && !hasAddedContentLine) {
-        const sliced = trimIncompleteUtf8Tail(Buffer.from(line, "utf8").subarray(0, remaining)).toString("utf8");
-        if (sliced.length > 0) {
-          keptLines.push(sliced);
-          keptBytes += Buffer.byteLength(sliced, "utf8");
-          endedWithNewline = false;
-        }
-      }
-      truncated = true;
-      truncatedReason = "max-bytes";
-      break;
-    }
-    keptLines.push(line);
-    keptBytes += lineBytes;
-  }
-  const diff = keptLines.length === 0 ? "" : endedWithNewline ? `${keptLines.join("\n")}
-` : keptLines.join("\n");
-  const { additions, deletions } = countUnifiedDiffChanges(keptLines);
-  return {
-    isGitRepo: true,
-    path: relPath,
-    scope: scope3,
-    diff,
-    bytes: Buffer.byteLength(diff, "utf8"),
-    lines: keptLines.length,
-    additions,
-    deletions,
-    isBinary: false,
-    truncated,
-    ...truncated && truncatedReason !== void 0 ? { truncatedReason } : {}
-  };
-}
-async function readHandleBounded(handle, maxBytes2) {
-  const chunks = [];
-  let total = 0;
-  const chunkSize = 32 * 1024;
-  while (total <= maxBytes2) {
-    const remaining = maxBytes2 + 1 - total;
-    const buffer3 = Buffer.allocUnsafe(Math.min(chunkSize, remaining));
-    const { bytesRead } = await handle.read(buffer3, 0, buffer3.length, total);
-    if (bytesRead === 0) break;
-    chunks.push(buffer3.subarray(0, bytesRead));
-    total += bytesRead;
-  }
-  const combined = Buffer.concat(chunks);
-  if (combined.length > maxBytes2) {
-    return { data: combined.subarray(0, maxBytes2), exceededLimit: true };
-  }
-  return { data: combined, exceededLimit: false };
-}
-function isBinaryBuffer(data2) {
-  const sniffLength = Math.min(data2.length, BINARY_SNIFF_BYTES);
-  return data2.subarray(0, sniffLength).includes(0);
-}
-function countBufferLines(data2) {
-  if (data2.length === 0) return 0;
-  let count = 0;
-  for (let index = 0; index < data2.length; index += 1) {
-    if (data2[index] === 10) count += 1;
-  }
-  if (data2[data2.length - 1] !== 10) count += 1;
-  return count;
-}
-function trimIncompleteUtf8Tail(buffer3) {
-  if (buffer3.length === 0) return buffer3;
-  let index = buffer3.length - 1;
-  let continuations = 0;
-  while (index >= 0 && continuations < 3 && (buffer3[index] & 192) === 128) {
-    index -= 1;
-    continuations += 1;
-  }
-  if (index < 0) return buffer3.subarray(0, 0);
-  const lead = buffer3[index];
-  let expectedLength = 1;
-  if ((lead & 128) === 0) {
-    expectedLength = 1;
-  } else if ((lead & 224) === 192) {
-    expectedLength = 2;
-  } else if ((lead & 240) === 224) {
-    expectedLength = 3;
-  } else if ((lead & 248) === 240) {
-    expectedLength = 4;
-  } else {
-    return buffer3.subarray(0, index);
-  }
-  const actualLength = buffer3.length - index;
-  return actualLength < expectedLength ? buffer3.subarray(0, index) : buffer3;
-}
-function formatGitDiffPath(prefix, relPath) {
-  const full = `${prefix}${relPath}`;
-  if (!/[\x00-\x1f\x7f"\\]/.test(relPath)) return full;
-  let escaped = "";
-  for (const ch of full) {
-    const code = ch.charCodeAt(0);
-    if (ch === "\\") escaped += "\\\\";
-    else if (ch === '"') escaped += '\\"';
-    else if (ch === "	") escaped += "\\t";
-    else if (ch === "\n") escaped += "\\n";
-    else if (ch === "\r") escaped += "\\r";
-    else if (code < 32 || code === 127) escaped += `\\${code.toString(8).padStart(3, "0")}`;
-    else escaped += ch;
-  }
-  return `"${escaped}"`;
-}
-function unquoteGitHeaderPath(raw) {
-  const trimmed = raw.trim();
-  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
-    return trimmed.slice(1, -1).replace(/\\(["\\tnr])/g, (_, ch) => {
-      if (ch === "t") return "	";
-      if (ch === "n") return "\n";
-      if (ch === "r") return "\r";
-      return ch;
-    });
-  }
-  return trimmed;
-}
-function extractDiffSectionPaths(headerLine) {
-  if (headerLine.startsWith("diff --cc ")) {
-    const p = unquoteGitHeaderPath(headerLine.slice("diff --cc ".length));
-    return p.length > 0 ? [p] : [];
-  }
-  if (headerLine.startsWith("diff --combined ")) {
-    const p = unquoteGitHeaderPath(headerLine.slice("diff --combined ".length));
-    return p.length > 0 ? [p] : [];
-  }
-  if (!headerLine.startsWith("diff --git ")) return [];
-  const rest = headerLine.slice("diff --git ".length);
-  const paths = [];
-  const stripPrefix = (raw, prefix) => {
-    const unquoted = unquoteGitHeaderPath(raw);
-    return unquoted.startsWith(prefix) ? unquoted.slice(prefix.length) : unquoted;
-  };
-  if (rest.startsWith('"')) {
-    let idx = 1;
-    while (idx < rest.length) {
-      if (rest[idx] === "\\") {
-        idx += 2;
-        continue;
-      }
-      if (rest[idx] === '"') {
-        idx += 1;
-        break;
-      }
-      idx += 1;
-    }
-    const left = rest.slice(0, idx);
-    const right = rest.slice(idx + 1);
-    if (left.length > 0) paths.push(stripPrefix(left, "a/"));
-    if (right.length > 0) paths.push(stripPrefix(right, "b/"));
-    return paths;
-  }
-  if (rest.endsWith('"')) {
-    const split3 = rest.indexOf(' "b/');
-    if (split3 > 0) {
-      paths.push(stripPrefix(rest.slice(0, split3), "a/"));
-      paths.push(stripPrefix(rest.slice(split3 + 1), "b/"));
-      return paths;
-    }
-  }
-  if (rest.startsWith("a/") && (rest.length - 1) % 2 === 0) {
-    const half = (rest.length - 1) / 2;
-    if (rest[half] === " " && rest.slice(half + 1, half + 3) === "b/" && rest.slice(2, half) === rest.slice(half + 3)) {
-      const same = rest.slice(2, half);
-      return [same, same];
-    }
-  }
-  const plain = /^a\/(.+?) b\/(.+)$/.exec(rest);
-  if (plain !== null && plain[1] !== void 0 && plain[2] !== void 0) {
-    return [plain[1], plain[2]];
-  }
-  return [];
-}
-function isDiffFileHeaderLine(line) {
-  return line.startsWith("diff --git ") || line.startsWith("diff --cc ") || line.startsWith("diff --combined ");
-}
-function filterAllowedDiffSections(lines) {
-  const result = [];
-  let keepCurrent = true;
-  for (const line of lines) {
-    if (isDiffFileHeaderLine(line)) {
-      const paths = extractDiffSectionPaths(line);
-      keepCurrent = paths.length > 0 && paths.every((p) => isAllowedWorkspaceGitPath(p));
-    }
-    if (keepCurrent) result.push(line);
-  }
-  return result;
-}
-function formatDiffOutput(rawStdout, stdoutTruncated, scope3, path) {
-  let truncated = stdoutTruncated;
-  let truncatedReason = stdoutTruncated ? "max-bytes" : void 0;
-  const cleanBuffer = stdoutTruncated ? trimIncompleteUtf8Tail(rawStdout) : rawStdout;
-  let text = cleanBuffer.toString("utf8");
-  if (stdoutTruncated && !text.endsWith("\n")) {
-    const lastNewline = text.lastIndexOf("\n");
-    if (lastNewline >= 0) {
-      text = text.slice(0, lastNewline + 1);
-    }
-  }
-  let linesList = text.length === 0 ? [] : text.endsWith("\n") ? text.slice(0, -1).split("\n") : text.split("\n");
-  if (path === void 0 && linesList.length > 0) {
-    const filtered = filterAllowedDiffSections(linesList);
-    if (filtered.length !== linesList.length) {
-      linesList = filtered;
-      text = linesList.length === 0 ? "" : `${linesList.join("\n")}
-`;
-    }
-  }
-  if (linesList.length > WORKSPACE_GIT_MAX_DIFF_LINES) {
-    linesList = linesList.slice(0, WORKSPACE_GIT_MAX_DIFF_LINES);
-    text = `${linesList.join("\n")}
-`;
-    truncated = true;
-    truncatedReason = "max-lines";
-  }
-  const isBinary2 = linesList.some(
-    (line) => /^Binary files .* differ$/.test(line) || line === "GIT binary patch"
-  );
-  const { additions, deletions } = countUnifiedDiffChanges(linesList);
-  return {
-    isGitRepo: true,
-    ...path === void 0 ? {} : { path },
-    scope: scope3,
-    diff: text,
-    bytes: Buffer.byteLength(text, "utf8"),
-    lines: linesList.length,
-    additions,
-    deletions,
-    isBinary: isBinary2,
-    truncated,
-    ...truncated && truncatedReason !== void 0 ? { truncatedReason } : {}
-  };
-}
-function countUnifiedDiffChanges(lines) {
-  let additions = 0;
-  let deletions = 0;
-  let hunkPrefixWidth = 0;
-  for (const line of lines) {
-    if (isDiffFileHeaderLine(line)) {
-      hunkPrefixWidth = 0;
-      continue;
-    }
-    if (line.startsWith("@@ ")) {
-      hunkPrefixWidth = 1;
-      continue;
-    }
-    const combinedMatch = COMBINED_HUNK_HEADER_RE.exec(line);
-    if (combinedMatch !== null && combinedMatch[1] !== void 0) {
-      hunkPrefixWidth = combinedMatch[1].length - 1;
-      continue;
-    }
-    if (hunkPrefixWidth === 0) continue;
-    if (line.startsWith("\\")) continue;
-    if (hunkPrefixWidth === 1) {
-      if (line.startsWith("+")) {
-        additions += 1;
-      } else if (line.startsWith("-")) {
-        deletions += 1;
-      } else if (!line.startsWith(" ")) {
-        hunkPrefixWidth = 0;
-      }
-      continue;
-    }
-    if (line.length < hunkPrefixWidth) {
-      hunkPrefixWidth = 0;
-      continue;
-    }
-    const prefix = line.slice(0, hunkPrefixWidth);
-    if (!/^[ +-]+$/.test(prefix)) {
-      hunkPrefixWidth = 0;
-      continue;
-    }
-    if (prefix.includes("+")) {
-      additions += 1;
-    } else if (prefix.includes("-")) {
-      deletions += 1;
-    }
-  }
-  return { additions, deletions };
-}
-
 // packages/plugin/src/workspace-upload.ts
-import { randomUUID as randomUUID18 } from "node:crypto";
-import { constants as constants7 } from "node:fs";
-import { link as link2, lstat as lstat7, open as open7, realpath as realpath8, stat as stat9, unlink as unlink2 } from "node:fs/promises";
+import { randomUUID as randomUUID19 } from "node:crypto";
+import { constants as constants8 } from "node:fs";
+import { link as link2, lstat as lstat7, open as open8, realpath as realpath8, stat as stat9, unlink as unlink2 } from "node:fs/promises";
 import { extname, isAbsolute as isAbsolute9, join as join19 } from "node:path";
 
 // packages/plugin/src/workspace-upload-budget.ts
@@ -114738,10 +116152,10 @@ var WorkspaceUploadHost = class {
     const directory = await stat9(root2);
     if (!directory.isDirectory()) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
     const reservation = await this.budget.reserve(root2, directory.dev, p.sessionId, p.totalBytes);
-    const temp = join19(root2, `.dsh-upload-${randomUUID18()}.part`);
+    const temp = join19(root2, `.dsh-upload-${randomUUID19()}.part`);
     let handle;
     try {
-      handle = await open7(temp, constants7.O_CREAT | constants7.O_EXCL | constants7.O_RDWR | (constants7.O_NOFOLLOW ?? 0), 384);
+      handle = await open8(temp, constants8.O_CREAT | constants8.O_EXCL | constants8.O_RDWR | (constants8.O_NOFOLLOW ?? 0), 384);
     } catch (error62) {
       reservation.release();
       throw error62;
@@ -115598,7 +117012,7 @@ var RpcRouter = class {
           ...this.harnessRemote === void 0 || !remoteAvailable ? [] : ["harness.remote.stream.transfer.v1"],
           ...this.compaction === void 0 ? [] : [REMOTE_COMPACTION_CAPABILITY],
           ...this.workspaceUpload === void 0 || !hostCapabilities.includes("workspace.upload.v1") ? [] : [BINARY_UPLOAD_CAPABILITY, ...this.lanUpload ? [LAN_UPLOAD_CAPABILITY] : []],
-          ...this.workspaceGit === void 0 ? [] : [WORKSPACE_GIT_CAPABILITY],
+          ...this.workspaceGit === void 0 ? [] : [WORKSPACE_GIT_CAPABILITY, WORKSPACE_GIT_TURN_CAPABILITY],
           ...this.sessionTransfer?.capabilities() ?? [],
           ...this.lanWeb?.available() ? [DSH_WEB_LAN_CAPABILITY] : [],
           ...this.lanWeb?.available() && this.sameLinkIpv6Endpoints && process.platform === "linux" ? [DSH_WEB_LAN_IPV6_CAPABILITY] : [],
@@ -115718,6 +117132,10 @@ var RpcRouter = class {
       case "workspace.git.diff": {
         if (!this.workspaceGit) throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace Git is unavailable on this Host.");
         return this.workspaceGit.diff(params);
+      }
+      case "workspace.git.turns": {
+        if (!this.workspaceGit) throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace Git is unavailable on this Host.");
+        return this.workspaceGit.turns(params);
       }
       case "plugin.route.call":
         return this.requirePluginRoute().call(params);
@@ -117551,7 +118969,7 @@ function closeCode(code) {
 }
 
 // packages/plugin/src/harness-remote-bridge.ts
-import { randomUUID as randomUUID19 } from "node:crypto";
+import { randomUUID as randomUUID20 } from "node:crypto";
 import { homedir as homedir10 } from "node:os";
 import { lstat as lstat8, realpath as realpath10, stat as stat11 } from "node:fs/promises";
 import { dirname as dirname11, isAbsolute as isAbsolute11, join as join21, parse as parse6, relative as relative6, resolve as resolve11, sep as sep5 } from "node:path";
@@ -118420,7 +119838,7 @@ var PUBLIC_SCHEDULE_ERRORS = {
 };
 var allowedEndpoints = new Set(HARNESS_REMOTE_ALLOWLIST);
 var HarnessRemoteBridge = class {
-  constructor(gateway, publish, logger2, harnessVersion, terminal = new TerminalPolicy(() => false, "", /* @__PURE__ */ new Map()), codexWorkspace, resolveWorkspaceRoot, schedule, uploadAttachment, attachmentHostPath, forwardedEventsObserver, sessionListCache) {
+  constructor(gateway, publish, logger2, harnessVersion, terminal = new TerminalPolicy(() => false, "", /* @__PURE__ */ new Map()), codexWorkspace, resolveWorkspaceRoot, schedule, uploadAttachment, attachmentHostPath, forwardedEventsObserver, sessionListCache, turnDiff) {
     this.gateway = gateway;
     this.publish = publish;
     this.logger = logger2;
@@ -118433,6 +119851,7 @@ var HarnessRemoteBridge = class {
     this.attachmentHostPath = attachmentHostPath;
     this.forwardedEventsObserver = forwardedEventsObserver;
     this.sessionListCache = sessionListCache;
+    this.turnDiff = turnDiff;
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : void 0;
   }
   compactHistoryEnabled = false;
@@ -118530,6 +119949,7 @@ var HarnessRemoteBridge = class {
     const signal = AbortSignal.any([this.lifetime.signal, controller.signal]);
     const invalidatesSessionList = SESSION_LIST_INVALIDATING_ENDPOINTS.has(params.endpoint);
     let dispatchedInvalidatingCall = false;
+    let promptSessionId;
     try {
       let nativePayload = normalizeWorkspaceRequestPayload(params.endpoint, params.payload, this.harnessVersion);
       nativePayload = await normalizeSessionAttachmentPayload(params.endpoint, nativePayload, this.harnessVersion, this.gateway, signal);
@@ -118544,12 +119964,21 @@ var HarnessRemoteBridge = class {
       } else if (this.resolveWorkspaceRoot !== void 0 && (WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint) || params.endpoint === "workspaceFiles/list" && this.requiresWorkspaceTreeContainment())) {
         nativePayload = await this.assertNativeWorkspaceFileCall(params.endpoint, nativePayload, signal);
       }
+      if (params.endpoint === "session/prompt") {
+        promptSessionId = extractSessionIdFromGatewayPayload(nativePayload);
+        if (promptSessionId !== void 0 && this.turnDiff !== void 0) {
+          await raceTurnStarting(this.turnDiff, promptSessionId);
+        }
+      }
       if (invalidatesSessionList) {
         this.sessionListCache?.invalidate();
         dispatchedInvalidatingCall = true;
       }
       let sessionListLookup;
       let nativeResult = params.endpoint === "commands/execute" ? await dispatchCommandForHost(this.gateway, params.payload, signal, this.harnessVersion) : this.terminalCarrier !== void 0 && (params.endpoint === "terminal/write" || params.endpoint === "terminal/resize") ? await this.terminalCarrier.call(params.endpoint, nativePayload, signal) : params.endpoint === "session/list" && this.sessionListCache !== void 0 && isDefaultSessionListPayload(nativePayload) ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal)).result : await this.dispatchWithOfficeFallback(params.endpoint, nativePayload, signal);
+      if (promptSessionId !== void 0 && !nativeResult.ok) {
+        this.turnDiff?.onTurnEnded(promptSessionId, "failed");
+      }
       if (validatedDsBotBody !== void 0 && nativeResult.ok) {
         nativeResult = {
           ...nativeResult,
@@ -118609,6 +120038,9 @@ var HarnessRemoteBridge = class {
       );
       return reservation === void 0 ? wireResult : this.terminal.result(params.endpoint, params.payload, wireResult, reservation);
     } catch (error62) {
+      if (promptSessionId !== void 0) {
+        this.turnDiff?.onTurnEnded(promptSessionId, "failed");
+      }
       if (reservation !== void 0) this.terminal.result(params.endpoint, params.payload, { ok: false, error: { code: "FAILED", message: "", details: {} } }, reservation);
       if (params.endpoint === "directoryPicker/list") {
         const result = await this.directoryList(params.payload, signal);
@@ -118798,7 +120230,7 @@ var HarnessRemoteBridge = class {
       first2 = await iterator.next();
     } catch (error62) {
       if (!await this.canUseIdleRemoteEvents(error62, signal)) throw error62;
-      yield { type: "ready", clientId: randomUUID19(), host: { home: homedir10() } };
+      yield { type: "ready", clientId: randomUUID20(), host: { home: homedir10() } };
       await new Promise((resolve12) => {
         if (signal.aborted) {
           resolve12();
@@ -118921,9 +120353,26 @@ var HarnessRemoteBridge = class {
       else signal.addEventListener("abort", notifyClosed, { once: true });
     }
     try {
+      let followSessionId = sessionId;
       for await (const value of source) {
         if (signal.aborted) break;
         if (sessionId !== void 0) this.messageFiles.observe(sessionId, value);
+        if (historyFollow && isRecord29(value)) {
+          if (followSessionId === void 0 && value.type === "snapshot" && isRecord29(value.header)) {
+            const headerId = typeof value.header.sessionId === "string" ? value.header.sessionId : typeof value.header.id === "string" ? value.header.id : void 0;
+            if (headerId !== void 0 && headerId.length > 0) followSessionId = headerId;
+          }
+          if (followSessionId !== void 0 && value.type === "event" && isRecord29(value.event)) {
+            const event2 = value.event;
+            const data2 = isRecord29(event2.data) ? event2.data : void 0;
+            const turnStr = extractHarnessTurnId(data2);
+            if (event2.type === "turn/start") {
+              this.turnDiff?.onTurnStarted(followSessionId, turnStr);
+            } else if (event2.type === "turn/end") {
+              this.turnDiff?.onTurnEnded(followSessionId, mapHarnessTurnEndOutcome(data2?.reason), turnStr);
+            }
+          }
+        }
         if (forwardedEvents) {
           if (this.sessionListCache !== void 0 && isRecord29(value) && value.type === "emit" && typeof value.event === "string" && SESSION_LIST_INVALIDATING_EVENTS.has(value.event)) {
             this.sessionListCache.invalidate();
@@ -118971,7 +120420,7 @@ var HarnessRemoteBridge = class {
     const bytes = new TextEncoder().encode(JSON.stringify(frame));
     if (bytes.byteLength > MAX_HARNESS_API_TRANSFER_BYTES) throw new Error("Harness Remote stream item exceeds the bounded transfer limit");
     if (!this.transfers.hasActiveCapacity()) throw new Error("Too many Harness Remote response transfers are active");
-    const transferId = randomUUID19();
+    const transferId = randomUUID20();
     const totalChunks = Math.ceil(bytes.byteLength / HARNESS_API_TRANSFER_CHUNK_BYTES);
     let finish;
     const completed = new Promise((resolve12, reject) => {
@@ -119479,9 +120928,24 @@ function remoteOwnedBundleRow(row, plugin) {
   if (remoteModule(plugin ? row.moduleName : row.name)) return true;
   return !plugin && (!Array.isArray(row.rows) || row.rows.some((value) => !isRecord29(value) || remoteModule(value.moduleName)) || Array.isArray(row.overrides) && row.overrides.some((value) => remoteModule(value)));
 }
+function extractHarnessTurnId(data2) {
+  if (data2 === void 0) return void 0;
+  if (typeof data2.nativeTurnId === "string" && data2.nativeTurnId.length > 0) return data2.nativeTurnId;
+  if (typeof data2.turn === "string" && data2.turn.length > 0) return data2.turn;
+  if (typeof data2.turn === "number" && Number.isFinite(data2.turn)) return String(data2.turn);
+  return void 0;
+}
+function mapHarnessTurnEndOutcome(reason) {
+  const kind = typeof reason === "string" ? reason : isRecord29(reason) && typeof reason.kind === "string" ? reason.kind : "completed";
+  if (kind === "error" || kind === "failed") return "failed";
+  if (kind === "interrupted" || kind === "cancelled" || kind === "canceled" || kind === "aborted" || kind === "stopped") {
+    return "stopped";
+  }
+  return "completed";
+}
 
 // packages/plugin/src/remote-compaction-operations.ts
-import { randomUUID as randomUUID20 } from "node:crypto";
+import { randomUUID as randomUUID21 } from "node:crypto";
 var MIN_BUDGET_MS = 6e4;
 var MAX_BUDGET_MS = 72e5;
 var DEFAULT_BUDGET_MS = 18e5;
@@ -119589,7 +121053,7 @@ var RemoteCompactionOperations = class {
       resolveCommandSettled = resolve12;
     });
     return {
-      operationId: randomUUID20(),
+      operationId: randomUUID21(),
       requestId: params.requestId,
       sessionId: params.sessionId,
       ownerDeviceId: owner.deviceId,
@@ -120031,11 +121495,22 @@ var HostPluginRuntime = class {
     this.terminalEnabled = config2.terminal.enabled;
     this.loopbackPorts = [...config2.loopback.ports];
     this.sessionListCache = localGateway?.supportsCarrier === true ? new HostSessionListCache(localGateway) : void 0;
+    const lookupHarnessSessionRoot = this.sessionListCache === void 0 ? void 0 : (sessionId, signal) => this.sessionListCache.resolveWorkspaceRoot(sessionId, signal);
+    this.turnDiffGitHost = new WorkspaceGitHost(resolveSessionWorkspaceRoot(
+      localGateway,
+      () => harnessSessionGeneration(this.harnessVersion) === "v3",
+      (threadId) => this.codex.resolveThreadWorkspaceForHost(threadId),
+      async (sessionId) => this.acp.resolveSessionWorkspaceForHost(sessionId),
+      () => workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable"),
+      lookupHarnessSessionRoot
+    ));
+    this.turnDiff = new WorkspaceTurnDiffStore((sessionId, signal) => this.turnDiffGitHost.inspectSessionRepo(sessionId, signal));
     this.attention = new HostAttentionTracker({
       localGateway,
       onDigest: (digest) => this.serverConnection?.publishAttentionDigest(digest),
       onHarnessSessionCatalogChanged: () => this.sessionListCache?.invalidate(),
-      logger: logger2
+      logger: logger2,
+      turnDiff: this.turnDiff
     });
     this.codex = new CodexRemoteDomain(
       config2.codex,
@@ -120046,7 +121521,8 @@ var HostPluginRuntime = class {
       void 0,
       config2.detachedApprovalGraceSec,
       this.attention,
-      this.detachedApprovalBudget
+      this.detachedApprovalBudget,
+      this.turnDiff
     );
     this.acp = new AcpRemoteGateway(
       config2.acp ?? { enabled: false, backends: [] },
@@ -120058,7 +121534,8 @@ var HostPluginRuntime = class {
       AcpWorkspaceStore.inDirectory(identities?.directory),
       config2.detachedApprovalGraceSec,
       this.attention,
-      this.detachedApprovalBudget
+      this.detachedApprovalBudget,
+      this.turnDiff
     );
     this.compactionOperations = new RemoteCompactionOperations(async (sessionId, signal) => {
       const gateway = this.localGateway?.createPeer?.() ?? this.localGateway;
@@ -120097,7 +121574,6 @@ var HostPluginRuntime = class {
       }
     });
     const sessionTransfer = transferServices && new SessionTransferHost(transferServices, () => this.sessionListCache?.invalidate());
-    const lookupHarnessSessionRoot = this.sessionListCache === void 0 ? void 0 : (sessionId, signal) => this.sessionListCache.resolveWorkspaceRoot(sessionId, signal);
     this.connections = new ConnectionController(this.identities, (context, send) => {
       const peerGateway = this.localGateway?.createPeer?.() ?? this.localGateway;
       const uploadDispatcher = this.pluginRoutes?.(peerGateway?.peer);
@@ -120125,7 +121601,8 @@ var HostPluginRuntime = class {
         uploadBridge === void 0 ? void 0 : (body) => uploadBridge.call({ route: "api/session/uploadFileBinary", body }, true),
         attachmentHostPath,
         this.attention.createHarnessBridgeObserver(),
-        this.sessionListCache
+        this.sessionListCache,
+        this.turnDiff
       ) : void 0;
       const codex = this.codex.createPeer(
         context,
@@ -120163,7 +121640,7 @@ var HostPluginRuntime = class {
         (sessionId) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId),
         () => workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable"),
         lookupHarnessSessionRoot
-      ));
+      ), { turnDiffStore: this.turnDiff });
       const lanUpload = context.peerIdentityKey && context.transportMode ? new LanUploadHost(workspaceUpload, {
         connectionId: context.connectionId,
         peerIdentityKey: context.peerIdentityKey,
@@ -120220,6 +121697,8 @@ var HostPluginRuntime = class {
   pairing;
   closed = false;
   detachedApprovalBudget = new DetachedApprovalBudget();
+  turnDiffGitHost;
+  turnDiff;
   attention;
   sessionListCache;
   codex;
@@ -120519,6 +121998,7 @@ var HostPluginRuntime = class {
     if (this.closed) return;
     this.closed = true;
     this.pairing?.close();
+    this.turnDiff.close();
     await this.attention.close();
     await this.serverConnection?.stop();
     this.compactionOperations.closeAll();
@@ -120529,7 +122009,12 @@ var HostPluginRuntime = class {
     this.localCodexPeer = void 0;
     await this.localAcpPeer?.closeAll();
     this.localAcpPeer = void 0;
-    const shutdown = await Promise.allSettled([this.codexWorkspaceState.dispose(), this.codex.close(), this.acp.close()]);
+    const shutdown = await Promise.allSettled([
+      this.turnDiffGitHost.closeAll(),
+      this.codexWorkspaceState.dispose(),
+      this.codex.close(),
+      this.acp.close()
+    ]);
     if (shutdown.some((result) => result.status === "rejected")) throw new RpcError("HOST_SHUTDOWN_FAILED", "Some Host backend processes could not be stopped.");
     this.logger.info("host runtime stopped");
   }
@@ -121190,10 +122675,10 @@ var PluginUpdateChecker = class {
 };
 
 // packages/plugin/src/plugin-self-update.ts
-import { randomUUID as randomUUID21 } from "node:crypto";
+import { randomUUID as randomUUID23 } from "node:crypto";
 var REMOTE_PLUGIN_PACKAGE = "ds-harness-remote";
 var LocalPluginUpgrade = class {
-  constructor(checker, manager, subscribe, requestId2 = randomUUID21) {
+  constructor(checker, manager, subscribe, requestId2 = randomUUID23) {
     this.checker = checker;
     this.manager = manager;
     this.subscribe = subscribe;
@@ -121321,7 +122806,7 @@ async function assertRemoteEventSource(gateway) {
 }
 
 // packages/plugin/src/owner-peer.ts
-import { randomUUID as randomUUID23 } from "node:crypto";
+import { randomUUID as randomUUID24 } from "node:crypto";
 function ownerPeerConstructor(connectionExports) {
   const candidate = typeof connectionExports.Peer === "function" ? connectionExports.Peer : connectionExports.OperatorPeer;
   return typeof candidate === "function" ? candidate : void 0;
@@ -121384,7 +122869,7 @@ function isDisposedContext(ctx) {
 }
 function createStandInOwnerPeer(ctx, interactions) {
   if (isDisposedContext(ctx)) return void 0;
-  const id7 = randomUUID23();
+  const id7 = randomUUID24();
   const lifetime2 = new AbortController();
   const abortLifetime = () => {
     if (!lifetime2.signal.aborted) {

@@ -522,7 +522,10 @@ export function BotModeScreen({
           anchor="top-right"
         />
         {conversationReady && expandedComposerProps !== null && (
-          <ExpandedComposer {...expandedComposerProps} />
+          <ExpandedComposer
+            key={`${selectedId}:${session.sessionId}`}
+            {...expandedComposerProps}
+          />
         )}
         <BotModalsGate visible={!drawerOpen} />
       </View>
