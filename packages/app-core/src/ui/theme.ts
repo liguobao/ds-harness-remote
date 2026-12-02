@@ -384,17 +384,20 @@ export const LIGHT_NEUTRAL_SURFACE = {
 } as const
 
 export const DARK_NEUTRAL_SURFACE = {
-  background: '#000000',
-  surface: '#171717',
-  card: '#171717',
-  cardOpaque: '#171717',
-  grouped: '#171717',
-  elevated: '#1C1C1E',
-  surfaceStrong: '#262626',
-  surfaceMuted: '#222222',
-  toolSurface: '#1D1D1F',
-  codeSurface: '#111113',
-  codeHeader: '#1D1D1F',
+  // Near-black canvas plus a monotonically brightening surface ladder (see issue #735):
+  // background < grouped < codeSurface < card < toolSurface/codeHeader < surfaceMuted <
+  // surfaceStrong < elevated. Pure black is avoided to prevent halation and layer collapse.
+  background: '#121212',
+  surface: '#1E1E1E',
+  card: '#1E1E1E',
+  cardOpaque: '#1E1E1E',
+  grouped: '#141416',
+  elevated: '#2A2D31',
+  surfaceStrong: '#282A2E',
+  surfaceMuted: '#24262A',
+  toolSurface: '#222428',
+  codeSurface: '#181A1E',
+  codeHeader: '#222428',
   ink: '#F5F5F5',
   muted: '#B4B4B4',
   subtle: '#9A9A9A',
@@ -447,7 +450,7 @@ export function paletteHighlightTokens(
 }
 
 /**
- * Builds the full page `ThemeColors` by pairing pure white/black neutral canvas and chrome
+ * Builds the full page `ThemeColors` by pairing a near-black (dark) or white (light) neutral canvas and chrome
  * (`LIGHT_NEUTRAL_SURFACE` / `DARK_NEUTRAL_SURFACE`) with palette highlights & `userBubble`
  * derived from the selected 10-stop palette (`50..900`) and Sage / Amber / Crimson semantic
  * status tokens; memoized by `(paletteId, scheme)`.
