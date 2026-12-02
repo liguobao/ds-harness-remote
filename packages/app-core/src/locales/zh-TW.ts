@@ -675,6 +675,7 @@ const zhTW = {
     changesTurnPill: (index: number, additions: number, deletions: number) => `第 ${index} 輪 (+${additions}/-${deletions})`,
     changesTurnTitle: (index: number) => `第 ${index} 輪變更`,
     changesTurnLabel: (index: number) => `第 ${index} 輪`,
+    changesSelectTurn: '選擇輪次',
     changesTurnsEmpty: '目前對話暫無依輪次的變更記錄',
     changesTurnClean: '本輪未產生檔案變更',
     changesTurnChip: (count: number) => `本輪變更 · ${count} 個檔案`,

@@ -677,6 +677,7 @@ const frFR = {
     changesTurnPill: (index: number, additions: number, deletions: number) => `Tour ${index} (+${additions}/-${deletions})`,
     changesTurnTitle: (index: number) => `Modifications du tour ${index}`,
     changesTurnLabel: (index: number) => `Tour ${index}`,
+    changesSelectTurn: 'Choisir un tour',
     changesTurnsEmpty: "Aucune modification par tour enregistrée dans cette session pour le moment",
     changesTurnClean: "Aucune modification de fichier dans ce tour",
     changesTurnChip: (count: number) => count === 1 ? "Modifications du tour · 1 fichier" : `Modifications du tour · ${count} fichiers`,

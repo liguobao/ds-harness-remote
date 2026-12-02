@@ -677,6 +677,7 @@ const deDE = {
     changesTurnPill: (index: number, additions: number, deletions: number) => `Zug ${index} (+${additions}/-${deletions})`,
     changesTurnTitle: (index: number) => `Änderungen in Zug ${index}`,
     changesTurnLabel: (index: number) => `Zug ${index}`,
+    changesSelectTurn: 'Zug auswählen',
     changesTurnsEmpty: "In dieser Sitzung wurden noch keine Änderungen pro Zug erfasst",
     changesTurnClean: "Keine Dateiänderungen in diesem Zug",
     changesTurnChip: (count: number) => count === 1 ? "Zug-Änderungen · 1 Datei" : `Zug-Änderungen · ${count} Dateien`,

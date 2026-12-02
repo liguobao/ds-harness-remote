@@ -688,6 +688,7 @@ const ukUA = {
     changesTurnPill: (index: number, additions: number, deletions: number) => `Хід ${index} (+${additions}/-${deletions})`,
     changesTurnTitle: (index: number) => `Зміни ходу ${index}`,
     changesTurnLabel: (index: number) => `Хід ${index}`,
+    changesSelectTurn: 'Виберіть хід',
     changesTurnsEmpty: 'У цій сесії ще немає записів змін за ходами',
     changesTurnClean: 'У цьому ході файли не змінювалися',
     changesTurnChip: (count: number) => `Зміни ходу · ${count} ${plural(count, 'файл', 'файли', 'файлів')}`,

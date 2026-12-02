@@ -16,6 +16,7 @@ import * as Clipboard from 'expo-clipboard'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
   Check,
+  ChevronDown,
   ChevronRight,
   ChevronUp,
   CircleCheck,
@@ -363,6 +364,7 @@ export function WorkspaceChangesPanel({
   const [selection, setSelection] = useState<LineSelection>()
   const [commentDrawer, setCommentDrawer] = useState<CommentDrawerState>()
   const [draftDrawerOpen, setDraftDrawerOpen] = useState(false)
+  const [turnDrawerOpen, setTurnDrawerOpen] = useState(false)
   const [submittingReview, setSubmittingReview] = useState(false)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
@@ -386,6 +388,7 @@ export function WorkspaceChangesPanel({
     setCopiedPath(false)
     setCommentDrawer(undefined)
     setDraftDrawerOpen(false)
+    setTurnDrawerOpen(false)
     setSubmittingReview(false)
     setViewMode(turnsSupported && initialTurnId !== undefined ? 'turn' : 'workspace')
     setActiveTurnId(initialTurnId)
@@ -458,6 +461,10 @@ export function WorkspaceChangesPanel({
   )
   const effectiveTurnId = effectiveMode === 'turn' ? activeTurn?.turnId : undefined
   const effectiveDiffScope: WorkspaceGitScope = effectiveMode === 'turn' ? 'all' : scope
+  const orderedTurns = useMemo(
+    () => (turnsResult?.turns ? [...turnsResult.turns].reverse() : []),
+    [turnsResult?.turns],
+  )
 
   const selectedPath = selectedFile?.path
   useEffect(() => {
@@ -574,6 +581,10 @@ export function WorkspaceChangesPanel({
         setDraftDrawerOpen(false)
         return true
       }
+      if (turnDrawerOpen) {
+        setTurnDrawerOpen(false)
+        return true
+      }
       if (selection !== undefined) {
         setSelection(undefined)
         return true
@@ -587,12 +598,13 @@ export function WorkspaceChangesPanel({
       return false
     })
     return () => onRegisterBackHandler(undefined)
-  }, [commentDrawer, draftDrawerOpen, onRegisterBackHandler, selectedFile, selection])
+  }, [commentDrawer, draftDrawerOpen, turnDrawerOpen, onRegisterBackHandler, selectedFile, selection])
 
   const handleModeChange = useCallback((nextMode: ChangesViewMode) => {
     if (nextMode === effectiveMode) return
     triggerLightHaptic()
     setSelection(undefined)
+    setTurnDrawerOpen(false)
     if (nextMode === 'turn') {
       const targetId = activeTurnId ?? (turnsResult ? defaultTurnIdFromResult(turnsResult.turns) : undefined)
       const targetTurn = turnsResult?.turns.find(turn => turn.turnId === targetId)
@@ -625,6 +637,7 @@ export function WorkspaceChangesPanel({
 
   const handleTurnSelect = useCallback((turn: WorkspaceGitTurnSummary) => {
     triggerLightHaptic()
+    setTurnDrawerOpen(false)
     setActiveTurnId(turn.turnId)
     setSelection(undefined)
     if (selectedFile !== undefined) {
@@ -659,6 +672,10 @@ export function WorkspaceChangesPanel({
       setDraftDrawerOpen(false)
       return
     }
+    if (turnDrawerOpen) {
+      setTurnDrawerOpen(false)
+      return
+    }
     if (selectedFile !== undefined) {
       setSelectedFile(undefined)
       setSelection(undefined)
@@ -667,7 +684,7 @@ export function WorkspaceChangesPanel({
       return
     }
     onClose()
-  }, [commentDrawer, draftDrawerOpen, onClose, selectedFile])
+  }, [commentDrawer, draftDrawerOpen, turnDrawerOpen, onClose, selectedFile])
 
   const handleRefresh = useCallback(() => {
     if (selectedFile !== undefined) {
@@ -711,6 +728,7 @@ export function WorkspaceChangesPanel({
     const hunk = allHunks[selection.hunkIndex]
     if (hunk === undefined) return
     setDraftDrawerOpen(false)
+    setTurnDrawerOpen(false)
     setCommentDrawer({
       mode: 'create',
       path: selectedFile.path,
@@ -726,6 +744,7 @@ export function WorkspaceChangesPanel({
 
   const openEditCommentDrawer = useCallback((comment: DiffReviewComment) => {
     setDraftDrawerOpen(false)
+    setTurnDrawerOpen(false)
     setCommentDrawer({
       mode: 'edit',
       comment,
@@ -857,8 +876,24 @@ export function WorkspaceChangesPanel({
     return (
       <View
         accessibilityRole="tablist"
-        style={[styles.modeTabStrip, { borderBottomColor: colors.separator }]}
+        style={[
+          styles.modeCapsuleTrack,
+          { backgroundColor: colors.surfaceStrong, borderColor: colors.separator },
+        ]}
       >
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.modeCapsuleIndicator,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.border,
+              left: modeIndicatorX,
+              width: modeIndicatorW,
+            },
+            elevationStyle(colors, 1),
+          ]}
+        />
         {modeOptions.map(option => {
           const active = effectiveMode === option.id
           return (
@@ -881,7 +916,7 @@ export function WorkspaceChangesPanel({
               }}
               onPress={() => handleModeChange(option.id)}
               style={({ pressed }) => [
-                styles.modeTabButton,
+                styles.modeCapsuleOption,
                 pressed && !active && styles.pressed,
               ]}
             >
@@ -889,9 +924,9 @@ export function WorkspaceChangesPanel({
                 numberOfLines={1}
                 ellipsizeMode="tail"
                 style={[
-                  styles.modeTabLabel,
-                  { color: active ? colors.ink : colors.muted },
-                  active && styles.modeTabLabelActive,
+                  styles.modeCapsuleLabel,
+                  { color: active ? colors.primary : colors.muted },
+                  active && styles.modeCapsuleLabelActive,
                 ]}
               >
                 {option.label}
@@ -899,72 +934,74 @@ export function WorkspaceChangesPanel({
             </Pressable>
           )
         })}
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.modeTabIndicator,
-            {
-              backgroundColor: colors.ink,
-              left: modeIndicatorX,
-              width: modeIndicatorW,
-            },
-          ]}
-        />
       </View>
     )
   }
 
-  const renderTurnPills = () => {
-    if (!turnsSupported || effectiveMode !== 'turn' || !turnsResult?.isGitRepo || turnsResult.turns.length === 0) {
+  const renderTurnTrigger = () => {
+    if (
+      !turnsSupported
+      || effectiveMode !== 'turn'
+      || !turnsResult?.isGitRepo
+      || turnsResult.turns.length === 0
+      || activeTurn === undefined
+    ) {
       return null
     }
     return (
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.turnPillsContent}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${t.tools.changesSelectTurn}: ${t.tools.changesTurnPill(activeTurn.turnIndex, activeTurn.totalAdditions, activeTurn.totalDeletions)}`}
+        accessibilityState={{ expanded: turnDrawerOpen }}
+        onPress={() => {
+          triggerLightHaptic()
+          setDraftDrawerOpen(false)
+          setCommentDrawer(undefined)
+          setTurnDrawerOpen(true)
+        }}
+        style={({ pressed }) => [
+          styles.turnTriggerPill,
+          {
+            backgroundColor: turnDrawerOpen ? colors.primarySoft : colors.card,
+            borderColor: turnDrawerOpen ? colors.primary : colors.border,
+          },
+          elevationStyle(colors, 1),
+          pressed && styles.pressed,
+        ]}
       >
-        {turnsResult.turns.map(turn => {
-          const active = turn.turnId === effectiveTurnId
-          return (
-            <Pressable
-              key={turn.turnId}
-              accessibilityRole="button"
-              accessibilityLabel={t.tools.changesTurnPill(turn.turnIndex, turn.totalAdditions, turn.totalDeletions)}
-              accessibilityState={{ selected: active }}
-              onPress={() => handleTurnSelect(turn)}
-              style={({ pressed }) => [
-                styles.turnPill,
-                active
-                  ? [{ backgroundColor: colors.card, borderColor: colors.ink, borderWidth: 1 }, elevationStyle(colors, 1)]
-                  : { backgroundColor: colors.surfaceMuted ?? colors.surfaceStrong, borderColor: 'transparent' },
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.turnPillText,
-                  { color: active ? colors.ink : colors.muted },
-                  active && styles.turnPillTextActive,
-                ]}
-              >
-                {t.tools.changesTurnLabel(turn.turnIndex)}
-              </Text>
-              {(turn.totalAdditions > 0 || turn.totalDeletions > 0) && (
-                <View style={styles.turnPillStats}>
-                  {turn.totalAdditions > 0 && (
-                    <Text style={[styles.turnPillStat, { color: colors.success }]}>+{turn.totalAdditions}</Text>
-                  )}
-                  {turn.totalDeletions > 0 && (
-                    <Text style={[styles.turnPillStat, { color: colors.danger }]}>-{turn.totalDeletions}</Text>
-                  )}
-                </View>
-              )}
-            </Pressable>
-          )
-        })}
-      </ScrollView>
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.turnTriggerText,
+            { color: turnDrawerOpen ? colors.primary : colors.ink },
+          ]}
+        >
+          {t.tools.changesTurnLabel(activeTurn.turnIndex)}
+        </Text>
+        {(activeTurn.totalAdditions > 0 || activeTurn.totalDeletions > 0) && (
+          <View style={styles.turnTriggerStats}>
+            {activeTurn.totalAdditions > 0 && (
+              <Text style={[styles.turnTriggerStat, { color: colors.success }]}>+{activeTurn.totalAdditions}</Text>
+            )}
+            {activeTurn.totalDeletions > 0 && (
+              <Text style={[styles.turnTriggerStat, { color: colors.danger }]}>-{activeTurn.totalDeletions}</Text>
+            )}
+          </View>
+        )}
+        <ChevronDown size={13} color={turnDrawerOpen ? colors.primary : colors.muted} />
+      </Pressable>
+    )
+  }
+
+  const renderControlsBar = (compact = false) => {
+    const modeSwitcher = renderModeSwitcher()
+    const turnTrigger = renderTurnTrigger()
+    if (modeSwitcher === null && turnTrigger === null) return null
+    return (
+      <View style={[styles.controlsBar, compact && styles.controlsBarCompact]}>
+        {modeSwitcher}
+        {turnTrigger}
+      </View>
     )
   }
 
@@ -1182,10 +1219,12 @@ export function WorkspaceChangesPanel({
     && (onQuoteToComposer !== undefined || onAddReviewComment !== undefined)
     && commentDrawer === undefined
     && !draftDrawerOpen
+    && !turnDrawerOpen
   const showDraftBar = !showSelectionBar
     && reviewComments.length > 0
     && commentDrawer === undefined
     && !draftDrawerOpen
+    && !turnDrawerOpen
   const hasBottomBar = showSelectionBar || showDraftBar
 
   const selectionBarAnim = useEntranceAnimation(showSelectionBar, 14, motionTokens.duration.micro, reduceMotion)
@@ -1197,6 +1236,7 @@ export function WorkspaceChangesPanel({
     reduceMotion,
   )
   const draftDrawerAnim = useEntranceAnimation(draftDrawerOpen, 28, motionTokens.duration.sheet, reduceMotion)
+  const turnDrawerAnim = useEntranceAnimation(turnDrawerOpen, 28, motionTokens.duration.sheet, reduceMotion)
   const viewKey = `${effectiveMode}:${effectiveTurnId ?? ''}:${scope}:${selectedFile?.path ?? ''}`
   const contentFade = useRef(new Animated.Value(1)).current
   const contentShift = useRef(new Animated.Value(0)).current
@@ -1268,7 +1308,6 @@ export function WorkspaceChangesPanel({
                 {
                   backgroundColor: scheme === 'dark' ? colors.background : colors.surface,
                   borderBottomColor: colors.separator,
-                  borderBottomWidth: turnsSupported ? 0 : StyleSheet.hairlineWidth,
                 },
               ]}
             >
@@ -1285,14 +1324,8 @@ export function WorkspaceChangesPanel({
                   </View>
                 )}
               </View>
-              {(turnsSupported || status?.isGitRepo) && renderModeSwitcher()}
+              {renderControlsBar()}
             </View>
-
-            {effectiveMode === 'turn' && turnsResult?.isGitRepo && turnsResult.turns.length > 0 && (
-              <View style={styles.turnStripWrap}>
-                {renderTurnPills()}
-              </View>
-            )}
 
             {((effectiveMode === 'workspace' && status?.isGitRepo) || (effectiveMode === 'turn' && turnsResult?.isGitRepo && activeTurn !== undefined)) && (
               <View style={styles.sectionHeaderBlock}>
@@ -1424,8 +1457,7 @@ export function WorkspaceChangesPanel({
         ) : (
           <View style={[styles.container, { backgroundColor: canvasBg }]}>
             <View style={[styles.diffToolbar, { backgroundColor: colors.surface, borderBottomColor: colors.separator }]}>
-              {renderModeSwitcher()}
-              {renderTurnPills()}
+              {renderControlsBar(true)}
 
               <View style={styles.diffToolbarTop}>
                 <Pressable
@@ -2107,6 +2139,106 @@ export function WorkspaceChangesPanel({
           </Animated.View>
         </View>
       )}
+
+      {turnDrawerOpen && turnsResult?.isGitRepo && turnsResult.turns.length > 0 && (
+        <View style={styles.drawerOverlay} pointerEvents="box-none">
+          <Animated.View style={[styles.drawerBackdropWrap, { opacity: turnDrawerAnim.opacity }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t.common.close}
+              style={[styles.drawerBackdrop, { backgroundColor: colors.menuDismiss }]}
+              onPress={() => setTurnDrawerOpen(false)}
+            />
+          </Animated.View>
+          <Animated.View
+            style={[
+              styles.drawerCard,
+              {
+                backgroundColor: colors.surface,
+                borderTopColor: colors.border,
+                paddingBottom: Math.max(spacing.md, insets.bottom + spacing.sm),
+                opacity: turnDrawerAnim.opacity,
+                transform: [{ translateY: turnDrawerAnim.translateY }],
+              },
+              floatingShadow(colors, 'high'),
+            ]}
+          >
+            <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
+            <View style={styles.drawerHeader}>
+              <View style={styles.turnDrawerHeaderLeft}>
+                <Text style={[styles.drawerTitle, { color: colors.ink }]} numberOfLines={1}>
+                  {t.tools.changesSelectTurn}
+                </Text>
+                <View style={[styles.turnDrawerCountPill, { backgroundColor: colors.surfaceStrong }]}>
+                  <Text style={[styles.turnDrawerCountText, { color: colors.muted }]}>
+                    {turnsResult.turns.length}
+                  </Text>
+                </View>
+              </View>
+              <IconButton
+                label={t.common.close}
+                icon={X}
+                dense
+                onPress={() => setTurnDrawerOpen(false)}
+              />
+            </View>
+
+            <ScrollView style={styles.turnDrawerList} contentContainerStyle={styles.turnDrawerListContent}>
+              {orderedTurns.map(turn => {
+                const active = turn.turnId === effectiveTurnId
+                return (
+                  <Pressable
+                    key={turn.turnId}
+                    accessibilityRole="button"
+                    accessibilityLabel={t.tools.changesTurnPill(turn.turnIndex, turn.totalAdditions, turn.totalDeletions)}
+                    accessibilityState={{ selected: active }}
+                    onPress={() => handleTurnSelect(turn)}
+                    style={({ pressed }) => [
+                      styles.turnDrawerRow,
+                      {
+                        backgroundColor: active ? colors.primarySoft : colors.background,
+                        borderColor: active ? colors.primary : colors.separator,
+                        borderWidth: active ? 1 : StyleSheet.hairlineWidth,
+                      },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <View style={styles.turnDrawerRowMain}>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.turnDrawerRowTitle,
+                          { color: active ? colors.primary : colors.ink },
+                        ]}
+                      >
+                        {t.tools.changesTurnLabel(turn.turnIndex)}
+                      </Text>
+                      <Text style={[styles.turnDrawerRowMeta, { color: colors.muted }]} numberOfLines={1}>
+                        {t.tools.changesSummary(turn.totalFiles)}
+                      </Text>
+                    </View>
+                    <View style={styles.turnDrawerRowRight}>
+                      {(turn.totalAdditions > 0 || turn.totalDeletions > 0) && (
+                        <View style={styles.turnTriggerStats}>
+                          {turn.totalAdditions > 0 && (
+                            <Text style={[styles.turnTriggerStat, { color: colors.success }]}>+{turn.totalAdditions}</Text>
+                          )}
+                          {turn.totalDeletions > 0 && (
+                            <Text style={[styles.turnTriggerStat, { color: colors.danger }]}>-{turn.totalDeletions}</Text>
+                          )}
+                        </View>
+                      )}
+                      <View style={styles.turnDrawerCheckSlot}>
+                        {active && <Check size={16} color={colors.primary} strokeWidth={2.4} />}
+                      </View>
+                    </View>
+                  </Pressable>
+                )
+              })}
+            </ScrollView>
+          </Animated.View>
+        </View>
+      )}
     </View>
   )
 }
@@ -2150,45 +2282,56 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     includeFontPadding: false,
   },
-  modeTabStrip: {
-    position: 'relative',
+  controlsBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 22,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    paddingTop: 2,
+    paddingBottom: 10,
   },
-  modeTabButton: {
-    paddingVertical: 10,
+  controlsBarCompact: {
+    paddingTop: 0,
+    paddingBottom: 2,
   },
-  modeTabLabel: {
-    fontSize: 14,
-    lineHeight: 19,
+  modeCapsuleTrack: {
+    position: 'relative',
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 3,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  modeCapsuleOption: {
+    height: 28,
+    paddingHorizontal: 13,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 1,
+  },
+  modeCapsuleLabel: {
+    fontSize: 13,
+    lineHeight: 16,
     fontWeight: '500',
     includeFontPadding: false,
   },
-  modeTabLabelActive: {
+  modeCapsuleLabelActive: {
     fontWeight: '600',
   },
-  modeTabIndicator: {
+  modeCapsuleIndicator: {
     position: 'absolute',
-    bottom: 0,
-    height: 2,
-    borderRadius: 1,
+    top: 3,
+    bottom: 3,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
   },
-  turnStripWrap: {
-    paddingHorizontal: spacing.md,
-    paddingTop: 12,
-  },
-  turnPillsContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingVertical: 2,
-  },
-  turnPill: {
-    height: 32,
-    paddingHorizontal: 11,
-    ...continuousRadius(10),
+  turnTriggerPill: {
+    height: 34,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
@@ -2196,20 +2339,18 @@ const styles = StyleSheet.create({
     gap: 6,
     flexShrink: 0,
   },
-  turnPillText: {
-    fontSize: 12.5,
-    fontWeight: '500',
+  turnTriggerText: {
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: '600',
     includeFontPadding: false,
   },
-  turnPillTextActive: {
-    fontWeight: '600',
-  },
-  turnPillStats: {
+  turnTriggerStats: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
   },
-  turnPillStat: {
+  turnTriggerStat: {
     fontFamily: monoFontFamily,
     fontSize: 11.5,
     fontWeight: '600',
@@ -2910,6 +3051,68 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flexShrink: 0,
+  },
+  turnDrawerHeaderLeft: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  turnDrawerCountPill: {
+    minWidth: 22,
+    height: 20,
+    paddingHorizontal: 7,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  turnDrawerCountText: {
+    fontFamily: monoFontFamily,
+    fontSize: 11,
+    fontWeight: '600',
+    ...tabularNumsStyle,
+    includeFontPadding: false,
+  },
+  turnDrawerList: {
+    maxHeight: 340,
+  },
+  turnDrawerListContent: {
+    gap: spacing.xs,
+    paddingBottom: spacing.xxs,
+  },
+  turnDrawerRow: {
+    ...continuousRadius(12),
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  turnDrawerRowMain: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  turnDrawerRowTitle: {
+    ...type.smallStrong,
+    fontSize: 14.5,
+  },
+  turnDrawerRowMeta: {
+    ...type.caption,
+    fontSize: 12,
+  },
+  turnDrawerRowRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flexShrink: 0,
+  },
+  turnDrawerCheckSlot: {
+    width: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   pressed: {
     opacity: 0.72,

@@ -677,6 +677,7 @@ const enUS = {
     changesTurnPill: (index: number, additions: number, deletions: number) => `Turn ${index} (+${additions}/-${deletions})`,
     changesTurnTitle: (index: number) => `Turn ${index} changes`,
     changesTurnLabel: (index: number) => `Turn ${index}`,
+    changesSelectTurn: 'Select turn',
     changesTurnsEmpty: 'No per-turn changes recorded in this session yet',
     changesTurnClean: 'No file changes in this turn',
     changesTurnChip: (count: number) => count === 1 ? 'Turn changes · 1 file' : `Turn changes · ${count} files`,

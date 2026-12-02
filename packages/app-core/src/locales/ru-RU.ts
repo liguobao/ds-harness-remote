@@ -685,6 +685,7 @@ const ruRU = {
     changesTurnPill: (index: number, additions: number, deletions: number) => `Ход ${index} (+${additions}/-${deletions})`,
     changesTurnTitle: (index: number) => `Изменения хода ${index}`,
     changesTurnLabel: (index: number) => `Ход ${index}`,
+    changesSelectTurn: 'Выберите ход',
     changesTurnsEmpty: 'В этой сессии пока нет записей изменений по ходам',
     changesTurnClean: 'В этом ходе файлы не изменялись',
     changesTurnChip: (count: number) => `Изменения хода · ${count} ${plural(count, 'файл', 'файла', 'файлов')}`,

@@ -675,6 +675,7 @@ const zhCN = {
     changesTurnPill: (index: number, additions: number, deletions: number) => `第 ${index} 轮 (+${additions}/-${deletions})`,
     changesTurnTitle: (index: number) => `第 ${index} 轮变更`,
     changesTurnLabel: (index: number) => `第 ${index} 轮`,
+    changesSelectTurn: '选择轮次',
     changesTurnsEmpty: '当前对话暂无按轮变更记录',
     changesTurnClean: '本轮未产生文件变更',
     changesTurnChip: (count: number) => `本轮变更 · ${count} 个文件`,

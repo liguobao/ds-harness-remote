@@ -677,6 +677,7 @@ const esES = {
     changesTurnPill: (index: number, additions: number, deletions: number) => `Turno ${index} (+${additions}/-${deletions})`,
     changesTurnTitle: (index: number) => `Cambios del turno ${index}`,
     changesTurnLabel: (index: number) => `Turno ${index}`,
+    changesSelectTurn: 'Seleccionar turno',
     changesTurnsEmpty: "Aún no hay cambios por turno registrados en esta sesión",
     changesTurnClean: "Sin cambios de archivos en este turno",
     changesTurnChip: (count: number) => count === 1 ? "Cambios del turno · 1 archivo" : `Cambios del turno · ${count} archivos`,

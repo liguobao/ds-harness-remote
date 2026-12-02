@@ -677,6 +677,7 @@ const jaJP = {
     changesTurnPill: (index: number, additions: number, deletions: number) => `第 ${index} ターン (+${additions}/-${deletions})`,
     changesTurnTitle: (index: number) => `第 ${index} ターンの変更`,
     changesTurnLabel: (index: number) => `第 ${index} ターン`,
+    changesSelectTurn: 'ターンを選択',
     changesTurnsEmpty: "このセッションではまだターンごとの変更記録がありません",
     changesTurnClean: "このターンではファイル変更がありません",
     changesTurnChip: (count: number) => `このターンの変更 · ${count} 件のファイル`,
