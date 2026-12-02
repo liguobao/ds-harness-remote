@@ -336,6 +336,7 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
         horizontal
         nestedScrollEnabled
         showsHorizontalScrollIndicator
+        style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
       >
@@ -371,8 +372,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  scroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   scrollContent: {
-    minWidth: '100%',
+    flexGrow: 1,
     paddingHorizontal: 16,
     paddingTop: 6,
     paddingBottom: 14,

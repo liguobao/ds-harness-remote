@@ -65,6 +65,7 @@ vi.mock('../src/services/remote-runtime', () => {
       requireCodex() { return codexClient }
       hasSessionEvents() { return true }
       hasWorkspaceGit() { return false }
+      hasWorkspaceGitTurns() { return false }
       hasCodex() { return true }
       hasCursor() { return false }
       hasAntigravity() { return false }
@@ -128,6 +129,7 @@ function createHarness() {
         scheduleLoading: false,
         hostSessionEvents: false,
         hostWorkspaceGit: false,
+        hostWorkspaceGitTurns: false,
         codexAvailable: true,
         cursorAvailable: false,
         antigravityAvailable: false,

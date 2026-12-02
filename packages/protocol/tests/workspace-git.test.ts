@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   WORKSPACE_GIT_CAPABILITY,
+  WORKSPACE_GIT_TURN_CAPABILITY,
   WORKSPACE_GIT_MAX_CONTEXT_LINES,
   WORKSPACE_GIT_MAX_FILES,
   WORKSPACE_GIT_MAX_PATH_LENGTH,
+  WORKSPACE_GIT_MAX_TURNS,
   WORKSPACE_GIT_METHODS,
   isSafeWorkspaceGitRelativePath,
   rpcMethods,
@@ -11,11 +13,14 @@ import {
   workspaceGitDiffResultSchema,
   workspaceGitStatusParamsSchema,
   workspaceGitStatusResultSchema,
+  workspaceGitTurnsParamsSchema,
+  workspaceGitTurnsResultSchema,
 } from '../src/index.js'
 
 describe('workspace git protocol contract', () => {
   it('registers workspace git methods in rpcMethods and exports capability constant', () => {
     expect(WORKSPACE_GIT_CAPABILITY).toBe('workspace.git.read.v1')
+    expect(WORKSPACE_GIT_TURN_CAPABILITY).toBe('workspace.git.turn.v1')
     for (const method of WORKSPACE_GIT_METHODS) {
       expect(rpcMethods).toContain(method)
     }
@@ -99,6 +104,44 @@ describe('workspace git protocol contract', () => {
       truncated: false,
     }
     expect(workspaceGitDiffResultSchema.parse(validDiff)).toEqual(validDiff)
+
+    expect(workspaceGitStatusParamsSchema.parse({ sessionId: 'sess-1', turnId: 'turn-1' })).toEqual({
+      sessionId: 'sess-1',
+      turnId: 'turn-1',
+    })
+    expect(workspaceGitDiffParamsSchema.parse({ sessionId: 'sess-1', path: 'src/app.ts', turnId: 'turn-1' })).toEqual({
+      sessionId: 'sess-1',
+      path: 'src/app.ts',
+      turnId: 'turn-1',
+    })
+    expect(workspaceGitTurnsParamsSchema.parse({ sessionId: 'sess-1' })).toEqual({ sessionId: 'sess-1' })
+    expect(() => workspaceGitTurnsParamsSchema.parse({ sessionId: 'sess-1', extra: true })).toThrow()
+
+    const validTurns = {
+      isGitRepo: true,
+      branch: 'main',
+      headShortSha: 'abc1234',
+      turns: [{
+        turnId: 'turn-1',
+        nativeTurnId: '1',
+        turnIndex: 1,
+        startedAt: 1000,
+        endedAt: 2000,
+        outcome: 'completed' as const,
+        files: validStatus.files,
+        totalFiles: 1,
+        truncated: false,
+        totalAdditions: 10,
+        totalDeletions: 2,
+      }],
+    }
+    expect(workspaceGitTurnsResultSchema.parse(validTurns)).toEqual(validTurns)
+    const tooManyTurns = Array.from({ length: WORKSPACE_GIT_MAX_TURNS + 1 }, (_, i) => ({
+      ...validTurns.turns[0]!,
+      turnId: `turn-${i + 1}`,
+      turnIndex: i + 1,
+    }))
+    expect(() => workspaceGitTurnsResultSchema.parse({ isGitRepo: true, turns: tooManyTurns })).toThrow()
   })
 
   it('rejects unsafe workspace-relative git paths and accepts clean POSIX paths', () => {
