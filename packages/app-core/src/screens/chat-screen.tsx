@@ -2259,6 +2259,10 @@ const ChatConversationPane = memo(function ChatConversationPane({
           {queueItems.length > 0 && <QueueDock items={queueItems} />}
           <ComposerFocusGate disabled={composerExpanded}>
             <ChatComposer
+              // Remounting on session/expand changes resets the display
+              // mirror from the current draft, so text typed in the expanded
+              // editor is never mistaken for this composer's own echo.
+              key={`${memoryKey}:${composerExpanded ? 'expanded' : 'inline'}`}
               backend={session.backend} draft={draft} input={mentionInput}
               quotes={quotes} onRemoveQuote={index => setQuotes(current => current.filter((_, i) => i !== index))}
               headerSlot={composerHeaderSlot}
@@ -2276,6 +2280,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
         </View>
       )}
       <ExpandedComposer
+        key={memoryKey}
         visible={composerExpanded}
         onClose={() => setComposerExpanded(false)}
         backend={session.backend}
