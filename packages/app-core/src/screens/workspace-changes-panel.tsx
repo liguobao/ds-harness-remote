@@ -951,7 +951,7 @@ export function WorkspaceChangesPanel({
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${t.tools.changesSelectTurn}: ${t.tools.changesTurnPill(activeTurn.turnIndex, activeTurn.totalAdditions, activeTurn.totalDeletions)}`}
+        accessibilityLabel={`${t.tools.changesSelectTurn}: ${t.tools.changesTurnLabel(activeTurn.turnIndex)}`}
         accessibilityState={{ expanded: turnDrawerOpen }}
         onPress={() => {
           triggerLightHaptic()
@@ -978,16 +978,6 @@ export function WorkspaceChangesPanel({
         >
           {t.tools.changesTurnLabel(activeTurn.turnIndex)}
         </Text>
-        {(activeTurn.totalAdditions > 0 || activeTurn.totalDeletions > 0) && (
-          <View style={styles.turnTriggerStats}>
-            {activeTurn.totalAdditions > 0 && (
-              <Text style={[styles.turnTriggerStat, { color: colors.success }]}>+{activeTurn.totalAdditions}</Text>
-            )}
-            {activeTurn.totalDeletions > 0 && (
-              <Text style={[styles.turnTriggerStat, { color: colors.danger }]}>-{activeTurn.totalDeletions}</Text>
-            )}
-          </View>
-        )}
         <ChevronDown size={13} color={turnDrawerOpen ? colors.primary : colors.muted} />
       </Pressable>
     )
@@ -1277,6 +1267,8 @@ export function WorkspaceChangesPanel({
     return () => anim.stop()
   }, [viewKey, reduceMotion, contentFade, contentShift])
 
+  const overviewControls = selectedFile === undefined ? renderControlsBar() : null
+
   return (
     <View style={styles.container}>
       <BlurHeaderFrame
@@ -1284,7 +1276,9 @@ export function WorkspaceChangesPanel({
         header={
           <View>
             <TopBar
-              title={selectedFile ? fileBasename(selectedFile.path) : ''}
+              title={selectedFile ? fileBasename(selectedFile.path) : t.tools.changes}
+              subtitle={selectedFile === undefined ? branchLabel : undefined}
+              centered
               titleLines={1}
               onBack={handleBack}
               action={
@@ -1302,30 +1296,19 @@ export function WorkspaceChangesPanel({
       >
         {selectedFile === undefined ? (
           <View style={[styles.container, { backgroundColor: canvasBg }]}>
-            <View
-              style={[
-                styles.heroHeaderSurface,
-                {
-                  backgroundColor: scheme === 'dark' ? colors.background : colors.surface,
-                  borderBottomColor: colors.separator,
-                },
-              ]}
-            >
-              <View style={styles.heroTitleRow}>
-                <Text accessibilityRole="header" style={[styles.heroTitle, { color: colors.ink }]} numberOfLines={1}>
-                  {t.tools.changes}
-                </Text>
-                {branchLabel !== undefined && (
-                  <View style={[styles.branchPill, { backgroundColor: canvasBg, borderColor: colors.separator }]}>
-                    <GitBranch size={12} color={colors.muted} />
-                    <Text style={[styles.branchPillText, { color: colors.muted }]} numberOfLines={1} ellipsizeMode="tail">
-                      {branchLabel}
-                    </Text>
-                  </View>
-                )}
+            {overviewControls !== null && (
+              <View
+                style={[
+                  styles.heroHeaderSurface,
+                  {
+                    backgroundColor: scheme === 'dark' ? colors.background : colors.surface,
+                    borderBottomColor: colors.separator,
+                  },
+                ]}
+              >
+                {overviewControls}
               </View>
-              {renderControlsBar()}
-            </View>
+            )}
 
             {((effectiveMode === 'workspace' && status?.isGitRepo) || (effectiveMode === 'turn' && turnsResult?.isGitRepo && activeTurn !== undefined)) && (
               <View style={styles.sectionHeaderBlock}>
@@ -2247,40 +2230,8 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   heroHeaderSurface: {
     paddingHorizontal: spacing.md,
-    paddingTop: 2,
+    paddingTop: 4,
     borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  heroTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    paddingBottom: 6,
-  },
-  heroTitle: {
-    ...type.title,
-    fontSize: 28,
-    lineHeight: 34,
-    letterSpacing: -0.6,
-    flexShrink: 1,
-  },
-  branchPill: {
-    height: 26,
-    maxWidth: 160,
-    paddingHorizontal: 9,
-    borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    flexShrink: 0,
-  },
-  branchPillText: {
-    fontFamily: monoFontFamily,
-    fontSize: 11.5,
-    fontWeight: '500',
-    flexShrink: 1,
-    includeFontPadding: false,
   },
   controlsBar: {
     flexDirection: 'row',
