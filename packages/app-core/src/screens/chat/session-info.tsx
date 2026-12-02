@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { ArrowRightLeft, ChevronDown, ChevronUp, Folder, Wifi, X } from 'lucide-react-native'
+import type { WorkspaceWorktreeListItem } from '@dsh-remote/protocol'
+import { ArrowRightLeft, ChevronDown, ChevronUp, Folder, GitBranch, Trash2, Wifi, X } from 'lucide-react-native'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { harnessDisplayName, type SessionHandoffOrigin } from '../../lib/handoff-preview'
@@ -7,6 +8,7 @@ import { strings } from '../../locales/i18n'
 import { useAppStore } from '../../state/store'
 import type { RemoteSession, WorkspaceView } from '../../types'
 import { GroupCard, GroupRow, IconButton, StatusBadge } from '../../ui/components'
+import { maskPersonalPath } from '../../ui/mention-helpers'
 import { monoFontFamily } from '../../ui/platform-style'
 import { spacing, type } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
@@ -15,27 +17,34 @@ import { DeviceConnectionInfo } from '../device-screens'
 import { usePickerListMaxHeight } from './modal'
 import { SheetModal } from '../../ui/sheet'
 import { sessionTitle } from './presentation'
+import { WorktreeBranchBadge } from './worktree-badge'
 
 export function SessionInfo({
   visible,
   session,
   workspace,
   handoffOrigin,
+  worktreeInfo,
   onClose,
   onDismiss,
   runAfterClose,
   onOpenWorkspace,
   onOpenSession,
+  onForkWorktree,
+  onCleanupWorktree,
 }: {
   visible: boolean
   session: RemoteSession
   workspace?: WorkspaceView
   handoffOrigin?: SessionHandoffOrigin
+  worktreeInfo?: WorkspaceWorktreeListItem
   onClose: () => void
   onDismiss?: () => void
   runAfterClose?: (action: () => void) => void
   onOpenWorkspace: () => void
   onOpenSession?: (session: RemoteSession) => void
+  onForkWorktree?: () => void
+  onCleanupWorktree?: () => void
 }) {
   const { colors } = useTheme()
   const device = useAppStore(state => state.selectedDevice)
@@ -86,6 +95,9 @@ export function SessionInfo({
         <View style={styles.summary}>
           <View style={styles.summaryTitleRow}>
             <Text selectable style={styles.sessionTitle}>{sessionTitle(session, handoffOrigin)}</Text>
+            {worktreeInfo?.isManagedWorktree && worktreeInfo.branch && (
+              <WorktreeBranchBadge branch={worktreeInfo.branch} dirty={worktreeInfo.dirty} selected />
+            )}
             {session.running && <StatusBadge status="running" />}
           </View>
           <Text style={styles.summaryMeta} numberOfLines={2}>{summaryMeta}</Text>
@@ -112,6 +124,38 @@ export function SessionInfo({
                 ? () => runAction(() => onOpenSession(originSession))
                 : undefined}
             />
+          </GroupCard>
+        )}
+
+        {((worktreeInfo?.isManagedWorktree && worktreeInfo.branch !== undefined) || onForkWorktree !== undefined) && (
+          <GroupCard>
+            {worktreeInfo?.isManagedWorktree && worktreeInfo.branch !== undefined && (
+              <GroupRow
+                first
+                icon={GitBranch}
+                label={strings.worktree.branchLabel}
+                value={worktreeInfo.branch}
+                detail={worktreeInfo.worktreePath !== undefined ? maskPersonalPath(worktreeInfo.worktreePath) : undefined}
+                chevron={false}
+              />
+            )}
+            {onForkWorktree !== undefined && (
+              <GroupRow
+                first={!(worktreeInfo?.isManagedWorktree && worktreeInfo.branch !== undefined)}
+                icon={GitBranch}
+                label={strings.worktree.forkAction}
+                onPress={() => runAction(onForkWorktree)}
+              />
+            )}
+            {worktreeInfo?.isManagedWorktree && onCleanupWorktree !== undefined && (
+              <GroupRow
+                icon={Trash2}
+                label={strings.worktree.cleanupAction}
+                danger
+                chevron={false}
+                onPress={() => runAction(onCleanupWorktree)}
+              />
+            )}
           </GroupCard>
         )}
 

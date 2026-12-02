@@ -19,6 +19,7 @@ import {
   EyeOff,
   Folder,
   FolderOpen,
+  GitBranch,
   Pencil,
   Plus,
   Sparkles,
@@ -52,6 +53,8 @@ export function WorkspaceActionsModal({
   busy,
   onClose,
   onNewSession,
+  onNewWorktreeSession,
+  onCleanupWorktree,
   onToggleFavorite,
   onRename,
   onMoveUp,
@@ -65,6 +68,8 @@ export function WorkspaceActionsModal({
   busy: boolean
   onClose: () => void
   onNewSession?: () => void
+  onNewWorktreeSession?: () => void
+  onCleanupWorktree?: () => void
   onToggleFavorite?: () => void
   onRename: () => void
   onMoveUp: () => void
@@ -110,9 +115,19 @@ export function WorkspaceActionsModal({
                   onPress={onNewSession}
                 />
               )}
-              {onToggleFavorite !== undefined && (
+              {onNewWorktreeSession !== undefined && (
                 <GroupRow
                   first={onNewSession === undefined}
+                  icon={GitBranch}
+                  label={strings.worktree.newIsolatedSession}
+                  detail={strings.worktree.toggleHint}
+                  disabled={busy}
+                  onPress={onNewWorktreeSession}
+                />
+              )}
+              {onToggleFavorite !== undefined && (
+                <GroupRow
+                  first={onNewSession === undefined && onNewWorktreeSession === undefined}
                   icon={Star}
                   label={favorited ? strings.comfort.unstar : strings.devices.favorites}
                   detail={favorited ? strings.workspaces.removeFavorite(target.title) : strings.workspaces.addFavorite(target.title)}
@@ -122,7 +137,7 @@ export function WorkspaceActionsModal({
               )}
               {canManage && (
                 <GroupRow
-                  first={onNewSession === undefined && onToggleFavorite === undefined}
+                  first={onNewSession === undefined && onNewWorktreeSession === undefined && onToggleFavorite === undefined}
                   icon={Pencil}
                   label={strings.workspaces.rename}
                   disabled={busy}
@@ -147,17 +162,30 @@ export function WorkspaceActionsModal({
               )}
             </GroupCard>
           )}
-          {canManage && (
+          {(onCleanupWorktree !== undefined || canManage) && (
             <GroupCard>
-              <GroupRow
-                first
-                icon={Trash2}
-                label={strings.workspaces.delete}
-                danger
-                chevron={false}
-                disabled={busy}
-                onPress={onDelete}
-              />
+              {onCleanupWorktree !== undefined && (
+                <GroupRow
+                  first
+                  icon={Trash2}
+                  label={strings.worktree.cleanupAction}
+                  danger
+                  chevron={false}
+                  disabled={busy}
+                  onPress={onCleanupWorktree}
+                />
+              )}
+              {canManage && (
+                <GroupRow
+                  first={onCleanupWorktree === undefined}
+                  icon={Trash2}
+                  label={strings.workspaces.delete}
+                  danger
+                  chevron={false}
+                  disabled={busy}
+                  onPress={onDelete}
+                />
+              )}
             </GroupCard>
           )}
         </ScrollView>

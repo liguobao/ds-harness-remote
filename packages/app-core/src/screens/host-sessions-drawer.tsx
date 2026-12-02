@@ -1,4 +1,4 @@
-import { compareAttentionItems, type AttentionStatus } from '@dsh-remote/protocol'
+import { compareAttentionItems, type AttentionStatus, type WorkspaceWorktreeListItem } from '@dsh-remote/protocol'
 import { AttentionInboxPill, attentionStatusVisual } from './attention-inbox-sheet'
 import { useAttentionStore } from '../state/attention-store'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
@@ -75,6 +75,9 @@ import { isSubagentSession } from '../lib/session-kind'
 import { isAcpManagedBackend } from '../lib/workspace-key'
 import { harnessDisplayName, type SessionHandoffOrigin } from '../lib/handoff-preview'
 import { HandoffOriginBadge } from './chat/handoff-badge'
+import { WorktreeBranchBadge } from './chat/worktree-badge'
+import { CreateWorktreeSessionModal, ForkWorktreeModal, RemoveWorktreeModal } from './chat/worktree-modals'
+import { resolveSessionWorktreeInfo, worktreeTargetKey } from '../services/workspace-worktree'
 import { browseStatus } from '../lib/backend-groups'
 import { browseScope, saveHostMode, useBrowseMemory } from '../services/browse-memory'
 import {
@@ -223,6 +226,7 @@ interface SessionListRowProps {
   item: RemoteSession
   displayTitle: string
   handoffSourceLabel?: string
+  worktreeInfo?: WorkspaceWorktreeListItem
   sectionId: string
   accountKey: string
   index: number
@@ -254,6 +258,7 @@ const SessionListRow = memo(function SessionListRow({
   item,
   displayTitle,
   handoffSourceLabel,
+  worktreeInfo,
   sectionId,
   accountKey,
   index,
@@ -323,6 +328,11 @@ const SessionListRow = memo(function SessionListRow({
       >
         {displayTitle}
       </Text>
+      {worktreeInfo?.isManagedWorktree && worktreeInfo.branch !== undefined && (
+        <View style={styles.handoffBadgeSlot}>
+          <WorktreeBranchBadge branch={worktreeInfo.branch} dirty={worktreeInfo.dirty} selected={isSelected} compact />
+        </View>
+      )}
       {handoffSourceLabel !== undefined && (
         <View style={styles.handoffBadgeSlot}>
           <HandoffOriginBadge sourceLabel={handoffSourceLabel} selected={isSelected} compact />
@@ -611,6 +621,9 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const selected = useStoreGateSelector(useAppStore, state => state.selectedSession, gate)
   const archivedIds = useStoreGateSelector(useAppStore, state => state.archivedSessionIds, gate)
   const pinnedSessionIds = useStoreGateSelector(useAppStore, state => state.pinnedSessionIds, gate)
+  const hostWorkspaceWorktree = useStoreGateSelector(useAppStore, state => state.hostWorkspaceWorktree, gate)
+  const workspaceWorktrees = useStoreGateSelector(useAppStore, state => state.workspaceWorktrees, gate)
+  const sessionWorktrees = useStoreGateSelector(useAppStore, state => state.sessionWorktrees, gate)
   const workspaces = useStoreGateSelector(useAppStore, state => state.workspaces, gate)
   const favoriteWorkspaces = useStoreGateSelector(useAppStore, state => state.favoriteWorkspaces, gate)
   const toggleFavoriteWorkspace = useStoreGateSelector(useAppStore, state => state.toggleFavoriteWorkspace, gate)
@@ -688,6 +701,9 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const [workspaceActionsEverOpened, setWorkspaceActionsEverOpened] = useState(false)
   const [renameWorkspaceTarget, setRenameWorkspaceTarget] = useState<WorkspaceView | undefined>(undefined)
   const [renameWorkspaceEverOpened, setRenameWorkspaceEverOpened] = useState(false)
+  const [createWorktreeWorkspace, setCreateWorktreeWorkspace] = useState<WorkspaceView | undefined>(undefined)
+  const [forkWorktreeSession, setForkWorktreeSession] = useState<RemoteSession | undefined>(undefined)
+  const [removeWorktreeTarget, setRemoveWorktreeTarget] = useState<{ worktree: WorkspaceWorktreeListItem; title?: string } | undefined>(undefined)
   const [showBotSearch, setShowBotSearch] = useState(false)
   const [botSearchQuery, setBotSearchQuery] = useState('')
 
@@ -970,6 +986,9 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       setRenameTarget(null)
       setRenameError(null)
       setRenaming(false)
+      setCreateWorktreeWorkspace(undefined)
+      setForkWorktreeSession(undefined)
+      setRemoveWorktreeTarget(undefined)
       setToastMessage(null)
     }
   }, [connected, menuActions, harnessPickerActions])
@@ -1083,7 +1102,13 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const actionTargetIndex = workspaceActionTarget
     ? backendWorkspaces.findIndex(w => w.workspaceId === workspaceActionTarget.workspaceId)
     : -1
-  const actionTargetFavorited = Boolean(
+      const actionTargetWorktree = workspaceActionTarget !== undefined
+        ? workspaceWorktrees[worktreeTargetKey(workspaceActionTarget.backend ?? backend, workspaceActionTarget.workspaceId)]
+        : undefined
+      const menuWorktreeInfo = menuSession !== null
+        ? resolveSessionWorktreeInfo(menuSession, workspaces, workspaceWorktrees, sessionWorktrees)
+        : undefined
+      const actionTargetFavorited = Boolean(
     deviceId && workspaceActionTarget && favoriteWorkspaces.some(
       fav => fav.deviceId === deviceId
         && fav.workspaceId === workspaceActionTarget.workspaceId
@@ -1718,12 +1743,14 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         : handoffBadge.sourceBackend !== undefined
           ? harnessDisplayName(handoffBadge.sourceBackend)
           : ''
+      const worktreeInfo = resolveSessionWorktreeInfo(item, workspaces, workspaceWorktrees, sessionWorktrees)
 
       return (
         <SessionListRow
           item={item}
           displayTitle={displayTitle}
           handoffSourceLabel={handoffSourceLabel}
+          worktreeInfo={worktreeInfo}
           sectionId={section.id}
           accountKey={accountKey}
           index={index}
@@ -1762,6 +1789,9 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       archivedSet,
       backend,
       handoffOrigins,
+      workspaces,
+      workspaceWorktrees,
+      sessionWorktrees,
       dragState,
       language,
       styles,
@@ -2177,6 +2207,8 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         isPinned={menuIsPinned}
         isArchived={menuIsArchived}
         canHandoff={connected && onHandoffSession !== undefined && menuSession !== null && !isSubagentSession(menuSession) && menuSession.blank !== true}
+        canForkWorktree={connected && hostWorkspaceWorktree && menuSession !== null && !isSubagentSession(menuSession)}
+        canCleanupWorktree={connected && hostWorkspaceWorktree && menuWorktreeInfo?.isManagedWorktree === true}
         onClose={() => setMenuSession(null)}
         onDismiss={menuActions.onDismiss}
         runAfterClose={action => menuActions.run(() => setMenuSession(null), action)}
@@ -2208,6 +2240,13 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           if (onHandoffSession === undefined) return
           const menuWorkspace = workspaces.find(w => w.sessionIds.includes(target.sessionId))
           onHandoffSession(target, menuWorkspace)
+        }}
+        onForkWorktree={target => setForkWorktreeSession(target)}
+        onCleanupWorktree={target => {
+          const info = resolveSessionWorktreeInfo(target, workspaces, workspaceWorktrees, sessionWorktrees)
+          if (info?.isManagedWorktree) {
+            setRemoveWorktreeTarget({ worktree: info, title: info.branch })
+          }
         }}
         onToggleArchive={(target, wasArchived) => {
           const isCurrent = target.sessionId === selected?.sessionId
@@ -2462,6 +2501,19 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
             setWorkspaceActionTarget(undefined)
             if (target !== undefined) void handleCreateSessionInWorkspace(target)
           }}
+          onNewWorktreeSession={connected && hostWorkspaceWorktree ? () => {
+            const target = workspaceActionTarget
+            setWorkspaceActionTarget(undefined)
+            if (target !== undefined) setCreateWorktreeWorkspace(target)
+          } : undefined}
+          onCleanupWorktree={connected && hostWorkspaceWorktree && actionTargetWorktree?.isManagedWorktree ? () => {
+            const target = workspaceActionTarget
+            const info = actionTargetWorktree
+            setWorkspaceActionTarget(undefined)
+            if (target !== undefined && info !== undefined) {
+              setRemoveWorktreeTarget({ worktree: info, title: target.title })
+            }
+          } : undefined}
           onToggleFavorite={() => {
             const target = workspaceActionTarget
             setWorkspaceActionTarget(undefined)
@@ -2491,6 +2543,28 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
             const target = workspaceActionTarget
             if (target !== undefined) confirmDeleteWorkspace(target)
           }}
+        />
+      )}
+      {createWorktreeWorkspace !== undefined && (
+        <CreateWorktreeSessionModal
+          workspace={createWorktreeWorkspace}
+          backend={createWorktreeWorkspace.backend ?? backend}
+          onClose={() => setCreateWorktreeWorkspace(undefined)}
+          onCreated={closeDrawer}
+        />
+      )}
+      {forkWorktreeSession !== undefined && (
+        <ForkWorktreeModal
+          session={forkWorktreeSession}
+          onClose={() => setForkWorktreeSession(undefined)}
+          onSuccess={() => closeDrawer()}
+        />
+      )}
+      {removeWorktreeTarget !== undefined && (
+        <RemoveWorktreeModal
+          target={removeWorktreeTarget}
+          onClose={() => setRemoveWorktreeTarget(undefined)}
+          onRemoved={result => setToastMessage(strings.worktree.cleanedNotice(result.branch ?? result.worktreePath))}
         />
       )}
 
