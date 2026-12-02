@@ -328,11 +328,12 @@ export function WorkspaceChangesPanel({
   onSubmitReviewComments,
   headerAccessory,
 }: WorkspaceChangesPanelProps) {
-  const { colors } = useTheme()
+  const { colors, scheme } = useTheme()
   const { width } = useResponsiveLayout()
   const insets = useSafeAreaInsets()
   const reduceMotion = useReduceMotion()
   const narrow = width < 520
+  const canvasBg = scheme === 'dark' ? colors.background : colors.grouped
 
   const [viewMode, setViewMode] = useState<ChangesViewMode>(() =>
     turnsSupported && initialTurnId !== undefined ? 'turn' : 'workspace',
@@ -797,6 +798,51 @@ export function WorkspaceChangesPanel({
     ? (turnsResult?.isGitRepo ?? status?.isGitRepo)
     : status?.isGitRepo
   const listFiles = effectiveMode === 'turn' ? (activeTurn?.files ?? []) : (status?.files ?? [])
+  const branchLabel = effectiveMode === 'turn'
+    ? (status?.branch ?? status?.headShortSha)
+    : (status?.isGitRepo ? (status.branch ?? status.headShortSha ?? 'HEAD') : undefined)
+  const summaryTotalFiles = effectiveMode === 'turn' ? activeTurn?.totalFiles : status?.totalFiles
+  const summaryAdditions = effectiveMode === 'turn' ? activeTurn?.totalAdditions : status?.totalAdditions
+  const summaryDeletions = effectiveMode === 'turn' ? activeTurn?.totalDeletions : status?.totalDeletions
+  const summaryTruncated = effectiveMode === 'turn' ? activeTurn?.truncated === true : status?.truncated === true
+
+  const modeTabLayoutsRef = useRef<Partial<Record<ChangesViewMode, { x: number; width: number }>>>({})
+  const modeIndicatorX = useRef(new Animated.Value(0)).current
+  const modeIndicatorW = useRef(new Animated.Value(0)).current
+  const modeIndicatorReadyRef = useRef(false)
+  const selectedFilePath = selectedFile?.path
+
+  const animateModeIndicator = useCallback((x: number, tabWidth: number) => {
+    if (reduceMotion) {
+      modeIndicatorX.setValue(x)
+      modeIndicatorW.setValue(tabWidth)
+      return
+    }
+    Animated.parallel([
+      Animated.timing(modeIndicatorX, {
+        toValue: x,
+        duration: motionTokens.duration.micro,
+        easing: EXPAND_EASING,
+        useNativeDriver: false,
+      }),
+      Animated.timing(modeIndicatorW, {
+        toValue: tabWidth,
+        duration: motionTokens.duration.micro,
+        easing: EXPAND_EASING,
+        useNativeDriver: false,
+      }),
+    ]).start()
+  }, [modeIndicatorW, modeIndicatorX, reduceMotion])
+
+  useEffect(() => {
+    modeIndicatorReadyRef.current = false
+  }, [selectedFilePath])
+
+  useEffect(() => {
+    const layout = modeTabLayoutsRef.current[effectiveMode]
+    if (layout === undefined || !modeIndicatorReadyRef.current) return
+    animateModeIndicator(layout.x, layout.width)
+  }, [animateModeIndicator, effectiveMode])
 
   const renderModeSwitcher = () => {
     if (!turnsSupported) return null
@@ -805,18 +851,33 @@ export function WorkspaceChangesPanel({
       { id: 'turn', label: t.tools.changesModeTurn },
     ]
     return (
-      <View style={[styles.modeTrack, { backgroundColor: colors.surfaceStrong }]}>
+      <View
+        accessibilityRole="tablist"
+        style={[styles.modeTabStrip, { borderBottomColor: colors.separator }]}
+      >
         {modeOptions.map(option => {
           const active = effectiveMode === option.id
           return (
             <Pressable
               key={option.id}
-              accessibilityRole="button"
+              accessibilityRole="tab"
               accessibilityState={{ selected: active }}
+              onLayout={event => {
+                const { x, width: tabWidth } = event.nativeEvent.layout
+                modeTabLayoutsRef.current[option.id] = { x, width: tabWidth }
+                if (option.id === effectiveMode) {
+                  if (!modeIndicatorReadyRef.current) {
+                    modeIndicatorX.setValue(x)
+                    modeIndicatorW.setValue(tabWidth)
+                    modeIndicatorReadyRef.current = true
+                  } else {
+                    animateModeIndicator(x, tabWidth)
+                  }
+                }
+              }}
               onPress={() => handleModeChange(option.id)}
               style={({ pressed }) => [
-                styles.modePill,
-                active && [styles.modePillSelected, { backgroundColor: colors.surface }, elevationStyle(colors, 1)],
+                styles.modeTabButton,
                 pressed && !active && styles.pressed,
               ]}
             >
@@ -824,9 +885,9 @@ export function WorkspaceChangesPanel({
                 numberOfLines={1}
                 ellipsizeMode="tail"
                 style={[
-                  styles.modePillText,
+                  styles.modeTabLabel,
                   { color: active ? colors.ink : colors.muted },
-                  active && styles.modePillTextActive,
+                  active && styles.modeTabLabelActive,
                 ]}
               >
                 {option.label}
@@ -834,6 +895,17 @@ export function WorkspaceChangesPanel({
             </Pressable>
           )
         })}
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.modeTabIndicator,
+            {
+              backgroundColor: colors.ink,
+              left: modeIndicatorX,
+              width: modeIndicatorW,
+            },
+          ]}
+        />
       </View>
     )
   }
@@ -860,8 +932,8 @@ export function WorkspaceChangesPanel({
               style={({ pressed }) => [
                 styles.turnPill,
                 active
-                  ? [{ backgroundColor: colors.primarySoft, borderColor: colors.primary }, elevationStyle(colors, 1)]
-                  : { backgroundColor: colors.surface, borderColor: colors.border },
+                  ? [{ backgroundColor: colors.card, borderColor: colors.ink, borderWidth: 1 }, elevationStyle(colors, 1)]
+                  : { backgroundColor: colors.surfaceMuted ?? colors.surfaceStrong, borderColor: 'transparent' },
                 pressed && styles.pressed,
               ]}
             >
@@ -869,7 +941,7 @@ export function WorkspaceChangesPanel({
                 numberOfLines={1}
                 style={[
                   styles.turnPillText,
-                  { color: active ? colors.primary : colors.ink },
+                  { color: active ? colors.ink : colors.muted },
                   active && styles.turnPillTextActive,
                 ]}
               >
@@ -1030,18 +1102,21 @@ export function WorkspaceChangesPanel({
     )
   }
 
-  const renderFileRow = ({ item }: { item: WorkspaceGitFileEntry }) => {
+  const renderFileRow = ({ item, index }: { item: WorkspaceGitFileEntry; index: number }) => {
     const badge = statusBadgeMeta(item.status, colors)
     const dir = fileDirname(item.path)
     const subtitle = item.oldPath !== undefined ? `${item.oldPath} → ${item.path}` : dir
     const commentCount = fileCommentCounts.get(item.path) ?? 0
+    const isLast = index === listFiles.length - 1
     return (
       <Pressable
         accessibilityRole="button"
-        onPress={() => setSelectedFile(item)}
+        onPress={() => {
+          triggerLightHaptic()
+          setSelectedFile(item)
+        }}
         style={({ pressed }) => [
           styles.fileRow,
-          { borderBottomColor: colors.separator },
           pressed && { backgroundColor: colors.surfaceStrong },
         ]}
       >
@@ -1086,8 +1161,11 @@ export function WorkspaceChangesPanel({
               )}
             </>
           )}
-          <ChevronRight size={16} color={colors.subtle} />
+          <ChevronRight size={15} color={colors.subtle} />
         </View>
+        {!isLast && (
+          <View pointerEvents="none" style={[styles.fileRowSeparator, { backgroundColor: colors.separator }]} />
+        )}
       </Pressable>
     )
   }
@@ -1162,7 +1240,7 @@ export function WorkspaceChangesPanel({
         header={
           <View>
             <TopBar
-              title={selectedFile ? fileBasename(selectedFile.path) : t.tools.changes}
+              title={selectedFile ? fileBasename(selectedFile.path) : ''}
               titleLines={1}
               onBack={handleBack}
               action={
@@ -1179,33 +1257,57 @@ export function WorkspaceChangesPanel({
         }
       >
         {selectedFile === undefined ? (
-          <View style={styles.container}>
-            {(turnsSupported || status?.isGitRepo) && (
-              <View style={[styles.listTopSection, { borderBottomColor: colors.separator }]}>
-                {renderModeSwitcher()}
+          <View style={[styles.container, { backgroundColor: canvasBg }]}>
+            <View
+              style={[
+                styles.heroHeaderSurface,
+                {
+                  backgroundColor: scheme === 'dark' ? colors.background : colors.surface,
+                  borderBottomColor: colors.separator,
+                  borderBottomWidth: turnsSupported ? 0 : StyleSheet.hairlineWidth,
+                },
+              ]}
+            >
+              <View style={styles.heroTitleRow}>
+                <Text accessibilityRole="header" style={[styles.heroTitle, { color: colors.ink }]} numberOfLines={1}>
+                  {t.tools.changes}
+                </Text>
+                {branchLabel !== undefined && (
+                  <View style={[styles.branchPill, { backgroundColor: canvasBg, borderColor: colors.separator }]}>
+                    <GitBranch size={12} color={colors.muted} />
+                    <Text style={[styles.branchPillText, { color: colors.muted }]} numberOfLines={1} ellipsizeMode="tail">
+                      {branchLabel}
+                    </Text>
+                  </View>
+                )}
+              </View>
+              {(turnsSupported || status?.isGitRepo) && renderModeSwitcher()}
+            </View>
+
+            {effectiveMode === 'turn' && turnsResult?.isGitRepo && turnsResult.turns.length > 0 && (
+              <View style={styles.turnStripWrap}>
                 {renderTurnPills()}
+              </View>
+            )}
 
-                {effectiveMode === 'workspace' && status?.isGitRepo && (
-                  <>
-                    <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }, elevationStyle(colors, 1)]}>
-                      <View style={styles.summaryTopRow}>
-                        <View style={styles.branchRow}>
-                          <GitBranch size={15} color={colors.primary} />
-                          <Text style={[styles.branchText, { color: colors.ink }]} numberOfLines={1} ellipsizeMode="tail">
-                            {status.branch ?? status.headShortSha ?? 'HEAD'}
-                          </Text>
-                        </View>
-                        <View style={styles.summaryStats}>
-                          <Text style={[styles.statAdd, { color: colors.success }]}>+{status.totalAdditions}</Text>
-                          <Text style={[styles.statDel, { color: colors.danger }]}>-{status.totalDeletions}</Text>
-                        </View>
-                      </View>
-                      <Text style={[styles.summaryCount, { color: colors.muted }]}>
-                        {t.tools.changesSummary(status.totalFiles)}
+            {((effectiveMode === 'workspace' && status?.isGitRepo) || (effectiveMode === 'turn' && turnsResult?.isGitRepo && activeTurn !== undefined)) && (
+              <View style={styles.sectionHeaderBlock}>
+                <View style={styles.sectionMetaRow}>
+                  <View style={styles.sectionSummaryLeft}>
+                    {summaryTotalFiles !== undefined && (
+                      <Text style={[styles.sectionSummaryText, { color: colors.muted }]} numberOfLines={1}>
+                        {t.tools.changesSummary(summaryTotalFiles)}
                       </Text>
-                    </View>
-
-                    <View style={styles.scopeBar}>
+                    )}
+                    {summaryAdditions !== undefined && summaryDeletions !== undefined && (
+                      <View style={styles.sectionStats}>
+                        <Text style={[styles.sectionStatAdd, { color: colors.success }]}>+{summaryAdditions}</Text>
+                        <Text style={[styles.sectionStatDel, { color: colors.danger }]}>-{summaryDeletions}</Text>
+                      </View>
+                    )}
+                  </View>
+                  {effectiveMode === 'workspace' && status?.isGitRepo && (
+                    <View style={[styles.scopeMiniTrack, { backgroundColor: colors.surfaceStrong }]}>
                       {scopeOptions.map(option => {
                         const active = scope === option.id
                         return (
@@ -1215,18 +1317,17 @@ export function WorkspaceChangesPanel({
                             accessibilityState={{ selected: active }}
                             onPress={() => handleScopeChange(option.id)}
                             style={({ pressed }) => [
-                              styles.scopePill,
-                              active
-                                ? { backgroundColor: colors.primarySoft, borderColor: colors.primary }
-                                : { backgroundColor: colors.surfaceStrong, borderColor: 'transparent' },
-                              pressed && styles.pressed,
+                              styles.scopeMiniPill,
+                              active && [{ backgroundColor: colors.card }, elevationStyle(colors, 1)],
+                              pressed && !active && styles.pressed,
                             ]}
                           >
                             <Text
+                              numberOfLines={1}
                               style={[
-                                styles.scopePillText,
-                                { color: active ? colors.primary : colors.muted },
-                                active && styles.scopePillTextActive,
+                                styles.scopeMiniText,
+                                { color: active ? colors.ink : colors.muted },
+                                active && styles.scopeMiniTextActive,
                               ]}
                             >
                               {option.label}
@@ -1235,42 +1336,13 @@ export function WorkspaceChangesPanel({
                         )
                       })}
                     </View>
+                  )}
+                </View>
 
-                    {status.truncated && (
-                      <View style={[styles.banner, { backgroundColor: colors.warningSoft }]}>
-                        <Text style={[styles.bannerText, { color: colors.warning }]}>{t.tools.changesTruncated}</Text>
-                      </View>
-                    )}
-                  </>
-                )}
-
-                {effectiveMode === 'turn' && turnsResult?.isGitRepo && activeTurn !== undefined && (
-                  <>
-                    <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }, elevationStyle(colors, 1)]}>
-                      <View style={styles.summaryTopRow}>
-                        <View style={styles.branchRow}>
-                          <GitBranch size={15} color={colors.primary} />
-                          <Text style={[styles.branchText, { color: colors.ink }]} numberOfLines={1} ellipsizeMode="tail">
-                            {t.tools.changesTurnTitle(activeTurn.turnIndex)}
-                            {status?.branch ? ` · ${status.branch}` : ''}
-                          </Text>
-                        </View>
-                        <View style={styles.summaryStats}>
-                          <Text style={[styles.statAdd, { color: colors.success }]}>+{activeTurn.totalAdditions}</Text>
-                          <Text style={[styles.statDel, { color: colors.danger }]}>-{activeTurn.totalDeletions}</Text>
-                        </View>
-                      </View>
-                      <Text style={[styles.summaryCount, { color: colors.muted }]}>
-                        {t.tools.changesSummary(activeTurn.totalFiles)}
-                      </Text>
-                    </View>
-
-                    {activeTurn.truncated && (
-                      <View style={[styles.banner, { backgroundColor: colors.warningSoft }]}>
-                        <Text style={[styles.bannerText, { color: colors.warning }]}>{t.tools.changesTruncated}</Text>
-                      </View>
-                    )}
-                  </>
+                {summaryTruncated && (
+                  <View style={[styles.banner, { backgroundColor: colors.warningSoft }]}>
+                    <Text style={[styles.bannerText, { color: colors.warning }]}>{t.tools.changesTruncated}</Text>
+                  </View>
                 )}
               </View>
             )}
@@ -1307,42 +1379,46 @@ export function WorkspaceChangesPanel({
               <Animated.View
                 style={[
                   styles.container,
-                  { opacity: contentFade, transform: [{ translateY: contentShift }] },
+                  {
+                    paddingBottom: hasBottomBar
+                      ? Math.max(96, insets.bottom + 84)
+                      : Math.max(spacing.lg, insets.bottom + spacing.md),
+                    opacity: contentFade,
+                    transform: [{ translateY: contentShift }],
+                  },
                 ]}
               >
-                <FlatList
-                  data={listFiles}
-                  keyExtractor={item => item.path}
-                  renderItem={renderFileRow}
-                  contentContainerStyle={[
-                    styles.listContent,
-                    listFiles.length === 0 && styles.emptyListContent,
-                    {
-                      paddingBottom: hasBottomBar
-                        ? Math.max(96, insets.bottom + 84)
-                        : Math.max(spacing.lg, insets.bottom + spacing.md),
-                    },
-                  ]}
-                  ListEmptyComponent={
-                    <View style={styles.emptyWrap}>
-                      <View style={[styles.emptyIconBox, { backgroundColor: colors.successSoft }]}>
-                        <CircleCheck size={24} color={colors.success} />
-                      </View>
-                      <Text style={[styles.emptyTitle, { color: colors.ink }]}>
-                        {effectiveMode === 'turn'
-                          ? (turnsResult !== undefined && turnsResult.turns.length === 0
-                            ? t.tools.changesTurnsEmpty
-                            : t.tools.changesTurnClean)
-                          : t.tools.changesClean}
-                      </Text>
+                {listFiles.length === 0 ? (
+                  <View style={styles.emptyWrap}>
+                    <View style={[styles.emptyIconBox, { backgroundColor: colors.successSoft }]}>
+                      <CircleCheck size={24} color={colors.success} />
                     </View>
-                  }
-                />
+                    <Text style={[styles.emptyTitle, { color: colors.ink }]}>
+                      {effectiveMode === 'turn'
+                        ? (turnsResult !== undefined && turnsResult.turns.length === 0
+                          ? t.tools.changesTurnsEmpty
+                          : t.tools.changesTurnClean)
+                        : t.tools.changesClean}
+                    </Text>
+                  </View>
+                ) : (
+                  <FlatList
+                    data={listFiles}
+                    keyExtractor={item => item.path}
+                    renderItem={renderFileRow}
+                    extraData={`${effectiveMode}:${effectiveTurnId ?? ''}:${scope}:${listFiles.length}`}
+                    style={[
+                      styles.insetListCard,
+                      { backgroundColor: colors.card, borderColor: colors.separator },
+                    ]}
+                    contentContainerStyle={styles.listContent}
+                  />
+                )}
               </Animated.View>
             )}
           </View>
         ) : (
-          <View style={styles.container}>
+          <View style={[styles.container, { backgroundColor: canvasBg }]}>
             <View style={[styles.diffToolbar, { backgroundColor: colors.surface, borderBottomColor: colors.separator }]}>
               {renderModeSwitcher()}
               {renderTurnPills()}
@@ -2033,38 +2109,71 @@ export function WorkspaceChangesPanel({
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  listTopSection: {
+  heroHeaderSurface: {
     paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.sm,
-    gap: spacing.sm,
+    paddingTop: 2,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  modeTrack: {
+  heroTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    ...continuousRadius(12),
-    padding: 3,
-    gap: 3,
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingBottom: 6,
   },
-  modePill: {
-    flex: 1,
-    minWidth: 0,
-    minHeight: 31,
-    ...continuousRadius(9),
+  heroTitle: {
+    ...type.title,
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.6,
+    flexShrink: 1,
+  },
+  branchPill: {
+    height: 26,
+    maxWidth: 160,
+    paddingHorizontal: 9,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: spacing.xs,
+    gap: 5,
+    flexShrink: 0,
   },
-  modePillSelected: {
-  },
-  modePillText: {
-    ...type.caption,
-    fontSize: 13,
+  branchPillText: {
+    fontFamily: monoFontFamily,
+    fontSize: 11.5,
     fontWeight: '500',
+    flexShrink: 1,
+    includeFontPadding: false,
   },
-  modePillTextActive: {
+  modeTabStrip: {
+    position: 'relative',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 22,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  modeTabButton: {
+    paddingVertical: 10,
+  },
+  modeTabLabel: {
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '500',
+    includeFontPadding: false,
+  },
+  modeTabLabelActive: {
     fontWeight: '600',
+  },
+  modeTabIndicator: {
+    position: 'absolute',
+    bottom: 0,
+    height: 2,
+    borderRadius: 1,
+  },
+  turnStripWrap: {
+    paddingHorizontal: spacing.md,
+    paddingTop: 12,
   },
   turnPillsContent: {
     flexDirection: 'row',
@@ -2073,9 +2182,9 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   turnPill: {
-    height: 30,
+    height: 32,
     paddingHorizontal: 11,
-    borderRadius: radius.pill,
+    ...continuousRadius(10),
     borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
@@ -2103,29 +2212,51 @@ const styles = StyleSheet.create({
     ...tabularNumsStyle,
     includeFontPadding: false,
   },
-  summaryCard: {
-    ...continuousRadius(radius.lg),
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    gap: 3,
+  sectionHeaderBlock: {
+    paddingHorizontal: spacing.md,
+    paddingTop: 14,
+    paddingBottom: 8,
+    gap: spacing.xs,
   },
-  summaryTopRow: {
+  sectionMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
+    minHeight: 28,
   },
-  branchRow: {
+  sectionSummaryLeft: {
     flex: 1,
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
-  branchText: {
-    ...type.smallStrong,
+  sectionSummaryText: {
+    ...type.caption,
+    fontSize: 12.5,
+    fontWeight: '500',
     flexShrink: 1,
+  },
+  sectionStats: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flexShrink: 0,
+  },
+  sectionStatAdd: {
+    fontFamily: monoFontFamily,
+    fontSize: 12,
+    fontWeight: '600',
+    ...tabularNumsStyle,
+    includeFontPadding: false,
+  },
+  sectionStatDel: {
+    fontFamily: monoFontFamily,
+    fontSize: 12,
+    fontWeight: '600',
+    ...tabularNumsStyle,
+    includeFontPadding: false,
   },
   summaryStats: {
     flexDirection: 'row',
@@ -2133,32 +2264,32 @@ const styles = StyleSheet.create({
     gap: 6,
     flexShrink: 0,
   },
-  summaryCount: {
-    ...type.caption,
-  },
-  scopeBar: {
+  scopeMiniTrack: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
+    padding: 2,
+    gap: 1,
+    ...continuousRadius(9),
+    flexShrink: 0,
   },
-  scopePill: {
-    height: 30,
-    paddingHorizontal: 13,
-    borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
+  scopeMiniPill: {
+    height: 24,
+    paddingHorizontal: 9,
+    ...continuousRadius(7),
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scopePillText: {
-    ...type.caption,
-    fontSize: 13,
+  scopeMiniText: {
+    fontSize: 12,
+    lineHeight: 15,
+    fontWeight: '500',
+    includeFontPadding: false,
   },
-  scopePillTextActive: {
+  scopeMiniTextActive: {
     fontWeight: '600',
   },
   banner: {
-    borderRadius: radius.sm,
+    ...continuousRadius(radius.sm),
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
   },
@@ -2167,25 +2298,36 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
   listContent: {
-    paddingTop: spacing.xxs,
+    flexGrow: 0,
   },
-  emptyListContent: {
-    flexGrow: 1,
-    justifyContent: 'center',
+  insetListCard: {
+    flexGrow: 0,
+    flexShrink: 1,
+    marginHorizontal: spacing.md,
+    ...continuousRadius(16),
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
   },
   fileRow: {
+    position: 'relative',
     minHeight: 58,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  fileRowSeparator: {
+    position: 'absolute',
+    left: 52,
+    right: 0,
+    bottom: 0,
+    height: StyleSheet.hairlineWidth,
   },
   statusBadge: {
-    width: 24,
-    height: 24,
-    borderRadius: 6,
+    width: 26,
+    height: 26,
+    ...continuousRadius(8),
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
@@ -2208,6 +2350,8 @@ const styles = StyleSheet.create({
   },
   fileName: {
     ...type.smallStrong,
+    fontSize: 14.5,
+    letterSpacing: -0.15,
     flexShrink: 1,
   },
   stagedTag: {
@@ -2249,14 +2393,16 @@ const styles = StyleSheet.create({
   },
   statAdd: {
     fontFamily: monoFontFamily,
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '600',
+    ...tabularNumsStyle,
     includeFontPadding: false,
   },
   statDel: {
     fontFamily: monoFontFamily,
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '600',
+    ...tabularNumsStyle,
     includeFontPadding: false,
   },
   binTag: {

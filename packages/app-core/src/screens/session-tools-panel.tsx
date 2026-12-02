@@ -19,7 +19,7 @@ export function SessionToolsPanel({
   initialPath,
   initialTurnId,
   turnsSupported = false,
-  showTabs = true,
+  showTabs = false,
   changesSupported = true,
   onClose,
   onQuoteToComposer,
