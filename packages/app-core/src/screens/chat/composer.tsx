@@ -1,6 +1,6 @@
 import { ArrowUp, CircleStop, Plus, X, Zap } from 'lucide-react-native'
-import { useMemo, useState, type ReactNode, type RefObject } from 'react'
-import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { ActivityIndicator, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native'
 import { strings } from '../../locales/i18n'
 import type { RemoteSession } from '../../types'
 import { useComposerDraftMirror } from './composer-input-mirror'
@@ -11,7 +11,7 @@ import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { ExpandCornerIcon } from '../../ui/composer-expand-icons'
 import { triggerLightHaptic } from '../../ui/haptics'
-import { nextStackedOverflowLength, shouldShowExpandCorner, shouldUseStackedComposer } from './composer-gate'
+import { demotedOverflowLength, nextStackedOverflowLength, SAFE_INLINE_LENGTH, shouldShowExpandCorner, shouldUseStackedComposer, singleLineOverflowThreshold } from './composer-gate'
 import { createStyles } from './styles'
 
 type BackendChatTextKeys = Record<
@@ -109,6 +109,35 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
   const resolvedPlaceholder = placeholder ?? strings.chat[backendTextKeys.placeholder]
   const [contentHeight, setContentHeight] = useState(0)
   const [stackedOverflowLength, setStackedOverflowLength] = useState<number | null>(null)
+  // Both sides of the gate follow the system font scale: the single-line height
+  // grows with the scaled line height, and the guaranteed-single-line length
+  // shrinks with the scaled glyph width. `useWindowDimensions` keeps this
+  // reactive when the user changes the font size while the composer is mounted.
+  const { fontScale } = useWindowDimensions()
+  const oneLineContentHeight = singleLineOverflowThreshold(fontScale)
+  const demoteAtLength = Math.max(1, Math.floor(SAFE_INLINE_LENGTH / fontScale))
+  // Draft length whose demote proved wrong (the inline slot wrapped anyway);
+  // prevents a demote/promote ping-pong on very narrow slots.
+  const blockedDemoteLengthRef = useRef<number | null>(null)
+  // Re-evaluate the exit on every keystroke: `onContentSizeChange` only fires
+  // when the content size changes, so deleting characters inside an unchanged
+  // line emits nothing. Also resets the latch synchronously when the draft
+  // empties instead of waiting for an event that may never arrive.
+  useLayoutEffect(() => {
+    // A length that wrapped once stays wrapped until the draft grows again, so
+    // the same demote is never retried at that length.
+    const blocked = blockedDemoteLengthRef.current
+    const stale = blocked !== null && (localDraft.length === 0 || localDraft.length > blocked)
+    const blockedDemoteLength = stale ? null : blocked
+    if (stale) blockedDemoteLengthRef.current = null
+    setStackedOverflowLength(prev => {
+      if (prev === null) return null
+      // A system font-size change moves both ends of the gate: clamp the latch
+      // to the new guaranteed length so it cannot demote into a wrap.
+      const latch = Math.min(prev, demoteAtLength)
+      return demotedOverflowLength({ draft: localDraft, currentOverflowLength: latch, blockedDemoteLength })
+    })
+  }, [localDraft, demoteAtLength])
   const hasQuotes = quotes !== undefined && quotes.length > 0
   const effectiveContentHeight = localDraft.length === 0 ? 0 : contentHeight
   const effectiveOverflowLength = localDraft.length === 0 ? null : stackedOverflowLength
@@ -181,9 +210,19 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
               onContentSizeChange={(event) => {
                 const nextHeight = event.nativeEvent.contentSize.height
                 setContentHeight(nextHeight)
+                const draft = localDraftRef.current
+                const draftLength = draft.length
+                // Still inline and still wrapping at this length: the demote was
+                // wrong (narrow slot / large font). Record it outside the state
+                // updater — updaters must stay pure and may be replayed.
+                const wrappedWhileInline = !isStacked && draftLength > 0 && nextHeight > oneLineContentHeight
+                if (wrappedWhileInline) blockedDemoteLengthRef.current = draftLength
                 setStackedOverflowLength(prev => nextStackedOverflowLength({
-                  draft: localDraftRef.current,
+                  draft,
                   contentHeight: nextHeight,
+                  singleLineContentHeight: oneLineContentHeight,
+                  demoteAtLength,
+                  blockedDemoteLength: wrappedWhileInline ? draftLength : blockedDemoteLengthRef.current,
                   currentOverflowLength: prev,
                 }))
               }}
