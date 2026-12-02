@@ -124,6 +124,7 @@ interface ActiveTurnOwner {
 interface CodexWorkspaceAuthority {
   projectIds: Set<string>
   roots: string[]
+  projectRootById: Map<string, string>
 }
 
 interface CodexDirectoryEntry {
@@ -299,6 +300,20 @@ export class CodexRemoteDomain {
     try {
       const known = await this.readKnownThread(threadId)
       return known.cwd
+    } catch {
+      return undefined
+    }
+  }
+
+  /** Resolve a `codex-workspace:project:<id>` workspace ID via authoritative Codex project/thread catalog. */
+  async resolveWorkspacePath(workspaceId: string): Promise<string | undefined> {
+    const prefix = 'codex-workspace:project:'
+    if (this.closed || !this.isAvailable() || !workspaceId.startsWith(prefix)) return undefined
+    const projectId = workspaceId.slice(prefix.length)
+    if (projectId.length === 0) return undefined
+    try {
+      const authority = await this.readWorkspaceAuthority()
+      return authority.projectRootById.get(projectId)
     } catch {
       return undefined
     }
@@ -2067,6 +2082,7 @@ export class CodexRemoteDomain {
   ): Promise<CodexWorkspaceAuthority> {
     const projectIds = new Set<string>()
     const roots: string[] = []
+    const projectRootById = new Map<string, string>()
     let cursor: string | null | undefined
     try {
       for (let page = 0; page < MAX_CODEX_PAGES; page += 1) {
@@ -2079,6 +2095,9 @@ export class CodexRemoteDomain {
           if (projectRoots.length === 0) continue
           projectIds.add(project.id)
           roots.push(...projectRoots)
+          if (!projectRootById.has(project.id)) {
+            projectRootById.set(project.id, projectRoots[0]!)
+          }
         }
         cursor = typeof result.nextCursor === 'string' && result.nextCursor.length > 0 ? result.nextCursor : undefined
         if (cursor === undefined) break
@@ -2086,7 +2105,7 @@ export class CodexRemoteDomain {
     } catch (error) {
       if (!isProjectListFallbackError(error)) throw error
     }
-    if (roots.length > 0) return { projectIds, roots }
+    if (roots.length > 0) return { projectIds, roots, projectRootById }
 
     const threads: Record<string, unknown>[] = listedThreads === undefined ? [] : [...listedThreads]
     if (listedThreads === undefined) {
@@ -2105,9 +2124,14 @@ export class CodexRemoteDomain {
       }
     }
     for (const workspace of deriveCodexCwdWorkspaces(threads)) {
-      if (isAbsolute(workspace.path)) roots.push(workspace.path)
+      if (isAbsolute(workspace.path)) {
+        roots.push(workspace.path)
+        if (!projectRootById.has(workspace.id)) {
+          projectRootById.set(workspace.id, workspace.path)
+        }
+      }
     }
-    return { projectIds, roots }
+    return { projectIds, roots, projectRootById }
   }
 
   private async findKnownThreadInList(

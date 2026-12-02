@@ -1,4 +1,4 @@
-import { ACP_SESSION_TOOLS_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY } from '@dsh-remote/protocol'
+import { ACP_SESSION_TOOLS_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, WORKSPACE_WORKTREE_CAPABILITY } from '@dsh-remote/protocol'
 import { RemoteClientCore, remoteWorkspaceTypeAvailable } from '@dsh-remote/client-core'
 import { MAX_REMOTE_CAPABILITY_ENTRIES, parseRemoteWorkspaceTypes } from '@dsh-remote/protocol'
 import type { RemoteHostFeatures } from './client-runtime-contract.js'
@@ -79,6 +79,7 @@ export async function probeRemoteHostFeatures(
     ...(capabilities.has('agent.acp.opencode.archive.v1') ? { acpOpencodeArchive: true } : {}),
     ...(capabilities.has(ACP_SESSION_TOOLS_CAPABILITY) ? { acpSessionTools: true } : {}),
     ...(capabilities.has('agent.acp.history.page.v1') ? { acpHistoryPage: true } : {}),
+    ...(capabilities.has(WORKSPACE_WORKTREE_CAPABILITY) ? { workspaceWorktree: true } : {}),
     ...(workspaceTypes === undefined ? {} : { workspaceTypes: workspaceTypes.map(item =>
       item.available && !capabilities.has(item.capability) ? { ...item, available: false } : item) }),
     pluginRoute: capabilities.has('plugin.route.v1'),

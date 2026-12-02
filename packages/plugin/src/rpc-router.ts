@@ -14,6 +14,8 @@ import {
   WORKSPACE_GIT_CAPABILITY,
   WORKSPACE_GIT_METHODS,
   WORKSPACE_GIT_TURN_CAPABILITY,
+  WORKSPACE_WORKTREE_CAPABILITY,
+  WORKSPACE_WORKTREE_METHODS,
   createRpcError,
   createRpcResponse,
   parseRemoteWorkspaceTypes,
@@ -35,6 +37,7 @@ import type { CodexPeerBridge } from './codex/peer-bridge.js'
 import type { AcpPeerBridge } from './acp/peer-bridge.js'
 import { RpcError, safeErrorCode, workspaceFileFailureReason } from './safe-error.js'
 import type { WorkspaceGitHost } from './workspace-git.js'
+import type { WorkspaceWorktreeHost } from './workspace-worktree.js'
 import type { WorkspaceUploadHost } from './workspace-upload.js'
 import type { PluginRouteBridge } from './plugin-route-bridge.js'
 import type { RemoteCompactionOperations, RemoteCompactionOwner } from './remote-compaction-operations.js'
@@ -60,6 +63,7 @@ const apiMethods = new Set([
   ...sessionTransferMethods,
   ...attentionRpcMethods,
   ...WORKSPACE_GIT_METHODS,
+  ...WORKSPACE_WORKTREE_METHODS,
   'harness.transport.describe',
   'dsh.web.open',
   'dsh.web.close',
@@ -152,6 +156,7 @@ export class RpcRouter {
     private readonly sameLinkIpv6Endpoints?: AuthenticatedPeerChannel['sameLinkIpv6Endpoints'],
     private readonly workspaceGit?: WorkspaceGitHost,
     private readonly attention?: AttentionPeerRoute,
+    private readonly workspaceWorktree?: WorkspaceWorktreeHost,
   ) {}
 
   async closePeerStreams(): Promise<void> {
@@ -168,6 +173,7 @@ export class RpcRouter {
       this.transportUpgrade?.closeAll(),
       this.dshWeb?.dispose(),
       this.workspaceGit?.closeAll(),
+      this.workspaceWorktree?.close(),
     ])
   }
 
@@ -241,6 +247,7 @@ export class RpcRouter {
           ...(this.compaction === undefined ? [] : [REMOTE_COMPACTION_CAPABILITY]),
           ...(this.workspaceUpload === undefined || !hostCapabilities.includes('workspace.upload.v1') ? [] : [BINARY_UPLOAD_CAPABILITY, ...(this.lanUpload ? [LAN_UPLOAD_CAPABILITY] : [])]),
           ...(this.workspaceGit === undefined ? [] : [WORKSPACE_GIT_CAPABILITY, WORKSPACE_GIT_TURN_CAPABILITY]),
+          ...(this.workspaceWorktree === undefined ? [] : [WORKSPACE_WORKTREE_CAPABILITY]),
           ...(this.sessionTransfer?.capabilities() ?? []),
           ...(this.lanWeb?.available() ? [DSH_WEB_LAN_CAPABILITY] : []),
           ...(this.lanWeb?.available() && this.sameLinkIpv6Endpoints && process.platform === 'linux' ? [DSH_WEB_LAN_IPV6_CAPABILITY] : []),
@@ -338,6 +345,22 @@ export class RpcRouter {
       case 'workspace.git.turns': {
         if (!this.workspaceGit) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Workspace Git is unavailable on this Host.')
         return this.workspaceGit.turns(params)
+      }
+      case 'workspace.worktree.inspect': {
+        if (!this.workspaceWorktree) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Workspace worktree is unavailable on this Host.')
+        return this.workspaceWorktree.inspect(params)
+      }
+      case 'workspace.worktree.list': {
+        if (!this.workspaceWorktree) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Workspace worktree is unavailable on this Host.')
+        return this.workspaceWorktree.list(params)
+      }
+      case 'workspace.worktree.create': {
+        if (!this.workspaceWorktree) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Workspace worktree is unavailable on this Host.')
+        return this.workspaceWorktree.create(params)
+      }
+      case 'workspace.worktree.remove': {
+        if (!this.workspaceWorktree) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Workspace worktree is unavailable on this Host.')
+        return this.workspaceWorktree.remove(params)
       }
       case 'plugin.route.call': return this.requirePluginRoute().call(params)
       case 'remote.transport.upgrade.offer': return this.requireTransportUpgrade().offer(params)

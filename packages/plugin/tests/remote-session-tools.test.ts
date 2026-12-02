@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
+import { acpCwdWorkspaceId } from '../src/acp/virtual-catalog.js'
 import { RemoteSessionTools, type RemoteToolConnection } from '../src/remote-session-tools.js'
 import { RemoteTypertGateway } from '../src/remote-typert-gateway.js'
 import type { ConnectedRemote } from '../src/client-runtime-contract.js'
@@ -434,5 +435,359 @@ describe('Native Remote session tool boundaries', () => {
     const locked = await f.tools.run('remote_select_preset', { ...target, operationId: 'operation_00000003', preset: 'analytics' }, signal())
     expect(locked).toMatchObject({ status: 'rejected', sessionId: 'session', reason: 'PRESET_LOCKED' })
     expect(JSON.stringify(locked)).not.toContain('private')
+  })
+
+  it('creates isolated Harness and ACP worktree sessions before session dispatch and fails closed without fallback', async () => {
+    const repoPath = '/repo/main'
+    const wtPath = '/repo/main/.dsh/gitworktree/feat-auth'
+    const acpParentId = acpCwdWorkspaceId(repoPath, 'claude')
+    const acpWtId = acpCwdWorkspaceId(wtPath, 'claude')
+
+    const callOrder: string[] = []
+    let workspaceWorktreeCap = true
+    let worktreeErrorCode: string | undefined
+    const acpNewCwds: string[] = []
+    const harnessCreateWorkspaceIds: string[] = []
+
+    vi.spyOn(RemoteTypertGateway.prototype, 'open').mockImplementation(async (endpoint) => {
+      if (endpoint !== 'workspace/follow') throw new Error(`Unexpected open: ${endpoint}`)
+      return (async function* () {
+        yield { type: 'baseline', value: { items: [{ workspaceId: 'workspace', path: repoPath, title: 'Main', sessionIds: [] }] } }
+      })()
+    })
+    const dispatch = vi.spyOn(RemoteTypertGateway.prototype, 'dispatch').mockImplementation(async (endpoint, payload) => {
+      callOrder.push(`harness:${endpoint}`)
+      if (endpoint === 'session/create') {
+        const req = (payload as { args: { request: { workspaceId: string } } }).args.request
+        harnessCreateWorkspaceIds.push(req.workspaceId)
+        return { ok: true, value: { sessionId: 'harness-wt-session' } }
+      }
+      throw new Error(`Unexpected dispatch: ${endpoint}`)
+    })
+
+    const connect: RemoteToolConnection = async (_host, active, query) => {
+      active.throwIfAborted()
+      return query({
+        features: {
+          remoteGateway: true,
+          claude: true,
+          acpSessionTools: true,
+          workspaceWorktree: workspaceWorktreeCap,
+        },
+        client: {
+          rpc: async (method: string, params: unknown) => {
+            if (method === 'workspace.worktree.create') {
+              callOrder.push(method)
+              if (worktreeErrorCode !== undefined) {
+                throw Object.assign(new Error('Worktree rejected'), { code: worktreeErrorCode })
+              }
+              const req = params as { target: { backend: string } }
+              return {
+                backend: req.target.backend,
+                mainRepoPath: repoPath,
+                worktreePath: wtPath,
+                worktreeName: 'feat-auth',
+                branch: 'wt/feat-auth',
+                baseBranch: 'main',
+                headShortSha: 'abc1234',
+                created: true,
+                workspaceId: req.target.backend === 'harness' ? 'harness-wt-workspace' : acpWtId,
+              }
+            }
+            if (method === 'agent.acp.call') {
+              const call = params as { method: string; params: Record<string, unknown> }
+              callOrder.push(`acp:${call.method}`)
+              if (call.method === 'dsh/workspaceList') {
+                return [{ path: repoPath, title: 'Main' }]
+              }
+              if (call.method === 'session/new') {
+                acpNewCwds.push(String(call.params.cwd))
+                return { sessionId: 'acp-wt-native' }
+              }
+            }
+            throw new Error(`Unexpected RPC: ${method}`)
+          },
+        },
+      } as unknown as ConnectedRemote, active)
+    }
+
+    const tools = new RemoteSessionTools(connect)
+
+    // 1. Invalid worktree schema combinations are rejected up front.
+    const invalidCases = [
+      { mode: 'existing' },
+      { mode: 'existing', branch: 'main', baseBranch: 'dev' },
+      { mode: 'create' },
+      { mode: 'auto', branch: 'wt/x' },
+    ]
+    for (const badWorktree of invalidCases) {
+      await expect(tools.run('remote_create_session', {
+        hostId: 'host', backend: 'harness', workspaceId: 'workspace',
+        operationId: 'op_invalid_wt_0001',
+        worktree: badWorktree,
+      }, signal())).rejects.toThrow()
+    }
+    expect(callOrder).toEqual([])
+
+    // 2. Old Host without workspace.worktree.v1 fails closed with WORKTREE_UNAVAILABLE before session dispatch.
+    workspaceWorktreeCap = false
+    await expect(tools.run('remote_create_session', {
+      hostId: 'host', backend: 'harness', workspaceId: 'workspace',
+      operationId: 'op_harness_wt_0001',
+      worktree: { mode: 'create', branch: 'wt/feat-auth', baseBranch: 'main' },
+    }, signal())).rejects.toThrow('WORKTREE_UNAVAILABLE')
+    await expect(tools.run('remote_create_session', {
+      hostId: 'host', backend: 'claude', workspaceId: acpParentId,
+      operationId: 'op_acp_wt_0000001',
+      worktree: { mode: 'auto' },
+    }, signal())).rejects.toThrow('WORKTREE_UNAVAILABLE')
+    expect(dispatch).not.toHaveBeenCalled()
+    expect(acpNewCwds).toEqual([])
+    expect(callOrder).not.toContain('workspace.worktree.create')
+
+    // 3. Structured worktree error (WORKTREE_NOT_GIT_REPO) rejects cleanly without falling back to main workspace.
+    workspaceWorktreeCap = true
+    worktreeErrorCode = 'WORKTREE_NOT_GIT_REPO'
+    await expect(tools.run('remote_create_session', {
+      hostId: 'host', backend: 'harness', workspaceId: 'workspace',
+      operationId: 'op_harness_wt_0001',
+      worktree: { mode: 'create', branch: 'wt/feat-auth', baseBranch: 'main' },
+    }, signal())).rejects.toThrow('WORKTREE_NOT_GIT_REPO')
+    await expect(tools.run('remote_create_session', {
+      hostId: 'host', backend: 'claude', workspaceId: acpParentId,
+      operationId: 'op_acp_wt_0000001',
+      worktree: { mode: 'auto' },
+    }, signal())).rejects.toThrow('WORKTREE_NOT_GIT_REPO')
+    expect(dispatch).not.toHaveBeenCalled()
+    expect(acpNewCwds).toEqual([])
+
+    // 4. Success on Harness: workspace.worktree.create -> session/create with new workspaceId and worktree receipt.
+    worktreeErrorCode = undefined
+    callOrder.length = 0
+    const harnessReceipt = await tools.run('remote_create_session', {
+      hostId: 'host', backend: 'harness', workspaceId: 'workspace',
+      operationId: 'op_harness_wt_0001',
+      worktree: { mode: 'create', branch: 'wt/feat-auth', baseBranch: 'main', name: 'feat-auth' },
+    }, signal())
+    expect(callOrder).toEqual(['workspace.worktree.create', 'harness:session/create'])
+    expect(harnessCreateWorkspaceIds).toEqual(['harness-wt-workspace'])
+    expect(harnessReceipt).toMatchObject({
+      status: 'accepted',
+      sessionId: 'harness-wt-session',
+      workspaceId: 'harness-wt-workspace',
+      worktree: {
+        path: wtPath,
+        branch: 'wt/feat-auth',
+        baseBranch: 'main',
+        mainRepoPath: repoPath,
+        worktreeName: 'feat-auth',
+        created: true,
+      },
+    })
+
+    // 5. Success on ACP: workspace.worktree.create -> session/new with cwd = wtPath.
+    callOrder.length = 0
+    const acpReceipt = await tools.run('remote_create_session', {
+      hostId: 'host', backend: 'claude', workspaceId: acpParentId,
+      operationId: 'op_acp_wt_0000001',
+      worktree: { mode: 'auto', name: 'feat-auth' },
+    }, signal())
+    expect(callOrder).toEqual(['acp:dsh/workspaceList', 'workspace.worktree.create', 'acp:session/new'])
+    expect(acpNewCwds).toEqual([wtPath])
+    expect(acpReceipt).toMatchObject({
+      status: 'accepted',
+      sessionId: 'claude:acp-wt-native',
+      workspaceId: acpWtId,
+      worktree: {
+        path: wtPath,
+        branch: 'wt/feat-auth',
+        baseBranch: 'main',
+        mainRepoPath: repoPath,
+        worktreeName: 'feat-auth',
+        created: true,
+      },
+    })
+  })
+
+  it('forks an existing Harness or ACP session into an isolated Git worktree with bounded handoff context', async () => {
+    const repoPath = '/repo/main'
+    const wtPath = '/repo/main/.dsh/gitworktree/fork-wt'
+    const acpParentId = acpCwdWorkspaceId(repoPath, 'claude')
+    const acpWtId = acpCwdWorkspaceId(wtPath, 'claude')
+
+    const callOrder: string[] = []
+    const harnessPrompts: Array<{ sessionId: string; text: string }> = []
+    const acpPrompts: Array<{ sessionId: string; text: string }> = []
+
+    vi.spyOn(RemoteTypertGateway.prototype, 'open').mockImplementation(async (endpoint) => {
+      if (endpoint === 'workspace/follow') {
+        return (async function* () {
+          yield { type: 'baseline', value: { items: [{ workspaceId: 'workspace', path: repoPath, title: 'Main', sessionIds: ['src-harness'] }] } }
+        })()
+      }
+      if (endpoint === 'session/follow') {
+        return (async function* () {
+          yield {
+            type: 'snapshot',
+            cursor: 2,
+            hasMore: false,
+            records: [
+              event(1, 'user/message', { content: [{ type: 'text', text: 'Implement feature X' }] }),
+              event(2, 'agent/message', { content: [{ type: 'text', text: 'Drafted initial plan.' }] }),
+            ],
+            projections: { values: {} },
+          }
+        })()
+      }
+      throw new Error(`Unexpected open: ${endpoint}`)
+    })
+    vi.spyOn(RemoteTypertGateway.prototype, 'invoke').mockImplementation(async request => {
+      if (request.namespace === 'session' && request.method === 'list') {
+        return { items: [{ sessionId: 'src-harness', title: 'Source Task', running: false, blank: false, updatedAt: 10 }] }
+      }
+      throw new Error(`Unexpected invoke: ${request.namespace}/${request.method}`)
+    })
+    vi.spyOn(RemoteTypertGateway.prototype, 'dispatch').mockImplementation(async (endpoint, payload) => {
+      callOrder.push(`harness:${endpoint}`)
+      if (endpoint === 'session/create') {
+        return { ok: true, value: { sessionId: 'forked-harness' } }
+      }
+      if (endpoint === 'session/prompt') {
+        const req = (payload as { args: { request: { sessionId: string; content: Array<{ text: string }> } } }).args.request
+        harnessPrompts.push({ sessionId: req.sessionId, text: req.content[0]!.text })
+        return { ok: true, value: { accepted: true } }
+      }
+      throw new Error(`Unexpected dispatch: ${endpoint}`)
+    })
+
+    const transfers = new Map<string, string[]>()
+    const connect: RemoteToolConnection = async (_host, active, query) => {
+      active.throwIfAborted()
+      return query({
+        features: {
+          remoteGateway: true,
+          claude: true,
+          acpSessionTools: true,
+          workspaceWorktree: true,
+        },
+        client: {
+          rpc: async (method: string, params: unknown) => {
+            if (method === 'workspace.worktree.create') {
+              callOrder.push(method)
+              const req = params as { target: { backend: string } }
+              return {
+                backend: req.target.backend,
+                mainRepoPath: repoPath,
+                worktreePath: wtPath,
+                worktreeName: 'fork-wt',
+                branch: 'wt/fork-auto',
+                headShortSha: 'abc1234',
+                created: true,
+                workspaceId: req.target.backend === 'harness' ? 'harness-fork-ws' : acpWtId,
+              }
+            }
+            if (method === 'agent.acp.transfer.open') {
+              const p = params as { transferId: string }
+              transfers.set(p.transferId, [])
+              return { transferId: p.transferId }
+            }
+            if (method === 'agent.acp.transfer.chunk') {
+              const p = params as { transferId: string; data: string }
+              transfers.get(p.transferId)?.push(p.data)
+              return {}
+            }
+            if (method === 'agent.acp.transfer.close') {
+              const p = params as { transferId: string }
+              transfers.delete(p.transferId)
+              return {}
+            }
+            if (method === 'agent.acp.transfer.commit') {
+              const p = params as { transferId: string }
+              const encoded = (transfers.get(p.transferId) ?? []).join('')
+              const decoded = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as { method: string; params: Record<string, unknown> }
+              callOrder.push(`acp:${decoded.method}`)
+              if (decoded.method === 'dsh/sessionHistory') {
+                return {
+                  kind: 'inline',
+                  response: {
+                    hasMore: false,
+                    events: [
+                      { seq: 1, type: 'user_message', data: { content: [{ type: 'text', text: 'ACP source question' }] } },
+                      { seq: 2, type: 'agent_message', data: { content: [{ type: 'text', text: 'ACP source answer' }] } },
+                    ],
+                  },
+                }
+              }
+            }
+            if (method === 'agent.acp.call') {
+              const call = params as { method: string; params: Record<string, unknown> }
+              callOrder.push(`acp:${call.method}`)
+              if (call.method === 'dsh/workspaceList') return [{ path: repoPath, title: 'Main' }]
+              if (call.method === 'session/new') return { sessionId: 'forked-acp-native' }
+              if (call.method === 'session/prompt') {
+                const promptBlocks = call.params.prompt as Array<{ text: string }>
+                acpPrompts.push({ sessionId: String(call.params.sessionId), text: promptBlocks[0]!.text })
+                return { accepted: true }
+              }
+            }
+            throw new Error(`Unexpected RPC: ${method}`)
+          },
+        },
+      } as unknown as ConnectedRemote, active)
+    }
+
+    const tools = new RemoteSessionTools(connect)
+
+    // Schema rejects disabling worktree when forkFromSessionId is provided, or forkInstruction without forkFromSessionId.
+    await expect(tools.run('remote_create_session', {
+      hostId: 'host', backend: 'harness', workspaceId: 'workspace',
+      operationId: 'op_fork_bad_00001',
+      forkFromSessionId: 'src-harness',
+      worktree: { enabled: false },
+    }, signal())).rejects.toThrow()
+    await expect(tools.run('remote_create_session', {
+      hostId: 'host', backend: 'harness', workspaceId: 'workspace',
+      operationId: 'op_fork_bad_00002',
+      forkInstruction: 'Only instruction',
+    }, signal())).rejects.toThrow()
+
+    // Harness fork creates auto worktree, creates session, and sends handoff context.
+    const harnessFork = await tools.run('remote_create_session', {
+      hostId: 'host', backend: 'harness', workspaceId: 'workspace',
+      operationId: 'op_fork_harness_01',
+      forkFromSessionId: 'src-harness',
+      forkInstruction: 'Finish feature X in this worktree',
+    }, signal())
+    expect(callOrder).toEqual(['workspace.worktree.create', 'harness:session/create', 'harness:session/prompt'])
+    expect(harnessFork).toMatchObject({
+      status: 'accepted',
+      sessionId: 'forked-harness',
+      workspaceId: 'harness-fork-ws',
+      forkedFromSessionId: 'src-harness',
+      handoffDelivered: true,
+      worktree: { path: wtPath, branch: 'wt/fork-auto', worktreeName: 'fork-wt' },
+    })
+    expect(harnessPrompts[0]!.sessionId).toBe('forked-harness')
+    expect(harnessPrompts[0]!.text).toContain('<!-- dsh-handoff:v1 ')
+    expect(harnessPrompts[0]!.text).toContain('Implement feature X')
+    expect(harnessPrompts[0]!.text).toContain('Finish feature X in this worktree')
+
+    // ACP fork snapshots history, creates worktree, creates session in worktree cwd, and sends handoff context.
+    callOrder.length = 0
+    const acpFork = await tools.run('remote_create_session', {
+      hostId: 'host', backend: 'claude', workspaceId: acpParentId,
+      operationId: 'op_fork_acp_000001',
+      forkFromSessionId: 'claude:src-acp',
+    }, signal())
+    expect(callOrder).toEqual(['acp:dsh/workspaceList', 'acp:dsh/sessionHistory', 'workspace.worktree.create', 'acp:session/new', 'acp:session/prompt'])
+    expect(acpFork).toMatchObject({
+      status: 'accepted',
+      sessionId: 'claude:forked-acp-native',
+      workspaceId: acpWtId,
+      forkedFromSessionId: 'claude:src-acp',
+      handoffDelivered: true,
+    })
+    expect(acpPrompts[0]!.text).toContain('ACP source question')
+    expect(acpPrompts[0]!.text).toContain('ACP source answer')
   })
 })

@@ -8,13 +8,16 @@ import { RpcError } from './safe-error.js'
 
 const exec = promisify(execFile)
 
-/** Require an exact registered workspace path before the local plugin changes Git state. */
-export async function guardWorktreeRoute(
-  gateway: LocalTypertGateway | undefined,
-  body: WorktreeRouteBody,
+export interface HarnessWorkspaceBaselineItem {
+  workspaceId: string
+  path: string
+}
+
+/** Read the authoritative `workspace/follow` baseline item list (capped at 512 entries). */
+export async function readHarnessWorkspaceBaseline(
+  gateway: LocalTypertGateway,
   signal: AbortSignal,
-): Promise<string> {
-  if (gateway?.supportsCarrier !== true) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Harness workspaces are unavailable.')
+): Promise<HarnessWorkspaceBaselineItem[]> {
   signal.throwIfAborted()
   const stream = await gateway.open('workspace/follow', { args: {} }, signal)
   const iterator = stream[Symbol.asyncIterator]()
@@ -27,8 +30,27 @@ export async function guardWorktreeRoute(
   const event = record(baseline)
   const value = record(event.value)
   const items = Array.isArray(value.items) ? value.items : []
-  const item = items.map(record).find(row => row.workspaceId === body.workspaceId)
-  if (event.type !== 'baseline' || typeof item?.path !== 'string' || items.length > 512 || body.repoPath !== item.path) {
+  if (event.type !== 'baseline' || items.length > 512) {
+    throw new RpcError('WORKSPACE_NOT_FOUND', 'The source workspace is unavailable.')
+  }
+  return items.flatMap(raw => {
+    const row = record(raw)
+    return typeof row.workspaceId === 'string' && typeof row.path === 'string'
+      ? [{ workspaceId: row.workspaceId, path: row.path }]
+      : []
+  })
+}
+
+/** Require an exact registered workspace path before the local plugin changes Git state. */
+export async function guardWorktreeRoute(
+  gateway: LocalTypertGateway | undefined,
+  body: WorktreeRouteBody,
+  signal: AbortSignal,
+): Promise<string> {
+  if (gateway?.supportsCarrier !== true) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Harness workspaces are unavailable.')
+  const items = await readHarnessWorkspaceBaseline(gateway, signal)
+  const item = items.find(row => row.workspaceId === body.workspaceId)
+  if (item === undefined || body.repoPath !== item.path) {
     throw new RpcError('WORKSPACE_NOT_FOUND', 'The source workspace is unavailable.')
   }
   try {
