@@ -5,6 +5,7 @@ import {
   MAX_HARNESS_API_TRANSFER_BYTES,
   MAX_REMOTE_CAPABILITY_ENTRIES,
   REMOTE_SESSION_EVENTS_CAPABILITY,
+  WORKSPACE_WORKTREE_CAPABILITY,
   parseRemoteWorkspaceTypes,
   type EventPayload,
   type HarnessRemoteFrameData,
@@ -80,6 +81,7 @@ export interface RemoteHostFeatures {
   remoteTransfer: boolean
   sessionEvents: boolean
   pluginRoute: boolean
+  workspaceWorktree: boolean
   capabilities: readonly string[]
   workspaceTypes?: readonly RemoteWorkspaceTypeDescription[]
   sameLinkIpv6Endpoints?: readonly string[]
@@ -142,6 +144,7 @@ export function remoteHostFeatures(clientVersion?: string): RemoteHostFeatures {
     remoteTransfer: false,
     sessionEvents: false,
     pluginRoute: false,
+    workspaceWorktree: false,
     capabilities: ['harness.api.v1'],
   }
 }
@@ -200,6 +203,7 @@ export async function probeRemoteHostFeatures(
     remoteTransfer: capabilities.has('harness.remote.transfer.v1'),
     sessionEvents: capabilities.has(REMOTE_SESSION_EVENTS_CAPABILITY),
     pluginRoute: capabilities.has('plugin.route.v1'),
+    workspaceWorktree: capabilities.has(WORKSPACE_WORKTREE_CAPABILITY),
     capabilities: description.capabilities,
     ...(sameLinkIpv6Endpoints?.length ? { sameLinkIpv6Endpoints } : {}),
     ...(description.sameLinkIpv6PairProbe === true ? { sameLinkIpv6PairProbe: true } : {}),
