@@ -123,7 +123,6 @@ import { ChatSearchBar } from './chat/search-bar'
 import { SessionActivityDock } from './chat/session-activity'
 import { HandoffOriginBadge } from './chat/handoff-badge'
 import { HandoffDraftPreviewModal, HandoffModal } from './chat/handoff-modal'
-import { WorktreeBranchBadge } from './chat/worktree-badge'
 import { ForkWorktreeModal, RemoveWorktreeModal } from './chat/worktree-modals'
 import { resolveSessionWorktreeInfo } from '../services/workspace-worktree'
 import { resolveSessionHandoffBadge } from './session-title'
@@ -2281,20 +2280,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
       ) : (
         <TopBar
           title={chatSessionTitle}
-          titleAccessory={
-            (sessionWorktreeInfo?.isManagedWorktree && sessionWorktreeInfo.branch !== undefined) || handoffSourceLabel !== undefined
-              ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  {sessionWorktreeInfo?.isManagedWorktree && sessionWorktreeInfo.branch !== undefined && (
-                    <WorktreeBranchBadge branch={sessionWorktreeInfo.branch} dirty={sessionWorktreeInfo.dirty} compact selected />
-                  )}
-                  {handoffSourceLabel !== undefined && (
-                    <HandoffOriginBadge sourceLabel={handoffSourceLabel} compact />
-                  )}
-                </View>
-              )
-              : undefined
-          }
+          titleAccessory={handoffSourceLabel !== undefined ? <HandoffOriginBadge sourceLabel={handoffSourceLabel} compact /> : undefined}
           onTitlePress={handoffBadge !== undefined || sessionWorktreeInfo?.isManagedWorktree
             ? () => { Keyboard.dismiss(); setMentionType(null); setSessionInfoOpen(true) }
             : undefined}

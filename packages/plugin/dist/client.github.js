@@ -3820,32 +3820,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           "aria-hidden": !0
         }, React.createElement("rect", { x: 3, y: 4, width: 18, height: 13, rx: 2 }), React.createElement("path", { d: "M8 21h8M12 17v4" })),
         React.createElement("span", { className: "dshRemoteSessionTarget" }, t("remoteModeLabel", { name: status.target?.name ?? t("host") })),
-        status.worktree?.isManagedWorktree && status.worktree.branch ? React.createElement(
-          "span",
-          {
-            className: "dshRemoteWorktreeBadge",
-            title: status.worktree.path
-          },
-          React.createElement(
-            "svg",
-            {
-              viewBox: "0 0 16 16",
-              width: 12,
-              height: 12,
-              fill: "none",
-              stroke: "currentColor",
-              strokeWidth: 1.5,
-              strokeLinecap: "round",
-              strokeLinejoin: "round",
-              "aria-hidden": !0
-            },
-            React.createElement("circle", { cx: 4.5, cy: 3.5, r: 1.5 }),
-            React.createElement("circle", { cx: 4.5, cy: 12.5, r: 1.5 }),
-            React.createElement("circle", { cx: 11.5, cy: 5.5, r: 1.5 }),
-            React.createElement("path", { d: "M4.5 5v6M11.5 7c0 2.5-7 1.5-7 4" })
-          ),
-          React.createElement("span", null, status.worktree.branch)
-        ) : null,
         status.clientAuthRequired ? React.createElement("button", {
           type: "button",
           className: "dshRemoteNetwork isOffline",
