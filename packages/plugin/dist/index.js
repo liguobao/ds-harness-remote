@@ -103174,6 +103174,68 @@ var CodexRemoteDomain = class {
       return void 0;
     }
   }
+  /** Read all known CodeX project root paths keyed by project ID in a single catalog read. */
+  async listWorkspaceRootPaths() {
+    if (this.closed || !this.isAvailable()) return /* @__PURE__ */ new Map();
+    try {
+      const authority = await this.readWorkspaceAuthority();
+      return new Map(authority.projectRootById);
+    } catch {
+      return /* @__PURE__ */ new Map();
+    }
+  }
+  /** Register a worktree directory as its own CodeX project workspace when supported upstream. */
+  async registerWorkspacePath(worktreePath, title, fallbackWorkspaceId) {
+    const canonical = await this.requireNewCodexProjectPath(worktreePath);
+    const authority = await this.readWorkspaceAuthority().catch(() => void 0);
+    if (authority !== void 0) {
+      for (const [projectId, root2] of authority.projectRootById) {
+        const canonicalRoot = await realpath3(root2).catch(() => root2);
+        if (sameCodexDirectory(canonicalRoot, canonical)) {
+          return codexProjectWorkspaceId(projectId);
+        }
+      }
+    }
+    try {
+      const trimmedTitle = title?.trim();
+      const name2 = (trimmedTitle && trimmedTitle.length > 0 ? trimmedTitle : basename6(canonical) || canonical).slice(0, 256);
+      const response = sanitizeProjectResponse(await this.callUpstream("project/create", {
+        name: name2,
+        roots: [{ path: canonical }],
+        idempotencyKey: randomUUID14()
+      }));
+      return codexProjectWorkspaceId(response.project.id);
+    } catch (error62) {
+      const mapped = mapAppServerError(error62);
+      if (isProjectListFallbackError(mapped) && fallbackWorkspaceId !== void 0) {
+        return fallbackWorkspaceId;
+      }
+      throw mapped;
+    }
+  }
+  /** Unregister a managed worktree's standalone CodeX project if the upstream App Server supports `project/delete`. */
+  async unregisterWorkspacePath(worktreePath) {
+    if (this.closed || !this.isAvailable()) return false;
+    const canonical = await realpath3(worktreePath).catch(() => worktreePath);
+    const authority = await this.readWorkspaceAuthority().catch(() => void 0);
+    if (authority === void 0) return false;
+    let matchedProjectId;
+    for (const [projectId, root2] of authority.projectRootById) {
+      if (!authority.projectIds.has(projectId)) continue;
+      const canonicalRoot = await realpath3(root2).catch(() => root2);
+      if (sameCodexDirectory(canonicalRoot, canonical)) {
+        matchedProjectId = projectId;
+        break;
+      }
+    }
+    if (matchedProjectId === void 0) return false;
+    try {
+      const result = await this.callUpstream("project/delete", { projectId: matchedProjectId });
+      return isRecord14(result);
+    } catch {
+      return false;
+    }
+  }
   createPeer(context, publish) {
     const bridge = new CodexPeerBridge(this, context, publish, this.logger);
     this.peers.set(context.connectionId, bridge);
@@ -105072,6 +105134,11 @@ function containsCodexPath(root2, candidate) {
 }
 function normalizeCodexPathForCompare(path) {
   return path.replace(/[\\/]+$/u, "") || path;
+}
+function sameCodexDirectory(left, right) {
+  const a = normalizeCodexPathForCompare(resolve5(left));
+  const b = normalizeCodexPathForCompare(resolve5(right));
+  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 function codexDirectoryCrumbs(root2, path) {
   const crumbs2 = [{ name: basename6(root2) || root2, path: root2, hidden: false }];
@@ -116853,12 +116920,15 @@ var WorkspaceWorktreeHost = class {
       const deadlineMs = this.now() + this.timeoutMs;
       const signal = this.createSignal(deadlineMs);
       const includeDirty = params.includeDirty === true;
+      const resolveTarget = this.authority.openLookupScope?.() ?? ((target3, targetSignal) => this.authority.resolveTarget(target3, targetSignal));
+      const repoByRawPath = /* @__PURE__ */ new Map();
+      const readyByCanonicalPath = /* @__PURE__ */ new Map();
       const items = [];
       for (const target3 of params.targets) {
         this.runner.assertLive();
         let resolved;
         try {
-          resolved = await this.authority.resolveTarget(target3, signal);
+          resolved = await resolveTarget(target3, signal);
         } catch (error62) {
           this.runner.assertLive();
           if (error62 instanceof RpcError && (error62.code === "WORKTREE_CLOSED" || error62.code === "RPC_TIMEOUT")) {
@@ -116875,7 +116945,23 @@ var WorkspaceWorktreeHost = class {
           });
           continue;
         }
-        const repo = await this.verifyRepo(resolved.workspacePath, { includeDirty, deadlineMs, signal });
+        const resolvedKey = normalizeDirForCompare(resolve10(resolved.workspacePath), this.platform);
+        let repo = repoByRawPath.get(resolvedKey);
+        if (repo === void 0) {
+          const leafStat = await lstat7(resolved.workspacePath).catch(() => void 0);
+          const canonicalPath = leafStat !== void 0 && !leafStat.isSymbolicLink() ? await realpath8(resolved.workspacePath).catch(() => void 0) : void 0;
+          const canonicalKey2 = canonicalPath === void 0 ? void 0 : normalizeDirForCompare(canonicalPath, this.platform);
+          const cachedReady = canonicalKey2 === void 0 ? void 0 : readyByCanonicalPath.get(canonicalKey2);
+          if (cachedReady !== void 0) {
+            repo = cachedReady;
+          } else {
+            repo = await this.verifyRepo(resolved.workspacePath, { includeDirty, deadlineMs, signal });
+            if (repo.kind === "ready" && canonicalKey2 !== void 0) {
+              readyByCanonicalPath.set(canonicalKey2, repo);
+            }
+          }
+          repoByRawPath.set(resolvedKey, repo);
+        }
         if (repo.kind === "invalid") {
           items.push({
             target: target3,
@@ -123370,29 +123456,54 @@ var HostPluginRuntime = class {
         () => new RpcError("WORKTREE_UNAVAILABLE", "The session workspace is unavailable."),
         lookupHarnessSessionRoot
       );
+      const resolveWorktreeTarget = async (target3, signal, scope3) => {
+        if (target3.kind === "session") {
+          const backend = target3.sessionId.startsWith("codex:") ? "codex" : parsePublicSessionId(target3.sessionId)?.backend ?? "harness";
+          const workspacePath2 = await resolveWorktreeSessionRoot(target3.sessionId, signal);
+          if (typeof workspacePath2 !== "string" || workspacePath2.length === 0) return void 0;
+          return { backend, workspacePath: workspacePath2 };
+        }
+        if (target3.backend === "harness") {
+          if (peerGateway?.supportsCarrier !== true) return void 0;
+          const baselinePromise = scope3 === void 0 ? readHarnessWorkspaceBaseline(peerGateway, signal) : scope3.harnessBaseline ??= readHarnessWorkspaceBaseline(peerGateway, signal);
+          const items = await baselinePromise;
+          const found = items.find((item) => item.workspaceId === target3.workspaceId);
+          if (found === void 0 || found.path.length === 0) return void 0;
+          return { backend: "harness", workspacePath: found.path, workspaceId: target3.workspaceId };
+        }
+        if (target3.backend === "codex") {
+          let workspacePath2;
+          if (scope3 !== void 0) {
+            const prefix = "codex-workspace:project:";
+            const projectId = target3.workspaceId.startsWith(prefix) ? target3.workspaceId.slice(prefix.length) : "";
+            if (projectId.length > 0) {
+              scope3.codexRoots ??= this.codex.listWorkspaceRootPaths();
+              workspacePath2 = (await scope3.codexRoots).get(projectId);
+            }
+          } else {
+            workspacePath2 = await this.codex.resolveWorkspacePath(target3.workspaceId);
+          }
+          if (workspacePath2 === void 0) return void 0;
+          return { backend: "codex", workspacePath: workspacePath2, workspaceId: target3.workspaceId };
+        }
+        const workspacePath = await this.acp.resolveWorkspacePath(target3.backend, target3.workspaceId);
+        if (workspacePath === void 0) return void 0;
+        return { backend: target3.backend, workspacePath, workspaceId: target3.workspaceId };
+      };
       const worktreeAuthority = {
-        resolveTarget: async (target3, signal) => {
-          if (target3.kind === "session") {
-            const backend = target3.sessionId.startsWith("codex:") ? "codex" : parsePublicSessionId(target3.sessionId)?.backend ?? "harness";
-            const workspacePath2 = await resolveWorktreeSessionRoot(target3.sessionId, signal);
-            if (typeof workspacePath2 !== "string" || workspacePath2.length === 0) return void 0;
-            return { backend, workspacePath: workspacePath2 };
-          }
-          if (target3.backend === "harness") {
-            if (peerGateway?.supportsCarrier !== true) return void 0;
-            const items = await readHarnessWorkspaceBaseline(peerGateway, signal);
-            const found = items.find((item) => item.workspaceId === target3.workspaceId);
-            if (found === void 0 || found.path.length === 0) return void 0;
-            return { backend: "harness", workspacePath: found.path, workspaceId: target3.workspaceId };
-          }
-          if (target3.backend === "codex") {
-            const workspacePath2 = await this.codex.resolveWorkspacePath(target3.workspaceId);
-            if (workspacePath2 === void 0) return void 0;
-            return { backend: "codex", workspacePath: workspacePath2, workspaceId: target3.workspaceId };
-          }
-          const workspacePath = await this.acp.resolveWorkspacePath(target3.backend, target3.workspaceId);
-          if (workspacePath === void 0) return void 0;
-          return { backend: target3.backend, workspacePath, workspaceId: target3.workspaceId };
+        resolveTarget: (target3, signal) => resolveWorktreeTarget(target3, signal),
+        openLookupScope: () => {
+          const scope3 = {};
+          const resolvedByTarget = /* @__PURE__ */ new Map();
+          return (target3, signal) => {
+            const cacheKey = target3.kind === "session" ? `s:${target3.sessionId}` : `w:${target3.backend}:${target3.workspaceId}`;
+            let pending = resolvedByTarget.get(cacheKey);
+            if (pending === void 0) {
+              pending = resolveWorktreeTarget(target3, signal, scope3);
+              resolvedByTarget.set(cacheKey, pending);
+            }
+            return pending;
+          };
         },
         registerWorktreeWorkspace: async (backend, worktreePath, title, parentWorkspaceId, signal) => {
           if (backend === "harness") {
@@ -123410,7 +123521,7 @@ var HostPluginRuntime = class {
             return workspaceId;
           }
           if (backend === "codex") {
-            return parentWorkspaceId;
+            return this.codex.registerWorkspacePath(worktreePath, title, parentWorkspaceId);
           }
           return this.acp.registerWorkspacePath(backend, worktreePath, title);
         },
@@ -123433,7 +123544,7 @@ var HostPluginRuntime = class {
             return res?.ok === true;
           }
           if (backend === "codex") {
-            return false;
+            return this.codex.unregisterWorkspacePath(worktreePath);
           }
           return this.acp.unregisterWorkspacePath(backend, worktreePath);
         }

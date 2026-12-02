@@ -1213,7 +1213,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       setError(undefined)
       try {
         const nextStatus = await (targetBackend === 'codex'
-          ? createWorkspace
+          ? createWorkspace || (targetCodexWorkspaceId === undefined && targetPath !== '')
             ? props.control<RemoteStatus>('codex.workspace.create', {
               targetDeviceId: selectedHost.deviceId,
               path: targetPath,
@@ -1342,7 +1342,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
         await openWorkspace({
           backend: workspaceBackend,
           path: created.worktreePath,
-          ...(created.workspaceId === undefined ? {} : { workspaceId: created.workspaceId }),
+          ...(created.workspaceId === undefined || (workspaceBackend === 'codex' && created.workspaceId === activeSelectedWorkspaceId)
+            ? {}
+            : { workspaceId: created.workspaceId }),
         })
       } catch (reason) {
         setError(messageOf(reason, t))
@@ -1366,7 +1368,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
           targetDeviceId: selectedHost.deviceId,
           target,
           force,
-          deleteBranch: true,
+          deleteBranch: false,
           unregisterWorkspace: true,
         })
         setDirtyConfirm(undefined)

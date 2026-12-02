@@ -140,7 +140,7 @@ vi.mock('../src/services/server-session', () => ({ serverSession: { authenticate
 import { strings as zhCN } from '../src/locales/i18n'
 import { parseHandoffMessage } from '../src/lib/handoff-context'
 import { browseScope, getHandoffOrigin, useBrowseMemory } from '../src/services/browse-memory'
-import { resolveSessionWorktreeInfo, worktreeTargetKey } from '../src/services/workspace-worktree'
+import { resolveSessionWorktreeInfo, worktreeReasonMessage, worktreeTargetKey } from '../src/services/workspace-worktree'
 import { useAppStore } from '../src/state/store'
 
 describe('workspace worktree store flows', () => {
@@ -439,5 +439,100 @@ describe('workspace worktree store flows', () => {
     expect(useAppStore.getState().workspaceWorktrees[key]).toBeUndefined()
     expect(useAppStore.getState().sessionWorktrees['s-wt-2']).toBeUndefined()
     expect(useAppStore.getState().workspaces.some(ws => ws.workspaceId === 'ws-wt-2')).toBe(false)
+  })
+
+  it('defaults removeWorktree deleteBranch to false', async () => {
+    const wtItem: WorkspaceWorktreeListItem = {
+      target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-wt-default' },
+      isGitRepo: true,
+      isWorktree: true,
+      isManagedWorktree: true,
+      mainRepoPath: '/repo/main',
+      worktreePath: '/repo/main/.dsh/gitworktree/wt-default',
+      branch: 'wt/keep-branch',
+    }
+    useAppStore.setState({
+      workspaceWorktrees: { [worktreeTargetKey('harness', 'ws-wt-default')]: wtItem },
+    })
+    rpcMock.mockResolvedValueOnce({
+      removed: true,
+      worktreePath: '/repo/main/.dsh/gitworktree/wt-default',
+      branchDeleted: false,
+      workspaceUnregistered: true,
+      branch: 'wt/keep-branch',
+    })
+
+    const removed = await useAppStore.getState().removeWorktree(wtItem.target)
+    expect(removed?.branchDeleted).toBe(false)
+    expect(rpcMock).toHaveBeenCalledWith(
+      'workspace.worktree.remove',
+      {
+        target: wtItem.target,
+        deleteBranch: false,
+        unregisterWorkspace: true,
+      },
+      undefined,
+    )
+  })
+
+  it('maps hyphenated protocol reasons and WORKTREE_UNSUPPORTED_REPO in worktreeReasonMessage', () => {
+    expect(worktreeReasonMessage('not-git-repo')).toBe(zhCN.worktree.notGitRepo)
+    expect(worktreeReasonMessage('bare-repo')).toBe(zhCN.worktree.bareRepo)
+    expect(worktreeReasonMessage('unsafe-repo')).toBe(zhCN.worktree.unsafeRepo)
+    expect(worktreeReasonMessage('git-unavailable')).toBe(zhCN.worktree.gitUnavailable)
+    expect(worktreeReasonMessage({ code: 'WORKTREE_UNSUPPORTED_REPO' })).toBe(zhCN.worktree.bareRepo)
+  })
+
+  it('preserves managed session worktree metadata when parent workspace refreshes as unmanaged', async () => {
+    const codexParentWs: WorkspaceView = {
+      workspaceId: 'codex-workspace:project:p1',
+      backend: 'codex',
+      path: '/repo/main',
+      title: 'main',
+      sessionIds: ['codex:wt-thread-1', 'codex:main-thread-1'],
+      createdAt: '',
+      updatedAt: '',
+    }
+    const wtSessionItem: WorkspaceWorktreeListItem = {
+      target: { kind: 'workspace', backend: 'codex', workspaceId: 'codex-workspace:project:p1' },
+      isGitRepo: true,
+      isWorktree: true,
+      isManagedWorktree: true,
+      mainRepoPath: '/repo/main',
+      worktreePath: '/repo/main/.dsh/gitworktree/codex-wt-1',
+      branch: 'wt/codex-1',
+    }
+    const staleMainItem: WorkspaceWorktreeListItem = {
+      target: { kind: 'workspace', backend: 'codex', workspaceId: 'codex-workspace:project:p1' },
+      isGitRepo: true,
+      isWorktree: false,
+      isManagedWorktree: false,
+      mainRepoPath: '/repo/main',
+      worktreePath: '/repo/main',
+      branch: 'main',
+    }
+    useAppStore.setState({
+      workspaces: [codexParentWs],
+      sessionWorktrees: {
+        'codex:wt-thread-1': wtSessionItem,
+        'codex:main-thread-1': staleMainItem,
+      },
+    })
+    rpcMock.mockResolvedValueOnce({
+      items: [{
+        target: { kind: 'workspace', backend: 'codex', workspaceId: 'codex-workspace:project:p1' },
+        isGitRepo: true,
+        isWorktree: false,
+        isManagedWorktree: false,
+        mainRepoPath: '/repo/main',
+        worktreePath: '/repo/main',
+        branch: 'main',
+      }],
+    })
+
+    await useAppStore.getState().refreshWorktrees()
+
+    expect(useAppStore.getState().sessionWorktrees['codex:wt-thread-1']).toEqual(wtSessionItem)
+    expect(useAppStore.getState().sessionWorktrees['codex:main-thread-1']).toBeUndefined()
   })
 })

@@ -502,7 +502,7 @@ export function RemoveWorktreeModal({
     setSubmitting(true)
     setErrorText(undefined)
     try {
-      const result = await removeWorktree(target.worktree.target, { force, deleteBranch: true })
+      const result = await removeWorktree(target.worktree.target, { force, deleteBranch: false })
       if (result !== undefined) {
         onRemoved?.(result)
         onClose()

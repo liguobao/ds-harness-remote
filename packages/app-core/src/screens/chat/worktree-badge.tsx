@@ -1,33 +1,14 @@
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
 import { GitBranch } from 'lucide-react-native'
-import { friendlyError } from '../../lib/errors'
 import { strings } from '../../locales/i18n'
+import { extractWorktreeErrorCode, worktreeReasonMessage } from '../../services/workspace-worktree'
 import { maskPersonalPath } from '../../ui/mention-helpers'
 import { monoFontFamily } from '../../ui/platform-style'
 import { radius, spacing, type, type ThemeColors } from '../../ui/theme'
 import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 
-export function extractWorktreeErrorCode(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null) return undefined
-  const record = error as { code?: unknown; details?: unknown }
-  if (typeof record.code === 'string' && record.code.length > 0) return record.code
-  if (typeof record.details === 'object' && record.details !== null) {
-    const remoteCode = (record.details as { remoteCode?: unknown }).remoteCode
-    if (typeof remoteCode === 'string' && remoteCode.length > 0) return remoteCode
-  }
-  return undefined
-}
-
-export function worktreeReasonMessage(reasonOrCode: unknown): string {
-  const code = typeof reasonOrCode === 'string' ? reasonOrCode : extractWorktreeErrorCode(reasonOrCode)
-  if (code === 'not_git_repo' || code === 'WORKTREE_NOT_GIT_REPO') return strings.worktree.notGitRepo
-  if (code === 'bare_repo' || code === 'WORKTREE_BARE_REPO') return strings.worktree.bareRepo
-  if (code === 'unsafe_repo' || code === 'WORKTREE_UNSAFE_REPO') return strings.worktree.unsafeRepo
-  if (code === 'git_unavailable' || code === 'WORKTREE_GIT_UNAVAILABLE') return strings.worktree.gitUnavailable
-  if (code === 'WORKTREE_UNAVAILABLE' || code === 'FEATURE_NOT_SUPPORTED') return strings.worktree.unsupported
-  return typeof reasonOrCode === 'string' ? reasonOrCode : friendlyError(reasonOrCode)
-}
+export { extractWorktreeErrorCode, worktreeReasonMessage }
 
 export function formatWorktreePreviewPath(repoRoot: string | undefined, branchOrName: string): string {
   const sanitized = branchOrName

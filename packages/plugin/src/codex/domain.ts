@@ -49,7 +49,7 @@ import {
 import { CodexPeerBridge, type PublishCodexFrame } from './peer-bridge.js'
 import { codexPermissionPresetFromResponse } from './permissions.js'
 import { CodexThreadLifecycle } from './thread-lifecycle.js'
-import { paginateCodexNativeHistory, projectCodexNativeHistory } from './virtual-harness.js'
+import { codexProjectWorkspaceId, paginateCodexNativeHistory, projectCodexNativeHistory } from './virtual-harness.js'
 
 const APPROVAL_TTL_MS = 5 * 60_000
 const MAX_THREAD_META_ENTRIES = 256
@@ -316,6 +316,75 @@ export class CodexRemoteDomain {
       return authority.projectRootById.get(projectId)
     } catch {
       return undefined
+    }
+  }
+
+  /** Read all known CodeX project root paths keyed by project ID in a single catalog read. */
+  async listWorkspaceRootPaths(): Promise<Map<string, string>> {
+    if (this.closed || !this.isAvailable()) return new Map()
+    try {
+      const authority = await this.readWorkspaceAuthority()
+      return new Map(authority.projectRootById)
+    } catch {
+      return new Map()
+    }
+  }
+
+  /** Register a worktree directory as its own CodeX project workspace when supported upstream. */
+  async registerWorkspacePath(
+    worktreePath: string,
+    title?: string,
+    fallbackWorkspaceId?: string,
+  ): Promise<string | undefined> {
+    const canonical = await this.requireNewCodexProjectPath(worktreePath)
+    const authority = await this.readWorkspaceAuthority().catch(() => undefined)
+    if (authority !== undefined) {
+      for (const [projectId, root] of authority.projectRootById) {
+        const canonicalRoot = await realpath(root).catch(() => root)
+        if (sameCodexDirectory(canonicalRoot, canonical)) {
+          return codexProjectWorkspaceId(projectId)
+        }
+      }
+    }
+    try {
+      const trimmedTitle = title?.trim()
+      const name = (trimmedTitle && trimmedTitle.length > 0 ? trimmedTitle : (basename(canonical) || canonical)).slice(0, 256)
+      const response = sanitizeProjectResponse(await this.callUpstream('project/create', {
+        name,
+        roots: [{ path: canonical }],
+        idempotencyKey: randomUUID(),
+      })) as { project: { id: string } }
+      return codexProjectWorkspaceId(response.project.id)
+    } catch (error) {
+      const mapped = mapAppServerError(error)
+      if (isProjectListFallbackError(mapped) && fallbackWorkspaceId !== undefined) {
+        return fallbackWorkspaceId
+      }
+      throw mapped
+    }
+  }
+
+  /** Unregister a managed worktree's standalone CodeX project if the upstream App Server supports `project/delete`. */
+  async unregisterWorkspacePath(worktreePath: string): Promise<boolean> {
+    if (this.closed || !this.isAvailable()) return false
+    const canonical = await realpath(worktreePath).catch(() => worktreePath)
+    const authority = await this.readWorkspaceAuthority().catch(() => undefined)
+    if (authority === undefined) return false
+    let matchedProjectId: string | undefined
+    for (const [projectId, root] of authority.projectRootById) {
+      if (!authority.projectIds.has(projectId)) continue
+      const canonicalRoot = await realpath(root).catch(() => root)
+      if (sameCodexDirectory(canonicalRoot, canonical)) {
+        matchedProjectId = projectId
+        break
+      }
+    }
+    if (matchedProjectId === undefined) return false
+    try {
+      const result = await this.callUpstream('project/delete', { projectId: matchedProjectId })
+      return isRecord(result)
+    } catch {
+      return false
     }
   }
 
@@ -2517,6 +2586,12 @@ function containsCodexPath(root: string, candidate: string): boolean {
 
 function normalizeCodexPathForCompare(path: string): string {
   return path.replace(/[\\/]+$/u, '') || path
+}
+
+function sameCodexDirectory(left: string, right: string): boolean {
+  const a = normalizeCodexPathForCompare(resolve(left))
+  const b = normalizeCodexPathForCompare(resolve(right))
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
 }
 
 function codexDirectoryCrumbs(root: string, path: string): CodexDirectoryEntry[] {

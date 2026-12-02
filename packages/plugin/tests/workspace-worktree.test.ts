@@ -12,7 +12,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RpcRouter } from '../src/rpc-router.js'
 import { WorkspaceGitHost, buildSanitizedGitEnv, normalizeDirForCompare } from '../src/workspace-git.js'
 import { WorkspaceWorktreeHost, type WorktreeAuthority, type WorktreeResolvedTarget } from '../src/workspace-worktree.js'
@@ -474,5 +474,48 @@ describe('WorkspaceWorktreeHost', { timeout: 30_000 }, () => {
       expect(errRes.type).toBe('rpc.error')
       expect((errRes.payload as { code: string }).code).toBe('FEATURE_NOT_SUPPORTED')
     }
+  })
+
+  it('deduplicates authority scope lookups and Git repo probes across same-path targets in list()', async () => {
+    const repo = await initRepo(true)
+    const mem = createMemoryAuthority({
+      'ws-harness': { backend: 'harness', path: repo },
+      'ws-codex': { backend: 'codex', path: repo },
+      'ws-claude': { backend: 'claude', path: repo },
+    })
+    let scopeOpens = 0
+    const trackedAuthority: WorktreeAuthority = {
+      ...mem.authority,
+      openLookupScope() {
+        scopeOpens += 1
+        const seen = new Map<string, Promise<WorktreeResolvedTarget | undefined>>()
+        return (target, signal) => {
+          const key = target.kind === 'session' ? target.sessionId : `${target.backend}:${target.workspaceId}`
+          let pending = seen.get(key)
+          if (pending === undefined) {
+            pending = mem.authority.resolveTarget(target, signal)
+            seen.set(key, pending)
+          }
+          return pending
+        }
+      },
+    }
+    const host = createWorktreeHost(trackedAuthority)
+    const verifySpy = vi.spyOn(host as unknown as { verifyRepo: (...args: unknown[]) => Promise<unknown> }, 'verifyRepo')
+
+    const result = workspaceWorktreeListResultSchema.parse(await host.list({
+      targets: [
+        { kind: 'workspace', backend: 'harness', workspaceId: 'ws-harness' },
+        { kind: 'workspace', backend: 'codex', workspaceId: 'ws-codex' },
+        { kind: 'workspace', backend: 'claude', workspaceId: 'ws-claude' },
+        { kind: 'workspace', backend: 'claude', workspaceId: 'ws-claude' },
+      ],
+      includeDirty: true,
+    }))
+
+    expect(result.items).toHaveLength(4)
+    expect(result.items.every(item => item.isGitRepo && item.mainRepoPath === repo)).toBe(true)
+    expect(scopeOpens).toBe(1)
+    expect(verifySpy).toHaveBeenCalledTimes(1)
   })
 })

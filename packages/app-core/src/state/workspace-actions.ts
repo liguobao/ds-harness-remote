@@ -603,8 +603,14 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
               )
               if (matchedWs !== undefined) {
                 for (const sid of matchedWs.sessionIds) {
-                  if (item.isManagedWorktree) nextSessionWorktrees[sid] = item
-                  else delete nextSessionWorktrees[sid]
+                  if (item.isManagedWorktree) {
+                    nextSessionWorktrees[sid] = item
+                  } else {
+                    const existing = nextSessionWorktrees[sid]
+                    if (existing !== undefined && (!existing.isManagedWorktree || existing.worktreePath === item.worktreePath)) {
+                      delete nextSessionWorktrees[sid]
+                    }
+                  }
                 }
               }
             }
@@ -630,7 +636,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
         const result: WorkspaceWorktreeRemoveResult = await removeWorkspaceWorktree({
           target,
           ...(options.force === undefined ? {} : { force: options.force }),
-          deleteBranch: options.deleteBranch ?? true,
+          deleteBranch: options.deleteBranch ?? false,
           unregisterWorkspace: true,
         })
         if (generation !== getConnectionGeneration()) return result

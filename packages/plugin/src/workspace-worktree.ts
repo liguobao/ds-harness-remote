@@ -52,6 +52,8 @@ export interface WorktreeResolvedTarget {
 
 export interface WorktreeAuthority {
   resolveTarget(target: WorktreeTarget, signal: AbortSignal): Promise<WorktreeResolvedTarget | undefined>
+  /** Optional scoped resolver reused across a single `list()` call to share catalog lookups. */
+  openLookupScope?(): (target: WorktreeTarget, signal: AbortSignal) => Promise<WorktreeResolvedTarget | undefined>
   registerWorktreeWorkspace(
     backend: string,
     worktreePath: string,
@@ -203,13 +205,17 @@ export class WorkspaceWorktreeHost {
       const deadlineMs = this.now() + this.timeoutMs
       const signal = this.createSignal(deadlineMs)
       const includeDirty = params.includeDirty === true
+      const resolveTarget = this.authority.openLookupScope?.()
+        ?? ((target: WorktreeTarget, targetSignal: AbortSignal) => this.authority.resolveTarget(target, targetSignal))
+      const repoByRawPath = new Map<string, RepoVerifyOutcome>()
+      const readyByCanonicalPath = new Map<string, Extract<RepoVerifyOutcome, { kind: 'ready' }>>()
       const items: WorkspaceWorktreeListItem[] = []
 
       for (const target of params.targets) {
         this.runner.assertLive()
         let resolved: WorktreeResolvedTarget | undefined
         try {
-          resolved = await this.authority.resolveTarget(target, signal)
+          resolved = await resolveTarget(target, signal)
         } catch (error) {
           this.runner.assertLive()
           if (error instanceof RpcError && (error.code === 'WORKTREE_CLOSED' || error.code === 'RPC_TIMEOUT')) {
@@ -228,7 +234,27 @@ export class WorkspaceWorktreeHost {
           continue
         }
 
-        const repo = await this.verifyRepo(resolved.workspacePath, { includeDirty, deadlineMs, signal })
+        const resolvedKey = normalizeDirForCompare(resolve(resolved.workspacePath), this.platform)
+        let repo = repoByRawPath.get(resolvedKey)
+        if (repo === undefined) {
+          const leafStat = await lstat(resolved.workspacePath).catch(() => undefined)
+          const canonicalPath = leafStat !== undefined && !leafStat.isSymbolicLink()
+            ? await realpath(resolved.workspacePath).catch(() => undefined)
+            : undefined
+          const canonicalKey = canonicalPath === undefined
+            ? undefined
+            : normalizeDirForCompare(canonicalPath, this.platform)
+          const cachedReady = canonicalKey === undefined ? undefined : readyByCanonicalPath.get(canonicalKey)
+          if (cachedReady !== undefined) {
+            repo = cachedReady
+          } else {
+            repo = await this.verifyRepo(resolved.workspacePath, { includeDirty, deadlineMs, signal })
+            if (repo.kind === 'ready' && canonicalKey !== undefined) {
+              readyByCanonicalPath.set(canonicalKey, repo)
+            }
+          }
+          repoByRawPath.set(resolvedKey, repo)
+        }
         if (repo.kind === 'invalid') {
           items.push({
             target,

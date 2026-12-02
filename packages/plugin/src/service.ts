@@ -306,31 +306,70 @@ export class HostPluginRuntime {
         () => new RpcError('WORKTREE_UNAVAILABLE', 'The session workspace is unavailable.'),
         lookupHarnessSessionRoot,
       )
-      const worktreeAuthority: WorktreeAuthority = {
-        resolveTarget: async (target, signal) => {
-          if (target.kind === 'session') {
-            const backend = target.sessionId.startsWith('codex:')
-              ? 'codex'
-              : (parsePublicSessionId(target.sessionId)?.backend ?? 'harness')
-            const workspacePath = await resolveWorktreeSessionRoot(target.sessionId, signal)
-            if (typeof workspacePath !== 'string' || workspacePath.length === 0) return undefined
-            return { backend, workspacePath }
+      const resolveWorktreeTarget = async (
+        target: Parameters<WorktreeAuthority['resolveTarget']>[0],
+        signal: AbortSignal,
+        scope?: {
+          harnessBaseline?: Promise<Awaited<ReturnType<typeof readHarnessWorkspaceBaseline>>>
+          codexRoots?: Promise<Map<string, string>>
+        },
+      ): Promise<Awaited<ReturnType<WorktreeAuthority['resolveTarget']>>> => {
+        if (target.kind === 'session') {
+          const backend = target.sessionId.startsWith('codex:')
+            ? 'codex'
+            : (parsePublicSessionId(target.sessionId)?.backend ?? 'harness')
+          const workspacePath = await resolveWorktreeSessionRoot(target.sessionId, signal)
+          if (typeof workspacePath !== 'string' || workspacePath.length === 0) return undefined
+          return { backend, workspacePath }
+        }
+        if (target.backend === 'harness') {
+          if (peerGateway?.supportsCarrier !== true) return undefined
+          const baselinePromise = scope === undefined
+            ? readHarnessWorkspaceBaseline(peerGateway, signal)
+            : (scope.harnessBaseline ??= readHarnessWorkspaceBaseline(peerGateway, signal))
+          const items = await baselinePromise
+          const found = items.find(item => item.workspaceId === target.workspaceId)
+          if (found === undefined || found.path.length === 0) return undefined
+          return { backend: 'harness', workspacePath: found.path, workspaceId: target.workspaceId }
+        }
+        if (target.backend === 'codex') {
+          let workspacePath: string | undefined
+          if (scope !== undefined) {
+            const prefix = 'codex-workspace:project:'
+            const projectId = target.workspaceId.startsWith(prefix) ? target.workspaceId.slice(prefix.length) : ''
+            if (projectId.length > 0) {
+              scope.codexRoots ??= this.codex.listWorkspaceRootPaths()
+              workspacePath = (await scope.codexRoots).get(projectId)
+            }
+          } else {
+            workspacePath = await this.codex.resolveWorkspacePath(target.workspaceId)
           }
-          if (target.backend === 'harness') {
-            if (peerGateway?.supportsCarrier !== true) return undefined
-            const items = await readHarnessWorkspaceBaseline(peerGateway, signal)
-            const found = items.find(item => item.workspaceId === target.workspaceId)
-            if (found === undefined || found.path.length === 0) return undefined
-            return { backend: 'harness', workspacePath: found.path, workspaceId: target.workspaceId }
-          }
-          if (target.backend === 'codex') {
-            const workspacePath = await this.codex.resolveWorkspacePath(target.workspaceId)
-            if (workspacePath === undefined) return undefined
-            return { backend: 'codex', workspacePath, workspaceId: target.workspaceId }
-          }
-          const workspacePath = await this.acp.resolveWorkspacePath(target.backend, target.workspaceId)
           if (workspacePath === undefined) return undefined
-          return { backend: target.backend, workspacePath, workspaceId: target.workspaceId }
+          return { backend: 'codex', workspacePath, workspaceId: target.workspaceId }
+        }
+        const workspacePath = await this.acp.resolveWorkspacePath(target.backend, target.workspaceId)
+        if (workspacePath === undefined) return undefined
+        return { backend: target.backend, workspacePath, workspaceId: target.workspaceId }
+      }
+      const worktreeAuthority: WorktreeAuthority = {
+        resolveTarget: (target, signal) => resolveWorktreeTarget(target, signal),
+        openLookupScope: () => {
+          const scope: {
+            harnessBaseline?: Promise<Awaited<ReturnType<typeof readHarnessWorkspaceBaseline>>>
+            codexRoots?: Promise<Map<string, string>>
+          } = {}
+          const resolvedByTarget = new Map<string, ReturnType<WorktreeAuthority['resolveTarget']>>()
+          return (target, signal) => {
+            const cacheKey = target.kind === 'session'
+              ? `s:${target.sessionId}`
+              : `w:${target.backend}:${target.workspaceId}`
+            let pending = resolvedByTarget.get(cacheKey)
+            if (pending === undefined) {
+              pending = resolveWorktreeTarget(target, signal, scope)
+              resolvedByTarget.set(cacheKey, pending)
+            }
+            return pending
+          }
         },
         registerWorktreeWorkspace: async (backend, worktreePath, title, parentWorkspaceId, signal) => {
           if (backend === 'harness') {
@@ -350,7 +389,7 @@ export class HostPluginRuntime {
             return workspaceId
           }
           if (backend === 'codex') {
-            return parentWorkspaceId
+            return this.codex.registerWorkspacePath(worktreePath, title, parentWorkspaceId)
           }
           return this.acp.registerWorkspacePath(backend, worktreePath, title)
         },
@@ -373,7 +412,7 @@ export class HostPluginRuntime {
             return res?.ok === true
           }
           if (backend === 'codex') {
-            return false
+            return this.codex.unregisterWorkspacePath(worktreePath)
           }
           return this.acp.unregisterWorkspacePath(backend, worktreePath)
         },

@@ -279,6 +279,79 @@ describe('CodexRemoteDomain', () => {
           },
         },
         {
+          name: 'registers and unregisters managed worktree directories as dedicated CodeX projects with legacy fallback',
+          run: async () => {
+            const { root } = await directories()
+            const canonicalRoot = await realpath(root)
+            const wtDir = join(root, '.dsh', 'gitworktree', 'wt-codex')
+            await mkdir(wtDir, { recursive: true })
+            const canonicalWtDir = await realpath(wtDir)
+
+            const app = new FakeAppServer(root)
+            const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+            await domain.start()
+
+            const createdWorkspaceId = await domain.registerWorkspacePath(wtDir, 'wt-codex', 'codex-workspace:project:allowed-project')
+            expect(createdWorkspaceId).toBe('codex-workspace:project:created-project')
+            const createCall = app.calls.find(call => call.method === 'project/create')
+            expect(createCall).toMatchObject({
+              method: 'project/create',
+              params: {
+                name: 'wt-codex',
+                roots: [{ path: canonicalWtDir }],
+              },
+            })
+
+            const reusedWorkspaceId = await domain.registerWorkspacePath(root, 'allowed', 'codex-workspace:project:fallback')
+            expect(reusedWorkspaceId).toBe('codex-workspace:project:allowed-project')
+
+            const rootMap = await domain.listWorkspaceRootPaths()
+            expect(rootMap.get('allowed-project')).toBe(root)
+
+            // Fallback when upstream CodeX App Server lacks project/create.
+            const legacyApp = new FakeAppServer(root)
+            const origCall = legacyApp.call.bind(legacyApp)
+            legacyApp.call = async (method: string, params: unknown) => {
+              if (method === 'project/create') {
+                throw new CodexAppServerError('METHOD_NOT_FOUND', 'method not found')
+              }
+              return origCall(method, params)
+            }
+            const legacyDomain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => legacyApp)
+            await legacyDomain.start()
+            await expect(
+              legacyDomain.registerWorkspacePath(wtDir, 'wt-codex', 'codex-workspace:project:allowed-project'),
+            ).resolves.toBe('codex-workspace:project:allowed-project')
+
+            // Unregister removes the matching project when present in authority.
+            const deleteDomainApp = new FakeAppServer(root)
+            const deleteDomainOrig = deleteDomainApp.call.bind(deleteDomainApp)
+            deleteDomainApp.call = async (method: string, params: unknown) => {
+              if (method === 'project/list') {
+                return {
+                  data: [
+                    { id: 'allowed-project', name: 'Allowed', roots: [{ path: canonicalRoot }], position: 0, createdAt: 1, updatedAt: 2 },
+                    { id: 'wt-project', name: 'wt-codex', roots: [{ path: canonicalWtDir }], position: 1, createdAt: 1, updatedAt: 2 },
+                  ],
+                  nextCursor: null,
+                }
+              }
+              return deleteDomainOrig(method, params)
+            }
+            const deleteDomain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => deleteDomainApp)
+            await deleteDomain.start()
+            await expect(deleteDomain.unregisterWorkspacePath(wtDir)).resolves.toBe(true)
+            expect(deleteDomainApp.calls.find(call => call.method === 'project/delete')).toEqual({
+              method: 'project/delete',
+              params: { projectId: 'wt-project' },
+            })
+
+            await deleteDomain.close()
+            await legacyDomain.close()
+            await domain.close()
+          },
+        },
+        {
           name: 'lists only directories inside the CodeX workspace authority',
           run: async () => {
             const { base, root, outside } = await directories()

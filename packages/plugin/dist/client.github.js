@@ -6355,7 +6355,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         if (!(selectedHost === void 0 || targetPath === "" || !createWorkspace && targetBackend === "codex" && targetCodexWorkspaceId === void 0 || !createWorkspace && targetBackend === "cursor" && targetCursorWorkspaceId === void 0 && targetPath === "" || !createWorkspace && targetBackend === "antigravity" && targetAntigravityWorkspaceId === void 0 && targetPath === "")) {
           setBusy(!0), setError(void 0);
           try {
-            let nextStatus = await (targetBackend === "codex" ? createWorkspace ? props.control("codex.workspace.create", {
+            let nextStatus = await (targetBackend === "codex" ? createWorkspace || targetCodexWorkspaceId === void 0 && targetPath !== "" ? props.control("codex.workspace.create", {
               targetDeviceId: selectedHost.deviceId,
               path: targetPath
             }) : props.control("codex.workspace.open", {
@@ -6441,7 +6441,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           await openWorkspace({
             backend: workspaceBackend,
             path: created.worktreePath,
-            ...created.workspaceId === void 0 ? {} : { workspaceId: created.workspaceId }
+            ...created.workspaceId === void 0 || workspaceBackend === "codex" && created.workspaceId === activeSelectedWorkspaceId ? {} : { workspaceId: created.workspaceId }
           });
         } catch (reason) {
           setError(messageOf(reason, t)), setBusy(!1);
@@ -6455,7 +6455,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             targetDeviceId: selectedHost.deviceId,
             target,
             force,
-            deleteBranch: !0,
+            deleteBranch: !1,
             unregisterWorkspace: !0
           });
           setDirtyConfirm(void 0), setNotice(t("worktreeCleaned", { branch: removed.branch ?? branch })), backend === "harness" ? setWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "codex" ? setCodexWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "cursor" ? setCursorWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "antigravity" ? setAntigravityWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "pi" ? setPiWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "opencode" ? setOpencodeWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "claude" ? setClaudeWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "hermes" ? setHermesWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "kimi" ? setKimiWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : setCustomAcpWorkspaces((prev) => ({

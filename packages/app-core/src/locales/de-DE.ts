@@ -1387,7 +1387,7 @@ const deDE = {
     newSessionSwitchHint: (count: number) => `Wechsel zu ${count} ${count === 1 ? 'vorhandener Sitzung' : 'vorhandenen Sitzungen'} möglich`,
     originSessionSection: 'Ursprungssitzung erkannt',
     existingSessionsSection: 'Vorhandene Sitzungen in diesem Arbeitsbereich',
-    continueInOrigin: (target: string) => `Zur ${target}-Ursprungssitzung zurückren`,
+    continueInOrigin: (target: string) => `Zur ${target}-Ursprungssitzung zurückkehren`,
     continueInExisting: (target: string) => `Zur gewählten ${target}-Sitzung wechseln`,
     handoffExistingSuccess: 'Zielsitzung geöffnet',
     badgeFrom: (from: string) => `Von ${from}`,
