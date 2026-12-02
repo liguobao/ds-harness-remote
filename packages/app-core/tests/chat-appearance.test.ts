@@ -92,7 +92,7 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
         const expectedHighlight = paletteHighlightTokens(id, scheme)
         const swatch = CHAT_ACCENT_SWATCHES[id][scheme]
 
-        expect(theme.background).toBe(scheme === 'dark' ? '#000000' : '#FFFFFF')
+        expect(theme.background).toBe(scheme === 'dark' ? '#121212' : '#FFFFFF')
         expect(theme.card).toBe(expectedNeutral.card)
         expect(theme.surface).toBe(expectedNeutral.surface)
         expect(theme.grouped).toBe(expectedNeutral.grouped)
@@ -183,10 +183,36 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
     expect(skyLight.ink).toBe('#0D0D0D')
 
     const graphiteDark = resolveThemeColors('dark', 'graphite')
-    expect(graphiteDark.background).toBe('#000000')
-    expect(graphiteDark.surface).toBe('#171717')
+    expect(graphiteDark.background).toBe('#121212')
+    expect(graphiteDark.surface).toBe('#1E1E1E')
     expect(graphiteDark.primary).toBe('#A3A19F')
     expect(graphiteDark.onPrimary).toBe('#1F1E1C')
+  })
+
+  it('keeps the dark neutral surface ladder monotonically brightening from canvas to elevated chrome', () => {
+    const dark = DARK_NEUTRAL_SURFACE
+
+    const ladder = [
+      dark.background,
+      dark.grouped,
+      dark.codeSurface,
+      dark.card,
+      dark.toolSurface,
+      dark.surfaceMuted,
+      dark.surfaceStrong,
+      dark.elevated,
+    ] as const
+
+    for (let i = 1; i < ladder.length; i += 1) {
+      expect(relativeLuminance(ladder[i]!)).toBeGreaterThan(relativeLuminance(ladder[i - 1]!))
+    }
+
+    // Same-surface tokens must stay in lockstep with their ladder slot.
+    expect(dark.surface).toBe(dark.card)
+    expect(dark.cardOpaque).toBe(dark.card)
+    expect(dark.codeHeader).toBe(dark.toolSurface)
+    // The code surface must never sink back below the canvas (issue #735 regression guard).
+    expect(relativeLuminance(dark.codeSurface)).toBeGreaterThan(relativeLuminance(dark.background))
   })
 
   it('derives syntax palettes from the active color palette with >=4.5:1 contrast, no comment collisions, and stable cache hits', () => {
@@ -215,7 +241,7 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
     expect(skySyntax.plain).toBe(skyLight.ink)
 
     const skyDarkSyntax = syntaxPaletteForTheme(skyLight, 'dark', 'sky')
-    expect(skyDarkSyntax.background).toBe('#111113')
+    expect(skyDarkSyntax.background).toBe('#181A1E')
     expect(skyDarkSyntax.plain).toBe('#F5F5F5')
 
     const sm = resolveChatMetrics({ ...DEFAULT_CHAT_APPEARANCE, fontScale: 'sm' })
