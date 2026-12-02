@@ -63,7 +63,7 @@
           "backgroundColor": "#FFFFFF",
           "dark": {
             "image": "./assets/splash-brand-dark.png",
-            "backgroundColor": "#000000"
+            "backgroundColor": "#121212"
           }
         }
       ],

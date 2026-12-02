@@ -294,6 +294,16 @@ export const COLOR_PALETTES: Readonly<Record<ThemePaletteId, ColorPaletteDefinit
 
 export const DEFAULT_THEME_PALETTE: ThemePaletteId = 'indigo'
 
+/**
+ * Semantic health green (online dots, success states). Fixed across schemes and
+ * accent palettes on purpose: green always means healthy, never an accent choice.
+ * `STATUS_GREEN` paints dots and dark-scheme success fills; `STATUS_GREEN_STRONG`
+ * is the same hue deepened just enough for light-scheme fills that carry white
+ * text to satisfy WCAG AA (plain `STATUS_GREEN` on white is only ~3.3:1).
+ */
+export const STATUS_GREEN = '#16A34A'
+export const STATUS_GREEN_STRONG = '#15803D'
+
 export const LEGACY_ACCENT_ALIASES: Readonly<Record<string, ThemePaletteId>> = {
   deepseek: 'paper',
   emerald: 'sage',
@@ -384,17 +394,20 @@ export const LIGHT_NEUTRAL_SURFACE = {
 } as const
 
 export const DARK_NEUTRAL_SURFACE = {
-  background: '#000000',
-  surface: '#171717',
-  card: '#171717',
-  cardOpaque: '#171717',
-  grouped: '#171717',
-  elevated: '#1C1C1E',
-  surfaceStrong: '#262626',
-  surfaceMuted: '#222222',
-  toolSurface: '#1D1D1F',
-  codeSurface: '#111113',
-  codeHeader: '#1D1D1F',
+  // Near-black canvas plus a monotonically brightening surface ladder (see issue #735):
+  // background < grouped < codeSurface < card < toolSurface/codeHeader < surfaceMuted <
+  // surfaceStrong < elevated. Pure black is avoided to prevent halation and layer collapse.
+  background: '#121212',
+  surface: '#1E1E1E',
+  card: '#1E1E1E',
+  cardOpaque: '#1E1E1E',
+  grouped: '#141416',
+  elevated: '#2A2D31',
+  surfaceStrong: '#282A2E',
+  surfaceMuted: '#24262A',
+  toolSurface: '#222428',
+  codeSurface: '#181A1E',
+  codeHeader: '#222428',
   ink: '#F5F5F5',
   muted: '#B4B4B4',
   subtle: '#9A9A9A',
@@ -447,7 +460,7 @@ export function paletteHighlightTokens(
 }
 
 /**
- * Builds the full page `ThemeColors` by pairing pure white/black neutral canvas and chrome
+ * Builds the full page `ThemeColors` by pairing a near-black (dark) or white (light) neutral canvas and chrome
  * (`LIGHT_NEUTRAL_SURFACE` / `DARK_NEUTRAL_SURFACE`) with palette highlights & `userBubble`
  * derived from the selected 10-stop palette (`50..900`) and Sage / Amber / Crimson semantic
  * status tokens; memoized by `(paletteId, scheme)`.
@@ -468,8 +481,8 @@ export function buildThemeFromPalette(
 
   const semantic = scheme === 'dark'
     ? {
-        onlineDot: sage[400],
-        success: sage[400],
+        onlineDot: STATUS_GREEN,
+        success: STATUS_GREEN,
         successSoft: sage[900],
         onSuccess: sage[900],
         warning: amber[400],
@@ -480,8 +493,8 @@ export function buildThemeFromPalette(
         onDanger: crimson[900],
       }
     : {
-        onlineDot: '#16A34A',
-        success: sage[700],
+        onlineDot: STATUS_GREEN,
+        success: STATUS_GREEN_STRONG,
         successSoft: sage[50],
         onSuccess: '#FFFFFF',
         warning: amber[700],
