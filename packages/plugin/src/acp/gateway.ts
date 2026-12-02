@@ -1,4 +1,10 @@
-import { createEvent, encodeMessage, MAX_SECURE_MESSAGE_BYTES, type AcpAuthDiagnostic } from '@dsh-remote/protocol'
+import {
+  createEvent,
+  encodeMessage,
+  MAX_SECURE_MESSAGE_BYTES,
+  type AcpAuthDiagnostic,
+  type WorkspaceGitTurnOutcome,
+} from '@dsh-remote/protocol'
 import { IsolatedAcpClient } from './adapters/isolated-process.js'
 import { WorkspaceBridge, WorkspaceBridgeState, type RemoteTerminalSpawner } from '../workspace-bridge.js'
 import { TerminalPolicy } from '../terminal-policy.js'
@@ -15,6 +21,7 @@ import {
 } from '../config.js'
 import { acpApprovalItemId, type AttentionBackendObserver } from '../attention-tracker.js'
 import { DetachedApprovalBudget } from '../detached-approval-budget.js'
+import { raceTurnStarting, type TurnDiffLifecycleObserver } from '../workspace-turn-diff.js'
 import type { PeerConnectionContext } from '../connection-controller.js'
 import type { SafeLogger } from '../logging.js'
 import { RpcError } from '../safe-error.js'
@@ -162,7 +169,7 @@ export class AcpRemoteGateway {
   private readonly promptsInProgress = new Map<string, PromptTask>()
   private readonly cancelledSessions = new Set<string>()
   /** Identity fences asynchronous Pi preparation from a later retry of the same session. */
-  private readonly preparingPrompts = new Map<string, { cancelled: boolean }>()
+  private readonly preparingPrompts = new Map<string, { cancelled: boolean; turnId?: string }>()
   private readonly turnCatchUp = new Map<string, Array<{ method: string; params: unknown }>>()
 
   private startPromise?: Promise<void>
@@ -209,6 +216,7 @@ export class AcpRemoteGateway {
     detachedApprovalGraceSec: number = DEFAULT_DETACHED_APPROVAL_GRACE_SEC,
     private readonly attention?: AttentionBackendObserver,
     private readonly detachedApprovalBudget: DetachedApprovalBudget = new DetachedApprovalBudget(),
+    private readonly turnDiff?: TurnDiffLifecycleObserver,
   ) {
     this.detachedApprovalGraceMs = clampDetachedApprovalGraceSec(detachedApprovalGraceSec) * 1_000
     this.customCreateAcp = createAcp !== undefined
@@ -1151,7 +1159,7 @@ export class AcpRemoteGateway {
       this.cancelledSessions.delete(sessionId)
       const preparationBackend = this.sessionBackends.get(sessionId)
       if (preparationBackend && (scoped || this.requiresPrePromptLoad(preparationBackend))) {
-        const preparation = { cancelled: false }
+        const preparation = { cancelled: false, turnId: task.turnId }
         this.preparingPrompts.set(sessionId, preparation)
         try {
           const cwd = await this.catalogSessionCwd(preparationBackend, sessionId)
@@ -1178,6 +1186,13 @@ export class AcpRemoteGateway {
           sessionId: shortSessionId(sessionId),
         })
       }
+      await raceTurnStarting(this.turnDiff, `${backend}:${sessionId}`, task.turnId)
+      if (this.promptsInProgress.get(sessionId) !== task || this.cancelledSessions.has(sessionId) || this.closed) {
+        if (this.promptsInProgress.get(sessionId) === task) this.promptsInProgress.delete(sessionId)
+        this.turnDiff?.onTurnEnded(`${backend}:${sessionId}`, 'stopped', task.turnId)
+        return { accepted: false, stopReason: 'cancelled' }
+      }
+      assertCurrent()
       this.turnCatchUp.set(sessionId, [])
       this.attention?.onSessionRunning(this.attentionSessionInfo(backend, sessionId))
       void this.runPromptInBackground(sessionId, upstreamPromptParams, task)
@@ -1195,7 +1210,10 @@ export class AcpRemoteGateway {
         preparation.cancelled = true
         this.preparingPrompts.delete(sessionId)
         this.promptsInProgress.delete(sessionId)
-        if (cancelBackend !== undefined) this.attention?.onSessionCancelled('acp', `${cancelBackend}:${sessionId}`, cancelBackend)
+        if (cancelBackend !== undefined) {
+          this.attention?.onSessionCancelled('acp', `${cancelBackend}:${sessionId}`, cancelBackend)
+          this.turnDiff?.onTurnEnded(`${cancelBackend}:${sessionId}`, 'stopped', preparation.turnId)
+        }
         return { stopReason: 'cancelled' }
       }
       const pending = [...this.approvals].filter(([, approval]) => approval.sessionId === sessionId && approval.backend === cancelBackend)
@@ -1225,13 +1243,23 @@ export class AcpRemoteGateway {
     const accepted = () => !this.closed && this.promptsInProgress.get(sessionId) === task
     const current = () => accepted() && !this.pendingReconfiguration.has(task.backend)
       && this.backendInstances.get(task.backend)?.client === task.client
+    const publicSessionId = `${task.backend}:${sessionId}`
+    let turnDiffEnded = false
+    const endTurnDiff = (outcome: WorkspaceGitTurnOutcome) => {
+      if (turnDiffEnded) return
+      turnDiffEnded = true
+      this.turnDiff?.onTurnEnded(publicSessionId, outcome, task.turnId)
+    }
     try {
       const result = await task.client.call('session/prompt', params)
       // Cursor emits final session/update lines before the JSON-RPC result.
       // Those notifications are queued on inboundChain; drain it before we
       // snapshot catch-up or the Client only sees an empty prompt_completed.
       await this.inboundChain
-      if (!current()) return
+      if (!current()) {
+        endTurnDiff('stopped')
+        return
+      }
       const stopReason = isRecord(result) && typeof result.stopReason === 'string'
         ? result.stopReason
         : 'end_turn'
@@ -1248,18 +1276,26 @@ export class AcpRemoteGateway {
         ...(usage ? { usage } : {}),
       }, catchUp)
       if (stopReason === 'cancelled' || this.cancelledSessions.has(sessionId)) {
+        endTurnDiff('stopped')
         this.attention?.onSessionCancelled('acp', `${task.backend}:${sessionId}`, task.backend)
       } else {
+        endTurnDiff('completed')
         this.attention?.onSessionCompleted({
           ...this.attentionSessionInfo(task.backend, sessionId),
           failed: false,
         })
       }
     } catch (error) {
-      if (!accepted()) return
+      if (!accepted()) {
+        endTurnDiff('failed')
+        return
+      }
       this.logger?.warn('ACP session/prompt failed', { code: errorCode(error) })
       await this.inboundChain.catch(() => undefined)
-      if (!accepted()) return
+      if (!accepted()) {
+        endTurnDiff('failed')
+        return
+      }
       const catchUp = takeTurnCatchUp(this.turnCatchUp, sessionId)
       const upstreamError = readSessionUpstreamFailure(error)
       await this.publishPromptTerminal(sessionId, task, {
@@ -1267,12 +1303,14 @@ export class AcpRemoteGateway {
         code: errorCode(error),
         ...(upstreamError ? { error: upstreamError } : {}),
       }, catchUp).catch(() => undefined)
+      endTurnDiff('failed')
       this.attention?.onSessionCompleted({
         ...this.attentionSessionInfo(task.backend, sessionId),
         failed: true,
         summary: errorCode(error),
       })
     } finally {
+      endTurnDiff('stopped')
       if (this.promptsInProgress.get(sessionId) === task) {
         this.promptsInProgress.delete(sessionId)
         this.invalidateSessionHistory(sessionId)
@@ -1553,6 +1591,15 @@ export class AcpRemoteGateway {
     }
     this.requireAcp(parsed.backend)
     this.requireSessionOwner(connectionId, parsed.nativeId)
+    return session.cwd
+  }
+
+  /** Host-level workspace lookup (independent of a specific peer connection) for turn-diff capture. */
+  resolveSessionWorkspaceForHost(publicId: string): string | undefined {
+    if (this.closed) return undefined
+    const parsed = parsePublicSessionId(publicId)
+    const session = parsed ? this.sessionCwds.get(parsed.nativeId) : undefined
+    if (!parsed || !session || session.backend !== parsed.backend) return undefined
     return session.cwd
   }
 

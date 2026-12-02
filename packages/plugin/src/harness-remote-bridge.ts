@@ -24,6 +24,7 @@ import {
   MAX_HARNESS_API_TRANSFER_BYTES,
   MAX_SECURE_MESSAGE_BYTES,
   TRANSFER_IDLE_MS,
+  type WorkspaceGitTurnOutcome,
 } from '@dsh-remote/protocol'
 import { z } from 'zod'
 import { TerminalPolicy, TERMINAL_CALLS, TERMINAL_STREAMS } from './terminal-policy.js'
@@ -38,6 +39,7 @@ import { CodexWorkspaceBridge } from './codex-workspace-bridge.js'
 import { BOT_REMOTE_OPERATION_SET, sanitizeBotRequestBody, sanitizeBotResponseJson } from './plugin-route-bridge.js'
 import { compareVersions } from './version-compare.js'
 import { createTransferSchemas, PeerTransferStore } from './virtual-peer-transfer.js'
+import { extractSessionIdFromGatewayPayload } from './session-history-cache.js'
 import {
   countSessionListRows,
   filterSessionListProjections,
@@ -45,6 +47,7 @@ import {
   type HostSessionListCache,
   type SessionListLookupResult,
 } from './session-list-cache.js'
+import { raceTurnStarting, type TurnDiffLifecycleObserver } from './workspace-turn-diff.js'
 
 export { filterSessionListProjections } from './session-list-cache.js'
 
@@ -374,6 +377,7 @@ export class HarnessRemoteBridge {
     private readonly attachmentHostPath?: (ref: MessageFileAttachment) => string | undefined,
     private readonly forwardedEventsObserver?: HarnessForwardedEventsObserver,
     private readonly sessionListCache?: HostSessionListCache,
+    private readonly turnDiff?: TurnDiffLifecycleObserver,
   ) {
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : undefined
   }
@@ -460,6 +464,7 @@ export class HarnessRemoteBridge {
     const signal = AbortSignal.any([this.lifetime.signal, controller.signal])
     const invalidatesSessionList = SESSION_LIST_INVALIDATING_ENDPOINTS.has(params.endpoint)
     let dispatchedInvalidatingCall = false
+    let promptSessionId: string | undefined
     try {
       let nativePayload = normalizeWorkspaceRequestPayload(params.endpoint, params.payload, this.harnessVersion)
       nativePayload = await normalizeSessionAttachmentPayload(params.endpoint, nativePayload, this.harnessVersion, this.gateway, signal)
@@ -477,6 +482,12 @@ export class HarnessRemoteBridge {
           || (params.endpoint === 'workspaceFiles/list' && this.requiresWorkspaceTreeContainment()))) {
         nativePayload = await this.assertNativeWorkspaceFileCall(params.endpoint, nativePayload, signal)
       }
+      if (params.endpoint === 'session/prompt') {
+        promptSessionId = extractSessionIdFromGatewayPayload(nativePayload)
+        if (promptSessionId !== undefined && this.turnDiff !== undefined) {
+          await raceTurnStarting(this.turnDiff, promptSessionId)
+        }
+      }
       if (invalidatesSessionList) {
         this.sessionListCache?.invalidate()
         dispatchedInvalidatingCall = true
@@ -489,6 +500,9 @@ export class HarnessRemoteBridge {
           : params.endpoint === 'session/list' && this.sessionListCache !== undefined && isDefaultSessionListPayload(nativePayload)
             ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal)).result
             : await this.dispatchWithOfficeFallback(params.endpoint, nativePayload, signal)
+      if (promptSessionId !== undefined && !nativeResult.ok) {
+        this.turnDiff?.onTurnEnded(promptSessionId, 'failed')
+      }
       if (validatedDsBotBody !== undefined && nativeResult.ok) {
         nativeResult = {
           ...nativeResult,
@@ -559,6 +573,9 @@ export class HarnessRemoteBridge {
           ? compactHistory(filteredResult) : filteredResult)
       return reservation === undefined ? wireResult : this.terminal.result(params.endpoint, params.payload, wireResult, reservation)
     } catch (error) {
+      if (promptSessionId !== undefined) {
+        this.turnDiff?.onTurnEnded(promptSessionId, 'failed')
+      }
       if (reservation !== undefined) this.terminal.result(params.endpoint, params.payload, { ok: false, error: { code: 'FAILED', message: '', details: {} } }, reservation)
       if (params.endpoint === 'directoryPicker/list') {
         const result = await this.directoryList(params.payload, signal)
@@ -914,9 +931,30 @@ export class HarnessRemoteBridge {
       else signal.addEventListener('abort', notifyClosed, { once: true })
     }
     try {
+      let followSessionId = sessionId
       for await (const value of source) {
         if (signal.aborted) break
         if (sessionId !== undefined) this.messageFiles.observe(sessionId, value)
+        if (historyFollow && isRecord(value)) {
+          if (followSessionId === undefined && value.type === 'snapshot' && isRecord(value.header)) {
+            const headerId = typeof value.header.sessionId === 'string'
+              ? value.header.sessionId
+              : typeof value.header.id === 'string'
+                ? value.header.id
+                : undefined
+            if (headerId !== undefined && headerId.length > 0) followSessionId = headerId
+          }
+          if (followSessionId !== undefined && value.type === 'event' && isRecord(value.event)) {
+            const event = value.event
+            const data = isRecord(event.data) ? event.data : undefined
+            const turnStr = extractHarnessTurnId(data)
+            if (event.type === 'turn/start') {
+              this.turnDiff?.onTurnStarted(followSessionId, turnStr)
+            } else if (event.type === 'turn/end') {
+              this.turnDiff?.onTurnEnded(followSessionId, mapHarnessTurnEndOutcome(data?.reason), turnStr)
+            }
+          }
+        }
         if (forwardedEvents) {
           if (this.sessionListCache !== undefined && isRecord(value) && value.type === 'emit'
             && typeof value.event === 'string' && SESSION_LIST_INVALIDATING_EVENTS.has(value.event)) {
@@ -1630,4 +1668,25 @@ function remoteOwnedBundleRow(row: Record<string, unknown>, plugin: boolean): bo
     || row.rows.some(value => !isRecord(value) || remoteModule(value.moduleName))
     || (Array.isArray(row.overrides)
       && row.overrides.some(value => remoteModule(value))))
+}
+
+function extractHarnessTurnId(data: Record<string, unknown> | undefined): string | undefined {
+  if (data === undefined) return undefined
+  if (typeof data.nativeTurnId === 'string' && data.nativeTurnId.length > 0) return data.nativeTurnId
+  if (typeof data.turn === 'string' && data.turn.length > 0) return data.turn
+  if (typeof data.turn === 'number' && Number.isFinite(data.turn)) return String(data.turn)
+  return undefined
+}
+
+function mapHarnessTurnEndOutcome(reason: unknown): WorkspaceGitTurnOutcome {
+  const kind = typeof reason === 'string'
+    ? reason
+    : isRecord(reason) && typeof reason.kind === 'string'
+      ? reason.kind
+      : 'completed'
+  if (kind === 'error' || kind === 'failed') return 'failed'
+  if (kind === 'interrupted' || kind === 'cancelled' || kind === 'canceled' || kind === 'aborted' || kind === 'stopped') {
+    return 'stopped'
+  }
+  return 'completed'
 }
