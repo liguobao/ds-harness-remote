@@ -265,7 +265,7 @@ export function createMarkdownStyles(
     checkboxChecked: { width: m.checkboxSize, height: m.checkboxSize, borderRadius: Math.max(4, Math.round(m.checkboxSize * 0.25)), alignItems: 'center', justifyContent: 'center' as const, marginRight: 8, marginTop: Math.max(2, Math.round((m.bodyLineHeight - m.checkboxSize) / 2)) },
     checkboxUnchecked: { width: m.checkboxSize, height: m.checkboxSize, borderRadius: Math.max(4, Math.round(m.checkboxSize * 0.25)), borderWidth: 1.5, marginRight: 8, marginTop: Math.max(2, Math.round((m.bodyLineHeight - m.checkboxSize) / 2)) },
     rule: { height: StyleSheet.hairlineWidth, backgroundColor: colors.separator, marginTop: m.headingTopGap, marginBottom: m.paragraphGap },
-    tableContainer: { alignSelf: 'stretch', marginVertical: m.paragraphGap },
+    tableContainer: { alignSelf: 'stretch', flexGrow: 0, flexShrink: 0, marginVertical: m.paragraphGap },
     tableScrollContent: { minWidth: '100%' },
     table: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, borderRadius: radius.sm, overflow: 'hidden', minWidth: '100%' },
     tableRow: { flexDirection: 'row', minWidth: '100%' },

@@ -310,6 +310,7 @@ describe('RpcRouter', () => {
     const workspaceGit = {
       status: vi.fn(async () => ({ branch: 'main' })),
       diff: vi.fn(async () => ({ files: [] })),
+      turns: vi.fn(async () => ({ isGitRepo: true, turns: [] })),
       closeAll: vi.fn(async () => undefined),
     }
     const router = new RpcRouter(
