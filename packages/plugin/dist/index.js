@@ -111720,7 +111720,7 @@ var AcpRemoteGateway = class {
       this.requireAcp(backend);
       const persistedPreset = this.sessionPermissions.get(conversationId) ?? await this.workspaceStore.getSessionPermission(conversationId);
       if (persistedPreset) this.sessionPermissions.set(conversationId, persistedPreset);
-      const activeTurnId2 = includeWatermark ? this.promptsInProgress.get(conversationId)?.turnId : void 0;
+      const currentActiveTurnId = () => includeWatermark ? this.promptsInProgress.get(conversationId)?.turnId : void 0;
       if (this.isNativeCatalogBackend(backend)) {
         const cwd2 = await this.catalogSessionCwd(backend, conversationId);
         assertCurrent();
@@ -111729,12 +111729,13 @@ var AcpRemoteGateway = class {
         if (!client.history) {
           if (scoped) throw new RpcError("ACP_HISTORY_UNAVAILABLE", "This backend cannot read session history.");
           const snapshotStreamSeq3 = includeWatermark ? this.currentStreamSeq(conversationId) : void 0;
+          const activeTurnId4 = currentActiveTurnId();
           return {
             events: [],
             ...paginated ? { hasMore: false } : {},
             running: this.hasTurnInFlight(conversationId),
             ...snapshotStreamSeq3 !== void 0 ? { streamSeq: snapshotStreamSeq3 } : {},
-            ...activeTurnId2 !== void 0 ? { activeTurnId: activeTurnId2 } : {},
+            ...activeTurnId4 !== void 0 ? { activeTurnId: activeTurnId4 } : {},
             ...persistedPreset ? { permissionPreset: persistedPreset } : {}
           };
         }
@@ -111774,12 +111775,13 @@ var AcpRemoteGateway = class {
         const page = paginated ? sliceAcpHistoryEvents(fullEvents, beforeSeq, maxMessages) : void 0;
         const events2 = page ? page.events : fullEvents;
         const nonEmptyModes = cachedMeta?.modes && Array.isArray(cachedMeta.modes.availableModes) && cachedMeta.modes.availableModes.length > 0 ? cachedMeta.modes : void 0;
+        const activeTurnId3 = currentActiveTurnId();
         return {
           events: events2,
           ...page ? { hasMore: page.hasMore, ...page.oldestSeq !== void 0 ? { oldestSeq: page.oldestSeq } : {} } : {},
           running: this.hasTurnInFlight(conversationId),
           ...snapshotStreamSeq2 !== void 0 ? { streamSeq: snapshotStreamSeq2 } : {},
-          ...activeTurnId2 !== void 0 ? { activeTurnId: activeTurnId2 } : {},
+          ...activeTurnId3 !== void 0 ? { activeTurnId: activeTurnId3 } : {},
           ...persistedPreset ? { permissionPreset: persistedPreset } : {},
           ...nonEmptyModes ? { modes: nonEmptyModes } : {},
           ...cachedMeta?.commands && cachedMeta.commands.length > 0 ? { commands: cachedMeta.commands } : {}
@@ -111787,12 +111789,13 @@ var AcpRemoteGateway = class {
       }
       if (backend !== "antigravity") {
         const snapshotStreamSeq2 = includeWatermark ? this.currentStreamSeq(conversationId) : void 0;
+        const activeTurnId3 = currentActiveTurnId();
         return {
           events: [],
           ...paginated ? { hasMore: false } : {},
           running: this.hasTurnInFlight(conversationId),
           ...snapshotStreamSeq2 !== void 0 ? { streamSeq: snapshotStreamSeq2 } : {},
-          ...activeTurnId2 !== void 0 ? { activeTurnId: activeTurnId2 } : {}
+          ...activeTurnId3 !== void 0 ? { activeTurnId: activeTurnId3 } : {}
         };
       }
       if (paginated) {
@@ -111809,13 +111812,14 @@ var AcpRemoteGateway = class {
           sessionId: shortSessionId(rawSessionId),
           eventCount: page.events.length
         });
+        const activeTurnId3 = currentActiveTurnId();
         return {
           events: page.events,
           hasMore: page.hasMore,
           ...page.oldestSeq !== void 0 ? { oldestSeq: page.oldestSeq } : {},
           running: this.hasTurnInFlight(conversationId),
           ...snapshotStreamSeq2 !== void 0 ? { streamSeq: snapshotStreamSeq2 } : {},
-          ...activeTurnId2 !== void 0 ? { activeTurnId: activeTurnId2 } : {},
+          ...activeTurnId3 !== void 0 ? { activeTurnId: activeTurnId3 } : {},
           ...persistedPreset ? { permissionPreset: persistedPreset } : {}
         };
       }
@@ -111828,6 +111832,7 @@ var AcpRemoteGateway = class {
         sessionId: shortSessionId(rawSessionId),
         eventCount: events.length
       });
+      const activeTurnId2 = currentActiveTurnId();
       return {
         events,
         running: this.hasTurnInFlight(conversationId),

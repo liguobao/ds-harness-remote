@@ -15,7 +15,8 @@ import { useAttentionStore } from './attention-store'
 import { reconcileActiveCodexSession } from './codex-reconcile'
 import { settleTurnItems } from './event-reducer'
 import { isPendingInteraction, isTerminalLocalMessage } from './message-helpers'
-import { ACP_PAGE_SIZE, acpClientForBackend, resolveAcpHistoryPage } from './session-actions'
+import { ACP_PAGE_SIZE, acpClientForBackend } from './session-actions'
+import { reconcileAcpTailPage } from './acp-backend-helpers'
 import type { SessionAccess } from './session-runtime'
 import type { AppState } from './store-state'
 import { disconnected } from './store-state'
@@ -427,15 +428,18 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
                 const preserved = existing.filter(item =>
                   isTerminalLocalMessage(item) || isPendingInteraction(item))
                 const merged = settleTurnItems(finalizeAssistantLive(mergeAcpHistoryAndLive(folded, preserved)))
-                const paged = resolveAcpHistoryPage(selected.sessionId, merged, details)
-                if (canPersistSnapshot) saveSessionMessagesSnapshot(memoryScope, selected.sessionId, paged.tail)
+                const reconciled = reconcileAcpTailPage(selected.sessionId, existing, merged, details, {
+                  historyHasMore: state.historyHasMore,
+                  oldestLoadedSeq: state.oldestLoadedSeq,
+                })
+                if (canPersistSnapshot) saveSessionMessagesSnapshot(memoryScope, selected.sessionId, reconciled.snapshotTail)
                 return {
                   selectedSession: updated,
                   sessions: state.sessions.map(item => item.sessionId === selected.sessionId ? updated : item),
-                  messages: { ...state.messages, [selected.sessionId]: paged.tail },
+                  messages: { ...state.messages, [selected.sessionId]: reconciled.messages },
                   historyTurnIncomplete: false,
-                  historyHasMore: paged.historyHasMore,
-                  oldestLoadedSeq: paged.oldestLoadedSeq,
+                  historyHasMore: reconciled.historyHasMore,
+                  oldestLoadedSeq: reconciled.oldestLoadedSeq,
                 }
               }
               // Backends without history replay (e.g. legacy Cursor) return empty events:

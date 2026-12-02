@@ -1005,11 +1005,13 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               set(state => {
                 const prevList = state.messages[session.sessionId]
                 const currentMessages = prevList ?? []
+                const currentById = new Map(currentMessages.map(item => [item.id, item]))
+                const updatedBaseline = baselineMessages.map(item => currentById.get(item.id) ?? item)
                 const replayedLive = currentMessages.filter(item =>
                   !baselineIds.has(item.id) || (item.kind === 'message' && item.id === 'cursor-assistant-live'))
                 const reconciled = replayedLive.length > 0
-                  ? mergeAcpHistoryAndLive(baselineMessages, replayedLive)
-                  : baselineMessages
+                  ? mergeAcpHistoryAndLive(updatedBaseline, replayedLive)
+                  : updatedBaseline
                 const terminalArrived = (runtime.acpTerminalRevisions.get(session.sessionId) ?? 0) !== preOpenTerminalRevision
                 const liveInFlight = !terminalArrived && hasLiveTurn(reconciled)
                 const legacyIdleReplayOnly = details.streamSeq === undefined && details.running === false

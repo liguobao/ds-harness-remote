@@ -4031,6 +4031,247 @@ describe('Agent team toggle state machine', () => {
           }
         },
       },
+      {
+        name: 'external daemon turn followed by terminal tool_call_update and usage_update still reconciles after 4s idle',
+        run: async () => {
+          vi.useFakeTimers()
+          const capClient = acp as typeof acp & Partial<Pick<AgentAcpClient, 'loadSessionDetails'>>
+          capClient.loadSessionDetails = AgentAcpClient.prototype.loadSessionDetails
+          try {
+            transport.hasPi.mockReturnValue(true)
+            const piSession: RemoteSession = {
+              sessionId: 'pi:ext-trailing',
+              nativeId: 'ext-trailing',
+              backend: 'pi',
+              updatedAt: 1,
+              running: false,
+              blank: false,
+            }
+            useAppStore.setState({ selectedSession: piSession, sessions: [piSession], messages: {} })
+
+            let receive!: (frame: AgentAcpFrameData) => void
+            acp.transferCall.mockResolvedValueOnce({ events: [], running: false, streamSeq: 1 })
+            acp.openStream.mockImplementationOnce(async (_sid: string, onFrame: typeof receive) => {
+              receive = onFrame
+              return { streamId: 's-ext-trail', close: async () => undefined }
+            })
+            expect(await useAppStore.getState().openSession(piSession)).toBe(true)
+
+            acp.transferCall.mockResolvedValueOnce({
+              events: [
+                entry('user/message', 1, { id: 'u-ext', source: { kind: 'user' }, content: [{ type: 'text', text: 'run' }] }),
+                entry('assistant/message', 2, { turn: 1, message: { id: 'a-ext', content: [{ type: 'text', text: 'daemon output' }] } }),
+                entry('turn/end', 3, { turn: 1, reason: { kind: 'completed' } }),
+              ],
+              running: false,
+              streamSeq: 5,
+            })
+
+            receive({
+              streamId: 's-ext-trail',
+              streamSeq: 2,
+              hostTurnActive: false,
+              frame: { method: 'session/update', params: { sessionId: 'ext-trailing', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'daemon output' } } } },
+            })
+            await vi.advanceTimersByTimeAsync(150)
+            expect(useAppStore.getState().selectedSession?.running).toBe(true)
+
+            // Trailing non-active external frames increment acpFrameRevision and must reschedule 4s idle reconcile.
+            receive({
+              streamId: 's-ext-trail',
+              streamSeq: 3,
+              hostTurnActive: false,
+              frame: { method: 'session/update', params: { sessionId: 'ext-trailing', update: { sessionUpdate: 'tool_call_update', toolCallId: 't-ext', status: 'completed', rawOutput: 'ok' } } },
+            })
+            receive({
+              streamId: 's-ext-trail',
+              streamSeq: 4,
+              hostTurnActive: false,
+              frame: { method: 'session/update', params: { sessionId: 'ext-trailing', update: { sessionUpdate: 'usage_update', used: 100, size: 1000 } } },
+            })
+            await vi.advanceTimersByTimeAsync(150)
+            expect(useAppStore.getState().selectedSession?.running).toBe(true)
+
+            await vi.advanceTimersByTimeAsync(4_000)
+            await vi.advanceTimersByTimeAsync(0)
+            expect(useAppStore.getState().selectedSession?.running).toBe(false)
+            expect(acp.transferCall).toHaveBeenCalledTimes(2)
+          } finally {
+            delete capClient.loadSessionDetails
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'external 4s idle reconcile and foreground resumeConnection preserve loaded older history pages',
+        run: async () => {
+          vi.useFakeTimers()
+          const capClient = acp as typeof acp & Partial<Pick<AgentAcpClient, 'supportsHistoryPagination' | 'loadSessionDetails'>>
+          capClient.supportsHistoryPagination = () => true
+          capClient.loadSessionDetails = AgentAcpClient.prototype.loadSessionDetails
+          try {
+            transport.hasPi.mockReturnValue(true)
+            const piSession: RemoteSession = {
+              sessionId: 'pi:paged-keep',
+              nativeId: 'paged-keep',
+              backend: 'pi',
+              updatedAt: 1,
+              running: false,
+              blank: false,
+            }
+            useAppStore.setState({ selectedSession: piSession, sessions: [piSession], messages: {} })
+
+            let receive!: (frame: AgentAcpFrameData) => void
+            acp.transferCall
+              .mockResolvedValueOnce({
+                events: [
+                  entry('user/message', 10, { id: 'u-tail', source: { kind: 'user' }, content: [{ type: 'text', text: 'tail user' }] }),
+                  entry('assistant/message', 11, { turn: 2, message: { id: 'a-tail', content: [{ type: 'text', text: 'tail reply' }] } }),
+                ],
+                hasMore: true,
+                oldestSeq: 10,
+                running: false,
+                streamSeq: 1,
+              })
+              .mockResolvedValueOnce({
+                events: [
+                  entry('user/message', 4, { id: 'u-old', source: { kind: 'user' }, content: [{ type: 'text', text: 'old user' }] }),
+                  entry('assistant/message', 5, { turn: 1, message: { id: 'a-old', content: [{ type: 'text', text: 'old reply' }] } }),
+                ],
+                hasMore: true,
+                oldestSeq: 4,
+                running: false,
+              })
+            acp.openStream.mockImplementationOnce(async (_sid: string, onFrame: typeof receive) => {
+              receive = onFrame
+              return { streamId: 's-paged-keep', close: async () => undefined }
+            })
+
+            expect(await useAppStore.getState().openSession(piSession)).toBe(true)
+            await useAppStore.getState().loadOlderHistory()
+            expect(useAppStore.getState().messages[piSession.sessionId]?.map(m => m.id)).toEqual(['u-old', 'a-old', 'u-tail', 'a-tail'])
+            expect(useAppStore.getState().oldestLoadedSeq).toBe(4)
+            expect(useAppStore.getState().historyHasMore).toBe(true)
+
+            // External daemon turn finishes and reconciles after 4s idle: older page and oldestLoadedSeq must remain intact.
+            acp.transferCall.mockResolvedValueOnce({
+              events: [
+                entry('user/message', 10, { id: 'u-tail', source: { kind: 'user' }, content: [{ type: 'text', text: 'tail user' }] }),
+                entry('assistant/message', 11, { turn: 2, message: { id: 'a-tail', content: [{ type: 'text', text: 'tail reply' }] } }),
+                entry('assistant/message', 12, { turn: 3, message: { id: 'a-new', content: [{ type: 'text', text: 'ext new' }] } }),
+              ],
+              hasMore: true,
+              oldestSeq: 10,
+              running: false,
+              streamSeq: 3,
+            })
+            receive({
+              streamId: 's-paged-keep',
+              streamSeq: 2,
+              hostTurnActive: false,
+              frame: { method: 'session/update', params: { sessionId: 'paged-keep', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ext new' } } } },
+            })
+            await vi.advanceTimersByTimeAsync(150)
+            await vi.advanceTimersByTimeAsync(4_000)
+            await vi.advanceTimersByTimeAsync(0)
+            expect(useAppStore.getState().selectedSession?.running).toBe(false)
+            expect(useAppStore.getState().messages[piSession.sessionId]?.map(m => m.id)).toEqual(['u-old', 'a-old', 'u-tail', 'a-tail', 'a-new'])
+            expect(useAppStore.getState().oldestLoadedSeq).toBe(4)
+            expect(useAppStore.getState().historyHasMore).toBe(true)
+
+            // Foreground resumeConnection read-only reconcile must also preserve loaded older pages.
+            useAppStore.setState(state => ({
+              selectedSession: { ...state.selectedSession!, running: true },
+              sessions: state.sessions.map(s => s.sessionId === piSession.sessionId ? { ...s, running: true } : s),
+            }))
+            acp.transferCall.mockResolvedValueOnce({
+              events: [
+                entry('user/message', 10, { id: 'u-tail', source: { kind: 'user' }, content: [{ type: 'text', text: 'tail user' }] }),
+                entry('assistant/message', 11, { turn: 2, message: { id: 'a-tail', content: [{ type: 'text', text: 'tail reply' }] } }),
+                entry('assistant/message', 12, { turn: 3, message: { id: 'a-new', content: [{ type: 'text', text: 'ext new' }] } }),
+                entry('assistant/message', 13, { turn: 4, message: { id: 'a-fg', content: [{ type: 'text', text: 'fg new' }] } }),
+              ],
+              hasMore: true,
+              oldestSeq: 10,
+              running: false,
+              streamSeq: 4,
+            })
+            await useAppStore.getState().resumeConnection()
+            await vi.advanceTimersByTimeAsync(0)
+            expect(useAppStore.getState().selectedSession?.running).toBe(false)
+            expect(useAppStore.getState().messages[piSession.sessionId]?.map(m => m.id)).toEqual(['u-old', 'a-old', 'u-tail', 'a-tail', 'a-new', 'a-fg'])
+            expect(useAppStore.getState().oldestLoadedSeq).toBe(4)
+            expect(useAppStore.getState().historyHasMore).toBe(true)
+          } finally {
+            delete capClient.supportsHistoryPagination
+            delete capClient.loadSessionDetails
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'openSession preserves in-place tool_call_update completions applied during stream open instead of rolling back to running',
+        run: async () => {
+          const capClient = acp as typeof acp & Partial<Pick<AgentAcpClient, 'supportsStreamSequence' | 'loadSessionDetails'>>
+          capClient.supportsStreamSequence = () => true
+          capClient.loadSessionDetails = AgentAcpClient.prototype.loadSessionDetails
+          try {
+            transport.hasPi.mockReturnValue(true)
+            const piSession: RemoteSession = {
+              sessionId: 'pi:tool-open',
+              nativeId: 'tool-open',
+              backend: 'pi',
+              updatedAt: 1,
+              running: true,
+              blank: false,
+            }
+            useAppStore.setState({ selectedSession: piSession, sessions: [piSession], messages: {} })
+
+            acp.transferCall.mockResolvedValueOnce({
+              events: [
+                entry('user/message', 0, { id: 'u-tool', source: { kind: 'user' }, content: [{ type: 'text', text: 'run bash' }] }),
+                entry('tool/call', 1, { turn: 1, callId: 'call-99', name: 'bash', arguments: '{"cmd":"ls"}' }),
+              ],
+              running: true,
+              streamSeq: 10,
+            })
+            acp.openStream.mockImplementationOnce(async (_sid: string, onFrame: (frame: AgentAcpFrameData) => void) => {
+              onFrame({
+                streamId: 's-tool-open',
+                streamSeq: 11,
+                hostTurnActive: true,
+                frame: {
+                  method: 'session/update',
+                  params: {
+                    sessionId: 'tool-open',
+                    update: { sessionUpdate: 'tool_call_update', toolCallId: 'call-99', status: 'completed', rawOutput: 'ok' },
+                  },
+                },
+              })
+              onFrame({
+                streamId: 's-tool-open',
+                streamSeq: 12,
+                hostTurnActive: false,
+                frame: {
+                  method: 'session/update',
+                  params: { sessionId: 'tool-open', update: { sessionUpdate: 'prompt_completed', stopReason: 'end_turn' } },
+                },
+              })
+              return { streamId: 's-tool-open', streamSeq: 12, close: async () => undefined }
+            })
+
+            expect(await useAppStore.getState().openSession(piSession)).toBe(true)
+            const list = useAppStore.getState().messages[piSession.sessionId] ?? []
+            const tools = list.filter(item => item.kind === 'tool')
+            expect(tools).toHaveLength(1)
+            expect(tools[0]).toMatchObject({ id: 'call-99', state: 'finished', resultDetail: { text: 'ok' } })
+            expect(useAppStore.getState().selectedSession?.running).toBe(false)
+          } finally {
+            delete capClient.supportsStreamSequence
+            delete capClient.loadSessionDetails
+          }
+        },
+      },
     ], prepareScenario1)
   })
 })

@@ -817,7 +817,7 @@ export class AcpRemoteGateway {
       const persistedPreset = this.sessionPermissions.get(conversationId)
         ?? await this.workspaceStore.getSessionPermission(conversationId)
       if (persistedPreset) this.sessionPermissions.set(conversationId, persistedPreset)
-      const activeTurnId = includeWatermark ? this.promptsInProgress.get(conversationId)?.turnId : undefined
+      const currentActiveTurnId = () => includeWatermark ? this.promptsInProgress.get(conversationId)?.turnId : undefined
       if (this.isNativeCatalogBackend(backend)) {
         const cwd = await this.catalogSessionCwd(backend, conversationId)
         assertCurrent()
@@ -831,6 +831,7 @@ export class AcpRemoteGateway {
         if (!client.history) {
           if (scoped) throw new RpcError('ACP_HISTORY_UNAVAILABLE', 'This backend cannot read session history.')
           const snapshotStreamSeq = includeWatermark ? this.currentStreamSeq(conversationId) : undefined
+          const activeTurnId = currentActiveTurnId()
           return {
             events: [],
             ...(paginated ? { hasMore: false } : {}),
@@ -874,6 +875,7 @@ export class AcpRemoteGateway {
         const nonEmptyModes = cachedMeta?.modes && Array.isArray(cachedMeta.modes.availableModes) && cachedMeta.modes.availableModes.length > 0
           ? cachedMeta.modes
           : undefined
+        const activeTurnId = currentActiveTurnId()
         return {
           events,
           ...(page ? { hasMore: page.hasMore, ...(page.oldestSeq !== undefined ? { oldestSeq: page.oldestSeq } : {}) } : {}),
@@ -887,6 +889,7 @@ export class AcpRemoteGateway {
       }
       if (backend !== 'antigravity') {
         const snapshotStreamSeq = includeWatermark ? this.currentStreamSeq(conversationId) : undefined
+        const activeTurnId = currentActiveTurnId()
         return {
           events: [],
           ...(paginated ? { hasMore: false } : {}),
@@ -909,6 +912,7 @@ export class AcpRemoteGateway {
           sessionId: shortSessionId(rawSessionId),
           eventCount: page.events.length,
         })
+        const activeTurnId = currentActiveTurnId()
         return {
           events: page.events,
           hasMore: page.hasMore,
@@ -928,6 +932,7 @@ export class AcpRemoteGateway {
         sessionId: shortSessionId(rawSessionId),
         eventCount: events.length,
       })
+      const activeTurnId = currentActiveTurnId()
       return {
         events,
         running: this.hasTurnInFlight(conversationId),

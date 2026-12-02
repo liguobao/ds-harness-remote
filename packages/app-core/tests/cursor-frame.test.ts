@@ -346,4 +346,42 @@ describe('applyCursorFrame', () => {
     expect(streamingOverlap).toHaveLength(2)
     expect(streamingOverlap[1]).toMatchObject({ role: 'assistant', text: 'hello world' })
   })
+
+  it('updates an existing history tool row in place on live tool_call_update without duplicating', () => {
+    const sid = 'pi:acp-tool-inplace'
+    const historyTool: ChatItem = {
+      kind: 'tool',
+      id: 'call-42',
+      sessionId: sid,
+      turn: '1',
+      toolName: 'bash',
+      state: 'running',
+      createdAt: 100,
+      nativeSeq: 5,
+      nativeTime: 100,
+    }
+    const updated = applyCursorFrame([historyTool], sid, {
+      streamId: 's1',
+      frame: {
+        method: 'session/update',
+        params: {
+          sessionId: 'acp-tool-inplace',
+          update: {
+            sessionUpdate: 'tool_call_update',
+            toolCallId: 'call-42',
+            status: 'completed',
+            rawOutput: 'done',
+          },
+        },
+      },
+    })
+    expect(updated).toHaveLength(1)
+    expect(updated[0]).toMatchObject({
+      kind: 'tool',
+      id: 'call-42',
+      turn: '1',
+      state: 'finished',
+      resultDetail: { text: 'done' },
+    })
+  })
 })

@@ -662,10 +662,17 @@ function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Rec
     if (kind === 'tool_call' && live?.kind === 'message' && live.text.trim() !== '') {
       messages = finalizeAssistantLive(messages)
     }
-    const callId = stringValue(update.toolCallId) ?? stringValue(update.callId) ?? stringValue(update.name) ?? 'tool'
+    const explicitCallId = stringValue(update.toolCallId) ?? stringValue(update.callId)
+    const callId = explicitCallId ?? stringValue(update.name) ?? 'tool'
     const turn = acpTurn(messages)
     const id = `cursor-tool:${turn}:${callId}`
-    const existing = messages.findIndex(item => item.kind === 'tool' && item.id === id)
+    const existing = messages.findIndex(item => item.kind === 'tool' && (
+      item.id === id
+      || (explicitCallId !== undefined
+        && item.turnEnd === undefined
+        && (kind === 'tool_call_update' || item.state === 'running')
+        && (item.id === explicitCallId || item.id.endsWith(`:${explicitCallId}`)))
+    ))
     const previous = existing < 0 ? undefined : messages[existing] as ToolActivity
     const toolName = stringValue(update.title) ?? stringValue(update.toolName) ?? stringValue(update.name) ?? previous?.toolName ?? 'tool'
     const meta = isRecord(update._meta) ? update._meta : {}
@@ -685,7 +692,12 @@ function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Rec
       : `${previous?.resultDetail?.text ?? ''}${delta}`.slice(-16_000)
     const next: ToolActivity = {
       ...previous,
-      kind: 'tool', id, sessionId, turn, toolName, state,
+      kind: 'tool',
+      id: previous?.id ?? id,
+      sessionId,
+      turn: previous?.turn ?? turn,
+      toolName,
+      state,
       ...(stringValue(update.toolName) ?? stringValue(update.name) ? { toolKey: stringValue(update.toolName) ?? stringValue(update.name) } : {}),
       createdAt: previous?.createdAt ?? Date.now(),
       ...(argumentsText === undefined ? {} : { arguments: argumentsText, callDetail: { text: argumentsText, format: 'code' } }),

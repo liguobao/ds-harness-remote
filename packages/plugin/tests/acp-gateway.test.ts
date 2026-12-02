@@ -2680,6 +2680,19 @@ describe('AcpRemoteGateway', () => {
             resolvePrompt({ stopReason: 'end_turn' })
             await new Promise(r => setImmediate(r))
             expect(peerEvents.at(-1)?.data).toMatchObject({ streamSeq: 3, hostTurnActive: false })
+
+            // If a prompt completes while client.history() is in flight, dsh/sessionHistory
+            // must return running: false without a stale activeTurnId.
+            await gateway.call('c1', { method: 'session/prompt', params: { backend: 'pi', sessionId: 's-seq', prompt: [{ type: 'text', text: 'go-2' }] } })
+            historyStarted = false
+            const hist2Promise = gateway.call('c1', { method: 'dsh/sessionHistory', params: { backend: 'pi', sessionId: 'pi:s-seq' } })
+            await vi.waitFor(() => expect(historyStarted).toBe(true))
+            resolvePrompt({ stopReason: 'end_turn' })
+            await new Promise(r => setImmediate(r))
+            resolveHistory([])
+            const hist2Result = await hist2Promise as { running: boolean; activeTurnId?: string }
+            expect(hist2Result.running).toBe(false)
+            expect(hist2Result.activeTurnId).toBeUndefined()
           } finally {
             await gateway.close()
           }

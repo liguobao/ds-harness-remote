@@ -15,7 +15,7 @@ import type { ChatItem, RemoteSession } from '../types'
 import { applyMuxFrameToMessages, sessionRunningForMuxFrame, settleOrphanedQueuedItems, settleTurnItems } from './event-reducer'
 import { inboxRpcIds, isPendingInteraction, isTerminalLocalMessage, reconcileUserQuestionsProjection } from './message-helpers'
 import type { SessionAccess } from './session-runtime'
-import { ACP_PAGE_SIZE, acpClientForBackend, acpUnavailableMessage, resolveAcpHistoryPage } from './acp-backend-helpers'
+import { ACP_PAGE_SIZE, acpClientForBackend, acpUnavailableMessage, reconcileAcpTailPage } from './acp-backend-helpers'
 import { isHarnessPromptStarted, isRecord, record, stringValue } from './session-state'
 import type { AppState } from './store-state'
 
@@ -42,7 +42,7 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
     let failedUpdate: Record<string, unknown> | undefined
     let sawTurnActive = false
     let sawHostTurnActive = false
-    let sawExternalActive = false
+    let sawExternalFrame = false
     let markOpencodePending = false
 
     for (const frame of frames) {
@@ -80,6 +80,8 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         }
         continue
       }
+      if (frame.hostTurnActive === true) sawHostTurnActive = true
+      else if (frame.hostTurnActive === false) sawExternalFrame = true
       if (kind === 'cursor/update_todos' || kind === 'plan') {
         nextTodos = normalizeAcpTodos((update ?? params)?.todos ?? (update ?? params)?.entries ?? (update ?? params)?.items) ?? nextTodos
       } else if (kind === 'current_mode_update' && update !== undefined) {
@@ -123,8 +125,6 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
       )
       if (isFrameTurnActive) {
         sawTurnActive = true
-        if (frame.hostTurnActive === true) sawHostTurnActive = true
-        else if (frame.hostTurnActive === false) sawExternalActive = true
       }
     }
 
@@ -177,82 +177,113 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
 
     if (sawTerminalFrame || sawHostTurnActive) {
       runtime.clearAcpExternalIdleTimer?.()
-    } else if (sawExternalActive && get().selectedSession?.sessionId === sessionId && get().selectedSession?.running) {
+    } else if (sawExternalFrame && get().selectedSession?.sessionId === sessionId && get().selectedSession?.running) {
       const expectedSession = get().selectedSession!
       const connectionGeneration = runtime.connectionGeneration
       const sessionLoadGeneration = runtime.sessionLoadGeneration
       const stream = runtime.activeCursorStream
       const frameRevision = runtime.acpFrameRevision
-      runtime.scheduleAcpExternalIdleTimer?.(4_000, () => {
-        runtime.flushPendingCursorFrames?.()
-        const currentState = get()
-        if (currentState.connection.phase !== 'connected'
-          || currentState.selectedSession?.sessionId !== sessionId
-          || !currentState.selectedSession.running
-          || !isAcpManagedBackend(currentState.selectedSession.backend)
-          || stream === undefined
-          || stream !== runtime.activeCursorStream
-          || connectionGeneration !== runtime.connectionGeneration
-          || sessionLoadGeneration !== runtime.sessionLoadGeneration
-          || frameRevision !== runtime.acpFrameRevision
-          || currentState.busyAction?.startsWith('session:')
-          || currentState.busyAction === 'send-message') {
-          return
-        }
-        const messagesAtRead = currentState.messages[sessionId]
-        const acpClient = acpClientForBackend(runtime.connection, expectedSession.backend!)
-        const readOptions = acpClient.supportsHistoryPagination?.() ? { maxMessages: ACP_PAGE_SIZE } : undefined
-        void readAcpHistory(acpClient, cursorNativeId(expectedSession), expectedSession.backend!, undefined, readOptions).then(details => {
+      const scheduleExternalIdleReconcile = (attempt: number) => {
+        runtime.scheduleAcpExternalIdleTimer?.(4_000, () => {
           runtime.flushPendingCursorFrames?.()
-          const latestState = get()
-          if (details.running !== false
+          const currentState = get()
+          if (currentState.connection.phase !== 'connected'
+            || currentState.selectedSession?.sessionId !== sessionId
+            || !currentState.selectedSession.running
+            || !isAcpManagedBackend(currentState.selectedSession.backend)
+            || stream === undefined
+            || stream !== runtime.activeCursorStream
             || connectionGeneration !== runtime.connectionGeneration
             || sessionLoadGeneration !== runtime.sessionLoadGeneration
-            || stream !== runtime.activeCursorStream
             || frameRevision !== runtime.acpFrameRevision
-            || latestState.busyAction?.startsWith('session:')
-            || latestState.busyAction === 'send-message'
-            || latestState.messages[sessionId] !== messagesAtRead
-            || latestState.selectedSession?.sessionId !== sessionId
-            || latestState.connection.phase !== 'connected') {
+            || currentState.busyAction?.startsWith('session:')
+            || currentState.busyAction === 'send-message') {
             return
           }
-          if (details.streamSeq !== undefined) {
-            runtime.advanceAcpStreamWatermark?.(sessionId, details.streamSeq)
-          }
-          const folded = foldAcpHistory(details.events, sessionId)
-          const canPersistSnapshot = Boolean(latestState.config?.baseUrl && latestState.selectedDevice?.identityKey)
-          const memoryScope = browseScope(latestState)
-          set(state => {
-            const active = state.selectedSession
-            if (!active || active.sessionId !== sessionId || state.messages[sessionId] !== messagesAtRead) return {}
-            const updated = { ...active, running: false }
-            const existing = state.messages[sessionId] ?? []
-            if (folded.length > 0) {
-              const preserved = existing.filter(item => isTerminalLocalMessage(item) || isPendingInteraction(item))
-              const merged = settleTurnItems(finalizeAssistantLive(mergeAcpHistoryAndLive(folded, preserved)))
-              const paged = resolveAcpHistoryPage(sessionId, merged, details)
-              if (canPersistSnapshot) saveSessionMessagesSnapshot(memoryScope, sessionId, paged.tail)
+          const messagesAtRead = currentState.messages[sessionId]
+          const settleInPlace = (latestState: AppState) => {
+            const canPersistSnapshot = Boolean(latestState.config?.baseUrl && latestState.selectedDevice?.identityKey)
+            const memoryScope = browseScope(latestState)
+            set(state => {
+              const active = state.selectedSession
+              if (!active || active.sessionId !== sessionId || state.messages[sessionId] !== messagesAtRead) return {}
+              const updated = { ...active, running: false }
+              const existing = state.messages[sessionId] ?? []
+              const settled = settleTurnItems(finalizeAssistantLive(existing).map(item =>
+                item.kind === 'tool' && item.state === 'running' ? { ...item, state: 'finished' as const } : item))
+              if (canPersistSnapshot) saveSessionMessagesSnapshot(memoryScope, sessionId, settled)
               return {
                 selectedSession: updated,
                 sessions: state.sessions.map(item => item.sessionId === sessionId ? updated : item),
-                messages: { ...state.messages, [sessionId]: paged.tail },
-                historyTurnIncomplete: false,
-                historyHasMore: paged.historyHasMore,
-                oldestLoadedSeq: paged.oldestLoadedSeq,
+                messages: { ...state.messages, [sessionId]: settled },
               }
+            })
+          }
+          const isCurrentIdleSnapshot = (latestState: AppState) =>
+            connectionGeneration === runtime.connectionGeneration
+            && sessionLoadGeneration === runtime.sessionLoadGeneration
+            && stream === runtime.activeCursorStream
+            && frameRevision === runtime.acpFrameRevision
+            && !latestState.busyAction?.startsWith('session:')
+            && latestState.busyAction !== 'send-message'
+            && latestState.messages[sessionId] === messagesAtRead
+            && latestState.selectedSession?.sessionId === sessionId
+            && latestState.connection.phase === 'connected'
+          const acpClient = acpClientForBackend(runtime.connection, expectedSession.backend!)
+          const readOptions = acpClient.supportsHistoryPagination?.() ? { maxMessages: ACP_PAGE_SIZE } : undefined
+          void readAcpHistory(acpClient, cursorNativeId(expectedSession), expectedSession.backend!, undefined, readOptions).then(details => {
+            runtime.flushPendingCursorFrames?.()
+            const latestState = get()
+            if (details.running !== false || !isCurrentIdleSnapshot(latestState)) {
+              return
             }
-            const settled = settleTurnItems(finalizeAssistantLive(existing).map(item =>
-              item.kind === 'tool' && item.state === 'running' ? { ...item, state: 'finished' as const } : item))
-            if (canPersistSnapshot) saveSessionMessagesSnapshot(memoryScope, sessionId, settled)
-            return {
-              selectedSession: updated,
-              sessions: state.sessions.map(item => item.sessionId === sessionId ? updated : item),
-              messages: { ...state.messages, [sessionId]: settled },
+            if (details.streamSeq !== undefined) {
+              runtime.advanceAcpStreamWatermark?.(sessionId, details.streamSeq)
+            }
+            const folded = foldAcpHistory(details.events, sessionId)
+            if (folded.length === 0) {
+              settleInPlace(latestState)
+              return
+            }
+            const canPersistSnapshot = Boolean(latestState.config?.baseUrl && latestState.selectedDevice?.identityKey)
+            const memoryScope = browseScope(latestState)
+            set(state => {
+              const active = state.selectedSession
+              if (!active || active.sessionId !== sessionId || state.messages[sessionId] !== messagesAtRead) return {}
+              const updated = { ...active, running: false }
+              const existing = state.messages[sessionId] ?? []
+              const preserved = existing.filter(item => isTerminalLocalMessage(item) || isPendingInteraction(item))
+              const merged = settleTurnItems(finalizeAssistantLive(mergeAcpHistoryAndLive(folded, preserved)))
+              const reconciled = reconcileAcpTailPage(sessionId, existing, merged, details, {
+                historyHasMore: state.historyHasMore,
+                oldestLoadedSeq: state.oldestLoadedSeq,
+              })
+              if (canPersistSnapshot) saveSessionMessagesSnapshot(memoryScope, sessionId, reconciled.snapshotTail)
+              return {
+                selectedSession: updated,
+                sessions: state.sessions.map(item => item.sessionId === sessionId ? updated : item),
+                messages: { ...state.messages, [sessionId]: reconciled.messages },
+                historyTurnIncomplete: false,
+                historyHasMore: reconciled.historyHasMore,
+                oldestLoadedSeq: reconciled.oldestLoadedSeq,
+              }
+            })
+          }).catch((error: unknown) => {
+            runtime.flushPendingCursorFrames?.()
+            const latestState = get()
+            if (!isCurrentIdleSnapshot(latestState)) return
+            const code = isRecord(error) && typeof error.code === 'string' ? error.code : undefined
+            if (code === 'ACP_HISTORY_TOO_LARGE') {
+              settleInPlace(latestState)
+              return
+            }
+            if (attempt < 2) {
+              scheduleExternalIdleReconcile(attempt + 1)
             }
           })
-        }).catch(() => undefined)
-      })
+        })
+      }
+      scheduleExternalIdleReconcile(0)
     }
 
     if (sawCompletedFrame && isAcpManagedBackend(backend)) {
