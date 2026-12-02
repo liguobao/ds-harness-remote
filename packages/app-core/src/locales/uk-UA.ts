@@ -705,6 +705,8 @@ const ukUA = {
     changesSendReview: 'Надіслати ревʼю',
     changesSendingReview: 'Надсилання…',
     changesReviewPromptHeader: 'Будь ласка, внесіть зміни за такими порядковими коментарями код-ревʼю:',
+    changesReviewCardTitle: 'Код-ревʼю',
+    changesReviewCardSummary: (comments: number, files: number) => `${comments} ${plural(comments, 'коментар', 'коментарі', 'коментарів')} · ${files} ${plural(files, 'файл', 'файли', 'файлів')}`,
     changesGitUnavailable: 'На компʼютері не виявлено доступного Git. Переконайтеся, що Git встановлено, і повторіть спробу.',
     changesUnsafeRepo: 'Цей Git-репозиторій не пройшов перевірку безпеки лише для читання (власник, зовнішній gitdir або непідтримувана конфігурація). Перевірте репозиторій на компʼютері.',
     changesWorkspaceUnavailable: 'Каталог робочого простору для цієї сесії тимчасово недоступний. Оновіть і повторіть спробу.',

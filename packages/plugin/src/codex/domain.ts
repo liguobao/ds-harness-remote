@@ -1100,6 +1100,8 @@ export class CodexRemoteDomain {
       }
       this.armTurnWatchdog(threadId)
       this.attention?.onSessionRunning(this.attentionSessionInfo(threadId))
+      // Remote-initiated `turn/start` already awaited `raceTurnStarting` above; desktop/external
+      // CodeX turns have no pre-dispatch hook so `turn/started` captures a best-effort baseline.
       this.turnDiff?.onTurnStarted(`codex:${threadId}`, turnId)
     }
     if (message.method === 'thread/status/changed' && threadId !== undefined

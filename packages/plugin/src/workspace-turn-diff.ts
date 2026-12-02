@@ -44,7 +44,9 @@ export const MAX_TURN_SNAPSHOT_FILE_BYTES = 256 * 1024
 export const MAX_TURN_BYTES = 2 * 1024 * 1024
 export const MAX_GLOBAL_TURN_DIFF_BYTES = 16 * 1024 * 1024
 const MAX_PRE_DIRTY_FILES = 500
+const MAX_PRE_DIRTY_STATUS_ENTRIES = 2_000
 const MAX_PRE_DIRTY_BYTES = 8 * 1024 * 1024
+const DEFAULT_MAX_TRACKED_SESSIONS = 256
 const DEFAULT_TURN_STARTING_TIMEOUT_MS = 1_200
 const MAX_MYERS_PATHOLOGICAL_LINES = 8_192
 const MAX_MYERS_PATHOLOGICAL_D = 2_048
@@ -97,15 +99,16 @@ export interface WorkspaceTurnDiffStoreOptions {
   maxGlobalBytes?: number
   maxTurnsPerSession?: number
   maxFilesPerTurn?: number
+  maxTrackedSessions?: number
   operationTimeoutMs?: number
   now?: () => number
 }
 
 type FileSnapshot =
   | { kind: 'missing' }
-  | { kind: 'text'; text: string; sha256: string; bytes: number }
-  | { kind: 'binary'; sha256: string; bytes: number }
-  | { kind: 'too-large'; sha256: string; bytes: number; isBinary: boolean }
+  | { kind: 'text'; text: string; sha256: string; bytes: number; mtimeMs?: number; fromGitBlob?: boolean }
+  | { kind: 'binary'; sha256: string; bytes: number; mtimeMs?: number; fromGitBlob?: boolean }
+  | { kind: 'too-large'; sha256: string; bytes: number; isBinary: boolean; mtimeMs?: number; fromGitBlob?: boolean }
 
 interface DirtyStatusInfo {
   status: WorkspaceGitFileStatus
@@ -119,6 +122,7 @@ interface ActiveTurnState {
   nativeTurnId?: string
   baseHeadSha?: string
   preDirtyFiles: Map<string, FileSnapshot>
+  omittedPreDirtyPaths: Set<string>
 }
 
 interface StoredTurnFile {
@@ -154,6 +158,7 @@ interface SessionTurnState {
   activeTurn?: ActiveTurnState
   nextTurnIndex: number
   turns: StoredTurnRecord[]
+  lastEndSnapshots?: Map<string, FileSnapshot>
 }
 
 interface DiffOp {
@@ -304,6 +309,7 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
   private readonly maxGlobalBytes: number
   private readonly maxTurnsPerSession: number
   private readonly maxFilesPerTurn: number
+  private readonly maxTrackedSessions: number
   private readonly operationTimeoutMs: number
   private readonly now: () => number
   private totalBytes = 0
@@ -318,6 +324,7 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
     this.maxGlobalBytes = options.maxGlobalBytes ?? MAX_GLOBAL_TURN_DIFF_BYTES
     this.maxTurnsPerSession = options.maxTurnsPerSession ?? WORKSPACE_GIT_MAX_TURNS
     this.maxFilesPerTurn = options.maxFilesPerTurn ?? WORKSPACE_GIT_MAX_FILES
+    this.maxTrackedSessions = Math.max(1, options.maxTrackedSessions ?? DEFAULT_MAX_TRACKED_SESSIONS)
     this.operationTimeoutMs = options.operationTimeoutMs ?? WORKSPACE_GIT_TIMEOUT_MS
     this.now = options.now ?? Date.now
   }
@@ -577,15 +584,42 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
 
   private getOrCreateSession(sessionId: string): SessionTurnState {
     let state = this.sessions.get(sessionId)
-    if (state === undefined) {
-      state = {
-        chain: Promise.resolve(),
-        nextTurnIndex: 1,
-        turns: [],
-      }
+    if (state !== undefined) {
+      this.sessions.delete(sessionId)
       this.sessions.set(sessionId, state)
+      return state
     }
+    while (this.sessions.size >= this.maxTrackedSessions) {
+      let evicted = false
+      for (const [candidateId, candidateState] of this.sessions) {
+        if (candidateState.activeTurn !== undefined) continue
+        for (const turn of candidateState.turns) {
+          this.removeFromGlobalOrder(candidateId, turn.turnId, turn.storedBytes)
+        }
+        candidateState.turns.length = 0
+        candidateState.lastEndSnapshots = undefined
+        this.sessions.delete(candidateId)
+        evicted = true
+        break
+      }
+      if (!evicted) break
+    }
+    state = {
+      chain: Promise.resolve(),
+      nextTurnIndex: 1,
+      turns: [],
+    }
+    this.sessions.set(sessionId, state)
     return state
+  }
+
+  private pruneSessionIfEmpty(sessionId: string): void {
+    const session = this.sessions.get(sessionId)
+    if (session === undefined) return
+    if (session.turns.length === 0 && session.activeTurn === undefined) {
+      session.lastEndSnapshots = undefined
+      this.sessions.delete(sessionId)
+    }
   }
 
   private enqueue(sessionId: string, work: () => Promise<void>): Promise<void> {
@@ -638,21 +672,30 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
     try {
       repo = await this.resolveRepo(sessionId, signal)
     } catch {
+      this.pruneSessionIfEmpty(sessionId)
       return
     }
-    if (this.closed || repo === undefined || !repo.isGitRepo) return
+    if (this.closed || repo === undefined || !repo.isGitRepo) {
+      this.pruneSessionIfEmpty(sessionId)
+      return
+    }
 
     const baseHeadSha = repo.hasHead
       ? await this.readFullHeadSha(repo)
       : undefined
 
-    const status = await this.collectDirtyStatus(repo, MAX_PRE_DIRTY_FILES)
+    const status = await this.collectDirtyStatus(repo, MAX_PRE_DIRTY_STATUS_ENTRIES)
+    const cachedSnapshots = session.lastEndSnapshots
     const preDirtyFiles = new Map<string, FileSnapshot>()
+    const omittedPreDirtyPaths = new Set<string>()
     let preBytes = 0
     for (const relPath of status.entries.keys()) {
       if (this.closed) return
-      if (preDirtyFiles.size >= MAX_PRE_DIRTY_FILES) break
-      const snapshot = await this.readDiskSnapshot(repo.canonicalRoot, relPath)
+      if (preDirtyFiles.size >= MAX_PRE_DIRTY_FILES) {
+        omittedPreDirtyPaths.add(relPath)
+        continue
+      }
+      const snapshot = await this.readDiskSnapshot(repo.canonicalRoot, relPath, cachedSnapshots?.get(relPath))
       if (snapshot.kind === 'text') {
         const textBytes = Buffer.byteLength(snapshot.text, 'utf8')
         if (preBytes + textBytes > MAX_PRE_DIRTY_BYTES) {
@@ -661,6 +704,7 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
             sha256: snapshot.sha256,
             bytes: snapshot.bytes,
             isBinary: false,
+            ...(snapshot.mtimeMs === undefined ? {} : { mtimeMs: snapshot.mtimeMs }),
           })
           continue
         }
@@ -675,6 +719,7 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
       ...(nativeTurnId === undefined ? {} : { nativeTurnId }),
       ...(baseHeadSha === undefined ? {} : { baseHeadSha }),
       preDirtyFiles,
+      omittedPreDirtyPaths,
     }
   }
 
@@ -696,9 +741,13 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
     try {
       repo = await this.resolveRepo(sessionId, signal)
     } catch {
+      this.pruneSessionIfEmpty(sessionId)
       return
     }
-    if (this.closed || repo === undefined || !repo.isGitRepo) return
+    if (this.closed || repo === undefined || !repo.isGitRepo) {
+      this.pruneSessionIfEmpty(sessionId)
+      return
+    }
 
     const postHeadSha = repo.hasHead
       ? await this.readFullHeadSha(repo)
@@ -708,6 +757,7 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
       activeTurn.baseHeadSha,
       postHeadSha,
     )
+    const committedPathSet = new Set(committedPaths)
     const postStatus = await this.collectDirtyStatus(repo, this.maxFilesPerTurn * 2)
 
     const candidateSet = new Set<string>()
@@ -720,6 +770,13 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
       .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
 
     const storedFiles: StoredTurnFile[] = []
+    const nextEndSnapshots = new Map<string, FileSnapshot>()
+    for (const [cachedPath, cachedSnap] of activeTurn.preDirtyFiles) {
+      if (nextEndSnapshots.size >= MAX_PRE_DIRTY_FILES) break
+      if (cachedSnap.kind === 'text' || cachedSnap.kind === 'binary') {
+        nextEndSnapshots.set(cachedPath, cachedSnap)
+      }
+    }
     let turnStoredBytes = 0
     let totalChangedFiles = 0
     let truncated = postStatus.truncated
@@ -729,8 +786,21 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
     for (const relPath of candidates) {
       if (this.closed) return
       const postEntry = postStatus.entries.get(relPath)
+      const isOmittedPreDirty = !committedPathSet.has(relPath) && (
+        activeTurn.omittedPreDirtyPaths.has(relPath)
+        || (postEntry?.oldPath !== undefined && activeTurn.omittedPreDirtyPaths.has(postEntry.oldPath))
+      )
+      if (isOmittedPreDirty) {
+        truncated = true
+        continue
+      }
       const before = await this.resolveBeforeSnapshot(repo, activeTurn, relPath, postEntry)
       const after = await this.readDiskSnapshot(repo.canonicalRoot, relPath)
+      if (after.kind === 'missing') {
+        nextEndSnapshots.delete(relPath)
+      } else if (nextEndSnapshots.size < MAX_PRE_DIRTY_FILES || nextEndSnapshots.has(relPath)) {
+        nextEndSnapshots.set(relPath, after)
+      }
 
       if (snapshotsIdentical(before, after)) {
         continue
@@ -756,7 +826,11 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
       const unstaged = postEntry?.unstaged ?? false
 
       let beforeText = before.kind === 'text' ? before.text : ''
-      let afterText = after.kind === 'text' ? after.text : ''
+      let afterText = after.kind === 'text'
+        ? (before.kind === 'text' && before.fromGitBlob === true && after.fromGitBlob !== true
+          ? normalizeCrLf(after.text)
+          : after.text)
+        : ''
 
       let additions: number | null = null
       let deletions: number | null = null
@@ -822,6 +896,7 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
       storedBytes: turnStoredBytes,
     }
     session.nextTurnIndex += 1
+    session.lastEndSnapshots = nextEndSnapshots
     this.insertTurnRecord(sessionId, session, record)
   }
 
@@ -861,6 +936,7 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
       if (index >= 0) {
         const [removed] = session.turns.splice(index, 1)
         this.removeFromGlobalOrder(sessionId, turnId, removed?.storedBytes ?? 0)
+        this.pruneSessionIfEmpty(sessionId)
         return
       }
     }
@@ -1044,18 +1120,22 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
       const isBinary = isBinaryBuffer(data)
       const sha256 = createHash('sha256').update(data).digest('hex')
       if (res.stdoutTruncated || data.length > this.maxSnapshotFileBytes) {
-        return { kind: 'too-large', sha256, bytes: data.length, isBinary }
+        return { kind: 'too-large', sha256, bytes: data.length, isBinary, fromGitBlob: true }
       }
       if (isBinary) {
-        return { kind: 'binary', sha256, bytes: data.length }
+        return { kind: 'binary', sha256, bytes: data.length, fromGitBlob: true }
       }
-      return { kind: 'text', text: data.toString('utf8'), sha256, bytes: data.length }
+      return { kind: 'text', text: data.toString('utf8'), sha256, bytes: data.length, fromGitBlob: true }
     } catch {
       return { kind: 'missing' }
     }
   }
 
-  private async readDiskSnapshot(canonicalRoot: string, relPath: string): Promise<FileSnapshot> {
+  private async readDiskSnapshot(
+    canonicalRoot: string,
+    relPath: string,
+    cached?: FileSnapshot,
+  ): Promise<FileSnapshot> {
     let check
     try {
       check = await validateTargetPath(canonicalRoot, relPath)
@@ -1076,6 +1156,18 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
     try {
       const info = await handle.stat()
       if (!info.isFile()) return { kind: 'missing' }
+
+      if (
+        cached !== undefined
+        && cached.kind !== 'missing'
+        && cached.fromGitBlob !== true
+        && cached.mtimeMs !== undefined
+        && cached.mtimeMs === info.mtimeMs
+        && cached.bytes === info.size
+        && (cached.kind !== 'too-large' || cached.bytes > this.maxSnapshotFileBytes)
+      ) {
+        return cached
+      }
 
       const hash = createHash('sha256')
       const chunkSize = 32 * 1024
@@ -1116,13 +1208,13 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
 
       const sha256 = hash.digest('hex')
       if (exceededSnapshot) {
-        return { kind: 'too-large', sha256, bytes: totalBytes, isBinary: binary }
+        return { kind: 'too-large', sha256, bytes: totalBytes, isBinary: binary, mtimeMs: info.mtimeMs }
       }
       if (binary) {
-        return { kind: 'binary', sha256, bytes: totalBytes }
+        return { kind: 'binary', sha256, bytes: totalBytes, mtimeMs: info.mtimeMs }
       }
       const combined = Buffer.concat(retainedChunks, retainedBytes)
-      return { kind: 'text', text: combined.toString('utf8'), sha256, bytes: totalBytes }
+      return { kind: 'text', text: combined.toString('utf8'), sha256, bytes: totalBytes, mtimeMs: info.mtimeMs }
     } catch {
       return { kind: 'missing' }
     } finally {
@@ -1148,10 +1240,18 @@ function matchesScope(entry: WorkspaceGitFileEntry, scope: WorkspaceGitScope): b
   return entry.unstaged
 }
 
+function normalizeCrLf(text: string): string {
+  return text.includes('\r') ? text.replace(/\r\n/g, '\n') : text
+}
+
 function snapshotsIdentical(before: FileSnapshot, after: FileSnapshot): boolean {
   if (before.kind === 'missing' && after.kind === 'missing') return true
   if (before.kind === 'missing' || after.kind === 'missing') return false
-  return before.sha256 === after.sha256
+  if (before.sha256 === after.sha256) return true
+  if (before.fromGitBlob === true && after.fromGitBlob !== true && before.kind === 'text' && after.kind === 'text') {
+    return before.text === normalizeCrLf(after.text)
+  }
+  return false
 }
 
 function classifyTurnFileStatus(

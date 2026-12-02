@@ -702,6 +702,8 @@ const ruRU = {
     changesSendReview: 'Отправить ревью',
     changesSendingReview: 'Отправка…',
     changesReviewPromptHeader: 'Пожалуйста, внесите правки по следующим построчным комментариям код-ревью:',
+    changesReviewCardTitle: 'Код-ревью',
+    changesReviewCardSummary: (comments: number, files: number) => `${comments} ${plural(comments, 'комментарий', 'комментария', 'комментариев')} · ${files} ${plural(files, 'файл', 'файла', 'файлов')}`,
     changesGitUnavailable: 'На компьютере не найден доступный Git. Убедитесь, что Git установлен, и повторите попытку.',
     changesUnsafeRepo: 'Этот Git-репозиторий не прошёл проверку безопасности только для чтения (владелец, внешний gitdir или неподдерживаемая конфигурация). Проверьте репозиторий на компьютере.',
     changesWorkspaceUnavailable: 'Каталог рабочей области для этой сессии временно недоступен. Обновите и повторите попытку.',

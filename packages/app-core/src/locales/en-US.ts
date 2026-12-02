@@ -694,6 +694,8 @@ const enUS = {
     changesSendReview: 'Send review',
     changesSendingReview: 'Sending…',
     changesReviewPromptHeader: 'Please address the following line-level code review comments:',
+    changesReviewCardTitle: 'Code review',
+    changesReviewCardSummary: (comments: number, files: number) => `${comments} ${comments === 1 ? 'comment' : 'comments'} · ${files} ${files === 1 ? 'file' : 'files'}`,
     changesGitUnavailable: 'Git was not found on the computer. Make sure Git is installed and try again.',
     changesUnsafeRepo: 'This Git repository failed read-only safety checks (such as ownership, external gitdir, or unsupported config). Verify the repository on the computer.',
     changesWorkspaceUnavailable: 'The workspace folder for this session is currently unavailable. Refresh and try again.',

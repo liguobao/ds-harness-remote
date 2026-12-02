@@ -692,6 +692,8 @@ const zhCN = {
     changesSendReview: '发送审查',
     changesSendingReview: '发送中…',
     changesReviewPromptHeader: '请根据以下逐行代码审查批注修改相关实现：',
+    changesReviewCardTitle: '代码审查建议',
+    changesReviewCardSummary: (comments: number, files: number) => `${comments} 条批注 · ${files} 个文件`,
     changesGitUnavailable: '电脑端未检测到可用的 Git，请确认已安装 Git 并重试。',
     changesUnsafeRepo: '此 Git 仓库未通过只读安全校验（如目录归属、外部 gitdir 或不支持的仓库配置），请在电脑端确认。',
     changesWorkspaceUnavailable: '当前会话的工作区目录暂不可用，请刷新后重试。',

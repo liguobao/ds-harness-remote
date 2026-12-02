@@ -1378,5 +1378,89 @@ describe('WorkspaceTurnDiffStore & Per-Turn Git Diff', { timeout: 30_000 }, () =
     expect(observer.onTurnStarted).not.toHaveBeenCalledWith('codex:t1')
     await tracker.close()
   })
+
+  it('returns branch metadata on workspace.git.turns and caps/evicts tracked sessions cleanly', async () => {
+    const repoDir = await initRepo(true)
+    const store = createTurnStore(createHost(async () => repoDir), { maxTrackedSessions: 2 })
+    const host = createHost(async () => repoDir, { turnDiffStore: store })
+
+    await store.onTurnStarting('s-1', '1')
+    await writeFile(join(repoDir, 'README.md'), '# s1\n')
+    store.onTurnEnded('s-1', 'completed', '1')
+
+    await store.onTurnStarting('s-2', '2')
+    await writeFile(join(repoDir, 'README.md'), '# s2\n')
+    store.onTurnEnded('s-2', 'completed', '2')
+
+    const s2Turns = await host.turns({ sessionId: 's-2' })
+    expect(s2Turns.isGitRepo).toBe(true)
+    expect(s2Turns.branch).toBeTypeOf('string')
+    expect(s2Turns.headShortSha).toBeTypeOf('string')
+    expect(s2Turns.turns).toHaveLength(1)
+
+    // Creating a 3rd session with maxTrackedSessions=2 evicts oldest idle session s-1
+    await store.onTurnStarting('s-3', '3')
+    await writeFile(join(repoDir, 'README.md'), '# s3\n')
+    store.onTurnEnded('s-3', 'completed', '3')
+
+    const s1AfterEvict = await store.listTurns('s-1')
+    expect(s1AfterEvict.turns).toEqual([])
+    const s3After = await store.listTurns('s-3')
+    expect(s3After.turns).toHaveLength(1)
+  })
+
+  it('normalizes CRLF working tree files against Git LF blobs without false whole-file diffs', async () => {
+    const repoDir = await initRepo(true)
+    await writeFile(join(repoDir, 'crlf.txt'), 'alpha\nbeta\ngamma\n', 'utf8')
+    git(repoDir, ['add', 'crlf.txt'])
+    git(repoDir, ['commit', '-m', 'add lf file'])
+    // Check out working copy with CRLF while base commit blob remains LF
+    await writeFile(join(repoDir, 'crlf.txt'), 'alpha\r\nbeta\r\ngamma\r\n', 'utf8')
+
+    const store = createTurnStore(createHost(async () => repoDir))
+    const host = createHost(async () => repoDir, { turnDiffStore: store })
+
+    await store.onTurnStarting('s-crlf-noop', '1')
+    store.onTurnEnded('s-crlf-noop', 'completed', '1')
+    const noopList = await store.listTurns('s-crlf-noop')
+    expect(noopList.turns[0]?.totalFiles).toBe(0)
+
+    await store.onTurnStarting('s-crlf-edit', '2')
+    await writeFile(join(repoDir, 'crlf.txt'), 'alpha\r\nbeta-edited\r\ngamma\r\n', 'utf8')
+    store.onTurnEnded('s-crlf-edit', 'completed', '2')
+    const editList = await store.listTurns('s-crlf-edit')
+    const entry = editList.turns[0]?.files.find(f => f.path === 'crlf.txt')
+    expect(entry).toMatchObject({ path: 'crlf.txt', additions: 1, deletions: 1 })
+    const diffRes = await host.diff({ sessionId: 's-crlf-edit', turnId: editList.turns[0]!.turnId, path: 'crlf.txt' })
+    expect(diffRes.diff).toContain('-beta')
+    expect(diffRes.diff).toContain('+beta-edited')
+    expect(diffRes.diff).not.toContain('-alpha')
+  })
+
+  it('prevents HEAD fallback contamination for pre-dirty files beyond MAX_PRE_DIRTY_FILES', async () => {
+    const repoDir = await initRepo(true)
+    const bulkDir = join(repoDir, 'bulk')
+    await mkdir(bulkDir, { recursive: true })
+    for (let i = 0; i < 504; i += 1) {
+      await writeFile(join(bulkDir, `f-${String(i).padStart(4, '0')}.txt`), `base-${i}\n`)
+    }
+    git(repoDir, ['add', 'bulk'])
+    git(repoDir, ['commit', '-m', 'add bulk files'])
+    // Dirty all 504 files before the turn starts
+    for (let i = 0; i < 504; i += 1) {
+      await writeFile(join(bulkDir, `f-${String(i).padStart(4, '0')}.txt`), `dirty-${i}\n`)
+    }
+
+    const store = createTurnStore(createHost(async () => repoDir))
+
+    await store.onTurnStarting('s-many', '1')
+    await writeFile(join(bulkDir, 'f-0000.txt'), 'turn-edited-0\n')
+    store.onTurnEnded('s-many', 'completed', '1')
+
+    const listed = await store.listTurns('s-many')
+    expect(listed.turns).toHaveLength(1)
+    expect(listed.turns[0]?.files.map(f => f.path)).toEqual(['bulk/f-0000.txt'])
+    expect(listed.turns[0]?.truncated).toBe(true)
+  })
 })
 

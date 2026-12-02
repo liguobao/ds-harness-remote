@@ -2543,7 +2543,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
       />
       {toolsMode !== undefined && connected && (
         <SessionToolsPanel
-          key={`${session.sessionId}:${filesInitialPath ?? ''}:${changesInitialTurnId ?? ''}`}
+          key={`${session.sessionId}:${filesInitialPath ?? ''}`}
           mode={toolsMode}
           sessionId={session.sessionId}
           initialPath={toolsMode === 'files' ? filesInitialPath : undefined}

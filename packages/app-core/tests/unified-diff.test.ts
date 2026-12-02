@@ -6,6 +6,7 @@ import {
   formatDiffReference,
   formatDiffReviewPrompt,
   hunkQuoteRange,
+  parseDiffReviewPrompt,
   parseUnifiedDiff,
   resolveSelectedDiffAnchor,
   type DiffReviewComment,
@@ -595,5 +596,34 @@ describe('resolveSelectedDiffAnchor & review prompt formatting', () => {
     expect(prompt).toContain('### 2. `docs/notes.md` (New L1-L3)')
     expect(prompt).toContain('````diff\n@@ -1,0 +1,2 @@\n+```ts\n+const x = 1\n+```\n````')
     expect(prompt).toContain('**Clarify this example.**')
+
+    const parsed = parseDiffReviewPrompt(prompt)
+    expect(parsed).toEqual({
+      header: 'Please fix these:',
+      items: [
+        {
+          index: 1,
+          path: 'src/auth.ts',
+          anchorLabel: 'New L11 · Old L11',
+          turnLabel: '第 1 轮',
+          hunkSnippet: '@@ -10,2 +10,3 @@\n-return false\n+return token.valid',
+          body: 'Check token expiry before returning.',
+        },
+        {
+          index: 2,
+          path: 'docs/notes.md',
+          anchorLabel: 'New L1-L3',
+          hunkSnippet: '@@ -1,0 +1,2 @@\n+```ts\n+const x = 1\n+```',
+          body: 'Clarify this example.',
+        },
+      ],
+    })
+  })
+
+  it('rejects normal prose or malformed review headings cleanly', () => {
+    expect(parseDiffReviewPrompt('How does src/auth.ts work?')).toBeUndefined()
+    expect(parseDiffReviewPrompt('### 2. `src/a.ts` (New L1)\n\n```diff\n+a\n```\n\n**Fix**')).toBeUndefined()
+    expect(parseDiffReviewPrompt('### 1. `src/a.ts` (New L1)\n\n```diff\n+a')).toBeUndefined()
+    expect(parseDiffReviewPrompt('### 1. `src/a.ts` (New L1)\n\n```diff\n+a\n```')).toBeUndefined()
   })
 })

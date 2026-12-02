@@ -145,6 +145,8 @@ export type WorkspaceGitTurnSummary = z.infer<typeof workspaceGitTurnSummarySche
 
 export const workspaceGitTurnsResultSchema = z.object({
   isGitRepo: z.boolean(),
+  branch: z.string().max(256).optional(),
+  headShortSha: z.string().max(64).optional(),
   turns: z.array(workspaceGitTurnSummarySchema).max(WORKSPACE_GIT_MAX_TURNS),
 }).strict()
 

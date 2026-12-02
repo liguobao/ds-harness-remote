@@ -274,14 +274,24 @@ export class WorkspaceGitHost {
     return this.withConcurrencySlot(async () => {
       const deadlineMs = this.now() + this.timeoutMs
       const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs)
-      const repo = await this.inspectRepo(canonicalRoot, false, deadlineMs)
+      const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs)
       if (!repo.isGitRepo) {
         return { isGitRepo: false, turns: [] }
       }
       if (this.turnDiffStore === undefined) {
-        return { isGitRepo: true, turns: [] }
+        return {
+          isGitRepo: true,
+          ...(repo.branch === undefined ? {} : { branch: repo.branch }),
+          ...(repo.headShortSha === undefined ? {} : { headShortSha: repo.headShortSha }),
+          turns: [],
+        }
       }
-      return this.turnDiffStore.listTurns(params.sessionId)
+      const turnsResult = await this.turnDiffStore.listTurns(params.sessionId)
+      return {
+        ...turnsResult,
+        ...(repo.branch === undefined ? {} : { branch: repo.branch }),
+        ...(repo.headShortSha === undefined ? {} : { headShortSha: repo.headShortSha }),
+      }
     })
   }
 

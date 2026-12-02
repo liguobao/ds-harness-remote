@@ -694,6 +694,8 @@ const jaJP = {
     changesSendReview: "レビューを送信",
     changesSendingReview: "送信中…",
     changesReviewPromptHeader: "以下の行ごとのコードレビューコメントに従って実装を修正してください：",
+    changesReviewCardTitle: 'コードレビュー',
+    changesReviewCardSummary: (comments: number, files: number) => `${comments} 件のコメント · ${files} 件のファイル`,
     changesGitUnavailable: "コンピューター上で利用可能な Git が検出されませんでした。Git がインストールされていることを確認して再試行してください。",
     changesUnsafeRepo: "この Git リポジトリは読み取り専用の安全性チェック（所有者・外部 gitdir・未対応設定など）を通過できませんでした。コンピューター側で確認してください。",
     changesWorkspaceUnavailable: "現在のセッションのワークスペースディレクトリを利用できません。更新してから再試行してください。",

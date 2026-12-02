@@ -23,6 +23,7 @@ import { triggerLightHaptic } from '../../ui/haptics'
 import { elevationStyle, tabularNumsStyle } from '../../ui/platform-style'
 import Svg, { Path } from 'react-native-svg'
 import { parseHandoffMessage, type ParsedHandoffMessage } from '../../lib/handoff-context'
+import { parseDiffReviewPrompt, type ParsedDiffReviewPrompt } from '../../lib/unified-diff'
 import { strings as zhCN } from '../../locales/i18n'
 import { foldHistory, hasVisibleMessageText } from '../../state/event-reducer'
 import { readToolHistoryDetail, useAppStore } from '../../state/store'
@@ -45,6 +46,7 @@ import { parseMessageQuotes, QuoteMarkIcon, QuotePreview } from '../../ui/quote-
 import { PresentedFileGroup, type PresentedFileItem } from '../../ui/file-card'
 import { extractUserSubmittedFiles } from './submitted-files'
 import { SubmittedFileStack } from './submitted-file-stack'
+import { SubmittedReviewCard } from '../../ui/review-card'
 import { COLOR_PALETTES, getUserBubblePalettes, hexToRgba } from '../../ui/theme'
 export { getUserBubblePalettes, type UserBubblePalettes } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
@@ -924,7 +926,11 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
     const extracted = heartbeatBody === undefined
       ? extractUserSubmittedFiles(body, item.files)
       : { files: [], displayText: body }
-    return { parsedHandoff, heartbeatBody, quotes, extracted }
+    const parsedReview: ParsedDiffReviewPrompt | undefined =
+      parsedHandoff === undefined && heartbeatBody === undefined
+        ? parseDiffReviewPrompt(extracted.displayText)
+        : undefined
+    return { parsedHandoff, heartbeatBody, quotes, extracted, parsedReview }
   }, [user, item.text, item.files])
 
   // Harness renders assistant prose directly on the conversation canvas.
@@ -966,10 +972,13 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
   if (user && userMessageParts !== undefined) {
     const undelivered = item.sendState === 'failed' || item.sendState === 'unconfirmed'
     const status = item.sendError ?? (item.sendState === 'failed' ? zhCN.chat.sendFailed : zhCN.chat.sendUnconfirmed)
-    const { parsedHandoff, heartbeatBody, quotes, extracted } = userMessageParts
+    const { parsedHandoff, heartbeatBody, quotes, extracted, parsedReview } = userMessageParts
     const submittedFiles = extracted.files
     const displayBody = extracted.displayText
-    const hasBubbleText = parsedHandoff !== undefined || heartbeatBody !== undefined || quotes.length > 0 || hasVisibleMessageText(displayBody)
+    const hasBubbleText = parsedHandoff !== undefined
+      || heartbeatBody !== undefined
+      || quotes.length > 0
+      || (parsedReview === undefined && hasVisibleMessageText(displayBody))
     const showBubbleContent = hasBubbleText || showImages
     const solidText = colors.onPrimary ?? colors.white
     const isSolid = !userBubble && appearance.bubbleStyle === 'solid'
@@ -996,9 +1005,12 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
       && quotes.length === 0
       && pagedBody === undefined
       && /```|~~~|^\|.+\|/mu.test(displayBody)
-    return <View style={[styles.userBlock, hasWideMarkdownBlock && styles.wideUserMessageBlock, parsedHandoff !== undefined && styles.handoffMessageBlock]}>
+    return <View style={[styles.userBlock, (hasWideMarkdownBlock || parsedReview !== undefined) && styles.wideUserMessageBlock, parsedHandoff !== undefined && styles.handoffMessageBlock]}>
       {submittedFiles.length > 0 && (
         <SubmittedFileStack files={submittedFiles} sessionId={item.sessionId} onFilePress={resolvedFilePress} />
+      )}
+      {parsedReview !== undefined && (
+        <SubmittedReviewCard parsed={parsedReview} />
       )}
       {showBubbleContent && (
         <View style={[styles.userContent, userBubbleStyle, hasWideMarkdownBlock && styles.wideUserMessageContent, parsedHandoff !== undefined && styles.handoffMessageContent]}>

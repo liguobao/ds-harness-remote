@@ -119,6 +119,8 @@ describe('workspace git protocol contract', () => {
 
     const validTurns = {
       isGitRepo: true,
+      branch: 'main',
+      headShortSha: 'abc1234',
       turns: [{
         turnId: 'turn-1',
         nativeTurnId: '1',

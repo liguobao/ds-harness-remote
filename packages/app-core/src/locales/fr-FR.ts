@@ -694,6 +694,8 @@ const frFR = {
     changesSendReview: "Envoyer la revue",
     changesSendingReview: "Envoi…",
     changesReviewPromptHeader: "Veuillez traiter les commentaires de revue de code ligne par ligne suivants :",
+    changesReviewCardTitle: 'Revue de code',
+    changesReviewCardSummary: (comments: number, files: number) => `${comments} ${comments === 1 ? 'commentaire' : 'commentaires'} · ${files} ${files === 1 ? 'fichier' : 'fichiers'}`,
     changesGitUnavailable: "Git est introuvable sur l'ordinateur. Vérifiez que Git est installé puis réessayez.",
     changesUnsafeRepo: "Ce dépôt Git n'a pas passé les vérifications de sécurité en lecture seule (propriété, gitdir externe ou configuration non prise en charge). Vérifiez le dépôt sur l'ordinateur.",
     changesWorkspaceUnavailable: "Le dossier de l'espace de travail de cette session est temporairement indisponible. Actualisez et réessayez.",

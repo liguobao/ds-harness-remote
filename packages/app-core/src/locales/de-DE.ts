@@ -694,6 +694,8 @@ const deDE = {
     changesSendReview: "Review senden",
     changesSendingReview: "Senden…",
     changesReviewPromptHeader: "Bitte bearbeite die folgenden zeilenbezogenen Code-Review-Kommentare:",
+    changesReviewCardTitle: 'Code-Review',
+    changesReviewCardSummary: (comments: number, files: number) => `${comments} ${comments === 1 ? 'Kommentar' : 'Kommentare'} · ${files} ${files === 1 ? 'Datei' : 'Dateien'}`,
     changesGitUnavailable: "Auf dem Computer wurde kein verfügbares Git gefunden. Stellen Sie sicher, dass Git installiert ist, und versuchen Sie es erneut.",
     changesUnsafeRepo: "Dieses Git-Repository hat die schreibgeschützte Sicherheitsprüfung nicht bestanden (z. B. Eigentümer, externes gitdir oder nicht unterstützte Konfiguration). Prüfen Sie das Repository auf dem Computer.",
     changesWorkspaceUnavailable: "Das Arbeitsbereichsverzeichnis dieser Sitzung ist derzeit nicht verfügbar. Bitte aktualisieren und erneut versuchen.",

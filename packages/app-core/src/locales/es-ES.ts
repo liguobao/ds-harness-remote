@@ -694,6 +694,8 @@ const esES = {
     changesSendReview: "Enviar revisión",
     changesSendingReview: "Enviando…",
     changesReviewPromptHeader: "Por favor, atiende los siguientes comentarios de revisión de código línea por línea:",
+    changesReviewCardTitle: 'Revisión de código',
+    changesReviewCardSummary: (comments: number, files: number) => `${comments} ${comments === 1 ? 'comentario' : 'comentarios'} · ${files} ${files === 1 ? 'archivo' : 'archivos'}`,
     changesGitUnavailable: "No se detectó una instalación válida de Git en la computadora. Verifica que Git esté instalado e inténtalo de nuevo.",
     changesUnsafeRepo: "Este repositorio Git no superó las comprobaciones de seguridad de solo lectura (propiedad, gitdir externo o configuración no compatible). Verifícalo en la computadora.",
     changesWorkspaceUnavailable: "La carpeta del espacio de trabajo de esta sesión no está disponible en este momento. Actualiza e inténtalo de nuevo.",

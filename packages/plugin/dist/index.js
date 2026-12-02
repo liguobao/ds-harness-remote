@@ -64975,6 +64975,8 @@ var workspaceGitTurnSummarySchema = external_exports.object({
 }).strict();
 var workspaceGitTurnsResultSchema = external_exports.object({
   isGitRepo: external_exports.boolean(),
+  branch: external_exports.string().max(256).optional(),
+  headShortSha: external_exports.string().max(64).optional(),
   turns: external_exports.array(workspaceGitTurnSummarySchema).max(WORKSPACE_GIT_MAX_TURNS)
 }).strict();
 
@@ -97931,14 +97933,24 @@ var WorkspaceGitHost = class {
     return this.withConcurrencySlot(async () => {
       const deadlineMs = this.now() + this.timeoutMs;
       const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
-      const repo = await this.inspectRepo(canonicalRoot, false, deadlineMs);
+      const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs);
       if (!repo.isGitRepo) {
         return { isGitRepo: false, turns: [] };
       }
       if (this.turnDiffStore === void 0) {
-        return { isGitRepo: true, turns: [] };
+        return {
+          isGitRepo: true,
+          ...repo.branch === void 0 ? {} : { branch: repo.branch },
+          ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha },
+          turns: []
+        };
       }
-      return this.turnDiffStore.listTurns(params.sessionId);
+      const turnsResult = await this.turnDiffStore.listTurns(params.sessionId);
+      return {
+        ...turnsResult,
+        ...repo.branch === void 0 ? {} : { branch: repo.branch },
+        ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha }
+      };
     });
   }
   async status(input4) {
@@ -99520,7 +99532,9 @@ var MAX_TURN_SNAPSHOT_FILE_BYTES = 256 * 1024;
 var MAX_TURN_BYTES = 2 * 1024 * 1024;
 var MAX_GLOBAL_TURN_DIFF_BYTES = 16 * 1024 * 1024;
 var MAX_PRE_DIRTY_FILES = 500;
+var MAX_PRE_DIRTY_STATUS_ENTRIES = 2e3;
 var MAX_PRE_DIRTY_BYTES = 8 * 1024 * 1024;
+var DEFAULT_MAX_TRACKED_SESSIONS = 256;
 var DEFAULT_TURN_STARTING_TIMEOUT_MS = 1200;
 var MAX_MYERS_PATHOLOGICAL_LINES = 8192;
 var MAX_MYERS_PATHOLOGICAL_D = 2048;
@@ -99626,6 +99640,7 @@ var WorkspaceTurnDiffStore = class {
     this.maxGlobalBytes = options.maxGlobalBytes ?? MAX_GLOBAL_TURN_DIFF_BYTES;
     this.maxTurnsPerSession = options.maxTurnsPerSession ?? WORKSPACE_GIT_MAX_TURNS;
     this.maxFilesPerTurn = options.maxFilesPerTurn ?? WORKSPACE_GIT_MAX_FILES;
+    this.maxTrackedSessions = Math.max(1, options.maxTrackedSessions ?? DEFAULT_MAX_TRACKED_SESSIONS);
     this.operationTimeoutMs = options.operationTimeoutMs ?? WORKSPACE_GIT_TIMEOUT_MS;
     this.now = options.now ?? Date.now;
   }
@@ -99637,6 +99652,7 @@ var WorkspaceTurnDiffStore = class {
   maxGlobalBytes;
   maxTurnsPerSession;
   maxFilesPerTurn;
+  maxTrackedSessions;
   operationTimeoutMs;
   now;
   totalBytes = 0;
@@ -99867,15 +99883,41 @@ var WorkspaceTurnDiffStore = class {
   }
   getOrCreateSession(sessionId) {
     let state2 = this.sessions.get(sessionId);
-    if (state2 === void 0) {
-      state2 = {
-        chain: Promise.resolve(),
-        nextTurnIndex: 1,
-        turns: []
-      };
+    if (state2 !== void 0) {
+      this.sessions.delete(sessionId);
       this.sessions.set(sessionId, state2);
+      return state2;
     }
+    while (this.sessions.size >= this.maxTrackedSessions) {
+      let evicted = false;
+      for (const [candidateId, candidateState] of this.sessions) {
+        if (candidateState.activeTurn !== void 0) continue;
+        for (const turn of candidateState.turns) {
+          this.removeFromGlobalOrder(candidateId, turn.turnId, turn.storedBytes);
+        }
+        candidateState.turns.length = 0;
+        candidateState.lastEndSnapshots = void 0;
+        this.sessions.delete(candidateId);
+        evicted = true;
+        break;
+      }
+      if (!evicted) break;
+    }
+    state2 = {
+      chain: Promise.resolve(),
+      nextTurnIndex: 1,
+      turns: []
+    };
+    this.sessions.set(sessionId, state2);
     return state2;
+  }
+  pruneSessionIfEmpty(sessionId) {
+    const session2 = this.sessions.get(sessionId);
+    if (session2 === void 0) return;
+    if (session2.turns.length === 0 && session2.activeTurn === void 0) {
+      session2.lastEndSnapshots = void 0;
+      this.sessions.delete(sessionId);
+    }
   }
   enqueue(sessionId, work) {
     const session2 = this.getOrCreateSession(sessionId);
@@ -99919,17 +99961,26 @@ var WorkspaceTurnDiffStore = class {
     try {
       repo = await this.resolveRepo(sessionId, signal);
     } catch {
+      this.pruneSessionIfEmpty(sessionId);
       return;
     }
-    if (this.closed || repo === void 0 || !repo.isGitRepo) return;
+    if (this.closed || repo === void 0 || !repo.isGitRepo) {
+      this.pruneSessionIfEmpty(sessionId);
+      return;
+    }
     const baseHeadSha = repo.hasHead ? await this.readFullHeadSha(repo) : void 0;
-    const status2 = await this.collectDirtyStatus(repo, MAX_PRE_DIRTY_FILES);
+    const status2 = await this.collectDirtyStatus(repo, MAX_PRE_DIRTY_STATUS_ENTRIES);
+    const cachedSnapshots = session2.lastEndSnapshots;
     const preDirtyFiles = /* @__PURE__ */ new Map();
+    const omittedPreDirtyPaths = /* @__PURE__ */ new Set();
     let preBytes = 0;
     for (const relPath of status2.entries.keys()) {
       if (this.closed) return;
-      if (preDirtyFiles.size >= MAX_PRE_DIRTY_FILES) break;
-      const snapshot2 = await this.readDiskSnapshot(repo.canonicalRoot, relPath);
+      if (preDirtyFiles.size >= MAX_PRE_DIRTY_FILES) {
+        omittedPreDirtyPaths.add(relPath);
+        continue;
+      }
+      const snapshot2 = await this.readDiskSnapshot(repo.canonicalRoot, relPath, cachedSnapshots?.get(relPath));
       if (snapshot2.kind === "text") {
         const textBytes = Buffer.byteLength(snapshot2.text, "utf8");
         if (preBytes + textBytes > MAX_PRE_DIRTY_BYTES) {
@@ -99937,7 +99988,8 @@ var WorkspaceTurnDiffStore = class {
             kind: "too-large",
             sha256: snapshot2.sha256,
             bytes: snapshot2.bytes,
-            isBinary: false
+            isBinary: false,
+            ...snapshot2.mtimeMs === void 0 ? {} : { mtimeMs: snapshot2.mtimeMs }
           });
           continue;
         }
@@ -99950,7 +100002,8 @@ var WorkspaceTurnDiffStore = class {
       startedAt,
       ...nativeTurnId === void 0 ? {} : { nativeTurnId },
       ...baseHeadSha === void 0 ? {} : { baseHeadSha },
-      preDirtyFiles
+      preDirtyFiles,
+      omittedPreDirtyPaths
     };
   }
   async handleTurnEnd(sessionId, outcome, nativeTurnId) {
@@ -99965,15 +100018,20 @@ var WorkspaceTurnDiffStore = class {
     try {
       repo = await this.resolveRepo(sessionId, signal);
     } catch {
+      this.pruneSessionIfEmpty(sessionId);
       return;
     }
-    if (this.closed || repo === void 0 || !repo.isGitRepo) return;
+    if (this.closed || repo === void 0 || !repo.isGitRepo) {
+      this.pruneSessionIfEmpty(sessionId);
+      return;
+    }
     const postHeadSha = repo.hasHead ? await this.readFullHeadSha(repo) : void 0;
     const committedPaths = await this.collectCommittedDiffPaths(
       repo,
       activeTurn.baseHeadSha,
       postHeadSha
     );
+    const committedPathSet = new Set(committedPaths);
     const postStatus = await this.collectDirtyStatus(repo, this.maxFilesPerTurn * 2);
     const candidateSet = /* @__PURE__ */ new Set();
     for (const relPath of activeTurn.preDirtyFiles.keys()) candidateSet.add(relPath);
@@ -99981,6 +100039,13 @@ var WorkspaceTurnDiffStore = class {
     for (const relPath of committedPaths) candidateSet.add(relPath);
     const candidates = [...candidateSet].filter((relPath) => isAllowedWorkspaceGitPath(relPath)).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
     const storedFiles = [];
+    const nextEndSnapshots = /* @__PURE__ */ new Map();
+    for (const [cachedPath, cachedSnap] of activeTurn.preDirtyFiles) {
+      if (nextEndSnapshots.size >= MAX_PRE_DIRTY_FILES) break;
+      if (cachedSnap.kind === "text" || cachedSnap.kind === "binary") {
+        nextEndSnapshots.set(cachedPath, cachedSnap);
+      }
+    }
     let turnStoredBytes = 0;
     let totalChangedFiles = 0;
     let truncated = postStatus.truncated;
@@ -99989,8 +100054,18 @@ var WorkspaceTurnDiffStore = class {
     for (const relPath of candidates) {
       if (this.closed) return;
       const postEntry = postStatus.entries.get(relPath);
+      const isOmittedPreDirty = !committedPathSet.has(relPath) && (activeTurn.omittedPreDirtyPaths.has(relPath) || postEntry?.oldPath !== void 0 && activeTurn.omittedPreDirtyPaths.has(postEntry.oldPath));
+      if (isOmittedPreDirty) {
+        truncated = true;
+        continue;
+      }
       const before = await this.resolveBeforeSnapshot(repo, activeTurn, relPath, postEntry);
       const after = await this.readDiskSnapshot(repo.canonicalRoot, relPath);
+      if (after.kind === "missing") {
+        nextEndSnapshots.delete(relPath);
+      } else if (nextEndSnapshots.size < MAX_PRE_DIRTY_FILES || nextEndSnapshots.has(relPath)) {
+        nextEndSnapshots.set(relPath, after);
+      }
       if (snapshotsIdentical(before, after)) {
         continue;
       }
@@ -100008,7 +100083,7 @@ var WorkspaceTurnDiffStore = class {
       const staged = postEntry?.staged ?? false;
       const unstaged = postEntry?.unstaged ?? false;
       let beforeText = before.kind === "text" ? before.text : "";
-      let afterText = after.kind === "text" ? after.text : "";
+      let afterText = after.kind === "text" ? before.kind === "text" && before.fromGitBlob === true && after.fromGitBlob !== true ? normalizeCrLf(after.text) : after.text : "";
       let additions = null;
       let deletions = null;
       if (!isBinary2 && !tooLarge) {
@@ -100070,6 +100145,7 @@ var WorkspaceTurnDiffStore = class {
       storedBytes: turnStoredBytes
     };
     session2.nextTurnIndex += 1;
+    session2.lastEndSnapshots = nextEndSnapshots;
     this.insertTurnRecord(sessionId, session2, record13);
   }
   insertTurnRecord(sessionId, session2, record13) {
@@ -100104,6 +100180,7 @@ var WorkspaceTurnDiffStore = class {
       if (index >= 0) {
         const [removed] = session2.turns.splice(index, 1);
         this.removeFromGlobalOrder(sessionId, turnId, removed?.storedBytes ?? 0);
+        this.pruneSessionIfEmpty(sessionId);
         return;
       }
     }
@@ -100258,17 +100335,17 @@ var WorkspaceTurnDiffStore = class {
       const isBinary2 = isBinaryBuffer(data2);
       const sha2562 = createHash6("sha256").update(data2).digest("hex");
       if (res.stdoutTruncated || data2.length > this.maxSnapshotFileBytes) {
-        return { kind: "too-large", sha256: sha2562, bytes: data2.length, isBinary: isBinary2 };
+        return { kind: "too-large", sha256: sha2562, bytes: data2.length, isBinary: isBinary2, fromGitBlob: true };
       }
       if (isBinary2) {
-        return { kind: "binary", sha256: sha2562, bytes: data2.length };
+        return { kind: "binary", sha256: sha2562, bytes: data2.length, fromGitBlob: true };
       }
-      return { kind: "text", text: data2.toString("utf8"), sha256: sha2562, bytes: data2.length };
+      return { kind: "text", text: data2.toString("utf8"), sha256: sha2562, bytes: data2.length, fromGitBlob: true };
     } catch {
       return { kind: "missing" };
     }
   }
-  async readDiskSnapshot(canonicalRoot, relPath) {
+  async readDiskSnapshot(canonicalRoot, relPath, cached2) {
     let check2;
     try {
       check2 = await validateTargetPath(canonicalRoot, relPath);
@@ -100287,6 +100364,9 @@ var WorkspaceTurnDiffStore = class {
     try {
       const info = await handle.stat();
       if (!info.isFile()) return { kind: "missing" };
+      if (cached2 !== void 0 && cached2.kind !== "missing" && cached2.fromGitBlob !== true && cached2.mtimeMs !== void 0 && cached2.mtimeMs === info.mtimeMs && cached2.bytes === info.size && (cached2.kind !== "too-large" || cached2.bytes > this.maxSnapshotFileBytes)) {
+        return cached2;
+      }
       const hash3 = createHash6("sha256");
       const chunkSize = 32 * 1024;
       const buf = Buffer.allocUnsafe(chunkSize);
@@ -100322,13 +100402,13 @@ var WorkspaceTurnDiffStore = class {
       }
       const sha2562 = hash3.digest("hex");
       if (exceededSnapshot) {
-        return { kind: "too-large", sha256: sha2562, bytes: totalBytes, isBinary: binary };
+        return { kind: "too-large", sha256: sha2562, bytes: totalBytes, isBinary: binary, mtimeMs: info.mtimeMs };
       }
       if (binary) {
-        return { kind: "binary", sha256: sha2562, bytes: totalBytes };
+        return { kind: "binary", sha256: sha2562, bytes: totalBytes, mtimeMs: info.mtimeMs };
       }
       const combined = Buffer.concat(retainedChunks, retainedBytes);
-      return { kind: "text", text: combined.toString("utf8"), sha256: sha2562, bytes: totalBytes };
+      return { kind: "text", text: combined.toString("utf8"), sha256: sha2562, bytes: totalBytes, mtimeMs: info.mtimeMs };
     } catch {
       return { kind: "missing" };
     } finally {
@@ -100350,10 +100430,17 @@ function matchesScope(entry, scope3) {
   if (scope3 === "staged") return entry.staged;
   return entry.unstaged;
 }
+function normalizeCrLf(text) {
+  return text.includes("\r") ? text.replace(/\r\n/g, "\n") : text;
+}
 function snapshotsIdentical(before, after) {
   if (before.kind === "missing" && after.kind === "missing") return true;
   if (before.kind === "missing" || after.kind === "missing") return false;
-  return before.sha256 === after.sha256;
+  if (before.sha256 === after.sha256) return true;
+  if (before.fromGitBlob === true && after.fromGitBlob !== true && before.kind === "text" && after.kind === "text") {
+    return before.text === normalizeCrLf(after.text);
+  }
+  return false;
 }
 function classifyTurnFileStatus(beforeMissing, afterMissing, postEntry) {
   if (beforeMissing && !afterMissing) {

@@ -347,9 +347,10 @@ export function WorkspaceChangesPanel({
 
   const [scope, setScope] = useState<WorkspaceGitScope>('all')
   const [status, setStatus] = useState<WorkspaceGitStatusResult>()
-  const [statusLoading, setStatusLoading] = useState(true)
+  const [statusLoading, setStatusLoading] = useState(() => !(turnsSupported && initialTurnId !== undefined))
   const [statusError, setStatusError] = useState<string>()
   const [statusRevision, setStatusRevision] = useState(0)
+  const effectiveMode: ChangesViewMode = turnsSupported && viewMode === 'turn' ? 'turn' : 'workspace'
 
   const [selectedFile, setSelectedFile] = useState<WorkspaceGitFileEntry>()
   const [diffResult, setDiffResult] = useState<WorkspaceGitDiffResult>()
@@ -426,6 +427,10 @@ export function WorkspaceChangesPanel({
   }, [sessionId, turnsSupported, turnsRevision, initialTurnId])
 
   useEffect(() => {
+    if (effectiveMode === 'turn') {
+      setStatusLoading(false)
+      return
+    }
     const controller = new AbortController()
     setStatusLoading(true)
     setStatusError(undefined)
@@ -442,9 +447,8 @@ export function WorkspaceChangesPanel({
         if (!controller.signal.aborted) setStatusLoading(false)
       })
     return () => controller.abort()
-  }, [sessionId, scope, statusRevision])
+  }, [sessionId, scope, statusRevision, effectiveMode])
 
-  const effectiveMode: ChangesViewMode = turnsSupported && viewMode === 'turn' ? 'turn' : 'workspace'
   const activeTurn = useMemo(
     () => (effectiveMode === 'turn'
       ? (turnsResult?.turns.find(turn => turn.turnId === activeTurnId)
@@ -799,7 +803,7 @@ export function WorkspaceChangesPanel({
     : status?.isGitRepo
   const listFiles = effectiveMode === 'turn' ? (activeTurn?.files ?? []) : (status?.files ?? [])
   const branchLabel = effectiveMode === 'turn'
-    ? (status?.branch ?? status?.headShortSha)
+    ? (turnsResult?.branch ?? turnsResult?.headShortSha ?? status?.branch ?? status?.headShortSha)
     : (status?.isGitRepo ? (status.branch ?? status.headShortSha ?? 'HEAD') : undefined)
   const summaryTotalFiles = effectiveMode === 'turn' ? activeTurn?.totalFiles : status?.totalFiles
   const summaryAdditions = effectiveMode === 'turn' ? activeTurn?.totalAdditions : status?.totalAdditions

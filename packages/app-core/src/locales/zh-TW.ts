@@ -692,6 +692,8 @@ const zhTW = {
     changesSendReview: '傳送審查',
     changesSendingReview: '傳送中…',
     changesReviewPromptHeader: '請根據以下逐行程式碼審查批註修改相關實作：',
+    changesReviewCardTitle: '程式碼審查建議',
+    changesReviewCardSummary: (comments: number, files: number) => `${comments} 則批註 · ${files} 個檔案`,
     changesGitUnavailable: '電腦端未偵測到可用的 Git，請確認已安裝 Git 後重試。',
     changesUnsafeRepo: '此 Git 儲存庫未通過唯讀安全驗證（如目錄擁有權、外部 gitdir 或不支援的設定），請在電腦端確認。',
     changesWorkspaceUnavailable: '目前會話的工作區目錄暫時無法使用，請重新整理後重試。',
