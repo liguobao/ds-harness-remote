@@ -61,15 +61,19 @@ export function registerControlRoute(
     // DSH 0.2.3+ authorizes `auth: 'required'` routes inside `webServer` and
     // hands the admitted Peer as the third handler argument; older hosts omit
     // the Peer and authorize through `connection.requestRejection` (or `admit`).
-    const dispose = webServer.register({
-      kind: 'prefix',
-      path: CONTROL_RPC_PREFIX,
-      auth: 'required',
-      handler: (req, res, peer) => handleControlRequest(connection, handler, req, res, statusStream, peer),
-    })
-    return async () => {
-      statusStream?.close()
-      await dispose()
+    try {
+      const dispose = webServer.register({
+        kind: 'prefix',
+        path: CONTROL_RPC_PREFIX,
+        auth: 'required',
+        handler: (req, res, peer) => handleControlRequest(connection, handler, req, res, statusStream, peer),
+      })
+      return async () => {
+        statusStream?.close()
+        await dispose()
+      }
+    } catch {
+      console.warn('ds-harness-remote: Web server control route rejected; falling back to the RPC carrier.')
     }
   }
 
@@ -84,9 +88,13 @@ export function registerControlRoute(
     console.warn('ds-harness-remote: local control unavailable (missing Web server and RPC route registries).')
     return async () => { statusStream?.close() }
   }
-  return rpcHandle(CONTROL_RPC_PREFIX, handler, {
+  const disposeRpc = rpcHandle(CONTROL_RPC_PREFIX, handler, {
     authority: 'loopback',
   })
+  return async () => {
+    statusStream?.close()
+    await disposeRpc()
+  }
 }
 
 async function handleControlRequest(
@@ -220,7 +228,12 @@ function requestRejectionStatus(
   admittedPeer?: HostAdmittedPeerLike,
 ): number | undefined {
   if (typeof connection.requestRejection === 'function') {
-    const rejection = connection.requestRejection(req)
+    let rejection: number | undefined
+    try {
+      rejection = connection.requestRejection(req)
+    } catch {
+      return 503
+    }
     if (rejection !== undefined) return normalizeRejectionStatus(rejection)
     return admittedPeer === undefined ? undefined : peerRejectionStatus(admittedPeer)
   }

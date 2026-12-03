@@ -89836,16 +89836,20 @@ var ENDPOINT_SEGMENT_PATTERN = /^[A-Za-z0-9_$.-]+$/;
 var INVALID_REQUEST_RPC_ID = "invalid-request";
 function registerControlRoute(connection, handler, webServer, statusStream) {
   if (webServer !== void 0) {
-    const dispose = webServer.register({
-      kind: "prefix",
-      path: CONTROL_RPC_PREFIX,
-      auth: "required",
-      handler: (req, res, peer) => handleControlRequest(connection, handler, req, res, statusStream, peer)
-    });
-    return async () => {
-      statusStream?.close();
-      await dispose();
-    };
+    try {
+      const dispose = webServer.register({
+        kind: "prefix",
+        path: CONTROL_RPC_PREFIX,
+        auth: "required",
+        handler: (req, res, peer) => handleControlRequest(connection, handler, req, res, statusStream, peer)
+      });
+      return async () => {
+        statusStream?.close();
+        await dispose();
+      };
+    } catch {
+      console.warn("ds-harness-remote: Web server control route rejected; falling back to the RPC carrier.");
+    }
   }
   const rpcHandle = connection.rpc.handle;
   if (rpcHandle === void 0) {
@@ -89854,9 +89858,13 @@ function registerControlRoute(connection, handler, webServer, statusStream) {
       statusStream?.close();
     };
   }
-  return rpcHandle(CONTROL_RPC_PREFIX, handler, {
+  const disposeRpc = rpcHandle(CONTROL_RPC_PREFIX, handler, {
     authority: "loopback"
   });
+  return async () => {
+    statusStream?.close();
+    await disposeRpc();
+  };
 }
 async function handleControlRequest(connection, handler, req, res, statusStream, admittedPeer) {
   const rejection = requestRejectionStatus(connection, req, admittedPeer);
@@ -89957,7 +89965,12 @@ function writeJson(res, status2, body) {
 }
 function requestRejectionStatus(connection, req, admittedPeer) {
   if (typeof connection.requestRejection === "function") {
-    const rejection = connection.requestRejection(req);
+    let rejection;
+    try {
+      rejection = connection.requestRejection(req);
+    } catch {
+      return 503;
+    }
     if (rejection !== void 0) return normalizeRejectionStatus(rejection);
     return admittedPeer === void 0 ? void 0 : peerRejectionStatus(admittedPeer);
   }
@@ -121787,14 +121800,44 @@ function apply(ctx, entry = void 0) {
       }, "ds-harness-remote pending control");
     };
     const startActiveRuntime = async (activeContext) => {
-      await disposePendingControl?.();
+      const pending = disposePendingControl;
       disposePendingControl = void 0;
+      await pending?.().catch(() => void 0);
       await activate(activeContext, readConfig, entryId);
     };
-    if (new TypertGatewaySwitch(gateway).supportsCarrier()) {
-      return startActiveRuntime(runtimeContext);
+    const reportActivationFailure = async (failure4) => {
+      const logStore = createHostLogStore(runtimeContext);
+      const logger2 = createSafeLogger(runtimeContext, logStore, () => readSafeLogLevel(readConfig, "info"));
+      logger2.error("Remote plugin startup failed", safeStartupError(failure4));
+      if (connection === void 0 || !isFiberActive(runtimeContext)) {
+        await logStore.flush();
+        throw failure4;
+      }
+      const pending = disposePendingControl;
+      disposePendingControl = void 0;
+      await pending?.().catch(() => void 0);
+      const control = new PluginControlRuntime(
+        resolveFallbackConfig(readConfig),
+        new IdentityStore().directory,
+        void 0,
+        void 0,
+        void 0,
+        void 0,
+        void 0,
+        true,
+        logStore
+      );
+      control.setStartupFailure(failure4);
+      mountControlEffect(runtimeContext, control, connection, logStore, logger2, "ds-harness-remote startup failure control");
+    };
+    try {
+      if (new TypertGatewaySwitch(gateway).supportsCarrier()) {
+        return await startActiveRuntime(runtimeContext);
+      }
+      await installPendingControl();
+    } catch (error62) {
+      await reportActivationFailure(error62);
     }
-    await installPendingControl();
   };
   ctx.inject(["settings", "connection", "typertGateway"], activateWhenCarrierReady);
 }
@@ -122164,17 +122207,18 @@ function mountControlRoute(ctx, controlRuntime, connection, onError) {
       pendingTransitions -= 1;
     });
   };
-  if (safeGetService2(ctx, "webServer") === void 0) {
+  const findWebServer = (source) => safeGetService2(source, "webServer") ?? safeGetService2(rootContext(source), "webServer");
+  if (findWebServer(ctx) === void 0) {
     swapRoute(void 0);
   } else {
     void Promise.resolve().then(() => Promise.resolve()).then(() => {
-      if (!disposed && !hasRegistered && safeGetService2(ctx, "webServer") === void 0) {
+      if (!disposed && !hasRegistered && findWebServer(ctx) === void 0) {
         swapRoute(void 0);
       }
     });
   }
   const webInjectFiber = ctx.inject(["webServer"], (webCtx) => {
-    const nextWebServer = safeGetService2(webCtx, "webServer");
+    const nextWebServer = findWebServer(webCtx);
     if (nextWebServer === void 0) return;
     webCtx.effect(() => {
       swapRoute(nextWebServer);
@@ -122193,7 +122237,13 @@ function mountControlRoute(ctx, controlRuntime, connection, onError) {
   };
 }
 function createHostLogStore(ctx) {
-  return new HostLogStore({ filePath: resolveHostLogPath({ profile: resolveLogProfileName(ctx) }) });
+  let filePath;
+  try {
+    filePath = resolveHostLogPath({ profile: resolveLogProfileName(ctx) });
+  } catch {
+    filePath = void 0;
+  }
+  return new HostLogStore(filePath === void 0 ? {} : { filePath });
 }
 function createSafeLogger(ctx, logStore, threshold) {
   return new SafeLogger({
@@ -122282,6 +122332,15 @@ function isFiberActive(ctx) {
 function rootContext(ctx) {
   const bySymbol = readOptionalProperty(ctx, Symbol.for("cordis.root"));
   if (bySymbol !== void 0) return bySymbol;
+  let fiber = readOptionalProperty(ctx, "fiber");
+  for (let depth = 0; fiber !== void 0 && depth < 64; depth += 1) {
+    const parent = readOptionalProperty(fiber, "parent");
+    const parentFiber = readOptionalProperty(parent, "fiber");
+    if (parentFiber === void 0 || parentFiber === fiber) break;
+    fiber = parentFiber;
+  }
+  const byFiber = readOptionalProperty(fiber, "ctx");
+  if (byFiber !== void 0) return byFiber;
   return readOptionalProperty(ctx, "root");
 }
 function safeGetService2(ctx, name2) {

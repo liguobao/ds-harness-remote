@@ -180,14 +180,44 @@ export function apply(ctx: Context, entry: EntryConfig | ConfigShape | undefined
       }, 'ds-harness-remote pending control')
     }
     const startActiveRuntime = async (activeContext: Context): Promise<void> => {
-      await disposePendingControl?.()
+      const pending = disposePendingControl
       disposePendingControl = undefined
+      await pending?.().catch(() => undefined)
       await activate(activeContext, readConfig, entryId)
     }
-    if (new TypertGatewaySwitch(gateway).supportsCarrier()) {
-      return startActiveRuntime(runtimeContext)
+    const reportActivationFailure = async (failure: unknown): Promise<void> => {
+      const logStore = createHostLogStore(runtimeContext)
+      const logger = createSafeLogger(runtimeContext, logStore, () => readSafeLogLevel(readConfig, 'info'))
+      logger.error('Remote plugin startup failed', safeStartupError(failure))
+      if (connection === undefined || !isFiberActive(runtimeContext)) {
+        await logStore.flush()
+        throw failure
+      }
+      const pending = disposePendingControl
+      disposePendingControl = undefined
+      await pending?.().catch(() => undefined)
+      const control = new PluginControlRuntime(
+        resolveFallbackConfig(readConfig),
+        new IdentityStore().directory,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+        logStore,
+      )
+      control.setStartupFailure(failure)
+      mountControlEffect(runtimeContext, control, connection, logStore, logger, 'ds-harness-remote startup failure control')
     }
-    await installPendingControl()
+    try {
+      if (new TypertGatewaySwitch(gateway).supportsCarrier()) {
+        return await startActiveRuntime(runtimeContext)
+      }
+      await installPendingControl()
+    } catch (error) {
+      await reportActivationFailure(error)
+    }
   }
 
   ctx.inject(['settings', 'connection', 'typertGateway'], activateWhenCarrierReady)
@@ -641,18 +671,22 @@ function mountControlRoute(
     })
   }
 
-  if (safeGetService(ctx, 'webServer') === undefined) {
+  const findWebServer = (source: Context): HostWebServerLike | undefined => (
+    safeGetService(source, 'webServer') ?? safeGetService(rootContext(source), 'webServer')
+  ) as HostWebServerLike | undefined
+
+  if (findWebServer(ctx) === undefined) {
     swapRoute(undefined)
   } else {
     void Promise.resolve().then(() => Promise.resolve()).then(() => {
-      if (!disposed && !hasRegistered && safeGetService(ctx, 'webServer') === undefined) {
+      if (!disposed && !hasRegistered && findWebServer(ctx) === undefined) {
         swapRoute(undefined)
       }
     })
   }
 
   const webInjectFiber = ctx.inject(['webServer'], webCtx => {
-    const nextWebServer = safeGetService(webCtx, 'webServer') as HostWebServerLike | undefined
+    const nextWebServer = findWebServer(webCtx)
     if (nextWebServer === undefined) return
     webCtx.effect(() => {
       swapRoute(nextWebServer)
@@ -673,7 +707,13 @@ function mountControlRoute(
 }
 
 function createHostLogStore(ctx: Context): HostLogStore {
-  return new HostLogStore({ filePath: resolveHostLogPath({ profile: resolveLogProfileName(ctx) }) })
+  let filePath: string | undefined
+  try {
+    filePath = resolveHostLogPath({ profile: resolveLogProfileName(ctx) })
+  } catch {
+    filePath = undefined
+  }
+  return new HostLogStore(filePath === undefined ? {} : { filePath })
 }
 
 function createSafeLogger(ctx: Context, logStore: HostLogStore, threshold: () => LogLevel): SafeLogger {
@@ -773,6 +813,15 @@ function isFiberActive(ctx: Context): boolean {
 function rootContext(ctx: Context): Context | undefined {
   const bySymbol = readOptionalProperty(ctx, Symbol.for('cordis.root')) as Context | undefined
   if (bySymbol !== undefined) return bySymbol
+  let fiber = readOptionalProperty(ctx, 'fiber') as { readonly parent?: { readonly fiber?: unknown } } | undefined
+  for (let depth = 0; fiber !== undefined && depth < 64; depth += 1) {
+    const parent = readOptionalProperty(fiber, 'parent') as { readonly fiber?: unknown } | undefined
+    const parentFiber = readOptionalProperty(parent, 'fiber') as typeof fiber
+    if (parentFiber === undefined || parentFiber === fiber) break
+    fiber = parentFiber
+  }
+  const byFiber = readOptionalProperty(fiber, 'ctx')
+  if (byFiber !== undefined) return byFiber as Context
   return readOptionalProperty(ctx, 'root') as Context | undefined
 }
 
