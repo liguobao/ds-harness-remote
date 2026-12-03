@@ -792,6 +792,7 @@ function renderInline(
   prefix: string,
   onLinkPress?: MarkdownLinkHandler,
   search?: ActiveMarkdownSearch,
+  decoration?: 'underline' | 'line-through',
 ): ReactNode[] {
   const output: ReactNode[] = []
   for (let index = 0; index < tokens.length; index += 1) {
@@ -814,9 +815,16 @@ function renderInline(
       const closing = findClosingToken(tokens, index)
       if (closing < 0) continue
       const innerTokens = tokens.slice(index + 1, closing)
-      if (token.type === 'strong_open') output.push(<Text key={key} style={styles.strong}>{renderInline(innerTokens, styles, key, onLinkPress, search)}</Text>)
-      else if (token.type === 'em_open') output.push(<Text key={key} style={styles.emphasis}>{renderInline(innerTokens, styles, key, onLinkPress, search)}</Text>)
-      else if (token.type === 's_open') output.push(<Text key={key} style={styles.strike}>{renderInline(innerTokens, styles, key, onLinkPress, search)}</Text>)
+      if (token.type === 'strong_open') output.push(<Text key={key} style={styles.strong}>{renderInline(innerTokens, styles, key, onLinkPress, search, decoration)}</Text>)
+      else if (token.type === 'em_open') output.push(<Text key={key} style={styles.emphasis}>{renderInline(innerTokens, styles, key, onLinkPress, search, decoration)}</Text>)
+      else if (token.type === 's_open') {
+        // A nested Text replaces the inherited decoration when it specifies one.
+        output.push(
+          <Text key={key} style={decoration === 'underline' ? styles.underlineStrike : styles.strike}>
+            {renderInline(innerTokens, styles, key, onLinkPress, search, decoration ?? 'line-through')}
+          </Text>
+        )
+      }
       else if (token.type === 'link_open') {
         const href = token.attrGet('href') ?? ''
         const rawText = innerTokens.map(t => t.content).join('')
@@ -860,10 +868,12 @@ function renderInline(
             </Text>
           )
         } else {
+          const underline = handlePress !== undefined
+          const struck = decoration === 'line-through'
           output.push(
             <Text
               key={key}
-              style={styles.link}
+              style={[styles.link, underline && (struck ? styles.underlineStrike : styles.linkUnderline)]}
               accessibilityRole="link"
               accessibilityLabel={
                 linkInfo.kind === 'external'
@@ -877,7 +887,7 @@ function renderInline(
                 // position a separate inline view past its reserved slot after wrapping.
                 // Isolate the private-use glyph so it cannot set the direction
                 // of a paragraph that begins with an RTL link.
-                <Text style={androidLinkGlyphStyle} accessibilityRole="none">{`\u2066${androidLinkGlyphs[iconKind]}\u2069`}</Text>
+                <Text style={[androidLinkGlyphStyle, underline && (struck ? styles.strike : styles.linkIcon)]} accessibilityRole="none">{`\u2066${androidLinkGlyphs[iconKind]}\u2069`}</Text>
               ) : (
                 <View style={{ marginRight: 3, top: ['github', 'google', 'mdn', 'globe'].includes(iconKind) ? 2.5 : 1.8 }}>
                   <DshLinkIcon kind={iconKind} size={14} color={styles.link.color} />
@@ -886,12 +896,12 @@ function renderInline(
               {iconKind ? (Platform.OS === 'android' ? '\u00a0' : ' ') : ''}
               {linkInfo.kind === 'external' && linkInfo.displayText !== rawText && linkInfo.displayText.length > 0
                 ? renderSearchHighlightedRuns(linkInfo.displayText, search, `${key}:disp`)
-                : renderInline(innerTokens, styles, key, onLinkPress, search)}
+                : renderInline(innerTokens, styles, key, onLinkPress, search, underline ? 'underline' : decoration)}
             </Text>
           )
         }
       }
-      else output.push(...renderInline(innerTokens, styles, key, onLinkPress, search))
+      else output.push(...renderInline(innerTokens, styles, key, onLinkPress, search, decoration))
       index = closing
     } else if (token.content.length > 0) output.push(renderSearchHighlightedRuns(token.content, search, key))
   }
