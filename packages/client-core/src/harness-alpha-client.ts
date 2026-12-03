@@ -455,13 +455,16 @@ export class HarnessAlphaClient {
   }
 
   async sessionCreate(workspaceId?: string, cwd?: string): Promise<{ sessionId: string }> {
+    const normalizedWorkspaceId = workspaceId?.trim() ?? ''
+    const normalizedCwd = cwd?.trim() ?? ''
+    if (normalizedWorkspaceId.length === 0 && normalizedCwd.length === 0) {
+      throw new RemoteGatewayError('INVALID_MESSAGE', 'A workspaceId or explicit workspace cwd is required to create a session.')
+    }
     this.invalidateSessionListInFlight()
     const result = await this.callValue<{ sessionId: string }>('session/create', {
-      request: workspaceId !== undefined
-        ? { workspaceId }
-        : cwd !== undefined
-          ? { cwd }
-          : {},
+      request: normalizedWorkspaceId.length > 0
+        ? { workspaceId: normalizedWorkspaceId }
+        : { cwd: cwd! },
     })
     if (typeof result.sessionId !== 'string') {
       throw new RemoteGatewayError('INVALID_MESSAGE', 'The Host returned an invalid session creation result.')
