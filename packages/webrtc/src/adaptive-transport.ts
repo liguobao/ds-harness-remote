@@ -379,14 +379,23 @@ export class AdaptiveTransport extends BaseTransport {
         return
       }
       if (frame.type === 'connect.rejected' || frame.type === 'error') {
-        const payload = frame.payload as { message?: unknown; code?: unknown; retryable?: unknown }
+        const payload = frame.payload as { message?: unknown; code?: unknown; retryable?: unknown; connectionId?: unknown }
         const message = typeof payload.message === 'string' ? payload.message : 'Server rejected the connection'
         const failure = Object.assign(new Error(message), { code: payload.code, retryable: payload.retryable })
         const code = errorCodeSchema.safeParse(payload.code)
-        this.failConnection(failure, {
+        const diagnostic: AdaptiveDisconnectDiagnostic = {
           reason: payload.retryable === true ? 'control-error' : 'invalid-control-frame',
           ...(code.success ? { errorCode: code.data } : {}),
-        })
+        }
+        // A retryable CONNECTION_FAILED for this connection is control-plane
+        // loss, not proof the DataChannel died. Retain the authenticated
+        // transport under a confirmed lease exactly like a heartbeat close.
+        if (frame.type === 'error' && payload.code === 'CONNECTION_FAILED'
+          && payload.retryable === true && payload.connectionId === this.connectionId) {
+          this.controlLost(failure, diagnostic)
+          return
+        }
+        this.failConnection(failure, diagnostic)
         return
       }
       if (frame.type === 'relay') {

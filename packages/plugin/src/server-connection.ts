@@ -682,10 +682,18 @@ export class HostServerConnection {
         if (this.forceCloseSocket) this.forceCloseSocket(4004, 'device revoked')
         else this.socket?.close(4004, 'device revoked')
       } else if (payload.connectionId !== undefined) {
-        await this.dropTunnel(payload.connectionId, payload.code, {
-          closedBy: 'server',
-          retryable: payload.retryable,
-        })
+        const tunnel = this.tunnels.get(payload.connectionId)
+        // A retryable CONNECTION_FAILED is control-plane loss, not proof the
+        // DataChannel died: keep a lease-confirmed tunnel for recovery instead
+        // of tearing down a healthy authenticated transport.
+        const retain = payload.retryable === true && payload.code === 'CONNECTION_FAILED'
+          && tunnel?.lease?.canDetach() === true
+        if (!retain) {
+          await this.dropTunnel(payload.connectionId, payload.code, {
+            closedBy: 'server',
+            retryable: payload.retryable,
+          })
+        }
         const fields = {
           code: payload.code,
           connectionId: shortId(payload.connectionId),
