@@ -314,12 +314,16 @@ describe('Codex display projection', () => {
       params: { turn: { id: 'turn_status', status: 'inProgress', items: [] } },
     })
     expect(state.activeTurnId).toBe('turn_status')
+    state = reduceCodexTimelineFrame(state, {
+      method: 'dsh/goalStatus',
+      params: { goalActive: true },
+    })
 
     state = reduceCodexTimelineFrame(state, {
       method: 'thread/status/changed',
       params: { status: { type: 'idle' } },
     })
-    expect(state).toMatchObject({ session: { status: 'idle' } })
+    expect(state).toMatchObject({ session: { status: 'idle', goalActive: true } })
     expect(state.activeTurnId).toBeUndefined()
     expect(state.items.every(item => item.status !== 'running')).toBe(true)
 
@@ -331,7 +335,12 @@ describe('Codex display projection', () => {
       method: 'thread/status/changed',
       params: { status: { type: 'systemError' } },
     })
-    expect(state).toMatchObject({ session: { status: 'failed' } })
+    expect(state).toMatchObject({ session: { status: 'failed', goalActive: true } })
+    state = reduceCodexTimelineFrame(state, {
+      method: 'dsh/goalStatus',
+      params: { goalActive: false },
+    })
+    expect(state.session.goalActive).toBe(false)
     expect(state.activeTurnId).toBeUndefined()
     expect(state.items.every(item => item.status !== 'running')).toBe(true)
   })
