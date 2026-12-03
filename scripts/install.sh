@@ -186,18 +186,17 @@ function abort(message) { const error = new Error(message); error.installerSafe 
     const identity = await new remote.IdentityStore({directory}).loadOrCreate(config.deviceName);
     const store = new remote.ServerCredentialStore(directory);
     if(typeof store.withRefreshLock !== 'function') abort('Remote version lacks credential locking');
-    await store.withRefreshLock(async () => {
-      let credentialsExist = false;
-      try { fs.lstatSync(store.path); credentialsExist = true; } catch(error) { if(error.code !== 'ENOENT') throw error; }
-      if (credentialsExist) {
-        if(token) abort('Host credentials already exist; stop Harness and sign out before registering again');
-        if(!await store.load(config.serverUrl, identity.deviceId)) abort('Existing credentials do not match this Host identity');
-        process.stdout.write('Existing Host credentials preserved.\n'); return;
-      }
-      if(!token) { process.stdout.write('No Token supplied; sign in using Remote before expecting Host connectivity.\n'); return; }
-      await new remote.HostServerApi(config.serverUrl, store).authorizeHostWithCode(identity, token);
-      process.stdout.write('Host registration completed.\n');
-    });
+    let credentialsExist = false;
+    try { fs.lstatSync(store.path); credentialsExist = true; } catch(error) { if(error.code !== 'ENOENT') throw error; }
+    if (credentialsExist) {
+      if(token) abort('Host credentials already exist; stop Harness and sign out before registering again');
+      if(!await store.load(config.serverUrl, identity.deviceId)) abort('Existing credentials do not match this Host identity');
+      process.stdout.write('Existing Host credentials preserved.\n'); return;
+    }
+    if(!token) { process.stdout.write('No Token supplied; sign in using Remote before expecting Host connectivity.\n'); return; }
+    // HostServerApi takes the credential lock when it saves tokens.
+    await new remote.HostServerApi(config.serverUrl, store).authorizeHostWithCode(identity, token);
+    process.stdout.write('Host registration completed.\n');
     return;
   }
   if (mode !== 'service') abort('Invalid helper mode');
