@@ -78019,16 +78019,112 @@ var DirectPreferredRace = class {
 };
 
 // packages/webrtc/dist/websocket-backpressure.js
-async function waitForRelayCapacity(socket) {
-  const started = Date.now();
-  while ((socket.bufferedAmount ?? 0) > 512 * 1024) {
-    if (socket.readyState !== 1 || Date.now() - started > 1e4)
+var DEFAULT_RELAY_HIGH_WATER_BYTES = 512 * 1024;
+var DEFAULT_RELAY_STALL_TIMEOUT_MS = 15e3;
+var DEFAULT_RELAY_MAX_WAIT_MS = 3e4;
+var DEFAULT_RELAY_POLL_INTERVAL_MS = 10;
+var DEFAULT_RELAY_BURST_BYTES = 384 * 1024;
+var DEFAULT_RELAY_BYTES_PER_SECOND = 1024 * 1024;
+async function waitForRelayCapacity(socket, options = {}) {
+  if (socket.readyState !== 1)
+    throw new Error("Relay transport closed");
+  const highWaterBytes = options.highWaterBytes ?? DEFAULT_RELAY_HIGH_WATER_BYTES;
+  const stallTimeoutMs = options.stallTimeoutMs ?? DEFAULT_RELAY_STALL_TIMEOUT_MS;
+  const maxWaitMs = options.maxWaitMs ?? DEFAULT_RELAY_MAX_WAIT_MS;
+  const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_RELAY_POLL_INTERVAL_MS;
+  const now = options.now ?? Date.now;
+  const sleep3 = options.sleep ?? ((ms) => new Promise((resolve12) => setTimeout(resolve12, ms)));
+  const started = now();
+  let lastProgressAt = started;
+  let lowestBuffered = socket.bufferedAmount ?? 0;
+  while ((socket.bufferedAmount ?? 0) > highWaterBytes) {
+    if (socket.readyState !== 1)
+      throw new Error("Relay transport closed");
+    const currentBuffered = socket.bufferedAmount ?? 0;
+    const currentNow = now();
+    if (currentBuffered < lowestBuffered) {
+      lowestBuffered = currentBuffered;
+      lastProgressAt = currentNow;
+    }
+    if (currentNow - lastProgressAt > stallTimeoutMs || currentNow - started > maxWaitMs) {
       throw new Error("Relay consumer is too slow or disconnected");
-    await new Promise((resolve12) => setTimeout(resolve12, 10));
+    }
+    await sleep3(pollIntervalMs);
   }
   if (socket.readyState !== 1)
     throw new Error("Relay transport closed");
 }
+var RelaySendPacer = class {
+  burstBytes;
+  bytesPerSecond;
+  now;
+  customSleep;
+  tokens;
+  lastRefillAt;
+  closed = false;
+  waiters = /* @__PURE__ */ new Set();
+  constructor(options = {}) {
+    this.burstBytes = options.burstBytes ?? DEFAULT_RELAY_BURST_BYTES;
+    this.bytesPerSecond = options.bytesPerSecond ?? DEFAULT_RELAY_BYTES_PER_SECOND;
+    this.now = options.now ?? (() => performance.now());
+    this.customSleep = options.sleep;
+    this.tokens = this.burstBytes;
+    this.lastRefillAt = this.now();
+  }
+  close() {
+    if (this.closed)
+      return;
+    this.closed = true;
+    const pending = [...this.waiters];
+    this.waiters.clear();
+    for (const wake of pending)
+      wake();
+  }
+  async consume(bytes, isAlive) {
+    const assertAlive = () => {
+      if (this.closed || isAlive !== void 0 && !isAlive()) {
+        throw new Error("Relay transport closed");
+      }
+    };
+    assertAlive();
+    const cost = Math.max(0, bytes);
+    if (cost === 0)
+      return;
+    const refill = () => {
+      const current = this.now();
+      const elapsedMs = Math.max(0, current - this.lastRefillAt);
+      this.lastRefillAt = current;
+      this.tokens = Math.min(this.burstBytes, this.tokens + elapsedMs * this.bytesPerSecond / 1e3);
+    };
+    refill();
+    const target3 = Math.min(cost, this.burstBytes);
+    while (this.tokens < target3) {
+      const deficit = target3 - this.tokens;
+      const waitMs = Math.max(1, Math.ceil(deficit / this.bytesPerSecond * 1e3));
+      if (this.customSleep !== void 0) {
+        await this.customSleep(waitMs);
+      } else {
+        await new Promise((resolve12) => {
+          let settled = false;
+          const finish = () => {
+            if (settled)
+              return;
+            settled = true;
+            clearTimeout(timer2);
+            this.waiters.delete(finish);
+            resolve12();
+          };
+          const timer2 = setTimeout(finish, waitMs);
+          timer2.unref?.();
+          this.waiters.add(finish);
+        });
+      }
+      assertAlive();
+      refill();
+    }
+    this.tokens -= cost;
+  }
+};
 
 // packages/webrtc/dist/transport.js
 var BaseTransport = class {
@@ -80190,22 +80286,96 @@ function throwIfAborted(signal) {
 }
 
 // packages/webrtc/dist/serial-send.js
+var DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
+var DEFAULT_MAX_COUNT = 256;
+var DEFAULT_MAX_CONSECUTIVE_HIGH = 8;
 var SerialSend = class {
-  tail = Promise.resolve();
+  maxBytes;
+  maxCount;
+  maxConsecutiveHigh;
+  highQueue = [];
+  normalQueue = [];
   bytes = 0;
   count = 0;
-  async run(bytes, send) {
-    if (this.bytes + bytes > 8 * 1024 * 1024 || this.count >= 256)
+  active = false;
+  drainScheduled = false;
+  consecutiveHigh = 0;
+  constructor(options = {}) {
+    this.maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
+    this.maxCount = options.maxCount ?? DEFAULT_MAX_COUNT;
+    this.maxConsecutiveHigh = options.maxConsecutiveHigh ?? DEFAULT_MAX_CONSECUTIVE_HIGH;
+  }
+  async run(bytes, send, priority = "normal") {
+    const safeBytes = Math.max(0, bytes);
+    if (this.bytes + safeBytes > this.maxBytes || this.count >= this.maxCount) {
       throw new Error("Encrypted send queue exceeds its limit");
-    this.bytes += bytes;
+    }
+    this.bytes += safeBytes;
     this.count += 1;
-    const task = this.tail.then(send);
-    this.tail = task.catch(() => void 0);
+    return await new Promise((resolve12, reject) => {
+      const item = { bytes: safeBytes, send, resolve: resolve12, reject };
+      if (priority === "high")
+        this.highQueue.push(item);
+      else
+        this.normalQueue.push(item);
+      this.scheduleDrain();
+    });
+  }
+  scheduleDrain() {
+    if (this.active || this.drainScheduled)
+      return;
+    if (this.highQueue.length === 0 && this.normalQueue.length === 0)
+      return;
+    this.drainScheduled = true;
+    void Promise.resolve().then(() => {
+      this.drainScheduled = false;
+      void this.drain();
+    });
+  }
+  nextItem() {
+    if (this.highQueue.length > 0 && this.normalQueue.length === 0) {
+      this.consecutiveHigh = 0;
+      return this.highQueue.shift();
+    }
+    if (this.highQueue.length > 0 && this.normalQueue.length > 0) {
+      if (this.consecutiveHigh < this.maxConsecutiveHigh) {
+        this.consecutiveHigh += 1;
+        return this.highQueue.shift();
+      }
+      this.consecutiveHigh = 0;
+      return this.normalQueue.shift();
+    }
+    if (this.normalQueue.length > 0) {
+      this.consecutiveHigh = 0;
+      return this.normalQueue.shift();
+    }
+    return void 0;
+  }
+  async drain() {
+    if (this.active)
+      return;
+    this.active = true;
     try {
-      await task;
+      for (; ; ) {
+        const item = this.nextItem();
+        if (item === void 0)
+          break;
+        try {
+          await item.send();
+          this.bytes -= item.bytes;
+          this.count -= 1;
+          item.resolve();
+        } catch (error62) {
+          this.bytes -= item.bytes;
+          this.count -= 1;
+          item.reject(error62);
+        }
+      }
     } finally {
-      this.bytes -= bytes;
-      this.count -= 1;
+      this.active = false;
+      if (this.highQueue.length > 0 || this.normalQueue.length > 0) {
+        this.scheduleDrain();
+      }
     }
   }
 };
@@ -118310,6 +118480,7 @@ var HostServerConnection = class {
         });
       }
       tunnel.abortDataSocketOpen?.();
+      tunnel.relayPacer?.close();
       const dataSocket = tunnel.dataSocket;
       tunnel.dataSocket = void 0;
       tunnel.dataReady = false;
@@ -118730,6 +118901,7 @@ var HostServerConnection = class {
   retireDataSocket(tunnel, socket) {
     if (socket === void 0) return;
     tunnel.channel?.releaseDrainingLeg(socket);
+    if (tunnel.transport !== "relay") tunnel.relayPacer?.close();
     if (tunnel.dataSocket === socket) {
       tunnel.dataSocket = void 0;
       tunnel.dataReady = false;
@@ -118768,30 +118940,35 @@ var HostServerConnection = class {
     const counter = Number(tunnel.noise.sendingCounter() - 1n);
     if (!Number.isSafeInteger(counter) || counter < 0) throw new ControlConnectionError("FRAME_TOO_LARGE", "Noise transport counter overflowed.");
     const socket = tunnel.dataSocket ?? this.socket;
-    if (socket === void 0) throw new Error("Relay transport closed");
-    await waitForRelayCapacity(socket);
-    if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel === void 0) {
-      throw new Error("Relay tunnel closed");
-    }
-    if (tunnel.dataSocket !== void 0) {
-      if (tunnel.dataSocket !== socket || tunnel.dataSocket.readyState !== 1 || !tunnel.dataReady) {
-        throw new Error("Relay data transport is not ready");
-      }
-      socket.send(encodeRelayDataFrame(createRelayDataFrame("relay", {
-        connectionId: tunnel.connectionId,
-        targetDeviceId: tunnel.peer.deviceId,
-        counter,
-        ciphertext: toBase64Url(ciphertext)
-      }), this.controlFrameLimits));
-      return;
-    }
-    if (this.socket !== socket) throw new Error("Relay transport replaced");
-    this.sendControl("relay", {
+    if (socket === void 0 || socket.readyState !== 1) throw new Error("Relay transport closed");
+    const relayPayload = {
       connectionId: tunnel.connectionId,
       targetDeviceId: tunnel.peer.deviceId,
       counter,
       ciphertext: toBase64Url(ciphertext)
-    });
+    };
+    const usingDataSocket = tunnel.dataSocket !== void 0;
+    const wireFrame = usingDataSocket ? encodeRelayDataFrame(createRelayDataFrame("relay", relayPayload), this.controlFrameLimits) : encodeControlFrame(createControlFrame("relay", relayPayload), this.controlFrameLimits);
+    const pacer = tunnel.relayPacer ??= new RelaySendPacer();
+    await pacer.consume(
+      Buffer.byteLength(wireFrame, "utf8"),
+      () => this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.channel !== void 0 && socket.readyState === 1
+    );
+    await waitForRelayCapacity(socket);
+    if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel === void 0) {
+      throw new Error("Relay tunnel closed");
+    }
+    if (usingDataSocket) {
+      if (tunnel.dataSocket !== socket || tunnel.dataSocket.readyState !== 1 || !tunnel.dataReady) {
+        throw new Error("Relay data transport is not ready");
+      }
+      socket.send(wireFrame);
+      return;
+    }
+    if (this.socket !== socket || tunnel.dataSocket !== void 0 || socket.readyState !== 1) {
+      throw new Error("Relay transport replaced");
+    }
+    socket.send(wireFrame);
   }
   async openDataSocket(tunnel) {
     if (this.tunnels.get(tunnel.connectionId) !== tunnel) throw new Error("Relay tunnel closed");
@@ -118912,6 +119089,7 @@ var HostServerConnection = class {
     await Promise.all(tunnels.map(async (tunnel) => {
       tunnel.lease?.stop();
       tunnel.abortDataSocketOpen?.();
+      tunnel.relayPacer?.close();
       if (tunnel.rtc !== void 0) await tunnel.rtc.close();
       const dataSocket = tunnel.dataSocket;
       tunnel.dataSocket = void 0;
@@ -118929,6 +119107,7 @@ var HostServerConnection = class {
     this.tunnels.delete(connectionId);
     tunnel.lease?.stop();
     tunnel.abortDataSocketOpen?.();
+    tunnel.relayPacer?.close();
     try {
       await tunnel.rtc?.close();
       for (const stale of tunnel.drainingRtcs ?? []) await stale.close().catch(() => void 0);
@@ -118980,6 +119159,7 @@ var TERMINAL_AUTH_ERRORS = /* @__PURE__ */ new Set([
   "DEVICE_REVOKED",
   "TOKEN_EXPIRED"
 ]);
+var LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES = 32 * 1024;
 var ServerNoiseChannel = class {
   constructor(tunnel, transmit, onClose, mode2, createTransportUpgradeHost, reorderOptions) {
     this.tunnel = tunnel;
@@ -119004,7 +119184,7 @@ var ServerNoiseChannel = class {
   get memberRelayUpload() {
     return (this.tunnel.memberUploadExpiresAt ?? 0) > Date.now();
   }
-  sends = new SerialSend();
+  sends = new SerialSend({ maxBytes: 24 * 1024 * 1024, maxCount: 256 });
   security;
   peerDeviceId;
   peerIdentityKey;
@@ -119017,8 +119197,6 @@ var ServerNoiseChannel = class {
   incoming = new SecureMessageCodec();
   outgoing = new SecureMessageCodec();
   closed = false;
-  /** Noise + SecureMessageCodec counters are not re-entrant; serialize sends. */
-  sendTail = Promise.resolve();
   async sameLinkIpv6Endpoints(pair) {
     const rtc = this.tunnel.rtc;
     if (rtc === void 0 || this.mode === "TURN" || this.mode === "Relay") return [];
@@ -119107,28 +119285,30 @@ var ServerNoiseChannel = class {
     return received >= clientPreviousLegEndCounter;
   }
   async send(message) {
-    const run2 = this.sendTail.then(() => this.sendNow(message));
-    this.sendTail = run2.catch(() => void 0);
-    return run2;
-  }
-  async sendNow(message) {
-    if (this.tunnel.lease && !this.tunnel.lease.valid()) throw new Error("Control lease expired");
     if (this.closed) throw new Error("secure channel is closed");
+    if (this.tunnel.lease && !this.tunnel.lease.valid()) throw new Error("Control lease expired");
     const encoded = encodeMessage(message);
+    const priority = message.type === "rpc.response" && encoded.byteLength > LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES ? "normal" : "high";
     try {
       await this.sends.run(encoded.byteLength, async () => {
-        if (this.closed) throw new Error("Secure channel closed");
-        for (const plaintext of this.outgoing.encode(encoded)) {
-          if (this.closed) throw new Error("Secure channel closed");
-          const ciphertext = this.tunnel.noise.encrypt(plaintext);
-          const frameCounter = Number(this.tunnel.noise.sendingCounter() - 1n);
-          if (this.transmitSequenced !== void 0) {
-            await this.transmitSequenced(frameCounter, ciphertext);
-          } else {
-            await this.transmit(ciphertext);
+        try {
+          if (this.closed) throw new Error("secure channel is closed");
+          if (this.tunnel.lease && !this.tunnel.lease.valid()) throw new Error("Control lease expired");
+          for (const plaintext of this.outgoing.encode(encoded)) {
+            if (this.closed) throw new Error("Secure channel closed");
+            const ciphertext = this.tunnel.noise.encrypt(plaintext);
+            const frameCounter = Number(this.tunnel.noise.sendingCounter() - 1n);
+            if (this.transmitSequenced !== void 0) {
+              await this.transmitSequenced(frameCounter, ciphertext);
+            } else {
+              await this.transmit(ciphertext);
+            }
           }
+        } catch (error62) {
+          await this.close().catch(() => void 0);
+          throw error62;
         }
-      });
+      }, priority);
     } catch (error62) {
       await this.close().catch(() => void 0);
       throw error62;
@@ -119487,6 +119667,7 @@ function compareVersions(left, right) {
 // packages/plugin/src/session-list-cache.ts
 var DEFAULT_SESSION_LIST_CACHE_TTL_MS = 3e4;
 var DEFAULT_SESSION_LIST_SCAN_TIMEOUT_MS = 6e4;
+var RELAY_SESSION_LIST_BYTE_BUDGET = 512 * 1024;
 var SESSION_PROJECTION_WHITELIST = /* @__PURE__ */ new Set([
   "permissions",
   "remoteStatusKnown",
@@ -119520,11 +119701,33 @@ var SESSION_PROJECTION_WHITELIST = /* @__PURE__ */ new Set([
 var DANGEROUS_KEYS = /* @__PURE__ */ new Set(["__proto__", "prototype", "constructor"]);
 var MAX_WHITELIST_PROJECTION_BYTES = 64 * 1024;
 var MAX_UNKNOWN_PROJECTION_BYTES = 4096;
+var MAX_RELAY_COMPACT_PROJECTION_BYTES = 4 * 1024;
+var RELAY_COMPACT_SESSION_PROJECTION_WHITELIST = /* @__PURE__ */ new Set([
+  "title",
+  "sessionTitle",
+  "conversationTitle",
+  "label",
+  "name",
+  "permissions",
+  "model",
+  "modelSelection",
+  "status",
+  "turnState",
+  "activeTurnId",
+  "agentPreset",
+  "agentTeam",
+  "remoteStatusKnown",
+  "codexStatus",
+  "userQuestions",
+  "sessionListMetadata",
+  "sessionStats",
+  "tokenUsage"
+]);
 var SESSION_LIST_ROW_BUDGET = 2048;
 function isRecord28(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function filterSessionProjections(session2) {
+function filterSessionProjections(session2, whitelist = SESSION_PROJECTION_WHITELIST, whitelistLimitBytes = MAX_WHITELIST_PROJECTION_BYTES, unknownLimitBytes = MAX_UNKNOWN_PROJECTION_BYTES) {
   if (!isRecord28(session2) || !isRecord28(session2.projections) || !isRecord28(session2.projections.values)) {
     return session2;
   }
@@ -119536,8 +119739,12 @@ function filterSessionProjections(session2) {
       changed = true;
       continue;
     }
-    const isWhitelisted = SESSION_PROJECTION_WHITELIST.has(key);
-    const limitBytes = isWhitelisted ? MAX_WHITELIST_PROJECTION_BYTES : MAX_UNKNOWN_PROJECTION_BYTES;
+    const isWhitelisted = whitelist.has(key);
+    const limitBytes = isWhitelisted ? whitelistLimitBytes : unknownLimitBytes;
+    if (limitBytes <= 0) {
+      changed = true;
+      continue;
+    }
     try {
       const serialized = JSON.stringify(value);
       if (typeof serialized === "string" && Buffer.byteLength(serialized, "utf8") <= limitBytes) {
@@ -119567,6 +119774,9 @@ function trimSessionCatalogRows(endpoint, items) {
 function isListableRemoteSession(session2) {
   return isRecord28(session2) && session2.parentSessionId === void 0 && session2.origin === void 0;
 }
+function isRunningSession(session2) {
+  return isRecord28(session2) && session2.running === true;
+}
 function updatedAtOf(session2) {
   return isRecord28(session2) && typeof session2.updatedAt === "number" ? session2.updatedAt : 0;
 }
@@ -119576,21 +119786,17 @@ function withSessionRowTitle(session2) {
   const title = isRecord28(values) ? values.title : void 0;
   return typeof title === "string" && title !== "" ? { ...session2, title } : session2;
 }
-function filterSessionListProjections(resultOrEndpoint, maybeResult) {
-  const endpoint = typeof resultOrEndpoint === "string" ? resultOrEndpoint : void 0;
-  const result = endpoint === void 0 ? resultOrEndpoint : maybeResult;
-  if (endpoint !== void 0 && endpoint !== "session/list" && endpoint !== "session/search") return result;
+function mapSessionResultLists(result, transform2) {
   if (!result || !result.ok) return result;
-  const filterList = (items) => trimSessionCatalogRows(endpoint, items).map(filterSessionProjections).map(withSessionRowTitle);
   if (isRecord28(result.value)) {
     let changed = false;
     const updated = { ...result.value };
     if (Array.isArray(result.value.items)) {
-      updated.items = filterList(result.value.items);
+      updated.items = transform2(result.value.items);
       changed = true;
     }
     if (Array.isArray(result.value.sessions)) {
-      updated.sessions = filterList(result.value.sessions);
+      updated.sessions = transform2(result.value.sessions);
       changed = true;
     }
     if (changed) return { ...result, value: updated };
@@ -119598,10 +119804,91 @@ function filterSessionListProjections(resultOrEndpoint, maybeResult) {
   if (Array.isArray(result.value)) {
     return {
       ...result,
-      value: filterList(result.value)
+      value: transform2(result.value)
     };
   }
   return result;
+}
+function filterSessionListProjections(resultOrEndpoint, maybeResult) {
+  const endpoint = typeof resultOrEndpoint === "string" ? resultOrEndpoint : void 0;
+  const result = endpoint === void 0 ? resultOrEndpoint : maybeResult;
+  if (endpoint !== void 0 && endpoint !== "session/list" && endpoint !== "session/search") return result;
+  return mapSessionResultLists(result, (items) => trimSessionCatalogRows(endpoint, items).map((session2) => filterSessionProjections(session2)).map(withSessionRowTitle));
+}
+function jsonUtf8Bytes(value) {
+  try {
+    const serialized = JSON.stringify(value);
+    return typeof serialized === "string" ? Buffer.byteLength(serialized, "utf8") : 4;
+  } catch {
+    return 4;
+  }
+}
+function measureSessionListResultBytes(result) {
+  return jsonUtf8Bytes(result);
+}
+function truncateSessionRowsToBudget(rows, budgetBytes) {
+  if (rows.length === 0) return { kept: [], usedBytes: 0 };
+  const prioritized = rows.slice().sort((left, right) => {
+    const runningDiff = Number(isRunningSession(right)) - Number(isRunningSession(left));
+    return runningDiff !== 0 ? runningDiff : updatedAtOf(right) - updatedAtOf(left);
+  });
+  const kept = [];
+  let usedBytes = 0;
+  for (const row of prioritized) {
+    const rowBytes = jsonUtf8Bytes(row);
+    const separatorBytes = kept.length === 0 ? 0 : 1;
+    if (kept.length === 0 || usedBytes + separatorBytes + rowBytes <= budgetBytes) {
+      kept.push(row);
+      usedBytes += separatorBytes + rowBytes;
+    } else {
+      break;
+    }
+  }
+  return { kept, usedBytes };
+}
+function applyRelaySessionListBudget(result, maxBytes2 = RELAY_SESSION_LIST_BYTE_BUDGET) {
+  if (!result || !result.ok || measureSessionListResultBytes(result) <= maxBytes2) return result;
+  const tier1 = mapSessionResultLists(result, (items) => {
+    const roots = items.filter(isListableRemoteSession);
+    return roots.length > 0 ? roots : items;
+  });
+  if (measureSessionListResultBytes(tier1) <= maxBytes2) return tier1;
+  const tier2 = mapSessionResultLists(tier1, (items) => items.map((session2) => {
+    const withTitle = withSessionRowTitle(session2);
+    return filterSessionProjections(
+      withTitle,
+      RELAY_COMPACT_SESSION_PROJECTION_WHITELIST,
+      MAX_RELAY_COMPACT_PROJECTION_BYTES,
+      0
+    );
+  }));
+  if (measureSessionListResultBytes(tier2) <= maxBytes2) return tier2;
+  if (!tier2 || !tier2.ok) return tier2;
+  const emptyEnvelope = mapSessionResultLists(tier2, () => []);
+  let remainingBudget = Math.max(0, maxBytes2 - measureSessionListResultBytes(emptyEnvelope));
+  if (Array.isArray(tier2.value)) {
+    return {
+      ...tier2,
+      value: truncateSessionRowsToBudget(tier2.value, remainingBudget).kept
+    };
+  }
+  if (isRecord28(tier2.value)) {
+    let changed = false;
+    const updated = { ...tier2.value };
+    if (Array.isArray(tier2.value.items)) {
+      const truncated = truncateSessionRowsToBudget(tier2.value.items, remainingBudget);
+      updated.items = truncated.kept;
+      remainingBudget = Math.max(0, remainingBudget - truncated.usedBytes);
+      changed = true;
+    }
+    if (Array.isArray(tier2.value.sessions)) {
+      const truncated = truncateSessionRowsToBudget(tier2.value.sessions, remainingBudget);
+      updated.sessions = truncated.kept;
+      changed = true;
+    }
+    if (changed) return { ...tier2, value: updated };
+  }
+  return tier2;
 }
 function extractSessionRows(result) {
   if (!result || !result.ok) return [];
@@ -119651,7 +119938,7 @@ var HostSessionListCache = class {
   minValidEpoch = 0;
   cached = /* @__PURE__ */ new Map();
   inFlight = /* @__PURE__ */ new Map();
-  async get(payload, signal) {
+  async get(payload, signal, options = {}) {
     signal.throwIfAborted();
     if (this.closed) {
       throw new DOMException("The session list cache is closed.", "AbortError");
@@ -119662,11 +119949,11 @@ var HostSessionListCache = class {
     }
     const cached2 = this.readValidCache(key);
     if (cached2 !== void 0) {
+      const view = this.resolveView(cached2.outcome, options.transportMode);
       return {
-        result: cached2.filteredResult,
+        ...view,
         cache: "hit",
-        scannedCount: cached2.scannedCount,
-        returnedCount: cached2.returnedCount,
+        scannedCount: cached2.outcome.scannedCount,
         scanDurationMs: 0
       };
     }
@@ -119677,11 +119964,11 @@ var HostSessionListCache = class {
         this.extendScanTimeout(existing);
         try {
           const outcome2 = await waitWithSignal(existing.promise, waiter.signal);
+          const view2 = this.resolveView(outcome2, options.transportMode);
           return {
-            result: outcome2.filteredResult,
+            ...view2,
             cache: "coalesced",
             scannedCount: outcome2.scannedCount,
-            returnedCount: outcome2.returnedCount,
             scanDurationMs: outcome2.scanDurationMs
           };
         } catch (error62) {
@@ -119690,11 +119977,11 @@ var HostSessionListCache = class {
           }
           const refreshed = this.readValidCache(key);
           if (refreshed !== void 0) {
+            const view2 = this.resolveView(refreshed.outcome, options.transportMode);
             return {
-              result: refreshed.filteredResult,
+              ...view2,
               cache: "hit",
-              scannedCount: refreshed.scannedCount,
-              returnedCount: refreshed.returnedCount,
+              scannedCount: refreshed.outcome.scannedCount,
               scanDurationMs: 0
             };
           }
@@ -119707,21 +119994,21 @@ var HostSessionListCache = class {
       if (nextExisting !== void 0) {
         this.extendScanTimeout(nextExisting);
         const outcome2 = await waitWithSignal(nextExisting.promise, waiter.signal);
+        const view2 = this.resolveView(outcome2, options.transportMode);
         return {
-          result: outcome2.filteredResult,
+          ...view2,
           cache: "coalesced",
           scannedCount: outcome2.scannedCount,
-          returnedCount: outcome2.returnedCount,
           scanDurationMs: outcome2.scanDurationMs
         };
       }
       const scan = this.startScan(key, payload);
       const outcome = await waitWithSignal(scan.promise, waiter.signal);
+      const view = this.resolveView(outcome, options.transportMode);
       return {
-        result: outcome.filteredResult,
+        ...view,
         cache: "miss",
         scannedCount: outcome.scannedCount,
-        returnedCount: outcome.returnedCount,
         scanDurationMs: outcome.scanDurationMs
       };
     } finally {
@@ -119730,7 +120017,7 @@ var HostSessionListCache = class {
   }
   async resolveWorkspaceRoot(sessionId, signal) {
     signal.throwIfAborted();
-    const cachedRoot = this.readValidCache("_request")?.workspaceRoots.get(sessionId) ?? this.readValidCache("empty")?.workspaceRoots.get(sessionId);
+    const cachedRoot = this.readValidCache("_request")?.outcome.workspaceRoots.get(sessionId) ?? this.readValidCache("empty")?.outcome.workspaceRoots.get(sessionId);
     if (cachedRoot !== void 0) {
       return cachedRoot;
     }
@@ -119795,6 +120082,24 @@ var HostSessionListCache = class {
     this.ownedPeer = void 0;
     this.scanGateway = void 0;
     await peer?.dispose?.().catch(() => void 0);
+  }
+  resolveView(outcome, transportMode) {
+    if (transportMode !== "Relay") {
+      return {
+        result: outcome.filteredResult,
+        returnedCount: outcome.returnedCount,
+        returnedBytes: outcome.filteredBytes
+      };
+    }
+    if (outcome.relayView === void 0) {
+      const result = applyRelaySessionListBudget(outcome.filteredResult);
+      outcome.relayView = {
+        result,
+        returnedCount: countSessionListRows(result),
+        returnedBytes: measureSessionListResultBytes(result)
+      };
+    }
+    return outcome.relayView;
   }
   readValidCache(key) {
     const entry = this.cached.get(key);
@@ -119880,16 +120185,18 @@ var HostSessionListCache = class {
       const workspaceRoots = buildWorkspaceRoots(rawRows);
       const filteredResult = filterSessionListProjections("session/list", rawResult);
       const returnedCount = countSessionListRows(filteredResult);
+      const filteredBytes = measureSessionListResultBytes(filteredResult);
       const outcome = {
         filteredResult,
         workspaceRoots,
         scannedCount,
         returnedCount,
+        filteredBytes,
         scanDurationMs
       };
       if (!this.closed && rawResult.ok === true && scanEpoch > this.minValidEpoch && this.ttlMs > 0) {
         this.cached.set(key, {
-          ...outcome,
+          outcome,
           expiresAt: this.now() + this.ttlMs
         });
       }
@@ -120195,7 +120502,7 @@ var PUBLIC_SCHEDULE_ERRORS = {
 };
 var allowedEndpoints = new Set(HARNESS_REMOTE_ALLOWLIST);
 var HarnessRemoteBridge = class {
-  constructor(gateway, publish, logger2, harnessVersion, terminal = new TerminalPolicy(() => false, "", /* @__PURE__ */ new Map()), codexWorkspace, resolveWorkspaceRoot, schedule, uploadAttachment, attachmentHostPath, forwardedEventsObserver, sessionListCache, turnDiff) {
+  constructor(gateway, publish, logger2, harnessVersion, terminal = new TerminalPolicy(() => false, "", /* @__PURE__ */ new Map()), codexWorkspace, resolveWorkspaceRoot, schedule, uploadAttachment, attachmentHostPath, forwardedEventsObserver, sessionListCache, turnDiff, transportMode) {
     this.gateway = gateway;
     this.publish = publish;
     this.logger = logger2;
@@ -120209,6 +120516,7 @@ var HarnessRemoteBridge = class {
     this.forwardedEventsObserver = forwardedEventsObserver;
     this.sessionListCache = sessionListCache;
     this.turnDiff = turnDiff;
+    this.transportMode = transportMode;
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : void 0;
   }
   compactHistoryEnabled = false;
@@ -120345,8 +120653,9 @@ var HarnessRemoteBridge = class {
         this.sessionListCache?.invalidate();
         dispatchedInvalidatingCall = true;
       }
+      const transportMode = params.endpoint === "session/list" ? this.transportMode?.() : void 0;
       let sessionListLookup;
-      let nativeResult = params.endpoint === "commands/execute" ? await dispatchCommandForHost(this.gateway, params.payload, signal, this.harnessVersion) : this.terminalCarrier !== void 0 && (params.endpoint === "terminal/write" || params.endpoint === "terminal/resize") ? await this.terminalCarrier.call(params.endpoint, nativePayload, signal) : params.endpoint === "session/list" && this.sessionListCache !== void 0 && isDefaultSessionListPayload(nativePayload) ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal)).result : await this.dispatchWithOfficeFallback(params.endpoint, nativePayload, signal);
+      let nativeResult = params.endpoint === "commands/execute" ? await dispatchCommandForHost(this.gateway, params.payload, signal, this.harnessVersion) : this.terminalCarrier !== void 0 && (params.endpoint === "terminal/write" || params.endpoint === "terminal/resize") ? await this.terminalCarrier.call(params.endpoint, nativePayload, signal) : params.endpoint === "session/list" && this.sessionListCache !== void 0 && isDefaultSessionListPayload(nativePayload) ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal, { transportMode })).result : await this.dispatchWithOfficeFallback(params.endpoint, nativePayload, signal);
       if (promptSessionId !== void 0 && !nativeResult.ok) {
         this.turnDiff?.onTurnEnded(promptSessionId, "failed");
       }
@@ -120386,7 +120695,8 @@ var HarnessRemoteBridge = class {
       if (params.endpoint === "directoryPicker/list" && result.ok && isRecord29(result.value)) {
         return { ...result, value: { ...result.value, canCreateDirectory: true } };
       }
-      const filteredResult = sessionListLookup !== void 0 ? result : filterSessionListProjections(params.endpoint, result);
+      const projectedResult = sessionListLookup !== void 0 ? result : filterSessionListProjections(params.endpoint, result);
+      const filteredResult = params.endpoint === "session/list" && sessionListLookup === void 0 && transportMode === "Relay" ? applyRelaySessionListBudget(projectedResult) : projectedResult;
       if (params.endpoint === "session/list") {
         const cache = sessionListLookup?.cache ?? "miss";
         const logFields = {
@@ -120395,6 +120705,8 @@ var HarnessRemoteBridge = class {
           cache,
           scannedCount: sessionListLookup?.scannedCount ?? countSessionListRows(result),
           returnedCount: sessionListLookup?.returnedCount ?? countSessionListRows(filteredResult),
+          returnedBytes: sessionListLookup?.returnedBytes ?? measureSessionListResultBytes(filteredResult),
+          ...transportMode === void 0 ? {} : { transportMode },
           ok: filteredResult.ok
         };
         if (cache === "miss" || durationMs >= 1e3) {
@@ -121973,7 +122285,8 @@ var HostPluginRuntime = class {
         attachmentHostPath,
         this.attention.createHarnessBridgeObserver(),
         this.sessionListCache,
-        this.turnDiff
+        this.turnDiff,
+        context.transportMode
       ) : void 0;
       const codex = this.codex.createPeer(
         context,

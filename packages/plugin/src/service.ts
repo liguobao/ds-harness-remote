@@ -250,6 +250,7 @@ export class HostPluginRuntime {
             this.attention.createHarnessBridgeObserver(),
             this.sessionListCache,
             this.turnDiff,
+            context.transportMode,
           )
         : undefined
       const codex = this.codex.createPeer(

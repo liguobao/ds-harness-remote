@@ -2786,6 +2786,79 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       vi.useRealTimers()
     }
   })
+
+  it('forwards transportMode to apply Relay budget on cached and uncached session/list without altering session/search', async () => {
+    const info = vi.fn()
+    const debug = vi.fn()
+    const logger = { debug, info, warn: vi.fn(), error: vi.fn() } as never
+    let mode: 'LAN' | 'Relay' = 'Relay'
+    const bulky = 'x'.repeat(3_500)
+    const items = Array.from({ length: 200 }, (_, i) => ({
+      sessionId: `s-${i}`,
+      updatedAt: i,
+      cwd: `/private/workspace/path-${i}`,
+      projections: {
+        values: {
+          title: `Secret Title ${i}`,
+          turnOutline: { detail: bulky },
+        },
+      },
+    }))
+    const dispatch = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'session/list' || endpoint === 'session/search') {
+        return { ok: true as const, value: { items } }
+      }
+      return { ok: true as const, value: {} }
+    })
+    const rootGateway = gateway({ dispatch })
+    const cache = new HostSessionListCache(rootGateway)
+    const bridge = new HarnessRemoteBridge(
+      rootGateway,
+      vi.fn(async () => undefined),
+      logger,
+      '0.2.2',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      cache,
+      undefined,
+      () => mode,
+    )
+
+    try {
+      // Cached default session/list under Relay applies Relay budget and logs redacted transportMode + returnedBytes
+      const relayDefault = await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+      const relayBytes = Buffer.byteLength(JSON.stringify(relayDefault), 'utf8')
+      expect(relayBytes).toBeLessThanOrEqual(512 * 1024)
+      expect((relayDefault as { ok: true; value: { items: Array<{ projections?: { values?: Record<string, unknown> } }> } }).value.items[0]!.projections?.values?.turnOutline).toBeUndefined()
+      expect(info).toHaveBeenCalledWith('harness session/list completed', expect.objectContaining({
+        cache: 'miss',
+        transportMode: 'Relay',
+        returnedBytes: relayBytes,
+        returnedCount: 200,
+      }))
+      expect(JSON.stringify(info.mock.calls)).not.toMatch(/Secret Title|private\/workspace/)
+
+      // Same cache under LAN serves full projections
+      mode = 'LAN'
+      const lanHit = await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+      expect((lanHit as { ok: true; value: { items: Array<{ projections?: { values?: Record<string, unknown> } }> } }).value.items[0]!.projections?.values?.turnOutline).toBeDefined()
+
+      // Uncached parameterized session/list under Relay also applies Relay budget, while session/search is left untouched
+      mode = 'Relay'
+      const relayScoped = await bridge.call({ endpoint: 'session/list', payload: { args: { projectId: 'p1' } } })
+      expect(Buffer.byteLength(JSON.stringify(relayScoped), 'utf8')).toBeLessThanOrEqual(512 * 1024)
+      const searchResult = await bridge.call({ endpoint: 'session/search', payload: { args: { query: 'x' } } })
+      expect((searchResult as { ok: true; value: { items: Array<{ projections?: { values?: Record<string, unknown> } }> } }).value.items[0]!.projections?.values?.turnOutline).toBeDefined()
+    } finally {
+      await bridge.closeAll()
+      await cache.close()
+    }
+  })
 })
 
 function createManualStream(initialFrames: readonly unknown[] = []) {

@@ -1,16 +1,23 @@
 import { RpcError } from './safe-error.js'
 import type { LocalTypertGateway, TypertRpcResult } from './typert-gateway-contract.js'
+import type { AuthenticatedPeerChannel } from './types.js'
 
 export const DEFAULT_SESSION_LIST_CACHE_TTL_MS = 30_000
 export const DEFAULT_SESSION_LIST_SCAN_TIMEOUT_MS = 60_000
+export const RELAY_SESSION_LIST_BYTE_BUDGET = 512 * 1024
 
 export type SessionListCacheStatus = 'hit' | 'coalesced' | 'miss'
+
+export interface SessionListLookupOptions {
+  transportMode?: AuthenticatedPeerChannel['mode']
+}
 
 export interface SessionListLookupResult {
   result: TypertRpcResult
   cache: SessionListCacheStatus
   scannedCount: number
   returnedCount: number
+  returnedBytes: number
   scanDurationMs: number
 }
 
@@ -21,15 +28,24 @@ export interface HostSessionListCacheOptions {
   monotonicNow?: () => number
 }
 
+interface SessionListView {
+  result: TypertRpcResult
+  returnedCount: number
+  returnedBytes: number
+}
+
 interface SessionListScanOutcome {
   filteredResult: TypertRpcResult
   workspaceRoots: ReadonlyMap<string, string>
   scannedCount: number
   returnedCount: number
+  filteredBytes: number
   scanDurationMs: number
+  relayView?: SessionListView
 }
 
-interface CachedSessionList extends SessionListScanOutcome {
+interface CachedSessionList {
+  outcome: SessionListScanOutcome
   expiresAt: number
 }
 
@@ -78,6 +94,28 @@ const SESSION_PROJECTION_WHITELIST = new Set([
 const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
 const MAX_WHITELIST_PROJECTION_BYTES = 64 * 1024
 const MAX_UNKNOWN_PROJECTION_BYTES = 4096
+const MAX_RELAY_COMPACT_PROJECTION_BYTES = 4 * 1024
+const RELAY_COMPACT_SESSION_PROJECTION_WHITELIST = new Set([
+  'title',
+  'sessionTitle',
+  'conversationTitle',
+  'label',
+  'name',
+  'permissions',
+  'model',
+  'modelSelection',
+  'status',
+  'turnState',
+  'activeTurnId',
+  'agentPreset',
+  'agentTeam',
+  'remoteStatusKnown',
+  'codexStatus',
+  'userQuestions',
+  'sessionListMetadata',
+  'sessionStats',
+  'tokenUsage',
+])
 
 /**
  * A session catalogue above the client row bound cannot be listed at all: every
@@ -93,7 +131,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function filterSessionProjections(session: unknown): unknown {
+function filterSessionProjections(
+  session: unknown,
+  whitelist: ReadonlySet<string> = SESSION_PROJECTION_WHITELIST,
+  whitelistLimitBytes = MAX_WHITELIST_PROJECTION_BYTES,
+  unknownLimitBytes = MAX_UNKNOWN_PROJECTION_BYTES,
+): unknown {
   if (!isRecord(session) || !isRecord(session.projections) || !isRecord(session.projections.values)) {
     return session
   }
@@ -106,8 +149,12 @@ function filterSessionProjections(session: unknown): unknown {
       changed = true
       continue
     }
-    const isWhitelisted = SESSION_PROJECTION_WHITELIST.has(key)
-    const limitBytes = isWhitelisted ? MAX_WHITELIST_PROJECTION_BYTES : MAX_UNKNOWN_PROJECTION_BYTES
+    const isWhitelisted = whitelist.has(key)
+    const limitBytes = isWhitelisted ? whitelistLimitBytes : unknownLimitBytes
+    if (limitBytes <= 0) {
+      changed = true
+      continue
+    }
     try {
       const serialized = JSON.stringify(value)
       if (typeof serialized === 'string' && Buffer.byteLength(serialized, 'utf8') <= limitBytes) {
@@ -144,6 +191,10 @@ function isListableRemoteSession(session: unknown): boolean {
   return isRecord(session) && session.parentSessionId === undefined && session.origin === undefined
 }
 
+function isRunningSession(session: unknown): boolean {
+  return isRecord(session) && session.running === true
+}
+
 function updatedAtOf(session: unknown): number {
   return isRecord(session) && typeof session.updatedAt === 'number' ? session.updatedAt : 0
 }
@@ -160,6 +211,33 @@ function withSessionRowTitle(session: unknown): unknown {
   return typeof title === 'string' && title !== '' ? { ...session, title } : session
 }
 
+function mapSessionResultLists(
+  result: TypertRpcResult,
+  transform: (items: unknown[]) => unknown[],
+): TypertRpcResult {
+  if (!result || !result.ok) return result
+  if (isRecord(result.value)) {
+    let changed = false
+    const updated = { ...result.value }
+    if (Array.isArray(result.value.items)) {
+      updated.items = transform(result.value.items)
+      changed = true
+    }
+    if (Array.isArray(result.value.sessions)) {
+      updated.sessions = transform(result.value.sessions)
+      changed = true
+    }
+    if (changed) return { ...result, value: updated }
+  }
+  if (Array.isArray(result.value)) {
+    return {
+      ...result,
+      value: transform(result.value),
+    }
+  }
+  return result
+}
+
 export function filterSessionListProjections(result: TypertRpcResult): TypertRpcResult
 export function filterSessionListProjections(endpoint: string, result: TypertRpcResult): TypertRpcResult
 export function filterSessionListProjections(
@@ -169,30 +247,99 @@ export function filterSessionListProjections(
   const endpoint = typeof resultOrEndpoint === 'string' ? resultOrEndpoint : undefined
   const result = endpoint === undefined ? resultOrEndpoint as TypertRpcResult : maybeResult!
   if (endpoint !== undefined && endpoint !== 'session/list' && endpoint !== 'session/search') return result
-  if (!result || !result.ok) return result
-  const filterList = (items: unknown[]): unknown[] => trimSessionCatalogRows(endpoint, items)
-    .map(filterSessionProjections)
-    .map(withSessionRowTitle)
-  if (isRecord(result.value)) {
-    let changed = false
-    const updated = { ...result.value }
-    if (Array.isArray(result.value.items)) {
-      updated.items = filterList(result.value.items)
-      changed = true
-    }
-    if (Array.isArray(result.value.sessions)) {
-      updated.sessions = filterList(result.value.sessions)
-      changed = true
-    }
-    if (changed) return { ...result, value: updated }
+  return mapSessionResultLists(result, items => trimSessionCatalogRows(endpoint, items)
+    .map(session => filterSessionProjections(session))
+    .map(withSessionRowTitle))
+}
+
+function jsonUtf8Bytes(value: unknown): number {
+  try {
+    const serialized = JSON.stringify(value)
+    return typeof serialized === 'string' ? Buffer.byteLength(serialized, 'utf8') : 4
+  } catch {
+    return 4
   }
-  if (Array.isArray(result.value)) {
+}
+
+export function measureSessionListResultBytes(result: TypertRpcResult): number {
+  return jsonUtf8Bytes(result)
+}
+
+function truncateSessionRowsToBudget(rows: unknown[], budgetBytes: number): { kept: unknown[]; usedBytes: number } {
+  if (rows.length === 0) return { kept: [], usedBytes: 0 }
+  const prioritized = rows.slice().sort((left, right) => {
+    const runningDiff = Number(isRunningSession(right)) - Number(isRunningSession(left))
+    return runningDiff !== 0 ? runningDiff : updatedAtOf(right) - updatedAtOf(left)
+  })
+  const kept: unknown[] = []
+  let usedBytes = 0
+  for (const row of prioritized) {
+    const rowBytes = jsonUtf8Bytes(row)
+    const separatorBytes = kept.length === 0 ? 0 : 1
+    if (kept.length === 0 || usedBytes + separatorBytes + rowBytes <= budgetBytes) {
+      kept.push(row)
+      usedBytes += separatorBytes + rowBytes
+    } else {
+      break
+    }
+  }
+  return { kept, usedBytes }
+}
+
+/**
+ * Bound a `session/list` response for Relay connections via tiered lossless
+ * slimming first (dropping subagent rows, then non-essential projections) and
+ * only falling back to priority-ordered truncation if the compacted list still
+ * exceeds `maxBytes`.
+ */
+export function applyRelaySessionListBudget(
+  result: TypertRpcResult,
+  maxBytes = RELAY_SESSION_LIST_BYTE_BUDGET,
+): TypertRpcResult {
+  if (!result || !result.ok || measureSessionListResultBytes(result) <= maxBytes) return result
+  const tier1 = mapSessionResultLists(result, items => {
+    const roots = items.filter(isListableRemoteSession)
+    return roots.length > 0 ? roots : items
+  })
+  if (measureSessionListResultBytes(tier1) <= maxBytes) return tier1
+
+  const tier2 = mapSessionResultLists(tier1, items => items.map(session => {
+    const withTitle = withSessionRowTitle(session)
+    return filterSessionProjections(
+      withTitle,
+      RELAY_COMPACT_SESSION_PROJECTION_WHITELIST,
+      MAX_RELAY_COMPACT_PROJECTION_BYTES,
+      0,
+    )
+  }))
+  if (measureSessionListResultBytes(tier2) <= maxBytes) return tier2
+
+  if (!tier2 || !tier2.ok) return tier2
+  const emptyEnvelope = mapSessionResultLists(tier2, () => [])
+  let remainingBudget = Math.max(0, maxBytes - measureSessionListResultBytes(emptyEnvelope))
+  if (Array.isArray(tier2.value)) {
     return {
-      ...result,
-      value: filterList(result.value),
+      ...tier2,
+      value: truncateSessionRowsToBudget(tier2.value, remainingBudget).kept,
     }
   }
-  return result
+  if (isRecord(tier2.value)) {
+    let changed = false
+    const updated = { ...tier2.value }
+    if (Array.isArray(tier2.value.items)) {
+      const truncated = truncateSessionRowsToBudget(tier2.value.items, remainingBudget)
+      updated.items = truncated.kept
+      remainingBudget = Math.max(0, remainingBudget - truncated.usedBytes)
+      changed = true
+    }
+    if (Array.isArray(tier2.value.sessions)) {
+      const truncated = truncateSessionRowsToBudget(tier2.value.sessions, remainingBudget)
+      updated.sessions = truncated.kept
+      changed = true
+    }
+    if (changed) return { ...tier2, value: updated }
+  }
+  return tier2
 }
 
 function extractSessionRows(result: TypertRpcResult): unknown[] {
@@ -263,7 +410,11 @@ export class HostSessionListCache {
     this.monotonicNow = options.monotonicNow ?? (() => performance.now())
   }
 
-  async get(payload: unknown, signal: AbortSignal): Promise<SessionListLookupResult> {
+  async get(
+    payload: unknown,
+    signal: AbortSignal,
+    options: SessionListLookupOptions = {},
+  ): Promise<SessionListLookupResult> {
     signal.throwIfAborted()
     if (this.closed) {
       throw new DOMException('The session list cache is closed.', 'AbortError')
@@ -274,11 +425,11 @@ export class HostSessionListCache {
     }
     const cached = this.readValidCache(key)
     if (cached !== undefined) {
+      const view = this.resolveView(cached.outcome, options.transportMode)
       return {
-        result: cached.filteredResult,
+        ...view,
         cache: 'hit',
-        scannedCount: cached.scannedCount,
-        returnedCount: cached.returnedCount,
+        scannedCount: cached.outcome.scannedCount,
         scanDurationMs: 0,
       }
     }
@@ -289,11 +440,11 @@ export class HostSessionListCache {
         this.extendScanTimeout(existing)
         try {
           const outcome = await waitWithSignal(existing.promise, waiter.signal)
+          const view = this.resolveView(outcome, options.transportMode)
           return {
-            result: outcome.filteredResult,
+            ...view,
             cache: 'coalesced',
             scannedCount: outcome.scannedCount,
-            returnedCount: outcome.returnedCount,
             scanDurationMs: outcome.scanDurationMs,
           }
         } catch (error) {
@@ -302,11 +453,11 @@ export class HostSessionListCache {
           }
           const refreshed = this.readValidCache(key)
           if (refreshed !== undefined) {
+            const view = this.resolveView(refreshed.outcome, options.transportMode)
             return {
-              result: refreshed.filteredResult,
+              ...view,
               cache: 'hit',
-              scannedCount: refreshed.scannedCount,
-              returnedCount: refreshed.returnedCount,
+              scannedCount: refreshed.outcome.scannedCount,
               scanDurationMs: 0,
             }
           }
@@ -319,21 +470,21 @@ export class HostSessionListCache {
       if (nextExisting !== undefined) {
         this.extendScanTimeout(nextExisting)
         const outcome = await waitWithSignal(nextExisting.promise, waiter.signal)
+        const view = this.resolveView(outcome, options.transportMode)
         return {
-          result: outcome.filteredResult,
+          ...view,
           cache: 'coalesced',
           scannedCount: outcome.scannedCount,
-          returnedCount: outcome.returnedCount,
           scanDurationMs: outcome.scanDurationMs,
         }
       }
       const scan = this.startScan(key, payload)
       const outcome = await waitWithSignal(scan.promise, waiter.signal)
+      const view = this.resolveView(outcome, options.transportMode)
       return {
-        result: outcome.filteredResult,
+        ...view,
         cache: 'miss',
         scannedCount: outcome.scannedCount,
-        returnedCount: outcome.returnedCount,
         scanDurationMs: outcome.scanDurationMs,
       }
     } finally {
@@ -343,8 +494,8 @@ export class HostSessionListCache {
 
   async resolveWorkspaceRoot(sessionId: string, signal: AbortSignal): Promise<string | undefined> {
     signal.throwIfAborted()
-    const cachedRoot = this.readValidCache('_request')?.workspaceRoots.get(sessionId)
-      ?? this.readValidCache('empty')?.workspaceRoots.get(sessionId)
+    const cachedRoot = this.readValidCache('_request')?.outcome.workspaceRoots.get(sessionId)
+      ?? this.readValidCache('empty')?.outcome.workspaceRoots.get(sessionId)
     if (cachedRoot !== undefined) {
       return cachedRoot
     }
@@ -411,6 +562,28 @@ export class HostSessionListCache {
     this.ownedPeer = undefined
     this.scanGateway = undefined
     await peer?.dispose?.().catch(() => undefined)
+  }
+
+  private resolveView(
+    outcome: SessionListScanOutcome,
+    transportMode?: SessionListLookupOptions['transportMode'],
+  ): SessionListView {
+    if (transportMode !== 'Relay') {
+      return {
+        result: outcome.filteredResult,
+        returnedCount: outcome.returnedCount,
+        returnedBytes: outcome.filteredBytes,
+      }
+    }
+    if (outcome.relayView === undefined) {
+      const result = applyRelaySessionListBudget(outcome.filteredResult)
+      outcome.relayView = {
+        result,
+        returnedCount: countSessionListRows(result),
+        returnedBytes: measureSessionListResultBytes(result),
+      }
+    }
+    return outcome.relayView
   }
 
   private readValidCache(key: DefaultSessionListPayloadKey): CachedSessionList | undefined {
@@ -502,16 +675,18 @@ export class HostSessionListCache {
       const workspaceRoots = buildWorkspaceRoots(rawRows)
       const filteredResult = filterSessionListProjections('session/list', rawResult)
       const returnedCount = countSessionListRows(filteredResult)
+      const filteredBytes = measureSessionListResultBytes(filteredResult)
       const outcome: SessionListScanOutcome = {
         filteredResult,
         workspaceRoots,
         scannedCount,
         returnedCount,
+        filteredBytes,
         scanDurationMs,
       }
       if (!this.closed && rawResult.ok === true && scanEpoch > this.minValidEpoch && this.ttlMs > 0) {
         this.cached.set(key, {
-          ...outcome,
+          outcome,
           expiresAt: this.now() + this.ttlMs,
         })
       }

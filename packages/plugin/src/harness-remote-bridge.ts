@@ -42,12 +42,15 @@ import { compareVersions } from './version-compare.js'
 import { createTransferSchemas, PeerTransferStore } from './virtual-peer-transfer.js'
 import { extractSessionIdFromGatewayPayload } from './session-history-cache.js'
 import {
+  applyRelaySessionListBudget,
   countSessionListRows,
   filterSessionListProjections,
   isDefaultSessionListPayload,
+  measureSessionListResultBytes,
   type HostSessionListCache,
   type SessionListLookupResult,
 } from './session-list-cache.js'
+import type { AuthenticatedPeerChannel } from './types.js'
 import { raceTurnStarting, type TurnDiffLifecycleObserver } from './workspace-turn-diff.js'
 
 export { filterSessionListProjections } from './session-list-cache.js'
@@ -379,6 +382,7 @@ export class HarnessRemoteBridge {
     private readonly forwardedEventsObserver?: HarnessForwardedEventsObserver,
     private readonly sessionListCache?: HostSessionListCache,
     private readonly turnDiff?: TurnDiffLifecycleObserver,
+    private readonly transportMode?: () => AuthenticatedPeerChannel['mode'],
   ) {
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : undefined
   }
@@ -507,13 +511,14 @@ export class HarnessRemoteBridge {
         this.sessionListCache?.invalidate()
         dispatchedInvalidatingCall = true
       }
+      const transportMode = params.endpoint === 'session/list' ? this.transportMode?.() : undefined
       let sessionListLookup: SessionListLookupResult | undefined
       let nativeResult = params.endpoint === 'commands/execute'
         ? await dispatchCommandForHost(this.gateway, params.payload, signal, this.harnessVersion)
         : this.terminalCarrier !== undefined && (params.endpoint === 'terminal/write' || params.endpoint === 'terminal/resize')
           ? await this.terminalCarrier.call(params.endpoint, nativePayload, signal)
           : params.endpoint === 'session/list' && this.sessionListCache !== undefined && isDefaultSessionListPayload(nativePayload)
-            ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal)).result
+            ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal, { transportMode })).result
             : await this.dispatchWithOfficeFallback(params.endpoint, nativePayload, signal)
       if (promptSessionId !== undefined && !nativeResult.ok) {
         this.turnDiff?.onTurnEnded(promptSessionId, 'failed')
@@ -563,9 +568,12 @@ export class HarnessRemoteBridge {
       if (params.endpoint === 'directoryPicker/list' && result.ok && isRecord(result.value)) {
         return { ...result, value: { ...result.value, canCreateDirectory: true } }
       }
-      const filteredResult = sessionListLookup !== undefined
+      const projectedResult = sessionListLookup !== undefined
         ? result
         : filterSessionListProjections(params.endpoint, result)
+      const filteredResult = params.endpoint === 'session/list' && sessionListLookup === undefined && transportMode === 'Relay'
+        ? applyRelaySessionListBudget(projectedResult)
+        : projectedResult
       if (params.endpoint === 'session/list') {
         const cache = sessionListLookup?.cache ?? 'miss'
         const logFields = {
@@ -574,6 +582,8 @@ export class HarnessRemoteBridge {
           cache,
           scannedCount: sessionListLookup?.scannedCount ?? countSessionListRows(result),
           returnedCount: sessionListLookup?.returnedCount ?? countSessionListRows(filteredResult),
+          returnedBytes: sessionListLookup?.returnedBytes ?? measureSessionListResultBytes(filteredResult),
+          ...(transportMode === undefined ? {} : { transportMode }),
           ok: filteredResult.ok,
         }
         if (cache === 'miss' || durationMs >= 1_000) {
