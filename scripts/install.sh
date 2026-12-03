@@ -144,9 +144,7 @@ function abort(message) { const error = new Error(message); error.installerSafe 
   const entry = pkg.exports?.['.']?.import || pkg.main;
   if (typeof entry !== 'string') abort('Remote package has no import entry');
   const remote = await import(pathToFileURL(path.resolve(path.dirname(pkgPath), entry)).href);
-  const pluginReq = createRequire(pkgPath);
-  const cordisReq = createRequire(pluginReq.resolve('@deepseek-ai/cordis/package.json'));
-  const includeReq = createRequire(cordisReq.resolve('@deepseek-ai/cordis-plugin-include/package.json'));
+  const includeReq = createRequire(req.resolve('@deepseek-ai/cordis-plugin-include/package.json'));
   const yaml = includeReq('js-yaml');
   class Expression { constructor(source) { this.source = source; } }
   const schema = yaml.DEFAULT_SCHEMA.extend([new yaml.Type('tag:yaml.org,2002:js', {kind:'scalar', construct: source => new Expression(source)})]);
