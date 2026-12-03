@@ -1,6 +1,6 @@
 import { useAttentionStore } from '../state/attention-store'
 import * as Haptics from 'expo-haptics'
-import { ArrowDown, ArrowLeft, ArrowRightLeft, FileText, Film, Menu, MessageSquare, MoreHorizontal, RefreshCw, X } from 'lucide-react-native'
+import { ArrowDown, ArrowLeft, ArrowRightLeft, FileText, Film, GitBranch, Menu, MessageSquare, MoreHorizontal, RefreshCw, X } from 'lucide-react-native'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import {
   AccessibilityInfo,
@@ -2280,6 +2280,13 @@ const ChatConversationPane = memo(function ChatConversationPane({
       ) : (
         <TopBar
           title={chatSessionTitle}
+          titlePrefix={sessionWorktreeInfo?.isManagedWorktree ? (
+            <GitBranch
+              size={14}
+              color={sessionWorktreeInfo.dirty ? colors.warning : colors.primary}
+              strokeWidth={2.2}
+            />
+          ) : undefined}
           titleAccessory={handoffSourceLabel !== undefined ? <HandoffOriginBadge sourceLabel={handoffSourceLabel} compact /> : undefined}
           onTitlePress={handoffBadge !== undefined || sessionWorktreeInfo?.isManagedWorktree
             ? () => { Keyboard.dismiss(); setMentionType(null); setSessionInfoOpen(true) }

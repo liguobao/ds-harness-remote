@@ -34,6 +34,7 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  GitBranch,
   Laptop,
   LayoutGrid,
   Monitor,
@@ -75,7 +76,6 @@ import { isSubagentSession } from '../lib/session-kind'
 import { isAcpManagedBackend } from '../lib/workspace-key'
 import { harnessDisplayName, type SessionHandoffOrigin } from '../lib/handoff-preview'
 import { HandoffOriginBadge } from './chat/handoff-badge'
-import { WorktreeBranchBadge } from './chat/worktree-badge'
 import { CreateWorktreeSessionModal, ForkWorktreeModal, RemoveWorktreeModal } from './chat/worktree-modals'
 import { resolveSessionWorktreeInfo, worktreeTargetKey } from '../services/workspace-worktree'
 import { browseStatus } from '../lib/backend-groups'
@@ -289,7 +289,13 @@ const SessionListRow = memo(function SessionListRow({
   const handoffLabel = handoffSourceLabel !== undefined
     ? (handoffSourceLabel.length > 0 ? strings.handoff.badgeFrom(handoffSourceLabel) : strings.handoff.title)
     : undefined
-  const accessibilityLabel = [displayTitle, handoffLabel, status?.label, isPinned ? strings.sessions.pinned : undefined].filter(Boolean).join(', ')
+  const accessibilityLabel = [
+    displayTitle,
+    worktreeInfo?.isManagedWorktree ? (worktreeInfo.branch ?? strings.worktree.branchLabel) : undefined,
+    handoffLabel,
+    status?.label,
+    isPinned ? strings.sessions.pinned : undefined,
+  ].filter(Boolean).join(', ')
 
   return (
     <Pressable
@@ -315,9 +321,18 @@ const SessionListRow = memo(function SessionListRow({
         dropBelow && styles.dropTargetBelow,
       ]}
     >
-      <View style={styles.statusIndicatorSlot}>
+      <View collapsable={false} style={styles.statusIndicatorSlot}>
         {status && <status.Icon size={13} color={status.fg} strokeWidth={2.2} />}
       </View>
+      {worktreeInfo?.isManagedWorktree && (
+        <View collapsable={false} style={styles.worktreeIconSlot}>
+          <GitBranch
+            size={13}
+            color={worktreeInfo.dirty ? colors.warning : isSelected ? colors.primary : colors.muted}
+            strokeWidth={2.1}
+          />
+        </View>
+      )}
       <Text
         style={[
           styles.sessionText,
@@ -328,11 +343,6 @@ const SessionListRow = memo(function SessionListRow({
       >
         {displayTitle}
       </Text>
-      {worktreeInfo?.isManagedWorktree && worktreeInfo.branch !== undefined && (
-        <View style={styles.handoffBadgeSlot}>
-          <WorktreeBranchBadge branch={worktreeInfo.branch} dirty={worktreeInfo.dirty} selected={isSelected} compact />
-        </View>
-      )}
       {handoffSourceLabel !== undefined && (
         <View style={styles.handoffBadgeSlot}>
           <HandoffOriginBadge sourceLabel={handoffSourceLabel} selected={isSelected} compact />
@@ -3319,7 +3329,6 @@ const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.card,
       borderTopColor: colors.separator,
       borderTopWidth: StyleSheet.hairlineWidth,
-      overflow: 'hidden',
     },
     sessionRowCardTop: {
       marginTop: spacing.xs,
@@ -3350,6 +3359,7 @@ const createStyles = (colors: ThemeColors) =>
       borderBottomColor: colors.primary,
     },
     statusIndicatorSlot: { width: 14, alignItems: 'flex-start', justifyContent: 'center' },
+    worktreeIconSlot: { width: 14, height: 18, marginRight: 5, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
     runningDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.success },
     sessionText: { ...type.body, fontSize: 15, color: colors.ink, flex: 1, marginRight: spacing.xs },
     sessionTextSelected: { fontWeight: '600', color: colors.primary },
