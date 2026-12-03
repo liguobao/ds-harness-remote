@@ -1,4 +1,4 @@
-import { StyleSheet } from 'react-native'
+import { Platform, StyleSheet } from 'react-native'
 import {
   compactType,
   DEFAULT_CHAT_APPEARANCE,
@@ -729,8 +729,8 @@ export function createStyles(
     },
     composerInputEmpty: {
       height: 36,
-      paddingTop: 0,
-      paddingBottom: 0,
+      // The iPad's multiline placeholder starts at the top text inset.
+      ...(Platform.OS === 'ios' && Platform.isPad ? {} : { paddingTop: 0, paddingBottom: 0 }),
     },
 
     sendButton: {
