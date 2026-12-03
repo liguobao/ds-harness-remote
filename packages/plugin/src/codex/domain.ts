@@ -69,6 +69,7 @@ const MAX_STREAM_ID_PROBE = 'x'.repeat(128)
 const THREAD_METADATA_METHODS: ReadonlySet<string> = new Set([
   'thread/name/updated',
   'thread/settings/updated',
+  'dsh/goalStatus',
   'thread/status/changed',
   'thread/archived',
   'thread/unarchived',
@@ -154,7 +155,7 @@ export class CodexRemoteDomain {
   private unsubscribeUnavailable?: () => void
   private readonly peers = new Map<string, CodexPeerBridge>()
   private readonly peerThreads = new Map<string, Set<string>>()
-  private readonly threadGoals = new Map<string, { active: boolean }>()
+  private readonly threadGoals = new Map<string, { active: boolean; goalActive?: boolean }>()
   private readonly threadLifecycle = new CodexThreadLifecycle(
     threadId => this.hasSubscriber(threadId) || this.threadGoals.get(threadId)?.active === true
       || [...this.approvals.values()].some(approval => approval.threadId === threadId),
@@ -382,20 +383,29 @@ export class CodexRemoteDomain {
     const appServer = this.requireAppServer()
     const previous = this.threadGoals.get(threadId) ?? { active: true }
     this.threadGoals.set(threadId, previous)
-    let active = true
+    const state = await this.readThreadGoal(threadId)
+    if (this.closed || this.appServer !== appServer || !this.isAvailable() || !this.threadGoals.has(threadId)) return false
+    if (this.threadGoals.get(threadId) === previous) {
+      this.threadGoals.set(threadId, { ...state, goalActive: state.goalActive ?? previous.goalActive })
+    }
+    return true
+  }
+
+  private async readThreadGoal(threadId: string): Promise<{ active: boolean; goalActive?: boolean }> {
     try {
       const result = await this.callUpstream('thread/goal/get', { threadId }, 5_000)
       if (!isRecord(result) || !('goal' in result)) {
         throw new RpcError('CODEX_INVALID_RESPONSE', 'Codex App Server returned an invalid Goal.')
       }
-      active = result.goal === null ? false : goalRetainsThread(result.goal, threadId)
+      return {
+        active: result.goal !== null && goalRetainsThread(result.goal, threadId),
+        goalActive: isActiveGoal(result.goal, threadId),
+      }
     } catch (error) {
-      if (errorCode(error) === 'CODEX_GOALS_UNAVAILABLE') active = false
-      else this.logger.warn('Codex Goal state could not be confirmed', { code: errorCode(error) })
+      if (errorCode(error) === 'CODEX_GOALS_UNAVAILABLE') return { active: false, goalActive: false }
+      this.logger.warn('Codex Goal state could not be confirmed', { code: errorCode(error) })
+      return { active: true }
     }
-    if (this.closed || this.appServer !== appServer || !this.isAvailable() || !this.threadGoals.has(threadId)) return false
-    if (this.threadGoals.get(threadId) === previous) this.threadGoals.set(threadId, { active })
-    return true
   }
 
   private rememberThread(connectionId: string, threadId: string, releaseDetached = false): void {
@@ -530,8 +540,15 @@ export class CodexRemoteDomain {
       const activeTurnId = typeof page.activeTurnId === 'string'
         ? page.activeTurnId
         : this.turnOwners.get(threadId!)?.turnId
+      let goalActive = this.threadGoals.get(threadId!)?.goalActive
+      if (latestHistory && goalActive === undefined) {
+        const snapshot = await this.readThreadGoal(threadId!)
+        assertCurrent()
+        goalActive = this.threadGoals.get(threadId!)?.goalActive ?? snapshot.goalActive
+      }
       return {
         ...page,
+        ...(goalActive === undefined ? {} : { goalActive }),
         ...(activeTurnId === undefined ? {} : { activeTurnId }),
         permissionPreset: this.permissionPresets.get(threadId!) ?? null,
       }
@@ -1026,8 +1043,12 @@ export class CodexRemoteDomain {
     if (threadId !== undefined && (message.method === 'thread/goal/updated' || message.method === 'thread/goal/cleared')) {
       const active = message.method !== 'thread/goal/cleared'
         && (!isRecord(message.params) || goalRetainsThread(message.params.goal, threadId))
-      this.threadGoals.set(threadId, { active })
+      const goal = isRecord(message.params) ? message.params.goal : undefined
+      const goalActive = message.method === 'thread/goal/cleared' ? false : isActiveGoal(goal, threadId)
+      this.threadGoals.set(threadId, { active, goalActive })
       void this.threadLifecycle.retry(threadId)
+      await this.publishToThread(threadId, { method: 'dsh/goalStatus', params: { threadId, goalActive } }, receivedAt)
+      return
     }
     if (message.method === 'thread/name/updated' && threadId !== undefined && isRecord(message.params)) {
       const name = typeof message.params.name === 'string' ? message.params.name : undefined
@@ -2534,6 +2555,10 @@ function extractThreadId(params: unknown): string | undefined {
   if (isRecord(params.thread) && typeof params.thread.id === 'string') return params.thread.id
   if (isRecord(params.turn) && typeof params.turn.threadId === 'string') return params.turn.threadId
   return undefined
+}
+
+function isActiveGoal(goal: unknown, threadId: string): boolean {
+  return isRecord(goal) && goal.threadId === threadId && goal.status === 'active'
 }
 
 function goalRetainsThread(goal: unknown, threadId: string): boolean {

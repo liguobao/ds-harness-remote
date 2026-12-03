@@ -722,15 +722,16 @@ describe('CodexRemoteDomain', () => {
             const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
             await domain.start()
 
+            app.goal = { threadId: 'allowed-thread', status: 'active' }
             const tail = await domain.call('connection-1', {
               method: 'dsh/sessionHistory',
               params: { threadId: 'allowed-thread', maxMessages: 1 },
             })
-            expect(tail).toMatchObject({ cursor: 5, hasMore: true })
+            expect(tail).toMatchObject({ cursor: 5, hasMore: true, goalActive: true })
             expect(
               (tail as { records: Array<{ event: { seq: number } }> }).records.map((entry) => entry.event.seq),
             ).toEqual([3, 4, 5])
-            expect(app.calls.at(-1)).toEqual({
+            expect(app.calls.filter(call => call.method !== 'thread/goal/get').at(-1)).toEqual({
               method: 'thread/turns/list',
               params: { threadId: 'allowed-thread', limit: 25, sortDirection: 'asc', itemsView: 'full' },
             })
@@ -780,7 +781,7 @@ describe('CodexRemoteDomain', () => {
 
             expect(history).toMatchObject({ cursor: 5, hasMore: true })
             expect(app.calls.map((call) => call.method)).toContain('thread/turns/list')
-            expect(app.calls.at(-1)).toEqual({
+            expect(app.calls.filter(call => call.method !== 'thread/goal/get').at(-1)).toEqual({
               method: 'thread/read',
               params: { threadId: 'allowed-thread', includeTurns: true },
             })

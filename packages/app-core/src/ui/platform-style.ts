@@ -8,10 +8,14 @@ function getPlatform(): typeof Platform | undefined {
   }
 }
 
+// Android must not rely on the generic `monospace` family: some vendor skins
+// (ColorOS) replace every Java-side Typeface with the theme font, so code blocks
+// silently render proportional (see upstream issue #741). Bundled JetBrains Mono
+// is copied into native assets by apps/android/plugins/with-markdown-link-font.js.
 export const monoFontFamily: string = (() => {
   const platform = getPlatform()
   return typeof platform?.select === 'function'
-    ? platform.select({ ios: 'Menlo', default: 'monospace' })
+    ? platform.select({ ios: 'Menlo', android: 'JetBrainsMono', default: 'monospace' })
     : 'monospace'
 })()
 

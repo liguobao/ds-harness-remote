@@ -288,6 +288,30 @@ describe('Codex turn completion recovery (#655)', () => {
     ]))
   })
 
+  it('keeps an active Goal running between turns and clears it on Goal completion', async () => {
+    const { store, runtime } = createHarness()
+    const device = { deviceId: 'host-1', name: 'Host 1', trusted: true, identityKey: 'ik-1' } as never
+    expect(await store.getState().connectDevice(device)).toBe(true)
+    mocks.codexRequest.mockImplementation(async (method: string) => {
+      if (method === 'thread/read') return { thread: {
+        id: 'thread-1', cwd: '/repo', status: { type: 'idle' }, createdAt: 100, updatedAt: 200,
+      } }
+      if (method === 'dsh/sessionHistory') return { ...completedHistoryPage('First turn finished.'), goalActive: true }
+      if (method === 'model/list') return { data: [{ model: 'gpt-5' }] }
+      return {}
+    })
+
+    const session = codexSessionFixture(false, 200_000)
+    store.setState({ sessions: [session] })
+    expect(await store.getState().openSession(session)).toBe(true)
+    expect(runtime.activeCodexTimeline?.activeTurnId).toBeUndefined()
+    expect(store.getState().selectedSession?.running).toBe(true)
+    expect(store.getState().sessions.find(item => item.sessionId === session.sessionId)?.running).toBe(true)
+
+    store.getState().handleCodexFrames([{ method: 'dsh/goalStatus', params: { goalActive: false } }])
+    expect(store.getState().selectedSession?.running).toBe(false)
+  })
+
   it('automatically reopens a session selected while disconnected/connecting once connectDevice finishes', async () => {
     const { store, runtime } = createHarness()
     const device = { deviceId: 'host-1', name: 'Host 1', trusted: true, identityKey: 'ik-1' } as never
