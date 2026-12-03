@@ -56,6 +56,25 @@ elif command -v dsh >/dev/null 2>&1; then
   DSH_COMMAND=$(command -v dsh)
 elif [[ "$os" = Linux && -x "$DSH_INSTALL_ROOT/bin/dsh" ]]; then
   DSH_COMMAND=$DSH_INSTALL_ROOT/bin/dsh
+  # Self-heal a wrapper left by an older installer that failed after writing it:
+  # its private runtime still carries pnpm 9 and must match the pnpm 12 profile.
+  IFS= read -r -d '' wrapper < "$DSH_COMMAND" || :
+  case "$wrapper" in
+    '#!'*$'\n# ds-harness-remote managed private runtime'$'\n'*)
+      for candidate in "$DSH_INSTALL_ROOT"/runtime.*/harness; do
+        [[ -d "$candidate" ]] || continue
+        case "$wrapper" in *"$candidate"/*) harness=$candidate; break ;; esac
+      done
+      if [[ -n "${harness:-}" ]]; then
+        runtime=${harness%/harness}
+        pnpm_major=$("$runtime/node/bin/node" -p 'require(process.argv[1]).version.split(".")[0]' "$harness/node_modules/pnpm/package.json" 2>/dev/null || :)
+        if [[ "$pnpm_major" != 12 ]]; then
+          PATH="$runtime/node/bin:$PATH" "$runtime/node/bin/npm" install --prefix "$harness" --engine-strict pnpm@12.25.1
+          say 'Upgraded the private runtime pnpm to 12.25.1.'
+        fi
+      fi
+      ;;
+  esac
 elif [[ "$os" = Linux ]]; then
   for prerequisite in curl tar sha256sum; do command -v "$prerequisite" >/dev/null || fail "Required command missing: $prerequisite"; done
   case "$(uname -m)" in
@@ -75,7 +94,11 @@ elif [[ "$os" = Linux ]]; then
   printf '%s  %s\n' "$sha" "$archive" | sha256sum --check --status || fail 'Node archive checksum mismatch.'
   mkdir "$runtime/node"
   tar -xzf "$archive" --strip-components=1 -C "$runtime/node"
-  PATH="$runtime/node/bin:$PATH" "$runtime/node/bin/npm" install --prefix "$runtime/harness" --engine-strict "@deepseek-ai/dsh@$version" pnpm@9.15.4
+  # A DSH profile is a pnpm workspace whose node_modules records the store
+  # version of the pnpm that created it. Current DSH tooling uses pnpm 12; a
+  # different major (pnpm 9 writes a v3 store) makes later operations on the
+  # same profile fail with ERR_PNPM_UNEXPECTED_STORE.
+  PATH="$runtime/node/bin:$PATH" "$runtime/node/bin/npm" install --prefix "$runtime/harness" --engine-strict "@deepseek-ai/dsh@$version" pnpm@12.25.1
   DSH_COMMAND=$DSH_INSTALL_ROOT/bin/dsh
   [[ ! -e "$DSH_COMMAND" && ! -L "$DSH_COMMAND" ]] || fail 'Refusing to replace an existing runtime wrapper.'
   { printf '#!/usr/bin/env bash\n# ds-harness-remote managed private runtime\n'; printf 'export PATH=%q:"$PATH"\n' "$runtime/node/bin:$runtime/harness/node_modules/.bin"; printf 'exec %q "$@"\n' "$runtime/harness/node_modules/.bin/dsh"; } > "$DSH_COMMAND"
