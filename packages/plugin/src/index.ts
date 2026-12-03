@@ -190,7 +190,7 @@ export function apply(ctx: Context, entry: EntryConfig | ConfigShape | undefined
     await installPendingControl()
   }
 
-  ctx.inject(['settings', 'connection', 'typertGateway'], activateWhenCarrierReady)
+  ctx.inject(['settings', 'typertGateway'], activateWhenCarrierReady)
 }
 
 /** Start the shared Host runtime from the separate dsh-TUI package. */

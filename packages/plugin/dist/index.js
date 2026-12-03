@@ -121796,7 +121796,7 @@ function apply(ctx, entry = void 0) {
     }
     await installPendingControl();
   };
-  ctx.inject(["settings", "connection", "typertGateway"], activateWhenCarrierReady);
+  ctx.inject(["settings", "typertGateway"], activateWhenCarrierReady);
 }
 function applyTuiHost(ctx, entry) {
   const readConfig = () => readEntryConfig(entry);
