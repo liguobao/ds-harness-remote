@@ -2787,22 +2787,32 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
     }
   })
 
-  it('filters archivedSessionIds on cached and uncached session/list without forwarding archivedFilter upstream, rejects archivedFilter on non-list endpoints, and leaves session/search unfiltered', async () => {
+  it('filters archivedSessionIds by transport default and explicit archivedFilter, strips archived projections, rejects archivedFilter on non-list endpoints, and leaves session/search unfiltered', async () => {
     const info = vi.fn()
     const logger = { debug: vi.fn(), info, warn: vi.fn(), error: vi.fn() } as never
-    const dispatch = vi.fn(async (endpoint: string) => ({
+    const dispatch = vi.fn(async () => ({
       ok: true as const,
       value: {
         items: [
-          { sessionId: 'active-1', title: 'Active Secret', updatedAt: 2 },
-          { sessionId: 'arch-1', title: 'Archived Secret', updatedAt: 1 },
+          {
+            sessionId: 'active-1',
+            title: 'Active Secret',
+            updatedAt: 2,
+            projections: { asOfSeq: 2, values: { title: 'Active Secret', summary: 'Active details' } },
+          },
+          {
+            sessionId: 'arch-1',
+            title: 'Archived Secret',
+            updatedAt: 1,
+            projections: { asOfSeq: 1, values: { title: 'Archived Secret', summary: 'Heavy archived details', turnOutline: [{ turn: 1 }] } },
+          },
         ],
       },
     }))
     const rootGateway = gateway({ dispatch })
     const readArchived = () => ['arch-1']
     const cache = new HostSessionListCache(rootGateway, { readArchivedSessionIds: readArchived })
-    const cachedBridge = new HarnessRemoteBridge(
+    const makeBridge = (mode?: 'LAN' | 'P2P' | 'TURN' | 'Relay', withCache = true) => new HarnessRemoteBridge(
       rootGateway,
       vi.fn(async () => undefined),
       logger,
@@ -2814,41 +2824,39 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       undefined,
       undefined,
       undefined,
-      cache,
+      withCache ? cache : undefined,
       undefined,
       readArchived,
+      mode === undefined ? undefined : () => mode,
     )
-    const uncachedBridge = new HarnessRemoteBridge(
-      rootGateway,
-      vi.fn(async () => undefined),
-      logger,
-      '0.2.2',
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      readArchived,
-    )
+    const relayBridge = makeBridge('Relay', true)
+    const lanBridge = makeBridge('LAN', true)
+    const uncachedBridge = makeBridge('LAN', false)
 
     try {
-      await expect(cachedBridge.call({
+      await expect(relayBridge.call({
         endpoint: 'session/search',
         payload: { args: { query: 'test' } },
         archivedFilter: 'active',
       })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
 
-      const activeCached = await cachedBridge.call({
+      // Omitted archivedFilter on Relay defaults to active-only.
+      const relayDefault = await relayBridge.call({
         endpoint: 'session/list',
         payload: { args: { _request: {} } },
       })
-      expect(activeCached).toEqual({
+      expect(relayDefault).toEqual({
         ok: true,
-        value: { items: [{ sessionId: 'active-1', title: 'Active Secret', updatedAt: 2 }] },
+        value: {
+          items: [
+            {
+              sessionId: 'active-1',
+              title: 'Active Secret',
+              updatedAt: 2,
+              projections: { asOfSeq: 2, values: { title: 'Active Secret', summary: 'Active details' } },
+            },
+          ],
+        },
       })
       expect(dispatch).toHaveBeenCalledWith('session/list', { args: { _request: {} } }, expect.any(AbortSignal))
       expect(info).toHaveBeenCalledWith('harness session/list completed', expect.objectContaining({
@@ -2857,30 +2865,83 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
         cache: 'miss',
       }))
 
-      const archivedCached = await cachedBridge.call({
+      // Omitted archivedFilter on LAN defaults to all (preserving legacy/dsh-Go compatibility) with title-only archived rows.
+      const lanDefault = await lanBridge.call({
+        endpoint: 'session/list',
+        payload: { args: { _request: {} } },
+      })
+      expect(lanDefault).toEqual({
+        ok: true,
+        value: {
+          items: [
+            {
+              sessionId: 'active-1',
+              title: 'Active Secret',
+              updatedAt: 2,
+              projections: { asOfSeq: 2, values: { title: 'Active Secret', summary: 'Active details' } },
+            },
+            {
+              sessionId: 'arch-1',
+              title: 'Archived Secret',
+              updatedAt: 1,
+              projections: { asOfSeq: 1, values: { title: 'Archived Secret' } },
+            },
+          ],
+        },
+      })
+
+      // Explicit archivedFilter='active' excludes archived rows even on LAN.
+      const lanActive = await lanBridge.call({
+        endpoint: 'session/list',
+        payload: { args: { _request: {} } },
+        archivedFilter: 'active',
+      })
+      expect((lanActive as { ok: true; value: { items: Array<{ sessionId: string }> } }).value.items.map(i => i.sessionId)).toEqual([
+        'active-1',
+      ])
+
+      const archivedCached = await relayBridge.call({
         endpoint: 'session/list',
         payload: { args: { _request: {} } },
         archivedFilter: 'archived',
       })
       expect(archivedCached).toEqual({
         ok: true,
-        value: { items: [{ sessionId: 'arch-1', title: 'Archived Secret', updatedAt: 1 }] },
+        value: {
+          items: [
+            {
+              sessionId: 'arch-1',
+              title: 'Archived Secret',
+              updatedAt: 1,
+              projections: { asOfSeq: 1, values: { title: 'Archived Secret' } },
+            },
+          ],
+        },
       })
       expect(dispatch).toHaveBeenCalledTimes(1)
 
       // Parameterized session/list bypasses cache but still filters archived sessions and strips archivedFilter upstream.
-      const parameterized = await cachedBridge.call({
+      const parameterized = await lanBridge.call({
         endpoint: 'session/list',
         payload: { args: { projectId: 'proj-1' } },
         archivedFilter: 'active',
       })
       expect(parameterized).toEqual({
         ok: true,
-        value: { items: [{ sessionId: 'active-1', title: 'Active Secret', updatedAt: 2 }] },
+        value: {
+          items: [
+            {
+              sessionId: 'active-1',
+              title: 'Active Secret',
+              updatedAt: 2,
+              projections: { asOfSeq: 2, values: { title: 'Active Secret', summary: 'Active details' } },
+            },
+          ],
+        },
       })
       expect(dispatch).toHaveBeenLastCalledWith('session/list', { args: { projectId: 'proj-1' } }, expect.any(AbortSignal))
 
-      // Uncached bridge applies archive filtering and leaves session/search unfiltered.
+      // Uncached bridge applies archive filtering + title-only stripping and leaves session/search unfiltered.
       const uncachedArchived = await uncachedBridge.call({
         endpoint: 'session/list',
         payload: { args: { _request: {} } },
@@ -2888,7 +2949,16 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       })
       expect(uncachedArchived).toEqual({
         ok: true,
-        value: { items: [{ sessionId: 'arch-1', title: 'Archived Secret', updatedAt: 1 }] },
+        value: {
+          items: [
+            {
+              sessionId: 'arch-1',
+              title: 'Archived Secret',
+              updatedAt: 1,
+              projections: { asOfSeq: 1, values: { title: 'Archived Secret' } },
+            },
+          ],
+        },
       })
       const searchResult = await uncachedBridge.call({
         endpoint: 'session/search',
@@ -2899,7 +2969,8 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
         'arch-1',
       ])
     } finally {
-      await cachedBridge.closeAll()
+      await relayBridge.closeAll()
+      await lanBridge.closeAll()
       await uncachedBridge.closeAll()
       await cache.close()
     }

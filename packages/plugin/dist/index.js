@@ -119569,11 +119569,17 @@ function filterSessionProjections(session2) {
     }
   };
 }
-function trimSessionCatalogRows(endpoint, items) {
+function trimSessionCatalogRows(endpoint, items, archivedSet) {
   if (endpoint !== "session/list" || items.length <= SESSION_LIST_ROW_BUDGET) return items;
   const roots = items.filter(isListableRemoteSession);
   const kept = roots.length > 0 ? roots : items;
-  return kept.length <= SESSION_LIST_ROW_BUDGET ? kept : kept.slice().sort((left, right) => updatedAtOf(right) - updatedAtOf(left)).slice(0, SESSION_LIST_ROW_BUDGET);
+  if (kept.length <= SESSION_LIST_ROW_BUDGET) return kept;
+  return kept.slice().sort((left, right) => {
+    const leftArchived = isArchivedRow(left, archivedSet) ? 1 : 0;
+    const rightArchived = isArchivedRow(right, archivedSet) ? 1 : 0;
+    if (leftArchived !== rightArchived) return leftArchived - rightArchived;
+    return updatedAtOf(right) - updatedAtOf(left);
+  }).slice(0, SESSION_LIST_ROW_BUDGET);
 }
 function isListableRemoteSession(session2) {
   return isRecord28(session2) && session2.parentSessionId === void 0 && session2.origin === void 0;
@@ -119581,44 +119587,93 @@ function isListableRemoteSession(session2) {
 function updatedAtOf(session2) {
   return isRecord28(session2) && typeof session2.updatedAt === "number" ? session2.updatedAt : 0;
 }
-function filterArchivedSessionRows(endpoint, items, options) {
-  if (endpoint !== "session/list") return items;
-  const archivedFilter = options?.archivedFilter ?? "active";
-  if (archivedFilter === "all") return items;
-  const archivedSessionIds = options?.archivedSessionIds;
-  if (archivedSessionIds === void 0) {
-    return archivedFilter === "archived" ? [] : items;
+function normalizeArchivedSet(archivedSessionIds) {
+  if (archivedSessionIds === void 0 || archivedSessionIds.length === 0) return /* @__PURE__ */ new Set();
+  const set3 = /* @__PURE__ */ new Set();
+  for (const id7 of archivedSessionIds) {
+    if (typeof id7 === "string" && id7.length > 0) set3.add(id7);
   }
-  const archivedSet = new Set(archivedSessionIds.filter((id7) => typeof id7 === "string" && id7.length > 0));
-  if (archivedFilter === "archived") {
-    return items.filter((session2) => isRecord28(session2) && typeof session2.sessionId === "string" && archivedSet.has(session2.sessionId));
-  }
-  if (archivedSet.size === 0) return items;
+  return set3;
+}
+function isArchivedRow(session2, archivedSet) {
+  return isRecord28(session2) && typeof session2.sessionId === "string" && archivedSet !== void 0 && archivedSet.has(session2.sessionId);
+}
+function collectArchivedAndSubagentIds(items, archivedSet) {
+  const result = /* @__PURE__ */ new Set();
+  if (archivedSet.size === 0) return result;
   const rowById = /* @__PURE__ */ new Map();
   for (const item of items) {
     if (isRecord28(item) && typeof item.sessionId === "string" && item.sessionId.length > 0 && !rowById.has(item.sessionId)) {
       rowById.set(item.sessionId, item);
     }
   }
-  const isArchivedForActiveList = (session2) => {
-    if (!isRecord28(session2)) return false;
-    if (typeof session2.sessionId === "string" && archivedSet.has(session2.sessionId)) return true;
-    if (session2.origin !== "subagent") return false;
-    const visited = /* @__PURE__ */ new Set();
-    if (typeof session2.sessionId === "string" && session2.sessionId.length > 0) {
-      visited.add(session2.sessionId);
+  for (const item of items) {
+    if (!isRecord28(item) || typeof item.sessionId !== "string" || item.sessionId.length === 0) continue;
+    if (archivedSet.has(item.sessionId)) {
+      result.add(item.sessionId);
+      continue;
     }
-    let cursor3 = typeof session2.parentSessionId === "string" ? session2.parentSessionId : void 0;
+    if (item.origin !== "subagent") continue;
+    const visited = /* @__PURE__ */ new Set([item.sessionId]);
+    let cursor3 = typeof item.parentSessionId === "string" ? item.parentSessionId : void 0;
     while (cursor3 !== void 0 && cursor3.length > 0 && !visited.has(cursor3)) {
       visited.add(cursor3);
-      if (archivedSet.has(cursor3)) return true;
+      if (archivedSet.has(cursor3)) {
+        result.add(item.sessionId);
+        break;
+      }
       const parent = rowById.get(cursor3);
       if (parent === void 0 || parent.origin !== "subagent") break;
       cursor3 = typeof parent.parentSessionId === "string" ? parent.parentSessionId : void 0;
     }
-    return false;
+  }
+  return result;
+}
+function nonEmptyTitle(value) {
+  return typeof value === "string" && value.trim().length > 0 ? value : void 0;
+}
+function extractArchivedTitle(session2) {
+  const topTitle = nonEmptyTitle(session2.title);
+  if (topTitle !== void 0) return topTitle;
+  const values = isRecord28(session2.projections) && isRecord28(session2.projections.values) ? session2.projections.values : void 0;
+  if (values === void 0) return void 0;
+  const directTitle = nonEmptyTitle(values.title);
+  if (directTitle !== void 0) return directTitle;
+  const metadataTitle = isRecord28(values.sessionListMetadata) ? nonEmptyTitle(values.sessionListMetadata.title) : void 0;
+  if (metadataTitle !== void 0) return metadataTitle;
+  return nonEmptyTitle(values.sessionTitle) ?? nonEmptyTitle(values.conversationTitle) ?? nonEmptyTitle(values.label) ?? nonEmptyTitle(values.name);
+}
+function stripArchivedSessionProjections(session2) {
+  if (!isRecord28(session2)) return session2;
+  const title = extractArchivedTitle(session2);
+  const hasTitle = typeof session2.title === "string" && session2.title !== "";
+  const hasProjections = isRecord28(session2.projections);
+  if (!hasProjections && (hasTitle || title === void 0)) return session2;
+  return {
+    ...session2,
+    ...!hasTitle && title !== void 0 ? { title } : {},
+    ...hasProjections ? {
+      projections: {
+        ...session2.projections.asOfSeq === void 0 ? {} : { asOfSeq: session2.projections.asOfSeq },
+        values: title === void 0 ? {} : { title }
+      }
+    } : {}
   };
-  return items.filter((item) => !isArchivedForActiveList(item));
+}
+function filterArchivedSessionRows(endpoint, items, options, archivedSet, archivedOrSubagentIds) {
+  if (endpoint !== "session/list") return items;
+  const archivedFilter = options?.archivedFilter ?? "active";
+  if (archivedFilter === "all") return items;
+  if (options?.archivedSessionIds === void 0) {
+    return archivedFilter === "archived" ? [] : items;
+  }
+  const effectiveSet = archivedSet ?? normalizeArchivedSet(options.archivedSessionIds);
+  if (archivedFilter === "archived") {
+    return items.filter((session2) => isArchivedRow(session2, effectiveSet));
+  }
+  if (effectiveSet.size === 0) return items;
+  const excluded = archivedOrSubagentIds ?? collectArchivedAndSubagentIds(items, effectiveSet);
+  return items.filter((item) => !isRecord28(item) || typeof item.sessionId !== "string" || !excluded.has(item.sessionId));
 }
 function transformSessionListResult(result, transform2) {
   if (!result || !result.ok) return result;
@@ -119653,19 +119708,31 @@ function filterSessionListProjections(resultOrEndpoint, maybeResult, options) {
   const endpoint = typeof resultOrEndpoint === "string" ? resultOrEndpoint : void 0;
   const result = endpoint === void 0 ? resultOrEndpoint : maybeResult;
   if (endpoint !== void 0 && endpoint !== "session/list" && endpoint !== "session/search") return result;
-  return transformSessionListResult(result, (items) => trimSessionCatalogRows(
-    endpoint,
-    filterArchivedSessionRows(endpoint, items, options)
-  ).map(filterSessionProjections).map(withSessionRowTitle));
+  const archivedSet = options?.archivedSessionIds === void 0 ? void 0 : normalizeArchivedSet(options.archivedSessionIds);
+  return transformSessionListResult(result, (items) => {
+    const archivedOrSubagentIds = endpoint === "session/list" && archivedSet !== void 0 && archivedSet.size > 0 ? collectArchivedAndSubagentIds(items, archivedSet) : void 0;
+    const filtered = trimSessionCatalogRows(
+      endpoint,
+      filterArchivedSessionRows(endpoint, items, options, archivedSet, archivedOrSubagentIds),
+      archivedSet
+    ).map(filterSessionProjections).map(withSessionRowTitle);
+    return archivedOrSubagentIds !== void 0 && archivedOrSubagentIds.size > 0 ? filtered.map((item) => isRecord28(item) && typeof item.sessionId === "string" && archivedOrSubagentIds.has(item.sessionId) ? stripArchivedSessionProjections(item) : item) : filtered;
+  });
 }
 function sanitizeSessionListResult(result) {
   return transformSessionListResult(result, (items) => items.map(filterSessionProjections).map(withSessionRowTitle));
 }
 function projectSessionListResult(sanitizedResult, options) {
-  return transformSessionListResult(sanitizedResult, (items) => trimSessionCatalogRows(
-    "session/list",
-    filterArchivedSessionRows("session/list", items, options)
-  ));
+  const archivedSet = options?.archivedSessionIds === void 0 ? void 0 : normalizeArchivedSet(options.archivedSessionIds);
+  return transformSessionListResult(sanitizedResult, (items) => {
+    const archivedOrSubagentIds = archivedSet !== void 0 && archivedSet.size > 0 ? collectArchivedAndSubagentIds(items, archivedSet) : void 0;
+    const projected = trimSessionCatalogRows(
+      "session/list",
+      filterArchivedSessionRows("session/list", items, options, archivedSet, archivedOrSubagentIds),
+      archivedSet
+    );
+    return archivedOrSubagentIds !== void 0 && archivedOrSubagentIds.size > 0 ? projected.map((item) => isRecord28(item) && typeof item.sessionId === "string" && archivedOrSubagentIds.has(item.sessionId) ? stripArchivedSessionProjections(item) : item) : projected;
+  });
 }
 function extractSessionRows(result) {
   if (!result || !result.ok) return [];
@@ -119868,8 +119935,8 @@ var HostSessionListCache = class {
     await peer?.dispose?.().catch(() => void 0);
   }
   projectOutcome(outcome, archivedFilter) {
-    const archivedSessionIds = archivedFilter === "all" ? void 0 : readArchivedSessionIdsSafe(this.readArchivedSessionIds);
-    const projectionKey = archivedFilter === "all" ? "all" : archivedSessionIds === void 0 ? `${archivedFilter}:undefined` : `${archivedFilter}:${archivedSessionIds.length}:${archivedSessionIds.join("\0")}`;
+    const archivedSessionIds = readArchivedSessionIdsSafe(this.readArchivedSessionIds);
+    const projectionKey = archivedSessionIds === void 0 ? `${archivedFilter}:undefined` : `${archivedFilter}:${archivedSessionIds.length}:${archivedSessionIds.join("\0")}`;
     const hit = outcome.projections.get(projectionKey);
     if (hit !== void 0) return hit;
     const result = projectSessionListResult(outcome.sanitizedResult, { archivedSessionIds, archivedFilter });
@@ -120286,7 +120353,7 @@ var PUBLIC_SCHEDULE_ERRORS = {
 };
 var allowedEndpoints = new Set(HARNESS_REMOTE_ALLOWLIST);
 var HarnessRemoteBridge = class {
-  constructor(gateway, publish, logger2, harnessVersion, terminal = new TerminalPolicy(() => false, "", /* @__PURE__ */ new Map()), codexWorkspace, resolveWorkspaceRoot, schedule, uploadAttachment, attachmentHostPath, forwardedEventsObserver, sessionListCache, turnDiff, readArchivedSessionIds) {
+  constructor(gateway, publish, logger2, harnessVersion, terminal = new TerminalPolicy(() => false, "", /* @__PURE__ */ new Map()), codexWorkspace, resolveWorkspaceRoot, schedule, uploadAttachment, attachmentHostPath, forwardedEventsObserver, sessionListCache, turnDiff, readArchivedSessionIds, transportMode) {
     this.gateway = gateway;
     this.publish = publish;
     this.logger = logger2;
@@ -120301,6 +120368,7 @@ var HarnessRemoteBridge = class {
     this.sessionListCache = sessionListCache;
     this.turnDiff = turnDiff;
     this.readArchivedSessionIds = readArchivedSessionIds;
+    this.transportMode = transportMode;
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : void 0;
   }
   compactHistoryEnabled = false;
@@ -120440,8 +120508,9 @@ var HarnessRemoteBridge = class {
         this.sessionListCache?.invalidate();
         dispatchedInvalidatingCall = true;
       }
+      const effectiveArchivedFilter = params.endpoint === "session/list" ? params.archivedFilter ?? (this.transportMode?.() === "Relay" ? "active" : "all") : void 0;
       let sessionListLookup;
-      let nativeResult = params.endpoint === "commands/execute" ? await dispatchCommandForHost(this.gateway, params.payload, signal, this.harnessVersion) : this.terminalCarrier !== void 0 && (params.endpoint === "terminal/write" || params.endpoint === "terminal/resize") ? await this.terminalCarrier.call(params.endpoint, nativePayload, signal) : params.endpoint === "session/list" && this.sessionListCache !== void 0 && isDefaultSessionListPayload(nativePayload) ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal, params.archivedFilter ?? "active")).result : await this.dispatchWithOfficeFallback(params.endpoint, nativePayload, signal);
+      let nativeResult = params.endpoint === "commands/execute" ? await dispatchCommandForHost(this.gateway, params.payload, signal, this.harnessVersion) : this.terminalCarrier !== void 0 && (params.endpoint === "terminal/write" || params.endpoint === "terminal/resize") ? await this.terminalCarrier.call(params.endpoint, nativePayload, signal) : params.endpoint === "session/list" && this.sessionListCache !== void 0 && isDefaultSessionListPayload(nativePayload) ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal, effectiveArchivedFilter)).result : await this.dispatchWithOfficeFallback(params.endpoint, nativePayload, signal);
       if (promptSessionId !== void 0 && !nativeResult.ok) {
         this.turnDiff?.onTurnEnded(promptSessionId, "failed");
       }
@@ -120485,7 +120554,7 @@ var HarnessRemoteBridge = class {
       const filteredResult = sessionListLookup !== void 0 ? result : filterSessionListProjections(
         params.endpoint,
         result,
-        params.endpoint === "session/list" ? { archivedSessionIds, archivedFilter: params.archivedFilter ?? "active" } : void 0
+        params.endpoint === "session/list" ? { archivedSessionIds, archivedFilter: effectiveArchivedFilter } : void 0
       );
       if (params.endpoint === "session/list") {
         const cache = sessionListLookup?.cache ?? "miss";
@@ -122075,7 +122144,8 @@ var HostPluginRuntime = class {
         this.attention.createHarnessBridgeObserver(),
         this.sessionListCache,
         this.turnDiff,
-        this.readArchivedSessionIds
+        this.readArchivedSessionIds,
+        context.transportMode
       ) : void 0;
       const codex = this.codex.createPeer(
         context,

@@ -154,13 +154,21 @@ function filterSessionProjections(session: unknown): unknown {
   }
 }
 
-function trimSessionCatalogRows(endpoint: string | undefined, items: unknown[]): unknown[] {
+function trimSessionCatalogRows(
+  endpoint: string | undefined,
+  items: unknown[],
+  archivedSet?: ReadonlySet<string>,
+): unknown[] {
   if (endpoint !== 'session/list' || items.length <= SESSION_LIST_ROW_BUDGET) return items
   const roots = items.filter(isListableRemoteSession)
   const kept = roots.length > 0 ? roots : items
-  return kept.length <= SESSION_LIST_ROW_BUDGET
-    ? kept
-    : kept.slice().sort((left, right) => updatedAtOf(right) - updatedAtOf(left)).slice(0, SESSION_LIST_ROW_BUDGET)
+  if (kept.length <= SESSION_LIST_ROW_BUDGET) return kept
+  return kept.slice().sort((left, right) => {
+    const leftArchived = isArchivedRow(left, archivedSet) ? 1 : 0
+    const rightArchived = isArchivedRow(right, archivedSet) ? 1 : 0
+    if (leftArchived !== rightArchived) return leftArchived - rightArchived
+    return updatedAtOf(right) - updatedAtOf(left)
+  }).slice(0, SESSION_LIST_ROW_BUDGET)
 }
 
 function isListableRemoteSession(session: unknown): boolean {
@@ -171,48 +179,117 @@ function updatedAtOf(session: unknown): number {
   return isRecord(session) && typeof session.updatedAt === 'number' ? session.updatedAt : 0
 }
 
-function filterArchivedSessionRows(
-  endpoint: string | undefined,
-  items: unknown[],
-  options?: FilterSessionListOptions,
-): unknown[] {
-  if (endpoint !== 'session/list') return items
-  const archivedFilter = options?.archivedFilter ?? 'active'
-  if (archivedFilter === 'all') return items
-  const archivedSessionIds = options?.archivedSessionIds
-  if (archivedSessionIds === undefined) {
-    return archivedFilter === 'archived' ? [] : items
+function normalizeArchivedSet(archivedSessionIds?: readonly string[]): Set<string> {
+  if (archivedSessionIds === undefined || archivedSessionIds.length === 0) return new Set()
+  const set = new Set<string>()
+  for (const id of archivedSessionIds) {
+    if (typeof id === 'string' && id.length > 0) set.add(id)
   }
-  const archivedSet = new Set(archivedSessionIds.filter(id => typeof id === 'string' && id.length > 0))
-  if (archivedFilter === 'archived') {
-    return items.filter(session => isRecord(session) && typeof session.sessionId === 'string' && archivedSet.has(session.sessionId))
-  }
-  if (archivedSet.size === 0) return items
+  return set
+}
+
+function isArchivedRow(session: unknown, archivedSet?: ReadonlySet<string>): boolean {
+  return isRecord(session)
+    && typeof session.sessionId === 'string'
+    && archivedSet !== undefined
+    && archivedSet.has(session.sessionId)
+}
+
+function collectArchivedAndSubagentIds(items: unknown[], archivedSet: ReadonlySet<string>): Set<string> {
+  const result = new Set<string>()
+  if (archivedSet.size === 0) return result
   const rowById = new Map<string, Record<string, unknown>>()
   for (const item of items) {
     if (isRecord(item) && typeof item.sessionId === 'string' && item.sessionId.length > 0 && !rowById.has(item.sessionId)) {
       rowById.set(item.sessionId, item)
     }
   }
-  const isArchivedForActiveList = (session: unknown): boolean => {
-    if (!isRecord(session)) return false
-    if (typeof session.sessionId === 'string' && archivedSet.has(session.sessionId)) return true
-    if (session.origin !== 'subagent') return false
-    const visited = new Set<string>()
-    if (typeof session.sessionId === 'string' && session.sessionId.length > 0) {
-      visited.add(session.sessionId)
+  for (const item of items) {
+    if (!isRecord(item) || typeof item.sessionId !== 'string' || item.sessionId.length === 0) continue
+    if (archivedSet.has(item.sessionId)) {
+      result.add(item.sessionId)
+      continue
     }
-    let cursor = typeof session.parentSessionId === 'string' ? session.parentSessionId : undefined
+    if (item.origin !== 'subagent') continue
+    const visited = new Set<string>([item.sessionId])
+    let cursor = typeof item.parentSessionId === 'string' ? item.parentSessionId : undefined
     while (cursor !== undefined && cursor.length > 0 && !visited.has(cursor)) {
       visited.add(cursor)
-      if (archivedSet.has(cursor)) return true
+      if (archivedSet.has(cursor)) {
+        result.add(item.sessionId)
+        break
+      }
       const parent = rowById.get(cursor)
       if (parent === undefined || parent.origin !== 'subagent') break
       cursor = typeof parent.parentSessionId === 'string' ? parent.parentSessionId : undefined
     }
-    return false
   }
-  return items.filter(item => !isArchivedForActiveList(item))
+  return result
+}
+
+function nonEmptyTitle(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim().length > 0 ? value : undefined
+}
+
+function extractArchivedTitle(session: Record<string, unknown>): string | undefined {
+  const topTitle = nonEmptyTitle(session.title)
+  if (topTitle !== undefined) return topTitle
+  const values = isRecord(session.projections) && isRecord(session.projections.values)
+    ? session.projections.values
+    : undefined
+  if (values === undefined) return undefined
+  const directTitle = nonEmptyTitle(values.title)
+  if (directTitle !== undefined) return directTitle
+  const metadataTitle = isRecord(values.sessionListMetadata) ? nonEmptyTitle(values.sessionListMetadata.title) : undefined
+  if (metadataTitle !== undefined) return metadataTitle
+  return nonEmptyTitle(values.sessionTitle)
+    ?? nonEmptyTitle(values.conversationTitle)
+    ?? nonEmptyTitle(values.label)
+    ?? nonEmptyTitle(values.name)
+}
+
+function stripArchivedSessionProjections(session: unknown): unknown {
+  if (!isRecord(session)) return session
+  const title = extractArchivedTitle(session)
+  const hasTitle = typeof session.title === 'string' && session.title !== ''
+  const hasProjections = isRecord(session.projections)
+  if (!hasProjections && (hasTitle || title === undefined)) return session
+  return {
+    ...session,
+    ...(!hasTitle && title !== undefined ? { title } : {}),
+    ...(hasProjections
+      ? {
+          projections: {
+            ...((session.projections as Record<string, unknown>).asOfSeq === undefined
+              ? {}
+              : { asOfSeq: (session.projections as Record<string, unknown>).asOfSeq }),
+            values: title === undefined ? {} : { title },
+          },
+        }
+      : {}),
+  }
+}
+
+function filterArchivedSessionRows(
+  endpoint: string | undefined,
+  items: unknown[],
+  options?: FilterSessionListOptions,
+  archivedSet?: ReadonlySet<string>,
+  archivedOrSubagentIds?: ReadonlySet<string>,
+): unknown[] {
+  if (endpoint !== 'session/list') return items
+  const archivedFilter = options?.archivedFilter ?? 'active'
+  if (archivedFilter === 'all') return items
+  if (options?.archivedSessionIds === undefined) {
+    return archivedFilter === 'archived' ? [] : items
+  }
+  const effectiveSet = archivedSet ?? normalizeArchivedSet(options.archivedSessionIds)
+  if (archivedFilter === 'archived') {
+    return items.filter(session => isArchivedRow(session, effectiveSet))
+  }
+  if (effectiveSet.size === 0) return items
+  const excluded = archivedOrSubagentIds ?? collectArchivedAndSubagentIds(items, effectiveSet)
+  return items.filter(item => !isRecord(item) || typeof item.sessionId !== 'string' || !excluded.has(item.sessionId))
 }
 
 function transformSessionListResult(result: TypertRpcResult, transform: (items: unknown[]) => unknown[]): TypertRpcResult {
@@ -265,12 +342,24 @@ export function filterSessionListProjections(
   const endpoint = typeof resultOrEndpoint === 'string' ? resultOrEndpoint : undefined
   const result = endpoint === undefined ? resultOrEndpoint as TypertRpcResult : maybeResult!
   if (endpoint !== undefined && endpoint !== 'session/list' && endpoint !== 'session/search') return result
-  return transformSessionListResult(result, items => trimSessionCatalogRows(
-    endpoint,
-    filterArchivedSessionRows(endpoint, items, options),
-  )
-    .map(filterSessionProjections)
-    .map(withSessionRowTitle))
+  const archivedSet = options?.archivedSessionIds === undefined ? undefined : normalizeArchivedSet(options.archivedSessionIds)
+  return transformSessionListResult(result, items => {
+    const archivedOrSubagentIds = endpoint === 'session/list' && archivedSet !== undefined && archivedSet.size > 0
+      ? collectArchivedAndSubagentIds(items, archivedSet)
+      : undefined
+    const filtered = trimSessionCatalogRows(
+      endpoint,
+      filterArchivedSessionRows(endpoint, items, options, archivedSet, archivedOrSubagentIds),
+      archivedSet,
+    )
+      .map(filterSessionProjections)
+      .map(withSessionRowTitle)
+    return archivedOrSubagentIds !== undefined && archivedOrSubagentIds.size > 0
+      ? filtered.map(item => isRecord(item) && typeof item.sessionId === 'string' && archivedOrSubagentIds.has(item.sessionId)
+          ? stripArchivedSessionProjections(item)
+          : item)
+      : filtered
+  })
 }
 
 function sanitizeSessionListResult(result: TypertRpcResult): TypertRpcResult {
@@ -283,10 +372,22 @@ function projectSessionListResult(
   sanitizedResult: TypertRpcResult,
   options?: FilterSessionListOptions,
 ): TypertRpcResult {
-  return transformSessionListResult(sanitizedResult, items => trimSessionCatalogRows(
-    'session/list',
-    filterArchivedSessionRows('session/list', items, options),
-  ))
+  const archivedSet = options?.archivedSessionIds === undefined ? undefined : normalizeArchivedSet(options.archivedSessionIds)
+  return transformSessionListResult(sanitizedResult, items => {
+    const archivedOrSubagentIds = archivedSet !== undefined && archivedSet.size > 0
+      ? collectArchivedAndSubagentIds(items, archivedSet)
+      : undefined
+    const projected = trimSessionCatalogRows(
+      'session/list',
+      filterArchivedSessionRows('session/list', items, options, archivedSet, archivedOrSubagentIds),
+      archivedSet,
+    )
+    return archivedOrSubagentIds !== undefined && archivedOrSubagentIds.size > 0
+      ? projected.map(item => isRecord(item) && typeof item.sessionId === 'string' && archivedOrSubagentIds.has(item.sessionId)
+          ? stripArchivedSessionProjections(item)
+          : item)
+      : projected
+  })
 }
 
 function extractSessionRows(result: TypertRpcResult): unknown[] {
@@ -522,12 +623,10 @@ export class HostSessionListCache {
     outcome: SessionListScanOutcome,
     archivedFilter: SessionListArchivedFilter,
   ): SessionListProjectionEntry {
-    const archivedSessionIds = archivedFilter === 'all' ? undefined : readArchivedSessionIdsSafe(this.readArchivedSessionIds)
-    const projectionKey = archivedFilter === 'all'
-      ? 'all'
-      : archivedSessionIds === undefined
-        ? `${archivedFilter}:undefined`
-        : `${archivedFilter}:${archivedSessionIds.length}:${archivedSessionIds.join('\u0000')}`
+    const archivedSessionIds = readArchivedSessionIdsSafe(this.readArchivedSessionIds)
+    const projectionKey = archivedSessionIds === undefined
+      ? `${archivedFilter}:undefined`
+      : `${archivedFilter}:${archivedSessionIds.length}:${archivedSessionIds.join('\u0000')}`
     const hit = outcome.projections.get(projectionKey)
     if (hit !== undefined) return hit
     const result = projectSessionListResult(outcome.sanitizedResult, { archivedSessionIds, archivedFilter })

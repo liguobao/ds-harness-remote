@@ -388,6 +388,7 @@ export class HarnessRemoteBridge {
     private readonly sessionListCache?: HostSessionListCache,
     private readonly turnDiff?: TurnDiffLifecycleObserver,
     private readonly readArchivedSessionIds?: ReadArchivedSessionIds,
+    private readonly transportMode?: () => 'LAN' | 'P2P' | 'TURN' | 'Relay' | undefined,
   ) {
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : undefined
   }
@@ -519,13 +520,16 @@ export class HarnessRemoteBridge {
         this.sessionListCache?.invalidate()
         dispatchedInvalidatingCall = true
       }
+      const effectiveArchivedFilter = params.endpoint === 'session/list'
+        ? (params.archivedFilter ?? (this.transportMode?.() === 'Relay' ? 'active' : 'all'))
+        : undefined
       let sessionListLookup: SessionListLookupResult | undefined
       let nativeResult = params.endpoint === 'commands/execute'
         ? await dispatchCommandForHost(this.gateway, params.payload, signal, this.harnessVersion)
         : this.terminalCarrier !== undefined && (params.endpoint === 'terminal/write' || params.endpoint === 'terminal/resize')
           ? await this.terminalCarrier.call(params.endpoint, nativePayload, signal)
           : params.endpoint === 'session/list' && this.sessionListCache !== undefined && isDefaultSessionListPayload(nativePayload)
-            ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal, params.archivedFilter ?? 'active')).result
+            ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal, effectiveArchivedFilter)).result
             : await this.dispatchWithOfficeFallback(params.endpoint, nativePayload, signal)
       if (promptSessionId !== undefined && !nativeResult.ok) {
         this.turnDiff?.onTurnEnded(promptSessionId, 'failed')
@@ -584,7 +588,7 @@ export class HarnessRemoteBridge {
             params.endpoint,
             result,
             params.endpoint === 'session/list'
-              ? { archivedSessionIds, archivedFilter: params.archivedFilter ?? 'active' }
+              ? { archivedSessionIds, archivedFilter: effectiveArchivedFilter }
               : undefined,
           )
       if (params.endpoint === 'session/list') {

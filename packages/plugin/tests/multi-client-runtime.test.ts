@@ -1065,7 +1065,7 @@ describe('HostPluginRuntime multi-Client routing', () => {
     expect(readOnlyPeers.every(entry => entry.disposed)).toBe(true)
   })
 
-  it('advertises remote.session.list.archive-filter.v1 only when archivedSessionIds reader returns an array and shares one Host scan across active and archived client requests', async () => {
+  it('advertises remote.session.list.archive-filter.v1 only when archivedSessionIds reader returns an array, routes Relay vs LAN legacy defaults cleanly, and shares one Host scan', async () => {
     let fullScans = 0
     const rootGateway: LocalTypertGateway = {
       invoke: vi.fn(async () => undefined),
@@ -1079,8 +1079,16 @@ describe('HostPluginRuntime multi-Client routing', () => {
             ok: true as const,
             value: {
               items: [
-                { sessionId: 'active-1', updatedAt: 2 },
-                { sessionId: 'arch-1', updatedAt: 1 },
+                {
+                  sessionId: 'active-1',
+                  updatedAt: 2,
+                  projections: { values: { title: 'Active', summary: 'Active summary' } },
+                },
+                {
+                  sessionId: 'arch-1',
+                  updatedAt: 1,
+                  projections: { values: { title: 'Archived', summary: 'Heavy archived summary' } },
+                },
               ],
             },
           }
@@ -1130,20 +1138,66 @@ describe('HostPluginRuntime multi-Client routing', () => {
       expect(desc1.capabilities).not.toContain('remote.session.list.archive-filter.v1')
 
       await withReader.start()
-      const phone = fakeChannel('conn-with-reader-1', 'client-phone')
-      const desktop = fakeChannel('conn-with-reader-2', 'client-desktop')
-      await withReader.acceptAuthenticatedPeer(phone)
-      await withReader.acceptAuthenticatedPeer(desktop)
+      const relayPhone = fakeChannel('conn-relay', 'client-phone', 'Relay')
+      const lanDesktop = fakeChannel('conn-lan', 'client-desktop', 'LAN')
+      await withReader.acceptAuthenticatedPeer(relayPhone)
+      await withReader.acceptAuthenticatedPeer(lanDesktop)
 
-      const desc2 = await sendRpc(phone, 'harness.transport.describe', {}) as { capabilities: string[] }
+      const desc2 = await sendRpc(relayPhone, 'harness.transport.describe', {}) as { capabilities: string[] }
       expect(desc2.capabilities).toContain('remote.session.list.archive-filter.v1')
 
-      const [activeRes, archivedRes] = await Promise.all([
-        sendRpc(phone, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } }),
-        sendRpc(desktop, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} }, archivedFilter: 'archived' }),
+      const [relayDefaultRes, lanLegacyRes, lanExplicitActiveRes, archivedRes] = await Promise.all([
+        sendRpc(relayPhone, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } }),
+        sendRpc(lanDesktop, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } }),
+        sendRpc(lanDesktop, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} }, archivedFilter: 'active' }),
+        sendRpc(lanDesktop, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} }, archivedFilter: 'archived' }),
       ])
-      expect(activeRes).toEqual({ ok: true, value: { items: [{ sessionId: 'active-1', updatedAt: 2 }] } })
-      expect(archivedRes).toEqual({ ok: true, value: { items: [{ sessionId: 'arch-1', updatedAt: 1 }] } })
+      expect(relayDefaultRes).toEqual({
+        ok: true,
+        value: {
+          items: [
+            {
+              sessionId: 'active-1',
+              title: 'Active',
+              updatedAt: 2,
+              projections: { values: { title: 'Active', summary: 'Active summary' } },
+            },
+          ],
+        },
+      })
+      expect(lanLegacyRes).toEqual({
+        ok: true,
+        value: {
+          items: [
+            {
+              sessionId: 'active-1',
+              title: 'Active',
+              updatedAt: 2,
+              projections: { values: { title: 'Active', summary: 'Active summary' } },
+            },
+            {
+              sessionId: 'arch-1',
+              title: 'Archived',
+              updatedAt: 1,
+              projections: { values: { title: 'Archived' } },
+            },
+          ],
+        },
+      })
+      expect(lanExplicitActiveRes).toEqual(relayDefaultRes)
+      expect(archivedRes).toEqual({
+        ok: true,
+        value: {
+          items: [
+            {
+              sessionId: 'arch-1',
+              title: 'Archived',
+              updatedAt: 1,
+              projections: { values: { title: 'Archived' } },
+            },
+          ],
+        },
+      })
       expect(fullScans).toBe(1)
     } finally {
       await withoutReader.close()
@@ -1221,6 +1275,7 @@ function localGateway(): LocalTypertGateway {
 function fakeChannel(
   connectionId: string,
   peerDeviceId: string,
+  mode: AuthenticatedPeerChannel['mode'] = peerDeviceId === 'client-desktop' ? 'P2P' : 'LAN',
 ): AuthenticatedPeerChannel & { push(message: RemoteMessage): void; sent(): RemoteMessage[] } {
   let handler: (message: RemoteMessage) => void = () => undefined
   const sentMessages: RemoteMessage[] = []
@@ -1229,7 +1284,7 @@ function fakeChannel(
     security: { protocol: 'Noise_IK_25519_ChaChaPoly_SHA256', connectionId, membershipId: 'membership-1' },
     peerDeviceId,
     peerIdentityKey: `key-${peerDeviceId}`,
-    mode: peerDeviceId === 'client-desktop' ? 'P2P' : 'LAN',
+    mode,
     send,
     close: vi.fn(async () => undefined),
     onMessage: vi.fn(next => { handler = next; return () => { handler = () => undefined } }),

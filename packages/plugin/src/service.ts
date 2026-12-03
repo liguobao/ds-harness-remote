@@ -259,6 +259,7 @@ export class HostPluginRuntime {
             this.sessionListCache,
             this.turnDiff,
             this.readArchivedSessionIds,
+            context.transportMode,
           )
         : undefined
       const codex = this.codex.createPeer(

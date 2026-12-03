@@ -2702,7 +2702,11 @@ describe('HarnessAlphaClient live session events and control changes', () => {
           const activePromise = capableClient.sessionList()
           const archivedPromise = capableClient.sessionList({ archivedFilter: 'archived' })
           expect(capableRpc).toHaveBeenCalledTimes(2)
-          expect(capableRpc.mock.calls[0]?.[1]).toEqual({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+          expect(capableRpc.mock.calls[0]?.[1]).toEqual({
+            endpoint: 'session/list',
+            payload: { args: { _request: {} } },
+            archivedFilter: 'active',
+          })
           expect(capableRpc.mock.calls[1]?.[1]).toEqual({
             endpoint: 'session/list',
             payload: { args: { _request: {} } },

@@ -430,8 +430,8 @@ export class HarnessAlphaClient {
   }
 
   async sessionList(options?: { archivedFilter?: SessionListArchivedFilter }): Promise<HarnessRemoteSession[]> {
-    const wireArchivedFilter = options?.archivedFilter !== undefined && this.supportsSessionListArchiveFilter()
-      ? options.archivedFilter
+    const wireArchivedFilter = this.supportsSessionListArchiveFilter()
+      ? (options?.archivedFilter ?? 'active')
       : undefined
     const filterKey: SessionListArchivedFilter = wireArchivedFilter ?? 'active'
     const existing = this.pendingSessionLists.get(filterKey)

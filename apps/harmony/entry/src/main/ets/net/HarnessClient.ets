@@ -232,8 +232,8 @@ export class HarnessAlphaClient {
     const request: Record<string, Object> = {};
     const args: Record<string, Object> = { '_request': request };
     const effectiveFilter: string | undefined = this.supportsSessionListArchiveFilter
-      && archivedFilter !== undefined && archivedFilter.length > 0
-      ? archivedFilter : undefined;
+      ? (archivedFilter !== undefined && archivedFilter.length > 0 ? archivedFilter : 'active')
+      : undefined;
     const value: Object = await this.callValue('session/list', args, timeoutMs, effectiveFilter);
     const root: Record<string, Object> | undefined = asRecord(value);
     const items: Object[] | undefined = root !== undefined ? asArray(root['items']) : undefined;
