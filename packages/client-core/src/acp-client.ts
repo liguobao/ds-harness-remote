@@ -33,6 +33,8 @@ export const ACP_PROMPT_RPC_TIMEOUT_MS = 10 * 60_000
  * client RPC timeout above the combined Host budget.
  */
 export const ACP_HISTORY_RPC_TIMEOUT_MS = 150_000
+/** A session mutation can reload the session and then issue two upstream requests. */
+export const ACP_RELOAD_MUTATION_RPC_TIMEOUT_MS = 270_000
 
 export interface AcpRemoteSession {
   sessionId: string
@@ -260,6 +262,7 @@ export class AgentAcpClient {
   ): Promise<{
     events: unknown[]
     permissionPreset?: string
+    models?: AcpSessionModels
     modes?: AcpSessionModes
     commands?: AcpAvailableCommand[]
     running?: boolean
@@ -293,6 +296,11 @@ export class AgentAcpClient {
     const oldestSeq = typeof result.oldestSeq === 'number' && Number.isSafeInteger(result.oldestSeq) && result.oldestSeq >= 0
       ? result.oldestSeq
       : undefined
+    const models = isRecord(result.models) && isRecord(result.models.current)
+      && typeof result.models.current.model === 'string' && typeof result.models.current.provider === 'string'
+      && (backend === undefined || result.models.current.provider === backend) && Array.isArray(result.models.groups)
+      ? result.models as unknown as AcpSessionModels
+      : undefined
     const modes = isRecord(result.modes) && Array.isArray(result.modes.availableModes)
       ? {
           ...(typeof result.modes.currentModeId === 'string' ? { currentModeId: result.modes.currentModeId } : {}),
@@ -317,6 +325,7 @@ export class AgentAcpClient {
     return {
       events,
       ...(permissionPreset ? { permissionPreset } : {}),
+      ...(models ? { models } : {}),
       ...(modes ? { modes } : {}),
       ...(commands ? { commands } : {}),
       ...(running !== undefined ? { running } : {}),
@@ -520,7 +529,8 @@ export class AgentAcpClient {
 
 function rpcTimeoutForMethod(method: string): number | undefined {
   if (method === 'session/prompt') return ACP_PROMPT_RPC_TIMEOUT_MS
-  if (method === 'dsh/sessionHistory' || method === 'session/load') return ACP_HISTORY_RPC_TIMEOUT_MS
+  if (['dsh/sessionHistory', 'session/load', 'dsh/sessionModels', 'dsh/sessionModes'].includes(method)) return ACP_HISTORY_RPC_TIMEOUT_MS
+  if (['dsh/selectModel', 'dsh/selectPermission', 'session/set_mode', 'session/fork'].includes(method)) return ACP_RELOAD_MUTATION_RPC_TIMEOUT_MS
   return undefined
 }
 

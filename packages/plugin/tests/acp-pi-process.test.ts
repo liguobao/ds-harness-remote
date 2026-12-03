@@ -27,6 +27,58 @@ function fake(replay?: Array<Record<string, unknown>>, loadError?: Error) {
 }
 
 describe('PI standard ACP isolation', () => {
+  it('keeps a 30-session process pool and only evicts idle sessions', async () => {
+    await runScenarios(['idle', 'busy'].map(scenario => ({ name: scenario, run: async () => {
+      const children: CursorAcpLike[] = []
+      const pi = new PiAcpClient('pi-acp', undefined, {}, () => {
+        const child = fake([])
+        children.push(child)
+        return child
+      })
+      const finishPrompts: Array<(result: unknown) => void> = []
+      const prompts: Promise<unknown>[] = []
+      try {
+        await pi.start()
+        for (let i = 0; i < 30; i++) {
+          const sessionId = `saved-${i}`
+          await pi.call('session/load', { sessionId, cwd: '/tmp' })
+          if (scenario === 'busy') {
+            vi.mocked(children[i + 1].call).mockImplementationOnce(() => new Promise(resolve => finishPrompts.push(resolve)))
+            prompts.push(pi.call('session/prompt', { sessionId, prompt: [] }))
+          }
+        }
+        if (scenario === 'idle') {
+          await pi.call('session/load', { sessionId: 'saved-0', cwd: '/tmp' })
+          await pi.call('session/load', { sessionId: 'overflow', cwd: '/tmp' })
+          expect(children[1].close).not.toHaveBeenCalled()
+          expect(children[2].close).toHaveBeenCalledOnce()
+          expect(pi.isSessionLoaded('saved-1')).toBe(false)
+          await pi.call('session/load', { sessionId: 'saved-1', cwd: '/tmp' })
+          expect(pi.isSessionLoaded('saved-1')).toBe(true)
+        } else {
+          await expect(pi.call('session/new', { cwd: '/tmp' })).rejects.toMatchObject({ code: 'ACP_PROCESS_LIMIT' })
+          expect(children).toHaveLength(31)
+          expect(children.every(child => vi.mocked(child.close).mock.calls.length === 0)).toBe(true)
+        }
+      } finally {
+        for (const finish of finishPrompts) finish({})
+        await Promise.all(prompts)
+        await pi.close()
+      }
+    } })))
+  })
+
+  it('uses the same Pi thinking catalog in history as in a live session', async () => {
+    const pi = new PiAcpClient('pi-acp', undefined, {}, () => fake([]))
+    try {
+      await pi.call('session/load', { sessionId: 'saved', cwd: '/tmp' })
+      const liveModels = await pi.call('dsh/sessionModels', { sessionId: 'saved' })
+      await pi.history('saved', '/tmp')
+      expect(pi.lastHistoryMetadata('saved')?.models).toEqual(liveModels)
+      expect(liveModels).toMatchObject({ current: { reasoningEffort: 'low' } })
+    } finally { await pi.close() }
+  })
+
   it('reads modern model snapshots and rejects unconfirmed model or thinking changes', async () => {
     await runScenarios(['modern snapshot', 'unconfirmed model', 'unconfirmed thinking'].map(scenario => ({ name: scenario, run: async () => {
       const client = fake([])
