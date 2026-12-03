@@ -371,7 +371,7 @@ export class HostPluginRuntime {
             return pending
           }
         },
-        registerWorktreeWorkspace: async (backend, worktreePath, title, parentWorkspaceId, signal) => {
+        registerWorktreeWorkspace: async (backend, worktreePath, title, parentWorkspaceId, signal, options) => {
           if (backend === 'harness') {
             if (peerGateway?.supportsCarrier !== true) {
               throw new RpcError('WORKTREE_UNAVAILABLE', 'Harness workspaces are unavailable.')
@@ -389,7 +389,11 @@ export class HostPluginRuntime {
             return workspaceId
           }
           if (backend === 'codex') {
-            return this.codex.registerWorkspacePath(worktreePath, title, parentWorkspaceId)
+            return this.codex.registerWorkspacePath(
+              worktreePath,
+              title,
+              options?.requireDedicated === true ? undefined : parentWorkspaceId,
+            )
           }
           return this.acp.registerWorkspacePath(backend, worktreePath, title)
         },

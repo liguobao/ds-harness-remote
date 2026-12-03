@@ -1409,6 +1409,7 @@ const zhCN = {
     modeCreate: '新建分支',
     modeExisting: '已有分支',
     baseBranch: '基准分支',
+    currentHead: '当前 HEAD',
     branchName: '分支名称',
     branchPlaceholder: '例如 feat/my-task',
     createAction: '创建隔离会话',

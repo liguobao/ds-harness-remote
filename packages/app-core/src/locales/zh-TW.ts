@@ -1409,6 +1409,7 @@ const zhTW = {
     modeCreate: '新增分支',
     modeExisting: '現有分支',
     baseBranch: '基準分支',
+    currentHead: '目前 HEAD',
     branchName: '分支名稱',
     branchPlaceholder: '例如 feat/my-task',
     createAction: '建立隔離對話',

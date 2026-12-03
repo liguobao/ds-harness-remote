@@ -1400,6 +1400,7 @@ const esES = {
     modeCreate: 'Rama nueva',
     modeExisting: 'Rama existente',
     baseBranch: 'Rama base',
+    currentHead: 'HEAD actual',
     branchName: 'Nombre de la rama',
     branchPlaceholder: 'p. ej. feat/my-task',
     createAction: 'Crear sesión aislada',

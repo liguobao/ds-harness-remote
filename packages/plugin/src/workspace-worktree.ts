@@ -60,6 +60,7 @@ export interface WorktreeAuthority {
     title: string | undefined,
     parentWorkspaceId: string | undefined,
     signal: AbortSignal,
+    options?: { requireDedicated?: boolean },
   ): Promise<string | undefined>
   unregisterWorktreeWorkspace(
     backend: string,
@@ -578,7 +579,19 @@ export class WorkspaceWorktreeHost {
             worktreeName,
             resolved.workspaceId,
             signal,
+            ...(params.requireDedicatedWorkspace === true ? [{ requireDedicated: true }] : []),
           )
+          if (
+            params.requireDedicatedWorkspace === true
+            && (workspaceId === undefined || workspaceId === resolved.workspaceId)
+          ) {
+            throw new RpcError(
+              resolved.backend === 'codex' ? 'WORKTREE_CODEX_UNSUPPORTED' : 'WORKTREE_FAILED',
+              resolved.backend === 'codex'
+                ? 'This CodeX App Server version does not support creating standalone project workspaces for Git worktrees.'
+                : 'Failed to register a dedicated worktree workspace.',
+            )
+          }
         } catch (error) {
           await this.rollbackCreatedWorktree(
             repo.mainRepoRoot,
@@ -1252,6 +1265,7 @@ function createFingerprint(params: WorkspaceWorktreeCreateParams): string {
       params.branchSpec,
       params.name ?? null,
       params.registerWorkspace ?? null,
+      params.requireDedicatedWorkspace ?? null,
     ]))
     .digest('hex')
 }

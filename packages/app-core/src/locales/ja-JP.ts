@@ -1400,6 +1400,7 @@ const jaJP = {
     modeCreate: '新規ブランチ',
     modeExisting: '既存ブランチ',
     baseBranch: 'ベースブランチ',
+    currentHead: '現在の HEAD',
     branchName: 'ブランチ名',
     branchPlaceholder: '例: feat/my-task',
     createAction: '分離セッションを作成',

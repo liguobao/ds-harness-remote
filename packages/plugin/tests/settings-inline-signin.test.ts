@@ -1260,7 +1260,7 @@ describe.each(['settings', 'workspace'] as const)('%s OAuth QR poll recovery and
       })
       vi.stubGlobal('document', { documentElement: { classList: { toggle: vi.fn(), remove: vi.fn() } } })
 
-      let createBehavior: 'fallback-same-id' | 'create-by-path' = 'fallback-same-id'
+      let createBehavior: 'fallback-same-id' | 'reject-codex-unsupported' | 'create-by-path' = 'fallback-same-id'
       const worktreeCreatePayloads: Array<Record<string, unknown>> = []
       const codexCreatePayloads: Array<Record<string, unknown>> = []
       const hostDevice = { deviceId: 'host-1', name: 'Workstation', platform: 'linux', online: true }
@@ -1286,6 +1286,7 @@ describe.each(['settings', 'workspace'] as const)('%s OAuth QR poll recovery and
           return [
             { workspaceId: 'ws-a', path: '/repo/a', title: 'repo-a' },
             { workspaceId: 'ws-b', path: '/repo/b', title: 'repo-b' },
+            { workspaceId: 'ws-detached', path: '/repo/detached', title: 'repo-detached' },
           ]
         }
         if (endpoint === 'codex.workspaces.list') {
@@ -1315,6 +1316,23 @@ describe.each(['settings', 'workspace'] as const)('%s OAuth QR poll recovery and
               worktrees: [],
             }
           }
+          if (id === 'ws-detached') {
+            return {
+              isGitRepo: true,
+              mainRepoPath: '/repo/detached',
+              workspacePath: '/repo/detached',
+              isWorktree: false,
+              isManagedWorktree: false,
+              headShortSha: 'deadbeef',
+              hasHead: true,
+              dirty: false,
+              changedFilesCount: 0,
+              branches: [
+                { name: 'main', current: false, checkedOutInWorktree: false },
+              ],
+              worktrees: [],
+            }
+          }
           return {
             isGitRepo: true,
             mainRepoPath: '/repo/b',
@@ -1334,6 +1352,12 @@ describe.each(['settings', 'workspace'] as const)('%s OAuth QR poll recovery and
         }
         if (endpoint === 'worktree.create') {
           worktreeCreatePayloads.push(payload)
+          if (createBehavior === 'reject-codex-unsupported' && payload?.target?.backend === 'codex') {
+            throw Object.assign(new Error('unsupported'), { code: 'WORKTREE_CODEX_UNSUPPORTED' })
+          }
+          if (payload?.target?.workspaceId === 'ws-detached') {
+            throw new Error('detached-check-done')
+          }
           return {
             backend: payload?.target?.backend ?? 'harness',
             mainRepoPath: '/repo/b',
@@ -1433,11 +1457,52 @@ describe.each(['settings', 'workspace'] as const)('%s OAuth QR poll recovery and
       expect(worktreeCreatePayloads).toHaveLength(1)
       expect(codexCreatePayloads).toHaveLength(0)
 
+      // Host rejection with WORKTREE_CODEX_UNSUPPORTED maps to worktreeCodexUnsupported and clears busy.
+      createBehavior = 'reject-codex-unsupported'
+      findElement(render(), (n: any) => n.type === 'button' && n.children?.includes('worktreeCreateAndOpen')).props.onClick()
+      await vi.waitFor(() => {
+        const current = render()
+        expect(findElement(current, (n: any) => n.props?.role === 'alert')?.children).toContain('worktreeCodexUnsupported')
+        expect(findElement(current, (n: any) => n.type === 'button' && n.children?.includes('worktreeCreateAndOpen'))?.props?.disabled).toBe(false)
+      })
+      expect(worktreeCreatePayloads).toHaveLength(2)
+
+      // Detached HEAD defaults baseBranch to '' (Current HEAD) instead of pre-selecting branches[0],
+      // and omits baseBranch unless the user explicitly selects a branch.
+      const detachedBtn = findElement(render(), (n: any) => n.type === 'button' && n.props?.className?.includes('dshRemoteWorkspaceSelect') && findElement(n, (c: any) => Array.isArray(c.children) && c.children.includes('repo-detached')))
+      detachedBtn.props.onClick()
+      const { el: baseSelectDetached } = await waitForElement(
+        render,
+        (n: any) => n.type === 'select' && n.props?.['aria-label'] === 'worktreeBaseBranch' && n.props?.value === '',
+      )
+      expect(baseSelectDetached.props.value).toBe('')
+      findElement(render(), (n: any) => n.type === 'button' && n.children?.includes('worktreeCreateAndOpen')).props.onClick()
+      await vi.waitFor(() => expect(worktreeCreatePayloads).toHaveLength(3))
+      expect((worktreeCreatePayloads.at(-1)?.branchSpec as Record<string, unknown>)?.baseBranch).toBeUndefined()
+      await vi.waitFor(() => {
+        expect(findElement(render(), (n: any) => n.type === 'button' && n.children?.includes('worktreeCreateAndOpen'))?.props?.disabled).toBe(false)
+      })
+
+      // Explicit branch pick sends baseBranch even from detached HEAD.
+      baseSelectDetached.props.onChange({ target: { value: 'main' } })
+      findElement(render(), (n: any) => n.type === 'button' && n.children?.includes('worktreeCreateAndOpen')).props.onClick()
+      await vi.waitFor(() => expect(worktreeCreatePayloads).toHaveLength(4))
+      expect((worktreeCreatePayloads.at(-1)?.branchSpec as Record<string, unknown>)?.baseBranch).toBe('main')
+      await vi.waitFor(() => {
+        expect(findElement(render(), (n: any) => n.type === 'button' && n.children?.includes('worktreeCreateAndOpen'))?.props?.disabled).toBe(false)
+      })
+
       // When worktree.create returns no workspaceId (e.g. direct path open/create flow),
       // openWorkspace creates the Codex workspace by path instead of silently skipping.
       createBehavior = 'create-by-path'
-      findElement(render(), (n: any) => n.type === 'button' && n.children?.includes('worktreeCreateAndOpen')).props.onClick()
+      findElement(render(), (n: any) => n.type === 'button' && n.props?.className?.includes('dshRemoteWorkspaceSelect') && findElement(n, (c: any) => Array.isArray(c.children) && c.children.includes('codex-modern'))).props.onClick()
+      const { el: pathActionBtn } = await waitForElement(
+        render,
+        (n: any) => n.type === 'button' && n.children?.includes('worktreeCreateAndOpen') && !n.props?.disabled,
+      )
+      pathActionBtn.props.onClick()
       await vi.waitFor(() => expect(reloadMock).toHaveBeenCalledTimes(1))
+      expect(worktreeCreatePayloads.every(item => item.requireDedicatedWorkspace === true)).toBe(true)
       expect(codexCreatePayloads).toEqual([{ targetDeviceId: 'host-1', path: '/repo/b/.dsh/gitworktree/wt-1' }])
     })
   }

@@ -1841,6 +1841,7 @@ If a code was sent, recover the original submission without changing it.`,
     worktreeBranchName: "Branch name",
     worktreeBranchPlaceholder: "wt/feat-topic",
     worktreeCurrentHead: "Current ({branch})",
+    worktreeCurrentDetachedHead: "Current HEAD",
     worktreeCreateAndOpen: "Create & open worktree",
     worktreeCreating: "Creating worktree\u2026",
     worktreeNotGitRepo: "This directory is not a Git repository. Worktree isolation cannot fall back to the main directory.",
@@ -2281,6 +2282,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     worktreeBranchName: "\u5206\u652F\u540D",
     worktreeBranchPlaceholder: "wt/feat-topic",
     worktreeCurrentHead: "\u5F53\u524D ({branch})",
+    worktreeCurrentDetachedHead: "\u5F53\u524D HEAD",
     worktreeCreateAndOpen: "\u521B\u5EFA\u5E76\u8FDB\u5165 Worktree",
     worktreeCreating: "\u6B63\u5728\u521B\u5EFA Worktree\u2026",
     worktreeNotGitRepo: "\u5F53\u524D\u76EE\u5F55\u4E0D\u662F Git \u4ED3\u5E93\uFF0C\u5DF2\u963B\u6B62\u9759\u9ED8\u56DE\u9000\u5230\u4E3B\u76EE\u5F55\u3002",
@@ -2721,6 +2723,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     worktreeBranchName: "\u0418\u043C\u044F \u0432\u0435\u0442\u043A\u0438",
     worktreeBranchPlaceholder: "wt/feat-topic",
     worktreeCurrentHead: "\u0422\u0435\u043A\u0443\u0449\u0430\u044F ({branch})",
+    worktreeCurrentDetachedHead: "\u0422\u0435\u043A\u0443\u0449\u0438\u0439 HEAD",
     worktreeCreateAndOpen: "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0438 \u043E\u0442\u043A\u0440\u044B\u0442\u044C Worktree",
     worktreeCreating: "\u0421\u043E\u0437\u0434\u0430\u043D\u0438\u0435 Worktree\u2026",
     worktreeNotGitRepo: "\u042D\u0442\u043E\u0442 \u043A\u0430\u0442\u0430\u043B\u043E\u0433 \u043D\u0435 \u044F\u0432\u043B\u044F\u0435\u0442\u0441\u044F Git-\u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0435\u043C. \u041E\u0442\u043A\u0430\u0442 \u043A \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u043C\u0443 \u043A\u0430\u0442\u0430\u043B\u043E\u0433\u0443 \u0437\u0430\u0431\u043B\u043E\u043A\u0438\u0440\u043E\u0432\u0430\u043D.",
@@ -3161,6 +3164,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     worktreeBranchName: "\u041D\u0430\u0437\u0432\u0430 \u0433\u0456\u043B\u043A\u0438",
     worktreeBranchPlaceholder: "wt/feat-topic",
     worktreeCurrentHead: "\u041F\u043E\u0442\u043E\u0447\u043D\u0430 ({branch})",
+    worktreeCurrentDetachedHead: "\u041F\u043E\u0442\u043E\u0447\u043D\u0438\u0439 HEAD",
     worktreeCreateAndOpen: "\u0421\u0442\u0432\u043E\u0440\u0438\u0442\u0438 \u0442\u0430 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 Worktree",
     worktreeCreating: "\u0421\u0442\u0432\u043E\u0440\u0435\u043D\u043D\u044F Worktree\u2026",
     worktreeNotGitRepo: "\u0426\u0435\u0439 \u043A\u0430\u0442\u0430\u043B\u043E\u0433 \u043D\u0435 \u0454 Git-\u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0456\u0454\u043C. \u041F\u043E\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F \u0434\u043E \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u0433\u043E \u043A\u0430\u0442\u0430\u043B\u043E\u0433\u0443 \u0437\u0430\u0431\u043B\u043E\u043A\u043E\u0432\u0430\u043D\u043E.",
@@ -3723,6 +3727,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       if (reason.code === "SERVER_CREDENTIALS_BUSY") return t("connectionCredentialsBusy");
       if (reason.code === "SERVER_CREDENTIALS_LOCK_DIRECTORY") return t("connectionCredentialsLockDirectory");
       if (reason.code === "SERVER_CREDENTIALS_LOCK_UNSUPPORTED") return t("connectionCredentialsLockUnsupported");
+      if (reason.code === "WORKTREE_CODEX_UNSUPPORTED") return t("worktreeCodexUnsupported");
     }
     return reason instanceof Error2 ? reason.message : String(reason);
   }
@@ -6374,7 +6379,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           targetDeviceId: selectedHost.deviceId,
           target: selectedWorktreeTarget
         }).then((res) => {
-          active && (setWorktreeInspect(res), setWorktreeBaseBranch((current) => current && res.branches.some((branch) => branch.name === current) ? current : res.currentBranch ?? res.branches[0]?.name ?? ""));
+          active && (setWorktreeInspect(res), setWorktreeBaseBranch((current) => current && res.branches.some((branch) => branch.name === current) ? current : res.currentBranch ?? ""));
         }).catch((reason) => {
           active && (setWorktreeInspect(void 0), setWorktreeBaseBranch(""), setWorktreeBranch(""), setError(messageOf(reason, t)));
         }).finally(() => {
@@ -6419,7 +6424,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             targetDeviceId: selectedHost.deviceId,
             target: selectedWorktreeTarget,
             branchSpec,
-            registerWorkspace: !0
+            registerWorkspace: !0,
+            requireDedicatedWorkspace: !0
           });
           if (workspaceBackend === "codex" && created.workspaceId === activeSelectedWorkspaceId)
             throw new Error2(t("worktreeCodexUnsupported"));
@@ -7818,7 +7824,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                               "aria-label": t("worktreeBaseBranch"),
                               onChange: (event) => setWorktreeBaseBranch(event.target.value)
                             },
-                            worktreeInspect?.currentBranch ? React.createElement("option", { value: worktreeInspect.currentBranch }, t("worktreeCurrentHead", { branch: worktreeInspect.currentBranch })) : null,
+                            worktreeInspect?.currentBranch ? React.createElement("option", { value: worktreeInspect.currentBranch }, t("worktreeCurrentHead", { branch: worktreeInspect.currentBranch })) : React.createElement("option", { value: "" }, worktreeInspect?.headShortSha ? `${t("worktreeCurrentDetachedHead")} (${worktreeInspect.headShortSha})` : t("worktreeCurrentDetachedHead")),
                             ...(worktreeInspect?.branches ?? []).filter((branch) => branch.name !== worktreeInspect?.currentBranch).map((branch) => React.createElement("option", { key: branch.name, value: branch.name }, branch.name))
                           )
                         ) : null,

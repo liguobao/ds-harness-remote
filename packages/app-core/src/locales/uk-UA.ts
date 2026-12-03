@@ -1422,6 +1422,7 @@ const ukUA = {
     modeCreate: 'Нова гілка',
     modeExisting: 'Наявна гілка',
     baseBranch: 'Базова гілка',
+    currentHead: 'Поточний HEAD',
     branchName: 'Назва гілки',
     branchPlaceholder: 'напр. feat/my-task',
     createAction: 'Створити ізольовану сесію',

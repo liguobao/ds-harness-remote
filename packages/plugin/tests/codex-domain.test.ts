@@ -322,6 +322,9 @@ describe('CodexRemoteDomain', () => {
             await expect(
               legacyDomain.registerWorkspacePath(wtDir, 'wt-codex', 'codex-workspace:project:allowed-project'),
             ).resolves.toBe('codex-workspace:project:allowed-project')
+            await expect(
+              legacyDomain.registerWorkspacePath(wtDir, 'wt-codex', undefined),
+            ).rejects.toMatchObject({ code: 'WORKTREE_CODEX_UNSUPPORTED' })
 
             // Unregister removes the matching project when present in authority.
             const deleteDomainApp = new FakeAppServer(root)

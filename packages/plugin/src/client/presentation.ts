@@ -260,6 +260,7 @@ export function messageOf(reason: unknown, t: Translate): string {
     if (reason.code === 'SERVER_CREDENTIALS_BUSY') return t('connectionCredentialsBusy')
     if (reason.code === 'SERVER_CREDENTIALS_LOCK_DIRECTORY') return t('connectionCredentialsLockDirectory')
     if (reason.code === 'SERVER_CREDENTIALS_LOCK_UNSUPPORTED') return t('connectionCredentialsLockUnsupported')
+    if (reason.code === 'WORKTREE_CODEX_UNSUPPORTED') return t('worktreeCodexUnsupported')
   }
   return reason instanceof Error ? reason.message : String(reason)
 }

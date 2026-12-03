@@ -325,6 +325,7 @@ export class ClientControl {
           branchSpec: value.branchSpec as WorkspaceWorktreeCreateParams['branchSpec'],
           ...(typeof value.name === 'string' ? { name: value.name } : {}),
           ...(typeof value.registerWorkspace === 'boolean' ? { registerWorkspace: value.registerWorkspace } : {}),
+          ...(typeof value.requireDedicatedWorkspace === 'boolean' ? { requireDedicatedWorkspace: value.requireDedicatedWorkspace } : {}),
           ...(typeof value.operationId === 'string' ? { operationId: value.operationId } : {}),
         }, signal))
       }

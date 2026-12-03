@@ -1309,7 +1309,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
         setWorktreeBaseBranch(current => (
           current && res.branches.some(branch => branch.name === current)
             ? current
-            : (res.currentBranch ?? res.branches[0]?.name ?? '')
+            : (res.currentBranch ?? '')
         ))
       }).catch(reason => {
         if (!active) return
@@ -1364,6 +1364,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
           target: selectedWorktreeTarget,
           branchSpec,
           registerWorkspace: true,
+          requireDedicatedWorkspace: true,
         })
         if (workspaceBackend === 'codex' && created.workspaceId === activeSelectedWorkspaceId) {
           throw new Error(t('worktreeCodexUnsupported'))
@@ -2700,7 +2701,11 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                                     'aria-label': t('worktreeBaseBranch'),
                                     onChange: (event: Event) => setWorktreeBaseBranch((event.target as HTMLSelectElement).value),
                                   },
-                                  worktreeInspect?.currentBranch ? React.createElement('option', { value: worktreeInspect.currentBranch }, t('worktreeCurrentHead', { branch: worktreeInspect.currentBranch })) : null,
+                                  worktreeInspect?.currentBranch
+                                    ? React.createElement('option', { value: worktreeInspect.currentBranch }, t('worktreeCurrentHead', { branch: worktreeInspect.currentBranch }))
+                                    : React.createElement('option', { value: '' }, worktreeInspect?.headShortSha
+                                      ? `${t('worktreeCurrentDetachedHead')} (${worktreeInspect.headShortSha})`
+                                      : t('worktreeCurrentDetachedHead')),
                                   ...(worktreeInspect?.branches ?? [])
                                     .filter(branch => branch.name !== worktreeInspect?.currentBranch)
                                     .map(branch => React.createElement('option', { key: branch.name, value: branch.name }, branch.name)))) : null,

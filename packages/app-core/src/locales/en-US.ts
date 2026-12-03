@@ -1411,6 +1411,7 @@ const enUS = {
     modeCreate: 'New branch',
     modeExisting: 'Existing branch',
     baseBranch: 'Base branch',
+    currentHead: 'Current HEAD',
     branchName: 'Branch name',
     branchPlaceholder: 'e.g. feat/my-task',
     createAction: 'Create Isolated Session',

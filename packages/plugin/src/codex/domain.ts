@@ -357,8 +357,14 @@ export class CodexRemoteDomain {
       return codexProjectWorkspaceId(response.project.id)
     } catch (error) {
       const mapped = mapAppServerError(error)
-      if (isProjectListFallbackError(mapped) && fallbackWorkspaceId !== undefined) {
-        return fallbackWorkspaceId
+      if (isProjectListFallbackError(mapped)) {
+        if (fallbackWorkspaceId !== undefined) {
+          return fallbackWorkspaceId
+        }
+        throw new RpcError(
+          'WORKTREE_CODEX_UNSUPPORTED',
+          'This CodeX App Server version does not support creating standalone project workspaces for Git worktrees.',
+        )
       }
       throw mapped
     }

@@ -81,7 +81,7 @@ export function CreateWorktreeSessionModal({
       res => {
         if (controller.signal.aborted) return
         setInspectResult(res)
-        setBaseBranch(res.currentBranch ?? res.branches[0]?.name)
+        setBaseBranch(undefined)
         setInspecting(false)
       },
       err => {
@@ -96,6 +96,17 @@ export function CreateWorktreeSessionModal({
   const localBranches = useMemo(
     () => (inspectResult?.branches ?? []).map(b => b.name),
     [inspectResult?.branches],
+  )
+  const currentHeadLabel = inspectResult?.currentBranch
+    ? `${strings.worktree.currentHead} (${inspectResult.currentBranch})`
+    : inspectResult?.headShortSha
+      ? `${strings.worktree.currentHead} (${inspectResult.headShortSha})`
+      : strings.worktree.currentHead
+  const selectableBaseBranches = useMemo(
+    () => (inspectResult?.currentBranch
+      ? localBranches.filter(branch => branch !== inspectResult.currentBranch)
+      : localBranches),
+    [inspectResult?.currentBranch, localBranches],
   )
   const previewBranch = mode === 'create' || mode === 'existing' ? (branchName.trim() || 'wt-branch') : 'wt-auto'
   const pathPreview = formatWorktreePreviewPath(inspectResult?.mainRepoPath ?? workspace?.path, previewBranch)
@@ -212,11 +223,18 @@ export function CreateWorktreeSessionModal({
               </View>
             )}
 
-            {(mode === 'auto' || mode === 'create') && localBranches.length > 0 && (
+            {(mode === 'auto' || mode === 'create') && (
               <View style={styles.fieldBlock}>
                 <Text style={styles.fieldLabel}>{strings.worktree.baseBranch}</Text>
                 <View style={styles.chipRow}>
-                  {localBranches.slice(0, 10).map(branch => (
+                  <FilterChip
+                    key="__current_head__"
+                    label={currentHeadLabel}
+                    selected={baseBranch === undefined}
+                    icon={GitBranch}
+                    onPress={() => setBaseBranch(undefined)}
+                  />
+                  {selectableBaseBranches.slice(0, 10).map(branch => (
                     <FilterChip
                       key={branch}
                       label={branch}

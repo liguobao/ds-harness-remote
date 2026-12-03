@@ -1400,6 +1400,7 @@ const deDE = {
     modeCreate: 'Neuer Branch',
     modeExisting: 'Vorhandener Branch',
     baseBranch: 'Basis-Branch',
+    currentHead: 'Aktueller HEAD',
     branchName: 'Branch-Name',
     branchPlaceholder: 'z. B. feat/my-task',
     createAction: 'Isolierte Sitzung erstellen',

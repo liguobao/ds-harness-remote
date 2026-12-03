@@ -1400,6 +1400,7 @@ const frFR = {
     modeCreate: "Nouvelle branche",
     modeExisting: "Branche existante",
     baseBranch: "Branche de base",
+    currentHead: "HEAD actuel",
     branchName: "Nom de la branche",
     branchPlaceholder: "ex. feat/my-task",
     createAction: "Créer la session isolée",

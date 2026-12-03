@@ -87,6 +87,7 @@ function createMemoryAuthority(initialWorkspaces: Record<string, { backend: stri
   }
   let counter = 0
   let failNextRegister = false
+  let fallbackSameIdNext = false
   const authority: WorktreeAuthority = {
     async resolveTarget(target): Promise<WorktreeResolvedTarget | undefined> {
       if (target.kind === 'session') {
@@ -97,10 +98,17 @@ function createMemoryAuthority(initialWorkspaces: Record<string, { backend: stri
       if (entry === undefined || entry.backend !== target.backend) return undefined
       return { backend: entry.backend, workspacePath: entry.path, workspaceId: target.workspaceId }
     },
-    async registerWorktreeWorkspace(backend, worktreePath) {
+    async registerWorktreeWorkspace(backend, worktreePath, _title, parentWorkspaceId, _signal, options) {
       if (failNextRegister) {
         failNextRegister = false
         throw new Error('forced registration failure')
+      }
+      if (fallbackSameIdNext) {
+        fallbackSameIdNext = false
+        if (options?.requireDedicated !== true && parentWorkspaceId !== undefined) {
+          return parentWorkspaceId
+        }
+        return parentWorkspaceId
       }
       counter += 1
       const id = `ws-wt-${counter}`
@@ -123,6 +131,7 @@ function createMemoryAuthority(initialWorkspaces: Record<string, { backend: stri
     workspaces,
     sessions,
     failNextRegisterOnce() { failNextRegister = true },
+    fallbackSameIdOnce() { fallbackSameIdNext = true },
   }
 }
 
@@ -320,6 +329,51 @@ describe('WorkspaceWorktreeHost', { timeout: 30_000 }, () => {
     })).rejects.toMatchObject({ code: 'WORKTREE_FAILED' })
     expect(existsSync(join(repo, '.dsh', 'gitworktree', 'rollback-me'))).toBe(false)
     expect(git(repo, ['branch', '--list', 'wt/rollback-me']).trim()).toBe('')
+
+    // Roll back created worktree & branch when requireDedicatedWorkspace=true gets fallback parent ID,
+    // while keeping non-strict mode compatible for clients that open by path.
+    mem.workspaces.set('codex-ws', { backend: 'codex', path: repo })
+    mem.fallbackSameIdOnce()
+    await expect(host.create({
+      target: { kind: 'workspace', backend: 'codex', workspaceId: 'codex-ws' },
+      branchSpec: { mode: 'create', branch: 'wt/rollback-codex' },
+      name: 'rollback-codex',
+      requireDedicatedWorkspace: true,
+    })).rejects.toMatchObject({ code: 'WORKTREE_CODEX_UNSUPPORTED' })
+    expect(existsSync(join(repo, '.dsh', 'gitworktree', 'rollback-codex'))).toBe(false)
+    expect(git(repo, ['branch', '--list', 'wt/rollback-codex']).trim()).toBe('')
+
+    mem.fallbackSameIdOnce()
+    const nonStrict = await host.create({
+      target: { kind: 'workspace', backend: 'codex', workspaceId: 'codex-ws' },
+      branchSpec: { mode: 'create', branch: 'wt/allow-mobile-fallback' },
+      name: 'allow-mobile-fallback',
+    })
+    expect(nonStrict.workspaceId).toBe('codex-ws')
+    await host.remove({
+      target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-main' },
+      force: true,
+    }).catch(() => undefined)
+
+    // Detached HEAD defaults to the detached commit when baseBranch is omitted.
+    const detachedRepo = await initRepo(true)
+    git(detachedRepo, ['checkout', '--detach', 'HEAD'])
+    await writeFile(join(detachedRepo, 'detached-only.txt'), 'detached commit\n')
+    git(detachedRepo, ['add', 'detached-only.txt'])
+    git(detachedRepo, ['commit', '-m', 'detached only'])
+    const detachedHeadSha = git(detachedRepo, ['rev-parse', 'HEAD']).trim()
+    mem.workspaces.set('ws-detached', { backend: 'harness', path: detachedRepo })
+    const detachedInspect = await host.inspect({
+      target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-detached' },
+    })
+    expect(detachedInspect.currentBranch).toBeUndefined()
+    const detachedCreated = await host.create({
+      target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-detached' },
+      branchSpec: { mode: 'auto' },
+      name: 'from-detached',
+    })
+    expect(git(detachedCreated.worktreePath, ['rev-parse', 'HEAD']).trim()).toBe(detachedHeadSha)
+    expect(existsSync(join(detachedCreated.worktreePath, 'detached-only.txt'))).toBe(true)
 
     // OperationId idempotency & conflict.
     const opParams = {

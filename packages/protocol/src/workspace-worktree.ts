@@ -194,6 +194,7 @@ export const workspaceWorktreeCreateParamsSchema = z.object({
   branchSpec: worktreeBranchSpecSchema,
   name: worktreeDirNameSchema.optional(),
   registerWorkspace: z.boolean().optional(),
+  requireDedicatedWorkspace: z.boolean().optional(),
   operationId: z.string().regex(WORKTREE_OPERATION_ID_PATTERN).optional(),
 }).strict()
 

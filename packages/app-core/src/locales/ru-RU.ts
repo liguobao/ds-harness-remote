@@ -1419,6 +1419,7 @@ const ruRU = {
     modeCreate: 'Новая ветка',
     modeExisting: 'Существующая ветка',
     baseBranch: 'Базовая ветка',
+    currentHead: 'Текущий HEAD',
     branchName: 'Имя ветки',
     branchPlaceholder: 'напр. feat/my-task',
     createAction: 'Создать изолированную сессию',
