@@ -109,6 +109,7 @@ export async function readAcpHistory(
   options?: { beforeSeq?: number; maxMessages?: number },
 ): Promise<{
   events: unknown[]
+  models?: unknown
   modes?: { currentModeId?: string; availableModes?: Array<{ id: string; name?: string; description?: string }> }
   availableCommands?: Array<{ name: string; description?: string; input?: { hint?: string } }>
   permissionPreset?: string
@@ -125,6 +126,7 @@ export async function readAcpHistory(
       : await client.loadSessionDetails(sessionId, backend, signal)
     return {
       events: details.events,
+      ...(details.models !== undefined ? { models: details.models } : {}),
       ...(details.modes !== undefined ? { modes: details.modes } : {}),
       ...(details.commands !== undefined ? { availableCommands: details.commands } : {}),
       ...(details.permissionPreset !== undefined ? { permissionPreset: details.permissionPreset } : {}),

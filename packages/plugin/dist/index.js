@@ -77481,6 +77481,7 @@ function isRecord(value) {
 // packages/client-core/dist/acp-client.js
 var ACP_PROMPT_RPC_TIMEOUT_MS = 10 * 6e4;
 var ACP_HISTORY_RPC_TIMEOUT_MS = 15e4;
+var ACP_RELOAD_MUTATION_RPC_TIMEOUT_MS = 27e4;
 var AgentAcpClient = class {
   core;
   capabilities;
@@ -77664,6 +77665,7 @@ var AgentAcpClient = class {
     const running = typeof result.running === "boolean" ? result.running : void 0;
     const hasMore = typeof result.hasMore === "boolean" ? result.hasMore : void 0;
     const oldestSeq = typeof result.oldestSeq === "number" && Number.isSafeInteger(result.oldestSeq) && result.oldestSeq >= 0 ? result.oldestSeq : void 0;
+    const models = isRecord2(result.models) && isRecord2(result.models.current) && typeof result.models.current.model === "string" && typeof result.models.current.provider === "string" && (backend === void 0 || result.models.current.provider === backend) && Array.isArray(result.models.groups) ? result.models : void 0;
     const modes = isRecord2(result.modes) && Array.isArray(result.modes.availableModes) ? {
       ...typeof result.modes.currentModeId === "string" ? { currentModeId: result.modes.currentModeId } : {},
       availableModes: result.modes.availableModes.flatMap((item) => isRecord2(item) && typeof item.id === "string" && typeof item.name === "string" ? [{ id: item.id, name: item.name, ...typeof item.description === "string" ? { description: item.description } : {} }] : [])
@@ -77676,6 +77678,7 @@ var AgentAcpClient = class {
     return {
       events,
       ...permissionPreset2 ? { permissionPreset: permissionPreset2 } : {},
+      ...models ? { models } : {},
       ...modes ? { modes } : {},
       ...commands ? { commands } : {},
       ...running !== void 0 ? { running } : {},
@@ -77862,8 +77865,10 @@ var AgentAcpClient = class {
 function rpcTimeoutForMethod(method) {
   if (method === "session/prompt")
     return ACP_PROMPT_RPC_TIMEOUT_MS;
-  if (method === "dsh/sessionHistory" || method === "session/load")
+  if (["dsh/sessionHistory", "session/load", "dsh/sessionModels", "dsh/sessionModes"].includes(method))
     return ACP_HISTORY_RPC_TIMEOUT_MS;
+  if (["dsh/selectModel", "dsh/selectPermission", "session/set_mode", "session/fork"].includes(method))
+    return ACP_RELOAD_MUTATION_RPC_TIMEOUT_MS;
   return void 0;
 }
 function readString(value, key) {
@@ -105349,7 +105354,7 @@ function record9(value) {
 }
 
 // packages/plugin/src/acp/adapters/cursor-process.ts
-import { Buffer as Buffer5 } from "node:buffer";
+import { Buffer as Buffer6 } from "node:buffer";
 
 // packages/plugin/src/acp/adapters/stdio-jsonrpc.ts
 import { Buffer as Buffer4 } from "node:buffer";
@@ -105479,10 +105484,284 @@ function isRecord16(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// packages/plugin/src/acp/history-events.ts
+import { Buffer as Buffer5 } from "node:buffer";
+var ACP_HISTORY_SOFT_MAX_BYTES = 8 * 1024 * 1024;
+var ACP_HISTORY_HARD_MAX_BYTES = 16 * 1024 * 1024;
+var ACP_HISTORY_MULTIMODAL_HARD_MAX_BYTES = 48 * 1024 * 1024;
+var ACP_HISTORY_SOFT_MAX_EVENTS = 1e4;
+var ACP_HISTORY_HARD_MAX_EVENTS = 2e4;
+var ACP_HISTORY_MAX_RAW_BYTES = 256 * 1024 * 1024;
+var ACP_HISTORY_MAX_RAW_UPDATES = 5e5;
+var ACP_HISTORY_LOAD_TIMEOUT_MS = 12e4;
+var MULTIMODAL_ACP_HISTORY_BACKENDS = /* @__PURE__ */ new Set(["antigravity", "hermes", "kimi"]);
+function acpHistoryLimitsForBackend(backend) {
+  return {
+    maxBytes: ACP_HISTORY_SOFT_MAX_BYTES,
+    hardMaxBytes: MULTIMODAL_ACP_HISTORY_BACKENDS.has(backend) ? ACP_HISTORY_MULTIMODAL_HARD_MAX_BYTES : ACP_HISTORY_HARD_MAX_BYTES,
+    maxEvents: ACP_HISTORY_SOFT_MAX_EVENTS,
+    hardMaxEvents: ACP_HISTORY_HARD_MAX_EVENTS
+  };
+}
+var MESSAGE_ENVELOPE_OVERHEAD_BYTES = 192;
+var AcpHistoryAccumulator = class {
+  constructor(sessionId, provider, limits = {}) {
+    this.sessionId = sessionId;
+    this.provider = provider;
+    this.limits = limits;
+  }
+  completedTurns = [];
+  tools = /* @__PURE__ */ new Map();
+  currentTurn;
+  completedBytes = 0;
+  completedEventCount = 0;
+  emittedCount = 0;
+  turn = 0;
+  step = 1;
+  afterTools = false;
+  pending;
+  toolPendingBytes = 0;
+  truncated = false;
+  overflowed = false;
+  /**
+   * Consume one inbound ACP message during `session/load` replay.
+   * Returns `false` if a hard single-turn safety limit was exceeded.
+   */
+  push(message) {
+    if (this.overflowed) return false;
+    const params = message.params;
+    if (message.kind !== "notification" || message.method !== "session/update" || params?.sessionId !== this.sessionId) {
+      return true;
+    }
+    const update = params.update;
+    if (!update) return true;
+    const kind = update.sessionUpdate;
+    if (kind === "user_message_chunk" || kind === "agent_message_chunk" || kind === "agent_thought_chunk") {
+      const content = update.content;
+      const isText = content?.type === "text" && typeof content.text === "string";
+      const isImage = kind === "user_message_chunk" && content?.type === "image" && typeof content.mimeType === "string" && typeof content.data === "string";
+      if (!isText && !isImage) return true;
+      const role2 = kind === "user_message_chunk" ? "user" : "assistant";
+      if (role2 === "user" && this.pending?.role !== "user") {
+        this.startNewTurn(true);
+      } else if (!this.turn) {
+        this.startNewTurn(false);
+      }
+      if (this.pending && this.pending.role !== role2) this.flushMessage();
+      this.flushTools();
+      if (role2 === "assistant" && this.afterTools) {
+        this.pushEvent("step/end", { turn: this.turn, step: this.step });
+        this.step++;
+        this.pushEvent("step/start", { turn: this.turn, step: this.step });
+        this.afterTools = false;
+      }
+      this.pending ??= { role: role2, content: [], bytes: MESSAGE_ENVELOPE_OVERHEAD_BYTES };
+      if (isImage) {
+        try {
+          const parsed = parseAcpImage(content);
+          const ext = parsed.mimeType === "image/jpeg" ? "jpg" : parsed.mimeType.slice(6);
+          const attachmentId = `agy-image:history-${this.sessionId}-${this.emittedCount}-${this.pending.content.length}.${ext}`;
+          const block = {
+            ...acpImageContent(parsed, attachmentId),
+            mimeType: parsed.mimeType
+          };
+          this.pending.content.push(block);
+          this.pending.bytes += Buffer5.byteLength(JSON.stringify(block), "utf8");
+        } catch {
+          const block = {
+            type: "image",
+            mimeType: content.mimeType,
+            mediaType: content.mimeType,
+            data: content.data
+          };
+          this.pending.content.push(block);
+          this.pending.bytes += Buffer5.byteLength(content.data, "utf8") + Buffer5.byteLength(content.mimeType, "utf8") + 64;
+        }
+      } else {
+        const type = kind === "agent_thought_chunk" ? "reasoning" : "text";
+        const previous = this.pending.content.at(-1);
+        const textBytes = Buffer5.byteLength(content.text, "utf8");
+        if (previous?.type === type && typeof previous.text === "string") {
+          previous.text += content.text;
+          this.pending.bytes += textBytes;
+        } else {
+          this.pending.content.push({ type, text: content.text });
+          this.pending.bytes += textBytes + 32;
+        }
+      }
+      return this.enforceLimits();
+    }
+    if ((kind === "tool_call" || kind === "tool_call_update") && typeof update.toolCallId === "string") {
+      this.flushMessage();
+      if (!this.turn) this.startNewTurn(false);
+      this.afterTools = true;
+      let tool = this.tools.get(update.toolCallId);
+      if (!tool) {
+        tool = {
+          id: update.toolCallId,
+          name: typeof update.title === "string" ? update.title : typeof update.name === "string" ? update.name : "tool",
+          input: update.rawInput ?? update.args,
+          output: [],
+          outputBytes: 0,
+          failed: false,
+          terminal: false,
+          emitted: false
+        };
+        this.tools.set(tool.id, tool);
+        this.pushEvent("tool/call", {
+          turn: this.turn,
+          step: this.step,
+          callId: tool.id,
+          name: tool.name,
+          arguments: typeof tool.input === "string" ? tool.input : JSON.stringify(tool.input ?? {})
+        });
+      }
+      const decoded = piToolResult(update);
+      if (!decoded.content.length && update.rawOutput !== void 0) {
+        decoded.content.push({
+          type: "text",
+          text: typeof update.rawOutput === "string" ? update.rawOutput : JSON.stringify(update.rawOutput)
+        });
+      }
+      if (decoded.content.length) {
+        if (!tool.emitted) {
+          const nextOutputBytes = Buffer5.byteLength(JSON.stringify(decoded.content), "utf8");
+          this.toolPendingBytes += nextOutputBytes - tool.outputBytes;
+          tool.outputBytes = nextOutputBytes;
+        }
+        tool.output = decoded.content;
+      }
+      tool.failed ||= decoded.isError || update.status === "failed";
+      tool.terminal ||= update.status === "completed" || update.status === "failed";
+      if (kind === "tool_call_update" && tool.terminal) this.emitToolResult(tool);
+      return this.enforceLimits();
+    }
+    return true;
+  }
+  /** Finalize any open turn, enforce limits on serialized output, and return retained events. */
+  finish() {
+    if (this.overflowed) {
+      return { events: [], truncated: this.truncated, overflow: true };
+    }
+    this.endTurn();
+    if (!this.enforceLimits()) {
+      return { events: [], truncated: this.truncated, overflow: true };
+    }
+    const events = [];
+    for (const bucket of this.completedTurns) events.push(...bucket.events);
+    if (this.currentTurn) events.push(...this.currentTurn.events);
+    if (this.truncated) {
+      for (let i = 0; i < events.length; i += 1) {
+        events[i].event.seq = i;
+      }
+    }
+    return { events, truncated: this.truncated, overflow: false };
+  }
+  nextId() {
+    return `${this.provider}-history:${this.sessionId}:${this.emittedCount}`;
+  }
+  pushEvent(type, data2, surface = false) {
+    this.currentTurn ??= { events: [], bytes: 0 };
+    const entry = {
+      type: "event",
+      event: {
+        type,
+        seq: this.emittedCount,
+        time: 0,
+        data: data2,
+        ...surface ? { surfaceOp: "append" } : {}
+      }
+    };
+    this.emittedCount++;
+    this.currentTurn.events.push(entry);
+    this.currentTurn.bytes += Buffer5.byteLength(JSON.stringify(entry), "utf8");
+  }
+  flushMessage() {
+    if (!this.pending) return;
+    const message = { id: this.nextId(), role: this.pending.role, content: this.pending.content };
+    if (this.pending.role === "user") this.pushEvent("user/message", { ...message, source: { kind: "user" } }, true);
+    else this.pushEvent("assistant/message", { turn: this.turn, step: this.step, message: { ...message, source: { kind: "model", provider: this.provider, model: "" } }, stream: [] }, true);
+    this.pending = void 0;
+  }
+  emitToolResult(tool) {
+    if (tool.emitted || !tool.terminal) return;
+    tool.emitted = true;
+    if (tool.outputBytes > 0) {
+      this.toolPendingBytes -= tool.outputBytes;
+      tool.outputBytes = 0;
+    }
+    this.pushEvent("tool/result", {
+      turn: this.turn,
+      step: this.step,
+      message: {
+        id: this.nextId(),
+        role: "user",
+        source: { kind: "tool", callId: tool.id },
+        content: [{
+          type: "tool-result",
+          toolCallId: tool.id,
+          content: tool.output,
+          ...tool.failed ? { isError: true } : {}
+        }]
+      }
+    }, true);
+  }
+  flushTools() {
+    for (const tool of this.tools.values()) this.emitToolResult(tool);
+  }
+  endTurn() {
+    this.flushMessage();
+    this.flushTools();
+    if (this.turn) {
+      this.pushEvent("step/end", { turn: this.turn, step: this.step });
+      this.pushEvent("turn/end", { turn: this.turn, reason: { kind: "completed" } });
+    }
+    this.tools.clear();
+    this.toolPendingBytes = 0;
+    this.afterTools = false;
+  }
+  startNewTurn(resetStep) {
+    this.endTurn();
+    if (this.currentTurn && this.currentTurn.events.length > 0) {
+      this.completedTurns.push(this.currentTurn);
+      this.completedBytes += this.currentTurn.bytes;
+      this.completedEventCount += this.currentTurn.events.length;
+    }
+    this.currentTurn = { events: [], bytes: 0 };
+    this.turn++;
+    if (resetStep) this.step = 1;
+    this.pushEvent("turn/start", { turn: this.turn });
+    this.pushEvent("step/start", { turn: this.turn, step: this.step });
+  }
+  totalBytes() {
+    return this.completedBytes + (this.currentTurn?.bytes ?? 0) + (this.pending?.bytes ?? 0) + this.toolPendingBytes;
+  }
+  totalEvents() {
+    return this.completedEventCount + (this.currentTurn?.events.length ?? 0);
+  }
+  enforceLimits() {
+    const { maxBytes: maxBytes2, maxEvents } = this.limits;
+    while (this.completedTurns.length > 0 && (maxBytes2 !== void 0 && this.totalBytes() > maxBytes2 || maxEvents !== void 0 && this.totalEvents() > maxEvents)) {
+      const evicted = this.completedTurns.shift();
+      this.completedBytes -= evicted.bytes;
+      this.completedEventCount -= evicted.events.length;
+      this.truncated = true;
+    }
+    const hardMaxBytes = this.limits.hardMaxBytes ?? maxBytes2;
+    const hardMaxEvents = this.limits.hardMaxEvents ?? maxEvents;
+    if (hardMaxBytes !== void 0 && this.totalBytes() > hardMaxBytes || hardMaxEvents !== void 0 && this.totalEvents() > hardMaxEvents) {
+      this.overflowed = true;
+      return false;
+    }
+    return true;
+  }
+};
+
 // packages/plugin/src/acp/adapters/cursor-process.ts
 var ACP_REQUEST_TIMEOUT_MS = 6e4;
 var ACP_PROMPT_TIMEOUT_MS = 10 * 6e4;
 var ACP_START_TIMEOUT_MS = 2e4;
+var MAX_SESSION_COMMANDS = 128;
 var MAX_STDERR_CAPTURE_BYTES2 = 4 * 1024;
 var ADAPTER_LABELS = Object.freeze({
   cursor: "Cursor",
@@ -105523,6 +105802,21 @@ var CursorAcpClient = class {
   startPromise;
   modelStates = /* @__PURE__ */ new Map();
   modelBusy = /* @__PURE__ */ new Set();
+  isSessionBusy(sessionId) {
+    return this.modelBusy.has(sessionId);
+  }
+  evictSessionState(sessionId) {
+    this.modelStates.delete(sessionId);
+    this.sessionCommands.delete(sessionId);
+  }
+  sessionMetadata(sessionId) {
+    const state2 = this.modelStates.get(sessionId);
+    return {
+      models: state2?.catalog(),
+      modes: state2?.modesCatalog(),
+      commands: this.sessionCommands.get(sessionId)
+    };
+  }
   sessionCommands = /* @__PURE__ */ new Map();
   initMetadata;
   lastAuthDiagnostic;
@@ -105636,7 +105930,7 @@ var CursorAcpClient = class {
       this.write({ jsonrpc: "2.0", method, params });
       return {};
     }
-    const budget = timeoutMs ?? (method === "session/prompt" ? ACP_PROMPT_TIMEOUT_MS : ACP_REQUEST_TIMEOUT_MS);
+    const budget = timeoutMs ?? (method === "session/prompt" ? ACP_PROMPT_TIMEOUT_MS : method === "session/load" ? ACP_HISTORY_LOAD_TIMEOUT_MS : ACP_REQUEST_TIMEOUT_MS);
     const provisionalLoad = Boolean(backend && method === "session/load" && id7 && !this.modelStates.has(id7));
     if (provisionalLoad && backend && id7) {
       this.modelStates.set(id7, new AcpSessionModelState(backend));
@@ -105680,6 +105974,7 @@ var CursorAcpClient = class {
     this.closed = true;
     this.ready = false;
     this.modelStates.clear();
+    this.sessionCommands.clear();
     this.rpc.failPending(new CursorAcpError(this.code("CLOSED"), `${this.adapterLabel} ACP was closed.`));
     const child = this.process;
     this.process = void 0;
@@ -105714,11 +106009,11 @@ var CursorAcpClient = class {
     this.rpc.resetBuffer();
     this.stderrBytes = 0;
     child.stdout.on("data", (chunk) => {
-      if (this.process === child) this.rpc.consumeStdout(Buffer5.from(chunk));
+      if (this.process === child) this.rpc.consumeStdout(Buffer6.from(chunk));
     });
     child.stderr.on("data", (chunk) => {
       if (this.process !== child) return;
-      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES2, this.stderrBytes + Buffer5.byteLength(chunk));
+      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES2, this.stderrBytes + Buffer6.byteLength(chunk));
     });
     child.on("error", (error62) => {
       if (this.process === child) this.handleProcessFailure(this.code("BINARY_UNAVAILABLE"), error62);
@@ -105728,6 +106023,7 @@ var CursorAcpClient = class {
       this.process = void 0;
       this.ready = false;
       this.modelStates.clear();
+      this.sessionCommands.clear();
       this.rpc.failPending(new CursorAcpError(this.code("ACP_EXITED"), `${this.adapterLabel} ACP exited unexpectedly.`));
       if (!this.closed) {
         this.logger?.warn(`${this.adapterLabel} ACP exited`, {
@@ -105762,6 +106058,7 @@ var CursorAcpClient = class {
     } catch (error62) {
       this.ready = false;
       this.modelStates.clear();
+      this.sessionCommands.clear();
       if (this.process === child) this.process = void 0;
       child.kill("SIGTERM");
       if (error62 instanceof CursorAcpError) throw error62;
@@ -105785,7 +106082,12 @@ var CursorAcpClient = class {
     if (inbound.kind === "notification" && inbound.method === "session/update" && isRecord17(params) && typeof params.sessionId === "string") {
       this.modelStates.get(params.sessionId)?.update(params.update);
       if (isRecord17(params.update) && params.update.sessionUpdate === "available_commands_update") {
+        this.sessionCommands.delete(params.sessionId);
         this.sessionCommands.set(params.sessionId, parseAvailableCommands(params.update));
+        if (this.sessionCommands.size > MAX_SESSION_COMMANDS) {
+          const oldest = this.sessionCommands.keys().next().value;
+          if (oldest !== void 0) this.sessionCommands.delete(oldest);
+        }
       }
     }
     for (const handler of this.inboundHandlers) handler(inbound);
@@ -105793,6 +106095,7 @@ var CursorAcpClient = class {
   handleProcessFailure(code, cause) {
     this.ready = false;
     this.modelStates.clear();
+    this.sessionCommands.clear();
     this.rpc.failPending(new CursorAcpError(code, `${this.adapterLabel} ACP communication failed.`, { cause }));
     const child = this.process;
     this.process = void 0;
@@ -105810,279 +106113,6 @@ function isRecord17(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// packages/plugin/src/acp/history-events.ts
-import { Buffer as Buffer6 } from "node:buffer";
-var ACP_HISTORY_SOFT_MAX_BYTES = 8 * 1024 * 1024;
-var ACP_HISTORY_HARD_MAX_BYTES = 16 * 1024 * 1024;
-var ACP_HISTORY_MULTIMODAL_HARD_MAX_BYTES = 48 * 1024 * 1024;
-var ACP_HISTORY_SOFT_MAX_EVENTS = 1e4;
-var ACP_HISTORY_HARD_MAX_EVENTS = 2e4;
-var ACP_HISTORY_MAX_RAW_BYTES = 256 * 1024 * 1024;
-var ACP_HISTORY_MAX_RAW_UPDATES = 5e5;
-var ACP_HISTORY_LOAD_TIMEOUT_MS = 12e4;
-var MULTIMODAL_ACP_HISTORY_BACKENDS = /* @__PURE__ */ new Set(["antigravity", "hermes", "kimi"]);
-function acpHistoryLimitsForBackend(backend) {
-  return {
-    maxBytes: ACP_HISTORY_SOFT_MAX_BYTES,
-    hardMaxBytes: MULTIMODAL_ACP_HISTORY_BACKENDS.has(backend) ? ACP_HISTORY_MULTIMODAL_HARD_MAX_BYTES : ACP_HISTORY_HARD_MAX_BYTES,
-    maxEvents: ACP_HISTORY_SOFT_MAX_EVENTS,
-    hardMaxEvents: ACP_HISTORY_HARD_MAX_EVENTS
-  };
-}
-var MESSAGE_ENVELOPE_OVERHEAD_BYTES = 192;
-var AcpHistoryAccumulator = class {
-  constructor(sessionId, provider, limits = {}) {
-    this.sessionId = sessionId;
-    this.provider = provider;
-    this.limits = limits;
-  }
-  completedTurns = [];
-  tools = /* @__PURE__ */ new Map();
-  currentTurn;
-  completedBytes = 0;
-  completedEventCount = 0;
-  emittedCount = 0;
-  turn = 0;
-  step = 1;
-  afterTools = false;
-  pending;
-  toolPendingBytes = 0;
-  truncated = false;
-  overflowed = false;
-  /**
-   * Consume one inbound ACP message during `session/load` replay.
-   * Returns `false` if a hard single-turn safety limit was exceeded.
-   */
-  push(message) {
-    if (this.overflowed) return false;
-    const params = message.params;
-    if (message.kind !== "notification" || message.method !== "session/update" || params?.sessionId !== this.sessionId) {
-      return true;
-    }
-    const update = params.update;
-    if (!update) return true;
-    const kind = update.sessionUpdate;
-    if (kind === "user_message_chunk" || kind === "agent_message_chunk" || kind === "agent_thought_chunk") {
-      const content = update.content;
-      const isText = content?.type === "text" && typeof content.text === "string";
-      const isImage = kind === "user_message_chunk" && content?.type === "image" && typeof content.mimeType === "string" && typeof content.data === "string";
-      if (!isText && !isImage) return true;
-      const role2 = kind === "user_message_chunk" ? "user" : "assistant";
-      if (role2 === "user" && this.pending?.role !== "user") {
-        this.startNewTurn(true);
-      } else if (!this.turn) {
-        this.startNewTurn(false);
-      }
-      if (this.pending && this.pending.role !== role2) this.flushMessage();
-      this.flushTools();
-      if (role2 === "assistant" && this.afterTools) {
-        this.pushEvent("step/end", { turn: this.turn, step: this.step });
-        this.step++;
-        this.pushEvent("step/start", { turn: this.turn, step: this.step });
-        this.afterTools = false;
-      }
-      this.pending ??= { role: role2, content: [], bytes: MESSAGE_ENVELOPE_OVERHEAD_BYTES };
-      if (isImage) {
-        try {
-          const parsed = parseAcpImage(content);
-          const ext = parsed.mimeType === "image/jpeg" ? "jpg" : parsed.mimeType.slice(6);
-          const attachmentId = `agy-image:history-${this.sessionId}-${this.emittedCount}-${this.pending.content.length}.${ext}`;
-          const block = {
-            ...acpImageContent(parsed, attachmentId),
-            mimeType: parsed.mimeType
-          };
-          this.pending.content.push(block);
-          this.pending.bytes += Buffer6.byteLength(JSON.stringify(block), "utf8");
-        } catch {
-          const block = {
-            type: "image",
-            mimeType: content.mimeType,
-            mediaType: content.mimeType,
-            data: content.data
-          };
-          this.pending.content.push(block);
-          this.pending.bytes += Buffer6.byteLength(content.data, "utf8") + Buffer6.byteLength(content.mimeType, "utf8") + 64;
-        }
-      } else {
-        const type = kind === "agent_thought_chunk" ? "reasoning" : "text";
-        const previous = this.pending.content.at(-1);
-        const textBytes = Buffer6.byteLength(content.text, "utf8");
-        if (previous?.type === type && typeof previous.text === "string") {
-          previous.text += content.text;
-          this.pending.bytes += textBytes;
-        } else {
-          this.pending.content.push({ type, text: content.text });
-          this.pending.bytes += textBytes + 32;
-        }
-      }
-      return this.enforceLimits();
-    }
-    if ((kind === "tool_call" || kind === "tool_call_update") && typeof update.toolCallId === "string") {
-      this.flushMessage();
-      if (!this.turn) this.startNewTurn(false);
-      this.afterTools = true;
-      let tool = this.tools.get(update.toolCallId);
-      if (!tool) {
-        tool = {
-          id: update.toolCallId,
-          name: typeof update.title === "string" ? update.title : typeof update.name === "string" ? update.name : "tool",
-          input: update.rawInput ?? update.args,
-          output: [],
-          outputBytes: 0,
-          failed: false,
-          terminal: false,
-          emitted: false
-        };
-        this.tools.set(tool.id, tool);
-        this.pushEvent("tool/call", {
-          turn: this.turn,
-          step: this.step,
-          callId: tool.id,
-          name: tool.name,
-          arguments: typeof tool.input === "string" ? tool.input : JSON.stringify(tool.input ?? {})
-        });
-      }
-      const decoded = piToolResult(update);
-      if (!decoded.content.length && update.rawOutput !== void 0) {
-        decoded.content.push({
-          type: "text",
-          text: typeof update.rawOutput === "string" ? update.rawOutput : JSON.stringify(update.rawOutput)
-        });
-      }
-      if (decoded.content.length) {
-        if (!tool.emitted) {
-          const nextOutputBytes = Buffer6.byteLength(JSON.stringify(decoded.content), "utf8");
-          this.toolPendingBytes += nextOutputBytes - tool.outputBytes;
-          tool.outputBytes = nextOutputBytes;
-        }
-        tool.output = decoded.content;
-      }
-      tool.failed ||= decoded.isError || update.status === "failed";
-      tool.terminal ||= update.status === "completed" || update.status === "failed";
-      if (kind === "tool_call_update" && tool.terminal) this.emitToolResult(tool);
-      return this.enforceLimits();
-    }
-    return true;
-  }
-  /** Finalize any open turn, enforce limits on serialized output, and return retained events. */
-  finish() {
-    if (this.overflowed) {
-      return { events: [], truncated: this.truncated, overflow: true };
-    }
-    this.endTurn();
-    if (!this.enforceLimits()) {
-      return { events: [], truncated: this.truncated, overflow: true };
-    }
-    const events = [];
-    for (const bucket of this.completedTurns) events.push(...bucket.events);
-    if (this.currentTurn) events.push(...this.currentTurn.events);
-    if (this.truncated) {
-      for (let i = 0; i < events.length; i += 1) {
-        events[i].event.seq = i;
-      }
-    }
-    return { events, truncated: this.truncated, overflow: false };
-  }
-  nextId() {
-    return `${this.provider}-history:${this.sessionId}:${this.emittedCount}`;
-  }
-  pushEvent(type, data2, surface = false) {
-    this.currentTurn ??= { events: [], bytes: 0 };
-    const entry = {
-      type: "event",
-      event: {
-        type,
-        seq: this.emittedCount,
-        time: 0,
-        data: data2,
-        ...surface ? { surfaceOp: "append" } : {}
-      }
-    };
-    this.emittedCount++;
-    this.currentTurn.events.push(entry);
-    this.currentTurn.bytes += Buffer6.byteLength(JSON.stringify(entry), "utf8");
-  }
-  flushMessage() {
-    if (!this.pending) return;
-    const message = { id: this.nextId(), role: this.pending.role, content: this.pending.content };
-    if (this.pending.role === "user") this.pushEvent("user/message", { ...message, source: { kind: "user" } }, true);
-    else this.pushEvent("assistant/message", { turn: this.turn, step: this.step, message: { ...message, source: { kind: "model", provider: this.provider, model: "" } }, stream: [] }, true);
-    this.pending = void 0;
-  }
-  emitToolResult(tool) {
-    if (tool.emitted || !tool.terminal) return;
-    tool.emitted = true;
-    if (tool.outputBytes > 0) {
-      this.toolPendingBytes -= tool.outputBytes;
-      tool.outputBytes = 0;
-    }
-    this.pushEvent("tool/result", {
-      turn: this.turn,
-      step: this.step,
-      message: {
-        id: this.nextId(),
-        role: "user",
-        source: { kind: "tool", callId: tool.id },
-        content: [{
-          type: "tool-result",
-          toolCallId: tool.id,
-          content: tool.output,
-          ...tool.failed ? { isError: true } : {}
-        }]
-      }
-    }, true);
-  }
-  flushTools() {
-    for (const tool of this.tools.values()) this.emitToolResult(tool);
-  }
-  endTurn() {
-    this.flushMessage();
-    this.flushTools();
-    if (this.turn) {
-      this.pushEvent("step/end", { turn: this.turn, step: this.step });
-      this.pushEvent("turn/end", { turn: this.turn, reason: { kind: "completed" } });
-    }
-    this.tools.clear();
-    this.toolPendingBytes = 0;
-    this.afterTools = false;
-  }
-  startNewTurn(resetStep) {
-    this.endTurn();
-    if (this.currentTurn && this.currentTurn.events.length > 0) {
-      this.completedTurns.push(this.currentTurn);
-      this.completedBytes += this.currentTurn.bytes;
-      this.completedEventCount += this.currentTurn.events.length;
-    }
-    this.currentTurn = { events: [], bytes: 0 };
-    this.turn++;
-    if (resetStep) this.step = 1;
-    this.pushEvent("turn/start", { turn: this.turn });
-    this.pushEvent("step/start", { turn: this.turn, step: this.step });
-  }
-  totalBytes() {
-    return this.completedBytes + (this.currentTurn?.bytes ?? 0) + (this.pending?.bytes ?? 0) + this.toolPendingBytes;
-  }
-  totalEvents() {
-    return this.completedEventCount + (this.currentTurn?.events.length ?? 0);
-  }
-  enforceLimits() {
-    const { maxBytes: maxBytes2, maxEvents } = this.limits;
-    while (this.completedTurns.length > 0 && (maxBytes2 !== void 0 && this.totalBytes() > maxBytes2 || maxEvents !== void 0 && this.totalEvents() > maxEvents)) {
-      const evicted = this.completedTurns.shift();
-      this.completedBytes -= evicted.bytes;
-      this.completedEventCount -= evicted.events.length;
-      this.truncated = true;
-    }
-    const hardMaxBytes = this.limits.hardMaxBytes ?? maxBytes2;
-    const hardMaxEvents = this.limits.hardMaxEvents ?? maxEvents;
-    if (hardMaxBytes !== void 0 && this.totalBytes() > hardMaxBytes || hardMaxEvents !== void 0 && this.totalEvents() > hardMaxEvents) {
-      this.overflowed = true;
-      return false;
-    }
-    return true;
-  }
-};
-
 // packages/plugin/src/acp/adapters/isolated-process.ts
 var IsolatedAcpClient = class {
   constructor(binary, logger2, options = {}, factory = () => new CursorAcpClient(
@@ -106098,6 +106128,9 @@ var IsolatedAcpClient = class {
   }
   catalog;
   clients = /* @__PURE__ */ new Map();
+  retiring = /* @__PURE__ */ new Map();
+  closingSessions = /* @__PURE__ */ new Map();
+  activeCalls = /* @__PURE__ */ new Map();
   starting = /* @__PURE__ */ new Set();
   inbound = /* @__PURE__ */ new Set();
   unavailable = /* @__PURE__ */ new Set();
@@ -106108,6 +106141,7 @@ var IsolatedAcpClient = class {
   configurations = /* @__PURE__ */ new Map();
   busy = /* @__PURE__ */ new Set();
   loading = /* @__PURE__ */ new Map();
+  historyMetadata = /* @__PURE__ */ new Map();
   historyBusy = false;
   historyStop;
   prewarmedHistory;
@@ -106139,7 +106173,10 @@ var IsolatedAcpClient = class {
   }
   async create() {
     if (this.closed) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-    if (this.all.size >= 31) throw new CursorAcpError("ACP_PROCESS_LIMIT", `Too many ${this.label} ACP sessions are active.`);
+    while (this.all.size >= 31) {
+      await (this.retiring.size > 0 ? Promise.race(this.retiring.values()) : this.evictIdleSession());
+      if (this.closed) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
+    }
     const client = this.factory();
     this.starting.add(client);
     this.all.add(client);
@@ -106154,6 +106191,44 @@ var IsolatedAcpClient = class {
       this.starting.delete(client);
     }
   }
+  isSessionLoaded(id7) {
+    return this.clients.has(id7);
+  }
+  sessionLoadToken(id7) {
+    return this.clients.get(id7);
+  }
+  lastHistoryMetadata(id7) {
+    return this.historyMetadata.get(id7);
+  }
+  invalidateHistoryMetadata(id7) {
+    this.historyMetadata.delete(id7);
+  }
+  touchSession(id7, client) {
+    if (this.clients.get(id7) !== client) return;
+    this.clients.delete(id7);
+    this.clients.set(id7, client);
+  }
+  evictIdleSession() {
+    let victim;
+    for (const entry of this.clients) {
+      const [id8, client2] = entry;
+      if (this.busy.has(id8) || this.loading.has(id8) || this.activeCalls.has(client2) || this.options.isSessionPinned?.(id8) || [...this.callbacks.values()].some((pending) => pending.client === client2)) continue;
+      victim ??= entry;
+      if (!this.options.hasOpenStream?.(id8)) {
+        victim = entry;
+        break;
+      }
+    }
+    if (!victim) throw new CursorAcpError("ACP_PROCESS_LIMIT", `Too many ${this.label} ACP sessions are active.`);
+    const [id7, client] = victim;
+    this.clients.delete(id7);
+    this.configurations.delete(id7);
+    const closing = this.dispose(client).finally(() => {
+      this.closingSessions.delete(id7);
+    });
+    this.closingSessions.set(id7, closing);
+    return closing;
+  }
   async call(method, params, timeoutMs) {
     const p = params;
     if (method === "session/load" && typeof p.sessionId === "string") {
@@ -106167,14 +106242,28 @@ var IsolatedAcpClient = class {
         this.loading.delete(p.sessionId);
       }
     }
-    return this.callOnce(method, params, timeoutMs);
+    const client = typeof p.sessionId === "string" ? this.clients.get(p.sessionId) : void 0;
+    if (!client) return this.callOnce(method, params, timeoutMs);
+    this.activeCalls.set(client, (this.activeCalls.get(client) ?? 0) + 1);
+    try {
+      return await this.callOnce(method, params, timeoutMs);
+    } finally {
+      const remaining = (this.activeCalls.get(client) ?? 1) - 1;
+      if (remaining) this.activeCalls.set(client, remaining);
+      else this.activeCalls.delete(client);
+    }
   }
   async callOnce(method, params, timeoutMs) {
     const p = params;
     if (method === "session/list") return this.catalog.call(method, params, timeoutMs);
     if (method === "session/new" || method === "session/load") {
       const known = typeof p.sessionId === "string" ? this.clients.get(p.sessionId) : void 0;
-      if (known) return { sessionId: p.sessionId };
+      if (known) {
+        this.touchSession(p.sessionId, known);
+        return { sessionId: p.sessionId };
+      }
+      const closing = typeof p.sessionId === "string" ? this.closingSessions.get(p.sessionId) : void 0;
+      if (closing) await closing;
       const client2 = await this.create();
       let boundId = typeof p.sessionId === "string" ? p.sessionId : void 0;
       const queued = [];
@@ -106194,7 +106283,8 @@ var IsolatedAcpClient = class {
           if (queued.length < 200) queued.push(message);
           return;
         }
-        if (incomingId !== boundId) return;
+        if (incomingId !== boundId || this.clients.get(boundId) !== client2) return;
+        if (message.method === "session/update") this.touchSession(boundId, client2);
         this.updateConfiguration(boundId, message);
         if (message.kind === "request") {
           const id8 = `${this.backend}-callback:${++this.nextCallback}`;
@@ -106216,20 +106306,8 @@ var IsolatedAcpClient = class {
         const id8 = method === "session/load" ? p.sessionId : result.sessionId;
         if (typeof id8 !== "string" || !/^[A-Za-z0-9_-]{1,240}$/.test(id8) || this.clients.has(id8) || this.closed || method === "session/load" && typeof result.sessionId === "string" && result.sessionId !== id8) throw new CursorAcpError("ACP_INVALID_SESSION", `${this.label} returned an invalid session.`);
         this.clients.set(id8, client2);
-        const config2 = { ...result };
-        if (config2.modes && Array.isArray(config2.modes.availableModes) && !config2.sessionModes) {
-          config2.sessionModes = { ...config2.modes };
-        }
-        this.updateConfiguration(id8, { kind: "notification", method: "session/update", params: {
-          update: { sessionUpdate: "config_option_update", configOptions: config2.configOptions }
-        } }, config2);
-        for (const key of ["models", "modes", "sessionModes"]) {
-          if (replayConfiguration[key]) config2[key] = { ...config2[key], ...replayConfiguration[key] };
-        }
-        if (typeof replayConfiguration.sessionModeConfigId === "string") {
-          config2.sessionModeConfigId = replayConfiguration.sessionModeConfigId;
-        }
-        this.configurations.set(id8, config2);
+        this.historyMetadata.delete(id8);
+        this.configurations.set(id8, this.sessionConfiguration(id8, result, replayConfiguration));
         boundId = id8;
         replaying = false;
         for (const message of queued) receive(message);
@@ -106242,6 +106320,7 @@ var IsolatedAcpClient = class {
     const client = this.clients.get(String(p.sessionId));
     if (!client) throw new CursorAcpError("ACP_SESSION_NOT_LOADED", `Load the ${this.label} session before using it.`);
     const id7 = String(p.sessionId);
+    this.touchSession(id7, client);
     if (method === "dsh/sessionCommands") return client.call(method, params, timeoutMs);
     if (method === "dsh/sessionModes" || method === "session/set_mode") {
       if (this.backend === "cursor") return client.call(method, params, timeoutMs);
@@ -106273,7 +106352,7 @@ var IsolatedAcpClient = class {
       }
     }
     if (this.backend === "cursor" && (method === "dsh/sessionModels" || method === "dsh/selectModel")) return client.call(method, params, timeoutMs);
-    if (method === "dsh/sessionModels") return this.models(id7);
+    if (method === "dsh/sessionModels") return this.models(this.configurations.get(id7));
     if (method === "dsh/selectModel") {
       if (this.busy.has(id7)) throw new CursorAcpError("PROMPT_IN_PROGRESS", `Stop the ${this.label} reply before changing its model.`);
       const config2 = this.configurations.get(id7);
@@ -106293,7 +106372,7 @@ var IsolatedAcpClient = class {
           this.updateConfiguration(id7, { kind: "notification", method: "session/update", params: { update: { sessionUpdate: "config_option_update", configOptions: thinkingResult.configOptions } } });
           if (this.configurations.get(id7)?.modes?.currentModeId !== p.reasoningEffort) throw new CursorAcpError("ACP_MODEL_NOT_CONFIRMED", `${this.label} did not confirm the thinking change.`);
         }
-        return { selected: this.models(id7).current };
+        return { selected: this.models(this.configurations.get(id7)).current };
       } finally {
         this.busy.delete(id7);
       }
@@ -106308,6 +106387,22 @@ var IsolatedAcpClient = class {
       }
     }
     return client.call(method, params, timeoutMs);
+  }
+  sessionConfiguration(id7, result, replayConfiguration) {
+    const config2 = { ...result };
+    if (config2.modes && Array.isArray(config2.modes.availableModes) && !config2.sessionModes) {
+      config2.sessionModes = { ...config2.modes };
+    }
+    this.updateConfiguration(id7, { kind: "notification", method: "session/update", params: {
+      update: { sessionUpdate: "config_option_update", configOptions: config2.configOptions }
+    } }, config2);
+    for (const key of ["models", "modes", "sessionModes"]) {
+      if (replayConfiguration[key]) config2[key] = { ...config2[key], ...replayConfiguration[key] };
+    }
+    if (typeof replayConfiguration.sessionModeConfigId === "string") {
+      config2.sessionModeConfigId = replayConfiguration.sessionModeConfigId;
+    }
+    return config2;
   }
   updateConfiguration(id7, message, initial) {
     if (message.method !== "session/update") return;
@@ -106344,8 +106439,7 @@ var IsolatedAcpClient = class {
       }
     }
   }
-  models(id7) {
-    const config2 = this.configurations.get(id7);
+  models(config2) {
     const modes = config2?.modes;
     return {
       current: { provider: "pi", model: config2?.models?.currentModelId ?? "", reasoningEffort: modes?.currentModeId },
@@ -106360,7 +106454,11 @@ var IsolatedAcpClient = class {
   }
   /** Keeps at most one warm idle history reader outside `this.all` so the 30-session pool is unaffected. */
   prewarmHistory() {
-    if (this.closed || !this.isReady() || this.prewarmedHistory !== void 0 || this.retiringHistoryStops.size >= 2) return;
+    if (this.closed || !this.isReady() || this.historyBusy || this.prewarmedHistory !== void 0) return;
+    if (this.retiringHistoryStops.size > 0) {
+      void Promise.all(this.retiringHistoryStops).then(() => this.prewarmHistory());
+      return;
+    }
     const client = this.factory();
     const timer2 = setTimeout(() => {
       if (this.prewarmedHistory === entry) this.discardPrewarmedHistory();
@@ -106428,7 +106526,7 @@ var IsolatedAcpClient = class {
     let rawCount = 0;
     let overflow = false;
     try {
-      while (this.retiringHistoryStops.size >= 2) {
+      while (this.retiringHistoryStops.size > 0) {
         await Promise.race(this.retiringHistoryStops);
         signal?.throwIfAborted();
         if (this.closed) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
@@ -106442,8 +106540,10 @@ var IsolatedAcpClient = class {
         if (ok4 && !claimed.unavailable && claimed.client.isReady()) {
           client = claimed.client;
         } else {
-          this.retireHistoryStop(currentStop);
+          await currentStop();
           currentStop = void 0;
+          signal?.throwIfAborted();
+          if (this.closed) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
         }
       }
       if (!client) {
@@ -106456,6 +106556,7 @@ var IsolatedAcpClient = class {
       }
       const reader = client;
       const stopReader = currentStop;
+      const replayConfiguration = {};
       unsubscribe = reader.onInbound((message) => {
         if (message.kind === "request") {
           void reader.respondError(message.id, -32601, "History reader does not support requests.").catch(() => void 0);
@@ -106467,6 +106568,8 @@ var IsolatedAcpClient = class {
         if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || !accumulator.push(message)) {
           overflow = true;
           void stopReader().catch(() => void 0);
+        } else if (this.backend === "pi") {
+          this.updateConfiguration(sessionId, message, replayConfiguration);
         }
       });
       const result = await reader.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
@@ -106481,6 +106584,26 @@ var IsolatedAcpClient = class {
         this.logger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
           retainedEvents: folded.events.length
         });
+      }
+      const params = { sessionId };
+      const piConfig = this.backend === "pi" ? this.sessionConfiguration(sessionId, result, replayConfiguration) : void 0;
+      const [models, modes, commands] = await Promise.all([
+        piConfig ? piConfig.models ? this.models(piConfig) : void 0 : reader.call("dsh/sessionModels", params).catch(() => void 0),
+        piConfig ? piConfig.sessionModes : reader.call("dsh/sessionModes", params).catch(() => void 0),
+        reader.call("dsh/sessionCommands", params).catch(() => void 0)
+      ]);
+      signal?.throwIfAborted();
+      if (!this.closed) {
+        this.historyMetadata.delete(sessionId);
+        this.historyMetadata.set(sessionId, {
+          ...models && typeof models === "object" ? { models } : {},
+          ...Array.isArray(modes?.availableModes) ? { modes } : {},
+          ...Array.isArray(commands?.commands) ? { commands: commands.commands } : {}
+        });
+        if (this.historyMetadata.size > 64) {
+          const oldest = this.historyMetadata.keys().next().value;
+          if (oldest !== void 0) this.historyMetadata.delete(oldest);
+        }
       }
       return folded.events;
     } catch (error62) {
@@ -106522,10 +106645,17 @@ var IsolatedAcpClient = class {
     this.unavailable.add(handler);
     return () => this.unavailable.delete(handler);
   }
-  async dispose(client) {
-    await client.close();
-    this.all.delete(client);
-    for (const [key, pending] of this.callbacks) if (pending.client === client) this.callbacks.delete(key);
+  dispose(client) {
+    const pending = this.retiring.get(client);
+    if (pending) return pending;
+    const closing = Promise.resolve().then(() => client.close()).then(() => {
+      this.all.delete(client);
+      for (const [key, pending2] of this.callbacks) if (pending2.client === client) this.callbacks.delete(key);
+    }).finally(() => {
+      this.retiring.delete(client);
+    });
+    this.retiring.set(client, closing);
+    return closing;
   }
   async close() {
     this.closed = true;
@@ -106537,6 +106667,8 @@ var IsolatedAcpClient = class {
       ...this.retiringHistoryStops
     ]);
     this.clients.clear();
+    this.configurations.clear();
+    this.historyMetadata.clear();
     this.all.clear();
     this.callbacks.clear();
   }
@@ -107621,7 +107753,35 @@ var MAX_LOAD_TOMBSTONE_TTL_MS = 5 * 6e4;
 var MAX_LOAD_TOMBSTONES = 256;
 var MAX_HISTORY_METADATA = 64;
 var ClaudeAcpClient = class extends CursorAcpClient {
+  constructor(binary = "claude-agent-acp", logger2, spawnAcp, retention = {}, backend = "claude") {
+    const config2 = { args: retention.args ?? [], cwd: retention.cwd, authenticationMethod: null, modelBackend: backend, backend };
+    super(binary, logger2, spawnAcp, config2);
+    this.retention = retention;
+    this.historyLogger = logger2;
+    this.makeClient = () => new CursorAcpClient(binary, logger2, spawnAcp, config2);
+    this.modelLabel = backend;
+    super.onUnavailable(() => {
+      this.live.clear();
+      this.clearAllLoadSuppressions();
+      this.liveHistoryCollectors.clear();
+      this.discardPrewarmedHistory();
+    });
+    super.onInbound((message) => {
+      const id7 = isRecord19(message.params) && typeof message.params.sessionId === "string" ? message.params.sessionId : void 0;
+      if (id7 && (this.loadSuppressions.has(id7) || this.closingSessions.has(id7))) {
+        if (message.kind === "request") {
+          void (message.method === "session/request_permission" ? this.respond(message.id, { outcome: { outcome: "cancelled" } }) : this.respondError(message.id, -32600, `${this.label} session is not loaded.`)).catch(() => void 0);
+        } else if (message.kind === "notification" && message.method === "session/update") {
+          this.liveHistoryCollectors.get(id7)?.(message);
+        }
+        return;
+      }
+      if (id7 && message.method === "session/update") this.touchLive(id7);
+      for (const handler of this.claudeInboundHandlers) handler(message);
+    });
+  }
   live = /* @__PURE__ */ new Map();
+  closingSessions = /* @__PURE__ */ new Map();
   loads = /* @__PURE__ */ new Map();
   claudeInboundHandlers = /* @__PURE__ */ new Set();
   loadSuppressions = /* @__PURE__ */ new Map();
@@ -107637,31 +107797,6 @@ var ClaudeAcpClient = class extends CursorAcpClient {
   historyMetadata = /* @__PURE__ */ new Map();
   makeClient;
   historyLogger;
-  constructor(binary = "claude-agent-acp", logger2, spawnAcp, options = {}, backend = "claude") {
-    const config2 = { ...options, args: options.args ?? [], authenticationMethod: null, modelBackend: backend, backend };
-    super(binary, logger2, spawnAcp, config2);
-    this.historyLogger = logger2;
-    this.makeClient = () => new CursorAcpClient(binary, logger2, spawnAcp, config2);
-    this.modelLabel = backend;
-    super.onUnavailable(() => {
-      this.live.clear();
-      this.clearAllLoadSuppressions();
-      this.liveHistoryCollectors.clear();
-      this.discardPrewarmedHistory();
-    });
-    super.onInbound((message) => {
-      const id7 = isRecord19(message.params) && typeof message.params.sessionId === "string" ? message.params.sessionId : void 0;
-      if (id7 && this.loadSuppressions.has(id7)) {
-        if (message.kind === "request") {
-          void (message.method === "session/request_permission" ? this.respond(message.id, { outcome: { outcome: "cancelled" } }) : this.respondError(message.id, -32600, `${this.label} session is not loaded.`)).catch(() => void 0);
-        } else if (message.kind === "notification" && message.method === "session/update") {
-          this.liveHistoryCollectors.get(id7)?.(message);
-        }
-        return;
-      }
-      for (const handler of this.claudeInboundHandlers) handler(message);
-    });
-  }
   /** History events and model catalogs are labelled with the backend that produced them. */
   modelLabel;
   get label() {
@@ -107677,17 +107812,23 @@ var ClaudeAcpClient = class extends CursorAcpClient {
     if (method === "session/load" && typeof id7 === "string") {
       if (this.live.has(id7)) {
         if (!this.liveHistoryCollectors.has(id7)) this.clearLoadSuppression(id7);
-        return this.live.get(id7);
+        return this.touchLive(id7);
       }
       const pending = this.loads.get(id7);
       if (pending) return pending;
-      this.checkSessionLimit();
+      const closing = this.closingSessions.get(id7);
+      const eviction = this.reserveLiveSlot();
+      const budget = timeoutMs ?? ACP_HISTORY_LOAD_TIMEOUT_MS;
       const gen = this.beginLoadSuppression(id7);
       let responded = false;
-      const load = Promise.resolve().then(() => super.call(method, params, timeoutMs)).then((result) => {
+      const load = Promise.all([closing, eviction]).then(() => {
+        if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
+        return super.call(method, params, budget);
+      }).then((result) => {
         responded = true;
         this.assertLoaded(result, id7);
-        this.live.set(id7, result);
+        this.loads.delete(id7);
+        this.rememberLive(id7, result);
         this.historyMetadata.delete(id7);
         this.clearLoadSuppression(id7, gen);
         return result;
@@ -107699,27 +107840,38 @@ var ClaudeAcpClient = class extends CursorAcpClient {
         if (responded || this.shuttingDown || !this.isReady()) {
           this.clearLoadSuppression(id7, gen);
         } else {
-          this.armLoadTombstone(id7, gen, timeoutMs);
+          this.armLoadTombstone(id7, gen, budget);
         }
         throw error62;
       } finally {
-        this.loads.delete(id7);
+        if (this.loads.get(id7) === load) this.loads.delete(id7);
       }
     }
     if (method === "session/new" || method === "session/fork") {
-      this.checkSessionLimit();
+      const eviction = this.reserveLiveSlot(id7);
       this.pendingNew++;
       try {
+        if (eviction) await eviction;
+        if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
         const result = await super.call(method, params, timeoutMs);
         const newId = result?.sessionId;
         if (typeof newId !== "string" || this.shuttingDown) throw new CursorAcpError("ACP_INVALID_SESSION", `${this.label} returned an invalid session.`);
-        this.live.set(newId, result);
+        this.rememberLive(newId, result);
         this.historyMetadata.delete(newId);
         this.clearLoadSuppression(newId);
         return result;
       } finally {
         this.pendingNew--;
       }
+    }
+    if (typeof id7 === "string") this.touchLive(id7);
+    if (method === "session/delete" && typeof id7 === "string") {
+      const result = await super.call(method, params, timeoutMs);
+      this.live.delete(id7);
+      this.historyMetadata.delete(id7);
+      this.evictSessionState(id7);
+      this.onSessionReleased(id7);
+      return result;
     }
     if (method === "session/prompt" && typeof id7 === "string" && !this.liveHistoryCollectors.has(id7)) {
       this.clearLoadSuppression(id7);
@@ -107778,8 +107930,50 @@ var ClaudeAcpClient = class extends CursorAcpClient {
     }
     this.loadSuppressions.clear();
   }
-  checkSessionLimit() {
-    if (this.live.size + this.loads.size + this.pendingNew >= 30) throw new CursorAcpError("ACP_PROCESS_LIMIT", `Too many ${this.label} sessions are active.`);
+  touchLive(id7) {
+    const entry = this.live.get(id7);
+    if (entry) {
+      this.live.delete(id7);
+      this.live.set(id7, entry);
+    }
+    return entry?.result;
+  }
+  rememberLive(id7, result) {
+    this.live.delete(id7);
+    this.live.set(id7, { result });
+    this.onSessionLoaded(id7);
+  }
+  onSessionLoaded(_id) {
+  }
+  onSessionReleased(_id) {
+  }
+  pendingSessionClose(id7) {
+    return this.closingSessions.get(id7);
+  }
+  reserveLiveSlot(exclude) {
+    if (this.live.size + this.loads.size + this.pendingNew < 30) return;
+    let victim;
+    for (const id7 of this.live.keys()) {
+      if (id7 === exclude || this.isSessionBusy(id7) || this.loads.has(id7) || this.liveHistoryCollectors.has(id7) || this.retention.isSessionPinned?.(id7)) continue;
+      victim ??= id7;
+      if (!this.retention.hasOpenStream?.(id7)) {
+        victim = id7;
+        break;
+      }
+    }
+    if (victim === void 0) throw new CursorAcpError("ACP_PROCESS_LIMIT", `Too many ${this.label} sessions are active.`);
+    return this.evictLive(victim);
+  }
+  evictLive(id7) {
+    this.live.delete(id7);
+    this.rememberHistoryMetadata(id7, this.sessionMetadata(id7));
+    this.evictSessionState(id7);
+    if (this.capabilities().sessionCapabilities?.close !== true) return;
+    const closing = super.call("session/close", { sessionId: id7 }, 5e3).then(() => this.onSessionReleased(id7), () => void 0).finally(() => {
+      this.closingSessions.delete(id7);
+    });
+    this.closingSessions.set(id7, closing);
+    return closing;
   }
   assertLoaded(result, sessionId) {
     const id7 = result?.sessionId;
@@ -107788,6 +107982,9 @@ var ClaudeAcpClient = class extends CursorAcpClient {
   }
   isSessionLoaded(sessionId) {
     return this.live.has(sessionId);
+  }
+  sessionLoadToken(sessionId) {
+    return this.live.get(sessionId);
   }
   pendingSessionLoad(sessionId) {
     return this.loads.get(sessionId);
@@ -107832,7 +108029,12 @@ var ClaudeAcpClient = class extends CursorAcpClient {
       const result = await super.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
       responded = true;
       this.assertLoaded(result, sessionId);
-      this.live.set(sessionId, result);
+      const entry = this.live.get(sessionId);
+      if (entry) {
+        entry.result = result;
+        this.touchLive(sessionId);
+      }
+      this.onSessionLoaded(sessionId);
       this.clearLoadSuppression(sessionId, gen);
       signal?.throwIfAborted();
       if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
@@ -107856,6 +108058,7 @@ var ClaudeAcpClient = class extends CursorAcpClient {
       throw error62;
     } finally {
       this.liveHistoryCollectors.delete(sessionId);
+      if (!this.live.has(sessionId)) this.evictSessionState(sessionId);
       this.historyReading = false;
     }
   }
@@ -107869,18 +108072,15 @@ var ClaudeAcpClient = class extends CursorAcpClient {
     const models = isRecord19(modelsRaw) ? modelsRaw : void 0;
     const modes = isRecord19(modesRaw) && Array.isArray(modesRaw.availableModes) ? modesRaw : void 0;
     const commands = isRecord19(commandsRaw) && Array.isArray(commandsRaw.commands) && commandsRaw.commands.length > 0 ? commandsRaw.commands : void 0;
-    if (models !== void 0 || modes !== void 0 || commands !== void 0) {
-      this.historyMetadata.delete(sessionId);
-      this.historyMetadata.set(sessionId, {
-        ...models !== void 0 ? { models } : {},
-        ...modes !== void 0 ? { modes } : {},
-        ...commands !== void 0 ? { commands } : {}
-      });
-      while (this.historyMetadata.size > MAX_HISTORY_METADATA) {
-        const oldest = this.historyMetadata.keys().next().value;
-        if (oldest === void 0) break;
-        this.historyMetadata.delete(oldest);
-      }
+    this.rememberHistoryMetadata(sessionId, { models, modes, commands });
+  }
+  rememberHistoryMetadata(id7, metadata) {
+    if (metadata.models === void 0 && metadata.modes === void 0 && metadata.commands === void 0) return;
+    this.historyMetadata.delete(id7);
+    this.historyMetadata.set(id7, metadata);
+    if (this.historyMetadata.size > MAX_HISTORY_METADATA) {
+      const oldest = this.historyMetadata.keys().next().value;
+      if (oldest !== void 0) this.historyMetadata.delete(oldest);
     }
   }
   /** Keeps at most one warm idle history reader ready for the next `history()` call. */
@@ -108068,6 +108268,7 @@ var TURN_RESET_UPDATES = /* @__PURE__ */ new Set([
 ]);
 var KimiAcpClient = class extends ClaudeAcpClient {
   awaitHistoryCloseOnReturn = true;
+  processLockedSessions = /* @__PURE__ */ new Set();
   activePromptCounts = /* @__PURE__ */ new Map();
   liveHistoryPromises = /* @__PURE__ */ new Map();
   unloadedHistoryPromises = /* @__PURE__ */ new Map();
@@ -108075,6 +108276,7 @@ var KimiAcpClient = class extends ClaudeAcpClient {
   constructor(binary = KIMI_ACP_COMMAND, logger2, spawnAcp, options = {}) {
     super(binary, logger2, spawnAcp, { ...options, args: options.args ?? [...KIMI_ACP_ARGS] }, "kimi");
     super.onUnavailable(() => {
+      this.processLockedSessions.clear();
       this.activePromptCounts.clear();
       this.lastKnownHistory.clear();
     });
@@ -108095,8 +108297,8 @@ var KimiAcpClient = class extends ClaudeAcpClient {
       }
     }
     if (method === "session/load" && id7 !== void 0) {
-      while (this.unloadedHistoryPromises.has(id7)) {
-        await this.unloadedHistoryPromises.get(id7)?.catch(() => void 0);
+      while (this.liveHistoryPromises.has(id7) || this.unloadedHistoryPromises.has(id7)) {
+        await (this.liveHistoryPromises.get(id7) ?? this.unloadedHistoryPromises.get(id7))?.catch(() => void 0);
       }
       return super.call(method, params, timeoutMs);
     }
@@ -108127,7 +108329,12 @@ var KimiAcpClient = class extends ClaudeAcpClient {
       if (inFlightLive) {
         return [...await raceAbortSignal(inFlightLive, signal)];
       }
-      if (this.isSessionLoaded(sessionId)) {
+      const closing = this.pendingSessionClose(sessionId);
+      if (closing) {
+        await raceAbortSignal(closing, signal);
+        continue;
+      }
+      if (this.isSessionLoaded(sessionId) || this.processLockedSessions.has(sessionId)) {
         const read2 = this.startHistoryRead(
           this.liveHistoryPromises,
           sessionId,
@@ -108147,7 +108354,14 @@ var KimiAcpClient = class extends ClaudeAcpClient {
       return [...await raceAbortSignal(read, signal)];
     }
   }
+  onSessionLoaded(id7) {
+    this.processLockedSessions.add(id7);
+  }
+  onSessionReleased(id7) {
+    this.processLockedSessions.delete(id7);
+  }
   async close() {
+    this.processLockedSessions.clear();
     this.activePromptCounts.clear();
     this.lastKnownHistory.clear();
     await super.close();
@@ -111311,6 +111525,7 @@ function isRecord24(value) {
 }
 
 // packages/plugin/src/acp/gateway.ts
+var PINNED_SESSION_METHODS = /* @__PURE__ */ new Set(["dsh/sessionModels", "dsh/sessionModes", "dsh/selectModel", "session/set_mode", "session/fork", "dsh/selectPermission"]);
 var APPROVAL_TTL_MS2 = 5 * 6e4;
 var MAX_SESSION_TITLE_ENTRIES = 256;
 var DETACHED_ACP_APPROVAL_METHODS = /* @__PURE__ */ new Set([
@@ -111347,23 +111562,29 @@ var AcpRemoteGateway = class {
     this.detachedApprovalGraceMs = clampDetachedApprovalGraceSec(detachedApprovalGraceSec) * 1e3;
     this.customCreateAcp = createAcp !== void 0;
     this.createAcp = createAcp ?? ((binary, targetLogger, backend) => {
+      const options = {
+        args: backend.args,
+        cwd: backend.cwd,
+        isSessionPinned: (id7) => this.promptsInProgress.get(id7)?.backend === backend.id || this.sessionOperations.has(`${backend.id}:${id7}`) || [...this.approvals.values()].some((approval) => approval.backend === backend.id && approval.sessionId === id7),
+        hasOpenStream: (id7) => [...this.peers.values()].some((peer) => peer.hasStreamFor(id7))
+      };
       if (backend.id === "antigravity") {
         if (isLegacyAntigravityStreamJsonArgs(backend.args)) {
           return new AntigravityAcpClient(binary, targetLogger, void 0, { args: backend.args, cwd: backend.cwd });
         }
-        return new AntigravityNativeAcpClient(binary, targetLogger, void 0, { args: backend.args, cwd: backend.cwd });
+        return new AntigravityNativeAcpClient(binary, targetLogger, void 0, options);
       }
-      if (backend.id === "claude") return new ClaudeAcpClient(binary, targetLogger, void 0, { args: backend.args, cwd: backend.cwd });
-      if (backend.id === "hermes") return new HermesAcpClient(binary, targetLogger, void 0, { args: backend.args, cwd: backend.cwd });
-      if (backend.id === "kimi") return new KimiAcpClient(binary, targetLogger, void 0, { args: backend.args, cwd: backend.cwd });
-      if (backend.id === "pi") return new PiAcpClient(binary, targetLogger, { args: backend.args, cwd: backend.cwd });
+      if (backend.id === "claude") return new ClaudeAcpClient(binary, targetLogger, void 0, options);
+      if (backend.id === "hermes") return new HermesAcpClient(binary, targetLogger, void 0, options);
+      if (backend.id === "kimi") return new KimiAcpClient(binary, targetLogger, void 0, options);
+      if (backend.id === "pi") return new PiAcpClient(binary, targetLogger, options);
       if (backend.id === "opencode") {
         return new OpencodeAcpClient(binary, targetLogger, void 0, { args: backend.args, cwd: backend.cwd });
       }
       if (backend.id === "cursor") {
-        return new IsolatedAcpClient(binary, targetLogger, { args: backend.args, cwd: backend.cwd, backend: "cursor" });
+        return new IsolatedAcpClient(binary, targetLogger, { ...options, backend: "cursor" });
       }
-      return new ClaudeAcpClient(binary, targetLogger, void 0, { args: backend.args, cwd: backend.cwd }, backend.id);
+      return new ClaudeAcpClient(binary, targetLogger, void 0, options, backend.id);
     });
   }
   backendInstances = /* @__PURE__ */ new Map();
@@ -111375,6 +111596,8 @@ var AcpRemoteGateway = class {
   sessionOwners = /* @__PURE__ */ new Map();
   sessionBackends = /* @__PURE__ */ new Map();
   sessionPermissions = /* @__PURE__ */ new Map();
+  appliedPermissionPresets = /* @__PURE__ */ new WeakMap();
+  sessionOperations = /* @__PURE__ */ new Map();
   approvals = /* @__PURE__ */ new Map();
   approvalExpiryTimer;
   restartAttempts = /* @__PURE__ */ new Map();
@@ -111522,6 +111745,8 @@ var AcpRemoteGateway = class {
       if (this.archivingSessions.has(sessionId)) throw new RpcError("ACP_SESSION_BUSY", "The OpenCode session is being archived.");
       this.opencodeOperations.set(sessionId, (this.opencodeOperations.get(sessionId) ?? 0) + 1);
     }
+    const pin = backend !== void 0 && sessionId !== void 0 && PINNED_SESSION_METHODS.has(call.method) ? `${backend}:${sessionId}` : void 0;
+    if (pin) this.sessionOperations.set(pin, (this.sessionOperations.get(pin) ?? 0) + 1);
     try {
       const result = await this.callInternal(connectionId, call, assertCurrent, diagnosticScope, historySignal);
       assertCurrent();
@@ -111537,6 +111762,11 @@ var AcpRemoteGateway = class {
       );
       throw mapAcpError(error62, includeUpstream);
     } finally {
+      if (pin) {
+        const remaining = (this.sessionOperations.get(pin) ?? 1) - 1;
+        if (remaining) this.sessionOperations.set(pin, remaining);
+        else this.sessionOperations.delete(pin);
+      }
       if (reserve) {
         const remaining = (this.opencodeOperations.get(sessionId) ?? 1) - 1;
         if (remaining) this.opencodeOperations.set(sessionId, remaining);
@@ -111921,8 +112151,7 @@ var AcpRemoteGateway = class {
           fullEvents = cached2.events;
           cachedMeta = cached2.metadata ?? client.lastHistoryMetadata?.(conversationId);
         } else {
-          const cacheEpoch = ++this.historyEpoch;
-          fullEvents = await this.readCatalogHistory(
+          const read = await this.readCatalogHistory(
             backend,
             client,
             client.history.bind(client),
@@ -111931,16 +112160,19 @@ var AcpRemoteGateway = class {
             assertCurrent,
             historySignal
           );
-          cachedMeta = client.lastHistoryMetadata?.(conversationId);
+          fullEvents = read.events;
           if (!this.backendHistoryChains.has(backend)) client.prewarmHistory?.();
-          if (paginated && this.isHistoryEpochValid(conversationId, cacheEpoch)) {
-            this.setPagedHistoryCache(cacheKey, {
-              readEpoch: cacheEpoch,
-              client,
-              cwd: cwd2,
-              events: fullEvents,
-              metadata: cachedMeta
-            });
+          if (this.isHistoryEpochValid(conversationId, read.readEpoch)) {
+            cachedMeta = read.metadata;
+            if (paginated) {
+              this.setPagedHistoryCache(cacheKey, {
+                readEpoch: read.readEpoch,
+                client,
+                cwd: cwd2,
+                events: fullEvents,
+                metadata: cachedMeta
+              });
+            }
           }
         }
         const page = paginated ? sliceAcpHistoryEvents(fullEvents, beforeSeq, maxMessages) : void 0;
@@ -111951,6 +112183,7 @@ var AcpRemoteGateway = class {
           ...page ? { hasMore: page.hasMore, ...page.oldestSeq !== void 0 ? { oldestSeq: page.oldestSeq } : {} } : {},
           running: this.hasTurnInFlight(conversationId),
           ...persistedPreset ? { permissionPreset: persistedPreset } : {},
+          ...cachedMeta?.models !== void 0 ? { models: cachedMeta.models } : {},
           ...nonEmptyModes ? { modes: nonEmptyModes } : {},
           ...cachedMeta?.commands && cachedMeta.commands.length > 0 ? { commands: cachedMeta.commands } : {}
         };
@@ -112064,7 +112297,7 @@ var AcpRemoteGateway = class {
       }
       const acp = this.requireAcp(targetBackend);
       diagnosticScope.authorized = true;
-      const result = await acp.call(call.method, { ...call.params, ...sessionId && this.sessionCwds.get(sessionId) ? { cwd: this.sessionCwds.get(sessionId).cwd, mcpServers: [] } : {} });
+      const result = await acp.call(call.method, { ...call.params, ...sessionId && this.sessionCwds.get(sessionId) ? { cwd: this.sessionCwds.get(sessionId).cwd, mcpServers: [] } : {} }, ACP_HISTORY_LOAD_TIMEOUT_MS);
       assertCurrent();
       const loadedId = readSessionId(result) ?? sessionId;
       if (loadedId !== void 0) {
@@ -112098,32 +112331,38 @@ var AcpRemoteGateway = class {
     if (isSessionMutation(call.method) && sessionId !== void 0) {
       this.requireSessionOwner(connectionId, sessionId);
     }
-    if (call.method === "dsh/sessionModels" || call.method === "dsh/selectModel" || call.method === "dsh/sessionModes" || call.method === "session/set_mode") {
+    const metadataField = call.method === "dsh/sessionModels" ? "models" : call.method === "dsh/sessionModes" ? "modes" : call.method === "dsh/sessionCommands" ? "commands" : void 0;
+    if (metadataField !== void 0 || call.method === "dsh/selectModel" || call.method === "session/set_mode") {
       const preloadBackend = typeof call.params.backend === "string" ? call.params.backend : sessionId ? this.sessionBackends.get(sessionId) : void 0;
-      if (preloadBackend !== void 0 && sessionId !== void 0 && this.requiresCatalogCwd(preloadBackend)) {
-        this.requireSessionOwner(connectionId, sessionId);
-        const cwd2 = await this.catalogSessionCwd(preloadBackend, sessionId);
+      if (preloadBackend !== void 0 && sessionId !== void 0) {
+        const strict = this.requiresCatalogCwd(preloadBackend);
+        if (strict && metadataField !== "commands") this.requireSessionOwner(connectionId, sessionId);
+        const cwd2 = strict && metadataField !== "commands" ? await this.catalogSessionCwd(preloadBackend, sessionId) : void 0;
         assertCurrent();
         const acp = this.requireAcp(preloadBackend);
-        if ((call.method === "dsh/sessionModels" || call.method === "dsh/sessionModes") && acp.isSessionLoaded?.(sessionId) === false) {
-          const cachedMeta = acp.lastHistoryMetadata?.(sessionId);
-          if (call.method === "dsh/sessionModels" && cachedMeta?.models !== void 0) return cachedMeta.models;
-          if (call.method === "dsh/sessionModes" && cachedMeta?.modes !== void 0) return cachedMeta.modes;
+        if (metadataField !== void 0 && acp.isSessionLoaded?.(sessionId) === false) {
+          const entry = this.sessionCwds.get(sessionId);
+          const paged = entry?.backend === preloadBackend ? this.getPagedHistoryCache(`${preloadBackend}:${sessionId}`, acp, sessionId, entry.cwd)?.metadata : void 0;
+          const cached2 = acp.lastHistoryMetadata?.(sessionId)?.[metadataField] ?? paged?.[metadataField];
+          if (metadataField === "commands") return { commands: cached2 ?? [] };
+          if (cached2 !== void 0) return cached2;
         }
-        diagnosticScope.authorized = true;
-        await acp.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] });
-        assertCurrent();
-      } else if (preloadBackend === "cursor" && sessionId !== void 0) {
-        if (!this.sessionCwds.has(sessionId) && this.isNativeCatalogBackend("cursor")) {
-          await this.listCatalogSessions("cursor").catch(() => void 0);
-          assertCurrent();
-        }
-        const entry = this.sessionCwds.get(sessionId);
-        if (entry?.backend === "cursor") {
-          this.requireSessionOwner(connectionId, sessionId);
+        if (cwd2 !== void 0) {
           diagnosticScope.authorized = true;
-          await this.requireAcp("cursor").call("session/load", { sessionId, cwd: entry.cwd, mcpServers: [] });
+          await acp.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
           assertCurrent();
+        } else if (preloadBackend === "cursor" && metadataField !== "commands") {
+          if (!this.sessionCwds.has(sessionId) && this.isNativeCatalogBackend("cursor")) {
+            await this.listCatalogSessions("cursor").catch(() => void 0);
+            assertCurrent();
+          }
+          const entry = this.sessionCwds.get(sessionId);
+          if (entry?.backend === "cursor") {
+            this.requireSessionOwner(connectionId, sessionId);
+            diagnosticScope.authorized = true;
+            await acp.call("session/load", { sessionId, cwd: entry.cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
+            assertCurrent();
+          }
         }
       }
     }
@@ -112137,6 +112376,7 @@ var AcpRemoteGateway = class {
       const result = await this.requireAcp(session2.backend).call(call.method, { ...call.params, cwd: session2.cwd });
       assertCurrent();
       this.sessionBackends.set(sessionId, session2.backend);
+      this.invalidateSessionHistory(sessionId);
       return sanitizeSessionResult(result);
     }
     if (call.method === "session/set_mode") {
@@ -112146,6 +112386,10 @@ var AcpRemoteGateway = class {
       diagnosticScope.authorized = true;
       const result = await acp.call("session/set_mode", { sessionId, modeId: call.params.modeId });
       assertCurrent();
+      const token = acp.sessionLoadToken?.(sessionId);
+      const preset = this.sessionPermissions.get(sessionId);
+      if (token && preset) this.appliedPermissionPresets.set(token, preset);
+      this.invalidateSessionHistory(sessionId);
       return sanitizeSessionResult(result);
     }
     if (call.method === "dsh/sessionModes" || call.method === "dsh/sessionCommands") {
@@ -112171,6 +112415,10 @@ var AcpRemoteGateway = class {
       }
       const session2 = this.sessionCwds.get(sessionId);
       diagnosticScope.authorized = true;
+      if (session2?.backend === backend && acp.isSessionLoaded?.(sessionId) === false) {
+        await acp.call("session/load", { sessionId, cwd: session2.cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
+        assertCurrent();
+      }
       const result = await acp.call("session/fork", { sessionId, ...session2 ? { cwd: session2.cwd } : {} });
       assertCurrent();
       const forkedId = readSessionId(result);
@@ -112187,12 +112435,29 @@ var AcpRemoteGateway = class {
       if (preset !== "workspace-write" && preset !== "danger-full-access") {
         throw new RpcError("INVALID_MESSAGE", "Unknown permission preset.");
       }
+      const backend = typeof call.params.backend === "string" ? call.params.backend : this.sessionBackends.get(sessionId);
+      const client = backend === void 0 ? void 0 : this.backendInstances.get(backend)?.client;
+      if (backend !== void 0 && client?.isSessionLoaded?.(sessionId) === false) {
+        const cwd2 = await this.catalogSessionCwd(backend, sessionId);
+        assertCurrent();
+        await client.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
+        assertCurrent();
+      }
       this.sessionPermissions.set(sessionId, preset);
       await this.workspaceStore.setSessionPermission(sessionId, preset);
       assertCurrent();
-      const backend = typeof call.params.backend === "string" ? call.params.backend : this.sessionBackends.get(sessionId);
       if (backend) {
-        await this.syncPermissionModeIfCompatible(backend, sessionId, preset).catch(() => void 0);
+        const token = client?.sessionLoadToken?.(sessionId);
+        if (token) this.appliedPermissionPresets.delete(token);
+        try {
+          await this.syncPermissionModeIfCompatible(backend, sessionId, preset);
+          assertCurrent();
+          if (token) this.appliedPermissionPresets.set(token, preset);
+        } catch (error62) {
+          if (client?.sessionLoadToken) throw error62;
+        } finally {
+          this.invalidateSessionHistory(sessionId);
+        }
       }
       return { preset };
     }
@@ -112211,7 +112476,8 @@ var AcpRemoteGateway = class {
       this.promptsInProgress.set(sessionId, task);
       this.cancelledSessions.delete(sessionId);
       const preparationBackend = this.sessionBackends.get(sessionId);
-      if (preparationBackend && (scoped || this.requiresPrePromptLoad(preparationBackend))) {
+      const supportsRetention = task.client.sessionLoadToken !== void 0;
+      if (preparationBackend && (scoped || this.requiresPrePromptLoad(preparationBackend) || task.client.isSessionLoaded?.(sessionId) === false || supportsRetention && this.sessionPermissions.has(sessionId))) {
         const preparation = { cancelled: false, turnId: task.turnId };
         this.preparingPrompts.set(sessionId, preparation);
         try {
@@ -112219,7 +112485,15 @@ var AcpRemoteGateway = class {
           if (preparation.cancelled) return { accepted: false, stopReason: "cancelled" };
           assertCurrent();
           diagnosticScope.authorized = true;
-          await task.client.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] });
+          await task.client.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
+          assertCurrent();
+          const preset = this.sessionPermissions.get(sessionId);
+          const token = task.client.sessionLoadToken?.(sessionId);
+          if (!preparation.cancelled && token && (preset === "workspace-write" || preset === "danger-full-access") && this.appliedPermissionPresets.get(token) !== preset) {
+            await this.syncPermissionModeIfCompatible(backend, sessionId, preset);
+            assertCurrent();
+            this.appliedPermissionPresets.set(token, preset);
+          }
           if (preparation.cancelled) return { accepted: false, stopReason: "cancelled" };
           assertCurrent();
         } catch (error62) {
@@ -112377,7 +112651,6 @@ var AcpRemoteGateway = class {
       }
     }
     for (const instance of this.backendInstances.values()) {
-      ;
       instance.client.invalidateHistoryMetadata?.(sessionId);
     }
   }
@@ -112427,7 +112700,7 @@ var AcpRemoteGateway = class {
     const key = `${backend}:${conversationId}`;
     let read = this.pendingHistoryReads.get(key);
     if (read === void 0 || read.client !== client || read.controller.signal.aborted || !this.isHistoryEpochValid(conversationId, read.readEpoch)) {
-      const readEpoch = ++this.historyEpoch;
+      const readEpoch2 = ++this.historyEpoch;
       const controller2 = new AbortController();
       const waiters2 = /* @__PURE__ */ new Set();
       const previous = this.backendHistoryChains.get(backend) ?? Promise.resolve();
@@ -112447,17 +112720,22 @@ var AcpRemoteGateway = class {
         if (this.requireAcp(backend) !== client) {
           throw new RpcError("CURSOR_UNAVAILABLE", "The ACP backend is not ready.");
         }
-        return history2(conversationId, cwd2, controller2.signal);
+        const events = await history2(conversationId, cwd2, controller2.signal);
+        if (!this.isHistoryEpochValid(conversationId, readEpoch2)) {
+          client.invalidateHistoryMetadata?.(conversationId);
+          return { events };
+        }
+        return { events, metadata: client.lastHistoryMetadata?.(conversationId) };
       }).finally(() => {
         if (this.backendHistoryChains.get(backend) === nextChain) this.backendHistoryChains.delete(backend);
         if (this.pendingHistoryReads.get(key)?.promise === promise3) this.pendingHistoryReads.delete(key);
       });
       const nextChain = promise3.then(() => void 0, () => void 0);
       this.backendHistoryChains.set(backend, nextChain);
-      read = { client, readEpoch, controller: controller2, waiters: waiters2, promise: promise3 };
+      read = { client, readEpoch: readEpoch2, controller: controller2, waiters: waiters2, promise: promise3 };
       this.pendingHistoryReads.set(key, read);
     }
-    const { controller, waiters, promise: promise2 } = read;
+    const { controller, waiters, promise: promise2, readEpoch } = read;
     waiters.add(assertCurrent);
     const onAbort = () => {
       waiters.delete(assertCurrent);
@@ -112465,9 +112743,9 @@ var AcpRemoteGateway = class {
     };
     signal?.addEventListener("abort", onAbort, { once: true });
     try {
-      const events = await promise2;
+      const result = await promise2;
       assertCurrent();
-      return events;
+      return { ...result, readEpoch };
     } finally {
       signal?.removeEventListener("abort", onAbort);
       waiters.delete(assertCurrent);
