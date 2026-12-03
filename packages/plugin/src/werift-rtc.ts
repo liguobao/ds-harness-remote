@@ -8,6 +8,7 @@
  */
 
 import { createSocket } from 'node:dgram'
+import { createRequire } from 'node:module'
 import { isIPv6 } from 'node:net'
 import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os'
 import type {
@@ -22,8 +23,13 @@ import type {
   RtcStats,
 } from '@dsh-remote/webrtc'
 import { isTailscaleInterface, summarizeAddress, summarizeIceCandidate } from '@dsh-remote/webrtc'
-import { normalizeSdpMLineIndex } from '@dsh-remote/protocol'
-import { loadExternalNativeRtcFactory } from './native-rtc-helper.js'
+import {
+  isElectronRuntime,
+  isExternalNativeRtcDisabled,
+  loadExternalNativeRtcFactory,
+  resetExternalNativeRtcCacheForTests,
+  resolveNativeRtcRequireFrom,
+} from './native-rtc-helper.js'
 
 interface WeriftModule {
   RTCPeerConnection: new (config?: WeriftConfig) => WeriftPeerConnection
@@ -85,63 +91,25 @@ interface WeriftDataChannel {
 
 let cachedFactory: RtcPeerConnectionFactory | undefined
 let cachedWerift: WeriftModule | undefined
-let cachedNativeFactory: RtcPeerConnectionFactory | undefined
 
-interface NativeRtcModule {
-  RTCPeerConnection?: new (config?: { iceServers?: RtcIceServer[]; iceTransportPolicy?: 'all' | 'relay' }) => NativePeerConnection
-  default?: {
-    RTCPeerConnection?: new (config?: { iceServers?: RtcIceServer[]; iceTransportPolicy?: 'all' | 'relay' }) => NativePeerConnection
-  }
-}
-
-interface NativePeerConnection {
-  connectionState: string
-  iceConnectionState: string
-  iceGatheringState: string
-  signalingState: string
-  readonly localDescription?: RtcSessionDescriptionInit | null
-  onconnectionstatechange: (() => void) | null
-  oniceconnectionstatechange: (() => void) | null
-  onicegatheringstatechange: (() => void) | null
-  onicecandidate: ((event: { candidate: NativeIceCandidate | null }) => void) | null
-  ondatachannel: ((event: { channel: NativeDataChannel }) => void) | null
-  createDataChannel(label: string, options?: RtcDataChannelInit): NativeDataChannel
-  createOffer(): Promise<RtcSessionDescriptionInit>
-  createAnswer(): Promise<RtcSessionDescriptionInit>
-  setLocalDescription(description?: RtcSessionDescriptionInit): Promise<void>
-  setRemoteDescription(description: RtcSessionDescriptionInit): Promise<void>
-  addIceCandidate(candidate?: RtcIceCandidateInit | null): Promise<void>
-  getStats(): Promise<RtcStats>
-  close(): void
-}
-
-interface NativeIceCandidate extends RtcIceCandidateInit {
-  toJSON?: () => RtcIceCandidateInit
-}
-
-interface NativeDataChannel {
-  readonly label: string
-  readonly ordered: boolean
-  readyState: string
-  bufferedAmount: number
-  binaryType: string
-  onopen: (() => void) | null
-  onclose: (() => void) | null
-  onerror: (() => void) | null
-  onmessage: ((event: { data: unknown }) => void) | null
-  onbufferedamountlow: (() => void) | null
-  send(data: Buffer | ArrayBuffer | string): void
-  close(): void
+function warmDefaultWeriftOnNativeCrash(): void {
+  void loadWeriftFactory().catch(() => undefined)
 }
 
 /** Use werift on Linux without glibc to avoid loading an incompatible native RTC binary. */
 export async function loadNodeRtcFactory(options: WeriftFactoryOptions = {}): Promise<RtcPeerConnectionFactory | undefined> {
-  const nativeFactory = process.env.DSH_REMOTE_WEBRTC_BACKEND === 'werift' || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion())
-    ? undefined
-    : isElectronRuntime()
-      ? await loadExternalNativeRtcFactory().catch(() => undefined)
-      : await loadNativeRtcFactory().catch(() => undefined)
-  const factory = nativeFactory ?? await loadWeriftFactory(options)
+  const nativeAllowed = process.env.DSH_REMOTE_WEBRTC_BACKEND !== 'werift'
+    && !shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion())
+    && !isExternalNativeRtcDisabled()
+    && (isElectronRuntime() || canResolveNativeRtc())
+  const nativeFactory = nativeAllowed
+    ? await loadExternalNativeRtcFactory({
+        onUnexpectedCrash: warmDefaultWeriftOnNativeCrash,
+      }).catch(() => undefined)
+    : undefined
+  const factory = nativeFactory !== undefined
+    ? wrapNativeRuntimeFallbackFactory(nativeFactory, options)
+    : await loadWeriftFactory(options)
   return factory === undefined ? undefined : wrapLocalCandidateFilterFactory(factory, options)
 }
 
@@ -154,8 +122,19 @@ function linuxGlibcVersion(): string | undefined {
   try {
     const report = process.report.getReport() as { header?: { glibcVersionRuntime?: unknown } }
     const version = report.header?.glibcVersionRuntime
-    return typeof version === 'string' ? version : undefined
+    return typeof version === 'string' && version.trim().length > 0 ? version : undefined
   } catch { return undefined }
+}
+
+/** Reset module-level RTC factory caches between isolated unit test scenarios. */
+export function resetNodeRtcFactoryCacheForTests(): void {
+  cachedFactory = undefined
+  cachedWerift = undefined
+  resetExternalNativeRtcCacheForTests()
+}
+
+export function isWeriftLoadedForTests(): boolean {
+  return cachedWerift !== undefined
 }
 
 /** Load (once) a werift-backed factory, or `undefined` when it cannot be loaded. */
@@ -175,62 +154,249 @@ export async function loadWeriftFactory(options: WeriftFactoryOptions = {}): Pro
   }
 }
 
-async function loadNativeRtcFactory(): Promise<RtcPeerConnectionFactory | undefined> {
-  if (cachedNativeFactory !== undefined) return cachedNativeFactory
+function canResolveNativeRtc(): boolean {
+  if (typeof import.meta.resolve === 'function') {
+    try {
+      import.meta.resolve('@roamhq/wrtc')
+      return true
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code
+      if (code !== 'ERR_MODULE_NOT_FOUND') return false
+    }
+  }
   try {
-    const wrtc = (await import('@roamhq/wrtc')) as unknown as NativeRtcModule
-    const RTCPeerConnection = wrtc.RTCPeerConnection ?? wrtc.default?.RTCPeerConnection
-    if (RTCPeerConnection === undefined) return undefined
-    cachedNativeFactory = buildNativeRtcFactory(RTCPeerConnection)
-    return cachedNativeFactory
+    createRequire(resolveNativeRtcRequireFrom()).resolve('@roamhq/wrtc')
+    return true
   } catch {
-    return undefined
+    return false
   }
 }
 
-function isElectronRuntime(): boolean {
-  const versions = process.versions as NodeJS.ProcessVersions & { electron?: string }
-  return typeof versions.electron === 'string' || process.env.ELECTRON_RUN_AS_NODE === '1'
-}
-
-function buildNativeRtcFactory(
-  RTCPeerConnection: new (config?: { iceServers?: RtcIceServer[]; iceTransportPolicy?: 'all' | 'relay' }) => NativePeerConnection,
+/**
+ * Wrap a native RTC factory so once an unexpected child crash disables the
+ * native backend, subsequent PeerConnections fall back to `werift`.
+ */
+export function wrapNativeRuntimeFallbackFactory(
+  nativeFactory: RtcPeerConnectionFactory,
+  options: WeriftFactoryOptions = {},
+  loadFallbackFactory: () => Promise<RtcPeerConnectionFactory | undefined> = () => loadWeriftFactory(options),
 ): RtcPeerConnectionFactory {
+  let resolved: RtcPeerConnectionFactory | undefined
+  let pending: Promise<RtcPeerConnectionFactory | undefined> | undefined
+  const warmFallback = (): Promise<RtcPeerConnectionFactory | undefined> => {
+    pending ??= loadFallbackFactory().then(factory => {
+      resolved = factory
+      return factory
+    })
+    return pending
+  }
   return {
     create(configuration) {
-      const raw = new RTCPeerConnection({ iceServers: configuration.iceServers, iceTransportPolicy: configuration.iceTransportPolicy })
-      return {
-        get connectionState(): string { return raw.connectionState },
-        get iceConnectionState(): string { return raw.iceConnectionState },
-        get iceGatheringState(): string { return raw.iceGatheringState },
-        get signalingState(): string { return raw.signalingState },
-        get localDescription(): RtcSessionDescriptionInit | null | undefined { return raw.localDescription },
-        set onconnectionstatechange(value) { raw.onconnectionstatechange = value },
-        get onconnectionstatechange() { return raw.onconnectionstatechange },
-        set oniceconnectionstatechange(value) { raw.oniceconnectionstatechange = value },
-        get oniceconnectionstatechange() { return raw.oniceconnectionstatechange },
-        set onicegatheringstatechange(value) { raw.onicegatheringstatechange = value },
-        get onicegatheringstatechange() { return raw.onicegatheringstatechange },
-        set onicecandidate(value) {
-          raw.onicecandidate = value === null ? null : event => value({
-            candidate: event.candidate === null ? null : normalizeNativeCandidate(event.candidate),
-          })
-        },
-        get onicecandidate() { return raw.onicecandidate as ((event: { candidate: RtcIceCandidateInit | null }) => void) | null },
-        set ondatachannel(value) {
-          raw.ondatachannel = value === null ? null : event => value({ channel: adaptNativeDataChannel(event.channel) })
-        },
-        get ondatachannel() { return raw.ondatachannel as ((event: { channel: RtcDataChannel }) => void) | null },
-        createDataChannel(label, options) { return adaptNativeDataChannel(raw.createDataChannel(label, options)) },
-        createOffer() { return raw.createOffer() },
-        createAnswer() { return raw.createAnswer() },
-        setLocalDescription(description) { return raw.setLocalDescription(description) },
-        setRemoteDescription(description) { return raw.setRemoteDescription(description) },
-        addIceCandidate(candidate) { return raw.addIceCandidate(candidate) },
-        getStats() { return raw.getStats() },
-        close() { raw.close() },
-      }
+      if (!isExternalNativeRtcDisabled()) return nativeFactory.create(configuration)
+      if (resolved !== undefined) return resolved.create(configuration)
+      return new DeferredFallbackPeerConnection(warmFallback().then(factory => factory?.create(configuration)))
     },
+  }
+}
+
+const MAX_DEFERRED_SEND_QUEUE_BYTES = 4 * 1024 * 1024
+
+function dataByteLength(data: ArrayBuffer | string): number {
+  return typeof data === 'string' ? Buffer.byteLength(data) : data.byteLength
+}
+
+class DeferredFallbackDataChannel implements RtcDataChannel {
+  readyState: RtcDataChannel['readyState'] = 'connecting'
+  binaryType = 'arraybuffer'
+  onopen: (() => void) | null = null
+  onmessage: ((event: { data: ArrayBuffer | string }) => void) | null = null
+  onclose: (() => void) | null = null
+  onerror: (() => void) | null = null
+  onbufferedamountlow: (() => void) | null = null
+
+  private real: RtcDataChannel | undefined
+  private closed = false
+  private queuedSends: Array<ArrayBuffer | string> = []
+  private queuedBytes = 0
+
+  constructor(readonly label: string, readonly ordered: boolean) {}
+
+  get bufferedAmount(): number {
+    return this.real?.bufferedAmount ?? this.queuedBytes
+  }
+
+  attach(channel: RtcDataChannel): void {
+    if (this.closed || this.readyState === 'closed') {
+      channel.close()
+      this.queuedSends = []
+      this.queuedBytes = 0
+      return
+    }
+    this.real = channel
+    channel.binaryType = this.binaryType
+    channel.onopen = () => {
+      this.readyState = channel.readyState
+      this.onopen?.()
+    }
+    channel.onmessage = event => {
+      this.onmessage?.(event)
+    }
+    channel.onclose = () => {
+      this.readyState = channel.readyState
+      this.onclose?.()
+    }
+    channel.onerror = () => {
+      this.onerror?.()
+    }
+    channel.onbufferedamountlow = () => {
+      this.onbufferedamountlow?.()
+    }
+    const pending = this.queuedSends.splice(0)
+    this.queuedBytes = 0
+    for (const data of pending) channel.send(data)
+  }
+
+  fail(): void {
+    if (this.readyState === 'closed') return
+    this.readyState = 'closed'
+    this.queuedSends = []
+    this.queuedBytes = 0
+    this.onerror?.()
+    this.onclose?.()
+  }
+
+  send(data: ArrayBuffer | string): void {
+    if (this.closed || this.readyState === 'closed') return
+    if (this.real !== undefined) {
+      this.real.send(data)
+      return
+    }
+    const bytes = dataByteLength(data)
+    if (this.queuedBytes + bytes > MAX_DEFERRED_SEND_QUEUE_BYTES) {
+      throw new Error(`deferred fallback data channel send queue exceeded ${MAX_DEFERRED_SEND_QUEUE_BYTES} bytes`)
+    }
+    this.queuedSends.push(data)
+    this.queuedBytes += bytes
+  }
+
+  close(): void {
+    if (this.closed) return
+    this.closed = true
+    this.readyState = 'closed'
+    this.queuedSends = []
+    this.queuedBytes = 0
+    this.real?.close()
+  }
+}
+
+class DeferredFallbackPeerConnection implements RtcPeerConnection {
+  onconnectionstatechange: (() => void) | null = null
+  oniceconnectionstatechange: (() => void) | null = null
+  onicegatheringstatechange: (() => void) | null = null
+  onicecandidate: ((event: { candidate: RtcIceCandidateInit | null }) => void) | null = null
+  ondatachannel: ((event: { channel: RtcDataChannel }) => void) | null = null
+
+  private real: RtcPeerConnection | undefined
+  private closed = false
+  private failed = false
+  private readonly channels: Array<{ label: string; options?: RtcDataChannelInit; wrapper: DeferredFallbackDataChannel }> = []
+  private readonly ready: Promise<RtcPeerConnection>
+
+  constructor(realPromise: Promise<RtcPeerConnection | undefined>) {
+    this.ready = realPromise.then(real => {
+      if (real === undefined) {
+        if (!this.closed) this.markFailed()
+        throw new Error('werift fallback backend is unavailable')
+      }
+      if (this.closed) {
+        real.close()
+        return real
+      }
+      this.real = real
+      real.onconnectionstatechange = () => this.onconnectionstatechange?.()
+      real.oniceconnectionstatechange = () => this.oniceconnectionstatechange?.()
+      real.onicegatheringstatechange = () => this.onicegatheringstatechange?.()
+      real.onicecandidate = event => this.onicecandidate?.(event)
+      real.ondatachannel = event => this.ondatachannel?.(event)
+      for (const entry of this.channels) {
+        entry.wrapper.attach(real.createDataChannel(entry.label, entry.options))
+      }
+      return real
+    }).catch(error => {
+      if (!this.closed) this.markFailed()
+      throw error
+    })
+    void this.ready.catch(() => undefined)
+  }
+
+  get connectionState(): string {
+    return this.failed ? 'failed' : this.closed ? 'closed' : (this.real?.connectionState ?? 'new')
+  }
+
+  get iceConnectionState(): string {
+    return this.failed ? 'failed' : this.closed ? 'closed' : (this.real?.iceConnectionState ?? 'new')
+  }
+
+  get iceGatheringState(): string {
+    return this.real?.iceGatheringState ?? 'new'
+  }
+
+  get signalingState(): string {
+    return this.closed ? 'closed' : (this.real?.signalingState ?? 'stable')
+  }
+
+  createDataChannel(label: string, options?: RtcDataChannelInit): RtcDataChannel {
+    if (this.real !== undefined) return this.real.createDataChannel(label, options)
+    const wrapper = new DeferredFallbackDataChannel(label, options?.ordered ?? true)
+    if (this.closed) {
+      wrapper.close()
+      return wrapper
+    }
+    if (this.failed) {
+      wrapper.fail()
+      return wrapper
+    }
+    this.channels.push({ label, options, wrapper })
+    return wrapper
+  }
+
+  async createOffer(): Promise<RtcSessionDescriptionInit> {
+    return (await this.ready).createOffer()
+  }
+
+  async createAnswer(): Promise<RtcSessionDescriptionInit> {
+    return (await this.ready).createAnswer()
+  }
+
+  async setLocalDescription(description?: RtcSessionDescriptionInit): Promise<void> {
+    await (await this.ready).setLocalDescription(description)
+  }
+
+  async setRemoteDescription(description: RtcSessionDescriptionInit): Promise<void> {
+    await (await this.ready).setRemoteDescription(description)
+  }
+
+  async addIceCandidate(candidate?: RtcIceCandidateInit): Promise<void> {
+    await (await this.ready).addIceCandidate(candidate)
+  }
+
+  async getStats(): Promise<RtcStats> {
+    return (await this.ready).getStats()
+  }
+
+  close(): void {
+    if (this.closed) return
+    this.closed = true
+    for (const entry of this.channels) entry.wrapper.close()
+    this.real?.close()
+  }
+
+  private markFailed(): void {
+    if (this.failed) return
+    this.failed = true
+    for (const entry of this.channels) entry.wrapper.fail()
+    this.onconnectionstatechange?.()
+    this.oniceconnectionstatechange?.()
   }
 }
 
@@ -355,65 +521,12 @@ function adaptDataChannel(raw: WeriftDataChannel): RtcDataChannel {
   }
 }
 
-function adaptNativeDataChannel(raw: NativeDataChannel): RtcDataChannel {
-  let onmessage: ((event: { data: ArrayBuffer | string }) => void) | null = null
-  return {
-    get label(): string { return raw.label },
-    get ordered(): boolean { return raw.ordered },
-    get readyState() { return raw.readyState as RtcDataChannel['readyState'] },
-    get bufferedAmount(): number { return raw.bufferedAmount },
-    get binaryType(): string { return raw.binaryType },
-    set binaryType(value: string) { raw.binaryType = value },
-    set onopen(value: (() => void) | null) { raw.onopen = value },
-    get onopen(): (() => void) | null { return raw.onopen },
-    set onmessage(value: ((event: { data: ArrayBuffer | string }) => void) | null) {
-      onmessage = value
-      raw.onmessage = value === null ? null : event => value({ data: normalizeNativeMessageData(event.data) })
-    },
-    get onmessage(): ((event: { data: ArrayBuffer | string }) => void) | null { return onmessage },
-    set onclose(value: (() => void) | null) { raw.onclose = value },
-    get onclose(): (() => void) | null { return raw.onclose },
-    set onerror(value: (() => void) | null) { raw.onerror = value },
-    get onerror(): (() => void) | null { return raw.onerror },
-    set onbufferedamountlow(value: (() => void) | null) { raw.onbufferedamountlow = value },
-    get onbufferedamountlow(): (() => void) | null { return raw.onbufferedamountlow },
-    send(data: ArrayBuffer | string) {
-      raw.send(typeof data === 'string' ? data : Buffer.from(data))
-    },
-    close() { raw.close() },
-  }
-}
-
 function toArrayBuffer(data: string | Uint8Array): ArrayBuffer | string {
   if (typeof data === 'string') return data
   // `Buffer.prototype.slice()` (unlike `Uint8Array.prototype.slice()`) returns a
   // *view* over the pooled 8 KiB receive buffer, so slicing the underlying
   // ArrayBuffer by byte offset/length is required to extract just the message.
   return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer
-}
-
-function normalizeNativeCandidate(candidate: NativeIceCandidate): RtcIceCandidateInit {
-  const json = typeof candidate.toJSON === 'function'
-    ? candidate.toJSON()
-    : {
-        candidate: candidate.candidate,
-        sdpMid: candidate.sdpMid,
-        sdpMLineIndex: candidate.sdpMLineIndex,
-        usernameFragment: candidate.usernameFragment,
-      }
-  return {
-    ...json,
-    sdpMLineIndex: normalizeSdpMLineIndex(json.sdpMLineIndex),
-  }
-}
-
-function normalizeNativeMessageData(data: unknown): ArrayBuffer | string {
-  if (typeof data === 'string') return data
-  if (data instanceof ArrayBuffer) return data
-  if (ArrayBuffer.isView(data)) {
-    return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer
-  }
-  return new Uint8Array().buffer
 }
 
 /**

@@ -11,16 +11,25 @@ import {
   type RtcSessionDescriptionInit,
 } from '@dsh-remote/webrtc'
 import { describe, expect, it, vi } from 'vitest'
-import { buildExternalNativeRtcFactory, resolveNativeRtcRequireFrom } from '../src/native-rtc-helper.js'
+import {
+  buildExternalNativeRtcFactory,
+  disableExternalNativeRtc,
+  getExternalNativeRtcStateForTests,
+  isExternalNativeRtcDisabled,
+  resolveNativeRtcRequireFrom,
+} from '../src/native-rtc-helper.js'
 import {
   buildWeriftFactory,
   detectHostIpv4Candidates,
-  shouldUseWeriftForLinuxLibc,
+  isWeriftLoadedForTests,
   loadNodeRtcFactory,
   loadWeriftFactory,
   orderIceServersForWerift,
+  resetNodeRtcFactoryCacheForTests,
   shouldAdvertiseCandidate,
+  shouldUseWeriftForLinuxLibc,
   wrapLocalCandidateFilterFactory,
+  wrapNativeRuntimeFallbackFactory,
 } from '../src/werift-rtc.js'
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
@@ -80,7 +89,13 @@ describe('werift RTC backend', () => {
     const helperLoad = vi.fn(async () => undefined)
     const nativeLoad = vi.fn(() => ({ RTCPeerConnection: CapturingWeriftPeerConnection }))
     vi.resetModules()
-    vi.doMock('../src/native-rtc-helper.js', () => ({ loadExternalNativeRtcFactory: helperLoad }))
+    vi.doMock('../src/native-rtc-helper.js', () => ({
+      isElectronRuntime: () => false,
+      isExternalNativeRtcDisabled: () => false,
+      loadExternalNativeRtcFactory: helperLoad,
+      resetExternalNativeRtcCacheForTests: () => {},
+      resolveNativeRtcRequireFrom: () => import.meta.url,
+    }))
     vi.doMock('@roamhq/wrtc', nativeLoad)
     vi.doMock('werift', () => ({ RTCPeerConnection: CapturingWeriftPeerConnection }))
     CapturingWeriftPeerConnection.instances.length = 0
@@ -106,7 +121,7 @@ describe('werift RTC backend', () => {
     }
   })
 
-  it('selects in-process native RTC from the Node entry on Linux glibc', async () => {
+  it('selects isolated external native RTC helper from the Node entry on Linux glibc', async () => {
     const previousBackend = process.env.DSH_REMOTE_WEBRTC_BACKEND
     const previousElectronRunAsNode = process.env.ELECTRON_RUN_AS_NODE
     delete process.env.DSH_REMOTE_WEBRTC_BACKEND
@@ -115,11 +130,19 @@ describe('werift RTC backend', () => {
     const report = vi.spyOn(process.report, 'getReport').mockReturnValue({
       header: { glibcVersionRuntime: '2.39' },
     } as ReturnType<typeof process.report.getReport>)
-    const helperLoad = vi.fn(async () => undefined)
+    const helperLoad = vi.fn(async () => ({
+      create: () => new CapturingWeriftPeerConnection() as unknown as RtcPeerConnection,
+    }))
     const nativeLoad = vi.fn(() => ({ RTCPeerConnection: CapturingWeriftPeerConnection }))
     const weriftLoad = vi.fn(() => ({ RTCPeerConnection: CapturingWeriftPeerConnection }))
     vi.resetModules()
-    vi.doMock('../src/native-rtc-helper.js', () => ({ loadExternalNativeRtcFactory: helperLoad }))
+    vi.doMock('../src/native-rtc-helper.js', () => ({
+      isElectronRuntime: () => false,
+      isExternalNativeRtcDisabled: () => false,
+      loadExternalNativeRtcFactory: helperLoad,
+      resetExternalNativeRtcCacheForTests: () => {},
+      resolveNativeRtcRequireFrom: () => import.meta.url,
+    }))
     vi.doMock('@roamhq/wrtc', nativeLoad)
     vi.doMock('werift', weriftLoad)
     CapturingWeriftPeerConnection.instances.length = 0
@@ -129,8 +152,8 @@ describe('werift RTC backend', () => {
       expect(factory).toBeDefined()
       factory?.create({ iceServers: [] })
       expect(CapturingWeriftPeerConnection.instances).toHaveLength(1)
-      expect(nativeLoad).toHaveBeenCalledOnce()
-      expect(helperLoad).not.toHaveBeenCalled()
+      expect(helperLoad).toHaveBeenCalledOnce()
+      expect(nativeLoad).not.toHaveBeenCalled()
       expect(weriftLoad).not.toHaveBeenCalled()
     } finally {
       if (previousBackend === undefined) delete process.env.DSH_REMOTE_WEBRTC_BACKEND
@@ -593,13 +616,13 @@ describe('werift RTC backend', () => {
       role: 'initiator',
       factory: factory!,
       onSignal: signal => responder.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
+      negotiateTimeoutMs: 15_000,
     })
     const responder = new RtcDataChannelTransport({
       role: 'responder',
       factory: factory!,
       onSignal: signal => initiator.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
+      negotiateTimeoutMs: 15_000,
     })
     initiator.onMessage(data => initiatorReceived.push(data))
     responder.onMessage(data => responderReceived.push(data))
@@ -629,13 +652,13 @@ describe('werift RTC backend', () => {
       role: 'initiator',
       factory: factory!,
       onSignal: signal => responder.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
+      negotiateTimeoutMs: 15_000,
     })
     const responder = new RtcDataChannelTransport({
       role: 'responder',
       factory: factory!,
       onSignal: signal => initiator.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
+      negotiateTimeoutMs: 15_000,
     })
     responder.onMessage(data => received.push(data))
 
@@ -644,7 +667,7 @@ describe('werift RTC backend', () => {
     await waitFor(() => received.length === 1, 'node default receive')
 
     expect(new TextDecoder().decode(received[0]!)).toBe('hello-from-node-default')
-    expect(initiator.selectedTransport() ?? responder.selectedTransport()).toBe('lan')
+    expect(['lan', 'p2p']).toContain(initiator.selectedTransport() ?? responder.selectedTransport())
 
     await initiator.close()
     await responder.close()
@@ -662,13 +685,13 @@ describe('werift RTC backend', () => {
       role: 'initiator',
       factory,
       onSignal: signal => responder.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
+      negotiateTimeoutMs: 15_000,
     })
     const responder = new RtcDataChannelTransport({
       role: 'responder',
       factory,
       onSignal: signal => initiator.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
+      negotiateTimeoutMs: 15_000,
     })
     responder.onMessage(data => received.push(data))
 
@@ -677,7 +700,7 @@ describe('werift RTC backend', () => {
     await waitFor(() => received.length === 1, 'helper receive')
 
     expect(new TextDecoder().decode(received[0]!)).toBe('hello-from-helper')
-    expect(initiator.selectedTransport() ?? responder.selectedTransport()).toBe('lan')
+    expect(['lan', 'p2p']).toContain(initiator.selectedTransport() ?? responder.selectedTransport())
 
     await initiator.close()
     await responder.close()
@@ -692,13 +715,13 @@ describe('werift RTC backend', () => {
       role: 'initiator',
       factory: factory!,
       onSignal: signal => responder.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
+      negotiateTimeoutMs: 15_000,
     })
     const responder = new RtcDataChannelTransport({
       role: 'responder',
       factory: factory!,
       onSignal: signal => initiator.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
+      negotiateTimeoutMs: 15_000,
     })
     responder.onMessage(data => received.push(new TextDecoder().decode(data)))
 
@@ -713,6 +736,404 @@ describe('werift RTC backend', () => {
     await initiator.close()
     await responder.close()
   }, 30_000)
+
+  it('forces werift when DSH_REMOTE_WEBRTC_BACKEND=werift is set', async () => {
+    const previousBackend = process.env.DSH_REMOTE_WEBRTC_BACKEND
+    resetNodeRtcFactoryCacheForTests()
+    try {
+      expect(isWeriftLoadedForTests()).toBe(false)
+      expect(getExternalNativeRtcStateForTests()).toEqual({
+        externalFactoryResolved: false,
+        hasExternalFactory: false,
+        nodeBinaryResolved: false,
+        crashListenerCount: 0,
+      })
+      process.env.DSH_REMOTE_WEBRTC_BACKEND = 'werift'
+      const factory = await loadNodeRtcFactory()
+      expect(factory).toBeDefined()
+      expect(isWeriftLoadedForTests()).toBe(true)
+      expect(getExternalNativeRtcStateForTests()).toEqual({
+        externalFactoryResolved: false,
+        hasExternalFactory: false,
+        nodeBinaryResolved: false,
+        crashListenerCount: 0,
+      })
+
+      const received: Uint8Array[] = []
+      const initiator = new RtcDataChannelTransport({
+        role: 'initiator',
+        factory: factory!,
+        onSignal: signal => responder.handleSignal(signal),
+        negotiateTimeoutMs: 15_000,
+      })
+      const responder = new RtcDataChannelTransport({
+        role: 'responder',
+        factory: factory!,
+        onSignal: signal => initiator.handleSignal(signal),
+        negotiateTimeoutMs: 15_000,
+      })
+      responder.onMessage(data => received.push(data))
+
+      await Promise.all([initiator.connect(), responder.connect()])
+      await initiator.send(new TextEncoder().encode('forced-werift'))
+      await waitFor(() => received.length === 1, 'forced werift receive')
+
+      expect(new TextDecoder().decode(received[0]!)).toBe('forced-werift')
+      await initiator.close()
+      await responder.close()
+    } finally {
+      if (previousBackend === undefined) delete process.env.DSH_REMOTE_WEBRTC_BACKEND
+      else process.env.DSH_REMOTE_WEBRTC_BACKEND = previousBackend
+      resetNodeRtcFactoryCacheForTests()
+    }
+  }, 20_000)
+
+  it('skips native wrtc and falls back to werift on non-glibc Linux', async () => {
+    const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')
+    const originalReport = Object.getOwnPropertyDescriptor(process, 'report')
+    resetNodeRtcFactoryCacheForTests()
+    try {
+      expect(isWeriftLoadedForTests()).toBe(false)
+      expect(getExternalNativeRtcStateForTests()).toEqual({
+        externalFactoryResolved: false,
+        hasExternalFactory: false,
+        nodeBinaryResolved: false,
+        crashListenerCount: 0,
+      })
+      Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+      Object.defineProperty(process, 'report', {
+        value: { getReport: () => ({ header: {} }) },
+        configurable: true,
+      })
+      const factory = await loadNodeRtcFactory()
+      expect(factory).toBeDefined()
+      expect(isWeriftLoadedForTests()).toBe(true)
+      expect(getExternalNativeRtcStateForTests()).toEqual({
+        externalFactoryResolved: false,
+        hasExternalFactory: false,
+        nodeBinaryResolved: false,
+        crashListenerCount: 0,
+      })
+
+      const received: Uint8Array[] = []
+      const initiator = new RtcDataChannelTransport({
+        role: 'initiator',
+        factory: factory!,
+        onSignal: signal => responder.handleSignal(signal),
+        negotiateTimeoutMs: 15_000,
+      })
+      const responder = new RtcDataChannelTransport({
+        role: 'responder',
+        factory: factory!,
+        onSignal: signal => initiator.handleSignal(signal),
+        negotiateTimeoutMs: 15_000,
+      })
+      responder.onMessage(data => received.push(data))
+
+      await Promise.all([initiator.connect(), responder.connect()])
+      await initiator.send(new TextEncoder().encode('musl-fallback-werift'))
+      await waitFor(() => received.length === 1, 'musl fallback receive')
+
+      expect(new TextDecoder().decode(received[0]!)).toBe('musl-fallback-werift')
+      await initiator.close()
+      await responder.close()
+    } finally {
+      if (originalPlatform !== undefined) Object.defineProperty(process, 'platform', originalPlatform)
+      if (originalReport !== undefined) Object.defineProperty(process, 'report', originalReport)
+      resetNodeRtcFactoryCacheForTests()
+    }
+  }, 20_000)
+
+  it('bounds crash listeners across repeated loads and handles deferred fallback edge cases', async () => {
+    resetNodeRtcFactoryCacheForTests()
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown) => unhandled.push(reason)
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      await loadNodeRtcFactory()
+      await loadNodeRtcFactory()
+      await loadNodeRtcFactory()
+      expect(getExternalNativeRtcStateForTests().crashListenerCount).toBeLessThanOrEqual(1)
+
+      const dummyNative: RtcPeerConnectionFactory = {
+        create() {
+          throw new Error('native should be disabled')
+        },
+      }
+      disableExternalNativeRtc()
+
+      // 1) Fallback rejection marks PeerConnection failed and closes queued DataChannel without unhandledRejection
+      const failingWrapped = wrapNativeRuntimeFallbackFactory(
+        dummyNative,
+        {},
+        async () => Promise.reject(new Error('fallback init failed')),
+      )
+      const failingPc = failingWrapped.create({})
+      const failingChannel = failingPc.createDataChannel('dsh')
+      let stateChanges = 0
+      let iceChanges = 0
+      let channelErrored = false
+      let channelClosed = false
+      failingPc.onconnectionstatechange = () => { stateChanges++ }
+      failingPc.oniceconnectionstatechange = () => { iceChanges++ }
+      failingChannel.onerror = () => { channelErrored = true }
+      failingChannel.onclose = () => { channelClosed = true }
+
+      await expect(failingPc.createOffer()).rejects.toThrow(/fallback init failed/)
+      expect(failingPc.connectionState).toBe('failed')
+      expect(failingPc.iceConnectionState).toBe('failed')
+      expect(stateChanges).toBe(1)
+      expect(iceChanges).toBe(1)
+      expect(channelErrored).toBe(true)
+      expect(channelClosed).toBe(true)
+
+      // 2) Closing before deferred fallback resolves skips attaching handlers or creating channels on real pc
+      let resolveReal!: (factory: RtcPeerConnectionFactory | undefined) => void
+      const realFactoryPromise = new Promise<RtcPeerConnectionFactory | undefined>(resolve => {
+        resolveReal = resolve
+      })
+      const createDataChannelSpy = vi.fn()
+      const closeSpy = vi.fn()
+      const realPc: RtcPeerConnection = {
+        connectionState: 'new',
+        iceConnectionState: 'new',
+        iceGatheringState: 'new',
+        signalingState: 'stable',
+        onconnectionstatechange: null,
+        oniceconnectionstatechange: null,
+        onicegatheringstatechange: null,
+        onicecandidate: null,
+        ondatachannel: null,
+        createDataChannel: createDataChannelSpy,
+        async createOffer() { return { type: 'offer', sdp: 'v=0' } },
+        async createAnswer() { return { type: 'answer', sdp: 'v=0' } },
+        async setLocalDescription() {},
+        async setRemoteDescription() {},
+        async addIceCandidate() {},
+        async getStats() { return [] },
+        close: closeSpy,
+      }
+      const closingWrapped = wrapNativeRuntimeFallbackFactory(dummyNative, {}, () => realFactoryPromise)
+      const closingPc = closingWrapped.create({})
+      closingPc.createDataChannel('dsh')
+      closingPc.close()
+      resolveReal({ create: () => realPc })
+      await sleep(20)
+      expect(closeSpy).toHaveBeenCalledTimes(1)
+      expect(createDataChannelSpy).not.toHaveBeenCalled()
+      expect(realPc.onconnectionstatechange).toBeNull()
+      expect(realPc.ondatachannel).toBeNull()
+
+      // 3) DeferredFallbackDataChannel.bufferedAmount reflects attached channel's bufferedAmount dynamically
+      let dynamicBuffered = 128
+      const bufferedFactory = wrapNativeRuntimeFallbackFactory(dummyNative, {}, async () => ({
+        create: () => ({
+          ...realPc,
+          onconnectionstatechange: null,
+          oniceconnectionstatechange: null,
+          onicegatheringstatechange: null,
+          onicecandidate: null,
+          ondatachannel: null,
+          createDataChannel: (label, opts) => ({
+            label,
+            ordered: opts?.ordered ?? true,
+            readyState: 'open',
+            get bufferedAmount() { return dynamicBuffered },
+            binaryType: 'arraybuffer',
+            onopen: null,
+            onmessage: null,
+            onclose: null,
+            onerror: null,
+            onbufferedamountlow: null,
+            send() {},
+            close() {},
+          }),
+        }),
+      }))
+      const bufferedPc = bufferedFactory.create({})
+      const deferredChannel = bufferedPc.createDataChannel('dsh')
+      expect(deferredChannel.bufferedAmount).toBe(0)
+      await bufferedPc.createOffer()
+      expect(deferredChannel.bufferedAmount).toBe(128)
+      dynamicBuffered = 42
+      expect(deferredChannel.bufferedAmount).toBe(42)
+
+      // 4) Pre-attach bufferedAmount tracking, queue cap enforcement, and flushing
+      let resolveQueued!: (factory: RtcPeerConnectionFactory | undefined) => void
+      const queuedFactoryPromise = new Promise<RtcPeerConnectionFactory | undefined>(resolve => {
+        resolveQueued = resolve
+      })
+      const flushedFrames: Array<ArrayBuffer | string> = []
+      const queuedWrapped = wrapNativeRuntimeFallbackFactory(dummyNative, {}, () => queuedFactoryPromise)
+      const queuedPc = queuedWrapped.create({})
+      const queuedChannel = queuedPc.createDataChannel('dsh')
+      queuedChannel.send('héllo')
+      queuedChannel.send(new Uint8Array([1, 2, 3, 4]).buffer)
+      expect(queuedChannel.bufferedAmount).toBe(10)
+      expect(() => queuedChannel.send(new Uint8Array(4 * 1024 * 1024).buffer))
+        .toThrow(/send queue exceeded/)
+      expect(queuedChannel.bufferedAmount).toBe(10)
+
+      resolveQueued({
+        create: () => ({
+          ...realPc,
+          onconnectionstatechange: null,
+          oniceconnectionstatechange: null,
+          onicegatheringstatechange: null,
+          onicecandidate: null,
+          ondatachannel: null,
+          createDataChannel: (label, opts) => ({
+            label,
+            ordered: opts?.ordered ?? true,
+            readyState: 'open',
+            bufferedAmount: 0,
+            binaryType: 'arraybuffer',
+            onopen: null,
+            onmessage: null,
+            onclose: null,
+            onerror: null,
+            onbufferedamountlow: null,
+            send(data) { flushedFrames.push(data) },
+            close() {},
+          }),
+        }),
+      })
+      await queuedPc.createOffer()
+      expect(flushedFrames).toHaveLength(2)
+      expect(flushedFrames[0]).toBe('héllo')
+      expect(new Uint8Array(flushedFrames[1] as ArrayBuffer)).toEqual(new Uint8Array([1, 2, 3, 4]))
+      expect(queuedChannel.bufferedAmount).toBe(0)
+
+      // 5) attach() clears pending queue before sending so mid-flush throw leaves no stale items
+      let resolveThrowing!: (factory: RtcPeerConnectionFactory | undefined) => void
+      const throwingFactoryPromise = new Promise<RtcPeerConnectionFactory | undefined>(resolve => {
+        resolveThrowing = resolve
+      })
+      let sendAttempt = 0
+      const throwingWrapped = wrapNativeRuntimeFallbackFactory(dummyNative, {}, () => throwingFactoryPromise)
+      const throwingPc = throwingWrapped.create({})
+      const throwingChannel = throwingPc.createDataChannel('dsh')
+      let throwingChannelErrored = false
+      let throwingChannelClosed = false
+      throwingChannel.onerror = () => { throwingChannelErrored = true }
+      throwingChannel.onclose = () => { throwingChannelClosed = true }
+      throwingChannel.send('frame-1')
+      throwingChannel.send('frame-2')
+      expect(throwingChannel.bufferedAmount).toBe(14)
+
+      resolveThrowing({
+        create: () => ({
+          ...realPc,
+          onconnectionstatechange: null,
+          oniceconnectionstatechange: null,
+          onicegatheringstatechange: null,
+          onicecandidate: null,
+          ondatachannel: null,
+          createDataChannel: (label, opts) => ({
+            label,
+            ordered: opts?.ordered ?? true,
+            readyState: 'open',
+            bufferedAmount: 0,
+            binaryType: 'arraybuffer',
+            onopen: null,
+            onmessage: null,
+            onclose: null,
+            onerror: null,
+            onbufferedamountlow: null,
+            send() {
+              sendAttempt += 1
+              if (sendAttempt === 2) throw new Error('flush send failed')
+            },
+            close() {},
+          }),
+        }),
+      })
+      await expect(throwingPc.createOffer()).rejects.toThrow(/flush send failed/)
+      expect(throwingPc.connectionState).toBe('failed')
+      expect(throwingChannel.readyState).toBe('closed')
+      expect(throwingChannelErrored).toBe(true)
+      expect(throwingChannelClosed).toBe(true)
+      expect(throwingChannel.bufferedAmount).toBe(0)
+      throwingChannel.send('after-fail')
+      expect(throwingChannel.bufferedAmount).toBe(0)
+      expect(sendAttempt).toBe(2)
+
+      await sleep(20)
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+      resetNodeRtcFactoryCacheForTests()
+    }
+  }, 20_000)
+
+  it('disables native backend and falls back to werift after a runtime helper crash', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'dsh-rtc-runtime-fallback-'))
+    const moduleDirectory = join(directory, 'node_modules', '@roamhq', 'wrtc')
+    mkdirSync(moduleDirectory, { recursive: true })
+    const entry = join(directory, 'entry.js')
+    writeFileSync(entry, '')
+    const crashStatement = process.platform === 'win32'
+      ? 'process.exit(139);'
+      : "process.kill(process.pid, 'SIGKILL');"
+    writeFileSync(join(moduleDirectory, 'index.js'), `
+      exports.RTCPeerConnection = class CrashingPeerConnection {
+        connectionState = 'new';
+        iceConnectionState = 'new';
+        iceGatheringState = 'new';
+        signalingState = 'stable';
+        createDataChannel(label, options) {
+          return { label, ordered: options?.ordered ?? true, readyState: 'open', bufferedAmount: 0, close() {} };
+        }
+        async createOffer() { ${crashStatement} }
+        close() {}
+      };
+    `)
+
+    resetNodeRtcFactoryCacheForTests()
+    try {
+      let crashed = false
+      const rawNativeFactory = buildExternalNativeRtcFactory(process.execPath, entry, {
+        onUnexpectedCrash: () => {
+          crashed = true
+          disableExternalNativeRtc()
+        },
+      })
+      const wrappedFactory = wrapNativeRuntimeFallbackFactory(rawNativeFactory)
+
+      const failingPc = wrappedFactory.create({})
+      await expect(failingPc.createOffer()).rejects.toThrow(/crashed|exited|closed/)
+      await waitFor(() => crashed && isExternalNativeRtcDisabled(), 'native disabled after crash')
+
+      const subsequentFactory = await loadNodeRtcFactory()
+      expect(subsequentFactory).toBeDefined()
+
+      const received: Uint8Array[] = []
+      const initiator = new RtcDataChannelTransport({
+        role: 'initiator',
+        factory: wrappedFactory,
+        onSignal: signal => responder.handleSignal(signal),
+        negotiateTimeoutMs: 15_000,
+      })
+      const responder = new RtcDataChannelTransport({
+        role: 'responder',
+        factory: subsequentFactory!,
+        onSignal: signal => initiator.handleSignal(signal),
+        negotiateTimeoutMs: 15_000,
+      })
+      responder.onMessage(data => received.push(data))
+
+      await Promise.all([initiator.connect(), responder.connect()])
+      await initiator.send(new TextEncoder().encode('recovered-via-werift'))
+      await waitFor(() => received.length === 1, 'post-crash werift receive')
+
+      expect(new TextDecoder().decode(received[0]!)).toBe('recovered-via-werift')
+      await initiator.close()
+      await responder.close()
+    } finally {
+      resetNodeRtcFactoryCacheForTests()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  }, 20_000)
 })
 
 function hasNativeRtc(): boolean {

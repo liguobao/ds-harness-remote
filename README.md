@@ -192,8 +192,7 @@ Remote negotiates paths in the order `LAN -> P2P -> TURN -> Relay`.
 
 When WebRTC is unavailable or cannot connect, it falls back to the encrypted WebSocket Relay.
 
-On Linux musl, the Host uses werift.
-Set `DSH_REMOTE_WEBRTC_BACKEND=werift` in the Host environment to use werift on all platforms.
+On Linux musl, the Host uses `werift`. On other Node Hosts, native WebRTC (`@roamhq/wrtc`) runs inside an isolated helper subprocess and automatically falls back to the built-in pure-JS `werift` backend if the native backend fails or crashes. Set `DSH_REMOTE_WEBRTC_BACKEND=werift` in the Host environment to use `werift` on all platforms.
 
 Every path carries the same Noise ciphertext and keeps the same Host/Client identity boundary.
 

@@ -1093,6 +1093,9 @@ export class HostServerConnection {
     rtc.onClose(() => {
       void this.handleRtcFailed(tunnel, rtc, new Error('WebRTC data channel closed.'))
     })
+    rtc.onError(error => {
+      void this.handleRtcFailed(tunnel, rtc, error)
+    })
     void rtc.connect().then(() => {
       this.handleRtcOpened(tunnel, rtc.selectedTransport() ?? 'p2p')
     }).catch(error => {
