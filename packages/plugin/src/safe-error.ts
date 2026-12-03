@@ -4,12 +4,25 @@ export class RemoteSessionToolError extends Error {
   constructor(message: string, readonly explicit = false) { super(message) }
 }
 
-export class RpcError extends Error {
-  constructor(readonly code: string, message: string, readonly details?: unknown, readonly retryable = false) { super(message) }
+const SAFE_ERROR_CODE_RE = /^[A-Z][A-Z0-9_]{2,63}$/
+
+export class SafeCodedError<Code extends string = string> extends Error {
+  readonly code: Code
+  constructor(code: Code, message: string) {
+    super(message)
+    this.code = code
+  }
+}
+
+export class RpcError extends SafeCodedError {
+  constructor(code: string, message: string, readonly details?: unknown, readonly retryable = false) {
+    super(code, message)
+  }
 }
 
 export function safeErrorCode(error: unknown): string {
   if (error instanceof RpcError) return error.code
+  if (error instanceof SafeCodedError) return SAFE_ERROR_CODE_RE.test(error.code) ? error.code : 'INTERNAL_ERROR'
   if (error instanceof z.ZodError) return 'INVALID_MESSAGE'
   return 'INTERNAL_ERROR'
 }
