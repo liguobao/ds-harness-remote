@@ -27,7 +27,7 @@ Web Host 改用实际启动它的 `dsh`、`DSH_HOME` 和 profile（通常为 `we
 下载并检查脚本后运行。下面的命令让 Token 在 root Shell 中隐藏输入，不写入命令行参数或 shell 历史：
 
 ```sh
-curl -fsSL https://dsh.r2049.cn/app/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/liguobao/ds-harness-remote/main/scripts/install.sh -o install.sh
 # 检查下载的脚本内容后执行：
 sudo -H bash -c '
   read -r -s -p "一次性 Host 注册 Token: " token; printf "\n"
@@ -35,7 +35,9 @@ sudo -H bash -c '
 '
 ```
 
-若已在 root Shell 中，可去掉 `sudo -H`。使用仓库版本时，把 `./install.sh` 替换为 `./scripts/install.sh`。仓库更新不代表线上脚本已经部署，请先确认所用脚本包含本轮 Linux 完整安装功能。
+若已在 root Shell 中，可去掉 `sudo -H`。使用仓库版本时，把 `./install.sh` 替换为 `./scripts/install.sh`。
+
+托管的 `/install.sh` 与 `/app/install.sh` 可能落后于仓库。旧脚本要求 root 的 PATH 中有 Node.js。仓库脚本在缺少 DSH 时安装私有 Node.js，无需让 `sudo` 使用当前用户的 `nvm` 路径。
 
 脚本执行：
 
@@ -45,7 +47,7 @@ sudo -H bash -c '
 4. 传入 Token 时，通过既有 Host 注册码接口兑换并保存设备凭据。Token 不写入日志、服务配置或持久设备凭据字段；不是模型 API Key。
 5. 检查 profile 确认启用了官方 Web Host 入口，配置 systemd **系统服务**，启用开机自启并启动/重启本安装器管理的匹配实例。无需登录或开启 linger。
 
-脚本不修改系统 Node.js、全局 PATH 或 npm 配置，不通过 apt/yum 等安装系统依赖。首次引导要求 Linux x64/arm64、兼容官方 Node.js 二进制的运行库，以及已有的 `curl`、`tar`、`sha256sum`。自动服务需要 systemd 系统管理器可用；非 systemd 容器可用 `DSH_REMOTE_AUTOSTART=0` 跳过服务配置。
+脚本不修改系统 Node.js、全局 PATH 或 npm 配置，不通过 apt/yum 等安装系统依赖。首次引导要求 Linux x64/arm64、兼容官方 Node.js 二进制的运行库，以及已有的 `curl`、`tar`、`sha256sum`。自动服务需要 systemd 系统管理器可用。WSL 未启用 systemd 时，可设 `DSH_REMOTE_AUTOSTART=0` 跳过服务配置，并手动启动 Host。
 
 未传 Token 时跳过注册，可随后在 Remote 登录；服务进程运行不等于 Host 已完成账号授权或已经在线。首次启动还可能受网络、端口和模型服务配置影响。
 
@@ -134,6 +136,6 @@ Desktop 使用官方插件管理移除。不会自动删除 runtime、profile、
 
 ## 下载源与验证范围
 
-域名不可访问时，将 `https://dsh.r2049.cn/app` 换为 `https://raw.githubusercontent.com/liguobao/ds-harness-remote/main/scripts`。
+请从 `https://raw.githubusercontent.com/liguobao/ds-harness-remote/main/scripts/install.sh` 下载仓库安装器。托管入口在部署更新前可能仍提供旧脚本。
 
 模拟下载、systemctl 和目标目录的烟测不等于干净 Linux 服务器的完整下载安装、真实 Token 兑换或重启自启验收。上线前应在目标服务器检查服务状态，并从客户端确认 Host 在线。本仓库修改不会自动部署线上脚本。
