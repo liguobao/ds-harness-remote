@@ -263,12 +263,12 @@ describe('AcpRemoteGateway', () => {
       expect(publishArchive).toHaveBeenCalledWith('agent.acp.catalog.changed', { backend: 'opencode', sessionId: 'saved', archived: true })
       await expect(gateway.call('owner', prompt)).rejects.toMatchObject({ code: 'ACP_SESSION_ARCHIVED' })
       await expect(gateway.call('reader', { method: 'dsh/sessionList', params: { backend: 'opencode', path: cwd } })).resolves.toEqual({ items: [] })
-      await expect(gateway.call('reader', { method: 'dsh/sessionHistory', params: { backend: 'opencode', sessionId: 'opencode:saved' } })).resolves.toEqual({ events: [], running: false })
+      await expect(gateway.call('reader', { method: 'dsh/sessionHistory', params: { backend: 'opencode', sessionId: 'opencode:saved' } })).resolves.toEqual({ events: [], running: false, streamSeq: 1 })
       const restarted = new AcpRemoteGateway({ enabled: true, backends: [{ id: 'opencode', enabled: true, command: 'fixture', args: [] }] }, silentLogger(), () => Object.assign(readyAcp(), { call: acp.call, history: acp.history, isSessionArchived: acp.isSessionArchived }))
       await restarted.start()
       try {
         await expect(restarted.call('new-reader', { method: 'session/prompt', params: { sessionId: 'saved', prompt: [{ type: 'text', text: 'blocked' }] } })).rejects.toMatchObject({ code: 'ACP_SESSION_ARCHIVED' })
-        await expect(restarted.call('new-reader', { method: 'dsh/sessionHistory', params: { backend: 'opencode', sessionId: 'opencode:saved' } })).resolves.toEqual({ events: [], running: false })
+        await expect(restarted.call('new-reader', { method: 'dsh/sessionHistory', params: { backend: 'opencode', sessionId: 'opencode:saved' } })).resolves.toEqual({ events: [], running: false, streamSeq: 0 })
       } finally { await restarted.close() }
       archiveSession.mockRejectedValueOnce(new Error('native failed'))
       await expect(gateway.call('reader', archive)).rejects.toThrow('native failed')
@@ -559,9 +559,9 @@ describe('AcpRemoteGateway', () => {
         await expect(gateway.call('owner', { method: 'dsh/sessionHistory', params: { backend: 'claude', sessionId } })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
       }
       await expect(gateway.call('other', { method: 'session/load', params: { backend: 'claude', sessionId: 'saved' } })).rejects.toMatchObject({ code: 'CURSOR_SESSION_OWNED' })
-      await expect(gateway.call('other', { method: 'dsh/sessionHistory', params: { backend: 'claude', sessionId: 'claude:saved' } })).resolves.toEqual({ events: await history(), running: false })
+      await expect(gateway.call('other', { method: 'dsh/sessionHistory', params: { backend: 'claude', sessionId: 'claude:saved' } })).resolves.toEqual({ events: await history(), running: false, streamSeq: 0 })
       await gateway.call('owner', { method: 'session/prompt', params: { backend: 'claude', sessionId: 'saved', prompt: [{ type: 'text', text: 'hello' }] } })
-      await expect(gateway.call('owner', { method: 'dsh/sessionHistory', params: { backend: 'claude', sessionId: 'claude:saved' } })).resolves.toEqual({ events: await history(), running: true })
+      await expect(gateway.call('owner', { method: 'dsh/sessionHistory', params: { backend: 'claude', sessionId: 'claude:saved' } })).resolves.toMatchObject({ events: await history(), running: true, streamSeq: 0 })
       expect(history).toHaveBeenCalledWith('saved', cwd, expect.any(AbortSignal))
       gateway.dropPeer('owner')
       await expect(gateway.call('other', { method: 'session/load', params: { backend: 'claude', sessionId: 'saved' } })).rejects.toMatchObject({ code: 'PROMPT_IN_PROGRESS' })
@@ -584,13 +584,13 @@ describe('AcpRemoteGateway', () => {
       const read = { method: 'dsh/sessionHistory', params: { backend, sessionId: `${backend}:saved` } }
       const prompt = { method: 'session/prompt', params: { backend, sessionId: 'saved', prompt: [{ type: 'text', text: 'hello' }] } }
       try {
-        await expect(gateway.call('reader', read)).resolves.toEqual({ events, running: false })
+        await expect(gateway.call('reader', read)).resolves.toEqual({ events, running: false, streamSeq: 0 })
         expect(history).toHaveBeenCalledWith('saved', cwd, expect.any(AbortSignal))
         expect(vi.mocked(acp.call).mock.calls.map(([method]) => method)).toEqual(['session/list'])
         // Reading first must not reserve ownership and prevent a different peer loading.
         await expect(gateway.call('owner', { method: 'session/load', params: { backend, sessionId: 'saved' } })).resolves.toBeDefined()
         await expect(gateway.call('owner', prompt)).resolves.toMatchObject({ accepted: true })
-        await expect(gateway.call('reader', read)).resolves.toEqual({ events, running: true })
+        await expect(gateway.call('reader', read)).resolves.toMatchObject({ events, running: true, streamSeq: 0 })
         for (const mutation of [prompt,
           { method: 'session/cancel', params: { sessionId: 'saved' } },
           { method: 'dsh/selectModel', params: { backend, sessionId: 'saved', model: 'other' } },
@@ -657,7 +657,7 @@ describe('AcpRemoteGateway', () => {
               expect((await pending).error).toMatchObject({ code: 'CURSOR_UNAVAILABLE' })
               expect(previous.history).not.toHaveBeenCalled()
               if (transition === 'replace') {
-                await expect(gateway.call('next-owner', { method: 'dsh/sessionHistory', params: { backend, sessionId: `${backend}:saved` } })).resolves.toEqual({ events: [], running: false })
+                await expect(gateway.call('next-owner', { method: 'dsh/sessionHistory', params: { backend, sessionId: `${backend}:saved` } })).resolves.toEqual({ events: [], running: false, streamSeq: 0 })
                 expect(next.call).toHaveBeenCalledWith('session/list', {})
                 expect(next.history).toHaveBeenCalledWith('saved', nextCwd, expect.any(AbortSignal))
               } else expect(next.history).not.toHaveBeenCalled()
@@ -890,7 +890,7 @@ describe('AcpRemoteGateway', () => {
       await expect(gateway.call('owner', { method: 'session/prompt', params: { sessionId: 'cursor-image-session', backend: 'antigravity', prompt } })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
       await expect(gateway.call('owner', { method: 'dsh/sessionHistory', params: { sessionId: 'acp:cursor-image-session', backend: 'antigravity' } })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
       await expect(gateway.call('owner', { method: 'dsh/sessionHistory', params: { sessionId: 'acp:cursor-image-session', backend: 'cursor' } })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
-      expect(await gateway.call('owner', { method: 'dsh/sessionHistory', params: { sessionId: 'cursor:cursor-image-session', backend: 'cursor' } })).toEqual({ events: [], running: false })
+      expect(await gateway.call('owner', { method: 'dsh/sessionHistory', params: { sessionId: 'cursor:cursor-image-session', backend: 'cursor' } })).toEqual({ events: [], running: false, streamSeq: 0 })
       expect(acp.call).toHaveBeenCalledTimes(1)
     } finally { await gateway.close() }
   })
@@ -934,7 +934,7 @@ describe('AcpRemoteGateway', () => {
       ])
       expect(maxConcurrentHistoryReads).toBe(1)
       expect(first).toEqual(duplicateFirst)
-      expect(second).toEqual({ events: [{ method: 'session/update', params: { sessionId: 's2' } }], running: false })
+      expect(second).toEqual({ events: [{ method: 'session/update', params: { sessionId: 's2' } }], running: false, streamSeq: 0 })
       expect(history).toHaveBeenCalledTimes(2)
     } finally {
       await gateway.close()
@@ -1862,7 +1862,7 @@ describe('AcpRemoteGateway', () => {
       await expect(gateway.call('reader', {
         method: 'dsh/sessionHistory',
         params: { sessionId: 'claude:saved' },
-      })).resolves.toEqual({ events: historyEvents, running: false })
+      })).resolves.toEqual({ events: historyEvents, running: false, streamSeq: 0 })
       expect(claudeHistory).toHaveBeenCalledWith('saved', cwd, expect.any(AbortSignal))
       expect(cursor.call).not.toHaveBeenCalled()
 
@@ -2012,13 +2012,15 @@ describe('AcpRemoteGateway', () => {
         async (event, data) => { peer2Events.push({ event, data }) },
       )!
       await expect(peer2.openStream({ streamId: 'stream-2', sessionId: 'sess-oversized' }))
-        .resolves.toEqual({ opened: true, streamId: 'stream-2', sessionId: 'sess-oversized' })
+        .resolves.toEqual({ opened: true, streamId: 'stream-2', sessionId: 'sess-oversized', streamSeq: 8, replayTruncated: true })
       expect(peer2.hasStreamFor('sess-oversized')).toBe(true)
       expect(peer2Events.some(item => item.event === 'agent.acp.stream.closed')).toBe(false)
       expect(peer2Events).toContainEqual({
         event: 'agent.acp.frame',
         data: {
           streamId: 'session:sess-oversized',
+          streamSeq: 8,
+          hostTurnActive: false,
           frame: {
             method: 'session/update',
             params: {
@@ -2696,6 +2698,222 @@ describe('AcpRemoteGateway', () => {
       await rm(tempHome, { recursive: true, force: true })
       await rm(storeDir, { recursive: true, force: true })
     }
+  })
+
+  it('tracks monotonic streamSeq, hostTurnActive, conservative history watermark, afterSeq replay & truncation, openingStreams staging, and 4 MiB ceiling', async () => {
+    await runScenarios([
+      {
+        name: 'monotonic streamSeq, hostTurnActive, and conservative pre-read dsh/sessionHistory streamSeq',
+        run: async () => {
+          const cwd = await realpath(process.cwd())
+          let inbound!: (msg: CursorAcpInbound) => void
+          let resolvePrompt!: (v: unknown) => void
+          let resolveHistory!: (v: unknown[]) => void
+          let historyStarted = false
+          const acp = Object.assign(readyAcp(), {
+            onInbound: (listener: typeof inbound) => { inbound = listener; return () => undefined },
+            call: vi.fn(async (method: string) => {
+              if (method === 'session/list') return { sessions: [{ sessionId: 's-seq', cwd }] }
+              if (method === 'session/prompt') return new Promise(r => { resolvePrompt = r })
+              return {}
+            }),
+            history: vi.fn(async () => {
+              historyStarted = true
+              return new Promise<unknown[]>(r => { resolveHistory = r })
+            }),
+          })
+          const gateway = new AcpRemoteGateway(
+            { enabled: true, backends: [{ id: 'pi', enabled: true, command: 'pi', args: [] }] },
+            silentLogger(),
+            () => acp,
+          )
+          await gateway.start()
+          const peerEvents: Array<{ event: string; data: unknown }> = []
+          const peer = gateway.createPeer({ connectionId: 'c1', peerDeviceId: 'd1' } as never, async (event, data) => {
+            peerEvents.push({ event, data })
+          })!
+          try {
+            await gateway.call('c1', { method: 'session/load', params: { backend: 'pi', sessionId: 's-seq' } })
+            await peer.openStream({ streamId: 'st-1', sessionId: 's-seq' })
+
+            // Idle/external emission before session/prompt: hostTurnActive === false, streamSeq === 1.
+            inbound({
+              kind: 'notification',
+              method: 'session/update',
+              params: { sessionId: 's-seq', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ext' } } },
+            })
+            await (gateway as unknown as { inboundChain: Promise<void> }).inboundChain
+            expect(peerEvents.at(-1)?.data).toMatchObject({ streamSeq: 1, hostTurnActive: false })
+
+            // Host-driven prompt: activeTurnId present in history, frames carry hostTurnActive === true.
+            await gateway.call('c1', { method: 'session/prompt', params: { backend: 'pi', sessionId: 's-seq', prompt: [{ type: 'text', text: 'go' }] } })
+            const histPromise = gateway.call('c1', { method: 'dsh/sessionHistory', params: { backend: 'pi', sessionId: 'pi:s-seq' } })
+            await vi.waitFor(() => expect(historyStarted).toBe(true))
+
+            // Frame emitted WHILE history read is in flight gets streamSeq === 2 (> captured watermark 1).
+            inbound({
+              kind: 'notification',
+              method: 'session/update',
+              params: { sessionId: 's-seq', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'in-flight' } } },
+            })
+            await (gateway as unknown as { inboundChain: Promise<void> }).inboundChain
+            expect(peerEvents.at(-1)?.data).toMatchObject({ streamSeq: 2, hostTurnActive: true })
+
+            resolveHistory([])
+            const histResult = await histPromise as { streamSeq?: number; running: boolean; activeTurnId?: string }
+            expect(histResult.streamSeq).toBe(1)
+            expect(histResult.running).toBe(true)
+            expect(typeof histResult.activeTurnId).toBe('string')
+
+            resolvePrompt({ stopReason: 'end_turn' })
+            await new Promise(r => setImmediate(r))
+            expect(peerEvents.at(-1)?.data).toMatchObject({ streamSeq: 3, hostTurnActive: false })
+
+            // If a prompt completes while client.history() is in flight, dsh/sessionHistory
+            // must return running: false without a stale activeTurnId.
+            await gateway.call('c1', { method: 'session/prompt', params: { backend: 'pi', sessionId: 's-seq', prompt: [{ type: 'text', text: 'go-2' }] } })
+            historyStarted = false
+            const hist2Promise = gateway.call('c1', { method: 'dsh/sessionHistory', params: { backend: 'pi', sessionId: 'pi:s-seq' } })
+            await vi.waitFor(() => expect(historyStarted).toBe(true))
+            resolvePrompt({ stopReason: 'end_turn' })
+            await new Promise(r => setImmediate(r))
+            resolveHistory([])
+            const hist2Result = await hist2Promise as { running: boolean; activeTurnId?: string }
+            expect(hist2Result.running).toBe(false)
+            expect(hist2Result.activeTurnId).toBeUndefined()
+          } finally {
+            await gateway.close()
+          }
+        },
+      },
+      {
+        name: 'afterSeq filtering, openingStreams staging during async replay, and 200-frame eviction replayTruncated',
+        run: async () => {
+          const cwd = await realpath(process.cwd())
+          let inbound!: (msg: CursorAcpInbound) => void
+          const acp = Object.assign(readyAcp(), {
+            onInbound: (listener: typeof inbound) => { inbound = listener; return () => undefined },
+            call: vi.fn(async (method: string) => {
+              if (method === 'session/list') return { sessions: [{ sessionId: 's-replay', cwd }] }
+              return {}
+            }),
+          })
+          const gateway = new AcpRemoteGateway(
+            { enabled: true, backends: [{ id: 'cursor', enabled: true, command: 'agent', args: ['acp'] }] },
+            silentLogger(),
+            () => acp,
+          )
+          await gateway.start()
+          const p2Events: Array<{ event: string; data: unknown }> = []
+          const p2 = gateway.createPeer({ connectionId: 'c2', peerDeviceId: 'd2' } as never, async (event, data) => {
+            p2Events.push({ event, data })
+          })!
+          try {
+            await gateway.call('c1', { method: 'session/load', params: { backend: 'cursor', sessionId: 's-replay' } })
+            // Emit 205 frames while no peer is subscribed -> older 5 frames evicted (truncatedFrameSeq = 5).
+            for (let i = 1; i <= 205; i++) {
+              inbound({
+                kind: 'notification',
+                method: 'session/update',
+                params: { sessionId: 's-replay', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `c${i}` } } },
+              })
+            }
+            await (gateway as unknown as { inboundChain: Promise<void> }).inboundChain
+
+            // Opening with afterSeq = 203 skips <=203, delivers 204 & 205 without replayTruncated, AND stages live 206 during replay.
+            gateway.dropPeer('c1')
+            let unblockPublish!: () => void
+            let blockedFirst = false
+            const p2SlowEvents: Array<{ streamSeq?: number }> = []
+            const p2Slow = gateway.createPeer({ connectionId: 'c2-slow', peerDeviceId: 'd2' } as never, async (_event, data) => {
+              const payload = data as { streamSeq?: number }
+              p2SlowEvents.push({ streamSeq: payload.streamSeq })
+              if (!blockedFirst) {
+                blockedFirst = true
+                await new Promise<void>(r => { unblockPublish = r })
+              }
+            })!
+            await gateway.call('c2-slow', { method: 'session/load', params: { backend: 'cursor', sessionId: 's-replay' } })
+            const openPromise = p2Slow.openStream({ streamId: 'st-203', sessionId: 's-replay', afterSeq: 203 })
+            await vi.waitFor(() => expect(blockedFirst).toBe(true))
+            inbound({
+              kind: 'notification',
+              method: 'session/update',
+              params: { sessionId: 's-replay', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'staged-206' } } },
+            })
+            await (gateway as unknown as { inboundChain: Promise<void> }).inboundChain
+            unblockPublish()
+            const openRes = await openPromise
+            expect(openRes).toEqual({ opened: true, streamId: 'st-203', sessionId: 's-replay', streamSeq: 206 })
+            expect(openRes).not.toHaveProperty('replayTruncated')
+            expect(p2SlowEvents.map(e => e.streamSeq)).toEqual([204, 205, 206])
+            gateway.dropPeer('c2-slow')
+
+            // Re-opening from afterSeq = 1 (behind evicted seq 5) reports replayTruncated: true.
+            await gateway.call('c2', { method: 'session/load', params: { backend: 'cursor', sessionId: 's-replay' } })
+            const truncRes = await p2.openStream({ streamId: 'st-stale', sessionId: 's-replay', afterSeq: 1 })
+            expect(truncRes).toMatchObject({ opened: true, streamSeq: 206, replayTruncated: true })
+          } finally {
+            await gateway.close()
+          }
+        },
+      },
+      {
+        name: 'accounts for streamSeq and hostTurnActive in the 4 MiB frame ceiling',
+        run: async () => {
+          const cwd = await realpath(process.cwd())
+          let inbound!: (msg: CursorAcpInbound) => void
+          const acp = Object.assign(readyAcp(), {
+            onInbound: (listener: typeof inbound) => { inbound = listener; return () => undefined },
+            call: vi.fn(async (method: string) => (method === 'session/list' ? { sessions: [{ sessionId: 's-ceil', cwd }] } : {})),
+          })
+          const gateway = new AcpRemoteGateway(
+            { enabled: true, backends: [{ id: 'cursor', enabled: true, command: 'agent', args: ['acp'] }] },
+            silentLogger(),
+            () => acp,
+          )
+          await gateway.start()
+          const peerEvents: Array<{ event: string; data: unknown }> = []
+          const peer = gateway.createPeer({ connectionId: 'c1', peerDeviceId: 'd1' } as never, async (event, data) => {
+            peerEvents.push({ event, data })
+          })!
+          try {
+            let resolvePrompt!: (v: unknown) => void
+            acp.call = vi.fn(async (method: string) => {
+              if (method === 'session/list') return { sessions: [{ sessionId: 's-ceil', cwd }] }
+              if (method === 'session/prompt') return new Promise<unknown>(r => { resolvePrompt = r })
+              return {}
+            })
+            await gateway.call('c1', { method: 'session/load', params: { backend: 'cursor', sessionId: 's-ceil' } })
+            await peer.openStream({ streamId: 'st-ceil', sessionId: 's-ceil' })
+            // Emit a boundary chunk just below MAX_SECURE_MESSAGE_BYTES so buffering/catchUp trimming accounts for
+            // streamSeq and hostTurnActive without exceeding the 4 MiB secure-channel ceiling on prompt_completed.
+            await gateway.call('c1', {
+              method: 'session/prompt',
+              params: { backend: 'cursor', sessionId: 's-ceil', prompt: [{ type: 'text', text: 'go' }] },
+            })
+            const chunk = 'x'.repeat(MAX_SECURE_MESSAGE_BYTES - 512)
+            inbound({
+              kind: 'notification',
+              method: 'session/update',
+              params: { sessionId: 's-ceil', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: chunk } } },
+            })
+            await (gateway as unknown as { inboundChain: Promise<void> }).inboundChain
+            resolvePrompt({ stopReason: 'end_turn' })
+            await new Promise(r => setImmediate(r))
+            expect(peer.hasStreamFor('s-ceil')).toBe(true)
+            const frames = peerEvents.filter(e => e.event === 'agent.acp.frame')
+            expect(frames.length).toBeGreaterThanOrEqual(2)
+            const lastPayload = frames.at(-1)!.data as { streamSeq?: number; hostTurnActive?: boolean }
+            expect(lastPayload.streamSeq).toBe(2)
+            expect(lastPayload.hostTurnActive).toBe(false)
+            expect(encodeMessage(createEvent('agent.acp.frame', lastPayload)).byteLength).toBeLessThanOrEqual(MAX_SECURE_MESSAGE_BYTES)
+          } finally {
+            await gateway.close()
+          }
+        },
+      },
+    ])
   })
 })
 

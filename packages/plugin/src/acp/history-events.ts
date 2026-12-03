@@ -119,9 +119,15 @@ export class AcpHistoryAccumulator {
     const update = params.update
     if (!update) return true
     const kind = update.sessionUpdate
-    if (kind === 'user_message_chunk' || kind === 'agent_message_chunk' || kind === 'agent_thought_chunk') {
+    if (
+      kind === 'user_message_chunk'
+      || kind === 'agent_message_chunk'
+      || kind === 'agent_thought_chunk'
+      || kind === 'agent_thought'
+    ) {
       const content = update.content
-      const isText = content?.type === 'text' && typeof content.text === 'string'
+      const extractedText = extractHistoryUpdateText(update)
+      const isText = extractedText !== undefined
       const isImage = kind === 'user_message_chunk' && content?.type === 'image' && typeof content.mimeType === 'string' && typeof content.data === 'string'
       if (!isText && !isImage) return true
       const role = kind === 'user_message_chunk' ? 'user' : 'assistant'
@@ -161,14 +167,14 @@ export class AcpHistoryAccumulator {
           this.pending.bytes += Buffer.byteLength(content.data, 'utf8') + Buffer.byteLength(content.mimeType, 'utf8') + 64
         }
       } else {
-        const type = kind === 'agent_thought_chunk' ? 'reasoning' : 'text'
+        const type = kind === 'agent_thought_chunk' || kind === 'agent_thought' ? 'reasoning' : 'text'
         const previous = this.pending.content.at(-1)
-        const textBytes = Buffer.byteLength(content.text, 'utf8')
+        const textBytes = Buffer.byteLength(extractedText!, 'utf8')
         if (previous?.type === type && typeof previous.text === 'string') {
-          previous.text += content.text
+          previous.text += extractedText!
           this.pending.bytes += textBytes
         } else {
-          this.pending.content.push({ type, text: content.text })
+          this.pending.content.push({ type, text: extractedText! })
           this.pending.bytes += textBytes + 32
         }
       }
@@ -369,4 +375,23 @@ export function acpHistoryEvents(
   const accumulator = new AcpHistoryAccumulator(sessionId, provider)
   for (const message of messages) accumulator.push(message)
   return accumulator.finish().events
+}
+
+function extractHistoryUpdateText(update: Record<string, any>): string | undefined {
+  const content = update.content
+  if (typeof content === 'string') return content
+  if (content !== null && typeof content === 'object' && !Array.isArray(content)) {
+    if (content.type === 'text' && typeof content.text === 'string') return content.text
+    if (content.type === undefined && typeof content.text === 'string') return content.text
+    return undefined
+  }
+  if (Array.isArray(content)) {
+    const parts = content
+      .map(part => (part !== null && typeof part === 'object' && part.type === 'text' && typeof part.text === 'string'
+        ? part.text
+        : undefined))
+      .filter((part): part is string => part !== undefined)
+    return parts.length === 0 ? undefined : parts.join('')
+  }
+  return typeof update.text === 'string' ? update.text : undefined
 }

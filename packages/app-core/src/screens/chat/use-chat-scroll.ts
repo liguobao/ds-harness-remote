@@ -98,6 +98,8 @@ export function useChatScroll({
   const programmaticScrollUntilRef = useRef(0)
   const bottomSettleRetriesRef = useRef(0)
   const userScrollingRef = useRef(false)
+  const dragStartOffsetRef = useRef<number | null>(null)
+  const dragMovedUpRef = useRef(false)
   const hasTrailingScrollRef = useRef(false)
   const pendingScrollStreakRef = useRef(0)
   const scrollIntentGenerationRef = useRef(0)
@@ -133,6 +135,7 @@ export function useChatScroll({
         ? visibleSections[visibleSections.length - rawTailLimit]?.key
         : undefined)
     : windowState.firstKey
+  const prevMountedWindowRef = useRef<{ key: string; count: number }>({ key: memoryKey, count: 0 })
   let effectiveTailLimit = rawTailLimit
   if (effectiveTailLimit !== undefined && effectiveFirstKey !== undefined && visibleSections.length > effectiveTailLimit) {
     const anchoredIndex = visibleSections.findIndex(section => section.key === effectiveFirstKey)
@@ -140,6 +143,12 @@ export function useChatScroll({
       effectiveTailLimit = Math.max(effectiveTailLimit, visibleSections.length - anchoredIndex)
     } else if (anchoredIndex === 0) {
       effectiveTailLimit = undefined
+    } else if (!deriveFreshWindow) {
+      const prev = prevMountedWindowRef.current
+      if (prev.key === memoryKey && ((!pinToBottomRef.current && !initialPinRef.current) || prev.count > effectiveTailLimit)) {
+        const preservedCount = Math.max(effectiveTailLimit, prev.count)
+        effectiveTailLimit = preservedCount >= visibleSections.length ? undefined : preservedCount
+      }
     }
   }
   const effectiveAnchorEnabled = deriveFreshWindow
@@ -149,6 +158,7 @@ export function useChatScroll({
     () => resolveDisplaySections(visibleSections, effectiveTailLimit),
     [visibleSections, effectiveTailLimit],
   )
+  prevMountedWindowRef.current = { key: memoryKey, count: displaySections.length }
   const maintainVisibleContentPosition = effectiveAnchorEnabled ? MAINTAIN_VISIBLE_POSITION : undefined
   const tailLimitRef = useRef(effectiveTailLimit)
   tailLimitRef.current = effectiveTailLimit
@@ -385,6 +395,8 @@ export function useChatScroll({
     pendingSearchTargetRef.current = undefined
     cancelPendingScroll()
     userScrollingRef.current = false
+    dragStartOffsetRef.current = null
+    dragMovedUpRef.current = false
     bottomSettleRetriesRef.current = 0
     pinToBottomRef.current = true
     initialPinRef.current = true
@@ -422,6 +434,8 @@ export function useChatScroll({
     setNewContent(prev => (prev ? false : prev))
     laidOutSessionRef.current = undefined
     userScrollingRef.current = false
+    dragStartOffsetRef.current = null
+    dragMovedUpRef.current = false
     // Keep `listContentRef` intact across session switches for the same reason
     // as `listViewportRef`: `shortConversation` sets `flexGrow: 1`, so switching
     // between two <=1-screen slices keeps `contentSize.height === viewportHeight`
@@ -469,14 +483,21 @@ export function useChatScroll({
       const resolvedTailLimit = shouldClearCold
         ? (savedPosition.current?.atBottom !== false ? initialLimitRef.current : undefined)
         : prev.tailLimit
-      const nextFirstKey = prev.firstKey !== undefined ? prev.firstKey : firstMountedKey
-      const resolvedFirstKey = resolvedTailLimit !== undefined ? nextFirstKey : undefined
-      if (!shouldClearCold && resolvedTailLimit === prev.tailLimit && resolvedFirstKey === prev.firstKey) {
+      const firstKeyLost = !shouldClearCold && prev.firstKey !== undefined
+        && !visibleSectionsRef.current.some(section => section.key === prev.firstKey)
+      const nextTailLimit = firstKeyLost && tailLimitRef.current !== undefined
+        ? tailLimitRef.current
+        : resolvedTailLimit
+      const nextFirstKey = firstKeyLost
+        ? firstMountedKey
+        : prev.firstKey !== undefined ? prev.firstKey : firstMountedKey
+      const resolvedFirstKey = nextTailLimit !== undefined ? nextFirstKey : undefined
+      if (!shouldClearCold && nextTailLimit === prev.tailLimit && resolvedFirstKey === prev.firstKey) {
         return prev
       }
       return {
         ...prev,
-        tailLimit: resolvedTailLimit,
+        tailLimit: nextTailLimit,
         firstKey: resolvedFirstKey,
         coldPending: shouldClearCold ? false : prev.coldPending,
       }
@@ -600,7 +621,7 @@ export function useChatScroll({
     const sameSession = contentMeasuredForKeyRef.current === memoryKeyRef.current
     if (sameSession && previous.width === width && previous.height === height) return
     contentMeasuredForKeyRef.current = memoryKeyRef.current
-    if (!sameSession || height > previous.height) {
+    if (!sameSession || (height > previous.height && (pinToBottomRef.current || initialPinRef.current))) {
       bottomSettleRetriesRef.current = 0
     }
     listContentRef.current = { width, height }
@@ -679,6 +700,15 @@ export function useChatScroll({
     }
   }, [cancelScrollRef, onDrawerClosedRef, cancelPendingScroll, drawerOpenRef, scheduleScrollToBottom, scheduleShortTailFill])
 
+  const isUpwardScrollEvent = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const native = event.nativeEvent as NativeScrollEvent & { targetContentOffset?: { x: number; y: number } }
+    if (dragMovedUpRef.current) return true
+    if (dragStartOffsetRef.current !== null && native.contentOffset.y < dragStartOffsetRef.current - 1) return true
+    if (typeof native.targetContentOffset?.y === 'number' && native.targetContentOffset.y < native.contentOffset.y - 1) return true
+    if (typeof native.velocity?.y === 'number' && native.velocity.y < -0.05) return true
+    return false
+  }, [])
+
   const onListScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
     if (contentSize.height > 0 && layoutMeasurement.height > 0) {
@@ -710,13 +740,23 @@ export function useChatScroll({
       && !programmaticScrollActive
       && contentOffset.y < prevOffset - 1
       && !atBottom
-    if (userScrollingRef.current || isNonDragUpwardScroll) {
-      if (!atBottom) {
+    if (userScrollingRef.current) {
+      if (contentOffset.y < prevOffset - 1
+        || (dragStartOffsetRef.current !== null && contentOffset.y < dragStartOffsetRef.current - 1)) {
+        dragMovedUpRef.current = true
+      } else if (contentOffset.y > prevOffset + 1
+        && (dragStartOffsetRef.current === null || contentOffset.y >= dragStartOffsetRef.current - 1)) {
+        dragMovedUpRef.current = false
+      }
+      if (!atBottom || isUpwardScrollEvent(event)) {
         pinToBottomRef.current = false
         initialPinRef.current = false
       } else {
         pinToBottomRef.current = true
       }
+    } else if (isNonDragUpwardScroll) {
+      pinToBottomRef.current = false
+      initialPinRef.current = false
     } else if (atBottom) {
       pinToBottomRef.current = true
       initialPinRef.current = false
@@ -751,7 +791,7 @@ export function useChatScroll({
         ...(effectiveAtBottom ? { seenAt: session.updatedAt } : {}),
       })
     }
-  }, [drawerOpenRef, expandTailWindow, isAutoScrollAllowed, memoryScope, scheduleScrollToBottom, session?.sessionId, session?.updatedAt, syncLatestTurnIndicator])
+  }, [drawerOpenRef, expandTailWindow, isAutoScrollAllowed, isUpwardScrollEvent, memoryScope, scheduleScrollToBottom, session?.sessionId, session?.updatedAt, syncLatestTurnIndicator])
   useEffect(() => {
     if (contentBefore.current.key === memoryKey && contentBefore.current.version !== undefined
       && contentBefore.current.version !== lastContentVersion && !pinToBottomRef.current) setNewContent(true)
@@ -759,15 +799,24 @@ export function useChatScroll({
   }, [lastContentVersion, memoryKey])
 
   const finishListScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const movedUp = isUpwardScrollEvent(event)
     userScrollingRef.current = false
+    dragStartOffsetRef.current = null
+    dragMovedUpRef.current = false
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
     const distanceFromEnd = contentSize.height - layoutMeasurement.height - contentOffset.y
+    if (movedUp) {
+      pinToBottomRef.current = false
+      initialPinRef.current = false
+      syncLatestTurnIndicator(distanceFromEnd)
+      return
+    }
     if (distanceFromEnd <= LATEST_EDGE_PX) {
       pinToBottomRef.current = true
       initialPinRef.current = false
       scheduleScrollToBottom()
     }
-  }, [scheduleScrollToBottom])
+  }, [isUpwardScrollEvent, scheduleScrollToBottom, syncLatestTurnIndicator])
 
   const onListDragEnd = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     onListScroll(event)
@@ -893,14 +942,17 @@ export function useChatScroll({
     }
   }
 
-  const onScrollBeginDrag = useCallback(() => {
+  const onScrollBeginDrag = useCallback((event?: NativeSyntheticEvent<NativeScrollEvent>) => {
     scrollIntentGenerationRef.current++
     pendingSearchTargetRef.current = undefined
     programmaticScrollPendingRef.current = false
+    initialPinRef.current = false
     bottomSettleRetriesRef.current = 0
     cancelPendingScroll()
     restoringPosition.current = false
     userScrollingRef.current = true
+    dragStartOffsetRef.current = event?.nativeEvent?.contentOffset?.y ?? listOffsetRef.current
+    dragMovedUpRef.current = false
     if (
       isTailSlicedRef.current
       && listOffsetRef.current <= Math.max(TOP_EDGE_EXPAND_PX, listViewportRef.current.height * 0.9)

@@ -302,4 +302,86 @@ describe('applyCursorFrame', () => {
       },
     })))
   })
+
+  it('deduplicates history supersets, streaming prefix overlaps, and retires cursor-user-live across turns', () => {
+    const sid = 'antigravity:acp-seq'
+    const frame = (update: Record<string, unknown>) => ({
+      streamId: 's1',
+      frame: { method: 'session/update', params: { sessionId: 'acp-seq', update } },
+    })
+
+    // 1. Cross-turn user_message_chunk retires prior cursor-user-live / cursor-assistant-live
+    let crossTurn = applyCursorFrame([], sid, frame({ sessionUpdate: 'user_message_chunk', text: 'turn 1 prompt' }))
+    crossTurn = applyCursorFrame(crossTurn, sid, frame({ sessionUpdate: 'agent_message_chunk', text: 'turn 1 reply' }))
+    crossTurn = applyCursorFrame(crossTurn, sid, frame({ sessionUpdate: 'user_message_chunk', text: 'turn 2 prompt' }))
+    const userBubbles = crossTurn.filter(item => item.kind === 'message' && item.role === 'user')
+    expect(userBubbles.map(item => (item.kind === 'message' ? item.text : ''))).toEqual(['turn 1 prompt', 'turn 2 prompt'])
+
+    // 2. History superset containing live subsequence inside tail window (e.g. after 200-frame replay buffer truncation)
+    const supersetHistory: ChatItem[] = [
+      { kind: 'message', id: 'h-u1', sessionId: sid, role: 'user', text: 'first', createdAt: 1 },
+      { kind: 'message', id: 'h-a1', sessionId: sid, role: 'assistant', text: 'first reply', createdAt: 2 },
+      { kind: 'message', id: 'h-u2', sessionId: sid, role: 'user', text: 'second', createdAt: 3 },
+      { kind: 'message', id: 'h-a2', sessionId: sid, role: 'assistant', text: 'second reply', createdAt: 4 },
+      { kind: 'message', id: 'h-u3', sessionId: sid, role: 'user', text: 'third', createdAt: 5 },
+      { kind: 'message', id: 'h-a3', sessionId: sid, role: 'assistant', text: 'third reply', createdAt: 6 },
+    ]
+    const middleLiveSubsequence: ChatItem[] = [
+      { kind: 'message', id: 'l-u2', sessionId: sid, role: 'user', text: 'second', createdAt: 13 },
+      { kind: 'message', id: 'l-a2', sessionId: sid, role: 'assistant', text: 'second reply', createdAt: 14 },
+    ]
+    expect(mergeAcpHistoryAndLive(supersetHistory, middleLiveSubsequence)).toEqual(supersetHistory)
+
+    // 3. Streaming assistant prefix overlap at history tail merges in-place instead of duplicating
+    const streamingOverlap = mergeAcpHistoryAndLive(
+      [
+        { kind: 'message', id: 'h-u1', sessionId: sid, role: 'user', text: 'ask', createdAt: 1 },
+        { kind: 'message', id: 'h-a1', sessionId: sid, role: 'assistant', text: 'hello world', createdAt: 2 },
+      ],
+      [
+        { kind: 'message', id: 'local:u1', sessionId: sid, role: 'user', text: 'ask', createdAt: 10 },
+        { kind: 'message', id: 'cursor-assistant-live', sessionId: sid, role: 'assistant', text: 'hello', createdAt: 11, streaming: true },
+      ],
+    )
+    expect(streamingOverlap).toHaveLength(2)
+    expect(streamingOverlap[1]).toMatchObject({ role: 'assistant', text: 'hello world' })
+  })
+
+  it('updates an existing history tool row in place on live tool_call_update without duplicating', () => {
+    const sid = 'pi:acp-tool-inplace'
+    const historyTool: ChatItem = {
+      kind: 'tool',
+      id: 'call-42',
+      sessionId: sid,
+      turn: '1',
+      toolName: 'bash',
+      state: 'running',
+      createdAt: 100,
+      nativeSeq: 5,
+      nativeTime: 100,
+    }
+    const updated = applyCursorFrame([historyTool], sid, {
+      streamId: 's1',
+      frame: {
+        method: 'session/update',
+        params: {
+          sessionId: 'acp-tool-inplace',
+          update: {
+            sessionUpdate: 'tool_call_update',
+            toolCallId: 'call-42',
+            status: 'completed',
+            rawOutput: 'done',
+          },
+        },
+      },
+    })
+    expect(updated).toHaveLength(1)
+    expect(updated[0]).toMatchObject({
+      kind: 'tool',
+      id: 'call-42',
+      turn: '1',
+      state: 'finished',
+      resultDetail: { text: 'done' },
+    })
+  })
 })

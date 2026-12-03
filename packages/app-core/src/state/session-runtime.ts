@@ -1,4 +1,5 @@
 import { loadAcpModels } from '../services/acp-models'
+import type { AgentAcpFrameData } from '@dsh-remote/protocol'
 import type { AcpStream, CodexStream, CodexTimelineState } from '@dsh-remote/client-core'
 import { isAcpManagedBackend, workspaceStableKey, type AcpCatalogFilterOptions, type AcpManagedBackend } from '../lib/workspace-key'
 import { strings as zhCN } from '../locales/i18n'
@@ -51,6 +52,10 @@ export class SessionRuntime {
   muxFlushTimer: ReturnType<typeof setTimeout> | undefined
   private pendingCodexFrames: { generation: number; frame: { method: string; params: unknown } }[] = []
   private codexFlushTimer: ReturnType<typeof setTimeout> | undefined
+  private pendingCursorFrames: { generation: number; sessionId: string; frame: AgentAcpFrameData }[] = []
+  private cursorFlushTimer: ReturnType<typeof setTimeout> | undefined
+  private readonly acpStreamWatermarks = new Map<string, number>()
+  private acpExternalIdleTimer: ReturnType<typeof setTimeout> | undefined
   private codexRecoveryTimer: ReturnType<typeof setTimeout> | undefined
   private cursorRecoveryTimer: ReturnType<typeof setTimeout> | undefined
   private cursorStreamGeneration = 0
@@ -97,6 +102,79 @@ export class SessionRuntime {
     if (this.codexFlushTimer !== undefined) clearTimeout(this.codexFlushTimer)
     this.codexFlushTimer = undefined
     this.pendingCodexFrames = []
+  }
+
+  getAcpStreamWatermark(sessionId: string): number | undefined {
+    return this.acpStreamWatermarks.get(sessionId)
+  }
+
+  setAcpStreamWatermark(sessionId: string, seq: number): void {
+    this.acpStreamWatermarks.set(sessionId, seq)
+  }
+
+  advanceAcpStreamWatermark(sessionId: string, seq: number): void {
+    const previous = this.acpStreamWatermarks.get(sessionId)
+    if (previous === undefined || seq > previous) {
+      this.acpStreamWatermarks.set(sessionId, seq)
+    }
+  }
+
+  clearAcpStreamWatermark(sessionId: string): void {
+    this.acpStreamWatermarks.delete(sessionId)
+  }
+
+  clearAllAcpStreamWatermarks(): void {
+    this.acpStreamWatermarks.clear()
+  }
+
+  clearAcpExternalIdleTimer(): void {
+    if (this.acpExternalIdleTimer !== undefined) clearTimeout(this.acpExternalIdleTimer)
+    this.acpExternalIdleTimer = undefined
+  }
+
+  scheduleAcpExternalIdleTimer(delayMs: number, task: () => void): void {
+    this.clearAcpExternalIdleTimer()
+    this.acpExternalIdleTimer = setTimeout(() => {
+      this.acpExternalIdleTimer = undefined
+      task()
+    }, delayMs)
+    this.acpExternalIdleTimer.unref?.()
+  }
+
+  /** Coalesce ACP live stream frames over a 100 ms / 250-frame window outside the encrypted receive path. */
+  enqueueCursorFrame(generation: number, sessionId: string, frame: AgentAcpFrameData): void {
+    if (generation !== this.sessionLoadGeneration) return
+    if (typeof frame.streamSeq === 'number') {
+      const watermark = this.acpStreamWatermarks.get(sessionId)
+      if (watermark !== undefined && frame.streamSeq <= watermark) return
+    }
+    this.pendingCursorFrames.push({ generation, sessionId, frame })
+    this.acpFrameRevision++
+    if (this.pendingCursorFrames.length >= MUX_FLUSH_MAX || isImmediateCursorFrame(frame)) {
+      this.flushPendingCursorFrames()
+    } else if (this.cursorFlushTimer === undefined) {
+      this.cursorFlushTimer = setTimeout(() => this.flushPendingCursorFrames(), MUX_FLUSH_MS)
+    }
+  }
+
+  flushPendingCursorFrames(): void {
+    if (this.cursorFlushTimer !== undefined) clearTimeout(this.cursorFlushTimer)
+    this.cursorFlushTimer = undefined
+    if (this.pendingCursorFrames.length === 0) return
+    const pending = this.pendingCursorFrames
+    this.pendingCursorFrames = []
+    const selectedId = this.store.get().selectedSession?.sessionId
+    const frames = pending
+      .filter(entry => entry.generation === this.sessionLoadGeneration
+        && (selectedId === undefined || entry.sessionId === selectedId))
+      .map(entry => entry.frame)
+    if (frames.length > 0) this.store.get().handleCursorFrames(frames)
+  }
+
+  clearPendingCursorFrames(): void {
+    if (this.cursorFlushTimer !== undefined) clearTimeout(this.cursorFlushTimer)
+    this.cursorFlushTimer = undefined
+    this.pendingCursorFrames = []
   }
 
   /**
@@ -267,7 +345,7 @@ export class SessionRuntime {
     this.activeCodexStream = undefined
     this.activeCodexTimeline = undefined
     this.store.set({ codexReadySessionId: undefined })
-    if (notifyRemote && stream !== undefined) await stream.close().catch(() => undefined)
+    if (notifyRemote && stream !== undefined) await Promise.resolve(stream.close()).catch(() => undefined)
   }
 
   clearCursorRecoveryTimer(): void {
@@ -287,22 +365,28 @@ export class SessionRuntime {
   async closeActiveCursorStream(notifyRemote = true): Promise<void> {
     this.cursorStreamGeneration++
     this.clearCursorRecoveryTimer()
+    this.clearPendingCursorFrames()
+    this.clearAcpExternalIdleTimer()
     const stream = this.activeCursorStream
     this.activeCursorStream = undefined
-    if (notifyRemote && stream !== undefined) await stream.close().catch(() => undefined)
+    if (notifyRemote && stream !== undefined) await Promise.resolve(stream.close()).catch(() => undefined)
   }
 
   async ensureCursorStream(
     session: RemoteSession,
     current: () => boolean = () => true,
     recoveryAttempt = 0,
-  ): Promise<void> {
+    afterSeq?: number,
+  ): Promise<AcpStream | undefined> {
     const streamGeneration = ++this.cursorStreamGeneration
+    const loadGeneration = this.sessionLoadGeneration
     this.clearCursorRecoveryTimer()
+    this.clearPendingCursorFrames()
+    this.clearAcpExternalIdleTimer()
     const previous = this.activeCursorStream
     this.activeCursorStream = undefined
-    if (previous !== undefined) await previous.close().catch(() => undefined)
-    if (!current() || streamGeneration !== this.cursorStreamGeneration) return
+    if (previous !== undefined) await Promise.resolve(previous.close()).catch(() => undefined)
+    if (!current() || streamGeneration !== this.cursorStreamGeneration) return undefined
     const client = acpClientForBackend(this.connection, session.backend ?? 'cursor')
     const nativeId = cursorNativeId(session)
     let openedStream: AcpStream | undefined
@@ -333,6 +417,8 @@ export class SessionRuntime {
       if (!current() || streamGeneration !== this.cursorStreamGeneration) return
       if (this.store.get().selectedSession?.sessionId !== session.sessionId) return
       if (this.activeCursorStream?.streamId !== closed.streamId) return
+      this.flushPendingCursorFrames()
+      this.clearAcpExternalIdleTimer()
       this.activeCursorStream = undefined
       this.store.set(state => ({
         sessions: state.sessions.map(item => item.sessionId === session.sessionId ? { ...item, running: false } : item),
@@ -347,38 +433,44 @@ export class SessionRuntime {
       scheduleRecoveryAttempt(nextAttempt)
     }
 
+    const watermark = this.acpStreamWatermarks.get(session.sessionId)
+    const effectiveAfterSeq = recoveryAttempt > 0 ? (watermark ?? afterSeq) : (afterSeq ?? watermark)
+    const sendAfterSeq = effectiveAfterSeq !== undefined && client.supportsStreamSequence?.() === true
+      ? effectiveAfterSeq
+      : undefined
+    const onFrame = (frame: AgentAcpFrameData) => {
+      if (!current() || (openedStream === undefined && streamGeneration !== this.cursorStreamGeneration)) return
+      if (openedStream !== undefined) nextAttempt = 0
+      this.enqueueCursorFrame(loadGeneration, session.sessionId, frame)
+    }
+    const onClosed = (closed: { streamId: string; reason: string }) => {
+      if (openedStream === undefined) {
+        closedBeforeAssign = closed
+        return
+      }
+      handleClosed(closed)
+    }
+
     let stream: AcpStream
     try {
-      stream = await client.openStream(
-        nativeId,
-        frame => {
-          if (!current() || (openedStream === undefined && streamGeneration !== this.cursorStreamGeneration)) return
-          if (openedStream !== undefined) nextAttempt = 0
-          this.store.get().handleCursorFrame(frame)
-        },
-        closed => {
-          if (openedStream === undefined) {
-            closedBeforeAssign = closed
-            return
-          }
-          handleClosed(closed)
-        },
-      )
+      stream = sendAfterSeq !== undefined
+        ? await client.openStream(nativeId, onFrame, onClosed, undefined, undefined, { afterSeq: sendAfterSeq })
+        : await client.openStream(nativeId, onFrame, onClosed)
     } catch (error) {
       if (recoveryAttempt > 0) {
-        if (!current() || streamGeneration !== this.cursorStreamGeneration) return
+        if (!current() || streamGeneration !== this.cursorStreamGeneration) return undefined
         const code = typeof (error as { code?: unknown })?.code === 'string'
           ? (error as { code: string }).code
           : undefined
-        if (code !== undefined && ACP_NON_RETRYABLE_RECOVERY_CODES.has(code)) return
+        if (code !== undefined && ACP_NON_RETRYABLE_RECOVERY_CODES.has(code)) return undefined
         scheduleRecoveryAttempt(recoveryAttempt)
-        return
+        return undefined
       }
       throw error
     }
     if (!current() || streamGeneration !== this.cursorStreamGeneration) {
-      await stream.close().catch(() => undefined)
-      return
+      await Promise.resolve(stream.close()).catch(() => undefined)
+      return undefined
     }
     openedStream = stream
     this.activeCursorStream = stream
@@ -387,6 +479,7 @@ export class SessionRuntime {
       closedBeforeAssign = undefined
       handleClosed(pending)
     }
+    return stream
   }
 
   async refreshAcpModels(session: RemoteSession, current: () => boolean): Promise<void> {
@@ -467,4 +560,19 @@ export class SessionRuntime {
       // ignored: text/image prompts can use the Host's current CodeX default
     }
   }
+}
+
+function isImmediateCursorFrame(frame: AgentAcpFrameData): boolean {
+  const method = frame.frame.method
+  if (method === 'session/request_permission' || method === 'cursor/ask_question' || method === 'cursor/create_plan') {
+    return true
+  }
+  if (method !== 'session/update' || typeof frame.frame.params !== 'object' || frame.frame.params === null) {
+    return false
+  }
+  const params = frame.frame.params as Record<string, unknown>
+  const update = typeof params.update === 'object' && params.update !== null
+    ? params.update as Record<string, unknown>
+    : params
+  return update.sessionUpdate === 'prompt_completed' || update.sessionUpdate === 'prompt_failed'
 }
