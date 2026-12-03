@@ -107461,8 +107461,21 @@ var WorkspaceBridge = class {
         };
       }
       const text = bytes.toString("utf8");
+      if (endpoint === "workspaceFiles/read") {
+        const lineOffset = Math.max(1, offset2);
+        let pageStart = 0;
+        let pageEnd = 0;
+        let lines = 0;
+        for (let line = 1; pageEnd < text.length && lines < limit; line++) {
+          const newline = text.indexOf("\n", pageEnd);
+          pageEnd = newline === -1 ? text.length : newline + 1;
+          if (line < lineOffset) pageStart = pageEnd;
+          else lines++;
+        }
+        return { ok: true, value: { absolutePath, version: version2, text: text.slice(pageStart, pageEnd), offset: lineOffset, lines, eof: pageEnd === text.length } };
+      }
       const slice = text.slice(offset2, offset2 + limit);
-      return { ok: true, value: { absolutePath: target3, version: `${info.mtimeMs}:${info.size}`, text: slice, offset: offset2, lines: slice.split("\n").length, eof: offset2 + slice.length >= text.length } };
+      return { ok: true, value: { absolutePath, version: version2, text: slice, offset: offset2, lines: slice.split("\n").length, eof: offset2 + slice.length >= text.length } };
     } catch (error62) {
       if (error62 instanceof RpcError) throw error62;
       const reason = error62?.code === "ENOENT" ? "not-found" : "io";
