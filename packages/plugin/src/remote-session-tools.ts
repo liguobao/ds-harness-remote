@@ -23,11 +23,18 @@ const sequence = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)
 const hostTarget = z.object({ hostId: id, backend: z.literal('harness') }).strict()
 const harnessWorkspace = hostTarget.extend({ workspaceId: id })
 const harnessSession = harnessWorkspace.extend({ sessionId: id })
+const workspaceBackend = z.string().refine(value => value === 'harness' || (value === value.trim() && isValidAcpBackendId(value)))
 const workspace = harnessWorkspace.extend({
-  backend: z.string().refine(value => value === 'harness' || (value === value.trim() && isValidAcpBackendId(value))),
+  backend: workspaceBackend,
   workspaceId: z.string().min(1).max(50_000),
 })
 const session = workspace.extend({ sessionId: z.string().min(1).max(290) })
+const workspaceRef = z.object({
+  hostId: id,
+  backend: workspaceBackend.default('harness'),
+  workspaceId: id.optional(),
+}).strict()
+const sessionRef = workspaceRef.extend({ sessionId: z.string().min(1).max(290) })
 const operationId = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/)
 const cursor = z.object({ throughSeq: sequence, beforeSeq: sequence }).strict().refine(value => value.beforeSeq <= value.throughSeq)
 export const sessionToolInputs = {
@@ -35,13 +42,13 @@ export const sessionToolInputs = {
     name: z.string().min(1).refine(value => Buffer.byteLength(value, 'utf8') <= 220 && value !== '.' && value !== '..' && !/[\\/:\x00-\x1f\x7f]/u.test(value)).optional() }),
   remote_download_file: harnessSession.extend({ path: z.string().min(1).max(4096).refine(value => !value.includes("\0") && !value.startsWith("/") && !value.includes("\\") && !value.includes(":") && value.split("/").every(part => part !== ".." && part !== "")) }),
   remote_list_presets: hostTarget.extend({ workspaceId: id.optional() }),
-  remote_list_sessions: workspace.extend({ offset: sequence.max(100_000).default(0), limit: z.number().int().min(1).max(100).default(30) }),
+  remote_list_sessions: workspaceRef.extend({ offset: sequence.max(100_000).default(0), limit: z.number().int().min(1).max(100).default(30) }),
   remote_read_session: session.extend({ cursor: cursor.optional(), maxMessages: z.number().int().min(1).max(50).default(20) }),
   remote_create_session: workspace.extend({ operationId, preset: presetId.optional() }).refine(args => args.backend === 'harness' || args.preset === undefined),
   remote_create_worktree: harnessWorkspace.extend({ operationId, branch: worktreeBranchSchema,
     name: worktreeNameSchema.optional(), cutout: z.boolean().optional() }),
   remote_select_preset: harnessSession.extend({ operationId, preset: presetId }),
-  remote_send_message: session.extend({ operationId, message: z.string().min(1).max(64 * 1024).refine(value => value.trim().length > 0) }),
+  remote_send_message: sessionRef.extend({ operationId, message: z.string().min(1).max(64 * 1024).refine(value => value.trim().length > 0) }),
   remote_interrupt_session: session.extend({ operationId }),
   remote_wait_sessions: z.object({ targets: z.array(session).min(1).max(8), timeoutMs: z.number().int().min(0).max(60_000).default(30_000) }).strict(),
   remote_get_operation: z.object({ operationId }).strict(),
@@ -49,9 +56,11 @@ export const sessionToolInputs = {
 export type SessionToolOperation = keyof typeof sessionToolInputs
 export type SessionTarget = z.infer<typeof session>
 type WorkspaceTarget = z.infer<typeof workspace>
+type MutationTarget = Omit<WorkspaceTarget, 'workspaceId'> & { workspaceId?: string }
 type Mutation = 'remote_create_session' | 'remote_select_preset' | 'remote_send_message' | 'remote_interrupt_session'
 type Status = 'running' | 'idle' | 'needs_user_input' | 'failed' | 'unavailable' | 'unknown'
-type Receipt = WorkspaceTarget & {
+type Receipt = Omit<WorkspaceTarget, 'workspaceId'> & {
+  workspaceId?: string
   operationId: string
   status: 'pending' | 'accepted' | 'rejected' | 'unknown'
   sessionId?: string
@@ -78,6 +87,7 @@ const rowSchema = z.object({
 })
 type SessionRow = z.infer<typeof rowSchema>
 const workspaceRow = z.object({ workspaceId: id, path: z.string(), title: z.string(), sessionIds: z.array(id).max(MAX_SESSIONS_PER_WORKSPACE) })
+type WorkspaceRow = z.infer<typeof workspaceRow>
 const record = (value: unknown): Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 const fail = (code: string, explicit = false): never => { throw new RemoteSessionToolError(code, explicit) }
 
@@ -163,14 +173,19 @@ export class RemoteSessionTools {
       }
       case 'remote_list_sessions': {
         const args = sessionToolInputs[operation].parse(input)
-        if (args.backend !== 'harness') return this.connect(args.hostId, signal, async (remote, active) => {
-          const workspace = await RemoteAcpToolWorkspace.open(remote, args, active)
-          return { ...target(args), ...await workspace.list(args.offset, args.limit) }
-        })
+        if (args.backend !== 'harness') {
+          if (args.workspaceId === undefined) fail('WORKSPACE_REQUIRED: Pass workspaceId for ACP backends.', true)
+          return this.connect(args.hostId, signal, async (remote, active) => {
+            const workspace = await RemoteAcpToolWorkspace.open(remote, args as WorkspaceTarget, active)
+            return { ...target(args), ...await workspace.list(args.offset, args.limit) }
+          })
+        }
         return this.onHost(args, signal, async (gateway, active) => {
-          const rows = await this.catalog(gateway, args, active)
+          const all = args.workspaceId === undefined ? await this.catalogAll(gateway, active) : undefined
+          const rows = all?.rows ?? await this.catalog(gateway, args as WorkspaceTarget, active)
           const sorted = rows.sort((a, b) => b.updatedAt - a.updatedAt || a.sessionId.localeCompare(b.sessionId))
-          const items = sorted.slice(args.offset, args.offset + args.limit).map(summary)
+          const items = sorted.slice(args.offset, args.offset + args.limit)
+            .map(row => all === undefined ? summary(row) : { ...summary(row), workspaceId: all.owners.get(row.sessionId) })
           return { ...target(args), sessions: items,
             nextOffset: args.offset + items.length < sorted.length ? args.offset + items.length : null }
         })
@@ -324,17 +339,22 @@ export class RemoteSessionTools {
     return { ...receipt, sessionId, agentPreset: committed, status: 'accepted' }
   }
 
-  private async requireWorkspace(gateway: RemoteTypertGateway, args: WorkspaceTarget, signal: AbortSignal) {
+  private async workspaceBaseline(gateway: RemoteTypertGateway, signal: AbortSignal): Promise<WorkspaceRow[]> {
     const baseline = await first(gateway, 'workspace/follow', {}, signal)
     if (baseline.type !== 'baseline') fail('INVALID_WORKSPACE_BASELINE')
-    const rows = z.array(workspaceRow).max(MAX_REMOTE_WORKSPACES).parse(record(baseline.value).items)
+    return z.array(workspaceRow).max(MAX_REMOTE_WORKSPACES).parse(record(baseline.value).items)
+  }
+
+  private async requireWorkspace(gateway: RemoteTypertGateway, args: WorkspaceTarget, signal: AbortSignal, known?: WorkspaceRow) {
+    if (known !== undefined) return known
+    const rows = await this.workspaceBaseline(gateway, signal)
     const found = rows.find(row => row.workspaceId === args.workspaceId)
     if (!found) fail('WORKSPACE_NOT_FOUND')
     return found!
   }
 
-  private async catalog(gateway: RemoteTypertGateway, args: WorkspaceTarget, signal: AbortSignal): Promise<SessionRow[]> {
-    const found = await this.requireWorkspace(gateway, args, signal)
+  private async catalog(gateway: RemoteTypertGateway, args: WorkspaceTarget, signal: AbortSignal, known?: WorkspaceRow): Promise<SessionRow[]> {
+    const found = await this.requireWorkspace(gateway, args, signal, known)
     const response = record(await gateway.invoke({ namespace: 'session', method: 'list', args: { _request: {} }, signal }))
     // The Host catalogue covers the whole account while one workspace owns a
     // small slice of it, so the row bound must apply after workspace ownership
@@ -348,14 +368,31 @@ export class RemoteSessionTools {
     return owned.length > MAX_REMOTE_SESSIONS ? owned.slice(0, MAX_REMOTE_SESSIONS) : owned
   }
 
-  private async requireSession(gateway: RemoteTypertGateway, args: SessionTarget, signal: AbortSignal) {
-    const row = (await this.catalog(gateway, args, signal)).find(row => row.sessionId === args.sessionId)
+  private async catalogAll(gateway: RemoteTypertGateway, signal: AbortSignal): Promise<{ rows: SessionRow[]; owners: Map<string, string> }> {
+    const owners = new Map<string, string>()
+    for (const workspace of await this.workspaceBaseline(gateway, signal)) {
+      for (const sessionId of workspace.sessionIds) owners.set(sessionId, workspace.workspaceId)
+    }
+    const response = record(await gateway.invoke({ namespace: 'session', method: 'list', args: { _request: {} }, signal }))
+    const rows = z.array(rowSchema).parse(response.items)
+    const owned = rows.filter(row => owners.has(row.sessionId) && row.parentSessionId === undefined && row.origin === undefined)
+    return { owners, rows: owned.length > MAX_REMOTE_SESSIONS ? owned.slice(0, MAX_REMOTE_SESSIONS) : owned }
+  }
+
+  private async owningWorkspace(gateway: RemoteTypertGateway, sessionId: string, signal: AbortSignal): Promise<WorkspaceRow> {
+    const owner = (await this.workspaceBaseline(gateway, signal)).find(row => row.sessionIds.includes(sessionId))
+    if (!owner) fail('SESSION_NOT_IN_WORKSPACE', true)
+    return owner!
+  }
+
+  private async requireSession(gateway: RemoteTypertGateway, args: SessionTarget, signal: AbortSignal, known?: WorkspaceRow) {
+    const row = (await this.catalog(gateway, args, signal, known)).find(row => row.sessionId === args.sessionId)
     if (!row) fail('SESSION_NOT_IN_WORKSPACE')
     return row!
   }
 
   private async mutate(operation: Mutation,
-    args: WorkspaceTarget & { operationId: string; sessionId?: string; message?: string; preset?: string }, signal: AbortSignal): Promise<Receipt> {
+    args: MutationTarget & { operationId: string; sessionId?: string; message?: string; preset?: string }, signal: AbortSignal): Promise<Receipt> {
     const fingerprint = createHash('sha256').update(JSON.stringify([operation, args.hostId, args.backend,
       args.workspaceId, args.sessionId ?? null, args.message ?? null, args.preset ?? null])).digest('hex')
     const old = this.ledger.get(args.operationId)
@@ -373,8 +410,9 @@ export class RemoteSessionTools {
     entry.pending = Promise.resolve().then(async () => {
       try {
         if (args.backend !== 'harness') {
+          if (args.workspaceId === undefined) fail('WORKSPACE_REQUIRED: Pass workspaceId for ACP backends.', true)
           await this.connect(args.hostId, signal, async (remote, active) => {
-            const workspace = await RemoteAcpToolWorkspace.open(remote, args, active)
+            const workspace = await RemoteAcpToolWorkspace.open(remote, args as WorkspaceTarget, active)
             if (args.sessionId !== undefined) {
               const state = await workspace.status(args.sessionId)
               if (operation === 'remote_send_message' && state !== 'idle') fail('ACP_SESSION_BUSY', true)
@@ -394,37 +432,43 @@ export class RemoteSessionTools {
           return receipt
         }
         await this.onHost(args, signal, async (gateway, active) => {
+          let owner: WorkspaceRow | undefined
+          if (args.workspaceId === undefined) {
+            owner = await this.owningWorkspace(gateway, args.sessionId!, active)
+            receipt.workspaceId = owner.workspaceId
+          }
+          const resolved = { ...args, workspaceId: owner?.workspaceId ?? args.workspaceId! }
           if (operation === 'remote_create_session') {
-            await this.requireWorkspace(gateway, args, active)
-            if (args.preset !== undefined) await this.requirePresetAvailable(gateway, args.preset, active)
+            await this.requireWorkspace(gateway, resolved, active)
+            if (resolved.preset !== undefined) await this.requirePresetAvailable(gateway, resolved.preset, active)
           } else {
-            const row = await this.requireSession(gateway, args as SessionTarget, active)
+            const row = await this.requireSession(gateway, resolved as SessionTarget, active, owner)
             if (operation === 'remote_select_preset') {
               if (!row.blank) fail('PRESET_LOCKED: Preset can only be selected before the session starts its first turn.', true)
-              await this.requirePresetAvailable(gateway, args.preset!, active)
+              await this.requirePresetAvailable(gateway, resolved.preset!, active)
             }
           }
           active.throwIfAborted()
           if (operation === 'remote_create_session') {
             dispatched = true
-            const createRequest = args.preset === undefined
-              ? { workspaceId: args.workspaceId }
-              : { workspaceId: args.workspaceId, agentPreset: args.preset }
+            const createRequest = resolved.preset === undefined
+              ? { workspaceId: resolved.workspaceId }
+              : { workspaceId: resolved.workspaceId, agentPreset: resolved.preset }
             const result = await gateway.dispatch('session/create', { args: { request: createRequest } }, active)
             if (!result.ok) {
-              if (args.preset !== undefined && result.error?.code === 'gateway/arguments-invalid') {
+              if (resolved.preset !== undefined && result.error?.code === 'gateway/arguments-invalid') {
                 // Older Host strictCodec rejects agentPreset on session/create; no session was created yet.
-                const fallback = await gateway.dispatch('session/create', { args: { request: { workspaceId: args.workspaceId } } }, active)
+                const fallback = await gateway.dispatch('session/create', { args: { request: { workspaceId: resolved.workspaceId } } }, active)
                 if (!fallback.ok) { entry.receipt = { ...receipt, status: 'rejected' }; return }
                 const sessionId = id.parse(record(fallback.value).sessionId)
                 receipt.sessionId = sessionId
-                entry.receipt = await this.selectPresetOnCreatedSession(gateway, receipt, sessionId, args.preset, active)
+                entry.receipt = await this.selectPresetOnCreatedSession(gateway, receipt, sessionId, resolved.preset, active)
                 return
               }
               entry.receipt = {
                 ...receipt,
                 status: 'rejected',
-                ...(args.preset === undefined ? {} : { reason: mapPresetFailureReason(result.error?.code) }),
+                ...(resolved.preset === undefined ? {} : { reason: mapPresetFailureReason(result.error?.code) }),
               }
               return
             }
@@ -432,11 +476,11 @@ export class RemoteSessionTools {
             const sessionId = id.parse(value.sessionId)
             receipt.sessionId = sessionId
             const createdPreset = extractAgentPreset(value)
-            if (args.preset === undefined) {
+            if (resolved.preset === undefined) {
               entry.receipt = { ...receipt, sessionId, ...(createdPreset === undefined ? {} : { agentPreset: createdPreset }), status: 'accepted' }
               return
             }
-            if (createdPreset === args.preset) {
+            if (createdPreset === resolved.preset) {
               entry.receipt = { ...receipt, sessionId, agentPreset: createdPreset, status: 'accepted' }
               return
             }
@@ -445,24 +489,24 @@ export class RemoteSessionTools {
               return
             }
             // Older session/create decoders drop unknown fields silently and omit agentPreset.
-            entry.receipt = await this.selectPresetOnCreatedSession(gateway, receipt, sessionId, args.preset, active)
+            entry.receipt = await this.selectPresetOnCreatedSession(gateway, receipt, sessionId, resolved.preset, active)
             return
           }
           if (operation === 'remote_select_preset') {
             dispatched = true
-            const result = await gateway.dispatch('agentPresets/select', { args: { agentId: args.sessionId, agentPreset: args.preset } }, active)
+            const result = await gateway.dispatch('agentPresets/select', { args: { agentId: resolved.sessionId, agentPreset: resolved.preset } }, active)
             if (!result.ok) {
               entry.receipt = { ...receipt, status: 'rejected', reason: mapPresetFailureReason(result.error?.code) }
               return
             }
-            const committed = typeof result.value === 'string' && result.value.length > 0 ? result.value : args.preset!
+            const committed = typeof result.value === 'string' && result.value.length > 0 ? result.value : resolved.preset!
             entry.receipt = { ...receipt, agentPreset: committed, status: 'accepted' }
             return
           }
           const endpoint = operation === 'remote_send_message' ? 'session/prompt' : 'session/cancel'
           const request = operation === 'remote_send_message'
-            ? { sessionId: args.sessionId, requestId: receipt.requestId, mode: 'queue', content: [{ type: 'text', text: args.message }] }
-            : { sessionId: args.sessionId }
+            ? { sessionId: resolved.sessionId, requestId: receipt.requestId, mode: 'queue', content: [{ type: 'text', text: resolved.message }] }
+            : { sessionId: resolved.sessionId }
           dispatched = true
           const result = await gateway.dispatch(endpoint, { args: { request } }, active)
           if (!result.ok) { entry.receipt = { ...receipt, status: 'rejected' }; return }
@@ -568,8 +612,8 @@ export class RemoteSessionTools {
   }
 }
 
-function target(args: WorkspaceTarget): WorkspaceTarget {
-  return { hostId: args.hostId, backend: args.backend, workspaceId: args.workspaceId }
+function target(args: { hostId: string; backend: string; workspaceId?: string }) {
+  return { hostId: args.hostId, backend: args.backend, ...(args.workspaceId === undefined ? {} : { workspaceId: args.workspaceId }) }
 }
 function address(sessionId: string) { return { kind: 'session', sessionId } }
 function extractAgentPreset(...sources: unknown[]): string | null | undefined {
