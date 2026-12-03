@@ -164,9 +164,19 @@ describe('TranscriptWatcher', () => {
 
   it('reads a large append in bounded chunks and yields between read rounds', async () => {
     const watcher = new TranscriptWatcher(conversationId, testDir)
-    const transcriptFile = join(brainDir, 'transcript.jsonl')
-    const line = `${JSON.stringify({ step_index: 1, type: 'USER_INPUT', content: 'hello' })}\n`
-    await fs.writeFile(transcriptFile, line.repeat(Math.ceil(4 * 1024 * 1024 / line.length)))
+    const expectedSteps = Array.from({ length: 50_000 }, (_, index) => index)
+    const data = Buffer.from(expectedSteps.map(stepIndex =>
+      `${JSON.stringify({ step_index: stepIndex, type: 'USER_INPUT', content: 'hello' })}\n`).join(''))
+    const steps: number[] = []
+    watcher.on('step', step => steps.push(step.step_index))
+    const stat = vi.spyOn(fs, 'stat').mockResolvedValue({ size: data.length } as Awaited<ReturnType<typeof fs.stat>>)
+    const open = vi.spyOn(fs, 'open').mockResolvedValue({
+      read: (buffer: Buffer, offset: number, length: number, position: number) => Promise.resolve({
+        bytesRead: data.copy(buffer, offset, position, position + length),
+        buffer,
+      }),
+      close: () => Promise.resolve(),
+    } as unknown as Awaited<ReturnType<typeof fs.open>>)
     const allocations: number[] = []
     const originalAlloc = Buffer.alloc
     const alloc = vi.spyOn(Buffer, 'alloc').mockImplementation(((size: number) => {
@@ -174,15 +184,19 @@ describe('TranscriptWatcher', () => {
       return originalAlloc(size)
     }) as typeof Buffer.alloc)
     let yielded = false
-    const timer = setTimeout(() => { yielded = true }, 0)
+    // In-memory reads settle as microtasks. The round yield lets this callback run.
+    const sentinel = setImmediate(() => { yielded = true })
 
     try {
       await watcher.flush()
       expect(Math.max(...allocations)).toBeLessThanOrEqual(64 * 1024)
       expect(yielded).toBe(true)
+      expect(steps).toEqual(expectedSteps)
     } finally {
-      clearTimeout(timer)
+      clearImmediate(sentinel)
       alloc.mockRestore()
+      open.mockRestore()
+      stat.mockRestore()
       watcher.stop()
     }
   })
