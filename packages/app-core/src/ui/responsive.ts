@@ -10,6 +10,9 @@ export const COMPACT_WINDOW_HEIGHT = 520
 /** Reading width cap so chat content does not stretch across landscape tablets. */
 export const CONTENT_MAX_WIDTH = 760
 
+/** Reading width cap within the settings detail pane. */
+export const SETTINGS_DETAIL_MAX_WIDTH = 660
+
 /**
  * Window size classes aligned with Material 3 window size classes. iPad split
  * view and Android split screen slide through the same classes as the window
