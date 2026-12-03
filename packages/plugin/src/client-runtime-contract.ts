@@ -7,6 +7,7 @@ import type { ResolvedConfig } from './config.js'
 import type { TrustedPeer } from './identity-store.js'
 import type { AccountVerification, AuthorizedPeerDevice, OwnedRoleSource, ServerHostDevice } from './server-api.js'
 import { AccountTwoFactorRequired } from './account-two-factor-required.js'
+import { SafeCodedError } from './safe-error.js'
 
 export interface ConnectedRemote {
   client: RemoteClientCore
@@ -178,8 +179,8 @@ export interface HostAuthorizationControl {
   codexCloseStream?(input: unknown): Promise<unknown>
 }
 
-export class ClientModeError extends Error {
-  constructor(readonly code: string, message: string, readonly retryable = false) { super(message) }
+export class ClientModeError extends SafeCodedError {
+  constructor(code: string, message: string, readonly retryable = false) { super(code, message) }
 }
 
 export class UploadSizeError extends ClientModeError {

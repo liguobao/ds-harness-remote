@@ -22,7 +22,7 @@ import { AcpVirtualHarness } from '../src/acp/virtual-harness.js'
 import { CodexVirtualHarness, paginateCodexNativeHistory, projectCodexNativeHistory } from '../src/codex/virtual-harness.js'
 import { IdentityStore } from '../src/identity-store.js'
 import type { SafeLogger } from '../src/logging.js'
-import { ClientServerApi } from '../src/server-api.js'
+import { ClientServerApi, ServerApiError } from '../src/server-api.js'
 import { ServerCredentialStore } from '../src/server-credentials.js'
 import { HostServerConnection } from '../src/server-connection.js'
 import { HostPluginRuntime } from '../src/service.js'
@@ -52,6 +52,48 @@ describe('ClientModeRuntime Host account control', () => {
       expect(create).not.toHaveBeenCalled()
       expect(server.authenticate).not.toHaveBeenCalled()
     } finally { await runtime.close() }
+  })
+
+  it('logs the real error code instead of INTERNAL_ERROR when pollClientOAuthQrLogin fails', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'remote-qr-login-log-'))
+    directories.push(directory)
+    const log = logger()
+    const hostOnlyRuntime = new ClientModeRuntime(
+      config(),
+      new IdentityStore({ directory }),
+      { bindIdentity: vi.fn(), pollOAuthQrLogin: vi.fn() } as unknown as ClientServerApi,
+      gatewayWithCarrier(),
+      log,
+      { hostStatus: () => ({ pairingHostOnly: true }) } as HostAuthorizationControl,
+    )
+    await hostOnlyRuntime.start()
+    try {
+      await expect(hostOnlyRuntime.pollClientOAuthQrLogin('qr-session-123456789012')).rejects.toMatchObject({
+        code: 'DEVICE_SCOPE_REQUIRED',
+      })
+      expect(log.warn).toHaveBeenCalledWith('Client QR login failed', { code: 'DEVICE_SCOPE_REQUIRED' })
+    } finally { await hostOnlyRuntime.close() }
+
+    const serverDirectory = await mkdtemp(join(tmpdir(), 'remote-qr-login-server-'))
+    directories.push(serverDirectory)
+    const serverErrorLog = logger()
+    const pollOAuthQrLogin = vi.fn(async () => {
+      throw new ServerApiError('OAUTH_PROVIDER_UNAVAILABLE', 'unavailable', false)
+    })
+    const serverErrorRuntime = new ClientModeRuntime(
+      config(),
+      new IdentityStore({ directory: serverDirectory }),
+      { bindIdentity: vi.fn(), pollOAuthQrLogin } as unknown as ClientServerApi,
+      gatewayWithCarrier(),
+      serverErrorLog,
+    )
+    await serverErrorRuntime.start()
+    try {
+      await expect(serverErrorRuntime.pollClientOAuthQrLogin('qr-session-123456789012')).rejects.toMatchObject({
+        code: 'OAUTH_PROVIDER_UNAVAILABLE',
+      })
+      expect(serverErrorLog.warn).toHaveBeenCalledWith('Client QR login failed', { code: 'OAUTH_PROVIDER_UNAVAILABLE' })
+    } finally { await serverErrorRuntime.close() }
   })
 
   it('reuses the prepared device connection for tools without replacing or closing it', async () => {
