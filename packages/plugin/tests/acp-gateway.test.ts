@@ -6,7 +6,7 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
@@ -2381,29 +2381,117 @@ describe('AcpRemoteGateway', () => {
     }
   })
 
-  it('falls back to default Host workspace for empty antigravity catalog unless deleted', async () => {
+  it('does not fall back to process.cwd() when workspace catalog is empty and guards workspace paths', async () => {
     const storeDir = await mkdtemp(join(tmpdir(), 'dsh-acp-empty-agy-'))
-    const agy = Object.assign(readyAcp(), { history: vi.fn(async () => []) })
-    agy.call = vi.fn(async method => method === 'session/list' ? { sessions: [], nextCursor: null } : {})
-    const gateway = new AcpRemoteGateway(
-      { enabled: true, backends: [{ id: 'antigravity', enabled: true, command: 'agy', args: ['acp'] }] },
-      silentLogger(),
-      () => agy,
-      undefined,
-      undefined,
-      undefined,
-      AcpWorkspaceStore.inDirectory(storeDir),
-    )
-    await gateway.start()
+    const legacyAgyStoreDir = await mkdtemp(join(tmpdir(), 'dsh-acp-legacy-agy-'))
+    const isolatedCwd = await realpath(await mkdtemp(join(tmpdir(), 'dsh-acp-isolated-cwd-')))
+    const prevDshHome = process.env.DSH_HOME
+    const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(isolatedCwd)
+    let gateway: AcpRemoteGateway | undefined
+    let legacyGateway: AcpRemoteGateway | undefined
     try {
-      const expectedDefault = await realpath(process.cwd())
-      const workspaces = await gateway.call('owner', { method: 'dsh/workspaceList', params: { backend: 'antigravity' } }) as Array<{ path: string }>
-      expect(workspaces.some(w => w.path === expectedDefault)).toBe(true)
-      await gateway.call('owner', { method: 'dsh/workspaceDelete', params: { backend: 'antigravity', path: expectedDefault } })
-      expect(await gateway.call('owner', { method: 'dsh/workspaceList', params: { backend: 'antigravity' } })).toEqual([])
+      const customDshHome = join(storeDir, 'dsh-home')
+      await mkdir(join(customDshHome, 'skills'), { recursive: true })
+      process.env.DSH_HOME = customDshHome
+      const homeDir = await realpath(homedir())
+      const agy = Object.assign(readyAcp(), { history: vi.fn(async () => []) })
+      agy.call = vi.fn(async method => method === 'session/list' ? { sessions: [], nextCursor: null } : {})
+      const cursor = Object.assign(readyAcp(), { history: vi.fn(async () => []) })
+      cursor.call = vi.fn(async method => method === 'session/list' ? { sessions: [], nextCursor: null } : {})
+      const opencode = Object.assign(readyAcp(), { history: vi.fn(async () => []) })
+      opencode.call = vi.fn(async method => method === 'session/list' ? { sessions: [], nextCursor: null } : {})
+      gateway = new AcpRemoteGateway(
+        {
+          enabled: true,
+          backends: [
+            { id: 'antigravity', enabled: true, command: 'agy', args: ['acp'] },
+            { id: 'cursor', enabled: true, command: 'cursor', args: ['acp'] },
+            { id: 'opencode', enabled: true, command: 'opencode', args: ['acp'] },
+          ],
+        },
+        silentLogger(),
+        (_bin, _logger, backend) => backend.id === 'cursor' ? cursor : backend.id === 'opencode' ? opencode : agy,
+        undefined,
+        undefined,
+        undefined,
+        AcpWorkspaceStore.inDirectory(storeDir),
+      )
+      const legacyAgy = readyAcp()
+      legacyGateway = new AcpRemoteGateway(
+        { enabled: true, backends: [{ id: 'antigravity', enabled: true, command: 'agy', args: ['--stream-json'] }] },
+        silentLogger(),
+        () => legacyAgy,
+        undefined,
+        undefined,
+        undefined,
+        AcpWorkspaceStore.inDirectory(legacyAgyStoreDir),
+      )
+      await gateway.start()
+      await legacyGateway.start()
+
+      for (const backend of ['antigravity', 'cursor', 'opencode'] as const) {
+        const workspaces = await gateway.call('owner', { method: 'dsh/workspaceList', params: { backend } }) as Array<{ path: string }>
+        expect(workspaces.some(w => w.path === isolatedCwd)).toBe(false)
+      }
+      const legacyWorkspaces = await legacyGateway.call('owner', { method: 'dsh/workspaceList', params: { backend: 'antigravity' } }) as Array<{ path: string }>
+      expect(legacyWorkspaces.some(w => w.path === isolatedCwd)).toBe(false)
+
+      const disallowedDirs = [homeDir, customDshHome, join(customDshHome, 'skills'), '/', ...(process.platform === 'win32' ? [] : ['/etc'])]
+      for (const path of disallowedDirs) {
+        await expect(gateway.call('owner', { method: 'dsh/workspaceCreate', params: { backend: 'cursor', path } }))
+          .rejects.toMatchObject({ code: 'CURSOR_PATH_NOT_ALLOWED' })
+        await expect(gateway.call('owner', { method: 'session/new', params: { backend: 'cursor', cwd: path } }))
+          .rejects.toMatchObject({ code: 'CURSOR_PATH_NOT_ALLOWED' })
+        await expect(gateway.call('owner', { method: 'dsh/workspaceRename', params: { backend: 'cursor', path, title: 'disallowed' } }))
+          .rejects.toMatchObject({ code: 'CURSOR_PATH_NOT_ALLOWED' })
+        await expect(gateway.call('owner', { method: 'dsh/workspaceReorder', params: { backend: 'cursor', paths: [path] } }))
+          .rejects.toMatchObject({ code: 'CURSOR_PATH_NOT_ALLOWED' })
+      }
+
+      await expect(gateway.call('owner', { method: 'dsh/directoryList', params: { path: '~' } }))
+        .resolves.toMatchObject({ path: homeDir })
+      await expect(gateway.call('owner', { method: 'dsh/directoryList', params: { path: homeDir } }))
+        .resolves.toMatchObject({ path: homeDir })
+
+      // Legacy persisted home workspace remains listable and deletable with tombstone.
+      const legacyStoreDir = await mkdtemp(join(tmpdir(), 'dsh-acp-legacy-home-'))
+      try {
+        await AcpWorkspaceStore.inDirectory(legacyStoreDir).upsertWorkspace('cursor', homeDir, 'legacy-home')
+        const migratedGateway = new AcpRemoteGateway(
+          { enabled: true, backends: [{ id: 'cursor', enabled: true, command: 'cursor', args: ['acp'] }] },
+          silentLogger(),
+          () => cursor,
+          undefined,
+          undefined,
+          undefined,
+          AcpWorkspaceStore.inDirectory(legacyStoreDir),
+        )
+        await migratedGateway.start()
+        try {
+          const legacyListed = await migratedGateway.call('owner', { method: 'dsh/workspaceList', params: { backend: 'cursor' } }) as Array<{ path: string }>
+          expect(legacyListed.some(w => w.path === homeDir)).toBe(true)
+          await migratedGateway.call('owner', { method: 'dsh/workspaceDelete', params: { backend: 'cursor', path: homeDir } })
+          const afterDelete = await migratedGateway.call('owner', { method: 'dsh/workspaceList', params: { backend: 'cursor' } }) as Array<{ path: string }>
+          expect(afterDelete.some(w => w.path === homeDir)).toBe(false)
+          await expect(migratedGateway.call('owner', { method: 'dsh/workspaceRename', params: { backend: 'cursor', path: homeDir, title: 'resurrected' } }))
+            .rejects.toMatchObject({ code: 'CURSOR_PATH_NOT_ALLOWED' })
+          await expect(migratedGateway.call('owner', { method: 'dsh/workspaceReorder', params: { backend: 'cursor', paths: [homeDir] } }))
+            .rejects.toMatchObject({ code: 'CURSOR_PATH_NOT_ALLOWED' })
+        } finally {
+          await migratedGateway.close()
+        }
+      } finally {
+        await rm(legacyStoreDir, { recursive: true, force: true })
+      }
     } finally {
-      await gateway.close()
+      cwdSpy.mockRestore()
+      if (prevDshHome === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = prevDshHome
+      await gateway?.close()
+      await legacyGateway?.close()
       await rm(storeDir, { recursive: true, force: true })
+      await rm(legacyAgyStoreDir, { recursive: true, force: true })
+      await rm(isolatedCwd, { recursive: true, force: true })
     }
   })
 

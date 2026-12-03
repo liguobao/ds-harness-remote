@@ -20,6 +20,7 @@ import {
   isCodexPermissionPreset,
   readCodexHistoryPage,
   readCodexSession,
+  withCodexPermission,
 } from '../services/codex'
 import {
   ACP_BUILT_IN_BACKENDS,
@@ -270,9 +271,9 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       if (reusable !== undefined) {
         return await openOnSameHost(reusable, workspace)
       }
-      const existingPath = workspace?.path || get().workspaces.find(w => !!w.path)?.path
-      const isWin = get().selectedDevice?.platform === 'windows'
-      const cwd = activeWorktree?.worktreePath ?? (existingPath || (isWin ? 'C:\\' : '/'))
+      const explicitPath = typeof activeWorktree?.worktreePath === 'string' && activeWorktree.worktreePath.trim().length > 0
+        ? activeWorktree.worktreePath
+        : (typeof workspace?.path === 'string' && workspace.path.trim().length > 0 ? workspace.path : undefined)
       const nowIso = new Date().toISOString()
       const worktreeWorkspaceId = activeWorktree === undefined
         ? (workspaceId ?? workspace?.workspaceId)
@@ -328,8 +329,9 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         }
         return { workspaces: [createdWs, ...existingWorkspaces], targetWorkspace: createdWs }
       }
-
       if (backend === 'codex') {
+        if (explicitPath === undefined) throw new Error(zhCN.handoff.noWorkspaceAvailable)
+        const cwd = explicitPath
         const client = runtime.connection.requireCodex()
         const result = record(await client.request('thread/start', {
           cwd,
@@ -361,6 +363,8 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         return await openOnSameHost(created, resolvedWorkspace)
       }
       if (isAcpManagedBackend(backend)) {
+        if (explicitPath === undefined) throw new Error(zhCN.handoff.noWorkspaceAvailable)
+        const cwd = explicitPath
         const client = acpClientForBackend(runtime.connection, backend)
         const created = await client.createSession(cwd, 'agent', backend)
         if (generation !== runtime.connectionGeneration) return { ok: false }
@@ -390,13 +394,15 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         })
         return await openOnSameHost(session, resolvedWorkspace)
       }
-      const proxy = runtime.connection.requireProxy()
-      const targetHarnessWorkspaceId = activeWorktree !== undefined
+      const targetHarnessWorkspaceId = (activeWorktree !== undefined
         ? worktreeWorkspaceId
-        : (workspaceId ?? workspace?.workspaceId)
-      if (activeWorktree !== undefined && !targetHarnessWorkspaceId) {
-        throw Object.assign(new Error(zhCN.handoff.noWorkspaceAvailable), { code: 'WORKTREE_REGISTER_FAILED' })
+        : (workspaceId ?? workspace?.workspaceId))?.trim()
+      if (!targetHarnessWorkspaceId) {
+        throw activeWorktree !== undefined
+          ? Object.assign(new Error(zhCN.handoff.noWorkspaceAvailable), { code: 'WORKTREE_REGISTER_FAILED' })
+          : new Error(zhCN.handoff.noWorkspaceAvailable)
       }
+      const proxy = runtime.connection.requireProxy()
       const { sessionId } = await proxy.sessionCreate(targetHarnessWorkspaceId)
       if (generation !== runtime.connectionGeneration) return { ok: false }
       if (defaultPermission !== 'default') {
@@ -737,7 +743,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             savedPermissions: Awaited<ReturnType<typeof loadSavedCodexPermissions>>,
             recovering = false,
           ) => {
-            completed = history.activeTurnId === undefined && read.session.running === false
+            completed = history.goalActive !== true && history.activeTurnId === undefined && read.session.running === false
               && (record(read.thread.status).type === 'idle' || latestHistoryLifecycle(history.events)?.running === false)
             const timeline = createCodexTimelineState({ ...read.thread, turns: [] })
             if (timeline === undefined) throw new Error(zhCN.runtime.codexInvalidResponse)
@@ -745,16 +751,20 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               && !runtime.isCodexTurnCompleted(threadId, history.activeTurnId)
               ? history.activeTurnId
               : undefined
+            if (history.goalActive !== undefined) timeline.session.goalActive = history.goalActive
             runtime.activeCodexTimeline = syncActiveCodexTurn(timeline, activeTurnId)
             const items = foldHistory(history.events, session.sessionId, true)
             set(state => {
               const latestSession = state.sessions.find(item => item.sessionId === session.sessionId) ?? session
               const baseSession = recovering ? latestSession : withBestCodexPermission(latestSession, undefined, savedPermissions)
-              const nextSession = {
+              const snapshot = {
                 ...baseSession,
                 ...read.session,
-                running: activeTurnId !== undefined,
+                running: activeTurnId !== undefined || history.goalActive === true,
               }
+              const nextSession = history.permissionPreset === undefined
+                ? snapshot
+                : withCodexPermission(snapshot, history.permissionPreset)
               const prevList = state.messages[session.sessionId]
               const codexMerged = mergeHistoryAndLive(items, browseLive(items, prevList ?? []))
               completed = completed && !codexMerged.some(isPendingInteraction)
@@ -780,6 +790,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           const applyCodexRefreshedHistory = (
             history: Awaited<ReturnType<typeof readCodexHistoryPage>>,
             snapshotActiveTurnId: string | undefined,
+            goalBeforeRefresh: boolean | undefined,
           ) => {
             const items = foldHistory(history.events, session.sessionId, true)
             const activeTurnId = history.activeTurnId !== undefined
@@ -793,16 +804,19 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               ? timelineTurnId
               : undefined
             const effectiveActiveTurnId = activeTurnId ?? liveNewTurnId
-            if (runtime.activeCodexTimeline?.session.nativeId === threadId) {
+            const timeline = runtime.activeCodexTimeline
+            const liveGoal = timeline?.session.goalActive
+            const goalActive = liveGoal === goalBeforeRefresh ? history.goalActive ?? liveGoal : liveGoal
+            const running = effectiveActiveTurnId !== undefined || goalActive === true
+            if (timeline?.session.nativeId === threadId) {
               runtime.activeCodexTimeline = syncActiveCodexTurn(
-                runtime.activeCodexTimeline,
+                { ...timeline, session: { ...timeline.session, goalActive } },
                 effectiveActiveTurnId,
               )
             }
             set(state => {
               const prevList = state.messages[session.sessionId]
-              const activeTurnKnown = effectiveActiveTurnId !== undefined
-              completed = completed && !activeTurnKnown
+              completed = completed && !running
               const codexMerged = mergeHistoryAndLive(items, browseLive(items, prevList ?? []))
               completed = completed && !codexMerged.some(isPendingInteraction)
               const codexSettled = effectiveActiveTurnId !== undefined
@@ -812,7 +826,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               if (nextList !== prevList && canPersistSnapshot()) saveSessionMessagesSnapshot(memoryScope, session.sessionId, nextList)
               syncHandoffOrigin(nextList)
               const syncRunning = (item: RemoteSession): RemoteSession => item.sessionId === session.sessionId
-                ? { ...item, running: activeTurnKnown }
+                ? { ...item, running }
                 : item
               return {
                 selectedSession: state.selectedSession === undefined ? undefined : syncRunning(state.selectedSession),
@@ -869,6 +883,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             subscribedStream = stream
             runtime.activeCodexStream = stream
             if (stream.replayTruncated === true) {
+              const goalBeforeRefresh = runtime.activeCodexTimeline?.session.goalActive
               let refreshed: Awaited<ReturnType<typeof readCodexHistoryPage>>
               try {
                 refreshed = await readCodexHistoryPage(client, threadId, undefined, 16, readAbort.signal)
@@ -891,7 +906,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
                 throw new Error(zhCN.runtime.codexUnavailable)
               }
               runtime.flushPendingCodexFrames()
-              applyCodexRefreshedHistory(refreshed, snapshotActiveTurnId)
+              applyCodexRefreshedHistory(refreshed, snapshotActiveTurnId, goalBeforeRefresh)
             }
             ready = true
             set(state => ({
@@ -2152,7 +2167,8 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           const threadId = codexThreadId(session)
           const result = await runtime.connection.requireCodex().request('thread/resume', { threadId, permissionPreset: preset })
           if (!isCurrent()) { releaseIfLatest(); return false }
-          const effectivePreset = codexPermissionPresetFromResponse(result) ?? preset
+          const effectivePreset = codexPermissionPresetFromResponse(result)
+          if (effectivePreset !== preset) throw new Error(zhCN.runtime.codexInvalidResponse)
           await saveCodexPermissionPreset(hostDeviceId, threadId, effectivePreset)
           if (!isCurrent()) { releaseIfLatest(); return false }
           set(state => ({

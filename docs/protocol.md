@@ -1608,6 +1608,11 @@ Host 在最后一个 Codex stream 关闭或所属 Peer 断开后，自动对空�
 `active` Goal 跨 Turn 空闲期仍保留，完成、暂停、阻塞或预算/额度停止后还需等待当前 Turn 收尾。
 查询失败或未知状态保守保留，后续释放请求可重新确认；明确不支持或禁用 Goal 的版本沿用普通释放。
 此读取不增加 Remote 方法白名单，也不重放 Goal 或 Turn mutation。
+
+最新页 `dsh/sessionHistory` 可返回 `goalActive: boolean`。Host 向当前 Thread 的订阅者发送
+`dsh/goalStatus` 帧（`{ threadId, goalActive }`），仅投影 Goal 是否处于 `active`。客户端据此在
+自动续跑的轮次间隙保持会话运行状态，`activeTurnId` 仍只指向实际运行的 Turn。
+
 Peer 断开还清理该连接曾经读取/加载/创建但尚未打开 stream 的 Thread；其他连接仍有订阅时不释放。
 App Server 子进程使用 `-c thread_unload_delay_secs=0`，仅缩短该进程的原生空闲卸载延迟，不写用户配置。
 `unsubscribed` 是退订确认，不是关闭确认：除 `notLoaded` 外，Host 等待 `thread/closed`，

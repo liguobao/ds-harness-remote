@@ -10,10 +10,13 @@ import {
   TYPOGRAPHY_PRESETS,
   buildThemeFromPalette,
   getUserBubblePalettes,
+  isThemePaletteId,
   normalizeChatAppearance,
   paletteHighlightTokens,
+  parseThemePaletteId,
   resolveChatMetrics,
   resolveThemeColors,
+  type ChatAccentPreset,
 } from '../src/ui/theme'
 import { formatCodeLanguageLabel, highlightCode, syntaxPaletteForTheme } from '../src/ui/syntax-highlight'
 
@@ -82,7 +85,28 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
     expect(normalizeChatAppearance({ accent: 'sky' }).accent).toBe('sky')
   })
 
-  it('pairs pure white/black neutral chrome with 10-palette highlights and satisfies WCAG AA contrast', () => {
+  it('folds the retired stone and graphite accents into paper without resetting stored settings', () => {
+    expect(THEME_PALETTE_IDS).not.toContain('stone')
+    expect(THEME_PALETTE_IDS).not.toContain('graphite')
+    expect(THEME_PALETTE_IDS).toContain('paper')
+
+    for (const legacy of ['stone', 'graphite'] as const) {
+      expect(parseThemePaletteId(legacy)).toBe('paper')
+      expect(normalizeChatAppearance({ accent: legacy })).toEqual({
+        ...DEFAULT_CHAT_APPEARANCE,
+        accent: 'paper',
+      })
+      // Stored ids reach the resolver as opaque strings, so exercise it past the narrow preset type.
+      const stored = legacy as ChatAccentPreset
+      expect(resolveThemeColors('light', stored)).toBe(resolveThemeColors('light', 'paper'))
+      expect(resolveThemeColors('dark', stored)).toBe(resolveThemeColors('dark', 'paper'))
+    }
+
+    expect(isThemePaletteId('stone')).toBe(false)
+    expect(isThemePaletteId('graphite')).toBe(false)
+  })
+
+  it('pairs pure white/black neutral chrome with 8-palette highlights and satisfies WCAG AA contrast', () => {
     for (const id of THEME_PALETTE_IDS) {
       const def = COLOR_PALETTES[id]
 
@@ -182,11 +206,11 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
     expect(skyLight.primarySoft).toBe('#F0F8FE')
     expect(skyLight.ink).toBe('#0D0D0D')
 
-    const graphiteDark = resolveThemeColors('dark', 'graphite')
-    expect(graphiteDark.background).toBe('#121212')
-    expect(graphiteDark.surface).toBe('#1E1E1E')
-    expect(graphiteDark.primary).toBe('#A3A19F')
-    expect(graphiteDark.onPrimary).toBe('#1F1E1C')
+    const paperDark = resolveThemeColors('dark', 'paper')
+    expect(paperDark.background).toBe('#121212')
+    expect(paperDark.surface).toBe('#1E1E1E')
+    expect(paperDark.primary).toBe('#A3A19D')
+    expect(paperDark.onPrimary).toBe('#252420')
   })
 
   it('keeps the dark neutral surface ladder monotonically brightening from canvas to elevated chrome', () => {

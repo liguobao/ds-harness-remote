@@ -36,7 +36,7 @@ Harness 始终运行在工作电脑上，原有的工作区、工具和项目配
 
 已支持 DeepSeek Harness 桌面版，使用最新版本安装即可：
 
-`ds-harness-remote@0.6.7`
+`ds-harness-remote`
 
 ## 主要特性
 
@@ -70,12 +70,12 @@ Harness 始终运行在工作电脑上，原有的工作区、工具和项目配
 
 ### 支持 DeepSeek Harness 桌面版
 
-在 DeepSeek Harness Desktop 的 **扩展 / 插件管理** 中，选择从 **npm** 安装，输入包名和版本：
+在 DeepSeek Harness Desktop 的 **扩展 / 插件管理** 中，选择从 **npm** 安装，输入包名：
 
-`ds-harness-remote@0.6.7`
+`ds-harness-remote`
 
-安装后重启 Desktop。也可使用它的官方 `dsh` 启动器安装固定版本：
-`dsh plugin --profile desktop add -w ds-harness-remote@0.6.7`。
+安装后重启 Desktop。也可使用它的官方 `dsh` 启动器安装：
+`dsh plugin --profile desktop add -w ds-harness-remote`。
 
 DSH 0.2.2 起，npm 安装支持在插件页检查版本和一键更新；热更新失败时由 DSH 尝试恢复旧版。GitHub / 本地 link 安装需先切换到 npm，见[在线更新说明](docs/installation.zh.md#dsh-插件页在线更新)。
 
@@ -194,8 +194,8 @@ Remote 按 `LAN -> P2P -> TURN -> Relay` 协商路径；
 
 WebRTC 不可用或连接失败时，会降级到加密的 WebSocket Relay。
 
-Linux musl 上，Host 使用 werift。
-在 Host 环境中设置 `DSH_REMOTE_WEBRTC_BACKEND=werift` 可在所有平台使用 werift。
+在非 musl 平台上，Host 默认在独立 Node 子进程中运行原生 WebRTC（不可用时回退至 werift），以避免 DSH 原地热更新插件时在宿主进程内二次加载原生模块；Linux musl 上使用 werift。
+在 Host 环境中设置 `DSH_REMOTE_WEBRTC_BACKEND=werift` 可在所有平台强制使用 werift；在非 Electron 宿主中设置 `DSH_REMOTE_WEBRTC_BACKEND=native-inprocess` 可显式启用进程内原生加载（热更新场景不推荐）。
 
 所有路径都承载同一份 Noise 密文，并保持相同的 Host/Client 身份边界。
 
