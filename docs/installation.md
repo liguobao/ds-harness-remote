@@ -35,9 +35,9 @@ sudo -H bash -c '
 '
 ```
 
-Omit `sudo -H` when already in a root shell. For a repository checkout, replace `./install.sh` with `./scripts/install.sh`.
+Omit `sudo -H` when already in a root shell.
 
-Repository changes are not automatically deployed to the hosted endpoints. An older hosted script can require Node.js in root's PATH. `sudo` may hide Node.js installed through a user version manager such as `nvm`. If that error occurs in a repository checkout, run `sudo -H bash ./scripts/install.sh`. The repository script installs a private Node.js when DSH is absent.
+Repository changes do not update the hosted scripts automatically. An older hosted script can require Node.js in root's PATH. `sudo` may hide Node.js installed with `nvm` or another user version manager. For a repository checkout, replace `./install.sh` with `./scripts/install.sh` in the token command above. The repository script installs a private Node.js when DSH is absent.
 
 The installer:
 

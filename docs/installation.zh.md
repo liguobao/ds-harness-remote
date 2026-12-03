@@ -35,9 +35,9 @@ sudo -H bash -c '
 '
 ```
 
-若已在 root Shell 中，可去掉 `sudo -H`。使用仓库版本时，把 `./install.sh` 替换为 `./scripts/install.sh`。
+若已在 root Shell 中，可去掉 `sudo -H`。
 
-仓库更新不会自动部署到托管入口。旧的线上脚本可能要求 root 的 PATH 中有 Node.js。`sudo` 可能看不到通过 `nvm` 等用户级版本管理工具安装的 Node.js。若已检出本仓库，可执行 `sudo -H bash ./scripts/install.sh`。仓库脚本在缺少 DSH 时安装私有 Node.js。
+仓库更新不会自动部署到托管入口。旧的线上脚本可能要求 root 的 PATH 中有 Node.js。`sudo` 可能看不到通过 `nvm` 等用户级版本管理工具安装的 Node.js。若已检出本仓库，把上方带 Token 命令中的 `./install.sh` 换成 `./scripts/install.sh`。仓库脚本在缺少 DSH 时安装私有 Node.js。
 
 脚本执行：
 
