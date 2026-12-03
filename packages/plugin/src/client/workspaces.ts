@@ -580,6 +580,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
         setAddingWorkspace(false)
         setDirectory(undefined)
         setUseWorktree(false)
+        setWorktreeMode('auto')
+        setWorktreeBaseBranch('')
+        setWorktreeBranch('')
         setWorktreeInspect(undefined)
         setDirtyConfirm(undefined)
         if (result.status?.remoteFeatures?.workspaceWorktree === true) {
@@ -983,6 +986,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       setPath('')
       setAddingWorkspace(false)
       setUseWorktree(false)
+      setWorktreeMode('auto')
+      setWorktreeBaseBranch('')
+      setWorktreeBranch('')
       setWorktreeInspect(undefined)
       setDirtyConfirm(undefined)
       setWorktreeListMap({})
@@ -1176,7 +1182,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     }
 
     const openWorkspace = async (selection?:
-      | { backend: string; path: string; workspaceId?: string }): Promise<void> => {
+      | { backend: string; path: string; workspaceId?: string }): Promise<boolean> => {
       const targetBackend = selection?.backend ?? workspaceBackend
       const targetPath = (selection?.path ?? path).trim()
       const targetCodexWorkspaceId = selection?.backend === 'codex'
@@ -1206,9 +1212,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       const createWorkspace = selection === undefined && addingWorkspace
       if (selectedHost === undefined
         || targetPath === ''
-        || !createWorkspace && targetBackend === 'codex' && targetCodexWorkspaceId === undefined
+        || !createWorkspace && targetBackend === 'codex' && targetCodexWorkspaceId === undefined && targetPath === ''
         || !createWorkspace && targetBackend === 'cursor' && targetCursorWorkspaceId === undefined && targetPath === ''
-        || !createWorkspace && targetBackend === 'antigravity' && targetAntigravityWorkspaceId === undefined && targetPath === '') return
+        || !createWorkspace && targetBackend === 'antigravity' && targetAntigravityWorkspaceId === undefined && targetPath === '') return false
       setBusy(true)
       setError(undefined)
       try {
@@ -1247,9 +1253,11 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
           window.sessionStorage.setItem(pendingWorkspaceSelectionKey, JSON.stringify(nextStatus.workspaceSelection))
         }
         window.location.reload()
+        return true
       } catch (reason) {
         setError(messageOf(reason, t))
         setBusy(false)
+        return false
       }
     }
 
@@ -1272,9 +1280,19 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const selectedWorktreeTarget: WorktreeTarget | undefined = activeSelectedWorkspaceId === undefined
       ? undefined
       : { kind: 'workspace', backend: workspaceBackend, workspaceId: activeSelectedWorkspaceId }
+    const codexLegacyCwdOnly = workspaceBackend === 'codex'
+      && activeSelectedWorkspaceId?.startsWith('codex-workspace:project:cwd-') === true
 
     React.useEffect(() => {
-      if (!open || !worktreeSupported || !useWorktree || selectedHost === undefined || selectedWorktreeTarget === undefined) {
+      setWorktreeInspect(undefined)
+      setWorktreeInspecting(false)
+      setWorktreeMode('auto')
+      setWorktreeBaseBranch('')
+      setWorktreeBranch('')
+    }, [open, selectedHost?.deviceId, workspaceBackend, activeSelectedWorkspaceId])
+
+    React.useEffect(() => {
+      if (!open || !worktreeSupported || !useWorktree || selectedHost === undefined || selectedWorktreeTarget === undefined || codexLegacyCwdOnly) {
         setWorktreeInspect(undefined)
         setWorktreeInspecting(false)
         return
@@ -1288,18 +1306,22 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       }).then(res => {
         if (!active) return
         setWorktreeInspect(res)
-        if (res.currentBranch && !worktreeBaseBranch) {
-          setWorktreeBaseBranch(res.currentBranch)
-        }
+        setWorktreeBaseBranch(current => (
+          current && res.branches.some(branch => branch.name === current)
+            ? current
+            : (res.currentBranch ?? res.branches[0]?.name ?? '')
+        ))
       }).catch(reason => {
         if (!active) return
         setWorktreeInspect(undefined)
+        setWorktreeBaseBranch('')
+        setWorktreeBranch('')
         setError(messageOf(reason, t))
       }).finally(() => {
         if (active) setWorktreeInspecting(false)
       })
       return () => { active = false }
-    }, [open, worktreeSupported, useWorktree, selectedHost?.deviceId, workspaceBackend, activeSelectedWorkspaceId])
+    }, [open, worktreeSupported, useWorktree, selectedHost?.deviceId, workspaceBackend, activeSelectedWorkspaceId, codexLegacyCwdOnly])
 
     const worktreeInspectErrorText = (res: WorkspaceWorktreeInspectResult): string | undefined => {
       if (res.isGitRepo) return undefined
@@ -1313,6 +1335,10 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
 
     const createAndOpenWorktree = async (): Promise<void> => {
       if (selectedHost === undefined || selectedWorktreeTarget === undefined) return
+      if (codexLegacyCwdOnly) {
+        setError(t('worktreeCodexUnsupported'))
+        return
+      }
       if (!worktreeInspect?.isGitRepo) {
         setError(worktreeInspect ? (worktreeInspectErrorText(worktreeInspect) ?? t('worktreeNotGitRepo')) : t('worktreeNotGitRepo'))
         return
@@ -1339,13 +1365,20 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
           branchSpec,
           registerWorkspace: true,
         })
-        await openWorkspace({
+        if (workspaceBackend === 'codex' && created.workspaceId === activeSelectedWorkspaceId) {
+          throw new Error(t('worktreeCodexUnsupported'))
+        }
+        const opened = await openWorkspace({
           backend: workspaceBackend,
           path: created.worktreePath,
-          ...(created.workspaceId === undefined || (workspaceBackend === 'codex' && created.workspaceId === activeSelectedWorkspaceId)
+          ...(created.workspaceId === undefined
             ? {}
             : { workspaceId: created.workspaceId }),
         })
+        if (!opened) {
+          setError(t('remoteRequestFailed'))
+          setBusy(false)
+        }
       } catch (reason) {
         setError(messageOf(reason, t))
         setBusy(false)
@@ -2641,7 +2674,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                           },
                         })),
                       !useWorktree ? null : React.createElement('div', { className: 'dshRemoteWorktreeConfig' },
-                        worktreeInspecting
+                        codexLegacyCwdOnly
+                          ? React.createElement('p', { className: 'dshRemoteError', role: 'alert' }, t('worktreeCodexUnsupported'))
+                          : worktreeInspecting
                           ? React.createElement('small', null, t('worktreeInspecting'))
                           : worktreeInspect !== undefined && !worktreeInspect.isGitRepo
                             ? React.createElement('p', { className: 'dshRemoteError', role: 'alert' }, worktreeInspectErrorText(worktreeInspect))
@@ -2704,7 +2739,8 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                         || !addingWorkspace && workspaceBackend === 'hermes' && hermesWorkspaceId === undefined && path === ''
                         || !addingWorkspace && workspaceBackend === 'kimi' && kimiWorkspaceId === undefined && path === ''
                         || (worktreeSupported && useWorktree && (
-                          worktreeInspecting
+                          codexLegacyCwdOnly
+                          || worktreeInspecting
                           || !worktreeInspect?.isGitRepo
                           || (worktreeMode !== 'auto' && worktreeBranch.trim() === '')
                         )),

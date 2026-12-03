@@ -415,25 +415,41 @@ export class WorkspaceWorktreeHost {
         throw new RpcError('WORKTREE_UNBORN_HEAD', 'Cannot create a new branch because the repository has no commits yet.')
       }
 
-      let startPoint = 'HEAD'
+      let startPoint: string
       let resolvedBaseBranch: string | undefined
-      if (branchSpec.mode !== 'existing') {
-        if (branchSpec.baseBranch !== undefined) {
-          const exists = await this.localBranchExists(
-            repo.mainRepoRoot,
-            branchSpec.baseBranch,
-            repo.filterOverrides,
-            deadlineMs,
-            signal,
-          )
-          if (!exists) {
-            throw new RpcError('WORKTREE_BASE_BRANCH_NOT_FOUND', 'The requested base branch does not exist.')
-          }
-          startPoint = `refs/heads/${branchSpec.baseBranch}`
-          resolvedBaseBranch = branchSpec.baseBranch
-        } else {
-          resolvedBaseBranch = repo.currentBranch
+      if (branchSpec.mode === 'existing') {
+        startPoint = 'HEAD'
+      } else if (branchSpec.baseBranch !== undefined) {
+        const exists = await this.localBranchExists(
+          repo.mainRepoRoot,
+          branchSpec.baseBranch,
+          repo.filterOverrides,
+          deadlineMs,
+          signal,
+        )
+        if (!exists) {
+          throw new RpcError('WORKTREE_BASE_BRANCH_NOT_FOUND', 'The requested base branch does not exist.')
         }
+        startPoint = `refs/heads/${branchSpec.baseBranch}`
+        resolvedBaseBranch = branchSpec.baseBranch
+      } else {
+        // Evaluate HEAD inside the source worktree (canonicalToplevel), not
+        // mainRepoRoot, so branching/forking from a worktree starts from that
+        // worktree's commit even when mainRepoRoot is on another branch.
+        const headFullResult = await this.runner.runGit(['rev-parse', '--verify', '--quiet', 'HEAD'], {
+          cwd: repo.canonicalToplevel,
+          allowTruncate: false,
+          maxStdoutBytes: 1024,
+          filterOverrides: repo.filterOverrides,
+          deadlineMs,
+          signal,
+        })
+        const fullHeadSha = headFullResult.exitCode === 0 ? headFullResult.stdout.toString('utf8').trim() : ''
+        if (!/^[0-9a-f]{40,64}$/i.test(fullHeadSha)) {
+          throw new RpcError('WORKTREE_FAILED', 'Failed to resolve the source worktree HEAD commit.')
+        }
+        startPoint = fullHeadSha
+        resolvedBaseBranch = repo.currentBranch
       }
 
       await assertSafeWorktreeLayout(repo.mainRepoRoot, this.platform)

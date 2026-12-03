@@ -1238,6 +1238,208 @@ describe.each(['settings', 'workspace'] as const)('%s OAuth QR poll recovery and
       expect(findElement(tree, (n: any) => n.props?.className === 'dshRemoteQrLogin')).toBeNull()
       expect(findElement(tree, (n: any) => n.props?.className === 'dshRemoteHosts')).not.toBeNull()
     })
+
+    it('resets base branch when switching workspaces and handles Codex worktree fallbacks without getting stuck busy', async () => {
+      const { React, resetRender, unmount } = createTestHarness()
+      cleanups.push(unmount)
+      const reloadMock = vi.fn()
+      const storageMap = new Map<string, string>()
+      vi.stubGlobal('window', {
+        requestAnimationFrame: vi.fn(), cancelAnimationFrame: vi.fn(),
+        addEventListener: vi.fn(), removeEventListener: vi.fn(),
+        setInterval: globalThis.setInterval.bind(globalThis),
+        clearInterval: globalThis.clearInterval.bind(globalThis),
+        setTimeout: globalThis.setTimeout.bind(globalThis),
+        clearTimeout: globalThis.clearTimeout.bind(globalThis),
+        location: { reload: reloadMock },
+        sessionStorage: {
+          getItem: (k: string) => storageMap.get(k) ?? null,
+          setItem: (k: string, v: string) => { storageMap.set(k, v) },
+          removeItem: (k: string) => { storageMap.delete(k) },
+        },
+      })
+      vi.stubGlobal('document', { documentElement: { classList: { toggle: vi.fn(), remove: vi.fn() } } })
+
+      let createBehavior: 'fallback-same-id' | 'create-by-path' = 'fallback-same-id'
+      const worktreeCreatePayloads: Array<Record<string, unknown>> = []
+      const codexCreatePayloads: Array<Record<string, unknown>> = []
+      const hostDevice = { deviceId: 'host-1', name: 'Workstation', platform: 'linux', online: true }
+      const connectedStatus = {
+        mode: 'local',
+        available: true,
+        hostAuthorizationAvailable: false,
+        remoteFeatures: {
+          commandList: true,
+          workspaceWorktree: true,
+          codex: true,
+        },
+      }
+
+      const control = vi.fn(async (endpoint: string, payload?: any) => {
+        if (endpoint === 'settings.get') {
+          return { config: {}, writable: true, associations: {} } as PluginSettingsView
+        }
+        if (endpoint === 'client.authorization.status') return { hasCredentials: true }
+        if (endpoint === 'status') return connectedStatus
+        if (endpoint === 'devices') return [hostDevice]
+        if (endpoint === 'workspaces.list') {
+          return [
+            { workspaceId: 'ws-a', path: '/repo/a', title: 'repo-a' },
+            { workspaceId: 'ws-b', path: '/repo/b', title: 'repo-b' },
+          ]
+        }
+        if (endpoint === 'codex.workspaces.list') {
+          return [
+            { workspaceId: 'codex-workspace:project:cwd-legacy', path: '/repo/codex-legacy', title: 'codex-legacy', sessionCount: 1, sessionIds: [], createdAt: '', updatedAt: '' },
+            { workspaceId: 'codex-workspace:project:proj-1', path: '/repo/codex-modern', title: 'codex-modern', sessionCount: 1, sessionIds: [], createdAt: '', updatedAt: '' },
+          ]
+        }
+        if (endpoint === 'worktree.list') return { items: [] }
+        if (endpoint === 'worktree.inspect') {
+          const id = payload?.target?.workspaceId
+          if (id === 'ws-a') {
+            return {
+              isGitRepo: true,
+              mainRepoPath: '/repo/a',
+              workspacePath: '/repo/a',
+              isWorktree: false,
+              isManagedWorktree: false,
+              currentBranch: 'feat/alpha',
+              hasHead: true,
+              dirty: false,
+              changedFilesCount: 0,
+              branches: [
+                { name: 'feat/alpha', current: true, checkedOutInWorktree: true },
+                { name: 'main', current: false, checkedOutInWorktree: false },
+              ],
+              worktrees: [],
+            }
+          }
+          return {
+            isGitRepo: true,
+            mainRepoPath: '/repo/b',
+            workspacePath: '/repo/b',
+            isWorktree: false,
+            isManagedWorktree: false,
+            currentBranch: 'feat/beta',
+            hasHead: true,
+            dirty: false,
+            changedFilesCount: 0,
+            branches: [
+              { name: 'feat/beta', current: true, checkedOutInWorktree: true },
+              { name: 'main', current: false, checkedOutInWorktree: false },
+            ],
+            worktrees: [],
+          }
+        }
+        if (endpoint === 'worktree.create') {
+          worktreeCreatePayloads.push(payload)
+          return {
+            backend: payload?.target?.backend ?? 'harness',
+            mainRepoPath: '/repo/b',
+            worktreePath: '/repo/b/.dsh/gitworktree/wt-1',
+            worktreeName: 'wt-1',
+            branch: 'wt/test',
+            baseBranch: payload?.branchSpec?.baseBranch ?? 'feat/beta',
+            created: true,
+            ...(createBehavior === 'fallback-same-id' && payload?.target?.backend === 'codex'
+              ? { workspaceId: payload.target.workspaceId }
+              : {}),
+          }
+        }
+        if (endpoint === 'workspace.open') {
+          return { ...connectedStatus, mode: 'remote', target: hostDevice }
+        }
+        if (endpoint === 'codex.workspace.create') {
+          codexCreatePayloads.push(payload)
+          return { ...connectedStatus, mode: 'remote', backend: 'codex', target: hostDevice }
+        }
+        return []
+      })
+
+      const Component = createRemoteWorkspaceAction(React) as any
+      const render = () => {
+        resetRender()
+        return Component({
+          control,
+          statusFeed: { subscribe: () => () => {}, getSnapshot: () => undefined },
+          t: (k: string) => k,
+          wide: true,
+          subscribeOpen: () => () => {},
+          sidebarEntry: { read: () => 'standard', subscribe: () => () => {}, publish: () => {} },
+        })
+      }
+
+      render()
+      await new Promise(r => setTimeout(r, 20))
+      let tree = render()
+      findElement(tree, (n: any) => n.props?.className === 'dshRemoteModeButton').props.onClick()
+
+      const { el: hostBtn } = await waitForElement(
+        render,
+        (n: any) => n.type === 'button' && findElement(n, (c: any) => c.type === 'strong' && c.children?.includes('Workstation')) !== null,
+      )
+      expect(hostBtn).not.toBeNull()
+      hostBtn.props.onClick()
+
+      const { el: wsABtn } = await waitForElement(
+        render,
+        (n: any) => n.type === 'button' && n.props?.className?.includes('dshRemoteWorkspaceSelect') && findElement(n, (c: any) => Array.isArray(c.children) && c.children.includes('repo-a')),
+      )
+      wsABtn.props.onClick()
+      tree = render()
+      const toggle = findElement(tree, (n: any) => n.type === 'input' && n.props?.role === 'switch')
+      toggle.props.onChange({ target: { checked: true } })
+
+      const { el: baseSelectA } = await waitForElement(
+        render,
+        (n: any) => n.type === 'select' && n.props?.['aria-label'] === 'worktreeBaseBranch' && n.props?.value === 'feat/alpha',
+      )
+      expect(baseSelectA.props.value).toBe('feat/alpha')
+
+      // Switch to repo-b: stale feat/alpha must reset to feat/beta rather than lingering.
+      const wsBBtn = findElement(render(), (n: any) => n.type === 'button' && n.props?.className?.includes('dshRemoteWorkspaceSelect') && findElement(n, (c: any) => Array.isArray(c.children) && c.children.includes('repo-b')))
+      wsBBtn.props.onClick()
+      const { el: baseSelectB } = await waitForElement(
+        render,
+        (n: any) => n.type === 'select' && n.props?.['aria-label'] === 'worktreeBaseBranch' && n.props?.value === 'feat/beta',
+      )
+      expect(baseSelectB.props.value).toBe('feat/beta')
+
+      // Select legacy cwd-only Codex workspace -> must reject before worktree.create.
+      const codexLegacyBtn = findElement(render(), (n: any) => n.type === 'button' && n.props?.className?.includes('dshRemoteWorkspaceSelect') && findElement(n, (c: any) => Array.isArray(c.children) && c.children.includes('codex-legacy')))
+      codexLegacyBtn.props.onClick()
+      const { tree: legacyCodexTree } = await waitForElement(
+        render,
+        (n: any) => n.props?.className === 'dshRemoteWorktreeConfig' && findElement(n, (c: any) => c.props?.role === 'alert' && c.children?.includes('worktreeCodexUnsupported')),
+      )
+      expect(legacyCodexTree).not.toBeNull()
+      expect(worktreeCreatePayloads).toHaveLength(0)
+
+      // Select modern project-id Codex workspace on a server whose register falls back to same ID:
+      // must surface error and clear busy rather than silently returning from openWorkspace.
+      const codexModernBtn = findElement(render(), (n: any) => n.type === 'button' && n.props?.className?.includes('dshRemoteWorkspaceSelect') && findElement(n, (c: any) => Array.isArray(c.children) && c.children.includes('codex-modern')))
+      codexModernBtn.props.onClick()
+      const { el: modernActionBtn } = await waitForElement(
+        render,
+        (n: any) => n.type === 'button' && n.children?.includes('worktreeCreateAndOpen') && !n.props?.disabled,
+      )
+      modernActionBtn.props.onClick()
+      await vi.waitFor(() => {
+        const current = render()
+        expect(findElement(current, (n: any) => n.props?.role === 'alert')?.children).toContain('worktreeCodexUnsupported')
+        expect(findElement(current, (n: any) => n.type === 'button' && n.children?.includes('worktreeCreateAndOpen'))?.props?.disabled).toBe(false)
+      })
+      expect(worktreeCreatePayloads).toHaveLength(1)
+      expect(codexCreatePayloads).toHaveLength(0)
+
+      // When worktree.create returns no workspaceId (e.g. direct path open/create flow),
+      // openWorkspace creates the Codex workspace by path instead of silently skipping.
+      createBehavior = 'create-by-path'
+      findElement(render(), (n: any) => n.type === 'button' && n.children?.includes('worktreeCreateAndOpen')).props.onClick()
+      await vi.waitFor(() => expect(reloadMock).toHaveBeenCalledTimes(1))
+      expect(codexCreatePayloads).toEqual([{ targetDeviceId: 'host-1', path: '/repo/b/.dsh/gitworktree/wt-1' }])
+    })
   }
 
   if (entrance === 'settings') {

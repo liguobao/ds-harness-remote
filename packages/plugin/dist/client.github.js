@@ -1847,6 +1847,7 @@ If a code was sent, recover the original submission without changing it.`,
     worktreeBareRepo: "Bare Git repositories are not supported for worktrees.",
     worktreeUnsafeRepo: "Git safety verification failed for this workspace.",
     worktreeUnavailable: "Git is unavailable on this Host.",
+    worktreeCodexUnsupported: "This CodeX App Server version does not support creating standalone Git worktree workspaces on Web. Upgrade CodeX or use the mobile client.",
     worktreeBadgeLabel: "Worktree",
     worktreeDirtyBadge: "Uncommitted changes",
     worktreeCleanup: "Clean up",
@@ -2286,6 +2287,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     worktreeBareRepo: "\u4E0D\u652F\u6301\u4E3A Bare Git \u4ED3\u5E93\u521B\u5EFA Worktree\u3002",
     worktreeUnsafeRepo: "\u8BE5\u5DE5\u4F5C\u533A\u672A\u901A\u8FC7 Git \u5B89\u5168\u6821\u9A8C\uFF0C\u65E0\u6CD5\u521B\u5EFA Worktree\u3002",
     worktreeUnavailable: "Host \u672A\u68C0\u6D4B\u5230\u53EF\u7528\u7684 Git\u3002",
+    worktreeCodexUnsupported: "\u5F53\u524D CodeX App Server \u7248\u672C\u4E0D\u652F\u6301\u5728 Web \u7AEF\u6253\u5F00\u72EC\u7ACB\u7684 Git Worktree \u5DE5\u4F5C\u533A\uFF0C\u8BF7\u5347\u7EA7 CodeX \u6216\u6539\u7528\u79FB\u52A8\u7AEF\u3002",
     worktreeBadgeLabel: "Worktree",
     worktreeDirtyBadge: "\u6709\u672A\u63D0\u4EA4\u6539\u52A8",
     worktreeCleanup: "\u6E05\u7406",
@@ -2725,6 +2727,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     worktreeBareRepo: "Bare-\u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0438 Git \u043D\u0435 \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u044E\u0442\u0441\u044F \u0434\u043B\u044F Worktree.",
     worktreeUnsafeRepo: "\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 \u0431\u0435\u0437\u043E\u043F\u0430\u0441\u043D\u043E\u0441\u0442\u0438 Git \u0434\u043B\u044F \u044D\u0442\u043E\u0433\u043E \u0440\u0430\u0431\u043E\u0447\u0435\u0433\u043E \u043F\u0440\u043E\u0441\u0442\u0440\u0430\u043D\u0441\u0442\u0432\u0430 \u043D\u0435 \u043F\u0440\u043E\u0439\u0434\u0435\u043D\u0430.",
     worktreeUnavailable: "Git \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u043D\u0430 \u044D\u0442\u043E\u043C Host.",
+    worktreeCodexUnsupported: "\u042D\u0442\u0430 \u0432\u0435\u0440\u0441\u0438\u044F CodeX App Server \u043D\u0435 \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442 \u043E\u0442\u043A\u0440\u044B\u0442\u0438\u0435 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0445 \u0440\u0430\u0431\u043E\u0447\u0438\u0445 \u043E\u0431\u043B\u0430\u0441\u0442\u0435\u0439 Git Worktree \u0432 \u0432\u0435\u0431-\u0432\u0435\u0440\u0441\u0438\u0438. \u041E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 CodeX \u0438\u043B\u0438 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0439\u0442\u0435 \u043C\u043E\u0431\u0438\u043B\u044C\u043D\u044B\u0439 \u043A\u043B\u0438\u0435\u043D\u0442.",
     worktreeBadgeLabel: "Worktree",
     worktreeDirtyBadge: "\u041D\u0435\u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F",
     worktreeCleanup: "\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u044C",
@@ -3164,6 +3167,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     worktreeBareRepo: "Bare-\u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0456\u0457 Git \u043D\u0435 \u043F\u0456\u0434\u0442\u0440\u0438\u043C\u0443\u044E\u0442\u044C\u0441\u044F \u0434\u043B\u044F Worktree.",
     worktreeUnsafeRepo: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430 \u0431\u0435\u0437\u043F\u0435\u043A\u0438 Git \u0434\u043B\u044F \u0446\u044C\u043E\u0433\u043E \u0440\u043E\u0431\u043E\u0447\u043E\u0433\u043E \u043F\u0440\u043E\u0441\u0442\u043E\u0440\u0443 \u043D\u0435 \u043F\u0440\u043E\u0439\u0434\u0435\u043D\u0430.",
     worktreeUnavailable: "Git \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u043D\u0430 \u0446\u044C\u043E\u043C\u0443 Host.",
+    worktreeCodexUnsupported: "\u0426\u044F \u0432\u0435\u0440\u0441\u0456\u044F CodeX App Server \u043D\u0435 \u043F\u0456\u0434\u0442\u0440\u0438\u043C\u0443\u0454 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0442\u044F \u043E\u043A\u0440\u0435\u043C\u0438\u0445 \u0440\u043E\u0431\u043E\u0447\u0438\u0445 \u043F\u0440\u043E\u0441\u0442\u043E\u0440\u0456\u0432 Git Worktree \u0443 \u0432\u0435\u0431\u0432\u0435\u0440\u0441\u0456\u0457. \u041E\u043D\u043E\u0432\u0456\u0442\u044C CodeX \u0430\u0431\u043E \u0441\u043A\u043E\u0440\u0438\u0441\u0442\u0430\u0439\u0442\u0435\u0441\u044F \u043C\u043E\u0431\u0456\u043B\u044C\u043D\u0438\u043C \u043A\u043B\u0456\u0454\u043D\u0442\u043E\u043C.",
     worktreeBadgeLabel: "Worktree",
     worktreeDirtyBadge: "\u041D\u0435\u0437\u0430\u043A\u043E\u043C\u0456\u0447\u0435\u043D\u0456 \u0437\u043C\u0456\u043D\u0438",
     worktreeCleanup: "\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u0438",
@@ -6126,7 +6130,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             },
             (result2) => connectedProgress(result2.status)
           );
-          setWorkspaces(result.workspaces), setCodexWorkspaces(result.codexWorkspaces), setCursorWorkspaces(result.cursorWorkspaces), setAntigravityWorkspaces(result.antigravityWorkspaces), setPiWorkspaces(result.piWorkspaces), setOpencodeWorkspaces(result.opencodeWorkspaces), setClaudeWorkspaces(result.claudeWorkspaces), setHermesWorkspaces(result.hermesWorkspaces), setKimiWorkspaces(result.kimiWorkspaces), setCustomAcpWorkspaces(result.customAcpWorkspaces), setWorkspaceBackend("harness"), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCustomAcpWorkspaceIds({}), setSelectedHost(host), setPath(""), setAddingWorkspace(!1), setDirectory(void 0), setUseWorktree(!1), setWorktreeInspect(void 0), setDirtyConfirm(void 0), result.status?.remoteFeatures?.workspaceWorktree === !0 ? refreshWorktreeMetadata(host.deviceId, [
+          setWorkspaces(result.workspaces), setCodexWorkspaces(result.codexWorkspaces), setCursorWorkspaces(result.cursorWorkspaces), setAntigravityWorkspaces(result.antigravityWorkspaces), setPiWorkspaces(result.piWorkspaces), setOpencodeWorkspaces(result.opencodeWorkspaces), setClaudeWorkspaces(result.claudeWorkspaces), setHermesWorkspaces(result.hermesWorkspaces), setKimiWorkspaces(result.kimiWorkspaces), setCustomAcpWorkspaces(result.customAcpWorkspaces), setWorkspaceBackend("harness"), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCustomAcpWorkspaceIds({}), setSelectedHost(host), setPath(""), setAddingWorkspace(!1), setDirectory(void 0), setUseWorktree(!1), setWorktreeMode("auto"), setWorktreeBaseBranch(""), setWorktreeBranch(""), setWorktreeInspect(void 0), setDirtyConfirm(void 0), result.status?.remoteFeatures?.workspaceWorktree === !0 ? refreshWorktreeMetadata(host.deviceId, [
             ...result.workspaces.map((w) => ({ kind: "workspace", backend: "harness", workspaceId: w.workspaceId })),
             ...result.codexWorkspaces.map((w) => ({ kind: "workspace", backend: "codex", workspaceId: w.workspaceId })),
             ...result.cursorWorkspaces.map((w) => ({ kind: "workspace", backend: "cursor", workspaceId: w.workspaceId })),
@@ -6235,7 +6239,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         setStatus(next), next.host?.pairingHostOnly && (setNeedsAuthorization(!next.host.authorized || next.host.accountRequired), setDevices([]), setSelectedHost(void 0), setConnectingHost(void 0)), next.host?.online && setDiscoveryUnavailable(!1);
       }), [props.statusFeed]);
       let chooseAnotherHost = () => {
-        setSelectedHost(void 0), setWorkspaces([]), setCodexWorkspaces([]), setCursorWorkspaces([]), setAntigravityWorkspaces([]), setPiWorkspaces([]), setOpencodeWorkspaces([]), setClaudeWorkspaces([]), setHermesWorkspaces([]), setKimiWorkspaces([]), setShowAllWorkspaces(!1), setShowAllCodexWorkspaces(!1), setShowAllCursorWorkspaces(!1), setShowAllAntigravityWorkspaces(!1), setShowAllPiWorkspaces(!1), setShowAllOpencodeWorkspaces(!1), setShowAllClaudeWorkspaces(!1), setShowAllHermesWorkspaces(!1), setShowAllKimiWorkspaces(!1), setWorkspaceBackend("harness"), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setDirectory(void 0), setPath(""), setAddingWorkspace(!1), setUseWorktree(!1), setWorktreeInspect(void 0), setDirtyConfirm(void 0), setWorktreeListMap({}), setError(void 0);
+        setSelectedHost(void 0), setWorkspaces([]), setCodexWorkspaces([]), setCursorWorkspaces([]), setAntigravityWorkspaces([]), setPiWorkspaces([]), setOpencodeWorkspaces([]), setClaudeWorkspaces([]), setHermesWorkspaces([]), setKimiWorkspaces([]), setShowAllWorkspaces(!1), setShowAllCodexWorkspaces(!1), setShowAllCursorWorkspaces(!1), setShowAllAntigravityWorkspaces(!1), setShowAllPiWorkspaces(!1), setShowAllOpencodeWorkspaces(!1), setShowAllClaudeWorkspaces(!1), setShowAllHermesWorkspaces(!1), setShowAllKimiWorkspaces(!1), setWorkspaceBackend("harness"), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setDirectory(void 0), setPath(""), setAddingWorkspace(!1), setUseWorktree(!1), setWorktreeMode("auto"), setWorktreeBaseBranch(""), setWorktreeBranch(""), setWorktreeInspect(void 0), setDirtyConfirm(void 0), setWorktreeListMap({}), setError(void 0);
       }, worktreeKey = (backend, workspaceId) => `${backend}:${workspaceId}`, refreshWorktreeMetadata = async (targetDeviceId, targets) => {
         if (targets.length === 0) {
           setWorktreeListMap({});
@@ -6326,41 +6330,42 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         }
       }, openWorkspace = async (selection) => {
         let targetBackend = selection?.backend ?? workspaceBackend, targetPath = (selection?.path ?? path).trim(), targetCodexWorkspaceId = selection?.backend === "codex" ? selection.workspaceId : selection === void 0 ? codexWorkspaceId : void 0, targetCursorWorkspaceId = selection?.backend === "cursor" ? selection.workspaceId : selection === void 0 ? cursorWorkspaceId : void 0, targetAntigravityWorkspaceId = selection?.backend === "antigravity" ? selection.workspaceId : selection === void 0 ? antigravityWorkspaceId : void 0, targetPiWorkspaceId = selection?.backend === "pi" ? selection.workspaceId : selection === void 0 ? piWorkspaceId : void 0, targetOpencodeWorkspaceId = selection?.backend === "opencode" ? selection.workspaceId : selection === void 0 ? opencodeWorkspaceId : void 0, targetClaudeWorkspaceId = selection?.backend === "claude" ? selection.workspaceId : selection === void 0 ? claudeWorkspaceId : void 0, targetHermesWorkspaceId = selection?.backend === "hermes" ? selection.workspaceId : selection === void 0 ? hermesWorkspaceId : void 0, targetKimiWorkspaceId = selection?.backend === "kimi" ? selection.workspaceId : selection === void 0 ? kimiWorkspaceId : void 0, createWorkspace = selection === void 0 && addingWorkspace;
-        if (!(selectedHost === void 0 || targetPath === "" || !createWorkspace && targetBackend === "codex" && targetCodexWorkspaceId === void 0 || !createWorkspace && targetBackend === "cursor" && targetCursorWorkspaceId === void 0 && targetPath === "" || !createWorkspace && targetBackend === "antigravity" && targetAntigravityWorkspaceId === void 0 && targetPath === "")) {
-          setBusy(!0), setError(void 0);
-          try {
-            let nextStatus = await (targetBackend === "codex" ? createWorkspace || targetCodexWorkspaceId === void 0 && targetPath !== "" ? props.control("codex.workspace.create", {
-              targetDeviceId: selectedHost.deviceId,
-              path: targetPath
-            }) : props.control("codex.workspace.open", {
-              targetDeviceId: selectedHost.deviceId,
-              workspaceId: targetCodexWorkspaceId
-            }) : targetBackend !== "harness" ? (() => {
-              let workspaceId = {
-                cursor: targetCursorWorkspaceId,
-                antigravity: targetAntigravityWorkspaceId,
-                pi: targetPiWorkspaceId,
-                opencode: targetOpencodeWorkspaceId,
-                claude: targetClaudeWorkspaceId,
-                hermes: targetHermesWorkspaceId,
-                kimi: targetKimiWorkspaceId
-              }[targetBackend] ?? selection?.workspaceId ?? (selection === void 0 ? customAcpWorkspaceIds[targetBackend] : void 0);
-              return ["cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi"].includes(targetBackend) ? createWorkspace || workspaceId === void 0 ? props.control(`${targetBackend}.workspace.create`, { targetDeviceId: selectedHost.deviceId, path: targetPath }) : props.control(`${targetBackend}.workspace.open`, { targetDeviceId: selectedHost.deviceId, workspaceId }) : createWorkspace || workspaceId === void 0 ? props.control("acp.workspace.create", { targetDeviceId: selectedHost.deviceId, backend: targetBackend, path: targetPath }) : props.control("acp.workspace.open", { targetDeviceId: selectedHost.deviceId, backend: targetBackend, workspaceId });
-            })() : props.control("workspace.open", {
-              targetDeviceId: selectedHost.deviceId,
-              path: targetPath
-            }));
-            setStatus(nextStatus), nextStatus.workspaceSelection !== void 0 && page.sessionStorage.setItem(pendingWorkspaceSelectionKey, JSON.stringify(nextStatus.workspaceSelection)), page.location.reload();
-          } catch (reason) {
-            setError(messageOf(reason, t)), setBusy(!1);
-          }
+        if (selectedHost === void 0 || targetPath === "" || !createWorkspace && targetBackend === "codex" && targetCodexWorkspaceId === void 0 && targetPath === "" || !createWorkspace && targetBackend === "cursor" && targetCursorWorkspaceId === void 0 && targetPath === "" || !createWorkspace && targetBackend === "antigravity" && targetAntigravityWorkspaceId === void 0 && targetPath === "") return !1;
+        setBusy(!0), setError(void 0);
+        try {
+          let nextStatus = await (targetBackend === "codex" ? createWorkspace || targetCodexWorkspaceId === void 0 && targetPath !== "" ? props.control("codex.workspace.create", {
+            targetDeviceId: selectedHost.deviceId,
+            path: targetPath
+          }) : props.control("codex.workspace.open", {
+            targetDeviceId: selectedHost.deviceId,
+            workspaceId: targetCodexWorkspaceId
+          }) : targetBackend !== "harness" ? (() => {
+            let workspaceId = {
+              cursor: targetCursorWorkspaceId,
+              antigravity: targetAntigravityWorkspaceId,
+              pi: targetPiWorkspaceId,
+              opencode: targetOpencodeWorkspaceId,
+              claude: targetClaudeWorkspaceId,
+              hermes: targetHermesWorkspaceId,
+              kimi: targetKimiWorkspaceId
+            }[targetBackend] ?? selection?.workspaceId ?? (selection === void 0 ? customAcpWorkspaceIds[targetBackend] : void 0);
+            return ["cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi"].includes(targetBackend) ? createWorkspace || workspaceId === void 0 ? props.control(`${targetBackend}.workspace.create`, { targetDeviceId: selectedHost.deviceId, path: targetPath }) : props.control(`${targetBackend}.workspace.open`, { targetDeviceId: selectedHost.deviceId, workspaceId }) : createWorkspace || workspaceId === void 0 ? props.control("acp.workspace.create", { targetDeviceId: selectedHost.deviceId, backend: targetBackend, path: targetPath }) : props.control("acp.workspace.open", { targetDeviceId: selectedHost.deviceId, backend: targetBackend, workspaceId });
+          })() : props.control("workspace.open", {
+            targetDeviceId: selectedHost.deviceId,
+            path: targetPath
+          }));
+          return setStatus(nextStatus), nextStatus.workspaceSelection !== void 0 && page.sessionStorage.setItem(pendingWorkspaceSelectionKey, JSON.stringify(nextStatus.workspaceSelection)), page.location.reload(), !0;
+        } catch (reason) {
+          return setError(messageOf(reason, t)), setBusy(!1), !1;
         }
       }, worktreeSupported = status?.remoteFeatures?.workspaceWorktree === !0, activeSelectedWorkspaceId = (() => {
         if (!(addingWorkspace || path.trim() === ""))
           return workspaceBackend === "harness" ? workspaces.find((w) => w.path === path)?.workspaceId : workspaceBackend === "codex" ? codexWorkspaceId : workspaceBackend === "cursor" ? cursorWorkspaceId : workspaceBackend === "antigravity" ? antigravityWorkspaceId : workspaceBackend === "pi" ? piWorkspaceId : workspaceBackend === "opencode" ? opencodeWorkspaceId : workspaceBackend === "claude" ? claudeWorkspaceId : workspaceBackend === "hermes" ? hermesWorkspaceId : workspaceBackend === "kimi" ? kimiWorkspaceId : customAcpWorkspaceIds[workspaceBackend];
-      })(), selectedWorktreeTarget = activeSelectedWorkspaceId === void 0 ? void 0 : { kind: "workspace", backend: workspaceBackend, workspaceId: activeSelectedWorkspaceId };
+      })(), selectedWorktreeTarget = activeSelectedWorkspaceId === void 0 ? void 0 : { kind: "workspace", backend: workspaceBackend, workspaceId: activeSelectedWorkspaceId }, codexLegacyCwdOnly = workspaceBackend === "codex" && activeSelectedWorkspaceId?.startsWith("codex-workspace:project:cwd-") === !0;
       React.useEffect(() => {
-        if (!open || !worktreeSupported || !useWorktree || selectedHost === void 0 || selectedWorktreeTarget === void 0) {
+        setWorktreeInspect(void 0), setWorktreeInspecting(!1), setWorktreeMode("auto"), setWorktreeBaseBranch(""), setWorktreeBranch("");
+      }, [open, selectedHost?.deviceId, workspaceBackend, activeSelectedWorkspaceId]), React.useEffect(() => {
+        if (!open || !worktreeSupported || !useWorktree || selectedHost === void 0 || selectedWorktreeTarget === void 0 || codexLegacyCwdOnly) {
           setWorktreeInspect(void 0), setWorktreeInspecting(!1);
           return;
         }
@@ -6369,15 +6374,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           targetDeviceId: selectedHost.deviceId,
           target: selectedWorktreeTarget
         }).then((res) => {
-          active && (setWorktreeInspect(res), res.currentBranch && !worktreeBaseBranch && setWorktreeBaseBranch(res.currentBranch));
+          active && (setWorktreeInspect(res), setWorktreeBaseBranch((current) => current && res.branches.some((branch) => branch.name === current) ? current : res.currentBranch ?? res.branches[0]?.name ?? ""));
         }).catch((reason) => {
-          active && (setWorktreeInspect(void 0), setError(messageOf(reason, t)));
+          active && (setWorktreeInspect(void 0), setWorktreeBaseBranch(""), setWorktreeBranch(""), setError(messageOf(reason, t)));
         }).finally(() => {
           active && setWorktreeInspecting(!1);
         }), () => {
           active = !1;
         };
-      }, [open, worktreeSupported, useWorktree, selectedHost?.deviceId, workspaceBackend, activeSelectedWorkspaceId]);
+      }, [open, worktreeSupported, useWorktree, selectedHost?.deviceId, workspaceBackend, activeSelectedWorkspaceId, codexLegacyCwdOnly]);
       let worktreeInspectErrorText = (res) => {
         if (!res.isGitRepo)
           switch (res.reason) {
@@ -6392,6 +6397,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           }
       }, createAndOpenWorktree = async () => {
         if (selectedHost === void 0 || selectedWorktreeTarget === void 0) return;
+        if (codexLegacyCwdOnly) {
+          setError(t("worktreeCodexUnsupported"));
+          return;
+        }
         if (!worktreeInspect?.isGitRepo) {
           setError(worktreeInspect ? worktreeInspectErrorText(worktreeInspect) ?? t("worktreeNotGitRepo") : t("worktreeNotGitRepo"));
           return;
@@ -6412,11 +6421,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             branchSpec,
             registerWorkspace: !0
           });
+          if (workspaceBackend === "codex" && created.workspaceId === activeSelectedWorkspaceId)
+            throw new Error2(t("worktreeCodexUnsupported"));
           await openWorkspace({
             backend: workspaceBackend,
             path: created.worktreePath,
-            ...created.workspaceId === void 0 || workspaceBackend === "codex" && created.workspaceId === activeSelectedWorkspaceId ? {} : { workspaceId: created.workspaceId }
-          });
+            ...created.workspaceId === void 0 ? {} : { workspaceId: created.workspaceId }
+          }) || (setError(t("remoteRequestFailed")), setBusy(!1));
         } catch (reason) {
           setError(messageOf(reason, t)), setBusy(!1);
         }
@@ -7776,7 +7787,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                   useWorktree ? React.createElement(
                     "div",
                     { className: "dshRemoteWorktreeConfig" },
-                    worktreeInspecting ? React.createElement("small", null, t("worktreeInspecting")) : worktreeInspect !== void 0 && !worktreeInspect.isGitRepo ? React.createElement("p", { className: "dshRemoteError", role: "alert" }, worktreeInspectErrorText(worktreeInspect)) : React.createElement(
+                    codexLegacyCwdOnly ? React.createElement("p", { className: "dshRemoteError", role: "alert" }, t("worktreeCodexUnsupported")) : worktreeInspecting ? React.createElement("small", null, t("worktreeInspecting")) : worktreeInspect !== void 0 && !worktreeInspect.isGitRepo ? React.createElement("p", { className: "dshRemoteError", role: "alert" }, worktreeInspectErrorText(worktreeInspect)) : React.createElement(
                       React.Fragment,
                       null,
                       React.createElement(
@@ -7844,7 +7855,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                   React.createElement("div", null, React.createElement("span", null, t("currentDirectory")), React.createElement("strong", null, path || "\u2014")),
                   React.createElement("button", {
                     type: "button",
-                    disabled: busy || path.trim() === "" || !addingWorkspace && workspaceBackend === "codex" && codexWorkspaceId === void 0 || !addingWorkspace && workspaceBackend === "cursor" && cursorWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "antigravity" && antigravityWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "pi" && piWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "opencode" && opencodeWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "claude" && claudeWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "hermes" && hermesWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "kimi" && kimiWorkspaceId === void 0 && path === "" || worktreeSupported && useWorktree && (worktreeInspecting || !worktreeInspect?.isGitRepo || worktreeMode !== "auto" && worktreeBranch.trim() === ""),
+                    disabled: busy || path.trim() === "" || !addingWorkspace && workspaceBackend === "codex" && codexWorkspaceId === void 0 || !addingWorkspace && workspaceBackend === "cursor" && cursorWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "antigravity" && antigravityWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "pi" && piWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "opencode" && opencodeWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "claude" && claudeWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "hermes" && hermesWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "kimi" && kimiWorkspaceId === void 0 && path === "" || worktreeSupported && useWorktree && (codexLegacyCwdOnly || worktreeInspecting || !worktreeInspect?.isGitRepo || worktreeMode !== "auto" && worktreeBranch.trim() === ""),
                     onClick: () => void (worktreeSupported && useWorktree ? createAndOpenWorktree() : openWorkspace())
                   }, t(busy ? worktreeSupported && useWorktree ? "worktreeCreating" : "openingWorkspace" : addingWorkspace ? "confirmAddWorkspace" : worktreeSupported && useWorktree ? "worktreeCreateAndOpen" : "openWorkspace"))
                 )

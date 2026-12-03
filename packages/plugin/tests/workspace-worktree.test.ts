@@ -9,7 +9,7 @@ import {
 } from '@dsh-remote/protocol'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -517,5 +517,58 @@ describe('WorkspaceWorktreeHost', { timeout: 30_000 }, () => {
     expect(result.items.every(item => item.isGitRepo && item.mainRepoPath === repo)).toBe(true)
     expect(scopeOpens).toBe(1)
     expect(verifySpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('defaults start point to the source worktree HEAD commit when baseBranch is omitted, and respects explicit baseBranch overrides', async () => {
+    const repo = await initRepo(true)
+    const mainHeadSha = git(repo, ['rev-parse', 'HEAD'])
+    const mem = createMemoryAuthority({
+      'ws-main': { backend: 'harness', path: repo },
+    })
+    const host = createWorktreeHost(mem.authority)
+
+    const featureWt = await host.create({
+      target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-main' },
+      branchSpec: { mode: 'create', branch: 'wt/feature' },
+      name: 'feature',
+    })
+    // Advance wt/feature ahead of main while main's HEAD stays on mainHeadSha.
+    await writeFile(join(featureWt.worktreePath, 'feature-only.txt'), 'committed in feature worktree\n')
+    git(featureWt.worktreePath, ['add', 'feature-only.txt'])
+    git(featureWt.worktreePath, ['commit', '-m', 'feature commit'])
+    const featureHeadSha = git(featureWt.worktreePath, ['rev-parse', 'HEAD'])
+    expect(featureHeadSha).not.toBe(mainHeadSha)
+
+    mem.sessions.set('sess-feature', { backend: 'harness', path: featureWt.worktreePath })
+
+    // Forking without baseBranch from wt/feature must branch from featureHeadSha, not mainHeadSha.
+    const forked = await host.create({
+      target: { kind: 'session', sessionId: 'sess-feature' },
+      branchSpec: { mode: 'auto' },
+      name: 'forked-from-feature',
+    })
+    expect(forked.baseBranch).toBe('wt/feature')
+    expect(git(forked.worktreePath, ['rev-parse', 'HEAD'])).toBe(featureHeadSha)
+    expect(await readFile(join(forked.worktreePath, 'feature-only.txt'), 'utf8')).toContain('committed in feature worktree')
+
+    // Explicit baseBranch still overrides the source worktree HEAD.
+    const explicitMain = await host.create({
+      target: { kind: 'session', sessionId: 'sess-feature' },
+      branchSpec: { mode: 'create', branch: 'wt/explicit-main', baseBranch: 'main' },
+      name: 'explicit-main',
+    })
+    expect(explicitMain.baseBranch).toBe('main')
+    expect(git(explicitMain.worktreePath, ['rev-parse', 'HEAD'])).toBe(mainHeadSha)
+    expect(existsSync(join(explicitMain.worktreePath, 'feature-only.txt'))).toBe(false)
+
+    // Detached HEAD inside a worktree also preserves the detached source commit.
+    git(featureWt.worktreePath, ['checkout', '--detach', featureHeadSha.trim()])
+    const detachedFork = await host.create({
+      target: { kind: 'session', sessionId: 'sess-feature' },
+      branchSpec: { mode: 'auto' },
+      name: 'forked-from-detached',
+    })
+    expect(detachedFork.baseBranch).toBeUndefined()
+    expect(git(detachedFork.worktreePath, ['rev-parse', 'HEAD'])).toBe(featureHeadSha)
   })
 })
