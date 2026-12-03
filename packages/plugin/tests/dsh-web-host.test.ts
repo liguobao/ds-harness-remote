@@ -985,10 +985,10 @@ describe('DSH 0.2.3 token auth integration', () => {
 
     const fiber = await ctx.plugin(remotePlugin, { codex: { enabled: false }, acp: { enabled: false } })
     try {
-      await vi.waitFor(() => expect(ctx.dshRemote.currentIdentity()).toBeDefined(), { timeout: 5_000 })
+      await vi.waitFor(() => expect(ctx.dsHarnessRemote.currentIdentity()).toBeDefined(), { timeout: 5_000 })
       let onInbound: (message: RemoteMessage) => void = () => undefined
       const sent: RemoteMessage[] = []
-      await ctx.dshRemote.acceptAuthenticatedPeer({
+      await ctx.dsHarnessRemote.acceptAuthenticatedPeer({
         security: { protocol: 'Noise_IK_25519_ChaChaPoly_SHA256', connectionId: 'conn-023', membershipId: 'mem-023' },
         peerDeviceId: 'client-phone',
         peerIdentityKey: 'key-client-phone',

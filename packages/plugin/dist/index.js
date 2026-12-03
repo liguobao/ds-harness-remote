@@ -75347,7 +75347,7 @@ function parseIpv6(value) {
 }
 
 // packages/plugin/src/version.ts
-var PLUGIN_VERSION = "0.6.9";
+var PLUGIN_VERSION = "0.6.10";
 
 // packages/plugin/src/server-api.ts
 var TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/u;
@@ -124188,13 +124188,13 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
     }
     const syncOptionalService = (serviceName, value, owned) => {
       try {
-        if (serviceName === "dshRemote") {
-          if (owned) ctx.dshRemote = value;
-          else ctx.provide("dshRemote", value);
+        if (serviceName === "dsHarnessRemote") {
+          if (owned) ctx.dsHarnessRemote = value;
+          else ctx.provide("dsHarnessRemote", value);
         } else if (owned) {
-          ctx.dshRemoteClient = value;
+          ctx.dsHarnessRemoteClient = value;
         } else {
-          ctx.provide("dshRemoteClient", value);
+          ctx.provide("dsHarnessRemoteClient", value);
         }
         return true;
       } catch {
@@ -124231,9 +124231,9 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
         clientRuntime = fresh.clientRuntime;
         clientActive = clientRuntime !== void 0;
         controlRuntime?.clearStartupFailure();
-        hostServiceProvided = syncOptionalService("dshRemote", runtime, hostServiceProvided);
+        hostServiceProvided = syncOptionalService("dsHarnessRemote", runtime, hostServiceProvided);
         if (clientRuntime !== void 0) {
-          clientServiceProvided = syncOptionalService("dshRemoteClient", clientRuntime, clientServiceProvided);
+          clientServiceProvided = syncOptionalService("dsHarnessRemoteClient", clientRuntime, clientServiceProvided);
         }
         if (connection !== void 0) updateChecker.start();
         return { client: clientRuntime, host: runtime };
@@ -124256,10 +124256,10 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
       controlRuntime?.setStartupFailure(initialStorageError, { storageAvailable: false });
     }
     if (runtime !== void 0) {
-      hostServiceProvided = syncOptionalService("dshRemote", runtime, hostServiceProvided);
+      hostServiceProvided = syncOptionalService("dsHarnessRemote", runtime, hostServiceProvided);
     }
     if (clientRuntime !== void 0) {
-      clientServiceProvided = syncOptionalService("dshRemoteClient", clientRuntime, clientServiceProvided);
+      clientServiceProvided = syncOptionalService("dsHarnessRemoteClient", clientRuntime, clientServiceProvided);
     }
     await disableLegacyLoaderEntries(ctx, logger2);
   } catch (error62) {
