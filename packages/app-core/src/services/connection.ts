@@ -58,6 +58,12 @@ function getIpv6Pair(path: NonNullable<ConnectionNetworkDetails['webRtc']>) {
   return pair.success ? pair.data : undefined
 }
 
+const HEALTH_PROBE_TIMEOUT_MS = 5_000
+const SUSPENDED_PROBE_TIMEOUT_MS = 2_000
+// A health timer delayed this far past its deadline means the JS runtime was
+// suspended; the carrier it guards cannot be trusted to have survived.
+const SUSPENDED_TIMER_GAP_MS = 10_000
+
 export type MuxFrameHandler = (frame: MuxStreamFrame) => void
 export type CloseHandler = (options?: { retryable: boolean; rediscoverGateway?: boolean; lastTransport?: 'lan' | 'p2p' | 'turn' | 'relay' }) => void
 type RemoteHarnessClient = HarnessAlphaClient
@@ -616,11 +622,11 @@ export class AndroidRemoteConnection {
   }
 
   /** A locally open socket can be half-open after Android suspends networking. */
-  checkHealth(): Promise<boolean> {
+  checkHealth(timeoutMs = HEALTH_PROBE_TIMEOUT_MS): Promise<boolean> {
     const core = this.core
     if (core === undefined || !core.getStats().connected) return Promise.resolve(false)
     if (this.healthFlight?.core === core) return this.healthFlight.result
-    const result = this.probeHealth(core)
+    const result = this.probeHealth(core, timeoutMs)
     this.healthFlight = { core, result }
     void result.finally(() => {
       if (this.healthFlight?.result === result) this.healthFlight = undefined
@@ -628,22 +634,29 @@ export class AndroidRemoteConnection {
     return result
   }
 
-  private async probeHealth(core: RemoteClientCore): Promise<boolean> {
+  private async probeHealth(core: RemoteClientCore, timeoutMs: number): Promise<boolean> {
     try {
       // Existing authenticated, encrypted capability RPC; no new wire heartbeat.
-      await core.rpc('harness.transport.describe', {}, undefined, { timeoutMs: 5_000 })
+      await core.rpc('harness.transport.describe', {}, undefined, { timeoutMs })
       return this.core === core
     } catch {
       return false
     }
   }
 
-  private scheduleHealthCheck(core: RemoteClientCore, delayMs = 25_000): void {
+  private scheduleHealthCheck(core: RemoteClientCore, delayMs = 25_000, timeoutMs = HEALTH_PROBE_TIMEOUT_MS): void {
     this.clearHealthTimer()
+    const dueAt = Date.now() + delayMs
     this.healthTimer = setTimeout(() => {
       this.healthTimer = undefined
       if (this.core !== core) return
-      void this.checkHealth().then(healthy => {
+      // A timer that fires well past its deadline proves the JS runtime was
+      // suspended (Android screen-off freeze): the guarded socket is stale, so
+      // confirm it with a short budget instead of two full relay deadlines.
+      const probeTimeoutMs = Date.now() - dueAt >= SUSPENDED_TIMER_GAP_MS
+        ? SUSPENDED_PROBE_TIMEOUT_MS
+        : timeoutMs
+      void this.checkHealth(probeTimeoutMs).then(healthy => {
         if (this.core !== core) return
         if (healthy) {
           this.healthCheckFailures = 0
@@ -662,7 +675,7 @@ export class AndroidRemoteConnection {
           void core.close().catch(() => undefined)
         } else {
           connectionLog('health-failed', { phase: 'checking' })
-          this.scheduleHealthCheck(core, 5_000)
+          this.scheduleHealthCheck(core, 5_000, probeTimeoutMs)
         }
       })
     }, delayMs)
