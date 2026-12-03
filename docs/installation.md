@@ -37,7 +37,7 @@ sudo -H bash -c '
 
 Omit `sudo -H` when already in a root shell. For a repository checkout, replace `./install.sh` with `./scripts/install.sh`.
 
-Repository changes are not automatically deployed to the hosted endpoints. An older hosted script can require Node.js in root's PATH. On WSL, `sudo` usually hides a user `nvm` path. If that error occurs in a repository checkout, run `sudo -H bash ./scripts/install.sh`. The repository script installs a private Node.js when DSH is absent.
+Repository changes are not automatically deployed to the hosted endpoints. An older hosted script can require Node.js in root's PATH. `sudo` may hide Node.js installed through a user version manager such as `nvm`. If that error occurs in a repository checkout, run `sudo -H bash ./scripts/install.sh`. The repository script installs a private Node.js when DSH is absent.
 
 The installer:
 
@@ -47,7 +47,7 @@ The installer:
 4. If a token is supplied, exchanges it through the existing Host registration-code API and persists device credentials. The token is not written to logs, service configuration or persistent device-credential fields. It is not a model API key.
 5. Verifies the profile has an active official Web Host startup, configures a systemd **system service**, enables boot startup, and starts/restarts the matching installer-managed instance. No login or linger is needed.
 
-It does not change system Node.js, global PATH or npm configuration, or install OS dependencies through apt/yum. Initial bootstrap requires Linux x64/arm64 with libraries compatible with official Node.js binaries, plus existing `curl`, `tar` and `sha256sum`. Automatic services require a working systemd system manager. On WSL without systemd, set `DSH_REMOTE_AUTOSTART=0` and start the Host manually.
+It does not change system Node.js, global PATH or npm configuration, or install OS dependencies through apt/yum. Initial bootstrap requires Linux x64/arm64 with libraries compatible with official Node.js binaries, plus existing `curl`, `tar` and `sha256sum`. Automatic services require a working systemd system manager; use `DSH_REMOTE_AUTOSTART=0` in non-systemd containers to skip service setup.
 
 Without a token, registration is skipped; sign in through Remote later. A running service does not mean the Host is authorized or online. Network access, occupied ports and model-provider configuration can also affect initial operation.
 

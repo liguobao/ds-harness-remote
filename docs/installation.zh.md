@@ -37,7 +37,7 @@ sudo -H bash -c '
 
 若已在 root Shell 中，可去掉 `sudo -H`。使用仓库版本时，把 `./install.sh` 替换为 `./scripts/install.sh`。
 
-仓库更新不会自动部署到托管入口。旧的线上脚本可能要求 root 的 PATH 中有 Node.js。在 WSL 中，`sudo` 通常看不到当前用户的 `nvm` 路径。若已检出本仓库，可执行 `sudo -H bash ./scripts/install.sh`。仓库脚本在缺少 DSH 时安装私有 Node.js。
+仓库更新不会自动部署到托管入口。旧的线上脚本可能要求 root 的 PATH 中有 Node.js。`sudo` 可能看不到通过 `nvm` 等用户级版本管理工具安装的 Node.js。若已检出本仓库，可执行 `sudo -H bash ./scripts/install.sh`。仓库脚本在缺少 DSH 时安装私有 Node.js。
 
 脚本执行：
 
@@ -47,7 +47,7 @@ sudo -H bash -c '
 4. 传入 Token 时，通过既有 Host 注册码接口兑换并保存设备凭据。Token 不写入日志、服务配置或持久设备凭据字段；不是模型 API Key。
 5. 检查 profile 确认启用了官方 Web Host 入口，配置 systemd **系统服务**，启用开机自启并启动/重启本安装器管理的匹配实例。无需登录或开启 linger。
 
-脚本不修改系统 Node.js、全局 PATH 或 npm 配置，不通过 apt/yum 等安装系统依赖。首次引导要求 Linux x64/arm64、兼容官方 Node.js 二进制的运行库，以及已有的 `curl`、`tar`、`sha256sum`。自动服务需要 systemd 系统管理器可用。WSL 未启用 systemd 时，可设 `DSH_REMOTE_AUTOSTART=0` 跳过服务配置，并手动启动 Host。
+脚本不修改系统 Node.js、全局 PATH 或 npm 配置，不通过 apt/yum 等安装系统依赖。首次引导要求 Linux x64/arm64、兼容官方 Node.js 二进制的运行库，以及已有的 `curl`、`tar`、`sha256sum`。自动服务需要 systemd 系统管理器可用；非 systemd 容器可用 `DSH_REMOTE_AUTOSTART=0` 跳过服务配置。
 
 未传 Token 时跳过注册，可随后在 Remote 登录；服务进程运行不等于 Host 已完成账号授权或已经在线。首次启动还可能受网络、端口和模型服务配置影响。
 
