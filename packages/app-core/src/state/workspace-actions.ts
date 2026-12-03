@@ -7,7 +7,7 @@ import {
   workspaceStableKey,
   type AcpCatalogFilterOptions,
 } from '../lib/workspace-key'
-import { getVisibleWorkspaceSessions } from '../lib/workspace-sessions'
+import { getVisibleWorkspaceSessions, mergeHarnessActiveSessions } from '../lib/workspace-sessions'
 import { strings as zhCN } from '../locales/i18n'
 import { loadAcpBackendCatalog, mergeAcpBackendCatalog } from '../services/acp-backends'
 import * as browseMemory from '../services/browse-memory'
@@ -198,7 +198,9 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
             kimiAvailable: connection.hasKimi(),
             customAcpBackends: connection.customAcpBackends?.() ?? [],
             workspaces: [...state.workspaces.filter(item => (item.backend ?? 'harness') !== backend), ...catalog.workspaces],
-            sessions: [...state.sessions.filter(item => (item.backend ?? 'harness') !== backend), ...catalog.sessions],
+            sessions: backend === 'harness'
+              ? mergeHarnessActiveSessions(state.sessions, catalog.sessions, nextArchived)
+              : [...state.sessions.filter(item => (item.backend ?? 'harness') !== backend), ...catalog.sessions],
             ...(archivedSessionIds === undefined ? {} : { archivedSessionIds }),
             ...(nextPinnedSessionIds === undefined ? {} : { pinnedSessionIds: nextPinnedSessionIds }),
             selectedSession: catalog.sessions.find(item => item.sessionId === state.selectedSession?.sessionId) ?? state.selectedSession,

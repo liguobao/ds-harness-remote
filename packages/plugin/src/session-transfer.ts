@@ -65,7 +65,10 @@ export interface TransferServices {
       meta: Pick<TargetHeader, 'cwd' | 'createdAt' | 'isSeeded'>
     }): { header: TargetHeader }
   }
-  workspaces?: { get(id: string): TransferWorkspace | undefined }
+  workspaces?: {
+    get(id: string): TransferWorkspace | undefined
+    archivedSessionIds?: readonly string[]
+  }
 }
 
 type CommitResult = { sessionId: string, workspaceAttached: boolean }

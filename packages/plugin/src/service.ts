@@ -1,4 +1,4 @@
-import { ACP_SESSION_TOOLS_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY } from '@dsh-remote/protocol'
+import { ACP_SESSION_TOOLS_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY } from '@dsh-remote/protocol'
 import { DshWebLanPeer } from './dsh-web-lan.js'
 import { DshWebPeer, type DshWebRuntime } from './dsh-web-host.js'
 import { HostAttentionTracker } from './attention-tracker.js'
@@ -40,7 +40,7 @@ import { HostServerConnection } from './server-connection.js'
 import { ServerCredentialStore, type AuthorizationReset } from './server-credentials.js'
 import type { MessageFileAttachment } from './message-file-attachment.js'
 import { dispatchCommandForHost, HarnessRemoteBridge, type ScheduleCreateService } from './harness-remote-bridge.js'
-import { HostSessionListCache } from './session-list-cache.js'
+import { HostSessionListCache, readArchivedSessionIdsSafe, type ReadArchivedSessionIds } from './session-list-cache.js'
 import { readCompactionConfirmation, RemoteCompactionOperations } from './remote-compaction-operations.js'
 import type { PluginRouteDispatcher } from './plugin-route-bridge.js'
 import { PluginRouteBridge } from './plugin-route-bridge.js'
@@ -102,6 +102,7 @@ export class HostPluginRuntime {
   private readonly turnDiff: WorkspaceTurnDiffStore
   private readonly attention: HostAttentionTracker
   private readonly sessionListCache?: HostSessionListCache
+  private readonly readArchivedSessionIds: ReadArchivedSessionIds
   private readonly codex: CodexRemoteDomain
   private readonly acp: AcpRemoteGateway
   private readonly codexWorkspaceState = new CodexWorkspaceState(key => TerminalPolicy.releaseOwner(this.terminalOwners, key))
@@ -132,10 +133,17 @@ export class HostPluginRuntime {
     resolveDshWeb?: () => DshWebRuntime | undefined,
     private readonly codexStartupGraceMs: number = CODEX_STARTUP_GRACE_MS,
     attachmentHostPath?: (ref: MessageFileAttachment) => string | undefined,
+    readArchivedSessionIds?: ReadArchivedSessionIds,
   ) {
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
-    this.sessionListCache = localGateway?.supportsCarrier === true ? new HostSessionListCache(localGateway) : undefined
+    this.readArchivedSessionIds = () => (
+      readArchivedSessionIdsSafe(readArchivedSessionIds)
+      ?? readArchivedSessionIdsSafe(() => transferServices?.().workspaces?.archivedSessionIds)
+    )
+    this.sessionListCache = localGateway?.supportsCarrier === true
+      ? new HostSessionListCache(localGateway, { readArchivedSessionIds: this.readArchivedSessionIds })
+      : undefined
     const lookupHarnessSessionRoot = this.sessionListCache === undefined
       ? undefined
       : (sessionId: string, signal: AbortSignal) => this.sessionListCache!.resolveWorkspaceRoot(sessionId, signal)
@@ -250,6 +258,7 @@ export class HostPluginRuntime {
             this.attention.createHarnessBridgeObserver(),
             this.sessionListCache,
             this.turnDiff,
+            this.readArchivedSessionIds,
           )
         : undefined
       const codex = this.codex.createPeer(
@@ -765,6 +774,9 @@ export class HostPluginRuntime {
       throw new RpcError('CONNECTION_FAILED', 'Cannot verify the Host Session API.', undefined, true)
     }
     if (!result.ok && result.error.code === 'gateway/arguments-invalid') {
+      if (Array.isArray(this.readArchivedSessionIds())) {
+        capabilities.push(REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY)
+      }
       if (isLiveSessionEventsHarnessVersion(this.harnessVersion) && await this.probeLiveSessionEvents(gateway)) {
         capabilities.push(REMOTE_SESSION_EVENTS_CAPABILITY)
       }

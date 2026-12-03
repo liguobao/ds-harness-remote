@@ -946,6 +946,8 @@ Host handshake 的 capability 例子：
   "harness.remote.transfer.v1",
   "harness.remote.stream.transfer.v1",
   "remote.compaction.async.v1",
+  "remote.session.events.v1",
+  "remote.session.list.archive-filter.v1",
   "workspace.upload.v1",
   "codex.appserver.v1",
   "codex.appserver.transfer.v1",
@@ -1006,6 +1008,8 @@ Host 已启用且实现该后端协议，不代表 CLI 已初始化完成。ACP 
 未声明该能力时不调用上传 RPC；旧 Host 的入口保持禁用。
 
 `remote.session.events.v1` 声明 Host 的 `$events` 流具备真实转发能力（而非缺少 `@deepseek-ai/dsh-api-remotes` 时的空转兜底），会持续推送 `api-session/added|removed|status|activity|error` 事件，且 `session/control` 与 `workspace/list` 语义就绪；Client 据此可停止周期性全量 `session/list` 轮询，改为增量更新并在新建/移除未知根会话时按需同步工作区目录。
+
+`remote.session.list.archive-filter.v1` 声明 Host 已接入本地归档注册表（`workspaceRegistry.archivedSessionIds`），且 `session/list` 支持默认排归档与按需筛选：默认或显式 `archivedFilter: "active"` 会排除 `archivedSessionIds` 中的会话及其 `origin === "subagent"` 后代（保留已归档会话分叉出的独立活跃会话）；`archivedFilter: "archived"` 仅返回已归档会话；`archivedFilter: "all"` 返回全量会话。Client 仅在 Host 宣告该能力时才于 `harness.remote.call` 外层附带 `archivedFilter`。
 
 ### 17.1 工作区类型能力声明（workspaceTypes）
 
@@ -1155,6 +1159,8 @@ Params：
   "payload": { "args": { "request": { "path": "/workspace/project" } } }
 }
 ```
+
+当 `endpoint === "session/list"` 时，`harness.remote.call` 可选接收外层字段 `archivedFilter?: "active" | "archived" | "all"`（缺省按 `"active"` 处理）；该字段绝不注入上游 Typert `payload`，对其他 `endpoint` 传入 `archivedFilter` 必须 fail-closed 拒绝并返回 `INVALID_MESSAGE`。
 
 `workspace/create` 可在 Host 用户权限下递归创建缺失目录，独立于终端开关。Host 在写入前
 拒绝空路径、NUL、相对路径与根目录；创建和官方注册必须使用完全相同的路径（保留空格及

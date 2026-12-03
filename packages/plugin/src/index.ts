@@ -408,6 +408,16 @@ async function activate(
             { fileHostPath?(ref: MessageFileAttachment): string | undefined } | undefined
           return attachments?.fileHostPath?.(ref)
         },
+        () => {
+          const registry = (safeGetService(ctx, 'workspaceRegistry')
+            ?? safeGetService(rootContext(ctx), 'workspaceRegistry')) as { archivedSessionIds?: unknown } | undefined
+          try {
+            const ids = registry?.archivedSessionIds
+            return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : undefined
+          } catch {
+            return undefined
+          }
+        },
       )
 
       let nextClientRuntime: ClientModeRuntime | undefined

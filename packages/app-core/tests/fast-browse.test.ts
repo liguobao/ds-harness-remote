@@ -20,6 +20,7 @@ const { client, proxy } = vi.hoisted(() => ({
     sessionFork: vi.fn(),
     sessionList: vi.fn(),
     workspaceList: vi.fn(),
+    supportsSessionListArchiveFilter: vi.fn(() => false),
     supportsAsyncCompaction: false,
     compactSessionTracked: vi.fn(),
   },
@@ -35,6 +36,7 @@ import { SessionRuntime } from '../src/state/session-runtime'
 import { createSessionActions } from '../src/state/session-actions'
 import { createPromptActions } from '../src/state/prompt-actions'
 import { createSessionEventActions } from '../src/state/session-event-actions'
+import { mergeHarnessActiveSessions, mergeHarnessArchivedSessions } from '../src/lib/workspace-sessions'
 import { saveCodexPermissionPreset } from '../src/services/storage'
 
 describe('Tracked /compact', () => {
@@ -936,6 +938,86 @@ describe('Codex stream recovery and turn lifecycle', () => {
           expect(runtime.activeCodexTimeline?.activeTurnId).toBeUndefined()
           expect(runtime.activeCodexTimeline?.session.status).toBe('idle')
           expect(state.busyAction).toBeUndefined()
+        },
+      },
+    ], prepareScenario)
+  })
+})
+
+describe('Harness archived sessions on-demand loading & merge helpers', () => {
+  it('retains loaded archived sessions across active refreshes, loads archived sessions on demand when capable, and syncs catalog when unarchiving an unloaded session', async () => {
+    await runScenarios([
+      {
+        name: 'mergeHarnessActiveSessions and mergeHarnessArchivedSessions preserve active, archived, and non-harness rows',
+        run: async () => {
+          const codex = session('c1', true)
+          const active = session('h-active', false)
+          const archived = session('h-arch', false)
+          const staleArchived = session('h-old-arch', false)
+          const mergedActive = mergeHarnessActiveSessions(
+            [codex, archived, staleArchived],
+            [active],
+            ['h-arch'],
+          )
+          expect(mergedActive.map(item => item.sessionId)).toEqual(['codex:c1', 'h-active', 'h-arch'])
+
+          const mergedArchived = mergeHarnessArchivedSessions(
+            [codex, active, archived, staleArchived],
+            [archived],
+            ['h-arch', 'h-old-arch'],
+          )
+          expect(mergedArchived.map(item => item.sessionId)).toEqual(['codex:c1', 'h-active', 'h-arch'])
+        },
+      },
+      {
+        name: 'loadArchivedSessions skips legacy Hosts and fetches archivedFilter=archived once per generation/signature on capable Hosts',
+        run: async () => {
+          const active = session('h-active', false)
+          const archived = session('h-arch', false)
+          state.sessions = [active]
+          state.workspaces = []
+          state.archivedSessionIds = ['h-arch']
+
+          proxy.supportsSessionListArchiveFilter.mockReturnValue(false)
+          await state.loadArchivedSessions()
+          expect(proxy.sessionList).not.toHaveBeenCalled()
+
+          proxy.supportsSessionListArchiveFilter.mockReturnValue(true)
+          proxy.sessionList.mockResolvedValueOnce([archived])
+          await state.loadArchivedSessions()
+          expect(proxy.sessionList).toHaveBeenCalledTimes(1)
+          expect(proxy.sessionList).toHaveBeenCalledWith({ archivedFilter: 'archived' })
+          expect(state.sessions.map(item => item.sessionId)).toEqual(['h-active', 'h-arch'])
+          expect(state.archivedSessionsLoading).toBe(false)
+
+          // Same generation and signature does not refetch.
+          await state.loadArchivedSessions()
+          expect(proxy.sessionList).toHaveBeenCalledTimes(1)
+
+          // Refreshing active catalog preserves already-loaded archived session.
+          proxy.workspaceList.mockResolvedValueOnce({ items: [], archivedSessionIds: ['h-arch'] })
+          proxy.sessionList.mockResolvedValueOnce([active])
+          await state.syncHarnessCatalog()
+          expect(state.sessions.map(item => item.sessionId)).toEqual(['h-active', 'h-arch'])
+        },
+      },
+      {
+        name: 'unarchiveSession triggers syncHarnessCatalog when target session is not yet in state.sessions',
+        run: async () => {
+          const active = session('h-active', false)
+          const restored = session('h-restored', false)
+          state.sessions = [active]
+          state.workspaces = []
+          state.archivedSessionIds = ['h-restored']
+
+          proxy.workspaceUnarchiveSession.mockResolvedValueOnce([])
+          proxy.workspaceList.mockResolvedValueOnce({ items: [], archivedSessionIds: [] })
+          proxy.sessionList.mockResolvedValueOnce([active, restored])
+
+          await expect(state.unarchiveSession('h-restored')).resolves.toBe(true)
+          expect(proxy.workspaceUnarchiveSession).toHaveBeenCalledWith('h-restored')
+          expect(proxy.sessionList).toHaveBeenCalledTimes(1)
+          expect(state.sessions.map(item => item.sessionId)).toEqual(['h-active', 'h-restored'])
         },
       },
     ], prepareScenario)

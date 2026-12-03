@@ -254,6 +254,7 @@ describe('capability constants', () => {
       'remote.history.compact.v1',
       'remote.compaction.async.v1',
       'remote.session.events.v1',
+      'remote.session.list.archive-filter.v1',
       'workspace.upload.v1',
       'workspace.upload.binary.v1',
       'harness.api.v1',

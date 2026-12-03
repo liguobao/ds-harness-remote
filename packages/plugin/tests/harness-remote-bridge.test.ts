@@ -2786,6 +2786,124 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       vi.useRealTimers()
     }
   })
+
+  it('filters archivedSessionIds on cached and uncached session/list without forwarding archivedFilter upstream, rejects archivedFilter on non-list endpoints, and leaves session/search unfiltered', async () => {
+    const info = vi.fn()
+    const logger = { debug: vi.fn(), info, warn: vi.fn(), error: vi.fn() } as never
+    const dispatch = vi.fn(async (endpoint: string) => ({
+      ok: true as const,
+      value: {
+        items: [
+          { sessionId: 'active-1', title: 'Active Secret', updatedAt: 2 },
+          { sessionId: 'arch-1', title: 'Archived Secret', updatedAt: 1 },
+        ],
+      },
+    }))
+    const rootGateway = gateway({ dispatch })
+    const readArchived = () => ['arch-1']
+    const cache = new HostSessionListCache(rootGateway, { readArchivedSessionIds: readArchived })
+    const cachedBridge = new HarnessRemoteBridge(
+      rootGateway,
+      vi.fn(async () => undefined),
+      logger,
+      '0.2.2',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      cache,
+      undefined,
+      readArchived,
+    )
+    const uncachedBridge = new HarnessRemoteBridge(
+      rootGateway,
+      vi.fn(async () => undefined),
+      logger,
+      '0.2.2',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      readArchived,
+    )
+
+    try {
+      await expect(cachedBridge.call({
+        endpoint: 'session/search',
+        payload: { args: { query: 'test' } },
+        archivedFilter: 'active',
+      })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+
+      const activeCached = await cachedBridge.call({
+        endpoint: 'session/list',
+        payload: { args: { _request: {} } },
+      })
+      expect(activeCached).toEqual({
+        ok: true,
+        value: { items: [{ sessionId: 'active-1', title: 'Active Secret', updatedAt: 2 }] },
+      })
+      expect(dispatch).toHaveBeenCalledWith('session/list', { args: { _request: {} } }, expect.any(AbortSignal))
+      expect(info).toHaveBeenCalledWith('harness session/list completed', expect.objectContaining({
+        scannedCount: 2,
+        returnedCount: 1,
+        cache: 'miss',
+      }))
+
+      const archivedCached = await cachedBridge.call({
+        endpoint: 'session/list',
+        payload: { args: { _request: {} } },
+        archivedFilter: 'archived',
+      })
+      expect(archivedCached).toEqual({
+        ok: true,
+        value: { items: [{ sessionId: 'arch-1', title: 'Archived Secret', updatedAt: 1 }] },
+      })
+      expect(dispatch).toHaveBeenCalledTimes(1)
+
+      // Parameterized session/list bypasses cache but still filters archived sessions and strips archivedFilter upstream.
+      const parameterized = await cachedBridge.call({
+        endpoint: 'session/list',
+        payload: { args: { projectId: 'proj-1' } },
+        archivedFilter: 'active',
+      })
+      expect(parameterized).toEqual({
+        ok: true,
+        value: { items: [{ sessionId: 'active-1', title: 'Active Secret', updatedAt: 2 }] },
+      })
+      expect(dispatch).toHaveBeenLastCalledWith('session/list', { args: { projectId: 'proj-1' } }, expect.any(AbortSignal))
+
+      // Uncached bridge applies archive filtering and leaves session/search unfiltered.
+      const uncachedArchived = await uncachedBridge.call({
+        endpoint: 'session/list',
+        payload: { args: { _request: {} } },
+        archivedFilter: 'archived',
+      })
+      expect(uncachedArchived).toEqual({
+        ok: true,
+        value: { items: [{ sessionId: 'arch-1', title: 'Archived Secret', updatedAt: 1 }] },
+      })
+      const searchResult = await uncachedBridge.call({
+        endpoint: 'session/search',
+        payload: { args: { query: 'Secret' } },
+      })
+      expect((searchResult as { ok: true; value: { items: Array<{ sessionId: string }> } }).value.items.map(i => i.sessionId)).toEqual([
+        'active-1',
+        'arch-1',
+      ])
+    } finally {
+      await cachedBridge.closeAll()
+      await uncachedBridge.closeAll()
+      await cache.close()
+    }
+  })
 })
 
 function createManualStream(initialFrames: readonly unknown[] = []) {

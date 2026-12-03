@@ -1064,6 +1064,92 @@ describe('HostPluginRuntime multi-Client routing', () => {
     expect(readOnlyPeers.length).toBeGreaterThanOrEqual(2)
     expect(readOnlyPeers.every(entry => entry.disposed)).toBe(true)
   })
+
+  it('advertises remote.session.list.archive-filter.v1 only when archivedSessionIds reader returns an array and shares one Host scan across active and archived client requests', async () => {
+    let fullScans = 0
+    const rootGateway: LocalTypertGateway = {
+      invoke: vi.fn(async () => undefined),
+      dispatch: vi.fn(async (endpoint: string, payload: unknown) => {
+        if (endpoint === 'session/list' && (payload as { args?: { __remoteCapabilityProbe?: boolean } }).args?.__remoteCapabilityProbe) {
+          return { ok: false as const, error: { code: 'gateway/arguments-invalid', message: 'Unknown argument', details: {} } }
+        }
+        if (endpoint === 'session/list') {
+          fullScans += 1
+          return {
+            ok: true as const,
+            value: {
+              items: [
+                { sessionId: 'active-1', updatedAt: 2 },
+                { sessionId: 'arch-1', updatedAt: 1 },
+              ],
+            },
+          }
+        }
+        return { ok: true as const, value: {} }
+      }),
+      open: vi.fn(async () => (async function* () { return })()),
+      failure: vi.fn(() => ({ code: 'internal', message: 'failed', details: {} })),
+      supportsCarrier: true,
+    }
+
+    const sendRpc = async (channel: ReturnType<typeof fakeChannel>, method: string, params: unknown) => {
+      const request = createRpcRequest(method as never, params)
+      channel.push(request)
+      let response: RemoteMessage | undefined
+      await vi.waitFor(() => {
+        response = channel.sent().find(m => (m.type === 'rpc.response' || m.type === 'rpc.error')
+          && (m.payload as RpcResponsePayload | RpcErrorPayload).requestId === request.id)
+        expect(response).toBeDefined()
+      })
+      if (response!.type === 'rpc.error') throw response!.payload
+      return (response!.payload as RpcResponsePayload).result
+    }
+
+    const withoutReader = new HostPluginRuntime(config(), identities(), logger(), rootGateway)
+    const withReader = new HostPluginRuntime(
+      config(),
+      identities(),
+      logger(),
+      rootGateway,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => ['arch-1'],
+    )
+
+    try {
+      await withoutReader.start()
+      const c1 = fakeChannel('conn-no-reader', 'client-phone')
+      await withoutReader.acceptAuthenticatedPeer(c1)
+      const desc1 = await sendRpc(c1, 'harness.transport.describe', {}) as { capabilities: string[] }
+      expect(desc1.capabilities).not.toContain('remote.session.list.archive-filter.v1')
+
+      await withReader.start()
+      const phone = fakeChannel('conn-with-reader-1', 'client-phone')
+      const desktop = fakeChannel('conn-with-reader-2', 'client-desktop')
+      await withReader.acceptAuthenticatedPeer(phone)
+      await withReader.acceptAuthenticatedPeer(desktop)
+
+      const desc2 = await sendRpc(phone, 'harness.transport.describe', {}) as { capabilities: string[] }
+      expect(desc2.capabilities).toContain('remote.session.list.archive-filter.v1')
+
+      const [activeRes, archivedRes] = await Promise.all([
+        sendRpc(phone, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } }),
+        sendRpc(desktop, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} }, archivedFilter: 'archived' }),
+      ])
+      expect(activeRes).toEqual({ ok: true, value: { items: [{ sessionId: 'active-1', updatedAt: 2 }] } })
+      expect(archivedRes).toEqual({ ok: true, value: { items: [{ sessionId: 'arch-1', updatedAt: 1 }] } })
+      expect(fullScans).toBe(1)
+    } finally {
+      await withoutReader.close()
+      await withReader.close()
+    }
+  })
 })
 
 async function peerRpc<T = unknown>(channel: ReturnType<typeof fakeChannel>, params: unknown): Promise<T> {

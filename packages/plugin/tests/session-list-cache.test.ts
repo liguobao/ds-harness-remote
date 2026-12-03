@@ -454,6 +454,120 @@ describe('HostSessionListCache', () => {
       vi.useRealTimers()
     }
   })
+
+  it('excludes archivedSessionIds and subagent descendants by default while serving archived/all from one shared scan and applying 2048 budget after archive filtering', async () => {
+    await runScenarios([
+      {
+        name: 'filters archivedSessionIds and subagent descendants, keeps independent forks, shares single scan, and resolves archived roots',
+        run: async () => {
+          let archivedIds: string[] = ['arch-1']
+          const dispatch = vi.fn(async (): Promise<TypertRpcResult> => ({
+            ok: true,
+            value: {
+              items: [
+                { sessionId: 'active-1', updatedAt: 100, cwd: '/ws/active' },
+                { sessionId: 'arch-1', updatedAt: 90, cwd: '/ws/arch' },
+                { sessionId: 'arch-1-sub', parentSessionId: 'arch-1', origin: 'subagent', updatedAt: 95, cwd: '/ws/arch' },
+                { sessionId: 'arch-1-sub-child', parentSessionId: 'arch-1-sub', origin: 'subagent', updatedAt: 96, cwd: '/ws/arch' },
+                { sessionId: 'fork-from-arch', parentSessionId: 'arch-1', updatedAt: 98, cwd: '/ws/fork' },
+                { sessionId: 'fork-sub', parentSessionId: 'fork-from-arch', origin: 'subagent', updatedAt: 99, cwd: '/ws/fork' },
+              ],
+            },
+          }))
+          const cache = new HostSessionListCache(
+            gateway({ dispatch }),
+            { readArchivedSessionIds: () => archivedIds },
+          )
+
+          try {
+            const active = await cache.get({ args: { _request: {} } }, new AbortController().signal, 'active')
+            expect(active.cache).toBe('miss')
+            expect(active.scannedCount).toBe(6)
+            expect(active.returnedCount).toBe(3)
+            expect((active.result as { ok: true; value: { items: Array<{ sessionId: string }> } }).value.items.map(item => item.sessionId)).toEqual([
+              'active-1',
+              'fork-from-arch',
+              'fork-sub',
+            ])
+
+            // Archived & all views reuse the single Host scan without triggering a second scan.
+            const archived = await cache.get({ args: { _request: {} } }, new AbortController().signal, 'archived')
+            expect(archived.cache).toBe('hit')
+            expect(archived.scannedCount).toBe(6)
+            expect(archived.returnedCount).toBe(1)
+            expect((archived.result as { ok: true; value: { items: Array<{ sessionId: string }> } }).value.items.map(item => item.sessionId)).toEqual([
+              'arch-1',
+            ])
+
+            const all = await cache.get({ args: { _request: {} } }, new AbortController().signal, 'all')
+            expect(all.cache).toBe('hit')
+            expect(all.scannedCount).toBe(6)
+            expect(all.returnedCount).toBe(6)
+            expect(dispatch).toHaveBeenCalledTimes(1)
+
+            // Live updates to archivedIds take effect on subsequent cache hits.
+            archivedIds = ['arch-1', 'active-1']
+            const afterArchive = await cache.get({ args: { _request: {} } }, new AbortController().signal, 'active')
+            expect(afterArchive.cache).toBe('hit')
+            expect((afterArchive.result as { ok: true; value: { items: Array<{ sessionId: string }> } }).value.items.map(item => item.sessionId)).toEqual([
+              'fork-from-arch',
+              'fork-sub',
+            ])
+            expect(dispatch).toHaveBeenCalledTimes(1)
+
+            // Archived sessions remain resolvable for workspace root checks.
+            await expect(cache.resolveWorkspaceRoot('arch-1', new AbortController().signal)).resolves.toBe('/ws/arch')
+          } finally {
+            await cache.close()
+          }
+        },
+      },
+      {
+        name: 'degrades safely when readArchivedSessionIds throws or returns undefined',
+        run: async () => {
+          const dispatch = vi.fn(async (): Promise<TypertRpcResult> => ({
+            ok: true,
+            value: { items: [{ sessionId: 's1', updatedAt: 10 }, { sessionId: 's2', updatedAt: 20 }] },
+          }))
+          const throwingCache = new HostSessionListCache(gateway({ dispatch }), {
+            readArchivedSessionIds: () => { throw new Error('Service.init not ready') },
+          })
+          try {
+            const active = await throwingCache.get({ args: { _request: {} } }, new AbortController().signal, 'active')
+            expect(active.returnedCount).toBe(2)
+            const archived = await throwingCache.get({ args: { _request: {} } }, new AbortController().signal, 'archived')
+            expect(archived.returnedCount).toBe(0)
+          } finally {
+            await throwingCache.close()
+          }
+        },
+      },
+      {
+        name: 'excludes archived sessions before applying the 2048 row budget',
+        run: async () => {
+          const archivedIds = Array.from({ length: 2_100 }, (_, i) => `arch-${i}`)
+          const items = [
+            ...archivedIds.map((id, i) => ({ sessionId: id, updatedAt: 10_000 + i })),
+            { sessionId: 'active-old', updatedAt: 1 },
+          ]
+          const cache = new HostSessionListCache(
+            gateway({ dispatch: async () => ({ ok: true, value: { items } }) }),
+            { readArchivedSessionIds: () => archivedIds },
+          )
+          try {
+            const active = await cache.get({ args: { _request: {} } }, new AbortController().signal, 'active')
+            expect(active.scannedCount).toBe(2_101)
+            expect(active.returnedCount).toBe(1)
+            expect((active.result as { ok: true; value: { items: Array<{ sessionId: string }> } }).value.items.map(item => item.sessionId)).toEqual([
+              'active-old',
+            ])
+          } finally {
+            await cache.close()
+          }
+        },
+      },
+    ])
+  })
 })
 
 function gateway(overrides: Partial<LocalTypertGateway> = {}): LocalTypertGateway {

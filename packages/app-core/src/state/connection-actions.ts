@@ -40,6 +40,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       ++runtime.sessionLoadGeneration
       runtime.sessionReadAbort?.abort()
       runtime.clearHarnessCatalogSync()
+      runtime.clearArchivedSessionsState?.()
       sessionFileStatCache.clear()
       const memory = useBrowseMemory.getState()
       const scope = browseScope({...get(), selectedDevice: device})
@@ -92,6 +93,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         workspaces: sameHost ? state.workspaces : cached?.workspaces ?? [],
         sessions: sameHost ? state.sessions : cached?.sessions ?? [],
         archivedSessionIds: sameHost ? state.archivedSessionIds : cached?.archivedSessionIds ?? [],
+        archivedSessionsLoading: false,
         pinnedSessionIds: sameHost ? state.pinnedSessionIds : cached?.pinnedSessionIds ?? [],
         sessionModels: undefined,
         error: undefined,
@@ -179,6 +181,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
               void runtime.closeActiveCodexStream(false)
               void runtime.closeActiveCursorStream(false)
               runtime.clearHarnessCatalogSync()
+              runtime.clearArchivedSessionsState?.()
               if (get().connection.phase !== 'disconnected') {
                 ++runtime.connectionGeneration
                 ++runtime.sessionLoadGeneration
@@ -209,6 +212,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
                   agentPresetSelecting: false,
                   agentPresetLoading: false,
                   agentTeamToggling: false,
+                  archivedSessionsLoading: false,
                   busyAction: undefined,
                 })
               }
@@ -485,6 +489,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       runtime.reconnectFlight = undefined
       runtime.clearPendingMuxFrames()
       runtime.clearHarnessCatalogSync()
+      runtime.clearArchivedSessionsState?.()
       void useAttentionStore.getState().detachConnection()
       sessionFileStatCache.clear()
       await runtime.closeActiveCodexStream(false)
@@ -514,6 +519,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         workspaceCatalog: undefined,
         workspaces: [],
         archivedSessionIds: [],
+        archivedSessionsLoading: false,
         pinnedSessionIds: [],
         sessions: [],
         selectedSession: undefined,
@@ -544,6 +550,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         ++runtime.sessionLoadGeneration
         runtime.clearPendingMuxFrames()
         runtime.clearHarnessCatalogSync()
+        runtime.clearArchivedSessionsState?.()
         void useAttentionStore.getState().detachConnection()
         sessionFileStatCache.clear()
         void runtime.closeActiveCodexStream(false)
@@ -555,6 +562,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           hostWorkspaceGit: false,
           hostWorkspaceGitTurns: false,
           codexAvailable: false,
+          archivedSessionsLoading: false,
           busyAction: undefined,
           permissionSelecting: false,
           modelSelecting: false,
