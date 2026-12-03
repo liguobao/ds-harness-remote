@@ -62,7 +62,7 @@ HarmonyOS 验证分为三层，各自覆盖不同边界：
 3. **真机测试**（原生 `ohosTest` 与真机烟测）：必须在带 Debug 签名的真机上通过 `hdc` 执行：
 
 ```sh
-# 运行设备侧原生安全与加密 ohosTest（entry_test: Crypto.test.ets / SecureStore.test.ets）
+# 运行设备侧原生安全与加密 ohosTest（SecureStore.test.ets 使用隔离的 dshremote.ohostest 命名空间，不覆盖生产数据）
 apps/harmony/scripts/run-ohos-test.sh <hdc-device-id>
 
 # 真机端到端连接与崩溃烟测（要求已签名安装、已登录且曾连接目标 Host）

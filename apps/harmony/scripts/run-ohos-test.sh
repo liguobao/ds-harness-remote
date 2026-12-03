@@ -65,7 +65,7 @@ TEST_HAP="entry/build/default/outputs/ohosTest/entry-ohosTest-signed.hap"
 }
 
 "$HDC_COMMAND" tconn "$DEV" >/dev/null 2>&1 || true
-echo "提示：entry@ohosTest（SecureStore.test.ets）将在 $BUNDLE 沙箱内读写测试凭据与公钥条目。" >&2
+echo "提示：entry@ohosTest（SecureStore.test.ets）使用隔离命名空间 dshremote.ohostest，不读写生产 dshremote.* 数据。" >&2
 INSTALL_OUT=$("$HDC_COMMAND" -t "$DEV" install -r "$APP_HAP" "$TEST_HAP" 2>&1)
 printf '%s\n' "$INSTALL_OUT"
 printf '%s\n' "$INSTALL_OUT" | grep -q "install bundle successfully" || {

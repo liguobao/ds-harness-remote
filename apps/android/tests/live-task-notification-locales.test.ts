@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const require = createRequire(import.meta.url)
 const resources = require('../plugins/remote-notification-strings.cjs') as {
+  stringLocales: Record<string, Record<string, string>>
   writeStringResources: (directory: string) => void
 }
 
@@ -48,6 +49,12 @@ const TIME_KEYS = [
   'live_task_time_days_ago',
 ] as const
 
+const HOST_FORMAT_KEYS = ['remote_status_connected_named'] as const
+
+const NO_FORMAT_KEYS = REQUIRED_KEYS.filter(
+  key => !TIME_KEYS.includes(key as (typeof TIME_KEYS)[number]) && !HOST_FORMAT_KEYS.includes(key as (typeof HOST_FORMAT_KEYS)[number]),
+)
+
 const NON_CJK_LOCALES = ['values', 'values-es', 'values-fr', 'values-de', 'values-ru', 'values-uk'] as const
 
 function extractUnescapedFormatSpecifiers(template: string): string[] {
@@ -63,19 +70,45 @@ function hasValidAndroidApostropheEscaping(value: string): boolean {
   if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
     return !/(?<!\\)"/u.test(trimmed.slice(1, -1))
   }
-  return !/(^|[^\\])'/u.test(value)
+  return !/(^|[^\\])'/u.test(value) && !/(?<!\\)"/u.test(value)
 }
 
-async function readParsedLocaleXml(resDir: string, locale: string): Promise<Record<string, string>> {
-  const xml = readFileSync(join(resDir, locale, 'strings.xml'), 'utf8')
-  const parsed = await XML.parseXMLAsync(xml) as {
-    resources?: { string?: Array<{ _: string; $: { name: string } }> }
+function extractRawXmlStrings(xml: string, locale: string): Record<string, string> {
+  const unescapedAmp = /&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[\da-fA-F]+;)/u
+  const rawStrings: Record<string, string> = {}
+  for (const match of xml.matchAll(/<string\b[^>]*\bname="([^"]+)"[^>]*>(.*?)<\/string>/gsu)) {
+    const name = match[1] ?? ''
+    const rawBody = match[2] ?? ''
+    expect(/[<>]/u.test(rawBody), `${locale}.${name} raw XML contains unescaped < or >`).toBe(false)
+    expect(unescapedAmp.test(rawBody), `${locale}.${name} raw XML contains unescaped &`).toBe(false)
+    rawStrings[name] = rawBody
   }
-  const strings = parsed.resources?.string
-  expect(strings, `${locale} has no string resources`).toBeDefined()
-  const names = (strings ?? []).map(item => item.$.name)
+  return rawStrings
+}
+
+interface ParsedLocaleXml {
+  strings: Record<string, string>
+  rawStrings: Record<string, string>
+  attributes: Record<string, Record<string, string>>
+  rawXml: string
+}
+
+async function readParsedLocaleXml(resDir: string, locale: string): Promise<ParsedLocaleXml> {
+  const xml = readFileSync(join(resDir, locale, 'strings.xml'), 'utf8')
+  const rawStrings = extractRawXmlStrings(xml, locale)
+  const parsed = await XML.parseXMLAsync(xml) as {
+    resources?: { string?: Array<{ _: string; $: Record<string, string> & { name: string } }> }
+  }
+  const items = parsed.resources?.string
+  expect(items, `${locale} has no string resources`).toBeDefined()
+  const names = (items ?? []).map(item => item.$.name)
   expect(new Set(names).size, `${locale} contains duplicate string resource names`).toBe(names.length)
-  return Object.fromEntries((strings ?? []).map(item => [item.$.name, item._]))
+  return {
+    strings: Object.fromEntries((items ?? []).map(item => [item.$.name, item._])),
+    rawStrings,
+    attributes: Object.fromEntries((items ?? []).map(item => [item.$.name, item.$])),
+    rawXml: xml,
+  }
 }
 
 describe('live task notification locale resources (real XML output)', () => {
@@ -98,7 +131,7 @@ describe('live task notification locale resources (real XML output)', () => {
     expect(locales).toEqual(EXPECTED_LOCALES)
 
     for (const locale of EXPECTED_LOCALES) {
-      const stringsMap = await readParsedLocaleXml(resourceDirectory, locale)
+      const { strings: stringsMap } = await readParsedLocaleXml(resourceDirectory, locale)
       expect(Object.keys(stringsMap).sort(), locale).toEqual(REQUIRED_KEYS)
       for (const key of REQUIRED_KEYS) {
         const value = stringsMap[key]
@@ -111,7 +144,7 @@ describe('live task notification locale resources (real XML output)', () => {
 
   it('writes exactly one valid Android format specifier for time and named host XML resources', async () => {
     for (const locale of EXPECTED_LOCALES) {
-      const stringsMap = await readParsedLocaleXml(resourceDirectory, locale)
+      const { strings: stringsMap } = await readParsedLocaleXml(resourceDirectory, locale)
       for (const key of TIME_KEYS) {
         const specs = extractUnescapedFormatSpecifiers(stringsMap[key]!)
         expect(specs, `${locale}.${key}`).toHaveLength(1)
@@ -120,24 +153,43 @@ describe('live task notification locale resources (real XML output)', () => {
       const hostSpecs = extractUnescapedFormatSpecifiers(stringsMap.remote_status_connected_named!)
       expect(hostSpecs, `${locale}.remote_status_connected_named`).toHaveLength(1)
       expect(hostSpecs[0], `${locale}.remote_status_connected_named`).toMatch(/^%(?:1\$)?s$/u)
+
+      for (const key of NO_FORMAT_KEYS) {
+        const specs = extractUnescapedFormatSpecifiers(stringsMap[key]!)
+        expect(specs, `${locale}.${key} should not contain format specifiers`).toEqual([])
+      }
     }
   })
 
-  it('updates managed XML keys cleanly while preserving unrelated resources in existing strings.xml', async () => {
+  it('writes idempotent XML resources and preserves unrelated entries on repeated runs', async () => {
     const updateDir = mkdtempSync(join(tmpdir(), 'dsh-android-update-'))
     try {
       const enDir = join(updateDir, 'values')
       mkdirSync(enDir, { recursive: true })
       writeFileSync(
         join(enDir, 'strings.xml'),
-        '<resources>\n  <string name="app_name">KeepMe</string>\n  <string name="remote_status_connected" translatable="true">StaleText</string>\n</resources>\n',
+        '<resources>\n  <string name="app_name">KeepMe</string>\n  <string name="remote_status_connected" translatable="true">StaleText</string>\n  <string name="remote_status_connected">DuplicateStale</string>\n</resources>\n',
         'utf8',
       )
       resources.writeStringResources(updateDir)
-      const updated = await readParsedLocaleXml(updateDir, 'values')
-      expect(updated.app_name).toBe('KeepMe')
-      expect(updated.remote_status_connected).not.toBe('StaleText')
-      expect(Object.keys(updated)).toContain('ask_agent_process_text')
+      const firstPass = Object.fromEntries(
+        EXPECTED_LOCALES.map(locale => [locale, readFileSync(join(updateDir, locale, 'strings.xml'), 'utf8')]),
+      )
+
+      resources.writeStringResources(updateDir)
+
+      for (const locale of EXPECTED_LOCALES) {
+        const parsed = await readParsedLocaleXml(updateDir, locale)
+        expect(parsed.rawXml, `${locale} second run should be byte-identical`).toBe(firstPass[locale])
+        const expected = resources.stringLocales[locale]!
+        for (const key of REQUIRED_KEYS) {
+          expect(parsed.rawStrings[key], `${locale}.${key}`).toBe(expected[key])
+          expect(parsed.attributes[key], `${locale}.${key} attributes`).toEqual({ name: key })
+        }
+        if (locale === 'values') {
+          expect(parsed.strings.app_name).toBe('KeepMe')
+        }
+      }
     } finally {
       rmSync(updateDir, { recursive: true, force: true })
     }
@@ -146,7 +198,7 @@ describe('live task notification locale resources (real XML output)', () => {
   it('does not leak untranslated Chinese text into non-CJK Android XML resources', async () => {
     const chinesePattern = /[\u4e00-\u9fff]/u
     for (const locale of NON_CJK_LOCALES) {
-      const stringsMap = await readParsedLocaleXml(resourceDirectory, locale)
+      const { strings: stringsMap } = await readParsedLocaleXml(resourceDirectory, locale)
       for (const [key, value] of Object.entries(stringsMap)) {
         expect(chinesePattern.test(value), `${locale}.${key} contains Chinese fallback text: ${value}`).toBe(false)
       }

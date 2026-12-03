@@ -146,20 +146,62 @@ export function resolveErrorBannerOwner(params: {
   return 'global'
 }
 
-export type BackStepTransition =
-  | { action: 'pop'; nextRoutes: AppRoute[] }
-  | { action: 'reset-chat'; nextRoutes: AppRoute[] }
+export interface NavStackEntry {
+  id: number
+  route: AppRoute
+}
+
+export interface NavExitingLayer {
+  id: number
+  route: AppRoute
+  index: number
+}
+
+export interface NavigationState {
+  stack: NavStackEntry[]
+  exiting?: NavExitingLayer
+}
+
+export type BackStepAction = 'pop' | 'reset-chat'
 
 /**
- * Resolves a single step-back action from a stack route (`remote-hosts`,
- * `connecting`, etc.), popping when a parent route exists or resetting to
- * `chat` from an isolated entry route.
+ * Transitions navigation state when popping the top route: clears exiting layer
+ * immediately for `connecting` routes and tracks exiting layer for full screens.
  */
-export function stepBackRouteStack(routes: readonly AppRoute[]): BackStepTransition {
-  if (routes.length > 1) {
-    return { action: 'pop', nextRoutes: routes.slice(0, -1) }
+export function popNavigationState(current: NavigationState): NavigationState {
+  if (current.stack.length <= 1) return current
+  const poppedIndex = current.stack.length - 1
+  const popped = current.stack[poppedIndex]!
+  const nextStack = current.stack.slice(0, -1)
+  if (popped.route.name === 'connecting') {
+    return { stack: nextStack, exiting: undefined }
   }
-  return { action: 'reset-chat', nextRoutes: [{ name: 'chat' }] }
+  return {
+    stack: nextStack,
+    exiting: { id: popped.id, route: popped.route, index: poppedIndex },
+  }
+}
+
+/**
+ * Resets the navigation stack to a single root route while preserving its key id
+ * when resetting onto the same root route kind.
+ */
+export function resetNavigationState(
+  current: NavigationState,
+  next: AppRoute,
+  freshId: number,
+): NavigationState {
+  const root = current.stack[0]
+  const id = root !== undefined && root.route.name === next.name ? root.id : freshId
+  return { stack: [{ id, route: next }], exiting: undefined }
+}
+
+/**
+ * Resolves whether stepping back from a sub-route (`remote-hosts`, `connecting`)
+ * pops the current stack or resets to the root `chat` route.
+ */
+export function resolveStepBackAction(routesLength: number): BackStepAction {
+  return routesLength > 1 ? 'pop' : 'reset-chat'
 }
 
 export type DeviceSelectionTransition =

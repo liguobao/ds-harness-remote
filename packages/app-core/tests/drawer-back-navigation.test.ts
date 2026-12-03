@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { resolveDrawerHeaderBack, shouldAllowDrawerClose } from '../src/lib/gated-store'
 import {
+  popNavigationState,
+  resetNavigationState,
   resolveConnectingCompletionTarget,
   resolveDeviceSelectionTransition,
+  resolveStepBackAction,
   resolveWorkspaceSwitchTarget,
-  stepBackRouteStack,
-  type AppRoute,
+  type NavigationState,
 } from '../src/lib/navigation'
+
+function applyStepBack(state: NavigationState, freshId: number): NavigationState {
+  return resolveStepBackAction(state.stack.length) === 'pop'
+    ? popNavigationState(state)
+    : resetNavigationState(state, { name: 'chat' }, freshId)
+}
 
 describe('drawer header back navigation', () => {
   it('closes an unlocked overlay drawer and blocks a locked cold-start overlay drawer', () => {
@@ -37,30 +45,43 @@ describe('drawer header back navigation', () => {
 })
 
 describe('workspace route stack and back navigation', () => {
-  it('pops back to the parent route when nested and resets to chat from an isolated stack', () => {
-    const nested: AppRoute[] = [
-      { name: 'chat' },
-      { name: 'remote-hosts' },
-      { name: 'connecting', deviceId: 'host-1', focusWorkspaceKey: 'posix:/repo' },
-    ]
-    expect(stepBackRouteStack(nested)).toEqual({
-      action: 'pop',
-      nextRoutes: [{ name: 'chat' }, { name: 'remote-hosts' }],
+  it('pops nested connecting/remote-hosts state transitions and resets isolated stacks to chat', () => {
+    const nested: NavigationState = {
+      stack: [
+        { id: 1, route: { name: 'chat' } },
+        { id: 2, route: { name: 'remote-hosts' } },
+        { id: 3, route: { name: 'connecting', deviceId: 'host-1', focusWorkspaceKey: 'posix:/repo' } },
+      ],
+    }
+    const poppedConnecting = applyStepBack(nested, 9)
+    expect(poppedConnecting).toEqual({
+      stack: [
+        { id: 1, route: { name: 'chat' } },
+        { id: 2, route: { name: 'remote-hosts' } },
+      ],
+      exiting: undefined,
     })
 
-    const twoLevels: AppRoute[] = [{ name: 'chat' }, { name: 'remote-hosts' }]
-    expect(stepBackRouteStack(twoLevels)).toEqual({
-      action: 'pop',
-      nextRoutes: [{ name: 'chat' }],
+    const poppedRemoteHosts = applyStepBack(poppedConnecting, 10)
+    expect(poppedRemoteHosts).toEqual({
+      stack: [{ id: 1, route: { name: 'chat' } }],
+      exiting: { id: 2, route: { name: 'remote-hosts' }, index: 1 },
     })
 
-    expect(stepBackRouteStack([{ name: 'remote-hosts' }])).toEqual({
-      action: 'reset-chat',
-      nextRoutes: [{ name: 'chat' }],
+    const isolatedRemoteHosts: NavigationState = {
+      stack: [{ id: 4, route: { name: 'remote-hosts' } }],
+    }
+    expect(applyStepBack(isolatedRemoteHosts, 11)).toEqual({
+      stack: [{ id: 11, route: { name: 'chat' } }],
+      exiting: undefined,
     })
-    expect(stepBackRouteStack([{ name: 'connecting', deviceId: 'host-1' }])).toEqual({
-      action: 'reset-chat',
-      nextRoutes: [{ name: 'chat' }],
+
+    const isolatedChat: NavigationState = {
+      stack: [{ id: 1, route: { name: 'chat' } }],
+    }
+    expect(applyStepBack(isolatedChat, 12)).toEqual({
+      stack: [{ id: 1, route: { name: 'chat' } }],
+      exiting: undefined,
     })
   })
 

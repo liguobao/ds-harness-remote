@@ -25,14 +25,18 @@ import type { AttentionItem, AttentionMode } from '@dsh-remote/protocol'
 import {
   isRouteActiveScreen,
   isSheetConnectionRoute,
+  popNavigationState,
+  resetNavigationState,
   resolveConnectingCompletionTarget,
   resolveDeviceSelectionTransition,
   resolveErrorBannerOwner,
+  resolveStepBackAction,
   resolveTopLevelHardwareBack,
   shouldHideSplashScreen,
   shouldSuppressAutoSessionSelect,
-  stepBackRouteStack,
   type AppRoute,
+  type NavStackEntry,
+  type NavigationState,
 } from './src/lib/navigation'
 import {
   networkRouteForNativeType,
@@ -57,22 +61,7 @@ import { sessionBackendFromId } from './src/lib/session-backend'
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 
 type Route = AppRoute
-
-interface StackEntry {
-  id: number
-  route: Route
-}
-
-interface ExitingLayer {
-  id: number
-  route: Route
-  index: number
-}
-
-interface NavigationState {
-  stack: StackEntry[]
-  exiting?: ExitingLayer
-}
+type StackEntry = NavStackEntry
 
 const noop = () => {}
 
@@ -232,19 +221,7 @@ function AppNavigator() {
   }
   const pop = () => {
     Keyboard.dismiss()
-    setNavState(current => {
-      if (current.stack.length <= 1) return current
-      const poppedIndex = current.stack.length - 1
-      const popped = current.stack[poppedIndex]!
-      const nextStack = current.stack.slice(0, -1)
-      if (popped.route.name === 'connecting') {
-        return { stack: nextStack, exiting: undefined }
-      }
-      return {
-        stack: nextStack,
-        exiting: { id: popped.id, route: popped.route, index: poppedIndex },
-      }
-    })
+    setNavState(popNavigationState)
   }
   const popEntryImmediate = (id: number) => {
     Keyboard.dismiss()
@@ -262,11 +239,7 @@ function AppNavigator() {
     Keyboard.dismiss()
     dismissClosingSheets()
     const freshId = nextRouteId.current++
-    setNavState(current => {
-      const root = current.stack[0]
-      const id = root !== undefined && root.route.name === next.name ? root.id : freshId
-      return { stack: [{ id, route: next }], exiting: undefined }
-    })
+    setNavState(current => resetNavigationState(current, next, freshId))
   }
 
   const selectOfflineTrustedDevice = (device: (typeof devices)[number], preferredSessionId?: string) => {
@@ -612,7 +585,7 @@ function AppNavigator() {
   }, [route.name, hostSwitcherOpen, homeMenuOpen])
 
   const backFromRemoteHosts = () => {
-    if (stepBackRouteStack(routes).action === 'pop') pop()
+    if (resolveStepBackAction(routes.length) === 'pop') pop()
     else reset({ name: 'chat' })
   }
 
@@ -794,7 +767,7 @@ function AppNavigator() {
           <ConnectionScreen
             device={entryDevice}
             onBack={exiting ? noop : () => {
-              if (stepBackRouteStack(routes).action === 'pop') pop()
+              if (resolveStepBackAction(routes.length) === 'pop') pop()
               else reset({ name: 'chat' })
             }}
             onConnected={exiting ? noop : () => {
