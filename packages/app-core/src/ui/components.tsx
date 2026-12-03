@@ -68,6 +68,7 @@ const HeaderBlurTargetContext = createContext<RefObject<View | null> | undefined
 const HeaderInsetContext = createContext(0)
 /** Set inside the TopBar's floating chips so icon buttons size themselves to the chip. */
 const FloatingChipContext = createContext(false)
+const FLOATING_CHIP_HEIGHT = 44
 
 /** Frosted backdrop shared by overlaid headers inside `BlurHeaderFrame`. */
 export function HeaderBlurBackdrop() {
@@ -106,16 +107,17 @@ export function useHeaderInset(): number {
  * `useHeaderInset()` (or the render-prop argument); with `inset`, fixed
  * content is pushed below the header instead.
  */
-export function BlurHeaderFrame({ header, children, inset = false }: {
+export function BlurHeaderFrame({ header, children, inset = false, hasHeaderChip = false }: {
   header: ReactNode
   children: ReactNode | ((headerHeight: number) => ReactNode)
   inset?: boolean
+  hasHeaderChip?: boolean
 }) {
   const insets = useSafeAreaInsets()
   const styles = useThemedStyles(createStyles)
   const blurTarget = useRef<View>(null)
   // Seeded with the single-line TopBar minimum until the header measures.
-  const [height, setHeight] = useState(56 + insets.top)
+  const [height, setHeight] = useState((hasHeaderChip ? FLOATING_CHIP_HEIGHT + 2 * spacing.xs : 56) + insets.top)
   const contentInset = inset ? 0 : height
   return (
     <View style={styles.screen}>
@@ -700,7 +702,7 @@ function createStyles(colors: ThemeColors) {
     topBarWithSubtitle: { minHeight: 68, paddingVertical: spacing.sm },
     topBarSide: { minWidth: 44, flexDirection: 'row', alignItems: 'center' },
     // Floating chip: a white disc for one control, a capsule for several.
-    floatingChip: { minWidth: 44, height: 44, ...continuousRadius(radius.pill), backgroundColor: colors.elevated, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
+    floatingChip: { minWidth: 44, height: FLOATING_CHIP_HEIGHT, ...continuousRadius(radius.pill), backgroundColor: colors.elevated, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
     topBarTrailing: { justifyContent: 'flex-end' },
     topBarActions: { paddingHorizontal: 2, gap: 0 },
     topBarTitles: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xs, gap: 1 },

@@ -1309,7 +1309,7 @@ export function SettingsScreen({
   const wideSettings = splitNav && (
     <View style={styles.settingsSplit}>
       <View style={styles.settingsSidebar}>
-        <BlurHeaderFrame inset header={<TopBar title={zhCN.settings.title} onBack={signingOut ? undefined : onBack} />}>
+        <BlurHeaderFrame inset hasHeaderChip header={<TopBar title={zhCN.settings.title} onBack={signingOut ? undefined : onBack} />}>
           <Screen>
             <View style={styles.settingsNav}>
               {(Object.keys(sections) as SettingsSection[]).map(id => {
@@ -1317,7 +1317,7 @@ export function SettingsScreen({
                 return (
                   <View key={id} style={[styles.settingsNavItem, selected && styles.settingsNavSelected]}>
                     <GroupRow first icon={sections[id].icon} label={sections[id].label} selected={selected}
-                      chevron={!selected} onPress={() => {
+                      chevron={false} onPress={() => {
                         setDetailSubpage(undefined)
                         setSection(id)
                       }} />

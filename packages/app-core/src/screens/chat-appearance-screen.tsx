@@ -360,6 +360,7 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, chi
         accessibilityElementsHidden={showDetail} importantForAccessibility={showDetail ? 'no-hide-descendants' : 'auto'}>
         <BlurHeaderFrame
           inset
+          hasHeaderChip={embedded}
           header={(
             <TopBar
               title={embeddedTitle ?? zhCN.settings.appearance}

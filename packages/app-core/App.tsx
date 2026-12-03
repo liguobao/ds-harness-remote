@@ -891,7 +891,7 @@ function AppNavigator() {
           <RouteLayer
             key={layer.id}
             zIndex={layer.exiting ? Math.max(layer.index + 1, stack.length + 1) : layer.index + 1}
-            animateEnter={layer.index > 0}
+            animateEnter={layer.index > 0 && !(splitNav && layer.route.name === 'settings')}
             active={active}
             exiting={layer.exiting}
             canEdgeBack={canEdgeBack}
