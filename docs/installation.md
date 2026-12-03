@@ -27,7 +27,7 @@ The local Remote dialog offers an update only after its registry check finds a n
 Download and inspect the script first. This example reads the token privately inside a root shell rather than putting it in command arguments or shell history:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/liguobao/ds-harness-remote/main/scripts/install.sh -o install.sh
+curl -fsSL https://dsh.r2049.cn/app/install.sh -o install.sh
 # Inspect the downloaded script before running:
 sudo -H bash -c '
   read -r -s -p "One-time Host registration token: " token; printf "\n"
@@ -37,7 +37,7 @@ sudo -H bash -c '
 
 Omit `sudo -H` when already in a root shell. For a repository checkout, replace `./install.sh` with `./scripts/install.sh`.
 
-The hosted `/install.sh` and `/app/install.sh` endpoints can lag behind this repository. Older copies require Node.js in root's PATH. The repository script installs a private Node.js when DSH is absent. It does not need your user's `nvm` path under `sudo`.
+Repository changes are not automatically deployed to the hosted endpoints. An older hosted script can require Node.js in root's PATH. On WSL, `sudo` usually hides a user `nvm` path. If that error occurs in a repository checkout, run `sudo -H bash ./scripts/install.sh`. The repository script installs a private Node.js when DSH is absent.
 
 The installer:
 
@@ -136,6 +136,6 @@ Use Desktop Plugin management on Desktop. Runtime directories, profiles, device 
 
 ## Download source and validation limits
 
-Download the repository installer from `https://raw.githubusercontent.com/liguobao/ds-harness-remote/main/scripts/install.sh`. The hosted endpoints may serve an older script until deployment catches up.
+If the domain is unavailable, replace `https://dsh.r2049.cn/app` with `https://raw.githubusercontent.com/liguobao/ds-harness-remote/main/scripts`. The hosted endpoints may serve an older script until deployment catches up.
 
 Smoke checks with mocked downloads/systemctl and temporary target directories are not clean-server installation, production token redemption or reboot acceptance. Verify the service on the target server and confirm the Host is online in a client. Repository updates do not deploy hosted scripts automatically.

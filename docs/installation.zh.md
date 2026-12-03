@@ -27,7 +27,7 @@ Web Host 改用实际启动它的 `dsh`、`DSH_HOME` 和 profile（通常为 `we
 下载并检查脚本后运行。下面的命令让 Token 在 root Shell 中隐藏输入，不写入命令行参数或 shell 历史：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/liguobao/ds-harness-remote/main/scripts/install.sh -o install.sh
+curl -fsSL https://dsh.r2049.cn/app/install.sh -o install.sh
 # 检查下载的脚本内容后执行：
 sudo -H bash -c '
   read -r -s -p "一次性 Host 注册 Token: " token; printf "\n"
@@ -37,7 +37,7 @@ sudo -H bash -c '
 
 若已在 root Shell 中，可去掉 `sudo -H`。使用仓库版本时，把 `./install.sh` 替换为 `./scripts/install.sh`。
 
-托管的 `/install.sh` 与 `/app/install.sh` 可能落后于仓库。旧脚本要求 root 的 PATH 中有 Node.js。仓库脚本在缺少 DSH 时安装私有 Node.js，无需让 `sudo` 使用当前用户的 `nvm` 路径。
+仓库更新不会自动部署到托管入口。旧的线上脚本可能要求 root 的 PATH 中有 Node.js。在 WSL 中，`sudo` 通常看不到当前用户的 `nvm` 路径。若已检出本仓库，可执行 `sudo -H bash ./scripts/install.sh`。仓库脚本在缺少 DSH 时安装私有 Node.js。
 
 脚本执行：
 
@@ -136,6 +136,6 @@ Desktop 使用官方插件管理移除。不会自动删除 runtime、profile、
 
 ## 下载源与验证范围
 
-请从 `https://raw.githubusercontent.com/liguobao/ds-harness-remote/main/scripts/install.sh` 下载仓库安装器。托管入口在部署更新前可能仍提供旧脚本。
+域名不可访问时，将 `https://dsh.r2049.cn/app` 换为 `https://raw.githubusercontent.com/liguobao/ds-harness-remote/main/scripts`。托管入口在部署更新前可能仍提供旧脚本。
 
 模拟下载、systemctl 和目标目录的烟测不等于干净 Linux 服务器的完整下载安装、真实 Token 兑换或重启自启验收。上线前应在目标服务器检查服务状态，并从客户端确认 Host 在线。本仓库修改不会自动部署线上脚本。
