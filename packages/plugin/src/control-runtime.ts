@@ -32,6 +32,34 @@ import { isValidAcpBackendId } from './acp/method-policy.js'
 import { defaultCheckExecutable, installOrConfigureBackend, isBuiltinAcpBackend, lookupSystemPath } from './acp/backend-installer.js'
 import type { AcpAuthDiagnostic } from '@dsh-remote/protocol'
 import type { HostLogSnapshot, HostLogStore, PluginLogFilter } from './host-log-store.js'
+// [model-sharing] BEGIN
+import {
+  normalizeStore,
+  type ModelShareStore,
+} from './model-share/settings-store.js'
+import type { LlmLike } from './model-share/host.js'
+// [model-sharing] END
+
+/** [model-sharing] Everything the settings page needs for one view. */
+export interface ModelShareView {
+  store: ModelShareStore
+  /** Devices this account can lend to / borrow from. */
+  peers: Array<{
+    deviceId: string
+    name: string
+    online: boolean
+    connected: boolean
+    /** False for ids kept only in the policy (e.g. an offline device). */
+    known: boolean
+  }>
+  /** Local, non-borrowed providers and their models. */
+  localProviders: Array<{
+    id: string
+    name?: string
+    models: Array<{ id: string; name?: string }>
+  }>
+  writable: boolean
+}
 
 export interface PluginSettingsView {
   config: Config
@@ -129,6 +157,15 @@ export class PluginControlRuntime {
     },
     private readonly useDefaultStorage = false,
     private readonly logStore?: HostLogStore,
+    /**
+     * [model-sharing] Lazy binding: the store and identity directory are
+     * recreated on server switches, so resolve them per request.
+     */
+    private readonly modelShare?: () => {
+      store: import('./model-share/settings-store.js').ModelShareStoreFile
+      llm?: LlmLike
+      resync?(): Promise<void>
+    } | undefined,
   ) {}
 
   register(connection: HostConnectionHandle, webServer?: HostWebServerLike): () => Promise<void> {
@@ -195,6 +232,10 @@ export class PluginControlRuntime {
       if (endpoint === 'settings.identity.reset') return ok(await this.resetIdentity(payload))
       if (endpoint === 'settings.logs.get') return ok(await this.getLogs(payload))
       if (endpoint === 'settings.logs.clear') return ok(await this.clearLogs())
+      // [model-sharing] BEGIN
+      if (endpoint === 'modelshare.get') return ok(await this.modelShareGet())
+      if (endpoint === 'modelshare.set') return ok(await this.modelShareSet(payload))
+      // [model-sharing] END
       if (endpoint === 'host.authorization.set' && this.client !== undefined) {
         const value = record(payload)
         if (typeof value.enabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'Host authorization state is required.')
@@ -820,6 +861,108 @@ export class PluginControlRuntime {
     if (options?.onlyIfChanged && (current.hostControl?.enabled ?? true) === enabled) return
     await this.settings.replace(editableConfig({ ...current, hostControl: { enabled } }))
   }
+
+  // [model-sharing] BEGIN
+  private modelShareBinding(): NonNullable<ReturnType<NonNullable<typeof this.modelShare>>> {
+    const binding = this.modelShare?.()
+    if (binding === undefined) {
+      throw new ClientModeError('SETTINGS_UNAVAILABLE', 'Model sharing is unavailable on this Host.')
+    }
+    if (!this.storageAvailable && this.startupFailure instanceof Error) throw this.startupFailure
+    return binding
+  }
+
+  /** Collect the device roster without letting an authorization failure break the page. */
+  private async modelSharePeers(store: ModelShareStore): Promise<ModelShareView['peers']> {
+    const byId = new Map<string, ModelShareView['peers'][number]>()
+    const remember = (deviceId: string, name: string, online = false, connected = false, known = true): void => {
+      if (deviceId.trim() === '') return
+      const existing = byId.get(deviceId)
+      if (existing === undefined) {
+        byId.set(deviceId, {
+          deviceId,
+          name: name || deviceId,
+          online,
+          connected,
+          known,
+        })
+        return
+      }
+      existing.online ||= online
+      existing.connected ||= connected
+      existing.known ||= known
+      if (existing.name === existing.deviceId && name !== '') existing.name = name
+    }
+
+    // Connected peers are known without any network call.
+    for (const peer of this.host?.hostStatus().connectedClients ?? []) {
+      remember(peer.deviceId, peer.name ?? '', true, true)
+    }
+    if (this.client !== undefined) {
+      try {
+        for (const device of await this.client.devices()) {
+          remember(device.deviceId, device.name ?? '', device.online, false)
+        }
+      } catch {
+        // Device discovery may be disabled for this Host; connected peers plus
+        // ids already present in the policy still render.
+      }
+    }
+    // Keep configured ids visible even when the device is currently offline.
+    const lending = store.host
+    for (const id of lending.allowedDevices) remember(id, id)
+    for (const grant of lending.grants) {
+      if (grant.deviceId !== undefined) remember(grant.deviceId, grant.deviceId)
+    }
+    for (const [hostId, source] of Object.entries(store.borrower.sources)) {
+      remember(hostId, source.hostName ?? hostId)
+    }
+
+    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  private async modelShareCatalog(llm: LlmLike | undefined): Promise<ModelShareView['localProviders']> {
+    if (llm === undefined) return []
+    const providers = llm.listProviders().filter(provider => !provider.id.startsWith('remote-'))
+    return Promise.all(providers.map(async provider => ({
+      id: provider.id,
+      ...(provider.name === undefined ? {} : { name: provider.name }),
+      models: (await llm.listModels(provider.id).catch(() => [])).map(model => ({
+        id: model.id,
+        ...(model.name === undefined ? {} : { name: model.name }),
+      })),
+    })))
+  }
+
+  private async modelShareGet(): Promise<ModelShareView> {
+    const { store, llm } = this.modelShareBinding()
+    const policy = await store.read()
+    return {
+      store: policy,
+      peers: await this.modelSharePeers(policy),
+      localProviders: await this.modelShareCatalog(llm),
+      writable: this.settings !== undefined,
+    }
+  }
+
+  private async modelShareSet(payload: unknown): Promise<ModelShareView> {
+    const binding = this.modelShareBinding()
+    const raw = record(payload)
+    // Accept either the full store or just its two sections.
+    const candidate = raw.store !== undefined ? raw.store : raw
+    const next = normalizeStore(candidate)
+    await binding.store.write(next)
+    // The file watcher may not observe our own atomic rename, so resync the
+    // borrower providers explicitly.
+    await binding.resync?.()
+    return {
+      store: next,
+      peers: await this.modelSharePeers(next),
+      localProviders: await this.modelShareCatalog(binding.llm),
+      writable: this.settings !== undefined,
+    }
+  }
+  // [model-sharing] END
 
   private currentEditableConfig(): Config {
     if (this.settings === undefined) return editableConfig(this.config)

@@ -334,6 +334,8 @@ async function activate(
   // [model-sharing] Borrow-side runtimes and the last sync trigger.
   const modelShareBorrowers: BorrowerRuntime[] = []
   let borrowerSync: (() => Promise<void>) | undefined
+  /** Recreated on server switches, so the control layer resolves it lazily. */
+  let modelShareStore: ModelShareStoreFile | undefined
   try {
     const nativeTypertGateway = ctx.get('typertGateway') as TypertGatewayLike
     // Only the authenticated ConnectionController callback creates per-connection
@@ -396,12 +398,13 @@ async function activate(
       // [model-sharing] BEGIN — one store for both directions; one lending
       // factory per connection (bound to the authenticated peer device).
       const modelShareEnabled = nextConfig.modelShare.enabled
-      const modelShareStore = new ModelShareStoreFile(defaultIdentityDirectory)
+      const activeStore = new ModelShareStoreFile(defaultIdentityDirectory)
+      modelShareStore = activeStore
       const lendingFactory = modelShareEnabled
         ? (deviceId: string) => {
             const llm = ctx.get('llm', false) as LlmLike | undefined
             if (llm === undefined) return undefined
-            return new ModelShareHost(llm, modelShareStore, logger, deviceId)
+            return new ModelShareHost(llm, activeStore, logger, deviceId)
           }
         : undefined
       // [model-sharing] END
@@ -456,12 +459,12 @@ async function activate(
       // Host still lends the model; both sides are consulted on every sync.
       const llmRegistry = ctx.get('llm', false) as LlmRegistryLike | undefined
       if (modelShareEnabled && llmRegistry !== undefined && nextClientRuntime !== undefined) {
-        const borrower = new BorrowerRuntime(llmRegistry, modelShareStore, logger)
+        const borrower = new BorrowerRuntime(llmRegistry, activeStore, logger)
         modelShareBorrowers.push(borrower)
         const clientRuntimeForSync = nextClientRuntime
         const syncBorrowed = async (): Promise<void> => {
           if (closed) return
-          const { borrower: policy } = await modelShareStore.read()
+          const { borrower: policy } = await activeStore.read()
           // Withdraw sources that are no longer configured, so disabling a
           // source takes effect without waiting for a restart.
           for (const hostId of borrower.activeHosts()) {
@@ -481,7 +484,7 @@ async function activate(
         // a hand-edited JSON take effect without restarting the Harness.
         void syncBorrowed()
         borrowerSync = syncBorrowed
-        modelShareStore.watch(() => { void syncBorrowed() })
+        activeStore.watch(() => { void syncBorrowed() })
       }
       // [model-sharing] END
 
@@ -563,6 +566,13 @@ async function activate(
           pluginUpgrade,
           true,
           logStore,
+          // [model-sharing] Lazy binding so server switches recreate the store
+          // and the borrower providers can be resynced after a policy edit.
+          () => modelShareStore === undefined ? undefined : {
+            store: modelShareStore,
+            llm: ctx.get('llm', false) as LlmLike | undefined,
+            resync: () => borrowerSync?.() ?? Promise.resolve(),
+          },
         )
     if (initialStorageError !== undefined) {
       controlRuntime?.setStartupFailure(initialStorageError, { storageAvailable: false })

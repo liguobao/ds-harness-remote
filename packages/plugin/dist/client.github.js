@@ -2190,7 +2190,32 @@ If a code was sent, recover the original submission without changing it.`,
     claudeVirtualWorkspace: "Claude virtual workspace",
     hermesVirtualWorkspace: "Hermes virtual workspace",
     kimiVirtualWorkspace: "Kimi virtual workspace",
-    codexVirtualSessions: "Sessions"
+    codexVirtualSessions: "Sessions",
+    modelSharing: "Model sharing",
+    modelSharingHint: "Lend your models to other devices, or borrow models from them.",
+    modelShareLending: "Lend models",
+    modelShareLendingHint: "This device runs requests from others using its own credentials.",
+    modelShareBorrowing: "Borrow models",
+    modelShareBorrowingHint: "Borrowed models appear in your model picker.",
+    modelShareEnableLending: "Allow lending models",
+    modelShareNoGrants: "No models are lent yet.",
+    modelShareNoSources: "No borrowing sources are configured yet.",
+    modelShareAddGrant: "Add rule",
+    modelShareRemove: "Remove",
+    modelShareAllModels: "All models",
+    modelShareAnyDevice: "Any device",
+    modelShareProvider: "Provider",
+    modelShareModels: "Models",
+    modelShareDevice: "Device",
+    modelShareMaxConcurrent: "Max concurrent requests",
+    modelShareAllowlist: "Allowed devices",
+    modelShareSaved: "Model sharing settings saved.",
+    modelShareSelectProvider: "Select a provider",
+    modelShareSelectModels: "Select models",
+    modelShareBorrowFrom: "Borrow from",
+    modelShareOffline: "offline",
+    modelShareOnline: "online",
+    modelShareNotLoaded: "Model sharing settings are unavailable."
   }, zh = {
     downloadRemoteOriginal: "\u4E0B\u8F7D\u8FDC\u7A0B\u539F\u6587\u4EF6",
     downloadRemoteOriginalFailed: "\u65E0\u6CD5\u4E0B\u8F7D\u8FDC\u7A0B\u539F\u6587\u4EF6\u3002",
@@ -2602,7 +2627,32 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     claudeVirtualWorkspace: "Claude \u5DE5\u4F5C\u533A",
     hermesVirtualWorkspace: "Hermes \u5DE5\u4F5C\u533A",
     kimiVirtualWorkspace: "Kimi \u5DE5\u4F5C\u533A",
-    codexVirtualSessions: "Sessions"
+    codexVirtualSessions: "Sessions",
+    modelSharing: "\u6A21\u578B\u5171\u4EAB",
+    modelSharingHint: "\u628A\u672C\u673A\u6A21\u578B\u501F\u7ED9\u5176\u4ED6\u8BBE\u5907\uFF0C\u6216\u501F\u7528\u5176\u4ED6\u8BBE\u5907\u7684\u6A21\u578B\u3002",
+    modelShareLending: "\u501F\u51FA\u6A21\u578B",
+    modelShareLendingHint: "\u672C\u673A\u7528\u81EA\u8EAB\u7684\u767B\u5F55\u51ED\u636E\uFF0C\u4EE3\u66FF\u5176\u4ED6\u8BBE\u5907\u53D1\u8D77\u6A21\u578B\u8BF7\u6C42\u3002",
+    modelShareBorrowing: "\u501F\u7528\u6A21\u578B",
+    modelShareBorrowingHint: "\u501F\u5230\u7684\u6A21\u578B\u4F1A\u51FA\u73B0\u5728\u672C\u673A\u7684\u6A21\u578B\u9009\u62E9\u5668\u4E2D\u3002",
+    modelShareEnableLending: "\u5141\u8BB8\u501F\u51FA\u6A21\u578B",
+    modelShareNoGrants: "\u8FD8\u6CA1\u6709\u501F\u51FA\u4EFB\u4F55\u6A21\u578B\u3002",
+    modelShareNoSources: "\u8FD8\u6CA1\u6709\u914D\u7F6E\u501F\u7528\u6765\u6E90\u3002",
+    modelShareAddGrant: "\u6DFB\u52A0\u89C4\u5219",
+    modelShareRemove: "\u5220\u9664",
+    modelShareAllModels: "\u5168\u90E8\u6A21\u578B",
+    modelShareAnyDevice: "\u4EFB\u610F\u8BBE\u5907",
+    modelShareProvider: "\u63D0\u4F9B\u5546",
+    modelShareModels: "\u6A21\u578B",
+    modelShareDevice: "\u8BBE\u5907",
+    modelShareMaxConcurrent: "\u6700\u5927\u5E76\u53D1\u6570",
+    modelShareAllowlist: "\u5141\u8BB8\u7684\u8BBE\u5907",
+    modelShareSaved: "\u6A21\u578B\u5171\u4EAB\u8BBE\u7F6E\u5DF2\u4FDD\u5B58\u3002",
+    modelShareSelectProvider: "\u9009\u62E9\u63D0\u4F9B\u5546",
+    modelShareSelectModels: "\u9009\u62E9\u6A21\u578B",
+    modelShareBorrowFrom: "\u501F\u7528\u81EA",
+    modelShareOffline: "\u79BB\u7EBF",
+    modelShareOnline: "\u5728\u7EBF",
+    modelShareNotLoaded: "\u6A21\u578B\u5171\u4EAB\u8BBE\u7F6E\u4E0D\u53EF\u7528\u3002"
   }, ru = {
     downloadRemoteOriginal: "\u0421\u043A\u0430\u0447\u0430\u0442\u044C \u0438\u0441\u0445\u043E\u0434\u043D\u044B\u0439 \u0444\u0430\u0439\u043B \u0441 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u043E\u0433\u043E \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430",
     downloadRemoteOriginalFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043A\u0430\u0447\u0430\u0442\u044C \u0438\u0441\u0445\u043E\u0434\u043D\u044B\u0439 \u0444\u0430\u0439\u043B.",
@@ -3014,7 +3064,32 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     claudeVirtualWorkspace: "\u0412\u0438\u0440\u0442\u0443\u0430\u043B\u044C\u043D\u0430\u044F \u0440\u0430\u0431\u043E\u0447\u0430\u044F \u043E\u0431\u043B\u0430\u0441\u0442\u044C Claude",
     hermesVirtualWorkspace: "\u0412\u0438\u0440\u0442\u0443\u0430\u043B\u044C\u043D\u0430\u044F \u0440\u0430\u0431\u043E\u0447\u0430\u044F \u043E\u0431\u043B\u0430\u0441\u0442\u044C Hermes",
     kimiVirtualWorkspace: "\u0412\u0438\u0440\u0442\u0443\u0430\u043B\u044C\u043D\u0430\u044F \u0440\u0430\u0431\u043E\u0447\u0430\u044F \u043E\u0431\u043B\u0430\u0441\u0442\u044C Kimi",
-    codexVirtualSessions: "\u0421\u0435\u0441\u0441\u0438\u0438"
+    codexVirtualSessions: "\u0421\u0435\u0441\u0441\u0438\u0438",
+    modelSharing: "\u041E\u0431\u043C\u0435\u043D \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438",
+    modelSharingHint: "\u041F\u0440\u0435\u0434\u043E\u0441\u0442\u0430\u0432\u043B\u044F\u0439\u0442\u0435 \u043C\u043E\u0434\u0435\u043B\u0438 \u0434\u0440\u0443\u0433\u0438\u043C \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430\u043C \u0438\u043B\u0438 \u0437\u0430\u0438\u043C\u0441\u0442\u0432\u0443\u0439\u0442\u0435 \u043C\u043E\u0434\u0435\u043B\u0438 \u0441 \u0434\u0440\u0443\u0433\u0438\u0445 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432.",
+    modelShareLending: "\u041F\u0440\u0435\u0434\u043E\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u043C\u043E\u0434\u0435\u043B\u0435\u0439",
+    modelShareLendingHint: "\u042D\u0442\u043E \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E \u0432\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442 \u0437\u0430\u043F\u0440\u043E\u0441\u044B \u043E\u0442 \u0434\u0440\u0443\u0433\u0438\u0445 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432, \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u044F \u0441\u0432\u043E\u0438 \u0443\u0447\u0451\u0442\u043D\u044B\u0435 \u0434\u0430\u043D\u043D\u044B\u0435.",
+    modelShareBorrowing: "\u0417\u0430\u0438\u043C\u0441\u0442\u0432\u043E\u0432\u0430\u043D\u0438\u0435 \u043C\u043E\u0434\u0435\u043B\u0435\u0439",
+    modelShareBorrowingHint: "\u041C\u043E\u0434\u0435\u043B\u0438 \u0441 \u0434\u0440\u0443\u0433\u0438\u0445 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432 \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u0432 \u0432\u0430\u0448\u0435\u043C \u0432\u044B\u0431\u043E\u0440\u0435 \u043C\u043E\u0434\u0435\u043B\u0435\u0439.",
+    modelShareEnableLending: "\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u044C \u043F\u0440\u0435\u0434\u043E\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u043C\u043E\u0434\u0435\u043B\u0435\u0439",
+    modelShareNoGrants: "\u041C\u043E\u0434\u0435\u043B\u0438 \u0435\u0449\u0451 \u043D\u0435 \u043F\u0440\u0435\u0434\u043E\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u044B.",
+    modelShareNoSources: "\u0417\u0430\u0438\u043C\u0441\u0442\u0432\u043E\u0432\u0430\u043D\u0438\u0435 \u0435\u0449\u0451 \u043D\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043D\u043E.",
+    modelShareAddGrant: "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043F\u0440\u0430\u0432\u0438\u043B\u043E",
+    modelShareRemove: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C",
+    modelShareAllModels: "\u0412\u0441\u0435 \u043C\u043E\u0434\u0435\u043B\u0438",
+    modelShareAnyDevice: "\u041B\u044E\u0431\u043E\u0435 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E",
+    modelShareProvider: "\u041F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440",
+    modelShareModels: "\u041C\u043E\u0434\u0435\u043B\u0438",
+    modelShareDevice: "\u0423\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E",
+    modelShareMaxConcurrent: "\u041C\u0430\u043A\u0441\u0438\u043C\u0443\u043C \u043E\u0434\u043D\u043E\u0432\u0440\u0435\u043C\u0435\u043D\u043D\u044B\u0445 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432",
+    modelShareAllowlist: "\u0420\u0430\u0437\u0440\u0435\u0448\u0451\u043D\u043D\u044B\u0435 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430",
+    modelShareSaved: "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043E\u0431\u043C\u0435\u043D\u0430 \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u044B.",
+    modelShareSelectProvider: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u0430",
+    modelShareSelectModels: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043C\u043E\u0434\u0435\u043B\u0438",
+    modelShareBorrowFrom: "\u0417\u0430\u0438\u043C\u0441\u0442\u0432\u043E\u0432\u0430\u0442\u044C \u0438\u0437",
+    modelShareOffline: "\u043E\u0444\u043B\u0430\u0439\u043D",
+    modelShareOnline: "\u043E\u043D\u043B\u0430\u0439\u043D",
+    modelShareNotLoaded: "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043E\u0431\u043C\u0435\u043D\u0430 \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B."
   }, uk = {
     downloadRemoteOriginal: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B \u0456\u0437 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u043E\u0433\u043E \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u044E",
     downloadRemoteOriginalFailed: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B.",
@@ -3426,7 +3501,32 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     claudeVirtualWorkspace: "\u0412\u0456\u0440\u0442\u0443\u0430\u043B\u044C\u043D\u0438\u0439 \u0440\u043E\u0431\u043E\u0447\u0438\u0439 \u043F\u0440\u043E\u0441\u0442\u0456\u0440 Claude",
     hermesVirtualWorkspace: "\u0412\u0456\u0440\u0442\u0443\u0430\u043B\u044C\u043D\u0438\u0439 \u0440\u043E\u0431\u043E\u0447\u0438\u0439 \u043F\u0440\u043E\u0441\u0442\u0456\u0440 Hermes",
     kimiVirtualWorkspace: "\u0412\u0456\u0440\u0442\u0443\u0430\u043B\u044C\u043D\u0438\u0439 \u0440\u043E\u0431\u043E\u0447\u0438\u0439 \u043F\u0440\u043E\u0441\u0442\u0456\u0440 Kimi",
-    codexVirtualSessions: "\u0421\u0435\u0441\u0456\u0457"
+    codexVirtualSessions: "\u0421\u0435\u0441\u0456\u0457",
+    modelSharing: "\u041C\u043E\u0434\u0435\u043B\u044C\u043D\u0438\u0439 \u043E\u0431\u043C\u0456\u043D",
+    modelSharingHint: "\u041D\u0430\u0434\u0430\u0432\u0430\u0439\u0442\u0435 \u043C\u043E\u0434\u0435\u043B\u0456 \u0456\u043D\u0448\u0438\u043C \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u044F\u043C \u0430\u0431\u043E \u043F\u043E\u0437\u0438\u0447\u0430\u0439\u0442\u0435 \u043C\u043E\u0434\u0435\u043B\u0456 \u0437 \u0456\u043D\u0448\u0438\u0445 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0457\u0432.",
+    modelShareLending: "\u041D\u0430\u0434\u0430\u043D\u043D\u044F \u043C\u043E\u0434\u0435\u043B\u0435\u0439",
+    modelShareLendingHint: "\u0426\u0435\u0439 \u043F\u0440\u0438\u0441\u0442\u0440\u0456\u0439 \u0432\u0438\u043A\u043E\u043D\u0443\u0454 \u0437\u0430\u043F\u0438\u0442\u0438 \u0432\u0456\u0434 \u0456\u043D\u0448\u0438\u0445 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0457\u0432, \u0432\u0438\u043A\u043E\u0440\u0438\u0441\u0442\u043E\u0432\u0443\u044E\u0447\u0438 \u0432\u043B\u0430\u0441\u043D\u0456 \u043E\u0431\u043B\u0456\u043A\u043E\u0432\u0456 \u0434\u0430\u043D\u0456.",
+    modelShareBorrowing: "\u041F\u043E\u0437\u0438\u0447\u0430\u043D\u043D\u044F \u043C\u043E\u0434\u0435\u043B\u0435\u0439",
+    modelShareBorrowingHint: "\u041C\u043E\u0434\u0435\u043B\u0456 \u0437 \u0456\u043D\u0448\u0438\u0445 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0457\u0432 \u0437\u2019\u044F\u0432\u043B\u044F\u0442\u044C\u0441\u044F \u0443 \u0432\u0430\u0448\u043E\u043C\u0443 \u0432\u0438\u0431\u043E\u0440\u0456 \u043C\u043E\u0434\u0435\u043B\u0435\u0439.",
+    modelShareEnableLending: "\u0414\u043E\u0437\u0432\u043E\u043B\u0438\u0442\u0438 \u043D\u0430\u0434\u0430\u043D\u043D\u044F \u043C\u043E\u0434\u0435\u043B\u0435\u0439",
+    modelShareNoGrants: "\u041C\u043E\u0434\u0435\u043B\u0456 \u0449\u0435 \u043D\u0435 \u043D\u0430\u0434\u0430\u043D\u0456.",
+    modelShareNoSources: "\u041F\u043E\u0437\u0438\u0447\u0430\u043D\u043D\u044F \u0449\u0435 \u043D\u0435 \u043D\u0430\u043B\u0430\u0448\u0442\u043E\u0432\u0430\u043D\u043E.",
+    modelShareAddGrant: "\u0414\u043E\u0434\u0430\u0442\u0438 \u043F\u0440\u0430\u0432\u0438\u043B\u043E",
+    modelShareRemove: "\u0412\u0438\u0434\u0430\u043B\u0438\u0442\u0438",
+    modelShareAllModels: "\u0423\u0441\u0456 \u043C\u043E\u0434\u0435\u043B\u0456",
+    modelShareAnyDevice: "\u0411\u0443\u0434\u044C-\u044F\u043A\u0438\u0439 \u043F\u0440\u0438\u0441\u0442\u0440\u0456\u0439",
+    modelShareProvider: "\u041F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440",
+    modelShareModels: "\u041C\u043E\u0434\u0435\u043B\u0456",
+    modelShareDevice: "\u041F\u0440\u0438\u0441\u0442\u0440\u0456\u0439",
+    modelShareMaxConcurrent: "\u041C\u0430\u043A\u0441\u0438\u043C\u0443\u043C \u043E\u0434\u043D\u043E\u0447\u0430\u0441\u043D\u0438\u0445 \u0437\u0430\u043F\u0438\u0442\u0456\u0432",
+    modelShareAllowlist: "\u0414\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u0456 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0457",
+    modelShareSaved: "\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u043C\u043E\u0434\u0435\u043B\u044C\u043E\u0432\u043E\u0433\u043E \u043E\u0431\u043C\u0456\u043D\u0443 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E.",
+    modelShareSelectProvider: "\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u0430",
+    modelShareSelectModels: "\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u043C\u043E\u0434\u0435\u043B\u0456",
+    modelShareBorrowFrom: "\u041F\u043E\u0437\u0438\u0447\u0430\u0442\u0438 \u0437",
+    modelShareOffline: "\u043E\u0444\u043B\u0430\u0439\u043D",
+    modelShareOnline: "\u043E\u043D\u043B\u0430\u0439\u043D",
+    modelShareNotLoaded: "\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u043C\u043E\u0434\u0435\u043B\u044C\u043E\u0432\u043E\u0433\u043E \u043E\u0431\u043C\u0456\u043D\u0443 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0456."
   };
 
   // packages/plugin/src/client/header.ts
@@ -4214,6 +4314,362 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     };
   }
 
+  // packages/plugin/src/client/model-sharing.ts
+  init_page_globals();
+  function Chevron(React) {
+    return React.createElement("svg", {
+      width: 12,
+      height: 12,
+      viewBox: "0 0 16 16",
+      "aria-hidden": !0,
+      className: "dshRemoteAcpChevron"
+    }, React.createElement("path", {
+      d: "M4 6l4 4 4-4",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 1.75,
+      strokeLinecap: "round",
+      strokeLinejoin: "round"
+    }));
+  }
+  function createModelSharingSection(React) {
+    return function(props) {
+      let { control, t, available = !0 } = props, [view, setView] = React.useState(void 0), [busy, setBusy] = React.useState(!1), [error, setError] = React.useState(void 0), [notice, setNotice] = React.useState(void 0), [grantDevice, setGrantDevice] = React.useState(""), [grantProvider, setGrantProvider] = React.useState(""), [grantModels, setGrantModels] = React.useState(""), [concurrencyDraft, setConcurrencyDraft] = React.useState(void 0), viewRef = React.useRef(void 0), queueRef = React.useRef(Promise.resolve()), busyRef = React.useRef(!1), applyView = (next) => {
+        viewRef.current = next, setView(next), setConcurrencyDraft(void 0);
+      }, load = React.useCallback(async () => {
+        setError(void 0);
+        try {
+          applyView(await control("modelshare.get"));
+        } catch (reason) {
+          setError(messageOf(reason, t));
+        }
+      }, [control]);
+      React.useEffect(() => {
+        load();
+      }, [load]);
+      let enqueue = React.useCallback((mutate) => {
+        let current = viewRef.current;
+        current === void 0 || !current.writable || !available || (busyRef.current = !0, setBusy(!0), setNotice(void 0), queueRef.current = queueRef.current.then(async () => {
+          try {
+            let next = mutate(viewRef.current?.store ?? current.store), result = await control("modelshare.set", next);
+            applyView(result), setNotice(t("modelShareSaved"));
+          } catch (reason) {
+            setError(messageOf(reason, t));
+          }
+        }), queueRef.current.finally(() => {
+          busyRef.current = !1, setBusy(!1);
+        }));
+      }, [available, control, t]), patchHost = (changes) => {
+        enqueue((current) => ({ ...current, host: { ...current.host, ...changes } }));
+      }, patchSources = (sources) => {
+        enqueue((current) => ({ ...current, borrower: { ...current.borrower, sources } }));
+      }, toggleAllowedDevice = (deviceId) => {
+        if (view === void 0) return;
+        let current = view.store.host.allowedDevices, next = current.includes(deviceId) ? current.filter((id) => id !== deviceId) : [...current, deviceId];
+        patchHost({ allowedDevices: next });
+      }, addGrant = () => {
+        if (view === void 0 || grantProvider.trim() === "") return;
+        let provider = grantProvider.trim(), models = grantModels.split(",").map((item) => item.trim()).filter((item) => item !== ""), grants = [
+          ...view.store.host.grants.filter((item) => !(item.provider === provider && item.deviceId === (grantDevice.trim() || void 0))),
+          {
+            ...grantDevice.trim() === "" ? {} : { deviceId: grantDevice.trim() },
+            provider,
+            models
+          }
+        ];
+        patchHost({ grants }), setGrantDevice(""), setGrantProvider(""), setGrantModels("");
+      }, removeGrant = (index) => {
+        view !== void 0 && patchHost({ grants: view.store.host.grants.filter((_, i) => i !== index) });
+      }, toggleSource = (deviceId, hostName) => {
+        if (view === void 0) return;
+        let sources = { ...view.store.borrower.sources }, current = sources[deviceId];
+        sources[deviceId] = {
+          enabled: !(current?.enabled ?? !1),
+          models: current?.models ?? [],
+          hostName: current?.hostName ?? hostName
+        }, patchSources(sources);
+      }, label = (device) => `${device.name}${device.online ? ` \xB7 ${t("modelShareOnline")}` : device.known ? ` \xB7 ${t("modelShareOffline")}` : ""}`;
+      if (view === void 0)
+        return React.createElement(
+          "div",
+          { className: "dshRemoteAuthorizationSetting dshRemoteModelShareSetting" },
+          React.createElement(
+            "div",
+            null,
+            React.createElement("strong", null, t("modelSharing")),
+            React.createElement("p", null, error ?? t("modelShareNotLoaded"))
+          )
+        );
+      let { host, borrower } = view.store, disabled = busy || !view.writable || !available, lendingRows = React.createElement(
+        "div",
+        { className: "dshRemoteAcpList" },
+        React.createElement(
+          "div",
+          { className: "dshRemoteAcpRow" },
+          React.createElement(
+            "div",
+            { className: "dshRemoteAcpRowMain" },
+            React.createElement(
+              "div",
+              { className: "dshRemoteAcpRowInfo" },
+              React.createElement("strong", { className: "dshRemoteAcpName" }, t("modelShareEnableLending")),
+              React.createElement("p", null, t("modelShareLendingHint"))
+            ),
+            React.createElement("input", {
+              type: "checkbox",
+              role: "switch",
+              className: "dshRemoteSwitch",
+              checked: host.enabled,
+              "aria-checked": host.enabled,
+              disabled,
+              "aria-label": t("modelShareEnableLending"),
+              onChange: (event) => patchHost({ enabled: event.target.checked })
+            })
+          )
+        ),
+        React.createElement(
+          "div",
+          { className: "dshRemoteAcpRow" },
+          React.createElement(
+            "div",
+            { className: "dshRemoteAcpRowMain" },
+            React.createElement(
+              "div",
+              { className: "dshRemoteAcpRowInfo" },
+              React.createElement("strong", { className: "dshRemoteAcpName" }, t("modelShareMaxConcurrent"))
+            ),
+            React.createElement(
+              "div",
+              { className: "dshRemoteAcpRowActions" },
+              React.createElement("input", {
+                type: "number",
+                min: 1,
+                max: 16,
+                // Local draft so typing does not persist every keystroke.
+                value: concurrencyDraft ?? String(host.maxConcurrent),
+                disabled,
+                "aria-label": t("modelShareMaxConcurrent"),
+                onChange: (event) => setConcurrencyDraft(event.target.value),
+                onBlur: (event) => {
+                  let raw = Number(event.target.value), clamped = Math.min(16, Math.max(1, Number.isFinite(raw) ? Math.trunc(raw) : 1));
+                  setConcurrencyDraft(void 0), clamped !== host.maxConcurrent && patchHost({ maxConcurrent: clamped });
+                }
+              })
+            )
+          )
+        ),
+        ...view.peers.map((device) => React.createElement(
+          "div",
+          {
+            key: `allow-${device.deviceId}`,
+            className: "dshRemoteAcpRow"
+          },
+          React.createElement(
+            "div",
+            { className: "dshRemoteAcpRowMain" },
+            React.createElement(
+              "div",
+              { className: "dshRemoteAcpRowInfo" },
+              React.createElement("strong", { className: "dshRemoteAcpName" }, label(device))
+            ),
+            React.createElement("input", {
+              type: "checkbox",
+              role: "switch",
+              className: "dshRemoteSwitch",
+              checked: host.allowedDevices.includes(device.deviceId),
+              "aria-checked": host.allowedDevices.includes(device.deviceId),
+              disabled,
+              "aria-label": `${t("modelShareAllowlist")}: ${label(device)}`,
+              onChange: () => toggleAllowedDevice(device.deviceId)
+            })
+          )
+        )),
+        ...host.grants.map((grant, index) => React.createElement(
+          "div",
+          {
+            key: `grant-${index}`,
+            className: "dshRemoteAcpRow"
+          },
+          React.createElement(
+            "div",
+            { className: "dshRemoteAcpRowMain" },
+            React.createElement(
+              "div",
+              { className: "dshRemoteAcpRowInfo" },
+              React.createElement(
+                "strong",
+                { className: "dshRemoteAcpName" },
+                `${grant.provider} \xB7 ${grant.models.length === 0 ? t("modelShareAllModels") : grant.models.join(", ")}`
+              ),
+              React.createElement("p", null, grant.deviceId ?? t("modelShareAnyDevice"))
+            ),
+            React.createElement(
+              "div",
+              { className: "dshRemoteAcpRowActions" },
+              React.createElement("button", {
+                type: "button",
+                className: "dshRemoteAcpRemoveBtn",
+                disabled,
+                "aria-label": t("modelShareRemove"),
+                onClick: () => removeGrant(index)
+              }, t("modelShareRemove"))
+            )
+          )
+        )),
+        host.grants.length === 0 ? React.createElement("p", { className: "dshRemoteAcpDiag" }, t("modelShareNoGrants")) : null,
+        React.createElement(
+          "div",
+          { className: "dshRemoteAcpAddForm" },
+          React.createElement(
+            "div",
+            { className: "dshRemoteAcpAddInputs" },
+            React.createElement(
+              "select",
+              {
+                value: grantProvider,
+                disabled,
+                "aria-label": t("modelShareProvider"),
+                onChange: (event) => setGrantProvider(event.target.value)
+              },
+              React.createElement("option", { value: "" }, t("modelShareSelectProvider")),
+              ...view.localProviders.map((provider) => React.createElement("option", {
+                key: provider.id,
+                value: provider.id
+              }, provider.name ?? provider.id))
+            ),
+            React.createElement("input", {
+              type: "text",
+              value: grantModels,
+              disabled,
+              placeholder: t("modelShareSelectModels"),
+              "aria-label": t("modelShareModels"),
+              onChange: (event) => setGrantModels(event.target.value)
+            }),
+            React.createElement("button", {
+              type: "button",
+              className: "dshRemoteAcpAddTrigger",
+              disabled: disabled || grantProvider === "",
+              onClick: addGrant
+            }, t("modelShareAddGrant"))
+          ),
+          React.createElement(
+            "p",
+            { className: "dshRemoteAcpDiag" },
+            `${t("modelShareDevice")}: `,
+            React.createElement(
+              "select",
+              {
+                value: grantDevice,
+                disabled,
+                "aria-label": t("modelShareDevice"),
+                onChange: (event) => setGrantDevice(event.target.value)
+              },
+              React.createElement("option", { value: "" }, t("modelShareAnyDevice")),
+              ...view.peers.map((device) => React.createElement("option", {
+                key: device.deviceId,
+                value: device.deviceId
+              }, label(device)))
+            )
+          )
+        )
+      ), borrowingRows = React.createElement(
+        "div",
+        { className: "dshRemoteAcpList" },
+        ...view.peers.map((device) => {
+          let source = borrower.sources[device.deviceId];
+          return React.createElement(
+            "div",
+            {
+              key: `borrow-${device.deviceId}`,
+              className: "dshRemoteAcpRow"
+            },
+            React.createElement(
+              "div",
+              { className: "dshRemoteAcpRowMain" },
+              React.createElement(
+                "div",
+                { className: "dshRemoteAcpRowInfo" },
+                React.createElement("strong", { className: "dshRemoteAcpName" }, label(device)),
+                React.createElement(
+                  "p",
+                  null,
+                  `${t("modelShareBorrowFrom")} ${device.name} \xB7 ${source?.models.length === 0 || source === void 0 ? t("modelShareAllModels") : source.models.join(", ")}`
+                )
+              ),
+              React.createElement("input", {
+                type: "checkbox",
+                role: "switch",
+                className: "dshRemoteSwitch",
+                checked: source?.enabled ?? !1,
+                "aria-checked": source?.enabled ?? !1,
+                disabled,
+                "aria-label": `${t("modelShareBorrowFrom")}: ${label(device)}`,
+                onChange: () => toggleSource(device.deviceId, device.name)
+              })
+            )
+          );
+        }),
+        Object.keys(borrower.sources).length === 0 ? React.createElement("p", { className: "dshRemoteAcpDiag" }, t("modelShareNoSources")) : null
+      );
+      return React.createElement(
+        "div",
+        { className: "dshRemoteModelShareSections" },
+        React.createElement(
+          "details",
+          { className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting" },
+          React.createElement(
+            "summary",
+            null,
+            React.createElement(
+              "div",
+              { className: "dshRemoteAcpSummaryText" },
+              React.createElement("strong", null, t("modelShareLending")),
+              React.createElement("p", null, t("modelSharingHint"))
+            ),
+            React.createElement(
+              "span",
+              { className: "dshRemoteAcpSummaryMeta" },
+              React.createElement("span", { className: "dshRemoteAcpCountText" }, String(host.grants.length)),
+              Chevron(React)
+            )
+          ),
+          lendingRows
+        ),
+        React.createElement(
+          "details",
+          { className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting" },
+          React.createElement(
+            "summary",
+            null,
+            React.createElement(
+              "div",
+              { className: "dshRemoteAcpSummaryText" },
+              React.createElement("strong", null, t("modelShareBorrowing")),
+              React.createElement("p", null, t("modelShareBorrowingHint"))
+            ),
+            React.createElement(
+              "span",
+              { className: "dshRemoteAcpSummaryMeta" },
+              React.createElement(
+                "span",
+                { className: "dshRemoteAcpCountText" },
+                String(Object.values(borrower.sources).filter((source) => source.enabled).length)
+              ),
+              Chevron(React)
+            )
+          ),
+          borrowingRows
+        ),
+        error !== void 0 ? React.createElement("p", { className: "dshRemoteError", role: "alert" }, error) : null,
+        notice !== void 0 ? React.createElement("p", {
+          className: "dshRemoteNotice",
+          role: "status",
+          "aria-live": "polite"
+        }, notice) : null
+      );
+    };
+  }
+
   // packages/plugin/src/client/settings.ts
   var import_qrcode2 = __toESM(require_browser(), 1);
   var sidebarEntryChoices = [
@@ -4230,7 +4686,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     kimi: "Kimi"
   }, BUILTIN_ACP_SCAN_ONLY = /* @__PURE__ */ new Set(["cursor", "antigravity", "hermes", "kimi"]);
   function createRemotePluginOptions(React) {
-    let ServerNotice = createServerNotice(React), HostPairingPanel = createHostPairingPanel(React);
+    let ServerNotice = createServerNotice(React), HostPairingPanel = createHostPairingPanel(React), ModelSharingSection = createModelSharingSection(React);
     function RemotePluginOptions(props) {
       let { t } = props, subscribeStatus = typeof props.statusFeed?.subscribe == "function" ? props.statusFeed.subscribe : () => () => {
       }, getStatusSnapshot = typeof props.statusFeed?.getSnapshot == "function" ? props.statusFeed.getSnapshot : () => {
@@ -5338,6 +5794,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             sidebarEntrySetting,
             resetIdentitySetting,
             acpSetting,
+            // [model-sharing] 专用的模型借出/借用配置区块。
+            React.createElement(ModelSharingSection, {
+              control: props.control,
+              t,
+              available: writable
+            }),
             React.createElement(
               "div",
               { className: "dshRemoteAuthorizationSetting" },
@@ -5429,6 +5891,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             sidebarEntrySetting,
             resetIdentitySetting,
             acpSetting,
+            // [model-sharing] 专用的模型借出/借用配置区块。
+            React.createElement(ModelSharingSection, {
+              control: props.control,
+              t,
+              available: writable
+            }),
             React.createElement(
               "div",
               { className: "dshRemoteSettingsSignIn" },
@@ -5541,6 +6009,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       ".dshRemoteAcpList{display:flex;flex-direction:column;margin-top:10px;padding-left:16px;border-top:1px solid var(--dsw-alias-border-l3)}.dshRemoteAcpRow{display:flex;flex-direction:column;gap:4px;padding:10px 0}.dshRemoteAcpRow+.dshRemoteAcpRow{border-top:1px solid var(--dsw-alias-border-l3)}.dshRemoteAcpRowMain{display:grid;grid-template-columns:minmax(0,1fr) auto 38px;align-items:center;column-gap:16px;min-width:0}.dshRemoteAcpRowInfo{display:flex;align-items:center;gap:12px;min-width:0}.dshRemoteAcpName{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;line-height:1.45;color:var(--dsw-alias-label-primary)}",
       '.dshRemoteAcpStatus{display:inline-flex;align-items:center;gap:6px;min-width:0;font-size:12px;font-weight:400;line-height:1.45;color:var(--dsw-alias-label-tertiary);white-space:nowrap}.dshRemoteAcpStatus::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-label-dimmed);flex:0 0 auto}.dshRemoteAcpStatus.isPassed{color:var(--dsw-alias-label-secondary)}.dshRemoteAcpStatus.isPassed::before{background:var(--dsw-alias-state-success-primary)}.dshRemoteAcpStatus.isFailed{color:var(--dsw-alias-state-danger-primary)}.dshRemoteAcpStatus.isFailed::before{background:var(--dsw-alias-state-danger-primary)}.dshRemoteAcpStatus.isChecking{color:var(--dsw-alias-label-secondary)}.dshRemoteAcpStatus.isChecking::before{background:var(--dsw-alias-brand-primary)}',
       ".dshRemoteAcpRowActions{display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;justify-self:end}.dshRemoteAcpActionBtn,.dshRemoteAcpRemoveBtn,.dshRemoteAcpAddTrigger{appearance:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;line-height:1;white-space:nowrap;cursor:pointer;transition:color .14s,background .14s}.dshRemoteAcpActionBtn:hover:not(:disabled){color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteAcpActionBtn.isConfigure{color:var(--dsw-alias-brand-primary)}.dshRemoteAcpActionBtn.isConfigure:hover:not(:disabled){color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent)}.dshRemoteAcpActionBtn:disabled,.dshRemoteAcpRemoveBtn:disabled,.dshRemoteAcpAddTrigger:disabled{opacity:.45;cursor:default}.dshRemoteAcpRemoveBtn{color:var(--dsw-alias-label-tertiary)}.dshRemoteAcpRemoveBtn:hover:not(:disabled){color:var(--dsw-alias-state-danger-primary);background:color-mix(in srgb,var(--dsw-alias-state-danger-primary) 10%,transparent)}",
+      // [model-sharing] The model-share section reuses the ACP row classes; these two
+      // selectors only add the select / number controls it introduces.
+      ".dshRemoteAcpAddInputs select,.dshRemoteAcpRowActions input[type=number]{box-sizing:border-box;min-width:0;height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);padding:0 10px;font:inherit;font-size:12px}.dshRemoteAcpAddInputs select:focus-visible,.dshRemoteAcpRowActions input[type=number]:focus-visible{border-color:var(--dsw-alias-brand-primary);outline:none}.dshRemoteAcpRowActions input[type=number]{width:72px;text-align:center}",
       ".dshRemoteAcpDiag{margin:0;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}.dshRemoteAcpAddTrigger{margin-top:6px;margin-left:8px;align-self:flex-start;color:var(--dsw-alias-label-tertiary)}.dshRemoteAcpAddTrigger:hover:not(:disabled){color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteAcpAddForm{margin-top:8px;padding:12px 0 2px 16px;border-top:1px solid var(--dsw-alias-border-l3)}.dshRemoteAcpAddInputs{display:grid;grid-template-columns:minmax(90px,.85fr) minmax(130px,1.15fr) minmax(90px,.9fr) auto auto;gap:8px;align-items:center}.dshRemoteAcpAddInputs input{box-sizing:border-box;width:100%;min-width:0;height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);padding:0 10px;font:inherit;font-size:12px}.dshRemoteAcpAddInputs input:focus-visible{border-color:var(--dsw-alias-brand-primary);outline:none}.dshRemoteAcpAddInputs button{box-sizing:border-box;height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);padding:0 12px;cursor:pointer;font:inherit;font-size:12px;font-weight:500;white-space:nowrap;transition:border-color .15s,background .15s}.dshRemoteAcpAddInputs button.isGhost{border-color:transparent;color:var(--dsw-alias-label-tertiary)}.dshRemoteAcpAddInputs button:hover:not(:disabled){border-color:var(--dsw-alias-label-dimmed);background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteAcpAddInputs button.isGhost:hover:not(:disabled){border-color:transparent;color:var(--dsw-alias-label-primary)}.dshRemoteAcpAddInputs button:disabled{opacity:.45;cursor:default}@media(prefers-reduced-motion:reduce){.dshRemoteAcpChevron{transition:none}}",
       ".dshRemoteCancelWorkspace{min-height:36px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:6px 0;cursor:pointer}.dshRemoteCancelWorkspace:hover:not(:disabled){color:var(--dsw-alias-label-primary);text-decoration:underline}.dshRemoteCancelWorkspace:disabled{opacity:.5;cursor:default}",
       ".dshRemoteHostLoading{display:flex;align-items:center;justify-content:center;gap:8px;position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;color:var(--dsw-alias-label-secondary)}",
