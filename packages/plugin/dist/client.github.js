@@ -3952,12 +3952,16 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       order: -20,
       showGroupTitle: !1,
       candidates: async (_session, request) => {
-        if (deps.remoteTools.read() === !1 || request.signal?.aborted) return [];
-        let settings = await deps.control("settings.get").catch(() => {
-        });
-        if (request.signal?.aborted || deps.remoteTools.read() === !1) return [];
-        if (settings?.config?.remoteTools?.enabled === !1)
-          return deps.remoteTools.publish(!1), [];
+        let enabled = deps.remoteTools.read();
+        if (enabled === !1 || request.signal?.aborted) return [];
+        if (enabled === void 0) {
+          let settings = await deps.control("settings.get").catch(() => {
+          });
+          if (request.signal?.aborted || deps.remoteTools.read() === !1) return [];
+          if (settings?.config?.remoteTools?.enabled === !1)
+            return deps.remoteTools.publish(!1), [];
+          settings !== void 0 && deps.remoteTools.read() === void 0 && deps.remoteTools.publish(!0);
+        }
         let devices = await deps.control("devices").catch(() => []);
         if (request.signal?.aborted || deps.remoteTools.read() === !1) return [];
         let query = request.query.trim().toLocaleLowerCase(), section = deps.t("host");

@@ -59,15 +59,21 @@ export function createRemoteHostMentionSource(deps: RemoteHostMentionSourceDeps)
     order: -20,
     showGroupTitle: false,
     candidates: async (_session, request) => {
-      if (deps.remoteTools.read() === false || request.signal?.aborted) return []
-      const settings = await deps.control<{ config?: { remoteTools?: { enabled?: boolean } } }>('settings.get')
-        .catch(() => undefined)
-      if (request.signal?.aborted || deps.remoteTools.read() === false) return []
-      // A missing/failed settings route is expected on older Hosts. Only an
-      // explicit disabled value should suppress and unregister the source.
-      if (settings?.config?.remoteTools?.enabled === false) {
-        deps.remoteTools.publish(false)
-        return []
+      const enabled = deps.remoteTools.read()
+      if (enabled === false || request.signal?.aborted) return []
+      if (enabled === undefined) {
+        const settings = await deps.control<{ config?: { remoteTools?: { enabled?: boolean } } }>('settings.get')
+          .catch(() => undefined)
+        if (request.signal?.aborted || deps.remoteTools.read() === false) return []
+        // A missing/failed settings route is expected on older Hosts. Only an
+        // explicit disabled value should suppress and unregister the source.
+        if (settings?.config?.remoteTools?.enabled === false) {
+          deps.remoteTools.publish(false)
+          return []
+        }
+        if (settings !== undefined && deps.remoteTools.read() === undefined) {
+          deps.remoteTools.publish(true)
+        }
       }
       const devices = await deps.control<RemoteDevice[]>('devices').catch(() => [])
       if (request.signal?.aborted || deps.remoteTools.read() === false) return []

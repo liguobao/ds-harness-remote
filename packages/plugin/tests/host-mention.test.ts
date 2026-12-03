@@ -377,6 +377,7 @@ describe('installRemoteHostMentionSource', () => {
 
             currentDevices = [{ deviceId: 'host-3', name: 'Offline PC', platform: 'win32', online: false }]
             expect(await registeredSource!.candidates({}, { query: '' })).toEqual([])
+            expect(control.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(1)
 
             dispose()
             expect(unregister).toHaveBeenCalledTimes(1)
@@ -597,46 +598,96 @@ describe('installRemoteHostMentionSource', () => {
         },
       },
       {
-        name: 'candidates self-heals when settings.get returns disabled and aborts before devices query',
+        name: 'confirmed enabled skips settings.get while uninitialized falls back to settings.get and respects abort',
         run: async () => {
           stubDocumentEvents()
-          const unregister = vi.fn()
           const hostCache = new Map<string, RemoteDevice>()
           const remoteTools = createRemoteToolsPreference(true)
-          let enabled = true
+          const abortDuringDevices = new AbortController()
+          let shouldAbortDevices = false
+          let shouldDisableDuringDevices = false
           const control = vi.fn(async (endpoint: string) => {
-            if (endpoint === 'settings.get') return { config: { remoteTools: { enabled } } }
-            if (endpoint === 'devices') return [{ deviceId: 'h1', name: 'Host', platform: 'linux', online: true }]
-            return []
+            if (endpoint === 'devices') {
+              if (shouldAbortDevices) abortDuringDevices.abort()
+              if (shouldDisableDuringDevices) remoteTools.publish(false)
+              return [{ deviceId: 'h1', name: 'Host', platform: 'linux', online: true }]
+            }
+            throw new Error(`unexpected control endpoint: ${endpoint}`)
           })
 
-          const registerSource = vi.fn(() => unregister)
-          const { feed } = createFakeStatusFeed()
           let sourceFromInstall: InputTriggerSourceLike | undefined
           const captureRegister = vi.fn((source: InputTriggerSourceLike) => {
             sourceFromInstall = source
-            return registerSource()
+            return vi.fn()
           })
 
           const dispose = installRemoteHostMentionSource({
             inputTriggers: { registerSource: captureRegister },
             control: control as any,
-            statusFeed: feed,
+            statusFeed: createFakeStatusFeed().feed,
             remoteTools,
             t: (key: string) => key,
             icon: 'icon',
             hostCache,
           })
 
-          const controller = new AbortController()
-          controller.abort()
-          expect(await sourceFromInstall!.candidates({}, { query: '', signal: controller.signal })).toEqual([])
+          const preAborted = new AbortController()
+          preAborted.abort()
+          expect(await sourceFromInstall!.candidates({}, { query: '', signal: preAborted.signal })).toEqual([])
           expect(control).not.toHaveBeenCalled()
 
-          enabled = false
+          const first = await sourceFromInstall!.candidates({}, { query: '' })
+          expect(first).toHaveLength(1)
+          expect(control).toHaveBeenCalledTimes(1)
+          expect(control).toHaveBeenCalledWith('devices')
+
+          hostCache.clear()
+          shouldAbortDevices = true
+          expect(await sourceFromInstall!.candidates({}, { query: '', signal: abortDuringDevices.signal })).toEqual([])
+          expect(hostCache.size).toBe(0)
+          shouldAbortDevices = false
+
+          shouldDisableDuringDevices = true
           expect(await sourceFromInstall!.candidates({}, { query: '' })).toEqual([])
-          expect(remoteTools.read()).toBe(false)
-          expect(unregister).toHaveBeenCalledTimes(1)
+          expect(hostCache.size).toBe(0)
+          dispose()
+
+          const disabledPref = createRemoteToolsPreference()
+          const disabledListener = vi.fn()
+          disabledPref.subscribe(disabledListener)
+          const disabledControl = vi.fn(async (endpoint: string) => {
+            if (endpoint === 'settings.get') return { config: { remoteTools: { enabled: false } } }
+            throw new Error('devices must not be called when disabled')
+          })
+          const disabledStandalone = createRemoteHostMentionSource({
+            control: disabledControl as any,
+            remoteTools: disabledPref,
+            t: (key: string) => key,
+            icon: 'icon',
+            hostCache: new Map(),
+          })
+          expect(await disabledStandalone.candidates({}, { query: '' })).toEqual([])
+          expect(disabledPref.read()).toBe(false)
+          expect(disabledListener).toHaveBeenCalledTimes(1)
+
+          const enabledPref = createRemoteToolsPreference()
+          const enabledControl = vi.fn(async (endpoint: string) => {
+            if (endpoint === 'settings.get') return { config: { remoteTools: { enabled: true } } }
+            if (endpoint === 'devices') return [{ deviceId: 'h2', name: 'Host2', platform: 'darwin', online: true }]
+            return []
+          })
+          const enabledStandalone = createRemoteHostMentionSource({
+            control: enabledControl as any,
+            remoteTools: enabledPref,
+            t: (key: string) => key,
+            icon: 'icon',
+            hostCache: new Map(),
+          })
+          expect(await enabledStandalone.candidates({}, { query: '' })).toHaveLength(1)
+          expect(enabledPref.read()).toBe(true)
+          expect(await enabledStandalone.candidates({}, { query: '' })).toHaveLength(1)
+          expect(enabledControl.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(1)
+          expect(enabledControl.mock.calls.filter(([endpoint]) => endpoint === 'devices')).toHaveLength(2)
 
           const inFlightAbort = new AbortController()
           const standalone = createRemoteHostMentionSource({
@@ -647,13 +698,12 @@ describe('installRemoteHostMentionSource', () => {
               }
               throw new Error('devices must not be called after abort')
             }) as any,
-            remoteTools: createRemoteToolsPreference(true),
+            remoteTools: createRemoteToolsPreference(),
             t: (key: string) => key,
             icon: 'icon',
             hostCache: new Map(),
           })
           expect(await standalone.candidates({}, { query: '', signal: inFlightAbort.signal })).toEqual([])
-          dispose()
         },
       },
       {
