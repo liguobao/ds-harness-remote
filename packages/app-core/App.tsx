@@ -25,10 +25,13 @@ import type { AttentionItem, AttentionMode } from '@dsh-remote/protocol'
 import {
   isRouteActiveScreen,
   isSheetConnectionRoute,
+  resolveConnectingCompletionTarget,
+  resolveDeviceSelectionTransition,
   resolveErrorBannerOwner,
   resolveTopLevelHardwareBack,
   shouldHideSplashScreen,
   shouldSuppressAutoSessionSelect,
+  stepBackRouteStack,
   type AppRoute,
 } from './src/lib/navigation'
 import {
@@ -292,18 +295,23 @@ function AppNavigator() {
   }
 
   const openDevice = (device: (typeof devices)[number]) => {
-    if (selectedDevice?.deviceId === device.deviceId && useAppStore.getState().connection.phase === 'connected') {
+    const transition = resolveDeviceSelectionTransition({
+      deviceId: device.deviceId,
+      trusted: device.trusted,
+      online: device.online,
+      selectedDeviceId: selectedDevice?.deviceId,
+      connectionPhase: useAppStore.getState().connection.phase,
+    })
+    if (transition.kind === 'reset-chat') {
       reset({ name: 'chat' })
       return
     }
-    if (device.trusted && !device.online) {
+    if (transition.kind === 'select-offline-chat') {
       selectOfflineTrustedDevice(device)
       reset({ name: 'chat' })
       return
     }
-    push(device.trusted && device.online
-      ? { name: 'connecting', deviceId: device.deviceId }
-      : { name: 'device', deviceId: device.deviceId })
+    push(transition.route)
   }
 
   const goHomeChat = () => reset({ name: 'chat' })
@@ -604,7 +612,7 @@ function AppNavigator() {
   }, [route.name, hostSwitcherOpen, homeMenuOpen])
 
   const backFromRemoteHosts = () => {
-    if (routes.length > 1) pop()
+    if (stepBackRouteStack(routes).action === 'pop') pop()
     else reset({ name: 'chat' })
   }
 
@@ -786,18 +794,24 @@ function AppNavigator() {
           <ConnectionScreen
             device={entryDevice}
             onBack={exiting ? noop : () => {
-              if (routes.length > 1) pop()
+              if (stepBackRouteStack(routes).action === 'pop') pop()
               else reset({ name: 'chat' })
             }}
             onConnected={exiting ? noop : () => {
-              if (entry.openAttentionInbox || entry.attentionToken !== undefined) {
-                void openAttentionTarget({ token: entry.attentionToken })
-              } else if (entry.sessionId !== undefined) {
-                void openKnownSession(entry.sessionId, entry.sessionMode ?? 'agent')
-              } else if (entry.focusWorkspaceKey === undefined) {
-                goHomeChat()
-              } else {
-                void openShortcutSession(entry.focusWorkspaceKey)
+              const target = resolveConnectingCompletionTarget(entry)
+              switch (target.kind) {
+                case 'attention-inbox':
+                  void openAttentionTarget({ token: target.token })
+                  break
+                case 'known-session':
+                  void openKnownSession(target.sessionId, target.sessionMode)
+                  break
+                case 'workspace-shortcut':
+                  void openShortcutSession(target.workspaceKey)
+                  break
+                case 'home-chat':
+                  goHomeChat()
+                  break
               }
             }}
           />

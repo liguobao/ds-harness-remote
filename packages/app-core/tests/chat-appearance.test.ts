@@ -243,6 +243,9 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
     }
 
     const skyLight = resolveThemeColors('light', 'sky')
+    const paperDark = resolveThemeColors('dark', 'paper')
+    expect(relativeLuminance(skyLight.background)).toBeGreaterThan(relativeLuminance(paperDark.background))
+
     const skySyntax = syntaxPaletteForTheme(skyLight, 'light')
     expect(skySyntax.background).toBe(skyLight.codeSurface)
     expect(skySyntax.headerBackground).toBe(skyLight.codeHeader)
@@ -250,6 +253,8 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
 
     const skyDarkSyntax = syntaxPaletteForTheme(skyLight, 'dark', 'sky')
     expect(skyDarkSyntax.background).not.toBe(skySyntax.background)
+    expect(relativeLuminance(skyDarkSyntax.background)).toBeLessThan(relativeLuminance(skySyntax.background))
+    expect(contrastRatio(skyDarkSyntax.plain, skyDarkSyntax.background)).toBeGreaterThanOrEqual(4.5)
 
     const sm = resolveChatMetrics({ ...DEFAULT_CHAT_APPEARANCE, fontScale: 'sm' })
     const md = resolveChatMetrics({ ...DEFAULT_CHAT_APPEARANCE, fontScale: 'md' })

@@ -7,7 +7,7 @@ vi.mock('react-native', () => ({
   },
 }))
 
-import { DEFAULT_CHAT_APPEARANCE, lightColors } from '../src/ui/theme'
+import { DEFAULT_CHAT_APPEARANCE, darkColors, lightColors } from '../src/ui/theme'
 import {
   createMarkdownStyles as createStyles,
   parseCallout,
@@ -36,6 +36,29 @@ describe('chat session typography and rich components', () => {
       expect(large.h1.fontSize).toBeGreaterThan(small.h1.fontSize as number)
       expect(large.listMarker.width).toBeGreaterThan(small.listMarker.width as number)
       expect(large.checkboxChecked.width).toBeGreaterThan(small.checkboxChecked.width as number)
+    })
+
+    it('maintains a monotonic heading hierarchy and distinct light/dark table surfaces', () => {
+      const lightMd = createStyles(lightColors, DEFAULT_CHAT_APPEARANCE)
+      const darkMd = createStyles(darkColors, DEFAULT_CHAT_APPEARANCE)
+
+      const hierarchy = [
+        lightMd.h1.fontSize as number,
+        lightMd.h2.fontSize as number,
+        lightMd.h3.fontSize as number,
+        lightMd.h4.fontSize as number,
+        lightMd.paragraph.fontSize as number,
+      ]
+      for (let i = 1; i < hierarchy.length; i += 1) {
+        expect(hierarchy[i - 1]!).toBeGreaterThan(hierarchy[i]!)
+      }
+
+      const ratio = (lightMd.paragraph.lineHeight as number) / (lightMd.paragraph.fontSize as number)
+      expect(ratio).toBeGreaterThanOrEqual(1.5)
+      expect(ratio).toBeLessThanOrEqual(1.7)
+
+      expect(lightMd.tableHeader.backgroundColor).not.toBe(darkMd.tableHeader.backgroundColor)
+      expect(lightMd.table.borderColor).not.toBe(darkMd.table.borderColor)
     })
   })
 

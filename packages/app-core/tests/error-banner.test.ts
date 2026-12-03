@@ -714,6 +714,21 @@ describe('ErrorBanner layout, ownership, and offline recovery', () => {
           expect(onRetry).toHaveBeenCalledOnce()
         },
       },
+      {
+        name: 'forwards caller container style to the root alert element',
+        run: () => {
+          const customStyle = { marginTop: 12 }
+          const inst = reactHarness.mount(() => ErrorBanner({
+            message: '网络波动',
+            style: customStyle,
+          }))
+          const alerts = findElements(inst.tree, el => el.props?.accessibilityRole === 'alert')
+          expect(alerts).toHaveLength(1)
+          const rawStyle = alerts[0]!.props?.style
+          const styleEntries = Array.isArray(rawStyle) ? rawStyle : [rawStyle]
+          expect(styleEntries).toContainEqual(customStyle)
+        },
+      },
     ])
   })
 

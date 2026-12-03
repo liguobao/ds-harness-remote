@@ -28,6 +28,7 @@ import { shouldConfirmSwipeRightOpen, shouldStartSwipeRightToOpen } from '../lib
 import { formatHandoffPayload, type PendingHandoffDraft } from '../lib/handoff-context'
 import { isSubagentSession } from '../lib/session-kind'
 import { applyChangeQuoteDraft, type DiffReviewComment } from '../lib/unified-diff'
+import { resolveWorkspaceSwitchTarget } from '../lib/navigation'
 import type { WorkspaceGitTurnSummary } from '@dsh-remote/protocol'
 import { fetchWorkspaceGitTurns } from '../services/workspace-git'
 import { isAcpManagedBackend, workspaceStableKey } from '../lib/workspace-key'
@@ -1858,6 +1859,14 @@ const ChatConversationPane = memo(function ChatConversationPane({
     || (session.backend !== 'codex' && agentPresetOptions !== undefined && agentPresetOptions.length > 0)
   const currentAgentPresetId = session.agentPreset ?? agentPresetOptions?.find(option => option.isDefault)?.id
   const currentWorkspace = workspaces.find(workspace => workspace.sessionIds.includes(session.sessionId))
+  const openWorkspaceDestination = () => {
+    const target = resolveWorkspaceSwitchTarget({
+      hasWorkspacesCallback: onOpenWorkspaces !== undefined,
+      focusWorkspaceKey: currentWorkspace === undefined ? undefined : workspaceStableKey(currentWorkspace, hostPlatform),
+    })
+    if (target.action === 'open-workspaces') onOpenWorkspaces?.(target.focusWorkspaceKey)
+    else onOpenSessionsDrawer()
+  }
   const workspaceLabel = currentWorkspace?.title ?? strings.chat.workspaceNone
   const currentPresetRow = agentPresetOptions?.find(option => option.id === currentAgentPresetId)
   const modeLabel = currentAgentPresetId === undefined
@@ -2625,10 +2634,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
         onOpenSessionInfo={() => setSessionInfoOpen(true)}
         onToggleArchive={toggleArchiveCurrentSession}
         onPickWorkspace={pickWorkspace}
-        onManageWorkspaces={() => {
-          if (onOpenWorkspaces !== undefined) onOpenWorkspaces(currentWorkspace === undefined ? undefined : workspaceStableKey(currentWorkspace, hostPlatform))
-          else onOpenSessionsDrawer()
-        }}
+        onManageWorkspaces={openWorkspaceDestination}
       />
       <LazySheetHost
         visible={sessionInfoOpen}
@@ -2641,10 +2647,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
             onClose={closeSessionInfo}
             onDismiss={sessionInfoActions.onDismiss}
             runAfterClose={runAfterSessionInfo}
-            onOpenWorkspace={() => {
-              if (onOpenWorkspaces !== undefined) onOpenWorkspaces(currentWorkspace === undefined ? undefined : workspaceStableKey(currentWorkspace, hostPlatform))
-              else onOpenSessionsDrawer()
-            }}
+            onOpenWorkspace={openWorkspaceDestination}
             onOpenSession={target => { void openSession(target) }}
           />
         )}

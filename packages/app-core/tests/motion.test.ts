@@ -15,6 +15,20 @@ import {
 const KINDS: MotionKind[] = ['sheet', 'fullscreen', 'indicator', 'micro']
 
 describe('motion tokens and reduced-motion fallback', () => {
+  it('returns positive finite durations above reduced limit and positive travel for animated panels', () => {
+    for (const kind of KINDS) {
+      const active = resolveMotion(kind, false)
+      const reduced = resolveMotion(kind, true)
+      expect(Number.isFinite(active.duration), `kind: ${kind}`).toBe(true)
+      expect(active.duration, `kind: ${kind}`).toBeGreaterThan(reduced.duration)
+      expect(active.scale, `kind: ${kind}`).toBe(1)
+      expect(active.translate, `kind: ${kind}`).toBeGreaterThanOrEqual(0)
+    }
+    expect(resolveMotion('sheet', false).translate).toBeGreaterThan(resolveMotion('micro', false).translate)
+    expect(resolveMotion('micro', false).translate).toBeGreaterThan(0)
+    expect(resolveMotion('indicator', false).translate).toBe(0)
+  })
+
   it('caps every reduced-motion transition at 150ms with no travel or scale', () => {
     for (const kind of KINDS) {
       expect(resolveMotion(kind, true), `kind: ${kind}`).toEqual({

@@ -145,3 +145,91 @@ export function resolveErrorBannerOwner(params: {
   }
   return 'global'
 }
+
+export type BackStepTransition =
+  | { action: 'pop'; nextRoutes: AppRoute[] }
+  | { action: 'reset-chat'; nextRoutes: AppRoute[] }
+
+/**
+ * Resolves a single step-back action from a stack route (`remote-hosts`,
+ * `connecting`, etc.), popping when a parent route exists or resetting to
+ * `chat` from an isolated entry route.
+ */
+export function stepBackRouteStack(routes: readonly AppRoute[]): BackStepTransition {
+  if (routes.length > 1) {
+    return { action: 'pop', nextRoutes: routes.slice(0, -1) }
+  }
+  return { action: 'reset-chat', nextRoutes: [{ name: 'chat' }] }
+}
+
+export type DeviceSelectionTransition =
+  | { kind: 'reset-chat' }
+  | { kind: 'select-offline-chat' }
+  | { kind: 'push'; route: Extract<AppRoute, { name: 'connecting' | 'device' }> }
+
+/**
+ * Resolves the route transition when selecting a host device from the device
+ * list or switcher.
+ */
+export function resolveDeviceSelectionTransition(params: {
+  deviceId: string
+  trusted: boolean
+  online: boolean
+  selectedDeviceId?: string
+  connectionPhase: ConnectionPhaseLike
+}): DeviceSelectionTransition {
+  if (params.selectedDeviceId === params.deviceId && params.connectionPhase === 'connected') {
+    return { kind: 'reset-chat' }
+  }
+  if (params.trusted && !params.online) {
+    return { kind: 'select-offline-chat' }
+  }
+  return {
+    kind: 'push',
+    route: params.trusted && params.online
+      ? { name: 'connecting', deviceId: params.deviceId }
+      : { name: 'device', deviceId: params.deviceId },
+  }
+}
+
+export type ConnectingCompletionTarget =
+  | { kind: 'attention-inbox'; token?: string }
+  | { kind: 'known-session'; sessionId: string; sessionMode: AttentionMode }
+  | { kind: 'workspace-shortcut'; workspaceKey: string }
+  | { kind: 'home-chat' }
+
+/**
+ * Resolves the post-connect landing action carried on a `connecting` route.
+ */
+export function resolveConnectingCompletionTarget(
+  route: Extract<AppRoute, { name: 'connecting' }>,
+): ConnectingCompletionTarget {
+  if (route.openAttentionInbox || route.attentionToken !== undefined) {
+    return { kind: 'attention-inbox', token: route.attentionToken }
+  }
+  if (route.sessionId !== undefined) {
+    return { kind: 'known-session', sessionId: route.sessionId, sessionMode: route.sessionMode ?? 'agent' }
+  }
+  if (route.focusWorkspaceKey !== undefined) {
+    return { kind: 'workspace-shortcut', workspaceKey: route.focusWorkspaceKey }
+  }
+  return { kind: 'home-chat' }
+}
+
+export type WorkspaceSwitchTarget =
+  | { action: 'open-workspaces'; focusWorkspaceKey?: string }
+  | { action: 'open-sessions-drawer' }
+
+/**
+ * Resolves whether chat workspace actions delegate to an external workspace
+ * route handler or open the unified sessions/workspaces drawer.
+ */
+export function resolveWorkspaceSwitchTarget(params: {
+  hasWorkspacesCallback: boolean
+  focusWorkspaceKey?: string
+}): WorkspaceSwitchTarget {
+  if (params.hasWorkspacesCallback) {
+    return { action: 'open-workspaces', focusWorkspaceKey: params.focusWorkspaceKey }
+  }
+  return { action: 'open-sessions-drawer' }
+}

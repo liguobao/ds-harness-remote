@@ -44,6 +44,7 @@
 - [ ] PDF/Office 大文件、字体/转换超时、分页缩放、内存与取消；PDF 文本选择和 TalkBack。
 - [ ] 自动化任务的修改/删除/历史分页、跨 Client 刷新；新会话防抖与文件选择器的目标平台回归。
 - [ ] 修复 Metro 对 `@noble/hashes/crypto.js` 的 package exports fallback 警告。
+- [ ] 将 HarmonyOS `entry@ohosTest`（`Crypto.test.ets`、`SecureStore.test.ets`）接入带 Debug 签名设备的自托管 runner；当前 `harmony-hap.yml` 默认仅作 SDK 编译检查（`HARMONY_RUN_OHOSTEST=1` 须配合 Debug 签名设备），真机需运行 `apps/harmony/scripts/run-ohos-test.sh`。
 - [ ] iOS 原生真机与跨设备回归；Expo export 或 Android APK 不作为 iOS 验收。
 - [ ] iOS Live Activity 接入完整 Server 的 APNs token 轮换、注销与后台推送，完成签名真机投递验收。见[Attention Inbox 设计](design/attention-inbox.md)。
 

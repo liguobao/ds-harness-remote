@@ -111,9 +111,12 @@ describe('parser linkification', () => {
   it('does not linkify fenced or indented code blocks', () => {
     expect(collectLinkHrefs('```\nhttps://example.com\n```')).toEqual([])
     expect(collectLinkHrefs('    https://example.com')).toEqual([])
-    expect(collectLinkHrefs('```markdown\n[example](./example.ts)\n```\n[real](1000000161.png)')).toEqual([
+    const fenceSample = '```markdown\n[example](./example.ts)\n```\n[real](1000000161.png)'
+    expect(collectLinkHrefs(fenceSample)).toEqual([
       '1000000161.png',
     ])
+    const fenceToken = parser.parse(fenceSample, {}).find((token) => token.type === 'fence')
+    expect(fenceToken?.content.trim()).toBe('[example](./example.ts)')
   })
 
   it('does not create duplicate link tokens', () => {

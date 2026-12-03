@@ -47,7 +47,7 @@ git restore build-profile.json5
 
 产物位于 `entry/build/default/outputs/default/`，未签名包不能安装到真机。`*.hap`、构建目录和本机配置均不入库。
 
-在仓库根运行 Node 侧检查：
+在仓库根运行 Node 侧契约检查（CI `quality` 自动执行）：
 
 ```sh
 pnpm exec vitest run apps/harmony/tests
@@ -55,11 +55,17 @@ node apps/harmony/scripts/check-i18n.mjs
 node apps/harmony/scripts/bump-version.mjs --check
 ```
 
-Node 测试用 shim 替代鸿蒙 Kit，验证共享 Noise 金标向量及安全存储失败路径；它不验证 ArkTS 编译、系统 Kit、ArkWeb 或设备生命周期。原生构建和设备侧测试必须用 SDK 独立执行。
+HarmonyOS 验证分为三层，各自覆盖不同边界：
 
-真机烟测要求已签名安装、已登录且曾连接目标 Host：
+1. **Node 侧契约检查**（`apps/harmony/tests`、`check-i18n.mjs`、`bump-version.mjs --check`）：用 shim 替代鸿蒙 Kit，验证共享 Noise 金标向量、传输升级状态机及安全存储失败路径；它**不**验证 ArkTS 编译、系统 Kit、ArkWeb 或设备生命周期。
+2. **SDK 编译检查**（`.github/workflows/harmony-hap.yml`）：在自托管 HarmonyOS SDK runner 上编译 release HAP、debug sideload HAP 以及 `entry@ohosTest` 目标（覆盖 `Crypto.test.ets` 与 `SecureStore.test.ets`），仅证明编译与打包通过，**不等同于**真机执行结果。
+3. **真机测试**（原生 `ohosTest` 与真机烟测）：必须在带 Debug 签名的真机上通过 `hdc` 执行：
 
 ```sh
+# 运行设备侧原生安全与加密 ohosTest（entry_test: Crypto.test.ets / SecureStore.test.ets）
+apps/harmony/scripts/run-ohos-test.sh <hdc-device-id>
+
+# 真机端到端连接与崩溃烟测（要求已签名安装、已登录且曾连接目标 Host）
 apps/harmony/scripts/smoke.sh <hdc-device-id>
 ```
 
@@ -83,7 +89,7 @@ hdc -t <hdc-device-id> install -r entry/build/default/outputs/default/*.hap
 
 鸿蒙工作流也支持手动构建（默认未签名，可显式选择签名），需要安装 SDK、带 `self-hosted` / `harmonyos` 标签的 runner。它仅允许上游仓库运行，不自动执行 fork PR 的代码。手动构建目标分支前须审查代码；签名构建只针对可信代码。
 
-`HarmonyOS HAP` workflow 每次都会同时构建 release 包和 `hdc` 可侧载的 debug 包，两个文件一起上传到 `harmony-hap` artifact。需要侧载的包位于 `sideload/` 目录。签名构建时，签名 Profile 必须已经包含目标设备 UDID。
+`HarmonyOS HAP` workflow 每次都会同时构建 release 包、`hdc` 可侧载的 debug 包，以及 `entry@ohosTest` 测试包（默认仅作 SDK 编译检查；若无 `release` 签名且显式启用 `HARMONY_RUN_OHOSTEST=1` 才要求连机执行，实际本地验收推荐通过 `scripts/run-ohos-test.sh` 在 Debug 签名真机上执行），产物一起上传到 `harmony-hap` artifact。需要侧载的包位于 `sideload/` 目录，测试包位于 `ohosTest/` 目录。签名构建时，签名 Profile 必须已经包含目标设备 UDID。
 
 runner 可通过 `~/.config/harmony-env.sh` 导出 `HARMONY_CLT`、`DEVECO_SDK_HOME`、`JAVA_HOME` 与工具 PATH；workflow 会加载该文件并为后续步骤保留 SDK、JDK 环境。该文件由构建机维护，不包含签名口令。
 

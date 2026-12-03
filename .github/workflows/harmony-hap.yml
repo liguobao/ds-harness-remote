@@ -35,6 +35,9 @@ jobs:
             . "$HOME/.config/harmony-env.sh"
             printf '%s\n' "$HARMONY_CLT/bin" "$HARMONY_CLT/hvigor/bin" "$JAVA_HOME/bin" >> "$GITHUB_PATH"
             printf 'DEVECO_SDK_HOME=%s\nJAVA_HOME=%s\n' "$DEVECO_SDK_HOME" "$JAVA_HOME" >> "$GITHUB_ENV"
+            if [ -n "${HARMONY_RUN_OHOSTEST:-}" ]; then
+              printf 'HARMONY_RUN_OHOSTEST=%s\n' "$HARMONY_RUN_OHOSTEST" >> "$GITHUB_ENV"
+            fi
           fi
           command -v hvigorw
           command -v ohpm
@@ -89,23 +92,31 @@ jobs:
 
       - name: Run HarmonyOS native tests when debug sideload target opted in
         run: |
-          status="built-only (unsigned build)"
+          is_signed="false"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.signed }}" = "true" ]; then
-            status="built-only (release profile cannot hdc sideload per docs/harmony-client.md)"
+            is_signed="true"
           fi
-          # Only run hdc aa test when the self-hosted runner explicitly opts in with a debug-sideload profile
-          # (HARMONY_RUN_OHOSTEST=1), never with a release distribution profile.
-          if [ "${HARMONY_RUN_OHOSTEST:-0}" = "1" ] && command -v hdc >/dev/null 2>&1; then
-            target="$(hdc list targets | tr -d '\r' | awk 'NF && $1 != "[Empty]" {print $1; exit}')"
-            if [ -n "$target" ]; then
-              hdc -t "$target" install -r build/ci/sideload/*.hap build/ci/ohostest/*.hap
-              out="$(hdc -t "$target" shell aa test -b dsh.r2049.huawei -m entry_test -s unittest OpenHarmonyTestRunner -s timeout 60000)"
-              printf '%s\n' "$out"
-              echo "$out" | grep -qE 'OHOS_REPORT_RESULT:.*Tests run: [1-9][0-9]*, Failure: 0, Error: 0' || exit 1
-              status="executed and passed on target $target"
-            else
-              status="built-only (HARMONY_RUN_OHOSTEST=1 set but no hdc target attached)"
+
+          if [ "${HARMONY_RUN_OHOSTEST:-0}" = "1" ]; then
+            if [ "$is_signed" = "true" ]; then
+              echo "::error::HARMONY_RUN_OHOSTEST=1 cannot run with inputs.signed=true because release profiles cannot hdc sideload per docs/harmony-client.md; use Debug signing via apps/harmony/scripts/run-ohos-test.sh." >&2
+              exit 1
             fi
+            if ! command -v hdc >/dev/null 2>&1; then
+              echo "::error::HARMONY_RUN_OHOSTEST=1 is set but hdc was not found on PATH." >&2
+              exit 1
+            fi
+            target="$(hdc list targets | tr -d '\r' | awk 'NF && $1 != "[Empty]" {print $1; exit}')"
+            if [ -z "$target" ]; then
+              echo "::error::HARMONY_RUN_OHOSTEST=1 is set but no hdc target device is attached." >&2
+              exit 1
+            fi
+            sh scripts/run-ohos-test.sh "$target"
+            status="executed and passed on target $target via Debug build-profile.local.json5"
+          elif [ "$is_signed" = "true" ]; then
+            status="built-only (release profile cannot hdc sideload per docs/harmony-client.md)"
+          else
+            status="built-only (unsigned build; HARMONY_RUN_OHOSTEST!=1)"
           fi
           {
             echo "### HarmonyOS Verification Summary"

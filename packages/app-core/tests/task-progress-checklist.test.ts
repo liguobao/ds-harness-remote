@@ -68,6 +68,14 @@ import {
 import { processDetail } from '../src/screens/chat-process'
 import type { ToolActivity } from '../src/types'
 
+function collectElementText(node: unknown): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(collectElementText).join(' ')
+  if (!node || typeof node !== 'object') return ''
+  const children = (node as { props?: { children?: unknown } }).props?.children
+  return collectElementText(children)
+}
+
 const renderChecklist = (props: any) => ((TaskProgressChecklist as any).type ?? TaskProgressChecklist)(props)
 
 const MOCK_THEME_COLORS = {
@@ -159,6 +167,34 @@ describe('Task Progress Checklist (任务进度清单)', () => {
       // Header on click triggers onToggle
       collapsed.props.children[0].props.onPress()
       expect(onToggle).toHaveBeenCalledTimes(1)
+    })
+
+    it('renders progressive completion counts across pending, in-progress, and completed states', () => {
+      const initialTree = renderChecklist({
+        todos: THREE_STEPS_PLAN,
+        expanded: false,
+      })
+      expect(collectElementText(initialTree)).toContain('0/3')
+
+      const inProgressTodos: TodoItem[] = [
+        { content: THREE_STEPS_PLAN[0]!.content, status: 'completed' },
+        { content: THREE_STEPS_PLAN[1]!.content, status: 'in_progress' },
+        { content: THREE_STEPS_PLAN[2]!.content, status: 'pending' },
+      ]
+      const midTree = renderChecklist({
+        todos: inProgressTodos,
+        expanded: true,
+      })
+      const midText = collectElementText(midTree)
+      expect(midText).toContain('1/3')
+      expect(midText).toContain(THREE_STEPS_PLAN[1]!.content)
+
+      const doneTodos: TodoItem[] = THREE_STEPS_PLAN.map((item) => ({ ...item, status: 'completed' }))
+      const doneTree = renderChecklist({
+        todos: doneTodos,
+        expanded: false,
+      })
+      expect(collectElementText(doneTree)).toContain('3/3')
     })
   })
 
