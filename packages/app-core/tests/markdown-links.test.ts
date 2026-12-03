@@ -259,6 +259,8 @@ describe('parser linkification', () => {
 
   it('keeps markdown links inside code fences as code', () => {
     const source = 'Here is code:\n```markdown\n[example](./example.ts)\n```\nAnd a real link [real](1000000161.png)'
+    const fence = parser.parse(source, {}).find(token => token.type === 'fence')
+    expect(fence?.content.trim()).toBe('[example](./example.ts)')
     expect(collectLinkHrefs(source)).toEqual(['1000000161.png'])
   })
 
