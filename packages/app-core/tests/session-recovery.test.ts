@@ -4291,6 +4291,126 @@ describe('Agent team toggle state machine', () => {
           }
         },
       },
+      {
+        name: 'openSession preserves cached older ACP history pages when non-paginated host replays frames during stream open',
+        run: async () => {
+          const capClient = acp as typeof acp & Partial<Pick<AgentAcpClient, 'supportsStreamSequence' | 'loadSessionDetails'>>
+          capClient.supportsStreamSequence = () => true
+          capClient.loadSessionDetails = AgentAcpClient.prototype.loadSessionDetails
+          try {
+            transport.hasPi.mockReturnValue(true)
+            const historyEvents = Array.from({ length: 65 }, (_, index) =>
+              entry('user/message', index, {
+                id: `u-${index}`,
+                source: { kind: 'user' },
+                content: [{ type: 'text', text: `msg-${index}` }],
+              }),
+            )
+
+            const liveSession: RemoteSession = {
+              sessionId: 'pi:non-paged-live',
+              nativeId: 'non-paged-live',
+              backend: 'pi',
+              updatedAt: 1,
+              running: true,
+              blank: false,
+            }
+            useAppStore.setState({ selectedSession: liveSession, sessions: [liveSession], messages: {} })
+
+            acp.transferCall.mockResolvedValueOnce({
+              events: historyEvents,
+              running: true,
+              streamSeq: 10,
+            })
+            acp.openStream.mockImplementationOnce(async (_sid: string, onFrame: (frame: AgentAcpFrameData) => void) => {
+              onFrame({
+                streamId: 's-non-paged-live',
+                streamSeq: 11,
+                hostTurnActive: true,
+                frame: {
+                  method: 'session/update',
+                  params: {
+                    sessionId: 'non-paged-live',
+                    update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'new live reply' } },
+                  },
+                },
+              })
+              onFrame({
+                streamId: 's-non-paged-live',
+                streamSeq: 12,
+                hostTurnActive: false,
+                frame: {
+                  method: 'session/update',
+                  params: { sessionId: 'non-paged-live', update: { sessionUpdate: 'prompt_completed', stopReason: 'end_turn' } },
+                },
+              })
+              return { streamId: 's-non-paged-live', streamSeq: 12, close: async () => undefined }
+            })
+
+            expect(await useAppStore.getState().openSession(liveSession)).toBe(true)
+            expect(useAppStore.getState().selectedSession?.running).toBe(false)
+            const liveTail = useAppStore.getState().messages[liveSession.sessionId] ?? []
+            expect(liveTail).toHaveLength(60)
+            expect(liveTail.at(-1)).toMatchObject({ role: 'assistant', text: 'new live reply', streaming: false })
+            expect(useAppStore.getState().historyHasMore).toBe(true)
+            expect(useAppStore.getState().oldestLoadedSeq).toBe(6)
+
+            await useAppStore.getState().loadOlderHistory()
+            const liveAll = useAppStore.getState().messages[liveSession.sessionId] ?? []
+            expect(liveAll).toHaveLength(66)
+            expect(liveAll[0]?.id).toBe('u-0')
+            expect(liveAll.slice(0, 65).map(item => item.id)).toEqual(historyEvents.map((_, index) => `u-${index}`))
+            expect(liveAll.at(-1)).toMatchObject({ role: 'assistant', text: 'new live reply', streaming: false })
+            expect(useAppStore.getState().historyHasMore).toBe(false)
+            expect(useAppStore.getState().oldestLoadedSeq).toBeUndefined()
+
+            const terminalSession: RemoteSession = {
+              sessionId: 'pi:non-paged-terminal',
+              nativeId: 'non-paged-terminal',
+              backend: 'pi',
+              updatedAt: 2,
+              running: true,
+              blank: false,
+            }
+            useAppStore.setState({ selectedSession: terminalSession, sessions: [terminalSession], messages: {} })
+
+            acp.transferCall.mockResolvedValueOnce({
+              events: historyEvents,
+              running: true,
+              streamSeq: 20,
+            })
+            acp.openStream.mockImplementationOnce(async (_sid: string, onFrame: (frame: AgentAcpFrameData) => void) => {
+              onFrame({
+                streamId: 's-non-paged-terminal',
+                streamSeq: 21,
+                hostTurnActive: false,
+                frame: {
+                  method: 'session/update',
+                  params: { sessionId: 'non-paged-terminal', update: { sessionUpdate: 'prompt_completed', stopReason: 'end_turn' } },
+                },
+              })
+              return { streamId: 's-non-paged-terminal', streamSeq: 21, close: async () => undefined }
+            })
+
+            expect(await useAppStore.getState().openSession(terminalSession)).toBe(true)
+            expect(useAppStore.getState().selectedSession?.running).toBe(false)
+            expect(useAppStore.getState().messages[terminalSession.sessionId]).toHaveLength(60)
+            expect(useAppStore.getState().historyHasMore).toBe(true)
+            expect(useAppStore.getState().oldestLoadedSeq).toBe(5)
+
+            await useAppStore.getState().loadOlderHistory()
+            const terminalAll = useAppStore.getState().messages[terminalSession.sessionId] ?? []
+            expect(terminalAll).toHaveLength(65)
+            expect(terminalAll[0]?.id).toBe('u-0')
+            expect(terminalAll.map(item => item.id)).toEqual(historyEvents.map((_, index) => `u-${index}`))
+            expect(useAppStore.getState().historyHasMore).toBe(false)
+            expect(useAppStore.getState().oldestLoadedSeq).toBeUndefined()
+          } finally {
+            delete capClient.supportsStreamSequence
+            delete capClient.loadSessionDetails
+          }
+        },
+      },
     ], prepareScenario1)
   })
 })

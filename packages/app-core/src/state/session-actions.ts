@@ -1043,8 +1043,12 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
                       ? true
                       : (currentSession?.running ?? false)
                 const settled = resolvedRunning === false ? settleTurnItems(finalizeAssistantLive(reconciled)) : reconciled
-                const paged = resolveAcpHistoryPage(session.sessionId, settled, details)
-                completed = details.running === false && resolvedRunning === false && !settled.some(isPendingInteraction)
+                const cachedOlder = details.hasMore === undefined ? (acpOlderHistory.get(session.sessionId) ?? []) : []
+                const combined = cachedOlder.length > 0
+                  ? [...(resolvedRunning === false ? settleTurnItems(cachedOlder) : cachedOlder), ...settled]
+                  : settled
+                const paged = resolveAcpHistoryPage(session.sessionId, combined, details)
+                completed = details.running === false && resolvedRunning === false && !combined.some(isPendingInteraction)
                 hasPrompt = paged.tail.some(isHistoryPrompt)
                 const nextList = reuseUnchangedChatItems(prevList, paged.tail)
                 if (nextList !== prevList && canPersistSnapshot()) saveSessionMessagesSnapshot(memoryScope, session.sessionId, nextList)
