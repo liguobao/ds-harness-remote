@@ -338,7 +338,7 @@ describe('Compact composer footer policy hint and moved controls localization', 
       latch = next
       stacked = latch !== null
       // The inline layout measures; if it still wraps we block that length.
-      if (stacked && wrapsInline(len) && len < demoteAtLength) {
+      if (!stacked && wrapsInline(len) && len < demoteAtLength) {
         blocked = len
         latch = demoteAtLength
         stacked = true
@@ -349,6 +349,9 @@ describe('Compact composer footer policy hint and moved controls localization', 
       }
     }
     // Every probe is a distinct length: no infinite loop, at most one per length.
+    expect(probes).toEqual([7, 6, 5])
+    expect(blocked).toBe(6)
+    expect(stacked).toBe(false)
     expect(new Set(probes).size).toBe(probes.length)
     expect(probes.length).toBeLessThanOrEqual(3)
   })
