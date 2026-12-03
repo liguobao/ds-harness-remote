@@ -14,6 +14,26 @@ const SOURCE_DIR = path.join(__dirname, 'remote-foreground-service')
 
 const stringLocales = require('./remote-foreground-service-locales.json')
 
+function writeStringResources(resDir, locales = stringLocales) {
+  for (const [folder, stringsMap] of Object.entries(locales)) {
+    const targetDir = path.join(resDir, folder)
+    fs.mkdirSync(targetDir, { recursive: true })
+    const stringsFile = path.join(targetDir, 'strings.xml')
+    let content = fs.existsSync(stringsFile)
+      ? fs.readFileSync(stringsFile, 'utf8')
+      : '<resources>\n</resources>\n'
+    for (const [key, text] of Object.entries(stringsMap)) {
+      const regex = new RegExp(`<string name="${key}">.*?</string>`, 's')
+      if (regex.test(content)) {
+        content = content.replace(regex, () => `<string name="${key}">${text}</string>`)
+      } else {
+        content = content.replace('</resources>', () => `  <string name="${key}">${text}</string>\n</resources>`)
+      }
+    }
+    fs.writeFileSync(stringsFile, content, 'utf8')
+  }
+}
+
 function withRemoteForegroundService(config) {
   config = withAndroidManifest(config, config => {
     const manifest = config.modResults.manifest
@@ -231,29 +251,14 @@ function withRemoteForegroundService(config) {
       copyDir(srcResDir, resDir)
     }
 
-    for (const [folder, stringsMap] of Object.entries(stringLocales)) {
-      const targetDir = path.join(resDir, folder)
-      fs.mkdirSync(targetDir, { recursive: true })
-      const stringsFile = path.join(targetDir, 'strings.xml')
-      let content = fs.existsSync(stringsFile)
-        ? fs.readFileSync(stringsFile, 'utf8')
-        : '<resources>\n</resources>\n'
-      for (const [key, text] of Object.entries(stringsMap)) {
-        const regex = new RegExp(`<string name="${key}">.*?</string>`, 's')
-        if (regex.test(content)) {
-          content = content.replace(regex, () => `<string name="${key}">${text}</string>`)
-        } else {
-          content = content.replace('</resources>', () => `  <string name="${key}">${text}</string>\n</resources>`)
-        }
-      }
-      fs.writeFileSync(stringsFile, content, 'utf8')
-    }
+    writeStringResources(resDir, stringLocales)
 
     return config
   }])
 }
 
 withRemoteForegroundService.stringLocales = stringLocales
+withRemoteForegroundService.writeStringResources = writeStringResources
 
 module.exports = withRemoteForegroundService
 

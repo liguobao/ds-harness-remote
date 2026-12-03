@@ -1,15 +1,33 @@
-// Validates the Android notification string resources loaded from
-// plugins/remote-foreground-service-locales.json and written into native
-// strings.xml by plugins/with-remote-foreground-service.js.
+// Validates the Android notification string resources and strings.xml writer
+// exported by the real plugins/with-remote-foreground-service.js config plugin.
 //
 // The shared live-task logic (backendBadge, pickActiveLiveTask, and
 // foregroundService fallbacks) is tested in
 // packages/app-core/tests/live-task-notification.test.ts.
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
+import os from 'node:os'
 import path from 'node:path'
+import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
 
 type LocaleResourceMap = Record<string, Record<string, string>>
+
+interface ForegroundServicePlugin {
+  stringLocales: LocaleResourceMap
+  writeStringResources: (resDir: string, locales?: LocaleResourceMap) => void
+}
+
+interface ParsedXmlStringNode {
+  _?: string
+  $?: { name?: string }
+}
+
+interface ParsedStringsXml {
+  resources?: {
+    string?: ParsedXmlStringNode[] | ParsedXmlStringNode
+  }
+}
 
 const EXPECTED_LOCALES = [
   'values',
@@ -49,9 +67,21 @@ const REQUIRED_KEYS = [
   ...STRING_FORMAT_KEYS,
 ] as const
 
-function loadLocales(): LocaleResourceMap {
-  const filePath = path.resolve(__dirname, '../plugins/remote-foreground-service-locales.json')
-  return JSON.parse(fs.readFileSync(filePath, 'utf8')) as LocaleResourceMap
+function loadForegroundServicePlugin(): ForegroundServicePlugin {
+  const pluginPath = path.resolve(__dirname, '../plugins/with-remote-foreground-service.js')
+  const source = fs.readFileSync(pluginPath, 'utf8')
+  const wrapped = `(function (exports, require, module, __filename, __dirname) {\n${source}\n})`
+  const fn = vm.runInThisContext(wrapped, { filename: pluginPath }) as (
+    exports: Record<string, unknown>,
+    require: NodeRequire,
+    module: { exports: unknown },
+    filename: string,
+    dirname: string,
+  ) => void
+  const mod: { exports: Record<string, unknown> } = { exports: {} }
+  const pluginRequire = createRequire(pluginPath)
+  fn(mod.exports, pluginRequire, mod, pluginPath, path.dirname(pluginPath))
+  return mod.exports as unknown as ForegroundServicePlugin
 }
 
 function extractFormatSpecifiers(value: string): string[] {
@@ -65,7 +95,7 @@ function hasStrayPercent(value: string): boolean {
 
 describe('live task notification locale resources', () => {
   it('defines all required string resources for every supported Android locale folder', () => {
-    const stringLocales = loadLocales()
+    const { stringLocales } = loadForegroundServicePlugin()
 
     expect(Object.keys(stringLocales).sort()).toEqual([...EXPECTED_LOCALES].sort())
 
@@ -84,7 +114,7 @@ describe('live task notification locale resources', () => {
   })
 
   it('uses exact format specifiers matching RemoteForegroundService.kt getString calls', () => {
-    const stringLocales = loadLocales()
+    const { stringLocales } = loadForegroundServicePlugin()
 
     for (const [locale, stringsMap] of Object.entries(stringLocales)) {
       for (const key of INTEGER_FORMAT_KEYS) {
@@ -112,7 +142,7 @@ describe('live task notification locale resources', () => {
   })
 
   it('ensures Android strings.xml escaping safety across all entries', () => {
-    const stringLocales = loadLocales()
+    const { stringLocales } = loadForegroundServicePlugin()
     const unescapedAmp = /&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[\da-fA-F]+;)/
 
     for (const [locale, stringsMap] of Object.entries(stringLocales)) {
@@ -128,6 +158,63 @@ describe('live task notification locale resources', () => {
           expect(value, `unescaped " in ${locale}.${key}`).not.toMatch(/(?<!\\)"/)
         }
       }
+    }
+  })
+
+  it('writes valid, idempotent strings.xml files via writeStringResources and preserves existing entries', async () => {
+    const plugin = loadForegroundServicePlugin()
+    const req = createRequire(import.meta.url)
+    const { XML } = req('@expo/config-plugins') as {
+      XML: { parseXMLAsync: (xml: string) => Promise<ParsedStringsXml> }
+    }
+    const tmpResDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-android-strings-'))
+
+    try {
+      const defaultValuesDir = path.join(tmpResDir, 'values')
+      fs.mkdirSync(defaultValuesDir, { recursive: true })
+      fs.writeFileSync(
+        path.join(defaultValuesDir, 'strings.xml'),
+        '<resources>\n  <string name="app_name">DSH Remote</string>\n  <string name="live_task_status_running">Stale</string>\n</resources>\n',
+        'utf8',
+      )
+
+      plugin.writeStringResources(tmpResDir)
+      // Second pass must remain idempotent without duplicating string nodes.
+      plugin.writeStringResources(tmpResDir)
+
+      for (const locale of EXPECTED_LOCALES) {
+        const xmlPath = path.join(tmpResDir, locale, 'strings.xml')
+        expect(fs.existsSync(xmlPath), `missing generated ${locale}/strings.xml`).toBe(true)
+        const parsed = await XML.parseXMLAsync(fs.readFileSync(xmlPath, 'utf8'))
+        const rawNodes = parsed.resources?.string ?? []
+        const nodes = Array.isArray(rawNodes) ? rawNodes : [rawNodes]
+
+        const seen = new Map<string, number>()
+        const byName = new Map<string, string>()
+        for (const node of nodes) {
+          const name = node.$?.name
+          expect(name).toBeTruthy()
+          if (!name) continue
+          seen.set(name, (seen.get(name) ?? 0) + 1)
+          byName.set(name, node._ ?? '')
+        }
+
+        const expectedMap = plugin.stringLocales[locale]
+        expect(expectedMap).toBeDefined()
+        if (!expectedMap) continue
+
+        for (const key of REQUIRED_KEYS) {
+          expect(seen.get(key), `duplicate or missing ${key} in ${locale}`).toBe(1)
+          expect(byName.get(key), `value mismatch for ${key} in ${locale}`).toBe(expectedMap[key])
+        }
+
+        if (locale === 'values') {
+          expect(seen.get('app_name')).toBe(1)
+          expect(byName.get('app_name')).toBe('DSH Remote')
+        }
+      }
+    } finally {
+      fs.rmSync(tmpResDir, { recursive: true, force: true })
     }
   })
 })
