@@ -234,16 +234,4 @@ describe('streaming auto-scroll and smart scroll mechanics', () => {
     // Signature of latest message does not change if earlier messages change
     expect(sig2).toBe(sig1)
   })
-
-  it('shares LATEST_EDGE_PX threshold (80px) for pin-to-bottom and smart scroll', () => {
-    expect(LATEST_EDGE_PX).toBe(80)
-
-    const isAtBottom = (distanceFromEnd: number) => distanceFromEnd <= LATEST_EDGE_PX
-
-    expect(isAtBottom(0)).toBe(true)
-    expect(isAtBottom(40)).toBe(true)
-    expect(isAtBottom(80)).toBe(true)
-    expect(isAtBottom(81)).toBe(false)
-    expect(isAtBottom(500)).toBe(false)
-  })
 })

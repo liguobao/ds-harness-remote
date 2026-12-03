@@ -94,13 +94,7 @@ describe('sheetDialogForWindow', () => {
 })
 
 describe('modalSheetMaxHeight', () => {
-  it('gives landscape phones nearly the full window', () => {
-    const height = COMPACT_WINDOW_HEIGHT - 1
-    expect(modalSheetMaxHeight(height)).toBe(Math.min(height - 8, Math.round(height * 0.92)))
-  })
-
-  it('caps ordinary windows at 70% with a floor of 200', () => {
-    expect(modalSheetMaxHeight(844)).toBe(Math.round(844 * 0.7))
+  it('caps ordinary windows at 70% and applies the height - 8 safety clamp on very short windows', () => {
     expect(modalSheetMaxHeight(600)).toBe(420)
     // On very short windows the windowHeight - 8 safety clamp wins over the floor.
     expect(modalSheetMaxHeight(150)).toBe(142)

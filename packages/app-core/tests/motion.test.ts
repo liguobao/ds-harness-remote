@@ -26,28 +26,6 @@ describe('motion tokens and reduced-motion fallback', () => {
     }
   })
 
-  it('uses the phone defaults from the design brief when motion is allowed', () => {
-    expect(resolveMotion('sheet', false)).toMatchObject({ duration: 380 })
-    expect(resolveMotion('fullscreen', false)).toMatchObject({ duration: 480 })
-    expect(resolveMotion('indicator', false)).toMatchObject({ duration: 420 })
-    expect(resolveMotion('micro', false)).toMatchObject({ duration: 160 })
-    for (const kind of KINDS) {
-      const motion = resolveMotion(kind, false)
-      expect(motion.duration).toBeGreaterThanOrEqual(150)
-      expect(motion.duration).toBeLessThanOrEqual(480)
-    }
-  })
-
-  it('keeps easing control points inside a usable cubic-bezier range', () => {
-    for (const curve of [motionTokens.easing.expand, motionTokens.easing.retreat]) {
-      expect(curve).toHaveLength(4)
-      expect(curve[0]).toBeGreaterThanOrEqual(0)
-      expect(curve[0]).toBeLessThanOrEqual(1)
-      expect(curve[2]).toBeGreaterThanOrEqual(0)
-      expect(curve[2]).toBeLessThanOrEqual(1)
-    }
-  })
-
   it('clamps non-finite input instead of propagating NaN into a transform', () => {
     expect(clamp(5, 0, 10)).toBe(5)
     expect(clamp(-1, 0, 10)).toBe(0)

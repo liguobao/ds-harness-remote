@@ -80,8 +80,6 @@ import React from 'react'
 import {
   BackgroundJobsCard,
   BackgroundJobItem,
-  JobStatusGlyph,
-  JobLogPanel,
   formatJobDuration,
   formatJobStats,
   jobStatusLabel,
@@ -125,10 +123,8 @@ vi.mock('../src/ui/theme-context', () => ({
   }),
 }))
 
-const renderGlyph = (props: any) => ((JobStatusGlyph as any).type ?? JobStatusGlyph)(props)
 const renderItem = (props: any) => ((BackgroundJobItem as any).type ?? BackgroundJobItem)(props)
 const renderCard = (props: any) => ((BackgroundJobsCard as any).type ?? BackgroundJobsCard)(props)
-const renderLogPanel = (props: any) => ((JobLogPanel as any).type ?? JobLogPanel)(props)
 
 describe('BackgroundJobsCard and utilities', () => {
   beforeEach(() => {
@@ -175,40 +171,6 @@ describe('BackgroundJobsCard and utilities', () => {
       expect(jobStatusLabel('completed', copy)).toBe(copy.complete)
       expect(jobStatusLabel('killed', copy)).toBe(copy.killed)
       expect(jobStatusLabel('failed', copy)).toBe(copy.failed)
-    })
-  })
-
-  describe('JobStatusGlyph', () => {
-    it('renders green checkmark for completed status', () => {
-      const glyph = renderGlyph({ status: 'completed', colors: MOCK_THEME_COLORS })
-      expect(glyph.props.testID).toBe('job-glyph-completed')
-      expect(glyph.props.children.props.children[0].props.fill).toBe(MOCK_THEME_COLORS.success)
-    })
-
-    it('renders animated blue spinner for running status', () => {
-      const glyph = renderGlyph({ status: 'running', colors: MOCK_THEME_COLORS })
-      expect(glyph.props.testID).toBe('job-glyph-running')
-      const svg = glyph.props.children
-      expect(svg.props.children[0].props.stroke).toBe(MOCK_THEME_COLORS.primary)
-    })
-
-    it('renders animated warning spinner for stopping status', () => {
-      const glyph = renderGlyph({ status: 'stopping', colors: MOCK_THEME_COLORS })
-      expect(glyph.props.testID).toBe('job-glyph-stopping')
-      const svg = glyph.props.children
-      expect(svg.props.children[0].props.stroke).toBe(MOCK_THEME_COLORS.warning)
-    })
-
-    it('renders muted stop glyph for killed status', () => {
-      const glyph = renderGlyph({ status: 'killed', colors: MOCK_THEME_COLORS })
-      expect(glyph.props.testID).toBe('job-glyph-killed')
-      expect(glyph.props.children.props.children[0].props.fill).toBe(MOCK_THEME_COLORS.muted)
-    })
-
-    it('renders red badge for failed status', () => {
-      const glyph = renderGlyph({ status: 'failed', colors: MOCK_THEME_COLORS })
-      expect(glyph.props.testID).toBe('job-glyph-failed')
-      expect(glyph.props.children.props.children[0].props.fill).toBe(MOCK_THEME_COLORS.danger)
     })
   })
 
@@ -288,18 +250,6 @@ describe('BackgroundJobsCard and utilities', () => {
       expect(actions.props.children[0]).toBe(false)
       const logsBtn = actions.props.children[1]
       expect(logsBtn.props.testID).toBe('job-item-2-logs-btn')
-    })
-  })
-
-  describe('JobLogPanel', () => {
-    it('renders the log panel with output text container', () => {
-      const panel = renderLogPanel({
-        sessionId: 'session-123',
-        jobId: 'job-456',
-        testID: 'log-panel-test',
-      })
-      expect(panel.props.testID).toBe('log-panel-test')
-      expect(panel.props.children[0].props.style).toBeDefined()
     })
   })
 

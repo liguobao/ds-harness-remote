@@ -1,16 +1,55 @@
 /**
- * End-to-end check of the F1 bucket reuse inside the real code path.
+ * End-to-end check of the F1 bucket stabilization inside real `useSessionUiArtifacts`.
  *
- * `sameArtifacts` on its own is only a predicate. What matters is that
- * `placeUiArtifacts` output, run twice over an unchanged message list, is
- * collapsed back to the previous buckets so `ChatProcessGroup` keeps its props.
- *
- * The stabilizer lives inside the component, so this test mirrors its exact
- * loop over real `placeUiArtifacts` output rather than reaching into React.
+ * Drives the actual hook with a minimal React `useRef`/`useMemo` harness so
+ * `sameArtifacts` and synchronous `scopeRef` invalidation are verified directly.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { placeUiArtifacts, projectUiArtifacts } from '../src/state/ui-artifacts'
+const hookHarness = vi.hoisted(() => {
+  const refs: Array<{ current: unknown }> = []
+  const memos: Array<{ deps: readonly unknown[]; value: unknown }> = []
+  let refCursor = 0
+  let memoCursor = 0
+  return {
+    reset() {
+      refs.length = 0
+      memos.length = 0
+      refCursor = 0
+      memoCursor = 0
+    },
+    beginRender() {
+      refCursor = 0
+      memoCursor = 0
+    },
+    useRef<T>(initial: T): { current: T } {
+      const idx = refCursor++
+      if (idx >= refs.length) refs.push({ current: initial })
+      return refs[idx]! as { current: T }
+    },
+    useMemo<T>(factory: () => T, deps: readonly unknown[]): T {
+      const idx = memoCursor++
+      const prev = memos[idx]
+      if (
+        prev !== undefined
+        && prev.deps.length === deps.length
+        && deps.every((dep, i) => Object.is(dep, prev.deps[i]))
+      ) {
+        return prev.value as T
+      }
+      const value = factory()
+      memos[idx] = { deps, value }
+      return value
+    },
+  }
+})
+
+vi.mock('react', () => ({
+  useRef: hookHarness.useRef,
+  useMemo: hookHarness.useMemo,
+}))
+
+import { useSessionUiArtifacts } from '../src/screens/chat/use-session-ui-artifacts'
 import { chatSections } from '../src/state/message-helpers'
 import type { ChatItem, ChatMessage, ToolActivity } from '../src/types'
 
@@ -21,99 +60,122 @@ function user(id: string): ChatMessage {
   return { kind: 'message', id, sessionId: SESSION, createdAt: 0, role: 'user', text: id }
 }
 
-function uiTool(id: string, turn: string, uiId: string): ToolActivity {
+function uiTool(id: string, turn: string, uiId: string, version = 1): ToolActivity {
+  const isPatch = version > 1
+  const tree = { root: 'root', components: [{ id: 'root', type: 'view' }] }
   return {
-    kind: 'tool', id, sessionId: SESSION, createdAt: 0, turn,
-    toolName: 'ui_render', toolKey: 'ui_render', state: 'finished',
-    // safeTree requires { root, components } with root present among unique ids.
-    arguments: JSON.stringify({ root: 'root', components: [{ id: 'root', type: 'view' }] }),
-    uiResultMeta: { ok: true, policy: {} },
-    nativeSeq: 1,
+    kind: 'tool',
+    id,
+    sessionId: SESSION,
+    createdAt: version,
+    turn,
+    toolName: isPatch ? 'ui_patch' : 'ui_render',
+    toolKey: isPatch ? 'ui_patch' : 'ui_render',
+    state: 'finished',
+    arguments: JSON.stringify(
+      isPatch
+        ? { uiId, baseVersion: version - 1, ops: [{ op: 'setProps', id: 'root', props: { title: `v${version}` } }] }
+        : tree,
+    ),
+    uiResultMeta: {
+      ok: true,
+      policy: {},
+      ...(isPatch ? { ui: { ...tree, uiId, version } } : {}),
+    },
+    nativeSeq: version,
   } as ToolActivity
 }
 
-/** Mirror of the bucket stabilizer in chat-screen.tsx. */
-function stabilize(
-  next: ReadonlyMap<string, { cards: { uiId: string; version: number }[]; pointers: { uiId: string; version: number }[] }>,
-  previous: ReadonlyMap<string, { cards: { uiId: string; version: number }[]; pointers: { uiId: string; version: number }[] }>,
-): ReadonlyMap<string, { cards: { uiId: string; version: number }[]; pointers: { uiId: string; version: number }[] }> {
-  if (previous.size === 0) return next
-  let changed = next.size !== previous.size
-  const stable = new Map<string, (typeof next extends ReadonlyMap<string, infer V> ? V : never)>()
-  const same = (a: readonly { uiId: string; version: number }[], b: readonly { uiId: string; version: number }[]): boolean => {
-    if (a === b) return true
-    if (a.length !== b.length) return false
-    for (let index = 0; index < a.length; index += 1) {
-      const left = a[index]
-      const right = b[index]
-      if (left === right) continue
-      if (left === undefined || right === undefined) return false
-      if (left.uiId !== right.uiId || left.version !== right.version) return false
-    }
-    return true
-  }
-  for (const [key, bucket] of next) {
-    const old = previous.get(key)
-    if (old !== undefined && same(old.cards, bucket.cards) && same(old.pointers, bucket.pointers)) {
-      stable.set(key, old)
-    } else {
-      stable.set(key, bucket)
-      changed = true
-    }
-  }
-  return changed ? stable : previous
-}
-
-describe('F1 bucket reuse over real projections', () => {
-  it('keeps the artifact arrays when a later delta changes only text', () => {
+describe('F1 bucket reuse over real useSessionUiArtifacts', () => {
+  it('keeps bucket references when streaming text changes and replaces on version bump or scope switch', () => {
+    hookHarness.reset()
     const items: ChatItem[] = [
       user('u1'),
-      uiTool('tool-ui-1', 't1', 'tool-ui-1'),
-      { kind: 'message', id: 'a1', sessionId: SESSION, createdAt: 0, turn: 't1', role: 'assistant', text: 'first', replyGroup: 't1' },
+      uiTool('tool-ui-1', 't1', 'tool-ui-1', 1),
+      { kind: 'message', id: 'a1', sessionId: SESSION, createdAt: 2, turn: 't1', role: 'assistant', text: 'first', replyGroup: 't1' },
     ]
-
     const sections1 = chatSections(items)
-    const artifacts1 = projectUiArtifacts(items, HOST, SESSION)
-    const bySection1 = placeUiArtifacts(artifacts1, sections1)
 
-    // A streaming delta: assistant text grows, nothing about the card changes.
+    hookHarness.beginRender()
+    const first = useSessionUiArtifacts({
+      messages: items,
+      visibleSections: sections1,
+      hostId: HOST,
+      sessionId: SESSION,
+      backend: 'harness',
+    })
+    const bucketKey = [...first.uiBySection.keys()][0]
+    expect(bucketKey).toBeDefined()
+    const firstBucket = first.uiBySection.get(bucketKey!)
+
+    // Streaming delta changes only text; artifact buckets and visibleUiIds keep exact reference identity.
     const streamed: ChatItem[] = items.map(item =>
       item.id === 'a1' && item.kind === 'message' ? { ...item, text: item.text + '!' } : item)
     const sections2 = chatSections(streamed, sections1)
-    const artifacts2 = projectUiArtifacts(streamed, HOST, SESSION)
-    const rawBySection2 = placeUiArtifacts(artifacts2, sections2)
-
-    // Without stabilization the arrays are fresh objects...
-    const keyWithCard = bySection1.size > 0 ? [...bySection1.keys()][0] : undefined
-    expect(keyWithCard).toBeDefined()
-
-    // ...and the stabilizer must hand the previous ones back.
-    const stable2 = stabilize(rawBySection2, bySection1)
-    const stableKey = keyWithCard as string
-    expect(stable2.get(stableKey)).toBe(bySection1.get(stableKey))
-    expect(stable2.get(stableKey)?.cards).toBe(bySection1.get(stableKey)?.cards)
-  })
-
-  it('replaces the bucket when the card version advances', () => {
-    const base: ChatItem[] = [
-      user('u1'),
-      uiTool('tool-ui-1', 't1', 'tool-ui-1'),
-    ]
-    const sections1 = chatSections(base)
-    const bySection1 = placeUiArtifacts(projectUiArtifacts(base, HOST, SESSION), sections1)
-    const key = [...bySection1.keys()][0]
-    if (key === undefined) throw new Error('expected a bucket')
-
-    // Simulate a ui_patch bump for the same card.
-    const patched = new Map(bySection1)
-    const bucket = bySection1.get(key)
-    if (bucket === undefined) throw new Error('expected a bucket')
-    patched.set(key, {
-      cards: bucket.cards.map(card => ({ ...card, version: card.version + 1 })),
-      pointers: bucket.pointers,
+    hookHarness.beginRender()
+    const second = useSessionUiArtifacts({
+      messages: streamed,
+      visibleSections: sections2,
+      hostId: HOST,
+      sessionId: SESSION,
+      backend: 'harness',
     })
+    expect(second.uiBySection).toBe(first.uiBySection)
+    expect(second.uiBySection.get(bucketKey!)).toBe(firstBucket)
+    expect(second.visibleUiIds).toBe(first.visibleUiIds)
 
-    const stable = stabilize(patched, bySection1)
-    expect(stable.get(key)).not.toBe(bySection1.get(key))
+    // ui_patch advancing the artifact version invalidates the bucket reference.
+    const patched: ChatItem[] = [...streamed, uiTool('tool-ui-patch', 't1', 'tool-ui-1', 2)]
+    const sections3 = chatSections(patched, sections2)
+    hookHarness.beginRender()
+    const third = useSessionUiArtifacts({
+      messages: patched,
+      visibleSections: sections3,
+      hostId: HOST,
+      sessionId: SESSION,
+      backend: 'harness',
+    })
+    const thirdBucket = third.uiBySection.get(bucketKey!)
+    expect(thirdBucket).not.toBe(firstBucket)
+    expect(thirdBucket?.cards[0]?.version).toBe(2)
+
+    // Switching sessionId synchronously clears the cached buckets before projection.
+    const otherSessionItems: ChatItem[] = [
+      { ...user('u2'), sessionId: 'session-2' },
+      { ...uiTool('tool-ui-1', 't1', 'tool-ui-1', 1), sessionId: 'session-2' },
+    ]
+    const sections4 = chatSections(otherSessionItems)
+    hookHarness.beginRender()
+    const fourth = useSessionUiArtifacts({
+      messages: otherSessionItems,
+      visibleSections: sections4,
+      hostId: HOST,
+      sessionId: 'session-2',
+      backend: 'harness',
+    })
+    const fourthKey = [...fourth.uiBySection.keys()][0]
+    expect(fourth.uiBySection.get(fourthKey!)?.cards[0]?.sessionId).toBe('session-2')
+    expect(fourth.uiBySection.get(fourthKey!)).not.toBe(thirdBucket)
+
+    // Entering an early-return scope (non-harness backend) must synchronously clear caches so returning does not reuse stale buckets.
+    hookHarness.beginRender()
+    const codexView = useSessionUiArtifacts({
+      messages: [],
+      visibleSections: [],
+      hostId: HOST,
+      sessionId: 'codex-1',
+      backend: 'codex',
+    })
+    expect(codexView.uiBySection.size).toBe(0)
+
+    hookHarness.beginRender()
+    const returnedToS2 = useSessionUiArtifacts({
+      messages: otherSessionItems,
+      visibleSections: sections4,
+      hostId: HOST,
+      sessionId: 'session-2',
+      backend: 'harness',
+    })
+    expect(returnedToS2.uiBySection.get(fourthKey!)).not.toBe(fourth.uiBySection.get(fourthKey!))
   })
 })

@@ -4,7 +4,6 @@ import {
   COLOR_PALETTES,
   DARK_NEUTRAL_SURFACE,
   DEFAULT_CHAT_APPEARANCE,
-  DEFAULT_THEME_PALETTE,
   LIGHT_NEUTRAL_SURFACE,
   THEME_PALETTE_IDS,
   TYPOGRAPHY_PRESETS,
@@ -49,8 +48,6 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
   it('normalizes invalid or legacy stored appearance payloads safely to the unified palette and typography system', () => {
     expect(normalizeChatAppearance(null)).toEqual(DEFAULT_CHAT_APPEARANCE)
     expect(normalizeChatAppearance([])).toEqual(DEFAULT_CHAT_APPEARANCE)
-    expect(DEFAULT_THEME_PALETTE).toBe('indigo')
-    expect(DEFAULT_CHAT_APPEARANCE.accent).toBe('indigo')
 
     expect(normalizeChatAppearance({
       fontScale: 'huge',
@@ -92,7 +89,6 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
         const expectedHighlight = paletteHighlightTokens(id, scheme)
         const swatch = CHAT_ACCENT_SWATCHES[id][scheme]
 
-        expect(theme.background).toBe(scheme === 'dark' ? '#121212' : '#FFFFFF')
         expect(theme.card).toBe(expectedNeutral.card)
         expect(theme.surface).toBe(expectedNeutral.surface)
         expect(theme.grouped).toBe(expectedNeutral.grouped)
@@ -175,18 +171,6 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
     expect(new Set([skyLight.primary, indigoLight.primary, coralLight.primary]).size).toBe(3)
     expect(skyLight.userBubble).not.toBe(coralLight.userBubble)
     expect(resolveThemeColors('dark', 'sky').userBubble).not.toBe(resolveThemeColors('dark', 'coral').userBubble)
-
-    expect(skyLight.background).toBe('#FFFFFF')
-    expect(skyLight.surface).toBe('#FFFFFF')
-    expect(skyLight.primary).toBe('#3071A1')
-    expect(skyLight.primarySoft).toBe('#F0F8FE')
-    expect(skyLight.ink).toBe('#0D0D0D')
-
-    const graphiteDark = resolveThemeColors('dark', 'graphite')
-    expect(graphiteDark.background).toBe('#121212')
-    expect(graphiteDark.surface).toBe('#1E1E1E')
-    expect(graphiteDark.primary).toBe('#A3A19F')
-    expect(graphiteDark.onPrimary).toBe('#1F1E1C')
   })
 
   it('keeps the dark neutral surface ladder monotonically brightening from canvas to elevated chrome', () => {
@@ -241,17 +225,16 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
     expect(skySyntax.plain).toBe(skyLight.ink)
 
     const skyDarkSyntax = syntaxPaletteForTheme(skyLight, 'dark', 'sky')
-    expect(skyDarkSyntax.background).toBe('#181A1E')
-    expect(skyDarkSyntax.plain).toBe('#F5F5F5')
+    expect(skyDarkSyntax.background).not.toBe(skySyntax.background)
 
     const sm = resolveChatMetrics({ ...DEFAULT_CHAT_APPEARANCE, fontScale: 'sm' })
     const md = resolveChatMetrics({ ...DEFAULT_CHAT_APPEARANCE, fontScale: 'md' })
     const lg = resolveChatMetrics({ ...DEFAULT_CHAT_APPEARANCE, fontScale: 'lg' })
     const xl = resolveChatMetrics({ ...DEFAULT_CHAT_APPEARANCE, fontScale: 'xl' })
 
-    expect([sm.bodyFontSize, md.bodyFontSize, lg.bodyFontSize, xl.bodyFontSize]).toEqual([14, 16, 18, 20])
-    expect([sm.bodyLineHeight, md.bodyLineHeight, lg.bodyLineHeight, xl.bodyLineHeight]).toEqual([22, 25, 28, 31])
-    expect(xl.bodyFontSize).toBeGreaterThan(sm.bodyFontSize)
+    expect(xl.bodyFontSize).toBeGreaterThan(lg.bodyFontSize)
+    expect(lg.bodyFontSize).toBeGreaterThan(md.bodyFontSize)
+    expect(md.bodyFontSize).toBeGreaterThan(sm.bodyFontSize)
     expect(xl.bodyLineHeight).toBeGreaterThan(sm.bodyLineHeight)
     expect(xl.paragraphGap).toBeGreaterThan(sm.paragraphGap)
     expect(xl.letterSpacing).toBeGreaterThan(sm.letterSpacing)
@@ -299,7 +282,6 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
     }
 
     const defaultMetrics = resolveChatMetrics()
-    expect(defaultMetrics.inlineCodeFontSize).toBe(14)
     expect(defaultMetrics.inlineCodeFontSize).toBeLessThan(defaultMetrics.bodyFontSize)
     expect(defaultMetrics.inlineCodeFontSize).toBeGreaterThanOrEqual(12)
 

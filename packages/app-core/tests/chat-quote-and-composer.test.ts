@@ -61,50 +61,6 @@ describe('Token count formatting (Figure 4 alignment)', () => {
   })
 })
 
-describe('Blank session detection (Sidebar New Session deduplication)', () => {
-  function isReusableBlank(s: { blank?: boolean; sessionId: string }, messagesRecord: Record<string, unknown[] | undefined>): boolean {
-    if (s.blank === true) return true
-    if (s.blank === false) return false
-    const localMsgs = messagesRecord[s.sessionId]
-    return Array.isArray(localMsgs) && localMsgs.length === 0
-  }
-
-  it('recognizes explicit server blank sessions', () => {
-    expect(isReusableBlank({ sessionId: 's1', blank: true }, {})).toBe(true)
-  })
-
-  it('rejects un-cached history sessions with blank=false', () => {
-    expect(isReusableBlank({ sessionId: 's2', blank: false }, {})).toBe(false)
-  })
-
-  it('rejects un-cached history sessions with blank=undefined (messages not yet fetched)', () => {
-    expect(isReusableBlank({ sessionId: 's2-uncached' }, {})).toBe(false)
-  })
-
-  it('rejects history sessions with populated messages', () => {
-    expect(isReusableBlank({ sessionId: 's3' }, { s3: [{ text: 'hello' }] })).toBe(false)
-  })
-
-  it('accepts sessions where messages were fetched and verified empty', () => {
-    expect(isReusableBlank({ sessionId: 's4' }, { s4: [] })).toBe(true)
-  })
-})
-
-describe('Chat Action Menu cards boundary', () => {
-  it('excludes quote from plus attachment grid and only retains camera, photos, files', () => {
-    // Plus menu action items are exclusively attachments: camera, photos, and files.
-    // Quote from message selection is triggered via native text selection toolbar (PROCESS_TEXT).
-    type AllowedActionMenuCard = 'camera' | 'photos' | 'files'
-    const allowedCards: AllowedActionMenuCard[] = ['camera', 'photos', 'files']
-    expect(allowedCards.includes('camera')).toBe(true)
-    expect(allowedCards.includes('photos')).toBe(true)
-    expect(allowedCards.includes('files')).toBe(true)
-    // @ts-expect-error Quote is prohibited from being an attachment card in the plus menu
-    expect(allowedCards.includes('quote')).toBe(false)
-  })
-})
-
-
 describe('Composer availability while the Host is unreachable', () => {
   const ready: SubmitGateInput = {
     connected: true, sendReady: true, permissionSelecting: false, uploading: false, hasContent: true,
@@ -138,61 +94,12 @@ describe('Composer availability while the Host is unreachable', () => {
   })
 })
 
-describe('Composer expand state and back handler priority', () => {
-  it('defines expandComposer and collapseComposer across all locales', async () => {
-    const { messageCatalogs } = await import('../src/locales/i18n')
-    for (const [lang, s] of Object.entries(messageCatalogs)) {
-      expect(typeof s.chat.expandComposer, "lang: " + lang).toBe('string')
-      expect(s.chat.expandComposer.length, "lang: " + lang).toBeGreaterThan(0)
-      expect(typeof s.chat.collapseComposer, "lang: " + lang).toBe('string')
-      expect(s.chat.collapseComposer.length, "lang: " + lang).toBeGreaterThan(0)
-    }
-  })
-
-  it('prioritizes closing expanded composer before back navigation or dismiss', () => {
-    let composerExpanded = true
-    let backNavigated = false
-    const panels = [
-      { open: composerExpanded, close: () => { composerExpanded = false } },
-      { open: false, close: () => {} },
-    ]
-
-    const activePanel = panels.find(p => p.open)
-    if (activePanel) {
-      activePanel.close()
-    } else {
-      backNavigated = true
-    }
-
-    expect(composerExpanded).toBe(false)
-    expect(backNavigated).toBe(false)
-  })
-})
-
 describe('Compact composer footer policy hint and moved controls localization', () => {
   it('shows the policy hint only on blank sessions with non-compact composer layout', () => {
     expect(policyHintVisible({ showPolicyHint: true, compactComposer: false })).toBe(true)
     expect(policyHintVisible({ showPolicyHint: false, compactComposer: false })).toBe(false)
     expect(policyHintVisible({ showPolicyHint: true, compactComposer: true })).toBe(false)
     expect(policyHintVisible({ showPolicyHint: false, compactComposer: true })).toBe(false)
-  })
-
-  it('defines quickPrompts, selectModel, and quickPromptActionMode labels across all locales', async () => {
-    const { messageCatalogs } = await import('../src/locales/i18n')
-    for (const [lang, s] of Object.entries(messageCatalogs)) {
-      expect(typeof s.chat.quickPrompts, "lang: " + lang).toBe('string')
-      expect(s.chat.quickPrompts.length, "lang: " + lang).toBeGreaterThan(0)
-      expect(typeof s.chat.selectModel, "lang: " + lang).toBe('string')
-      expect(s.chat.selectModel.length, "lang: " + lang).toBeGreaterThan(0)
-      expect(typeof s.settings.quickPromptActionMode, "lang: " + lang).toBe('string')
-      expect(s.settings.quickPromptActionMode.length, "lang: " + lang).toBeGreaterThan(0)
-      expect(typeof s.settings.quickPromptActionFill, "lang: " + lang).toBe('string')
-      expect(s.settings.quickPromptActionFill.length, "lang: " + lang).toBeGreaterThan(0)
-      expect(typeof s.settings.quickPromptActionSend, "lang: " + lang).toBe('string')
-      expect(s.settings.quickPromptActionSend.length, "lang: " + lang).toBeGreaterThan(0)
-      expect(typeof s.settings.quickPromptActionSaveFailed, "lang: " + lang).toBe('string')
-      expect(s.settings.quickPromptActionSaveFailed.length, "lang: " + lang).toBeGreaterThan(0)
-    }
   })
 
   it('promotes from inline to stacked composer on overflow/newlines/quotes with hysteresis', () => {

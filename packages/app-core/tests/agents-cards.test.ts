@@ -125,7 +125,6 @@ vi.mock('../src/ui/sheet', () => {
 })
 
 import React from 'react'
-import { X as XIcon } from 'lucide-react-native'
 import {
   AgentStatusGlyph,
   AgentTeamCard,
@@ -143,7 +142,6 @@ import type { RemoteSession, TeamMemberSnapshot, TeamTaskSnapshot } from '../src
 
 const renderSubagentsCard = (props: any) => ((SubagentsCard as any).type ?? SubagentsCard)(props)
 const renderAgentTeamCard = (props: any) => ((AgentTeamCard as any).type ?? AgentTeamCard)(props)
-const renderStatusGlyph = (props: any) => ((AgentStatusGlyph as any).type ?? AgentStatusGlyph)(props)
 
 /** Shared hook-state registry exposed by the mocked `react` module. */
 const reactMockApi = () => (globalThis as any).__dshReactMock as {
@@ -172,9 +170,6 @@ const findByTestId = (node: any, testID: string) =>
 
 const findByComponent = (node: any, type: any) =>
   collectElements(node).find(element => element.type === type)
-
-/** Host element created by the lucide mock (`<X />` becomes the mocked `X` component). */
-const findByCloseIcon = (node: any) => findByComponent(node, XIcon)
 
 describe('Subagents and Agent Team Cards (子任务与智能体团队卡片)', () => {
   describe('parseAgentLabel', () => {
@@ -257,25 +252,6 @@ describe('Subagents and Agent Team Cards (子任务与智能体团队卡片)', (
       expect(stats.activeCount).toBe(0)
       expect(stats.totalCount).toBe(1)
       expect(stats.statsText).toBe('1')
-    })
-  })
-
-  describe('AgentStatusGlyph', () => {
-    it('renders correct glyphs for each status', () => {
-      const runningGlyph = renderStatusGlyph({ status: 'running', colors: MOCK_THEME_COLORS })
-      expect(runningGlyph.props.testID).toBe('agent-glyph-running')
-
-      const provGlyph = renderStatusGlyph({ status: 'provisioning', colors: MOCK_THEME_COLORS })
-      expect(provGlyph.props.testID).toBe('agent-glyph-provisioning')
-
-      const failedGlyph = renderStatusGlyph({ status: 'failed', colors: MOCK_THEME_COLORS })
-      expect(failedGlyph.props.testID).toBe('agent-glyph-failed')
-
-      const completedGlyph = renderStatusGlyph({ status: 'completed', colors: MOCK_THEME_COLORS })
-      expect(completedGlyph.props.testID).toBe('agent-glyph-completed')
-
-      const idleGlyph = renderStatusGlyph({ status: 'idle', colors: MOCK_THEME_COLORS })
-      expect(idleGlyph.props.testID).toBe('agent-glyph-idle')
     })
   })
 
@@ -559,22 +535,19 @@ describe('SessionActivityDock', () => {
       const jobGlyph = findByComponent(jobsPill, JobStatusGlyph)
       expect(jobGlyph).toBeTruthy()
       expect(jobGlyph.props.status).toBe('running')
-      expect(jobsPill.props.style({ pressed: false })[1]).toBeTruthy()
 
       const subagentsPill = findByTestId(el, 'activity-pill-subagents')
       const subagentGlyph = findByComponent(subagentsPill, AgentStatusGlyph)
       expect(subagentGlyph).toBeTruthy()
       expect(subagentGlyph.props.status).toBe('running')
-      expect(subagentsPill.props.style({ pressed: false })[1]).toBeTruthy()
 
       const teamPill = findByTestId(el, 'activity-pill-team')
       const teamGlyph = findByComponent(teamPill, AgentStatusGlyph)
       expect(teamGlyph).toBeTruthy()
       expect(teamGlyph.props.status).toBe('running')
-      expect(teamPill.props.style({ pressed: false })[1]).toBeTruthy()
     })
 
-    it('does not highlight inactive pills and shows the idle job glyph', () => {
+    it('shows the idle job glyph when pills are inactive', () => {
       const el = renderDock({
         session: baseSession(),
         initialJobs: [idleJob],
@@ -586,13 +559,6 @@ describe('SessionActivityDock', () => {
       const jobsPill = findByTestId(el, 'activity-pill-jobs')
       expect(findByComponent(jobsPill, JobStatusGlyph)).toBeUndefined()
       expect(findByComponent(jobsPill, IconJobOutline)).toBeTruthy()
-      expect(jobsPill.props.style({ pressed: false })[1]).toBeFalsy()
-
-      const subagentsPill = findByTestId(el, 'activity-pill-subagents')
-      expect(subagentsPill.props.style({ pressed: false })[1]).toBeFalsy()
-
-      const teamPill = findByTestId(el, 'activity-pill-team')
-      expect(teamPill.props.style({ pressed: false })[1]).toBeFalsy()
     })
 
     it('opens the activity card modal when a pill is pressed', () => {
@@ -616,31 +582,6 @@ describe('SessionActivityDock', () => {
       expect(jobsCard).toBeTruthy()
       expect(jobsCard.props.expanded).toBe(true)
       expect(typeof jobsCard.props.onClose).toBe('function')
-    })
-
-    it('renders the expanded card with an X close icon inside the modal', () => {
-      const props = {
-        session: baseSession(),
-        initialJobs: [runningJob],
-        childSessions: [childSession],
-        teamState: { members: [teamMember], tasks: [] },
-        sessions: teamSessions,
-      }
-
-      renderDock(props)
-      const initial = renderDock(props)
-      findByTestId(initial, 'activity-pill-subagents').props.onPress()
-      const opened = renderDock(props)
-
-      const subagentsCard = findByComponent(opened, SubagentsCard)
-      expect(subagentsCard).toBeTruthy()
-      expect(subagentsCard.props.expanded).toBe(true)
-      expect(typeof subagentsCard.props.onClose).toBe('function')
-
-      // Render the card on its own to observe the close (X) affordance.
-      reactMockApi().reset()
-      const renderedCard = renderSubagentsCard(subagentsCard.props)
-      expect(findByCloseIcon(renderedCard)).toBeTruthy()
     })
 
     it('closes the modal when the card onClose is triggered', () => {

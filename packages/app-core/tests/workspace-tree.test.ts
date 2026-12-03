@@ -6,6 +6,7 @@ import {
   folderPath,
   getWorkspaceAncestors,
   owningParentFolder,
+  partitionPinnedSessions,
   reorderSessionIds,
   resolveSearchHitAncestors,
   type WorkspaceItemLike,
@@ -350,29 +351,34 @@ describe('workspace-tree utilities', () => {
       expect(sections[0]!.data.map(s => s.sessionId)).toEqual(['r1', 'r2'])
     })
 
-    it('integrates with real partitionPinned so pinned sessions lead in tree sections', () => {
-      const pinnedSessionIds = ['r1']
-      const partitionPinned = (items: RemoteSession[]) => {
-        const pinned = items.filter(s => pinnedSessionIds.includes(s.sessionId))
-        const ordinary = items.filter(s => !pinnedSessionIds.includes(s.sessionId))
-        return [...pinned, ...ordinary]
-      }
+    it('integrates with real partitionPinnedSessions so pinned harness/ACP sessions lead while codex and archived do not', () => {
+      const pinnedIds = new Set(['r1', 'c1', 'a1'])
+      const archivedIds = new Set(['a1'])
+      const ws = { ...rootWs, sessionIds: ['r2', 'c1', 'a1', 'r1'] }
+      const partitionPinned = (items: RemoteSession[]) =>
+        partitionPinnedSessions(items, pinnedIds, archivedIds)
 
       const sections = buildTreeSections({
         backend: 'harness',
-        wsList: [rootWs],
-        filteredSessions: [makeSession('r2', 200), makeSession('r1', 100)],
-        backendWorkspaces: [rootWs],
+        wsList: [ws],
+        filteredSessions: [
+          makeSession('r2', 300),
+          { ...makeSession('c1', 250), backend: 'codex' },
+          makeSession('a1', 200),
+          makeSession('r1', 100),
+        ],
+        backendWorkspaces: [ws],
         expandedWorkspaces: {},
         visibleCounts: {},
         manualOrders: {},
         orderBy: 'updated',
         searchQuery: '',
         partitionPinned,
+        pageSize: 10,
       })
 
-      // r1 is pinned, so even though r2 has higher updatedAt (200 vs 100), r1 leads
-      expect(sections[0]!.data.map(s => s.sessionId)).toEqual(['r1', 'r2'])
+      // r1 is pinned and unarchived, so it leads even with lowest updatedAt; codex c1 and archived a1 stay ordinary.
+      expect(sections[0]!.data.map(s => s.sessionId)).toEqual(['r1', 'r2', 'c1', 'a1'])
     })
   })
 })

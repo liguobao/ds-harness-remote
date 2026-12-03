@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { dshWebGrantSchema, dshWebLanGrantSchema } from '../../../packages/protocol/src/dsh-web'
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -13,7 +14,7 @@ let harmony: {
 beforeAll(async () => {
   const source = new URL('../entry/src/main/ets/net/DshWebGrant.ets', import.meta.url)
   const result = await build({
-    entryPoints: [decodeURIComponent(source.pathname)],
+    entryPoints: [fileURLToPath(source)],
     bundle: true,
     write: false,
     format: 'esm',

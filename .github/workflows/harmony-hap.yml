@@ -81,6 +81,38 @@ jobs:
           mkdir -p build/ci/sideload
           cp entry/build/default/outputs/default/*.hap build/ci/sideload/
 
+      - name: Build ohosTest HAP
+        run: |
+          hvigorw --no-daemon assembleHap --mode module -p module=entry@ohosTest -p product=default -p buildMode=debug
+          mkdir -p build/ci/ohostest
+          cp entry/build/default/outputs/ohosTest/*.hap build/ci/ohostest/
+
+      - name: Run HarmonyOS native tests when debug sideload target opted in
+        run: |
+          status="built-only (unsigned build)"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.signed }}" = "true" ]; then
+            status="built-only (release profile cannot hdc sideload per docs/harmony-client.md)"
+          fi
+          # Only run hdc aa test when the self-hosted runner explicitly opts in with a debug-sideload profile
+          # (HARMONY_RUN_OHOSTEST=1), never with a release distribution profile.
+          if [ "${HARMONY_RUN_OHOSTEST:-0}" = "1" ] && command -v hdc >/dev/null 2>&1; then
+            target="$(hdc list targets | tr -d '\r' | awk 'NF && $1 != "[Empty]" {print $1; exit}')"
+            if [ -n "$target" ]; then
+              hdc -t "$target" install -r build/ci/sideload/*.hap build/ci/ohostest/*.hap
+              out="$(hdc -t "$target" shell aa test -b dsh.r2049.huawei -m entry_test -s unittest OpenHarmonyTestRunner -s timeout 60000)"
+              printf '%s\n' "$out"
+              echo "$out" | grep -qE 'OHOS_REPORT_RESULT:.*Tests run: [1-9][0-9]*, Failure: 0, Error: 0' || exit 1
+              status="executed and passed on target $target"
+            else
+              status="built-only (HARMONY_RUN_OHOSTEST=1 set but no hdc target attached)"
+            fi
+          fi
+          {
+            echo "### HarmonyOS Verification Summary"
+            echo "- ohosTest HAP: compiled and staged in build/ci/ohostest/"
+            echo "- Native ohosTest run: $status"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload HAP artifact
         uses: actions/upload-artifact@v4
         with:
@@ -88,6 +120,7 @@ jobs:
           path: |
             apps/harmony/build/ci/release/*.hap
             apps/harmony/build/ci/sideload/*.hap
+            apps/harmony/build/ci/ohostest/*.hap
           if-no-files-found: error
 
       - name: Stage unsigned release HAP

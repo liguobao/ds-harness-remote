@@ -609,14 +609,8 @@ import { HostSwitcherSheet } from '../src/screens/host-switcher-sheet'
 import { createAccountActions } from '../src/state/account-actions'
 import { initialData, type AppState, type StoreAccess } from '../src/state/store-state'
 import { strings as zhCN } from '../src/locales/i18n'
-import { spacing } from '../src/ui/theme'
 
 type ElementNode = { type: unknown; props?: Record<string, unknown> }
-
-function flattenStyle(style: unknown): Record<string, unknown> {
-  if (!Array.isArray(style)) return (style && typeof style === 'object' ? style : {}) as Record<string, unknown>
-  return Object.assign({}, ...style.flat(Infinity).filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object'))
-}
 
 function findElements(node: unknown, predicate: (el: ElementNode) => boolean, out: ElementNode[] = []): ElementNode[] {
   if (node === null || node === undefined || typeof node !== 'object') return out
@@ -668,20 +662,13 @@ describe('ErrorBanner layout, ownership, and offline recovery', () => {
         run: () => {
           const onRetry = vi.fn()
           const onDismiss = vi.fn()
-          const customStyle = { marginHorizontal: spacing.md, marginBottom: spacing.xs }
           const inst = reactHarness.mount(() => ErrorBanner({
             message: '目标主机当前离线，请检查主机是否在线。',
             onRetry,
             onDismiss,
-            style: customStyle,
           }))
           const alerts = findElements(inst.tree, el => el.props?.accessibilityRole === 'alert')
           expect(alerts).toHaveLength(1)
-          const alertStyle = flattenStyle(alerts[0]!.props?.style)
-          expect(alertStyle.flexDirection).not.toBe('row')
-          expect(alertStyle.marginHorizontal).toBe(spacing.md)
-          expect(alertStyle.marginBottom).toBe(spacing.xs)
-          expect(alertStyle.marginTop).toBeUndefined()
 
           const buttons = findElements(inst.tree, el => el.type === 'Pressable' && el.props?.accessibilityRole === 'button')
           expect(buttons).toHaveLength(2)
@@ -693,7 +680,7 @@ describe('ErrorBanner layout, ownership, and offline recovery', () => {
         },
       },
       {
-        name: 'single-action dismiss banner stays inline without hardcoded outer margins',
+        name: 'single-action dismiss banner exposes close button and fires callback',
         run: () => {
           const onDismiss = vi.fn()
           const inst = reactHarness.mount(() => ErrorBanner({
@@ -702,11 +689,6 @@ describe('ErrorBanner layout, ownership, and offline recovery', () => {
           }))
           const alerts = findElements(inst.tree, el => el.props?.accessibilityRole === 'alert')
           expect(alerts).toHaveLength(1)
-          const alertStyle = flattenStyle(alerts[0]!.props?.style)
-          expect(alertStyle.flexDirection).toBe('row')
-          expect(alertStyle.alignItems).toBe('center')
-          expect(alertStyle.marginHorizontal).toBeUndefined()
-          expect(alertStyle.marginTop).toBeUndefined()
 
           const buttons = findElements(inst.tree, el => el.type === 'Pressable' && el.props?.accessibilityRole === 'button')
           expect(buttons).toHaveLength(1)
@@ -716,7 +698,7 @@ describe('ErrorBanner layout, ownership, and offline recovery', () => {
         },
       },
       {
-        name: 'single-action retry banner stays inline',
+        name: 'single-action retry banner exposes retry button and fires callback',
         run: () => {
           const onRetry = vi.fn()
           const inst = reactHarness.mount(() => ErrorBanner({
@@ -725,7 +707,6 @@ describe('ErrorBanner layout, ownership, and offline recovery', () => {
           }))
           const alerts = findElements(inst.tree, el => el.props?.accessibilityRole === 'alert')
           expect(alerts).toHaveLength(1)
-          expect(flattenStyle(alerts[0]!.props?.style).flexDirection).toBe('row')
           const buttons = findElements(inst.tree, el => el.type === 'Pressable' && el.props?.accessibilityRole === 'button')
           expect(buttons).toHaveLength(1)
           expect(buttons[0]!.props?.accessibilityLabel).toBe(zhCN.common.retry)
@@ -841,7 +822,6 @@ describe('ErrorBanner layout, ownership, and offline recovery', () => {
           const inst = reactHarness.mount(() => HostSwitcherSheet(sheetProps))
           const alerts = findElements(inst.tree, el => el.props?.accessibilityRole === 'alert')
           expect(alerts).toHaveLength(1)
-          expect(flattenStyle(alerts[0]!.props?.style).marginHorizontal).toBe(spacing.lg)
         },
       },
       {

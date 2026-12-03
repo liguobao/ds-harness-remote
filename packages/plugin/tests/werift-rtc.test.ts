@@ -650,11 +650,7 @@ describe('werift RTC backend', () => {
     await responder.close()
   }, 20_000)
 
-  it('establishes an ordered DataChannel through the isolated native helper when available', async () => {
-    if (!hasNativeRtc()) {
-      expect(true).toBe(true)
-      return
-    }
+  it.runIf(hasNativeRtc())('establishes an ordered DataChannel through the isolated native helper when available', async () => {
     const factory = buildExternalNativeRtcFactory(process.execPath)
 
     const received: Uint8Array[] = []

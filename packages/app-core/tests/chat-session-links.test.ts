@@ -25,6 +25,7 @@ import {
   classifyDshWebBrand,
   classifyDshLinkPath,
 } from '../src/ui/link-helpers'
+import { classifyDshFileType } from '../src/ui/file-glyph'
 
 describe('会话链接排版与交互系统 (Link & Citation System)', () => {
   beforeEach(() => {
@@ -171,6 +172,18 @@ describe('会话链接排版与交互系统 (Link & Citation System)', () => {
       expect(decodeSessionMentionUri('dsh-session:ImFiIg==')).toBe('ab')
       expect(decodeSessionMentionUri('dsh-session:ImFiIh==')).toBeUndefined()
     })
+
+    it('解码无填充 base64url、UTF-8 多字节及空白包裹的会话链接，并拒绝非字符串 JSON', () => {
+      const encode = (json: string, unpadded = false) => {
+        const b64 = Buffer.from(json, 'utf8').toString('base64')
+        return `dsh-session:${unpadded ? b64.replace(/=+$/u, '').replace(/\+/gu, '-').replace(/\//gu, '_') : b64}`
+      }
+      expect(decodeSessionMentionUri(encode(JSON.stringify('session-id-123'), true))).toBe('session-id-123')
+      expect(decodeSessionMentionUri(`  ${encode(JSON.stringify('会话-🚀'))}  `)).toBe('会话-🚀')
+      for (const raw of ['123', 'null', '{"id":"abc"}', '""', 'not json']) {
+        expect(decodeSessionMentionUri(encode(raw))).toBeUndefined()
+      }
+    })
   })
 
   describe('2. 引用角标检测 (isCitationLink)', () => {
@@ -292,18 +305,38 @@ describe('会话链接排版与交互系统 (Link & Citation System)', () => {
       expect(res).toBe(true)
       expect(mockOpenURL).toHaveBeenCalledTimes(1)
       expect(mockOpenURL).toHaveBeenCalledWith('https://github.com')
+
+      expect(openSafeExternalUrl('HTTPS://EXAMPLE.COM/A')).toBe(true)
+      expect(mockOpenURL).toHaveBeenLastCalledWith('HTTPS://EXAMPLE.COM/A')
+
+      expect(openSafeExternalUrl('http://example.com/a')).toBe(true)
+      expect(mockOpenURL).toHaveBeenLastCalledWith('http://example.com/a')
+
+      expect(openSafeExternalUrl('www.example.com/docs')).toBe(true)
+      expect(mockOpenURL).toHaveBeenLastCalledWith('https://www.example.com/docs')
+
+      expect(openSafeExternalUrl('   https://example.com   ')).toBe(true)
+      expect(mockOpenURL).toHaveBeenLastCalledWith('https://example.com')
     })
 
-    it('允许 mailto 协议', () => {
+    it('允许 mailto 协议并在 openURL 异步拒绝时吞掉未捕获拒绝', async () => {
       const res = openSafeExternalUrl('mailto:test@example.com')
       expect(res).toBe(true)
       expect(mockOpenURL).toHaveBeenCalledWith('mailto:test@example.com')
+
+      mockOpenURL.mockImplementationOnce(() => Promise.reject(new Error('no handler')))
+      expect(openSafeExternalUrl('https://example.com')).toBe(true)
+      await Promise.resolve()
     })
 
     it('绝对阻断危险伪协议，零调用系统 openURL', () => {
       expect(openSafeExternalUrl('javascript:void(0)')).toBe(false)
+      expect(openSafeExternalUrl('JavaScript:alert(1)')).toBe(false)
+      expect(openSafeExternalUrl('vbscript:msgbox(1)')).toBe(false)
+      expect(openSafeExternalUrl('intent://scan#Intent;scheme=zxing;end')).toBe(false)
       expect(openSafeExternalUrl('file:///sdcard/test.txt')).toBe(false)
       expect(openSafeExternalUrl('data:text/plain;hello')).toBe(false)
+      expect(openSafeExternalUrl('')).toBe(false)
       expect(mockOpenURL).not.toHaveBeenCalled()
     })
 
@@ -412,6 +445,15 @@ describe('会话链接排版与交互系统 (Link & Citation System)', () => {
     })
 
     it('文件类型与图标分类映射完整覆盖 (代码、文档、图片、目录与通用)', () => {
+      expect(classifyDshFileType('1000000161.png')).toBe('image')
+      expect(classifyDshFileType('src/main.ts')).toBe('code')
+      expect(classifyDshFileType('script.py')).toBe('code')
+      expect(classifyDshFileType('docs/guide.md')).toBe('markdown')
+      expect(classifyDshFileType('report.pdf')).toBe('pdf')
+      expect(classifyDshFileType('sheet.xlsx')).toBe('excel')
+      expect(classifyDshFileType('deck.pptx')).toBe('ppt')
+      expect(classifyDshFileType('doc.docx')).toBe('word')
+
       expect(classifyDshLinkPath('src/resolver.js')).toBe('code')
       expect(classifyDshLinkPath('src/resolver.ts')).toBe('code')
       expect(classifyDshLinkPath('package.json')).toBe('code')

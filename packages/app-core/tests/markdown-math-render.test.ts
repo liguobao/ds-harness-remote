@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import MarkdownIt from 'markdown-it'
 import { installMath } from '../src/ui/markdown-math'
 import { preprocessTeX, renderMathSvg } from '../src/ui/math-svg'
-import { getFileGlyph, markdownFilePath, classifyDshFileType, classifyDshLinkPath, getDshCategoryTheme } from '../src/ui/file-glyph'
 
 describe('markdown math delimiters and TeX preprocessing', () => {
   it('correctly matches TeX delimiters \\( \\) and \\[ \\] alongside $$ and $', () => {
@@ -48,40 +47,5 @@ describe('markdown math delimiters and TeX preprocessing', () => {
     const qp = renderMathSvg('\\min_{\\ddot{\\mathbf{q}}, \\mathbf{f}} \\frac{1}{2} \\|\\dot{\\mathbf{v}} - \\dot{\\mathbf{v}}^\\text{des}\\|^2_W', true)
     expect(qp).toBeDefined()
     expect(qp!.xml).toContain('<svg')
-  })
-})
-
-describe('file glyphs and markdown file links', () => {
-  it('correctly classifies image files with official DSH theme and link glyph', () => {
-    expect(classifyDshFileType('1000000161.png')).toBe('image')
-    expect(classifyDshLinkPath('1000000161.png')).toBe('image')
-    const theme = getDshCategoryTheme('image')
-    expect(theme.color).toBe('rgb(139, 118, 246)')
-  })
-
-  it('correctly classifies code files with official DSH code category', () => {
-    expect(classifyDshFileType('src/main.ts')).toBe('code')
-    expect(classifyDshLinkPath('src/main.ts')).toBe('code')
-    expect(classifyDshFileType('script.py')).toBe('code')
-  })
-
-  it('resolves relative workspace markdown file paths while rejecting external URLs', () => {
-    expect(markdownFilePath('1000000161.png')).toBe('1000000161.png')
-    expect(markdownFilePath('./docs/report.pdf')).toBe('docs/report.pdf')
-    expect(markdownFilePath('https://example.com/pic.png')).toBeUndefined()
-  })
-
-  it('verifies code fences containing link syntax are not parsed as real link tokens', () => {
-    const parser = new MarkdownIt({ html: false })
-    const md = 'Here is code:\n```markdown\n[example](./example.ts)\n```\nAnd a real link [real](1000000161.png)'
-    const tokens = parser.parse(md, {})
-    const fence = tokens.find(t => t.type === 'fence')
-    expect(fence).toBeDefined()
-    expect(fence!.content).toContain('[example](./example.ts)')
-
-    const inlines = tokens.filter(t => t.type === 'inline').flatMap(t => t.children ?? [])
-    const links = inlines.filter(c => c.type === 'link_open')
-    expect(links.length).toBe(1)
-    expect(links[0]!.attrGet('href')).toBe('1000000161.png')
   })
 })

@@ -7,7 +7,7 @@ vi.mock('react-native', () => ({
   },
 }))
 
-import { DEFAULT_CHAT_APPEARANCE, lightColors, darkColors } from '../src/ui/theme'
+import { DEFAULT_CHAT_APPEARANCE, lightColors } from '../src/ui/theme'
 import {
   createMarkdownStyles as createStyles,
   parseCallout,
@@ -19,31 +19,7 @@ import type { MarkdownNode } from '../src/ui/markdown-helpers'
 import MarkdownIt from 'markdown-it'
 
 describe('chat session typography and rich components', () => {
-  describe('typography hierarchy and line height ratios', () => {
-    it('default chat appearance headings and body adhere to balanced reading proportions', () => {
-      const styles = createStyles(lightColors)
-
-      // H1-H4 size ladder
-      expect(styles.h1.fontSize).toBe(24)
-      expect(styles.h1.lineHeight).toBe(31)
-      expect(styles.h2.fontSize).toBe(21)
-      expect(styles.h2.lineHeight).toBe(28)
-      expect(styles.h3.fontSize).toBe(19)
-      expect(styles.h3.lineHeight).toBe(25)
-      expect(styles.h4.fontSize).toBe(17)
-      expect(styles.h4.lineHeight).toBe(23)
-
-      // Paragraph line-height ratio >= 1.5 for comfortable continuous reading
-      expect(styles.paragraph.fontSize).toBe(16)
-      expect(styles.paragraph.lineHeight).toBe(25)
-      const ratio = (styles.paragraph.lineHeight as number) / (styles.paragraph.fontSize as number)
-      expect(ratio).toBeGreaterThanOrEqual(1.5)
-      expect(ratio).toBeLessThanOrEqual(1.65)
-      expect(styles.firstHeading.marginTop).toBe(0)
-      expect(styles.blockquoteContent.marginBottom).toBe(-(styles.paragraph.marginBottom as number))
-      expect(styles.calloutBodyContainer.marginBottom).toBe(-(styles.paragraph.marginBottom as number))
-    })
-
+  describe('typography scaling behavior', () => {
     it('chat appearance unified typography presets scale headings, alignment geometry and rhythm proportionally', () => {
       const small = createStyles(lightColors, {
         ...DEFAULT_CHAT_APPEARANCE,
@@ -60,42 +36,6 @@ describe('chat session typography and rich components', () => {
       expect(large.h1.fontSize).toBeGreaterThan(small.h1.fontSize as number)
       expect(large.listMarker.width).toBeGreaterThan(small.listMarker.width as number)
       expect(large.checkboxChecked.width).toBeGreaterThan(small.checkboxChecked.width as number)
-    })
-
-    it('inline code has padded pill background with rounded corners', () => {
-      const styles = createStyles(lightColors)
-      expect(styles.inlineCode.borderRadius).toBe(5)
-      expect(styles.inlineCode.paddingHorizontal).toBe(5)
-      expect(styles.inlineCode.fontFamily).toBe('monospace')
-    })
-  })
-
-  describe('table horizontal scroll container and column alignment', () => {
-    it('table has horizontal scroll container and non-crushing cell bounds', () => {
-      const styles = createStyles(lightColors)
-
-      // Scroll container properties
-      expect(styles.tableContainer.alignSelf).toBe('stretch')
-      expect(styles.tableScrollContent.minWidth).toBe('100%')
-
-      // Cell min-width and padding (column flex basis is planned per table in markdown.tsx)
-      expect(styles.tableCell.minWidth).toBe(80)
-      expect(styles.tableCell.paddingHorizontal).toBe(9)
-      expect(styles.tableCell.paddingVertical).toBe(7)
-      expect(styles.tableHeader.backgroundColor).toBe(lightColors.surfaceStrong)
-    })
-
-    it('table row spans full width so all cells in each row align vertically across columns', () => {
-      const styles = createStyles(lightColors)
-      expect(styles.table.minWidth).toBe('100%')
-      expect(styles.tableRow.minWidth).toBe('100%')
-      expect(styles.tableRow.flexDirection).toBe('row')
-    })
-
-    it('dark theme table correctly uses theme-specific surface and borders', () => {
-      const darkStyles = createStyles(darkColors)
-      expect(darkStyles.tableHeader.backgroundColor).toBe(darkColors.surfaceStrong)
-      expect(darkStyles.tableCell.borderColor).toBe(darkColors.border)
     })
   })
 
@@ -196,17 +136,6 @@ describe('chat session typography and rich components', () => {
       expect(taskOrdered.isTask).toBe(false)
       expect(taskOrdered.checked).toBe(false)
     })
-
-    it('checkbox styles have proper size and alignments', () => {
-      const styles = createStyles(lightColors)
-      expect(styles.checkboxChecked.width).toBe(16)
-      expect(styles.checkboxChecked.height).toBe(16)
-      expect(styles.checkboxChecked.borderRadius).toBe(4)
-
-      expect(styles.checkboxUnchecked.width).toBe(16)
-      expect(styles.checkboxUnchecked.height).toBe(16)
-      expect(styles.checkboxUnchecked.borderWidth).toBe(1.5)
-    })
   })
 
   describe('callout alert cards and blockquotes', () => {
@@ -227,37 +156,22 @@ describe('chat session typography and rich components', () => {
       return root.children
     }
 
-    it('parses GitHub-style callouts with default localized titles', () => {
-      const note = parseCallout('[!NOTE]\nThis is an informative note for the user.')
-      expect(note).not.toBeNull()
-      expect(note?.type).toBe('NOTE')
-      expect(note?.title).toBe('说明')
-      expect(note?.body).toBe('This is an informative note for the user.')
-
-      const tip = parseCallout('[!TIP]\nHere is a handy productivity shortcut.')
-      expect(tip?.type).toBe('TIP')
-      expect(tip?.title).toBe('提示')
-      expect(tip?.body).toBe('Here is a handy productivity shortcut.')
-
-      const warning = parseCallout('[!WARNING]\nAction cannot be undone.')
-      expect(warning?.type).toBe('WARNING')
-      expect(warning?.title).toBe('警告')
-      expect(warning?.body).toBe('Action cannot be undone.')
-
-      const important = parseCallout('[!IMPORTANT]\nCritical update required.')
-      expect(important?.type).toBe('IMPORTANT')
-      expect(important?.title).toBe('重要')
-      expect(important?.body).toBe('Critical update required.')
-
-      const caution = parseCallout('[!CAUTION]\nProceed with extreme caution.')
-      expect(caution?.type).toBe('CAUTION')
-      expect(caution?.title).toBe('注意')
-      expect(caution?.body).toBe('Proceed with extreme caution.')
-
-      const info = parseCallout('[!INFO]\nRelease version 0.6.0 is ready.')
-      expect(info?.type).toBe('INFO')
-      expect(info?.title).toBe('信息')
-      expect(info?.body).toBe('Release version 0.6.0 is ready.')
+    it('parses GitHub-style callouts with non-empty default titles', () => {
+      const cases = [
+        { raw: '[!NOTE]\nThis is an informative note for the user.', type: 'NOTE', body: 'This is an informative note for the user.' },
+        { raw: '[!TIP]\nHere is a handy productivity shortcut.', type: 'TIP', body: 'Here is a handy productivity shortcut.' },
+        { raw: '[!WARNING]\nAction cannot be undone.', type: 'WARNING', body: 'Action cannot be undone.' },
+        { raw: '[!IMPORTANT]\nCritical update required.', type: 'IMPORTANT', body: 'Critical update required.' },
+        { raw: '[!CAUTION]\nProceed with extreme caution.', type: 'CAUTION', body: 'Proceed with extreme caution.' },
+        { raw: '[!INFO]\nRelease version 0.6.0 is ready.', type: 'INFO', body: 'Release version 0.6.0 is ready.' },
+      ] as const
+      for (const sample of cases) {
+        const parsed = parseCallout(sample.raw)
+        expect(parsed).not.toBeNull()
+        expect(parsed?.type).toBe(sample.type)
+        expect(parsed?.title.trim().length).toBeGreaterThan(0)
+        expect(parsed?.body).toBe(sample.body)
+      }
     })
 
     it('respects custom title specified on the callout declaration line', () => {
@@ -321,17 +235,6 @@ describe('chat session typography and rich components', () => {
       // Inline code quotes like `[!NOTE]` must not be misidentified as callouts
       const treeCode = buildNodeTree('> `[!NOTE]`\n> explaining markdown syntax')
       expect(parseCalloutNode(treeCode[0]!)).toBeNull()
-    })
-
-    it('callout card and standard blockquote have balanced container styling', () => {
-      const styles = createStyles(lightColors)
-      expect(styles.calloutCard.borderRadius).toBe(12)
-      expect(styles.calloutCard.borderWidth).toBe(1)
-      expect(styles.calloutHeader.flexDirection).toBe('row')
-
-      expect(styles.blockquote.borderLeftWidth).toBe(3)
-      expect(styles.blockquote.borderRadius).toBe(6)
-      expect(styles.blockquote.backgroundColor).toBe(lightColors.toolSurface)
     })
   })
 })

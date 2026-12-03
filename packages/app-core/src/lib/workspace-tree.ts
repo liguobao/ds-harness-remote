@@ -10,6 +10,26 @@
  */
 
 import type { RemoteSession } from '../types'
+import { isAcpManagedBackend } from './workspace-key'
+
+/** Place pinned non-archived harness/ACP sessions ahead of ordinary items while preserving relative order. */
+export function partitionPinnedSessions(
+  items: readonly RemoteSession[],
+  pinnedIds: ReadonlySet<string>,
+  archivedIds: ReadonlySet<string>,
+): RemoteSession[] {
+  const pinned: RemoteSession[] = []
+  const ordinary: RemoteSession[] = []
+  for (const session of items) {
+    const backend = session.backend ?? 'harness'
+    const isPinned = (backend === 'harness' || isAcpManagedBackend(backend))
+      && pinnedIds.has(session.sessionId)
+      && !archivedIds.has(session.sessionId)
+    if (isPinned) pinned.push(session)
+    else ordinary.push(session)
+  }
+  return [...pinned, ...ordinary]
+}
 
 /** Normalize separators for comparison without interpreting POSIX backslashes as separators. */
 export function folderPath(path: string): string {
