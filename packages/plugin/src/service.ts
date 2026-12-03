@@ -58,6 +58,8 @@ import { AcpRemoteGateway } from './acp/gateway.js'
 import { AcpWorkspaceStore } from './acp/workspace-store.js'
 import type { AcpPeerBridge, PublishAcpFrame } from './acp/peer-bridge.js'
 import { RpcError, workspaceFileFailure } from './safe-error.js'
+// [model-sharing] Type-only: the lending host is constructed by the caller.
+import type { ModelShareHost } from './model-share/host.js'
 import { CodexWorkspaceBridge, CodexWorkspaceState, type RemoteTerminalSpawner } from './codex-workspace-bridge.js'
 
 export interface HostConnectedClient {
@@ -133,6 +135,9 @@ export class HostPluginRuntime {
     resolveDshWeb?: () => DshWebRuntime | undefined,
     private readonly codexStartupGraceMs: number = CODEX_STARTUP_GRACE_MS,
     attachmentHostPath?: (ref: MessageFileAttachment) => string | undefined,
+    // [model-sharing] Lending factory. Resolved lazily so a Host without the
+    // `llm` service simply lends nothing instead of failing to start.
+    private readonly modelShareFactory?: (deviceId: string) => ModelShareHost | undefined,
   ) {
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
@@ -336,6 +341,9 @@ export class HostPluginRuntime {
           event => send(createEvent('attention.follow.event', event)),
         ),
         context.enableLargeSecureMessages,
+        // [model-sharing] Lending is per-connection because the grant check
+        // needs the authenticated peer device id.
+        this.modelShareFactory?.(context.peerDeviceId),
       )
     }, this.logger)
     if (config.serverUrl !== undefined) {

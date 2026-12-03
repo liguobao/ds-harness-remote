@@ -27,6 +27,14 @@ import { HostLogStore, resolveHostLogPath } from './host-log-store.js'
 import { SafeLogger, type LogLevel } from './logging.js'
 import { safeStartupError } from './safe-error.js'
 import { HostPluginRuntime } from './service.js'
+// [model-sharing] Cross-device model lending/borrowing.
+import {
+  BorrowerRuntime,
+  ModelShareHost,
+  ModelShareStoreFile,
+  type LlmLike,
+  type LlmRegistryLike,
+} from './model-share/index.js'
 import type { ScheduleCreateService } from './harness-remote-bridge.js'
 import { ClientServerApi } from './server-api.js'
 import { ServerCredentialStore } from './server-credentials.js'
@@ -323,6 +331,9 @@ async function activate(
   let startup: Promise<void> | undefined
   let replacement: Promise<{ client: ClientModeRuntime | undefined; host: HostPluginRuntime }> | undefined
   let controlRuntime: PluginControlRuntime | undefined
+  // [model-sharing] Borrow-side runtimes and the last sync trigger.
+  const modelShareBorrowers: BorrowerRuntime[] = []
+  let borrowerSync: (() => Promise<void>) | undefined
   try {
     const nativeTypertGateway = ctx.get('typertGateway') as TypertGatewayLike
     // Only the authenticated ConnectionController callback creates per-connection
@@ -382,6 +393,18 @@ async function activate(
           : serverStorageDirectory(defaultIdentityDirectory, nextConfig.serverUrl, 'host'),
         role: 'host',
       })
+      // [model-sharing] BEGIN — one store for both directions; one lending
+      // factory per connection (bound to the authenticated peer device).
+      const modelShareEnabled = nextConfig.modelShare.enabled
+      const modelShareStore = new ModelShareStoreFile(defaultIdentityDirectory)
+      const lendingFactory = modelShareEnabled
+        ? (deviceId: string) => {
+            const llm = ctx.get('llm', false) as LlmLike | undefined
+            if (llm === undefined) return undefined
+            return new ModelShareHost(llm, modelShareStore, logger, deviceId)
+          }
+        : undefined
+      // [model-sharing] END
       const nextRuntime = new HostPluginRuntime(
         nextConfig,
         hostIdentities,
@@ -408,6 +431,8 @@ async function activate(
             { fileHostPath?(ref: MessageFileAttachment): string | undefined } | undefined
           return attachments?.fileHostPath?.(ref)
         },
+        // [model-sharing] Lending factory for this Host connection.
+        lendingFactory,
       )
 
       let nextClientRuntime: ClientModeRuntime | undefined
@@ -425,6 +450,40 @@ async function activate(
           nextRuntime,
         )
       }
+
+      // [model-sharing] BEGIN — borrow-side wiring. A provider appears in the
+      // local selector only when this machine both enables the source and the
+      // Host still lends the model; both sides are consulted on every sync.
+      const llmRegistry = ctx.get('llm', false) as LlmRegistryLike | undefined
+      if (modelShareEnabled && llmRegistry !== undefined && nextClientRuntime !== undefined) {
+        const borrower = new BorrowerRuntime(llmRegistry, modelShareStore, logger)
+        modelShareBorrowers.push(borrower)
+        const clientRuntimeForSync = nextClientRuntime
+        const syncBorrowed = async (): Promise<void> => {
+          if (closed) return
+          const { borrower: policy } = await modelShareStore.read()
+          // Withdraw sources that are no longer configured, so disabling a
+          // source takes effect without waiting for a restart.
+          for (const hostId of borrower.activeHosts()) {
+            if (policy.sources[hostId]?.enabled !== true) borrower.unregister(hostId)
+          }
+          for (const [hostId, source] of Object.entries(policy.sources)) {
+            if (!source.enabled) continue
+            const deviceName = source.hostName ?? hostId
+            const transport = clientRuntimeForSync.createModelShareTransport(hostId, deviceName)
+            await borrower.refresh(hostId, deviceName, {
+              ...transport,
+              list: () => clientRuntimeForSync.listSharedModels(hostId),
+            }).catch(() => undefined)
+          }
+        }
+        // Run once at startup, then on every policy-file change so the CLI and
+        // a hand-edited JSON take effect without restarting the Harness.
+        void syncBorrowed()
+        borrowerSync = syncBorrowed
+        modelShareStore.watch(() => { void syncBorrowed() })
+      }
+      // [model-sharing] END
 
       return { runtime: nextRuntime, clientRuntime: nextClientRuntime }
     }
@@ -563,6 +622,16 @@ async function activate(
       closed = true
       clientActive = false
       updateChecker.stop()
+      // [model-sharing] Withdraw borrowed providers before the runtimes that
+      // serve them go away, so the selector never keeps dead entries.
+      for (const borrower of modelShareBorrowers.splice(0)) {
+        try {
+          borrower.close()
+        } catch {
+          // Best-effort: a failed disposal must not block plugin shutdown.
+        }
+      }
+      borrowerSync = undefined
       await disposeControl?.()
       await replacement?.catch(() => undefined)
       await clientRuntime?.close()

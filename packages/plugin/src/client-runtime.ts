@@ -62,6 +62,8 @@ import type { TypertGatewayLike } from './typert-gateway-contract.js'
 import { TypertGatewaySwitch } from './typert-gateway-switch.js'
 import type { WeriftFactoryOptions } from './werift-rtc.js'
 import { loadNodeRtcFactory } from './werift-rtc.js'
+// [model-sharing] Borrowed-model transport types.
+import type { BorrowTransport, SharedModel } from './model-share/index.js'
 
 export class ClientModeRuntime {
   private async connect(targetDeviceId: string, signal?: AbortSignal): Promise<ConnectedRemote> {
@@ -152,6 +154,42 @@ export class ClientModeRuntime {
     if (this.closed) throw new ClientModeError('CANCELLED', 'The Remote runtime is closed.')
     return this.sessionTools.run(operation, args, signal)
   }
+
+  // [model-sharing] BEGIN — a transport bound to one lending Host. It reuses
+  // the same warm connection that the Remote UI uses (`withToolRemote`), so
+  // borrowed model calls never open a second Control connection.
+  createModelShareTransport(hostId: string, hostName: string): BorrowTransport {
+    const rpc = <T>(method: string, params: unknown, signal?: AbortSignal): Promise<T> =>
+      this.withToolRemote(hostId, signal ?? this.remoteLifetime.signal, async (remote, activeSignal) =>
+        await remote.client.rpc(method, params, activeSignal) as T)
+    return {
+      hostId,
+      hostName,
+      models: () => [],
+      open: async request => await rpc<{ streamId: string }>('model.share.open', request),
+      drain: async (streamId, waitMs) =>
+        await rpc<{ chunks: readonly unknown[]; done: boolean; finished?: { reason: string; failure?: { code: string; message: string } } }>(
+          'model.share.chunk', { streamId, waitMs }),
+      close: async streamId => {
+        await rpc('model.share.close', { streamId }).catch(() => undefined)
+      },
+    }
+  }
+
+  /** List what one Host lends to this device. */
+  async listSharedModels(hostId: string, signal?: AbortSignal): Promise<{
+    enabled: boolean
+    models: readonly SharedModel[]
+    accepting: boolean
+  }> {
+    return await this.withToolRemote(hostId, signal ?? this.remoteLifetime.signal, async (remote, activeSignal) =>
+      await remote.client.rpc('model.share.list', {}, activeSignal) as {
+        enabled: boolean
+        models: readonly SharedModel[]
+        accepting: boolean
+      })
+  }
+  // [model-sharing] END
 
   constructor(
     private readonly config: ResolvedConfig,
