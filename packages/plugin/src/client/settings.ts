@@ -28,6 +28,7 @@ import type {
   PluginConfigureResult,
   PluginSettingsView,
   RemoteStatus,
+  RemoteToolsPreference,
   SidebarEntryPreference,
   SidebarEntryStyle,
 } from './types.js'
@@ -61,6 +62,7 @@ export function createRemotePluginOptions(React: ClientReact) {
     onSignIn?: () => void
     preferredQrProvider?: string
     sidebarEntry?: SidebarEntryPreference
+    remoteTools?: RemoteToolsPreference
     t: Translate
     view?: 'summary' | 'page'
   }): unknown {
@@ -80,7 +82,7 @@ export function createRemotePluginOptions(React: ClientReact) {
     const [editingServer, setEditingServer] = React.useState(false)
     const serverDraftEdited = React.useRef(false)
     const [remoteToolsBusy, setRemoteToolsBusy] = React.useState(false)
-    const [remoteToolsEnabled, setRemoteToolsEnabled] = React.useState(true)
+    const [remoteToolsEnabled, setRemoteToolsEnabled] = React.useState(() => props.remoteTools?.read?.() ?? true)
     const [associations, setAssociations] = React.useState<Partial<Record<'host' | 'client', PluginAssociation>>>({})
     const [loaded, setLoaded] = React.useState(false)
     const [writable, setWritable] = React.useState(false)
@@ -168,7 +170,9 @@ export function createRemotePluginOptions(React: ClientReact) {
       if (!serverDraftEdited.current) setServerUrl(view.config.serverUrl ?? 'https://dsh.r2049.cn')
       setTerminalEnabled(view.config.terminal?.enabled ?? true)
       setDebugLogging(view.config.logLevel === 'debug')
-      setRemoteToolsEnabled(view.config.remoteTools?.enabled ?? true)
+      const nextRemoteToolsEnabled = view.config.remoteTools?.enabled !== false
+      setRemoteToolsEnabled(nextRemoteToolsEnabled)
+      props.remoteTools?.publish(nextRemoteToolsEnabled)
       setSidebarEntry(view.config.sidebar?.entry ?? 'standard')
       props.sidebarEntry?.publish(view.config.sidebar?.entry ?? 'standard')
       setAcpBackends((view.config.acp?.backends ?? []).map(item => ({ id: item.id, enabled: item.enabled !== false })))

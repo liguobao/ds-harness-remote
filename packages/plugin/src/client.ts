@@ -7,6 +7,7 @@ import { useAccountVerification } from './client/account-verification.js'
 import { ControlRouteUnavailableError, unwrapControlResult } from './client/control-result.js'
 import { pendingWorkspaceSelectionKey, storedWorkspaceSelection, workspacesReady } from './client/navigation.js'
 import { connectedProgress, connectionErrorMessage, messageOf } from './client/presentation.js'
+import { installRemoteHostMentionSource, type InputTriggersServiceLike } from './client/host-mention.js'
 import { createRemoteProgressView, runConnectHostProgress } from './client/progress.js'
 import { createRemotePluginOptions } from './client/settings.js'
 import { installStyle, installTerminalAvailabilityNotice } from './client/shell.js'
@@ -17,6 +18,7 @@ import type {
   RemoteConnectionProgress,
   RemoteDevice,
   RemoteStatus,
+  RemoteToolsPreference,
   RemoteWorkspaceSelection,
   SessionsClientServiceLike,
   SidebarEntryPreference,
@@ -377,6 +379,20 @@ window.__ModuleLoader__.load({
           for (const listener of sidebarEntryListeners) listener()
         },
       }
+      let remoteToolsEnabled: boolean | undefined
+      const remoteToolsListeners = new Set<() => void>()
+      const remoteTools: RemoteToolsPreference = {
+        read: () => remoteToolsEnabled,
+        subscribe: (listener) => {
+          remoteToolsListeners.add(listener)
+          return () => { remoteToolsListeners.delete(listener) }
+        },
+        publish: (enabled) => {
+          if (enabled === remoteToolsEnabled) return
+          remoteToolsEnabled = enabled
+          for (const listener of [...remoteToolsListeners]) listener()
+        },
+      }
       let controlRouteRetryAfter = 0
       let controlRouteBackoffIndex = 0
       const control = async <T,>(endpoint: string, payload: unknown = {}): Promise<T> => {
@@ -521,68 +537,19 @@ window.__ModuleLoader__.load({
       }, React.createElement('rect', { x: 1.5, y: 2.5, width: 13, height: 9, rx: 1.5 }),
         React.createElement('path', { d: 'M5 14h6M8 11.5v2.5' }))
       ctx.inject(['inputTriggers'], inputContext => {
-        const hostCache = new Map<string, RemoteDevice>()
         inputContext.effect(() => {
-          const inputTriggers = (inputContext as unknown as { inputTriggers: { registerSource(source: unknown): () => void } }).inputTriggers
-          const source = {
-            trigger: '@',
-            name: '主机',
-            order: -20,
-            showGroupTitle: true,
-            candidates: async (_session: unknown, request: { query: string; signal: AbortSignal }) => {
-              const settings = await control<{ config?: { remoteTools?: { enabled?: boolean } } }>('settings.get').catch(() => undefined)
-              // A missing/failed settings route is expected on older Hosts. Only
-              // an explicit disabled value should suppress the device candidates.
-              if (settings?.config?.remoteTools?.enabled === false) return []
-              const devices = await control<RemoteDevice[]>('devices').catch(() => [])
-              const query = request.query.trim().toLocaleLowerCase()
-              return devices
-                .filter(device => device.online && (query === '' || `${device.name} ${device.deviceId}`.toLocaleLowerCase().includes(query)))
-                .map(device => {
-                  hostCache.set(device.name, device)
-                  return {
-                  name: device.name,
-                  label: device.name,
-                  description: t('remoteHostMention', { platform: device.platform }),
-                  icon: RemoteMentionIcon,
-                  value: JSON.stringify({ deviceId: device.deviceId, label: device.name, platform: device.platform }),
-                  }
-                })
-            },
-            onPick: (pick: { candidate: { label?: string; name: string; value: string } }) => {
-              // Use the selected candidate's identity, never the name-keyed UI
-              // cache: multiple Hosts can have the same display name.
-              const host = JSON.parse(pick.candidate.value) as { deviceId: string; label: string }
-              return { text: `@${host.label} (Remote hostId=${JSON.stringify(host.deviceId)}) ` }
-            },
-          }
-          const stopHostFileOpen = (event: Event): void => {
-            const target = event.target instanceof Element
-              ? event.target.closest('button,[role=\"button\"],a') ?? event.target
-              : undefined
-            if (!(target instanceof Element)) return
-            const text = target.textContent?.trim().replace(/^@/, '') ?? ''
-            const device = hostCache.get(text)
-            if (!device) return
-            event.preventDefault()
-            event.stopImmediatePropagation()
-            let invocation = `@${device.name}`
-            let container: Element | null = target
-            for (let depth = 0; depth < 20 && container !== null; depth += 1) {
-              const candidate = container.textContent?.trim() ?? ''
-              if (candidate.includes(device.name) && candidate.length > invocation.length && candidate.length < 4000) invocation = candidate
-              container = container.parentElement
-            }
-            window.dispatchEvent(new CustomEvent('dsh-remote-host-reference', {
-              detail: { label: device.name, platform: device.platform, deviceId: device.deviceId, invocation },
-            }))
-          }
-          document.addEventListener('click', stopHostFileOpen, true)
-          const unregister = inputTriggers.registerSource(source)
-          return () => {
-            document.removeEventListener('click', stopHostFileOpen, true)
-            unregister()
-          }
+          const inputTriggers = inputContext.get<InputTriggersServiceLike>('inputTriggers')
+            ?? (inputContext as unknown as { inputTriggers?: InputTriggersServiceLike }).inputTriggers
+          if (typeof inputTriggers?.registerSource !== 'function') return () => {}
+          return installRemoteHostMentionSource({
+            inputTriggers,
+            control,
+            statusFeed,
+            remoteTools,
+            t,
+            icon: RemoteMentionIcon,
+            isHostcTunnel,
+          })
         }, 'ds-harness-remote: host mention source')
       })
       ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), 'ds-harness-remote: dictionaries')
@@ -671,6 +638,7 @@ window.__ModuleLoader__.load({
           onSignIn: openRemote,
           preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
           sidebarEntry,
+          remoteTools,
         }),
       }, RemotePluginOptions))
       // Bundle-scoped: installed-bundle details resolve configuration by
@@ -685,6 +653,7 @@ window.__ModuleLoader__.load({
           onSignIn: openRemote,
           preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
           sidebarEntry,
+          remoteTools,
         }),
       }, RemotePluginOptions))
       // Top-of-page shortcut to the configuration card. Reused on a bundle's

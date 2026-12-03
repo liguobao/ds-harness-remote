@@ -3942,6 +3942,120 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     return snapshot.baselinesReady === !0 || snapshot.phase === "ready";
   }
 
+  // packages/plugin/src/client/host-mention.ts
+  init_page_globals();
+  var DEFAULT_RETRY_DELAYS_MS = [1e3, 2e3, 5e3, 1e4, 3e4];
+  function createRemoteHostMentionSource(deps) {
+    return {
+      trigger: "@",
+      name: "\u4E3B\u673A",
+      order: -20,
+      showGroupTitle: !1,
+      candidates: async (_session, request) => {
+        if (deps.remoteTools.read() === !1 || request.signal?.aborted) return [];
+        let settings = await deps.control("settings.get").catch(() => {
+        });
+        if (request.signal?.aborted || deps.remoteTools.read() === !1) return [];
+        if (settings?.config?.remoteTools?.enabled === !1)
+          return deps.remoteTools.publish(!1), [];
+        let devices = await deps.control("devices").catch(() => []);
+        if (request.signal?.aborted || deps.remoteTools.read() === !1) return [];
+        let query = request.query.trim().toLocaleLowerCase(), section = deps.t("host");
+        return devices.filter((device) => device.online && (query === "" || `${device.name} ${device.deviceId}`.toLocaleLowerCase().includes(query))).map((device) => (deps.hostCache.set(device.name, device), {
+          name: device.name,
+          label: device.name,
+          description: deps.t("remoteHostMention", { platform: device.platform }),
+          icon: deps.icon,
+          section,
+          value: JSON.stringify({ deviceId: device.deviceId, label: device.name, platform: device.platform })
+        }));
+      },
+      onPick: (pick) => {
+        let host = JSON.parse(pick.candidate.value);
+        return { text: `@${host.label} (Remote hostId=${JSON.stringify(host.deviceId)}) ` };
+      }
+    };
+  }
+  function installRemoteHostMentionSource(options) {
+    if (options.isHostcTunnel) return () => {
+    };
+    let hostCache = options.hostCache ?? /* @__PURE__ */ new Map(), retryDelaysMs = options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS, source = createRemoteHostMentionSource({
+      control: options.control,
+      remoteTools: options.remoteTools,
+      t: options.t,
+      icon: options.icon,
+      hostCache
+    }), disposed = !1, unregisterSource, clickBound = !1, probing = !1, retryIndex = 0, retryTimer, unsubscribeStatus, stopHostFileOpen = (event) => {
+      if (typeof Element > "u") return;
+      let target = event.target instanceof Element ? event.target.closest('button,[role="button"],a') ?? event.target : void 0;
+      if (!(target instanceof Element)) return;
+      let text = target.textContent?.trim().replace(/^@/, "") ?? "", device = hostCache.get(text);
+      if (!device) return;
+      event.preventDefault(), event.stopImmediatePropagation();
+      let invocation = `@${device.name}`, container = target;
+      for (let depth = 0; depth < 20 && container !== null; depth += 1) {
+        let candidate = container.textContent?.trim() ?? "";
+        candidate.includes(device.name) && candidate.length > invocation.length && candidate.length < 4e3 && (invocation = candidate), container = container.parentElement;
+      }
+      typeof page < "u" && typeof CustomEvent < "u" && page.dispatchEvent(new CustomEvent("dsh-remote-host-reference", {
+        detail: { label: device.name, platform: device.platform, deviceId: device.deviceId, invocation }
+      }));
+    }, mount = () => {
+      disposed || unregisterSource !== void 0 || (!clickBound && typeof pageDocument < "u" && typeof pageDocument.addEventListener == "function" && (pageDocument.addEventListener("click", stopHostFileOpen, !0), clickBound = !0), unregisterSource = options.inputTriggers.registerSource(source));
+    }, unmount = () => {
+      if (clickBound && typeof pageDocument < "u" && typeof pageDocument.removeEventListener == "function" && (pageDocument.removeEventListener("click", stopHostFileOpen, !0), clickBound = !1), unregisterSource !== void 0) {
+        let unregister = unregisterSource;
+        unregisterSource = void 0, unregister();
+      }
+      hostCache.clear();
+    }, clearRetry = () => {
+      if (retryTimer !== void 0 && (clearTimeout(retryTimer), retryTimer = void 0), unsubscribeStatus !== void 0) {
+        let unsubscribe = unsubscribeStatus;
+        unsubscribeStatus = void 0, unsubscribe();
+      }
+    }, sync = () => {
+      let enabled = options.remoteTools.read();
+      enabled === !0 ? (clearRetry(), mount()) : enabled === !1 && (clearRetry(), unmount());
+    }, scheduleRetry = () => {
+      if (!(disposed || options.remoteTools.read() !== void 0)) {
+        if (unsubscribeStatus === void 0) {
+          let ignoreInitialStatusReplay = !0;
+          unsubscribeStatus = options.statusFeed.subscribe((status) => {
+            if (ignoreInitialStatusReplay) {
+              ignoreInitialStatusReplay = !1;
+              return;
+            }
+            !disposed && options.remoteTools.read() === void 0 && status.controlUnavailable !== !0 && probe();
+          }), ignoreInitialStatusReplay = !1;
+        }
+        if (retryTimer === void 0 && retryIndex < retryDelaysMs.length) {
+          let delayMs = retryDelaysMs[retryIndex++];
+          retryTimer = setTimeout(() => {
+            retryTimer = void 0, probe();
+          }, delayMs);
+        }
+      }
+    }, probe = async () => {
+      if (disposed || probing || options.remoteTools.read() !== void 0) return;
+      probing = !0;
+      let shouldRetry = !1;
+      try {
+        let settings = await options.control("settings.get");
+        if (disposed || options.remoteTools.read() !== void 0) return;
+        clearRetry(), options.remoteTools.publish(settings?.config?.remoteTools?.enabled !== !1);
+      } catch (reason) {
+        if (disposed || options.remoteTools.read() !== void 0) return;
+        reason instanceof ControlRouteUnavailableError ? shouldRetry = !0 : (clearRetry(), options.remoteTools.publish(!0));
+      } finally {
+        probing = !1;
+      }
+      shouldRetry && scheduleRetry();
+    }, unsubscribePreference = options.remoteTools.subscribe(sync);
+    return options.remoteTools.read() !== void 0 ? sync() : probe(), () => {
+      disposed = !0, clearRetry(), unsubscribePreference(), unmount();
+    };
+  }
+
   // packages/plugin/src/client/progress.ts
   init_page_globals();
   function createRemoteProgressView(React) {
@@ -4241,7 +4355,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         subscribeStatus,
         getStatusSnapshot,
         getStatusSnapshot
-      ), [open, setOpen] = React.useState(props.view === "page"), [serverUrl, setServerUrl] = React.useState(""), [savingServer, setSavingServer] = React.useState(!1), [editingServer, setEditingServer] = React.useState(!1), serverDraftEdited = React.useRef(!1), [remoteToolsBusy, setRemoteToolsBusy] = React.useState(!1), [remoteToolsEnabled, setRemoteToolsEnabled] = React.useState(!0), [associations, setAssociations] = React.useState({}), [loaded, setLoaded] = React.useState(!1), [writable, setWritable] = React.useState(!1), [busy, setBusy] = React.useState(!1), [terminalEnabled, setTerminalEnabled] = React.useState(!1), [debugBusy, setDebugBusy] = React.useState(!1), [debugLogging, setDebugLogging] = React.useState(!1), [logsOpen, setLogsOpen] = React.useState(!1), [logsFilter, setLogsFilter] = React.useState("all"), [logsLoading, setLogsLoading] = React.useState(!1), [logsClearing, setLogsClearing] = React.useState(!1), [logsSnapshot, setLogsSnapshot] = React.useState(void 0), [logsError, setLogsError] = React.useState(void 0), [logsCopyState, setLogsCopyState] = React.useState("idle"), logsRequestRun = React.useRef(0), logsCopyTimer = React.useRef(void 0), logsViewportRef = React.useRef(null), [resetBusy, setResetBusy] = React.useState(!1), [retryStartupBusy, setRetryStartupBusy] = React.useState(!1), [terminalBusy, setTerminalBusy] = React.useState(!1), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry?.read?.() ?? "standard"), [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(!1), [acpBackends, setAcpBackends] = React.useState([]), [acpAvailability, setAcpAvailability] = React.useState({}), [acpDiagnostics, setAcpDiagnostics] = React.useState({}), [acpChecking, setAcpChecking] = React.useState({}), [acpInstalling, setAcpInstalling] = React.useState({}), [acpCheckResults, setAcpCheckResults] = React.useState({}), [newAcpId, setNewAcpId] = React.useState(""), [newAcpCommand, setNewAcpCommand] = React.useState(""), [newAcpArgs, setNewAcpArgs] = React.useState("acp"), [addingAcp, setAddingAcp] = React.useState(!1), [addAcpFormOpen, setAddAcpFormOpen] = React.useState(!1), [reconnectBusy, setReconnectBusy] = React.useState(!1), [hostStatus, setHostStatus] = React.useState(void 0), [hostName, setHostName] = React.useState(""), [hostDeviceId, setHostDeviceId] = React.useState(""), [notice, setNotice] = React.useState(void 0), [failure, setError] = React.useState(void 0), error = failure instanceof ControlRouteUnavailableError ? t("remoteControlUnavailable") : failure, reportError = (reason) => {
+      ), [open, setOpen] = React.useState(props.view === "page"), [serverUrl, setServerUrl] = React.useState(""), [savingServer, setSavingServer] = React.useState(!1), [editingServer, setEditingServer] = React.useState(!1), serverDraftEdited = React.useRef(!1), [remoteToolsBusy, setRemoteToolsBusy] = React.useState(!1), [remoteToolsEnabled, setRemoteToolsEnabled] = React.useState(() => props.remoteTools?.read?.() ?? !0), [associations, setAssociations] = React.useState({}), [loaded, setLoaded] = React.useState(!1), [writable, setWritable] = React.useState(!1), [busy, setBusy] = React.useState(!1), [terminalEnabled, setTerminalEnabled] = React.useState(!1), [debugBusy, setDebugBusy] = React.useState(!1), [debugLogging, setDebugLogging] = React.useState(!1), [logsOpen, setLogsOpen] = React.useState(!1), [logsFilter, setLogsFilter] = React.useState("all"), [logsLoading, setLogsLoading] = React.useState(!1), [logsClearing, setLogsClearing] = React.useState(!1), [logsSnapshot, setLogsSnapshot] = React.useState(void 0), [logsError, setLogsError] = React.useState(void 0), [logsCopyState, setLogsCopyState] = React.useState("idle"), logsRequestRun = React.useRef(0), logsCopyTimer = React.useRef(void 0), logsViewportRef = React.useRef(null), [resetBusy, setResetBusy] = React.useState(!1), [retryStartupBusy, setRetryStartupBusy] = React.useState(!1), [terminalBusy, setTerminalBusy] = React.useState(!1), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry?.read?.() ?? "standard"), [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(!1), [acpBackends, setAcpBackends] = React.useState([]), [acpAvailability, setAcpAvailability] = React.useState({}), [acpDiagnostics, setAcpDiagnostics] = React.useState({}), [acpChecking, setAcpChecking] = React.useState({}), [acpInstalling, setAcpInstalling] = React.useState({}), [acpCheckResults, setAcpCheckResults] = React.useState({}), [newAcpId, setNewAcpId] = React.useState(""), [newAcpCommand, setNewAcpCommand] = React.useState(""), [newAcpArgs, setNewAcpArgs] = React.useState("acp"), [addingAcp, setAddingAcp] = React.useState(!1), [addAcpFormOpen, setAddAcpFormOpen] = React.useState(!1), [reconnectBusy, setReconnectBusy] = React.useState(!1), [hostStatus, setHostStatus] = React.useState(void 0), [hostName, setHostName] = React.useState(""), [hostDeviceId, setHostDeviceId] = React.useState(""), [notice, setNotice] = React.useState(void 0), [failure, setError] = React.useState(void 0), error = failure instanceof ControlRouteUnavailableError ? t("remoteControlUnavailable") : failure, reportError = (reason) => {
         setError(reason instanceof ControlRouteUnavailableError ? reason : messageOf(reason, t));
       }, [settingsView, setSettingsView] = React.useState(void 0), [signInOpen, setSignInOpen] = React.useState(!1), [loginEmail, setLoginEmail] = React.useState(""), [loginPassword, setLoginPassword] = React.useState(""), [loginMethod, setLoginMethod] = React.useState("password"), [oauthProviders, setOAuthProviders] = React.useState([]), [providersLoading, setProvidersLoading] = React.useState(!1), [providersFailed, setProvidersFailed] = React.useState(!1), [pairingServerUrl, setPairingServerUrl] = React.useState(void 0), [qrSession, setQrSession] = React.useState(void 0), [qrImage, setQrImage] = React.useState(void 0), [qrExpired, setQrExpired] = React.useState(!1), [qrFailed, setQrFailed] = React.useState(!1), [qrBusy, setQrBusy] = React.useState(!1), [qrCompleted, setQrCompleted] = React.useState(!1), [providerReload, setProviderReload] = React.useState(0), [completionReload, setCompletionReload] = React.useState(0), qrFlowRun = React.useRef(0), providerRequestRun = React.useRef(0), loginMethodManuallySelected = React.useRef(!1), associationReadRun = React.useRef(0), association = associations.client ?? associations.host;
       React.useEffect(() => {
@@ -4254,7 +4368,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       let applyAssociations = (view) => {
         setAssociations(view.associations ?? (view.association === void 0 ? {} : { host: view.association }));
       }, applyView = (view, updateAssociations = !0) => {
-        setError((current) => current instanceof ControlRouteUnavailableError ? void 0 : current), setSettingsView(view), serverDraftEdited.current || setServerUrl(view.config.serverUrl ?? "https://dsh.r2049.cn"), setTerminalEnabled(view.config.terminal?.enabled ?? !0), setDebugLogging(view.config.logLevel === "debug"), setRemoteToolsEnabled(view.config.remoteTools?.enabled ?? !0), setSidebarEntry(view.config.sidebar?.entry ?? "standard"), props.sidebarEntry?.publish(view.config.sidebar?.entry ?? "standard"), setAcpBackends((view.config.acp?.backends ?? []).map((item) => ({ id: item.id, enabled: item.enabled !== !1 }))), setAcpAvailability(view.acpAvailability ?? {}), setAcpDiagnostics(view.acpDiagnostics ?? {}), updateAssociations && applyAssociations(view), setWritable(view.writable), setLoaded(!0);
+        setError((current) => current instanceof ControlRouteUnavailableError ? void 0 : current), setSettingsView(view), serverDraftEdited.current || setServerUrl(view.config.serverUrl ?? "https://dsh.r2049.cn"), setTerminalEnabled(view.config.terminal?.enabled ?? !0), setDebugLogging(view.config.logLevel === "debug");
+        let nextRemoteToolsEnabled = view.config.remoteTools?.enabled !== !1;
+        setRemoteToolsEnabled(nextRemoteToolsEnabled), props.remoteTools?.publish(nextRemoteToolsEnabled), setSidebarEntry(view.config.sidebar?.entry ?? "standard"), props.sidebarEntry?.publish(view.config.sidebar?.entry ?? "standard"), setAcpBackends((view.config.acp?.backends ?? []).map((item) => ({ id: item.id, enabled: item.enabled !== !1 }))), setAcpAvailability(view.acpAvailability ?? {}), setAcpDiagnostics(view.acpDiagnostics ?? {}), updateAssociations && applyAssociations(view), setWritable(view.writable), setLoaded(!0);
       };
       React.useEffect(() => {
         if (!(failure instanceof ControlRouteUnavailableError)) return;
@@ -8105,6 +8221,17 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               for (let listener of sidebarEntryListeners) listener();
             }
           }
+        }, remoteToolsEnabled, remoteToolsListeners = /* @__PURE__ */ new Set(), remoteTools = {
+          read: () => remoteToolsEnabled,
+          subscribe: (listener) => (remoteToolsListeners.add(listener), () => {
+            remoteToolsListeners.delete(listener);
+          }),
+          publish: (enabled) => {
+            if (enabled !== remoteToolsEnabled) {
+              remoteToolsEnabled = enabled;
+              for (let listener of [...remoteToolsListeners]) listener();
+            }
+          }
         }, controlRouteRetryAfter = 0, controlRouteBackoffIndex = 0, control = async (endpoint, payload = {}) => {
           if (endpoint === "status" && (isHostcTunnel || Date.now() < controlRouteRetryAfter))
             return controlRouteUnavailableStatus();
@@ -8196,49 +8323,18 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           React.createElement("path", { d: "M5 14h6M8 11.5v2.5" })
         );
         if (ctx.inject(["inputTriggers"], (inputContext) => {
-          let hostCache = /* @__PURE__ */ new Map();
           inputContext.effect(() => {
-            let inputTriggers = inputContext.inputTriggers, source = {
-              trigger: "@",
-              name: "\u4E3B\u673A",
-              order: -20,
-              showGroupTitle: !0,
-              candidates: async (_session, request) => {
-                if ((await control("settings.get").catch(() => {
-                }))?.config?.remoteTools?.enabled === !1) return [];
-                let devices = await control("devices").catch(() => []), query = request.query.trim().toLocaleLowerCase();
-                return devices.filter((device) => device.online && (query === "" || `${device.name} ${device.deviceId}`.toLocaleLowerCase().includes(query))).map((device) => (hostCache.set(device.name, device), {
-                  name: device.name,
-                  label: device.name,
-                  description: t("remoteHostMention", { platform: device.platform }),
-                  icon: RemoteMentionIcon,
-                  value: JSON.stringify({ deviceId: device.deviceId, label: device.name, platform: device.platform })
-                }));
-              },
-              onPick: (pick) => {
-                let host = JSON.parse(pick.candidate.value);
-                return { text: `@${host.label} (Remote hostId=${JSON.stringify(host.deviceId)}) ` };
-              }
-            }, stopHostFileOpen = (event) => {
-              let target = event.target instanceof Element ? event.target.closest('button,[role="button"],a') ?? event.target : void 0;
-              if (!(target instanceof Element)) return;
-              let text = target.textContent?.trim().replace(/^@/, "") ?? "", device = hostCache.get(text);
-              if (!device) return;
-              event.preventDefault(), event.stopImmediatePropagation();
-              let invocation = `@${device.name}`, container = target;
-              for (let depth = 0; depth < 20 && container !== null; depth += 1) {
-                let candidate = container.textContent?.trim() ?? "";
-                candidate.includes(device.name) && candidate.length > invocation.length && candidate.length < 4e3 && (invocation = candidate), container = container.parentElement;
-              }
-              page.dispatchEvent(new CustomEvent("dsh-remote-host-reference", {
-                detail: { label: device.name, platform: device.platform, deviceId: device.deviceId, invocation }
-              }));
-            };
-            pageDocument.addEventListener("click", stopHostFileOpen, !0);
-            let unregister = inputTriggers.registerSource(source);
-            return () => {
-              pageDocument.removeEventListener("click", stopHostFileOpen, !0), unregister();
-            };
+            let inputTriggers = inputContext.get("inputTriggers") ?? inputContext.inputTriggers;
+            return typeof inputTriggers?.registerSource != "function" ? () => {
+            } : installRemoteHostMentionSource({
+              inputTriggers,
+              control,
+              statusFeed,
+              remoteTools,
+              t,
+              icon: RemoteMentionIcon,
+              isHostcTunnel
+            });
           }, "ds-harness-remote: host mention source");
         }), ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), "ds-harness-remote: dictionaries"), ctx.effect(() => installStyle(clientModuleId), "ds-harness-remote: client styles"), ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), "ds-harness-remote: terminal availability notice"), isHostcTunnel) {
           let WebFooter2 = function() {
@@ -8323,7 +8419,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             statusFeed,
             onSignIn: openRemote,
             preferredQrProvider: ctx.locale.getLocale().active === "zh" ? "zhihu" : "github",
-            sidebarEntry
+            sidebarEntry,
+            remoteTools
           })
         }, RemotePluginOptions)), ctx.slots.inject("plugins.bundle.config", () => ctx.slots.register({
           name: "plugins.bundle.config",
@@ -8334,7 +8431,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             statusFeed,
             onSignIn: openRemote,
             preferredQrProvider: ctx.locale.getLocale().active === "zh" ? "zhihu" : "github",
-            sidebarEntry
+            sidebarEntry,
+            remoteTools
           })
         }, RemotePluginOptions)), ctx.slots.inject("plugins.detail.actions", () => ctx.slots.register({
           name: "plugins.detail.actions",
