@@ -35,7 +35,9 @@ sudo -H bash -c '
 '
 ```
 
-Omit `sudo -H` when already in a root shell. For a repository checkout, replace `./install.sh` with `./scripts/install.sh`. Repository changes are not automatically deployed to the hosted endpoint; confirm your downloaded script includes the full Linux flow.
+Omit `sudo -H` when already in a root shell.
+
+Repository changes do not update the hosted scripts automatically. An older hosted script can require Node.js in root's PATH. `sudo` may hide Node.js installed with `nvm` or another user version manager. For a repository checkout, replace `./install.sh` with `./scripts/install.sh` in the token command above. The repository script installs a private Node.js when DSH is absent.
 
 The installer:
 
@@ -134,6 +136,6 @@ Use Desktop Plugin management on Desktop. Runtime directories, profiles, device 
 
 ## Download source and validation limits
 
-If the domain is unavailable, replace `https://dsh.r2049.cn/app` with `https://raw.githubusercontent.com/liguobao/ds-harness-remote/main/scripts`.
+If the domain is unavailable, replace `https://dsh.r2049.cn/app` with `https://raw.githubusercontent.com/liguobao/ds-harness-remote/main/scripts`. The hosted endpoints may serve an older script until deployment catches up.
 
 Smoke checks with mocked downloads/systemctl and temporary target directories are not clean-server installation, production token redemption or reboot acceptance. Verify the service on the target server and confirm the Host is online in a client. Repository updates do not deploy hosted scripts automatically.
