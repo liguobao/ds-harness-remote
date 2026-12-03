@@ -31,6 +31,7 @@ import { TerminalPolicy, TERMINAL_CALLS, TERMINAL_STREAMS } from './terminal-pol
 import { harnessSessionGeneration } from './harness-version.js'
 import type { SafeLogger } from './logging.js'
 import { createHostChildDirectory, ensureHostWorkspaceDirectory, listRemoteDirectory } from './remote-directory-browser.js'
+import { assertAllowedWorkspacePath } from './workspace-path-guard.js'
 import { RpcError } from './rpc-router.js'
 import { workspaceFileFailure, workspaceFileFailureReason } from './safe-error.js'
 import type { LocalTypertGateway, TypertRpcResult } from './typert-gateway-contract.js'
@@ -453,6 +454,20 @@ export class HarnessRemoteBridge {
       const request = requestArgs(params.payload)
       const folder = typeof request.path === 'string' ? request.path : ''
       await ensureHostWorkspaceDirectory(folder)
+    }
+    if (params.endpoint === 'session/create') {
+      const request = requestArgs(params.payload)
+      const workspaceId = typeof request.workspaceId === 'string' ? request.workspaceId.trim() : ''
+      const hasRawCwd = request.cwd !== undefined && request.cwd !== null
+      const rawCwd = typeof request.cwd === 'string' ? request.cwd : undefined
+      const hasWorkspaceId = workspaceId.length > 0
+      const hasCwd = rawCwd !== undefined && rawCwd.trim().length > 0
+      if (!hasWorkspaceId && !hasCwd) {
+        throw new RpcError('INVALID_MESSAGE', 'A workspaceId or explicit workspace cwd is required to create a session.')
+      }
+      if (hasRawCwd) {
+        await assertAllowedWorkspacePath(rawCwd)
+      }
     }
     const startedAt = performance.now()
     const timeoutMs = params.endpoint === 'speech/transcribe' ? SPEECH_TRANSCRIBE_TIMEOUT_MS : DEFAULT_CALL_TIMEOUT_MS

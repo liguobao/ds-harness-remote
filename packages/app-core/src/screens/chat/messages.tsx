@@ -94,7 +94,7 @@ function renderPlainSearchRuns(
         key={`${keyPrefix}:hl:${run.matchOffset}:${idx}`}
         style={{
           backgroundColor: isActive ? COLOR_PALETTES.amber.scale[400] : COLOR_PALETTES.amber.scale[200],
-          color: COLOR_PALETTES.graphite.scale[900],
+          color: COLOR_PALETTES.paper.scale[900],
           fontWeight: isActive ? '700' : undefined,
         }}
       >

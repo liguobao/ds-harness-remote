@@ -92381,12 +92381,18 @@ function resolveExternalNodeBinaryForRtc() {
   cachedNodeBinaryResolved = true;
   const requireFrom = resolveNativeRtcRequireFrom();
   for (const candidate of nodeBinaryCandidates()) {
-    if (isUsableExternalNode(candidate, requireFrom)) {
+    const result = probeExternalNode(candidate, requireFrom);
+    if (result === "usable") {
       cachedNodeBinary = candidate;
       return candidate;
     }
+    if (result === "missing-package") return void 0;
   }
   return void 0;
+}
+function isElectronRuntime() {
+  const versions = process.versions;
+  return typeof versions.electron === "string" || process.env.ELECTRON_RUN_AS_NODE === "1";
 }
 function nodeBinaryCandidates() {
   const candidates = [];
@@ -92395,6 +92401,7 @@ function nodeBinaryCandidates() {
     if (!candidates.includes(value)) candidates.push(value);
   };
   add3(process.env.DSH_REMOTE_NODE);
+  if (!isElectronRuntime()) add3(process.execPath);
   addBundledPrimaryRuntimeNode(candidates, process.env.DSH_PRIMARY_RUNTIME);
   addBundledPrimaryRuntimeNode(candidates, process.env.DSH_BUNDLED_PRIMARY_RUNTIME);
   add3(process.env.NODE);
@@ -92426,8 +92433,8 @@ function nvmNodeCandidates() {
     return [];
   }
 }
-function isUsableExternalNode(candidate, requireFrom) {
-  if (!isExecutableFile(candidate)) return false;
+function probeExternalNode(candidate, requireFrom) {
+  if (!isExecutableFile(candidate)) return "unusable";
   const env = { ...process.env, DSH_REMOTE_RTC_HELPER_REQUIRE_FROM: requireFrom };
   env.ELECTRON_RUN_AS_NODE = "1";
   const probe = spawnSync(candidate, [
@@ -92437,10 +92444,17 @@ function isUsableExternalNode(candidate, requireFrom) {
       "import { createRequire } from 'node:module';",
       "const require = createRequire(process.env.DSH_REMOTE_RTC_HELPER_REQUIRE_FROM);",
       "if (process.versions.electron) throw new Error('electron-node');",
-      "const wrtc = require('@roamhq/wrtc');",
-      "const RTCPeerConnection = wrtc.RTCPeerConnection ?? wrtc.default?.RTCPeerConnection;",
-      "if (typeof RTCPeerConnection !== 'function') throw new Error('missing-rtc');",
-      "console.log(`node:${process.versions.node}`);"
+      "let resolved = true;",
+      "try { require.resolve('@roamhq/wrtc'); } catch (error) {",
+      "  if (error?.code === 'MODULE_NOT_FOUND') { resolved = false; console.log('missing-package:@roamhq/wrtc'); }",
+      "  else throw error;",
+      "}",
+      "if (resolved) {",
+      "  const wrtc = require('@roamhq/wrtc');",
+      "  const RTCPeerConnection = wrtc.RTCPeerConnection ?? wrtc.default?.RTCPeerConnection;",
+      "  if (typeof RTCPeerConnection !== 'function') throw new Error('missing-rtc');",
+      "  console.log(`node:${process.versions.node}`);",
+      "}"
     ].join("")
   ], {
     cwd: dirname4(requireFrom),
@@ -92449,7 +92463,9 @@ function isUsableExternalNode(candidate, requireFrom) {
     timeout: 3e3,
     windowsHide: true
   });
-  return probe.status === 0 && probe.stdout.startsWith("node:");
+  if (probe.status === 0 && probe.stdout.startsWith("node:")) return "usable";
+  if (probe.status === 0 && probe.stdout.startsWith("missing-package:")) return "missing-package";
+  return "unusable";
 }
 function isExecutableFile(candidate) {
   try {
@@ -92478,6 +92494,7 @@ var ExternalNativePeerConnection = class {
     this.child.on("error", (error62) => this.handleExit(error62));
     this.child.stdin.on("error", (error62) => this.handleExit(error62));
     this.ready = this.request("init", { iceServers: configuration.iceServers ?? [], iceTransportPolicy: configuration.iceTransportPolicy }).then(() => void 0);
+    void this.ready.catch(() => void 0);
   }
   connectionState = "new";
   iceConnectionState = "new";
@@ -92631,11 +92648,19 @@ var ExternalNativePeerConnection = class {
     return channel;
   }
   handleExit(error62) {
-    if (!this.closed) this.closed = true;
+    const unexpected = !this.closed;
+    this.closed = true;
     const reason = error62 ?? new Error("native rtc helper exited");
     for (const pending of this.pending.values()) pending.reject(reason);
     this.pending.clear();
     for (const channel of this.channels.values()) channel.updateState("closed", 0);
+    if (unexpected) {
+      this.connectionState = "failed";
+      this.iceConnectionState = "failed";
+      this.signalingState = "closed";
+      this.onconnectionstatechange?.();
+      this.oniceconnectionstatechange?.();
+    }
   }
 };
 var ExternalNativeDataChannel = class {
@@ -92876,7 +92901,8 @@ var cachedFactory;
 var cachedWerift;
 var cachedNativeFactory;
 async function loadNodeRtcFactory(options = {}) {
-  const nativeFactory = process.env.DSH_REMOTE_WEBRTC_BACKEND === "werift" || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion()) ? void 0 : isElectronRuntime() ? await loadExternalNativeRtcFactory().catch(() => void 0) : await loadNativeRtcFactory().catch(() => void 0);
+  const backend = process.env.DSH_REMOTE_WEBRTC_BACKEND?.trim().toLowerCase();
+  const nativeFactory = backend === "werift" || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion()) ? void 0 : backend === "native-inprocess" && !isElectronRuntime2() ? await loadNativeRtcFactory().catch(() => void 0) : await loadExternalNativeRtcFactory().catch(() => void 0);
   const factory = nativeFactory ?? await loadWeriftFactory(options);
   return factory === void 0 ? void 0 : wrapLocalCandidateFilterFactory(factory, options);
 }
@@ -92919,7 +92945,7 @@ async function loadNativeRtcFactory() {
     return void 0;
   }
 }
-function isElectronRuntime() {
+function isElectronRuntime2() {
   const versions = process.versions;
   return typeof versions.electron === "string" || process.env.ELECTRON_RUN_AS_NODE === "1";
 }
@@ -96004,7 +96030,7 @@ var ControlStatusStream = class {
 // packages/plugin/src/codex/domain.ts
 import { randomUUID as randomUUID14 } from "node:crypto";
 import { accessSync, constants as constants4, existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync2, statSync as statSync3 } from "node:fs";
-import { readdir as readdir3, realpath as realpath3, stat as stat4 } from "node:fs/promises";
+import { readdir as readdir3, realpath as realpath4, stat as stat4 } from "node:fs/promises";
 import { homedir as homedir3 } from "node:os";
 import { basename as basename6, isAbsolute as isAbsolute4, join as join8, relative as relative2, resolve as resolve5 } from "node:path";
 
@@ -100736,6 +100762,272 @@ function formatCandidateDiffLines(candidateLines, maxBytes2, maxLines) {
   };
 }
 
+// packages/plugin/src/workspace-path-guard.ts
+import { realpath as realpath3 } from "node:fs/promises";
+import { homedir as osHomedir } from "node:os";
+import { posix as posix2, win32 as win322 } from "node:path";
+var INVALID_WORKSPACE_PATH_MESSAGE = "Workspace path must be an absolute, non-root directory path.";
+var DENIED_WORKSPACE_PATH_MESSAGE = "Workspace path cannot be the user home directory, DSH_HOME, or a system directory.";
+function toComparisonKey(normalized, targetPlatform) {
+  return targetPlatform === "win32" || targetPlatform === "darwin" ? normalized.toLowerCase() : normalized;
+}
+function normalizeCandidate(raw, targetPlatform) {
+  if (typeof raw !== "string" || raw.trim() === "" || raw.includes("\0")) return void 0;
+  const isWin = targetPlatform === "win32";
+  if (!isWin) {
+    if (!posix2.isAbsolute(raw)) return void 0;
+    let normalized2 = posix2.normalize(raw);
+    if (normalized2.length > 1) {
+      normalized2 = normalized2.replace(/\/+$/u, "") || "/";
+    }
+    const isRoot2 = normalized2 === "/";
+    return {
+      normalized: normalized2,
+      key: toComparisonKey(normalized2, targetPlatform),
+      isRoot: isRoot2
+    };
+  }
+  let cleaned = raw.replace(/\//gu, "\\");
+  if (/^\\\\[?.]\\UNC\\/iu.test(cleaned)) {
+    cleaned = `\\\\${cleaned.slice(8)}`;
+  } else if (/^\\\\[?.]\\[A-Za-z]:(?:\\|$)/u.test(cleaned)) {
+    cleaned = cleaned.slice(4);
+  }
+  if (/^\\+$/u.test(cleaned)) {
+    return { normalized: "\\", key: "\\", isRoot: true };
+  }
+  const isDriveQualified = /^[A-Za-z]:\\/u.test(cleaned);
+  const isUnc = /^\\\\[^\\]+\\[^\\]+/u.test(cleaned);
+  if (!isDriveQualified && !isUnc) return void 0;
+  let normalized = win322.normalize(cleaned);
+  const parsedRoot = win322.parse(normalized).root;
+  const isRoot = normalized === parsedRoot || parsedRoot.length > 0 && normalized.replace(/\\+$/u, "").toLowerCase() === parsedRoot.replace(/\\+$/u, "").toLowerCase();
+  if (!isRoot) {
+    normalized = normalized.replace(/\\+$/u, "");
+  }
+  return {
+    normalized,
+    key: toComparisonKey(normalized, targetPlatform),
+    isRoot
+  };
+}
+function readEnv(env, name2) {
+  const direct = env[name2];
+  if (typeof direct === "string" && direct.length > 0) return direct;
+  const lower = name2.toLowerCase();
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toLowerCase() === lower && typeof value === "string" && value.length > 0) {
+      return value;
+    }
+  }
+  return void 0;
+}
+function combineHomeDrivePath(env) {
+  const drive = readEnv(env, "HOMEDRIVE")?.trim();
+  const homePath = readEnv(env, "HOMEPATH");
+  if (!drive || !/^[A-Za-z]:$/u.test(drive) || !homePath || homePath.trim() === "") return void 0;
+  return homePath.startsWith("\\") || homePath.startsWith("/") ? `${drive}${homePath}` : `${drive}\\${homePath}`;
+}
+async function resolveNearestRealpath(normalizedPath, targetPlatform, realpathFn) {
+  if (realpathFn === void 0) return void 0;
+  const pathApi = targetPlatform === "win32" ? win322 : posix2;
+  const suffix = [];
+  let current = normalizedPath;
+  while (true) {
+    try {
+      const resolved = await realpathFn(current);
+      const combined = suffix.length === 0 ? resolved : pathApi.join(resolved, ...suffix);
+      return normalizeCandidate(combined, targetPlatform);
+    } catch (error62) {
+      const code = error62?.code;
+      if (code !== void 0 && code !== "ENOENT" && code !== "ENOTDIR") return void 0;
+      const parent = pathApi.dirname(current);
+      if (parent === current) return void 0;
+      suffix.unshift(pathApi.basename(current));
+      current = parent;
+    }
+  }
+}
+function matchesSubtree(candidateKey, rootKey, sep6) {
+  return candidateKey === rootKey || candidateKey.startsWith(`${rootKey}${sep6}`);
+}
+async function addExactNormalized(target3, rawPath, targetPlatform) {
+  const parsed = normalizeCandidate(rawPath, targetPlatform);
+  if (parsed === void 0 || parsed.isRoot) return;
+  target3.add(parsed.key);
+}
+async function addWithOptionalRealpath(target3, rawPath, targetPlatform, realpathFn) {
+  const parsed = normalizeCandidate(rawPath, targetPlatform);
+  if (parsed === void 0 || parsed.isRoot) return;
+  target3.add(parsed.key);
+  const resolvedParsed = await resolveNearestRealpath(parsed.normalized, targetPlatform, realpathFn);
+  if (resolvedParsed !== void 0 && !resolvedParsed.isRoot) {
+    target3.add(resolvedParsed.key);
+  }
+}
+async function inspectWorkspacePath(path, options) {
+  const targetPlatform = options?.platform ?? process.platform;
+  const isWin = targetPlatform === "win32";
+  const pathApi = isWin ? win322 : posix2;
+  const env = options?.env ?? process.env;
+  const readHomedir = options?.homedir ?? osHomedir;
+  const realpathFn = options?.resolveRealpath ?? (isWin === (process.platform === "win32") ? realpath3 : void 0);
+  const lexical = normalizeCandidate(path, targetPlatform);
+  if (lexical === void 0) {
+    return { allowed: false, kind: "invalid", reason: "syntax" };
+  }
+  if (lexical.isRoot) {
+    return { allowed: false, kind: "invalid", reason: "root" };
+  }
+  let osHome;
+  try {
+    osHome = readHomedir();
+  } catch {
+    osHome = void 0;
+  }
+  const rawHomes = [
+    osHome,
+    readEnv(env, "HOME"),
+    ...isWin ? [readEnv(env, "USERPROFILE"), combineHomeDrivePath(env)] : []
+  ].filter((value) => typeof value === "string" && value.trim().length > 0);
+  const homeExact = /* @__PURE__ */ new Set();
+  for (const home of rawHomes) {
+    await addWithOptionalRealpath(homeExact, home, targetPlatform, realpathFn);
+  }
+  const dshHomeSubtree = /* @__PURE__ */ new Set();
+  const explicitDshHome = readEnv(env, "DSH_HOME");
+  if (explicitDshHome !== void 0) {
+    await addWithOptionalRealpath(dshHomeSubtree, explicitDshHome, targetPlatform, realpathFn);
+  }
+  for (const home of rawHomes) {
+    const parsedHome = normalizeCandidate(home, targetPlatform);
+    if (parsedHome === void 0 || parsedHome.isRoot) continue;
+    await addWithOptionalRealpath(
+      dshHomeSubtree,
+      pathApi.join(parsedHome.normalized, ".dsh"),
+      targetPlatform,
+      realpathFn
+    );
+  }
+  const systemSubtree = /* @__PURE__ */ new Set();
+  const systemExact = /* @__PURE__ */ new Set();
+  if (!isWin) {
+    for (const dir of ["/home", "/Users"]) {
+      await addWithOptionalRealpath(homeExact, dir, targetPlatform, realpathFn);
+    }
+    for (const dir of [
+      "/etc",
+      "/private/etc",
+      "/bin",
+      "/sbin",
+      "/usr",
+      "/lib",
+      "/lib64",
+      "/boot",
+      "/dev",
+      "/proc",
+      "/sys",
+      "/run",
+      "/System",
+      "/Library"
+    ]) {
+      await addExactNormalized(systemSubtree, dir, targetPlatform);
+    }
+    for (const dir of [
+      "/var",
+      "/private",
+      "/private/var",
+      "/opt",
+      "/srv",
+      "/root",
+      "/Volumes",
+      "/mnt",
+      "/media",
+      "/Applications"
+    ]) {
+      await addExactNormalized(systemExact, dir, targetPlatform);
+    }
+  } else {
+    const rawSystemDrive = readEnv(env, "SystemDrive")?.trim();
+    const systemDrive = rawSystemDrive && /^[A-Za-z]:$/u.test(rawSystemDrive) ? rawSystemDrive : "C:";
+    await addWithOptionalRealpath(homeExact, `${systemDrive}\\Users`, targetPlatform, realpathFn);
+    for (const dir of [
+      `${systemDrive}\\Windows`,
+      readEnv(env, "SystemRoot"),
+      readEnv(env, "WINDIR"),
+      `${systemDrive}\\Program Files`,
+      readEnv(env, "ProgramFiles"),
+      readEnv(env, "ProgramW6432"),
+      `${systemDrive}\\Program Files (x86)`,
+      readEnv(env, "ProgramFiles(x86)"),
+      `${systemDrive}\\ProgramData`,
+      readEnv(env, "ProgramData")
+    ]) {
+      await addWithOptionalRealpath(systemSubtree, dir, targetPlatform, realpathFn);
+    }
+    for (const dir of [readEnv(env, "APPDATA"), readEnv(env, "LOCALAPPDATA")]) {
+      await addWithOptionalRealpath(systemExact, dir, targetPlatform, realpathFn);
+    }
+    for (const home of rawHomes) {
+      const parsedHome = normalizeCandidate(home, targetPlatform);
+      if (parsedHome === void 0 || parsedHome.isRoot) continue;
+      await addWithOptionalRealpath(
+        systemExact,
+        win322.join(parsedHome.normalized, "AppData", "Roaming"),
+        targetPlatform,
+        realpathFn
+      );
+      await addWithOptionalRealpath(
+        systemExact,
+        win322.join(parsedHome.normalized, "AppData", "Local"),
+        targetPlatform,
+        realpathFn
+      );
+    }
+  }
+  const resolved = await resolveNearestRealpath(lexical.normalized, targetPlatform, realpathFn);
+  const candidates = resolved !== void 0 && resolved.key !== lexical.key ? [lexical, resolved] : [lexical];
+  const sep6 = pathApi.sep;
+  for (const candidate of candidates) {
+    if (candidate.isRoot) {
+      return { allowed: false, kind: "invalid", reason: "root" };
+    }
+    if (homeExact.has(candidate.key)) {
+      return { allowed: false, kind: "disallowed", reason: "home" };
+    }
+    for (const dshRoot of dshHomeSubtree) {
+      if (matchesSubtree(candidate.key, dshRoot, sep6)) {
+        return { allowed: false, kind: "disallowed", reason: "dsh-home" };
+      }
+    }
+    if (systemExact.has(candidate.key)) {
+      return { allowed: false, kind: "disallowed", reason: "system" };
+    }
+    for (const sysRoot of systemSubtree) {
+      if (matchesSubtree(candidate.key, sysRoot, sep6)) {
+        return { allowed: false, kind: "disallowed", reason: "system" };
+      }
+    }
+  }
+  return { allowed: true };
+}
+async function assertAllowedWorkspacePath(path, options) {
+  const result = await inspectWorkspacePath(path, options);
+  if (!result.allowed) {
+    if (result.kind === "invalid") {
+      throw new RpcError(
+        options?.invalidCode ?? "INVALID_MESSAGE",
+        options?.invalidMessage ?? INVALID_WORKSPACE_PATH_MESSAGE
+      );
+    }
+    throw new RpcError(
+      options?.deniedCode ?? "WORKSPACE_PATH_DENIED",
+      options?.deniedMessage ?? DENIED_WORKSPACE_PATH_MESSAGE
+    );
+  }
+  return path;
+}
+
 // packages/plugin/src/codex/app-server.ts
 import { Buffer as Buffer2 } from "node:buffer";
 
@@ -100746,7 +101038,7 @@ import {
   spawn as spawn3
 } from "node:child_process";
 import { readFileSync, statSync as statSync2 } from "node:fs";
-import { win32 as win322 } from "node:path";
+import { win32 as win323 } from "node:path";
 import { promisify as promisify3 } from "node:util";
 var execFileAsync = promisify3(execFile2);
 var WINDOWS_EXECUTABLE_EXTENSIONS = [".exe", ".cmd", ".bat", ".com"];
@@ -100760,15 +101052,15 @@ var MAX_SHIM_BYTES = 64 * 1024;
 var ALLOWED_SHIM_SET_VARS = /* @__PURE__ */ new Set(["dp0", "_prog", "pathext"]);
 var NPM_SHIM_INVOCATION_PATTERN = /(?:^|[&\s])(?:"(?:%_prog%|%~dp0\\+node\.exe|%dp0%\\+node\.exe)"|node)\s+"((?:%~dp0|%dp0%)[^"]+\.(?:[cm]?js))"\s+%\*\s*$/im;
 function isWindowsExecutablePath(filePath) {
-  const ext = win322.extname(filePath.trim()).toLowerCase();
+  const ext = win323.extname(filePath.trim()).toLowerCase();
   return Object.prototype.hasOwnProperty.call(EXTENSION_PRIORITY, ext);
 }
 function windowsExecutableRank(filePath) {
-  const ext = win322.extname(filePath.trim()).toLowerCase();
+  const ext = win323.extname(filePath.trim()).toLowerCase();
   return EXTENSION_PRIORITY[ext] ?? Number.POSITIVE_INFINITY;
 }
 function isWindowsBatchFile(filePath) {
-  const ext = win322.extname(filePath.trim()).toLowerCase();
+  const ext = win323.extname(filePath.trim()).toLowerCase();
   return ext === ".cmd" || ext === ".bat";
 }
 function selectWindowsExecutable(lines, checkExecutable = defaultIsFile) {
@@ -100777,7 +101069,7 @@ function selectWindowsExecutable(lines, checkExecutable = defaultIsFile) {
     const candidate = rawLine.trim();
     if (!candidate || !isWindowsExecutablePath(candidate)) continue;
     if (!checkExecutable(candidate)) continue;
-    matches.push(win322.resolve(candidate));
+    matches.push(win323.resolve(candidate));
   }
   if (matches.length === 0) return void 0;
   matches.sort((left, right) => windowsExecutableRank(left) - windowsExecutableRank(right));
@@ -100825,7 +101117,7 @@ function resolveNpmCmdShim(cmdPath, hooks = {}) {
   if (!match?.[1]) return void 0;
   const relativeTarget = match[1].replace(/^%~?dp0%?[\\/]?/i, "");
   if (relativeTarget.includes("%")) return void 0;
-  const resolvedScript = win322.resolve(win322.dirname(cmdPath), relativeTarget);
+  const resolvedScript = win323.resolve(win323.dirname(cmdPath), relativeTarget);
   if (!isFile(resolvedScript)) return void 0;
   const isElectron = hooks.isElectron ?? Boolean(process.versions.electron);
   return {
@@ -104153,7 +104445,7 @@ var CodexRemoteDomain = class {
     const lexicalCandidate = resolve5(path);
     let candidate;
     try {
-      candidate = await realpath3(path);
+      candidate = await realpath4(path);
       if (!(await stat4(candidate)).isDirectory()) throw new Error("not a directory");
     } catch {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
@@ -104161,7 +104453,7 @@ var CodexRemoteDomain = class {
     for (const root2 of paths.values()) {
       try {
         if (!containsCodexPath(resolve5(root2), lexicalCandidate)) continue;
-        const canonicalRoot = await realpath3(root2);
+        const canonicalRoot = await realpath4(root2);
         if (containsCodexPath(canonicalRoot, candidate)) return lexicalCandidate;
       } catch {
       }
@@ -104173,10 +104465,19 @@ var CodexRemoteDomain = class {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX project directory must be an existing absolute directory.");
     }
     try {
-      const canonical = await realpath3(resolve5(path));
+      const canonical = await realpath4(resolve5(path));
       if (!(await stat4(canonical)).isDirectory()) throw new Error("not a directory");
+      await assertAllowedWorkspacePath(path, {
+        invalidCode: "CODEX_PATH_NOT_ALLOWED",
+        deniedCode: "CODEX_PATH_NOT_ALLOWED"
+      });
+      await assertAllowedWorkspacePath(canonical, {
+        invalidCode: "CODEX_PATH_NOT_ALLOWED",
+        deniedCode: "CODEX_PATH_NOT_ALLOWED"
+      });
       return canonical;
-    } catch {
+    } catch (error62) {
+      if (error62 instanceof RpcError) throw error62;
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX project directory must be an existing absolute directory.");
     }
   }
@@ -104195,7 +104496,7 @@ var CodexRemoteDomain = class {
       }
       if (!directory) continue;
       try {
-        const canonicalChild = await realpath3(child);
+        const canonicalChild = await realpath4(child);
         if (!(await stat4(canonicalChild)).isDirectory()) continue;
         if (!containsCodexPath(target3.canonicalRoot, canonicalChild)) continue;
       } catch {
@@ -104224,7 +104525,7 @@ var CodexRemoteDomain = class {
     const lexicalCandidate = resolve5(path);
     let canonicalCandidate;
     try {
-      canonicalCandidate = await realpath3(path);
+      canonicalCandidate = await realpath4(path);
       if (!(await stat4(canonicalCandidate)).isDirectory()) throw new Error("not a directory");
     } catch {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
@@ -104233,7 +104534,7 @@ var CodexRemoteDomain = class {
       try {
         const lexicalRoot = resolve5(root2);
         if (!containsCodexPath(lexicalRoot, lexicalCandidate)) continue;
-        const canonicalRoot = await realpath3(root2);
+        const canonicalRoot = await realpath4(root2);
         if (containsCodexPath(canonicalRoot, canonicalCandidate)) {
           return { path: lexicalCandidate, root: lexicalRoot, canonicalRoot };
         }
@@ -106242,7 +106543,7 @@ var IsolatedAcpClient = class {
 };
 
 // packages/plugin/src/workspace-bridge.ts
-import { realpath as realpath4, lstat as lstat6, readdir as readdir4, open as open6, stat as stat5, watch } from "node:fs/promises";
+import { realpath as realpath5, lstat as lstat6, readdir as readdir4, open as open6, stat as stat5, watch } from "node:fs/promises";
 import { isAbsolute as isAbsolute6, join as join10, parse as parse4, relative as relative3, resolve as resolve6, sep as sep3 } from "node:path";
 
 // packages/plugin/src/remote-terminal-controller.ts
@@ -107067,7 +107368,7 @@ var WorkspaceBridge = class {
     const cwd2 = await this.resolveCwd(parsed.nativeId, signal);
     if (!cwd2) throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX thread has no available workspace.", { reason: "authority-unavailable" });
     try {
-      const root2 = await realpath4(cwd2);
+      const root2 = await realpath5(cwd2);
       const info = await stat5(root2);
       if (!info.isDirectory()) throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX workspace is unavailable.", { reason: "root-invalid" });
       return root2;
@@ -107111,7 +107412,7 @@ var WorkspaceBridge = class {
       if (info.isSymbolicLink()) {
         throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", { reason: "symlink" });
       }
-      const canonical = await realpath4(candidate);
+      const canonical = await realpath5(candidate);
       if (process.platform === "win32") {
         const rootDrive = parse4(root2).root.toLowerCase();
         const canonicalDrive = parse4(canonical).root.toLowerCase();
@@ -107309,7 +107610,7 @@ var AcpWorkspaceTools = class {
 
 // packages/plugin/src/acp/gateway.ts
 import { randomUUID as randomUUID16 } from "node:crypto";
-import { readdir as readdir5, realpath as realpath7, stat as stat6 } from "node:fs/promises";
+import { readdir as readdir5, realpath as realpath8, stat as stat6 } from "node:fs/promises";
 import { homedir as homedir6 } from "node:os";
 import { basename as basename8, isAbsolute as isAbsolute8, join as join15, relative as relative5, resolve as resolve8 } from "node:path";
 
@@ -109028,12 +109329,12 @@ var AntigravityNativeAcpClient = class extends ClaudeAcpClient {
 
 // packages/plugin/src/acp/adapters/opencode-process.ts
 import { Buffer as Buffer10 } from "node:buffer";
-import { realpath as realpath6 } from "node:fs/promises";
+import { realpath as realpath7 } from "node:fs/promises";
 
 // packages/plugin/src/acp/adapters/opencode-native-api.ts
 import { randomBytes as randomBytes13 } from "node:crypto";
 import { createServer as createServer3 } from "node:net";
-import { realpath as realpath5 } from "node:fs/promises";
+import { realpath as realpath6 } from "node:fs/promises";
 import { stripVTControlCharacters } from "node:util";
 var MAX_RESPONSE_BYTES = 64 * 1024;
 var MAX_LIST_RESPONSE_BYTES = 4 * 1024 * 1024;
@@ -109085,7 +109386,7 @@ var OpencodeNativeApi = class {
         if (archived.has(row.id) || typeof row.directory !== "string" || !isNativeRecord(row.time)) throw unavailable();
         let path = paths.get(row.directory);
         if (!path) {
-          path = realpath5(row.directory);
+          path = realpath6(row.directory);
           paths.set(row.directory, path);
         }
         if (await path !== cwd2) throw unavailable();
@@ -109116,7 +109417,7 @@ var OpencodeNativeApi = class {
         MAX_RESPONSE_BYTES,
         method === "PATCH" ? JSON.stringify({ time: { archived: Date.now() } }) : void 0
       );
-      if (!isNativeRecord(result) || result.id !== sessionId || typeof result.directory !== "string" || !isNativeRecord(result.time) || await realpath5(result.directory) !== cwd2) throw unavailable();
+      if (!isNativeRecord(result) || result.id !== sessionId || typeof result.directory !== "string" || !isNativeRecord(result.time) || await realpath6(result.directory) !== cwd2) throw unavailable();
       return result;
     } catch {
       throw unavailable();
@@ -109520,7 +109821,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
       const resolveCwd = (rawCwd) => {
         let cached2 = realpathCache.get(rawCwd);
         if (!cached2) {
-          cached2 = realpath6(rawCwd).catch(() => void 0);
+          cached2 = realpath7(rawCwd).catch(() => void 0);
           realpathCache.set(rawCwd, cached2);
         }
         return cached2;
@@ -111334,7 +111635,7 @@ var AcpRemoteGateway = class {
     if (call.method === "dsh/workspaceCreate") {
       const backend = String(call.params.backend);
       this.requireAcp(backend);
-      const canonical = await this.requireExistingDirectory(String(call.params.path));
+      const canonical = await this.requireAllowedWorkspaceDirectory(String(call.params.path));
       assertCurrent();
       const title = typeof call.params.title === "string" ? call.params.title : void 0;
       const entry = await this.workspaceStore.upsertWorkspace(backend, canonical, title);
@@ -111343,16 +111644,29 @@ var AcpRemoteGateway = class {
     if (call.method === "dsh/workspaceRename") {
       const backend = String(call.params.backend);
       this.requireAcp(backend);
-      const canonical = await this.requireExistingDirectory(String(call.params.path)).catch(() => String(call.params.path));
+      const rawPath = String(call.params.path);
+      const { workspaces: persisted } = await this.workspaceStore.listWorkspaces(backend);
       assertCurrent();
-      const entry = await this.workspaceStore.renameWorkspace(backend, canonical, String(call.params.title));
+      const persistedPaths = new Set(persisted.map((item) => item.path));
+      const resolved = await this.requireExistingDirectory(rawPath).catch(() => void 0);
+      assertCurrent();
+      let targetPath;
+      if (resolved !== void 0 && persistedPaths.has(resolved)) {
+        targetPath = resolved;
+      } else if (persistedPaths.has(rawPath)) {
+        targetPath = rawPath;
+      } else {
+        targetPath = await this.requireAllowedWorkspaceDirectory(rawPath);
+        assertCurrent();
+      }
+      const entry = await this.workspaceStore.renameWorkspace(backend, targetPath, String(call.params.title));
       return { path: entry.path, title: entry.title ?? (basename8(entry.path) || "workspace"), updatedAt: entry.updatedAt };
     }
     if (call.method === "dsh/workspaceDelete") {
       const backend = String(call.params.backend);
       this.requireAcp(backend);
       const rawPath = String(call.params.path);
-      const canonical = await realpath7(rawPath).catch(() => rawPath);
+      const canonical = await realpath8(rawPath).catch(() => rawPath);
       assertCurrent();
       await this.workspaceStore.deleteWorkspace(backend, canonical);
       if (canonical !== rawPath) await this.workspaceStore.deleteWorkspace(backend, rawPath);
@@ -111362,8 +111676,23 @@ var AcpRemoteGateway = class {
       const backend = String(call.params.backend);
       this.requireAcp(backend);
       const rawPaths = Array.isArray(call.params.paths) ? call.params.paths.filter((p) => typeof p === "string") : [];
-      const canonicalPaths = await Promise.all(rawPaths.map((p) => realpath7(p).catch(() => p)));
+      const { workspaces: persisted } = await this.workspaceStore.listWorkspaces(backend);
       assertCurrent();
+      const persistedPaths = new Set(persisted.map((item) => item.path));
+      const canonicalPaths = [];
+      for (const rawPath of rawPaths) {
+        const resolved = await realpath8(rawPath).catch(() => void 0);
+        assertCurrent();
+        if (resolved !== void 0 && persistedPaths.has(resolved)) {
+          canonicalPaths.push(resolved);
+        } else if (persistedPaths.has(rawPath)) {
+          canonicalPaths.push(rawPath);
+        } else {
+          const allowed = await this.requireAllowedWorkspaceDirectory(rawPath);
+          assertCurrent();
+          canonicalPaths.push(allowed);
+        }
+      }
       const paths = await this.workspaceStore.reorderWorkspaces(backend, canonicalPaths);
       return { paths };
     }
@@ -111455,18 +111784,10 @@ var AcpRemoteGateway = class {
         }
         if (merged.size === 0 && deletedPaths.size === 0 && (requestedBackend === "opencode" || requestedBackend === "cursor" || requestedBackend === "antigravity")) {
           const defaultCandidates = /* @__PURE__ */ new Set();
-          const cwd2 = process.cwd();
-          if (cwd2) {
-            const canonical = await this.requireExistingDirectory(cwd2).catch(() => void 0);
-            assertCurrent();
-            if (canonical) defaultCandidates.add(canonical);
-          }
           for (const candidate of ["/var/lib/dsh/workspace/ds-harness-remote", "/srv/dsh-workspace", "/var/lib/dsh/local"]) {
-            try {
-              const s = await stat6(candidate);
-              if (s.isDirectory()) defaultCandidates.add(candidate);
-            } catch {
-            }
+            const canonical = await this.requireAllowedWorkspaceDirectory(candidate).catch(() => void 0);
+            assertCurrent();
+            if (canonical && !deletedPaths.has(canonical)) defaultCandidates.add(canonical);
           }
           return [...defaultCandidates].map((path) => ({ path, title: basename8(path) || "workspace" }));
         }
@@ -111474,14 +111795,10 @@ var AcpRemoteGateway = class {
       }
       const candidates = /* @__PURE__ */ new Set();
       if (merged.size === 0 && deletedPaths.size === 0) {
-        const cwd2 = process.cwd();
-        if (cwd2) candidates.add(cwd2);
-        for (const candidate of ["/var/lib/dsh/workspace/ds-harness-remote", "/var/lib/dsh/local"]) {
-          try {
-            const s = await stat6(candidate);
-            if (s.isDirectory()) candidates.add(candidate);
-          } catch {
-          }
+        for (const candidate of ["/var/lib/dsh/workspace/ds-harness-remote", "/srv/dsh-workspace", "/var/lib/dsh/local"]) {
+          const canonical = await this.requireAllowedWorkspaceDirectory(candidate).catch(() => void 0);
+          assertCurrent();
+          if (canonical && !deletedPaths.has(canonical)) candidates.add(canonical);
         }
       }
       if (requestedBackend === "antigravity") {
@@ -111681,7 +111998,7 @@ var AcpRemoteGateway = class {
       };
     }
     if (call.method === "session/new") {
-      const cwd2 = await this.requireExistingDirectory(String(call.params.cwd));
+      const cwd2 = await this.requireAllowedWorkspaceDirectory(String(call.params.cwd));
       assertCurrent();
       const requestedBackend = typeof call.params.backend === "string" ? call.params.backend : this.defaultBackend();
       const acp = this.requireAcp(requestedBackend);
@@ -113153,7 +113470,7 @@ var AcpRemoteGateway = class {
       throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an absolute path.");
     }
     try {
-      const canonical = await realpath7(path);
+      const canonical = await realpath8(path);
       const info = await stat6(canonical);
       if (!info.isDirectory()) {
         throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an existing directory.");
@@ -113163,6 +113480,18 @@ var AcpRemoteGateway = class {
       if (error62 instanceof RpcError) throw error62;
       throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an existing directory.");
     }
+  }
+  async requireAllowedWorkspaceDirectory(path) {
+    const canonical = await this.requireExistingDirectory(path);
+    await assertAllowedWorkspacePath(path, {
+      invalidCode: "CURSOR_PATH_NOT_ALLOWED",
+      deniedCode: "CURSOR_PATH_NOT_ALLOWED"
+    });
+    await assertAllowedWorkspacePath(canonical, {
+      invalidCode: "CURSOR_PATH_NOT_ALLOWED",
+      deniedCode: "CURSOR_PATH_NOT_ALLOWED"
+    });
+    return canonical;
   }
   async listDirectory(path) {
     const home = homedir6();
@@ -113481,7 +113810,7 @@ function acpDetachedBudgetKey(backend, handle) {
 import { execFile as execFile4, execFileSync as execFileSync2 } from "node:child_process";
 import { existsSync as existsSync4, constants as constants7, accessSync as accessSync2, statSync as statSync4 } from "node:fs";
 import { homedir as homedir7 } from "node:os";
-import { dirname as dirname8, join as join16, posix as posix2, win32 as win323 } from "node:path";
+import { dirname as dirname8, join as join16, posix as posix3, win32 as win324 } from "node:path";
 import { promisify as promisify5 } from "node:util";
 var execFileAsync2 = promisify5(execFile4);
 var BUILTIN_ACP_SPECS = Object.freeze({
@@ -113579,7 +113908,7 @@ function discoverSystemNpmPrefix(platform3 = process.platform) {
 }
 function candidateBinaryPaths(id7, options = {}) {
   const platform3 = options.platform ?? process.platform;
-  const pJoin = platform3 === "win32" ? win323.join : posix2.join;
+  const pJoin = platform3 === "win32" ? win324.join : posix3.join;
   const env = options.env ?? process.env;
   const home = options.homedir ?? homedir7();
   const localAppData = env.LOCALAPPDATA ?? (platform3 === "win32" ? pJoin(home, "AppData", "Local") : "");
@@ -113748,7 +114077,7 @@ function lookupSystemPath(command, platform3 = process.platform, checkExecutable
     }
     const firstLine = lines.find((line) => line.trim().length > 0);
     if (firstLine && checkExecutable(firstLine.trim())) {
-      return posix2.resolve(firstLine.trim());
+      return posix3.resolve(firstLine.trim());
     }
     return void 0;
   } catch {
@@ -113761,7 +114090,7 @@ function findExistingBinary(id7, options = {}) {
   const candidates = candidateBinaryPaths(id7, options);
   for (const candidate of candidates) {
     if (check2(candidate)) {
-      return platform3 === "win32" ? win323.resolve(candidate) : posix2.resolve(candidate);
+      return platform3 === "win32" ? win324.resolve(candidate) : posix3.resolve(candidate);
     }
   }
   const defaultCommands = {
@@ -116032,7 +116361,7 @@ var HostPairing = class {
 // packages/plugin/src/workspace-upload.ts
 import { randomUUID as randomUUID19 } from "node:crypto";
 import { constants as constants8 } from "node:fs";
-import { link as link2, lstat as lstat7, open as open8, realpath as realpath8, stat as stat9, unlink as unlink2 } from "node:fs/promises";
+import { link as link2, lstat as lstat7, open as open8, realpath as realpath9, stat as stat9, unlink as unlink2 } from "node:fs/promises";
 import { extname, isAbsolute as isAbsolute9, join as join19 } from "node:path";
 
 // packages/plugin/src/workspace-upload-budget.ts
@@ -116178,7 +116507,7 @@ var WorkspaceUploadHost = class {
     const sourceRoot = await this.sessionRoot(p.sessionId);
     this.assertLive();
     if (!sourceRoot || !isAbsolute9(sourceRoot)) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
-    const root2 = await realpath8(sourceRoot);
+    const root2 = await realpath9(sourceRoot);
     const directory = await stat9(root2);
     if (!directory.isDirectory()) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
     const reservation = await this.budget.reserve(root2, directory.dev, p.sessionId, p.totalBytes);
@@ -116304,11 +116633,11 @@ var WorkspaceUploadHost = class {
     if (recheckAuthority) {
       const current = await this.sessionRoot(upload.sessionId);
       this.assertLive();
-      if (current !== upload.sourceRoot || await realpath8(current) !== upload.root) throw failure3("UPLOAD_WORKSPACE_CHANGED");
+      if (current !== upload.sourceRoot || await realpath9(current) !== upload.root) throw failure3("UPLOAD_WORKSPACE_CHANGED");
       upload.authorityCheckedAt = this.now();
       upload.authorityBytes = upload.received;
     }
-    if (await realpath8(upload.root) !== upload.root) throw failure3("UPLOAD_WORKSPACE_CHANGED");
+    if (await realpath9(upload.root) !== upload.root) throw failure3("UPLOAD_WORKSPACE_CHANGED");
     const directory = await stat9(upload.root);
     if (!directory.isDirectory() || directory.dev !== upload.dev || directory.ino !== upload.ino) throw failure3("UPLOAD_WORKSPACE_CHANGED");
   }
@@ -119001,26 +119330,24 @@ function closeCode(code) {
 // packages/plugin/src/harness-remote-bridge.ts
 import { randomUUID as randomUUID20 } from "node:crypto";
 import { homedir as homedir10 } from "node:os";
-import { lstat as lstat8, realpath as realpath10, stat as stat11 } from "node:fs/promises";
+import { lstat as lstat8, realpath as realpath11, stat as stat11 } from "node:fs/promises";
 import { dirname as dirname11, isAbsolute as isAbsolute11, join as join21, parse as parse6, relative as relative6, resolve as resolve11, sep as sep5 } from "node:path";
 
 // packages/plugin/src/remote-directory-browser.ts
-import { mkdir as mkdir6, realpath as realpath9, readdir as readdir6, stat as stat10 } from "node:fs/promises";
+import { mkdir as mkdir6, realpath as realpath10, readdir as readdir6, stat as stat10 } from "node:fs/promises";
 import { homedir as homedir9, platform as platform2 } from "node:os";
 import { basename as basename9, dirname as dirname10, isAbsolute as isAbsolute10, join as join20, parse as parse5, resolve as resolve10 } from "node:path";
 var MAX_ENTRIES = 500;
 async function ensureHostWorkspaceDirectory(path) {
-  if (typeof path !== "string" || path.trim() === "" || path.includes("\0") || !isAbsolute10(path) || resolve10(path) === parse5(path).root) {
-    throw new RpcError("INVALID_MESSAGE", "Workspace path must be an absolute, non-root directory path.");
-  }
-  await mkdir6(path, { recursive: true });
+  const validPath = await assertAllowedWorkspacePath(path);
+  await mkdir6(validPath, { recursive: true });
 }
 async function createHostChildDirectory(parent, name2) {
   if (typeof parent !== "string" || !isAbsolute10(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
     throw new RpcError("INVALID_MESSAGE", "Invalid parent path or folder name.");
   }
   try {
-    const target3 = join20(await realpath9(parent), name2);
+    const target3 = join20(await realpath10(parent), name2);
     await mkdir6(target3);
     return target3;
   } catch (error62) {
@@ -119969,6 +120296,20 @@ var HarnessRemoteBridge = class {
       const folder = typeof request2.path === "string" ? request2.path : "";
       await ensureHostWorkspaceDirectory(folder);
     }
+    if (params.endpoint === "session/create") {
+      const request2 = requestArgs(params.payload);
+      const workspaceId = typeof request2.workspaceId === "string" ? request2.workspaceId.trim() : "";
+      const hasRawCwd = request2.cwd !== void 0 && request2.cwd !== null;
+      const rawCwd = typeof request2.cwd === "string" ? request2.cwd : void 0;
+      const hasWorkspaceId = workspaceId.length > 0;
+      const hasCwd = rawCwd !== void 0 && rawCwd.trim().length > 0;
+      if (!hasWorkspaceId && !hasCwd) {
+        throw new RpcError("INVALID_MESSAGE", "A workspaceId or explicit workspace cwd is required to create a session.");
+      }
+      if (hasRawCwd) {
+        await assertAllowedWorkspacePath(rawCwd);
+      }
+    }
     const startedAt = performance.now();
     const timeoutMs = params.endpoint === "speech/transcribe" ? SPEECH_TRANSCRIBE_TIMEOUT_MS3 : DEFAULT_CALL_TIMEOUT_MS;
     const controller = new AbortController();
@@ -120492,7 +120833,7 @@ var HarnessRemoteBridge = class {
       if (path !== void 0 && isAbsolute11(path)) {
         const info = await lstat8(path);
         if (!info.isSymbolicLink() && info.isFile() && info.size === reference.bytes) {
-          path = await realpath10(path);
+          path = await realpath11(path);
         } else {
           path = void 0;
         }
@@ -120606,7 +120947,7 @@ var HarnessRemoteBridge = class {
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "authority-unavailable");
     }
     try {
-      const root2 = await realpath10(cwd2);
+      const root2 = await realpath11(cwd2);
       const info = await stat11(root2);
       if (!info.isDirectory()) {
         throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "root-invalid");
@@ -120643,7 +120984,7 @@ var HarnessRemoteBridge = class {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace root is invalid or a symlink.", "root-invalid");
       }
       if (endpoint === "workspaceFiles/list" || endpoint === "workspaceFiles/changes") {
-        const canonicalRel2 = relative6(root2, await realpath10(candidate));
+        const canonicalRel2 = relative6(root2, await realpath11(candidate));
         if (isPathOutside3(canonicalRel2)) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
@@ -120669,7 +121010,7 @@ var HarnessRemoteBridge = class {
       if (targetLstat.isSymbolicLink()) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", "symlink");
       }
-      const canonical = await realpath10(candidate);
+      const canonical = await realpath11(candidate);
       if (process.platform === "win32") {
         const rootDrive = parse6(root2).root.toLowerCase();
         const canonicalDrive = parse6(canonical).root.toLowerCase();
@@ -120690,7 +121031,7 @@ var HarnessRemoteBridge = class {
       }
       const safeRel = canonicalRel === "" ? "." : process.platform === "win32" ? canonicalRel.replaceAll("\\", "/") : canonicalRel;
       const dispatchedCandidate = resolve11(root2, safeRel);
-      const dispatchedCanonical = await realpath10(dispatchedCandidate);
+      const dispatchedCanonical = await realpath11(dispatchedCandidate);
       const dispatchedRel = relative6(root2, dispatchedCanonical);
       if (isPathOutside3(dispatchedRel)) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");

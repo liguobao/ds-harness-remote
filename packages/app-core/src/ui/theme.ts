@@ -86,11 +86,16 @@ export type PaletteScale = Readonly<Record<PaletteStop, string>>
 
 export const PALETTE_STOPS = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900] as const satisfies readonly PaletteStop[]
 
+/**
+ * User-selectable accent palettes. Only one warm neutral (`paper`) is kept:
+ * the former `stone` / `graphite` scales differed from it by at most ~11 RGB
+ * units on any highlight token (and by ≤ 6 on the primary / on-primary pair), so
+ * they rendered as indistinguishable options and were folded into it. Stored ids
+ * are still accepted via `LEGACY_ACCENT_ALIASES`.
+ */
 export const THEME_PALETTE_IDS = [
   'paper',
-  'stone',
   'slate',
-  'graphite',
   'indigo',
   'sky',
   'coral',
@@ -128,24 +133,6 @@ export const COLOR_PALETTES: Readonly<Record<ThemePaletteId, ColorPaletteDefinit
       900: '#252420',
     },
   },
-  stone: {
-    id: 'stone',
-    name: 'Stone',
-    role: 'SURFACE',
-    anchorStop: 200,
-    scale: {
-      50: '#FBF6ED',
-      100: '#EFEBE2',
-      200: '#DAD6CD',
-      300: '#C1BDB5',
-      400: '#A5A199',
-      500: '#89867E',
-      600: '#6F6B63',
-      700: '#56524B',
-      800: '#3D3A33',
-      900: '#27241D',
-    },
-  },
   slate: {
     id: 'slate',
     name: 'Slate',
@@ -162,24 +149,6 @@ export const COLOR_PALETTES: Readonly<Record<ThemePaletteId, ColorPaletteDefinit
       700: '#4F5359',
       800: '#373B41',
       900: '#21242A',
-    },
-  },
-  graphite: {
-    id: 'graphite',
-    name: 'Graphite',
-    role: 'INK',
-    anchorStop: 900,
-    scale: {
-      50: '#F8F7F4',
-      100: '#ECEBE8',
-      200: '#D9D7D4',
-      300: '#BFBDBB',
-      400: '#A3A19F',
-      500: '#878683',
-      600: '#6D6C69',
-      700: '#535250',
-      800: '#3B3A38',
-      900: '#1F1E1C',
     },
   },
   indigo: {
@@ -304,12 +273,14 @@ export const DEFAULT_THEME_PALETTE: ThemePaletteId = 'indigo'
 export const STATUS_GREEN = '#16A34A'
 export const STATUS_GREEN_STRONG = '#15803D'
 
+/** Accent ids that older builds persisted; each maps to the palette that replaced it. */
 export const LEGACY_ACCENT_ALIASES: Readonly<Record<string, ThemePaletteId>> = {
   deepseek: 'paper',
   emerald: 'sage',
   violet: 'indigo',
   amber: 'amber',
-  graphite: 'graphite',
+  stone: 'paper',
+  graphite: 'paper',
 }
 
 export function isThemePaletteId(value: unknown): value is ThemePaletteId {

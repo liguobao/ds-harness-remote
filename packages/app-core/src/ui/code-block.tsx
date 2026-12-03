@@ -120,7 +120,7 @@ function renderHighlightedLineTokens(
   }
   const amber = COLOR_PALETTES.amber.scale
   const activeBg = amber[400]
-  const activeFg = COLOR_PALETTES.graphite.scale[900]
+  const activeFg = COLOR_PALETTES.paper.scale[900]
   const inactiveBg = scheme === 'dark' ? hexToRgba(amber[400], 0.34) : hexToRgba(amber[200], 0.62)
   const out: React.ReactNode[] = []
   let pos = 0

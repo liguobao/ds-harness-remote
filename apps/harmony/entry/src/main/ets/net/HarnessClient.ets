@@ -253,10 +253,15 @@ export class HarnessAlphaClient {
    * 指定 workspaceId 时由 Host 决定路径。
    */
   async sessionCreate(cwd: string, workspaceId: string = ''): Promise<string> {
+    const trimmedWorkspaceId: string = workspaceId.trim();
+    const trimmedCwd: string = cwd.trim();
+    if (trimmedWorkspaceId.length === 0 && trimmedCwd.length === 0) {
+      throw new RemoteGatewayError('INVALID_MESSAGE', 'A workspaceId or explicit workspace cwd is required to create a session.');
+    }
     const request: Record<string, Object> = {};
-    if (workspaceId.length > 0) {
-      request['workspaceId'] = workspaceId;
-    } else if (cwd.length > 0) {
+    if (trimmedWorkspaceId.length > 0) {
+      request['workspaceId'] = trimmedWorkspaceId;
+    } else {
       request['cwd'] = cwd;
     }
     const args: Record<string, Object> = { 'request': request };
