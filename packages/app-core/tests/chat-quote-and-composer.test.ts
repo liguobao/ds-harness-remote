@@ -1,15 +1,30 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+// `styles.ts` pulls react-native; mock it so the composer-metrics binding test
+// can read the real style values without loading RN's Flow-typed sources.
+vi.mock('react-native', () => ({
+  StyleSheet: { create: (styles: object) => styles, hairlineWidth: 1 },
+}))
+
+import { createStyles } from '../src/screens/chat/styles'
+import { lightColors } from '../src/ui/theme'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import {
   applyQuickPromptDraft,
+  COMPOSER_INPUT_FONT_SIZE,
+  COMPOSER_INPUT_LINE_HEIGHT,
+  COMPOSER_INPUT_VERTICAL_PADDING,
   composerEditable,
+  demotedOverflowLength,
   isBusySendMode,
   isQuickPromptActionMode,
   nextStackedOverflowLength,
   policyHintVisible,
+  SAFE_INLINE_LENGTH,
   resolveHarnessSendMode,
   shouldShowExpandCorner,
   shouldUseStackedComposer,
+  singleLineOverflowThreshold,
   submitIntent,
   type SubmitGateInput,
 } from '../src/screens/chat/composer-gate'
@@ -195,42 +210,147 @@ describe('Compact composer footer policy hint and moved controls localization', 
     }
   })
 
-  it('promotes from inline to stacked composer on overflow/newlines/quotes with hysteresis', () => {
+  it('derives the single-line height from the system font scale', () => {
+    // Default font: 22 + 14 + 8dp slack.
+    expect(singleLineOverflowThreshold(1)).toBe(44)
+    // Large accessibility font: the line height scales (22 * 1.5), so a 47dp
+    // single line must not be mistaken for an overflow.
+    expect(singleLineOverflowThreshold(1.5)).toBe(55)
+    expect(nextStackedOverflowLength({
+      draft: 'x', contentHeight: 47, singleLineContentHeight: singleLineOverflowThreshold(1.5),
+      demoteAtLength: 5, blockedDemoteLength: null, currentOverflowLength: null,
+    })).toBeNull()
+    expect(nextStackedOverflowLength({
+      draft: 'x'.repeat(20), contentHeight: 80, singleLineContentHeight: singleLineOverflowThreshold(1.5),
+      demoteAtLength: 5, blockedDemoteLength: null, currentOverflowLength: null,
+    })).toBe(5)
+    // Below 1 the line height shrinks with it: 22*0.85 + 14 + 8 = 41 (single line
+    // is 32.7, two lines 51.4, so both are still classified correctly).
+    expect(singleLineOverflowThreshold(0.85)).toBe(41)
+  })
+
+  it('keeps the composer metrics in sync with the chat styles', () => {
+    const styles = createStyles(lightColors)
+    const input = styles.composerInput as { lineHeight?: number; paddingTop?: number; paddingBottom?: number; fontSize?: number }
+    expect(input.lineHeight).toBe(COMPOSER_INPUT_LINE_HEIGHT)
+    expect((input.paddingTop ?? 0) + (input.paddingBottom ?? 0)).toBe(COMPOSER_INPUT_VERTICAL_PADDING)
+    // The SAFE_INLINE_LENGTH width budget assumes this font size.
+    expect(input.fontSize).toBe(COMPOSER_INPUT_FONT_SIZE)
+  })
+
+  it('keeps the stacked composer until the draft certainly fits one inline line', () => {
+    const oneLine = singleLineOverflowThreshold(1)
     expect(shouldUseStackedComposer({ draft: '', hasQuotes: false, overflowLength: null })).toBe(false)
     expect(shouldUseStackedComposer({ draft: 'hello', hasQuotes: false, overflowLength: null })).toBe(false)
     expect(shouldUseStackedComposer({ draft: 'hello', hasQuotes: true, overflowLength: null })).toBe(true)
     expect(shouldUseStackedComposer({ draft: 'a\nb', hasQuotes: false, overflowLength: null })).toBe(true)
 
-    // Inline wraps at length 20 -> remembers overflow point and stays stacked even after
-    // full-width layout shrinks the text back onto 1 line (contentHeight 36).
+    // A 79-char CJK/Latin draft wraps six lines inline (146dp) and latches at the
+    // guaranteed-safe length; no character-count threshold is derived from the wrap.
     const entered = nextStackedOverflowLength({
-      draft: '12345678901234567890',
-      contentHeight: 58,
-      currentOverflowLength: null,
+      draft: 'x'.repeat(79), contentHeight: 146, singleLineContentHeight: oneLine,
+      demoteAtLength: SAFE_INLINE_LENGTH, blockedDemoteLength: null, currentOverflowLength: null,
     })
-    expect(entered).toBe(20)
-    const afterWidening = nextStackedOverflowLength({
-      draft: '12345678901234567890',
-      contentHeight: 36,
-      currentOverflowLength: entered,
-    })
-    expect(afterWidening).toBe(20)
-    expect(shouldUseStackedComposer({ draft: '12345678901234567890', hasQuotes: false, overflowLength: afterWidening })).toBe(true)
+    expect(entered).toBe(SAFE_INLINE_LENGTH)
+    expect(shouldUseStackedComposer({ draft: 'x'.repeat(79), hasQuotes: false, overflowLength: entered })).toBe(true)
 
-    // Deleting 1 char keeps stacked; deleting past hysteresis threshold (20 - 2) restores inline.
-    const oneBack = nextStackedOverflowLength({
-      draft: '1234567890123456789',
-      contentHeight: 36,
-      currentOverflowLength: afterWidening,
+    // A newline-forced stacked measurement latches the same safe length.
+    expect(nextStackedOverflowLength({
+      draft: 'x'.repeat(75), contentHeight: 124, singleLineContentHeight: oneLine,
+      demoteAtLength: SAFE_INLINE_LENGTH, blockedDemoteLength: null, currentOverflowLength: null,
+    })).toBe(SAFE_INLINE_LENGTH)
+
+    // The latch never shrinks and holds single-line stacked text.
+    expect(nextStackedOverflowLength({
+      draft: 'x'.repeat(20), contentHeight: 36, singleLineContentHeight: oneLine,
+      demoteAtLength: SAFE_INLINE_LENGTH, blockedDemoteLength: null, currentOverflowLength: entered,
+    })).toBe(SAFE_INLINE_LENGTH)
+    expect(demotedOverflowLength({ draft: 'x'.repeat(8), currentOverflowLength: entered, blockedDemoteLength: null })).toBe(SAFE_INLINE_LENGTH)
+    // Only strictly below the latch does the composer drop back to inline.
+    expect(demotedOverflowLength({ draft: 'x'.repeat(7), currentOverflowLength: entered, blockedDemoteLength: null })).toBeNull()
+    expect(shouldUseStackedComposer({ draft: 'x'.repeat(7), hasQuotes: false, overflowLength: null })).toBe(false)
+    // A length that wrapped inline anyway is never retried; shorter ones still can.
+    expect(demotedOverflowLength({ draft: 'x'.repeat(7), currentOverflowLength: entered, blockedDemoteLength: 7 })).toBe(SAFE_INLINE_LENGTH)
+    expect(demotedOverflowLength({ draft: 'x'.repeat(6), currentOverflowLength: entered, blockedDemoteLength: 7 })).toBeNull()
+    // Empty resets immediately without any content-size event.
+    expect(demotedOverflowLength({ draft: '', currentOverflowLength: entered, blockedDemoteLength: 7 })).toBeNull()
+    expect(nextStackedOverflowLength({
+      draft: '', contentHeight: 0, singleLineContentHeight: oneLine,
+      demoteAtLength: SAFE_INLINE_LENGTH, blockedDemoteLength: null, currentOverflowLength: entered,
+    })).toBeNull()
+    // Non-overflowing inline content never promotes.
+    expect(nextStackedOverflowLength({
+      draft: 'x'.repeat(7), contentHeight: 36, singleLineContentHeight: oneLine,
+      demoteAtLength: SAFE_INLINE_LENGTH, blockedDemoteLength: null, currentOverflowLength: null,
+    })).toBeNull()
+  })
+
+  it('does not flip between inline and stacked on every deletion of a mid-length draft', () => {
+    const oneLine = singleLineOverflowThreshold(1)
+    const demoteAtLength = SAFE_INLINE_LENGTH
+    // Phone-like geometry: the inline slot fits ~14 CJK chars per line, the stacked
+    // slot ~24. lineHeight 22 + 14 vertical padding.
+    const measure = (len: number, stacked: boolean) => Math.ceil(len / (stacked ? 24 : 14)) * 22 + 14
+    for (const start of [30, 40, 60, 79]) {
+      let draft = '字'.repeat(start)
+      let latch: number | null = nextStackedOverflowLength({
+        draft, contentHeight: measure(draft.length, false), singleLineContentHeight: oneLine,
+        demoteAtLength, blockedDemoteLength: null, currentOverflowLength: null,
+      })
+      let stacked = shouldUseStackedComposer({ draft, hasQuotes: false, overflowLength: latch })
+      expect(stacked, `start=${start} should promote after paste`).toBe(true)
+      expect(latch).toBe(demoteAtLength)
+      const flips: number[] = []
+      for (let i = 0; i < start; i++) {
+        draft = draft.slice(0, -1)
+        // No content-size event fires inside a line; only the per-keystroke check runs.
+        latch = demotedOverflowLength({ draft, currentOverflowLength: latch, blockedDemoteLength: null })
+        latch = nextStackedOverflowLength({
+          draft, contentHeight: measure(draft.length, stacked), singleLineContentHeight: oneLine,
+          demoteAtLength, blockedDemoteLength: null, currentOverflowLength: latch,
+        })
+        const next = shouldUseStackedComposer({ draft, hasQuotes: false, overflowLength: latch })
+        if (next !== stacked) { flips.push(draft.length); stacked = next }
+      }
+      // Monotonic: exactly one stacked -> inline transition, below the guaranteed length.
+      expect(flips.length, `start=${start} flips at ${flips.join(',')}`).toBe(1)
+      expect(flips[0], `start=${start} dropped at ${flips[0]}`).toBe(demoteAtLength - 1)
+    }
+  })
+
+  it('probes a too-narrow inline slot at most once per length and never loops', () => {
+    // Inline slot so narrow that even 7 characters wrap: every demote is wrong.
+    const oneLine = singleLineOverflowThreshold(1)
+    const demoteAtLength = SAFE_INLINE_LENGTH
+    const wrapsInline = (len: number) => len >= 6
+    let latch: number | null = nextStackedOverflowLength({
+      draft: 'x'.repeat(20), contentHeight: 80, singleLineContentHeight: oneLine,
+      demoteAtLength, blockedDemoteLength: null, currentOverflowLength: null,
     })
-    expect(oneBack).toBe(20)
-    const exited = nextStackedOverflowLength({
-      draft: '12345678901234567',
-      contentHeight: 36,
-      currentOverflowLength: oneBack,
-    })
-    expect(exited).toBeNull()
-    expect(shouldUseStackedComposer({ draft: '12345678901234567', hasQuotes: false, overflowLength: exited })).toBe(false)
+    let blocked: number | null = null
+    let stacked = true
+    const probes: number[] = []
+    for (const len of [19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5]) {
+      const draft = 'x'.repeat(len)
+      // Per-keystroke exit check (blocked length is a ceiling, not a boolean).
+      const next = demotedOverflowLength({ draft, currentOverflowLength: latch, blockedDemoteLength: blocked })
+      if (next === null && latch !== null) probes.push(len)
+      latch = next
+      stacked = latch !== null
+      // The inline layout measures; if it still wraps we block that length.
+      if (stacked && wrapsInline(len) && len < demoteAtLength) {
+        blocked = len
+        latch = demoteAtLength
+        stacked = true
+      }
+      // A length that wrapped must never be demoted twice.
+      if (blocked !== null && len === blocked) {
+        expect(demotedOverflowLength({ draft, currentOverflowLength: latch, blockedDemoteLength: blocked }), `len=${len}`).toBe(latch)
+      }
+    }
+    // Every probe is a distinct length: no infinite loop, at most one per length.
+    expect(new Set(probes).size).toBe(probes.length)
+    expect(probes.length).toBeLessThanOrEqual(3)
   })
 
   it('shows the corner expand trigger only once a draft reaches five or more lines', () => {
