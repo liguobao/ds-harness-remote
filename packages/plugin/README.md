@@ -46,23 +46,23 @@ In DeepSeek Harness Desktop, open **Extensions / Plugin management**, choose ins
 from **npm**, and enter:
 
 ```text
-ds-harness-remote@0.6.8
+ds-harness-remote
 ```
 
 Restart Desktop after installation. Its official `dsh` launcher can also install the package:
 
 ```sh
-dsh plugin --profile desktop add -w ds-harness-remote@0.6.8
+dsh plugin --profile desktop add -w ds-harness-remote
 ```
 
 Use Desktop's official launcher to manage its reserved `desktop` profile.
 
 ### Existing DSH installation
 
-Add the current package version to the `web` profile, then restart Harness:
+Add the package to the `web` profile, then restart Harness:
 
 ```sh
-dsh plugin --profile web add -w ds-harness-remote@0.6.8
+dsh plugin --profile web add -w ds-harness-remote
 ```
 
 ## What’s new in 0.6.8
