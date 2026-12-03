@@ -12,6 +12,7 @@ import { sessionFileStatCache } from '../services/file-stat-cache'
 import { proGateway } from '../lib/server-url'
 import { loadHostGateway, saveHostGateway, saveLastConnectedDeviceId } from '../services/storage'
 import { useAttentionStore } from './attention-store'
+import { reconcileActiveCodexSession } from './codex-reconcile'
 import { settleTurnItems } from './event-reducer'
 import { isPendingInteraction, isTerminalLocalMessage } from './message-helpers'
 import { ACP_PAGE_SIZE, acpClientForBackend, resolveAcpHistoryPage } from './session-actions'
@@ -50,6 +51,8 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       const sameHost = get().selectedDevice?.deviceId === device.deviceId
       if (!sameHost) {
         runtime.webRtcFallbackStreak = 0
+        runtime.offlineOnlySessionIds.clear()
+        runtime.clearCompletedCodexTurns()
         void useAttentionStore.getState().detachConnection()
       }
       // reconnect() marks recovery before delegating here. A direct connect starts
@@ -76,6 +79,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         hostDescriptor: undefined,
         hostSessionEvents: false,
         hostWorkspaceGit: false,
+        hostWorkspaceGitTurns: false,
         codexAvailable: false,
         cursorAvailable: false,
         antigravityAvailable: false,
@@ -191,6 +195,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
                   connectionStage: undefined,
                   hostSessionEvents: false,
                   hostWorkspaceGit: false,
+                  hostWorkspaceGitTurns: false,
                   codexAvailable: false,
                   cursorAvailable: false,
                   antigravityAvailable: false,
@@ -225,6 +230,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           hostDescriptor,
           hostSessionEvents: runtime.connection.hasSessionEvents(),
           hostWorkspaceGit: runtime.connection.hasWorkspaceGit?.() ?? false,
+          hostWorkspaceGitTurns: runtime.connection.hasWorkspaceGitTurns?.() ?? false,
           codexAvailable: runtime.connection.hasCodex(),
           cursorAvailable: runtime.connection.hasCursor(),
           antigravityAvailable: runtime.connection.hasAntigravity(),
@@ -249,6 +255,17 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           client: runtime.connection.getAttentionClient?.(),
         })
         await saveLastConnectedDeviceId(device.deviceId)
+        if (!recovering && generation === runtime.connectionGeneration && get().connection.phase === 'connected') {
+          const selected = get().selectedSession
+          if (
+            selected !== undefined
+            && runtime.offlineOnlySessionIds.has(selected.sessionId)
+            && !get().busyAction?.startsWith('session:')
+            && get().busyAction !== 'send-message'
+          ) {
+            void get().openSession(selected)
+          }
+        }
         return true
       } catch (error) {
         if (generation !== runtime.connectionGeneration) return false
@@ -283,6 +300,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           connectionStage: undefined,
           ...(failedStage === 'transport' ? { relayOnlyUntil: Date.now() + RELAY_DOWNGRADE_MS } : {}),
           hostWorkspaceGit: false,
+          hostWorkspaceGitTurns: false,
           codexAvailable: false,
           cursorAvailable: false,
           antigravityAvailable: false,
@@ -341,11 +359,26 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         if (generation !== runtime.connectionGeneration || get().connection.phase !== 'connected') return
         const selected = get().selectedSession
         if (
+          selected !== undefined
+          && runtime.offlineOnlySessionIds.has(selected.sessionId)
+          && !get().busyAction?.startsWith('session:')
+          && get().busyAction !== 'send-message'
+        ) {
+          void get().openSession(selected)
+        } else if (
           selected?.backend === 'codex'
           && !get().busyAction?.startsWith('session:')
           && (runtime.activeCodexStream === undefined || get().codexReadySessionId !== selected.sessionId)
         ) {
           void get().openSession(selected, { fillCompletedTurn: false })
+        } else if (
+          selected?.backend === 'codex'
+          && runtime.activeCodexStream !== undefined
+          && (selected.running || runtime.activeCodexTimeline?.activeTurnId !== undefined)
+          && !get().busyAction?.startsWith('session:')
+          && get().busyAction !== 'send-message'
+        ) {
+          void reconcileActiveCodexSession({ get, set, runtime }, selected, generation)
         } else if (
           isAcpManagedBackend(selected?.backend)
           && !get().busyAction?.startsWith('session:')
@@ -458,6 +491,8 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       await runtime.closeActiveCursorStream(false)
       await runtime.connection.close()
       runtime.codexModelSelections.clear()
+      runtime.offlineOnlySessionIds.clear()
+      runtime.clearCompletedCodexTurns()
       set({
         connection: disconnected,
         connectionStage: undefined,
@@ -467,6 +502,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         hostDescriptor: undefined,
         hostSessionEvents: false,
         hostWorkspaceGit: false,
+        hostWorkspaceGitTurns: false,
         codexAvailable: false,
         cursorAvailable: false,
         antigravityAvailable: false,
@@ -517,6 +553,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
             ...(state.connection.retryable === false ? { retryable: false } : {}) },
           hostSessionEvents: false,
           hostWorkspaceGit: false,
+          hostWorkspaceGitTurns: false,
           codexAvailable: false,
           busyAction: undefined,
           permissionSelecting: false,

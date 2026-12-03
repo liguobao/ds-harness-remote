@@ -1,3 +1,6 @@
+import { RemoteSessionTools, type RemoteToolConnection } from '../src/remote-session-tools.js'
+import { acpCwdWorkspaceId } from '../src/acp/virtual-catalog.js'
+import type { ConnectedRemote } from '../src/client-runtime-contract.js'
 import { AGENT_ACP_TRANSFER_CHUNK_BYTES, createEvent, encodeMessage, MAX_SECURE_MESSAGE_BYTES, SecureMessageCodec } from '@dsh-remote/protocol'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { Buffer } from 'node:buffer'
@@ -40,6 +43,95 @@ function readyAcp(): CursorAcpLike {
 }
 
 describe('AcpRemoteGateway', () => {
+  it('routes ACP session tools across temporary peers with workspace checks and one dispatch per operation', async () => {
+    const cwd = await realpath(process.cwd())
+    const backend = 'claude'
+    let finish!: () => void
+    const turn = new Promise<void>(resolve => { finish = resolve })
+    const history = [{ seq: 1, type: 'user/message', data: {} }, { seq: 2, type: 'assistant/message', data: {} }]
+    const adapter = { ...readyAcp(), history: async () => history }
+    let inbound!: (message: CursorAcpInbound) => void
+    adapter.onInbound = listener => { inbound = listener; return () => undefined }
+    adapter.call = vi.fn(async method => {
+      if (method === 'session/list') return { sessions: [{ sessionId: 'saved', cwd }] }
+      if (method === 'session/new' || method === 'session/load') return { sessionId: 'new' }
+      if (method === 'session/prompt') { await turn; return { stopReason: 'cancelled' } }
+      if (method === 'session/cancel') finish()
+      return {}
+    })
+    const gateway = new AcpRemoteGateway({ enabled: true, backends: [{ id: backend, enabled: true, command: 'fixture', args: [] }] },
+      silentLogger(), () => adapter)
+    await gateway.start()
+    let connections = 0
+    let supported = true
+    let loseSendReply = false
+    const connect: RemoteToolConnection = async (_host, signal, query) => {
+      const connectionId = String(++connections)
+      const peer = gateway.createPeer({ connectionId, peerDeviceId: 'device' } as never, async () => undefined)!
+      const rpc = async (method: string, params: unknown) => {
+        switch (method) {
+          case 'agent.acp.call': {
+            const result = await peer.call(params)
+            if (loseSendReply && (params as { method: string }).method === 'session/prompt') throw new Error('Lost response')
+            return result
+          }
+          case 'agent.acp.transfer.open': return peer.openTransfer(params)
+          case 'agent.acp.transfer.chunk': return peer.appendTransfer(params)
+          case 'agent.acp.transfer.commit': return peer.commitTransfer(params)
+          case 'agent.acp.transfer.close': return peer.closeTransfer(params)
+          default: throw new Error('Unexpected method')
+        }
+      }
+      try { return await query({ client: { rpc }, features: { claude: true, acpSessionTools: supported } } as unknown as ConnectedRemote, signal) }
+      finally { await peer.closeAll() }
+    }
+    const tools = new RemoteSessionTools(connect)
+    const signal = new AbortController().signal
+    const workspace = { hostId: 'host', backend, workspaceId: acpCwdWorkspaceId(cwd, backend) }
+    const session = { ...workspace, sessionId: 'claude:new' }
+    try {
+      expect(await tools.run('remote_list_sessions', workspace, signal)).toMatchObject({ sessions: [{ sessionId: 'claude:saved' }] })
+      const create = { ...workspace, operationId: 'create_session_0001' }
+      supported = false
+      await expect(tools.run('remote_create_session', create, signal)).rejects.toThrow()
+      supported = true
+      expect(await tools.run('remote_create_session', create, signal)).toMatchObject({ ...session, status: 'accepted' })
+      // The adapter has not listed the empty session. The Host knows its creation cwd.
+      const send = { ...session, operationId: 'send_message_0001', message: 'test' }
+      for (const method of ['dsh/sessionStatus', 'session/prompt', 'session/cancel', 'dsh/sessionHistory']) {
+        const params = { backend, sessionId: 'new', workspacePath: cwd + '/other',
+          ...(method === 'session/prompt' ? { prompt: [{ type: 'text', text: 'test' }] } : {}) }
+        await expect(gateway.call('other', { method, params })).rejects.toMatchObject({ code: 'ACP_WORKSPACE_UNAVAILABLE' })
+      }
+      const results = await Promise.all([tools.run('remote_send_message', send, signal), tools.run('remote_send_message', send, signal)])
+      expect(results[0]).toMatchObject({ status: 'accepted' })
+      expect(results[1]).toEqual(results[0])
+      expect(vi.mocked(adapter.call).mock.calls.filter(([method]) => method === 'session/prompt')).toHaveLength(1)
+      const beforeWait = connections
+      const wait = { targets: [session, { ...workspace, sessionId: 'claude:saved' }], timeoutMs: 0 }
+      expect(await tools.run('remote_wait_sessions', wait, signal)).toMatchObject({ sessions: [{ status: 'running' }, { status: 'idle' }] })
+      expect(connections).toBe(beforeWait + 1)
+      inbound({ kind: 'request', id: 17, method: 'session/request_permission', params: {
+        sessionId: 'new', options: [{ kind: 'allow_once', optionId: 'allow' }, { kind: 'reject_once', optionId: 'deny' }],
+      } })
+      await vi.waitFor(async () => {
+        expect(await tools.run('remote_wait_sessions', { targets: [session], timeoutMs: 0 }, signal))
+          .toMatchObject({ sessions: [{ status: 'needs_user_input' }] })
+      })
+      expect(adapter.respond).not.toHaveBeenCalled()
+      expect(await tools.run('remote_interrupt_session', { ...session, operationId: 'interrupt_message_01' }, signal)).toMatchObject({ status: 'accepted' })
+      const page = await tools.run('remote_read_session', { ...session, maxMessages: 1 }, signal) as { nextCursor: unknown }
+      expect(page).toMatchObject({ records: [{ seq: 2 }], status: 'idle', hasMore: true })
+      expect(await tools.run('remote_read_session', { ...session, cursor: page.nextCursor }, signal)).toMatchObject({ records: [{ seq: 1 }], hasMore: false })
+      loseSendReply = true
+      const uncertain = { ...send, operationId: 'send_message_0002' }
+      for (let attempt = 0; attempt < 2; attempt++) {
+        expect(await tools.run('remote_send_message', uncertain, signal)).toMatchObject({ status: 'unknown' })
+      }
+      expect(vi.mocked(adapter.call).mock.calls.filter(([method]) => method === 'session/prompt')).toHaveLength(2)
+    } finally { finish(); await gateway.close() }
+  })
+
   it.each(['cursor', 'antigravity'] as const)('resolves %s upload roots only for a live peer, matching backend and session owner', async backend => {
     const cwd = await realpath(process.cwd())
     const adapter = readyAcp()
@@ -133,7 +225,7 @@ describe('AcpRemoteGateway', () => {
       await expect(gateway.call('owner', prompt)).rejects.toMatchObject({ code: 'PROMPT_IN_PROGRESS' })
       finishNew({ stopReason: 'end_turn' })
       await vi.waitFor(() => expect(publish).toHaveBeenCalledWith('agent.acp.frame', expect.objectContaining({
-        frame: { method: 'session/update', params: { sessionId: 'saved', update: { sessionUpdate: 'prompt_completed', stopReason: 'end_turn' } } },
+        frame: { method: 'session/update', params: { sessionId: 'saved', update: { sessionUpdate: 'prompt_completed', stopReason: 'end_turn', turnId: expect.any(String) } } },
       })))
     } finally { finishOld?.({}); finishNew?.({}); await gateway.close() }
   })
@@ -1135,7 +1227,7 @@ describe('AcpRemoteGateway', () => {
             method: 'session/prompt',
             params: { sessionId: 'sess-1', prompt: [{ type: 'text', text: 'hi' }] },
           })
-          expect(accepted).toEqual({ accepted: true, stopReason: 'in_progress' })
+          expect(accepted).toEqual({ accepted: true, stopReason: 'in_progress', turnId: expect.any(String) })
           expect(acp.call).toHaveBeenCalledWith('session/prompt', expect.anything())
 
           inbound?.({

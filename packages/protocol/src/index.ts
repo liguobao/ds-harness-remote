@@ -134,6 +134,7 @@ export const ACP_ANTIGRAVITY_MODELS_CAPABILITY = 'agent.acp.antigravity.models.v
 export const ACP_ANTIGRAVITY_MODEL_LOAD_CAPABILITY = 'agent.acp.antigravity.model-load.v1' as const
 export const ACP_OPENCODE_CAPABILITY = 'agent.acp.opencode.v1' as const
 export const ACP_OPENCODE_ARCHIVE_CAPABILITY = 'agent.acp.opencode.archive.v1' as const
+export const ACP_SESSION_TOOLS_CAPABILITY = 'agent.acp.session.tools.v1' as const
 export const ACP_HISTORY_PAGE_CAPABILITY = 'agent.acp.history.page.v1' as const
 export const ACP_TOOL_CALL_ENDPOINTS = ['workspaceFiles/list', 'workspaceFiles/stat', 'workspaceFiles/read', 'workspaceFiles/readBytes', 'workspaceFiles/readAll',
   'terminal/environment', 'terminal/shells', 'terminal/list', 'terminal/create', 'terminal/write', 'terminal/resize', 'terminal/rename', 'terminal/close'] as const
@@ -263,7 +264,6 @@ export const rpcMethods = [
   'harness.remote.compaction.status',
   'harness.remote.compaction.cancel',
   'loopback.call',
-  'fileviewer.call',
   'codex.app.call',
   'codex.app.respond',
   'codex.app.stream.open',
@@ -361,7 +361,7 @@ export const errorCodes = [
  *
  * This is the authoritative reference set; callers should prefer these codes but
  * the wire format accepts any string to allow subsystem-specific extensions
- * (e.g. CODEX_*, FILE_VIEWER_*) without a protocol version bump.
+ * (e.g. CODEX_*, UPLOAD_*) without a protocol version bump.
  */
 export type ErrorCode = typeof errorCodes[number]
 
@@ -520,7 +520,7 @@ export interface SecureHandshakePayload {
 }
 
 export interface ControlErrorPayload {
-  /** §23 defines standard codes. Subsystems can add names such as CODEX_* and FILE_VIEWER_*. */
+  /** §23 defines standard codes. Subsystems can add names such as CODEX_* and UPLOAD_*. */
   code: ErrorCode | (string & {})
   message: string
   retryable?: boolean
@@ -590,7 +590,7 @@ export const controlCapabilities = [
 ] as const
 
 /**
- * Universe of known harness/transfer/file-viewer/codex capability values (§17).
+ * Universe of known harness/transfer/codex capability values (§17).
  *
  * This is a reference set for type checking and validation, NOT a capability
  * set that a Host may advertise wholesale.  A Typert Host must advertise only
@@ -611,7 +611,6 @@ export const harnessCapabilityValues = [
   'harness.remote.v3',
   'harness.remote.transfer.v1',
   'harness.remote.stream.transfer.v1',
-  'fileviewer.read.v1',
   'codex.appserver.v1',
   'codex.appserver.transfer.v1',
   'codex.project.manage.v1',
@@ -681,7 +680,7 @@ export interface RpcResponsePayload<TResult = unknown> {
 
 export interface RpcErrorPayload {
   requestId: string
-  /** §23 defines standard codes. Subsystems can add names such as CODEX_* and FILE_VIEWER_*. */
+  /** §23 defines standard codes. Subsystems can add names such as CODEX_* and UPLOAD_*. */
   code: ErrorCode | (string & {})
   message: string
   retryable?: boolean
@@ -729,10 +728,11 @@ export interface TransportStats {
 }
 
 /** Local plugin web route call tunneled inside the authenticated business channel. */
-export interface PluginRouteCallParams {
-  route: string
-  body: { endpoint: string; payload?: Record<string, unknown> | null }
-}
+export type PluginRouteCallParams =
+  | { route: 'api/bot' | 'api/session/uploadFileBinary'; body: { endpoint: string; payload?: Record<string, unknown> | null } }
+  | { route: 'plugin/git-worktree/worktree'; body: {
+    workspaceId: string; repoPath: string; branch: string; cutout?: boolean; name?: string
+  } }
 
 export interface PluginRouteCallResult {
   status: number

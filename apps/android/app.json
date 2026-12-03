@@ -28,6 +28,7 @@
     },
     "plugins": [
       "./plugins/with-remote-foreground-service",
+      "./plugins/with-markdown-link-font",
       "expo-file-system",
       [
         "expo-splash-screen",
@@ -35,10 +36,10 @@
           "image": "./assets/splash-brand.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#F8F8F8",
+          "backgroundColor": "#FFFFFF",
           "dark": {
             "image": "./assets/splash-brand-dark.png",
-            "backgroundColor": "#0B0D11"
+            "backgroundColor": "#121212"
           }
         }
       ],

@@ -9,19 +9,22 @@ import {
   isSafeWorkspaceGitRelativePath,
   workspaceGitDiffParamsSchema,
   workspaceGitStatusParamsSchema,
+  workspaceGitTurnsParamsSchema,
   type WorkspaceGitDiffResult,
   type WorkspaceGitFileEntry,
   type WorkspaceGitFileStatus,
   type WorkspaceGitScope,
   type WorkspaceGitStatusResult,
+  type WorkspaceGitTurnsResult,
 } from '@dsh-remote/protocol'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access, lstat, open, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, parse, relative, resolve, sep } from 'node:path'
 import { RpcError, workspaceFileFailure } from './safe-error.js'
+import type { ResolvedTurnDiffRepo, WorkspaceTurnDiffStore } from './workspace-turn-diff.js'
 
-const EMPTY_TREE_SHA = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+export const EMPTY_TREE_SHA = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 const ROOT_CACHE_TTL_MS = 5_000
 const ROOT_CACHE_MAX_ENTRIES = 64
 const MAX_STDERR_BYTES = 16 * 1024
@@ -68,9 +71,10 @@ export interface WorkspaceGitHostOptions {
   env?: NodeJS.ProcessEnv
   platform?: NodeJS.Platform
   spawnProcess?: typeof spawn
+  turnDiffStore?: WorkspaceTurnDiffStore
 }
 
-interface GitRunResult {
+export interface GitRunResult {
   exitCode: number
   stdout: Buffer
   stderr: string
@@ -92,7 +96,7 @@ interface RepoInspection {
   filterOverrides?: FilterOverrides
 }
 
-interface ParsedPorcelainEntry {
+export interface ParsedPorcelainEntry {
   x: string
   y: string
   rawPath: string
@@ -214,6 +218,7 @@ export class WorkspaceGitHost {
   private readonly platform: NodeJS.Platform
   private readonly gitExecutableOverride?: string | (() => Promise<string | undefined>)
   private readonly spawnProcess: typeof spawn
+  private readonly turnDiffStore?: WorkspaceTurnDiffStore
   private cachedGitBin?: string
   private inFlight = 0
   private closed = false
@@ -231,6 +236,63 @@ export class WorkspaceGitHost {
     this.platform = options.platform ?? process.platform
     this.gitExecutableOverride = options.gitExecutable
     this.spawnProcess = options.spawnProcess ?? spawn
+    this.turnDiffStore = options.turnDiffStore
+  }
+
+  /**
+   * Resolve and verify the session's Git repository for Host-side turn-diff
+   * capture, sharing the same canonical-root and gitdir safety checks.
+   */
+  async inspectSessionRepo(sessionId: string, signal?: AbortSignal): Promise<ResolvedTurnDiffRepo | undefined> {
+    if (this.closed || this.lifetime.signal.aborted || signal?.aborted) return undefined
+    const deadlineMs = this.now() + this.timeoutMs
+    let canonicalRoot: string
+    try {
+      canonicalRoot = await this.resolveCanonicalRoot(sessionId, deadlineMs, signal)
+    } catch (error) {
+      if (error instanceof RpcError && error.code === 'WORKSPACE_UNAVAILABLE') return undefined
+      throw error
+    }
+    const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs, signal)
+    return {
+      canonicalRoot,
+      isGitRepo: repo.isGitRepo,
+      prefix: repo.prefix,
+      hasHead: repo.hasHead,
+      ...(repo.headShortSha === undefined ? {} : { headShortSha: repo.headShortSha }),
+      ...(repo.branch === undefined ? {} : { branch: repo.branch }),
+      runGit: (args, opts) => this.runGit(args, {
+        ...opts,
+        filterOverrides: repo.filterOverrides,
+        signal,
+      }),
+    }
+  }
+
+  async turns(input: unknown): Promise<WorkspaceGitTurnsResult> {
+    const params = workspaceGitTurnsParamsSchema.parse(input)
+    return this.withConcurrencySlot(async () => {
+      const deadlineMs = this.now() + this.timeoutMs
+      const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs)
+      const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs)
+      if (!repo.isGitRepo) {
+        return { isGitRepo: false, turns: [] }
+      }
+      if (this.turnDiffStore === undefined) {
+        return {
+          isGitRepo: true,
+          ...(repo.branch === undefined ? {} : { branch: repo.branch }),
+          ...(repo.headShortSha === undefined ? {} : { headShortSha: repo.headShortSha }),
+          turns: [],
+        }
+      }
+      const turnsResult = await this.turnDiffStore.listTurns(params.sessionId)
+      return {
+        ...turnsResult,
+        ...(repo.branch === undefined ? {} : { branch: repo.branch }),
+        ...(repo.headShortSha === undefined ? {} : { headShortSha: repo.headShortSha }),
+      }
+    })
   }
 
   async status(input: unknown): Promise<WorkspaceGitStatusResult> {
@@ -242,6 +304,16 @@ export class WorkspaceGitHost {
       const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs)
       if (!repo.isGitRepo) {
         return emptyStatusResult(scope)
+      }
+      if (params.turnId !== undefined) {
+        if (this.turnDiffStore === undefined) {
+          throw new RpcError('NOT_FOUND', 'The requested turn diff is unavailable.')
+        }
+        return this.turnDiffStore.getTurnStatus(params.sessionId, params.turnId, scope, {
+          branch: repo.branch,
+          headShortSha: repo.headShortSha,
+          hasHead: repo.hasHead,
+        })
       }
 
       const porcelain = await this.runGit(
@@ -462,6 +534,12 @@ export class WorkspaceGitHost {
       if (!repo.isGitRepo) {
         return emptyDiffResult(scope, requestedPath, false)
       }
+      if (params.turnId !== undefined) {
+        if (this.turnDiffStore === undefined) {
+          throw new RpcError('NOT_FOUND', 'The requested turn diff is unavailable.')
+        }
+        return this.turnDiffStore.getTurnDiff(params.sessionId, params.turnId, requestedPath, scope, contextLines)
+      }
 
       if (requestedPath !== undefined && scope !== 'staged' && targetCheck?.exists && targetCheck.isFile) {
         const [tracked, ignored] = await Promise.all([
@@ -569,8 +647,11 @@ export class WorkspaceGitHost {
     return Math.min(this.timeoutMs, remaining)
   }
 
-  private async resolveCanonicalRoot(sessionId: string, deadlineMs?: number): Promise<string> {
+  private async resolveCanonicalRoot(sessionId: string, deadlineMs?: number, externalSignal?: AbortSignal): Promise<string> {
     this.assertLive()
+    if (externalSignal?.aborted) {
+      throw new RpcError('WORKSPACE_GIT_CLOSED', 'The workspace git operation was aborted.')
+    }
     const cached = this.rootCache.get(sessionId)
     if (cached !== undefined && this.now() - cached.checkedAt < this.rootCacheTtlMs) {
       try {
@@ -583,7 +664,9 @@ export class WorkspaceGitHost {
     }
 
     const remainingMs = this.remainingTimeoutMs(deadlineMs)
-    const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(remainingMs)])
+    const signal = externalSignal === undefined
+      ? AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(remainingMs)])
+      : AbortSignal.any([this.lifetime.signal, externalSignal, AbortSignal.timeout(remainingMs)])
     let sourceRoot: string | undefined
     try {
       sourceRoot = await this.resolveRoot(sessionId, signal)
@@ -645,12 +728,14 @@ export class WorkspaceGitHost {
     canonicalRoot: string,
     includeBranchInfo: boolean,
     deadlineMs?: number,
+    signal?: AbortSignal,
   ): Promise<RepoInspection> {
     const toplevelResult = await this.runGit(['rev-parse', '--show-toplevel', '--absolute-git-dir'], {
       cwd: canonicalRoot,
       allowTruncate: false,
       maxStdoutBytes: 16 * 1024,
       deadlineMs,
+      signal,
     })
     if (toplevelResult.exitCode !== 0) {
       if (isNotGitRepoStderr(toplevelResult.stderr)) {
@@ -688,7 +773,7 @@ export class WorkspaceGitHost {
     }
     const prefix = rel.length === 0 ? '' : `${rel.split(sep).join('/')}/`
 
-    await this.verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs)
+    await this.verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal)
 
     const [headResult, branchResult, filterOverrides] = await Promise.all([
       this.runGit(['rev-parse', '--verify', '--quiet', '--short', 'HEAD'], {
@@ -696,6 +781,7 @@ export class WorkspaceGitHost {
         allowTruncate: false,
         maxStdoutBytes: 1024,
         deadlineMs,
+        signal,
       }),
       includeBranchInfo
         ? this.runGit(['symbolic-ref', '--quiet', '--short', 'HEAD'], {
@@ -703,9 +789,10 @@ export class WorkspaceGitHost {
             allowTruncate: false,
             maxStdoutBytes: 1024,
             deadlineMs,
+            signal,
           })
         : Promise.resolve(undefined),
-      this.collectFilterOverrides(canonicalRoot, deadlineMs),
+      this.collectFilterOverrides(canonicalRoot, deadlineMs, signal),
     ])
 
     const hasHead = headResult.exitCode === 0
@@ -740,6 +827,7 @@ export class WorkspaceGitHost {
     canonicalToplevel: string,
     rawGitDir: string,
     deadlineMs?: number,
+    signal?: AbortSignal,
   ): Promise<void> {
     if (rawGitDir.length === 0) {
       throw new RpcError('WORKSPACE_GIT_UNSAFE_REPO', 'Git directory does not match the workspace repository.')
@@ -805,6 +893,7 @@ export class WorkspaceGitHost {
         allowTruncate: false,
         maxStdoutBytes: MAX_GITDIR_BACKLINK_BYTES,
         deadlineMs,
+        signal,
       })
       if (wtResult.exitCode === 0) {
         const rawWorktree = wtResult.stdout.toString('utf8').trim()
@@ -827,6 +916,7 @@ export class WorkspaceGitHost {
   private async collectFilterOverrides(
     canonicalRoot: string,
     deadlineMs?: number,
+    signal?: AbortSignal,
   ): Promise<FilterOverrides | undefined> {
     const configResult = await this.runGit(
       ['config', '--includes', '--null', '--name-only', '--get-regexp', '^(filter\\.|extensions\\.partialclone$|remote\\..*\\.promisor$)'],
@@ -835,6 +925,7 @@ export class WorkspaceGitHost {
         allowTruncate: false,
         maxStdoutBytes: MAX_FILTER_CONFIG_BYTES,
         deadlineMs,
+        signal,
       },
     )
     if (configResult.stdoutTruncated) {
@@ -949,62 +1040,15 @@ export class WorkspaceGitHost {
     filterOverrides?: FilterOverrides,
     deadlineMs?: number,
   ): Promise<{ files: string[]; truncated: boolean }> {
-    const verifiedDirs: string[] = []
-    let includeWholeWorkspace = false
-
-    for (const dirRel of dirRelPaths) {
-      if (dirRel.length === 0) {
-        includeWholeWorkspace = true
-        break
-      }
-      if (!isAllowedWorkspaceGitPath(dirRel)) continue
-      if (dirRel.split('/').includes('node_modules')) continue
-      const verified = await verifyDirectoryNoSymlinks(canonicalRoot, dirRel)
-      if (verified !== undefined) {
-        verifiedDirs.push(dirRel)
-      }
-    }
-
-    const targets = includeWholeWorkspace ? ['.'] : verifiedDirs
-    if (targets.length === 0) {
-      return { files: [], truncated: false }
-    }
-
-    const lsResult = await this.runGit(
-      ['--literal-pathspecs', 'ls-files', '--others', '--exclude-standard', '-z', '--', ...targets],
-      {
-        cwd: canonicalRoot,
-        allowTruncate: true,
-        maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
-        filterOverrides,
-        deadlineMs,
-      },
+    return expandWorkspaceUntrackedDirs(
+      canonicalRoot,
+      dirRelPaths,
+      seenPaths,
+      remainingBudget,
+      (args, opts) => this.runGit(args, { ...opts, filterOverrides }),
+      () => this.assertLive(),
+      deadlineMs,
     )
-    if (lsResult.exitCode !== 0 && !lsResult.stdoutTruncated) {
-      return { files: [], truncated: false }
-    }
-
-    const { tokens, hadTrailingRemainder } = splitNulTerminated(lsResult.stdout)
-    const collected: string[] = []
-    let truncated = lsResult.stdoutTruncated || hadTrailingRemainder
-
-    for (const rawPath of tokens) {
-      this.assertLive()
-      if (rawPath.length === 0) continue
-      const relPath = rawPath.replace(/\/+$/, '')
-      if (!isAllowedWorkspaceGitPath(relPath)) continue
-      if (relPath.split('/').includes('node_modules')) continue
-      if (seenPaths.has(relPath)) continue
-      if (!(await isRegularUntrackedFile(canonicalRoot, relPath))) continue
-      if (collected.length >= remainingBudget) {
-        truncated = true
-        break
-      }
-      seenPaths.add(relPath)
-      collected.push(relPath)
-    }
-
-    return { files: collected, truncated }
   }
 
   private async runGit(
@@ -1015,12 +1059,19 @@ export class WorkspaceGitHost {
       maxStdoutBytes: number
       filterOverrides?: FilterOverrides
       deadlineMs?: number
+      signal?: AbortSignal
     },
   ): Promise<GitRunResult> {
     this.assertLive()
+    if (options.signal?.aborted) {
+      throw new RpcError('WORKSPACE_GIT_CLOSED', 'The workspace git operation was aborted.')
+    }
     const remainingMs = this.remainingTimeoutMs(options.deadlineMs)
     const gitBin = await this.getGitBin(options.cwd)
     this.assertLive()
+    if (options.signal?.aborted) {
+      throw new RpcError('WORKSPACE_GIT_CLOSED', 'The workspace git operation was aborted.')
+    }
     const childTimeoutMs = this.remainingTimeoutMs(options.deadlineMs)
     const spawnArgs = options.filterOverrides !== undefined
       ? [...SAFE_GIT_ARGS, ...options.filterOverrides.args, ...args]
@@ -1056,6 +1107,7 @@ export class WorkspaceGitHost {
       const cleanup = () => {
         clearTimeout(timer)
         this.lifetime.signal.removeEventListener('abort', onAbort)
+        options.signal?.removeEventListener('abort', onAbort)
         this.activeChildren.delete(activeEntry)
         markDone()
       }
@@ -1065,7 +1117,8 @@ export class WorkspaceGitHost {
         killProcess(child)
       }
       this.lifetime.signal.addEventListener('abort', onAbort, { once: true })
-      if (this.lifetime.signal.aborted) {
+      options.signal?.addEventListener('abort', onAbort, { once: true })
+      if (this.lifetime.signal.aborted || options.signal?.aborted) {
         onAbort()
       }
 
@@ -1256,7 +1309,7 @@ function isDubiousOwnershipStderr(stderr: string): boolean {
   return /dubious ownership/i.test(stderr)
 }
 
-function isNotGitRepoStderr(stderr: string): boolean {
+export function isNotGitRepoStderr(stderr: string): boolean {
   return /not a git repository/i.test(stderr)
     || /must be run in a work tree/i.test(stderr)
     || /cannot use bare repository/i.test(stderr)
@@ -1266,7 +1319,7 @@ function isPathOutside(rel: string): boolean {
   return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)
 }
 
-function isAllowedWorkspaceGitPath(relPath: string): boolean {
+export function isAllowedWorkspaceGitPath(relPath: string): boolean {
   if (!isSafeWorkspaceGitRelativePath(relPath)) return false
   return !relPath.split('/').some(segment => segment.toLowerCase() === '.git')
 }
@@ -1305,7 +1358,7 @@ async function verifyDirectoryNoSymlinks(canonicalRoot: string, relDir: string):
   }
 }
 
-async function validateTargetPath(canonicalRoot: string, relPath: string): Promise<TargetPathCheck> {
+export async function validateTargetPath(canonicalRoot: string, relPath: string): Promise<TargetPathCheck> {
   const segments = relPath.split('/')
   let current = canonicalRoot
   for (let index = 0; index < segments.length - 1; index += 1) {
@@ -1371,7 +1424,7 @@ async function validateTargetPath(canonicalRoot: string, relPath: string): Promi
   }
 }
 
-async function isRegularUntrackedFile(canonicalRoot: string, relPath: string): Promise<boolean> {
+export async function isRegularUntrackedFile(canonicalRoot: string, relPath: string): Promise<boolean> {
   try {
     const check = await validateTargetPath(canonicalRoot, relPath)
     return check.exists && check.isFile
@@ -1408,7 +1461,7 @@ async function readBoundedRegularText(filePath: string, maxBytes: number): Promi
   }
 }
 
-function splitNulTerminated(buffer: Buffer): { tokens: string[]; hadTrailingRemainder: boolean } {
+export function splitNulTerminated(buffer: Buffer): { tokens: string[]; hadTrailingRemainder: boolean } {
   const tokens: string[] = []
   let start = 0
   for (let index = 0; index < buffer.length; index += 1) {
@@ -1423,7 +1476,7 @@ function splitNulTerminated(buffer: Buffer): { tokens: string[]; hadTrailingRema
   }
 }
 
-function parsePorcelainZ(
+export function parsePorcelainZ(
   buffer: Buffer,
   stdoutTruncated: boolean,
 ): { entries: ParsedPorcelainEntry[]; truncated: boolean } {
@@ -1496,13 +1549,13 @@ function parseNumstatZ(buffer: Buffer, stdoutTruncated: boolean): Map<string, Tr
   return map
 }
 
-function stripRepoPrefix(repoRelativePath: string, prefix: string): string | undefined {
+export function stripRepoPrefix(repoRelativePath: string, prefix: string): string | undefined {
   if (prefix.length === 0) return repoRelativePath
   if (!repoRelativePath.startsWith(prefix)) return undefined
   return repoRelativePath.slice(prefix.length)
 }
 
-function stripUntrackedDirPrefix(repoDirPath: string, prefix: string): string | undefined {
+export function stripUntrackedDirPrefix(repoDirPath: string, prefix: string): string | undefined {
   if (prefix.length === 0) {
     const stripped = repoDirPath.replace(/\/+$/, '')
     return stripped.length === 0 ? undefined : stripped
@@ -1513,7 +1566,7 @@ function stripUntrackedDirPrefix(repoDirPath: string, prefix: string): string | 
   return stripped.length === 0 ? '' : stripped
 }
 
-function isUnmergedPair(x: string, y: string): boolean {
+export function isUnmergedPair(x: string, y: string): boolean {
   return x === 'U' || y === 'U' || (x === 'A' && y === 'A') || (x === 'D' && y === 'D')
 }
 
@@ -1527,7 +1580,7 @@ function mapPorcelainChar(ch: string): WorkspaceGitFileStatus {
   }
 }
 
-function classifyTrackedStatus(
+export function classifyTrackedStatus(
   x: string,
   y: string,
   isUnmerged: boolean,
@@ -1742,7 +1795,7 @@ async function readHandleBounded(
   return { data: combined, exceededLimit: false }
 }
 
-function isBinaryBuffer(data: Buffer): boolean {
+export function isBinaryBuffer(data: Buffer): boolean {
   const sniffLength = Math.min(data.length, BINARY_SNIFF_BYTES)
   return data.subarray(0, sniffLength).includes(0)
 }
@@ -1757,7 +1810,7 @@ function countBufferLines(data: Buffer): number {
   return count
 }
 
-function trimIncompleteUtf8Tail(buffer: Buffer): Buffer {
+export function trimIncompleteUtf8Tail(buffer: Buffer): Buffer {
   if (buffer.length === 0) return buffer
   let index = buffer.length - 1
   let continuations = 0
@@ -1783,7 +1836,7 @@ function trimIncompleteUtf8Tail(buffer: Buffer): Buffer {
   return actualLength < expectedLength ? buffer.subarray(0, index) : buffer
 }
 
-function formatGitDiffPath(prefix: 'a/' | 'b/', relPath: string): string {
+export function formatGitDiffPath(prefix: 'a/' | 'b/', relPath: string): string {
   const full = `${prefix}${relPath}`
   if (!/[\x00-\x1f\x7f"\\]/.test(relPath)) return full
   let escaped = ''
@@ -1941,7 +1994,7 @@ function formatDiffOutput(
   }
 }
 
-function countUnifiedDiffChanges(lines: readonly string[]): { additions: number; deletions: number } {
+export function countUnifiedDiffChanges(lines: readonly string[]): { additions: number; deletions: number } {
   let additions = 0
   let deletions = 0
   let hunkPrefixWidth = 0
@@ -1987,4 +2040,73 @@ function countUnifiedDiffChanges(lines: readonly string[]): { additions: number;
     }
   }
   return { additions, deletions }
+}
+
+export async function expandWorkspaceUntrackedDirs(
+  canonicalRoot: string,
+  dirRelPaths: readonly string[],
+  seenPaths: Set<string>,
+  remainingBudget: number,
+  runGit: (
+    args: readonly string[],
+    options: { cwd: string; allowTruncate: boolean; maxStdoutBytes: number; deadlineMs?: number },
+  ) => Promise<GitRunResult>,
+  assertLive: () => void,
+  deadlineMs?: number,
+): Promise<{ files: string[]; truncated: boolean }> {
+  const verifiedDirs: string[] = []
+  let includeWholeWorkspace = false
+
+  for (const dirRel of dirRelPaths) {
+    if (dirRel.length === 0) {
+      includeWholeWorkspace = true
+      break
+    }
+    if (!isAllowedWorkspaceGitPath(dirRel)) continue
+    if (dirRel.split('/').includes('node_modules')) continue
+    const verified = await verifyDirectoryNoSymlinks(canonicalRoot, dirRel)
+    if (verified !== undefined) {
+      verifiedDirs.push(dirRel)
+    }
+  }
+
+  const targets = includeWholeWorkspace ? ['.'] : verifiedDirs
+  if (targets.length === 0) {
+    return { files: [], truncated: false }
+  }
+
+  const lsResult = await runGit(
+    ['--literal-pathspecs', 'ls-files', '--others', '--exclude-standard', '-z', '--', ...targets],
+    {
+      cwd: canonicalRoot,
+      allowTruncate: true,
+      maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
+      deadlineMs,
+    },
+  )
+  if (lsResult.exitCode !== 0 && !lsResult.stdoutTruncated) {
+    return { files: [], truncated: false }
+  }
+
+  const { tokens, hadTrailingRemainder } = splitNulTerminated(lsResult.stdout)
+  const collected: string[] = []
+  let truncated = lsResult.stdoutTruncated || hadTrailingRemainder
+
+  for (const rawPath of tokens) {
+    assertLive()
+    if (rawPath.length === 0) continue
+    const relPath = rawPath.replace(/\/+$/, '')
+    if (!isAllowedWorkspaceGitPath(relPath)) continue
+    if (relPath.split('/').includes('node_modules')) continue
+    if (seenPaths.has(relPath)) continue
+    if (!(await isRegularUntrackedFile(canonicalRoot, relPath))) continue
+    if (collected.length >= remainingBudget) {
+      truncated = true
+      break
+    }
+    seenPaths.add(relPath)
+    collected.push(relPath)
+  }
+
+  return { files: collected, truncated }
 }

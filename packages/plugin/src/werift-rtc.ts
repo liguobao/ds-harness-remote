@@ -26,7 +26,6 @@ import { isTailscaleInterface, summarizeAddress, summarizeIceCandidate } from '@
 import {
   isElectronRuntime,
   isExternalNativeRtcDisabled,
-  isUnsupportedLinuxLibc,
   loadExternalNativeRtcFactory,
   resetExternalNativeRtcCacheForTests,
   resolveNativeRtcRequireFrom,
@@ -97,15 +96,11 @@ function warmDefaultWeriftOnNativeCrash(): void {
   void loadWeriftFactory().catch(() => undefined)
 }
 
-/**
- * Node RTC factory used by the Plugin/VS Code clients and Host. Native
- * libwebrtc is preferred because its ICE behavior matches browser Remote Web;
- * werift remains the no-native fallback for environments that cannot load it.
- */
+/** Use werift on Linux without glibc to avoid loading an incompatible native RTC binary. */
 export async function loadNodeRtcFactory(options: WeriftFactoryOptions = {}): Promise<RtcPeerConnectionFactory | undefined> {
   const nativeAllowed = process.env.DSH_REMOTE_WEBRTC_BACKEND !== 'werift'
+    && !shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion())
     && !isExternalNativeRtcDisabled()
-    && !isUnsupportedLinuxLibc()
     && (isElectronRuntime() || canResolveNativeRtc())
   const nativeFactory = nativeAllowed
     ? await loadExternalNativeRtcFactory({
@@ -116,6 +111,19 @@ export async function loadNodeRtcFactory(options: WeriftFactoryOptions = {}): Pr
     ? wrapNativeRuntimeFallbackFactory(nativeFactory, options)
     : await loadWeriftFactory(options)
   return factory === undefined ? undefined : wrapLocalCandidateFilterFactory(factory, options)
+}
+
+export function shouldUseWeriftForLinuxLibc(platform: NodeJS.Platform, glibcVersion: string | undefined): boolean {
+  return platform === 'linux' && glibcVersion === undefined
+}
+
+function linuxGlibcVersion(): string | undefined {
+  if (process.platform !== 'linux') return undefined
+  try {
+    const report = process.report.getReport() as { header?: { glibcVersionRuntime?: unknown } }
+    const version = report.header?.glibcVersionRuntime
+    return typeof version === 'string' && version.trim().length > 0 ? version : undefined
+  } catch { return undefined }
 }
 
 /** Reset module-level RTC factory caches between isolated unit test scenarios. */

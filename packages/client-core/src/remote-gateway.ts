@@ -58,11 +58,11 @@ export function canReplayOversizedResponse(endpoint: string, payload?: unknown):
 
 const DIRECT_REMOTE_CALL_BYTES = 2 * 1024 * 1024
 const REMOTE_COMMAND_LIST_MIN_VERSION = [0, 3, 16] as const
-const REMOTE_FILE_VIEWER_MIN_VERSION = [0, 3, 17] as const
 // A cancelled call is never replayed; cleanup must not wait out the default deadline.
 const TRANSFER_CLOSE_TIMEOUT_MS = 5_000
 const DEFAULT_TRANSFER_TIMEOUT_MS = 60_000
 const DEFAULT_TRANSFER_CHUNK_TIMEOUT_MS = 30_000
+const SESSION_LIST_TIMEOUT_MS = 60_000
 const SPEECH_TRANSCRIBE_TIMEOUT_MS = 3 * 60_000
 
 /** Gateway call options; `maxResponseBytes` caps what a transferred response may allocate locally. */
@@ -73,7 +73,6 @@ export interface RemoteGatewayOptions extends RemoteRpcOptions {
 
 export interface RemoteHostFeatures {
   commandList: boolean
-  fileViewer: boolean
   apiProxy: boolean
   apiTransfer: boolean
   remoteGateway: boolean
@@ -137,7 +136,6 @@ export class RemoteGatewayError extends Error {
 export function remoteHostFeatures(clientVersion?: string): RemoteHostFeatures {
   return {
     commandList: isVersionAtLeast(clientVersion, REMOTE_COMMAND_LIST_MIN_VERSION),
-    fileViewer: isVersionAtLeast(clientVersion, REMOTE_FILE_VIEWER_MIN_VERSION),
     apiProxy: true,
     apiTransfer: true,
     remoteGateway: false,
@@ -195,7 +193,6 @@ export async function probeRemoteHostFeatures(
   else streamTransferClients.delete(client)
   return {
     commandList: remoteGateway || (apiProxy && fallback.commandList),
-    fileViewer: capabilities.has('fileviewer.read.v1'),
     apiProxy,
     apiTransfer: capabilities.has('harness.api.transfer.v1') || apiProxy,
     remoteGateway,
@@ -269,22 +266,27 @@ export class RemoteTypertGateway {
     signal?: AbortSignal,
     options?: RemoteGatewayOptions,
   ): Promise<RemoteGatewayResult<T>> {
-    const defaultCommitTimeoutMs = endpoint === 'speech/transcribe' ? SPEECH_TRANSCRIBE_TIMEOUT_MS : undefined
-    const directOptions = defaultCommitTimeoutMs !== undefined && options?.timeoutMs === undefined
-      ? { ...options, timeoutMs: defaultCommitTimeoutMs }
+    const defaultDirectTimeoutMs = endpoint === 'speech/transcribe'
+      ? SPEECH_TRANSCRIBE_TIMEOUT_MS
+      : endpoint === 'session/list'
+        ? SESSION_LIST_TIMEOUT_MS
+        : undefined
+    const defaultTransferCommitTimeoutMs = endpoint === 'speech/transcribe' ? SPEECH_TRANSCRIBE_TIMEOUT_MS : undefined
+    const directOptions = defaultDirectTimeoutMs !== undefined && options?.timeoutMs === undefined
+      ? { ...options, timeoutMs: defaultDirectTimeoutMs }
       : options
     const request = { endpoint, payload }
     const encoded = new TextEncoder().encode(JSON.stringify(request))
     let response: unknown
     const activeSignal = signal ?? new AbortController().signal
     if (encoded.byteLength > DIRECT_REMOTE_CALL_BYTES) {
-      response = await this.callTransferred(encoded, activeSignal, options, defaultCommitTimeoutMs)
+      response = await this.callTransferred(encoded, activeSignal, options, defaultTransferCommitTimeoutMs)
     } else {
       try {
         response = await this.client.rpc<unknown>('harness.remote.call', request, activeSignal, directOptions)
       } catch (error) {
         if (!hasErrorCode(error, 'RESPONSE_TOO_LARGE') || !canReplayOversizedResponse(endpoint, payload)) throw error
-        response = await this.callTransferred(encoded, activeSignal, options, defaultCommitTimeoutMs)
+        response = await this.callTransferred(encoded, activeSignal, options, defaultTransferCommitTimeoutMs)
       }
     }
     const result = parseRpcResult<T>(response)

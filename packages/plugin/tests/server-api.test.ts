@@ -52,6 +52,45 @@ describe('HostServerApi', () => {
     expect(fetcher.mock.calls.every(([, init]) => init?.redirect === 'error')).toBe(true)
   })
 
+  it.each(['https://test-dsh.r2049.cn', 'https://test-pro.r2049.cn'])(
+    'discovers the selected Host on the issuing server %s for each Client connection', async issuer => {
+      const directory = await mkdtemp(join(tmpdir(), 'dsh-client-discovery-'))
+      directories.push(directory)
+      const primary = 'https://test-dsh.r2049.cn'
+      const pro = 'https://test-pro.r2049.cn'
+      const route = (lane: 'standard' | 'pro', base: string) => ({ lane, apiBaseUrl: base,
+        deviceWsUrl: base.replace('https:', 'wss:') + '/ws/v1/connect' })
+      const identity = hostIdentity()
+      const store = new ServerCredentialStore(directory)
+      await store.save({ serverUrl: issuer, deviceId: identity.deviceId, authorizationMethod: 'account', ...tokens() })
+      const fetcher = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(json(route('pro', pro)))
+        .mockResolvedValueOnce(json(route('standard', primary)))
+        .mockResolvedValueOnce(errorJson('METHOD_NOT_FOUND', 'old server', 404))
+        .mockResolvedValueOnce(errorJson('HOST_OFFLINE', 'offline', 409))
+        .mockResolvedValueOnce(errorJson('MEMBERSHIP_REQUIRED', 'no access', 403))
+        .mockResolvedValueOnce(json(route('pro', 'https://untrusted.example')))
+        .mockResolvedValueOnce(json({ ...route('pro', pro), deviceWsUrl: 'wss://untrusted.example/ws/v1/connect' }))
+      const api = new ClientServerApi(issuer, store, fetcher)
+      api.bindIdentity(identity)
+      try {
+        const discover = () => api.discoverPeerGateway('target/host')
+        await expect(discover()).resolves.toBe(pro)
+        await expect(discover()).resolves.toBe(primary)
+        await expect(discover()).resolves.toBe(issuer)
+        await expect(discover()).rejects.toMatchObject({ code: 'HOST_OFFLINE' })
+        await expect(discover()).rejects.toMatchObject({ code: 'MEMBERSHIP_REQUIRED' })
+        await expect(discover()).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+        await expect(discover()).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+        expect(fetcher.mock.calls).toHaveLength(7)
+        for (const [url, init] of fetcher.mock.calls) {
+          expect(String(url)).toBe(issuer + '/api/v1/routing/hosts/target%2Fhost')
+          expect(init).toMatchObject({ redirect: 'error', cache: 'no-store' })
+          expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer access-token-value')
+        }
+      } finally { api.close() }
+    })
+
   it('reuses the assigned lane across restarts until invalidated', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-host-gateway-cache-'))
     directories.push(directory)

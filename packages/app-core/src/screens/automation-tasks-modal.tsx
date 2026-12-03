@@ -53,7 +53,7 @@ import {
 } from './automation-schedule-logic'
 import { strings } from '../locales/i18n'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
-import { androidRipple, continuousRadius } from '../ui/platform-style'
+import { continuousRadius } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 
@@ -603,7 +603,7 @@ export function AutomationTasksModal({
 
     if (formTriggerMode === 'scheduled' && ['daily', 'workdays', 'weekly', 'monthly'].includes(formPreset)) {
       if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test(formTime.trim())) {
-        Alert.alert(strings.automation.title, '请输入有效的 24 小时制时间（格式如 09:30）')
+        Alert.alert(strings.automation.title, strings.automation.formTimeInvalid)
         return
       }
     }
@@ -1161,7 +1161,6 @@ export function AutomationTasksModal({
             <View style={styles.formFooter}>
               <Pressable
                 accessibilityRole="button"
-                android_ripple={androidRipple(colors)}
                 onPress={() => {
                   formTokenRef.current++
                   setSubmitting(false)
@@ -1173,7 +1172,6 @@ export function AutomationTasksModal({
               </Pressable>
               <Pressable
                 accessibilityRole="button"
-                android_ripple={androidRipple(colors)}
                 onPress={handleSaveForm}
                 disabled={submitting}
                 style={({ pressed }) => [styles.footerSaveBtn, pressed && styles.pressedBg]}
@@ -1467,7 +1465,7 @@ export function AutomationTasksModal({
                   hitSlop={8}
                   style={[styles.headerBtn, styles.headerBtnPrimary]}
                 >
-                  <Plus size={20} color={colors.white} />
+                  <Plus size={20} color={colors.onPrimary ?? colors.white} />
                 </Pressable>
               </View>
             </View>
@@ -1670,7 +1668,7 @@ function createStyles(colors: ThemeColors) {
       borderWidth: 0,
       gap: 4,
     },
-    newBtnText: { ...type.smallStrong, color: colors.white },
+    newBtnText: { ...type.smallStrong, color: colors.onPrimary ?? colors.white },
     headerBtnPrimary: {
       backgroundColor: colors.primary,
     },
@@ -1918,7 +1916,7 @@ function createStyles(colors: ThemeColors) {
       paddingVertical: 4,
       borderRadius: radius.pill,
     },
-    errorRetryBtnText: { ...type.caption, color: colors.white, fontWeight: '600' },
+    errorRetryBtnText: { ...type.caption, color: colors.onDanger ?? colors.white, fontWeight: '600' },
     formContainer: {
       padding: spacing.md,
       paddingBottom: 120,
@@ -2346,7 +2344,7 @@ function createStyles(colors: ThemeColors) {
       maxWidth: 160,
     },
     sessionPillTextActive: {
-      color: colors.white,
+      color: colors.onPrimary ?? colors.white,
       fontWeight: '600',
     },
     kindSelectorRow: {
@@ -2377,7 +2375,7 @@ function createStyles(colors: ThemeColors) {
       color: colors.muted,
     },
     kindPillTextActive: {
-      color: colors.white,
+      color: colors.onPrimary ?? colors.white,
       fontWeight: '600',
     },
     timingDetailBox: {
@@ -2410,7 +2408,7 @@ function createStyles(colors: ThemeColors) {
       fontWeight: '600',
     },
     timeChipTextActive: {
-      color: colors.white,
+      color: colors.onPrimary ?? colors.white,
     },
     timeInput: {
       backgroundColor: colors.card,
@@ -2449,7 +2447,7 @@ function createStyles(colors: ThemeColors) {
       color: colors.muted,
     },
     weekdayCircleTextActive: {
-      color: colors.white,
+      color: colors.onPrimary ?? colors.white,
     },
     submitFormBtn: {
       backgroundColor: colors.primary,
@@ -2462,7 +2460,7 @@ function createStyles(colors: ThemeColors) {
     },
     submitFormBtnText: {
       ...type.bodyStrong,
-      color: colors.white,
+      color: colors.onPrimary ?? colors.white,
     },
   })
 }

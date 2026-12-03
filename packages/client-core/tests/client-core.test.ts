@@ -490,7 +490,6 @@ describe('Remote Host feature probing', () => {
       apiProxy: true,
       remoteGateway: false,
       commandList: true,
-      fileViewer: true,
     })
   })
 
@@ -1096,6 +1095,28 @@ describe('RemoteTypertGateway', () => {
               { endpoint: 'speech/catalog', payload: { args: {} } },
               expect.any(AbortSignal),
               undefined,
+            )
+          },
+        },
+        {
+          name: 'defaults direct session/list timeout to 60_000ms and preserves explicit override without affecting transfer deadlines',
+          run: async () => {
+            const rpc = vi.fn(async () => ({ ok: true, value: { items: [] } }))
+            const gateway = new RemoteTypertGateway({ rpc } as unknown as RemoteClientCore)
+            const payload = { args: { _request: {} } }
+            await expect(gateway.dispatch('session/list', payload)).resolves.toEqual({ ok: true, value: { items: [] } })
+            expect(rpc).toHaveBeenLastCalledWith(
+              'harness.remote.call',
+              { endpoint: 'session/list', payload },
+              expect.any(AbortSignal),
+              { timeoutMs: 60_000 },
+            )
+            await gateway.dispatch('session/list', payload, undefined, { timeoutMs: 90_000 })
+            expect(rpc).toHaveBeenLastCalledWith(
+              'harness.remote.call',
+              { endpoint: 'session/list', payload },
+              expect.any(AbortSignal),
+              { timeoutMs: 90_000 },
             )
           },
         },
@@ -2407,6 +2428,122 @@ describe('HarnessAlphaClient live session events and control changes', () => {
     })
 
     await client.close()
+  })
+
+  it('deduplicates concurrent sessionList calls and invalidates stale in-flight cache updates on mutations or close', async () => {
+    const core = new ScriptedCore()
+    let releaseFirst!: (value: unknown) => void
+    let releaseSecond!: (value: unknown) => void
+    let listCallCount = 0
+    const originalRpc = core.rpc.bind(core)
+    vi.spyOn(core, 'rpc').mockImplementation(async (method, params) => {
+      if (method === 'harness.remote.call' && (params as { endpoint?: string }).endpoint === 'session/list') {
+        listCallCount += 1
+        if (listCallCount === 1) return await new Promise(resolve => { releaseFirst = resolve })
+        return await new Promise(resolve => { releaseSecond = resolve })
+      }
+      return await originalRpc(method, params)
+    })
+    const client = new HarnessAlphaClient(core as unknown as RemoteClientCore)
+
+    const p1 = client.sessionList()
+    const desc = client.hostDescribe()
+    expect(listCallCount).toBe(1)
+
+    // A mutation invalidates the in-flight list epoch so stale results are not cached.
+    await client.sessionRename('s1', 'Renamed')
+    const p2 = client.sessionList()
+    expect(listCallCount).toBe(2)
+
+    releaseFirst({ ok: true, value: { items: [{ sessionId: 'stale', updatedAt: 1, running: false, blank: false }] } })
+    releaseSecond({ ok: true, value: { items: [{ sessionId: 'fresh', updatedAt: 2, running: false, blank: false }] } })
+
+    const [firstList, described, secondList] = await Promise.all([p1, desc, p2])
+    expect(firstList).not.toBe(secondList)
+    expect(firstList.map(item => item.sessionId)).toEqual(['stale'])
+    expect(secondList.map(item => item.sessionId)).toEqual(['fresh'])
+    expect(described.attachedSessions).toBe(1)
+
+    await client.close()
+  })
+
+  it('bounds sessionList burst coalescing to 5s and invalidates in-flight cache updates on permission and agent-team mutations', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
+    try {
+      const transport = new LoopbackTransport()
+      const core = new RemoteClientCore(transport)
+      await core.connect()
+      const client = new HarnessAlphaClient(core)
+
+      const firstOutcome = client.sessionList().then(
+        items => ({ ok: true as const, items }),
+        (error: unknown) => ({ ok: false as const, error }),
+      )
+      expect(transport.sent).toHaveLength(1)
+
+      // Within the 5s burst window, a concurrent call coalesces onto the first RPC.
+      await vi.advanceTimersByTimeAsync(1_000)
+      const coalescedOutcome = client.sessionList().then(
+        items => ({ ok: true as const, items }),
+        (error: unknown) => ({ ok: false as const, error }),
+      )
+      expect(transport.sent).toHaveLength(1)
+
+      // Outside the 5s burst window (at t=59s), a fresh RPC is issued with its own full 60s budget.
+      await vi.advanceTimersByTimeAsync(58_000)
+      const latePromise = client.sessionList()
+      expect(transport.sent).toHaveLength(2)
+
+      // At t=60s, the first RPC times out, while the late RPC remains active.
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(await firstOutcome).toMatchObject({ ok: false, error: { code: 'RPC_TIMEOUT' } })
+      expect(await coalescedOutcome).toMatchObject({ ok: false, error: { code: 'RPC_TIMEOUT' } })
+
+      // At t=62s, the Host responds to the second RPC and the late caller succeeds.
+      await vi.advanceTimersByTimeAsync(2_000)
+      const secondRequest = JSON.parse(new TextDecoder().decode(transport.sent[1]!))
+      transport.push(encodeMessage(createRpcResponse(secondRequest.id, {
+        ok: true,
+        value: { items: [{ sessionId: 'fresh-after-burst', updatedAt: 10, running: false, blank: false }] },
+      })))
+      const lateItems = await latePromise
+      expect(lateItems.map(item => item.sessionId)).toEqual(['fresh-after-burst'])
+      await client.close()
+    } finally {
+      vi.useRealTimers()
+    }
+
+    // Verify agentTeamSetEnabled and sessionSelectPermission invalidate in-flight sessionList cache updates.
+    const core2 = new ScriptedCore()
+    let releaseFirst!: (value: unknown) => void
+    let releaseSecond!: (value: unknown) => void
+    let releaseThird!: (value: unknown) => void
+    let listCall = 0
+    const originalRpc = core2.rpc.bind(core2)
+    vi.spyOn(core2, 'rpc').mockImplementation(async (method, params) => {
+      if (method === 'harness.remote.call' && (params as { endpoint?: string }).endpoint === 'session/list') {
+        listCall += 1
+        if (listCall === 1) return await new Promise(resolve => { releaseFirst = resolve })
+        if (listCall === 2) return await new Promise(resolve => { releaseSecond = resolve })
+        return await new Promise(resolve => { releaseThird = resolve })
+      }
+      return await originalRpc(method, params)
+    })
+    const client2 = new HarnessAlphaClient(core2 as unknown as RemoteClientCore)
+
+    const p1 = client2.sessionList()
+    await client2.agentTeamSetEnabled('s1', true)
+    const p2 = client2.sessionList()
+    await client2.sessionSelectPermission('s1', 'workspace-write')
+    const p3 = client2.sessionList()
+    expect(listCall).toBe(3)
+
+    releaseFirst({ ok: true, value: { items: [{ sessionId: 'stale-1', updatedAt: 1, running: false, blank: false }] } })
+    releaseSecond({ ok: true, value: { items: [{ sessionId: 'stale-2', updatedAt: 2, running: false, blank: false }] } })
+    releaseThird({ ok: true, value: { items: [{ sessionId: 'fresh-3', updatedAt: 3, running: false, blank: false }] } })
+    await Promise.all([p1, p2, p3])
+    expect((await client2.hostDescribe()).attachedSessions).toBe(1)
+    await client2.close()
   })
 
   it('toggles agent team collaboration fail-closed and emits agentTeam projection updates', async () => {

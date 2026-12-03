@@ -29,6 +29,7 @@ export interface DisplaySession {
   createdAt: number
   updatedAt: number
   status: 'idle' | 'running' | 'waiting' | 'failed'
+  goalActive?: boolean
   archived?: boolean
   pinned?: boolean
 }
@@ -475,6 +476,10 @@ function reduceCodexFrame(
   frame: { method: string; params: unknown },
 ): CodexTimelineState {
   const params = isRecord(frame.params) ? frame.params : {}
+  if (frame.method === 'dsh/goalStatus' && typeof params.goalActive === 'boolean') {
+    if (state.session.goalActive === params.goalActive) return state
+    return { ...state, session: { ...state.session, goalActive: params.goalActive } }
+  }
   if (frame.method === 'thread/status/changed') {
     const status = projectThreadStatus(params.status)
     // An inactive/system-error status is terminal evidence for the current

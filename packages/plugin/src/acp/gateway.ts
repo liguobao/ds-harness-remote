@@ -1,4 +1,10 @@
-import { createEvent, encodeMessage, MAX_SECURE_MESSAGE_BYTES, type AcpAuthDiagnostic } from '@dsh-remote/protocol'
+import {
+  createEvent,
+  encodeMessage,
+  MAX_SECURE_MESSAGE_BYTES,
+  type AcpAuthDiagnostic,
+  type WorkspaceGitTurnOutcome,
+} from '@dsh-remote/protocol'
 import { IsolatedAcpClient } from './adapters/isolated-process.js'
 import { WorkspaceBridge, WorkspaceBridgeState, type RemoteTerminalSpawner } from '../workspace-bridge.js'
 import { TerminalPolicy } from '../terminal-policy.js'
@@ -15,9 +21,11 @@ import {
 } from '../config.js'
 import { acpApprovalItemId, type AttentionBackendObserver } from '../attention-tracker.js'
 import { DetachedApprovalBudget } from '../detached-approval-budget.js'
+import { raceTurnStarting, type TurnDiffLifecycleObserver } from '../workspace-turn-diff.js'
 import type { PeerConnectionContext } from '../connection-controller.js'
 import type { SafeLogger } from '../logging.js'
 import { RpcError } from '../safe-error.js'
+import { readSessionUpstreamFailure } from '../session-upstream-failure.js'
 import { PLUGIN_VERSION } from '../version.js'
 import {
   CursorAcpError,
@@ -87,15 +95,24 @@ interface PendingApproval {
   options: Array<{ kind: string; optionId: string }>
 }
 
+interface BufferedAcpFrameOrigin {
+  connectionId: string
+  peer?: AcpPeerBridge
+  clientRequestId: string
+}
+
 interface BufferedAcpFrame {
   method: string
   params: unknown
   at: number
+  origin?: BufferedAcpFrameOrigin
 }
 
 interface PromptTask {
   backend: string
   client: CursorAcpLike
+  turnId: string
+  origin?: BufferedAcpFrameOrigin
 }
 
 interface AcpDirectoryEntry {
@@ -152,7 +169,7 @@ export class AcpRemoteGateway {
   private readonly promptsInProgress = new Map<string, PromptTask>()
   private readonly cancelledSessions = new Set<string>()
   /** Identity fences asynchronous Pi preparation from a later retry of the same session. */
-  private readonly preparingPrompts = new Map<string, { cancelled: boolean }>()
+  private readonly preparingPrompts = new Map<string, { cancelled: boolean; turnId?: string }>()
   private readonly turnCatchUp = new Map<string, Array<{ method: string; params: unknown }>>()
 
   private startPromise?: Promise<void>
@@ -199,6 +216,7 @@ export class AcpRemoteGateway {
     detachedApprovalGraceSec: number = DEFAULT_DETACHED_APPROVAL_GRACE_SEC,
     private readonly attention?: AttentionBackendObserver,
     private readonly detachedApprovalBudget: DetachedApprovalBudget = new DetachedApprovalBudget(),
+    private readonly turnDiff?: TurnDiffLifecycleObserver,
   ) {
     this.detachedApprovalGraceMs = clampDetachedApprovalGraceSec(detachedApprovalGraceSec) * 1_000
     this.customCreateAcp = createAcp !== undefined
@@ -355,23 +373,34 @@ export class AcpRemoteGateway {
       ? call.params.backend
       : call.method === 'dsh/sessionHistory'
         ? this.resolveHistoryTarget(call.params).backend
-        : (sessionId ? this.sessionBackends.get(sessionId) ?? this.defaultBackend() : undefined)
+        : call.method === 'session/new'
+          ? this.defaultBackend()
+          : (sessionId ? this.sessionBackends.get(sessionId) ?? this.defaultBackend() : undefined)
     const assertScope = this.captureCallScope(connectionId, typeof backend === 'string' ? backend : this.defaultBackend())
     const assertCurrent = () => {
       historySignal?.throwIfAborted()
       assertScope()
     }
+    const diagnosticScope = { authorized: false }
     const reserve = backend === 'opencode' && sessionId !== undefined && ['session/load', 'session/prompt', 'dsh/selectModel'].includes(call.method)
     if (reserve) {
       if (this.archivingSessions.has(sessionId!)) throw new RpcError('ACP_SESSION_BUSY', 'The OpenCode session is being archived.')
       this.opencodeOperations.set(sessionId!, (this.opencodeOperations.get(sessionId!) ?? 0) + 1)
     }
     try {
-      const result = await this.callInternal(connectionId, call, assertCurrent, historySignal)
+      const result = await this.callInternal(connectionId, call, assertCurrent, diagnosticScope, historySignal)
       assertCurrent()
       return result
     } catch (error) {
-      throw mapAcpError(error)
+      const includeUpstream = this.canExposeAcpUpstreamDiagnostic(
+        connectionId,
+        call,
+        sessionId,
+        backend,
+        diagnosticScope.authorized,
+        assertCurrent,
+      )
+      throw mapAcpError(error, includeUpstream)
     }
     finally {
       if (reserve) {
@@ -380,6 +409,43 @@ export class AcpRemoteGateway {
         else this.opencodeOperations.delete(sessionId!)
       }
     }
+  }
+
+  private canExposeAcpUpstreamDiagnostic(
+    connectionId: string,
+    call: ReturnType<typeof parseAcpCall>,
+    sessionId: string | undefined,
+    backend: string | undefined,
+    authorized: boolean,
+    assertCurrent: () => void,
+  ): boolean {
+    if (!authorized) return false
+    try {
+      assertCurrent()
+    } catch {
+      return false
+    }
+    if (call.method === 'dsh/sessionHistory') {
+      const target = this.resolveHistoryTarget(call.params)
+      if ((target.boundBackend !== undefined && target.boundBackend !== target.backend)
+        || (target.parsedPrefix && target.parsedPrefix.backend !== target.backend)) {
+        return false
+      }
+      const owner = this.sessionOwners.get(target.conversationId)
+      if (owner !== undefined && owner !== connectionId) return false
+      const knownBackend = this.sessionBackends.get(target.conversationId) ?? this.sessionCwds.get(target.conversationId)?.backend
+      return knownBackend === target.backend
+    }
+    if (call.method === 'session/new') {
+      const resolvedBackend = backend ?? this.defaultBackend()
+      return typeof resolvedBackend === 'string' && this.isAvailable()
+    }
+    if (sessionId === undefined) return false
+    const owner = this.sessionOwners.get(sessionId)
+    if (owner !== undefined && owner !== connectionId) return false
+    const knownBackend = this.sessionBackends.get(sessionId) ?? this.sessionCwds.get(sessionId)?.backend
+    if (knownBackend !== undefined && backend !== undefined && knownBackend !== backend) return false
+    return true
   }
 
   private resolveHistoryTarget(params: Record<string, unknown>): {
@@ -413,7 +479,13 @@ export class AcpRemoteGateway {
     }
   }
 
-  private async callInternal(connectionId: string, call: ReturnType<typeof parseAcpCall>, assertCurrent: () => void, historySignal?: AbortSignal): Promise<unknown> {
+  private async callInternal(
+    connectionId: string,
+    call: ReturnType<typeof parseAcpCall>,
+    assertCurrent: () => void,
+    diagnosticScope: { authorized: boolean },
+    historySignal?: AbortSignal,
+  ): Promise<unknown> {
     assertCurrent()
     this.logger.info('ACP call received', {
       method: call.method,
@@ -433,6 +505,25 @@ export class AcpRemoteGateway {
         throw new RpcError('INVALID_MESSAGE', 'The ACP session backend does not match.')
       }
       this.requireAcp(call.params.backend)
+    }
+
+    const scoped = typeof call.params.workspacePath === 'string'
+    if (scoped) {
+      const { backend, workspacePath, sessionId } = call.params
+      if (typeof backend !== 'string') throw new RpcError('INVALID_MESSAGE', 'A scoped session requires its backend.')
+      const nativeId = call.method === 'dsh/sessionHistory' ? this.resolveHistoryTarget(call.params).conversationId : String(sessionId)
+      const trusted = await this.catalogSessionCwd(backend, nativeId)
+      assertCurrent()
+      if (trusted !== workspacePath) throw new RpcError('ACP_WORKSPACE_UNAVAILABLE', 'The session does not belong to this workspace.')
+      // These are Remote routing constraints, never adapter parameters.
+      delete call.params.workspacePath
+      if (call.method === 'dsh/sessionStatus') {
+        const pending = [...this.approvals.values()].some(item => item.backend === backend && item.sessionId === nativeId)
+        return { status: pending ? 'needs_user_input' : this.hasTurnInFlight(nativeId) ? 'running' : 'idle' }
+      }
+      if (call.method === 'session/cancel' && (this.sessionBackends.get(nativeId) !== backend || !this.hasTurnInFlight(nativeId))) {
+        throw new RpcError('ACP_WORKSPACE_UNAVAILABLE', 'The session backend is unavailable.')
+      }
     }
 
     if (call.method === 'initialize') {
@@ -519,6 +610,7 @@ export class AcpRemoteGateway {
         if (this.closed || this.requireAcp(backend) !== client || this.backendInstances.get(backend) !== instance) throw new RpcError('OPENCODE_ARCHIVE_UNAVAILABLE', 'The OpenCode backend changed. Refresh the session list.')
         if (this.promptsInProgress.has(sessionId) || [...this.approvals.values()].some(item => item.sessionId === sessionId)) throw new RpcError('ACP_SESSION_BUSY', 'Stop the OpenCode reply and resolve its approvals before archiving.')
         if (!client.archiveSession) throw new RpcError('OPENCODE_ARCHIVE_UNAVAILABLE', 'The Host OpenCode adapter does not support native archiving.')
+        diagnosticScope.authorized = true
         await client.archiveSession(sessionId, cwd)
         this.invalidateSessionHistory(sessionId)
         if (this.closed || this.requireAcp(backend) !== client || this.backendInstances.get(backend) !== instance) throw new RpcError('OPENCODE_ARCHIVE_UNAVAILABLE', 'The OpenCode backend changed. Refresh the session list to confirm the archive state.')
@@ -643,6 +735,7 @@ export class AcpRemoteGateway {
 
     if (call.method === 'dsh/sessionList') {
       const limit = typeof call.params.limit === 'number' ? call.params.limit : 30
+      const offset = Number(call.params.offset ?? 0)
       const path = String(call.params.path || '')
       const backend = typeof call.params.backend === 'string' ? call.params.backend : this.defaultBackend()
       const titles = await this.workspaceStore.getSessionTitles(backend)
@@ -654,15 +747,27 @@ export class AcpRemoteGateway {
           assertCurrent()
           this.requireAcp('antigravity').prewarmSession?.(cwd)
         }
-        const items = await discoverAntigravitySessions(path, limit)
+        const paged = call.params.offset !== undefined
+        const found = await discoverAntigravitySessions(path, offset + limit + (paged ? 1 : 0))
+        const items = found.slice(offset, offset + limit)
         if (path) {
           const cwd = await this.requireExistingDirectory(path)
           assertCurrent()
-          for (const item of items) this.sessionCwds.set(item.conversationId, { backend, cwd })
+          for (const { conversationId } of items) {
+            const bound = this.sessionBackends.get(conversationId)
+            const known = this.sessionCwds.get(conversationId)
+            if ((bound !== undefined && bound !== backend) || (known && (known.backend !== backend || known.cwd !== cwd))) {
+              throw new RpcError('ACP_SESSION_COLLISION', 'The session has conflicting workspace bindings.')
+            }
+            this.sessionCwds.set(conversationId, { backend, cwd })
+          }
         }
         this.logger.info('ACP session list fetched', { count: items.length })
-        return { items: items.map(item => titles.has(item.conversationId)
-          ? { ...item, title: titles.get(item.conversationId), titleOverridden: true } : item) }
+        return {
+          ...(paged ? { hasMore: found.length > offset + limit } : {}),
+          items: items.map(item => titles.has(item.conversationId)
+            ? { ...item, title: titles.get(item.conversationId), titleOverridden: true } : item),
+        }
       }
       if (this.isNativeCatalogBackend(backend)) {
         const cwd = path ? await this.requireExistingDirectory(path) : undefined
@@ -674,7 +779,8 @@ export class AcpRemoteGateway {
           || a.sessionId.localeCompare(b.sessionId))
         const pinnedSessionIds = await this.workspaceStore.getPinnedSessions(backend)
         return {
-          items: sessions.slice(0, limit).map(item => ({
+          ...(call.params.offset === undefined ? {} : { hasMore: sessions.length > offset + limit }),
+          items: sessions.slice(offset, offset + limit).map(item => ({
             conversationId: item.sessionId,
             title: titles.get(item.sessionId) ?? item.title ?? 'Untitled Session',
             ...(titles.has(item.sessionId) ? { titleOverridden: true } : {}),
@@ -685,7 +791,7 @@ export class AcpRemoteGateway {
           ...(pinnedSessionIds.length > 0 ? { pinnedSessionIds } : {}),
         }
       }
-      return { items: [] }
+      return { items: [], ...(call.params.offset === undefined ? {} : { hasMore: false }) }
     }
 
     if (call.method === 'dsh/sessionHistory') {
@@ -704,6 +810,7 @@ export class AcpRemoteGateway {
       if (this.isNativeCatalogBackend(backend)) {
         const cwd = await this.catalogSessionCwd(backend, conversationId)
         assertCurrent()
+        diagnosticScope.authorized = true
         // History uses an isolated reader and must neither require nor claim
         // the live session's control ownership.
         const client = this.requireAcp(backend) as CursorAcpLike & {
@@ -711,6 +818,7 @@ export class AcpRemoteGateway {
           lastHistoryMetadata?: (sessionId: string) => { models?: unknown; modes?: { availableModes?: unknown[] }; commands?: unknown[] } | undefined
         }
         if (!client.history) {
+          if (scoped) throw new RpcError('ACP_HISTORY_UNAVAILABLE', 'This backend cannot read session history.')
           return {
             events: [],
             ...(paginated ? { hasMore: false } : {}),
@@ -808,6 +916,7 @@ export class AcpRemoteGateway {
         ? call.params.backend
         : this.defaultBackend()
       const acp = this.requireAcp(requestedBackend)
+      diagnosticScope.authorized = true
       const result = await acp.call('session/new', {
         cwd,
         mcpServers: [],
@@ -875,6 +984,7 @@ export class AcpRemoteGateway {
         throw new RpcError('CURSOR_SESSION_OWNED', 'Another Remote connection owns this session.')
       }
       const acp = this.requireAcp(targetBackend)
+      diagnosticScope.authorized = true
       const result = await acp.call(call.method, { ...call.params, ...(sessionId && this.sessionCwds.get(sessionId) ? { cwd: this.sessionCwds.get(sessionId)!.cwd, mcpServers: [] } : {}) })
       assertCurrent()
       const loadedId = readSessionId(result) ?? sessionId
@@ -931,6 +1041,7 @@ export class AcpRemoteGateway {
           if (call.method === 'dsh/sessionModels' && cachedMeta?.models !== undefined) return cachedMeta.models
           if (call.method === 'dsh/sessionModes' && cachedMeta?.modes !== undefined) return cachedMeta.modes
         }
+        diagnosticScope.authorized = true
         await acp.call('session/load', { sessionId, cwd, mcpServers: [] })
         assertCurrent()
       } else if (preloadBackend === 'cursor' && sessionId !== undefined) {
@@ -941,6 +1052,7 @@ export class AcpRemoteGateway {
         const entry = this.sessionCwds.get(sessionId)
         if (entry?.backend === 'cursor') {
           this.requireSessionOwner(connectionId, sessionId)
+          diagnosticScope.authorized = true
           await this.requireAcp('cursor').call('session/load', { sessionId, cwd: entry.cwd, mcpServers: [] })
           assertCurrent()
         }
@@ -955,6 +1067,7 @@ export class AcpRemoteGateway {
       }
       // Resume straight into the target model. Loading the old model first
       // starts a second CLI process that would immediately be discarded.
+      diagnosticScope.authorized = true
       const result = await this.requireAcp(session.backend).call(call.method, { ...call.params, cwd: session.cwd })
       assertCurrent()
       this.sessionBackends.set(sessionId!, session.backend)
@@ -965,6 +1078,7 @@ export class AcpRemoteGateway {
       if (this.promptsInProgress.has(sessionId!)) throw new RpcError('PROMPT_IN_PROGRESS', 'Stop the ACP reply before changing its mode.')
       const backend = typeof call.params.backend === 'string' ? call.params.backend : this.sessionBackends.get(sessionId!) ?? this.defaultBackend()
       const acp = this.requireAcp(backend)
+      diagnosticScope.authorized = true
       const result = await acp.call('session/set_mode', { sessionId, modeId: call.params.modeId })
       assertCurrent()
       return sanitizeSessionResult(result)
@@ -972,6 +1086,7 @@ export class AcpRemoteGateway {
 
     if (call.method === 'dsh/sessionModes' || call.method === 'dsh/sessionCommands') {
       const backend = typeof call.params.backend === 'string' ? call.params.backend : this.sessionBackends.get(sessionId!) ?? this.defaultBackend()
+      diagnosticScope.authorized = true
       return this.requireAcp(backend).call(call.method, { sessionId })
     }
 
@@ -992,6 +1107,7 @@ export class AcpRemoteGateway {
         assertCurrent()
       }
       const session = this.sessionCwds.get(sessionId!)
+      diagnosticScope.authorized = true
       const result = await acp.call('session/fork', { sessionId, ...(session ? { cwd: session.cwd } : {}) })
       assertCurrent()
       const forkedId = readSessionId(result)
@@ -1027,17 +1143,29 @@ export class AcpRemoteGateway {
       if (this.promptsInProgress.has(sessionId)) throw new RpcError('PROMPT_IN_PROGRESS', 'An ACP reply is already in progress.')
       this.invalidateSessionHistory(sessionId)
       const backend = this.sessionBackends.get(sessionId) ?? this.defaultBackend()
-      const task: PromptTask = { backend, client: this.requireAcp(backend) }
+      const { _meta: promptMeta, ...upstreamPromptParams } = call.params
+      const clientRequestId = isRecord(promptMeta) && typeof promptMeta['openandroidintelligence/clientRequestId'] === 'string'
+        ? promptMeta['openandroidintelligence/clientRequestId']
+        : undefined
+      const task: PromptTask = {
+        backend,
+        client: this.requireAcp(backend),
+        turnId: randomUUID(),
+        ...(clientRequestId !== undefined
+          ? { origin: { connectionId, peer: this.peers.get(connectionId), clientRequestId } }
+          : {}),
+      }
       this.promptsInProgress.set(sessionId, task)
       this.cancelledSessions.delete(sessionId)
       const preparationBackend = this.sessionBackends.get(sessionId)
-      if (preparationBackend && this.requiresPrePromptLoad(preparationBackend)) {
-        const preparation = { cancelled: false }
+      if (preparationBackend && (scoped || this.requiresPrePromptLoad(preparationBackend))) {
+        const preparation = { cancelled: false, turnId: task.turnId }
         this.preparingPrompts.set(sessionId, preparation)
         try {
           const cwd = await this.catalogSessionCwd(preparationBackend, sessionId)
           if (preparation.cancelled) return { accepted: false, stopReason: 'cancelled' }
           assertCurrent()
+          diagnosticScope.authorized = true
           await task.client.call('session/load', { sessionId, cwd, mcpServers: [] })
           if (preparation.cancelled) return { accepted: false, stopReason: 'cancelled' }
           assertCurrent()
@@ -1058,10 +1186,17 @@ export class AcpRemoteGateway {
           sessionId: shortSessionId(sessionId),
         })
       }
+      await raceTurnStarting(this.turnDiff, `${backend}:${sessionId}`, task.turnId)
+      if (this.promptsInProgress.get(sessionId) !== task || this.cancelledSessions.has(sessionId) || this.closed) {
+        if (this.promptsInProgress.get(sessionId) === task) this.promptsInProgress.delete(sessionId)
+        this.turnDiff?.onTurnEnded(`${backend}:${sessionId}`, 'stopped', task.turnId)
+        return { accepted: false, stopReason: 'cancelled' }
+      }
+      assertCurrent()
       this.turnCatchUp.set(sessionId, [])
       this.attention?.onSessionRunning(this.attentionSessionInfo(backend, sessionId))
-      void this.runPromptInBackground(sessionId, call.params, task)
-      return { accepted: true, stopReason: 'in_progress' }
+      void this.runPromptInBackground(sessionId, upstreamPromptParams, task)
+      return { accepted: true, stopReason: 'in_progress', turnId: task.turnId }
     }
 
     if (call.method === 'session/cancel' && sessionId !== undefined) {
@@ -1075,7 +1210,10 @@ export class AcpRemoteGateway {
         preparation.cancelled = true
         this.preparingPrompts.delete(sessionId)
         this.promptsInProgress.delete(sessionId)
-        if (cancelBackend !== undefined) this.attention?.onSessionCancelled('acp', `${cancelBackend}:${sessionId}`, cancelBackend)
+        if (cancelBackend !== undefined) {
+          this.attention?.onSessionCancelled('acp', `${cancelBackend}:${sessionId}`, cancelBackend)
+          this.turnDiff?.onTurnEnded(`${cancelBackend}:${sessionId}`, 'stopped', preparation.turnId)
+        }
         return { stopReason: 'cancelled' }
       }
       const pending = [...this.approvals].filter(([, approval]) => approval.sessionId === sessionId && approval.backend === cancelBackend)
@@ -1088,12 +1226,14 @@ export class AcpRemoteGateway {
       // Send cancellation before rejecting approvals: rejecting a blocked tool first
       // can otherwise complete the turn as end_turn before upstream sees cancel.
       try {
-        return sanitizeSessionResult(await this.requireAcp(cancelBackend).call(call.method, call.params))
+        diagnosticScope.authorized = true
+        return sanitizeSessionResult(await this.requireAcp(cancelBackend).call(call.method, { sessionId }))
       } finally {
         await Promise.all(pending.map(([, approval]) => approval.client.respondError(approval.upstreamId, -32800, 'ACP session cancelled.').catch(() => undefined)))
       }
     }
     const sessionBackend = sessionId !== undefined ? this.sessionBackends.get(sessionId) : undefined
+    if (sessionId !== undefined) diagnosticScope.authorized = true
     return sanitizeSessionResult(await this.requireAcp(typeof call.params.backend === 'string' ? call.params.backend : sessionBackend).call(call.method, call.params))
   }
 
@@ -1103,13 +1243,23 @@ export class AcpRemoteGateway {
     const accepted = () => !this.closed && this.promptsInProgress.get(sessionId) === task
     const current = () => accepted() && !this.pendingReconfiguration.has(task.backend)
       && this.backendInstances.get(task.backend)?.client === task.client
+    const publicSessionId = `${task.backend}:${sessionId}`
+    let turnDiffEnded = false
+    const endTurnDiff = (outcome: WorkspaceGitTurnOutcome) => {
+      if (turnDiffEnded) return
+      turnDiffEnded = true
+      this.turnDiff?.onTurnEnded(publicSessionId, outcome, task.turnId)
+    }
     try {
       const result = await task.client.call('session/prompt', params)
       // Cursor emits final session/update lines before the JSON-RPC result.
       // Those notifications are queued on inboundChain; drain it before we
       // snapshot catch-up or the Client only sees an empty prompt_completed.
       await this.inboundChain
-      if (!current()) return
+      if (!current()) {
+        endTurnDiff('stopped')
+        return
+      }
       const stopReason = isRecord(result) && typeof result.stopReason === 'string'
         ? result.stopReason
         : 'end_turn'
@@ -1120,35 +1270,47 @@ export class AcpRemoteGateway {
         stopReason,
         catchUp: catchUp.length,
       })
-      await this.publishToSession(sessionId, this.buildTerminalPromptFrame(sessionId, {
+      await this.publishPromptTerminal(sessionId, task, {
         sessionUpdate: 'prompt_completed',
         stopReason,
         ...(usage ? { usage } : {}),
-      }, catchUp))
+      }, catchUp)
       if (stopReason === 'cancelled' || this.cancelledSessions.has(sessionId)) {
+        endTurnDiff('stopped')
         this.attention?.onSessionCancelled('acp', `${task.backend}:${sessionId}`, task.backend)
       } else {
+        endTurnDiff('completed')
         this.attention?.onSessionCompleted({
           ...this.attentionSessionInfo(task.backend, sessionId),
           failed: false,
         })
       }
     } catch (error) {
-      if (!accepted()) return
+      if (!accepted()) {
+        endTurnDiff('failed')
+        return
+      }
       this.logger?.warn('ACP session/prompt failed', { code: errorCode(error) })
       await this.inboundChain.catch(() => undefined)
-      if (!accepted()) return
+      if (!accepted()) {
+        endTurnDiff('failed')
+        return
+      }
       const catchUp = takeTurnCatchUp(this.turnCatchUp, sessionId)
-      await this.publishToSession(sessionId, this.buildTerminalPromptFrame(sessionId, {
+      const upstreamError = readSessionUpstreamFailure(error)
+      await this.publishPromptTerminal(sessionId, task, {
         sessionUpdate: 'prompt_failed',
         code: errorCode(error),
-      }, catchUp)).catch(() => undefined)
+        ...(upstreamError ? { error: upstreamError } : {}),
+      }, catchUp).catch(() => undefined)
+      endTurnDiff('failed')
       this.attention?.onSessionCompleted({
         ...this.attentionSessionInfo(task.backend, sessionId),
         failed: true,
         summary: errorCode(error),
       })
     } finally {
+      endTurnDiff('stopped')
       if (this.promptsInProgress.get(sessionId) === task) {
         this.promptsInProgress.delete(sessionId)
         this.invalidateSessionHistory(sessionId)
@@ -1432,6 +1594,15 @@ export class AcpRemoteGateway {
     return session.cwd
   }
 
+  /** Host-level workspace lookup (independent of a specific peer connection) for turn-diff capture. */
+  resolveSessionWorkspaceForHost(publicId: string): string | undefined {
+    if (this.closed) return undefined
+    const parsed = parsePublicSessionId(publicId)
+    const session = parsed ? this.sessionCwds.get(parsed.nativeId) : undefined
+    if (!parsed || !session || session.backend !== parsed.backend) return undefined
+    return session.cwd
+  }
+
   async openToolStream(connectionId: string, sessionId: string, backend: string, endpoint: string, args: Record<string, unknown>, signal: AbortSignal) {
     const session = this.sessionCwds.get(sessionId)
     if (!session || session.backend !== backend) throw new RpcError('ACP_WORKSPACE_UNAVAILABLE', 'The ACP session has no trusted workspace.')
@@ -1489,7 +1660,7 @@ export class AcpRemoteGateway {
     })
     for (const frame of buffered) {
       try {
-        await peer.publishInbound(sessionId, { method: frame.method, params: frame.params })
+        await peer.publishInbound(sessionId, this.resolveReplayedFrame(connectionId, peer, sessionId, frame))
       } catch (error) {
         if (isResponseTooLarge(error)) {
           this.logger.warn('Skipped oversized buffered ACP frame during replay', {
@@ -1875,7 +2046,57 @@ export class AcpRemoteGateway {
     }
   }
 
-  private async publishToSession(sessionId: string, frame: { method: string; params: unknown }): Promise<void> {
+  private publishPromptTerminal(
+    sessionId: string,
+    task: PromptTask,
+    update: Record<string, unknown>,
+    catchUp: Array<{ method: string; params: unknown }>,
+  ): Promise<void> {
+    const terminal = { ...update, turnId: task.turnId }
+    const frame = this.buildTerminalPromptFrame(sessionId, terminal, catchUp)
+    const { origin } = task
+    // 只为原发起连接构造关联号，共享缓冲与跨连接重放不附带 clientRequestId。
+    return this.publishToSession(sessionId, frame, origin && {
+      origin,
+      build: () => this.buildTerminalPromptFrame(sessionId, { ...terminal, clientRequestId: origin.clientRequestId }, catchUp),
+    })
+  }
+
+  private resolveReplayedFrame(
+    connectionId: string,
+    peer: AcpPeerBridge,
+    sessionId: string,
+    frame: BufferedAcpFrame,
+  ): { method: string; params: unknown } {
+    if (
+      frame.origin === undefined
+      || frame.origin.connectionId !== connectionId
+      || (frame.origin.peer !== undefined && frame.origin.peer !== peer)
+      || !isRecord(frame.params)
+      || !isRecord(frame.params.update)
+    ) {
+      return { method: frame.method, params: frame.params }
+    }
+    const updateWithOrigin: Record<string, unknown> = { ...frame.params.update, clientRequestId: frame.origin.clientRequestId }
+    const candidate = {
+      method: frame.method,
+      params: { ...frame.params, update: updateWithOrigin },
+    }
+    if (!isOversizedAcpFrame(sessionId, candidate)) return candidate
+    const catchUp = Array.isArray(frame.params.update.catchUp)
+      ? frame.params.update.catchUp.filter(
+        (item): item is { method: string; params: unknown } => isRecord(item) && typeof item.method === 'string',
+      )
+      : []
+    const { catchUp: _ignored, ...baseUpdate } = updateWithOrigin
+    return this.buildTerminalPromptFrame(sessionId, baseUpdate, catchUp)
+  }
+
+  private async publishToSession(
+    sessionId: string,
+    frame: { method: string; params: unknown },
+    originFrame?: { origin: BufferedAcpFrameOrigin; build: () => { method: string; params: unknown } },
+  ): Promise<void> {
     const oversized = isOversizedAcpFrame(sessionId, frame)
     if (!oversized) this.recordTurnCatchUp(sessionId, frame)
     const ownerId = this.sessionOwners.get(sessionId)
@@ -1891,11 +2112,16 @@ export class AcpRemoteGateway {
         })
         return
       }
-      this.bufferFrame(sessionId, frame)
+      this.bufferFrame(sessionId, frame, originFrame?.origin)
       return
     }
+    const outbound = originFrame !== undefined
+      && ownerId === originFrame.origin.connectionId
+      && (originFrame.origin.peer === undefined || owner === originFrame.origin.peer)
+      ? originFrame.build()
+      : frame
     try {
-      await owner.publishInbound(sessionId, frame)
+      await owner.publishInbound(sessionId, outbound)
     } catch (error) {
       if (oversized || isResponseTooLarge(error)) {
         const list = this.turnCatchUp.get(sessionId)
@@ -1906,7 +2132,7 @@ export class AcpRemoteGateway {
         })
         return
       }
-      this.bufferFrame(sessionId, frame)
+      this.bufferFrame(sessionId, frame, originFrame?.origin)
     }
   }
 
@@ -1962,7 +2188,11 @@ export class AcpRemoteGateway {
     while (list.length > MAX_TURN_CATCH_UP_FRAMES) list.shift()
   }
 
-  private bufferFrame(sessionId: string, frame: { method: string; params: unknown }): void {
+  private bufferFrame(
+    sessionId: string,
+    frame: { method: string; params: unknown },
+    origin?: BufferedAcpFrameOrigin,
+  ): void {
     if (isOversizedAcpFrame(sessionId, frame)) {
       this.logger.warn('Dropped oversized ACP frame without buffering', {
         sessionId: shortSessionId(sessionId),
@@ -1972,7 +2202,7 @@ export class AcpRemoteGateway {
     }
     this.pruneFrameBuffer(sessionId)
     const list = this.recentFrames.get(sessionId) ?? []
-    list.push({ method: frame.method, params: frame.params, at: Date.now() })
+    list.push({ method: frame.method, params: frame.params, at: Date.now(), ...(origin ? { origin } : {}) })
     while (list.length > MAX_BUFFERED_ACP_FRAMES) list.shift()
     this.recentFrames.set(sessionId, list)
     this.logger.warn('Buffered ACP frame for later replay', {
@@ -2673,12 +2903,15 @@ function safeAcpRpcMessage(error: CursorAcpError | OpencodeAcpError): string {
  * gateway boundary so RpcRouter preserves specific error codes without ever
  * leaking raw upstream guidance, host paths, or causes onto the wire.
  */
-function mapAcpError(error: unknown): unknown {
+function mapAcpError(error: unknown, includeUpstreamDetails = false): unknown {
   if (error instanceof RpcError) return error
   if (!(error instanceof OpencodeAcpError || error instanceof CursorAcpError)) return error
   const code = /^[A-Z0-9_]{1,64}$/.test(error.code) ? error.code : 'INTERNAL_ERROR'
   if (code === 'INTERNAL_ERROR') return new RpcError('INTERNAL_ERROR', 'The Host could not complete the request.')
-  return new RpcError(code, safeAcpRpcMessage(error))
+  const upstream = includeUpstreamDetails && (code.endsWith('_UPSTREAM_ERROR') || code === 'ACP_AUTH_REQUIRED')
+    ? readSessionUpstreamFailure(error)
+    : undefined
+  return new RpcError(code, safeAcpRpcMessage(error), upstream !== undefined ? { upstream } : undefined)
 }
 
 function errorCode(error: unknown): string {

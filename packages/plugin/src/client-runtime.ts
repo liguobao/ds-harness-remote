@@ -9,7 +9,7 @@ import type { RtcPeerConnectionFactory } from '@dsh-remote/webrtc'
 import type { AcpVirtualWorkspaceView } from './acp/virtual-harness.js'
 import { acpCwdWorkspaceId, AcpVirtualHarness, discoverAcpVirtualWorkspaces } from './acp/virtual-harness.js'
 import type { HarnessMode } from './harness-target.js'
-import { probeRemoteHostFeatures, remoteHostFeatures } from './client-capabilities.js'
+import { hasAcpFeature, probeRemoteHostFeatures, remoteHostFeatures } from './client-capabilities.js'
 import { ClientCodexStreams } from './client-codex-streams.js'
 import { ClientConnection } from './client-connection.js'
 import { ClientReconnect } from './client-reconnect.js'
@@ -41,7 +41,6 @@ import {
 import type { ResolvedConfig } from './config.js'
 import type { HostWebServerLike } from './control-route.js'
 import { registerControlRoute } from './control-route.js'
-import type { RemoteFileViewerEndpoint } from './file-viewer-contract.js'
 import { harnessSessionGeneration } from './harness-version.js'
 import type { HostIdentity, IdentityStore } from './identity-store.js'
 import { uuidV7 } from './ids.js'
@@ -182,7 +181,6 @@ export class ClientModeRuntime {
       openCursorWorkspace: (...args) => owner.openCursorWorkspace(...args),
       createCursorWorkspace: (...args) => owner.createCursorWorkspace(...args),
       consumeWorkspaceSelection: (...args) => owner.consumeWorkspaceSelection(...args),
-      callRemoteFileViewer: (...args) => owner.callRemoteFileViewer(...args),
       activeCodexRemote: (...args) => owner.codexStreamBridge.activeCodexRemote(...args),
       requireLocalCodex: (...args) => owner.codexStreamBridge.requireLocalCodex(...args),
       localCodexAvailable: (...args) => owner.codexStreamBridge.localCodexAvailable(...args),
@@ -912,21 +910,6 @@ export class ClientModeRuntime {
     if (failure?.status === 'rejected') throw failure.reason
   }
 
-  private async callRemoteFileViewer(
-    endpoint: RemoteFileViewerEndpoint,
-    payload: unknown,
-    signal?: AbortSignal,
-  ): Promise<unknown> {
-    const remote = this.connected
-    if (remote === undefined || this.status().mode !== 'remote') {
-      throw new ClientModeError('REMOTE_NOT_CONNECTED', 'No Remote Host is selected.', true)
-    }
-    if (!remote.features.fileViewer) {
-      throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The selected Remote Host does not support remote file viewing.')
-    }
-    return remote.client.rpc('fileviewer.call', { endpoint, payload }, signal)
-  }
-
   private async pluginRoute(route: string, body: unknown, signal: AbortSignal): Promise<PluginRouteCallResult> {
     const remote = this.connected
     if (remote === undefined || this.status().mode !== 'remote') {
@@ -1314,17 +1297,6 @@ export class ClientModeRuntime {
       }
     }, error)
   }
-}
-
-function hasAcpFeature(features: RemoteHostFeatures, backend: string): boolean {
-  if (backend === 'cursor') return features.cursor
-  if (backend === 'antigravity') return features.antigravity
-  if (backend === 'pi') return Boolean(features.pi)
-  if (backend === 'opencode') return features.opencode
-  if (backend === 'claude') return Boolean(features.claude)
-  if (backend === 'hermes') return Boolean(features.hermes)
-  if (backend === 'kimi') return Boolean(features.kimi)
-  return features.workspaceTypes?.some(item => item.id === backend && item.available) ?? false
 }
 
 function remoteAcpCapabilities(features: RemoteHostFeatures): string[] {

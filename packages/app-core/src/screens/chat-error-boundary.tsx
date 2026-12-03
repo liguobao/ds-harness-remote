@@ -1,6 +1,8 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { strings } from '../locales/i18n'
+import type { ThemeColors } from '../ui/theme'
+import { useThemedStyles } from '../ui/use-themed-styles'
 
 /**
  * Contains a render crash to one row instead of the whole screen.
@@ -58,30 +60,53 @@ export class ChatErrorBoundary extends Component<Props, State> {
 
   render(): ReactNode {
     if (this.state.message === undefined) return this.props.children
-    return <View style={styles.container}>
+    return (
+      <ChatErrorFallback
+        message={this.state.message}
+        onDismiss={() => this.setState({ message: undefined })}
+        onRetry={this.props.onRetry}
+      />
+    )
+  }
+}
+
+function ChatErrorFallback({
+  message,
+  onDismiss,
+  onRetry,
+}: {
+  message: string
+  onDismiss: () => void
+  onRetry?: () => void
+}) {
+  const styles = useThemedStyles(createStyles)
+  return (
+    <View style={styles.container}>
       <Text style={styles.title}>{strings.chat.renderFailed}</Text>
-      <Text style={styles.detail} numberOfLines={4}>{this.state.message}</Text>
+      <Text style={styles.detail} numberOfLines={4}>{message}</Text>
       <Text style={styles.hint}>{strings.chat.renderFailedHint}</Text>
       <View style={styles.actions}>
-        <Pressable accessibilityRole="button" style={styles.button} onPress={() => this.setState({ message: undefined })}>
+        <Pressable accessibilityRole="button" style={styles.button} onPress={onDismiss}>
           <Text style={styles.buttonText}>{strings.common.retry}</Text>
         </Pressable>
-        {this.props.onRetry === undefined ? null : (
-          <Pressable accessibilityRole="button" style={styles.button} onPress={this.props.onRetry}>
+        {onRetry === undefined ? null : (
+          <Pressable accessibilityRole="button" style={styles.button} onPress={onRetry}>
             <Text style={styles.buttonText}>{strings.chat.reloadSession}</Text>
           </Pressable>
         )}
       </View>
     </View>
-  }
+  )
 }
 
-const styles = StyleSheet.create({
-  container: { padding: 20, gap: 8 },
-  title: { fontSize: 15, fontWeight: '600', color: '#d9534f' },
-  detail: { fontSize: 12, color: '#888' },
-  hint: { fontSize: 12, color: '#888' },
-  actions: { flexDirection: 'row', gap: 12, marginTop: 4 },
-  button: { paddingVertical: 8, paddingHorizontal: 16, borderRadius: 8, backgroundColor: '#2f6fed' },
-  buttonText: { color: '#fff', fontSize: 13, fontWeight: '600' },
-})
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    container: { padding: 20, gap: 8, backgroundColor: colors.background },
+    title: { fontSize: 15, fontWeight: '600', color: colors.danger },
+    detail: { fontSize: 12, color: colors.muted },
+    hint: { fontSize: 12, color: colors.muted },
+    actions: { flexDirection: 'row', gap: 12, marginTop: 4 },
+    button: { paddingVertical: 8, paddingHorizontal: 16, borderRadius: 8, backgroundColor: colors.primary },
+    buttonText: { color: colors.onPrimary ?? colors.white, fontSize: 13, fontWeight: '600' },
+  })
+}

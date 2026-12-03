@@ -12,10 +12,21 @@ import { HostServerConnection, resolveWebRtcNegotiateTimeoutMs } from '../src/se
 import type { AuthenticatedPeerChannel } from '../src/types.js'
 import { PLUGIN_VERSION } from '../src/version.js'
 import { ServerCredentialStore } from '../src/server-credentials.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { RtcPeerConnectionFactory } from '@dsh-remote/webrtc'
+import { RtcDataChannelTransport, type RtcPeerConnectionFactory } from '@dsh-remote/webrtc'
+import {
+  buildExternalNativeRtcFactory,
+  disableExternalNativeRtc,
+  isExternalNativeRtcDisabled,
+  resetExternalNativeRtcCacheForTests,
+} from '../src/native-rtc-helper.js'
+import {
+  loadWeriftFactory,
+  resetNodeRtcFactoryCacheForTests,
+  wrapNativeRuntimeFallbackFactory,
+} from '../src/werift-rtc.js'
 
 class FakeWebSocket {
   readyState = 0
@@ -327,7 +338,7 @@ describe('HostServerConnection', () => {
       log,
       () => socket,
       undefined,
-      () => ['harness.api.v1', 'fileviewer.read.v1'],
+      () => ['harness.api.v1'],
       '0.1.0-rc.8',
     )
     server.start()
@@ -340,7 +351,7 @@ describe('HostServerConnection', () => {
         deviceId: 'host-1',
         clientVersion: PLUGIN_VERSION,
         harnessVersion: '0.1.0-rc.8',
-        capabilities: ['transport.relay.resume.v1', 'attention.signal.v1', 'transport.relay', 'transport.relay.attach', 'harness.api.v1', 'fileviewer.read.v1'],
+        capabilities: ['transport.relay.resume.v1', 'attention.signal.v1', 'transport.relay', 'transport.relay.attach', 'harness.api.v1'],
       },
     })
     socket.receive(createControlFrame('hello.ack', {
@@ -350,7 +361,7 @@ describe('HostServerConnection', () => {
       heartbeatIntervalMs: 25_000,
       maxControlFrameBytes: 65_536,
       maxRelayFrameBytes: 1_048_576,
-      capabilities: ['transport.relay', 'harness.api.v1', 'fileviewer.read.v1'],
+      capabilities: ['transport.relay', 'harness.api.v1'],
     }))
     socket.receive(createControlFrame('connect.incoming', {
       connectionId: 'connection-1',
@@ -2350,7 +2361,8 @@ it('closes the draining WebRTC PeerConnection when the remote peer closes the dr
   } as unknown as ConnectionController
   const api = {
     baseUrl: 'https://dsh.r2049.cn',
-    forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
+    discoverHostGateway: async () => undefined,
+    forgetHostGateway: async () => {},
     authenticate: vi.fn(async () => ({ accessToken: 'access-token-value' })),
     deviceFor: vi.fn(async () => ({
       deviceId: peer.deviceId,
@@ -2431,7 +2443,7 @@ it('closes the draining WebRTC PeerConnection when the remote peer closes the dr
   })
   try {
     server.start()
-    await flush()
+    await vi.waitFor(() => expect(control.onopen).toBeTypeOf('function'))
     control.open()
     control.receive(createControlFrame('hello.ack', {
       ...helloAck('control-p2p-drain'),
@@ -2463,8 +2475,11 @@ it('closes the draining WebRTC PeerConnection when the remote peer closes the dr
       step: 1,
       data: toBase64Url(clientNoise.writeHandshake()),
     }))
-    await flush()
-    const reply = JSON.parse(control.sent.find(raw => JSON.parse(raw).type === 'secure.handshake')!)
+    const reply = await vi.waitFor(() => {
+      const frame = control.sent.map(raw => JSON.parse(raw)).find(frame => frame.type === 'secure.handshake')
+      expect(frame).toBeDefined()
+      return frame
+    })
     clientNoise.readHandshake(fromBase64UrlForTest(reply.payload.data))
     expect(accepted?.mode).toBe('P2P')
     expect(pcs).toHaveLength(1)
@@ -2889,3 +2904,368 @@ it('disconnects an authenticated peer when initial WebRTC DataChannel send fails
     await server.stop()
   }
 })
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+it('keeps Host alive, releases draining native helper on transport-switch crash (#670), and falls back to real werift on next connection', async () => {
+  if (process.platform === 'win32') return
+  resetNodeRtcFactoryCacheForTests()
+  resetExternalNativeRtcCacheForTests()
+  const sandboxDir = await mkdtemp(join(tmpdir(), 'dsh-switch-crash-'))
+  const previousPidLog = process.env.DSH_TEST_HELPER_PID_LOG
+  const pidLogPath = join(sandboxDir, 'helper-pids.log')
+  process.env.DSH_TEST_HELPER_PID_LOG = pidLogPath
+
+  const wrtcDir = join(sandboxDir, 'node_modules', '@roamhq', 'wrtc')
+  await mkdir(wrtcDir, { recursive: true })
+  await writeFile(join(sandboxDir, 'package.json'), '{"name":"switch-crash-fixture","private":true}\n', 'utf8')
+  await writeFile(
+    join(wrtcDir, 'index.js'),
+    `
+const fs = require('node:fs')
+const pidLog = process.env.DSH_TEST_HELPER_PID_LOG
+class FakeNativeDataChannel {
+  constructor(label, ordered) {
+    this.label = label
+    this.ordered = ordered
+    this.readyState = 'connecting'
+    this.bufferedAmount = 0
+    this.binaryType = 'arraybuffer'
+    this.onopen = null
+    this.onmessage = null
+    this.onclose = null
+    this.onerror = null
+  }
+  send() {}
+  close() {
+    if (this.readyState === 'closed') return
+    this.readyState = 'closed'
+    this.onclose && this.onclose()
+  }
+}
+class FakeNativePeerConnection {
+  constructor() {
+    fs.appendFileSync(pidLog, String(process.pid) + '\\n')
+    const count = fs.readFileSync(pidLog, 'utf8').trim().split('\\n').filter(Boolean).length
+    this.spawnIndex = count
+    this.connectionState = 'new'
+    this.iceConnectionState = 'new'
+    this.iceGatheringState = 'complete'
+    this.signalingState = 'stable'
+    this.onconnectionstatechange = null
+    this.oniceconnectionstatechange = null
+    this.onicegatheringstatechange = null
+    this.onicecandidate = null
+    this.ondatachannel = null
+    this.channels = []
+  }
+  async createAnswer() { return { type: 'answer', sdp: 'v=0\\r\\nanswer' } }
+  async setLocalDescription() {
+    this.signalingState = 'stable'
+    this.connectionState = 'connected'
+    this.iceConnectionState = 'connected'
+    this.onconnectionstatechange && this.onconnectionstatechange()
+    this.oniceconnectionstatechange && this.oniceconnectionstatechange()
+  }
+  async setRemoteDescription() {
+    this.signalingState = 'have-remote-offer'
+    const dc = new FakeNativeDataChannel('dsh', true)
+    this.channels.push(dc)
+    this.ondatachannel && this.ondatachannel({ channel: dc })
+    queueMicrotask(() => {
+      dc.readyState = 'open'
+      dc.onopen && dc.onopen()
+    })
+  }
+  async addIceCandidate() {}
+  async getStats() {
+    const isP2p = this.spawnIndex === 1
+    return new Map([
+      ['L1', { id: 'L1', type: 'local-candidate', candidateType: isP2p ? 'srflx' : 'host', address: isP2p ? '203.0.113.10' : '192.168.1.10' }],
+      ['R1', { id: 'R1', type: 'remote-candidate', candidateType: isP2p ? 'srflx' : 'host', address: isP2p ? '198.51.100.20' : '192.168.1.20' }],
+      ['P1', { id: 'P1', type: 'candidate-pair', localCandidateId: 'L1', remoteCandidateId: 'R1', state: 'succeeded', nominated: true }],
+      ['T1', { id: 'T1', type: 'transport', selectedCandidatePairId: 'P1' }],
+    ])
+  }
+  close() {
+    for (const ch of this.channels) ch.close()
+    this.connectionState = 'closed'
+    this.iceConnectionState = 'closed'
+    this.onconnectionstatechange && this.onconnectionstatechange()
+  }
+}
+exports.RTCPeerConnection = FakeNativePeerConnection
+`,
+    'utf8',
+  )
+
+  const hostKeys = generateKeyPair(new Uint8Array(32).fill(91))
+  const clientKeys = generateKeyPair(new Uint8Array(32).fill(92))
+  const identity: HostIdentity = {
+    schemaVersion: 1,
+    deviceId: 'host-switch-crash',
+    name: 'Host',
+    fingerprint: 'HOST',
+    ...hostKeys,
+  }
+  const peer: TrustedPeer = {
+    deviceId: 'client-switch-crash',
+    name: 'Phone',
+    platform: 'android',
+    publicKey: clientKeys.publicKey,
+    fingerprint: 'CLIENT',
+    trustedAt: 1,
+    membershipId: 'membership-switch-crash',
+  }
+  const control = new FakeWebSocket()
+  const acceptedChannels = new Map<string, AuthenticatedPeerChannel>()
+  const closeConnection = vi.fn(async () => true)
+  const connections = {
+    accept: vi.fn(async (channel: AuthenticatedPeerChannel) => {
+      acceptedChannels.set(channel.security.connectionId, channel)
+    }),
+    closeConnection,
+    close: vi.fn(async () => undefined),
+  } as unknown as ConnectionController
+  const api = {
+    baseUrl: 'https://dsh.r2049.cn',
+    discoverHostGateway: async () => undefined,
+    forgetHostGateway: async () => {},
+    authenticate: vi.fn(async () => ({ accessToken: 'access-token-value' })),
+    deviceFor: vi.fn(async () => ({
+      deviceId: peer.deviceId,
+      name: peer.name,
+      role: 'client',
+      platform: peer.platform,
+      identityKey: peer.publicKey,
+      membershipId: peer.membershipId!,
+    })),
+    turnCredentials: vi.fn(async () => []),
+  } as unknown as HostServerApi
+
+  const crashEvents: number[] = []
+  const nativeFactory = buildExternalNativeRtcFactory(
+    process.execPath,
+    join(sandboxDir, 'package.json'),
+    {
+      onUnexpectedCrash: () => {
+        crashEvents.push(Date.now())
+        disableExternalNativeRtc()
+      },
+    },
+  )
+  const rtcFactory = wrapNativeRuntimeFallbackFactory(
+    nativeFactory,
+    {},
+    () => loadWeriftFactory(),
+  )
+  const server = new HostServerConnection(
+    { ...config(), forceRelay: false },
+    identity,
+    { trustedPeer: () => peer } as unknown as IdentityStore,
+    api,
+    connections,
+    logger(),
+    () => control,
+    async () => rtcFactory,
+  )
+
+  const noise1 = new NoiseIkSession({
+    role: 'initiator',
+    localPrivateKey: clientKeys.privateKey,
+    localPublicKey: clientKeys.publicKey,
+    remotePublicKey: hostKeys.publicKey,
+    prologue: createNoisePrologue('conn-switch-crash', identity.deviceId, peer.deviceId),
+  })
+  const noise2 = new NoiseIkSession({
+    role: 'initiator',
+    localPrivateKey: clientKeys.privateKey,
+    localPublicKey: clientKeys.publicKey,
+    remotePublicKey: hostKeys.publicKey,
+    prologue: createNoisePrologue('conn-after-crash', identity.deviceId, peer.deviceId),
+  })
+
+  let upgrader: ReturnType<NonNullable<AuthenticatedPeerChannel['createTransportUpgradeHost']>> | undefined
+  let client2Rtc: RtcDataChannelTransport | undefined
+  try {
+    server.start()
+    await vi.waitFor(() => expect(control.onopen).toBeTypeOf('function'))
+    control.open()
+    control.receive(createControlFrame('hello.ack', {
+      ...helloAck('control-switch-crash'),
+      capabilities: ['transport.lan', 'transport.p2p', 'transport.relay'],
+    }))
+    await vi.waitFor(() => expect(server.isOnline()).toBe(true))
+
+    // 1. Establish initial P2P connection via isolated native helper #1.
+    control.receive(createControlFrame('connect.incoming', {
+      connectionId: 'conn-switch-crash',
+      clientDeviceId: peer.deviceId,
+      clientIdentityKey: peer.publicKey,
+      authorization: 'account',
+      preferredTransports: ['p2p', 'lan', 'relay'],
+    }))
+    await flush()
+    control.receive(createControlFrame('signal.offer', {
+      connectionId: 'conn-switch-crash',
+      targetDeviceId: identity.deviceId,
+      sdp: 'v=0\r\noffer',
+    }))
+    await vi.waitFor(async () => {
+      const pids = (await readFile(pidLogPath, 'utf8')).trim().split('\n').filter(Boolean)
+      expect(pids).toHaveLength(1)
+    })
+    await vi.waitFor(() => {
+      const ans = control.sent.map(raw => JSON.parse(raw)).find(
+        frame => frame.type === 'signal.answer' && frame.payload?.connectionId === 'conn-switch-crash',
+      )
+      expect(ans).toBeDefined()
+    })
+    control.receive(createControlFrame('transport.selected', {
+      connectionId: 'conn-switch-crash',
+      targetDeviceId: identity.deviceId,
+      transport: 'p2p',
+    }))
+    await flush()
+    control.receive(createControlFrame('secure.handshake', {
+      connectionId: 'conn-switch-crash',
+      targetDeviceId: identity.deviceId,
+      step: 1,
+      data: toBase64Url(noise1.writeHandshake()),
+    }))
+    await vi.waitFor(() => expect(acceptedChannels.get('conn-switch-crash')).toBeDefined(), { timeout: 5_000 })
+    const reply1 = control.sent.map(raw => JSON.parse(raw)).find(
+      frame => frame.type === 'secure.handshake' && frame.payload?.connectionId === 'conn-switch-crash',
+    )
+    expect(reply1).toBeDefined()
+    noise1.readHandshake(fromBase64UrlForTest(reply1.payload.data))
+    const accepted1 = acceptedChannels.get('conn-switch-crash')!
+    expect(accepted1.mode).toBe('P2P')
+
+    // 2. Start #670 two-phase upgrade (P2P -> LAN via helper #2), activate LAN, leaving helper #1 draining.
+    upgrader = accepted1.createTransportUpgradeHost!(async () => undefined)
+    if (upgrader === undefined) throw new Error('Expected TransportUpgradeHost')
+    await upgrader.offer({ attemptId: 'att-switch-crash', sdp: 'v=0\r\noffer' })
+    const activated = await upgrader.activate({ attemptId: 'att-switch-crash', transport: 'lan' })
+    expect(activated).toMatchObject({ activated: true, mode: 'LAN' })
+
+    const pidsAfterActivate = (await readFile(pidLogPath, 'utf8')).trim().split('\n').filter(Boolean).map(Number)
+    expect(pidsAfterActivate).toHaveLength(2)
+    const [helper1Pid, helper2Pid] = pidsAfterActivate as [number, number]
+    expect(isPidAlive(helper1Pid)).toBe(true)
+    expect(isPidAlive(helper2Pid)).toBe(true)
+
+    // Trigger in-flight Host frames after activate, then commit two-phase drain so helper #1 stays in drainingRtcs.
+    await accepted1.send(createRpcRequest('harness.transport.describe', { step: 'before-drain-1' }))
+    await accepted1.send(createRpcRequest('harness.transport.describe', { step: 'before-drain-2' }))
+    const drained = await upgrader.drain({ attemptId: 'att-switch-crash', previousLegEndCounter: 0 })
+    expect(drained).toMatchObject({ ok: true, drained: true })
+    expect(accepted1.mode).toBe('LAN')
+    expect(isPidAlive(helper1Pid)).toBe(true)
+
+    // Crash helper #2 while old helper #1 is still draining.
+    process.kill(helper2Pid, 'SIGKILL')
+
+    // 3. Host survives, drops the failed connection, disables native RTC, and releases draining helper #1.
+    await vi.waitFor(() => expect(closeConnection).toHaveBeenCalledWith('conn-switch-crash', 'CONNECTION_FAILED'), { timeout: 5_000 })
+    expect(server.isOnline()).toBe(true)
+    expect(isExternalNativeRtcDisabled()).toBe(true)
+    expect(crashEvents).toHaveLength(1)
+    await vi.waitFor(() => expect(isPidAlive(helper1Pid)).toBe(false), { timeout: 5_000 })
+    await upgrader.closeAll()
+
+    // 4. Subsequent connection establishes over real built-in werift without spawning any new native helper.
+    const clientWeriftFactory = await loadWeriftFactory()
+    expect(clientWeriftFactory).toBeDefined()
+    const client2Frames: Uint8Array[] = []
+    client2Rtc = new RtcDataChannelTransport({
+      role: 'initiator',
+      factory: clientWeriftFactory!,
+      negotiateTimeoutMs: 15_000,
+      onSignal: signal => {
+        if (signal.type === 'offer') {
+          control.receive(createControlFrame('signal.offer', {
+            connectionId: 'conn-after-crash',
+            targetDeviceId: identity.deviceId,
+            sdp: signal.sdp,
+          }))
+        } else if (signal.type === 'ice') {
+          control.receive(createControlFrame('signal.ice', {
+            connectionId: 'conn-after-crash',
+            targetDeviceId: identity.deviceId,
+            candidate: signal.candidate,
+          }))
+        }
+      },
+    })
+    client2Rtc.onMessage(frame => client2Frames.push(frame))
+    control.onSend = raw => {
+      const frame = raw as { type?: string; payload?: { connectionId?: string; sdp?: string; candidate?: unknown } }
+      if (frame.payload?.connectionId !== 'conn-after-crash') return
+      if (frame.type === 'signal.answer' && typeof frame.payload.sdp === 'string') {
+        client2Rtc?.handleSignal({ type: 'answer', sdp: frame.payload.sdp })
+      } else if (frame.type === 'signal.ice') {
+        client2Rtc?.handleSignal({ type: 'ice', candidate: (frame.payload.candidate ?? null) as never })
+      }
+    }
+
+    control.receive(createControlFrame('connect.incoming', {
+      connectionId: 'conn-after-crash',
+      clientDeviceId: peer.deviceId,
+      clientIdentityKey: peer.publicKey,
+      authorization: 'account',
+      preferredTransports: ['lan', 'p2p', 'relay'],
+    }))
+    await client2Rtc.connect()
+
+    const selectedMode2 = client2Rtc.selectedTransport() ?? 'lan'
+    expect(['lan', 'p2p']).toContain(selectedMode2)
+    control.receive(createControlFrame('transport.selected', {
+      connectionId: 'conn-after-crash',
+      targetDeviceId: identity.deviceId,
+      transport: selectedMode2,
+    }))
+    control.receive(createControlFrame('secure.handshake', {
+      connectionId: 'conn-after-crash',
+      targetDeviceId: identity.deviceId,
+      step: 1,
+      data: toBase64Url(noise2.writeHandshake()),
+    }))
+    await vi.waitFor(() => expect(acceptedChannels.get('conn-after-crash')).toBeDefined(), { timeout: 10_000 })
+    const reply2 = control.sent.map(raw => JSON.parse(raw)).find(
+      frame => frame.type === 'secure.handshake' && frame.payload?.connectionId === 'conn-after-crash',
+    )
+    expect(reply2).toBeDefined()
+    noise2.readHandshake(fromBase64UrlForTest(reply2.payload.data))
+
+    const accepted2 = acceptedChannels.get('conn-after-crash')!
+    expect(['LAN', 'P2P']).toContain(accepted2.mode)
+
+    const probeMsg = createRpcRequest('harness.transport.describe', { phase: 'werift-after-crash' })
+    await accepted2.send(probeMsg)
+    await vi.waitFor(() => expect(client2Frames).toHaveLength(1), { timeout: 10_000 })
+    expect(decodeMessage(noise2.decrypt(client2Frames[0]!))).toEqual(probeMsg)
+
+    const finalPids = (await readFile(pidLogPath, 'utf8')).trim().split('\n').filter(Boolean)
+    expect(finalPids).toHaveLength(2)
+  } finally {
+    control.onSend = undefined
+    if (previousPidLog === undefined) delete process.env.DSH_TEST_HELPER_PID_LOG
+    else process.env.DSH_TEST_HELPER_PID_LOG = previousPidLog
+    await client2Rtc?.close().catch(() => undefined)
+    await upgrader?.closeAll().catch(() => undefined)
+    noise1.destroy()
+    noise2.destroy()
+    await server.stop()
+    resetNodeRtcFactoryCacheForTests()
+    resetExternalNativeRtcCacheForTests()
+    await rm(sandboxDir, { recursive: true, force: true })
+  }
+}, 25_000)

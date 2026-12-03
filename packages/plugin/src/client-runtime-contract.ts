@@ -22,7 +22,6 @@ export interface RemoteHostFeatures {
   memberRelayUpload?: boolean
   binaryUpload?: boolean
   commandList: boolean
-  fileViewer: boolean
   terminal: boolean
   remoteGateway: boolean
   sessionFormat?: 3
@@ -36,6 +35,7 @@ export interface RemoteHostFeatures {
   kimi?: boolean
   acpModelLoadsSession?: boolean
   acpOpencodeArchive?: boolean
+  acpSessionTools?: boolean
   acpHistoryPage?: boolean
   workspaceTypes?: readonly RemoteWorkspaceTypeDescription[]
   pluginRoute: boolean

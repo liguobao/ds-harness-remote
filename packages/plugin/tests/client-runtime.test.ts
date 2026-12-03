@@ -153,7 +153,7 @@ describe('ClientModeRuntime Host account control', () => {
       onmessage?: (event: { data: string }) => void
       onclose?: (event: { code: number; reason: string }) => void
       readonly id = `connection-${sockets.length + 1}`
-      constructor() { sockets.push(this); queueMicrotask(() => { this.readyState = 1; this.onopen?.() }) }
+      constructor(readonly url: string) { sockets.push(this); queueMicrotask(() => { this.readyState = 1; this.onopen?.() }) }
       receive(type: Parameters<typeof createControlFrame>[0], payload: unknown) {
         queueMicrotask(() => this.onmessage?.({ data: JSON.stringify(createControlFrame(type, payload)) }))
       }
@@ -188,9 +188,13 @@ describe('ClientModeRuntime Host account control', () => {
       loadOrCreate: async () => identity, trustedPeer: () => undefined,
       trustPeer: async (input: unknown) => ({ ...input as object, trustedAt: 1, fingerprint: 'HOST' }),
     } as unknown as IdentityStore
-    const server = { baseUrl: 'https://remote.test', bindIdentity() {}, listDevices: async () => [host],
-      deviceFor: async () => host, presenceFor: async () => ({ online: true }),
-      authenticate: async () => ({ accessToken: 'test-token' }), turnCredentials: async () => [],
+    const primary = 'https://test-dsh.r2049.cn'
+    const pro = 'https://test-pro.r2049.cn'
+    const discoverPeerGateway = vi.fn().mockResolvedValueOnce(pro).mockResolvedValueOnce(primary)
+    const turnCredentials = vi.fn(async () => [])
+    const server = { baseUrl: primary, bindIdentity() {}, listDevices: async () => [host],
+      deviceFor: async () => host, presenceFor: async () => ({ online: true }), discoverPeerGateway,
+      authenticate: async () => ({ accessToken: 'test-token' }), turnCredentials,
     } as unknown as ClientServerApi
     vi.spyOn(RemoteClientCore.prototype, 'rpc').mockResolvedValue({ capabilities: ['harness.remote.v3'] })
     const runtime = new ClientModeRuntime(config(), identities, server, gateway(), logger(), undefined,
@@ -201,7 +205,13 @@ describe('ClientModeRuntime Host account control', () => {
       const connecting = (runtime as unknown as { connect(id: string): Promise<{ client: RemoteClientCore }> }).connect('host-1')
       await vi.advanceTimersByTimeAsync(41000)
       connected = await connecting
-      expect(sockets).toHaveLength(3)
+      expect(sockets.map(socket => socket.url)).toEqual(Array(3).fill('wss://test-pro.r2049.cn/ws/v1/connect'))
+      for (const socket of sockets) {
+        const hello = socket.sent.find(frame => frame.type === 'hello')
+        expect(hello?.payload).toMatchObject({ role: 'client',
+          capabilities: expect.arrayContaining(['gateway.discovery.v1', 'transport.turn', 'transport.relay']) })
+      }
+      expect(turnCredentials).toHaveBeenCalledWith('connection-2', pro)
       expect(sockets.map(socket => socket.sent.find(frame => frame.type === 'connect.request')?.payload.preferredTransports)).toEqual([
         ['lan', 'p2p', 'relay'], ['turn', 'relay'], ['relay'],
       ])
@@ -224,6 +234,9 @@ describe('ClientModeRuntime Host account control', () => {
       const background = state.connection.connect('host-1', undefined, { background: true })
       await vi.advanceTimersByTimeAsync(41000)
       const candidate = await background
+      expect(discoverPeerGateway.mock.calls.map(([target]) => target)).toEqual(['host-1', 'host-1'])
+      expect(sockets.slice(3).map(socket => socket.url)).toEqual(Array(3).fill('wss://test-dsh.r2049.cn/ws/v1/connect'))
+      expect(turnCredentials).toHaveBeenCalledWith('connection-5', primary)
       expect(state.connectionProgress).toBe(progress)
       expect(state.connectionProgressRun).toBe(run)
       expect(state.connected).toBe(connected)
@@ -246,7 +259,6 @@ describe('ClientModeRuntime Host account control', () => {
           run: () => {
             expect(remoteHostFeatures()).toEqual({
               commandList: false,
-              fileViewer: false,
               terminal: false,
 
               remoteGateway: false,
@@ -278,7 +290,6 @@ describe('ClientModeRuntime Host account control', () => {
             }
             await expect(probeRemoteHostFeatures(alphaClient as never, '0.3.15')).resolves.toEqual({
               commandList: true,
-              fileViewer: false,
               terminal: false,
 
               remoteGateway: true,
@@ -295,7 +306,6 @@ describe('ClientModeRuntime Host account control', () => {
             })
             await expect(probeRemoteHostFeatures(alphaClient as never, '0.4.11')).resolves.toEqual({
               commandList: true,
-              fileViewer: false,
               terminal: false,
 
               remoteGateway: true,
@@ -313,7 +323,6 @@ describe('ClientModeRuntime Host account control', () => {
             })
             await expect(probeRemoteHostFeatures(alphaClient as never, '0.4.19')).resolves.toEqual({
               commandList: false,
-              fileViewer: false,
               terminal: false,
 
               remoteGateway: false,
@@ -488,7 +497,7 @@ describe('ClientModeRuntime Host account control', () => {
         trustedAt: 1,
       },
       transport: {},
-      features: { commandList: true, fileViewer: true, remoteGateway: true, codex: false },
+      features: { commandList: true, remoteGateway: true, codex: false },
     }
 
     await expect(runtime.openRemoteWorkspace('host-device-1', '/srv/project')).resolves.toMatchObject({
@@ -761,7 +770,7 @@ describe('ClientModeRuntime Host account control', () => {
         deviceId: 'host-device-1', name: 'Workstation', platform: 'linux', publicKey: 'peer-key', fingerprint: 'PEER', trustedAt: 1,
       },
       transport: {},
-      features: { commandList: true, fileViewer: false, remoteGateway: false, codex: false },
+      features: { commandList: true, remoteGateway: false, codex: false },
     }
     const signal = new AbortController().signal
 
@@ -846,7 +855,7 @@ describe('ClientModeRuntime Host account control', () => {
               trustedAt: 1,
             },
             transport: {},
-            features: { commandList: false, fileViewer: false, remoteGateway: false, codex: true },
+            features: { commandList: false, remoteGateway: false, codex: true },
           }
         }
         const streamId = `stream-${row.name}`
@@ -925,7 +934,7 @@ describe('ClientModeRuntime Host account control', () => {
         deviceId: 'host-device-1', name: 'Workstation', platform: 'linux', publicKey: 'peer-key', fingerprint: 'PEER', trustedAt: 1,
       },
       transport: {},
-      features: { commandList: false, fileViewer: false, remoteGateway: false, codex: true },
+      features: { commandList: false, remoteGateway: false, codex: true },
     }
 
     await expect(runtime.createCodexWorkspace('host-device-1', '/srv/project')).resolves.toMatchObject({
@@ -1014,7 +1023,7 @@ describe('ClientModeRuntime Host account control', () => {
         deviceId: 'host-device-1', name: 'Workstation', platform: 'linux', publicKey: 'peer-key', fingerprint: 'PEER', trustedAt: 1,
       },
       transport: {},
-      features: { commandList: true, fileViewer: false, remoteGateway: true, codex: false },
+      features: { commandList: true, remoteGateway: true, codex: false },
     }
 
     await expect(runtime.listRemoteDirectory('host-device-1', '/srv')).resolves.toMatchObject({ path: '/srv' })
@@ -1089,7 +1098,6 @@ describe('ClientModeRuntime Host account control', () => {
               transport: {},
               features: {
                 commandList: true,
-                fileViewer: false,
 
                 remoteGateway: false,
                 codex: false,
@@ -1102,7 +1110,6 @@ describe('ClientModeRuntime Host account control', () => {
               transport: {},
               features: {
                 commandList: true,
-                fileViewer: false,
 
                 remoteGateway: true,
                 codex: false,
@@ -1165,7 +1172,6 @@ describe('ClientModeRuntime Host account control', () => {
               transport: {},
               features: {
                 commandList: true,
-                fileViewer: false,
 
                 remoteGateway: true,
                 sessionFormat: 3,
@@ -1226,7 +1232,6 @@ describe('ClientModeRuntime Host account control', () => {
               transport: {},
               features: {
                 commandList: true,
-                fileViewer: false,
 
                 remoteGateway: false,
                 codex: false,
@@ -1288,7 +1293,6 @@ describe('ClientModeRuntime Host account control', () => {
               transport: {},
               features: {
                 commandList: true,
-                fileViewer: false,
 
                 remoteGateway: true,
                 codex: false,

@@ -1298,6 +1298,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
           </ScrollView>
         )}
         <ChatComposer
+          key={`${logicalOwnerId}:${composerExpanded ? 'expanded' : 'inline'}`}
           draft={draft}
           input={composerInputBridge}
           accessibilityLabel={composerLabel}

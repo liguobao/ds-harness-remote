@@ -36,7 +36,7 @@ export function createPluginRouteDispatcher(
     const contentType = upload === undefined ? 'application/json' : 'application/octet-stream'
     const requestBody = upload === undefined ? JSON.stringify(body ?? {}) : Buffer.from(upload.data, 'base64')
     let response: Response
-    if (handler !== undefined) {
+    if (handler !== undefined && route !== 'plugin/git-worktree/worktree') {
       // The authenticated Remote channel has already admitted this peer. Invoke
       // the official local Fetch carrier, including on Desktop without HTTP.
       response = await withSignal(handler.fetch(new Request(`http://127.0.0.1/${route}${query}`, {

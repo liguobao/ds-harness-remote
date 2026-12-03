@@ -7,7 +7,7 @@ import * as Clipboard from 'expo-clipboard'
 import { File, Paths } from 'expo-file-system'
 import { getContentUriAsync } from 'expo-file-system/legacy'
 import * as IntentLauncher from 'expo-intent-launcher'
-import { ActivityIndicator, Animated, Easing, Image, KeyboardAvoidingView, Linking, Modal, PixelRatio, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Animated, AppState, Easing, Image, KeyboardAvoidingView, Linking, Modal, PixelRatio, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { Alert } from '../ui/alert'
 import { Toggle } from '../ui/toggle'
 import { AlertTriangle, ArrowUp, BatteryCharging, Bell, BellRing, Bot, Cable, Check, ChevronDown, ChevronUp, Clock, Copy, Download, ExternalLink, Fingerprint, FolderPen, Globe, Hash, History, Info, KeyRound, Languages, Laptop, Layers, ListCollapse, LogOut, Mail, MoreVertical, Network, Palette, PanelTop, Puzzle, QrCode as QrCodeIcon, RotateCcw, Route, Server, Settings, ShieldAlert, ShieldCheck, SlidersHorizontal, Smartphone, Terminal, UserRound, X, Zap, type LucideIcon } from 'lucide-react-native'
@@ -26,10 +26,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { transportPreferenceOptions } from '../types'
 import type { DefaultPermissionPreset, DeviceIdentity, LoginMethod } from '../types'
 import { QrCode } from '../ui/qr-code'
-import Svg, { Path, Polygon } from 'react-native-svg'
+import Svg, { Path } from 'react-native-svg'
 import { FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from '../ui/fish-logo'
 import { GithubIcon, GoogleIcon, ZhihuIcon } from '../ui/brand-icons'
-import { darkColors, floatingShadow, lightColors, radius, spacing, type } from '../ui/theme'
+import {
+  COLOR_PALETTES,
+  buildThemeFromPalette,
+  floatingShadow,
+  radius,
+  spacing,
+  type,
+  type ActivityDockMode,
+} from '../ui/theme'
 import { monoFontFamily, tabularNumsStyle } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useResponsiveLayout } from '../ui/responsive'
@@ -38,7 +46,6 @@ import { easingCurve, resolveMotion } from '../ui/motion'
 import { useReduceMotion } from '../ui/use-reduce-motion'
 import { SheetModal } from '../ui/sheet'
 import { strings as zhCN, type LanguagePreference } from '../locales/i18n'
-import type { ActivityDockMode, ThemePreference } from '../ui/theme'
 import type { BusySendMode, QuickPromptActionMode } from '../services/storage'
 
 /** Default DSH Remote Server; a build can override it via EXPO_PUBLIC_DSH_REMOTE_SERVER. */
@@ -241,8 +248,31 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
   }
   const signInWithQQ = async () => {
     if (serverDirty) return
-    const url = await startQQOAuth(serverUrl)
-    if (url !== undefined) await Linking.openURL(url)
+    if (!loginProviders.some(provider => provider.id === 'qq' && provider.qrStartUrl)) {
+      const url = await startQQOAuth(serverUrl)
+      if (url !== undefined) await Linking.openURL(url)
+      return
+    }
+    const run = ++qrRun.current
+    qrCompleted.current = false
+    setQrLogin(undefined)
+    setQrPhase('loading')
+    const started = await startQrLogin(serverUrl, 'qq')
+    if (!mounted.current || qrRun.current !== run) return
+    if (!started) {
+      setQrPhase('failed')
+      return
+    }
+    setQrLogin(started)
+    setQrPhase('waiting')
+    try {
+      await Linking.openURL(started.session.scanUrl)
+    } catch {
+      if (mounted.current && qrRun.current === run) {
+        setQrLogin(undefined)
+        setQrPhase('failed')
+      }
+    }
   }
 
   const canSubmit = challenge === undefined
@@ -294,14 +324,19 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
     setQrPhase('idle')
   }, [serverUrl])
 
-  // Poll only the selected provider while its QR panel is visible.
+  // The QQ button opens the scan URL on this phone and claims the result on return.
   useEffect(() => {
-    if (serverDirty || !showQr || qrLogin === undefined || qrLogin.provider.id !== qrProviderFor(loginMethod) || qrCompleted.current) return
+    if (serverDirty || (!showQr && loginMethod !== 'qq-oauth') || qrLogin === undefined || qrLogin.provider.id !== qrProviderFor(loginMethod) || qrCompleted.current) return
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | undefined
     let failures = 0
+    let waitingForForeground = false
     const poll = async () => {
       if (cancelled || qrCompleted.current) return
+      if (!showQr && AppState.currentState !== 'active') {
+        waitingForForeground = true
+        return
+      }
       const result = await pollQrLogin(qrLogin.baseUrl, qrLogin.session.qrId)
       if (cancelled || qrCompleted.current) return
       if (result === undefined) {
@@ -339,8 +374,15 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
       }
       timer = setTimeout(() => void poll(), 2000)
     }
+    const subscription = showQr ? undefined : AppState.addEventListener('change', state => {
+      if (state === 'active' && waitingForForeground) {
+        waitingForForeground = false
+        void poll()
+      }
+    })
     timer = setTimeout(() => void poll(), 1200)
     return () => {
+      subscription?.remove()
       cancelled = true
       if (timer !== undefined) clearTimeout(timer)
     }
@@ -363,12 +405,10 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
   const oauthMethods = availableMethods.filter(method => method !== 'password')
 
   const signInWithProvider = (method: SetupLoginMethod) => {
-    if (showQr) {
-      qrRun.current += 1
-      setShowQr(false)
-      setQrLogin(undefined)
-      setQrPhase('idle')
-    }
+    qrRun.current += 1
+    setShowQr(false)
+    setQrLogin(undefined)
+    setQrPhase('idle')
     setLoginMethod(method)
     setShowPassword(false)
     clearVerification()
@@ -566,7 +606,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
                       )
                     })}
                     {providersPhase === 'ready' && oauthMethods.length > 0 && (
-                      <Text style={styles.oauthHint}>{zhCN.setup.oauthHint}</Text>
+                      <Text style={styles.oauthHint}>{loginMethod === 'qq-oauth' && qrPhase !== 'idle' ? (qrPhase === 'failed' ? zhCN.setup.qrFailed : qrPhase === 'expired' ? zhCN.setup.qrExpired : zhCN.setup.qqReturnHint) : zhCN.setup.oauthHint}</Text>
                     )}
                     {providersPhase === 'failed' && (
                       <View style={styles.retryRow}><Button label={zhCN.common.retry} variant="secondary" onPress={() => setProviderReload(value => value + 1)} /></View>
@@ -759,7 +799,6 @@ export function SettingsScreen({
   const [languagePickerOpen, setLanguagePickerOpen] = useState(false)
   const currentLanguageLabel = languageOptions().find(o => o.value === languagePreference)?.name ?? zhCN.settings.languageSystem
   const themePreference = useAppStore(state => state.themePreference)
-  const setThemePreference = useAppStore(state => state.setThemePreference)
   const { phase: updatePhase, progress: updateProgress, latestVersion, checkForUpdates } = useUpdateCheck()
   const appVersion = Application.nativeApplicationVersion ?? zhCN.common.unavailable
   const buildVersion = Application.nativeBuildVersion
@@ -940,11 +979,12 @@ export function SettingsScreen({
     : chatAppearance.fontScale === 'lg' ? zhCN.settings.fontSizeLg
       : chatAppearance.fontScale === 'xl' ? zhCN.settings.fontSizeXl
         : zhCN.settings.fontSizeMd
-  const bubbleLabel = chatAppearance.bubbleStyle === 'tinted' ? zhCN.settings.bubbleTinted
-    : chatAppearance.bubbleStyle === 'solid' ? zhCN.settings.bubbleSolid
-      : chatAppearance.bubbleStyle === 'minimal' ? zhCN.settings.bubbleMinimal
-        : zhCN.settings.bubbleSoft
-  const chatAppearanceSummary = `${fontLabel} · ${bubbleLabel}`
+  const themeLabel = themePreference === 'light'
+    ? zhCN.settings.themeLight
+    : themePreference === 'dark'
+      ? zhCN.settings.themeDark
+      : zhCN.settings.themeSystem
+  const appearanceSummary = `${themeLabel} · ${COLOR_PALETTES[chatAppearance.accent].name} · ${fontLabel}`
 
   return (
     <View style={styles.flex}>
@@ -957,26 +997,13 @@ export function SettingsScreen({
       <BlurHeaderFrame header={<TopBar title={zhCN.settings.title} onBack={signingOut ? undefined : onBack} />}>
         <Screen>
           <View style={[styles.contentColumn, landscape && { maxWidth: contentMaxWidth }]}>
-            <SectionTitle>{zhCN.settings.appearance}</SectionTitle>
-            <GroupCard style={styles.themeCard}>
-              <View style={styles.themeTiles} accessibilityRole="radiogroup">
-                {themeOptions().map(option => (
-                  <ThemeTile
-                    key={option.value}
-                    value={option.value}
-                    label={option.name}
-                    selected={option.value === themePreference}
-                    onPress={() => void setThemePreference(option.value)}
-                  />
-                ))}
-              </View>
-            </GroupCard>
-            <GroupCard style={styles.settingsGap}>
+            <SectionTitle>{zhCN.settings.general}</SectionTitle>
+            <GroupCard>
               <GroupRow
                 first
                 icon={Palette}
-                label={zhCN.settings.chatAppearance}
-                value={chatAppearanceSummary}
+                label={zhCN.settings.appearance}
+                value={appearanceSummary}
                 chevron
                 onPress={() => {
                   if (onOpenAppearance) onOpenAppearance()
@@ -1389,43 +1416,6 @@ export function SettingsScreen({
   )
 }
 
-/** Appearance choice drawn as a miniature page, as in the reference settings. */
-function ThemeTile({ value, label, selected, onPress }: { value: ThemePreference; label: string; selected: boolean; onPress: () => void }) {
-  const styles = useThemedStyles(createStyles)
-  const light = lightColors
-  const dark = darkColors
-  const page = (palette: typeof lightColors) => (
-    <View style={[StyleSheet.absoluteFill, styles.themeTilePage]}>
-      <View style={[styles.themeTileLine, { width: '58%', backgroundColor: palette.subtle }]} />
-      <View style={[styles.themeTileLine, { width: '38%', backgroundColor: palette.subtle, opacity: 0.6 }]} />
-      <View style={[styles.themeTileDot, { backgroundColor: palette.primary }]} />
-    </View>
-  )
-  return (
-    <Pressable
-      accessibilityRole="radio"
-      accessibilityLabel={label}
-      accessibilityState={{ checked: selected }}
-      onPress={onPress}
-      style={({ pressed }) => [styles.themeTile, pressed && { opacity: 0.8 }]}
-    >
-      <View style={[styles.themeTileFrame, selected && styles.themeTileFrameSelected]}>
-        <View style={[styles.themeTileScreen, { backgroundColor: value === 'dark' ? dark.surface : light.surface }]}>
-          {value !== 'system' && page(value === 'dark' ? dark : light)}
-          {value === 'system' && <>
-            {page(light)}
-            <Svg style={StyleSheet.absoluteFill} viewBox="0 0 100 64" preserveAspectRatio="none">
-              <Polygon points="100,0 100,64 0,64" fill={dark.surface} />
-            </Svg>
-            <View style={[styles.themeTileDot, { backgroundColor: dark.primary }]} />
-          </>}
-        </View>
-      </View>
-      <Text style={[styles.themeTileLabel, selected && styles.themeTileLabelSelected]} numberOfLines={1}>{label}</Text>
-    </Pressable>
-  )
-}
-
 export function HomeActionsMenu({ visible, onClose, onSettings, onAbout, onDevices, onRemoteHosts, onSwitchServer, onPlugins, pluginsDisabled = false, onAutomationTasks }: {
   visible: boolean
   onClose: () => void
@@ -1708,24 +1698,15 @@ function isNewerVersion(latest: string, current: string): boolean {
   return false
 }
 
-const TERMINAL_PALETTE = {
-  surface: '#0D1117',
-  border: 'rgba(255, 255, 255, 0.08)',
-  ink: '#E6EDF3',
-  muted: '#8B949E',
-  success: '#3FB950',
-  danger: '#F85149',
-} as const
-
-function classifyLogLineColor(line: string): string {
+function classifyLogLineColor(line: string, palette: ThemeColors): string {
   if (/ (disconnect|fallback|stream-failed|health-failed|secure-send-failed|secure-receive-failed) /.test(line)
     || /"keyMismatch":[1-9]|"lookupFailed":[1-9]|"status":[45]\d\d/.test(line)) {
-    return TERMINAL_PALETTE.danger
+    return palette.danger
   }
   if (/ selected-path |"(?:phase|connectionState)":"(?:ready|secure|connected)"/.test(line)) {
-    return TERMINAL_PALETTE.success
+    return palette.success
   }
-  return TERMINAL_PALETTE.ink
+  return palette.ink
 }
 
 export function DiagnosticsScreen({ onBack }: { onBack: () => void }) {
@@ -1736,7 +1717,8 @@ export function DiagnosticsScreen({ onBack }: { onBack: () => void }) {
   const selectedDevice = useAppStore(state => state.selectedDevice)
   const connection = useAppStore(state => state.connection)
   const error = useAppStore(state => state.error)
-  const { colors } = useTheme()
+  const { colors, paletteId } = useTheme()
+  const terminalPalette = buildThemeFromPalette(paletteId, 'dark')
   const styles = useThemedStyles(createStyles)
   const { contentMaxWidth, landscape } = useResponsiveLayout()
   const appVersion = Application.nativeApplicationVersion ?? appPackage.version
@@ -1821,10 +1803,10 @@ export function DiagnosticsScreen({ onBack }: { onBack: () => void }) {
             <SectionTitle action={<Text style={styles.logCountMeta}>{zhCN.settings.logLineCount(lines.length)}</Text>}>
               {zhCN.settings.connectionLog}
             </SectionTitle>
-            <View style={styles.terminalCard}>
+            <View style={[styles.terminalCard, { backgroundColor: terminalPalette.codeSurface ?? terminalPalette.background, borderColor: terminalPalette.border }]}>
               {lines.length === 0 ? (
                 <View style={styles.terminalEmpty}>
-                  <Text style={styles.terminalEmptyText}>{zhCN.settings.logEmpty}</Text>
+                  <Text style={[styles.terminalEmptyText, { color: terminalPalette.muted }]}>{zhCN.settings.logEmpty}</Text>
                 </View>
               ) : (
                 <ScrollView
@@ -1845,7 +1827,7 @@ export function DiagnosticsScreen({ onBack }: { onBack: () => void }) {
                     <Text
                       key={`${index}-${line.slice(0, 24)}`}
                       selectable
-                      style={[styles.terminalLine, { color: classifyLogLineColor(line) }]}
+                      style={[styles.terminalLine, { color: classifyLogLineColor(line, terminalPalette) }]}
                     >
                       {line}
                     </Text>
@@ -1978,14 +1960,6 @@ function languageOptions(): Array<{ value: LanguagePreference; name: string }> {
   ]
 }
 
-function themeOptions(): Array<{ value: ThemePreference; name: string }> {
-  return [
-    { value: 'light', name: zhCN.settings.themeLight },
-    { value: 'dark', name: zhCN.settings.themeDark },
-    { value: 'system', name: zhCN.settings.themeSystem },
-  ]
-}
-
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
   flex: { flex: 1, backgroundColor: colors.background },
@@ -2076,17 +2050,6 @@ function createStyles(colors: ThemeColors) {
   expandedDetailsWrap: { marginTop: spacing.xs },
   subSectionLabel: { ...type.caption, fontSize: 13, fontWeight: '600', color: colors.muted, marginTop: spacing.md, marginBottom: spacing.xs, paddingLeft: spacing.md },
   logCountMeta: { ...type.caption, fontSize: 13, color: colors.muted, paddingRight: spacing.md, ...tabularNumsStyle },
-  themeCard: { paddingHorizontal: spacing.sm, paddingVertical: spacing.md },
-  themeTiles: { flexDirection: 'row', gap: spacing.sm },
-  themeTile: { flex: 1, alignItems: 'center', gap: spacing.xs },
-  themeTileFrame: { alignSelf: 'stretch', padding: 3, borderRadius: radius.lg + 2, borderWidth: 2, borderColor: 'transparent' },
-  themeTileFrameSelected: { borderColor: colors.primary },
-  themeTileScreen: { aspectRatio: 1.55, borderRadius: radius.md, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  themeTilePage: { padding: 10, gap: 5 },
-  themeTileLine: { height: 4, borderRadius: 2 },
-  themeTileDot: { position: 'absolute', right: 10, bottom: 10, width: 12, height: 12, borderRadius: 6 },
-  themeTileLabel: { ...type.small, fontSize: 15, color: colors.ink },
-  themeTileLabelSelected: { color: colors.primary, fontWeight: '600' },
   signOutCard: { marginTop: spacing.xxl },
   keyNoteText: { ...type.small, color: colors.muted, flex: 1 },
   homeMenuLayer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 20 },
@@ -2122,15 +2085,15 @@ function createStyles(colors: ThemeColors) {
   languageList: { paddingBottom: spacing.md },
   terminalCard: {
     borderRadius: radius.xl,
-    backgroundColor: TERMINAL_PALETTE.surface,
+    backgroundColor: colors.codeSurface ?? colors.background,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: TERMINAL_PALETTE.border,
+    borderColor: colors.border,
     overflow: 'hidden',
   },
   terminalScroll: { maxHeight: 320 },
   terminalScrollContent: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, gap: 4 },
   terminalLine: { fontFamily: monoFontFamily, fontSize: 12, lineHeight: 18 },
   terminalEmpty: { height: 160, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.lg },
-  terminalEmptyText: { fontFamily: monoFontFamily, fontSize: 12, lineHeight: 18, color: TERMINAL_PALETTE.muted, textAlign: 'center' },
+  terminalEmptyText: { fontFamily: monoFontFamily, fontSize: 12, lineHeight: 18, color: colors.muted, textAlign: 'center' },
   })
 }

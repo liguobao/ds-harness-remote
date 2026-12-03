@@ -53,13 +53,13 @@ import {
 import { requireBotClient, useAppStore } from '../state/store'
 import { useBotTeamStore } from '../state/bot-store'
 import { Button, EmptyState, GroupCard, GroupRow, IconButton } from '../ui/components'
+import { Alert } from '../ui/alert'
 import { OfficialMenuIcons } from '../ui/official-menu-icons'
 import { radius, spacing, type } from '../ui/theme'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useResponsiveLayout } from '../ui/responsive'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { ModalSurface } from './chat/modal'
-import { ConfirmDialog } from './chat/confirm-dialog'
 import { resolveSessionDisplayTitle } from './session-title'
 import { BotAgentBadge, engineOfModel } from './bot/agent-badge'
 import { BotAvatar, BotAvatarWithBadge, RoomAvatar } from './bot/avatar'
@@ -331,8 +331,8 @@ export function BotSidebarSection({
     },
   ]
 
-  const surfaceBg = scheme === 'light' ? '#FFFFFF' : colors.surface
-  const filterPillBg = scheme === 'light' ? '#F2F2F7' : colors.grouped
+  const surfaceBg = colors.surface
+  const filterPillBg = scheme === 'light' ? (colors.surfaceMuted ?? colors.surfaceStrong) : colors.surfaceMuted ?? colors.grouped
 
   const showBots = filter === 'all' || filter === 'bots'
   const showRooms = filter === 'all' || filter === 'rooms'
@@ -737,11 +737,7 @@ export function BotSidebarSection({
 }
 
 /** Shared modals for DS-Bot (Editor, Context Menu, Full-Screen Profile Page, Usage/Schedules Report). */
-export function BotModalsHost({
-  onDeleteConfirmChange,
-}: {
-  onDeleteConfirmChange?: (active: boolean) => void
-} = {}) {
+export function BotModalsHost() {
   const styles = useThemedStyles(createStyles)
   const { sheetMaxHeight } = useResponsiveLayout()
   const state = useBotTeamStore(store => store.state)
@@ -781,18 +777,18 @@ export function BotModalsHost({
 
   const performAdapter: BotPerform = (operation, payload) => perform(operation, payload)
 
-  const [deleteConfirm, setDeleteConfirm] = useState<{ kind: 'bot' | 'room'; id: string } | undefined>()
-  const confirmDelete = (kind: 'bot' | 'room', id: string) => setDeleteConfirm({ kind, id })
-  const onDeleteConfirmChangeRef = useRef(onDeleteConfirmChange)
-  onDeleteConfirmChangeRef.current = onDeleteConfirmChange
-
-  useEffect(() => {
-    onDeleteConfirmChangeRef.current?.(deleteConfirm !== undefined)
-  }, [deleteConfirm])
-
-  useEffect(() => () => {
-    onDeleteConfirmChangeRef.current?.(false)
-  }, [])
+  const confirmDelete = (kind: 'bot' | 'room', id: string) => {
+    Alert.alert(s.bots.delete, s.bots.deleteHint, [
+      { text: s.bots.cancel, style: 'cancel' },
+      {
+        text: s.bots.delete,
+        style: 'destructive',
+        onPress: () => {
+          void perform(kind === 'bot' ? 'delete-bot' : 'delete-room', { id })
+        },
+      },
+    ])
+  }
 
   const menuBot = contextMenu?.kind === 'bot' ? state?.bots.find(b => b.id === contextMenu.id) : undefined
   const menuRoom = contextMenu?.kind === 'room' ? state?.rooms.find(r => r.id === contextMenu.id) : undefined
@@ -954,24 +950,6 @@ export function BotModalsHost({
           </ModalSurface>
         </Modal>
       )}
-
-      <ConfirmDialog
-        visible={deleteConfirm !== undefined}
-        title={s.bots.delete}
-        message={s.bots.deleteHint}
-        onClose={() => setDeleteConfirm(undefined)}
-        buttons={[
-          { label: s.bots.cancel },
-          {
-            label: s.bots.delete,
-            danger: true,
-            onPress: () => {
-              if (!deleteConfirm) return
-              void perform(deleteConfirm.kind === 'bot' ? 'delete-bot' : 'delete-room', { id: deleteConfirm.id })
-            },
-          },
-        ]}
-      />
     </>
   )
 }
@@ -985,7 +963,7 @@ export const BotModalsGate = memo(function BotModalsGate({ visible }: { visible:
       || store.report !== undefined
       || store.contextMenu !== undefined,
   )
-  const { shouldRender, onDeleteConfirmChange } = useBotModalsGate({
+  const { shouldRender } = useBotModalsGate({
     visible,
     hasStoreModal,
   })
@@ -993,7 +971,7 @@ export const BotModalsGate = memo(function BotModalsGate({ visible }: { visible:
   if (!shouldRender) {
     return null
   }
-  return <BotModalsHost onDeleteConfirmChange={onDeleteConfirmChange} />
+  return <BotModalsHost />
 })
 
 function BotReportView({ value, kind, state }: { value: unknown; kind: 'usage' | 'schedules'; state?: BotState }) {

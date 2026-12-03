@@ -221,6 +221,27 @@ const reactHarness = vi.hoisted(() => {
       }
       return prev.value as T
     },
+    useCallback<T>(fn: T, deps?: readonly unknown[]): T {
+      const inst = requireInstance('useCallback')
+      const idx = memoIndex++
+      const prev = inst.memos[idx]
+      if (prev === undefined || depsChanged(prev.deps, deps)) {
+        inst.memos[idx] = { value: fn, deps }
+        return fn
+      }
+      return prev.value as T
+    },
+    useRef<T>(initial: T): { current: T } {
+      const inst = requireInstance('useRef')
+      const idx = refIndex++
+      const existing = inst.refs[idx]
+      if (existing === undefined) {
+        const ref = { current: initial }
+        inst.refs[idx] = ref
+        return ref
+      }
+      return existing as { current: T }
+    },
   }
 })
 
@@ -240,22 +261,46 @@ vi.mock('react', async importOriginal => {
       return ctx
     },
     useContext: <T,>(context: { _currentValue?: T }) => context?._currentValue as T,
+    useCallback: reactHarness.useCallback,
     useEffect: reactHarness.useEffect,
     useMemo: reactHarness.useMemo,
+    useRef: reactHarness.useRef,
     useState: reactHarness.useState,
   }
 })
 
 vi.mock('react-native', () => ({
   ActivityIndicator: 'ActivityIndicator',
+  Alert: { alert: () => undefined },
   Image: 'Image',
   Modal: 'Modal',
+  NativeModules: {},
+  Platform: { OS: 'android' },
   Pressable: 'Pressable',
   StyleSheet: {
     create: <T,>(styles: T) => styles,
   },
   Text: 'Text',
   View: 'View',
+}))
+
+vi.mock('expo-modules-core', () => ({ requireNativeModule: () => undefined }))
+
+vi.mock('expo-file-system', () => ({
+  File: class {},
+  Paths: { cache: { uri: 'file:///cache/' }, document: { uri: 'file:///docs/' } },
+}))
+
+vi.mock('expo-file-system/legacy', () => ({
+  EncodingType: { Base64: 'base64' },
+  StorageAccessFramework: {},
+}))
+
+vi.mock('expo-crypto', () => ({ randomUUID: () => 'test-uuid' }))
+
+vi.mock('expo-haptics', () => ({
+  impactAsync: async () => undefined,
+  ImpactFeedbackStyle: { Medium: 'medium' },
 }))
 
 vi.mock('../src/ui/theme-context', () => ({

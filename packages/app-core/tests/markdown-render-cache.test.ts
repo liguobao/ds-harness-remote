@@ -55,6 +55,7 @@ vi.mock('react-native', () => ({
     canOpenURL: vi.fn(async () => true),
   },
   Modal: 'Modal',
+  NativeModules: {},
   Platform: {
     OS: 'android',
     select: <T,>(spec: { default?: T; android?: T; ios?: T }) => spec.android ?? spec.default,
@@ -144,6 +145,7 @@ vi.mock('../src/state/store', () => ({
 import {
   DEFAULT_CHAT_APPEARANCE,
   darkColors,
+  hexToRgba,
   lightColors,
   resolveThemeColors,
   type ChatAppearance,
@@ -367,12 +369,14 @@ describe('chat message palette cache and targeted busyAction handling', () => {
     const dark = getUserBubblePalettes(darkColors)
     expect(dark).not.toBe(lightA)
     expect(dark.bubble.ink).toBe(darkColors.onInverse)
-    expect(dark.soft.surfaceStrong).toBe(darkColors.border)
+    expect(dark.soft.surfaceStrong).toBe(hexToRgba(darkColors.shadow, 0.28))
+    expect(lightA.soft.surfaceStrong).toBe(hexToRgba(lightColors.ink, 0.08))
 
-    const emeraldLight = resolveThemeColors('light', 'emerald')
-    const emerald = getUserBubblePalettes(emeraldLight)
-    expect(emerald).not.toBe(lightA)
-    expect(emerald.solid.ink).toBe(emeraldLight.onPrimary)
+    const skyLight = resolveThemeColors('light', 'sky')
+    const sky = getUserBubblePalettes(skyLight)
+    expect(sky).not.toBe(lightA)
+    expect(sky.solid.ink).toBe(skyLight.onPrimary)
+    expect(sky.soft.primary).toBe(skyLight.accent)
   })
 
   it('keeps ChatProcessGroup memo intact on unrelated busyAction updates unless a pending interactive card exists', () => {

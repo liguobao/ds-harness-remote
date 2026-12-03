@@ -25,10 +25,11 @@ interface WorkspaceAccess extends StoreAccess {
   connection: AndroidRemoteRuntime
   getConnectionGeneration(): number
   closeActiveCursorStream(notifyRemote?: boolean): Promise<void>
+  reconcileCodexSession?(session: RemoteSession, previousSelected?: RemoteSession): void
 }
 
-export function createWorkspaceActions({ set, get, connection, getConnectionGeneration, closeActiveCursorStream }: WorkspaceAccess): Pick<AppState,
-  'refreshWorkspaces' | 'workspaceRename' | 'workspaceDelete' | 'workspaceMove' | 'toggleFavoriteWorkspace' | 'removeFavoriteWorkspace' | 'openFavoriteWorkspaceSession' | 'hostListDirectory' | 'workspaceCreate'> {
+export function createWorkspaceActions({ set, get, connection, getConnectionGeneration, closeActiveCursorStream, reconcileCodexSession }: WorkspaceAccess): Pick<AppState,
+  'refreshWorkspaces' | 'workspaceRename' | 'workspaceDelete' | 'workspaceMove' | 'toggleFavoriteWorkspace' | 'removeFavoriteWorkspace' | 'openFavoriteWorkspaceSession' | 'hostCreateDirectory' | 'hostListDirectory' | 'workspaceCreate'> {
   let mutationGeneration = 0
   let refreshGeneration = 0
 
@@ -172,6 +173,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
           set({ workspaceCatalog: { backend, loading: false } })
           return
         }
+        const previousSelected = get().selectedSession
         set(state => {
           const nextArchived = archivedSessionIds ?? state.archivedSessionIds ?? []
           const archivedSet = new Set(nextArchived)
@@ -185,6 +187,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
               : undefined
           return {
             hostWorkspaceGit: connection.hasWorkspaceGit?.() ?? false,
+            hostWorkspaceGitTurns: connection.hasWorkspaceGitTurns?.() ?? false,
             codexAvailable: connection.hasCodex(),
             cursorAvailable: connection.hasCursor(),
             antigravityAvailable: connection.hasAntigravity(),
@@ -203,6 +206,17 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
           }
         })
         persistCatalogNow()
+        if (
+          backend === 'codex'
+          && current()
+          && !get().busyAction?.startsWith('session:')
+          && get().busyAction !== 'send-message'
+        ) {
+          const selected = get().selectedSession
+          if (selected?.backend === 'codex') {
+            reconcileCodexSession?.(selected, previousSelected)
+          }
+        }
       } catch (error) {
         if (!current()) return
         // A category failure stays with that category, including late tab switches.
@@ -436,6 +450,13 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
       const session = latestWorkspaceSession(state.sessions, workspace, state.archivedSessionIds)
       if (session === undefined) return undefined
       return await state.openSession(session) ? session : undefined
+    },
+
+    async hostCreateDirectory(path, name) {
+      if (get().connection.phase !== 'connected') return undefined
+      const scope = captureConnection()
+      const result = await scope.bind(() => connection.requireProxy()).hostCreateDirectory(path, name)
+      return scope.current() ? result : undefined
     },
 
     async hostListDirectory(path) {

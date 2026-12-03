@@ -29,6 +29,7 @@ describe('ACP method policy', () => {
       'dsh/directoryList',
       'dsh/workspaceList',
       'dsh/sessionList',
+      'dsh/sessionStatus',
       'dsh/sessionHistory',
     ])
   })
@@ -45,6 +46,33 @@ describe('ACP method policy', () => {
       sessionId: 'sess_1',
       prompt: [{ type: 'text', text: 'hello' }],
     })).toMatchObject({ method: 'session/prompt' })
+    expect(parseAcpCall('session/prompt', {
+      sessionId: 'sess_1',
+      prompt: [{ type: 'text', text: 'hello' }],
+      _meta: {},
+    })).toMatchObject({ method: 'session/prompt', params: { _meta: {} } })
+    expect(parseAcpCall('session/prompt', {
+      sessionId: 'sess_1',
+      prompt: [{ type: 'text', text: 'hello' }],
+      _meta: { 'openandroidintelligence/clientRequestId': 'req-123' },
+    })).toMatchObject({
+      method: 'session/prompt',
+      params: { _meta: { 'openandroidintelligence/clientRequestId': 'req-123' } },
+    })
+    for (const badMeta of [
+      { 'openandroidintelligence/clientRequestId': '' },
+      { 'openandroidintelligence/clientRequestId': '   ' },
+      { 'openandroidintelligence/clientRequestId': 'x'.repeat(129) },
+      { 'openandroidintelligence/clientRequestId': 'line1\nline2' },
+      { 'openandroidintelligence/clientRequestId': 123 },
+      { unknownKey: 'value' },
+    ]) {
+      expect(() => parseAcpCall('session/prompt', {
+        sessionId: 'sess_1',
+        prompt: [{ type: 'text', text: 'hello' }],
+        _meta: badMeta,
+      })).toThrow(RpcError)
+    }
 
     expect(() => parseAcpCall('process/exec', {})).toThrow(RpcError)
     for (const method of ['toString', 'constructor', '__proto__']) {

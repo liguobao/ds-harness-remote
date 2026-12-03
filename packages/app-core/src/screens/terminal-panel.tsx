@@ -9,9 +9,9 @@ import type { TerminalInfo } from '../services/session-tools'
 import { terminalHtml } from '../generated/terminal-html'
 import { strings as t } from '../locales/i18n'
 import { BlurHeaderFrame, IconButton, TopBar } from '../ui/components'
-import { androidRipple, continuousRadius } from '../ui/platform-style'
+import { continuousRadius } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
-import { radius, spacing, type } from '../ui/theme'
+import { hexToRgba, radius, spacing, type } from '../ui/theme'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { sessionToolsError } from './session-tools-error'
 
@@ -38,7 +38,6 @@ function TerminalChip({
       accessibilityLabel={label}
       accessibilityState={{ disabled, selected }}
       disabled={disabled}
-      android_ripple={androidRipple(colors)}
       onPress={onPress}
       style={({ pressed }) => [
         styles.chip,
@@ -86,6 +85,16 @@ export function TerminalPanel({ sessionId, onClose, headerAccessory }: { session
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; attachment.current?.dispose(); pendingAck.current?.reject() } }, [])
   const send = (value: unknown) => web.current?.injectJavaScript(`window.receive(${JSON.stringify(value)});true;`)
+  useEffect(() => {
+    if (!ready) return
+    send({
+      type: 'theme',
+      background: colors.background,
+      foreground: colors.ink,
+      cursor: colors.primary,
+      selection: colors.primarySoft,
+    })
+  }, [ready, colors.background, colors.ink, colors.primary, colors.primarySoft])
 
   const render = (data: string, reset: boolean) => new Promise<void>((resolve, reject) => {
     const id = ++ackId.current
@@ -252,7 +261,7 @@ export function TerminalPanel({ sessionId, onClose, headerAccessory }: { session
           } catch { /* Ignore malformed renderer messages. */ }
         }} />
       {status.length > 0 && <View pointerEvents="none" style={styles.status}>
-        {statusBusy && <ActivityIndicator size="small" color="#F2F4F7" />}
+        {statusBusy && <ActivityIndicator size="small" color={colors.primary} />}
         <Text numberOfLines={1} style={styles.statusText}>{status}</Text>
       </View>}
     </View>
@@ -297,9 +306,9 @@ function createStyles(colors: ThemeColors) {
       gap: spacing.xs,
       paddingHorizontal: spacing.sm,
       paddingVertical: spacing.xs,
-      backgroundColor: 'rgba(16, 20, 24, 0.92)',
+      backgroundColor: hexToRgba(colors.surface, 0.92),
     },
-    statusText: { ...type.caption, color: 'rgba(242, 244, 247, 0.82)', flexShrink: 1 },
+    statusText: { ...type.caption, color: colors.ink, flexShrink: 1 },
     controls: { flexGrow: 0, backgroundColor: colors.background },
     controlsTop: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator },
     controlsBottom: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator },

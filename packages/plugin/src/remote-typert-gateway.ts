@@ -29,6 +29,7 @@ import type {
 } from './typert-gateway-contract.js'
 
 const DIRECT_REMOTE_CALL_BYTES = 2 * 1024 * 1024
+const SESSION_LIST_TIMEOUT_MS = 60_000
 const SPEECH_TRANSCRIBE_TIMEOUT_MS = 3 * 60_000
 const WELCOME_NOTICE_NAMESPACE = 'ui-settings-general'
 const WELCOME_NOTICE_FIELD = 'welcomeNoticeVersion'
@@ -123,7 +124,9 @@ export class RemoteTypertGateway implements RemoteTypertGatewayTarget {
     // current Hosts reject even empty calls such as `llm/listProviders`.
     const rpcOptions: RemoteRpcOptions | undefined = endpoint === 'speech/transcribe'
       ? { timeoutMs: SPEECH_TRANSCRIBE_TIMEOUT_MS }
-      : undefined
+      : endpoint === 'session/list'
+        ? { timeoutMs: SESSION_LIST_TIMEOUT_MS }
+        : undefined
     const request = { endpoint, payload }
     const encoded = new TextEncoder().encode(JSON.stringify(request))
     let response: unknown

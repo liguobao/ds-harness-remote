@@ -188,7 +188,7 @@ const createReplyStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     userBubble: {
       alignSelf: 'flex-end', maxWidth: '90%', padding: spacing.md,
-      borderRadius: radius.lg, backgroundColor: colors.surfaceStrong,
+      borderRadius: radius.lg, backgroundColor: colors.userBubble ?? colors.surfaceStrong,
     },
     memberRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
     memberAvatar: { width: 26, height: 26, flexShrink: 0 },

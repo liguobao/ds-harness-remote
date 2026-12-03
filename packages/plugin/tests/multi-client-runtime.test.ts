@@ -1,10 +1,12 @@
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
+import { gzip } from 'node:zlib'
 import { createRpcRequest, type LoopbackRead, type LoopbackWsRead, type RemoteMessage, type RpcErrorPayload, type RpcResponsePayload } from '@dsh-remote/protocol'
 import { describe, expect, it, vi } from 'vitest'
 import { WebSocketServer } from 'ws'
@@ -184,9 +186,10 @@ describe('HostPluginRuntime multi-Client routing', () => {
                       'workspace.upload.binary.v1',
                       'workspace.upload.lan.v1',
                       'workspace.git.read.v1',
+                      'workspace.git.turn.v1',
                       'attention.inbox.v1',
                     ]
-                  : ['workspace.upload.v1', 'remote.history.compact.v1', 'remote.compaction.async.v1', 'workspace.upload.binary.v1', 'workspace.upload.lan.v1', 'workspace.git.read.v1', 'attention.inbox.v1'],
+                  : ['workspace.upload.v1', 'remote.history.compact.v1', 'remote.compaction.async.v1', 'workspace.upload.binary.v1', 'workspace.upload.lan.v1', 'workspace.git.read.v1', 'workspace.git.turn.v1', 'attention.inbox.v1'],
               )
               expect(result.workspaceTypes).toEqual(
                 scenario === 'ready'
@@ -835,6 +838,232 @@ describe('HostPluginRuntime multi-Client routing', () => {
       await runtime.close()
     }
   })
+
+  it('shares HostSessionListCache across concurrent clients, reconnect replacement, workspace authorities, attention invalidation, and session import', async () => {
+    const workspaceDir = await mkdtemp(join(tmpdir(), 'dsh-remote-runtime-cache-'))
+    await writeFile(join(workspaceDir, 'note.txt'), 'hello')
+    let fullScans = 0
+    let probeCalls = 0
+    let releaseFirstScan!: (value: TypertRpcResult) => void
+    const peerDisposals: Array<{ interactions?: string; disposed: boolean }> = []
+    const controlStream = createManualStream([
+      { type: 'baseline', value: { projections: { s1: { asOfSeq: 1, values: { title: 'Initial', status: 'running' } } } } },
+    ])
+
+    const makePeer = (interactions?: 'answer' | 'none'): LocalTypertGateway => {
+      const record = { interactions, disposed: false }
+      peerDisposals.push(record)
+      return {
+        invoke: vi.fn(async () => undefined),
+        dispatch: vi.fn(async (endpoint: string, payload: unknown, signal?: AbortSignal) => {
+          if (endpoint === 'session/list') {
+            const args = (payload as { args?: Record<string, unknown> })?.args
+            if (args && '__remoteCapabilityProbe' in args) {
+              probeCalls += 1
+              return { ok: false as const, error: { code: 'gateway/arguments-invalid', message: 'Unknown argument', details: {} } }
+            }
+            fullScans += 1
+            if (fullScans === 1) {
+              return await new Promise<TypertRpcResult>((resolve, reject) => {
+                if (signal?.aborted) {
+                  reject(signal.reason ?? new DOMException('The operation was aborted.', 'AbortError'))
+                  return
+                }
+                const onAbort = () => {
+                  signal?.removeEventListener('abort', onAbort)
+                  reject(signal?.reason ?? new DOMException('The operation was aborted.', 'AbortError'))
+                }
+                signal?.addEventListener('abort', onAbort, { once: true })
+                releaseFirstScan = value => {
+                  signal?.removeEventListener('abort', onAbort)
+                  resolve(value)
+                }
+              })
+            }
+            return {
+              ok: true as const,
+              value: {
+                items: [{ sessionId: 's1', cwd: workspaceDir, updatedAt: fullScans }],
+              },
+            }
+          }
+          if (endpoint === 'workspaceFiles/stat') {
+            return { ok: true as const, value: { exists: true } }
+          }
+          return { ok: true as const }
+        }),
+        open: vi.fn(async (endpoint: string, _payload?: unknown, signal?: AbortSignal) => {
+          if (endpoint === 'session/control') {
+            return controlStream.open(signal)
+          }
+          return (async function* () { return })()
+        }),
+        failure: vi.fn(() => ({ code: 'internal', message: 'failed', details: {} })),
+        supportsCarrier: true,
+        dispose: vi.fn(async () => { record.disposed = true }),
+      }
+    }
+
+    const rootGateway: LocalTypertGateway = {
+      ...makePeer(),
+      createPeer: vi.fn((options?: { interactions?: 'answer' | 'none' }) => makePeer(options?.interactions)),
+    }
+    const attached: string[] = []
+    const runtime = new HostPluginRuntime(
+      config(),
+      identities(),
+      logger(),
+      rootGateway,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => ({
+        persistence: {
+          create: async () => ({
+            append: async () => undefined,
+            flush: async () => undefined,
+            close: async () => undefined,
+          }),
+        },
+        sessions: {
+          prepare: id => ({ header: { id, version: 3, createdAt: 1, cwd: workspaceDir, isSeeded: false } }),
+        },
+        workspaces: {
+          get: id => id === 'ws-1'
+            ? { path: workspaceDir, sessionIds: [], attachSession: async sid => { attached.push(sid) } }
+            : undefined,
+        },
+      }),
+    )
+
+    const sendRpc = async (channel: ReturnType<typeof fakeChannel>, method: string, params: unknown) => {
+      const request = createRpcRequest(method as never, params)
+      channel.push(request)
+      let response: RemoteMessage | undefined
+      await vi.waitFor(() => {
+        response = channel.sent().find(m => (m.type === 'rpc.response' || m.type === 'rpc.error')
+          && (m.payload as RpcResponsePayload | RpcErrorPayload).requestId === request.id)
+        expect(response).toBeDefined()
+      })
+      if (response!.type === 'rpc.error') throw response!.payload
+      return (response!.payload as RpcResponsePayload).result
+    }
+
+    try {
+      ;(runtime as unknown as { harnessVersion: string }).harnessVersion = '0.2.2'
+      await runtime.start()
+
+      const phone = fakeChannel('conn-phone', 'client-phone')
+      const desktop1 = fakeChannel('conn-desktop-1', 'client-desktop')
+      await runtime.acceptAuthenticatedPeer(phone)
+      await runtime.acceptAuthenticatedPeer(desktop1)
+
+      // Capability discovery uses __remoteCapabilityProbe and triggers 0 full scans.
+      await sendRpc(phone, 'harness.transport.describe', {})
+      expect(probeCalls).toBe(1)
+      expect(fullScans).toBe(0)
+
+      // Phone and desktop1 request session/list concurrently -> single shared scan.
+      const phoneListPromise = sendRpc(phone, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } })
+      const desktop1Req = createRpcRequest('harness.remote.call', { endpoint: 'session/list', payload: { args: {} } })
+      desktop1.push(desktop1Req)
+      await vi.waitFor(() => expect(fullScans).toBe(1))
+
+      // Reconnect replaces desktop1 (disposing desktop1's peerGateway), while desktop2 joins the still-running Host scan.
+      const desktop2 = fakeChannel('conn-desktop-2', 'client-desktop')
+      await runtime.acceptAuthenticatedPeer(desktop2)
+      const desktop2ListPromise = sendRpc(desktop2, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } })
+
+      releaseFirstScan({ ok: true, value: { items: [{ sessionId: 's1', cwd: workspaceDir, updatedAt: 1 }] } })
+      await expect(phoneListPromise).resolves.toEqual({ ok: true, value: { items: [{ sessionId: 's1', cwd: workspaceDir, updatedAt: 1 }] } })
+      await expect(desktop2ListPromise).resolves.toEqual({ ok: true, value: { items: [{ sessionId: 's1', cwd: workspaceDir, updatedAt: 1 }] } })
+      expect(fullScans).toBe(1)
+
+      // Workspace authorities reuse the cached session/list without extra scans.
+      const upload = await sendRpc(phone, 'workspace.upload.open', {
+        sessionId: 's1',
+        uploadId: randomUUID(),
+        name: 'upload.txt',
+        totalBytes: 4,
+      }) as { uploadId: string }
+      await sendRpc(phone, 'workspace.upload.abort', { sessionId: 's1', uploadId: upload.uploadId })
+      await sendRpc(phone, 'workspace.git.status', { sessionId: 's1' })
+      await sendRpc(phone, 'harness.remote.call', {
+        endpoint: 'workspaceFiles/stat',
+        payload: { args: { workspaceFileScopeId: 's1', path: 'note.txt' } },
+      })
+      expect(fullScans).toBe(1)
+
+      // High-frequency runtime session/control projections and unchanged status do not invalidate cache.
+      await vi.waitFor(() => expect(controlStream.isOpened()).toBe(true))
+      controlStream.push({
+        type: 'projection',
+        sessionId: 's1',
+        seq: 2,
+        changes: [
+          { key: 'turn', val: { id: 't1' } },
+          { key: 'tokenUsage', val: { total: 100 } },
+        ],
+      })
+      controlStream.push({ type: 'projection', sessionId: 's1', seq: 3, key: 'status', value: 'running' })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      await sendRpc(phone, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } })
+      expect(fullScans).toBe(1)
+
+      // Turn-completion status transition invalidates cache.
+      controlStream.push({ type: 'projection', sessionId: 's1', seq: 4, key: 'status', value: 'idle' })
+      await vi.waitFor(async () => {
+        await sendRpc(phone, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } })
+        expect(fullScans).toBe(2)
+      })
+
+      // Catalog metadata session/control projection update invalidates cache.
+      controlStream.push({ type: 'projection', sessionId: 's1', seq: 5, changes: [{ key: 'title', val: 'Updated' }] })
+      await vi.waitFor(async () => {
+        await sendRpc(phone, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } })
+        expect(fullScans).toBe(3)
+      })
+
+      // SessionTransfer import invalidates cache.
+      const gz = await promisify(gzip)(Buffer.from(JSON.stringify({
+        formatVersion: 1,
+        version: 3,
+        createdAt: 1,
+        inheritedEventCount: 0,
+        events: [{ seq: 0, time: 1, type: 'turn/end', data: {} }],
+      })))
+      const opened = await sendRpc(phone, 'session.transfer.import.open', {
+        workspaceId: 'ws-1',
+        batchId: 'batch-1',
+        sourceSessionId: 'src-1',
+        formatVersion: 1,
+      }) as { handle: string }
+      await sendRpc(phone, 'session.transfer.import.chunk', {
+        handle: opened.handle,
+        offset: 0,
+        data: gz.toString('base64'),
+      })
+      await sendRpc(phone, 'session.transfer.import.commit', {
+        handle: opened.handle,
+        requestId: 'req-1',
+        totalBytes: gz.length,
+        sha256: createHash('sha256').update(gz).digest('hex'),
+      })
+      expect(attached).toHaveLength(1)
+
+      await sendRpc(phone, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } })
+      expect(fullScans).toBe(4)
+    } finally {
+      controlStream.end()
+      await runtime.close()
+      await rm(workspaceDir, { recursive: true, force: true })
+    }
+
+    const readOnlyPeers = peerDisposals.filter(entry => entry.interactions === 'none')
+    expect(readOnlyPeers.length).toBeGreaterThanOrEqual(2)
+    expect(readOnlyPeers.every(entry => entry.disposed)).toBe(true)
+  })
 })
 
 async function peerRpc<T = unknown>(channel: ReturnType<typeof fakeChannel>, params: unknown): Promise<T> {
@@ -944,4 +1173,89 @@ function config(): ResolvedConfig {
 
 function logger(): SafeLogger {
   return { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as unknown as SafeLogger
+}
+
+function createManualStream(initialFrames: readonly unknown[] = []) {
+  const queue: unknown[] = [...initialFrames]
+  const waiters = new Set<(result: IteratorResult<unknown>) => void>()
+  let ended = false
+  let opened = false
+
+  const finishWaiters = () => {
+    for (const resolve of waiters) {
+      resolve({ done: true, value: undefined })
+    }
+    waiters.clear()
+  }
+
+  return {
+    isOpened: () => opened,
+    push(frame: unknown) {
+      if (ended) return
+      const next = waiters.values().next()
+      if (!next.done) {
+        const resolve = next.value
+        waiters.delete(resolve)
+        resolve({ done: false, value: frame })
+        return
+      }
+      queue.push(frame)
+    },
+    end() {
+      if (ended) return
+      ended = true
+      finishWaiters()
+    },
+    open(signal?: AbortSignal): AsyncIterable<unknown> {
+      opened = true
+      return {
+        [Symbol.asyncIterator](): AsyncIterator<unknown> {
+          let iteratorClosed = false
+          let activeResolve: ((result: IteratorResult<unknown>) => void) | undefined
+          const closeIterator = () => {
+            if (iteratorClosed) return
+            iteratorClosed = true
+            signal?.removeEventListener('abort', closeIterator)
+            if (activeResolve !== undefined) {
+              const resolve = activeResolve
+              activeResolve = undefined
+              waiters.delete(resolve)
+              resolve({ done: true, value: undefined })
+            }
+          }
+          if (signal?.aborted) {
+            iteratorClosed = true
+          } else {
+            signal?.addEventListener('abort', closeIterator, { once: true })
+          }
+          return {
+            next() {
+              if (iteratorClosed || signal?.aborted) {
+                closeIterator()
+                return Promise.resolve({ done: true, value: undefined })
+              }
+              if (queue.length > 0) {
+                return Promise.resolve({ done: false, value: queue.shift() })
+              }
+              if (ended) {
+                closeIterator()
+                return Promise.resolve({ done: true, value: undefined })
+              }
+              return new Promise<IteratorResult<unknown>>(resolve => {
+                activeResolve = result => {
+                  if (activeResolve === resolve) activeResolve = undefined
+                  resolve(result)
+                }
+                waiters.add(activeResolve)
+              })
+            },
+            return() {
+              closeIterator()
+              return Promise.resolve({ done: true, value: undefined })
+            },
+          }
+        },
+      }
+    },
+  }
 }

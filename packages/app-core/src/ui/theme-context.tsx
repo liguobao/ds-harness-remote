@@ -9,17 +9,20 @@ import {
   type ChatAppearance,
   type ColorScheme,
   type ThemeColors,
+  type ThemePaletteId,
 } from './theme'
 
 export interface Theme {
   colors: ThemeColors
   scheme: ColorScheme
+  paletteId: ThemePaletteId
   appearance: ChatAppearance
 }
 
 const ThemeContext = createContext<Theme>({
   colors: resolveThemeColors('light', DEFAULT_CHAT_APPEARANCE.accent),
   scheme: 'light',
+  paletteId: DEFAULT_CHAT_APPEARANCE.accent,
   appearance: DEFAULT_CHAT_APPEARANCE,
 })
 
@@ -31,6 +34,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Theme>(() => ({
     colors: resolveThemeColors(scheme, appearance.accent),
     scheme,
+    paletteId: appearance.accent,
     appearance,
   }), [scheme, appearance])
 

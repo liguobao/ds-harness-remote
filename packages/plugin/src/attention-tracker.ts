@@ -23,6 +23,7 @@ import {
 import { isLiveSessionEventsHarnessVersion } from './harness-version.js'
 import type { SafeLogger } from './logging.js'
 import type { LocalTypertGateway } from './typert-gateway-contract.js'
+import type { TurnDiffLifecycleObserver } from './workspace-turn-diff.js'
 
 export const DEFAULT_ATTENTION_TOKEN_TTL_MS = 15 * 60_000
 export const MAX_ATTENTION_TOKENS = 128
@@ -36,6 +37,19 @@ const TERMINAL_OBSERVER_ERROR_CODES = new Set([
 ])
 const MAX_SESSION_METADATA_ENTRIES = 512
 const MAX_TRACKED_TITLES = 2048
+const SESSION_CATALOG_PROJECTION_KEYS = new Set([
+  'title',
+  'sessionTitle',
+  'conversationTitle',
+  'label',
+  'name',
+  'summary',
+  'sessionListMetadata',
+  'modelSelection',
+  'agentPreset',
+  'permissions',
+  'agentTeam',
+])
 
 export interface AttentionSessionInfo {
   backend: AttentionBackend
@@ -77,6 +91,7 @@ export interface AttentionPeerRoute {
 export interface AttentionTrackerOptions {
   localGateway?: LocalTypertGateway
   onDigest?: (digest: AttentionDigest) => void
+  onHarnessSessionCatalogChanged?: () => void
   logger?: SafeLogger
   now?: () => number
   tokenTtlMs?: number
@@ -84,6 +99,7 @@ export interface AttentionTrackerOptions {
   debounceMs?: number
   normalTurnMinMs?: number
   observerBackoffMs?: readonly number[]
+  turnDiff?: TurnDiffLifecycleObserver
 }
 
 interface StoredToken {
@@ -112,6 +128,8 @@ export class HostAttentionTracker implements AttentionBackendObserver {
   private readonly projectedHarnessQuestionIds = new Map<string, Set<string>>()
   private readonly harnessQuestionProjectionSeqs = new Map<string, number>()
   private readonly harnessQuestionEventToItemId = new Map<string, string>()
+  private readonly observedControlSessionIds = new Set<string>()
+  private readonly observedControlSessionStates = new Map<string, { status?: string; turnState?: string }>()
   private readonly criticalNotifiedIds = new Set<string>()
   private readonly botNamesById = new Map<string, { name: string; sessionId: string }>()
   private readonly roomNamesById = new Map<string, { name: string; sessionId: string }>()
@@ -125,6 +143,7 @@ export class HostAttentionTracker implements AttentionBackendObserver {
   private readonly normalTurnMinMs: number
   private readonly observerBackoffMs: readonly number[]
 
+  private hasControlBaseline = false
   private revision = 0
   private previousBlockingCount = 0
   private activeHarnessEventStreams = 0
@@ -390,6 +409,12 @@ export class HostAttentionTracker implements AttentionBackendObserver {
 
   onSessionRunning(info: AttentionSessionInfo): void {
     if (this.closed) return
+    // DS-Bot owns reporting for its sessions: a harness-side duplicate would
+    // surface as a second notification titled with the raw fallback label.
+    if (this.isSuppressedHarnessSession(info.backend, info.sessionId)) return
+    if (info.backend === 'harness') {
+      this.options.turnDiff?.onTurnStarted(info.sessionId)
+    }
     const key = sessionItemId(info.backend, info.sessionId, info.acpAdapter)
     this.rememberMeta(key, info)
     if (!this.turnStartedAt.has(key)) this.turnStartedAt.set(key, this.now())
@@ -400,6 +425,17 @@ export class HostAttentionTracker implements AttentionBackendObserver {
 
   onSessionCompleted(info: AttentionSessionInfo & { failed?: boolean; durationMs?: number }): void {
     if (this.closed) return
+    // Keep bookkeeping consistent even when the harness item itself is suppressed:
+    // a leaked harnessTurnFailed entry would resurface as a stale failed item once
+    // the bot ownership mapping is rebuilt.
+    if (this.isSuppressedHarnessSession(info.backend, info.sessionId)) {
+      this.harnessTurnFailed.delete(info.sessionId)
+      this.turnStartedAt.delete(sessionItemId('harness', info.sessionId))
+      return
+    }
+    if (info.backend === 'harness') {
+      this.options.turnDiff?.onTurnEnded(info.sessionId, info.failed === true ? 'failed' : 'completed')
+    }
     const key = sessionItemId(info.backend, info.sessionId, info.acpAdapter)
     this.rememberMeta(key, info)
     const startedAt = this.turnStartedAt.get(key)
@@ -418,6 +454,9 @@ export class HostAttentionTracker implements AttentionBackendObserver {
 
   onSessionCancelled(backend: AttentionBackend, sessionId: string, acpAdapter?: string): void {
     if (this.closed) return
+    if (backend === 'harness' && !this.isSuppressedHarnessSession(backend, sessionId)) {
+      this.options.turnDiff?.onTurnEnded(sessionId, 'stopped')
+    }
     const key = sessionItemId(backend, sessionId, acpAdapter)
     this.turnStartedAt.delete(key)
     this.harnessTurnFailed.delete(sessionId)
@@ -425,6 +464,7 @@ export class HostAttentionTracker implements AttentionBackendObserver {
     if (existing !== undefined && existing.status === 'running') {
       this.removeItem(key)
     }
+    if (this.isSuppressedHarnessSession(backend, sessionId)) return
   }
 
   onSessionRemoved(backend: AttentionBackend, sessionId: string, acpAdapter?: string): void {
@@ -818,6 +858,49 @@ export class HostAttentionTracker implements AttentionBackendObserver {
         }
       }
     }
+
+    this.pruneSuppressedHarnessItems()
+  }
+
+  /** True when the given session belongs to a DS-Bot bot/room/task. */
+  private isBotOwnedSession(sessionId: string): boolean {
+    if (sessionId.length === 0) return false
+    if (this.taskOwnerBySessionId.has(sessionId)) return true
+    for (const entry of this.botNamesById.values()) {
+      if (entry.sessionId === sessionId) return true
+    }
+    for (const entry of this.roomNamesById.values()) {
+      if (entry.sessionId === sessionId) return true
+    }
+    return false
+  }
+
+  /** Harness events for bot-owned sessions never produce harness items. */
+  private isSuppressedHarnessSession(backend: AttentionBackend, sessionId: string): boolean {
+    return backend === 'harness' && this.isBotOwnedSession(sessionId)
+  }
+
+  /**
+   * Removes harness items for bot-owned sessions after the bot ownership map is
+   * (re)built, covering the cold-start window where a harness event arrived
+   * before the bot state was known. Running items are always dropped because the
+   * ds-bot channel is the authoritative reporter; unread completion items are
+   * only dropped when a ds-bot item for the same session already exists, so a
+   * unique completion notice is never silently swallowed.
+   */
+  private pruneSuppressedHarnessItems(): void {
+    const dsBotSessionIds = new Set<string>()
+    for (const item of this.items.values()) {
+      if (item.backend === 'ds-bot') dsBotSessionIds.add(item.sessionId)
+    }
+    for (const item of [...this.items.values()]) {
+      if (item.backend !== 'harness') continue
+      if (!this.isBotOwnedSession(item.sessionId)) continue
+      const unread = item.status === 'completed_unread' || item.status === 'failed_unread'
+      if (item.status === 'running' || (unread && dsBotSessionIds.has(item.sessionId))) {
+        this.removeItem(item.id)
+      }
+    }
   }
 
   private observeBotNotices(value: unknown): void {
@@ -892,6 +975,7 @@ export class HostAttentionTracker implements AttentionBackendObserver {
         })
       }
     }
+    this.pruneSuppressedHarnessItems()
   }
 
   // ── Lifecycle cleanup ─────────────────────────────────────────────────────
@@ -954,6 +1038,9 @@ export class HostAttentionTracker implements AttentionBackendObserver {
     this.projectedHarnessQuestionIds.clear()
     this.harnessQuestionProjectionSeqs.clear()
     this.harnessQuestionEventToItemId.clear()
+    this.observedControlSessionIds.clear()
+    this.observedControlSessionStates.clear()
+    this.hasControlBaseline = false
     this.criticalNotifiedIds.clear()
     this.botNamesById.clear()
     this.roomNamesById.clear()
@@ -1177,9 +1264,18 @@ export class HostAttentionTracker implements AttentionBackendObserver {
   private handleHarnessControlFrame(frame: unknown): void {
     if (!isRecord(frame) || typeof frame.type !== 'string') return
     if (frame.type === 'baseline' && isRecord(frame.value) && isRecord(frame.value.projections)) {
+      const nextIds = new Set<string>()
       const sessionsWithUserQuestions = new Set<string>()
+      const baselineStates: Array<[string, 'status' | 'turnState', unknown]> = []
       for (const [sessionId, block] of Object.entries(frame.value.projections)) {
-        if (sessionId.length === 0 || !isRecord(block) || !isRecord(block.values)) continue
+        if (sessionId.length === 0) continue
+        nextIds.add(sessionId)
+        while (nextIds.size > MAX_TRACKED_TITLES) {
+          const oldest = nextIds.values().next().value
+          if (oldest === undefined) break
+          nextIds.delete(oldest)
+        }
+        if (!isRecord(block) || !isRecord(block.values)) continue
         const seq = typeof block.asOfSeq === 'number' ? block.asOfSeq : undefined
         if (Object.hasOwn(block.values, 'title')) {
           this.applyHarnessControlProjection(sessionId, 'title', block.values.title, seq)
@@ -1188,20 +1284,60 @@ export class HostAttentionTracker implements AttentionBackendObserver {
           sessionsWithUserQuestions.add(sessionId)
           this.applyHarnessControlProjection(sessionId, 'userQuestions', block.values.userQuestions, seq)
         }
+        if (Object.hasOwn(block.values, 'status')) {
+          baselineStates.push([sessionId, 'status', block.values.status])
+        }
+        if (Object.hasOwn(block.values, 'turnState')) {
+          baselineStates.push([sessionId, 'turnState', block.values.turnState])
+        }
       }
       for (const [sessionId, ids] of [...this.projectedHarnessQuestionIds.entries()]) {
         if (sessionsWithUserQuestions.has(sessionId)) continue
         this.projectedHarnessQuestionIds.delete(sessionId)
         for (const id of ids) this.onInteractionResolved(id)
       }
+      if (!this.hasControlBaseline) {
+        this.hasControlBaseline = true
+        this.observedControlSessionIds.clear()
+        this.observedControlSessionStates.clear()
+        for (const id of nextIds) this.observedControlSessionIds.add(id)
+        for (const [sessionId, key, value] of baselineStates) {
+          if (nextIds.has(sessionId)) {
+            this.recordControlSessionStateTransition(sessionId, key, value)
+          }
+        }
+      } else {
+        let catalogChanged = !sameStringSet(this.observedControlSessionIds, nextIds)
+        if (catalogChanged) {
+          this.observedControlSessionIds.clear()
+          for (const id of nextIds) this.observedControlSessionIds.add(id)
+          for (const sessionId of [...this.observedControlSessionStates.keys()]) {
+            if (!nextIds.has(sessionId)) this.observedControlSessionStates.delete(sessionId)
+          }
+        }
+        for (const [sessionId, key, value] of baselineStates) {
+          if (nextIds.has(sessionId) && this.recordControlSessionStateTransition(sessionId, key, value)) {
+            catalogChanged = true
+          }
+        }
+        if (catalogChanged) this.notifyHarnessSessionCatalogChanged()
+      }
       return
     }
     if (frame.type === 'projection' && typeof frame.sessionId === 'string' && frame.sessionId.length > 0) {
+      let catalogChanged = this.rememberControlSessionId(frame.sessionId)
       const seq = typeof frame.seq === 'number' ? frame.seq : undefined
       if (Array.isArray(frame.changes)) {
         for (const change of frame.changes) {
-          if (isRecord(change) && change.key === 'title') {
+          if (!isRecord(change) || typeof change.key !== 'string') continue
+          if (change.key === 'title') {
             this.applyHarnessControlProjection(frame.sessionId, 'title', change.val, seq)
+          }
+          if (SESSION_CATALOG_PROJECTION_KEYS.has(change.key)) {
+            catalogChanged = true
+          } else if ((change.key === 'status' || change.key === 'turnState')
+            && this.recordControlSessionStateTransition(frame.sessionId, change.key, change.val)) {
+            catalogChanged = true
           }
         }
         for (const change of frame.changes) {
@@ -1209,11 +1345,60 @@ export class HostAttentionTracker implements AttentionBackendObserver {
             this.applyHarnessControlProjection(frame.sessionId, 'userQuestions', change.val, seq)
           }
         }
+        if (catalogChanged) this.notifyHarnessSessionCatalogChanged()
         return
       }
       if (typeof frame.key === 'string') {
+        if (SESSION_CATALOG_PROJECTION_KEYS.has(frame.key)) {
+          catalogChanged = true
+        } else if ((frame.key === 'status' || frame.key === 'turnState')
+          && this.recordControlSessionStateTransition(frame.sessionId, frame.key, frame.value)) {
+          catalogChanged = true
+        }
         this.applyHarnessControlProjection(frame.sessionId, frame.key, frame.value, seq)
       }
+      if (catalogChanged) this.notifyHarnessSessionCatalogChanged()
+    }
+  }
+
+  private rememberControlSessionId(sessionId: string): boolean {
+    if (this.observedControlSessionIds.has(sessionId)) {
+      this.observedControlSessionIds.delete(sessionId)
+      this.observedControlSessionIds.add(sessionId)
+      return false
+    }
+    this.observedControlSessionIds.add(sessionId)
+    while (this.observedControlSessionIds.size > MAX_TRACKED_TITLES) {
+      const oldest = this.observedControlSessionIds.values().next().value
+      if (oldest === undefined) break
+      this.observedControlSessionIds.delete(oldest)
+    }
+    return true
+  }
+
+  private recordControlSessionStateTransition(
+    sessionId: string,
+    key: 'status' | 'turnState',
+    value: unknown,
+  ): boolean {
+    const signature = controlStateSignature(value)
+    const existing = this.observedControlSessionStates.get(sessionId)
+    const previous = existing?.[key]
+    this.observedControlSessionStates.delete(sessionId)
+    this.observedControlSessionStates.set(sessionId, { ...existing, [key]: signature })
+    while (this.observedControlSessionStates.size > MAX_TRACKED_TITLES) {
+      const oldest = this.observedControlSessionStates.keys().next().value
+      if (oldest === undefined) break
+      this.observedControlSessionStates.delete(oldest)
+    }
+    return previous !== signature
+  }
+
+  private notifyHarnessSessionCatalogChanged(): void {
+    try {
+      this.options.onHarnessSessionCatalogChanged?.()
+    } catch {
+      // Passive catalog invalidation must never disrupt control-stream observation.
     }
   }
 
@@ -1863,6 +2048,30 @@ function firstNonEmptyString(...values: unknown[]): string | undefined {
     if (typeof value === 'string' && value.trim().length > 0) return value.trim()
   }
   return undefined
+}
+
+function sameStringSet(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  if (left.size !== right.size) return false
+  for (const item of left) {
+    if (!right.has(item)) return false
+  }
+  return true
+}
+
+function controlStateSignature(value: unknown): string {
+  if (value === undefined) return 'u'
+  if (value === null) return 'n'
+  if (typeof value === 'string') return `s:${value}`
+  if (typeof value === 'number' || typeof value === 'boolean') return `p:${String(value)}`
+  try {
+    const serialized = JSON.stringify(value)
+    if (typeof serialized === 'string') {
+      return serialized.length <= 256 ? `j:${serialized}` : `h:${serialized.length}:${serialized.slice(0, 128)}`
+    }
+  } catch {
+    // Fall back to an opaque tag if the projection payload cannot be serialized.
+  }
+  return 'o'
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -4,7 +4,7 @@ import type { LocaleKey, Translate } from './client-locale.js'
 import { en, localeNamespace, ru, uk, zh } from './client-locale.js'
 import { createRemoteSessionHeaderAction } from './client/header.js'
 import { useAccountVerification } from './client/account-verification.js'
-import { unwrapControlResult } from './client/control-result.js'
+import { ControlRouteUnavailableError, unwrapControlResult } from './client/control-result.js'
 import { pendingWorkspaceSelectionKey, storedWorkspaceSelection, workspacesReady } from './client/navigation.js'
 import { connectedProgress, connectionErrorMessage, messageOf } from './client/presentation.js'
 import { createRemoteProgressView, runConnectHostProgress } from './client/progress.js'
@@ -13,7 +13,6 @@ import { installStyle, installTerminalAvailabilityNotice } from './client/shell.
 import type {
   ClientReact,
   ControlResult,
-  FileViewerClientServiceLike,
   PortalRenderer,
   RemoteConnectionProgress,
   RemoteDevice,
@@ -28,13 +27,6 @@ import type {
 import { createRemoteWorkspaceAction } from './client/workspaces.js'
 import { CONTROL_RPC_PREFIX, STATUS_STREAM_PATH } from './control-route.js'
 import { createPluginRouteCatalogGuard, createPluginRouteFetch } from './plugin-route-client.js'
-import {
-  createRemoteFileContentProvider,
-  REMOTE_FILE_SAVE_AS_MAX_BYTES,
-  remoteFileSaveAsMaxBytes,
-  shouldAllowRemoteFileSaveAs,
-  shouldUseRemoteFileViewer,
-} from './remote-file-content-provider.js'
 import type { StatusFeed } from './status-stream.js'
 import { createStatusFeed } from './status-stream.js'
 import { installMessageFilePreview, type MessageFileConversation, type MessageFileSidebar } from './client/message-file-preview.js'
@@ -55,13 +47,6 @@ const clientModuleId = typeof DSH_REMOTE_CLIENT_MODULE_ID === 'string'
   ? DSH_REMOTE_CLIENT_MODULE_ID
   : 'ds-harness-remote'
 const controlRouteBackoffStepsMs = [1_000, 2_000, 5_000, 10_000, 30_000] as const
-
-class ControlRouteUnavailableError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'ControlRouteUnavailableError'
-  }
-}
 
 // Install before ModuleLoader activation and React rendering: other plugins may
 // fetch their roster as soon as their own apply() runs.
@@ -95,7 +80,7 @@ function controlRouteUnavailableStatus(): RemoteStatus {
     controlUnavailable: true,
     connected: false,
     transport: 'Disconnected',
-    remoteFeatures: { commandList: false, fileViewer: false, terminal: false, codex: false, pluginRoute: false, cursor: false, antigravity: false, pi: false, opencode: false },
+    remoteFeatures: { commandList: false, terminal: false, codex: false, pluginRoute: false, cursor: false, antigravity: false, pi: false, opencode: false },
     hostAuthorizationAvailable: false,
   }
 }
@@ -519,38 +504,6 @@ window.__ModuleLoader__.load({
           unsubscribeSessions?.()
         }
       }, 'ds-harness-remote: resume selected workspace')
-      ctx.inject(['fileViewer'], fileViewerContext => {
-        const viewer = fileViewerContext.get<FileViewerClientServiceLike>('fileViewer')
-        if (viewer === undefined) return
-        fileViewerContext.effect(() => {
-          let unregister: (() => void) | undefined
-          let latestSaveAsAllowed = false
-          let latestSaveAsMaxBytes = REMOTE_FILE_SAVE_AS_MAX_BYTES
-          // The pushed status decides whether the remote content provider stays
-          // registered; an unreadable status keeps the last known registration
-          // and remote calls still fail closed at the authenticated Host bridge.
-          const unsubscribe = statusFeed.subscribe(status => {
-            const supported = shouldUseRemoteFileViewer(status)
-            latestSaveAsAllowed = shouldAllowRemoteFileSaveAs(status)
-            latestSaveAsMaxBytes = remoteFileSaveAsMaxBytes(status)
-            if (supported && unregister === undefined) {
-              unregister = viewer.registerContentProvider(createRemoteFileContentProvider(
-                (endpoint, payload) => control(endpoint, payload),
-                { saveAsAllowed: () => latestSaveAsAllowed, saveAsMaxBytes: () => latestSaveAsMaxBytes },
-              ))
-            } else if (!supported && unregister !== undefined) {
-              unregister()
-              unregister = undefined
-              latestSaveAsAllowed = false
-              latestSaveAsMaxBytes = REMOTE_FILE_SAVE_AS_MAX_BYTES
-            }
-          })
-          return () => {
-            unsubscribe()
-            unregister?.()
-          }
-        }, 'ds-harness-remote: remote file viewer provider')
-      })
       // Add Remote Hosts as an @ mention source through Harness' input-trigger
       // service. The source owns only discovery and target switching; it never
       // serializes a host into the prompt or writes session state.
