@@ -1,14 +1,14 @@
 import { ControlLease } from '@dsh-remote/webrtc'
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { NoiseIkSession, createNoisePrologue, generateKeyPair, toBase64Url } from '@dsh-remote/crypto'
-import { createControlFrame, createRpcRequest, decodeMessage, encodeMessage, type RemoteMessage } from '@dsh-remote/protocol'
+import { createControlFrame, createEvent, createRpcRequest, createRpcResponse, decodeMessage, encodeMessage, SecureMessageCodec, type RemoteMessage } from '@dsh-remote/protocol'
 import { describe, expect, it, vi } from 'vitest'
 import type { ConnectionController } from '../src/connection-controller.js'
 import type { ResolvedConfig } from '../src/config.js'
 import type { HostIdentity, IdentityStore, TrustedPeer } from '../src/identity-store.js'
 import type { SafeLogger } from '../src/logging.js'
 import { ServerApiError, HostServerApi } from '../src/server-api.js'
-import { HostServerConnection, resolveWebRtcNegotiateTimeoutMs } from '../src/server-connection.js'
+import { HostServerConnection, resolveWebRtcNegotiateTimeoutMs, ServerNoiseChannel } from '../src/server-connection.js'
 import type { AuthenticatedPeerChannel } from '../src/types.js'
 import { PLUGIN_VERSION } from '../src/version.js'
 import { ServerCredentialStore } from '../src/server-credentials.js'
@@ -2738,5 +2738,228 @@ it('does not send connection.lease.request on a reconnecting Host socket before 
   } finally {
     initiator.destroy()
     await server.stop()
+  }
+})
+
+it('prioritizes interactive responses over queued large responses and reports secure channel closure instead of Control lease expired', async () => {
+  const hostKeys = generateKeyPair(new Uint8Array(32).fill(87))
+  const clientKeys = generateKeyPair(new Uint8Array(32).fill(88))
+  const initiator = new NoiseIkSession({
+    role: 'initiator',
+    localPrivateKey: clientKeys.privateKey,
+    localPublicKey: clientKeys.publicKey,
+    remotePublicKey: hostKeys.publicKey,
+    prologue: createNoisePrologue('conn-prio', 'host-prio', 'client-prio'),
+  })
+  const responder = new NoiseIkSession({
+    role: 'responder',
+    localPrivateKey: hostKeys.privateKey,
+    localPublicKey: hostKeys.publicKey,
+    remotePublicKey: clientKeys.publicKey,
+    prologue: createNoisePrologue('conn-prio', 'host-prio', 'client-prio'),
+  })
+  responder.readHandshake(initiator.writeHandshake())
+  initiator.readHandshake(responder.writeHandshake())
+
+  const incomingCodec = new SecureMessageCodec()
+  const deliveredOrder: string[] = []
+  let releaseFirstFrame!: () => void
+  let failNextFrame = false
+  let frameCount = 0
+  const lease = new ControlLease('conn-prio', 'ticket-prio', () => {}, () => {})
+  lease.start()
+
+  const channel = new ServerNoiseChannel(
+    {
+      connectionId: 'conn-prio',
+      membershipId: 'mem-prio',
+      peer: {
+        deviceId: 'client-prio',
+        name: 'Phone',
+        platform: 'android',
+        publicKey: clientKeys.publicKey,
+        fingerprint: 'CLIENT',
+        trustedAt: 1,
+        membershipId: 'mem-prio',
+      },
+      preferredTransports: ['relay'],
+      noise: responder,
+      transport: 'relay',
+      lease,
+    } as never,
+    async ciphertext => {
+      frameCount += 1
+      if (frameCount === 1) {
+        await new Promise<void>(resolve => { releaseFirstFrame = resolve })
+      }
+      if (failNextFrame) {
+        throw new Error('Relay transport closed')
+      }
+      const plaintext = incomingCodec.decode(initiator.decrypt(ciphertext))
+      if (plaintext !== undefined) {
+        const msg = decodeMessage(plaintext)
+        const payload = msg.payload as { requestId?: string; data?: { seq?: number } }
+        if (msg.type === 'rpc.response' && typeof payload.requestId === 'string') {
+          deliveredOrder.push(payload.requestId)
+        } else if (msg.type === 'event') {
+          deliveredOrder.push(`event:${payload.data?.seq}`)
+        }
+      }
+    },
+    async () => {
+      lease.stop()
+    },
+    'Relay',
+  )
+
+  try {
+    const bigText = 'x'.repeat(64 * 1024)
+    // Start 1st large response (occupies active slot)
+    const r1 = channel.send(createRpcResponse('big-1', { text: bigText }))
+    await vi.waitFor(() => expect(frameCount).toBe(1))
+
+    // Queue 2 more large responses + 2 ordered events + 1 small interactive response
+    const r2 = channel.send(createRpcResponse('big-2', { text: bigText }))
+    const r3 = channel.send(createRpcResponse('big-3', { text: bigText }))
+    const ev1 = channel.send(createEvent('harness.remote.frame', { seq: 1, large: bigText }))
+    const ev2 = channel.send(createEvent('harness.remote.frame', { seq: 2 }))
+    const small = channel.send(createRpcResponse('prompt-ack', { ok: true }))
+
+    releaseFirstFrame()
+    await Promise.all([r1, r2, r3, ev1, ev2, small])
+
+    // Small interactive response and ordered events must overtake queued large rpc.responses
+    expect(deliveredOrder[0]).toBe('big-1')
+    expect(deliveredOrder.indexOf('prompt-ack')).toBeLessThan(deliveredOrder.indexOf('big-2'))
+    expect(deliveredOrder.indexOf('event:1')).toBeLessThan(deliveredOrder.indexOf('event:2'))
+    expect(deliveredOrder.indexOf('event:2')).toBeLessThan(deliveredOrder.indexOf('big-2'))
+
+    // Now test failure propagation when lease stops during channel close
+    frameCount = 0
+    const f1 = channel.send(createRpcResponse('fail-1', { ok: true }))
+    await vi.waitFor(() => expect(frameCount).toBe(1))
+    const f2 = channel.send(createRpcResponse('queued-after-fail', { ok: true }))
+    failNextFrame = true
+    releaseFirstFrame()
+
+    await expect(f1).rejects.toThrow(/Relay transport closed/)
+    await expect(f2).rejects.toThrow(/secure channel is closed/i)
+  } finally {
+    lease.stop()
+    initiator.destroy()
+    await channel.close().catch(() => undefined)
+  }
+})
+
+it('paces bursts of 4 concurrent large session/list responses over HostServerConnection Relay without leaking timers', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
+  const hostKeys = generateKeyPair(new Uint8Array(32).fill(89))
+  const clientKeys = generateKeyPair(new Uint8Array(32).fill(90))
+  const control = new FakeWebSocket()
+  const data = new FakeWebSocket()
+  const createWebSocket = vi.fn((url: string) => (url.endsWith('/ws/v1/connect') ? control : data))
+  let accepted: AuthenticatedPeerChannel | undefined
+  const server = new HostServerConnection(
+    config(),
+    { schemaVersion: 1, deviceId: 'host-pace', name: 'Host', fingerprint: 'HOST', ...hostKeys },
+    {
+      trustedPeer: () => ({
+        deviceId: 'client-pace',
+        name: 'Phone',
+        platform: 'android',
+        publicKey: clientKeys.publicKey,
+        fingerprint: 'CLIENT',
+        trustedAt: 1,
+        membershipId: 'mem-pace',
+      }),
+    } as unknown as IdentityStore,
+    {
+      baseUrl: 'https://dsh.r2049.cn',
+      forgetHostGateway: async () => {},
+      discoverHostGateway: async () => undefined,
+      authenticate: vi.fn(async () => ({ accessToken: 'token' })),
+      deviceFor: vi.fn(async () => ({
+        deviceId: 'client-pace',
+        name: 'Phone',
+        role: 'client',
+        platform: 'android',
+        identityKey: clientKeys.publicKey,
+        membershipId: 'mem-pace',
+      })),
+    } as unknown as HostServerApi,
+    {
+      accept: vi.fn(async (ch: AuthenticatedPeerChannel) => { accepted = ch }),
+      closeConnection: vi.fn(async () => true),
+      close: vi.fn(async () => undefined),
+    } as unknown as ConnectionController,
+    logger(),
+    createWebSocket,
+  )
+  const clientNoise = new NoiseIkSession({
+    role: 'initiator',
+    localPrivateKey: clientKeys.privateKey,
+    localPublicKey: clientKeys.publicKey,
+    remotePublicKey: hostKeys.publicKey,
+    prologue: createNoisePrologue('conn-pace', 'host-pace', 'client-pace'),
+  })
+  try {
+    server.start()
+    await vi.advanceTimersByTimeAsync(0)
+    control.open()
+    control.receive(createControlFrame('hello.ack', {
+      ...helloAck('control-pace'),
+      capabilities: ['transport.relay', 'transport.relay.attach'],
+    }))
+    control.receive(createControlFrame('connect.incoming', {
+      connectionId: 'conn-pace',
+      clientDeviceId: 'client-pace',
+      clientIdentityKey: clientKeys.publicKey,
+      authorization: 'account',
+      preferredTransports: ['relay'],
+      relayEndpoint: 'wss://relay.example/ws',
+      relayTicket: 'dshrt.pace',
+      relayNodeId: 'relay-1',
+      relayEpoch: 1,
+    }))
+    await vi.advanceTimersByTimeAsync(0)
+    control.receive(createControlFrame('transport.selected', {
+      connectionId: 'conn-pace',
+      targetDeviceId: 'host-pace',
+      transport: 'relay',
+    }))
+    await vi.advanceTimersByTimeAsync(0)
+    data.open()
+    data.receive({ v: 1, id: 'ready', type: 'relay.ready', timestamp: Date.now(), payload: { connectionId: 'conn-pace', epoch: 1 } })
+    await vi.advanceTimersByTimeAsync(0)
+    control.receive(createControlFrame('secure.handshake', {
+      connectionId: 'conn-pace',
+      targetDeviceId: 'host-pace',
+      step: 1,
+      data: toBase64Url(clientNoise.writeHandshake()),
+    }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(accepted).toBeDefined()
+
+    const payloadText = 'z'.repeat(240 * 1024)
+    const sends = [1, 2, 3, 4].map(idx =>
+      accepted!.send(createRpcResponse(`list-${idx}`, { text: payloadText })),
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    const initialBytes = data.sent.slice(1).reduce((sum, raw) => sum + Buffer.byteLength(raw, 'utf8'), 0)
+    // Initial burst is bounded by the pacer rather than dumping all ~1.3+ MiB at t=0
+    expect(initialBytes).toBeLessThan(700 * 1024)
+
+    await vi.advanceTimersByTimeAsync(3_000)
+    await Promise.all(sends)
+    const relayFrames = data.sent.map(raw => JSON.parse(raw)).filter(frame => frame.type === 'relay')
+    expect(relayFrames.length).toBeGreaterThanOrEqual(20)
+  } finally {
+    try {
+      clientNoise.destroy()
+      await server.stop()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   }
 })

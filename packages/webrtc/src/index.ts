@@ -358,8 +358,17 @@ export class RelayTransport extends BaseTransport {
   }
 }
 
-export { waitForRelayCapacity } from './websocket-backpressure.js'
+export {
+  waitForRelayCapacity,
+  RelaySendPacer,
+  type RelayCapacityWaitOptions,
+  type RelaySendPacerOptions,
+} from './websocket-backpressure.js'
 
-export { SerialSend } from './serial-send.js'
+export {
+  SerialSend,
+  type SerialSendOptions,
+  type SerialSendPriority,
+} from './serial-send.js'
 
 export * from './control-lease.js'

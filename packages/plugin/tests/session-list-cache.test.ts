@@ -1,9 +1,12 @@
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import {
+  applyRelaySessionListBudget,
   defaultSessionListPayloadKey,
   HostSessionListCache,
   isDefaultSessionListPayload,
+  measureSessionListResultBytes,
+  RELAY_SESSION_LIST_BYTE_BUDGET,
 } from '../src/session-list-cache.js'
 import type { LocalTypertGateway, TypertRpcResult } from '../src/typert-gateway-contract.js'
 
@@ -453,6 +456,157 @@ describe('HostSessionListCache', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('applies tiered Relay byte budgeting without polluting direct transports or workspaceRoots', async () => {
+    await runScenarios([
+      {
+        name: 'returns Relay list unchanged when serialized size is within 512 KiB budget',
+        run: async () => {
+          const dispatch = vi.fn(async (): Promise<TypertRpcResult> => ({
+            ok: true,
+            value: {
+              items: [
+                {
+                  sessionId: 'root-small',
+                  updatedAt: 100,
+                  cwd: '/repo/small',
+                  projections: {
+                    values: {
+                      title: 'Small Session',
+                      turnOutline: { steps: ['keep-me-when-under-budget'] },
+                    },
+                  },
+                },
+                {
+                  sessionId: 'sub-small',
+                  parentSessionId: 'root-small',
+                  origin: 'subagent',
+                  updatedAt: 101,
+                  cwd: '/repo/sub',
+                },
+              ],
+            },
+          }))
+          const cache = new HostSessionListCache(gateway({ dispatch }))
+          const relayRes = await cache.get({ args: { _request: {} } }, new AbortController().signal, { transportMode: 'Relay' })
+          expect(relayRes.returnedCount).toBe(2)
+          expect(relayRes.returnedBytes).toBeLessThanOrEqual(RELAY_SESSION_LIST_BYTE_BUDGET)
+          expect((relayRes.result as { ok: true; value: { items: Array<{ projections?: { values?: Record<string, unknown> } }> } }).value.items[0]!.projections?.values?.turnOutline).toBeDefined()
+          await cache.close()
+        },
+      },
+      {
+        name: 'Tier 1 drops subagent/side rows first on Relay while keeping workspaceRoots for subagents and full list for LAN',
+        run: async () => {
+          const pad = 'p'.repeat(1_600)
+          const items = [
+            ...Array.from({ length: 100 }, (_, i) => ({
+              sessionId: `root-${i}`,
+              updatedAt: i,
+              cwd: `/repo/root-${i}`,
+              projections: { values: { title: `Root ${i}`, summary: pad.slice(0, 400) } },
+            })),
+            ...Array.from({ length: 300 }, (_, i) => ({
+              sessionId: `sub-${i}`,
+              parentSessionId: 'root-0',
+              origin: 'subagent',
+              updatedAt: 1_000 + i,
+              cwd: `/repo/sub-${i}`,
+              projections: { values: { summary: pad } },
+            })),
+          ]
+          const cache = new HostSessionListCache(gateway({
+            dispatch: async () => ({ ok: true, value: { items } }),
+          }))
+          const [relayRes, lanRes] = await Promise.all([
+            cache.get({ args: { _request: {} } }, new AbortController().signal, { transportMode: 'Relay' }),
+            cache.get({ args: { _request: {} } }, new AbortController().signal, { transportMode: 'LAN' }),
+          ])
+          expect(relayRes.scannedCount).toBe(400)
+          expect(relayRes.returnedCount).toBe(100)
+          expect(relayRes.returnedBytes).toBeLessThanOrEqual(RELAY_SESSION_LIST_BYTE_BUDGET)
+          // Tier 1 kept summary on root rows because dropping subagents alone brought size <= 512 KiB
+          expect((relayRes.result as { ok: true; value: { items: Array<{ projections?: { values?: Record<string, unknown> } }> } }).value.items[0]!.projections?.values?.summary).toBeDefined()
+          // Concurrent LAN reader receives all 400 rows unpolluted
+          expect(lanRes.returnedCount).toBe(400)
+          // Subsequent Relay hit reuses cached relayView
+          const relayHit = await cache.get({ args: { _request: {} } }, new AbortController().signal, { transportMode: 'Relay' })
+          expect(relayHit.cache).toBe('hit')
+          expect(relayHit.result).toBe(relayRes.result)
+          // workspaceRoots still resolves trimmed subagent
+          await expect(cache.resolveWorkspaceRoot('sub-299', new AbortController().signal)).resolves.toBe('/repo/sub-299')
+          await cache.close()
+        },
+      },
+      {
+        name: 'Tier 2 strips bulky detail projections and oversized compact keys while keeping all root sessions and lifted title',
+        run: async () => {
+          const bigDetail = 'd'.repeat(2_000)
+          const bigCompact = 'm'.repeat(5 * 1024)
+          const items = Array.from({ length: 400 }, (_, i) => ({
+            sessionId: `root-${i}`,
+            updatedAt: i,
+            cwd: `/repo/root-${i}`,
+            projections: {
+              values: {
+                title: `Session ${i}`,
+                turnOutline: { raw: bigDetail },
+                inbox: { text: bigDetail },
+                summary: bigDetail,
+                metadata: bigDetail,
+                thirdPartyCustom: bigDetail,
+                sessionStats: i === 0 ? bigCompact : { turns: 3 },
+                modelSelection: { provider: 'deepseek', model: 'deepseek-chat' },
+              },
+            },
+          }))
+          const cache = new HostSessionListCache(gateway({
+            dispatch: async () => ({ ok: true, value: { items } }),
+          }))
+          const relayRes = await cache.get({ args: { _request: {} } }, new AbortController().signal, { transportMode: 'Relay' })
+          expect(relayRes.returnedCount).toBe(400)
+          expect(relayRes.returnedBytes).toBeLessThanOrEqual(RELAY_SESSION_LIST_BYTE_BUDGET)
+          const rows = (relayRes.result as { ok: true; value: { items: Array<{ title?: string; projections?: { values?: Record<string, unknown> } }> } }).value.items
+          expect(rows[0]!.title).toBe('Session 0')
+          expect(rows[0]!.projections?.values?.turnOutline).toBeUndefined()
+          expect(rows[0]!.projections?.values?.summary).toBeUndefined()
+          expect(rows[0]!.projections?.values?.thirdPartyCustom).toBeUndefined()
+          expect(rows[0]!.projections?.values?.sessionStats).toBeUndefined()
+          expect(rows[0]!.projections?.values?.modelSelection).toEqual({ provider: 'deepseek', model: 'deepseek-chat' })
+          expect(rows[1]!.projections?.values?.sessionStats).toEqual({ turns: 3 })
+          await cache.close()
+        },
+      },
+      {
+        name: 'Tier 3 prioritizes running sessions then updatedAt descending within byte budget and keeps at least one row',
+        run: async () => {
+          const longTitle = 't'.repeat(1_024)
+          const items = Array.from({ length: 700 }, (_, i) => ({
+            sessionId: `root-${i}`,
+            updatedAt: i,
+            running: i === 5,
+            cwd: `/repo/root-${i}`,
+            projections: { values: { title: `${i}-${longTitle}` } },
+          }))
+          const raw: TypertRpcResult = { ok: true, value: { items } }
+          const budgeted = applyRelaySessionListBudget(raw, RELAY_SESSION_LIST_BYTE_BUDGET)
+          expect(measureSessionListResultBytes(budgeted)).toBeLessThanOrEqual(RELAY_SESSION_LIST_BYTE_BUDGET)
+          const kept = (budgeted as { ok: true; value: { items: Array<{ sessionId: string }> } }).value.items
+          expect(kept.length).toBeGreaterThan(0)
+          expect(kept.length).toBeLessThan(700)
+          expect(kept[0]!.sessionId).toBe('root-5')
+          expect(kept[1]!.sessionId).toBe('root-699')
+
+          // Even if a single row exceeds maxBytes, keep at least 1 row
+          const singleHuge = applyRelaySessionListBudget({
+            ok: true,
+            value: { items: [{ sessionId: 'huge-1', updatedAt: 1, title: 'x'.repeat(2_000) }] },
+          }, 512)
+          expect((singleHuge as { ok: true; value: { items: unknown[] } }).value.items).toHaveLength(1)
+        },
+      },
+    ])
   })
 })
 
