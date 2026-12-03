@@ -1527,7 +1527,8 @@ export function SettingsScreen({
   )
 }
 
-export function HomeActionsMenu({ visible, onClose, onSettings, onAbout, onDevices, onRemoteHosts, onSwitchServer, onPlugins, pluginsDisabled = false, onAutomationTasks }: {
+export function HomeActionsMenu({ visible, anchor, onClose, onSettings, onAbout, onDevices, onRemoteHosts, onSwitchServer, onPlugins, pluginsDisabled = false, onAutomationTasks }: {
+  anchor?: { left: number; top: number; width: number }
   visible: boolean
   onClose: () => void
   onSettings: () => void
@@ -1568,8 +1569,8 @@ export function HomeActionsMenu({ visible, onClose, onSettings, onAbout, onDevic
   // inside the window, and let its rows scroll if they still cannot all fit.
   const shortWindow = landscape || compactHeight
   const menuTop = insets.top + (shortWindow ? 48 : 56)
-  const menuMaxHeight = Math.max(120, windowHeight - menuTop - insets.bottom - spacing.xs)
-  const menuWidth = Math.min(/^(zh|ja)-/.test(language) ? 210 : 224, windowWidth - spacing.md * 2)
+  const menuMaxHeight = anchor ? Math.max(0, anchor.top - insets.top - spacing.xs * 2) : Math.max(120, windowHeight - menuTop - insets.bottom - spacing.xs)
+  const menuWidth = Math.min(/^(zh|ja)-/.test(language) ? 210 : 224, (anchor?.width ?? windowWidth) - spacing.md * 2)
 
   return (
     <View style={styles.homeMenuLayer} pointerEvents="box-none">
@@ -1584,13 +1585,15 @@ export function HomeActionsMenu({ visible, onClose, onSettings, onAbout, onDevic
         accessibilityRole="menu"
         pointerEvents="box-none"
         style={[styles.homeMenuCard, {
-          top: menuTop,
+          ...(anchor
+            ? { left: anchor.left, bottom: windowHeight - anchor.top + spacing.xs, transformOrigin: 'left bottom' }
+            : { right: spacing.md, top: menuTop }),
           width: menuWidth,
           maxHeight: menuMaxHeight,
           opacity: entrance,
           transform: [
             { scale: entrance.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) },
-            { translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [-6, 0] }) },
+            { translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [anchor ? 6 : -6, 0] }) },
           ],
         }]}
       >
@@ -2178,7 +2181,7 @@ function createStyles(colors: ThemeColors) {
   keyNoteText: { ...type.small, color: colors.muted, flex: 1 },
   homeMenuLayer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 20 },
   homeMenuDismiss: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.menuDismiss },
-  homeMenuCard: { position: 'absolute', right: spacing.md, paddingHorizontal: spacing.xs, paddingVertical: spacing.xs, borderRadius: radius.xl, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, zIndex: 1, ...floatingShadow(colors, 'high') },
+  homeMenuCard: { position: 'absolute', paddingHorizontal: spacing.xs, paddingVertical: spacing.xs, borderRadius: radius.xl, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, zIndex: 1, ...floatingShadow(colors, 'high') },
   // flexGrow 0 keeps the card content-sized in portrait; flexShrink lets the
   // capped landscape card scroll instead of clipping its last row.
   homeMenuScroll: { flexGrow: 0, flexShrink: 1 },

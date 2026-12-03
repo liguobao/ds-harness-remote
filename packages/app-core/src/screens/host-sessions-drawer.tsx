@@ -946,6 +946,8 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const [popoverRight, setPopoverRight] = useState<number>(POPOVER_RIGHT_INSET)
   const toolbarRef = useRef<View>(null)
   const containerRef = useRef<View>(null)
+  const footerToolbarRef = useRef<View>(null)
+  const [footerAnchor, setFooterAnchor] = useState<{ left: number; top: number; width: number }>()
 
   const { colors, scheme } = useTheme()
   const styles = useThemedStyles(createStyles)
@@ -1845,6 +1847,37 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       ? strings.status.waiting
       : strings.status.offline
   const FooterHostIcon = platform === 'win32' ? Monitor : platform === 'linux' ? Server : Laptop
+  const membershipActions = (
+    <>
+      <Pressable accessibilityRole="link" onPress={() => void openMembershipPlan()}
+        style={({ pressed }) => [styles.membershipLink, inline && styles.inlineMembershipLink, pressed && styles.pressedFade]}>
+        <Text numberOfLines={1} style={styles.membershipText}>{strings.settings.membership.plan}</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={strings.settings.membership.hideLink}
+        onPress={() => void useAppStore.getState().hideMembershipLink().catch(() => setGroupStorageError(strings.comfort.cacheSaveFailed))}
+        style={({ pressed }) => [styles.dismissMembership, inline && styles.inlineMembershipDismiss, pressed && styles.pressedFade]}>
+        <X size={13} color={colors.muted} />
+      </Pressable>
+    </>
+  )
+  const inboxPill = (connected || hasTrustedHost) && onOpenAttentionInbox !== undefined && (
+    <AttentionInboxPill
+      onPress={() => {
+        Keyboard.dismiss()
+        onOpenAttentionInbox()
+      }}
+    />
+  )
+  const brandName = inline ? 'DSH Remote' : 'DS Harness Remote'
+  const measureMenuAnchor = (open = false) => {
+    footerToolbarRef.current?.measureInWindow((left, top, width) => {
+      if (width <= 0) return
+      setFooterAnchor({ left, top, width })
+      if (open) setAppMenuOpen(true)
+    })
+  }
+  const updateMenuAnchor = inline && appMenuOpen ? () => measureMenuAnchor() : undefined
+
   const hostFooterDeviceInfo = (
     <>
       <Pressable
@@ -1868,8 +1901,8 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         hitSlop={4}
         style={({ pressed }) => [styles.hostFooterInfo, pressed && styles.pressedBg]}
       >
-        <View style={styles.hostFooterNameRow}>
-          <Text numberOfLines={1} style={styles.hostFooterName}>{deviceName ?? strings.devices.title}</Text>
+        <View style={[styles.hostFooterNameRow, inline && styles.inlineHostNameRow]}>
+          <Text numberOfLines={inline ? undefined : 1} style={styles.hostFooterName}>{deviceName ?? strings.devices.title}</Text>
         </View>
         <View style={styles.hostFooterStatusRow}>
           <View style={[styles.hostFooterDot, { backgroundColor: hostStatusDotColor }]} />
@@ -1881,14 +1914,14 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   )
 
   const content = (
-    <View ref={containerRef} style={styles.container} collapsable={false}>
+    <View ref={containerRef} onLayout={updateMenuAnchor} style={styles.container} collapsable={false}>
       <View style={[styles.container, fullWidthCentered && styles.centeredColumn]}>
       {/* 品牌顶部区 */}
       <View style={styles.brandHeader}>
         <View style={styles.brandGroup}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`DS Harness Remote · ${strings.settings.about}`}
+            accessibilityLabel={`${brandName} · ${strings.settings.about}`}
             disabled={onOpenAbout === undefined}
             onPress={() => {
               Keyboard.dismiss()
@@ -1905,21 +1938,11 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
             >
               <Path d={FISH_LOGO_PATH} fill={colors.ink} />
             </Svg>
-            <Text style={styles.brandTitle} numberOfLines={1}>DS Harness Remote</Text>
+            <Text style={styles.brandTitle} numberOfLines={inline ? undefined : 1}>{brandName}</Text>
           </Pressable>
-          {!membershipLinkHidden && <>
-            <Pressable accessibilityRole="link" onPress={() => void openMembershipPlan()}
-              style={({ pressed }) => [styles.membershipLink, pressed && styles.pressedFade]}>
-              <Text numberOfLines={1} style={styles.membershipText}>{strings.settings.membership.plan}</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={strings.settings.membership.hideLink}
-              onPress={() => void useAppStore.getState().hideMembershipLink().catch(() => setGroupStorageError(strings.comfort.cacheSaveFailed))}
-              style={({ pressed }) => [styles.dismissMembership, pressed && styles.pressedFade]}>
-              <X size={13} color={colors.muted} />
-            </Pressable>
-          </>}
+          {!inline && !membershipLinkHidden && membershipActions}
         </View>
-        <View style={styles.brandRight}>
+        {!inline && <View style={styles.brandRight}>
           {onOpenSettings !== undefined && (
             <Pressable
               accessibilityRole="button"
@@ -1936,8 +1959,9 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
               <ArrowLeft size={18} color={colors.ink} strokeWidth={1.9} />
             </Pressable>
           )}
-        </View>
+        </View>}
       </View>
+      {inline && !membershipLinkHidden && <View style={styles.inlineMembership}>{membershipActions}</View>}
 
       {errorBannerVisible && error !== undefined && (
         <ErrorBanner
@@ -2135,17 +2159,18 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       )}
 
       {/* 底部常驻栏：左侧当前远程主机状态与切换入口，右侧收件箱入口与设置按钮 */}
-      <View style={styles.hostFooterBar}>
-        <View style={styles.hostFooterLeft}>{hostFooterDeviceInfo}</View>
+      <View style={[styles.hostFooterBar, inline && styles.inlineFooterBar]} onLayout={updateMenuAnchor}>
+        <View style={[styles.hostFooterLeft, inline && styles.inlineHostRow]}>{hostFooterDeviceInfo}</View>
         {(((connected || hasTrustedHost) && onOpenAttentionInbox !== undefined) || onOpenSettings !== undefined) && (
-          <View style={styles.hostFooterRight}>
-            {(connected || hasTrustedHost) && onOpenAttentionInbox !== undefined && (
-              <AttentionInboxPill
-                onPress={() => {
-                  Keyboard.dismiss()
-                  onOpenAttentionInbox()
-                }}
-              />
+          <View ref={inline ? footerToolbarRef : undefined} collapsable={inline ? false : undefined} onLayout={updateMenuAnchor}
+            style={[styles.hostFooterRight, inline && styles.inlineToolbar]}>
+            {inboxPill && (inline ? <View style={styles.inlineToolSlot}>{inboxPill}</View> : inboxPill)}
+            {inline && onOpenSettings !== undefined && (
+              <Pressable accessibilityRole="button" accessibilityLabel={strings.settings.more}
+                onPress={() => { Keyboard.dismiss(); measureMenuAnchor(true) }}
+                style={({ pressed }) => [styles.inlineToolSlot, pressed && styles.pressedBg]}>
+                <LayoutGrid size={18} color={colors.ink} strokeWidth={1.9} />
+              </Pressable>
             )}
             {onOpenSettings !== undefined && (
               <Pressable
@@ -2156,7 +2181,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
                   onOpenSettings()
                 }}
                 hitSlop={8}
-                style={({ pressed }) => [styles.footerSettingsBtn, pressed && styles.pressedBg]}
+                style={({ pressed }) => [inline ? styles.inlineToolSlot : styles.footerSettingsBtn, pressed && styles.pressedBg]}
               >
                 <Settings size={17} color={colors.ink} strokeWidth={1.9} />
               </Pressable>
@@ -2504,6 +2529,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         >
           <View style={{ flex: 1 }}>
             <HomeActionsMenu
+              anchor={inline ? footerAnchor : undefined}
               visible
               onClose={() => setAppMenuOpen(false)}
               onPlugins={() => {
@@ -3142,6 +3168,17 @@ const createStyles = (colors: ThemeColors) =>
     listContainer: { paddingBottom: spacing.xl },
 
     // 底部常驻栏：左侧当前远程主机状态/切换入口，右侧轻量设置按钮
+    inlineMembershipLink: { maxWidth: undefined, flexShrink: 1, minHeight: 30 },
+    inlineMembershipDismiss: { minHeight: 30 },
+    inlineMembership: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.lg },
+    inlineFooterBar: { flexDirection: 'column', alignItems: 'stretch' },
+    inlineHostRow: { flex: 0, minHeight: 36 },
+    inlineHostNameRow: { flex: 1 },
+    inlineToolbar: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator, paddingTop: spacing.xs },
+    inlineToolSlot: {
+      flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center',
+      ...continuousRadius(Platform.OS === 'ios' ? radius.md : radius.pill),
+    },
     hostFooterRight: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
     hostFooterBar: {
       flexDirection: 'row',
