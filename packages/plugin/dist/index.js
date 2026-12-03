@@ -88395,6 +88395,7 @@ var CodexLiveProjection = class {
       nextSeq: history2.cursor + 1,
       turn: history2.nextTurn,
       stepOpen: history2.activeTurnId !== void 0,
+      goalActive: history2.goalActive,
       startedItems: /* @__PURE__ */ new Set(),
       completedItems: /* @__PURE__ */ new Set(),
       streamedBlocks: /* @__PURE__ */ new Map(),
@@ -88444,6 +88445,7 @@ var CodexLiveProjection = class {
         throw new Error(streamClosedBeforeReady ? "The CodeX remote stream closed before ready." : "The CodeX virtual Harness is closed.");
       }
       follow.close = () => stream.close();
+      if (follow.goalActive) this.context.emitRemoteEvent("api-session/status", [sessionId, true]);
       void this.context.refreshAndPublishWorkspaces().catch(() => void 0);
     } catch (error62) {
       this.context.follows.delete(follow);
@@ -88473,6 +88475,11 @@ var CodexLiveProjection = class {
       return;
     }
     this.context.invalidateThreadHistory?.(follow.threadId);
+    if (frame.method === "dsh/goalStatus" && typeof params.goalActive === "boolean") {
+      follow.goalActive = params.goalActive;
+      this.context.emitRemoteEvent("api-session/status", [follow.sessionId, follow.goalActive || follow.stepOpen]);
+      return;
+    }
     if (frame.method === "turn/started") {
       const turn = record2(params.turn);
       const turnModel = projectCodexModel(turn);
@@ -88579,7 +88586,7 @@ var CodexLiveProjection = class {
         if (follow.activeTurnId !== void 0) {
           void this.recoverTerminalTurn(follow, follow.activeTurnId);
         } else {
-          this.context.emitRemoteEvent("api-session/status", [follow.sessionId, false]);
+          this.context.emitRemoteEvent("api-session/status", [follow.sessionId, follow.goalActive === true]);
         }
       }
       return;
@@ -88635,7 +88642,7 @@ var CodexLiveProjection = class {
     } finally {
       if (follow.recoveringTurnId === activeTurnId2) delete follow.recoveringTurnId;
       if (follow.activeTurnId === activeTurnId2 && this.context.follows.has(follow)) {
-        this.context.emitRemoteEvent("api-session/status", [follow.sessionId, false]);
+        this.context.emitRemoteEvent("api-session/status", [follow.sessionId, follow.goalActive === true]);
       }
     }
   }
@@ -88651,7 +88658,7 @@ var CodexLiveProjection = class {
       follow.stepOpen = false;
     }
     this.pushEvent(follow, "turn/end", { turn: follow.turn, reason: turnEndReason(turn) });
-    this.context.emitRemoteEvent("api-session/status", [follow.sessionId, false]);
+    this.context.emitRemoteEvent("api-session/status", [follow.sessionId, follow.goalActive === true]);
     this.context.emitRemoteEvent("api-session/activity", [follow.sessionId, Date.now()]);
     follow.completedTurnId = id7 ?? follow.activeTurnId;
     follow.activeTurnId = void 0;
@@ -102353,6 +102360,7 @@ var MAX_STREAM_ID_PROBE = "x".repeat(128);
 var THREAD_METADATA_METHODS = /* @__PURE__ */ new Set([
   "thread/name/updated",
   "thread/settings/updated",
+  "dsh/goalStatus",
   "thread/status/changed",
   "thread/archived",
   "thread/unarchived",
@@ -102584,20 +102592,28 @@ var CodexRemoteDomain = class {
     const appServer = this.requireAppServer();
     const previous = this.threadGoals.get(threadId) ?? { active: true };
     this.threadGoals.set(threadId, previous);
-    let active2 = true;
+    const state2 = await this.readThreadGoal(threadId);
+    if (this.closed || this.appServer !== appServer || !this.isAvailable() || !this.threadGoals.has(threadId)) return false;
+    if (this.threadGoals.get(threadId) === previous) {
+      this.threadGoals.set(threadId, { ...state2, goalActive: state2.goalActive ?? previous.goalActive });
+    }
+    return true;
+  }
+  async readThreadGoal(threadId) {
     try {
       const result = await this.callUpstream("thread/goal/get", { threadId }, 5e3);
       if (!isRecord14(result) || !("goal" in result)) {
         throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid Goal.");
       }
-      active2 = result.goal === null ? false : goalRetainsThread(result.goal, threadId);
+      return {
+        active: result.goal !== null && goalRetainsThread(result.goal, threadId),
+        goalActive: isActiveGoal(result.goal, threadId)
+      };
     } catch (error62) {
-      if (errorCode2(error62) === "CODEX_GOALS_UNAVAILABLE") active2 = false;
-      else this.logger.warn("Codex Goal state could not be confirmed", { code: errorCode2(error62) });
+      if (errorCode2(error62) === "CODEX_GOALS_UNAVAILABLE") return { active: false, goalActive: false };
+      this.logger.warn("Codex Goal state could not be confirmed", { code: errorCode2(error62) });
+      return { active: true };
     }
-    if (this.closed || this.appServer !== appServer || !this.isAvailable() || !this.threadGoals.has(threadId)) return false;
-    if (this.threadGoals.get(threadId) === previous) this.threadGoals.set(threadId, { active: active2 });
-    return true;
   }
   rememberThread(connectionId, threadId, releaseDetached = false) {
     if (!this.peers.has(connectionId)) {
@@ -102716,8 +102732,15 @@ var CodexRemoteDomain = class {
         throw error62;
       }
       const activeTurnId2 = typeof page.activeTurnId === "string" ? page.activeTurnId : this.turnOwners.get(threadId)?.turnId;
+      let goalActive = this.threadGoals.get(threadId)?.goalActive;
+      if (latestHistory && goalActive === void 0) {
+        const snapshot2 = await this.readThreadGoal(threadId);
+        assertCurrent();
+        goalActive = this.threadGoals.get(threadId)?.goalActive ?? snapshot2.goalActive;
+      }
       return {
         ...page,
+        ...goalActive === void 0 ? {} : { goalActive },
         ...activeTurnId2 === void 0 ? {} : { activeTurnId: activeTurnId2 },
         permissionPreset: this.permissionPresets.get(threadId) ?? null
       };
@@ -103175,8 +103198,12 @@ var CodexRemoteDomain = class {
     const threadId = extractThreadId(message.params);
     if (threadId !== void 0 && (message.method === "thread/goal/updated" || message.method === "thread/goal/cleared")) {
       const active2 = message.method !== "thread/goal/cleared" && (!isRecord14(message.params) || goalRetainsThread(message.params.goal, threadId));
-      this.threadGoals.set(threadId, { active: active2 });
+      const goal = isRecord14(message.params) ? message.params.goal : void 0;
+      const goalActive = message.method === "thread/goal/cleared" ? false : isActiveGoal(goal, threadId);
+      this.threadGoals.set(threadId, { active: active2, goalActive });
       void this.threadLifecycle.retry(threadId);
+      await this.publishToThread(threadId, { method: "dsh/goalStatus", params: { threadId, goalActive } }, receivedAt);
+      return;
     }
     if (message.method === "thread/name/updated" && threadId !== void 0 && isRecord14(message.params)) {
       const name2 = typeof message.params.name === "string" ? message.params.name : void 0;
@@ -104434,6 +104461,9 @@ function extractThreadId(params) {
   if (isRecord14(params.thread) && typeof params.thread.id === "string") return params.thread.id;
   if (isRecord14(params.turn) && typeof params.turn.threadId === "string") return params.turn.threadId;
   return void 0;
+}
+function isActiveGoal(goal, threadId) {
+  return isRecord14(goal) && goal.threadId === threadId && goal.status === "active";
 }
 function goalRetainsThread(goal, threadId) {
   if (!isRecord14(goal) || goal.threadId !== threadId || typeof goal.status !== "string") return true;

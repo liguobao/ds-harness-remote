@@ -53,6 +53,7 @@ export interface CodexNativeHistoryPage extends CodexPermissionSnapshot {
   nextTurn: number
   records: CodexNativeHistory['entries']
   hasMore: boolean
+  goalActive?: boolean
   activeTurnId?: string
 }
 
