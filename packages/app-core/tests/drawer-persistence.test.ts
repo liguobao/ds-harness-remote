@@ -174,6 +174,7 @@ vi.mock('react-native', () => ({
 
 import {
   createStoreGate,
+  resolveDrawerHeaderBackAction,
   selectGatedSnapshot,
   shouldAllowDrawerClose,
   useGatedStore,
@@ -511,6 +512,13 @@ describe('drawer close contract across cold-start, hidden, and re-entry states',
       dismissible: true,
       force: true,
     })).toBe(false)
+  })
+
+  it('resolves drawer header back action across overlay and inline dismissible states', () => {
+    expect(resolveDrawerHeaderBackAction({ inline: false, dismissible: true })).toBe('smooth-close')
+    expect(resolveDrawerHeaderBackAction({ inline: false, dismissible: false })).toBe('ignore')
+    expect(resolveDrawerHeaderBackAction({ inline: true, dismissible: true })).toBe('callback')
+    expect(resolveDrawerHeaderBackAction({ inline: true, dismissible: false })).toBe('callback')
   })
 })
 

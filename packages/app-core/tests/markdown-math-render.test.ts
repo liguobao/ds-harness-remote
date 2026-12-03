@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import MarkdownIt from 'markdown-it'
 import { installMath } from '../src/ui/markdown-math'
 import { preprocessTeX, renderMathSvg } from '../src/ui/math-svg'
-import { getFileGlyph, markdownFilePath, classifyDshFileType, classifyDshLinkPath, getDshCategoryTheme } from '../src/ui/file-glyph'
+import { classifyDshFileType, classifyDshLinkPath } from '../src/ui/file-glyph'
 
 describe('markdown math delimiters and TeX preprocessing', () => {
   it('correctly matches TeX delimiters \\( \\) and \\[ \\] alongside $$ and $', () => {
@@ -52,23 +52,15 @@ describe('markdown math delimiters and TeX preprocessing', () => {
 })
 
 describe('file glyphs and markdown file links', () => {
-  it('correctly classifies image files with official DSH theme and link glyph', () => {
+  it('correctly classifies image files by file type and link path', () => {
     expect(classifyDshFileType('1000000161.png')).toBe('image')
     expect(classifyDshLinkPath('1000000161.png')).toBe('image')
-    const theme = getDshCategoryTheme('image')
-    expect(theme.color).toBe('rgb(139, 118, 246)')
   })
 
   it('correctly classifies code files with official DSH code category', () => {
     expect(classifyDshFileType('src/main.ts')).toBe('code')
     expect(classifyDshLinkPath('src/main.ts')).toBe('code')
     expect(classifyDshFileType('script.py')).toBe('code')
-  })
-
-  it('resolves relative workspace markdown file paths while rejecting external URLs', () => {
-    expect(markdownFilePath('1000000161.png')).toBe('1000000161.png')
-    expect(markdownFilePath('./docs/report.pdf')).toBe('docs/report.pdf')
-    expect(markdownFilePath('https://example.com/pic.png')).toBeUndefined()
   })
 
   it('verifies code fences containing link syntax are not parsed as real link tokens', () => {

@@ -88,7 +88,7 @@ import {
   type SessionOrderBy,
 } from '../services/storage'
 import { clampDrawerTranslate, shouldConfirmSwipeLeftClose, shouldStartSwipeLeftToClose } from '../lib/gesture-swipe-rules'
-import { createStoreGate, shouldAllowDrawerClose, useStoreGateSelector, type StoreGate } from '../lib/gated-store'
+import { createStoreGate, resolveDrawerHeaderBackAction, shouldAllowDrawerClose, useStoreGateSelector, type StoreGate } from '../lib/gated-store'
 import { buildTreeSections, applyManualOrder, reorderSessionIds } from '../lib/workspace-tree'
 import { isDrawerHostHidden } from './bot/popover-menu'
 import { BotModalsGate, BotSidebarSection, useBotTeamLoad } from './bot-sidebar-section'
@@ -2700,12 +2700,17 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
 
   const handleBack = useCallback(() => {
     if (typeof Keyboard.isVisible !== 'function' || Keyboard.isVisible()) Keyboard.dismiss()
-    if (!inline) {
-      if (!dismissibleRef.current) return
+    const action = resolveDrawerHeaderBackAction({
+      inline,
+      dismissible: dismissibleRef.current,
+    })
+    if (action === 'smooth-close') {
       smoothClose(true)
       return
     }
-    onBackRef.current?.()
+    if (action === 'callback') {
+      onBackRef.current?.()
+    }
   }, [inline, smoothClose])
 
   const handleBackdropPress = useCallback(() => {

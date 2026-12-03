@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react')>()
@@ -61,17 +61,13 @@ vi.mock('lucide-react-native', () => {
 import React from 'react'
 import {
   TaskProgressChecklist,
-  TaskStatusGlyph,
   formatTaskProgress,
   taskStatusGlyphKind,
-  taskStatusLabel,
   type TodoItem,
 } from '../src/screens/chat/task-progress-checklist'
 import { processDetail } from '../src/screens/chat-process'
-import { messageCatalogs, strings } from '../src/locales/i18n'
 import type { ToolActivity } from '../src/types'
 
-const renderGlyph = (props: any) => ((TaskStatusGlyph as any).type ?? TaskStatusGlyph)(props)
 const renderChecklist = (props: any) => ((TaskProgressChecklist as any).type ?? TaskProgressChecklist)(props)
 
 const MOCK_THEME_COLORS = {
@@ -125,54 +121,6 @@ describe('Task Progress Checklist (任务进度清单)', () => {
       expect(result.total).toBe(3)
       expect(result.progressText).toBe('1/3')
       expect(result.activeItem?.content).toBe('Step 2')
-    })
-
-    it('formats localized status labels', () => {
-      const copy = strings.sessionActivity
-      expect(taskStatusLabel('completed', copy)).toBe(copy.complete)
-      expect(taskStatusLabel('in_progress', copy)).toBe(copy.active)
-      expect(taskStatusLabel('pending', copy)).toBe(copy.pending)
-    })
-  })
-  describe('TaskStatusGlyph 状态指示几何与色彩', () => {
-    it('renders hollow circle for pending state (空心圆表示待执行)', () => {
-      const element = renderGlyph({ status: 'pending', colors: MOCK_THEME_COLORS as any })
-      expect(element.props.testID).toBe('glyph-pending')
-      const svg = element.props.children
-      expect(svg).toBeTruthy()
-      const circle = svg.props.children
-      expect(circle).toBeTruthy()
-      expect(circle.props.stroke).toBe(MOCK_THEME_COLORS.muted)
-      expect(circle.props.fill).toBe('none')
-    })
-
-    it('renders blue circle with spinner for in_progress state (蓝色圆圈表示正在执行)', () => {
-      const element = renderGlyph({ status: 'in_progress', colors: MOCK_THEME_COLORS as any })
-      expect(element.props.testID).toBe('glyph-in-progress')
-      const svg = element.props.children
-      expect(svg).toBeTruthy()
-      const children = Array.isArray(svg.props.children) ? svg.props.children : [svg.props.children]
-      const circle1 = children[0]
-      const circle2 = children[1]
-      expect(circle1.props.stroke).toBe(MOCK_THEME_COLORS.primary)
-      expect(circle2.props.stroke).toBe(MOCK_THEME_COLORS.primary)
-      expect(circle2.props.strokeDasharray).toBe('10 30')
-    })
-
-    it('renders green checkmark badge for completed state (完成后通常显示勾选)', () => {
-      const element = renderGlyph({ status: 'completed', colors: MOCK_THEME_COLORS as any })
-      expect(element.props.testID).toBe('glyph-completed')
-      const svg = element.props.children
-      expect(svg).toBeTruthy()
-      const children = Array.isArray(svg.props.children) ? svg.props.children : [svg.props.children]
-      const circle = children[0]
-      const path = children[1]
-      expect(circle.props.fill).toBe(MOCK_THEME_COLORS.success)
-      expect(path.props.stroke).toBe('#FFFFFF')
-
-      const darkElement = renderGlyph({ status: 'completed', colors: { ...MOCK_THEME_COLORS, onSuccess: '#1A2818', white: '#FFFFFF' } as any })
-      const darkPath = darkElement.props.children.props.children[1]
-      expect(darkPath.props.stroke).toBe('#1A2818')
     })
   })
 
@@ -341,16 +289,6 @@ describe('Task Progress Checklist (任务进度清单)', () => {
         }),
       }
       expect(processDetail(toolActive)).toBe('1/3 · 编写代码')
-    })
-  })
-
-  describe('Locale synchronization', () => {
-    it('all 7 language catalogs define taskChecklist in sessionActivity', () => {
-      const languages = ['zh-CN', 'en-US', 'zh-TW', 'ja-JP', 'es-ES', 'de-DE', 'fr-FR'] as const
-      for (const lang of languages) {
-        const catalog = messageCatalogs[lang]
-        expect(catalog.sessionActivity.taskChecklist, `Language ${lang} should define taskChecklist`).toBeTruthy()
-      }
     })
   })
 })

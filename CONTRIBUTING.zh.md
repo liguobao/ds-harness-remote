@@ -91,7 +91,7 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 
 - **测试框架与发现机制**：pnpm workspace 内的 TypeScript/JavaScript 包统一使用 **Vitest** 默认发现机制（不设独立 `vitest.config.*`）；`packages/tui-plugin` 的 `test` 脚本执行 `node scripts/verify-bundle.mjs` 校验依赖与注入契约。
 - **按包局部验证**：开发时可执行 `pnpm --filter <包名或路径> check` 与 `pnpm --filter <包名或路径> test`。注意：`packages/app-core` 的 `check`/`test` 会自动串联 `build:renderers` 与 `verify:workspace`；`packages/plugin` 的 `build`/`check`/`test` 均前置执行 `verify-version-sync.mjs`。
-- **移动端测试位置**：`apps/android` 与 `apps/ios` 的 `package.json` 不含 `test` 脚本，移动端共享单测位于 `packages/app-core`。Android 通知多语言单测（`apps/android/tests/live-task-notification-locales.test.ts`）未接入 `pnpm -r test`，如需单独运行可执行 `pnpm exec vitest run apps/android/tests/live-task-notification-locales.test.ts`。
+- **移动端测试位置**：`apps/ios` 的 `package.json` 不含 `test` 脚本，移动端共享单测位于 `packages/app-core`。`apps/android` 已定义 `"test": "vitest run tests"`，Android 通知资源校验测试（`apps/android/tests/live-task-notification-locales.test.ts`）已接入 `pnpm -r test`，也可通过 `pnpm --filter @dsh-remote/android test` 单独运行。
 - **HarmonyOS Node 侧契约检查**（不在 `pnpm -r test` 范围内，但在 CI `quality` 中执行）：
   ```bash
   pnpm exec vitest run apps/harmony/tests
@@ -143,7 +143,7 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 
 | 模块 | 路径 | 语言数与校验方式 |
 | --- | --- | --- |
-| 移动端共享 UI（Android / iOS） | `packages/app-core/src/locales/` | 9 种语言；`Messages` 类型由 `zh-CN.ts` 派生，其余 8 份通过 `satisfies Messages` 或 `i18n.ts` 中的类型化 `messageCatalogs` 在 `tsc --noEmit` 编译期强制键与参数对齐。如修改 Android 前台服务通知文案，请同步检查 `apps/android/plugins/with-remote-foreground-service.js`。 |
+| 移动端共享 UI（Android / iOS） | `packages/app-core/src/locales/` | 9 种语言；`Messages` 类型由 `zh-CN.ts` 派生，其余 8 份通过 `satisfies Messages` 或 `i18n.ts` 中的类型化 `messageCatalogs` 在 `tsc --noEmit` 编译期强制键与参数对齐。如修改 Android 前台服务通知文案，请同步检查 `apps/android/plugins/remote-foreground-service-locales.json`（由 `apps/android/plugins/with-remote-foreground-service.js` 加载）。 |
 | Host 插件注入 UI | `packages/plugin/src/client-locale.ts` | 4 种语言（`en`、`zh`、`ru`、`uk`），由 TypeScript 编译期校验键完整性。 |
 | 插件市场元数据 | `locale/` 与 `packages/plugin/locale/` | 5 种语言（`en`、`ja`、`ru`、`uk`、`zh`），含 `*.json` 与 `README.*.md`。**当前无自动同步校验脚本**，改动时请务必保证两处目录内容字节完全一致。 |
 | HarmonyOS 客户端 | `apps/harmony/entry/src/main/ets/services/I18n.ets` | 2 种语言（中/英），由 `node apps/harmony/scripts/check-i18n.mjs` 强制校验。 |

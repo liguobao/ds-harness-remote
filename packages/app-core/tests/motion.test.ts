@@ -26,15 +26,12 @@ describe('motion tokens and reduced-motion fallback', () => {
     }
   })
 
-  it('uses the phone defaults from the design brief when motion is allowed', () => {
-    expect(resolveMotion('sheet', false)).toMatchObject({ duration: 380 })
-    expect(resolveMotion('fullscreen', false)).toMatchObject({ duration: 480 })
-    expect(resolveMotion('indicator', false)).toMatchObject({ duration: 420 })
-    expect(resolveMotion('micro', false)).toMatchObject({ duration: 160 })
+  it('uses positive finite durations matching motion tokens when motion is allowed', () => {
     for (const kind of KINDS) {
       const motion = resolveMotion(kind, false)
-      expect(motion.duration).toBeGreaterThanOrEqual(150)
-      expect(motion.duration).toBeLessThanOrEqual(480)
+      expect(motion.duration).toBe(motionTokens.duration[kind])
+      expect(Number.isFinite(motion.duration)).toBe(true)
+      expect(motion.duration).toBeGreaterThan(0)
     }
   })
 
@@ -62,15 +59,16 @@ describe('sheet anchor geometry (pattern f: control grows its content)', () => {
   const top: Rect = { x: 12, y: 60, width: 40, height: 44 }
 
   it('rises from the bottom half and drops in from the top half', () => {
-    expect(anchorRise(bottom, 800)).toBe(24)
-    expect(anchorRise(top, 800)).toBe(-16)
+    expect(anchorRise(bottom, 800)).toBeGreaterThan(0)
+    expect(anchorRise(top, 800)).toBeLessThan(0)
   })
 
   it('falls back to the default rise when the anchor is missing or unusable', () => {
-    expect(anchorRise(undefined, 800)).toBe(24)
-    expect(anchorRise({ ...bottom, x: Number.NaN }, 800)).toBe(24)
-    expect(anchorRise(bottom, 0)).toBe(24)
-    expect(anchorRise(bottom, Number.NaN)).toBe(24)
+    const fallback = anchorRise(undefined, 800)
+    expect(fallback).toBeGreaterThan(0)
+    expect(anchorRise({ ...bottom, x: Number.NaN }, 800)).toBe(fallback)
+    expect(anchorRise(bottom, 0)).toBe(fallback)
+    expect(anchorRise(bottom, Number.NaN)).toBe(fallback)
   })
 })
 

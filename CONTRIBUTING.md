@@ -91,7 +91,7 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 
 - **Test runner and discovery**: Workspace TypeScript/JavaScript packages use **Vitest** with default test discovery (no standalone `vitest.config.*` files). `packages/tui-plugin`'s `test` script runs `node scripts/verify-bundle.mjs` for bundle/dependency contract checks.
 - **Scoped runs**: Run `pnpm --filter <name-or-path> check` and `pnpm --filter <name-or-path> test` while iterating. Note that `packages/app-core`'s `check` and `test` automatically run `build:renderers` and `verify:workspace`, and `packages/plugin`'s `build`, `check`, and `test` prepend `verify-version-sync.mjs`.
-- **Mobile tests**: `apps/android` and `apps/ios` do not define a `test` script in their `package.json`; shared mobile unit tests live in `packages/app-core`. The standalone Android notification locale test (`apps/android/tests/live-task-notification-locales.test.ts`) is not wired into `pnpm -r test` and can be run directly with `pnpm exec vitest run apps/android/tests/live-task-notification-locales.test.ts`.
+- **Mobile tests**: `apps/ios` does not define a `test` script in its `package.json`, and shared mobile unit tests live in `packages/app-core`. `apps/android` defines `"test": "vitest run tests"`, so the Android notification resource test (`apps/android/tests/live-task-notification-locales.test.ts`) runs automatically as part of `pnpm -r test` (or directly via `pnpm --filter @dsh-remote/android test`).
 - **HarmonyOS Node-side checks** (not part of `pnpm -r test`, run by CI's `quality` job):
   ```bash
   pnpm exec vitest run apps/harmony/tests
@@ -143,7 +143,7 @@ For wire protocol changes, update [`docs/protocol.md`](docs/protocol.md), `packa
 
 | Surface | Location | Languages & verification |
 | --- | --- | --- |
-| Mobile app shared UI (Android & iOS) | `packages/app-core/src/locales/` | 9 locales; `Messages` is derived from `zh-CN.ts` and the other 8 files are checked at compile time via `satisfies Messages` or the typed `messageCatalogs` map in `i18n.ts` (`tsc --noEmit`). If editing Android foreground-service notification copy, also check `apps/android/plugins/with-remote-foreground-service.js`. |
+| Mobile app shared UI (Android & iOS) | `packages/app-core/src/locales/` | 9 locales; `Messages` is derived from `zh-CN.ts` and the other 8 files are checked at compile time via `satisfies Messages` or the typed `messageCatalogs` map in `i18n.ts` (`tsc --noEmit`). If editing Android foreground-service notification copy, also check `apps/android/plugins/remote-foreground-service-locales.json` (loaded by `apps/android/plugins/with-remote-foreground-service.js`). |
 | Host plugin injected UI | `packages/plugin/src/client-locale.ts` | 4 locales (`en`, `zh`, `ru`, `uk`), key-checked by TypeScript. |
 | Plugin marketplace metadata | `locale/` and `packages/plugin/locale/` | 5 locales (`en`, `ja`, `ru`, `uk`, `zh`) for both `*.json` and `README.*.md`. **No automated sync check exists**—keep both directories byte-identical when editing. |
 | HarmonyOS client | `apps/harmony/entry/src/main/ets/services/I18n.ets` | 2 locales (Chinese & English), enforced by `node apps/harmony/scripts/check-i18n.mjs`. |
