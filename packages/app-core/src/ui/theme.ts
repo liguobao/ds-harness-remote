@@ -57,6 +57,13 @@ export interface ThemeColors {
   dangerSoft: string
   border: string
   separator: string
+  /**
+   * Outline for interactive controls whose fill matches the surrounding canvas
+   * (for example the chat composer). Unlike `separator`, it keeps at least 3:1
+   * against adjacent surfaces so the control boundary stays identifiable
+   * (WCAG 2.2 non-text contrast).
+   */
+  controlBorder?: string
   disabled: string
   white: string
   scrim: string
@@ -354,6 +361,7 @@ export const LIGHT_NEUTRAL_SURFACE = {
   subtle: '#636366',
   border: '#D4D4D8',
   separator: '#E5E5EA',
+  controlBorder: '#8A8A8F',
   disabled: '#8E8E93',
   inverse: '#0D0D0D',
   onInverse: '#FFFFFF',
@@ -384,6 +392,7 @@ export const DARK_NEUTRAL_SURFACE = {
   subtle: '#9A9A9A',
   border: '#3A3A3C',
   separator: '#2C2C2E',
+  controlBorder: '#7A7A80',
   disabled: '#737373',
   inverse: '#F5F5F5',
   onInverse: '#000000',

@@ -207,6 +207,9 @@ export function createMarkdownStyles(
     emphasis: { fontStyle: 'italic' },
     strike: { textDecorationLine: 'line-through' },
     link: { color: colors.primary, fontWeight: '500' },
+    // Icon-less inline links (for example `#section` anchors) otherwise rely on
+    // color alone; the underline keeps them distinguishable from body text.
+    linkUnderline: { textDecorationLine: 'underline' },
     linkExternal: { color: colors.primary, fontWeight: '500' },
     linkExternalIcon: { fontSize: 11, color: colors.primary, fontWeight: '600' },
     citationBadge: { backgroundColor: colors.surfaceStrong, borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1, marginHorizontal: 2 },

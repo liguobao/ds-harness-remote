@@ -863,7 +863,7 @@ function renderInline(
           output.push(
             <Text
               key={key}
-              style={styles.link}
+              style={[styles.link, handlePress !== undefined && iconKind === undefined && styles.linkUnderline]}
               accessibilityRole="link"
               accessibilityLabel={
                 linkInfo.kind === 'external'

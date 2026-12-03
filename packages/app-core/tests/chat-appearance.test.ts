@@ -213,6 +213,26 @@ describe('chat appearance normalization, metrics, 10-stop palettes and syntax hi
     expect(paperDark.onPrimary).toBe('#252420')
   })
 
+  it('keeps switch thumbs and input boundaries identifiable across every palette and scheme', () => {
+    for (const id of THEME_PALETTE_IDS) {
+      for (const scheme of ['light', 'dark'] as const) {
+        const theme = buildThemeFromPalette(id, scheme)
+
+        // Android switch: on track is `primary`, off track is `disabled`; the
+        // thumb uses `onPrimary` in both states.
+        expect(contrastRatio(theme.onPrimary!, theme.primary)).toBeGreaterThanOrEqual(3)
+        expect(contrastRatio(theme.onPrimary!, theme.disabled)).toBeGreaterThanOrEqual(3)
+
+        // The composer fill is `elevated` on a `background` canvas, so its
+        // border must be identifiable against both adjacent surfaces.
+        expect(theme.controlBorder).toBeDefined()
+        expect(theme.controlBorder).not.toBe(theme.separator)
+        expect(contrastRatio(theme.controlBorder!, theme.elevated)).toBeGreaterThanOrEqual(3)
+        expect(contrastRatio(theme.controlBorder!, theme.background)).toBeGreaterThanOrEqual(3)
+      }
+    }
+  })
+
   it('keeps the dark neutral surface ladder monotonically brightening from canvas to elevated chrome', () => {
     const dark = DARK_NEUTRAL_SURFACE
 

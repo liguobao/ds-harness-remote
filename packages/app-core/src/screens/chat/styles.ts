@@ -468,7 +468,9 @@ export function createStyles(
     composerCard: {
       position: 'relative',
       borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      // The composer fill matches the light canvas and nearly matches dark
+      // `elevated`; `separator` left the input boundary at ~1.0-1.3:1.
+      borderColor: colors.controlBorder ?? colors.border,
       ...continuousRadius(26),
       minHeight: 52,
       backgroundColor: colors.elevated,

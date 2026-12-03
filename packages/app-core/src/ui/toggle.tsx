@@ -113,7 +113,10 @@ function createStyles(colors: ThemeColors) {
       width: THUMB_SIZE,
       height: THUMB_SIZE,
       borderRadius: THUMB_SIZE / 2,
-      backgroundColor: colors.white,
+      // The track is `primary` when on and `disabled` when off. `onPrimary`
+      // keeps the thumb at >= 3:1 against both in every accent palette and
+      // scheme; a fixed white thumb dropped to ~2.2-2.8:1 in dark mode.
+      backgroundColor: colors.onPrimary ?? colors.white,
       shadowColor: colors.shadow,
       shadowOffset: { width: 0, height: 1 },
       shadowOpacity: 0.14,
