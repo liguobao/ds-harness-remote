@@ -11,6 +11,8 @@ export type FixtureOperation =
   | 'parseDeviceTokenPair'
   | 'parseBrowserAuthorizationExchangeRequest'
   | 'parseBrowserAuthorizationExchangeResponse'
+  | 'parseRpcRequestPayload'
+  | 'decodeBinaryWorkspaceFrame'
   | 'parseRpcErrorPayload'
   | 'encodeControlFrameWithLimits'
   | 'decodeControlFrameWithLimits'
@@ -48,6 +50,8 @@ const operations = new Set<FixtureOperation>([
   'parseDeviceTokenPair',
   'parseBrowserAuthorizationExchangeRequest',
   'parseBrowserAuthorizationExchangeResponse',
+  'parseRpcRequestPayload',
+  'decodeBinaryWorkspaceFrame',
   'parseRpcErrorPayload',
   'encodeControlFrameWithLimits',
   'decodeControlFrameWithLimits',

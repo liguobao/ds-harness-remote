@@ -2,6 +2,14 @@ import { z } from 'zod'
 
 export const TRANSPORT_UPGRADE_CAPABILITY = 'remote.transport.upgrade.v1' as const
 
+export const TRANSPORT_UPGRADE_METHODS = [
+  'remote.transport.upgrade.offer',
+  'remote.transport.upgrade.ice',
+  'remote.transport.upgrade.activate',
+  'remote.transport.upgrade.drain',
+  'remote.transport.upgrade.abort',
+] as const
+
 export const UPGRADE_SEQUENCE_HEADER_BYTES = 12
 export const MAX_REORDER_BUFFERED_FRAMES = 256
 export const MAX_REORDER_BUFFERED_BYTES = 4 * 1024 * 1024
