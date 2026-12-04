@@ -1,4 +1,5 @@
 import { WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES, type RemoteMessage } from './index.js'
+import { parseWireJson } from './wire-json.js'
 
 export const BINARY_WORKSPACE_READ_CAPABILITY = 'workspace.read.binary.v1' as const
 const MAGIC = Uint8Array.of(0x44, 0x53, 0x48, 0x52, 0x44, 1, 0, 0)
@@ -44,7 +45,7 @@ export function decodeBinaryWorkspaceRead(data: Uint8Array | string): unknown | 
   if (headerBytes < 1 || headerBytes > MAX_HEADER_BYTES || chunkBytes < 1 || chunkBytes > WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES) {
     throw new Error('Invalid binary workspace chunk bounds')
   }
-  const message: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data.subarray(PREFIX_BYTES, chunkStart)))
+  const message = parseWireJson(data.subarray(PREFIX_BYTES, chunkStart))
   const result = chunkResult(message)
   if (result === undefined || 'data' in result) throw new Error('Invalid binary workspace chunk header')
   result.data = data.subarray(chunkStart)

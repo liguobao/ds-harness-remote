@@ -1,9 +1,8 @@
 // Validates the Android notification string resources and strings.xml writer
 // exported by the real plugins/with-remote-foreground-service.js config plugin.
 //
-// The shared live-task logic (backendBadge, pickActiveLiveTask, and
-// foregroundService fallbacks) is tested in
-// packages/app-core/tests/live-task-notification.test.ts.
+// The shared live-task logic (pickActiveLiveTask and foregroundService
+// fallbacks) is tested in packages/app-core/tests/live-task-notification.test.ts.
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'

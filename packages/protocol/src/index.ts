@@ -1,5 +1,7 @@
 export { LAN_UPLOAD_CAPABILITY, LAN_UPLOAD_MIN_BYTES, LAN_UPLOAD_TICKET_MS, LAN_UPLOAD_CONNECT_MS, lanUploadScopeSchema, lanUploadRequestSchema, lanUploadOfferSchema, isLanUploadAddress, validateLanUploadOffer, createLanUploadPrologue, type LanUploadOffer } from './lan-upload.js'
+import { TRANSPORT_UPGRADE_METHODS } from './transport-upgrade.js'
 export {
+  TRANSPORT_UPGRADE_METHODS,
   TRANSPORT_UPGRADE_CAPABILITY,
   UPGRADE_SEQUENCE_HEADER_BYTES,
   MAX_REORDER_BUFFERED_FRAMES,
@@ -235,6 +237,7 @@ export const sessionTransferMethods = [
 ] as const
 
 export const rpcMethods = [
+  ...TRANSPORT_UPGRADE_METHODS,
   ...sessionTransferMethods,
   ...attentionRpcMethods,
   ...WORKSPACE_GIT_METHODS,

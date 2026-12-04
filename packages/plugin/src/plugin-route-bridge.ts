@@ -9,7 +9,13 @@ import { worktreeBranchSchema, worktreeNameSchema } from './worktree-input.js'
 /** Local plugin web routes forwardable over the authenticated channel (POST only). */
 export const PLUGIN_ROUTE_ALLOWLIST = ['api/bot', 'api/session/uploadFileBinary', 'plugin/git-worktree/worktree'] as const
 
-/** DS-Bot v0.4.1 team channel endpoints + legacy compat; computer-only and dsh-update-install stay local. */
+/**
+ * DS-Bot v0.4.6 team channel endpoints + legacy compat; computer-only and dsh-update-install stay local.
+ * Upstream endpoints kept as-is even where 0.4.5+ retires them: `bot-move-to-background`,
+ * `bot-stop-task` and `bot-task-send` now return `bot/unsupported` on 0.4.5+ Hosts
+ * (`bot-task-read` stays a live read-only archive view); older Hosts still accept them.
+ * `provider-models-save` is our compat entry for DS-Bot <0.4.6 Hosts only.
+ */
 export const BOT_REMOTE_OPERATIONS = [
   'abandon-work', 'add-agent', 'agent-adopt', 'agent-archive', 'agent-chat',
   'agent-rename', 'agent-session', 'answer-question', 'approval-answer', 'avatar',
@@ -34,8 +40,8 @@ export const BOT_REMOTE_OPERATIONS = [
   'markdown-image', 'memory-add', 'memory-ask', 'memory-edit', 'memory-forget',
   'memory-history', 'memory-layer', 'memory-move', 'memory-pin', 'memory-restore',
   'memory-tidy-undo', 'memory-view', 'models', 'new-part', 'notices',
-  'presets', 'private-release', 'provider-add', 'provider-key', 'provider-models',
-  'provider-models-save', 'provider-remove', 'providers', 'recover-session', 'remove-agent',
+  'presets', 'private-release', 'provider-add', 'provider-detail', 'provider-key', 'provider-models',
+  'provider-remove', 'provider-save', 'providers', 'recover-session', 'remove-agent',
   'repo-stars', 'resume', 'resume-room-pause', 'resume-work', 'room-chat',
   'room-progress', 'room-todo', 'run-stats', 'schedule-create', 'schedule-delete',
   'schedule-pause', 'schedules', 'secret-allow', 'secret-cancel', 'secret-decrypt',
@@ -47,8 +53,10 @@ export const BOT_REMOTE_OPERATIONS = [
   'stop-room-work', 'task-cancel', 'task-note', 'team-workspace', 'thinking',
   'update-bot', 'update-check', 'update-install', 'update-room', 'usage',
   'usage-summary', 'view-reply',
-  // Legacy compat for DS-Bot <0.4.0 Hosts.
+  // Legacy compat: pre-DS-Bot Hosts.
   'btw', 'btw-cancel', 'room-continue', 'bot-new-part', 'bot-open-part',
+  // Legacy compat: DS-Bot <0.4.6 Hosts (0.4.6 replaced it with provider-detail/provider-save).
+  'provider-models-save',
 ] as const
 
 /** Shared allowlist set for both `api/bot` and `dsBot/call` validation. */

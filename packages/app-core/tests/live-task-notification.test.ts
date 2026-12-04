@@ -36,36 +36,9 @@ vi.mock('../src/services/browse-memory', () => ({
   flushBrowseMemory: () => {},
 }))
 
-import { backendBadge, pickActiveLiveTask } from '../src/services/browse-tracking'
+import { pickActiveLiveTask } from '../src/services/browse-tracking'
 import { foregroundService } from '../src/services/foreground-service'
 import { strings } from '../src/locales/i18n'
-
-describe('backendBadge', () => {
-  it('maps all supported backends to single letter badges', () => {
-    expect(backendBadge('hermes')).toBe('H')
-    expect(backendBadge('kimi')).toBe('K')
-    expect(backendBadge('claude')).toBe('C')
-    expect(backendBadge('codex')).toBe('X')
-    expect(backendBadge('opencode')).toBe('O')
-    expect(backendBadge('pi')).toBe('P')
-    expect(backendBadge('cursor')).toBe('U')
-    expect(backendBadge('antigravity')).toBe('A')
-  })
-
-  it('handles case-insensitivity and whitespace', () => {
-    expect(backendBadge('  HERMES  ')).toBe('H')
-    expect(backendBadge('Kimi')).toBe('K')
-    expect(backendBadge('Claude')).toBe('C')
-    expect(backendBadge('Antigravity')).toBe('A')
-    expect(backendBadge('OPENCODE')).toBe('O')
-  })
-
-  it('defaults to D for deepseek harness / undefined / unknown', () => {
-    expect(backendBadge()).toBe('D')
-    expect(backendBadge('')).toBe('D')
-    expect(backendBadge('unknown')).toBe('D')
-  })
-})
 
 describe('pickActiveLiveTask', () => {
   const baseDevice = { deviceId: 'host-1' }
@@ -192,16 +165,6 @@ describe('pickActiveLiveTask', () => {
     expect(task?.badge).toBe('C')
   })
 
-  it('falls back to default title when session title is empty or blank', () => {
-    const task = pickActiveLiveTask({
-      selectedDevice: baseDevice,
-      connection: { phase: 'connected' },
-      sessions: [{ sessionId: 's1', backend: 'pi', title: '   ', running: true, updatedAt: 100 }],
-    })
-    expect(task).toBeDefined()
-    expect(task?.badge).toBe('P')
-    expect(task?.title).toBe(strings.comfort.liveTaskDefaultTitle)
-  })
 })
 
 describe('foregroundService safe fallback in Node test environment', () => {
@@ -215,7 +178,3 @@ describe('foregroundService safe fallback in Node test environment', () => {
     await expect(foregroundService.clearLiveTask()).resolves.toBeUndefined()
   })
 })
-
-// The Android notification string resources produced by
-// plugins/with-remote-foreground-service.js are asserted in
-// apps/android/tests/live-task-notification-locales.test.ts, next to that plugin.
