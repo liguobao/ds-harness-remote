@@ -120325,7 +120325,7 @@ var workspaceSearchPayloadSchema = external_exports.object({ args: external_expo
     respectGitignore: external_exports.boolean()
   }).strict()
 }).strict() }).strict();
-var MAX_ACTIVE_STREAMS3 = MAX_ALPHA_STREAMS_PER_CONNECTION;
+var MAX_ACTIVE_STREAMS3 = 64;
 var MAX_ACTIVE_TRANSFERS3 = MAX_ACTIVE_TRANSFERS_PER_DIRECTION;
 var DEFAULT_CALL_TIMEOUT_MS = 6e4;
 var SPEECH_TRANSCRIBE_TIMEOUT_MS3 = 3 * 6e4;

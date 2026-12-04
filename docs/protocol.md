@@ -1212,7 +1212,7 @@ Host 设置平面允许已认证且通过本地 identity 固定的 Remote peer �
 
 Open Params：`{ "streamId", "endpoint", "payload" }`；Close Params：`{ "streamId" }`。
 `endpoint` 可为 allowlisted stream Remote（例如 `workspace/follow`、`session/follow`、
-`session/control`）或 `$events`。每个 authenticated connection 最多 16 条 alpha stream；
+`session/control`）或 `$events`。每个 authenticated connection 最多 64 条 Harness Remote stream；
 stream id、取消和断开清理均按 `connectionId` 隔离。
 
 `session/follow` 与 `session/page` 复用官方 `SessionAddress`：仅 catalog 明确标记
