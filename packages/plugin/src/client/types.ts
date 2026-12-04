@@ -17,6 +17,7 @@ export interface RemoteStatus {
   workspaceSelection?: RemoteWorkspaceSelection
   available: boolean
   controlUnavailable?: boolean
+  remoteToolsEnabled?: boolean
   startupError?: {
     code: string
     message: string

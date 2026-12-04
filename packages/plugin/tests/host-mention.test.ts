@@ -424,7 +424,7 @@ describe('installRemoteHostMentionSource', () => {
 
             currentDevices = [{ deviceId: 'host-3', name: 'Offline PC', platform: 'win32', online: false }]
             expect(await registeredSource!.candidates({}, { query: '' })).toEqual([])
-            expect(control.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(1)
+            expect(control.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(3)
 
             dispose()
             expect(unregister).toHaveBeenCalledTimes(1)
@@ -515,9 +515,10 @@ describe('installRemoteHostMentionSource', () => {
             expect(attempts).toBe(2)
             expect(registerSource).not.toHaveBeenCalled()
             expect(remoteTools.read()).toBe(false)
-            expect(listenerCount()).toBe(0)
+            expect(listenerCount()).toBe(1)
             expect(vi.getTimerCount()).toBe(0)
             dispose()
+            expect(listenerCount()).toBe(0)
             vi.useRealTimers()
           }
         },
@@ -568,13 +569,14 @@ describe('installRemoteHostMentionSource', () => {
           expect(settingsAttempts).toBe(2)
           expect(registerSource).toHaveBeenCalledTimes(1)
           expect(remoteTools.read()).toBe(true)
-          expect(listenerCount()).toBe(0)
+          expect(listenerCount()).toBe(1)
           expect(vi.getTimerCount()).toBe(0)
 
           expect(await registeredSource!.candidates({}, { query: '' })).toHaveLength(1)
-          expect(control.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(2)
+          expect(control.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(3)
           expect(control.mock.calls.filter(([endpoint]) => endpoint === 'devices')).toHaveLength(1)
           dispose()
+          expect(listenerCount()).toBe(0)
         },
       },
       {
@@ -620,9 +622,10 @@ describe('installRemoteHostMentionSource', () => {
           await flushMicrotasks()
 
           expect(registerSource).not.toHaveBeenCalled()
-          expect(listenerCount()).toBe(0)
+          expect(listenerCount()).toBe(1)
           expect(vi.getTimerCount()).toBe(0)
           dispose()
+          expect(listenerCount()).toBe(0)
         },
       },
       {
@@ -669,9 +672,10 @@ describe('installRemoteHostMentionSource', () => {
           await flushMicrotasks()
           expect(attempts).toBe(3)
           expect(registerSource).toHaveBeenCalledTimes(1)
-          expect(listenerCount()).toBe(0)
+          expect(listenerCount()).toBe(1)
           expect(vi.getTimerCount()).toBe(0)
           dispose()
+          expect(listenerCount()).toBe(0)
         },
       },
       {
@@ -754,7 +758,7 @@ describe('installRemoteHostMentionSource', () => {
         },
       },
       {
-        name: 'confirmed enabled skips settings.get while uninitialized falls back to settings.get and respects abort',
+        name: 'revalidates settings.get in candidates(), caches unsupported legacy Hosts, and respects abort',
         run: async () => {
           stubDocumentEvents()
           const hostCache = new Map<string, RemoteDevice>()
@@ -763,6 +767,9 @@ describe('installRemoteHostMentionSource', () => {
           let shouldAbortDevices = false
           let shouldDisableDuringDevices = false
           const control = vi.fn(async (endpoint: string) => {
+            if (endpoint === 'settings.get') {
+              return { config: { remoteTools: { enabled: true } } }
+            }
             if (endpoint === 'devices') {
               if (shouldAbortDevices) abortDuringDevices.abort()
               if (shouldDisableDuringDevices) remoteTools.publish(false)
@@ -794,8 +801,7 @@ describe('installRemoteHostMentionSource', () => {
 
           const first = await sourceFromInstall!.candidates({}, { query: '' })
           expect(first).toHaveLength(1)
-          expect(control).toHaveBeenCalledTimes(1)
-          expect(control).toHaveBeenCalledWith('devices')
+          expect(control.mock.calls.map(([endpoint]) => endpoint)).toEqual(['settings.get', 'devices'])
 
           hostCache.clear()
           shouldAbortDevices = true
@@ -842,7 +848,7 @@ describe('installRemoteHostMentionSource', () => {
           expect(await enabledStandalone.candidates({}, { query: '' })).toHaveLength(1)
           expect(enabledPref.read()).toBe(true)
           expect(await enabledStandalone.candidates({}, { query: '' })).toHaveLength(1)
-          expect(enabledControl.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(1)
+          expect(enabledControl.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(2)
           expect(enabledControl.mock.calls.filter(([endpoint]) => endpoint === 'devices')).toHaveLength(2)
 
           const transientPref = createRemoteToolsPreference()
@@ -995,5 +1001,191 @@ describe('installRemoteHostMentionSource', () => {
     expect(remoteTools.read()).toBe(true)
 
     unmount()
+  })
+
+  it('unmounts @ host source when remoteTools.enabled changes outside the current settings page', async () => {
+    await runScenarios([
+      {
+        name: 'external disable detected by candidates() unmounts source and clears hostCache without calling devices',
+        run: async () => {
+          const doc = stubDocumentEvents()
+          const hostCache = new Map<string, RemoteDevice>()
+          const unregister = vi.fn()
+          let registeredSource: InputTriggerSourceLike | undefined
+          const registerSource = vi.fn((source: InputTriggerSourceLike) => {
+            registeredSource = source
+            return unregister
+          })
+          const { feed } = createFakeStatusFeed({
+            mode: 'local',
+            available: true,
+            hostAuthorizationAvailable: true,
+          })
+          const remoteTools = createRemoteToolsPreference()
+          let externalEnabled = true
+          const control = vi.fn(async (endpoint: string) => {
+            if (endpoint === 'settings.get') return { config: { remoteTools: { enabled: externalEnabled } } }
+            if (endpoint === 'devices') return [{ deviceId: 'host-1', name: 'Office Mac', platform: 'darwin', online: true }]
+            return []
+          })
+
+          const dispose = installRemoteHostMentionSource({
+            inputTriggers: { registerSource },
+            control: control as any,
+            statusFeed: feed,
+            remoteTools,
+            t: (key: string) => key,
+            icon: 'icon',
+            hostCache,
+          })
+
+          await flushMicrotasks()
+          expect(registerSource).toHaveBeenCalledTimes(1)
+          expect(remoteTools.read()).toBe(true)
+
+          expect(await registeredSource!.candidates({}, { query: '' })).toHaveLength(1)
+          expect(hostCache.size).toBe(1)
+
+          externalEnabled = false
+          const devicesCallsBefore = control.mock.calls.filter(([endpoint]) => endpoint === 'devices').length
+          expect(await registeredSource!.candidates({}, { query: '' })).toEqual([])
+          expect(control.mock.calls.filter(([endpoint]) => endpoint === 'devices')).toHaveLength(devicesCallsBefore)
+          expect(remoteTools.read()).toBe(false)
+          expect(unregister).toHaveBeenCalledTimes(1)
+          expect(doc.removeEventListener).toHaveBeenCalledTimes(1)
+          expect(hostCache.size).toBe(0)
+          dispose()
+        },
+      },
+      {
+        name: 'statusFeed remoteToolsEnabled push unmounts and remounts immediately without overwriting local toggles on unchanged frames',
+        run: async () => {
+          const doc = stubDocumentEvents()
+          const hostCache = new Map<string, RemoteDevice>()
+          const unregister = vi.fn()
+          let registeredSource: InputTriggerSourceLike | undefined
+          const registerSource = vi.fn((source: InputTriggerSourceLike) => {
+            registeredSource = source
+            return unregister
+          })
+          const { feed, emit, listenerCount } = createFakeStatusFeed({
+            mode: 'local',
+            available: true,
+            hostAuthorizationAvailable: true,
+            remoteToolsEnabled: true,
+          })
+          const remoteTools = createRemoteToolsPreference()
+          const control = vi.fn(async (endpoint: string) => {
+            if (endpoint === 'devices') return [{ deviceId: 'host-1', name: 'Office Mac', platform: 'darwin', online: true }]
+            throw new Error(`unexpected control endpoint: ${endpoint}`)
+          })
+
+          const dispose = installRemoteHostMentionSource({
+            inputTriggers: { registerSource },
+            control: control as any,
+            statusFeed: feed,
+            remoteTools,
+            t: (key: string) => key,
+            icon: 'icon',
+            hostCache,
+          })
+
+          expect(registerSource).toHaveBeenCalledTimes(1)
+          expect(remoteTools.read()).toBe(true)
+          expect(listenerCount()).toBe(1)
+
+          // Simulate populated cache before another client disables Remote Tools.
+          hostCache.set('Office Mac', { deviceId: 'host-1', name: 'Office Mac', platform: 'darwin', online: true })
+          emit({
+            mode: 'local',
+            available: true,
+            hostAuthorizationAvailable: true,
+            remoteToolsEnabled: false,
+          })
+          expect(remoteTools.read()).toBe(false)
+          expect(unregister).toHaveBeenCalledTimes(1)
+          expect(doc.removeEventListener).toHaveBeenCalledTimes(1)
+          expect(hostCache.size).toBe(0)
+          expect(registeredSource).toBeDefined()
+
+          // External re-enable remounts immediately.
+          emit({
+            mode: 'local',
+            available: true,
+            hostAuthorizationAvailable: true,
+            remoteToolsEnabled: true,
+          })
+          expect(remoteTools.read()).toBe(true)
+          expect(registerSource).toHaveBeenCalledTimes(2)
+          expect(doc.addEventListener).toHaveBeenCalledTimes(2)
+
+          // Unchanged remoteToolsEnabled on an unrelated status frame must not clobber a newer local toggle.
+          remoteTools.publish(false)
+          expect(unregister).toHaveBeenCalledTimes(2)
+          emit({
+            mode: 'local',
+            available: true,
+            hostAuthorizationAvailable: true,
+            remoteToolsEnabled: true,
+          })
+          expect(remoteTools.read()).toBe(false)
+          expect(registerSource).toHaveBeenCalledTimes(2)
+
+          dispose()
+          expect(listenerCount()).toBe(0)
+        },
+      },
+      {
+        name: 'controlUnavailable recovery re-probes settings.get and unmounts when disabled externally',
+        run: async () => {
+          const doc = stubDocumentEvents()
+          const hostCache = new Map<string, RemoteDevice>()
+          const unregister = vi.fn()
+          const registerSource = vi.fn(() => unregister)
+          const { feed, emit } = createFakeStatusFeed()
+          const remoteTools = createRemoteToolsPreference()
+          let externalEnabled = true
+          const control = vi.fn(async (endpoint: string) => {
+            if (endpoint === 'settings.get') return { config: { remoteTools: { enabled: externalEnabled } } }
+            return []
+          })
+
+          const dispose = installRemoteHostMentionSource({
+            inputTriggers: { registerSource },
+            control: control as any,
+            statusFeed: feed,
+            remoteTools,
+            t: (key: string) => key,
+            icon: 'icon',
+            hostCache,
+          })
+
+          await flushMicrotasks()
+          expect(registerSource).toHaveBeenCalledTimes(1)
+          hostCache.set('Office Mac', { deviceId: 'host-1', name: 'Office Mac', platform: 'darwin', online: true })
+
+          emit({
+            mode: 'local',
+            available: false,
+            controlUnavailable: true,
+            hostAuthorizationAvailable: false,
+          })
+          externalEnabled = false
+          emit({
+            mode: 'local',
+            available: true,
+            controlUnavailable: false,
+            hostAuthorizationAvailable: true,
+          })
+
+          await flushMicrotasks()
+          expect(remoteTools.read()).toBe(false)
+          expect(unregister).toHaveBeenCalledTimes(1)
+          expect(doc.removeEventListener).toHaveBeenCalledTimes(1)
+          expect(hostCache.size).toBe(0)
+          dispose()
+        },
+      },
+    ])
   })
 })

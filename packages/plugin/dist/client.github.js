@@ -3947,29 +3947,27 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     let code = reason.code;
     return code === "METHOD_NOT_FOUND" || code === "METHOD_NOT_ALLOWED" || code === "FEATURE_NOT_SUPPORTED";
   }
-  function createRemoteHostMentionSource(deps) {
+  function createSource(deps, settingsSupport) {
     return {
       trigger: "@",
       name: "\u4E3B\u673A",
       order: -20,
       showGroupTitle: !1,
       candidates: async (_session, request) => {
-        let enabled = deps.remoteTools.read();
-        if (enabled === !1 || request.signal?.aborted) return [];
-        if (enabled === void 0) {
+        if (deps.remoteTools.read() === !1 || request.signal?.aborted) return [];
+        if (!settingsSupport.unsupported) {
           let settings;
           try {
             settings = await deps.control("settings.get");
           } catch (reason) {
             if (request.signal?.aborted || deps.remoteTools.read() === !1) return [];
             if (!isUnsupportedSettingsEndpointError(reason)) return [];
-            deps.remoteTools.read() === void 0 && deps.remoteTools.publish(!0);
+            settingsSupport.unsupported = !0, deps.remoteTools.read() === void 0 && deps.remoteTools.publish(!0);
           }
           if (request.signal?.aborted || deps.remoteTools.read() === !1) return [];
           if (settings !== void 0) {
-            if (settings.config?.remoteTools?.enabled === !1)
-              return deps.remoteTools.publish(!1), [];
-            deps.remoteTools.read() === void 0 && deps.remoteTools.publish(!0);
+            let nextEnabled = settings.config?.remoteTools?.enabled !== !1;
+            if (deps.remoteTools.publish(nextEnabled), !nextEnabled) return [];
           }
         }
         let devices = await deps.control("devices").catch(() => []);
@@ -3993,13 +3991,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   function installRemoteHostMentionSource(options) {
     if (options.isHostcTunnel) return () => {
     };
-    let hostCache = options.hostCache ?? /* @__PURE__ */ new Map(), retryDelaysMs = options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS, source = createRemoteHostMentionSource({
+    let hostCache = options.hostCache ?? /* @__PURE__ */ new Map(), retryDelaysMs = options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS, settingsSupport = { unsupported: !1 }, source = createSource({
       control: options.control,
       remoteTools: options.remoteTools,
       t: options.t,
       icon: options.icon,
       hostCache
-    }), disposed = !1, unregisterSource, clickBound = !1, probing = !1, retryIndex = 0, retryTimer, unsubscribeStatus, stopHostFileOpen = (event) => {
+    }, settingsSupport), disposed = !1, unregisterSource, clickBound = !1, probing = !1, retryIndex = 0, retryTimer, preferenceVersion = 0, lastStatusRemoteToolsEnabled, wasControlUnavailable = !1, stopHostFileOpen = (event) => {
       if (typeof Element > "u") return;
       let target = event.target instanceof Element ? event.target.closest('button,[role="button"],a') ?? event.target : void 0;
       if (!(target instanceof Element)) return;
@@ -4022,51 +4020,55 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         unregisterSource = void 0, unregister();
       }
       hostCache.clear();
-    }, clearRetry = () => {
-      if (retryTimer !== void 0 && (clearTimeout(retryTimer), retryTimer = void 0), unsubscribeStatus !== void 0) {
-        let unsubscribe = unsubscribeStatus;
-        unsubscribeStatus = void 0, unsubscribe();
-      }
+    }, clearRetryTimer = () => {
+      retryTimer !== void 0 && (clearTimeout(retryTimer), retryTimer = void 0);
     }, sync = () => {
       let enabled = options.remoteTools.read();
-      enabled === !0 ? (clearRetry(), mount()) : enabled === !1 && (clearRetry(), unmount());
-    }, scheduleRetry = () => {
-      if (!(disposed || options.remoteTools.read() !== void 0)) {
-        if (unsubscribeStatus === void 0) {
-          let ignoreInitialStatusReplay = !0;
-          unsubscribeStatus = options.statusFeed.subscribe((status) => {
-            if (ignoreInitialStatusReplay) {
-              ignoreInitialStatusReplay = !1;
-              return;
-            }
-            !disposed && options.remoteTools.read() === void 0 && status.controlUnavailable !== !0 && probe();
-          }), ignoreInitialStatusReplay = !1;
-        }
-        if (retryTimer === void 0 && retryIndex < retryDelaysMs.length) {
-          let delayMs = retryDelaysMs[retryIndex++];
-          retryTimer = setTimeout(() => {
-            retryTimer = void 0, probe();
-          }, delayMs);
-        }
+      enabled === !0 ? (clearRetryTimer(), mount()) : enabled === !1 && (clearRetryTimer(), unmount());
+    }, scheduleRetryTimer = () => {
+      if (!(disposed || options.remoteTools.read() !== void 0) && retryTimer === void 0 && retryIndex < retryDelaysMs.length) {
+        let delayMs = retryDelaysMs[retryIndex++];
+        retryTimer = setTimeout(() => {
+          retryTimer = void 0, probe(!1);
+        }, delayMs);
       }
-    }, probe = async () => {
-      if (disposed || probing || options.remoteTools.read() !== void 0) return;
+    }, probe = async (force = !1) => {
+      if (disposed || probing || !force && options.remoteTools.read() !== void 0) return;
       probing = !0;
-      let shouldRetry = !1;
+      let startVersion = preferenceVersion, shouldRetry = !1;
       try {
         let settings = await options.control("settings.get");
-        if (disposed || options.remoteTools.read() !== void 0) return;
-        clearRetry(), options.remoteTools.publish(settings?.config?.remoteTools?.enabled !== !1);
+        if (disposed || preferenceVersion !== startVersion) return;
+        clearRetryTimer(), options.remoteTools.publish(settings?.config?.remoteTools?.enabled !== !1);
       } catch (reason) {
-        if (disposed || options.remoteTools.read() !== void 0) return;
-        isUnsupportedSettingsEndpointError(reason) ? (clearRetry(), options.remoteTools.publish(!0)) : shouldRetry = !0;
+        if (disposed || preferenceVersion !== startVersion) return;
+        isUnsupportedSettingsEndpointError(reason) ? (settingsSupport.unsupported = !0, clearRetryTimer(), options.remoteTools.read() === void 0 && options.remoteTools.publish(!0)) : options.remoteTools.read() === void 0 && (shouldRetry = !0);
       } finally {
         probing = !1;
       }
-      shouldRetry && scheduleRetry();
-    }, unsubscribePreference = options.remoteTools.subscribe(sync);
-    return options.remoteTools.read() !== void 0 ? sync() : probe(), () => {
-      disposed = !0, clearRetry(), unsubscribePreference(), unmount();
+      shouldRetry && scheduleRetryTimer();
+    }, unsubscribePreference = options.remoteTools.subscribe(() => {
+      preferenceVersion += 1, sync();
+    }), ignoreInitialStatusReplay = !0, unsubscribeStatus = options.statusFeed.subscribe((status) => {
+      if (disposed) return;
+      if (status.controlUnavailable === !0) {
+        wasControlUnavailable = !0, ignoreInitialStatusReplay = !1;
+        return;
+      }
+      let recoveredFromUnavailable = wasControlUnavailable;
+      if (wasControlUnavailable = !1, typeof status.remoteToolsEnabled == "boolean") {
+        let previousStatusValue = lastStatusRemoteToolsEnabled;
+        lastStatusRemoteToolsEnabled = status.remoteToolsEnabled, clearRetryTimer(), (options.remoteTools.read() === void 0 || previousStatusValue !== void 0 && previousStatusValue !== status.remoteToolsEnabled || previousStatusValue === void 0 && !ignoreInitialStatusReplay && options.remoteTools.read() !== status.remoteToolsEnabled) && options.remoteTools.publish(status.remoteToolsEnabled), ignoreInitialStatusReplay = !1;
+        return;
+      }
+      if (ignoreInitialStatusReplay) {
+        ignoreInitialStatusReplay = !1;
+        return;
+      }
+      (options.remoteTools.read() === void 0 || recoveredFromUnavailable) && probe(recoveredFromUnavailable);
+    });
+    return ignoreInitialStatusReplay = !1, options.remoteTools.read() !== void 0 ? sync() : probe(!1), () => {
+      disposed = !0, clearRetryTimer(), unsubscribeStatus(), unsubscribePreference(), unmount();
     };
   }
 
@@ -7883,7 +7885,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       }
   }
   function createStatusFeed(options) {
-    let listeners = /* @__PURE__ */ new Set(), pollIntervalMs = options.pollIntervalMs ?? 1500, openTimeoutMs = options.openTimeoutMs ?? 4e3, createSource = options.createSource ?? ((url) => new EventSource(url)), status, source, openTimer, pollTimer, publish = (next) => {
+    let listeners = /* @__PURE__ */ new Set(), pollIntervalMs = options.pollIntervalMs ?? 1500, openTimeoutMs = options.openTimeoutMs ?? 4e3, createSource2 = options.createSource ?? ((url) => new EventSource(url)), status, source, openTimer, pollTimer, publish = (next) => {
       status = next;
       for (let listener of [...listeners]) listener(next);
     }, teardown = () => {
@@ -7898,7 +7900,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     }, openStream = () => {
       let opened;
       try {
-        opened = createSource(options.url);
+        opened = createSource2(options.url);
       } catch {
         fallbackToPolling("unsupported");
         return;

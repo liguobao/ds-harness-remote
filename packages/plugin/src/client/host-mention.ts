@@ -57,7 +57,10 @@ function isUnsupportedSettingsEndpointError(reason: unknown): boolean {
   return code === 'METHOD_NOT_FOUND' || code === 'METHOD_NOT_ALLOWED' || code === 'FEATURE_NOT_SUPPORTED'
 }
 
-export function createRemoteHostMentionSource(deps: RemoteHostMentionSourceDeps): InputTriggerSourceLike {
+function createSource(
+  deps: RemoteHostMentionSourceDeps,
+  settingsSupport: { unsupported: boolean },
+): InputTriggerSourceLike {
   return {
     trigger: '@',
     name: '主机',
@@ -66,24 +69,21 @@ export function createRemoteHostMentionSource(deps: RemoteHostMentionSourceDeps)
     candidates: async (_session, request) => {
       const enabled = deps.remoteTools.read()
       if (enabled === false || request.signal?.aborted) return []
-      if (enabled === undefined) {
+      if (!settingsSupport.unsupported) {
         let settings: { config?: { remoteTools?: { enabled?: boolean } } } | undefined
         try {
           settings = await deps.control<{ config?: { remoteTools?: { enabled?: boolean } } }>('settings.get')
         } catch (reason) {
           if (request.signal?.aborted || deps.remoteTools.read() === false) return []
           if (!isUnsupportedSettingsEndpointError(reason)) return []
+          settingsSupport.unsupported = true
           if (deps.remoteTools.read() === undefined) deps.remoteTools.publish(true)
         }
         if (request.signal?.aborted || deps.remoteTools.read() === false) return []
         if (settings !== undefined) {
-          if (settings.config?.remoteTools?.enabled === false) {
-            deps.remoteTools.publish(false)
-            return []
-          }
-          if (deps.remoteTools.read() === undefined) {
-            deps.remoteTools.publish(true)
-          }
+          const nextEnabled = settings.config?.remoteTools?.enabled !== false
+          deps.remoteTools.publish(nextEnabled)
+          if (!nextEnabled) return []
         }
       }
       const devices = await deps.control<RemoteDevice[]>('devices').catch(() => [])
@@ -113,18 +113,23 @@ export function createRemoteHostMentionSource(deps: RemoteHostMentionSourceDeps)
   }
 }
 
+export function createRemoteHostMentionSource(deps: RemoteHostMentionSourceDeps): InputTriggerSourceLike {
+  return createSource(deps, { unsupported: false })
+}
+
 export function installRemoteHostMentionSource(options: InstallRemoteHostMentionOptions): () => void {
   if (options.isHostcTunnel) return () => {}
 
   const hostCache = options.hostCache ?? new Map<string, RemoteDevice>()
   const retryDelaysMs = options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS
-  const source = createRemoteHostMentionSource({
+  const settingsSupport = { unsupported: false }
+  const source = createSource({
     control: options.control,
     remoteTools: options.remoteTools,
     t: options.t,
     icon: options.icon,
     hostCache,
-  })
+  }, settingsSupport)
 
   let disposed = false
   let unregisterSource: (() => void) | undefined
@@ -132,7 +137,9 @@ export function installRemoteHostMentionSource(options: InstallRemoteHostMention
   let probing = false
   let retryIndex = 0
   let retryTimer: ReturnType<typeof setTimeout> | undefined
-  let unsubscribeStatus: (() => void) | undefined
+  let preferenceVersion = 0
+  let lastStatusRemoteToolsEnabled: boolean | undefined
+  let wasControlUnavailable = false
 
   const stopHostFileOpen = (event: Event): void => {
     if (typeof Element === 'undefined') return
@@ -181,88 +188,111 @@ export function installRemoteHostMentionSource(options: InstallRemoteHostMention
     hostCache.clear()
   }
 
-  const clearRetry = (): void => {
+  const clearRetryTimer = (): void => {
     if (retryTimer !== undefined) {
       clearTimeout(retryTimer)
       retryTimer = undefined
-    }
-    if (unsubscribeStatus !== undefined) {
-      const unsubscribe = unsubscribeStatus
-      unsubscribeStatus = undefined
-      unsubscribe()
     }
   }
 
   const sync = (): void => {
     const enabled = options.remoteTools.read()
     if (enabled === true) {
-      clearRetry()
+      clearRetryTimer()
       mount()
     } else if (enabled === false) {
-      clearRetry()
+      clearRetryTimer()
       unmount()
     }
   }
 
-  const scheduleRetry = (): void => {
+  const scheduleRetryTimer = (): void => {
     if (disposed || options.remoteTools.read() !== undefined) return
-    if (unsubscribeStatus === undefined) {
-      let ignoreInitialStatusReplay = true
-      unsubscribeStatus = options.statusFeed.subscribe(status => {
-        if (ignoreInitialStatusReplay) {
-          ignoreInitialStatusReplay = false
-          return
-        }
-        if (!disposed && options.remoteTools.read() === undefined && status.controlUnavailable !== true) {
-          void probe()
-        }
-      })
-      ignoreInitialStatusReplay = false
-    }
     if (retryTimer === undefined && retryIndex < retryDelaysMs.length) {
       const delayMs = retryDelaysMs[retryIndex++]!
       retryTimer = setTimeout(() => {
         retryTimer = undefined
-        void probe()
+        void probe(false)
       }, delayMs)
     }
   }
 
-  const probe = async (): Promise<void> => {
-    if (disposed || probing || options.remoteTools.read() !== undefined) return
+  const probe = async (force = false): Promise<void> => {
+    if (disposed || probing || (!force && options.remoteTools.read() !== undefined)) return
     probing = true
+    const startVersion = preferenceVersion
     let shouldRetry = false
     try {
       const settings = await options.control<{ config?: { remoteTools?: { enabled?: boolean } } }>('settings.get')
-      if (disposed || options.remoteTools.read() !== undefined) return
-      clearRetry()
+      if (disposed || preferenceVersion !== startVersion) return
+      clearRetryTimer()
       options.remoteTools.publish(settings?.config?.remoteTools?.enabled !== false)
     } catch (reason) {
-      if (disposed || options.remoteTools.read() !== undefined) return
+      if (disposed || preferenceVersion !== startVersion) return
       if (isUnsupportedSettingsEndpointError(reason)) {
         // Older Hosts without settings.get still expose the @ host source;
         // showGroupTitle: false keeps the pending menu from flashing a header.
-        clearRetry()
-        options.remoteTools.publish(true)
-      } else {
+        settingsSupport.unsupported = true
+        clearRetryTimer()
+        if (options.remoteTools.read() === undefined) options.remoteTools.publish(true)
+      } else if (options.remoteTools.read() === undefined) {
         shouldRetry = true
       }
     } finally {
       probing = false
     }
-    if (shouldRetry) scheduleRetry()
+    if (shouldRetry) scheduleRetryTimer()
   }
 
-  const unsubscribePreference = options.remoteTools.subscribe(sync)
+  const unsubscribePreference = options.remoteTools.subscribe(() => {
+    preferenceVersion += 1
+    sync()
+  })
+
+  let ignoreInitialStatusReplay = true
+  const unsubscribeStatus = options.statusFeed.subscribe(status => {
+    if (disposed) return
+    if (status.controlUnavailable === true) {
+      wasControlUnavailable = true
+      ignoreInitialStatusReplay = false
+      return
+    }
+    const recoveredFromUnavailable = wasControlUnavailable
+    wasControlUnavailable = false
+    if (typeof status.remoteToolsEnabled === 'boolean') {
+      const previousStatusValue = lastStatusRemoteToolsEnabled
+      lastStatusRemoteToolsEnabled = status.remoteToolsEnabled
+      clearRetryTimer()
+      if (
+        options.remoteTools.read() === undefined
+        || (previousStatusValue !== undefined && previousStatusValue !== status.remoteToolsEnabled)
+        || (previousStatusValue === undefined && !ignoreInitialStatusReplay && options.remoteTools.read() !== status.remoteToolsEnabled)
+      ) {
+        options.remoteTools.publish(status.remoteToolsEnabled)
+      }
+      ignoreInitialStatusReplay = false
+      return
+    }
+    if (ignoreInitialStatusReplay) {
+      ignoreInitialStatusReplay = false
+      return
+    }
+    if (options.remoteTools.read() === undefined || recoveredFromUnavailable) {
+      void probe(recoveredFromUnavailable)
+    }
+  })
+  ignoreInitialStatusReplay = false
+
   if (options.remoteTools.read() !== undefined) {
     sync()
   } else {
-    void probe()
+    void probe(false)
   }
 
   return () => {
     disposed = true
-    clearRetry()
+    clearRetryTimer()
+    unsubscribeStatus()
     unsubscribePreference()
     unmount()
   }
