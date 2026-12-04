@@ -53,6 +53,29 @@ describe('lending concurrency', () => {
   })
 })
 
+describe('lending failure privacy', () => {
+  it.each(['throw', 'finish'] as const)('does not forward provider details on %s', async mode => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['p::m'], devices: [] }] } })
+    const detail = 'private-provider-detail-example'
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_provider, model) => ({ id: model }),
+      stream: async function* () {
+        if (mode === 'throw') throw new Error(detail)
+        yield { type: 'finish', reason: { kind: 'error', failure: { code: detail, message: detail } } }
+      },
+    }
+    const host = new ModelShareHost(llm, store, undefined, 'a')
+    await host.open('a', { modelId: 'p::m', streamId: 'one', messages: [{}] })
+    const result = await host.drain('a', { streamId: 'one', waitMs: 1000 })
+    expect(result.finished?.reason).toBe('error')
+    expect(JSON.stringify(result)).not.toContain(detail)
+    host.closeAll()
+  })
+})
+
 async function temporaryStore(): Promise<ModelShareStoreFile> {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-model-share-'))
   directories.push(directory)

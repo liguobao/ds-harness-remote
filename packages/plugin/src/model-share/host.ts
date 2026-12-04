@@ -268,23 +268,26 @@ export class ModelShareHost {
         ...(request.reasoningEffort === undefined ? {} : { reasoningEffort: request.reasoningEffort }),
       }
       for await (const chunk of this.llm.stream(options)) {
-        active.chunks.push(chunk)
+        const safeChunk: StreamChunk = chunk.type === 'finish' && (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted')
+          ? { type: 'finish', reason: { kind: chunk.reason.kind, failure: { code: 'MODEL_SHARE_HOST_FAILED', message: 'The lending Host could not complete the model call.' } } }
+          : chunk
+        active.chunks.push(safeChunk)
         this.wake(active)
-        if (chunk.type === 'finish') {
-          active.finished = chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted'
+        if (safeChunk.type === 'finish') {
+          active.finished = safeChunk.reason.kind === 'error' || safeChunk.reason.kind === 'aborted'
             ? {
-                reason: chunk.reason.kind,
+                reason: safeChunk.reason.kind,
                 failure: {
-                  code: chunk.reason.failure.code,
-                  message: chunk.reason.failure.message,
+                  code: safeChunk.reason.failure.code,
+                  message: safeChunk.reason.failure.message,
                 },
               }
-            : { reason: chunk.reason.kind }
+            : { reason: safeChunk.reason.kind }
           break
         }
       }
       if (active.finished === undefined) active.finished = { reason: 'stop' }
-    } catch (error: unknown) {
+    } catch {
       // [model-sharing] Anything escaping the local stream is the Host's own
       // failure; the borrower must not see a raw internal error code.
       const code = 'INTERNAL_ERROR'
@@ -292,7 +295,7 @@ export class ModelShareHost {
         reason: 'error',
         failure: {
           code,
-          message: error instanceof Error ? error.message.slice(0, 500) : 'The Host could not run this model call.',
+          message: 'The lending Host could not complete the model call.',
         },
       }
       this.logger?.warn('model-share: stream failed', { streamId: active.streamId, reason: code })
