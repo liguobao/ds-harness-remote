@@ -19,11 +19,9 @@ native="$repo/apps/android/modules/remote-transport/android/src/main/java/io/git
 native_backup="$(mktemp)"
 cp "$native" "$native_backup"
 trap 'cp "$backup" "$gradle"; cp "$native_backup" "$native"; rm -f "$backup" "$native_backup"' EXIT
-python3 - "$native" "$repo/scripts/transport-bench/native-websocket-bench.kt.txt" <<'PYTHON'
+python3 - "$native" <<'PYTHON'
 import sys
 p=sys.argv[1];s=open(p).read().replace('payload.size <= 16384','payload.size <= 65535')
-s=s.replace('import android.util.Base64','import android.util.Base64\nimport okio.ByteString.Companion.toByteString')
-s=s.replace('    Name("RemoteWebRtcBinary")','    Name("RemoteWebRtcBinary")\n'+open(sys.argv[2]).read())
 open(p,'w').write(s)
 PYTHON
 python3 - "$gradle" <<'PY'
