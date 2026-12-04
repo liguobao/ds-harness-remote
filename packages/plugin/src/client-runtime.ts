@@ -230,8 +230,21 @@ export class ClientModeRuntime {
       hostName,
       models: () => [],
       open: async request => {
+        const openGeneration = generation
         const connection = await acquire()
-        const response = modelShareOpenResponseSchema.parse(await connection.remote.client.rpc('model.share.open', request, connection.signal))
+        if (generation !== openGeneration) throw new ClientModeError('CANCELLED', 'The borrowed-stream connection was released.')
+        let result: unknown
+        try {
+          result = await connection.remote.client.rpc('model.share.open', request, connection.signal)
+        } catch (error) {
+          if (generation !== openGeneration) void connection.remote.client.rpc('model.share.close', { streamId: request.streamId }, connection.signal).catch(() => undefined)
+          throw error
+        }
+        if (generation !== openGeneration) {
+          await connection.remote.client.rpc('model.share.close', { streamId: request.streamId }, connection.signal).catch(() => undefined)
+          throw new ClientModeError('CANCELLED', 'The borrowed-stream connection was released.')
+        }
+        const response = modelShareOpenResponseSchema.parse(result)
         if (response.streamId !== request.streamId) throw new ClientModeError('INVALID_MESSAGE', 'The lending Host returned an unexpected stream id.')
         streams.set(request.streamId, connection)
         return response

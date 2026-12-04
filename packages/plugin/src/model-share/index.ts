@@ -1,9 +1,7 @@
 /**
  * [model-sharing] Public surface of the cross-device model lending feature.
  *
- * Everything in this directory is additive: the upstream plugin keeps working
- * untouched when the feature is disabled, and the only edits outside this
- * folder are the three marked seams listed in DESIGN.md.
+ * Model sharing is wired into the plugin runtime and uses the shared protocol.
  */
 export {
   MODEL_SHARE_CAPABILITY,

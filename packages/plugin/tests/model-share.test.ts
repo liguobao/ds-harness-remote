@@ -44,6 +44,24 @@ describe('borrower retry schedule', () => {
 })
 
 describe('lending concurrency', () => {
+  it('bounds completed unread streams across connections until they are drained', async () => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, maxConcurrent: 1, rules: [{ models: ['p::m'], devices: [] }] } })
+    const llm: LlmLike = { listProviders: () => [], listModels: async () => [], resolveModelInfo: async (_p, id) => ({ id }), stream: async function* () {} }
+    const shared: { active: number; retained?: number } = { active: 0 }
+    const first = new ModelShareHost(llm, store, undefined, 'a', shared)
+    const second = new ModelShareHost(llm, store, undefined, 'b', shared)
+    for (let i = 0; i < 32; i++) {
+      await first.open('a', { modelId: 'p::m', streamId: `stream-${i}`, messages: [{}] })
+      await vi.waitFor(() => expect(shared.active).toBe(0))
+    }
+    const request = { modelId: 'p::m', streamId: 'next', messages: [{}] }
+    await expect(second.open('b', request)).rejects.toMatchObject({ code: 'RATE_LIMITED' })
+    await first.drain('a', { streamId: 'stream-0' })
+    await expect(second.open('b', request)).resolves.toEqual({ streamId: 'next' })
+    first.closeAll()
+    second.closeAll()
+  })
   it('keeps a shared slot until a cancelled provider actually exits', async () => {
     const store = await temporaryStore()
     await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, maxConcurrent: 1, rules: [{ models: ['p::m'], devices: [] }] } })
@@ -93,13 +111,13 @@ describe('lending failure privacy', () => {
   })
 
   it.each([
-    { mode: 'finish', code: 'AUTH', status: undefined, expected: '凭据' },
-    { mode: 'finish', code: 'QUOTA', status: 429, expected: '额度' },
-    { mode: 'finish', code: 'unknown', status: 429, expected: '频率' },
-    { mode: 'throw', code: 'CONTEXT_WINDOW_EXCEEDED', status: undefined, expected: '上下文' },
-    { mode: 'throw', code: 'UNKNOWN_MODEL', status: undefined, expected: '模型' },
-    { mode: 'throw', code: 'unknown', status: 503, expected: '不可用' },
-    { mode: 'finish', code: 'private-provider-detail-example', status: undefined, expected: '检查模型' },
+    { mode: 'finish', code: 'AUTH', status: undefined, expected: 'MODEL_SHARE_AUTH' },
+    { mode: 'finish', code: 'QUOTA', status: 429, expected: 'MODEL_SHARE_QUOTA' },
+    { mode: 'finish', code: 'unknown', status: 429, expected: 'MODEL_SHARE_RATE_LIMIT' },
+    { mode: 'throw', code: 'CONTEXT_WINDOW_EXCEEDED', status: undefined, expected: 'MODEL_SHARE_CONTEXT' },
+    { mode: 'throw', code: 'UNKNOWN_MODEL', status: undefined, expected: 'MODEL_SHARE_MODEL_UNAVAILABLE' },
+    { mode: 'throw', code: 'unknown', status: 503, expected: 'MODEL_SHARE_PROVIDER_UNAVAILABLE' },
+    { mode: 'finish', code: 'private-provider-detail-example', status: undefined, expected: 'MODEL_SHARE_HOST_FAILED' },
   ])('classifies $mode $code without exposing provider details', async ({ mode, code, status, expected }) => {
     const store = await temporaryStore()
     await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['p::m'], devices: [] }] } })
@@ -130,7 +148,7 @@ describe('lending failure privacy', () => {
     for await (const chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}] } as unknown as GenerateOptions)) chunks.push(chunk)
     const finishes = chunks.filter(chunk => chunk.type === 'finish')
     expect(finishes).toHaveLength(1)
-    expect(JSON.stringify(finishes)).toContain(expected)
+    expect(responses).toEqual(expect.arrayContaining([expect.objectContaining({ finished: expect.objectContaining({ failure: expect.objectContaining({ code: expected }) }) })]))
     expect(JSON.stringify({ responses, chunks })).not.toContain(secret)
     host.closeAll()
   })
@@ -151,7 +169,6 @@ describe('lending failure privacy', () => {
     for await (const chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}] } as unknown as GenerateOptions)) chunks.push(chunk)
     expect(chunks).toHaveLength(1)
     expect(JSON.stringify(chunks)).not.toContain(secret)
-    expect(JSON.stringify(chunks)).toContain('凭据')
     expect(JSON.stringify(warn.mock.calls)).not.toContain(secret)
   })
 })
@@ -338,6 +355,15 @@ describe('lending rules', () => {
 })
 
 describe('store normalisation', () => {
+  it.each([
+    { allowedDevices: [null], devices: [] },
+    { allowedDevices: 'device-a', devices: [] },
+    { allowedDevices: [], devices: [null] },
+    { allowedDevices: [], devices: 'device-a' },
+  ])('never broadens malformed device restrictions', ({ allowedDevices, devices }) => {
+    const store = normalizeStore({ host: { enabled: true, allowedDevices, rules: [{ models: ['p::m'], devices }] } })
+    expect(grantAllows(store.host, 'unlisted-device', 'p', 'm')).toBe(false)
+  })
   it('falls back to safe defaults for garbage input', () => {
     const store = normalizeStore({ host: 'nope', borrower: 42 })
     expect(store.host.enabled).toBe(false)
@@ -351,8 +377,9 @@ describe('store normalisation', () => {
       host: {
         rules: [
           { models: [], devices: [] },
-          { models: ['bad-route', 'p::m'], devices: [' a ', ''] },
-          { models: ['p::*'] },
+          { models: ['bad-route', 'p::m'], devices: [' a '] },
+          { models: ['p::*'], devices: [] },
+          { models: ['p::m'], devices: [''] },
         ],
       },
     })

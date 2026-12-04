@@ -92,27 +92,31 @@ function normalizeRoute(value: unknown): string | undefined {
   return ROUTE_PATTERN.test(route) ? route : undefined
 }
 
+function normalizeDevices(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || !value.every(id => typeof id === 'string' && id.trim() !== '')) return undefined
+  return [...new Set(value.map(id => (id as string).trim()))]
+}
+
 /** Deep-ish merge that keeps unknown-but-valid user edits intact. */
 export function normalizeStore(input: unknown): ModelShareStore {
   const raw = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
   const hostRaw = (typeof raw.host === 'object' && raw.host !== null ? raw.host : {}) as Record<string, unknown>
   const borrowerRaw = (typeof raw.borrower === 'object' && raw.borrower !== null ? raw.borrower : {}) as Record<string, unknown>
+  const allowedDevices = normalizeDevices(hostRaw.allowedDevices)
 
   const rules: LendingRule[] = Array.isArray(hostRaw.rules)
     ? hostRaw.rules.flatMap(entry => {
         if (typeof entry !== 'object' || entry === null) return []
         const rule = entry as Record<string, unknown>
+        const devices = normalizeDevices(rule.devices)
+        if (devices === undefined) return []
         const models = Array.isArray(rule.models)
           ? [...new Set(rule.models.map(normalizeRoute).filter((route): route is string => route !== undefined))]
           : []
         if (models.length === 0) return []
         return [{
           models,
-          devices: Array.isArray(rule.devices)
-            ? [...new Set(rule.devices
-              .filter((id): id is string => typeof id === 'string' && id.trim() !== '')
-              .map(id => id.trim()))]
-            : [],
+          devices,
         }]
       })
     : []
@@ -140,10 +144,8 @@ export function normalizeStore(input: unknown): ModelShareStore {
   return {
     version: 1,
     host: {
-      enabled: hostRaw.enabled === true,
-      allowedDevices: Array.isArray(hostRaw.allowedDevices)
-        ? hostRaw.allowedDevices.filter((id): id is string => typeof id === 'string' && id.trim() !== '').map(id => id.trim())
-        : [],
+      enabled: hostRaw.enabled === true && allowedDevices !== undefined,
+      allowedDevices: allowedDevices ?? [],
       rules,
       maxConcurrent: Number.isFinite(maxConcurrentRaw) ? Math.min(Math.max(maxConcurrentRaw, 1), 16) : DEFAULT_STORE.host.maxConcurrent,
     },

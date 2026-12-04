@@ -66,6 +66,7 @@ interface ActiveStream {
 const ROUTE_SEPARATOR = '::'
 const MAX_BUFFERED_BYTES = 512 * 1024
 const MAX_BUFFERED_CHUNKS = 512
+const MAX_RETAINED_STREAMS = 32
 
 /** Map only known machine-readable provider facts; never copy provider text. */
 function safeProviderFailure(value: unknown): { code: string; message: string } {
@@ -138,7 +139,7 @@ export class ModelShareHost {
      * so no RPC parameter can ever select a different borrower identity.
      */
     private readonly deviceId: string = '',
-    private readonly concurrency: { active: number } = { active: 0 },
+    private readonly concurrency: { active: number; retained?: number } = { active: 0 },
   ) {}
 
   /**
@@ -247,6 +248,9 @@ export class ModelShareHost {
     if (this.concurrency.active >= host.maxConcurrent) {
       throw new RpcError('RATE_LIMITED', 'The lending Host is at its concurrent stream limit.', undefined, true)
     }
+    if ((this.concurrency.retained ?? 0) >= MAX_RETAINED_STREAMS) {
+      throw new RpcError('RATE_LIMITED', 'The lending Host has too many unread streams.', undefined, true)
+    }
     if (this.streams.has(request.streamId)) {
       throw new RpcError('REQUEST_CONFLICT', 'That stream id is already active on this Host.')
     }
@@ -263,6 +267,7 @@ export class ModelShareHost {
     }
     this.streams.set(request.streamId, active)
     this.concurrency.active += 1
+    this.concurrency.retained = (this.concurrency.retained ?? 0) + 1
 
     // Pump the local model call into the queue. Errors are terminal, never thrown
     // out of this method: the borrower observes them as a finished stream.
@@ -397,6 +402,7 @@ export class ModelShareHost {
     const active = this.streams.get(streamId)
     if (active === undefined) return
     this.streams.delete(streamId)
+    this.concurrency.retained = Math.max(0, (this.concurrency.retained ?? 0) - 1)
     this.wake(active)
     this.logger?.info('model-share: stream released', {
       streamId,
