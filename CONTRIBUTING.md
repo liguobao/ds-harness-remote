@@ -84,14 +84,14 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 ### Committed generated artifacts vs. ignored outputs
 
 - **Must be rebuilt and committed together with source changes**: Whenever you modify `packages/plugin` or any shared package it bundles (`packages/{protocol,crypto,webrtc,client-core}`), rebuild the packages with `pnpm --filter './packages/**' -r build` (the plugin bundler consumes compiled `dist/` outputs from shared packages), verify with `node scripts/verify-dsh-plugin.mjs`, and commit the updated `packages/plugin/dist/index.js` and `packages/plugin/dist/client.github.js`. Before pushing, confirm `git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/client.github.js` stays clean after the full production build.
-- **Keep out of Git (ignored outputs)**: `packages/plugin/dist/client.js` (generated during build and checked by `verify-dsh-plugin.mjs`, but ignored by Git), `packages/app-core/src/generated/`, `apps/android/src/generated/`, `apps/server/data/`, `.env`, `apps/harmony/build-profile.local.json5`, `*.hap`, `*.tgz`, `artifacts/`, and `docs/screenshots/`.
+- **Keep out of Git (ignored outputs)**: `packages/plugin/dist/client.js` (generated during build and checked by `verify-dsh-plugin.mjs`, but ignored by Git), `packages/app-core/src/generated/`, `apps/server/data/`, `.env`, `apps/harmony/build-profile.local.json5`, `*.hap`, `*.tgz`, `artifacts/`, and `docs/screenshots/`.
 - **Root manifest invariants**: Do not add `scripts`, `private: true`, or `repository.directory` to the root `package.json`. Keep `package.json`, `dsh-plugin.json`, `packages/plugin/package.json`, `packages/plugin/dsh-plugin.json`, and `packages/plugin/src/version.ts` consistent with [`scripts/verify-dsh-plugin.mjs`](scripts/verify-dsh-plugin.mjs) and [`AGENTS.md`](AGENTS.md).
 
 ## Testing and optional checks
 
 - **Test runner and discovery**: Workspace TypeScript/JavaScript packages use **Vitest** with default test discovery (no standalone `vitest.config.*` files). `packages/tui-plugin`'s `test` script runs `node scripts/verify-bundle.mjs` for bundle/dependency contract checks.
 - **Scoped runs**: Run `pnpm --filter <name-or-path> check` and `pnpm --filter <name-or-path> test` while iterating. Note that `packages/app-core`'s `check` and `test` automatically run `build:renderers` and `verify:workspace`, and `packages/plugin`'s `build`, `check`, and `test` prepend `verify-version-sync.mjs`.
-- **Mobile tests**: `apps/android` and `apps/ios` do not define a `test` script in their `package.json`; shared mobile unit tests live in `packages/app-core`. The standalone Android notification locale test (`apps/android/tests/live-task-notification-locales.test.ts`) is not wired into `pnpm -r test` and can be run directly with `pnpm exec vitest run apps/android/tests/live-task-notification-locales.test.ts`.
+- **Mobile tests** run from the repository root with `pnpm --filter @dsh-remote/app-core test` for both Android and iOS.
 - **HarmonyOS Node-side checks** (not part of `pnpm -r test`, run by CI's `quality` job):
   ```bash
   pnpm exec vitest run apps/harmony/tests

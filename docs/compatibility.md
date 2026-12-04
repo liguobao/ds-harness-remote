@@ -4,7 +4,7 @@
 
 | Component | Scope |
 | --- | --- |
-| Remote | Source version 0.6.8; Android versionCode / Expo iOS buildNumber 76. This does not establish publication status |
+| Remote | See the [source version](../package.json), [Android versionCode](../apps/android/app.json) and [iOS buildNumber](../apps/ios/app.json) |
 | Harness development baseline | 0.2.3-alpha.3, Node.js `^24.22.3 || >=26.13.1` |
 | Older Harness | Official Typert / Session V3 paths for 0.2.2 RCs, 0.2.1-rc.5 and 0.2.0-rc.2 / rc.1 |
 | Peer range | 0.2.1 / 0.2.2 / 0.2.3 prereleases and stable versions; range acceptance is not runtime validation of every version |
@@ -19,7 +19,7 @@ Enable only one Remote Host entry per TUI profile. Use the `ds-harness-remote` C
 
 ## Runtime version discovery
 
-The Host reads the Harness version from the installed `@deepseek-ai/dsh` meta package. Bundle or patch distributions pin the `@deepseek-ai/dsh-*` packages to one version without shipping that meta package; there the Host resolves the same version from the sibling `dsh-app-boot` manifest, which DSH's own `getDshRuntimeVersion()` also reads. The Host's own install location is always consulted before any other location, so a meta package left behind in a global npm prefix never describes the running Host. When neither manifest is reachable from the Host process, set `DSH_REMOTE_HARNESS_VERSION` to the installed DSH version. An unresolved version is not cosmetic: the Host advertises the legacy Session v1 wire, and clients refuse that Host with `HARNESS_VERSION_INCOMPATIBLE`.
+The Host reads the Harness version from the installed `@deepseek-ai/dsh` meta package. Bundle or patch distributions pin the `@deepseek-ai/dsh-*` packages to one version without shipping that meta package; there the Host resolves the same version from the sibling `dsh-app-boot` manifest, which DSH's own `getDshRuntimeVersion()` also reads. The Host's own install location is always consulted before any other location, so a meta package left behind in a global npm prefix never describes the running Host. When neither manifest is reachable from the Host process, set `DSH_REMOTE_HARNESS_VERSION` to the installed DSH version. A Typert Host with an unresolved version advertises the legacy Session v1 wire. A Session V3 Desktop client accepts a legacy Typert Host. A legacy Desktop client rejects a V3 Host with `HARNESS_VERSION_INCOMPATIBLE`.
 
 ## Harness carrier and attachments
 

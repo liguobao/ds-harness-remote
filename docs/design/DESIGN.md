@@ -4,9 +4,9 @@
 
 ## 设计来源
 
-- Android：[theme.ts](../../apps/android/src/ui/theme.ts)、[theme-context.tsx](../../apps/android/src/ui/theme-context.tsx)、[components.tsx](../../apps/android/src/ui/components.tsx)。
-- 动效与弹层：[motion.ts](../../apps/android/src/ui/motion.ts)、[sheet.tsx](../../apps/android/src/ui/sheet.tsx)。系统减少动态效果设置必须有降级。
-- 窗口适配：[responsive.ts](../../apps/android/src/ui/responsive.ts)；导航入口为 [App.tsx](../../apps/android/App.tsx)。
+- 移动端：[theme.ts](../../packages/app-core/src/ui/theme.ts)、[theme-context.tsx](../../packages/app-core/src/ui/theme-context.tsx)、[components.tsx](../../packages/app-core/src/ui/components.tsx)。
+- 动效与弹层：[motion.ts](../../packages/app-core/src/ui/motion.ts)、[sheet.tsx](../../packages/app-core/src/ui/sheet.tsx)。系统减少动态效果设置必须有降级。
+- 窗口适配：[responsive.ts](../../packages/app-core/src/ui/responsive.ts)；导航入口为 [App.tsx](../../packages/app-core/App.tsx)。
 - 官方菜单图标的来源与许可见[图标说明](../official-menu-icons.md)。
 - Desktop 复用 Harness 原生 Workspace / Session / Conversation UI；Remote 负责账号、Host、工作区选择、设置及远程状态。CodeX / ACP 使用内存投影，不另建持久化会话界面。
 

@@ -14,6 +14,7 @@
   - `packages/tui` 为同版本独立发布的 `ds-harness-remote-tui` Host 组合包（装配官方 API 并调 `applyTuiHost`）。
   - `packages/tui-plugin` 为未发布开发与契约校验包。
 - `apps/android`：Expo SDK 57 客户端（官方 Typert、`codex.app.*`、`agent.acp.*`、`plugin.route.call`、9 语言；见 [Android Guide](apps/android/AGENTS.md)）。
+- `apps/ios` 与 `apps/android` 共用 `packages/app-core` 的应用代码、离线渲染器与单测。
 - `apps/harmony`：HarmonyOS 原生 Client（ArkTS + ArkWeb WebRTC）；SDK 构建独立于 pnpm workspace，见 [客户端说明](docs/harmony-client.md)。
 - `apps/browser`：Chrome/Edge MV3 启动器（换独立凭据开同源 Remote Web，无登录/传输/会话 UI）。
 - `packages/{protocol,crypto,webrtc,client-core}` & `fixtures/`：共享协议/加密/传输/客户端库与一致性向量。
@@ -27,8 +28,8 @@
 ## Project Structure & Packaging Boundaries
 
 ```text
-apps/        android/  browser/  harmony/  server/
-packages/    plugin/  tui/  tui-plugin/  protocol/  crypto/  webrtc/  client-core/
+apps/        android/  ios/  browser/  harmony/  server/
+packages/    app-core/  plugin/  tui/  tui-plugin/  protocol/  crypto/  webrtc/  client-core/
 examples/    mock-host/
 fixtures/    crypto/  pairing/  protocol/
 scripts/     install.sh、bundle/WebRTC/场景/基准校验
@@ -65,7 +66,7 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 
 - Fresh clone 先建 `./packages/**`；全仓生产构建必加 `--workspace-concurrency=1`（防 Android prebuild 与 Plugin 打包并发竞争）。
 - `apps/server` 独立验证前先建 `@dsh-remote/protocol`，禁交 `apps/server/data/` 与 `.env`。
-- `apps/android` 的 `check`/`test` 会执行 `build:renderers` 写忽略目录 `src/generated/`。
+- Android 的 `check` 和共享移动端的 `pnpm --filter @dsh-remote/app-core test` 都会生成 `packages/app-core/src/generated/` 下的离线渲染器。
 - 安装入口仅维护 [install.sh](scripts/install.sh)（无 Windows 或自动卸载脚本）：
   - macOS 非 root 复用 Desktop launcher 或 CLI，不装服务。
   - Linux 需 root，管 `/opt/ds-harness-remote` 与 `ds-harness-remote-<profile>.service`；遇运行/启用中的旧归属服务拒绝继续，不碰未知服务与系统 Node/PATH，且须明示终端具备 root 权限。

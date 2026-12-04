@@ -2,7 +2,7 @@
 
 These fixtures define stable protocol examples for all implementations.
 
-`manifest.json` lists each fixture suite. Consumers must reject unknown fixture format versions.
+`manifest.json` lists the control, negotiation, and account suites consumed by the conformance runner. Consumers must reject unknown fixture format versions.
 
 Each case has a unique name, an operation, an input, and an expected result.
 
@@ -29,6 +29,7 @@ Fixture files must remain valid JSON. Do not use comments or language-specific n
 - `parseRpcErrorPayload` validates one Remote RPC error payload.
 - `encodeControlFrameWithLimits` validates and encodes a Control frame with negotiated limits.
 - `decodeControlFrameWithLimits` decodes a Control frame with negotiated limits.
+- `decodeRelayDataFrameWithLimits` decodes a frame from the independent Relay data socket with negotiated limits.
 
 `selected: null` represents no common protocol version.
 

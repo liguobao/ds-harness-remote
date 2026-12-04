@@ -84,14 +84,14 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 ### 受跟踪生成产物与忽略文件
 
 - **必须随源码同步重编并提交**：只要修改了 `packages/plugin` 或其内联的共享包（`packages/{protocol,crypto,webrtc,client-core}`），就必须先运行 `pnpm --filter './packages/**' -r build`（插件打包脚本直接消费共享包编译后的 `dist/` 产物），再通过 `node scripts/verify-dsh-plugin.mjs` 校验，并将更新后的 `packages/plugin/dist/index.js` 与 `packages/plugin/dist/client.github.js` 一并提交。推送前请确认全仓生产构建后 `git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/client.github.js` 无残留差异。
-- **不要提交的忽略文件**：`packages/plugin/dist/client.js`（构建产物且会被 `verify-dsh-plugin.mjs` 校验，但已被 `.gitignore` 忽略）、`packages/app-core/src/generated/`、`apps/android/src/generated/`、`apps/server/data/`、`.env`、`apps/harmony/build-profile.local.json5`、`*.hap`、`*.tgz`、`artifacts/` 与 `docs/screenshots/`。
+- **不要提交的忽略文件**：`packages/plugin/dist/client.js`（构建产物且会被 `verify-dsh-plugin.mjs` 校验，但已被 `.gitignore` 忽略）、`packages/app-core/src/generated/`、`apps/server/data/`、`.env`、`apps/harmony/build-profile.local.json5`、`*.hap`、`*.tgz`、`artifacts/` 与 `docs/screenshots/`。
 - **根清单边界**：根 `package.json` 严禁添加 `scripts`、`private: true` 或 `repository.directory`。根与 `packages/plugin` 的 `package.json`、`dsh-plugin.json` 及 `packages/plugin/src/version.ts` 等元数据约束请以 [`scripts/verify-dsh-plugin.mjs`](scripts/verify-dsh-plugin.mjs) 与 [`AGENTS.md`](AGENTS.md) 为准。
 
 ## 测试规范与可选检查
 
 - **测试框架与发现机制**：pnpm workspace 内的 TypeScript/JavaScript 包统一使用 **Vitest** 默认发现机制（不设独立 `vitest.config.*`）；`packages/tui-plugin` 的 `test` 脚本执行 `node scripts/verify-bundle.mjs` 校验依赖与注入契约。
 - **按包局部验证**：开发时可执行 `pnpm --filter <包名或路径> check` 与 `pnpm --filter <包名或路径> test`。注意：`packages/app-core` 的 `check`/`test` 会自动串联 `build:renderers` 与 `verify:workspace`；`packages/plugin` 的 `build`/`check`/`test` 均前置执行 `verify-version-sync.mjs`。
-- **移动端测试位置**：`apps/android` 与 `apps/ios` 的 `package.json` 不含 `test` 脚本，移动端共享单测位于 `packages/app-core`。Android 通知多语言单测（`apps/android/tests/live-task-notification-locales.test.ts`）未接入 `pnpm -r test`，如需单独运行可执行 `pnpm exec vitest run apps/android/tests/live-task-notification-locales.test.ts`。
+- Android 与 iOS 共用 `packages/app-core` 的测试。在仓库根目录执行 `pnpm --filter @dsh-remote/app-core test`。
 - **HarmonyOS Node 侧契约检查**（不在 `pnpm -r test` 范围内，但在 CI `quality` 中执行）：
   ```bash
   pnpm exec vitest run apps/harmony/tests
