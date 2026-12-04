@@ -646,7 +646,7 @@ function sameOptionalArray<T>(
 function sameTurnEnd(a: ChatItem['turnEnd'], b: ChatItem['turnEnd']): boolean {
   if (a === b) return true
   if (a === undefined || b === undefined) return false
-  return a.reason === b.reason && a.time === b.time && a.detail === b.detail
+  return a.reason === b.reason && a.time === b.time && a.detail === b.detail && a.turnId === b.turnId
 }
 
 function sameChatImage(a: ChatImage, b: ChatImage): boolean {

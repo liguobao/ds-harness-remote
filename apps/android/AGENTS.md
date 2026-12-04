@@ -10,6 +10,7 @@
 ## 构建、检查与离线渲染器
 
 - 修改共享包后先在根目录执行 `pnpm --filter './packages/**' -r build`，再跑 `@dsh-remote/android` 的 `check`、`test`、`build` 或 `android`。
+- **本地出 APK 必须确认 JS bundle 是新的**：`createBundleReleaseJsAndAssets` 的输入以 `apps/android` 为根并排除 `node_modules`，因此只改 `packages/app-core` 等 workspace 包时该任务仍判为最新，二次 `:app:assembleRelease` 会秒级完成并**复用旧 bundle**，装到手机上等于测旧代码。改动共享包后先 `pnpm --filter @dsh-remote/android run clean:js-bundle` 再构建（`android`/`build` 脚本经 `prepare:workspace` 已自动清理，此陷阱只针对手动调 Gradle）。Release bundle 是 Hermes 字节码：ASCII 字符串常量仍在字符串表里可被 `strings`/`grep -a` 命中，中文串以 UTF-16LE 存储需按 UTF-16 检索，业务逻辑本身无法靠文本检索确认；验收应以 APK 内 `assets/index.android.bundle` 的哈希与上一次构建不同为准。
 - `build:renderers` 生成忽略目录 `src/generated/` 下的 4 类离线 WebView 产物（`terminal`、`pdf`、`mermaid`、`intelligent-ui`）。
 - `check` 与 `test` 均会自动串联 `build:renderers` 与 `verify:workspace`；严格只读勘察请在隔离副本运行或直接调用 `vitest run`。
 - CI Release APK 通过 `DSH_REQUIRE_INTELLIGENT_UI=true` 校验固定提交的 Intelligent UI 渲染器。

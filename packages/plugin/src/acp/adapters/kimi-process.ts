@@ -1,5 +1,5 @@
 import type { SafeLogger } from '../../logging.js'
-import type { CursorAcpInbound, CursorAcpOptions, SpawnCursorAcp } from './cursor-process.js'
+import type { AcpSessionRetentionOptions, CursorAcpInbound, CursorAcpOptions, SpawnCursorAcp } from './cursor-process.js'
 import { ClaudeAcpClient } from './claude-process.js'
 
 /** Default executables on PATH; a Host may override either through `acp.backends`. */
@@ -27,6 +27,7 @@ const TURN_RESET_UPDATES = new Set([
  */
 export class KimiAcpClient extends ClaudeAcpClient {
   protected override readonly awaitHistoryCloseOnReturn = true
+  private readonly processLockedSessions = new Set<string>()
   private readonly activePromptCounts = new Map<string, number>()
   private readonly liveHistoryPromises = new Map<string, Promise<unknown[]>>()
   private readonly unloadedHistoryPromises = new Map<string, Promise<unknown[]>>()
@@ -36,10 +37,11 @@ export class KimiAcpClient extends ClaudeAcpClient {
     binary: string = KIMI_ACP_COMMAND,
     logger?: SafeLogger,
     spawnAcp?: SpawnCursorAcp,
-    options: Pick<CursorAcpOptions, 'args' | 'cwd'> = {},
+    options: Pick<CursorAcpOptions, 'args' | 'cwd'> & AcpSessionRetentionOptions = {},
   ) {
     super(binary, logger, spawnAcp, { ...options, args: options.args ?? [...KIMI_ACP_ARGS] }, 'kimi')
     super.onUnavailable(() => {
+      this.processLockedSessions.clear()
       this.activePromptCounts.clear()
       this.lastKnownHistory.clear()
     })
@@ -61,8 +63,8 @@ export class KimiAcpClient extends ClaudeAcpClient {
       }
     }
     if (method === 'session/load' && id !== undefined) {
-      while (this.unloadedHistoryPromises.has(id)) {
-        await this.unloadedHistoryPromises.get(id)?.catch(() => undefined)
+      while (this.liveHistoryPromises.has(id) || this.unloadedHistoryPromises.has(id)) {
+        await (this.liveHistoryPromises.get(id) ?? this.unloadedHistoryPromises.get(id))?.catch(() => undefined)
       }
       return super.call(method, params, timeoutMs)
     }
@@ -94,7 +96,12 @@ export class KimiAcpClient extends ClaudeAcpClient {
       if (inFlightLive) {
         return [...(await raceAbortSignal(inFlightLive, signal))]
       }
-      if (this.isSessionLoaded(sessionId)) {
+      const closing = this.pendingSessionClose(sessionId)
+      if (closing) {
+        await raceAbortSignal(closing, signal)
+        continue
+      }
+      if (this.isSessionLoaded(sessionId) || this.processLockedSessions.has(sessionId)) {
         const read = this.startHistoryRead(
           this.liveHistoryPromises,
           sessionId,
@@ -115,7 +122,16 @@ export class KimiAcpClient extends ClaudeAcpClient {
     }
   }
 
+  protected override onSessionLoaded(id: string): void {
+    this.processLockedSessions.add(id)
+  }
+
+  protected override onSessionReleased(id: string): void {
+    this.processLockedSessions.delete(id)
+  }
+
   override async close(): Promise<void> {
+    this.processLockedSessions.clear()
     this.activePromptCounts.clear()
     this.lastKnownHistory.clear()
     await super.close()

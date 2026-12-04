@@ -277,7 +277,7 @@ export interface ChatItemBase {
   nativeRevisionSeq?: number
   turn?: string
   /** Authoritative turn/end evidence; no reply sequence is replaced by this event. */
-  turnEnd?: { reason: 'completed' | 'stopped' | 'failed'; time: number; detail?: string }
+  turnEnd?: { reason: 'completed' | 'stopped' | 'failed'; time: number; detail?: string; turnId?: string }
 }
 
 export interface ChatMessage extends ChatItemBase {

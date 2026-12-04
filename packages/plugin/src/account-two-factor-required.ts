@@ -1,7 +1,7 @@
-export class AccountTwoFactorRequired extends Error {
-  readonly code = 'TWO_FACTOR_REQUIRED'
+import { SafeCodedError } from './safe-error.js'
 
+export class AccountTwoFactorRequired extends SafeCodedError<'TWO_FACTOR_REQUIRED'> {
   constructor(readonly challenge: string, readonly serverUrl: string) {
-    super('Two-factor verification is required.')
+    super('TWO_FACTOR_REQUIRED', 'Two-factor verification is required.')
   }
 }

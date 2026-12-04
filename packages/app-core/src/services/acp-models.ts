@@ -5,8 +5,14 @@ type ModelBackend = string
 
 export async function loadAcpModels(client: AgentAcpClient, sessionId: string, backend: ModelBackend): Promise<SessionModels> {
   const result = await client.sessionModels(sessionId, backend as Parameters<AgentAcpClient['sessionModels']>[1])
+  const models = normalizeAcpModels(result, backend)
+  if (!models) throw new Error('Invalid ACP model catalog.')
+  return models
+}
+
+export function normalizeAcpModels(result: unknown, backend: ModelBackend): SessionModels | undefined {
   if (!record(result) || !record(result.current) || result.current.provider !== backend
-    || typeof result.current.model !== 'string' || !Array.isArray(result.groups)) throw new Error('Invalid ACP model catalog.')
+    || typeof result.current.model !== 'string' || !Array.isArray(result.groups)) return undefined
   const labels: Record<string, string> = { cursor: 'Cursor', claude: 'Claude', pi: 'Pi', opencode: 'OpenCode', antigravity: 'Antigravity', hermes: 'Hermes', kimi: 'Kimi' }
   const groups = result.groups.flatMap(group => {
     if (!record(group) || group.id !== backend || !Array.isArray(group.models)) return []

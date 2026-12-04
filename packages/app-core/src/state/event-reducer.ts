@@ -82,8 +82,15 @@ function applyNativeEvent(
     // Official shape: `error: { kind: 'error', error: LlmFailure }` and hook
     // interruptions carry `reason: { reason }` — dig into both.
     const detail = turnEndDetail(reasonData)
+    const eventTurnId = nonEmptyString(event.data.turnId) ?? nonEmptyString(event.data.nativeTurnId)
+    const turnEnd = {
+      reason,
+      time: event.time,
+      ...(detail === undefined ? {} : { detail }),
+      ...(eventTurnId === undefined ? {} : { turnId: eventTurnId }),
+    }
     const settled: ChatItem[] = settleTurnItems(current, turn).map(item => item.turn === turn || (item.kind === 'message' && item.replyGroup === turn)
-      ? { ...item, turnEnd: { reason, time: event.time, ...(detail === undefined ? {} : { detail }) } } : item)
+      ? { ...item, turnEnd } : item)
     // User bubbles do not render turn-end state, and context/usage-only rows are hidden.
     // A turn with only those rows still needs a process row to carry the failure.
     const owned = settled.some(item => (item.kind !== 'message' || (item.role === 'assistant' && !item.context && !item.usageOnly))
@@ -100,7 +107,7 @@ function applyNativeEvent(
       text: '',
       createdAt: event.time,
       turn,
-      turnEnd: { reason, time: event.time, ...(detail === undefined ? {} : { detail }) },
+      turnEnd,
     }
     return [...settled, failureRow]
   }
@@ -906,6 +913,10 @@ function keyPart(value: unknown): string {
 
 function stringValue(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

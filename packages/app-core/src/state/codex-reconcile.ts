@@ -83,6 +83,11 @@ export async function reconcileActiveCodexSession(
     && !runtime.isCodexTurnCompleted(threadId, history.activeTurnId)
     ? history.activeTurnId
     : undefined
+  const timeline = runtime.activeCodexTimeline
+  const goalActive = history.goalActive ?? timeline?.session.goalActive
+  if (timeline?.session.nativeId === threadId && timeline.session.goalActive !== goalActive) {
+    runtime.activeCodexTimeline = { ...timeline, session: { ...timeline.session, goalActive } }
+  }
   if (activeTurnId !== undefined) {
     if (runtime.activeCodexTimeline?.session.nativeId === threadId
       && runtime.activeCodexTimeline.activeTurnId === undefined) {
@@ -114,7 +119,8 @@ export async function reconcileActiveCodexSession(
     const active = state.selectedSession
     if (!active || active.sessionId !== target.sessionId || state.messages[target.sessionId] !== messagesAtRead) return {}
     applied = true
-    const updated: RemoteSession = { ...active, running: false }
+    const running = goalActive === true
+    const updated: RemoteSession = { ...active, running }
     const prevList = state.messages[target.sessionId]
     const existing = prevList ?? []
     let nextCandidate: ChatItem[]
@@ -141,7 +147,7 @@ export async function reconcileActiveCodexSession(
     }
     return {
       selectedSession: updated,
-      sessions: state.sessions.map(item => item.sessionId === target.sessionId ? { ...item, running: false } : item),
+      sessions: state.sessions.map(item => item.sessionId === target.sessionId ? { ...item, running } : item),
       ...(nextList === prevList ? {} : {
         messages: { ...state.messages, [target.sessionId]: nextList },
       }),

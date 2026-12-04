@@ -103,6 +103,7 @@ export class CodexLiveProjection {
       nextSeq: history.cursor + 1,
       turn: history.nextTurn,
       stepOpen: history.activeTurnId !== undefined,
+      goalActive: history.goalActive,
       startedItems: new Set(),
       completedItems: new Set(),
       streamedBlocks: new Map(),
@@ -152,6 +153,7 @@ export class CodexLiveProjection {
         throw new Error(streamClosedBeforeReady ? 'The CodeX remote stream closed before ready.' : 'The CodeX virtual Harness is closed.')
       }
       follow.close = () => stream.close()
+      if (follow.goalActive) this.context.emitRemoteEvent('api-session/status', [sessionId, true])
       void this.context.refreshAndPublishWorkspaces().catch(() => undefined)
     } catch (error) {
       this.context.follows.delete(follow)
@@ -182,6 +184,11 @@ export class CodexLiveProjection {
       return
     }
     this.context.invalidateThreadHistory?.(follow.threadId)
+    if (frame.method === 'dsh/goalStatus' && typeof params.goalActive === 'boolean') {
+      follow.goalActive = params.goalActive
+      this.context.emitRemoteEvent('api-session/status', [follow.sessionId, follow.goalActive || follow.stepOpen])
+      return
+    }
     if (frame.method === 'turn/started') {
       const turn = record(params.turn)
       const turnModel = projectCodexModel(turn)
@@ -302,7 +309,7 @@ export class CodexLiveProjection {
         if (follow.activeTurnId !== undefined) {
           void this.recoverTerminalTurn(follow, follow.activeTurnId)
         } else {
-          this.context.emitRemoteEvent('api-session/status', [follow.sessionId, false])
+          this.context.emitRemoteEvent('api-session/status', [follow.sessionId, follow.goalActive === true])
         }
       }
       return
@@ -360,7 +367,7 @@ export class CodexLiveProjection {
     } finally {
       if (follow.recoveringTurnId === activeTurnId) delete follow.recoveringTurnId
       if (follow.activeTurnId === activeTurnId && this.context.follows.has(follow)) {
-        this.context.emitRemoteEvent('api-session/status', [follow.sessionId, false])
+        this.context.emitRemoteEvent('api-session/status', [follow.sessionId, follow.goalActive === true])
       }
     }
   }
@@ -378,7 +385,7 @@ export class CodexLiveProjection {
       follow.stepOpen = false
     }
     this.pushEvent(follow, 'turn/end', { turn: follow.turn, reason: turnEndReason(turn) })
-    this.context.emitRemoteEvent('api-session/status', [follow.sessionId, false])
+    this.context.emitRemoteEvent('api-session/status', [follow.sessionId, follow.goalActive === true])
     this.context.emitRemoteEvent('api-session/activity', [follow.sessionId, Date.now()])
     follow.completedTurnId = id ?? follow.activeTurnId
     follow.activeTurnId = undefined

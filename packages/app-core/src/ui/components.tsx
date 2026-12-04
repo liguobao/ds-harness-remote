@@ -16,7 +16,7 @@ import {
 import { BlurTargetView, BlurView } from 'expo-blur'
 import { AlertCircle, ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, RefreshCw, WifiOff, type LucideIcon } from 'lucide-react-native'
 import { floatingShadow, hexToRgba, radius, spacing, type } from './theme'
-import { androidRipple, continuousRadius, elevationStyle, monoFontFamily } from './platform-style'
+import { continuousRadius, elevationStyle, monoFontFamily } from './platform-style'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTheme, type ThemeColors } from './theme-context'
 import { useThemedStyles } from './use-themed-styles'
@@ -329,7 +329,6 @@ export function IconButton({ label, icon: Icon, onPress, disabled = false, tint,
       accessibilityLabel={label}
       disabled={disabled}
       hitSlop={hitSlop ?? (dense ? 4 : 8)}
-      android_ripple={androidRipple(colors, true)}
       onPress={onPress}
       style={({ pressed }) => [
         styles.iconButton,
@@ -376,7 +375,6 @@ export function Button({ label, onPress, icon: Icon, variant = 'primary', loadin
       accessibilityLabel={label}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       disabled={isDisabled}
-      android_ripple={androidRipple(colors)}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
@@ -524,7 +522,6 @@ export function ListRow({ title, subtitle, meta, metaInline = false, icon: Icon,
   return (
     <Pressable
       accessibilityRole="button"
-      android_ripple={androidRipple(colors)}
       onPress={onPress}
       style={({ pressed }) => [styles.listRow, pressed && styles.listRowPressed]}
     >
@@ -640,11 +637,10 @@ export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, 
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected, disabled }}
       disabled={disabled}
-      android_ripple={androidRipple(colors)}
       onPress={onPress}
       style={disabled ? styles.disabled : undefined}
     >
-      {content}
+      {({ pressed }) => content({ pressed })}
     </Pressable>
   )
 }
@@ -659,18 +655,15 @@ export function FilterChip({ label, count, selected, onPress, icon: Icon }: {
 }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
-  const ripple = androidRipple(colors)
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={count === undefined ? label : `${label} ${count}`}
       accessibilityState={{ selected }}
-      android_ripple={ripple}
       onPress={onPress}
       hitSlop={4}
       style={({ pressed }) => [
         styles.filterChip,
-        ripple !== undefined && styles.rippleClip,
         selected && styles.filterChipSelected,
         pressed && styles.buttonPressed,
       ]}
@@ -867,8 +860,6 @@ function createStyles(colors: ThemeColors) {
     groupRowDetail: { ...type.small, fontSize: 13, lineHeight: 18, color: colors.muted },
     groupRowValue: { ...type.small, fontSize: 15, color: colors.muted, maxWidth: '45%' },
     filterChip: { height: 36, paddingHorizontal: 14, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'transparent' },
-    // Clip Android foreground ripples without setting overflow: 'hidden' on iOS where it would clip floatingShadow.
-    rippleClip: { overflow: 'hidden' },
     filterChipSelected: { backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
     filterChipText: { ...type.small, fontSize: 15, color: colors.muted },
     filterChipTextSelected: { color: colors.ink, fontWeight: '600' },

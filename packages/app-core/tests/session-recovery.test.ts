@@ -57,6 +57,7 @@ vi.mock('../src/services/storage', () => storage)
 vi.mock('../src/services/login', () => ({}))
 vi.mock('../src/services/server-session', () => ({ serverSession: { authenticate } }))
 import { sessionChatImageLoader, useAppStore } from '../src/state/store'
+import { strings } from '../src/locales/i18n'
 import { createAcpWorkspaceSession } from '../src/services/cursor'
 import { useBotTeamStore } from '../src/state/bot-store'
 
@@ -1751,6 +1752,24 @@ describe('ACP session creation targets the workspace backend', () => {
 })
 
 describe('authoritative permission projection', () => {
+  it('fails closed when creating a session without an explicit workspace across backends', async () => {
+    await runScenarios((['harness', 'codex', 'cursor'] as const).map(backend => ({
+      name: `${backend} fails closed with no workspace`,
+      run: async () => {
+        useAppStore.setState({
+          workspaces: [],
+          sessions: [],
+          selectedDevice: { deviceId: 'host', name: 'Host', platform: 'windows', identityKey: 'key', membershipId: 'member', online: true, trusted: true },
+        })
+        expect(await useAppStore.getState().createSession(undefined, backend)).toBe(false)
+        expect(useAppStore.getState().error).toBe(strings.handoff.noWorkspaceAvailable)
+        expect(proxy.sessionCreate).not.toHaveBeenCalled()
+        expect(codex.request).not.toHaveBeenCalled()
+        expect(acp.createSession).not.toHaveBeenCalled()
+      },
+    })), prepareScenario1)
+  })
+
   it('applies new Harness chat defaults only after Host confirmation', async () => {
     await runScenarios([
       ...(['default', 'workspace-write', 'danger-full-access'] as const).map(preset => ({
@@ -1761,7 +1780,7 @@ describe('authoritative permission projection', () => {
           useAppStore.setState({ defaultPermissionPreset: preset })
           proxy.sessionCreate.mockResolvedValue({ sessionId: 'new' })
           proxy.sessionList.mockResolvedValue([session, created])
-          expect(await useAppStore.getState().createSession()).toBe(true)
+          expect(await useAppStore.getState().createSession('workspace-a')).toBe(true)
           expect(proxy.sessionSelectPermission.mock.calls).toEqual(preset === 'default' ? [] : [['new', preset]])
           expect(useAppStore.getState().selectedSession?.projections?.values?.permissions).toEqual({ currentValue: preset })
           expect(useAppStore.getState().sessions.find(item => item.sessionId === 's1')).toEqual(session)
@@ -1778,7 +1797,7 @@ describe('authoritative permission projection', () => {
             await useAppStore.getState().disconnect()
             return { sessionId: 'new' }
           })
-          expect(await useAppStore.getState().createSession()).toBe(false)
+          expect(await useAppStore.getState().createSession('workspace-a')).toBe(false)
           expect(useAppStore.getState().selectedSession?.sessionId).not.toBe('new')
           if (reason === 'disconnected') expect(proxy.sessionSelectPermission).not.toHaveBeenCalled()
         },
@@ -3159,6 +3178,28 @@ describe('Issue #468 remaining fixes (image loader, cursor blank session, ACP re
         }
       },
     })), prepareScenario1)
+  })
+
+  it('uses the ACP history model catalog when opening a session', async () => {
+    transport.hasAntigravity.mockReturnValue(true)
+    const session: RemoteSession = {
+      sessionId: 'antigravity:history-models', nativeId: 'history-models', backend: 'antigravity',
+      updatedAt: 1, running: false, blank: false,
+    }
+    const models = {
+      current: { provider: 'antigravity', model: 'gemini' },
+      groups: [{ id: 'antigravity', name: 'Antigravity', models: [{ id: 'gemini', name: 'Gemini' }] }],
+      routable: true,
+      failures: [],
+    }
+    Object.assign(acp, { loadSessionDetails: vi.fn(async () => ({ events: [], running: false, models })) })
+    try {
+      expect(await useAppStore.getState().openSession(session)).toBe(true)
+      expect(useAppStore.getState().sessionModels).toEqual(models)
+      expect(acp.sessionModels).not.toHaveBeenCalled()
+    } finally {
+      delete (acp as Record<string, unknown>).loadSessionDetails
+    }
   })
 
   it('handles premature ACP stream.closed without TDZ crash and bounds reopen retries with backoff', async () => {

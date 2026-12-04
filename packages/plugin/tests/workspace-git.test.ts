@@ -1,16 +1,18 @@
 import {
   WORKSPACE_GIT_CAPABILITY,
+  WORKSPACE_GIT_TURN_CAPABILITY,
   WORKSPACE_GIT_MAX_DIFF_BYTES,
   WORKSPACE_GIT_MAX_DIFF_LINES,
   WORKSPACE_GIT_MAX_FILES,
   createRpcRequest,
   workspaceGitDiffResultSchema,
   workspaceGitStatusResultSchema,
+  workspaceGitTurnsResultSchema,
 } from '@dsh-remote/protocol'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -25,15 +27,25 @@ import {
   type WorkspaceGitHostOptions,
 } from '../src/workspace-git.js'
 import {
+  MAX_TURN_SNAPSHOT_FILE_BYTES,
+  WorkspaceTurnDiffStore,
+  computeUnifiedDiff,
+  type TurnDiffLifecycleObserver,
+} from '../src/workspace-turn-diff.js'
+import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
+import { HostAttentionTracker } from '../src/attention-tracker.js'
+import {
   resolveSessionWorkspaceRoot,
   workspaceUploadRootResolver,
 } from '../src/workspace-upload-authority.js'
 import { WorkspaceUploadHost } from '../src/workspace-upload.js'
 
 const hosts: WorkspaceGitHost[] = []
+const turnStores: WorkspaceTurnDiffStore[] = []
 const directories: string[] = []
 
 afterEach(async () => {
+  for (const store of turnStores.splice(0)) store.close()
   await Promise.all(hosts.splice(0).map(host => host.closeAll()))
   await Promise.all(directories.splice(0).map(dir => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })))
 })
@@ -703,7 +715,13 @@ describe('WorkspaceGitHost', { timeout: 30_000 }, () => {
     const describeResp = await router.handle(createRpcRequest('harness.transport.describe', {}))
     expect(describeResp).toMatchObject({
       type: 'rpc.response',
-      payload: { result: { capabilities: expect.arrayContaining([WORKSPACE_GIT_CAPABILITY]) } },
+      payload: { result: { capabilities: expect.arrayContaining([WORKSPACE_GIT_CAPABILITY, WORKSPACE_GIT_TURN_CAPABILITY]) } },
+    })
+
+    const turnsResp = await router.handle(createRpcRequest('workspace.git.turns', { sessionId: 'r1' }))
+    expect(turnsResp).toMatchObject({
+      type: 'rpc.response',
+      payload: { result: { isGitRepo: true, turns: [] } },
     })
 
     const statusResp = await router.handle(createRpcRequest('workspace.git.status', { sessionId: 'r1' }))
@@ -733,11 +751,16 @@ describe('WorkspaceGitHost', { timeout: 30_000 }, () => {
     const disabledRouter = new RpcRouter(undefined, undefined, undefined, undefined, () => ['transport.relay'])
     const disabledDescribe = await disabledRouter.handle(createRpcRequest('harness.transport.describe', {}))
     expect((disabledDescribe.payload as { result: { capabilities: string[] } }).result.capabilities).not.toContain(WORKSPACE_GIT_CAPABILITY)
+    expect((disabledDescribe.payload as { result: { capabilities: string[] } }).result.capabilities).not.toContain(WORKSPACE_GIT_TURN_CAPABILITY)
     expect(await disabledRouter.handle(createRpcRequest('workspace.git.status', { sessionId: 'r1' }))).toMatchObject({
       type: 'rpc.error',
       payload: { code: 'FEATURE_NOT_SUPPORTED' },
     })
     expect(await disabledRouter.handle(createRpcRequest('workspace.git.diff', { sessionId: 'r1' }))).toMatchObject({
+      type: 'rpc.error',
+      payload: { code: 'FEATURE_NOT_SUPPORTED' },
+    })
+    expect(await disabledRouter.handle(createRpcRequest('workspace.git.turns', { sessionId: 'r1' }))).toMatchObject({
       type: 'rpc.error',
       payload: { code: 'FEATURE_NOT_SUPPORTED' },
     })
@@ -971,3 +994,473 @@ describe('WorkspaceGitHost', { timeout: 30_000 }, () => {
     })
   })
 })
+
+function createTurnStore(
+  host: WorkspaceGitHost,
+  options?: ConstructorParameters<typeof WorkspaceTurnDiffStore>[1],
+): WorkspaceTurnDiffStore {
+  const store = new WorkspaceTurnDiffStore((sessionId, signal) => host.inspectSessionRepo(sessionId, signal), options)
+  turnStores.push(store)
+  return store
+}
+
+describe('WorkspaceTurnDiffStore & Per-Turn Git Diff', { timeout: 30_000 }, () => {
+  it('computeUnifiedDiff produces exact Myers unified diffs with context merging, add/delete, no-newline, and truncation', () => {
+    const unchanged = computeUnifiedDiff('a\nb\n', 'a\nb\n', 'same.txt')
+    expect(unchanged).toEqual({
+      diff: '',
+      bytes: 0,
+      lines: 0,
+      additions: 0,
+      deletions: 0,
+      truncated: false,
+    })
+
+    const multiHunk = computeUnifiedDiff(
+      '1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n',
+      '1\n2-edit\n3\n4\n5\n6\n7\n8\n9-edit\n10\n',
+      'nums.txt',
+      1,
+    )
+    expect(multiHunk.additions).toBe(2)
+    expect(multiHunk.deletions).toBe(2)
+    expect(multiHunk.diff).toContain('diff --git a/nums.txt b/nums.txt')
+    expect(multiHunk.diff).toContain('@@ -1,3 +1,3 @@')
+    expect(multiHunk.diff).toContain('@@ -8,3 +8,3 @@')
+
+    const added = computeUnifiedDiff('', 'alpha\nbeta', 'new.txt', 3, { oldMissing: true })
+    expect(added.diff).toContain('new file mode 100644')
+    expect(added.diff).toContain('--- /dev/null')
+    expect(added.diff).toContain('+++ b/new.txt')
+    expect(added.diff).toContain('@@ -0,0 +1,2 @@')
+    expect(added.diff).toContain('\\ No newline at end of file')
+    expect(added.additions).toBe(2)
+    expect(added.deletions).toBe(0)
+
+    const deleted = computeUnifiedDiff('old1\nold2\n', '', 'gone.txt', 3, { newMissing: true })
+    expect(deleted.diff).toContain('deleted file mode 100644')
+    expect(deleted.diff).toContain('--- a/gone.txt')
+    expect(deleted.diff).toContain('+++ /dev/null')
+    expect(deleted.diff).toContain('@@ -1,2 +0,0 @@')
+    expect(deleted.additions).toBe(0)
+    expect(deleted.deletions).toBe(2)
+
+    const newlineAdded = computeUnifiedDiff('a\nb', 'a\nb\n', 'nl.txt')
+    expect(newlineAdded.diff).toContain('-b\n\\ No newline at end of file\n+b')
+    expect(newlineAdded.additions).toBe(1)
+    expect(newlineAdded.deletions).toBe(1)
+
+    const cappedLines = computeUnifiedDiff('', '1\n2\n3\n4\n5\n', 'cap.txt', 3, { oldMissing: true, maxLines: 6 })
+    expect(cappedLines.truncated).toBe(true)
+    expect(cappedLines.truncatedReason).toBe('max-lines')
+    expect(cappedLines.lines).toBe(6)
+
+    const cappedBytes = computeUnifiedDiff('', 'a'.repeat(500) + '\n', 'bytes.txt', 3, { oldMissing: true, maxBytes: 120 })
+    expect(cappedBytes.truncated).toBe(true)
+    expect(cappedBytes.truncatedReason).toBe('max-bytes')
+    expect(cappedBytes.bytes).toBeLessThanOrEqual(120)
+  })
+
+  it('isolates consecutive turns editing the same file without bleeding into each other or full workspace diff', async () => {
+    const repo = await initRepo(true)
+    await writeFile(join(repo, 'app.ts'), 'const a = 1\nconst b = 2\nconst c = 3\n')
+    git(repo, ['add', 'app.ts'])
+    git(repo, ['commit', '-m', 'add app.ts'])
+
+    let nowMs = 1_000
+    let turnDiffStore!: WorkspaceTurnDiffStore
+    const host = createHost(async id => (id === 's1' ? repo : undefined), {
+      turnDiffStore: undefined,
+    })
+    turnDiffStore = createTurnStore(host, { now: () => nowMs })
+    const queryHost = createHost(async id => (id === 's1' ? repo : undefined), {
+      turnDiffStore,
+    })
+
+    // Turn 1: edits app.ts line 2 and adds line 4; idempotent onTurnStarted preserves baseline
+    await turnDiffStore.onTurnStarting('s1', 'native-1')
+    nowMs = 1_100
+    turnDiffStore.onTurnStarted('s1', 'native-1')
+    await writeFile(join(repo, 'app.ts'), 'const a = 1\nconst b = 20\nconst c = 3\nconst d = 4\n')
+    nowMs = 1_500
+    turnDiffStore.onTurnEnded('s1', 'completed', 'native-1')
+
+    // Turn 2: modifies app.ts line 3 and adds line 5 (must NOT include Turn 1's b=20 or d=4 additions!)
+    nowMs = 2_000
+    await turnDiffStore.onTurnStarting('s1', 'native-2')
+    await writeFile(join(repo, 'app.ts'), 'const a = 1\nconst b = 20\nconst c = 30\nconst d = 4\nconst e = 5\n')
+    nowMs = 2_500
+    turnDiffStore.onTurnEnded('s1', 'completed', 'native-2')
+
+    const turnsResult = workspaceGitTurnsResultSchema.parse(await queryHost.turns({ sessionId: 's1' }))
+    expect(turnsResult.isGitRepo).toBe(true)
+    expect(turnsResult.turns).toHaveLength(2)
+
+    const [turn1, turn2] = turnsResult.turns
+    expect(turn1).toMatchObject({
+      turnIndex: 1,
+      nativeTurnId: 'native-1',
+      outcome: 'completed',
+      totalFiles: 1,
+      totalAdditions: 2,
+      totalDeletions: 1,
+    })
+    expect(turn2).toMatchObject({
+      turnIndex: 2,
+      nativeTurnId: 'native-2',
+      outcome: 'completed',
+      totalFiles: 1,
+      totalAdditions: 2,
+      totalDeletions: 1,
+    })
+
+    // Turn 1 diff contains ONLY Turn 1 edits
+    const t1Diff = workspaceGitDiffResultSchema.parse(await queryHost.diff({ sessionId: 's1', turnId: turn1!.turnId, path: 'app.ts' }))
+    expect(t1Diff.turnId).toBe(turn1!.turnId)
+    expect(t1Diff.diff).toContain('-const b = 2\n+const b = 20')
+    expect(t1Diff.diff).toContain('+const d = 4')
+    expect(t1Diff.diff).not.toContain('const c = 30')
+    expect(t1Diff.diff).not.toContain('const e = 5')
+
+    // Turn 2 diff contains ONLY Turn 2 edits (b=20 and d=4 are context, not + lines)
+    const t2Diff = workspaceGitDiffResultSchema.parse(await queryHost.diff({ sessionId: 's1', turnId: turn2!.turnId, path: 'app.ts' }))
+    expect(t2Diff.turnId).toBe(turn2!.turnId)
+    expect(t2Diff.diff).toContain(' const b = 20')
+    expect(t2Diff.diff).toContain('-const c = 3\n+const c = 30')
+    expect(t2Diff.diff).toContain(' const d = 4')
+    expect(t2Diff.diff).toContain('+const e = 5')
+    expect(t2Diff.diff).not.toContain('+const b = 20')
+    expect(t2Diff.diff).not.toContain('+const d = 4')
+
+    // Full workspace diff (no turnId) still shows cumulative HEAD -> disk changes
+    const fullDiff = workspaceGitDiffResultSchema.parse(await queryHost.diff({ sessionId: 's1', path: 'app.ts' }))
+    expect(fullDiff.turnId).toBeUndefined()
+    expect(fullDiff.diff).toContain('+const b = 20')
+    expect(fullDiff.diff).toContain('+const c = 30')
+    expect(fullDiff.diff).toContain('+const d = 4')
+    expect(fullDiff.diff).toContain('+const e = 5')
+
+    // Missing/unknown turnId fails closed with NOT_FOUND
+    await expect(queryHost.status({ sessionId: 's1', turnId: 'missing-turn' })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(queryHost.diff({ sessionId: 's1', turnId: 'missing-turn' })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  })
+
+  it('tracks untracked creation, subsequent edits, commits during a turn, and revert with zero temp files left', async () => {
+    const repo = await initRepo(true)
+    const baseHost = createHost(async () => repo)
+    const store = createTurnStore(baseHost)
+    const host = createHost(async () => repo, { turnDiffStore: store })
+
+    // Turn 1: creates a brand-new untracked file
+    await store.onTurnStarting('s-untracked')
+    await writeFile(join(repo, 'notes.txt'), 'line1\nline2\n')
+    store.onTurnEnded('s-untracked', 'completed')
+
+    // Turn 2: edits the untracked file
+    await store.onTurnStarting('s-untracked')
+    await writeFile(join(repo, 'notes.txt'), 'line1\nline2-edited\nline3\n')
+    store.onTurnEnded('s-untracked', 'completed')
+
+    // Turn 3: reverts notes.txt (deletes it) and also edits & reverts README.md within Turn 3 / across turns
+    await store.onTurnStarting('s-untracked')
+    await writeFile(join(repo, 'README.md'), 'hello\nworld\ntemp-edit\n')
+    store.onTurnEnded('s-untracked', 'completed')
+
+    // Turn 4: reverts README.md back to HEAD and deletes untracked notes.txt -> workspace is clean!
+    await store.onTurnStarting('s-untracked')
+    await writeFile(join(repo, 'README.md'), 'hello\nworld\n')
+    await rm(join(repo, 'notes.txt'))
+    store.onTurnEnded('s-untracked', 'stopped')
+
+    const turns = workspaceGitTurnsResultSchema.parse(await host.turns({ sessionId: 's-untracked' })).turns
+    expect(turns).toHaveLength(4)
+
+    expect(turns[0]!.files[0]).toMatchObject({ path: 'notes.txt', status: 'untracked', additions: 2, deletions: 0 })
+    const t1Diff = await host.diff({ sessionId: 's-untracked', turnId: turns[0]!.turnId })
+    expect(t1Diff.diff).toContain('--- /dev/null')
+    expect(t1Diff.diff).toContain('+line1\n+line2')
+
+    expect(turns[1]!.files[0]).toMatchObject({ path: 'notes.txt', status: 'modified', additions: 2, deletions: 1 })
+    const t2Diff = await host.diff({ sessionId: 's-untracked', turnId: turns[1]!.turnId })
+    expect(t2Diff.diff).toContain('-line2\n+line2-edited\n+line3')
+
+    const t4Status = workspaceGitStatusResultSchema.parse(await host.status({ sessionId: 's-untracked', turnId: turns[3]!.turnId }))
+    expect(t4Status.files.map(f => `${f.path}:${f.status}`).sort()).toEqual(['README.md:modified', 'notes.txt:deleted'])
+    const t4Diff = await host.diff({ sessionId: 's-untracked', turnId: turns[3]!.turnId })
+    expect(t4Diff.diff).toContain('-temp-edit')
+    expect(t4Diff.diff).toContain('+++ /dev/null')
+
+    // Turn 5: commit happens during the turn
+    await store.onTurnStarting('s-untracked')
+    await writeFile(join(repo, 'committed.ts'), 'export const v = 1\n')
+    git(repo, ['add', 'committed.ts'])
+    git(repo, ['commit', '-m', 'turn 5 commit'])
+    store.onTurnEnded('s-untracked', 'completed')
+
+    const turnsAfterCommit = (await host.turns({ sessionId: 's-untracked' })).turns
+    expect(turnsAfterCommit).toHaveLength(5)
+    expect(turnsAfterCommit[4]!.files[0]).toMatchObject({ path: 'committed.ts', status: 'added', additions: 1, deletions: 0 })
+    const t5Diff = await host.diff({ sessionId: 's-untracked', turnId: turnsAfterCommit[4]!.turnId })
+    expect(t5Diff.diff).toContain('+export const v = 1')
+
+    // Zero temporary files left in workspace & git working tree is completely clean
+    expect(git(repo, ['status', '--porcelain=v1'])).toBe('')
+    const rootEntries = await readdir(repo)
+    expect(rootEntries.some(name => name.includes('.tmp'))).toBe(false)
+  })
+
+  it('handles binary and oversized (>256 KiB) files safely and enforces LRU eviction', async () => {
+    const repo = await initRepo(true)
+    const baseHost = createHost(async () => repo)
+    const store = createTurnStore(baseHost, {
+      maxGlobalBytes: 500,
+      maxTurnsPerSession: 4,
+    })
+    const host = createHost(async () => repo, { turnDiffStore: store })
+
+    // Turn 1: binary + oversized (>256 KiB) file
+    await store.onTurnStarting('s-bounds')
+    await writeFile(join(repo, 'image.bin'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02]))
+    await writeFile(join(repo, 'huge.txt'), 'x'.repeat(MAX_TURN_SNAPSHOT_FILE_BYTES + 1024))
+    await writeFile(join(repo, 'small.txt'), 'a'.repeat(300) + '\n')
+    store.onTurnEnded('s-bounds', 'completed')
+
+    const t1List = (await host.turns({ sessionId: 's-bounds' })).turns
+    expect(t1List).toHaveLength(1)
+    const t1Files = new Map(t1List[0]!.files.map(f => [f.path, f]))
+    expect(t1Files.get('image.bin')).toMatchObject({ isBinary: true, additions: null, deletions: null })
+    expect(t1Files.get('huge.txt')).toMatchObject({ isBinary: false, additions: null, deletions: null })
+    expect(t1Files.get('small.txt')).toMatchObject({ isBinary: false, additions: 1, deletions: 0 })
+
+    const hugeDiff = await host.diff({ sessionId: 's-bounds', turnId: t1List[0]!.turnId, path: 'huge.txt' })
+    expect(hugeDiff.truncated).toBe(true)
+    expect(hugeDiff.truncatedReason).toBe('max-bytes')
+    const binDiff = await host.diff({ sessionId: 's-bounds', turnId: t1List[0]!.turnId, path: 'image.bin' })
+    expect(binDiff.isBinary).toBe(true)
+    expect(binDiff.diff).toBe('')
+
+    // Turn 2: another 300-byte file pushes totalBytes > maxGlobalBytes (500), triggering LRU eviction of Turn 1
+    await store.onTurnStarting('s-bounds')
+    await writeFile(join(repo, 'small2.txt'), 'b'.repeat(300) + '\n')
+    store.onTurnEnded('s-bounds', 'completed')
+
+    const afterEvict = (await host.turns({ sessionId: 's-bounds' })).turns
+    expect(afterEvict).toHaveLength(1)
+    expect(afterEvict[0]!.turnIndex).toBe(2)
+    await expect(host.diff({ sessionId: 's-bounds', turnId: t1List[0]!.turnId })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  })
+
+  it('routes workspace.git.turns and turnId status/diff through RpcRouter and fails closed on unsafe repos', async () => {
+    const repo = await initRepo(true)
+    const store = createTurnStore(createHost(async id => (id === 'r-turn' ? repo : undefined)))
+    const gitHost = createHost(async id => (id === 'r-turn' ? repo : undefined), { turnDiffStore: store })
+    const logger = { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() } as unknown as SafeLogger
+
+    await store.onTurnStarting('r-turn')
+    await writeFile(join(repo, 'README.md'), 'hello\nworld\nvia-router\n')
+    store.onTurnEnded('r-turn', 'completed')
+
+    const router = new RpcRouter(
+      undefined,
+      logger,
+      undefined,
+      undefined,
+      () => ['transport.relay'],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      gitHost,
+    )
+
+    const turnsResp = await router.handle(createRpcRequest('workspace.git.turns', { sessionId: 'r-turn' }))
+    expect(turnsResp.type).toBe('rpc.response')
+    const turnsParsed = workspaceGitTurnsResultSchema.parse((turnsResp.payload as { result: unknown }).result)
+    expect(turnsParsed.turns).toHaveLength(1)
+    const turnId = turnsParsed.turns[0]!.turnId
+
+    const statusResp = await router.handle(createRpcRequest('workspace.git.status', { sessionId: 'r-turn', turnId }))
+    expect(statusResp.type).toBe('rpc.response')
+    const statusParsed = workspaceGitStatusResultSchema.parse((statusResp.payload as { result: unknown }).result)
+    expect(statusParsed.turnId).toBe(turnId)
+    expect(statusParsed.files[0]?.path).toBe('README.md')
+
+    const diffResp = await router.handle(createRpcRequest('workspace.git.diff', { sessionId: 'r-turn', turnId, path: 'README.md' }))
+    expect(diffResp.type).toBe('rpc.response')
+    const diffParsed = workspaceGitDiffResultSchema.parse((diffResp.payload as { result: unknown }).result)
+    expect(diffParsed.turnId).toBe(turnId)
+    expect(diffParsed.diff).toContain('+via-router')
+
+    // Fail-closed on unsafe/forged repo even if turnId is provided
+    const victimRepo = await initRepo(true)
+    const forgedDir = await createTempDir('dsh-git-forged-turn-')
+    await writeFile(join(forgedDir, '.git'), `gitdir: ${join(victimRepo, '.git').replaceAll('\\', '/')}\n`)
+    const forgedHost = createHost(async () => forgedDir, { turnDiffStore: store })
+    await expect(forgedHost.turns({ sessionId: 'r-turn' })).rejects.toMatchObject({ code: 'WORKSPACE_GIT_UNSAFE_REPO' })
+    await expect(forgedHost.status({ sessionId: 'r-turn', turnId })).rejects.toMatchObject({ code: 'WORKSPACE_GIT_UNSAFE_REPO' })
+    await expect(forgedHost.diff({ sessionId: 'r-turn', turnId })).rejects.toMatchObject({ code: 'WORKSPACE_GIT_UNSAFE_REPO' })
+  })
+
+  it('forwards Native Harness prompt/follow and desktop AttentionTracker events to TurnDiffLifecycleObserver', async () => {
+    const events: string[] = []
+    const observer: TurnDiffLifecycleObserver = {
+      onTurnStarting: vi.fn(async (sid, tid) => { events.push(`starting:${sid}:${tid ?? ''}`) }),
+      onTurnStarted: vi.fn((sid, tid) => { events.push(`started:${sid}:${tid ?? ''}`) }),
+      onTurnEnded: vi.fn((sid, outcome, tid) => { events.push(`ended:${sid}:${outcome}:${tid ?? ''}`) }),
+    }
+
+    const followFrames: unknown[] = [
+      { type: 'snapshot', cursor: 1, records: [{ type: 'event', event: { type: 'turn/start', data: { turn: 0 } } }] },
+      { type: 'event', event: { type: 'turn/start', data: { turn: 1 } } },
+      { type: 'event', event: { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } } },
+    ]
+    const gateway: LocalTypertGateway = {
+      supportsCarrier: true,
+      invoke: vi.fn(async () => ({ accepted: true })),
+      dispatch: vi.fn(async () => ({ ok: true as const, value: { accepted: true } })),
+      open: vi.fn(async () => ({
+        async *[Symbol.asyncIterator]() {
+          for (const frame of followFrames) yield frame
+        },
+      })),
+      failure: error => ({ code: 'FAILED', message: String(error), details: {} }),
+    }
+
+    const bridge = new HarnessRemoteBridge(
+      gateway,
+      async () => undefined,
+      undefined,
+      '0.2.3',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      observer,
+    )
+
+    await bridge.openStream({
+      streamId: 'follow-1',
+      endpoint: 'session/follow',
+      payload: { args: { request: { address: { kind: 'session', sessionId: 'h-1' } } } },
+    })
+    await bridge.call({
+      endpoint: 'session/prompt',
+      payload: { args: { request: { sessionId: 'h-1', prompt: 'hi' } } },
+    })
+    await vi.waitFor(() => {
+      expect(events).toContain('ended:h-1:completed:1')
+    })
+    expect(events).toContain('starting:h-1:')
+    expect(events).toContain('started:h-1:1')
+    expect(events).not.toContain('started:h-1:0')
+    await bridge.closeAll()
+
+    // Desktop-initiated turn via HostAttentionTracker
+    const tracker = new HostAttentionTracker({ turnDiff: observer })
+    tracker.onSessionRunning({ backend: 'harness', mode: 'agent', sessionId: 'desk-1' })
+    tracker.onSessionCompleted({ backend: 'harness', mode: 'agent', sessionId: 'desk-1', failed: false })
+    tracker.onSessionRunning({ backend: 'codex', mode: 'agent', sessionId: 'codex:t1' })
+    expect(observer.onTurnStarted).toHaveBeenCalledWith('desk-1')
+    expect(observer.onTurnEnded).toHaveBeenCalledWith('desk-1', 'completed')
+    expect(observer.onTurnStarted).not.toHaveBeenCalledWith('codex:t1')
+    await tracker.close()
+  })
+
+  it('returns branch metadata on workspace.git.turns and caps/evicts tracked sessions cleanly', async () => {
+    const repoDir = await initRepo(true)
+    const store = createTurnStore(createHost(async () => repoDir), { maxTrackedSessions: 2 })
+    const host = createHost(async () => repoDir, { turnDiffStore: store })
+
+    await store.onTurnStarting('s-1', '1')
+    await writeFile(join(repoDir, 'README.md'), '# s1\n')
+    store.onTurnEnded('s-1', 'completed', '1')
+
+    await store.onTurnStarting('s-2', '2')
+    await writeFile(join(repoDir, 'README.md'), '# s2\n')
+    store.onTurnEnded('s-2', 'completed', '2')
+
+    const s2Turns = await host.turns({ sessionId: 's-2' })
+    expect(s2Turns.isGitRepo).toBe(true)
+    expect(s2Turns.branch).toBeTypeOf('string')
+    expect(s2Turns.headShortSha).toBeTypeOf('string')
+    expect(s2Turns.turns).toHaveLength(1)
+
+    // Creating a 3rd session with maxTrackedSessions=2 evicts oldest idle session s-1
+    await store.onTurnStarting('s-3', '3')
+    await writeFile(join(repoDir, 'README.md'), '# s3\n')
+    store.onTurnEnded('s-3', 'completed', '3')
+
+    const s1AfterEvict = await store.listTurns('s-1')
+    expect(s1AfterEvict.turns).toEqual([])
+    const s3After = await store.listTurns('s-3')
+    expect(s3After.turns).toHaveLength(1)
+  })
+
+  it('normalizes CRLF working tree files against Git LF blobs without false whole-file diffs', async () => {
+    const repoDir = await initRepo(true)
+    await writeFile(join(repoDir, 'crlf.txt'), 'alpha\nbeta\ngamma\n', 'utf8')
+    git(repoDir, ['add', 'crlf.txt'])
+    git(repoDir, ['commit', '-m', 'add lf file'])
+    // Check out working copy with CRLF while base commit blob remains LF
+    await writeFile(join(repoDir, 'crlf.txt'), 'alpha\r\nbeta\r\ngamma\r\n', 'utf8')
+
+    const store = createTurnStore(createHost(async () => repoDir))
+    const host = createHost(async () => repoDir, { turnDiffStore: store })
+
+    await store.onTurnStarting('s-crlf-noop', '1')
+    store.onTurnEnded('s-crlf-noop', 'completed', '1')
+    const noopList = await store.listTurns('s-crlf-noop')
+    expect(noopList.turns[0]?.totalFiles).toBe(0)
+
+    await store.onTurnStarting('s-crlf-edit', '2')
+    await writeFile(join(repoDir, 'crlf.txt'), 'alpha\r\nbeta-edited\r\ngamma\r\n', 'utf8')
+    store.onTurnEnded('s-crlf-edit', 'completed', '2')
+    const editList = await store.listTurns('s-crlf-edit')
+    const entry = editList.turns[0]?.files.find(f => f.path === 'crlf.txt')
+    expect(entry).toMatchObject({ path: 'crlf.txt', additions: 1, deletions: 1 })
+    const diffRes = await host.diff({ sessionId: 's-crlf-edit', turnId: editList.turns[0]!.turnId, path: 'crlf.txt' })
+    expect(diffRes.diff).toContain('-beta')
+    expect(diffRes.diff).toContain('+beta-edited')
+    expect(diffRes.diff).not.toContain('-alpha')
+  })
+
+  it('prevents HEAD fallback contamination for pre-dirty files beyond MAX_PRE_DIRTY_FILES', async () => {
+    const repoDir = await initRepo(true)
+    const bulkDir = join(repoDir, 'bulk')
+    await mkdir(bulkDir, { recursive: true })
+    for (let i = 0; i < 504; i += 1) {
+      await writeFile(join(bulkDir, `f-${String(i).padStart(4, '0')}.txt`), `base-${i}\n`)
+    }
+    git(repoDir, ['add', 'bulk'])
+    git(repoDir, ['commit', '-m', 'add bulk files'])
+    // Dirty all 504 files before the turn starts
+    for (let i = 0; i < 504; i += 1) {
+      await writeFile(join(bulkDir, `f-${String(i).padStart(4, '0')}.txt`), `dirty-${i}\n`)
+    }
+
+    const store = createTurnStore(createHost(async () => repoDir))
+
+    await store.onTurnStarting('s-many', '1')
+    await writeFile(join(bulkDir, 'f-0000.txt'), 'turn-edited-0\n')
+    store.onTurnEnded('s-many', 'completed', '1')
+
+    const listed = await store.listTurns('s-many')
+    expect(listed.turns).toHaveLength(1)
+    expect(listed.turns[0]?.files.map(f => f.path)).toEqual(['bulk/f-0000.txt'])
+    expect(listed.turns[0]?.truncated).toBe(true)
+  })
+})
+

@@ -86,11 +86,16 @@ export type PaletteScale = Readonly<Record<PaletteStop, string>>
 
 export const PALETTE_STOPS = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900] as const satisfies readonly PaletteStop[]
 
+/**
+ * User-selectable accent palettes. Only one warm neutral (`paper`) is kept:
+ * the former `stone` / `graphite` scales differed from it by at most ~11 RGB
+ * units on any highlight token (and by ≤ 6 on the primary / on-primary pair), so
+ * they rendered as indistinguishable options and were folded into it. Stored ids
+ * are still accepted via `LEGACY_ACCENT_ALIASES`.
+ */
 export const THEME_PALETTE_IDS = [
   'paper',
-  'stone',
   'slate',
-  'graphite',
   'indigo',
   'sky',
   'coral',
@@ -128,24 +133,6 @@ export const COLOR_PALETTES: Readonly<Record<ThemePaletteId, ColorPaletteDefinit
       900: '#252420',
     },
   },
-  stone: {
-    id: 'stone',
-    name: 'Stone',
-    role: 'SURFACE',
-    anchorStop: 200,
-    scale: {
-      50: '#FBF6ED',
-      100: '#EFEBE2',
-      200: '#DAD6CD',
-      300: '#C1BDB5',
-      400: '#A5A199',
-      500: '#89867E',
-      600: '#6F6B63',
-      700: '#56524B',
-      800: '#3D3A33',
-      900: '#27241D',
-    },
-  },
   slate: {
     id: 'slate',
     name: 'Slate',
@@ -162,24 +149,6 @@ export const COLOR_PALETTES: Readonly<Record<ThemePaletteId, ColorPaletteDefinit
       700: '#4F5359',
       800: '#373B41',
       900: '#21242A',
-    },
-  },
-  graphite: {
-    id: 'graphite',
-    name: 'Graphite',
-    role: 'INK',
-    anchorStop: 900,
-    scale: {
-      50: '#F8F7F4',
-      100: '#ECEBE8',
-      200: '#D9D7D4',
-      300: '#BFBDBB',
-      400: '#A3A19F',
-      500: '#878683',
-      600: '#6D6C69',
-      700: '#535250',
-      800: '#3B3A38',
-      900: '#1F1E1C',
     },
   },
   indigo: {
@@ -294,12 +263,24 @@ export const COLOR_PALETTES: Readonly<Record<ThemePaletteId, ColorPaletteDefinit
 
 export const DEFAULT_THEME_PALETTE: ThemePaletteId = 'indigo'
 
+/**
+ * Semantic health green (online dots, success states). Fixed across schemes and
+ * accent palettes on purpose: green always means healthy, never an accent choice.
+ * `STATUS_GREEN` paints dots and dark-scheme success fills; `STATUS_GREEN_STRONG`
+ * is the same hue deepened just enough for light-scheme fills that carry white
+ * text to satisfy WCAG AA (plain `STATUS_GREEN` on white is only ~3.3:1).
+ */
+export const STATUS_GREEN = '#16A34A'
+export const STATUS_GREEN_STRONG = '#15803D'
+
+/** Accent ids that older builds persisted; each maps to the palette that replaced it. */
 export const LEGACY_ACCENT_ALIASES: Readonly<Record<string, ThemePaletteId>> = {
   deepseek: 'paper',
   emerald: 'sage',
   violet: 'indigo',
   amber: 'amber',
-  graphite: 'graphite',
+  stone: 'paper',
+  graphite: 'paper',
 }
 
 export function isThemePaletteId(value: unknown): value is ThemePaletteId {
@@ -384,17 +365,20 @@ export const LIGHT_NEUTRAL_SURFACE = {
 } as const
 
 export const DARK_NEUTRAL_SURFACE = {
-  background: '#000000',
-  surface: '#171717',
-  card: '#171717',
-  cardOpaque: '#171717',
-  grouped: '#171717',
-  elevated: '#1C1C1E',
-  surfaceStrong: '#262626',
-  surfaceMuted: '#222222',
-  toolSurface: '#1D1D1F',
-  codeSurface: '#111113',
-  codeHeader: '#1D1D1F',
+  // Near-black canvas plus a monotonically brightening surface ladder (see issue #735):
+  // background < grouped < codeSurface < card < toolSurface/codeHeader < surfaceMuted <
+  // surfaceStrong < elevated. Pure black is avoided to prevent halation and layer collapse.
+  background: '#121212',
+  surface: '#1E1E1E',
+  card: '#1E1E1E',
+  cardOpaque: '#1E1E1E',
+  grouped: '#141416',
+  elevated: '#2A2D31',
+  surfaceStrong: '#282A2E',
+  surfaceMuted: '#24262A',
+  toolSurface: '#222428',
+  codeSurface: '#181A1E',
+  codeHeader: '#222428',
   ink: '#F5F5F5',
   muted: '#B4B4B4',
   subtle: '#9A9A9A',
@@ -447,7 +431,7 @@ export function paletteHighlightTokens(
 }
 
 /**
- * Builds the full page `ThemeColors` by pairing pure white/black neutral canvas and chrome
+ * Builds the full page `ThemeColors` by pairing a near-black (dark) or white (light) neutral canvas and chrome
  * (`LIGHT_NEUTRAL_SURFACE` / `DARK_NEUTRAL_SURFACE`) with palette highlights & `userBubble`
  * derived from the selected 10-stop palette (`50..900`) and Sage / Amber / Crimson semantic
  * status tokens; memoized by `(paletteId, scheme)`.
@@ -468,8 +452,8 @@ export function buildThemeFromPalette(
 
   const semantic = scheme === 'dark'
     ? {
-        onlineDot: sage[400],
-        success: sage[400],
+        onlineDot: STATUS_GREEN,
+        success: STATUS_GREEN,
         successSoft: sage[900],
         onSuccess: sage[900],
         warning: amber[400],
@@ -480,8 +464,8 @@ export function buildThemeFromPalette(
         onDanger: crimson[900],
       }
     : {
-        onlineDot: '#16A34A',
-        success: sage[700],
+        onlineDot: STATUS_GREEN,
+        success: STATUS_GREEN_STRONG,
         successSoft: sage[50],
         onSuccess: '#FFFFFF',
         warning: amber[700],

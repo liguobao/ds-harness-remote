@@ -64,7 +64,6 @@ import {
   TopBar,
 } from '../../ui/components'
 import { useResponsiveLayout } from '../../ui/responsive'
-import { androidRipple } from '../../ui/platform-style'
 import { radius, spacing, type } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { Toggle } from '../../ui/toggle'
@@ -1027,7 +1026,6 @@ export function DsBotSettingsModal({
                       >
                         <Pressable
                           disabled={!isLiveState}
-                          android_ripple={androidRipple(colors)}
                           onPress={() => setEditorTarget({ kind: 'bot', bot })}
                           style={({ pressed }) => [
                             styles.botListMain,
@@ -1070,7 +1068,6 @@ export function DsBotSettingsModal({
                               accessibilityRole="button"
                               accessibilityLabel={`${s.bots.delete} ${bot.name}`}
                               disabled={busy}
-                              android_ripple={androidRipple(colors, true)}
                               hitSlop={6}
                               onPress={() => {
                                 Alert.alert(s.bots.delete, s.bots.deleteHint, [
@@ -1142,7 +1139,6 @@ export function DsBotSettingsModal({
                           >
                             <Pressable
                               disabled={!isLiveState}
-                              android_ripple={androidRipple(colors)}
                               onPress={() => setEditorTarget({ kind: 'room', room })}
                               style={({ pressed }) => [
                                 styles.botListMain,
@@ -1171,7 +1167,6 @@ export function DsBotSettingsModal({
                                   accessibilityRole="button"
                                   accessibilityLabel={`${s.bots.delete} ${room.name}`}
                                   disabled={busy}
-                                  android_ripple={androidRipple(colors, true)}
                                   hitSlop={6}
                                   onPress={() => {
                                     Alert.alert(s.bots.delete, s.bots.deleteHint, [

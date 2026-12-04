@@ -55,6 +55,7 @@ vi.mock('react-native', () => ({
     canOpenURL: vi.fn(async () => true),
   },
   Modal: 'Modal',
+  NativeModules: {},
   Platform: {
     OS: 'android',
     select: <T,>(spec: { default?: T; android?: T; ios?: T }) => spec.android ?? spec.default,

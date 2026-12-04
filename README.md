@@ -36,7 +36,7 @@ Harness keeps running on your work computer, with the same workspaces, tools, an
 
 The DeepSeek Harness desktop edition is supported. Install the latest release:
 
-`ds-harness-remote@0.6.7`
+`ds-harness-remote`
 
 ## Features
 
@@ -73,10 +73,10 @@ Several clients can connect to the same Host at once; RPC calls and streams are 
 Open **Extensions / Plugin management** in DeepSeek Harness Desktop, choose installation
 from npm, and enter this package:
 
-`ds-harness-remote@0.6.7`
+`ds-harness-remote`
 
-Restart Desktop afterward. Its official `dsh` launcher can also install the pinned package
-with `dsh plugin --profile desktop add -w ds-harness-remote@0.6.7`.
+Restart Desktop afterward. Its official `dsh` launcher can also install the package
+with `dsh plugin --profile desktop add -w ds-harness-remote`.
 
 On DSH 0.2.2+, npm installations support version checks and updates in Plugin management, with an attempt to restore the previous version if hot updating fails. GitHub and local link installations must switch to npm first; see [online updates](docs/installation.md#online-updates-in-dsh-plugin-management).
 
@@ -192,8 +192,8 @@ Remote negotiates paths in the order `LAN -> P2P -> TURN -> Relay`.
 
 When WebRTC is unavailable or cannot connect, it falls back to the encrypted WebSocket Relay.
 
-On Linux musl, the Host uses werift.
-Set `DSH_REMOTE_WEBRTC_BACKEND=werift` in the Host environment to use werift on all platforms.
+On non-musl platforms, the Host runs native WebRTC in an isolated Node subprocess by default (falling back to werift when unavailable) so in-place DSH plugin updates do not reload native addons inside the host process; Linux musl uses werift.
+Set `DSH_REMOTE_WEBRTC_BACKEND=werift` in the Host environment to use werift on all platforms, or `DSH_REMOTE_WEBRTC_BACKEND=native-inprocess` on non-Electron hosts to opt in to in-process native loading (not recommended when using hot updates).
 
 Every path carries the same Noise ciphertext and keeps the same Host/Client identity boundary.
 

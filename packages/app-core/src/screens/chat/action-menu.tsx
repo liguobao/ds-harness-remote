@@ -3,7 +3,6 @@ import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-nati
 import { strings } from '../../locales/i18n'
 import { GroupCard, IconButton } from '../../ui/components'
 import { Toggle } from '../../ui/toggle'
-import { androidRipple } from '../../ui/platform-style'
 import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { usePickerListMaxHeight } from './modal'
@@ -120,7 +119,6 @@ export function ChatActionMenu({ visible, onClose, anchor, attachmentPicking,
       onPress: () => runAction(onOpenPermissions),
     })
   }
-  const ripple = androidRipple(colors)
   return (
     // `sheet` keeps one form on wide windows: `anchor` is deliberately cleared
     // while the IME settles (chat-screen.tsx), and an adaptive promotion would
@@ -138,7 +136,6 @@ export function ChatActionMenu({ visible, onClose, anchor, attachmentPicking,
             accessibilityLabel={strings.chat.takePhoto}
             accessibilityState={{ disabled: attachmentPicking }}
             disabled={attachmentPicking}
-            android_ripple={ripple}
             onPress={() => runAction(() => { void takePhoto() })}
             style={({ pressed }) => [styles.plusCard, pressed && styles.plusMenuOptionPressed, attachmentPicking && styles.plusMenuOptionDisabled]}
           >
@@ -150,7 +147,6 @@ export function ChatActionMenu({ visible, onClose, anchor, attachmentPicking,
             accessibilityLabel={strings.chat.photos}
             accessibilityState={{ disabled: attachmentPicking }}
             disabled={attachmentPicking}
-            android_ripple={ripple}
             onPress={() => runAction(() => { void pickImages() })}
             style={({ pressed }) => [styles.plusCard, pressed && styles.plusMenuOptionPressed, attachmentPicking && styles.plusMenuOptionDisabled]}
           >
@@ -162,7 +158,6 @@ export function ChatActionMenu({ visible, onClose, anchor, attachmentPicking,
             accessibilityLabel={strings.chat.files}
             accessibilityState={{ disabled: attachmentPicking }}
             disabled={attachmentPicking}
-            android_ripple={ripple}
             onPress={() => runAction(() => { void pickFiles() })}
             style={({ pressed }) => [styles.plusCard, pressed && styles.plusMenuOptionPressed, attachmentPicking && styles.plusMenuOptionDisabled]}
           >
@@ -180,7 +175,6 @@ export function ChatActionMenu({ visible, onClose, anchor, attachmentPicking,
                 accessibilityLabel={row.accessibilityLabel}
                 accessibilityState={row.disabled ? { disabled: true } : undefined}
                 disabled={row.disabled}
-                android_ripple={ripple}
                 onPress={row.onPress}
                 style={({ pressed }) => [
                   styles.plusMenuOption,
@@ -214,7 +208,6 @@ export function ChatActionMenu({ visible, onClose, anchor, attachmentPicking,
                 busy: agentTeamToggling === true,
               }}
               disabled={agentTeamToggling === true}
-              android_ripple={ripple}
               onPress={() => onToggleAgentTeam(!agentTeamEnabled)}
               style={({ pressed }) => [
                 styles.plusMenuOption,

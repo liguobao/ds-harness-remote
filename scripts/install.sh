@@ -144,9 +144,7 @@ function abort(message) { const error = new Error(message); error.installerSafe 
   const entry = pkg.exports?.['.']?.import || pkg.main;
   if (typeof entry !== 'string') abort('Remote package has no import entry');
   const remote = await import(pathToFileURL(path.resolve(path.dirname(pkgPath), entry)).href);
-  const pluginReq = createRequire(pkgPath);
-  const cordisReq = createRequire(pluginReq.resolve('@deepseek-ai/cordis/package.json'));
-  const includeReq = createRequire(cordisReq.resolve('@deepseek-ai/cordis-plugin-include/package.json'));
+  const includeReq = createRequire(req.resolve('@deepseek-ai/cordis-plugin-include/package.json'));
   const yaml = includeReq('js-yaml');
   class Expression { constructor(source) { this.source = source; } }
   const schema = yaml.DEFAULT_SCHEMA.extend([new yaml.Type('tag:yaml.org,2002:js', {kind:'scalar', construct: source => new Expression(source)})]);
@@ -188,18 +186,21 @@ function abort(message) { const error = new Error(message); error.installerSafe 
     const identity = await new remote.IdentityStore({directory}).loadOrCreate(config.deviceName);
     const store = new remote.ServerCredentialStore(directory);
     if(typeof store.withRefreshLock !== 'function') abort('Remote version lacks credential locking');
-    await store.withRefreshLock(async () => {
+    const shouldAuthorize = await store.withRefreshLock(async () => {
       let credentialsExist = false;
       try { fs.lstatSync(store.path); credentialsExist = true; } catch(error) { if(error.code !== 'ENOENT') throw error; }
       if (credentialsExist) {
         if(token) abort('Host credentials already exist; stop Harness and sign out before registering again');
         if(!await store.load(config.serverUrl, identity.deviceId)) abort('Existing credentials do not match this Host identity');
-        process.stdout.write('Existing Host credentials preserved.\n'); return;
+        process.stdout.write('Existing Host credentials preserved.\n'); return false;
       }
-      if(!token) { process.stdout.write('No Token supplied; sign in using Remote before expecting Host connectivity.\n'); return; }
-      await new remote.HostServerApi(config.serverUrl, store).authorizeHostWithCode(identity, token);
-      process.stdout.write('Host registration completed.\n');
+      if(!token) { process.stdout.write('No Token supplied; sign in using Remote before expecting Host connectivity.\n'); return false; }
+      return true;
     });
+    if (!shouldAuthorize) return;
+    // HostServerApi takes the credential lock when it saves tokens.
+    await new remote.HostServerApi(config.serverUrl, store).authorizeHostWithCode(identity, token);
+    process.stdout.write('Host registration completed.\n');
     return;
   }
   if (mode !== 'service') abort('Invalid helper mode');

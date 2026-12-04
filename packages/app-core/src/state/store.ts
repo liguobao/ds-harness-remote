@@ -60,6 +60,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   connectionProbeOrder: [],
   hostSessionEvents: false,
   hostWorkspaceGit: false,
+  hostWorkspaceGitTurns: false,
   codexAvailable: false,
   cursorAvailable: false,
   antigravityAvailable: false,

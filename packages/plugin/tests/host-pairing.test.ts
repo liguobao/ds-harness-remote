@@ -240,3 +240,185 @@ it('never adopts an unversioned pending v1 pairing after a logout and restart', 
     expect(await store.load(url, f.identity.deviceId)).toBeUndefined();
     expect(f.fetcher).not.toHaveBeenCalled();
 });
+
+it('overwrites revoked credentials on re-pairing even when local refreshTokenExpiresAt is still in the future', async () => {
+    const f = await setup();
+    const url = 'http://127.0.0.1:8081';
+    const store = new ServerCredentialStore(f.directory);
+    const oldRefreshToken = 'old-revoked-refresh-token-0123456789';
+    const newAccessToken = 'new-access-token-0123456789';
+    const newRefreshToken = 'new-refresh-token-0123456789';
+    const rotatedAccessToken = 'rotated-access-token-0123456789';
+    const rotatedRefreshToken = 'rotated-refresh-token-0123456789';
+    const now = Date.now();
+    await store.save({
+        serverUrl: url,
+        deviceId: f.identity.deviceId,
+        authorizationMethod: 'device_pairing',
+        account: 'device:test',
+        accountKind: 'device_only',
+        pairingRestricted: true,
+        inboundOnly: true,
+        accessToken: 'old-access-token-0123456789',
+        accessTokenExpiresAt: now - 1_000,
+        refreshToken: oldRefreshToken,
+        refreshTokenExpiresAt: now + 86_400_000,
+    });
+
+    const refreshTokensSent: string[] = [];
+    const api = new HostServerApi(url, store, async (input, init) => {
+        const path = new URL(String(input)).pathname;
+        if (path === '/api/v1/auth/refresh') {
+            const body = JSON.parse(String(init?.body)) as { refreshToken: string };
+            refreshTokensSent.push(body.refreshToken);
+            if (body.refreshToken === oldRefreshToken) {
+                return Response.json(
+                    { error: { code: 'AUTH_INVALID', message: 'revoked', retryable: false } },
+                    { status: 401 },
+                );
+            }
+            if (body.refreshToken === newRefreshToken) {
+                return Response.json({
+                    accessToken: rotatedAccessToken,
+                    accessTokenExpiresAt: Date.now() + 600_000,
+                    refreshToken: rotatedRefreshToken,
+                    refreshTokenExpiresAt: Date.now() + 86_400_000,
+                });
+            }
+            if (body.refreshToken === rotatedRefreshToken) {
+                return Response.json({
+                    accessToken: 'rotated-access-token-2-0123456789',
+                    accessTokenExpiresAt: Date.now() + 600_000,
+                    refreshToken: 'rotated-refresh-token-2-0123456789',
+                    refreshTokenExpiresAt: Date.now() + 86_400_000,
+                });
+            }
+        }
+        throw new Error(`unexpected api fetch: ${path}`);
+    });
+    api.bindIdentity(f.identity);
+
+    try {
+        await expect(api.refreshCredentials()).rejects.toMatchObject({ code: 'AUTH_INVALID' });
+        expect(refreshTokensSent).toEqual([oldRefreshToken]);
+        expect(await store.load(url, f.identity.deviceId)).toMatchObject({ refreshToken: oldRefreshToken });
+
+        const newCredentials = {
+            ...f.credentials,
+            tokens: {
+                accessToken: newAccessToken,
+                accessTokenExpiresAt: Date.now() + 600_000,
+                refreshToken: newRefreshToken,
+                refreshTokenExpiresAt: Date.now() + 86_400_000,
+            },
+        };
+        const repairFetcher: typeof fetch = async (input, init) => {
+            const response = await f.fetcher(input, init);
+            if (String(input).endsWith('/confirm')) {
+                const payload = await response.json() as Record<string, unknown>;
+                return Response.json({ ...payload, credentials: newCredentials });
+            }
+            return response;
+        };
+        const pairing = new HostPairing(
+            url,
+            f.directory,
+            f.identity,
+            f.host,
+            (result, authorization) => api.adoptPairing(result, authorization),
+            repairFetcher,
+        );
+        await pairing.start();
+        await pairing.status();
+        await expect(pairing.confirm(f.session.sessionId, '00123456')).resolves.toMatchObject({
+            state: 'completed',
+            localSaved: true,
+        });
+        pairing.close();
+
+        expect(await store.load(url, f.identity.deviceId)).toMatchObject({
+            accessToken: newAccessToken,
+            refreshToken: newRefreshToken,
+            authorizationMethod: 'device_pairing',
+            pairingRestricted: true,
+            inboundOnly: true,
+        });
+        expect((await api.authenticate()).accessToken).toBe(newAccessToken);
+
+        // Crash recovery: re-adopting the identical pairing credentials is idempotent and preserves generation.
+        const generationBeforeCrashRecovery = await store.authorizationGeneration();
+        await api.adoptPairing(newCredentials);
+        expect(await store.authorizationGeneration()).toBe(generationBeforeCrashRecovery);
+
+        const refreshed = await api.refreshCredentials(newAccessToken);
+        expect(refreshTokensSent).toEqual([oldRefreshToken, newRefreshToken]);
+        expect(refreshed.accessToken).toBe(rotatedAccessToken);
+        expect(refreshed.refreshToken).toBe(rotatedRefreshToken);
+
+        // Refresh precedence: a refresh during an in-flight pairing invalidates that stale pairing session.
+        let notifyPending!: () => void;
+        let releaseResponse!: () => void;
+        const pending = new Promise<void>(resolve => { notifyPending = resolve; });
+        const resume = new Promise<void>(resolve => { releaseResponse = resolve; });
+        const staleSession = { ...f.session, sessionId: '019a0000-0000-7000-8000-000000000099' };
+        let staleState = 'claimed';
+        let staleSubmissionId: string | null = null;
+        const staleFetcher = vi.fn<typeof fetch>(async (input, init) => {
+            const path = new URL(String(input)).pathname;
+            if (path.endsWith('/oauth/providers')) return Response.json({ capabilities: {} });
+            if (path.endsWith('/sessions')) return Response.json(staleSession);
+            if (path.endsWith('/confirm')) {
+                staleSubmissionId = init?.body ? JSON.parse(String(init.body)).submissionId : null;
+                staleState = 'completed';
+                notifyPending();
+                await resume;
+            }
+            return Response.json({
+                v: 1,
+                sessionId: staleSession.sessionId,
+                state: staleState,
+                expiresAt: staleSession.expiresAt,
+                recoverUntil: staleSession.expiresAt + 300000,
+                failureReason: null,
+                attemptConsumed: staleSubmissionId !== null,
+                submissionId: staleSubmissionId,
+                host: f.host,
+                mobile: { ...f.host, deviceId: 'phone', role: 'client', identityKey: vectors.devicePublicKey },
+                credentials: staleState === 'completed' ? { ...newCredentials, tokens: { ...newCredentials.tokens, refreshToken: 'stale-pairing-refresh-token-0123456789' } } : null,
+            });
+        });
+        const stalePairing = new HostPairing(
+            url,
+            f.directory,
+            f.identity,
+            f.host,
+            (result, authorization) => api.adoptPairing(result, authorization),
+            staleFetcher,
+        );
+        await stalePairing.start();
+        await stalePairing.status();
+        const confirming = stalePairing.confirm(staleSession.sessionId, '00123456');
+        await pending;
+        try {
+            await api.refreshCredentials(rotatedAccessToken);
+        } finally {
+            releaseResponse();
+        }
+        await expect(confirming).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' });
+        stalePairing.close();
+        expect(await store.load(url, f.identity.deviceId)).toMatchObject({
+            accessToken: 'rotated-access-token-2-0123456789',
+            refreshToken: 'rotated-refresh-token-2-0123456789',
+        });
+
+        await expect(api.adoptPairing({ ...newCredentials, account: 'other-account' })).rejects.toMatchObject({
+            code: 'PAIRING_ACCOUNT_CONFLICT',
+        });
+        expect(await store.load(url, f.identity.deviceId)).toMatchObject({
+            accessToken: 'rotated-access-token-2-0123456789',
+            refreshToken: 'rotated-refresh-token-2-0123456789',
+        });
+    } finally {
+        api.close();
+    }
+});

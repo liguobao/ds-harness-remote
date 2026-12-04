@@ -2,9 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import {
   applyChangeQuoteDraft,
+  formatDiffLineAnchorLabel,
   formatDiffReference,
+  formatDiffReviewPrompt,
   hunkQuoteRange,
+  parseDiffReviewPrompt,
   parseUnifiedDiff,
+  resolveSelectedDiffAnchor,
+  type DiffReviewComment,
   type ParsedDiffHunk,
 } from '../src/lib/unified-diff'
 import { applyLanguagePreference, getActiveLanguage, strings } from '../src/locales/i18n'
@@ -419,5 +424,206 @@ describe('sessionToolsError workspace git codes', () => {
     } finally {
       applyLanguagePreference(previous)
     }
+  })
+})
+
+describe('resolveSelectedDiffAnchor & review prompt formatting', () => {
+  const sampleHunk: ParsedDiffHunk = {
+    header: '@@ -10,5 +10,5 @@ export function demo() {',
+    oldStart: 10,
+    oldCount: 5,
+    newStart: 10,
+    newCount: 5,
+    lines: [
+      { kind: 'context', content: 'const keep = 1', oldLine: 10, newLine: 10 },
+      { kind: 'del', content: 'const oldA = 2', oldLine: 11 },
+      { kind: 'del', content: 'const oldB = 3', oldLine: 12 },
+      { kind: 'add', content: 'const newA = 4', newLine: 11 },
+      { kind: 'add', content: 'const newB = 5', newLine: 12 },
+      { kind: 'context', content: 'return keep', oldLine: 13, newLine: 13 },
+      { kind: 'meta', content: '\\ No newline at end of file' },
+    ],
+  }
+
+  it('resolves add, del, context, mixed, reverse, deleted-file, and bounded snippets', async () => {
+    await runScenarios([
+      {
+        name: 'single added line resolves to new side only',
+        run: () => {
+          const resolved = resolveSelectedDiffAnchor(sampleHunk, 3, 3, false)
+          expect(resolved).toEqual({
+            anchor: {
+              side: 'new',
+              newRange: { start: 11, end: 11 },
+              displayRange: { start: 11, end: 11 },
+            },
+            snippet: '@@ -10,5 +10,5 @@ export function demo() {\n+const newA = 4',
+          })
+          expect(formatDiffLineAnchorLabel(resolved!.anchor)).toBe('New L11')
+        },
+      },
+      {
+        name: 'deleted lines in an existing file resolve to old side',
+        run: () => {
+          const resolved = resolveSelectedDiffAnchor(sampleHunk, 1, 2, false)
+          expect(resolved).toEqual({
+            anchor: {
+              side: 'old',
+              oldRange: { start: 11, end: 12 },
+              displayRange: { start: 11, end: 12 },
+            },
+            snippet: '@@ -10,5 +10,5 @@ export function demo() {\n-const oldA = 2\n-const oldB = 3',
+          })
+          expect(formatDiffLineAnchorLabel(resolved!.anchor)).toBe('Old L11-L12')
+        },
+      },
+      {
+        name: 'context line resolves both old and new ranges',
+        run: () => {
+          const resolved = resolveSelectedDiffAnchor(sampleHunk, 0, 0, false)
+          expect(resolved).toEqual({
+            anchor: {
+              side: 'both',
+              oldRange: { start: 10, end: 10 },
+              newRange: { start: 10, end: 10 },
+              displayRange: { start: 10, end: 10 },
+            },
+            snippet: '@@ -10,5 +10,5 @@ export function demo() {\n const keep = 1',
+          })
+          expect(formatDiffLineAnchorLabel(resolved!.anchor)).toBe('New L10 · Old L10')
+        },
+      },
+      {
+        name: 'mixed selection in reverse order matches forward selection',
+        run: () => {
+          const forward = resolveSelectedDiffAnchor(sampleHunk, 1, 4, false)
+          const reverse = resolveSelectedDiffAnchor(sampleHunk, 4, 1, false)
+          expect(reverse).toEqual(forward)
+          expect(forward?.anchor).toEqual({
+            side: 'both',
+            oldRange: { start: 11, end: 12 },
+            newRange: { start: 11, end: 12 },
+            displayRange: { start: 11, end: 12 },
+          })
+          expect(formatDiffLineAnchorLabel(forward!.anchor)).toBe('New L11-L12 · Old L11-L12')
+        },
+      },
+      {
+        name: 'deleted file uses oldRange as displayRange',
+        run: () => {
+          const deletedHunk: ParsedDiffHunk = {
+            header: '@@ -1,2 +0,0 @@',
+            oldStart: 1,
+            oldCount: 2,
+            newStart: 0,
+            newCount: 0,
+            lines: [
+              { kind: 'del', content: 'removed 1', oldLine: 1 },
+              { kind: 'del', content: 'removed 2', oldLine: 2 },
+            ],
+          }
+          const resolved = resolveSelectedDiffAnchor(deletedHunk, 0, 1, true)
+          expect(resolved?.anchor).toEqual({
+            side: 'old',
+            oldRange: { start: 1, end: 2 },
+            displayRange: { start: 1, end: 2 },
+          })
+          expect(formatDiffLineAnchorLabel(resolved!.anchor)).toBe('Old L1-L2')
+        },
+      },
+      {
+        name: 'meta-only or empty selection returns undefined and long snippets truncate <= 2000 chars',
+        run: () => {
+          expect(resolveSelectedDiffAnchor(sampleHunk, 6, 6, false)).toBeUndefined()
+          expect(resolveSelectedDiffAnchor({ ...sampleHunk, lines: [] }, 0, 0, false)).toBeUndefined()
+          const hugeHunk: ParsedDiffHunk = {
+            header: '@@ -1,1 +1,1 @@',
+            oldStart: 1,
+            oldCount: 1,
+            newStart: 1,
+            newCount: 1,
+            lines: [{ kind: 'add', content: 'x'.repeat(2_500), newLine: 1 }],
+          }
+          const resolved = resolveSelectedDiffAnchor(hugeHunk, 0, 0, false)
+          expect(resolved).toBeDefined()
+          expect(resolved!.snippet.length).toBeLessThanOrEqual(2_000)
+          expect(resolved!.snippet.endsWith('…')).toBe(true)
+        },
+      },
+    ])
+  })
+
+  it('formats cross-file multi-comment review prompts with fences, ranges, turn labels, and bold bodies', () => {
+    expect(formatDiffReviewPrompt([], 'Header')).toBe('')
+
+    const comments: DiffReviewComment[] = [
+      {
+        id: 'c1',
+        path: 'src/auth.ts',
+        turnId: 'turn-1',
+        turnLabel: '第 1 轮',
+        hunkHeader: '@@ -10,2 +10,3 @@',
+        hunkSnippet: '@@ -10,2 +10,3 @@\n-return false\n+return token.valid',
+        anchor: {
+          side: 'both',
+          oldRange: { start: 11, end: 11 },
+          newRange: { start: 11, end: 11 },
+          displayRange: { start: 11, end: 11 },
+        },
+        body: 'Check token expiry before returning.',
+        createdAt: 1000,
+      },
+      {
+        id: 'c2',
+        path: 'docs/notes.md',
+        hunkHeader: '@@ -1,0 +1,2 @@',
+        hunkSnippet: '@@ -1,0 +1,2 @@\n+```ts\n+const x = 1\n+```',
+        anchor: {
+          side: 'new',
+          newRange: { start: 1, end: 3 },
+          displayRange: { start: 1, end: 3 },
+        },
+        body: 'Clarify this example.',
+        createdAt: 2000,
+      },
+    ]
+
+    const prompt = formatDiffReviewPrompt(comments, 'Please fix these:')
+    expect(prompt).toContain('Please fix these:')
+    expect(prompt).toContain('### 1. `src/auth.ts` (New L11 · Old L11) [第 1 轮]')
+    expect(prompt).toContain('```diff\n@@ -10,2 +10,3 @@\n-return false\n+return token.valid\n```')
+    expect(prompt).toContain('**Check token expiry before returning.**')
+    expect(prompt).toContain('### 2. `docs/notes.md` (New L1-L3)')
+    expect(prompt).toContain('````diff\n@@ -1,0 +1,2 @@\n+```ts\n+const x = 1\n+```\n````')
+    expect(prompt).toContain('**Clarify this example.**')
+
+    const parsed = parseDiffReviewPrompt(prompt)
+    expect(parsed).toEqual({
+      header: 'Please fix these:',
+      items: [
+        {
+          index: 1,
+          path: 'src/auth.ts',
+          anchorLabel: 'New L11 · Old L11',
+          turnLabel: '第 1 轮',
+          hunkSnippet: '@@ -10,2 +10,3 @@\n-return false\n+return token.valid',
+          body: 'Check token expiry before returning.',
+        },
+        {
+          index: 2,
+          path: 'docs/notes.md',
+          anchorLabel: 'New L1-L3',
+          hunkSnippet: '@@ -1,0 +1,2 @@\n+```ts\n+const x = 1\n+```',
+          body: 'Clarify this example.',
+        },
+      ],
+    })
+  })
+
+  it('rejects normal prose or malformed review headings cleanly', () => {
+    expect(parseDiffReviewPrompt('How does src/auth.ts work?')).toBeUndefined()
+    expect(parseDiffReviewPrompt('### 2. `src/a.ts` (New L1)\n\n```diff\n+a\n```\n\n**Fix**')).toBeUndefined()
+    expect(parseDiffReviewPrompt('### 1. `src/a.ts` (New L1)\n\n```diff\n+a')).toBeUndefined()
+    expect(parseDiffReviewPrompt('### 1. `src/a.ts` (New L1)\n\n```diff\n+a\n```')).toBeUndefined()
   })
 })

@@ -920,6 +920,147 @@ describe('HostAttentionTracker', () => {
     await tracker.close()
   })
 
+  it('suppresses harness session items for DS-Bot-owned sessions so one turn yields one attention item', async () => {
+    const tracker = new HostAttentionTracker({ logger: silentLogger(), debounceMs: 50 })
+    const botState = {
+      workspaceId: 'bot-ws',
+      bots: [{
+        id: 'b1',
+        sessionId: 'bot-sess-1',
+        name: 'Ops Bot',
+        tasks: [{ sessionId: 'task-sess-1' }],
+      }],
+      rooms: [{ id: 'room-1', sessionId: 'room-sess-1', name: 'War Room' }],
+      work: { bots: { b1: { active: true } }, rooms: {} },
+    }
+    tracker.observeBotResponse('api/bot', { endpoint: 'state', payload: null }, {
+      status: 200,
+      json: { ok: true, value: botState },
+    })
+    expect(tracker.list().items.map(item => [item.backend, item.sessionId])).toContainEqual(['ds-bot', 'bot-sess-1'])
+
+    // Harness-side events for the bot session and its task session are suppressed.
+    tracker.observeHarnessEventFrame({
+      type: 'emit',
+      event: 'api-session/added',
+      args: [{ sessionId: 'bot-sess-1', running: true }],
+    })
+    tracker.observeHarnessEventFrame({ type: 'emit', event: 'api-session/status', args: ['bot-sess-1', true] })
+    tracker.observeHarnessEventFrame({
+      type: 'emit',
+      event: 'api-session/error',
+      args: ['task-sess-1', 'boom'],
+    })
+    tracker.observeHarnessEventFrame({ type: 'emit', event: 'api-session/status', args: ['room-sess-1', true] })
+    expect(tracker.list().items.filter(item => item.backend === 'harness')).toEqual([])
+
+    // api-session/error must not leak harnessTurnFailed: after the bot mapping is
+    // cleared, a plain completed transition must not resurface a stale failed item.
+    tracker.observeBotResponse('api/bot', { endpoint: 'state', payload: null }, {
+      status: 200,
+      json: { ok: true, value: { workspaceId: 'bot-ws', bots: [], rooms: [] } },
+    })
+    tracker.observeHarnessEventFrame({ type: 'emit', event: 'api-session/status', args: ['task-sess-1', false] })
+    expect(tracker.list().items.filter(item => item.backend === 'harness')).toEqual([])
+
+    // With ownership gone, ordinary harness reporting resumes.
+    tracker.observeHarnessEventFrame({
+      type: 'emit',
+      event: 'api-session/added',
+      args: [{ sessionId: 'bot-sess-1', running: true }],
+    })
+    tracker.observeHarnessEventFrame({ type: 'emit', event: 'api-session/status', args: ['bot-sess-1', false] })
+    const resumed = tracker.list().items.filter(item => item.backend === 'harness')
+    expect(resumed.map(item => item.sessionId)).toEqual(['bot-sess-1'])
+
+    await tracker.close()
+  })
+
+  it('prunes cold-start harness items once the DS-Bot channel claims the session', async () => {
+    const tracker = new HostAttentionTracker({ logger: silentLogger(), debounceMs: 50 })
+    const events: AttentionFollowEvent[] = []
+    tracker.follow('conn-1', async event => { events.push(event) })
+
+    // Harness completes a turn before any bot state is known: a harness item appears.
+    tracker.observeHarnessEventFrame({
+      type: 'emit',
+      event: 'api-session/added',
+      args: [{ sessionId: 'bot-sess-1', running: true }],
+    })
+    tracker.observeHarnessEventFrame({ type: 'emit', event: 'api-session/status', args: ['bot-sess-1', false] })
+    expect(tracker.list().items.map(item => [item.backend, item.status])).toContainEqual(['harness', 'completed_unread'])
+
+    // Bot state arrives: the running harness item is pruned outright…
+    tracker.observeBotResponse('api/bot', { endpoint: 'state', payload: null }, {
+      status: 200,
+      json: {
+        ok: true,
+        value: { workspaceId: 'bot-ws', bots: [{ id: 'b1', sessionId: 'bot-sess-1', name: 'Ops Bot' }], rooms: [] },
+      },
+    })
+    expect(tracker.list().items.filter(item => item.backend === 'harness').map(item => item.status))
+      .toEqual(['completed_unread'])
+
+    // …and once the ds-bot completion notice lands, the duplicate unread item goes
+    // too — broadcasting a remove event to followers.
+    tracker.observeBotResponse('api/bot', { endpoint: 'notices', payload: null }, {
+      status: 200,
+      json: {
+        ok: true,
+        value: [{ kind: 'done', botId: 'b1', sessionId: 'bot-sess-1', title: 'Ops Bot', summary: 'All done' }],
+      },
+    })
+    expect(tracker.list().items.filter(item => item.backend === 'harness')).toEqual([])
+    expect(tracker.list().items.filter(item => item.backend === 'ds-bot').map(item => item.status))
+      .toEqual(['completed_unread'])
+    await new Promise(resolve => { setTimeout(resolve, 50) })
+    expect(events.some(event => event.type === 'remove' && event.itemId.includes('harness'))).toBe(true)
+
+    // With the bot mapping in place, further harness events stay suppressed.
+    tracker.observeHarnessEventFrame({
+      type: 'emit',
+      event: 'api-session/added',
+      args: [{ sessionId: 'bot-sess-1', running: true }],
+    })
+    tracker.observeHarnessEventFrame({ type: 'emit', event: 'api-session/status', args: ['bot-sess-1', false] })
+    expect(tracker.list().items.filter(item => item.backend === 'harness')).toEqual([])
+
+    await tracker.close()
+  })
+
+  it('keeps harness waterfall approvals for bot sessions independent of ds-bot approval items', async () => {
+    const tracker = new HostAttentionTracker({ logger: silentLogger(), debounceMs: 50 })
+    tracker.observeBotResponse('api/bot', { endpoint: 'state', payload: null }, {
+      status: 200,
+      json: {
+        ok: true,
+        value: {
+          workspaceId: 'bot-ws',
+          bots: [{ id: 'b1', sessionId: 'bot-sess-1', name: 'Ops Bot' }],
+          rooms: [],
+          work: { bots: {}, rooms: {}, approvals: [{ id: 'apr-bot-1', botId: 'b1', tool: 'shell', reason: 'Restart' }] },
+        },
+      },
+    })
+
+    // Deliberate current behavior: harness waterfall approvals for bot-owned
+    // sessions are NOT suppressed — only session status items are deduplicated.
+    tracker.observeHarnessEventFrame({
+      type: 'waterfall',
+      event: 'approval/request',
+      eventId: 'ev-attn-1',
+      agentId: 'bot-sess-1',
+      request: { toolName: 'shell', reason: 'Restart worker' },
+    })
+    const approvals = tracker.list().items.filter(item => item.status === 'waiting_approval')
+    expect(approvals.map(item => item.id).sort()).toEqual([
+      'ds-bot:approval:apr-bot-1',
+      'harness:approval:ev-attn-1',
+    ])
+
+    await tracker.close()
+  })
+
   it('handles DS-Bot v0.4.1 incremental unchanged polls, review/answerable filtering, room/task approvals, inbox, botId questions, and mobile.js notices', async () => {
     const digests: AttentionDigest[] = []
     const tracker = new HostAttentionTracker({

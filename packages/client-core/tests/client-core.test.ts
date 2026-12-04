@@ -7,6 +7,7 @@ import {
   HarnessAlphaClient,
   RemoteClientCore,
   RemoteClientError,
+  RemoteGatewayError,
   RemoteTypertGateway,
   canReplayOversizedResponse,
   probeRemoteHostFeatures,
@@ -1226,6 +1227,39 @@ class ScriptedCore {
 }
 
 describe('HarnessAlphaClient', () => {
+  it('requires workspaceId or cwd on sessionCreate and rejects empty payloads locally', async () => {
+    await runScenarios([
+      { name: 'no arguments', args: [] as [string?, string?] },
+      { name: 'empty workspaceId', args: [''] as [string?, string?] },
+      { name: 'whitespace workspaceId and cwd', args: ['   ', '   '] as [string?, string?] },
+    ].map(({ name, args }) => ({
+      name: `rejects ${name}`,
+      run: async () => {
+        const core = new ScriptedCore()
+        const rpc = vi.spyOn(core, 'rpc')
+        const client = new HarnessAlphaClient(core as unknown as RemoteClientCore)
+        await expect(client.sessionCreate(...args)).rejects.toSatisfy(
+          (err: unknown) => err instanceof RemoteGatewayError && err.code === 'INVALID_MESSAGE',
+        )
+        expect(rpc).not.toHaveBeenCalled()
+        await client.close()
+      },
+    })))
+
+    const core = new ScriptedCore()
+    const rpc = vi.spyOn(core, 'rpc')
+      .mockResolvedValueOnce({ ok: true, value: { sessionId: 's-ws' } })
+      .mockResolvedValueOnce({ ok: true, value: { sessionId: 's-cwd' } })
+    const client = new HarnessAlphaClient(core as unknown as RemoteClientCore)
+    await expect(client.sessionCreate('ws-1')).resolves.toEqual({ sessionId: 's-ws' })
+    await expect(client.sessionCreate(undefined, '/repo')).resolves.toEqual({ sessionId: 's-cwd' })
+    expect(rpc.mock.calls.map(([method, params]) => [method, params])).toEqual([
+      ['harness.remote.call', { endpoint: 'session/create', payload: { args: { request: { workspaceId: 'ws-1' } } } }],
+      ['harness.remote.call', { endpoint: 'session/create', payload: { args: { request: { cwd: '/repo' } } } }],
+    ])
+    await client.close()
+  })
+
   it('sets schedule activity through the official edit request and rejects conflicts', async () => {
     const core = new ScriptedCore()
     const updatedAt = '2026-10-29T08:00:00.000Z'

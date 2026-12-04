@@ -134,13 +134,22 @@ interface NativeDataChannel {
   close(): void
 }
 
-/** Use werift on Linux without glibc to avoid loading an incompatible native RTC binary. */
+/**
+ * Select the Node WebRTC backend factory.
+ *
+ * Non-musl platforms default to the isolated external Node subprocess helper so
+ * the host process never dlopens `@roamhq/wrtc` (preventing N-API cleanup hook
+ * aborts across HMR plugin updates), falling back to werift when unavailable.
+ * Set `DSH_REMOTE_WEBRTC_BACKEND=native-inprocess` on non-Electron hosts to opt
+ * in to in-process native loading, or `werift` to force werift everywhere.
+ */
 export async function loadNodeRtcFactory(options: WeriftFactoryOptions = {}): Promise<RtcPeerConnectionFactory | undefined> {
-  const nativeFactory = process.env.DSH_REMOTE_WEBRTC_BACKEND === 'werift' || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion())
+  const backend = process.env.DSH_REMOTE_WEBRTC_BACKEND?.trim().toLowerCase()
+  const nativeFactory = backend === 'werift' || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion())
     ? undefined
-    : isElectronRuntime()
-      ? await loadExternalNativeRtcFactory().catch(() => undefined)
-      : await loadNativeRtcFactory().catch(() => undefined)
+    : backend === 'native-inprocess' && !isElectronRuntime()
+      ? await loadNativeRtcFactory().catch(() => undefined)
+      : await loadExternalNativeRtcFactory().catch(() => undefined)
   const factory = nativeFactory ?? await loadWeriftFactory(options)
   return factory === undefined ? undefined : wrapLocalCandidateFilterFactory(factory, options)
 }

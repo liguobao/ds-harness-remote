@@ -35,7 +35,9 @@ sudo -H bash -c '
 '
 ```
 
-若已在 root Shell 中，可去掉 `sudo -H`。使用仓库版本时，把 `./install.sh` 替换为 `./scripts/install.sh`。仓库更新不代表线上脚本已经部署，请先确认所用脚本包含本轮 Linux 完整安装功能。
+若已在 root Shell 中，可去掉 `sudo -H`。
+
+仓库更新不会自动部署到托管入口。旧的线上脚本可能要求 root 的 PATH 中有 Node.js。`sudo` 可能看不到通过 `nvm` 等用户级版本管理工具安装的 Node.js。若已检出本仓库，把上方带 Token 命令中的 `./install.sh` 换成 `./scripts/install.sh`。仓库脚本在缺少 DSH 时安装私有 Node.js。
 
 脚本执行：
 
@@ -134,6 +136,6 @@ Desktop 使用官方插件管理移除。不会自动删除 runtime、profile、
 
 ## 下载源与验证范围
 
-域名不可访问时，将 `https://dsh.r2049.cn/app` 换为 `https://raw.githubusercontent.com/liguobao/ds-harness-remote/main/scripts`。
+域名不可访问时，将 `https://dsh.r2049.cn/app` 换为 `https://raw.githubusercontent.com/liguobao/ds-harness-remote/main/scripts`。托管入口在部署更新前可能仍提供旧脚本。
 
 模拟下载、systemctl 和目标目录的烟测不等于干净 Linux 服务器的完整下载安装、真实 Token 兑换或重启自启验收。上线前应在目标服务器检查服务状态，并从客户端确认 Host 在线。本仓库修改不会自动部署线上脚本。

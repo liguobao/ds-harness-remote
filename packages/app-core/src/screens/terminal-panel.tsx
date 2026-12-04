@@ -9,7 +9,7 @@ import type { TerminalInfo } from '../services/session-tools'
 import { terminalHtml } from '../generated/terminal-html'
 import { strings as t } from '../locales/i18n'
 import { BlurHeaderFrame, IconButton, TopBar } from '../ui/components'
-import { androidRipple, continuousRadius } from '../ui/platform-style'
+import { continuousRadius } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { hexToRgba, radius, spacing, type } from '../ui/theme'
 import { useThemedStyles } from '../ui/use-themed-styles'
@@ -38,7 +38,6 @@ function TerminalChip({
       accessibilityLabel={label}
       accessibilityState={{ disabled, selected }}
       disabled={disabled}
-      android_ripple={androidRipple(colors)}
       onPress={onPress}
       style={({ pressed }) => [
         styles.chip,

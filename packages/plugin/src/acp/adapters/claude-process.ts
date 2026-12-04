@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer'
 import type { AcpAvailableCommand, AcpSessionModes } from '@dsh-remote/protocol'
 import type { SafeLogger } from '../../logging.js'
-import { ADAPTER_LABELS, CursorAcpClient, CursorAcpError, type CursorAcpInbound, type CursorAcpOptions, type SpawnCursorAcp, type CursorAcpInboundHandler } from './cursor-process.js'
+import { ADAPTER_LABELS, CursorAcpClient, CursorAcpError, type AcpHistoryMetadata, type AcpSessionRetentionOptions, type CursorAcpInbound, type CursorAcpOptions, type SpawnCursorAcp, type CursorAcpInboundHandler } from './cursor-process.js'
 import {
   AcpHistoryAccumulator,
   ACP_HISTORY_LOAD_TIMEOUT_MS,
@@ -18,12 +18,13 @@ const MAX_HISTORY_METADATA = 64
 /** Host-local authentication; no interactive login or filesystem transcript reads.
  *
  * Also the standard-ACP client shape used by other pre-authenticated backends (Hermes,
- * native AGY ACP, and custom ACP backends): one process per live session, a separate
+ * native AGY ACP, and custom ACP backends): one shared interactive process, a separate
  * reader for history replay, and load-replay suppression so a replayed transcript
  * never mixes into a live turn's stream.
  */
 export class ClaudeAcpClient extends CursorAcpClient {
-  private readonly live = new Map<string, unknown>()
+  private readonly live = new Map<string, { result: unknown }>()
+  private readonly closingSessions = new Map<string, Promise<void>>()
   private readonly loads = new Map<string, Promise<unknown>>()
   private readonly claudeInboundHandlers = new Set<CursorAcpInboundHandler>()
   private readonly loadSuppressions = new Map<string, { gen: number; timer?: ReturnType<typeof setTimeout> }>()
@@ -41,13 +42,13 @@ export class ClaudeAcpClient extends CursorAcpClient {
     unavailable: boolean
   }
   private readonly retiringHistoryStops = new Set<Promise<void>>()
-  private readonly historyMetadata = new Map<string, { models?: unknown; modes?: AcpSessionModes; commands?: AcpAvailableCommand[] }>()
+  private readonly historyMetadata = new Map<string, AcpHistoryMetadata>()
   private readonly makeClient: () => CursorAcpClient
   private readonly historyLogger?: SafeLogger
 
   constructor(binary = 'claude-agent-acp', logger?: SafeLogger, spawnAcp?: SpawnCursorAcp,
-    options: Pick<CursorAcpOptions, 'args' | 'cwd'> = {}, backend: string = 'claude') {
-    const config = { ...options, args: options.args ?? [], authenticationMethod: null, modelBackend: backend, backend }
+    private readonly retention: Pick<CursorAcpOptions, 'args' | 'cwd'> & AcpSessionRetentionOptions = {}, backend: string = 'claude') {
+    const config = { args: retention.args ?? [], cwd: retention.cwd, authenticationMethod: null, modelBackend: backend, backend }
     super(binary, logger, spawnAcp, config)
     this.historyLogger = logger
     this.makeClient = () => new CursorAcpClient(binary, logger, spawnAcp, config)
@@ -64,7 +65,7 @@ export class ClaudeAcpClient extends CursorAcpClient {
         : undefined
       // First load (or a timed-out/aborted load whose late replay frames are still arriving)
       // belongs exclusively to history(), never live streams or interactive approvals.
-      if (id && this.loadSuppressions.has(id)) {
+      if (id && (this.loadSuppressions.has(id) || this.closingSessions.has(id))) {
         if (message.kind === 'request') {
           void (message.method === 'session/request_permission'
             ? this.respond(message.id, { outcome: { outcome: 'cancelled' } })
@@ -75,6 +76,7 @@ export class ClaudeAcpClient extends CursorAcpClient {
         }
         return
       }
+      if (id && message.method === 'session/update') this.touchLive(id)
       for (const handler of this.claudeInboundHandlers) handler(message)
     })
   }
@@ -97,18 +99,24 @@ export class ClaudeAcpClient extends CursorAcpClient {
       // Upstream reloads even an already live session, replaying into active listeners.
       if (this.live.has(id)) {
         if (!this.liveHistoryCollectors.has(id)) this.clearLoadSuppression(id)
-        return this.live.get(id)
+        return this.touchLive(id)
       }
       const pending = this.loads.get(id)
       if (pending) return pending
-      this.checkSessionLimit()
+      const closing = this.closingSessions.get(id)
+      const eviction = this.reserveLiveSlot()
+      const budget = timeoutMs ?? ACP_HISTORY_LOAD_TIMEOUT_MS
       const gen = this.beginLoadSuppression(id)
       let responded = false
       // Defer the actual call until the suppression/deduplication guard is installed.
-      const load = Promise.resolve().then(() => super.call(method, params, timeoutMs)).then(result => {
+      const load = Promise.all([closing, eviction]).then(() => {
+        if (this.shuttingDown) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`)
+        return super.call(method, params, budget)
+      }).then(result => {
         responded = true
         this.assertLoaded(result, id)
-        this.live.set(id, result)
+        this.loads.delete(id)
+        this.rememberLive(id, result)
         this.historyMetadata.delete(id)
         this.clearLoadSuppression(id, gen)
         return result
@@ -120,25 +128,36 @@ export class ClaudeAcpClient extends CursorAcpClient {
         if (responded || this.shuttingDown || !this.isReady()) {
           this.clearLoadSuppression(id, gen)
         } else {
-          this.armLoadTombstone(id, gen, timeoutMs)
+          this.armLoadTombstone(id, gen, budget)
         }
         throw error
       } finally {
-        this.loads.delete(id)
+        if (this.loads.get(id) === load) this.loads.delete(id)
       }
     }
     if (method === 'session/new' || method === 'session/fork') {
-      this.checkSessionLimit()
+      const eviction = this.reserveLiveSlot(id)
       this.pendingNew++
       try {
+        if (eviction) await eviction
+        if (this.shuttingDown) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`)
         const result = await super.call(method, params, timeoutMs)
         const newId = (result as { sessionId?: string } | null)?.sessionId
         if (typeof newId !== 'string' || this.shuttingDown) throw new CursorAcpError('ACP_INVALID_SESSION', `${this.label} returned an invalid session.`)
-        this.live.set(newId, result)
+        this.rememberLive(newId, result)
         this.historyMetadata.delete(newId)
         this.clearLoadSuppression(newId)
         return result
       } finally { this.pendingNew-- }
+    }
+    if (typeof id === 'string') this.touchLive(id)
+    if (method === 'session/delete' && typeof id === 'string') {
+      const result = await super.call(method, params, timeoutMs)
+      this.live.delete(id)
+      this.historyMetadata.delete(id)
+      this.evictSessionState(id)
+      this.onSessionReleased(id)
+      return result
     }
     if (method === 'session/prompt' && typeof id === 'string' && !this.liveHistoryCollectors.has(id)) {
       this.clearLoadSuppression(id)
@@ -196,8 +215,54 @@ export class ClaudeAcpClient extends CursorAcpClient {
     this.loadSuppressions.clear()
   }
 
-  private checkSessionLimit(): void {
-    if (this.live.size + this.loads.size + this.pendingNew >= 30) throw new CursorAcpError('ACP_PROCESS_LIMIT', `Too many ${this.label} sessions are active.`)
+  private touchLive(id: string): unknown {
+    const entry = this.live.get(id)
+    if (entry) {
+      this.live.delete(id)
+      this.live.set(id, entry)
+    }
+    return entry?.result
+  }
+
+  private rememberLive(id: string, result: unknown): void {
+    this.live.delete(id)
+    this.live.set(id, { result })
+    this.onSessionLoaded(id)
+  }
+
+  protected onSessionLoaded(_id: string): void {}
+  protected onSessionReleased(_id: string): void {}
+
+  protected pendingSessionClose(id: string): Promise<void> | undefined {
+    return this.closingSessions.get(id)
+  }
+
+  private reserveLiveSlot(exclude?: string): Promise<void> | undefined {
+    if (this.live.size + this.loads.size + this.pendingNew < 30) return
+    let victim: string | undefined
+    for (const id of this.live.keys()) {
+      if (id === exclude || this.isSessionBusy(id) || this.loads.has(id)
+        || this.liveHistoryCollectors.has(id) || this.retention.isSessionPinned?.(id)) continue
+      victim ??= id
+      if (!this.retention.hasOpenStream?.(id)) {
+        victim = id
+        break
+      }
+    }
+    if (victim === undefined) throw new CursorAcpError('ACP_PROCESS_LIMIT', `Too many ${this.label} sessions are active.`)
+    return this.evictLive(victim)
+  }
+
+  private evictLive(id: string): Promise<void> | undefined {
+    this.live.delete(id)
+    this.rememberHistoryMetadata(id, this.sessionMetadata(id))
+    this.evictSessionState(id)
+    if (this.capabilities().sessionCapabilities?.close !== true) return
+    const closing = super.call('session/close', { sessionId: id }, 5_000)
+      .then(() => this.onSessionReleased(id), () => undefined)
+      .finally(() => { this.closingSessions.delete(id) })
+    this.closingSessions.set(id, closing)
+    return closing
   }
   private assertLoaded(result: unknown, sessionId: string): void {
     const id = (result as { sessionId?: unknown } | null)?.sessionId
@@ -209,6 +274,10 @@ export class ClaudeAcpClient extends CursorAcpClient {
     return this.live.has(sessionId)
   }
 
+  sessionLoadToken(sessionId: string): object | undefined {
+    return this.live.get(sessionId)
+  }
+
   protected pendingSessionLoad(sessionId: string): Promise<unknown> | undefined {
     return this.loads.get(sessionId)
   }
@@ -217,7 +286,7 @@ export class ClaudeAcpClient extends CursorAcpClient {
     this.historyMetadata.delete(sessionId)
   }
 
-  lastHistoryMetadata(sessionId: string): { models?: unknown; modes?: AcpSessionModes; commands?: AcpAvailableCommand[] } | undefined {
+  lastHistoryMetadata(sessionId: string): AcpHistoryMetadata | undefined {
     return this.historyMetadata.get(sessionId)
   }
 
@@ -256,7 +325,12 @@ export class ClaudeAcpClient extends CursorAcpClient {
       const result = await super.call('session/load', { sessionId, cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS)
       responded = true
       this.assertLoaded(result, sessionId)
-      this.live.set(sessionId, result)
+      const entry = this.live.get(sessionId)
+      if (entry) {
+        entry.result = result
+        this.touchLive(sessionId)
+      }
+      this.onSessionLoaded(sessionId)
       this.clearLoadSuppression(sessionId, gen)
       signal?.throwIfAborted()
       if (overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
@@ -280,6 +354,7 @@ export class ClaudeAcpClient extends CursorAcpClient {
       throw error
     } finally {
       this.liveHistoryCollectors.delete(sessionId)
+      if (!this.live.has(sessionId)) this.evictSessionState(sessionId)
       this.historyReading = false
     }
   }
@@ -302,18 +377,16 @@ export class ClaudeAcpClient extends CursorAcpClient {
     const commands = isRecord(commandsRaw) && Array.isArray(commandsRaw.commands) && commandsRaw.commands.length > 0
       ? commandsRaw.commands as AcpAvailableCommand[]
       : undefined
-    if (models !== undefined || modes !== undefined || commands !== undefined) {
-      this.historyMetadata.delete(sessionId)
-      this.historyMetadata.set(sessionId, {
-        ...(models !== undefined ? { models } : {}),
-        ...(modes !== undefined ? { modes } : {}),
-        ...(commands !== undefined ? { commands } : {}),
-      })
-      while (this.historyMetadata.size > MAX_HISTORY_METADATA) {
-        const oldest = this.historyMetadata.keys().next().value
-        if (oldest === undefined) break
-        this.historyMetadata.delete(oldest)
-      }
+    this.rememberHistoryMetadata(sessionId, { models, modes, commands })
+  }
+
+  private rememberHistoryMetadata(id: string, metadata: AcpHistoryMetadata): void {
+    if (metadata.models === undefined && metadata.modes === undefined && metadata.commands === undefined) return
+    this.historyMetadata.delete(id)
+    this.historyMetadata.set(id, metadata)
+    if (this.historyMetadata.size > MAX_HISTORY_METADATA) {
+      const oldest = this.historyMetadata.keys().next().value
+      if (oldest !== undefined) this.historyMetadata.delete(oldest)
     }
   }
 

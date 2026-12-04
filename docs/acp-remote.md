@@ -70,7 +70,7 @@ OpenCode 历史回放通过独立临时进程执行，采用 120s `session/load`
 
 OpenAI 兼容端点通过 Pi 用户目录的 `models.json` 配置 `baseUrl`、`api`（如 `openai-responses`）和模型；密钥使用 Pi 私有凭据、环境变量或私有 credential command，不放入 Remote 配置。参考 [pi-acp 上游说明](https://github.com/svkozak/pi-acp)。
 
-Pi 工作区使用 `pi:cwd:`，会话展示使用 `pi:`，需要 `agent.acp.pi.v1`。Host 通过标准 ACP `session/list` / `session/load` 发现目录、恢复历史，不读取 Client 本机的 Pi 文件。每个活动会话使用独立 wrapper，历史读取另用临时 wrapper，避免上游加载会话时关闭其他会话。Client 断线只释放订阅及归属，运行中的回复继续；恢复后从 Host 重新读取历史。不写 Harness SessionStore 或 Workspace 数据库。每个 Host Pi adapter 最多保留 30 个活动/已加载会话，另保留 catalog 与一个历史读取槽；达到配额显式失败，可在 Host 关闭后端并重新启用以清理进程。历史采用 120s `session/load` 预算并流式合并 `session/update`：多轮长会话按完整轮次 FIFO 保留最近 8 MiB / 10,000 条折叠事件内的对话，单轮超 16 MiB（或 20,000 折叠事件 / 256 MiB / 500,000 原始更新防线）fail-closed 报错而非静默截断。
+Pi 工作区使用 `pi:cwd:`，会话展示使用 `pi:`，需要 `agent.acp.pi.v1`。Host 通过标准 ACP `session/list` / `session/load` 发现目录、恢复历史，不读取 Client 本机的 Pi 文件。每个活动会话使用独立 wrapper，历史读取另用临时 wrapper，避免上游加载会话时关闭其他会话。Client 断线只释放订阅及归属，运行中的回复继续；恢复后从 Host 重新读取历史。不写 Harness SessionStore 或 Workspace 数据库。每个 Host Pi adapter 最多保留 30 个活动/已加载会话，另保留 catalog 与一个历史读取槽；满载时淘汰最近最少使用的空闲会话并关闭对应 wrapper。发起下一轮回复时自动重载；所有槽位都在使用时返回 `ACP_PROCESS_LIMIT`。历史采用 120s `session/load` 预算并流式合并 `session/update`：多轮长会话按完整轮次 FIFO 保留最近 8 MiB / 10,000 条折叠事件内的对话，单轮超 16 MiB（或 20,000 折叠事件 / 256 MiB / 500,000 原始更新防线）fail-closed 报错而非静默截断。
 
 首版文字 Prompt、流式回复、Tool Call、中断与历史恢复通过 ACP 接入；Pi 工具按 Host 用户权限执行，不承诺额外的 Remote 工具审批隔离。模型与 Thinking 选项只来自适配器的实际 catalog，使用现有 `dsh/sessionModels` / `dsh/selectModel`，不向 Harness/Codex 添加端点。Windows、独立 Remote Web、Android 原生及加密跨设备验收需另行完成。
 
@@ -99,7 +99,7 @@ Host 的 `acp.backends` 可配置 `{ "id": "claude", "enabled": true, "command":
 
 Host 按上游 `options[].kind` 映射唯一的单次 `optionId`，不硬编码拒绝 ID。审批绑定连接、会话、后端和进程实例；跨连接、持久授权、任意 result、重放、歧义选项及无主请求均拒绝。断线或重配使旧句柄失效。
 
-Claude 会话与目录来自上游标准 `session/list`；无效 envelope、异常/循环 cursor 或超过 100 页仍未完成的分页显式失败，合法空列表保持为空。Host 对其 cwd 执行 realpath/目录校验，`session/load` 不接受 Client 自报 cwd。未知会话历史失败前不预占会话所有权。历史通过独立临时 adapter 的 `session/load`（120s 预算）replay 获取，再流式转换为文本、推理和工具调用/结果事件，不读取 Claude 私有 transcript。多轮长会话按完整轮次淘汰较早轮次（软窗口 8 MiB / 10,000 条折叠事件），单轮超 16 MiB（或 20,000 折叠事件 / 256 MiB / 500,000 原始更新防线）或上游错误显式失败；历史请求不参与工具审批，遇到请求直接拒绝/取消。同一 Host 最多保留 30 个 live/loading Session、一个 history reader；同一已加载 Session 重复 load 本地短路，不重放污染 live stream。未知时间用 `0` 和稳定投影 ID，不宣称恢复上游未提供的原始时间/消息 ID。
+Claude 会话与目录来自上游标准 `session/list`；无效 envelope、异常/循环 cursor 或超过 100 页仍未完成的分页显式失败，合法空列表保持为空。Host 对其 cwd 执行 realpath/目录校验，`session/load` 不接受 Client 自报 cwd。未知会话历史失败前不预占会话所有权。历史通过独立临时 adapter 的 `session/load`（120s 预算）replay 获取，再流式转换为文本、推理和工具调用/结果事件，不读取 Claude 私有 transcript。多轮长会话按完整轮次淘汰较早轮次（软窗口 8 MiB / 10,000 条折叠事件），单轮超 16 MiB（或 20,000 折叠事件 / 256 MiB / 500,000 原始更新防线）或上游错误显式失败；历史请求不参与工具审批，遇到请求直接拒绝/取消。同一 Host 最多保留 30 个 live/loading Session、一个 history reader；满载时优先淘汰没有前端订阅的空闲会话，后台声明支持 `session/close` 时会尝试释放相应会话。所有槽位都在使用时返回 `ACP_PROCESS_LIMIT`。同一已加载 Session 重复 load 本地短路，不重放污染 live stream。未知时间用 `0` 和稳定投影 ID，不宣称恢复上游未提供的原始时间/消息 ID。
 
 ### Hermes Agent（Nous Research）
 

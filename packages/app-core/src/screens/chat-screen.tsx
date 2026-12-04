@@ -27,7 +27,9 @@ import { Alert } from '../ui/alert'
 import { shouldConfirmSwipeRightOpen, shouldStartSwipeRightToOpen } from '../lib/gesture-swipe-rules'
 import { formatHandoffPayload, type PendingHandoffDraft } from '../lib/handoff-context'
 import { isSubagentSession } from '../lib/session-kind'
-import { applyChangeQuoteDraft } from '../lib/unified-diff'
+import { applyChangeQuoteDraft, type DiffReviewComment } from '../lib/unified-diff'
+import type { WorkspaceGitTurnSummary } from '@dsh-remote/protocol'
+import { fetchWorkspaceGitTurns } from '../services/workspace-git'
 import { isAcpManagedBackend, workspaceStableKey } from '../lib/workspace-key'
 import { strings } from '../locales/i18n'
 import { sessionPermissions } from '../services/session-permissions'
@@ -100,6 +102,7 @@ import {
   MarkdownChunkRow,
   QueueDock,
   ReplyStatusBanner,
+  TurnDiffProvider,
   WelcomeMessage
 } from './chat/messages'
 import type { DisplayChatSection } from './chat/transcript-chunks'
@@ -146,6 +149,8 @@ const EMPTY_QUOTES: string[] = []
 const EMPTY_IMAGES: PromptImage[] = []
 const EMPTY_CHAT_ITEMS: ChatItem[] = []
 const EMPTY_UI_ARTIFACTS: UiArtifact[] = []
+const EMPTY_REVIEW_COMMENTS: DiffReviewComment[] = []
+const EMPTY_TURN_DIFFS: WorkspaceGitTurnSummary[] = []
 
 /** Hard cap mirroring the largest backend prompt budget (ACP/CodeX 256 KiB). */
 const LONG_DRAFT_MAX = 256_000
@@ -755,6 +760,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
     && state.acpReadOnlySessionId === state.selectedSession?.sessionId)
   const connection = useAppStore(state => state.connection)
   const hostWorkspaceGit = useAppStore(state => state.hostWorkspaceGit)
+  const hostWorkspaceGitTurns = useAppStore(state => state.hostWorkspaceGitTurns)
   const imageGeneration = chatImageConnectionGeneration()
   const imageLoader = useMemo(() => session === undefined || connection.phase !== 'connected'
     ? undefined : sessionChatImageLoader(session), [session?.sessionId, session?.backend, hostId, imageGeneration, connection.phase])
@@ -979,6 +985,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const [toolPickerOpen, setToolPickerOpen] = useState(false)
   const [toolsMode, setToolsMode] = useState<SessionToolsMode>()
   const [filesInitialPath, setFilesInitialPath] = useState<string>()
+  const [changesInitialTurnId, setChangesInitialTurnId] = useState<string>()
+  const [reviewCommentsBySession, setReviewCommentsBySession] = useState<Record<string, DiffReviewComment[]>>({})
+  const [turnDiffsBySession, setTurnDiffsBySession] = useState<Record<string, WorkspaceGitTurnSummary[]>>({})
   const [previewFilePath, setPreviewFilePath] = useState<string>()
   const { promptsPickerOpen, setPromptsPickerOpen, customPrompts, promptEditing,
     setPromptEditing, promptsManagerOpen, setPromptsManagerOpen, promptsLoading, savePromptEdit, deletePrompt } = useChatPrompts(connection.phase)
@@ -1008,7 +1017,15 @@ const ChatConversationPane = memo(function ChatConversationPane({
     setToolsMode(undefined)
     setPreviewFilePath(undefined)
     setFilesInitialPath(undefined)
+    setChangesInitialTurnId(undefined)
   }, [session?.sessionId, connection.phase])
+  const lastTurnDiffHostRef = useRef(hostId)
+  useEffect(() => {
+    if (hostId === lastTurnDiffHostRef.current) return
+    lastTurnDiffHostRef.current = hostId
+    setReviewCommentsBySession({})
+    setTurnDiffsBySession({})
+  }, [hostId])
   useEffect(() => { setComposerExpanded(false) }, [session?.sessionId])
   // Fetch mode options only when a non-Codex session is active.
   // ACP sessions already receive modes from dsh/sessionHistory during openSession,
@@ -1192,6 +1209,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
       return (
         <ChatProcessGroup
           items={item.items}
+          turn={item.turn}
           artifacts={EMPTY_UI_ARTIFACTS}
           updatedArtifacts={EMPTY_UI_ARTIFACTS}
           availableUiIds={visibleUiIds}
@@ -1207,6 +1225,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
       return (
         <ChatProcessGroup
           items={item.items}
+          turn={item.turn}
           artifacts={uiBySection.get(item.key)?.cards ?? EMPTY_UI_ARTIFACTS}
           updatedArtifacts={uiBySection.get(item.key)?.pointers ?? EMPTY_UI_ARTIFACTS}
           availableUiIds={visibleUiIds}
@@ -1269,7 +1288,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
     { open: promptsManagerOpen, close: () => { setPromptsManagerOpen(false); setPromptsPickerOpen(true) } },
     { open: promptsPickerOpen, close: () => setPromptsPickerOpen(false) },
     { open: previewFilePath !== undefined, close: () => setPreviewFilePath(undefined) },
-    { open: toolsMode !== undefined, close: () => { setToolsMode(undefined); setFilesInitialPath(undefined) } },
+    { open: toolsMode !== undefined, close: () => { setToolsMode(undefined); setFilesInitialPath(undefined); setChangesInitialTurnId(undefined) } },
     { open: trajectory, close: () => setTrajectory(false) },
   ], active, () => (!splitNav && drawerOpenRef.current ? (drawerBackRef.current?.() ?? false) : false))
 
@@ -1295,6 +1314,52 @@ const ChatConversationPane = memo(function ChatConversationPane({
 
   const hasActiveChatItem = visibleMessages.some(isActiveChatItem)
   const replyActive = connected && (busy === 'send-message' || busy === 'stop-session' || (session?.running ?? false) || hasActiveChatItem)
+
+  const turnsFetchControllerRef = useRef<AbortController | undefined>(undefined)
+  const prevTurnDiffTriggerRef = useRef<{
+    sessionId?: string
+    connected: boolean
+    hostWorkspaceGitTurns: boolean
+    replyActive: boolean
+  }>({ connected: false, hostWorkspaceGitTurns: false, replyActive: false })
+
+  useEffect(() => () => {
+    turnsFetchControllerRef.current?.abort()
+  }, [])
+
+  useEffect(() => {
+    const activeSessionId = session?.sessionId
+    const prev = prevTurnDiffTriggerRef.current
+    prevTurnDiffTriggerRef.current = {
+      sessionId: activeSessionId,
+      connected,
+      hostWorkspaceGitTurns,
+      replyActive,
+    }
+    if (!connected || !hostWorkspaceGitTurns || activeSessionId === undefined) {
+      turnsFetchControllerRef.current?.abort()
+      return
+    }
+    const shouldFetch = prev.sessionId !== activeSessionId
+      || !prev.connected
+      || !prev.hostWorkspaceGitTurns
+      || (prev.sessionId === activeSessionId && prev.replyActive && !replyActive)
+    if (!shouldFetch) return
+
+    turnsFetchControllerRef.current?.abort()
+    const controller = new AbortController()
+    turnsFetchControllerRef.current = controller
+    const targetSessionId = activeSessionId
+    void fetchWorkspaceGitTurns(targetSessionId, controller.signal)
+      .then(result => {
+        if (controller.signal.aborted) return
+        setTurnDiffsBySession(current => ({
+          ...current,
+          [targetSessionId]: result.isGitRepo ? result.turns : [],
+        }))
+      })
+      .catch(() => undefined)
+  }, [session?.sessionId, connected, hostWorkspaceGitTurns, replyActive])
 
   useEffect(() => {
     if (session !== undefined && !isKnownBotSessionId(session.sessionId, botTeamState, memoryScope)) {
@@ -1344,6 +1409,136 @@ const ChatConversationPane = memo(function ChatConversationPane({
       <X size={14} color={colors.danger} />
     </Pressable>
   ) : null
+
+  const currentSessionId = session?.sessionId
+  const sendReady = session !== undefined && connected && !acpReadOnly && !busy?.startsWith('session:')
+    && (session.backend !== 'codex' || codexReadySessionId === session.sessionId)
+  const currentSessionReviewComments = currentSessionId !== undefined
+    ? (reviewCommentsBySession[currentSessionId] ?? EMPTY_REVIEW_COMMENTS)
+    : EMPTY_REVIEW_COMMENTS
+  const currentSessionTurnDiffs = currentSessionId !== undefined
+    ? (turnDiffsBySession[currentSessionId] ?? EMPTY_TURN_DIFFS)
+    : EMPTY_TURN_DIFFS
+
+  const openTurnDiff = useCallback((turnId?: string) => {
+    if (!connected || !hostWorkspaceGit) return
+    Keyboard.dismiss()
+    setMentionType(null)
+    setFilesInitialPath(undefined)
+    setChangesInitialTurnId(turnId)
+    setToolsMode('changes')
+  }, [connected, hostWorkspaceGit, setMentionType])
+
+  const addReviewComment = useCallback((draft: Omit<DiffReviewComment, 'id' | 'createdAt'>) => {
+    if (currentSessionId === undefined) return
+    const nextComment: DiffReviewComment = {
+      ...draft,
+      id: `review:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
+      createdAt: Date.now(),
+    }
+    setReviewCommentsBySession(current => ({
+      ...current,
+      [currentSessionId]: [...(current[currentSessionId] ?? EMPTY_REVIEW_COMMENTS), nextComment],
+    }))
+  }, [currentSessionId])
+
+  const updateReviewComment = useCallback((id: string, body: string) => {
+    if (currentSessionId === undefined) return
+    setReviewCommentsBySession(current => {
+      const existing = current[currentSessionId]
+      if (existing === undefined) return current
+      return {
+        ...current,
+        [currentSessionId]: existing.map(item => (item.id === id ? { ...item, body } : item)),
+      }
+    })
+  }, [currentSessionId])
+
+  const deleteReviewComment = useCallback((id: string) => {
+    if (currentSessionId === undefined) return
+    setReviewCommentsBySession(current => {
+      const existing = current[currentSessionId]
+      if (existing === undefined) return current
+      const filtered = existing.filter(item => item.id !== id)
+      if (filtered.length === 0) {
+        const next = { ...current }
+        delete next[currentSessionId]
+        return next
+      }
+      return { ...current, [currentSessionId]: filtered }
+    })
+  }, [currentSessionId])
+
+  const clearReviewComments = useCallback(() => {
+    if (currentSessionId === undefined) return
+    setReviewCommentsBySession(current => {
+      if (current[currentSessionId] === undefined) return current
+      const next = { ...current }
+      delete next[currentSessionId]
+      return next
+    })
+  }, [currentSessionId])
+
+  const insertReviewPromptToComposer = useCallback((prompt: string) => {
+    const trimmed = prompt.trim()
+    if (trimmed.length === 0) return
+    const current = draftRef.current
+    const nextDraft = current.trim().length === 0 ? trimmed : `${current.trimEnd()}\n\n${trimmed}`
+    applyDraft(nextDraft)
+    mentionInput.setCursor(nextDraft.length)
+    setMentionType(null)
+    const generation = sessionGenerationRef.current
+    setToolsMode(undefined)
+    setChangesInitialTurnId(undefined)
+    if (quoteFocusTimerRef.current !== undefined) clearTimeout(quoteFocusTimerRef.current)
+    quoteFocusTimerRef.current = setTimeout(() => {
+      quoteFocusTimerRef.current = undefined
+      if (sessionGenerationRef.current === generation) {
+        composerInputRef.current?.focus()
+      }
+    }, Platform.OS === 'ios' ? 280 : 80)
+  }, [applyDraft, composerInputRef, draftRef, mentionInput, setMentionType])
+
+  const submitReviewComments = useCallback(async (prompt: string): Promise<boolean> => {
+    if (currentSessionId === undefined) return false
+    const trimmed = prompt.trim()
+    if (trimmed.length === 0) return false
+    if (!connected) {
+      Alert.alert(strings.messageActions.failed, strings.chat.offlineNotice)
+      return false
+    }
+    if (acpReadOnly || !sendReady) {
+      Alert.alert(strings.messageActions.failed, strings.messageActions.unavailable)
+      return false
+    }
+    if (trimmed.length > LONG_DRAFT_MAX) {
+      Alert.alert(strings.chat.draftTooLongTitle, strings.chat.draftTooLong(LONG_DRAFT_MAX))
+      return false
+    }
+    const restoreScroll = beginSendScroll()
+    const outcome = await sendMessage(trimmed)
+    if (outcome === 'sent' || outcome === 'kept') {
+      setReviewCommentsBySession(current => {
+        if (current[currentSessionId] === undefined) return current
+        const next = { ...current }
+        delete next[currentSessionId]
+        return next
+      })
+      setToolsMode(undefined)
+      setChangesInitialTurnId(undefined)
+      if (outcome === 'sent') {
+        const result = useAppStore.getState().commandResult
+        if (result?.sessionId === currentSessionId && useAppStore.getState().selectedSession?.sessionId === currentSessionId) {
+          Alert.alert(strings.mention.commandSection, result.text)
+          useAppStore.setState({ commandResult: undefined })
+        }
+      }
+      return true
+    }
+    restoreScroll()
+    Alert.alert(strings.messageActions.failed, useAppStore.getState().error ?? strings.messageActions.unavailable)
+    return false
+  }, [acpReadOnly, beginSendScroll, connected, currentSessionId, sendMessage, sendReady])
 
   const sessionIsBot = session !== undefined && isKnownBotSessionId(session.sessionId, botTeamState, memoryScope)
   if (session === undefined || sessionIsBot) {
@@ -1672,8 +1867,6 @@ const ChatConversationPane = memo(function ChatConversationPane({
       : agentPresetName(currentPresetRow)
 
   const connectionRetrying = reconnectingSession || connection.phase === 'connecting' || connection.phase === 'reconnecting'
-  const sendReady = connected && !acpReadOnly && !busy?.startsWith('session:')
-    && (session.backend !== 'codex' || codexReadySessionId === session.sessionId)
   const hasComposerContent = draft.trim().length > 0 || quotes.length > 0 || images.length > 0 || stagedFiles.length > 0 || stagedReferences.length > 0 || pendingHandoff !== undefined
   const sendGraceActive = recentSendKey === memoryKey && !hasComposerContent
   const commandRunning = busy === 'command'
@@ -1718,6 +1911,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const pickToolMode = (mode: SessionToolsMode) => {
     setToolPickerOpen(false)
     setFilesInitialPath(undefined)
+    setChangesInitialTurnId(undefined)
     setToolsMode(mode)
   }
 
@@ -1732,6 +1926,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
     setMentionType(null)
     const generation = sessionGenerationRef.current
     setToolsMode(undefined)
+    setChangesInitialTurnId(undefined)
     if (quoteFocusTimerRef.current !== undefined) clearTimeout(quoteFocusTimerRef.current)
     quoteFocusTimerRef.current = setTimeout(() => {
       quoteFocusTimerRef.current = undefined
@@ -2152,6 +2347,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   return (
     <ChatImageProvider value={imageLoader}>
       <MarkdownLinkProvider onLinkPress={onOpenLink} onFilePress={openWorkspaceFile} canStatFiles={connected}>
+      <TurnDiffProvider turns={currentSessionTurnDiffs} onOpenTurnDiff={hostWorkspaceGit && hostWorkspaceGitTurns && connected ? openTurnDiff : undefined}>
       <View style={styles.splitMain} {...swipeRightTouchProps}>
         {/* Messages scroll beneath the frosted header; the trajectory view keeps its own fixed search bar below it. */}
         <BlurHeaderFrame header={header} inset={trajectory}>{headerHeight => <ChatErrorBoundary resetKey={session.sessionId}><Animated.View style={[{ flex: 1 }, { opacity: trajectoryMotion, transform: [{ translateY: trajectoryMotion.interpolate({ inputRange: [0, 1], outputRange: [resolveMotion('fullscreen', reduceMotion).translate, 0] }) }] }]}>{trajectory ? <ChatTrajectory key={session.sessionId} items={messages} renderImages={images => <ChatImages images={images} />} hasMore={historyHasMore} loading={historyLoadingOlder} loadOlder={() => void loadOlderHistory()} renderItem={item => <ChatItemView item={item} compact={false} busyAction={busy} onApproval={respondApproval} onQuestion={respondQuestion} />} /> : <>
@@ -2259,6 +2455,10 @@ const ChatConversationPane = memo(function ChatConversationPane({
           {queueItems.length > 0 && <QueueDock items={queueItems} />}
           <ComposerFocusGate disabled={composerExpanded}>
             <ChatComposer
+              // Remounting on session/expand changes resets the display
+              // mirror from the current draft, so text typed in the expanded
+              // editor is never mistaken for this composer's own echo.
+              key={`${memoryKey}:${composerExpanded ? 'expanded' : 'inline'}`}
               backend={session.backend} draft={draft} input={mentionInput}
               quotes={quotes} onRemoveQuote={index => setQuotes(current => current.filter((_, i) => i !== index))}
               headerSlot={composerHeaderSlot}
@@ -2276,6 +2476,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
         </View>
       )}
       <ExpandedComposer
+        key={memoryKey}
         visible={composerExpanded}
         onClose={() => setComposerExpanded(false)}
         backend={session.backend}
@@ -2351,9 +2552,18 @@ const ChatConversationPane = memo(function ChatConversationPane({
           mode={toolsMode}
           sessionId={session.sessionId}
           initialPath={toolsMode === 'files' ? filesInitialPath : undefined}
+          initialTurnId={toolsMode === 'changes' ? changesInitialTurnId : undefined}
+          turnsSupported={hostWorkspaceGitTurns}
           changesSupported={hostWorkspaceGit}
-          onClose={() => { setToolsMode(undefined); setFilesInitialPath(undefined) }}
+          onClose={() => { setToolsMode(undefined); setFilesInitialPath(undefined); setChangesInitialTurnId(undefined) }}
           onQuoteToComposer={quoteChangeToComposer}
+          onInsertToComposer={insertReviewPromptToComposer}
+          reviewComments={currentSessionReviewComments}
+          onAddReviewComment={addReviewComment}
+          onUpdateReviewComment={updateReviewComment}
+          onDeleteReviewComment={deleteReviewComment}
+          onClearReviewComments={clearReviewComments}
+          onSubmitReviewComments={submitReviewComments}
         />
       )}
       <FileViewerModal
@@ -2531,6 +2741,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
         draft={pendingHandoff}
         onClose={() => setPendingHandoffPreviewOpen(false)}
       />
+      </TurnDiffProvider>
       </MarkdownLinkProvider>
     </ChatImageProvider>
   )

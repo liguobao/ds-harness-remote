@@ -1418,7 +1418,8 @@ Codex 专用 API。Host 通过 `acp.enabled` 和 `acp.backends` 独立配置 Cur
 与真实 cwd 校验后，可以读取其他 Remote 连接正在使用的会话历史，包括活动回复期间；
 读取不得取得或转移 live session owner。Pi / Claude / OpenCode 使用独立 history reader，
 不向 live stream 重放历史。`session/load`、Prompt、cancel、模型切换、审批和工具的既有
-归属与权限检查保持不变。
+归属与权限检查保持不变。若上游回放提供模型目录，响应可附带 `models`，其结构与
+`dsh/sessionModels` 响应一致。
 
 OpenCode 原生归档要求 `agent.acp.opencode.archive.v1`。`dsh/sessionArchive` 的严格参数
 为 `{ backend: "opencode", sessionId: nativeId }`，不接受 Client cwd、URL 或附加 payload。
@@ -1608,6 +1609,11 @@ Host 在最后一个 Codex stream 关闭或所属 Peer 断开后，自动对空�
 `active` Goal 跨 Turn 空闲期仍保留，完成、暂停、阻塞或预算/额度停止后还需等待当前 Turn 收尾。
 查询失败或未知状态保守保留，后续释放请求可重新确认；明确不支持或禁用 Goal 的版本沿用普通释放。
 此读取不增加 Remote 方法白名单，也不重放 Goal 或 Turn mutation。
+
+最新页 `dsh/sessionHistory` 可返回 `goalActive: boolean`。Host 向当前 Thread 的订阅者发送
+`dsh/goalStatus` 帧（`{ threadId, goalActive }`），仅投影 Goal 是否处于 `active`。客户端据此在
+自动续跑的轮次间隙保持会话运行状态，`activeTurnId` 仍只指向实际运行的 Turn。
+
 Peer 断开还清理该连接曾经读取/加载/创建但尚未打开 stream 的 Thread；其他连接仍有订阅时不释放。
 App Server 子进程使用 `-c thread_unload_delay_secs=0`，仅缩短该进程的原生空闲卸载延迟，不写用户配置。
 `unsubscribed` 是退订确认，不是关闭确认：除 `notLoaded` 外，Host 等待 `thread/closed`，
@@ -2405,6 +2411,7 @@ Opening another session on this connection replaces the first. `dsh.web.lan.dire
 
 A Host that exposes read-only Git change inspection advertises `workspace.git.read.v1` in `harness.transport.describe`. Both RPCs run only over the authenticated Noise channel, resolve the session workspace root strictly from Host-side session authority (Harness, CodeX, or ACP; never a Client-supplied path), verify bidirectional gitdir ownership for linked worktrees/submodules (rejecting forged `.git` gitfiles, `--separate-git-dir` layouts without a host backlink, and external `.git` symlinks as `WORKSPACE_GIT_UNSAFE_REPO`), neutralize repository `filter.<name>.*`, disable partial-clone lazy fetch / network protocols (`GIT_NO_LAZY_FETCH=1`, `protocol.allow=never`, rejecting promisor/partial-clone configs), and never invoke write Git subcommands, external diff/textconv hooks, `core.fsmonitor`, or optional index locks (`--no-optional-locks`).
 
-- **`workspace.git.status`**: `{ sessionId, scope?: 'all' | 'staged' | 'unstaged' }` (default `'all'`). Returns `{ isGitRepo, branch?, headShortSha?, hasHead, scope, files, totalFiles, truncated, totalAdditions, totalDeletions }`. Non-Git workspaces and bare repositories return `isGitRepo: false` with an empty list. Returned paths are POSIX workspace-relative paths strictly inside the canonical workspace root (parent-repo prefixes are stripped, out-of-workspace rename origins are omitted, `.gitignore` rules are respected, and untracked symlinks are skipped). Responses are capped at 200 files (`WORKSPACE_GIT_MAX_FILES`) and 512 KiB of raw status output (`WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES`), setting `truncated: true` when bounded.
-- **`workspace.git.diff`**: `{ sessionId, path?, scope?: 'all' | 'staged' | 'unstaged', contextLines?: 0..20 }` (default `scope: 'all'`, `contextLines: 3`). Validates `path` lexically (POSIX relative path without `..`, drive/ADS colons, backslashes, control chars, or leading `-`) and physically (non-symlink ancestor chain and non-symlink target inside the canonical root). Untracked non-ignored regular files are bounded-read directly without following symlinks and returned as standard Unified Diff text (or `isBinary: true`); ignored files return an empty diff. Responses are capped at 256 KiB (`WORKSPACE_GIT_MAX_DIFF_BYTES`) and 2,500 lines (`WORKSPACE_GIT_MAX_DIFF_LINES`) with `truncated: true` and `truncatedReason: 'max-bytes' | 'max-lines'`.
+- **`workspace.git.status`**: `{ sessionId, scope?: 'all' | 'staged' | 'unstaged', turnId?: string }` (default `scope: 'all'`). Returns `{ isGitRepo, branch?, headShortSha?, hasHead, scope, turnId?, files, totalFiles, truncated, totalAdditions, totalDeletions }`. Non-Git workspaces and bare repositories return `isGitRepo: false` with an empty list. Returned paths are POSIX workspace-relative paths strictly inside the canonical workspace root (parent-repo prefixes are stripped, out-of-workspace rename origins are omitted, `.gitignore` rules are respected, and untracked symlinks are skipped). Responses are capped at 200 files (`WORKSPACE_GIT_MAX_FILES`) and 512 KiB of raw status output (`WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES`), setting `truncated: true` when bounded. When `turnId` is provided (and `workspace.git.turn.v1` is advertised), returns the bounded snapshot captured for that turn.
+- **`workspace.git.diff`**: `{ sessionId, path?, scope?: 'all' | 'staged' | 'unstaged', contextLines?: 0..20, turnId?: string }` (default `scope: 'all'`, `contextLines: 3`). Validates `path` lexically (POSIX relative path without `..`, drive/ADS colons, backslashes, control chars, or leading `-`) and physically (non-symlink ancestor chain and non-symlink target inside the canonical root). Untracked non-ignored regular files are bounded-read directly without following symlinks and returned as standard Unified Diff text (or `isBinary: true`); ignored files return an empty diff. Responses are capped at 256 KiB (`WORKSPACE_GIT_MAX_DIFF_BYTES`) and 2,500 lines (`WORKSPACE_GIT_MAX_DIFF_LINES`) with `truncated: true` and `truncatedReason: 'max-bytes' | 'max-lines'`. When `turnId` is provided, computes the bounded unified diff for that turn without mutating `.git` or writing workspace temporary files.
+- **`workspace.git.turns`** (`workspace.git.turn.v1`): `{ sessionId }`. Returns `{ isGitRepo, branch?, headShortSha?, turns }` listing Host-captured per-turn change summaries (`turnId`, optional `nativeTurnId`, `turnIndex`, `startedAt`, `endedAt`, `outcome`, `files`, `totalFiles`, `truncated`, `totalAdditions`, `totalDeletions`), capped at 32 turns (`WORKSPACE_GIT_MAX_TURNS`).
 - **Execution & error boundaries**: Per-connection concurrency is bounded to 4 (`RATE_LIMITED`, `retryable: true`). Each RPC invocation shares a single 10 s call-level deadline (`RPC_TIMEOUT`, `retryable: true`) and active child processes are killed on peer disconnect (`WORKSPACE_GIT_CLOSED`). Errors use stable sanitized codes (`WORKSPACE_UNAVAILABLE`, `WORKSPACE_PATH_DENIED`, `WORKSPACE_GIT_UNAVAILABLE`, `WORKSPACE_GIT_UNSAFE_REPO`, `WORKSPACE_GIT_FAILED`, `WORKSPACE_GIT_CLOSED`, `RPC_TIMEOUT`, `RATE_LIMITED`) and never echo host paths or raw Git stderr.

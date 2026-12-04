@@ -1,5 +1,5 @@
 import type { SafeLogger } from '../../logging.js'
-import type { CursorAcpOptions, SpawnCursorAcp } from './cursor-process.js'
+import type { AcpSessionRetentionOptions, CursorAcpOptions, SpawnCursorAcp } from './cursor-process.js'
 import { ClaudeAcpClient } from './claude-process.js'
 
 /** Default executables on PATH; a Host may override either through `acp.backends`. */
@@ -21,7 +21,7 @@ export const HERMES_ACP_ARGS = ['acp'] as const
  */
 export class HermesAcpClient extends ClaudeAcpClient {
   constructor(binary: string = HERMES_ACP_COMMAND, logger?: SafeLogger, spawnAcp?: SpawnCursorAcp,
-    options: Pick<CursorAcpOptions, 'args' | 'cwd'> = {}) {
+    options: Pick<CursorAcpOptions, 'args' | 'cwd'> & AcpSessionRetentionOptions = {}) {
     super(binary, logger, spawnAcp, { ...options, args: options.args ?? [...HERMES_ACP_ARGS] }, 'hermes')
   }
 }

@@ -31,7 +31,7 @@ import {
 } from '../services/plugin-inventory'
 import { sessionToolsError } from './session-tools-error'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
-import { androidRipple, continuousRadius, monoFontFamily } from '../ui/platform-style'
+import { continuousRadius, monoFontFamily } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 
@@ -253,7 +253,6 @@ function BundleCard({ bundle, busy, first, onToggle, onOpen }: {
       <Pressable
         accessibilityRole={detail ? undefined : 'button'}
         accessibilityLabel={bundle.title}
-        android_ripple={detail ? undefined : androidRipple(colors)}
         onPress={onOpen}
         disabled={detail}
         style={({ pressed }) => [styles.itemMain, pressed && !detail && styles.pressed]}

@@ -56,6 +56,25 @@ function setup(handle?: (message: Wire, child: ReturnType<typeof fakeProcess>) =
 }
 
 describe('KimiAcpClient', () => {
+  it('reads a locally evicted, still locked session on the owning process', async () => {
+    const { client, children, spawn } = setup((message, child) => {
+      if (message.method !== 'session/load') return false
+      child.update(message.params.sessionId, chunk('user_message_chunk', 'saved question'))
+      child.reply(message, {})
+      return true
+    })
+    try {
+      await client.start()
+      for (let i = 0; i < 31; i++) await client.call('session/load', { sessionId: `saved-${i}`, cwd: '/tmp' })
+      expect(client.isSessionLoaded('saved-0')).toBe(false)
+      const events = await client.history('saved-0', '/tmp')
+      expect(events).toContainEqual(expect.objectContaining({ event: expect.objectContaining({ type: 'user/message' }) }))
+      expect(spawn).toHaveBeenCalledOnce()
+      expect(client.isSessionLoaded('saved-0')).toBe(false)
+      expect(children[0].sent.filter(m => m.method === 'session/load' && m.params.sessionId === 'saved-0')).toHaveLength(2)
+    } finally { await client.close() }
+  })
+
   it('spawns `kimi acp`, exposes configOptions model/thinking and modes without interactive auth', async () => {
     let selectedModel = 'deepseek/deepseek-flash'
     let selectedThinking = 'high'

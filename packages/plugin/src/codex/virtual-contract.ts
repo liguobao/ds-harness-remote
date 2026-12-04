@@ -79,6 +79,7 @@ export interface FollowState {
   liveToolResultSeq: Map<string, number>
   pendingToolImages: JsonRecord[]
   requestId?: string
+  goalActive?: boolean
   activeTurnId?: string
   completedTurnId?: string
   recoveringTurnId?: string

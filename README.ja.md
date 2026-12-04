@@ -36,7 +36,7 @@ Harness は作業用パソコン上で動作し続け、ワークスペース、
 
 DeepSeek Harness デスクトップ版に対応しています。最新リリースをインストールしてください。
 
-`ds-harness-remote@0.6.7`
+`ds-harness-remote`
 
 ## 主な機能
 
@@ -72,9 +72,9 @@ DeepSeek Harness デスクトップ版に対応しています。最新リリー
 
 DeepSeek Harness Desktop の **Extensions / Plugin management** を開き、npm からのインストールを選択して、次のパッケージを入力します。
 
-`ds-harness-remote@0.6.7`
+`ds-harness-remote`
 
-インストール後に Desktop を再起動してください。公式の `dsh` ランチャーでも、`dsh plugin --profile desktop add -w ds-harness-remote@0.6.7` を実行して指定バージョンをインストールできます。
+インストール後に Desktop を再起動してください。公式の `dsh` ランチャーでも、`dsh plugin --profile desktop add -w ds-harness-remote` を実行してパッケージをインストールできます。
 
 DSH 0.2.2 以降では、npm からインストールしたプラグインのバージョン確認とワンクリック更新をプラグイン管理画面から行えます。ホットアップデートに失敗した場合、DSH は旧バージョンへの復元を試みます。GitHub／ローカル link からのインストールは、先に npm に切り替える必要があります。[オンライン更新の説明](docs/installation.md#online-updates-in-dsh-plugin-management)を参照してください。
 
@@ -190,8 +190,8 @@ Remote は `LAN -> P2P -> TURN -> Relay` の順で通信経路を選びます。
 
 WebRTC が利用できない場合や接続できない場合は、暗号化された WebSocket Relay にフォールバックします。
 
-Linux musl では Host は werift を使います。
-Host の環境変数 `DSH_REMOTE_WEBRTC_BACKEND=werift` を設定すると、すべての環境で werift を使います。
+musl 以外のプラットフォームでは、DSH のプラグインホットアップデート時にホストプロセス内でネイティブアドオンが再読み込みされるのを防ぐため、Host はデフォルトで独立した Node サブプロセス上でネイティブ WebRTC を実行します（利用できない場合は werift にフォールバック）。Linux musl では werift を使います。
+Host の環境変数に `DSH_REMOTE_WEBRTC_BACKEND=werift` を設定するとすべての環境で werift を使い、Electron 以外の Host で `DSH_REMOTE_WEBRTC_BACKEND=native-inprocess` を設定するとプロセス内でのネイティブ読み込みを明示的に有効化できます（ホットアップデート環境では非推奨）。
 
 すべての経路で同じ Noise 暗号文を転送し、Host／Client の識別・認可の境界を維持します。
 
