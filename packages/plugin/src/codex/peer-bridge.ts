@@ -269,7 +269,7 @@ export class CodexPeerBridge {
   async publishReplayFrame(streamId: string, frame: { method: string; params: unknown }): Promise<void> {
     this.requireOpen()
     const data: CodexAppFrameData = { streamId, frame }
-    if (encodeMessage(createEvent('codex.app.frame', data)).byteLength > MAX_SECURE_MESSAGE_BYTES) {
+    if (encodeMessage(createEvent('codex.app.frame', data)).byteLength > (this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES)) {
       this.logger?.warn('Skipped oversized buffered Codex frame during replay', { streamId, method: frame.method })
       return
     }
@@ -280,7 +280,7 @@ export class CodexPeerBridge {
     if (this.closed) return
     for (const [streamId, opening] of this.openingStreams) {
       if (opening.threadId !== threadId) continue
-      if (encodeMessage(createEvent('codex.app.frame', { streamId, frame })).byteLength > MAX_SECURE_MESSAGE_BYTES) {
+      if (encodeMessage(createEvent('codex.app.frame', { streamId, frame })).byteLength > (this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES)) {
         this.logger?.warn('Skipped oversized live Codex frame while stream is opening', { streamId, method: frame.method })
         continue
       }
@@ -295,7 +295,7 @@ export class CodexPeerBridge {
       .map(([streamId]) => streamId)
     for (const streamId of streamIds) {
       const data: CodexAppFrameData = { streamId, frame }
-      if (encodeMessage(createEvent('codex.app.frame', data)).byteLength > MAX_SECURE_MESSAGE_BYTES) {
+      if (encodeMessage(createEvent('codex.app.frame', data)).byteLength > (this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES)) {
         this.streams.delete(streamId)
         void this.domain.releaseThread(threadId).catch(() => undefined)
         await this.publish('codex.app.stream.closed', { streamId, reason: 'failed' }).catch(() => undefined)

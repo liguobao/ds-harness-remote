@@ -19,6 +19,10 @@ import {
 import type { RemoteClientCore } from './index.js'
 import { createRemoteId, RemoteGatewayError } from './remote-gateway.js'
 
+const REPLAYABLE_WORKSPACE_READS = new Set<AcpWorkspaceToolCallEndpoint>([
+  'workspaceFiles/list', 'workspaceFiles/stat', 'workspaceFiles/read', 'workspaceFiles/readBytes', 'workspaceFiles/readAll',
+])
+
 export type AcpAgentBackend = 'cursor' | 'antigravity' | 'pi' | 'opencode' | 'claude' | 'hermes' | 'kimi' | (string & {})
 
 /**
@@ -201,7 +205,14 @@ export class AgentAcpClient {
   }
 
   async workspaceToolCall(sessionId: string, backend: AcpAgentBackend, endpoint: AcpWorkspaceToolCallEndpoint, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
-    return this.call('dsh/toolCall', { sessionId, backend, endpoint, args }, signal)
+    const params = { sessionId, backend, endpoint, args }
+    try {
+      return await this.call('dsh/toolCall', params, signal)
+    } catch (error) {
+      if (!REPLAYABLE_WORKSPACE_READS.has(endpoint) || !(error instanceof Error) || !('code' in error)
+        || error.code !== 'RESPONSE_TOO_LARGE' || signal?.aborted) throw error
+      return this.transferCall('dsh/toolCall', params, signal)
+    }
   }
 
   async listWorkspaces(

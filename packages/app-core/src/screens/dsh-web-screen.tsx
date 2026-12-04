@@ -39,6 +39,12 @@ export function isFatalDshWebHttpError(
   }
 }
 
+// These replies come from a Host that rejected the open or finished cleaning up.
+const DSH_WEB_OPEN_WITHOUT_LEASE = new Set([
+  'WEB_ENTITLEMENT_REQUIRED', 'MEMBERSHIP_REQUIRED', 'CONNECTION_NOT_FOUND',
+  'LOOPBACK_PORT_DENIED', 'TUNNEL_UNAVAILABLE',
+])
+
 export function DshWebScreen({ rpc, hostName, onClose, port }: {
   rpc: Rpc
   hostName: string
@@ -78,9 +84,11 @@ export function DshWebScreen({ rpc, hostName, onClose, port }: {
             setFailed(true)
           }
         },
-        () => {
+        (error: unknown) => {
           if (abort.signal.aborted) return
-          // A lost response can leave an open Host lease. Close it on retry or exit.
+          // Timeouts and lost responses can leave a lease active on the Host.
+          if (error instanceof Error && 'code' in error && typeof error.code === 'string'
+            && DSH_WEB_OPEN_WITHOUT_LEASE.has(error.code)) shouldClose = false
           setFailed(true)
         },
       )

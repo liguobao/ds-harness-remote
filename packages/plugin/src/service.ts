@@ -252,6 +252,7 @@ export class HostPluginRuntime {
             this.attention.createHarnessBridgeObserver(),
             this.sessionListCache,
             this.turnDiff,
+            { mode: context.transportMode, member: context.memberRelayUpload },
           )
         : undefined
       const codex = this.codex.createPeer(
@@ -334,6 +335,7 @@ export class HostPluginRuntime {
           context.connectionId,
           event => send(createEvent('attention.follow.event', event)),
         ),
+        context.enableLargeSecureMessages,
       )
     }, this.logger)
     if (config.serverUrl !== undefined) {

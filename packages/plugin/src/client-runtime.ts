@@ -1,3 +1,5 @@
+import type { ServerResponse } from 'node:http'
+import { DesktopWorkspaceDownload } from './desktop-workspace-download.js'
 import { parseCodexSessionId } from './codex/session-id.js'
 import { uploadRemoteBuffer } from './remote-file-upload.js'
 import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
@@ -26,7 +28,7 @@ import type {
   RemoteWorkspaceSelection,
   RemoteWorkspaceView,
 } from './client-runtime-contract.js'
-import { ClientModeError, UploadSizeError, HOST_AUTHORIZATION_ERRORS, record, shortId } from './client-runtime-contract.js'
+import { ClientModeError, UploadSizeError, HOST_AUTHORIZATION_ERRORS, fail, record, shortId } from './client-runtime-contract.js'
 import {
   readRemoteWorkspaceBaseline,
   remoteWorkspaceTitle,
@@ -85,9 +87,22 @@ export class ClientModeRuntime {
     return remote
   }
 
-  handleControl(endpoint: string, payload: unknown, signal: AbortSignal): Promise<ControlResult<unknown>> {
+  async handleControl(endpoint: string, payload: unknown, signal: AbortSignal): Promise<ControlResult<unknown>> {
+    if (endpoint === 'workspace.download.ticket') {
+      try {
+        return { ok: true, value: this.workspaceDownload.issue(payload) }
+      } catch (error) {
+        return fail(error)
+      }
+    }
     return this.control.handleControl(endpoint, payload, signal)
   }
+
+  serveWorkspaceDownload(ticket: string, response: ServerResponse): Promise<void> {
+    return this.workspaceDownload.serve(ticket, response)
+  }
+
+  private readonly workspaceDownload = new DesktopWorkspaceDownload(() => this.activeRemote())
   private readonly connection: ClientConnection
   private readonly control: ClientControl
   private readonly codexStreamBridge: ClientCodexStreams
@@ -264,7 +279,8 @@ export class ClientModeRuntime {
   }
 
   registerControl(connection: HostConnectionHandle, webServer?: HostWebServerLike): () => Promise<void> {
-    return registerControlRoute(connection, (endpoint, payload, signal) => this.control.handleControl(endpoint, payload, signal), webServer)
+    return registerControlRoute(connection, (endpoint, payload, signal) => this.handleControl(endpoint, payload, signal), webServer, undefined,
+      (ticket, response) => this.serveWorkspaceDownload(ticket, response))
   }
 
   status(): Record<string, unknown> {
@@ -277,6 +293,7 @@ export class ClientModeRuntime {
       serverUrl: this.config.serverUrl,
       ...targetStatus,
       connected: this.connected !== undefined,
+      binaryWorkspaceDownload: this.connected?.features.binaryWorkspaceDownload === true,
       recoveryGeneration: this.recoveryGeneration,
       ...(this.clientAuthRequired && !this.connected && targetStatus.mode === 'remote' ? { clientAuthRequired: true } : {}),
       transport: this.connected?.client.getStats().mode ?? 'Disconnected',
