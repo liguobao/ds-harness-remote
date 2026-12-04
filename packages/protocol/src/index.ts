@@ -1719,8 +1719,10 @@ function isSecureFragment(frame: Uint8Array): boolean {
 function assertControlFrameSize(bytes: number, type: ControlFrameType, limits: ControlFrameByteLimits): void {
   const configured = type === 'relay' ? limits.maxRelayFrameBytes : limits.maxControlFrameBytes
   const protocolMaximum = type === 'relay' ? MAX_RELAY_FRAME_BYTES : MAX_CONTROL_FRAME_BYTES
+  if (configured !== undefined && (!Number.isSafeInteger(configured) || configured <= 0)) {
+    throw new Error('Control frame limit is invalid.')
+  }
   const maximum = configured === undefined ? protocolMaximum : Math.min(protocolMaximum, configured)
-  if (!Number.isSafeInteger(maximum) || maximum <= 0) throw new Error('Control frame limit is invalid.')
   if (bytes > maximum) throw new Error(`${type === 'relay' ? 'Relay' : 'Control'} frame exceeds its limit.`)
 }
 

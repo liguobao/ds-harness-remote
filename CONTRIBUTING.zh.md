@@ -4,7 +4,7 @@
 
 感谢你关注并参与 `ds-harness-remote`！无论你是反馈 Bug、完善文档与多语言、在不同设备上实测，还是提交 Pull Request，本文档都会介绍本仓库的结构、本地验证方式以及协作边界。
 
-如需深入了解架构不变量与编码 Agent 规范，请参阅 [`AGENTS.md`](AGENTS.md)（移动端细节另见 [`apps/android/AGENTS.md`](apps/android/AGENTS.md)）。全部文档入口与待办路线分别见 [`docs/README.md`](docs/README.md) 与 [`docs/TODO.md`](docs/TODO.md)。
+全部文档入口与待办路线分别见 [`docs/README.md`](docs/README.md) 与 [`docs/TODO.md`](docs/TODO.md)。
 
 ## 参与方式与仓库范围
 
@@ -52,8 +52,8 @@ pnpm --filter './packages/**' -r build
 - **TUI 包（`packages/tui` 与 `packages/tui-plugin`）**：两者包名同为 `ds-harness-remote-tui`，使用 `pnpm --filter` 时**必须按路径过滤**（如 `pnpm --filter ./packages/tui-plugin check` / `test`）；`./packages/tui` 不含 `scripts`。详见 [`packages/tui/README.md`](packages/tui/README.md)。
 - **自部署最小 Server（`apps/server`）**：独立验证前请先构建 `@dsh-remote/protocol`；切勿提交 `apps/server/data/` 或 `.env`。详见 [`apps/server/README.zh.md`](apps/server/README.zh.md)（[English](apps/server/README.md)）。
 - **移动端（`packages/app-core`、`apps/android`、`apps/ios`）**：共享源码、离线渲染器脚本与单测均位于 `packages/app-core`；修改共享包后请先重编 `./packages/**`。
-  - **Android**：原生构建需 JDK 17 与 Android SDK。因依赖 `react-native-webrtc` 与原生模块，**不支持 Expo Go**，须使用 Development Build 或原生 APK。详见 [`apps/android/README.md`](apps/android/README.md) 与 [`apps/android/AGENTS.md`](apps/android/AGENTS.md)。
-  - **iOS**：原生构建需 macOS 与 Xcode。`apps/ios/ios/` 原生工程**已提交入库**供 Xcode Cloud 构建，重生成必须运行 `pnpm --dir apps/ios run generate:ios`（内置 `--no-clean`），切勿直接运行裸 `expo prebuild --platform ios`（会删除 `ci_scripts/` 并重置团队与版本配置）。详见 [`docs/ios-build-and-release.md`](docs/ios-build-and-release.md)。
+  - **Android**：原生构建需 JDK 17 与 Android SDK。因依赖 `react-native-webrtc` 与原生模块，**不支持 Expo Go**，须使用 Development Build 或原生 APK。详见 [`apps/android/README.md`](apps/android/README.md)。
+  - **iOS**：原生构建需 macOS 与 Xcode。`apps/ios/ios/` 原生工程**已提交入库**供 Xcode Cloud 构建，生成命令为 `pnpm --dir apps/ios run generate:ios`。详见 [`docs/ios-build-and-release.md`](docs/ios-build-and-release.md)。
 - **HarmonyOS（`apps/harmony`）**：独立于 pnpm workspace，需安装包含 API 26 SDK 的 DevEco Studio（`ohpm`、`hvigorw`）。打开工程前请先在仓库根目录生成共享终端资源：
   ```bash
   node packages/app-core/scripts/build-terminal.mjs apps/harmony/entry/src/main/resources/rawfile/terminal.html
@@ -84,7 +84,6 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 
 - **必须随源码同步重编并提交**：只要修改了 `packages/plugin` 或其内联的共享包（`packages/{protocol,crypto,webrtc,client-core}`），就必须先运行 `pnpm --filter './packages/**' -r build`（插件打包脚本直接消费共享包编译后的 `dist/` 产物），再通过 `node scripts/verify-dsh-plugin.mjs` 校验，并将更新后的 `packages/plugin/dist/index.js` 与 `packages/plugin/dist/client.github.js` 一并提交。推送前请确认全仓生产构建后 `git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/client.github.js` 无残留差异。
 - **不要提交的忽略文件**：`packages/plugin/dist/client.js`（构建产物且会被 `verify-dsh-plugin.mjs` 校验，但已被 `.gitignore` 忽略）、`packages/app-core/src/generated/`、`apps/server/data/`、`.env`、`apps/harmony/build-profile.local.json5`、`*.hap`、`*.tgz`、`artifacts/` 与 `docs/screenshots/`。
-- **根清单边界**：根 `package.json` 严禁添加 `scripts`、`private: true` 或 `repository.directory`。根与 `packages/plugin` 的 `package.json`、`dsh-plugin.json` 及 `packages/plugin/src/version.ts` 等元数据约束请以 [`scripts/verify-dsh-plugin.mjs`](scripts/verify-dsh-plugin.mjs) 与 [`AGENTS.md`](AGENTS.md) 为准。
 
 ## 测试规范与可选检查
 
@@ -103,7 +102,7 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 
 ### 测试编写原则
 
-测试预算应聚焦真实行为不变量（详见 [`AGENTS.md`](AGENTS.md#test-policy)）：
+测试预算应聚焦真实行为不变量：
 
 - 线协议编解码与 schema 校验
 - 身份认证、端到端加密、篡改与重放防护
@@ -134,7 +133,7 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 
 ### 文档规范
 
-- 根目录文档文件保留 `README.md`、`README.zh.md`、`README.ja.md`、`CONTRIBUTING.md`、`CONTRIBUTING.zh.md` 与 `AGENTS.md`（外加 `LICENSE` 与根清单/配置文件）；专题文档放 [`docs/`](docs/README.md)，设计文档放 [`docs/design/`](docs/design/README.md)。
+- 根目录文档文件保留 `README.md`、`README.zh.md`、`README.ja.md`、`CONTRIBUTING.md` 与 `CONTRIBUTING.zh.md`（外加 `LICENSE` 与根清单/配置文件）；专题文档放 [`docs/`](docs/README.md)，设计文档放 [`docs/design/`](docs/design/README.md)。
 - 禁止将临时验收记录、本机地址、构建哈希、性能采样、调试日志或验收截图提交入库；需要附截图时请直接上传到 GitHub PR 描述框作为附件。
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md) 仅记录用户可感知变化与贡献者信息，普通贡献 PR 无需提前编写发版条目。
 
@@ -144,7 +143,7 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 | --- | --- | --- |
 | 移动端共享 UI（Android / iOS） | `packages/app-core/src/locales/` | 9 种语言；`Messages` 类型由 `zh-CN.ts` 派生，其余 8 份通过 `satisfies Messages` 或 `i18n.ts` 中的类型化 `messageCatalogs` 在 `tsc --noEmit` 编译期强制键与参数对齐。如修改 Android 前台服务通知文案，请同步检查 `apps/android/plugins/with-remote-foreground-service.js`。 |
 | Host 插件注入 UI | `packages/plugin/src/client-locale.ts` | 4 种语言（`en`、`zh`、`ru`、`uk`），由 TypeScript 编译期校验键完整性。 |
-| 插件市场元数据 | `locale/` 与 `packages/plugin/locale/` | 5 种语言（`en`、`ja`、`ru`、`uk`、`zh`），含 `*.json` 与 `README.*.md`。**当前无自动同步校验脚本**，改动时请务必保证两处目录内容字节完全一致。 |
+| 插件市场元数据 | `locale/` 与 `packages/plugin/locale/` | 5 种语言（`en`、`ja`、`ru`、`uk`、`zh`），含 `*.json` 与 `README.*.md`。文件集合及字节一致性由 [`check-repository-contracts.mjs`](scripts/check-repository-contracts.mjs) 强制校验，纯 Markdown 修改也会触发该 CI 检查。 |
 | HarmonyOS 客户端 | `apps/harmony/entry/src/main/ets/services/I18n.ets` | 2 种语言（中/英），由 `node apps/harmony/scripts/check-i18n.mjs` 强制校验。 |
 | 浏览器扩展 | `apps/browser/_locales/*/messages.json` | 2 种语言（中/英），人工保持同步。 |
 
@@ -157,6 +156,8 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 ### GitHub Actions CI 说明
 
 以下说明仓库 workflow 实际运行的任务（最终合入以维护者审查与检查结果为准）：
+
+- **[`.github/workflows/repository-contracts.yml`](.github/workflows/repository-contracts.yml)** 在每次 push 与 pull request 运行零依赖仓库契约检查及其 mutation 测试，包含纯 Markdown 修改。
 
 - **[`.github/workflows/ci.yml`](.github/workflows/ci.yml)** 在 `push` 与 `pull_request` 时触发，并配置了 **`paths-ignore: ["**.md", "docs/**"]`**——纯 Markdown 或 `docs/**` 文档 PR 不会自动触发该工作流。
   - 代码或配置变更会运行：`changes`（变更路径检测）、`quality`（构建、dist 差异校验、类型检查、Oxlint 类型感知检查、非 `zsh` `*.sh` 脚本 ShellCheck、`verify-dsh-plugin.mjs`、workspace 测试、HarmonyOS Node 契约/多语言/版本检查、生产构建及 `verify-packed-webrtc.mjs`）、`xfs-refresh`（Linux XFS 凭据刷新锁测试）以及 `plugin-package`（`.tgz` 与浏览器扩展打包）。

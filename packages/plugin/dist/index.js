@@ -65938,9 +65938,10 @@ function isSecureFragment(frame) {
 function assertControlFrameSize(bytes, type, limits) {
   const configured = type === "relay" ? limits.maxRelayFrameBytes : limits.maxControlFrameBytes;
   const protocolMaximum = type === "relay" ? MAX_RELAY_FRAME_BYTES : MAX_CONTROL_FRAME_BYTES;
-  const maximum = configured === void 0 ? protocolMaximum : Math.min(protocolMaximum, configured);
-  if (!Number.isSafeInteger(maximum) || maximum <= 0)
+  if (configured !== void 0 && (!Number.isSafeInteger(configured) || configured <= 0)) {
     throw new Error("Control frame limit is invalid.");
+  }
+  const maximum = configured === void 0 ? protocolMaximum : Math.min(protocolMaximum, configured);
   if (bytes > maximum)
     throw new Error(`${type === "relay" ? "Relay" : "Control"} frame exceeds its limit.`);
 }

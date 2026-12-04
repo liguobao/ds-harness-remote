@@ -4,7 +4,7 @@
 
 Thank you for your interest in contributing to `ds-harness-remote`. Whether you are reporting a bug, improving documentation or translations, testing across devices, or submitting a pull request, this guide explains how the repository is organized and how changes are verified.
 
-For deep architectural invariants and coding-agent rules, see [`AGENTS.md`](AGENTS.md) (and [`apps/android/AGENTS.md`](apps/android/AGENTS.md) for mobile-specific constraints). For the documentation index and current roadmap, see [`docs/README.md`](docs/README.md) and [`docs/TODO.md`](docs/TODO.md).
+For the documentation index and current roadmap, see [`docs/README.md`](docs/README.md) and [`docs/TODO.md`](docs/TODO.md).
 
 ## Ways to contribute and repository scope
 
@@ -52,8 +52,8 @@ Root `package.json` intentionally has **no `scripts`** because it serves as the 
 - **TUI packages (`packages/tui` and `packages/tui-plugin`)**: Both share the package name `ds-harness-remote-tui`. Always filter by path (`pnpm --filter ./packages/tui-plugin check` / `test`); `./packages/tui` has no `scripts`. See [`packages/tui/README.md`](packages/tui/README.md).
 - **Self-hosted server (`apps/server`)**: Build `@dsh-remote/protocol` before standalone verification. Never commit `apps/server/data/` or `.env`. See [`apps/server/README.md`](apps/server/README.md) ([简体中文](apps/server/README.zh.md)).
 - **Mobile (`packages/app-core`, `apps/android`, `apps/ios`)**: Shared source, offline renderer build scripts, and unit tests live in `packages/app-core`. Rebuild `./packages/**` after changing shared packages.
-  - **Android**: Native builds require JDK 17 and the Android SDK. Because the app uses `react-native-webrtc` and native modules, **Expo Go is not supported**—use a Development Build or native APK. See [`apps/android/README.md`](apps/android/README.md) and [`apps/android/AGENTS.md`](apps/android/AGENTS.md).
-  - **iOS**: Native builds require macOS and Xcode. The native `apps/ios/ios/` project is committed for Xcode Cloud; always regenerate with `pnpm --dir apps/ios run generate:ios` (pinned to `--no-clean`) and never run a bare `expo prebuild --platform ios`, which removes `ci_scripts/` and resets team/version settings. See [`docs/ios-build-and-release.md`](docs/ios-build-and-release.md).
+  - **Android**: Native builds require JDK 17 and the Android SDK. Because the app uses `react-native-webrtc` and native modules, **Expo Go is not supported**—use a Development Build or native APK. See [`apps/android/README.md`](apps/android/README.md).
+  - **iOS**: Native builds require macOS and Xcode. The native `apps/ios/ios/` project is committed for Xcode Cloud; its generation command is `pnpm --dir apps/ios run generate:ios`. See [`docs/ios-build-and-release.md`](docs/ios-build-and-release.md).
 - **HarmonyOS (`apps/harmony`)**: Built outside the pnpm workspace with DevEco Studio (HarmonyOS API 26 SDK), `ohpm`, and `hvigorw`. Before opening the project in DevEco Studio, generate the shared terminal asset from the repository root:
   ```bash
   node packages/app-core/scripts/build-terminal.mjs apps/harmony/entry/src/main/resources/rawfile/terminal.html
@@ -84,7 +84,6 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 
 - **Must be rebuilt and committed together with source changes**: Whenever you modify `packages/plugin` or any shared package it bundles (`packages/{protocol,crypto,webrtc,client-core}`), rebuild the packages with `pnpm --filter './packages/**' -r build` (the plugin bundler consumes compiled `dist/` outputs from shared packages), verify with `node scripts/verify-dsh-plugin.mjs`, and commit the updated `packages/plugin/dist/index.js` and `packages/plugin/dist/client.github.js`. Before pushing, confirm `git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/client.github.js` stays clean after the full production build.
 - **Keep out of Git (ignored outputs)**: `packages/plugin/dist/client.js` (generated during build and checked by `verify-dsh-plugin.mjs`, but ignored by Git), `packages/app-core/src/generated/`, `apps/server/data/`, `.env`, `apps/harmony/build-profile.local.json5`, `*.hap`, `*.tgz`, `artifacts/`, and `docs/screenshots/`.
-- **Root manifest invariants**: Do not add `scripts`, `private: true`, or `repository.directory` to the root `package.json`. Keep `package.json`, `dsh-plugin.json`, `packages/plugin/package.json`, `packages/plugin/dsh-plugin.json`, and `packages/plugin/src/version.ts` consistent with [`scripts/verify-dsh-plugin.mjs`](scripts/verify-dsh-plugin.mjs) and [`AGENTS.md`](AGENTS.md).
 
 ## Testing and optional checks
 
@@ -103,7 +102,7 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 
 ### Test authoring guidelines
 
-Focus test budget on real behavioral invariants (see [`AGENTS.md`](AGENTS.md#test-policy)):
+Focus test budget on real behavioral invariants:
 
 - Wire protocol codecs and schema validation
 - Identity, encryption, tamper, and replay protections
@@ -134,7 +133,7 @@ For wire protocol changes, update [`docs/protocol.md`](docs/protocol.md), `packa
 
 ### Documentation rules
 
-- Root documentation files are limited to `README.md`, `README.zh.md`, `README.ja.md`, `CONTRIBUTING.md`, `CONTRIBUTING.zh.md`, and `AGENTS.md` (alongside `LICENSE` and root manifest/config files). Topic guides live under [`docs/`](docs/README.md) and design documents under [`docs/design/`](docs/design/README.md).
+- Root documentation files are limited to `README.md`, `README.zh.md`, `README.ja.md`, `CONTRIBUTING.md`, and `CONTRIBUTING.zh.md` (alongside `LICENSE` and root manifest/config files). Topic guides live under [`docs/`](docs/README.md) and design documents under [`docs/design/`](docs/design/README.md).
 - Do not commit temporary acceptance logs, machine addresses, build hashes, performance dumps, or verification screenshots to the repository. Attach screenshots directly to your PR description instead.
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md) records user-facing changes and contributors; routine PRs do not need to edit release entries.
 
@@ -144,7 +143,7 @@ For wire protocol changes, update [`docs/protocol.md`](docs/protocol.md), `packa
 | --- | --- | --- |
 | Mobile app shared UI (Android & iOS) | `packages/app-core/src/locales/` | 9 locales; `Messages` is derived from `zh-CN.ts` and the other 8 files are checked at compile time via `satisfies Messages` or the typed `messageCatalogs` map in `i18n.ts` (`tsc --noEmit`). If editing Android foreground-service notification copy, also check `apps/android/plugins/with-remote-foreground-service.js`. |
 | Host plugin injected UI | `packages/plugin/src/client-locale.ts` | 4 locales (`en`, `zh`, `ru`, `uk`), key-checked by TypeScript. |
-| Plugin marketplace metadata | `locale/` and `packages/plugin/locale/` | 5 locales (`en`, `ja`, `ru`, `uk`, `zh`) for both `*.json` and `README.*.md`. **No automated sync check exists**—keep both directories byte-identical when editing. |
+| Plugin marketplace metadata | `locale/` and `packages/plugin/locale/` | 5 locales (`en`, `ja`, `ru`, `uk`, `zh`) for both `*.json` and `README.*.md`. Byte equality and matching file sets are enforced by [`check-repository-contracts.mjs`](scripts/check-repository-contracts.mjs), including Markdown-only changes in CI. |
 | HarmonyOS client | `apps/harmony/entry/src/main/ets/services/I18n.ets` | 2 locales (Chinese & English), enforced by `node apps/harmony/scripts/check-i18n.mjs`. |
 | Browser extension | `apps/browser/_locales/*/messages.json` | 2 locales (Chinese & English), manual sync. |
 
@@ -157,6 +156,8 @@ For wire protocol changes, update [`docs/protocol.md`](docs/protocol.md), `packa
 ### What GitHub Actions runs
 
 The workflows below describe what automation executes in this repository; final merge decisions rest with maintainers and check outcomes:
+
+- [`.github/workflows/repository-contracts.yml`](.github/workflows/repository-contracts.yml) runs the dependency-free repository contract checker and its mutation tests on every push and pull request, including Markdown-only changes.
 
 - **[`.github/workflows/ci.yml`](.github/workflows/ci.yml)** runs on `push` and `pull_request`, with **`paths-ignore: ["**.md", "docs/**"]`** (Markdown-only and `docs/**` PRs do not automatically trigger CI).
   - For code or config changes, it runs `changes` (path detection), `quality` (workspace build, dist diff check, typecheck, type-aware Oxlint, ShellCheck on non-`zsh` `*.sh` scripts, `verify-dsh-plugin.mjs`, workspace tests, HarmonyOS Node contract/i18n/version checks, production build, and `verify-packed-webrtc.mjs`), `xfs-refresh` (Linux XFS credential lock tests), and `plugin-package` (`.tgz` and browser extension packaging).

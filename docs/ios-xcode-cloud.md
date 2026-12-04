@@ -60,10 +60,8 @@ team id 随 pbxproj 提交不是机密泄露：它出现在每一个已上架二
 ## 日常维护
 
 - 改 iOS 原生配置 → 改 `app.json` / `plugins/`，然后
-  `APPLE_TEAM_ID=857C9KMARL pnpm --dir apps/ios run generate:ios`（内置
-  `--no-clean`），把 diff 连同 `Podfile.lock` 一起提交。**绝不裸跑 prebuild**
-  （会删 `ci_scripts/`、重置 team/版本设置），规则详见
-  [apps/ios/AGENTS.md](../apps/ios/AGENTS.md)。
+  `APPLE_TEAM_ID=857C9KMARL pnpm --dir apps/ios run generate:ios`，把 diff 连同
+  `Podfile.lock` 一起提交。
 - 发版 bump 版本 → 五处联动（app.json 两处、package.json、app-core、pbxproj
   两个配置块），Xcode Cloud 会自动递增 TestFlight build number，`buildNumber`
   只需是下限。
