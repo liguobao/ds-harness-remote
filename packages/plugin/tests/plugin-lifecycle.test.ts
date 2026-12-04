@@ -5,7 +5,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as remotePlugin from '../src/index.js'
 import type { Config } from '../src/config.js'
-import type { ControlRouteHandler } from '../src/control-route.js'
+import { CONTROL_RPC_PREFIX, type ControlRouteHandler } from '../src/control-route.js'
 
 const directories: string[] = []
 const disabledAgentDomains = { codex: { enabled: false }, acp: { enabled: false } }
@@ -701,6 +701,111 @@ describe('Cordis plugin lifecycle', () => {
       },
     })))
   }, 15_000)
+
+  it('registers and recovers loopback control when only the root context can see webServer', async () => {
+    const dshHome = await mkdtemp(join(tmpdir(), 'dsh-remote-root-web-server-'))
+    directories.push(dshHome)
+    vi.stubEnv('DSH_HOME', dshHome)
+
+    let rpcMounts = 0
+    const ctx = new Context()
+    ctx.provide('settings', settings({ enabled: false }))
+    ctx.provide('typertGateway', typertGateway())
+    ctx.provide('connection', {
+      requestRejection: (request: { headers: Record<string, string | string[] | undefined> }) =>
+        request.headers.authorization === 'Bearer owner' ? undefined : 401,
+      rpc: {
+        handle: vi.fn(() => {
+          rpcMounts += 1
+          return async () => undefined
+        }),
+      },
+    } as never)
+
+    const routes: Array<{
+      path: string
+      auth?: string
+      handler(req: unknown, res: unknown, peer?: unknown): Promise<void> | void
+    }> = []
+    const disposeWebServer = ctx.provide('webServer', {
+      register: (route: typeof routes[number]) => {
+        routes.push(route)
+        return async () => undefined
+      },
+    } as never)
+
+    // DSH Desktop can load the plugin where `webServer` is isolated away from
+    // the plugin context while the root context still owns the service.
+    const isolated = ctx.isolate('webServer')
+    const fiber = await isolated.plugin(remotePlugin, { ...disabledAgentDomains, enabled: false })
+
+    const callStatus = async (channel: string, authorization?: string) => {
+      const route = routes.find(candidate => candidate.path === channel)
+      if (route === undefined) throw new Error(`control route ${channel} is not registered`)
+      const { Readable } = await import('node:stream')
+      const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({
+        type: 'client-request', rpcId: 'status-1', method: 'status', payload: {},
+      }))]), {
+        method: 'POST',
+        url: `${channel}/status`,
+        headers: {
+          'content-type': 'application/json',
+          ...(authorization === undefined ? {} : { authorization }),
+        },
+      })
+      let status = 0
+      let text = ''
+      await route.handler(req, {
+        writeHead: (code: number) => { status = code },
+        end: (chunk?: unknown) => { if (chunk !== undefined) text += String(chunk) },
+      })
+      const body = (() => {
+        if (text === '') return undefined
+        try {
+          return JSON.parse(text) as unknown
+        } catch {
+          return text
+        }
+      })()
+      return { status, body }
+    }
+
+    try {
+      await vi.waitFor(() => {
+        expect(routes.some(route => route.path === CONTROL_RPC_PREFIX)).toBe(true)
+      }, LIFECYCLE_WAIT_OPTIONS)
+      expect(routes[0]?.auth).toBe('required')
+      expect(rpcMounts).toBe(0)
+
+      // An authenticated POST on the primary prefix proves recovery.
+      await expect(callStatus(CONTROL_RPC_PREFIX)).resolves.toMatchObject({ status: 401 })
+      await expect(callStatus(CONTROL_RPC_PREFIX, 'Bearer owner')).resolves.toMatchObject({
+        status: 200,
+        body: {
+          type: 'server-response',
+          rpcId: 'status-1',
+          result: { ok: true, value: { available: false } },
+        },
+      })
+
+      // The lifecycle listener must watch the same root context that saw the
+      // service: removing it falls back to the RPC carrier.
+      disposeWebServer()
+      await vi.waitFor(() => expect(rpcMounts).toBe(1), LIFECYCLE_WAIT_OPTIONS)
+
+      const replacementPaths: string[] = []
+      ctx.provide('webServer', {
+        register: (route: { path: string }) => {
+          replacementPaths.push(route.path)
+          return async () => undefined
+        },
+      } as never)
+      await vi.waitFor(() => expect(replacementPaths).toContain(CONTROL_RPC_PREFIX), LIFECYCLE_WAIT_OPTIONS)
+    } finally {
+      await fiber.dispose()
+      await ctx.fiber.dispose()
+    }
+  })
 
   it('resolves log profile name from profileContext, baseUrl, and Symbol.for(cordis.root)', async () => {
     const { runScenarios } = await import('../../../scripts/test-scenarios.mjs')

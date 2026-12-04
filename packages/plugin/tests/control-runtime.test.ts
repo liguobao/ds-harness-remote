@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ClientModeRuntime, type HostAuthorizationControl, type HostConnectionHandle } from '../src/client-runtime.js'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { resolveConfig, type Config } from '../src/config.js'
-import { CONTROL_RPC_PREFIX } from '../src/control-route.js'
+import { CONTROL_FALLBACK_RPC_PREFIX, CONTROL_RPC_PREFIX } from '../src/control-route.js'
 import { PluginControlRuntime, type PluginSettingsBinding } from '../src/control-runtime.js'
 import { IdentityInvalidError, IdentityStore, prepareDefaultIdentityDirectory, serverStorageDirectory } from '../src/identity-store.js'
 import { HostLogStore } from '../src/host-log-store.js'
@@ -171,6 +171,73 @@ describe('PluginControlRuntime settings setup', () => {
     expect(channels).toEqual(new Set(['/remote', CONTROL_RPC_PREFIX]))
     await dispose()
     expect(channels).toEqual(new Set(['/remote']))
+  })
+
+  it('uses an owned alternate prefix instead of re-registering a conflicting prefix through the RPC carrier', async () => {
+    const rejected: string[] = []
+    const registered: Array<{
+      path: string
+      auth?: string
+      handler(req: unknown, res: unknown, peer?: unknown): Promise<void> | void
+    }> = []
+    const legacyHandle = vi.fn(() => {
+      throw new Error('the conflicting prefix must not be registered twice')
+    })
+    const runtime = new PluginControlRuntime(
+      resolveConfig(), '/unused', undefined, undefined, undefined,
+    )
+
+    const dispose = runtime.register({
+      requestRejection: (request: { headers: Record<string, string | string[] | undefined> }) =>
+        request.headers.authorization === 'Bearer owner' ? undefined : 401,
+      rpc: { handle: legacyHandle },
+    } as unknown as HostConnectionHandle, {
+      register: route => {
+        if (route.path === CONTROL_RPC_PREFIX) {
+          rejected.push(route.path)
+          throw new Error(`webserver: duplicate prefix route "${route.path}"`)
+        }
+        registered.push(route as unknown as typeof registered[number])
+        return async () => undefined
+      },
+    })
+
+    expect(rejected).toEqual([CONTROL_RPC_PREFIX])
+    expect(registered.map(route => route.path)).toEqual([CONTROL_FALLBACK_RPC_PREFIX])
+    expect(registered[0]?.auth).toBe('required')
+    expect(legacyHandle).not.toHaveBeenCalled()
+
+    const callStatus = async (authorization?: string) => {
+      const { Readable } = await import('node:stream')
+      const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({
+        type: 'client-request', rpcId: 'rpc-1', method: 'status', payload: {},
+      }))]), {
+        method: 'POST',
+        url: `${CONTROL_FALLBACK_RPC_PREFIX}/status`,
+        headers: {
+          'content-type': 'application/json',
+          ...(authorization === undefined ? {} : { authorization }),
+        },
+      })
+      let status = 0
+      let text = ''
+      await registered[0]!.handler(req, {
+        writeHead: (code: number) => { status = code },
+        end: (chunk?: unknown) => { if (chunk !== undefined) text += String(chunk) },
+      })
+      return { status, body: parseBody(text) }
+    }
+
+    await expect(callStatus()).resolves.toMatchObject({ status: 401 })
+    await expect(callStatus('Bearer owner')).resolves.toMatchObject({
+      status: 200,
+      body: {
+        type: 'server-response',
+        rpcId: 'rpc-1',
+        result: { ok: true, value: { available: false } },
+      },
+    })
+    await dispose()
   })
 
   it('registers loopback control directly on webServer when dsh-v0.1.5 exposes request rejection', async () => {
@@ -1480,6 +1547,15 @@ function baseTokens() {
 
 function json(value: unknown): Response {
   return new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } })
+}
+
+function parseBody(text: string): unknown {
+  if (text === '') return undefined
+  try {
+    return JSON.parse(text) as unknown
+  } catch {
+    return text
+  }
 }
 
 async function temporaryDirectory(): Promise<string> {

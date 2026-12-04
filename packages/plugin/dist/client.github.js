@@ -1674,7 +1674,7 @@ Minimum version required to store current data is: ` + bestVersion + `.
 
   // packages/plugin/src/control-route.ts
   init_page_globals();
-  var CONTROL_RPC_PREFIX = "/ds-harness-remote", STATUS_STREAM_ENDPOINT = "status.events";
+  var CONTROL_RPC_PREFIX = "/ds-harness-remote", CONTROL_FALLBACK_RPC_PREFIX = "/ds-harness-remote-control", STATUS_STREAM_ENDPOINT = "status.events";
   var STATUS_STREAM_PATH = `${CONTROL_RPC_PREFIX}/${STATUS_STREAM_ENDPOINT}`;
 
   // packages/plugin/src/remote-upload-client.ts
@@ -8281,14 +8281,18 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               for (let listener of [...remoteToolsListeners]) listener();
             }
           }
-        }, controlRouteRetryAfter = 0, controlRouteBackoffIndex = 0, control = async (endpoint, payload = {}) => {
+        }, controlRouteRetryAfter = 0, controlRouteBackoffIndex = 0, preferredControlChannel, controlChannels = () => preferredControlChannel === CONTROL_FALLBACK_RPC_PREFIX ? [CONTROL_FALLBACK_RPC_PREFIX, CONTROL_RPC_PREFIX] : [CONTROL_RPC_PREFIX, CONTROL_FALLBACK_RPC_PREFIX], control = async (endpoint, payload = {}) => {
           if (endpoint === "status" && (isHostcTunnel || Date.now() < controlRouteRetryAfter))
             return controlRouteUnavailableStatus();
           let result;
-          try {
-            result = await ctx.connection.rpc.call(CONTROL_RPC_PREFIX, endpoint, payload), controlRouteRetryAfter = 0, controlRouteBackoffIndex = 0;
-          } catch (reason) {
-            if (!isMissingControlRoute(reason)) throw reason;
+          for (let channel of controlChannels())
+            try {
+              result = await ctx.connection.rpc.call(channel, endpoint, payload), preferredControlChannel = channel, controlRouteRetryAfter = 0, controlRouteBackoffIndex = 0;
+              break;
+            } catch (reason) {
+              if (!isMissingControlRoute(reason)) throw reason;
+            }
+          if (result === void 0) {
             let delayMs = controlRouteBackoffStepsMs[Math.min(controlRouteBackoffIndex, controlRouteBackoffStepsMs.length - 1)];
             if (controlRouteBackoffIndex += 1, controlRouteRetryAfter = Date.now() + delayMs, endpoint === "status") return controlRouteUnavailableStatus();
             throw new ControlRouteUnavailableError(t("remoteControlUnavailable"));
@@ -8495,7 +8499,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         return typeof name == "string" ? name : void 0;
       }
       function isMissingControlRoute(reason) {
-        return reason instanceof Error2 && reason.message.startsWith(`transport failure for ${CONTROL_RPC_PREFIX}/`) && (reason.message.endsWith(": HTTP 404") || reason.message.endsWith(": HTTP 405"));
+        if (!(reason instanceof Error2)) return !1;
+        let message = reason.message, missing = (channel) => message.startsWith(`transport failure for ${channel}/`) && (message.endsWith(": HTTP 404") || message.endsWith(": HTTP 405"));
+        return missing(CONTROL_RPC_PREFIX) || missing(CONTROL_FALLBACK_RPC_PREFIX);
       }
       return module.exports.apply = apply, module.exports.inject = inject, module.exports;
     }

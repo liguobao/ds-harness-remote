@@ -27,7 +27,7 @@ import type {
   WorkspacesClientServiceLike,
 } from './client/types.js'
 import { createRemoteWorkspaceAction } from './client/workspaces.js'
-import { CONTROL_RPC_PREFIX, STATUS_STREAM_PATH } from './control-route.js'
+import { CONTROL_FALLBACK_RPC_PREFIX, CONTROL_RPC_PREFIX, STATUS_STREAM_PATH } from './control-route.js'
 import { createPluginRouteCatalogGuard, createPluginRouteFetch } from './plugin-route-client.js'
 import type { StatusFeed } from './status-stream.js'
 import { createStatusFeed } from './status-stream.js'
@@ -396,17 +396,31 @@ window.__ModuleLoader__.load({
       }
       let controlRouteRetryAfter = 0
       let controlRouteBackoffIndex = 0
+      // The Host registers the primary prefix when it can; a Host whose primary
+      // prefix is already claimed answers on the owned alternate prefix
+      // instead (DSH 0.2.2-rc.3 cannot re-register the same prefix). Try the
+      // channel that last worked first, then the other one.
+      let preferredControlChannel: string | undefined
+      const controlChannels = (): readonly string[] => preferredControlChannel === CONTROL_FALLBACK_RPC_PREFIX
+        ? [CONTROL_FALLBACK_RPC_PREFIX, CONTROL_RPC_PREFIX]
+        : [CONTROL_RPC_PREFIX, CONTROL_FALLBACK_RPC_PREFIX]
       const control = async <T,>(endpoint: string, payload: unknown = {}): Promise<T> => {
         if (endpoint === 'status' && (isHostcTunnel || Date.now() < controlRouteRetryAfter)) {
           return controlRouteUnavailableStatus() as T
         }
-        let result: ControlResult
-        try {
-          result = await ctx.connection.rpc.call(CONTROL_RPC_PREFIX, endpoint, payload)
-          controlRouteRetryAfter = 0
-          controlRouteBackoffIndex = 0
-        } catch (reason) {
-          if (!isMissingControlRoute(reason)) throw reason
+        let result: ControlResult | undefined
+        for (const channel of controlChannels()) {
+          try {
+            result = await ctx.connection.rpc.call(channel, endpoint, payload)
+            preferredControlChannel = channel
+            controlRouteRetryAfter = 0
+            controlRouteBackoffIndex = 0
+            break
+          } catch (reason) {
+            if (!isMissingControlRoute(reason)) throw reason
+          }
+        }
+        if (result === undefined) {
           const delayMs = controlRouteBackoffStepsMs[Math.min(controlRouteBackoffIndex, controlRouteBackoffStepsMs.length - 1)]!
           controlRouteBackoffIndex += 1
           controlRouteRetryAfter = Date.now() + delayMs
@@ -673,9 +687,11 @@ window.__ModuleLoader__.load({
     }
 
     function isMissingControlRoute(reason: unknown): boolean {
-      return reason instanceof Error
-        && reason.message.startsWith(`transport failure for ${CONTROL_RPC_PREFIX}/`)
-        && (reason.message.endsWith(': HTTP 404') || reason.message.endsWith(': HTTP 405'))
+      if (!(reason instanceof Error)) return false
+      const message = reason.message
+      const missing = (channel: string): boolean => message.startsWith(`transport failure for ${channel}/`)
+        && (message.endsWith(': HTTP 404') || message.endsWith(': HTTP 405'))
+      return missing(CONTROL_RPC_PREFIX) || missing(CONTROL_FALLBACK_RPC_PREFIX)
     }
 
     module.exports.apply = apply

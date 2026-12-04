@@ -4,6 +4,16 @@ import type { ControlResult } from './control-result.js'
 /** Namespaced loopback RPC prefix shared by the Host runtime and browser UI. */
 export const CONTROL_RPC_PREFIX = '/ds-harness-remote'
 
+/**
+ * Owned alternate prefix for hosts that already claim the primary prefix.
+ *
+ * DSH 0.2.2-rc.3 implements `connection.rpc.handle` by calling
+ * `webServer.register` for the same channel, so retrying a rejected primary
+ * prefix through the RPC carrier collides with the registration that just
+ * failed. A distinct prefix owned by this plugin cannot collide with it.
+ */
+export const CONTROL_FALLBACK_RPC_PREFIX = '/ds-harness-remote-control'
+
 /** Loopback control endpoint carrying the status event stream. */
 export const STATUS_STREAM_ENDPOINT = 'status.events'
 const DOWNLOAD_TICKET_PATH = /^workspace\.download\/([0-9a-f-]{36})$/u
@@ -63,20 +73,26 @@ export function registerControlRoute(
     // DSH 0.2.3+ authorizes `auth: 'required'` routes inside `webServer` and
     // hands the admitted Peer as the third handler argument; older hosts omit
     // the Peer and authorize through `connection.requestRejection` (or `admit`).
-    try {
-      const dispose = webServer.register({
-        kind: 'prefix',
-        path: CONTROL_RPC_PREFIX,
-        auth: 'required',
-        handler: (req, res, peer) => handleControlRequest(connection, handler, req, res, statusStream, peer, serveDownload),
-      })
+    const primary = registerWebRoute(webServer, CONTROL_RPC_PREFIX, connection, handler, statusStream, serveDownload)
+    if (primary !== undefined) {
       return async () => {
         statusStream?.close()
-        await dispose()
+        await primary()
       }
-    } catch {
-      console.warn('ds-harness-remote: Web server control route rejected; falling back to the RPC carrier.')
     }
+    // Never retry the rejected prefix through `connection.rpc.handle`: on DSH
+    // 0.2.2-rc.3 that helper is itself a `webServer.register()` call for the
+    // channel, so both attempts are rejected on a prefix conflict. Use a
+    // prefix this plugin owns instead.
+    const alternate = registerWebRoute(webServer, CONTROL_FALLBACK_RPC_PREFIX, connection, handler, statusStream, serveDownload)
+    if (alternate !== undefined) {
+      console.warn('ds-harness-remote: Web server control route rejected; using the owned alternate prefix.')
+      return async () => {
+        statusStream?.close()
+        await alternate()
+      }
+    }
+    console.warn('ds-harness-remote: Web server rejected both control prefixes; trying the RPC carrier.')
   }
 
   // A plain RPC channel owns POST only, so the browser falls back to unary
@@ -90,13 +106,50 @@ export function registerControlRoute(
     console.warn('ds-harness-remote: local control unavailable (missing Web server and RPC route registries).')
     return async () => { statusStream?.close() }
   }
-  const disposeRpc = rpcHandle(CONTROL_RPC_PREFIX, handler, {
-    authority: 'loopback',
-  })
+  // When a Web server rejected both prefixes, register on the alternate
+  // channel; the primary one is known to be taken.
+  const channel = webServer === undefined ? CONTROL_RPC_PREFIX : CONTROL_FALLBACK_RPC_PREFIX
+  let disposeRpc: () => Promise<void>
+  try {
+    disposeRpc = rpcHandle(channel, handler, {
+      authority: 'loopback',
+    })
+  } catch (error) {
+    console.warn('ds-harness-remote: RPC control carrier rejected; local control unavailable.', describeError(error))
+    return async () => { statusStream?.close() }
+  }
   return async () => {
     statusStream?.close()
     await disposeRpc()
   }
+}
+
+function registerWebRoute(
+  webServer: HostWebServerLike,
+  path: string,
+  connection: HostConnectionHandleLike,
+  handler: ControlRouteHandler,
+  statusStream?: ControlStatusStreamLike,
+  serveDownload?: (ticket: string, response: ServerResponse) => Promise<void>,
+): (() => void | Promise<void>) | undefined {
+  try {
+    return webServer.register({
+      kind: 'prefix',
+      path,
+      auth: 'required',
+      handler: (req, res, peer) => handleControlRequest(connection, handler, req, res, path, statusStream, peer, serveDownload),
+    })
+  } catch (error) {
+    console.warn(
+      `ds-harness-remote: Web server rejected control prefix ${JSON.stringify(path)}.`,
+      describeError(error),
+    )
+    return undefined
+  }
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 async function handleControlRequest(
@@ -104,6 +157,7 @@ async function handleControlRequest(
   handler: ControlRouteHandler,
   req: IncomingMessage,
   res: ServerResponse,
+  channel: string,
   statusStream?: ControlStatusStreamLike,
   admittedPeer?: HostAdmittedPeerLike,
   serveDownload?: (ticket: string, response: ServerResponse) => Promise<void>,
@@ -115,7 +169,7 @@ async function handleControlRequest(
     return
   }
 
-  const endpoint = endpointFromPath(CONTROL_RPC_PREFIX, new URL(req.url ?? '/', 'http://dsh.internal').pathname)
+  const endpoint = endpointFromPath(channel, new URL(req.url ?? '/', 'http://dsh.internal').pathname)
   if (req.method === 'GET' && endpoint === STATUS_STREAM_ENDPOINT && statusStream !== undefined) {
     await statusStream.handle(res)
     return
