@@ -2,6 +2,8 @@
 export const localeNamespace = 'ds-harness-remote'
 
 export const en = {
+  downloadRemoteOriginal: 'Download remote original',
+  downloadRemoteOriginalFailed: 'Could not download the remote original.',
   uploadTooLarge: 'The file exceeds the current upload limit of {size}.',
   relayUploadTooLarge: 'The file exceeds the current upload limit of {size}. Relay and TURN allow 20 MiB per file, or 100 MiB on connections with member upload support.',
   serverSavedLive: 'Server address saved and applied.',
@@ -63,9 +65,6 @@ export const en = {
   sidebarEntryStandard: 'Standard',
   sidebarEntryCompact: 'Compact',
   sidebarEntrySaved: 'Sidebar entry style saved.',
-  previewOpen: 'Preview service',
-  previewPort: 'Host port',
-  previewLocalOnly: 'Preview requires Desktop or a browser connected to Harness on this computer.',
   hostReferenceName: 'Name',
   hostReferenceSystem: 'System',
   hostReferenceDeviceId: 'Device ID',
@@ -415,6 +414,8 @@ export const en = {
 } as const
 
 export const zh: Record<keyof typeof en, string> = {
+  downloadRemoteOriginal: '下载远程原文件',
+  downloadRemoteOriginalFailed: '无法下载远程原文件。',
   uploadTooLarge: '文件超过当前连接的单文件上传上限（{size}）。',
   relayUploadTooLarge: '文件超过当前连接的单文件上传上限（{size}）。Relay 和 TURN 上传时，普通用户每个文件最多 20 MiB，支持会员额度的连接最多 100 MiB。',
   serverSavedLive: '服务器地址已保存并生效。',
@@ -476,9 +477,6 @@ export const zh: Record<keyof typeof en, string> = {
   sidebarEntryStandard: '标准',
   sidebarEntryCompact: '简洁',
   sidebarEntrySaved: '侧栏入口样式已保存。',
-  previewOpen: '预览服务',
-  previewPort: 'Host 端口',
-  previewLocalOnly: '预览需要 Desktop，或连接到本机 Harness 的浏览器。',
   hostReferenceName: '名称',
   hostReferenceSystem: '系统',
   hostReferenceDeviceId: '设备 ID',
@@ -828,6 +826,8 @@ export const zh: Record<keyof typeof en, string> = {
 }
 
 export const ru: Record<keyof typeof en, string> = {
+  downloadRemoteOriginal: 'Скачать исходный файл с удалённого устройства',
+  downloadRemoteOriginalFailed: 'Не удалось скачать исходный файл.',
   uploadTooLarge: 'Файл превышает текущий лимит загрузки ({size}).',
   relayUploadTooLarge: 'Файл превышает текущий лимит загрузки ({size}). Через Relay и TURN лимит составляет 20 МиБ на файл или 100 МиБ, если соединение поддерживает лимит подписки.',
   serverSavedLive: 'Адрес сервера сохранён и применён.',
@@ -889,9 +889,6 @@ export const ru: Record<keyof typeof en, string> = {
   sidebarEntryStandard: 'Стандартный',
   sidebarEntryCompact: 'Компактный',
   sidebarEntrySaved: 'Вид кнопки на боковой панели сохранён.',
-  previewOpen: 'Сервис предпросмотра',
-  previewPort: 'Порт хоста',
-  previewLocalOnly: 'Для предпросмотра нужен Desktop или браузер, подключённый к Harness на этом компьютере.',
   hostReferenceName: 'Имя',
   hostReferenceSystem: 'Система',
   hostReferenceDeviceId: 'ID устройства',
@@ -1241,6 +1238,8 @@ export const ru: Record<keyof typeof en, string> = {
 }
 
 export const uk: Record<keyof typeof en, string> = {
+  downloadRemoteOriginal: 'Завантажити оригінал із віддаленого пристрою',
+  downloadRemoteOriginalFailed: 'Не вдалося завантажити оригінал.',
   uploadTooLarge: 'Файл перевищує поточний ліміт завантаження ({size}).',
   relayUploadTooLarge: 'Файл перевищує поточний ліміт завантаження ({size}). Через Relay і TURN ліміт становить 20 МіБ на файл або 100 МіБ, якщо з’єднання підтримує ліміт передплати.',
   serverSavedLive: 'Адресу сервера збережено й застосовано.',
@@ -1302,9 +1301,6 @@ export const uk: Record<keyof typeof en, string> = {
   sidebarEntryStandard: 'Стандартний',
   sidebarEntryCompact: 'Компактний',
   sidebarEntrySaved: 'Стиль кнопки на бічній панелі збережено.',
-  previewOpen: 'Сервіс попереднього перегляду',
-  previewPort: 'Порт хоста',
-  previewLocalOnly: 'Для попереднього перегляду потрібен Desktop або браузер, підключений до Harness на цьому компʼютері.',
   hostReferenceName: 'Імʼя',
   hostReferenceSystem: 'Система',
   hostReferenceDeviceId: 'ID пристрою',

@@ -1,6 +1,7 @@
 import type { TransportStats } from '@dsh-remote/protocol'
 
 export interface RemoteTransport {
+  enableLargeSecureMessages?(direction: 'incoming' | 'outgoing'): void
   connect(): Promise<void>
   send(data: Uint8Array): Promise<void>
   onMessage(cb: (data: Uint8Array) => void): () => void

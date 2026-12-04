@@ -33,3 +33,10 @@ Fixture files must remain valid JSON. Do not use comments or language-specific n
 `selected: null` represents no common protocol version.
 
 An omitted `negotiated` field represents a legacy Server without a capability list.
+
+The [binary workspace response vector](workspace/binary-read.json) pins the encrypted-channel
+message codec separately from the control conformance manifest. `frameHex` represents the
+plaintext RPC frame before secure fragmentation and Noise encryption.
+
+The [secure message limit vector](negotiation/secure-message-limit.json) shows the authenticated
+RPC opt-in for 16 MiB messages after Noise. It uses the existing Remote message envelope.

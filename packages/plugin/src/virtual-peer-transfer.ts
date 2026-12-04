@@ -40,6 +40,8 @@ export interface OutgoingTransfer {
   totalChunks: number
   nextIndex: number
   touchedAt: number
+  binary?: boolean
+  validate?: () => void
   finish?: (error?: Error) => void
 }
 
@@ -172,13 +174,19 @@ export class PeerTransferStore {
   encodeResponse<TResponse>(
     transferId: string,
     response: TResponse,
+    validate?: () => void,
   ): { kind: 'inline'; response: TResponse } | { kind: 'chunked'; transferId: string; totalBytes: number; totalChunks: number } {
-    const { label, chunkBytes, maxBytes, maxActiveTransfers } = this.options
-    const responseLabel = this.options.responseLabel ?? label
     const responseBytes = new TextEncoder().encode(JSON.stringify(response))
     if (responseBytes.byteLength <= INLINE_TRANSFER_RESPONSE_BYTES) {
       return { kind: 'inline', response }
     }
+    return this.storeResponse(transferId, responseBytes, false, validate)
+  }
+
+  storeResponse(transferId: string, responseBytes: Uint8Array, binary = false, validate?: () => void) {
+    this.prune()
+    const { label, chunkBytes, maxBytes, maxActiveTransfers } = this.options
+    const responseLabel = this.options.responseLabel ?? label
     if (responseBytes.byteLength > maxBytes) {
       throw new RpcError('RESPONSE_TOO_LARGE', `The ${responseLabel} response exceeds the bounded transfer limit.`)
     }
@@ -188,25 +196,38 @@ export class PeerTransferStore {
     const totalChunks = Math.ceil(responseBytes.byteLength / chunkBytes)
     this.outgoing.set(transferId, {
       bytes: responseBytes,
+      binary,
+      validate,
       totalChunks,
       nextIndex: 0,
       touchedAt: Date.now(),
     })
-    return { kind: 'chunked', transferId, totalBytes: responseBytes.byteLength, totalChunks }
+    return { kind: 'chunked' as const, transferId, totalBytes: responseBytes.byteLength, totalChunks }
   }
 
   read(params: TransferReadInput): { transferId: string; index: number; data: string } {
+    const chunk = this.readBytes(params, false)
+    return { ...chunk, data: Buffer.from(chunk.data).toString('base64') }
+  }
+
+  readBytes(params: TransferReadInput, binary: boolean) {
     this.prune()
     const { label, chunkBytes } = this.options
     const responseLabel = this.options.responseLabel ?? label
     const transfer = this.outgoing.get(params.transferId)
-    if (transfer === undefined) {
+    if (transfer === undefined || Boolean(transfer.binary) !== binary) {
       throw new RpcError('TRANSFER_NOT_FOUND', `The ${responseLabel} response transfer is not active.`)
     }
     if (params.index !== transfer.nextIndex || params.index >= transfer.totalChunks) {
       this.outgoing.delete(params.transferId)
       transfer.finish?.(new Error(`Invalid ${responseLabel} stream transfer order`))
       throw new RpcError('INVALID_MESSAGE', `${responseLabel} response chunks must be read exactly once and in order.`)
+    }
+    try {
+      transfer.validate?.()
+    } catch (error) {
+      this.outgoing.delete(params.transferId)
+      throw error
     }
     const start = params.index * chunkBytes
     const end = Math.min(start + chunkBytes, transfer.bytes.byteLength)
@@ -218,7 +239,7 @@ export class PeerTransferStore {
     return {
       transferId: params.transferId,
       index: params.index,
-      data: Buffer.from(transfer.bytes.subarray(start, end)).toString('base64'),
+      data: transfer.bytes.subarray(start, end),
     }
   }
 

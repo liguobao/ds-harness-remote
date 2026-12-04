@@ -1,4 +1,4 @@
-import { ACP_SESSION_TOOLS_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY } from '@dsh-remote/protocol'
+import { LARGE_SECURE_MESSAGES_CAPABILITY, ACP_SESSION_TOOLS_CAPABILITY, DSH_WEB_SERVICE_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY } from '@dsh-remote/protocol'
 import { RemoteClientCore, remoteWorkspaceTypeAvailable } from '@dsh-remote/client-core'
 import { MAX_REMOTE_CAPABILITY_ENTRIES, parseRemoteWorkspaceTypes } from '@dsh-remote/protocol'
 import type { RemoteHostFeatures } from './client-runtime-contract.js'
@@ -37,6 +37,7 @@ export async function probeRemoteHostFeatures(
     throw new ClientModeError('INVALID_MESSAGE', 'The remote Host returned invalid transport capabilities.')
   }
   const capabilities = new Set(value.capabilities as string[])
+  if (capabilities.has(LARGE_SECURE_MESSAGES_CAPABILITY)) await client.negotiateSecureMessageLimit()
   const remoteV1 = capabilities.has('harness.remote.v1')
   const remoteV3 = capabilities.has('harness.remote.v3')
   const terminal = capabilities.has('harness.terminal.v1')
@@ -61,7 +62,10 @@ export async function probeRemoteHostFeatures(
     throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The remote Host exposes no supported Harness transport.')
   }
   return {
+    ...(capabilities.has(DSH_WEB_SERVICE_CAPABILITY) ? { dshWebService: true } : {}),
     ...(capabilities.has(MEMBER_RELAY_UPLOAD_CAPABILITY) ? { memberRelayUpload: true } : {}),
+    ...(capabilities.has(WORKSPACE_DOWNLOAD_CAPABILITY) ? { binaryWorkspaceDownload: true } : {}),
+    ...(capabilities.has(WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY) ? { largeWorkspaceDownloadChunks: true } : {}),
     ...(capabilities.has('workspace.upload.v1') && capabilities.has('workspace.upload.binary.v1') ? { binaryUpload: true } : {}),
     commandList: remoteGateway,
     terminal,

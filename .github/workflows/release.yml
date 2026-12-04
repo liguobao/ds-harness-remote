@@ -188,6 +188,25 @@ jobs:
       - name: Pack npm TUI
         run: pnpm --dir packages/tui pack --pack-destination "$GITHUB_WORKSPACE/release-assets"
 
+      - name: Pack ds-remote
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          PACKAGE_DIR="$RUNNER_TEMP/ds-remote"
+          mkdir -p "$PACKAGE_DIR"
+          tar -xzf "release-assets/ds-harness-remote-$VERSION.tgz" -C "$PACKAGE_DIR"
+
+          node --input-type=module - "$PACKAGE_DIR/package/package.json" <<'NODE'
+          import { readFile, writeFile } from 'node:fs/promises'
+
+          const manifestPath = process.argv[2]
+          const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+          manifest.name = 'ds-remote'
+          manifest.bin['ds-remote'] = manifest.bin['ds-harness-remote']
+          await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
+          NODE
+
+          npm pack "$PACKAGE_DIR/package" --pack-destination release-assets
+
       - name: Stage release assets
         run: |
           cd release-assets
@@ -222,6 +241,24 @@ jobs:
       - name: Report npm publish failure
         if: steps.npm-publish.outcome == 'failure'
         run: echo '::warning::npm publish failed; GitHub Packages, GitHub Release, and Android APK publication will continue. Retry this tag after refreshing npm registry credentials.'
+
+      - name: Publish ds-remote
+        id: npm-ds-remote-publish
+        continue-on-error: true
+        env:
+          # Bootstrap the package before configuring its own trusted publisher.
+          NODE_AUTH_TOKEN: ${{ secrets.DS_REMOTE_NPM_TOKEN }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if npm view "ds-remote@$VERSION" version >/dev/null 2>&1; then
+            echo "Version already exists on npm, skip publish."
+          else
+            npm publish "./release-assets/ds-remote-$VERSION.tgz" --access public --provenance
+          fi
+
+      - name: Report ds-remote publish failure
+        if: steps.npm-ds-remote-publish.outcome == 'failure'
+        run: echo '::warning::ds-remote npm publish failed. Check publishing authorization for ds-remote.'
 
       - name: Publish npm TUI
         id: npm-tui-publish

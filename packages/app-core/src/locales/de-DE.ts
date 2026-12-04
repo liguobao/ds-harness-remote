@@ -1328,7 +1328,7 @@ const deDE = {
     OPENCODE_UNAVAILABLE: "OpenCode ist auf diesem Gerät nicht verfügbar. Stellen Sie sicher, dass OpenCode auf dem Computer aktiviert ist und ausgeführt wird.",
     OPENCODE_BINARY_UNAVAILABLE: "Die OpenCode CLI konnte auf dem Computer nicht gestartet werden. Überprüfen Sie die Installation und die Umgebungseinstellungen.",
     ACP_HISTORY_TOO_LARGE: "Dieser Konversationsverlauf überschreitet das Limit für die Remote-Übertragung. Aktualisieren Sie die Konversationsliste oder starten Sie eine neue Konversation.",
-    ACP_PROCESS_LIMIT: "Auf dem Computer sind zu viele Agent-Sitzungen aktiv. Schließen Sie einige Sitzungen und versuchen Sie es erneut.",
+    ACP_PROCESS_LIMIT: "Auf dem Computer laufen zu viele Agent-Sitzungen gleichzeitig. Warten Sie, bis einige Antworten fertig sind, oder stoppen Sie sie und versuchen Sie es erneut.",
     ACP_SESSION_NOT_LOADED: "Diese Konversation wurde noch nicht geladen. Öffnen Sie sie erneut und versuchen Sie es noch einmal.",
     ACP_SESSION_ARCHIVED: "Diese OpenCode-Konversation ist archiviert und kann nicht mehr geändert werden.",
     INTERNAL_ERROR: "Diese Anfrage konnte derzeit nicht abgeschlossen werden. Versuchen Sie es später erneut.",
