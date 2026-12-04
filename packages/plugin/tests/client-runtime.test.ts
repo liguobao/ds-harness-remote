@@ -30,6 +30,15 @@ import { HostPluginRuntime } from '../src/service.js'
 const directories: string[] = []
 
 describe('model sharing connection ownership', () => {
+  it('closes the original stream when the open response is lost', async () => {
+    const rpc = vi.fn((method: string): Promise<unknown> => method === 'model.share.open'
+      ? Promise.reject(Object.assign(new Error('timeout'), { code: 'RPC_TIMEOUT' }))
+      : Promise.resolve({ closed: true }))
+    const state = { closed: false, identity: {}, remoteLifetime: new AbortController(), connected: { target: { deviceId: 'host' }, client: { rpc } } }
+    const transport = ClientModeRuntime.prototype.createModelShareTransport.call(state as unknown as ClientModeRuntime, 'host', 'Host')
+    await expect(transport.open({ modelId: 'p::m', streamId: 'stream', messages: [{}] })).rejects.toMatchObject({ code: 'RPC_TIMEOUT' })
+    expect(rpc.mock.calls.map(call => call[0])).toEqual(['model.share.open', 'model.share.close'])
+  })
   it('closes a pending stream if borrowing is disabled before open returns', async () => {
     let finishOpen!: (value: { streamId: string }) => void
     const rpc = vi.fn((method: string): Promise<unknown> => method === 'model.share.open'

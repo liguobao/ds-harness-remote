@@ -138,7 +138,7 @@ export class BorrowerRuntime {
       // A Host that stopped answering must not leave a dead provider behind.
       this.logger?.warn('model-share: model list failed, withdrawing provider', {
         hostId,
-        reason: error instanceof Error ? error.name : 'unknown',
+        reason: 'unavailable',
       })
       this.states.set(hostId, { outcome: 'failed', error: error instanceof Error ? error.message : String(error) })
       this.unregister(hostId)
@@ -206,10 +206,10 @@ export class BorrowerRuntime {
       if (changed) {
         try {
           existing.handle.replace([providerId])
-        } catch (error: unknown) {
+        } catch {
           this.logger?.warn('model-share: catalog republish failed', {
             hostId,
-            reason: error instanceof Error ? error.message : 'unknown',
+            reason: 'unavailable',
           })
         }
       }
@@ -282,7 +282,7 @@ export class BorrowerRuntime {
       this.logger?.warn('model-share: provider registration failed', {
         hostId,
         providerId,
-        reason: error instanceof Error ? error.message : 'unknown',
+        reason: 'unavailable',
       })
       this.states.set(hostId, {
         outcome: 'failed',

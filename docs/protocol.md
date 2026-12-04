@@ -1992,7 +1992,7 @@ pong 回显 nonce。Heartbeat 不能携带业务数据。
 - `model.share.chunk`：参数为 `{ streamId, waitMs? }`，`waitMs` 为 0..30000 毫秒整数。响应为 `{ streamId, chunks, done, finished? }`；`chunks` 是有序的 LLM 增量，`finished` 表示终态，包含 `reason` 和可选的安全 `failure`。流状态绑定连接；连接中断时调用方不得在新连接上继续读取旧流。
 - `model.share.close`：参数为 `{ streamId }`，返回 `{ closed: true }`，重复关闭可安全处理。取消发出后，并发名额须等底层模型流实际退出才释放。
 
-Host 每流最多缓存 512 KiB 的 JSON 增量或 512 项；超限取消调用，以 `MODEL_SHARE_BUFFER_LIMIT` 结束。所有连接合计最多保留 32 条未读取完毕或未关闭的流；超限拒绝新流并返回 `RATE_LIMITED`。provider 原始失败信息不得直接向借用方转发。Host 可根据已知的结构化错误码或 HTTP 状态映射为 `MODEL_SHARE_AUTH`、`MODEL_SHARE_QUOTA`、`MODEL_SHARE_RATE_LIMIT`、`MODEL_SHARE_CONTEXT`、`MODEL_SHARE_MODEL_UNAVAILABLE`、`MODEL_SHARE_PROVIDER_UNAVAILABLE`；无法可靠分类时使用 `MODEL_SHARE_HOST_FAILED`。借用方只按已知分类码生成提示，不展示未知或旧 Host 发来的原始失败信息。详细使用说明见 [模型共享](model-sharing.md)。
+Host 每流最多缓存 512 KiB 的 JSON 增量或 512 项；超限取消调用，以 `MODEL_SHARE_BUFFER_LIMIT` 结束。所有连接合计最多保留 32 条未读取完毕或未关闭的流；超限拒绝新流并返回 `RATE_LIMITED`。连续 60 秒没有读取的流会被取消并回收；底层 provider 若尚未退出，仍占用并发名额。provider 原始失败信息不得直接向借用方转发。Host 可根据已知的结构化错误码或 HTTP 状态映射为 `MODEL_SHARE_AUTH`、`MODEL_SHARE_QUOTA`、`MODEL_SHARE_RATE_LIMIT`、`MODEL_SHARE_CONTEXT`、`MODEL_SHARE_MODEL_UNAVAILABLE`、`MODEL_SHARE_PROVIDER_UNAVAILABLE`；无法可靠分类时使用 `MODEL_SHARE_HOST_FAILED`。借用方只按已知分类码生成提示，不展示未知或旧 Host 发来的原始失败信息。详细使用说明见 [模型共享](model-sharing.md)。
 
 ## 23. 错误码
 

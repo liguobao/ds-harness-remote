@@ -58,6 +58,7 @@ interface ActiveStream {
   bufferedBytes: number
   finished?: { reason: string; failure?: { code: string; message: string } }
   abort: AbortController
+  lease?: ReturnType<typeof setTimeout>
   /** Resolves waiters when a chunk arrives or the stream ends. */
   notify: (() => void)[]
   startedAt: number
@@ -67,6 +68,7 @@ const ROUTE_SEPARATOR = '::'
 const MAX_BUFFERED_BYTES = 512 * 1024
 const MAX_BUFFERED_CHUNKS = 512
 const MAX_RETAINED_STREAMS = 32
+const STREAM_IDLE_MS = 60_000
 
 /** Map only known machine-readable provider facts; never copy provider text. */
 function safeProviderFailure(value: unknown): { code: string; message: string } {
@@ -129,6 +131,7 @@ export function allowedRoutes(policy: HostLendingPolicy, deviceId: string): Set<
 
 export class ModelShareHost {
   private readonly streams = new Map<string, ActiveStream>()
+  private readonly pending = new Map<string, { deviceId: string; abort: AbortController }>()
 
   constructor(
     private readonly llm: LlmLike,
@@ -139,7 +142,7 @@ export class ModelShareHost {
      * so no RPC parameter can ever select a different borrower identity.
      */
     private readonly deviceId: string = '',
-    private readonly concurrency: { active: number; retained?: number } = { active: 0 },
+    private readonly concurrency: { active: number; retained?: number; pending?: number } = { active: 0 },
   ) {}
 
   /**
@@ -241,44 +244,55 @@ export class ModelShareHost {
     const route = parseRouteKey(request.modelId)
     if (route === undefined) throw new RpcError('INVALID_MESSAGE', 'The model id is not a shared route key.')
 
-    const { host } = await this.store.read()
-    if (!grantAllows(host, deviceId, route.provider, route.model)) {
-      throw new RpcError('PERMISSION_DENIED', 'This model is not lent to this device.')
-    }
-    if (this.concurrency.active >= host.maxConcurrent) {
-      throw new RpcError('RATE_LIMITED', 'The lending Host is at its concurrent stream limit.', undefined, true)
-    }
-    if ((this.concurrency.retained ?? 0) >= MAX_RETAINED_STREAMS) {
-      throw new RpcError('RATE_LIMITED', 'The lending Host has too many unread streams.', undefined, true)
-    }
-    if (this.streams.has(request.streamId)) {
+    if (this.streams.has(request.streamId) || this.pending.has(request.streamId)) {
       throw new RpcError('REQUEST_CONFLICT', 'That stream id is already active on this Host.')
     }
-
-    const abort = new AbortController()
-    const active: ActiveStream = {
-      streamId: request.streamId,
-      deviceId,
-      chunks: [],
-      bufferedBytes: 0,
-      abort,
-      notify: [],
-      startedAt: Date.now(),
+    if ((this.concurrency.retained ?? 0) + (this.concurrency.pending ?? 0) >= MAX_RETAINED_STREAMS) {
+      throw new RpcError('RATE_LIMITED', 'The lending Host has too many unread streams.', undefined, true)
     }
-    this.streams.set(request.streamId, active)
-    this.concurrency.active += 1
-    this.concurrency.retained = (this.concurrency.retained ?? 0) + 1
+    const pending = new AbortController()
+    this.pending.set(request.streamId, { deviceId, abort: pending })
+    this.concurrency.pending = (this.concurrency.pending ?? 0) + 1
+    try {
+      const { host } = await this.store.read()
+      if (pending.signal.aborted) throw new RpcError('CANCELLED', 'The model sharing request was cancelled.')
+      if (!grantAllows(host, deviceId, route.provider, route.model)) {
+        throw new RpcError('PERMISSION_DENIED', 'This model is not lent to this device.')
+      }
+      if (this.concurrency.active >= host.maxConcurrent) {
+        throw new RpcError('RATE_LIMITED', 'The lending Host is at its concurrent stream limit.', undefined, true)
+      }
+      if ((this.concurrency.retained ?? 0) >= MAX_RETAINED_STREAMS) {
+        throw new RpcError('RATE_LIMITED', 'The lending Host has too many unread streams.', undefined, true)
+      }
 
-    // Pump the local model call into the queue. Errors are terminal, never thrown
-    // out of this method: the borrower observes them as a finished stream.
-    void this.pump(active, route.provider, route.model, request)
+      const abort = new AbortController()
+      const active: ActiveStream = {
+        streamId: request.streamId,
+        deviceId,
+        chunks: [],
+        bufferedBytes: 0,
+        abort,
+        notify: [],
+        startedAt: Date.now(),
+      }
+      this.streams.set(request.streamId, active)
+      this.concurrency.active += 1
+      this.concurrency.retained = (this.concurrency.retained ?? 0) + 1
+      this.renewLease(active)
 
-    this.logger?.info('model-share: stream opened', {
-      deviceId,
-      provider: route.provider,
-      model: route.model,
-    })
-    return { streamId: request.streamId }
+      // The borrower observes errors as a finished stream.
+      void this.pump(active, route.provider, route.model, request)
+      this.logger?.info('model-share: stream opened', {
+        deviceId,
+        provider: route.provider,
+        model: route.model,
+      })
+      return { streamId: request.streamId }
+    } finally {
+      this.pending.delete(request.streamId)
+      this.concurrency.pending = Math.max(0, (this.concurrency.pending ?? 0) - 1)
+    }
   }
 
   private async pump(active: ActiveStream, provider: string, model: string, request: OpenRequest): Promise<void> {
@@ -343,6 +357,15 @@ export class ModelShareHost {
     for (const waiter of waiters) waiter()
   }
 
+  private renewLease(active: ActiveStream): void {
+    if (active.lease !== undefined) clearTimeout(active.lease)
+    active.lease = setTimeout(() => {
+      active.abort.abort()
+      this.release(active.streamId)
+    }, STREAM_IDLE_MS)
+    active.lease.unref?.()
+  }
+
   /** `model.share.chunk` — drain whatever the local model produced so far. */
   async drain(deviceId: string, params: unknown): Promise<ChunkBatch> {
     const request = chunkRequestSchema.parse(params)
@@ -352,6 +375,7 @@ export class ModelShareHost {
       // a hard error so the borrower's iterator terminates cleanly.
       return { streamId: request.streamId, chunks: [], done: true, finished: { reason: 'cancelled' } }
     }
+    this.renewLease(active)
 
     if (active.chunks.length === 0 && active.finished === undefined && (request.waitMs ?? 0) > 0) {
       await this.waitForChunks(active, request.waitMs ?? 0)
@@ -390,6 +414,8 @@ export class ModelShareHost {
   /** `model.share.close` — cancel and release. Idempotent. */
   async close(deviceId: string, params: unknown): Promise<{ closed: boolean }> {
     const request = closeRequestSchema.parse(params)
+    const pending = this.pending.get(request.streamId)
+    if (pending?.deviceId === deviceId) pending.abort.abort()
     const active = this.streams.get(request.streamId)
     if (active !== undefined && active.deviceId === deviceId) {
       active.abort.abort()
@@ -402,6 +428,7 @@ export class ModelShareHost {
     const active = this.streams.get(streamId)
     if (active === undefined) return
     this.streams.delete(streamId)
+    if (active.lease !== undefined) clearTimeout(active.lease)
     this.concurrency.retained = Math.max(0, (this.concurrency.retained ?? 0) - 1)
     this.wake(active)
     this.logger?.info('model-share: stream released', {
@@ -412,6 +439,7 @@ export class ModelShareHost {
 
   /** Drop every stream when the connection or the plugin goes away. */
   closeAll(): void {
+    for (const pending of this.pending.values()) pending.abort.abort()
     for (const streamId of [...this.streams.keys()]) {
       this.streams.get(streamId)?.abort.abort()
       this.release(streamId)

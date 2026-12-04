@@ -44,6 +44,43 @@ describe('borrower retry schedule', () => {
 })
 
 describe('lending concurrency', () => {
+  it('expires an unread stream without releasing a still-running provider slot', async () => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, maxConcurrent: 1, rules: [{ models: ['p::m'], devices: [] }] } })
+    let finish!: () => void
+    const stopped = new Promise<void>(resolve => { finish = resolve })
+    let signal: AbortSignal | undefined
+    const llm: LlmLike = { listProviders: () => [], listModels: async () => [], resolveModelInfo: async (_p, id) => ({ id }), stream: async function* (options) { signal = options.signal as AbortSignal; await stopped } }
+    const shared: { active: number; retained?: number } = { active: 0 }
+    const host = new ModelShareHost(llm, store, undefined, 'a', shared)
+    vi.useFakeTimers()
+    try {
+      await host.open('a', { modelId: 'p::m', streamId: 'stream', messages: [{}] })
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(signal?.aborted).toBe(true)
+      expect(shared.retained).toBe(0)
+      expect(shared.active).toBe(1)
+      finish()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(shared.active).toBe(0)
+    } finally {
+      host.closeAll()
+      vi.useRealTimers()
+    }
+  })
+  it('cancels a pending open before provider invocation', async () => {
+    let finishRead!: (value: ModelShareStore) => void
+    const read = vi.fn(() => new Promise<ModelShareStore>(resolve => { finishRead = resolve }))
+    const invoke = vi.fn(async function* () {})
+    const llm: LlmLike = { listProviders: () => [], listModels: async () => [], resolveModelInfo: async (_p, id) => ({ id }), stream: invoke }
+    const host = new ModelShareHost(llm, { read } as unknown as ModelShareStoreFile, undefined, 'a')
+    const opening = host.open('a', { modelId: 'p::m', streamId: 'stream', messages: [{}] })
+    const rejected = expect(opening).rejects.toMatchObject({ code: 'CANCELLED' })
+    await host.close('a', { streamId: 'stream' })
+    finishRead({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['p::m'], devices: [] }] } })
+    await rejected
+    expect(invoke).not.toHaveBeenCalled()
+  })
   it('bounds completed unread streams across connections until they are drained', async () => {
     const store = await temporaryStore()
     await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, maxConcurrent: 1, rules: [{ models: ['p::m'], devices: [] }] } })
@@ -401,6 +438,20 @@ describe('store normalisation', () => {
 })
 
 describe('store persistence', () => {
+  it('serializes updates across store instances and rejects stale replacements', async () => {
+    const store = await temporaryStore()
+    const other = new ModelShareStoreFile(store.path.replace(/[\\/][^\\/]+$/, ''))
+    const initial = await store.read()
+    await Promise.all([
+      store.update(current => ({ ...current, host: { ...current.host, enabled: true } })),
+      other.update(current => ({ ...current, host: { ...current.host, allowedDevices: ['device-a'] } })),
+    ])
+    const latest = await new ModelShareStoreFile(store.path.replace(/[\\/][^\\/]+$/, '')).read()
+    expect(latest.host.enabled).toBe(true)
+    expect(latest.host.allowedDevices).toEqual(['device-a'])
+    await expect(store.replaceIfUnchanged(initial, initial)).resolves.toBeUndefined()
+    expect((await new ModelShareStoreFile(store.path.replace(/[\\/][^\\/]+$/, '')).read()).host).toEqual(latest.host)
+  })
   it('round-trips rules through disk', async () => {
     const store = await temporaryStore()
     const written = await store.update(current => ({
@@ -425,6 +476,21 @@ describe('store persistence', () => {
 })
 
 describe('borrower provider identity', () => {
+  it('does not write registry exception details to logs', async () => {
+    const store = await temporaryStore()
+    await store.update(current => ({ ...current, borrower: { sources: { host: { enabled: true, models: [] } } } }))
+    const secret = 'private-path-or-token-example'
+    const warn = vi.fn()
+    const registry: LlmRegistryLike = { registerAdapter: () => { throw new Error(secret) } }
+    const borrower = new BorrowerRuntime(registry, store, new SafeLogger({ debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() }))
+    await borrower.refresh('host', 'Desk', {
+      hostId: 'host', list: async () => ({ enabled: true, models: [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }] }),
+      open: async request => ({ streamId: request.streamId }), drain: async () => ({ chunks: [], done: true }), close: async () => undefined,
+    })
+    expect(warn).toHaveBeenCalled()
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(secret)
+    borrower.close()
+  })
   it('derives a stable provider id from the device id', () => {
     expect(providerIdForHost('01KCONN-ABC')).toBe('remote-01kconn-abc')
   })

@@ -237,15 +237,19 @@ export class ClientModeRuntime {
         try {
           result = await connection.remote.client.rpc('model.share.open', request, connection.signal)
         } catch (error) {
-          if (generation !== openGeneration) void connection.remote.client.rpc('model.share.close', { streamId: request.streamId }, connection.signal).catch(() => undefined)
+          void connection.remote.client.rpc('model.share.close', { streamId: request.streamId }, connection.signal).catch(() => undefined)
           throw error
         }
         if (generation !== openGeneration) {
           await connection.remote.client.rpc('model.share.close', { streamId: request.streamId }, connection.signal).catch(() => undefined)
           throw new ClientModeError('CANCELLED', 'The borrowed-stream connection was released.')
         }
-        const response = modelShareOpenResponseSchema.parse(result)
-        if (response.streamId !== request.streamId) throw new ClientModeError('INVALID_MESSAGE', 'The lending Host returned an unexpected stream id.')
+        const parsed = modelShareOpenResponseSchema.safeParse(result)
+        if (!parsed.success || parsed.data.streamId !== request.streamId) {
+          void connection.remote.client.rpc('model.share.close', { streamId: request.streamId }, connection.signal).catch(() => undefined)
+          throw new ClientModeError('INVALID_MESSAGE', 'The lending Host returned an unexpected stream id.')
+        }
+        const response = parsed.data
         streams.set(request.streamId, connection)
         return response
       },

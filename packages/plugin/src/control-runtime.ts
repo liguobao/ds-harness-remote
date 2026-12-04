@@ -968,10 +968,11 @@ export class PluginControlRuntime {
   private async modelShareSet(payload: unknown): Promise<ModelShareView> {
     const binding = this.modelShareBinding()
     const raw = record(payload)
-    // Accept either the full store or just its two sections.
-    const candidate = raw.store !== undefined ? raw.store : raw
-    const next = normalizeStore(candidate)
-    await binding.store.write(next)
+    if (raw.store === undefined || raw.expected === undefined) {
+      throw new ClientModeError('INVALID_MESSAGE', 'The model sharing update requires the previous settings.')
+    }
+    const next = await binding.store.replaceIfUnchanged(normalizeStore(raw.store), normalizeStore(raw.expected))
+    if (next === undefined) throw new ClientModeError('SETTINGS_CONFLICT', 'Model sharing settings changed; reload them and try again.')
     // The file watcher may not observe our own atomic rename, so resync the
     // borrower providers explicitly.
     await binding.resync?.()

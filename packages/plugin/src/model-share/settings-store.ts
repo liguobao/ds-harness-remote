@@ -7,7 +7,8 @@
  */
 import { watch } from 'node:fs'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
+import { withIdentityLock } from '../identity-store.js'
 
 /**
  * [model-sharing] One lending rule: a set of models (possibly across
@@ -159,7 +160,6 @@ export function normalizeStore(input: unknown): ModelShareStore {
  */
 export class ModelShareStoreFile {
   private cache: ModelShareStore | undefined
-  private writing: Promise<void> = Promise.resolve()
   /** Active directory watcher and every callback it serves, if `watch()` was called. */
   private watcher: { listeners: Set<(store: ModelShareStore) => void>; stop: () => void } | undefined
 
@@ -171,33 +171,50 @@ export class ModelShareStoreFile {
 
   async read(): Promise<ModelShareStore> {
     if (this.cache !== undefined) return this.cache
-    try {
-      const text = await readFile(this.path, 'utf8')
-      this.cache = normalizeStore(JSON.parse(text))
-    } catch {
-      this.cache = normalizeStore(undefined)
-    }
+    this.cache = await this.readDisk()
     return this.cache
   }
 
+  private async readDisk(): Promise<ModelShareStore> {
+    try {
+      const text = await readFile(this.path, 'utf8')
+      return normalizeStore(JSON.parse(text))
+    } catch {
+      return normalizeStore(undefined)
+    }
+  }
+
   async write(next: ModelShareStore): Promise<ModelShareStore> {
-    const normalized = normalizeStore(next)
-    this.cache = normalized
-    const path = this.path
-    this.writing = this.writing.catch(() => undefined).then(async () => {
-      await mkdir(dirname(path), { recursive: true })
-      const temporary = `${path}.${process.pid}.tmp`
-      await writeFile(temporary, `${JSON.stringify(normalized, undefined, 2)}\n`, 'utf8')
-      await rename(temporary, path)
-    })
-    await this.writing
-    return normalized
+    await mkdir(this.directory, { recursive: true })
+    return withIdentityLock(this.directory, () => this.writeLocked(next))
   }
 
   /** Read-modify-write helper for concurrent callers. */
   async update(mutate: (current: ModelShareStore) => ModelShareStore): Promise<ModelShareStore> {
-    const current = await this.read()
-    return this.write(mutate(current))
+    await mkdir(this.directory, { recursive: true })
+    return withIdentityLock(this.directory, async () => {
+      const current = await this.readDisk()
+      return this.writeLocked(mutate(current))
+    })
+  }
+
+  async replaceIfUnchanged(next: ModelShareStore, expected: ModelShareStore): Promise<ModelShareStore | undefined> {
+    await mkdir(this.directory, { recursive: true })
+    return withIdentityLock(this.directory, async () => {
+      const current = await this.readDisk()
+      if (JSON.stringify(current) !== JSON.stringify(normalizeStore(expected))) return undefined
+      return this.writeLocked(next)
+    })
+  }
+
+  private async writeLocked(next: ModelShareStore): Promise<ModelShareStore> {
+    const normalized = normalizeStore(next)
+    const path = this.path
+    const temporary = `${path}.${process.pid}.tmp`
+    await writeFile(temporary, `${JSON.stringify(normalized, undefined, 2)}\n`, 'utf8')
+    await rename(temporary, path)
+    this.cache = normalized
+    return normalized
   }
 
   /**

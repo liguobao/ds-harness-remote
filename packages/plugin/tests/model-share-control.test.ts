@@ -212,6 +212,14 @@ describe('PluginControlRuntime modelshare.get', () => {
 })
 
 describe('PluginControlRuntime modelshare.set', () => {
+  it('rejects a stale settings snapshot without overwriting a newer policy', async () => {
+    const { handler, store } = await runtime({ settings: settingsBinding({}) })
+    const old = await store.read()
+    await store.update(current => ({ ...current, host: { ...current.host, enabled: true, allowedDevices: ['peer'] } }))
+    const result = await handler('modelshare.set', { store: old, expected: old }, signal())
+    expect(result).toMatchObject({ ok: false, error: { details: { remoteCode: 'SETTINGS_CONFLICT' } } })
+    expect((await store.read()).host.allowedDevices).toEqual(['peer'])
+  })
   it('validates input, writes through the store, resyncs, and returns the updated view', async () => {
     const settings = settingsBinding({})
     const llm = fakeLlm([{ id: 'local' }], { local: [{ id: 'm1' }] })
@@ -219,6 +227,7 @@ describe('PluginControlRuntime modelshare.set', () => {
 
     // Writing the full store: normalization trims/clamps and drops invalid entries.
     const result = await handler('modelshare.set', {
+      expected: await store.read(),
       store: {
         host: {
           enabled: true,
@@ -258,8 +267,8 @@ describe('PluginControlRuntime modelshare.set', () => {
 
     // A fresh instance sees the same policy on disk (the write went through).
     const second = await handler('modelshare.set', {
-      host: { enabled: false, allowedDevices: [], rules: [], maxConcurrent: 3 },
-      borrower: { sources: {} },
+      expected: storedView(result),
+      store: { host: { enabled: false, allowedDevices: [], rules: [], maxConcurrent: 3 }, borrower: { sources: {} } },
     }, signal())
     expect(storedView(second).host.enabled).toBe(false)
     expect(storedView(second).host.maxConcurrent).toBe(3)

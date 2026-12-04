@@ -123,8 +123,9 @@ export function createModelSharingSection(React: ClientReact) {
       setNotice(undefined)
       queueRef.current = queueRef.current.then(async () => {
         try {
-          const next = mutate(viewRef.current?.store ?? current.store)
-          const result = await control<ModelShareView>('modelshare.set', next)
+          const expected = viewRef.current?.store ?? current.store
+          const next = mutate(expected)
+          const result = await control<ModelShareView>('modelshare.set', { store: next, expected })
           applyView(result)
           setNotice(t('modelShareSaved'))
         } catch (reason) {

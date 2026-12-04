@@ -4404,7 +4404,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         let current = viewRef.current;
         current === void 0 || !current.writable || !available || (busyRef.current = !0, setBusy(!0), setNotice(void 0), queueRef.current = queueRef.current.then(async () => {
           try {
-            let next = mutate(viewRef.current?.store ?? current.store), result = await control("modelshare.set", next);
+            let expected = viewRef.current?.store ?? current.store, next = mutate(expected), result = await control("modelshare.set", { store: next, expected });
             applyView(result), setNotice(t("modelShareSaved"));
           } catch (reason) {
             setError(messageOf(reason, t));
