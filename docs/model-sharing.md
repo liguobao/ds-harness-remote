@@ -98,6 +98,7 @@ B 端 DSH 模型选择器
 3. **设备身份不可伪造**：`ModelShareHost` 在构造时绑定当前连接已认证的 `peerDeviceId`，RPC 参数无法指定别的身份。
 4. **并发限流**：超过 `maxConcurrent` 返回 `RATE_LIMITED`。
 5. **日志红线**：沿用上游约定，只记 `(deviceId, provider, model, 时长)`，不记 prompt 内容。
+6. **流缓冲上限**：每条流最多缓存 512 KiB 或 512 个增量；借用方未及时读取导致超限时，借出方取消该调用并返回错误。
 
 ## 代码位置
 

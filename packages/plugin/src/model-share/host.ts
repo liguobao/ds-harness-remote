@@ -54,6 +54,7 @@ interface ActiveStream {
   streamId: string
   deviceId: string
   chunks: StreamChunk[]
+  bufferedBytes: number
   finished?: { reason: string; failure?: { code: string; message: string } }
   abort: AbortController
   /** Resolves waiters when a chunk arrives or the stream ends. */
@@ -62,6 +63,8 @@ interface ActiveStream {
 }
 
 const ROUTE_SEPARATOR = '::'
+const MAX_BUFFERED_BYTES = 512 * 1024
+const MAX_BUFFERED_CHUNKS = 512
 
 export function routeKey(provider: string, model: string): string {
   return `${provider}${ROUTE_SEPARATOR}${model}`
@@ -236,6 +239,7 @@ export class ModelShareHost {
       streamId: request.streamId,
       deviceId,
       chunks: [],
+      bufferedBytes: 0,
       abort,
       notify: [],
       startedAt: Date.now(),
@@ -271,7 +275,17 @@ export class ModelShareHost {
         const safeChunk: StreamChunk = chunk.type === 'finish' && (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted')
           ? { type: 'finish', reason: { kind: chunk.reason.kind, failure: { code: 'MODEL_SHARE_HOST_FAILED', message: 'The lending Host could not complete the model call.' } } }
           : chunk
+        const bytes = Buffer.byteLength(JSON.stringify(safeChunk), 'utf8')
+        if (active.chunks.length >= MAX_BUFFERED_CHUNKS || active.bufferedBytes + bytes > MAX_BUFFERED_BYTES) {
+          const failure = { code: 'MODEL_SHARE_BUFFER_LIMIT', message: 'The model response exceeded the buffering limit.' }
+          active.abort.abort()
+          active.chunks.push({ type: 'finish', reason: { kind: 'error', failure } })
+          active.finished = { reason: 'error', failure }
+          this.wake(active)
+          break
+        }
         active.chunks.push(safeChunk)
+        active.bufferedBytes += bytes
         this.wake(active)
         if (safeChunk.type === 'finish') {
           active.finished = safeChunk.reason.kind === 'error' || safeChunk.reason.kind === 'aborted'
@@ -324,6 +338,7 @@ export class ModelShareHost {
     }
 
     const chunks = active.chunks.splice(0, active.chunks.length)
+    active.bufferedBytes = 0
     const finished = active.finished
     if (finished !== undefined && active.chunks.length === 0) {
       this.release(active.streamId)

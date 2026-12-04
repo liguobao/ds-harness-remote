@@ -76,6 +76,32 @@ describe('lending failure privacy', () => {
   })
 })
 
+describe('lending stream buffering', () => {
+  it('stops a stream with a bounded failure when the borrower does not drain', async () => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['p::m'], devices: [] }] } })
+    let signal: AbortSignal | undefined
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_provider, model) => ({ id: model }),
+      stream: async function* (options) {
+        signal = options.signal as AbortSignal
+        for (let i = 0; i < 100; i++) yield { type: 'text-delta', index: 0, text: 'x'.repeat(16 * 1024) }
+      },
+    }
+    const host = new ModelShareHost(llm, store, undefined, 'a')
+    await host.open('a', { modelId: 'p::m', streamId: 'one', messages: [{}] })
+    await new Promise<void>(resolve => setTimeout(resolve, 20))
+    const result = await host.drain('a', { streamId: 'one' })
+    expect(signal?.aborted).toBe(true)
+    expect(result.finished?.failure?.code).toBe('MODEL_SHARE_BUFFER_LIMIT')
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(600 * 1024)
+    expect(result.chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'error' } })
+    host.closeAll()
+  })
+})
+
 async function temporaryStore(): Promise<ModelShareStoreFile> {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-model-share-'))
   directories.push(directory)
