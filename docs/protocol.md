@@ -2345,6 +2345,14 @@ The Host checks authorization at least every 15 seconds while connected and
 before reconnecting the allocated tunnel. The official DSH application cookie
 stays in Host memory and authenticates the local upstream.
 
+A Host that supports this handoff advertises `dsh.web.service.v1` even when its local port list is empty.
+The Client obtains the authorized ports with `loopback.call({op:"describe"})`.
+On that connection, `dsh.web.open({port})` uses the same allocation and one-time
+browser handoff for HTTP/WebSocket at `127.0.0.1:<port>`. The Host accepts only
+locally authorized ports, applies the same origin and control-path checks, and
+strips cookies and authorization headers before proxying. The service uses the
+same per-peer lease and close method. Removing the port revokes the service lease.
+
 ### DSH Web LAN handoff
 
 The authenticated `harness.transport.describe` response may include `sameLinkIpv6Endpoints`, a list of up to eight Host IPv6 endpoints formatted as the ICE address followed by a colon and its port. For each endpoint, the Host checks all confirmed nominated peers for a gateway-free kernel route and a matching IPv6 neighbor. A Client may display LAN if its selected direct ICE endpoint matches this list. The hint does not change wire transport selection or authorize a LAN handoff.

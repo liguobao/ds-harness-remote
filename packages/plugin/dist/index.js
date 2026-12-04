@@ -65010,6 +65010,8 @@ function classifyControlClose(code, reason) {
 
 // packages/protocol/dist/dsh-web.js
 var DSH_WEB_CAPABILITY = "dsh.web.v1";
+var DSH_WEB_SERVICE_CAPABILITY = "dsh.web.service.v1";
+var dshWebServicePortsSchema = external_exports.object({ ports: external_exports.array(external_exports.number().int().min(1024).max(65535)).max(16) }).strict();
 var dshWebGrantSchema = external_exports.object({
   url: external_exports.url().refine((value) => {
     const url2 = new URL(value);
@@ -76352,7 +76354,7 @@ function authorizeUpstream(request2, publicUrl, cookie) {
     if (lower === "cookie" || lower === "authorization" || lower === "forwarded" || lower.startsWith("x-forwarded-")) continue;
     headers.push([name2, value]);
   }
-  headers.push(["cookie", cookie]);
+  if (cookie !== void 0) headers.push(["cookie", cookie]);
   return { ...request2, headers };
 }
 function stripResponseHeaders(headers) {
@@ -76368,16 +76370,18 @@ var allocationSchema = external_exports.object({
   leaseExpiresAt: external_exports.number().int().positive()
 }).strict();
 var DshWebPeer = class {
-  constructor(api, peer, resolveRuntime) {
+  constructor(api, peer, resolveRuntime, servicePolicy) {
     this.api = api;
     this.peer = peer;
     this.resolveRuntime = resolveRuntime;
+    this.servicePolicy = servicePolicy;
   }
   active;
   opening;
   openingStop;
   closing;
   lifetime = new AbortController();
+  openingPort;
   available() {
     try {
       return this.resolveRuntime() !== void 0;
@@ -76385,8 +76389,18 @@ var DshWebPeer = class {
       return false;
     }
   }
-  open() {
-    if (this.opening && !this.openingStop?.signal.aborted) return this.opening;
+  supportsServices() {
+    return this.servicePolicy !== void 0;
+  }
+  open(port) {
+    if (port !== void 0 && this.servicePolicy?.(port)?.aborted !== false) {
+      throw new RpcError("LOOPBACK_PORT_DENIED", "The Web service port is not registered on this Host.");
+    }
+    if (this.opening && !this.openingStop?.signal.aborted) {
+      if (this.openingPort === port) return this.opening;
+      throw new RpcError("RATE_LIMITED", "Another browser session is opening.");
+    }
+    this.openingPort = port;
     const priorOpening = this.opening;
     const priorClose = this.closing;
     const stop = new AbortController();
@@ -76397,7 +76411,7 @@ var DshWebPeer = class {
       if (stop.signal.aborted || this.lifetime.signal.aborted) {
         throw new RpcError("TUNNEL_UNAVAILABLE", "The DSH Web tunnel could not be opened.", void 0, true);
       }
-      return await this.start(stop.signal);
+      return await this.start(stop.signal, port);
     })().finally(() => {
       if (this.opening === promise2) {
         this.opening = void 0;
@@ -76426,6 +76440,7 @@ var DshWebPeer = class {
     const active2 = this.active;
     this.active = void 0;
     if (active2 === void 0) return;
+    active2.unwatchPolicy?.();
     active2.stop.abort();
     active2.connector?.close(CLOSE_SHUTDOWN, "session closed");
     await this.api.closeDshWeb(active2.id).catch(() => void 0);
@@ -76434,15 +76449,23 @@ var DshWebPeer = class {
     this.lifetime.abort();
     await this.close();
   }
-  async start(openingSignal) {
+  async start(openingSignal, port) {
     await this.closeActive();
-    const signal = AbortSignal.any([this.lifetime.signal, openingSignal, AbortSignal.timeout(21e3)]);
+    const policy = port === void 0 ? void 0 : this.servicePolicy?.(port);
+    if (port !== void 0 && (!policy || policy.aborted)) {
+      throw new RpcError("LOOPBACK_PORT_DENIED", "The Web service port is not registered on this Host.");
+    }
+    const signal = AbortSignal.any([this.lifetime.signal, openingSignal, AbortSignal.timeout(21e3), ...policy ? [policy] : []]);
     const startedAt = Date.now();
     const input4 = { ...this.peer, requestId: randomUUID(), leaseExpiresAt: startedAt + 9 * 6e4 };
     const maxLeaseExpiresAt = startedAt + 120 * 6e4;
     try {
       signal.throwIfAborted();
-      const upstream = await openDshWebUpstream(this.resolveRuntime, signal);
+      const upstream = port !== void 0 ? {
+        target: new URL(`http://127.0.0.1:${port}/`),
+        authorize: (request2, url2) => policy?.aborted === false ? authorizeUpstream(request2, url2) : void 0,
+        stripResponseHeaders
+      } : await openDshWebUpstream(this.resolveRuntime, signal);
       const allocation = allocationSchema.parse(await this.api.dshWebRequest("allocate", { ...input4, useServerLease: true }, signal));
       const publicUrl = new URL(allocation.url);
       const dial = new URL(allocation.connectUrl);
@@ -76467,6 +76490,13 @@ var DshWebPeer = class {
       if (result.url !== publicUrl.href || result.expiresAt <= Date.now() || result.expiresAt > lease.request.leaseExpiresAt)
         throw new RpcError("TUNNEL_UNAVAILABLE", "The Server returned an invalid browser grant.");
       listenSignal.throwIfAborted();
+      if (policy) {
+        const revoke = () => {
+          if (this.active === lease) void this.closeActive();
+        };
+        policy.addEventListener("abort", revoke, { once: true });
+        lease.unwatchPolicy = () => policy.removeEventListener("abort", revoke);
+      }
       void this.monitor(lease, connect4);
       return result;
     } catch (error62) {
@@ -84875,6 +84905,7 @@ async function probeRemoteHostFeatures(client, clientVersion) {
     throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The remote Host exposes no supported Harness transport.");
   }
   return {
+    ...capabilities.has(DSH_WEB_SERVICE_CAPABILITY) ? { dshWebService: true } : {},
     ...capabilities.has(MEMBER_RELAY_UPLOAD_CAPABILITY) ? { memberRelayUpload: true } : {},
     ...capabilities.has("workspace.upload.v1") && capabilities.has("workspace.upload.binary.v1") ? { binaryUpload: true } : {},
     commandList: remoteGateway,
@@ -94140,6 +94171,12 @@ var ClientModeRuntime = class {
   async listRemoteWorkspaces(targetDeviceId, signal) {
     const remote = await this.ensureConnected(targetDeviceId, signal);
     return readRemoteWorkspaceBaseline(new RemoteTypertGateway2(remote.client), signal);
+  }
+  async discoverToolWebServices(targetDeviceId, signal) {
+    return this.withToolRemote(targetDeviceId, signal, async (remote, activeSignal) => {
+      if (!remote.features.dshWebService) return { ports: [] };
+      return dshWebServicePortsSchema.parse(await remote.client.rpc("loopback.call", { op: "describe" }, activeSignal));
+    });
   }
   /** Read-only Agent discovery owns a temporary carrier, never the UI selection. */
   async discoverToolWorkspaces(targetDeviceId, signal) {
@@ -117644,10 +117681,11 @@ var RpcRouter = class {
         if (!this.lanWeb) throw new RpcError("FEATURE_NOT_SUPPORTED", "LAN Web is unavailable.");
         if (method === "dsh.web.lan.direct.open") return this.lanWeb.open(params);
         return this.lanWeb.close(params);
-      case "dsh.web.open":
-        emptyParamsSchema.parse(params);
+      case "dsh.web.open": {
+        const { port } = external_exports.object({ port: external_exports.number().int().min(1024).max(65535).optional() }).strict().parse(params);
         if (!this.dshWeb) throw new RpcError("FEATURE_NOT_SUPPORTED", "DSH Web is unavailable.");
-        return this.dshWeb.open();
+        return this.dshWeb.open(port);
+      }
       case "dsh.web.close":
         emptyParamsSchema.parse(params);
         await this.dshWeb?.close();
@@ -117667,6 +117705,7 @@ var RpcRouter = class {
           ...this.lanWeb?.available() ? [DSH_WEB_LAN_CAPABILITY] : [],
           ...this.lanWeb?.available() && this.sameLinkIpv6Endpoints && process.platform === "linux" ? [DSH_WEB_LAN_IPV6_CAPABILITY] : [],
           ...this.dshWeb?.available() ? [DSH_WEB_CAPABILITY] : [],
+          ...this.dshWeb?.supportsServices() ? [DSH_WEB_SERVICE_CAPABILITY] : [],
           ...this.transportUpgrade === void 0 ? [] : [TRANSPORT_UPGRADE_CAPABILITY],
           ...this.attention === void 0 ? [] : [ATTENTION_INBOX_CAPABILITY]
         ])];
@@ -122156,6 +122195,7 @@ var HostPluginRuntime = class {
     this.codexStartupGraceMs = codexStartupGraceMs;
     this.terminalEnabled = config2.terminal.enabled;
     this.loopbackPorts = [...config2.loopback.ports];
+    for (const port of this.loopbackPorts) this.webServicePolicies.set(port, new AbortController());
     this.sessionListCache = localGateway?.supportsCarrier === true ? new HostSessionListCache(localGateway) : void 0;
     const lookupHarnessSessionRoot = this.sessionListCache === void 0 ? void 0 : (sessionId, signal) => this.sessionListCache.resolveWorkspaceRoot(sessionId, signal);
     this.turnDiffGitHost = new WorkspaceGitHost(resolveSessionWorkspaceRoot(
@@ -122329,10 +122369,10 @@ var HostPluginRuntime = class {
         lanUpload,
         context.createTransportUpgradeHost?.(send),
         sessionTransfer?.peer(context.peerDeviceId),
-        this.serverApi && resolveDshWeb ? new DshWebPeer(this.serverApi, {
+        this.serverApi ? new DshWebPeer(this.serverApi, {
           clientDeviceId: context.peerDeviceId,
           connectionId: context.connectionId
-        }, resolveDshWeb) : void 0,
+        }, resolveDshWeb ?? (() => void 0), (port) => this.webServicePolicies.get(port)?.signal) : void 0,
         resolveDshWeb && context.transportMode && context.lanWebAddress ? new DshWebLanPeer(resolveDshWeb, context.transportMode, context.lanWebAddress) : void 0,
         context.sameLinkIpv6Endpoints,
         workspaceGit,
@@ -122352,6 +122392,7 @@ var HostPluginRuntime = class {
   loopbackHosts = /* @__PURE__ */ new Set();
   terminalEnabled;
   loopbackPorts;
+  webServicePolicies = /* @__PURE__ */ new Map();
   identity;
   serverApi;
   serverConnection;
@@ -122381,6 +122422,15 @@ var HostPluginRuntime = class {
   }
   setLoopbackPorts(ports) {
     this.loopbackPorts = [...ports];
+    for (const [port, policy] of this.webServicePolicies) {
+      if (!this.loopbackPorts.includes(port)) {
+        this.webServicePolicies.delete(port);
+        policy.abort();
+      }
+    }
+    for (const port of this.loopbackPorts) {
+      if (!this.webServicePolicies.has(port)) this.webServicePolicies.set(port, new AbortController());
+    }
     for (const loopback of this.loopbackHosts) loopback.setPorts(this.loopbackPorts);
   }
   backendUpdate = Promise.resolve();
@@ -123071,6 +123121,16 @@ function remoteDiscoveryTools(resolve12) {
       execute: (args, exec3) => {
         const { hostId } = workspaceInput.parse(args);
         return run2(exec3.signal, async (client, signal) => ({ hostId, ...await client.discoverToolWorkspaces(hostId, signal) }));
+      }
+    },
+    {
+      name: "remote_list_host_web_services",
+      description: "List Host-authorized Web service ports that the paired Client can open via hostc. Pass a hostId returned by remote_list_hosts. Read-only discovery. Use the Web port button in the Client device details to open the selected service.",
+      parameters: object5({ hostId: string8 }, ["hostId"]),
+      output: output2(object5({ hostId: string8, ports: array4({ type: "integer" }) }, ["hostId", "ports"])),
+      execute: (args, exec3) => {
+        const { hostId } = workspaceInput.parse(args);
+        return run2(exec3.signal, async (client, signal) => ({ hostId, ...await client.discoverToolWebServices(hostId, signal) }));
       }
     }
   ];

@@ -1,5 +1,5 @@
 import type { DshWebLanPeer } from './dsh-web-lan.js'
-import { DSH_WEB_CAPABILITY, DSH_WEB_LAN_CAPABILITY, DSH_WEB_LAN_IPV6_CAPABILITY } from '@dsh-remote/protocol'
+import { DSH_WEB_CAPABILITY, DSH_WEB_SERVICE_CAPABILITY, DSH_WEB_LAN_CAPABILITY, DSH_WEB_LAN_IPV6_CAPABILITY } from '@dsh-remote/protocol'
 import type { DshWebPeer } from './dsh-web-host.js'
 import type { LanUploadHost } from './lan-upload.js'
 import { TRANSPORT_UPGRADE_CAPABILITY, type TransportUpgradeHost } from './transport-upgrade.js'
@@ -224,10 +224,11 @@ export class RpcRouter {
         if (!this.lanWeb) throw new RpcError('FEATURE_NOT_SUPPORTED', 'LAN Web is unavailable.')
         if (method === 'dsh.web.lan.direct.open') return this.lanWeb.open(params)
         return this.lanWeb.close(params)
-      case 'dsh.web.open':
-        emptyParamsSchema.parse(params)
+      case 'dsh.web.open': {
+        const { port } = z.object({ port: z.number().int().min(1024).max(65535).optional() }).strict().parse(params)
         if (!this.dshWeb) throw new RpcError('FEATURE_NOT_SUPPORTED', 'DSH Web is unavailable.')
-        return this.dshWeb.open()
+        return this.dshWeb.open(port)
+      }
       case 'dsh.web.close':
         emptyParamsSchema.parse(params)
         await this.dshWeb?.close()
@@ -245,6 +246,7 @@ export class RpcRouter {
           ...(this.lanWeb?.available() ? [DSH_WEB_LAN_CAPABILITY] : []),
           ...(this.lanWeb?.available() && this.sameLinkIpv6Endpoints && process.platform === 'linux' ? [DSH_WEB_LAN_IPV6_CAPABILITY] : []),
           ...(this.dshWeb?.available() ? [DSH_WEB_CAPABILITY] : []),
+          ...(this.dshWeb?.supportsServices() ? [DSH_WEB_SERVICE_CAPABILITY] : []),
           ...(this.transportUpgrade === undefined ? [] : [TRANSPORT_UPGRADE_CAPABILITY]),
           ...(this.attention === undefined ? [] : [ATTENTION_INBOX_CAPABILITY]),
         ])]

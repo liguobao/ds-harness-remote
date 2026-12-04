@@ -15,7 +15,7 @@ export interface RemoteToolDefinition {
   execute(args: unknown, exec: { signal: AbortSignal }): Promise<unknown>
 }
 
-export type RemoteDiscoveryClient = Pick<ClientModeRuntime, 'devices' | 'discoverToolWorkspaces'>
+export type RemoteDiscoveryClient = Pick<ClientModeRuntime, 'devices' | 'discoverToolWorkspaces' | 'discoverToolWebServices'>
 
 const emptyInput = z.object({}).strict()
 const workspaceInput = z.object({ hostId: z.string().min(1).max(256) }).strict()
@@ -77,6 +77,16 @@ export function remoteDiscoveryTools(resolve: () => RemoteDiscoveryClient | unde
       execute: (args, exec) => {
         const { hostId } = workspaceInput.parse(args)
         return run(exec.signal, async (client, signal) => ({ hostId, ...await client.discoverToolWorkspaces(hostId, signal) }))
+      },
+    },
+    {
+      name: 'remote_list_host_web_services',
+      description: 'List Host-authorized Web service ports that the paired Client can open via hostc. Pass a hostId returned by remote_list_hosts. Read-only discovery. Use the Web port button in the Client device details to open the selected service.',
+      parameters: object({ hostId: string }, ['hostId']),
+      output: output(object({ hostId: string, ports: array({ type: 'integer' }) }, ['hostId', 'ports'])),
+      execute: (args, exec) => {
+        const { hostId } = workspaceInput.parse(args)
+        return run(exec.signal, async (client, signal) => ({ hostId, ...await client.discoverToolWebServices(hostId, signal) }))
       },
     },
   ]

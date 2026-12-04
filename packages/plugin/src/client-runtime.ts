@@ -4,7 +4,7 @@ import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
 import { uploadLocalMentions } from './local-mention-upload.js'
 import type { ControlResult } from './control-result.js'
 import { AgentAcpClient, CodexRemoteClient } from '@dsh-remote/client-core'
-import type { PluginRouteCallResult } from '@dsh-remote/protocol'
+import { dshWebServicePortsSchema, type PluginRouteCallResult } from '@dsh-remote/protocol'
 import type { RtcPeerConnectionFactory } from '@dsh-remote/webrtc'
 import type { AcpVirtualWorkspaceView } from './acp/virtual-harness.js'
 import { acpCwdWorkspaceId, AcpVirtualHarness, discoverAcpVirtualWorkspaces } from './acp/virtual-harness.js'
@@ -540,6 +540,13 @@ export class ClientModeRuntime {
   async listRemoteWorkspaces(targetDeviceId: string, signal?: AbortSignal): Promise<RemoteWorkspaceView[]> {
     const remote = await this.ensureConnected(targetDeviceId, signal)
     return readRemoteWorkspaceBaseline(new RemoteTypertGateway(remote.client), signal)
+  }
+
+  async discoverToolWebServices(targetDeviceId: string, signal: AbortSignal): Promise<{ ports: number[] }> {
+    return this.withToolRemote(targetDeviceId, signal, async (remote, activeSignal) => {
+      if (!remote.features.dshWebService) return { ports: [] }
+      return dshWebServicePortsSchema.parse(await remote.client.rpc('loopback.call', { op: 'describe' }, activeSignal))
+    })
   }
 
   /** Read-only Agent discovery owns a temporary carrier, never the UI selection. */

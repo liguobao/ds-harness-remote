@@ -20,6 +20,7 @@ export interface ConnectedRemote {
 }
 
 export interface RemoteHostFeatures {
+  dshWebService?: boolean
   memberRelayUpload?: boolean
   binaryUpload?: boolean
   commandList: boolean

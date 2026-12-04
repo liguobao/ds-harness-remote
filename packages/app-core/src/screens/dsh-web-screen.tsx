@@ -39,10 +39,11 @@ export function isFatalDshWebHttpError(
   }
 }
 
-export function DshWebScreen({ rpc, hostName, onClose }: {
+export function DshWebScreen({ rpc, hostName, onClose, port }: {
   rpc: Rpc
   hostName: string
   onClose: () => void
+  port?: number
 }) {
   const chinese = useAppStore(state => state.language)?.startsWith('zh')
   const { colors } = useTheme()
@@ -63,7 +64,7 @@ export function DshWebScreen({ rpc, hostName, onClose }: {
     const openTunnel = () => {
       if (abort.signal.aborted) return
       shouldClose = true
-      void rpc('dsh.web.open', {}, abort.signal).then(
+      void rpc('dsh.web.open', port === undefined ? {} : { port }, abort.signal).then(
         result => {
           if (abort.signal.aborted) return
           try {
@@ -79,7 +80,7 @@ export function DshWebScreen({ rpc, hostName, onClose }: {
         },
         () => {
           if (abort.signal.aborted) return
-          shouldClose = false
+          // A lost response can leave an open Host lease. Close it on retry or exit.
           setFailed(true)
         },
       )
@@ -87,6 +88,7 @@ export function DshWebScreen({ rpc, hostName, onClose }: {
 
     const startOpen = () => {
       if (abort.signal.aborted) return
+      if (port !== undefined) { openTunnel(); return }
       try {
         local = rpc.openLanWeb?.(() => { if (!abort.signal.aborted) setFailed(true) })
       } catch { setFailed(true); return }
@@ -137,7 +139,7 @@ export function DshWebScreen({ rpc, hostName, onClose }: {
         pendingCloseRef.current = tracked
       }
     }
-  }, [rpc, attempt])
+  }, [rpc, attempt, port])
 
   const retry = () => {
     setFailed(false)
@@ -164,7 +166,7 @@ export function DshWebScreen({ rpc, hostName, onClose }: {
         </form><script>document.forms[0].submit()</script>`,
     }
   }, [grant, grantUrl])
-  const openTitle = strings.dshWeb.open
+  const openTitle = port === undefined ? strings.dshWeb.open : `Web · ${port}`
   const title = loaded && !failed && grant
     ? `${hostName} · ${'close' in grant ? 'LAN' : 'CF Worker'}`
     : openTitle
