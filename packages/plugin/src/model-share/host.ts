@@ -12,7 +12,6 @@ import { RpcError } from '../safe-error.js'
 import {
   chunkRequestSchema,
   closeRequestSchema,
-  configRequestSchema,
   listRequestSchema,
   openRequestSchema,
   sharedModelSchema,
@@ -36,8 +35,16 @@ export interface LlmModelLike {
   provider?: string
   id: string
   name?: string
+  /**
+   * [model-sharing] The runtime's `LlmResolvedModelInfo` nests capacity as
+   * `context.contextWindow` and the output cap as `defaultMaxTokens`; the
+   * flat shapes here are tolerated too so direct-catalog entries (which do
+   * carry flat fields) keep working.
+   */
   contextWindow?: number
   maxTokens?: number
+  context?: { contextWindow?: number }
+  defaultMaxTokens?: number
   reasoning?: { efforts?: ReadonlyArray<{ id: string }> }
   inputModalities?: ReadonlyArray<'text' | 'image'>
 }
@@ -72,18 +79,31 @@ export function parseRouteKey(key: string): { provider: string; model: string } 
 /**
  * Decide whether `deviceId` may use `provider/model`.
  *
- * Grants win over the blanket allowlist: a device that matches a grant may use
- * exactly the models that grant names. An empty `models` list means "whatever
- * the provider advertises", expanded by the caller after catalog lookup.
+ * A model is lent when **any** rule covers it: the rule's model set contains
+ * the exact route or the provider wildcard (`provider::*`), and the rule's
+ * device set is empty (every peer) or names this device.
  */
 export function grantAllows(policy: HostLendingPolicy, deviceId: string, provider: string, model: string): boolean {
   if (!policy.enabled) return false
   if (policy.allowedDevices.length > 0 && !policy.allowedDevices.includes(deviceId)) return false
-  return policy.grants.some(grant => {
-    if (grant.provider !== provider) return false
-    if (grant.deviceId !== undefined && grant.deviceId !== deviceId) return false
-    return grant.models.length === 0 || grant.models.includes(model)
+  const route = `${provider}::${model}`
+  const wildcard = `${provider}::*`
+  return policy.rules.some(rule => {
+    if (rule.devices.length > 0 && !rule.devices.includes(deviceId)) return false
+    return rule.models.includes(route) || rule.models.includes(wildcard)
   })
+}
+
+/** Model routes a device may use, as the union of every covering rule. */
+export function allowedRoutes(policy: HostLendingPolicy, deviceId: string): Set<string> {
+  const routes = new Set<string>()
+  if (!policy.enabled) return routes
+  if (policy.allowedDevices.length > 0 && !policy.allowedDevices.includes(deviceId)) return routes
+  for (const rule of policy.rules) {
+    if (rule.devices.length > 0 && !rule.devices.includes(deviceId)) continue
+    for (const route of rule.models) routes.add(route)
+  }
+  return routes
 }
 
 export class ModelShareHost {
@@ -108,48 +128,82 @@ export class ModelShareHost {
    */
   async listShared(deviceId: string): Promise<LendingPolicyView> {
     const { host } = await this.store.read()
-    if (!host.enabled) return { enabled: false, models: [], accepting: false }
+    if (!host.enabled) return { enabled: false, models: [] }
     if (host.allowedDevices.length > 0 && !host.allowedDevices.includes(deviceId)) {
-      return { enabled: false, models: [], accepting: false }
+      return { enabled: false, models: [] }
+    }
+
+    // Routes this device may use, from every covering rule. A `provider::*`
+    // wildcard expands against the provider's live catalog; exact routes are
+    // looked up in the catalog of the route's own provider.
+    const allowed = allowedRoutes(host, deviceId)
+    const wildcardProviders = new Set<string>()
+    const exactRoutes = new Set<string>()
+    for (const route of allowed) {
+      const separator = route.indexOf(ROUTE_SEPARATOR)
+      if (separator <= 0) continue
+      const provider = route.slice(0, separator)
+      const model = route.slice(separator + ROUTE_SEPARATOR.length)
+      if (model === '*') wildcardProviders.add(provider)
+      else exactRoutes.add(route)
     }
 
     const models: SharedModel[] = []
     const seen = new Set<string>()
-    for (const grant of host.grants) {
-      if (grant.deviceId !== undefined && grant.deviceId !== deviceId) continue
-      let catalog: ReadonlyArray<LlmModelLike>
-      try {
-        catalog = await this.llm.listModels(grant.provider)
-      } catch (error: unknown) {
-        this.logger?.warn('model-share: catalog lookup failed', {
-          provider: grant.provider,
-          reason: error instanceof Error ? error.name : 'unknown',
-        })
-        continue
-      }
-      for (const entry of catalog) {
-        if (grant.models.length > 0 && !grant.models.includes(entry.id)) continue
-        const resolved = await this.safeResolve(grant.provider, entry)
-        const id = routeKey(grant.provider, resolved.id)
-        if (seen.has(id)) continue
-        seen.add(id)
-        const parsed = sharedModelSchema.safeParse({
-          id,
-          provider: grant.provider,
-          model: resolved.id,
-          name: resolved.name ?? resolved.id,
-          ...(resolved.contextWindow === undefined ? {} : { contextWindow: resolved.contextWindow }),
-          ...(resolved.maxTokens === undefined ? {} : { maxTokens: resolved.maxTokens }),
-          ...(resolved.reasoning?.efforts === undefined
-            ? {}
-            : { reasoningEfforts: resolved.reasoning.efforts.map(effort => effort.id) }),
-          ...(resolved.inputModalities === undefined ? {} : { inputModalities: [...resolved.inputModalities] }),
-        })
-        if (parsed.success) models.push(parsed.data)
-      }
+    const emit = async (provider: string, entry: LlmModelLike): Promise<void> => {
+      const resolved = await this.safeResolve(provider, entry)
+      const id = routeKey(provider, resolved.id)
+      if (seen.has(id)) return
+      seen.add(id)
+      // The runtime nests capacity: `context.contextWindow` wins over a flat
+      // `contextWindow`, and `defaultMaxTokens` over a flat `maxTokens`.
+      const contextWindow = resolved.context?.contextWindow ?? resolved.contextWindow
+      const maxTokens = resolved.defaultMaxTokens ?? resolved.maxTokens
+      const parsed = sharedModelSchema.safeParse({
+        id,
+        provider,
+        model: resolved.id,
+        name: resolved.name ?? resolved.id,
+        ...(contextWindow === undefined ? {} : { contextWindow }),
+        ...(maxTokens === undefined ? {} : { maxTokens }),
+        ...(resolved.reasoning?.efforts === undefined
+          ? {}
+          : { reasoningEfforts: resolved.reasoning.efforts.map(effort => effort.id) }),
+        ...(resolved.inputModalities === undefined ? {} : { inputModalities: [...resolved.inputModalities] }),
+      })
+      if (parsed.success) models.push(parsed.data)
     }
 
-    return { enabled: true, models, accepting: this.activeCount < host.maxConcurrent }
+    const providers = [...new Set([
+      ...wildcardProviders,
+      ...Array.from(exactRoutes).map(route => route.slice(0, route.indexOf(ROUTE_SEPARATOR))),
+    ])]
+    const catalogs = new Map<string, ReadonlyArray<LlmModelLike>>()
+    await Promise.all(providers.map(async provider => {
+      try {
+        catalogs.set(provider, await this.llm.listModels(provider))
+      } catch (error: unknown) {
+        this.logger?.warn('model-share: catalog lookup failed', {
+          provider,
+          reason: error instanceof Error ? error.name : 'unknown',
+        })
+      }
+    }))
+
+    // Wildcards first, so a rule that says "all of provider X" covers every
+    // model the provider currently advertises.
+    for (const provider of wildcardProviders) {
+      for (const entry of catalogs.get(provider) ?? []) await emit(provider, entry)
+    }
+    for (const route of exactRoutes) {
+      const separator = route.indexOf(ROUTE_SEPARATOR)
+      const provider = route.slice(0, separator)
+      const model = route.slice(separator + ROUTE_SEPARATOR.length)
+      const entry = (catalogs.get(provider) ?? []).find(candidate => candidate.id === model)
+      if (entry !== undefined) await emit(provider, entry)
+    }
+
+    return { enabled: true, models }
   }
 
   private async safeResolve(provider: string, entry: LlmModelLike): Promise<LlmModelLike> {
@@ -158,11 +212,6 @@ export class ModelShareHost {
     } catch {
       return entry
     }
-  }
-
-  /** `model.share.config` — policy summary for this peer. */
-  async describePolicy(deviceId: string): Promise<LendingPolicyView> {
-    return this.listShared(deviceId)
   }
 
   /** `model.share.open` — begin one bridged stream. */
@@ -236,7 +285,9 @@ export class ModelShareHost {
       }
       if (active.finished === undefined) active.finished = { reason: 'stop' }
     } catch (error: unknown) {
-      const code = error instanceof RpcError ? 'INTERNAL_ERROR' : 'INTERNAL_ERROR'
+      // [model-sharing] Anything escaping the local stream is the Host's own
+      // failure; the borrower must not see a raw internal error code.
+      const code = 'INTERNAL_ERROR'
       active.finished = {
         reason: 'error',
         failure: {
@@ -340,9 +391,6 @@ export class ModelShareHost {
       case 'model.share.list':
         listRequestSchema.parse(params)
         return this.listShared(deviceId)
-      case 'model.share.config':
-        configRequestSchema.parse(params)
-        return this.describePolicy(deviceId)
       case 'model.share.open':
         return this.open(deviceId, params)
       case 'model.share.chunk':

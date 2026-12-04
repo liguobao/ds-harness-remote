@@ -9,31 +9,36 @@ import { watch } from 'node:fs'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
-/** A Host-side lending grant. */
-export interface LendingGrant {
+/**
+ * [model-sharing] One lending rule: a set of models (possibly across
+ * providers) plus the devices it applies to. The provider is a property of
+ * each model route (`provider::model`), not the rule's skeleton — one rule
+ * can mix providers freely.
+ */
+export interface LendingRule {
   /**
-   * Restrict this grant to one borrower device. Omitted means the grant
-   * applies to every authenticated peer.
-   */
-  deviceId?: string
-  /** Host-local provider route, e.g. `workbuddy-global`. */
-  provider: string
-  /**
-   * Model ids this grant exposes. An empty array means "every model the
+   * Model route keys in `provider::model` form. An entry may also carry a
+   * provider-level wildcard `provider::*`, meaning "every model that
    * provider currently advertises".
    */
   models: string[]
+  /**
+   * Borrower device ids this rule applies to. An empty array means the rule
+   * covers every authenticated peer.
+   */
+  devices: string[]
 }
 
 export interface HostLendingPolicy {
-  /** Master switch. When false the Host lends nothing regardless of grants. */
+  /** Master switch. When false the Host lends nothing regardless of rules. */
   enabled: boolean
   /**
    * Optional peer allowlist. Empty means "any peer already authorized by the
    * Remote account membership" — the Remote transport is the outer gate.
    */
   allowedDevices: string[]
-  grants: LendingGrant[]
+  /** Lending rules; a model is lent when any rule covers it and the device. */
+  rules: LendingRule[]
   /** Maximum concurrent bridged streams across all borrowers. */
   maxConcurrent: number
 }
@@ -70,12 +75,21 @@ export const DEFAULT_STORE: ModelShareStore = {
   host: {
     enabled: false,
     allowedDevices: [],
-    grants: [],
+    rules: [],
     maxConcurrent: 2,
   },
   borrower: {
     sources: {},
   },
+}
+
+/** Model-route key shape: `provider::model`, or `provider::*` for "all". */
+const ROUTE_PATTERN = /^[a-z0-9][a-z0-9._-]*::(\*|[a-z0-9][a-z0-9._-]*)$/i
+
+function normalizeRoute(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const route = value.trim()
+  return ROUTE_PATTERN.test(route) ? route : undefined
 }
 
 /** Deep-ish merge that keeps unknown-but-valid user edits intact. */
@@ -84,17 +98,20 @@ export function normalizeStore(input: unknown): ModelShareStore {
   const hostRaw = (typeof raw.host === 'object' && raw.host !== null ? raw.host : {}) as Record<string, unknown>
   const borrowerRaw = (typeof raw.borrower === 'object' && raw.borrower !== null ? raw.borrower : {}) as Record<string, unknown>
 
-  const grants: LendingGrant[] = Array.isArray(hostRaw.grants)
-    ? hostRaw.grants.flatMap(entry => {
+  const rules: LendingRule[] = Array.isArray(hostRaw.rules)
+    ? hostRaw.rules.flatMap(entry => {
         if (typeof entry !== 'object' || entry === null) return []
-        const grant = entry as Record<string, unknown>
-        const provider = typeof grant.provider === 'string' ? grant.provider.trim() : ''
-        if (provider === '') return []
+        const rule = entry as Record<string, unknown>
+        const models = Array.isArray(rule.models)
+          ? [...new Set(rule.models.map(normalizeRoute).filter((route): route is string => route !== undefined))]
+          : []
+        if (models.length === 0) return []
         return [{
-          ...(typeof grant.deviceId === 'string' && grant.deviceId.trim() !== '' ? { deviceId: grant.deviceId.trim() } : {}),
-          provider,
-          models: Array.isArray(grant.models)
-            ? grant.models.filter((model): model is string => typeof model === 'string' && model.trim() !== '').map(model => model.trim())
+          models,
+          devices: Array.isArray(rule.devices)
+            ? [...new Set(rule.devices
+              .filter((id): id is string => typeof id === 'string' && id.trim() !== '')
+              .map(id => id.trim()))]
             : [],
         }]
       })
@@ -127,7 +144,7 @@ export function normalizeStore(input: unknown): ModelShareStore {
       allowedDevices: Array.isArray(hostRaw.allowedDevices)
         ? hostRaw.allowedDevices.filter((id): id is string => typeof id === 'string' && id.trim() !== '').map(id => id.trim())
         : [],
-      grants,
+      rules,
       maxConcurrent: Number.isFinite(maxConcurrentRaw) ? Math.min(Math.max(maxConcurrentRaw, 1), 16) : DEFAULT_STORE.host.maxConcurrent,
     },
     borrower: { sources },
@@ -141,8 +158,8 @@ export function normalizeStore(input: unknown): ModelShareStore {
 export class ModelShareStoreFile {
   private cache: ModelShareStore | undefined
   private writing: Promise<void> = Promise.resolve()
-  /** Active directory watcher, if `watch()` was called. */
-  private watcher: (() => void) | undefined
+  /** Active directory watcher and every callback it serves, if `watch()` was called. */
+  private watcher: { listeners: Set<(store: ModelShareStore) => void>; stop: () => void } | undefined
 
   constructor(private readonly directory: string, private readonly fileName = 'model-share.json') {}
 
@@ -187,25 +204,61 @@ export class ModelShareStoreFile {
    *
    * The watcher is best-effort: a missing directory simply yields no events,
    * and a failed watch never throws into the caller.
+   *
+   * One directory handle serves every subscriber. A second `watch()` joins the
+   * running watcher instead of replacing its callback, and the handle is closed
+   * (freeing the slot) once the last subscriber unsubscribes — so a later
+   * `watch()` installs a live watcher rather than handing back a stop function
+   * whose handle is already closed.
    */
   watch(onChange: (store: ModelShareStore) => void): () => void {
-    if (this.watcher !== undefined) return this.watcher
+    const running = this.watcher
+    if (running !== undefined) {
+      running.listeners.add(onChange)
+      return this.unsubscribe(running, onChange)
+    }
+
+    const listeners = new Set<(store: ModelShareStore) => void>([onChange])
     let closed = false
     let timer: NodeJS.Timeout | undefined
+    let handle: ReturnType<typeof watch> | undefined
 
     const emit = (): void => {
       if (closed) return
       // Drop the cache so the reload sees the new bytes, not the old snapshot.
       this.cache = undefined
       void this.read().then(store => {
-        if (!closed) onChange(store)
+        if (closed) return
+        // Snapshot: a listener may unsubscribe while the reload is in flight.
+        for (const listener of [...listeners]) {
+          if (closed) return
+          listener(store)
+        }
       }).catch(() => undefined)
+    }
+
+    const stop = (): void => {
+      if (closed) return
+      // Mark closed and drop the timer first: emit() and the pending debounce
+      // both read these, and neither may resurrect the watcher afterwards.
+      closed = true
+      if (timer !== undefined) clearTimeout(timer)
+      timer = undefined
+      // Free the singleton slot before the handle close, which may throw. The
+      // identity check keeps a stale stop from evicting a newer subscription
+      // installed after this one was already torn down.
+      if (this.watcher?.stop === stop) this.watcher = undefined
+      try {
+        handle?.close()
+      } catch {
+        // Closing an already-closed watcher is not an error worth surfacing.
+      }
     }
 
     try {
       const directory = this.directory
       const fileName = this.fileName
-      const handle = watch(directory, { persistent: false }, (_event, changed) => {
+      handle = watch(directory, { persistent: false }, (_event, changed) => {
         // `changed` is null on some platforms; a null name means "something in
         // this directory", which is good enough to trigger a reload.
         if (changed != null && String(changed) !== fileName) return
@@ -214,22 +267,24 @@ export class ModelShareStoreFile {
         ;(timer as { unref?: () => void }).unref?.()
       })
       handle.on('error', () => undefined)
-      const stop = (): void => {
-        closed = true
-        if (timer !== undefined) clearTimeout(timer)
-        try {
-          handle.close()
-        } catch {
-          // Closing an already-closed watcher is not an error worth surfacing.
-        }
-      }
-      this.watcher = stop
-      return stop
     } catch {
       // No watcher: the caller still has the startup sync.
-      const stop = (): void => { closed = true }
-      this.watcher = stop
-      return stop
+      handle = undefined
+    }
+
+    const subscription = { listeners, stop }
+    this.watcher = subscription
+    return this.unsubscribe(subscription, onChange)
+  }
+
+  private unsubscribe(
+    subscription: { listeners: Set<(store: ModelShareStore) => void>; stop: () => void },
+    onChange: (store: ModelShareStore) => void,
+  ): () => void {
+    return () => {
+      subscription.listeners.delete(onChange)
+      // Last subscriber out closes the handle so the next `watch()` starts live.
+      if (subscription.listeners.size === 0) subscription.stop()
     }
   }
 }

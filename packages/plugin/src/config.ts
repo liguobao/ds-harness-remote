@@ -54,6 +54,7 @@ export interface Config {
     enabled?: boolean
     binary?: string
   }
+  // [model-sharing] BEGIN — optional master switch; upstream has no such key.
   /**
    * [model-sharing] Turn the cross-device model lending/borrowing surface on.
    * Grants and borrowed sources live in the plugin's own JSON store; this
@@ -62,6 +63,7 @@ export interface Config {
   modelShare?: {
     enabled?: boolean
   }
+  // [model-sharing] END
   acp?: { enabled?: boolean; backends?: Array<{ id:string; enabled?: boolean; command?: string; args?: string[]; cwd?: string }>; backend?: string; command?: string; args?: string[]; cwd?: string }
 }
 
@@ -112,8 +114,10 @@ export interface ResolvedConfig {
   codex: ResolvedCodexConfig
   cursor: ResolvedCursorConfig
   acp?: ResolvedAcpConfig
+  // [model-sharing] BEGIN — required field; readers assume it is always present.
   /** [model-sharing] Master switch for the lending/borrowing surface. */
   modelShare: { enabled: boolean }
+  // [model-sharing] END
 }
 
 /** The entry's volatile Cordis config: one stable reference for the whole section. */
@@ -213,8 +217,10 @@ const configSchema = z.object({
     binary: z.string().trim().min(1).max(4096).optional(),
   }).strict().optional(),
   acp: z.object({ enabled:z.boolean().optional(), backends:z.array(z.object({ id:z.string().trim().regex(/^[a-z0-9][a-z0-9._-]{0,31}$/i), enabled:z.boolean().optional(), command:z.string().trim().min(1).max(4096).optional(), args:z.array(z.string().max(4096)).max(32).optional(), cwd:z.string().max(4096).optional() }).strict()).max(12).optional(), backend:z.string().trim().regex(/^[a-z0-9][a-z0-9._-]{0,31}$/i).optional(), command:z.string().trim().min(1).max(4096).optional(), args:z.array(z.string().max(4096)).max(32).optional(), cwd:z.string().max(4096).optional() }).strict().optional(),
+  // [model-sharing] BEGIN — .strict() would reject a config carrying this key.
   // [model-sharing] Master switch only; grants live in the feature's own store.
   modelShare: z.object({ enabled: z.boolean().optional() }).strict().optional(),
+  // [model-sharing] END
 }).strict()
 
 export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = process.env): ResolvedConfig {
@@ -291,9 +297,11 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
         }
       }),
     },
+    // [model-sharing] BEGIN — default value; index.ts dereferences .enabled.
     // [model-sharing] On by default: the surface stays inert until the store
     // enables a grant on the lending side or a source on the borrowing side.
     modelShare: { enabled: parsed.modelShare?.enabled !== false },
+    // [model-sharing] END
   }
 }
 

@@ -27,6 +27,7 @@ import {
   ServerCredentialsInvalidError,
   type ServerCredentials,
 } from './server-credentials.js'
+// [model-sharing] BEGIN — policy store + command helpers for the CLI surface.
 // [model-sharing] Policy store and command helpers.
 import {
   ModelShareStoreFile,
@@ -37,6 +38,7 @@ import {
   setHostEnabled,
   setHostGrant,
 } from './model-share/index.js'
+// [model-sharing] END
 
 const QR_POLL_INTERVAL_MS = 2_000
 const TERMINAL_QR_MARGIN = 4
@@ -95,8 +97,10 @@ export async function runCli(
     if (command === 'status') return await status(rest, runtime)
     if (command === 'logout') return await logout(rest, runtime)
     if (command === 'reset-identity') return await resetIdentity(rest, runtime)
+    // [model-sharing] BEGIN — dispatch entry for the model-share command group.
     // [model-sharing] Lending/borrowing policy surface.
     if (command === 'model-share') return await modelShareCommand(rest, runtime)
+    // [model-sharing] END
     if (command === 'help' || command === '--help' || command === '-h' || command === undefined) {
       write(runtime.stdout, helpText())
       return 0
@@ -286,6 +290,7 @@ async function resetIdentity(args: readonly string[], runtime: CliRuntime): Prom
   return 0
 }
 
+// [model-sharing] BEGIN — `model-share` command group implementation.
 /** [model-sharing] `model-share` command group. */
 async function modelShareCommand(args: readonly string[], runtime: CliRuntime): Promise<number> {
   const [action, ...rest] = args
@@ -351,6 +356,7 @@ async function modelShareCommand(args: readonly string[], runtime: CliRuntime): 
 
   throw new CliUsageError(`Unknown model-share command: ${action}`)
 }
+// [model-sharing] END
 
 async function hostContext(runtime: CliRuntime): Promise<{
   api: CliHostApi

@@ -411,6 +411,7 @@ export const en = {
   hermesVirtualWorkspace: 'Hermes virtual workspace',
   kimiVirtualWorkspace: 'Kimi virtual workspace',
   codexVirtualSessions: 'Sessions',
+  // [model-sharing] BEGIN — model-sharing strings, appended after upstream's last key.
   modelSharing: 'Model sharing',
   modelSharingHint: 'Lend your models to other devices, or borrow models from them.',
   modelShareLending: 'Lend models',
@@ -436,6 +437,18 @@ export const en = {
   modelShareOffline: 'offline',
   modelShareOnline: 'online',
   modelShareNotLoaded: 'Model sharing settings are unavailable.',
+  modelShareSelectedCount: '{count} selected',
+  modelShareBorrowStatusOk: 'Connected: {count} model(s) available in the picker.',
+  modelShareBorrowStatusDisconnected: 'Not connected to Remote: borrowing cannot sync.',
+  modelShareBorrowStatusFailed: 'Connection failed: {reason}',
+  modelShareBorrowStatusPeerEmpty: 'This device lends nothing usable right now.',
+  modelShareRuleAnyDeviceHint: 'A rule without any selected device applies to every authorized peer.',
+  modelShareEdit: 'Edit',
+  modelShareSaveEdit: 'Save rule',
+  modelShareSelectModelsHint: 'No models selected yet',
+  modelShareClearDraft: 'Clear form',
+  // [model-sharing] END
+  modelShareBorrowStatusHostDisabled: 'The other device is not lending to this machine right now (its model sharing is off, or no rule covers this device). Ask them to check their lending rules.',
 } as const
 
 export const zh: Record<keyof typeof en, string> = {
@@ -848,6 +861,7 @@ export const zh: Record<keyof typeof en, string> = {
   hermesVirtualWorkspace: 'Hermes 工作区',
   kimiVirtualWorkspace: 'Kimi 工作区',
   codexVirtualSessions: 'Sessions',
+  // [model-sharing] BEGIN — model-sharing strings, appended after upstream's last key.
   modelSharing: '模型共享',
   modelSharingHint: '把本机模型借给其他设备，或借用其他设备的模型。',
   modelShareLending: '借出模型',
@@ -873,6 +887,18 @@ export const zh: Record<keyof typeof en, string> = {
   modelShareOffline: '离线',
   modelShareOnline: '在线',
   modelShareNotLoaded: '模型共享设置不可用。',
+  modelShareSelectedCount: '已选 {count} 项',
+  modelShareBorrowStatusOk: '已连接：{count} 个模型可用。',
+  modelShareBorrowStatusDisconnected: '未连接到远程：借用无法同步。',
+  modelShareBorrowStatusFailed: '连接失败：{reason}',
+  modelShareBorrowStatusPeerEmpty: '该设备当前没有可借用的模型。',
+  modelShareRuleAnyDeviceHint: '未选择任何设备的规则对所有已授权的设备生效。',
+  modelShareEdit: '编辑',
+  modelShareSaveEdit: '保存规则',
+  modelShareSelectModelsHint: '尚未选择模型',
+  modelShareClearDraft: '清空表单',
+  // [model-sharing] END
+  modelShareBorrowStatusHostDisabled: '对方当前没有向你借出（对方的模型共享已关闭，或没有覆盖本设备的规则）。请对方检查其借出规则。',
 }
 
 export const ru: Record<keyof typeof en, string> = {
@@ -1285,6 +1311,7 @@ export const ru: Record<keyof typeof en, string> = {
   hermesVirtualWorkspace: 'Виртуальная рабочая область Hermes',
   kimiVirtualWorkspace: 'Виртуальная рабочая область Kimi',
   codexVirtualSessions: 'Сессии',
+  // [model-sharing] BEGIN — model-sharing strings, appended after upstream's last key.
   modelSharing: 'Обмен моделями',
   modelSharingHint: 'Предоставляйте модели другим устройствам или заимствуйте модели с других устройств.',
   modelShareLending: 'Предоставление моделей',
@@ -1310,6 +1337,18 @@ export const ru: Record<keyof typeof en, string> = {
   modelShareOffline: 'офлайн',
   modelShareOnline: 'онлайн',
   modelShareNotLoaded: 'Настройки обмена моделями недоступны.',
+  modelShareSelectedCount: 'Выбрано: {count}',
+  modelShareBorrowStatusOk: 'Подключено: доступно моделей — {count}.',
+  modelShareBorrowStatusDisconnected: 'Нет подключения к Remote: синхронизация заимствования невозможна.',
+  modelShareBorrowStatusFailed: 'Ошибка подключения: {reason}',
+  modelShareBorrowStatusPeerEmpty: 'Это устройство сейчас не предоставляет моделей.',
+  modelShareRuleAnyDeviceHint: 'Правило без выбранных устройств действует для всех авторизованных устройств.',
+  modelShareEdit: 'Изменить',
+  modelShareSaveEdit: 'Сохранить правило',
+  modelShareSelectModelsHint: 'Модели не выбраны',
+  modelShareClearDraft: 'Очистить форму',
+  // [model-sharing] END
+  modelShareBorrowStatusHostDisabled: 'Другое устройство сейчас не предоставляет модели этому компьютеру (общий доступ выключен или правило не охватывает это устройство). Попросите его проверить правила.',
 }
 
 export const uk: Record<keyof typeof en, string> = {
@@ -1722,6 +1761,7 @@ export const uk: Record<keyof typeof en, string> = {
   hermesVirtualWorkspace: 'Віртуальний робочий простір Hermes',
   kimiVirtualWorkspace: 'Віртуальний робочий простір Kimi',
   codexVirtualSessions: 'Сесії',
+  // [model-sharing] BEGIN — model-sharing strings, appended after upstream's last key.
   modelSharing: 'Модельний обмін',
   modelSharingHint: 'Надавайте моделі іншим пристроям або позичайте моделі з інших пристроїв.',
   modelShareLending: 'Надання моделей',
@@ -1747,6 +1787,18 @@ export const uk: Record<keyof typeof en, string> = {
   modelShareOffline: 'офлайн',
   modelShareOnline: 'онлайн',
   modelShareNotLoaded: 'Налаштування модельового обміну недоступні.',
+  modelShareSelectedCount: 'Вибрано: {count}',
+  modelShareBorrowStatusOk: 'Підключено: доступно моделей — {count}.',
+  modelShareBorrowStatusDisconnected: 'Немає підключення до Remote: синхронізація позичання неможлива.',
+  modelShareBorrowStatusFailed: 'Помилка підключення: {reason}',
+  modelShareBorrowStatusPeerEmpty: 'Цей пристрій зараз не надає моделей.',
+  modelShareRuleAnyDeviceHint: 'Правило без вибраних пристроїв діє для всіх авторизованих пристроїв.',
+  modelShareEdit: 'Редагувати',
+  modelShareSaveEdit: 'Зберегти правило',
+  modelShareSelectModelsHint: 'Моделі не вибрано',
+  modelShareClearDraft: 'Очистити форму',
+  // [model-sharing] END
+  modelShareBorrowStatusHostDisabled: 'Інший пристрій зараз не надає моделі цьому комп’ютеру (спільний доступ вимкнено або правило не охоплює цей пристрій). Попросіть його перевірити правила.',
 }
 
 export type LocaleKey = keyof typeof en

@@ -17,7 +17,6 @@ export const MODEL_SHARE_METHODS = [
   'model.share.open',
   'model.share.chunk',
   'model.share.close',
-  'model.share.config',
 ] as const
 
 export type ModelShareMethod = (typeof MODEL_SHARE_METHODS)[number]
@@ -38,20 +37,12 @@ export const sharedModelSchema = z.object({
   maxTokens: z.number().int().positive().optional(),
   reasoningEfforts: z.array(z.string().min(1).max(64)).optional(),
   inputModalities: z.array(z.enum(['text', 'image'])).optional(),
-  /** Optional upstream promo/availability badge text, passed through verbatim. */
-  badge: z.string().max(128).optional(),
 }).strict()
 
 export type SharedModel = z.infer<typeof sharedModelSchema>
 
 /** `model.share.list` — no parameters. */
 export const listRequestSchema = z.object({}).strict()
-
-/**
- * `model.share.config` — Host answers with its lending policy so the borrower
- * can render "what am I allowed to use" without guessing.
- */
-export const configRequestSchema = z.object({}).strict()
 
 /**
  * `model.share.open` — start one streamed inference on the Host.
@@ -96,8 +87,6 @@ export interface LendingPolicyView {
   enabled: boolean
   /** Models this peer may use, already filtered by the Host for this device. */
   models: readonly SharedModel[]
-  /** True when the Host has a global concurrency slot free right now. */
-  accepting: boolean
 }
 
 export interface ChunkBatch {

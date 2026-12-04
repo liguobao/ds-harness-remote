@@ -135,9 +135,12 @@ export class HostPluginRuntime {
     resolveDshWeb?: () => DshWebRuntime | undefined,
     private readonly codexStartupGraceMs: number = CODEX_STARTUP_GRACE_MS,
     attachmentHostPath?: (ref: MessageFileAttachment) => string | undefined,
+    // [model-sharing] BEGIN — appended after upstream's last parameter; the
+    // call site passes it positionally, so dropping it shifts every argument.
     // [model-sharing] Lending factory. Resolved lazily so a Host without the
     // `llm` service simply lends nothing instead of failing to start.
     private readonly modelShareFactory?: (deviceId: string) => ModelShareHost | undefined,
+    // [model-sharing] END
   ) {
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]

@@ -62,8 +62,10 @@ import type { TypertGatewayLike } from './typert-gateway-contract.js'
 import { TypertGatewaySwitch } from './typert-gateway-switch.js'
 import type { WeriftFactoryOptions } from './werift-rtc.js'
 import { loadNodeRtcFactory } from './werift-rtc.js'
+// [model-sharing] BEGIN — sole import of the lending/borrowing module here.
 // [model-sharing] Borrowed-model transport types.
 import type { BorrowTransport, SharedModel } from './model-share/index.js'
+// [model-sharing] END
 
 export class ClientModeRuntime {
   private async connect(targetDeviceId: string, signal?: AbortSignal): Promise<ConnectedRemote> {
@@ -155,13 +157,71 @@ export class ClientModeRuntime {
     return this.sessionTools.run(operation, args, signal)
   }
 
-  // [model-sharing] BEGIN — a transport bound to one lending Host. It reuses
-  // the same warm connection that the Remote UI uses (`withToolRemote`), so
-  // borrowed model calls never open a second Control connection.
+  // [model-sharing] BEGIN — transport factory + listing call for borrowed models.
+  /**
+   * [model-sharing] A transport bound to one lending Host that **holds its
+   * connection across the whole borrowed stream**. `withToolRemote` would
+   * open and close a fresh background connection per RPC, and the Host keeps
+   * stream state per connection — drain on a new connection cannot find the
+   * stream opened on the previous one. The first call connects, the held
+   * connection serves open/drain/close for that stream, and `release()`
+   * closes it when the borrower's adapter is done.
+   */
   createModelShareTransport(hostId: string, hostName: string): BorrowTransport {
-    const rpc = <T>(method: string, params: unknown, signal?: AbortSignal): Promise<T> =>
-      this.withToolRemote(hostId, signal ?? this.remoteLifetime.signal, async (remote, activeSignal) =>
-        await remote.client.rpc(method, params, activeSignal) as T)
+    let held: { remote: ConnectedRemote; signal: AbortSignal } | undefined
+    let holding: Promise<{ remote: ConnectedRemote; signal: AbortSignal }> | undefined
+
+    const acquire = async (): Promise<{ remote: ConnectedRemote; signal: AbortSignal }> => {
+      const closed = (): boolean => this.closed || this.remoteLifetime.signal.aborted
+      // Reuse the warm UI connection when it already points at this Host.
+      if (this.connected?.target.deviceId === hostId) {
+        return { remote: this.connected, signal: this.remoteLifetime.signal }
+      }
+      // A held connection that dropped while idle must not be reused: the Host
+      // rejects any RPC started on a closed client.
+      if (held !== undefined) {
+        if (!held.remote.client.getStats().connected) held = undefined
+        else return held
+      }
+      // Drop a stale in-flight acquisition for the same reason. Recreating it
+      // is what makes a dropped connection recover on the next call instead of
+      // failing forever ("cannot start after the remote client closed").
+      if (holding !== undefined) {
+        const settled = await holding.catch(() => undefined)
+        if (settled !== undefined && settled.remote.client.getStats().connected) return settled
+        holding = undefined
+        held = undefined
+      }
+      holding = (async () => {
+        if (this.identity === undefined) await this.ensureIdentity()
+        const signal = this.remoteLifetime.signal
+        const remote = await this.connection.connect(hostId, signal, { background: true })
+        const entry = { remote, signal }
+        if (!remote.client.getStats().connected) {
+          // Closed between connect() resolving and this point; do not cache it.
+          holding = undefined
+          throw new ClientModeError('TRANSPORT_CLOSED', 'The borrowed-stream connection closed during setup.', true)
+        }
+        held = entry
+        remote.client.onClose(() => {
+          if (held?.remote === remote) held = undefined
+          // The cached promise must be dropped too, otherwise every later
+          // acquire() hands back a dead client.
+          holding = undefined
+        })
+        return entry
+      })().catch(error => {
+        holding = undefined
+        throw closed() ? new ClientModeError('CANCELLED', 'The Remote runtime is closed.') : error
+      })
+      return holding
+    }
+
+    const rpc = async <T>(method: string, params: unknown, signal?: AbortSignal): Promise<T> => {
+      const { remote, signal: activeSignal } = await acquire()
+      const scoped = signal === undefined ? activeSignal : AbortSignal.any([activeSignal, signal])
+      return await remote.client.rpc(method, params, scoped) as T
+    }
     return {
       hostId,
       hostName,
@@ -173,6 +233,13 @@ export class ClientModeRuntime {
       close: async streamId => {
         await rpc('model.share.close', { streamId }).catch(() => undefined)
       },
+      /** Drop the held connection when the borrowing runtime withdraws. */
+      release: () => {
+        const current = held
+        held = undefined
+        holding = undefined
+        void current?.remote.client.close().catch(() => undefined)
+      },
     }
   }
 
@@ -180,13 +247,11 @@ export class ClientModeRuntime {
   async listSharedModels(hostId: string, signal?: AbortSignal): Promise<{
     enabled: boolean
     models: readonly SharedModel[]
-    accepting: boolean
   }> {
     return await this.withToolRemote(hostId, signal ?? this.remoteLifetime.signal, async (remote, activeSignal) =>
       await remote.client.rpc('model.share.list', {}, activeSignal) as {
         enabled: boolean
         models: readonly SharedModel[]
-        accepting: boolean
       })
   }
   // [model-sharing] END

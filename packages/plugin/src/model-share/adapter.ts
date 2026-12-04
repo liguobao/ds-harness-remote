@@ -10,17 +10,20 @@
 import { LlmAdapter, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type {
   GenerateOptions,
-  LlmImageRequestPricing,
   LlmModelInfo,
   LlmProviderInfo,
   LlmResolvedModelInfo,
   PreparedAdapterCall,
-  ResolvedRetryPolicy,
   StreamChunk,
 } from '@deepseek-ai/dsh-llm'
-import type { ImageAttachmentRef, ImageRequestTarget } from '@deepseek-ai/dsh-attachment'
 import type { SafeLogger } from '../logging.js'
 import { parseRouteKey } from './host.js'
+import {
+  BORROW_CODES,
+  explainHostRejection,
+  explainModelGone,
+  explainTransportFailure,
+} from './failures.js'
 import type { SharedModel } from './protocol.js'
 
 /** How the adapter reaches the lending Host. Supplied by the borrower runtime. */
@@ -31,6 +34,13 @@ export interface BorrowTransport {
   readonly hostName: string
   /** Models the Host lends to this device, refreshed by the runtime. */
   models(): readonly SharedModel[]
+  /**
+   * Called when a call fails in a way that suggests the local catalog is
+   * stale (the Host stopped lending this model, or dropped the connection).
+   * The runtime uses it to trigger an immediate resync instead of waiting
+   * for the periodic catch-up.
+   */
+  onStale?(reason: 'model-missing' | 'connection-failed'): void
   open(request: {
     modelId: string
     streamId: string
@@ -46,6 +56,12 @@ export interface BorrowTransport {
     finished?: { reason: string; failure?: { code: string; message: string } }
   }>
   close(streamId: string): Promise<void>
+  /**
+   * Drop the held connection when the borrowing runtime withdraws the
+   * provider. The stream-scoped close covers the RPC side; this releases the
+   * transport's own connection.
+   */
+  release?(): void
 }
 
 let streamCounter = 0
@@ -73,29 +89,12 @@ export class RemoteModelAdapter extends LlmAdapter {
     return { id: provider, name: this.transport.hostName }
   }
 
-  override providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined {
-    // Retrying is the borrower's own decision; the Host is a transport, not a
-    // provider with a retry policy of its own.
-    return undefined
-  }
-
-  override imageRequestPricing(_provider: string, _model: string): LlmImageRequestPricing | undefined {
-    return undefined
-  }
-
-  override imageRequestTarget(_provider: string, _model: string, image: ImageAttachmentRef): ImageRequestTarget {
-    // The borrowing side never re-encodes images: the Host applies its own
-    // budget when it re-drives the request, so mirror the source target.
-    return {
-      width: image.width,
-      height: image.height,
-      maxImageBytes: image.bytes,
-      imageTargetBytes: image.bytes,
-    }
-  }
-
   override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
-    return this.transport.models().map(entry => this.toModelInfo(provider, entry))
+    // Use the route key as the model id: the same bare model name can be
+    // advertised by several providers on the Host (e.g. hy4flash-free in
+    // both workbuddy and workbuddy-global), and DSH requires ids to be
+    // unique within a provider's catalog.
+    return this.deduplicated().map(entry => this.toModelInfo(provider, entry))
   }
 
   override async resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
@@ -111,21 +110,42 @@ export class RemoteModelAdapter extends LlmAdapter {
     }
   }
 
+  /**
+   * The Host may lend the same bare model name from several providers. DSH
+   * requires unique ids within one provider's catalog, so drop later entries
+   * whose route key (and therefore stable id) repeats.
+   */
+  private deduplicated(): readonly SharedModel[] {
+    const seen = new Set<string>()
+    return this.transport.models().filter(entry => {
+      if (seen.has(entry.id)) return false
+      seen.add(entry.id)
+      return true
+    })
+  }
+
   /** Resolve a borrower-facing model id back to a lent model entry. */
   private findModel(modelId: string): SharedModel | undefined {
     const models = this.transport.models()
-    const direct = models.find(entry => entry.id === modelId || entry.model === modelId)
-    if (direct !== undefined) return direct
-    // Tolerate a bare model id when the Host advertises exactly one match.
-    const matches = models.filter(entry => entry.model === modelId)
-    return matches.length === 1 ? matches[0] : undefined
+    // Prefer an exact route-key match; a bare model name is ambiguous when
+    // several providers lend the same model.
+    const exact = models.find(entry => entry.id === modelId)
+    if (exact !== undefined) return exact
+    const bare = models.filter(entry => entry.model === modelId)
+    return bare.length === 1 ? bare[0] : undefined
   }
 
   private toModelInfo(provider: string, entry: SharedModel): LlmResolvedModelInfo {
+    // Show the lender-side provider in the name so users can tell models
+    // apart when several providers lend the same model (e.g. hy4flash-free
+    // from workbuddy and workbuddy-global). Applies to every borrowed model,
+    // not just the duplicates, for a consistent picker.
+    const sourceProvider = entry.provider || provider
     return {
       provider,
-      id: entry.model,
-      name: entry.name,
+      // Route key, unique across providers; entry.id is provider::model.
+      id: entry.id,
+      name: `${sourceProvider} / ${entry.name}`,
       ...(entry.inputModalities === undefined ? {} : { inputModalities: [...entry.inputModalities] }),
       ...(entry.contextWindow === undefined ? {} : { context: { contextWindow: entry.contextWindow } }),
       ...(entry.maxTokens === undefined ? {} : { defaultMaxTokens: entry.maxTokens }),
@@ -148,7 +168,11 @@ export class RemoteModelAdapter extends LlmAdapter {
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     const route = this.resolveRoute(options.model)
     if (route === undefined) {
-      yield failureChunk('NO_ADAPTER', `The lending Host no longer advertises model "${options.model}".`)
+      // The local catalog no longer matches the lender's grants: ask for an
+      // immediate resync so the picker reflects reality on the next lookup.
+      this.transport.onStale?.('model-missing')
+      const gone = explainModelGone(this.transport.hostName, this.transport.hostId, options.model)
+      yield failureChunk(gone.code, gone.message)
       return
     }
 
@@ -166,12 +190,11 @@ export class RemoteModelAdapter extends LlmAdapter {
         ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: options.reasoningEffort }),
       })
     } catch (error: unknown) {
-      yield failureChunk(
-        'NO_ADAPTER',
-        error instanceof Error
-          ? `The lending Host rejected the request: ${error.message}`
-          : 'The lending Host rejected the request.',
-      )
+      // A rejection here usually means the lender tightened its rules; refresh
+      // the catalog right away, and say precisely why the call failed.
+      this.transport.onStale?.('model-missing')
+      const failure = explainHostRejection(error, this.transport.hostName, this.transport.hostId, route)
+      yield failureChunk(failure.code, failure.message)
       return
     }
 
@@ -196,16 +219,40 @@ export class RemoteModelAdapter extends LlmAdapter {
         try {
           batch = await this.transport.drain(streamId, 20_000)
         } catch (error: unknown) {
-          yield failureChunk(
-            'HTTP_502',
-            error instanceof Error
-              ? `The lending Host connection failed: ${error.message}`
-              : 'The lending Host connection failed.',
-          )
+          this.transport.onStale?.('connection-failed')
+          const failure = explainTransportFailure(error, this.transport.hostName, this.transport.hostId)
+          yield failureChunk(failure.code, failure.message)
           return
         }
 
-        for (const chunk of batch.chunks) yield chunk as StreamChunk
+        for (const chunk of batch.chunks) {
+          // A terminal error names the Host's own provider failure. Prefix it
+          // with where it came from, otherwise a borrowed-model failure looks
+          // like a problem with this machine's configuration. Non-error chunks
+          // pass through untouched.
+          if (chunk !== null && typeof chunk === 'object'
+            && (chunk as { type?: unknown }).type === 'finish') {
+            const reason = (chunk as { reason?: { kind?: string; failure?: { code?: string; message?: string } } }).reason
+            if (reason?.kind === 'error' && reason.failure !== undefined) {
+              const host = this.transport.hostName.trim() === ''
+                ? this.transport.hostId
+                : this.transport.hostName
+              const original = reason.failure.message ?? ''
+              yield {
+                type: 'finish',
+                reason: {
+                  kind: 'error',
+                  failure: {
+                    code: BORROW_CODES.HOST_FAILED,
+                    message: `「${host}」代为调用模型时失败：${original === '' ? '对方未提供具体原因' : original}`,
+                  },
+                },
+              } as StreamChunk
+              continue
+            }
+          }
+          yield chunk as StreamChunk
+        }
 
         // A terminal `finish` chunk already arrived inside `batch.chunks`;
         // synthesizing another would violate the one-finish invariant.

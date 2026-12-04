@@ -30,7 +30,12 @@ export async function setHostAllowedDevices(store: ModelShareStoreFile, deviceId
   }
 }
 
-/** `model-share host-grant <provider> [model...]` — add or replace one grant. */
+/**
+ * `model-share host-grant <provider> [model...]` — add one rule lending the
+ * provider's models (all of them when no model list is given) to every
+ * authorized peer. For per-device or cross-provider rules use the settings
+ * page.
+ */
 export async function setHostGrant(
   store: ModelShareStoreFile,
   provider: string,
@@ -41,18 +46,17 @@ export async function setHostGrant(
   if (trimmedProvider === '') return { ok: false, message: 'A provider id is required.' }
   const trimmedModels = models.map(model => model.trim()).filter(model => model !== '')
   const next = await store.update(current => {
-    const grants = current.host.grants.filter(grant =>
-      !(grant.provider === trimmedProvider && grant.deviceId === deviceId))
-    grants.push({
-      provider: trimmedProvider,
-      models: trimmedModels,
-      ...(deviceId === undefined ? {} : { deviceId }),
-    })
-    return { ...current, host: { ...current.host, grants } }
+    const rule = {
+      models: trimmedModels.length === 0
+        ? [`${trimmedProvider}::*`]
+        : trimmedModels.map(model => `${trimmedProvider}::${model}`),
+      devices: deviceId === undefined || deviceId.trim() === '' ? [] : [deviceId.trim()],
+    }
+    return { ...current, host: { ...current.host, rules: [...current.host.rules, rule] } }
   })
   return {
     ok: true,
-    message: `Grant recorded for ${trimmedProvider}: ${trimmedModels.length === 0 ? 'all models' : trimmedModels.join(', ')}.`,
+    message: `Rule recorded for ${trimmedProvider}: ${trimmedModels.length === 0 ? 'all models' : trimmedModels.join(', ')}.`,
     store: next,
   }
 }
@@ -150,11 +154,15 @@ export function describeStore(store: ModelShareStore): string {
   const lines: string[] = []
   lines.push(`lending: ${store.host.enabled ? 'enabled' : 'disabled'} (maxConcurrent=${store.host.maxConcurrent})`)
   lines.push(`  allowlist: ${store.host.allowedDevices.length === 0 ? 'any authorized peer' : store.host.allowedDevices.join(', ')}`)
-  if (store.host.grants.length === 0) {
-    lines.push('  grants: none')
+  if (store.host.rules.length === 0) {
+    lines.push('  rules: none')
   } else {
-    for (const grant of store.host.grants) {
-      lines.push(`  grant: ${grant.provider} -> ${grant.models.length === 0 ? 'all models' : grant.models.join(', ')}${grant.deviceId === undefined ? '' : ` (only ${grant.deviceId})`}`)
+    for (const [index, rule] of store.host.rules.entries()) {
+      const models = rule.models.map(route => {
+        const separator = route.indexOf('::')
+        return separator <= 0 ? route : `${route.slice(0, separator)}/${route.slice(separator + 2)}`
+      })
+      lines.push(`  rule #${index + 1}: ${models.join(', ')} -> ${rule.devices.length === 0 ? 'any authorized peer' : rule.devices.join(', ')}`)
     }
   }
   const sources = Object.entries(store.borrower.sources)

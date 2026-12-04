@@ -120,8 +120,10 @@ const apiMethods = new Set([
   'workspace.upload.commit',
   'workspace.upload.abort',
   ...TRANSPORT_UPGRADE_METHODS,
+  // [model-sharing] BEGIN — without these the router answers METHOD_NOT_FOUND.
   // [model-sharing] Borrowed-model RPCs on the existing encrypted channel.
   ...MODEL_SHARE_METHODS,
+  // [model-sharing] END
 ])
 
 export const HOST_CAPABILITIES = [
@@ -176,6 +178,8 @@ export class RpcRouter {
     this.attention?.close()
     this.loopback?.closeAll()
     this.sessionTransfer?.close()
+    // [model-sharing] Buffered borrower streams die with the connection.
+    this.modelShare?.closeAll()
     await Promise.all([
       this.harnessRemote?.closeAll(),
       this.codex?.closeAll(),
@@ -274,8 +278,10 @@ export class RpcRouter {
           ...(this.dshWeb?.supportsServices() ? [DSH_WEB_SERVICE_CAPABILITY] : []),
           ...(this.transportUpgrade === undefined ? [] : [TRANSPORT_UPGRADE_CAPABILITY]),
           ...(this.attention === undefined ? [] : [ATTENTION_INBOX_CAPABILITY]),
+          // [model-sharing] BEGIN — clients gate the whole feature on this flag.
           // [model-sharing] Only advertise lending when this Host can serve it.
           ...(this.modelShare === undefined ? [] : [MODEL_SHARE_CAPABILITY]),
+          // [model-sharing] END
         ])]
         let workspaceTypes: RemoteWorkspaceTypeDescription[] | undefined
         if (this.workspaceTypes !== undefined) {
@@ -404,7 +410,6 @@ export class RpcRouter {
       // [model-sharing] BEGIN — lending dispatch. Every branch re-checks the
       // lending policy host-side; a borrower can never widen its own access.
       case 'model.share.list':
-      case 'model.share.config':
       case 'model.share.open':
       case 'model.share.chunk':
       case 'model.share.close':

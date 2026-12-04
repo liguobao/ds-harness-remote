@@ -136,7 +136,7 @@ describe('PluginControlRuntime modelshare.get', () => {
     const store = new ModelShareStoreFile(await temporaryDirectory())
     await store.update(current => ({
       ...current,
-      host: { ...current.host, enabled: true, grants: [{ provider: 'local-provider', models: ['glm-5.3'] }] },
+      host: { ...current.host, enabled: true, rules: [{ models: ['local-provider::glm-5.3'], devices: [] }] },
     }))
     const { handler } = await runtime({ settings, store, llm })
 
@@ -147,15 +147,61 @@ describe('PluginControlRuntime modelshare.get', () => {
     expect(result.value).toMatchObject({
       store: {
         version: 1,
-        host: { enabled: true, grants: [{ provider: 'local-provider', models: ['glm-5.3'] }] },
+        host: { enabled: true, rules: [{ models: ['local-provider::glm-5.3'], devices: [] }] },
       },
       peers: [],
       localProviders: [{ id: 'local-provider', name: 'Local Provider', models: [{ id: 'glm-5.3', name: 'GLM 5.3' }] }],
       writable: true,
     })
     expect(Object.keys(result.value as object).sort()).toEqual(
-      ['localProviders', 'peers', 'store', 'writable'],
+      ['borrowerDiagnostics', 'localProviders', 'peers', 'store', 'writable'],
     )
+  })
+
+  it('reports borrower diagnostics from the describe binding', async () => {
+    const store = new ModelShareStoreFile(await temporaryDirectory())
+    await store.update(current => ({
+      ...current,
+      borrower: { sources: { 'host-1': { enabled: true, models: [] } } },
+    }))
+    // No describe binding: the control runtime must keep the shape stable and
+    // report that the borrower sync is unavailable.
+    const { handler } = await runtime({ settings: settingsBinding({}), store })
+    const result = await handler('modelshare.get', {}, signal())
+    expect(result).toMatchObject({
+      ok: true,
+      value: { borrowerDiagnostics: { syncAvailable: false, sources: [] } },
+    })
+
+    const described = {
+      syncAvailable: true,
+      sources: [{ hostId: 'host-1', registered: true, modelCount: 3, outcome: 'registered' as const }],
+    }
+    const directory = await temporaryDirectory()
+    const describedStore = new ModelShareStoreFile(directory)
+    const control = new PluginControlRuntime(
+      resolveConfig({}), directory, settingsBinding({}), undefined, undefined,
+      undefined, undefined, undefined, undefined,
+      () => ({ store: describedStore, describe: () => described }),
+    )
+    const describedHandler = register(control)
+    const describedResult = await describedHandler('modelshare.get', {}, signal())
+    expect(describedResult).toMatchObject({
+      ok: true,
+      value: { borrowerDiagnostics: described },
+    })
+
+    // A throwing describe must never break the settings page.
+    const throwing = new PluginControlRuntime(
+      resolveConfig({}), directory, settingsBinding({}), undefined, undefined,
+      undefined, undefined, undefined, undefined,
+      () => ({ store: describedStore, describe: () => { throw new Error('boom') } }),
+    )
+    const throwingHandler = register(throwing)
+    await expect(throwingHandler('modelshare.get', {}, signal())).resolves.toMatchObject({
+      ok: true,
+      value: { borrowerDiagnostics: { syncAvailable: false, sources: [] } },
+    })
   })
 
   it('reports writable=false when settings are read-only', async () => {
@@ -177,9 +223,9 @@ describe('PluginControlRuntime modelshare.set', () => {
         host: {
           enabled: true,
           allowedDevices: [' device-a '],
-          grants: [
-            { provider: ' local ', models: [' m1 ', ''] },
-            { provider: '  ', models: ['ignored'] },
+          rules: [
+            { models: [' local::m1 ', ''], devices: [] },
+            { models: ['not-a-route'], devices: [] },
           ],
           maxConcurrent: 99,
         },
@@ -195,7 +241,7 @@ describe('PluginControlRuntime modelshare.set', () => {
         host: {
           enabled: true,
           allowedDevices: ['device-a'],
-          grants: [{ provider: 'local', models: ['m1'] }],
+          rules: [{ models: ['local::m1'], devices: [] }],
           maxConcurrent: 16,
         },
         borrower: { sources: { 'host-1': { enabled: true, models: ['local::m1'], hostName: 'Desk' } } },
@@ -212,7 +258,7 @@ describe('PluginControlRuntime modelshare.set', () => {
 
     // A fresh instance sees the same policy on disk (the write went through).
     const second = await handler('modelshare.set', {
-      host: { enabled: false, allowedDevices: [], grants: [], maxConcurrent: 3 },
+      host: { enabled: false, allowedDevices: [], rules: [], maxConcurrent: 3 },
       borrower: { sources: {} },
     }, signal())
     expect(storedView(second).host.enabled).toBe(false)
@@ -304,7 +350,7 @@ describe('model share local provider catalog', () => {
 })
 
 describe('model share peers', () => {
-  it('includes ids referenced by the policy even when offline (allowlist, grants, borrower sources)', async () => {
+  it('includes ids referenced by the policy even when offline (allowlist, rules, borrower sources)', async () => {
     const settings = settingsBinding({})
     const store = new ModelShareStoreFile(await temporaryDirectory())
     await store.update(current => ({
@@ -313,9 +359,9 @@ describe('model share peers', () => {
         ...current.host,
         enabled: true,
         allowedDevices: ['allowed-offline'],
-        grants: [
-          { provider: 'p', models: [] },
-          { provider: 'p', models: [], deviceId: 'granted-offline' },
+        rules: [
+          { models: ['p::*'], devices: [] },
+          { models: ['p::m1'], devices: ['granted-offline'] },
         ],
       },
       borrower: {
@@ -340,7 +386,7 @@ describe('model share peers', () => {
     ]))
     // Sorted by name for a stable UI roster.
     expect(peers.map(peer => peer.name)).toEqual([...peers.map(peer => peer.name)].sort((a, b) => a.localeCompare(b)))
-    // The device-less grant must not introduce an unnamed pseudo-peer.
+    // A device-less rule must not introduce an unnamed pseudo-peer.
     expect(peers).toHaveLength(4)
   })
 

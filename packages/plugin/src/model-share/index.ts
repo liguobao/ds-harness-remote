@@ -8,18 +8,7 @@
 export {
   MODEL_SHARE_CAPABILITY,
   MODEL_SHARE_METHODS,
-  chunkRequestSchema,
-  closeRequestSchema,
-  configRequestSchema,
-  listRequestSchema,
-  openRequestSchema,
-  sharedModelSchema,
-  type ChunkBatch,
-  type ChunkRequest,
-  type CloseRequest,
-  type LendingPolicyView,
   type ModelShareMethod,
-  type OpenRequest,
   type SharedModel,
 } from './protocol.js'
 
@@ -30,12 +19,13 @@ export {
   type BorrowSource,
   type BorrowerPolicy,
   type HostLendingPolicy,
-  type LendingGrant,
+  type LendingRule,
   type ModelShareStore,
 } from './settings-store.js'
 
 export {
   ModelShareHost,
+  allowedRoutes,
   grantAllows,
   parseRouteKey,
   routeKey,
@@ -51,6 +41,7 @@ export {
 export {
   BorrowerRuntime,
   providerIdForHost,
+  type BorrowerHostStatus,
   type LlmRegistryLike,
 } from './borrower.js'
 
@@ -61,5 +52,4 @@ export {
   setHostAllowedDevices,
   setHostEnabled,
   setHostGrant,
-  type PolicyCommandResult,
 } from './policy.js'

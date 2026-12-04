@@ -1,9 +1,14 @@
 /**
  * [model-sharing] Settings section for lending and borrowing models.
  *
+ * A lending **rule** is one unit: a set of model routes (`provider::model`,
+ * possibly across providers, plus `provider::*` wildcards) and the devices it
+ * applies to. The provider is a property of each route, never the rule's
+ * skeleton.
+ *
  * Extracted as its own factory (like server-notice.ts and pairing.ts) so the
- * already large settings.ts stays small. It reuses the ACP management rows and
- * switches, so it inherits the host theme and the same interaction patterns.
+ * settings host stays small. It reuses the ACP management rows and switches,
+ * so it inherits the host theme and the same interaction patterns.
  */
 import type { Translate } from '../client-locale.js'
 import { messageOf } from './presentation.js'
@@ -15,7 +20,7 @@ export interface ModelShareView {
     host: {
       enabled: boolean
       allowedDevices: string[]
-      grants: Array<{ deviceId?: string; provider: string; models: string[] }>
+      rules: Array<{ models: string[]; devices: string[] }>
       maxConcurrent: number
     }
     borrower: {
@@ -24,10 +29,22 @@ export interface ModelShareView {
   }
   peers: Array<{ deviceId: string; name: string; online: boolean; connected: boolean; known: boolean }>
   localProviders: Array<{ id: string; name?: string; models: Array<{ id: string; name?: string }> }>
+  borrowerDiagnostics: {
+    syncAvailable: boolean
+    sources: Array<{
+      hostId: string
+      registered: boolean
+      modelCount: number
+      outcome: 'registered' | 'disabled' | 'host-disabled' | 'no-models' | 'failed'
+      error?: string
+    }>
+  }
   writable: boolean
 }
 
 type Control = <T>(endpoint: string, payload?: unknown) => Promise<T>
+
+const ROUTE_SEPARATOR = '::'
 
 /** Copy the Chevron used by the ACP section so both sections look identical. */
 function Chevron(React: ClientReact): unknown {
@@ -59,14 +76,17 @@ export function createModelSharingSection(React: ClientReact) {
     const [busy, setBusy] = React.useState(false)
     const [error, setError] = React.useState<string | undefined>(undefined)
     const [notice, setNotice] = React.useState<string | undefined>(undefined)
-    // Draft forms for adding a grant without mutating the saved policy.
-    const [grantDevice, setGrantDevice] = React.useState('')
-    const [grantProvider, setGrantProvider] = React.useState('')
-    const [grantModels, setGrantModels] = React.useState('')
+    // Draft form: one flat picker across every provider's models, plus the
+    // device scope of the rule being built or edited.
+    const [draftModels, setDraftModels] = React.useState<string[]>([])
+    const [draftDevices, setDraftDevices] = React.useState<string[]>([])
+    const [draftAnyDevice, setDraftAnyDevice] = React.useState(true)
+    /** Index of the rule currently being edited; undefined when composing. */
+    const [editingIndex, setEditingIndex] = React.useState<number | undefined>(undefined)
     const [concurrencyDraft, setConcurrencyDraft] = React.useState<string | undefined>(undefined)
     /**
-     * [model-sharing] Serialize writes. Every mutation is applied to the most
-     * recently saved store, so rapid toggles can never overwrite each other.
+     * Serialize writes. Every mutation is applied to the most recently saved
+     * store, so rapid toggles can never overwrite each other.
      */
     const viewRef = React.useRef<ModelShareView | undefined>(undefined)
     const queueRef = React.useRef<Promise<void>>(Promise.resolve())
@@ -87,7 +107,7 @@ export function createModelSharingSection(React: ClientReact) {
         // instead of a global error banner.
         setError(messageOf(reason, t))
       }
-    }, [control])
+    }, [control, t])
 
     React.useEffect(() => { void load() }, [load])
 
@@ -125,52 +145,112 @@ export function createModelSharingSection(React: ClientReact) {
       enqueue(current => ({ ...current, borrower: { ...current.borrower, sources } }))
     }
 
-    const toggleAllowedDevice = (deviceId: string): void => {
-      if (view === undefined) return
-      const current = view.store.host.allowedDevices
-      const next = current.includes(deviceId)
+    const toggleDraftModel = (route: string): void => {
+      setDraftModels(current => current.includes(route)
+        ? current.filter(id => id !== route)
+        : [...current, route])
+    }
+
+    const toggleDraftDevice = (deviceId: string): void => {
+      setDraftDevices(current => current.includes(deviceId)
         ? current.filter(id => id !== deviceId)
-        : [...current, deviceId]
-      patchHost({ allowedDevices: next })
+        : [...current, deviceId])
     }
 
-    const addGrant = (): void => {
-      if (view === undefined || grantProvider.trim() === '') return
-      const provider = grantProvider.trim()
-      const models = grantModels.split(',').map(item => item.trim()).filter(item => item !== '')
-      const grants = [
-        ...view.store.host.grants.filter(item => !(item.provider === provider && item.deviceId === (grantDevice.trim() || undefined))),
-        {
-          ...(grantDevice.trim() === '' ? {} : { deviceId: grantDevice.trim() }),
-          provider,
-          models,
-        },
-      ]
-      patchHost({ grants })
-      setGrantDevice('')
-      setGrantProvider('')
-      setGrantModels('')
+    const resetDraft = (): void => {
+      setDraftModels([])
+      setDraftDevices([])
+      setDraftAnyDevice(true)
+      setEditingIndex(undefined)
     }
 
-    const removeGrant = (index: number): void => {
+    /** Save the draft: insert as a new rule or replace the edited one. */
+    const saveRule = (): void => {
+      if (view === undefined || draftModels.length === 0) return
+      enqueue(current => {
+        const rules = [...current.host.rules]
+        const rule = {
+          models: [...draftModels],
+          devices: draftAnyDevice || draftDevices.length === 0 ? [] : [...draftDevices],
+        }
+        if (editingIndex !== undefined && editingIndex < rules.length) {
+          rules[editingIndex] = rule
+        } else {
+          rules.push(rule)
+        }
+        return { ...current, host: { ...current.host, rules, enabled: true } }
+      })
+      resetDraft()
+    }
+
+    const startEdit = (index: number): void => {
+      const rule = view?.store.host.rules[index]
+      if (rule === undefined) return
+      setDraftModels([...rule.models])
+      setDraftDevices([...rule.devices])
+      setDraftAnyDevice(rule.devices.length === 0)
+      setEditingIndex(index)
+    }
+
+    const removeRule = (index: number): void => {
       if (view === undefined) return
-      patchHost({ grants: view.store.host.grants.filter((_, i) => i !== index) })
-    }
-
-    const toggleSource = (deviceId: string, hostName: string): void => {
-      if (view === undefined) return
-      const sources = { ...view.store.borrower.sources }
-      const current = sources[deviceId]
-      sources[deviceId] = {
-        enabled: !(current?.enabled ?? false),
-        models: current?.models ?? [],
-        hostName: current?.hostName ?? hostName,
-      }
-      patchSources(sources)
+      if (editingIndex === index) resetDraft()
+      patchHost({ rules: view.store.host.rules.filter((_, i) => i !== index) })
     }
 
     const label = (device: ModelShareView['peers'][number]): string =>
       `${device.name}${device.online ? ` · ${t('modelShareOnline')}` : device.known ? ` · ${t('modelShareOffline')}` : ''}`
+
+    const peerName = (deviceId: string): string =>
+      view?.peers.find(device => device.deviceId === deviceId)?.name ?? deviceId
+
+    /** Human summary of one rule: which models, for which devices. */
+    const ruleSummary = (rule: ModelShareView['store']['host']['rules'][number]): string[] => {
+      const models = rule.models.map(route => {
+        const separator = route.indexOf(ROUTE_SEPARATOR)
+        const provider = route.slice(0, separator)
+        const model = route.slice(separator + ROUTE_SEPARATOR.length)
+        const providerName = view?.localProviders.find(candidate => candidate.id === provider)?.name ?? provider
+        if (model === '*') return `${providerName}: ${t('modelShareAllModels')}`
+        const modelName = view?.localProviders
+          .find(candidate => candidate.id === provider)?.models
+          .find(candidate => candidate.id === model)?.name
+        return `${providerName} / ${modelName ?? model}`
+      })
+      return [
+        models.join(', '),
+        rule.devices.length === 0 ? t('modelShareAnyDevice') : rule.devices.map(peerName).join(', '),
+      ]
+    }
+
+    /**
+     * Status line for one borrowing source, mirroring what the Host's
+     * `describe()` diagnostics observed during the last borrower sync.
+     */
+    const borrowStatus = (deviceId: string, source: { enabled: boolean; models: string[]; hostName?: string } | undefined):
+    { cls: string; text: string } | undefined => {
+      if (view === undefined || source?.enabled !== true) return undefined
+      const diagnostics = view.borrowerDiagnostics
+      if (diagnostics.syncAvailable !== true) {
+        return { cls: ' isFailed', text: t('modelShareBorrowStatusDisconnected') }
+      }
+      const entry = diagnostics.sources.find(item => item.hostId === deviceId)
+      if (entry === undefined) return undefined
+      switch (entry.outcome) {
+        case 'registered':
+          return { cls: '', text: t('modelShareBorrowStatusOk', { count: entry.modelCount }) }
+        case 'host-disabled':
+          // The Host answered `enabled: false`: either its master switch is
+          // off or no rule covers this device. Both need the lender to act.
+          return { cls: ' isFailed', text: t('modelShareBorrowStatusHostDisabled') }
+        case 'no-models':
+          return { cls: ' isFailed', text: t('modelShareBorrowStatusPeerEmpty') }
+        case 'failed':
+          return { cls: ' isFailed', text: t('modelShareBorrowStatusFailed', { reason: entry.error ?? '' }) }
+        default:
+          return undefined
+      }
+    }
 
     if (view === undefined) {
       return React.createElement('div', { className: 'dshRemoteAuthorizationSetting dshRemoteModelShareSetting' },
@@ -183,27 +263,18 @@ export function createModelSharingSection(React: ClientReact) {
 
     const { host, borrower } = view.store
     const disabled = busy || !view.writable || !available
+    const selectedCount = draftModels.length
+    const modelsSummary = selectedCount === 0
+      ? t('modelShareSelectModelsHint')
+      : t('modelShareSelectedCount', { count: selectedCount })
+    const devicesSummary = draftAnyDevice || draftDevices.length === 0
+      ? t('modelShareAnyDevice')
+      : t('modelShareSelectedCount', { count: draftDevices.length })
+    const deviceSummaryLine = `${t('modelShareDevice')}: ${devicesSummary}`
+    const modelSummaryLine = `${t('modelShareModels')}: ${modelsSummary}`
 
-    // Lending: master switch, concurrency, allowlist, grants.
+    // Lending: concurrency, the rule list, and the add/edit form.
     const lendingRows = React.createElement('div', { className: 'dshRemoteAcpList' },
-      React.createElement('div', { className: 'dshRemoteAcpRow' },
-        React.createElement('div', { className: 'dshRemoteAcpRowMain' },
-          React.createElement('div', { className: 'dshRemoteAcpRowInfo' },
-            React.createElement('strong', { className: 'dshRemoteAcpName' }, t('modelShareEnableLending')),
-            React.createElement('p', null, t('modelShareLendingHint')),
-          ),
-          React.createElement('input', {
-            type: 'checkbox',
-            role: 'switch',
-            className: 'dshRemoteSwitch',
-            checked: host.enabled,
-            'aria-checked': host.enabled,
-            disabled,
-            'aria-label': t('modelShareEnableLending'),
-            onChange: (event: Event) => patchHost({ enabled: (event.target as HTMLInputElement).checked }),
-          }),
-        ),
-      ),
       React.createElement('div', { className: 'dshRemoteAcpRow' },
         React.createElement('div', { className: 'dshRemoteAcpRowMain' },
           React.createElement('div', { className: 'dshRemoteAcpRowInfo' },
@@ -228,103 +299,117 @@ export function createModelSharingSection(React: ClientReact) {
             }),
           ),
         ),
+        React.createElement('p', { className: 'dshRemoteAcpDiag' }, t('modelShareRuleAnyDeviceHint')),
       ),
-      // Device allowlist: empty means every authorized peer.
-      ...view.peers.map(device => React.createElement('div', {
-        key: `allow-${device.deviceId}`,
-        className: 'dshRemoteAcpRow',
+      ...host.rules.map((rule, index) => React.createElement('div', {
+        key: `rule-${index}`,
+        className: 'dshRemoteModelShareGrantEntry',
       },
-        React.createElement('div', { className: 'dshRemoteAcpRowMain' },
-          React.createElement('div', { className: 'dshRemoteAcpRowInfo' },
-            React.createElement('strong', { className: 'dshRemoteAcpName' }, label(device)),
-          ),
-          React.createElement('input', {
-            type: 'checkbox',
-            role: 'switch',
-            className: 'dshRemoteSwitch',
-            checked: host.allowedDevices.includes(device.deviceId),
-            'aria-checked': host.allowedDevices.includes(device.deviceId),
+        React.createElement('span', null, ruleSummary(rule).join(' · ')),
+        React.createElement('div', { className: 'dshRemoteAcpRowActions' },
+          React.createElement('button', {
+            type: 'button',
+            className: 'dshRemoteAcpActionBtn',
             disabled,
-            'aria-label': `${t('modelShareAllowlist')}: ${label(device)}`,
-            onChange: () => toggleAllowedDevice(device.deviceId),
-          }),
+            'aria-label': `${t('modelShareEdit')} #${index + 1}`,
+            onClick: () => startEdit(index),
+          }, t('modelShareEdit')),
+          React.createElement('button', {
+            type: 'button',
+            className: 'dshRemoteAcpRemoveBtn',
+            disabled,
+            'aria-label': `${t('modelShareRemove')} #${index + 1}`,
+            onClick: () => removeRule(index),
+          }, t('modelShareRemove')),
         ),
       )),
-      ...host.grants.map((grant, index) => React.createElement('div', {
-        key: `grant-${index}`,
-        className: 'dshRemoteAcpRow',
-      },
-        React.createElement('div', { className: 'dshRemoteAcpRowMain' },
-          React.createElement('div', { className: 'dshRemoteAcpRowInfo' },
-            React.createElement('strong', { className: 'dshRemoteAcpName' },
-              `${grant.provider} · ${grant.models.length === 0 ? t('modelShareAllModels') : grant.models.join(', ')}`),
-            React.createElement('p', null, grant.deviceId ?? t('modelShareAnyDevice')),
-          ),
-          React.createElement('div', { className: 'dshRemoteAcpRowActions' },
-            React.createElement('button', {
-              type: 'button',
-              className: 'dshRemoteAcpRemoveBtn',
-              disabled,
-              'aria-label': t('modelShareRemove'),
-              onClick: () => removeGrant(index),
-            }, t('modelShareRemove')),
-          ),
-        ),
-      )),
-      host.grants.length === 0
+      host.rules.length === 0
         ? React.createElement('p', { className: 'dshRemoteAcpDiag' }, t('modelShareNoGrants'))
         : null,
       React.createElement('div', { className: 'dshRemoteAcpAddForm' },
         React.createElement('div', { className: 'dshRemoteAcpAddInputs' },
-          React.createElement('select', {
-            value: grantProvider,
-            disabled,
-            'aria-label': t('modelShareProvider'),
-            onChange: (event: Event) => setGrantProvider((event.target as HTMLSelectElement).value),
-          },
-            React.createElement('option', { value: '' }, t('modelShareSelectProvider')),
-            ...view.localProviders.map(provider => React.createElement('option', {
-              key: provider.id,
-              value: provider.id,
-            }, provider.name ?? provider.id)),
-          ),
-          React.createElement('input', {
-            type: 'text',
-            value: grantModels,
-            disabled,
-            placeholder: t('modelShareSelectModels'),
-            'aria-label': t('modelShareModels'),
-            onChange: (event: Event) => setGrantModels((event.target as HTMLInputElement).value),
-          }),
           React.createElement('button', {
             type: 'button',
             className: 'dshRemoteAcpAddTrigger',
-            disabled: disabled || grantProvider === '',
-            onClick: addGrant,
-          }, t('modelShareAddGrant')),
+            disabled: disabled || draftModels.length === 0,
+            onClick: saveRule,
+          }, editingIndex !== undefined ? t('modelShareSaveEdit') : t('modelShareAddGrant')),
+          draftModels.length > 0 || draftDevices.length > 0 || editingIndex !== undefined
+            ? React.createElement('button', {
+              type: 'button',
+              className: 'dshRemoteAcpAddTrigger',
+              disabled,
+              onClick: resetDraft,
+            }, t('modelShareClearDraft'))
+            : null,
         ),
-        React.createElement('p', { className: 'dshRemoteAcpDiag' },
-          `${t('modelShareDevice')}: `,
-          React.createElement('select', {
-            value: grantDevice,
-            disabled,
-            'aria-label': t('modelShareDevice'),
-            onChange: (event: Event) => setGrantDevice((event.target as HTMLSelectElement).value),
-          },
-            React.createElement('option', { value: '' }, t('modelShareAnyDevice')),
-            ...view.peers.map(device => React.createElement('option', {
-              key: device.deviceId,
-              value: device.deviceId,
-            }, label(device))),
+        // One flat picker: every provider's models under provider headings,
+        // all selectable in a single pass. The heading checkbox adds that
+        // provider's wildcard route (all current models).
+        React.createElement('details', { className: 'dshRemoteModelSharePicker' },
+          React.createElement('summary', null, modelSummaryLine),
+          React.createElement('div', { className: 'dshRemoteModelSharePickerList', role: 'group', 'aria-label': t('modelShareModels') },
+            ...view.localProviders.map(provider => {
+              const wildcard = `${provider.id}${ROUTE_SEPARATOR}*`
+              return React.createElement('div', { key: `prov-${provider.id}`, className: 'dshRemoteModelShareProviderGroup' },
+                React.createElement('label', { className: 'dshRemoteModelShareProviderHeading' },
+                  React.createElement('input', {
+                    type: 'checkbox',
+                    checked: draftModels.includes(wildcard),
+                    disabled,
+                    'aria-label': `${t('modelShareAllModels')}: ${provider.name ?? provider.id}`,
+                    onChange: () => toggleDraftModel(wildcard),
+                  }),
+                  React.createElement('strong', null, provider.name ?? provider.id)),
+                ...provider.models.map(model => {
+                  const route = `${provider.id}${ROUTE_SEPARATOR}${model.id}`
+                  return React.createElement('label', { key: `model-${route}` },
+                    React.createElement('input', {
+                      type: 'checkbox',
+                      checked: draftModels.includes(route) || draftModels.includes(wildcard),
+                      // The provider wildcard supersedes its individual boxes.
+                      disabled: disabled || draftModels.includes(wildcard),
+                      'aria-label': `${provider.name ?? provider.id} / ${model.name ?? model.id}`,
+                      onChange: () => toggleDraftModel(route),
+                    }),
+                    model.name ?? model.id)
+                }),
+              )
+            }),
+          ),
+        ),
+        // Collapsible multi-device selection; empty means every peer.
+        React.createElement('details', { className: 'dshRemoteModelSharePicker' },
+          React.createElement('summary', null, deviceSummaryLine),
+          React.createElement('div', { className: 'dshRemoteModelSharePickerList', role: 'group', 'aria-label': t('modelShareDevice') },
+            React.createElement('label', null,
+              React.createElement('input', {
+                type: 'checkbox',
+                checked: draftAnyDevice,
+                disabled,
+                'aria-label': t('modelShareAnyDevice'),
+                onChange: (event: Event) => setDraftAnyDevice((event.target as HTMLInputElement).checked),
+              }),
+              t('modelShareAnyDevice')),
+            ...view.peers.map(device => React.createElement('label', { key: `device-${device.deviceId}` },
+              React.createElement('input', {
+                type: 'checkbox',
+                checked: draftDevices.includes(device.deviceId),
+                disabled: disabled || draftAnyDevice,
+                'aria-label': label(device),
+                onChange: () => toggleDraftDevice(device.deviceId),
+              }),
+              label(device))),
           ),
         ),
       ),
     )
 
-    // Borrowing: one row per known peer.
+    // Borrowing: one row per known peer, with a sync status line underneath.
     const borrowingRows = React.createElement('div', { className: 'dshRemoteAcpList' },
       ...view.peers.map(device => {
         const source = borrower.sources[device.deviceId]
+        const status = borrowStatus(device.deviceId, source)
         return React.createElement('div', {
           key: `borrow-${device.deviceId}`,
           className: 'dshRemoteAcpRow',
@@ -333,7 +418,7 @@ export function createModelSharingSection(React: ClientReact) {
             React.createElement('div', { className: 'dshRemoteAcpRowInfo' },
               React.createElement('strong', { className: 'dshRemoteAcpName' }, label(device)),
               React.createElement('p', null,
-                `${t('modelShareBorrowFrom')} ${device.name} · ${source?.models.length === 0 || source === undefined ? t('modelShareAllModels') : source.models.join(', ')}`),
+                `${t('modelShareBorrowFrom')} ${device.name}`),
             ),
             React.createElement('input', {
               type: 'checkbox',
@@ -343,9 +428,23 @@ export function createModelSharingSection(React: ClientReact) {
               'aria-checked': source?.enabled ?? false,
               disabled,
               'aria-label': `${t('modelShareBorrowFrom')}: ${label(device)}`,
-              onChange: () => toggleSource(device.deviceId, device.name),
+              onChange: () => {
+                const sources = { ...borrower.sources }
+                sources[device.deviceId] = {
+                  enabled: !(source?.enabled ?? false),
+                  models: source?.models ?? [],
+                  hostName: source?.hostName ?? device.name,
+                }
+                patchSources(sources)
+              },
             }),
           ),
+          status !== undefined
+            ? React.createElement('p', {
+              className: `dshRemoteAcpDiag${status.cls}`,
+              role: status.cls === '' ? 'status' : 'alert',
+            }, status.text)
+            : null,
         )
       }),
       Object.keys(borrower.sources).length === 0
@@ -361,7 +460,7 @@ export function createModelSharingSection(React: ClientReact) {
             React.createElement('p', null, t('modelSharingHint')),
           ),
           React.createElement('span', { className: 'dshRemoteAcpSummaryMeta' },
-            React.createElement('span', { className: 'dshRemoteAcpCountText' }, String(host.grants.length)),
+            React.createElement('span', { className: 'dshRemoteAcpCountText' }, String(host.rules.length)),
             Chevron(React),
           ),
         ),

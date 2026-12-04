@@ -14,11 +14,12 @@
 
 先完成 Remote 本身的接入（两端登录同一账号、互相可见设备），然后：
 
+配置入口是**插件详情页的「模型共享」区块**（设置 → 插件 → 本插件）。CLI 也可用：
+
 ```bash
 # A 端（借出方）
 dsh plugin --profile desktop exec ds-harness-remote model-share host-enable true
 dsh plugin --profile desktop exec ds-harness-remote model-share host-grant workbuddy-global
-dsh plugin --profile desktop exec ds-harness-remote model-share host-grant anthropic claude-sonnet-4-5
 
 # B 端（借用方）—— hostId 用 remote_list_hosts 返回的设备 id
 dsh plugin --profile desktop exec ds-harness-remote model-share borrow-enable <hostId> true "A 的机器名"
@@ -27,9 +28,9 @@ dsh plugin --profile desktop exec ds-harness-remote model-share borrow-enable <h
 dsh plugin --profile desktop exec ds-harness-remote model-share show
 ```
 
-`host-grant <provider>` 不写模型 = 借出该 provider 的全部模型；写了模型 = 只借出列出的那些。
-
-重启 DSH 后，B 端的模型选择器里就会出现以 A 设备名为名的 provider。
+- `host-grant <provider>` 不写模型 = 借出该 provider 的全部模型（`provider::*`）；写了模型 = 只借出列出的那些。
+- UI 里借出方按「规则」配置：**一条规则 = 一组跨 provider 的模型 + 一组允许的设备**，规则可再次编辑。CLI 的 `host-grant` 是简化入口，只生成一条规则。
+- 借用到本地的模型在选择器里显示为 `来源 provider / 模型名`（如 `workbuddy / Hy4 Flash`），以区分跨 provider 的同名模型。
 
 ## 配置项
 
@@ -41,9 +42,11 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
   "host": {                       // A 端：借出策略
     "enabled": true,              // 总开关
     "allowedDevices": [],         // 空 = 任何已授权 peer；非空 = 仅这些 deviceId
-    "grants": [
-      { "provider": "workbuddy-global", "models": [] },        // 该 provider 全部模型
-      { "provider": "anthropic", "models": ["claude-sonnet-4-5"] }
+    "rules": [                        // 一条规则 = 一组模型 + 一组设备
+      {
+        "models": ["workbuddy-global::*", "anthropic::claude-sonnet-4-5"],  // ::* = 该 provider 全部
+        "devices": []                 // 空 = 所有已授权设备
+      }
     ],
     "maxConcurrent": 2            // 全局并发上限，1..16
   },
@@ -59,7 +62,7 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
 }
 ```
 
-也可以在 `cordis.patch.yml` 里用 `modelShare.enabled` 整体关掉这项能力。文件变化会被监听并自动重载，改完不需要重启。
+`host.enabled` 是借出总开关（CLI `host-enable` 控制，UI 中移除，由是否配置规则决定）。`cordis.patch.yml` 里的 `modelShare.enabled` 可整体关掉这项能力。文件变化会被监听并自动重载，改完不需要重启。
 
 ## 工作原理
 
@@ -74,7 +77,8 @@ B 端 DSH 模型选择器
 
 - agent 循环、工具执行、会话日志、压缩全部在 **B 本地**；过网的只有模型请求与 chunk 流。
 - `StreamChunk` 本身是纯 JSON 结构，原样跨通道传输，无需二次编码。
-- 借用端复用 Remote 已有的**热连接**（`withToolRemote`），不会额外开第二条 Control 连接。
+- 借用端使用**连接持有型 transport**：一次借用流（open → chunk → close）全程复用同一条 Remote 连接。流状态按连接隔离，因此不能像普通工具调用那样每次 RPC 新建连接。
+- **同步时机**：B 端开启借用后立即拉取一次；借出方改了规则后，B 端最多 60 秒内感知（周期刷新）；上次同步失败时改为 15 秒重试以便快速恢复；借用中若发现模型被删或连接断开，触发 `onStale` 立即重同步。没有借用关系的两端之间没有任何流量。
 
 ### RPC 方法
 
@@ -83,7 +87,6 @@ B 端 DSH 模型选择器
 | 方法 | 方向 | 说明 |
 |---|---|---|
 | `model.share.list` | B → A | 返回 A 借给该设备的模型目录 |
-| `model.share.config` | B → A | 返回策略摘要 |
 | `model.share.open` | B → A | 开始一次流式推理 |
 | `model.share.chunk` | B → A | 长轮询拉取增量 chunk |
 | `model.share.close` | B → A | 取消并释放 |
@@ -107,31 +110,12 @@ packages/plugin/src/model-share/
   host.ts            A 端：白名单校验 + 代发推理
   adapter.ts         B 端：LlmAdapter 实现
   borrower.ts        B 端：provider 注册/撤销
+  failures.ts        借用失败的分类与提示
   policy.ts          CLI 命令背后的策略操作
   index.ts           统一导出
 ```
 
-对上游文件的改动只有六处，全部带 `// [model-sharing] BEGIN/END` 标记：
-
-| 文件 | 改动 |
-|---|---|
-| `packages/plugin/src/rpc-router.ts` | 白名单、capability、`invoke` 分发、构造参数 |
-| `packages/plugin/src/service.ts` | 构造参数 `modelShareFactory`，建 router 时传入 |
-| `packages/plugin/src/client-runtime.ts` | `createModelShareTransport()`、`listSharedModels()` |
-| `packages/plugin/src/index.ts` | 构造 store / lending factory / borrower，接入两端与清理 |
-| `packages/plugin/src/config.ts` | `modelShare.enabled` 开关 |
-| `packages/plugin/src/cli.ts` | `model-share` 命令组 |
-
-## 同步上游
-
-本仓库是上游的 fork，改动以标记块形式隔离，因此可以持续同步上游更新：
-
-```bash
-git fetch upstream
-git merge upstream/main
-```
-
-冲突通常只出现在上述六处标记块内，按标记为单位解决即可。详见 [../SYNC-UPSTREAM.md](../SYNC-UPSTREAM.md)。
+对上游文件的改动全部带 `// [model-sharing] BEGIN/END` 标记，并集中维护在一份文档中。
 
 ## 验证
 
@@ -140,7 +124,7 @@ pnpm install --frozen-lockfile
 pnpm --filter './packages/**' -r build
 cd packages/plugin
 pnpm exec tsc -p tsconfig.json --noEmit
-pnpm exec vitest run tests/model-share.test.ts
+pnpm exec vitest run tests/model-share.test.ts tests/model-share-control.test.ts
 cd ../..
 node scripts/verify-dsh-plugin.mjs
 ```

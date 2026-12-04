@@ -1,14 +1,17 @@
 /**
- * [model-sharing] Policy and routing invariants.
- *
- * These cover the two properties that make the feature safe to enable:
- * the Host decides access (never the borrower), and a lender cannot expose a
- * model it did not grant.
+ * [model-sharing] Policy and routing invariants for the rule-based lending
+ * format (`rules: [{models, devices}]`).
  */
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import type {
+  AdapterRegistrationHandle,
+  GenerateOptions,
+  LlmAdapter,
+  StreamChunk,
+} from '@deepseek-ai/dsh-llm'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_STORE,
   ModelShareStoreFile,
@@ -16,12 +19,14 @@ import {
   type ModelShareStore,
 } from '../src/model-share/settings-store.js'
 import {
+  allowedRoutes,
   grantAllows,
   parseRouteKey,
   routeKey,
   type HostLendingPolicy,
 } from '../src/model-share/index.js'
-import { providerIdForHost } from '../src/model-share/borrower.js'
+import { BorrowerRuntime, providerIdForHost, type LlmRegistryLike } from '../src/model-share/borrower.js'
+import type { SharedModel } from '../src/model-share/protocol.js'
 
 const directories: string[] = []
 
@@ -58,31 +63,72 @@ describe('route keys', () => {
   })
 })
 
-describe('lending grants', () => {
+describe('lending rules', () => {
   it('lends nothing while disabled', () => {
-    expect(grantAllows({ ...policy(), enabled: false }, 'device-a', 'p', 'm')).toBe(false)
+    const lending = policy({ rules: [{ models: ['p::m'], devices: [] }] })
+    expect(grantAllows({ ...lending, enabled: false }, 'device-a', 'p', 'm')).toBe(false)
   })
 
-  it('lends only granted models when the grant names them', () => {
-    const lending = policy({ grants: [{ provider: 'p', models: ['m1'] }] })
+  it('a rule with exact routes covers exactly those models', () => {
+    const lending = policy({ rules: [{ models: ['p::m1'], devices: [] }] })
     expect(grantAllows(lending, 'device-a', 'p', 'm1')).toBe(true)
     expect(grantAllows(lending, 'device-a', 'p', 'm2')).toBe(false)
   })
 
-  it('treats an empty model list as every model of that provider', () => {
-    const lending = policy({ grants: [{ provider: 'p', models: [] }] })
+  it('one rule can mix models from several providers', () => {
+    const lending = policy({ rules: [{ models: ['p::m1', 'other::n1'], devices: [] }] })
+    expect(grantAllows(lending, 'device-a', 'p', 'm1')).toBe(true)
+    expect(grantAllows(lending, 'device-a', 'other', 'n1')).toBe(true)
+    expect(grantAllows(lending, 'device-a', 'other', 'n2')).toBe(false)
+  })
+
+  it('a provider wildcard covers whatever that provider advertises', () => {
+    const lending = policy({ rules: [{ models: ['p::*'], devices: [] }] })
     expect(grantAllows(lending, 'device-a', 'p', 'anything')).toBe(true)
     expect(grantAllows(lending, 'device-a', 'other', 'anything')).toBe(false)
   })
 
-  it('scopes a grant to one borrower device', () => {
-    const lending = policy({ grants: [{ provider: 'p', models: [], deviceId: 'device-a' }] })
+  it('an empty device set applies to every peer', () => {
+    const lending = policy({ rules: [{ models: ['p::m'], devices: [] }] })
+    expect(grantAllows(lending, 'device-a', 'p', 'm')).toBe(true)
+    expect(grantAllows(lending, 'device-b', 'p', 'm')).toBe(true)
+  })
+
+  it('a rule scoped to devices excludes other devices', () => {
+    const lending = policy({ rules: [{ models: ['p::m'], devices: ['device-a'] }] })
     expect(grantAllows(lending, 'device-a', 'p', 'm')).toBe(true)
     expect(grantAllows(lending, 'device-b', 'p', 'm')).toBe(false)
   })
 
-  it('honours the peer allowlist before any grant', () => {
-    const lending = policy({ allowedDevices: ['device-a'], grants: [{ provider: 'p', models: [] }] })
+  it('any covering rule wins; rules are additive', () => {
+    const lending = policy({
+      rules: [
+        { models: ['p::m1'], devices: ['device-a'] },
+        { models: ['p::m2'], devices: [] },
+      ],
+    })
+    expect(grantAllows(lending, 'device-a', 'p', 'm1')).toBe(true)
+    expect(grantAllows(lending, 'device-a', 'p', 'm2')).toBe(true)
+    expect(grantAllows(lending, 'device-b', 'p', 'm1')).toBe(false)
+    expect(grantAllows(lending, 'device-b', 'p', 'm2')).toBe(true)
+  })
+
+  it('allowedRoutes unions every covering rule', () => {
+    const lending = policy({
+      rules: [
+        { models: ['p::m1', 'q::*'], devices: ['device-a'] },
+        { models: ['p::m2'], devices: [] },
+      ],
+    })
+    expect([...allowedRoutes(lending, 'device-a')]).toEqual(['p::m1', 'q::*', 'p::m2'])
+    expect([...allowedRoutes(lending, 'device-b')]).toEqual(['p::m2'])
+  })
+
+  it('the peer allowlist gates before any rule', () => {
+    const lending = policy({
+      allowedDevices: ['device-a'],
+      rules: [{ models: ['p::m'], devices: [] }],
+    })
     expect(grantAllows(lending, 'device-a', 'p', 'm')).toBe(true)
     expect(grantAllows(lending, 'device-b', 'p', 'm')).toBe(false)
   })
@@ -93,15 +139,24 @@ describe('store normalisation', () => {
     const store = normalizeStore({ host: 'nope', borrower: 42 })
     expect(store.host.enabled).toBe(false)
     expect(store.host.maxConcurrent).toBe(DEFAULT_STORE.host.maxConcurrent)
-    expect(store.host.grants).toEqual([])
+    expect(store.host.rules).toEqual([])
     expect(store.borrower.sources).toEqual({})
   })
 
-  it('drops grants without a provider and trims models', () => {
+  it('drops rules without valid routes and trims devices', () => {
     const store = normalizeStore({
-      host: { enabled: true, grants: [{ provider: '  ', models: ['x'] }, { provider: ' p ', models: [' a ', ''] }] },
+      host: {
+        rules: [
+          { models: [], devices: [] },
+          { models: ['bad-route', 'p::m'], devices: [' a ', ''] },
+          { models: ['p::*'] },
+        ],
+      },
     })
-    expect(store.host.grants).toEqual([{ provider: 'p', models: ['a'] }])
+    expect(store.host.rules).toEqual([
+      { models: ['p::m'], devices: ['a'] },
+      { models: ['p::*'], devices: [] },
+    ])
   })
 
   it('clamps concurrency into the supported range', () => {
@@ -116,16 +171,20 @@ describe('store normalisation', () => {
 })
 
 describe('store persistence', () => {
-  it('round-trips through disk and caches the result', async () => {
+  it('round-trips rules through disk', async () => {
     const store = await temporaryStore()
     const written = await store.update(current => ({
       ...current,
-      host: { ...current.host, enabled: true, grants: [{ provider: 'p', models: ['m'] }] },
+      host: {
+        ...current.host,
+        enabled: true,
+        rules: [{ models: ['p::m', 'q::*'], devices: ['device-a'] }],
+      },
     }))
-    expect(written.host.enabled).toBe(true)
+    expect(written.host.rules).toEqual([{ models: ['p::m', 'q::*'], devices: ['device-a'] }])
 
     const reread = await new ModelShareStoreFile(store.path.replace(/[\\/][^\\/]+$/, '')).read()
-    expect(reread.host.grants).toEqual([{ provider: 'p', models: ['m'] }])
+    expect(reread.host.rules).toEqual([{ models: ['p::m', 'q::*'], devices: ['device-a'] }])
   })
 
   it('returns defaults when the file is absent or unreadable', async () => {
@@ -173,5 +232,201 @@ describe('policy hot reload', () => {
     const store = await temporaryStore()
     const stop = store.watch(() => undefined)
     expect(() => { stop(); stop() }).not.toThrow()
+  })
+
+  it('installs a live watcher again after the previous one was stopped', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-model-share-rewatch-'))
+    directories.push(directory)
+    const store = new ModelShareStoreFile(directory)
+
+    const stopped: boolean[] = []
+    store.watch(next => stopped.push(next.host.enabled))()
+
+    const revoked: boolean[] = []
+    const stopSecond = store.watch(next => revoked.push(next.host.enabled))
+    try {
+      const other = new ModelShareStoreFile(directory)
+      await other.update(current => ({ ...current, host: { ...current.host, enabled: true } }))
+
+      const deadline = Date.now() + 5_000
+      while (revoked.length === 0 && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+      // A stop function whose handle is gone must not be handed back as the
+      // live watcher, or hot reload dies silently for the rest of the process.
+      expect(revoked).toContain(true)
+      expect(stopped).toEqual([])
+    } finally {
+      stopSecond()
+    }
+  })
+
+  it('serves every subscriber from one handle until the last one unsubscribes', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-model-share-shared-'))
+    directories.push(directory)
+    const store = new ModelShareStoreFile(directory)
+
+    const first: boolean[] = []
+    const second: boolean[] = []
+    const stopFirst = store.watch(next => first.push(next.host.enabled))
+    const stopSecond = store.watch(next => second.push(next.host.enabled))
+    try {
+      // Leaving one subscriber must not close the shared handle for the other.
+      stopFirst()
+      const other = new ModelShareStoreFile(directory)
+      await other.update(current => ({ ...current, host: { ...current.host, enabled: true } }))
+
+      const deadline = Date.now() + 5_000
+      while (second.length === 0 && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+      expect(second).toContain(true)
+      expect(first).toEqual([])
+    } finally {
+      stopFirst()
+      stopSecond()
+    }
+  })
+})
+
+describe('borrowed model catalog', () => {
+  it('uses unique route-key ids and drops duplicate bare model names', async () => {
+    const { RemoteModelAdapter } = await import('../src/model-share/adapter.js')
+    const lent = [
+      { id: 'workbuddy::hy4flash-free', provider: 'workbuddy', model: 'hy4flash-free', name: 'Hy4 Flash' },
+      { id: 'workbuddy-global::hy4flash-free', provider: 'workbuddy-global', model: 'hy4flash-free', name: 'Hy4 Flash Global' },
+      { id: 'workbuddy::glm-5.3', provider: 'workbuddy', model: 'glm-5.3', name: 'GLM 5.3' },
+    ]
+    const adapter = new RemoteModelAdapter({
+      hostId: 'host-1',
+      hostName: 'DESKTOP-TEST',
+      models: () => lent,
+      open: async () => ({ streamId: 's' }),
+      drain: async () => ({ chunks: [], done: true, finished: { reason: 'stop' } }),
+      close: async () => undefined,
+    })
+    const listed = await adapter.listModels('remote-host-1')
+    expect(listed.map(model => model.id)).toEqual([
+      'workbuddy::hy4flash-free',
+      'workbuddy-global::hy4flash-free',
+      'workbuddy::glm-5.3',
+    ])
+    // Route keys stay unique even when the bare model name repeats.
+    expect(new Set(listed.map(model => model.id)).size).toBe(listed.length)
+    // Display names carry the lender-side provider so same-named models from
+    // different providers are distinguishable in the picker.
+    expect(listed.map(model => model.name)).toEqual([
+      'workbuddy / Hy4 Flash',
+      'workbuddy-global / Hy4 Flash Global',
+      'workbuddy / GLM 5.3',
+    ])
+    // Resolve still finds an entry by its full route key.
+    expect((await adapter.resolveModel('remote-host-1', 'workbuddy-global::hy4flash-free')).name)
+      .toBe('workbuddy-global / Hy4 Flash Global')
+  })
+})
+
+describe('borrower stale signal', () => {
+  /** A registry that keeps every adapter it is handed, for inspection. */
+  function captureRegistry(): { llm: LlmRegistryLike; adapters: LlmAdapter[] } {
+    const adapters: LlmAdapter[] = []
+    const llm: LlmRegistryLike = {
+      registerAdapter: (_providers, adapter) => {
+        adapters.push(adapter)
+        const handle = (() => undefined) as AdapterRegistrationHandle
+        handle.replace = () => undefined
+        return handle
+      },
+    }
+    return { llm, adapters }
+  }
+
+  /** A borrowing runtime whose store borrows from exactly one Host. */
+  async function borrowingRuntime(): Promise<{
+    borrower: BorrowerRuntime
+    adapters: LlmAdapter[]
+  }> {
+    const store = await temporaryStore()
+    await store.update(current => ({
+      ...current,
+      borrower: { sources: { 'host-1': { enabled: true, models: [], hostName: 'DESK-TEST' } } },
+    }))
+    const { llm, adapters } = captureRegistry()
+    return { borrower: new BorrowerRuntime(llm, store), adapters }
+  }
+
+  it('carries onStale through refresh into the adapter, and releases only on withdrawal', async () => {
+    const { borrower, adapters } = await borrowingRuntime()
+    const lent: SharedModel[] = [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }]
+    const onStale = vi.fn()
+    const release = vi.fn()
+    // Shaped like the transport `ClientModeRuntime.createModelShareTransport`
+    // returns: one held connection, released when the provider is withdrawn.
+    const transport = {
+      hostId: 'host-1',
+      hostName: 'DESK-TEST',
+      onStale,
+      release,
+      list: async () => ({ enabled: true, models: lent }),
+      open: async () => ({ streamId: 's-1' }),
+      drain: async () => ({ chunks: [], done: true }),
+      close: async () => undefined,
+    }
+
+    await borrower.refresh('host-1', 'DESK-TEST', transport)
+    expect(adapters).toHaveLength(1)
+    const adapter = adapters[0] as LlmAdapter
+
+    // A model the local catalog no longer carries: the adapter reports the
+    // catalog stale and expects the runtime to resync.
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.stream(
+      { provider: providerIdForHost('host-1'), model: 'not-lent', messages: [] } as unknown as GenerateOptions,
+    )) {
+      chunks.push(chunk)
+    }
+    expect(chunks).toHaveLength(1)
+    expect(chunks[0]).toMatchObject({ type: 'finish', reason: { kind: 'error', failure: { code: 'BORROW_MODEL_GONE' } } })
+    expect(onStale).toHaveBeenCalledTimes(1)
+    expect(onStale).toHaveBeenCalledWith('model-missing')
+
+    // A resync round rebuilds the bound transport around the same underlying
+    // one: the held connection must stay warm across it.
+    await borrower.refresh('host-1', 'DESK-TEST', transport)
+    expect(release).not.toHaveBeenCalled()
+
+    // Withdrawal drops the connection exactly once.
+    borrower.unregister('host-1')
+    expect(release).toHaveBeenCalledTimes(1)
+    borrower.close()
+  })
+
+  it('reports a dropped connection as stale through the same path', async () => {
+    const { borrower, adapters } = await borrowingRuntime()
+    const lent: SharedModel[] = [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }]
+    const onStale = vi.fn()
+    const transport = {
+      hostId: 'host-1',
+      hostName: 'DESK-TEST',
+      onStale,
+      list: async () => ({ enabled: true, models: lent }),
+      open: async () => ({ streamId: 's-1' }),
+      drain: async (): Promise<never> => { throw new Error('connection reset') },
+      close: async () => undefined,
+    }
+
+    await borrower.refresh('host-1', 'DESK-TEST', transport)
+    const adapter = adapters[0] as LlmAdapter
+    const chunks: StreamChunk[] = []
+    // A route key resolves without a catalog lookup, so the call reaches the
+    // Host and fails there.
+    for await (const chunk of adapter.stream(
+      { provider: providerIdForHost('host-1'), model: 'p::m', messages: [] } as unknown as GenerateOptions,
+    )) {
+      chunks.push(chunk)
+    }
+    expect(chunks[0]).toMatchObject({ type: 'finish', reason: { kind: 'error', failure: { code: 'BORROW_TRANSPORT_FAILED' } } })
+    expect(onStale).toHaveBeenCalledWith('connection-failed')
+    borrower.close()
   })
 })

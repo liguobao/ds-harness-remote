@@ -37,6 +37,7 @@ import {
   normalizeStore,
   type ModelShareStore,
 } from './model-share/settings-store.js'
+import type { BorrowerHostStatus } from './model-share/borrower.js'
 import type { LlmLike } from './model-share/host.js'
 // [model-sharing] END
 
@@ -58,6 +59,16 @@ export interface ModelShareView {
     name?: string
     models: Array<{ id: string; name?: string }>
   }>
+  /**
+   * Per-source borrow diagnostics: whether a client runtime exists for the
+   * borrower sync at all, the latest sync outcome, and how many models are
+   * currently registered in the local selector.
+   */
+  borrowerDiagnostics: {
+    /** False when no ClientModeRuntime exists, so no sync can ever run. */
+    syncAvailable: boolean
+    sources: BorrowerHostStatus[]
+  }
   writable: boolean
 }
 
@@ -165,6 +176,14 @@ export class PluginControlRuntime {
       store: import('./model-share/settings-store.js').ModelShareStoreFile
       llm?: LlmLike
       resync?(): Promise<void>
+      /**
+       * Borrow-side diagnostics. Absent (or `syncAvailable: false`) when no
+       * ClientModeRuntime exists, because that is exactly what the sync needs.
+       */
+      describe?: () => {
+        syncAvailable: boolean
+        sources: BorrowerHostStatus[]
+      }
     } | undefined,
   ) {}
 
@@ -911,8 +930,8 @@ export class PluginControlRuntime {
     // Keep configured ids visible even when the device is currently offline.
     const lending = store.host
     for (const id of lending.allowedDevices) remember(id, id)
-    for (const grant of lending.grants) {
-      if (grant.deviceId !== undefined) remember(grant.deviceId, grant.deviceId)
+    for (const rule of lending.rules) {
+      for (const deviceId of rule.devices) remember(deviceId, deviceId)
     }
     for (const [hostId, source] of Object.entries(store.borrower.sources)) {
       remember(hostId, source.hostName ?? hostId)
@@ -935,12 +954,13 @@ export class PluginControlRuntime {
   }
 
   private async modelShareGet(): Promise<ModelShareView> {
-    const { store, llm } = this.modelShareBinding()
+    const { store, llm, describe } = this.modelShareBinding()
     const policy = await store.read()
     return {
       store: policy,
       peers: await this.modelSharePeers(policy),
       localProviders: await this.modelShareCatalog(llm),
+      borrowerDiagnostics: this.modelShareDiagnostics(describe),
       writable: this.settings !== undefined,
     }
   }
@@ -959,7 +979,25 @@ export class PluginControlRuntime {
       store: next,
       peers: await this.modelSharePeers(next),
       localProviders: await this.modelShareCatalog(binding.llm),
+      borrowerDiagnostics: this.modelShareDiagnostics(binding.describe),
       writable: this.settings !== undefined,
+    }
+  }
+
+  /** Borrow-side sync diagnostics; defaults keep the view shape stable. */
+  private modelShareDiagnostics(
+    describe: (() => { syncAvailable: boolean; sources: BorrowerHostStatus[] }) | undefined,
+  ): ModelShareView['borrowerDiagnostics'] {
+    if (describe === undefined) return { syncAvailable: false, sources: [] }
+    try {
+      const described = describe()
+      return {
+        syncAvailable: described.syncAvailable === true,
+        sources: Array.isArray(described.sources) ? described.sources : [],
+      }
+    } catch {
+      // Diagnostics must never break the settings page.
+      return { syncAvailable: false, sources: [] }
     }
   }
   // [model-sharing] END
