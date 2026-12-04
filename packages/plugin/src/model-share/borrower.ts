@@ -106,14 +106,14 @@ export class BorrowerRuntime {
    *
    * `transport` is supplied by the borrower runtime already bound to `hostId`,
    * so the adapter can issue `model.share.*` calls over the warm connection.
+   * `models` is not part of it: `reconcile` owns the catalog and hands the
+   * adapter its own accessor.
    */
   async refresh(
     hostId: string,
     hostName: string,
     transport: Omit<BorrowTransport, 'models' | 'hostName'> & {
       hostName?: string
-      /** Ask the Host what it currently lends to this device. */
-      list(): Promise<{ enabled: boolean; models: readonly SharedModel[] }>
     },
   ): Promise<void> {
     if (this.closed) return
@@ -153,6 +153,7 @@ export class BorrowerRuntime {
       hostId,
       hostName,
       ...(transport.onStale === undefined ? {} : { onStale: transport.onStale }),
+      list: () => transport.list(),
       open: request => transport.open(request),
       drain: (streamId, waitMs) => transport.drain(streamId, waitMs),
       close: streamId => transport.close(streamId),
@@ -250,6 +251,7 @@ export class BorrowerRuntime {
       // The stale hook has to reach the adapter, not stop at the bound object:
       // the adapter is what notices a missing model or a dropped connection.
       onStale: reason => holder.current.onStale?.(reason),
+      list: () => holder.current.list(),
       open: async request => {
         const link = holder.current
         holder.streams.set(request.streamId, link)

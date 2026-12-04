@@ -94460,6 +94460,22 @@ var ClientModeRuntime = class {
       hostId,
       hostName,
       models: () => [],
+      /**
+       * Poll the catalog on the connection this transport already holds.
+       *
+       * `withToolRemote` would open a second connection to the same peer; the
+       * Host closes the previous connection for that device when it accepts a
+       * new one, which would abort a reply still streaming over `held`. The
+       * periodic sync calls this every 60s, so sharing the connection here is
+       * what keeps a long reply alive.
+       */
+      list: async () => {
+        const connection = await acquire();
+        const response = modelShareListResponseSchema.parse(
+          await connection.remote.client.rpc("model.share.list", {}, connection.signal)
+        );
+        return response;
+      },
       open: async (request2) => {
         const openGeneration = generation;
         const connection = await acquire();
@@ -94509,10 +94525,6 @@ var ClientModeRuntime = class {
         void current?.remote.client.close().catch(() => void 0);
       }
     };
-  }
-  /** List what one Host lends to this device. */
-  async listSharedModels(hostId, signal) {
-    return await this.withToolRemote(hostId, signal ?? this.remoteLifetime.signal, async (remote, activeSignal) => modelShareListResponseSchema.parse(await remote.client.rpc("model.share.list", {}, activeSignal)));
   }
   async start() {
     if (this.closed) throw new Error("client remote-mode runtime is closed");
@@ -128660,6 +128672,8 @@ var BorrowerRuntime = class {
    *
    * `transport` is supplied by the borrower runtime already bound to `hostId`,
    * so the adapter can issue `model.share.*` calls over the warm connection.
+   * `models` is not part of it: `reconcile` owns the catalog and hands the
+   * adapter its own accessor.
    */
   async refresh(hostId, hostName, transport) {
     if (this.closed) return;
@@ -128692,6 +128706,7 @@ var BorrowerRuntime = class {
       hostId,
       hostName,
       ...transport.onStale === void 0 ? {} : { onStale: transport.onStale },
+      list: () => transport.list(),
       open: (request2) => transport.open(request2),
       drain: (streamId, waitMs) => transport.drain(streamId, waitMs),
       close: (streamId) => transport.close(streamId),
@@ -128776,6 +128791,7 @@ var BorrowerRuntime = class {
       // The stale hook has to reach the adapter, not stop at the bound object:
       // the adapter is what notices a missing model or a dropped connection.
       onStale: (reason) => holder.current.onStale?.(reason),
+      list: () => holder.current.list(),
       open: async (request2) => {
         const link3 = holder.current;
         holder.streams.set(request2.streamId, link3);
@@ -130392,7 +130408,6 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
             }
             await borrower.refresh(hostId, deviceName, {
               ...transport,
-              list: () => clientRuntimeForSync.listSharedModels(hostId),
               onStale: (reason) => {
                 logger2.info("model-share: stale catalog detected", { hostId, reason });
                 borrowerSyncOnStale?.(hostId);

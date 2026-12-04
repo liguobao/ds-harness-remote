@@ -517,7 +517,6 @@ async function activate(
             }
             await borrower.refresh(hostId, deviceName, {
               ...transport,
-              list: () => clientRuntimeForSync.listSharedModels(hostId),
               onStale: reason => {
                 logger.info('model-share: stale catalog detected', { hostId, reason })
                 borrowerSyncOnStale?.(hostId)

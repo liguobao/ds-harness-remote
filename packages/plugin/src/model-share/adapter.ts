@@ -43,6 +43,16 @@ export interface BorrowTransport {
    * for the periodic catch-up.
    */
   onStale?(reason: 'model-missing' | 'connection-failed'): void
+  /**
+   * Ask the Host what it currently lends to this device.
+   *
+   * This is part of the transport rather than a separate call because it must
+   * travel on the connection the streams use. A peer Host keeps one connection
+   * per device and closes the previous one (`CONNECTION_REPLACED`) when another
+   * arrives, so polling the catalog on a different connection would tear down
+   * the one carrying `model.share.chunk` and abort a reply mid-stream.
+   */
+  list(): Promise<{ enabled: boolean; models: readonly SharedModel[] }>
   open(request: {
     modelId: string
     streamId: string

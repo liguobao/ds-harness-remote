@@ -229,6 +229,22 @@ export class ClientModeRuntime {
       hostId,
       hostName,
       models: () => [],
+      /**
+       * Poll the catalog on the connection this transport already holds.
+       *
+       * `withToolRemote` would open a second connection to the same peer; the
+       * Host closes the previous connection for that device when it accepts a
+       * new one, which would abort a reply still streaming over `held`. The
+       * periodic sync calls this every 60s, so sharing the connection here is
+       * what keeps a long reply alive.
+       */
+      list: async () => {
+        const connection = await acquire()
+        const response = modelShareListResponseSchema.parse(
+          await connection.remote.client.rpc('model.share.list', {}, connection.signal),
+        )
+        return response
+      },
       open: async request => {
         const openGeneration = generation
         const connection = await acquire()
@@ -280,14 +296,6 @@ export class ClientModeRuntime {
     }
   }
 
-  /** List what one Host lends to this device. */
-  async listSharedModels(hostId: string, signal?: AbortSignal): Promise<{
-    enabled: boolean
-    models: readonly SharedModel[]
-  }> {
-    return await this.withToolRemote(hostId, signal ?? this.remoteLifetime.signal, async (remote, activeSignal) =>
-      modelShareListResponseSchema.parse(await remote.client.rpc('model.share.list', {}, activeSignal)))
-  }
   // [model-sharing] END
 
   constructor(

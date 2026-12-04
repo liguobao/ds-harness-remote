@@ -172,7 +172,7 @@ describe('lending failure privacy', () => {
     const host = new ModelShareHost(llm, store, undefined, 'a')
     const responses: unknown[] = []
     const adapter = new RemoteModelAdapter({
-      hostId: 'a', hostName: 'Desk', models: () => [],
+      hostId: 'a', hostName: 'Desk', models: () => [], list: async () => ({ enabled: true, models: [] }),
       open: async request => host.open('a', request),
       drain: async (streamId, waitMs) => {
         const batch = await host.drain('a', { streamId, waitMs })
@@ -194,7 +194,7 @@ describe('lending failure privacy', () => {
     const secret = 'private-provider-detail-example'
     const warn = vi.fn()
     const adapter = new RemoteModelAdapter({
-      hostId: 'a', hostName: 'Desk', models: () => [],
+      hostId: 'a', hostName: 'Desk', models: () => [], list: async () => ({ enabled: true, models: [] }),
       open: async request => ({ streamId: request.streamId }),
       drain: async () => ({
         chunks: [{ type: 'finish', reason: { kind: 'error', failure: { code: 'HTTP_401', message: secret } } }],
@@ -241,7 +241,7 @@ describe('borrower cancellation', () => {
     const controller = new AbortController()
     controller.abort()
     const open = vi.fn(async () => ({ streamId: 'unused' }))
-    const adapter = new RemoteModelAdapter({ hostId: 'a', hostName: 'Desk', models: () => [], open, drain: async () => ({ chunks: [], done: true }), close: async () => undefined })
+    const adapter = new RemoteModelAdapter({ hostId: 'a', hostName: 'Desk', models: () => [], list: async () => ({ enabled: true, models: [] }), open, drain: async () => ({ chunks: [], done: true }), close: async () => undefined })
     const chunks: StreamChunk[] = []
     for await (const chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}], signal: controller.signal } as unknown as GenerateOptions)) chunks.push(chunk)
     expect(open).not.toHaveBeenCalled()
@@ -253,7 +253,7 @@ describe('borrower cancellation', () => {
     let finishOpen!: (value: { streamId: string }) => void
     const close = vi.fn(async () => undefined)
     const open = vi.fn((request: { streamId: string }) => new Promise<{ streamId: string }>(resolve => { finishOpen = () => resolve({ streamId: request.streamId }) }))
-    const adapter = new RemoteModelAdapter({ hostId: 'a', hostName: 'Desk', models: () => [], open, drain: async () => ({ chunks: [], done: true }), close })
+    const adapter = new RemoteModelAdapter({ hostId: 'a', hostName: 'Desk', models: () => [], list: async () => ({ enabled: true, models: [] }), open, drain: async () => ({ chunks: [], done: true }), close })
     const result = adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}], signal: controller.signal } as unknown as GenerateOptions)[Symbol.asyncIterator]().next()
     controller.abort()
     finishOpen({ streamId: 'unused' })
@@ -265,7 +265,7 @@ describe('borrower cancellation', () => {
 describe('borrower connection failures', () => {
   it('reports a failed opening connection instead of blaming the provider', async () => {
     const adapter = new RemoteModelAdapter({
-      hostId: 'a', hostName: 'Desk', models: () => [],
+      hostId: 'a', hostName: 'Desk', models: () => [], list: async () => ({ enabled: true, models: [] }),
       open: async () => { throw Object.assign(new Error('connection closed'), { code: 'TRANSPORT_CLOSED' }) },
       drain: async () => ({ chunks: [], done: true }), close: async () => undefined,
     })
@@ -276,7 +276,7 @@ describe('borrower connection failures', () => {
 
   it('reports a vanished stream instead of ending silently', async () => {
     const adapter = new RemoteModelAdapter({
-      hostId: 'a', hostName: 'Desk', models: () => [],
+      hostId: 'a', hostName: 'Desk', models: () => [], list: async () => ({ enabled: true, models: [] }),
       open: async request => ({ streamId: request.streamId }),
       drain: async () => ({ chunks: [], done: true, finished: { reason: 'cancelled' } }),
       close: async () => undefined,
@@ -416,7 +416,7 @@ describe('borrowed request options', () => {
     const llm: LlmLike = { listProviders: () => [], listModels: async () => [], resolveModelInfo: async (_p, id) => ({ id }), stream }
     const host = new ModelShareHost(llm, store, undefined, 'a')
     const adapter = new RemoteModelAdapter({
-      hostId: 'a', hostName: 'Desk', models: () => [],
+      hostId: 'a', hostName: 'Desk', models: () => [], list: async () => ({ enabled: true, models: [] }),
       open: async request => host.open('a', request),
       drain: async (streamId, waitMs) => host.drain('a', { streamId, waitMs }),
       close: async streamId => { await host.close('a', { streamId }) },
@@ -633,7 +633,7 @@ describe('borrowed model catalog', () => {
     const adapter = new RemoteModelAdapter({
       hostId: 'host-1',
       hostName: 'DESKTOP-TEST',
-      models: () => lent,
+      models: () => lent, list: async () => ({ enabled: true, models: lent }),
       open: async () => ({ streamId: 's' }),
       drain: async () => ({ chunks: [], done: true, finished: { reason: 'stop' } }),
       close: async () => undefined,
