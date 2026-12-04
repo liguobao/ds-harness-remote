@@ -88,14 +88,97 @@ if [ "$TEST_RC" -ne 0 ]; then
   exit "$TEST_RC"
 fi
 
-if printf '%s\n' "$TEST_OUTPUT" | grep -Eq 'OHOS_REPORT_CODE:[[:space:]]*-[12]|(Failure|Error):[[:space:]]*[1-9]'; then
-  echo "ohosTest 存在失败或错误用例。" >&2
-  exit 1
-fi
+TEST_SUMMARY=$(printf '%s\n' "$TEST_OUTPUT" | awk '
+  function parse_int(line, label, out,    rest) {
+    if (!match(line, "(^|[^A-Za-z0-9_])" label)) {
+      return 0
+    }
+    rest = substr(line, RSTART + RLENGTH)
+    sub(/^[ \t]*/, "", rest)
+    if (!match(rest, /^-?[0-9]+/)) {
+      return -1
+    }
+    out[0] = substr(rest, 1, RLENGTH) + 0
+    rest = substr(rest, RLENGTH + 1)
+    if (rest ~ /^[^ \t,;]/) {
+      return -1
+    }
+    return 1
+  }
+  {
+    sub(/\r$/, "")
+    if ($0 ~ /(^|[^A-Za-z0-9_])OHOS_REPORT_CODE:/) {
+      rc = parse_int($0, "OHOS_REPORT_CODE:", val)
+      if (rc != 1 || val[0] != 0) {
+        bad_code = 1
+      }
+    }
+    if ($0 ~ /(^|[^A-Za-z0-9_])OHOS_REPORT_STATUS_CODE:/) {
+      rc = parse_int($0, "OHOS_REPORT_STATUS_CODE:", val)
+      if (rc != 1 || val[0] < 0) {
+        bad_code = 1
+      }
+    }
+    if ($0 ~ /user test finished/) {
+      finished = 1
+    }
+    if ($0 ~ /(^|[^A-Za-z0-9_])Tests run:/) {
+      rc_run = parse_int($0, "Tests run:", v_run)
+      rc_fail = parse_int($0, "Failure:", v_fail)
+      rc_err = parse_int($0, "Error:", v_err)
+      rc_pass = parse_int($0, "Pass:", v_pass)
+      if (rc_run != 1 || rc_fail != 1 || rc_err != 1 || rc_pass != 1) {
+        bad_summary = 1
+        next
+      }
+      run = v_run[0]
+      fail = v_fail[0]
+      err = v_err[0]
+      pass = v_pass[0]
+      summaries++
+      total_run += run
+      total_pass += pass
+      if (fail != 0 || err != 0) {
+        has_failure = 1
+      }
+      if ($0 ~ /(^|[^A-Za-z0-9_])Ignore:/) {
+        rc_ign = parse_int($0, "Ignore:", v_ign)
+        if (rc_ign != 1 || v_ign[0] != 0) {
+          has_ignore = 1
+        }
+      }
+      if (run <= 0 || pass <= 0 || pass != run) {
+        bad_count = 1
+      }
+    }
+  }
+  END {
+    if (bad_code || has_failure) {
+      print "FAIL:ohosTest 存在失败或错误用例。"
+    } else if (has_ignore) {
+      print "FAIL:ohosTest 存在被忽略（Ignore）的用例。"
+    } else if (bad_summary || summaries == 0) {
+      print "FAIL:未检测到明确的 ohosTest 通过摘要（Tests run / Failure / Error / Pass）。"
+    } else if (bad_count || total_run <= 0 || total_pass <= 0 || total_pass != total_run) {
+      printf "FAIL:ohosTest 未执行有效用例或通过数与执行数不一致（Tests run: %d, Pass: %d）。\n", total_run, total_pass
+    } else if (!finished) {
+      print "FAIL:未检测到 ohosTest 完成标识（user test finished）。"
+    } else {
+      printf "PASS:%d/%d\n", total_pass, total_run
+    }
+  }
+')
 
-if ! printf '%s\n' "$TEST_OUTPUT" | grep -Eq 'user test finished|OHOS_REPORT_RESULT'; then
-  echo "未检测到 ohosTest 完成标识（user test finished / OHOS_REPORT_RESULT）。" >&2
-  exit 1
-fi
-
-echo "HarmonyOS ohosTest 执行通过：$DEV"
+case "$TEST_SUMMARY" in
+  PASS:*)
+    echo "HarmonyOS ohosTest 执行通过（${TEST_SUMMARY#PASS:}）：$DEV"
+    ;;
+  FAIL:*)
+    echo "${TEST_SUMMARY#FAIL:}" >&2
+    exit 1
+    ;;
+  *)
+    echo "无法解析 ohosTest 输出摘要。" >&2
+    exit 1
+    ;;
+esac
