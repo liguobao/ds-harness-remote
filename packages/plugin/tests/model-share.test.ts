@@ -27,6 +27,7 @@ import {
 } from '../src/model-share/index.js'
 import { BorrowerRuntime, providerIdForHost, type LlmRegistryLike } from '../src/model-share/borrower.js'
 import { ModelShareHost, type LlmLike } from '../src/model-share/host.js'
+import { RemoteModelAdapter } from '../src/model-share/adapter.js'
 import type { SharedModel } from '../src/model-share/protocol.js'
 
 const directories: string[] = []
@@ -78,6 +79,67 @@ describe('lending failure privacy', () => {
     expect(result.finished?.reason).toBe('error')
     expect(JSON.stringify(result)).not.toContain(detail)
     host.closeAll()
+  })
+
+  it.each([
+    { mode: 'finish', code: 'AUTH', status: undefined, expected: '凭据' },
+    { mode: 'finish', code: 'QUOTA', status: 429, expected: '额度' },
+    { mode: 'finish', code: 'unknown', status: 429, expected: '频率' },
+    { mode: 'throw', code: 'CONTEXT_WINDOW_EXCEEDED', status: undefined, expected: '上下文' },
+    { mode: 'throw', code: 'UNKNOWN_MODEL', status: undefined, expected: '模型' },
+    { mode: 'throw', code: 'unknown', status: 503, expected: '不可用' },
+    { mode: 'finish', code: 'private-provider-detail-example', status: undefined, expected: '检查模型' },
+  ])('classifies $mode $code without exposing provider details', async ({ mode, code, status, expected }) => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['p::m'], devices: [] }] } })
+    const secret = 'private-provider-detail-example'
+    const failure = { code, message: secret, ...(status === undefined ? {} : { status }) }
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_provider, model) => ({ id: model }),
+      stream: async function* () {
+        if (mode === 'throw') throw Object.assign(new Error(secret), { failure })
+        yield { type: 'finish', reason: { kind: 'error', failure } }
+      },
+    }
+    const host = new ModelShareHost(llm, store, undefined, 'a')
+    const responses: unknown[] = []
+    const adapter = new RemoteModelAdapter({
+      hostId: 'a', hostName: 'Desk', models: () => [],
+      open: async request => host.open('a', request),
+      drain: async (streamId, waitMs) => {
+        const batch = await host.drain('a', { streamId, waitMs })
+        responses.push(batch)
+        return batch
+      },
+      close: async streamId => { await host.close('a', { streamId }) },
+    })
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}] } as unknown as GenerateOptions)) chunks.push(chunk)
+    const finishes = chunks.filter(chunk => chunk.type === 'finish')
+    expect(finishes).toHaveLength(1)
+    expect(JSON.stringify(finishes)).toContain(expected)
+    expect(JSON.stringify({ responses, chunks })).not.toContain(secret)
+    host.closeAll()
+  })
+
+  it('does not display raw failure text from an older Host', async () => {
+    const secret = 'private-provider-detail-example'
+    const adapter = new RemoteModelAdapter({
+      hostId: 'a', hostName: 'Desk', models: () => [],
+      open: async request => ({ streamId: request.streamId }),
+      drain: async () => ({
+        chunks: [{ type: 'finish', reason: { kind: 'error', failure: { code: 'HTTP_401', message: secret } } }],
+        done: false, finished: { reason: 'error', failure: { code: 'HTTP_401', message: secret } },
+      }),
+      close: async () => undefined,
+    })
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}] } as unknown as GenerateOptions)) chunks.push(chunk)
+    expect(chunks).toHaveLength(1)
+    expect(JSON.stringify(chunks)).not.toContain(secret)
+    expect(JSON.stringify(chunks)).toContain('凭据')
   })
 })
 

@@ -9,6 +9,7 @@
  * advertises, because the fix differs for each.
  */
 import type { RpcError } from '../safe-error.js'
+import { MODEL_SHARE_FAILURE_CODES } from './protocol.js'
 
 /** Failure codes the borrower emits. Kept stable for `message.failure.*` use. */
 export const BORROW_CODES = {
@@ -33,6 +34,51 @@ export type BorrowCode = typeof BORROW_CODES[keyof typeof BORROW_CODES]
 export interface BorrowFailure {
   code: BorrowCode
   message: string
+}
+
+/** Explain a safe Host-side classification without displaying provider text. */
+export function explainProviderFailure(code: unknown, hostName: string, hostId: string): BorrowFailure {
+  const host = hostLabel(hostName, hostId)
+  let guidance: string
+  switch (code) {
+    case MODEL_SHARE_FAILURE_CODES.AUTH:
+    case 'AUTH':
+    case 'HTTP_401':
+    case 'HTTP_403':
+      guidance = '请对方检查该 provider 的登录状态和凭据。'
+      break
+    case MODEL_SHARE_FAILURE_CODES.QUOTA:
+    case 'QUOTA':
+    case 'ACCOUNT_QUOTA':
+      guidance = '请对方检查该 provider 账号的额度或余额。'
+      break
+    case MODEL_SHARE_FAILURE_CODES.RATE_LIMIT:
+    case 'RATE_LIMIT':
+    case 'HTTP_429':
+      guidance = '对方的 provider 暂时限制了请求频率，请稍后再试。'
+      break
+    case MODEL_SHARE_FAILURE_CODES.CONTEXT:
+    case 'CONTEXT_WINDOW_EXCEEDED':
+      guidance = '请求内容超过了该模型的上下文限制，请压缩或缩短对话后重试。'
+      break
+    case MODEL_SHARE_FAILURE_CODES.MODEL_UNAVAILABLE:
+    case 'UNKNOWN_MODEL':
+    case 'MODEL_UNSUPPORTED':
+      guidance = '请对方检查该模型是否仍可用并刷新共享目录。'
+      break
+    case MODEL_SHARE_FAILURE_CODES.PROVIDER_UNAVAILABLE:
+    case 'TIMEOUT':
+    case 'TRANSPORT':
+    case 'SERVER':
+      guidance = '对方的 provider 暂时不可用，请对方检查网络和服务状态。'
+      break
+    case MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT:
+      guidance = '响应产生过快，超出了借用流的缓冲上限；请检查连接后重试。'
+      break
+    default:
+      guidance = '请对方检查模型与 provider 的状态后重试。'
+  }
+  return { code: BORROW_CODES.HOST_FAILED, message: `「${host}」代为调用模型时失败。${guidance}` }
 }
 
 /** Host name for messages; the device id is noise to a human. */
@@ -74,14 +120,7 @@ export function explainHostRejection(error: unknown, hostName: string, hostId: s
       message: `「${host}」的插件版本较旧，不支持模型借用。请把对方设备的 ds-harness-remote 升级到与你这台相同的版本。`,
     }
   }
-  // Anything else is the Host's own provider failure surfacing through the
-  // bridge; keep its detail (it names the upstream reason) but say where it
-  // came from, so users do not mistake it for a local model problem.
-  const suffix = detail === '' ? '' : `：${detail}`
-  return {
-    code: BORROW_CODES.HOST_FAILED,
-    message: `「${host}」代为调用模型时失败（${modelId}）${suffix}。问题出在对方的 provider 或其账号状态，不是你本机的配置。`,
-  }
+  return explainProviderFailure(remoteCode, hostName, hostId)
 }
 
 /** The connection to the lending Host is absent or already closed. */

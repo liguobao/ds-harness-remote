@@ -15,6 +15,7 @@ import {
   listRequestSchema,
   openRequestSchema,
   sharedModelSchema,
+  MODEL_SHARE_FAILURE_CODES,
   type ChunkBatch,
   type LendingPolicyView,
   type ModelShareMethod,
@@ -65,6 +66,22 @@ interface ActiveStream {
 const ROUTE_SEPARATOR = '::'
 const MAX_BUFFERED_BYTES = 512 * 1024
 const MAX_BUFFERED_CHUNKS = 512
+
+/** Map only known machine-readable provider facts; never copy provider text. */
+function safeProviderFailure(value: unknown): { code: string; message: string } {
+  const outer = value !== null && typeof value === 'object' ? value as Record<string, unknown> : {}
+  const nested = outer.failure !== null && typeof outer.failure === 'object' ? outer.failure as Record<string, unknown> : outer
+  const code = typeof nested.code === 'string' ? nested.code : typeof outer.code === 'string' ? outer.code : ''
+  const status = typeof nested.status === 'number' ? nested.status : typeof outer.status === 'number' ? outer.status : undefined
+  let safeCode: string = MODEL_SHARE_FAILURE_CODES.FAILED
+  if (['QUOTA', 'ACCOUNT_QUOTA'].includes(code)) safeCode = MODEL_SHARE_FAILURE_CODES.QUOTA
+  else if (['AUTH', 'INVALID_CREDENTIAL', 'MISSING_CREDENTIAL', 'ACCOUNT_SIGN_IN_REQUIRED', 'ACCOUNT_TOKEN_INVALID', 'HTTP_401', 'HTTP_403'].includes(code) || status === 401 || status === 403) safeCode = MODEL_SHARE_FAILURE_CODES.AUTH
+  else if (code === 'RATE_LIMIT' || code === 'HTTP_429' || status === 429) safeCode = MODEL_SHARE_FAILURE_CODES.RATE_LIMIT
+  else if (code === 'CONTEXT_WINDOW_EXCEEDED') safeCode = MODEL_SHARE_FAILURE_CODES.CONTEXT
+  else if (['MODEL_UNSUPPORTED', 'UNKNOWN_MODEL'].includes(code)) safeCode = MODEL_SHARE_FAILURE_CODES.MODEL_UNAVAILABLE
+  else if (['TIMEOUT', 'TRANSPORT', 'SERVER', 'HTTP_500', 'HTTP_502', 'HTTP_503', 'HTTP_504'].includes(code) || (status !== undefined && status >= 500 && status <= 599)) safeCode = MODEL_SHARE_FAILURE_CODES.PROVIDER_UNAVAILABLE
+  return { code: safeCode, message: 'The lending Host could not complete the model call.' }
+}
 
 export function routeKey(provider: string, model: string): string {
   return `${provider}${ROUTE_SEPARATOR}${model}`
@@ -273,11 +290,11 @@ export class ModelShareHost {
       }
       for await (const chunk of this.llm.stream(options)) {
         const safeChunk: StreamChunk = chunk.type === 'finish' && (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted')
-          ? { type: 'finish', reason: { kind: chunk.reason.kind, failure: { code: 'MODEL_SHARE_HOST_FAILED', message: 'The lending Host could not complete the model call.' } } }
+          ? { type: 'finish', reason: { kind: chunk.reason.kind, failure: safeProviderFailure(chunk.reason.failure) } }
           : chunk
         const bytes = Buffer.byteLength(JSON.stringify(safeChunk), 'utf8')
         if (active.chunks.length >= MAX_BUFFERED_CHUNKS || active.bufferedBytes + bytes > MAX_BUFFERED_BYTES) {
-          const failure = { code: 'MODEL_SHARE_BUFFER_LIMIT', message: 'The model response exceeded the buffering limit.' }
+          const failure = { code: MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT, message: 'The model response exceeded the buffering limit.' }
           active.abort.abort()
           active.chunks.push({ type: 'finish', reason: { kind: 'error', failure } })
           active.finished = { reason: 'error', failure }
@@ -301,18 +318,15 @@ export class ModelShareHost {
         }
       }
       if (active.finished === undefined) active.finished = { reason: 'stop' }
-    } catch {
+    } catch (error: unknown) {
       // [model-sharing] Anything escaping the local stream is the Host's own
       // failure; the borrower must not see a raw internal error code.
-      const code = 'INTERNAL_ERROR'
+      const failure = safeProviderFailure(error)
       active.finished = {
         reason: 'error',
-        failure: {
-          code,
-          message: 'The lending Host could not complete the model call.',
-        },
+        failure,
       }
-      this.logger?.warn('model-share: stream failed', { streamId: active.streamId, reason: code })
+      this.logger?.warn('model-share: stream failed', { streamId: active.streamId, reason: failure.code })
     } finally {
       this.concurrency.active = Math.max(0, this.concurrency.active - 1)
       this.wake(active)

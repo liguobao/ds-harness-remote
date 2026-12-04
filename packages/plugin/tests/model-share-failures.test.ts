@@ -59,13 +59,11 @@ describe('host rejection messages', () => {
     expect(failure.message).toContain('升级')
   })
 
-  it('keeps the provider detail but attributes it to the Host', () => {
+  it('does not expose untrusted provider detail', () => {
     const failure = explainHostRejection(rpcError('HTTP_401', 'Invalid API key'), HOST_NAME, HOST_ID, MODEL)
     expect(failure.code).toBe(BORROW_CODES.HOST_FAILED)
-    expect(failure.message).toContain('Invalid API key')
+    expect(failure.message).not.toContain('Invalid API key')
     expect(failure.message).toContain(HOST_NAME)
-    // Makes clear the fault is not local configuration.
-    expect(failure.message).toContain('不是你本机的配置')
   })
 
   it('falls back to the device id when the Host has no display name', () => {

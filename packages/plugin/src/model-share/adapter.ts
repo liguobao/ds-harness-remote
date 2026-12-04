@@ -19,9 +19,9 @@ import type {
 import type { SafeLogger } from '../logging.js'
 import { parseRouteKey } from './host.js'
 import {
-  BORROW_CODES,
   explainHostRejection,
   explainModelGone,
+  explainProviderFailure,
   explainTransportFailure,
 } from './failures.js'
 import type { SharedModel } from './protocol.js'
@@ -225,29 +225,21 @@ export class RemoteModelAdapter extends LlmAdapter {
           return
         }
 
+        let terminalSeen = false
         for (const chunk of batch.chunks) {
-          // A terminal error names the Host's own provider failure. Prefix it
-          // with where it came from, otherwise a borrowed-model failure looks
-          // like a problem with this machine's configuration. Non-error chunks
-          // pass through untouched.
+          // Only the safe Host classification is used for failure messages;
+          // older Hosts may still return raw provider details.
           if (chunk !== null && typeof chunk === 'object'
             && (chunk as { type?: unknown }).type === 'finish') {
+            terminalSeen = true
             const reason = (chunk as { reason?: { kind?: string; failure?: { code?: string; message?: string } } }).reason
-            if (reason?.kind === 'error' && reason.failure !== undefined) {
-              const host = this.transport.hostName.trim() === ''
-                ? this.transport.hostId
-                : this.transport.hostName
-              const original = reason.failure.message ?? ''
-              yield {
-                type: 'finish',
-                reason: {
-                  kind: 'error',
-                  failure: {
-                    code: BORROW_CODES.HOST_FAILED,
-                    message: `「${host}」代为调用模型时失败：${original === '' ? '对方未提供具体原因' : original}`,
-                  },
-                },
-              } as StreamChunk
+            if (reason?.kind === 'error') {
+              const failure = explainProviderFailure(reason.failure?.code, this.transport.hostName, this.transport.hostId)
+              yield failureChunk(failure.code, failure.message)
+              continue
+            }
+            if (reason?.kind === 'aborted') {
+              yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'The lending Host cancelled the model call.' } } }
               continue
             }
           }
@@ -262,6 +254,10 @@ export class RemoteModelAdapter extends LlmAdapter {
               hostId: this.transport.hostId,
               code: batch.finished.failure?.code ?? 'INTERNAL_ERROR',
             })
+            if (!terminalSeen) {
+              const failure = explainProviderFailure(batch.finished.failure?.code, this.transport.hostName, this.transport.hostId)
+              yield failureChunk(failure.code, failure.message)
+            }
           }
           return
         }
