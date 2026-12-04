@@ -876,10 +876,11 @@ Host 只返回已验证的 `path` 和 `created`。远程工具调用 `workspace/
 远程工具用 `operationId` 保存创建结果。HTTP 500 等结果为 `unknown`，调用方不得自动重试。
 注册失败时，回执保留已知路径供用户检查。
 
-2026-11-28 对齐 [DS-Bot v0.4.1](https://github.com/Fei2411/DS-Bot/tree/v0.4.1)：
-暴露团队与会话相关命名 endpoint（含模型供应商、密钥、连接器、IM、部分电脑/浏览器辅助动作、诊断、头像、分组、记忆编辑与 Side Chat），并保留旧 Host 兼容端点 `btw`、`btw-cancel`、`room-continue`、`bot-new-part`、`bot-open-part`。
+2026-12-04 对齐 [DS-Bot v0.4.6](https://github.com/Fei2411/DS-Bot/tree/v0.4.6)：
+暴露团队与会话相关命名 endpoint（含模型供应商（0.4.3 起的 `provider-detail`/`provider-save` 编辑）、密钥、连接器、IM、部分电脑/浏览器辅助动作、诊断、头像、分组、记忆编辑与 Side Chat），并保留旧 Host 兼容端点 `btw`、`btw-cancel`、`room-continue`、`bot-new-part`、`bot-open-part`，以及 `provider-models-save`（仅 DS-Bot <0.4.6 主机可用，0.4.6 起由 `provider-detail`/`provider-save` 取代，新版主机将其视为未分类端点并拒绝）。
+上游 0.4.5 起退役了 per-Bot 后台任务：`bot-move-to-background`、`bot-stop-task`、`bot-task-send` 在 0.4.5+ 主机上固定返回 `{ ok: false, error: { code: 'bot/unsupported' } }`（Client 应按错误码降级为提示，不匹配文案、不重试），`bot-task-read` 仍为遗留归档只读；旧主机上这些端点照常工作。
 精确清单见 `packages/plugin/src/plugin-route-bridge.ts` 的 `BOT_REMOTE_OPERATIONS`（由 `PluginRouteBridge` 与 `HarnessRemoteBridge` `dsBot/call` 共享）；
-独立上游快照见 `packages/plugin/tests/fixtures/ds-bot-v0.4.1-endpoints.json`（共 177 个端点，加上上述 5 个旧 Host 兼容端点）。
+独立上游快照见 `packages/plugin/tests/fixtures/ds-bot-v0.4.6-endpoints.json`（快照为上游 v0.4.6 `remote-endpoints.js` 的 `TEAM_ENDPOINTS` 减去 `dsh-update-install` 与 `push-register`/`push-unregister`，共 178 个端点，加上上述 6 个旧 Host 兼容端点）。
 安全与宿主专有端点（如 `dsh-update-install`、`phone-*`、大部分 `computer-*` 如截屏/键鼠抢占/系统权限/前置允许、本地 `folder-pick`、`browser-wait`/`browser-result`、`connector-import*`）不在远程白名单中，调用直接返回 `INVALID_MESSAGE`。
 - 请求归一化：`approval-answer` 的 `choice` 严格限制为 `'allow' | 'reject'`；`image` 禁止携带非空 `parent`；`set-prefs` 剥离 `css` 及桌面端外观键（`mode`、`uiFont`、`codeFont`、`fontSize`、`lineHeight`、`material`）。
 - 响应脱敏（200 JSON / `dsBot/call` 成功值）：`folders` 剥离 `data`；`state` 剥离 `userQuestions`、`sessionQueues`、`api`、`telemetryPrompt`、`releaseNotes`、`phone.pairing` 以及 `work.approvals[*].alwaysAllow`。

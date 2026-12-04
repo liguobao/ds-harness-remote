@@ -87119,10 +87119,11 @@ var BOT_REMOTE_OPERATIONS = [
   "presets",
   "private-release",
   "provider-add",
+  "provider-detail",
   "provider-key",
   "provider-models",
-  "provider-models-save",
   "provider-remove",
+  "provider-save",
   "providers",
   "recover-session",
   "remove-agent",
@@ -87178,12 +87179,14 @@ var BOT_REMOTE_OPERATIONS = [
   "usage",
   "usage-summary",
   "view-reply",
-  // Legacy compat for DS-Bot <0.4.0 Hosts.
+  // Legacy compat: pre-DS-Bot Hosts.
   "btw",
   "btw-cancel",
   "room-continue",
   "bot-new-part",
-  "bot-open-part"
+  "bot-open-part",
+  // Legacy compat: DS-Bot <0.4.6 Hosts (0.4.6 replaced it with provider-detail/provider-save).
+  "provider-models-save"
 ];
 var BOT_REMOTE_OPERATION_SET = new Set(BOT_REMOTE_OPERATIONS);
 function isAllowedPluginRoute(route) {
