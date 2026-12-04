@@ -83,7 +83,7 @@ jobs:
 
       - name: Build ohosTest HAP (SDK compile check only)
         run: |
-          hvigorw --no-daemon --mode module -p module=entry@ohosTest -p product=default -p buildMode=debug assembleHap
+          hvigorw --no-daemon assembleHap --mode module -p module=entry@ohosTest -p product=default -p buildMode=debug
           mkdir -p build/ci/ohosTest
           cp entry/build/default/outputs/ohosTest/*.hap build/ci/ohosTest/
 

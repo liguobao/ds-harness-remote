@@ -11,7 +11,7 @@
     "installationFree": false,
     "testRunner": {
       "name": "OpenHarmonyTestRunner",
-      "srcPath": "ets/testrunner/OpenHarmonyTestRunner.ets"
+      "srcPath": "./ets/testrunner/OpenHarmonyTestRunner.ets"
     }
   }
 }

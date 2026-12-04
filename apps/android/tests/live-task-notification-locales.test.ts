@@ -1,5 +1,6 @@
 // Validates the Android notification string resources and strings.xml writer
-// exported by the real plugins/with-remote-foreground-service.js config plugin.
+// exported by plugins/remote-notification-strings.cjs (used by
+// plugins/with-remote-foreground-service.js).
 //
 // The shared live-task logic (pickActiveLiveTask and foregroundService
 // fallbacks) is tested in packages/app-core/tests/live-task-notification.test.ts.
@@ -7,25 +8,30 @@ import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
-import vm from 'node:vm'
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 type LocaleResourceMap = Record<string, Record<string, string>>
 
-interface ForegroundServicePlugin {
+interface NotificationStringsModule {
   stringLocales: LocaleResourceMap
   writeStringResources: (resDir: string, locales?: LocaleResourceMap) => void
 }
 
 interface ParsedXmlStringNode {
   _?: string
-  $?: { name?: string }
+  $?: Record<string, string> & { name?: string }
 }
 
 interface ParsedStringsXml {
   resources?: {
     string?: ParsedXmlStringNode[] | ParsedXmlStringNode
   }
+}
+
+const require = createRequire(import.meta.url)
+const resources = require('../plugins/remote-notification-strings.cjs') as NotificationStringsModule
+const { XML } = require('@expo/config-plugins') as {
+  XML: { parseXMLAsync: (xml: string) => Promise<ParsedStringsXml> }
 }
 
 const EXPECTED_LOCALES = [
@@ -66,21 +72,11 @@ const REQUIRED_KEYS = [
   ...STRING_FORMAT_KEYS,
 ] as const
 
-function loadForegroundServicePlugin(): ForegroundServicePlugin {
-  const pluginPath = path.resolve(__dirname, '../plugins/with-remote-foreground-service.js')
-  const source = fs.readFileSync(pluginPath, 'utf8')
-  const wrapped = `(function (exports, require, module, __filename, __dirname) {\n${source}\n})`
-  const fn = vm.runInThisContext(wrapped, { filename: pluginPath }) as (
-    exports: Record<string, unknown>,
-    require: NodeRequire,
-    module: { exports: unknown },
-    filename: string,
-    dirname: string,
-  ) => void
-  const mod: { exports: Record<string, unknown> } = { exports: {} }
-  const pluginRequire = createRequire(pluginPath)
-  fn(mod.exports, pluginRequire, mod, pluginPath, path.dirname(pluginPath))
-  return mod.exports as unknown as ForegroundServicePlugin
+interface ParsedLocaleXml {
+  strings: Record<string, string>
+  rawStrings: Record<string, string>
+  attributes: Record<string, Record<string, string>>
+  rawXml: string
 }
 
 function extractFormatSpecifiers(value: string): string[] {
@@ -92,125 +88,180 @@ function hasStrayPercent(value: string): boolean {
   return withoutValid.includes('%')
 }
 
-describe('live task notification locale resources', () => {
-  it('defines all required string resources for every supported Android locale folder', () => {
-    const { stringLocales } = loadForegroundServicePlugin()
+function extractRawXmlStrings(xml: string, locale: string): Record<string, string> {
+  const unescapedAmp = /&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[\da-fA-F]+;)/
+  const rawStrings: Record<string, string> = {}
+  for (const match of xml.matchAll(/<string\b[^>]*\bname="([^"]+)"[^>]*>(.*?)<\/string>/gs)) {
+    const name = match[1] ?? ''
+    const rawBody = match[2] ?? ''
+    expect(rawBody, `raw < or > in ${locale}.${name}`).not.toMatch(/[<>]/)
+    expect(rawBody, `unescaped & in ${locale}.${name}`).not.toMatch(unescapedAmp)
+    rawStrings[name] = rawBody
+  }
+  return rawStrings
+}
 
-    expect(Object.keys(stringLocales).sort()).toEqual([...EXPECTED_LOCALES].sort())
+async function readParsedLocaleXml(resDir: string, locale: string): Promise<ParsedLocaleXml> {
+  const xmlPath = path.join(resDir, locale, 'strings.xml')
+  expect(fs.existsSync(xmlPath), `missing generated ${locale}/strings.xml`).toBe(true)
+  const rawXml = fs.readFileSync(xmlPath, 'utf8')
+  const rawStrings = extractRawXmlStrings(rawXml, locale)
+  const parsed = await XML.parseXMLAsync(rawXml)
+  const rawNodes = parsed.resources?.string ?? []
+  const nodes = Array.isArray(rawNodes) ? rawNodes : [rawNodes]
+
+  const seen = new Set<string>()
+  const strings: Record<string, string> = {}
+  const attributes: Record<string, Record<string, string>> = {}
+  for (const node of nodes) {
+    const name = node.$?.name
+    expect(name, `missing string name attribute in ${locale}`).toBeTruthy()
+    if (!name) continue
+    expect(seen.has(name), `duplicate string name ${name} in ${locale}`).toBe(false)
+    seen.add(name)
+    strings[name] = node._ ?? ''
+    attributes[name] = node.$ ?? {}
+  }
+
+  return { strings, rawStrings, attributes, rawXml }
+}
+
+describe('live task notification locale resources', () => {
+  let generatedResDir = ''
+  const parsedByLocale = new Map<string, ParsedLocaleXml>()
+
+  beforeAll(async () => {
+    generatedResDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-android-strings-'))
+    resources.writeStringResources(generatedResDir)
+    for (const locale of EXPECTED_LOCALES) {
+      parsedByLocale.set(locale, await readParsedLocaleXml(generatedResDir, locale))
+    }
+  })
+
+  afterAll(() => {
+    if (generatedResDir) {
+      fs.rmSync(generatedResDir, { recursive: true, force: true })
+    }
+  })
+
+  it('writes valid strings.xml with every required key across all supported locales', () => {
+    const writtenLocales = fs
+      .readdirSync(generatedResDir, { withFileTypes: true })
+      .filter(entry => entry.isDirectory() && entry.name.startsWith('values'))
+      .map(entry => entry.name)
+      .sort()
+    expect(writtenLocales).toEqual([...EXPECTED_LOCALES].sort())
 
     for (const locale of EXPECTED_LOCALES) {
-      const localeMap = stringLocales[locale]
-      expect(localeMap, `missing locale ${locale}`).toBeDefined()
-      if (!localeMap) continue
-      expect(Object.keys(localeMap).sort()).toEqual([...REQUIRED_KEYS].sort())
+      const parsed = parsedByLocale.get(locale)
+      expect(parsed, `missing parsed XML for ${locale}`).toBeDefined()
+      if (!parsed) continue
+      expect(Object.keys(parsed.strings).sort()).toEqual([...REQUIRED_KEYS].sort())
+
+      const expectedMap = resources.stringLocales[locale]
+      expect(expectedMap, `missing locale ${locale} in stringLocales`).toBeDefined()
+      if (!expectedMap) continue
+
       for (const key of REQUIRED_KEYS) {
-        const val = localeMap[key]
+        const val = parsed.strings[key]
         expect(val, `missing ${key} in ${locale}`).toBeDefined()
-        expect(typeof val).toBe('string')
-        expect(val?.trim().length).toBeGreaterThan(0)
+        expect(val?.trim().length, `empty ${key} in ${locale}`).toBeGreaterThan(0)
+        expect(val, `value mismatch for ${key} in ${locale}`).toBe(expectedMap[key])
       }
     }
   })
 
-  it('uses exact format specifiers matching RemoteForegroundService.kt getString calls', () => {
-    const { stringLocales } = loadForegroundServicePlugin()
+  it('uses exact format specifiers in generated XML matching RemoteForegroundService.kt getString calls', () => {
+    for (const locale of EXPECTED_LOCALES) {
+      const parsed = parsedByLocale.get(locale)
+      expect(parsed).toBeDefined()
+      if (!parsed) continue
 
-    for (const [locale, stringsMap] of Object.entries(stringLocales)) {
       for (const key of INTEGER_FORMAT_KEYS) {
-        const val = stringsMap[key] ?? ''
+        const val = parsed.strings[key] ?? ''
         expect(hasStrayPercent(val), `stray % in ${locale}.${key}: ${val}`).toBe(false)
         const specs = extractFormatSpecifiers(val)
         expect(specs, `unexpected specifiers in ${locale}.${key}: ${val}`).toHaveLength(1)
-        expect(specs[0], `invalid integer specifier in ${locale}.${key}: ${val}`).toMatch(/^%(?:1\$)?d$/)
+        expect(specs[0], `invalid integer specifier in ${locale}.${key}: ${val}`).toBe('%1$d')
       }
 
       for (const key of STRING_FORMAT_KEYS) {
-        const val = stringsMap[key] ?? ''
+        const val = parsed.strings[key] ?? ''
         expect(hasStrayPercent(val), `stray % in ${locale}.${key}: ${val}`).toBe(false)
         const specs = extractFormatSpecifiers(val)
         expect(specs, `unexpected specifiers in ${locale}.${key}: ${val}`).toHaveLength(1)
-        expect(specs[0], `invalid string specifier in ${locale}.${key}: ${val}`).toMatch(/^%(?:1\$)?s$/)
+        expect(specs[0], `invalid string specifier in ${locale}.${key}: ${val}`).toBe('%1$s')
       }
 
       for (const key of NO_FORMAT_KEYS) {
-        const val = stringsMap[key] ?? ''
+        const val = parsed.strings[key] ?? ''
         expect(hasStrayPercent(val), `stray % in ${locale}.${key}: ${val}`).toBe(false)
         expect(extractFormatSpecifiers(val), `unexpected specifier in ${locale}.${key}: ${val}`).toEqual([])
       }
     }
   })
 
-  it('ensures Android strings.xml escaping safety across all entries', () => {
-    const { stringLocales } = loadForegroundServicePlugin()
-    const unescapedAmp = /&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[\da-fA-F]+;)/
+  it('ensures generated strings.xml satisfies raw XML and Android aapt2 escaping rules', () => {
+    for (const locale of EXPECTED_LOCALES) {
+      const parsed = parsedByLocale.get(locale)
+      expect(parsed).toBeDefined()
+      if (!parsed) continue
 
-    for (const [locale, stringsMap] of Object.entries(stringLocales)) {
-      for (const [key, value] of Object.entries(stringsMap)) {
-        expect(value, `raw < or > in ${locale}.${key}`).not.toMatch(/[<>]/)
-        expect(value, `unescaped & in ${locale}.${key}`).not.toMatch(unescapedAmp)
+      for (const key of REQUIRED_KEYS) {
+        const rawValue = parsed.rawStrings[key]
+        expect(rawValue, `missing raw XML string ${locale}.${key}`).toBeDefined()
+        if (rawValue === undefined) continue
 
-        if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
-          const inner = value.slice(1, -1)
+        if (rawValue.startsWith('"') && rawValue.endsWith('"') && rawValue.length >= 2) {
+          const inner = rawValue.slice(1, -1)
           expect(inner, `unescaped " inside quoted ${locale}.${key}`).not.toMatch(/(?<!\\)"/)
         } else {
-          expect(value, `unescaped ' in ${locale}.${key}`).not.toMatch(/(?<!\\)'/)
-          expect(value, `unescaped " in ${locale}.${key}`).not.toMatch(/(?<!\\)"/)
+          expect(rawValue, `unescaped ' in ${locale}.${key}`).not.toMatch(/(?<!\\)'/)
+          expect(rawValue, `unescaped " in ${locale}.${key}`).not.toMatch(/(?<!\\)"/)
         }
       }
     }
   })
 
-  it('writes valid, idempotent strings.xml files via writeStringResources and preserves existing entries', async () => {
-    const plugin = loadForegroundServicePlugin()
-    const req = createRequire(import.meta.url)
-    const { XML } = req('@expo/config-plugins') as {
-      XML: { parseXMLAsync: (xml: string) => Promise<ParsedStringsXml> }
-    }
-    const tmpResDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-android-strings-'))
+  it('replaces attributed/duplicate entries, preserves existing strings, and stays byte-idempotent', async () => {
+    const tmpResDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-android-strings-update-'))
 
     try {
       const defaultValuesDir = path.join(tmpResDir, 'values')
       fs.mkdirSync(defaultValuesDir, { recursive: true })
       fs.writeFileSync(
         path.join(defaultValuesDir, 'strings.xml'),
-        '<resources>\n  <string name="app_name">DSH Remote</string>\n  <string name="live_task_status_running">Stale</string>\n</resources>\n',
+        [
+          '<resources>',
+          '  <string name="app_name">DSH Remote</string>',
+          '  <string name="live_task_status_running" translatable="false">Stale</string>',
+          '  <string name="live_task_status_running">Duplicate Stale</string>',
+          '</resources>',
+          '',
+        ].join('\n'),
         'utf8',
       )
 
-      plugin.writeStringResources(tmpResDir)
-      // Second pass must remain idempotent without duplicating string nodes.
-      plugin.writeStringResources(tmpResDir)
+      resources.writeStringResources(tmpResDir)
+
+      const firstPassValues = await readParsedLocaleXml(tmpResDir, 'values')
+      expect(firstPassValues.strings.app_name).toBe('DSH Remote')
+      expect(firstPassValues.strings.live_task_status_running).toBe(resources.stringLocales.values?.live_task_status_running)
+      expect(firstPassValues.attributes.live_task_status_running).toEqual({ name: 'live_task_status_running' })
+
+      const snapshotAfterFirstPass = new Map<string, string>()
+      for (const locale of EXPECTED_LOCALES) {
+        snapshotAfterFirstPass.set(
+          locale,
+          fs.readFileSync(path.join(tmpResDir, locale, 'strings.xml'), 'utf8'),
+        )
+      }
+
+      resources.writeStringResources(tmpResDir)
 
       for (const locale of EXPECTED_LOCALES) {
-        const xmlPath = path.join(tmpResDir, locale, 'strings.xml')
-        expect(fs.existsSync(xmlPath), `missing generated ${locale}/strings.xml`).toBe(true)
-        const parsed = await XML.parseXMLAsync(fs.readFileSync(xmlPath, 'utf8'))
-        const rawNodes = parsed.resources?.string ?? []
-        const nodes = Array.isArray(rawNodes) ? rawNodes : [rawNodes]
-
-        const seen = new Map<string, number>()
-        const byName = new Map<string, string>()
-        for (const node of nodes) {
-          const name = node.$?.name
-          expect(name).toBeTruthy()
-          if (!name) continue
-          seen.set(name, (seen.get(name) ?? 0) + 1)
-          byName.set(name, node._ ?? '')
-        }
-
-        const expectedMap = plugin.stringLocales[locale]
-        expect(expectedMap).toBeDefined()
-        if (!expectedMap) continue
-
-        for (const key of REQUIRED_KEYS) {
-          expect(seen.get(key), `duplicate or missing ${key} in ${locale}`).toBe(1)
-          expect(byName.get(key), `value mismatch for ${key} in ${locale}`).toBe(expectedMap[key])
-        }
-
-        if (locale === 'values') {
-          expect(seen.get('app_name')).toBe(1)
-          expect(byName.get('app_name')).toBe('DSH Remote')
-        }
+        const afterSecondPass = fs.readFileSync(path.join(tmpResDir, locale, 'strings.xml'), 'utf8')
+        expect(afterSecondPass, `non-idempotent output for ${locale}`).toBe(snapshotAfterFirstPass.get(locale))
       }
     } finally {
       fs.rmSync(tmpResDir, { recursive: true, force: true })

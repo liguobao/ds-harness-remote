@@ -142,7 +142,7 @@ For wire protocol changes, update [`docs/protocol.md`](docs/protocol.md), `packa
 
 | Surface | Location | Languages & verification |
 | --- | --- | --- |
-| Mobile app shared UI (Android & iOS) | `packages/app-core/src/locales/` | 9 locales; `Messages` is derived from `zh-CN.ts` and the other 8 files are checked at compile time via `satisfies Messages` or the typed `messageCatalogs` map in `i18n.ts` (`tsc --noEmit`). If editing Android foreground-service notification copy, also check `apps/android/plugins/remote-foreground-service-locales.json` (loaded by `apps/android/plugins/with-remote-foreground-service.js`). |
+| Mobile app shared UI (Android & iOS) | `packages/app-core/src/locales/` | 9 locales; `Messages` is derived from `zh-CN.ts` and the other 8 files are checked at compile time via `satisfies Messages` or the typed `messageCatalogs` map in `i18n.ts` (`tsc --noEmit`). If editing Android foreground-service notification copy, also check `apps/android/plugins/remote-notification-strings.cjs` (used by `apps/android/plugins/with-remote-foreground-service.js`). |
 | Host plugin injected UI | `packages/plugin/src/client-locale.ts` | 4 locales (`en`, `zh`, `ru`, `uk`), key-checked by TypeScript. |
 | Plugin marketplace metadata | `locale/` and `packages/plugin/locale/` | 5 locales (`en`, `ja`, `ru`, `uk`, `zh`) for both `*.json` and `README.*.md`. **No automated sync check exists**—keep both directories byte-identical when editing. |
 | HarmonyOS client | `apps/harmony/entry/src/main/ets/services/I18n.ets` | 2 locales (Chinese & English), enforced by `node apps/harmony/scripts/check-i18n.mjs`. |

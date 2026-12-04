@@ -29,7 +29,7 @@ command -v "$HDC_COMMAND" >/dev/null 2>&1 || {
 }
 
 if [ -z "$DEV" ]; then
-  DEV=$("$HDC_COMMAND" list targets 2>/dev/null | grep -v '^[[:space:]]*$' | head -n 1 || true)
+  DEV=$("$HDC_COMMAND" list targets 2>/dev/null | tr -d '\r' | awk 'NF && $1 != "[Empty]" {print $1; exit}' || true)
   if [ -z "$DEV" ]; then
     echo "没有可用设备（hdc list targets 为空）。" >&2
     exit 1
@@ -50,7 +50,7 @@ trap 'exit 143' TERM
 
 cp build-profile.local.json5 build-profile.json5
 "$BUILD_COMMAND" --no-daemon assembleHap -p product=default -p buildMode=debug
-"$BUILD_COMMAND" --no-daemon --mode module -p module=entry@ohosTest -p product=default -p buildMode=debug assembleHap
+"$BUILD_COMMAND" --no-daemon assembleHap --mode module -p module=entry@ohosTest -p product=default -p buildMode=debug
 
 APP_HAP="entry/build/default/outputs/default/entry-default-signed.hap"
 TEST_HAP="entry/build/default/outputs/ohosTest/entry-ohosTest-signed.hap"

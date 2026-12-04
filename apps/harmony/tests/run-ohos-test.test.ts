@@ -37,11 +37,20 @@ let outputFile = ''
 let rcFile = ''
 let profileFile = ''
 
-function runWithStubs(spec: ScenarioSpec): { status: number; stdout: string; stderr: string } {
+function runWithStubs(
+  spec: ScenarioSpec,
+  options?: { deviceId?: string; targetsOutput?: string },
+): { status: number; stdout: string; stderr: string } {
   writeFileSync(outputFile, spec.output, 'utf8')
   writeFileSync(rcFile, String(spec.aaTestExitCode ?? 0), 'utf8')
+  const args = [sandboxScript]
+  if (options?.deviceId !== undefined) {
+    args.push(options.deviceId)
+  } else if (!('deviceId' in (options ?? {}))) {
+    args.push('fake-device-01')
+  }
   try {
-    const stdout = execFileSync('/bin/sh', [sandboxScript, 'fake-device-01'], {
+    const stdout = execFileSync('/bin/sh', args, {
       cwd: sandboxRoot,
       env: {
         ...process.env,
@@ -49,6 +58,9 @@ function runWithStubs(spec: ScenarioSpec): { status: number; stdout: string; std
         HDC: fakeHdc,
         FAKE_HDC_OUTPUT_FILE: outputFile,
         FAKE_HDC_RC_FILE: rcFile,
+        ...(options?.targetsOutput !== undefined
+          ? { FAKE_HDC_TARGETS_OUTPUT: options.targetsOutput }
+          : {}),
       },
       encoding: 'utf8',
       stdio: 'pipe',
@@ -101,7 +113,11 @@ mkdir -p entry/build/default/outputs/default entry/build/default/outputs/ohosTes
     `#!/bin/sh
 set -eu
 if [ "\${1:-}" = "list" ] && [ "\${2:-}" = "targets" ]; then
-  printf 'fake-device-01\\n'
+  if [ -n "\${FAKE_HDC_TARGETS_OUTPUT+x}" ]; then
+    printf '%b' "$FAKE_HDC_TARGETS_OUTPUT"
+  else
+    printf 'fake-device-01\\n'
+  fi
   exit 0
 fi
 if [ "\${1:-}" = "tconn" ]; then
@@ -295,5 +311,30 @@ describe('apps/harmony/scripts/run-ohos-test.sh', () => {
         },
       })),
     )
+  })
+
+  it('rejects [Empty] target output and selects the first valid CRLF target when device id is omitted', () => {
+    const passingSpec: ScenarioSpec = {
+      name: 'pass',
+      output: 'Tests run: 2, Failure: 0, Error: 0, Pass: 2, Ignore: 0\nuser test finished\n',
+      expectedExitCode: 0,
+    }
+
+    const emptyResult = runWithStubs(passingSpec, {
+      deviceId: undefined,
+      targetsOutput: '[Empty]\\r\\n',
+    })
+    expect(emptyResult.status).toBe(1)
+    expect(emptyResult.stderr).toContain('没有可用设备')
+    expect(readFileSync(profileFile, 'utf8')).toBe(originalProfile)
+
+    const autoSelected = runWithStubs(passingSpec, {
+      deviceId: undefined,
+      targetsOutput: '\\r\\nfake-device-02\\r\\n',
+    })
+    expect(autoSelected.status).toBe(0)
+    expect(autoSelected.stdout).toContain('未指定设备，使用 fake-device-02')
+    expect(autoSelected.stdout).toContain('HarmonyOS ohosTest 执行通过（2/2）：fake-device-02')
+    expect(readFileSync(profileFile, 'utf8')).toBe(originalProfile)
   })
 })
