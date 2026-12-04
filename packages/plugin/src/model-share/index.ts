@@ -40,6 +40,8 @@ export {
 
 export {
   BorrowerRuntime,
+  MODEL_SHARE_SYNC_RETRY_MS,
+  modelShareSyncDue,
   providerIdForHost,
   type BorrowerHostStatus,
   type LlmRegistryLike,

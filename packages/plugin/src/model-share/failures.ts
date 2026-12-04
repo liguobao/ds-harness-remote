@@ -94,6 +94,11 @@ export function explainHostRejection(error: unknown, hostName: string, hostId: s
   const detail = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
   const lower = detail.toLowerCase()
 
+  if (['TRANSPORT_CLOSED', 'CLIENT_CLOSED', 'RPC_TIMEOUT', 'CONNECTION_FAILED', 'CONNECTION_REPLACED', 'CANCELLED', 'TIMEOUT', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENOTFOUND'].includes(typeof remoteCode === 'string' ? remoteCode : '')
+    || lower.includes('cannot start after the remote client closed') || lower.includes('client closed') || lower.includes('socket hang up')) {
+    return explainNotConnected(hostName, hostId)
+  }
+
   // The Host re-checks its own rules on open(); a denial means the rule no
   // longer covers this model, not that the request was malformed.
   if (remoteCode === 'PERMISSION_DENIED' || lower.includes('not lent to this device')) {

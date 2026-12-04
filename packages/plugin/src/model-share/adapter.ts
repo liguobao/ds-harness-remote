@@ -22,9 +22,11 @@ import {
   explainHostRejection,
   explainModelGone,
   explainProviderFailure,
+  explainStreamGone,
   explainTransportFailure,
 } from './failures.js'
 import type { SharedModel } from './protocol.js'
+import { MODEL_SHARE_FAILURE_CODES } from './protocol.js'
 
 /** How the adapter reaches the lending Host. Supplied by the borrower runtime. */
 export interface BorrowTransport {
@@ -178,6 +180,17 @@ export class RemoteModelAdapter extends LlmAdapter {
 
     const streamId = nextStreamId()
     const signal = options.signal
+    let aborted = signal?.aborted === true
+    let opened = false
+    const onAbort = (): void => {
+      aborted = true
+      if (opened) void this.transport.close(streamId).catch(() => undefined)
+    }
+    if (aborted) {
+      yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'The call was cancelled by the borrower.' } } }
+      return
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
 
     try {
       await this.transport.open({
@@ -189,7 +202,13 @@ export class RemoteModelAdapter extends LlmAdapter {
         ...(options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens }),
         ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: options.reasoningEffort }),
       })
+      opened = true
     } catch (error: unknown) {
+      signal?.removeEventListener('abort', onAbort)
+      if (aborted) {
+        yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'The call was cancelled by the borrower.' } } }
+        return
+      }
       // A rejection here usually means the lender tightened its rules; refresh
       // the catalog right away, and say precisely why the call failed.
       this.transport.onStale?.('model-missing')
@@ -198,16 +217,13 @@ export class RemoteModelAdapter extends LlmAdapter {
       return
     }
 
-    let aborted = false
-    const onAbort = (): void => {
-      aborted = true
-      void this.transport.close(streamId).catch(() => undefined)
-    }
-    signal?.addEventListener('abort', onAbort, { once: true })
-
     try {
       for (;;) {
         if (aborted) {
+          if (opened) {
+            await this.transport.close(streamId).catch(() => undefined)
+            opened = false
+          }
           yield {
             type: 'finish',
             reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'The call was cancelled by the borrower.' } },
@@ -219,11 +235,14 @@ export class RemoteModelAdapter extends LlmAdapter {
         try {
           batch = await this.transport.drain(streamId, 20_000)
         } catch (error: unknown) {
+          if (aborted) continue
           this.transport.onStale?.('connection-failed')
           const failure = explainTransportFailure(error, this.transport.hostName, this.transport.hostId)
           yield failureChunk(failure.code, failure.message)
           return
         }
+
+        if (aborted) continue
 
         let terminalSeen = false
         for (const chunk of batch.chunks) {
@@ -249,10 +268,18 @@ export class RemoteModelAdapter extends LlmAdapter {
         // A terminal `finish` chunk already arrived inside `batch.chunks`;
         // synthesizing another would violate the one-finish invariant.
         if (batch.finished !== undefined) {
+          if (batch.finished.reason === 'cancelled' && !terminalSeen && !aborted) {
+            const failure = explainStreamGone(this.transport.hostName, this.transport.hostId)
+            yield failureChunk(failure.code, failure.message)
+          }
           if (batch.finished.reason === 'error') {
+            const reportedCode = batch.finished.failure?.code
+            const safeCode = Object.values(MODEL_SHARE_FAILURE_CODES).some(code => code === reportedCode)
+              ? reportedCode
+              : MODEL_SHARE_FAILURE_CODES.FAILED
             this.logger?.warn('model-share: borrower stream failed on the Host', {
               hostId: this.transport.hostId,
-              code: batch.finished.failure?.code ?? 'INTERNAL_ERROR',
+              code: safeCode,
             })
             if (!terminalSeen) {
               const failure = explainProviderFailure(batch.finished.failure?.code, this.transport.hostName, this.transport.hostId)
@@ -265,7 +292,7 @@ export class RemoteModelAdapter extends LlmAdapter {
       }
     } finally {
       signal?.removeEventListener('abort', onAbort)
-      void this.transport.close(streamId).catch(() => undefined)
+      if (opened) void this.transport.close(streamId).catch(() => undefined)
     }
   }
 }

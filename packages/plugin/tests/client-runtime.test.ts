@@ -29,6 +29,24 @@ import { HostPluginRuntime } from '../src/service.js'
 
 const directories: string[] = []
 
+describe('model sharing connection ownership', () => {
+  it('keeps a stream on its opening connection when UI selection changes', async () => {
+    const rpc = vi.fn(async (method: string, params: { streamId: string }) => method === 'model.share.open'
+      ? { streamId: params.streamId }
+      : method === 'model.share.chunk' ? { streamId: params.streamId, chunks: [], done: false } : { closed: true })
+    const background = { client: { rpc, getStats: () => ({ connected: true }), onClose: vi.fn(), close: vi.fn(async () => {}) } }
+    const selectedRpc = vi.fn()
+    const state = { closed: false, identity: {}, remoteLifetime: new AbortController(), connected: undefined as unknown, connection: { connect: vi.fn(async () => background) } }
+    const transport = ClientModeRuntime.prototype.createModelShareTransport.call(state as unknown as ClientModeRuntime, 'host', 'Host')
+    await transport.open({ modelId: 'p::m', streamId: 'stream', messages: [{}] })
+    state.connected = { target: { deviceId: 'host' }, client: { rpc: selectedRpc } }
+    await transport.drain('stream', 0)
+    await transport.close('stream')
+    expect(rpc.mock.calls.map(call => call[0])).toEqual(['model.share.open', 'model.share.chunk', 'model.share.close'])
+    expect(selectedRpc).not.toHaveBeenCalled()
+  })
+})
+
 const cleanupScenario1 = async () => {
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
 }

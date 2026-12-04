@@ -171,6 +171,8 @@ export class ClientModeRuntime {
   createModelShareTransport(hostId: string, hostName: string): BorrowTransport {
     let held: { remote: ConnectedRemote; signal: AbortSignal } | undefined
     let holding: Promise<{ remote: ConnectedRemote; signal: AbortSignal }> | undefined
+    let generation = 0
+    const streams = new Map<string, { remote: ConnectedRemote; signal: AbortSignal }>()
 
     const acquire = async (): Promise<{ remote: ConnectedRemote; signal: AbortSignal }> => {
       const closed = (): boolean => this.closed || this.remoteLifetime.signal.aborted
@@ -193,11 +195,16 @@ export class ClientModeRuntime {
         holding = undefined
         held = undefined
       }
+      const acquiredGeneration = generation
       holding = (async () => {
         if (this.identity === undefined) await this.ensureIdentity()
         const signal = this.remoteLifetime.signal
         const remote = await this.connection.connect(hostId, signal, { background: true })
         const entry = { remote, signal }
+        if (generation !== acquiredGeneration) {
+          await remote.client.close().catch(() => undefined)
+          throw new ClientModeError('CANCELLED', 'The borrowed-stream connection was released.')
+        }
         if (!remote.client.getStats().connected) {
           // Closed between connect() resolving and this point; do not cache it.
           holding = undefined
@@ -205,39 +212,52 @@ export class ClientModeRuntime {
         }
         held = entry
         remote.client.onClose(() => {
-          if (held?.remote === remote) held = undefined
-          // The cached promise must be dropped too, otherwise every later
-          // acquire() hands back a dead client.
-          holding = undefined
+          if (held?.remote === remote) {
+            held = undefined
+            holding = undefined
+          }
         })
         return entry
       })().catch(error => {
-        holding = undefined
+        if (generation === acquiredGeneration) holding = undefined
         throw closed() ? new ClientModeError('CANCELLED', 'The Remote runtime is closed.') : error
       })
       return holding
     }
 
-    const rpc = async <T>(method: string, params: unknown, signal?: AbortSignal): Promise<T> => {
-      const { remote, signal: activeSignal } = await acquire()
-      const scoped = signal === undefined ? activeSignal : AbortSignal.any([activeSignal, signal])
-      return await remote.client.rpc(method, params, scoped) as T
-    }
     return {
       hostId,
       hostName,
       models: () => [],
-      open: async request => modelShareOpenResponseSchema.parse(await rpc('model.share.open', request)),
-      drain: async (streamId, waitMs) =>
-        modelShareChunkResponseSchema.parse(await rpc('model.share.chunk', { streamId, waitMs })),
+      open: async request => {
+        const connection = await acquire()
+        const response = modelShareOpenResponseSchema.parse(await connection.remote.client.rpc('model.share.open', request, connection.signal))
+        if (response.streamId !== request.streamId) throw new ClientModeError('INVALID_MESSAGE', 'The lending Host returned an unexpected stream id.')
+        streams.set(request.streamId, connection)
+        return response
+      },
+      drain: async (streamId, waitMs) => {
+        const connection = streams.get(streamId)
+        if (connection === undefined) throw new ClientModeError('TRANSPORT_CLOSED', 'The borrowed-stream connection is unavailable.', true)
+        const response = modelShareChunkResponseSchema.parse(await connection.remote.client.rpc('model.share.chunk', { streamId, waitMs }, connection.signal))
+        if (response.streamId !== streamId) throw new ClientModeError('INVALID_MESSAGE', 'The lending Host returned an unexpected stream id.')
+        return response
+      },
       close: async streamId => {
-        await rpc('model.share.close', { streamId }).catch(() => undefined)
+        const connection = streams.get(streamId)
+        streams.delete(streamId)
+        if (connection !== undefined) await connection.remote.client.rpc('model.share.close', { streamId }, connection.signal).catch(() => undefined)
       },
       /** Drop the held connection when the borrowing runtime withdraws. */
       release: () => {
         const current = held
+        generation += 1
         held = undefined
         holding = undefined
+        for (const [streamId, connection] of streams) {
+          void connection.remote.client.rpc('model.share.close', { streamId }, connection.signal).catch(() => undefined)
+        }
+        streams.clear()
         void current?.remote.client.close().catch(() => undefined)
       },
     }

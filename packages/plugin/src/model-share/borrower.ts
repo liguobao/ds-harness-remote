@@ -35,11 +35,18 @@ export function providerIdForHost(hostId: string): string {
  */
 type TransportLink = Omit<BorrowTransport, 'models'>
 
+export const MODEL_SHARE_SYNC_OK_MS = 60_000
+export const MODEL_SHARE_SYNC_RETRY_MS = 15_000
+
+export function modelShareSyncDue(last: number | undefined, successful: boolean | undefined, now: number): boolean {
+  return last === undefined || now - last >= (successful === false ? MODEL_SHARE_SYNC_RETRY_MS : MODEL_SHARE_SYNC_OK_MS)
+}
+
 interface RegisteredHost {
   handle: AdapterRegistrationHandle
   models: SharedModel[]
   /** Shared with the adapter so a refresh updates its live catalog. */
-  holder: { models: SharedModel[] }
+  holder: { models: SharedModel[]; current: TransportLink; streams: Map<string, TransportLink>; retired: Set<TransportLink> }
   /**
    * The transport the adapter currently uses. `refresh` binds a fresh
    * transport each round; the previous one is released here so a
@@ -212,29 +219,54 @@ export class BorrowerRuntime {
       // underlying transport, so compare the release hooks: the same closure
       // means the same held connection, which must stay warm.
       if (existing.transport !== transport) {
-        if (existing.transport?.release !== transport.release) {
-          try { existing.transport?.release?.() } catch { /* best-effort */ }
+        if (existing.transport !== undefined && existing.transport.release !== transport.release) {
+          const previous = existing.transport
+          if ([...existing.holder.streams.values()].some(link => link.release === previous.release)) existing.holder.retired.add(previous)
+          else try { previous.release?.() } catch { /* best-effort */ }
         }
         existing.transport = transport
+        existing.holder.current = transport
       }
       this.states.set(hostId, { outcome: 'registered' })
       return
     }
 
-    const holder: { models: SharedModel[] } = { models: [...selected] }
+    const holder: RegisteredHost['holder'] = { models: [...selected], current: transport, streams: new Map(), retired: new Set() }
+    const releaseRetired = (link: TransportLink): void => {
+      if ([...holder.streams.values()].some(value => value.release === link.release)) return
+      for (const retired of holder.retired) {
+        if (retired.release !== link.release) continue
+        holder.retired.delete(retired)
+        try { retired.release?.() } catch { /* best-effort */ }
+      }
+    }
     const adapter = new RemoteModelAdapter({
       hostId,
-      hostName,
+      get hostName() { return holder.current.hostName },
       // The holder is the single source of truth for the catalog: `replace()`
       // on the registration cannot change model metadata, so reconcile writes
       // the new set here and the adapter reads it on every call.
       models: () => holder.models,
       // The stale hook has to reach the adapter, not stop at the bound object:
       // the adapter is what notices a missing model or a dropped connection.
-      ...(transport.onStale === undefined ? {} : { onStale: transport.onStale }),
-      open: request => transport.open(request),
-      drain: (streamId, waitMs) => transport.drain(streamId, waitMs),
-      close: streamId => transport.close(streamId),
+      onStale: reason => holder.current.onStale?.(reason),
+      open: async request => {
+        const link = holder.current
+        holder.streams.set(request.streamId, link)
+        try { return await link.open(request) } catch (error) {
+          holder.streams.delete(request.streamId)
+          releaseRetired(link)
+          throw error
+        }
+      },
+      drain: (streamId, waitMs) => (holder.streams.get(streamId) ?? holder.current).drain(streamId, waitMs),
+      close: async streamId => {
+        const link = holder.streams.get(streamId)
+        holder.streams.delete(streamId)
+        if (link !== undefined) {
+          try { await link.close(streamId) } finally { releaseRetired(link) }
+        }
+      },
     }, this.logger)
 
     try {
@@ -274,6 +306,10 @@ export class BorrowerRuntime {
     } catch {
       // Release failures must not block withdrawal either.
     }
+    for (const retired of existing.holder.retired) {
+      try { retired.release?.() } catch { /* best-effort */ }
+    }
+    existing.holder.retired.clear()
     this.registered.delete(hostId)
     this.logger?.info('model-share: borrower provider withdrawn', { hostId })
   }

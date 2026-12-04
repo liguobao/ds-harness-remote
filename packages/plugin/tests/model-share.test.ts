@@ -25,12 +25,23 @@ import {
   routeKey,
   type HostLendingPolicy,
 } from '../src/model-share/index.js'
-import { BorrowerRuntime, providerIdForHost, type LlmRegistryLike } from '../src/model-share/borrower.js'
+import { BorrowerRuntime, modelShareSyncDue, providerIdForHost, type LlmRegistryLike } from '../src/model-share/borrower.js'
 import { ModelShareHost, type LlmLike } from '../src/model-share/host.js'
 import { RemoteModelAdapter } from '../src/model-share/adapter.js'
+import { SafeLogger } from '../src/logging.js'
 import type { SharedModel } from '../src/model-share/protocol.js'
 
 const directories: string[] = []
+
+describe('borrower retry schedule', () => {
+  it('retries failures after 15 seconds while successful sources wait 60 seconds', () => {
+    expect(modelShareSyncDue(undefined, undefined, 0)).toBe(true)
+    expect(modelShareSyncDue(0, false, 14_999)).toBe(false)
+    expect(modelShareSyncDue(0, false, 15_000)).toBe(true)
+    expect(modelShareSyncDue(0, true, 15_000)).toBe(false)
+    expect(modelShareSyncDue(0, true, 60_000)).toBe(true)
+  })
+})
 
 describe('lending concurrency', () => {
   it('keeps a shared slot until a cancelled provider actually exits', async () => {
@@ -126,20 +137,22 @@ describe('lending failure privacy', () => {
 
   it('does not display raw failure text from an older Host', async () => {
     const secret = 'private-provider-detail-example'
+    const warn = vi.fn()
     const adapter = new RemoteModelAdapter({
       hostId: 'a', hostName: 'Desk', models: () => [],
       open: async request => ({ streamId: request.streamId }),
       drain: async () => ({
         chunks: [{ type: 'finish', reason: { kind: 'error', failure: { code: 'HTTP_401', message: secret } } }],
-        done: false, finished: { reason: 'error', failure: { code: 'HTTP_401', message: secret } },
+        done: false, finished: { reason: 'error', failure: { code: secret, message: secret } },
       }),
       close: async () => undefined,
-    })
+    }, new SafeLogger({ debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() }))
     const chunks: StreamChunk[] = []
     for await (const chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}] } as unknown as GenerateOptions)) chunks.push(chunk)
     expect(chunks).toHaveLength(1)
     expect(JSON.stringify(chunks)).not.toContain(secret)
     expect(JSON.stringify(chunks)).toContain('凭据')
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(secret)
   })
 })
 
@@ -166,6 +179,57 @@ describe('lending stream buffering', () => {
     expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(600 * 1024)
     expect(result.chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'error' } })
     host.closeAll()
+  })
+})
+
+describe('borrower cancellation', () => {
+  it('does not open a request whose signal is already aborted', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    const open = vi.fn(async () => ({ streamId: 'unused' }))
+    const adapter = new RemoteModelAdapter({ hostId: 'a', hostName: 'Desk', models: () => [], open, drain: async () => ({ chunks: [], done: true }), close: async () => undefined })
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}], signal: controller.signal } as unknown as GenerateOptions)) chunks.push(chunk)
+    expect(open).not.toHaveBeenCalled()
+    expect(chunks).toMatchObject([{ type: 'finish', reason: { kind: 'aborted' } }])
+  })
+
+  it('closes the stream when cancellation arrives while open is pending', async () => {
+    const controller = new AbortController()
+    let finishOpen!: (value: { streamId: string }) => void
+    const close = vi.fn(async () => undefined)
+    const open = vi.fn((request: { streamId: string }) => new Promise<{ streamId: string }>(resolve => { finishOpen = () => resolve({ streamId: request.streamId }) }))
+    const adapter = new RemoteModelAdapter({ hostId: 'a', hostName: 'Desk', models: () => [], open, drain: async () => ({ chunks: [], done: true }), close })
+    const result = adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}], signal: controller.signal } as unknown as GenerateOptions)[Symbol.asyncIterator]().next()
+    controller.abort()
+    finishOpen({ streamId: 'unused' })
+    expect((await result).value).toMatchObject({ type: 'finish', reason: { kind: 'aborted' } })
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('borrower connection failures', () => {
+  it('reports a failed opening connection instead of blaming the provider', async () => {
+    const adapter = new RemoteModelAdapter({
+      hostId: 'a', hostName: 'Desk', models: () => [],
+      open: async () => { throw Object.assign(new Error('connection closed'), { code: 'TRANSPORT_CLOSED' }) },
+      drain: async () => ({ chunks: [], done: true }), close: async () => undefined,
+    })
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}] } as unknown as GenerateOptions)) chunks.push(chunk)
+    expect(chunks).toMatchObject([{ type: 'finish', reason: { kind: 'error', failure: { code: 'BORROW_NOT_CONNECTED' } } }])
+  })
+
+  it('reports a vanished stream instead of ending silently', async () => {
+    const adapter = new RemoteModelAdapter({
+      hostId: 'a', hostName: 'Desk', models: () => [],
+      open: async request => ({ streamId: request.streamId }),
+      drain: async () => ({ chunks: [], done: true, finished: { reason: 'cancelled' } }),
+      close: async () => undefined,
+    })
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}] } as unknown as GenerateOptions)) chunks.push(chunk)
+    expect(chunks).toMatchObject([{ type: 'finish', reason: { kind: 'error', failure: { code: 'BORROW_STREAM_GONE' } } }])
   })
 })
 
@@ -566,6 +630,33 @@ describe('borrower stale signal', () => {
     }
     expect(chunks[0]).toMatchObject({ type: 'finish', reason: { kind: 'error', failure: { code: 'BORROW_TRANSPORT_FAILED' } } })
     expect(onStale).toHaveBeenCalledWith('connection-failed')
+    borrower.close()
+  })
+
+  it('uses a new transport for new streams while retaining an active old stream', async () => {
+    const { borrower, adapters } = await borrowingRuntime()
+    const lent: SharedModel[] = [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }]
+    let finishDrain!: (value: { chunks: StreamChunk[]; done: boolean; finished: { reason: string } }) => void
+    const oldRelease = vi.fn()
+    const oldOpen = vi.fn(async (request: { streamId: string }) => ({ streamId: request.streamId }))
+    const old = { hostId: 'host-1', hostName: 'Old', list: async () => ({ enabled: true, models: lent }), open: oldOpen, drain: () => new Promise<{ chunks: StreamChunk[]; done: boolean; finished: { reason: string } }>(resolve => { finishDrain = resolve }), close: async () => undefined, release: oldRelease }
+    const newOpen = vi.fn(async (request: { streamId: string }) => ({ streamId: request.streamId }))
+    const next = { ...old, hostName: 'New', open: newOpen, release: vi.fn(), drain: async () => ({ chunks: [{ type: 'finish', reason: { kind: 'stop' } } as StreamChunk], done: true, finished: { reason: 'stop' } }) }
+    await borrower.refresh('host-1', 'Old', old)
+    const adapter = adapters[0] as LlmAdapter
+    const options = { provider: 'remote', model: 'p::m', messages: [{}] } as unknown as GenerateOptions
+    const iterator = adapter.stream(options)[Symbol.asyncIterator]()
+    const first = iterator.next()
+    await vi.waitFor(() => expect(oldOpen).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(finishDrain).toBeTypeOf('function'))
+    await borrower.refresh('host-1', 'New', next)
+    expect(oldRelease).not.toHaveBeenCalled()
+    finishDrain({ chunks: [{ type: 'finish', reason: { kind: 'stop' } }], done: true, finished: { reason: 'stop' } })
+    await first
+    await iterator.next()
+    await vi.waitFor(() => expect(oldRelease).toHaveBeenCalledTimes(1))
+    for await (const _chunk of adapter.stream(options)) { /* consume */ }
+    expect(newOpen).toHaveBeenCalledTimes(1)
     borrower.close()
   })
 })

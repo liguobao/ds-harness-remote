@@ -30,6 +30,8 @@ import { HostPluginRuntime } from './service.js'
 // [model-sharing] Cross-device model lending/borrowing.
 import {
   BorrowerRuntime,
+  MODEL_SHARE_SYNC_RETRY_MS,
+  modelShareSyncDue,
   ModelShareHost,
   ModelShareStoreFile,
   type LlmLike,
@@ -476,8 +478,6 @@ async function activate(
          * newly-enabled borrow or a returning Host shows up quickly. Config
          * edits sync immediately through `modelshare.set` → resync.
          */
-        const SYNC_OK_MS = 60_000
-        const SYNC_RETRY_MS = 15_000
         const lastSyncAt = new Map<string, number>()
         const lastSyncOk = new Map<string, boolean>()
         /**
@@ -501,11 +501,10 @@ async function activate(
           const now = Date.now()
           for (const [hostId, source] of Object.entries(policy.sources)) {
             if (!source.enabled) continue
-            const elapsed = now - (lastSyncAt.get(hostId) ?? 0)
             // Fresh result: wait the long interval. Recent failure: retry on
             // the short interval so recovery is quick. A forced sync skips
             // both so a user action is reflected immediately.
-            if (!force && elapsed < (lastSyncOk.get(hostId) === false ? SYNC_RETRY_MS : SYNC_OK_MS)) continue
+            if (!force && !modelShareSyncDue(lastSyncAt.get(hostId), lastSyncOk.get(hostId), now)) continue
             lastSyncAt.set(hostId, now)
             const deviceName = source.hostName ?? hostId
             // One transport per Host for the runtime's lifetime: it holds the
@@ -513,11 +512,9 @@ async function activate(
             // would drop and re-establish that connection each time.
             let transport = syncTransports.get(hostId)
             if (transport === undefined || transport.hostName !== deviceName) {
-              transport?.release?.()
               transport = clientRuntimeForSync.createModelShareTransport(hostId, deviceName)
               syncTransports.set(hostId, transport)
             }
-            const before = borrower.activeHosts().includes(hostId)
             await borrower.refresh(hostId, deviceName, {
               ...transport,
               list: () => clientRuntimeForSync.listSharedModels(hostId),
@@ -526,7 +523,7 @@ async function activate(
                 borrowerSyncOnStale?.(hostId)
               },
             }).then(() => {
-              lastSyncOk.set(hostId, borrower.activeHosts().includes(hostId) || before)
+              lastSyncOk.set(hostId, borrower.describeBorrower().find(entry => entry.hostId === hostId)?.outcome !== 'failed')
             }).catch(() => {
               lastSyncOk.set(hostId, false)
             })
@@ -543,7 +540,7 @@ async function activate(
         // is idle (grants added or removed remotely). Only sources with an
         // enabled borrow relationship generate traffic; pairs without one stay
         // completely idle.
-        const syncTimer = setInterval(() => { void syncBorrowed() }, SYNC_OK_MS)
+        const syncTimer = setInterval(() => { void syncBorrowed() }, MODEL_SHARE_SYNC_RETRY_MS)
         ;(syncTimer as unknown as { unref?: () => void }).unref?.()
         const previousDispose = borrower.close.bind(borrower)
         borrower.close = () => {
