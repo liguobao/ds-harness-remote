@@ -3945,6 +3945,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   // packages/plugin/src/client/host-mention.ts
   init_page_globals();
   var DEFAULT_RETRY_DELAYS_MS = [1e3, 2e3, 5e3, 1e4, 3e4];
+  function isUnsupportedSettingsEndpointError(reason) {
+    if (typeof reason != "object" || reason === null || !("code" in reason)) return !1;
+    let code = reason.code;
+    return code === "METHOD_NOT_FOUND" || code === "METHOD_NOT_ALLOWED" || code === "FEATURE_NOT_SUPPORTED";
+  }
   function createRemoteHostMentionSource(deps) {
     return {
       trigger: "@",
@@ -3955,12 +3960,20 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         let enabled = deps.remoteTools.read();
         if (enabled === !1 || request.signal?.aborted) return [];
         if (enabled === void 0) {
-          let settings = await deps.control("settings.get").catch(() => {
-          });
+          let settings;
+          try {
+            settings = await deps.control("settings.get");
+          } catch (reason) {
+            if (request.signal?.aborted || deps.remoteTools.read() === !1) return [];
+            if (!isUnsupportedSettingsEndpointError(reason)) return [];
+            deps.remoteTools.read() === void 0 && deps.remoteTools.publish(!0);
+          }
           if (request.signal?.aborted || deps.remoteTools.read() === !1) return [];
-          if (settings?.config?.remoteTools?.enabled === !1)
-            return deps.remoteTools.publish(!1), [];
-          settings !== void 0 && deps.remoteTools.read() === void 0 && deps.remoteTools.publish(!0);
+          if (settings !== void 0) {
+            if (settings.config?.remoteTools?.enabled === !1)
+              return deps.remoteTools.publish(!1), [];
+            deps.remoteTools.read() === void 0 && deps.remoteTools.publish(!0);
+          }
         }
         let devices = await deps.control("devices").catch(() => []);
         if (request.signal?.aborted || deps.remoteTools.read() === !1) return [];
@@ -4049,7 +4062,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         clearRetry(), options.remoteTools.publish(settings?.config?.remoteTools?.enabled !== !1);
       } catch (reason) {
         if (disposed || options.remoteTools.read() !== void 0) return;
-        reason instanceof ControlRouteUnavailableError ? shouldRetry = !0 : (clearRetry(), options.remoteTools.publish(!0));
+        isUnsupportedSettingsEndpointError(reason) ? (clearRetry(), options.remoteTools.publish(!0)) : shouldRetry = !0;
       } finally {
         probing = !1;
       }

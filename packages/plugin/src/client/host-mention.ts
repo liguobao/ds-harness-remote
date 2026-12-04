@@ -1,6 +1,5 @@
 import type { Translate } from '../client-locale.js'
 import type { StatusFeed } from '../status-stream.js'
-import { ControlRouteUnavailableError } from './control-result.js'
 import type { RemoteDevice, RemoteStatus, RemoteToolsPreference } from './types.js'
 
 export type RemoteControlCall = <T>(endpoint: string, payload?: unknown) => Promise<T>
@@ -52,6 +51,12 @@ export interface InstallRemoteHostMentionOptions {
 
 const DEFAULT_RETRY_DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 30_000] as const
 
+function isUnsupportedSettingsEndpointError(reason: unknown): boolean {
+  if (typeof reason !== 'object' || reason === null || !('code' in reason)) return false
+  const code = (reason as { code?: unknown }).code
+  return code === 'METHOD_NOT_FOUND' || code === 'METHOD_NOT_ALLOWED' || code === 'FEATURE_NOT_SUPPORTED'
+}
+
 export function createRemoteHostMentionSource(deps: RemoteHostMentionSourceDeps): InputTriggerSourceLike {
   return {
     trigger: '@',
@@ -62,17 +67,23 @@ export function createRemoteHostMentionSource(deps: RemoteHostMentionSourceDeps)
       const enabled = deps.remoteTools.read()
       if (enabled === false || request.signal?.aborted) return []
       if (enabled === undefined) {
-        const settings = await deps.control<{ config?: { remoteTools?: { enabled?: boolean } } }>('settings.get')
-          .catch(() => undefined)
-        if (request.signal?.aborted || deps.remoteTools.read() === false) return []
-        // A missing/failed settings route is expected on older Hosts. Only an
-        // explicit disabled value should suppress and unregister the source.
-        if (settings?.config?.remoteTools?.enabled === false) {
-          deps.remoteTools.publish(false)
-          return []
+        let settings: { config?: { remoteTools?: { enabled?: boolean } } } | undefined
+        try {
+          settings = await deps.control<{ config?: { remoteTools?: { enabled?: boolean } } }>('settings.get')
+        } catch (reason) {
+          if (request.signal?.aborted || deps.remoteTools.read() === false) return []
+          if (!isUnsupportedSettingsEndpointError(reason)) return []
+          if (deps.remoteTools.read() === undefined) deps.remoteTools.publish(true)
         }
-        if (settings !== undefined && deps.remoteTools.read() === undefined) {
-          deps.remoteTools.publish(true)
+        if (request.signal?.aborted || deps.remoteTools.read() === false) return []
+        if (settings !== undefined) {
+          if (settings.config?.remoteTools?.enabled === false) {
+            deps.remoteTools.publish(false)
+            return []
+          }
+          if (deps.remoteTools.read() === undefined) {
+            deps.remoteTools.publish(true)
+          }
         }
       }
       const devices = await deps.control<RemoteDevice[]>('devices').catch(() => [])
@@ -228,13 +239,13 @@ export function installRemoteHostMentionSource(options: InstallRemoteHostMention
       options.remoteTools.publish(settings?.config?.remoteTools?.enabled !== false)
     } catch (reason) {
       if (disposed || options.remoteTools.read() !== undefined) return
-      if (reason instanceof ControlRouteUnavailableError) {
-        shouldRetry = true
-      } else {
+      if (isUnsupportedSettingsEndpointError(reason)) {
         // Older Hosts without settings.get still expose the @ host source;
         // showGroupTitle: false keeps the pending menu from flashing a header.
         clearRetry()
         options.remoteTools.publish(true)
+      } else {
+        shouldRetry = true
       }
     } finally {
       probing = false
