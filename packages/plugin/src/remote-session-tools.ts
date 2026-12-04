@@ -32,9 +32,16 @@ const session = workspace.extend({ sessionId: z.string().min(1).max(290) })
 const workspaceRef = z.object({
   hostId: id,
   backend: workspaceBackend.default('harness'),
-  workspaceId: id.optional(),
+  // ACP workspace ids encode the backend and cwd (`acp:cwd:<backend>:<path>`)
+  // and routinely exceed the 256-character native identifier bound. The
+  // pre-refactor `workspace` schema accepted up to 50_000 characters.
+  workspaceId: z.string().min(1).max(50_000).optional(),
 }).strict()
 const sessionRef = workspaceRef.extend({ sessionId: z.string().min(1).max(290) })
+// Session-addressed tools accept an omitted backend and fall back to Harness,
+// matching remote_list_sessions/remote_send_message and their published schema.
+const sessionTarget = session.extend({ backend: workspaceBackend.default('harness') })
+const harnessSessionTarget = harnessSession.extend({ backend: z.literal('harness').default('harness') })
 const operationId = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/)
 const cursor = z.object({ throughSeq: sequence, beforeSeq: sequence }).strict().refine(value => value.beforeSeq <= value.throughSeq)
 export const sessionToolInputs = {
@@ -43,13 +50,13 @@ export const sessionToolInputs = {
   remote_download_file: harnessSession.extend({ path: z.string().min(1).max(4096).refine(value => !value.includes("\0") && !value.startsWith("/") && !value.includes("\\") && !value.includes(":") && value.split("/").every(part => part !== ".." && part !== "")) }),
   remote_list_presets: hostTarget.extend({ workspaceId: id.optional() }),
   remote_list_sessions: workspaceRef.extend({ offset: sequence.max(100_000).default(0), limit: z.number().int().min(1).max(100).default(30) }),
-  remote_read_session: session.extend({ cursor: cursor.optional(), maxMessages: z.number().int().min(1).max(50).default(20) }),
+  remote_read_session: sessionTarget.extend({ cursor: cursor.optional(), maxMessages: z.number().int().min(1).max(50).default(20) }),
   remote_create_session: workspace.extend({ operationId, preset: presetId.optional() }).refine(args => args.backend === 'harness' || args.preset === undefined),
   remote_create_worktree: harnessWorkspace.extend({ operationId, branch: worktreeBranchSchema,
     name: worktreeNameSchema.optional(), cutout: z.boolean().optional() }),
-  remote_select_preset: harnessSession.extend({ operationId, preset: presetId }),
+  remote_select_preset: harnessSessionTarget.extend({ operationId, preset: presetId }),
   remote_send_message: sessionRef.extend({ operationId, message: z.string().min(1).max(64 * 1024).refine(value => value.trim().length > 0) }),
-  remote_interrupt_session: session.extend({ operationId }),
+  remote_interrupt_session: sessionTarget.extend({ operationId }),
   remote_wait_sessions: z.object({ targets: z.array(session).min(1).max(8), timeoutMs: z.number().int().min(0).max(60_000).default(30_000) }).strict(),
   remote_get_operation: z.object({ operationId }).strict(),
 }

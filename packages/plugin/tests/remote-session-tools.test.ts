@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
-import { RemoteSessionTools, type RemoteToolConnection } from '../src/remote-session-tools.js'
+import { RemoteSessionTools, sessionToolInputs, type RemoteToolConnection } from '../src/remote-session-tools.js'
 import { RemoteTypertGateway } from '../src/remote-typert-gateway.js'
 import type { ConnectedRemote } from '../src/client-runtime-contract.js'
 import { remoteSessionTools } from '../src/remote-tools.js'
@@ -434,5 +434,51 @@ describe('Native Remote session tool boundaries', () => {
     const locked = await f.tools.run('remote_select_preset', { ...target, operationId: 'operation_00000003', preset: 'analytics' }, signal())
     expect(locked).toMatchObject({ status: 'rejected', sessionId: 'session', reason: 'PRESET_LOCKED' })
     expect(JSON.stringify(locked)).not.toContain('private')
+  })
+
+  it('lists every Harness workspace session with its owner when backend and workspaceId are omitted', async () => {
+    const f = fixture()
+    f.state.rows = [
+      { sessionId: 'session', title: 'Session', running: false, blank: false, updatedAt: 1 },
+      { sessionId: 'second', title: 'Second', running: false, blank: false, updatedAt: 2 },
+    ]
+    f.state.ids = ['session', 'second']
+    const result = await f.tools.run('remote_list_sessions', { hostId: 'host' }, signal()) as {
+      backend: string; sessions: { sessionId: string; workspaceId?: string }[]
+    }
+    expect(result).toMatchObject({ hostId: 'host', backend: 'harness' })
+    expect(result.sessions).toEqual([
+      expect.objectContaining({ sessionId: 'second', workspaceId: 'workspace' }),
+      expect.objectContaining({ sessionId: 'session', workspaceId: 'workspace' }),
+    ])
+    expect(f.state.queries).toContain('session/list')
+  })
+
+  it('resolves the owning workspace when remote_send_message omits backend and workspaceId', async () => {
+    const f = fixture()
+    const receipt = await f.tools.run('remote_send_message', { hostId: 'host', sessionId: 'session', operationId, message: 'Task' }, signal())
+    expect(receipt).toMatchObject({ status: 'accepted', backend: 'harness', workspaceId: 'workspace', sessionId: 'session' })
+    expect(f.dispatch).toHaveBeenCalledWith('session/prompt', { args: { request: {
+      sessionId: 'session', requestId: expect.any(String), mode: 'queue', content: [{ type: 'text', text: 'Task' }],
+    } } }, expect.any(AbortSignal))
+    expect(f.invoke).toHaveBeenCalledWith({ namespace: 'session', method: 'list', args: { _request: {} }, signal: expect.any(AbortSignal) })
+  })
+
+  it('requires workspaceId for non-Harness backends even when backend is explicit', async () => {
+    const f = fixture()
+    await expect(f.tools.run('remote_list_sessions', { hostId: 'host', backend: 'cursor' }, signal())).rejects.toThrow('WORKSPACE_REQUIRED')
+    await expect(f.tools.run('remote_send_message', {
+      hostId: 'host', backend: 'cursor', sessionId: 'session', operationId, message: 'Task',
+    }, signal())).rejects.toThrow('WORKSPACE_REQUIRED')
+    expect(f.dispatch).not.toHaveBeenCalled()
+  })
+
+  it('accepts ACP workspace ids longer than the legacy 256-character bound', () => {
+    const workspaceId = `acp:cwd:opencode:${'p'.repeat(300)}`
+    expect(workspaceId.length).toBeGreaterThan(256)
+    expect(() => sessionToolInputs.remote_list_sessions.parse({ hostId: 'host', workspaceId })).not.toThrow()
+    expect(() => sessionToolInputs.remote_send_message.parse({
+      hostId: 'host', workspaceId, sessionId: 'session', operationId, message: 'Task',
+    })).not.toThrow()
   })
 })
