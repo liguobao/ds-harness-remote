@@ -375,6 +375,7 @@ function hostConnection(
   } as unknown as HostServerApi
   const server = new HostServerConnection(
     {
+      modelShare: { enabled: true },
       terminal: { enabled: false },
       httpServerAllowlist: [],
       sidebar: { entry: 'standard' },
