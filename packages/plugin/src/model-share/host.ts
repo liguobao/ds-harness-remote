@@ -108,7 +108,6 @@ export function allowedRoutes(policy: HostLendingPolicy, deviceId: string): Set<
 
 export class ModelShareHost {
   private readonly streams = new Map<string, ActiveStream>()
-  private activeCount = 0
 
   constructor(
     private readonly llm: LlmLike,
@@ -119,6 +118,7 @@ export class ModelShareHost {
      * so no RPC parameter can ever select a different borrower identity.
      */
     private readonly deviceId: string = '',
+    private readonly concurrency: { active: number } = { active: 0 },
   ) {}
 
   /**
@@ -224,7 +224,7 @@ export class ModelShareHost {
     if (!grantAllows(host, deviceId, route.provider, route.model)) {
       throw new RpcError('PERMISSION_DENIED', 'This model is not lent to this device.')
     }
-    if (this.activeCount >= host.maxConcurrent) {
+    if (this.concurrency.active >= host.maxConcurrent) {
       throw new RpcError('RATE_LIMITED', 'The lending Host is at its concurrent stream limit.', undefined, true)
     }
     if (this.streams.has(request.streamId)) {
@@ -241,7 +241,7 @@ export class ModelShareHost {
       startedAt: Date.now(),
     }
     this.streams.set(request.streamId, active)
-    this.activeCount += 1
+    this.concurrency.active += 1
 
     // Pump the local model call into the queue. Errors are terminal, never thrown
     // out of this method: the borrower observes them as a finished stream.
@@ -364,7 +364,7 @@ export class ModelShareHost {
     const active = this.streams.get(streamId)
     if (active === undefined) return
     this.streams.delete(streamId)
-    this.activeCount = Math.max(0, this.activeCount - 1)
+    this.concurrency.active = Math.max(0, this.concurrency.active - 1)
     this.wake(active)
     this.logger?.info('model-share: stream released', {
       streamId,

@@ -26,9 +26,32 @@ import {
   type HostLendingPolicy,
 } from '../src/model-share/index.js'
 import { BorrowerRuntime, providerIdForHost, type LlmRegistryLike } from '../src/model-share/borrower.js'
+import { ModelShareHost, type LlmLike } from '../src/model-share/host.js'
 import type { SharedModel } from '../src/model-share/protocol.js'
 
 const directories: string[] = []
+
+describe('lending concurrency', () => {
+  it('shares the limit across connections and releases it on disconnect', async () => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, maxConcurrent: 1, rules: [{ models: ['p::m'], devices: [] }] } })
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_provider, model) => ({ id: model }),
+      stream: async function* () {},
+    }
+    const concurrency = { active: 0 }
+    const first = new ModelShareHost(llm, store, undefined, 'a', concurrency)
+    const second = new ModelShareHost(llm, store, undefined, 'b', concurrency)
+    const request = { modelId: 'p::m', streamId: 'one', messages: [{}] }
+    await first.open('a', request)
+    await expect(second.open('b', { ...request, streamId: 'two' })).rejects.toMatchObject({ code: 'RATE_LIMITED' })
+    first.closeAll()
+    await expect(second.open('b', { ...request, streamId: 'two' })).resolves.toEqual({ streamId: 'two' })
+    second.closeAll()
+  })
+})
 
 async function temporaryStore(): Promise<ModelShareStoreFile> {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-model-share-'))

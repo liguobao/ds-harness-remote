@@ -402,11 +402,12 @@ async function activate(
       const modelShareEnabled = nextConfig.modelShare.enabled
       const activeStore = new ModelShareStoreFile(defaultIdentityDirectory)
       modelShareStore = activeStore
+      const lendingConcurrency = { active: 0 }
       const lendingFactory = modelShareEnabled
         ? (deviceId: string) => {
             const llm = ctx.get('llm', false) as LlmLike | undefined
             if (llm === undefined) return undefined
-            return new ModelShareHost(llm, activeStore, logger, deviceId)
+            return new ModelShareHost(llm, activeStore, logger, deviceId, lendingConcurrency)
           }
         : undefined
       // [model-sharing] END
