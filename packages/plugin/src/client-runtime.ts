@@ -65,6 +65,7 @@ import { loadNodeRtcFactory } from './werift-rtc.js'
 // [model-sharing] BEGIN — sole import of the lending/borrowing module here.
 // [model-sharing] Borrowed-model transport types.
 import type { BorrowTransport, SharedModel } from './model-share/index.js'
+import { modelShareChunkResponseSchema, modelShareListResponseSchema, modelShareOpenResponseSchema } from './model-share/protocol.js'
 // [model-sharing] END
 
 export class ClientModeRuntime {
@@ -226,10 +227,9 @@ export class ClientModeRuntime {
       hostId,
       hostName,
       models: () => [],
-      open: async request => await rpc<{ streamId: string }>('model.share.open', request),
+      open: async request => modelShareOpenResponseSchema.parse(await rpc('model.share.open', request)),
       drain: async (streamId, waitMs) =>
-        await rpc<{ chunks: readonly unknown[]; done: boolean; finished?: { reason: string; failure?: { code: string; message: string } } }>(
-          'model.share.chunk', { streamId, waitMs }),
+        modelShareChunkResponseSchema.parse(await rpc('model.share.chunk', { streamId, waitMs })),
       close: async streamId => {
         await rpc('model.share.close', { streamId }).catch(() => undefined)
       },
@@ -249,10 +249,7 @@ export class ClientModeRuntime {
     models: readonly SharedModel[]
   }> {
     return await this.withToolRemote(hostId, signal ?? this.remoteLifetime.signal, async (remote, activeSignal) =>
-      await remote.client.rpc('model.share.list', {}, activeSignal) as {
-        enabled: boolean
-        models: readonly SharedModel[]
-      })
+      modelShareListResponseSchema.parse(await remote.client.rpc('model.share.list', {}, activeSignal)))
   }
   // [model-sharing] END
 

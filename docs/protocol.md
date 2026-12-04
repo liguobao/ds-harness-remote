@@ -1983,6 +1983,17 @@ Control ping：
 
 pong 回显 nonce。Heartbeat 不能携带业务数据。
 
+## 模型共享 `model.share.v1`
+
+支持模型借出的 Host 在 `harness.transport.describe` 中声明 `model.share.v1`。以下 RPC 仅在既有 Noise 加密连接内调用；借出方以连接认证的设备身份检查本地规则，不接受请求指定设备身份。旧 Host 未声明该能力时，Client 不应假定其支持这些方法。
+
+- `model.share.list`：参数为严格空对象；返回 `{ enabled, models }`。`models` 只包含当前设备获授权的目录项：`id`（`provider::model`）、`provider`、`model`、`name`，以及可选的 `contextWindow`、`maxTokens`、`reasoningEfforts`、`inputModalities`。不返回 provider 配置或凭据。
+- `model.share.open`：参数为 `{ modelId, streamId, messages, tools?, temperature?, maxTokens?, reasoningEffort? }`，禁止其他字段。`messages` 为非空数组；`streamId` 为 1..128 字符，`modelId` 为 1..256 字符。Host 重新检查该设备的模型授权和共享并发上限，成功返回 `{ streamId }`；未授权或超限分别返回 `PERMISSION_DENIED` 或 `RATE_LIMITED`。模型调用不可自动重放。
+- `model.share.chunk`：参数为 `{ streamId, waitMs? }`，`waitMs` 为 0..30000 毫秒整数。响应为 `{ streamId, chunks, done, finished? }`；`chunks` 是有序的 LLM 增量，`finished` 表示终态，包含 `reason` 和可选的安全 `failure`。流状态绑定连接；连接中断时调用方不得在新连接上继续读取旧流。
+- `model.share.close`：参数为 `{ streamId }`，返回 `{ closed: true }`，重复关闭可安全处理。取消发出后，并发名额须等底层模型流实际退出才释放。
+
+Host 每流最多缓存 512 KiB 的 JSON 增量或 512 项；超限取消调用，以 `MODEL_SHARE_BUFFER_LIMIT` 结束。provider 原始失败信息不得直接向借用方转发。详细使用说明见 [模型共享](model-sharing.md)。
+
 ## 23. 错误码
 
 ### Protocol / Version
