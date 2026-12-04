@@ -174,6 +174,74 @@ describe('TranscriptWatcher', () => {
     }
   })
 
+  it('finds the first match after the full file grows through an in-place rewrite', async () => {
+    const watcher = new TranscriptWatcher(conversationId, testDir)
+    const messages: string[] = []
+    watcher.on('message', event => messages.push(event.text))
+    const transcriptFile = join(brainDir, 'transcript.jsonl')
+    const fullTranscriptFile = join(brainDir, 'transcript_full.jsonl')
+    const fullLine = (stepIndex: number, content: string) => JSON.stringify({
+      step_index: stepIndex, type: 'PLANNER_RESPONSE', content,
+    }) + '\n'
+    const compactLine = (stepIndex: number) => JSON.stringify({
+      step_index: stepIndex, type: 'PLANNER_RESPONSE', content: 'short', truncated_fields: ['content'],
+    }) + '\n'
+    await fs.writeFile(fullTranscriptFile, fullLine(1, 'original'))
+    await fs.writeFile(transcriptFile, compactLine(1))
+
+    try {
+      await watcher.flush()
+      const firstStat = await fs.stat(fullTranscriptFile)
+      await fs.writeFile(fullTranscriptFile, fullLine(2, 'first match') + fullLine(1, 'rewritten') + fullLine(2, 'later duplicate'))
+      const nextStat = await fs.stat(fullTranscriptFile)
+      expect(nextStat.ino).toBe(firstStat.ino)
+      expect(nextStat.size).toBeGreaterThan(firstStat.size)
+      await fs.appendFile(transcriptFile, compactLine(2))
+      await watcher.flush()
+      expect(messages).toEqual(['original', 'first match'])
+    } finally {
+      watcher.stop()
+    }
+  })
+
+  it.each(['replace', 'truncate'] as const)('resets the full scan cursor after file %s', async change => {
+    const watcher = new TranscriptWatcher(conversationId, testDir)
+    const messages: string[] = []
+    watcher.on('message', event => messages.push(event.text))
+    const transcriptFile = join(brainDir, 'transcript.jsonl')
+    const fullTranscriptFile = join(brainDir, 'transcript_full.jsonl')
+    const fullLine = (stepIndex: number, content: string) => JSON.stringify({
+      step_index: stepIndex, type: 'PLANNER_RESPONSE', content,
+    }) + '\n'
+    const compactLine = (stepIndex: number) => JSON.stringify({
+      step_index: stepIndex, type: 'PLANNER_RESPONSE', content: 'short', truncated_fields: ['content'],
+    }) + '\n'
+    await fs.writeFile(fullTranscriptFile, fullLine(1, 'original') + fullLine(99, 'x'.repeat(1024)))
+    await fs.writeFile(transcriptFile, compactLine(1))
+
+    try {
+      await watcher.flush()
+      const firstStat = await fs.stat(fullTranscriptFile)
+      const nextContent = fullLine(2, 'first match') + fullLine(2, 'later duplicate')
+      if (change === 'replace') {
+        const replacement = `${fullTranscriptFile}.next`
+        await fs.writeFile(replacement, nextContent)
+        await fs.rename(replacement, fullTranscriptFile)
+        expect((await fs.stat(fullTranscriptFile)).ino).not.toBe(firstStat.ino)
+      } else {
+        await fs.writeFile(fullTranscriptFile, nextContent)
+        const nextStat = await fs.stat(fullTranscriptFile)
+        expect(nextStat.ino).toBe(firstStat.ino)
+        expect(nextStat.size).toBeLessThan(firstStat.size)
+      }
+      await fs.appendFile(transcriptFile, compactLine(2))
+      await watcher.flush()
+      expect(messages).toEqual(['original', 'first match'])
+    } finally {
+      watcher.stop()
+    }
+  })
+
   it('keeps compact content when a full record exceeds the line limit', async () => {
     const watcher = new TranscriptWatcher(conversationId, testDir)
     const messages: string[] = []
