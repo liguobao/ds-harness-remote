@@ -34,7 +34,7 @@ function snapshot() {
 }
 
 function mutation(name, change, error) {
-  test(name, () => {
+  void test(name, () => {
     const input = snapshot();
     change(input);
     const errors = validateRepositoryContracts(input);
@@ -43,7 +43,7 @@ function mutation(name, change, error) {
   });
 }
 
-test('baseline: validates an injected snapshot without mutating it', () => {
+void test('baseline: validates an injected snapshot without mutating it', () => {
   const input = structuredClone(snapshot());
   const before = structuredClone(input);
   assert.deepEqual(validateRepositoryContracts(input), []);
@@ -267,13 +267,13 @@ function cli(root, ...args) {
   return spawnSync(process.execPath, [checker, '--root', root, ...args], { env: repositoryGitEnvironment(), cwd: tmpdir(), encoding: 'utf8' });
 }
 
-test('Git environment: clears repository locators without changing unrelated settings', () => {
+void test('Git environment: clears repository locators without changing unrelated settings', () => {
   const input = { PATH: '/tools', GIT_INDEX_FILE: '/other/index', git_dir: '/other/.git', GIT_TRACE: '1' };
   assert.deepEqual(repositoryGitEnvironment(input), { PATH: '/tools', GIT_TRACE: '1' });
   assert.equal(input.GIT_INDEX_FILE, '/other/index');
 });
 
-test('Git environment: fixtures and CLI cannot alter a caller-provided external index', (t) => {
+void test('Git environment: fixtures and CLI cannot alter a caller-provided external index', (t) => {
   const caller = fixture(t);
   const index = join(caller, '.git', 'index');
   const before = readFileSync(index);
@@ -301,7 +301,7 @@ test('Git environment: fixtures and CLI cannot alter a caller-provided external 
   }
 });
 
-test('reader/CLI: specified root works from another cwd; CRLF JSON and nonlocale files are accepted', (t) => {
+void test('reader/CLI: specified root works from another cwd; CRLF JSON and nonlocale files are accepted', (t) => {
   const root = fixture(t);
   put(root, 'locale/notes.txt', 'not part of the locale contract');
   put(root, 'locale/README.md', 'not a translated README');
@@ -314,7 +314,7 @@ test('reader/CLI: specified root works from another cwd; CRLF JSON and nonlocale
   assert.match(result.stdout, /Repository contracts passed/);
 });
 
-test('reader: real file deletion, addition, empty JSON set and byte drift are detected', (t) => {
+void test('reader: real file deletion, addition, empty JSON set and byte drift are detected', (t) => {
   const root = fixture(t);
   unlinkSync(join(root, 'locale/README.en.md'));
   assert.match(checkRepository(root).join('\n'), /missing locale\/README.en.md/);
@@ -331,7 +331,7 @@ test('reader: real file deletion, addition, empty JSON set and byte drift are de
   assert.match(checkRepository(root).join('\n'), /at least one JSON/);
 });
 
-test('reader: forbidden artifacts are checked from Git index, not untracked disk contents', (t) => {
+void test('reader: forbidden artifacts are checked from Git index, not untracked disk contents', (t) => {
   const root = fixture(t);
   const path = 'node_modules/测试 package/index.js';
   put(root, path, 'not yet tracked');
@@ -346,7 +346,7 @@ test('reader: forbidden artifacts are checked from Git index, not untracked disk
   assert.match(result.stderr, /node_modules/);
 });
 
-test('reader: unstaged deletion of tracked iOS source fails without inspecting native semantics', (t) => {
+void test('reader: unstaged deletion of tracked iOS source fails without inspecting native semantics', (t) => {
   const root = fixture(t);
   unlinkSync(join(root, hook));
   const errors = checkRepository(root);
@@ -355,7 +355,7 @@ test('reader: unstaged deletion of tracked iOS source fails without inspecting n
   assert.equal(cli(root).status, 1);
 });
 
-test('reader/CLI: missing or malformed manifests and missing locale directories fail closed', (t) => {
+void test('reader/CLI: missing or malformed manifests and missing locale directories fail closed', (t) => {
   const root = fixture(t);
   put(root, 'package.json', '{');
   assert.throws(() => checkRepository(root), /Invalid JSON in package.json/);
@@ -368,7 +368,7 @@ test('reader/CLI: missing or malformed manifests and missing locale directories 
   assert.equal(cli(root).status, 1);
 });
 
-test('CLI: bad arguments and a non-Git root cannot silently pass', (t) => {
+void test('CLI: bad arguments and a non-Git root cannot silently pass', (t) => {
   const root = temporaryRoot(t);
   const noGit = cli(root);
   assert.equal(noGit.status, 1, noGit.stderr);
