@@ -9,7 +9,7 @@
 | Older Harness | Official Typert / Session V3 paths for 0.2.2 RCs, 0.2.1-rc.5 and 0.2.0-rc.2 / rc.1 |
 | Peer range | 0.2.1 / 0.2.2 / 0.2.3 prereleases and stable versions; range acceptance is not runtime validation of every version |
 | TUI | Matching standalone `ds-harness-remote-tui`; core Android Relay flow validated with dsh-TUI 0.20.1 + Harness 0.2.2-rc.1 |
-| DS-Bot | Fixed named routes aligned with 0.4.1 (plus legacy compat); route coverage is not full mobile E2E coverage |
+| DS-Bot | Fixed named routes aligned with 0.4.6 (plus legacy compat for <0.4.6); background-task endpoints return `bot/unsupported` on 0.4.5+ Hosts; route coverage is not full mobile E2E coverage |
 
 Harness 0.2.3-alpha.3 uses React 19 for Web and Desktop. Remote uses the React and slot registry supplied by Harness. The cross-device Relay validation above used 0.2.2-rc.1.
 
