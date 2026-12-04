@@ -93,7 +93,7 @@ REST、Control frame 和普通 Remote message 使用 UTF-8 JSON。工作区上�
 - 对未识别的必需 enum 值 fail closed。
 - 不把原始 parser 错误直接展示给用户。
 
-共享 Control、Relay 和普通 Remote JSON 解码器拒绝同一对象内的重复字段。工作区二进制帧的内嵌 JSON 头使用独立解码器，目前尚未执行相同的重复字段检查。
+共享 Control、Relay、普通 Remote JSON 和工作区二进制帧的 JSON 头均拒绝同一对象内的重复字段。上传请求和读取／下载响应只对头部执行 JSON 校验，头部之后的字节按原样传输。
 自部署 Server 的 REST 入口执行相同检查。转义后相同的字段名也视为重复。
 这些入口拒绝无效 UTF-8。REST 入口返回 `INVALID_MESSAGE`，不返回原始请求内容。
 
@@ -2101,7 +2101,7 @@ Control 和 RPC 的错误码字段均接受非空扩展字符串。子系统扩�
 
 ## 26. Conformance 测试
 
-共享 [Control 与账号向量清单](../fixtures/protocol/v1/manifest.json) 覆盖帧解析、版本与能力协商、凭据格式和大小限制。另有独立的 [Noise IK](../fixtures/crypto/v1/noise-ik.json)、[配对证明](../fixtures/pairing/v1/proof.json)、[二进制工作区响应](../fixtures/protocol/v1/workspace/binary-read.json) 与 [secure message 上限协商](../fixtures/protocol/v1/negotiation/secure-message-limit.json) 向量。
+共享[协议向量清单](../fixtures/protocol/v1/manifest.json)覆盖帧解析、版本与能力协商、凭据格式、大小限制、带内传输升级 RPC 名称和工作区二进制帧头校验。另有独立的 [Noise IK](../fixtures/crypto/v1/noise-ik.json)、[配对证明](../fixtures/pairing/v1/proof.json)、[二进制工作区响应](../fixtures/protocol/v1/workspace/binary-read.json) 与 [secure message 上限协商](../fixtures/protocol/v1/negotiation/secure-message-limit.json) 向量。
 
 以下为实现相应能力时的 conformance 要求，涉及连接状态、授权与文件系统的行为还需用端点测试验证。
 
@@ -2358,7 +2358,7 @@ Only the selected connection starts Noise and subsequent business RPCs. Close lo
 
 ### Optional in-band live transport upgrade (`remote.transport.upgrade.v1`)
 
-The current Host router accepts the five upgrade methods below, with payload schemas in [transport-upgrade.ts](../packages/protocol/src/transport-upgrade.ts). The shared `rpcMethods` enum does not yet list these methods.
+The shared `rpcMethods` enum and the Host router use the same list of five upgrade methods. The Host validates their parameters using the [transport upgrade schemas](../packages/protocol/src/transport-upgrade.ts).
 
 When the Host advertises `remote.transport.upgrade.v1` in `harness.transport.describe`, a Client that completed its authenticated Noise IK session immediately over Relay may negotiate higher-tier WebRTC DataChannels (`TURN -> P2P -> LAN`) in-band without rotating Noise keys, resetting stream subscriptions, or altering the Relay Server:
 

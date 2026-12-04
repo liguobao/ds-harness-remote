@@ -18,6 +18,7 @@ import {
   attentionRpcMethods,
   WORKSPACE_GIT_CAPABILITY,
   WORKSPACE_GIT_METHODS,
+  TRANSPORT_UPGRADE_METHODS,
   WORKSPACE_GIT_TURN_CAPABILITY,
   createRpcError,
   createRpcResponse,
@@ -114,11 +115,7 @@ const apiMethods = new Set([
   'workspace.upload.chunk.binary',
   'workspace.upload.commit',
   'workspace.upload.abort',
-  'remote.transport.upgrade.offer',
-  'remote.transport.upgrade.ice',
-  'remote.transport.upgrade.activate',
-  'remote.transport.upgrade.drain',
-  'remote.transport.upgrade.abort',
+  ...TRANSPORT_UPGRADE_METHODS,
 ])
 
 export const HOST_CAPABILITIES = [

@@ -2,7 +2,7 @@
 
 These fixtures define stable protocol examples for all implementations.
 
-`manifest.json` lists the control, negotiation, and account suites consumed by the conformance runner. Consumers must reject unknown fixture format versions.
+`manifest.json` lists the control, negotiation, account, and workspace suites consumed by the conformance runner. Consumers must reject unknown fixture format versions.
 
 Each case has a unique name, an operation, an input, and an expected result.
 
@@ -26,7 +26,9 @@ Fixture files must remain valid JSON. Do not use comments or language-specific n
 - `parseDeviceTokenPair` validates device access and refresh credentials.
 - `parseBrowserAuthorizationExchangeRequest` validates a Browser credential exchange request.
 - `parseBrowserAuthorizationExchangeResponse` validates Browser device credentials and account data.
+- `parseRpcRequestPayload` checks the shared RPC request shape and method name. The [transport upgrade cases](negotiation/transport-upgrade-rpc.json) cover all five registered names and an unknown method.
 - `parseRpcErrorPayload` validates one Remote RPC error payload.
+- `decodeBinaryWorkspaceFrame` decodes the [upload and read header cases](workspace/binary-headers.json). Concatenate the eight bytes in `prefixHex`, the four-byte big-endian UTF-8 byte length of `headerJson`, the verbatim UTF-8 header, and the raw bytes in `bodyHex`. Preserve duplicate keys and JSON escapes when constructing the frame.
 - `encodeControlFrameWithLimits` validates and encodes a Control frame with negotiated limits.
 - `decodeControlFrameWithLimits` decodes a Control frame with negotiated limits.
 - `decodeRelayDataFrameWithLimits` decodes a frame from the independent Relay data socket with negotiated limits.
