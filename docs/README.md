@@ -42,4 +42,4 @@
 - 协议变化同步 `protocol.md`、共享 schema 与消费端，不另建重复契约。
 - 临时验收、发布评审、机器地址、日志、截图、单次构建的产物哈希及性能采样不放进长期文档目录。需要复现的操作保留在测试或工具 README，现场结果放 Issue/PR 或本地忽略目录。
 
-本仓库提供 Plugin、移动端、Browser Launcher、共享包和单账号自部署 Server。完整多账号 Server、Remote Web 会话 UI 与 Admin 在独立仓库维护。Mock Host 是冻结的旧协议互操作工具，不作为新功能入口。
+本仓库提供 Plugin、移动端、Browser Launcher、共享包和单账号自部署 Server。完整多账号 Server、Remote Web 会话 UI 与 Admin 在独立仓库维护。

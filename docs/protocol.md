@@ -19,7 +19,7 @@
 
 - `packages/protocol` 的类型、schema、编解码和版本校验
 - Plugin 的官方 Typert / Session V3 tunnel、加密、重连和 capability 行为
-- Android / iOS 共享 Client、HarmonyOS 原生 Client、Browser Launcher，以及冻结的 Mock Host 与互操作向量
+- Android / iOS 共享 Client、HarmonyOS 原生 Client、Browser Launcher 和协议互操作向量
 
 `apps/server` 实现本文的单账号注册/刷新、设备发现、Control、WebRTC signaling/TURN credential 与 Relay 子集；范围见 [最小 Server](../apps/server/README.md)。其余多账号、主机匹配码、Browser 授权、独立 Relay attach/resume 与 Admin 能力仍属于独立 Server，不得把未实现的能力声明为可用。
 
@@ -2133,7 +2133,7 @@ UI 排版、静态说明和 Admin 普通筛选不属于协议 conformance。
 - Noise library 和握手 transcript 已固定。
 - Server 只解析 control envelope，不解析 relay plaintext。
 - Host Typert bridge allowlist 与真实 Harness API 一致。
-- Web/Host/Mock Host 至少两两互操作。
+- 验证 Remote Web 与 Host Plugin 的互操作。
 
 ### CodeX Session workspace and terminal scope
 

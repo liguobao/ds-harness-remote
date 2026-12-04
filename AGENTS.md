@@ -19,7 +19,6 @@
 - `apps/browser`：Chrome/Edge MV3 启动器（换独立凭据开同源 Remote Web，无登录/传输/会话 UI）。
 - `packages/{protocol,crypto,webrtc,client-core}` & `fixtures/`：共享协议/加密/传输/客户端库与一致性向量。
 - `apps/server`：最小自部署 Server（单账号环境变量、JSON 凭据与 refresh 恢复、Noise/Control 盲转发、可选 WebRTC/TURN、密文 Relay、Web 登录/状态页、Docker/Compose）。
-- `examples/mock-host`：冻结的旧协议互操作工具，不加新功能。
 
 ### 禁止实现
 - 多账号 Server、Remote Web 会话 UI、Admin 前后端、数据库/migration/队列、K8s/Terraform，及 `apps/server-web`、`apps/web` 或空 Web/UI 目录。
@@ -30,7 +29,6 @@
 ```text
 apps/        android/  ios/  browser/  harmony/  server/
 packages/    app-core/  plugin/  tui/  tui-plugin/  protocol/  crypto/  webrtc/  client-core/
-examples/    mock-host/
 fixtures/    crypto/  pairing/  protocol/
 scripts/     install.sh、bundle/WebRTC/场景/基准校验
 docs/        README.md、protocol.md、compatibility*.md、TODO.md、CHANGELOG.md、design/

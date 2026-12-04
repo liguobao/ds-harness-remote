@@ -27,7 +27,6 @@
 
 ### 明确不在本仓库范围内
 
-- `examples/mock-host` 是冻结的旧协议互操作工具，不再新增功能。
 - 本仓库**不包含**多账号 Server、Remote Web 会话 UI、Admin 前后端、数据库/迁移/队列以及 Kubernetes/Terraform 配置。[`docs/server.md`](docs/server.md) 仅用于记录完整站点的协议与接口设计，不代表 `apps/server` 已实现其中全部能力。
 
 ## 环境要求与快速开始
@@ -119,7 +118,7 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 本仓库采用轻量级编辑器基线与静态检查，不额外引入格式化工具或 Git hooks：
 
 - **编辑器与换行约定**：[`.editorconfig`](.editorconfig) 统一 UTF-8、LF 换行、2 空格缩进、末尾换行与尾随空白清理，并对 `*.md`、`*.patch`、`packages/plugin/dist/*.js` 和 `Makefile` 设有专项覆盖。[`.gitattributes`](.gitattributes) 强制 `*.sh` 脚本保持 LF，并保留受跟踪插件产物与 `*.patch` 的空白豁免。
-- **TypeScript 与 React 静态检查**：[`.oxlintrc.json`](.oxlintrc.json) 配置了类型感知 **Oxlint**（`oxlint` + `oxlint-tsgolint`），通过 `pnpm exec oxlint --type-aware --quiet packages apps scripts` 运行。`error` 级规则阻断 `react/rules-of-hooks`、`typescript/no-floating-promises`、`typescript/no-misused-promises`（`checksVoidReturn.attributes: false`）与一组精选核心正确性规则（如 `no-debugger`、`no-unreachable`、`no-dupe-keys`）；`react/exhaustive-deps` 与 `eslint/no-unused-vars`（忽略 `_` 前缀）为 `warn`。检查会自动忽略生成产物、第三方与原生工程目录（如 `dist/`、`generated/`、`vendor/`、`apps/harmony/`、`examples/mock-host/`、`fixtures/` 等），并在 `**/tests/**`、`*.test.ts(x)` 与 `scripts/transport-bench/**` 中放宽 `react/rules-of-hooks` 与 `typescript/no-misused-promises`（完整配置见 [`.oxlintrc.json`](.oxlintrc.json)）。
+- **TypeScript 与 React 静态检查**：[`.oxlintrc.json`](.oxlintrc.json) 配置了类型感知 **Oxlint**（`oxlint` + `oxlint-tsgolint`），通过 `pnpm exec oxlint --type-aware --quiet packages apps scripts` 运行。`error` 级规则阻断 `react/rules-of-hooks`、`typescript/no-floating-promises`、`typescript/no-misused-promises`（`checksVoidReturn.attributes: false`）与一组精选核心正确性规则（如 `no-debugger`、`no-unreachable`、`no-dupe-keys`）；`react/exhaustive-deps` 与 `eslint/no-unused-vars`（忽略 `_` 前缀）为 `warn`。检查会自动忽略生成产物、第三方与原生工程目录（如 `dist/`、`generated/`、`vendor/`、`apps/harmony/`、`fixtures/` 等），并在 `**/tests/**`、`*.test.ts(x)` 与 `scripts/transport-bench/**` 中放宽 `react/rules-of-hooks` 与 `typescript/no-misused-promises`（完整配置见 [`.oxlintrc.json`](.oxlintrc.json)）。
 - **未配置的工具**：本仓库依然**未配置** ESLint、Prettier、Biome、`commitlint` 或 Husky Git hooks。静态检查由严格 TypeScript（`tsconfig.base.json` 启用 `strict: true`，`packages/app-core` 另启用 `noUncheckedIndexedAccess: true`）、Oxlint、ShellCheck（针对受跟踪的非 `zsh` `*.sh` 脚本）与仓库自定义校验脚本共同承担。
 
 修改代码时请保持与所在子树现有风格一致，避免顺带格式化无关文件：
