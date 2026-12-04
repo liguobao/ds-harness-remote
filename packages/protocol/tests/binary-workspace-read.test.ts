@@ -1,0 +1,32 @@
+import { readFileSync } from 'node:fs'
+import { expect, it } from 'vitest'
+import { decodeMessage, encodeMessage, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES } from '../src/index.js'
+
+const fixture = JSON.parse(readFileSync(new URL(
+  '../../../fixtures/protocol/v1/workspace/binary-read.json', import.meta.url,
+), 'utf8'))
+const message = fixture.message
+message.payload.result.data = Uint8Array.from(message.payload.result.data)
+const frame = Uint8Array.from(Buffer.from(fixture.frameHex, 'hex'))
+
+it('matches the binary workspace response fixture on encode and decode', () => {
+  expect(encodeMessage(message)).toEqual(frame)
+  const view = new Uint8Array(frame.length + 7)
+  view.set(frame, 7)
+  expect(decodeMessage(view.subarray(7))).toEqual(message)
+})
+
+it('rejects invalid binary workspace response frames', () => {
+  for (const end of [5, 11, frame.length - 3]) {
+    expect(() => decodeMessage(frame.subarray(0, end))).toThrow()
+  }
+  const badVersion = frame.slice()
+  badVersion[5] = 2
+  expect(() => decodeMessage(badVersion)).toThrow()
+  const badHeader = frame.slice()
+  new DataView(badHeader.buffer).setUint32(8, 4097)
+  expect(() => decodeMessage(badHeader)).toThrow()
+  const tooLarge = new Uint8Array(frame.length + WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES)
+  tooLarge.set(frame)
+  expect(() => decodeMessage(tooLarge)).toThrow()
+})

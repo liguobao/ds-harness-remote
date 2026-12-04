@@ -825,6 +825,8 @@ describe('session upstream failure diagnostics', () => {
                 } else {
                   fake.stdout.write(`${JSON.stringify({ id: msg.id, result: { turn: { id: 'turn-live' } } })}\n`)
                 }
+              } else if (msg.id !== undefined) {
+                fake.stdout.write(`${JSON.stringify({ id: msg.id, error: { code: -32601, message: 'Method not found' } })}\n`)
               }
             }
           })

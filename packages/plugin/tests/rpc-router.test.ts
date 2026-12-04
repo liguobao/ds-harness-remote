@@ -379,7 +379,7 @@ function createRouter(
   pluginRoute?: PluginRouteBridge,
 ): RpcRouter {
   const bridge = Object.keys(overrides).length === 0 ? undefined : {
-    closeAll: vi.fn(async () => undefined), ...overrides,
+    closeAll: vi.fn(async () => undefined), supportsBinaryWorkspaceRead: () => false, ...overrides,
   } as unknown as HarnessRemoteBridge
   return new RpcRouter(undefined, logger, undefined, bridge, capabilities, codex, undefined, undefined, workspaceTypes, pluginRoute)
 }
