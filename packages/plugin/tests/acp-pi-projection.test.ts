@@ -149,6 +149,38 @@ describe('PI ACP projection isolation', () => {
       expect(messages.some((event: any) => event.data.message.id === final.message.id)).toBe(false)
     } finally { await target.close() }
   })
+  it('projects live PI bash calls from their command title when pi-acp sends no rawInput', async () => {
+    const client = fakePi()
+    let receive!: (frame: AgentAcpFrameData) => void
+    vi.mocked(client.openStream).mockImplementation(async (_id, handler) => { receive = handler; return { close: async () => undefined } })
+    const target = new AcpVirtualHarness(client, { deviceId: 'host', name: 'Host' }, 'pi')
+    const signal = new AbortController().signal
+    const update = (value: Record<string, unknown>) => receive({ frame: { method: 'session/update', params: { sessionId: 'saved', update: value } } } as AgentAcpFrameData)
+    try {
+      await target.selectOrCreateWorkspace('/project')
+      expect(await target.dispatch('session/prompt', { args: { request: { sessionId: 'pi:saved', content: [{ type: 'text', text: 'run' }] } } }, signal)).toMatchObject({ ok: true })
+      // Mirrors pi-acp 0.0.35: bash carries the command in `title`, no `rawInput`.
+      update({ sessionUpdate: 'tool_call', toolCallId: 'bash-1', title: 'printf output', kind: 'execute', status: 'pending', content: [{ type: 'terminal', terminalId: 'bash-1' }], _meta: { terminal_info: { terminal_id: 'bash-1', cwd: '/project' } } })
+      // The execution-start update repeats no title/kind; the remembered command must survive.
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'bash-1', status: 'in_progress' })
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'bash-1', status: 'completed', _meta: { terminal_output: { data: 'output' }, terminal_exit: { exit_code: 0 } } })
+      update({ sessionUpdate: 'tool_call', toolCallId: 'bash-2', title: 'bash', kind: 'execute', status: 'in_progress' })
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'bash-2', status: 'completed', _meta: { terminal_exit: { exit_code: 1 } } })
+      update({ sessionUpdate: 'prompt_completed', stopReason: 'end_turn' })
+      const history: any = await target.dispatch('session/history', { args: { request: { sessionId: 'pi:saved' } } }, signal)
+      const calls = history.value.records.filter((row: any) => row.event.type === 'tool/call').map((row: any) => row.event.data)
+      expect(calls).toEqual([
+        { turn: 1, step: 1, callId: 'bash-1', toolCallId: 'bash-1', name: 'printf output', toolName: 'printf output', arguments: JSON.stringify({ command: 'printf output' }), status: 'running' },
+        // A bare `bash` label is not a command line: no fabricated arguments.
+        { turn: 1, step: 1, callId: 'bash-2', toolCallId: 'bash-2', name: 'bash', toolName: 'bash', arguments: '', status: 'running' },
+      ])
+      const results = history.value.records.filter((row: any) => row.event.type === 'tool/result').map((row: any) => row.event.data.message.content[0])
+      expect(results).toEqual([
+        { type: 'tool-result', toolCallId: 'bash-1', content: [{ type: 'text', text: 'output' }] },
+        { type: 'tool-result', toolCallId: 'bash-2', content: [] },
+      ])
+    } finally { await target.close() }
+  })
   it('uses PI scoped workspace/session ids and routes prompts/tools only to PI', async () => {
     const client = {
       createSession: vi.fn(async () => ({ sessionId: 'pi-session' })),

@@ -3,11 +3,12 @@ import { PassThrough } from 'node:stream'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { describe, expect, it, vi } from 'vitest'
 import { AntigravityNativeAcpClient } from '../src/acp/adapters/antigravity-acp.js'
+import type { AcpSessionRetentionOptions } from '../src/acp/adapters/cursor-process.js'
 import { ClaudeAcpClient } from '../src/acp/adapters/claude-process.js'
 import { sliceAcpHistoryEvents } from '../src/acp/history-pagination.js'
 
 type Wire = Record<string, any>
-function setup(handle?: (message: Wire, process: ReturnType<typeof fakeProcess>, index: number) => boolean) {
+function setup(handle?: (message: Wire, process: ReturnType<typeof fakeProcess>, index: number) => boolean, retention?: AcpSessionRetentionOptions) {
   const children: ReturnType<typeof fakeProcess>[] = []
   const client = new ClaudeAcpClient('claude-test', undefined, () => {
     const child = fakeProcess()
@@ -22,7 +23,7 @@ function setup(handle?: (message: Wire, process: ReturnType<typeof fakeProcess>,
       }
     })
     return child.child
-  })
+  }, retention)
   return { client, children }
 }
 function fakeProcess() {
@@ -175,7 +176,9 @@ describe('Claude isolated history and live session recovery', () => {
       await expect(client.call('session/load', { sessionId: created.sessionId, cwd: '/tmp' })).resolves.toEqual(created)
       expect(children[0].sent.some(m => m.method === 'session/load')).toBe(false)
       for (let i = 0; i < 29; i++) await client.call('session/load', { sessionId: `saved-${i}`, cwd: '/tmp' })
-      await expect(client.call('session/load', { sessionId: 'overflow', cwd: '/tmp' })).rejects.toMatchObject({ code: 'ACP_PROCESS_LIMIT' })
+      await client.call('session/load', { sessionId: 'overflow', cwd: '/tmp' })
+      expect(client.isSessionLoaded(created.sessionId)).toBe(false)
+      expect(client.isSessionLoaded('overflow')).toBe(true)
       // History has its own process/slot, even when the live retention limit is full.
       await expect(client.history('saved-0', '/tmp')).resolves.toEqual([])
       children[0].child.kill('SIGTERM')
@@ -183,6 +186,62 @@ describe('Claude isolated history and live session recovery', () => {
       await client.call('session/load', { sessionId: created.sessionId, cwd: '/tmp' })
       expect(children[2].sent.some(m => m.method === 'session/load')).toBe(true)
     } finally { await client.close() }
+  })
+
+  it('prefers idle sessions without streams, serializes close with reload, and restores metadata', async () => {
+    const closes: Wire[] = []
+    const { client, children } = setup((message, child) => {
+      if (message.method === 'initialize') {
+        child.reply(message, { agentCapabilities: { sessionCapabilities: { close: {} } } })
+        return true
+      }
+      if (message.method === 'session/close') {
+        closes.push(message)
+        return true
+      }
+      if (message.method === 'session/load') {
+        const id = message.params.sessionId
+        child.update(id, { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'review' }] })
+        child.reply(message, { models: { currentModelId: 'sonnet', availableModels: [{ modelId: 'sonnet', name: 'Sonnet' }] } })
+        return true
+      }
+      return false
+    }, { hasOpenStream: id => id === 'saved-0', isSessionPinned: id => id === 'saved-1' })
+    try {
+      await client.start()
+      for (let i = 0; i < 30; i++) await client.call('session/load', { sessionId: `saved-${i}`, cwd: '/tmp' })
+      const overflow = client.call('session/load', { sessionId: 'overflow', cwd: '/tmp' })
+      expect(closes[0]?.params).toEqual({ sessionId: 'saved-2' })
+      expect(client.lastHistoryMetadata('saved-2')?.commands).toEqual([{ name: 'review' }])
+      const reload = client.call('session/load', { sessionId: 'saved-2', cwd: '/tmp' })
+      expect(closes[1]?.params).toEqual({ sessionId: 'saved-3' })
+      children[0].reply(closes[1], {})
+      await tick()
+      expect(children[0].sent.filter(m => m.method === 'session/load' && m.params.sessionId === 'saved-2')).toHaveLength(1)
+      children[0].reply(closes[0], {})
+      await Promise.all([overflow, reload])
+      expect(client.isSessionLoaded('saved-0')).toBe(true)
+      expect(client.isSessionLoaded('saved-1')).toBe(true)
+      await expect(client.call('dsh/sessionModels', { sessionId: 'saved-2' })).resolves.toMatchObject({ current: { model: 'sonnet' } })
+      await expect(client.call('dsh/sessionCommands', { sessionId: 'saved-2' })).resolves.toEqual({ commands: [{ name: 'review' }] })
+    } finally { await client.close() }
+  })
+
+  it('rejects the 31st live session when every slot has a running prompt', async () => {
+    const { client } = setup(message => message.method === 'session/prompt')
+    const prompts: Promise<unknown>[] = []
+    try {
+      await client.start()
+      for (let i = 0; i < 30; i++) {
+        const sessionId = `busy-${i}`
+        await client.call('session/load', { sessionId, cwd: '/tmp' })
+        prompts.push(client.call('session/prompt', { sessionId, prompt: [] }).catch(error => error))
+      }
+      await expect(client.call('session/new', { cwd: '/tmp' })).rejects.toMatchObject({ code: 'ACP_PROCESS_LIMIT' })
+    } finally {
+      await client.close()
+      await Promise.all(prompts)
+    }
   })
 
   it('reserves one history slot and closes pending startup/load during shutdown', async () => {

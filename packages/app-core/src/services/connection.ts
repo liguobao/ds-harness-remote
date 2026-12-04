@@ -5,6 +5,7 @@ import {
   ATTENTION_INBOX_CAPABILITY,
   ATTENTION_SIGNAL_CAPABILITY,
   DSH_WEB_CAPABILITY,
+  DSH_WEB_SERVICE_CAPABILITY,
   DSH_WEB_LAN_CAPABILITY,
   DSH_WEB_LAN_IPV6_CAPABILITY,
   LAN_UPLOAD_CAPABILITY,
@@ -86,6 +87,7 @@ export class AndroidRemoteConnection {
   private sameLinkIpv6Endpoints: readonly string[] = []
   private sameLinkIpv6PairProbe = false
   private dshWeb = false
+  private dshWebService = false
   private lanUploads?: LanUploadRoutes
   private sessionEventsSupported = false
   private workspaceGitSupported = false
@@ -381,6 +383,7 @@ export class AndroidRemoteConnection {
     this.attentionInboxSupported = features.capabilities.includes(ATTENTION_INBOX_CAPABILITY)
     this.attentionClient = createRemoteAttentionClient(createAttentionRpcTransport(core))
     this.dshWeb = features.capabilities.includes(DSH_WEB_CAPABILITY)
+    this.dshWebService = features.capabilities.includes(DSH_WEB_SERVICE_CAPABILITY)
     this.codexAvailable = features.capabilities.includes('codex.appserver.transfer.v1')
       && remoteWorkspaceTypeAvailable(features.capabilities, features.workspaceTypes, 'codex', 'codex.appserver.v1')
     if (this.codexAvailable) this.codex ??= new CodexRemoteClient(core, true)
@@ -516,6 +519,8 @@ export class AndroidRemoteConnection {
     const mode = this.getStats()?.mode
     return this.core !== undefined && (this.dshWeb || (this.lanWeb && (mode === 'LAN' || (this.lanWebIpv6 && mode === 'P2P'))))
   }
+
+  supportsDshWebService(): boolean { return this.core !== undefined && this.dshWebService }
 
   supportsDshWebTunnel(): boolean { return this.core !== undefined && this.dshWeb }
 

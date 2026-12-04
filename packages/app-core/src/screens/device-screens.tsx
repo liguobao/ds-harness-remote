@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { dshWebServicePortsSchema } from '@dsh-remote/protocol'
 import { AnimatedEllipsis } from '../ui/animated-ellipsis'
 import { ActivityIndicator, BackHandler, StyleSheet, Text, View } from 'react-native'
 import { Alert } from '../ui/alert'
@@ -293,12 +294,26 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
     return () => { active = false }
   }, [])
   useAppStore(state => state.language)
-  const [webRpc, setWebRpc] = useState<ReturnType<typeof requireConnectionRpc>>()
+  const [web, setWeb] = useState<{ rpc: ReturnType<typeof requireConnectionRpc>; port?: number }>()
   const isSelected = selected?.deviceId === device.deviceId
   const isConnected = isSelected && connection.phase === 'connected'
   const webAvailable = isConnected && requireConnectionRpc().supportsDshWeb
+  const serviceAvailable = isConnected && requireConnectionRpc().supportsDshWebService
+  const [webPorts, setWebPorts] = useState<number[]>([])
+  const [webPortsRevision, setWebPortsRevision] = useState(0)
   useEffect(() => {
-    if (!isConnected) setWebRpc(undefined)
+    setWebPorts([])
+    if (!serviceAvailable) return
+    const stop = new AbortController()
+    void requireConnectionRpc()('loopback.call', { op: 'describe' }, stop.signal).then(result => {
+      if (stop.signal.aborted) return
+      const parsed = dshWebServicePortsSchema.safeParse(result)
+      if (parsed.success) setWebPorts(parsed.data.ports)
+    }).catch(() => undefined)
+    return () => stop.abort()
+  }, [serviceAvailable, device.deviceId, webPortsRevision])
+  useEffect(() => {
+    if (!isConnected) setWeb(undefined)
   }, [isConnected])
 
   const trustAndContinue = async () => {
@@ -315,7 +330,7 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
 
   return (
     <View style={styles.flex}>
-      {webRpc && isConnected && <DshWebScreen rpc={webRpc} hostName={device.name} onClose={() => setWebRpc(undefined)} />}
+      {web && isConnected && <DshWebScreen rpc={web.rpc} port={web.port} hostName={device.name} onClose={() => setWeb(undefined)} />}
       <BlurHeaderFrame header={<TopBar title={zhCN.devices.title} onBack={onBack} />}>
         <Screen>
           <View style={[styles.contentColumn, landscape && { maxWidth: contentMaxWidth }]}>
@@ -356,7 +371,7 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
                     <Button label={zhCN.devices.secureConnect} onPress={onConnect} disabled={!device.online} />
                   </View>
                 : <>
-                    {(onWorkspaces !== undefined || webAvailable) && (
+                    {(onWorkspaces !== undefined || webAvailable || serviceAvailable) && (
                       <View style={styles.quickActions}>
                         {onWorkspaces !== undefined && (
                           <Button label={zhCN.devices.viewWorkspaces} icon={MessageSquareText} onPress={onWorkspaces} />
@@ -365,9 +380,17 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
                           <Button
                             label={zhCN.dshWeb.open}
                             variant={onWorkspaces !== undefined ? 'tinted' : 'primary'}
-                            onPress={() => setWebRpc((current: ReturnType<typeof requireConnectionRpc> | undefined) => current ?? requireConnectionRpc())}
+                            onPress={() => setWeb(current => current ?? { rpc: requireConnectionRpc() })}
                           />
                         )}
+                        {serviceAvailable && (
+                          <Button label={`Web · ${zhCN.common.refresh}`} variant="tinted"
+                            onPress={() => setWebPortsRevision(revision => revision + 1)} />
+                        )}
+                        {webPorts.map(port => (
+                          <Button key={port} label={`Web · ${port}`} variant="tinted"
+                            onPress={() => setWeb(current => current ?? { rpc: requireConnectionRpc(), port })} />
+                        ))}
                       </View>
                     )}
 

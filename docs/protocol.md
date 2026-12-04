@@ -605,9 +605,20 @@ Noise transport 单消息最大为 65,535 bytes（包含 AEAD tag）。编码后
 超过 48 KiB 时，发送方必须先切成 DSH secure fragments，再逐片 Noise 加密。fragment
 使用 binary plaintext：`DSHF` magic、1-byte version、32-bit messageId、16-bit index、
 16-bit total、32-bit totalBytes 和最多 48 KiB payload。接收方只在同一 authenticated
-channel 内按 messageId 重组，最多接受 4 MiB 的完整消息和 8 个并行重组；重复、乱序、
+channel 内按 messageId 重组，默认最多接受 4 MiB 的完整消息和 8 个并行重组；重复、乱序、
 长度不一致或超限必须关闭 secure channel。小消息继续直接使用 Remote message JSON，
 保持兼容和低开销。
+
+新版桌面和 Android/iOS Client 在加密的 `harness.transport.describe` 中读到
+`remote.secure.16m.v1` 后可发送
+`remote.secure.negotiate { maxMessageBytes: 16777216 }`。支持的 Host 返回相同字段，Client
+收到确认后将该连接的收发上限提高到 16 MiB。旧 Host 返回 `METHOD_NOT_FOUND` 或
+`FEATURE_NOT_SUPPORTED` 时继续使用 4 MiB。协商对 LAN、P2P、TURN 和 Relay 一致，重连
+重新协商。分片格式和 48 KiB 负载不变，接收端按声明长度将并行重组总预算限制在 32 MiB。
+Relay 上超过 4 MiB 的完整消息按约 1 MiB/s 平滑发送，同时执行既有 socket 背压检查。
+
+ACP `workspaceFiles/*` 只读调用收到 `RESPONSE_TOO_LARGE` 时可通过 ACP transfer 路径
+重试一次。终端写入等有副作用的调用保留原错误。
 
 每方向维护独立 nonce/counter。重复、过旧、认证失败、超限或连接不匹配 frame 必须关闭 secure channel。达到 Noise 实现建议的消息/字节阈值时 rekey 或重建 connection。
 
@@ -945,6 +956,9 @@ Host handshake 的 capability 例子：
   "harness.remote.v1",
   "harness.remote.transfer.v1",
   "harness.remote.stream.transfer.v1",
+  "workspace.download.binary.v1",
+  "workspace.download.chunk.1m.v1",
+  "workspace.read.binary.v1",
   "remote.compaction.async.v1",
   "remote.session.events.v1",
   "remote.session.list.archive-filter.v1",
@@ -1218,7 +1232,7 @@ Host 设置平面允许已认证且通过本地 identity 固定的 Remote peer �
 
 Open Params：`{ "streamId", "endpoint", "payload" }`；Close Params：`{ "streamId" }`。
 `endpoint` 可为 allowlisted stream Remote（例如 `workspace/follow`、`session/follow`、
-`session/control`）或 `$events`。每个 authenticated connection 最多 16 条 alpha stream；
+`session/control`）或 `$events`。每个 authenticated connection 最多 64 条 Harness Remote stream；
 stream id、取消和断开清理均按 `connectionId` 隔离。
 
 `session/follow` 与 `session/page` 复用官方 `SessionAddress`：仅 catalog 明确标记
@@ -1309,6 +1323,48 @@ permission id、decision enum 或额外响应状态机。
 扩展可调用业务面。Host 执行端点后才检查响应大小。直接调用收到 `RESPONSE_TOO_LARGE` 时，Client 仅可对明确列为可重放的只读端点通过分块路径重试一次。写操作、命令、审批和未知端点必须返回原错误，避免重复执行。其他错误不得触发隐式重试。
 
 输入 open 为 `{transferId,totalBytes,totalChunks}`，chunk 为 `{transferId,index,data}`，commit 为 `{transferId}`；大响应返回 `{kind:"chunked",transferId,totalBytes,totalChunks}`，由 `{transferId,index}` 按序 read，最后 close。chunk 解码后最多 512 KiB；重复 ID、乱序、非规范编码、长度不符或跨连接句柄均拒绝，断线清理该连接全部 transfer。
+
+#### `workspace.read.binary.v1`
+
+桌面 Client 仅在加密连接的 `harness.transport.describe` 返回此能力时，才对无 range 的
+`workspaceFiles/readBytes` 使用以下路径。Host 在 Harness 0.2.2 及以上公开此能力。
+缺少能力时沿用 `harness.remote.call` 和原有 Base64 分块回退。旧 Client 调用新 Host 的原有
+RPC 时仍收到原有格式。显式字节窗口继续使用原有 RPC。
+
+- `workspace.read.binary.open` 接收 `{payload:{args}}`，通过相同的已认证
+  `workspaceFiles/readBytes` 入口验证会话和路径。桌面整文件读取沿用当前连接的上传额度，
+  同时受 Harness 整文件能力约束。普通 Relay/TURN 与未知路径最多 20 MiB，会员 Relay/TURN
+  与 LAN/P2P 直连最多 32 MiB。原有 Base64 整文件读取同样校验额度。成功返回
+  `{kind:"chunked",transferId,totalBytes,totalChunks,metadata}`，元数据保留原响应值的其他字段。
+  空文件和 Gateway 业务错误返回 `{kind:"inline",response}`。
+- `workspace.read.binary.chunk` 接收 `{transferId,index}`，索引从 0 开始。响应携带
+  `kind:"workspace.binary.chunk"`、匹配的 ID 和索引，以及最多 512 KiB 原始字节。
+  句柄绑定当前连接，沿用现有输出 transfer 数量上限与 idle 回收。逐块读取时重查连接额度，
+  额度降低且文件超限时释放句柄。必须按序读取，结束或失败后
+  用 `harness.remote.transfer.close` 释放。Client 校验每块长度和顺序后还原 `Uint8Array`。
+- 二进制响应编码为 8 字节前缀 `44 53 48 52 44 01 00 00`、4 字节大端 JSON 头长度、
+  UTF-8 JSON 头和原始文件字节。JSON 头是去除 `result.data` 的普通 `rpc.response`，
+  最多 4 KiB。原始负载至少 1 字节。共享编解码器允许已协商的原文件下载块最大 1 MiB，
+  整图预览仍使用 512 KiB。整个响应仍由既有 Noise 加密和 48 KiB secure fragments
+  承载。固定向量见 [binary-read.json](../fixtures/protocol/v1/workspace/binary-read.json)。
+
+#### `workspace.download.binary.v1`
+
+支持该能力的桌面端可从工作区文件或图片的右键菜单下载原文件。它沿用
+`workspaceFiles/stat` 和显式范围的 `workspaceFiles/readBytes` 权限，绕过整文件预览的
+32 MiB 缓冲。普通 Relay/TURN 与未知路径最多 20 MiB，有效会员 Relay/TURN 最多 100 MiB。
+LAN/P2P 直连每个文件最多 1 GiB。Host 不写入文件。
+
+- `workspace.download.open` 接收 `{sessionId,path}`，绑定当前加密连接和当时的文件标识，
+  返回 `{transferId,totalBytes}`。Host 声明 `workspace.download.chunk.1m.v1` 时，Client 可传入
+  `chunkBytes:1048576` 并验证 Host 在描述符中确认该值。未请求时使用 512 KiB，描述符维持原格式。
+  每连接最多两个下载。空文件无需读块。
+- `workspace.download.chunk` 接收 `{transferId,index}`，顺序读取不超过已协商块大小的原始
+  字节，使用同一二进制响应格式。Host 每块复核路径、文件版本、范围和当前传输额度，
+  最后一块发出前再次查询文件版本。变更、额度不足或乱序时终止。完成、断线或
+  `workspace.download.close` 都会释放句柄，空闲句柄按既有 transfer 超时回收。
+- 桌面端通过认证后的本机控制路由领取短时一次性票据，浏览器通过同源的附件响应保存文件。
+  票据绑定当前 Remote 连接。浏览器取消时关闭远端下载，响应按 HTTP 背压逐块获取。
 
 
 新版 DSH 0.1.6 的 `permissions` Session 投影仅保留 `currentValue`；选项通过官方
@@ -1424,7 +1480,8 @@ Codex 专用 API。Host 通过 `acp.enabled` 和 `acp.backends` 独立配置 Cur
 与真实 cwd 校验后，可以读取其他 Remote 连接正在使用的会话历史，包括活动回复期间；
 读取不得取得或转移 live session owner。Pi / Claude / OpenCode 使用独立 history reader，
 不向 live stream 重放历史。`session/load`、Prompt、cancel、模型切换、审批和工具的既有
-归属与权限检查保持不变。
+归属与权限检查保持不变。若上游回放提供模型目录，响应可附带 `models`，其结构与
+`dsh/sessionModels` 响应一致。
 
 OpenCode 原生归档要求 `agent.acp.opencode.archive.v1`。`dsh/sessionArchive` 的严格参数
 为 `{ backend: "opencode", sessionId: nativeId }`，不接受 Client cwd、URL 或附加 payload。
@@ -2019,7 +2076,7 @@ pong 回显 nonce。Heartbeat 不能携带业务数据。
 | Host registration code TTL | 10 min |
 | Control JSON frame | 64 KiB |
 | Relay Control JSON frame | 1 MiB |
-| Reassembled secure message | 4 MiB |
+| Reassembled secure message | 4 MiB by default, 16 MiB after negotiation |
 | Harness business transfer chunk（解码后） | 512 KiB |
 | Harness ApiProxy / Typert Remote transfer | 288 MiB；每连接输入/输出各 2 个；2 min idle |
 | Codex App Server transfer | 512 KiB chunk；288 MiB；每连接输入/输出各 2 个；2 min idle |
@@ -2349,6 +2406,14 @@ sets its host-only session cookie, and redirects with 303 to `/`.
 The Host checks authorization at least every 15 seconds while connected and
 before reconnecting the allocated tunnel. The official DSH application cookie
 stays in Host memory and authenticates the local upstream.
+
+A Host that supports this handoff advertises `dsh.web.service.v1` even when its local port list is empty.
+The Client obtains the authorized ports with `loopback.call({op:"describe"})`.
+On that connection, `dsh.web.open({port})` uses the same allocation and one-time
+browser handoff for HTTP/WebSocket at `127.0.0.1:<port>`. The Host accepts only
+locally authorized ports, applies the same origin and control-path checks, and
+strips cookies and authorization headers before proxying. The service uses the
+same per-peer lease and close method. Removing the port revokes the service lease.
 
 ### DSH Web LAN handoff
 
