@@ -63,6 +63,8 @@ const deDE = {
     "busy": "In Arbeit",
     "idle": "Bereit",
     "waiting": "Wartet auf deine Eingabe",
+    "waitingFor": (name: string, minutes?: number) => `Wartet auf ${name}${minutes === undefined ? '' : ` · seit ${minutes} Min.`}`,
+    "delegations": "Delegationen", "delegationQueued": "In Warteschlange", "delegationRunning": "Läuft", "delegationWaiting": "Wartet", "delegationSettled": "Beendet",
     "submit": "Absenden",
     "dismiss": "Überspringen",
     "yourAnswer": "Deine Antwort",
