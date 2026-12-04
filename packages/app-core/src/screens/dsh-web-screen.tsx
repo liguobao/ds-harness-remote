@@ -183,7 +183,8 @@ export function DshWebScreen({ rpc, hostName, onClose, port }: {
     : strings.dshWeb.connecting
   return (
     <Modal visible onRequestClose={onClose} animationType="slide">
-      <SafeAreaView style={[styles.fill, { backgroundColor: colors.background }]}>
+      {/* TopBar pads the top inset itself; keeping the top edge here would double it. */}
+      <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.fill, { backgroundColor: colors.background }]}>
         <TopBar title={title} onBack={onClose} />
         {failed ? <ErrorBanner
           message={chinese ? '无法打开 DSH Web，请重试。' : 'Could not open DSH Web. Please try again.'}
