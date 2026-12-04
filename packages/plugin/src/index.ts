@@ -626,6 +626,12 @@ function mountControlEffect(
  * Keep loopback control reachable from activation even when `webServer` is
  * provided after carrier readiness, and swap cleanly between RPC-only and
  * HTTP prefix routes across `webServer` reloads without restarting the Host.
+ *
+ * DSH Desktop can load the plugin in a context isolated from `webServer` while
+ * the root context still exposes it. The initial mount and the lifecycle
+ * listener therefore resolve the same context that can see the service; using
+ * the plugin context for the listener alone would never fire and leave the
+ * panel in "control is still starting".
  */
 function mountControlRoute(
   ctx: Context,
@@ -635,23 +641,17 @@ function mountControlRoute(
 ): () => Promise<void> {
   let disposed = false
   let hasRegistered = false
-  let pendingTransitions = 0
+  let registeredWebServer: HostWebServerLike | undefined
   let disposeRoute: (() => Promise<void>) | undefined
   let transition: Promise<void> = Promise.resolve()
 
   const swapRoute = (nextWebServer?: HostWebServerLike): void => {
+    if (disposed) return
+    // Registration and the later inject callback can observe the same service;
+    // re-registering it would briefly tear down a working control route.
+    if (hasRegistered && nextWebServer === registeredWebServer) return
     hasRegistered = true
-    if (pendingTransitions === 0 && disposeRoute === undefined) {
-      if (!disposed) {
-        try {
-          disposeRoute = controlRuntime.register(connection, nextWebServer)
-        } catch (error) {
-          onError?.(error)
-        }
-      }
-      return
-    }
-    pendingTransitions += 1
+    registeredWebServer = nextWebServer
     transition = transition.then(async () => {
       const previous = disposeRoute
       disposeRoute = undefined
@@ -663,11 +663,13 @@ function mountControlRoute(
         }
       }
       if (disposed) return
-      disposeRoute = controlRuntime.register(connection, nextWebServer)
+      try {
+        disposeRoute = controlRuntime.register(connection, nextWebServer)
+      } catch (error) {
+        onError?.(error)
+      }
     }).catch(error => {
       onError?.(error)
-    }).finally(() => {
-      pendingTransitions -= 1
     })
   }
 
@@ -675,17 +677,17 @@ function mountControlRoute(
     safeGetService(source, 'webServer') ?? safeGetService(rootContext(source), 'webServer')
   ) as HostWebServerLike | undefined
 
-  if (findWebServer(ctx) === undefined) {
-    swapRoute(undefined)
-  } else {
-    void Promise.resolve().then(() => Promise.resolve()).then(() => {
-      if (!disposed && !hasRegistered && findWebServer(ctx) === undefined) {
-        swapRoute(undefined)
-      }
-    })
-  }
+  // Register immediately with whatever the mount context can see. Looking the
+  // service up in the root context while waiting for the plugin context to
+  // inject it was the DSH 0.2.2-rc.3 failure: HTTP was never attempted and the
+  // isolated inject never ran.
+  swapRoute(findWebServer(ctx))
 
-  const webInjectFiber = ctx.inject(['webServer'], webCtx => {
+  // Watch the context that can actually see the service. When only the root
+  // context sees `webServer`, listen there rather than on the isolated plugin
+  // context.
+  const watchContext = safeGetService(ctx, 'webServer') !== undefined ? ctx : (rootContext(ctx) ?? ctx)
+  const webInjectFiber = watchContext.inject(['webServer'], webCtx => {
     const nextWebServer = findWebServer(webCtx)
     if (nextWebServer === undefined) return
     webCtx.effect(() => {
