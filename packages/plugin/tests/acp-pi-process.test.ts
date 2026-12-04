@@ -208,7 +208,8 @@ describe('PI standard ACP isolation', () => {
     expect(events.filter(event => event.type === 'assistant/message').map(event => event.data.message.content)).toEqual([
       [{ type: 'reasoning', text: 'thinking' }, { type: 'text', text: 'checking' }], [{ type: 'text', text: 'all done' }], [{ type: 'text', text: 'yes' }]])
     const calls = events.filter(event => event.type === 'tool/call')
-    expect(calls.map(event => [event.data.callId, event.data.name, event.data.arguments])).toEqual([['read-1', 'read', '{"path":"missing"}'], ['bash-1', 'printf ok', '{}']])
+    // pi-acp replays bash with the command as `title` and no rawInput; it must not collapse to `{}`.
+    expect(calls.map(event => [event.data.callId, event.data.name, event.data.arguments])).toEqual([['read-1', 'read', '{"path":"missing"}'], ['bash-1', 'printf ok', '{"command":"printf ok"}']])
     const results = events.filter(event => event.type === 'tool/result')
     expect(results.map(event => event.data.message.content[0])).toEqual([
       { type: 'tool-result', toolCallId: 'read-1', content: [{ type: 'text', text: 'missing' }], isError: true },

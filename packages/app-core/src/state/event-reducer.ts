@@ -462,6 +462,7 @@ function applyToolCall(
   const failed = state === 'finished' && toolResultFailed(data)
   const uiMeta = state === 'finished' && !failed && ['ui_render', 'ui_patch', 'ui_render_widget', 'ui_compose'].includes(stringValue(data.name) ?? stringValue(data.toolName) ?? (current.find(item => item.id === id && item.kind === 'tool') as ToolActivity | undefined)?.toolKey ?? '')
     ? data.meta : undefined
+  const toolKey = stringValue(data.toolName) ?? stringValue(data.name)
   const next: ToolActivity = {
     kind: 'tool',
     id,
@@ -469,7 +470,7 @@ function applyToolCall(
     toolName: name,
     ...(isRecord(data.remoteDetail) && typeof data.remoteDetail.threadId === 'string' && typeof data.remoteDetail.detailId === 'string'
       ? {remoteDetail: {threadId: data.remoteDetail.threadId, detailId: data.remoteDetail.detailId}} : {}),
-    ...(stringValue(data.name) ?? stringValue(data.toolName) ? { toolKey: stringValue(data.name) ?? stringValue(data.toolName) } : {}),
+    ...(toolKey === undefined ? {} : { toolKey }),
     ...(argumentsText.length > 0 ? { arguments: argumentsText } : {}),
     ...(summary === undefined ? {} : { summary }),
     ...(uiMeta === undefined ? {} : { uiResultMeta: uiMeta }),
