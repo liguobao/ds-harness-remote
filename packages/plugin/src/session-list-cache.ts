@@ -278,7 +278,7 @@ function filterArchivedSessionRows(
   archivedOrSubagentIds?: ReadonlySet<string>,
 ): unknown[] {
   if (endpoint !== 'session/list') return items
-  const archivedFilter = options?.archivedFilter ?? 'active'
+  const archivedFilter = options?.archivedFilter ?? 'all'
   if (archivedFilter === 'all') return items
   if (options?.archivedSessionIds === undefined) {
     return archivedFilter === 'archived' ? [] : items
@@ -463,7 +463,7 @@ export class HostSessionListCache {
   async get(
     payload: unknown,
     signal: AbortSignal,
-    archivedFilter: SessionListArchivedFilter = 'active',
+    archivedFilter: SessionListArchivedFilter = 'all',
   ): Promise<SessionListLookupResult> {
     signal.throwIfAborted()
     if (this.closed) {

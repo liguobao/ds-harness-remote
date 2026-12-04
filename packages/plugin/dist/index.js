@@ -120526,7 +120526,7 @@ function stripArchivedSessionProjections(session2) {
 }
 function filterArchivedSessionRows(endpoint, items, options, archivedSet, archivedOrSubagentIds) {
   if (endpoint !== "session/list") return items;
-  const archivedFilter = options?.archivedFilter ?? "active";
+  const archivedFilter = options?.archivedFilter ?? "all";
   if (archivedFilter === "all") return items;
   if (options?.archivedSessionIds === void 0) {
     return archivedFilter === "archived" ? [] : items;
@@ -120648,7 +120648,7 @@ var HostSessionListCache = class {
   minValidEpoch = 0;
   cached = /* @__PURE__ */ new Map();
   inFlight = /* @__PURE__ */ new Map();
-  async get(payload, signal, archivedFilter = "active") {
+  async get(payload, signal, archivedFilter = "all") {
     signal.throwIfAborted();
     if (this.closed) {
       throw new DOMException("The session list cache is closed.", "AbortError");
@@ -121376,7 +121376,7 @@ var HarnessRemoteBridge = class {
         this.sessionListCache?.invalidate();
         dispatchedInvalidatingCall = true;
       }
-      const effectiveArchivedFilter = params.endpoint === "session/list" ? params.archivedFilter ?? (this.workspaceReadTransport?.mode?.() === "Relay" ? "active" : "all") : void 0;
+      const effectiveArchivedFilter = params.endpoint === "session/list" ? params.archivedFilter ?? "all" : void 0;
       let sessionListLookup;
       let nativeResult = params.endpoint === "commands/execute" ? await dispatchCommandForHost(this.gateway, params.payload, signal, this.harnessVersion) : this.terminalCarrier !== void 0 && (params.endpoint === "terminal/write" || params.endpoint === "terminal/resize") ? await this.terminalCarrier.call(params.endpoint, nativePayload, signal) : params.endpoint === "session/list" && this.sessionListCache !== void 0 && isDefaultSessionListPayload(nativePayload) ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal, effectiveArchivedFilter)).result : await this.dispatchWithOfficeFallback(params.endpoint, nativePayload, signal);
       if (promptSessionId !== void 0 && !nativeResult.ok) {

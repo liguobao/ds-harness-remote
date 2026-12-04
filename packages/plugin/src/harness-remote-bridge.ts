@@ -527,7 +527,7 @@ export class HarnessRemoteBridge {
         dispatchedInvalidatingCall = true
       }
       const effectiveArchivedFilter = params.endpoint === 'session/list'
-        ? (params.archivedFilter ?? (this.workspaceReadTransport?.mode?.() === 'Relay' ? 'active' : 'all'))
+        ? (params.archivedFilter ?? 'all')
         : undefined
       let sessionListLookup: SessionListLookupResult | undefined
       let nativeResult = params.endpoint === 'commands/execute'

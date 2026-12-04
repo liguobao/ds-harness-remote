@@ -1065,7 +1065,7 @@ describe('HostPluginRuntime multi-Client routing', () => {
     expect(readOnlyPeers.every(entry => entry.disposed)).toBe(true)
   })
 
-  it('advertises remote.session.list.archive-filter.v1 only when archivedSessionIds reader returns an array, routes Relay vs LAN legacy defaults cleanly, and shares one Host scan', async () => {
+  it('advertises remote.session.list.archive-filter.v1 only when archivedSessionIds reader returns an array, defaults omitted archivedFilter to all across Relay and LAN for legacy clients, and shares one Host scan', async () => {
     let fullScans = 0
     const rootGateway: LocalTypertGateway = {
       invoke: vi.fn(async () => undefined),
@@ -1146,26 +1146,14 @@ describe('HostPluginRuntime multi-Client routing', () => {
       const desc2 = await sendRpc(relayPhone, 'harness.transport.describe', {}) as { capabilities: string[] }
       expect(desc2.capabilities).toContain('remote.session.list.archive-filter.v1')
 
-      const [relayDefaultRes, lanLegacyRes, lanExplicitActiveRes, archivedRes] = await Promise.all([
+      const [relayLegacyRes, relayExplicitActiveRes, lanLegacyRes, lanExplicitActiveRes, archivedRes] = await Promise.all([
         sendRpc(relayPhone, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } }),
+        sendRpc(relayPhone, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} }, archivedFilter: 'active' }),
         sendRpc(lanDesktop, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} } }),
         sendRpc(lanDesktop, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} }, archivedFilter: 'active' }),
         sendRpc(lanDesktop, 'harness.remote.call', { endpoint: 'session/list', payload: { args: {} }, archivedFilter: 'archived' }),
       ])
-      expect(relayDefaultRes).toEqual({
-        ok: true,
-        value: {
-          items: [
-            {
-              sessionId: 'active-1',
-              title: 'Active',
-              updatedAt: 2,
-              projections: { values: { title: 'Active', summary: 'Active summary' } },
-            },
-          ],
-        },
-      })
-      expect(lanLegacyRes).toEqual({
+      expect(relayLegacyRes).toEqual({
         ok: true,
         value: {
           items: [
@@ -1184,7 +1172,21 @@ describe('HostPluginRuntime multi-Client routing', () => {
           ],
         },
       })
-      expect(lanExplicitActiveRes).toEqual(relayDefaultRes)
+      expect(relayExplicitActiveRes).toEqual({
+        ok: true,
+        value: {
+          items: [
+            {
+              sessionId: 'active-1',
+              title: 'Active',
+              updatedAt: 2,
+              projections: { values: { title: 'Active', summary: 'Active summary' } },
+            },
+          ],
+        },
+      })
+      expect(lanLegacyRes).toEqual(relayLegacyRes)
+      expect(lanExplicitActiveRes).toEqual(relayExplicitActiveRes)
       expect(archivedRes).toEqual({
         ok: true,
         value: {

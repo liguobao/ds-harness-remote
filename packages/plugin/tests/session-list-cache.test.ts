@@ -455,7 +455,7 @@ describe('HostSessionListCache', () => {
     }
   })
 
-  it('excludes archivedSessionIds and subagent descendants by default while serving archived/all from one shared scan, stripping archived projections, and prioritizing active rows under 2048 budget', async () => {
+  it('excludes archivedSessionIds and subagent descendants for active filter while defaulting omitted archivedFilter to all (title-only archived), serving archived/all from one shared scan, and prioritizing active rows under 2048 budget', async () => {
     await runScenarios([
       {
         name: 'filters archivedSessionIds and subagent descendants, keeps independent forks, shares single scan, strips archived projections, and restores full projections on unarchive',
@@ -578,6 +578,9 @@ describe('HostSessionListCache', () => {
             expect(all.cache).toBe('hit')
             expect(all.scannedCount).toBe(6)
             expect(all.returnedCount).toBe(6)
+            const omittedDefault = await cache.get({ args: { _request: {} } }, new AbortController().signal)
+            expect(omittedDefault.cache).toBe('hit')
+            expect(omittedDefault.result).toEqual(all.result)
             const allItems = (all.result as { ok: true; value: { items: Array<Record<string, unknown>> } }).value.items
             expect(allItems.find(item => item.sessionId === 'active-1')).toMatchObject({
               projections: { asOfSeq: 12, values: { title: 'Active Title', summary: 'Active Summary', turnOutline: [{ turn: 1 }], tokenUsage: { total: 42 } } },

@@ -2886,7 +2886,7 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
     }
   })
 
-  it('filters archivedSessionIds by transport default and explicit archivedFilter, strips archived projections, rejects archivedFilter on non-list endpoints, and leaves session/search unfiltered', async () => {
+  it('defaults omitted archivedFilter to all across Relay and LAN for legacy compatibility while enforcing explicit archivedFilter, stripping archived projections, rejecting archivedFilter on non-list endpoints, and leaving session/search unfiltered', async () => {
     const info = vi.fn()
     const logger = { debug: vi.fn(), info, warn: vi.fn(), error: vi.fn() } as never
     const dispatch = vi.fn(async () => ({
@@ -2930,7 +2930,7 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
     )
     const relayBridge = makeBridge('Relay', true)
     const lanBridge = makeBridge('LAN', true)
-    const uncachedBridge = makeBridge('LAN', false)
+    const uncachedRelayBridge = makeBridge('Relay', false)
 
     try {
       await expect(relayBridge.call({
@@ -2939,37 +2939,12 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
         archivedFilter: 'active',
       })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
 
-      // Omitted archivedFilter on Relay defaults to active-only.
+      // Omitted archivedFilter on Relay defaults to all (preserving legacy/dsh-Go All/Archived views) with title-only archived rows.
       const relayDefault = await relayBridge.call({
         endpoint: 'session/list',
         payload: { args: { _request: {} } },
       })
       expect(relayDefault).toEqual({
-        ok: true,
-        value: {
-          items: [
-            {
-              sessionId: 'active-1',
-              title: 'Active Secret',
-              updatedAt: 2,
-              projections: { asOfSeq: 2, values: { title: 'Active Secret', summary: 'Active details' } },
-            },
-          ],
-        },
-      })
-      expect(dispatch).toHaveBeenCalledWith('session/list', { args: { _request: {} } }, expect.any(AbortSignal))
-      expect(info).toHaveBeenCalledWith('harness session/list completed', expect.objectContaining({
-        scannedCount: 2,
-        returnedCount: 1,
-        cache: 'miss',
-      }))
-
-      // Omitted archivedFilter on LAN defaults to all (preserving legacy/dsh-Go compatibility) with title-only archived rows.
-      const lanDefault = await lanBridge.call({
-        endpoint: 'session/list',
-        payload: { args: { _request: {} } },
-      })
-      expect(lanDefault).toEqual({
         ok: true,
         value: {
           items: [
@@ -2988,8 +2963,41 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
           ],
         },
       })
+      expect(dispatch).toHaveBeenCalledWith('session/list', { args: { _request: {} } }, expect.any(AbortSignal))
+      expect(info).toHaveBeenCalledWith('harness session/list completed', expect.objectContaining({
+        scannedCount: 2,
+        returnedCount: 2,
+        cache: 'miss',
+      }))
 
-      // Explicit archivedFilter='active' excludes archived rows even on LAN.
+      // Explicit archivedFilter='active' from capable clients excludes archived rows on Relay.
+      const relayActive = await relayBridge.call({
+        endpoint: 'session/list',
+        payload: { args: { _request: {} } },
+        archivedFilter: 'active',
+      })
+      expect(relayActive).toEqual({
+        ok: true,
+        value: {
+          items: [
+            {
+              sessionId: 'active-1',
+              title: 'Active Secret',
+              updatedAt: 2,
+              projections: { asOfSeq: 2, values: { title: 'Active Secret', summary: 'Active details' } },
+            },
+          ],
+        },
+      })
+
+      // Omitted archivedFilter on LAN also defaults to all with title-only archived rows.
+      const lanDefault = await lanBridge.call({
+        endpoint: 'session/list',
+        payload: { args: { _request: {} } },
+      })
+      expect(lanDefault).toEqual(relayDefault)
+
+      // Explicit archivedFilter='active' excludes archived rows on LAN.
       const lanActive = await lanBridge.call({
         endpoint: 'session/list',
         payload: { args: { _request: {} } },
@@ -3019,7 +3027,14 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       })
       expect(dispatch).toHaveBeenCalledTimes(1)
 
-      // Parameterized session/list bypasses cache but still filters archived sessions and strips archivedFilter upstream.
+      // Parameterized session/list bypasses cache, defaults omitted filter to all on Relay, filters explicit active, and strips archivedFilter upstream.
+      const parameterizedLegacyRelay = await relayBridge.call({
+        endpoint: 'session/list',
+        payload: { args: { projectId: 'proj-1' } },
+      })
+      expect(parameterizedLegacyRelay).toEqual(relayDefault)
+      expect(dispatch).toHaveBeenLastCalledWith('session/list', { args: { projectId: 'proj-1' } }, expect.any(AbortSignal))
+
       const parameterized = await lanBridge.call({
         endpoint: 'session/list',
         payload: { args: { projectId: 'proj-1' } },
@@ -3040,8 +3055,14 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       })
       expect(dispatch).toHaveBeenLastCalledWith('session/list', { args: { projectId: 'proj-1' } }, expect.any(AbortSignal))
 
-      // Uncached bridge applies archive filtering + title-only stripping and leaves session/search unfiltered.
-      const uncachedArchived = await uncachedBridge.call({
+      // Uncached bridge applies legacy default ('all' on Relay) + explicit filter + title-only stripping and leaves session/search unfiltered.
+      const uncachedRelayDefault = await uncachedRelayBridge.call({
+        endpoint: 'session/list',
+        payload: { args: { _request: {} } },
+      })
+      expect(uncachedRelayDefault).toEqual(relayDefault)
+
+      const uncachedArchived = await uncachedRelayBridge.call({
         endpoint: 'session/list',
         payload: { args: { _request: {} } },
         archivedFilter: 'archived',
@@ -3059,7 +3080,7 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
           ],
         },
       })
-      const searchResult = await uncachedBridge.call({
+      const searchResult = await uncachedRelayBridge.call({
         endpoint: 'session/search',
         payload: { args: { query: 'Secret' } },
       })
@@ -3070,7 +3091,7 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
     } finally {
       await relayBridge.closeAll()
       await lanBridge.closeAll()
-      await uncachedBridge.closeAll()
+      await uncachedRelayBridge.closeAll()
       await cache.close()
     }
   })
