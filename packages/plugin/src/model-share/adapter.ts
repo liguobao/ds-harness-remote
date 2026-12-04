@@ -47,9 +47,11 @@ export interface BorrowTransport {
     modelId: string
     streamId: string
     messages: unknown[]
+    system?: string
     tools?: unknown[]
     temperature?: number
     maxTokens?: number
+    stop?: string[]
     reasoningEffort?: string
   }): Promise<{ streamId: string }>
   drain(streamId: string, waitMs: number): Promise<{
@@ -197,9 +199,11 @@ export class RemoteModelAdapter extends LlmAdapter {
         modelId: route,
         streamId,
         messages: options.messages as unknown[],
+        ...(options.system === undefined ? {} : { system: options.system }),
         ...(options.tools === undefined ? {} : { tools: options.tools as unknown[] }),
         ...(options.temperature === undefined ? {} : { temperature: options.temperature }),
         ...(options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens }),
+        ...(options.stop === undefined ? {} : { stop: options.stop }),
         ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: options.reasoningEffort }),
       })
       opened = true

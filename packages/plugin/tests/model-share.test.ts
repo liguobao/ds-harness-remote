@@ -321,6 +321,21 @@ describe('route keys', () => {
 })
 
 describe('lending rules', () => {
+  it('lends exact model identifiers containing slash and colon', async () => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['openrouter::org/model:version'], devices: [] }] } })
+    expect((await store.read()).host.rules).toEqual([{ models: ['openrouter::org/model:version'], devices: [] }])
+    const llm: LlmLike = {
+      listProviders: () => [{ id: 'openrouter' }],
+      listModels: async () => [{ id: 'org/model:version', name: 'Model' }],
+      resolveModelInfo: async (_provider, id) => ({ id, name: 'Model' }),
+      stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } },
+    }
+    const host = new ModelShareHost(llm, store, undefined, 'device-a')
+    expect((await host.listShared('device-a')).models.map(model => model.id)).toEqual(['openrouter::org/model:version'])
+    await expect(host.open('device-a', { modelId: 'openrouter::org/model:version', streamId: 's', messages: [{}] })).resolves.toEqual({ streamId: 's' })
+    host.closeAll()
+  })
   it('lends nothing while disabled', () => {
     const lending = policy({ rules: [{ models: ['p::m'], devices: [] }] })
     expect(grantAllows({ ...lending, enabled: false }, 'device-a', 'p', 'm')).toBe(false)
@@ -388,6 +403,28 @@ describe('lending rules', () => {
     })
     expect(grantAllows(lending, 'device-a', 'p', 'm')).toBe(true)
     expect(grantAllows(lending, 'device-b', 'p', 'm')).toBe(false)
+  })
+})
+
+describe('borrowed request options', () => {
+  it('passes one-shot system instructions and stop sequences to the lending provider', async () => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['p::m'], devices: [] }] } })
+    const stream = vi.fn(async function* (_options: Record<string, unknown>): AsyncIterable<StreamChunk> {
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    })
+    const llm: LlmLike = { listProviders: () => [], listModels: async () => [], resolveModelInfo: async (_p, id) => ({ id }), stream }
+    const host = new ModelShareHost(llm, store, undefined, 'a')
+    const adapter = new RemoteModelAdapter({
+      hostId: 'a', hostName: 'Desk', models: () => [],
+      open: async request => host.open('a', request),
+      drain: async (streamId, waitMs) => host.drain('a', { streamId, waitMs }),
+      close: async streamId => { await host.close('a', { streamId }) },
+    })
+    const options = { provider: 'remote', model: 'p::m', messages: [{}], system: 'system instructions', stop: ['END', 'STOP'] } as unknown as GenerateOptions
+    for await (const _chunk of adapter.stream(options)) { /* consume */ }
+    expect(stream).toHaveBeenCalledWith(expect.objectContaining({ provider: 'p', model: 'm', system: 'system instructions', stop: ['END', 'STOP'] }))
+    host.closeAll()
   })
 })
 

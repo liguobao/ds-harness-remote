@@ -69,9 +69,11 @@ export const openRequestSchema = z.object({
   streamId: z.string().min(1).max(128),
   /** Normalized conversation passed to the Host's local LLM service. */
   messages: z.array(z.unknown()).min(1),
+  system: z.string().optional(),
   tools: z.array(z.unknown()).optional(),
   temperature: z.number().optional(),
   maxTokens: z.number().int().positive().optional(),
+  stop: z.array(z.string()).optional(),
   reasoningEffort: z.string().min(1).max(64).optional(),
 }).strict()
 

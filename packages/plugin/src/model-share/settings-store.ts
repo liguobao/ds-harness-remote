@@ -85,12 +85,15 @@ export const DEFAULT_STORE: ModelShareStore = {
 }
 
 /** Model-route key shape: `provider::model`, or `provider::*` for "all". */
-const ROUTE_PATTERN = /^[a-z0-9][a-z0-9._-]*::(\*|[a-z0-9][a-z0-9._-]*)$/i
-
 function normalizeRoute(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const route = value.trim()
-  return ROUTE_PATTERN.test(route) ? route : undefined
+  const separator = route.indexOf('::')
+  if (separator <= 0 || route.length > 256 || /[\u0000-\u001f\u007f]/.test(route)) return undefined
+  const provider = route.slice(0, separator)
+  const model = route.slice(separator + 2)
+  if (provider.length > 128 || provider.trim() !== provider || model.length === 0 || model.trim() !== model) return undefined
+  return route
 }
 
 function normalizeDevices(value: unknown): string[] | undefined {

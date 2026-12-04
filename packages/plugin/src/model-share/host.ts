@@ -301,10 +301,12 @@ export class ModelShareHost {
         provider,
         model,
         messages: request.messages,
+        ...(request.system === undefined ? {} : { system: request.system }),
         signal: active.abort.signal,
         ...(request.tools === undefined ? {} : { tools: request.tools }),
         ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
         ...(request.maxTokens === undefined ? {} : { maxTokens: request.maxTokens }),
+        ...(request.stop === undefined ? {} : { stop: request.stop }),
         ...(request.reasoningEffort === undefined ? {} : { reasoningEffort: request.reasoningEffort }),
       }
       for await (const chunk of this.llm.stream(options)) {
