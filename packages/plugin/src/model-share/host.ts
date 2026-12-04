@@ -314,6 +314,7 @@ export class ModelShareHost {
       }
       this.logger?.warn('model-share: stream failed', { streamId: active.streamId, reason: code })
     } finally {
+      this.concurrency.active = Math.max(0, this.concurrency.active - 1)
       this.wake(active)
     }
   }
@@ -382,7 +383,6 @@ export class ModelShareHost {
     const active = this.streams.get(streamId)
     if (active === undefined) return
     this.streams.delete(streamId)
-    this.concurrency.active = Math.max(0, this.concurrency.active - 1)
     this.wake(active)
     this.logger?.info('model-share: stream released', {
       streamId,

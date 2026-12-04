@@ -333,6 +333,7 @@ async function activate(
   let controlRuntime: PluginControlRuntime | undefined
   // [model-sharing] Borrow-side runtimes and the last sync trigger.
   const modelShareBorrowers: BorrowerRuntime[] = []
+  const lendingConcurrency = { active: 0 }
   let borrowerSync: (() => Promise<void>) | undefined
   /** Immediate resync trigger when a borrowed call reveals a stale catalog. */
   let borrowerSyncOnStale: ((hostId: string) => void) | undefined
@@ -402,7 +403,6 @@ async function activate(
       const modelShareEnabled = nextConfig.modelShare.enabled
       const activeStore = new ModelShareStoreFile(defaultIdentityDirectory)
       modelShareStore = activeStore
-      const lendingConcurrency = { active: 0 }
       const lendingFactory = modelShareEnabled
         ? (deviceId: string) => {
             const llm = ctx.get('llm', false) as LlmLike | undefined

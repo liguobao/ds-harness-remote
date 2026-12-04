@@ -32,14 +32,16 @@ import type { SharedModel } from '../src/model-share/protocol.js'
 const directories: string[] = []
 
 describe('lending concurrency', () => {
-  it('shares the limit across connections and releases it on disconnect', async () => {
+  it('keeps a shared slot until a cancelled provider actually exits', async () => {
     const store = await temporaryStore()
     await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, maxConcurrent: 1, rules: [{ models: ['p::m'], devices: [] }] } })
+    let complete!: () => void
+    const stopped = new Promise<void>(resolve => { complete = resolve })
     const llm: LlmLike = {
       listProviders: () => [],
       listModels: async () => [],
       resolveModelInfo: async (_provider, model) => ({ id: model }),
-      stream: async function* () {},
+      stream: async function* () { await stopped },
     }
     const concurrency = { active: 0 }
     const first = new ModelShareHost(llm, store, undefined, 'a', concurrency)
@@ -48,6 +50,9 @@ describe('lending concurrency', () => {
     await first.open('a', request)
     await expect(second.open('b', { ...request, streamId: 'two' })).rejects.toMatchObject({ code: 'RATE_LIMITED' })
     first.closeAll()
+    await expect(second.open('b', { ...request, streamId: 'two' })).rejects.toMatchObject({ code: 'RATE_LIMITED' })
+    complete()
+    await vi.waitFor(() => expect(concurrency.active).toBe(0))
     await expect(second.open('b', { ...request, streamId: 'two' })).resolves.toEqual({ streamId: 'two' })
     second.closeAll()
   })
