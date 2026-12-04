@@ -2075,6 +2075,111 @@ describe('CodexVirtualHarness', () => {
       await target.close()
     }
   })
+
+  it('maps thread/tokenUsage/updated onto tokenUsage and contextPressure projections', async () => {
+    await runScenarios([
+      {
+        name: 'camelCase notification with cache split seeds projections and summaries',
+        run: async () => {
+          const client = fakeCodex()
+          const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+          const signal = new AbortController().signal
+          const follow = (await target.open('session/follow', {
+            args: { request: { address: { kind: 'session', sessionId: 'codex:thr_1' } } },
+          }, signal))[Symbol.asyncIterator]()
+          const snapshot = await follow.next()
+          expect(snapshot.value).toMatchObject({ type: 'snapshot', projections: { values: {} } })
+          expect(JSON.stringify(snapshot.value)).not.toContain('tokenUsage')
+          expect(JSON.stringify(snapshot.value)).not.toContain('contextPressure')
+
+          client.emit('thr_1', {
+            method: 'thread/tokenUsage/updated',
+            params: {
+              threadId: 'thr_1',
+              tokenUsage: {
+                total: { totalTokens: 21_478, inputTokens: 21_348, cachedInputTokens: 5_888, cacheWriteInputTokens: 0, outputTokens: 130 },
+                last: { totalTokens: 21_478, inputTokens: 21_348, cachedInputTokens: 5_888, cacheWriteInputTokens: 0, outputTokens: 130 },
+                modelContextWindow: 258_400,
+              },
+            },
+          })
+
+          expect(await target.dispatch('session/list', { args: {} }, signal)).toMatchObject({ value: {
+            items: [expect.objectContaining({ projections: expect.objectContaining({ values: expect.objectContaining({
+              tokenUsage: { uncachedInputTokens: 15_460, outputTokens: 130, cacheReadTokens: 5_888, cacheWriteTokens: 0 },
+              contextPressure: { used: 21_478, size: 258_400, ratio: 21_478 / 258_400 },
+            }) }) })],
+          } })
+
+          // A follow opened after the notification snapshots the stored usage.
+          const reopened = (await target.open('session/follow', {
+            args: { request: { address: { kind: 'session', sessionId: 'codex:thr_1' } } },
+          }, signal))[Symbol.asyncIterator]()
+          await expect(reopened.next()).resolves.toMatchObject({ value: { type: 'snapshot', projections: { values: {
+            tokenUsage: { uncachedInputTokens: 15_460 },
+            contextPressure: { size: 258_400 },
+          } } } })
+          await reopened.return?.()
+          await follow.return?.()
+          await target.close()
+        },
+      },
+      {
+        name: 'snake_case token_count payload without a context window maps token usage only',
+        run: async () => {
+          const client = fakeCodex()
+          const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+          const signal = new AbortController().signal
+          const follow = (await target.open('session/follow', {
+            args: { request: { address: { kind: 'session', sessionId: 'codex:thr_1' } } },
+          }, signal))[Symbol.asyncIterator]()
+          await follow.next()
+
+          client.emit('thr_1', {
+            method: 'thread/tokenUsage/updated',
+            params: {
+              threadId: 'thr_1',
+              token_usage: {
+                total_token_usage: { total_tokens: 2_336, input_tokens: 2_191, cached_input_tokens: 700, cache_write_input_tokens: 45, output_tokens: 145 },
+                last_token_usage: { total_tokens: 2_336, input_tokens: 2_191, cached_input_tokens: 700, cache_write_input_tokens: 45, output_tokens: 145 },
+              },
+            },
+          })
+
+          expect(await target.dispatch('session/list', { args: {} }, signal)).toMatchObject({ value: {
+            items: [expect.objectContaining({ projections: expect.objectContaining({ values: expect.objectContaining({
+              tokenUsage: { uncachedInputTokens: 1_446, outputTokens: 145, cacheReadTokens: 700, cacheWriteTokens: 45 },
+            }) }) })],
+          } })
+          const listed = await target.dispatch('session/list', { args: {} }, signal)
+          expect(JSON.stringify(listed)).not.toContain('contextPressure')
+          await follow.return?.()
+          await target.close()
+        },
+      },
+      {
+        name: 'malformed usage frames are ignored without failing the follow',
+        run: async () => {
+          const client = fakeCodex()
+          const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+          const signal = new AbortController().signal
+          const follow = (await target.open('session/follow', {
+            args: { request: { address: { kind: 'session', sessionId: 'codex:thr_1' } } },
+          }, signal))[Symbol.asyncIterator]()
+          await follow.next()
+          client.emit('thr_1', { method: 'thread/tokenUsage/updated', params: { threadId: 'thr_1', tokenUsage: { total: { inputTokens: -1 } } } })
+          client.emit('thr_1', { method: 'thread/tokenUsage/updated', params: { threadId: 'thr_1' } })
+          expect(await target.dispatch('session/list', { args: {} }, signal)).toMatchObject({ value: {
+            items: [expect.objectContaining({ projections: expect.objectContaining({ values: expect.not.objectContaining({
+              tokenUsage: expect.anything(),
+            }) }) })],
+          } })
+          await follow.return?.()
+          await target.close()
+        },
+      },
+    ])
+  })
 })
 
 interface FakeCodexOptions {

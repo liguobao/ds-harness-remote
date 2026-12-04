@@ -982,6 +982,14 @@ reasoning、工具关联、`source` 模型信息与 `surfaceOp` 仍以最终 `me
 §19 对 `data.stream` 的必需约束针对完整历史，精简投影只发给按连接显式开启该模式的 Client。
 Android / iOS 共享 Client 和 HarmonyOS 支持按连接发送 `remote.history.configure`。Desktop Client 默认接收完整历史。其他 Client 开启精简前，必须先确认自身不依赖 `data.stream`。
 
+CodeX 虚拟 Harness 把 App Server `thread/tokenUsage/updated` 通知归一为两个会话投影 key 随既有 projection 帧与 `session/list`
+摘要下发，与 DSH Harness / ACP 的同名投影同形：`tokenUsage`
+`{ uncachedInputTokens, outputTokens, cacheReadTokens, cacheWriteTokens }`（互斥四桶，
+CodeX 口径 `input_tokens` 含缓存读/写，未缓存值由差值得出）与 `contextPressure`
+`{ used, size, ratio }`（`used` 取最近一轮总 token，是展示参考值而非计费输入）。
+解析失败的畸形帧静默忽略，不产生错误或降级。ACP 后端沿用既有 `contextPressure`
+投影与事件级 usage；两 key 均不改变任何 RPC 方法或线格式。
+
 普通工具正文的默认摘要在 512 字符截断；但已识别的 DS Bot 群聊轮次载荷
 （`{"replies":[...],"passed":N}`）属于会话正文而非工具诊断，改为**有界结构化保留**：
 只保留 `replies` 条目的原语字段、原始顺序、每条正文上限、条目上限与单条投影上限，

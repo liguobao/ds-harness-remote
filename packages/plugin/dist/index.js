@@ -89087,6 +89087,58 @@ function isCodexNativeHistoryPage(value, sessionId) {
   return header.id === sessionId && integer2(page.cursor) !== void 0 && integer2(page.nextTurn) !== void 0 && Array.isArray(page.records) && typeof page.hasMore === "boolean" && (page.activeTurnId === void 0 || typeof page.activeTurnId === "string");
 }
 
+// packages/plugin/src/codex/virtual-usage.ts
+function nonNegative(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : void 0;
+}
+function readBreakdown(value) {
+  if (!isRecord5(value)) return void 0;
+  const input4 = nonNegative(value.inputTokens ?? value.input_tokens);
+  const output2 = nonNegative(value.outputTokens ?? value.output_tokens);
+  if (input4 === void 0 || output2 === void 0) return void 0;
+  const cached2 = nonNegative(value.cachedInputTokens ?? value.cached_input_tokens) ?? 0;
+  const cacheWrite = nonNegative(value.cacheWriteInputTokens ?? value.cache_write_input_tokens) ?? 0;
+  const total = nonNegative(value.totalTokens ?? value.total_tokens);
+  return {
+    inputTokens: input4,
+    cachedInputTokens: cached2,
+    cacheWriteInputTokens: cacheWrite,
+    outputTokens: output2,
+    totalTokens: total
+  };
+}
+function parseCodexTokenUsage(params) {
+  if (!isRecord5(params)) return void 0;
+  const raw = isRecord5(params.tokenUsage) ? params.tokenUsage : isRecord5(params.token_usage) ? params.token_usage : void 0;
+  if (raw === void 0) return void 0;
+  const total = readBreakdown(raw.total ?? raw.total_token_usage);
+  if (total === void 0) return void 0;
+  const last = readBreakdown(raw.last ?? raw.last_token_usage) ?? total;
+  const contextWindow = nonNegative(raw.modelContextWindow ?? raw.model_context_window);
+  const uncached = Math.max(0, total.inputTokens - total.cachedInputTokens - total.cacheWriteInputTokens);
+  const tokenUsage = {
+    uncachedInputTokens: uncached,
+    outputTokens: total.outputTokens,
+    cacheReadTokens: total.cachedInputTokens,
+    cacheWriteTokens: total.cacheWriteInputTokens
+  };
+  if (contextWindow === void 0) return { tokenUsage };
+  const used = last.totalTokens ?? last.inputTokens + last.outputTokens;
+  const contextPressure = {
+    used,
+    size: contextWindow,
+    ratio: contextWindow > 0 ? Math.min(1, Math.max(0, used / contextWindow)) : 0
+  };
+  return { tokenUsage, contextPressure };
+}
+function usageProjectionValues(state2) {
+  if (state2 === void 0) return {};
+  return {
+    tokenUsage: state2.tokenUsage,
+    ...state2.contextPressure === void 0 ? {} : { contextPressure: state2.contextPressure }
+  };
+}
+
 // packages/plugin/src/codex/virtual-live.ts
 var CodexLiveProjection = class {
   constructor(context) {
@@ -89155,7 +89207,8 @@ var CodexLiveProjection = class {
           sessionListMetadata: { blank: history2.cursor < 0, lastPromptAt: null },
           modelSelection: modelSelectionProjection(this.context.modelSelection(sessionId, directory)),
           permissions: codexPermissionsProjection(this.context.permissionSelection(sessionId)),
-          imageLimits: codexImageLimitsProjection()
+          imageLimits: codexImageLimitsProjection(),
+          ...usageProjectionValues(this.context.usageState(sessionId))
         }
       },
       ...this.context.sessionGeneration === "v3" ? { assistantStream: { revision: 0 } } : {}
@@ -89204,6 +89257,17 @@ var CodexLiveProjection = class {
     if (frame.method === "thread/settings/updated") {
       const preset = codexPermissionPresetFromResponse(params);
       this.context.setPermissionSelection(follow.sessionId, preset);
+      return;
+    }
+    if (frame.method === "thread/tokenUsage/updated") {
+      const usage = parseCodexTokenUsage(params);
+      if (usage !== void 0) {
+        this.context.updateUsageState(follow.sessionId, usage);
+        this.context.publishProjection(follow.sessionId, "tokenUsage", usage.tokenUsage, this.context.nextProjectionSeq());
+        if (usage.contextPressure !== void 0) {
+          this.context.publishProjection(follow.sessionId, "contextPressure", usage.contextPressure, this.context.nextProjectionSeq());
+        }
+      }
       return;
     }
     this.context.invalidateThreadHistory?.(follow.threadId);
@@ -89668,6 +89732,10 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       nextProjectionSeq: (...args) => owner.nextProjectionSeq(...args),
       updateThreadName: (...args) => owner.updateThreadName(...args),
       publishProjection: (...args) => owner.events.publishProjection(...args),
+      usageState: (sessionId) => owner.usageStates.get(sessionId),
+      updateUsageState: (sessionId, state2) => {
+        owner.usageStates.set(sessionId, state2);
+      },
       setPermissionSelection: (...args) => owner.setPermissionSelection(...args),
       emitRemoteEvent: (...args) => owner.events.emitRemoteEvent(...args),
       get selectedModels() {
@@ -89722,6 +89790,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   blankThreads = /* @__PURE__ */ new Set();
   selectedModels = /* @__PURE__ */ new Map();
   selectedPermissions = /* @__PURE__ */ new Map();
+  usageStates = /* @__PURE__ */ new Map();
   imageAttachments = /* @__PURE__ */ new Map();
   modelDirectory;
   modelDirectoryPromise;
@@ -90124,7 +90193,8 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
           sessionListMetadata: { blank: options.blank, lastPromptAt: options.lastPromptAt },
           modelSelection: modelSelectionProjection(options.modelSelection),
           permissions: codexPermissionsProjection(this.permissionSelection(session2.id)),
-          imageLimits: codexImageLimitsProjection()
+          imageLimits: codexImageLimitsProjection(),
+          ...usageProjectionValues(this.usageStates.get(session2.id))
         }
       }
     };
@@ -90563,7 +90633,8 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
             sessionListMetadata: { blank: history2.cursor < 0, lastPromptAt: null },
             modelSelection: modelSelectionProjection(this.modelSelection(sessionId, directory)),
             permissions: codexPermissionsProjection(this.permissionSelection(sessionId)),
-            imageLimits: codexImageLimitsProjection()
+            imageLimits: codexImageLimitsProjection(),
+            ...usageProjectionValues(this.usageStates.get(sessionId))
           }
         }
       }
@@ -120379,7 +120450,8 @@ var SESSION_PROJECTION_WHITELIST = /* @__PURE__ */ new Set([
   "data",
   "view",
   "sessionStats",
-  "tokenUsage"
+  "tokenUsage",
+  "contextPressure"
 ]);
 var DANGEROUS_KEYS = /* @__PURE__ */ new Set(["__proto__", "prototype", "constructor"]);
 var MAX_WHITELIST_PROJECTION_BYTES = 64 * 1024;

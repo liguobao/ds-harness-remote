@@ -873,7 +873,7 @@ const esES = {
     identityChangedError: "La identidad de seguridad del dispositivo ha cambiado y se detuvo la confianza automática para proteger tus datos. Borra los datos locales en Ajustes o vuelve a vincular el dispositivo.",
     loadFailed: "No se pudieron cargar los detalles del dispositivo. Verifica tu conexión de red y actualiza para intentarlo de nuevo.",
   },
-  sessionInfo: { title: "Información de conversación", workspaceInfo: "Información del espacio de trabajo", host: "Anfitrión", workspaceDirectory: "Directorio del espacio de trabajo", sessionDirectory: "Directorio de conversación" },
+  sessionInfo: { title: "Información de conversación", workspaceInfo: "Información del espacio de trabajo", host: "Anfitrión", workspaceDirectory: "Directorio del espacio de trabajo", sessionDirectory: "Directorio de conversación", usageTitle: 'Uso de tokens', usageSent: 'Enviados', usageReceived: 'Recibidos', usageCacheRate: 'Proporción de lectura en caché', usageContextWindow: 'Ventana de contexto', usageUnavailable: 'Aún sin datos de uso' },
   sessions: {
     archive: "Archivar conversación",
     archiveTitle: "¿Archivar esta conversación?",
