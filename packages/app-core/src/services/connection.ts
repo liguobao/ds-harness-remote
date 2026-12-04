@@ -115,7 +115,7 @@ export class AndroidRemoteConnection {
   private upgrader?: ClientLiveTransportUpgrader
   private connectionAttempt = 0
   private healthTimer?: ReturnType<typeof setTimeout>
-  private healthFlight?: { core: RemoteClientCore; result: Promise<boolean> }
+  private healthFlight?: { core: RemoteClientCore; result: Promise<boolean>; deadline: number }
   /** Consecutive failed health probes for the active core; reset per carrier and on success. */
   private healthCheckFailures = 0
 
@@ -625,13 +625,33 @@ export class AndroidRemoteConnection {
   checkHealth(timeoutMs = HEALTH_PROBE_TIMEOUT_MS): Promise<boolean> {
     const core = this.core
     if (core === undefined || !core.getStats().connected) return Promise.resolve(false)
-    if (this.healthFlight?.core === core) return this.healthFlight.result
+    const flight = this.healthFlight
+    if (flight?.core === core) {
+      // A caller with a tighter budget must not inherit the longer budget of an
+      // in-flight probe: a resume that races the periodic 5s probe still has to
+      // give up after its own 2s. Only share the result when the probe will
+      // settle within the caller's budget; otherwise settle the caller at its
+      // own deadline without disturbing the shared flight for the core.
+      return flight.deadline - Date.now() <= timeoutMs
+        ? flight.result
+        : this.raceHealthDeadline(flight.result, timeoutMs)
+    }
     const result = this.probeHealth(core, timeoutMs)
-    this.healthFlight = { core, result }
+    this.healthFlight = { core, result, deadline: Date.now() + timeoutMs }
     void result.finally(() => {
       if (this.healthFlight?.result === result) this.healthFlight = undefined
     })
     return result
+  }
+
+  private raceHealthDeadline(result: Promise<boolean>, timeoutMs: number): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const deadline = new Promise<boolean>(resolve => {
+      timer = setTimeout(() => resolve(false), timeoutMs)
+    })
+    return Promise.race([result, deadline]).finally(() => {
+      if (timer !== undefined) clearTimeout(timer)
+    })
   }
 
   private async probeHealth(core: RemoteClientCore, timeoutMs: number): Promise<boolean> {
