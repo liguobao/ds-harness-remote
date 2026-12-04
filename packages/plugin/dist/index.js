@@ -108601,7 +108601,7 @@ var TranscriptWatcher = class extends EventEmitter2 {
       handle = await fs2.open(this.transcriptFullPath, "r");
       const stat13 = await handle.stat();
       const cursor3 = this.fullScanCursor;
-      const start = cursor3 !== void 0 && cursor3.dev === stat13.dev && cursor3.ino === stat13.ino && cursor3.size <= stat13.size && (cursor3.size !== stat13.size || cursor3.mtimeMs === stat13.mtimeMs) && record13.step_index > cursor3.stepIndex ? cursor3.nextOffset : 0;
+      const start = cursor3 !== void 0 && cursor3.dev === stat13.dev && cursor3.ino === stat13.ino && cursor3.size === stat13.size && cursor3.mtimeMs === stat13.mtimeMs && cursor3.ctimeMs === stat13.ctimeMs && record13.step_index > cursor3.stepIndex ? cursor3.nextOffset : 0;
       let match = await this.scanFullTranscript(handle, record13.step_index, start, stat13.size);
       if (match.record === void 0 && start > 0) {
         match = await this.scanFullTranscript(handle, record13.step_index, 0, start);
@@ -108612,6 +108612,7 @@ var TranscriptWatcher = class extends EventEmitter2 {
         ino: stat13.ino,
         size: stat13.size,
         mtimeMs: stat13.mtimeMs,
+        ctimeMs: stat13.ctimeMs,
         nextOffset: match.nextOffset,
         stepIndex: record13.step_index
       } : void 0;

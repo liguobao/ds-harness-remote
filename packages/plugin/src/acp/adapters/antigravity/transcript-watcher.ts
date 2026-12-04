@@ -28,6 +28,7 @@ export class TranscriptWatcher extends EventEmitter {
     ino: number
     size: number
     mtimeMs: number
+    ctimeMs: number
     nextOffset: number
     stepIndex: number
   }
@@ -229,11 +230,13 @@ export class TranscriptWatcher extends EventEmitter {
       handle = await fs.open(this.transcriptFullPath, 'r')
       const stat = await handle.stat()
       const cursor = this.fullScanCursor
+      // File growth can follow an in-place rewrite. Reuse the cursor only while file metadata stays stable.
       const start = cursor !== undefined
         && cursor.dev === stat.dev
         && cursor.ino === stat.ino
-        && cursor.size <= stat.size
-        && (cursor.size !== stat.size || cursor.mtimeMs === stat.mtimeMs)
+        && cursor.size === stat.size
+        && cursor.mtimeMs === stat.mtimeMs
+        && cursor.ctimeMs === stat.ctimeMs
         && record.step_index > cursor.stepIndex
         ? cursor.nextOffset
         : 0
@@ -248,6 +251,7 @@ export class TranscriptWatcher extends EventEmitter {
         ino: stat.ino,
         size: stat.size,
         mtimeMs: stat.mtimeMs,
+        ctimeMs: stat.ctimeMs,
         nextOffset: match.nextOffset,
         stepIndex: record.step_index,
       } : undefined
