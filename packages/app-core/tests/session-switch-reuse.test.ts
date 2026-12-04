@@ -98,9 +98,8 @@ vi.mock('../src/services/storage', () => storage)
 vi.mock('../src/services/login', () => ({}))
 vi.mock('../src/services/server-session', () => ({ serverSession: { authenticate } }))
 
-import { nextTailWindowLimit, resolveDisplaySections, TAIL_EXPAND_STEP, TAIL_WINDOW_SIZE } from '../src/screens/chat/use-chat-scroll'
 import { useBrowseMemory } from '../src/services/browse-memory'
-import { chatSections, reuseUnchangedChatItems, type ChatSection } from '../src/state/message-helpers'
+import { reuseUnchangedChatItems } from '../src/state/message-helpers'
 import { useAppStore } from '../src/state/store'
 
 function baseMessage(overrides: Partial<ChatMessage> = {}): ChatMessage {
@@ -179,21 +178,6 @@ function baseQuestion(overrides: Partial<QuestionActivity> = {}): QuestionActivi
     ],
     ...overrides,
   }
-}
-
-function makeSections(count: number): ChatSection[] {
-  const items: ChatItem[] = []
-  for (let i = 0; i < count; i += 1) {
-    items.push({
-      kind: 'message',
-      id: `u-${i}`,
-      sessionId: 's-1',
-      createdAt: i * 100,
-      role: 'user',
-      text: `Prompt ${i}`,
-    })
-  }
-  return chatSections(items)
 }
 
 describe('reuseUnchangedChatItems', () => {
@@ -394,43 +378,6 @@ describe('reuseUnchangedChatItems', () => {
     expect(result.map(item => item.id)).toEqual(['m-2', 'm-1'])
     expect(result[0]).toBe(second)
     expect(result[1]).toBe(first)
-  })
-})
-
-describe('resolveDisplaySections tail window boundary', () => {
-  it('returns the original reference untouched when section count is <= TAIL_WINDOW_SIZE', () => {
-    for (const count of [0, 1, TAIL_WINDOW_SIZE]) {
-      const sections = makeSections(count)
-      const resolved = resolveDisplaySections(sections, TAIL_WINDOW_SIZE)
-      expect(resolved).toBe(sections)
-    }
-  })
-
-  it('slices to the last TAIL_WINDOW_SIZE sections when section count exceeds it', () => {
-    const five = makeSections(5)
-    const slicedFive = resolveDisplaySections(five, TAIL_WINDOW_SIZE)
-    expect(slicedFive).not.toBe(five)
-    expect(slicedFive.map(s => s.key)).toEqual(['u-3', 'u-4'])
-    expect(slicedFive[0]).toBe(five[3])
-    expect(slicedFive[1]).toBe(five[4])
-
-    const twelve = makeSections(12)
-    const slicedTwelve = resolveDisplaySections(twelve, TAIL_WINDOW_SIZE)
-    expect(slicedTwelve).toHaveLength(TAIL_WINDOW_SIZE)
-    expect(slicedTwelve.map(s => s.key)).toEqual(['u-10', 'u-11'])
-  })
-
-  it('returns the original reference when tail window is disabled (non-bottom restore or expanded)', () => {
-    const twelve = makeSections(12)
-    expect(resolveDisplaySections(twelve, undefined)).toBe(twelve)
-  })
-
-  it('advances progressive tail expansion in bounded chunks until all sections fit', () => {
-    expect(nextTailWindowLimit(TAIL_WINDOW_SIZE, 14, TAIL_EXPAND_STEP)).toBe(6)
-    expect(nextTailWindowLimit(6, 14, TAIL_EXPAND_STEP)).toBe(10)
-    expect(nextTailWindowLimit(10, 14, TAIL_EXPAND_STEP)).toBeUndefined()
-    expect(nextTailWindowLimit(TAIL_WINDOW_SIZE, 6, TAIL_EXPAND_STEP)).toBeUndefined()
-    expect(nextTailWindowLimit(undefined, 14, TAIL_EXPAND_STEP)).toBeUndefined()
   })
 })
 

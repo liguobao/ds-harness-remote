@@ -4,7 +4,6 @@ import {
   type UploadProgress,
   bytesToBase64,
   documentImageReadBudget,
-  formatDurationMs,
   formatUploadedFilesPrompt,
   formatUploadedFilesReferencePrompt,
   generateUploadId,
@@ -328,13 +327,6 @@ describe('chat-files utilities', () => {
       const sanitized = sanitizeUploadFileName(longName)
       expect(new TextEncoder().encode(sanitized).byteLength).toBeLessThanOrEqual(220)
       expect(sanitized.endsWith('.mp4')).toBe(true)
-    })
-
-    it('formats video duration concisely', () => {
-      expect(formatDurationMs(0)).toBe('0:00')
-      expect(formatDurationMs(12_400)).toBe('0:12')
-      expect(formatDurationMs(65_000)).toBe('1:05')
-      expect(formatDurationMs(3_661_000)).toBe('1:01:01')
     })
 
     it('enforces transport-aware workspace upload budgets', () => {

@@ -64447,6 +64447,13 @@ function createLanUploadPrologue(offer) {
 
 // packages/protocol/dist/transport-upgrade.js
 var TRANSPORT_UPGRADE_CAPABILITY = "remote.transport.upgrade.v1";
+var TRANSPORT_UPGRADE_METHODS = [
+  "remote.transport.upgrade.offer",
+  "remote.transport.upgrade.ice",
+  "remote.transport.upgrade.activate",
+  "remote.transport.upgrade.drain",
+  "remote.transport.upgrade.abort"
+];
 var UPGRADE_SEQUENCE_HEADER_BYTES = 12;
 var MAX_REORDER_BUFFERED_FRAMES = 256;
 var MAX_REORDER_BUFFERED_BYTES = 4 * 1024 * 1024;
@@ -64603,6 +64610,46 @@ var SequencedCiphertextReorderBuffer = class {
   }
 };
 
+// packages/protocol/dist/wire-json.js
+function parseWireJson(input4) {
+  try {
+    const text = typeof input4 === "string" ? input4 : new TextDecoder("utf-8", { fatal: true }).decode(input4);
+    const value = JSON.parse(text);
+    const objects = [];
+    for (let index = 0; index < text.length; index += 1) {
+      const char = text[index];
+      if (char === "{")
+        objects.push(/* @__PURE__ */ new Set());
+      else if (char === "[")
+        objects.push(void 0);
+      else if (char === "}" || char === "]")
+        objects.pop();
+      else if (char === '"') {
+        const start = index;
+        for (index += 1; index < text.length; index += 1) {
+          if (text[index] === "\\")
+            index += 1;
+          else if (text[index] === '"')
+            break;
+        }
+        let next = index + 1;
+        while (next < text.length && /\s/u.test(text[next]))
+          next += 1;
+        if (text[next] !== ":")
+          continue;
+        const keys = objects[objects.length - 1];
+        const key = JSON.parse(text.slice(start, index + 1));
+        if (keys.has(key))
+          throw new Error("Duplicate JSON field.");
+        keys.add(key);
+      }
+    }
+    return value;
+  } catch {
+    throw new Error("Invalid wire JSON.");
+  }
+}
+
 // packages/protocol/dist/binary-workspace-read.js
 var BINARY_WORKSPACE_READ_CAPABILITY = "workspace.read.binary.v1";
 var MAGIC = Uint8Array.of(68, 83, 72, 82, 68, 1, 0, 0);
@@ -64649,7 +64696,7 @@ function decodeBinaryWorkspaceRead(data2) {
   if (headerBytes < 1 || headerBytes > MAX_HEADER_BYTES || chunkBytes2 < 1 || chunkBytes2 > WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES) {
     throw new Error("Invalid binary workspace chunk bounds");
   }
-  const message = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data2.subarray(PREFIX_BYTES, chunkStart)));
+  const message = parseWireJson(data2.subarray(PREFIX_BYTES, chunkStart));
   const result = chunkResult(message);
   if (result === void 0 || "data" in result)
     throw new Error("Invalid binary workspace chunk header");
@@ -64692,7 +64739,7 @@ function decodeBinaryUpload(data2) {
   const chunkBytes2 = data2.byteLength - BINARY_UPLOAD_PREFIX_BYTES - headerBytes;
   if (!headerBytes || headerBytes > BINARY_UPLOAD_MAX_HEADER_BYTES || chunkBytes2 < 1 || chunkBytes2 > BINARY_UPLOAD_CHUNK_BYTES)
     throw new Error("Invalid binary upload bounds");
-  const message = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data2.subarray(BINARY_UPLOAD_PREFIX_BYTES, BINARY_UPLOAD_PREFIX_BYTES + headerBytes)));
+  const message = parseWireJson(data2.subarray(BINARY_UPLOAD_PREFIX_BYTES, BINARY_UPLOAD_PREFIX_BYTES + headerBytes));
   if (!isBinaryUploadRecord(message) || message.type !== "rpc.request" || !isBinaryUploadRecord(message.payload) || message.payload.method !== BINARY_UPLOAD_METHOD || !isBinaryUploadRecord(message.payload.params) || "data" in message.payload.params)
     throw new Error("Invalid binary upload header");
   return { ...message, payload: { ...message.payload, params: { ...message.payload.params, data: data2.subarray(BINARY_UPLOAD_PREFIX_BYTES + headerBytes) } } };
@@ -64722,46 +64769,6 @@ var loopbackRequestSchema = external_exports.discriminatedUnion("op", [
   external_exports.object({ op: external_exports.literal("ws.read"), id }).strict(),
   external_exports.object({ op: external_exports.literal("ws.send"), id, data, binary: external_exports.boolean() }).strict()
 ]);
-
-// packages/protocol/dist/wire-json.js
-function parseWireJson(input4) {
-  try {
-    const text = typeof input4 === "string" ? input4 : new TextDecoder("utf-8", { fatal: true }).decode(input4);
-    const value = JSON.parse(text);
-    const objects = [];
-    for (let index = 0; index < text.length; index += 1) {
-      const char = text[index];
-      if (char === "{")
-        objects.push(/* @__PURE__ */ new Set());
-      else if (char === "[")
-        objects.push(void 0);
-      else if (char === "}" || char === "]")
-        objects.pop();
-      else if (char === '"') {
-        const start = index;
-        for (index += 1; index < text.length; index += 1) {
-          if (text[index] === "\\")
-            index += 1;
-          else if (text[index] === '"')
-            break;
-        }
-        let next = index + 1;
-        while (next < text.length && /\s/u.test(text[next]))
-          next += 1;
-        if (text[next] !== ":")
-          continue;
-        const keys = objects[objects.length - 1];
-        const key = JSON.parse(text.slice(start, index + 1));
-        if (keys.has(key))
-          throw new Error("Duplicate JSON field.");
-        keys.add(key);
-      }
-    }
-    return value;
-  } catch {
-    throw new Error("Invalid wire JSON.");
-  }
-}
 
 // packages/protocol/dist/attention.js
 var ATTENTION_SIGNAL_CAPABILITY = "attention.signal.v1";
@@ -65273,6 +65280,7 @@ var sessionTransferMethods = [
   "session.transfer.import.abort"
 ];
 var rpcMethods = [
+  ...TRANSPORT_UPGRADE_METHODS,
   ...sessionTransferMethods,
   ...attentionRpcMethods,
   ...WORKSPACE_GIT_METHODS,
@@ -87119,10 +87127,11 @@ var BOT_REMOTE_OPERATIONS = [
   "presets",
   "private-release",
   "provider-add",
+  "provider-detail",
   "provider-key",
   "provider-models",
-  "provider-models-save",
   "provider-remove",
+  "provider-save",
   "providers",
   "recover-session",
   "remove-agent",
@@ -87178,12 +87187,14 @@ var BOT_REMOTE_OPERATIONS = [
   "usage",
   "usage-summary",
   "view-reply",
-  // Legacy compat for DS-Bot <0.4.0 Hosts.
+  // Legacy compat: pre-DS-Bot Hosts.
   "btw",
   "btw-cancel",
   "room-continue",
   "bot-new-part",
-  "bot-open-part"
+  "bot-open-part",
+  // Legacy compat: DS-Bot <0.4.6 Hosts (0.4.6 replaced it with provider-detail/provider-save).
+  "provider-models-save"
 ];
 var BOT_REMOTE_OPERATION_SET = new Set(BOT_REMOTE_OPERATIONS);
 function isAllowedPluginRoute(route) {
@@ -118079,11 +118090,7 @@ var apiMethods = /* @__PURE__ */ new Set([
   "workspace.upload.chunk.binary",
   "workspace.upload.commit",
   "workspace.upload.abort",
-  "remote.transport.upgrade.offer",
-  "remote.transport.upgrade.ice",
-  "remote.transport.upgrade.activate",
-  "remote.transport.upgrade.drain",
-  "remote.transport.upgrade.abort"
+  ...TRANSPORT_UPGRADE_METHODS
 ]);
 var HOST_CAPABILITIES = [
   "harness.remote.v1",

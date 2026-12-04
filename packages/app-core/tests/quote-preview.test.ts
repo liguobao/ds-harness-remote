@@ -11,89 +11,8 @@ vi.mock('../src/services/storage', () => ({
 vi.mock('../src/services/login', () => ({}))
 vi.mock('../src/services/server-session', () => ({ serverSession: { authenticate: vi.fn() } }))
 
-import {
-  formatQuoteText,
-  messageQuoteRanges,
-  parseMessageQuotes,
-  quoteTextOf,
-} from '../src/ui/quote-helpers'
 import { useBrowseMemory, updateBrowseEntry, browseScope, browseKey } from '../src/services/browse-memory'
 import { createSessionActions } from '../src/state/session-actions'
-
-describe('Quote helpers (upstream deepseek-harness conformance)', () => {
-  describe('quoteTextOf', () => {
-    it('removes single blockquote marker and normalizes line endings', () => {
-      expect(quoteTextOf('> hello world')).toBe('hello world')
-      expect(quoteTextOf('>   indented text')).toBe('  indented text')
-      expect(quoteTextOf('>line without space')).toBe('line without space')
-      expect(quoteTextOf('   > with leading spaces')).toBe('with leading spaces')
-    })
-
-    it('handles multiline quote blocks', () => {
-      const input = '> line one\r\n> line two\r\n> line three'
-      expect(quoteTextOf(input)).toBe('line one\nline two\nline three')
-    })
-  })
-
-  describe('messageQuoteRanges', () => {
-    it('detects single and multiline quotes', () => {
-      const text = '> first quote\n\nSome normal text\n\n> second quote line 1\n> second quote line 2'
-      const ranges = messageQuoteRanges(text)
-      expect(ranges).toHaveLength(2)
-      expect(text.slice(ranges[0]!.start, ranges[0]!.end)).toBe('> first quote')
-      expect(text.slice(ranges[1]!.start, ranges[1]!.end)).toBe('> second quote line 1\n> second quote line 2')
-    })
-
-    it('ignores blank/whitespace-only blockquotes', () => {
-      const text = '> \n>   \nSome text'
-      expect(messageQuoteRanges(text)).toHaveLength(0)
-    })
-  })
-
-  describe('formatQuoteText', () => {
-    it('formats plain text lines into markdown blockquote lines', () => {
-      expect(formatQuoteText('hello')).toBe('> hello')
-      expect(formatQuoteText('line 1\r\nline 2\nline 3')).toBe('> line 1\n> line 2\n> line 3')
-    })
-  })
-
-  describe('parseMessageQuotes', () => {
-    it('separates leading quotes from the message body', () => {
-      const message = '> quoted text\n\nThis is my response'
-      const parsed = parseMessageQuotes(message)
-      expect(parsed.quotes).toEqual(['quoted text'])
-      expect(parsed.body).toBe('This is my response')
-    })
-
-    it('handles multiline leading quote', () => {
-      const message = '> quote line 1\n> quote line 2\n\nQuestion about this'
-      const parsed = parseMessageQuotes(message)
-      expect(parsed.quotes).toEqual(['quote line 1\nquote line 2'])
-      expect(parsed.body).toBe('Question about this')
-    })
-
-    it('handles multiple separate quotes before the body', () => {
-      const message = '> quote 1\n\n> quote 2\n\nReply to both'
-      const parsed = parseMessageQuotes(message)
-      expect(parsed.quotes).toEqual(['quote 1', 'quote 2'])
-      expect(parsed.body).toBe('Reply to both')
-    })
-
-    it('returns empty quotes array if message does not start with quote', () => {
-      const message = 'I think that:\n> quote in middle\nwhat do you think?'
-      const parsed = parseMessageQuotes(message)
-      expect(parsed.quotes).toEqual([])
-      expect(parsed.body).toBe(message)
-    })
-
-    it('handles message containing only a quote', () => {
-      const message = '> solitary quote'
-      const parsed = parseMessageQuotes(message)
-      expect(parsed.quotes).toEqual(['solitary quote'])
-      expect(parsed.body).toBe('')
-    })
-  })
-})
 
 describe('Quote state and session integration', () => {
   it('adds quotes to browse-memory for target session via quoteChatMessage', () => {

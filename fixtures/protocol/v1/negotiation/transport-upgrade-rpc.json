@@ -1,0 +1,87 @@
+{
+  "name": "transport-upgrade-rpc",
+  "cases": [
+    {
+      "name": "accept-transport-upgrade-offer",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "remote.transport.upgrade.offer",
+        "params": {
+          "attemptId": "attempt-1",
+          "sdp": "fixture-offer"
+        }
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "accept-transport-upgrade-ice",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "remote.transport.upgrade.ice",
+        "params": {
+          "attemptId": "attempt-1",
+          "candidate": {
+            "candidate": "fixture-candidate"
+          }
+        }
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "accept-transport-upgrade-activate",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "remote.transport.upgrade.activate",
+        "params": {
+          "attemptId": "attempt-1",
+          "transport": "lan"
+        }
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "accept-transport-upgrade-drain",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "remote.transport.upgrade.drain",
+        "params": {
+          "attemptId": "attempt-1",
+          "previousLegEndCounter": 3
+        }
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "accept-transport-upgrade-abort",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "remote.transport.upgrade.abort",
+        "params": {
+          "attemptId": "attempt-1"
+        }
+      },
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "reject-unknown-transport-upgrade-method",
+      "operation": "parseRpcRequestPayload",
+      "input": {
+        "method": "remote.transport.upgrade.unknown",
+        "params": {}
+      },
+      "expect": {
+        "accepted": false
+      }
+    }
+  ]
+}

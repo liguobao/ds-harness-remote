@@ -12,7 +12,6 @@
     "apps/harmony/**",
     "apps/android/android/**",
     "apps/ios/ios/**",
-    "examples/mock-host/**",
     "patches/**",
     "artifacts/**",
     "fixtures/**"

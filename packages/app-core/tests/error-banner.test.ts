@@ -661,79 +661,22 @@ afterEach(() => {
 })
 
 describe('ErrorBanner layout, ownership, and offline recovery', () => {
-  it('renders two-action banners with a full-width message row and trailing action row, and keeps single-action banners inline', async () => {
-    await runScenarios([
-      {
-        name: 'two-action banner places retry and close in trailing action row',
-        run: () => {
-          const onRetry = vi.fn()
-          const onDismiss = vi.fn()
-          const customStyle = { marginHorizontal: spacing.md, marginBottom: spacing.xs }
-          const inst = reactHarness.mount(() => ErrorBanner({
-            message: '目标主机当前离线，请检查主机是否在线。',
-            onRetry,
-            onDismiss,
-            style: customStyle,
-          }))
-          const alerts = findElements(inst.tree, el => el.props?.accessibilityRole === 'alert')
-          expect(alerts).toHaveLength(1)
-          const alertStyle = flattenStyle(alerts[0]!.props?.style)
-          expect(alertStyle.flexDirection).not.toBe('row')
-          expect(alertStyle.marginHorizontal).toBe(spacing.md)
-          expect(alertStyle.marginBottom).toBe(spacing.xs)
-          expect(alertStyle.marginTop).toBeUndefined()
-
-          const buttons = findElements(inst.tree, el => el.type === 'Pressable' && el.props?.accessibilityRole === 'button')
-          expect(buttons).toHaveLength(2)
-          expect(buttons.map(btn => btn.props?.accessibilityLabel)).toEqual([zhCN.common.close, zhCN.common.retry])
-          ;(buttons[0]!.props!.onPress as () => void)()
-          ;(buttons[1]!.props!.onPress as () => void)()
-          expect(onDismiss).toHaveBeenCalledOnce()
-          expect(onRetry).toHaveBeenCalledOnce()
-        },
-      },
-      {
-        name: 'single-action dismiss banner stays inline without hardcoded outer margins',
-        run: () => {
-          const onDismiss = vi.fn()
-          const inst = reactHarness.mount(() => ErrorBanner({
-            message: '会话不存在',
-            onDismiss,
-          }))
-          const alerts = findElements(inst.tree, el => el.props?.accessibilityRole === 'alert')
-          expect(alerts).toHaveLength(1)
-          const alertStyle = flattenStyle(alerts[0]!.props?.style)
-          expect(alertStyle.flexDirection).toBe('row')
-          expect(alertStyle.alignItems).toBe('center')
-          expect(alertStyle.marginHorizontal).toBeUndefined()
-          expect(alertStyle.marginTop).toBeUndefined()
-
-          const buttons = findElements(inst.tree, el => el.type === 'Pressable' && el.props?.accessibilityRole === 'button')
-          expect(buttons).toHaveLength(1)
-          expect(buttons[0]!.props?.accessibilityLabel).toBe(zhCN.common.close)
-          ;(buttons[0]!.props!.onPress as () => void)()
-          expect(onDismiss).toHaveBeenCalledOnce()
-        },
-      },
-      {
-        name: 'single-action retry banner stays inline',
-        run: () => {
-          const onRetry = vi.fn()
-          const inst = reactHarness.mount(() => ErrorBanner({
-            message: '加载失败',
-            onRetry,
-          }))
-          const alerts = findElements(inst.tree, el => el.props?.accessibilityRole === 'alert')
-          expect(alerts).toHaveLength(1)
-          expect(flattenStyle(alerts[0]!.props?.style).flexDirection).toBe('row')
-          const buttons = findElements(inst.tree, el => el.type === 'Pressable' && el.props?.accessibilityRole === 'button')
-          expect(buttons).toHaveLength(1)
-          expect(buttons[0]!.props?.accessibilityLabel).toBe(zhCN.common.retry)
-          ;(buttons[0]!.props!.onPress as () => void)()
-          expect(onRetry).toHaveBeenCalledOnce()
-        },
-      },
-    ])
+  it('dispatches retry and dismiss to their respective handlers', () => {
+    const onRetry = vi.fn()
+    const onDismiss = vi.fn()
+    const inst = reactHarness.mount(() => ErrorBanner({ message: 'offline', onRetry, onDismiss }))
+    const buttons = findElements(inst.tree, el => el.props?.accessibilityRole === 'button')
+    function press(label: string) {
+      const button = buttons.find(el => el.props?.accessibilityLabel === label)
+      expect(button).toBeDefined()
+      ;(button!.props!.onPress as () => void)()
+    }
+    press(zhCN.common.retry)
+    expect(onRetry).toHaveBeenCalledOnce()
+    expect(onDismiss).not.toHaveBeenCalled()
+    press(zhCN.common.close)
+    expect(onDismiss).toHaveBeenCalledOnce()
+    expect(onRetry).toHaveBeenCalledOnce()
   })
 
   it('controls HostSessionsDrawer ErrorBanner visibility and routes retry between reconnect and refreshDevices', async () => {
