@@ -136,7 +136,7 @@ describe('PluginControlRuntime modelshare.get', () => {
     const store = new ModelShareStoreFile(await temporaryDirectory())
     await store.update(current => ({
       ...current,
-      host: { ...current.host, enabled: true, rules: [{ models: ['local-provider::glm-5.3'], devices: [] }] },
+      host: { ...current.host, enabled: true, rules: [{ models: ['local-provider::glm-5.3'] }] },
     }))
     const { handler } = await runtime({ settings, store, llm })
 
@@ -147,7 +147,7 @@ describe('PluginControlRuntime modelshare.get', () => {
     expect(result.value).toMatchObject({
       store: {
         version: 1,
-        host: { enabled: true, rules: [{ models: ['local-provider::glm-5.3'], devices: [] }] },
+        host: { enabled: true, rules: [{ models: ['local-provider::glm-5.3'] }] },
       },
       peers: [],
       localProviders: [{ id: 'local-provider', name: 'Local Provider', models: [{ id: 'glm-5.3', name: 'GLM 5.3' }] }],
@@ -215,26 +215,25 @@ describe('PluginControlRuntime modelshare.set', () => {
   it('rejects a stale settings snapshot without overwriting a newer policy', async () => {
     const { handler, store } = await runtime({ settings: settingsBinding({}) })
     const old = await store.read()
-    await store.update(current => ({ ...current, host: { ...current.host, enabled: true, allowedDevices: ['peer'] } }))
+    await store.update(current => ({ ...current, host: { ...current.host, enabled: true, maxConcurrent: 3 } }))
     const result = await handler('modelshare.set', { store: old, expected: old }, signal())
     expect(result).toMatchObject({ ok: false, error: { details: { remoteCode: 'SETTINGS_CONFLICT' } } })
-    expect((await store.read()).host.allowedDevices).toEqual(['peer'])
+    expect((await store.read()).host.maxConcurrent).toBe(3)
   })
   it('validates input, writes through the store, resyncs, and returns the updated view', async () => {
     const settings = settingsBinding({})
     const llm = fakeLlm([{ id: 'local' }], { local: [{ id: 'm1' }] })
     const { handler, store, resync } = await runtime({ settings, llm })
 
-    // Writing the full store: normalization trims/clamps and drops invalid entries.
+    // Writing the full store: normalization clamps and drops invalid entries.
     const result = await handler('modelshare.set', {
       expected: await store.read(),
       store: {
         host: {
           enabled: true,
-          allowedDevices: [' device-a '],
           rules: [
-            { models: [' local::m1 ', ''], devices: [] },
-            { models: ['not-a-route'], devices: [] },
+            { models: [' local::m1 ', ''] },
+            { models: ['not-a-route'] },
           ],
           maxConcurrent: 99,
         },
@@ -249,15 +248,13 @@ describe('PluginControlRuntime modelshare.set', () => {
         version: 1,
         host: {
           enabled: true,
-          allowedDevices: ['device-a'],
-          rules: [{ models: ['local::m1'], devices: [] }],
+          rules: [{ models: ['local::m1'] }],
           maxConcurrent: 16,
         },
         borrower: { sources: { 'host-1': { enabled: true, models: ['local::m1'], hostName: 'Desk' } } },
       },
       peers: expect.arrayContaining([
         { deviceId: 'host-1', name: 'Desk', online: false, connected: false, known: true },
-        { deviceId: 'device-a', name: 'device-a', online: false, connected: false, known: true },
       ]),
       localProviders: [{ id: 'local', models: [{ id: 'm1' }] }],
       writable: true,
@@ -268,7 +265,7 @@ describe('PluginControlRuntime modelshare.set', () => {
     // A fresh instance sees the same policy on disk (the write went through).
     const second = await handler('modelshare.set', {
       expected: storedView(result),
-      store: { host: { enabled: false, allowedDevices: [], rules: [], maxConcurrent: 3 }, borrower: { sources: {} } },
+      store: { host: { enabled: false, rules: [], maxConcurrent: 3 }, borrower: { sources: {} } },
     }, signal())
     expect(storedView(second).host.enabled).toBe(false)
     expect(storedView(second).host.maxConcurrent).toBe(3)
@@ -359,7 +356,7 @@ describe('model share local provider catalog', () => {
 })
 
 describe('model share peers', () => {
-  it('includes ids referenced by the policy even when offline (allowlist, rules, borrower sources)', async () => {
+  it('includes borrowing sources even while offline, and invents no peers for shared models', async () => {
     const settings = settingsBinding({})
     const store = new ModelShareStoreFile(await temporaryDirectory())
     await store.update(current => ({
@@ -367,10 +364,11 @@ describe('model share peers', () => {
       host: {
         ...current.host,
         enabled: true,
-        allowedDevices: ['allowed-offline'],
+        // Shared models carry no device scope any more, so they must not add a
+        // pseudo-peer to the roster.
         rules: [
-          { models: ['p::*'], devices: [] },
-          { models: ['p::m1'], devices: ['granted-offline'] },
+          { models: ['p::*'] },
+          { models: ['p::m1'] },
         ],
       },
       borrower: {
@@ -388,15 +386,13 @@ describe('model share peers', () => {
     const peers = (result.value as { peers: Array<{ deviceId: string; name: string; online: boolean; connected: boolean; known: boolean }> }).peers
 
     expect(peers).toEqual(expect.arrayContaining([
-      { deviceId: 'allowed-offline', name: 'allowed-offline', online: false, connected: false, known: true },
-      { deviceId: 'granted-offline', name: 'granted-offline', online: false, connected: false, known: true },
       { deviceId: 'lender-offline', name: 'Offline Lender', online: false, connected: false, known: true },
       { deviceId: 'cached-offline', name: 'cached-offline', online: false, connected: false, known: true },
     ]))
     // Sorted by name for a stable UI roster.
     expect(peers.map(peer => peer.name)).toEqual([...peers.map(peer => peer.name)].sort((a, b) => a.localeCompare(b)))
-    // A device-less rule must not introduce an unnamed pseudo-peer.
-    expect(peers).toHaveLength(4)
+    // Only the two borrowing sources: a shared model introduces no peer.
+    expect(peers).toHaveLength(2)
   })
 
   it('merges connected Host peers and Client devices with policy ids', async () => {
@@ -427,7 +423,7 @@ describe('model share peers', () => {
     const store = new ModelShareStoreFile(await temporaryDirectory())
     await store.update(current => ({
       ...current,
-      host: { ...current.host, allowedDevices: ['connected-1', 'offline-3'] },
+      borrower: { sources: { 'offline-3': { enabled: true, models: [] } } },
     }))
     const { handler } = await runtime({ settings: settingsBinding({}), host, client, store })
 

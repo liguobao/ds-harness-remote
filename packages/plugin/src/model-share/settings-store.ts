@@ -11,10 +11,15 @@ import { join } from 'node:path'
 import { withIdentityLock } from '../identity-store.js'
 
 /**
- * [model-sharing] One lending rule: a set of models (possibly across
- * providers) plus the devices it applies to. The provider is a property of
- * each model route (`provider::model`), not the rule's skeleton — one rule
- * can mix providers freely.
+ * [model-sharing] One shared model.
+ *
+ * The lending policy is a flat set of model routes: which peer may use them is
+ * not a per-rule decision. Access is gated by the plugin's own host-control
+ * switch (`hostControl.enabled`, the same "this machine may be controlled"
+ * setting that governs every other remote capability) plus the Remote account
+ * membership that authenticates the peer. A Host that does not allow itself to
+ * be controlled must not hand out its models either, so there is deliberately
+ * no second allowlist to keep in sync here.
  */
 export interface LendingRule {
   /**
@@ -23,22 +28,12 @@ export interface LendingRule {
    * provider currently advertises".
    */
   models: string[]
-  /**
-   * Borrower device ids this rule applies to. An empty array means the rule
-   * covers every authenticated peer.
-   */
-  devices: string[]
 }
 
 export interface HostLendingPolicy {
   /** Master switch. When false the Host lends nothing regardless of rules. */
   enabled: boolean
-  /**
-   * Optional peer allowlist. Empty means "any peer already authorized by the
-   * Remote account membership" — the Remote transport is the outer gate.
-   */
-  allowedDevices: string[]
-  /** Lending rules; a model is lent when any rule covers it and the device. */
+  /** Shared models, as the union of every rule. */
   rules: LendingRule[]
   /** Maximum concurrent bridged streams across all borrowers. */
   maxConcurrent: number
@@ -75,7 +70,6 @@ export const DEFAULT_STORE: ModelShareStore = {
   version: 1,
   host: {
     enabled: false,
-    allowedDevices: [],
     rules: [],
     maxConcurrent: 2,
   },
@@ -96,32 +90,21 @@ function normalizeRoute(value: unknown): string | undefined {
   return route
 }
 
-function normalizeDevices(value: unknown): string[] | undefined {
-  if (!Array.isArray(value) || !value.every(id => typeof id === 'string' && id.trim() !== '')) return undefined
-  return [...new Set(value.map(id => (id as string).trim()))]
-}
-
 /** Deep-ish merge that keeps unknown-but-valid user edits intact. */
 export function normalizeStore(input: unknown): ModelShareStore {
   const raw = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
   const hostRaw = (typeof raw.host === 'object' && raw.host !== null ? raw.host : {}) as Record<string, unknown>
   const borrowerRaw = (typeof raw.borrower === 'object' && raw.borrower !== null ? raw.borrower : {}) as Record<string, unknown>
-  const allowedDevices = normalizeDevices(hostRaw.allowedDevices)
 
   const rules: LendingRule[] = Array.isArray(hostRaw.rules)
     ? hostRaw.rules.flatMap(entry => {
         if (typeof entry !== 'object' || entry === null) return []
         const rule = entry as Record<string, unknown>
-        const devices = normalizeDevices(rule.devices)
-        if (devices === undefined) return []
         const models = Array.isArray(rule.models)
           ? [...new Set(rule.models.map(normalizeRoute).filter((route): route is string => route !== undefined))]
           : []
         if (models.length === 0) return []
-        return [{
-          models,
-          devices,
-        }]
+        return [{ models }]
       })
     : []
 
@@ -148,8 +131,7 @@ export function normalizeStore(input: unknown): ModelShareStore {
   return {
     version: 1,
     host: {
-      enabled: hostRaw.enabled === true && allowedDevices !== undefined,
-      allowedDevices: allowedDevices ?? [],
+      enabled: hostRaw.enabled === true,
       rules,
       maxConcurrent: Number.isFinite(maxConcurrentRaw) ? Math.min(Math.max(maxConcurrentRaw, 1), 16) : DEFAULT_STORE.host.maxConcurrent,
     },

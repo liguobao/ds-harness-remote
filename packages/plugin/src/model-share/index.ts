@@ -49,7 +49,7 @@ export {
   describeStore,
   setBorrowModels,
   setBorrowSource,
-  setHostAllowedDevices,
   setHostEnabled,
   setHostGrant,
+  setHostSharedModels,
 } from './policy.js'

@@ -34,9 +34,9 @@ import {
   describeStore,
   setBorrowModels,
   setBorrowSource,
-  setHostAllowedDevices,
   setHostEnabled,
   setHostGrant,
+  setHostSharedModels,
 } from './model-share/index.js'
 // [model-sharing] END
 
@@ -303,10 +303,13 @@ async function modelShareCommand(args: readonly string[], runtime: CliRuntime): 
       '',
       '  show                                   Print the effective lending/borrowing policy.',
       '  host-enable [true|false]               Turn lending on or off for this machine.',
-      '  host-allow [deviceId...]               Restrict who may borrow (empty clears it).',
-      '  host-grant <provider> [model...]       Lend a provider (empty model list = all models).',
+      '  host-share [modelKey...]               Set which models are shared (empty shares none).',
+      '  host-grant <provider> [model...]       Share a provider (empty model list = all models).',
       '  borrow-enable <hostId> [true|false]    Opt into one lending Host.',
-      '  borrow-models <hostId> [modelKey...]   Narrow which lent models appear locally.',
+      '  borrow-models <hostId> [modelKey...]   Narrow which shared models appear locally.',
+      '',
+      'Who may borrow is not configured here: it follows the host-control switch',
+      '(whether this machine may be controlled remotely).',
       '',
     ].join('\n'))
     return 0
@@ -329,8 +332,8 @@ async function modelShareCommand(args: readonly string[], runtime: CliRuntime): 
     const enabled = rest[0] !== 'false'
     return report(await setHostEnabled(store, enabled))
   }
-  if (action === 'host-allow') {
-    return report(await setHostAllowedDevices(store, rest))
+  if (action === 'host-share') {
+    return report(await setHostSharedModels(store, rest))
   }
   if (action === 'host-grant') {
     const [provider, ...models] = rest

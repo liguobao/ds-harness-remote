@@ -14,33 +14,41 @@ export interface PolicyCommandResult {
   store?: ModelShareStore
 }
 
-/** `model-share host-allow <deviceId...>` — set the peer allowlist. */
-export async function setHostAllowedDevices(store: ModelShareStoreFile, deviceIds: readonly string[]): Promise<PolicyCommandResult> {
-  const cleaned = deviceIds.map(id => id.trim()).filter(id => id !== '')
+/**
+ * `model-share host-share [route...]` — set the shared model set.
+ *
+ * Access is not configured here: the plugin's host-control switch decides
+ * whether this machine may be used remotely at all, and the Remote account
+ * membership authenticates whoever connects. Lending only needs to know which
+ * models to expose.
+ */
+export async function setHostSharedModels(
+  store: ModelShareStoreFile,
+  models: readonly string[],
+): Promise<PolicyCommandResult> {
+  const routes = [...new Set(models.map(model => model.trim()).filter(model => model !== ''))]
   const next = await store.update(current => ({
     ...current,
-    host: { ...current.host, allowedDevices: cleaned },
+    host: { ...current.host, rules: routes.length === 0 ? [] : [{ models: routes }] },
   }))
   return {
     ok: true,
-    message: cleaned.length === 0
-      ? 'Cleared the lending allowlist: any authorized peer may use a granted model.'
-      : `Lending allowlist set to ${cleaned.length} device(s).`,
+    message: routes.length === 0
+      ? 'No models are shared.'
+      : `Sharing ${routes.length} model(s).`,
     store: next,
   }
 }
 
 /**
- * `model-share host-grant <provider> [model...]` — add one rule lending the
- * provider's models (all of them when no model list is given) to every
- * authorized peer. For per-device or cross-provider rules use the settings
- * page.
+ * `model-share host-grant <provider> [model...]` — add one rule sharing the
+ * provider's models (all of them when no model list is given) with every
+ * authorized peer, subject to this machine's host-control switch.
  */
 export async function setHostGrant(
   store: ModelShareStoreFile,
   provider: string,
   models: readonly string[],
-  deviceId?: string,
 ): Promise<PolicyCommandResult> {
   const trimmedProvider = provider.trim()
   if (trimmedProvider === '') return { ok: false, message: 'A provider id is required.' }
@@ -50,7 +58,6 @@ export async function setHostGrant(
       models: trimmedModels.length === 0
         ? [`${trimmedProvider}::*`]
         : trimmedModels.map(model => `${trimmedProvider}::${model}`),
-      devices: deviceId === undefined || deviceId.trim() === '' ? [] : [deviceId.trim()],
     }
     return { ...current, host: { ...current.host, rules: [...current.host.rules, rule] } }
   })
@@ -153,16 +160,16 @@ export async function setBorrowModels(
 export function describeStore(store: ModelShareStore): string {
   const lines: string[] = []
   lines.push(`lending: ${store.host.enabled ? 'enabled' : 'disabled'} (maxConcurrent=${store.host.maxConcurrent})`)
-  lines.push(`  allowlist: ${store.host.allowedDevices.length === 0 ? 'any authorized peer' : store.host.allowedDevices.join(', ')}`)
+  lines.push('  access: governed by the host-control switch (whether this machine may be controlled)')
   if (store.host.rules.length === 0) {
-    lines.push('  rules: none')
+    lines.push('  shared models: none')
   } else {
     for (const [index, rule] of store.host.rules.entries()) {
       const models = rule.models.map(route => {
         const separator = route.indexOf('::')
         return separator <= 0 ? route : `${route.slice(0, separator)}/${route.slice(separator + 2)}`
       })
-      lines.push(`  rule #${index + 1}: ${models.join(', ')} -> ${rule.devices.length === 0 ? 'any authorized peer' : rule.devices.join(', ')}`)
+      lines.push(`  shared #${index + 1}: ${models.join(', ')}`)
     }
   }
   const sources = Object.entries(store.borrower.sources)

@@ -341,6 +341,20 @@ async function activate(
   let borrowerSyncOnStale: ((hostId: string) => void) | undefined
   /** Recreated on server switches, so the control layer resolves it lazily. */
   let modelShareStore: ModelShareStoreFile | undefined
+  /**
+   * Every lending host created for an authenticated peer, so switching lending
+   * off (or withdrawing the ability to be controlled) can abort the streams
+   * that are already running instead of letting them finish in the background.
+   */
+  const modelShareHosts = new Set<ModelShareHost>()
+  /** Abort in-flight borrowed-model streams; used when lending stops. */
+  const revokeLending = (): number => {
+    let revoked = 0
+    for (const host of modelShareHosts) {
+      try { revoked += host.revokeAll() } catch { /* best-effort */ }
+    }
+    return revoked
+  }
   try {
     const nativeTypertGateway = ctx.get('typertGateway') as TypertGatewayLike
     // Only the authenticated ConnectionController callback creates per-connection
@@ -409,7 +423,21 @@ async function activate(
         ? (deviceId: string) => {
             const llm = ctx.get('llm', false) as LlmLike | undefined
             if (llm === undefined) return undefined
-            return new ModelShareHost(llm, activeStore, logger, deviceId, lendingConcurrency)
+            // Lending piggybacks on the plugin's own "this machine may be
+            // controlled" switch rather than keeping a second allowlist: a
+            // device that refuses remote control must not hand out its models.
+            // Read live from config so toggling it applies without a restart.
+            const host = new ModelShareHost(
+              llm,
+              activeStore,
+              logger,
+              deviceId,
+              lendingConcurrency,
+              () => nextConfig.hostControl?.enabled !== false,
+            )
+            // Track it so disabling lending can revoke streams already running.
+            modelShareHosts.add(host)
+            return host
           }
         : undefined
       // [model-sharing] END
@@ -534,7 +562,13 @@ async function activate(
         // A policy edit is a user action: refresh every source immediately
         // rather than waiting for the periodic tick.
         borrowerSync = () => syncBorrowed(true)
-        activeStore.watch(() => { void syncBorrowed(true) })
+        activeStore.watch(next => {
+          // A hand-edited JSON can also switch lending off or empty the shared
+          // set. Revoke in-flight streams for the same reason the settings
+          // write does: the operator revoked access, so it stops now.
+          if (!next.host.enabled || next.host.rules.length === 0) revokeLending()
+          void syncBorrowed(true)
+        })
         // Periodic catch-up: the lender's catalog can change while this side
         // is idle (grants added or removed remotely). Only sources with an
         // enabled borrow relationship generate traffic; pairs without one stay
@@ -595,6 +629,11 @@ async function activate(
         await previousReplacement?.catch(() => undefined)
         if (closed) throw new Error('Remote plugin is closed')
         clientActive = false
+        // The config may have switched lending off or withdrawn the ability to
+        // be controlled. Abort borrowed-model streams before tearing the
+        // runtimes down so a running reply ends deterministically rather than
+        // being cut off by the transport teardown below.
+        if (!next.modelShare?.enabled || next.hostControl?.enabled === false) revokeLending()
         // Stop both authorities before loading identities scoped to another Server.
         const shutdown = await Promise.allSettled([clientRuntime?.close(), runtime?.close()])
         const failure = shutdown.find(result => result.status === 'rejected')
@@ -648,6 +687,10 @@ async function activate(
             store: modelShareStore,
             llm: ctx.get('llm', false) as LlmLike | undefined,
             resync: () => borrowerSync?.() ?? Promise.resolve(),
+            // A settings write can switch lending off or clear the shared
+            // models; abort streams already running so a revoked peer stops
+            // consuming this machine immediately instead of at the next check.
+            revoke: revokeLending,
             describe: () => ({
               // A ClientModeRuntime is the prerequisite for the borrower sync
               // transport; without it borrowed models can never appear.

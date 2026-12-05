@@ -1,6 +1,6 @@
 /**
  * [model-sharing] Policy and routing invariants for the rule-based lending
- * format (`rules: [{models, devices}]`).
+ * format (`rules: [{models}]`).
  */
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -43,10 +43,109 @@ describe('borrower retry schedule', () => {
   })
 })
 
+describe('lending revocation', () => {
+  it('aborts in-flight streams and returns the concurrency slot when lending is revoked', async () => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, maxConcurrent: 1, rules: [{ models: ['p::m'] }] } })
+    let observed: AbortSignal | undefined
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_p, id) => ({ id }),
+      // A provider that streams forever unless aborted: this is the reply a
+      // revocation has to cut off.
+      stream: async function* (options) {
+        observed = options.signal as AbortSignal
+        while (observed?.aborted !== true) await new Promise(resolve => setTimeout(resolve, 5))
+      },
+    }
+    const shared = { active: 0 }
+    const host = new ModelShareHost(llm, store, undefined, 'a', shared)
+    try {
+      await host.open('a', { modelId: 'p::m', streamId: 'stream', messages: [{}] })
+      expect(host.concurrencySnapshot().active).toBe(1)
+
+      // Revoking must abort the provider call, not just hide the catalog.
+      expect(host.revokeAll()).toBe(1)
+      await vi.waitFor(() => expect(observed?.aborted).toBe(true))
+
+      // The slot is returned only once the provider actually exits, so a
+      // revoked-but-still-winding-down call keeps holding its capacity.
+      await vi.waitFor(() => expect(host.concurrencySnapshot().active).toBe(0))
+      expect(host.concurrencySnapshot().retained).toBe(0)
+      expect(host.hasActiveStreams()).toBe(false)
+
+      // The borrower's next poll sees a clean end rather than a hang.
+      const batch = await host.drain('a', { streamId: 'stream', waitMs: 0 })
+      expect(batch.done).toBe(true)
+      expect(batch.finished?.reason).toBe('cancelled')
+    } finally {
+      host.closeAll()
+    }
+  })
+
+  it('stops lending and hides the catalog when the device may not be controlled', async () => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['p::m'] }] } })
+    const stream = vi.fn(async function* (): AsyncIterable<StreamChunk> {
+      yield { type: 'finish', reason: { kind: 'stop' } } as StreamChunk
+    })
+    const llm: LlmLike = {
+      listProviders: () => [{ id: 'p', name: 'P' }],
+      listModels: async () => [{ id: 'm' }],
+      resolveModelInfo: async (_p, id) => ({ id }),
+      stream,
+    }
+    let controllable = false
+    const host = new ModelShareHost(llm, store, undefined, 'a', { active: 0 }, () => controllable)
+    try {
+      // Same gate for both surfaces: no catalog and no calls.
+      await expect(host.listShared('a')).resolves.toEqual({ enabled: false, models: [] })
+      await expect(host.open('a', { modelId: 'p::m', streamId: 's', messages: [{}] }))
+        .rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
+      expect(stream).not.toHaveBeenCalled()
+
+      // Allowing control restores both without a restart.
+      controllable = true
+      await expect(host.listShared('a')).resolves.toMatchObject({ enabled: true })
+      await expect(host.open('a', { modelId: 'p::m', streamId: 's2', messages: [{}] })).resolves.toEqual({ streamId: 's2' })
+    } finally {
+      host.closeAll()
+    }
+  })
+
+  it('releases the concurrency slot once a stream finishes normally', async () => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, maxConcurrent: 1, rules: [{ models: ['p::m'] }] } })
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_p, id) => ({ id }),
+      stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } },
+    }
+    const shared = { active: 0 }
+    const host = new ModelShareHost(llm, store, undefined, 'a', shared)
+    try {
+      await host.open('a', { modelId: 'p::m', streamId: 'one', messages: [{}] })
+      // Drain to completion: that is what releases a finished stream.
+      await vi.waitFor(async () => {
+        const batch = await host.drain('a', { streamId: 'one', waitMs: 0 })
+        expect(batch.done).toBe(true)
+      })
+      expect(host.concurrencySnapshot().active).toBe(0)
+
+      // With maxConcurrent=1 the slot must be reusable; a leak would throw here.
+      await expect(host.open('a', { modelId: 'p::m', streamId: 'two', messages: [{}] })).resolves.toEqual({ streamId: 'two' })
+    } finally {
+      host.closeAll()
+    }
+  })
+})
+
 describe('lending concurrency', () => {
   it('expires an unread stream without releasing a still-running provider slot', async () => {
     const store = await temporaryStore()
-    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, maxConcurrent: 1, rules: [{ models: ['p::m'], devices: [] }] } })
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, maxConcurrent: 1, rules: [{ models: ['p::m'] }] } })
     let finish!: () => void
     const stopped = new Promise<void>(resolve => { finish = resolve })
     let signal: AbortSignal | undefined
@@ -77,13 +176,13 @@ describe('lending concurrency', () => {
     const opening = host.open('a', { modelId: 'p::m', streamId: 'stream', messages: [{}] })
     const rejected = expect(opening).rejects.toMatchObject({ code: 'CANCELLED' })
     await host.close('a', { streamId: 'stream' })
-    finishRead({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['p::m'], devices: [] }] } })
+    finishRead({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['p::m'] }] } })
     await rejected
     expect(invoke).not.toHaveBeenCalled()
   })
   it('bounds completed unread streams across connections until they are drained', async () => {
     const store = await temporaryStore()
-    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, maxConcurrent: 1, rules: [{ models: ['p::m'], devices: [] }] } })
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, maxConcurrent: 1, rules: [{ models: ['p::m'] }] } })
     const llm: LlmLike = { listProviders: () => [], listModels: async () => [], resolveModelInfo: async (_p, id) => ({ id }), stream: async function* () {} }
     const shared: { active: number; retained?: number } = { active: 0 }
     const first = new ModelShareHost(llm, store, undefined, 'a', shared)
@@ -101,7 +200,7 @@ describe('lending concurrency', () => {
   })
   it('keeps a shared slot until a cancelled provider actually exits', async () => {
     const store = await temporaryStore()
-    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, maxConcurrent: 1, rules: [{ models: ['p::m'], devices: [] }] } })
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, maxConcurrent: 1, rules: [{ models: ['p::m'] }] } })
     let complete!: () => void
     const stopped = new Promise<void>(resolve => { complete = resolve })
     const llm: LlmLike = {
@@ -128,7 +227,7 @@ describe('lending concurrency', () => {
 describe('lending failure privacy', () => {
   it.each(['throw', 'finish'] as const)('does not forward provider details on %s', async mode => {
     const store = await temporaryStore()
-    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['p::m'], devices: [] }] } })
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['p::m'] }] } })
     const detail = 'private-provider-detail-example'
     const llm: LlmLike = {
       listProviders: () => [],
@@ -157,7 +256,7 @@ describe('lending failure privacy', () => {
     { mode: 'finish', code: 'private-provider-detail-example', status: undefined, expected: 'MODEL_SHARE_HOST_FAILED' },
   ])('classifies $mode $code without exposing provider details', async ({ mode, code, status, expected }) => {
     const store = await temporaryStore()
-    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['p::m'], devices: [] }] } })
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['p::m'] }] } })
     const secret = 'private-provider-detail-example'
     const failure = { code, message: secret, ...(status === undefined ? {} : { status }) }
     const llm: LlmLike = {
@@ -213,7 +312,7 @@ describe('lending failure privacy', () => {
 describe('lending stream buffering', () => {
   it('stops a stream with a bounded failure when the borrower does not drain', async () => {
     const store = await temporaryStore()
-    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['p::m'], devices: [] }] } })
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['p::m'] }] } })
     let signal: AbortSignal | undefined
     const llm: LlmLike = {
       listProviders: () => [],
@@ -323,8 +422,8 @@ describe('route keys', () => {
 describe('lending rules', () => {
   it('lends exact model identifiers containing slash and colon', async () => {
     const store = await temporaryStore()
-    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['openrouter::org/model:version'], devices: [] }] } })
-    expect((await store.read()).host.rules).toEqual([{ models: ['openrouter::org/model:version'], devices: [] }])
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['openrouter::org/model:version'] }] } })
+    expect((await store.read()).host.rules).toEqual([{ models: ['openrouter::org/model:version'] }])
     const llm: LlmLike = {
       listProviders: () => [{ id: 'openrouter' }],
       listModels: async () => [{ id: 'org/model:version', name: 'Model' }],
@@ -337,79 +436,67 @@ describe('lending rules', () => {
     host.closeAll()
   })
   it('lends nothing while disabled', () => {
-    const lending = policy({ rules: [{ models: ['p::m'], devices: [] }] })
-    expect(grantAllows({ ...lending, enabled: false }, 'device-a', 'p', 'm')).toBe(false)
+    const lending = policy({ rules: [{ models: ['p::m'] }] })
+    expect(grantAllows({ ...lending, enabled: false }, 'p', 'm')).toBe(false)
   })
 
   it('a rule with exact routes covers exactly those models', () => {
-    const lending = policy({ rules: [{ models: ['p::m1'], devices: [] }] })
-    expect(grantAllows(lending, 'device-a', 'p', 'm1')).toBe(true)
-    expect(grantAllows(lending, 'device-a', 'p', 'm2')).toBe(false)
+    const lending = policy({ rules: [{ models: ['p::m1'] }] })
+    expect(grantAllows(lending, 'p', 'm1')).toBe(true)
+    expect(grantAllows(lending, 'p', 'm2')).toBe(false)
   })
 
   it('one rule can mix models from several providers', () => {
-    const lending = policy({ rules: [{ models: ['p::m1', 'other::n1'], devices: [] }] })
-    expect(grantAllows(lending, 'device-a', 'p', 'm1')).toBe(true)
-    expect(grantAllows(lending, 'device-a', 'other', 'n1')).toBe(true)
-    expect(grantAllows(lending, 'device-a', 'other', 'n2')).toBe(false)
+    const lending = policy({ rules: [{ models: ['p::m1', 'other::n1'] }] })
+    expect(grantAllows(lending, 'p', 'm1')).toBe(true)
+    expect(grantAllows(lending, 'other', 'n1')).toBe(true)
+    expect(grantAllows(lending, 'other', 'n2')).toBe(false)
   })
 
   it('a provider wildcard covers whatever that provider advertises', () => {
-    const lending = policy({ rules: [{ models: ['p::*'], devices: [] }] })
-    expect(grantAllows(lending, 'device-a', 'p', 'anything')).toBe(true)
-    expect(grantAllows(lending, 'device-a', 'other', 'anything')).toBe(false)
+    const lending = policy({ rules: [{ models: ['p::*'] }] })
+    expect(grantAllows(lending, 'p', 'anything')).toBe(true)
+    expect(grantAllows(lending, 'other', 'anything')).toBe(false)
   })
 
-  it('an empty device set applies to every peer', () => {
-    const lending = policy({ rules: [{ models: ['p::m'], devices: [] }] })
-    expect(grantAllows(lending, 'device-a', 'p', 'm')).toBe(true)
-    expect(grantAllows(lending, 'device-b', 'p', 'm')).toBe(true)
-  })
-
-  it('a rule scoped to devices excludes other devices', () => {
-    const lending = policy({ rules: [{ models: ['p::m'], devices: ['device-a'] }] })
-    expect(grantAllows(lending, 'device-a', 'p', 'm')).toBe(true)
-    expect(grantAllows(lending, 'device-b', 'p', 'm')).toBe(false)
+  it('a shared model is not scoped per device', () => {
+    // Access is governed by the host-control switch, not by per-rule device
+    // lists, so the same route is shared with whichever peer is connected.
+    const lending = policy({ rules: [{ models: ['p::m'] }] })
+    expect(grantAllows(lending, 'p', 'm')).toBe(true)
   })
 
   it('any covering rule wins; rules are additive', () => {
     const lending = policy({
       rules: [
-        { models: ['p::m1'], devices: ['device-a'] },
-        { models: ['p::m2'], devices: [] },
+        { models: ['p::m1'] },
+        { models: ['p::m2'] },
       ],
     })
-    expect(grantAllows(lending, 'device-a', 'p', 'm1')).toBe(true)
-    expect(grantAllows(lending, 'device-a', 'p', 'm2')).toBe(true)
-    expect(grantAllows(lending, 'device-b', 'p', 'm1')).toBe(false)
-    expect(grantAllows(lending, 'device-b', 'p', 'm2')).toBe(true)
+    expect(grantAllows(lending, 'p', 'm1')).toBe(true)
+    expect(grantAllows(lending, 'p', 'm2')).toBe(true)
   })
 
-  it('allowedRoutes unions every covering rule', () => {
+  it('allowedRoutes unions every rule', () => {
     const lending = policy({
       rules: [
-        { models: ['p::m1', 'q::*'], devices: ['device-a'] },
-        { models: ['p::m2'], devices: [] },
+        { models: ['p::m1', 'q::*'] },
+        { models: ['p::m2'] },
       ],
     })
-    expect([...allowedRoutes(lending, 'device-a')]).toEqual(['p::m1', 'q::*', 'p::m2'])
-    expect([...allowedRoutes(lending, 'device-b')]).toEqual(['p::m2'])
+    expect([...allowedRoutes(lending)]).toEqual(['p::m1', 'q::*', 'p::m2'])
   })
 
-  it('the peer allowlist gates before any rule', () => {
-    const lending = policy({
-      allowedDevices: ['device-a'],
-      rules: [{ models: ['p::m'], devices: [] }],
-    })
-    expect(grantAllows(lending, 'device-a', 'p', 'm')).toBe(true)
-    expect(grantAllows(lending, 'device-b', 'p', 'm')).toBe(false)
+  it('allowedRoutes is empty while lending is off', () => {
+    const lending = policy({ rules: [{ models: ['p::m'] }] })
+    expect([...allowedRoutes({ ...lending, enabled: false })]).toEqual([])
   })
 })
 
 describe('borrowed request options', () => {
   it('passes one-shot system instructions and stop sequences to the lending provider', async () => {
     const store = await temporaryStore()
-    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['p::m'], devices: [] }] } })
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['p::m'] }] } })
     const stream = vi.fn(async function* (_options: Record<string, unknown>): AsyncIterable<StreamChunk> {
       yield { type: 'finish', reason: { kind: 'stop' } }
     })
@@ -429,14 +516,20 @@ describe('borrowed request options', () => {
 })
 
 describe('store normalisation', () => {
-  it.each([
-    { allowedDevices: [null], devices: [] },
-    { allowedDevices: 'device-a', devices: [] },
-    { allowedDevices: [], devices: [null] },
-    { allowedDevices: [], devices: 'device-a' },
-  ])('never broadens malformed device restrictions', ({ allowedDevices, devices }) => {
-    const store = normalizeStore({ host: { enabled: true, allowedDevices, rules: [{ models: ['p::m'], devices }] } })
-    expect(grantAllows(store.host, 'unlisted-device', 'p', 'm')).toBe(false)
+  it('ignores legacy per-device restrictions instead of honouring them', () => {
+    // Older files carried `allowedDevices` and per-rule `devices`. Access now
+    // follows the host-control switch, so those fields are dropped rather than
+    // silently preserved as a second, unmaintained gate.
+    const store = normalizeStore({
+      host: {
+        enabled: true,
+        allowedDevices: ['device-a'],
+        rules: [{ models: ['p::m'], devices: ['device-b'] }],
+      },
+    })
+    expect(store.host).not.toHaveProperty('allowedDevices')
+    expect(store.host.rules).toEqual([{ models: ['p::m'] }])
+    expect(grantAllows(store.host, 'p', 'm')).toBe(true)
   })
   it('falls back to safe defaults for garbage input', () => {
     const store = normalizeStore({ host: 'nope', borrower: 42 })
@@ -446,20 +539,19 @@ describe('store normalisation', () => {
     expect(store.borrower.sources).toEqual({})
   })
 
-  it('drops rules without valid routes and trims devices', () => {
+  it('drops rules without valid routes', () => {
     const store = normalizeStore({
       host: {
         rules: [
-          { models: [], devices: [] },
-          { models: ['bad-route', 'p::m'], devices: [' a '] },
-          { models: ['p::*'], devices: [] },
-          { models: ['p::m'], devices: [''] },
+          { models: [] },
+          { models: ['bad-route', 'p::m'] },
+          { models: ['p::*'] },
         ],
       },
     })
     expect(store.host.rules).toEqual([
-      { models: ['p::m'], devices: ['a'] },
-      { models: ['p::*'], devices: [] },
+      { models: ['p::m'] },
+      { models: ['p::*'] },
     ])
   })
 
@@ -481,11 +573,11 @@ describe('store persistence', () => {
     const initial = await store.read()
     await Promise.all([
       store.update(current => ({ ...current, host: { ...current.host, enabled: true } })),
-      other.update(current => ({ ...current, host: { ...current.host, allowedDevices: ['device-a'] } })),
+      other.update(current => ({ ...current, host: { ...current.host, maxConcurrent: 5 } })),
     ])
     const latest = await new ModelShareStoreFile(store.path.replace(/[\\/][^\\/]+$/, '')).read()
     expect(latest.host.enabled).toBe(true)
-    expect(latest.host.allowedDevices).toEqual(['device-a'])
+    expect(latest.host.maxConcurrent).toBe(5)
     await expect(store.replaceIfUnchanged(initial, initial)).resolves.toBeUndefined()
     expect((await new ModelShareStoreFile(store.path.replace(/[\\/][^\\/]+$/, '')).read()).host).toEqual(latest.host)
   })
@@ -496,13 +588,13 @@ describe('store persistence', () => {
       host: {
         ...current.host,
         enabled: true,
-        rules: [{ models: ['p::m', 'q::*'], devices: ['device-a'] }],
+        rules: [{ models: ['p::m', 'q::*'] }],
       },
     }))
-    expect(written.host.rules).toEqual([{ models: ['p::m', 'q::*'], devices: ['device-a'] }])
+    expect(written.host.rules).toEqual([{ models: ['p::m', 'q::*'] }])
 
     const reread = await new ModelShareStoreFile(store.path.replace(/[\\/][^\\/]+$/, '')).read()
-    expect(reread.host.rules).toEqual([{ models: ['p::m', 'q::*'], devices: ['device-a'] }])
+    expect(reread.host.rules).toEqual([{ models: ['p::m', 'q::*'] }])
   })
 
   it('returns defaults when the file is absent or unreadable', async () => {

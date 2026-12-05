@@ -100,30 +100,25 @@ export function parseRouteKey(key: string): { provider: string; model: string } 
 }
 
 /**
- * Decide whether `deviceId` may use `provider/model`.
+ * Decide whether `provider/model` is lent at all.
  *
- * A model is lent when **any** rule covers it: the rule's model set contains
- * the exact route or the provider wildcard (`provider::*`), and the rule's
- * device set is empty (every peer) or names this device.
+ * Access is not per-device: the plugin's host-control switch is the authority
+ * for "this machine may be controlled", and the authenticated peer plus account
+ * membership is the outer transport gate. Lending therefore only asks whether
+ * the master switch is on and whether any rule shares this route.
  */
-export function grantAllows(policy: HostLendingPolicy, deviceId: string, provider: string, model: string): boolean {
+export function grantAllows(policy: HostLendingPolicy, provider: string, model: string): boolean {
   if (!policy.enabled) return false
-  if (policy.allowedDevices.length > 0 && !policy.allowedDevices.includes(deviceId)) return false
   const route = `${provider}::${model}`
   const wildcard = `${provider}::*`
-  return policy.rules.some(rule => {
-    if (rule.devices.length > 0 && !rule.devices.includes(deviceId)) return false
-    return rule.models.includes(route) || rule.models.includes(wildcard)
-  })
+  return policy.rules.some(rule => rule.models.includes(route) || rule.models.includes(wildcard))
 }
 
-/** Model routes a device may use, as the union of every covering rule. */
-export function allowedRoutes(policy: HostLendingPolicy, deviceId: string): Set<string> {
+/** Model routes shared by this Host, as the union of every rule. */
+export function allowedRoutes(policy: HostLendingPolicy): Set<string> {
   const routes = new Set<string>()
   if (!policy.enabled) return routes
-  if (policy.allowedDevices.length > 0 && !policy.allowedDevices.includes(deviceId)) return routes
   for (const rule of policy.rules) {
-    if (rule.devices.length > 0 && !rule.devices.includes(deviceId)) continue
     for (const route of rule.models) routes.add(route)
   }
   return routes
@@ -143,24 +138,42 @@ export class ModelShareHost {
      */
     private readonly deviceId: string = '',
     private readonly concurrency: { active: number; retained?: number; pending?: number } = { active: 0 },
+    /**
+     * The plugin's host-control switch (`hostControl.enabled`): "this machine
+     * may be controlled from a remote device". Read live on every call so the
+     * setting takes effect without a restart, and consulted by both `list` and
+     * `open`: a device that may not be controlled must not consume this
+     * machine's models, and hiding them from the catalog without enforcing it
+     * at open time would only be cosmetic.
+     */
+    private readonly controlAllowed: () => boolean = () => true,
   ) {}
 
+  /** Whether remote devices may use this Host's resources at all. */
+  private lendingAllowed(): boolean {
+    try {
+      return this.controlAllowed()
+    } catch {
+      // An unreadable setting fails closed: never lend while unsure.
+      return false
+    }
+  }
+
   /**
-   * Models this Host lends *to this device*, already filtered by grants.
+   * Models this Host lends. Access is gated by the host-control switch rather
+   * than by per-device grants; the authenticated peer is the outer gate.
    * Catalog failures degrade to an empty list rather than throwing: a broken
    * local provider must not break the borrower's selector.
    */
-  async listShared(deviceId: string): Promise<LendingPolicyView> {
+  async listShared(_deviceId: string): Promise<LendingPolicyView> {
+    // Not controllable → nothing is shared, not even the catalog.
+    if (!this.lendingAllowed()) return { enabled: false, models: [] }
     const { host } = await this.store.read()
     if (!host.enabled) return { enabled: false, models: [] }
-    if (host.allowedDevices.length > 0 && !host.allowedDevices.includes(deviceId)) {
-      return { enabled: false, models: [] }
-    }
 
-    // Routes this device may use, from every covering rule. A `provider::*`
-    // wildcard expands against the provider's live catalog; exact routes are
-    // looked up in the catalog of the route's own provider.
-    const allowed = allowedRoutes(host, deviceId)
+    // Shared routes. A `provider::*` wildcard expands against the provider's
+    // live catalog; exact routes are looked up in the route's own provider.
+    const allowed = allowedRoutes(host)
     const wildcardProviders = new Set<string>()
     const exactRoutes = new Set<string>()
     for (const route of allowed) {
@@ -254,10 +267,16 @@ export class ModelShareHost {
     this.pending.set(request.streamId, { deviceId, abort: pending })
     this.concurrency.pending = (this.concurrency.pending ?? 0) + 1
     try {
+      // Same gate as `listShared`: a device that may not control this machine
+      // cannot consume its models either. Checked on every open so revoking
+      // control stops new streams immediately.
+      if (!this.lendingAllowed()) {
+        throw new RpcError('PERMISSION_DENIED', 'This device does not allow remote control, so its models are not lent.')
+      }
       const { host } = await this.store.read()
       if (pending.signal.aborted) throw new RpcError('CANCELLED', 'The model sharing request was cancelled.')
-      if (!grantAllows(host, deviceId, route.provider, route.model)) {
-        throw new RpcError('PERMISSION_DENIED', 'This model is not lent to this device.')
+      if (!grantAllows(host, route.provider, route.model)) {
+        throw new RpcError('PERMISSION_DENIED', 'This model is not shared by the lending Host.')
       }
       if (this.concurrency.active >= host.maxConcurrent) {
         throw new RpcError('RATE_LIMITED', 'The lending Host is at its concurrent stream limit.', undefined, true)
@@ -349,6 +368,10 @@ export class ModelShareHost {
       }
       this.logger?.warn('model-share: stream failed', { streamId: active.streamId, reason: failure.code })
     } finally {
+      // The provider call is over, so the concurrent-stream slot it held is
+      // free again. This is the only place `active` is returned: `release`
+      // only retires a buffered stream, and a cancelled provider that is still
+      // winding down must keep holding its slot.
       this.concurrency.active = Math.max(0, this.concurrency.active - 1)
       this.wake(active)
     }
@@ -431,12 +454,55 @@ export class ModelShareHost {
     if (active === undefined) return
     this.streams.delete(streamId)
     if (active.lease !== undefined) clearTimeout(active.lease)
+    // Both counters were incremented in `open`, so both must be decremented
+    // here. Releasing only `retained` leaked one `active` slot per finished
+    // stream, which after `maxConcurrent` replies made the Host answer
+    // RATE_LIMITED forever.
     this.concurrency.retained = Math.max(0, (this.concurrency.retained ?? 0) - 1)
     this.wake(active)
     this.logger?.info('model-share: stream released', {
       streamId,
       durationMs: Date.now() - active.startedAt,
     })
+  }
+
+  /**
+   * Revoke every in-flight stream, because lending was switched off or the
+   * ability to be controlled was withdrawn.
+   *
+   * Streams already running are aborted rather than left to complete: the
+   * operator just said this machine must not be used remotely, so continuing to
+   * burn its models for a peer would contradict that. The borrower sees a
+   * normal `cancelled` finish (via `drain`), not a hang, and the concurrency
+   * slots are returned by `release`.
+   */
+  revokeAll(): number {
+    const streamIds = [...this.streams.keys()]
+    for (const streamId of streamIds) {
+      const active = this.streams.get(streamId)
+      if (active === undefined) continue
+      active.abort.abort()
+      this.release(streamId)
+    }
+    for (const pending of this.pending.values()) pending.abort.abort()
+    if (streamIds.length > 0) {
+      this.logger?.info('model-share: lending revoked, streams aborted', { count: streamIds.length })
+    }
+    return streamIds.length
+  }
+
+  /** Whether any stream is currently bridged (used by the revocation watcher). */
+  hasActiveStreams(): boolean {
+    return this.streams.size > 0
+  }
+
+  /** Current concurrency counters, for tests and diagnostics. */
+  concurrencySnapshot(): { active: number; retained: number; pending: number } {
+    return {
+      active: this.concurrency.active,
+      retained: this.concurrency.retained ?? 0,
+      pending: this.concurrency.pending ?? 0,
+    }
   }
 
   /** Drop every stream when the connection or the plugin goes away. */

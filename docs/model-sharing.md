@@ -29,8 +29,8 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
 ```
 
 - `host-grant <provider>` 不写模型 = 借出该 provider 的全部模型（`provider::*`）；写了模型 = 只借出列出的那些。
-- UI 里借出方按「规则」配置：**一条规则 = 一组跨 provider 的模型 + 一组允许的设备**，规则可再次编辑。CLI 的 `host-grant` 是简化入口，只生成一条规则。
-- 借用到本地的模型在选择器里显示为 `来源 provider / 模型名`（如 `workbuddy / Hy4 Flash`），以区分跨 provider 的同名模型。
+- 借出方只需选择**共享哪些模型**，不需要再逐个勾选设备：谁能用由插件既有的「是否允许被控」开关（`hostControl.enabled`）决定。不允许被远程控制的设备，也不会出借自己的模型。
+- 借用到本地的模型在选择器里显示为 `来源 provider / 模型名`（如 `workbuddy / Hy4Flash`），以区分跨 provider 的同名模型。
 
 ## 配置项
 
@@ -41,11 +41,9 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
   "version": 1,
   "host": {                       // A 端：借出策略
     "enabled": true,              // 总开关
-    "allowedDevices": [],         // 空 = 任何已授权 peer；非空 = 仅这些 deviceId
-    "rules": [                        // 一条规则 = 一组模型 + 一组设备
+    "rules": [                    // 一组共享的模型路由
       {
-        "models": ["workbuddy-global::*", "anthropic::claude-sonnet-4-5"],  // ::* = 该 provider 全部
-        "devices": []                 // 空 = 所有已授权设备
+        "models": ["workbuddy-global::*", "anthropic::claude-sonnet-4-5"]  // ::* = 该 provider 全部
       }
     ],
     "maxConcurrent": 2            // 全局并发上限，1..16
@@ -62,7 +60,21 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
 }
 ```
 
-`host.enabled` 是借出总开关（CLI `host-enable` 控制，UI 中移除，由是否配置规则决定）。`cordis.patch.yml` 里的 `modelShare.enabled` 可整体关掉这项能力。文件变化会被监听并自动重载，改完不需要重启。
+`host.enabled` 是借出总开关（CLI `host-enable` 控制）。`cordis.patch.yml` 里的 `modelShare.enabled` 可整体关掉这项能力。文件变化会被监听并自动重载，改完不需要重启。
+
+旧版本文件里的 `allowedDevices` 与每条规则的 `devices` 会被忽略并丢弃：访问控制统一由「是否允许被控」开关承担，不再维护第二份设备白名单。
+
+### 访问边界与撤销语义
+
+借出与「允许被控」共用同一个开关，`model.share.list`（列出目录）和 `model.share.open`（发起调用）都会实时检查它：
+
+| 状态 | 目录 | 新调用 | 已在运行的流 |
+|---|---|---|---|
+| 「允许被控」关闭 | 返回空目录 | `PERMISSION_DENIED` | 立即中止，并发额度归还 |
+| `host.enabled=false` 或共享模型被清空 | 返回空目录 | `PERMISSION_DENIED` | 立即中止，并发额度归还 |
+| 只改动未被撤销的模型 | 更新后目录 | 按新目录判定 | 继续运行 |
+
+关闭共享或撤销授权时，已经在跑的流**会被主动中止**而不是放任跑完：操作者刚表示本机不应再被远程使用，继续替对方消耗模型与之矛盾。借用方看到的是正常的 `cancelled` 结束（不是挂起），Host 的并发额度同时释放，因此之后重新开启不会被卡住。
 
 ## 工作原理
 
@@ -86,7 +98,7 @@ B 端 DSH 模型选择器
 
 | 方法 | 方向 | 说明 |
 |---|---|---|
-| `model.share.list` | B → A | 返回 A 借给该设备的模型目录 |
+| `model.share.list` | B → A | 返回 A 共享的模型目录 |
 | `model.share.open` | B → A | 开始一次流式推理 |
 | `model.share.chunk` | B → A | 长轮询拉取增量 chunk |
 | `model.share.close` | B → A | 取消并释放 |
@@ -94,8 +106,8 @@ B 端 DSH 模型选择器
 ## 安全边界
 
 1. **凭据不出 A 端**：RPC 参数只有 `modelId` 与消息内容，没有任何 A 端 provider 配置、endpoint 或密钥。
-2. **A 端二次校验**：B 端传来的 `modelId` 在 A 端 `open` 入口重新对照 grant 校验。B 端的模型列表只是 UI 过滤，不构成授权。
-3. **设备身份不可伪造**：`ModelShareHost` 在构造时绑定当前连接已认证的 `peerDeviceId`，RPC 参数无法指定别的身份。
+2. **A 端二次校验**：B 端传来的 `modelId` 在 A 端 `open` 入口重新对照共享集合与「允许被控」开关校验。B 端的模型列表只是 UI 过滤，不构成授权。
+3. **设备身份不可伪造**：`ModelShareHost` 在构造时绑定当前连接已认证的 `peerDeviceId`，RPC 参数无法指定别的身份；能否使用还取决于本机的「允许被控」开关。
 4. **并发限流**：超过 `maxConcurrent` 返回 `RATE_LIMITED`。
 5. **日志红线**：沿用上游约定，只记 `(deviceId, provider, model, 时长)`，不记 prompt 内容。
 6. **流缓冲上限**：每条流最多缓存 512 KiB 或 512 个增量；借用方未及时读取导致超限时，借出方取消该调用并返回错误。

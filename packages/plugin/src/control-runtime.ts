@@ -177,6 +177,12 @@ export class PluginControlRuntime {
       llm?: LlmLike
       resync?(): Promise<void>
       /**
+       * Abort in-flight lending streams. Called after a settings write so
+       * switching lending off or clearing the shared set takes effect on
+       * streams that are already running, not just on the next request.
+       */
+      revoke?(): number
+      /**
        * Borrow-side diagnostics. Absent (or `syncAvailable: false`) when no
        * ClientModeRuntime exists, because that is exactly what the sync needs.
        */
@@ -928,11 +934,6 @@ export class PluginControlRuntime {
       }
     }
     // Keep configured ids visible even when the device is currently offline.
-    const lending = store.host
-    for (const id of lending.allowedDevices) remember(id, id)
-    for (const rule of lending.rules) {
-      for (const deviceId of rule.devices) remember(deviceId, deviceId)
-    }
     for (const [hostId, source] of Object.entries(store.borrower.sources)) {
       remember(hostId, source.hostName ?? hostId)
     }
@@ -973,6 +974,13 @@ export class PluginControlRuntime {
     }
     const next = await binding.store.replaceIfUnchanged(normalizeStore(raw.store), normalizeStore(raw.expected))
     if (next === undefined) throw new ClientModeError('SETTINGS_CONFLICT', 'Model sharing settings changed; reload them and try again.')
+    // Turning lending off (or clearing every shared model) revokes access for
+    // peers that already have streams in flight: abort them rather than let a
+    // revoked peer consume this machine until it disconnects. Anything still
+    // shared keeps running — only a real revocation closes streams.
+    if (!next.host.enabled || next.host.rules.length === 0) {
+      try { binding.revoke?.() } catch { /* revocation is best-effort */ }
+    }
     // The file watcher may not observe our own atomic rename, so resync the
     // borrower providers explicitly.
     await binding.resync?.()

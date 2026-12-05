@@ -2222,7 +2222,7 @@ If a code was sent, recover the original submission without changing it.`,
     modelShareBorrowStatusDisconnected: "Not connected to Remote: borrowing cannot sync.",
     modelShareBorrowStatusFailed: "Connection failed: {reason}",
     modelShareBorrowStatusPeerEmpty: "This device lends nothing usable right now.",
-    modelShareRuleAnyDeviceHint: "A rule without any selected device applies to every authorized peer.",
+    modelShareRuleAnyDeviceHint: "Shared models are available to peers this device allows to control it remotely. Turn that off to stop sharing entirely.",
     modelShareEdit: "Edit",
     modelShareSaveEdit: "Save rule",
     modelShareSelectModelsHint: "No models selected yet",
@@ -2672,7 +2672,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareBorrowStatusDisconnected: "\u672A\u8FDE\u63A5\u5230\u8FDC\u7A0B\uFF1A\u501F\u7528\u65E0\u6CD5\u540C\u6B65\u3002",
     modelShareBorrowStatusFailed: "\u8FDE\u63A5\u5931\u8D25\uFF1A{reason}",
     modelShareBorrowStatusPeerEmpty: "\u8BE5\u8BBE\u5907\u5F53\u524D\u6CA1\u6709\u53EF\u501F\u7528\u7684\u6A21\u578B\u3002",
-    modelShareRuleAnyDeviceHint: "\u672A\u9009\u62E9\u4EFB\u4F55\u8BBE\u5907\u7684\u89C4\u5219\u5BF9\u6240\u6709\u5DF2\u6388\u6743\u7684\u8BBE\u5907\u751F\u6548\u3002",
+    modelShareRuleAnyDeviceHint: "\u5171\u4EAB\u7684\u6A21\u578B\u4F1A\u63D0\u4F9B\u7ED9\u88AB\u5141\u8BB8\u8FDC\u7A0B\u63A7\u5236\u672C\u673A\u7684\u8BBE\u5907\u3002\u5173\u95ED\u300C\u5141\u8BB8\u88AB\u63A7\u300D\u5373\u53EF\u505C\u6B62\u5171\u4EAB\u3002",
     modelShareEdit: "\u7F16\u8F91",
     modelShareSaveEdit: "\u4FDD\u5B58\u89C4\u5219",
     modelShareSelectModelsHint: "\u5C1A\u672A\u9009\u62E9\u6A21\u578B",
@@ -3122,7 +3122,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareBorrowStatusDisconnected: "\u041D\u0435\u0442 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u043A Remote: \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u044F \u0437\u0430\u0438\u043C\u0441\u0442\u0432\u043E\u0432\u0430\u043D\u0438\u044F \u043D\u0435\u0432\u043E\u0437\u043C\u043E\u0436\u043D\u0430.",
     modelShareBorrowStatusFailed: "\u041E\u0448\u0438\u0431\u043A\u0430 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F: {reason}",
     modelShareBorrowStatusPeerEmpty: "\u042D\u0442\u043E \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435 \u043F\u0440\u0435\u0434\u043E\u0441\u0442\u0430\u0432\u043B\u044F\u0435\u0442 \u043C\u043E\u0434\u0435\u043B\u0435\u0439.",
-    modelShareRuleAnyDeviceHint: "\u041F\u0440\u0430\u0432\u0438\u043B\u043E \u0431\u0435\u0437 \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0445 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432 \u0434\u0435\u0439\u0441\u0442\u0432\u0443\u0435\u0442 \u0434\u043B\u044F \u0432\u0441\u0435\u0445 \u0430\u0432\u0442\u043E\u0440\u0438\u0437\u043E\u0432\u0430\u043D\u043D\u044B\u0445 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432.",
+    modelShareRuleAnyDeviceHint: "\u041E\u0431\u0449\u0438\u0435 \u043C\u043E\u0434\u0435\u043B\u0438 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430\u043C, \u043A\u043E\u0442\u043E\u0440\u044B\u043C \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u043E \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u043E \u0443\u043F\u0440\u0430\u0432\u043B\u044F\u0442\u044C \u044D\u0442\u0438\u043C \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E\u043C. \u041E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u0435 \u044D\u0442\u043E \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u0438\u0435, \u0447\u0442\u043E\u0431\u044B \u043F\u0440\u0435\u043A\u0440\u0430\u0442\u0438\u0442\u044C \u043E\u0431\u0449\u0438\u0439 \u0434\u043E\u0441\u0442\u0443\u043F.",
     modelShareEdit: "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C",
     modelShareSaveEdit: "\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u043F\u0440\u0430\u0432\u0438\u043B\u043E",
     modelShareSelectModelsHint: "\u041C\u043E\u0434\u0435\u043B\u0438 \u043D\u0435 \u0432\u044B\u0431\u0440\u0430\u043D\u044B",
@@ -3572,7 +3572,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareBorrowStatusDisconnected: "\u041D\u0435\u043C\u0430\u0454 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043D\u044F \u0434\u043E Remote: \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0456\u0437\u0430\u0446\u0456\u044F \u043F\u043E\u0437\u0438\u0447\u0430\u043D\u043D\u044F \u043D\u0435\u043C\u043E\u0436\u043B\u0438\u0432\u0430.",
     modelShareBorrowStatusFailed: "\u041F\u043E\u043C\u0438\u043B\u043A\u0430 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043D\u044F: {reason}",
     modelShareBorrowStatusPeerEmpty: "\u0426\u0435\u0439 \u043F\u0440\u0438\u0441\u0442\u0440\u0456\u0439 \u0437\u0430\u0440\u0430\u0437 \u043D\u0435 \u043D\u0430\u0434\u0430\u0454 \u043C\u043E\u0434\u0435\u043B\u0435\u0439.",
-    modelShareRuleAnyDeviceHint: "\u041F\u0440\u0430\u0432\u0438\u043B\u043E \u0431\u0435\u0437 \u0432\u0438\u0431\u0440\u0430\u043D\u0438\u0445 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0457\u0432 \u0434\u0456\u0454 \u0434\u043B\u044F \u0432\u0441\u0456\u0445 \u0430\u0432\u0442\u043E\u0440\u0438\u0437\u043E\u0432\u0430\u043D\u0438\u0445 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0457\u0432.",
+    modelShareRuleAnyDeviceHint: "\u0421\u043F\u0456\u043B\u044C\u043D\u0456 \u043C\u043E\u0434\u0435\u043B\u0456 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0456 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u044F\u043C, \u044F\u043A\u0438\u043C \u0434\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u043E \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u043E \u043A\u0435\u0440\u0443\u0432\u0430\u0442\u0438 \u0446\u0438\u043C \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0454\u043C. \u0412\u0438\u043C\u043A\u043D\u0456\u0442\u044C \u0446\u0435\u0439 \u0434\u043E\u0437\u0432\u0456\u043B, \u0449\u043E\u0431 \u043F\u0440\u0438\u043F\u0438\u043D\u0438\u0442\u0438 \u0441\u043F\u0456\u043B\u044C\u043D\u0438\u0439 \u0434\u043E\u0441\u0442\u0443\u043F.",
     modelShareEdit: "\u0420\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u0442\u0438",
     modelShareSaveEdit: "\u0417\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u043F\u0440\u0430\u0432\u0438\u043B\u043E",
     modelShareSelectModelsHint: "\u041C\u043E\u0434\u0435\u043B\u0456 \u043D\u0435 \u0432\u0438\u0431\u0440\u0430\u043D\u043E",
@@ -4387,7 +4387,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   }
   function createModelSharingSection(React) {
     return function(props) {
-      let { control, t, available = !0 } = props, [view, setView] = React.useState(void 0), [busy, setBusy] = React.useState(!1), [error, setError] = React.useState(void 0), [notice, setNotice] = React.useState(void 0), [draftModels, setDraftModels] = React.useState([]), [draftDevices, setDraftDevices] = React.useState([]), [draftAnyDevice, setDraftAnyDevice] = React.useState(!0), [editingIndex, setEditingIndex] = React.useState(void 0), [concurrencyDraft, setConcurrencyDraft] = React.useState(void 0), viewRef = React.useRef(void 0), queueRef = React.useRef(Promise.resolve()), busyRef = React.useRef(!1), applyView = (next) => {
+      let { control, t, available = !0 } = props, [view, setView] = React.useState(void 0), [busy, setBusy] = React.useState(!1), [error, setError] = React.useState(void 0), [notice, setNotice] = React.useState(void 0), [draftModels, setDraftModels] = React.useState([]), [editingIndex, setEditingIndex] = React.useState(void 0), [concurrencyDraft, setConcurrencyDraft] = React.useState(void 0), viewRef = React.useRef(void 0), queueRef = React.useRef(Promise.resolve()), busyRef = React.useRef(!1), applyView = (next) => {
         viewRef.current = next, setView(next), setConcurrencyDraft(void 0);
       }, load = React.useCallback(async () => {
         setError(void 0);
@@ -4418,32 +4418,24 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         enqueue((current) => ({ ...current, borrower: { ...current.borrower, sources } }));
       }, toggleDraftModel = (route) => {
         setDraftModels((current) => current.includes(route) ? current.filter((id) => id !== route) : [...current, route]);
-      }, toggleDraftDevice = (deviceId) => {
-        setDraftDevices((current) => current.includes(deviceId) ? current.filter((id) => id !== deviceId) : [...current, deviceId]);
       }, resetDraft = () => {
-        setDraftModels([]), setDraftDevices([]), setDraftAnyDevice(!0), setEditingIndex(void 0);
+        setDraftModels([]), setEditingIndex(void 0);
       }, saveRule = () => {
         view === void 0 || draftModels.length === 0 || (enqueue((current) => {
-          let rules = [...current.host.rules], rule = {
-            models: [...draftModels],
-            devices: draftAnyDevice || draftDevices.length === 0 ? [] : [...draftDevices]
-          };
+          let rules = [...current.host.rules], rule = { models: [...draftModels] };
           return editingIndex !== void 0 && editingIndex < rules.length ? rules[editingIndex] = rule : rules.push(rule), { ...current, host: { ...current.host, rules, enabled: !0 } };
         }), resetDraft());
       }, startEdit = (index) => {
         let rule = view?.store.host.rules[index];
-        rule !== void 0 && (setDraftModels([...rule.models]), setDraftDevices([...rule.devices]), setDraftAnyDevice(rule.devices.length === 0), setEditingIndex(index));
+        rule !== void 0 && (setDraftModels([...rule.models]), setEditingIndex(index));
       }, removeRule = (index) => {
         view !== void 0 && (editingIndex === index && resetDraft(), patchHost({ rules: view.store.host.rules.filter((_, i) => i !== index) }));
-      }, label = (device) => `${device.name}${device.online ? ` \xB7 ${t("modelShareOnline")}` : device.known ? ` \xB7 ${t("modelShareOffline")}` : ""}`, peerName = (deviceId) => view?.peers.find((device) => device.deviceId === deviceId)?.name ?? deviceId, ruleSummary = (rule) => [
-        rule.models.map((route) => {
-          let separator = route.indexOf(ROUTE_SEPARATOR), provider = route.slice(0, separator), model = route.slice(separator + ROUTE_SEPARATOR.length), providerName = view?.localProviders.find((candidate) => candidate.id === provider)?.name ?? provider;
-          if (model === "*") return `${providerName}: ${t("modelShareAllModels")}`;
-          let modelName = view?.localProviders.find((candidate) => candidate.id === provider)?.models.find((candidate) => candidate.id === model)?.name;
-          return `${providerName} / ${modelName ?? model}`;
-        }).join(", "),
-        rule.devices.length === 0 ? t("modelShareAnyDevice") : rule.devices.map(peerName).join(", ")
-      ], borrowStatus = (deviceId, source) => {
+      }, label = (device) => `${device.name}${device.online ? ` \xB7 ${t("modelShareOnline")}` : device.known ? ` \xB7 ${t("modelShareOffline")}` : ""}`, peerName = (deviceId) => view?.peers.find((device) => device.deviceId === deviceId)?.name ?? deviceId, ruleSummary = (rule) => [rule.models.map((route) => {
+        let separator = route.indexOf(ROUTE_SEPARATOR), provider = route.slice(0, separator), model = route.slice(separator + ROUTE_SEPARATOR.length), providerName = view?.localProviders.find((candidate) => candidate.id === provider)?.name ?? provider;
+        if (model === "*") return `${providerName}: ${t("modelShareAllModels")}`;
+        let modelName = view?.localProviders.find((candidate) => candidate.id === provider)?.models.find((candidate) => candidate.id === model)?.name;
+        return `${providerName} / ${modelName ?? model}`;
+      }).join(", ")], borrowStatus = (deviceId, source) => {
         if (view === void 0 || source?.enabled !== !0) return;
         let diagnostics = view.borrowerDiagnostics;
         if (diagnostics.syncAvailable !== !0)
@@ -4474,7 +4466,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             React.createElement("p", null, error ?? t("modelShareNotLoaded"))
           )
         );
-      let { host, borrower } = view.store, disabled = busy || !view.writable || !available, selectedCount = draftModels.length, modelsSummary = selectedCount === 0 ? t("modelShareSelectModelsHint") : t("modelShareSelectedCount", { count: selectedCount }), devicesSummary = draftAnyDevice || draftDevices.length === 0 ? t("modelShareAnyDevice") : t("modelShareSelectedCount", { count: draftDevices.length }), deviceSummaryLine = `${t("modelShareDevice")}: ${devicesSummary}`, modelSummaryLine = `${t("modelShareModels")}: ${modelsSummary}`, lendingRows = React.createElement(
+      let { host, borrower } = view.store, disabled = busy || !view.writable || !available, selectedCount = draftModels.length, modelsSummary = selectedCount === 0 ? t("modelShareSelectModelsHint") : t("modelShareSelectedCount", { count: selectedCount }), modelSummaryLine = `${t("modelShareModels")}: ${modelsSummary}`, lendingRows = React.createElement(
         "div",
         { className: "dshRemoteAcpList" },
         React.createElement(
@@ -4548,7 +4540,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               disabled: disabled || draftModels.length === 0,
               onClick: saveRule
             }, t(editingIndex !== void 0 ? "modelShareSaveEdit" : "modelShareAddGrant")),
-            draftModels.length > 0 || draftDevices.length > 0 || editingIndex !== void 0 ? React.createElement("button", {
+            draftModels.length > 0 || editingIndex !== void 0 ? React.createElement("button", {
               type: "button",
               className: "dshRemoteAcpAddTrigger",
               disabled,
@@ -4600,40 +4592,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                   })
                 );
               })
-            )
-          ),
-          // Collapsible multi-device selection; empty means every peer.
-          React.createElement(
-            "details",
-            { className: "dshRemoteModelSharePicker" },
-            React.createElement("summary", null, deviceSummaryLine),
-            React.createElement(
-              "div",
-              { className: "dshRemoteModelSharePickerList", role: "group", "aria-label": t("modelShareDevice") },
-              React.createElement(
-                "label",
-                null,
-                React.createElement("input", {
-                  type: "checkbox",
-                  checked: draftAnyDevice,
-                  disabled,
-                  "aria-label": t("modelShareAnyDevice"),
-                  onChange: (event) => setDraftAnyDevice(event.target.checked)
-                }),
-                t("modelShareAnyDevice")
-              ),
-              ...view.peers.map((device) => React.createElement(
-                "label",
-                { key: `device-${device.deviceId}` },
-                React.createElement("input", {
-                  type: "checkbox",
-                  checked: draftDevices.includes(device.deviceId),
-                  disabled: disabled || draftAnyDevice,
-                  "aria-label": label(device),
-                  onChange: () => toggleDraftDevice(device.deviceId)
-                }),
-                label(device)
-              ))
             )
           )
         )
