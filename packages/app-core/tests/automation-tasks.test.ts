@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createScheduleActions } from '../src/state/schedule-actions'
 import type { ScheduleCatalogEntry } from '../src/types'
 
-describe('Automation Tasks and Sidebar i18n', () => {
+describe('Automation task RPCs', () => {
   it('creates schedule actions that load catalog entries and remove deleted items from state', async () => {
     const mockTasks: ScheduleCatalogEntry[] = [
       {

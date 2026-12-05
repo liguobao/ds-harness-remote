@@ -3180,6 +3180,28 @@ describe('Issue #468 remaining fixes (image loader, cursor blank session, ACP re
     })), prepareScenario1)
   })
 
+  it('uses the ACP history model catalog when opening a session', async () => {
+    transport.hasAntigravity.mockReturnValue(true)
+    const session: RemoteSession = {
+      sessionId: 'antigravity:history-models', nativeId: 'history-models', backend: 'antigravity',
+      updatedAt: 1, running: false, blank: false,
+    }
+    const models = {
+      current: { provider: 'antigravity', model: 'gemini' },
+      groups: [{ id: 'antigravity', name: 'Antigravity', models: [{ id: 'gemini', name: 'Gemini' }] }],
+      routable: true,
+      failures: [],
+    }
+    Object.assign(acp, { loadSessionDetails: vi.fn(async () => ({ events: [], running: false, models })) })
+    try {
+      expect(await useAppStore.getState().openSession(session)).toBe(true)
+      expect(useAppStore.getState().sessionModels).toEqual(models)
+      expect(acp.sessionModels).not.toHaveBeenCalled()
+    } finally {
+      delete (acp as Record<string, unknown>).loadSessionDetails
+    }
+  })
+
   it('handles premature ACP stream.closed without TDZ crash and bounds reopen retries with backoff', async () => {
     await runScenarios([
       {

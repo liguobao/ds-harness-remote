@@ -138,6 +138,10 @@ export class PluginControlRuntime {
       (endpoint, payload, signal) => this.handle(endpoint, payload, signal),
       webServer,
       statusStream,
+      async (ticket, response) => {
+        if (this.client) await this.client.serveWorkspaceDownload(ticket, response)
+        else response.writeHead(404).end()
+      },
     )
   }
 

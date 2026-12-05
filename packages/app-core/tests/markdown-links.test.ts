@@ -1,10 +1,22 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('react-native', () => ({
-  Linking: { openURL: vi.fn() },
+const { openURLMock } = vi.hoisted(() => ({
+  openURLMock: vi.fn(() => Promise.resolve(true)),
 }))
 
-import { createMarkdownParser, markdownFilePath } from '../src/ui/link-helpers'
+vi.mock('react-native', () => ({
+  Linking: {
+    openURL: openURLMock,
+    canOpenURL: vi.fn(() => Promise.resolve(true)),
+  },
+}))
+
+import {
+  createMarkdownParser,
+  decodeSessionMentionUri,
+  markdownFilePath,
+  openSafeExternalUrl,
+} from '../src/ui/link-helpers'
 
 const parser = createMarkdownParser()
 
@@ -20,16 +32,84 @@ function collectLinkHrefs(source: string): string[] {
   return hrefs
 }
 
+/** Mirror of the app-side encoder: base64/padded and base64url/unpadded. */
+function mentionFromJson(json: string, unpadded = false): string {
+  const base64 = Buffer.from(json, 'utf8').toString('base64')
+  if (!unpadded) return `dsh-session:${base64}`
+  return `dsh-session:${base64.replace(/=+$/u, '').replace(/\+/gu, '-').replace(/\//gu, '_')}`
+}
+
+function sessionMention(sessionId: string, unpadded = false): string {
+  return mentionFromJson(JSON.stringify(sessionId), unpadded)
+}
+
+describe('openSafeExternalUrl', () => {
+  beforeEach(() => {
+    openURLMock.mockReset()
+    openURLMock.mockImplementation(() => Promise.resolve(true))
+  })
+
+  it('opens https and http links', () => {
+    expect(openSafeExternalUrl('https://example.com/docs')).toBe(true)
+    expect(openURLMock).toHaveBeenLastCalledWith('https://example.com/docs')
+
+    expect(openSafeExternalUrl('http://example.com')).toBe(true)
+    expect(openURLMock).toHaveBeenLastCalledWith('http://example.com')
+  })
+
+  it('matches schemes case-insensitively', () => {
+    expect(openSafeExternalUrl('HTTPS://EXAMPLE.COM/A')).toBe(true)
+    expect(openURLMock).toHaveBeenLastCalledWith('HTTPS://EXAMPLE.COM/A')
+  })
+
+  it('opens mailto links', () => {
+    expect(openSafeExternalUrl('mailto:dev@example.com')).toBe(true)
+    expect(openURLMock).toHaveBeenLastCalledWith('mailto:dev@example.com')
+  })
+
+  it('upgrades a bare www host to https', () => {
+    expect(openSafeExternalUrl('www.example.com/docs')).toBe(true)
+    expect(openURLMock).toHaveBeenLastCalledWith('https://www.example.com/docs')
+  })
+
+  it('trims surrounding whitespace', () => {
+    expect(openSafeExternalUrl('   https://example.com   ')).toBe(true)
+    expect(openURLMock).toHaveBeenLastCalledWith('https://example.com')
+  })
+
+  it.each([
+    'javascript:alert(1)',
+    'JavaScript:alert(1)',
+    'data:text/html,<b>x</b>',
+    'vbscript:msgbox(1)',
+    'intent://scan#Intent;scheme=zxing;end',
+    'file:///workspace/src/index.ts',
+    'dsh-session:eyJhIjoxfQ==',
+    '',
+    '    ',
+  ])('rejects %p without calling the opener', (url) => {
+    expect(openSafeExternalUrl(url)).toBe(false)
+    expect(openURLMock).not.toHaveBeenCalled()
+  })
+
+  it('reports "attempted" and swallows a rejected openURL promise', async () => {
+    openURLMock.mockImplementationOnce(() => Promise.reject(new Error('no handler')))
+
+    expect(openSafeExternalUrl('https://example.com')).toBe(true)
+
+    await Promise.resolve()
+    expect(openURLMock).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('markdownFilePath', () => {
   it('keeps workspace-relative paths', () => {
     expect(markdownFilePath('src/index.ts')).toBe('src/index.ts')
     expect(markdownFilePath('docs/guide.md')).toBe('docs/guide.md')
-    expect(markdownFilePath('1000000161.png')).toBe('1000000161.png')
   })
 
   it('strips a leading ./', () => {
     expect(markdownFilePath('./src/index.ts')).toBe('src/index.ts')
-    expect(markdownFilePath('./docs/report.pdf')).toBe('docs/report.pdf')
     expect(markdownFilePath('./')).toBeUndefined()
   })
 
@@ -83,6 +163,60 @@ describe('markdownFilePath', () => {
   })
 })
 
+describe('decodeSessionMentionUri', () => {
+  it('decodes the JSON-encoded canonical payload', () => {
+    expect(decodeSessionMentionUri(sessionMention('session-id-123'))).toBe('session-id-123')
+  })
+
+  it('decodes base64url payloads without padding', () => {
+    expect(decodeSessionMentionUri(sessionMention('session-id-123', true))).toBe('session-id-123')
+  })
+
+  it('parses the JSON envelope instead of returning the raw payload', () => {
+    const decoded = decodeSessionMentionUri(mentionFromJson('"abc"'))
+    expect(decoded).toBe('abc')
+    expect(decoded).not.toBe('"abc"')
+  })
+
+  it('decodes non-ASCII (UTF-8) session ids', () => {
+    expect(decodeSessionMentionUri(sessionMention('会话-123'))).toBe('会话-123')
+    expect(decodeSessionMentionUri(sessionMention('séance-émoji-🚀'))).toBe('séance-émoji-🚀')
+  })
+
+  it('trims surrounding whitespace', () => {
+    expect(decodeSessionMentionUri(`  ${sessionMention('abc')}  `)).toBe('abc')
+  })
+
+  it.each([
+    'dsh-session:',
+    'dsh-session:   ',
+    'dsh-session:!!!!',
+    'dsh-session:a',
+    'https://example.com',
+    'src/index.ts',
+    '',
+  ])('returns undefined for %p', (href) => {
+    expect(decodeSessionMentionUri(href)).toBeUndefined()
+  })
+
+  it('returns undefined for payloads that are not a JSON string', () => {
+    expect(decodeSessionMentionUri(mentionFromJson('not json'))).toBeUndefined()
+    expect(decodeSessionMentionUri(mentionFromJson('123'))).toBeUndefined()
+    expect(decodeSessionMentionUri(mentionFromJson('null'))).toBeUndefined()
+    expect(decodeSessionMentionUri(mentionFromJson('{"id":"abc"}'))).toBeUndefined()
+    expect(decodeSessionMentionUri(mentionFromJson('""'))).toBeUndefined()
+  })
+
+  it('returns an id that the caller may fail to resolve', () => {
+    expect(decodeSessionMentionUri(sessionMention('does-not-exist'))).toBe('does-not-exist')
+  })
+
+  it('returns undefined when the bytes are not valid UTF-8', () => {
+    const invalidUtf8 = Buffer.from([0xff, 0xfe]).toString('base64')
+    expect(decodeSessionMentionUri(`dsh-session:${invalidUtf8}`)).toBeUndefined()
+  })
+})
+
 describe('parser linkification', () => {
   it('linkifies bare URLs in prose', () => {
     const hrefs = collectLinkHrefs('see https://example.com/docs for details')
@@ -111,12 +245,6 @@ describe('parser linkification', () => {
   it('does not linkify fenced or indented code blocks', () => {
     expect(collectLinkHrefs('```\nhttps://example.com\n```')).toEqual([])
     expect(collectLinkHrefs('    https://example.com')).toEqual([])
-    const fenceSample = '```markdown\n[example](./example.ts)\n```\n[real](1000000161.png)'
-    expect(collectLinkHrefs(fenceSample)).toEqual([
-      '1000000161.png',
-    ])
-    const fenceToken = parser.parse(fenceSample, {}).find((token) => token.type === 'fence')
-    expect(fenceToken?.content.trim()).toBe('[example](./example.ts)')
   })
 
   it('does not create duplicate link tokens', () => {

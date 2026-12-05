@@ -88,8 +88,8 @@ import {
   type SessionOrderBy,
 } from '../services/storage'
 import { clampDrawerTranslate, shouldConfirmSwipeLeftClose, shouldStartSwipeLeftToClose } from '../lib/gesture-swipe-rules'
-import { createStoreGate, resolveDrawerHeaderBack, shouldAllowDrawerClose, useStoreGateSelector, type StoreGate } from '../lib/gated-store'
-import { buildTreeSections, applyManualOrder, partitionPinnedSessions, reorderSessionIds } from '../lib/workspace-tree'
+import { createStoreGate, shouldAllowDrawerClose, useStoreGateSelector, type StoreGate } from '../lib/gated-store'
+import { buildTreeSections, applyManualOrder, reorderSessionIds } from '../lib/workspace-tree'
 import { isDrawerHostHidden } from './bot/popover-menu'
 import { BotModalsGate, BotSidebarSection, useBotTeamLoad } from './bot-sidebar-section'
 import { HomeActionsMenu, openMembershipPlan } from './setup-screens'
@@ -1134,8 +1134,22 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   }, [sessions, selected, backend, archivedSet, filterMode, searchQuery, orderBy, botTeamState, hostScope, handoffOrigins])
 
   const sections = useMemo<DrawerSection[]>(() => {
-    const partitionPinned = (items: RemoteSession[]) =>
-      partitionPinnedSessions(items, pinnedSet, archivedSet)
+    const isRowPinned = (s: RemoteSession) => {
+      const b = s.backend ?? 'harness'
+      return (b === 'harness' || isAcpManagedBackend(b)) && pinnedSet.has(s.sessionId) && !archivedSet.has(s.sessionId)
+    }
+    const partitionPinned = (items: RemoteSession[]) => {
+      const pinned: RemoteSession[] = []
+      const ordinary: RemoteSession[] = []
+      for (const s of items) {
+        if (isRowPinned(s)) {
+          pinned.push(s)
+        } else {
+          ordinary.push(s)
+        }
+      }
+      return [...pinned, ...ordinary]
+    }
 
     if (groupBy === 'list') {
       let ordered = filteredSessions
@@ -2686,9 +2700,12 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
 
   const handleBack = useCallback(() => {
     if (typeof Keyboard.isVisible !== 'function' || Keyboard.isVisible()) Keyboard.dismiss()
-    const action = resolveDrawerHeaderBack({ inline, dismissible: dismissibleRef.current })
-    if (action === 'close-overlay') smoothClose(true)
-    else if (action === 'notify-inline') onBackRef.current?.()
+    if (!inline) {
+      if (!dismissibleRef.current) return
+      smoothClose(true)
+      return
+    }
+    onBackRef.current?.()
   }, [inline, smoothClose])
 
   const handleBackdropPress = useCallback(() => {

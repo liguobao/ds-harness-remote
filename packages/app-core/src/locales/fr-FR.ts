@@ -1328,7 +1328,7 @@ const frFR = {
     OPENCODE_UNAVAILABLE: "OpenCode n'est pas disponible sur cet appareil. Assurez-vous qu'OpenCode est activé et en cours d'exécution sur l'ordinateur.",
     OPENCODE_BINARY_UNAVAILABLE: "Impossible de démarrer OpenCode CLI sur l'ordinateur. Vérifiez l'installation et les paramètres d'environnement.",
     ACP_HISTORY_TOO_LARGE: "Cet historique de conversation dépasse la limite de transfert à distance. Actualisez la liste des conversations ou démarrez une nouvelle conversation.",
-    ACP_PROCESS_LIMIT: "Trop de sessions d'agent sont actives sur l'ordinateur. Fermez certaines sessions et réessayez.",
+    ACP_PROCESS_LIMIT: "Trop de sessions d’agent sont en cours sur l’ordinateur. Attendez la fin de certaines réponses ou arrêtez-les, puis réessayez.",
     ACP_SESSION_NOT_LOADED: "Cette conversation n'est pas encore chargée. Rouvrez-la et réessayez.",
     ACP_SESSION_ARCHIVED: "Cette conversation OpenCode est archivée et ne peut plus être modifiée.",
     INTERNAL_ERROR: "Impossible de traiter cette demande pour le moment. Réessayez plus tard.",

@@ -104,19 +104,16 @@ export const cryptoFramework = {
 `
 
 interface StoreModule {
-  SecureStore: new (namespace?: string) => {
+  SecureStore: new () => {
     init(context: any): Promise<void>
     loadHostGateway(scope: string): string
     saveHostGateway(scope: string, origin: string): Promise<void>
-    loadIdentity(): Promise<{ deviceId?: string; privateKey: string } | undefined>
+    loadIdentity(): Promise<{ privateKey: string } | undefined>
     saveIdentity(identity: object): Promise<void>
     loadCredentials(config?: typeof activeConfig): Promise<typeof pair | undefined>
     saveCredentials(pair: object, config: typeof activeConfig): Promise<void>
     clearCredentials(): Promise<void>
     resetIdentity(): Promise<void>
-    loadHostPins(): Record<string, string>
-    saveHostPins(pins: Record<string, string>): Promise<void>
-    clearHostPins(): Promise<void>
     saveConfig(config: typeof activeConfig): Promise<void>
     loadConfig(): Promise<typeof activeConfig | undefined>
   }
@@ -464,36 +461,5 @@ describe('account credential scope and legacy profile cleanup', () => {
     expect(prefs().has(KEY_CREDENTIALS)).toBe(false)
     expect(prefs().has(LEGACY_PROFILES)).toBe(false)
     expect(await store.loadCredentials(activeConfig)).toBeUndefined()
-  })
-
-  it('isolates test namespaces from production credentials, device identity, and host pins', async () => {
-    const prod = new mod.SecureStore()
-    await prod.init({})
-    await prod.saveConfig(activeConfig)
-    await prod.saveCredentials(pair, activeConfig)
-    await prod.saveIdentity(identity)
-    await prod.saveHostPins({ 'host-prod': 'pin-prod' })
-
-    const isolated = new mod.SecureStore('dshremote.ohostest')
-    await isolated.init({})
-    await isolated.saveConfig({ baseUrl: 'https://test.example', email: 'test@example.test' })
-    await isolated.saveCredentials(
-      { accessToken: 'test-access', accessTokenExpiresAt: 10, refreshToken: 'test-refresh', refreshTokenExpiresAt: 20 },
-      { baseUrl: 'https://test.example', email: 'test@example.test' },
-    )
-    await isolated.saveIdentity({ ...identity, deviceId: '01a1c0e0-0000-7000-8000-000000000002', privateKey: 'TEST-KEY' })
-    await isolated.saveHostPins({ 'host-test': 'pin-test' })
-
-    await isolated.clearCredentials()
-    await isolated.resetIdentity()
-    await isolated.clearHostPins()
-
-    const reloadedProd = new mod.SecureStore()
-    await reloadedProd.init({})
-    expect(await reloadedProd.loadConfig()).toEqual(activeConfig)
-    expect(await reloadedProd.loadCredentials(activeConfig)).toEqual(pair)
-    expect((await reloadedProd.loadIdentity())?.privateKey).toBe(identity.privateKey)
-    expect(reloadedProd.loadHostPins()).toEqual({ 'host-prod': 'pin-prod' })
-    expect(mod.preferenceRows.has('dshremote.ohostest.store')).toBe(true)
   })
 })

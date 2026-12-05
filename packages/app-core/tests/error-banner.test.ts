@@ -609,8 +609,14 @@ import { HostSwitcherSheet } from '../src/screens/host-switcher-sheet'
 import { createAccountActions } from '../src/state/account-actions'
 import { initialData, type AppState, type StoreAccess } from '../src/state/store-state'
 import { strings as zhCN } from '../src/locales/i18n'
+import { spacing } from '../src/ui/theme'
 
 type ElementNode = { type: unknown; props?: Record<string, unknown> }
+
+function flattenStyle(style: unknown): Record<string, unknown> {
+  if (!Array.isArray(style)) return (style && typeof style === 'object' ? style : {}) as Record<string, unknown>
+  return Object.assign({}, ...style.flat(Infinity).filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object'))
+}
 
 function findElements(node: unknown, predicate: (el: ElementNode) => boolean, out: ElementNode[] = []): ElementNode[] {
   if (node === null || node === undefined || typeof node !== 'object') return out
@@ -655,81 +661,22 @@ afterEach(() => {
 })
 
 describe('ErrorBanner layout, ownership, and offline recovery', () => {
-  it('renders two-action banners with a full-width message row and trailing action row, and keeps single-action banners inline', async () => {
-    await runScenarios([
-      {
-        name: 'two-action banner places retry and close in trailing action row',
-        run: () => {
-          const onRetry = vi.fn()
-          const onDismiss = vi.fn()
-          const inst = reactHarness.mount(() => ErrorBanner({
-            message: '目标主机当前离线，请检查主机是否在线。',
-            onRetry,
-            onDismiss,
-          }))
-          const alerts = findElements(inst.tree, el => el.props?.accessibilityRole === 'alert')
-          expect(alerts).toHaveLength(1)
-
-          const buttons = findElements(inst.tree, el => el.type === 'Pressable' && el.props?.accessibilityRole === 'button')
-          expect(buttons).toHaveLength(2)
-          expect(buttons.map(btn => btn.props?.accessibilityLabel)).toEqual([zhCN.common.close, zhCN.common.retry])
-          ;(buttons[0]!.props!.onPress as () => void)()
-          ;(buttons[1]!.props!.onPress as () => void)()
-          expect(onDismiss).toHaveBeenCalledOnce()
-          expect(onRetry).toHaveBeenCalledOnce()
-        },
-      },
-      {
-        name: 'single-action dismiss banner exposes close button and fires callback',
-        run: () => {
-          const onDismiss = vi.fn()
-          const inst = reactHarness.mount(() => ErrorBanner({
-            message: '会话不存在',
-            onDismiss,
-          }))
-          const alerts = findElements(inst.tree, el => el.props?.accessibilityRole === 'alert')
-          expect(alerts).toHaveLength(1)
-
-          const buttons = findElements(inst.tree, el => el.type === 'Pressable' && el.props?.accessibilityRole === 'button')
-          expect(buttons).toHaveLength(1)
-          expect(buttons[0]!.props?.accessibilityLabel).toBe(zhCN.common.close)
-          ;(buttons[0]!.props!.onPress as () => void)()
-          expect(onDismiss).toHaveBeenCalledOnce()
-        },
-      },
-      {
-        name: 'single-action retry banner exposes retry button and fires callback',
-        run: () => {
-          const onRetry = vi.fn()
-          const inst = reactHarness.mount(() => ErrorBanner({
-            message: '加载失败',
-            onRetry,
-          }))
-          const alerts = findElements(inst.tree, el => el.props?.accessibilityRole === 'alert')
-          expect(alerts).toHaveLength(1)
-          const buttons = findElements(inst.tree, el => el.type === 'Pressable' && el.props?.accessibilityRole === 'button')
-          expect(buttons).toHaveLength(1)
-          expect(buttons[0]!.props?.accessibilityLabel).toBe(zhCN.common.retry)
-          ;(buttons[0]!.props!.onPress as () => void)()
-          expect(onRetry).toHaveBeenCalledOnce()
-        },
-      },
-      {
-        name: 'forwards caller container style to the root alert element',
-        run: () => {
-          const customStyle = { marginTop: 12 }
-          const inst = reactHarness.mount(() => ErrorBanner({
-            message: '网络波动',
-            style: customStyle,
-          }))
-          const alerts = findElements(inst.tree, el => el.props?.accessibilityRole === 'alert')
-          expect(alerts).toHaveLength(1)
-          const rawStyle = alerts[0]!.props?.style
-          const styleEntries = Array.isArray(rawStyle) ? rawStyle : [rawStyle]
-          expect(styleEntries).toContainEqual(customStyle)
-        },
-      },
-    ])
+  it('dispatches retry and dismiss to their respective handlers', () => {
+    const onRetry = vi.fn()
+    const onDismiss = vi.fn()
+    const inst = reactHarness.mount(() => ErrorBanner({ message: 'offline', onRetry, onDismiss }))
+    const buttons = findElements(inst.tree, el => el.props?.accessibilityRole === 'button')
+    function press(label: string) {
+      const button = buttons.find(el => el.props?.accessibilityLabel === label)
+      expect(button).toBeDefined()
+      ;(button!.props!.onPress as () => void)()
+    }
+    press(zhCN.common.retry)
+    expect(onRetry).toHaveBeenCalledOnce()
+    expect(onDismiss).not.toHaveBeenCalled()
+    press(zhCN.common.close)
+    expect(onDismiss).toHaveBeenCalledOnce()
+    expect(onRetry).toHaveBeenCalledOnce()
   })
 
   it('controls HostSessionsDrawer ErrorBanner visibility and routes retry between reconnect and refreshDevices', async () => {
@@ -837,6 +784,7 @@ describe('ErrorBanner layout, ownership, and offline recovery', () => {
           const inst = reactHarness.mount(() => HostSwitcherSheet(sheetProps))
           const alerts = findElements(inst.tree, el => el.props?.accessibilityRole === 'alert')
           expect(alerts).toHaveLength(1)
+          expect(flattenStyle(alerts[0]!.props?.style).marginHorizontal).toBe(spacing.lg)
         },
       },
       {

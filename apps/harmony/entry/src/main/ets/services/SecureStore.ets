@@ -44,11 +44,12 @@ const KEY_PET = 'dshremote.pet.v1';
 const KEY_SECRET_MASK = 'dshremote.secretMask.v1';
 // Secrets never live in the plaintext KV. They go to the system Asset Store, which is
 // guarded by the device lock credential and (with SyncType.NEVER) never leaves this device.
-const DEFAULT_STORE_NAMESPACE = 'dshremote';
+const ASSET_ALIAS_CREDENTIALS = 'dshremote.credentials.v1';
+const ASSET_ALIAS_HOST_PINS = 'dshremote.hostPins.v1';
 
-function sanitizeStoreNamespace(value: string): string {
-  const trimmed: string = value.trim();
-  return trimmed.length > 0 ? trimmed : DEFAULT_STORE_NAMESPACE;
+/** Per-identity alias: the private key is bound to one device identity. */
+function identitySecretAlias(deviceId: string): string {
+  return 'dshremote.identity.' + deviceId;
 }
 
 function encodeUtf8(text: string): Uint8Array {
@@ -155,54 +156,17 @@ export class SecureStorageUnavailableError extends Error {
   }
 }
 
-export interface AssetStoreDriver {
-  add(attrs: asset.AssetMap): Promise<void>;
-  query(query: asset.AssetMap): Promise<Array<asset.AssetMap>>;
-  remove(query: asset.AssetMap): Promise<void>;
-}
-
-class SystemAssetStoreDriver implements AssetStoreDriver {
-  async add(attrs: asset.AssetMap): Promise<void> {
-    await asset.add(attrs);
-  }
-
-  async query(query: asset.AssetMap): Promise<Array<asset.AssetMap>> {
-    return await asset.query(query);
-  }
-
-  async remove(query: asset.AssetMap): Promise<void> {
-    await asset.remove(query);
-  }
-}
-
 /** Preferences-backed persistent storage for config, identity and tokens. */
 export class SecureStore {
-  private readonly namespace: string;
-  private readonly storeName: string;
-  private readonly credentialsAlias: string;
-  private readonly hostPinsAlias: string;
-  private readonly assetDriver: AssetStoreDriver;
   private prefs: preferences.Preferences | undefined = undefined;
   /** In-memory mirror of the pinned Host keys, so callers keep a synchronous read. */
   private hostPins: Record<string, string> = {};
   /** False once the system asset store refused a write; surfaced in diagnostics only. */
   private assetOk: boolean = true;
 
-  constructor(namespace: string = DEFAULT_STORE_NAMESPACE, assetDriver: AssetStoreDriver = new SystemAssetStoreDriver()) {
-    this.namespace = sanitizeStoreNamespace(namespace);
-    this.storeName = this.namespace + '.store';
-    this.credentialsAlias = this.namespace + '.credentials.v1';
-    this.hostPinsAlias = this.namespace + '.hostPins.v1';
-    this.assetDriver = assetDriver;
-  }
-
-  private identitySecretAlias(deviceId: string): string {
-    return this.namespace + '.identity.' + deviceId;
-  }
-
   async init(context: common.Context): Promise<void> {
     if (this.prefs === undefined) {
-      const options: preferences.Options = { name: this.storeName };
+      const options: preferences.Options = { name: 'dshremote.store' };
       this.prefs = await preferences.getPreferences(context, options);
     }
     await this.migratePlaintextSecrets();
@@ -260,14 +224,14 @@ export class SecureStore {
     if (identity.deviceId.length === 0 || identity.publicKey.length === 0) {
       return undefined;
     }
-    let privateKey: string | undefined = await this.readSecret(this.identitySecretAlias(identity.deviceId));
+    let privateKey: string | undefined = await this.readSecret(identitySecretAlias(identity.deviceId));
     if (privateKey === undefined || privateKey.length === 0) {
       // Legacy build stored the key inline; migrate it on the spot.
       privateKey = jsonStr(root, 'privateKey', '');
       if (privateKey.length > 0) {
         // 迁移顺序不能反：先确认安全存储里能读回同一份私钥，才允许把带明文的旧记录
         // 改写成「只有公钥」。写失败就原样保留旧记录 —— 它可能是最后一份私钥。
-        if (await this.writeSecretVerified(this.identitySecretAlias(identity.deviceId), privateKey)) {
+        if (await this.writeSecretVerified(identitySecretAlias(identity.deviceId), privateKey)) {
           this.putPublicIdentity(identity);
         } else {
           logWarn('identity migration kept legacy record: secure storage write failed');
@@ -282,7 +246,7 @@ export class SecureStore {
   }
 
   async saveIdentity(identity: DeviceIdentity): Promise<void> {
-    const stored: boolean = await this.writeSecretVerified(this.identitySecretAlias(identity.deviceId),
+    const stored: boolean = await this.writeSecretVerified(identitySecretAlias(identity.deviceId),
       identity.privateKey);
     if (!stored) {
       // 不再提供「明文兜底」：私钥落进 preferences 等于绕开系统安全存储。
@@ -306,7 +270,7 @@ export class SecureStore {
 
   async loadCredentials(config: StoredServerConfig | undefined): Promise<TokenPair | undefined> {
     if (!config || !config.baseUrl || !config.email) return undefined;
-    const text = await this.readSecret(this.credentialsAlias);
+    const text = await this.readSecret(ASSET_ALIAS_CREDENTIALS);
     if (!text) return undefined;
     try {
       const root: Record<string, Object> = JSON.parse(text) as Record<string, Object>;
@@ -337,7 +301,7 @@ export class SecureStore {
     // Await the flush: a rotated refresh token must reach disk before we continue, or a
     // crash right after the Server spent the old one would strand this device offline.
     const json: string = JSON.stringify(body);
-    if (!await this.writeSecretVerified(this.credentialsAlias, json)) {
+    if (!await this.writeSecretVerified(ASSET_ALIAS_CREDENTIALS, json)) {
       // 同上：token 也不许落明文。旧凭据留在原处，调用方可重试。
       throw new SecureStorageUnavailableError(
         '登录凭据无法写入系统安全存储，已中止保存（未写入明文）。请解锁设备后重试。');
@@ -347,7 +311,7 @@ export class SecureStore {
 
   async clearCredentials(): Promise<void> {
     await this.scrubLegacyProfiles();
-    await this.deleteSecret(this.credentialsAlias);
+    await this.deleteSecret(ASSET_ALIAS_CREDENTIALS);
     await this.removeCredentialPreferences();
   }
 
@@ -403,7 +367,7 @@ export class SecureStore {
         const root: Record<string, Object> = JSON.parse(raw) as Record<string, Object>;
         const deviceId: string = jsonStr(root, 'deviceId', '');
         if (deviceId.length > 0) {
-          await this.deleteSecret(this.identitySecretAlias(deviceId));
+          await this.deleteSecret(identitySecretAlias(deviceId));
         }
       }
     } catch (error) {
@@ -537,7 +501,7 @@ export class SecureStore {
   async saveHostPins(pins: Record<string, string>): Promise<void> {
     this.hostPins = pins;
     const json: string = JSON.stringify(pins);
-    if (await this.writeSecret(this.hostPinsAlias, json)) {
+    if (await this.writeSecret(ASSET_ALIAS_HOST_PINS, json)) {
       this.deleteSyncKey(KEY_HOST_PINS);
       return;
     }
@@ -558,7 +522,7 @@ export class SecureStore {
 
   /** Remove all pinned Host identities when changing Server/account. */
   async clearHostPins(): Promise<void> {
-    await this.deleteSecret(this.hostPinsAlias);
+    await this.deleteSecret(ASSET_ALIAS_HOST_PINS);
     const prefs = this.prefs!;
     prefs.deleteSync(KEY_HOST_PINS);
     await prefs.flush();
@@ -566,10 +530,10 @@ export class SecureStore {
   }
 
   private async reloadHostPins(): Promise<void> {
-    let raw: string | undefined = await this.readSecret(this.hostPinsAlias);
+    let raw: string | undefined = await this.readSecret(ASSET_ALIAS_HOST_PINS);
     if (raw === undefined || raw.length === 0) {
       raw = this.getSync(KEY_HOST_PINS, '{}');
-      if (raw.length > 2 && await this.writeSecret(this.hostPinsAlias, raw)) {
+      if (raw.length > 2 && await this.writeSecret(ASSET_ALIAS_HOST_PINS, raw)) {
         this.deleteSyncKey(KEY_HOST_PINS);
       }
     }
@@ -617,11 +581,11 @@ export class SecureStore {
     const config = await this.loadConfig();
     if (!config || !config.email) {
       await this.removeCredentialPreferences();
-      await this.deleteSecret(this.credentialsAlias);
+      await this.deleteSecret(ASSET_ALIAS_CREDENTIALS);
       return;
     }
 
-    const stored = await this.readSecret(this.credentialsAlias, true);
+    const stored = await this.readSecret(ASSET_ALIAS_CREDENTIALS, true);
     const text = stored ?? plaintext;
     if (text) {
       let record: Record<string, Object> | undefined = undefined;
@@ -645,7 +609,7 @@ export class SecureStore {
         record['scope'] = scope;
       }
       if ((unscoped || stored === undefined)
-        && !await this.writeSecretVerified(this.credentialsAlias, JSON.stringify(record))) {
+        && !await this.writeSecretVerified(ASSET_ALIAS_CREDENTIALS, JSON.stringify(record))) {
         throw new SecureStorageUnavailableError('登录凭据迁移失败，请解锁设备后重试。');
       }
     }
@@ -657,7 +621,7 @@ export class SecureStore {
     await this.migrateCredentials();
     const legacyPins: string = this.getSync(KEY_HOST_PINS, '');
     if (legacyPins.length > 2) {
-      if (await this.writeSecret(this.hostPinsAlias, legacyPins)) {
+      if (await this.writeSecret(ASSET_ALIAS_HOST_PINS, legacyPins)) {
         this.deleteSyncKey(KEY_HOST_PINS);
       }
     }
@@ -668,7 +632,7 @@ export class SecureStore {
         const deviceId: string = jsonStr(root, 'deviceId', '');
         const privateKey: string = jsonStr(root, 'privateKey', '');
         if (deviceId.length > 0 && privateKey.length > 0) {
-          if (await this.writeSecretVerified(this.identitySecretAlias(deviceId), privateKey)) {
+          if (await this.writeSecretVerified(identitySecretAlias(deviceId), privateKey)) {
             const identity: DeviceIdentity = new DeviceIdentity();
             identity.deviceId = deviceId;
             identity.name = jsonStr(root, 'name', '');
@@ -695,7 +659,7 @@ export class SecureStore {
       attrs.set(asset.Tag.ACCESSIBILITY, asset.Accessibility.DEVICE_UNLOCKED);
       attrs.set(asset.Tag.SYNC_TYPE, asset.SyncType.NEVER);
       attrs.set(asset.Tag.CONFLICT_RESOLUTION, asset.ConflictResolution.OVERWRITE);
-      await this.assetDriver.add(attrs);
+      await asset.add(attrs);
       this.assetOk = true;
       return true;
     } catch (error) {
@@ -726,7 +690,7 @@ export class SecureStore {
       const query: asset.AssetMap = new Map<asset.Tag, asset.Value>();
       query.set(asset.Tag.ALIAS, encodeUtf8(alias));
       query.set(asset.Tag.RETURN_TYPE, asset.ReturnType.ALL);
-      const rows: Array<asset.AssetMap> = await this.assetDriver.query(query);
+      const rows: Array<asset.AssetMap> = await asset.query(query);
       if (rows.length === 0) {
         return undefined;
       }
@@ -752,7 +716,7 @@ export class SecureStore {
       const query: asset.AssetMap = new Map<asset.Tag, asset.Value>();
       query.set(asset.Tag.ALIAS, encodeUtf8(alias));
       query.set(asset.Tag.RETURN_TYPE, asset.ReturnType.ALL);
-      const rows: Array<asset.AssetMap> = await this.assetDriver.query(query);
+      const rows: Array<asset.AssetMap> = await asset.query(query);
       if (rows.length === 0) {
         return undefined;
       }
@@ -780,7 +744,7 @@ export class SecureStore {
     try {
       const query: asset.AssetMap = new Map<asset.Tag, asset.Value>();
       query.set(asset.Tag.ALIAS, encodeUtf8(alias));
-      await this.assetDriver.remove(query);
+      await asset.remove(query);
     } catch (error) {
       // 24000002 = not found, which is the desired end state anyway.
       const code: number = (error as Record<string, Object>)['code'] as number;

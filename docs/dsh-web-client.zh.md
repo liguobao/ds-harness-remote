@@ -54,3 +54,13 @@ Android 和 iOS 都从已校验的隧道 HTTPS 根地址派生同源本地表单
 - 并发兑换同一张票据，预期仅一次返回 303。过期后提交原票据应被拒绝。
 - 分别验证连点、打开过程中切换 Host、关闭 WebView、断线和撤销配对。关闭或授权失效后，已打开的连接应终止。Host 每 15 秒检查一次授权，断线重拨前也复查。
 - 检查 Client、Host、Server 和 Worker 日志，确认地址栏、历史记录和日志里都没有票据、拨号 token、会话 Cookie 或 DSH 启动凭据。
+
+## 打开 Host 的独立 Web 服务
+
+Host 本地配置的 `loopback.ports` 决定 Client 可访问的 Web 服务。服务须监听 Host 的
+`127.0.0.1` 并提供 HTTP，可使用 WebSocket。Android 或 iOS 的设备详情会列出授权端口。
+点对应的 **Web · 端口** 后，Client 在应用内浏览器兑换一次性票据，打开 hostc 分配的 HTTPS 地址。
+关闭页面、断开连接或从白名单移除端口都会关闭租约。
+
+启用 Remote Tools 后，Agent 可用 `remote_list_host_web_services({hostId})` 查询对应 Host 的授权端口。
+上游不会收到浏览器 Cookie 和 Authorization，适用于无需这两种凭据的服务。

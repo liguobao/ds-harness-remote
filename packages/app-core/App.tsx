@@ -25,18 +25,11 @@ import type { AttentionItem, AttentionMode } from '@dsh-remote/protocol'
 import {
   isRouteActiveScreen,
   isSheetConnectionRoute,
-  popNavigationState,
-  resetNavigationState,
-  resolveConnectingCompletionTarget,
-  resolveDeviceSelectionTransition,
   resolveErrorBannerOwner,
-  resolveStepBackAction,
   resolveTopLevelHardwareBack,
   shouldHideSplashScreen,
   shouldSuppressAutoSessionSelect,
   type AppRoute,
-  type NavStackEntry,
-  type NavigationState,
 } from './src/lib/navigation'
 import {
   networkRouteForNativeType,
@@ -61,7 +54,22 @@ import { sessionBackendFromId } from './src/lib/session-backend'
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 
 type Route = AppRoute
-type StackEntry = NavStackEntry
+
+interface StackEntry {
+  id: number
+  route: Route
+}
+
+interface ExitingLayer {
+  id: number
+  route: Route
+  index: number
+}
+
+interface NavigationState {
+  stack: StackEntry[]
+  exiting?: ExitingLayer
+}
 
 const noop = () => {}
 
@@ -221,7 +229,19 @@ function AppNavigator() {
   }
   const pop = () => {
     Keyboard.dismiss()
-    setNavState(popNavigationState)
+    setNavState(current => {
+      if (current.stack.length <= 1) return current
+      const poppedIndex = current.stack.length - 1
+      const popped = current.stack[poppedIndex]!
+      const nextStack = current.stack.slice(0, -1)
+      if (popped.route.name === 'connecting') {
+        return { stack: nextStack, exiting: undefined }
+      }
+      return {
+        stack: nextStack,
+        exiting: { id: popped.id, route: popped.route, index: poppedIndex },
+      }
+    })
   }
   const popEntryImmediate = (id: number) => {
     Keyboard.dismiss()
@@ -239,7 +259,11 @@ function AppNavigator() {
     Keyboard.dismiss()
     dismissClosingSheets()
     const freshId = nextRouteId.current++
-    setNavState(current => resetNavigationState(current, next, freshId))
+    setNavState(current => {
+      const root = current.stack[0]
+      const id = root !== undefined && root.route.name === next.name ? root.id : freshId
+      return { stack: [{ id, route: next }], exiting: undefined }
+    })
   }
 
   const selectOfflineTrustedDevice = (device: (typeof devices)[number], preferredSessionId?: string) => {
@@ -268,23 +292,18 @@ function AppNavigator() {
   }
 
   const openDevice = (device: (typeof devices)[number]) => {
-    const transition = resolveDeviceSelectionTransition({
-      deviceId: device.deviceId,
-      trusted: device.trusted,
-      online: device.online,
-      selectedDeviceId: selectedDevice?.deviceId,
-      connectionPhase: useAppStore.getState().connection.phase,
-    })
-    if (transition.kind === 'reset-chat') {
+    if (selectedDevice?.deviceId === device.deviceId && useAppStore.getState().connection.phase === 'connected') {
       reset({ name: 'chat' })
       return
     }
-    if (transition.kind === 'select-offline-chat') {
+    if (device.trusted && !device.online) {
       selectOfflineTrustedDevice(device)
       reset({ name: 'chat' })
       return
     }
-    push(transition.route)
+    push(device.trusted && device.online
+      ? { name: 'connecting', deviceId: device.deviceId }
+      : { name: 'device', deviceId: device.deviceId })
   }
 
   const goHomeChat = () => reset({ name: 'chat' })
@@ -585,7 +604,7 @@ function AppNavigator() {
   }, [route.name, hostSwitcherOpen, homeMenuOpen])
 
   const backFromRemoteHosts = () => {
-    if (resolveStepBackAction(routes.length) === 'pop') pop()
+    if (routes.length > 1) pop()
     else reset({ name: 'chat' })
   }
 
@@ -767,24 +786,18 @@ function AppNavigator() {
           <ConnectionScreen
             device={entryDevice}
             onBack={exiting ? noop : () => {
-              if (resolveStepBackAction(routes.length) === 'pop') pop()
+              if (routes.length > 1) pop()
               else reset({ name: 'chat' })
             }}
             onConnected={exiting ? noop : () => {
-              const target = resolveConnectingCompletionTarget(entry)
-              switch (target.kind) {
-                case 'attention-inbox':
-                  void openAttentionTarget({ token: target.token })
-                  break
-                case 'known-session':
-                  void openKnownSession(target.sessionId, target.sessionMode)
-                  break
-                case 'workspace-shortcut':
-                  void openShortcutSession(target.workspaceKey)
-                  break
-                case 'home-chat':
-                  goHomeChat()
-                  break
+              if (entry.openAttentionInbox || entry.attentionToken !== undefined) {
+                void openAttentionTarget({ token: entry.attentionToken })
+              } else if (entry.sessionId !== undefined) {
+                void openKnownSession(entry.sessionId, entry.sessionMode ?? 'agent')
+              } else if (entry.focusWorkspaceKey === undefined) {
+                goHomeChat()
+              } else {
+                void openShortcutSession(entry.focusWorkspaceKey)
               }
             }}
           />

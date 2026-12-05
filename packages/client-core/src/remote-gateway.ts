@@ -1,4 +1,5 @@
 import {
+  LARGE_SECURE_MESSAGES_CAPABILITY,
   base64ToBytes as decodeCanonicalBase64,
   bytesToBase64,
   HARNESS_API_TRANSFER_CHUNK_BYTES,
@@ -170,6 +171,7 @@ export async function probeRemoteHostFeatures(
   }
   const description = value as unknown as HarnessTransportDescription
   const capabilities = new Set(description.capabilities)
+  if (capabilities.has(LARGE_SECURE_MESSAGES_CAPABILITY)) await client.negotiateSecureMessageLimit()
   const apiProxy = capabilities.has('harness.api.v1')
   const remoteV1 = capabilities.has('harness.remote.v1')
   const remoteV3 = capabilities.has('harness.remote.v3')

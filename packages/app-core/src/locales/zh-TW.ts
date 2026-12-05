@@ -1337,7 +1337,7 @@ const zhTW = {
     OPENCODE_UNAVAILABLE: '這臺裝置上的 OpenCode 當前不可用。請確認電腦端已啟用並正在執行 OpenCode。',
     OPENCODE_BINARY_UNAVAILABLE: '無法在電腦端啟動 OpenCode CLI。請檢查安裝與環境設定。',
     ACP_HISTORY_TOO_LARGE: '這段對話歷史超出遠端傳輸上限。請重新整理對話列表，或開始新對話。',
-    ACP_PROCESS_LIMIT: '電腦端同時執行的 Agent 會話過多。請關閉部分會話後重試。',
+    ACP_PROCESS_LIMIT: '電腦端同時執行的後端會話過多，請等候部分回覆完成或停止後再試。',
     ACP_SESSION_NOT_LOADED: '這段對話尚未載入完成。請重新開啟後重試。',
     ACP_SESSION_ARCHIVED: '這段 OpenCode 對話已封存，無法再進行修改。',
     INTERNAL_ERROR: '暫無法完成此請求，請稍後重試。',

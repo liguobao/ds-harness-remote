@@ -35,9 +35,6 @@ jobs:
             . "$HOME/.config/harmony-env.sh"
             printf '%s\n' "$HARMONY_CLT/bin" "$HARMONY_CLT/hvigor/bin" "$JAVA_HOME/bin" >> "$GITHUB_PATH"
             printf 'DEVECO_SDK_HOME=%s\nJAVA_HOME=%s\n' "$DEVECO_SDK_HOME" "$JAVA_HOME" >> "$GITHUB_ENV"
-            if [ -n "${HARMONY_RUN_OHOSTEST:-}" ]; then
-              printf 'HARMONY_RUN_OHOSTEST=%s\n' "$HARMONY_RUN_OHOSTEST" >> "$GITHUB_ENV"
-            fi
           fi
           command -v hvigorw
           command -v ohpm
@@ -84,46 +81,6 @@ jobs:
           mkdir -p build/ci/sideload
           cp entry/build/default/outputs/default/*.hap build/ci/sideload/
 
-      - name: Build ohosTest HAP
-        run: |
-          hvigorw --no-daemon assembleHap --mode module -p module=entry@ohosTest -p product=default -p buildMode=debug
-          mkdir -p build/ci/ohostest
-          cp entry/build/default/outputs/ohosTest/*.hap build/ci/ohostest/
-
-      - name: Run HarmonyOS native tests when debug sideload target opted in
-        run: |
-          is_signed="false"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.signed }}" = "true" ]; then
-            is_signed="true"
-          fi
-
-          if [ "${HARMONY_RUN_OHOSTEST:-0}" = "1" ]; then
-            if [ "$is_signed" = "true" ]; then
-              echo "::error::HARMONY_RUN_OHOSTEST=1 cannot run with inputs.signed=true because release profiles cannot hdc sideload per docs/harmony-client.md; use Debug signing via apps/harmony/scripts/run-ohos-test.sh." >&2
-              exit 1
-            fi
-            if ! command -v hdc >/dev/null 2>&1; then
-              echo "::error::HARMONY_RUN_OHOSTEST=1 is set but hdc was not found on PATH." >&2
-              exit 1
-            fi
-            target="$(hdc list targets | tr -d '\r' | awk 'NF && $1 != "[Empty]" {print $1; exit}')"
-            if [ -z "$target" ]; then
-              echo "::error::HARMONY_RUN_OHOSTEST=1 is set but no hdc target device is attached." >&2
-              exit 1
-            fi
-            sh scripts/run-ohos-test.sh "$target"
-            status="executed and passed on target $target via Debug build-profile.local.json5"
-          elif [ "$is_signed" = "true" ]; then
-            status="built-only (release profile cannot hdc sideload per docs/harmony-client.md)"
-          else
-            status="built-only (unsigned build; HARMONY_RUN_OHOSTEST!=1)"
-          fi
-          {
-            echo "### HarmonyOS Verification Summary"
-            echo "- ohosTest HAP: compiled and staged in build/ci/ohostest/"
-            echo "- Native ohosTest run: $status"
-          } >> "$GITHUB_STEP_SUMMARY"
-
       - name: Upload HAP artifact
         uses: actions/upload-artifact@v4
         with:
@@ -131,7 +88,6 @@ jobs:
           path: |
             apps/harmony/build/ci/release/*.hap
             apps/harmony/build/ci/sideload/*.hap
-            apps/harmony/build/ci/ohostest/*.hap
           if-no-files-found: error
 
       - name: Stage unsigned release HAP

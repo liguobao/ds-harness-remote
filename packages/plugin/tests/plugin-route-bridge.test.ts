@@ -2,8 +2,8 @@ import { MAX_SECURE_MESSAGE_BYTES } from '@dsh-remote/protocol'
 import { describe, expect, it, vi } from 'vitest'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
 import type { PluginRouteDispatcher } from '../src/plugin-route-bridge.js'
-import { PluginRouteBridge } from '../src/plugin-route-bridge.js'
-import upstreamEndpoints from './fixtures/ds-bot-v0.4.1-endpoints.json' with { type: 'json' }
+import { BOT_REMOTE_OPERATIONS, PluginRouteBridge } from '../src/plugin-route-bridge.js'
+import upstreamEndpoints from './fixtures/ds-bot-v0.4.6-endpoints.json' with { type: 'json' }
 import { RpcError } from '../src/rpc-router.js'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 
@@ -38,6 +38,21 @@ const COMPUTER_ONLY_REMOVED = [
 ]
 
 describe('PluginRouteBridge', () => {
+  it('keeps the bot operation allowlist exactly at the v0.4.6 snapshot plus the legacy compat entries', () => {
+    // Snapshot source: DS-Bot v0.4.6 ds-bot/src/shared/remote-endpoints.js TEAM_ENDPOINTS
+    // minus the Host-only dsh-update-install and push-register/push-unregister.
+    // Legacy compat on top: pre-DS-Bot Hosts (btw et al.) and provider-models-save
+    // for DS-Bot <0.4.6 Hosts (0.4.6 replaced it with provider-detail/provider-save).
+    const legacyCompat = ['btw', 'btw-cancel', 'room-continue', 'bot-new-part', 'bot-open-part', 'provider-models-save'] as const
+    expect(upstreamEndpoints).toHaveLength(178)
+    for (const legacy of legacyCompat) expect(upstreamEndpoints).not.toContain(legacy)
+    for (const endpoint of ['provider-detail', 'provider-save', 'bot-task-read', 'bot-task-send']) {
+      expect(upstreamEndpoints).toContain(endpoint)
+    }
+    expect(new Set(BOT_REMOTE_OPERATIONS)).toEqual(new Set([...upstreamEndpoints, ...legacyCompat]))
+    expect(BOT_REMOTE_OPERATIONS).toHaveLength(178 + legacyCompat.length)
+  })
+
   it('forwards valid calls to the dispatcher and returns the bounded status/json envelope', async () => {
     const dispatch = dispatcher({ json: { ok: true, value: { answer: 42 } } })
     const bridge = new PluginRouteBridge(dispatch)
@@ -65,8 +80,8 @@ describe('PluginRouteBridge', () => {
     })))
   })
 
-  it('admits DS-Bot v0.4.1 team endpoints and refuses computer-only, host-upgrade, and unknown operations', async () => {
-    const nonApprovalAllowed = [...upstreamEndpoints, 'btw', 'btw-cancel', 'room-continue', 'bot-new-part', 'bot-open-part']
+  it('admits DS-Bot v0.4.6 team endpoints and refuses computer-only, host-upgrade, and unknown operations', async () => {
+    const nonApprovalAllowed = [...upstreamEndpoints, 'btw', 'btw-cancel', 'room-continue', 'bot-new-part', 'bot-open-part', 'provider-models-save']
       .filter(endpoint => endpoint !== 'approval-answer')
     await runScenarios([
       ...nonApprovalAllowed.map(endpoint => ({
@@ -94,6 +109,18 @@ describe('PluginRouteBridge', () => {
         'plugins-list',
         'speech-transcribe',
         'api-set',
+        // Computer-only additions in DS-Bot 0.4.2-0.4.6.
+        'schedule-enable',
+        'local-agent-quota',
+        'chatgpt-sign-in',
+        'release-notes-claim',
+        'session-trace',
+        'session-subagents',
+        'session-mentions',
+        'workspace-search',
+        'terminal-shells',
+        'engine-plugins-inventory',
+        'engine-account-running-tasks',
         'computer-future-operation',
         'future-operation',
         'State',

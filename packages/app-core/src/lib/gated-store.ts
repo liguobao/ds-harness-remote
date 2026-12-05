@@ -149,16 +149,3 @@ export function shouldAllowDrawerClose(params: {
   if (!params.inline && !params.force && !params.dismissible) return false
   return true
 }
-
-export type DrawerHeaderBackAction = 'close-overlay' | 'notify-inline' | 'blocked'
-
-/** Resolve the action for the sessions drawer header back affordance. */
-export function resolveDrawerHeaderBack(params: {
-  inline: boolean
-  dismissible: boolean
-}): DrawerHeaderBackAction {
-  if (!params.inline) {
-    return params.dismissible ? 'close-overlay' : 'blocked'
-  }
-  return 'notify-inline'
-}
