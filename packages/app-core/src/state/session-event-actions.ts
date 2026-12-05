@@ -108,7 +108,23 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
                 ...existing,
                 ...incoming,
                 ...(incoming.title === undefined && existing.title !== undefined ? { title: existing.title } : {}),
-                ...(incoming.projections === undefined && existing.projections !== undefined ? { projections: existing.projections } : {}),
+                // Key-wise projection merge: a catalog echo carries a partial
+                // summary snapshot and must not wipe live-only keys such as the
+                // ACP usage_update contextPressure or the inbox projection.
+                ...(incoming.projections === undefined && existing.projections !== undefined
+                  ? { projections: existing.projections }
+                  : existing.projections !== undefined || incoming.projections !== undefined
+                    ? {
+                        projections: {
+                          ...existing.projections,
+                          ...incoming.projections,
+                          values: {
+                            ...existing.projections?.values,
+                            ...incoming.projections?.values,
+                          },
+                        },
+                      }
+                    : {}),
               }
           return {
             sessions: existing === undefined
