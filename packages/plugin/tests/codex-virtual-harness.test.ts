@@ -2158,6 +2158,39 @@ describe('CodexVirtualHarness', () => {
         },
       },
       {
+        name: 'total without a last breakdown keeps cumulative usage but hides the window share',
+        run: async () => {
+          const client = fakeCodex()
+          const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+          const signal = new AbortController().signal
+          const follow = (await target.open('session/follow', {
+            args: { request: { address: { kind: 'session', sessionId: 'codex:thr_1' } } },
+          }, signal))[Symbol.asyncIterator]()
+          await follow.next()
+
+          client.emit('thr_1', {
+            method: 'thread/tokenUsage/updated',
+            params: {
+              threadId: 'thr_1',
+              tokenUsage: {
+                total: { totalTokens: 449_49, inputTokens: 44_949, cachedInputTokens: 27_008, cacheWriteInputTokens: 0, outputTokens: 275 },
+                modelContextWindow: 258_400,
+              },
+            },
+          })
+
+          expect(await target.dispatch('session/list', { args: {} }, signal)).toMatchObject({ value: {
+            items: [expect.objectContaining({ projections: expect.objectContaining({ values: expect.objectContaining({
+              tokenUsage: { uncachedInputTokens: 17_941, outputTokens: 275, cacheReadTokens: 27_008, cacheWriteTokens: 0 },
+            }) }) })],
+          } })
+          const listed = await target.dispatch('session/list', { args: {} }, signal)
+          expect(JSON.stringify(listed)).not.toContain('contextPressure')
+          await follow.return?.()
+          await target.close()
+        },
+      },
+      {
         name: 'malformed usage frames are ignored without failing the follow',
         run: async () => {
           const client = fakeCodex()

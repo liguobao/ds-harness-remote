@@ -89113,7 +89113,7 @@ function parseCodexTokenUsage(params) {
   if (raw === void 0) return void 0;
   const total = readBreakdown(raw.total ?? raw.total_token_usage);
   if (total === void 0) return void 0;
-  const last = readBreakdown(raw.last ?? raw.last_token_usage) ?? total;
+  const last = readBreakdown(raw.last ?? raw.last_token_usage);
   const contextWindow = nonNegative(raw.modelContextWindow ?? raw.model_context_window);
   const uncached = Math.max(0, total.inputTokens - total.cachedInputTokens - total.cacheWriteInputTokens);
   const tokenUsage = {
@@ -89122,7 +89122,7 @@ function parseCodexTokenUsage(params) {
     cacheReadTokens: total.cachedInputTokens,
     cacheWriteTokens: total.cacheWriteInputTokens
   };
-  if (contextWindow === void 0) return { tokenUsage };
+  if (last === void 0 || contextWindow === void 0) return { tokenUsage };
   const used = last.totalTokens ?? last.inputTokens + last.outputTokens;
   const contextPressure = {
     used,

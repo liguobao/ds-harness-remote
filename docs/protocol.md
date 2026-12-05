@@ -986,7 +986,9 @@ CodeX 虚拟 Harness 把 App Server `thread/tokenUsage/updated` 通知归一为�
 摘要下发，与 DSH Harness / ACP 的同名投影同形：`tokenUsage`
 `{ uncachedInputTokens, outputTokens, cacheReadTokens, cacheWriteTokens }`（互斥四桶，
 CodeX 口径 `input_tokens` 含缓存读/写，未缓存值由差值得出）与 `contextPressure`
-`{ used, size, ratio }`（`used` 取最近一轮总 token，是展示参考值而非计费输入）。
+`{ used, size, ratio }`（`used` 取最近一轮总 token，是展示参考值而非计费输入；载荷
+缺最近一轮数据时不发 `contextPressure`，仅发累计用量，避免会话累计值被误当单轮
+窗口占用）。
 解析失败的畸形帧静默忽略，不产生错误或降级。ACP 后端沿用既有 `contextPressure`
 投影与事件级 usage；两 key 均不改变任何 RPC 方法或线格式。
 

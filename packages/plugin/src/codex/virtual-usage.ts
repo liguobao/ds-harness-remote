@@ -58,7 +58,11 @@ export function parseCodexTokenUsage(params: unknown): CodexUsageState | undefin
   if (raw === undefined) return undefined
   const total = readBreakdown(raw.total ?? raw.total_token_usage)
   if (total === undefined) return undefined
-  const last = readBreakdown(raw.last ?? raw.last_token_usage) ?? total
+  // The window occupancy must come from the LAST turn only: the cumulative
+  // total of a long session regularly exceeds the single-request window, so
+  // without a `last` breakdown the context share stays hidden rather than
+  // reporting a near-full window.
+  const last = readBreakdown(raw.last ?? raw.last_token_usage)
   const contextWindow = nonNegative(raw.modelContextWindow ?? raw.model_context_window)
 
   const uncached = Math.max(0, total.inputTokens - total.cachedInputTokens - total.cacheWriteInputTokens)
@@ -68,7 +72,7 @@ export function parseCodexTokenUsage(params: unknown): CodexUsageState | undefin
     cacheReadTokens: total.cachedInputTokens,
     cacheWriteTokens: total.cacheWriteInputTokens,
   }
-  if (contextWindow === undefined) return { tokenUsage }
+  if (last === undefined || contextWindow === undefined) return { tokenUsage }
   // The next request's prompt carries the last input plus its own output, so
   // the last total (input + output) approximates the window occupancy; it is
   // a display reference, never billing input.
