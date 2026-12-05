@@ -356,6 +356,85 @@ mutation('isolation: ignores type-only and comment node mentions in virtual-harn
   s.sourceFiles.set('packages/plugin/src/acp/virtual-harness.ts', 'import type { Readable } from "node:stream"\n// import "node:fs"\nconst s = "from \'node:path\'"\nexport type R = Readable\n');
 });
 
+// Red-team bypass resistance: namespace destructuring, re-export proxies, unknown FS APIs,
+// dynamic code/module escapes, regex-quote confusion, wildcard .listen(), and child_process/shell bans.
+for (const snippet of [
+  'import * as fs from "node:fs/promises"\nconst { writeFile } = fs\n',
+  'import { promises as fs } from "node:fs"\nconst leaked = fs\n',
+  'import { mkdtempDisposable } from "node:fs/promises"\n',
+  'export { writeFile } from "node:fs/promises"\n',
+  'export * from "node:fs"\n',
+  'const re = /\x27/\nimport { writeFile } from "node:fs/promises"\n',
+]) {
+  mutation(`plugin-write red-team: blocks bypass ${JSON.stringify(snippet.slice(0, 48))}`, (s) => {
+    s.sourceFiles.set('packages/plugin/src/bypass.ts', snippet);
+  }, /plugin-write:/);
+}
+
+for (const snippet of [
+  'import http from "node:http"\nconst { createServer } = http\n',
+  'import http from "node:http"\nimport https from "node:https"\n(secure ? http : https).createServer()\n',
+  'export { createServer } from "node:http"\n',
+  'export * from "node:net"\n',
+  'server.listen(0)\n',
+  'server.listen(0, () => {})\n',
+  'server.listen(0, "0.0.0.0")\n',
+  'server.listen(0, "::")\n',
+  'server.listen({ port: 0 })\n',
+  'server.listen({ port: 0, host: "0.0.0.0" })\n',
+]) {
+  mutation(`plugin-listen red-team: blocks bypass ${JSON.stringify(snippet.slice(0, 48))}`, (s) => {
+    s.sourceFiles.set('packages/plugin/src/bypass-listen.ts', snippet);
+  }, /plugin-listen:/);
+}
+mutation('plugin-listen red-team: allows ternary http/https outbound request and explicit loopback listen', (s) => {
+  s.sourceFiles.set('packages/plugin/src/hostc/streams.ts', 'import http from "node:http"\nimport https from "node:https"\nconst req = (secure ? https : http).request({})\n');
+  s.sourceFiles.set('packages/plugin/src/loopback-preview.ts', 'import { createServer } from "node:http"\nconst server = createServer()\nserver.listen(0, "127.0.0.1", () => {})\n');
+  s.sourceFiles.set('packages/plugin/src/dsh-web-lan.ts', 'import { createServer } from "node:http"\nconst server = createServer()\nserver.listen({ host: address, port: 0 })\n');
+});
+
+for (const snippet of [
+  'const m = "node:" + "fs"\nawait import(m)\n',
+  'const m = "node:fs"\nrequire(m)\n',
+  'eval("1 + 1")\n',
+  'new Function("return 1")()\n',
+  'Function("return 1")()\n',
+  'process.getBuiltinModule("node:fs")\n',
+  'import vm from "node:vm"\nexport { vm }\n',
+  'import { createRequire } from "node:module"\n',
+  'const re = /"/\nawait import(dynMod)\n',
+]) {
+  mutation(`escape red-team: blocks ${JSON.stringify(snippet.slice(0, 48))}`, (s) => {
+    s.sourceFiles.set('packages/plugin/src/escape.ts', snippet);
+  }, /escape:/);
+}
+mutation('escape red-team: allows createRequire inside template literal string and allowlisted files', (s) => {
+  s.sourceFiles.set('packages/plugin/src/native-rtc-helper.ts', 'const helper = `import { createRequire } from "node:module";`\nexport { helper }\n');
+  s.sourceFiles.set('packages/plugin/src/harness-version.ts', 'import { createRequire } from "node:module"\nexport { createRequire }\n');
+});
+
+mutation('plugin-exec red-team: rejects child_process outside allowlist', (s) => {
+  s.sourceFiles.set('packages/plugin/src/rogue-exec.ts', 'import { spawn } from "node:child_process"\nspawn("ls", [])\n');
+}, /plugin-exec:/);
+for (const snippet of [
+  'import { exec } from "node:child_process"\nexec("ls")\n',
+  'import { execSync } from "node:child_process"\nexecSync("ls")\n',
+  'import { fork } from "node:child_process"\nfork("./a.js")\n',
+  'import { spawn } from "node:child_process"\nspawn("ls", [], { shell: true })\n',
+  'export { spawn } from "node:child_process"\n',
+]) {
+  mutation(`plugin-exec red-team: rejects shell/exec/fork even in allowlisted file ${JSON.stringify(snippet.slice(0, 48))}`, (s) => {
+    s.sourceFiles.set('packages/plugin/src/workspace-git.ts', snippet);
+  }, /plugin-exec:/);
+}
+mutation('plugin-exec red-team: allows argv-only spawn/execFile in allowlisted file and type-only anywhere', (s) => {
+  s.sourceFiles.set('packages/plugin/src/workspace-git.ts', 'import { spawn } from "node:child_process"\nspawn("git", ["status"], { shell: false })\n');
+  s.sourceFiles.set('packages/plugin/src/acp/adapters/cursor-process.ts', 'import type { ChildProcessWithoutNullStreams } from "node:child_process"\nexport type P = ChildProcessWithoutNullStreams\n');
+});
+mutation('isolation red-team: rejects child_process in apps/server', (s) => {
+  s.sourceFiles.set('apps/server/src/server.ts', 'import { spawn } from "node:child_process"\nspawn("sh", [])\n');
+}, /isolation:.*must not spawn subprocesses/);
+
 // Isolated disposable Git indexes exercise real loading and CLI failure codes.
 // No npm installation, commits, user Git config changes, or writes to the checkout.
 function temporaryRoot(t) {
