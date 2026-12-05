@@ -63,6 +63,8 @@ const esES = {
     "busy": "Trabajando",
     "idle": "Listo",
     "waiting": "Esperando tu respuesta",
+    "waitingFor": (name: string, minutes?: number) => `Esperando a ${name}${minutes === undefined ? '' : ` · hace ${minutes} min`}`,
+    "delegations": "Delegaciones", "delegationQueued": "En cola", "delegationRunning": "En curso", "delegationWaiting": "Esperando", "delegationSettled": "Finalizado",
     "submit": "Enviar",
     "dismiss": "Omitir",
     "yourAnswer": "Tu respuesta",

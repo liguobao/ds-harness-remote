@@ -88,6 +88,7 @@ export interface BotState {
     waiting: BotObject
     turns: BotObject
     steered: BotObject
+    delegations?: BotObject
     paused?: BotObject | BotObject[]
     canBackground?: BotObject
     activeRooms?: string[]
@@ -154,10 +155,25 @@ export const BOT_OPERATIONS = [
 ] as const
 export type BotOperation = typeof BOT_OPERATIONS[number]
 
+const BOT_STEER_MIN_VERSION = '0.4.5'
+
+function versionAtLeast(version: string | undefined, minimum: string): boolean {
+  if (version === undefined) return false
+  const parts = (value: string) => (value.replace(/^v/, '').split(/[-+]/)[0] ?? '')
+    .split('.').map(part => Number.parseInt(part, 10) || 0)
+  const [left, right] = [parts(version), parts(minimum)]
+  for (let index = 0; index < Math.max(left.length, right.length); index++) {
+    const delta = (left[index] ?? 0) - (right[index] ?? 0)
+    if (delta !== 0) return delta > 0
+  }
+  return true
+}
+
 export interface BotHelloInfo {
   api: number | null
   capabilities: ReadonlySet<string>
   rpc?: { call: string; feed: string }
+  pluginVersion?: string
   revision?: number
   boot?: string
   seq?: number
@@ -192,6 +208,10 @@ export class BotRemoteClient {
     )
   }
 
+  supportsSteer(): boolean {
+    return versionAtLeast(this.helloInfo?.pluginVersion, BOT_STEER_MIN_VERSION)
+  }
+
   async negotiate(signal?: AbortSignal): Promise<BotHelloInfo | null> {
     this.assertCurrent()
     checkAborted(signal)
@@ -215,10 +235,14 @@ export class BotRemoteClient {
           && typeof raw.rpc.feed === 'string'
           ? { call: raw.rpc.call, feed: raw.rpc.feed }
           : undefined
+        const pluginVersion = isBotObject(raw.plugin) && typeof raw.plugin.version === 'string' && raw.plugin.version.trim() !== ''
+          ? raw.plugin.version.trim()
+          : undefined
         const info: BotHelloInfo = {
           api: typeof raw.api === 'number' || raw.api === null ? raw.api : null,
           capabilities,
           ...(rpcObj !== undefined ? { rpc: rpcObj } : {}),
+          ...(pluginVersion !== undefined ? { pluginVersion } : {}),
           ...(typeof raw.revision === 'number' ? { revision: raw.revision } : {}),
           ...(typeof raw.boot === 'string' ? { boot: raw.boot } : {}),
           ...(typeof raw.seq === 'number' ? { seq: raw.seq } : {}),
@@ -541,6 +565,7 @@ export function parseBotState(value: unknown): BotState {
       waiting: object(workObj.waiting),
       turns: object(workObj.turns),
       steered: object(workObj.steered),
+      ...(isBotObject(workObj.delegations) ? { delegations: workObj.delegations } : {}),
       ...(Array.isArray(workObj.paused)
         ? { paused: objects(workObj.paused) }
         : isBotObject(workObj.paused)
@@ -696,6 +721,7 @@ export function mergeBotStateDelta(previous: BotState, raw: unknown): BotState |
         waiting: object(nextWorkObj.waiting),
         turns: object(nextWorkObj.turns),
         steered: object(nextWorkObj.steered),
+        delegations: object(nextWorkObj.delegations),
         ...(Array.isArray(nextWorkObj.paused)
           ? { paused: objects(nextWorkObj.paused) }
           : isBotObject(nextWorkObj.paused)
@@ -825,7 +851,12 @@ export function formatBotSubmission(rawDraft: string, referenceMentions: readonl
 }
 
 /** Claim /btw and /side before normal sending; refusals never become queued prompts. */
-export function botMessageRequest(state: BotState, targetId: string, draft: string): { endpoint: BotOperation; payload: BotObject } {
+export function botMessageRequest(
+  state: BotState,
+  targetId: string,
+  draft: string,
+  mode: 'queue' | 'steer' = 'queue',
+): { endpoint: BotOperation; payload: BotObject } {
   const message = draft.trim()
   const bot = state.bots.find(entry => entry.id === targetId || entry.sessionId === targetId)
   const room = state.rooms.find(entry => entry.id === targetId || entry.sessionId === targetId)
@@ -844,7 +875,19 @@ export function botMessageRequest(state: BotState, targetId: string, draft: stri
     return { endpoint: 'btw', payload: { sessionId: bot.id, text: question } }
   }
   const resolvedTargetId = bot?.id ?? room?.id ?? targetId
-  return { endpoint: 'send', payload: { sessionId: resolvedTargetId, text: message } }
+  return {
+    endpoint: 'send',
+    payload: {
+      sessionId: resolvedTargetId,
+      text: message,
+      ...(mode === 'steer' ? { mode } : {}),
+    },
+  }
+}
+
+/** Promote queued user rows into the running turn in one Host step, preserving FIFO order. */
+export function botSteerQueueRequest(sessionId: string, ids: readonly string[]): { endpoint: BotOperation; payload: BotObject } {
+  return { endpoint: 'bot-steer-queue', payload: { sessionId, ids: [...ids] } }
 }
 
 /**
