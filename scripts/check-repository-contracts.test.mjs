@@ -8,6 +8,10 @@ import test from 'node:test';
 import { checkRepository, readRepository, repositoryGitEnvironment, validateRepositoryContracts } from './check-repository-contracts.mjs';
 
 const checker = fileURLToPath(new URL('./check-repository-contracts.mjs', import.meta.url));
+const rootEntry = 'index.js';
+const pluginManifest = 'dsh-plugin.json';
+const cordisPatch = 'cordis.patch.yml';
+const cliBin = 'packages/plugin/bin/ds-harness-remote.js';
 const hook = 'apps/ios/ios/ci_scripts/ci_post_clone.sh';
 const project = 'apps/ios/ios/DSHRemote.xcodeproj/project.pbxproj';
 const grace = './plugins/with-background-connection-grace';
@@ -20,16 +24,38 @@ function snapshot() {
     ['en.json', Buffer.from('{"hello":"world"}\n')],
     ['README.en.md', Buffer.from('# Hello\n')],
   ]);
+  const required = [rootEntry, pluginManifest, cordisPatch, cliBin, hook, project];
   return {
-    rootPackage: { repository: { type: 'git', url: 'https://example.invalid/repo' } },
+    rootPackage: {
+      main: './index.js',
+      bin: { 'ds-harness-remote': './packages/plugin/bin/ds-harness-remote.js' },
+      exports: {
+        '.': './index.js',
+        './client': './packages/plugin/dist/client.github.js',
+        './cordis.patch.yml': './cordis.patch.yml',
+      },
+      dsh: { bundle: { patch: './cordis.patch.yml' } },
+      repository: { type: 'git', url: 'https://example.invalid/repo' },
+    },
+    pluginPackage: { dependencies: { ws: '^8.21.3' }, devDependencies: { werift: '0.26.0' } },
+    tuiPackage: { name: 'ds-harness-remote-tui', dependencies: { 'ds-harness-remote': 'workspace:0.6.10' } },
+    serverPackage: { dependencies: { '@dsh-remote/protocol': 'workspace:*', ws: '^8.21.3', zod: '^4.6.7' } },
     appCorePackage: { dependencies: { 'lucide-react-native': '^1.0.0' }, peerDependencies: peers },
     androidPackage: { dependencies: { ...peers } },
     iosPackage: { dependencies: { ...peers }, scripts: { 'generate:ios': generate } },
     iosApp: { expo: { plugins: [grace, 'expo-localization', [scene, {}]] } },
     rootLocale: locale(),
     pluginLocale: locale(),
-    trackedFiles: [hook, project, 'packages/plugin/dist/index.js', 'packages/plugin/dist/client.github.js'],
-    presentFiles: new Set([hook, project]),
+    trackedFiles: [...required, 'packages/plugin/dist/index.js', 'packages/plugin/dist/client.github.js'],
+    presentFiles: new Set(required),
+    sourceFiles: new Map([
+      ['packages/plugin/src/workspace-git.ts', 'import { constants } from "node:fs"\nimport { open, readFile } from "node:fs/promises"\nconst h = await open(p, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))\n'],
+      ['packages/plugin/src/hostc/streams.ts', 'import http from "node:http"\nexport type Req = http.ClientRequest\n'],
+      ['packages/plugin/src/acp/virtual-harness.ts', 'export const pure = true\n'],
+      ['packages/plugin/src/client/shell.ts', 'export const ui = true\n'],
+      ['packages/app-core/src/state/store.ts', 'export const state = {}\n'],
+      ['apps/server/src/gateway.ts', 'import { WebSocketServer } from "ws"\nexport { WebSocketServer }\n'],
+    ]),
   };
 }
 
@@ -219,6 +245,116 @@ for (const path of [hook, project]) {
   mutation(`tracked: rejects untracking required source ${path}`, (s) => { s.trackedFiles = s.trackedFiles.filter((name) => name !== path); }, /tracked: required iOS source must be tracked/);
   mutation(`tracked: rejects deleting required source ${path}`, (s) => { s.presentFiles.delete(path); }, /tracked: required iOS source file is missing/);
 }
+for (const path of [rootEntry, pluginManifest, cordisPatch, cliBin]) {
+  mutation(`tracked: rejects untracking required root install file ${path}`, (s) => { s.trackedFiles = s.trackedFiles.filter((name) => name !== path); }, /tracked: required root install file must be tracked/);
+  mutation(`tracked: rejects deleting required root install file ${path}`, (s) => { s.presentFiles.delete(path); }, /tracked: required root install file file is missing/);
+}
+for (const path of ['apps/server-web/index.html', 'apps/web/package.json', 'examples/mock-host/index.ts', 'k8s/deploy.yaml', 'terraform/main.tf']) {
+  mutation(`tracked: rejects forbidden out-of-scope path ${path}`, (s) => { s.trackedFiles.push(path); }, /tracked: forbidden out-of-scope directory/);
+}
+
+mutation('root: rejects missing main entrypoint', (s) => { s.rootPackage.main = './dist/index.js'; }, /root:.*main/);
+mutation('root: rejects missing CLI bin entrypoint', (s) => { delete s.rootPackage.bin['ds-harness-remote']; }, /root:.*bin/);
+mutation('root: rejects missing dsh.bundle.patch', (s) => { delete s.rootPackage.dsh.bundle.patch; }, /root:.*dsh\.bundle\.patch/);
+mutation('root: rejects missing client export', (s) => { delete s.rootPackage.exports['./client']; }, /root:.*exports/);
+
+mutation('packages: rejects werift in plugin runtime dependencies', (s) => { s.pluginPackage.dependencies.werift = '0.26.0'; }, /packages:.*dependencies must not include werift/);
+mutation('packages: rejects missing werift in plugin devDependencies', (s) => { delete s.pluginPackage.devDependencies.werift; }, /packages:.*devDependencies must declare werift/);
+mutation('packages: rejects scripts on packages/tui', (s) => { s.tuiPackage.scripts = {}; }, /packages:.*packages\/tui.*must not define scripts/);
+for (const dep of ['@dsh-remote/crypto', 'prisma', 'better-sqlite3', 'ioredis', 'bullmq']) {
+  mutation(`packages: rejects forbidden server dependency ${dep}`, (s) => { s.serverPackage.dependencies[dep] = '^1.0.0'; }, /packages: apps\/server.*must not include/);
+}
+
+// Plugin filesystem write surface allowlist contracts.
+for (const snippet of [
+  'import { writeFile } from "node:fs/promises"\nawait writeFile(a, b)\n',
+  'import { writeFile as save } from "node:fs/promises"\nawait save(a, b)\n',
+  'import { mkdir } from "fs/promises"\nawait mkdir(a)\n',
+  'import { rm } from "node:fs/promises"\nawait rm(a)\n',
+  'import { createWriteStream } from "node:fs"\ncreateWriteStream(a)\n',
+  'import * as fs from "node:fs/promises"\nawait fs.unlink(a)\n',
+  'import fs from "node:fs"\nawait fs.promises.rename(a, b)\n',
+  'import { promises as fs } from "node:fs"\nawait fs["writeFile"](a, b)\n',
+  'import { open } from "node:fs/promises"\nawait open(a, "w")\n',
+  'import { open } from "node:fs/promises"\nawait open(a, "r+")\n',
+  'import { open } from "node:fs/promises"\nawait open(a, constants.O_RDWR)\n',
+  'import { open } from "node:fs/promises"\nawait open(a, modeVar)\n',
+  'import { open } from "node:fs/promises"\nawait open(a)\n',
+  'import { promises as fs } from "node:fs"\nawait fs.open(a, "a")\n',
+  'const mod = await import("node:fs/promises")\n',
+  'const mod = require("node:fs")\n',
+]) {
+  mutation(`plugin-write: rejects unallowlisted write ${JSON.stringify(snippet.slice(0, 48))}`, (s) => {
+    s.sourceFiles.set('packages/plugin/src/new-feature.ts', snippet);
+  }, /plugin-write:/);
+}
+for (const snippet of [
+  'import type { FileHandle } from "node:fs/promises"\nexport type H = FileHandle\n',
+  'import { type FileHandle, readFile, stat, lstat, realpath } from "node:fs/promises"\n',
+  'export type F = Pick<typeof import("node:fs/promises"), "lstat" | "readFile">\n',
+  'import { promises as fs } from "node:fs"\n// fs.writeFile("comment")\nconst msg = "fs.unlink(x)"\nawait fs.open(p, "r")\nawait fs.readFile(p, "utf8")\n',
+  'import { open } from "node:fs/promises"\nexport class X { async open(endpoint: string) { return this.client.open(endpoint) } }\nawait open(p, "r")\n',
+]) {
+  mutation(`plugin-write: accepts safe read-only or type-only usage ${JSON.stringify(snippet.slice(0, 48))}`, (s) => {
+    s.sourceFiles.set('packages/plugin/src/read-only.ts', snippet);
+  });
+}
+mutation('plugin-write: allows write APIs inside documented allowlisted files', (s) => {
+  s.sourceFiles.set('packages/plugin/src/workspace-upload.ts', 'import { open, link, unlink } from "node:fs/promises"\nawait open(p, "wx")\n');
+});
+
+// Plugin network server listener allowlist contracts.
+for (const snippet of [
+  'import { createServer } from "node:http"\ncreateServer()\n',
+  'import { createServer as start } from "node:net"\nstart()\n',
+  'import { Server } from "node:net"\nnew Server()\n',
+  'import { WebSocketServer } from "ws"\nnew WebSocketServer()\n',
+  'import { createSocket } from "node:dgram"\ncreateSocket("udp4")\n',
+  'import http from "node:http"\nhttp.createServer()\n',
+  'import * as ws from "ws"\nnew ws["WebSocketServer"]()\n',
+  'const dg = await import("node:dgram")\n',
+]) {
+  mutation(`plugin-listen: rejects unallowlisted listener ${JSON.stringify(snippet.slice(0, 48))}`, (s) => {
+    s.sourceFiles.set('packages/plugin/src/rogue-server.ts', snippet);
+  }, /plugin-listen:/);
+}
+for (const snippet of [
+  'import type { Server, ServerResponse } from "node:http"\nexport type S = Server\n',
+  'import { request } from "node:http"\nimport { WebSocket } from "ws"\n// createServer() in comment\nconst s = "http.createServer()"\n',
+  'import http from "node:http"\nconst req = http.request("http://127.0.0.1")\n',
+]) {
+  mutation(`plugin-listen: accepts client-only or type-only network usage ${JSON.stringify(snippet.slice(0, 48))}`, (s) => {
+    s.sourceFiles.set('packages/plugin/src/outbound-only.ts', snippet);
+  });
+}
+mutation('plugin-listen: allows listener APIs inside documented allowlisted files', (s) => {
+  s.sourceFiles.set('packages/plugin/src/lan-upload.ts', 'import { createServer } from "node:http"\nimport { WebSocketServer } from "ws"\n');
+});
+
+// Zero-decryption server & zero-Node UI/virtual-harness isolation contracts.
+for (const snippet of [
+  'import { NoiseIkSession } from "@dsh-remote/crypto"\n',
+  'const c = await import("@dsh-remote/crypto")\n',
+  'import { x } from "../../../packages/crypto/src/index.js"\n',
+]) {
+  mutation(`isolation: rejects server crypto import ${JSON.stringify(snippet.slice(0, 48))}`, (s) => {
+    s.sourceFiles.set('apps/server/src/relay.ts', snippet);
+  }, /isolation:.*zero-decryption/);
+}
+for (const target of [
+  'packages/plugin/src/acp/virtual-harness.ts',
+  'packages/plugin/src/client/workspaces.ts',
+  'packages/app-core/src/services/connection.ts',
+]) {
+  for (const mod of ['node:fs/promises', 'node:path', 'node:crypto', 'fs', 'child_process', 'ws']) {
+    mutation(`isolation: rejects ${mod} in ${target}`, (s) => {
+      s.sourceFiles.set(target, `import x from "${mod}"\nexport { x }\n`);
+    }, /isolation:.*Node runtime module/);
+  }
+}
+mutation('isolation: ignores type-only and comment node mentions in virtual-harness', (s) => {
+  s.sourceFiles.set('packages/plugin/src/acp/virtual-harness.ts', 'import type { Readable } from "node:stream"\n// import "node:fs"\nconst s = "from \'node:path\'"\nexport type R = Readable\n');
+});
 
 // Isolated disposable Git indexes exercise real loading and CLI failure codes.
 // No npm installation, commits, user Git config changes, or writes to the checkout.
@@ -239,8 +375,14 @@ function fixture(t) {
   const root = temporaryRoot(t);
   const s = snapshot();
   const json = [
-    ['package.json', s.rootPackage], ['packages/app-core/package.json', s.appCorePackage],
-    ['apps/android/package.json', s.androidPackage], ['apps/ios/package.json', s.iosPackage], ['apps/ios/app.json', s.iosApp],
+    ['package.json', s.rootPackage],
+    ['packages/plugin/package.json', s.pluginPackage],
+    ['packages/tui/package.json', s.tuiPackage],
+    ['apps/server/package.json', s.serverPackage],
+    ['packages/app-core/package.json', s.appCorePackage],
+    ['apps/android/package.json', s.androidPackage],
+    ['apps/ios/package.json', s.iosPackage],
+    ['apps/ios/app.json', s.iosApp],
   ];
   const files = [];
   for (const [path, data] of json) {
@@ -257,6 +399,10 @@ function fixture(t) {
   for (const path of s.trackedFiles) {
     // Presence only: dummy native contents must not pretend to validate Xcode.
     put(root, path, 'fixture source\n');
+    files.push(path);
+  }
+  for (const [path, content] of s.sourceFiles) {
+    put(root, path, content);
     files.push(path);
   }
   git(root, 'init', '--quiet');
