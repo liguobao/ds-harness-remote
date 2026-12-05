@@ -92,7 +92,9 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
 
 两类错误分开处理，避免用一个来源去解释另一个来源的问题。
 
-**provider 返回的错误原样转发。** 借出方调用本地 provider 失败时，provider 自己的错误对象原样到达借用方，借用方不再改写，因此借用调用报告的原因与直接使用该 provider 一致。转发的字段与 DSH 的 `LlmFailure` 对齐：除 `code` 与 `message` 外，还包括 `status`、`providerRetryAfterMs`、`requestId`、`offloadImages`。这些字段不只是展示用——例如 `IMAGE_OFFLOAD_REQUIRED` 要配合 `offloadImages`，借用方才能执行与本地相同的图片卸载并重试；`providerRetryAfterMs` 用于退避。流式 `finish` 与抛出异常两条路径都覆盖，且一次调用只产生一个终态。
+**provider 返回的错误转发，逐字保留（超长文本按协议截断）。** 借出方调用本地 provider 失败时，provider 自己的错误对象不做改写地到达借用方，借用方也不再改写，因此借用调用报告的原因与直接使用该 provider 一致。唯一的例外是长度：`code` 超过 128、`message` 超过 4096、`requestId` 超过 256 字符时会被截断，否则借用方解析响应会失败、整条流会被误报成传输错误。转发的字段与 DSH 的 `LlmFailure` 对齐：除 `code` 与 `message` 外，还包括 `status`、`providerRetryAfterMs`、`requestId`、`offloadImages`。这些字段不只是展示用——例如 `IMAGE_OFFLOAD_REQUIRED` 要配合 `offloadImages`，借用方才能执行与本地相同的图片卸载并重试；`providerRetryAfterMs` 用于退避。
+
+两条路径的载体不同：流式 `finish` 时终态 chunk 在 `chunks` 里，它的失败字段同时也是 `finished.failure`（同一个对象，内容一致）；抛出异常时则**只有** `finished.failure`，`chunks` 里不会有终态 chunk。一次调用只产生一个终态。
 
 **模型共享自身的问题由本层给出可操作提示：**
 
@@ -108,7 +110,7 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
 
 **两类未知错误要分开看：**
 
-- **provider 在流中报的错**（`finish` chunk 里的失败）走原样转发，保留 provider 自己的错误码与全部结构化字段；模型共享层不改写。
+- **provider 在流中报的错**（`finish` chunk 里的失败）走转发，保留 provider 自己的错误码与全部结构化字段（超长文本按协议截断）；模型共享层不做改写。
 - **Host 的 RPC 拒绝**（例如 `open` 被拒绝且原因不在已知共享层错误之列）会以 `BORROW_HOST_FAILED` 呈现，保留 Host 给出的**消息文本**，但**不保留**其错误码——这类错误由本层决定如何呈现，而不是逐字透传。
 
 向借用方转发错误**不意味着写入日志**：借用方日志只记录错误码，不记录 provider 文本、凭据或请求内容。
@@ -148,7 +150,7 @@ B 端 DSH 模型选择器
 4. **并发限流**：超过 `maxConcurrent` 返回 `RATE_LIMITED`。
 5. **日志红线**：沿用上游约定，只记 `(deviceId, provider, model, 时长)`，不记 prompt 内容。
 6. **流缓冲上限**：每条流最多缓存 512 KiB 或 512 个增量；借用方未及时读取导致超限时，借出方取消该调用并返回错误。
-7. **错误提示**：provider 的错误原样转发，借用方看到与直接使用该 provider 一致的失败原因；模型共享自身的问题（连接、授权、并发、流失效、缓冲上限）由本层给出可操作提示。日志只记错误码，不记 provider 文本。
+7. **错误提示**：provider 的错误不做改写地转发（超长文本按协议截断），借用方看到与直接使用该 provider 一致的失败原因；模型共享自身的问题（连接、授权、并发、流失效、缓冲上限）由本层给出可操作提示。日志只记错误码，不记 provider 文本。
 
 ## 代码位置
 
