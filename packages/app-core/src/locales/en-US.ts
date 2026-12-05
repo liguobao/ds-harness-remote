@@ -873,7 +873,7 @@ const enUS = {
     identityChangedError: 'The device’s security identity has changed and automatic trust was stopped to protect your data. Clear local data in Settings or rebind the device.',
     loadFailed: 'Could not load device details. Check your network connection and refresh to try again.',
   },
-  sessionInfo: { title: 'Conversation info', workspaceInfo: 'Workspace info', host: 'Host', workspaceDirectory: 'Workspace directory', sessionDirectory: 'Conversation directory' },
+  sessionInfo: { title: 'Conversation info', workspaceInfo: 'Workspace info', host: 'Host', workspaceDirectory: 'Workspace directory', sessionDirectory: 'Conversation directory', usageTitle: 'Token usage', usageSent: 'Sent', usageReceived: 'Received', usageCacheRate: 'Cache read share', usageContextWindow: 'Context window', usageUnavailable: 'No usage data yet' },
   sessions: {
     archive: 'Archive conversation',
     archiveTitle: 'Archive this conversation?',

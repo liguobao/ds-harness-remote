@@ -213,4 +213,36 @@ describe('session catalog event sync', () => {
     expect(get().pinnedSessionIds).toEqual(['h2'])
     expect(get().sessionLifecycles.h1).toMatchObject({ running: false, finished: 'completed' })
   })
+
+  it('keeps live-only projection keys when a catalog echo re-adds the session', () => {
+    const live = session('kimi:session-1', {
+      backend: 'kimi',
+      projections: {
+        values: {
+          contextPressure: { used: 14625, size: 1048576, ratio: 14625 / 1048576 },
+          tokenUsage: { uncachedInputTokens: 100, outputTokens: 20 },
+        },
+      },
+    })
+    const { get } = setupStore({ sessions: [live], selectedSession: live })
+    get().handleMuxFrame({
+      rpcId: '',
+      payload: {
+        type: 'session/added',
+        session: session('kimi:session-1', {
+          backend: 'kimi',
+          title: 'Renamed',
+          projections: { values: { title: 'Renamed', sessionListMetadata: { blank: false } } },
+        }),
+      },
+    })
+    const values = get().selectedSession?.projections?.values
+    expect(values).toMatchObject({
+      title: 'Renamed',
+      sessionListMetadata: { blank: false },
+      contextPressure: { used: 14625, size: 1048576 },
+      tokenUsage: { uncachedInputTokens: 100, outputTokens: 20 },
+    })
+    expect(get().sessions[0]?.projections?.values?.contextPressure).toEqual(values?.contextPressure)
+  })
 })

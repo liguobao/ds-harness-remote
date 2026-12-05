@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
-import { ArrowRightLeft, ChevronDown, ChevronUp, Folder, Wifi, X } from 'lucide-react-native'
+import { useEffect, useMemo, useState } from 'react'
+import { Activity, ArrowRightLeft, ChevronDown, ChevronUp, Folder, Wifi, X } from 'lucide-react-native'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { cacheHitRate, contextPressureFromProjection, resolveSessionUsage } from '../../lib/session-usage'
 import { harnessDisplayName, type SessionHandoffOrigin } from '../../lib/handoff-preview'
 import { strings } from '../../locales/i18n'
 import { useAppStore } from '../../state/store'
@@ -125,6 +126,8 @@ export function SessionInfo({
           />
         </GroupCard>
 
+        <SessionUsageCard session={session} />
+
         <GroupCard>
           <GroupRow
             first
@@ -147,6 +150,94 @@ export function SessionInfo({
   </SheetModal>
 }
 
+function formatTokens(value: number): string {
+  return `${value.toLocaleString()} tok`
+}
+
+/**
+ * Session-level token usage summary. The context-window bar is a last-wins
+ * reference value (per the official token-meter contract), not billing data;
+ * absent backends (or a backend without usage yet) render a muted placeholder.
+ */
+function SessionUsageCard({ session }: { session: RemoteSession }) {
+  const { colors } = useTheme()
+  const styles = useThemedStyles(createStyles)
+  const items = useAppStore(state => state.messages[session.sessionId])
+  const usage = useMemo(() => resolveSessionUsage(session, items ?? []), [session, items])
+  const pressure = useMemo(
+    () => contextPressureFromProjection(session.projections?.values?.contextPressure),
+    [session.projections?.values?.contextPressure],
+  )
+  const cacheRate = usage === undefined ? undefined : cacheHitRate(usage)
+  if (usage === undefined && pressure === undefined) {
+    return (
+      <GroupCard>
+        <GroupRow
+          first
+          icon={Activity}
+          label={strings.sessionInfo.usageTitle}
+          value={strings.sessionInfo.usageUnavailable}
+          chevron={false}
+        />
+      </GroupCard>
+    )
+  }
+  return (
+    <GroupCard>
+      {usage !== undefined && (
+        <>
+          <GroupRow
+            first
+            icon={Activity}
+            label={strings.sessionInfo.usageTitle}
+            value={formatTokens(usage.inputTokens + usage.outputTokens)}
+            chevron={false}
+          />
+          <View style={styles.usageGrid}>
+            <Text style={styles.usageLabel}>{strings.sessionInfo.usageSent}</Text>
+            <Text style={styles.usageValue}>{formatTokens(usage.inputTokens)}</Text>
+            <Text style={styles.usageLabel}>{strings.sessionInfo.usageReceived}</Text>
+            <Text style={styles.usageValue}>{formatTokens(usage.outputTokens)}</Text>
+            {cacheRate !== undefined && (
+              <>
+                <Text style={styles.usageLabel}>{strings.sessionInfo.usageCacheRate}</Text>
+                <Text style={styles.usageValue}>{`${Math.round(cacheRate * 100)}%`}</Text>
+              </>
+            )}
+          </View>
+        </>
+      )}
+      {pressure !== undefined && (
+        <>
+          {usage === undefined && (
+            <GroupRow
+              first
+              icon={Activity}
+              label={strings.sessionInfo.usageTitle}
+              value={`${pressure.used.toLocaleString()} / ${pressure.size.toLocaleString()}`}
+              chevron={false}
+            />
+          )}
+          <View style={styles.usageGrid}>
+            <Text style={styles.usageLabel}>{strings.sessionInfo.usageContextWindow}</Text>
+            <Text style={styles.usageValue}>
+              {`${pressure.used.toLocaleString()} / ${pressure.size.toLocaleString()} (${Math.round(pressure.ratio * 100)}%)`}
+            </Text>
+          </View>
+          <View style={styles.windowBarTrack}>
+            <View
+              style={[
+                styles.windowBarFill,
+                { backgroundColor: colors.primary, width: `${Math.min(100, Math.round(pressure.ratio * 100))}%` },
+              ]}
+            />
+          </View>
+        </>
+      )}
+    </GroupCard>
+  )
+}
+
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.sm },
   title: { ...type.heading, color: colors.ink, flex: 1 },
@@ -156,6 +247,29 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   sessionTitle: { ...type.bodyStrong, color: colors.ink, flexShrink: 1 },
   summaryMeta: { ...type.small, color: colors.muted },
   summaryPath: { ...type.caption, fontFamily: monoFontFamily, color: colors.subtle },
+  usageGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    columnGap: spacing.sm,
+    rowGap: 2,
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.separator,
+    paddingTop: spacing.sm,
+  },
+  usageLabel: { ...type.small, color: colors.muted },
+  usageValue: { ...type.small, color: colors.ink, fontWeight: '600' },
+  windowBarTrack: {
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.separator,
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.sm,
+    overflow: 'hidden',
+  },
+  windowBarFill: { height: 4, borderRadius: 2 },
   networkDetails: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.separator,

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createStore } from 'zustand/vanilla'
 import type { CodexStream } from '@dsh-remote/client-core'
 import type { RemoteSession } from '../src/types'
+import { contextPressureFromProjection } from '../src/lib/session-usage'
 
 const mocks = vi.hoisted(() => ({
   checkHealth: vi.fn<() => Promise<boolean>>(),
@@ -516,5 +517,93 @@ describe('Codex turn completion recovery (#655)', () => {
     expect(store.getState().messages['codex:thread-1']).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'a-1', role: 'assistant', text: 'Finished before subscribe completed.' }),
     ]))
+  })
+})
+
+describe('CodeX token usage frames reach the session projections', () => {
+  it('maps thread/tokenUsage/updated onto tokenUsage and contextPressure', async () => {
+    const { store, runtime } = createHarness()
+    const device = { deviceId: 'host-1', name: 'Host 1', trusted: true, identityKey: 'ik-1' } as never
+    expect(await store.getState().connectDevice(device)).toBe(true)
+    mocks.codexRequest.mockImplementation(async (method: string) => {
+      if (method === 'thread/read') return { thread: {
+        id: 'thread-1', cwd: '/repo', status: { type: 'idle' }, createdAt: 100, updatedAt: 200,
+      } }
+      if (method === 'dsh/sessionHistory') return completedHistoryPage('Turn finished.')
+      if (method === 'model/list') return { data: [{ model: 'gpt-5' }] }
+      return {}
+    })
+
+    const session = codexSessionFixture(false, 200_000)
+    store.setState({ sessions: [session] })
+    expect(await store.getState().openSession(session)).toBe(true)
+    expect(runtime.activeCodexTimeline).toBeDefined()
+
+    store.getState().handleCodexFrames([{ method: 'thread/tokenUsage/updated', params: {
+      threadId: 'thread-1',
+      tokenUsage: {
+        total: { totalTokens: 21_478, inputTokens: 21_348, cachedInputTokens: 5_888, cacheWriteInputTokens: 0, outputTokens: 130 },
+        last: { totalTokens: 2_374, inputTokens: 2_300, cachedInputTokens: 2_120, cacheWriteInputTokens: 0, outputTokens: 74 },
+        modelContextWindow: 258_400,
+      },
+    } }])
+
+    const values = store.getState().selectedSession?.projections?.values
+    expect(values?.tokenUsage).toEqual({
+      uncachedInputTokens: 15_460, outputTokens: 130, cacheReadTokens: 5_888, cacheWriteTokens: 0,
+    })
+    expect(values?.contextPressure).toEqual({ used: 2_374, size: 258_400, ratio: 2_374 / 258_400 })
+    expect(store.getState().sessions.find(item => item.sessionId === 'codex:thread-1')?.projections?.values?.tokenUsage)
+      .toEqual(values?.tokenUsage)
+  })
+
+  it('keeps cumulative usage but hides the window when the payload has no last breakdown', async () => {
+    const { store } = createHarness()
+    const device = { deviceId: 'host-1', name: 'Host 1', trusted: true, identityKey: 'ik-1' } as never
+    expect(await store.getState().connectDevice(device)).toBe(true)
+    mocks.codexRequest.mockImplementation(async (method: string) => {
+      if (method === 'thread/read') return { thread: {
+        id: 'thread-1', cwd: '/repo', status: { type: 'idle' }, createdAt: 100, updatedAt: 200,
+      } }
+      if (method === 'dsh/sessionHistory') return completedHistoryPage('Turn finished.')
+      if (method === 'model/list') return { data: [{ model: 'gpt-5' }] }
+      return {}
+    })
+
+    const session = codexSessionFixture(false, 200_000)
+    store.setState({ sessions: [session] })
+    expect(await store.getState().openSession(session)).toBe(true)
+
+    store.getState().handleCodexFrames([{ method: 'thread/tokenUsage/updated', params: {
+      threadId: 'thread-1',
+      tokenUsage: {
+        total: { totalTokens: 45_224, inputTokens: 44_949, cachedInputTokens: 27_008, cacheWriteInputTokens: 0, outputTokens: 275 },
+        modelContextWindow: 258_400,
+      },
+    } }])
+
+    const values = store.getState().selectedSession?.projections?.values
+    expect(values?.tokenUsage).toEqual({
+      uncachedInputTokens: 17_941, outputTokens: 275, cacheReadTokens: 27_008, cacheWriteTokens: 0,
+    })
+    // Merge-only projection stores need an explicit null to drop a stale share.
+    expect(values?.contextPressure).toBeNull()
+    expect(contextPressureFromProjection(values?.contextPressure)).toBeUndefined()
+
+    // A malformed frame must not clobber the stored usage.
+    store.getState().handleCodexFrames([{ method: 'thread/tokenUsage/updated', params: { threadId: 'thread-1', tokenUsage: { total: { inputTokens: -1 } } } }])
+    expect(store.getState().selectedSession?.projections?.values?.tokenUsage).toEqual(values?.tokenUsage)
+
+    // A later per-turn sample restores the window share.
+    store.getState().handleCodexFrames([{ method: 'thread/tokenUsage/updated', params: {
+      threadId: 'thread-1',
+      tokenUsage: {
+        total: { totalTokens: 45_224, inputTokens: 44_949, cachedInputTokens: 27_008, cacheWriteInputTokens: 0, outputTokens: 275 },
+        last: { totalTokens: 7_000, inputTokens: 6_900, cachedInputTokens: 6_400, cacheWriteInputTokens: 0, outputTokens: 100 },
+        modelContextWindow: 258_400,
+      },
+    } }])
+    expect(store.getState().selectedSession?.projections?.values?.contextPressure)
+      .toEqual({ used: 7_000, size: 258_400, ratio: 7_000 / 258_400 })
   })
 })

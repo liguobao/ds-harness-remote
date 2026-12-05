@@ -871,7 +871,7 @@ const zhTW = {
     identityChangedError: '偵測到裝置安全身分已變更，已停止自動信任以保護你的資料。請在設定中清除本地資料或重新繫結裝置。',
     loadFailed: '無法讀取裝置詳情，請檢查網路連線後重新整理重試。',
   },
-  sessionInfo: { title: '對話資訊', workspaceInfo: '工作區資訊', host: '主機', workspaceDirectory: '工作區目錄', sessionDirectory: '對話目錄' },
+  sessionInfo: { title: '對話資訊', workspaceInfo: '工作區資訊', host: '主機', workspaceDirectory: '工作區目錄', sessionDirectory: '對話目錄', usageTitle: 'Token 用量', usageSent: '傳送', usageReceived: '接收', usageCacheRate: '快取讀取占比', usageContextWindow: '上下文視窗', usageUnavailable: '暫無用量資料' },
   sessions: {
     archive: '封存對話',
     archiveTitle: '封存這段對話？',

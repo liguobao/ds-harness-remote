@@ -884,7 +884,7 @@ const ukUA = {
     identityChangedError: 'Ідентичність безпеки пристрою змінилася, тому автоматичну довіру зупинено, щоб захистити ваші дані. Очистіть локальні дані в налаштуваннях або привʼяжіть пристрій знову.',
     loadFailed: 'Не вдалося завантажити відомості про пристрій. Перевірте мережеве зʼєднання й оновіть сторінку, щоб спробувати ще раз.',
   },
-  sessionInfo: { title: 'Про діалог', workspaceInfo: 'Про робочий простір', host: 'Хост', workspaceDirectory: 'Каталог робочого простору', sessionDirectory: 'Каталог діалогу' },
+  sessionInfo: { title: 'Про діалог', workspaceInfo: 'Про робочий простір', host: 'Хост', workspaceDirectory: 'Каталог робочого простору', sessionDirectory: 'Каталог діалогу', usageTitle: 'Витрата токенів', usageSent: 'Надіслано', usageReceived: 'Отримано', usageCacheRate: 'Частка читання з кешу', usageContextWindow: 'Вікно контексту', usageUnavailable: 'Даних про витрату ще немає' },
   sessions: {
     archive: 'Архівувати діалог',
     archiveTitle: 'Архівувати цей діалог?',
