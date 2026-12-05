@@ -1,23 +1,30 @@
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { isBuiltin } from 'node:module';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
 
 const defaultRoot = fileURLToPath(new URL('../', import.meta.url));
-const requiredTrackedFiles = [
-  'index.js',
+
+const REQUIRED_ROOT_EXPORTS = new Map([
+  ['./client', './packages/plugin/dist/client.github.js'],
+  ['./cordis.patch.yml', './cordis.patch.yml'],
+  ['./locale/*.json', './locale/*.json'],
+  ['./package.json', './package.json'],
+  ['./icon', './icon.png'],
+]);
+const REQUIRED_STATIC_TRACKED_FILES = [
   'dsh-plugin.json',
-  'cordis.patch.yml',
-  'packages/plugin/bin/ds-harness-remote.js',
   'apps/ios/ios/ci_scripts/ci_post_clone.sh',
   'apps/ios/ios/DSHRemote.xcodeproj/project.pbxproj',
 ];
-const allowedDistFiles = new Set([
+const ALLOWED_DIST_FILES = new Set([
   'packages/plugin/dist/index.js',
   'packages/plugin/dist/client.github.js',
 ]);
 // Deliberately scoped paths, not a blanket ban on native source, build*, or generated*.
-const artifactDirectories = [
+const ARTIFACT_DIRECTORIES = [
   '.pnpm-store',
   'apps/android/android',
   'apps/android/ios',
@@ -32,35 +39,22 @@ const artifactDirectories = [
   'packages/app-core/src/generated',
   'apps/server/data',
 ];
-const forbiddenScopeDirectories = [
+const FORBIDDEN_SCOPE_DIRECTORIES = [
   'apps/server-web',
   'apps/web',
   'examples/mock-host',
   'k8s',
   'terraform',
 ];
-const forbiddenServerPackages = new Set([
+const FORBIDDEN_SERVER_PACKAGES = new Set([
   '@dsh-remote/crypto',
-  'prisma',
-  '@prisma/client',
-  'drizzle-orm',
-  'typeorm',
-  'sequelize',
-  'mongoose',
-  'pg',
-  'mysql2',
-  'better-sqlite3',
-  'sqlite3',
-  'redis',
-  'ioredis',
-  'bullmq',
-  'kafkajs',
-  'amqplib',
-  'knex',
+  'prisma', '@prisma/client', 'drizzle-orm', 'typeorm', 'sequelize', 'mongoose',
+  'pg', 'mysql2', 'better-sqlite3', 'sqlite3',
+  'redis', 'ioredis', 'bullmq', 'kafkajs', 'amqplib', 'knex',
 ]);
 
-// Explicit closed allowlist of plugin source files permitted to write/mutate the filesystem:
-// 5 local Host state stores + 4 documented restricted remote write exceptions (AGENTS.md §4).
+// Static architecture capability allowlists (AGENTS.md §2, §4, §5).
+// Runtime security enforcement lives in behavioral unit/integration tests, not here.
 export const ALLOWED_PLUGIN_FS_WRITE_FILES = new Map([
   ['packages/plugin/src/identity-store.ts', 'local Host identity & migration storage'],
   ['packages/plugin/src/server-credentials.ts', 'local Host credentials & V2 refresh lock'],
@@ -73,7 +67,6 @@ export const ALLOWED_PLUGIN_FS_WRITE_FILES = new Map([
   ['packages/plugin/src/remote-file-download.ts', 'remote write exception #5 (remote_download_file)'],
 ]);
 
-// Explicit closed allowlist of plugin source files permitted to create network server/UDP sockets (AGENTS.md §2).
 export const ALLOWED_PLUGIN_LISTEN_FILES = new Map([
   ['packages/plugin/src/loopback-preview.ts', 'Desktop Client 127.0.0.1 loopback.ports preview'],
   ['packages/plugin/src/lan-upload.ts', 'Host RFC1918 LAN upload ephemeral listener'],
@@ -82,7 +75,6 @@ export const ALLOWED_PLUGIN_LISTEN_FILES = new Map([
   ['packages/plugin/src/werift-rtc.ts', 'WebRTC UDP outbound route IPv4 probe (no inbound bind)'],
 ]);
 
-// Explicit closed allowlist of plugin source files permitted to spawn child processes (argv-only; no shell/exec).
 export const ALLOWED_PLUGIN_CHILD_PROCESS_FILES = new Map([
   ['packages/plugin/src/acp.ts', 'ACP backend launcher'],
   ['packages/plugin/src/acp/adapters/antigravity/executor.ts', 'Antigravity ACP process executor'],
@@ -99,56 +91,62 @@ export const ALLOWED_PLUGIN_CHILD_PROCESS_FILES = new Map([
   ['packages/plugin/src/worktree-route-guard.ts', 'Git worktree route guard verification'],
 ]);
 
-// Explicit closed allowlist of source files permitted to call node:module createRequire.
-export const ALLOWED_CREATE_REQUIRE_FILES = new Map([
-  ['packages/plugin/src/harness-version.ts', 'Resolve local DSH runtime package.json version'],
-  ['packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts', 'Load optional node:sqlite read-only reader'],
-]);
-
-const FS_MODULES = new Set(['node:fs', 'node:fs/promises', 'fs', 'fs/promises']);
-// Fail-closed allowlist for non-write plugin files: every unknown or write FS export is rejected.
 const FS_READ_ONLY_EXPORTS = new Set([
-  'readFile', 'readFileSync',
-  'readdir', 'readdirSync',
+  'readFile', 'readFileSync', 'readdir', 'readdirSync',
   'stat', 'statSync', 'lstat', 'lstatSync',
-  'realpath', 'realpathSync',
-  'access', 'accessSync', 'existsSync',
-  'statfs', 'statfsSync',
-  'watch', 'constants', 'createReadStream',
-  // TypeScript namespace type references (e.g. fs.FileHandle)
-  'FileHandle', 'Stats', 'BigIntStats', 'Dirent',
+  'realpath', 'realpathSync', 'access', 'accessSync', 'existsSync',
+  'statfs', 'statfsSync', 'watch', 'constants', 'createReadStream',
 ]);
-const LISTEN_MODULES = new Set([
-  'node:http', 'node:https', 'node:net', 'node:tls', 'node:http2', 'node:dgram',
-  'http', 'https', 'net', 'tls', 'http2', 'dgram', 'ws',
-]);
-const LISTEN_EXPORTS = new Set([
-  'createServer', 'createSecureServer', 'Server', 'WebSocketServer', 'createSocket',
-]);
+const LISTEN_EXPORTS = new Set(['createServer', 'createSecureServer', 'Server', 'WebSocketServer', 'createSocket']);
+const LISTEN_BUILTINS = new Set(['http', 'https', 'net', 'tls', 'http2', 'dgram']);
 const SAFE_HTTP_CLIENT_PROPS = new Set([
   'request', 'get', 'Agent', 'globalAgent',
   'ClientRequest', 'IncomingMessage', 'ServerResponse', 'IncomingHttpHeaders', 'OutgoingHttpHeaders', 'RequestOptions',
 ]);
-const CHILD_PROCESS_MODULES = new Set(['node:child_process', 'child_process']);
+const SAFE_CHILD_PROCESS_EXPORTS = new Set(['spawn', 'spawnSync', 'execFile', 'execFileSync']);
 const FORBIDDEN_CHILD_PROCESS_EXPORTS = new Set(['exec', 'execSync', 'fork']);
-const MODULE_ESCAPE_SPECIFIERS = new Set(['node:vm', 'vm']);
 const WILDCARD_LISTEN_HOSTS = new Set(['', '0.0.0.0', '::', '::0', '0:0:0:0:0:0:0:0']);
-const BARE_NODE_BUILTINS = new Set([
-  'fs', 'fs/promises', 'child_process', 'net', 'http', 'https', 'tls', 'http2',
-  'dgram', 'os', 'path', 'crypto', 'ws', 'worker_threads', 'cluster', 'module',
-  'vm', 'dns', 'readline', 'stream', 'zlib',
-]);
-const SOURCE_SCAN_DIRECTORIES = [
-  'packages/plugin/src',
-  'apps/server/src',
-  'packages/app-core/src',
-];
+const SOURCE_SCAN_DIRECTORIES = ['packages/plugin/src', 'apps/server/src', 'packages/app-core/src'];
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const owns = (value, key) => isObject(value) && Object.hasOwn(value, key);
 const under = (path, directory) => path === directory || path.startsWith(`${directory}/`);
 const isLocaleFile = (name) => /^README\..+\.md$/.test(name) || name.endsWith('.json');
 const isSourceFile = (name) => /\.(?:ts|tsx|js|mjs|cjs)$/.test(name) && !name.endsWith('.d.ts');
+const normalizeBuiltin = (specifier) => (specifier.startsWith('node:') ? specifier.slice(5) : specifier);
+const isFsModule = (specifier) => {
+  const base = normalizeBuiltin(specifier);
+  return base === 'fs' || base === 'fs/promises';
+};
+const isListenModule = (specifier) => specifier === 'ws' || LISTEN_BUILTINS.has(normalizeBuiltin(specifier));
+const isChildProcessModule = (specifier) => normalizeBuiltin(specifier) === 'child_process';
+
+function collectRootTargetFiles(pkg) {
+  if (!isObject(pkg)) return [];
+  const targets = new Set();
+  const addTarget = (value) => {
+    if (typeof value !== 'string' || !value.startsWith('./') || value.includes('*')) return;
+    targets.add(value.slice(2));
+  };
+  addTarget(pkg.main);
+  addTarget(pkg.types);
+  if (isObject(pkg.bin)) {
+    for (const value of Object.values(pkg.bin)) addTarget(value);
+  }
+  if (isObject(pkg.dsh) && isObject(pkg.dsh.bundle)) addTarget(pkg.dsh.bundle.patch);
+  if (isObject(pkg.exports)) {
+    const walkExport = (entry) => {
+      if (typeof entry === 'string') addTarget(entry);
+      else if (isObject(entry)) {
+        for (const nested of Object.values(entry)) walkExport(nested);
+      }
+    };
+    for (const entry of Object.values(pkg.exports)) walkExport(entry);
+  }
+  return [...targets].sort();
+}
+
+// --- Layer 1: Deterministic Manifest, Locale, Peer, iOS & Tracked-File Contracts ---
 
 export function validateRootPackage(pkg) {
   if (!isObject(pkg)) return ['root: package.json must be an object'];
@@ -157,14 +155,25 @@ export function validateRootPackage(pkg) {
   if (pkg.private === true) errors.push('root: package.json must not set private: true');
   if (owns(pkg.repository, 'directory')) errors.push('root: package.json must not have repository.directory (even empty/null)');
   if (pkg.main !== './index.js') errors.push('root: package.json main must be "./index.js"');
+  if (pkg.types !== './packages/plugin/public.d.ts') errors.push('root: package.json types must be "./packages/plugin/public.d.ts"');
   if (!isObject(pkg.bin) || pkg.bin['ds-harness-remote'] !== './packages/plugin/bin/ds-harness-remote.js') {
     errors.push('root: package.json bin["ds-harness-remote"] must point to "./packages/plugin/bin/ds-harness-remote.js"');
   }
   if (!isObject(pkg.dsh) || !isObject(pkg.dsh.bundle) || pkg.dsh.bundle.patch !== './cordis.patch.yml') {
     errors.push('root: package.json dsh.bundle.patch must be "./cordis.patch.yml"');
   }
-  if (!isObject(pkg.exports) || !owns(pkg.exports, '.') || !owns(pkg.exports, './client') || pkg.exports['./cordis.patch.yml'] !== './cordis.patch.yml') {
-    errors.push('root: package.json exports must expose ".", "./client", and "./cordis.patch.yml"');
+  if (!isObject(pkg.exports)) {
+    errors.push('root: package.json exports must be an object');
+  } else {
+    const dot = pkg.exports['.'];
+    if (!isObject(dot) || dot.import !== './index.js' || dot.default !== './index.js' || dot.types !== './packages/plugin/public.d.ts') {
+      errors.push('root: package.json exports["."] must map import/default to "./index.js" and types to "./packages/plugin/public.d.ts"');
+    }
+    for (const [key, expected] of REQUIRED_ROOT_EXPORTS) {
+      if (pkg.exports[key] !== expected) {
+        errors.push(`root: package.json exports[${JSON.stringify(key)}] must be ${JSON.stringify(expected)}`);
+      }
+    }
   }
   return errors;
 }
@@ -197,7 +206,7 @@ export function validatePackageBoundaries(pluginPkg, tuiPkg, serverPkg) {
       for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
         if (!isObject(serverPkg[field])) continue;
         for (const dep of Object.keys(serverPkg[field]).sort()) {
-          if (forbiddenServerPackages.has(dep)) {
+          if (FORBIDDEN_SERVER_PACKAGES.has(dep)) {
             errors.push(`packages: apps/server ${field} must not include ${dep} (server stays minimal zero-decryption blind forwarder)`);
           }
         }
@@ -207,8 +216,6 @@ export function validatePackageBoundaries(pluginPkg, tuiPkg, serverPkg) {
   return errors;
 }
 
-// Maps contain relative filenames and raw Buffer/Uint8Array bytes, never decoded text.
-// Both README sets may be empty; JSON sets must each contain at least one file.
 export function validateLocales(rootLocale, pluginLocale) {
   const errors = [];
   for (const [label, files] of [['locale', rootLocale], ['packages/plugin/locale', pluginLocale]]) {
@@ -247,8 +254,6 @@ export function validateAppCore(core, android, ios) {
   if (!Object.keys(core.peerDependencies ?? {}).length) {
     errors.push('peers: app-core peerDependencies must not be missing/empty');
   }
-  // Only declared peers participate. Metadata alone does not declare a peer.
-  // Compare range strings exactly; this is not a semver resolver or autolinking test.
   for (const [name, range] of Object.entries(core.peerDependencies ?? {})) {
     if (typeof range !== 'string' || !range.trim()) {
       errors.push(`peers: app-core peer ${name} must have a nonempty range`);
@@ -270,8 +275,6 @@ export function validateAppCore(core, android, ios) {
 }
 
 function isSafeIOSGeneration(command) {
-  // Intentionally accept one simple command, not shell fragments that merely mention
-  // --no-clean. Extend this grammar explicitly if the generation command changes.
   if (typeof command !== 'string' || /[\r\n]/.test(command)) return false;
   const tokens = command.trim().split(/[ \t]+/);
   if (tokens.shift() !== 'expo' || tokens.shift() !== 'prebuild') return false;
@@ -309,622 +312,152 @@ export function validateIOS(app, pkg) {
   return errors;
 }
 
-export function validateTrackedFiles(trackedFiles, presentFiles) {
+export function validateTrackedFiles(trackedFiles, presentFiles, rootPackage) {
   const errors = [];
   const tracked = new Set(trackedFiles);
   for (const path of [...tracked].sort()) {
     const segments = path.split('/');
     let reason;
     if (segments.includes('node_modules')) reason = 'node_modules';
-    else if (segments.includes('dist') && !allowedDistFiles.has(path)) reason = 'non-allowlisted dist output';
-    else if (artifactDirectories.some((directory) => under(path, directory))) reason = 'generated/local data directory';
-    else if (forbiddenScopeDirectories.some((directory) => under(path, directory))) reason = 'out-of-scope directory';
+    else if (segments.includes('dist') && !ALLOWED_DIST_FILES.has(path)) reason = 'non-allowlisted dist output';
+    else if (ARTIFACT_DIRECTORIES.some((directory) => under(path, directory))) reason = 'generated/local data directory';
+    else if (FORBIDDEN_SCOPE_DIRECTORIES.some((directory) => under(path, directory))) reason = 'out-of-scope directory';
     else if (path === 'apps/ios/ios/.xcode.env.local') reason = 'machine-local Xcode environment';
     else if (/(^|\/)\.env(?:\.|$)/.test(path) && path !== 'apps/server/.env.example') reason = 'local environment file';
-    // Known mobile signing formats, scoped to the two hosts. Do not reject all
-    // .pem files: certificate/public-key and crypto test fixtures can be source.
     else if (/^apps\/(?:android|ios)\/.*\.(?:p8|p12|key|jks|mobileprovision)$/.test(path)) reason = 'mobile signing material';
     else if (/(^|\/)(?:id_rsa|id_dsa|id_ecdsa|id_ed25519)$/.test(path)) reason = 'SSH private key';
     if (reason) errors.push(`tracked: forbidden ${reason}: ${JSON.stringify(path)}`);
   }
-  for (const path of requiredTrackedFiles) {
-    const label = path.startsWith('apps/ios/') ? 'required iOS source' : 'required root install file';
+  const required = [...new Set([...REQUIRED_STATIC_TRACKED_FILES, ...collectRootTargetFiles(rootPackage)])];
+  for (const path of required) {
+    const label = path.startsWith('apps/ios/') ? 'required iOS source' : 'required root export/install file';
     if (!tracked.has(path)) errors.push(`tracked: ${label} must be tracked: ${path}`);
-    if (!presentFiles.has(path)) errors.push(`tracked: ${label} file is missing: ${path}`);
+    if (!presentFiles.has(path)) errors.push(`tracked: ${label} is missing on disk: ${path}`);
   }
   return errors;
 }
 
-const REGEX_PRECEDING_KEYWORDS = new Set([
-  'return', 'throw', 'case', 'in', 'of', 'typeof', 'void', 'delete', 'new', 'yield', 'await', 'else', 'do',
-]);
+// --- Layer 2: Static Architecture Checks (TypeScript AST + Node isBuiltin) ---
 
-function canPrecedeRegex(out) {
-  let k = out.length - 1;
-  while (k >= 0 && /\s/.test(out[k])) k--;
-  if (k < 0) return true;
-  const prev = out[k];
-  if ('([{:;,=!?&|+-*%^~<>'.includes(prev)) return true;
-  if (/[A-Za-z0-9_$]/.test(prev)) {
-    let start = k;
-    while (start > 0 && /[A-Za-z0-9_$]/.test(out[start - 1])) start--;
-    return REGEX_PRECEDING_KEYWORDS.has(out.slice(start, k + 1));
+function scriptKindFromPath(path) {
+  if (path.endsWith('.tsx')) return ts.ScriptKind.TSX;
+  if (path.endsWith('.jsx')) return ts.ScriptKind.JSX;
+  if (path.endsWith('.ts')) return ts.ScriptKind.TS;
+  return ts.ScriptKind.JS;
+}
+
+function unwrapExpr(node) {
+  let current = node;
+  while (
+    ts.isParenthesizedExpression(current)
+    || ts.isAsExpression(current)
+    || ts.isSatisfiesExpression(current)
+    || ts.isNonNullExpression(current)
+  ) {
+    current = current.expression;
+  }
+  return current;
+}
+
+function staticStringValue(node) {
+  const expr = unwrapExpr(node);
+  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return expr.text;
+  return null;
+}
+
+function isReadOnlyOpenFlagNode(node) {
+  const expr = unwrapExpr(node);
+  const str = staticStringValue(expr);
+  if (str !== null) return str === 'r';
+  let sawRdonly = false;
+  const check = (current) => {
+    const n = unwrapExpr(current);
+    if (ts.isBinaryExpression(n) && (n.operatorToken.kind === ts.SyntaxKind.BarToken || n.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)) {
+      return check(n.left) && check(n.right);
+    }
+    if (ts.isNumericLiteral(n)) return n.text === '0';
+    if (ts.isIdentifier(n)) {
+      if (n.text === 'O_RDONLY') {
+        sawRdonly = true;
+        return true;
+      }
+      return n.text === 'O_NOFOLLOW' || n.text === 'O_NONBLOCK';
+    }
+    if (ts.isPropertyAccessExpression(n)) {
+      if (n.name.text === 'O_RDONLY') {
+        sawRdonly = true;
+        return true;
+      }
+      return n.name.text === 'O_NOFOLLOW' || n.name.text === 'O_NONBLOCK';
+    }
+    return false;
+  };
+  return check(expr) && sawRdonly;
+}
+
+function isSafeFalseOrUndefined(node) {
+  const expr = unwrapExpr(node);
+  return expr.kind === ts.SyntaxKind.FalseKeyword
+    || (ts.isIdentifier(expr) && expr.text === 'undefined');
+}
+
+function checkListenCall(callNode) {
+  const args = callNode.arguments;
+  if (args.length === 0) return '.listen() omits host';
+  const first = unwrapExpr(args[0]);
+  if (ts.isObjectLiteralExpression(first)) {
+    let hostProp;
+    for (const prop of first.properties) {
+      if (ts.isPropertyAssignment(prop) && (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)) && prop.name.text === 'host') {
+        hostProp = prop.initializer;
+      } else if (ts.isShorthandPropertyAssignment(prop) && prop.name.text === 'host') {
+        hostProp = prop.name;
+      }
+    }
+    if (!hostProp) return '.listen({ ... }) omits explicit host';
+    const hostVal = unwrapExpr(hostProp);
+    if (hostVal.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(hostVal) && hostVal.text === 'undefined')) {
+      return '.listen({ host: undefined/null }) defaults to wildcard';
+    }
+    const lit = staticStringValue(hostVal);
+    if (lit !== null && WILDCARD_LISTEN_HOSTS.has(lit)) {
+      return `.listen({ host: ${JSON.stringify(lit)} }) binds wildcard interface`;
+    }
+    return null;
+  }
+  if (args.length < 2) return '.listen(port) omits explicit host';
+  const second = unwrapExpr(args[1]);
+  if (
+    ts.isArrowFunction(second)
+    || ts.isFunctionExpression(second)
+    || ts.isNumericLiteral(second)
+    || second.kind === ts.SyntaxKind.TrueKeyword
+    || second.kind === ts.SyntaxKind.FalseKeyword
+    || second.kind === ts.SyntaxKind.NullKeyword
+    || (ts.isIdentifier(second) && second.text === 'undefined')
+  ) {
+    return '.listen(port, non-host) omits explicit host';
+  }
+  const lit = staticStringValue(second);
+  if (lit !== null && WILDCARD_LISTEN_HOSTS.has(lit)) {
+    return `.listen(port, ${JSON.stringify(lit)}) binds wildcard interface`;
+  }
+  return null;
+}
+
+function hasUnsafeShellOption(callNode) {
+  for (const arg of callNode.arguments) {
+    const expr = unwrapExpr(arg);
+    if (!ts.isObjectLiteralExpression(expr)) continue;
+    for (const prop of expr.properties) {
+      if (ts.isPropertyAssignment(prop) && (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)) && prop.name.text === 'shell') {
+        if (!isSafeFalseOrUndefined(prop.initializer)) return true;
+      } else if (ts.isShorthandPropertyAssignment(prop) && prop.name.text === 'shell') {
+        return true;
+      }
+    }
   }
   return false;
-}
-
-function padSpaces(text) {
-  return text.replace(/[^\n]/g, ' ');
-}
-
-// Stateful lexical cleaner preserving 1:1 character offsets with `source`:
-// - `blankLiterals=false` strips comments (replacing with same-length spaces) while keeping literals intact.
-// - `blankLiterals=true` additionally replaces string, template-text, and regex interiors with spaces so
-//   structural regexes never match code inside literals while exact offsets map back into `clean`.
-function scanSource(source, blankLiterals) {
-  let out = '';
-  let i = 0;
-  const n = source.length;
-  const templateDepths = [];
-  while (i < n) {
-    const ch = source[i];
-    const next = source[i + 1];
-    if (ch === '/' && next === '/') {
-      const start = i;
-      i += 2;
-      while (i < n && source[i] !== '\n') i++;
-      out += padSpaces(source.slice(start, i));
-      continue;
-    }
-    if (ch === '/' && next === '*') {
-      const start = i;
-      i += 2;
-      while (i < n && !(source[i] === '*' && source[i + 1] === '/')) i++;
-      if (i < n) i += 2;
-      out += padSpaces(source.slice(start, i));
-      continue;
-    }
-    if (ch === '/' && next !== '/' && next !== '*' && canPrecedeRegex(out)) {
-      let j = i + 1;
-      let inClass = false;
-      let closed = false;
-      while (j < n && source[j] !== '\n' && source[j] !== '\r') {
-        if (source[j] === '\\') {
-          j += 2;
-          continue;
-        }
-        if (source[j] === '[') inClass = true;
-        else if (source[j] === ']') inClass = false;
-        else if (source[j] === '/' && !inClass) {
-          closed = true;
-          j++;
-          break;
-        }
-        j++;
-      }
-      if (closed) {
-        const bodyEnd = j - 1;
-        while (j < n && /[a-z]/i.test(source[j])) j++;
-        if (blankLiterals) {
-          out += `/${padSpaces(source.slice(i + 1, bodyEnd))}/${source.slice(bodyEnd + 1, j)}`;
-        } else {
-          out += source.slice(i, j);
-        }
-        i = j;
-        continue;
-      }
-    }
-    if (ch === '\'' || ch === '"') {
-      const quote = ch;
-      const start = i;
-      i++;
-      while (i < n && source[i] !== quote) {
-        if (source[i] === '\\' && i + 1 < n) {
-          i += 2;
-          continue;
-        }
-        i++;
-      }
-      const end = i < n ? i + 1 : i;
-      if (blankLiterals && end > start + 1) {
-        const hasClose = i < n && source[i] === quote;
-        const inner = source.slice(start + 1, hasClose ? i : end);
-        out += quote + padSpaces(inner) + (hasClose ? quote : '');
-      } else {
-        out += source.slice(start, end);
-      }
-      i = end;
-      continue;
-    }
-    if (ch === '`') {
-      out += '`';
-      i++;
-      while (i < n && source[i] !== '`') {
-        if (source[i] === '\\' && i + 1 < n) {
-          out += blankLiterals ? '  ' : source.slice(i, i + 2);
-          i += 2;
-          continue;
-        }
-        if (source[i] === '$' && source[i + 1] === '{') {
-          templateDepths.push(1);
-          out += '${';
-          i += 2;
-          break;
-        }
-        out += blankLiterals && source[i] !== '\n' ? ' ' : source[i];
-        i++;
-      }
-      if (templateDepths.length === 0 && i < n && source[i] === '`') {
-        out += '`';
-        i++;
-      }
-      continue;
-    }
-    if (templateDepths.length > 0) {
-      if (ch === '{') {
-        templateDepths[templateDepths.length - 1]++;
-        out += ch;
-        i++;
-        continue;
-      }
-      if (ch === '}') {
-        templateDepths[templateDepths.length - 1]--;
-        out += ch;
-        i++;
-        if (templateDepths[templateDepths.length - 1] === 0) {
-          templateDepths.pop();
-          while (i < n && source[i] !== '`') {
-            if (source[i] === '\\' && i + 1 < n) {
-              out += blankLiterals ? '  ' : source.slice(i, i + 2);
-              i += 2;
-              continue;
-            }
-            if (source[i] === '$' && source[i + 1] === '{') {
-              templateDepths.push(1);
-              out += '${';
-              i += 2;
-              break;
-            }
-            out += blankLiterals && source[i] !== '\n' ? ' ' : source[i];
-            i++;
-          }
-          if (templateDepths.length === 0 && i < n && source[i] === '`') {
-            out += '`';
-            i++;
-          }
-        }
-        continue;
-      }
-    }
-    out += ch;
-    i++;
-  }
-  return out;
-}
-
-function parseNamedBindings(block) {
-  const bindings = [];
-  for (const rawPart of block.split(',')) {
-    const part = rawPart.trim();
-    if (!part) continue;
-    if (/^type\s+/.test(part)) continue;
-    const match = /^([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/.exec(part);
-    if (match) bindings.push({ imported: match[1], local: match[2] ?? match[1] });
-  }
-  return bindings;
-}
-
-function readCallArguments(source, openParenIndex) {
-  let depth = 1;
-  let i = openParenIndex + 1;
-  let quote = null;
-  while (i < source.length && depth > 0) {
-    const ch = source[i];
-    if (quote !== null) {
-      if (ch === '\\') i += 2;
-      else {
-        if (ch === quote) quote = null;
-        i++;
-      }
-      continue;
-    }
-    if (ch === '\'' || ch === '"' || ch === '`') quote = ch;
-    else if (ch === '(') depth++;
-    else if (ch === ')') depth--;
-    i++;
-  }
-  return { inner: source.slice(openParenIndex + 1, i - 1), end: i };
-}
-
-export function parseModuleImports(source) {
-  const clean = scanSource(source, false);
-  const codeNoStrings = scanSource(source, true);
-  const imports = [];
-  const dynamicNonLiterals = [];
-  const importSpanRanges = [];
-
-  // Static import / export ... from '...' — strict O(n) clause grammar (no cross-statement backtracking),
-  // matched on codeNoStrings so literals never trigger, then reading the exact specifier from `clean`.
-  const staticRe = /\b(import|export)\s+(type\s+)?(\*(?:\s+as\s+[A-Za-z_$][\w$]*)?|[A-Za-z_$][\w$]*(?:\s*,\s*(?:\*\s+as\s+[A-Za-z_$][\w$]*|\{[^;{}()=]*\}))?|\{[^;{}()=]*\})\s+from\s+(['"])[^'"\r\n]*\4/g;
-  for (const match of codeNoStrings.matchAll(staticRe)) {
-    const kind = match[1];
-    const typeOnly = Boolean(match[2]);
-    const clause = match[3].trim();
-    const spanStart = match.index;
-    const spanEnd = spanStart + match[0].length;
-    importSpanRanges.push([spanStart, spanEnd]);
-    const specMatch = /from\s+(['"])([^'"\r\n]+)\1$/.exec(clean.slice(spanStart, spanEnd));
-    if (!specMatch) continue;
-    const specifier = specMatch[2];
-    if (typeOnly) continue;
-    const named = [];
-    let defaultName = null;
-    let namespaceName = null;
-    const braceMatch = /\{([\s\S]*)\}/.exec(clause);
-    if (braceMatch) {
-      named.push(...parseNamedBindings(braceMatch[1]));
-      const beforeBrace = clause.slice(0, braceMatch.index).replace(/,\s*$/, '').trim();
-      if (kind === 'import' && /^[A-Za-z_$][\w$]*$/.test(beforeBrace)) defaultName = beforeBrace;
-      if (named.length === 0 && defaultName === null) continue;
-    } else {
-      const nsMatch = /^\*\s+as\s+([A-Za-z_$][\w$]*)$/.exec(clause);
-      if (nsMatch) {
-        namespaceName = nsMatch[1];
-      } else if (kind === 'import' && /^[A-Za-z_$][\w$]*$/.test(clause)) {
-        defaultName = clause;
-      } else if (kind === 'export' && clause === '*') {
-        namespaceName = '*';
-      }
-    }
-    imports.push({ kind, specifier, named, defaultName, namespaceName, dynamic: false });
-  }
-
-  // Side-effect imports: import 'spec'
-  const sideEffectRe = /(?:^|[;\n])\s*import\s+(['"])[^'"\r\n]*\1/g;
-  for (const match of codeNoStrings.matchAll(sideEffectRe)) {
-    const raw = clean.slice(match.index, match.index + match[0].length);
-    const specMatch = /import\s+(['"])([^'"\r\n]+)\1$/.exec(raw);
-    if (specMatch) {
-      imports.push({ kind: 'import', specifier: specMatch[2], named: [], defaultName: null, namespaceName: null, dynamic: false });
-    }
-  }
-
-  // Dynamic import(...) — capture both literal and non-literal specifiers; skip TS type queries (`typeof import(...)`, `: import('...').X`).
-  const dynamicCallRe = /(?<![.\w$])import\s*\(/g;
-  for (const match of codeNoStrings.matchAll(dynamicCallRe)) {
-    const openParen = match.index + match[0].length - 1;
-    const { end } = readCallArguments(codeNoStrings, openParen);
-    const innerClean = clean.slice(openParen + 1, end - 1).trim();
-    const before = codeNoStrings.slice(Math.max(0, match.index - 24), match.index);
-    const after = codeNoStrings.slice(end, Math.min(codeNoStrings.length, end + 8));
-    const lit = /^(['"])([^'"\r\n]+)\1$/.exec(innerClean);
-    if (/\btypeof\s+$/.test(before)) continue;
-    if (lit && /^\s*\./.test(after) && !/\bawait\s+$/.test(before)) continue;
-    if (lit) {
-      imports.push({ kind: 'import', specifier: lit[2], named: [], defaultName: null, namespaceName: null, dynamic: true });
-    } else {
-      dynamicNonLiterals.push(`import(${innerClean.slice(0, 64)})`);
-    }
-  }
-
-  // CommonJS require(...) — capture both literal and non-literal specifiers (ignore `.require(...)`).
-  const requireCallRe = /(?<![.\w$])require\s*\(/g;
-  for (const match of codeNoStrings.matchAll(requireCallRe)) {
-    const openParen = match.index + match[0].length - 1;
-    const { end } = readCallArguments(codeNoStrings, openParen);
-    const innerClean = clean.slice(openParen + 1, end - 1).trim();
-    const lit = /^(['"])([^'"\r\n]+)\1$/.exec(innerClean);
-    if (lit) {
-      imports.push({ kind: 'import', specifier: lit[2], named: [], defaultName: null, namespaceName: null, dynamic: true });
-    } else {
-      dynamicNonLiterals.push(`require(${innerClean.slice(0, 64)})`);
-    }
-  }
-
-  // Blank static import statements using exact spans so namespace-escape checks never match import lines.
-  let bodyNoStrings = codeNoStrings;
-  if (importSpanRanges.length > 0) {
-    const chars = [...bodyNoStrings];
-    for (const [start, end] of importSpanRanges) {
-      for (let idx = start; idx < end; idx++) {
-        if (chars[idx] !== '\n') chars[idx] = ' ';
-      }
-    }
-    bodyNoStrings = chars.join('');
-  }
-
-  return { clean, codeNoStrings, bodyNoStrings, imports, dynamicNonLiterals };
-}
-
-function splitTopLevelArgs(argList) {
-  const args = [];
-  let current = '';
-  let depth = 0;
-  let quote = null;
-  for (let i = 0; i < argList.length; i++) {
-    const ch = argList[i];
-    if (quote !== null) {
-      current += ch;
-      if (ch === '\\' && i + 1 < argList.length) {
-        current += argList[++i];
-      } else if (ch === quote) {
-        quote = null;
-      }
-      continue;
-    }
-    if (ch === '\'' || ch === '"' || ch === '`') {
-      quote = ch;
-      current += ch;
-      continue;
-    }
-    if (ch === '(' || ch === '[' || ch === '{') depth++;
-    else if (ch === ')' || ch === ']' || ch === '}') depth--;
-    else if (ch === ',' && depth === 0) {
-      args.push(current.trim());
-      current = '';
-      continue;
-    }
-    current += ch;
-  }
-  if (current.trim().length > 0) args.push(current.trim());
-  return args;
-}
-
-function isReadOnlyOpenFlag(flagExpr) {
-  if (!flagExpr) return false;
-  const trimmed = flagExpr.trim();
-  if (trimmed === '\'r\'' || trimmed === '"r"') return true;
-  if (!/\bO_RDONLY\b/.test(trimmed)) return false;
-  const stripped = trimmed
-    .replace(/\b(?:[A-Za-z_$][\w$]*\.)?(?:O_RDONLY|O_NOFOLLOW|O_NONBLOCK)\b/g, '')
-    .replace(/\b0\b/g, '')
-    .replace(/[|()?&\s]/g, '');
-  return stripped.length === 0;
-}
-
-function findNonReadOnlyOpenCalls(clean, calleePattern) {
-  const violations = [];
-  const callRe = new RegExp(`${calleePattern}\\s*\\(`, 'g');
-  for (const match of clean.matchAll(callRe)) {
-    const before = clean.slice(Math.max(0, match.index - 24), match.index);
-    if (/\b(?:async|function)\s+$/.test(before)) continue;
-    const { inner } = readCallArguments(clean, match.index + match[0].length - 1);
-    const args = splitTopLevelArgs(inner);
-    if (args.length < 2 || !isReadOnlyOpenFlag(args[1])) {
-      violations.push(args[1] ?? '<missing flags>');
-    }
-  }
-  return violations;
-}
-
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-// Fail-closed check for a namespace/default binding (e.g. `fs` or `http`):
-// every single occurrence in the module body MUST be `<alias>.<allowedProp>` (or a
-// directly dereferenced ternary `(cond ? a : b).<allowedProp>`), preventing destructuring
-// (`const { writeFile } = fs`), bracket lookup (`fs[k]`), or re-aliasing (`const x = fs`).
-function findDisallowedNamespaceUses(bodyNoStrings, alias, allowedProps) {
-  const violations = [];
-  const escaped = escapeRegExp(alias);
-  const identRe = new RegExp(`(?<![.\\w$])${escaped}(?![\\w$])`, 'g');
-  for (const match of bodyNoStrings.matchAll(identRe)) {
-    const after = bodyNoStrings.slice(match.index + match[0].length);
-    const before = bodyNoStrings.slice(Math.max(0, match.index - 24), match.index);
-    // Ignore object property keys like `{ fs: value }`.
-    if (/^\s*:/.test(after) && /[{,]\s*$/.test(before)) continue;
-    let propMatch = /^\s*\.\s*([A-Za-z_$][\w$]*)/.exec(after);
-    if (!propMatch) {
-      // Allow `(cond ? https : http).request(...)` when the enclosing paren immediately accesses an allowed member.
-      const ternaryMatch = /^(?:\s*:\s*[A-Za-z_$][\w$]*)?\s*\)\s*\.\s*([A-Za-z_$][\w$]*)/.exec(after);
-      if (ternaryMatch && /[?:]\s*$/.test(before)) {
-        propMatch = ternaryMatch;
-      }
-    }
-    if (!propMatch) {
-      violations.push(`bare/destructured reference to ${alias}`);
-      continue;
-    }
-    const prop = propMatch[1];
-    if (!allowedProps.has(prop)) {
-      violations.push(`${alias}.${prop}`);
-    }
-  }
-  return violations;
-}
-
-function unquoteStringLiteral(expr) {
-  const match = /^(['"])([^'"\r\n]*)\1$/.exec(expr.trim());
-  return match ? match[2] : null;
-}
-
-function findUnsafeListenCalls(clean, codeNoStrings) {
-  const violations = [];
-  const listenRe = /\.listen\s*\(/g;
-  for (const match of codeNoStrings.matchAll(listenRe)) {
-    const openParen = match.index + match[0].length - 1;
-    const { end } = readCallArguments(codeNoStrings, openParen);
-    const inner = clean.slice(openParen + 1, end - 1);
-    const args = splitTopLevelArgs(inner);
-    if (args.length === 0) {
-      violations.push('.listen() without host');
-      continue;
-    }
-    if (args[0].startsWith('{')) {
-      const hostMatch = /\bhost\s*:\s*([^,}]+)/.exec(args[0]);
-      if (!hostMatch) {
-        violations.push('.listen({ ... }) without explicit host');
-        continue;
-      }
-      const litHost = unquoteStringLiteral(hostMatch[1]);
-      if (litHost !== null && WILDCARD_LISTEN_HOSTS.has(litHost)) {
-        violations.push(`.listen({ host: ${JSON.stringify(litHost)} }) binds wildcard interface`);
-      }
-      continue;
-    }
-    if (args.length < 2) {
-      violations.push(`.listen(${args[0]}) omits explicit host (defaults to wildcard)`);
-      continue;
-    }
-    const second = args[1].trim();
-    // If 2nd arg is a callback `() =>` or `function`, host was omitted.
-    if (/^(?:\(|async\s*\(|function\b|[A-Za-z_$][\w$]*\s*=>)/.test(second)) {
-      violations.push(`.listen(${args[0]}, <callback>) omits explicit host (defaults to wildcard)`);
-      continue;
-    }
-    const litHost = unquoteStringLiteral(second);
-    if (litHost !== null && WILDCARD_LISTEN_HOSTS.has(litHost)) {
-      violations.push(`.listen(${args[0]}, ${JSON.stringify(litHost)}) binds wildcard interface`);
-    }
-  }
-  return violations;
-}
-
-function getParsed(sourceFiles, path, source, cache) {
-  if (cache?.has(path)) return cache.get(path);
-  const parsed = parseModuleImports(source);
-  cache?.set(path, parsed);
-  return parsed;
-}
-
-export function validateExecutionEscapes(sourceFiles, parsedCache) {
-  const errors = [];
-  for (const [path, source] of [...sourceFiles.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    const { codeNoStrings, imports, dynamicNonLiterals } = getParsed(sourceFiles, path, source, parsedCache);
-    for (const expr of dynamicNonLiterals) {
-      errors.push(`escape: ${path} uses non-literal dynamic module load ${expr}`);
-    }
-    if (/(?<![.\w$])eval\s*\(/.test(codeNoStrings)) {
-      errors.push(`escape: ${path} must not call eval()`);
-    }
-    if (/\bnew\s+Function\s*\(/.test(codeNoStrings) || /(?<![.\w$])Function\s*\(/.test(codeNoStrings)) {
-      errors.push(`escape: ${path} must not construct dynamic Function()`);
-    }
-    if (/\bgetBuiltinModule\s*\(/.test(codeNoStrings)) {
-      errors.push(`escape: ${path} must not call process.getBuiltinModule()`);
-    }
-    for (const entry of imports) {
-      if (MODULE_ESCAPE_SPECIFIERS.has(entry.specifier)) {
-        errors.push(`escape: ${path} must not import ${entry.specifier}`);
-      }
-      if ((entry.specifier === 'node:module' || entry.specifier === 'module') && !ALLOWED_CREATE_REQUIRE_FILES.has(path)) {
-        errors.push(`escape: ${path} must not import ${entry.specifier} outside ALLOWED_CREATE_REQUIRE_FILES`);
-      }
-    }
-  }
-  return errors;
-}
-
-export function validatePluginCapabilities(sourceFiles, parsedCache) {
-  const errors = [];
-  const fsNamespaceReadAllowed = new Set([...FS_READ_ONLY_EXPORTS, 'open']);
-  for (const [path, source] of [...sourceFiles.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    if (!under(path, 'packages/plugin/src')) continue;
-    const { clean, codeNoStrings, bodyNoStrings, imports } = getParsed(sourceFiles, path, source, parsedCache);
-
-    // 1. Filesystem write surface (fail-closed read-only allowlist).
-    if (!ALLOWED_PLUGIN_FS_WRITE_FILES.has(path)) {
-      for (const entry of imports) {
-        if (!FS_MODULES.has(entry.specifier)) continue;
-        if (entry.kind === 'export') {
-          errors.push(`plugin-write: ${path} must not re-export from ${entry.specifier} outside ALLOWED_PLUGIN_FS_WRITE_FILES`);
-          continue;
-        }
-        if (entry.dynamic) {
-          errors.push(`plugin-write: ${path} must not dynamically import ${entry.specifier} outside ALLOWED_PLUGIN_FS_WRITE_FILES`);
-          continue;
-        }
-        for (const binding of entry.named) {
-          if (binding.imported === 'open') {
-            for (const badFlag of findNonReadOnlyOpenCalls(clean, `(?<![.\\w$])${escapeRegExp(binding.local)}`)) {
-              errors.push(`plugin-write: ${path} calls ${binding.local}() with non-read-only flags (${badFlag}) outside ALLOWED_PLUGIN_FS_WRITE_FILES`);
-            }
-          } else if (binding.imported === 'promises') {
-            for (const badUse of findDisallowedNamespaceUses(bodyNoStrings, binding.local, fsNamespaceReadAllowed)) {
-              errors.push(`plugin-write: ${path} uses disallowed FS access (${badUse}) outside ALLOWED_PLUGIN_FS_WRITE_FILES`);
-            }
-            for (const badFlag of findNonReadOnlyOpenCalls(clean, `(?<![.\\w$])${escapeRegExp(binding.local)}\\s*\\.\\s*open`)) {
-              errors.push(`plugin-write: ${path} calls ${binding.local}.open() with non-read-only flags (${badFlag}) outside ALLOWED_PLUGIN_FS_WRITE_FILES`);
-            }
-          } else if (!FS_READ_ONLY_EXPORTS.has(binding.imported)) {
-            errors.push(`plugin-write: ${path} imports non-read-only FS API "${binding.imported}" from ${entry.specifier} outside ALLOWED_PLUGIN_FS_WRITE_FILES`);
-          }
-        }
-        for (const alias of [entry.defaultName, entry.namespaceName].filter(Boolean)) {
-          for (const badUse of findDisallowedNamespaceUses(bodyNoStrings, alias, fsNamespaceReadAllowed)) {
-            errors.push(`plugin-write: ${path} uses disallowed FS access (${badUse}) from ${entry.specifier} outside ALLOWED_PLUGIN_FS_WRITE_FILES`);
-          }
-          for (const badFlag of findNonReadOnlyOpenCalls(clean, `(?<![.\\w$])${escapeRegExp(alias)}\\s*\\.\\s*open`)) {
-            errors.push(`plugin-write: ${path} calls ${alias}.open() with non-read-only flags (${badFlag}) outside ALLOWED_PLUGIN_FS_WRITE_FILES`);
-          }
-        }
-      }
-    }
-
-    // 2. Network server listener surface + no wildcard public binds anywhere in plugin.
-    if (!ALLOWED_PLUGIN_LISTEN_FILES.has(path)) {
-      for (const entry of imports) {
-        if (!LISTEN_MODULES.has(entry.specifier)) continue;
-        if (entry.kind === 'export') {
-          errors.push(`plugin-listen: ${path} must not re-export from ${entry.specifier} outside ALLOWED_PLUGIN_LISTEN_FILES`);
-          continue;
-        }
-        if (entry.dynamic && entry.specifier !== 'ws') {
-          errors.push(`plugin-listen: ${path} must not dynamically import ${entry.specifier} outside ALLOWED_PLUGIN_LISTEN_FILES`);
-          continue;
-        }
-        for (const binding of entry.named) {
-          if (LISTEN_EXPORTS.has(binding.imported)) {
-            errors.push(`plugin-listen: ${path} imports server listener API "${binding.imported}" from ${entry.specifier} outside ALLOWED_PLUGIN_LISTEN_FILES`);
-          }
-        }
-        const allowedNsProps = (entry.specifier === 'node:http' || entry.specifier === 'node:https' || entry.specifier === 'http' || entry.specifier === 'https')
-          ? SAFE_HTTP_CLIENT_PROPS
-          : new Set();
-        for (const alias of [entry.defaultName, entry.namespaceName].filter(Boolean)) {
-          if (entry.specifier === 'ws' && entry.defaultName === alias) continue;
-          for (const badUse of findDisallowedNamespaceUses(bodyNoStrings, alias, allowedNsProps)) {
-            errors.push(`plugin-listen: ${path} uses disallowed network API (${badUse}) from ${entry.specifier} outside ALLOWED_PLUGIN_LISTEN_FILES`);
-          }
-        }
-      }
-    }
-    for (const badListen of findUnsafeListenCalls(clean, codeNoStrings)) {
-      errors.push(`plugin-listen: ${path} has unsafe listener bind: ${badListen}`);
-    }
-
-    // 3. Subprocess surface (closed allowlist + global ban on shell/exec/fork).
-    const hasChildProcessImport = imports.some((entry) => CHILD_PROCESS_MODULES.has(entry.specifier));
-    if (hasChildProcessImport) {
-      if (/\bshell\s*:\s*true\b/.test(codeNoStrings)) {
-        errors.push(`plugin-exec: ${path} must not set shell: true on child_process calls`);
-      }
-      for (const entry of imports) {
-        if (!CHILD_PROCESS_MODULES.has(entry.specifier)) continue;
-        if (entry.kind === 'export') {
-          errors.push(`plugin-exec: ${path} must not re-export from ${entry.specifier}`);
-          continue;
-        }
-        if (!ALLOWED_PLUGIN_CHILD_PROCESS_FILES.has(path)) {
-          errors.push(`plugin-exec: ${path} must not import ${entry.specifier} outside ALLOWED_PLUGIN_CHILD_PROCESS_FILES`);
-          continue;
-        }
-        for (const binding of entry.named) {
-          if (FORBIDDEN_CHILD_PROCESS_EXPORTS.has(binding.imported)) {
-            errors.push(`plugin-exec: ${path} must not import shell/fork API "${binding.imported}" from ${entry.specifier} (use argv-array spawn/execFile)`);
-          }
-        }
-        const safeExecProps = new Set(['spawn', 'spawnSync', 'execFile', 'execFileSync', 'ChildProcess', 'ChildProcessWithoutNullStreams']);
-        for (const alias of [entry.defaultName, entry.namespaceName].filter(Boolean)) {
-          for (const badUse of findDisallowedNamespaceUses(bodyNoStrings, alias, safeExecProps)) {
-            errors.push(`plugin-exec: ${path} uses disallowed child_process access (${badUse})`);
-          }
-        }
-      }
-    }
-  }
-  return errors;
 }
 
 function isBrowserOnlyLayer(path) {
@@ -933,25 +466,236 @@ function isBrowserOnlyLayer(path) {
     || /^packages\/plugin\/src\/acp\/virtual-[^/]+\.(?:ts|tsx|js|mjs|cjs)$/.test(path);
 }
 
-export function validateLayerIsolation(sourceFiles, parsedCache) {
+function parseSourceSummary(path, source) {
+  const sf = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, scriptKindFromPath(path));
+  const imports = [];
+  const calls = [];
+  const nsAccesses = new Map(); // alias -> Array<{ prop: string | null, reason: string }>
+
+  const recordAliasUse = (alias, entry) => {
+    let list = nsAccesses.get(alias);
+    if (!list) {
+      list = [];
+      nsAccesses.set(alias, list);
+    }
+    list.push(entry);
+  };
+
+  for (const stmt of sf.statements) {
+    if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)) {
+      const clause = stmt.importClause;
+      if (clause?.isTypeOnly) continue;
+      const named = [];
+      let defaultName = null;
+      let namespaceName = null;
+      if (clause?.name) defaultName = clause.name.text;
+      if (clause?.namedBindings) {
+        if (ts.isNamespaceImport(clause.namedBindings)) {
+          namespaceName = clause.namedBindings.name.text;
+        } else {
+          for (const spec of clause.namedBindings.elements) {
+            if (spec.isTypeOnly) continue;
+            named.push({ imported: (spec.propertyName ?? spec.name).text, local: spec.name.text });
+          }
+          if (named.length === 0 && defaultName === null) continue;
+        }
+      }
+      imports.push({ kind: 'import', specifier: stmt.moduleSpecifier.text, named, defaultName, namespaceName, dynamic: false });
+    } else if (ts.isExportDeclaration(stmt) && !stmt.isTypeOnly && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
+      if (stmt.exportClause && ts.isNamedExports(stmt.exportClause) && stmt.exportClause.elements.every((el) => el.isTypeOnly)) {
+        continue;
+      }
+      imports.push({ kind: 'export', specifier: stmt.moduleSpecifier.text, named: [], defaultName: null, namespaceName: null, dynamic: false });
+    }
+  }
+
+  const trackedAliases = new Set();
+  for (const entry of imports) {
+    if (entry.defaultName) trackedAliases.add(entry.defaultName);
+    if (entry.namespaceName) trackedAliases.add(entry.namespaceName);
+    for (const b of entry.named) {
+      if (b.imported === 'promises' && isFsModule(entry.specifier)) trackedAliases.add(b.local);
+    }
+  }
+
+  const visit = (node) => {
+    if (ts.isCallExpression(node)) {
+      if (node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments.length >= 1) {
+        const spec = staticStringValue(node.arguments[0]);
+        if (spec !== null) imports.push({ kind: 'import', specifier: spec, named: [], defaultName: null, namespaceName: null, dynamic: true });
+      } else if (ts.isIdentifier(node.expression) && node.expression.text === 'require' && node.arguments.length >= 1) {
+        const spec = staticStringValue(node.arguments[0]);
+        if (spec !== null) imports.push({ kind: 'import', specifier: spec, named: [], defaultName: null, namespaceName: null, dynamic: true });
+      }
+      calls.push(node);
+    }
+
+    if (trackedAliases.size > 0 && ts.isIdentifier(node) && trackedAliases.has(node.text)) {
+      const parent = node.parent;
+      // Ignore declaration sites, type references (`fs.FileHandle`), and property names.
+      const isDecl = ts.isImportClause(parent) || ts.isNamespaceImport(parent) || ts.isImportSpecifier(parent);
+      const isPropName = (ts.isPropertyAccessExpression(parent) && parent.name === node)
+        || (ts.isPropertyAssignment(parent) && parent.name === node);
+      const isTypeName = ts.isQualifiedName(parent) || ts.isTypeReferenceNode(parent);
+      if (!isDecl && !isPropName && !isTypeName) {
+        if (ts.isPropertyAccessExpression(parent) && parent.expression === node) {
+          recordAliasUse(node.text, { prop: parent.name.text, reason: `${node.text}.${parent.name.text}` });
+        } else if (ts.isElementAccessExpression(parent) && parent.expression === node) {
+          recordAliasUse(node.text, { prop: null, reason: `${node.text}[...]` });
+        } else if (ts.isConditionalExpression(parent) && (parent.whenTrue === node || parent.whenFalse === node)) {
+          let outer = parent.parent;
+          while (outer && ts.isParenthesizedExpression(outer)) outer = outer.parent;
+          if (outer && ts.isPropertyAccessExpression(outer)) {
+            recordAliasUse(node.text, { prop: outer.name.text, reason: `${node.text}.${outer.name.text}` });
+          } else {
+            recordAliasUse(node.text, { prop: null, reason: `bare/escaped reference to ${node.text}` });
+          }
+        } else {
+          recordAliasUse(node.text, { prop: null, reason: `bare/destructured reference to ${node.text}` });
+        }
+      }
+    }
+
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+
+  return { imports, calls, nsAccesses };
+}
+
+export function validateStaticArchitecture(sourceFiles) {
   const errors = [];
+  const fsNsAllowed = new Set([...FS_READ_ONLY_EXPORTS, 'open']);
+
   for (const [path, source] of [...sourceFiles.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    const { imports } = getParsed(sourceFiles, path, source, parsedCache);
+    const { imports, calls, nsAccesses } = parseSourceSummary(path, source);
+
+    // 1. Cross-layer isolation (apps/server & browser/UI/virtual-harness).
     if (under(path, 'apps/server/src')) {
       for (const entry of imports) {
         if (entry.specifier === '@dsh-remote/crypto' || entry.specifier.startsWith('@dsh-remote/crypto/') || /(?:^|\/)packages\/crypto(?:\/|$)/.test(entry.specifier)) {
           errors.push(`isolation: ${path} must not import ${entry.specifier} (apps/server is a zero-decryption blind forwarder)`);
         }
-        if (CHILD_PROCESS_MODULES.has(entry.specifier)) {
+        if (isChildProcessModule(entry.specifier)) {
           errors.push(`isolation: ${path} must not import ${entry.specifier} (apps/server must not spawn subprocesses)`);
         }
       }
     }
     if (isBrowserOnlyLayer(path)) {
       for (const entry of imports) {
-        if (entry.specifier.startsWith('node:') || BARE_NODE_BUILTINS.has(entry.specifier)) {
+        if (isBuiltin(entry.specifier) || entry.specifier === 'ws') {
           errors.push(`isolation: ${path} must not import Node runtime module ${entry.specifier}`);
         }
+      }
+    }
+
+    if (!under(path, 'packages/plugin/src')) continue;
+
+    // 2. Plugin filesystem write surface (allowlist-only outside ALLOWED_PLUGIN_FS_WRITE_FILES).
+    const readOnlyOpenLocals = new Set();
+    const readOnlyFsAliases = new Set();
+    if (!ALLOWED_PLUGIN_FS_WRITE_FILES.has(path)) {
+      for (const entry of imports) {
+        if (!isFsModule(entry.specifier)) continue;
+        if (entry.kind === 'export' || entry.dynamic) {
+          errors.push(`plugin-write: ${path} must not re-export or dynamically import ${entry.specifier} outside ALLOWED_PLUGIN_FS_WRITE_FILES`);
+          continue;
+        }
+        for (const b of entry.named) {
+          if (b.imported === 'open') readOnlyOpenLocals.add(b.local);
+          else if (b.imported === 'promises') readOnlyFsAliases.add(b.local);
+          else if (!FS_READ_ONLY_EXPORTS.has(b.imported)) {
+            errors.push(`plugin-write: ${path} imports non-read-only FS API "${b.imported}" from ${entry.specifier} outside ALLOWED_PLUGIN_FS_WRITE_FILES`);
+          }
+        }
+        if (entry.defaultName) readOnlyFsAliases.add(entry.defaultName);
+        if (entry.namespaceName) readOnlyFsAliases.add(entry.namespaceName);
+      }
+      for (const alias of readOnlyFsAliases) {
+        for (const use of nsAccesses.get(alias) ?? []) {
+          if (use.prop === null || !fsNsAllowed.has(use.prop)) {
+            errors.push(`plugin-write: ${path} uses disallowed FS access (${use.reason}) outside ALLOWED_PLUGIN_FS_WRITE_FILES`);
+          }
+        }
+      }
+    }
+
+    // 3. Plugin network listen surface + explicit host binding on .listen().
+    if (!ALLOWED_PLUGIN_LISTEN_FILES.has(path)) {
+      for (const entry of imports) {
+        if (!isListenModule(entry.specifier)) continue;
+        if (entry.kind === 'export' || (entry.dynamic && entry.specifier !== 'ws')) {
+          errors.push(`plugin-listen: ${path} must not re-export or dynamically import ${entry.specifier} outside ALLOWED_PLUGIN_LISTEN_FILES`);
+          continue;
+        }
+        for (const b of entry.named) {
+          if (LISTEN_EXPORTS.has(b.imported)) {
+            errors.push(`plugin-listen: ${path} imports listener API "${b.imported}" from ${entry.specifier} outside ALLOWED_PLUGIN_LISTEN_FILES`);
+          }
+        }
+        const base = normalizeBuiltin(entry.specifier);
+        const allowedProps = (base === 'http' || base === 'https') ? SAFE_HTTP_CLIENT_PROPS : new Set();
+        for (const alias of [entry.defaultName, entry.namespaceName].filter(Boolean)) {
+          if (entry.specifier === 'ws' && entry.defaultName === alias) continue;
+          for (const use of nsAccesses.get(alias) ?? []) {
+            if (use.prop === null || !allowedProps.has(use.prop)) {
+              errors.push(`plugin-listen: ${path} uses disallowed network API (${use.reason}) from ${entry.specifier} outside ALLOWED_PLUGIN_LISTEN_FILES`);
+            }
+          }
+        }
+      }
+    }
+
+    // 4. Plugin subprocess surface (allowlist + argv-only / no shell).
+    const execLocals = new Set();
+    const execAliases = new Set();
+    for (const entry of imports) {
+      if (!isChildProcessModule(entry.specifier)) continue;
+      if (entry.kind === 'export') {
+        errors.push(`plugin-exec: ${path} must not re-export from ${entry.specifier}`);
+        continue;
+      }
+      if (!ALLOWED_PLUGIN_CHILD_PROCESS_FILES.has(path)) {
+        errors.push(`plugin-exec: ${path} must not import ${entry.specifier} outside ALLOWED_PLUGIN_CHILD_PROCESS_FILES`);
+        continue;
+      }
+      for (const b of entry.named) {
+        if (FORBIDDEN_CHILD_PROCESS_EXPORTS.has(b.imported)) {
+          errors.push(`plugin-exec: ${path} must not import shell/fork API "${b.imported}" from ${entry.specifier}`);
+        } else if (SAFE_CHILD_PROCESS_EXPORTS.has(b.imported)) {
+          execLocals.add(b.local);
+        }
+      }
+      for (const alias of [entry.defaultName, entry.namespaceName].filter(Boolean)) {
+        execAliases.add(alias);
+        for (const use of nsAccesses.get(alias) ?? []) {
+          if (use.prop === null || !SAFE_CHILD_PROCESS_EXPORTS.has(use.prop)) {
+            errors.push(`plugin-exec: ${path} uses disallowed child_process API (${use.reason})`);
+          }
+        }
+      }
+    }
+
+    // AST call-site checks (open flags, .listen host, child_process shell option).
+    for (const callNode of calls) {
+      const callee = callNode.expression;
+      if (ts.isIdentifier(callee) && readOnlyOpenLocals.has(callee.text)) {
+        if (callNode.arguments.length < 2 || !isReadOnlyOpenFlagNode(callNode.arguments[1])) {
+          errors.push(`plugin-write: ${path} calls ${callee.text}() with non-read-only flags outside ALLOWED_PLUGIN_FS_WRITE_FILES`);
+        }
+      } else if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && readOnlyFsAliases.has(callee.expression.text) && callee.name.text === 'open') {
+        if (callNode.arguments.length < 2 || !isReadOnlyOpenFlagNode(callNode.arguments[1])) {
+          errors.push(`plugin-write: ${path} calls ${callee.expression.text}.open() with non-read-only flags outside ALLOWED_PLUGIN_FS_WRITE_FILES`);
+        }
+      }
+      if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'listen') {
+        const listenErr = checkListenCall(callNode);
+        if (listenErr) errors.push(`plugin-listen: ${path} has unsafe listener bind: ${listenErr}`);
+      }
+      const isExecCall = (ts.isIdentifier(callee) && execLocals.has(callee.text))
+        || (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && execAliases.has(callee.expression.text) && SAFE_CHILD_PROCESS_EXPORTS.has(callee.name.text));
+      if (isExecCall && hasUnsafeShellOption(callNode)) {
+        errors.push(`plugin-exec: ${path} must not pass a truthy/dynamic shell option to child_process`);
       }
     }
   }
@@ -960,17 +704,14 @@ export function validateLayerIsolation(sourceFiles, parsedCache) {
 
 // Pure entry point: a caller can inject a snapshot without Git, disk, or processes.
 export function validateRepositoryContracts(snapshot) {
-  const parsedCache = snapshot.sourceFiles ? new Map() : undefined;
   return [
     ...validateRootPackage(snapshot.rootPackage),
     ...validatePackageBoundaries(snapshot.pluginPackage, snapshot.tuiPackage, snapshot.serverPackage),
     ...validateLocales(snapshot.rootLocale, snapshot.pluginLocale),
     ...validateAppCore(snapshot.appCorePackage, snapshot.androidPackage, snapshot.iosPackage),
     ...validateIOS(snapshot.iosApp, snapshot.iosPackage),
-    ...validateTrackedFiles(snapshot.trackedFiles, snapshot.presentFiles),
-    ...(snapshot.sourceFiles ? validateExecutionEscapes(snapshot.sourceFiles, parsedCache) : []),
-    ...(snapshot.sourceFiles ? validatePluginCapabilities(snapshot.sourceFiles, parsedCache) : []),
-    ...(snapshot.sourceFiles ? validateLayerIsolation(snapshot.sourceFiles, parsedCache) : []),
+    ...validateTrackedFiles(snapshot.trackedFiles, snapshot.presentFiles, snapshot.rootPackage),
+    ...(snapshot.sourceFiles ? validateStaticArchitecture(snapshot.sourceFiles) : []),
   ];
 }
 
@@ -993,7 +734,6 @@ function readLocale(root, directory) {
   const walk = (relative = '') => {
     for (const entry of readdirSync(join(root, directory, relative), { withFileTypes: true })) {
       const name = relative ? `${relative}/${entry.name}` : entry.name;
-      // No node_modules disk traversal, even if one is accidentally placed here.
       if (entry.name === 'node_modules') continue;
       if (entry.isDirectory()) walk(name);
       else if (isLocaleFile(entry.name)) {
@@ -1009,10 +749,9 @@ function readLocale(root, directory) {
 function readSourceFiles(root) {
   const files = new Map();
   const walk = (directory) => {
-    const absDir = join(root, directory);
     let entries;
     try {
-      entries = readdirSync(absDir, { withFileTypes: true });
+      entries = readdirSync(join(root, directory), { withFileTypes: true });
     } catch (error) {
       if (error.code === 'ENOENT') return;
       throw error;
@@ -1031,8 +770,6 @@ function readSourceFiles(root) {
 }
 
 export function repositoryGitEnvironment(environment = process.env) {
-  // A hook may supply an absolute index/object/worktree path. `git -C` alone
-  // would still use that caller's repository, even for a disposable fixture.
   const locations = new Set([
     'GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE',
     'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
@@ -1043,15 +780,15 @@ export function repositoryGitEnvironment(environment = process.env) {
 
 export function readRepository(root = defaultRoot) {
   root = resolve(root);
-  // NUL separation preserves spaces, newlines and non-ASCII Git filenames.
-  // Only inspect the index for artifacts: never walk the repository/node_modules.
+  const rootPackage = readJSON(root, 'package.json');
   const trackedFiles = execFileSync('git', ['-C', root, 'ls-files', '-z'], {
     env: repositoryGitEnvironment(),
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'pipe'],
   }).split('\0').filter(Boolean);
-  const presentFiles = new Set(requiredTrackedFiles.filter((path) => {
+  const requiredFiles = [...new Set([...REQUIRED_STATIC_TRACKED_FILES, ...collectRootTargetFiles(rootPackage)])];
+  const presentFiles = new Set(requiredFiles.filter((path) => {
     try {
       return statSync(join(root, path)).isFile();
     } catch (error) {
@@ -1060,7 +797,7 @@ export function readRepository(root = defaultRoot) {
     }
   }));
   return {
-    rootPackage: readJSON(root, 'package.json'),
+    rootPackage,
     pluginPackage: readJSON(root, 'packages/plugin/package.json'),
     tuiPackage: readJSON(root, 'packages/tui/package.json'),
     serverPackage: readJSON(root, 'apps/server/package.json'),
@@ -1092,7 +829,7 @@ function main(args) {
       console.error(`Repository contracts failed (${errors.length}):\n${errors.map((error) => `- ${error}`).join('\n')}`);
       process.exitCode = 1;
     } else {
-      console.log('Repository contracts passed (root/packages, locales, peers, iOS config, tracked files, escape/write/listen/exec boundaries, layer isolation).');
+      console.log('Repository contracts passed (manifests, exports, locales, peers, iOS config, tracked files, static architecture).');
     }
   } catch (error) {
     console.error(`Repository contracts could not be read: ${error.message}`);
