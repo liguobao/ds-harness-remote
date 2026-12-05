@@ -36,9 +36,10 @@
 修改下列领域前，必须先阅读对应规范文档：
 
 - **线协议 / Schema / `fixtures/`**：[docs/protocol.md](docs/protocol.md)
-- **传输 / 网络 / 加密 / DSH Web LAN**：[docs/network.md](docs/network.md)、[docs/end-to-end-encryption.md](docs/end-to-end-encryption.md)、[docs/design/dsh-web-lan.md](docs/design/dsh-web-lan.md)
-- **Host 插件 / 路由白名单 / 受限写入 / 自升级 / `/compact` / 终端**：[docs/design/plugin/functional-design.md](docs/design/plugin/functional-design.md)
+- **传输 / 网络 / 加密 / 控制面恢复 / DSH Web**：[docs/network.md](docs/network.md)、[docs/end-to-end-encryption.md](docs/end-to-end-encryption.md)、[docs/design/control-recovery.md](docs/design/control-recovery.md)、[docs/design/dsh-web-lan.md](docs/design/dsh-web-lan.md)、[docs/dsh-web-client.zh.md](docs/dsh-web-client.zh.md)
+- **Host 插件 / 路由白名单 / 受限写入 / 自升级 / `/compact` / 终端 / 会话传输 / Remote Tools**：[docs/design/plugin/functional-design.md](docs/design/plugin/functional-design.md)、[docs/session-transfer.md](docs/session-transfer.md)、[docs/remote-tools.md](docs/remote-tools.md)
 - **凭据 / 迁移 / V2 刷新锁 / 设备配对**：[docs/plugin-integration.md](docs/plugin-integration.md)、[docs/device-pairing-v1.md](docs/device-pairing-v1.md)
 - **ACP / CodeX 后端**：[docs/acp-remote.md](docs/acp-remote.md)、[docs/codex-remote.md](docs/codex-remote.md)
-- **移动端（Android / iOS / HarmonyOS）**：[packages/app-core/AGENTS.md](packages/app-core/AGENTS.md)、[apps/android/AGENTS.md](apps/android/AGENTS.md)、[apps/ios/AGENTS.md](apps/ios/AGENTS.md)、[docs/harmony-client.md](docs/harmony-client.md)
-- **文档卫生与其余专题**：临时验收、地址、日志、构建哈希与调试截图禁入库或堆入文档；`docs/TODO.md` 保留未修的 Metro `@noble/hashes/crypto.js` fallback 待办；其余专题（自部署 Server、安装脚本、兼容基线）见 [docs/README.md](docs/README.md)。
+- **移动端（Android / iOS / HarmonyOS）**：[packages/app-core/AGENTS.md](packages/app-core/AGENTS.md)、[apps/android/AGENTS.md](apps/android/AGENTS.md)、[apps/ios/AGENTS.md](apps/ios/AGENTS.md)、[docs/harmony-client.md](docs/harmony-client.md)、[docs/ios-build-and-release.md](docs/ios-build-and-release.md)、[docs/intelligent-ui-android.md](docs/intelligent-ui-android.md)、[docs/design/DESIGN.md](docs/design/DESIGN.md)
+- **自部署 Server / TUI / 浏览器扩展 / 安装脚本 / 兼容基线**：[apps/server/README.zh.md](apps/server/README.zh.md)、[packages/tui/README.md](packages/tui/README.md)、[docs/PRIVACY.md](docs/PRIVACY.md)、[docs/installation.zh.md](docs/installation.zh.md)、[docs/compatibility.zh.md](docs/compatibility.zh.md)（完整索引见 [docs/README.md](docs/README.md)）
+- **文档卫生与 TODO 约束**：临时验收、地址、日志、构建哈希与调试截图禁入库或堆入文档；[docs/TODO.md](docs/TODO.md) 仅记待办与已知限制（保留未修的 Metro `@noble/hashes/crypto.js` fallback 待办）。
