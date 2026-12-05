@@ -758,27 +758,25 @@ describe('host attachment intake', () => {
       .rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
   })
 
-  it('bounds how much one connection can accumulate', async () => {
-    // A per-call size limit says nothing about repeated calls: without a budget
-    // an authenticated peer could keep writing images into this Host.
+  it('accepts many images on one connection', async () => {
+    // A per-connection image-count budget would break the very case this
+    // feature exists for: one message with several pictures, or several turns
+    // that each read one. There is deliberately no such cap.
     const host = hostWith({ saveImage: async () => ({ attachmentId: `sha256:${Math.random()}` }) })
-    // The file-count budget is 4 per connection.
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 12; i++) {
       await expect(host.attach({ mediaType: 'image/png', data: png })).resolves.toBeDefined()
     }
-    await expect(host.attach({ mediaType: 'image/png', data: png }))
-      .rejects.toMatchObject({ code: 'RATE_LIMITED' })
   })
 
-  it('drops intake bookkeeping when the connection closes', async () => {
-    // A reconnect must start with a clean budget rather than inheriting a spent
-    // one, and the entries must not outlive the relationship that justified them.
+  it('does not cap cumulative bytes, because it could not reclaim them', async () => {
+    // `AttachmentStore` exposes no delete, so a cumulative cap here would only
+    // refuse calls while the bytes stayed on disk — a limit that bounds nothing.
+    // The stored objects belong to the Host's own attachment store.
     const host = hostWith({ saveImage: async () => ({ attachmentId: `sha256:${Math.random()}` }) })
-    for (let i = 0; i < 4; i++) await host.attach({ mediaType: 'image/png', data: png })
-    await expect(host.attach({ mediaType: 'image/png', data: png })).rejects.toMatchObject({ code: 'RATE_LIMITED' })
-
-    host.closeAll()
-    await expect(host.attach({ mediaType: 'image/png', data: png })).resolves.toBeDefined()
+    const big = Buffer.alloc(3 * 1024 * 1024, 1).toString('base64')
+    for (let i = 0; i < 3; i++) {
+      await expect(host.attach({ mediaType: 'image/png', data: big })).resolves.toBeDefined()
+    }
   })
 
   it('reports an unsupported store instead of pretending to store', async () => {
