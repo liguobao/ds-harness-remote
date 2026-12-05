@@ -114,6 +114,19 @@ export const modelShareOpenResponseSchema = z.object({
 }).strict()
 
 /**
+ * Length bounds shared by the wire schema and the sender.
+ *
+ * The Host applies these before sending so a long provider string is truncated
+ * rather than making the borrower's response parse fail — which would surface
+ * the whole stream as a transport error.
+ */
+export const MODEL_SHARE_FAILURE_LIMITS = {
+  code: 128,
+  message: 4096,
+  requestId: 256,
+} as const
+
+/**
  * A provider failure forwarded across the channel.
  *
  * Field-for-field the shape of the runtime's `LlmFailure`, because the borrower
@@ -127,11 +140,11 @@ export const modelShareOpenResponseSchema = z.object({
  * at the boundary rather than silently forwarded.
  */
 export const modelShareFailureSchema = z.object({
-  code: z.string().min(1).max(128),
-  message: z.string().min(1).max(4096),
+  code: z.string().min(1).max(MODEL_SHARE_FAILURE_LIMITS.code),
+  message: z.string().min(1).max(MODEL_SHARE_FAILURE_LIMITS.message),
   status: z.number().int().min(100).max(599).optional(),
   providerRetryAfterMs: z.number().positive().finite().optional(),
-  requestId: z.string().min(1).max(256).optional(),
+  requestId: z.string().min(1).max(MODEL_SHARE_FAILURE_LIMITS.requestId).optional(),
   offloadImages: z.number().int().positive().optional(),
 }).strict()
 

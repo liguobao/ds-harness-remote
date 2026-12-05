@@ -16,6 +16,7 @@ import {
   openRequestSchema,
   sharedModelSchema,
   MODEL_SHARE_FAILURE_CODES,
+  MODEL_SHARE_FAILURE_LIMITS,
   type ChunkBatch,
   type LendingPolicyView,
   type ModelShareFailure,
@@ -95,12 +96,23 @@ function providerFailure(value: unknown): ModelShareFailure {
   const isStatus = (candidate: unknown): candidate is number => typeof candidate === 'number' && Number.isInteger(candidate) && candidate >= 100 && candidate <= 599
   const isPositive = (candidate: unknown): candidate is number => typeof candidate === 'number' && Number.isFinite(candidate) && candidate > 0
   const isCount = (candidate: unknown): candidate is number => typeof candidate === 'number' && Number.isSafeInteger(candidate) && candidate > 0
+  /**
+   * Apply the protocol's length bounds here, not only in the schema.
+   *
+   * The wire contract caps these strings; if the sender forwards a longer value
+   * the borrower's response parse fails and the whole stream surfaces as a
+   * transport error. Truncating keeps the useful prefix and stays parseable.
+   */
+  const text = (key: string, limit: number): string | undefined => {
+    const value = pick(key, isText)
+    return value === undefined ? undefined : value.slice(0, limit)
+  }
 
-  const code = pick('code', isText) ?? MODEL_SHARE_FAILURE_CODES.FAILED
-  const message = pick('message', isText) ?? code
+  const code = text('code', MODEL_SHARE_FAILURE_LIMITS.code) ?? MODEL_SHARE_FAILURE_CODES.FAILED
+  const message = text('message', MODEL_SHARE_FAILURE_LIMITS.message) ?? code
   const status = pick('status', isStatus)
   const providerRetryAfterMs = pick('providerRetryAfterMs', isPositive)
-  const requestId = pick('requestId', isText)
+  const requestId = text('requestId', MODEL_SHARE_FAILURE_LIMITS.requestId)
   const offloadImages = pick('offloadImages', isCount)
   return {
     code,
@@ -377,6 +389,9 @@ export class ModelShareHost {
         ...(request.reasoningEffort === undefined ? {} : { reasoningEffort: request.reasoningEffort }),
       }
       for await (const chunk of this.llm.stream(options)) {
+        // One normalised failure per terminal chunk, used for both the chunk
+        // the borrower reads and the `finished` summary. Rebuilding the summary
+        // from `code`/`message` alone is what previously made the two disagree.
         const forwarded: StreamChunk = chunk.type === 'finish' && (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted')
           ? {
               type: 'finish',
@@ -404,10 +419,10 @@ export class ModelShareHost {
           active.finished = forwarded.reason.kind === 'error' || forwarded.reason.kind === 'aborted'
             ? {
                 reason: forwarded.reason.kind,
-                failure: {
-                  code: forwarded.reason.failure.code,
-                  message: forwarded.reason.failure.message,
-                },
+                // Same object as the chunk above, so `finished.failure` carries
+                // every field the borrower is promised — including the ones DSH
+                // acts on (`offloadImages`, `providerRetryAfterMs`).
+                failure: forwarded.reason.failure,
               }
             : { reason: forwarded.reason.kind }
           break

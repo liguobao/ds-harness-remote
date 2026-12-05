@@ -31,7 +31,7 @@ import { ModelShareHost, type LlmLike } from '../src/model-share/host.js'
 import { RemoteModelAdapter } from '../src/model-share/adapter.js'
 import { explainHostRejection } from '../src/model-share/failures.js'
 import { SafeLogger } from '../src/logging.js'
-import type { SharedModel } from '../src/model-share/protocol.js'
+import { modelShareChunkResponseSchema, type SharedModel } from '../src/model-share/protocol.js'
 
 const directories: string[] = []
 
@@ -661,6 +661,16 @@ describe('provider failure forwarding', () => {
       },
     }
     const host = new ModelShareHost(llm, store, undefined, 'a')
+    // Read the raw `model.share.chunk` response: `finished.failure` is the
+    // summary a consumer may use instead of scanning `chunks`, and it must
+    // carry the same fields.
+    await host.open('a', { modelId: 'p::m', streamId: 'fd', messages: [{}] })
+    const batch = await host.drain('a', { streamId: 'fd', waitMs: 1000 })
+    expect(batch.finished).toMatchObject({ reason: 'error', failure: providerFailure })
+    // ...and the chunk the borrower's iterator reads agrees with it.
+    const chunkFailure = (batch.chunks.at(0) as { reason?: { failure?: unknown } }).reason?.failure
+    expect(chunkFailure).toEqual(batch.finished?.failure)
+
     const adapter = new RemoteModelAdapter({
       hostId: 'a', hostName: 'Desk', models: () => [], list: async () => ({ enabled: true, models: [] }),
       open: async request => host.open('a', request),
@@ -709,6 +719,32 @@ describe('provider failure forwarding', () => {
     expect(finish).toMatchObject({
       reason: { kind: 'error', failure: { code: 'RATE_LIMIT', message: 'rate limited', providerRetryAfterMs: 2500, status: 429 } },
     })
+    host.closeAll()
+  })
+
+  it('truncates an over-long provider message instead of breaking the response parse', async () => {
+    // The wire schema caps `message`. If the Host forwarded a longer value the
+    // borrower's parse would fail and the whole stream would surface as a
+    // transport error, so the sender applies the same bound.
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, models: ['p::m'] } })
+    const huge = 'x'.repeat(9000)
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_provider, model) => ({ id: model }),
+      stream: async function* () {
+        yield { type: 'finish', reason: { kind: 'error', failure: { code: 'HUGE', message: huge } } } as StreamChunk
+      },
+    }
+    const host = new ModelShareHost(llm, store, undefined, 'a')
+    await host.open('a', { modelId: 'p::m', streamId: 'big', messages: [{}] })
+    const batch = await host.drain('a', { streamId: 'big', waitMs: 1000 })
+
+    // Truncated to the contract limit, and still a valid chunk response.
+    expect(batch.finished?.failure?.code).toBe('HUGE')
+    expect(batch.finished?.failure?.message).toHaveLength(4096)
+    expect(modelShareChunkResponseSchema.safeParse(batch).success).toBe(true)
     host.closeAll()
   })
 

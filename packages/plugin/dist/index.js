@@ -65102,12 +65102,17 @@ var modelShareListResponseSchema = external_exports.object({
 var modelShareOpenResponseSchema = external_exports.object({
   streamId: external_exports.string().min(1).max(128)
 }).strict();
+var MODEL_SHARE_FAILURE_LIMITS = {
+  code: 128,
+  message: 4096,
+  requestId: 256
+};
 var modelShareFailureSchema = external_exports.object({
-  code: external_exports.string().min(1).max(128),
-  message: external_exports.string().min(1).max(4096),
+  code: external_exports.string().min(1).max(MODEL_SHARE_FAILURE_LIMITS.code),
+  message: external_exports.string().min(1).max(MODEL_SHARE_FAILURE_LIMITS.message),
   status: external_exports.number().int().min(100).max(599).optional(),
   providerRetryAfterMs: external_exports.number().positive().finite().optional(),
-  requestId: external_exports.string().min(1).max(256).optional(),
+  requestId: external_exports.string().min(1).max(MODEL_SHARE_FAILURE_LIMITS.requestId).optional(),
   offloadImages: external_exports.number().int().positive().optional()
 }).strict();
 var modelShareChunkResponseSchema = external_exports.object({
@@ -124176,11 +124181,15 @@ function providerFailure(value) {
   const isStatus = (candidate) => typeof candidate === "number" && Number.isInteger(candidate) && candidate >= 100 && candidate <= 599;
   const isPositive = (candidate) => typeof candidate === "number" && Number.isFinite(candidate) && candidate > 0;
   const isCount = (candidate) => typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate > 0;
-  const code = pick3("code", isText) ?? MODEL_SHARE_FAILURE_CODES.FAILED;
-  const message = pick3("message", isText) ?? code;
+  const text = (key, limit) => {
+    const value2 = pick3(key, isText);
+    return value2 === void 0 ? void 0 : value2.slice(0, limit);
+  };
+  const code = text("code", MODEL_SHARE_FAILURE_LIMITS.code) ?? MODEL_SHARE_FAILURE_CODES.FAILED;
+  const message = text("message", MODEL_SHARE_FAILURE_LIMITS.message) ?? code;
   const status2 = pick3("status", isStatus);
   const providerRetryAfterMs = pick3("providerRetryAfterMs", isPositive);
-  const requestId2 = pick3("requestId", isText);
+  const requestId2 = text("requestId", MODEL_SHARE_FAILURE_LIMITS.requestId);
   const offloadImages = pick3("offloadImages", isCount);
   return {
     code,
@@ -124409,10 +124418,10 @@ var ModelShareHost = class {
         if (forwarded.type === "finish") {
           active2.finished = forwarded.reason.kind === "error" || forwarded.reason.kind === "aborted" ? {
             reason: forwarded.reason.kind,
-            failure: {
-              code: forwarded.reason.failure.code,
-              message: forwarded.reason.failure.message
-            }
+            // Same object as the chunk above, so `finished.failure` carries
+            // every field the borrower is promised — including the ones DSH
+            // acts on (`offloadImages`, `providerRetryAfterMs`).
+            failure: forwarded.reason.failure
           } : { reason: forwarded.reason.kind };
           break;
         }

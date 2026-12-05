@@ -1,6 +1,7 @@
 export {
   MODEL_SHARE_CAPABILITY,
   MODEL_SHARE_FAILURE_CODES,
+  MODEL_SHARE_FAILURE_LIMITS,
   MODEL_SHARE_METHODS,
   sharedModelSchema,
   listRequestSchema,
