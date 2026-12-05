@@ -1,5 +1,5 @@
 /**
- * [model-sharing] Settings section for lending and borrowing models.
+ * Settings section for lending and borrowing models.
  *
  * Lending is a flat set of shared model routes (`provider::model`, plus
  * `provider::*` wildcards). Who may borrow is not configured here: it follows
@@ -19,7 +19,7 @@ export interface ModelShareView {
     version: number
     host: {
       enabled: boolean
-      rules: Array<{ models: string[] }>
+      models: string[]
       maxConcurrent: number
     }
     borrower: {
@@ -78,8 +78,6 @@ export function createModelSharingSection(React: ClientReact) {
     // Draft form: one flat picker across every provider's models. Who may
     // borrow is not part of the draft — it follows the host-control switch.
     const [draftModels, setDraftModels] = React.useState<string[]>([])
-    /** Index of the rule currently being edited; undefined when composing. */
-    const [editingIndex, setEditingIndex] = React.useState<number | undefined>(undefined)
     const [concurrencyDraft, setConcurrencyDraft] = React.useState<string | undefined>(undefined)
     /**
      * Serialize writes. Every mutation is applied to the most recently saved
@@ -151,58 +149,46 @@ export function createModelSharingSection(React: ClientReact) {
 
     const resetDraft = (): void => {
       setDraftModels([])
-      setEditingIndex(undefined)
     }
 
-    /** Save the draft: insert as a new rule or replace the edited one. */
+    /**
+     * Save the draft: union the picked routes into the shared set.
+     *
+     * Removal is per-row, so a picker save never drops a model the operator did
+     * not touch; clearing everything goes through the per-row remove buttons.
+     */
     const saveRule = (): void => {
       if (view === undefined || draftModels.length === 0) return
-      enqueue(current => {
-        const rules = [...current.host.rules]
-        const rule = { models: [...draftModels] }
-        if (editingIndex !== undefined && editingIndex < rules.length) {
-          rules[editingIndex] = rule
-        } else {
-          rules.push(rule)
-        }
-        return { ...current, host: { ...current.host, rules, enabled: true } }
-      })
+      enqueue(current => ({
+        ...current,
+        host: {
+          ...current.host,
+          models: [...new Set([...current.host.models, ...draftModels])],
+          enabled: true,
+        },
+      }))
       resetDraft()
     }
 
-    const startEdit = (index: number): void => {
-      const rule = view?.store.host.rules[index]
-      if (rule === undefined) return
-      setDraftModels([...rule.models])
-      setEditingIndex(index)
-    }
-
-    const removeRule = (index: number): void => {
+    const removeModel = (route: string): void => {
       if (view === undefined) return
-      if (editingIndex === index) resetDraft()
-      patchHost({ rules: view.store.host.rules.filter((_, i) => i !== index) })
+      patchHost({ models: view.store.host.models.filter(model => model !== route) })
     }
 
     const label = (device: ModelShareView['peers'][number]): string =>
       `${device.name}${device.online ? ` · ${t('modelShareOnline')}` : device.known ? ` · ${t('modelShareOffline')}` : ''}`
 
-    const peerName = (deviceId: string): string =>
-      view?.peers.find(device => device.deviceId === deviceId)?.name ?? deviceId
-
-    /** Human summary of one rule: which models are shared. */
-    const ruleSummary = (rule: ModelShareView['store']['host']['rules'][number]): string[] => {
-      const models = rule.models.map(route => {
-        const separator = route.indexOf(ROUTE_SEPARATOR)
-        const provider = route.slice(0, separator)
-        const model = route.slice(separator + ROUTE_SEPARATOR.length)
-        const providerName = view?.localProviders.find(candidate => candidate.id === provider)?.name ?? provider
-        if (model === '*') return `${providerName}: ${t('modelShareAllModels')}`
-        const modelName = view?.localProviders
-          .find(candidate => candidate.id === provider)?.models
-          .find(candidate => candidate.id === model)?.name
-        return `${providerName} / ${modelName ?? model}`
-      })
-      return [models.join(', ')]
+    /** Human summary of one shared route. */
+    const ruleSummary = (route: string): string => {
+      const separator = route.indexOf(ROUTE_SEPARATOR)
+      const provider = route.slice(0, separator)
+      const model = route.slice(separator + ROUTE_SEPARATOR.length)
+      const providerName = view?.localProviders.find(candidate => candidate.id === provider)?.name ?? provider
+      if (model === '*') return `${providerName}: ${t('modelShareAllModels')}`
+      const modelName = view?.localProviders
+        .find(candidate => candidate.id === provider)?.models
+        .find(candidate => candidate.id === model)?.name
+      return `${providerName} / ${modelName ?? model}`
     }
 
     /**
@@ -279,29 +265,22 @@ export function createModelSharingSection(React: ClientReact) {
         ),
         React.createElement('p', { className: 'dshRemoteAcpDiag' }, t('modelShareRuleAnyDeviceHint')),
       ),
-      ...host.rules.map((rule, index) => React.createElement('div', {
-        key: `rule-${index}`,
+      ...host.models.map(route => React.createElement('div', {
+        key: `shared-${route}`,
         className: 'dshRemoteModelShareGrantEntry',
       },
-        React.createElement('span', null, ruleSummary(rule).join(' · ')),
+        React.createElement('span', null, ruleSummary(route)),
         React.createElement('div', { className: 'dshRemoteAcpRowActions' },
-          React.createElement('button', {
-            type: 'button',
-            className: 'dshRemoteAcpActionBtn',
-            disabled,
-            'aria-label': `${t('modelShareEdit')} #${index + 1}`,
-            onClick: () => startEdit(index),
-          }, t('modelShareEdit')),
           React.createElement('button', {
             type: 'button',
             className: 'dshRemoteAcpRemoveBtn',
             disabled,
-            'aria-label': `${t('modelShareRemove')} #${index + 1}`,
-            onClick: () => removeRule(index),
+            'aria-label': `${t('modelShareRemove')}: ${route}`,
+            onClick: () => removeModel(route),
           }, t('modelShareRemove')),
         ),
       )),
-      host.rules.length === 0
+      host.models.length === 0
         ? React.createElement('p', { className: 'dshRemoteAcpDiag' }, t('modelShareNoGrants'))
         : null,
       React.createElement('div', { className: 'dshRemoteAcpAddForm' },
@@ -311,8 +290,8 @@ export function createModelSharingSection(React: ClientReact) {
             className: 'dshRemoteAcpAddTrigger',
             disabled: disabled || draftModels.length === 0,
             onClick: saveRule,
-          }, editingIndex !== undefined ? t('modelShareSaveEdit') : t('modelShareAddGrant')),
-          draftModels.length > 0 || editingIndex !== undefined
+          }, t('modelShareAddGrant')),
+          draftModels.length > 0
             ? React.createElement('button', {
               type: 'button',
               className: 'dshRemoteAcpAddTrigger',
@@ -414,7 +393,7 @@ export function createModelSharingSection(React: ClientReact) {
             React.createElement('p', null, t('modelSharingHint')),
           ),
           React.createElement('span', { className: 'dshRemoteAcpSummaryMeta' },
-            React.createElement('span', { className: 'dshRemoteAcpCountText' }, String(host.rules.length)),
+            React.createElement('span', { className: 'dshRemoteAcpCountText' }, String(host.models.length)),
             Chevron(React),
           ),
         ),

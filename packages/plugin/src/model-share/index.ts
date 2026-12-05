@@ -1,5 +1,5 @@
 /**
- * [model-sharing] Public surface of the cross-device model lending feature.
+ * Public surface of the cross-device model lending feature.
  *
  * Model sharing is wired into the plugin runtime and uses the shared protocol.
  */
@@ -17,7 +17,6 @@ export {
   type BorrowSource,
   type BorrowerPolicy,
   type HostLendingPolicy,
-  type LendingRule,
   type ModelShareStore,
 } from './settings-store.js'
 
@@ -44,6 +43,8 @@ export {
   type BorrowerHostStatus,
   type LlmRegistryLike,
 } from './borrower.js'
+
+export { BorrowerCoordinator, type BorrowerCoordinatorOptions, type BorrowClient } from './borrower-coordinator.js'
 
 export {
   describeStore,

@@ -1,5 +1,5 @@
 /**
- * [model-sharing] Borrower-side failure messages.
+ * Borrower-side failure messages.
  *
  * The chat UI shows `LlmFailure.message` verbatim for any code it does not
  * localise itself, so the text below is what the user actually reads. Each

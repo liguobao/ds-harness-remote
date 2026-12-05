@@ -136,7 +136,7 @@ describe('PluginControlRuntime modelshare.get', () => {
     const store = new ModelShareStoreFile(await temporaryDirectory())
     await store.update(current => ({
       ...current,
-      host: { ...current.host, enabled: true, rules: [{ models: ['local-provider::glm-5.3'] }] },
+      host: { ...current.host, enabled: true, models: ['local-provider::glm-5.3'] },
     }))
     const { handler } = await runtime({ settings, store, llm })
 
@@ -147,7 +147,7 @@ describe('PluginControlRuntime modelshare.get', () => {
     expect(result.value).toMatchObject({
       store: {
         version: 1,
-        host: { enabled: true, rules: [{ models: ['local-provider::glm-5.3'] }] },
+        host: { enabled: true, models: ['local-provider::glm-5.3'] },
       },
       peers: [],
       localProviders: [{ id: 'local-provider', name: 'Local Provider', models: [{ id: 'glm-5.3', name: 'GLM 5.3' }] }],
@@ -248,7 +248,7 @@ describe('PluginControlRuntime modelshare.set', () => {
         version: 1,
         host: {
           enabled: true,
-          rules: [{ models: ['local::m1'] }],
+          models: ['local::m1'],
           maxConcurrent: 16,
         },
         borrower: { sources: { 'host-1': { enabled: true, models: ['local::m1'], hostName: 'Desk' } } },
@@ -265,7 +265,7 @@ describe('PluginControlRuntime modelshare.set', () => {
     // A fresh instance sees the same policy on disk (the write went through).
     const second = await handler('modelshare.set', {
       expected: storedView(result),
-      store: { host: { enabled: false, rules: [], maxConcurrent: 3 }, borrower: { sources: {} } },
+      store: { host: { enabled: false, models: [], maxConcurrent: 3 }, borrower: { sources: {} } },
     }, signal())
     expect(storedView(second).host.enabled).toBe(false)
     expect(storedView(second).host.maxConcurrent).toBe(3)

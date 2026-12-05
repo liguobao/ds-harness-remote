@@ -39,12 +39,11 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
 ```jsonc
 {
   "version": 1,
-  "host": {                       // A 端：借出策略
+  "host": {                       // A 端：共享策略
     "enabled": true,              // 总开关
-    "rules": [                    // 一组共享的模型路由
-      {
-        "models": ["workbuddy-global::*", "anthropic::claude-sonnet-4-5"]  // ::* = 该 provider 全部
-      }
+    "models": [                   // 共享的模型路由（扁平集合）
+      "workbuddy-global::*",      // ::* = 该 provider 全部
+      "anthropic::claude-sonnet-4-5"
     ],
     "maxConcurrent": 2            // 全局并发上限，1..16
   },
@@ -52,7 +51,7 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
     "sources": {
       "<hostDeviceId>": {
         "enabled": true,
-        "models": [],             // 空 = 借该 Host 借出的全部；非空 = 只借这些
+        "models": [],             // 空 = 借该 Host 共享的全部；非空 = 只借这些
         "hostName": "A 的机器名"   // 离线时也保留显示名
       }
     }
@@ -60,9 +59,9 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
 }
 ```
 
-`host.enabled` 是借出总开关（CLI `host-enable` 控制）。`cordis.patch.yml` 里的 `modelShare.enabled` 可整体关掉这项能力。文件变化会被监听并自动重载，改完不需要重启。
+`host.enabled` 是共享总开关（CLI `host-enable` 控制）。`cordis.patch.yml` 里的 `modelShare.enabled` 可整体关掉这项能力。文件变化会被监听并自动重载，改完不需要重启。
 
-旧版本文件里的 `allowedDevices` 与每条规则的 `devices` 会被忽略并丢弃：访问控制统一由「是否允许被控」开关承担，不再维护第二份设备白名单。
+旧版本文件里的 `allowedDevices`、每条规则的 `devices`，以及 `rules: [{ models }]` 结构会被自动迁移：设备字段丢弃（访问控制统一由「是否允许被控」开关承担），规则里的模型合并进扁平的 `models` 列表，因此升级不会丢失已共享的模型。
 
 ### 访问边界与撤销语义
 
@@ -117,21 +116,26 @@ B 端 DSH 模型选择器
 
 ## 代码位置
 
-功能逻辑全部集中在独立目录，上游文件只做最小接线：
+功能逻辑全部集中在独立目录：
 
 ```text
 packages/plugin/src/model-share/
-  protocol.ts        RPC 方法名、capability、zod schema
-  settings-store.ts  策略持久化（原子写 + 文件监听热重载）
-  host.ts            A 端：白名单校验 + 代发推理
-  adapter.ts         B 端：LlmAdapter 实现
-  borrower.ts        B 端：provider 注册/撤销
-  failures.ts        借用失败的分类与提示
-  policy.ts          CLI 命令背后的策略操作
-  index.ts           统一导出
+  protocol.ts             RPC 方法名、capability、zod schema
+  settings-store.ts       策略持久化（原子写 + 文件监听热重载）
+  host.ts                 A 端：共享集合与「允许被控」校验 + 代发推理 + 撤销
+  adapter.ts              B 端：LlmAdapter 实现
+  borrower.ts             B 端：provider 注册/撤销
+  borrower-coordinator.ts B 端运行时：注册、transport、定时器、watcher 的归属者
+  failures.ts             借用失败的分类与提示
+  policy.ts               CLI 命令背后的策略操作
+  index.ts                统一导出
 ```
 
-对上游文件的改动全部带 `// [model-sharing] BEGIN/END` 标记，并集中维护在一份文档中。
+连接与生命周期的归属原则：
+
+- **共享连接的持有者是 `ModelShareHost`**（借出侧）与 `createModelShareTransport`（借用侧），后者把当前连接登记到 `borrowHeld`，供远程工具复用，避免同设备第二条连接挤掉流。
+- **借用侧的一切生命周期由 `BorrowerCoordinator` 拥有**：provider 注册、每个 Host 的 transport、同步定时器、store watcher。`close()` 是唯一出口，服务器切换与插件卸载都只调它。
+- **借出侧的每个 `ModelShareHost` 绑定一条已认证连接**，连接关闭时通过 `closeAll()` 的钩子从 `modelShareHosts` 注销，集合只保留活连接。
 
 ## 验证
 

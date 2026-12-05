@@ -1,5 +1,5 @@
 /**
- * [model-sharing] Borrower side: an LlmAdapter whose "provider" is another DSH
+ * Borrower side: an LlmAdapter whose "provider" is another DSH
  * machine, reached over the Remote Noise channel.
  *
  * The adapter is deliberately thin. It owns no credentials and no endpoint; it

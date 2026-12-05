@@ -75362,10 +75362,9 @@ var configSchema = external_exports.object({
     binary: external_exports.string().trim().min(1).max(4096).optional()
   }).strict().optional(),
   acp: external_exports.object({ enabled: external_exports.boolean().optional(), backends: external_exports.array(external_exports.object({ id: external_exports.string().trim().regex(/^[a-z0-9][a-z0-9._-]{0,31}$/i), enabled: external_exports.boolean().optional(), command: external_exports.string().trim().min(1).max(4096).optional(), args: external_exports.array(external_exports.string().max(4096)).max(32).optional(), cwd: external_exports.string().max(4096).optional() }).strict()).max(12).optional(), backend: external_exports.string().trim().regex(/^[a-z0-9][a-z0-9._-]{0,31}$/i).optional(), command: external_exports.string().trim().min(1).max(4096).optional(), args: external_exports.array(external_exports.string().max(4096)).max(32).optional(), cwd: external_exports.string().max(4096).optional() }).strict().optional(),
-  // [model-sharing] BEGIN — .strict() would reject a config carrying this key.
-  // [model-sharing] Master switch only; grants live in the feature's own store.
+  // .strict() would reject a config carrying this key.
+  // Master switch only; grants live in the feature's own store.
   modelShare: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional()
-  // [model-sharing] END
 }).strict();
 function resolveConfig(input4 = {}, env = process.env) {
   const parsed = configSchema.parse(input4);
@@ -75432,11 +75431,10 @@ function resolveConfig(input4 = {}, env = process.env) {
         };
       })
     },
-    // [model-sharing] BEGIN — default value; index.ts dereferences .enabled.
-    // [model-sharing] On by default: the surface stays inert until the store
+    // default value; index.ts dereferences .enabled.
+    // On by default: the surface stays inert until the store
     // enables a grant on the lending side or a source on the borrowing side.
     modelShare: { enabled: parsed.modelShare?.enabled !== false }
-    // [model-sharing] END
   };
 }
 var LOCAL_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
@@ -94557,7 +94555,6 @@ function isPrivate(ip) {
 
 // packages/plugin/src/client-runtime.ts
 var ClientModeRuntime = class {
-  // [model-sharing] END
   constructor(config2, identities, server, typertGateway, logger2, host, rtcFactoryProvider = loadNodeRtcFactory) {
     this.config = config2;
     this.identities = identities;
@@ -94724,7 +94721,7 @@ var ClientModeRuntime = class {
   }
   sessionTools = new RemoteSessionTools((hostId, signal, query) => this.withToolRemote(hostId, signal, query));
   /**
-   * [model-sharing] Host device id → the connection its borrowing transport is
+   * Host device id → the connection its borrowing transport is
    * currently holding, if any.
    *
    * A peer Host keeps one connection per device and closes the previous one
@@ -94738,9 +94735,9 @@ var ClientModeRuntime = class {
     if (this.closed) throw new ClientModeError("CANCELLED", "The Remote runtime is closed.");
     return this.sessionTools.run(operation, args, signal);
   }
-  // [model-sharing] BEGIN — transport factory + listing call for borrowed models.
+  // transport factory + listing call for borrowed models.
   /**
-   * [model-sharing] A transport bound to one lending Host that **holds its
+   * A transport bound to one lending Host that **holds its
    * connection across the whole borrowed stream**. `withToolRemote` would
    * open and close a fresh background connection per RPC, and the Host keeps
    * stream state per connection — drain on a new connection cannot find the
@@ -115316,7 +115313,7 @@ var DEFAULT_STORE = {
   version: 1,
   host: {
     enabled: false,
-    rules: [],
+    models: [],
     maxConcurrent: 2
   },
   borrower: {
@@ -115337,13 +115334,12 @@ function normalizeStore2(input4) {
   const raw = typeof input4 === "object" && input4 !== null ? input4 : {};
   const hostRaw = typeof raw.host === "object" && raw.host !== null ? raw.host : {};
   const borrowerRaw = typeof raw.borrower === "object" && raw.borrower !== null ? raw.borrower : {};
-  const rules = Array.isArray(hostRaw.rules) ? hostRaw.rules.flatMap((entry) => {
+  const routeList = (value) => Array.isArray(value) ? value.map(normalizeRoute).filter((route) => route !== void 0) : [];
+  const fromRules = Array.isArray(hostRaw.rules) ? hostRaw.rules.flatMap((entry) => {
     if (typeof entry !== "object" || entry === null) return [];
-    const rule = entry;
-    const models = Array.isArray(rule.models) ? [...new Set(rule.models.map(normalizeRoute).filter((route) => route !== void 0))] : [];
-    if (models.length === 0) return [];
-    return [{ models }];
+    return routeList(entry.models);
   }) : [];
+  const models = [.../* @__PURE__ */ new Set([...routeList(hostRaw.models), ...fromRules])];
   const sourcesRaw = typeof borrowerRaw.sources === "object" && borrowerRaw.sources !== null ? borrowerRaw.sources : {};
   const sources = {};
   for (const [deviceId, value] of Object.entries(sourcesRaw)) {
@@ -115360,7 +115356,7 @@ function normalizeStore2(input4) {
     version: 1,
     host: {
       enabled: hostRaw.enabled === true,
-      rules,
+      models,
       maxConcurrent: Number.isFinite(maxConcurrentRaw) ? Math.min(Math.max(maxConcurrentRaw, 1), 16) : DEFAULT_STORE.host.maxConcurrent
     },
     borrower: { sources }
@@ -116158,7 +116154,6 @@ var PluginControlRuntime = class {
     if (options?.onlyIfChanged && (current.hostControl?.enabled ?? true) === enabled) return;
     await this.settings.replace(editableConfig({ ...current, hostControl: { enabled } }));
   }
-  // [model-sharing] BEGIN
   modelShareBinding() {
     const binding = this.modelShare?.();
     if (binding === void 0) {
@@ -116261,7 +116256,6 @@ var PluginControlRuntime = class {
       return { syncAvailable: false, sources: [] };
     }
   }
-  // [model-sharing] END
   currentEditableConfig() {
     if (this.settings === void 0) return editableConfig(this.config);
     try {
@@ -118683,10 +118677,9 @@ var apiMethods = /* @__PURE__ */ new Set([
   "workspace.upload.commit",
   "workspace.upload.abort",
   ...TRANSPORT_UPGRADE_METHODS,
-  // [model-sharing] BEGIN — without these the router answers METHOD_NOT_FOUND.
-  // [model-sharing] Borrowed-model RPCs on the existing encrypted channel.
+  // without these the router answers METHOD_NOT_FOUND.
+  // Borrowed-model RPCs on the existing encrypted channel.
   ...MODEL_SHARE_METHODS
-  // [model-sharing] END
 ]);
 var HOST_CAPABILITIES = [
   "harness.remote.v1",
@@ -118825,10 +118818,9 @@ var RpcRouter = class {
           ...this.dshWeb?.supportsServices() ? [DSH_WEB_SERVICE_CAPABILITY] : [],
           ...this.transportUpgrade === void 0 ? [] : [TRANSPORT_UPGRADE_CAPABILITY],
           ...this.attention === void 0 ? [] : [ATTENTION_INBOX_CAPABILITY],
-          // [model-sharing] BEGIN — clients gate the whole feature on this flag.
-          // [model-sharing] Only advertise lending when this Host can serve it.
+          // clients gate the whole feature on this flag.
+          // Only advertise lending when this Host can serve it.
           ...this.modelShare === void 0 ? [] : [MODEL_SHARE_CAPABILITY]
-          // [model-sharing] END
         ])];
         let workspaceTypes;
         if (this.workspaceTypes !== void 0) {
@@ -118990,14 +118982,13 @@ var RpcRouter = class {
         const { itemIds } = attentionAckUnreadRequestSchema.parse(params);
         return this.requireAttention().ackUnread(itemIds);
       }
-      // [model-sharing] BEGIN — lending dispatch. Every branch re-checks the
+      // lending dispatch. Every branch re-checks the
       // lending policy host-side; a borrower can never widen its own access.
       case "model.share.list":
       case "model.share.open":
       case "model.share.chunk":
       case "model.share.close":
         return this.requireModelShare().call(method, params);
-      // [model-sharing] END
       default:
         if (method.startsWith("session.transfer.")) {
           if (!this.sessionTransfer) throw new RpcError("FEATURE_NOT_SUPPORTED", "Session transfer is unavailable on this Host.");
@@ -119048,14 +119039,12 @@ var RpcRouter = class {
     }
     return this.attention;
   }
-  // [model-sharing] BEGIN
   requireModelShare() {
     if (this.modelShare === void 0) {
       throw new RpcError("FEATURE_NOT_SUPPORTED", "Model lending is disabled on this Host.");
     }
     return this.modelShare;
   }
-  // [model-sharing] END
 };
 var LOGGED_ENDPOINT_METHODS = /* @__PURE__ */ new Set([
   "harness.remote.call",
@@ -123589,7 +123578,7 @@ var HostPluginRuntime = class {
           (event2) => send(createEvent("attention.follow.event", event2))
         ),
         context.enableLargeSecureMessages,
-        // [model-sharing] Lending is per-connection because the grant check
+        // Lending is per-connection because the grant check
         // needs the authenticated peer device id.
         this.modelShareFactory?.(context.peerDeviceId)
       );
@@ -124194,17 +124183,10 @@ function parseRouteKey(key) {
 }
 function grantAllows(policy, provider, model) {
   if (!policy.enabled) return false;
-  const route = `${provider}::${model}`;
-  const wildcard = `${provider}::*`;
-  return policy.rules.some((rule) => rule.models.includes(route) || rule.models.includes(wildcard));
+  return policy.models.includes(`${provider}::${model}`) || policy.models.includes(`${provider}::*`);
 }
 function allowedRoutes(policy) {
-  const routes = /* @__PURE__ */ new Set();
-  if (!policy.enabled) return routes;
-  for (const rule of policy.rules) {
-    for (const route of rule.models) routes.add(route);
-  }
-  return routes;
+  return policy.enabled ? new Set(policy.models) : /* @__PURE__ */ new Set();
 }
 var ModelShareHost = class {
   constructor(llm, store, logger2, deviceId = "", concurrency = { active: 0 }, controlAllowed = () => true) {
@@ -124519,7 +124501,7 @@ var ModelShareHost = class {
    * disturb replies using another.
    */
   applyPolicy(policy) {
-    if (!policy.enabled || policy.rules.length === 0) return this.revokeAll();
+    if (!policy.enabled || policy.models.length === 0) return this.revokeAll();
     let revoked = 0;
     for (const [streamId, active2] of [...this.streams]) {
       if (grantAllows(policy, active2.route.provider, active2.route.model)) continue;
@@ -129090,12 +129072,123 @@ var BorrowerRuntime = class {
   }
 };
 
+// packages/plugin/src/model-share/borrower-coordinator.ts
+var BorrowerCoordinator = class {
+  constructor(options) {
+    this.options = options;
+    this.borrower = new BorrowerRuntime(options.llm, options.store, options.logger);
+    this.stopWatching = options.store.watch((next) => {
+      this.options.applyLendingPolicy(next.host);
+      void this.sync(true);
+    });
+    this.timer = setInterval(() => {
+      void this.sync();
+    }, MODEL_SHARE_SYNC_RETRY_MS);
+    this.timer.unref?.();
+    void this.sync();
+  }
+  borrower;
+  /** Connection-holding transports, one per lending Host. */
+  transports = /* @__PURE__ */ new Map();
+  /** Sync throttle: a working source refreshes slowly, a failing one quickly. */
+  lastSyncAt = /* @__PURE__ */ new Map();
+  lastSyncOk = /* @__PURE__ */ new Map();
+  /** Hosts currently being resynced after a stale-catalog signal. */
+  staleHosts = /* @__PURE__ */ new Set();
+  timer;
+  stopWatching;
+  closed = false;
+  /** Refresh every configured source now (used by the settings endpoint). */
+  resync() {
+    return this.sync(true);
+  }
+  /** Per-source borrow diagnostics for the settings view. */
+  describe() {
+    return this.borrower.describeBorrower();
+  }
+  /**
+   * Reconcile one round.
+   *
+   * `force` bypasses the throttle so a user action (enabling a source, editing
+   * the policy, a stale-catalog signal from the adapter) takes effect at once
+   * instead of up to a minute later.
+   */
+  async sync(force = false) {
+    if (this.closed || this.options.isClosed()) return;
+    const { borrower: policy } = await this.options.store.read();
+    for (const hostId of this.borrower.activeHosts()) {
+      if (policy.sources[hostId]?.enabled !== true) {
+        this.borrower.unregister(hostId);
+        this.lastSyncAt.delete(hostId);
+        this.lastSyncOk.delete(hostId);
+      }
+    }
+    const now = Date.now();
+    for (const [hostId, source] of Object.entries(policy.sources)) {
+      if (!source.enabled) continue;
+      if (!force && !modelShareSyncDue(this.lastSyncAt.get(hostId), this.lastSyncOk.get(hostId), now)) continue;
+      this.lastSyncAt.set(hostId, now);
+      const deviceName = source.hostName ?? hostId;
+      let transport = this.transports.get(hostId);
+      if (transport === void 0 || transport.hostName !== deviceName) {
+        if (transport !== void 0) transport.release?.();
+        transport = this.options.client.createModelShareTransport(hostId, deviceName);
+        this.transports.set(hostId, transport);
+      }
+      await this.borrower.refresh(hostId, deviceName, {
+        ...transport,
+        onStale: (reason) => {
+          this.options.logger?.info("model-share: stale catalog detected", { hostId, reason });
+          this.resyncStale(hostId);
+        }
+      }).then(() => {
+        this.lastSyncOk.set(hostId, this.borrower.describeBorrower().find((entry) => entry.hostId === hostId)?.outcome !== "failed");
+      }).catch(() => {
+        this.lastSyncOk.set(hostId, false);
+      });
+    }
+  }
+  /** Refresh one Host immediately, collapsing concurrent stale signals. */
+  resyncStale(hostId) {
+    if (this.staleHosts.has(hostId)) return;
+    this.staleHosts.add(hostId);
+    void this.sync(true).finally(() => this.staleHosts.delete(hostId));
+  }
+  /**
+   * Dispose everything this coordinator owns.
+   *
+   * Idempotent, and safe to call while a sync round is in flight: transports are
+   * released so their held connections close, and the provider registrations are
+   * withdrawn so a stale provider cannot linger in the selector.
+   */
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    clearInterval(this.timer);
+    try {
+      this.stopWatching();
+    } catch {
+    }
+    for (const transport of this.transports.values()) {
+      try {
+        transport.release?.();
+      } catch {
+      }
+    }
+    this.transports.clear();
+    this.lastSyncAt.clear();
+    this.lastSyncOk.clear();
+    this.staleHosts.clear();
+    this.borrower.close();
+  }
+};
+
 // packages/plugin/src/model-share/policy.ts
 async function setHostSharedModels(store, models) {
   const routes = [...new Set(models.map((model) => model.trim()).filter((model) => model !== ""))];
   const next = await store.update((current) => ({
     ...current,
-    host: { ...current.host, rules: routes.length === 0 ? [] : [{ models: routes }] }
+    host: { ...current.host, models: routes }
   }));
   return {
     ok: true,
@@ -129107,15 +129200,14 @@ async function setHostGrant(store, provider, models) {
   const trimmedProvider = provider.trim();
   if (trimmedProvider === "") return { ok: false, message: "A provider id is required." };
   const trimmedModels = models.map((model) => model.trim()).filter((model) => model !== "");
-  const next = await store.update((current) => {
-    const rule = {
-      models: trimmedModels.length === 0 ? [`${trimmedProvider}::*`] : trimmedModels.map((model) => `${trimmedProvider}::${model}`)
-    };
-    return { ...current, host: { ...current.host, rules: [...current.host.rules, rule] } };
-  });
+  const added = trimmedModels.length === 0 ? [`${trimmedProvider}::*`] : trimmedModels.map((model) => `${trimmedProvider}::${model}`);
+  const next = await store.update((current) => ({
+    ...current,
+    host: { ...current.host, models: [.../* @__PURE__ */ new Set([...current.host.models, ...added])] }
+  }));
   return {
     ok: true,
-    message: `Rule recorded for ${trimmedProvider}: ${trimmedModels.length === 0 ? "all models" : trimmedModels.join(", ")}.`,
+    message: `Shared ${trimmedProvider}: ${trimmedModels.length === 0 ? "all models" : trimmedModels.join(", ")}.`,
     store: next
   };
 }
@@ -129123,7 +129215,7 @@ async function setHostEnabled(store, enabled) {
   const next = await store.update((current) => ({ ...current, host: { ...current.host, enabled } }));
   return {
     ok: true,
-    message: enabled ? "This Host now lends the granted models." : "This Host lends nothing.",
+    message: enabled ? "This Host now shares the selected models." : "This Host shares nothing.",
     store: next
   };
 }
@@ -129179,18 +129271,16 @@ async function setBorrowModels(store, hostId, modelKeys) {
 }
 function describeStore(store) {
   const lines = [];
-  lines.push(`lending: ${store.host.enabled ? "enabled" : "disabled"} (maxConcurrent=${store.host.maxConcurrent})`);
+  lines.push(`sharing: ${store.host.enabled ? "enabled" : "disabled"} (maxConcurrent=${store.host.maxConcurrent})`);
   lines.push("  access: governed by the host-control switch (whether this machine may be controlled)");
-  if (store.host.rules.length === 0) {
+  if (store.host.models.length === 0) {
     lines.push("  shared models: none");
   } else {
-    for (const [index, rule] of store.host.rules.entries()) {
-      const models = rule.models.map((route) => {
-        const separator = route.indexOf("::");
-        return separator <= 0 ? route : `${route.slice(0, separator)}/${route.slice(separator + 2)}`;
-      });
-      lines.push(`  shared #${index + 1}: ${models.join(", ")}`);
-    }
+    const models = store.host.models.map((route) => {
+      const separator = route.indexOf("::");
+      return separator <= 0 ? route : `${route.slice(0, separator)}/${route.slice(separator + 2)}`;
+    });
+    lines.push(`  shared models: ${models.join(", ")}`);
   }
   const sources = Object.entries(store.borrower.sources);
   if (sources.length === 0) {
@@ -129198,7 +129288,7 @@ function describeStore(store) {
   } else {
     lines.push("borrowing:");
     for (const [hostId, source] of sources) {
-      lines.push(`  ${source.hostName ?? hostId}: ${source.enabled ? "enabled" : "disabled"}${source.models.length === 0 ? " (all lent models)" : ` (${source.models.join(", ")})`}`);
+      lines.push(`  ${source.hostName ?? hostId}: ${source.enabled ? "enabled" : "disabled"}${source.models.length === 0 ? " (all shared models)" : ` (${source.models.join(", ")})`}`);
     }
   }
   return lines.join("\n");
@@ -130480,11 +130570,8 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
   let startup;
   let replacement;
   let controlRuntime;
-  const modelShareBorrowers = [];
   const lendingConcurrency = { active: 0 };
-  let borrowerSync;
-  let borrowerSyncOnStale;
-  let borrowDispose;
+  let borrowCoordinator;
   let modelShareStore;
   const modelShareHosts = /* @__PURE__ */ new Set();
   const applyLendingPolicy = (policy) => {
@@ -130532,7 +130619,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
     const subprocess = ctx.get("subprocess", false);
     const schedule = safeGetService2(ctx, "schedule") ?? safeGetService2(rootContext(ctx), "schedule");
     const createRuntimes = (nextConfig) => {
-      borrowDispose = void 0;
+      borrowCoordinator = void 0;
       const hostIdentities = new IdentityStore({
         directory: nextConfig.serverUrl === void 0 ? defaultIdentityDirectory : serverStorageDirectory(defaultIdentityDirectory, nextConfig.serverUrl, "host"),
         role: "host"
@@ -130582,11 +130669,10 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
           const attachments = safeGetService2(ctx, "attachments") ?? safeGetService2(rootContext(ctx), "attachments");
           return attachments?.fileHostPath?.(ref);
         },
-        // [model-sharing] BEGIN — appended HostPluginRuntime argument; upstream
+        // appended HostPluginRuntime argument; upstream
         // ends the list at the attachment path resolver above.
-        // [model-sharing] Lending factory for this Host connection.
+        // Lending factory for this Host connection.
         lendingFactory
-        // [model-sharing] END
       );
       let nextClientRuntime;
       if (nextConfig.serverUrl !== void 0 && connection !== void 0) {
@@ -130605,74 +130691,14 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
       }
       const llmRegistry = ctx.get("llm", false);
       if (modelShareEnabled && llmRegistry !== void 0 && nextClientRuntime !== void 0) {
-        const borrower = new BorrowerRuntime(llmRegistry, activeStore, logger2);
-        modelShareBorrowers.push(borrower);
-        const clientRuntimeForSync = nextClientRuntime;
-        const syncTransports = /* @__PURE__ */ new Map();
-        const lastSyncAt = /* @__PURE__ */ new Map();
-        const lastSyncOk = /* @__PURE__ */ new Map();
-        const syncBorrowed = async (force = false) => {
-          if (closed) return;
-          const { borrower: policy } = await activeStore.read();
-          for (const hostId of borrower.activeHosts()) {
-            if (policy.sources[hostId]?.enabled !== true) {
-              borrower.unregister(hostId);
-              lastSyncAt.delete(hostId);
-              lastSyncOk.delete(hostId);
-            }
-          }
-          const now = Date.now();
-          for (const [hostId, source] of Object.entries(policy.sources)) {
-            if (!source.enabled) continue;
-            if (!force && !modelShareSyncDue(lastSyncAt.get(hostId), lastSyncOk.get(hostId), now)) continue;
-            lastSyncAt.set(hostId, now);
-            const deviceName = source.hostName ?? hostId;
-            let transport = syncTransports.get(hostId);
-            if (transport === void 0 || transport.hostName !== deviceName) {
-              transport = clientRuntimeForSync.createModelShareTransport(hostId, deviceName);
-              syncTransports.set(hostId, transport);
-            }
-            await borrower.refresh(hostId, deviceName, {
-              ...transport,
-              onStale: (reason) => {
-                logger2.info("model-share: stale catalog detected", { hostId, reason });
-                borrowerSyncOnStale?.(hostId);
-              }
-            }).then(() => {
-              lastSyncOk.set(hostId, borrower.describeBorrower().find((entry) => entry.hostId === hostId)?.outcome !== "failed");
-            }).catch(() => {
-              lastSyncOk.set(hostId, false);
-            });
-          }
-        };
-        void syncBorrowed();
-        borrowerSync = () => syncBorrowed(true);
-        activeStore.watch((next) => {
-          applyLendingPolicy(next.host);
-          void syncBorrowed(true);
+        borrowCoordinator = new BorrowerCoordinator({
+          llm: llmRegistry,
+          store: activeStore,
+          client: nextClientRuntime,
+          logger: logger2,
+          applyLendingPolicy,
+          isClosed: () => closed
         });
-        const syncTimer = setInterval(() => {
-          void syncBorrowed();
-        }, MODEL_SHARE_SYNC_RETRY_MS);
-        syncTimer.unref?.();
-        const previousDispose = borrower.close.bind(borrower);
-        borrower.close = () => {
-          clearInterval(syncTimer);
-          for (const transport of syncTransports.values()) transport.release?.();
-          syncTransports.clear();
-          previousDispose();
-        };
-        const staleHosts = /* @__PURE__ */ new Set();
-        borrowerSyncOnStale = (hostId) => {
-          if (staleHosts.has(hostId)) return;
-          staleHosts.add(hostId);
-          void syncBorrowed(true).finally(() => staleHosts.delete(hostId));
-        };
-        borrowDispose = () => {
-          borrowerSync = void 0;
-          borrowerSyncOnStale = void 0;
-          borrower.close();
-        };
       }
       return { runtime: nextRuntime, clientRuntime: nextClientRuntime };
     };
@@ -130715,10 +130741,10 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
           }
         }
         try {
-          borrowDispose?.();
+          borrowCoordinator?.close();
         } catch {
         }
-        borrowDispose = void 0;
+        borrowCoordinator = void 0;
         const shutdown = await Promise.allSettled([clientRuntime?.close(), runtime?.close()]);
         const failure4 = shutdown.find((result) => result.status === "rejected");
         if (failure4?.status === "rejected") throw failure4.reason;
@@ -130758,32 +130784,25 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
       pluginUpgrade,
       true,
       logStore,
-      // [model-sharing] BEGIN — appended PluginControlRuntime argument; the
-      // class declares no parameter for it upstream.
-      // [model-sharing] Lazy binding so server switches recreate the store
-      // and the borrower providers can be resynced after a policy edit.
-      // `describe` reports per-source borrow diagnostics: without a client
-      // runtime the sync can never run, which the settings UI must surface.
+      // Appended PluginControlRuntime argument; the class declares no
+      // parameter for it upstream. Lazy so a server switch recreates the
+      // store and the control layer picks up the current coordinator.
       () => modelShareStore === void 0 ? void 0 : {
         store: modelShareStore,
         llm: ctx.get("llm", false),
-        resync: () => borrowerSync?.() ?? Promise.resolve(),
-        // A settings write can switch lending off or clear the shared
-        // models; abort streams already running so a revoked peer stops
-        // consuming this machine immediately instead of at the next check.
-        // A settings write can remove a shared model or switch lending
-        // off. Apply the resulting policy to streams already running: only
-        // those that lost authorization are aborted, so removing one model
-        // does not disturb a reply using another.
+        resync: () => borrowCoordinator?.resync() ?? Promise.resolve(),
+        // A settings write can remove a shared model or switch sharing off.
+        // Apply the resulting policy to streams already running: only those
+        // that lost authorization are aborted, so removing one model does
+        // not disturb a reply using another.
         applyPolicy: applyLendingPolicy,
         describe: () => ({
-          // A ClientModeRuntime is the prerequisite for the borrower sync
+          // A Client runtime is the prerequisite for the borrow sync
           // transport; without it borrowed models can never appear.
           syncAvailable: clientRuntime !== void 0,
-          sources: modelShareBorrowers.flatMap((borrower) => borrower.describeBorrower())
+          sources: borrowCoordinator?.describe() ?? []
         })
       }
-      // [model-sharing] END
     );
     if (initialStorageError !== void 0) {
       controlRuntime?.setStartupFailure(initialStorageError, { storageAvailable: false });
@@ -130837,17 +130856,10 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
       clientActive = false;
       updateChecker.stop();
       try {
-        borrowDispose?.();
+        borrowCoordinator?.close();
       } catch {
       }
-      borrowDispose = void 0;
-      for (const borrower of modelShareBorrowers.splice(0)) {
-        try {
-          borrower.close();
-        } catch {
-        }
-      }
-      borrowerSync = void 0;
+      borrowCoordinator = void 0;
       await disposeControl?.();
       await replacement?.catch(() => void 0);
       await clientRuntime?.close();

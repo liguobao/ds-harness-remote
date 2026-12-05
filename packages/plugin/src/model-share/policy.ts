@@ -1,5 +1,5 @@
 /**
- * [model-sharing] Operator surface for lending and borrowing policy.
+ * Operator surface for lending and borrowing policy.
  *
  * The Remote plugin ships no configuration UI of its own for this feature, so
  * the store is edited through this small command layer and through the JSON
@@ -19,7 +19,7 @@ export interface PolicyCommandResult {
  *
  * Access is not configured here: the plugin's host-control switch decides
  * whether this machine may be used remotely at all, and the Remote account
- * membership authenticates whoever connects. Lending only needs to know which
+ * membership authenticates whoever connects. Sharing only needs to know which
  * models to expose.
  */
 export async function setHostSharedModels(
@@ -29,7 +29,7 @@ export async function setHostSharedModels(
   const routes = [...new Set(models.map(model => model.trim()).filter(model => model !== ''))]
   const next = await store.update(current => ({
     ...current,
-    host: { ...current.host, rules: routes.length === 0 ? [] : [{ models: routes }] },
+    host: { ...current.host, models: routes },
   }))
   return {
     ok: true,
@@ -41,9 +41,9 @@ export async function setHostSharedModels(
 }
 
 /**
- * `model-share host-grant <provider> [model...]` — add one rule sharing the
- * provider's models (all of them when no model list is given) with every
- * authorized peer, subject to this machine's host-control switch.
+ * `model-share host-grant <provider> [model...]` — add a provider's models to
+ * the shared set (all of them when no model list is given), subject to this
+ * machine's host-control switch.
  */
 export async function setHostGrant(
   store: ModelShareStoreFile,
@@ -53,27 +53,26 @@ export async function setHostGrant(
   const trimmedProvider = provider.trim()
   if (trimmedProvider === '') return { ok: false, message: 'A provider id is required.' }
   const trimmedModels = models.map(model => model.trim()).filter(model => model !== '')
-  const next = await store.update(current => {
-    const rule = {
-      models: trimmedModels.length === 0
-        ? [`${trimmedProvider}::*`]
-        : trimmedModels.map(model => `${trimmedProvider}::${model}`),
-    }
-    return { ...current, host: { ...current.host, rules: [...current.host.rules, rule] } }
-  })
+  const added = trimmedModels.length === 0
+    ? [`${trimmedProvider}::*`]
+    : trimmedModels.map(model => `${trimmedProvider}::${model}`)
+  const next = await store.update(current => ({
+    ...current,
+    host: { ...current.host, models: [...new Set([...current.host.models, ...added])] },
+  }))
   return {
     ok: true,
-    message: `Rule recorded for ${trimmedProvider}: ${trimmedModels.length === 0 ? 'all models' : trimmedModels.join(', ')}.`,
+    message: `Shared ${trimmedProvider}: ${trimmedModels.length === 0 ? 'all models' : trimmedModels.join(', ')}.`,
     store: next,
   }
 }
 
-/** `model-share host-enable true|false` — master lending switch. */
+/** `model-share host-enable true|false` — master sharing switch. */
 export async function setHostEnabled(store: ModelShareStoreFile, enabled: boolean): Promise<PolicyCommandResult> {
   const next = await store.update(current => ({ ...current, host: { ...current.host, enabled } }))
   return {
     ok: true,
-    message: enabled ? 'This Host now lends the granted models.' : 'This Host lends nothing.',
+    message: enabled ? 'This Host now shares the selected models.' : 'This Host shares nothing.',
     store: next,
   }
 }
@@ -159,18 +158,16 @@ export async function setBorrowModels(
 /** Render the effective policy for terminal inspection. */
 export function describeStore(store: ModelShareStore): string {
   const lines: string[] = []
-  lines.push(`lending: ${store.host.enabled ? 'enabled' : 'disabled'} (maxConcurrent=${store.host.maxConcurrent})`)
+  lines.push(`sharing: ${store.host.enabled ? 'enabled' : 'disabled'} (maxConcurrent=${store.host.maxConcurrent})`)
   lines.push('  access: governed by the host-control switch (whether this machine may be controlled)')
-  if (store.host.rules.length === 0) {
+  if (store.host.models.length === 0) {
     lines.push('  shared models: none')
   } else {
-    for (const [index, rule] of store.host.rules.entries()) {
-      const models = rule.models.map(route => {
-        const separator = route.indexOf('::')
-        return separator <= 0 ? route : `${route.slice(0, separator)}/${route.slice(separator + 2)}`
-      })
-      lines.push(`  shared #${index + 1}: ${models.join(', ')}`)
-    }
+    const models = store.host.models.map(route => {
+      const separator = route.indexOf('::')
+      return separator <= 0 ? route : `${route.slice(0, separator)}/${route.slice(separator + 2)}`
+    })
+    lines.push(`  shared models: ${models.join(', ')}`)
   }
   const sources = Object.entries(store.borrower.sources)
   if (sources.length === 0) {
@@ -178,7 +175,7 @@ export function describeStore(store: ModelShareStore): string {
   } else {
     lines.push('borrowing:')
     for (const [hostId, source] of sources) {
-      lines.push(`  ${source.hostName ?? hostId}: ${source.enabled ? 'enabled' : 'disabled'}${source.models.length === 0 ? ' (all lent models)' : ` (${source.models.join(', ')})`}`)
+      lines.push(`  ${source.hostName ?? hostId}: ${source.enabled ? 'enabled' : 'disabled'}${source.models.length === 0 ? ' (all shared models)' : ` (${source.models.join(', ')})`}`)
     }
   }
   return lines.join('\n')

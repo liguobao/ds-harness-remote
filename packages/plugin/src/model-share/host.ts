@@ -1,5 +1,5 @@
 /**
- * [model-sharing] Host side: resolve what this machine lends, and re-drive an
+ * Host side: resolve what this machine lends, and re-drive an
  * approved borrower request through the local `ctx.llm` service.
  *
  * The Host is the only side that ever touches provider credentials. A borrower
@@ -37,7 +37,7 @@ export interface LlmModelLike {
   id: string
   name?: string
   /**
-   * [model-sharing] The runtime's `LlmResolvedModelInfo` nests capacity as
+   * The runtime's `LlmResolvedModelInfo` nests capacity as
    * `context.contextWindow` and the output cap as `defaultMaxTokens`; the
    * flat shapes here are tolerated too so direct-catalog entries (which do
    * carry flat fields) keep working.
@@ -102,28 +102,21 @@ export function parseRouteKey(key: string): { provider: string; model: string } 
 }
 
 /**
- * Decide whether `provider/model` is lent at all.
+ * Decide whether `provider/model` is shared.
  *
  * Access is not per-device: the plugin's host-control switch is the authority
  * for "this machine may be controlled", and the authenticated peer plus account
  * membership is the outer transport gate. Lending therefore only asks whether
- * the master switch is on and whether any rule shares this route.
+ * the master switch is on and whether this route is in the shared set.
  */
 export function grantAllows(policy: HostLendingPolicy, provider: string, model: string): boolean {
   if (!policy.enabled) return false
-  const route = `${provider}::${model}`
-  const wildcard = `${provider}::*`
-  return policy.rules.some(rule => rule.models.includes(route) || rule.models.includes(wildcard))
+  return policy.models.includes(`${provider}::${model}`) || policy.models.includes(`${provider}::*`)
 }
 
-/** Model routes shared by this Host, as the union of every rule. */
+/** Model routes shared by this Host. */
 export function allowedRoutes(policy: HostLendingPolicy): Set<string> {
-  const routes = new Set<string>()
-  if (!policy.enabled) return routes
-  for (const rule of policy.rules) {
-    for (const route of rule.models) routes.add(route)
-  }
-  return routes
+  return policy.enabled ? new Set(policy.models) : new Set<string>()
 }
 
 export class ModelShareHost {
@@ -364,7 +357,7 @@ export class ModelShareHost {
       }
       if (active.finished === undefined) active.finished = { reason: 'stop' }
     } catch (error: unknown) {
-      // [model-sharing] Anything escaping the local stream is the Host's own
+      // Anything escaping the local stream is the Host's own
       // failure; the borrower must not see a raw internal error code.
       const failure = safeProviderFailure(error)
       active.finished = {
@@ -506,8 +499,8 @@ export class ModelShareHost {
    * disturb replies using another.
    */
   applyPolicy(policy: HostLendingPolicy): number {
-    // Nothing may be lent at all: same outcome as an explicit revocation.
-    if (!policy.enabled || policy.rules.length === 0) return this.revokeAll()
+    // Nothing may be shared at all: same outcome as an explicit revocation.
+    if (!policy.enabled || policy.models.length === 0) return this.revokeAll()
     let revoked = 0
     for (const [streamId, active] of [...this.streams]) {
       if (grantAllows(policy, active.route.provider, active.route.model)) continue

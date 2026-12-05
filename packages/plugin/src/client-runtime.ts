@@ -62,11 +62,10 @@ import type { TypertGatewayLike } from './typert-gateway-contract.js'
 import { TypertGatewaySwitch } from './typert-gateway-switch.js'
 import type { WeriftFactoryOptions } from './werift-rtc.js'
 import { loadNodeRtcFactory } from './werift-rtc.js'
-// [model-sharing] BEGIN — sole import of the lending/borrowing module here.
-// [model-sharing] Borrowed-model transport types.
+// sole import of the lending/borrowing module here.
+// Borrowed-model transport types.
 import type { BorrowTransport, SharedModel } from './model-share/index.js'
 import { modelShareChunkResponseSchema, modelShareListResponseSchema, modelShareOpenResponseSchema } from './model-share/protocol.js'
-// [model-sharing] END
 
 export class ClientModeRuntime {
   private async connect(targetDeviceId: string, signal?: AbortSignal): Promise<ConnectedRemote> {
@@ -153,7 +152,7 @@ export class ClientModeRuntime {
   private readonly sessionTools = new RemoteSessionTools((hostId, signal, query) => this.withToolRemote(hostId, signal, query))
 
   /**
-   * [model-sharing] Host device id → the connection its borrowing transport is
+   * Host device id → the connection its borrowing transport is
    * currently holding, if any.
    *
    * A peer Host keeps one connection per device and closes the previous one
@@ -169,9 +168,9 @@ export class ClientModeRuntime {
     return this.sessionTools.run(operation, args, signal)
   }
 
-  // [model-sharing] BEGIN — transport factory + listing call for borrowed models.
+  // transport factory + listing call for borrowed models.
   /**
-   * [model-sharing] A transport bound to one lending Host that **holds its
+   * A transport bound to one lending Host that **holds its
    * connection across the whole borrowed stream**. `withToolRemote` would
    * open and close a fresh background connection per RPC, and the Host keeps
    * stream state per connection — drain on a new connection cannot find the
@@ -322,7 +321,6 @@ export class ClientModeRuntime {
     }
   }
 
-  // [model-sharing] END
 
   constructor(
     private readonly config: ResolvedConfig,
@@ -804,7 +802,7 @@ export class ClientModeRuntime {
       this.assertHostAuthorizationForDeviceDiscovery()
       return result
     }
-    // [model-sharing] A borrowed reply may be streaming to this Host over the
+    // A borrowed reply may be streaming to this Host over the
     // connection its transport holds. Joining that connection (instead of
     // opening a competing one) keeps the stream alive: the Host would close it
     // as soon as a second connection for this device arrived.

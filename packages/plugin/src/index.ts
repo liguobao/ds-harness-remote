@@ -27,17 +27,15 @@ import { HostLogStore, resolveHostLogPath } from './host-log-store.js'
 import { SafeLogger, type LogLevel } from './logging.js'
 import { safeStartupError } from './safe-error.js'
 import { HostPluginRuntime } from './service.js'
-// [model-sharing] Cross-device model lending/borrowing.
+// Cross-device model sharing: the lending side plus the borrow coordinator.
 import {
-  BorrowerRuntime,
-  MODEL_SHARE_SYNC_RETRY_MS,
-  modelShareSyncDue,
   ModelShareHost,
   ModelShareStoreFile,
   type LlmLike,
   type LlmRegistryLike,
   type HostLendingPolicy,
 } from './model-share/index.js'
+import { BorrowerCoordinator } from './model-share/borrower-coordinator.js'
 import type { ScheduleCreateService } from './harness-remote-bridge.js'
 import { ClientServerApi } from './server-api.js'
 import { ServerCredentialStore } from './server-credentials.js'
@@ -334,18 +332,15 @@ async function activate(
   let startup: Promise<void> | undefined
   let replacement: Promise<{ client: ClientModeRuntime | undefined; host: HostPluginRuntime }> | undefined
   let controlRuntime: PluginControlRuntime | undefined
-  // [model-sharing] Borrow-side runtimes and the last sync trigger.
-  const modelShareBorrowers: BorrowerRuntime[] = []
+  // Lending shares concurrency across connections; borrowing is owned by a
+  // coordinator bound to the current Client runtime.
   const lendingConcurrency = { active: 0 }
-  let borrowerSync: (() => Promise<void>) | undefined
-  /** Immediate resync trigger when a borrowed call reveals a stale catalog. */
-  let borrowerSyncOnStale: ((hostId: string) => void) | undefined
   /**
-   * Disposes the borrow runtime created alongside one Client runtime. Assigned
-   * by `createRuntimes` and invoked on a server switch so timers, registrations
-   * and connections do not outlive the Client runtime that owns them.
+   * Owns the borrow side for exactly one Client runtime: registrations,
+   * transports, timer and file watcher. Replaced (and the previous one closed)
+   * on a server switch so nothing outlives the runtime that created it.
    */
-  let borrowDispose: (() => void) | undefined
+  let borrowCoordinator: BorrowerCoordinator | undefined
   /** Recreated on server switches, so the control layer resolves it lazily. */
   let modelShareStore: ModelShareStoreFile | undefined
   /**
@@ -422,16 +417,16 @@ async function activate(
       ?? safeGetService(rootContext(ctx), 'schedule')) as ScheduleCreateService | undefined
 
     const createRuntimes = (nextConfig: ResolvedConfig) => {
-      // A new Client runtime owns a fresh borrow runtime; the previous one was
-      // already disposed by the caller, so start from a clean slot here.
-      borrowDispose = undefined
+      // A new Client runtime owns a fresh borrow coordinator; the previous one
+      // was already closed by the caller, so start from a clean slot here.
+      borrowCoordinator = undefined
       const hostIdentities = new IdentityStore({
         directory: nextConfig.serverUrl === undefined
           ? defaultIdentityDirectory
           : serverStorageDirectory(defaultIdentityDirectory, nextConfig.serverUrl, 'host'),
         role: 'host',
       })
-      // [model-sharing] BEGIN — one store for both directions; one lending
+      // one store for both directions; one lending
       // factory per connection (bound to the authenticated peer device).
       const modelShareEnabled = nextConfig.modelShare.enabled
       const activeStore = new ModelShareStoreFile(defaultIdentityDirectory)
@@ -460,7 +455,6 @@ async function activate(
             return host
           }
         : undefined
-      // [model-sharing] END
       const nextRuntime = new HostPluginRuntime(
         nextConfig,
         hostIdentities,
@@ -487,11 +481,10 @@ async function activate(
             { fileHostPath?(ref: MessageFileAttachment): string | undefined } | undefined
           return attachments?.fileHostPath?.(ref)
         },
-        // [model-sharing] BEGIN — appended HostPluginRuntime argument; upstream
+        // appended HostPluginRuntime argument; upstream
         // ends the list at the attachment path resolver above.
-        // [model-sharing] Lending factory for this Host connection.
+        // Lending factory for this Host connection.
         lendingFactory,
-        // [model-sharing] END
       )
 
       let nextClientRuntime: ClientModeRuntime | undefined
@@ -510,119 +503,21 @@ async function activate(
         )
       }
 
-      // [model-sharing] BEGIN — borrow-side wiring. A provider appears in the
-      // local selector only when this machine both enables the source and the
-      // Host still lends the model; both sides are consulted on every sync.
+      // Borrow-side wiring: a provider appears in the local selector only when
+      // this machine enables the source and the Host still shares the model.
+      // The coordinator owns every piece with a lifetime (registrations,
+      // transports, timer, file watcher), so a server switch disposes them all.
       const llmRegistry = ctx.get('llm', false) as LlmRegistryLike | undefined
       if (modelShareEnabled && llmRegistry !== undefined && nextClientRuntime !== undefined) {
-        const borrower = new BorrowerRuntime(llmRegistry, activeStore, logger)
-        modelShareBorrowers.push(borrower)
-        const clientRuntimeForSync = nextClientRuntime
-        /** Connection-holding transports, one per lending Host. */
-        const syncTransports = new Map<string, ReturnType<typeof clientRuntimeForSync.createModelShareTransport>>()
-        /**
-         * Sync schedule: a source that works refreshes slowly (the lender's
-         * catalog changes rarely); a failing source backs off faster so a
-         * newly-enabled borrow or a returning Host shows up quickly. Config
-         * edits sync immediately through `modelshare.set` → resync.
-         */
-        const lastSyncAt = new Map<string, number>()
-        const lastSyncOk = new Map<string, boolean>()
-        /**
-         * `force` bypasses the throttle. It is used when something the user
-         * just did must take effect now — enabling a source, editing a rule,
-         * or the adapter reporting a stale catalog — instead of waiting for
-         * the next periodic tick (up to a full minute).
-         */
-        const syncBorrowed = async (force = false): Promise<void> => {
-          if (closed) return
-          const { borrower: policy } = await activeStore.read()
-          // Withdraw sources that are no longer configured, so disabling a
-          // source takes effect without waiting for a restart.
-          for (const hostId of borrower.activeHosts()) {
-            if (policy.sources[hostId]?.enabled !== true) {
-              borrower.unregister(hostId)
-              lastSyncAt.delete(hostId)
-              lastSyncOk.delete(hostId)
-            }
-          }
-          const now = Date.now()
-          for (const [hostId, source] of Object.entries(policy.sources)) {
-            if (!source.enabled) continue
-            // Fresh result: wait the long interval. Recent failure: retry on
-            // the short interval so recovery is quick. A forced sync skips
-            // both so a user action is reflected immediately.
-            if (!force && !modelShareSyncDue(lastSyncAt.get(hostId), lastSyncOk.get(hostId), now)) continue
-            lastSyncAt.set(hostId, now)
-            const deviceName = source.hostName ?? hostId
-            // One transport per Host for the runtime's lifetime: it holds the
-            // borrowed-stream connection, so re-creating it every sync round
-            // would drop and re-establish that connection each time.
-            let transport = syncTransports.get(hostId)
-            if (transport === undefined || transport.hostName !== deviceName) {
-              transport = clientRuntimeForSync.createModelShareTransport(hostId, deviceName)
-              syncTransports.set(hostId, transport)
-            }
-            await borrower.refresh(hostId, deviceName, {
-              ...transport,
-              onStale: reason => {
-                logger.info('model-share: stale catalog detected', { hostId, reason })
-                borrowerSyncOnStale?.(hostId)
-              },
-            }).then(() => {
-              lastSyncOk.set(hostId, borrower.describeBorrower().find(entry => entry.hostId === hostId)?.outcome !== 'failed')
-            }).catch(() => {
-              lastSyncOk.set(hostId, false)
-            })
-          }
-        }
-        // Run once at startup, then on every policy-file change so the CLI and
-        // a hand-edited JSON take effect without restarting the Harness.
-        void syncBorrowed()
-        // A policy edit is a user action: refresh every source immediately
-        // rather than waiting for the periodic tick.
-        borrowerSync = () => syncBorrowed(true)
-        activeStore.watch(next => {
-          // A hand-edited JSON can also remove a model or switch lending off.
-          // Apply the new policy to open streams: only the ones that lost
-          // authorization are aborted.
-          applyLendingPolicy(next.host)
-          void syncBorrowed(true)
+        borrowCoordinator = new BorrowerCoordinator({
+          llm: llmRegistry,
+          store: activeStore,
+          client: nextClientRuntime,
+          logger,
+          applyLendingPolicy,
+          isClosed: () => closed,
         })
-        // Periodic catch-up: the lender's catalog can change while this side
-        // is idle (grants added or removed remotely). Only sources with an
-        // enabled borrow relationship generate traffic; pairs without one stay
-        // completely idle.
-        const syncTimer = setInterval(() => { void syncBorrowed() }, MODEL_SHARE_SYNC_RETRY_MS)
-        ;(syncTimer as unknown as { unref?: () => void }).unref?.()
-        const previousDispose = borrower.close.bind(borrower)
-        borrower.close = () => {
-          clearInterval(syncTimer)
-          for (const transport of syncTransports.values()) transport.release?.()
-          syncTransports.clear()
-          previousDispose()
-        }
-        // [model-sharing] Stale catalog detected mid-call (the lender changed
-        // its rules): refresh that Host immediately instead of waiting for the
-        // next tick.
-        const staleHosts = new Set<string>()
-        borrowerSyncOnStale = (hostId: string): void => {
-          if (staleHosts.has(hostId)) return
-          staleHosts.add(hostId)
-          void syncBorrowed(true).finally(() => staleHosts.delete(hostId))
-        }
-        // This borrow runtime belongs to *this* Client runtime: its timers,
-        // registrations, transports and store watcher must die with it, not at
-        // whole-plugin shutdown. A server switch disposes it here so an old
-        // provider cannot linger in the selector and two sync loops cannot
-        // race over the same Hosts.
-        borrowDispose = () => {
-          borrowerSync = undefined
-          borrowerSyncOnStale = undefined
-          borrower.close()
-        }
       }
-      // [model-sharing] END
 
       return { runtime: nextRuntime, clientRuntime: nextClientRuntime }
     }
@@ -668,11 +563,11 @@ async function activate(
             try { host.revokeAll() } catch { /* best-effort */ }
           }
         }
-        // Tear down the borrow runtime that belongs to the outgoing Client
+        // Tear down the borrow side that belongs to the outgoing Client
         // runtime: its timer, file watcher, provider registrations and held
         // connections must not survive into the new configuration.
-        try { borrowDispose?.() } catch { /* best-effort */ }
-        borrowDispose = undefined
+        try { borrowCoordinator?.close() } catch { /* best-effort */ }
+        borrowCoordinator = undefined
         // Stop both authorities before loading identities scoped to another Server.
         const shutdown = await Promise.allSettled([clientRuntime?.close(), runtime?.close()])
         const failure = shutdown.find(result => result.status === 'rejected')
@@ -716,32 +611,25 @@ async function activate(
           pluginUpgrade,
           true,
           logStore,
-          // [model-sharing] BEGIN — appended PluginControlRuntime argument; the
-          // class declares no parameter for it upstream.
-          // [model-sharing] Lazy binding so server switches recreate the store
-          // and the borrower providers can be resynced after a policy edit.
-          // `describe` reports per-source borrow diagnostics: without a client
-          // runtime the sync can never run, which the settings UI must surface.
+          // Appended PluginControlRuntime argument; the class declares no
+          // parameter for it upstream. Lazy so a server switch recreates the
+          // store and the control layer picks up the current coordinator.
           () => modelShareStore === undefined ? undefined : {
             store: modelShareStore,
             llm: ctx.get('llm', false) as LlmLike | undefined,
-            resync: () => borrowerSync?.() ?? Promise.resolve(),
-            // A settings write can switch lending off or clear the shared
-            // models; abort streams already running so a revoked peer stops
-            // consuming this machine immediately instead of at the next check.
-            // A settings write can remove a shared model or switch lending
-            // off. Apply the resulting policy to streams already running: only
-            // those that lost authorization are aborted, so removing one model
-            // does not disturb a reply using another.
+            resync: () => borrowCoordinator?.resync() ?? Promise.resolve(),
+            // A settings write can remove a shared model or switch sharing off.
+            // Apply the resulting policy to streams already running: only those
+            // that lost authorization are aborted, so removing one model does
+            // not disturb a reply using another.
             applyPolicy: applyLendingPolicy,
             describe: () => ({
-              // A ClientModeRuntime is the prerequisite for the borrower sync
+              // A Client runtime is the prerequisite for the borrow sync
               // transport; without it borrowed models can never appear.
               syncAvailable: clientRuntime !== undefined,
-              sources: modelShareBorrowers.flatMap(borrower => borrower.describeBorrower()),
+              sources: borrowCoordinator?.describe() ?? [],
             }),
           },
-          // [model-sharing] END
         )
     if (initialStorageError !== undefined) {
       controlRuntime?.setStartupFailure(initialStorageError, { storageAvailable: false })
@@ -801,19 +689,11 @@ async function activate(
       closed = true
       clientActive = false
       updateChecker.stop()
-      // [model-sharing] Withdraw borrowed providers before the runtimes that
-      // serve them go away, so the selector never keeps dead entries. The
-      // current borrow runtime owns everything that needs disposing.
-      try { borrowDispose?.() } catch { /* best-effort */ }
-      borrowDispose = undefined
-      for (const borrower of modelShareBorrowers.splice(0)) {
-        try {
-          borrower.close()
-        } catch {
-          // Best-effort: a failed disposal must not block plugin shutdown.
-        }
-      }
-      borrowerSync = undefined
+      // Withdraw borrowed providers before the runtimes that serve them go
+      // away, so the selector never keeps dead entries. The coordinator owns
+      // everything that needs disposing.
+      try { borrowCoordinator?.close() } catch { /* best-effort */ }
+      borrowCoordinator = undefined
       await disposeControl?.()
       await replacement?.catch(() => undefined)
       await clientRuntime?.close()

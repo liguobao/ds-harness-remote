@@ -32,16 +32,14 @@ import { isValidAcpBackendId } from './acp/method-policy.js'
 import { defaultCheckExecutable, installOrConfigureBackend, isBuiltinAcpBackend, lookupSystemPath } from './acp/backend-installer.js'
 import type { AcpAuthDiagnostic } from '@dsh-remote/protocol'
 import type { HostLogSnapshot, HostLogStore, PluginLogFilter } from './host-log-store.js'
-// [model-sharing] BEGIN
 import {
   normalizeStore,
   type ModelShareStore,
 } from './model-share/settings-store.js'
 import type { BorrowerHostStatus } from './model-share/borrower.js'
 import type { LlmLike } from './model-share/host.js'
-// [model-sharing] END
 
-/** [model-sharing] Everything the settings page needs for one view. */
+/** Everything the settings page needs for one view. */
 export interface ModelShareView {
   store: ModelShareStore
   /** Devices this account can lend to / borrow from. */
@@ -169,7 +167,7 @@ export class PluginControlRuntime {
     private readonly useDefaultStorage = false,
     private readonly logStore?: HostLogStore,
     /**
-     * [model-sharing] Lazy binding: the store and identity directory are
+     * Lazy binding: the store and identity directory are
      * recreated on server switches, so resolve them per request.
      */
     private readonly modelShare?: () => {
@@ -258,10 +256,8 @@ export class PluginControlRuntime {
       if (endpoint === 'settings.identity.reset') return ok(await this.resetIdentity(payload))
       if (endpoint === 'settings.logs.get') return ok(await this.getLogs(payload))
       if (endpoint === 'settings.logs.clear') return ok(await this.clearLogs())
-      // [model-sharing] BEGIN
       if (endpoint === 'modelshare.get') return ok(await this.modelShareGet())
       if (endpoint === 'modelshare.set') return ok(await this.modelShareSet(payload))
-      // [model-sharing] END
       if (endpoint === 'host.authorization.set' && this.client !== undefined) {
         const value = record(payload)
         if (typeof value.enabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'Host authorization state is required.')
@@ -888,7 +884,6 @@ export class PluginControlRuntime {
     await this.settings.replace(editableConfig({ ...current, hostControl: { enabled } }))
   }
 
-  // [model-sharing] BEGIN
   private modelShareBinding(): NonNullable<ReturnType<NonNullable<typeof this.modelShare>>> {
     const binding = this.modelShare?.()
     if (binding === undefined) {
@@ -1007,7 +1002,6 @@ export class PluginControlRuntime {
       return { syncAvailable: false, sources: [] }
     }
   }
-  // [model-sharing] END
 
   private currentEditableConfig(): Config {
     if (this.settings === undefined) return editableConfig(this.config)

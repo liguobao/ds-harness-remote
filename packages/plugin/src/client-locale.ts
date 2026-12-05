@@ -411,7 +411,7 @@ export const en = {
   hermesVirtualWorkspace: 'Hermes virtual workspace',
   kimiVirtualWorkspace: 'Kimi virtual workspace',
   codexVirtualSessions: 'Sessions',
-  // [model-sharing] BEGIN — model-sharing strings, appended after upstream's last key.
+  // model-sharing strings, appended after upstream's last key.
   modelSharing: 'Model sharing',
   modelSharingHint: 'Lend your models to other devices, or borrow models from them.',
   modelShareLending: 'Lend models',
@@ -447,7 +447,6 @@ export const en = {
   modelShareSaveEdit: 'Save rule',
   modelShareSelectModelsHint: 'No models selected yet',
   modelShareClearDraft: 'Clear form',
-  // [model-sharing] END
   modelShareBorrowStatusHostDisabled: 'The other device is not lending to this machine right now (its model sharing is off, or no rule covers this device). Ask them to check their lending rules.',
 } as const
 
@@ -861,7 +860,7 @@ export const zh: Record<keyof typeof en, string> = {
   hermesVirtualWorkspace: 'Hermes 工作区',
   kimiVirtualWorkspace: 'Kimi 工作区',
   codexVirtualSessions: 'Sessions',
-  // [model-sharing] BEGIN — model-sharing strings, appended after upstream's last key.
+  // model-sharing strings, appended after upstream's last key.
   modelSharing: '模型共享',
   modelSharingHint: '把本机模型借给其他设备，或借用其他设备的模型。',
   modelShareLending: '借出模型',
@@ -897,7 +896,6 @@ export const zh: Record<keyof typeof en, string> = {
   modelShareSaveEdit: '保存规则',
   modelShareSelectModelsHint: '尚未选择模型',
   modelShareClearDraft: '清空表单',
-  // [model-sharing] END
   modelShareBorrowStatusHostDisabled: '对方当前没有向你借出（对方的模型共享已关闭，或没有覆盖本设备的规则）。请对方检查其借出规则。',
 }
 
@@ -1311,7 +1309,7 @@ export const ru: Record<keyof typeof en, string> = {
   hermesVirtualWorkspace: 'Виртуальная рабочая область Hermes',
   kimiVirtualWorkspace: 'Виртуальная рабочая область Kimi',
   codexVirtualSessions: 'Сессии',
-  // [model-sharing] BEGIN — model-sharing strings, appended after upstream's last key.
+  // model-sharing strings, appended after upstream's last key.
   modelSharing: 'Обмен моделями',
   modelSharingHint: 'Предоставляйте модели другим устройствам или заимствуйте модели с других устройств.',
   modelShareLending: 'Предоставление моделей',
@@ -1347,7 +1345,6 @@ export const ru: Record<keyof typeof en, string> = {
   modelShareSaveEdit: 'Сохранить правило',
   modelShareSelectModelsHint: 'Модели не выбраны',
   modelShareClearDraft: 'Очистить форму',
-  // [model-sharing] END
   modelShareBorrowStatusHostDisabled: 'Другое устройство сейчас не предоставляет модели этому компьютеру (общий доступ выключен или правило не охватывает это устройство). Попросите его проверить правила.',
 }
 
@@ -1761,7 +1758,7 @@ export const uk: Record<keyof typeof en, string> = {
   hermesVirtualWorkspace: 'Віртуальний робочий простір Hermes',
   kimiVirtualWorkspace: 'Віртуальний робочий простір Kimi',
   codexVirtualSessions: 'Сесії',
-  // [model-sharing] BEGIN — model-sharing strings, appended after upstream's last key.
+  // model-sharing strings, appended after upstream's last key.
   modelSharing: 'Модельний обмін',
   modelSharingHint: 'Надавайте моделі іншим пристроям або позичайте моделі з інших пристроїв.',
   modelShareLending: 'Надання моделей',
@@ -1797,7 +1794,6 @@ export const uk: Record<keyof typeof en, string> = {
   modelShareSaveEdit: 'Зберегти правило',
   modelShareSelectModelsHint: 'Моделі не вибрано',
   modelShareClearDraft: 'Очистити форму',
-  // [model-sharing] END
   modelShareBorrowStatusHostDisabled: 'Інший пристрій зараз не надає моделі цьому комп’ютеру (спільний доступ вимкнено або правило не охоплює цей пристрій). Попросіть його перевірити правила.',
 }
 

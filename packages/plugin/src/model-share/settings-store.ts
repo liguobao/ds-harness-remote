@@ -1,40 +1,31 @@
 /**
- * [model-sharing] Persistent policy store shared by both sides.
+ * Persistent policy store shared by both sides.
  *
- * The Host keeps its lending grants; the borrower keeps its per-source
- * enablement. Both live in a single JSON document under the plugin data
- * directory so that a single file copy moves the whole feature.
+ * The Host keeps the set of models it shares; the borrower keeps its
+ * per-source enablement. Both live in a single JSON document under the plugin
+ * data directory so that a single file copy moves the whole feature.
  */
 import { watch } from 'node:fs'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { withIdentityLock } from '../identity-store.js'
 
-/**
- * [model-sharing] One shared model.
- *
- * The lending policy is a flat set of model routes: which peer may use them is
- * not a per-rule decision. Access is gated by the plugin's own host-control
- * switch (`hostControl.enabled`, the same "this machine may be controlled"
- * setting that governs every other remote capability) plus the Remote account
- * membership that authenticates the peer. A Host that does not allow itself to
- * be controlled must not hand out its models either, so there is deliberately
- * no second allowlist to keep in sync here.
- */
-export interface LendingRule {
+export interface HostLendingPolicy {
+  /** Master switch. When false the Host shares nothing regardless of `models`. */
+  enabled: boolean
   /**
-   * Model route keys in `provider::model` form. An entry may also carry a
-   * provider-level wildcard `provider::*`, meaning "every model that
-   * provider currently advertises".
+   * Shared model routes in `provider::model` form. An entry may also carry a
+   * provider-level wildcard `provider::*`, meaning "every model that provider
+   * currently advertises".
+   *
+   * Which peer may use them is not configurable here: access follows the
+   * plugin's host-control switch (`hostControl.enabled`, the same "this machine
+   * may be controlled" setting that governs every other remote capability) plus
+   * the Remote account membership that authenticates the peer. A Host that does
+   * not allow itself to be controlled must not hand out its models either, so
+   * there is deliberately no separate device allowlist to keep in sync.
    */
   models: string[]
-}
-
-export interface HostLendingPolicy {
-  /** Master switch. When false the Host lends nothing regardless of rules. */
-  enabled: boolean
-  /** Shared models, as the union of every rule. */
-  rules: LendingRule[]
   /** Maximum concurrent bridged streams across all borrowers. */
   maxConcurrent: number
 }
@@ -70,7 +61,7 @@ export const DEFAULT_STORE: ModelShareStore = {
   version: 1,
   host: {
     enabled: false,
-    rules: [],
+    models: [],
     maxConcurrent: 2,
   },
   borrower: {
@@ -96,17 +87,25 @@ export function normalizeStore(input: unknown): ModelShareStore {
   const hostRaw = (typeof raw.host === 'object' && raw.host !== null ? raw.host : {}) as Record<string, unknown>
   const borrowerRaw = (typeof raw.borrower === 'object' && raw.borrower !== null ? raw.borrower : {}) as Record<string, unknown>
 
-  const rules: LendingRule[] = Array.isArray(hostRaw.rules)
+  /**
+   * Shared routes, accepting both shapes.
+   *
+   * Current files carry a flat `models` list. Files written by earlier builds
+   * carried `rules: [{ models }]` (and, before that, a `devices` field per
+   * rule); those are flattened here so an existing configuration survives the
+   * upgrade instead of silently sharing nothing. Device scoping is dropped on
+   * purpose — access moved to the host-control switch.
+   */
+  const routeList = (value: unknown): string[] => Array.isArray(value)
+    ? value.map(normalizeRoute).filter((route): route is string => route !== undefined)
+    : []
+  const fromRules = Array.isArray(hostRaw.rules)
     ? hostRaw.rules.flatMap(entry => {
         if (typeof entry !== 'object' || entry === null) return []
-        const rule = entry as Record<string, unknown>
-        const models = Array.isArray(rule.models)
-          ? [...new Set(rule.models.map(normalizeRoute).filter((route): route is string => route !== undefined))]
-          : []
-        if (models.length === 0) return []
-        return [{ models }]
+        return routeList((entry as Record<string, unknown>).models)
       })
     : []
+  const models = [...new Set([...routeList(hostRaw.models), ...fromRules])]
 
   const sourcesRaw = (typeof borrowerRaw.sources === 'object' && borrowerRaw.sources !== null
     ? borrowerRaw.sources
@@ -132,7 +131,7 @@ export function normalizeStore(input: unknown): ModelShareStore {
     version: 1,
     host: {
       enabled: hostRaw.enabled === true,
-      rules,
+      models,
       maxConcurrent: Number.isFinite(maxConcurrentRaw) ? Math.min(Math.max(maxConcurrentRaw, 1), 16) : DEFAULT_STORE.host.maxConcurrent,
     },
     borrower: { sources },

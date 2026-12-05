@@ -1,5 +1,5 @@
 /**
- * [model-sharing] Borrower runtime: keep one registered provider per lending
+ * Borrower runtime: keep one registered provider per lending
  * Host in sync with what that Host currently lends.
  *
  * This is the only place that calls `ctx.llm.registerAdapter`. Registration is
