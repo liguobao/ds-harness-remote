@@ -244,15 +244,26 @@ export class BorrowerRuntime {
       ? models
       : models.filter(entry => source.models.includes(entry.id))
 
+    /**
+     * A partial view must never shrink the catalog.
+     *
+     * When one provider's catalog could not be read, the Host still answers
+     * with the providers that did succeed, flagged `incomplete`. Applying that
+     * would silently drop the failed provider's models from the picker — which
+     * looks exactly like "the Host stopped sharing them", even though the Host
+     * never said so. So while a registered provider exists, an incomplete view
+     * is ignored wholesale and the previous catalog stays; the next complete
+     * answer replaces it. Keeping the whole old set (rather than merging per
+     * provider) also keeps this predictable: nothing is added or removed until
+     * the Host gives a definitive answer.
+     */
+    if (incomplete && this.registered.has(hostId)) {
+      // The connection stays warm and any live stream on it is untouched.
+      this.states.set(hostId, { outcome: 'registered' })
+      return
+    }
+
     if (selected.length === 0) {
-      // An empty view caused by a failed catalog read says nothing about what
-      // the Host shares. Keep the existing provider and its connection — which
-      // may be carrying a live reply — and retry on the next sync instead of
-      // withdrawing over a transient failure.
-      if (incomplete && this.registered.has(hostId)) {
-        this.states.set(hostId, { outcome: 'registered' })
-        return
-      }
       this.states.set(hostId, { outcome: 'no-models' })
       this.releaseIfUnregistered(hostId, transport)
       return

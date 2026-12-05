@@ -1,17 +1,20 @@
 /**
  * Borrower-side failure messages.
  *
+ * These cover failures that *this feature* produces — a dropped connection, a
+ * withdrawn share, a busy Host, an expired stream. Provider failures are not
+ * handled here: the Host forwards them verbatim and the borrower re-emits them
+ * unchanged, so a borrowed call fails with the same code and message as a
+ * local one.
+ *
  * The chat UI shows `LlmFailure.message` verbatim for any code it does not
  * localise itself, so the text below is what the user actually reads. Each
- * helper names the concrete situation instead of repeating the generic
- * "the lending Host rejected the request": users need to tell apart a dropped
- * connection, a withdrawn grant, a busy Host and a model the Host no longer
- * advertises, because the fix differs for each.
+ * helper names the concrete situation and the action that resolves it, which
+ * is the part the provider cannot tell the user.
  */
 import type { RpcError } from '../safe-error.js'
-import { MODEL_SHARE_FAILURE_CODES } from './protocol.js'
 
-/** Failure codes the borrower emits. Kept stable for `message.failure.*` use. */
+/** Failure codes the borrower emits for shared-layer problems. */
 export const BORROW_CODES = {
   /** The Remote connection to the lending Host is gone. */
   NOT_CONNECTED: 'BORROW_NOT_CONNECTED',
@@ -23,7 +26,7 @@ export const BORROW_CODES = {
   BUSY: 'BORROW_HOST_BUSY',
   /** The model disappeared from the Host catalog. */
   MODEL_GONE: 'BORROW_MODEL_GONE',
-  /** The Host answered with its own provider failure. */
+  /** The Host rejected the call with a reason this layer does not interpret. */
   HOST_FAILED: 'BORROW_HOST_FAILED',
   /** The Host reported no such stream (already closed / server restarted). */
   STREAM_GONE: 'BORROW_STREAM_GONE',
@@ -34,51 +37,6 @@ export type BorrowCode = typeof BORROW_CODES[keyof typeof BORROW_CODES]
 export interface BorrowFailure {
   code: BorrowCode
   message: string
-}
-
-/** Explain a safe Host-side classification without displaying provider text. */
-export function explainProviderFailure(code: unknown, hostName: string, hostId: string): BorrowFailure {
-  const host = hostLabel(hostName, hostId)
-  let guidance: string
-  switch (code) {
-    case MODEL_SHARE_FAILURE_CODES.AUTH:
-    case 'AUTH':
-    case 'HTTP_401':
-    case 'HTTP_403':
-      guidance = '请对方检查该 provider 的登录状态和凭据。'
-      break
-    case MODEL_SHARE_FAILURE_CODES.QUOTA:
-    case 'QUOTA':
-    case 'ACCOUNT_QUOTA':
-      guidance = '请对方检查该 provider 账号的额度或余额。'
-      break
-    case MODEL_SHARE_FAILURE_CODES.RATE_LIMIT:
-    case 'RATE_LIMIT':
-    case 'HTTP_429':
-      guidance = '对方的 provider 暂时限制了请求频率，请稍后再试。'
-      break
-    case MODEL_SHARE_FAILURE_CODES.CONTEXT:
-    case 'CONTEXT_WINDOW_EXCEEDED':
-      guidance = '请求内容超过了该模型的上下文限制，请压缩或缩短对话后重试。'
-      break
-    case MODEL_SHARE_FAILURE_CODES.MODEL_UNAVAILABLE:
-    case 'UNKNOWN_MODEL':
-    case 'MODEL_UNSUPPORTED':
-      guidance = '请对方检查该模型是否仍可用并刷新共享目录。'
-      break
-    case MODEL_SHARE_FAILURE_CODES.PROVIDER_UNAVAILABLE:
-    case 'TIMEOUT':
-    case 'TRANSPORT':
-    case 'SERVER':
-      guidance = '对方的 provider 暂时不可用，请对方检查网络和服务状态。'
-      break
-    case MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT:
-      guidance = '响应产生过快，超出了借用流的缓冲上限；请检查连接后重试。'
-      break
-    default:
-      guidance = '请对方检查模型与 provider 的状态后重试。'
-  }
-  return { code: BORROW_CODES.HOST_FAILED, message: `「${host}」代为调用模型时失败。${guidance}` }
 }
 
 /** Host name for messages; the device id is noise to a human. */
@@ -125,7 +83,12 @@ export function explainHostRejection(error: unknown, hostName: string, hostId: s
       message: `「${host}」的插件版本较旧，不支持模型借用。请把对方设备的 ds-harness-remote 升级到与你这台相同的版本。`,
     }
   }
-  return explainProviderFailure(remoteCode, hostName, hostId)
+  // Anything else came from the Host's own provider call: keep its code and
+  // message rather than guessing a cause the Host already stated.
+  return {
+    code: BORROW_CODES.HOST_FAILED,
+    message: detail === '' ? `「${host}」拒绝了这次模型调用。` : detail,
+  }
 }
 
 /** The connection to the lending Host is absent or already closed. */

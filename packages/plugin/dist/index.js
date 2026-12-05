@@ -124163,19 +124163,22 @@ var MAX_BUFFERED_BYTES = 512 * 1024;
 var MAX_BUFFERED_CHUNKS = 512;
 var MAX_RETAINED_STREAMS = 32;
 var STREAM_IDLE_MS = 6e4;
-function safeProviderFailure(value) {
+function providerFailure(value) {
   const outer = value !== null && typeof value === "object" ? value : {};
   const nested = outer.failure !== null && typeof outer.failure === "object" ? outer.failure : outer;
-  const code = typeof nested.code === "string" ? nested.code : typeof outer.code === "string" ? outer.code : "";
-  const status2 = typeof nested.status === "number" ? nested.status : typeof outer.status === "number" ? outer.status : void 0;
-  let safeCode = MODEL_SHARE_FAILURE_CODES.FAILED;
-  if (["QUOTA", "ACCOUNT_QUOTA"].includes(code)) safeCode = MODEL_SHARE_FAILURE_CODES.QUOTA;
-  else if (["AUTH", "INVALID_CREDENTIAL", "MISSING_CREDENTIAL", "ACCOUNT_SIGN_IN_REQUIRED", "ACCOUNT_TOKEN_INVALID", "HTTP_401", "HTTP_403"].includes(code) || status2 === 401 || status2 === 403) safeCode = MODEL_SHARE_FAILURE_CODES.AUTH;
-  else if (code === "RATE_LIMIT" || code === "HTTP_429" || status2 === 429) safeCode = MODEL_SHARE_FAILURE_CODES.RATE_LIMIT;
-  else if (code === "CONTEXT_WINDOW_EXCEEDED") safeCode = MODEL_SHARE_FAILURE_CODES.CONTEXT;
-  else if (["MODEL_UNSUPPORTED", "UNKNOWN_MODEL"].includes(code)) safeCode = MODEL_SHARE_FAILURE_CODES.MODEL_UNAVAILABLE;
-  else if (["TIMEOUT", "TRANSPORT", "SERVER", "HTTP_500", "HTTP_502", "HTTP_503", "HTTP_504"].includes(code) || status2 !== void 0 && status2 >= 500 && status2 <= 599) safeCode = MODEL_SHARE_FAILURE_CODES.PROVIDER_UNAVAILABLE;
-  return { code: safeCode, message: "The lending Host could not complete the model call." };
+  const code = typeof nested.code === "string" ? nested.code : typeof outer.code === "string" ? outer.code : MODEL_SHARE_FAILURE_CODES.FAILED;
+  const message = typeof nested.message === "string" ? nested.message : typeof outer.message === "string" ? outer.message : "";
+  return {
+    code: code === "" ? MODEL_SHARE_FAILURE_CODES.FAILED : code,
+    // Keep the provider's wording; fall back to the code when it sent none.
+    message: message === "" ? code : message
+  };
+}
+function thrownProviderFailure(error62) {
+  const record14 = error62 !== null && typeof error62 === "object" ? error62 : {};
+  const code = typeof record14.code === "string" && record14.code !== "" ? record14.code : MODEL_SHARE_FAILURE_CODES.FAILED;
+  const message = error62 instanceof Error ? error62.message : typeof error62 === "string" ? error62 : typeof record14.message === "string" ? record14.message : "";
+  return { code, message: message === "" ? code : message };
 }
 function routeKey(provider, model) {
   return `${provider}${ROUTE_SEPARATOR}${model}`;
@@ -124365,8 +124368,8 @@ var ModelShareHost = class {
         ...request2.reasoningEffort === void 0 ? {} : { reasoningEffort: request2.reasoningEffort }
       };
       for await (const chunk of this.llm.stream(options)) {
-        const safeChunk = chunk.type === "finish" && (chunk.reason.kind === "error" || chunk.reason.kind === "aborted") ? { type: "finish", reason: { kind: chunk.reason.kind, failure: safeProviderFailure(chunk.reason.failure) } } : chunk;
-        const bytes = Buffer.byteLength(JSON.stringify(safeChunk), "utf8");
+        const forwarded = chunk.type === "finish" && (chunk.reason.kind === "error" || chunk.reason.kind === "aborted") ? { type: "finish", reason: { kind: chunk.reason.kind, failure: providerFailure(chunk.reason.failure) } } : chunk;
+        const bytes = Buffer.byteLength(JSON.stringify(forwarded), "utf8");
         if (active2.chunks.length >= MAX_BUFFERED_CHUNKS || active2.bufferedBytes + bytes > MAX_BUFFERED_BYTES) {
           const failure4 = { code: MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT, message: "The model response exceeded the buffering limit." };
           active2.abort.abort();
@@ -124375,23 +124378,23 @@ var ModelShareHost = class {
           this.wake(active2);
           break;
         }
-        active2.chunks.push(safeChunk);
+        active2.chunks.push(forwarded);
         active2.bufferedBytes += bytes;
         this.wake(active2);
-        if (safeChunk.type === "finish") {
-          active2.finished = safeChunk.reason.kind === "error" || safeChunk.reason.kind === "aborted" ? {
-            reason: safeChunk.reason.kind,
+        if (forwarded.type === "finish") {
+          active2.finished = forwarded.reason.kind === "error" || forwarded.reason.kind === "aborted" ? {
+            reason: forwarded.reason.kind,
             failure: {
-              code: safeChunk.reason.failure.code,
-              message: safeChunk.reason.failure.message
+              code: forwarded.reason.failure.code,
+              message: forwarded.reason.failure.message
             }
-          } : { reason: safeChunk.reason.kind };
+          } : { reason: forwarded.reason.kind };
           break;
         }
       }
       if (active2.finished === void 0) active2.finished = { reason: "stop" };
     } catch (error62) {
-      const failure4 = safeProviderFailure(error62);
+      const failure4 = thrownProviderFailure(error62);
       active2.finished = {
         reason: "error",
         failure: failure4
@@ -128499,54 +128502,11 @@ var BORROW_CODES = {
   BUSY: "BORROW_HOST_BUSY",
   /** The model disappeared from the Host catalog. */
   MODEL_GONE: "BORROW_MODEL_GONE",
-  /** The Host answered with its own provider failure. */
+  /** The Host rejected the call with a reason this layer does not interpret. */
   HOST_FAILED: "BORROW_HOST_FAILED",
   /** The Host reported no such stream (already closed / server restarted). */
   STREAM_GONE: "BORROW_STREAM_GONE"
 };
-function explainProviderFailure(code, hostName, hostId) {
-  const host = hostLabel(hostName, hostId);
-  let guidance;
-  switch (code) {
-    case MODEL_SHARE_FAILURE_CODES.AUTH:
-    case "AUTH":
-    case "HTTP_401":
-    case "HTTP_403":
-      guidance = "\u8BF7\u5BF9\u65B9\u68C0\u67E5\u8BE5 provider \u7684\u767B\u5F55\u72B6\u6001\u548C\u51ED\u636E\u3002";
-      break;
-    case MODEL_SHARE_FAILURE_CODES.QUOTA:
-    case "QUOTA":
-    case "ACCOUNT_QUOTA":
-      guidance = "\u8BF7\u5BF9\u65B9\u68C0\u67E5\u8BE5 provider \u8D26\u53F7\u7684\u989D\u5EA6\u6216\u4F59\u989D\u3002";
-      break;
-    case MODEL_SHARE_FAILURE_CODES.RATE_LIMIT:
-    case "RATE_LIMIT":
-    case "HTTP_429":
-      guidance = "\u5BF9\u65B9\u7684 provider \u6682\u65F6\u9650\u5236\u4E86\u8BF7\u6C42\u9891\u7387\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5\u3002";
-      break;
-    case MODEL_SHARE_FAILURE_CODES.CONTEXT:
-    case "CONTEXT_WINDOW_EXCEEDED":
-      guidance = "\u8BF7\u6C42\u5185\u5BB9\u8D85\u8FC7\u4E86\u8BE5\u6A21\u578B\u7684\u4E0A\u4E0B\u6587\u9650\u5236\uFF0C\u8BF7\u538B\u7F29\u6216\u7F29\u77ED\u5BF9\u8BDD\u540E\u91CD\u8BD5\u3002";
-      break;
-    case MODEL_SHARE_FAILURE_CODES.MODEL_UNAVAILABLE:
-    case "UNKNOWN_MODEL":
-    case "MODEL_UNSUPPORTED":
-      guidance = "\u8BF7\u5BF9\u65B9\u68C0\u67E5\u8BE5\u6A21\u578B\u662F\u5426\u4ECD\u53EF\u7528\u5E76\u5237\u65B0\u5171\u4EAB\u76EE\u5F55\u3002";
-      break;
-    case MODEL_SHARE_FAILURE_CODES.PROVIDER_UNAVAILABLE:
-    case "TIMEOUT":
-    case "TRANSPORT":
-    case "SERVER":
-      guidance = "\u5BF9\u65B9\u7684 provider \u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5BF9\u65B9\u68C0\u67E5\u7F51\u7EDC\u548C\u670D\u52A1\u72B6\u6001\u3002";
-      break;
-    case MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT:
-      guidance = "\u54CD\u5E94\u4EA7\u751F\u8FC7\u5FEB\uFF0C\u8D85\u51FA\u4E86\u501F\u7528\u6D41\u7684\u7F13\u51B2\u4E0A\u9650\uFF1B\u8BF7\u68C0\u67E5\u8FDE\u63A5\u540E\u91CD\u8BD5\u3002";
-      break;
-    default:
-      guidance = "\u8BF7\u5BF9\u65B9\u68C0\u67E5\u6A21\u578B\u4E0E provider \u7684\u72B6\u6001\u540E\u91CD\u8BD5\u3002";
-  }
-  return { code: BORROW_CODES.HOST_FAILED, message: `\u300C${host}\u300D\u4EE3\u4E3A\u8C03\u7528\u6A21\u578B\u65F6\u5931\u8D25\u3002${guidance}` };
-}
 function hostLabel(hostName, hostId) {
   const name2 = hostName.trim();
   return name2 === "" ? hostId : name2;
@@ -128583,7 +128543,10 @@ function explainHostRejection(error62, hostName, hostId, modelId) {
       message: `\u300C${host}\u300D\u7684\u63D2\u4EF6\u7248\u672C\u8F83\u65E7\uFF0C\u4E0D\u652F\u6301\u6A21\u578B\u501F\u7528\u3002\u8BF7\u628A\u5BF9\u65B9\u8BBE\u5907\u7684 ds-harness-remote \u5347\u7EA7\u5230\u4E0E\u4F60\u8FD9\u53F0\u76F8\u540C\u7684\u7248\u672C\u3002`
     };
   }
-  return explainProviderFailure(remoteCode, hostName, hostId);
+  return {
+    code: BORROW_CODES.HOST_FAILED,
+    message: detail === "" ? `\u300C${host}\u300D\u62D2\u7EDD\u4E86\u8FD9\u6B21\u6A21\u578B\u8C03\u7528\u3002` : detail
+  };
 }
 function explainNotConnected(hostName, hostId) {
   const host = hostLabel(hostName, hostId);
@@ -128628,6 +128591,17 @@ function nextStreamId() {
 }
 function failureChunk(code, message) {
   return { type: "finish", reason: { kind: "error", failure: { code, message } } };
+}
+function forwardedFailureChunk(failure4) {
+  const code = failure4?.code ?? MODEL_SHARE_FAILURE_CODES.FAILED;
+  if (code === MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT) {
+    return failureChunk(
+      MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT,
+      "\u54CD\u5E94\u4EA7\u751F\u8FC7\u5FEB\uFF0C\u8D85\u51FA\u4E86\u6A21\u578B\u5171\u4EAB\u6D41\u7684\u7F13\u51B2\u4E0A\u9650\uFF08\u8FD9\u662F\u5171\u4EAB\u4F20\u8F93\u7684\u9650\u5236\uFF0C\u4E0D\u662F provider \u7684\u9519\u8BEF\uFF09\u3002\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002"
+    );
+  }
+  const message = failure4?.message ?? code;
+  return failureChunk(code, message);
 }
 var RemoteModelAdapter = class extends LlmAdapter {
   constructor(transport, logger2) {
@@ -128771,8 +128745,7 @@ var RemoteModelAdapter = class extends LlmAdapter {
             terminalSeen = true;
             const reason = chunk.reason;
             if (reason?.kind === "error") {
-              const failure4 = explainProviderFailure(reason.failure?.code, this.transport.hostName, this.transport.hostId);
-              yield failureChunk(failure4.code, failure4.message);
+              yield forwardedFailureChunk(reason.failure);
               continue;
             }
             if (reason?.kind === "aborted") {
@@ -128788,16 +128761,11 @@ var RemoteModelAdapter = class extends LlmAdapter {
             yield failureChunk(failure4.code, failure4.message);
           }
           if (batch.finished.reason === "error") {
-            const reportedCode = batch.finished.failure?.code;
-            const safeCode = Object.values(MODEL_SHARE_FAILURE_CODES).some((code) => code === reportedCode) ? reportedCode : MODEL_SHARE_FAILURE_CODES.FAILED;
             this.logger?.warn("model-share: borrower stream failed on the Host", {
               hostId: this.transport.hostId,
-              code: safeCode
+              code: batch.finished.failure?.code ?? MODEL_SHARE_FAILURE_CODES.FAILED
             });
-            if (!terminalSeen) {
-              const failure4 = explainProviderFailure(batch.finished.failure?.code, this.transport.hostName, this.transport.hostId);
-              yield failureChunk(failure4.code, failure4.message);
-            }
+            if (!terminalSeen) yield forwardedFailureChunk(batch.finished.failure);
           }
           return;
         }
@@ -128924,11 +128892,11 @@ var BorrowerRuntime = class {
       return;
     }
     const selected = source.models.length === 0 ? models : models.filter((entry) => source.models.includes(entry.id));
+    if (incomplete && this.registered.has(hostId)) {
+      this.states.set(hostId, { outcome: "registered" });
+      return;
+    }
     if (selected.length === 0) {
-      if (incomplete && this.registered.has(hostId)) {
-        this.states.set(hostId, { outcome: "registered" });
-        return;
-      }
       this.states.set(hostId, { outcome: "no-models" });
       this.releaseIfUnregistered(hostId, transport);
       return;

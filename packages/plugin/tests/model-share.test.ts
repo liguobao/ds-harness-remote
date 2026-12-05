@@ -29,6 +29,7 @@ import { BorrowerRuntime, modelShareSyncDue, providerIdForHost, type LlmRegistry
 import { BorrowerCoordinator } from '../src/model-share/borrower-coordinator.js'
 import { ModelShareHost, type LlmLike } from '../src/model-share/host.js'
 import { RemoteModelAdapter } from '../src/model-share/adapter.js'
+import { explainHostRejection } from '../src/model-share/failures.js'
 import { SafeLogger } from '../src/logging.js'
 import type { SharedModel } from '../src/model-share/protocol.js'
 
@@ -246,6 +247,109 @@ describe('transient catalog failures', () => {
       models: [expect.objectContaining({ id: 'p::m' })],
     })
     host.closeAll()
+  })
+
+  it('keeps the whole catalog when only one provider fails, then applies the complete answer', async () => {
+    // The Host shares two providers; one catalog read fails. The partial answer
+    // must not shrink the picker — that would look like the Host stopped
+    // sharing the failed provider's models — and a running stream must survive.
+    const store = await temporaryStore()
+    await store.update(current => ({
+      ...current,
+      borrower: { sources: { 'host-1': { enabled: true, models: [] } } },
+    }))
+    const adapters: LlmAdapter[] = []
+    const llm: LlmRegistryLike = {
+      registerAdapter: (_providers, adapter) => {
+        adapters.push(adapter)
+        const handle = (() => undefined) as AdapterRegistrationHandle
+        handle.replace = () => undefined
+        return handle
+      },
+    }
+    const borrower = new BorrowerRuntime(llm, store)
+    const release = vi.fn()
+    const bothProviders: SharedModel[] = [
+      { id: 'a::m1', provider: 'a', model: 'm1', name: 'A1' },
+      { id: 'b::m2', provider: 'b', model: 'm2', name: 'B2' },
+    ]
+    let view: { enabled: boolean; models: readonly SharedModel[]; incomplete?: boolean } = { enabled: true, models: bothProviders }
+    let finishDrain!: (value: { chunks: StreamChunk[]; done: boolean; finished: { reason: string } }) => void
+    const transport = {
+      hostId: 'host-1',
+      hostName: 'DESK-TEST',
+      list: async () => view,
+      open: async (request: { streamId: string }) => ({ streamId: request.streamId }),
+      drain: () => new Promise<{ chunks: StreamChunk[]; done: boolean; finished: { reason: string } }>(resolve => { finishDrain = resolve }),
+      close: async () => undefined,
+      release,
+    }
+    try {
+      await borrower.refresh('host-1', 'DESK-TEST', transport)
+      const adapter = adapters[0] as LlmAdapter
+      expect(await adapter.listModels('remote')).toHaveLength(2)
+
+      // Start a reply and hold it open.
+      const iterator = adapter.stream({ provider: 'remote', model: 'a::m1', messages: [{}] } as unknown as GenerateOptions)[Symbol.asyncIterator]()
+      const first = iterator.next()
+      await vi.waitFor(() => expect(finishDrain).toBeTypeOf('function'))
+
+      // Provider b's catalog fails: the Host still lists a::m1 but flags the view.
+      view = { enabled: true, models: [bothProviders[0]!], incomplete: true }
+      await borrower.refresh('host-1', 'DESK-TEST', transport)
+      // The picker keeps both models — nothing was actually withdrawn.
+      expect((await adapter.listModels('remote')).map(model => model.id)).toEqual(['a::m1', 'b::m2'])
+      expect(release).not.toHaveBeenCalled()
+
+      // The in-flight reply is unaffected.
+      finishDrain({ chunks: [{ type: 'finish', reason: { kind: 'stop' } } as StreamChunk], done: true, finished: { reason: 'stop' } })
+      await first
+
+      // Recovery: a complete answer now removes b::m2 because the Host really
+      // stopped sharing it.
+      view = { enabled: true, models: [bothProviders[0]!] }
+      await borrower.refresh('host-1', 'DESK-TEST', transport)
+      expect((await adapter.listModels('remote')).map(model => model.id)).toEqual(['a::m1'])
+    } finally {
+      borrower.close()
+    }
+  })
+
+  it('still withdraws when the Host definitively shares nothing', async () => {
+    const store = await temporaryStore()
+    await store.update(current => ({
+      ...current,
+      borrower: { sources: { 'host-1': { enabled: true, models: [] } } },
+    }))
+    const adapters: LlmAdapter[] = []
+    const borrower = new BorrowerRuntime({
+      registerAdapter: (_providers, adapter) => {
+        adapters.push(adapter)
+        const handle = (() => undefined) as AdapterRegistrationHandle
+        handle.replace = () => undefined
+        return handle
+      },
+    }, store)
+    const release = vi.fn()
+    let view: { enabled: boolean; models: readonly SharedModel[]; incomplete?: boolean } = {
+      enabled: true,
+      models: [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }],
+    }
+    const transport = {
+      hostId: 'host-1', hostName: 'DESK-TEST', list: async () => view,
+      open: async (request: { streamId: string }) => ({ streamId: request.streamId }),
+      drain: async () => ({ chunks: [], done: true }), close: async () => undefined, release,
+    }
+    try {
+      await borrower.refresh('host-1', 'DESK-TEST', transport)
+      // A complete, empty answer is a real withdrawal, not a transient failure.
+      view = { enabled: true, models: [] }
+      await borrower.refresh('host-1', 'DESK-TEST', transport)
+      expect(borrower.describeBorrower()[0]?.outcome).toBe('no-models')
+      expect(release).toHaveBeenCalled()
+    } finally {
+      borrower.close()
+    }
   })
 
   it('keeps the provider and its connection when the catalog read fails', async () => {
@@ -496,88 +600,127 @@ describe('lending concurrency', () => {
   })
 })
 
-describe('lending failure privacy', () => {
-  it.each(['throw', 'finish'] as const)('does not forward provider details on %s', async mode => {
+describe('provider failure forwarding', () => {
+  it.each(['finish', 'throw'] as const)('forwards the provider failure on %s', async mode => {
+    // A borrowed call must fail the way a local one does: the provider's own
+    // code and message reach the borrower unchanged.
     const store = await temporaryStore()
     await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, models: ['p::m'] } })
-    const detail = 'private-provider-detail-example'
     const llm: LlmLike = {
       listProviders: () => [],
       listModels: async () => [],
       resolveModelInfo: async (_provider, model) => ({ id: model }),
       stream: async function* () {
-        if (mode === 'throw') throw new Error(detail)
-        yield { type: 'finish', reason: { kind: 'error', failure: { code: detail, message: detail } } }
+        if (mode === 'throw') throw Object.assign(new Error('quota exceeded for this account'), { code: 'QUOTA_EXCEEDED' })
+        yield { type: 'finish', reason: { kind: 'error', failure: { code: 'QUOTA_EXCEEDED', message: 'quota exceeded for this account' } } }
       },
     }
     const host = new ModelShareHost(llm, store, undefined, 'a')
-    await host.open('a', { modelId: 'p::m', streamId: 'one', messages: [{}] })
-    const result = await host.drain('a', { streamId: 'one', waitMs: 1000 })
-    expect(result.finished?.reason).toBe('error')
-    expect(JSON.stringify(result)).not.toContain(detail)
-    host.closeAll()
-  })
-
-  it.each([
-    { mode: 'finish', code: 'AUTH', status: undefined, expected: 'MODEL_SHARE_AUTH' },
-    { mode: 'finish', code: 'QUOTA', status: 429, expected: 'MODEL_SHARE_QUOTA' },
-    { mode: 'finish', code: 'unknown', status: 429, expected: 'MODEL_SHARE_RATE_LIMIT' },
-    { mode: 'throw', code: 'CONTEXT_WINDOW_EXCEEDED', status: undefined, expected: 'MODEL_SHARE_CONTEXT' },
-    { mode: 'throw', code: 'UNKNOWN_MODEL', status: undefined, expected: 'MODEL_SHARE_MODEL_UNAVAILABLE' },
-    { mode: 'throw', code: 'unknown', status: 503, expected: 'MODEL_SHARE_PROVIDER_UNAVAILABLE' },
-    { mode: 'finish', code: 'private-provider-detail-example', status: undefined, expected: 'MODEL_SHARE_HOST_FAILED' },
-  ])('classifies $mode $code without exposing provider details', async ({ mode, code, status, expected }) => {
-    const store = await temporaryStore()
-    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, models: ['p::m'] } })
-    const secret = 'private-provider-detail-example'
-    const failure = { code, message: secret, ...(status === undefined ? {} : { status }) }
-    const llm: LlmLike = {
-      listProviders: () => [],
-      listModels: async () => [],
-      resolveModelInfo: async (_provider, model) => ({ id: model }),
-      stream: async function* () {
-        if (mode === 'throw') throw Object.assign(new Error(secret), { failure })
-        yield { type: 'finish', reason: { kind: 'error', failure } }
-      },
-    }
-    const host = new ModelShareHost(llm, store, undefined, 'a')
-    const responses: unknown[] = []
     const adapter = new RemoteModelAdapter({
       hostId: 'a', hostName: 'Desk', models: () => [], list: async () => ({ enabled: true, models: [] }),
       open: async request => host.open('a', request),
-      drain: async (streamId, waitMs) => {
-        const batch = await host.drain('a', { streamId, waitMs })
-        responses.push(batch)
-        return batch
-      },
+      drain: async (streamId, waitMs) => host.drain('a', { streamId, waitMs }),
       close: async streamId => { await host.close('a', { streamId }) },
     })
     const chunks: StreamChunk[] = []
     for await (const chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}] } as unknown as GenerateOptions)) chunks.push(chunk)
+
     const finishes = chunks.filter(chunk => chunk.type === 'finish')
+    // Exactly one terminal result, no matter which path produced it.
     expect(finishes).toHaveLength(1)
-    expect(responses).toEqual(expect.arrayContaining([expect.objectContaining({ finished: expect.objectContaining({ failure: expect.objectContaining({ code: expected }) }) })]))
-    expect(JSON.stringify({ responses, chunks })).not.toContain(secret)
+    expect(finishes[0]).toMatchObject({
+      type: 'finish',
+      reason: { kind: 'error', failure: { code: 'QUOTA_EXCEEDED', message: 'quota exceeded for this account' } },
+    })
     host.closeAll()
   })
 
-  it('does not display raw failure text from an older Host', async () => {
-    const secret = 'private-provider-detail-example'
+  it('keeps the provider error text out of the borrower log', async () => {
+    // Forwarding to the UI must not mean writing provider text to this machine.
     const warn = vi.fn()
     const adapter = new RemoteModelAdapter({
       hostId: 'a', hostName: 'Desk', models: () => [], list: async () => ({ enabled: true, models: [] }),
       open: async request => ({ streamId: request.streamId }),
       drain: async () => ({
-        chunks: [{ type: 'finish', reason: { kind: 'error', failure: { code: 'HTTP_401', message: secret } } }],
-        done: false, finished: { reason: 'error', failure: { code: secret, message: secret } },
+        chunks: [{ type: 'finish', reason: { kind: 'error', failure: { code: 'HTTP_401', message: 'secret-provider-text' } } }],
+        done: false,
+        finished: { reason: 'error', failure: { code: 'HTTP_401', message: 'secret-provider-text' } },
       }),
       close: async () => undefined,
     }, new SafeLogger({ debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() }))
     const chunks: StreamChunk[] = []
     for await (const chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}] } as unknown as GenerateOptions)) chunks.push(chunk)
+
+    // The user sees it...
+    expect(JSON.stringify(chunks)).toContain('secret-provider-text')
+    expect(chunks.filter(chunk => chunk.type === 'finish')).toHaveLength(1)
+    // ...but the log carries only the code.
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('secret-provider-text')
+    expect(JSON.stringify(warn.mock.calls)).toContain('HTTP_401')
+  })
+
+  it('describes the sharing buffer limit as a transport limit, not a provider error', async () => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, models: ['p::m'] } })
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_provider, model) => ({ id: model }),
+      stream: async function* () {
+        yield { type: 'finish', reason: { kind: 'error', failure: { code: 'MODEL_SHARE_BUFFER_LIMIT', message: 'raw' } } }
+      },
+    }
+    const host = new ModelShareHost(llm, store, undefined, 'a')
+    const adapter = new RemoteModelAdapter({
+      hostId: 'a', hostName: 'Desk', models: () => [], list: async () => ({ enabled: true, models: [] }),
+      open: async request => host.open('a', request),
+      drain: async (streamId, waitMs) => host.drain('a', { streamId, waitMs }),
+      close: async streamId => { await host.close('a', { streamId }) },
+    })
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}] } as unknown as GenerateOptions)) chunks.push(chunk)
+    const finish = chunks.find(chunk => chunk.type === 'finish')
+    expect(finish).toMatchObject({ reason: { kind: 'error', failure: { code: 'MODEL_SHARE_BUFFER_LIMIT' } } })
+    // The text explains this is our limit, not the provider's answer.
+    expect(JSON.stringify(finish)).toContain('缓冲上限')
+    host.closeAll()
+  })
+})
+
+describe('sharing-layer failure messages', () => {
+  it.each([
+    { name: 'connection lost', error: Object.assign(new Error('boom'), { code: 'TRANSPORT_CLOSED' }), code: 'BORROW_NOT_CONNECTED' },
+    { name: 'not shared', error: Object.assign(new Error('denied'), { code: 'PERMISSION_DENIED' }), code: 'BORROW_NOT_LENT' },
+    { name: 'concurrency full', error: Object.assign(new Error('busy'), { code: 'RATE_LIMITED' }), code: 'BORROW_HOST_BUSY' },
+    { name: 'feature off', error: Object.assign(new Error('off'), { code: 'FEATURE_NOT_SUPPORTED' }), code: 'BORROW_NOT_LENT' },
+  ])('explains $name with its own code', ({ error, code }) => {
+    // These are failures this feature produces, so the borrower still gets
+    // actionable guidance rather than the raw transport text.
+    const failure = explainHostRejection(error, 'Desk', 'host-a', 'p::m')
+    expect(failure.code).toBe(code)
+    expect(failure.message).not.toBe('')
+    expect(failure.message).toContain('Desk')
+  })
+
+  it('does not guess a cause for an unrecognised Host error', () => {
+    // An unknown code is forwarded rather than classified into a cause the
+    // Host never reported.
+    const failure = explainHostRejection(Object.assign(new Error('upstream exploded'), { code: 'SOMETHING_NEW' }), 'Desk', 'host-a', 'p::m')
+    expect(failure.code).toBe('BORROW_HOST_FAILED')
+    expect(failure.message).toContain('upstream exploded')
+  })
+
+  it('reports an expired stream as ended rather than guessing', async () => {
+    const adapter = new RemoteModelAdapter({
+      hostId: 'a', hostName: 'Desk', models: () => [], list: async () => ({ enabled: true, models: [] }),
+      open: async request => ({ streamId: request.streamId }),
+      drain: async () => ({ chunks: [], done: true, finished: { reason: 'cancelled' } }),
+      close: async () => undefined,
+    })
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}] } as unknown as GenerateOptions)) chunks.push(chunk)
     expect(chunks).toHaveLength(1)
-    expect(JSON.stringify(chunks)).not.toContain(secret)
-    expect(JSON.stringify(warn.mock.calls)).not.toContain(secret)
+    expect(chunks[0]).toMatchObject({ type: 'finish', reason: { kind: 'error', failure: { code: 'BORROW_STREAM_GONE' } } })
   })
 })
 

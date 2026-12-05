@@ -72,20 +72,44 @@ const MAX_BUFFERED_CHUNKS = 512
 const MAX_RETAINED_STREAMS = 32
 const STREAM_IDLE_MS = 60_000
 
-/** Map only known machine-readable provider facts; never copy provider text. */
-function safeProviderFailure(value: unknown): { code: string; message: string } {
+/**
+ * Forward what the local provider reported.
+ *
+ * A borrowed call should fail the same way a local one does, so the borrower
+ * sees the provider's own code and message rather than a shared-feature
+ * classification that hides the real cause. Only shape is normalised: the
+ * values are copied through unchanged, and nothing here logs them.
+ */
+function providerFailure(value: unknown): { code: string; message: string } {
   const outer = value !== null && typeof value === 'object' ? value as Record<string, unknown> : {}
   const nested = outer.failure !== null && typeof outer.failure === 'object' ? outer.failure as Record<string, unknown> : outer
-  const code = typeof nested.code === 'string' ? nested.code : typeof outer.code === 'string' ? outer.code : ''
-  const status = typeof nested.status === 'number' ? nested.status : typeof outer.status === 'number' ? outer.status : undefined
-  let safeCode: string = MODEL_SHARE_FAILURE_CODES.FAILED
-  if (['QUOTA', 'ACCOUNT_QUOTA'].includes(code)) safeCode = MODEL_SHARE_FAILURE_CODES.QUOTA
-  else if (['AUTH', 'INVALID_CREDENTIAL', 'MISSING_CREDENTIAL', 'ACCOUNT_SIGN_IN_REQUIRED', 'ACCOUNT_TOKEN_INVALID', 'HTTP_401', 'HTTP_403'].includes(code) || status === 401 || status === 403) safeCode = MODEL_SHARE_FAILURE_CODES.AUTH
-  else if (code === 'RATE_LIMIT' || code === 'HTTP_429' || status === 429) safeCode = MODEL_SHARE_FAILURE_CODES.RATE_LIMIT
-  else if (code === 'CONTEXT_WINDOW_EXCEEDED') safeCode = MODEL_SHARE_FAILURE_CODES.CONTEXT
-  else if (['MODEL_UNSUPPORTED', 'UNKNOWN_MODEL'].includes(code)) safeCode = MODEL_SHARE_FAILURE_CODES.MODEL_UNAVAILABLE
-  else if (['TIMEOUT', 'TRANSPORT', 'SERVER', 'HTTP_500', 'HTTP_502', 'HTTP_503', 'HTTP_504'].includes(code) || (status !== undefined && status >= 500 && status <= 599)) safeCode = MODEL_SHARE_FAILURE_CODES.PROVIDER_UNAVAILABLE
-  return { code: safeCode, message: 'The lending Host could not complete the model call.' }
+  const code = typeof nested.code === 'string'
+    ? nested.code
+    : typeof outer.code === 'string' ? outer.code : MODEL_SHARE_FAILURE_CODES.FAILED
+  const message = typeof nested.message === 'string'
+    ? nested.message
+    : typeof outer.message === 'string' ? outer.message : ''
+  return {
+    code: code === '' ? MODEL_SHARE_FAILURE_CODES.FAILED : code,
+    // Keep the provider's wording; fall back to the code when it sent none.
+    message: message === '' ? code : message,
+  }
+}
+
+/**
+ * Turn an escaped throw into a provider failure.
+ *
+ * The LLM service may reject instead of emitting a `finish` chunk; the code
+ * and message it carried are what the caller needs, so they are preserved
+ * rather than collapsed into one generic reason.
+ */
+function thrownProviderFailure(error: unknown): { code: string; message: string } {
+  const record = error !== null && typeof error === 'object' ? error as Record<string, unknown> : {}
+  const code = typeof record.code === 'string' && record.code !== '' ? record.code : MODEL_SHARE_FAILURE_CODES.FAILED
+  const message = error instanceof Error
+    ? error.message
+    : typeof error === 'string' ? error : typeof record.message === 'string' ? record.message : ''
+  return { code, message: message === '' ? code : message }
 }
 
 export function routeKey(provider: string, model: string): string {
@@ -334,10 +358,10 @@ export class ModelShareHost {
         ...(request.reasoningEffort === undefined ? {} : { reasoningEffort: request.reasoningEffort }),
       }
       for await (const chunk of this.llm.stream(options)) {
-        const safeChunk: StreamChunk = chunk.type === 'finish' && (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted')
-          ? { type: 'finish', reason: { kind: chunk.reason.kind, failure: safeProviderFailure(chunk.reason.failure) } }
+        const forwarded: StreamChunk = chunk.type === 'finish' && (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted')
+          ? { type: 'finish', reason: { kind: chunk.reason.kind, failure: providerFailure(chunk.reason.failure) } }
           : chunk
-        const bytes = Buffer.byteLength(JSON.stringify(safeChunk), 'utf8')
+        const bytes = Buffer.byteLength(JSON.stringify(forwarded), 'utf8')
         if (active.chunks.length >= MAX_BUFFERED_CHUNKS || active.bufferedBytes + bytes > MAX_BUFFERED_BYTES) {
           const failure = { code: MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT, message: 'The model response exceeded the buffering limit.' }
           active.abort.abort()
@@ -346,27 +370,28 @@ export class ModelShareHost {
           this.wake(active)
           break
         }
-        active.chunks.push(safeChunk)
+        active.chunks.push(forwarded)
         active.bufferedBytes += bytes
         this.wake(active)
-        if (safeChunk.type === 'finish') {
-          active.finished = safeChunk.reason.kind === 'error' || safeChunk.reason.kind === 'aborted'
+        if (forwarded.type === 'finish') {
+          active.finished = forwarded.reason.kind === 'error' || forwarded.reason.kind === 'aborted'
             ? {
-                reason: safeChunk.reason.kind,
+                reason: forwarded.reason.kind,
                 failure: {
-                  code: safeChunk.reason.failure.code,
-                  message: safeChunk.reason.failure.message,
+                  code: forwarded.reason.failure.code,
+                  message: forwarded.reason.failure.message,
                 },
               }
-            : { reason: safeChunk.reason.kind }
+            : { reason: forwarded.reason.kind }
           break
         }
       }
       if (active.finished === undefined) active.finished = { reason: 'stop' }
     } catch (error: unknown) {
-      // Anything escaping the local stream is the Host's own
-      // failure; the borrower must not see a raw internal error code.
-      const failure = safeProviderFailure(error)
+      // A provider that rejects instead of emitting `finish` reports the same
+      // information through the throw; keep its code and message so the
+      // borrower sees what a local call would have shown.
+      const failure = thrownProviderFailure(error)
       active.finished = {
         reason: 'error',
         failure,

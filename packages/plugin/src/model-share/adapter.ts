@@ -21,7 +21,6 @@ import { parseRouteKey } from './host.js'
 import {
   explainHostRejection,
   explainModelGone,
-  explainProviderFailure,
   explainStreamGone,
   explainTransportFailure,
 } from './failures.js'
@@ -91,6 +90,26 @@ function nextStreamId(): string {
 /** Terminal failure helper: every error path ends in exactly one finish chunk. */
 function failureChunk(code: string, message: string): StreamChunk {
   return { type: 'finish', reason: { kind: 'error', failure: { code, message } } }
+}
+
+/**
+ * Re-emit a Host-reported failure.
+ *
+ * Provider failures are forwarded verbatim so the borrower sees the same
+ * reason a local call would. Only codes this feature owns (the buffer limit,
+ * which is a transport property rather than a provider answer) get our own
+ * explanation, because the provider never produced them.
+ */
+function forwardedFailureChunk(failure: { code?: string; message?: string } | undefined): StreamChunk {
+  const code = failure?.code ?? MODEL_SHARE_FAILURE_CODES.FAILED
+  if (code === MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT) {
+    return failureChunk(
+      MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT,
+      '响应产生过快，超出了模型共享流的缓冲上限（这是共享传输的限制，不是 provider 的错误）。请稍后重试。',
+    )
+  }
+  const message = failure?.message ?? code
+  return failureChunk(code, message)
 }
 
 export class RemoteModelAdapter extends LlmAdapter {
@@ -263,15 +282,15 @@ export class RemoteModelAdapter extends LlmAdapter {
 
         let terminalSeen = false
         for (const chunk of batch.chunks) {
-          // Only the safe Host classification is used for failure messages;
-          // older Hosts may still return raw provider details.
           if (chunk !== null && typeof chunk === 'object'
             && (chunk as { type?: unknown }).type === 'finish') {
             terminalSeen = true
             const reason = (chunk as { reason?: { kind?: string; failure?: { code?: string; message?: string } } }).reason
             if (reason?.kind === 'error') {
-              const failure = explainProviderFailure(reason.failure?.code, this.transport.hostName, this.transport.hostId)
-              yield failureChunk(failure.code, failure.message)
+              // The Host already forwarded the provider's own code and message.
+              // Pass them through so a borrowed call fails exactly like a local
+              // one; only a shared-layer code needs our own wording.
+              yield forwardedFailureChunk(reason.failure)
               continue
             }
             if (reason?.kind === 'aborted') {
@@ -290,18 +309,13 @@ export class RemoteModelAdapter extends LlmAdapter {
             yield failureChunk(failure.code, failure.message)
           }
           if (batch.finished.reason === 'error') {
-            const reportedCode = batch.finished.failure?.code
-            const safeCode = Object.values(MODEL_SHARE_FAILURE_CODES).some(code => code === reportedCode)
-              ? reportedCode
-              : MODEL_SHARE_FAILURE_CODES.FAILED
+            // Log the code only: provider text and request content never go to
+            // this machine's log just because they are forwarded to the UI.
             this.logger?.warn('model-share: borrower stream failed on the Host', {
               hostId: this.transport.hostId,
-              code: safeCode,
+              code: batch.finished.failure?.code ?? MODEL_SHARE_FAILURE_CODES.FAILED,
             })
-            if (!terminalSeen) {
-              const failure = explainProviderFailure(batch.finished.failure?.code, this.transport.hostName, this.transport.hostId)
-              yield failureChunk(failure.code, failure.message)
-            }
+            if (!terminalSeen) yield forwardedFailureChunk(batch.finished.failure)
           }
           return
         }
