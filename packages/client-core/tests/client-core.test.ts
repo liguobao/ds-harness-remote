@@ -2669,4 +2669,74 @@ describe('HarnessAlphaClient live session events and control changes', () => {
       },
     ], cleanupContract1)
   })
+
+  it('gates sessionList archivedFilter on remote.session.list.archive-filter.v1 and isolates concurrent active/archived requests', async () => {
+    await runScenarios([
+      {
+        name: 'probeRemoteHostFeatures sets sessionListArchiveFilter from capability',
+        run: async () => {
+          const transport = new LoopbackTransport()
+          const client = new RemoteClientCore(transport)
+          await client.connect()
+          const probing = probeRemoteHostFeatures(client)
+          const request = JSON.parse(new TextDecoder().decode(transport.sent[0]!))
+          transport.push(encodeMessage(createRpcResponse(request.id, {
+            capabilities: ['harness.remote.v3', 'remote.session.list.archive-filter.v1'],
+          })))
+          await expect(probing).resolves.toMatchObject({ sessionListArchiveFilter: true })
+          await client.close()
+        },
+      },
+      {
+        name: 'sends archivedFilter only when supported and keeps active vs archived in-flight requests separate',
+        run: async () => {
+          const legacyRpc = vi.fn(async () => ({ ok: true, value: { items: [] } }))
+          const legacyClient = new HarnessAlphaClient({ rpc: legacyRpc } as unknown as RemoteClientCore, {
+            capabilities: ['harness.remote.v3'],
+          })
+          expect(legacyClient.supportsSessionListArchiveFilter()).toBe(false)
+          await legacyClient.sessionList({ archivedFilter: 'archived' })
+          expect(legacyRpc).toHaveBeenCalledWith(
+            'harness.remote.call',
+            { endpoint: 'session/list', payload: { args: { _request: {} } } },
+            expect.any(AbortSignal),
+            expect.objectContaining({ timeoutMs: 60_000 }),
+          )
+
+          let releaseActive!: (v: unknown) => void
+          let releaseArchived!: (v: unknown) => void
+          const capableRpc = vi.fn((_method: string, params: unknown) => {
+            const p = params as { archivedFilter?: string }
+            if (p.archivedFilter === 'archived') {
+              return new Promise(resolve => { releaseArchived = resolve })
+            }
+            return new Promise(resolve => { releaseActive = resolve })
+          })
+          const capableClient = new HarnessAlphaClient({ rpc: capableRpc } as unknown as RemoteClientCore, {
+            capabilities: ['harness.remote.v3', 'remote.session.list.archive-filter.v1'],
+          })
+          expect(capableClient.supportsSessionListArchiveFilter()).toBe(true)
+
+          const activePromise = capableClient.sessionList()
+          const archivedPromise = capableClient.sessionList({ archivedFilter: 'archived' })
+          expect(capableRpc).toHaveBeenCalledTimes(2)
+          expect(capableRpc.mock.calls[0]?.[1]).toEqual({
+            endpoint: 'session/list',
+            payload: { args: { _request: {} } },
+            archivedFilter: 'active',
+          })
+          expect(capableRpc.mock.calls[1]?.[1]).toEqual({
+            endpoint: 'session/list',
+            payload: { args: { _request: {} } },
+            archivedFilter: 'archived',
+          })
+
+          releaseActive({ ok: true, value: { items: [{ sessionId: 's-active', updatedAt: 2, running: false, blank: false }] } })
+          releaseArchived({ ok: true, value: { items: [{ sessionId: 's-archived', updatedAt: 1, running: false, blank: false }] } })
+          await expect(activePromise).resolves.toMatchObject([{ sessionId: 's-active' }])
+          await expect(archivedPromise).resolves.toMatchObject([{ sessionId: 's-archived' }])
+        },
+      },
+    ], cleanupContract1)
+  })
 })
