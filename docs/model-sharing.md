@@ -119,26 +119,29 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
 
 对话里的图片块携带的是 `ImageAttachmentRef`，其中 `attachmentId` 是**本机附件存储的不透明句柄**（内容寻址的 sha256），不是字节，也不是可跨设备引用的地址。因此借用时不能直接把这个 ID 转给借出方——对方存储里没有这个对象，组装 provider 请求时会以 `ATTACHMENT_NOT_FOUND` 失败，表现为「图片附件丢失」。
 
-处理方式是**按需复制字节并在借出方重建引用**，复用插件既有的上传通道：
+处理方式是**按需复制字节并在借出方重建引用**：
 
 ```text
 B 端 RemoteModelAdapter.stream()
   → 扫描 messages，挑出 type=image 且 offloaded!==true 的块
-  → 本机 attachments.readImage(ref) 读字节
-  → plugin.route.call → api/session/uploadFileBinary（走同一条借用连接）
-  → A 端 uploadImageStream → ctx.attachments.saveImages()
-  → 返回 A 自己的 ImageAttachmentRef
+  → 本机 attachments.readImage(完整引用) 读字节
+  → model.share.attach { mediaType, data }（走同一条借用连接）
+  → A 端 ctx.attachments.saveImage() 存入 A 的附件存储
+  → 返回 A 自己的 attachmentId
   → 把块里的 attachmentId 换成 A 的，再发 model.share.open
 ```
 
 要点：
 
-- **只复制模型真正需要的图片**。`offloaded === true` 的块在上游已被替换成文本占位，不参与请求，因此跳过，避免无谓传输。
+- **不复用 `api/session/uploadFileBinary`**：那条路由按 `sessionId` 解析 **Agent**，而借用调用在借出方没有会话，会被拒绝。因此新增 `model.share.attach`，直接调用借出方的 `saveImage`。
+- **只复制模型真正需要的图片**。`offloaded === true` 的块在上游已被替换成文本占位，不参与请求，因此跳过。
 - **同一附件只传一次**，按本地 `attachmentId` 在适配器内缓存。
 - **走借用连接**（与 `model.share.list` 同一条），避免同设备第二条连接挤掉正在运行的流。
-- **限制由借出方决定**：`uploadImageStream` 按借出方部署的 `imageLimits`（单图字节、单消息总字节、媒体类型白名单）校验，超限返回明确错误，不是静默失败。
+- **大小上限**：`model.share.attach` 是普通加密 RPC，受单条消息上限约束；协议把 base64 数据限制在 `MODEL_SHARE_ATTACH_MAX_BASE64`（2 MiB，约合 1.5 MiB 原始字节），在消息上限内留出封装余量。超过该值的图片会得到明确错误，而非被传输层拒绝。
 - **不改写调用方数据**：消息数组与图片块按写时复制处理。
-- 借出方不支持该上传路由时，消息按原样发送，保持纯文本场景的既有行为。
+- **同一消息的多张图片全部改写**，不会只保留最后一张。
+- 图片准备耗时可能较长：期间若用户取消，会在发起 `open` 前再次检查，不会让借出方启动一次已取消的调用。
+- 借出方关闭「允许被控」时该接口同样返回 `PERMISSION_DENIED`，与目录和调用保持一致。
 
 
 ## 工作原理
@@ -167,6 +170,7 @@ B 端 DSH 模型选择器
 | `model.share.open` | B → A | 开始一次流式推理 |
 | `model.share.chunk` | B → A | 长轮询拉取增量 chunk |
 | `model.share.close` | B → A | 取消并释放 |
+| `model.share.attach` | B → A | 把图片字节存到借出方，返回其附件引用 |
 
 ## 安全边界
 

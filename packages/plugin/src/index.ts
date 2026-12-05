@@ -34,6 +34,7 @@ import {
   type LlmLike,
   type LlmRegistryLike,
   type HostLendingPolicy,
+  type ModelShareAttachmentStore,
 } from './model-share/index.js'
 import { BorrowerCoordinator } from './model-share/borrower-coordinator.js'
 import type { ScheduleCreateService } from './harness-remote-bridge.js'
@@ -439,6 +440,11 @@ async function activate(
             // controlled" switch rather than keeping a second allowlist: a
             // device that refuses remote control must not hand out its models.
             // Read live from config so toggling it applies without a restart.
+            // The attachment store lets a borrower hand over an image whose
+            // reference this Host can resolve; the user-facing upload route
+            // cannot serve that, because it needs an Agent for the session id.
+            const attachmentStore = (safeGetService(ctx, 'attachments') ?? safeGetService(rootContext(ctx), 'attachments')) as
+              ModelShareAttachmentStore | undefined
             const host = new ModelShareHost(
               llm,
               activeStore,
@@ -446,6 +452,7 @@ async function activate(
               deviceId,
               lendingConcurrency,
               () => nextConfig.hostControl?.enabled !== false,
+              attachmentStore,
             )
             // Track it so disabling lending can revoke streams already running,
             // and drop it again when the connection closes so the registry only
@@ -503,14 +510,14 @@ async function activate(
         )
         // Model sharing copies an image's bytes to the lending Host, because
         // attachment ids are handles into one machine's storage. Resolve the
-        // local store here, where the plugin context is reachable.
+        // local store here, where the plugin context is reachable. `readImage`
+        // takes the whole reference — it validates id, format, size and
+        // dimensions — and answers with `{ ref, data }`, where `mediaType` lives
+        // on `ref`.
         const attachmentReader = (safeGetService(ctx, 'attachments') ?? safeGetService(rootContext(ctx), 'attachments')) as
-          { readImage?(ref: { attachmentId: string }): Promise<{ mediaType: string; data: Uint8Array }> } | undefined
+          { readImage?(ref: { attachmentId: string }): Promise<{ ref: { mediaType: string }; data: Uint8Array }> } | undefined
         if (typeof attachmentReader?.readImage === 'function') {
-          nextClientRuntime.modelShareImageReader = async attachmentId => {
-            const stored = await attachmentReader.readImage!({ attachmentId })
-            return { mediaType: stored.mediaType, data: stored.data }
-          }
+          nextClientRuntime.modelShareImageReader = ref => attachmentReader.readImage!(ref)
         }
       }
 

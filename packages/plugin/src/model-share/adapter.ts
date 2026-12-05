@@ -68,7 +68,7 @@ export interface BorrowTransport {
    * Optional: a Host without the upload route simply cannot receive image
    * context, and the messages are forwarded unchanged.
    */
-  copyImage?(ref: { attachmentId: string; mediaType?: string }, sessionId?: string): Promise<{ attachmentId: string }>
+  copyImage?(ref: { attachmentId: string; mediaType?: string }): Promise<{ attachmentId: string }>
   open(request: {
     modelId: string
     streamId: string
@@ -266,7 +266,7 @@ export class RemoteModelAdapter extends LlmAdapter {
    * `offloaded` was already replaced by a text placeholder upstream, so sending
    * its bytes would be waste.
    */
-  private async remapImageAttachments(messages: unknown[], sessionId?: string): Promise<unknown[]> {
+  private async remapImageAttachments(messages: unknown[]): Promise<unknown[]> {
     const copy = this.transport.copyImage?.bind(this.transport)
     if (copy === undefined) return messages
     // Fast path: most calls carry no image at all. Returning before any `await`
@@ -278,6 +278,10 @@ export class RemoteModelAdapter extends LlmAdapter {
       if (message === null || typeof message !== 'object') continue
       const content = (message as { content?: unknown }).content
       if (!Array.isArray(content)) continue
+      // Accumulate every block of *this* message into one array. Re-copying the
+      // original per block would make a later block overwrite an earlier
+      // rewrite, leaving those images pointing at this machine's storage.
+      let nextContent: unknown[] | undefined
       for (const [blockIndex, block] of content.entries()) {
         if (block === null || typeof block !== 'object') continue
         const image = block as { type?: unknown; offloaded?: unknown; attachment?: unknown }
@@ -287,16 +291,17 @@ export class RemoteModelAdapter extends LlmAdapter {
 
         let hosted = this.remappedAttachments.get(ref.attachmentId)
         if (hosted === undefined) {
-          hosted = await copy(ref as never, sessionId)
+          hosted = await copy(ref as never)
           this.remappedAttachments.set(ref.attachmentId, hosted)
         }
-        // Copy-on-write: leave the caller's array and blocks untouched.
-        rewritten ??= [...messages]
-        const nextContent = [...content]
+        nextContent ??= [...content]
         nextContent[blockIndex] = {
           ...image,
           attachment: { ...(ref as object), attachmentId: hosted.attachmentId },
         }
+      }
+      if (nextContent !== undefined) {
+        rewritten ??= [...messages]
         rewritten[messageIndex] = { ...(message as object), content: nextContent }
       }
     }
@@ -333,8 +338,16 @@ export class RemoteModelAdapter extends LlmAdapter {
       // awaiting it unconditionally would delay `open` by a microtask and change
       // how a cancellation arriving during `open` is observed.
       const messages = (options.messages as unknown[]).some(hasRetainedImage)
-        ? await this.remapImageAttachments(options.messages as unknown[], options.sessionId)
+        ? await this.remapImageAttachments(options.messages as unknown[])
         : options.messages as unknown[]
+      // Copying images can take a while; a cancel arriving during it only set
+      // `aborted`, because `open` had not started yet. Re-check here so a
+      // cancelled call never asks the Host to start a model request.
+      if (aborted || signal?.aborted === true) {
+        if (opened) await this.transport.close(streamId).catch(() => undefined)
+        yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'The call was cancelled by the borrower.' } } }
+        return
+      }
       await this.transport.open({
         modelId: route,
         streamId,

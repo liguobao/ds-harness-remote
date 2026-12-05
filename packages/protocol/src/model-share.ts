@@ -12,6 +12,16 @@ import { z } from 'zod'
 export const MODEL_SHARE_CAPABILITY = 'model.share.v1'
 
 /**
+ * Base64 ceiling for one attached image.
+ *
+ * A `model.share.attach` call is an ordinary encrypted RPC, so it is bounded by
+ * the same message limit as every other plugin call. Base64 expands by 4/3 and
+ * the envelope adds overhead, so this leaves headroom under that limit rather
+ * than letting the transport reject an image the Host would have accepted.
+ */
+export const MODEL_SHARE_ATTACH_MAX_BASE64 = 2 * 1024 * 1024
+
+/**
  * Codes this feature originates itself.
  *
  * Provider failures are *not* classified: their own code is forwarded as-is
@@ -30,9 +40,33 @@ export const MODEL_SHARE_METHODS = [
   'model.share.open',
   'model.share.chunk',
   'model.share.close',
+  'model.share.attach',
 ] as const
 
 export type ModelShareMethod = (typeof MODEL_SHARE_METHODS)[number]
+
+/**
+ * `model.share.attach` — hand one image to the Host so its messages can cite a
+ * reference the Host can resolve.
+ *
+ * Image attachment ids are opaque handles into one machine's attachment store.
+ * A borrower therefore cannot cite its own copy: the Host's model request would
+ * fail with `ATTACHMENT_NOT_FOUND`. The bytes are sent instead and stored on the
+ * Host, which answers with its own reference.
+ *
+ * `data` is base64 on the wire; the limit mirrors what one encrypted message can
+ * carry, so an image that fits a normal plugin call fits here too.
+ */
+export const attachRequestSchema = z.object({
+  mediaType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+  data: z.string().min(1).max(MODEL_SHARE_ATTACH_MAX_BASE64),
+}).strict()
+
+export const attachResponseSchema = z.object({
+  image: z.object({ attachmentId: z.string().min(1).max(256) }).strict(),
+}).strict()
+
+export type AttachRequest = z.infer<typeof attachRequestSchema>
 
 /**
  * One model the Host is willing to lend. `provider`/`model` are Host-local

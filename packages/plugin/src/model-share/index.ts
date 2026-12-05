@@ -28,6 +28,7 @@ export {
   routeKey,
   type LlmLike,
   type LlmModelLike,
+  type ModelShareAttachmentStore,
 } from './host.js'
 
 export {

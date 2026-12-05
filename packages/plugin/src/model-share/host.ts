@@ -12,6 +12,7 @@ import { RpcError } from '../safe-error.js'
 import {
   chunkRequestSchema,
   closeRequestSchema,
+  attachRequestSchema,
   listRequestSchema,
   openRequestSchema,
   sharedModelSchema,
@@ -66,6 +67,11 @@ interface ActiveStream {
   /** Resolves waiters when a chunk arrives or the stream ends. */
   notify: (() => void)[]
   startedAt: number
+}
+
+/** The slice of the attachment store this module needs. */
+export interface ModelShareAttachmentStore {
+  saveImage(input: { data: Uint8Array; mediaType: string; name?: string }): Promise<{ attachmentId: unknown }>
 }
 
 const ROUTE_SEPARATOR = '::'
@@ -197,7 +203,41 @@ export class ModelShareHost {
      * at open time would only be cosmetic.
      */
     private readonly controlAllowed: () => boolean = () => true,
+    /**
+     * This machine's attachment store, used to accept an image a borrower needs
+     * the Host to hold.
+     *
+     * The user-facing upload route cannot serve this: it resolves an *Agent* for
+     * the supplied session id, and a borrowed call has no session here, so every
+     * image would be rejected. Storing directly is the only way to mint a
+     * reference this Host can later resolve in `ctx.llm.stream()`.
+     */
+    private readonly attachments?: ModelShareAttachmentStore,
   ) {}
+
+  /**
+   * `model.share.attach` — store one image on this machine and return its
+   * reference.
+   *
+   * Image attachment ids are handles into one machine's storage, so a borrower
+   * cannot cite its own copy in a request this Host executes. The bytes are
+   * copied here and the borrower rewrites the message to cite the returned
+   * reference.
+   */
+  async attach(params: unknown): Promise<{ image: { attachmentId: string } }> {
+    if (!this.lendingAllowed()) {
+      throw new RpcError('PERMISSION_DENIED', 'This device does not allow remote control, so it accepts no shared attachments.')
+    }
+    const store = this.attachments
+    if (store === undefined) throw new RpcError('FEATURE_NOT_SUPPORTED', 'This Host cannot store borrowed images.')
+    const request = attachRequestSchema.parse(params)
+    const data = Buffer.from(request.data, 'base64')
+    if (data.byteLength === 0) throw new RpcError('INVALID_MESSAGE', 'The image is empty.')
+    const ref = await store.saveImage({ data, mediaType: request.mediaType })
+    // Only the id is needed by the borrower; the rest of the reference is the
+    // Host's own bookkeeping and stays here.
+    return { image: { attachmentId: String(ref.attachmentId) } }
+  }
 
   /** Whether remote devices may use this Host's resources at all. */
   private lendingAllowed(): boolean {
@@ -656,6 +696,8 @@ export class ModelShareHost {
         return this.drain(deviceId, params)
       case 'model.share.close':
         return this.close(deviceId, params)
+      case 'model.share.attach':
+        return this.attach(params)
       default:
         throw new RpcError('METHOD_NOT_FOUND', 'The requested model-share method does not exist.')
     }

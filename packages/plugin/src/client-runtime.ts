@@ -163,13 +163,15 @@ export class ClientModeRuntime {
   private readonly borrowHeld = new Map<string, () => ConnectedRemote | undefined>()
 
   /**
-   * Reads one image's bytes from *this* machine's attachment store.
+   * Reads one image from *this* machine's attachment store.
    *
    * Injected by the plugin runtime, which can reach the `attachments` service.
    * `ClientModeRuntime` deliberately owns no service lookups, and model sharing
    * needs the bytes locally only so they can be copied to the lending Host.
+   * The store validates the full reference, so it is passed through unchanged.
    */
-  modelShareImageReader?: (attachmentId: string) => Promise<{ mediaType: string; data: Uint8Array }>
+  modelShareImageReader?: (ref: { attachmentId: string; mediaType?: string }) =>
+    Promise<{ ref: { mediaType: string }; data: Uint8Array }>
 
   runSessionTool(operation: SessionToolOperation, args: unknown, signal: AbortSignal): Promise<unknown> {
     this.assertHostAuthorizationForDeviceDiscovery()
@@ -290,41 +292,31 @@ export class ClientModeRuntime {
        * closes the previous connection for a device when another arrives, and
        * that would abort a reply already streaming.
        */
-      copyImage: async (ref, sessionId) => {
+      copyImage: async ref => {
         const read = this.modelShareImageReader
         if (read === undefined) {
           throw new ClientModeError('CANCELLED', 'This machine has no attachment store to read the image from.')
         }
-        const stored = await read(ref.attachmentId)
+        // `readImage` takes the complete reference: it validates the id, format,
+        // byte count and dimensions against the stored object, so passing a bare
+        // id would be rejected.
+        const stored = await read(ref as never)
         const connection = await acquire()
-        const result = await connection.remote.client.rpc('plugin.route.call', {
-          route: 'api/session/uploadFileBinary',
-          body: {
-            endpoint: 'image',
-            payload: {
-              // The Host's upload route is scoped to one of its sessions; the
-              // borrowed call has no Host session of its own, so the same id
-              // the loop stamped is what both sides already agree on.
-              sessionId: sessionId ?? connection.remote.target.deviceId,
-              mediaType: stored.mediaType,
-              data: Buffer.from(stored.data).toString('base64'),
-            },
-          },
-        }, connection.signal) as { status?: number; json?: unknown }
-        if (result?.status !== 200) {
-          throw new ClientModeError('INVALID_MESSAGE', 'The lending Host rejected the image upload.')
-        }
-        // The Host answers `{ ok, value }`; `value.image` cites its stored copy.
-        const envelope = result.json as {
-          ok?: boolean
-          value?: { image?: { attachmentId?: unknown } }
-          error?: { message?: unknown }
-        } | undefined
-        if (envelope?.ok !== true || typeof envelope.value?.image?.attachmentId !== 'string') {
-          const detail = typeof envelope?.error?.message === 'string' ? ` ${envelope.error.message}` : ''
+        // `model.share.attach` stores the bytes in the Host's own attachment
+        // store. It exists because the Host's user-facing upload route resolves
+        // an *Agent* for the given session id, and a borrowed call has no session
+        // on the Host — so that route would reject every image. Base64 travels
+        // on the encrypted channel and is bounded by the same message limit as
+        // any other plugin call.
+        const result = await connection.remote.client.rpc('model.share.attach', {
+          mediaType: stored.ref.mediaType,
+          data: Buffer.from(stored.data).toString('base64'),
+        }, connection.signal) as { image?: { attachmentId?: unknown }; code?: unknown; message?: unknown }
+        if (typeof result?.image?.attachmentId !== 'string') {
+          const detail = typeof result?.message === 'string' ? ` ${result.message}` : ''
           throw new ClientModeError('INVALID_MESSAGE', `The lending Host could not store the image.${detail}`)
         }
-        return envelope.value.image as { attachmentId: string }
+        return result.image as { attachmentId: string }
       },
       open: async request => {
         const openGeneration = generation

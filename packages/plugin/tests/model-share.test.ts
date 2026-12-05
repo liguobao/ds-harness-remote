@@ -543,6 +543,64 @@ describe('image attachment remapping', () => {
     content: [{ type: 'image', attachment: { attachmentId, mediaType: 'image/png', bytes: 10, width: 1, height: 1 }, ...(offloaded === true ? { offloaded: true } : {}) }],
   })
 
+  it('reaches copyImage through the real registration path', async () => {
+    // Constructing an adapter by hand is not enough: the capability has to
+    // survive `BorrowerRuntime.refresh` → bound transport → registered adapter,
+    // which is where it was previously dropped.
+    const store = await temporaryStore()
+    await store.update(current => ({
+      ...current,
+      borrower: { sources: { 'host-1': { enabled: true, models: [] } } },
+    }))
+    const adapters: LlmAdapter[] = []
+    const llm: LlmRegistryLike = {
+      registerAdapter: (_providers, adapter) => {
+        adapters.push(adapter)
+        const handle = (() => undefined) as AdapterRegistrationHandle
+        handle.replace = () => undefined
+        return handle
+      },
+    }
+    const borrower = new BorrowerRuntime(llm, store)
+    const copied: string[] = []
+    const opened: Array<{ messages: unknown[] }> = []
+    const transport = {
+      hostId: 'host-1',
+      hostName: 'Desk',
+      list: async () => ({ enabled: true, models: [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }] }),
+      copyImage: async (ref: { attachmentId: string }) => {
+        copied.push(ref.attachmentId)
+        return { attachmentId: 'sha256:hostside' }
+      },
+      open: async (request: { streamId: string; messages: unknown[] }) => {
+        opened.push({ messages: request.messages })
+        return { streamId: request.streamId }
+      },
+      drain: async () => ({ chunks: [{ type: 'finish', reason: { kind: 'stop' } } as StreamChunk], done: true, finished: { reason: 'stop' } }),
+      close: async () => undefined,
+    }
+    try {
+      await borrower.refresh('host-1', 'Desk', transport)
+      const adapter = adapters[0] as LlmAdapter
+      // Two images in ONE message: both must be rewritten, not just the last.
+      const messages = [{
+        role: 'user',
+        content: [
+          { type: 'image', attachment: { attachmentId: 'sha256:a', mediaType: 'image/png' } },
+          { type: 'image', attachment: { attachmentId: 'sha256:b', mediaType: 'image/jpeg' } },
+        ],
+      }]
+      for await (const _chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages } as unknown as GenerateOptions)) { /* drain */ }
+
+      expect(copied.sort()).toEqual(['sha256:a', 'sha256:b'])
+      const sent = opened[0]!.messages as Array<{ content: Array<{ attachment: { attachmentId: string } }> }>
+      expect(sent[0]!.content.map(block => block.attachment.attachmentId))
+        .toEqual(['sha256:hostside', 'sha256:hostside'])
+    } finally {
+      borrower.close()
+    }
+  })
+
   it('replaces a local image reference with the one the Host minted', async () => {
     // A local attachmentId is a handle into this machine's storage; the Host
     // cannot resolve it and would answer ATTACHMENT_NOT_FOUND.
@@ -608,6 +666,48 @@ describe('image attachment remapping', () => {
     // Exactly one terminal result, and it explains the image problem.
     expect(chunks.filter(chunk => chunk.type === 'finish')).toHaveLength(1)
     expect(finish).toBeDefined()
+  })
+})
+
+describe('host attachment intake', () => {
+  const png = Buffer.from('89504e470d0a1a0a', 'hex').toString('base64')
+
+  function hostWith(store: { saveImage?: (input: { data: Uint8Array; mediaType: string }) => Promise<{ attachmentId: unknown }> }, allowed = true) {
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_p, id) => ({ id }),
+      stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } as StreamChunk },
+    }
+    return new ModelShareHost(llm, { read: async () => DEFAULT_STORE } as never, undefined, 'a', { active: 0 }, () => allowed,
+      store.saveImage === undefined ? undefined : { saveImage: store.saveImage })
+  }
+
+  it('stores an image and answers with this Host reference', async () => {
+    const saved: Array<{ bytes: number; mediaType: string }> = []
+    const host = hostWith({
+      saveImage: async input => {
+        saved.push({ bytes: input.data.byteLength, mediaType: input.mediaType })
+        return { attachmentId: 'sha256:hostcopy' }
+      },
+    })
+    await expect(host.attach({ mediaType: 'image/png', data: png }))
+      .resolves.toEqual({ image: { attachmentId: 'sha256:hostcopy' } })
+    expect(saved).toEqual([{ bytes: 8, mediaType: 'image/png' }])
+  })
+
+  it('refuses to accept images when this device may not be controlled', async () => {
+    // The same gate as list/open: a Host that refuses remote control must not
+    // become an image dumping ground either.
+    const host = hostWith({ saveImage: async () => ({ attachmentId: 'sha256:hostcopy' }) }, false)
+    await expect(host.attach({ mediaType: 'image/png', data: png }))
+      .rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
+  })
+
+  it('reports an unsupported store instead of pretending to store', async () => {
+    const host = hostWith({})
+    await expect(host.attach({ mediaType: 'image/png', data: png }))
+      .rejects.toMatchObject({ code: 'FEATURE_NOT_SUPPORTED' })
   })
 })
 
