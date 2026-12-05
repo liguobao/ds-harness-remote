@@ -1082,6 +1082,9 @@ describe('session restore state machine', () => {
           useAppStore.setState({ selectedDevice: { deviceId: 'host' } as never, config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never })
           transport.checkHealth.mockResolvedValue(healthy)
           await useAppStore.getState().resumeConnection()
+          // Resume probes must not fall back to the periodic 5s budget.
+          expect(transport.checkHealth).toHaveBeenCalled()
+          expect(transport.checkHealth.mock.calls.every(([timeoutMs]) => timeoutMs === 2_000)).toBe(true)
           expect(transport.connect).toHaveBeenCalledTimes(healthy ? 0 : 1)
           expect(proxy.sessionHistory).toHaveBeenCalledTimes(healthy ? 0 : 1)
         },
