@@ -26,7 +26,6 @@ import * as Clipboard from 'expo-clipboard'
 import Svg, { Path } from 'react-native-svg'
 import {
   ArrowLeft,
-  Bot,
   Check,
   ChevronDown,
   ChevronRight,
@@ -59,7 +58,7 @@ import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { continuousRadius, elevationStyle, tabularNumsStyle } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
-import { easingCurve, indicatorGeometry, motionTokens, resolveMotion } from '../ui/motion'
+import { easingCurve, motionTokens, resolveMotion } from '../ui/motion'
 import {
   DRAWER_FULL_CONTENT_MAX_WIDTH,
   WINDOW_SIZE_MEDIUM,
@@ -77,7 +76,7 @@ import { isAcpManagedBackend } from '../lib/workspace-key'
 import { harnessDisplayName, type SessionHandoffOrigin } from '../lib/handoff-preview'
 import { HandoffOriginBadge } from './chat/handoff-badge'
 import { browseStatus } from '../lib/backend-groups'
-import { browseScope, saveHostMode, useBrowseMemory } from '../services/browse-memory'
+import { browseScope, useBrowseMemory } from '../services/browse-memory'
 import {
   loadHostSessionsDrawerGroups,
   loadHostSessionsDrawerPreferences,
@@ -92,7 +91,7 @@ import { clampDrawerTranslate, shouldConfirmSwipeLeftClose, shouldStartSwipeLeft
 import { createStoreGate, shouldAllowDrawerClose, useStoreGateSelector, type StoreGate } from '../lib/gated-store'
 import { buildTreeSections, applyManualOrder, reorderSessionIds } from '../lib/workspace-tree'
 import { isDrawerHostHidden } from './bot/popover-menu'
-import { BotModalsGate, BotSidebarSection, useBotTeamLoad } from './bot-sidebar-section'
+import { BotModalsGate } from './bot-sidebar-section'
 import { HomeActionsMenu, openMembershipPlan } from './setup-screens'
 import { createModalActionQueue } from './chat/modal-action-queue'
 import { usePickerListMaxHeight } from './chat/modal'
@@ -100,8 +99,6 @@ import { SessionContextMenuModal } from './session-context-menu-modal'
 import { CreateWorkspaceModal, RenameWorkspaceModal, WorkspaceActionsModal } from './workspace-modals'
 
 const SESSION_PAGE_SIZE = 3
-/** Padding inside the Agent / DS-Bot underline tab track. */
-const MODE_SWITCHER_INSET = 0
 const EMPTY_SECTIONS: DrawerSection[] = []
 const sessionKeyExtractor = (item: RemoteSession) => item.sessionId
 
@@ -194,7 +191,6 @@ export interface HostSessionsDrawerProps {
   onOpenAbout?: () => void
   botMode?: boolean
   onBotModeChange?: (botMode: boolean) => void
-  onSelectBot?: (botId: string) => void
   inline?: boolean
   open?: boolean
   errorBannerVisible?: boolean
@@ -212,11 +208,6 @@ export interface HostSessionsDrawerProps {
 }
 
 type DrawerStyles = ReturnType<typeof createStyles>
-
-const BotTeamLoadBridge = memo(function BotTeamLoadBridge({ enabled }: { enabled: boolean }) {
-  useBotTeamLoad(enabled)
-  return null
-})
 
 export { isDrawerHostHidden }
 
@@ -536,13 +527,11 @@ interface HostSessionsDrawerBodyProps {
   onOpenSettings?: () => void
   onOpenAbout?: () => void
   onBotModeChange?: (botMode: boolean) => void
-  onSelectBot?: (botId: string) => void
   smoothClose: (withHaptic?: boolean, force?: boolean, unlockOnComplete?: boolean) => void
   releaseFreeze: () => void
   resetRef: MutableRefObject<(() => void) | undefined>
   backOverlayRef: MutableRefObject<(() => boolean) | undefined>
   dragActiveRef: MutableRefObject<boolean>
-  onBotTabActiveChange: (active: boolean) => void
 }
 
 const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
@@ -565,13 +554,11 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   onOpenSettings,
   onOpenAbout,
   onBotModeChange,
-  onSelectBot,
   smoothClose,
   releaseFreeze,
   resetRef,
   backOverlayRef,
   dragActiveRef,
-  onBotTabActiveChange,
 }: HostSessionsDrawerBodyProps) {
   const language = useStoreGateSelector(useAppStore, state => state.language, gate)
   const deviceId = useStoreGateSelector(useAppStore, state => state.selectedDevice?.deviceId, gate)
@@ -638,48 +625,11 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
 
   const hostScope = useStoreGateSelector(useAppStore, browseScope, gate)
   const handoffOrigins = useStoreGateSelector(useBrowseMemory, state => state.handoffOrigins[hostScope], gate)
-  const persistedBotMode = useStoreGateSelector(useBrowseMemory, state => state.hostModes[hostScope] === 'bot', gate)
-  const activeBotMode = botMode ?? persistedBotMode
-  const [drawerMode, setDrawerMode] = useState<'agent' | 'bot'>(activeBotMode ? 'bot' : 'agent')
   const reduceMotion = useReduceMotion()
-  // One indicator travels between the two equal-width segments; it starts
-  // hidden until the track has measured so it cannot flash at x=0.
-  const [modeTrackWidth, setModeTrackWidth] = useState(0)
-  const modeIndicator = useRef(new Animated.Value(activeBotMode ? 1 : 0)).current
-  const modeStart = indicatorGeometry(0, modeTrackWidth, MODE_SWITCHER_INSET)
-  const modeEnd = indicatorGeometry(1, modeTrackWidth, MODE_SWITCHER_INSET)
-  useEffect(() => {
-    const animation = Animated.timing(modeIndicator, {
-      toValue: drawerMode === 'bot' ? 1 : 0,
-      duration: resolveMotion('indicator', reduceMotion).duration,
-      easing: Easing.bezier(...easingCurve('expand')),
-      useNativeDriver: true,
-    })
-    animation.start()
-    return () => animation.stop()
-  }, [drawerMode, modeIndicator, reduceMotion])
 
-  useEffect(() => {
-    setDrawerMode(activeBotMode ? 'bot' : 'agent')
-  }, [activeBotMode, hostScope])
-
-  useEffect(() => {
-    onBotTabActiveChange(drawerMode === 'bot')
-  }, [drawerMode, onBotTabActiveChange])
-
-  const handleSwitchMode = (nextMode: 'agent' | 'bot') => {
-    setDrawerMode(nextMode)
-    // In single-pane phone overlay mode, switching tabs only browses the other
-    // roster without mutating the underlying conversation until an item is chosen.
-    if (inline) {
-      saveHostMode(hostScope, nextMode)
-      onBotModeChange?.(nextMode === 'bot')
-    }
-  }
-
+  // The drawer only lists agent conversations now, so starting or opening one from
+  // here must also take the shell out of DS Bot mode.
   const activateAgentMode = () => {
-    setDrawerMode('agent')
-    saveHostMode(hostScope, 'agent')
     onBotModeChange?.(false)
   }
 
@@ -689,8 +639,6 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const [workspaceActionsEverOpened, setWorkspaceActionsEverOpened] = useState(false)
   const [renameWorkspaceTarget, setRenameWorkspaceTarget] = useState<WorkspaceView | undefined>(undefined)
   const [renameWorkspaceEverOpened, setRenameWorkspaceEverOpened] = useState(false)
-  const [showBotSearch, setShowBotSearch] = useState(false)
-  const [botSearchQuery, setBotSearchQuery] = useState('')
 
   const [menuSession, setMenuSession] = useState<RemoteSession | null>(null)
   const menuActions = useRef(createModalActionQueue(Platform.OS === 'ios')).current
@@ -1010,11 +958,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     }
     setRefreshing(true)
     try {
-      if (drawerMode === 'bot') {
-        await useBotTeamStore.getState().refresh(true)
-      } else {
-        await dispatchSessionCatalogCommand({ type: 'refresh-catalog', backend })
-      }
+      await dispatchSessionCatalogCommand({ type: 'refresh-catalog', backend })
     } finally {
       setRefreshing(false)
     }
@@ -1263,8 +1207,6 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     showSearch,
     searchQuery,
     searchMounted,
-    showBotSearch,
-    botSearchQuery,
     createWorkspaceOpen,
     workspaceActionTarget,
     renameWorkspaceTarget,
@@ -1282,8 +1224,6 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     showSearch,
     searchQuery,
     searchMounted,
-    showBotSearch,
-    botSearchQuery,
     createWorkspaceOpen,
     workspaceActionTarget,
     renameWorkspaceTarget,
@@ -1326,8 +1266,6 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     } else if (state.showSearch) {
       searchMotion.setValue(0)
     }
-    if (state.showBotSearch) setShowBotSearch(false)
-    if (state.botSearchQuery !== '') setBotSearchQuery('')
     if (state.createWorkspaceOpen) setCreateWorkspaceOpen(false)
     if (state.workspaceActionTarget !== undefined) setWorkspaceActionTarget(undefined)
     if (state.renameWorkspaceTarget !== undefined) setRenameWorkspaceTarget(undefined)
@@ -1342,11 +1280,6 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     if (state.showSearch) {
       setShowSearch(false)
       if (state.searchQuery !== '') setSearchQuery('')
-      return true
-    }
-    if (state.showBotSearch) {
-      setShowBotSearch(false)
-      if (state.botSearchQuery !== '') setBotSearchQuery('')
       return true
     }
     return false
@@ -1981,183 +1914,100 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         />
       )}
 
-      {/* 顶部模式切换底线页签：智能体 / DS-Bot */}
-      <View
-        style={styles.modeSwitcherWrap}
-        onLayout={event => setModeTrackWidth(event.nativeEvent.layout.width)}
-      >
-        {modeStart.width > 0 && (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.modeSwitcherIndicator,
-              {
-                width: modeStart.width,
-                transform: [
-                  { translateX: modeIndicator.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [modeStart.x, modeEnd.x],
-                  }) },
-                ],
-              },
-            ]}
-          >
-            <View style={styles.modeSwitcherIndicatorBar} />
-          </Animated.View>
-        )}
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityState={{ selected: drawerMode === 'agent' }}
-          accessibilityLabel={strings.sessions.agentsTab}
-          onPress={() => handleSwitchMode('agent')}
-          style={({ pressed }) => [
-            styles.modeSwitcherTab,
-            pressed && styles.pressedFade,
-          ]}
-        >
-          <LayoutGrid size={15} color={drawerMode === 'agent' ? colors.ink : colors.muted} strokeWidth={2} />
-          <Text style={[styles.modeSwitcherText, drawerMode === 'agent' && styles.modeSwitcherTextActive]}>
-            {strings.sessions.agentsTab}
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityState={{ selected: drawerMode === 'bot' }}
-          accessibilityLabel="DS-Bot"
-          onPress={() => handleSwitchMode('bot')}
-          style={({ pressed }) => [
-            styles.modeSwitcherTab,
-            pressed && styles.pressedFade,
-          ]}
-        >
-          <Bot size={15} color={drawerMode === 'bot' ? colors.ink : colors.muted} strokeWidth={2} />
-          <Text style={[styles.modeSwitcherText, drawerMode === 'bot' && styles.modeSwitcherTextActive]}>
-            DS-Bot
-          </Text>
-        </Pressable>
-      </View>
-
-      {drawerMode === 'bot' ? (
-        <BotSidebarSection
-          refreshing={isListRefreshing}
-          onRefresh={handleRefreshStable}
-          searchQuery={botSearchQuery}
-          onSearchChange={setBotSearchQuery}
-          showSearch={showBotSearch}
-          onSelectBot={id => {
-            saveHostMode(hostScope, 'bot')
-            onBotModeChange?.(true)
-            if (!inline) gate.setActive(false)
-            try {
-              useBotTeamStore.getState().setSelectedId(id)
-              onSelectBot?.(id)
-              if (inline) {
-                closeDrawer()
-              } else {
-                clearTransientOverlays()
-                smoothClose(false, true, true)
-              }
-            } finally {
-              if (!inline) releaseFreeze()
-            }
-          }}
-        />
-      ) : (
-        <>
-          {/* Workspaces 标题栏与平台筛选、工具栏 */}
-          <View ref={toolbarRef} style={styles.workspacesToolbarArea} collapsable={false}>
-            <View style={styles.workspacesToolbar}>
-              <View style={styles.workspacesTitleGroup}>
-                <Text style={styles.workspacesTitle} numberOfLines={1}>{strings.sessions.workspaces}</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${strings.sessions.agentPlatform} · ${harnessDisplayName(backend)}`}
-                  hitSlop={6}
-                  onPress={() => {
-                    setHarnessPickerEverOpened(true)
-                    setHarnessPickerOpen(true)
-                  }}
-                  style={({ pressed }) => [styles.platformChip, pressed && styles.pressedFade]}
-                >
-                  <Text style={styles.platformChipText} numberOfLines={1}>{harnessDisplayName(backend)}</Text>
-                  <ChevronDown size={13} color={colors.muted} strokeWidth={2.1} />
-                </Pressable>
-              </View>
-              <View style={styles.toolbarActions}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={strings.comfort.search}
-                  hitSlop={6}
-                  onPress={() => setShowSearch(prev => !prev)}
-                  style={styles.iconBtn}
-                >
-                  <Search size={17} color={showSearch ? colors.ink : colors.muted} />
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={strings.sessions.viewOptions}
-                  hitSlop={6}
-                  onPress={() => setShowConfigModal(prev => !prev)}
-                  style={styles.iconBtn}
-                >
-                  <Sliders size={17} color={showConfigModal ? colors.ink : colors.muted} />
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={strings.sessions.addWorkspace}
-                  hitSlop={6}
-                  onPress={() => {
-                    setCreateWorkspaceEverOpened(true)
-                    setCreateWorkspaceOpen(true)
-                  }}
-                  style={styles.iconBtn}
-                >
-                  <FolderPlus size={17} color={colors.muted} />
-                </Pressable>
-              </View>
+      <>
+        {/* Workspaces 标题栏与平台筛选、工具栏 */}
+        <View ref={toolbarRef} style={styles.workspacesToolbarArea} collapsable={false}>
+          <View style={styles.workspacesToolbar}>
+            <View style={styles.workspacesTitleGroup}>
+              <Text style={styles.workspacesTitle} numberOfLines={1}>{strings.sessions.workspaces}</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${strings.sessions.agentPlatform} · ${harnessDisplayName(backend)}`}
+                hitSlop={6}
+                onPress={() => {
+                  setHarnessPickerEverOpened(true)
+                  setHarnessPickerOpen(true)
+                }}
+                style={({ pressed }) => [styles.platformChip, pressed && styles.pressedFade]}
+              >
+                <Text style={styles.platformChipText} numberOfLines={1}>{harnessDisplayName(backend)}</Text>
+                <ChevronDown size={13} color={colors.muted} strokeWidth={2.1} />
+              </Pressable>
+            </View>
+            <View style={styles.toolbarActions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={strings.comfort.search}
+                hitSlop={6}
+                onPress={() => setShowSearch(prev => !prev)}
+                style={styles.iconBtn}
+              >
+                <Search size={17} color={showSearch ? colors.ink : colors.muted} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={strings.sessions.viewOptions}
+                hitSlop={6}
+                onPress={() => setShowConfigModal(prev => !prev)}
+                style={styles.iconBtn}
+              >
+                <Sliders size={17} color={showConfigModal ? colors.ink : colors.muted} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={strings.sessions.addWorkspace}
+                hitSlop={6}
+                onPress={() => {
+                  setCreateWorkspaceEverOpened(true)
+                  setCreateWorkspaceOpen(true)
+                }}
+                style={styles.iconBtn}
+              >
+                <FolderPlus size={17} color={colors.muted} />
+              </Pressable>
             </View>
           </View>
+        </View>
 
-          {/* 搜索框 */}
-          {searchMounted && (
-            <Animated.View
-              style={[styles.searchContainer, {
-                opacity: searchMotion,
-                transform: [{ translateY: searchMotion.interpolate({ inputRange: [0, 1], outputRange: [-8, 0] }) }],
-              }]}
-            >
-              <Search size={16} color={colors.muted} />
-              <TextInput
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                placeholder={strings.comfort.search}
-                placeholderTextColor={colors.muted}
-                style={styles.searchInput}
-                autoFocus
-              />
-            </Animated.View>
-          )}
+        {/* 搜索框 */}
+        {searchMounted && (
+          <Animated.View
+            style={[styles.searchContainer, {
+              opacity: searchMotion,
+              transform: [{ translateY: searchMotion.interpolate({ inputRange: [0, 1], outputRange: [-8, 0] }) }],
+            }]}
+          >
+            <Search size={16} color={colors.muted} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder={strings.comfort.search}
+              placeholderTextColor={colors.muted}
+              style={styles.searchInput}
+              autoFocus
+            />
+          </Animated.View>
+        )}
 
-          {groupStorageError && <Text accessibilityRole="alert" style={{ color: colors.muted, paddingHorizontal: spacing.md }}>{groupStorageError}</Text>}
-          {/* 会话树状列表 */}
-          <SectionList<RemoteSession, DrawerSection>
-            refreshControl={listRefreshControl}
-            alwaysBounceVertical
-            scrollEnabled={dragState === null}
-            sections={groupsReady ? sections : EMPTY_SECTIONS}
-            ListHeaderComponent={listHeaderComponent}
-            ListEmptyComponent={listEmptyComponent}
-            keyExtractor={sessionKeyExtractor}
-            keyboardShouldPersistTaps="handled"
-            style={styles.sectionList}
-            contentContainerStyle={styles.listContainer}
-            stickySectionHeadersEnabled={false}
-            renderSectionHeader={renderSectionHeader}
-            renderSectionFooter={renderSectionFooter}
-            renderItem={renderItem}
-          />
-        </>
-      )}
+        {groupStorageError && <Text accessibilityRole="alert" style={{ color: colors.muted, paddingHorizontal: spacing.md }}>{groupStorageError}</Text>}
+        {/* 会话树状列表 */}
+        <SectionList<RemoteSession, DrawerSection>
+          refreshControl={listRefreshControl}
+          alwaysBounceVertical
+          scrollEnabled={dragState === null}
+          sections={groupsReady ? sections : EMPTY_SECTIONS}
+          ListHeaderComponent={listHeaderComponent}
+          ListEmptyComponent={listEmptyComponent}
+          keyExtractor={sessionKeyExtractor}
+          keyboardShouldPersistTaps="handled"
+          style={styles.sectionList}
+          contentContainerStyle={styles.listContainer}
+          stickySectionHeadersEnabled={false}
+          renderSectionHeader={renderSectionHeader}
+          renderSectionFooter={renderSectionFooter}
+          renderItem={renderItem}
+        />
+      </>
 
       {/* 底部常驻栏：左侧当前远程主机状态与切换入口，右侧收件箱入口与设置按钮 */}
       <View style={[styles.hostFooterBar, inline && styles.inlineFooterBar]} onLayout={updateMenuAnchor}>
@@ -2580,7 +2430,6 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
   onOpenAbout,
   botMode,
   onBotModeChange,
-  onSelectBot,
   inline = false,
   open = true,
   errorBannerVisible = true,
@@ -2609,7 +2458,6 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
   const bodyResetRef = useRef<(() => void) | undefined>(undefined)
   const bodyBackRef = useRef<(() => boolean) | undefined>(undefined)
   const dragActiveRef = useRef(false)
-  const [botTabActive, setBotTabActive] = useState(Boolean(botMode))
 
   const layout = useResponsiveLayout()
   const { scheme } = useTheme()
@@ -2937,13 +2785,11 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
       onOpenSettings={onOpenSettings}
       onOpenAbout={onOpenAbout}
       onBotModeChange={onBotModeChange}
-      onSelectBot={onSelectBot}
       smoothClose={smoothClose}
       releaseFreeze={releaseFreeze}
       resetRef={bodyResetRef}
       backOverlayRef={bodyBackRef}
       dragActiveRef={dragActiveRef}
-      onBotTabActiveChange={setBotTabActive}
     />
   )
 
@@ -2951,7 +2797,6 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
     return (
       <View style={[styles.drawer, styles.inlineDrawer, { paddingTop: topInset, paddingBottom: insets.bottom }]}>
         {body}
-        <BotTeamLoadBridge enabled={visible && botTabActive} />
         <BotModalsGate visible={visible} />
       </View>
     )
@@ -3011,7 +2856,6 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
           </View>
         </Animated.View>
       </View>
-      <BotTeamLoadBridge enabled={visible && botTabActive} />
       <BotModalsGate visible={visible} />
     </View>
   )
@@ -3064,51 +2908,6 @@ const createStyles = (colors: ThemeColors) =>
     drawerErrorBanner: { marginHorizontal: spacing.md, marginBottom: spacing.xs },
     iconBtn: { width: 34, height: 34, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
     iconBtnRound: { width: 36, height: 36, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.elevated, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
-
-    modeSwitcherWrap: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      marginHorizontal: spacing.md,
-      marginBottom: spacing.xs,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.separator,
-    },
-    modeSwitcherTab: {
-      flex: 1,
-      minHeight: 38,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 6,
-      paddingHorizontal: spacing.sm,
-      paddingBottom: 2,
-    },
-    // Deliberately no elevation: the indicator is painted before the tab
-    // Pressables, and an elevated sibling would cover their labels on Android.
-    modeSwitcherIndicator: {
-      position: 'absolute',
-      bottom: 0,
-      left: 0,
-      height: 2.5,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    modeSwitcherIndicatorBar: {
-      width: 44,
-      height: 2.5,
-      borderRadius: 2,
-      backgroundColor: colors.primary,
-    },
-    modeSwitcherText: {
-      ...type.smallStrong,
-      fontSize: 14,
-      fontWeight: '500',
-      color: colors.muted,
-    },
-    modeSwitcherTextActive: {
-      color: colors.ink,
-      fontWeight: '700',
-    },
     favoritesWrap: {
       paddingHorizontal: spacing.md,
       paddingBottom: spacing.sm,

@@ -53,6 +53,7 @@ import { AnimatedEllipsis } from '../ui/animated-ellipsis'
 import { ChatImageProvider } from '../ui/chat-image'
 import { BlurHeaderFrame, IconButton, TopBar } from '../ui/components'
 import { KeyboardInset } from '../ui/keyboard-inset'
+import { ModeSwitchButton } from '../ui/mode-switch-button'
 import { decodeSessionMentionUri, markdownFilePath, MarkdownLinkProvider, openSafeExternalUrl, parseMarkdownBlocks } from '../ui/markdown'
 import { NavigationFocusProvider, useNavigationFocused } from '../ui/mention-popover'
 import { OfficialMenuIcons } from '../ui/official-menu-icons'
@@ -417,14 +418,11 @@ export function ChatScreen({
   const stableOnOpenHostSwitcher = useCallback(() => onOpenHostSwitcherRef.current?.(), [])
   const stableOnOpenAbout = useCallback(() => onOpenAboutRef.current?.(), [])
   const stableOnBotModeChange = useCallback((nextBotMode: boolean) => onBotModeChangeRef.current?.(nextBotMode), [])
+  const stableEnterBotMode = useCallback(() => onBotModeChangeRef.current?.(true), [])
   const handleBotSelect = useCallback((id?: string) => onSelectBotRef.current?.(id), [])
   const handleBotDeviceInfo = useCallback(() => onOpenDeviceInfoRef.current?.(), [])
   const handleBotMore = useCallback(() => onOpenSettingsRef.current?.(), [])
 
-  const handleDrawerSelectBot = useCallback((id: string) => {
-    markConversationChosen()
-    onSelectBotRef.current?.(id)
-  }, [markConversationChosen])
   const handleDrawerOpenDeviceInfo = useCallback(() => {
     Keyboard.dismiss()
     onOpenDeviceInfoRef.current?.()
@@ -597,7 +595,6 @@ export function ChatScreen({
       botMode={botMode}
       onBotModeChange={hasBotModeChange ? stableOnBotModeChange : undefined}
       dismissible={inlineMode || drawerSwipeUnlocked}
-      onSelectBot={handleDrawerSelectBot}
       onOpenDeviceInfo={handleDrawerOpenDeviceInfo}
       onOpenWorkspaces={handleDrawerOpenWorkspaces}
       onBack={inlineMode ? undefined : handleDrawerBack}
@@ -672,6 +669,7 @@ export function ChatScreen({
                   onNewSession={hasNewSession ? stableOnNewSession : undefined}
                   onOpenWorkspaces={hasOpenWorkspaces ? stableOnOpenWorkspaces : undefined}
                   onOpenHostSwitcher={hasOpenHostSwitcher ? stableOnOpenHostSwitcher : undefined}
+                  onEnterBotMode={hasBotModeChange ? stableEnterBotMode : undefined}
                 />
               )}
             </View>
@@ -720,6 +718,8 @@ interface ChatConversationPaneProps {
   onNewSession?: () => void
   onOpenWorkspaces?: (focusWorkspaceKey?: string) => void
   onOpenHostSwitcher?: () => void
+  /** Enters DS Bot mode from the header toggle; omitted when the shell cannot switch modes. */
+  onEnterBotMode?: () => void
 }
 
 const ChatConversationPane = memo(function ChatConversationPane({
@@ -741,6 +741,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   onNewSession,
   onOpenWorkspaces,
   onOpenHostSwitcher,
+  onEnterBotMode,
 }: ChatConversationPaneProps) {
   const reduceMotion = useReduceMotion()
   const session = useAppStore(state => state.selectedSession)
@@ -1571,6 +1572,12 @@ const ChatConversationPane = memo(function ChatConversationPane({
                   }}
                 />
               )}
+              {onEnterBotMode !== undefined && (
+                <ModeSwitchButton
+                  target="bot"
+                  onPress={() => { Keyboard.dismiss(); onEnterBotMode() }}
+                />
+              )}
             </>
           }
         />
@@ -2312,6 +2319,12 @@ const ChatConversationPane = memo(function ChatConversationPane({
               dense
               onPress={() => { Keyboard.dismiss(); setMentionType(null); setHeaderPopoverView('menu') }}
             />
+            {onEnterBotMode !== undefined && (
+              <ModeSwitchButton
+                target="bot"
+                onPress={() => { Keyboard.dismiss(); setMentionType(null); onEnterBotMode() }}
+              />
+            )}
           </>}
         />
       )}

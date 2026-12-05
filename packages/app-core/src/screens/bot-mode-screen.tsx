@@ -25,6 +25,7 @@ import { getConnectionGeneration, requireBotClient, useAppStore } from '../state
 import { useBotTeamStore } from '../state/bot-store'
 import { BlurHeaderFrame, Button, EmptyState, ErrorBanner, IconButton, TopBar } from '../ui/components'
 import { KeyboardInset } from '../ui/keyboard-inset'
+import { ModeSwitchButton } from '../ui/mode-switch-button'
 import { resolveTopInset } from '../ui/responsive'
 import { useTheme } from '../ui/theme-context'
 import { useReduceMotion } from '../ui/use-reduce-motion'
@@ -398,7 +399,7 @@ export function BotModeScreen({
         )}
       </Pressable>
 
-      <View style={styles.headerSide}>
+      <View style={styles.headerSideActions}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={s.sessions.moreActions}
@@ -408,6 +409,7 @@ export function BotModeScreen({
         >
           <MoreHorizontal size={20} color={colors.ink} strokeWidth={2} />
         </Pressable>
+        <ModeSwitchButton target="agent" onPress={onAgentMode} />
       </View>
     </View>
   ) : (
@@ -420,14 +422,17 @@ export function BotModeScreen({
       backLabel={onOpenDrawer ? s.chat.openHostSessions : undefined}
       onBack={navBack}
       onTitlePress={onDeviceInfo}
-      action={splitView ? undefined : (
-        <IconButton
-          dense
-          label={s.settings.more}
-          icon={MoreVertical}
-          onPress={onMore}
-        />
-      )}
+      action={<>
+        {!splitView && (
+          <IconButton
+            dense
+            label={s.settings.more}
+            icon={MoreVertical}
+            onPress={onMore}
+          />
+        )}
+        <ModeSwitchButton target="agent" onPress={onAgentMode} />
+      </>}
     />
   )
 
