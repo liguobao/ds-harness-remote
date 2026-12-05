@@ -65044,6 +65044,7 @@ var workspaceGitTurnsResultSchema = external_exports.object({
 // packages/protocol/dist/model-share.js
 var MODEL_SHARE_CAPABILITY = "model.share.v1";
 var MODEL_SHARE_ATTACH_MAX_BASE64 = 2 * 1024 * 1024;
+var MODEL_SHARE_ATTACH_MAX_BYTES = Math.floor(MODEL_SHARE_ATTACH_MAX_BASE64 / 4) * 3;
 var MODEL_SHARE_FAILURE_CODES = {
   FAILED: "MODEL_SHARE_HOST_FAILED",
   BUFFER_LIMIT: "MODEL_SHARE_BUFFER_LIMIT"
@@ -94864,12 +94865,19 @@ var ClientModeRuntime = class {
        * closes the previous connection for a device when another arrives, and
        * that would abort a reply already streaming.
        */
-      copyImage: async (ref) => {
+      copyImage: async (ref, signal) => {
         const read = this.modelShareImageReader;
         if (read === void 0) {
           throw new ClientModeError("CANCELLED", "This machine has no attachment store to read the image from.");
         }
-        const stored = await read(ref);
+        const stored = await read(ref, signal);
+        if (stored.data.byteLength > MODEL_SHARE_ATTACH_MAX_BYTES) {
+          const limitMb = (MODEL_SHARE_ATTACH_MAX_BYTES / 1024 ** 2).toFixed(1);
+          throw new ClientModeError(
+            "INVALID_MESSAGE",
+            `\u8FD9\u5F20\u56FE\u7247\u7EA6 ${(stored.data.byteLength / 1024 ** 2).toFixed(1)} MiB\uFF0C\u8D85\u8FC7\u8DE8\u8BBE\u5907\u501F\u7528\u6A21\u578B ${limitMb} MiB \u7684\u5355\u56FE\u4E0A\u9650\u3002\u8BF7\u538B\u7F29\u6216\u88C1\u526A\u540E\u518D\u53D1\uFF0C\u6216\u6539\u7528\u672C\u5730\u6A21\u578B\u5904\u7406\u8FD9\u5F20\u56FE\u7247\u3002`
+          );
+        }
         const connection = await acquire();
         const result = await connection.remote.client.rpc("model.share.attach", {
           mediaType: stored.ref.mediaType,
@@ -119052,6 +119060,7 @@ var RpcRouter = class {
       case "model.share.open":
       case "model.share.chunk":
       case "model.share.close":
+      case "model.share.attach":
         return this.requireModelShare().call(method, params);
       default:
         if (method.startsWith("session.transfer.")) {
@@ -124294,6 +124303,13 @@ var ModelShareHost = class {
    * cannot cite its own copy in a request this Host executes. The bytes are
    * copied here and the borrower rewrites the message to cite the returned
    * reference.
+   *
+   * This accepts writes, so it is gated exactly like lending itself and adds no
+   * path of its own: the host-control switch must allow remote control *and*
+   * sharing must be on with at least one shared model, otherwise a peer could
+   * use this machine as image storage without ever borrowing a model. One image
+   * per call, bounded by the protocol limit, so a peer cannot stream unbounded
+   * data in.
    */
   async attach(params) {
     if (!this.lendingAllowed()) {
@@ -124301,10 +124317,15 @@ var ModelShareHost = class {
     }
     const store = this.attachments;
     if (store === void 0) throw new RpcError("FEATURE_NOT_SUPPORTED", "This Host cannot store borrowed images.");
+    const { host } = await this.store.read();
+    if (!host.enabled || host.models.length === 0) {
+      throw new RpcError("PERMISSION_DENIED", "This Host is not sharing any models, so it accepts no shared attachments.");
+    }
     const request2 = attachRequestSchema.parse(params);
     const data2 = Buffer.from(request2.data, "base64");
     if (data2.byteLength === 0) throw new RpcError("INVALID_MESSAGE", "The image is empty.");
     const ref = await store.saveImage({ data: data2, mediaType: request2.mediaType });
+    this.logger?.info("model-share: attachment stored", { bytes: data2.byteLength });
     return { image: { attachmentId: String(ref.attachmentId) } };
   }
   /** Whether remote devices may use this Host's resources at all. */
@@ -128834,12 +128855,13 @@ var RemoteModelAdapter = class extends LlmAdapter {
    * `offloaded` was already replaced by a text placeholder upstream, so sending
    * its bytes would be waste.
    */
-  async remapImageAttachments(messages) {
+  async remapImageAttachments(messages, signal) {
     const copy = this.transport.copyImage?.bind(this.transport);
     if (copy === void 0) return messages;
     if (!messages.some(hasRetainedImage)) return messages;
     let rewritten;
     for (const [messageIndex, message] of messages.entries()) {
+      signal?.throwIfAborted();
       if (message === null || typeof message !== "object") continue;
       const content = message.content;
       if (!Array.isArray(content)) continue;
@@ -128852,7 +128874,8 @@ var RemoteModelAdapter = class extends LlmAdapter {
         if (ref === void 0 || typeof ref.attachmentId !== "string") continue;
         let hosted = this.remappedAttachments.get(ref.attachmentId);
         if (hosted === void 0) {
-          hosted = await copy(ref);
+          signal?.throwIfAborted();
+          hosted = await copy(ref, signal);
           this.remappedAttachments.set(ref.attachmentId, hosted);
         }
         nextContent ??= [...content];
@@ -128890,7 +128913,7 @@ var RemoteModelAdapter = class extends LlmAdapter {
     }
     signal?.addEventListener("abort", onAbort, { once: true });
     try {
-      const messages = options.messages.some(hasRetainedImage) ? await this.remapImageAttachments(options.messages) : options.messages;
+      const messages = options.messages.some(hasRetainedImage) ? await this.remapImageAttachments(options.messages, signal) : options.messages;
       if (aborted2 || signal?.aborted === true) {
         if (opened) await this.transport.close(streamId).catch(() => void 0);
         yield { type: "finish", reason: { kind: "aborted", failure: { code: "ABORTED", message: "The call was cancelled by the borrower." } } };
@@ -129052,7 +129075,7 @@ var BorrowerRuntime = class {
       hostName,
       ...transport.onStale === void 0 ? {} : { onStale: transport.onStale },
       list: () => transport.list(),
-      ...transport.copyImage === void 0 ? {} : { copyImage: (ref) => transport.copyImage(ref) },
+      ...transport.copyImage === void 0 ? {} : { copyImage: (ref, signal) => transport.copyImage(ref, signal) },
       open: (request2) => transport.open(request2),
       drain: (streamId, waitMs) => transport.drain(streamId, waitMs),
       close: (streamId) => transport.close(streamId),
@@ -129175,7 +129198,7 @@ var BorrowerRuntime = class {
       list: () => holder.current.list(),
       // Follows `holder.current`, which is rebound on every reconcile, so a
       // transport replaced later still routes image copying correctly.
-      copyImage: (ref) => holder.current.copyImage?.(ref) ?? Promise.reject(new Error("This Host transport cannot copy images.")),
+      copyImage: (ref, signal) => holder.current.copyImage?.(ref, signal) ?? Promise.reject(new Error("This Host transport cannot copy images.")),
       open: async (request2) => {
         const link3 = holder.current;
         holder.streams.set(request2.streamId, link3);
@@ -130894,7 +130917,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
         );
         const attachmentReader = safeGetService2(ctx, "attachments") ?? safeGetService2(rootContext(ctx), "attachments");
         if (typeof attachmentReader?.readImage === "function") {
-          nextClientRuntime.modelShareImageReader = (ref) => attachmentReader.readImage(ref);
+          nextClientRuntime.modelShareImageReader = (ref, signal) => attachmentReader.readImage(ref, signal);
         }
       }
       const llmRegistry = ctx.get("llm", false);

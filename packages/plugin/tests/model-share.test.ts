@@ -706,14 +706,19 @@ describe('image attachment remapping', () => {
 describe('host attachment intake', () => {
   const png = Buffer.from('89504e470d0a1a0a', 'hex').toString('base64')
 
-  function hostWith(store: { saveImage?: (input: { data: Uint8Array; mediaType: string }) => Promise<{ attachmentId: unknown }> }, allowed = true) {
+  function hostWith(
+    store: { saveImage?: (input: { data: Uint8Array; mediaType: string }) => Promise<{ attachmentId: unknown }> },
+    allowed = true,
+    sharing = { enabled: true, models: ['p::m'] },
+  ) {
     const llm: LlmLike = {
       listProviders: () => [],
       listModels: async () => [],
       resolveModelInfo: async (_p, id) => ({ id }),
       stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } as StreamChunk },
     }
-    return new ModelShareHost(llm, { read: async () => DEFAULT_STORE } as never, undefined, 'a', { active: 0 }, () => allowed,
+    const policy = { ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, ...sharing } }
+    return new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'a', { active: 0 }, () => allowed,
       store.saveImage === undefined ? undefined : { saveImage: store.saveImage })
   }
 
@@ -734,6 +739,21 @@ describe('host attachment intake', () => {
     // The same gate as list/open: a Host that refuses remote control must not
     // become an image dumping ground either.
     const host = hostWith({ saveImage: async () => ({ attachmentId: 'sha256:hostcopy' }) }, false)
+    await expect(host.attach({ mediaType: 'image/png', data: png }))
+      .rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
+  })
+
+  it('refuses to accept images while sharing is off', async () => {
+    // The gate follows lending, not just the control switch: images only travel
+    // to serve a borrowed model call, so a Host sharing nothing must not become
+    // storage for a peer.
+    const host = hostWith({ saveImage: async () => ({ attachmentId: 'sha256:hostcopy' }) }, true, { enabled: false, models: [] })
+    await expect(host.attach({ mediaType: 'image/png', data: png }))
+      .rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
+  })
+
+  it('refuses to accept images when sharing is on but no model is shared', async () => {
+    const host = hostWith({ saveImage: async () => ({ attachmentId: 'sha256:hostcopy' }) }, true, { enabled: true, models: [] })
     await expect(host.attach({ mediaType: 'image/png', data: png }))
       .rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
   })

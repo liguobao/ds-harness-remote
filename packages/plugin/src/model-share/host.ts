@@ -223,6 +223,13 @@ export class ModelShareHost {
    * cannot cite its own copy in a request this Host executes. The bytes are
    * copied here and the borrower rewrites the message to cite the returned
    * reference.
+   *
+   * This accepts writes, so it is gated exactly like lending itself and adds no
+   * path of its own: the host-control switch must allow remote control *and*
+   * sharing must be on with at least one shared model, otherwise a peer could
+   * use this machine as image storage without ever borrowing a model. One image
+   * per call, bounded by the protocol limit, so a peer cannot stream unbounded
+   * data in.
    */
   async attach(params: unknown): Promise<{ image: { attachmentId: string } }> {
     if (!this.lendingAllowed()) {
@@ -230,12 +237,19 @@ export class ModelShareHost {
     }
     const store = this.attachments
     if (store === undefined) throw new RpcError('FEATURE_NOT_SUPPORTED', 'This Host cannot store borrowed images.')
+    // Follows the lending policy, not just the control switch: images only
+    // travel to serve a borrowed model call.
+    const { host } = await this.store.read()
+    if (!host.enabled || host.models.length === 0) {
+      throw new RpcError('PERMISSION_DENIED', 'This Host is not sharing any models, so it accepts no shared attachments.')
+    }
     const request = attachRequestSchema.parse(params)
     const data = Buffer.from(request.data, 'base64')
     if (data.byteLength === 0) throw new RpcError('INVALID_MESSAGE', 'The image is empty.')
     const ref = await store.saveImage({ data, mediaType: request.mediaType })
     // Only the id is needed by the borrower; the rest of the reference is the
     // Host's own bookkeeping and stays here.
+    this.logger?.info('model-share: attachment stored', { bytes: data.byteLength })
     return { image: { attachmentId: String(ref.attachmentId) } }
   }
 

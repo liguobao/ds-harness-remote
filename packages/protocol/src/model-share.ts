@@ -22,6 +22,14 @@ export const MODEL_SHARE_CAPABILITY = 'model.share.v1'
 export const MODEL_SHARE_ATTACH_MAX_BASE64 = 2 * 1024 * 1024
 
 /**
+ * Raw-byte ceiling for one attached image, before base64 expansion.
+ *
+ * Derived from the base64 limit so the sender can reject an over-size image with
+ * a specific message instead of letting the transport fail with a generic one.
+ */
+export const MODEL_SHARE_ATTACH_MAX_BYTES = Math.floor(MODEL_SHARE_ATTACH_MAX_BASE64 / 4) * 3
+
+/**
  * Codes this feature originates itself.
  *
  * Provider failures are *not* classified: their own code is forwarded as-is

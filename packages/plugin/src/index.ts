@@ -515,9 +515,9 @@ async function activate(
         // dimensions — and answers with `{ ref, data }`, where `mediaType` lives
         // on `ref`.
         const attachmentReader = (safeGetService(ctx, 'attachments') ?? safeGetService(rootContext(ctx), 'attachments')) as
-          { readImage?(ref: { attachmentId: string }): Promise<{ ref: { mediaType: string }; data: Uint8Array }> } | undefined
+          { readImage?(ref: { attachmentId: string }, signal?: AbortSignal): Promise<{ ref: { mediaType: string }; data: Uint8Array }> } | undefined
         if (typeof attachmentReader?.readImage === 'function') {
-          nextClientRuntime.modelShareImageReader = ref => attachmentReader.readImage!(ref)
+          nextClientRuntime.modelShareImageReader = (ref, signal) => attachmentReader.readImage!(ref, signal)
         }
       }
 

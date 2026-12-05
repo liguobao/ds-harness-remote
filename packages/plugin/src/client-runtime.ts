@@ -65,7 +65,12 @@ import { loadNodeRtcFactory } from './werift-rtc.js'
 // sole import of the lending/borrowing module here.
 // Borrowed-model transport types.
 import type { BorrowTransport, SharedModel } from './model-share/index.js'
-import { modelShareChunkResponseSchema, modelShareListResponseSchema, modelShareOpenResponseSchema } from './model-share/protocol.js'
+import {
+  MODEL_SHARE_ATTACH_MAX_BYTES,
+  modelShareChunkResponseSchema,
+  modelShareListResponseSchema,
+  modelShareOpenResponseSchema,
+} from './model-share/protocol.js'
 
 export class ClientModeRuntime {
   private async connect(targetDeviceId: string, signal?: AbortSignal): Promise<ConnectedRemote> {
@@ -170,7 +175,7 @@ export class ClientModeRuntime {
    * needs the bytes locally only so they can be copied to the lending Host.
    * The store validates the full reference, so it is passed through unchanged.
    */
-  modelShareImageReader?: (ref: { attachmentId: string; mediaType?: string }) =>
+  modelShareImageReader?: (ref: { attachmentId: string; mediaType?: string }, signal?: AbortSignal) =>
     Promise<{ ref: { mediaType: string }; data: Uint8Array }>
 
   runSessionTool(operation: SessionToolOperation, args: unknown, signal: AbortSignal): Promise<unknown> {
@@ -292,7 +297,7 @@ export class ClientModeRuntime {
        * closes the previous connection for a device when another arrives, and
        * that would abort a reply already streaming.
        */
-      copyImage: async ref => {
+      copyImage: async (ref, signal) => {
         const read = this.modelShareImageReader
         if (read === undefined) {
           throw new ClientModeError('CANCELLED', 'This machine has no attachment store to read the image from.')
@@ -300,7 +305,19 @@ export class ClientModeRuntime {
         // `readImage` takes the complete reference: it validates the id, format,
         // byte count and dimensions against the stored object, so passing a bare
         // id would be rejected.
-        const stored = await read(ref as never)
+        const stored = await read(ref as never, signal)
+        // Reject an over-size image here, where the limit and the reason are
+        // both known. Letting it reach the transport would surface as a generic
+        // message-limit error that says nothing about the picture.
+        if (stored.data.byteLength > MODEL_SHARE_ATTACH_MAX_BYTES) {
+          const limitMb = (MODEL_SHARE_ATTACH_MAX_BYTES / 1024 ** 2).toFixed(1)
+          throw new ClientModeError(
+            'INVALID_MESSAGE',
+            `这张图片约 ${(stored.data.byteLength / 1024 ** 2).toFixed(1)} MiB，超过跨设备借用模型 ${limitMb} MiB 的单图上限。请压缩或裁剪后再发，或改用本地模型处理这张图片。`,
+          )
+        }
+
+
         const connection = await acquire()
         // `model.share.attach` stores the bytes in the Host's own attachment
         // store. It exists because the Host's user-facing upload route resolves

@@ -184,7 +184,7 @@ export class BorrowerRuntime {
       hostName,
       ...(transport.onStale === undefined ? {} : { onStale: transport.onStale }),
       list: () => transport.list(),
-      ...(transport.copyImage === undefined ? {} : { copyImage: ref => transport.copyImage!(ref) }),
+      ...(transport.copyImage === undefined ? {} : { copyImage: (ref, signal) => transport.copyImage!(ref, signal) }),
       open: request => transport.open(request),
       drain: (streamId, waitMs) => transport.drain(streamId, waitMs),
       close: streamId => transport.close(streamId),
@@ -347,7 +347,7 @@ export class BorrowerRuntime {
       list: () => holder.current.list(),
       // Follows `holder.current`, which is rebound on every reconcile, so a
       // transport replaced later still routes image copying correctly.
-      copyImage: ref => holder.current.copyImage?.(ref)
+      copyImage: (ref, signal) => holder.current.copyImage?.(ref, signal)
         ?? Promise.reject(new Error('This Host transport cannot copy images.')),
       open: async request => {
         const link = holder.current

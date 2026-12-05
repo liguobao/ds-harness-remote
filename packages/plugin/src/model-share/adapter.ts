@@ -68,7 +68,7 @@ export interface BorrowTransport {
    * Optional: a Host without the upload route simply cannot receive image
    * context, and the messages are forwarded unchanged.
    */
-  copyImage?(ref: { attachmentId: string; mediaType?: string }): Promise<{ attachmentId: string }>
+  copyImage?(ref: { attachmentId: string; mediaType?: string }, signal?: AbortSignal): Promise<{ attachmentId: string }>
   open(request: {
     modelId: string
     streamId: string
@@ -266,7 +266,7 @@ export class RemoteModelAdapter extends LlmAdapter {
    * `offloaded` was already replaced by a text placeholder upstream, so sending
    * its bytes would be waste.
    */
-  private async remapImageAttachments(messages: unknown[]): Promise<unknown[]> {
+  private async remapImageAttachments(messages: unknown[], signal?: AbortSignal): Promise<unknown[]> {
     const copy = this.transport.copyImage?.bind(this.transport)
     if (copy === undefined) return messages
     // Fast path: most calls carry no image at all. Returning before any `await`
@@ -275,6 +275,9 @@ export class RemoteModelAdapter extends LlmAdapter {
     if (!messages.some(hasRetainedImage)) return messages
     let rewritten: unknown[] | undefined
     for (const [messageIndex, message] of messages.entries()) {
+      // Stop between images, not only at the end: preparing several can take a
+      // while, and a cancelled call should not keep reading and uploading.
+      signal?.throwIfAborted()
       if (message === null || typeof message !== 'object') continue
       const content = (message as { content?: unknown }).content
       if (!Array.isArray(content)) continue
@@ -291,7 +294,8 @@ export class RemoteModelAdapter extends LlmAdapter {
 
         let hosted = this.remappedAttachments.get(ref.attachmentId)
         if (hosted === undefined) {
-          hosted = await copy(ref as never)
+          signal?.throwIfAborted()
+          hosted = await copy(ref as never, signal)
           this.remappedAttachments.set(ref.attachmentId, hosted)
         }
         nextContent ??= [...content]
@@ -338,7 +342,7 @@ export class RemoteModelAdapter extends LlmAdapter {
       // awaiting it unconditionally would delay `open` by a microtask and change
       // how a cancellation arriving during `open` is observed.
       const messages = (options.messages as unknown[]).some(hasRetainedImage)
-        ? await this.remapImageAttachments(options.messages as unknown[])
+        ? await this.remapImageAttachments(options.messages as unknown[], signal)
         : options.messages as unknown[]
       // Copying images can take a while; a cancel arriving during it only set
       // `aborted`, because `open` had not started yet. Re-check here so a

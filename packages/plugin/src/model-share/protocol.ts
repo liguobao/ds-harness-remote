@@ -4,6 +4,7 @@ export {
   MODEL_SHARE_FAILURE_LIMITS,
   MODEL_SHARE_METHODS,
   MODEL_SHARE_ATTACH_MAX_BASE64,
+  MODEL_SHARE_ATTACH_MAX_BYTES,
   attachRequestSchema,
   attachResponseSchema,
   sharedModelSchema,
