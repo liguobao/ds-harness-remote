@@ -1179,8 +1179,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   // Blur target recording the live conversation list; consumed by the
-  // trajectory overlay's frosted backdrop and the mention backdrop. All
-  // consumers keep it a sibling; it must never contain a BlurView itself.
+  // mention backdrop's frosted scrim. All consumers keep it a sibling; it
+  // must never contain a BlurView itself.
   const conversationGlassTarget = useRef<View>(null)
   // Landscape phones are short: keep the composer compact when the IME is up
   // and let the list use a readable centred column on wide windows.
@@ -2362,18 +2362,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
       <TurnDiffProvider turns={currentSessionTurnDiffs} onOpenTurnDiff={hostWorkspaceGit && hostWorkspaceGitTurns && connected ? openTurnDiff : undefined}>
       <View style={styles.splitMain} {...swipeRightTouchProps}>
         {/* Messages scroll beneath the frosted header; the trajectory view keeps its own fixed search bar below it. */}
-        <BlurHeaderFrame header={header} inset={trajectory}>{headerHeight => <ChatErrorBoundary resetKey={session.sessionId}>
-        {/* The conversation stays mounted under the trajectory overlay so the
-            frosted backdrop records real content and the scroll position survives. */}
-        <View collapsable={false} style={styles.conversationStage}>
-          <View
-            style={styles.conversationVeil}
-            pointerEvents={trajectory ? 'none' : 'auto'}
-            accessibilityElementsHidden={trajectory}
-            importantForAccessibility={trajectory ? 'no-hide-descendants' : 'auto'}
-          >
-            <BlurTargetView ref={conversationGlassTarget} collapsable={false} style={styles.conversationGlassFrame}>
-            <>
+        <BlurHeaderFrame header={header} inset={trajectory}>{headerHeight => <ChatErrorBoundary resetKey={session.sessionId}><Animated.View style={[{ flex: 1 }, { opacity: trajectoryMotion, transform: [{ translateY: trajectoryMotion.interpolate({ inputRange: [0, 1], outputRange: [resolveMotion('fullscreen', reduceMotion).translate, 0] }) }] }]}>{trajectory ? <ChatTrajectory key={session.sessionId} items={messages} renderImages={images => <ChatImages images={images} />} hasMore={historyHasMore} loading={historyLoadingOlder} loadOlder={() => void loadOlderHistory()} renderItem={item => <ChatItemView item={item} compact={false} busyAction={busy} onApproval={respondApproval} onQuestion={respondQuestion} />} /> : <>
+        <BlurTargetView ref={conversationGlassTarget} collapsable={false} style={{ flex: 1 }}>
+        <>
         {showSyncBanner && (
           <View pointerEvents="none" style={[styles.syncBanner, { position: 'absolute', top: headerHeight, left: 0, right: 0, zIndex: 5 }]} accessibilityRole="summary">
             <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.7 }] }} />
@@ -2435,41 +2426,29 @@ const ChatConversationPane = memo(function ChatConversationPane({
             </View>
           ) : undefined}
         />
-            </>
-            </BlurTargetView>
-            {/* Floats over the last row only while an older turn owns the viewport. */}
-            {awayFromLatest && !trajectory && (
-              <View pointerEvents="box-none" style={styles.latestTurnLayer}>
-                <View pointerEvents="box-none" style={[readableColumn, styles.latestTurnColumn]}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={newContent ? strings.comfort.newContent : strings.chat.jumpToLatest}
-                    onPress={jumpToLatest}
-                    hitSlop={6}
-                    style={({ pressed }) => [styles.latestTurnButton, pressed && styles.latestTurnButtonPressed]}
-                  >
-                    {/* Frosted scrim only: the list scrolls beneath this chip, so
-                        a real BlurView here would record on every scroll frame
-                        on top of the header's own recording. */}
-                    <View style={styles.latestTurnGlass} collapsable={false} pointerEvents="none" />
-                    <ArrowDown size={20} color={colors.primary} strokeWidth={2.4} />
-                  </Pressable>
-                </View>
-              </View>
-            )}
+        </>
+        </BlurTargetView>
+        {/* Floats over the last row only while an older turn owns the viewport. */}
+        {awayFromLatest && !trajectory && (
+          <View pointerEvents="box-none" style={styles.latestTurnLayer}>
+            <View pointerEvents="box-none" style={[readableColumn, styles.latestTurnColumn]}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={newContent ? strings.comfort.newContent : strings.chat.jumpToLatest}
+                onPress={jumpToLatest}
+                hitSlop={6}
+                style={({ pressed }) => [styles.latestTurnButton, pressed && styles.latestTurnButtonPressed]}
+              >
+                {/* Frosted scrim only: the list scrolls beneath this chip, so
+                    a real BlurView here would record on every scroll frame
+                    on top of the header's own recording. */}
+                <View style={styles.latestTurnGlass} collapsable={false} pointerEvents="none" />
+                <ArrowDown size={20} color={colors.primary} strokeWidth={2.4} />
+              </Pressable>
+            </View>
           </View>
-          {trajectory && (
-            <Animated.View
-              style={[
-                styles.trajectoryOverlay,
-                { opacity: trajectoryMotion, transform: [{ translateY: trajectoryMotion.interpolate({ inputRange: [0, 1], outputRange: [resolveMotion('fullscreen', reduceMotion).translate, 0] }) }] },
-              ]}
-            >
-              <GlassBackdrop blurTarget={conversationGlassTarget} />
-              <ChatTrajectory key={session.sessionId} items={messages} renderImages={images => <ChatImages images={images} />} hasMore={historyHasMore} loading={historyLoadingOlder} loadOlder={() => void loadOlderHistory()} renderItem={item => <ChatItemView item={item} compact={false} busyAction={busy} onApproval={respondApproval} onQuestion={respondQuestion} />} />
-            </Animated.View>
-          )}
-        </View></ChatErrorBoundary>}</BlurHeaderFrame>
+        )}
+      </>}</Animated.View></ChatErrorBoundary>}</BlurHeaderFrame>
 
 
       {mentionType !== null && (
