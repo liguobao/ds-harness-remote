@@ -77,7 +77,7 @@ ACP 工具使用独立 `dsh/toolCall` 与有 tool 参数的 stream，限编译�
 客户端不能提交任意 cwd 来扩展工具 authority。
 
 终端默认开启，Host 本地可立即关闭（`terminal.enabled`）。仅运行验证候选 shell，维护 1,000 行 / ≤256 KiB xterm 快照与 1 MiB 队列（≤8/会话、≤256/域），固定设备归属与当前 follower 输入权，2h 明确 idle 回收，重配等待清理完再重开；follow/retain、输出序号和关闭遵循原生语义。
-断线保留可恢复的终端状态但不重放输入；领域关闭结束其进程。Host subprocess 服务可用时使用 PTY，否则回退 pipe；
+断线保留可恢复的终端状态但不重放输入；领域关闭结束其进程。Host subprocess 服务可用时使用 PTY，否则回退 pipe。
 共享桥由 Host xterm headless 保存有界屏幕并序列化重连快照，再跟随有序输出，不回放整段原始日志。
 
 Android 图片最大 8 MiB、PDF 最大 16 MiB、Office 源文件最大 50 MiB；本地打包 PDF.js/xterm 渲染器，生成源文件不提交。
@@ -98,7 +98,7 @@ Workspace authority 优先 `project/list`，缺少有效根目录才回退到 `t
 新 Thread 子目录需词法路径与 realpath 双重校验；已有 Thread 操作也重新校验归属。
 详见[CodeX 投影](../../codex-remote.md)。
 
-ACP 当前实现 Cursor、Antigravity、Pi、OpenCode、Claude 和 Hermes adapter，不按命令名称选择后端，不对明确选中的不可用后端降级。
+ACP 当前实现 Cursor、Antigravity、Pi、OpenCode、Claude、Hermes 和 Kimi adapter，不按命令名称选择后端，不对明确选中的不可用后端降级。
 启用 capability 与实际 `workspaceTypes.available` 分离；Cursor/AGY 工作区 ID 分别生成，AGY 使用 `antigravity:cwd:`。
 浏览器内存 carrier 只从 Host ACP 读取工作区、历史和图片，不依赖 Node、AGY 数据库或本机 transcript。
 Host 的 AGY catalog/transcript 则执行项目归属、realpath、符号链接与迟到结果隔离。
