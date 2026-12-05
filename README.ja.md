@@ -109,6 +109,14 @@ DSH 0.2.2 以降では、npm からインストールしたプラグインのバ
 
 セルフホスティングには、このリポジトリの[最小構成 Server](apps/server/README.md) を利用できます。現在のバージョンには WebRTC の LAN/P2P/TURN 接続調整（TURN は別途 coturn のデプロイが必要）と暗号化 Relay Server が含まれますが、ホスト型 Remote Web の全機能は提供しません。
 
+## ベータコミュニティ
+
+ベータテストコミュニティでは、使い方の質問や提案、不具合の報告ができます。下の QQ グループの QR コードを QQ でスキャンするか、[issue #119](https://github.com/liguobao/ds-harness-remote/issues/119) で最新の WeChat グループ QR コードを確認してください。
+
+<p align="center">
+  <img src="docs/images/qq-group.jpg" alt="QQ グループの QR コード" width="300">
+</p>
+
 ## スクリーンショット
 
 ### Desktop

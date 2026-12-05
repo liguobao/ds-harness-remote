@@ -111,6 +111,14 @@ By default, Remote uses this project's hosted Server at [https://dsh.r2049.cn](h
 
 For self-hosting, use the repository's [minimal Server](apps/server/README.md). The current version includes WebRTC LAN/P2P/TURN coordination (TURN requires your own coturn deployment) and an encrypted Relay Server, but does not provide the full hosted Remote Web experience.
 
+## Beta community
+
+Join the beta testing community to ask questions, share suggestions, and report bugs. Scan the QQ group QR code below with QQ; the latest WeChat group QR code is in [issue #119](https://github.com/liguobao/ds-harness-remote/issues/119).
+
+<p align="center">
+  <img src="docs/images/qq-group.jpg" alt="QQ group QR code" width="300">
+</p>
+
 ## Screenshots
 
 ### Desktop

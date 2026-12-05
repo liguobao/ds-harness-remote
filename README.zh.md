@@ -113,6 +113,14 @@ DSH 0.2.2 起，npm 安装支持在插件页检查版本和一键更新；热更
 
 当前版本已包含 WebRTC LAN/P2P/TURN 连接协调（TURN 需自行部署 coturn）与加密 Relay Server 等功能，暂不支持托管Remote Web的完整功能。
 
+## 内测交流群
+
+欢迎加入 DS Harness Remote 内测交流群，交流使用问题、分享建议并反馈 Bug。可使用 QQ 扫描下方 QQ 群二维码加入；最新微信群二维码见 [issue #119](https://github.com/liguobao/ds-harness-remote/issues/119)。
+
+<p align="center">
+  <img src="docs/images/qq-group.jpg" alt="QQ 群二维码" width="300">
+</p>
+
 ## 界面截图
 
 ### 桌面端
