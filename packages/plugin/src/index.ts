@@ -501,6 +501,17 @@ async function activate(
           logger,
           nextRuntime,
         )
+        // Model sharing copies an image's bytes to the lending Host, because
+        // attachment ids are handles into one machine's storage. Resolve the
+        // local store here, where the plugin context is reachable.
+        const attachmentReader = (safeGetService(ctx, 'attachments') ?? safeGetService(rootContext(ctx), 'attachments')) as
+          { readImage?(ref: { attachmentId: string }): Promise<{ mediaType: string; data: Uint8Array }> } | undefined
+        if (typeof attachmentReader?.readImage === 'function') {
+          nextClientRuntime.modelShareImageReader = async attachmentId => {
+            const stored = await attachmentReader.readImage!({ attachmentId })
+            return { mediaType: stored.mediaType, data: stored.data }
+          }
+        }
       }
 
       // Borrow-side wiring: a provider appears in the local selector only when

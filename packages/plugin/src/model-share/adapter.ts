@@ -56,6 +56,19 @@ export interface BorrowTransport {
    * which the runtime must not treat as "nothing is shared".
    */
   list(): Promise<{ enabled: boolean; models: readonly SharedModel[]; incomplete?: boolean }>
+  /**
+   * Copy one local image to the lending Host and return the reference *it*
+   * created for the stored bytes.
+   *
+   * Attachment ids are opaque handles into one machine's attachment storage, so
+   * a reference minted here cannot be resolved there: the Host's model request
+   * fails with `ATTACHMENT_NOT_FOUND`. Storing the bytes on the Host and citing
+   * its own reference is the only supported way to make an image available.
+   *
+   * Optional: a Host without the upload route simply cannot receive image
+   * context, and the messages are forwarded unchanged.
+   */
+  copyImage?(ref: { attachmentId: string; mediaType?: string }, sessionId?: string): Promise<{ attachmentId: string }>
   open(request: {
     modelId: string
     streamId: string
@@ -79,6 +92,16 @@ export interface BorrowTransport {
    * transport's own connection.
    */
   release?(): void
+}
+
+/** Whether one message carries an image that still takes part in the request. */
+function hasRetainedImage(message: unknown): boolean {
+  if (message === null || typeof message !== 'object') return false
+  const content = (message as { content?: unknown }).content
+  if (!Array.isArray(content)) return false
+  return content.some(block => block !== null && typeof block === 'object'
+    && (block as { type?: unknown }).type === 'image'
+    && (block as { offloaded?: unknown }).offloaded !== true)
 }
 
 let streamCounter = 0
@@ -223,6 +246,63 @@ export class RemoteModelAdapter extends LlmAdapter {
     return this.findModel(model)?.id
   }
 
+  /**
+   * Host-minted reference per local attachment id, so one image is copied once
+   * even when the same attachment appears in many turns.
+   */
+  private readonly remappedAttachments = new Map<string, { attachmentId: string }>()
+
+  /**
+   * Replace local image references with ones the lending Host can resolve.
+   *
+   * A message's image block carries an `ImageAttachmentRef` whose
+   * `attachmentId` is an opaque handle into *this* machine's attachment store.
+   * Forwarding it unchanged makes the Host's model request fail with
+   * `ATTACHMENT_NOT_FOUND`, because the Host holds no such object. The transport
+   * therefore copies the bytes through the Host's own upload route and answers
+   * with the reference *it* minted, which is what the block must cite.
+   *
+   * Only images that still take part in the request are copied: a block marked
+   * `offloaded` was already replaced by a text placeholder upstream, so sending
+   * its bytes would be waste.
+   */
+  private async remapImageAttachments(messages: unknown[], sessionId?: string): Promise<unknown[]> {
+    const copy = this.transport.copyImage?.bind(this.transport)
+    if (copy === undefined) return messages
+    // Fast path: most calls carry no image at all. Returning before any `await`
+    // keeps cancellation timing identical to the previous behaviour, where an
+    // abort during `open` was still observed synchronously.
+    if (!messages.some(hasRetainedImage)) return messages
+    let rewritten: unknown[] | undefined
+    for (const [messageIndex, message] of messages.entries()) {
+      if (message === null || typeof message !== 'object') continue
+      const content = (message as { content?: unknown }).content
+      if (!Array.isArray(content)) continue
+      for (const [blockIndex, block] of content.entries()) {
+        if (block === null || typeof block !== 'object') continue
+        const image = block as { type?: unknown; offloaded?: unknown; attachment?: unknown }
+        if (image.type !== 'image' || image.offloaded === true) continue
+        const ref = image.attachment as { attachmentId?: unknown } | undefined
+        if (ref === undefined || typeof ref.attachmentId !== 'string') continue
+
+        let hosted = this.remappedAttachments.get(ref.attachmentId)
+        if (hosted === undefined) {
+          hosted = await copy(ref as never, sessionId)
+          this.remappedAttachments.set(ref.attachmentId, hosted)
+        }
+        // Copy-on-write: leave the caller's array and blocks untouched.
+        rewritten ??= [...messages]
+        const nextContent = [...content]
+        nextContent[blockIndex] = {
+          ...image,
+          attachment: { ...(ref as object), attachmentId: hosted.attachmentId },
+        }
+        rewritten[messageIndex] = { ...(message as object), content: nextContent }
+      }
+    }
+    return rewritten ?? messages
+  }
+
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     const route = this.resolveRoute(options.model)
     if (route === undefined) {
@@ -249,10 +329,16 @@ export class RemoteModelAdapter extends LlmAdapter {
     signal?.addEventListener('abort', onAbort, { once: true })
 
     try {
+      // Only hop through the attachment pass when an image is actually present:
+      // awaiting it unconditionally would delay `open` by a microtask and change
+      // how a cancellation arriving during `open` is observed.
+      const messages = (options.messages as unknown[]).some(hasRetainedImage)
+        ? await this.remapImageAttachments(options.messages as unknown[], options.sessionId)
+        : options.messages as unknown[]
       await this.transport.open({
         modelId: route,
         streamId,
-        messages: options.messages as unknown[],
+        messages,
         ...(options.system === undefined ? {} : { system: options.system }),
         ...(options.tools === undefined ? {} : { tools: options.tools as unknown[] }),
         ...(options.temperature === undefined ? {} : { temperature: options.temperature }),

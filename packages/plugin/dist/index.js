@@ -94744,6 +94744,14 @@ var ClientModeRuntime = class {
    * stream is on instead of opening their own.
    */
   borrowHeld = /* @__PURE__ */ new Map();
+  /**
+   * Reads one image's bytes from *this* machine's attachment store.
+   *
+   * Injected by the plugin runtime, which can reach the `attachments` service.
+   * `ClientModeRuntime` deliberately owns no service lookups, and model sharing
+   * needs the bytes locally only so they can be copied to the lending Host.
+   */
+  modelShareImageReader;
   runSessionTool(operation, args, signal) {
     this.assertHostAuthorizationForDeviceDiscovery();
     if (this.closed) throw new ClientModeError("CANCELLED", "The Remote runtime is closed.");
@@ -94830,6 +94838,52 @@ var ClientModeRuntime = class {
           await connection.remote.client.rpc("model.share.list", {}, connection.signal)
         );
         return response;
+      },
+      /**
+       * Copy one image to the lending Host and return the reference it minted.
+       *
+       * Attachment ids are content-addressed handles into one machine's storage
+       * (`ImageAttachmentRef.attachmentId`), so a reference created here is
+       * meaningless there — that is the `ATTACHMENT_NOT_FOUND` a borrowed call
+       * would otherwise hit. The Host's own upload route already solves this:
+       * it stores the bytes in *its* attachment store and answers with *its*
+       * reference. Reusing it keeps one implementation of limits, normalization
+       * and receipts.
+       *
+       * It runs on the held connection for the same reason `list` does: a peer
+       * closes the previous connection for a device when another arrives, and
+       * that would abort a reply already streaming.
+       */
+      copyImage: async (ref, sessionId) => {
+        const read = this.modelShareImageReader;
+        if (read === void 0) {
+          throw new ClientModeError("CANCELLED", "This machine has no attachment store to read the image from.");
+        }
+        const stored = await read(ref.attachmentId);
+        const connection = await acquire();
+        const result = await connection.remote.client.rpc("plugin.route.call", {
+          route: "api/session/uploadFileBinary",
+          body: {
+            endpoint: "image",
+            payload: {
+              // The Host's upload route is scoped to one of its sessions; the
+              // borrowed call has no Host session of its own, so the same id
+              // the loop stamped is what both sides already agree on.
+              sessionId: sessionId ?? connection.remote.target.deviceId,
+              mediaType: stored.mediaType,
+              data: Buffer.from(stored.data).toString("base64")
+            }
+          }
+        }, connection.signal);
+        if (result?.status !== 200) {
+          throw new ClientModeError("INVALID_MESSAGE", "The lending Host rejected the image upload.");
+        }
+        const envelope = result.json;
+        if (envelope?.ok !== true || typeof envelope.value?.image?.attachmentId !== "string") {
+          const detail = typeof envelope?.error?.message === "string" ? ` ${envelope.error.message}` : "";
+          throw new ClientModeError("INVALID_MESSAGE", `The lending Host could not store the image.${detail}`);
+        }
+        return envelope.value.image;
       },
       open: async (request2) => {
         const openGeneration = generation;
@@ -128634,6 +128688,12 @@ function explainModelGone(hostName, hostId, modelId) {
 }
 
 // packages/plugin/src/model-share/adapter.ts
+function hasRetainedImage(message) {
+  if (message === null || typeof message !== "object") return false;
+  const content = message.content;
+  if (!Array.isArray(content)) return false;
+  return content.some((block) => block !== null && typeof block === "object" && block.type === "image" && block.offloaded !== true);
+}
 var streamCounter = 0;
 function nextStreamId() {
   streamCounter += 1;
@@ -128735,6 +128795,56 @@ var RemoteModelAdapter = class extends LlmAdapter {
     if (parseRouteKey(model) !== void 0) return model;
     return this.findModel(model)?.id;
   }
+  /**
+   * Host-minted reference per local attachment id, so one image is copied once
+   * even when the same attachment appears in many turns.
+   */
+  remappedAttachments = /* @__PURE__ */ new Map();
+  /**
+   * Replace local image references with ones the lending Host can resolve.
+   *
+   * A message's image block carries an `ImageAttachmentRef` whose
+   * `attachmentId` is an opaque handle into *this* machine's attachment store.
+   * Forwarding it unchanged makes the Host's model request fail with
+   * `ATTACHMENT_NOT_FOUND`, because the Host holds no such object. The transport
+   * therefore copies the bytes through the Host's own upload route and answers
+   * with the reference *it* minted, which is what the block must cite.
+   *
+   * Only images that still take part in the request are copied: a block marked
+   * `offloaded` was already replaced by a text placeholder upstream, so sending
+   * its bytes would be waste.
+   */
+  async remapImageAttachments(messages, sessionId) {
+    const copy = this.transport.copyImage?.bind(this.transport);
+    if (copy === void 0) return messages;
+    if (!messages.some(hasRetainedImage)) return messages;
+    let rewritten;
+    for (const [messageIndex, message] of messages.entries()) {
+      if (message === null || typeof message !== "object") continue;
+      const content = message.content;
+      if (!Array.isArray(content)) continue;
+      for (const [blockIndex, block] of content.entries()) {
+        if (block === null || typeof block !== "object") continue;
+        const image = block;
+        if (image.type !== "image" || image.offloaded === true) continue;
+        const ref = image.attachment;
+        if (ref === void 0 || typeof ref.attachmentId !== "string") continue;
+        let hosted = this.remappedAttachments.get(ref.attachmentId);
+        if (hosted === void 0) {
+          hosted = await copy(ref, sessionId);
+          this.remappedAttachments.set(ref.attachmentId, hosted);
+        }
+        rewritten ??= [...messages];
+        const nextContent = [...content];
+        nextContent[blockIndex] = {
+          ...image,
+          attachment: { ...ref, attachmentId: hosted.attachmentId }
+        };
+        rewritten[messageIndex] = { ...message, content: nextContent };
+      }
+    }
+    return rewritten ?? messages;
+  }
   async *stream(options) {
     const route = this.resolveRoute(options.model);
     if (route === void 0) {
@@ -128757,10 +128867,11 @@ var RemoteModelAdapter = class extends LlmAdapter {
     }
     signal?.addEventListener("abort", onAbort, { once: true });
     try {
+      const messages = options.messages.some(hasRetainedImage) ? await this.remapImageAttachments(options.messages, options.sessionId) : options.messages;
       await this.transport.open({
         modelId: route,
         streamId,
-        messages: options.messages,
+        messages,
         ...options.system === void 0 ? {} : { system: options.system },
         ...options.tools === void 0 ? {} : { tools: options.tools },
         ...options.temperature === void 0 ? {} : { temperature: options.temperature },
@@ -130747,6 +130858,13 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
           logger2,
           nextRuntime
         );
+        const attachmentReader = safeGetService2(ctx, "attachments") ?? safeGetService2(rootContext(ctx), "attachments");
+        if (typeof attachmentReader?.readImage === "function") {
+          nextClientRuntime.modelShareImageReader = async (attachmentId) => {
+            const stored = await attachmentReader.readImage({ attachmentId });
+            return { mediaType: stored.mediaType, data: stored.data };
+          };
+        }
       }
       const llmRegistry = ctx.get("llm", false);
       if (modelShareEnabled && llmRegistry !== void 0 && nextClientRuntime !== void 0) {

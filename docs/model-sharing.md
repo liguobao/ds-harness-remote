@@ -115,6 +115,32 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
 
 向借用方转发错误**不意味着写入日志**：借用方日志只记录错误码，不记录 provider 文本、凭据或请求内容。
 
+## 图片附件如何跨设备
+
+对话里的图片块携带的是 `ImageAttachmentRef`，其中 `attachmentId` 是**本机附件存储的不透明句柄**（内容寻址的 sha256），不是字节，也不是可跨设备引用的地址。因此借用时不能直接把这个 ID 转给借出方——对方存储里没有这个对象，组装 provider 请求时会以 `ATTACHMENT_NOT_FOUND` 失败，表现为「图片附件丢失」。
+
+处理方式是**按需复制字节并在借出方重建引用**，复用插件既有的上传通道：
+
+```text
+B 端 RemoteModelAdapter.stream()
+  → 扫描 messages，挑出 type=image 且 offloaded!==true 的块
+  → 本机 attachments.readImage(ref) 读字节
+  → plugin.route.call → api/session/uploadFileBinary（走同一条借用连接）
+  → A 端 uploadImageStream → ctx.attachments.saveImages()
+  → 返回 A 自己的 ImageAttachmentRef
+  → 把块里的 attachmentId 换成 A 的，再发 model.share.open
+```
+
+要点：
+
+- **只复制模型真正需要的图片**。`offloaded === true` 的块在上游已被替换成文本占位，不参与请求，因此跳过，避免无谓传输。
+- **同一附件只传一次**，按本地 `attachmentId` 在适配器内缓存。
+- **走借用连接**（与 `model.share.list` 同一条），避免同设备第二条连接挤掉正在运行的流。
+- **限制由借出方决定**：`uploadImageStream` 按借出方部署的 `imageLimits`（单图字节、单消息总字节、媒体类型白名单）校验，超限返回明确错误，不是静默失败。
+- **不改写调用方数据**：消息数组与图片块按写时复制处理。
+- 借出方不支持该上传路由时，消息按原样发送，保持纯文本场景的既有行为。
+
+
 ## 工作原理
 
 ```text

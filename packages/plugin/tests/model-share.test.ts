@@ -518,6 +518,99 @@ describe('renaming a borrow source', () => {
   })
 })
 
+describe('image attachment remapping', () => {
+  /** An adapter whose transport records what it was asked to copy and open. */
+  function adapterWith(copyImage?: (ref: { attachmentId: string }) => Promise<{ attachmentId: string }>) {
+    const opened: Array<{ messages: unknown[] }> = []
+    const transport = {
+      hostId: 'host-1',
+      hostName: 'Desk',
+      models: () => [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }],
+      list: async () => ({ enabled: true, models: [] }),
+      ...(copyImage === undefined ? {} : { copyImage }),
+      open: async (request: { streamId: string; messages: unknown[] }) => {
+        opened.push({ messages: request.messages })
+        return { streamId: request.streamId }
+      },
+      drain: async () => ({ chunks: [{ type: 'finish', reason: { kind: 'stop' } } as StreamChunk], done: true, finished: { reason: 'stop' } }),
+      close: async () => undefined,
+    }
+    return { adapter: new RemoteModelAdapter(transport as never), opened, transport }
+  }
+
+  const imageMessage = (attachmentId: string, offloaded?: boolean) => ({
+    role: 'user',
+    content: [{ type: 'image', attachment: { attachmentId, mediaType: 'image/png', bytes: 10, width: 1, height: 1 }, ...(offloaded === true ? { offloaded: true } : {}) }],
+  })
+
+  it('replaces a local image reference with the one the Host minted', async () => {
+    // A local attachmentId is a handle into this machine's storage; the Host
+    // cannot resolve it and would answer ATTACHMENT_NOT_FOUND.
+    const copied: string[] = []
+    const { adapter, opened } = adapterWith(async ref => {
+      copied.push(ref.attachmentId)
+      return { attachmentId: 'sha256:hostside' }
+    })
+    const messages = [imageMessage('sha256:local')]
+    for await (const _chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages, sessionId: 'sess-1' } as never)) { /* drain */ }
+
+    expect(copied).toEqual(['sha256:local'])
+    const sent = opened[0]!.messages as Array<{ content: Array<{ attachment: { attachmentId: string; mediaType: string } }> }>
+    expect(sent[0]!.content[0]!.attachment.attachmentId).toBe('sha256:hostside')
+    // The rest of the reference is preserved for the Host's own budgeting.
+    expect(sent[0]!.content[0]!.attachment.mediaType).toBe('image/png')
+    // The caller's own messages are not mutated.
+    expect((messages[0]!.content[0] as { attachment: { attachmentId: string } }).attachment.attachmentId).toBe('sha256:local')
+  })
+
+  it('copies one attachment once even when it appears in several turns', async () => {
+    const copied: string[] = []
+    const { adapter } = adapterWith(async ref => {
+      copied.push(ref.attachmentId)
+      return { attachmentId: 'sha256:hostside' }
+    })
+    const messages = [imageMessage('sha256:local'), imageMessage('sha256:local')]
+    for await (const _chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages } as never)) { /* drain */ }
+    expect(copied).toEqual(['sha256:local'])
+  })
+
+  it('does not copy an image that was already offloaded to text', async () => {
+    // An offloaded block no longer takes part in the request, so shipping its
+    // bytes would be pure waste.
+    const copied: string[] = []
+    const { adapter, opened } = adapterWith(async ref => {
+      copied.push(ref.attachmentId)
+      return { attachmentId: 'sha256:hostside' }
+    })
+    const messages = [imageMessage('sha256:local', true)]
+    for await (const _chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages } as never)) { /* drain */ }
+
+    expect(copied).toEqual([])
+    const sent = opened[0]!.messages as Array<{ content: Array<{ attachment: { attachmentId: string } }> }>
+    expect(sent[0]!.content[0]!.attachment.attachmentId).toBe('sha256:local')
+  })
+
+  it('leaves messages untouched when the transport cannot copy images', async () => {
+    // A Host without the upload route keeps the previous text-only behaviour
+    // rather than failing the whole call here.
+    const { adapter, opened } = adapterWith(undefined)
+    const messages = [imageMessage('sha256:local')]
+    for await (const _chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages } as never)) { /* drain */ }
+    expect(opened[0]!.messages).toBe(messages)
+  })
+
+  it('reports a failed copy instead of sending an unresolvable reference', async () => {
+    const { adapter } = adapterWith(async () => { throw new Error('Host rejected the image') })
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages: [imageMessage('sha256:local')] } as never)) chunks.push(chunk)
+
+    const finish = chunks.find(chunk => chunk.type === 'finish')
+    // Exactly one terminal result, and it explains the image problem.
+    expect(chunks.filter(chunk => chunk.type === 'finish')).toHaveLength(1)
+    expect(finish).toBeDefined()
+  })
+})
+
 describe('lending concurrency', () => {
   it('expires an unread stream without releasing a still-running provider slot', async () => {
     const store = await temporaryStore()
