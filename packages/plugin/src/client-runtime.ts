@@ -327,8 +327,9 @@ export class ClientModeRuntime {
         //
         // The call is cancelled by either side: the caller's signal (this model
         // call was abandoned) or the connection going away. A cancel while the
-        // RPC is in flight stops this side immediately; the Host may still finish
-        // its own write, which its intake budget and retention sweep account for.
+        // RPC is in flight stops this side immediately. The Host may still
+        // finish a write it already began; it cannot reclaim it, because the
+        // attachment store exposes no delete.
         const attachSignal = signal === undefined
           ? connection.signal
           : AbortSignal.any([signal, connection.signal])
@@ -341,7 +342,9 @@ export class ClientModeRuntime {
           const detail = typeof result?.message === 'string' ? ` ${result.message}` : ''
           throw new ClientModeError('INVALID_MESSAGE', `The lending Host could not store the image.${detail}`)
         }
-        return result.image as { attachmentId: string }
+        // The Host's reference is used as returned: it normalized the image, so
+        // its metadata may differ from ours and it validates against the store.
+        return result.image as { attachmentId: string; mediaType?: string; bytes?: number; width?: number; height?: number }
       },
       open: async request => {
         const openGeneration = generation

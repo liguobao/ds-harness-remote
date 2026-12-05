@@ -635,22 +635,24 @@ describe('image attachment remapping', () => {
     expect(opened).toHaveLength(0)
   })
 
-  it('replaces a local image reference with the one the Host minted', async () => {
+  it('replaces a local image reference with the Host reference as returned', async () => {
     // A local attachmentId is a handle into this machine's storage; the Host
-    // cannot resolve it and would answer ATTACHMENT_NOT_FOUND.
+    // cannot resolve it and would answer ATTACHMENT_NOT_FOUND. The Host's whole
+    // reference is used, because it normalized the image.
     const copied: string[] = []
     const { adapter, opened } = adapterWith(async ref => {
       copied.push(ref.attachmentId)
-      return { attachmentId: 'sha256:hostside' }
+      return { attachmentId: 'sha256:hostside', mediaType: 'image/webp', bytes: 42, width: 8, height: 6 }
     })
     const messages = [imageMessage('sha256:local')]
     for await (const _chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages, sessionId: 'sess-1' } as never)) { /* drain */ }
 
     expect(copied).toEqual(['sha256:local'])
-    const sent = opened[0]!.messages as Array<{ content: Array<{ attachment: { attachmentId: string; mediaType: string } }> }>
-    expect(sent[0]!.content[0]!.attachment.attachmentId).toBe('sha256:hostside')
-    // The rest of the reference is preserved for the Host's own budgeting.
-    expect(sent[0]!.content[0]!.attachment.mediaType).toBe('image/png')
+    const sent = opened[0]!.messages as Array<{ content: Array<{ attachment: Record<string, unknown> }> }>
+    // The Host's normalized metadata wins: it validated against its own store.
+    expect(sent[0]!.content[0]!.attachment).toMatchObject({
+      attachmentId: 'sha256:hostside', mediaType: 'image/webp', bytes: 42, width: 8, height: 6,
+    })
     // The caller's own messages are not mutated.
     expect((messages[0]!.content[0] as { attachment: { attachmentId: string } }).attachment.attachmentId).toBe('sha256:local')
   })
@@ -707,7 +709,7 @@ describe('host attachment intake', () => {
   const png = Buffer.from('89504e470d0a1a0a', 'hex').toString('base64')
 
   function hostWith(
-    store: { saveImage?: (input: { data: Uint8Array; mediaType: string }) => Promise<{ attachmentId: unknown }> },
+    store: { saveImage?: (input: { data: Uint8Array; mediaType: string }) => Promise<{ attachmentId: unknown; mediaType: unknown; bytes: unknown; width: unknown; height: unknown }> },
     allowed = true,
     sharing = { enabled: true, models: ['p::m'] },
   ) {
@@ -727,18 +729,31 @@ describe('host attachment intake', () => {
     const host = hostWith({
       saveImage: async input => {
         saved.push({ bytes: input.data.byteLength, mediaType: input.mediaType })
-        return { attachmentId: 'sha256:hostcopy' }
+        // The normalized form the store reports back.
+        return { attachmentId: 'sha256:hostcopy', mediaType: 'image/jpeg', bytes: 6, width: 2, height: 1 }
       },
     })
-    await expect(host.attach({ mediaType: 'image/png', data: png }))
-      .resolves.toEqual({ image: { attachmentId: 'sha256:hostcopy' } })
+    await expect(host.attach({ mediaType: 'image/png', data: png })).resolves.toEqual({
+      image: { attachmentId: 'sha256:hostcopy', mediaType: 'image/jpeg', bytes: 6, width: 2, height: 1 },
+    })
     expect(saved).toEqual([{ bytes: 8, mediaType: 'image/png' }])
+  })
+
+  it('returns the stored metadata, not the submitted metadata', async () => {
+    // `saveImage` normalizes: format, size and dimensions may change. The
+    // borrower must cite what the Host actually stored, or `readImage` fails
+    // its validation later.
+    const host = hostWith({
+      saveImage: async () => ({ attachmentId: 'sha256:normalized', mediaType: 'image/webp', bytes: 99, width: 100, height: 200 }),
+    })
+    const result = await host.attach({ mediaType: 'image/png', data: png }) as { image: { mediaType: string; bytes: number; width: number; height: number } }
+    expect(result.image).toMatchObject({ mediaType: 'image/webp', bytes: 99, width: 100, height: 200 })
   })
 
   it('refuses to accept images when this device may not be controlled', async () => {
     // The same gate as list/open: a Host that refuses remote control must not
     // become an image dumping ground either.
-    const host = hostWith({ saveImage: async () => ({ attachmentId: 'sha256:hostcopy' }) }, false)
+    const host = hostWith({ saveImage: async () => ({ attachmentId: 'sha256:hostcopy', mediaType: 'image/png', bytes: 8, width: 1, height: 1 }) }, false)
     await expect(host.attach({ mediaType: 'image/png', data: png }))
       .rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
   })
@@ -747,13 +762,13 @@ describe('host attachment intake', () => {
     // The gate follows lending, not just the control switch: images only travel
     // to serve a borrowed model call, so a Host sharing nothing must not become
     // storage for a peer.
-    const host = hostWith({ saveImage: async () => ({ attachmentId: 'sha256:hostcopy' }) }, true, { enabled: false, models: [] })
+    const host = hostWith({ saveImage: async () => ({ attachmentId: 'sha256:hostcopy', mediaType: 'image/png', bytes: 8, width: 1, height: 1 }) }, true, { enabled: false, models: [] })
     await expect(host.attach({ mediaType: 'image/png', data: png }))
       .rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
   })
 
   it('refuses to accept images when sharing is on but no model is shared', async () => {
-    const host = hostWith({ saveImage: async () => ({ attachmentId: 'sha256:hostcopy' }) }, true, { enabled: true, models: [] })
+    const host = hostWith({ saveImage: async () => ({ attachmentId: 'sha256:hostcopy', mediaType: 'image/png', bytes: 8, width: 1, height: 1 }) }, true, { enabled: true, models: [] })
     await expect(host.attach({ mediaType: 'image/png', data: png }))
       .rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
   })
@@ -762,7 +777,7 @@ describe('host attachment intake', () => {
     // A per-connection image-count budget would break the very case this
     // feature exists for: one message with several pictures, or several turns
     // that each read one. There is deliberately no such cap.
-    const host = hostWith({ saveImage: async () => ({ attachmentId: `sha256:${Math.random()}` }) })
+    const host = hostWith({ saveImage: async () => ({ attachmentId: `sha256:${Math.random()}`, mediaType: 'image/png', bytes: 8, width: 1, height: 1 }) })
     for (let i = 0; i < 12; i++) {
       await expect(host.attach({ mediaType: 'image/png', data: png })).resolves.toBeDefined()
     }
@@ -772,7 +787,7 @@ describe('host attachment intake', () => {
     // `AttachmentStore` exposes no delete, so a cumulative cap here would only
     // refuse calls while the bytes stayed on disk — a limit that bounds nothing.
     // The stored objects belong to the Host's own attachment store.
-    const host = hostWith({ saveImage: async () => ({ attachmentId: `sha256:${Math.random()}` }) })
+    const host = hostWith({ saveImage: async () => ({ attachmentId: `sha256:${Math.random()}`, mediaType: 'image/png', bytes: 8, width: 1, height: 1 }) })
     const big = Buffer.alloc(3 * 1024 * 1024, 1).toString('base64')
     for (let i = 0; i < 3; i++) {
       await expect(host.attach({ mediaType: 'image/png', data: big })).resolves.toBeDefined()

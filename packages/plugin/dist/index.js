@@ -65062,7 +65062,18 @@ var attachRequestSchema = external_exports.object({
   data: external_exports.string().min(1).max(MODEL_SHARE_ATTACH_MAX_BASE64)
 }).strict();
 var attachResponseSchema = external_exports.object({
-  image: external_exports.object({ attachmentId: external_exports.string().min(1).max(256) }).strict()
+  image: external_exports.object({
+    attachmentId: external_exports.string().min(1).max(256),
+    mediaType: external_exports.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]),
+    bytes: external_exports.number().int().positive(),
+    width: external_exports.number().int().positive(),
+    height: external_exports.number().int().positive(),
+    name: external_exports.string().min(1).max(512).optional(),
+    originalDimensions: external_exports.object({
+      width: external_exports.number().int().positive(),
+      height: external_exports.number().int().positive()
+    }).strict().optional()
+  }).strict()
 }).strict();
 var sharedModelSchema = external_exports.object({
   /** Stable route key: `${provider}::${model}`. Also the borrower-facing model id. */
@@ -124310,9 +124321,12 @@ var ModelShareHost = class {
    * This accepts writes, so it is gated exactly like lending itself and adds no
    * path of its own: the host-control switch must allow remote control *and*
    * sharing must be on with at least one shared model, otherwise a peer could
-   * use this machine as image storage without ever borrowing a model. One image
-   * per call, bounded by the protocol limit, so a peer cannot stream unbounded
-   * data in.
+   * use this machine as image storage without ever borrowing a model.
+   *
+   * One image per call, bounded by the protocol limit. There is deliberately no
+   * cumulative budget: the attachment store exposes no delete, so a cap could
+   * not reclaim anything it refused, and it would only block legitimate
+   * multi-image turns.
    */
   async attach(params) {
     if (!this.lendingAllowed()) {
@@ -124329,7 +124343,17 @@ var ModelShareHost = class {
     if (data2.byteLength === 0) throw new RpcError("INVALID_MESSAGE", "The image is empty.");
     const ref = await store.saveImage({ data: data2, mediaType: request2.mediaType });
     this.logger?.info("model-share: attachment stored", { bytes: data2.byteLength });
-    return { image: { attachmentId: String(ref.attachmentId) } };
+    return {
+      image: {
+        attachmentId: String(ref.attachmentId),
+        mediaType: String(ref.mediaType),
+        bytes: Number(ref.bytes),
+        width: Number(ref.width),
+        height: Number(ref.height),
+        ...typeof ref.name === "string" ? { name: ref.name } : {},
+        ...ref.originalDimensions === void 0 ? {} : { originalDimensions: ref.originalDimensions }
+      }
+    };
   }
   /** Whether remote devices may use this Host's resources at all. */
   lendingAllowed() {
@@ -128884,7 +128908,11 @@ var RemoteModelAdapter = class extends LlmAdapter {
         nextContent ??= [...content];
         nextContent[blockIndex] = {
           ...image,
-          attachment: { ...ref, attachmentId: hosted.attachmentId }
+          // Use the Host's reference *whole*. `saveImage` normalizes the image,
+          // so its `mediaType`, `bytes`, `width` and `height` can legitimately
+          // differ from ours; `readImage` validates them, and a spliced
+          // reference would fail that check later.
+          attachment: hosted
         };
       }
       if (nextContent !== void 0) {

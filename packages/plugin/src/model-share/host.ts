@@ -71,7 +71,15 @@ interface ActiveStream {
 
 /** The slice of the attachment store this module needs. */
 export interface ModelShareAttachmentStore {
-  saveImage(input: { data: Uint8Array; mediaType: string; name?: string }): Promise<{ attachmentId: unknown }>
+  saveImage(input: { data: Uint8Array; mediaType: string; name?: string }): Promise<{
+    attachmentId: unknown
+    mediaType: unknown
+    bytes: unknown
+    width: unknown
+    height: unknown
+    name?: unknown
+    originalDimensions?: { width: number; height: number }
+  }>
 }
 
 const ROUTE_SEPARATOR = '::'
@@ -227,11 +235,24 @@ export class ModelShareHost {
    * This accepts writes, so it is gated exactly like lending itself and adds no
    * path of its own: the host-control switch must allow remote control *and*
    * sharing must be on with at least one shared model, otherwise a peer could
-   * use this machine as image storage without ever borrowing a model. One image
-   * per call, bounded by the protocol limit, so a peer cannot stream unbounded
-   * data in.
+   * use this machine as image storage without ever borrowing a model.
+   *
+   * One image per call, bounded by the protocol limit. There is deliberately no
+   * cumulative budget: the attachment store exposes no delete, so a cap could
+   * not reclaim anything it refused, and it would only block legitimate
+   * multi-image turns.
    */
-  async attach(params: unknown): Promise<{ image: { attachmentId: string } }> {
+  async attach(params: unknown): Promise<{
+    image: {
+      attachmentId: string
+      mediaType: string
+      bytes: number
+      width: number
+      height: number
+      name?: string
+      originalDimensions?: { width: number; height: number }
+    }
+  }> {
     if (!this.lendingAllowed()) {
       throw new RpcError('PERMISSION_DENIED', 'This device does not allow remote control, so it accepts no shared attachments.')
     }
@@ -256,10 +277,21 @@ export class ModelShareHost {
     // therefore the per-image limit below plus the sharing gate above, and the
     // docs say so rather than implying a cap that is not enforced.
     const ref = await store.saveImage({ data, mediaType: request.mediaType })
-    // Only the id is needed by the borrower; the rest of the reference is the
-    // Host's own bookkeeping and stays here.
     this.logger?.info('model-share: attachment stored', { bytes: data.byteLength })
-    return { image: { attachmentId: String(ref.attachmentId) } }
+    // Return the whole reference: `saveImage` normalizes the image, so these
+    // fields describe what was actually stored and may differ from what the
+    // borrower sent. It cites this reference later, and the Host validates it.
+    return {
+      image: {
+        attachmentId: String(ref.attachmentId),
+        mediaType: String(ref.mediaType),
+        bytes: Number(ref.bytes),
+        width: Number(ref.width),
+        height: Number(ref.height),
+        ...(typeof ref.name === 'string' ? { name: ref.name } : {}),
+        ...(ref.originalDimensions === undefined ? {} : { originalDimensions: ref.originalDimensions }),
+      },
+    }
   }
 
   /** Whether remote devices may use this Host's resources at all. */

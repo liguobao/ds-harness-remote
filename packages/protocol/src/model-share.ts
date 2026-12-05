@@ -88,8 +88,28 @@ export const attachRequestSchema = z.object({
   data: z.string().min(1).max(MODEL_SHARE_ATTACH_MAX_BASE64),
 }).strict()
 
+/**
+ * The reference the Host minted for a stored image.
+ *
+ * The full reference travels back, not just the id: the Host normalizes the
+ * image on save, so `mediaType`, `bytes`, `width` and `height` describe the
+ * *stored* object and may differ from what the borrower sent. A borrower that
+ * spliced its own metadata onto the new id would build a reference that fails
+ * the Host's own read-time validation.
+ */
 export const attachResponseSchema = z.object({
-  image: z.object({ attachmentId: z.string().min(1).max(256) }).strict(),
+  image: z.object({
+    attachmentId: z.string().min(1).max(256),
+    mediaType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+    bytes: z.number().int().positive(),
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+    name: z.string().min(1).max(512).optional(),
+    originalDimensions: z.object({
+      width: z.number().int().positive(),
+      height: z.number().int().positive(),
+    }).strict().optional(),
+  }).strict(),
 }).strict()
 
 export type AttachRequest = z.infer<typeof attachRequestSchema>

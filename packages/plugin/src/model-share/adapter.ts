@@ -65,10 +65,14 @@ export interface BorrowTransport {
    * fails with `ATTACHMENT_NOT_FOUND`. Storing the bytes on the Host and citing
    * its own reference is the only supported way to make an image available.
    *
+   * The whole reference comes back, not just the id: `saveImage` normalizes the
+   * image, so the Host's `mediaType`, `bytes`, `width` and `height` can differ
+   * from the original, and `readImage` validates them against the stored object.
+   *
    * Optional: a Host without the upload route simply cannot receive image
    * context, and the messages are forwarded unchanged.
    */
-  copyImage?(ref: { attachmentId: string; mediaType?: string }, signal?: AbortSignal): Promise<{ attachmentId: string }>
+  copyImage?(ref: { attachmentId: string; mediaType?: string }, signal?: AbortSignal): Promise<{ attachmentId: string; mediaType?: string; bytes?: number; width?: number; height?: number }>
   open(request: {
     modelId: string
     streamId: string
@@ -301,7 +305,11 @@ export class RemoteModelAdapter extends LlmAdapter {
         nextContent ??= [...content]
         nextContent[blockIndex] = {
           ...image,
-          attachment: { ...(ref as object), attachmentId: hosted.attachmentId },
+          // Use the Host's reference *whole*. `saveImage` normalizes the image,
+          // so its `mediaType`, `bytes`, `width` and `height` can legitimately
+          // differ from ours; `readImage` validates them, and a spliced
+          // reference would fail that check later.
+          attachment: hosted as object,
         }
       }
       if (nextContent !== undefined) {
