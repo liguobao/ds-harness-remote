@@ -125121,7 +125121,9 @@ var HostPluginRuntime = class {
                 if (typeof row.sessionId === "string") {
                   if (workspacePathBySessionId === void 0) {
                     workspacePathBySessionId = /* @__PURE__ */ new Map();
-                    const baseline = await readHarnessWorkspaceBaseline(peerGateway, signal).catch(() => []);
+                    const baseline = await readHarnessWorkspaceBaseline(peerGateway, signal).catch(() => {
+                      throw new RpcError("WORKTREE_UNAVAILABLE", "Could not verify whether Harness sessions are running in this worktree.");
+                    });
                     for (const ws of baseline) {
                       for (const sid of ws.sessionIds ?? []) {
                         workspacePathBySessionId.set(sid, ws.path);
