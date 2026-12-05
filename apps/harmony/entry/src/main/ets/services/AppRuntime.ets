@@ -2513,9 +2513,11 @@ export class AppRuntime {
     this.notify();
   }
 
-  /** 记住分栏宽度（拖完分隔条调用）。 */
+  /** 记住分栏宽度（拖完分隔条调用）；0 表示恢复默认宽度。 */
   setSplitWidth(width: number): void {
-    const clamped: number = Math.max(240, Math.min(460, Math.round(width)));
+    const rounded: number = Math.round(width);
+    // 0 是「恢复默认」的哨兵值：loadSplitWidth 也把 0 当默认，别在这里夹成 240。
+    const clamped: number = rounded <= 0 ? 0 : Math.max(240, Math.min(460, rounded));
     this.splitWidth = clamped;
     this.store.saveSplitWidth(clamped).catch((error: Error) => {
       logWarn('save split width failed');
