@@ -398,6 +398,18 @@ export class RemoteSessionTools {
     return row!
   }
 
+  private async requireSendTarget(gateway: RemoteTypertGateway, sessionId: string, signal: AbortSignal): Promise<void> {
+    const response = record(await gateway.invoke({ namespace: 'session', method: 'list', args: { _request: {} }, signal }))
+    const rows = z.array(rowSchema).parse(response.items)
+    const row = rows.find(item => item.sessionId === sessionId)
+    if (row === undefined) {
+      const roots = rows.filter(item => item.parentSessionId === undefined && item.origin === undefined)
+      if (roots.length < MAX_REMOTE_SESSIONS || roots.length !== rows.length) fail('SESSION_NOT_IN_WORKSPACE')
+      return
+    }
+    if (row.parentSessionId !== undefined || row.origin !== undefined) fail('SESSION_NOT_IN_WORKSPACE')
+  }
+
   private async mutate(operation: Mutation,
     args: MutationTarget & { operationId: string; sessionId?: string; message?: string; preset?: string }, signal: AbortSignal): Promise<Receipt> {
     const fingerprint = createHash('sha256').update(JSON.stringify([operation, args.hostId, args.backend,
@@ -448,6 +460,8 @@ export class RemoteSessionTools {
           if (operation === 'remote_create_session') {
             await this.requireWorkspace(gateway, resolved, active)
             if (resolved.preset !== undefined) await this.requirePresetAvailable(gateway, resolved.preset, active)
+          } else if (operation === 'remote_send_message' && owner !== undefined) {
+            await this.requireSendTarget(gateway, resolved.sessionId!, active)
           } else {
             const row = await this.requireSession(gateway, resolved as SessionTarget, active, owner)
             if (operation === 'remote_select_preset') {
