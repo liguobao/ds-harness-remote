@@ -44,6 +44,8 @@ import type { WorkspaceGitHost } from './workspace-git.js'
 import type { WorkspaceUploadHost } from './workspace-upload.js'
 import type { PluginRouteBridge } from './plugin-route-bridge.js'
 import type { RemoteCompactionOperations, RemoteCompactionOwner } from './remote-compaction-operations.js'
+import { MODEL_SHARE_CAPABILITY, MODEL_SHARE_METHODS, type ModelShareMethod } from './model-share/protocol.js'
+import type { ModelShareHost } from './model-share/host.js'
 
 import type { SessionTransferPeer } from './session-transfer.js'
 
@@ -116,6 +118,9 @@ const apiMethods = new Set([
   'workspace.upload.commit',
   'workspace.upload.abort',
   ...TRANSPORT_UPGRADE_METHODS,
+  // without these the router answers METHOD_NOT_FOUND.
+  // Borrowed-model RPCs on the existing encrypted channel.
+  ...MODEL_SHARE_METHODS,
 ])
 
 export const HOST_CAPABILITIES = [
@@ -161,6 +166,8 @@ export class RpcRouter {
     private readonly workspaceGit?: WorkspaceGitHost,
     private readonly attention?: AttentionPeerRoute,
     private readonly enableLargeSecureMessages?: () => void,
+    // Lending side, bound to this connection's peer device.
+    private readonly modelShare?: ModelShareHost,
   ) {}
 
   async closePeerStreams(): Promise<void> {
@@ -168,6 +175,8 @@ export class RpcRouter {
     this.attention?.close()
     this.loopback?.closeAll()
     this.sessionTransfer?.close()
+    // Buffered borrower streams die with the connection.
+    this.modelShare?.closeAll()
     await Promise.all([
       this.harnessRemote?.closeAll(),
       this.codex?.closeAll(),
@@ -266,6 +275,9 @@ export class RpcRouter {
           ...(this.dshWeb?.supportsServices() ? [DSH_WEB_SERVICE_CAPABILITY] : []),
           ...(this.transportUpgrade === undefined ? [] : [TRANSPORT_UPGRADE_CAPABILITY]),
           ...(this.attention === undefined ? [] : [ATTENTION_INBOX_CAPABILITY]),
+          // clients gate the whole feature on this flag.
+          // Only advertise lending when this Host can serve it.
+          ...(this.modelShare === undefined ? [] : [MODEL_SHARE_CAPABILITY]),
         ])]
         let workspaceTypes: RemoteWorkspaceTypeDescription[] | undefined
         if (this.workspaceTypes !== undefined) {
@@ -391,6 +403,13 @@ export class RpcRouter {
         const { itemIds } = attentionAckUnreadRequestSchema.parse(params)
         return this.requireAttention().ackUnread(itemIds)
       }
+      // lending dispatch. Every branch re-checks the
+      // lending policy host-side; a borrower can never widen its own access.
+      case 'model.share.list':
+      case 'model.share.open':
+      case 'model.share.chunk':
+      case 'model.share.close':
+        return this.requireModelShare().call(method as ModelShareMethod, params)
       default:
         if (method.startsWith('session.transfer.')) {
           if (!this.sessionTransfer) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Session transfer is unavailable on this Host.')
@@ -447,6 +466,13 @@ export class RpcRouter {
       throw new RpcError('FEATURE_NOT_SUPPORTED', 'Attention Inbox is unavailable on this Host.')
     }
     return this.attention
+  }
+
+  private requireModelShare(): ModelShareHost {
+    if (this.modelShare === undefined) {
+      throw new RpcError('FEATURE_NOT_SUPPORTED', 'Model lending is disabled on this Host.')
+    }
+    return this.modelShare
   }
 }
 

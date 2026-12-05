@@ -27,6 +27,13 @@ import {
   ServerCredentialsInvalidError,
   type ServerCredentials,
 } from './server-credentials.js'
+// Policy store and command helpers.
+import {
+  ModelShareStoreFile,
+  describeStore,
+  setBorrowSource,
+  setHostSharedModels,
+} from './model-share/index.js'
 
 const QR_POLL_INTERVAL_MS = 2_000
 const TERMINAL_QR_MARGIN = 4
@@ -85,6 +92,9 @@ export async function runCli(
     if (command === 'status') return await status(rest, runtime)
     if (command === 'logout') return await logout(rest, runtime)
     if (command === 'reset-identity') return await resetIdentity(rest, runtime)
+    // dispatch entry for the model-share command group.
+    // Lending/borrowing policy surface.
+    if (command === 'model-share') return await modelShareCommand(rest, runtime)
     if (command === 'help' || command === '--help' || command === '-h' || command === undefined) {
       write(runtime.stdout, helpText())
       return 0
@@ -272,6 +282,55 @@ async function resetIdentity(args: readonly string[], runtime: CliRuntime): Prom
   }
   write(runtime.stdout, 'Restart the Harness instance to use the fresh identity.\n')
   return 0
+}
+
+// `model-share` command group implementation.
+/** `model-share` command group. */
+async function modelShareCommand(args: readonly string[], runtime: CliRuntime): Promise<number> {
+  const [action, ...rest] = args
+  const root = await prepareDefaultIdentityDirectory({ env: runtime.env })
+  const store = new ModelShareStoreFile(root)
+
+  const help = (): number => {
+    write(runtime.stdout, [
+      'Usage: ds-harness-remote model-share <command>',
+      '',
+      '  show                              Print the current sharing and borrowing settings.',
+      '  share [modelKey...]               Set which models are shared (empty shares none).',
+      '  borrow <hostId> [true|false]      Turn borrowing from one Host on or off.',
+      '',
+      'Who may borrow is not configured here: it follows the host-control switch',
+      '(whether this machine may be controlled remotely).',
+      '',
+    ].join('\n'))
+    return 0
+  }
+
+  const report = (result: { ok: boolean; message: string }): number => {
+    write(result.ok ? runtime.stdout : runtime.stderr, `${result.message}\n`)
+    return result.ok ? 0 : 1
+  }
+
+  if (action === undefined || action === 'show' || action === 'help') {
+    if (action === 'show') {
+      write(runtime.stdout, `${describeStore(await store.read())}\n`)
+      return 0
+    }
+    return help()
+  }
+
+  if (action === 'share') {
+    return report(await setHostSharedModels(store, rest))
+  }
+  if (action === 'borrow') {
+    const [hostId, enabledArg, hostName] = rest
+    if (hostId === undefined || hostId.trim() === '') {
+      throw new CliUsageError('Usage: ds-harness-remote model-share borrow <hostId> [true|false] [hostName]')
+    }
+    return report(await setBorrowSource(store, hostId, enabledArg !== 'false', hostName))
+  }
+
+  throw new CliUsageError(`Unknown model-share command: ${action}`)
 }
 
 async function hostContext(runtime: CliRuntime): Promise<{

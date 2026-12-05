@@ -62,6 +62,14 @@ import type { TypertGatewayLike } from './typert-gateway-contract.js'
 import { TypertGatewaySwitch } from './typert-gateway-switch.js'
 import type { WeriftFactoryOptions } from './werift-rtc.js'
 import { loadNodeRtcFactory } from './werift-rtc.js'
+// sole import of the lending/borrowing module here.
+// Borrowed-model transport types.
+import type { BorrowTransport, SharedModel } from './model-share/index.js'
+import {
+  modelShareChunkResponseSchema,
+  modelShareListResponseSchema,
+  modelShareOpenResponseSchema,
+} from './model-share/protocol.js'
 
 export class ClientModeRuntime {
   private async connect(targetDeviceId: string, signal?: AbortSignal): Promise<ConnectedRemote> {
@@ -147,11 +155,176 @@ export class ClientModeRuntime {
   }
   private readonly sessionTools = new RemoteSessionTools((hostId, signal, query) => this.withToolRemote(hostId, signal, query))
 
+  /**
+   * Host device id → the connection its borrowing transport is
+   * currently holding, if any.
+   *
+   * A peer Host keeps one connection per device and closes the previous one
+   * (`CONNECTION_REPLACED`) when a second arrives. Remote tool calls run while
+   * a borrowed reply is still streaming, so they must join the connection the
+   * stream is on instead of opening their own.
+   */
+  private readonly borrowHeld = new Map<string, () => ConnectedRemote | undefined>()
+
   runSessionTool(operation: SessionToolOperation, args: unknown, signal: AbortSignal): Promise<unknown> {
     this.assertHostAuthorizationForDeviceDiscovery()
     if (this.closed) throw new ClientModeError('CANCELLED', 'The Remote runtime is closed.')
     return this.sessionTools.run(operation, args, signal)
   }
+
+  // transport factory + listing call for borrowed models.
+  /**
+   * A transport bound to one lending Host that **holds its
+   * connection across the whole borrowed stream**. `withToolRemote` would
+   * open and close a fresh background connection per RPC, and the Host keeps
+   * stream state per connection — drain on a new connection cannot find the
+   * stream opened on the previous one. The first call connects, the held
+   * connection serves open/drain/close for that stream, and `release()`
+   * closes it when the borrower's adapter is done.
+   */
+  createModelShareTransport(hostId: string, hostName: string): BorrowTransport {
+    let held: { remote: ConnectedRemote; signal: AbortSignal } | undefined
+    let holding: Promise<{ remote: ConnectedRemote; signal: AbortSignal }> | undefined
+    let generation = 0
+    const streams = new Map<string, { remote: ConnectedRemote; signal: AbortSignal }>()
+
+    const acquire = async (): Promise<{ remote: ConnectedRemote; signal: AbortSignal }> => {
+      const closed = (): boolean => this.closed || this.remoteLifetime.signal.aborted
+      // Publishing the held connection here (not only at construction) keeps
+      // `borrowHeld` correct across the full lifecycle: after `release` the
+      // entry is gone, and the next acquisition of the *same* transport must
+      // re-register it. Otherwise a source that was disabled, whose Host went
+      // away, or whose catalog poll failed would reconnect and then be
+      // invisible to tool calls, which would open a competing connection and
+      // replace the stream.
+      const publish = (entry: { remote: ConnectedRemote; signal: AbortSignal }): { remote: ConnectedRemote; signal: AbortSignal } => {
+        this.borrowHeld.set(hostId, () => (held !== undefined && held.remote.client.getStats().connected ? held.remote : undefined))
+        return entry
+      }
+      // Reuse the warm UI connection when it already points at this Host.
+      if (this.connected?.target.deviceId === hostId) {
+        return { remote: this.connected, signal: this.remoteLifetime.signal }
+      }
+      // A held connection that dropped while idle must not be reused: the Host
+      // rejects any RPC started on a closed client.
+      if (held !== undefined) {
+        if (!held.remote.client.getStats().connected) held = undefined
+        else return publish(held)
+      }
+      // Drop a stale in-flight acquisition for the same reason. Recreating it
+      // is what makes a dropped connection recover on the next call instead of
+      // failing forever ("cannot start after the remote client closed").
+      if (holding !== undefined) {
+        const settled = await holding.catch(() => undefined)
+        if (settled !== undefined && settled.remote.client.getStats().connected) return publish(settled)
+        holding = undefined
+        held = undefined
+      }
+      const acquiredGeneration = generation
+      holding = (async () => {
+        if (this.identity === undefined) await this.ensureIdentity()
+        const signal = this.remoteLifetime.signal
+        const remote = await this.connection.connect(hostId, signal, { background: true })
+        const entry = { remote, signal }
+        if (generation !== acquiredGeneration) {
+          await remote.client.close().catch(() => undefined)
+          throw new ClientModeError('CANCELLED', 'The borrowed-stream connection was released.')
+        }
+        if (!remote.client.getStats().connected) {
+          // Closed between connect() resolving and this point; do not cache it.
+          holding = undefined
+          throw new ClientModeError('TRANSPORT_CLOSED', 'The borrowed-stream connection closed during setup.', true)
+        }
+        held = entry
+        remote.client.onClose(() => {
+          if (held?.remote === remote) {
+            held = undefined
+            holding = undefined
+          }
+        })
+        return publish(entry)
+      })().catch(error => {
+        if (generation === acquiredGeneration) holding = undefined
+        throw closed() ? new ClientModeError('CANCELLED', 'The Remote runtime is closed.') : error
+      })
+      return holding
+    }
+
+    return {
+      hostId,
+      hostName,
+      models: () => [],
+      /**
+       * Poll the catalog on the connection this transport already holds.
+       *
+       * `withToolRemote` would open a second connection to the same peer; the
+       * Host closes the previous connection for that device when it accepts a
+       * new one, which would abort a reply still streaming over `held`. The
+       * periodic sync calls this every 60s, so sharing the connection here is
+       * what keeps a long reply alive.
+       */
+      list: async () => {
+        const connection = await acquire()
+        const response = modelShareListResponseSchema.parse(
+          await connection.remote.client.rpc('model.share.list', {}, connection.signal),
+        )
+        return response
+      },
+      open: async request => {
+        const openGeneration = generation
+        const connection = await acquire()
+        if (generation !== openGeneration) throw new ClientModeError('CANCELLED', 'The borrowed-stream connection was released.')
+        let result: unknown
+        try {
+          result = await connection.remote.client.rpc('model.share.open', request, connection.signal)
+        } catch (error) {
+          void connection.remote.client.rpc('model.share.close', { streamId: request.streamId }, connection.signal).catch(() => undefined)
+          throw error
+        }
+        if (generation !== openGeneration) {
+          await connection.remote.client.rpc('model.share.close', { streamId: request.streamId }, connection.signal).catch(() => undefined)
+          throw new ClientModeError('CANCELLED', 'The borrowed-stream connection was released.')
+        }
+        const parsed = modelShareOpenResponseSchema.safeParse(result)
+        if (!parsed.success || parsed.data.streamId !== request.streamId) {
+          void connection.remote.client.rpc('model.share.close', { streamId: request.streamId }, connection.signal).catch(() => undefined)
+          throw new ClientModeError('INVALID_MESSAGE', 'The lending Host returned an unexpected stream id.')
+        }
+        const response = parsed.data
+        streams.set(request.streamId, connection)
+        return response
+      },
+      drain: async (streamId, waitMs) => {
+        const connection = streams.get(streamId)
+        if (connection === undefined) throw new ClientModeError('TRANSPORT_CLOSED', 'The borrowed-stream connection is unavailable.', true)
+        const response = modelShareChunkResponseSchema.parse(await connection.remote.client.rpc('model.share.chunk', { streamId, waitMs }, connection.signal))
+        if (response.streamId !== streamId) throw new ClientModeError('INVALID_MESSAGE', 'The lending Host returned an unexpected stream id.')
+        return response
+      },
+      close: async streamId => {
+        const connection = streams.get(streamId)
+        streams.delete(streamId)
+        if (connection !== undefined) await connection.remote.client.rpc('model.share.close', { streamId }, connection.signal).catch(() => undefined)
+      },
+      /** Drop the held connection when the borrowing runtime withdraws. */
+      release: () => {
+        const current = held
+        generation += 1
+        held = undefined
+        holding = undefined
+        // Stop offering this connection to tool calls before closing it. The
+        // query reads `held`, which is already cleared, so a stale registration
+        // left by a newer transport for the same Host is never removed here.
+        this.borrowHeld.delete(hostId)
+        for (const [streamId, connection] of streams) {
+          void connection.remote.client.rpc('model.share.close', { streamId }, connection.signal).catch(() => undefined)
+        }
+        streams.clear()
+        void current?.remote.client.close().catch(() => undefined)
+      },
+    }
+  }
+
 
   constructor(
     private readonly config: ResolvedConfig,
@@ -630,6 +803,17 @@ export class ClientModeRuntime {
       this.assertRemoteCurrent(shared, activeSignal)
       const result = await query(shared, activeSignal)
       this.assertRemoteCurrent(shared, activeSignal)
+      this.assertHostAuthorizationForDeviceDiscovery()
+      return result
+    }
+    // A borrowed reply may be streaming to this Host over the
+    // connection its transport holds. Joining that connection (instead of
+    // opening a competing one) keeps the stream alive: the Host would close it
+    // as soon as a second connection for this device arrived.
+    const borrowed = this.borrowHeld.get(targetDeviceId)?.()
+    if (borrowed !== undefined) {
+      const result = await query(borrowed, activeSignal)
+      activeSignal.throwIfAborted()
       this.assertHostAuthorizationForDeviceDiscovery()
       return result
     }
