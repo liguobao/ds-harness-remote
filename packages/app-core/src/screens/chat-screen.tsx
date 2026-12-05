@@ -2361,8 +2361,10 @@ const ChatConversationPane = memo(function ChatConversationPane({
       <MarkdownLinkProvider onLinkPress={onOpenLink} onFilePress={openWorkspaceFile} canStatFiles={connected}>
       <TurnDiffProvider turns={currentSessionTurnDiffs} onOpenTurnDiff={hostWorkspaceGit && hostWorkspaceGitTurns && connected ? openTurnDiff : undefined}>
       <View style={styles.splitMain} {...swipeRightTouchProps}>
-        {/* Messages scroll beneath the frosted header; the trajectory view keeps its own fixed search bar below it. */}
-        <BlurHeaderFrame header={header} inset={trajectory}>{headerHeight => <ChatErrorBoundary resetKey={session.sessionId}><Animated.View style={[{ flex: 1 }, { opacity: trajectoryMotion, transform: [{ translateY: trajectoryMotion.interpolate({ inputRange: [0, 1], outputRange: [resolveMotion('fullscreen', reduceMotion).translate, 0] }) }] }]}>{trajectory ? <ChatTrajectory key={session.sessionId} items={messages} renderImages={images => <ChatImages images={images} />} hasMore={historyHasMore} loading={historyLoadingOlder} loadOlder={() => void loadOlderHistory()} renderItem={item => <ChatItemView item={item} compact={false} busyAction={busy} onApproval={respondApproval} onQuestion={respondQuestion} />} /> : <>
+        {/* Messages scroll beneath the frosted header; the trajectory view keeps its own fixed search bar below it.
+            While the non-inline drawer is open its glass overlay records this whole frame, so the header's
+            own BlurView steps aside (scrim stays) to keep a single recording source on screen. */}
+        <BlurHeaderFrame header={header} inset={trajectory} blurSuspended={!splitNav && sessionsOpen}>{headerHeight => <ChatErrorBoundary resetKey={session.sessionId}><Animated.View style={[{ flex: 1 }, { opacity: trajectoryMotion, transform: [{ translateY: trajectoryMotion.interpolate({ inputRange: [0, 1], outputRange: [resolveMotion('fullscreen', reduceMotion).translate, 0] }) }] }]}>{trajectory ? <ChatTrajectory key={session.sessionId} items={messages} renderImages={images => <ChatImages images={images} />} hasMore={historyHasMore} loading={historyLoadingOlder} loadOlder={() => void loadOlderHistory()} renderItem={item => <ChatItemView item={item} compact={false} busyAction={busy} onApproval={respondApproval} onQuestion={respondQuestion} />} /> : <>
         <BlurTargetView ref={conversationGlassTarget} collapsable={false} style={{ flex: 1 }}>
         <>
         {showSyncBanner && (
@@ -2458,7 +2460,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
           accessibilityRole="button"
           accessibilityLabel={strings.common.close}
         >
-          <GlassBackdrop blurTarget={conversationGlassTarget} />
+          {/* The conversation BlurTargetView is unmounted in trajectory mode, so there is
+              nothing to sample; render the scrim alone instead of a target-less BlurView. */}
+          <GlassBackdrop blurTarget={trajectory ? undefined : conversationGlassTarget} />
         </Pressable>
       )}
       {!searchActive && (

@@ -66,6 +66,12 @@ export function Screen({ children, scroll = true, refreshing = false, onRefresh,
 }
 
 const HeaderBlurTargetContext = createContext<RefObject<View | null> | undefined>(undefined)
+/**
+ * True while a full-screen glass overlay (session drawer) is recording the layout
+ * that contains this frame. The header then keeps only its scrim so the overlay's
+ * BlurView never samples another BlurView — one recording source instead of two.
+ */
+const HeaderBlurSuspendedContext = createContext(false)
 const HeaderInsetContext = createContext(0)
 /** Set inside the TopBar's floating chips so icon buttons size themselves to the chip. */
 const FloatingChipContext = createContext(false)
@@ -75,17 +81,20 @@ const FLOATING_CHIP_HEIGHT = 44
 export function HeaderBlurBackdrop() {
   const { colors, scheme } = useTheme()
   const blurTarget = useContext(HeaderBlurTargetContext)
+  const suspended = useContext(HeaderBlurSuspendedContext)
   if (blurTarget === undefined) return null
   return (
     <>
-      <BlurView
-        blurTarget={blurTarget}
-        blurMethod="dimezisBlurViewSdk31Plus"
-        intensity={50}
-        tint={scheme === 'dark' ? 'dark' : 'light'}
-        style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]}
-        pointerEvents="none"
-      />
+      {!suspended && (
+        <BlurView
+          blurTarget={blurTarget}
+          blurMethod="dimezisBlurViewSdk31Plus"
+          intensity={50}
+          tint={scheme === 'dark' ? 'dark' : 'light'}
+          style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]}
+          pointerEvents="none"
+        />
+      )}
       <View
         style={[
           StyleSheet.absoluteFill,
@@ -104,23 +113,27 @@ export function HeaderBlurBackdrop() {
  * a lighter default scrim so layered content stays readable. Android 11 and
  * below degrade to the scrim alone (no blur), same as the header path.
  * The `BlurView` must stay a sibling of — never inside — its blur target.
+ * Without a `blurTarget` (e.g. the target view is not mounted in the current
+ * mode) only the scrim renders, never a BlurView with nothing to sample.
  */
 export function GlassBackdrop({ blurTarget, intensity = 40, style }: {
-  blurTarget: RefObject<View | null>
+  blurTarget?: RefObject<View | null>
   intensity?: number
   style?: StyleProp<ViewStyle>
 }) {
   const { colors, scheme } = useTheme()
   return (
     <>
-      <BlurView
-        blurTarget={blurTarget}
-        blurMethod="dimezisBlurViewSdk31Plus"
-        intensity={intensity}
-        tint={scheme === 'dark' ? 'dark' : 'light'}
-        style={[StyleSheet.absoluteFill, { overflow: 'hidden' }, style]}
-        pointerEvents="none"
-      />
+      {blurTarget !== undefined && (
+        <BlurView
+          blurTarget={blurTarget}
+          blurMethod="dimezisBlurViewSdk31Plus"
+          intensity={intensity}
+          tint={scheme === 'dark' ? 'dark' : 'light'}
+          style={[StyleSheet.absoluteFill, { overflow: 'hidden' }, style]}
+          pointerEvents="none"
+        />
+      )}
       <View
         style={[
           StyleSheet.absoluteFill,
@@ -142,13 +155,16 @@ export function useHeaderInset(): number {
  * Overlays `header` (normally a `TopBar`) on `children`, which scroll beneath
  * it and show through frosted. Scrollable children pad their content by
  * `useHeaderInset()` (or the render-prop argument); with `inset`, fixed
- * content is pushed below the header instead.
+ * content is pushed below the header instead. `blurSuspended` drops the
+ * header's BlurView (keeping its scrim) while an outer glass overlay records
+ * this frame, so there is exactly one recording source on screen.
  */
-export function BlurHeaderFrame({ header, children, inset = false, hasHeaderChip = false }: {
+export function BlurHeaderFrame({ header, children, inset = false, hasHeaderChip = false, blurSuspended = false }: {
   header: ReactNode
   children: ReactNode | ((headerHeight: number) => ReactNode)
   inset?: boolean
   hasHeaderChip?: boolean
+  blurSuspended?: boolean
 }) {
   const insets = useSafeAreaInsets()
   const styles = useThemedStyles(createStyles)
@@ -157,19 +173,21 @@ export function BlurHeaderFrame({ header, children, inset = false, hasHeaderChip
   const [height, setHeight] = useState((hasHeaderChip ? FLOATING_CHIP_HEIGHT + 2 * spacing.xs : 56) + resolveTopInset(insets.top))
   const contentInset = inset ? 0 : height
   return (
-    <View style={styles.screen}>
-      <BlurTargetView ref={blurTarget} style={styles.frameContent}>
-        {/* The blur records the target's inner native view, so the opaque background must live inside it. */}
-        <View style={[styles.screen, inset && { paddingTop: height }]}>
-          <HeaderInsetContext.Provider value={contentInset}>
-            {typeof children === 'function' ? children(contentInset) : children}
-          </HeaderInsetContext.Provider>
+    <HeaderBlurSuspendedContext.Provider value={blurSuspended}>
+      <View style={styles.screen}>
+        <BlurTargetView ref={blurTarget} style={styles.frameContent}>
+          {/* The blur records the target's inner native view, so the opaque background must live inside it. */}
+          <View style={[styles.screen, inset && { paddingTop: height }]}>
+            <HeaderInsetContext.Provider value={contentInset}>
+              {typeof children === 'function' ? children(contentInset) : children}
+            </HeaderInsetContext.Provider>
+          </View>
+        </BlurTargetView>
+        <View style={styles.frameHeader} onLayout={event => setHeight(event.nativeEvent.layout.height)}>
+          <HeaderBlurTargetContext.Provider value={blurTarget}>{header}</HeaderBlurTargetContext.Provider>
         </View>
-      </BlurTargetView>
-      <View style={styles.frameHeader} onLayout={event => setHeight(event.nativeEvent.layout.height)}>
-        <HeaderBlurTargetContext.Provider value={blurTarget}>{header}</HeaderBlurTargetContext.Provider>
       </View>
-    </View>
+    </HeaderBlurSuspendedContext.Provider>
   )
 }
 
@@ -210,6 +228,7 @@ export function TopBar({
   const { colors, scheme } = useTheme()
   // Inside a BlurHeaderFrame the bar frosts the content beneath it instead of painting a surface.
   const blurTarget = useContext(HeaderBlurTargetContext)
+  const blurSuspended = useContext(HeaderBlurSuspendedContext)
   const styles = useThemedStyles(createStyles)
   const hasSubtitle = subtitle !== undefined && subtitle.length > 0
   const leftAligned = titleAlign === 'left'
@@ -229,7 +248,7 @@ export function TopBar({
         blurTarget !== undefined && styles.topBarBlurred,
       ]}
     >
-      {blurTarget !== undefined && (
+      {blurTarget !== undefined && !blurSuspended && (
         <BlurView
           blurTarget={blurTarget}
           blurMethod="dimezisBlurViewSdk31Plus"
