@@ -35,12 +35,6 @@ export function createStyles(
     // Floats over the newest row so jumping back never moves the composer.
     // The layer is transparent to touches; only the button itself is a target.
     latestTurnLayer: { position: 'absolute', left: 0, right: 0, bottom: spacing.sm, alignItems: 'center', paddingHorizontal: spacing.lg },
-    // Trajectory stage: the conversation stays mounted (and keeps its scroll
-    // position) beneath the frosted trajectory overlay.
-    conversationStage: { flex: 1 },
-    conversationVeil: { flex: 1 },
-    conversationGlassFrame: { flex: 1, backgroundColor: colors.background },
-    trajectoryOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, flex: 1 },
     // Touch slop never exceeds the parent bounds, so the padding keeps the
     // 44 dp circle reachable as the 48 dp target the design system asks for.
     latestTurnColumn: { alignItems: 'flex-end', paddingVertical: 2 },
