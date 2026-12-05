@@ -1,0 +1,214 @@
+/**
+ * [model-sharing] Wire contract for the cross-device model lending feature.
+ *
+ * All of this lives inside the existing ds-harness-remote Noise-encrypted
+ * channel: the method names below are added to the Host RPC allowlist and the
+ * capability is added to HOST_CAPABILITIES. Nothing here decrypts, proxies or
+ * re-implements transport.
+ */
+import { z } from 'zod'
+
+/**
+ * Host capability announced through `harness.transport.describe`.
+ *
+ * Text only for now: `ctx.llm.stream()` takes image messages as
+ * `ImageAttachmentRef`, and there is no request-level read entry point, so a
+ * borrowed call could only carry images by persisting a copy on the lending
+ * machine. That is not acceptable, so image messages are refused instead of
+ * silently dropped — see `MODEL_SHARE_IMAGE_UNSUPPORTED`.
+ */
+export const MODEL_SHARE_CAPABILITY = 'model.share.v1'
+
+/**
+ * Failure code for a borrowed request that carries an image.
+ *
+ * Sent as the call's terminal failure so the borrower sees an explicit refusal
+ * rather than a reply that quietly ignored the picture.
+ */
+export const MODEL_SHARE_IMAGE_UNSUPPORTED = 'MODEL_SHARE_IMAGE_UNSUPPORTED'
+
+/**
+ * Reason shown when a borrowed request carries an image.
+ *
+ * Both sides use the same text: the borrower refuses before sending, and the
+ * Host refuses if an older borrower still sends one, so the message never
+ * depends on which side noticed first.
+ */
+export const MODEL_SHARE_IMAGE_MESSAGE =
+  '共享模型暂不支持图片：借用方发送的图片无法在不落盘的前提下交给借出方的模型。请改用本地模型处理该图片，或从消息中去掉图片后重试。'
+
+/**
+ * Codes this feature originates itself.
+ *
+ * Provider failures are *not* classified: their own code is forwarded as-is
+ * (see `modelShareFailureSchema`). Only the three below are produced by the
+ * sharing layer — a generic failure fallback, the stream-buffer limit, which is
+ * a property of this transport rather than a provider answer, and the image
+ * refusal above.
+ */
+export const MODEL_SHARE_FAILURE_CODES = {
+  FAILED: 'MODEL_SHARE_HOST_FAILED',
+  BUFFER_LIMIT: 'MODEL_SHARE_BUFFER_LIMIT',
+  IMAGE_UNSUPPORTED: MODEL_SHARE_IMAGE_UNSUPPORTED,
+} as const
+
+/** RPC method names understood by the Host router. */
+export const MODEL_SHARE_METHODS = [
+  'model.share.list',
+  'model.share.open',
+  'model.share.chunk',
+  'model.share.close',
+] as const
+
+export type ModelShareMethod = (typeof MODEL_SHARE_METHODS)[number]
+
+/**
+ * One model the Host is willing to lend. `provider`/`model` are Host-local
+ * identifiers; the borrowing side never learns anything about how the Host
+ * authenticates to that provider.
+ */
+export const sharedModelSchema = z.object({
+  /** Stable route key: `${provider}::${model}`. Also the borrower-facing model id. */
+  id: z.string().min(1).max(256),
+  provider: z.string().min(1).max(128),
+  model: z.string().min(1).max(256),
+  /** Display label, defaults to the raw model id. */
+  name: z.string().min(1).max(256),
+  contextWindow: z.number().int().positive().optional(),
+  maxTokens: z.number().int().positive().optional(),
+  reasoningEfforts: z.array(z.string().min(1).max(64)).optional(),
+  inputModalities: z.array(z.enum(['text', 'image'])).optional(),
+}).strict()
+
+export type SharedModel = z.infer<typeof sharedModelSchema>
+
+/** `model.share.list` — no parameters. */
+export const listRequestSchema = z.object({}).strict()
+
+/**
+ * `model.share.open` — start one streamed inference on the Host.
+ *
+ * The request carries only model identity and messages. There is deliberately
+ * no provider credential, endpoint or header field here: the Host always uses
+ * its own configured route.
+ */
+export const openRequestSchema = z.object({
+  /** Stable route key from `model.share.list`. */
+  modelId: z.string().min(1).max(256),
+  /** Opaque correlation id chosen by the borrower, echoed back in chunks. */
+  streamId: z.string().min(1).max(128),
+  /** Normalized conversation passed to the Host's local LLM service. */
+  messages: z.array(z.unknown()).min(1),
+  system: z.string().optional(),
+  tools: z.array(z.unknown()).optional(),
+  temperature: z.number().optional(),
+  maxTokens: z.number().int().positive().optional(),
+  stop: z.array(z.string()).optional(),
+  reasoningEffort: z.string().min(1).max(64).optional(),
+}).strict()
+
+export type OpenRequest = z.infer<typeof openRequestSchema>
+
+/** `model.share.chunk` — pull the next batch of chunks for a stream. */
+export const chunkRequestSchema = z.object({
+  streamId: z.string().min(1).max(128),
+  /** Long-poll budget; the Host answers `done: false` on expiry. */
+  waitMs: z.number().int().min(0).max(30_000).optional(),
+}).strict()
+
+export type ChunkRequest = z.infer<typeof chunkRequestSchema>
+
+/** `model.share.close` — cancel a stream and release Host resources. */
+export const closeRequestSchema = z.object({
+  streamId: z.string().min(1).max(128),
+}).strict()
+
+export type CloseRequest = z.infer<typeof closeRequestSchema>
+
+export const modelShareListResponseSchema = z.object({
+  enabled: z.boolean(),
+  models: z.array(sharedModelSchema),
+  /**
+   * True when the Host could not read one or more provider catalogs, so
+   * `models` is a partial (possibly empty) view rather than a definitive
+   * answer. A borrower must not treat this as "the Host shares nothing": it
+   * keeps its existing provider and streams and retries on the next sync.
+   */
+  incomplete: z.boolean().optional(),
+}).strict()
+
+export const modelShareOpenResponseSchema = z.object({
+  streamId: z.string().min(1).max(128),
+}).strict()
+
+/**
+ * Length bounds shared by the wire schema and the sender.
+ *
+ * The Host applies these before sending so a long provider string is truncated
+ * rather than making the borrower's response parse fail — which would surface
+ * the whole stream as a transport error.
+ */
+export const MODEL_SHARE_FAILURE_LIMITS = {
+  code: 128,
+  message: 4096,
+  requestId: 256,
+} as const
+
+/**
+ * A provider failure forwarded across the channel.
+ *
+ * Field-for-field the shape of the runtime's `LlmFailure`, because the borrower
+ * hands this back to its own call path and DSH acts on more than the code and
+ * message: `IMAGE_OFFLOAD_REQUIRED` + `offloadImages` drives automatic image
+ * offload and retry, `providerRetryAfterMs` drives backoff, and `status` and
+ * `requestId` are diagnostics. Dropping any of them here would make a borrowed
+ * call behave differently from a local one.
+ *
+ * Bounds mirror the runtime's own validation so a malformed value is rejected
+ * at the boundary rather than silently forwarded.
+ */
+export const modelShareFailureSchema = z.object({
+  code: z.string().min(1).max(MODEL_SHARE_FAILURE_LIMITS.code),
+  message: z.string().min(1).max(MODEL_SHARE_FAILURE_LIMITS.message),
+  status: z.number().int().min(100).max(599).optional(),
+  providerRetryAfterMs: z.number().positive().finite().optional(),
+  requestId: z.string().min(1).max(MODEL_SHARE_FAILURE_LIMITS.requestId).optional(),
+  offloadImages: z.number().int().positive().optional(),
+}).strict()
+
+export type ModelShareFailure = z.infer<typeof modelShareFailureSchema>
+
+export const modelShareChunkResponseSchema = z.object({
+  streamId: z.string().min(1).max(128),
+  chunks: z.array(z.unknown()).max(513),
+  done: z.boolean(),
+  finished: z.object({
+    reason: z.string(),
+    failure: modelShareFailureSchema.optional(),
+  }).strict().optional(),
+}).strict()
+
+export const modelShareCloseResponseSchema = z.object({ closed: z.boolean() }).strict()
+
+/** Host sharing policy as reported to a borrower peer. */
+export interface LendingPolicyView {
+  enabled: boolean
+  /** Models this peer may use. */
+  models: readonly SharedModel[]
+  /**
+   * True when at least one provider catalog could not be read, so `models` is
+   * not a definitive answer. Borrowers keep their current provider and any live
+   * stream in this case instead of withdrawing.
+   */
+  incomplete?: boolean
+}
+
+export interface ChunkBatch {
+  streamId: string
+  /** Serialized StreamChunk values, opaque to the Host. */
+  chunks: readonly unknown[]
+  /** False when the long-poll expired without new chunks. */
+  done: boolean
+  /** Terminal reason when the stream has ended. */
+  finished?: { reason: string; failure?: { code: string; message: string } }
+}

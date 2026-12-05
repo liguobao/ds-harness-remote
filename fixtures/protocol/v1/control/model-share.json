@@ -1,0 +1,20 @@
+{
+  "name": "model-share",
+  "cases": [
+    { "name": "model share list accepts empty parameters", "operation": "parseModelShareRequest", "input": { "method": "list", "params": {} }, "expect": { "accepted": true } },
+    { "name": "model share list rejects extra parameters", "operation": "parseModelShareRequest", "input": { "method": "list", "params": { "deviceId": "other" } }, "expect": { "accepted": false } },
+    { "name": "model share open accepts a request", "operation": "parseModelShareRequest", "input": { "method": "open", "params": { "modelId": "provider::model", "streamId": "stream-1", "messages": [{}] } }, "expect": { "accepted": true } },
+    { "name": "model share open accepts system and stop", "operation": "parseModelShareRequest", "input": { "method": "open", "params": { "modelId": "provider::org/model:version", "streamId": "stream-1", "messages": [{}], "system": "instructions", "stop": ["end"] } }, "expect": { "accepted": true } },
+    { "name": "model share open rejects invalid stop", "operation": "parseModelShareRequest", "input": { "method": "open", "params": { "modelId": "provider::model", "streamId": "stream-1", "messages": [{}], "stop": [42] } }, "expect": { "accepted": false } },
+    { "name": "model share open rejects credentials", "operation": "parseModelShareRequest", "input": { "method": "open", "params": { "modelId": "provider::model", "streamId": "stream-1", "messages": [{}], "apiKey": "example" } }, "expect": { "accepted": false } },
+    { "name": "model share open rejects empty messages", "operation": "parseModelShareRequest", "input": { "method": "open", "params": { "modelId": "provider::model", "streamId": "stream-1", "messages": [] } }, "expect": { "accepted": false } },
+    { "name": "model share chunk accepts maximum wait", "operation": "parseModelShareRequest", "input": { "method": "chunk", "params": { "streamId": "stream-1", "waitMs": 30000 } }, "expect": { "accepted": true } },
+    { "name": "model share chunk rejects excessive wait", "operation": "parseModelShareRequest", "input": { "method": "chunk", "params": { "streamId": "stream-1", "waitMs": 30001 } }, "expect": { "accepted": false } },
+    { "name": "model share close accepts a stream", "operation": "parseModelShareRequest", "input": { "method": "close", "params": { "streamId": "stream-1" } }, "expect": { "accepted": true } },
+    { "name": "model share list accepts a model response", "operation": "parseModelShareResponse", "input": { "method": "list", "result": { "enabled": true, "models": [{ "id": "provider::model", "provider": "provider", "model": "model", "name": "Model" }] } }, "expect": { "accepted": true } },
+    { "name": "model share list rejects unrecognized response fields", "operation": "parseModelShareResponse", "input": { "method": "list", "result": { "enabled": true, "models": [], "credential": "example" } }, "expect": { "accepted": false } },
+    { "name": "model share open accepts response", "operation": "parseModelShareResponse", "input": { "method": "open", "result": { "streamId": "stream-1" } }, "expect": { "accepted": true } },
+    { "name": "model share chunk accepts a terminal failure", "operation": "parseModelShareResponse", "input": { "method": "chunk", "result": { "streamId": "stream-1", "chunks": [], "done": true, "finished": { "reason": "error", "failure": { "code": "MODEL_SHARE_HOST_FAILED", "message": "The call failed." } } } }, "expect": { "accepted": true } },
+    { "name": "model share close accepts response", "operation": "parseModelShareResponse", "input": { "method": "close", "result": { "closed": true } }, "expect": { "accepted": true } }
+  ]
+}
