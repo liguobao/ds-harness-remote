@@ -108,6 +108,7 @@ describe('markdownFilePath', () => {
     expect(markdownFilePath('1000000161.png')).toBe('1000000161.png')
     expect(markdownFilePath('src/index.ts')).toBe('src/index.ts')
     expect(markdownFilePath('docs/guide.md')).toBe('docs/guide.md')
+    expect(markdownFilePath('1000000161.png')).toBe('1000000161.png')
   })
 
   it('strips a leading ./', () => {

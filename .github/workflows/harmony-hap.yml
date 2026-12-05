@@ -81,6 +81,12 @@ jobs:
           mkdir -p build/ci/sideload
           cp entry/build/default/outputs/default/*.hap build/ci/sideload/
 
+      - name: Build ohosTest HAP (SDK compile check only)
+        run: |
+          hvigorw --no-daemon assembleHap --mode module -p module=entry@ohosTest -p product=default -p buildMode=debug
+          mkdir -p build/ci/ohosTest
+          cp entry/build/default/outputs/ohosTest/*.hap build/ci/ohosTest/
+
       - name: Upload HAP artifact
         uses: actions/upload-artifact@v4
         with:
@@ -88,7 +94,17 @@ jobs:
           path: |
             apps/harmony/build/ci/release/*.hap
             apps/harmony/build/ci/sideload/*.hap
+            apps/harmony/build/ci/ohosTest/*.hap
           if-no-files-found: error
+
+      - name: Summarize HarmonyOS SDK verification scope
+        if: always()
+        run: |
+          {
+            echo "### HarmonyOS HAP & ohosTest SDK Verification"
+            echo "- Verified release HAP, debug sideload HAP, and \`entry@ohosTest\` (\`Crypto.test.ets\`, \`SecureStore.test.ets\`) SDK compilation."
+            echo "- On-device \`ohosTest\` execution is NOT run in this workflow; run \`apps/harmony/scripts/run-ohos-test.sh <hdc-device-id>\` against a signed physical device."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Stage unsigned release HAP
         if: github.event_name == 'push'
