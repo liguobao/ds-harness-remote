@@ -65044,12 +65044,6 @@ var workspaceGitTurnsResultSchema = external_exports.object({
 // packages/protocol/dist/model-share.js
 var MODEL_SHARE_CAPABILITY = "model.share.v1";
 var MODEL_SHARE_FAILURE_CODES = {
-  AUTH: "MODEL_SHARE_AUTH",
-  QUOTA: "MODEL_SHARE_QUOTA",
-  RATE_LIMIT: "MODEL_SHARE_RATE_LIMIT",
-  CONTEXT: "MODEL_SHARE_CONTEXT",
-  MODEL_UNAVAILABLE: "MODEL_SHARE_MODEL_UNAVAILABLE",
-  PROVIDER_UNAVAILABLE: "MODEL_SHARE_PROVIDER_UNAVAILABLE",
   FAILED: "MODEL_SHARE_HOST_FAILED",
   BUFFER_LIMIT: "MODEL_SHARE_BUFFER_LIMIT"
 };
@@ -124498,6 +124492,20 @@ var ModelShareHost = class {
     }
     return { closed: true };
   }
+  /**
+   * Retire a stream record: drop it from the map and free its *retained* slot.
+   *
+   * Two counters exist and they are released independently:
+   *
+   * - `retained` counts stream records held for the borrower to read, and is
+   *   returned here.
+   * - `active` counts provider calls still in flight, and is returned by
+   *   `pump()`'s `finally` once the underlying call actually exits.
+   *
+   * They must stay separate: a cancelled call that is still unwinding keeps
+   * occupying its `active` slot, so a new request cannot exceed the provider's
+   * real concurrency.
+   */
   release(streamId) {
     const active2 = this.streams.get(streamId);
     if (active2 === void 0) return;
@@ -124511,14 +124519,16 @@ var ModelShareHost = class {
     });
   }
   /**
-   * Revoke every in-flight stream, because lending was switched off or the
+   * Revoke every in-flight stream, because sharing was switched off or the
    * ability to be controlled was withdrawn.
    *
    * Streams already running are aborted rather than left to complete: the
    * operator just said this machine must not be used remotely, so continuing to
    * burn its models for a peer would contradict that. The borrower sees a
-   * normal `cancelled` finish (via `drain`), not a hang, and the concurrency
-   * slots are returned by `release`.
+   * normal `cancelled` finish (via `drain`), not a hang. The *retained* slot is
+   * returned here; the *active* slot returns when the aborted provider call
+   * exits (`pump`'s `finally`), which is why capacity may stay occupied briefly
+   * while the cancellation unwinds.
    */
   revokeAll() {
     const streamIds = [...this.streams.keys()];
@@ -128921,11 +128931,12 @@ var BorrowerRuntime = class {
     }
   }
   /**
-   * Reconcile one Host's provider with the models it currently lends.
+   * Reconcile one Host's provider with the models it currently shares.
    *
-   * `models` is already filtered by the Host for this device. This method
-   * applies the *borrower's* own selection on top, so a user can disable a
-   * model locally even when the Host still lends it.
+   * `models` is what the Host shares, filtered only by the host-control switch
+   * on the Host side — there is no per-device filtering to apply. This method
+   * applies the *borrower's* own selection on top, so a user can hide a model
+   * locally even while the Host still shares it.
    */
   async reconcile(hostId, hostName, transport, models, incomplete = false) {
     if (this.closed) return;

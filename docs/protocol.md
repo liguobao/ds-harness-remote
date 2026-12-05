@@ -1991,7 +1991,7 @@ pong 回显 nonce。Heartbeat 不能携带业务数据。
 
 - `model.share.list`：参数为严格空对象；返回 `{ enabled, models, incomplete? }`。当 `host.enabled` 为假或该 Host 不允许被远程控制时，返回 `{ enabled: false, models: [] }`。`models` 只包含该 Host 当前共享的目录项：`id`（`provider::model`）、`provider`、`model`、`name`，以及可选的 `contextWindow`、`maxTokens`、`reasoningEfforts`、`inputModalities`。不返回 provider 配置或凭据。若某个 provider 的模型目录本次读取失败，`incomplete` 为 `true`，表示 `models` 只是部分视图；借用方此时**不得**据此撤销 provider 或释放承载流的连接，应保留现状并在下次同步重试。
 - `model.share.open`：参数为 `{ modelId, streamId, messages, system?, tools?, temperature?, maxTokens?, stop?, reasoningEffort? }`，禁止其他字段。`messages` 为非空数组；`system` 为字符串，`stop` 为字符串数组；`streamId` 为 1..128 字符，`modelId` 为 1..256 字符。Host 重新检查该模型是否仍在共享集合内、该 Host 是否允许被远程控制，以及共享并发上限；成功返回 `{ streamId }`。不允许被控或模型未共享返回 `PERMISSION_DENIED`，超限返回 `RATE_LIMITED`。模型调用不可自动重放。旧 Host 的严格 schema 不接受新增的 `system` 或 `stop` 参数，使用这些参数时两端须更新到支持它们的版本。
-- `model.share.chunk`：参数为 `{ streamId, waitMs? }`，`waitMs` 为 0..30000 毫秒整数。响应为 `{ streamId, chunks, done, finished? }`；`chunks` 是有序的 LLM 增量，`finished` 表示终态，包含 `reason` 和可选的安全 `failure`。流状态绑定连接；连接中断时调用方不得在新连接上继续读取旧流。
+- `model.share.chunk`：参数为 `{ streamId, waitMs? }`，`waitMs` 为 0..30000 毫秒整数。响应为 `{ streamId, chunks, done, finished? }`；`chunks` 是有序的 LLM 增量，`finished` 表示终态，包含 `reason` 与可选的 `failure`（契约见下文的失败转发规则）。流状态绑定连接；连接中断时调用方不得在新连接上继续读取旧流。
 - `model.share.close`：参数为 `{ streamId }`，返回 `{ closed: true }`，重复关闭可安全处理。取消发出后，并发名额须等底层模型流实际退出才释放。
 
 Host 每流最多缓存 512 KiB 的 JSON 增量或 512 项；超限取消调用，以 `MODEL_SHARE_BUFFER_LIMIT` 结束。所有连接合计最多保留 32 条未读取完毕或未关闭的流；超限拒绝新流并返回 `RATE_LIMITED`。连续 60 秒没有读取的流会被取消并回收；底层 provider 若尚未退出，仍占用并发名额。

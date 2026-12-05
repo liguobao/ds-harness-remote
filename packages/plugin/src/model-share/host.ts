@@ -506,15 +506,25 @@ export class ModelShareHost {
     return { closed: true }
   }
 
+  /**
+   * Retire a stream record: drop it from the map and free its *retained* slot.
+   *
+   * Two counters exist and they are released independently:
+   *
+   * - `retained` counts stream records held for the borrower to read, and is
+   *   returned here.
+   * - `active` counts provider calls still in flight, and is returned by
+   *   `pump()`'s `finally` once the underlying call actually exits.
+   *
+   * They must stay separate: a cancelled call that is still unwinding keeps
+   * occupying its `active` slot, so a new request cannot exceed the provider's
+   * real concurrency.
+   */
   private release(streamId: string): void {
     const active = this.streams.get(streamId)
     if (active === undefined) return
     this.streams.delete(streamId)
     if (active.lease !== undefined) clearTimeout(active.lease)
-    // Both counters were incremented in `open`, so both must be decremented
-    // here. Releasing only `retained` leaked one `active` slot per finished
-    // stream, which after `maxConcurrent` replies made the Host answer
-    // RATE_LIMITED forever.
     this.concurrency.retained = Math.max(0, (this.concurrency.retained ?? 0) - 1)
     this.wake(active)
     this.logger?.info('model-share: stream released', {
@@ -524,14 +534,16 @@ export class ModelShareHost {
   }
 
   /**
-   * Revoke every in-flight stream, because lending was switched off or the
+   * Revoke every in-flight stream, because sharing was switched off or the
    * ability to be controlled was withdrawn.
    *
    * Streams already running are aborted rather than left to complete: the
    * operator just said this machine must not be used remotely, so continuing to
    * burn its models for a peer would contradict that. The borrower sees a
-   * normal `cancelled` finish (via `drain`), not a hang, and the concurrency
-   * slots are returned by `release`.
+   * normal `cancelled` finish (via `drain`), not a hang. The *retained* slot is
+   * returned here; the *active* slot returns when the aborted provider call
+   * exits (`pump`'s `finally`), which is why capacity may stay occupied briefly
+   * while the cancellation unwinds.
    */
   revokeAll(): number {
     const streamIds = [...this.streams.keys()]

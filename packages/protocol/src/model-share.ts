@@ -11,13 +11,15 @@ import { z } from 'zod'
 /** Host capability announced through `harness.transport.describe`. */
 export const MODEL_SHARE_CAPABILITY = 'model.share.v1'
 
+/**
+ * Codes this feature originates itself.
+ *
+ * Provider failures are *not* classified: their own code is forwarded as-is
+ * (see `modelShareFailureSchema`). Only the two below are produced by the
+ * sharing layer — a generic failure fallback and the stream-buffer limit, which
+ * is a property of this transport rather than a provider answer.
+ */
 export const MODEL_SHARE_FAILURE_CODES = {
-  AUTH: 'MODEL_SHARE_AUTH',
-  QUOTA: 'MODEL_SHARE_QUOTA',
-  RATE_LIMIT: 'MODEL_SHARE_RATE_LIMIT',
-  CONTEXT: 'MODEL_SHARE_CONTEXT',
-  MODEL_UNAVAILABLE: 'MODEL_SHARE_MODEL_UNAVAILABLE',
-  PROVIDER_UNAVAILABLE: 'MODEL_SHARE_PROVIDER_UNAVAILABLE',
   FAILED: 'MODEL_SHARE_HOST_FAILED',
   BUFFER_LIMIT: 'MODEL_SHARE_BUFFER_LIMIT',
 } as const

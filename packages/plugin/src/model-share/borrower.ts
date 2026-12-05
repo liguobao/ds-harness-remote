@@ -214,11 +214,12 @@ export class BorrowerRuntime {
   }
 
   /**
-   * Reconcile one Host's provider with the models it currently lends.
+   * Reconcile one Host's provider with the models it currently shares.
    *
-   * `models` is already filtered by the Host for this device. This method
-   * applies the *borrower's* own selection on top, so a user can disable a
-   * model locally even when the Host still lends it.
+   * `models` is what the Host shares, filtered only by the host-control switch
+   * on the Host side — there is no per-device filtering to apply. This method
+   * applies the *borrower's* own selection on top, so a user can hide a model
+   * locally even while the Host still shares it.
    */
   async reconcile(
     hostId: string,

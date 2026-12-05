@@ -83,8 +83,11 @@ export function explainHostRejection(error: unknown, hostName: string, hostId: s
       message: `「${host}」的插件版本较旧，不支持模型借用。请把对方设备的 ds-harness-remote 升级到与你这台相同的版本。`,
     }
   }
-  // Anything else came from the Host's own provider call: keep its code and
-  // message rather than guessing a cause the Host already stated.
+  // An error this layer does not recognise. It is tagged as a Host failure and
+  // keeps the Host's own message, but the code is *not* passed through: these
+  // arrive from a rejected call, where the borrow layer is the one deciding how
+  // to report it. Provider failures reach the borrower as `finish` chunks, and
+  // those are forwarded verbatim with their original code and structured fields.
   return {
     code: BORROW_CODES.HOST_FAILED,
     message: detail === '' ? `「${host}」拒绝了这次模型调用。` : detail,

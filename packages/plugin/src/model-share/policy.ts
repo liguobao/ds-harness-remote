@@ -1,10 +1,11 @@
 /**
- * Operator surface for lending and borrowing policy.
+ * Command-line surface for sharing and borrowing policy.
  *
- * The Remote plugin ships no configuration UI of its own for this feature, so
- * the store is edited through this small command layer and through the JSON
- * file directly. Keeping it out of the React client bundle is deliberate: the
- * feature must stay mergeable against upstream without touching its UI tree.
+ * The same store is also edited from the plugin settings page (the
+ * `model-share` section in the client bundle) and by hand in the JSON file.
+ * This module is the non-UI entry point: it holds the operations the CLI calls
+ * and nothing React-specific, so the three surfaces can share one store without
+ * the command path depending on the client bundle.
  */
 import type { ModelShareStore, ModelShareStoreFile } from './settings-store.js'
 
