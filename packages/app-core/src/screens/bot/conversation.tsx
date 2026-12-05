@@ -290,6 +290,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
       })),
     }]
   }, [atQuery, state, bot?.id, room])
+  const [steerSupported, setSteerSupported] = useState(false)
   const inputDisabled = !active || !ready
     || (bot !== undefined && bot.sessionId !== session.sessionId)
     || (room !== undefined && (room.sessionId || room.id) !== session.sessionId)
@@ -297,6 +298,15 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
   const disabled = busy || inputDisabled || !connected || client === undefined
   useEffect(() => { olderBusyRef.current = false; setEarlier([]); setCursor(undefined); setProgress([]); setSpeaking([]); setOlderBusy(false); setError(undefined); setSteeredQueueIds([]); setSteeringQueueId(undefined); atEnd.current = true; scrolling.current = false; followEnd() }, [session.sessionId])
   useEffect(() => { mounted.current = true; request.current = new AbortController(); return () => { mounted.current = false; request.current.abort() } }, [session.sessionId])
+  useEffect(() => {
+    setSteerSupported(false)
+    if (!active || !connected || client === undefined) return
+    const control = new AbortController()
+    void client.negotiate(control.signal).then(() => {
+      if (!control.signal.aborted) setSteerSupported(client.supportsSteer())
+    }, () => undefined)
+    return () => control.abort()
+  }, [active, connected, client, session.sessionId])
   useEffect(() => {
     if (room === undefined || !active || !connected || client === undefined) {
       setSpeaking([])
@@ -428,7 +438,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     followEnd()
     setError(undefined)
     let message: { endpoint: BotOperation; payload: BotObject }
-    const sendMode = sessionRunning && bot !== undefined && busySendMode === 'steer' ? 'steer' : 'queue'
+    const sendMode = sessionRunning && steerSupported && bot !== undefined && busySendMode === 'steer' ? 'steer' : 'queue'
     try {
       message = submitted
         ? botMessageRequest(state, bot?.id ?? room?.id ?? session.sessionId, submitted, sendMode)
@@ -515,7 +525,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
   }
   const send = () => sendSubmission(draftRef.current, true)
   const steerQueueItem = async (id: string) => {
-    if (bot === undefined || steeringQueueId !== undefined) return
+    if (bot === undefined || !steerSupported || steeringQueueId !== undefined) return
     setSteeringQueueId(id)
     try {
       const request = botSteerQueueRequest(bot.id, [id])
@@ -1308,7 +1318,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
         </Pressable>
       </View>
     )}
-    {replyActive && connected && bot !== undefined && (
+    {replyActive && connected && steerSupported && bot !== undefined && (
       <View style={{ paddingHorizontal: 14, paddingBottom: 4, flexDirection: 'row', gap: 6 }}>
         {(['queue', 'steer'] as const).map(mode => {
           const chosen = busySendMode === mode
@@ -1373,7 +1383,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
             return (
               <View key={id ?? `local:${index}`} style={chatStyles.queueDockRow}>
                 <Text style={chatStyles.queueDockText} numberOfLines={1}>{item.preview.trim() || s.chat.queuePending}</Text>
-                {replyActive && bot !== undefined && id !== undefined && (
+                {replyActive && steerSupported && bot !== undefined && id !== undefined && (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={s.chat.queueSteer}

@@ -5,6 +5,7 @@ import {
   BOT_OPERATIONS,
   BotRemoteClient,
   botMessageRequest,
+  botSteerQueueRequest,
   canDeleteBot,
   formatBotSubmission,
   isScopedKnownBotSessionId,
@@ -510,6 +511,41 @@ describe('Android Bot client authority', () => {
     ] as const) {
       expect(BOT_OPERATIONS).toContain(op)
     }
+  })
+
+  it('gates Bot steering on the DS-Bot plugin version and request mode', async () => {
+    const hello = (version?: string) => vi.fn(async () => envelope({
+      api: 1,
+      capabilities: ['state', 'rpc'],
+      rpc: { call: 'dsBot/call', feed: 'dsBot/feed' },
+      ...(version === undefined ? {} : { plugin: { name: 'ds-bot', version } }),
+    }))
+    const client = (version?: string) => new BotRemoteClient(hello(version), async () => [], () => {})
+
+    await runScenarios([
+      { name: '0.4.4', version: '0.4.4', supported: false },
+      { name: '0.4.5', version: '0.4.5', supported: true },
+      { name: '0.5.0', version: '0.5.0', supported: true },
+      { name: 'missing', version: undefined, supported: false },
+    ].map(row => ({ name: row.name, run: async () => {
+      const remote = client(row.version)
+      await expect(remote.negotiate()).resolves.not.toBeNull()
+      expect(remote.supportsSteer()).toBe(row.supported)
+    } })))
+
+    const state = parseBotState(botState())
+    expect(botMessageRequest(state, 'bot', 'keep going')).toEqual({
+      endpoint: 'send',
+      payload: { sessionId: 'bot', text: 'keep going' },
+    })
+    expect(botMessageRequest(state, 'bot', 'keep going', 'steer')).toEqual({
+      endpoint: 'send',
+      payload: { sessionId: 'bot', text: 'keep going', mode: 'steer' },
+    })
+    expect(botSteerQueueRequest('bot', ['q-1', 'q-2'])).toEqual({
+      endpoint: 'bot-steer-queue',
+      payload: { sessionId: 'bot', ids: ['q-1', 'q-2'] },
+    })
   })
 
   it('normalizes work.paused arrays from DS-Bot v0.4 and legacy paused maps', () => {

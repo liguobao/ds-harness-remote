@@ -155,10 +155,25 @@ export const BOT_OPERATIONS = [
 ] as const
 export type BotOperation = typeof BOT_OPERATIONS[number]
 
+const BOT_STEER_MIN_VERSION = '0.4.5'
+
+function versionAtLeast(version: string | undefined, minimum: string): boolean {
+  if (version === undefined) return false
+  const parts = (value: string) => (value.replace(/^v/, '').split(/[-+]/)[0] ?? '')
+    .split('.').map(part => Number.parseInt(part, 10) || 0)
+  const [left, right] = [parts(version), parts(minimum)]
+  for (let index = 0; index < Math.max(left.length, right.length); index++) {
+    const delta = (left[index] ?? 0) - (right[index] ?? 0)
+    if (delta !== 0) return delta > 0
+  }
+  return true
+}
+
 export interface BotHelloInfo {
   api: number | null
   capabilities: ReadonlySet<string>
   rpc?: { call: string; feed: string }
+  pluginVersion?: string
   revision?: number
   boot?: string
   seq?: number
@@ -193,6 +208,10 @@ export class BotRemoteClient {
     )
   }
 
+  supportsSteer(): boolean {
+    return versionAtLeast(this.helloInfo?.pluginVersion, BOT_STEER_MIN_VERSION)
+  }
+
   async negotiate(signal?: AbortSignal): Promise<BotHelloInfo | null> {
     this.assertCurrent()
     checkAborted(signal)
@@ -216,10 +235,14 @@ export class BotRemoteClient {
           && typeof raw.rpc.feed === 'string'
           ? { call: raw.rpc.call, feed: raw.rpc.feed }
           : undefined
+        const pluginVersion = isBotObject(raw.plugin) && typeof raw.plugin.version === 'string' && raw.plugin.version.trim() !== ''
+          ? raw.plugin.version.trim()
+          : undefined
         const info: BotHelloInfo = {
           api: typeof raw.api === 'number' || raw.api === null ? raw.api : null,
           capabilities,
           ...(rpcObj !== undefined ? { rpc: rpcObj } : {}),
+          ...(pluginVersion !== undefined ? { pluginVersion } : {}),
           ...(typeof raw.revision === 'number' ? { revision: raw.revision } : {}),
           ...(typeof raw.boot === 'string' ? { boot: raw.boot } : {}),
           ...(typeof raw.seq === 'number' ? { seq: raw.seq } : {}),
