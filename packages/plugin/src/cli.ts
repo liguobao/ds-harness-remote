@@ -27,15 +27,11 @@ import {
   ServerCredentialsInvalidError,
   type ServerCredentials,
 } from './server-credentials.js'
-// policy store + command helpers for the CLI surface.
 // Policy store and command helpers.
 import {
   ModelShareStoreFile,
   describeStore,
-  setBorrowModels,
   setBorrowSource,
-  setHostEnabled,
-  setHostGrant,
   setHostSharedModels,
 } from './model-share/index.js'
 
@@ -299,12 +295,9 @@ async function modelShareCommand(args: readonly string[], runtime: CliRuntime): 
     write(runtime.stdout, [
       'Usage: ds-harness-remote model-share <command>',
       '',
-      '  show                                   Print the effective lending/borrowing policy.',
-      '  host-enable [true|false]               Turn lending on or off for this machine.',
-      '  host-share [modelKey...]               Set which models are shared (empty shares none).',
-      '  host-grant <provider> [model...]       Share a provider (empty model list = all models).',
-      '  borrow-enable <hostId> [true|false]    Opt into one lending Host.',
-      '  borrow-models <hostId> [modelKey...]   Narrow which shared models appear locally.',
+      '  show                              Print the current sharing and borrowing settings.',
+      '  share [modelKey...]               Set which models are shared (empty shares none).',
+      '  borrow <hostId> [true|false]      Turn borrowing from one Host on or off.',
       '',
       'Who may borrow is not configured here: it follows the host-control switch',
       '(whether this machine may be controlled remotely).',
@@ -326,33 +319,15 @@ async function modelShareCommand(args: readonly string[], runtime: CliRuntime): 
     return help()
   }
 
-  if (action === 'host-enable') {
-    const enabled = rest[0] !== 'false'
-    return report(await setHostEnabled(store, enabled))
-  }
-  if (action === 'host-share') {
+  if (action === 'share') {
     return report(await setHostSharedModels(store, rest))
   }
-  if (action === 'host-grant') {
-    const [provider, ...models] = rest
-    if (provider === undefined || provider.trim() === '') {
-      throw new CliUsageError('Usage: ds-harness-remote model-share host-grant <provider> [model...]')
-    }
-    return report(await setHostGrant(store, provider, models))
-  }
-  if (action === 'borrow-enable') {
+  if (action === 'borrow') {
     const [hostId, enabledArg, hostName] = rest
     if (hostId === undefined || hostId.trim() === '') {
-      throw new CliUsageError('Usage: ds-harness-remote model-share borrow-enable <hostId> [true|false] [hostName]')
+      throw new CliUsageError('Usage: ds-harness-remote model-share borrow <hostId> [true|false] [hostName]')
     }
     return report(await setBorrowSource(store, hostId, enabledArg !== 'false', hostName))
-  }
-  if (action === 'borrow-models') {
-    const [hostId, ...models] = rest
-    if (hostId === undefined || hostId.trim() === '') {
-      throw new CliUsageError('Usage: ds-harness-remote model-share borrow-models <hostId> [modelKey...]')
-    }
-    return report(await setBorrowModels(store, hostId, models))
   }
 
   throw new CliUsageError(`Unknown model-share command: ${action}`)

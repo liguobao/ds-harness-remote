@@ -2199,7 +2199,9 @@ If a code was sent, recover the original submission without changing it.`,
     modelShareBorrowing: "Borrow models",
     modelShareBorrowingHint: "Borrowed models appear in your model picker.",
     modelShareEnableLending: "Allow lending models",
-    modelShareNoGrants: "No models are lent yet.",
+    modelShareNoGrants: "No local models are available to share.",
+    modelShareNoLocalModels: "No local models are available to share.",
+    modelShareRefresh: "Refresh",
     modelShareNoSources: "No borrowing sources are configured yet.",
     modelShareAddGrant: "Add rule",
     modelShareRemove: "Remove",
@@ -2213,7 +2215,7 @@ If a code was sent, recover the original submission without changing it.`,
     modelShareSaved: "Model sharing settings saved.",
     modelShareSelectProvider: "Select a provider",
     modelShareSelectModels: "Select models",
-    modelShareBorrowFrom: "Borrow from",
+    modelShareBorrowFrom: "Borrow from {name}",
     modelShareOffline: "offline",
     modelShareOnline: "online",
     modelShareNotLoaded: "Model sharing settings are unavailable.",
@@ -2648,7 +2650,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareBorrowing: "\u501F\u7528\u6A21\u578B",
     modelShareBorrowingHint: "\u501F\u5230\u7684\u6A21\u578B\u4F1A\u51FA\u73B0\u5728\u672C\u673A\u7684\u6A21\u578B\u9009\u62E9\u5668\u4E2D\u3002",
     modelShareEnableLending: "\u5141\u8BB8\u501F\u51FA\u6A21\u578B",
-    modelShareNoGrants: "\u8FD8\u6CA1\u6709\u501F\u51FA\u4EFB\u4F55\u6A21\u578B\u3002",
+    modelShareNoGrants: "\u6CA1\u6709\u53EF\u5171\u4EAB\u7684\u672C\u5730\u6A21\u578B\u3002",
+    modelShareNoLocalModels: "\u6CA1\u6709\u53EF\u5171\u4EAB\u7684\u672C\u5730\u6A21\u578B\u3002",
+    modelShareRefresh: "\u5237\u65B0",
     modelShareNoSources: "\u8FD8\u6CA1\u6709\u914D\u7F6E\u501F\u7528\u6765\u6E90\u3002",
     modelShareAddGrant: "\u6DFB\u52A0\u89C4\u5219",
     modelShareRemove: "\u5220\u9664",
@@ -2662,7 +2666,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareSaved: "\u6A21\u578B\u5171\u4EAB\u8BBE\u7F6E\u5DF2\u4FDD\u5B58\u3002",
     modelShareSelectProvider: "\u9009\u62E9\u63D0\u4F9B\u5546",
     modelShareSelectModels: "\u9009\u62E9\u6A21\u578B",
-    modelShareBorrowFrom: "\u501F\u7528\u81EA",
+    modelShareBorrowFrom: "\u501F\u7528\u81EA {name}",
     modelShareOffline: "\u79BB\u7EBF",
     modelShareOnline: "\u5728\u7EBF",
     modelShareNotLoaded: "\u6A21\u578B\u5171\u4EAB\u8BBE\u7F6E\u4E0D\u53EF\u7528\u3002",
@@ -3097,7 +3101,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareBorrowing: "\u0417\u0430\u0438\u043C\u0441\u0442\u0432\u043E\u0432\u0430\u043D\u0438\u0435 \u043C\u043E\u0434\u0435\u043B\u0435\u0439",
     modelShareBorrowingHint: "\u041C\u043E\u0434\u0435\u043B\u0438 \u0441 \u0434\u0440\u0443\u0433\u0438\u0445 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432 \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u0432 \u0432\u0430\u0448\u0435\u043C \u0432\u044B\u0431\u043E\u0440\u0435 \u043C\u043E\u0434\u0435\u043B\u0435\u0439.",
     modelShareEnableLending: "\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u044C \u043F\u0440\u0435\u0434\u043E\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u043C\u043E\u0434\u0435\u043B\u0435\u0439",
-    modelShareNoGrants: "\u041C\u043E\u0434\u0435\u043B\u0438 \u0435\u0449\u0451 \u043D\u0435 \u043F\u0440\u0435\u0434\u043E\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u044B.",
+    modelShareNoGrants: "\u041D\u0435\u0442 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0445 \u043C\u043E\u0434\u0435\u043B\u0435\u0439 \u0434\u043B\u044F \u043E\u0431\u0449\u0435\u0433\u043E \u0434\u043E\u0441\u0442\u0443\u043F\u0430.",
+    modelShareNoLocalModels: "\u041D\u0435\u0442 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0445 \u043C\u043E\u0434\u0435\u043B\u0435\u0439 \u0434\u043B\u044F \u043E\u0431\u0449\u0435\u0433\u043E \u0434\u043E\u0441\u0442\u0443\u043F\u0430.",
+    modelShareRefresh: "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C",
     modelShareNoSources: "\u0417\u0430\u0438\u043C\u0441\u0442\u0432\u043E\u0432\u0430\u043D\u0438\u0435 \u0435\u0449\u0451 \u043D\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043D\u043E.",
     modelShareAddGrant: "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043F\u0440\u0430\u0432\u0438\u043B\u043E",
     modelShareRemove: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C",
@@ -3111,7 +3117,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareSaved: "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043E\u0431\u043C\u0435\u043D\u0430 \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u044B.",
     modelShareSelectProvider: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u0430",
     modelShareSelectModels: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043C\u043E\u0434\u0435\u043B\u0438",
-    modelShareBorrowFrom: "\u0417\u0430\u0438\u043C\u0441\u0442\u0432\u043E\u0432\u0430\u0442\u044C \u0438\u0437",
+    modelShareBorrowFrom: "\u0417\u0430\u0438\u043C\u0441\u0442\u0432\u043E\u0432\u0430\u0442\u044C \u0438\u0437 {name}",
     modelShareOffline: "\u043E\u0444\u043B\u0430\u0439\u043D",
     modelShareOnline: "\u043E\u043D\u043B\u0430\u0439\u043D",
     modelShareNotLoaded: "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043E\u0431\u043C\u0435\u043D\u0430 \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B.",
@@ -3546,7 +3552,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareBorrowing: "\u041F\u043E\u0437\u0438\u0447\u0430\u043D\u043D\u044F \u043C\u043E\u0434\u0435\u043B\u0435\u0439",
     modelShareBorrowingHint: "\u041C\u043E\u0434\u0435\u043B\u0456 \u0437 \u0456\u043D\u0448\u0438\u0445 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0457\u0432 \u0437\u2019\u044F\u0432\u043B\u044F\u0442\u044C\u0441\u044F \u0443 \u0432\u0430\u0448\u043E\u043C\u0443 \u0432\u0438\u0431\u043E\u0440\u0456 \u043C\u043E\u0434\u0435\u043B\u0435\u0439.",
     modelShareEnableLending: "\u0414\u043E\u0437\u0432\u043E\u043B\u0438\u0442\u0438 \u043D\u0430\u0434\u0430\u043D\u043D\u044F \u043C\u043E\u0434\u0435\u043B\u0435\u0439",
-    modelShareNoGrants: "\u041C\u043E\u0434\u0435\u043B\u0456 \u0449\u0435 \u043D\u0435 \u043D\u0430\u0434\u0430\u043D\u0456.",
+    modelShareNoGrants: "\u041D\u0435\u043C\u0430\u0454 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0438\u0445 \u043C\u043E\u0434\u0435\u043B\u0435\u0439 \u0434\u043B\u044F \u0441\u043F\u0456\u043B\u044C\u043D\u043E\u0433\u043E \u0434\u043E\u0441\u0442\u0443\u043F\u0443.",
+    modelShareNoLocalModels: "\u041D\u0435\u043C\u0430\u0454 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0438\u0445 \u043C\u043E\u0434\u0435\u043B\u0435\u0439 \u0434\u043B\u044F \u0441\u043F\u0456\u043B\u044C\u043D\u043E\u0433\u043E \u0434\u043E\u0441\u0442\u0443\u043F\u0443.",
+    modelShareRefresh: "\u041E\u043D\u043E\u0432\u0438\u0442\u0438",
     modelShareNoSources: "\u041F\u043E\u0437\u0438\u0447\u0430\u043D\u043D\u044F \u0449\u0435 \u043D\u0435 \u043D\u0430\u043B\u0430\u0448\u0442\u043E\u0432\u0430\u043D\u043E.",
     modelShareAddGrant: "\u0414\u043E\u0434\u0430\u0442\u0438 \u043F\u0440\u0430\u0432\u0438\u043B\u043E",
     modelShareRemove: "\u0412\u0438\u0434\u0430\u043B\u0438\u0442\u0438",
@@ -3560,7 +3568,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareSaved: "\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u043C\u043E\u0434\u0435\u043B\u044C\u043E\u0432\u043E\u0433\u043E \u043E\u0431\u043C\u0456\u043D\u0443 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E.",
     modelShareSelectProvider: "\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u0430",
     modelShareSelectModels: "\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u043C\u043E\u0434\u0435\u043B\u0456",
-    modelShareBorrowFrom: "\u041F\u043E\u0437\u0438\u0447\u0430\u0442\u0438 \u0437",
+    modelShareBorrowFrom: "\u041F\u043E\u0437\u0438\u0447\u0430\u0442\u0438 \u0437 {name}",
     modelShareOffline: "\u043E\u0444\u043B\u0430\u0439\u043D",
     modelShareOnline: "\u043E\u043D\u043B\u0430\u0439\u043D",
     modelShareNotLoaded: "\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u043C\u043E\u0434\u0435\u043B\u044C\u043E\u0432\u043E\u0433\u043E \u043E\u0431\u043C\u0456\u043D\u0443 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0456.",
@@ -4383,7 +4391,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   }
   function createModelSharingSection(React) {
     return function(props) {
-      let { control, t, available = !0 } = props, [view, setView] = React.useState(void 0), [busy, setBusy] = React.useState(!1), [error, setError] = React.useState(void 0), [notice, setNotice] = React.useState(void 0), [draftModels, setDraftModels] = React.useState([]), [concurrencyDraft, setConcurrencyDraft] = React.useState(void 0), viewRef = React.useRef(void 0), queueRef = React.useRef(Promise.resolve()), busyRef = React.useRef(!1), applyView = (next) => {
+      let { control, t, available = !0 } = props, [view, setView] = React.useState(void 0), [busy, setBusy] = React.useState(!1), [error, setError] = React.useState(void 0), [notice, setNotice] = React.useState(void 0), [concurrencyDraft, setConcurrencyDraft] = React.useState(void 0), viewRef = React.useRef(void 0), queueRef = React.useRef(Promise.resolve()), busyRef = React.useRef(!1), applyView = (next) => {
         viewRef.current = next, setView(next), setConcurrencyDraft(void 0);
       }, load = React.useCallback(async () => {
         setError(void 0);
@@ -4412,27 +4420,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         enqueue((current) => ({ ...current, host: { ...current.host, ...changes } }));
       }, patchSources = (sources) => {
         enqueue((current) => ({ ...current, borrower: { ...current.borrower, sources } }));
-      }, toggleDraftModel = (route) => {
-        setDraftModels((current) => current.includes(route) ? current.filter((id) => id !== route) : [...current, route]);
-      }, resetDraft = () => {
-        setDraftModels([]);
-      }, saveRule = () => {
-        view === void 0 || draftModels.length === 0 || (enqueue((current) => ({
-          ...current,
-          host: {
-            ...current.host,
-            models: [.../* @__PURE__ */ new Set([...current.host.models, ...draftModels])],
-            enabled: !0
-          }
-        })), resetDraft());
-      }, removeModel = (route) => {
-        view !== void 0 && patchHost({ models: view.store.host.models.filter((model) => model !== route) });
-      }, label = (device) => `${device.name}${device.online ? ` \xB7 ${t("modelShareOnline")}` : device.known ? ` \xB7 ${t("modelShareOffline")}` : ""}`, ruleSummary = (route) => {
-        let separator = route.indexOf(ROUTE_SEPARATOR), provider = route.slice(0, separator), model = route.slice(separator + ROUTE_SEPARATOR.length), providerName = view?.localProviders.find((candidate) => candidate.id === provider)?.name ?? provider;
-        if (model === "*") return `${providerName}: ${t("modelShareAllModels")}`;
-        let modelName = view?.localProviders.find((candidate) => candidate.id === provider)?.models.find((candidate) => candidate.id === model)?.name;
-        return `${providerName} / ${modelName ?? model}`;
-      }, borrowStatus = (deviceId, source) => {
+      }, label = (device) => `${device.name}${device.online ? ` \xB7 ${t("modelShareOnline")}` : device.known ? ` \xB7 ${t("modelShareOffline")}` : ""}`, borrowStatus = (deviceId, source) => {
         if (view === void 0 || source?.enabled !== !0) return;
         let diagnostics = view.borrowerDiagnostics;
         if (diagnostics.syncAvailable !== !0)
@@ -4463,7 +4451,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             React.createElement("p", null, error ?? t("modelShareNotLoaded"))
           )
         );
-      let { host, borrower } = view.store, disabled = busy || !view.writable || !available, selectedCount = draftModels.length, modelsSummary = selectedCount === 0 ? t("modelShareSelectModelsHint") : t("modelShareSelectedCount", { count: selectedCount }), modelSummaryLine = `${t("modelShareModels")}: ${modelsSummary}`, lendingRows = React.createElement(
+      let { host, borrower } = view.store, disabled = busy || !view.writable || !available, toggleShared = (route) => {
+        let current = viewRef.current?.store.host.models ?? [];
+        patchHost({
+          models: current.includes(route) ? current.filter((model) => model !== route) : [...current, route]
+        });
+      }, toggleProvider = (provider) => {
+        let current = viewRef.current?.store.host.models ?? [], routes = provider.models.map((model) => `${provider.id}${ROUTE_SEPARATOR}${model.id}`), next = routes.length > 0 && routes.every((route) => current.includes(route)) ? current.filter((route) => !routes.includes(route)) : [.../* @__PURE__ */ new Set([...current, ...routes])];
+        patchHost({ models: next });
+      }, sharedCount = host.models.length, modelSummaryLine = sharedCount === 0 ? t("modelShareSelectModelsHint") : t("modelShareSelectedCount", { count: sharedCount }), lendingRows = React.createElement(
         "div",
         { className: "dshRemoteAcpList" },
         React.createElement(
@@ -4498,94 +4494,60 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           ),
           React.createElement("p", { className: "dshRemoteAcpDiag" }, t("modelShareRuleAnyDeviceHint"))
         ),
-        ...host.models.map((route) => React.createElement(
-          "div",
-          {
-            key: `shared-${route}`,
-            className: "dshRemoteModelShareGrantEntry"
-          },
-          React.createElement("span", null, ruleSummary(route)),
-          React.createElement(
+        view.localProviders.length === 0 ? React.createElement("p", { className: "dshRemoteAcpDiag" }, t("modelShareNoLocalModels")) : null,
+        ...view.localProviders.map((provider) => {
+          let routes = provider.models.map((model) => `${provider.id}${ROUTE_SEPARATOR}${model.id}`), allShared = routes.length > 0 && routes.every((route) => host.models.includes(route)), someShared = routes.some((route) => host.models.includes(route));
+          return React.createElement(
             "div",
-            { className: "dshRemoteAcpRowActions" },
-            React.createElement("button", {
-              type: "button",
-              className: "dshRemoteAcpRemoveBtn",
-              disabled,
-              "aria-label": `${t("modelShareRemove")}: ${route}`,
-              onClick: () => removeModel(route)
-            }, t("modelShareRemove"))
-          )
-        )),
-        host.models.length === 0 ? React.createElement("p", { className: "dshRemoteAcpDiag" }, t("modelShareNoGrants")) : null,
-        React.createElement(
-          "div",
-          { className: "dshRemoteAcpAddForm" },
-          React.createElement(
-            "div",
-            { className: "dshRemoteAcpAddInputs" },
-            React.createElement("button", {
-              type: "button",
-              className: "dshRemoteAcpAddTrigger",
-              disabled: disabled || draftModels.length === 0,
-              onClick: saveRule
-            }, t("modelShareAddGrant")),
-            draftModels.length > 0 ? React.createElement("button", {
-              type: "button",
-              className: "dshRemoteAcpAddTrigger",
-              disabled,
-              onClick: resetDraft
-            }, t("modelShareClearDraft")) : null
-          ),
-          // One flat picker: every provider's models under provider headings,
-          // all selectable in a single pass. The heading checkbox adds that
-          // provider's wildcard route (all current models).
-          React.createElement(
-            "details",
-            { className: "dshRemoteModelSharePicker" },
-            React.createElement("summary", null, modelSummaryLine),
+            {
+              key: `prov-${provider.id}`,
+              className: "dshRemoteAcpRow dshRemoteModelShareProviderRow"
+            },
             React.createElement(
               "div",
-              { className: "dshRemoteModelSharePickerList", role: "group", "aria-label": t("modelShareModels") },
-              ...view.localProviders.map((provider) => {
-                let wildcard = `${provider.id}${ROUTE_SEPARATOR}*`;
+              { className: "dshRemoteAcpRowMain" },
+              React.createElement(
+                "label",
+                { className: "dshRemoteModelShareProviderHeading" },
+                React.createElement("input", {
+                  type: "checkbox",
+                  checked: allShared,
+                  // Show a mixed provider as indeterminate rather than "off".
+                  ref: (node) => {
+                    node !== null && typeof node == "object" && "indeterminate" in node && (node.indeterminate = someShared && !allShared);
+                  },
+                  disabled,
+                  "aria-label": `${t("modelShareAllModels")}: ${provider.name ?? provider.id}`,
+                  onChange: () => toggleProvider(provider)
+                }),
+                React.createElement("strong", { className: "dshRemoteAcpName" }, provider.name ?? provider.id)
+              )
+            ),
+            React.createElement(
+              "div",
+              { className: "dshRemoteModelSharePickerList", role: "group", "aria-label": provider.name ?? provider.id },
+              ...provider.models.map((model) => {
+                let route = `${provider.id}${ROUTE_SEPARATOR}${model.id}`;
                 return React.createElement(
-                  "div",
-                  { key: `prov-${provider.id}`, className: "dshRemoteModelShareProviderGroup" },
-                  React.createElement(
-                    "label",
-                    { className: "dshRemoteModelShareProviderHeading" },
-                    React.createElement("input", {
-                      type: "checkbox",
-                      checked: draftModels.includes(wildcard),
-                      disabled,
-                      "aria-label": `${t("modelShareAllModels")}: ${provider.name ?? provider.id}`,
-                      onChange: () => toggleDraftModel(wildcard)
-                    }),
-                    React.createElement("strong", null, provider.name ?? provider.id)
-                  ),
-                  ...provider.models.map((model) => {
-                    let route = `${provider.id}${ROUTE_SEPARATOR}${model.id}`;
-                    return React.createElement(
-                      "label",
-                      { key: `model-${route}` },
-                      React.createElement("input", {
-                        type: "checkbox",
-                        checked: draftModels.includes(route) || draftModels.includes(wildcard),
-                        // The provider wildcard supersedes its individual boxes.
-                        disabled: disabled || draftModels.includes(wildcard),
-                        "aria-label": `${provider.name ?? provider.id} / ${model.name ?? model.id}`,
-                        onChange: () => toggleDraftModel(route)
-                      }),
-                      model.name ?? model.id
-                    );
-                  })
+                  "label",
+                  { key: `model-${route}`, className: "dshRemoteModelShareModelRow" },
+                  React.createElement("input", {
+                    type: "checkbox",
+                    checked: host.models.includes(route),
+                    disabled,
+                    "aria-label": `${provider.name ?? provider.id} / ${model.name ?? model.id}`,
+                    onChange: () => toggleShared(route)
+                  }),
+                  model.name ?? model.id
                 );
               })
             )
-          )
-        )
-      ), borrowingRows = React.createElement(
+          );
+        }),
+        React.createElement("p", { className: "dshRemoteAcpDiag" }, modelSummaryLine)
+      ), refreshSources = () => {
+        control("modelshare.resync").then((next) => applyView(next)).catch((reason) => setError(messageOf(reason, t)));
+      }, borrowingRows = React.createElement(
         "div",
         { className: "dshRemoteAcpList" },
         ...view.peers.map((device) => {
@@ -4603,29 +4565,35 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                 "div",
                 { className: "dshRemoteAcpRowInfo" },
                 React.createElement("strong", { className: "dshRemoteAcpName" }, label(device)),
-                React.createElement(
-                  "p",
-                  null,
-                  `${t("modelShareBorrowFrom")} ${device.name}`
-                )
+                React.createElement("p", null, t("modelShareBorrowFrom", { name: device.name }))
               ),
-              React.createElement("input", {
-                type: "checkbox",
-                role: "switch",
-                className: "dshRemoteSwitch",
-                checked: source?.enabled ?? !1,
-                "aria-checked": source?.enabled ?? !1,
-                disabled,
-                "aria-label": `${t("modelShareBorrowFrom")}: ${label(device)}`,
-                onChange: () => {
-                  let sources = { ...borrower.sources };
-                  sources[device.deviceId] = {
-                    enabled: !(source?.enabled ?? !1),
-                    models: source?.models ?? [],
-                    hostName: source?.hostName ?? device.name
-                  }, patchSources(sources);
-                }
-              })
+              React.createElement(
+                "div",
+                { className: "dshRemoteAcpRowActions" },
+                source?.enabled === !0 ? React.createElement("button", {
+                  type: "button",
+                  className: "dshRemoteAcpActionBtn",
+                  disabled,
+                  "aria-label": `${t("modelShareRefresh")}: ${label(device)}`,
+                  onClick: refreshSources
+                }, t("modelShareRefresh")) : null,
+                React.createElement("input", {
+                  type: "checkbox",
+                  role: "switch",
+                  className: "dshRemoteSwitch",
+                  checked: source?.enabled ?? !1,
+                  "aria-checked": source?.enabled ?? !1,
+                  disabled,
+                  "aria-label": `${t("modelShareBorrowFrom", { name: label(device) })}`,
+                  onChange: () => {
+                    let sources = { ...borrower.sources };
+                    sources[device.deviceId] = {
+                      enabled: !(source?.enabled ?? !1),
+                      hostName: source?.hostName ?? device.name
+                    }, patchSources(sources);
+                  }
+                })
+              )
             ),
             status !== void 0 ? React.createElement("p", {
               className: `dshRemoteAcpDiag${status.cls}`,
@@ -4633,7 +4601,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             }, status.text) : null
           );
         }),
-        Object.keys(borrower.sources).length === 0 ? React.createElement("p", { className: "dshRemoteAcpDiag" }, t("modelShareNoSources")) : null
+        view.peers.length === 0 ? React.createElement("p", { className: "dshRemoteAcpDiag" }, t("modelShareNoSources")) : null
       );
       return React.createElement(
         "div",

@@ -49,9 +49,6 @@ export { BorrowerCoordinator, type BorrowerCoordinatorOptions, type BorrowClient
 
 export {
   describeStore,
-  setBorrowModels,
   setBorrowSource,
-  setHostEnabled,
-  setHostGrant,
   setHostSharedModels,
 } from './policy.js'

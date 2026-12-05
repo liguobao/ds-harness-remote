@@ -136,7 +136,7 @@ describe('PluginControlRuntime modelshare.get', () => {
     const store = new ModelShareStoreFile(await temporaryDirectory())
     await store.update(current => ({
       ...current,
-      host: { ...current.host, enabled: true, models: ['local-provider::glm-5.3'] },
+      host: { ...current.host, models: ['local-provider::glm-5.3'] },
     }))
     const { handler } = await runtime({ settings, store, llm })
 
@@ -147,7 +147,7 @@ describe('PluginControlRuntime modelshare.get', () => {
     expect(result.value).toMatchObject({
       store: {
         version: 1,
-        host: { enabled: true, models: ['local-provider::glm-5.3'] },
+        host: { models: ['local-provider::glm-5.3'] },
       },
       peers: [],
       localProviders: [{ id: 'local-provider', name: 'Local Provider', models: [{ id: 'glm-5.3', name: 'GLM 5.3' }] }],
@@ -162,7 +162,7 @@ describe('PluginControlRuntime modelshare.get', () => {
     const store = new ModelShareStoreFile(await temporaryDirectory())
     await store.update(current => ({
       ...current,
-      borrower: { sources: { 'host-1': { enabled: true, models: [] } } },
+      borrower: { sources: { 'host-1': { enabled: true } } },
     }))
     // No describe binding: the control runtime must keep the shape stable and
     // report that the borrower sync is unavailable.
@@ -215,7 +215,7 @@ describe('PluginControlRuntime modelshare.set', () => {
   it('rejects a stale settings snapshot without overwriting a newer policy', async () => {
     const { handler, store } = await runtime({ settings: settingsBinding({}) })
     const old = await store.read()
-    await store.update(current => ({ ...current, host: { ...current.host, enabled: true, maxConcurrent: 3 } }))
+    await store.update(current => ({ ...current, host: { ...current.host, models: ['local::m1'], maxConcurrent: 3 } }))
     const result = await handler('modelshare.set', { store: old, expected: old }, signal())
     expect(result).toMatchObject({ ok: false, error: { details: { remoteCode: 'SETTINGS_CONFLICT' } } })
     expect((await store.read()).host.maxConcurrent).toBe(3)
@@ -230,14 +230,10 @@ describe('PluginControlRuntime modelshare.set', () => {
       expected: await store.read(),
       store: {
         host: {
-          enabled: true,
-          rules: [
-            { models: [' local::m1 ', ''] },
-            { models: ['not-a-route'] },
-          ],
+          models: [' local::m1 ', '', 'not-a-route'],
           maxConcurrent: 99,
         },
-        borrower: { sources: { 'host-1': { enabled: true, models: ['local::m1'], hostName: ' Desk ' } } },
+        borrower: { sources: { 'host-1': { enabled: true, hostName: ' Desk ' } } },
       },
     }, signal())
 
@@ -247,11 +243,10 @@ describe('PluginControlRuntime modelshare.set', () => {
       store: {
         version: 1,
         host: {
-          enabled: true,
           models: ['local::m1'],
           maxConcurrent: 16,
         },
-        borrower: { sources: { 'host-1': { enabled: true, models: ['local::m1'], hostName: 'Desk' } } },
+        borrower: { sources: { 'host-1': { enabled: true, hostName: 'Desk' } } },
       },
       peers: expect.arrayContaining([
         { deviceId: 'host-1', name: 'Desk', online: false, connected: false, known: true },
@@ -265,9 +260,9 @@ describe('PluginControlRuntime modelshare.set', () => {
     // A fresh instance sees the same policy on disk (the write went through).
     const second = await handler('modelshare.set', {
       expected: storedView(result),
-      store: { host: { enabled: false, models: [], maxConcurrent: 3 }, borrower: { sources: {} } },
+      store: { host: { models: [], maxConcurrent: 3 }, borrower: { sources: {} } },
     }, signal())
-    expect(storedView(second).host.enabled).toBe(false)
+    expect(storedView(second).host.models).toEqual([])
     expect(storedView(second).host.maxConcurrent).toBe(3)
     expect(resync).toHaveBeenCalledTimes(2)
   })
@@ -373,8 +368,8 @@ describe('model share peers', () => {
       },
       borrower: {
         sources: {
-          'lender-offline': { enabled: true, models: [], hostName: 'Offline Lender' },
-          'cached-offline': { enabled: false, models: [] },
+          'lender-offline': { enabled: true, hostName: 'Offline Lender' },
+          'cached-offline': { enabled: false },
         },
       },
     }))
@@ -423,7 +418,7 @@ describe('model share peers', () => {
     const store = new ModelShareStoreFile(await temporaryDirectory())
     await store.update(current => ({
       ...current,
-      borrower: { sources: { 'offline-3': { enabled: true, models: [] } } },
+      borrower: { sources: { 'offline-3': { enabled: true } } },
     }))
     const { handler } = await runtime({ settings: settingsBinding({}), host, client, store })
 
@@ -445,7 +440,7 @@ describe('model share peers', () => {
     const store = new ModelShareStoreFile(await temporaryDirectory())
     await store.update(current => ({
       ...current,
-      borrower: { sources: { 'offline-lender': { enabled: true, models: [], hostName: 'Cached Name' } } },
+      borrower: { sources: { 'offline-lender': { enabled: true, hostName: 'Cached Name' } } },
     }))
     const { handler } = await runtime({ settings: settingsBinding({}), client, store })
 

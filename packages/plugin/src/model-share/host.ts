@@ -175,17 +175,16 @@ export function parseRouteKey(key: string): { provider: string; model: string } 
  *
  * Access is not per-device: the plugin's host-control switch is the authority
  * for "this machine may be controlled", and the authenticated peer plus account
- * membership is the outer transport gate. Lending therefore only asks whether
- * the master switch is on and whether this route is in the shared set.
+ * membership is the outer transport gate. Lending therefore asks one thing only:
+ * is this route in the shared list?
  */
 export function grantAllows(policy: HostLendingPolicy, provider: string, model: string): boolean {
-  if (!policy.enabled) return false
-  return policy.models.includes(`${provider}::${model}`) || policy.models.includes(`${provider}::*`)
+  return policy.models.includes(`${provider}::${model}`)
 }
 
 /** Model routes shared by this Host. */
 export function allowedRoutes(policy: HostLendingPolicy): Set<string> {
-  return policy.enabled ? new Set(policy.models) : new Set<string>()
+  return new Set(policy.models)
 }
 
 export class ModelShareHost {
@@ -261,7 +260,7 @@ export class ModelShareHost {
     // Follows the lending policy, not just the control switch: images only
     // travel to serve a borrowed model call.
     const { host } = await this.store.read()
-    if (!host.enabled || host.models.length === 0) {
+    if (host.models.length === 0) {
       throw new RpcError('PERMISSION_DENIED', 'This Host is not sharing any models, so it accepts no shared attachments.')
     }
     const request = attachRequestSchema.parse(params)
@@ -314,21 +313,10 @@ export class ModelShareHost {
     // Not controllable → nothing is shared, not even the catalog.
     if (!this.lendingAllowed()) return { enabled: false, models: [] }
     const { host } = await this.store.read()
-    if (!host.enabled) return { enabled: false, models: [] }
 
-    // Shared routes. A `provider::*` wildcard expands against the provider's
-    // live catalog; exact routes are looked up in the route's own provider.
-    const allowed = allowedRoutes(host)
-    const wildcardProviders = new Set<string>()
-    const exactRoutes = new Set<string>()
-    for (const route of allowed) {
-      const separator = route.indexOf(ROUTE_SEPARATOR)
-      if (separator <= 0) continue
-      const provider = route.slice(0, separator)
-      const model = route.slice(separator + ROUTE_SEPARATOR.length)
-      if (model === '*') wildcardProviders.add(provider)
-      else exactRoutes.add(route)
-    }
+    // Every shared route is an exact `provider::model` entry: the shared list
+    // *is* the configuration, so an empty list means nothing is shared.
+    const exactRoutes = allowedRoutes(host)
 
     const models: SharedModel[] = []
     const seen = new Set<string>()
@@ -356,10 +344,7 @@ export class ModelShareHost {
       if (parsed.success) models.push(parsed.data)
     }
 
-    const providers = [...new Set([
-      ...wildcardProviders,
-      ...Array.from(exactRoutes).map(route => route.slice(0, route.indexOf(ROUTE_SEPARATOR))),
-    ])]
+    const providers = [...new Set([...exactRoutes].map(route => route.slice(0, route.indexOf(ROUTE_SEPARATOR))))]
     const catalogs = new Map<string, ReadonlyArray<LlmModelLike>>()
     let incomplete = false
     await Promise.all(providers.map(async provider => {
@@ -379,11 +364,6 @@ export class ModelShareHost {
       }
     }))
 
-    // Wildcards first, so a rule that says "all of provider X" covers every
-    // model the provider currently advertises.
-    for (const provider of wildcardProviders) {
-      for (const entry of catalogs.get(provider) ?? []) await emit(provider, entry)
-    }
     for (const route of exactRoutes) {
       const separator = route.indexOf(ROUTE_SEPARATOR)
       const provider = route.slice(0, separator)
@@ -392,7 +372,10 @@ export class ModelShareHost {
       if (entry !== undefined) await emit(provider, entry)
     }
 
-    return { enabled: true, models, ...(incomplete ? { incomplete: true } : {}) }
+    // `enabled` reports whether this Host shares anything at all, which follows
+    // the configured list rather than the resolved catalog: a provider whose
+    // catalog could not be read must not look like "sharing nothing".
+    return { enabled: exactRoutes.size > 0, models, ...(incomplete ? { incomplete: true } : {}) }
   }
 
   private async safeResolve(provider: string, entry: LlmModelLike): Promise<LlmModelLike> {
@@ -680,8 +663,8 @@ export class ModelShareHost {
    * disturb replies using another.
    */
   applyPolicy(policy: HostLendingPolicy): number {
-    // Nothing may be shared at all: same outcome as an explicit revocation.
-    if (!policy.enabled || policy.models.length === 0) return this.revokeAll()
+    // Nothing is shared any more: same outcome as an explicit revocation.
+    if (policy.models.length === 0) return this.revokeAll()
     let revoked = 0
     for (const [streamId, active] of [...this.streams]) {
       if (grantAllows(policy, active.route.provider, active.route.model)) continue

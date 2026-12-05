@@ -11,19 +11,17 @@ import { join } from 'node:path'
 import { withIdentityLock } from '../identity-store.js'
 
 export interface HostLendingPolicy {
-  /** Master switch. When false the Host shares nothing regardless of `models`. */
-  enabled: boolean
   /**
-   * Shared model routes in `provider::model` form. An entry may also carry a
-   * provider-level wildcard `provider::*`, meaning "every model that provider
-   * currently advertises".
+   * Shared model routes in `provider::model` form.
    *
-   * Which peer may use them is not configurable here: access follows the
-   * plugin's host-control switch (`hostControl.enabled`, the same "this machine
-   * may be controlled" setting that governs every other remote capability) plus
-   * the Remote account membership that authenticates the peer. A Host that does
-   * not allow itself to be controlled must not hand out its models either, so
-   * there is deliberately no separate device allowlist to keep in sync.
+   * This is the *only* lending configuration: a model is shared when it is
+   * listed here, and nothing is shared while the list is empty. There is no
+   * separate enable switch — the list itself says what is shared, so an empty
+   * list and a disabled feature can never contradict each other.
+   *
+   * Which peer may use them is not configurable either: access follows the
+   * plugin's host-control switch (`hostControl.enabled`) plus the Remote account
+   * membership that authenticates the peer.
    */
   models: string[]
   /** Maximum concurrent bridged streams across all borrowers. */
@@ -32,13 +30,14 @@ export interface HostLendingPolicy {
 
 /** Borrower-side preference for one lending Host. */
 export interface BorrowSource {
-  /** Whether models from this Host are exposed in the local selector. */
-  enabled: boolean
   /**
-   * Model route keys to borrow. Empty means "everything the Host lends that
-   * this device is allowed to see".
+   * Whether models from this Host are exposed in the local selector.
+   *
+   * Borrowing has no model selection of its own: enabling a Host borrows
+   * everything it shares. Per-model narrowing lived here before and is gone, so
+   * there is exactly one place to change what this machine uses.
    */
-  models: string[]
+  enabled: boolean
   /**
    * Cached Host display name, so the provider keeps its label even while the
    * Host is offline. Refreshed on every successful sync.
@@ -60,7 +59,6 @@ export interface ModelShareStore {
 export const DEFAULT_STORE: ModelShareStore = {
   version: 1,
   host: {
-    enabled: false,
     models: [],
     maxConcurrent: 2,
   },
@@ -69,7 +67,7 @@ export const DEFAULT_STORE: ModelShareStore = {
   },
 }
 
-/** Model-route key shape: `provider::model`, or `provider::*` for "all". */
+/** Model-route key shape: `provider::model`. */
 function normalizeRoute(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const route = value.trim()
@@ -87,25 +85,10 @@ export function normalizeStore(input: unknown): ModelShareStore {
   const hostRaw = (typeof raw.host === 'object' && raw.host !== null ? raw.host : {}) as Record<string, unknown>
   const borrowerRaw = (typeof raw.borrower === 'object' && raw.borrower !== null ? raw.borrower : {}) as Record<string, unknown>
 
-  /**
-   * Shared routes, accepting both shapes.
-   *
-   * Current files carry a flat `models` list. Files written by earlier builds
-   * carried `rules: [{ models }]` (and, before that, a `devices` field per
-   * rule); those are flattened here so an existing configuration survives the
-   * upgrade instead of silently sharing nothing. Device scoping is dropped on
-   * purpose — access moved to the host-control switch.
-   */
-  const routeList = (value: unknown): string[] => Array.isArray(value)
-    ? value.map(normalizeRoute).filter((route): route is string => route !== undefined)
+  /** Shared routes: a flat list, and the whole lending configuration. */
+  const models = Array.isArray(hostRaw.models)
+    ? [...new Set(hostRaw.models.map(normalizeRoute).filter((route): route is string => route !== undefined))]
     : []
-  const fromRules = Array.isArray(hostRaw.rules)
-    ? hostRaw.rules.flatMap(entry => {
-        if (typeof entry !== 'object' || entry === null) return []
-        return routeList((entry as Record<string, unknown>).models)
-      })
-    : []
-  const models = [...new Set([...routeList(hostRaw.models), ...fromRules])]
 
   const sourcesRaw = (typeof borrowerRaw.sources === 'object' && borrowerRaw.sources !== null
     ? borrowerRaw.sources
@@ -116,9 +99,6 @@ export function normalizeStore(input: unknown): ModelShareStore {
     const source = value as Record<string, unknown>
     sources[deviceId] = {
       enabled: source.enabled === true,
-      models: Array.isArray(source.models)
-        ? source.models.filter((model): model is string => typeof model === 'string' && model.trim() !== '').map(model => model.trim())
-        : [],
       ...(typeof source.hostName === 'string' && source.hostName.trim() !== ''
         ? { hostName: source.hostName.trim() }
         : {}),
@@ -130,7 +110,6 @@ export function normalizeStore(input: unknown): ModelShareStore {
   return {
     version: 1,
     host: {
-      enabled: hostRaw.enabled === true,
       models,
       maxConcurrent: Number.isFinite(maxConcurrentRaw) ? Math.min(Math.max(maxConcurrentRaw, 1), 16) : DEFAULT_STORE.host.maxConcurrent,
     },

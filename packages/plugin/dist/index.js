@@ -115398,7 +115398,6 @@ import { join as join17 } from "node:path";
 var DEFAULT_STORE = {
   version: 1,
   host: {
-    enabled: false,
     models: [],
     maxConcurrent: 2
   },
@@ -115420,12 +115419,7 @@ function normalizeStore2(input4) {
   const raw = typeof input4 === "object" && input4 !== null ? input4 : {};
   const hostRaw = typeof raw.host === "object" && raw.host !== null ? raw.host : {};
   const borrowerRaw = typeof raw.borrower === "object" && raw.borrower !== null ? raw.borrower : {};
-  const routeList = (value) => Array.isArray(value) ? value.map(normalizeRoute).filter((route) => route !== void 0) : [];
-  const fromRules = Array.isArray(hostRaw.rules) ? hostRaw.rules.flatMap((entry) => {
-    if (typeof entry !== "object" || entry === null) return [];
-    return routeList(entry.models);
-  }) : [];
-  const models = [.../* @__PURE__ */ new Set([...routeList(hostRaw.models), ...fromRules])];
+  const models = Array.isArray(hostRaw.models) ? [...new Set(hostRaw.models.map(normalizeRoute).filter((route) => route !== void 0))] : [];
   const sourcesRaw = typeof borrowerRaw.sources === "object" && borrowerRaw.sources !== null ? borrowerRaw.sources : {};
   const sources = {};
   for (const [deviceId, value] of Object.entries(sourcesRaw)) {
@@ -115433,7 +115427,6 @@ function normalizeStore2(input4) {
     const source = value;
     sources[deviceId] = {
       enabled: source.enabled === true,
-      models: Array.isArray(source.models) ? source.models.filter((model) => typeof model === "string" && model.trim() !== "").map((model) => model.trim()) : [],
       ...typeof source.hostName === "string" && source.hostName.trim() !== "" ? { hostName: source.hostName.trim() } : {}
     };
   }
@@ -115441,7 +115434,6 @@ function normalizeStore2(input4) {
   return {
     version: 1,
     host: {
-      enabled: hostRaw.enabled === true,
       models,
       maxConcurrent: Number.isFinite(maxConcurrentRaw) ? Math.min(Math.max(maxConcurrentRaw, 1), 16) : DEFAULT_STORE.host.maxConcurrent
     },
@@ -115666,6 +115658,7 @@ var PluginControlRuntime = class {
       if (endpoint === "settings.logs.clear") return ok3(await this.clearLogs());
       if (endpoint === "modelshare.get") return ok3(await this.modelShareGet());
       if (endpoint === "modelshare.set") return ok3(await this.modelShareSet(payload));
+      if (endpoint === "modelshare.resync") return ok3(await this.modelShareResync());
       if (endpoint === "host.authorization.set" && this.client !== void 0) {
         const value = record11(payload);
         if (typeof value.enabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "Host authorization state is required.");
@@ -116307,6 +116300,18 @@ var PluginControlRuntime = class {
       borrowerDiagnostics: this.modelShareDiagnostics(describe3),
       writable: this.settings !== void 0
     };
+  }
+  /**
+   * Refresh every borrower source now, then return the updated view.
+   *
+   * Backs the settings page refresh button: the periodic sync already runs, but
+   * waiting up to a minute for a newly changed Host is worse than toggling its
+   * switch off and on, which is what users did before.
+   */
+  async modelShareResync() {
+    const binding = this.modelShareBinding();
+    await binding.resync?.();
+    return await this.modelShareGet();
   }
   async modelShareSet(payload) {
     const binding = this.modelShareBinding();
@@ -124291,11 +124296,10 @@ function parseRouteKey(key) {
   return { provider, model };
 }
 function grantAllows(policy, provider, model) {
-  if (!policy.enabled) return false;
-  return policy.models.includes(`${provider}::${model}`) || policy.models.includes(`${provider}::*`);
+  return policy.models.includes(`${provider}::${model}`);
 }
 function allowedRoutes(policy) {
-  return policy.enabled ? new Set(policy.models) : /* @__PURE__ */ new Set();
+  return new Set(policy.models);
 }
 var ModelShareHost = class {
   constructor(llm, store, logger2, deviceId = "", concurrency = { active: 0 }, controlAllowed = () => true, attachments) {
@@ -124335,7 +124339,7 @@ var ModelShareHost = class {
     const store = this.attachments;
     if (store === void 0) throw new RpcError("FEATURE_NOT_SUPPORTED", "This Host cannot store borrowed images.");
     const { host } = await this.store.read();
-    if (!host.enabled || host.models.length === 0) {
+    if (host.models.length === 0) {
       throw new RpcError("PERMISSION_DENIED", "This Host is not sharing any models, so it accepts no shared attachments.");
     }
     const request2 = attachRequestSchema.parse(params);
@@ -124372,18 +124376,7 @@ var ModelShareHost = class {
   async listShared(_deviceId) {
     if (!this.lendingAllowed()) return { enabled: false, models: [] };
     const { host } = await this.store.read();
-    if (!host.enabled) return { enabled: false, models: [] };
-    const allowed = allowedRoutes(host);
-    const wildcardProviders = /* @__PURE__ */ new Set();
-    const exactRoutes = /* @__PURE__ */ new Set();
-    for (const route of allowed) {
-      const separator = route.indexOf(ROUTE_SEPARATOR);
-      if (separator <= 0) continue;
-      const provider = route.slice(0, separator);
-      const model = route.slice(separator + ROUTE_SEPARATOR.length);
-      if (model === "*") wildcardProviders.add(provider);
-      else exactRoutes.add(route);
-    }
+    const exactRoutes = allowedRoutes(host);
     const models = [];
     const seen = /* @__PURE__ */ new Set();
     const emit2 = async (provider, entry) => {
@@ -124405,10 +124398,7 @@ var ModelShareHost = class {
       });
       if (parsed.success) models.push(parsed.data);
     };
-    const providers = [.../* @__PURE__ */ new Set([
-      ...wildcardProviders,
-      ...Array.from(exactRoutes).map((route) => route.slice(0, route.indexOf(ROUTE_SEPARATOR)))
-    ])];
+    const providers = [...new Set([...exactRoutes].map((route) => route.slice(0, route.indexOf(ROUTE_SEPARATOR))))];
     const catalogs = /* @__PURE__ */ new Map();
     let incomplete = false;
     await Promise.all(providers.map(async (provider) => {
@@ -124422,9 +124412,6 @@ var ModelShareHost = class {
         });
       }
     }));
-    for (const provider of wildcardProviders) {
-      for (const entry of catalogs.get(provider) ?? []) await emit2(provider, entry);
-    }
     for (const route of exactRoutes) {
       const separator = route.indexOf(ROUTE_SEPARATOR);
       const provider = route.slice(0, separator);
@@ -124432,7 +124419,7 @@ var ModelShareHost = class {
       const entry = (catalogs.get(provider) ?? []).find((candidate) => candidate.id === model);
       if (entry !== void 0) await emit2(provider, entry);
     }
-    return { enabled: true, models, ...incomplete ? { incomplete: true } : {} };
+    return { enabled: exactRoutes.size > 0, models, ...incomplete ? { incomplete: true } : {} };
   }
   async safeResolve(provider, entry) {
     try {
@@ -124683,7 +124670,7 @@ var ModelShareHost = class {
    * disturb replies using another.
    */
   applyPolicy(policy) {
-    if (!policy.enabled || policy.models.length === 0) return this.revokeAll();
+    if (policy.models.length === 0) return this.revokeAll();
     let revoked = 0;
     for (const [streamId, active2] of [...this.streams]) {
       if (grantAllows(policy, active2.route.provider, active2.route.model)) continue;
@@ -129208,7 +129195,7 @@ var BorrowerRuntime = class {
       this.releaseIfUnregistered(hostId, transport);
       return;
     }
-    const selected = source.models.length === 0 ? models : models.filter((entry) => source.models.includes(entry.id));
+    const selected = models;
     if (incomplete && this.registered.has(hostId)) {
       this.states.set(hostId, { outcome: "registered" });
       return;
@@ -129509,58 +129496,12 @@ async function setHostSharedModels(store, models) {
     store: next
   };
 }
-async function setHostGrant(store, provider, models) {
-  const trimmedProvider = provider.trim();
-  if (trimmedProvider === "") return { ok: false, message: "A provider id is required." };
-  const trimmedModels = models.map((model) => model.trim()).filter((model) => model !== "");
-  const added = trimmedModels.length === 0 ? [`${trimmedProvider}::*`] : trimmedModels.map((model) => `${trimmedProvider}::${model}`);
-  const next = await store.update((current) => ({
-    ...current,
-    host: { ...current.host, models: [.../* @__PURE__ */ new Set([...current.host.models, ...added])] }
-  }));
-  return {
-    ok: true,
-    message: `Shared ${trimmedProvider}: ${trimmedModels.length === 0 ? "all models" : trimmedModels.join(", ")}.`,
-    store: next
-  };
-}
-async function setHostEnabled(store, enabled) {
-  const next = await store.update((current) => ({ ...current, host: { ...current.host, enabled } }));
-  return {
-    ok: true,
-    message: enabled ? "This Host now shares the selected models." : "This Host shares nothing.",
-    store: next
-  };
-}
 async function setBorrowSource(store, hostId, enabled, hostName) {
   const trimmed = hostId.trim();
   if (trimmed === "") return { ok: false, message: "A Host device id is required." };
-  const next = await store.update((current) => ({
-    ...current,
-    borrower: {
-      ...current.borrower,
-      sources: {
-        ...current.borrower.sources,
-        [trimmed]: {
-          enabled,
-          models: current.borrower.sources[trimmed]?.models ?? [],
-          ...hostName === void 0 || hostName.trim() === "" ? current.borrower.sources[trimmed]?.hostName === void 0 ? {} : { hostName: current.borrower.sources[trimmed].hostName } : { hostName: hostName.trim() }
-        }
-      }
-    }
-  }));
-  return {
-    ok: true,
-    message: enabled ? `This machine will borrow from ${trimmed} on the next sync.` : `Stopped borrowing from ${trimmed}.`,
-    store: next
-  };
-}
-async function setBorrowModels(store, hostId, modelKeys) {
-  const trimmed = hostId.trim();
-  if (trimmed === "") return { ok: false, message: "A Host device id is required." };
-  const keys = modelKeys.map((key) => key.trim()).filter((key) => key !== "");
   const next = await store.update((current) => {
     const existing = current.borrower.sources[trimmed];
+    const name2 = hostName?.trim();
     return {
       ...current,
       borrower: {
@@ -129568,9 +129509,8 @@ async function setBorrowModels(store, hostId, modelKeys) {
         sources: {
           ...current.borrower.sources,
           [trimmed]: {
-            enabled: existing?.enabled ?? false,
-            models: keys,
-            ...existing?.hostName === void 0 ? {} : { hostName: existing.hostName }
+            enabled,
+            ...name2 === void 0 || name2 === "" ? existing?.hostName === void 0 ? {} : { hostName: existing.hostName } : { hostName: name2 }
           }
         }
       }
@@ -129578,30 +129518,30 @@ async function setBorrowModels(store, hostId, modelKeys) {
   });
   return {
     ok: true,
-    message: keys.length === 0 ? `Borrowing every model ${trimmed} lends.` : `Borrowing ${keys.length} model(s) from ${trimmed}.`,
+    message: enabled ? `This machine will borrow from ${trimmed} on the next sync.` : `Stopped borrowing from ${trimmed}.`,
     store: next
   };
 }
 function describeStore(store) {
   const lines = [];
-  lines.push(`sharing: ${store.host.enabled ? "enabled" : "disabled"} (maxConcurrent=${store.host.maxConcurrent})`);
-  lines.push("  access: governed by the host-control switch (whether this machine may be controlled)");
+  lines.push("access: governed by the host-control switch (whether this machine may be controlled)");
+  lines.push(`maxConcurrent=${store.host.maxConcurrent}`);
   if (store.host.models.length === 0) {
-    lines.push("  shared models: none");
+    lines.push("sharing no models");
   } else {
     const models = store.host.models.map((route) => {
       const separator = route.indexOf("::");
       return separator <= 0 ? route : `${route.slice(0, separator)}/${route.slice(separator + 2)}`;
     });
-    lines.push(`  shared models: ${models.join(", ")}`);
+    lines.push(`sharing ${models.length} model(s): ${models.join(", ")}`);
   }
   const sources = Object.entries(store.borrower.sources);
   if (sources.length === 0) {
-    lines.push("borrowing: no sources configured");
+    lines.push("borrowing: no Hosts enabled");
   } else {
     lines.push("borrowing:");
     for (const [hostId, source] of sources) {
-      lines.push(`  ${source.hostName ?? hostId}: ${source.enabled ? "enabled" : "disabled"}${source.models.length === 0 ? " (all shared models)" : ` (${source.models.join(", ")})`}`);
+      lines.push(`  ${source.hostName ?? hostId}: ${source.enabled ? "enabled" : "disabled"}`);
     }
   }
   return lines.join("\n");
@@ -130511,12 +130451,9 @@ async function modelShareCommand(args, runtime) {
     write2(runtime.stdout, [
       "Usage: ds-harness-remote model-share <command>",
       "",
-      "  show                                   Print the effective lending/borrowing policy.",
-      "  host-enable [true|false]               Turn lending on or off for this machine.",
-      "  host-share [modelKey...]               Set which models are shared (empty shares none).",
-      "  host-grant <provider> [model...]       Share a provider (empty model list = all models).",
-      "  borrow-enable <hostId> [true|false]    Opt into one lending Host.",
-      "  borrow-models <hostId> [modelKey...]   Narrow which shared models appear locally.",
+      "  show                              Print the current sharing and borrowing settings.",
+      "  share [modelKey...]               Set which models are shared (empty shares none).",
+      "  borrow <hostId> [true|false]      Turn borrowing from one Host on or off.",
       "",
       "Who may borrow is not configured here: it follows the host-control switch",
       "(whether this machine may be controlled remotely).",
@@ -130537,33 +130474,15 @@ async function modelShareCommand(args, runtime) {
     }
     return help();
   }
-  if (action === "host-enable") {
-    const enabled = rest[0] !== "false";
-    return report(await setHostEnabled(store, enabled));
-  }
-  if (action === "host-share") {
+  if (action === "share") {
     return report(await setHostSharedModels(store, rest));
   }
-  if (action === "host-grant") {
-    const [provider, ...models] = rest;
-    if (provider === void 0 || provider.trim() === "") {
-      throw new CliUsageError("Usage: ds-harness-remote model-share host-grant <provider> [model...]");
-    }
-    return report(await setHostGrant(store, provider, models));
-  }
-  if (action === "borrow-enable") {
+  if (action === "borrow") {
     const [hostId, enabledArg, hostName] = rest;
     if (hostId === void 0 || hostId.trim() === "") {
-      throw new CliUsageError("Usage: ds-harness-remote model-share borrow-enable <hostId> [true|false] [hostName]");
+      throw new CliUsageError("Usage: ds-harness-remote model-share borrow <hostId> [true|false] [hostName]");
     }
     return report(await setBorrowSource(store, hostId, enabledArg !== "false", hostName));
-  }
-  if (action === "borrow-models") {
-    const [hostId, ...models] = rest;
-    if (hostId === void 0 || hostId.trim() === "") {
-      throw new CliUsageError("Usage: ds-harness-remote model-share borrow-models <hostId> [modelKey...]");
-    }
-    return report(await setBorrowModels(store, hostId, models));
   }
   throw new CliUsageError(`Unknown model-share command: ${action}`);
 }

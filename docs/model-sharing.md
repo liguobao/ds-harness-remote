@@ -15,19 +15,19 @@
 配置入口是**插件详情页的「模型共享」区块**（设置 → 插件 → 本插件）。CLI 也可用：
 
 ```bash
-# A 端（借出方）
-dsh plugin --profile desktop exec ds-harness-remote model-share host-enable true
-dsh plugin --profile desktop exec ds-harness-remote model-share host-grant workbuddy-global
+# A 端（借出方）：勾选要共享的模型
+dsh plugin --profile desktop exec ds-harness-remote model-share share workbuddy-global::glm-4.6 anthropic::claude-sonnet-4-5
 
 # B 端（借用方）—— hostId 用 remote_list_hosts 返回的设备 id
-dsh plugin --profile desktop exec ds-harness-remote model-share borrow-enable <hostId> true "A 的机器名"
+dsh plugin --profile desktop exec ds-harness-remote model-share borrow <hostId> true "A 的机器名"
 
-# 查看当前生效策略
+# 查看当前设置
 dsh plugin --profile desktop exec ds-harness-remote model-share show
 ```
 
-- `host-grant <provider>` 不写模型 = 借出该 provider 的全部模型（`provider::*`）；写了模型 = 只借出列出的那些。
-- 借出方只需选择**共享哪些模型**，不需要再逐个勾选设备：谁能用由插件既有的「是否允许被控」开关（`hostControl.enabled`）决定。不允许被远程控制的设备，也不会出借自己的模型。
+- 借出方只需**勾选要共享的模型**：列表就是全部配置，不勾任何模型就是不共享，没有额外的启用开关。设置页里按 provider 分组，供应商标题旁的勾选框可一键全选/取消该供应商的所有模型。
+- 谁能用不需要单独配置：由插件既有的「是否允许被控」开关（`hostControl.enabled`）决定。不允许被远程控制的设备，也不会出借自己的模型。
+- 借用方只需**打开某台设备的借用开关**即可借到它共享的全部模型，没有按模型筛选的设置；开关旁有刷新按钮，可立即重新同步，不必再关掉重开。
 - 借用到本地的模型在选择器里显示为 `来源 provider / 模型名`（如 `workbuddy / Hy4Flash`），以区分跨 provider 的同名模型。
 
 ## 配置项
@@ -37,19 +37,17 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
 ```jsonc
 {
   "version": 1,
-  "host": {                       // A 端：共享策略
-    "enabled": true,              // 总开关
-    "models": [                   // 共享的模型路由（扁平集合）
-      "workbuddy-global::*",      // ::* = 该 provider 全部
+  "host": {                       // A 端：共享哪些模型
+    "models": [                   // 共享的模型路由；空 = 不共享任何模型
+      "workbuddy-global::glm-4.6",
       "anthropic::claude-sonnet-4-5"
     ],
     "maxConcurrent": 2            // 全局并发上限，1..16
   },
-  "borrower": {                   // B 端：借用策略
+  "borrower": {                   // B 端：借用哪些设备
     "sources": {
       "<hostDeviceId>": {
-        "enabled": true,
-        "models": [],             // 空 = 借该 Host 共享的全部；非空 = 只借这些
+        "enabled": true,          // 开关：开 = 借用该设备共享的全部模型
         "hostName": "A 的机器名"   // 离线时也保留显示名
       }
     }
@@ -57,9 +55,9 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
 }
 ```
 
-`host.enabled` 是共享总开关（CLI `host-enable` 控制）。`cordis.patch.yml` 里的 `modelShare.enabled` 可整体关掉这项能力。文件变化会被监听并自动重载，改完不需要重启。
+`cordis.patch.yml` 里的 `modelShare.enabled` 可整体关掉这项能力。文件变化会被监听并自动重载，改完不需要重启。
 
-旧版本文件里的 `allowedDevices`、每条规则的 `devices`，以及 `rules: [{ models }]` 结构会被自动迁移：设备字段丢弃（访问控制统一由「是否允许被控」开关承担），规则里的模型合并进扁平的 `models` 列表，因此升级不会丢失已共享的模型。
+配置只有以上两组内容，没有第三套逻辑：**共享列表**决定借出什么，**设备开关**决定借入什么。旧文件里的 `allowedDevices`、`rules`、`devices` 以及借用端的 `models` 字段不再有任何作用，会被忽略；不需要迁移，直接按新结构覆盖即可。
 
 ### 访问边界与撤销语义
 
@@ -68,7 +66,7 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
 | 状态 | 目录 | 新调用 | 已在运行的流 |
 |---|---|---|---|
 | 「允许被控」关闭 | 返回空目录 | `PERMISSION_DENIED` | 全部中止，并发额度归还 |
-| `host.enabled=false` 或共享模型被清空 | 返回空目录 | `PERMISSION_DENIED` | 全部中止，并发额度归还 |
+| 共享模型列表为空 | 返回空目录 | `PERMISSION_DENIED` | 全部中止，并发额度归还 |
 | 仅移除部分共享模型 | 更新后目录 | 按新目录判定 | **只中止使用被移除模型的流**，其余继续运行 |
 | 借出方某个 provider 目录临时读取失败 | 标记 `incomplete` 的部分目录 | 按已有目录判定 | **不中止、不撤销 provider**，下次同步重试 |
 | 仅修改来源设备显示名 | 不变 | 不变 | **不中止**，连接与流保持不变 |
@@ -141,7 +139,7 @@ B 端 RemoteModelAdapter.stream()
 - **副本丢失可自动恢复**：借出方报告 `ATTACHMENT_NOT_FOUND` 时丢弃缓存并重传重试一次；只在该失败是唯一输出时重试，绝不重复已产生的回复内容。其他错误原样透传，不重试。
 - **走借用连接**（与 `model.share.list` 同一条），避免同设备第二条连接挤掉正在运行的流。
 - **大小上限与提示**：`model.share.attach` 走既有的加密 RPC 通道，限制取**协商后的单条消息上限**（`remote.secure.16m.v1`，16 MiB），而不是协商前的 4 MiB 默认值——借用连接在建链时已完成协商。据此 base64 数据限制在 `MODEL_SHARE_ATTACH_MAX_BASE64`（12 MiB），对应原始图片约 **9 MiB**，对截图和常见照片足够。借用端在**发送前**检查原始字节，超限直接给出「约 X MiB，超过 Y MiB 单图上限」的中文提示并建议压缩或改用本地模型，不会让它撞上传输层的通用报错。
-- **写入受借出策略约束**：`attach` 要求「允许被控」开启 **且** `host.enabled` 为真、至少共享一个模型。图片只为服务借用调用而传输，因此关闭共享的 Host 不接受该写入。
+- **写入受借出策略约束**：`attach` 要求「允许被控」开启 **且** 共享列表非空。图片只为服务借用调用而传输，因此关闭共享的 Host 不接受该写入。
 - **没有总量配额，这一点如实说明**：`AttachmentStore` 不提供删除接口，因此本插件既无法回收已写入的图片对象，也无法给出可执行的累计上限——只删内存记录不会释放磁盘对象，重连还会重新获得额度。真实生效的边界只有两层：单张大小受协商消息上限约束，以及上面的策略门控。写入的图片是借出方附件存储中的内容寻址对象，**本插件不会清理，DSH 是否回收及何时回收尚未确认**。多图不受张数限制。
 - 这条写入已作为第八类受限写入记录在仓库 `AGENTS.md` 中，并注明不做总量配额与清理，以免文档与实现不一致。
 

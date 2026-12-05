@@ -242,9 +242,9 @@ export class BorrowerRuntime {
       return
     }
 
-    const selected = source.models.length === 0
-      ? models
-      : models.filter(entry => source.models.includes(entry.id))
+    // Borrowing has no model selection of its own: enabling a Host borrows
+    // everything it shares.
+    const selected = models
 
     /**
      * A partial view must never shrink the catalog.

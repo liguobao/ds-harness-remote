@@ -258,6 +258,10 @@ export class PluginControlRuntime {
       if (endpoint === 'settings.logs.clear') return ok(await this.clearLogs())
       if (endpoint === 'modelshare.get') return ok(await this.modelShareGet())
       if (endpoint === 'modelshare.set') return ok(await this.modelShareSet(payload))
+      // Force an immediate borrower resync. The settings page exposes it as a
+      // refresh button so a stale catalog no longer requires toggling a Host off
+      // and on again.
+      if (endpoint === 'modelshare.resync') return ok(await this.modelShareResync())
       if (endpoint === 'host.authorization.set' && this.client !== undefined) {
         const value = record(payload)
         if (typeof value.enabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'Host authorization state is required.')
@@ -960,6 +964,19 @@ export class PluginControlRuntime {
       borrowerDiagnostics: this.modelShareDiagnostics(describe),
       writable: this.settings !== undefined,
     }
+  }
+
+  /**
+   * Refresh every borrower source now, then return the updated view.
+   *
+   * Backs the settings page refresh button: the periodic sync already runs, but
+   * waiting up to a minute for a newly changed Host is worse than toggling its
+   * switch off and on, which is what users did before.
+   */
+  private async modelShareResync(): Promise<ModelShareView> {
+    const binding = this.modelShareBinding()
+    await binding.resync?.()
+    return await this.modelShareGet()
   }
 
   private async modelShareSet(payload: unknown): Promise<ModelShareView> {
