@@ -332,9 +332,9 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
             values: {
               ...session.projections?.values,
               tokenUsage: codexUsage.tokenUsage,
-              ...(codexUsage.contextPressure === undefined
-                ? { contextPressure: undefined }
-                : { contextPressure: codexUsage.contextPressure }),
+              // Explicit null clears a stale window share: projection stores
+              // merge values, so omission would keep the previous reading.
+              contextPressure: codexUsage.contextPressure ?? null,
             },
           },
         }

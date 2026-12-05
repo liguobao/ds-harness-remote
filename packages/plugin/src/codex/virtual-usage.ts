@@ -15,8 +15,10 @@ export { parseCodexTokenUsage }
 /** Spread a stored usage state into virtual-harness projection `values`. */
 export function usageProjectionValues(state: CodexUsageState | undefined): JsonRecord {
   if (state === undefined) return {}
+  // A snapshot is merged client-side too, so an absent window share must be
+  // stated explicitly (`null`) to invalidate a value seen on an earlier attach.
   return {
     tokenUsage: state.tokenUsage,
-    ...(state.contextPressure === undefined ? {} : { contextPressure: state.contextPressure }),
+    contextPressure: state.contextPressure ?? null,
   }
 }

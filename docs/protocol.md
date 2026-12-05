@@ -987,8 +987,8 @@ CodeX 虚拟 Harness 把 App Server `thread/tokenUsage/updated` 通知归一为�
 `{ uncachedInputTokens, outputTokens, cacheReadTokens, cacheWriteTokens }`（互斥四桶，
 CodeX 口径 `input_tokens` 含缓存读/写，未缓存值由差值得出）与 `contextPressure`
 `{ used, size, ratio }`（`used` 取最近一轮总 token，是展示参考值而非计费输入；载荷
-缺最近一轮数据时不发 `contextPressure`，仅发累计用量，避免会话累计值被误当单轮
-窗口占用）。
+缺最近一轮数据时发 `contextPressure: null` 显式清除旧值——投影合并为 key 级，省略
+会让客户端保留上一次的占用率；此时仅累计用量更新，避免会话累计值被误当单轮窗口占用）。
 解析失败的畸形帧静默忽略，不产生错误或降级。ACP 后端沿用既有 `contextPressure`
 投影与事件级 usage；两 key 均不改变任何 RPC 方法或线格式。
 

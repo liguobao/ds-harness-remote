@@ -89146,7 +89146,7 @@ function usageProjectionValues(state2) {
   if (state2 === void 0) return {};
   return {
     tokenUsage: state2.tokenUsage,
-    ...state2.contextPressure === void 0 ? {} : { contextPressure: state2.contextPressure }
+    contextPressure: state2.contextPressure ?? null
   };
 }
 
@@ -89275,9 +89275,12 @@ var CodexLiveProjection = class {
       if (usage !== void 0) {
         this.context.updateUsageState(follow.sessionId, usage);
         this.context.publishProjection(follow.sessionId, "tokenUsage", usage.tokenUsage, this.context.nextProjectionSeq());
-        if (usage.contextPressure !== void 0) {
-          this.context.publishProjection(follow.sessionId, "contextPressure", usage.contextPressure, this.context.nextProjectionSeq());
-        }
+        this.context.publishProjection(
+          follow.sessionId,
+          "contextPressure",
+          usage.contextPressure ?? null,
+          this.context.nextProjectionSeq()
+        );
       }
       return;
     }

@@ -586,10 +586,24 @@ describe('CodeX token usage frames reach the session projections', () => {
     expect(values?.tokenUsage).toEqual({
       uncachedInputTokens: 17_941, outputTokens: 275, cacheReadTokens: 27_008, cacheWriteTokens: 0,
     })
+    // Merge-only projection stores need an explicit null to drop a stale share.
+    expect(values?.contextPressure).toBeNull()
     expect(contextPressureFromProjection(values?.contextPressure)).toBeUndefined()
 
     // A malformed frame must not clobber the stored usage.
     store.getState().handleCodexFrames([{ method: 'thread/tokenUsage/updated', params: { threadId: 'thread-1', tokenUsage: { total: { inputTokens: -1 } } } }])
     expect(store.getState().selectedSession?.projections?.values?.tokenUsage).toEqual(values?.tokenUsage)
+
+    // A later per-turn sample restores the window share.
+    store.getState().handleCodexFrames([{ method: 'thread/tokenUsage/updated', params: {
+      threadId: 'thread-1',
+      tokenUsage: {
+        total: { totalTokens: 45_224, inputTokens: 44_949, cachedInputTokens: 27_008, cacheWriteInputTokens: 0, outputTokens: 275 },
+        last: { totalTokens: 7_000, inputTokens: 6_900, cachedInputTokens: 6_400, cacheWriteInputTokens: 0, outputTokens: 100 },
+        modelContextWindow: 258_400,
+      },
+    } }])
+    expect(store.getState().selectedSession?.projections?.values?.contextPressure)
+      .toEqual({ used: 7_000, size: 258_400, ratio: 7_000 / 258_400 })
   })
 })

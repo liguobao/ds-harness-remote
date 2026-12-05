@@ -196,9 +196,15 @@ export class CodexLiveProjection {
       if (usage !== undefined) {
         this.context.updateUsageState(follow.sessionId, usage)
         this.context.publishProjection(follow.sessionId, 'tokenUsage', usage.tokenUsage, this.context.nextProjectionSeq())
-        if (usage.contextPressure !== undefined) {
-          this.context.publishProjection(follow.sessionId, 'contextPressure', usage.contextPressure, this.context.nextProjectionSeq())
-        }
+        // Explicit invalidation: projection application is merge-only, so a
+        // notification without a last-turn breakdown must clear the previous
+        // window share instead of leaving a stale near-full reading.
+        this.context.publishProjection(
+          follow.sessionId,
+          'contextPressure',
+          usage.contextPressure ?? null,
+          this.context.nextProjectionSeq(),
+        )
       }
       return
     }
