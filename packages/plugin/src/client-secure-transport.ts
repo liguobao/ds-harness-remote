@@ -1,6 +1,6 @@
-import { SerialSend } from '@dsh-remote/webrtc'
+import { paceRelayFragments, SerialSend } from '@dsh-remote/webrtc'
 import { NoiseIkSession, createNoisePrologue } from '@dsh-remote/crypto'
-import { SecureMessageCodec, MAX_SECURE_MESSAGE_BYTES } from '@dsh-remote/protocol'
+import { MAX_SECURE_MESSAGE_BYTES, SecureMessageCodec } from '@dsh-remote/protocol'
 import type { RemoteTransport, SecureHandshakeTransport } from '@dsh-remote/webrtc'
 import type { HostIdentity, TrustedPeer } from './identity-store.js'
 
@@ -12,7 +12,7 @@ export class ClientSecureTransport implements RemoteTransport {
   private readonly outgoing = new SecureMessageCodec()
   private closed = false
   private lifetime?: AbortController
-  private readonly sends = new SerialSend()
+  private readonly sends = new SerialSend(() => 2 * this.outgoing.maxMessageBytes)
   private closeError?: Error
 
   constructor(
@@ -56,13 +56,24 @@ export class ClientSecureTransport implements RemoteTransport {
     }
   }
 
+  enableLargeSecureMessages(direction: 'incoming' | 'outgoing'): void {
+    this[direction].enableLargeMessages()
+  }
+
   async send(data: Uint8Array): Promise<void> {
-    if (data.byteLength > MAX_SECURE_MESSAGE_BYTES) throw new Error('Secure message exceeds the reassembly limit.')
+    if (data.byteLength > this.outgoing.maxMessageBytes) throw new Error('Secure message exceeds the reassembly limit.')
     const noise = this.requireNoise()
     try {
       await this.sends.run(data.byteLength, async () => {
         if (this.closed || this.noise !== noise) throw new Error('Secure transport replaced')
-        for (const plaintext of this.outgoing.encode(data)) await this.inner.send(noise.encrypt(plaintext))
+        const frames = this.outgoing.encode(data)
+        const paced = data.byteLength > MAX_SECURE_MESSAGE_BYTES
+          ? paceRelayFragments(frames, () => this.inner.getStats().mode === 'Relay')
+          : frames
+        for await (const plaintext of paced) {
+          if (this.closed || this.noise !== noise) throw new Error('Secure transport replaced')
+          await this.inner.send(noise.encrypt(plaintext))
+        }
       })
     } catch (error) {
       await this.close().catch(() => undefined)

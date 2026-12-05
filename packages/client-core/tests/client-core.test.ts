@@ -1,6 +1,6 @@
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createEvent, createRpcError, createRpcResponse, encodeMessage, REMOTE_COMPACTION_CAPABILITY } from '@dsh-remote/protocol'
+import { createEvent, createRpcError, createRpcResponse, decodeMessage, encodeMessage, NEGOTIATED_SECURE_MESSAGE_BYTES, REMOTE_COMPACTION_CAPABILITY } from '@dsh-remote/protocol'
 import { BaseTransport } from '@dsh-remote/webrtc'
 import {
   CodexRemoteClient,
@@ -41,6 +41,24 @@ const cleanupContract1 = () => {
 afterEach(cleanupContract1)
 
 describe('RemoteClientCore', () => {
+  it.each([false, true])('negotiates larger messages only when the Host accepts: %s', async supported => {
+    const transport = Object.assign(new LoopbackTransport(), { enableLargeSecureMessages: vi.fn() })
+    const client = new RemoteClientCore(transport)
+    await client.connect()
+    const pending = client.negotiateSecureMessageLimit()
+    const request = decodeMessage(transport.sent[0]!)
+    expect(request.payload).toEqual({
+      method: 'remote.secure.negotiate', params: { maxMessageBytes: NEGOTIATED_SECURE_MESSAGE_BYTES },
+    })
+    expect(transport.enableLargeSecureMessages).not.toHaveBeenCalled()
+    transport.push(encodeMessage(supported
+      ? createRpcResponse(request.id, { maxMessageBytes: NEGOTIATED_SECURE_MESSAGE_BYTES })
+      : createRpcError(request.id, 'METHOD_NOT_FOUND', 'Unsupported')))
+    await pending
+    expect(transport.enableLargeSecureMessages.mock.calls).toEqual(supported ? [['incoming'], ['outgoing']] : [])
+    await client.close()
+  })
+
   it('preserves terminal close reasons for recovery and notifies only once', async () => {
     const transport = new LoopbackTransport()
     const client = new RemoteClientCore(transport)

@@ -1,4 +1,4 @@
-import { waitForRelayCapacity, SerialSend, ControlLease } from '@dsh-remote/webrtc'
+import { paceRelayFragments, waitForRelayCapacity, SerialSend, ControlLease } from '@dsh-remote/webrtc'
 import {
   NoiseIkSession,
   createNoisePrologue,
@@ -19,6 +19,7 @@ import {
   type AttentionDigest,
   type ConnectionLeaseAck,
   SecureMessageCodec,
+  MAX_SECURE_MESSAGE_BYTES,
   acceptNegotiatedCapabilities,
   createControlFrame,
   createRelayDataFrame,
@@ -1623,7 +1624,7 @@ interface DrainingLeg {
 
 export class ServerNoiseChannel implements AuthenticatedPeerChannel {
   get memberRelayUpload(): boolean { return (this.tunnel.memberUploadExpiresAt ?? 0) > Date.now() }
-  private readonly sends = new SerialSend()
+  private readonly sends = new SerialSend(() => 2 * this.outgoing.maxMessageBytes)
   readonly security
   readonly peerDeviceId: string
   readonly peerIdentityKey: string
@@ -1637,8 +1638,6 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
   private readonly incoming = new SecureMessageCodec()
   private readonly outgoing = new SecureMessageCodec()
   private closed = false
-  /** Noise + SecureMessageCodec counters are not re-entrant; serialize sends. */
-  private sendTail: Promise<void> = Promise.resolve()
 
   constructor(
     private readonly tunnel: PendingTunnel,
@@ -1778,20 +1777,25 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
     return received >= clientPreviousLegEndCounter
   }
 
-  async send(message: RemoteMessage): Promise<void> {
-    const run = this.sendTail.then(() => this.sendNow(message))
-    this.sendTail = run.catch(() => undefined)
-    return run
+  get maxSecureMessageBytes(): number { return this.outgoing.maxMessageBytes }
+
+  enableLargeSecureMessages(): void {
+    this.incoming.enableLargeMessages()
+    this.outgoing.enableLargeMessages()
   }
 
-  private async sendNow(message: RemoteMessage): Promise<void> {
-    if (this.tunnel.lease && !this.tunnel.lease.valid()) throw new Error('Control lease expired')
+  async send(message: RemoteMessage): Promise<void> {
     if (this.closed) throw new Error('secure channel is closed')
     const encoded = encodeMessage(message)
-    try {
-      await this.sends.run(encoded.byteLength, async () => {
+    await this.sends.run(encoded.byteLength, async () => {
+      try {
+        if (this.tunnel.lease && !this.tunnel.lease.valid()) throw new Error('Control lease expired')
         if (this.closed) throw new Error('Secure channel closed')
-        for (const plaintext of this.outgoing.encode(encoded)) {
+        const frames = this.outgoing.encode(encoded)
+        const paced = encoded.byteLength > MAX_SECURE_MESSAGE_BYTES
+          ? paceRelayFragments(frames, () => this.mode === 'Relay')
+          : frames
+        for await (const plaintext of paced) {
           if (this.closed) throw new Error('Secure channel closed')
           const ciphertext = this.tunnel.noise.encrypt(plaintext)
           const frameCounter = Number(this.tunnel.noise.sendingCounter() - 1n)
@@ -1801,11 +1805,11 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
             await this.transmit(ciphertext)
           }
         }
-      })
-    } catch (error) {
-      await this.close().catch(() => undefined)
-      throw error
-    }
+      } catch (error) {
+        await this.close().catch(() => undefined)
+        throw error
+      }
+    })
   }
 
   onMessage(handler: (message: RemoteMessage) => void): () => void {
