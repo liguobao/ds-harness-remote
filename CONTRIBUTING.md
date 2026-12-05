@@ -27,7 +27,6 @@ For deep architectural invariants and coding-agent rules, see [`AGENTS.md`](AGEN
 
 ### Out of scope
 
-- `examples/mock-host` is a frozen legacy-protocol interop tool; do not add new features there.
 - Multi-account servers, Remote Web session UIs, Admin frontends/backends, databases/migrations/queues, and Kubernetes/Terraform setups are out of scope for this repository. [`docs/server.md`](docs/server.md) documents the full hosted service design for protocol reference and does not represent implemented features of `apps/server`.
 
 ## Prerequisites and quick start
@@ -84,14 +83,14 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 ### Committed generated artifacts vs. ignored outputs
 
 - **Must be rebuilt and committed together with source changes**: Whenever you modify `packages/plugin` or any shared package it bundles (`packages/{protocol,crypto,webrtc,client-core}`), rebuild the packages with `pnpm --filter './packages/**' -r build` (the plugin bundler consumes compiled `dist/` outputs from shared packages), verify with `node scripts/verify-dsh-plugin.mjs`, and commit the updated `packages/plugin/dist/index.js` and `packages/plugin/dist/client.github.js`. Before pushing, confirm `git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/client.github.js` stays clean after the full production build.
-- **Keep out of Git (ignored outputs)**: `packages/plugin/dist/client.js` (generated during build and checked by `verify-dsh-plugin.mjs`, but ignored by Git), `packages/app-core/src/generated/`, `apps/android/src/generated/`, `apps/server/data/`, `.env`, `apps/harmony/build-profile.local.json5`, `*.hap`, `*.tgz`, `artifacts/`, and `docs/screenshots/`.
+- **Keep out of Git (ignored outputs)**: `packages/plugin/dist/client.js` (generated during build and checked by `verify-dsh-plugin.mjs`, but ignored by Git), `packages/app-core/src/generated/`, `apps/server/data/`, `.env`, `apps/harmony/build-profile.local.json5`, `*.hap`, `*.tgz`, `artifacts/`, and `docs/screenshots/`.
 - **Root manifest invariants**: Do not add `scripts`, `private: true`, or `repository.directory` to the root `package.json`. Keep `package.json`, `dsh-plugin.json`, `packages/plugin/package.json`, `packages/plugin/dsh-plugin.json`, and `packages/plugin/src/version.ts` consistent with [`scripts/verify-dsh-plugin.mjs`](scripts/verify-dsh-plugin.mjs) and [`AGENTS.md`](AGENTS.md).
 
 ## Testing and optional checks
 
 - **Test runner and discovery**: Workspace TypeScript/JavaScript packages use **Vitest** with default test discovery (no standalone `vitest.config.*` files). `packages/tui-plugin`'s `test` script runs `node scripts/verify-bundle.mjs` for bundle/dependency contract checks.
 - **Scoped runs**: Run `pnpm --filter <name-or-path> check` and `pnpm --filter <name-or-path> test` while iterating. Note that `packages/app-core`'s `check` and `test` automatically run `build:renderers` and `verify:workspace`, and `packages/plugin`'s `build`, `check`, and `test` prepend `verify-version-sync.mjs`.
-- **Mobile tests**: `apps/android` and `apps/ios` do not define a `test` script in their `package.json`; shared mobile unit tests live in `packages/app-core`. The standalone Android notification locale test (`apps/android/tests/live-task-notification-locales.test.ts`) is not wired into `pnpm -r test` and can be run directly with `pnpm exec vitest run apps/android/tests/live-task-notification-locales.test.ts`.
+- **Mobile tests** run from the repository root with `pnpm --filter @dsh-remote/app-core test` for both Android and iOS.
 - **HarmonyOS Node-side checks** (not part of `pnpm -r test`, run by CI's `quality` job):
   ```bash
   pnpm exec vitest run apps/harmony/tests
@@ -119,7 +118,7 @@ Avoid brittle unit tests for static copy, icons, colors, layout, or source-text 
 This repository uses lightweight static checks and editor defaults without a dedicated formatter or Git hooks:
 
 - **Editor and line endings**: [`.editorconfig`](.editorconfig) sets UTF-8, LF line endings, 2-space indentation, final newlines, and trailing-whitespace trimming, with per-file overrides for `*.md`, `*.patch`, `packages/plugin/dist/*.js`, and `Makefile`. [`.gitattributes`](.gitattributes) enforces LF for `*.sh` scripts and preserves whitespace exemptions for generated plugin bundles and `*.patch` files.
-- **TypeScript and React linting**: [`.oxlintrc.json`](.oxlintrc.json) configures type-aware **Oxlint** (`oxlint` + `oxlint-tsgolint`), run via `pnpm exec oxlint --type-aware --quiet packages apps scripts`. Error-level rules enforce `react/rules-of-hooks`, `typescript/no-floating-promises`, `typescript/no-misused-promises` (with `checksVoidReturn.attributes: false`), and a curated set of core correctness rules (such as `no-debugger`, `no-unreachable`, and `no-dupe-keys`); `react/exhaustive-deps` and `eslint/no-unused-vars` (`_` prefix ignored) are warnings. Generated/vendored/native directories (such as `dist/`, `generated/`, `vendor/`, `apps/harmony/`, `examples/mock-host/`, and `fixtures/`) are ignored, and overrides for `**/tests/**`, `*.test.ts(x)`, and `scripts/transport-bench/**` relax `react/rules-of-hooks` and `typescript/no-misused-promises` (see [`.oxlintrc.json`](.oxlintrc.json) for the full list).
+- **TypeScript and React linting**: [`.oxlintrc.json`](.oxlintrc.json) configures type-aware **Oxlint** (`oxlint` + `oxlint-tsgolint`), run via `pnpm exec oxlint --type-aware --quiet packages apps scripts`. Error-level rules enforce `react/rules-of-hooks`, `typescript/no-floating-promises`, `typescript/no-misused-promises` (with `checksVoidReturn.attributes: false`), and a curated set of core correctness rules (such as `no-debugger`, `no-unreachable`, and `no-dupe-keys`); `react/exhaustive-deps` and `eslint/no-unused-vars` (`_` prefix ignored) are warnings. Generated/vendored/native directories (such as `dist/`, `generated/`, `vendor/`, `apps/harmony/`, and `fixtures/`) are ignored, and overrides for `**/tests/**`, `*.test.ts(x)`, and `scripts/transport-bench/**` relax `react/rules-of-hooks` and `typescript/no-misused-promises` (see [`.oxlintrc.json`](.oxlintrc.json) for the full list).
 - **What is not configured**: The repository does **not** configure ESLint, Prettier, Biome, `commitlint`, or Husky Git hooks. Strict TypeScript (`strict: true` in `tsconfig.base.json`, plus `noUncheckedIndexedAccess: true` in `packages/app-core`), Oxlint, ShellCheck (for tracked non-`zsh` `*.sh` scripts), and repository verification scripts form the static checks.
 
 Match the conventions of the subtree you edit rather than reformatting unrelated code:

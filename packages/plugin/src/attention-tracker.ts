@@ -23,6 +23,7 @@ import {
 import { isLiveSessionEventsHarnessVersion } from './harness-version.js'
 import type { SafeLogger } from './logging.js'
 import type { LocalTypertGateway } from './typert-gateway-contract.js'
+import type { TurnDiffLifecycleObserver } from './workspace-turn-diff.js'
 
 export const DEFAULT_ATTENTION_TOKEN_TTL_MS = 15 * 60_000
 export const MAX_ATTENTION_TOKENS = 128
@@ -98,6 +99,7 @@ export interface AttentionTrackerOptions {
   debounceMs?: number
   normalTurnMinMs?: number
   observerBackoffMs?: readonly number[]
+  turnDiff?: TurnDiffLifecycleObserver
 }
 
 interface StoredToken {
@@ -407,6 +409,12 @@ export class HostAttentionTracker implements AttentionBackendObserver {
 
   onSessionRunning(info: AttentionSessionInfo): void {
     if (this.closed) return
+    // DS-Bot owns reporting for its sessions: a harness-side duplicate would
+    // surface as a second notification titled with the raw fallback label.
+    if (this.isSuppressedHarnessSession(info.backend, info.sessionId)) return
+    if (info.backend === 'harness') {
+      this.options.turnDiff?.onTurnStarted(info.sessionId)
+    }
     const key = sessionItemId(info.backend, info.sessionId, info.acpAdapter)
     this.rememberMeta(key, info)
     if (!this.turnStartedAt.has(key)) this.turnStartedAt.set(key, this.now())
@@ -417,6 +425,17 @@ export class HostAttentionTracker implements AttentionBackendObserver {
 
   onSessionCompleted(info: AttentionSessionInfo & { failed?: boolean; durationMs?: number }): void {
     if (this.closed) return
+    // Keep bookkeeping consistent even when the harness item itself is suppressed:
+    // a leaked harnessTurnFailed entry would resurface as a stale failed item once
+    // the bot ownership mapping is rebuilt.
+    if (this.isSuppressedHarnessSession(info.backend, info.sessionId)) {
+      this.harnessTurnFailed.delete(info.sessionId)
+      this.turnStartedAt.delete(sessionItemId('harness', info.sessionId))
+      return
+    }
+    if (info.backend === 'harness') {
+      this.options.turnDiff?.onTurnEnded(info.sessionId, info.failed === true ? 'failed' : 'completed')
+    }
     const key = sessionItemId(info.backend, info.sessionId, info.acpAdapter)
     this.rememberMeta(key, info)
     const startedAt = this.turnStartedAt.get(key)
@@ -435,6 +454,9 @@ export class HostAttentionTracker implements AttentionBackendObserver {
 
   onSessionCancelled(backend: AttentionBackend, sessionId: string, acpAdapter?: string): void {
     if (this.closed) return
+    if (backend === 'harness' && !this.isSuppressedHarnessSession(backend, sessionId)) {
+      this.options.turnDiff?.onTurnEnded(sessionId, 'stopped')
+    }
     const key = sessionItemId(backend, sessionId, acpAdapter)
     this.turnStartedAt.delete(key)
     this.harnessTurnFailed.delete(sessionId)
@@ -442,6 +464,7 @@ export class HostAttentionTracker implements AttentionBackendObserver {
     if (existing !== undefined && existing.status === 'running') {
       this.removeItem(key)
     }
+    if (this.isSuppressedHarnessSession(backend, sessionId)) return
   }
 
   onSessionRemoved(backend: AttentionBackend, sessionId: string, acpAdapter?: string): void {
@@ -835,6 +858,49 @@ export class HostAttentionTracker implements AttentionBackendObserver {
         }
       }
     }
+
+    this.pruneSuppressedHarnessItems()
+  }
+
+  /** True when the given session belongs to a DS-Bot bot/room/task. */
+  private isBotOwnedSession(sessionId: string): boolean {
+    if (sessionId.length === 0) return false
+    if (this.taskOwnerBySessionId.has(sessionId)) return true
+    for (const entry of this.botNamesById.values()) {
+      if (entry.sessionId === sessionId) return true
+    }
+    for (const entry of this.roomNamesById.values()) {
+      if (entry.sessionId === sessionId) return true
+    }
+    return false
+  }
+
+  /** Harness events for bot-owned sessions never produce harness items. */
+  private isSuppressedHarnessSession(backend: AttentionBackend, sessionId: string): boolean {
+    return backend === 'harness' && this.isBotOwnedSession(sessionId)
+  }
+
+  /**
+   * Removes harness items for bot-owned sessions after the bot ownership map is
+   * (re)built, covering the cold-start window where a harness event arrived
+   * before the bot state was known. Running items are always dropped because the
+   * ds-bot channel is the authoritative reporter; unread completion items are
+   * only dropped when a ds-bot item for the same session already exists, so a
+   * unique completion notice is never silently swallowed.
+   */
+  private pruneSuppressedHarnessItems(): void {
+    const dsBotSessionIds = new Set<string>()
+    for (const item of this.items.values()) {
+      if (item.backend === 'ds-bot') dsBotSessionIds.add(item.sessionId)
+    }
+    for (const item of [...this.items.values()]) {
+      if (item.backend !== 'harness') continue
+      if (!this.isBotOwnedSession(item.sessionId)) continue
+      const unread = item.status === 'completed_unread' || item.status === 'failed_unread'
+      if (item.status === 'running' || (unread && dsBotSessionIds.has(item.sessionId))) {
+        this.removeItem(item.id)
+      }
+    }
   }
 
   private observeBotNotices(value: unknown): void {
@@ -909,6 +975,7 @@ export class HostAttentionTracker implements AttentionBackendObserver {
         })
       }
     }
+    this.pruneSuppressedHarnessItems()
   }
 
   // ── Lifecycle cleanup ─────────────────────────────────────────────────────

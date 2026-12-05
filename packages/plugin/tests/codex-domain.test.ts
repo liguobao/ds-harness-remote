@@ -2,7 +2,7 @@ import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, mkdir, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   CODEX_APP_TRANSFER_CHUNK_BYTES,
@@ -275,6 +275,34 @@ describe('CodexRemoteDomain', () => {
                 },
               }),
             ).rejects.toMatchObject({ code: 'CODEX_PATH_NOT_ALLOWED' })
+            const customDshHome = join(base, 'codex-dsh-home')
+            await mkdir(customDshHome, { recursive: true })
+            const prevDshHome = process.env.DSH_HOME
+            process.env.DSH_HOME = customDshHome
+            try {
+              const disallowedPaths = [
+                homedir(),
+                customDshHome,
+                ...(process.platform === 'win32' ? [] : ['/etc']),
+              ]
+              for (const [index, disallowed] of disallowedPaths.entries()) {
+                const callsBefore = app.calls.length
+                await expect(
+                  domain.call('connection-1', {
+                    method: 'project/create',
+                    params: {
+                      name: `Disallowed-${index}`,
+                      roots: [{ path: disallowed }],
+                      idempotencyKey: `018f47f6-5f5a-7b5a-8d74-2e797b4d74a${index}`,
+                    },
+                  }),
+                ).rejects.toMatchObject({ code: 'CODEX_PATH_NOT_ALLOWED' })
+                expect(app.calls).toHaveLength(callsBefore)
+              }
+            } finally {
+              if (prevDshHome === undefined) delete process.env.DSH_HOME
+              else process.env.DSH_HOME = prevDshHome
+            }
             await domain.close()
           },
         },
@@ -694,15 +722,16 @@ describe('CodexRemoteDomain', () => {
             const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
             await domain.start()
 
+            app.goal = { threadId: 'allowed-thread', status: 'active' }
             const tail = await domain.call('connection-1', {
               method: 'dsh/sessionHistory',
               params: { threadId: 'allowed-thread', maxMessages: 1 },
             })
-            expect(tail).toMatchObject({ cursor: 5, hasMore: true })
+            expect(tail).toMatchObject({ cursor: 5, hasMore: true, goalActive: true })
             expect(
               (tail as { records: Array<{ event: { seq: number } }> }).records.map((entry) => entry.event.seq),
             ).toEqual([3, 4, 5])
-            expect(app.calls.at(-1)).toEqual({
+            expect(app.calls.filter(call => call.method !== 'thread/goal/get').at(-1)).toEqual({
               method: 'thread/turns/list',
               params: { threadId: 'allowed-thread', limit: 25, sortDirection: 'asc', itemsView: 'full' },
             })
@@ -752,7 +781,7 @@ describe('CodexRemoteDomain', () => {
 
             expect(history).toMatchObject({ cursor: 5, hasMore: true })
             expect(app.calls.map((call) => call.method)).toContain('thread/turns/list')
-            expect(app.calls.at(-1)).toEqual({
+            expect(app.calls.filter(call => call.method !== 'thread/goal/get').at(-1)).toEqual({
               method: 'thread/read',
               params: { threadId: 'allowed-thread', includeTurns: true },
             })

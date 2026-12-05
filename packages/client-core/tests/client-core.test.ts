@@ -1,12 +1,13 @@
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createEvent, createRpcError, createRpcResponse, encodeMessage, REMOTE_COMPACTION_CAPABILITY } from '@dsh-remote/protocol'
+import { createEvent, createRpcError, createRpcResponse, decodeMessage, encodeMessage, NEGOTIATED_SECURE_MESSAGE_BYTES, REMOTE_COMPACTION_CAPABILITY } from '@dsh-remote/protocol'
 import { BaseTransport } from '@dsh-remote/webrtc'
 import {
   CodexRemoteClient,
   HarnessAlphaClient,
   RemoteClientCore,
   RemoteClientError,
+  RemoteGatewayError,
   RemoteTypertGateway,
   canReplayOversizedResponse,
   probeRemoteHostFeatures,
@@ -40,6 +41,24 @@ const cleanupContract1 = () => {
 afterEach(cleanupContract1)
 
 describe('RemoteClientCore', () => {
+  it.each([false, true])('negotiates larger messages only when the Host accepts: %s', async supported => {
+    const transport = Object.assign(new LoopbackTransport(), { enableLargeSecureMessages: vi.fn() })
+    const client = new RemoteClientCore(transport)
+    await client.connect()
+    const pending = client.negotiateSecureMessageLimit()
+    const request = decodeMessage(transport.sent[0]!)
+    expect(request.payload).toEqual({
+      method: 'remote.secure.negotiate', params: { maxMessageBytes: NEGOTIATED_SECURE_MESSAGE_BYTES },
+    })
+    expect(transport.enableLargeSecureMessages).not.toHaveBeenCalled()
+    transport.push(encodeMessage(supported
+      ? createRpcResponse(request.id, { maxMessageBytes: NEGOTIATED_SECURE_MESSAGE_BYTES })
+      : createRpcError(request.id, 'METHOD_NOT_FOUND', 'Unsupported')))
+    await pending
+    expect(transport.enableLargeSecureMessages.mock.calls).toEqual(supported ? [['incoming'], ['outgoing']] : [])
+    await client.close()
+  })
+
   it('preserves terminal close reasons for recovery and notifies only once', async () => {
     const transport = new LoopbackTransport()
     const client = new RemoteClientCore(transport)
@@ -1226,6 +1245,39 @@ class ScriptedCore {
 }
 
 describe('HarnessAlphaClient', () => {
+  it('requires workspaceId or cwd on sessionCreate and rejects empty payloads locally', async () => {
+    await runScenarios([
+      { name: 'no arguments', args: [] as [string?, string?] },
+      { name: 'empty workspaceId', args: [''] as [string?, string?] },
+      { name: 'whitespace workspaceId and cwd', args: ['   ', '   '] as [string?, string?] },
+    ].map(({ name, args }) => ({
+      name: `rejects ${name}`,
+      run: async () => {
+        const core = new ScriptedCore()
+        const rpc = vi.spyOn(core, 'rpc')
+        const client = new HarnessAlphaClient(core as unknown as RemoteClientCore)
+        await expect(client.sessionCreate(...args)).rejects.toSatisfy(
+          (err: unknown) => err instanceof RemoteGatewayError && err.code === 'INVALID_MESSAGE',
+        )
+        expect(rpc).not.toHaveBeenCalled()
+        await client.close()
+      },
+    })))
+
+    const core = new ScriptedCore()
+    const rpc = vi.spyOn(core, 'rpc')
+      .mockResolvedValueOnce({ ok: true, value: { sessionId: 's-ws' } })
+      .mockResolvedValueOnce({ ok: true, value: { sessionId: 's-cwd' } })
+    const client = new HarnessAlphaClient(core as unknown as RemoteClientCore)
+    await expect(client.sessionCreate('ws-1')).resolves.toEqual({ sessionId: 's-ws' })
+    await expect(client.sessionCreate(undefined, '/repo')).resolves.toEqual({ sessionId: 's-cwd' })
+    expect(rpc.mock.calls.map(([method, params]) => [method, params])).toEqual([
+      ['harness.remote.call', { endpoint: 'session/create', payload: { args: { request: { workspaceId: 'ws-1' } } } }],
+      ['harness.remote.call', { endpoint: 'session/create', payload: { args: { request: { cwd: '/repo' } } } }],
+    ])
+    await client.close()
+  })
+
   it('sets schedule activity through the official edit request and rejects conflicts', async () => {
     const core = new ScriptedCore()
     const updatedAt = '2026-10-29T08:00:00.000Z'

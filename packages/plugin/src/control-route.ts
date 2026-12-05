@@ -16,6 +16,7 @@ export const CONTROL_FALLBACK_RPC_PREFIX = '/ds-harness-remote-control'
 
 /** Loopback control endpoint carrying the status event stream. */
 export const STATUS_STREAM_ENDPOINT = 'status.events'
+const DOWNLOAD_TICKET_PATH = /^workspace\.download\/([0-9a-f-]{36})$/u
 
 /** Full URL path of the loopback status event stream. */
 export const STATUS_STREAM_PATH = `${CONTROL_RPC_PREFIX}/${STATUS_STREAM_ENDPOINT}`
@@ -66,12 +67,13 @@ export function registerControlRoute(
   handler: ControlRouteHandler,
   webServer?: HostWebServerLike,
   statusStream?: ControlStatusStreamLike,
+  serveDownload?: (ticket: string, response: ServerResponse) => Promise<void>,
 ): () => Promise<void> {
   if (webServer !== undefined) {
     // DSH 0.2.3+ authorizes `auth: 'required'` routes inside `webServer` and
     // hands the admitted Peer as the third handler argument; older hosts omit
     // the Peer and authorize through `connection.requestRejection` (or `admit`).
-    const primary = registerWebRoute(webServer, CONTROL_RPC_PREFIX, connection, handler, statusStream)
+    const primary = registerWebRoute(webServer, CONTROL_RPC_PREFIX, connection, handler, statusStream, serveDownload)
     if (primary !== undefined) {
       return async () => {
         statusStream?.close()
@@ -82,7 +84,7 @@ export function registerControlRoute(
     // 0.2.2-rc.3 that helper is itself a `webServer.register()` call for the
     // channel, so both attempts are rejected on a prefix conflict. Use a
     // prefix this plugin owns instead.
-    const alternate = registerWebRoute(webServer, CONTROL_FALLBACK_RPC_PREFIX, connection, handler, statusStream)
+    const alternate = registerWebRoute(webServer, CONTROL_FALLBACK_RPC_PREFIX, connection, handler, statusStream, serveDownload)
     if (alternate !== undefined) {
       console.warn('ds-harness-remote: Web server control route rejected; using the owned alternate prefix.')
       return async () => {
@@ -128,13 +130,14 @@ function registerWebRoute(
   connection: HostConnectionHandleLike,
   handler: ControlRouteHandler,
   statusStream?: ControlStatusStreamLike,
+  serveDownload?: (ticket: string, response: ServerResponse) => Promise<void>,
 ): (() => void | Promise<void>) | undefined {
   try {
     return webServer.register({
       kind: 'prefix',
       path,
       auth: 'required',
-      handler: (req, res, peer) => handleControlRequest(connection, handler, req, res, path, statusStream, peer),
+      handler: (req, res, peer) => handleControlRequest(connection, handler, req, res, path, statusStream, peer, serveDownload),
     })
   } catch (error) {
     console.warn(
@@ -157,6 +160,7 @@ async function handleControlRequest(
   channel: string,
   statusStream?: ControlStatusStreamLike,
   admittedPeer?: HostAdmittedPeerLike,
+  serveDownload?: (ticket: string, response: ServerResponse) => Promise<void>,
 ): Promise<void> {
   const rejection = requestRejectionStatus(connection, req, admittedPeer)
   if (rejection !== undefined) {
@@ -168,6 +172,11 @@ async function handleControlRequest(
   const endpoint = endpointFromPath(channel, new URL(req.url ?? '/', 'http://dsh.internal').pathname)
   if (req.method === 'GET' && endpoint === STATUS_STREAM_ENDPOINT && statusStream !== undefined) {
     await statusStream.handle(res)
+    return
+  }
+  const download = req.method === 'GET' ? DOWNLOAD_TICKET_PATH.exec(endpoint ?? '') : null
+  if (download && serveDownload) {
+    await serveDownload(download[1]!, res)
     return
   }
   if (req.method !== 'POST' || endpoint === undefined) {

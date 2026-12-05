@@ -1,8 +1,9 @@
 import { ArrowUp, CircleStop, Plus, X, Zap } from 'lucide-react-native'
-import { useMemo, useState, type ReactNode, type RefObject } from 'react'
-import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { ActivityIndicator, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native'
 import { strings } from '../../locales/i18n'
 import type { RemoteSession } from '../../types'
+import { useComposerDraftMirror } from './composer-input-mirror'
 import { MentionPopover, splitDraftSegments, type MentionGroup } from '../../ui/mention-popover'
 import { formatQuoteDraftSnippet } from '../../ui/quote-helpers'
 import { QuoteMarkIcon } from '../../ui/quote-preview'
@@ -10,7 +11,7 @@ import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { ExpandCornerIcon } from '../../ui/composer-expand-icons'
 import { triggerLightHaptic } from '../../ui/haptics'
-import { nextStackedOverflowLength, shouldShowExpandCorner, shouldUseStackedComposer } from './composer-gate'
+import { demotedOverflowLength, nextStackedOverflowLength, SAFE_INLINE_LENGTH, shouldShowExpandCorner, shouldUseStackedComposer, singleLineOverflowThreshold } from './composer-gate'
 import { createStyles } from './styles'
 
 type BackendChatTextKeys = Record<
@@ -83,7 +84,10 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const { composerInputRef, mentionType, mentionGroups, selection, closeMention, onChangeText, onSelectionChange } = input
-  const draftSegments = useMemo(() => (highlightMentionTokens ? splitDraftSegments(draft) : []), [draft, highlightMentionTokens])
+  // Display mirror: the store round-trip can commit a frame late, and on
+  // Android a late commit flashes the pre-edit text back into the field.
+  const { localDraft, localDraftRef, report } = useComposerDraftMirror(draft, onChangeText)
+  const draftSegments = useMemo(() => (highlightMentionTokens ? splitDraftSegments(localDraft) : []), [localDraft, highlightMentionTokens])
   const hasTokens = useMemo(
     () => highlightMentionTokens && draftSegments.some(segment => segment.token),
     [draftSegments, highlightMentionTokens],
@@ -105,16 +109,45 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
   const resolvedPlaceholder = placeholder ?? strings.chat[backendTextKeys.placeholder]
   const [contentHeight, setContentHeight] = useState(0)
   const [stackedOverflowLength, setStackedOverflowLength] = useState<number | null>(null)
+  // Both sides of the gate follow the system font scale: the single-line height
+  // grows with the scaled line height, and the guaranteed-single-line length
+  // shrinks with the scaled glyph width. `useWindowDimensions` keeps this
+  // reactive when the user changes the font size while the composer is mounted.
+  const { fontScale } = useWindowDimensions()
+  const oneLineContentHeight = singleLineOverflowThreshold(fontScale)
+  const demoteAtLength = Math.max(1, Math.floor(SAFE_INLINE_LENGTH / fontScale))
+  // Draft length whose demote proved wrong (the inline slot wrapped anyway);
+  // prevents a demote/promote ping-pong on very narrow slots.
+  const blockedDemoteLengthRef = useRef<number | null>(null)
+  // Re-evaluate the exit on every keystroke: `onContentSizeChange` only fires
+  // when the content size changes, so deleting characters inside an unchanged
+  // line emits nothing. Also resets the latch synchronously when the draft
+  // empties instead of waiting for an event that may never arrive.
+  useLayoutEffect(() => {
+    // A length that wrapped once stays wrapped until the draft grows again, so
+    // the same demote is never retried at that length.
+    const blocked = blockedDemoteLengthRef.current
+    const stale = blocked !== null && (localDraft.length === 0 || localDraft.length > blocked)
+    const blockedDemoteLength = stale ? null : blocked
+    if (stale) blockedDemoteLengthRef.current = null
+    setStackedOverflowLength(prev => {
+      if (prev === null) return null
+      // A system font-size change moves both ends of the gate: clamp the latch
+      // to the new guaranteed length so it cannot demote into a wrap.
+      const latch = Math.min(prev, demoteAtLength)
+      return demotedOverflowLength({ draft: localDraft, currentOverflowLength: latch, blockedDemoteLength })
+    })
+  }, [localDraft, demoteAtLength])
   const hasQuotes = quotes !== undefined && quotes.length > 0
-  const effectiveContentHeight = draft.length === 0 ? 0 : contentHeight
-  const effectiveOverflowLength = draft.length === 0 ? null : stackedOverflowLength
+  const effectiveContentHeight = localDraft.length === 0 ? 0 : contentHeight
+  const effectiveOverflowLength = localDraft.length === 0 ? null : stackedOverflowLength
   const isStacked = shouldUseStackedComposer({
-    draft,
+    draft: localDraft,
     hasQuotes,
     overflowLength: effectiveOverflowLength,
   })
   const showExpand = isStacked && onOpenExpand !== undefined && shouldShowExpandCorner({
-    draft,
+    draft: localDraft,
     contentHeight: effectiveContentHeight,
   })
   const showStopAndSend = (replyActive || commandRunning) && hasComposerContent
@@ -168,23 +201,33 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
               style={[
                 styles.composerInput,
                 isStacked && styles.composerInputStacked,
-                draft.length === 0 && styles.composerInputEmpty,
+                localDraft.length === 0 && styles.composerInputEmpty,
                 compactComposer && { maxHeight: composerInputMaxHeight },
               ]}
-              value={!hasTokens ? draft : undefined}
-              onChangeText={onChangeText}
+              value={!hasTokens ? localDraft : undefined}
+              onChangeText={report}
               onSelectionChange={onSelectionChange}
               onContentSizeChange={(event) => {
                 const nextHeight = event.nativeEvent.contentSize.height
                 setContentHeight(nextHeight)
+                const draft = localDraftRef.current
+                const draftLength = draft.length
+                // Still inline and still wrapping at this length: the demote was
+                // wrong (narrow slot / large font). Record it outside the state
+                // updater — updaters must stay pure and may be replayed.
+                const wrappedWhileInline = !isStacked && draftLength > 0 && nextHeight > oneLineContentHeight
+                if (wrappedWhileInline) blockedDemoteLengthRef.current = draftLength
                 setStackedOverflowLength(prev => nextStackedOverflowLength({
                   draft,
                   contentHeight: nextHeight,
+                  singleLineContentHeight: oneLineContentHeight,
+                  demoteAtLength,
+                  blockedDemoteLength: wrappedWhileInline ? draftLength : blockedDemoteLengthRef.current,
                   currentOverflowLength: prev,
                 }))
               }}
               onKeyPress={({ nativeEvent }) => {
-                if (nativeEvent.key === 'Backspace' && draft.length === 0 && quotes && quotes.length > 0) {
+                if (nativeEvent.key === 'Backspace' && localDraftRef.current.length === 0 && quotes && quotes.length > 0) {
                   onRemoveQuote?.(quotes.length - 1)
                 }
               }}
@@ -300,12 +343,12 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
         </View>
       </View>
     </View>
-    {draft.length > LONG_DRAFT_HINT && (
-      <Text style={styles.composerHint}>{strings.chat.draftLong(draft.length)}</Text>
+    {localDraft.length > LONG_DRAFT_HINT && (
+      <Text style={styles.composerHint}>{strings.chat.draftLong(localDraft.length)}</Text>
     )}
     {/* The draft survives a carrier drop; say so instead of silently
         swallowing an offline send tap (the primary action stays disabled). */}
-    {!connected && (draft.length > 0 || hasComposerContent) && (
+    {!connected && (localDraft.length > 0 || hasComposerContent) && (
       <Text accessibilityLiveRegion="polite" style={[styles.composerHint, styles.composerHintWarning]}>{strings.chat.offlineSendBlocked}</Text>
     )}
   </>

@@ -1,15 +1,17 @@
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, open, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join, parse } from 'node:path'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
 import { HostSessionListCache } from '../src/session-list-cache.js'
 import { CodexWorkspaceBridge, type RemoteTerminalProcess, type RemoteTerminalSpawner } from '../src/codex-workspace-bridge.js'
 import { TerminalPolicy } from '../src/terminal-policy.js'
-import { RpcError } from '../src/rpc-router.js'
+import { RpcError, RpcRouter } from '../src/rpc-router.js'
+import { RemoteTypertGateway } from '../src/remote-typert-gateway.js'
+import type { RemoteClientCore } from '@dsh-remote/client-core'
 import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
-import { MAX_SECURE_MESSAGE_BYTES } from '@dsh-remote/protocol'
+import { createRpcRequest, decodeMessage, encodeMessage, HARNESS_API_TRANSFER_CHUNK_BYTES, MAX_SECURE_MESSAGE_BYTES, type RpcMethod, type RpcResponsePayload } from '@dsh-remote/protocol'
 
 describe('HarnessRemoteBridge', () => {
   it('forwards official plugin configuration and enablement with native outcomes', async () => {
@@ -687,6 +689,84 @@ describe('HarnessRemoteBridge', () => {
     })))
   })
 
+  it('rejects disallowed workspace paths and empty session creation', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-remote-guard-'))
+    const customDshHome = join(root, 'custom-dsh-home')
+    const projectDir = join(root, 'project')
+    await mkdir(projectDir, { recursive: true })
+    const prevDshHome = process.env.DSH_HOME
+    process.env.DSH_HOME = customDshHome
+    try {
+      const home = homedir()
+      const disallowedPaths = [
+        { name: 'homedir', path: home },
+        { name: 'default .dsh', path: join(home, '.dsh') },
+        { name: 'default .dsh/skills', path: join(home, '.dsh', 'skills') },
+        { name: 'custom DSH_HOME', path: customDshHome },
+        { name: 'custom DSH_HOME child', path: join(customDshHome, 'storages') },
+        ...(process.platform === 'win32' ? [] : [{ name: 'system /etc', path: '/etc' }]),
+      ]
+      await runScenarios([
+        ...disallowedPaths.map(({ name, path }) => ({
+          name: `workspace/create rejects ${name}`,
+          run: async () => {
+            const dispatch = vi.fn()
+            const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined))
+            await expect(bridge.call({ endpoint: 'workspace/create', payload: { args: { request: { path } } } }))
+              .rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED' })
+            expect(dispatch).not.toHaveBeenCalled()
+          },
+        })),
+        ...[
+          { name: 'empty request', request: {} },
+          { name: 'blank workspaceId', request: { workspaceId: '   ' } },
+          { name: 'blank cwd', request: { cwd: '   ' } },
+          { name: 'relative cwd', request: { cwd: 'relative/project' } },
+          { name: 'root cwd', request: { cwd: parse(tmpdir()).root } },
+        ].map(({ name, request }) => ({
+          name: `session/create rejects ${name}`,
+          run: async () => {
+            const dispatch = vi.fn()
+            const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined))
+            await expect(bridge.call({ endpoint: 'session/create', payload: { args: { request } } }))
+              .rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+            expect(dispatch).not.toHaveBeenCalled()
+          },
+        })),
+        ...disallowedPaths.map(({ name, path }) => ({
+          name: `session/create rejects disallowed cwd (${name})`,
+          run: async () => {
+            const dispatch = vi.fn()
+            const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined))
+            await expect(bridge.call({ endpoint: 'session/create', payload: { args: { request: { cwd: path } } } }))
+              .rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED' })
+            expect(dispatch).not.toHaveBeenCalled()
+          },
+        })),
+        {
+          name: 'session/create forwards valid workspaceId and valid cwd',
+          run: async () => {
+            const dispatch = vi.fn(async () => ({ ok: true as const, value: { sessionId: 's-1' } }))
+            const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined))
+            await expect(bridge.call({
+              endpoint: 'session/create',
+              payload: { args: { request: { workspaceId: 'ws-1' } } },
+            })).resolves.toEqual({ ok: true, value: { sessionId: 's-1' } })
+            await expect(bridge.call({
+              endpoint: 'session/create',
+              payload: { args: { request: { cwd: projectDir } } },
+            })).resolves.toEqual({ ok: true, value: { sessionId: 's-1' } })
+            expect(dispatch).toHaveBeenCalledTimes(2)
+          },
+        },
+      ])
+    } finally {
+      if (prevDshHome === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = prevDshHome
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('creates missing Host folders before forwarding workspace/create', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-remote-workspace-create-'))
     // Windows normalizes trailing spaces; use an ordinary spaced name there.
@@ -1088,6 +1168,68 @@ describe('HarnessRemoteBridge', () => {
           .resolves.toMatchObject({ ok: true, value: { data: expectedData } })
       },
     })))
+  })
+
+  it('negotiates desktop workspace binary reads with the Base64 fallback', async () => {
+    await runScenarios([
+      { name: 'new client and Host exchange raw chunks', newHost: true },
+      { name: 'new client keeps JSON with an old Host', newHost: false },
+    ].map(({ name, newHost }) => ({ name, run: async () => {
+      const data = Uint8Array.from({ length: HARNESS_API_TRANSFER_CHUNK_BYTES + 3 }, (_, index) => index % 251)
+      const dispatch = vi.fn(async () => ({
+        ok: true as const,
+        value: { data: null, bytes: data.byteLength, eof: true },
+        attachments: [{ path: ['data'], bytes: data }],
+      }))
+      const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(), undefined, newHost ? '0.2.2-rc.5' : '0.2.0-rc.1')
+      const router = new RpcRouter(undefined, undefined, undefined, bridge)
+      const wireSizes: number[] = []
+      const rpc = vi.fn(async (method: RpcMethod, params: unknown) => {
+        const response = await router.handle(createRpcRequest(method, params))
+        expect(response.type).toBe('rpc.response')
+        const encoded = encodeMessage(response)
+        if (method === 'workspace.read.binary.chunk') wireSizes.push(encoded.byteLength)
+        return (decodeMessage(encoded).payload as RpcResponsePayload).result
+      })
+      const client = new RemoteTypertGateway({ rpc } as unknown as RemoteClientCore)
+      await expect(client.dispatch('workspaceFiles/readBytes', { args: { path: 'preview.png', options: {} } }, new AbortController().signal))
+        .resolves.toEqual({ ok: true, value: { data, bytes: data.byteLength, eof: true } })
+      expect(dispatch).toHaveBeenCalledOnce()
+      expect(rpc.mock.calls.map(([method]) => method)).toEqual(newHost
+        ? ['harness.transport.describe', 'workspace.read.binary.open', 'workspace.read.binary.chunk', 'workspace.read.binary.chunk', 'harness.remote.transfer.close']
+        : ['harness.transport.describe', 'harness.remote.call'])
+      if (newHost) {
+        expect(wireSizes[0]).toBeLessThan(HARNESS_API_TRANSFER_CHUNK_BYTES + 4096)
+        expect(wireSizes[1]).toBeLessThan(4096)
+        const payload = { args: { path: 'preview.png', options: {} } }
+        const legacyResult = await rpc('harness.remote.call', { endpoint: 'workspaceFiles/readBytes', payload })
+        expect(legacyResult).toMatchObject({ ok: true, value: { data: Buffer.from(data).toString('base64') } })
+        const opened = await bridge.openBinaryWorkspaceRead({ payload })
+        if (opened.kind !== 'chunked') throw new Error('Expected a binary transfer')
+        const { transferId } = opened
+        expect(() => bridge.readTransfer({ transferId, index: 0 })).toThrow(expect.objectContaining({ code: 'TRANSFER_NOT_FOUND' }))
+        expect(() => bridge.readBinaryWorkspaceChunk({ transferId, index: 1 })).toThrow(expect.objectContaining({ code: 'INVALID_MESSAGE' }))
+        expect(() => bridge.readBinaryWorkspaceChunk({ transferId, index: 0 })).toThrow(expect.objectContaining({ code: 'TRANSFER_NOT_FOUND' }))
+      }
+    } })))
+  })
+
+  it('revokes oversized binary previews when the connection loses its higher transfer limit', async () => {
+    const data = new Uint8Array(20 * 1024 * 1024 + 1)
+    let member = true
+    const bridge = new HarnessRemoteBridge(
+      gateway({ dispatch: vi.fn(async () => ({ ok: true as const, value: { data } })) }),
+      vi.fn(), undefined, '0.2.2-rc.5', undefined, undefined, undefined,
+      undefined, undefined, undefined, undefined, undefined, undefined,
+      { mode: () => 'Relay', member: () => member },
+    )
+    const opened = await bridge.openBinaryWorkspaceRead({ payload: { args: { path: 'preview.png', options: {} } } })
+    if (opened.kind !== 'chunked') throw new Error('Expected a binary transfer')
+    const { transferId } = opened
+    expect(bridge.readBinaryWorkspaceChunk({ transferId, index: 0 }).data.byteLength).toBe(HARNESS_API_TRANSFER_CHUNK_BYTES)
+    member = false
+    expect(() => bridge.readBinaryWorkspaceChunk({ transferId, index: 1 })).toThrow(expect.objectContaining({ code: 'WORKSPACE_TOO_LARGE' }))
+    expect(() => bridge.readBinaryWorkspaceChunk({ transferId, index: 1 })).toThrow(expect.objectContaining({ code: 'TRANSFER_NOT_FOUND' }))
   })
 
   it('materializes official Gateway binary attachments before crossing the JSON carrier', async () => {
@@ -2079,6 +2221,41 @@ describe('HarnessRemoteBridge', () => {
             })
           },
         },
+        ...[
+          { name: 'ordinary Relay', mode: 'Relay', member: false, limit: 20 },
+          { name: 'member TURN', mode: 'TURN', member: true, limit: 32 },
+          { name: 'direct LAN', mode: 'LAN', member: false, limit: 32 },
+          { name: 'unknown transport', mode: undefined, member: true, limit: 20 },
+        ].map(({ name, mode, member, limit }) => ({
+          name: `preserves complete binary reads and enforces the ${name} limit`,
+          run: async () => {
+            const currentBridge = new HarnessRemoteBridge(
+              gateway({ dispatch }),
+              vi.fn(async () => undefined),
+              undefined,
+              '0.2.2-rc.5',
+              undefined,
+              undefined,
+              async () => root,
+              undefined, undefined, undefined, undefined, undefined, undefined,
+              { mode: () => mode, member: () => member },
+            )
+            const preview = await open(join(root, 'preview.png'), 'w')
+            try {
+              await preview.truncate(limit * 1024 * 1024)
+              const args = { workspaceFileScopeId: 'session-1', path: 'preview.png', options: {} }
+              await currentBridge.call({ endpoint: 'workspaceFiles/readBytes', payload: { args } })
+              expect(dispatch).toHaveBeenLastCalledWith('workspaceFiles/readBytes', { args }, expect.any(AbortSignal))
+              await preview.truncate(limit * 1024 * 1024 + 1)
+              await expect(currentBridge.call({
+                endpoint: 'workspaceFiles/readBytes',
+                payload: { args },
+              })).rejects.toMatchObject({ code: 'WORKSPACE_TOO_LARGE' })
+            } finally {
+              await preview.close()
+            }
+          },
+        })),
         {
           name: 'bounds oversized readBytes range.length to MAX_READ_BYTES',
           run: async () => {

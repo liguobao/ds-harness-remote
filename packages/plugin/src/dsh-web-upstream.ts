@@ -219,7 +219,7 @@ async function entryUrlBrowserCookie(origin: URL, entryAuth: DshWebEntryUrlAuth,
   return cookie
 }
 
-export function authorizeUpstream(request: OpenMessage, publicUrl: URL, cookie: string): OpenMessage | undefined {
+export function authorizeUpstream(request: OpenMessage, publicUrl: URL, cookie?: string): OpenMessage | undefined {
   let path: string
   try { path = decodeURIComponent(request.path.split('?')[0] ?? '') } catch { return }
   if (!path.startsWith('/') || path.startsWith('//') || /[%\\\u0000-\u0020\u007f?#]/.test(path)
@@ -235,11 +235,11 @@ export function authorizeUpstream(request: OpenMessage, publicUrl: URL, cookie: 
     if (lower === 'cookie' || lower === 'authorization' || lower === 'forwarded' || lower.startsWith('x-forwarded-')) continue
     headers.push([name, value])
   }
-  headers.push(['cookie', cookie])
+  if (cookie !== undefined) headers.push(['cookie', cookie])
   return { ...request, headers }
 }
 
-function stripResponseHeaders(headers: HeaderList): HeaderList {
+export function stripResponseHeaders(headers: HeaderList): HeaderList {
   return headers.filter(([name, value]) => name.toLowerCase() !== 'set-cookie'
     && !(name.toLowerCase() === 'location' && /[?&]token=/i.test(value)))
 }

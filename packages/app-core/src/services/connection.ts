@@ -1,9 +1,11 @@
 import { MEMBER_RELAY_UPLOAD_CAPABILITY } from '@dsh-remote/protocol'
 import {
   WORKSPACE_GIT_CAPABILITY,
+  WORKSPACE_GIT_TURN_CAPABILITY,
   ATTENTION_INBOX_CAPABILITY,
   ATTENTION_SIGNAL_CAPABILITY,
   DSH_WEB_CAPABILITY,
+  DSH_WEB_SERVICE_CAPABILITY,
   DSH_WEB_LAN_CAPABILITY,
   DSH_WEB_LAN_IPV6_CAPABILITY,
   LAN_UPLOAD_CAPABILITY,
@@ -85,9 +87,11 @@ export class AndroidRemoteConnection {
   private sameLinkIpv6Endpoints: readonly string[] = []
   private sameLinkIpv6PairProbe = false
   private dshWeb = false
+  private dshWebService = false
   private lanUploads?: LanUploadRoutes
   private sessionEventsSupported = false
   private workspaceGitSupported = false
+  private workspaceGitTurnsSupported = false
   private pluginRouteSupported = false
   private attentionInboxSupported = false
   private pushWakeSupported = false
@@ -239,6 +243,7 @@ export class AndroidRemoteConnection {
         this.codex = undefined
         this.sessionEventsSupported = false
         this.workspaceGitSupported = false
+        this.workspaceGitTurnsSupported = false
         this.attentionInboxSupported = false
         this.pushWakeSupported = false
         this.attentionClient = undefined
@@ -368,6 +373,7 @@ export class AndroidRemoteConnection {
   private applyBackendFeatures(core: RemoteClientCore, features: RemoteHostFeatures): void {
     this.sessionEventsSupported = features.sessionEvents
     this.workspaceGitSupported = features.capabilities.includes(WORKSPACE_GIT_CAPABILITY)
+    this.workspaceGitTurnsSupported = features.capabilities.includes(WORKSPACE_GIT_TURN_CAPABILITY)
     this.pluginRouteSupported = features.pluginRoute
     if (!this.pluginRouteSupported) this.botClient = undefined
     this.lanWeb = features.capabilities.includes(DSH_WEB_LAN_CAPABILITY)
@@ -377,6 +383,7 @@ export class AndroidRemoteConnection {
     this.attentionInboxSupported = features.capabilities.includes(ATTENTION_INBOX_CAPABILITY)
     this.attentionClient = createRemoteAttentionClient(createAttentionRpcTransport(core))
     this.dshWeb = features.capabilities.includes(DSH_WEB_CAPABILITY)
+    this.dshWebService = features.capabilities.includes(DSH_WEB_SERVICE_CAPABILITY)
     this.codexAvailable = features.capabilities.includes('codex.appserver.transfer.v1')
       && remoteWorkspaceTypeAvailable(features.capabilities, features.workspaceTypes, 'codex', 'codex.appserver.v1')
     if (this.codexAvailable) this.codex ??= new CodexRemoteClient(core, true)
@@ -513,6 +520,8 @@ export class AndroidRemoteConnection {
     return this.core !== undefined && (this.dshWeb || (this.lanWeb && (mode === 'LAN' || (this.lanWebIpv6 && mode === 'P2P'))))
   }
 
+  supportsDshWebService(): boolean { return this.core !== undefined && this.dshWebService }
+
   supportsDshWebTunnel(): boolean { return this.core !== undefined && this.dshWeb }
 
   supportsBinaryUpload(): boolean { return this.core !== undefined && this.binaryUploads }
@@ -578,6 +587,10 @@ export class AndroidRemoteConnection {
 
   hasWorkspaceGit(): boolean {
     return this.workspaceGitSupported
+  }
+
+  hasWorkspaceGitTurns(): boolean {
+    return this.workspaceGitTurnsSupported
   }
 
   hasCodex(): boolean {
@@ -740,6 +753,7 @@ export class AndroidRemoteConnection {
     this.codex = undefined
     this.codexAvailable = false
     this.workspaceGitSupported = false
+    this.workspaceGitTurnsSupported = false
     this.attentionInboxSupported = false
     this.pushWakeSupported = false
     this.attentionClient = undefined

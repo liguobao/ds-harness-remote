@@ -3,7 +3,7 @@
     "name": "DSH Remote",
     "slug": "dsh-remote",
     "scheme": "dshremote",
-    "version": "0.6.9",
+    "version": "0.6.10",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -11,7 +11,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "io.github.liguobao.dshremote",
-      "buildNumber": "77",
+      "buildNumber": "78",
       "infoPlist": {
         "NSSupportsLiveActivities": true,
         "NSLocalNetworkUsageDescription": "DSH Remote connects to trusted Harness hosts on your local network.",
@@ -63,7 +63,7 @@
           "backgroundColor": "#FFFFFF",
           "dark": {
             "image": "./assets/splash-brand-dark.png",
-            "backgroundColor": "#000000"
+            "backgroundColor": "#121212"
           }
         }
       ],

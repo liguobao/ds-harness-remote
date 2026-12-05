@@ -39,10 +39,17 @@ export function isFatalDshWebHttpError(
   }
 }
 
-export function DshWebScreen({ rpc, hostName, onClose }: {
+// These replies come from a Host that rejected the open or finished cleaning up.
+const DSH_WEB_OPEN_WITHOUT_LEASE = new Set([
+  'WEB_ENTITLEMENT_REQUIRED', 'MEMBERSHIP_REQUIRED', 'CONNECTION_NOT_FOUND',
+  'LOOPBACK_PORT_DENIED', 'TUNNEL_UNAVAILABLE',
+])
+
+export function DshWebScreen({ rpc, hostName, onClose, port }: {
   rpc: Rpc
   hostName: string
   onClose: () => void
+  port?: number
 }) {
   const chinese = useAppStore(state => state.language)?.startsWith('zh')
   const { colors } = useTheme()
@@ -63,7 +70,7 @@ export function DshWebScreen({ rpc, hostName, onClose }: {
     const openTunnel = () => {
       if (abort.signal.aborted) return
       shouldClose = true
-      void rpc('dsh.web.open', {}, abort.signal).then(
+      void rpc('dsh.web.open', port === undefined ? {} : { port }, abort.signal).then(
         result => {
           if (abort.signal.aborted) return
           try {
@@ -77,9 +84,11 @@ export function DshWebScreen({ rpc, hostName, onClose }: {
             setFailed(true)
           }
         },
-        () => {
+        (error: unknown) => {
           if (abort.signal.aborted) return
-          shouldClose = false
+          // Timeouts and lost responses can leave a lease active on the Host.
+          if (error instanceof Error && 'code' in error && typeof error.code === 'string'
+            && DSH_WEB_OPEN_WITHOUT_LEASE.has(error.code)) shouldClose = false
           setFailed(true)
         },
       )
@@ -87,6 +96,7 @@ export function DshWebScreen({ rpc, hostName, onClose }: {
 
     const startOpen = () => {
       if (abort.signal.aborted) return
+      if (port !== undefined) { openTunnel(); return }
       try {
         local = rpc.openLanWeb?.(() => { if (!abort.signal.aborted) setFailed(true) })
       } catch { setFailed(true); return }
@@ -137,7 +147,7 @@ export function DshWebScreen({ rpc, hostName, onClose }: {
         pendingCloseRef.current = tracked
       }
     }
-  }, [rpc, attempt])
+  }, [rpc, attempt, port])
 
   const retry = () => {
     setFailed(false)
@@ -164,7 +174,7 @@ export function DshWebScreen({ rpc, hostName, onClose }: {
         </form><script>document.forms[0].submit()</script>`,
     }
   }, [grant, grantUrl])
-  const openTitle = strings.dshWeb.open
+  const openTitle = port === undefined ? strings.dshWeb.open : `Web · ${port}`
   const title = loaded && !failed && grant
     ? `${hostName} · ${'close' in grant ? 'LAN' : 'CF Worker'}`
     : openTitle
@@ -173,7 +183,8 @@ export function DshWebScreen({ rpc, hostName, onClose }: {
     : strings.dshWeb.connecting
   return (
     <Modal visible onRequestClose={onClose} animationType="slide">
-      <SafeAreaView style={[styles.fill, { backgroundColor: colors.background }]}>
+      {/* TopBar pads the top inset itself; keeping the top edge here would double it. */}
+      <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.fill, { backgroundColor: colors.background }]}>
         <TopBar title={title} onBack={onClose} />
         {failed ? <ErrorBanner
           message={chinese ? '无法打开 DSH Web，请重试。' : 'Could not open DSH Web. Please try again.'}

@@ -745,6 +745,8 @@ describe('session upstream failure diagnostics', () => {
                   id: msg.id,
                   error: { code: -32601, message: 'Method not found' },
                 })}\n`)
+              } else if (msg.method === 'thread/goal/get') {
+                fake.stdout.write(`${JSON.stringify({ id: msg.id, result: { goal: null } })}\n`)
               } else if (msg.method === 'thread/read') {
                 const params = msg.params as { threadId?: string; includeTurns?: boolean }
                 if (params.threadId === 'outside-thread') {
@@ -823,6 +825,8 @@ describe('session upstream failure diagnostics', () => {
                 } else {
                   fake.stdout.write(`${JSON.stringify({ id: msg.id, result: { turn: { id: 'turn-live' } } })}\n`)
                 }
+              } else if (msg.id !== undefined) {
+                fake.stdout.write(`${JSON.stringify({ id: msg.id, error: { code: -32601, message: 'Method not found' } })}\n`)
               }
             }
           })

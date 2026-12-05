@@ -4,6 +4,7 @@ import type { LocaleKey, Translate } from './client-locale.js'
 import { en, localeNamespace, ru, uk, zh } from './client-locale.js'
 import { createRemoteSessionHeaderAction } from './client/header.js'
 import { useAccountVerification } from './client/account-verification.js'
+import { callControlChannel, controlChannelOrder, isMissingControlRoute } from './client/control-channel.js'
 import { ControlRouteUnavailableError, unwrapControlResult } from './client/control-result.js'
 import { pendingWorkspaceSelectionKey, storedWorkspaceSelection, workspacesReady } from './client/navigation.js'
 import { connectedProgress, connectionErrorMessage, messageOf } from './client/presentation.js'
@@ -25,10 +26,11 @@ import type {
   WorkspacesClientServiceLike,
 } from './client/types.js'
 import { createRemoteWorkspaceAction } from './client/workspaces.js'
-import { CONTROL_FALLBACK_RPC_PREFIX, CONTROL_RPC_PREFIX, STATUS_STREAM_PATH } from './control-route.js'
+import { STATUS_STREAM_PATH } from './control-route.js'
 import { createPluginRouteCatalogGuard, createPluginRouteFetch } from './plugin-route-client.js'
 import type { StatusFeed } from './status-stream.js'
 import { createStatusFeed } from './status-stream.js'
+import { installWorkspaceDownload, type WorkspaceDownloadMenus } from './client/workspace-download.js'
 import { installMessageFilePreview, type MessageFileConversation, type MessageFileSidebar } from './client/message-file-preview.js'
 import { subscribeRemoteRecovery } from './client-recovery.js'
 
@@ -379,42 +381,28 @@ window.__ModuleLoader__.load({
       }
       let controlRouteRetryAfter = 0
       let controlRouteBackoffIndex = 0
-      // The Host registers the primary prefix when it can; a Host whose primary
-      // prefix is already claimed answers on the owned alternate prefix
-      // instead (DSH 0.2.2-rc.3 cannot re-register the same prefix). Try the
-      // channel that last worked first, then the other one.
       let preferredControlChannel: string | undefined
-      const controlChannels = (): readonly string[] => preferredControlChannel === CONTROL_FALLBACK_RPC_PREFIX
-        ? [CONTROL_FALLBACK_RPC_PREFIX, CONTROL_RPC_PREFIX]
-        : [CONTROL_RPC_PREFIX, CONTROL_FALLBACK_RPC_PREFIX]
       const control = async <T,>(endpoint: string, payload: unknown = {}): Promise<T> => {
         if (endpoint === 'status' && (isHostcTunnel || Date.now() < controlRouteRetryAfter)) {
           return controlRouteUnavailableStatus() as T
         }
-        let result: ControlResult | undefined
-        let missingRoute = false
-        let lastError: unknown
-        for (const channel of controlChannels()) {
-          try {
-            result = await ctx.connection.rpc.call(channel, endpoint, payload)
-            preferredControlChannel = channel
-            controlRouteRetryAfter = 0
-            controlRouteBackoffIndex = 0
-            break
-          } catch (reason) {
-            lastError = reason
-            if (isMissingControlRoute(reason)) missingRoute = true
-          }
+        const outcome = await callControlChannel(
+          channel => ctx.connection.rpc.call(channel, endpoint, payload),
+          controlChannelOrder(preferredControlChannel),
+          isMissingControlRoute,
+        )
+        if (outcome.status === 'ok') {
+          preferredControlChannel = outcome.channel
+          controlRouteRetryAfter = 0
+          controlRouteBackoffIndex = 0
+          return unwrapControlResult(outcome.value, t('remoteRequestFailed')) as T
         }
-        if (result === undefined) {
-          if (!missingRoute) throw lastError
-          const delayMs = controlRouteBackoffStepsMs[Math.min(controlRouteBackoffIndex, controlRouteBackoffStepsMs.length - 1)]!
-          controlRouteBackoffIndex += 1
-          controlRouteRetryAfter = Date.now() + delayMs
-          if (endpoint === 'status') return controlRouteUnavailableStatus() as T
-          throw new ControlRouteUnavailableError(t('remoteControlUnavailable'))
-        }
-        return unwrapControlResult(result, t('remoteRequestFailed')) as T
+        if (outcome.status === 'error') throw outcome.error
+        const delayMs = controlRouteBackoffStepsMs[Math.min(controlRouteBackoffIndex, controlRouteBackoffStepsMs.length - 1)]!
+        controlRouteBackoffIndex += 1
+        controlRouteRetryAfter = Date.now() + delayMs
+        if (endpoint === 'status') return controlRouteUnavailableStatus() as T
+        throw new ControlRouteUnavailableError(t('remoteControlUnavailable'))
       }
       // One pushed status stream feeds every Host-status render in this page.
       // Hosts without the event stream keep answering the unary status control
@@ -435,16 +423,12 @@ window.__ModuleLoader__.load({
           'ds-harness-remote: attachment upload carrier')
       })
       ctx.effect(() => () => statusFeed.close(), 'ds-harness-remote: status stream')
-      ctx.effect(() => {
-        const unsubscribe = statusFeed.subscribe(status => {
-          document.documentElement.classList.toggle('dshRemoteBrowserUnavailable', status.mode === 'remote')
-        })
-        return () => {
-          unsubscribe()
-          document.documentElement.classList.remove('dshRemoteBrowserUnavailable')
-        }
-      }, 'ds-harness-remote: hide local browser entry in remote mode')
       ctx.effect(() => subscribeRemoteRecovery(statusFeed, () => ctx.connection.reconnect?.()), 'ds-harness-remote: carrier recovery')
+      if (!isHostcTunnel) ctx.inject(['contextMenus'], menuContext => {
+        const menus = menuContext.get<WorkspaceDownloadMenus>('contextMenus')
+        if (typeof menus?.register !== 'function') return
+        menuContext.effect(() => installWorkspaceDownload(menus, statusFeed, control, t), 'ds-harness-remote: stream original files')
+      })
       ctx.inject(['uiConversation', 'sidebarRight'], previewContext => {
         const conversation = previewContext.get<MessageFileConversation>('uiConversation')
         const sidebar = previewContext.get<MessageFileSidebar>('sidebarRight')
@@ -722,14 +706,6 @@ window.__ModuleLoader__.load({
       if (typeof pkg !== 'object' || pkg === null) return undefined
       const name = (pkg as { name?: unknown }).name
       return typeof name === 'string' ? name : undefined
-    }
-
-    function isMissingControlRoute(reason: unknown): boolean {
-      if (!(reason instanceof Error)) return false
-      const message = reason.message
-      const missing = (channel: string): boolean => message.startsWith(`transport failure for ${channel}/`)
-        && (message.endsWith(': HTTP 404') || message.endsWith(': HTTP 405'))
-      return missing(CONTROL_RPC_PREFIX) || missing(CONTROL_FALLBACK_RPC_PREFIX)
     }
 
     module.exports.apply = apply

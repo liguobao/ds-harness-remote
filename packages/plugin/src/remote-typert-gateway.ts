@@ -1,9 +1,11 @@
 import { canReplayOversizedResponse, RemoteClientError, type RemoteClientCore, type RemoteRpcOptions } from '@dsh-remote/client-core'
 import {
   base64ToBytes as decodeCanonicalBase64,
+  BINARY_WORKSPACE_READ_CAPABILITY,
   bytesToBase64,
   HARNESS_API_TRANSFER_CHUNK_BYTES,
   MAX_HARNESS_API_TRANSFER_BYTES,
+  MAX_COMPLETE_WORKSPACE_READ_BYTES,
   type EventPayload,
   type HarnessApiTransferCommitResult,
   type HarnessApiTransferReadResult,
@@ -44,6 +46,7 @@ export const WORKSPACE_BINARY_ENDPOINTS = new Set([
 /** Client-side alpha Gateway carrier over the authenticated Remote channel. */
 export class RemoteTypertGateway implements RemoteTypertGatewayTarget {
   private frameTransfers?: boolean
+  private binaryWorkspaceReads?: boolean
   constructor(
     private readonly client: RemoteClientCore,
     private readonly compatibility?: SessionFormatCompatibility,
@@ -130,7 +133,10 @@ export class RemoteTypertGateway implements RemoteTypertGatewayTarget {
     const request = { endpoint, payload }
     const encoded = new TextEncoder().encode(JSON.stringify(request))
     let response: unknown
-    if (encoded.byteLength > DIRECT_REMOTE_CALL_BYTES) {
+    if (endpoint === 'workspaceFiles/readBytes' && isCompleteWorkspaceRead(payload)
+      && await this.supportsBinaryWorkspaceReads(signal)) {
+      response = await this.readBinaryWorkspaceFile(payload, signal)
+    } else if (encoded.byteLength > DIRECT_REMOTE_CALL_BYTES) {
       response = await this.callTransferred(encoded, signal, rpcOptions)
     } else {
       try {
@@ -525,6 +531,47 @@ export class RemoteTypertGateway implements RemoteTypertGatewayTarget {
     await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
   }
 
+  private async supportsBinaryWorkspaceReads(signal: AbortSignal): Promise<boolean> {
+    if (this.binaryWorkspaceReads === undefined) {
+      const description = await this.client.rpc<unknown>('harness.transport.describe', {}, signal)
+      this.binaryWorkspaceReads = isRecord(description) && Array.isArray(description.capabilities)
+        && description.capabilities.includes(BINARY_WORKSPACE_READ_CAPABILITY)
+    }
+    return this.binaryWorkspaceReads
+  }
+
+  private async readBinaryWorkspaceFile(payload: unknown, signal: AbortSignal): Promise<unknown> {
+    const descriptor = await this.client.rpc<unknown>('workspace.read.binary.open', { payload }, signal)
+    if (isRecord(descriptor) && descriptor.kind === 'inline') return descriptor.response
+    if (!isRecord(descriptor) || typeof descriptor.transferId !== 'string'
+      || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(descriptor.transferId)) {
+      throw new Error('Invalid binary workspace transfer descriptor.')
+    }
+    const { transferId, totalBytes, totalChunks, metadata } = descriptor
+    try {
+      if (descriptor.kind !== 'chunked' || !isRecord(metadata) || 'data' in metadata
+        || typeof totalBytes !== 'number' || !Number.isSafeInteger(totalBytes) || totalBytes < 1
+        || totalBytes > MAX_COMPLETE_WORKSPACE_READ_BYTES
+        || totalChunks !== Math.ceil(totalBytes / HARNESS_API_TRANSFER_CHUNK_BYTES)) {
+        throw new Error('Invalid binary workspace transfer descriptor.')
+      }
+      const data = new Uint8Array(totalBytes)
+      for (let index = 0; index < totalChunks; index += 1) {
+        const offset = index * HARNESS_API_TRANSFER_CHUNK_BYTES
+        const chunk = await this.client.rpc<unknown>('workspace.read.binary.chunk', { transferId, index }, signal)
+        if (!isRecord(chunk) || chunk.kind !== 'workspace.binary.chunk'
+          || chunk.transferId !== transferId || chunk.index !== index || !(chunk.data instanceof Uint8Array)
+          || chunk.data.byteLength !== Math.min(HARNESS_API_TRANSFER_CHUNK_BYTES, totalBytes - offset)) {
+          throw new Error('Invalid binary workspace transfer chunk.')
+        }
+        data.set(chunk.data, offset)
+      }
+      return { ok: true, value: { ...metadata, data } }
+    } finally {
+      await this.client.rpc('harness.remote.transfer.close', { transferId }).catch(() => undefined)
+    }
+  }
+
   private async callTransferred(encoded: Uint8Array, signal: AbortSignal, rpcOptions?: RemoteRpcOptions): Promise<unknown> {
     if (encoded.byteLength > MAX_HARNESS_API_TRANSFER_BYTES) {
       throw new Error('The Harness Remote request exceeds the transfer limit.')
@@ -721,6 +768,12 @@ function normalizeWorkspaceBinaryResult(endpoint: string, value: unknown): unkno
   if (!WORKSPACE_BINARY_ENDPOINTS.has(endpoint)) return value
   if (!isRecord(value) || typeof value.data !== 'string') return value
   return { ...value, data: base64ToBytes(value.data) }
+}
+
+function isCompleteWorkspaceRead(payload: unknown): boolean {
+  if (!isRecord(payload) || !isRecord(payload.args)) return false
+  const { args } = payload
+  return !('range' in args || 'offset' in args || 'length' in args || (isRecord(args.options) && 'range' in args.options))
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

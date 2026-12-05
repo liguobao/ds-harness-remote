@@ -8,7 +8,7 @@ import { CLOSE_REPLACED, CLOSE_SHUTDOWN } from './hostc/protocol/index.js'
 import { RpcError } from './safe-error.js'
 import { ServerApiError, type DshWebRequest, type HostServerApi } from './server-api.js'
 
-import { openDshWebUpstream, type ResolveRuntime } from './dsh-web-upstream.js'
+import { authorizeUpstream, openDshWebUpstream, stripResponseHeaders, type ResolveRuntime } from './dsh-web-upstream.js'
 export {
   authorizeUpstream,
   resolveDshWebRuntime,
@@ -35,6 +35,7 @@ interface Lease {
   readonly request: DshWebRequest
   readonly stop: AbortController
   connector?: Connection
+  unwatchPolicy?: () => void
 }
 
 export class DshWebPeer {
@@ -43,15 +44,25 @@ export class DshWebPeer {
   private openingStop?: AbortController
   private closing?: Promise<void>
   private readonly lifetime = new AbortController()
+  private openingPort?: number
 
-  constructor(private readonly api: WebSessionApi, private readonly peer: Peer, private readonly resolveRuntime: ResolveRuntime) {}
+  constructor(private readonly api: WebSessionApi, private readonly peer: Peer, private readonly resolveRuntime: ResolveRuntime, private readonly servicePolicy?: (port: number) => AbortSignal | undefined) {}
 
   available(): boolean {
     try { return this.resolveRuntime() !== undefined } catch { return false }
   }
 
-  open(): Promise<DshWebGrant> {
-    if (this.opening && !this.openingStop?.signal.aborted) return this.opening
+  supportsServices(): boolean { return this.servicePolicy !== undefined }
+
+  open(port?: number): Promise<DshWebGrant> {
+    if (port !== undefined && this.servicePolicy?.(port)?.aborted !== false) {
+      throw new RpcError('LOOPBACK_PORT_DENIED', 'The Web service port is not registered on this Host.')
+    }
+    if (this.opening && !this.openingStop?.signal.aborted) {
+      if (this.openingPort === port) return this.opening
+      throw new RpcError('RATE_LIMITED', 'Another browser session is opening.')
+    }
+    this.openingPort = port
     const priorOpening = this.opening
     const priorClose = this.closing
     const stop = new AbortController()
@@ -62,7 +73,7 @@ export class DshWebPeer {
       if (stop.signal.aborted || this.lifetime.signal.aborted) {
         throw new RpcError('TUNNEL_UNAVAILABLE', 'The DSH Web tunnel could not be opened.', undefined, true)
       }
-      return await this.start(stop.signal)
+      return await this.start(stop.signal, port)
     })().finally(() => {
       if (this.opening === promise) {
         this.opening = undefined
@@ -93,6 +104,7 @@ export class DshWebPeer {
     const active = this.active
     this.active = undefined
     if (active === undefined) return
+    active.unwatchPolicy?.()
     active.stop.abort()
     active.connector?.close(CLOSE_SHUTDOWN, 'session closed')
     await this.api.closeDshWeb(active.id).catch(() => undefined)
@@ -103,16 +115,25 @@ export class DshWebPeer {
     await this.close()
   }
 
-  private async start(openingSignal: AbortSignal): Promise<DshWebGrant> {
+  private async start(openingSignal: AbortSignal, port?: number): Promise<DshWebGrant> {
     await this.closeActive()
-    const signal = AbortSignal.any([this.lifetime.signal, openingSignal, AbortSignal.timeout(21_000)])
+    const policy = port === undefined ? undefined : this.servicePolicy?.(port)
+    if (port !== undefined && (!policy || policy.aborted)) {
+      throw new RpcError('LOOPBACK_PORT_DENIED', 'The Web service port is not registered on this Host.')
+    }
+    const signal = AbortSignal.any([this.lifetime.signal, openingSignal, AbortSignal.timeout(21_000), ...(policy ? [policy] : [])])
     const startedAt = Date.now()
     const input = { ...this.peer, requestId: randomUUID(), leaseExpiresAt: startedAt + 9 * 60_000 }
     // Old Servers ignore the opt-in and honor the legacy nine-minute request.
     const maxLeaseExpiresAt = startedAt + 120 * 60_000
     try {
       signal.throwIfAborted()
-      const upstream = await openDshWebUpstream(this.resolveRuntime, signal)
+      const upstream = port !== undefined ? {
+        target: new URL(`http://127.0.0.1:${port}/`),
+        authorize: (request: Parameters<typeof authorizeUpstream>[0], url: URL) =>
+          policy?.aborted === false ? authorizeUpstream(request, url) : undefined,
+        stripResponseHeaders,
+      } : await openDshWebUpstream(this.resolveRuntime, signal)
       const allocation = allocationSchema.parse(await this.api.dshWebRequest('allocate', { ...input, useServerLease: true }, signal))
       const publicUrl = new URL(allocation.url)
       const dial = new URL(allocation.connectUrl)
@@ -139,6 +160,11 @@ export class DshWebPeer {
       if (result.url !== publicUrl.href || result.expiresAt <= Date.now() || result.expiresAt > lease.request.leaseExpiresAt)
         throw new RpcError('TUNNEL_UNAVAILABLE', 'The Server returned an invalid browser grant.')
       listenSignal.throwIfAborted()
+      if (policy) {
+        const revoke = () => { if (this.active === lease) void this.closeActive() }
+        policy.addEventListener('abort', revoke, { once: true })
+        lease.unwatchPolicy = () => policy.removeEventListener('abort', revoke)
+      }
       void this.monitor(lease, connect)
       return result
     } catch (error) {

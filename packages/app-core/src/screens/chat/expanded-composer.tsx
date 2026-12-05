@@ -15,6 +15,7 @@ import { useThemedStyles } from '../../ui/use-themed-styles'
 import { easingCurve } from '../../ui/motion'
 import { useReduceMotion } from '../../ui/use-reduce-motion'
 import { type ComposerInputBridge } from './composer'
+import { useComposerDraftMirror } from './composer-input-mirror'
 import { createStyles } from './styles'
 
 type BackendChatTextKeys = Record<
@@ -86,10 +87,14 @@ function ExpandedComposerContent({
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const insets = useSafeAreaInsets()
-  const hasContent = draft.trim().length > 0 || (quotes?.length ?? 0) > 0 || Boolean(hasAttachments)
-  const { selection, onChangeText, onSelectionChange } = input
+  // Same display mirror as the inline composer: the store round-trip can
+  // commit a frame late and flash deleted text back on Android.
+  const { localDraft, report } = useComposerDraftMirror(draft, input.onChangeText)
+  const hasContent = localDraft.trim().length > 0 || (quotes?.length ?? 0) > 0 || Boolean(hasAttachments)
+  const { selection, onChangeText: _onChangeText, onSelectionChange } = input
+  void _onChangeText
   const showTokenHighlight = highlightMentionTokens !== false
-  const draftSegments = useMemo(() => (showTokenHighlight ? splitDraftSegments(draft) : []), [draft, showTokenHighlight])
+  const draftSegments = useMemo(() => (showTokenHighlight ? splitDraftSegments(localDraft) : []), [localDraft, showTokenHighlight])
   const backendTextKeys = BACKEND_CHAT_TEXT_KEYS[backend ?? 'harness'] ?? BACKEND_CHAT_TEXT_KEYS.harness
   const resolvedLabel = accessibilityLabel ?? strings.chat[backendTextKeys.messageLabel]
   const resolvedPlaceholder = placeholder ?? strings.chat[backendTextKeys.placeholder]
@@ -195,8 +200,8 @@ function ExpandedComposerContent({
           <TextInput
             accessibilityLabel={resolvedLabel}
             style={styles.expandedTextInput}
-            value={showTokenHighlight ? undefined : draft}
-            onChangeText={onChangeText}
+            value={showTokenHighlight ? undefined : localDraft}
+            onChangeText={report}
             onSelectionChange={onSelectionChange}
             selection={selection}
             placeholder={resolvedPlaceholder}

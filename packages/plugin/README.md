@@ -46,29 +46,26 @@ In DeepSeek Harness Desktop, open **Extensions / Plugin management**, choose ins
 from **npm**, and enter:
 
 ```text
-ds-harness-remote@0.6.8
+ds-harness-remote
 ```
 
 Restart Desktop after installation. Its official `dsh` launcher can also install the package:
 
 ```sh
-dsh plugin --profile desktop add -w ds-harness-remote@0.6.8
+dsh plugin --profile desktop add -w ds-harness-remote
 ```
 
 Use Desktop's official launcher to manage its reserved `desktop` profile.
 
 ### Existing DSH installation
 
-Add the current package version to the `web` profile, then restart Harness:
+Add the package to the `web` profile, then restart Harness:
 
 ```sh
-dsh plugin --profile web add -w ds-harness-remote@0.6.8
+dsh plugin --profile web add -w ds-harness-remote
 ```
 
-## What’s new in 0.6.8
-
-- The Host loads even when the optional `@deepseek-ai/dsh-client-connection` package is absent. When the running Harness provides a Connection service, the Host can use it to create owner peers.
-- Mobile clients can hand a conversation to another agent, review a workspace Git diff, and select changes for follow-up. The attention inbox brings pending approvals and questions together. [Release notes](https://github.com/liguobao/ds-harness-remote/blob/main/docs/CHANGELOG.md#068)
+See the [changelog](https://github.com/liguobao/ds-harness-remote/blob/main/docs/CHANGELOG.md) for release history.
 
 ## Highlights
 
@@ -97,7 +94,7 @@ This repository includes a minimal, single-account self-hosted Relay Server in [
 
 - Session traffic is encrypted on the Client and decrypted only by the selected Host using `Noise_IK_25519_ChaChaPoly_SHA256`.
 - Account membership and the Host's locally pinned device identity must both authorize a connection.
-- The Host creates outbound connections only; it does not listen on a public port.
+- The Host connects out to the Server. LAN uploads and local DSH Web access can open temporary listeners on eligible local addresses.
 - Remote does not expose general tool RPC, remote desktop, or file-mutation APIs.
 - Interactive terminals are enabled by default and can be disabled in the Host-local Remote settings; they run as the Host user independently of Agent approvals.
 

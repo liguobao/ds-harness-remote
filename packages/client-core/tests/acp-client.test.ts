@@ -1,8 +1,35 @@
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
-import { ACP_HISTORY_RPC_TIMEOUT_MS, ACP_PROMPT_RPC_TIMEOUT_MS, AgentAcpClient } from '../src/acp-client.js'
+import { ACP_HISTORY_RPC_TIMEOUT_MS, ACP_PROMPT_RPC_TIMEOUT_MS, ACP_RELOAD_MUTATION_RPC_TIMEOUT_MS, AgentAcpClient } from '../src/acp-client.js'
 
 describe('ACP image transfer', () => {
+  it('replays only oversized read-only workspace requests using the ACP transfer route', async () => {
+    await runScenarios([
+      { name: 'oversized read uses a bounded transfer', endpoint: 'workspaceFiles/readBytes', code: 'RESPONSE_TOO_LARGE', retry: true },
+      { name: 'terminal write is never replayed', endpoint: 'terminal/write', code: 'RESPONSE_TOO_LARGE', retry: false },
+      { name: 'unrelated read failure is returned', endpoint: 'workspaceFiles/readBytes', code: 'RPC_TIMEOUT', retry: false },
+    ].map(({ name, endpoint, code, retry }) => ({ name, run: async () => {
+      const result = { data: 'AP8=' }
+      const rpc = vi.fn(async (method: string) => {
+        if (method === 'agent.acp.call') throw Object.assign(new Error(code), { code })
+        if (method === 'agent.acp.transfer.commit') return { kind: 'inline', response: result }
+        return {}
+      })
+      const client = new AgentAcpClient({ rpc } as never)
+      const call = client.workspaceToolCall('session-1', 'cursor', endpoint as 'workspaceFiles/readBytes' | 'terminal/write', { path: 'sample' })
+      if (retry) {
+        await expect(call).resolves.toEqual(result)
+        expect(rpc.mock.calls.map(([method]) => method)).toEqual([
+          'agent.acp.call', 'agent.acp.transfer.open', 'agent.acp.transfer.chunk',
+          'agent.acp.transfer.commit', 'agent.acp.transfer.close',
+        ])
+      } else {
+        await expect(call).rejects.toMatchObject({ code })
+        expect(rpc).toHaveBeenCalledOnce()
+      }
+    } })))
+  })
+
   it('requires archive capability and the exact OpenCode confirmation', async () => {
     const confirmed = { backend: 'opencode', sessionId: 'ses_1', archived: true }
     const rpc = vi.fn(async () => confirmed)
@@ -347,6 +374,10 @@ describe('AgentAcpClient.openStream', () => {
     await client.call('session/load', { sessionId: 'opc-1', backend: 'opencode' })
     expect(rpc).toHaveBeenCalledWith('agent.acp.call', { method: 'session/load', params: { sessionId: 'opc-1', backend: 'opencode' } }, undefined, ACP_HISTORY_RPC_TIMEOUT_MS)
 
+    const selection = { sessionId: 'opc-1', backend: 'opencode', model: 'provider/model', reasoningEffort: 'high' }
+    await client.call('dsh/selectModel', selection)
+    expect(rpc).toHaveBeenCalledWith('agent.acp.call', { method: 'dsh/selectModel', params: selection }, undefined, ACP_RELOAD_MUTATION_RPC_TIMEOUT_MS)
+
     await client.call('session/new', { cwd: '/repo', backend: 'opencode' })
     expect(rpc).toHaveBeenCalledWith('agent.acp.call', { method: 'session/new', params: { cwd: '/repo', backend: 'opencode' } }, undefined, undefined)
   })
@@ -517,6 +548,12 @@ describe('AgentAcpClient.openStream', () => {
       {
         name: 'negotiates ACP history pagination and validates canonical base64 transfer chunks',
         run: async () => {
+          const models = {
+            current: { provider: 'antigravity', model: 'gemini' },
+            groups: [{ id: 'antigravity', name: 'Antigravity', models: [{ id: 'gemini', name: 'Gemini' }] }],
+            routable: true,
+            failures: [],
+          }
           const sentChunks: Array<Record<string, unknown>> = []
           const rpc = vi.fn(async (method: string, params: unknown) => {
             if (method === 'agent.acp.transfer.chunk') {
@@ -525,7 +562,7 @@ describe('AgentAcpClient.openStream', () => {
             }
             if (method === 'agent.acp.transfer.open') return {}
             if (method === 'agent.acp.transfer.commit') {
-              return { kind: 'inline', response: { events: [], hasMore: true, oldestSeq: 42 } }
+              return { kind: 'inline', response: { events: [], hasMore: true, oldestSeq: 42, models } }
             }
             return {}
           })
@@ -544,7 +581,7 @@ describe('AgentAcpClient.openStream', () => {
             method: 'dsh/sessionHistory',
             params: { sessionId: 'ses-1', backend: 'antigravity', beforeSeq: 100, maxMessages: 60 },
           })
-          expect(page).toMatchObject({ events: [], hasMore: true, oldestSeq: 42 })
+          expect(page).toMatchObject({ events: [], hasMore: true, oldestSeq: 42, models })
 
           let nonCanonicalTransferId = ''
           const nonCanonicalRpc = vi.fn(async (method: string, params: unknown) => {

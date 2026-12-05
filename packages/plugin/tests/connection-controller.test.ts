@@ -1,10 +1,10 @@
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
-import { MAX_SECURE_MESSAGE_BYTES, createRpcRequest, createRpcResponse, type RemoteMessage } from '@dsh-remote/protocol'
+import { MAX_SECURE_MESSAGE_BYTES, NEGOTIATED_SECURE_MESSAGE_BYTES, createRpcRequest, createRpcResponse, type RemoteMessage } from '@dsh-remote/protocol'
 import { describe, expect, it, vi } from 'vitest'
 import { ConnectionController, ConnectionRejectedError } from '../src/connection-controller.js'
 import { SafeLogger } from '../src/logging.js'
 import type { IdentityStore } from '../src/identity-store.js'
-import type { RpcRouter } from '../src/rpc-router.js'
+import { RpcRouter } from '../src/rpc-router.js'
 import type { AuthenticatedPeerChannel } from '../src/types.js'
 
 describe('ConnectionController', () => {
@@ -204,6 +204,41 @@ describe('ConnectionController', () => {
       limit: MAX_SECURE_MESSAGE_BYTES,
     }))
     expect(channel.close).not.toHaveBeenCalled()
+  })
+
+  it.each(['LAN', 'P2P', 'TURN', 'Relay'] as const)('enables larger RPC responses after negotiation on %s', async mode => {
+    let limit = MAX_SECURE_MESSAGE_BYTES
+    const large = 'x'.repeat(MAX_SECURE_MESSAGE_BYTES + 1)
+    const channel = Object.assign(fakeChannel(), {
+      mode,
+      enableLargeSecureMessages: () => { limit = NEGOTIATED_SECURE_MESSAGE_BYTES },
+    })
+    Object.defineProperty(channel, 'maxSecureMessageBytes', { get: () => limit })
+    const controller = new ConnectionController(
+      { isTrusted: () => true } as unknown as IdentityStore,
+      context => {
+        const router = new RpcRouter(
+          undefined, undefined, undefined,
+          { call: async () => ({ ok: true, value: large }), closeAll: async () => undefined } as never,
+          undefined, undefined, undefined, undefined, undefined, undefined,
+          undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+          undefined, context.enableLargeSecureMessages,
+        )
+        return router
+      },
+    )
+    await controller.accept(channel)
+    const request = { endpoint: 'session/page', payload: { args: {} } }
+    channel.push(createRpcRequest('harness.remote.call', request))
+    await vi.waitFor(() => expect(channel.send).toHaveBeenCalledTimes(1))
+    expect(channel.send).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'rpc.error' }))
+    channel.push(createRpcRequest('remote.secure.negotiate', { maxMessageBytes: NEGOTIATED_SECURE_MESSAGE_BYTES }))
+    await vi.waitFor(() => expect(channel.send).toHaveBeenCalledTimes(2))
+    expect(limit).toBe(NEGOTIATED_SECURE_MESSAGE_BYTES)
+    channel.push(createRpcRequest('harness.remote.call', request))
+    await vi.waitFor(() => expect(channel.send).toHaveBeenCalledTimes(3))
+    expect(channel.send).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'rpc.response' }))
+    await controller.close()
   })
 
   it('logs a warning with the requested endpoint when a response exceeds the secure message limit', async () => {

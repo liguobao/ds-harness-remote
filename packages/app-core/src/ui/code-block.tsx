@@ -120,7 +120,7 @@ function renderHighlightedLineTokens(
   }
   const amber = COLOR_PALETTES.amber.scale
   const activeBg = amber[400]
-  const activeFg = COLOR_PALETTES.graphite.scale[900]
+  const activeFg = COLOR_PALETTES.paper.scale[900]
   const inactiveBg = scheme === 'dark' ? hexToRgba(amber[400], 0.34) : hexToRgba(amber[200], 0.62)
   const out: React.ReactNode[] = []
   let pos = 0
@@ -336,6 +336,7 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
         horizontal
         nestedScrollEnabled
         showsHorizontalScrollIndicator
+        style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
       >
@@ -371,8 +372,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  scroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   scrollContent: {
-    minWidth: '100%',
+    flexGrow: 1,
     paddingHorizontal: 16,
     paddingTop: 6,
     paddingBottom: 14,
