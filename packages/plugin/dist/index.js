@@ -115872,7 +115872,7 @@ var PluginControlRuntime = class {
   }
   statusResult(result) {
     const merged = withUpdate(result, this.updates?.snapshot());
-    if (!merged.ok || !isRecord27(merged.value)) return merged;
+    if (!merged.ok || !isRecord28(merged.value)) return merged;
     return ok3({
       ...merged.value,
       remoteToolsEnabled: this.currentEditableConfig().remoteTools?.enabled !== false
