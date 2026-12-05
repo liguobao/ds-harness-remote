@@ -149,3 +149,15 @@ export function shouldAllowDrawerClose(params: {
   if (!params.inline && !params.force && !params.dismissible) return false
   return true
 }
+
+export type DrawerHeaderBackAction = 'smooth-close' | 'callback' | 'ignore'
+
+export function resolveDrawerHeaderBackAction(params: {
+  inline: boolean
+  dismissible: boolean
+}): DrawerHeaderBackAction {
+  if (!params.inline) {
+    return params.dismissible ? 'smooth-close' : 'ignore'
+  }
+  return 'callback'
+}

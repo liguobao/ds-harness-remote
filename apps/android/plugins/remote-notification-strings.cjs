@@ -94,8 +94,8 @@ const stringLocales = {
     live_task_status_waiting: 'Esperando',
   },
   'values-fr': {
-    ask_agent_process_text: '"Demander à l\x27agent"',
-    live_task_time_just_now: '"À l\x27instant"',
+    ask_agent_process_text: '"Demander à l\'agent"',
+    live_task_time_just_now: '"À l\'instant"',
     live_task_time_minutes_ago: 'Il y a %1$d min',
     live_task_time_hours_ago: 'Il y a %1$d h',
     live_task_time_days_ago: 'Il y a %1$d j',
@@ -147,8 +147,12 @@ const stringLocales = {
   },
 }
 
-function writeStringResources(resDir) {
-  for (const [folder, stringsMap] of Object.entries(stringLocales)) {
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function writeStringResources(resDir, locales = stringLocales) {
+  for (const [folder, stringsMap] of Object.entries(locales)) {
     const targetDir = path.join(resDir, folder)
     fs.mkdirSync(targetDir, { recursive: true })
     const stringsFile = path.join(targetDir, 'strings.xml')
@@ -156,10 +160,15 @@ function writeStringResources(resDir) {
       ? fs.readFileSync(stringsFile, 'utf8')
       : '<resources>\n</resources>\n'
     for (const [key, text] of Object.entries(stringsMap)) {
-      const regex = new RegExp(`<string name="${key}">.*?</string>`, 's')
-      if (regex.test(content)) {
-        content = content.replace(regex, () => `<string name="${key}">${text}</string>`)
-      } else {
+      const escapedKey = escapeRegExp(key)
+      const regex = new RegExp(`([ \\t]*)<string\\b[^>]*\\bname="${escapedKey}"[^>]*>.*?</string>([ \\t]*\\r?\\n?)`, 'gs')
+      let replaced = false
+      content = content.replace(regex, (_, indent, trailing) => {
+        if (replaced) return ''
+        replaced = true
+        return `${indent}<string name="${key}">${text}</string>${trailing}`
+      })
+      if (!replaced) {
         content = content.replace('</resources>', () => `  <string name="${key}">${text}</string>\n</resources>`)
       }
     }

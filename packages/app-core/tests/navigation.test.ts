@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { resolveDrawerHeaderBackAction } from '../src/lib/gated-store'
 import { shouldSuppressAutoSessionSelect } from '../src/lib/navigation'
 
 describe('top-level navigation state decisions', () => {
@@ -53,4 +54,10 @@ describe('top-level navigation state decisions', () => {
     expect(failures).toEqual([])
   })
 
+  it('resolves drawer header back action across overlay and inline dismissible states', () => {
+    expect(resolveDrawerHeaderBackAction({ inline: false, dismissible: true })).toBe('smooth-close')
+    expect(resolveDrawerHeaderBackAction({ inline: false, dismissible: false })).toBe('ignore')
+    expect(resolveDrawerHeaderBackAction({ inline: true, dismissible: true })).toBe('callback')
+    expect(resolveDrawerHeaderBackAction({ inline: true, dismissible: false })).toBe('callback')
+  })
 })
