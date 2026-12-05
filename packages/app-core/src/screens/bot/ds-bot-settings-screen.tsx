@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
+  BackHandler,
   Modal,
   Pressable,
   ScrollView,
@@ -63,7 +64,7 @@ import {
   SectionTitle,
   TopBar,
 } from '../../ui/components'
-import { useResponsiveLayout } from '../../ui/responsive'
+import { SETTINGS_DETAIL_MAX_WIDTH, useResponsiveLayout } from '../../ui/responsive'
 import { radius, spacing, type } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { Toggle } from '../../ui/toggle'
@@ -156,10 +157,16 @@ export function DsBotSettingsModal({
   visible,
   initialTab,
   onClose,
+  embeddedTitle,
+  sectionResetKey = 0,
+  active = true,
 }: {
   visible: boolean
   initialTab?: DsBotSettingsTab
   onClose: () => void
+  embeddedTitle?: string
+  sectionResetKey?: number
+  active?: boolean
 }) {
   const { colors, scheme } = useTheme()
   const styles = useThemedStyles(createStyles)
@@ -178,6 +185,18 @@ export function DsBotSettingsModal({
   const perform = useBotTeamStore(store => store.perform)
 
   const [subpage, setSubpage] = useState<DsBotSettingsTab | null>(initialTab ?? null)
+  const embedded = embeddedTitle !== undefined
+  useEffect(() => {
+    if (embedded) setSubpage(null)
+  }, [embedded, sectionResetKey])
+  useEffect(() => {
+    if (!embedded || !visible || !active || subpage === null) return
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setSubpage(null)
+      return true
+    })
+    return () => subscription.remove()
+  }, [embedded, visible, active, subpage])
   const [editorTarget, setEditorTarget] = useState<{ kind: 'bot' | 'room'; bot?: BotEntry; room?: BotRoom } | null>(null)
   const [defaultModelPickerOpen, setDefaultModelPickerOpen] = useState(false)
   const [approvalModelPickerOpen, setApprovalModelPickerOpen] = useState(false)
@@ -560,20 +579,22 @@ export function DsBotSettingsModal({
   ]
   const tabById = new Map(tabs.map(item => [item.id, item]))
 
-  return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={handleBack} statusBarTranslucent>
+  const content = (
       <View style={styles.root}>
         <BlurHeaderFrame
+          inset={embedded}
+          hasHeaderChip={embedded}
           header={
             <TopBar
-              title={activeTabItem ? activeTabItem.label : s.bots.dsBotSettingsTitle}
-              onBack={handleBack}
+              title={activeTabItem?.label ?? embeddedTitle ?? s.bots.dsBotSettingsTitle}
+              onBack={embedded && subpage === null ? undefined : handleBack}
               action={<RefreshAction refreshing={loading || checkingPlugin} onPress={() => void handleRetryAll()} />}
             />
           }
         >
           <Screen key={subpage ?? 'index'}>
-            <View style={[styles.contentColumn, subpage !== null && styles.subpageColumn, landscape && { maxWidth: contentMaxWidth }]}>
+            <View style={[styles.contentColumn, subpage !== null && styles.subpageColumn,
+              embedded ? { maxWidth: SETTINGS_DETAIL_MAX_WIDTH } : landscape && { maxWidth: contentMaxWidth }]}>
               {isLiveState && visibleError !== undefined && (
                 <Text accessibilityRole="alert" style={styles.errorBanner}>{visibleError}</Text>
               )}
@@ -1447,6 +1468,12 @@ export function DsBotSettingsModal({
         {/* Plugins Management Modal */}
         <PluginsModal visible={pluginsModalOpen} onClose={() => setPluginsModalOpen(false)} />
       </View>
+  )
+
+  if (embedded) return content
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={handleBack} statusBarTranslucent>
+      {content}
     </Modal>
   )
 }

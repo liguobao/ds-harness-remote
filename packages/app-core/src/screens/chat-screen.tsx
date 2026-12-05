@@ -314,7 +314,7 @@ export function ChatScreen({
   onSelectBot?: (id?: string) => void
 }) {
   const styles = useThemedStyles(createStyles)
-  const { splitNav } = useResponsiveLayout()
+  const { splitNav, width } = useResponsiveLayout()
   const hostId = useAppStore(state => state.selectedDevice?.deviceId)
   const pluginsAvailable = useAppStore(state => state.connection.phase === 'connected')
 
@@ -627,7 +627,7 @@ export function ChatScreen({
               accessibilityElementsHidden={sessionsOpen && !splitNav}
               importantForAccessibility={sessionsOpen && !splitNav ? 'no-hide-descendants' : 'auto'}
             >
-              {splitNav && <View style={styles.splitSidebar}>{renderDrawer(true)}</View>}
+              {splitNav && <View style={[styles.splitSidebar, width >= 1000 && styles.splitSidebarWide]}>{renderDrawer(true)}</View>}
               {botMode ? (
                 <BotChatImageProvider hostId={hostId} connected={pluginsAvailable}>
                   <BotModeBackHandler
