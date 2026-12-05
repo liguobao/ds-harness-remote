@@ -145,7 +145,7 @@ export class AcpPeerBridge {
       for await (const value of source) {
         if (controller.signal.aborted || this.closed) break
         const data = { streamId, frame: { method: 'dsh/workspaceTool', params: { value } } }
-        if (encodeMessage(createEvent('agent.acp.frame', data)).byteLength > MAX_SECURE_MESSAGE_BYTES) throw new Error('Oversized workspace tool frame')
+        if (encodeMessage(createEvent('agent.acp.frame', data)).byteLength > (this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES)) throw new Error('Oversized workspace tool frame')
         await this.publish('agent.acp.frame', data)
       }
     } catch { reason = 'failed' }
@@ -246,7 +246,7 @@ export class AcpPeerBridge {
     // tracked for interest/backpressure, but Clients match session-scoped
     // delivery after reconnects when stream ids diverge.
     const data: AgentAcpFrameData = { streamId: `session:${sessionId}`, frame }
-    if (encodeMessage(createEvent('agent.acp.frame', data)).byteLength > MAX_SECURE_MESSAGE_BYTES) {
+    if (encodeMessage(createEvent('agent.acp.frame', data)).byteLength > (this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES)) {
       for (const streamId of streamIds) {
         this.streams.delete(streamId)
         await this.publish('agent.acp.stream.closed', { streamId, reason: 'failed' }).catch(() => undefined)

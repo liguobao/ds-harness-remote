@@ -158,7 +158,4 @@ pnpm --dir apps/ios check                  # tsc over the shell
 
 ## Xcode Cloud
 
-GitHub Actions is the supported path in this repository. Xcode Cloud remains
-possible, but it requires a committed `ios/` directory or a bootstrap script,
-and `ci_scripts/ci_post_clone.sh` is only executed when it sits next to the
-`.xcworkspace`. See [ios-xcode-cloud.md](ios-xcode-cloud.md).
+The committed workspace includes the Xcode Cloud bootstrap for signed archives and TestFlight distribution. See the [workflow setup](ios-xcode-cloud.md).

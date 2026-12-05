@@ -162,8 +162,23 @@ export class WorkspaceBridge {
         }
       }
       const text = bytes.toString('utf8')
+      if (endpoint === 'workspaceFiles/read') {
+        // Text previews use one-based line offsets. Keep the original line
+        // endings so consecutive pages can be concatenated without changes.
+        const lineOffset = Math.max(1, offset)
+        let pageStart = 0
+        let pageEnd = 0
+        let lines = 0
+        for (let line = 1; pageEnd < text.length && lines < limit; line++) {
+          const newline = text.indexOf('\n', pageEnd)
+          pageEnd = newline === -1 ? text.length : newline + 1
+          if (line < lineOffset) pageStart = pageEnd
+          else lines++
+        }
+        return { ok: true, value: { absolutePath, version, text: text.slice(pageStart, pageEnd), offset: lineOffset, lines, eof: pageEnd === text.length } }
+      }
       const slice = text.slice(offset, offset + limit)
-      return { ok: true, value: { absolutePath: target, version: `${info.mtimeMs}:${info.size}`, text: slice, offset, lines: slice.split('\n').length, eof: offset + slice.length >= text.length } }
+      return { ok: true, value: { absolutePath, version, text: slice, offset, lines: slice.split('\n').length, eof: offset + slice.length >= text.length } }
     } catch (error) {
       if (error instanceof RpcError) throw error
       const reason = (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 'not-found' : 'io'

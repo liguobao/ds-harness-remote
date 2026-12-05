@@ -1,4 +1,4 @@
-import type { AcpAuthDiagnostic, AcpAuthMethod, AcpAvailableCommand } from '@dsh-remote/protocol'
+import type { AcpAuthDiagnostic, AcpAuthMethod, AcpAvailableCommand, AcpSessionModes } from '@dsh-remote/protocol'
 import {
   buildAuthDiagnosticFromMetadata,
   parseAvailableCommands,
@@ -11,12 +11,14 @@ import { spawnCommand } from '../windows-spawn.js'
 import { Buffer } from 'node:buffer'
 import { AcpStdioJsonRpcChannel } from './stdio-jsonrpc.js'
 import type { SafeLogger } from '../../logging.js'
+import { ACP_HISTORY_LOAD_TIMEOUT_MS } from '../history-events.js'
 import { PLUGIN_VERSION } from '../../version.js'
 
 const ACP_REQUEST_TIMEOUT_MS = 60_000
 /** Full agent turns (tools + streaming) routinely exceed the short RPC budget. */
 const ACP_PROMPT_TIMEOUT_MS = 10 * 60_000
 const ACP_START_TIMEOUT_MS = 20_000
+const MAX_SESSION_COMMANDS = 128
 const MAX_STDERR_CAPTURE_BYTES = 4 * 1024
 
 export interface CursorAcpNotification {
@@ -49,6 +51,11 @@ export const ADAPTER_LABELS: Readonly<Record<string, string>> = Object.freeze({
   antigravity: 'Antigravity',
 })
 
+export interface AcpSessionRetentionOptions {
+  isSessionPinned?: (id: string) => boolean
+  hasOpenStream?: (id: string) => boolean
+}
+
 export interface CursorAcpOptions {
   modelBackend?: string
   /**
@@ -63,7 +70,17 @@ export interface CursorAcpOptions {
   authenticationMethod?: string | null
 }
 
+export interface AcpHistoryMetadata {
+  models?: unknown
+  modes?: AcpSessionModes
+  commands?: AcpAvailableCommand[]
+}
+
 export interface CursorAcpLike {
+  isSessionLoaded?(sessionId: string): boolean
+  sessionLoadToken?(sessionId: string): object | undefined
+  lastHistoryMetadata?(sessionId: string): AcpHistoryMetadata | undefined
+  invalidateHistoryMetadata?(sessionId: string): void
   start(): Promise<void>
   isReady(): boolean
   /** Optional Host-local preparation; never a Cursor ACP wire method. */
@@ -109,6 +126,24 @@ export class CursorAcpClient implements CursorAcpLike {
   private startPromise?: Promise<void>
   private readonly modelStates = new Map<string, AcpSessionModelState>()
   private readonly modelBusy = new Set<string>()
+  protected isSessionBusy(sessionId: string): boolean {
+    return this.modelBusy.has(sessionId)
+  }
+
+  protected evictSessionState(sessionId: string): void {
+    this.modelStates.delete(sessionId)
+    this.sessionCommands.delete(sessionId)
+  }
+
+  protected sessionMetadata(sessionId: string) {
+    const state = this.modelStates.get(sessionId)
+    return {
+      models: state?.catalog(),
+      modes: state?.modesCatalog(),
+      commands: this.sessionCommands.get(sessionId),
+    }
+  }
+
   private readonly sessionCommands = new Map<string, AcpAvailableCommand[]>()
   private initMetadata?: AcpInitializeMetadata
   private lastAuthDiagnostic?: AcpAuthDiagnostic
@@ -214,7 +249,8 @@ export class CursorAcpClient implements CursorAcpLike {
       return {}
     }
     const budget = timeoutMs
-      ?? (method === 'session/prompt' ? ACP_PROMPT_TIMEOUT_MS : ACP_REQUEST_TIMEOUT_MS)
+      ?? (method === 'session/prompt' ? ACP_PROMPT_TIMEOUT_MS
+        : method === 'session/load' ? ACP_HISTORY_LOAD_TIMEOUT_MS : ACP_REQUEST_TIMEOUT_MS)
     const provisionalLoad = Boolean(backend && method === 'session/load' && id && !this.modelStates.has(id))
     if (provisionalLoad && backend && id) {
       this.modelStates.set(id, new AcpSessionModelState(backend))
@@ -263,6 +299,7 @@ export class CursorAcpClient implements CursorAcpLike {
     this.closed = true
     this.ready = false
     this.modelStates.clear()
+    this.sessionCommands.clear()
     this.rpc.failPending(new CursorAcpError(this.code('CLOSED'), `${this.adapterLabel} ACP was closed.`))
     const child = this.process
     this.process = undefined
@@ -312,6 +349,7 @@ export class CursorAcpClient implements CursorAcpLike {
       this.process = undefined
       this.ready = false
       this.modelStates.clear()
+      this.sessionCommands.clear()
       this.rpc.failPending(new CursorAcpError(this.code('ACP_EXITED'), `${this.adapterLabel} ACP exited unexpectedly.`))
       if (!this.closed) {
         this.logger?.warn(`${this.adapterLabel} ACP exited`, {
@@ -347,6 +385,7 @@ export class CursorAcpClient implements CursorAcpLike {
     } catch (error) {
       this.ready = false
       this.modelStates.clear()
+      this.sessionCommands.clear()
       if (this.process === child) this.process = undefined
       child.kill('SIGTERM')
       if (error instanceof CursorAcpError) throw error
@@ -374,7 +413,12 @@ export class CursorAcpClient implements CursorAcpLike {
     if (inbound.kind === 'notification' && inbound.method === 'session/update' && isRecord(params) && typeof params.sessionId === 'string') {
       this.modelStates.get(params.sessionId)?.update(params.update)
       if (isRecord(params.update) && params.update.sessionUpdate === 'available_commands_update') {
+        this.sessionCommands.delete(params.sessionId)
         this.sessionCommands.set(params.sessionId, parseAvailableCommands(params.update))
+        if (this.sessionCommands.size > MAX_SESSION_COMMANDS) {
+          const oldest = this.sessionCommands.keys().next().value
+          if (oldest !== undefined) this.sessionCommands.delete(oldest)
+        }
       }
     }
     for (const handler of this.inboundHandlers) handler(inbound)
@@ -383,6 +427,7 @@ export class CursorAcpClient implements CursorAcpLike {
   private handleProcessFailure(code: string, cause: Error): void {
     this.ready = false
     this.modelStates.clear()
+    this.sessionCommands.clear()
     this.rpc.failPending(new CursorAcpError(code, `${this.adapterLabel} ACP communication failed.`, { cause }))
     const child = this.process
     this.process = undefined

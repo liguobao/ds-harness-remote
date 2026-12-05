@@ -54,6 +54,14 @@
     {
       "name": "account-authorization",
       "path": "account/authorization.json"
+    },
+    {
+      "name": "transport-upgrade-rpc",
+      "path": "negotiation/transport-upgrade-rpc.json"
+    },
+    {
+      "name": "workspace-binary-headers",
+      "path": "workspace/binary-headers.json"
     }
   ]
 }

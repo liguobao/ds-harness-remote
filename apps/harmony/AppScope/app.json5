@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "dsh.r2049.huawei",
     "vendor": "r2049",
-    "versionCode": 1000228,
-    "versionName": "0.6.9",
+    "versionCode": 1000229,
+    "versionName": "0.6.10",
     "icon": "$media:icon",
     "label": "$string:app_name"
   }

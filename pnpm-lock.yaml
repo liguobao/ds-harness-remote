@@ -470,40 +470,6 @@ importers:
         specifier: ^2.1.8
         version: 2.1.9(@types/node@22.20.1)(lightningcss@1.33.0)(terser@5.50.0)
 
-  examples/mock-host:
-    dependencies:
-      '@dsh-remote/app-core':
-        specifier: workspace:*
-        version: link:../../packages/app-core
-      '@dsh-remote/client-core':
-        specifier: workspace:*
-        version: link:../../packages/client-core
-      '@dsh-remote/crypto':
-        specifier: workspace:*
-        version: link:../../packages/crypto
-      '@dsh-remote/protocol':
-        specifier: workspace:*
-        version: link:../../packages/protocol
-      '@dsh-remote/webrtc':
-        specifier: workspace:*
-        version: link:../../packages/webrtc
-      ws:
-        specifier: ^8.18.0
-        version: 8.21.3
-    devDependencies:
-      '@types/ws':
-        specifier: ^8.5.13
-        version: 8.18.1
-      tsx:
-        specifier: ^4.19.2
-        version: 4.23.12
-      typescript:
-        specifier: ^5.7.3
-        version: 5.9.3
-      vitest:
-        specifier: ^2.1.8
-        version: 2.1.9(@types/node@24.19.2)(lightningcss@1.33.0)(terser@5.50.0)
-
   packages/app-core:
     dependencies:
       '@dsh-remote/client-core':
@@ -846,7 +812,7 @@ importers:
         specifier: 0.2.3-alpha.3
         version: 0.2.3-alpha.3(v77kidjctylj2efjq2wrbzl6ge)
       ds-harness-remote:
-        specifier: workspace:0.6.9
+        specifier: workspace:0.6.10
         version: link:../plugin
 
   packages/tui-plugin:
