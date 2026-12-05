@@ -8,18 +8,36 @@
  */
 import { z } from 'zod'
 
+/**
+ * The channel limit this feature sizes against.
+ *
+ * Mirrors `NEGOTIATED_SECURE_MESSAGE_BYTES` in the protocol index. It is
+ * restated rather than imported because `index.ts` imports this module, so a
+ * reverse import would create a cycle; a unit test pins the two together.
+ */
+export const MODEL_SHARE_CHANNEL_MESSAGE_BYTES = 16 * 1024 * 1024
+
 /** Host capability announced through `harness.transport.describe`. */
 export const MODEL_SHARE_CAPABILITY = 'model.share.v1'
 
 /**
  * Base64 ceiling for one attached image.
  *
- * A `model.share.attach` call is an ordinary encrypted RPC, so it is bounded by
- * the same message limit as every other plugin call. Base64 expands by 4/3 and
- * the envelope adds overhead, so this leaves headroom under that limit rather
- * than letting the transport reject an image the Host would have accepted.
+ * A `model.share.attach` call is a normal encrypted RPC, so its bound is the
+ * channel's message limit — and that is not the 4 MiB default: both sides
+ * negotiate `NEGOTIATED_SECURE_MESSAGE_BYTES` (16 MiB) through the
+ * `remote.secure.16m.v1` capability during connection setup, which already
+ * happens for the borrowed transport.
+ *
+ * Base64 expands by 4/3 and the JSON envelope adds some overhead, so the payload
+ * limit leaves headroom rather than letting the transport reject an image the
+ * Host would have accepted. It is expressed against the negotiated channel size
+ * instead of a hand-picked number so raising that later raises this with it.
+ *
+ * The 4 MiB default only applies before negotiation; every borrowed transport
+ * negotiates 16 MiB during connection setup.
  */
-export const MODEL_SHARE_ATTACH_MAX_BASE64 = 2 * 1024 * 1024
+export const MODEL_SHARE_ATTACH_MAX_BASE64 = Math.floor(MODEL_SHARE_CHANNEL_MESSAGE_BYTES * 0.75)
 
 /**
  * Raw-byte ceiling for one attached image, before base64 expansion.

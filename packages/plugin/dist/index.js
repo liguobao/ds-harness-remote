@@ -65042,8 +65042,9 @@ var workspaceGitTurnsResultSchema = external_exports.object({
 }).strict();
 
 // packages/protocol/dist/model-share.js
+var MODEL_SHARE_CHANNEL_MESSAGE_BYTES = 16 * 1024 * 1024;
 var MODEL_SHARE_CAPABILITY = "model.share.v1";
-var MODEL_SHARE_ATTACH_MAX_BASE64 = 2 * 1024 * 1024;
+var MODEL_SHARE_ATTACH_MAX_BASE64 = Math.floor(MODEL_SHARE_CHANNEL_MESSAGE_BYTES * 0.75);
 var MODEL_SHARE_ATTACH_MAX_BYTES = Math.floor(MODEL_SHARE_ATTACH_MAX_BASE64 / 4) * 3;
 var MODEL_SHARE_FAILURE_CODES = {
   FAILED: "MODEL_SHARE_HOST_FAILED",
