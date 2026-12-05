@@ -19,6 +19,8 @@ import { saveFavoriteWorkspaces, saveRecentWorkspaces } from '../services/storag
 import type { RemoteSession, WorkspaceView } from '../types'
 import { acpClientForBackend, acpUnavailableMessage, hasAcpBackendFor } from './acp-backend-helpers'
 import { loadSavedCodexPermissions, withBestCodexPermission } from './codex-session-state'
+import type { WorkspaceWorktreeListItem, WorkspaceWorktreeRemoveResult, WorktreeTarget } from '@dsh-remote/protocol'
+import { listWorkspaceWorktrees, removeWorkspaceWorktree, worktreeTargetKey } from '../services/workspace-worktree'
 import type { AppState, StoreAccess } from './store-state'
 
 interface WorkspaceAccess extends StoreAccess {
@@ -29,7 +31,7 @@ interface WorkspaceAccess extends StoreAccess {
 }
 
 export function createWorkspaceActions({ set, get, connection, getConnectionGeneration, closeActiveCursorStream, reconcileCodexSession }: WorkspaceAccess): Pick<AppState,
-  'refreshWorkspaces' | 'workspaceRename' | 'workspaceDelete' | 'workspaceMove' | 'toggleFavoriteWorkspace' | 'removeFavoriteWorkspace' | 'openFavoriteWorkspaceSession' | 'hostCreateDirectory' | 'hostListDirectory' | 'workspaceCreate'> {
+  'refreshWorkspaces' | 'refreshWorktrees' | 'removeWorktree' | 'workspaceRename' | 'workspaceDelete' | 'workspaceMove' | 'toggleFavoriteWorkspace' | 'removeFavoriteWorkspace' | 'openFavoriteWorkspaceSession' | 'hostCreateDirectory' | 'hostListDirectory' | 'workspaceCreate'> {
   let mutationGeneration = 0
   let refreshGeneration = 0
 
@@ -188,6 +190,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
           return {
             hostWorkspaceGit: connection.hasWorkspaceGit?.() ?? false,
             hostWorkspaceGitTurns: connection.hasWorkspaceGitTurns?.() ?? false,
+            hostWorkspaceWorktree: connection.hasWorkspaceWorktree?.() ?? false,
             codexAvailable: connection.hasCodex(),
             cursorAvailable: connection.hasCursor(),
             antigravityAvailable: connection.hasAntigravity(),
@@ -206,6 +209,9 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
           }
         })
         persistCatalogNow()
+        if (connection.hasWorkspaceWorktree?.()) {
+          void get().refreshWorktrees()
+        }
         if (
           backend === 'codex'
           && current()
@@ -570,6 +576,93 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
         if (!scope.current()) return undefined
         set({ busyAction: undefined, error: friendlyError(error) })
         return undefined
+      }
+    },
+
+    async refreshWorktrees() {
+      const state = get()
+      if (state.connection.phase !== 'connected' || !state.hostWorkspaceWorktree) return
+      const generation = getConnectionGeneration()
+      const targets: WorktreeTarget[] = state.workspaces
+        .slice(0, 64)
+        .map(ws => ({ kind: 'workspace', backend: ws.backend ?? 'harness', workspaceId: ws.workspaceId }))
+      if (targets.length === 0) return
+      try {
+        const result = await listWorkspaceWorktrees(targets, true)
+        if (generation !== getConnectionGeneration() || get().connection.phase !== 'connected') return
+        set(current => {
+          const nextWorkspaceWorktrees: Record<string, WorkspaceWorktreeListItem> = { ...current.workspaceWorktrees }
+          const nextSessionWorktrees: Record<string, WorkspaceWorktreeListItem> = { ...current.sessionWorktrees }
+          for (const item of result.items) {
+            const target = item.target
+            if (target.kind === 'workspace') {
+              const key = worktreeTargetKey(target.backend, target.workspaceId)
+              nextWorkspaceWorktrees[key] = item
+              const matchedWs = current.workspaces.find(
+                ws => (ws.backend ?? 'harness') === target.backend && ws.workspaceId === target.workspaceId,
+              )
+              if (matchedWs !== undefined) {
+                for (const sid of matchedWs.sessionIds) {
+                  if (item.isManagedWorktree) {
+                    nextSessionWorktrees[sid] = item
+                  } else {
+                    const existing = nextSessionWorktrees[sid]
+                    if (existing !== undefined && (!existing.isManagedWorktree || existing.worktreePath === item.worktreePath)) {
+                      delete nextSessionWorktrees[sid]
+                    }
+                  }
+                }
+              }
+            }
+          }
+          return {
+            workspaceWorktrees: nextWorkspaceWorktrees,
+            sessionWorktrees: nextSessionWorktrees,
+          }
+        })
+      } catch {
+        // Non-fatal metadata enrichment; keep catalog usable if worktree list fails.
+      }
+    },
+
+    async removeWorktree(target) {
+      if (get().connection.phase !== 'connected' || !get().hostWorkspaceWorktree) return undefined
+      const generation = getConnectionGeneration()
+      const key = target.kind === 'workspace'
+        ? worktreeTargetKey(target.backend, target.workspaceId)
+        : target.sessionId
+      set({ busyAction: `worktree-remove:${key}`, error: undefined })
+      try {
+        const result: WorkspaceWorktreeRemoveResult = await removeWorkspaceWorktree({
+          target,
+          unregisterWorkspace: true,
+        })
+        if (generation !== getConnectionGeneration()) return result
+        set(state => {
+          const nextWorkspaceWorktrees = { ...state.workspaceWorktrees }
+          const nextSessionWorktrees = { ...state.sessionWorktrees }
+          const removedPath = result.worktreePath
+          for (const [k, v] of Object.entries(nextWorkspaceWorktrees)) {
+            if (v.worktreePath === removedPath) delete nextWorkspaceWorktrees[k]
+          }
+          for (const [sid, v] of Object.entries(nextSessionWorktrees)) {
+            if (v.worktreePath === removedPath) delete nextSessionWorktrees[sid]
+          }
+          const nextWorkspaces = result.workspaceUnregistered
+            ? state.workspaces.filter(ws => ws.path !== removedPath)
+            : state.workspaces
+          return {
+            workspaceWorktrees: nextWorkspaceWorktrees,
+            sessionWorktrees: nextSessionWorktrees,
+            workspaces: nextWorkspaces,
+            busyAction: undefined,
+          }
+        })
+        return result
+      } catch (error) {
+        if (generation !== getConnectionGeneration()) return undefined
+        set({ busyAction: undefined })
+        throw error
       }
     },
   }

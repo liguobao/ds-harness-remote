@@ -1,6 +1,6 @@
 import { useAttentionStore } from '../state/attention-store'
 import * as Haptics from 'expo-haptics'
-import { ArrowDown, ArrowLeft, ArrowRightLeft, FileText, Film, Menu, MessageSquare, MoreHorizontal, RefreshCw, X } from 'lucide-react-native'
+import { ArrowDown, ArrowLeft, ArrowRightLeft, FileText, Film, GitBranch, Menu, MessageSquare, MoreHorizontal, RefreshCw, X } from 'lucide-react-native'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import {
   AccessibilityInfo,
@@ -123,6 +123,8 @@ import { ChatSearchBar } from './chat/search-bar'
 import { SessionActivityDock } from './chat/session-activity'
 import { HandoffOriginBadge } from './chat/handoff-badge'
 import { HandoffDraftPreviewModal, HandoffModal } from './chat/handoff-modal'
+import { ForkWorktreeModal, RemoveWorktreeModal } from './chat/worktree-modals'
+import { resolveSessionWorktreeInfo } from '../services/workspace-worktree'
 import { resolveSessionHandoffBadge } from './session-title'
 import { harnessDisplayName } from '../lib/handoff-preview'
 import { SessionInfo } from './chat/session-info'
@@ -761,6 +763,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const connection = useAppStore(state => state.connection)
   const hostWorkspaceGit = useAppStore(state => state.hostWorkspaceGit)
   const hostWorkspaceGitTurns = useAppStore(state => state.hostWorkspaceGitTurns)
+  const hostWorkspaceWorktree = useAppStore(state => state.hostWorkspaceWorktree)
+  const workspaceWorktrees = useAppStore(state => state.workspaceWorktrees)
+  const sessionWorktrees = useAppStore(state => state.sessionWorktrees)
   const imageGeneration = chatImageConnectionGeneration()
   const imageLoader = useMemo(() => session === undefined || connection.phase !== 'connected'
     ? undefined : sessionChatImageLoader(session), [session?.sessionId, session?.backend, hostId, imageGeneration, connection.phase])
@@ -842,6 +847,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
 
   const [pendingHandoffPreviewOpen, setPendingHandoffPreviewOpen] = useState(false)
   const [sessionInfoOpen, setSessionInfoOpen] = useState(false)
+  const [forkWorktreeOpen, setForkWorktreeOpen] = useState(false)
+  const [removeWorktreeOpen, setRemoveWorktreeOpen] = useState(false)
 
   // Web-style blue marks: `/` commands and `@` references render in accent blue.
   const images = useBrowseMemory(state => state.entries[memoryKey]?.images ?? EMPTY_IMAGES)
@@ -1114,6 +1121,10 @@ const ChatConversationPane = memo(function ChatConversationPane({
     : handoffBadge.sourceBackend !== undefined
       ? harnessDisplayName(handoffBadge.sourceBackend)
       : ''
+  const sessionWorktreeInfo = useMemo(
+    () => resolveSessionWorktreeInfo(session, workspaces, workspaceWorktrees, sessionWorktrees),
+    [session, workspaces, workspaceWorktrees, sessionWorktrees],
+  )
 
   useEffect(() => {
     if (!searchActive || searchIndex === undefined) {
@@ -2269,10 +2280,15 @@ const ChatConversationPane = memo(function ChatConversationPane({
       ) : (
         <TopBar
           title={chatSessionTitle}
-          titleAccessory={handoffSourceLabel !== undefined
-            ? <HandoffOriginBadge sourceLabel={handoffSourceLabel} compact />
-            : undefined}
-          onTitlePress={handoffBadge !== undefined
+          titlePrefix={sessionWorktreeInfo?.isManagedWorktree ? (
+            <GitBranch
+              size={14}
+              color={sessionWorktreeInfo.dirty ? colors.warning : colors.primary}
+              strokeWidth={2.2}
+            />
+          ) : undefined}
+          titleAccessory={handoffSourceLabel !== undefined ? <HandoffOriginBadge sourceLabel={handoffSourceLabel} compact /> : undefined}
+          onTitlePress={handoffBadge !== undefined || sessionWorktreeInfo?.isManagedWorktree
             ? () => { Keyboard.dismiss(); setMentionType(null); setSessionInfoOpen(true) }
             : undefined}
           subtitle={sessionModels !== undefined ? (currentModelLabel || strings.chat.selectModel) : undefined}
@@ -2612,6 +2628,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
         isPinned={sessionPinned}
         trajectory={trajectory}
         canHandoff={canHandoffCurrentSession}
+        canForkWorktree={connected && hostWorkspaceWorktree && !isSubagentSession(session)}
+        canCleanupWorktree={connected && hostWorkspaceWorktree && sessionWorktreeInfo?.isManagedWorktree === true}
         canArchive={canArchiveSession}
         archived={sessionArchived}
         onSearchInChat={openSearchInChat}
@@ -2622,6 +2640,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
           setTrajectory(value => !value)
         }}
         onHandoff={() => onOpenHandoff(session, currentWorkspace)}
+        onForkWorktree={() => setForkWorktreeOpen(true)}
+        onCleanupWorktree={() => setRemoveWorktreeOpen(true)}
         onOpenSessionInfo={() => setSessionInfoOpen(true)}
         onToggleArchive={toggleArchiveCurrentSession}
         onPickWorkspace={pickWorkspace}
@@ -2638,6 +2658,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
             session={session}
             workspace={currentWorkspace}
             handoffOrigin={handoffBadge?.origin}
+            worktreeInfo={sessionWorktreeInfo}
             onClose={closeSessionInfo}
             onDismiss={sessionInfoActions.onDismiss}
             runAfterClose={runAfterSessionInfo}
@@ -2646,6 +2667,26 @@ const ChatConversationPane = memo(function ChatConversationPane({
               else onOpenSessionsDrawer()
             }}
             onOpenSession={target => { void openSession(target) }}
+            onForkWorktree={connected && hostWorkspaceWorktree && !isSubagentSession(session) ? () => setForkWorktreeOpen(true) : undefined}
+            onCleanupWorktree={connected && hostWorkspaceWorktree && sessionWorktreeInfo?.isManagedWorktree ? () => setRemoveWorktreeOpen(true) : undefined}
+          />
+        )}
+      />
+      <LazySheetHost
+        visible={forkWorktreeOpen}
+        render={() => (
+          <ForkWorktreeModal
+            session={forkWorktreeOpen ? session : undefined}
+            onClose={() => setForkWorktreeOpen(false)}
+          />
+        )}
+      />
+      <LazySheetHost
+        visible={removeWorktreeOpen}
+        render={() => (
+          <RemoveWorktreeModal
+            target={removeWorktreeOpen && sessionWorktreeInfo?.isManagedWorktree ? { worktree: sessionWorktreeInfo, title: sessionWorktreeInfo.branch } : undefined}
+            onClose={() => setRemoveWorktreeOpen(false)}
           />
         )}
       />

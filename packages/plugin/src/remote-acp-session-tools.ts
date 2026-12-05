@@ -18,7 +18,7 @@ const historyPage = z.object({ events: z.array(z.unknown()), hasMore: z.boolean(
 /** One explicitly catalogued ACP workspace on the authenticated tool connection. */
 export class RemoteAcpToolWorkspace {
   private constructor(private readonly client: AgentAcpClient, private readonly backend: string,
-    private readonly path: string, private readonly signal: AbortSignal) {}
+    readonly path: string, private readonly signal: AbortSignal) {}
 
   static async open(remote: ConnectedRemote, target: { backend: string; workspaceId: string }, signal: AbortSignal) {
     if (!remote.features.acpSessionTools || !hasAcpFeature(remote.features, target.backend)) {
@@ -56,8 +56,8 @@ export class RemoteAcpToolWorkspace {
     }, this.signal))
   }
 
-  async create() {
-    const result = await this.client.createSession(this.path, undefined, this.backend, this.signal)
+  async create(cwdOverride?: string) {
+    const result = await this.client.createSession(cwdOverride ?? this.path, undefined, this.backend, this.signal)
     return sessionPrefix(this.backend) + nativeId.parse(result.sessionId)
   }
 

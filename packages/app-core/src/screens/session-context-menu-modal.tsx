@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
-import { ArrowRightLeft } from 'lucide-react-native'
+import { ArrowRightLeft, GitBranch, Trash2 } from 'lucide-react-native'
 import { isAcpManagedBackend } from '../lib/workspace-key'
 import { strings } from '../locales/i18n'
 import type { RemoteSession } from '../types'
@@ -21,6 +21,8 @@ interface RetainedMenuSnapshot {
   isPinned: boolean
   isArchived: boolean
   canHandoff: boolean
+  canForkWorktree: boolean
+  canCleanupWorktree: boolean
 }
 
 export interface SessionContextMenuModalProps {
@@ -29,13 +31,17 @@ export interface SessionContextMenuModalProps {
   isPinned: boolean
   isArchived: boolean
   canHandoff: boolean
+  canForkWorktree?: boolean
+  canCleanupWorktree?: boolean
   onClose: () => void
   onDismiss?: () => void
   runAfterClose: (action: () => void) => void
   onTogglePin: (session: RemoteSession, wasPinned: boolean) => void
   onRename: (session: RemoteSession) => void
   onFork: (session: RemoteSession) => void
+  onForkWorktree?: (session: RemoteSession) => void
   onHandoff: (session: RemoteSession) => void
+  onCleanupWorktree?: (session: RemoteSession) => void
   onToggleArchive: (session: RemoteSession, wasArchived: boolean) => void
   onCopySessionId: (session: RemoteSession) => void
 }
@@ -46,13 +52,17 @@ export function SessionContextMenuModal({
   isPinned,
   isArchived,
   canHandoff,
+  canForkWorktree = false,
+  canCleanupWorktree = false,
   onClose,
   onDismiss,
   runAfterClose,
   onTogglePin,
   onRename,
   onFork,
+  onForkWorktree,
   onHandoff,
+  onCleanupWorktree,
   onToggleArchive,
   onCopySessionId,
 }: SessionContextMenuModalProps) {
@@ -64,10 +74,10 @@ export function SessionContextMenuModal({
   const phaseRef = useRef<MenuPhase>(phase)
   phaseRef.current = phase
   const retainedRef = useRef<RetainedMenuSnapshot | null>(
-    session !== null ? { session, sessionTitle, isPinned, isArchived, canHandoff } : null,
+    session !== null ? { session, sessionTitle, isPinned, isArchived, canHandoff, canForkWorktree, canCleanupWorktree } : null,
   )
   if (session !== null) {
-    retainedRef.current = { session, sessionTitle, isPinned, isArchived, canHandoff }
+    retainedRef.current = { session, sessionTitle, isPinned, isArchived, canHandoff, canForkWorktree, canCleanupWorktree }
   }
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const onDismissRef = useRef(onDismiss)
@@ -235,6 +245,38 @@ export function SessionContextMenuModal({
             >
               <ArrowRightLeft size={16} color={colors.ink} />
               <Text style={styles.menuItemText}>{strings.handoff.action}</Text>
+            </Pressable>
+          )}
+
+          {snapshot.canForkWorktree && onForkWorktree !== undefined && (
+            <Pressable
+              accessibilityRole="menuitem"
+              accessibilityLabel={strings.worktree.forkAction}
+              disabled={!interactive}
+              style={({ pressed }) => [styles.menuItem, pressed && interactive && styles.pressedBg]}
+              onPress={() => {
+                if (!interactive) return
+                runAfterClose(() => onForkWorktree(target))
+              }}
+            >
+              <GitBranch size={16} color={colors.ink} />
+              <Text style={styles.menuItemText}>{strings.worktree.forkAction}</Text>
+            </Pressable>
+          )}
+
+          {snapshot.canCleanupWorktree && onCleanupWorktree !== undefined && (
+            <Pressable
+              accessibilityRole="menuitem"
+              accessibilityLabel={strings.worktree.cleanupAction}
+              disabled={!interactive}
+              style={({ pressed }) => [styles.menuItem, pressed && interactive && styles.pressedBg]}
+              onPress={() => {
+                if (!interactive) return
+                runAfterClose(() => onCleanupWorktree(target))
+              }}
+            >
+              <Trash2 size={16} color={colors.danger} />
+              <Text style={[styles.menuItemText, { color: colors.danger }]}>{strings.worktree.cleanupAction}</Text>
             </Pressable>
           )}
 

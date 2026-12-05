@@ -237,7 +237,7 @@ export class PluginRouteBridge {
     private readonly worktreeGuard?: WorktreeRouteGuard,
   ) {}
 
-  async call(input: unknown, transferred = false): Promise<PluginRouteCallResult> {
+  async call(input: unknown, transferred = false, externalSignal?: AbortSignal): Promise<PluginRouteCallResult> {
     let params: PluginRouteCallParams
     try {
       params = (typeof input === 'object' && input !== null && 'route' in input
@@ -256,7 +256,8 @@ export class PluginRouteBridge {
     }
     const dispatchBody = params.route === 'api/bot' ? sanitizeBotRequestBody(params.body) : params.body
     const startedAt = performance.now()
-    const signal = AbortSignal.timeout(PLUGIN_ROUTE_TIMEOUT_MS)
+    const timeoutSignal = AbortSignal.timeout(PLUGIN_ROUTE_TIMEOUT_MS)
+    const signal = externalSignal === undefined ? timeoutSignal : AbortSignal.any([externalSignal, timeoutSignal])
     let worktreeRoot: string | undefined
     if (params.route === 'plugin/git-worktree/worktree') {
       if (this.worktreeGuard === undefined) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Worktree creation is unavailable.')

@@ -5,8 +5,20 @@ import { uploadRemoteBuffer } from './remote-file-upload.js'
 import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
 import { uploadLocalMentions } from './local-mention-upload.js'
 import type { ControlResult } from './control-result.js'
-import { AgentAcpClient, CodexRemoteClient } from '@dsh-remote/client-core'
-import { dshWebServicePortsSchema, type PluginRouteCallResult } from '@dsh-remote/protocol'
+import { AgentAcpClient, CodexRemoteClient, WorkspaceWorktreeClient } from '@dsh-remote/client-core'
+import {
+  dshWebServicePortsSchema,
+  type PluginRouteCallResult,
+  type WorkspaceWorktreeCreateParams,
+  type WorkspaceWorktreeCreateResult,
+  type WorkspaceWorktreeInspectParams,
+  type WorkspaceWorktreeInspectResult,
+  type WorkspaceWorktreeListParams,
+  type WorkspaceWorktreeListResult,
+  type WorkspaceWorktreeRemoveParams,
+  type WorkspaceWorktreeRemoveResult,
+  type WorktreeTarget,
+} from '@dsh-remote/protocol'
 import type { RtcPeerConnectionFactory } from '@dsh-remote/webrtc'
 import type { AcpVirtualWorkspaceView } from './acp/virtual-harness.js'
 import { acpCwdWorkspaceId, AcpVirtualHarness, discoverAcpVirtualWorkspaces } from './acp/virtual-harness.js'
@@ -115,6 +127,7 @@ export class ClientModeRuntime {
   private clientAuthorizationEpoch = 0
   private connected?: ConnectedRemote
   private pendingWorkspaceSelection?: RemoteWorkspaceSelection
+  private activeWorktree?: { branch?: string; path: string; isManagedWorktree: boolean }
   private codexVirtual?: CodexVirtualHarness
   private codexVirtualSelection?: { targetDeviceId: string; workspaceId: string }
   private readonly codexOpenedSessions = new Map<string, string>()
@@ -195,6 +208,10 @@ export class ClientModeRuntime {
       listCursorWorkspaces: (...args) => owner.listCursorWorkspaces(...args),
       openCursorWorkspace: (...args) => owner.openCursorWorkspace(...args),
       createCursorWorkspace: (...args) => owner.createCursorWorkspace(...args),
+      inspectWorktree: (...args) => owner.inspectWorktree(...args),
+      listWorktrees: (...args) => owner.listWorktrees(...args),
+      createWorktree: (...args) => owner.createWorktree(...args),
+      removeWorktree: (...args) => owner.removeWorktree(...args),
       consumeWorkspaceSelection: (...args) => owner.consumeWorkspaceSelection(...args),
       activeCodexRemote: (...args) => owner.codexStreamBridge.activeCodexRemote(...args),
       requireLocalCodex: (...args) => owner.codexStreamBridge.requireLocalCodex(...args),
@@ -309,6 +326,7 @@ export class ClientModeRuntime {
         },
       }),
       remoteFeatures: this.connected?.features ?? remoteHostFeatures(),
+      ...(this.activeWorktree === undefined ? {} : { worktree: { ...this.activeWorktree } }),
       ...(this.pendingWorkspaceSelection === undefined
         ? {}
         : { workspaceSelection: { ...this.pendingWorkspaceSelection } }),
@@ -668,8 +686,88 @@ export class ClientModeRuntime {
     this.selectRemoteTarget(remote)
     const workspaceId = workspaceRecordId(workspace.workspace)
     this.pendingWorkspaceSelection = { targetDeviceId: remote.target.deviceId, workspaceId }
+    await this.refreshActiveWorktree(remote, { kind: 'workspace', backend: 'harness', workspaceId }, path, signal)
     this.logger.info('Remote workspace opened', { targetDeviceId: shortId(remote.target.deviceId) })
     return { ...this.status(), workspace }
+  }
+
+  private async requireWorktreeClient(
+    targetDeviceId: string,
+    signal?: AbortSignal,
+  ): Promise<{ remote: ConnectedRemote; client: WorkspaceWorktreeClient }> {
+    const remote = await this.ensureConnected(targetDeviceId, signal)
+    await this.refreshRemoteFeatures(remote)
+    if (remote.features.workspaceWorktree !== true) {
+      throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The selected Host does not support isolated Git worktrees.')
+    }
+    return { remote, client: new WorkspaceWorktreeClient(remote.client) }
+  }
+
+  private async refreshActiveWorktree(
+    remote: ConnectedRemote,
+    target: WorktreeTarget,
+    fallbackPath?: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (remote.features.workspaceWorktree !== true) {
+      this.activeWorktree = undefined
+      return
+    }
+    try {
+      const inspected = await new WorkspaceWorktreeClient(remote.client).inspect({ target }, signal)
+      if (inspected.isGitRepo && inspected.isManagedWorktree) {
+        this.activeWorktree = {
+          ...(inspected.currentBranch === undefined ? {} : { branch: inspected.currentBranch }),
+          path: inspected.workspacePath ?? fallbackPath ?? '',
+          isManagedWorktree: true,
+        }
+        return
+      }
+      this.activeWorktree = undefined
+    } catch {
+      // Non-fatal metadata lookup; never block workspace switching.
+      this.activeWorktree = undefined
+    }
+  }
+
+  async inspectWorktree(
+    targetDeviceId: string,
+    params: WorkspaceWorktreeInspectParams,
+    signal?: AbortSignal,
+  ): Promise<WorkspaceWorktreeInspectResult> {
+    const { client } = await this.requireWorktreeClient(targetDeviceId, signal)
+    return client.inspect(params, signal)
+  }
+
+  async listWorktrees(
+    targetDeviceId: string,
+    params: WorkspaceWorktreeListParams,
+    signal?: AbortSignal,
+  ): Promise<WorkspaceWorktreeListResult> {
+    const { client } = await this.requireWorktreeClient(targetDeviceId, signal)
+    return client.list(params, signal)
+  }
+
+  async createWorktree(
+    targetDeviceId: string,
+    params: WorkspaceWorktreeCreateParams,
+    signal?: AbortSignal,
+  ): Promise<WorkspaceWorktreeCreateResult> {
+    const { client } = await this.requireWorktreeClient(targetDeviceId, signal)
+    return client.create(params, signal)
+  }
+
+  async removeWorktree(
+    targetDeviceId: string,
+    params: WorkspaceWorktreeRemoveParams,
+    signal?: AbortSignal,
+  ): Promise<WorkspaceWorktreeRemoveResult> {
+    const { client } = await this.requireWorktreeClient(targetDeviceId, signal)
+    const removed = await client.remove(params, signal)
+    if (this.activeWorktree !== undefined && this.activeWorktree.path === removed.worktreePath) {
+      this.activeWorktree = undefined
+    }
+    return removed
   }
 
   async listCodexWorkspaces(targetDeviceId: string, signal?: AbortSignal): Promise<CodexVirtualWorkspaceView[]> {
@@ -730,6 +828,7 @@ export class ClientModeRuntime {
         backend: 'codex',
         ...(preferredSessionId === undefined ? {} : { sessionId: preferredSessionId }),
       }
+      await this.refreshActiveWorktree(remote, { kind: 'workspace', backend: 'codex', workspaceId }, workspace.path, signal)
       this.logger.info('CodeX virtual workspace opened', { targetDeviceId: shortId(remote.target.deviceId) })
       return { ...this.status(), workspace }
     } catch (error) {
@@ -830,6 +929,7 @@ export class ClientModeRuntime {
         backend,
         ...(preferredSessionId === undefined ? {} : { sessionId: preferredSessionId }),
       }
+      await this.refreshActiveWorktree(remote, { kind: 'workspace', backend, workspaceId: workspace.workspaceId }, workspace.path, signal)
     } catch (error) {
       await virtual.close()
       throw error
@@ -879,6 +979,7 @@ export class ClientModeRuntime {
         workspaceId: workspace.workspaceId,
         backend,
       }
+      await this.refreshActiveWorktree(remote, { kind: 'workspace', backend, workspaceId: workspace.workspaceId }, workspace.path, signal)
       this.logger.info(`${backend} virtual workspace created`, { targetDeviceId: shortId(remote.target.deviceId) })
       return { ...this.status(), workspace }
     } catch (error) {
@@ -920,6 +1021,7 @@ export class ClientModeRuntime {
     this.connected = undefined
     this.connectionProgress = undefined
     this.pendingWorkspaceSelection = undefined
+    this.activeWorktree = undefined
     this.gatewaySwitch.selectLocal()
     // Detach authority synchronously. Closing the carrier also releases pending
     // stream RPCs; one failed stream/preview must never skip carrier cleanup.

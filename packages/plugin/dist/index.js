@@ -2125,7 +2125,7 @@ var require_extension = __commonJS({
       if (dest[name2] === void 0) dest[name2] = [elem];
       else dest[name2].push(elem);
     }
-    function parse7(header) {
+    function parse8(header) {
       const offers = /* @__PURE__ */ Object.create(null);
       let params = /* @__PURE__ */ Object.create(null);
       let mustUnescape = false;
@@ -2265,7 +2265,7 @@ var require_extension = __commonJS({
         }).join(", ");
       }).join(", ");
     }
-    module.exports = { format, parse: parse7 };
+    module.exports = { format, parse: parse8 };
   }
 });
 
@@ -2278,7 +2278,7 @@ var require_websocket = __commonJS({
     var http2 = __require("http");
     var net2 = __require("net");
     var tls3 = __require("tls");
-    var { randomBytes: randomBytes17, createHash: createHash10 } = __require("crypto");
+    var { randomBytes: randomBytes18, createHash: createHash11 } = __require("crypto");
     var { Duplex, Readable: Readable2 } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -2299,7 +2299,7 @@ var require_websocket = __commonJS({
     var {
       EventTarget: { addEventListener, removeEventListener }
     } = require_event_target();
-    var { format, parse: parse7 } = require_extension();
+    var { format, parse: parse8 } = require_extension();
     var { toBuffer } = require_buffer_util();
     var kAborted = Symbol("kAborted");
     var protocolVersions = [8, 13];
@@ -2816,7 +2816,7 @@ var require_websocket = __commonJS({
         }
       }
       const defaultPort2 = isSecure ? 443 : 80;
-      const key = randomBytes17(16).toString("base64");
+      const key = randomBytes18(16).toString("base64");
       const request2 = isSecure ? https2.request : http2.request;
       const protocolSet = /* @__PURE__ */ new Set();
       let perMessageDeflate;
@@ -2946,7 +2946,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash10("sha1").update(key + GUID).digest("base64");
+        const digest = createHash11("sha1").update(key + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -2976,7 +2976,7 @@ var require_websocket = __commonJS({
           }
           let extensions;
           try {
-            extensions = parse7(secWebSocketExtensions);
+            extensions = parse8(secWebSocketExtensions);
           } catch (err5) {
             const message = "Invalid Sec-WebSocket-Extensions header";
             abortHandshake(websocket, socket, message);
@@ -3268,7 +3268,7 @@ var require_subprotocol = __commonJS({
   "node_modules/ws/lib/subprotocol.js"(exports, module) {
     "use strict";
     var { tokenChars } = require_validation();
-    function parse7(header) {
+    function parse8(header) {
       const protocols = /* @__PURE__ */ new Set();
       let start = -1;
       let end = -1;
@@ -3304,7 +3304,7 @@ var require_subprotocol = __commonJS({
       protocols.add(protocol);
       return protocols;
     }
-    module.exports = { parse: parse7 };
+    module.exports = { parse: parse8 };
   }
 });
 
@@ -3315,7 +3315,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter3 = __require("events");
     var http2 = __require("http");
     var { Duplex } = __require("stream");
-    var { createHash: createHash10 } = __require("crypto");
+    var { createHash: createHash11 } = __require("crypto");
     var extension2 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -3622,7 +3622,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash10("sha1").update(key + GUID).digest("base64");
+        const digest = createHash11("sha1").update(key + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -8148,9 +8148,9 @@ function assertAuthenticatedPacketLength(condition, message) {
     throw new SrtpAuthenticationError(message);
   }
 }
-function wrapAuthenticationError(parse7, message) {
+function wrapAuthenticationError(parse8, message) {
   try {
-    return parse7();
+    return parse8();
   } catch {
     throw new SrtpAuthenticationError(message);
   }
@@ -8772,14 +8772,14 @@ function addressFromSocket(socket) {
   return [socket.remoteAddress, socket.remotePort];
 }
 async function waitForListening(server, host, port) {
-  return await new Promise((resolve12, reject) => {
+  return await new Promise((resolve14, reject) => {
     const onError = (error62) => {
       server.off("listening", onListening);
       reject(error62);
     };
     const onListening = () => {
       server.off("error", onError);
-      resolve12();
+      resolve14();
     };
     server.once("error", onError);
     server.once("listening", onListening);
@@ -10109,18 +10109,18 @@ function normalizeCandidateUfrag(message) {
   return { ...init, usernameFragment: fromString };
 }
 function settledState(event2, current, done) {
-  return new Promise((resolve12) => {
+  return new Promise((resolve14) => {
     if (done(current()) || event2.ended) {
-      resolve12(current());
+      resolve14(current());
       return;
     }
     const { unSubscribe } = event2.subscribe(
       (state2) => {
         if (!done(state2)) return;
         unSubscribe();
-        resolve12(state2);
+        resolve14(state2);
       },
-      () => resolve12(current())
+      () => resolve14(current())
     );
   });
 }
@@ -10635,7 +10635,7 @@ var init_lib = __esm({
           error62
         );
       };
-      watch = (cb, timeLimit) => new Promise((resolve12, reject) => {
+      watch = (cb, timeLimit) => new Promise((resolve14, reject) => {
         const timeout = timeLimit && setTimeout(() => {
           reject("Event watch timeout");
         }, timeLimit);
@@ -10644,22 +10644,22 @@ var init_lib = __esm({
           if (done) {
             if (timeout) clearTimeout(timeout);
             unSubscribe();
-            resolve12(args);
+            resolve14(args);
           }
         });
       });
-      asPromise = (timeLimit) => new Promise((resolve12, reject) => {
+      asPromise = (timeLimit) => new Promise((resolve14, reject) => {
         const timeout = timeLimit && setTimeout(() => {
           reject("Event asPromise timeout");
         }, timeLimit);
         this.once(
           (...args) => {
             if (timeout) clearTimeout(timeout);
-            resolve12(args);
+            resolve14(args);
           },
           () => {
             if (timeout) clearTimeout(timeout);
-            resolve12([]);
+            resolve14([]);
           },
           (err5) => {
             if (timeout) clearTimeout(timeout);
@@ -10961,7 +10961,7 @@ var init_lib = __esm({
         if (this.closed) {
           throw new Error("udp transport closed");
         }
-        await new Promise((resolve12, reject) => {
+        await new Promise((resolve14, reject) => {
           let settled = false;
           const settle2 = (error62) => {
             if (settled) return;
@@ -10969,7 +10969,7 @@ var init_lib = __esm({
             this.socket.off("listening", onListening);
             this.socket.off("error", onBindError);
             this.socket.off("close", onClose);
-            error62 ? reject(error62) : resolve12();
+            error62 ? reject(error62) : resolve14();
           };
           const onListening = () => {
             this.listening = true;
@@ -11167,7 +11167,7 @@ var init_lib = __esm({
         }
         const client = this.createClient();
         this.client = client;
-        this.connecting = new Promise((resolve12, reject) => {
+        this.connecting = new Promise((resolve14, reject) => {
           let settled = false;
           const settle2 = (error62) => {
             if (settled) return;
@@ -11176,7 +11176,7 @@ var init_lib = __esm({
             client.off(this.connectEvent, onConnect);
             client.off("error", onConnectError);
             this.rejectConnecting = void 0;
-            error62 ? reject(error62) : resolve12();
+            error62 ? reject(error62) : resolve14();
           };
           const onConnect = () => {
             settle2();
@@ -11223,13 +11223,13 @@ var init_lib = __esm({
       send = async (data2, addr) => {
         void addr;
         await this.connecting;
-        await new Promise((resolve12, reject) => {
+        await new Promise((resolve14, reject) => {
           this.client.write(data2, (err5) => {
             if (err5) {
               reject(err5);
               return;
             }
-            resolve12();
+            resolve14();
           });
         });
       };
@@ -18480,10 +18480,10 @@ var init_lib = __esm({
       }
     };
     cancelable = (ex) => {
-      let resolve12;
+      let resolve14;
       let reject;
       const p = new Promise((r, f) => {
-        resolve12 = r;
+        resolve14 = r;
         reject = f;
       });
       p.then(() => {
@@ -18494,9 +18494,9 @@ var init_lib = __esm({
         onCancel.complete();
       });
       const onCancel = new Event2();
-      ex(resolve12, reject, onCancel).catch(() => {
+      ex(resolve14, reject, onCancel).catch(() => {
       });
-      return { awaitable: p, resolve: resolve12, reject };
+      return { awaitable: p, resolve: resolve14, reject };
     };
     COOKIE = 554869826;
     FINGERPRINT_LENGTH = 8;
@@ -18989,21 +18989,21 @@ var init_lib = __esm({
           clearTimeout(this.waitTimer);
           this.waitTimer = void 0;
         }
-        const resolve12 = this.waitResolve;
+        const resolve14 = this.waitResolve;
         this.waitResolve = void 0;
-        resolve12?.();
+        resolve14?.();
       }
       wait(ms) {
-        return new Promise((resolve12) => {
+        return new Promise((resolve14) => {
           if (this.ended || this.signal?.aborted) {
-            resolve12();
+            resolve14();
             return;
           }
-          this.waitResolve = resolve12;
+          this.waitResolve = resolve14;
           this.waitTimer = setTimeout(() => {
             this.waitTimer = void 0;
             this.waitResolve = void 0;
-            resolve12();
+            resolve14();
           }, ms);
         });
       }
@@ -19284,13 +19284,13 @@ var init_lib = __esm({
       async sendFrame(data2, addr) {
         const entry = await this.getSocket(addr);
         try {
-          await new Promise((resolve12, reject) => {
+          await new Promise((resolve14, reject) => {
             entry.socket.write(encodeTcpFrame(data2), (error62) => {
               if (error62) {
                 reject(error62);
                 return;
               }
-              resolve12();
+              resolve14();
             });
           });
         } catch (error62) {
@@ -19373,7 +19373,7 @@ var init_lib = __esm({
         if (pending) {
           return await pending;
         }
-        const connecting = new Promise((resolve12, reject) => {
+        const connecting = new Promise((resolve14, reject) => {
           const socket = connect3({
             host: addr[0],
             port: addr[1],
@@ -19386,7 +19386,7 @@ var init_lib = __esm({
           };
           const onConnect = () => {
             socket.off("error", onError);
-            resolve12(entry);
+            resolve14(entry);
           };
           socket.once("error", onError);
           socket.once("connect", onConnect);
@@ -19435,8 +19435,8 @@ var init_lib = __esm({
       }
       async close() {
         await super.close();
-        await new Promise((resolve12) => {
-          this.server.close(() => resolve12());
+        await new Promise((resolve14) => {
+          this.server.close(() => resolve14());
         });
       }
     };
@@ -20091,8 +20091,8 @@ var init_lib = __esm({
     Connection2 = class {
       constructor(_iceControlling, options) {
         this._iceControlling = _iceControlling;
-        this.closedSignal = new Promise((resolve12) => {
-          this.signalClosed = resolve12;
+        this.closedSignal = new Promise((resolve14) => {
+          this.signalClosed = resolve14;
         });
         this.options = {
           ...defaultOptions,
@@ -21058,8 +21058,8 @@ var init_lib = __esm({
               serverReflexiveCandidate(protocol, stunServer).catch(
                 () => void 0
               ),
-              new Promise((resolve12) => {
-                timer2 = setTimeout(() => resolve12(void 0), timeout * 1e3);
+              new Promise((resolve14) => {
+                timer2 = setTimeout(() => resolve14(void 0), timeout * 1e3);
               })
             ]);
             clearTimeout(timer2);
@@ -21325,14 +21325,14 @@ var init_lib = __esm({
         return this.consentFresh;
       }
       abortableDelay(ms, signal) {
-        return new Promise((resolve12, reject) => {
+        return new Promise((resolve14, reject) => {
           if (signal.aborted) {
             reject(new DOMException("The operation was aborted", "AbortError"));
             return;
           }
           const timer2 = setTimeout(() => {
             signal.removeEventListener("abort", onAbort);
-            resolve12();
+            resolve14();
           }, ms);
           const onAbort = () => {
             clearTimeout(timer2);
@@ -23359,8 +23359,8 @@ var init_lib = __esm({
           this.outboundStreamSeq[streamId] = uint16Add(streamSeqNum, 1);
         }
         const lastChunk = chunks[chunks.length - 1];
-        const sent = lastChunk && !this.isStopped ? new Promise((resolve12) => {
-          this.sendWaiters.push({ chunk: lastChunk, resolve: resolve12 });
+        const sent = lastChunk && !this.isStopped ? new Promise((resolve14) => {
+          this.sendWaiters.push({ chunk: lastChunk, resolve: resolve14 });
         }) : void 0;
         await this.transmit();
         await sent;
@@ -29335,9 +29335,9 @@ var init_lib = __esm({
           this.settlePendingRtp(item);
         }
       }
-      enqueuePendingRtp(rtp, resolve12, reject) {
+      enqueuePendingRtp(rtp, resolve14, reject) {
         const packet = Buffer.isBuffer(rtp) ? RtpPacket.deSerialize(rtp) : rtp.clone();
-        this.pendingRtp.push({ packet, resolve: resolve12, reject });
+        this.pendingRtp.push({ packet, resolve: resolve14, reject });
         while (this.pendingRtp.length > this.pendingRtpMaxLength) {
           const dropped = this.pendingRtp.shift();
           if (dropped) {
@@ -29540,8 +29540,8 @@ var init_lib = __esm({
           await this.dispatchRtp(rtp);
           return;
         }
-        await new Promise((resolve12, reject) => {
-          this.enqueuePendingRtp(rtp, resolve12, reject);
+        await new Promise((resolve14, reject) => {
+          this.enqueuePendingRtp(rtp, resolve14, reject);
           void this.drainPendingRtp();
         });
       }
@@ -31851,7 +31851,7 @@ var init_lib = __esm({
       async close() {
         if (this.sctpTransport) {
           await this.sctpTransport.stop();
-          await new Promise((resolve12) => setImmediate(resolve12));
+          await new Promise((resolve14) => setImmediate(resolve14));
         }
         this.onDataChannel.allUnsubscribe();
       }
@@ -33818,11 +33818,11 @@ var init_lib = __esm({
         const previous = this.descriptionTail;
         let releaseDone;
         let releaseApplied;
-        const done = new Promise((resolve12) => {
-          releaseDone = resolve12;
+        const done = new Promise((resolve14) => {
+          releaseDone = resolve14;
         });
-        const applied = new Promise((resolve12) => {
-          releaseApplied = resolve12;
+        const applied = new Promise((resolve14) => {
+          releaseApplied = resolve14;
         });
         this.descriptionTail = afterApplied ? {
           done: Promise.all([previous.done, done]).then(() => void 0),
@@ -34394,7 +34394,7 @@ var init_lib = __esm({
             this.negotiationNeed.discardPendingOffer();
             this.negotiationNeed.recheck = true;
             this.setSignalingState("stable");
-            await new Promise((resolve12) => setImmediate(resolve12));
+            await new Promise((resolve14) => setImmediate(resolve14));
             this.assertOpenAfterYield();
           }
           if (remoteSdp.type === "offer" && this.signalingState === "have-remote-offer") {
@@ -43914,10 +43914,10 @@ var require_packer_sync = __commonJS({
 var require_png_sync = __commonJS({
   "node_modules/pngjs/lib/png-sync.js"(exports) {
     "use strict";
-    var parse7 = require_parser_sync();
+    var parse8 = require_parser_sync();
     var pack2 = require_packer_sync();
     exports.read = function(buffer3, options) {
-      return parse7(buffer3, options || {});
+      return parse8(buffer3, options || {});
     };
     exports.write = function(png, options) {
       return pack2(png, options);
@@ -44546,10 +44546,10 @@ var require_browser = __commonJS({
           text = canvas;
           canvas = void 0;
         }
-        return new Promise(function(resolve12, reject) {
+        return new Promise(function(resolve14, reject) {
           try {
             const data2 = QRCode.create(text, opts);
-            resolve12(renderFunc(data2, canvas, opts));
+            resolve14(renderFunc(data2, canvas, opts));
           } catch (e) {
             reject(e);
           }
@@ -44630,11 +44630,11 @@ var require_server = __commonJS({
     }
     function render(renderFunc, text, params) {
       if (!params.cb) {
-        return new Promise(function(resolve12, reject) {
+        return new Promise(function(resolve14, reject) {
           try {
             const data2 = QRCode.create(text, params.opts);
             return renderFunc(data2, params.opts, function(err5, data3) {
-              return err5 ? reject(err5) : resolve12(data3);
+              return err5 ? reject(err5) : resolve14(data3);
             });
           } catch (e) {
             reject(e);
@@ -46560,18 +46560,18 @@ var validateAsync = async (schema, value, _ctx) => {
   return result.issues.length === 0;
 };
 var _encode = (_Err) => {
-  const parse7 = _parse(_Err);
+  const parse8 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
     const ctx = _ctx ? { ..._ctx, direction: "backward" } : { direction: "backward" };
-    return parse7(schema, value, ctx, finalizeParams(fn, _params));
+    return parse8(schema, value, ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
 var encode = /* @__PURE__ */ _encode($ZodRealError);
 var _decode = (_Err) => {
-  const parse7 = _parse(_Err);
+  const parse8 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
-    return parse7(schema, value, _ctx, finalizeParams(fn, _params));
+    return parse8(schema, value, _ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
@@ -48066,7 +48066,7 @@ function capSize(inst, size2) {
   if (!caps.length)
     return;
   const cap = Math.min(...caps.map((c) => c[0]));
-  const parse7 = inst._zod.parse;
+  const parse8 = inst._zod.parse;
   inst._zod.parse = (payload, ctx) => {
     const n = size2(payload.value);
     if (n > cap && !ctx?.skipChecks && ctx?.direction !== "backward") {
@@ -48080,7 +48080,7 @@ function capSize(inst, size2) {
         }
       }
     }
-    return parse7(payload, ctx);
+    return parse8(payload, ctx);
   };
 }
 var arraySize = (input4) => Array.isArray(input4) ? input4.length : -1;
@@ -49769,7 +49769,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve12) {
+function isRecursive(inst, stack, resolve14) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -49779,7 +49779,7 @@ function isRecursive(inst, stack, resolve12) {
   let result = NONE;
   const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve12);
+      const answer = isRecursive(child, stack, resolve14);
       if (answer > result)
         result = answer;
     }
@@ -49790,7 +49790,7 @@ function isRecursive(inst, stack, resolve12) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve12) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve14) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -49854,7 +49854,7 @@ function isRecursive(inst, stack, resolve12) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve12 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve14 ? inst._zod.innerType : void 0);
       merge3(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -65041,6 +65041,170 @@ var workspaceGitTurnsResultSchema = external_exports.object({
   turns: external_exports.array(workspaceGitTurnSummarySchema).max(WORKSPACE_GIT_MAX_TURNS)
 }).strict();
 
+// packages/protocol/dist/workspace-worktree.js
+var WORKSPACE_WORKTREE_CAPABILITY = "workspace.worktree.v1";
+var WORKSPACE_WORKTREE_METHODS = [
+  "workspace.worktree.inspect",
+  "workspace.worktree.list",
+  "workspace.worktree.create",
+  "workspace.worktree.remove"
+];
+var WORKSPACE_WORKTREE_MAX_BRANCH_LENGTH = 128;
+var WORKSPACE_WORKTREE_MAX_NAME_LENGTH = 128;
+var WORKSPACE_WORKTREE_MAX_LIST_TARGETS = 64;
+var WORKSPACE_WORKTREE_MAX_BRANCHES = 512;
+var WORKSPACE_WORKTREE_MAX_WORKTREES = 256;
+var WORKSPACE_WORKTREE_INSPECT_REASONS = [
+  "not-git-repo",
+  "bare-repo",
+  "unsafe-repo",
+  "git-unavailable"
+];
+var GIT_BRANCH_FORBIDDEN_CHARS = /[\u0000-\u001f\u007f\s~^:?*[\\]/u;
+var WORKTREE_NAME_PATTERN = /^[A-Za-z0-9._-]+$/;
+var WORKTREE_OPERATION_ID_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
+function isSafeGitBranchName(value) {
+  if (value.length === 0 || value.length > WORKSPACE_WORKTREE_MAX_BRANCH_LENGTH)
+    return false;
+  if (value.trim() !== value || value.trim().length === 0)
+    return false;
+  if (value === "@")
+    return false;
+  if (GIT_BRANCH_FORBIDDEN_CHARS.test(value))
+    return false;
+  if (value.startsWith("-") || value.startsWith("/") || value.startsWith("."))
+    return false;
+  if (value.endsWith("/") || value.endsWith(".") || value.endsWith(".lock"))
+    return false;
+  if (value.includes("//") || value.includes("..") || value.includes("@{") || value.includes("/.")) {
+    return false;
+  }
+  const segments = value.split("/");
+  for (const segment of segments) {
+    if (segment.length === 0 || segment === "." || segment === ".." || segment.endsWith(".lock")) {
+      return false;
+    }
+  }
+  return true;
+}
+function isSafeWorktreeName(value) {
+  if (value.length === 0 || value.length > WORKSPACE_WORKTREE_MAX_NAME_LENGTH)
+    return false;
+  if (value === "." || value === "..")
+    return false;
+  if (value.startsWith("-") || value.startsWith("."))
+    return false;
+  return WORKTREE_NAME_PATTERN.test(value);
+}
+var worktreeBranchNameSchema = external_exports.string().min(1).max(WORKSPACE_WORKTREE_MAX_BRANCH_LENGTH).refine(isSafeGitBranchName, "Invalid git branch name.");
+var worktreeDirNameSchema = external_exports.string().min(1).max(WORKSPACE_WORKTREE_MAX_NAME_LENGTH).refine(isSafeWorktreeName, "Invalid worktree directory name.");
+var worktreeTargetSchema = external_exports.discriminatedUnion("kind", [
+  external_exports.object({
+    kind: external_exports.literal("workspace"),
+    backend: external_exports.string().min(1).max(64),
+    workspaceId: external_exports.string().min(1).max(4096)
+  }).strict(),
+  external_exports.object({
+    kind: external_exports.literal("session"),
+    sessionId: external_exports.string().min(1).max(512)
+  }).strict()
+]);
+var worktreeBranchSpecSchema = external_exports.discriminatedUnion("mode", [
+  external_exports.object({
+    mode: external_exports.literal("auto"),
+    baseBranch: worktreeBranchNameSchema.optional()
+  }).strict(),
+  external_exports.object({
+    mode: external_exports.literal("create"),
+    branch: worktreeBranchNameSchema,
+    baseBranch: worktreeBranchNameSchema.optional()
+  }).strict(),
+  external_exports.object({
+    mode: external_exports.literal("existing"),
+    branch: worktreeBranchNameSchema
+  }).strict()
+]);
+var workspaceWorktreeInspectParamsSchema = external_exports.object({
+  target: worktreeTargetSchema
+}).strict();
+var workspaceWorktreeInspectBranchSchema = external_exports.object({
+  name: external_exports.string().min(1).max(256),
+  current: external_exports.boolean(),
+  checkedOutInWorktree: external_exports.boolean()
+}).strict();
+var workspaceWorktreeInspectEntrySchema = external_exports.object({
+  path: external_exports.string().min(1).max(4096),
+  branch: external_exports.string().max(256).optional(),
+  headShortSha: external_exports.string().max(64).optional(),
+  isMain: external_exports.boolean(),
+  managed: external_exports.boolean(),
+  isCurrent: external_exports.boolean()
+}).strict();
+var workspaceWorktreeInspectReasonSchema = external_exports.enum(WORKSPACE_WORKTREE_INSPECT_REASONS);
+var workspaceWorktreeInspectResultSchema = external_exports.object({
+  isGitRepo: external_exports.boolean(),
+  reason: workspaceWorktreeInspectReasonSchema.optional(),
+  mainRepoPath: external_exports.string().max(4096).optional(),
+  workspacePath: external_exports.string().max(4096).optional(),
+  isWorktree: external_exports.boolean(),
+  isManagedWorktree: external_exports.boolean(),
+  currentBranch: external_exports.string().max(256).optional(),
+  headShortSha: external_exports.string().max(64).optional(),
+  hasHead: external_exports.boolean(),
+  dirty: external_exports.boolean(),
+  changedFilesCount: external_exports.number().int().min(0),
+  branches: external_exports.array(workspaceWorktreeInspectBranchSchema).max(WORKSPACE_WORKTREE_MAX_BRANCHES),
+  worktrees: external_exports.array(workspaceWorktreeInspectEntrySchema).max(WORKSPACE_WORKTREE_MAX_WORKTREES)
+}).strict();
+var workspaceWorktreeListParamsSchema = external_exports.object({
+  targets: external_exports.array(worktreeTargetSchema).max(WORKSPACE_WORKTREE_MAX_LIST_TARGETS),
+  includeDirty: external_exports.boolean().optional()
+}).strict();
+var workspaceWorktreeListItemSchema = external_exports.object({
+  target: worktreeTargetSchema,
+  isGitRepo: external_exports.boolean(),
+  isWorktree: external_exports.boolean(),
+  isManagedWorktree: external_exports.boolean(),
+  mainRepoPath: external_exports.string().max(4096).optional(),
+  worktreePath: external_exports.string().max(4096).optional(),
+  branch: external_exports.string().max(256).optional(),
+  headShortSha: external_exports.string().max(64).optional(),
+  dirty: external_exports.boolean().optional(),
+  changedFilesCount: external_exports.number().int().min(0).optional()
+}).strict();
+var workspaceWorktreeListResultSchema = external_exports.object({
+  items: external_exports.array(workspaceWorktreeListItemSchema).max(WORKSPACE_WORKTREE_MAX_LIST_TARGETS)
+}).strict();
+var workspaceWorktreeCreateParamsSchema = external_exports.object({
+  target: worktreeTargetSchema,
+  branchSpec: worktreeBranchSpecSchema,
+  name: worktreeDirNameSchema.optional(),
+  registerWorkspace: external_exports.boolean().optional(),
+  requireDedicatedWorkspace: external_exports.boolean().optional(),
+  operationId: external_exports.string().regex(WORKTREE_OPERATION_ID_PATTERN).optional()
+}).strict();
+var workspaceWorktreeCreateResultSchema = external_exports.object({
+  backend: external_exports.string().min(1).max(64),
+  mainRepoPath: external_exports.string().min(1).max(4096),
+  worktreePath: external_exports.string().min(1).max(4096),
+  worktreeName: external_exports.string().min(1).max(256),
+  branch: external_exports.string().min(1).max(256),
+  baseBranch: external_exports.string().min(1).max(256).optional(),
+  headShortSha: external_exports.string().max(64).optional(),
+  created: external_exports.boolean(),
+  workspaceId: external_exports.string().min(1).max(4096).optional()
+}).strict();
+var workspaceWorktreeRemoveParamsSchema = external_exports.object({
+  target: worktreeTargetSchema,
+  unregisterWorkspace: external_exports.boolean().optional()
+}).strict();
+var workspaceWorktreeRemoveResultSchema = external_exports.object({
+  removed: external_exports.boolean(),
+  worktreePath: external_exports.string().min(1).max(4096),
+  branch: external_exports.string().min(1).max(256).optional(),
+  workspaceUnregistered: external_exports.boolean()
+}).strict();
+
 // packages/protocol/dist/close-semantics.js
 var SERVER_SHUTDOWN_REASON = "server shutdown";
 var SERVER_SHUTDOWN_CLOSE_CODES = [4009, 4001, 1013];
@@ -65284,6 +65448,7 @@ var rpcMethods = [
   ...sessionTransferMethods,
   ...attentionRpcMethods,
   ...WORKSPACE_GIT_METHODS,
+  ...WORKSPACE_WORKTREE_METHODS,
   "workspace.upload.lan.open",
   "workspace.upload.open",
   "workspace.upload.chunk",
@@ -66424,8 +66589,8 @@ var HttpStream = class {
         for (let offset2 = 0; offset2 < chunk.byteLength; offset2 += MAX_CHUNK_BYTES) {
           const part = chunk.subarray(offset2, offset2 + MAX_CHUNK_BYTES);
           while (!this.finished && this.sendCredit < part.byteLength) {
-            await new Promise((resolve12) => {
-              this.wakeSender = resolve12;
+            await new Promise((resolve14) => {
+              this.wakeSender = resolve14;
             });
           }
           if (this.finished) {
@@ -66629,7 +66794,7 @@ var Connection = class _Connection {
   heartbeat;
   pongTimeout;
   static open(options, signal) {
-    return new Promise((resolve12, reject) => {
+    return new Promise((resolve14, reject) => {
       signal?.throwIfAborted();
       const socket = new import_websocket.default(options.tunnel.connectUrl, {
         headers: { authorization: `Bearer ${options.tunnel.token}`, ...PROTOCOL_HEADERS },
@@ -66651,7 +66816,7 @@ var Connection = class _Connection {
       socket.once("open", () => {
         removeAbort();
         socket.removeAllListeners("error");
-        resolve12(new _Connection(socket, options));
+        resolve14(new _Connection(socket, options));
       });
     });
   }
@@ -66659,8 +66824,8 @@ var Connection = class _Connection {
     this.socket = socket;
     this.options = options;
     let resolveClosed;
-    this.closed = new Promise((resolve12) => {
-      resolveClosed = resolve12;
+    this.closed = new Promise((resolve14) => {
+      resolveClosed = resolve14;
     });
     socket.on("message", (data2, isBinary2) => {
       clearTimeout(this.pongTimeout);
@@ -68462,7 +68627,7 @@ function eddsa(Point, cHash, eddsaOpts = {}) {
   });
   const { prehash } = eddsaOpts;
   const { BASE, Fp: Fp2, Fn: Fn2 } = Point;
-  const randomBytes17 = eddsaOpts.randomBytes || randomBytes2;
+  const randomBytes18 = eddsaOpts.randomBytes || randomBytes2;
   const adjustScalarBytes3 = eddsaOpts.adjustScalarBytes || ((bytes) => bytes);
   const domain2 = eddsaOpts.domain || ((data2, ctx, phflag) => {
     _abool2(phflag, "phflag");
@@ -68544,7 +68709,7 @@ function eddsa(Point, cHash, eddsaOpts = {}) {
     signature: 2 * _size2,
     seed: _size2
   };
-  function randomSecretKey(seed = randomBytes17(lengths.seed)) {
+  function randomSecretKey(seed = randomBytes18(lengths.seed)) {
     return _abytes2(seed, lengths.seed, "seed");
   }
   function keygen(seed) {
@@ -70868,18 +71033,18 @@ function validateTableBytes(numPoints, fpBytes) {
   if (bytes > TABLE_BYTES_MAX)
     throw new Error("invalid window size: table would need ~" + Math.ceil(bytes / 2 ** 20) + " MiB, max " + TABLE_BYTES_MAX / 2 ** 20 + " MiB");
 }
-function probeRandomBytes(randomBytes17, length) {
-  if (randomBytes17 === void 0)
+function probeRandomBytes(randomBytes18, length) {
+  if (randomBytes18 === void 0)
     return void 0;
-  afunction(randomBytes17, "randomBytes");
+  afunction(randomBytes18, "randomBytes");
   try {
-    const probe = randomBytes17(length);
+    const probe = randomBytes18(length);
     if (!isBytes3(probe) || probe.length !== length)
       return void 0;
   } catch {
     return void 0;
   }
-  return randomBytes17;
+  return randomBytes18;
 }
 function validateMSMPoints2(points, c) {
   aarray(points, "points");
@@ -70972,9 +71137,9 @@ var ScalarMultiplier = class {
   baseCanBeBlinded;
   bits;
   // Parametrized with a given Point class (not individual point)
-  constructor(Point, randomBytes17) {
+  constructor(Point, randomBytes18) {
     validatePointCons(Point);
-    this.randomBytes = probeRandomBytes(randomBytes17, BLIND_BYTES);
+    this.randomBytes = probeRandomBytes(randomBytes18, BLIND_BYTES);
     this.Point = Point;
     this.BASE = Point.BASE;
     this.ZERO = Point.ZERO;
@@ -71245,7 +71410,7 @@ function edwards2(params, extraOpts = {}) {
   if (FpLegendre2(Fp2, CURVE.d) !== -1)
     throw new Error("edwards: CURVE.d must be a non-square in Fp for complete addition formulas");
   validateObject2(opts, {}, { uvRatio: "function", randomBytes: "function" });
-  const randomBytes17 = opts.randomBytes === void 0 ? randomBytes4 : opts.randomBytes;
+  const randomBytes18 = opts.randomBytes === void 0 ? randomBytes4 : opts.randomBytes;
   const MASK = _2n6 << BigInt(Fp2.BYTES * 8) - _1n10;
   function isOdd(n) {
     if (!Fp2.isOdd)
@@ -71506,7 +71671,7 @@ function edwards2(params, extraOpts = {}) {
     }
   }
   const normalize2 = (points) => normalizeZ2(Point, points);
-  const wnaf = new ScalarMultiplier(Point, randomBytes17);
+  const wnaf = new ScalarMultiplier(Point, randomBytes18);
   if (wnaf.bits >= 6)
     Point.BASE.precompute(6);
   Object.freeze(Point.prototype);
@@ -74132,7 +74297,7 @@ async function withQueueLock(lock, operation) {
       const preceding = entries.some((entry) => entry.id !== id7 && (entry.ticket === void 0 || entry.ticket < ticket || entry.ticket === ticket && entry.id < id7));
       if (!preceding) break;
       if (Date.now() >= deadline) throw new ServerCredentialsBusyError();
-      await new Promise((resolve12) => setTimeout(resolve12, 50));
+      await new Promise((resolve14) => setTimeout(resolve14, 50));
     }
     return await operation();
   } finally {
@@ -74173,7 +74338,7 @@ async function ensureQueueMarker(lock, deadline) {
       if (!await isLockContention(error62, lock)) throw error62;
       if (await readQueueMarker(lock) === SERVER_CREDENTIALS_QUEUE_MARKER) return;
       if (Date.now() >= deadline) throw new ServerCredentialsBusyError();
-      await new Promise((resolve12) => setTimeout(resolve12, 50));
+      await new Promise((resolve14) => setTimeout(resolve14, 50));
     }
   }
 }
@@ -74787,8 +74952,8 @@ function validateVolatileSchema(schema, path = [], blocked = false, seen = /* @_
   if (schema.inner && (schema.type !== "lazy" || schema.inner[kSchema])) validateVolatileSchema(schema.inner, [...path, "*"], true, seen);
   if (schema.list) for (let index = 0; index < schema.list.length; index++) validateVolatileSchema(schema.list[index], [...path, String(index)], true, seen);
 }
-Schema.extend = function extend2(type, resolve12) {
-  resolvers[type] = resolve12;
+Schema.extend = function extend2(type, resolve14) {
+  resolvers[type] = resolve14;
 };
 Schema.resolve = function resolve(data2, schema, options = {}, strict = false) {
   if (!schema) return [data2];
@@ -76642,8 +76807,8 @@ async function waitForCheck(connector, signal) {
   let timer2;
   let onAbort;
   try {
-    return await Promise.race([connector.closed, new Promise((resolve12) => {
-      onAbort = () => resolve12(void 0);
+    return await Promise.race([connector.closed, new Promise((resolve14) => {
+      onAbort = () => resolve14(void 0);
       signal.addEventListener("abort", onAbort, { once: true });
       timer2 = setTimeout(onAbort, 12e4);
       timer2.unref();
@@ -76679,8 +76844,8 @@ var DirectPreferredRace = class {
   constructor(signal, windowMs = 3e3, deadlineMs = 12e3, deferWindow = false) {
     this.signal = signal;
     this.windowMs = windowMs;
-    this.result = new Promise((resolve12, reject) => {
-      this.resolve = resolve12;
+    this.result = new Promise((resolve14, reject) => {
+      this.resolve = resolve14;
       this.reject = reject;
     });
     this.deadlineAt = Date.now() + deadlineMs;
@@ -76771,7 +76936,7 @@ async function waitForRelayCapacity(socket) {
   while ((socket.bufferedAmount ?? 0) > 512 * 1024) {
     if (socket.readyState !== 1 || Date.now() - started > 1e4)
       throw new Error("Relay consumer is too slow or disconnected");
-    await new Promise((resolve12) => setTimeout(resolve12, 10));
+    await new Promise((resolve14) => setTimeout(resolve14, 10));
   }
   if (socket.readyState !== 1)
     throw new Error("Relay transport closed");
@@ -76785,7 +76950,7 @@ async function* paceRelayFragments(frames, isRelay) {
     if (index + 1 < frames.length && isRelay()) {
       const delay2 = frame.byteLength / bytesPerMs - (performance.now() - started);
       if (delay2 > 0)
-        await new Promise((resolve12) => setTimeout(resolve12, Math.ceil(delay2)));
+        await new Promise((resolve14) => setTimeout(resolve14, Math.ceil(delay2)));
     }
   }
 }
@@ -77264,8 +77429,8 @@ var RtcDataChannelTransport = class {
     if (this.connectPromise !== void 0)
       return this.connectPromise;
     this.armAbort(signal);
-    this.connectPromise = new Promise((resolve12, reject) => {
-      this.openResolve = resolve12;
+    this.connectPromise = new Promise((resolve14, reject) => {
+      this.openResolve = resolve14;
       this.openReject = reject;
       this.negotiateTimer = setTimeout(() => {
         void this.failOpenAfterStats(new RtcConnectError("RTC_CONNECT_TIMEOUT", `WebRTC negotiation timed out after ${this.negotiateTimeoutMs}ms.`));
@@ -77511,10 +77676,10 @@ var RtcDataChannelTransport = class {
           return;
         }
         this.opened = true;
-        const resolve12 = this.openResolve;
+        const resolve14 = this.openResolve;
         this.openResolve = void 0;
         this.openReject = void 0;
-        resolve12?.();
+        resolve14?.();
       });
     };
     channel.onmessage = (event2) => {
@@ -77647,9 +77812,9 @@ var RtcDataChannelTransport = class {
     this.lastBufferedAmount = 0;
   }
   async refreshStatsDiagnostics(onGlobalIpv6Pair) {
-    const stats = [...await new Promise((resolve12, reject) => {
+    const stats = [...await new Promise((resolve14, reject) => {
       const timer2 = setTimeout(() => reject(new Error("WebRTC statistics timed out.")), 250);
-      Promise.resolve().then(() => this.pc.getStats()).then(resolve12, reject).finally(() => clearTimeout(timer2));
+      Promise.resolve().then(() => this.pc.getStats()).then(resolve14, reject).finally(() => clearTimeout(timer2));
     })];
     if (this.closed)
       return {};
@@ -77940,7 +78105,7 @@ function asError(error62) {
   return error62 instanceof Error ? error62 : new RtcConnectError("RTC_FAILED", "WebRTC negotiation failed.");
 }
 function sleep2(ms) {
-  return new Promise((resolve12) => setTimeout(resolve12, ms));
+  return new Promise((resolve14) => setTimeout(resolve14, ms));
 }
 
 // packages/webrtc/dist/control-lease.js
@@ -78092,8 +78257,8 @@ var AdaptiveTransport = class extends BaseTransport {
     this.socket = new WebSocket(this.url);
     this.controlFrameLimits = {};
     this.socket.binaryType = "arraybuffer";
-    await new Promise((resolve12, reject) => {
-      this.readyResolve = resolve12;
+    await new Promise((resolve14, reject) => {
+      this.readyResolve = resolve14;
       this.readyReject = reject;
       const onAbort = () => this.failConnection(new Error("Adaptive connection was aborted"));
       this.options.signal?.addEventListener("abort", onAbort, { once: true });
@@ -78630,7 +78795,7 @@ var AdaptiveTransport = class extends BaseTransport {
   async fetchIceServers(connectionId, signal) {
     if (this.options.fetchIceServers === void 0)
       return [];
-    return new Promise((resolve12, reject) => {
+    return new Promise((resolve14, reject) => {
       const request2 = new AbortController();
       let settled = false;
       const finish = (error62, servers = []) => {
@@ -78642,7 +78807,7 @@ var AdaptiveTransport = class extends BaseTransport {
         if (error62)
           reject(error62);
         else
-          resolve12(servers);
+          resolve14(servers);
       };
       const onAbort = () => {
         finish(new Error("ICE configuration request was aborted"));
@@ -78692,7 +78857,7 @@ var AdaptiveTransport = class extends BaseTransport {
     const socket = new WebSocket(assignment.relayEndpoint);
     socket.binaryType = "arraybuffer";
     this.dataSocket = socket;
-    await new Promise((resolve12, reject) => {
+    await new Promise((resolve14, reject) => {
       const clearTimer = () => {
         if (this.dataSocketTimer !== void 0)
           clearTimeout(this.dataSocketTimer);
@@ -78729,7 +78894,7 @@ var AdaptiveTransport = class extends BaseTransport {
             }
             clearTimer();
             this.dataReady = true;
-            resolve12();
+            resolve14();
             return;
           }
           void this.handleDataSocketFrame(socket, data2.type, data2.payload).catch((error62) => {
@@ -79063,7 +79228,7 @@ function shortId(value) {
 }
 async function waitForCodexFrames(stream, signal) {
   if (signal?.aborted) throw new ClientModeError("RPC_ABORTED", "The Codex event poll was cancelled.");
-  await new Promise((resolve12, reject) => {
+  await new Promise((resolve14, reject) => {
     const previousWake = stream.wake;
     const timer2 = setTimeout(done, 25e3);
     const onAbort = () => {
@@ -79077,7 +79242,7 @@ async function waitForCodexFrames(stream, signal) {
     }
     function done() {
       cleanup();
-      resolve12();
+      resolve14();
     }
     stream.wake = () => {
       previousWake();
@@ -80719,6 +80884,31 @@ function canonicalBase64ToBytes(value) {
   return bytes;
 }
 
+// packages/client-core/dist/workspace-worktree-client.js
+var WorkspaceWorktreeClient = class {
+  client;
+  constructor(client) {
+    this.client = client;
+  }
+  async inspect(params, signal) {
+    return this.callValidated("workspace.worktree.inspect", params, workspaceWorktreeInspectParamsSchema, workspaceWorktreeInspectResultSchema, signal);
+  }
+  async list(params, signal) {
+    return this.callValidated("workspace.worktree.list", params, workspaceWorktreeListParamsSchema, workspaceWorktreeListResultSchema, signal);
+  }
+  async create(params, signal) {
+    return this.callValidated("workspace.worktree.create", params, workspaceWorktreeCreateParamsSchema, workspaceWorktreeCreateResultSchema, signal);
+  }
+  async remove(params, signal) {
+    return this.callValidated("workspace.worktree.remove", params, workspaceWorktreeRemoveParamsSchema, workspaceWorktreeRemoveResultSchema, signal);
+  }
+  async callValidated(method, params, paramsSchema, resultSchema, signal) {
+    const validatedParams = paramsSchema.parse(params);
+    const rawResult = await this.client.rpc(method, validatedParams, signal);
+    return resultSchema.parse(rawResult);
+  }
+};
+
 // packages/client-core/dist/index.js
 var RemoteClientCore = class {
   transport;
@@ -80777,13 +80967,13 @@ var RemoteClientCore = class {
     }
     const timeoutMs = typeof options === "number" ? options : callTimeoutMs(this.timeoutMs, options);
     const request2 = createRpcRequest(method, params);
-    const result = new Promise((resolve12, reject) => {
+    const result = new Promise((resolve14, reject) => {
       const timer2 = setTimeout(() => {
         this.rejectPending(request2.id, new RemoteClientError("RPC_TIMEOUT", `RPC ${method} timed out after ${timeoutMs}ms`));
       }, timeoutMs);
       const pending = {
         method,
-        resolve: resolve12,
+        resolve: resolve14,
         reject,
         timer: timer2
       };
@@ -80953,7 +81143,7 @@ function attachSharedInFlight(entry, signal) {
     return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
   }
   entry.waiters += 1;
-  return new Promise((resolve12, reject) => {
+  return new Promise((resolve14, reject) => {
     let finished = false;
     const onAbort = () => {
       if (finished) return;
@@ -80970,7 +81160,7 @@ function attachSharedInFlight(entry, signal) {
         if (finished) return;
         finished = true;
         signal?.removeEventListener("abort", onAbort);
-        resolve12(cloneStructured(value));
+        resolve14(cloneStructured(value));
       },
       (error62) => {
         if (finished) return;
@@ -82689,7 +82879,7 @@ var AsyncValueQueue = class {
         continue;
       }
       if (this.closed) return;
-      const next = await new Promise((resolve12) => this.waiters.push(resolve12));
+      const next = await new Promise((resolve14) => this.waiters.push(resolve14));
       if (next.done) return;
       yield next.value;
     }
@@ -84071,11 +84261,11 @@ var AcpSessionTitles = class {
   }
 };
 function waitForTitle(delay2, signal) {
-  return new Promise((resolve12) => {
+  return new Promise((resolve14) => {
     const finish = () => {
       clearTimeout(timer2);
       signal.removeEventListener("abort", finish);
-      resolve12();
+      resolve14();
     };
     const timer2 = setTimeout(finish, delay2);
     signal.addEventListener("abort", finish, { once: true });
@@ -85609,6 +85799,7 @@ async function probeRemoteHostFeatures(client, clientVersion) {
     ...capabilities.has("agent.acp.opencode.archive.v1") ? { acpOpencodeArchive: true } : {},
     ...capabilities.has(ACP_SESSION_TOOLS_CAPABILITY) ? { acpSessionTools: true } : {},
     ...capabilities.has("agent.acp.history.page.v1") ? { acpHistoryPage: true } : {},
+    ...capabilities.has(WORKSPACE_WORKTREE_CAPABILITY) ? { workspaceWorktree: true } : {},
     ...workspaceTypes === void 0 ? {} : { workspaceTypes: workspaceTypes.map((item) => item.available && !capabilities.has(item.capability) ? { ...item, available: false } : item) },
     pluginRoute: capabilities.has("plugin.route.v1")
   };
@@ -85967,7 +86158,7 @@ var ClientSecureTransport = class {
   }
 };
 async function waitForResponder(inner, noise, signal) {
-  await new Promise((resolve12, reject) => {
+  await new Promise((resolve14, reject) => {
     let settled = false;
     let unsubscribe = () => {
     };
@@ -85982,7 +86173,7 @@ async function waitForResponder(inner, noise, signal) {
       unsubscribe();
       unsubscribeClose();
       signal.removeEventListener("abort", onAbort);
-      if (error62 === void 0) resolve12();
+      if (error62 === void 0) resolve14();
       else reject(error62);
     };
     unsubscribe = inner.onHandshake((step, data2) => {
@@ -86216,11 +86407,11 @@ var ClientReconnect = class {
   async run(connect4, pending) {
     while (!pending.signal.aborted) {
       const delay2 = Math.random() * this.config.maxDelayMs;
-      await new Promise((resolve12) => {
+      await new Promise((resolve14) => {
         const finish = () => {
           clearTimeout(timer2);
           pending.signal.removeEventListener("abort", finish);
-          resolve12();
+          resolve14();
         };
         const timer2 = setTimeout(finish, delay2);
         pending.signal.addEventListener("abort", finish, { once: true });
@@ -86518,7 +86709,7 @@ var LoopbackHost = class {
         const response = handle.response;
         let chunk = response.read(Math.min(response.readableLength || LOOPBACK_CHUNK_BYTES, LOOPBACK_CHUNK_BYTES));
         if (chunk === null && !response.readableEnded && !response.destroyed) {
-          await new Promise((resolve12, reject) => {
+          await new Promise((resolve14, reject) => {
             const timer2 = setTimeout(() => finish(new Error("timeout")), 2e4);
             const ready = () => finish();
             const fail6 = () => finish(new Error("closed"));
@@ -86528,7 +86719,7 @@ var LoopbackHost = class {
               response.off("end", ready);
               response.off("close", ready);
               response.off("error", fail6);
-              error62 === void 0 ? resolve12() : reject(error62);
+              error62 === void 0 ? resolve14() : reject(error62);
             };
             response.once("readable", ready);
             response.once("end", ready);
@@ -86559,22 +86750,22 @@ var LoopbackHost = class {
           this.close(value.id);
           throw new RpcError("RATE_LIMITED", "Preview WebSocket buffer exceeded its limit.");
         }
-        await new Promise((resolve12, reject) => handle.socket.send(data2, { binary: value.binary }, (error62) => error62 ? reject(new RpcError("LOOPBACK_CLOSED", "Preview socket closed.")) : resolve12()));
+        await new Promise((resolve14, reject) => handle.socket.send(data2, { binary: value.binary }, (error62) => error62 ? reject(new RpcError("LOOPBACK_CLOSED", "Preview socket closed.")) : resolve14()));
         return { sent: true };
       }
       if (value.op === "ws.read") {
         if (handle.reading) throw new RpcError("REQUEST_CONFLICT", "Only one preview read may be pending.");
         handle.reading = true;
         try {
-          if (handle.messages.length === 0 && !handle.closed) await new Promise((resolve12) => {
+          if (handle.messages.length === 0 && !handle.closed) await new Promise((resolve14) => {
             const timer2 = setTimeout(() => {
               handle.wake = void 0;
-              resolve12();
+              resolve14();
             }, 2e4);
             handle.wake = () => {
               clearTimeout(timer2);
               handle.wake = void 0;
-              resolve12();
+              resolve14();
             };
           });
           let bytes = 0;
@@ -86621,7 +86812,7 @@ var LoopbackHost = class {
   openHttp(value) {
     const body = value.body === void 0 ? void 0 : Buffer.from(value.body, "base64");
     if ((body?.length ?? 0) > LOOPBACK_MAX_BODY_BYTES) throw new Error("body limit");
-    return new Promise((resolve12, reject) => {
+    return new Promise((resolve14, reject) => {
       const headers = Object.fromEntries(cleanHeaders(value.headers));
       let handle;
       const request2 = httpRequest({
@@ -86640,7 +86831,7 @@ var LoopbackHost = class {
         handle.response = response;
         response.on("error", () => void 0);
         clearTimeout(timer2);
-        resolve12({ status: response.statusCode ?? 502, headers: cleanHeaders(headerPairs(response.headers)) });
+        resolve14({ status: response.statusCode ?? 502, headers: cleanHeaders(headerPairs(response.headers)) });
       });
       const timer2 = setTimeout(() => {
         request2.destroy();
@@ -86656,7 +86847,7 @@ var LoopbackHost = class {
     });
   }
   openWs(value) {
-    return new Promise((resolve12, reject) => {
+    return new Promise((resolve14, reject) => {
       const socket = new import_websocket.default(`ws://127.0.0.1:${value.port}${value.path}`, value.protocols, {
         headers: Object.fromEntries(cleanHeaders(value.headers)),
         followRedirects: false,
@@ -86666,7 +86857,7 @@ var LoopbackHost = class {
       });
       const handle = { kind: "ws", port: value.port, socket, messages: [], bytes: 0, reading: false, closed: false, touched: Date.now() };
       this.handles.set(value.id, handle);
-      socket.once("open", () => resolve12({ protocol: socket.protocol }));
+      socket.once("open", () => resolve14({ protocol: socket.protocol }));
       socket.on("message", (data2, binary) => {
         if (handle.closed) return;
         const message = { data: Buffer.from(data2).toString("base64"), binary };
@@ -86725,7 +86916,7 @@ var LoopbackPreview = class {
       for (const client of running.ws.clients) client.terminate();
       running.ws.close();
       running.server.closeAllConnections();
-      await new Promise((resolve12) => running.server.close(() => resolve12()));
+      await new Promise((resolve14) => running.server.close(() => resolve14()));
     }
     this.servers.clear();
   }
@@ -86780,11 +86971,11 @@ var LoopbackPreview = class {
         void this.release(id7);
       });
     });
-    await new Promise((resolve12, reject) => {
+    await new Promise((resolve14, reject) => {
       server.once("error", reject);
       server.listen(0, "127.0.0.1", () => {
         server.off("error", reject);
-        resolve12();
+        resolve14();
       });
     });
     const address2 = server.address();
@@ -86850,10 +87041,10 @@ var LoopbackPreview = class {
       while (!signal.aborted) {
         const chunk = await this.client.rpc("loopback.call", { op: "http.read", id: id7 }, signal);
         if (chunk.data !== "" && !res.write(Buffer.from(chunk.data, "base64"))) {
-          await new Promise((resolve12, reject) => {
+          await new Promise((resolve14, reject) => {
             const ready = () => {
               cleanup();
-              resolve12();
+              resolve14();
             };
             const closed = () => {
               cleanup();
@@ -86913,7 +87104,7 @@ var LoopbackPreview = class {
           const result = await this.client.rpc("loopback.call", { op: "ws.read", id: id7 }, signal);
           for (const message of result.messages) {
             if (socket.bufferedAmount > 1024 * 1024) throw new Error("slow preview");
-            await new Promise((resolve12, reject) => socket.send(Buffer.from(message.data, "base64"), { binary: message.binary }, (error62) => error62 ? reject(error62) : resolve12()));
+            await new Promise((resolve14, reject) => socket.send(Buffer.from(message.data, "base64"), { binary: message.binary }, (error62) => error62 ? reject(error62) : resolve14()));
           }
           if (result.closed) break;
         }
@@ -86930,12 +87121,1825 @@ var LoopbackPreview = class {
 
 // packages/plugin/src/worktree-route-guard.ts
 import { execFile } from "node:child_process";
-import { lstat as lstat3, realpath } from "node:fs/promises";
-import { dirname as dirname2, join as join2, resolve as resolve2 } from "node:path";
+import { lstat as lstat4, readFile as readFile3, realpath as realpath2 } from "node:fs/promises";
+import { basename as basename3, dirname as dirname3, join as join3, resolve as resolve3 } from "node:path";
 import { promisify } from "node:util";
+
+// packages/plugin/src/workspace-git.ts
+import { spawn } from "node:child_process";
+import { constants as constants2 } from "node:fs";
+import { access, lstat as lstat3, open as open3, realpath, stat as stat2 } from "node:fs/promises";
+import { basename as basename2, dirname as dirname2, isAbsolute, join as join2, normalize, parse as parse3, relative, resolve as resolve2, sep as sep2 } from "node:path";
+var EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+var ROOT_CACHE_TTL_MS = 5e3;
+var ROOT_CACHE_MAX_ENTRIES = 64;
+var MAX_STDERR_BYTES = 16 * 1024;
+var MAX_FILTER_CONFIG_BYTES = 64 * 1024;
+var MAX_FILTER_DRIVERS = 128;
+var MAX_GITDIR_BACKLINK_BYTES = 4 * 1024;
+var UNTRACKED_STAT_LIMIT = 50;
+var UNTRACKED_MAX_BYTES = 256 * 1024;
+var BINARY_SNIFF_BYTES = 8 * 1024;
+var CLOSE_GRACE_MS = 2e3;
+var COMBINED_HUNK_HEADER_RE = /^(@{3,}) (?:-\d+(?:,\d+)? )+\+\d+(?:,\d+)? \1/;
+var SAFE_GIT_ARGS = [
+  "--no-pager",
+  "--no-optional-locks",
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "core.quotepath=false",
+  "-c",
+  "core.sshCommand=false",
+  "-c",
+  "credential.helper=",
+  "-c",
+  "protocol.allow=never",
+  "-c",
+  "protocol.ext.allow=never",
+  "-c",
+  "diff.external=",
+  "-c",
+  "diff.noprefix=false",
+  "-c",
+  "diff.mnemonicPrefix=false",
+  "-c",
+  "diff.submodule=short",
+  "-c",
+  "status.submoduleSummary=false",
+  "-c",
+  "color.ui=never",
+  "-c",
+  "safe.bareRepository=explicit",
+  "-c",
+  "i18n.logOutputEncoding=UTF-8"
+];
+function buildSanitizedGitEnv(baseEnv = process.env) {
+  const sanitized = {};
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (value === void 0) continue;
+    if (/^GIT_/i.test(key) || /^PAGER$/i.test(key) || /^SSH_ASKPASS$/i.test(key)) continue;
+    sanitized[key] = value;
+  }
+  sanitized.GIT_TERMINAL_PROMPT = "0";
+  sanitized.GIT_OPTIONAL_LOCKS = "0";
+  sanitized.GIT_NO_LAZY_FETCH = "1";
+  sanitized.GIT_ALLOW_PROTOCOL = "";
+  sanitized.GIT_PAGER = "cat";
+  sanitized.LC_ALL = "C";
+  return sanitized;
+}
+async function resolveGitExecutable(options = {}) {
+  const platform3 = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const rawPath = readPathEnv(env, platform3);
+  if (!rawPath) return void 0;
+  const delimiter3 = platform3 === "win32" ? ";" : ":";
+  const excludedDirs = await collectExcludedDirs(options.cwd, platform3);
+  const binaryName = platform3 === "win32" ? "git.exe" : "git";
+  for (const rawEntry of rawPath.split(delimiter3)) {
+    const dir = stripOuterQuotes(rawEntry, platform3);
+    if (dir.length === 0 || dir.trim().length === 0) continue;
+    if (!isStrictAbsolutePath(dir, platform3)) continue;
+    if (excludedDirs.has(normalizeDirForCompare(dir, platform3))) continue;
+    let realDir;
+    try {
+      realDir = await realpath(dir);
+    } catch {
+      continue;
+    }
+    if (excludedDirs.has(normalizeDirForCompare(realDir, platform3))) continue;
+    const candidate = join2(dir, binaryName);
+    let info;
+    try {
+      info = await stat2(candidate);
+    } catch {
+      continue;
+    }
+    if (!info.isFile()) continue;
+    if (excludedDirs.size > 0) {
+      try {
+        const realCandidate = await realpath(candidate);
+        if (excludedDirs.has(normalizeDirForCompare(dirname2(realCandidate), platform3))) continue;
+      } catch {
+        continue;
+      }
+    }
+    try {
+      await access(candidate, platform3 === "win32" ? constants2.F_OK : constants2.X_OK);
+    } catch {
+      continue;
+    }
+    return candidate;
+  }
+  return void 0;
+}
+var GitRepoRunner = class {
+  lifetime = new AbortController();
+  activeChildren = /* @__PURE__ */ new Set();
+  timeoutMs;
+  maxConcurrent;
+  now;
+  env;
+  sanitizedEnv;
+  platform;
+  gitExecutableOverride;
+  spawnProcess;
+  closedCode;
+  unavailableCode;
+  unsafeRepoCode;
+  failedCode;
+  cachedGitBin;
+  inFlight = 0;
+  closed = false;
+  constructor(options = {}) {
+    this.timeoutMs = options.timeoutMs ?? WORKSPACE_GIT_TIMEOUT_MS;
+    this.maxConcurrent = options.maxConcurrent ?? WORKSPACE_GIT_MAX_CONCURRENT;
+    this.now = options.now ?? Date.now;
+    this.env = options.env ?? process.env;
+    this.sanitizedEnv = buildSanitizedGitEnv(this.env);
+    this.platform = options.platform ?? process.platform;
+    this.gitExecutableOverride = options.gitExecutable;
+    this.spawnProcess = options.spawnProcess ?? spawn;
+    this.closedCode = options.errorCodes?.closed ?? "WORKSPACE_GIT_CLOSED";
+    this.unavailableCode = options.errorCodes?.unavailable ?? "WORKSPACE_GIT_UNAVAILABLE";
+    this.unsafeRepoCode = options.errorCodes?.unsafeRepo ?? "WORKSPACE_GIT_UNSAFE_REPO";
+    this.failedCode = options.errorCodes?.failed ?? "WORKSPACE_GIT_FAILED";
+  }
+  isClosed() {
+    return this.closed || this.lifetime.signal.aborted;
+  }
+  assertLive() {
+    if (this.closed || this.lifetime.signal.aborted) {
+      throw new RpcError(this.closedCode, "The workspace git service is closed.");
+    }
+  }
+  remainingTimeoutMs(deadlineMs) {
+    if (deadlineMs === void 0) return this.timeoutMs;
+    const remaining = deadlineMs - this.now();
+    if (remaining <= 0) {
+      throw new RpcError("RPC_TIMEOUT", "The workspace git command timed out.", void 0, true);
+    }
+    return Math.min(this.timeoutMs, remaining);
+  }
+  async withConcurrencySlot(operation) {
+    this.assertLive();
+    if (this.inFlight >= this.maxConcurrent) {
+      throw new RpcError("RATE_LIMITED", "Too many workspace git requests are pending.", void 0, true);
+    }
+    this.inFlight += 1;
+    try {
+      return await operation();
+    } finally {
+      this.inFlight -= 1;
+    }
+  }
+  async closeAll() {
+    this.closed = true;
+    this.lifetime.abort();
+    const pending = [];
+    for (const active2 of this.activeChildren) {
+      killProcess(active2.child);
+      pending.push(active2.done);
+    }
+    if (pending.length === 0) return;
+    let timer2;
+    await Promise.race([
+      Promise.allSettled(pending),
+      new Promise((resolve14) => {
+        timer2 = setTimeout(resolve14, CLOSE_GRACE_MS);
+        timer2.unref?.();
+      })
+    ]);
+    if (timer2 !== void 0) clearTimeout(timer2);
+  }
+  async getGitBin(cwd2) {
+    if (typeof this.gitExecutableOverride === "string") {
+      return this.gitExecutableOverride;
+    }
+    if (typeof this.gitExecutableOverride === "function") {
+      const resolved2 = await this.gitExecutableOverride();
+      if (!resolved2) {
+        throw new RpcError(this.unavailableCode, "Git is unavailable on this Host.");
+      }
+      return resolved2;
+    }
+    if (this.cachedGitBin !== void 0) {
+      const binDir = dirname2(this.cachedGitBin);
+      if (!await isSameDirectory(binDir, cwd2, this.platform)) {
+        return this.cachedGitBin;
+      }
+    }
+    const resolved = await resolveGitExecutable({ cwd: cwd2, env: this.env, platform: this.platform });
+    if (resolved === void 0) {
+      throw new RpcError(this.unavailableCode, "Git is unavailable on this Host.");
+    }
+    this.cachedGitBin = resolved;
+    return resolved;
+  }
+  async runGit(args, options) {
+    this.assertLive();
+    if (options.signal?.aborted) {
+      throw new RpcError(this.closedCode, "The workspace git operation was aborted.");
+    }
+    const remainingMs = this.remainingTimeoutMs(options.deadlineMs);
+    const gitBin = await this.getGitBin(options.cwd);
+    this.assertLive();
+    if (options.signal?.aborted) {
+      throw new RpcError(this.closedCode, "The workspace git operation was aborted.");
+    }
+    const childTimeoutMs = this.remainingTimeoutMs(options.deadlineMs);
+    const spawnArgs = options.filterOverrides !== void 0 ? [...SAFE_GIT_ARGS, ...options.filterOverrides.args, ...args] : [...SAFE_GIT_ARGS, ...args];
+    const spawnEnv = options.filterOverrides !== void 0 ? options.filterOverrides.env : this.sanitizedEnv;
+    return new Promise((resolvePromise, rejectPromise) => {
+      const child = this.spawnProcess(gitBin, spawnArgs, {
+        cwd: options.cwd,
+        env: spawnEnv,
+        stdio: ["ignore", "pipe", "pipe"],
+        windowsHide: true
+      });
+      let settled = false;
+      let timedOut = false;
+      let aborted2 = false;
+      let stdoutTruncated = false;
+      let stdoutBytes = 0;
+      let stderrBytes = 0;
+      const stdoutChunks = [];
+      const stderrChunks = [];
+      let markDone;
+      const done = new Promise((resolveDone) => {
+        markDone = resolveDone;
+      });
+      const activeEntry = { child, done };
+      this.activeChildren.add(activeEntry);
+      const cleanup = () => {
+        clearTimeout(timer2);
+        this.lifetime.signal.removeEventListener("abort", onAbort);
+        options.signal?.removeEventListener("abort", onAbort);
+        this.activeChildren.delete(activeEntry);
+        markDone();
+      };
+      const onAbort = () => {
+        aborted2 = true;
+        killProcess(child);
+      };
+      this.lifetime.signal.addEventListener("abort", onAbort, { once: true });
+      options.signal?.addEventListener("abort", onAbort, { once: true });
+      if (this.lifetime.signal.aborted || options.signal?.aborted) {
+        onAbort();
+      }
+      const timer2 = setTimeout(() => {
+        timedOut = true;
+        killProcess(child);
+      }, Math.min(remainingMs, childTimeoutMs));
+      timer2.unref?.();
+      child.stdout.on("data", (chunk) => {
+        if (stdoutTruncated) return;
+        if (stdoutBytes + chunk.length > options.maxStdoutBytes) {
+          const remaining = options.maxStdoutBytes - stdoutBytes;
+          if (remaining > 0) {
+            stdoutChunks.push(chunk.subarray(0, remaining));
+            stdoutBytes += remaining;
+          }
+          stdoutTruncated = true;
+          killProcess(child);
+          return;
+        }
+        stdoutChunks.push(chunk);
+        stdoutBytes += chunk.length;
+      });
+      child.stderr.on("data", (chunk) => {
+        if (stderrBytes >= MAX_STDERR_BYTES) return;
+        const remaining = MAX_STDERR_BYTES - stderrBytes;
+        const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+        stderrChunks.push(slice);
+        stderrBytes += slice.length;
+      });
+      child.once("error", (error62) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (aborted2) {
+          rejectPromise(new RpcError(this.closedCode, "The workspace git service is closed."));
+          return;
+        }
+        if (error62.code === "ENOENT") {
+          rejectPromise(new RpcError(this.unavailableCode, "Git is unavailable on this Host."));
+          return;
+        }
+        rejectPromise(new RpcError(this.failedCode, "The workspace git command failed."));
+      });
+      child.once("close", (code) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        const stdout = Buffer.concat(stdoutChunks);
+        const stderr = Buffer.concat(stderrChunks).toString("utf8");
+        if (aborted2) {
+          rejectPromise(new RpcError(this.closedCode, "The workspace git service is closed."));
+          return;
+        }
+        if (timedOut) {
+          rejectPromise(new RpcError("RPC_TIMEOUT", "The workspace git command timed out.", void 0, true));
+          return;
+        }
+        if (stdoutTruncated && options.allowTruncate) {
+          resolvePromise({ exitCode: 0, stdout, stderr, stdoutTruncated: true });
+          return;
+        }
+        if (code !== 0 && isDubiousOwnershipStderr(stderr)) {
+          rejectPromise(new RpcError(
+            this.unsafeRepoCode,
+            "Git rejected this workspace because of repository ownership checks."
+          ));
+          return;
+        }
+        resolvePromise({
+          exitCode: code ?? 1,
+          stdout,
+          stderr,
+          stdoutTruncated
+        });
+      });
+    });
+  }
+  /**
+   * Prevent forged `.git` gitfile escapes pointing at an unrelated repository on
+   * the host: allow `.git` inside `canonicalToplevel`, or external gitdirs only
+   * when a host-owned backlink (`<gitdir>/gitdir` for linked worktrees or
+   * `<gitdir>/config` `core.worktree` for submodules) resolves back to
+   * `canonicalToplevel`.
+   */
+  async verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal) {
+    if (rawGitDir.length === 0) {
+      throw new RpcError(this.unsafeRepoCode, "Git directory does not match the workspace repository.");
+    }
+    let canonicalGitDir;
+    try {
+      canonicalGitDir = await realpath(rawGitDir);
+    } catch {
+      throw new RpcError(this.unsafeRepoCode, "Git directory does not match the workspace repository.");
+    }
+    const sameDrive = !(this.platform === "win32" && process.platform === "win32") || parse3(canonicalToplevel).root.toLowerCase() === parse3(canonicalGitDir).root.toLowerCase();
+    if (sameDrive && !isPathOutside(relative(canonicalToplevel, canonicalGitDir))) {
+      return;
+    }
+    let dotGitInfo;
+    try {
+      dotGitInfo = await lstat3(join2(canonicalToplevel, ".git"));
+    } catch {
+      throw new RpcError(this.unsafeRepoCode, "Git directory does not match the workspace repository.");
+    }
+    if (dotGitInfo.isSymbolicLink() || !dotGitInfo.isFile()) {
+      throw new RpcError(this.unsafeRepoCode, "Git directory does not match the workspace repository.");
+    }
+    const backlink = await readBoundedRegularText(join2(canonicalGitDir, "gitdir"), MAX_GITDIR_BACKLINK_BYTES);
+    if (backlink !== void 0) {
+      const trimmed = backlink.trim();
+      if (trimmed.length > 0) {
+        const resolvedBacklink = resolve2(canonicalGitDir, trimmed);
+        const expectedName = basename2(resolvedBacklink);
+        const nameMatches = this.platform === "win32" ? expectedName.toLowerCase() === ".git" : expectedName === ".git";
+        if (nameMatches) {
+          try {
+            const backlinkParent = await realpath(dirname2(resolvedBacklink));
+            if (normalizeDirForCompare(backlinkParent, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
+              return;
+            }
+          } catch {
+          }
+        }
+      }
+    }
+    const configPath = join2(canonicalGitDir, "config");
+    let configInfo;
+    try {
+      configInfo = await lstat3(configPath);
+    } catch {
+      configInfo = void 0;
+    }
+    if (configInfo !== void 0 && !configInfo.isSymbolicLink() && configInfo.isFile()) {
+      const wtResult = await this.runGit(["config", "--no-includes", "--file", configPath, "--get", "core.worktree"], {
+        cwd: canonicalToplevel,
+        allowTruncate: false,
+        maxStdoutBytes: MAX_GITDIR_BACKLINK_BYTES,
+        deadlineMs,
+        signal
+      });
+      if (wtResult.exitCode === 0) {
+        const rawWorktree = wtResult.stdout.toString("utf8").trim();
+        if (rawWorktree.length > 0) {
+          try {
+            const resolvedWt = await realpath(resolve2(canonicalGitDir, rawWorktree));
+            if (normalizeDirForCompare(resolvedWt, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
+              return;
+            }
+          } catch {
+          }
+        }
+      }
+    }
+    throw new RpcError(this.unsafeRepoCode, "Git directory does not match the workspace repository.");
+  }
+  async collectFilterOverrides(canonicalRoot, deadlineMs, signal) {
+    const configResult = await this.runGit(
+      ["config", "--includes", "--null", "--name-only", "--get-regexp", "^(filter\\.|extensions\\.partialclone$|remote\\..*\\.promisor$)"],
+      {
+        cwd: canonicalRoot,
+        allowTruncate: false,
+        maxStdoutBytes: MAX_FILTER_CONFIG_BYTES,
+        deadlineMs,
+        signal
+      }
+    );
+    if (configResult.stdoutTruncated) {
+      throw new RpcError(this.unsafeRepoCode, "Repository filter configuration exceeded safe limits.");
+    }
+    if (configResult.exitCode === 1) {
+      return void 0;
+    }
+    if (configResult.exitCode !== 0) {
+      throw new RpcError(this.failedCode, "Failed to inspect repository filter configuration.");
+    }
+    const { tokens } = splitNulTerminated(configResult.stdout);
+    const names = /* @__PURE__ */ new Set();
+    for (const key of tokens) {
+      if (key.length === 0) continue;
+      const lower = key.toLowerCase();
+      if (lower === "extensions.partialclone" || lower.startsWith("remote.") && lower.endsWith(".promisor")) {
+        throw new RpcError(this.unsafeRepoCode, "Partial-clone promisor repositories are not supported for read-only inspection.");
+      }
+      const firstDot = key.indexOf(".");
+      const lastDot = key.lastIndexOf(".");
+      if (firstDot <= 0 || lastDot <= firstDot) continue;
+      const subsection = key.slice(firstDot + 1, lastDot);
+      if (subsection.length === 0) continue;
+      if (/[\r\n\0]/.test(subsection)) {
+        throw new RpcError(this.unsafeRepoCode, "Repository filter configuration contains an unsafe filter name.");
+      }
+      names.add(subsection);
+      if (names.size > MAX_FILTER_DRIVERS) {
+        throw new RpcError(this.unsafeRepoCode, "Repository filter configuration exceeded safe limits.");
+      }
+    }
+    if (names.size === 0) return void 0;
+    const args = [];
+    const env = { ...this.sanitizedEnv };
+    let count = 0;
+    for (const name2 of names) {
+      for (const [field, value] of [
+        ["clean", ""],
+        ["smudge", ""],
+        ["process", ""],
+        ["required", "false"]
+      ]) {
+        const key = `filter.${name2}.${field}`;
+        env[`GIT_CONFIG_KEY_${count}`] = key;
+        env[`GIT_CONFIG_VALUE_${count}`] = value;
+        count += 1;
+        if (!name2.includes("=")) {
+          args.push("-c", `${key}=${value}`);
+        }
+      }
+    }
+    env.GIT_CONFIG_COUNT = String(count);
+    return { args, env };
+  }
+};
+var WorkspaceGitHost = class {
+  constructor(resolveRoot, options = {}) {
+    this.resolveRoot = resolveRoot;
+    this.runner = new GitRepoRunner(options);
+    this.rootCacheTtlMs = options.rootCacheTtlMs ?? ROOT_CACHE_TTL_MS;
+    this.turnDiffStore = options.turnDiffStore;
+  }
+  runner;
+  rootCache = /* @__PURE__ */ new Map();
+  rootCacheTtlMs;
+  turnDiffStore;
+  get timeoutMs() {
+    return this.runner.timeoutMs;
+  }
+  get now() {
+    return this.runner.now;
+  }
+  get platform() {
+    return this.runner.platform;
+  }
+  /**
+   * Resolve and verify the session's Git repository for Host-side turn-diff
+   * capture, sharing the same canonical-root and gitdir safety checks.
+   */
+  async inspectSessionRepo(sessionId, signal) {
+    if (this.runner.isClosed() || signal?.aborted) return void 0;
+    const deadlineMs = this.now() + this.timeoutMs;
+    let canonicalRoot;
+    try {
+      canonicalRoot = await this.resolveCanonicalRoot(sessionId, deadlineMs, signal);
+    } catch (error62) {
+      if (error62 instanceof RpcError && error62.code === "WORKSPACE_UNAVAILABLE") return void 0;
+      throw error62;
+    }
+    const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs, signal);
+    return {
+      canonicalRoot,
+      isGitRepo: repo.isGitRepo,
+      prefix: repo.prefix,
+      hasHead: repo.hasHead,
+      ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha },
+      ...repo.branch === void 0 ? {} : { branch: repo.branch },
+      runGit: (args, opts) => this.runGit(args, {
+        ...opts,
+        filterOverrides: repo.filterOverrides,
+        signal
+      })
+    };
+  }
+  async turns(input4) {
+    const params = workspaceGitTurnsParamsSchema.parse(input4);
+    return this.withConcurrencySlot(async () => {
+      const deadlineMs = this.now() + this.timeoutMs;
+      const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
+      const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs);
+      if (!repo.isGitRepo) {
+        return { isGitRepo: false, turns: [] };
+      }
+      if (this.turnDiffStore === void 0) {
+        return {
+          isGitRepo: true,
+          ...repo.branch === void 0 ? {} : { branch: repo.branch },
+          ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha },
+          turns: []
+        };
+      }
+      const turnsResult = await this.turnDiffStore.listTurns(params.sessionId);
+      return {
+        ...turnsResult,
+        ...repo.branch === void 0 ? {} : { branch: repo.branch },
+        ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha }
+      };
+    });
+  }
+  async status(input4) {
+    const params = workspaceGitStatusParamsSchema.parse(input4);
+    const scope3 = params.scope ?? "all";
+    return this.withConcurrencySlot(async () => {
+      const deadlineMs = this.now() + this.timeoutMs;
+      const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
+      const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs);
+      if (!repo.isGitRepo) {
+        return emptyStatusResult(scope3);
+      }
+      if (params.turnId !== void 0) {
+        if (this.turnDiffStore === void 0) {
+          throw new RpcError("NOT_FOUND", "The requested turn diff is unavailable.");
+        }
+        return this.turnDiffStore.getTurnStatus(params.sessionId, params.turnId, scope3, {
+          branch: repo.branch,
+          headShortSha: repo.headShortSha,
+          hasHead: repo.hasHead
+        });
+      }
+      const porcelain = await this.runGit(
+        ["--literal-pathspecs", "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all", "--", "."],
+        {
+          cwd: canonicalRoot,
+          allowTruncate: true,
+          maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
+          filterOverrides: repo.filterOverrides,
+          deadlineMs
+        }
+      );
+      if (porcelain.exitCode !== 0) {
+        if (isNotGitRepoStderr(porcelain.stderr)) return emptyStatusResult(scope3);
+        throw new RpcError("WORKSPACE_GIT_FAILED", "The workspace git status command failed.");
+      }
+      const parsedPorcelain = parsePorcelainZ(porcelain.stdout, porcelain.stdoutTruncated);
+      let truncated = parsedPorcelain.truncated;
+      const entries = [];
+      const seenPaths = /* @__PURE__ */ new Set();
+      const untrackedDirRelPaths = [];
+      let hasTrackedChanges = false;
+      for (const item of parsedPorcelain.entries) {
+        const isIgnored = item.x === "!" && item.y === "!";
+        if (isIgnored) continue;
+        const isUntracked = item.x === "?" && item.y === "?";
+        if (isUntracked) {
+          if (scope3 === "staged") continue;
+          if (item.rawPath.endsWith("/")) {
+            const dirRel = stripUntrackedDirPrefix(item.rawPath, repo.prefix);
+            if (dirRel !== void 0) untrackedDirRelPaths.push(dirRel);
+            continue;
+          }
+          const relPath2 = stripRepoPrefix(item.rawPath, repo.prefix);
+          if (relPath2 === void 0 || !isAllowedWorkspaceGitPath(relPath2) || seenPaths.has(relPath2)) continue;
+          if (entries.length >= WORKSPACE_GIT_MAX_FILES) {
+            if (!truncated && await isRegularUntrackedFile(canonicalRoot, relPath2)) {
+              truncated = true;
+            }
+            continue;
+          }
+          if (!await isRegularUntrackedFile(canonicalRoot, relPath2)) continue;
+          seenPaths.add(relPath2);
+          entries.push({
+            path: relPath2,
+            status: "untracked",
+            staged: false,
+            unstaged: true,
+            additions: null,
+            deletions: null,
+            isBinary: false
+          });
+          continue;
+        }
+        const isUnmerged = isUnmergedPair(item.x, item.y);
+        const staged = item.x !== " " && item.x !== "?";
+        const unstaged = item.y !== " " && item.y !== "?";
+        if (scope3 === "staged" && !staged) continue;
+        if (scope3 === "unstaged" && !unstaged) continue;
+        if (scope3 === "all" && !staged && !unstaged) continue;
+        const relPath = stripRepoPrefix(item.rawPath, repo.prefix);
+        if (relPath === void 0 || !isAllowedWorkspaceGitPath(relPath) || seenPaths.has(relPath)) continue;
+        let oldPath;
+        if (item.rawOldPath !== void 0 && scope3 !== "unstaged") {
+          const strippedOld = stripRepoPrefix(item.rawOldPath, repo.prefix);
+          if (strippedOld !== void 0 && isAllowedWorkspaceGitPath(strippedOld)) {
+            oldPath = strippedOld;
+          }
+        }
+        const status2 = classifyTrackedStatus(item.x, item.y, isUnmerged, scope3);
+        seenPaths.add(relPath);
+        hasTrackedChanges = true;
+        entries.push({
+          path: relPath,
+          ...oldPath === void 0 ? {} : { oldPath },
+          status: status2,
+          staged,
+          unstaged,
+          additions: null,
+          deletions: null,
+          isBinary: false
+        });
+      }
+      if (scope3 !== "staged" && untrackedDirRelPaths.length > 0) {
+        const expanded = await this.expandUntrackedDirs(
+          canonicalRoot,
+          untrackedDirRelPaths,
+          seenPaths,
+          Math.max(0, WORKSPACE_GIT_MAX_FILES - entries.length),
+          repo.filterOverrides,
+          deadlineMs
+        );
+        if (expanded.truncated) truncated = true;
+        for (const relPath of expanded.files) {
+          entries.push({
+            path: relPath,
+            status: "untracked",
+            staged: false,
+            unstaged: true,
+            additions: null,
+            deletions: null,
+            isBinary: false
+          });
+        }
+      }
+      const totalFiles = entries.length;
+      if (entries.length > WORKSPACE_GIT_MAX_FILES) {
+        truncated = true;
+      }
+      const files = entries.slice(0, WORKSPACE_GIT_MAX_FILES);
+      if (hasTrackedChanges) {
+        const numstatArgs = [
+          "--literal-pathspecs",
+          "diff",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--ignore-submodules=all",
+          "--numstat",
+          "-z",
+          "-M",
+          "--relative"
+        ];
+        if (scope3 === "staged") {
+          numstatArgs.push("--cached");
+        } else if (scope3 === "all") {
+          numstatArgs.push(repo.hasHead ? "HEAD" : EMPTY_TREE_SHA);
+        }
+        numstatArgs.push("--", ".");
+        const numstat = await this.runGit(numstatArgs, {
+          cwd: canonicalRoot,
+          allowTruncate: true,
+          maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
+          filterOverrides: repo.filterOverrides,
+          deadlineMs
+        });
+        if (numstat.exitCode === 0) {
+          const statsMap = parseNumstatZ(numstat.stdout, numstat.stdoutTruncated);
+          for (const entry of files) {
+            if (entry.status === "untracked") continue;
+            const statEntry = statsMap.get(entry.path);
+            if (statEntry !== void 0) {
+              entry.additions = statEntry.additions;
+              entry.deletions = statEntry.deletions;
+              entry.isBinary = statEntry.isBinary;
+            }
+          }
+        } else if (isNotGitRepoStderr(numstat.stderr)) {
+          return emptyStatusResult(scope3);
+        }
+      }
+      let untrackedCounted = 0;
+      for (const entry of files) {
+        if (entry.status !== "untracked") continue;
+        if (untrackedCounted >= UNTRACKED_STAT_LIMIT) break;
+        untrackedCounted += 1;
+        const stats = await inspectUntrackedFile(canonicalRoot, entry.path);
+        if (stats !== void 0) {
+          entry.additions = stats.additions;
+          entry.deletions = stats.deletions;
+          entry.isBinary = stats.isBinary;
+        }
+      }
+      let totalAdditions = 0;
+      let totalDeletions = 0;
+      for (const entry of files) {
+        if (entry.additions !== null) totalAdditions += entry.additions;
+        if (entry.deletions !== null) totalDeletions += entry.deletions;
+      }
+      return {
+        isGitRepo: true,
+        ...repo.branch === void 0 ? {} : { branch: repo.branch },
+        ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha },
+        hasHead: repo.hasHead,
+        scope: scope3,
+        files,
+        totalFiles,
+        truncated,
+        totalAdditions,
+        totalDeletions
+      };
+    });
+  }
+  async diff(input4) {
+    const params = workspaceGitDiffParamsSchema.parse(input4);
+    const scope3 = params.scope ?? "all";
+    const contextLines = params.contextLines ?? WORKSPACE_GIT_DEFAULT_CONTEXT_LINES;
+    const requestedPath = params.path;
+    if (requestedPath !== void 0 && !isAllowedWorkspaceGitPath(requestedPath)) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is invalid.", "outside-root");
+    }
+    return this.withConcurrencySlot(async () => {
+      const deadlineMs = this.now() + this.timeoutMs;
+      const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
+      let targetCheck;
+      if (requestedPath !== void 0) {
+        targetCheck = await validateTargetPath(canonicalRoot, requestedPath);
+      }
+      const repo = await this.inspectRepo(canonicalRoot, false, deadlineMs);
+      if (!repo.isGitRepo) {
+        return emptyDiffResult(scope3, requestedPath, false);
+      }
+      if (params.turnId !== void 0) {
+        if (this.turnDiffStore === void 0) {
+          throw new RpcError("NOT_FOUND", "The requested turn diff is unavailable.");
+        }
+        return this.turnDiffStore.getTurnDiff(params.sessionId, params.turnId, requestedPath, scope3, contextLines);
+      }
+      if (requestedPath !== void 0 && scope3 !== "staged" && targetCheck?.exists && targetCheck.isFile) {
+        const [tracked, ignored] = await Promise.all([
+          this.isPathTrackedInIndexOrHead(
+            canonicalRoot,
+            requestedPath,
+            repo.prefix,
+            repo.hasHead,
+            repo.filterOverrides,
+            deadlineMs
+          ),
+          this.isPathIgnored(canonicalRoot, requestedPath, repo.filterOverrides, deadlineMs)
+        ]);
+        if (!tracked) {
+          if (ignored) {
+            return emptyDiffResult(scope3, requestedPath, true);
+          }
+          return synthesizeUntrackedFileDiff(targetCheck.absolutePath, requestedPath, scope3);
+        }
+      }
+      const args = [
+        "--literal-pathspecs",
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--ignore-submodules=all",
+        "--no-color",
+        "--relative",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        `--unified=${contextLines}`
+      ];
+      if (scope3 === "staged") {
+        args.push("--cached");
+      } else if (scope3 === "all") {
+        args.push(repo.hasHead ? "HEAD" : EMPTY_TREE_SHA);
+      }
+      args.push("--", requestedPath ?? ".");
+      const diffResult = await this.runGit(args, {
+        cwd: canonicalRoot,
+        allowTruncate: true,
+        maxStdoutBytes: WORKSPACE_GIT_MAX_DIFF_BYTES,
+        filterOverrides: repo.filterOverrides,
+        deadlineMs
+      });
+      if (diffResult.exitCode !== 0) {
+        if (isNotGitRepoStderr(diffResult.stderr)) {
+          return emptyDiffResult(scope3, requestedPath, false);
+        }
+        throw new RpcError("WORKSPACE_GIT_FAILED", "The workspace git diff command failed.");
+      }
+      return formatDiffOutput(diffResult.stdout, diffResult.stdoutTruncated, scope3, requestedPath);
+    });
+  }
+  async closeAll() {
+    this.rootCache.clear();
+    await this.runner.closeAll();
+  }
+  withConcurrencySlot(operation) {
+    return this.runner.withConcurrencySlot(operation);
+  }
+  assertLive() {
+    this.runner.assertLive();
+  }
+  remainingTimeoutMs(deadlineMs) {
+    return this.runner.remainingTimeoutMs(deadlineMs);
+  }
+  async resolveCanonicalRoot(sessionId, deadlineMs, externalSignal) {
+    this.assertLive();
+    if (externalSignal?.aborted) {
+      throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git operation was aborted.");
+    }
+    const cached2 = this.rootCache.get(sessionId);
+    if (cached2 !== void 0 && this.now() - cached2.checkedAt < this.rootCacheTtlMs) {
+      try {
+        const canonical2 = await validateWorkspaceDirectory(cached2.sourceRoot);
+        if (canonical2 === cached2.root) return canonical2;
+      } catch {
+      }
+      this.rootCache.delete(sessionId);
+    }
+    const remainingMs = this.remainingTimeoutMs(deadlineMs);
+    const signal = externalSignal === void 0 ? AbortSignal.any([this.runner.lifetime.signal, AbortSignal.timeout(remainingMs)]) : AbortSignal.any([this.runner.lifetime.signal, externalSignal, AbortSignal.timeout(remainingMs)]);
+    let sourceRoot;
+    try {
+      sourceRoot = await this.resolveRoot(sessionId, signal);
+    } catch {
+      this.assertLive();
+      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable");
+    }
+    this.assertLive();
+    if (typeof sourceRoot !== "string" || sourceRoot.length === 0) {
+      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable");
+    }
+    if (!isAbsolute(sourceRoot)) {
+      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
+    }
+    let canonical;
+    try {
+      canonical = await validateWorkspaceDirectory(sourceRoot);
+    } catch {
+      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
+    }
+    this.rootCache.delete(sessionId);
+    this.rootCache.set(sessionId, { sourceRoot, root: canonical, checkedAt: this.now() });
+    if (this.rootCache.size > ROOT_CACHE_MAX_ENTRIES) {
+      const oldest = this.rootCache.keys().next().value;
+      if (oldest !== void 0) this.rootCache.delete(oldest);
+    }
+    return canonical;
+  }
+  async inspectRepo(canonicalRoot, includeBranchInfo, deadlineMs, signal) {
+    const toplevelResult = await this.runGit(["rev-parse", "--show-toplevel", "--absolute-git-dir"], {
+      cwd: canonicalRoot,
+      allowTruncate: false,
+      maxStdoutBytes: 16 * 1024,
+      deadlineMs,
+      signal
+    });
+    if (toplevelResult.exitCode !== 0) {
+      if (isNotGitRepoStderr(toplevelResult.stderr)) {
+        return { isGitRepo: false, prefix: "", hasHead: false };
+      }
+      throw new RpcError("WORKSPACE_GIT_FAILED", "Failed to inspect the Git repository.");
+    }
+    const revLines = toplevelResult.stdout.toString("utf8").replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
+    const rawToplevel = revLines[0] ?? "";
+    const rawGitDir = revLines[1] ?? "";
+    if (rawToplevel.length === 0) {
+      return { isGitRepo: false, prefix: "", hasHead: false };
+    }
+    let canonicalToplevel;
+    try {
+      canonicalToplevel = await realpath(rawToplevel);
+    } catch {
+      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
+    }
+    if (this.platform === "win32" && process.platform === "win32") {
+      if (parse3(canonicalToplevel).root.toLowerCase() !== parse3(canonicalRoot).root.toLowerCase()) {
+        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace is outside its Git repository.", "outside-root");
+      }
+    }
+    const rel = relative(canonicalToplevel, canonicalRoot);
+    if (isPathOutside(rel)) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace is outside its Git repository.", "outside-root");
+    }
+    const prefix = rel.length === 0 ? "" : `${rel.split(sep2).join("/")}/`;
+    await this.runner.verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal);
+    const [headResult, branchResult, filterOverrides] = await Promise.all([
+      this.runGit(["rev-parse", "--verify", "--quiet", "--short", "HEAD"], {
+        cwd: canonicalRoot,
+        allowTruncate: false,
+        maxStdoutBytes: 1024,
+        deadlineMs,
+        signal
+      }),
+      includeBranchInfo ? this.runGit(["symbolic-ref", "--quiet", "--short", "HEAD"], {
+        cwd: canonicalRoot,
+        allowTruncate: false,
+        maxStdoutBytes: 1024,
+        deadlineMs,
+        signal
+      }) : Promise.resolve(void 0),
+      this.runner.collectFilterOverrides(canonicalRoot, deadlineMs, signal)
+    ]);
+    const hasHead = headResult.exitCode === 0;
+    const rawSha = hasHead ? headResult.stdout.toString("utf8").replace(/\r?\n$/, "") : "";
+    const headShortSha = rawSha.length > 0 ? rawSha.slice(0, 64) : void 0;
+    let branch;
+    if (branchResult !== void 0 && branchResult.exitCode === 0) {
+      const rawBranch = branchResult.stdout.toString("utf8").replace(/\r?\n$/, "");
+      if (rawBranch.length > 0) branch = rawBranch.slice(0, 256);
+    }
+    return {
+      isGitRepo: true,
+      canonicalToplevel,
+      prefix,
+      hasHead,
+      headShortSha,
+      branch,
+      filterOverrides
+    };
+  }
+  async isPathTrackedInIndexOrHead(canonicalRoot, relPath, prefix, hasHead, filterOverrides, deadlineMs) {
+    const lsFiles = await this.runGit(["--literal-pathspecs", "ls-files", "--error-unmatch", "--", relPath], {
+      cwd: canonicalRoot,
+      allowTruncate: false,
+      maxStdoutBytes: 8 * 1024,
+      filterOverrides,
+      deadlineMs
+    });
+    if (lsFiles.exitCode === 0) return true;
+    if (!hasHead) return false;
+    const repoPath = `${prefix}${relPath}`;
+    const inHead = await this.runGit(["cat-file", "-e", `HEAD:${repoPath}`], {
+      cwd: canonicalRoot,
+      allowTruncate: false,
+      maxStdoutBytes: 1024,
+      filterOverrides,
+      deadlineMs
+    });
+    return inHead.exitCode === 0;
+  }
+  async isPathIgnored(canonicalRoot, relPath, filterOverrides, deadlineMs) {
+    const check2 = await this.runGit(["check-ignore", "-q", "--", relPath], {
+      cwd: canonicalRoot,
+      allowTruncate: false,
+      maxStdoutBytes: 4 * 1024,
+      filterOverrides,
+      deadlineMs
+    });
+    if (check2.exitCode === 0) return true;
+    if (check2.exitCode === 1) return false;
+    return true;
+  }
+  async expandUntrackedDirs(canonicalRoot, dirRelPaths, seenPaths, remainingBudget, filterOverrides, deadlineMs) {
+    return expandWorkspaceUntrackedDirs(
+      canonicalRoot,
+      dirRelPaths,
+      seenPaths,
+      remainingBudget,
+      (args, opts) => this.runGit(args, { ...opts, filterOverrides }),
+      () => this.assertLive(),
+      deadlineMs
+    );
+  }
+  runGit(args, options) {
+    return this.runner.runGit(args, options);
+  }
+};
+function emptyStatusResult(scope3) {
+  return {
+    isGitRepo: false,
+    hasHead: false,
+    scope: scope3,
+    files: [],
+    totalFiles: 0,
+    truncated: false,
+    totalAdditions: 0,
+    totalDeletions: 0
+  };
+}
+function emptyDiffResult(scope3, path, isGitRepo) {
+  return {
+    isGitRepo,
+    ...path === void 0 ? {} : { path },
+    scope: scope3,
+    diff: "",
+    bytes: 0,
+    lines: 0,
+    additions: 0,
+    deletions: 0,
+    isBinary: false,
+    truncated: false
+  };
+}
+function readPathEnv(env, platform3) {
+  if (platform3 !== "win32") return env.PATH;
+  if (typeof env.PATH === "string") return env.PATH;
+  if (typeof env.Path === "string") return env.Path;
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toLowerCase() === "path" && typeof value === "string") return value;
+  }
+  return void 0;
+}
+function stripOuterQuotes(value, platform3) {
+  if (platform3 !== "win32") return value;
+  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+    return value.slice(1, -1);
+  }
+  return value;
+}
+function isStrictAbsolutePath(value, platform3) {
+  if (platform3 === "win32") {
+    if (/^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\")) return true;
+    if (process.platform !== "win32" && value.startsWith("/")) return true;
+    return false;
+  }
+  return value.startsWith("/");
+}
+function normalizeDirForCompare(dir, platform3) {
+  let normalized = normalize(dir);
+  if (platform3 === "win32") {
+    normalized = normalized.replaceAll("/", "\\").replace(/[\\]+$/, "");
+    if (/^[A-Za-z]:$/.test(normalized)) normalized += "\\";
+    return normalized.toLowerCase();
+  }
+  normalized = normalized.replace(/\/+$/, "");
+  return normalized.length === 0 ? "/" : normalized;
+}
+async function collectExcludedDirs(cwd2, platform3) {
+  const excluded = /* @__PURE__ */ new Set();
+  if (!cwd2) return excluded;
+  excluded.add(normalizeDirForCompare(cwd2, platform3));
+  try {
+    const canonical = await realpath(cwd2);
+    excluded.add(normalizeDirForCompare(canonical, platform3));
+  } catch {
+  }
+  return excluded;
+}
+async function isSameDirectory(left, right, platform3) {
+  if (normalizeDirForCompare(left, platform3) === normalizeDirForCompare(right, platform3)) return true;
+  try {
+    const [realLeft, realRight] = await Promise.all([realpath(left), realpath(right)]);
+    return normalizeDirForCompare(realLeft, platform3) === normalizeDirForCompare(realRight, platform3);
+  } catch {
+    return false;
+  }
+}
+function killProcess(child) {
+  try {
+    child.kill("SIGKILL");
+  } catch {
+  }
+}
+function isDubiousOwnershipStderr(stderr) {
+  return /dubious ownership/i.test(stderr);
+}
+function isBareRepoStderr(stderr) {
+  return /cannot use bare repository/i.test(stderr);
+}
+function isNotGitRepoStderr(stderr) {
+  return /not a git repository/i.test(stderr) || /must be run in a work tree/i.test(stderr) || /cannot use bare repository/i.test(stderr);
+}
+function isPathOutside(rel) {
+  return rel === ".." || rel.startsWith(`..${sep2}`) || isAbsolute(rel);
+}
+function isAllowedWorkspaceGitPath(relPath) {
+  if (!isSafeWorkspaceGitRelativePath(relPath)) return false;
+  return !relPath.split("/").some((segment) => segment.toLowerCase() === ".git");
+}
+async function validateWorkspaceDirectory(sourceRoot) {
+  if (!isAbsolute(sourceRoot)) {
+    throw new Error("Workspace root must be absolute.");
+  }
+  const canonical = await realpath(sourceRoot);
+  const info = await lstat3(canonical);
+  if (info.isSymbolicLink() || !info.isDirectory()) {
+    throw new Error("Workspace root must be a directory.");
+  }
+  return canonical;
+}
+async function verifyDirectoryNoSymlinks(canonicalRoot, relDir) {
+  const segments = relDir.split("/");
+  let current = canonicalRoot;
+  for (const segment of segments) {
+    current = join2(current, segment);
+    if (isPathOutside(relative(canonicalRoot, current))) return void 0;
+    try {
+      const info = await lstat3(current);
+      if (info.isSymbolicLink() || !info.isDirectory()) return void 0;
+    } catch {
+      return void 0;
+    }
+  }
+  try {
+    const canonical = await realpath(current);
+    if (isPathOutside(relative(canonicalRoot, canonical))) return void 0;
+    return canonical;
+  } catch {
+    return void 0;
+  }
+}
+async function validateTargetPath(canonicalRoot, relPath) {
+  const segments = relPath.split("/");
+  let current = canonicalRoot;
+  for (let index = 0; index < segments.length - 1; index += 1) {
+    current = join2(current, segments[index]);
+    if (isPathOutside(relative(canonicalRoot, current))) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+    }
+    let dirInfo;
+    try {
+      dirInfo = await lstat3(current);
+    } catch (error62) {
+      if (error62.code === "ENOENT") {
+        return { exists: false, isFile: false, absolutePath: join2(canonicalRoot, ...segments) };
+      }
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
+    }
+    if (dirInfo.isSymbolicLink()) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
+    }
+    if (!dirInfo.isDirectory()) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "An ancestor path is not a directory.", "not-regular-file");
+    }
+  }
+  const target3 = join2(current, segments[segments.length - 1]);
+  if (isPathOutside(relative(canonicalRoot, target3))) {
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+  }
+  let targetInfo;
+  try {
+    targetInfo = await lstat3(target3);
+  } catch (error62) {
+    if (error62.code === "ENOENT") {
+      return { exists: false, isFile: false, absolutePath: target3 };
+    }
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
+  }
+  if (targetInfo.isSymbolicLink()) {
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
+  }
+  try {
+    const canonicalTarget = await realpath(target3);
+    if (process.platform === "win32") {
+      if (parse3(canonicalRoot).root.toLowerCase() !== parse3(canonicalTarget).root.toLowerCase()) {
+        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+      }
+    }
+    if (isPathOutside(relative(canonicalRoot, canonicalTarget))) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+    }
+  } catch (error62) {
+    if (error62 instanceof RpcError) throw error62;
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
+  }
+  return {
+    exists: true,
+    isFile: targetInfo.isFile(),
+    absolutePath: target3
+  };
+}
+async function isRegularUntrackedFile(canonicalRoot, relPath) {
+  try {
+    const check2 = await validateTargetPath(canonicalRoot, relPath);
+    return check2.exists && check2.isFile;
+  } catch {
+    return false;
+  }
+}
+async function readBoundedRegularText(filePath, maxBytes2) {
+  let info;
+  try {
+    info = await lstat3(filePath);
+  } catch {
+    return void 0;
+  }
+  if (info.isSymbolicLink() || !info.isFile()) return void 0;
+  let handle;
+  try {
+    handle = await open3(filePath, constants2.O_RDONLY | (constants2.O_NOFOLLOW ?? 0));
+  } catch {
+    return void 0;
+  }
+  try {
+    const statInfo = await handle.stat();
+    if (!statInfo.isFile() || statInfo.size > maxBytes2) return void 0;
+    const readResult = await readHandleBounded(handle, maxBytes2);
+    if (readResult.exceededLimit) return void 0;
+    return readResult.data.toString("utf8");
+  } catch {
+    return void 0;
+  } finally {
+    await handle.close().catch(() => void 0);
+  }
+}
+function splitNulTerminated(buffer3) {
+  const tokens = [];
+  let start = 0;
+  for (let index = 0; index < buffer3.length; index += 1) {
+    if (buffer3[index] === 0) {
+      tokens.push(buffer3.subarray(start, index).toString("utf8"));
+      start = index + 1;
+    }
+  }
+  return {
+    tokens,
+    hadTrailingRemainder: start < buffer3.length
+  };
+}
+function parsePorcelainZ(buffer3, stdoutTruncated) {
+  const { tokens, hadTrailingRemainder } = splitNulTerminated(buffer3);
+  let truncated = stdoutTruncated || hadTrailingRemainder;
+  const entries = [];
+  let index = 0;
+  while (index < tokens.length) {
+    const token = tokens[index++];
+    if (token.length < 4 || token[2] !== " ") {
+      if (stdoutTruncated) truncated = true;
+      continue;
+    }
+    const x = token[0];
+    const y = token[1];
+    const rawPath = token.slice(3);
+    if (x === "R" || x === "C" || y === "R" || y === "C") {
+      const rawOldPath = tokens[index++];
+      if (rawOldPath === void 0) {
+        truncated = true;
+        break;
+      }
+      entries.push({ x, y, rawPath, rawOldPath });
+    } else {
+      entries.push({ x, y, rawPath });
+    }
+  }
+  return { entries, truncated };
+}
+function parseNumstatZ(buffer3, stdoutTruncated) {
+  const { tokens } = splitNulTerminated(buffer3);
+  const map2 = /* @__PURE__ */ new Map();
+  let index = 0;
+  while (index < tokens.length) {
+    const token = tokens[index++];
+    const firstTab = token.indexOf("	");
+    if (firstTab < 0) continue;
+    const secondTab = token.indexOf("	", firstTab + 1);
+    if (secondTab < 0) continue;
+    const addStr = token.slice(0, firstTab);
+    const delStr = token.slice(firstTab + 1, secondTab);
+    let filePath = token.slice(secondTab + 1);
+    if (filePath.length === 0) {
+      const oldPath = tokens[index++];
+      const newPath = tokens[index++];
+      if (oldPath === void 0 || newPath === void 0) {
+        if (stdoutTruncated) break;
+        break;
+      }
+      filePath = newPath;
+    }
+    if (!isAllowedWorkspaceGitPath(filePath)) continue;
+    const isBinary2 = addStr === "-" || delStr === "-";
+    const parsedAdd = isBinary2 ? null : Number.parseInt(addStr, 10);
+    const parsedDel = isBinary2 ? null : Number.parseInt(delStr, 10);
+    map2.set(filePath, {
+      additions: parsedAdd !== null && Number.isSafeInteger(parsedAdd) && parsedAdd >= 0 ? parsedAdd : null,
+      deletions: parsedDel !== null && Number.isSafeInteger(parsedDel) && parsedDel >= 0 ? parsedDel : null,
+      isBinary: isBinary2
+    });
+  }
+  return map2;
+}
+function stripRepoPrefix(repoRelativePath, prefix) {
+  if (prefix.length === 0) return repoRelativePath;
+  if (!repoRelativePath.startsWith(prefix)) return void 0;
+  return repoRelativePath.slice(prefix.length);
+}
+function stripUntrackedDirPrefix(repoDirPath, prefix) {
+  if (prefix.length === 0) {
+    const stripped2 = repoDirPath.replace(/\/+$/, "");
+    return stripped2.length === 0 ? void 0 : stripped2;
+  }
+  if (repoDirPath === prefix) return "";
+  if (!repoDirPath.startsWith(prefix)) return void 0;
+  const stripped = repoDirPath.slice(prefix.length).replace(/\/+$/, "");
+  return stripped.length === 0 ? "" : stripped;
+}
+function isUnmergedPair(x, y) {
+  return x === "U" || y === "U" || x === "A" && y === "A" || x === "D" && y === "D";
+}
+function mapPorcelainChar(ch) {
+  switch (ch) {
+    case "A":
+      return "added";
+    case "D":
+      return "deleted";
+    case "R":
+      return "renamed";
+    case "C":
+      return "copied";
+    default:
+      return "modified";
+  }
+}
+function classifyTrackedStatus(x, y, isUnmerged, scope3) {
+  if (isUnmerged) return "unmerged";
+  if (scope3 === "staged") return mapPorcelainChar(x);
+  if (scope3 === "unstaged") return mapPorcelainChar(y);
+  if (x === "R") return "renamed";
+  if (x === "C") return "copied";
+  if (x === "D" || y === "D") return "deleted";
+  if (x !== " ") return mapPorcelainChar(x);
+  return mapPorcelainChar(y);
+}
+async function inspectUntrackedFile(canonicalRoot, relPath) {
+  let check2;
+  try {
+    check2 = await validateTargetPath(canonicalRoot, relPath);
+  } catch {
+    return void 0;
+  }
+  if (!check2.exists || !check2.isFile) return void 0;
+  let handle;
+  try {
+    handle = await open3(check2.absolutePath, constants2.O_RDONLY | (constants2.O_NOFOLLOW ?? 0));
+  } catch {
+    return void 0;
+  }
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > UNTRACKED_MAX_BYTES) return void 0;
+    const readResult = await readHandleBounded(handle, UNTRACKED_MAX_BYTES);
+    if (readResult.exceededLimit) return void 0;
+    const data2 = readResult.data;
+    if (isBinaryBuffer(data2)) {
+      return { additions: null, deletions: null, isBinary: true };
+    }
+    return {
+      additions: countBufferLines(data2),
+      deletions: 0,
+      isBinary: false
+    };
+  } catch {
+    return void 0;
+  } finally {
+    await handle.close().catch(() => void 0);
+  }
+}
+async function synthesizeUntrackedFileDiff(absolutePath, relPath, scope3) {
+  let handle;
+  try {
+    handle = await open3(absolutePath, constants2.O_RDONLY | (constants2.O_NOFOLLOW ?? 0));
+  } catch (error62) {
+    const code = error62.code;
+    if (code === "ELOOP") {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
+    }
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
+  }
+  let data2;
+  let exceededBytes;
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", "not-regular-file");
+    }
+    const readResult = await readHandleBounded(handle, WORKSPACE_GIT_MAX_DIFF_BYTES);
+    data2 = readResult.data;
+    exceededBytes = readResult.exceededLimit;
+  } finally {
+    await handle.close().catch(() => void 0);
+  }
+  if (isBinaryBuffer(data2)) {
+    return {
+      isGitRepo: true,
+      path: relPath,
+      scope: scope3,
+      diff: "",
+      bytes: 0,
+      lines: 0,
+      additions: 0,
+      deletions: 0,
+      isBinary: true,
+      truncated: false
+    };
+  }
+  const oldHeaderPath = formatGitDiffPath("a/", relPath);
+  const newHeaderPath = formatGitDiffPath("b/", relPath);
+  if (data2.length === 0) {
+    const emptyDiff = `diff --git ${oldHeaderPath} ${newHeaderPath}
+new file mode 100644
+`;
+    return {
+      isGitRepo: true,
+      path: relPath,
+      scope: scope3,
+      diff: emptyDiff,
+      bytes: Buffer.byteLength(emptyDiff, "utf8"),
+      lines: 2,
+      additions: 0,
+      deletions: 0,
+      isBinary: false,
+      truncated: false
+    };
+  }
+  let text = (exceededBytes ? trimIncompleteUtf8Tail(data2) : data2).toString("utf8");
+  let truncated = exceededBytes;
+  let truncatedReason = exceededBytes ? "max-bytes" : void 0;
+  if (exceededBytes && !text.endsWith("\n")) {
+    const lastNewline = text.lastIndexOf("\n");
+    if (lastNewline >= 0) {
+      text = text.slice(0, lastNewline + 1);
+    }
+  }
+  const hasTrailingNewline = text.endsWith("\n");
+  const contentLines = (hasTrailingNewline ? text.slice(0, -1) : text).split("\n");
+  const candidateLines = [
+    `diff --git ${oldHeaderPath} ${newHeaderPath}`,
+    "new file mode 100644",
+    "--- /dev/null",
+    `+++ ${newHeaderPath}`,
+    `@@ -0,0 +1,${contentLines.length} @@`,
+    ...contentLines.map((line) => `+${line}`)
+  ];
+  if (!hasTrailingNewline && !exceededBytes) {
+    candidateLines.push("\\ No newline at end of file");
+  }
+  const keptLines = [];
+  let keptBytes = 0;
+  let endedWithNewline = true;
+  for (const line of candidateLines) {
+    if (keptLines.length >= WORKSPACE_GIT_MAX_DIFF_LINES) {
+      truncated = true;
+      truncatedReason = "max-lines";
+      break;
+    }
+    const lineBytes = Buffer.byteLength(line, "utf8") + 1;
+    if (keptBytes + lineBytes > WORKSPACE_GIT_MAX_DIFF_BYTES) {
+      const remaining = WORKSPACE_GIT_MAX_DIFF_BYTES - keptBytes;
+      const hasAddedContentLine = keptLines.some((existing) => existing.startsWith("+") && !existing.startsWith("+++ "));
+      if (remaining > 1 && line.startsWith("+") && !hasAddedContentLine) {
+        const sliced = trimIncompleteUtf8Tail(Buffer.from(line, "utf8").subarray(0, remaining)).toString("utf8");
+        if (sliced.length > 0) {
+          keptLines.push(sliced);
+          keptBytes += Buffer.byteLength(sliced, "utf8");
+          endedWithNewline = false;
+        }
+      }
+      truncated = true;
+      truncatedReason = "max-bytes";
+      break;
+    }
+    keptLines.push(line);
+    keptBytes += lineBytes;
+  }
+  const diff = keptLines.length === 0 ? "" : endedWithNewline ? `${keptLines.join("\n")}
+` : keptLines.join("\n");
+  const { additions, deletions } = countUnifiedDiffChanges(keptLines);
+  return {
+    isGitRepo: true,
+    path: relPath,
+    scope: scope3,
+    diff,
+    bytes: Buffer.byteLength(diff, "utf8"),
+    lines: keptLines.length,
+    additions,
+    deletions,
+    isBinary: false,
+    truncated,
+    ...truncated && truncatedReason !== void 0 ? { truncatedReason } : {}
+  };
+}
+async function readHandleBounded(handle, maxBytes2) {
+  const chunks = [];
+  let total = 0;
+  const chunkSize = 32 * 1024;
+  while (total <= maxBytes2) {
+    const remaining = maxBytes2 + 1 - total;
+    const buffer3 = Buffer.allocUnsafe(Math.min(chunkSize, remaining));
+    const { bytesRead } = await handle.read(buffer3, 0, buffer3.length, total);
+    if (bytesRead === 0) break;
+    chunks.push(buffer3.subarray(0, bytesRead));
+    total += bytesRead;
+  }
+  const combined = Buffer.concat(chunks);
+  if (combined.length > maxBytes2) {
+    return { data: combined.subarray(0, maxBytes2), exceededLimit: true };
+  }
+  return { data: combined, exceededLimit: false };
+}
+function isBinaryBuffer(data2) {
+  const sniffLength = Math.min(data2.length, BINARY_SNIFF_BYTES);
+  return data2.subarray(0, sniffLength).includes(0);
+}
+function countBufferLines(data2) {
+  if (data2.length === 0) return 0;
+  let count = 0;
+  for (let index = 0; index < data2.length; index += 1) {
+    if (data2[index] === 10) count += 1;
+  }
+  if (data2[data2.length - 1] !== 10) count += 1;
+  return count;
+}
+function trimIncompleteUtf8Tail(buffer3) {
+  if (buffer3.length === 0) return buffer3;
+  let index = buffer3.length - 1;
+  let continuations = 0;
+  while (index >= 0 && continuations < 3 && (buffer3[index] & 192) === 128) {
+    index -= 1;
+    continuations += 1;
+  }
+  if (index < 0) return buffer3.subarray(0, 0);
+  const lead = buffer3[index];
+  let expectedLength = 1;
+  if ((lead & 128) === 0) {
+    expectedLength = 1;
+  } else if ((lead & 224) === 192) {
+    expectedLength = 2;
+  } else if ((lead & 240) === 224) {
+    expectedLength = 3;
+  } else if ((lead & 248) === 240) {
+    expectedLength = 4;
+  } else {
+    return buffer3.subarray(0, index);
+  }
+  const actualLength = buffer3.length - index;
+  return actualLength < expectedLength ? buffer3.subarray(0, index) : buffer3;
+}
+function formatGitDiffPath(prefix, relPath) {
+  const full = `${prefix}${relPath}`;
+  if (!/[\x00-\x1f\x7f"\\]/.test(relPath)) return full;
+  let escaped = "";
+  for (const ch of full) {
+    const code = ch.charCodeAt(0);
+    if (ch === "\\") escaped += "\\\\";
+    else if (ch === '"') escaped += '\\"';
+    else if (ch === "	") escaped += "\\t";
+    else if (ch === "\n") escaped += "\\n";
+    else if (ch === "\r") escaped += "\\r";
+    else if (code < 32 || code === 127) escaped += `\\${code.toString(8).padStart(3, "0")}`;
+    else escaped += ch;
+  }
+  return `"${escaped}"`;
+}
+function unquoteGitHeaderPath(raw) {
+  const trimmed = raw.trim();
+  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    return trimmed.slice(1, -1).replace(/\\(["\\tnr])/g, (_, ch) => {
+      if (ch === "t") return "	";
+      if (ch === "n") return "\n";
+      if (ch === "r") return "\r";
+      return ch;
+    });
+  }
+  return trimmed;
+}
+function extractDiffSectionPaths(headerLine) {
+  if (headerLine.startsWith("diff --cc ")) {
+    const p = unquoteGitHeaderPath(headerLine.slice("diff --cc ".length));
+    return p.length > 0 ? [p] : [];
+  }
+  if (headerLine.startsWith("diff --combined ")) {
+    const p = unquoteGitHeaderPath(headerLine.slice("diff --combined ".length));
+    return p.length > 0 ? [p] : [];
+  }
+  if (!headerLine.startsWith("diff --git ")) return [];
+  const rest = headerLine.slice("diff --git ".length);
+  const paths = [];
+  const stripPrefix = (raw, prefix) => {
+    const unquoted = unquoteGitHeaderPath(raw);
+    return unquoted.startsWith(prefix) ? unquoted.slice(prefix.length) : unquoted;
+  };
+  if (rest.startsWith('"')) {
+    let idx = 1;
+    while (idx < rest.length) {
+      if (rest[idx] === "\\") {
+        idx += 2;
+        continue;
+      }
+      if (rest[idx] === '"') {
+        idx += 1;
+        break;
+      }
+      idx += 1;
+    }
+    const left = rest.slice(0, idx);
+    const right = rest.slice(idx + 1);
+    if (left.length > 0) paths.push(stripPrefix(left, "a/"));
+    if (right.length > 0) paths.push(stripPrefix(right, "b/"));
+    return paths;
+  }
+  if (rest.endsWith('"')) {
+    const split3 = rest.indexOf(' "b/');
+    if (split3 > 0) {
+      paths.push(stripPrefix(rest.slice(0, split3), "a/"));
+      paths.push(stripPrefix(rest.slice(split3 + 1), "b/"));
+      return paths;
+    }
+  }
+  if (rest.startsWith("a/") && (rest.length - 1) % 2 === 0) {
+    const half = (rest.length - 1) / 2;
+    if (rest[half] === " " && rest.slice(half + 1, half + 3) === "b/" && rest.slice(2, half) === rest.slice(half + 3)) {
+      const same = rest.slice(2, half);
+      return [same, same];
+    }
+  }
+  const plain = /^a\/(.+?) b\/(.+)$/.exec(rest);
+  if (plain !== null && plain[1] !== void 0 && plain[2] !== void 0) {
+    return [plain[1], plain[2]];
+  }
+  return [];
+}
+function isDiffFileHeaderLine(line) {
+  return line.startsWith("diff --git ") || line.startsWith("diff --cc ") || line.startsWith("diff --combined ");
+}
+function filterAllowedDiffSections(lines) {
+  const result = [];
+  let keepCurrent = true;
+  for (const line of lines) {
+    if (isDiffFileHeaderLine(line)) {
+      const paths = extractDiffSectionPaths(line);
+      keepCurrent = paths.length > 0 && paths.every((p) => isAllowedWorkspaceGitPath(p));
+    }
+    if (keepCurrent) result.push(line);
+  }
+  return result;
+}
+function formatDiffOutput(rawStdout, stdoutTruncated, scope3, path) {
+  let truncated = stdoutTruncated;
+  let truncatedReason = stdoutTruncated ? "max-bytes" : void 0;
+  const cleanBuffer = stdoutTruncated ? trimIncompleteUtf8Tail(rawStdout) : rawStdout;
+  let text = cleanBuffer.toString("utf8");
+  if (stdoutTruncated && !text.endsWith("\n")) {
+    const lastNewline = text.lastIndexOf("\n");
+    if (lastNewline >= 0) {
+      text = text.slice(0, lastNewline + 1);
+    }
+  }
+  let linesList = text.length === 0 ? [] : text.endsWith("\n") ? text.slice(0, -1).split("\n") : text.split("\n");
+  if (path === void 0 && linesList.length > 0) {
+    const filtered = filterAllowedDiffSections(linesList);
+    if (filtered.length !== linesList.length) {
+      linesList = filtered;
+      text = linesList.length === 0 ? "" : `${linesList.join("\n")}
+`;
+    }
+  }
+  if (linesList.length > WORKSPACE_GIT_MAX_DIFF_LINES) {
+    linesList = linesList.slice(0, WORKSPACE_GIT_MAX_DIFF_LINES);
+    text = `${linesList.join("\n")}
+`;
+    truncated = true;
+    truncatedReason = "max-lines";
+  }
+  const isBinary2 = linesList.some(
+    (line) => /^Binary files .* differ$/.test(line) || line === "GIT binary patch"
+  );
+  const { additions, deletions } = countUnifiedDiffChanges(linesList);
+  return {
+    isGitRepo: true,
+    ...path === void 0 ? {} : { path },
+    scope: scope3,
+    diff: text,
+    bytes: Buffer.byteLength(text, "utf8"),
+    lines: linesList.length,
+    additions,
+    deletions,
+    isBinary: isBinary2,
+    truncated,
+    ...truncated && truncatedReason !== void 0 ? { truncatedReason } : {}
+  };
+}
+function countUnifiedDiffChanges(lines) {
+  let additions = 0;
+  let deletions = 0;
+  let hunkPrefixWidth = 0;
+  for (const line of lines) {
+    if (isDiffFileHeaderLine(line)) {
+      hunkPrefixWidth = 0;
+      continue;
+    }
+    if (line.startsWith("@@ ")) {
+      hunkPrefixWidth = 1;
+      continue;
+    }
+    const combinedMatch = COMBINED_HUNK_HEADER_RE.exec(line);
+    if (combinedMatch !== null && combinedMatch[1] !== void 0) {
+      hunkPrefixWidth = combinedMatch[1].length - 1;
+      continue;
+    }
+    if (hunkPrefixWidth === 0) continue;
+    if (line.startsWith("\\")) continue;
+    if (hunkPrefixWidth === 1) {
+      if (line.startsWith("+")) {
+        additions += 1;
+      } else if (line.startsWith("-")) {
+        deletions += 1;
+      } else if (!line.startsWith(" ")) {
+        hunkPrefixWidth = 0;
+      }
+      continue;
+    }
+    if (line.length < hunkPrefixWidth) {
+      hunkPrefixWidth = 0;
+      continue;
+    }
+    const prefix = line.slice(0, hunkPrefixWidth);
+    if (!/^[ +-]+$/.test(prefix)) {
+      hunkPrefixWidth = 0;
+      continue;
+    }
+    if (prefix.includes("+")) {
+      additions += 1;
+    } else if (prefix.includes("-")) {
+      deletions += 1;
+    }
+  }
+  return { additions, deletions };
+}
+async function expandWorkspaceUntrackedDirs(canonicalRoot, dirRelPaths, seenPaths, remainingBudget, runGit, assertLive, deadlineMs) {
+  const verifiedDirs = [];
+  let includeWholeWorkspace = false;
+  for (const dirRel of dirRelPaths) {
+    if (dirRel.length === 0) {
+      includeWholeWorkspace = true;
+      break;
+    }
+    if (!isAllowedWorkspaceGitPath(dirRel)) continue;
+    if (dirRel.split("/").includes("node_modules")) continue;
+    const verified = await verifyDirectoryNoSymlinks(canonicalRoot, dirRel);
+    if (verified !== void 0) {
+      verifiedDirs.push(dirRel);
+    }
+  }
+  const targets = includeWholeWorkspace ? ["."] : verifiedDirs;
+  if (targets.length === 0) {
+    return { files: [], truncated: false };
+  }
+  const lsResult = await runGit(
+    ["--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--", ...targets],
+    {
+      cwd: canonicalRoot,
+      allowTruncate: true,
+      maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
+      deadlineMs
+    }
+  );
+  if (lsResult.exitCode !== 0 && !lsResult.stdoutTruncated) {
+    return { files: [], truncated: false };
+  }
+  const { tokens, hadTrailingRemainder } = splitNulTerminated(lsResult.stdout);
+  const collected = [];
+  let truncated = lsResult.stdoutTruncated || hadTrailingRemainder;
+  for (const rawPath of tokens) {
+    assertLive();
+    if (rawPath.length === 0) continue;
+    const relPath = rawPath.replace(/\/+$/, "");
+    if (!isAllowedWorkspaceGitPath(relPath)) continue;
+    if (relPath.split("/").includes("node_modules")) continue;
+    if (seenPaths.has(relPath)) continue;
+    if (!await isRegularUntrackedFile(canonicalRoot, relPath)) continue;
+    if (collected.length >= remainingBudget) {
+      truncated = true;
+      break;
+    }
+    seenPaths.add(relPath);
+    collected.push(relPath);
+  }
+  return { files: collected, truncated };
+}
+
+// packages/plugin/src/worktree-route-guard.ts
 var exec = promisify(execFile);
-async function guardWorktreeRoute(gateway, body, signal) {
-  if (gateway?.supportsCarrier !== true) throw new RpcError("FEATURE_NOT_SUPPORTED", "Harness workspaces are unavailable.");
+var MAX_GITDIR_BACKLINK_BYTES2 = 4096;
+async function readHarnessWorkspaceBaseline(gateway, signal) {
   signal.throwIfAborted();
   const stream = await gateway.open("workspace/follow", { args: {} }, signal);
   const iterator = stream[Symbol.asyncIterator]();
@@ -86948,17 +88952,32 @@ async function guardWorktreeRoute(gateway, body, signal) {
   const event2 = record5(baseline);
   const value = record5(event2.value);
   const items = Array.isArray(value.items) ? value.items : [];
-  const item = items.map(record5).find((row) => row.workspaceId === body.workspaceId);
-  if (event2.type !== "baseline" || typeof item?.path !== "string" || items.length > 512 || body.repoPath !== item.path) {
+  if (event2.type !== "baseline" || items.length > 512) {
+    throw new RpcError("WORKSPACE_NOT_FOUND", "The source workspace is unavailable.");
+  }
+  return items.flatMap((raw) => {
+    const row = record5(raw);
+    return typeof row.workspaceId === "string" && typeof row.path === "string" ? [{
+      workspaceId: row.workspaceId,
+      path: row.path,
+      ...Array.isArray(row.sessionIds) ? { sessionIds: row.sessionIds.filter((sid) => typeof sid === "string") } : {}
+    }] : [];
+  });
+}
+async function guardWorktreeRoute(gateway, body, signal) {
+  if (gateway?.supportsCarrier !== true) throw new RpcError("FEATURE_NOT_SUPPORTED", "Harness workspaces are unavailable.");
+  const items = await readHarnessWorkspaceBaseline(gateway, signal);
+  const item = items.find((row) => row.workspaceId === body.workspaceId);
+  if (item === void 0 || body.repoPath !== item.path) {
     throw new RpcError("WORKSPACE_NOT_FOUND", "The source workspace is unavailable.");
   }
   try {
-    const [registered, requested] = await Promise.all([realpath(item.path), realpath(body.repoPath)]);
+    const [registered, requested] = await Promise.all([realpath2(item.path), realpath2(body.repoPath)]);
     signal.throwIfAborted();
-    if (registered !== requested || (await lstat3(item.path)).isSymbolicLink()) throw new Error("workspace path mismatch");
+    if (registered !== requested || (await lstat4(item.path)).isSymbolicLink()) throw new Error("workspace path mismatch");
     const result = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: registered, timeout: 5e3, signal });
-    const root2 = await realpath(result.stdout.trim());
-    if (root2 !== registered || !(await lstat3(join2(root2, ".git"))).isDirectory()) throw new Error("source is not the main repository");
+    const root2 = await realpath2(result.stdout.trim());
+    if (root2 !== registered || !(await lstat4(join3(root2, ".git"))).isDirectory()) throw new Error("source is not the main repository");
     await assertSafeLayout(root2);
     return root2;
   } catch {
@@ -86974,25 +88993,64 @@ async function validateWorktreeResult(root2, value, signal) {
     throw new RpcError("WORKTREE_RESULT_INVALID", "The worktree plugin returned an invalid result.");
   }
   try {
-    const canonical = await realpath(path);
-    const parent = join2(root2, ".dsh", "gitworktree");
+    const canonical = await realpath2(path);
+    const parent = join3(root2, ".dsh", "gitworktree");
     await assertSafeLayout(root2);
-    if (resolve2(path) !== canonical || (await lstat3(path)).isSymbolicLink() || dirname2(canonical) !== parent || !(await lstat3(join2(canonical, ".git"))).isFile()) {
+    const dotGitPath = join3(canonical, ".git");
+    const [pathStat, dotGitStat] = await Promise.all([lstat4(path), lstat4(dotGitPath)]);
+    if (normalizeDirForCompare(resolve3(path), process.platform) !== normalizeDirForCompare(canonical, process.platform) || pathStat.isSymbolicLink() || !pathStat.isDirectory() || normalizeDirForCompare(dirname3(canonical), process.platform) !== normalizeDirForCompare(parent, process.platform) || dotGitStat.isSymbolicLink() || !dotGitStat.isFile()) {
       throw new Error("not a linked worktree");
     }
-    const result = await exec("git", ["rev-parse", "--git-common-dir"], { cwd: canonical, timeout: 5e3, signal });
-    const common = await realpath(resolve2(canonical, result.stdout.trim()));
+    const result = await exec("git", ["rev-parse", "--git-common-dir", "--absolute-git-dir"], { cwd: canonical, timeout: 5e3, signal });
+    const lines = result.stdout.replace(/\r\n/g, "\n").trim().split("\n");
+    const rawCommonDir = lines[0]?.trim() ?? "";
+    const rawGitDir = lines[1]?.trim() ?? "";
+    if (!rawCommonDir || !rawGitDir) throw new Error("missing git directories");
+    const [common, canonicalRootGit, gitDirStat] = await Promise.all([
+      realpath2(resolve3(canonical, rawCommonDir)),
+      realpath2(join3(root2, ".git")),
+      lstat4(rawGitDir)
+    ]);
     signal.throwIfAborted();
-    if (common === await realpath(join2(root2, ".git"))) return { path: canonical, created: response.created };
+    if (normalizeDirForCompare(common, process.platform) !== normalizeDirForCompare(canonicalRootGit, process.platform)) {
+      throw new Error("common git dir mismatch");
+    }
+    if (gitDirStat.isSymbolicLink() || !gitDirStat.isDirectory()) {
+      throw new Error("invalid gitdir");
+    }
+    const canonicalGitDir = await realpath2(rawGitDir);
+    const backlinkPath = join3(canonicalGitDir, "gitdir");
+    const backlinkStat = await lstat4(backlinkPath);
+    if (backlinkStat.isSymbolicLink() || !backlinkStat.isFile() || backlinkStat.size > MAX_GITDIR_BACKLINK_BYTES2) {
+      throw new Error("invalid gitdir backlink");
+    }
+    const backlinkRaw = (await readFile3(backlinkPath, "utf8")).trim();
+    if (!backlinkRaw) throw new Error("empty gitdir backlink");
+    const resolvedBacklink = resolve3(canonicalGitDir, backlinkRaw);
+    const backlinkName = process.platform === "win32" ? basename3(resolvedBacklink).toLowerCase() : basename3(resolvedBacklink);
+    if (backlinkName !== ".git") throw new Error("unexpected gitdir backlink target");
+    const backlinkParent = await realpath2(dirname3(resolvedBacklink));
+    if (normalizeDirForCompare(backlinkParent, process.platform) !== normalizeDirForCompare(canonical, process.platform)) {
+      throw new Error("gitdir backlink parent mismatch");
+    }
+    if (normalizeDirForCompare(dirname3(canonicalGitDir), process.platform) !== normalizeDirForCompare(join3(common, "worktrees"), process.platform)) {
+      throw new Error("gitdir outside common worktrees");
+    }
+    return { path: canonical, created: response.created };
   } catch {
     signal.throwIfAborted();
   }
   throw new RpcError("WORKTREE_PATH_REJECTED", "The worktree path is outside the source repository.");
 }
 async function assertSafeLayout(root2) {
-  for (const path of [join2(root2, ".dsh"), join2(root2, ".dsh", "gitworktree")]) {
+  for (const path of [join3(root2, ".dsh"), join3(root2, ".dsh", "gitworktree")]) {
     try {
-      if (!(await lstat3(path)).isDirectory()) throw new Error("redirected worktree layout");
+      const info = await lstat4(path);
+      if (info.isSymbolicLink() || !info.isDirectory()) throw new Error("redirected worktree layout");
+      const [canonical, expectedParent] = await Promise.all([realpath2(path), realpath2(dirname3(path))]);
+      if (normalizeDirForCompare(canonical, process.platform) !== normalizeDirForCompare(join3(expectedParent, basename3(path)), process.platform)) {
+        throw new Error("redirected worktree layout");
+      }
     } catch (error62) {
       if (error62.code !== "ENOENT") throw error62;
     }
@@ -87340,7 +89398,7 @@ var PluginRouteBridge = class _PluginRouteBridge {
   }
   static DS_BOT_RPC_COOLDOWN_MS = 3e4;
   dsBotRpcRetryAt = 0;
-  async call(input4, transferred = false) {
+  async call(input4, transferred = false, externalSignal) {
     let params;
     try {
       params = typeof input4 === "object" && input4 !== null && "route" in input4 ? input4.route === "api/session/uploadFileBinary" ? imageUploadCallSchema.parse(input4) : input4.route === "plugin/git-worktree/worktree" ? worktreeCallSchema.parse(input4) : callSchema.parse(input4) : callSchema.parse(input4);
@@ -87355,7 +89413,8 @@ var PluginRouteBridge = class _PluginRouteBridge {
     }
     const dispatchBody = params.route === "api/bot" ? sanitizeBotRequestBody(params.body) : params.body;
     const startedAt = performance.now();
-    const signal = AbortSignal.timeout(PLUGIN_ROUTE_TIMEOUT_MS);
+    const timeoutSignal = AbortSignal.timeout(PLUGIN_ROUTE_TIMEOUT_MS);
+    const signal = externalSignal === void 0 ? timeoutSignal : AbortSignal.any([externalSignal, timeoutSignal]);
     let worktreeRoot;
     if (params.route === "plugin/git-worktree/worktree") {
       if (this.worktreeGuard === void 0) throw new RpcError("FEATURE_NOT_SUPPORTED", "Worktree creation is unavailable.");
@@ -87671,6 +89730,46 @@ var ClientControl = class {
         }
         return ok(await this.context.createCursorWorkspace(value.targetDeviceId, value.path, signal, dynamicCreateMatch[1]));
       }
+      if (endpoint === "worktree.inspect") {
+        if (this.context.inspectWorktree === void 0) throw new ClientModeError("FEATURE_NOT_SUPPORTED", "Git worktrees are not supported.");
+        const value = record3(payload);
+        if (typeof value.targetDeviceId !== "string") throw new ClientModeError("INVALID_MESSAGE", "A Host is required.");
+        return ok(await this.context.inspectWorktree(value.targetDeviceId, { target: value.target }, signal));
+      }
+      if (endpoint === "worktree.list") {
+        if (this.context.listWorktrees === void 0) throw new ClientModeError("FEATURE_NOT_SUPPORTED", "Git worktrees are not supported.");
+        const value = record3(payload);
+        if (typeof value.targetDeviceId !== "string") throw new ClientModeError("INVALID_MESSAGE", "A Host is required.");
+        return ok(await this.context.listWorktrees(value.targetDeviceId, {
+          targets: value.targets,
+          ...typeof value.includeDirty === "boolean" ? { includeDirty: value.includeDirty } : {}
+        }, signal));
+      }
+      if (endpoint === "worktree.create") {
+        if (this.context.createWorktree === void 0) throw new ClientModeError("FEATURE_NOT_SUPPORTED", "Git worktrees are not supported.");
+        const value = record3(payload);
+        if (typeof value.targetDeviceId !== "string") throw new ClientModeError("INVALID_MESSAGE", "A Host is required.");
+        return ok(await this.context.createWorktree(value.targetDeviceId, {
+          target: value.target,
+          branchSpec: value.branchSpec,
+          ...typeof value.name === "string" ? { name: value.name } : {},
+          ...typeof value.registerWorkspace === "boolean" ? { registerWorkspace: value.registerWorkspace } : {},
+          ...typeof value.requireDedicatedWorkspace === "boolean" ? { requireDedicatedWorkspace: value.requireDedicatedWorkspace } : {},
+          ...typeof value.operationId === "string" ? { operationId: value.operationId } : {}
+        }, signal));
+      }
+      if (endpoint === "worktree.remove") {
+        if (this.context.removeWorktree === void 0) throw new ClientModeError("FEATURE_NOT_SUPPORTED", "Git worktrees are not supported.");
+        const value = record3(payload);
+        if (typeof value.targetDeviceId !== "string") throw new ClientModeError("INVALID_MESSAGE", "A Host is required.");
+        if (value.force !== void 0 || value.deleteBranch !== void 0) {
+          throw new ClientModeError("INVALID_MESSAGE", "Force removal and remote branch deletion are not supported.");
+        }
+        return ok(await this.context.removeWorktree(value.targetDeviceId, {
+          target: value.target,
+          ...typeof value.unregisterWorkspace === "boolean" ? { unregisterWorkspace: value.unregisterWorkspace } : {}
+        }, signal));
+      }
       if (endpoint === "workspace.selection.consume") {
         const value = record3(payload);
         if (typeof value.targetDeviceId !== "string" || typeof value.workspaceId !== "string") {
@@ -87851,7 +89950,7 @@ function normalizeTime(value) {
 function isoTime(value) {
   return new Date(normalizeTime(value) || Date.now()).toISOString();
 }
-function basename2(path) {
+function basename4(path) {
   const normalized = path.replace(/[\\/]+$/u, "");
   const parts = normalized.split(/[\\/]/u);
   return parts.at(-1) || path;
@@ -88039,7 +90138,7 @@ function projectWorkspace(project2) {
   return {
     workspaceId: codexProjectWorkspaceId(project2.id),
     path: root2.path,
-    title: project2.name.trim() || basename2(root2.path),
+    title: project2.name.trim() || basename4(root2.path),
     sessionIds: [],
     sessionCount: 0,
     createdAt: isoTime(project2.createdAt),
@@ -88054,7 +90153,7 @@ function projectCodexProject(value, fallbackPosition) {
   if (roots.length === 0) return void 0;
   return {
     id: id7,
-    name: string4(source.name) ?? basename2(roots[0].path),
+    name: string4(source.name) ?? basename4(roots[0].path),
     roots,
     position: finiteNumber(source.position) ?? fallbackPosition,
     createdAt: normalizeTime(source.createdAt),
@@ -90585,13 +92684,13 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
 function awaitWithAbort(promise2, signal) {
   if (signal === void 0) return promise2;
   signal.throwIfAborted();
-  return new Promise((resolve12, reject) => {
+  return new Promise((resolve14, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     promise2.then(
       (value) => {
         signal.removeEventListener("abort", onAbort);
-        resolve12(value);
+        resolve14(value);
       },
       (error62) => {
         signal.removeEventListener("abort", onAbort);
@@ -90776,9 +92875,9 @@ function writeText(res, status2, body) {
 }
 
 // packages/plugin/src/harness-version.ts
-import { readFile as readFile3, realpath as realpathEntrypoint } from "node:fs/promises";
+import { readFile as readFile4, realpath as realpathEntrypoint } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname as dirname3, isAbsolute, join as join3, resolve as resolve3 } from "node:path";
+import { dirname as dirname4, isAbsolute as isAbsolute2, join as join4, resolve as resolve4 } from "node:path";
 import { fileURLToPath } from "node:url";
 var HARNESS_PACKAGE_NAME = "@deepseek-ai/dsh";
 var HARNESS_RUNTIME_MANIFESTS = [
@@ -90811,7 +92910,7 @@ function isLiveSessionEventsHarnessVersion(version2) {
 }
 async function readHarnessManifestVersion(manifestPath, packageName) {
   try {
-    const manifest = JSON.parse(await readFile3(manifestPath, "utf8"));
+    const manifest = JSON.parse(await readFile4(manifestPath, "utf8"));
     if (manifest.name !== packageName) return void 0;
     return normalizeHarnessVersion(manifest.version);
   } catch {
@@ -90824,29 +92923,29 @@ function globalNpmRoots(context, execPath, cwd2) {
     if (typeof value === "string" && value.length > 0) roots.push(value);
   };
   const env = context.env ?? process.env;
-  if (isAbsolute(execPath)) {
-    add3(dirname3(execPath));
-    add3(join3(dirname3(execPath), "..", "lib"));
+  if (isAbsolute2(execPath)) {
+    add3(dirname4(execPath));
+    add3(join4(dirname4(execPath), "..", "lib"));
   }
   const prefix = env.npm_config_prefix;
   if (prefix !== void 0 && prefix.length > 0) {
     add3(prefix);
-    add3(join3(prefix, "lib"));
+    add3(join4(prefix, "lib"));
   }
   const appData = env.APPDATA;
-  if (appData !== void 0 && appData.length > 0) add3(join3(appData, "npm"));
+  if (appData !== void 0 && appData.length > 0) add3(join4(appData, "npm"));
   for (const base of ["/usr/local/lib", "/usr/lib", "/opt/homebrew/lib"]) add3(base);
   return roots;
 }
 function moduleScopeDirectory(scope3) {
   if (scope3.startsWith("file:")) {
     try {
-      return dirname3(fileURLToPath(scope3));
+      return dirname4(fileURLToPath(scope3));
     } catch {
       return void 0;
     }
   }
-  return isAbsolute(scope3) ? dirname3(scope3) : void 0;
+  return isAbsolute2(scope3) ? dirname4(scope3) : void 0;
 }
 async function readHarnessDistributionVersion(entrypoint = process.argv[1], context = {}) {
   const env = context.env ?? process.env;
@@ -90870,17 +92969,17 @@ async function readHarnessDistributionVersion(entrypoint = process.argv[1], cont
   };
   const addModuleManifests = (directory) => {
     for (const runtime of HARNESS_RUNTIME_MANIFESTS) {
-      addManifest(join3(directory, "node_modules", runtime.name, "package.json"), runtime.name, runtime.rank);
+      addManifest(join4(directory, "node_modules", runtime.name, "package.json"), runtime.name, runtime.rank);
     }
   };
   const addAncestors = (start) => {
     let directory = start;
     for (let depth = 0; depth < 8; depth += 1) {
       for (const runtime of HARNESS_RUNTIME_MANIFESTS) {
-        addManifest(join3(directory, "package.json"), runtime.name, runtime.rank);
+        addManifest(join4(directory, "package.json"), runtime.name, runtime.rank);
       }
       addModuleManifests(directory);
-      const parent = dirname3(directory);
+      const parent = dirname4(directory);
       if (parent === directory) break;
       directory = parent;
     }
@@ -90894,24 +92993,24 @@ async function readHarnessDistributionVersion(entrypoint = process.argv[1], cont
     }
   };
   beginAnchor();
-  if (typeof entrypoint === "string" && entrypoint.length > 0 && isAbsolute(entrypoint)) {
+  if (typeof entrypoint === "string" && entrypoint.length > 0 && isAbsolute2(entrypoint)) {
     let resolvedEntrypoint = entrypoint;
     try {
       resolvedEntrypoint = await realpathEntrypoint(entrypoint);
     } catch {
     }
-    if (isAbsolute(resolvedEntrypoint)) {
-      addAncestors(dirname3(resolvedEntrypoint));
+    if (isAbsolute2(resolvedEntrypoint)) {
+      addAncestors(dirname4(resolvedEntrypoint));
       addResolved(resolvedEntrypoint);
     }
   }
   beginAnchor();
   const rawCoreDir = env.DSHM_CORE_DIR?.trim() ?? "";
   if (rawCoreDir.length > 0) {
-    const dshmCoreDir = isAbsolute(rawCoreDir) ? rawCoreDir : resolve3(cwd2, rawCoreDir);
+    const dshmCoreDir = isAbsolute2(rawCoreDir) ? rawCoreDir : resolve4(cwd2, rawCoreDir);
     addModuleManifests(dshmCoreDir);
     for (const runtime of HARNESS_RUNTIME_MANIFESTS) {
-      addManifest(join3(dshmCoreDir, "package.json"), runtime.name, runtime.rank);
+      addManifest(join4(dshmCoreDir, "package.json"), runtime.name, runtime.rank);
     }
   }
   const moduleScope = context.moduleScope === void 0 ? import.meta.url : context.moduleScope;
@@ -90922,8 +93021,8 @@ async function readHarnessDistributionVersion(entrypoint = process.argv[1], cont
     if (scopeDirectory !== void 0) addAncestors(scopeDirectory);
   }
   beginAnchor();
-  if (isAbsolute(execPath)) {
-    addAncestors(dirname3(execPath));
+  if (isAbsolute2(execPath)) {
+    addAncestors(dirname4(execPath));
     addResolved(execPath);
   }
   for (const root2 of globalRoots) {
@@ -90932,7 +93031,7 @@ async function readHarnessDistributionVersion(entrypoint = process.argv[1], cont
   }
   beginAnchor();
   addModuleManifests(cwd2);
-  addResolved(join3(cwd2, "package.json"));
+  addResolved(join4(cwd2, "package.json"));
   addResolved(cwd2);
   candidates.sort((left, right) => left.anchor - right.anchor || left.rank - right.rank);
   for (const candidate of candidates) {
@@ -91454,7 +93553,7 @@ var RemoteTypertGateway2 = class {
       if (signal.aborted) return;
       if (resyncRequired || isRecord9(error62) && error62.isDSHRemoteError === true) throw error62;
       if (this.deferStreamDisconnect) {
-        await new Promise((resolve12) => signal.addEventListener("abort", () => resolve12(), { once: true }));
+        await new Promise((resolve14) => signal.addEventListener("abort", () => resolve14(), { once: true }));
         return;
       }
       throw error62;
@@ -91468,7 +93567,7 @@ var RemoteTypertGateway2 = class {
     signal.throwIfAborted();
     yield snapshot2;
     if (this.deferStreamDisconnect && !signal.aborted) {
-      await new Promise((resolve12) => signal.addEventListener("abort", () => resolve12(), { once: true }));
+      await new Promise((resolve14) => signal.addEventListener("abort", () => resolve14(), { once: true }));
     }
   }
   async *iterate(streamId, endpoint, queue, unsubscribe, unsubscribeClose, signal, onAbort, lifetime2, transferSignal, disconnected, sessionId, fallbackSnapshot) {
@@ -91522,7 +93621,7 @@ var RemoteTypertGateway2 = class {
   async deferDisconnect(error62, disconnected, signal) {
     if (!this.deferStreamDisconnect || !disconnected || signal.aborted) return;
     if (isRecord9(error62) && error62.isDSHRemoteError === true) return;
-    await new Promise((resolve12) => signal.addEventListener("abort", () => resolve12(), { once: true }));
+    await new Promise((resolve14) => signal.addEventListener("abort", () => resolve14(), { once: true }));
   }
   async supportsBinaryWorkspaceReads(signal) {
     if (this.binaryWorkspaceReads === void 0) {
@@ -91671,7 +93770,7 @@ var AsyncValueQueue3 = class {
         if (this.error !== void 0) throw this.error;
         return;
       }
-      const next = await new Promise((resolve12) => this.waiters.push(resolve12));
+      const next = await new Promise((resolve14) => this.waiters.push(resolve14));
       if (next.done) {
         if (this.error !== void 0) throw this.error;
         return;
@@ -91853,8 +93952,8 @@ var RemoteAcpToolWorkspace = class _RemoteAcpToolWorkspace {
       ...beforeSeq === void 0 ? {} : { beforeSeq }
     }, this.signal));
   }
-  async create() {
-    const result = await this.client.createSession(this.path, void 0, this.backend, this.signal);
+  async create(cwdOverride) {
+    const result = await this.client.createSession(cwdOverride ?? this.path, void 0, this.backend, this.signal);
     return sessionPrefix(this.backend) + nativeId.parse(result.sessionId);
   }
   async send(publicId, text, requestId2) {
@@ -91871,17 +93970,17 @@ var RemoteAcpToolWorkspace = class _RemoteAcpToolWorkspace {
 };
 
 // packages/plugin/src/remote-session-tools.ts
-import { basename as basename3, isAbsolute as isAbsolute2 } from "node:path";
+import { basename as basename5, isAbsolute as isAbsolute3 } from "node:path";
 
 // packages/plugin/src/remote-file-download.ts
-import { mkdir as mkdir2, mkdtemp, open as open3, rm as rm2 } from "node:fs/promises";
+import { mkdir as mkdir2, mkdtemp, open as open4, rm as rm2 } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join as join4 } from "node:path";
+import { join as join5 } from "node:path";
 var MAX_BYTES = 50 * 1024 * 1024;
 var CHUNK_BYTES = 256 * 1024;
 var identity = external_exports.object({ absolutePath: external_exports.string().min(1), version: external_exports.string().min(1), bytes: external_exports.number().int().min(0).max(MAX_BYTES) });
 var chunkSchema2 = identity.extend({ offset: external_exports.number().int().min(0), data: external_exports.instanceof(Uint8Array), eof: external_exports.boolean() });
-async function downloadRemoteFile(gateway, sessionId, path, signal, assertCurrent, downloads = join4(homedir(), "Downloads")) {
+async function downloadRemoteFile(gateway, sessionId, path, signal, assertCurrent, downloads = join5(homedir(), "Downloads")) {
   const call = async (method, extra2 = {}) => {
     signal.throwIfAborted();
     const result = await gateway.invoke({
@@ -91896,11 +93995,11 @@ async function downloadRemoteFile(gateway, sessionId, path, signal, assertCurren
   };
   const before = identity.parse(await call("stat"));
   await mkdir2(downloads, { recursive: true });
-  const directory = await mkdtemp(join4(downloads, "dsh-remote-"));
+  const directory = await mkdtemp(join5(downloads, "dsh-remote-"));
   const name2 = (path.split(/[\\/]/).at(-1) ?? "").replace(/[^\p{L}\p{N}._-]/gu, "_").slice(0, 120);
-  const localPath = join4(directory, !name2 || name2 === "." || name2 === ".." ? "download" : name2);
+  const localPath = join5(directory, !name2 || name2 === "." || name2 === ".." ? "download" : name2);
   try {
-    const file2 = await open3(localPath, "wx", 384);
+    const file2 = await open4(localPath, "wx", 384);
     try {
       let offset2 = 0;
       for (; ; ) {
@@ -91950,17 +94049,83 @@ var workspace = harnessWorkspace.extend({
 var session = workspace.extend({ sessionId: external_exports.string().min(1).max(290) });
 var operationId = external_exports.string().regex(/^[A-Za-z0-9_-]{16,128}$/);
 var cursor = external_exports.object({ throughSeq: sequence, beforeSeq: sequence }).strict().refine((value) => value.beforeSeq <= value.throughSeq);
+var worktreeOptionSchema = external_exports.object({
+  enabled: external_exports.boolean().default(true),
+  mode: external_exports.enum(["auto", "create", "existing"]).optional(),
+  branch: worktreeBranchNameSchema.optional(),
+  baseBranch: worktreeBranchNameSchema.optional(),
+  name: worktreeDirNameSchema.optional()
+}).strict().superRefine((value, ctx) => {
+  if (value.mode === "existing" && value.branch === void 0) {
+    ctx.addIssue({
+      code: external_exports.ZodIssueCode.custom,
+      message: "Existing worktree mode requires branch.",
+      path: ["branch"]
+    });
+  }
+  if (value.mode === "existing" && value.baseBranch !== void 0) {
+    ctx.addIssue({
+      code: external_exports.ZodIssueCode.custom,
+      message: "Existing worktree mode cannot specify baseBranch.",
+      path: ["baseBranch"]
+    });
+  }
+  if (value.mode === "create" && value.branch === void 0) {
+    ctx.addIssue({
+      code: external_exports.ZodIssueCode.custom,
+      message: "Create worktree mode requires branch.",
+      path: ["branch"]
+    });
+  }
+  if (value.mode === "auto" && value.branch !== void 0) {
+    ctx.addIssue({
+      code: external_exports.ZodIssueCode.custom,
+      message: "Auto worktree mode cannot specify branch.",
+      path: ["branch"]
+    });
+  }
+});
+var forkSessionId = external_exports.string().min(1).max(290);
+var forkInstructionSchema = external_exports.string().min(1).max(16 * 1024).refine((value) => value.trim().length > 0);
 var sessionToolInputs = {
   remote_upload_file: harnessSession.extend({
     operationId,
-    localPath: external_exports.string().min(1).max(4096).refine((value) => isAbsolute2(value) && !value.includes("\0")),
+    localPath: external_exports.string().min(1).max(4096).refine((value) => isAbsolute3(value) && !value.includes("\0")),
     name: external_exports.string().min(1).refine((value) => Buffer.byteLength(value, "utf8") <= 220 && value !== "." && value !== ".." && !/[\\/:\x00-\x1f\x7f]/u.test(value)).optional()
   }),
   remote_download_file: harnessSession.extend({ path: external_exports.string().min(1).max(4096).refine((value) => !value.includes("\0") && !value.startsWith("/") && !value.includes("\\") && !value.includes(":") && value.split("/").every((part) => part !== ".." && part !== "")) }),
   remote_list_presets: hostTarget.extend({ workspaceId: id3.optional() }),
   remote_list_sessions: workspace.extend({ offset: sequence.max(1e5).default(0), limit: external_exports.number().int().min(1).max(100).default(30) }),
   remote_read_session: session.extend({ cursor: cursor.optional(), maxMessages: external_exports.number().int().min(1).max(50).default(20) }),
-  remote_create_session: workspace.extend({ operationId, preset: presetId.optional() }).refine((args) => args.backend === "harness" || args.preset === void 0),
+  remote_create_session: workspace.extend({
+    operationId,
+    preset: presetId.optional(),
+    forkFromSessionId: forkSessionId.optional(),
+    forkInstruction: forkInstructionSchema.optional(),
+    worktree: worktreeOptionSchema.optional()
+  }).superRefine((args, ctx) => {
+    if (args.backend !== "harness" && args.preset !== void 0) {
+      ctx.addIssue({
+        code: external_exports.ZodIssueCode.custom,
+        message: "Agent preset is only supported for Harness sessions.",
+        path: ["preset"]
+      });
+    }
+    if (args.forkInstruction !== void 0 && args.forkFromSessionId === void 0) {
+      ctx.addIssue({
+        code: external_exports.ZodIssueCode.custom,
+        message: "forkInstruction requires forkFromSessionId.",
+        path: ["forkInstruction"]
+      });
+    }
+    if (args.forkFromSessionId !== void 0 && args.worktree?.enabled === false) {
+      ctx.addIssue({
+        code: external_exports.ZodIssueCode.custom,
+        message: "Forking a session requires an isolated Git worktree.",
+        path: ["worktree", "enabled"]
+      });
+    }
+  }),
   remote_create_worktree: harnessWorkspace.extend({
     operationId,
     branch: worktreeBranchSchema,
@@ -92026,7 +94191,7 @@ var RemoteSessionTools = class {
           const gateway = new RemoteTypertGateway2(remote.client);
           if (!remote.features.remoteGateway) fail3("HARNESS_SESSIONS_UNAVAILABLE");
           await this.requireSession(gateway, args, active2);
-          const name2 = args.name ?? basename3(args.localPath);
+          const name2 = args.name ?? basename5(args.localPath);
           sessionToolInputs.remote_upload_file.parse({ ...args, name: name2 });
           uploaderEntered = true;
           return uploadRemoteFile(remote.client, args.sessionId, args.localPath, name2, active2, () => {
@@ -92270,7 +94435,10 @@ var RemoteSessionTools = class {
       args.workspaceId,
       args.sessionId ?? null,
       args.message ?? null,
-      args.preset ?? null
+      args.preset ?? null,
+      args.forkFromSessionId ?? null,
+      args.forkInstruction ?? null,
+      args.worktree ?? null
     ])).digest("hex");
     const old = this.ledger.get(args.operationId);
     if (old) {
@@ -92283,9 +94451,11 @@ var RemoteSessionTools = class {
       operationId: args.operationId,
       status: "pending",
       ...args.sessionId === void 0 ? {} : { sessionId: args.sessionId },
+      ...args.forkFromSessionId === void 0 ? {} : { forkedFromSessionId: args.forkFromSessionId },
       ...operation === "remote_send_message" ? { requestId: uuidV7() } : {}
     };
     let dispatched = false;
+    const effectiveWorktree = operation === "remote_create_session" ? args.worktree ?? (args.forkFromSessionId !== void 0 ? { enabled: true, mode: "auto" } : void 0) : void 0;
     const entry = { fingerprint: fingerprint3, receipt, pending: void 0 };
     entry.pending = Promise.resolve().then(async () => {
       try {
@@ -92297,10 +94467,45 @@ var RemoteSessionTools = class {
               if (operation === "remote_send_message" && state2 !== "idle") fail3("ACP_SESSION_BUSY", true);
               if (operation === "remote_interrupt_session" && state2 === "idle") fail3("ACP_SESSION_IDLE", true);
             }
+            let forkPrompt;
+            if (operation === "remote_create_session" && args.forkFromSessionId !== void 0) {
+              const page = await workspace2.read(args.forkFromSessionId, 20);
+              const records = historyRecords({
+                hasMore: page.hasMore,
+                records: page.events.map((value) => {
+                  const row = record9(value);
+                  return row.type === "event" || row.type === "chunks" ? row : { type: "event", event: row };
+                })
+              });
+              forkPrompt = buildRemoteForkHandoffPrompt({
+                backend: args.backend,
+                sourceSessionId: args.forkFromSessionId,
+                cwd: workspace2.path,
+                records,
+                instruction: args.forkInstruction
+              });
+            }
+            let worktreeCwd;
+            if (operation === "remote_create_session" && effectiveWorktree !== void 0 && effectiveWorktree.enabled !== false) {
+              const createdWorktree = await createWorktreeForSession(remote, args, effectiveWorktree, active2);
+              worktreeCwd = createdWorktree.worktreePath;
+              if (createdWorktree.workspaceId !== void 0) {
+                receipt.workspaceId = createdWorktree.workspaceId;
+              }
+              receipt.worktree = toWorktreeReceipt(createdWorktree);
+            }
             active2.throwIfAborted();
             dispatched = true;
-            if (operation === "remote_create_session") receipt.sessionId = await workspace2.create();
-            else if (operation === "remote_send_message") {
+            if (operation === "remote_create_session") {
+              receipt.sessionId = await workspace2.create(worktreeCwd);
+              if (forkPrompt !== void 0) {
+                try {
+                  receipt.handoffDelivered = await workspace2.send(receipt.sessionId, forkPrompt, uuidV7());
+                } catch {
+                  receipt.handoffDelivered = false;
+                }
+              }
+            } else if (operation === "remote_send_message") {
               if (!await workspace2.send(args.sessionId, args.message, receipt.requestId)) {
                 receipt.status = "rejected";
                 return;
@@ -92310,10 +94515,41 @@ var RemoteSessionTools = class {
           });
           return receipt;
         }
-        await this.onHost(args, signal, async (gateway, active2) => {
+        await this.connect(args.hostId, signal, async (remote, active2) => {
+          if (!remote.features.remoteGateway) fail3("HARNESS_SESSIONS_UNAVAILABLE");
+          const gateway = new RemoteTypertGateway2(remote.client);
+          let targetWorkspaceId = args.workspaceId;
+          let forkPrompt;
           if (operation === "remote_create_session") {
-            await this.requireWorkspace(gateway, args, active2);
+            const sourceWorkspace = await this.requireWorkspace(gateway, args, active2);
             if (args.preset !== void 0) await this.requirePresetAvailable(gateway, args.preset, active2);
+            if (args.forkFromSessionId !== void 0) {
+              const sourceRow = await this.requireSession(gateway, { ...args, sessionId: args.forkFromSessionId }, active2);
+              const page = await first(
+                gateway,
+                "session/follow",
+                { request: { address: address(args.forkFromSessionId), maxMessages: 20 } },
+                active2
+              );
+              if (page.type !== "snapshot") fail3("INVALID_SESSION_SNAPSHOT");
+              forkPrompt = buildRemoteForkHandoffPrompt({
+                backend: "harness",
+                sourceSessionId: args.forkFromSessionId,
+                sourceTitle: sourceRow.title,
+                cwd: sourceWorkspace.path,
+                records: historyRecords(page),
+                instruction: args.forkInstruction
+              });
+            }
+            if (effectiveWorktree !== void 0 && effectiveWorktree.enabled !== false) {
+              const createdWorktree = await createWorktreeForSession(remote, args, effectiveWorktree, active2);
+              if (typeof createdWorktree.workspaceId !== "string" || createdWorktree.workspaceId.length === 0) {
+                fail3("WORKTREE_REGISTER_FAILED", true);
+              }
+              targetWorkspaceId = createdWorktree.workspaceId;
+              receipt.workspaceId = targetWorkspaceId;
+              receipt.worktree = toWorktreeReceipt(createdWorktree);
+            }
           } else {
             const row = await this.requireSession(gateway, args, active2);
             if (operation === "remote_select_preset") {
@@ -92324,18 +94560,22 @@ var RemoteSessionTools = class {
           active2.throwIfAborted();
           if (operation === "remote_create_session") {
             dispatched = true;
-            const createRequest = args.preset === void 0 ? { workspaceId: args.workspaceId } : { workspaceId: args.workspaceId, agentPreset: args.preset };
+            const createRequest = args.preset === void 0 ? { workspaceId: targetWorkspaceId } : { workspaceId: targetWorkspaceId, agentPreset: args.preset };
             const result2 = await gateway.dispatch("session/create", { args: { request: createRequest } }, active2);
             if (!result2.ok) {
               if (args.preset !== void 0 && result2.error?.code === "gateway/arguments-invalid") {
-                const fallback = await gateway.dispatch("session/create", { args: { request: { workspaceId: args.workspaceId } } }, active2);
+                const fallback = await gateway.dispatch("session/create", { args: { request: { workspaceId: targetWorkspaceId } } }, active2);
                 if (!fallback.ok) {
                   entry.receipt = { ...receipt, status: "rejected" };
                   return;
                 }
                 const sessionId2 = id3.parse(record9(fallback.value).sessionId);
                 receipt.sessionId = sessionId2;
-                entry.receipt = await this.selectPresetOnCreatedSession(gateway, receipt, sessionId2, args.preset, active2);
+                const selectedReceipt2 = await this.selectPresetOnCreatedSession(gateway, receipt, sessionId2, args.preset, active2);
+                if (selectedReceipt2.status === "accepted" && forkPrompt !== void 0) {
+                  selectedReceipt2.handoffDelivered = await dispatchHarnessForkHandoff(gateway, sessionId2, forkPrompt, active2);
+                }
+                entry.receipt = selectedReceipt2;
                 return;
               }
               entry.receipt = {
@@ -92350,18 +94590,36 @@ var RemoteSessionTools = class {
             receipt.sessionId = sessionId;
             const createdPreset = extractAgentPreset(value2);
             if (args.preset === void 0) {
-              entry.receipt = { ...receipt, sessionId, ...createdPreset === void 0 ? {} : { agentPreset: createdPreset }, status: "accepted" };
+              const handoffDelivered = forkPrompt === void 0 ? void 0 : await dispatchHarnessForkHandoff(gateway, sessionId, forkPrompt, active2);
+              entry.receipt = {
+                ...receipt,
+                sessionId,
+                ...createdPreset === void 0 ? {} : { agentPreset: createdPreset },
+                ...handoffDelivered === void 0 ? {} : { handoffDelivered },
+                status: "accepted"
+              };
               return;
             }
             if (createdPreset === args.preset) {
-              entry.receipt = { ...receipt, sessionId, agentPreset: createdPreset, status: "accepted" };
+              const handoffDelivered = forkPrompt === void 0 ? void 0 : await dispatchHarnessForkHandoff(gateway, sessionId, forkPrompt, active2);
+              entry.receipt = {
+                ...receipt,
+                sessionId,
+                agentPreset: createdPreset,
+                ...handoffDelivered === void 0 ? {} : { handoffDelivered },
+                status: "accepted"
+              };
               return;
             }
             if (createdPreset !== void 0) {
               entry.receipt = { ...receipt, sessionId, agentPreset: createdPreset, status: "rejected", reason: "PRESET_MISMATCH" };
               return;
             }
-            entry.receipt = await this.selectPresetOnCreatedSession(gateway, receipt, sessionId, args.preset, active2);
+            const selectedReceipt = await this.selectPresetOnCreatedSession(gateway, receipt, sessionId, args.preset, active2);
+            if (selectedReceipt.status === "accepted" && forkPrompt !== void 0) {
+              selectedReceipt.handoffDelivered = await dispatchHarnessForkHandoff(gateway, sessionId, forkPrompt, active2);
+            }
+            entry.receipt = selectedReceipt;
             return;
           }
           if (operation === "remote_select_preset") {
@@ -92492,6 +94750,148 @@ function target2(args) {
 }
 function address(sessionId) {
   return { kind: "session", sessionId };
+}
+async function createWorktreeForSession(remote, args, worktree, signal) {
+  if (remote.features.workspaceWorktree !== true) {
+    fail3("WORKTREE_UNAVAILABLE: This Host does not support isolated Git worktree sessions.", true);
+  }
+  const branchSpec = worktree.mode === "existing" ? { mode: "existing", branch: worktree.branch } : worktree.mode === "create" || worktree.mode === void 0 && worktree.branch !== void 0 ? {
+    mode: "create",
+    branch: worktree.branch,
+    ...worktree.baseBranch === void 0 ? {} : { baseBranch: worktree.baseBranch }
+  } : {
+    mode: "auto",
+    ...worktree.baseBranch === void 0 ? {} : { baseBranch: worktree.baseBranch }
+  };
+  const client = new WorkspaceWorktreeClient(remote.client);
+  try {
+    return await client.create({
+      target: { kind: "workspace", backend: args.backend, workspaceId: args.workspaceId },
+      branchSpec,
+      ...worktree.name === void 0 ? {} : { name: worktree.name },
+      registerWorkspace: true,
+      operationId: args.operationId
+    }, signal);
+  } catch (error62) {
+    if (error62 instanceof RemoteSessionToolError) throw error62;
+    const code = error62 instanceof Error && "code" in error62 && typeof error62.code === "string" ? error62.code : void 0;
+    if (code !== void 0 && (code.startsWith("WORKTREE_") || code === "REQUEST_CONFLICT" || code === "RATE_LIMITED" || code === "RPC_TIMEOUT" || code === "FEATURE_NOT_SUPPORTED" || code === "INVALID_MESSAGE")) {
+      fail3(code, true);
+    }
+    fail3("WORKTREE_CREATE_FAILED", true);
+    throw new RemoteSessionToolError("WORKTREE_CREATE_FAILED", true);
+  }
+}
+function toWorktreeReceipt(created) {
+  return {
+    path: created.worktreePath,
+    branch: created.branch,
+    ...created.baseBranch === void 0 ? {} : { baseBranch: created.baseBranch },
+    mainRepoPath: created.mainRepoPath,
+    worktreeName: created.worktreeName,
+    created: created.created
+  };
+}
+async function dispatchHarnessForkHandoff(gateway, sessionId, handoffPrompt, signal) {
+  try {
+    const res = await gateway.dispatch("session/prompt", {
+      args: {
+        request: {
+          sessionId,
+          requestId: uuidV7(),
+          mode: "queue",
+          content: [{ type: "text", text: handoffPrompt }]
+        }
+      }
+    }, signal);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+function escapeHandoffTags(text) {
+  return text.replace(/<(\/?handoff_context)/giu, "&lt;$1").replace(/<!--(\s*dsh-handoff:)/giu, "&lt;!--$1");
+}
+function extractTextFromEventData(data2) {
+  const parts = [];
+  const content = data2.content ?? record9(data2.message).content;
+  if (typeof content === "string") {
+    parts.push(content);
+  } else if (Array.isArray(content)) {
+    for (const block of content) {
+      const item = record9(block);
+      if (item.type === "text" && typeof item.text === "string") {
+        parts.push(item.text);
+      }
+    }
+  }
+  if (parts.length === 0 && typeof data2.text === "string") {
+    parts.push(data2.text);
+  }
+  return parts.join("\n").trim();
+}
+function buildRemoteForkHandoffPrompt(input4) {
+  const entries = [];
+  for (const row of input4.records) {
+    const event2 = record9(row.event);
+    const type = String(event2.type ?? "");
+    const data2 = record9(event2.data);
+    if (type === "user/message" || type === "user_message" || type === "user") {
+      const text = extractTextFromEventData(data2);
+      if (text.length > 0) entries.push(`[User]
+${escapeHandoffTags(text.slice(0, 2e3))}`);
+    } else if (type === "agent/message" || type === "agent_message" || type === "assistant/message" || type === "assistant_message" || type === "assistant") {
+      const text = extractTextFromEventData(data2);
+      if (text.length > 0) entries.push(`[Assistant]
+${escapeHandoffTags(text.slice(0, 2e3))}`);
+    }
+  }
+  const maxTranscriptChars = 18e3;
+  const selected = [];
+  let used = 0;
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const block = entries[i];
+    if (selected.length > 0 && used + block.length + 2 > maxTranscriptChars) break;
+    selected.unshift(block.slice(0, maxTranscriptChars));
+    used += block.length + 2;
+  }
+  const omittedTurns = entries.length - selected.length;
+  const meta3 = {
+    sourceBackend: input4.backend,
+    targetBackend: input4.backend,
+    ...input4.sourceTitle ? { sourceTitle: input4.sourceTitle.slice(0, 200) } : {},
+    version: 1,
+    sourceSessionId: input4.sourceSessionId,
+    ...input4.cwd ? { cwd: input4.cwd.slice(0, 512) } : {},
+    preset: "continue",
+    turnsCount: selected.length,
+    filesCount: 0,
+    omittedTurns,
+    createdAt: Date.now()
+  };
+  const metaJson = JSON.stringify(meta3).replace(/--/gu, "\\u002d\\u002d").replace(/</gu, "\\u003c").replace(/>/gu, "\\u003e");
+  const headerLines = [
+    `Handoff from ${input4.backend} to ${input4.backend} (source session: ${input4.sourceSessionId}${input4.sourceTitle ? `, title: "${escapeHandoffTags(input4.sourceTitle.replace(/\s+/gu, " ").trim())}"` : ""}).`,
+    `Workspace directory: ${input4.cwd ? escapeHandoffTags(input4.cwd.trim()) : "(unspecified)"}`,
+    "Forked into an isolated Git worktree. Original session and main workspace remain isolated.",
+    "Do NOT re-run completed steps, do NOT revert prior work unless instructed, and do NOT spawn another handoff or sub-thread. Proceed directly with the user instruction after this handoff context block."
+  ];
+  const sections = [headerLines.join("\n")];
+  if (selected.length > 0) {
+    const omittedSuffix = omittedTurns > 0 ? `, ${omittedTurns} earlier items omitted` : "";
+    sections.push(`Conversation history (${selected.length} turns${omittedSuffix}):
+
+${selected.join("\n\n")}`);
+  }
+  const envelope = `<!-- dsh-handoff:v1 ${metaJson} -->
+<handoff_context>
+${sections.join("\n\n")}
+</handoff_context>`;
+  const rawInstruction = input4.instruction?.trim();
+  const safeInstruction = rawInstruction && rawInstruction.length > 0 ? rawInstruction.startsWith("/") ? `Continue: ${rawInstruction}` : rawInstruction : "Continue from the forked session context above in this isolated Git worktree.";
+  return `${envelope}
+
+${safeInstruction}`;
 }
 function extractAgentPreset(...sources) {
   for (const source of sources) {
@@ -92689,8 +95089,8 @@ var Queue = class {
         this.bytes -= entry.bytes;
         yield entry.value;
       } else if (this.closed) break;
-      else await new Promise((resolve12) => {
-        this.wake = resolve12;
+      else await new Promise((resolve14) => {
+        this.wake = resolve14;
       });
     }
     if (this.error) throw this.error;
@@ -92763,8 +95163,8 @@ var TerminalCarrierCompat = class {
     const abort = () => entry.control.abort();
     signal.addEventListener("abort", abort, { once: true });
     try {
-      await new Promise((resolve12, reject) => {
-        entry.pending.set(sequence2, { resolve: resolve12, reject });
+      await new Promise((resolve14, reject) => {
+        entry.pending.set(sequence2, { resolve: resolve14, reject });
         try {
           entry.queue.push(value);
         } catch (error62) {
@@ -92801,8 +95201,8 @@ async function openRemoteTerminal(target3, payload, signal, uplink) {
     throw error62;
   }
   let startInput;
-  const ready = new Promise((resolve12) => {
-    startInput = resolve12;
+  const ready = new Promise((resolve14) => {
+    startInput = resolve14;
   });
   lifetime2.addEventListener("abort", startInput, { once: true });
   if (lifetime2.aborted) startInput();
@@ -93122,9 +95522,9 @@ import { isIPv6 as isIPv63 } from "node:net";
 import { networkInterfaces as networkInterfaces2 } from "node:os";
 
 // packages/plugin/src/native-rtc-helper.ts
-import { spawn, spawnSync } from "node:child_process";
+import { spawn as spawn2, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { delimiter, dirname as dirname4, join as join5 } from "node:path";
+import { delimiter, dirname as dirname5, join as join6 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 var cachedExternalFactory;
 var cachedExternalFactoryResolved = false;
@@ -93184,29 +95584,29 @@ function nodeBinaryCandidates() {
   addBundledPrimaryRuntimeNode(candidates, process.env.DSH_BUNDLED_PRIMARY_RUNTIME);
   add3(process.env.NODE);
   add3(process.execPath);
-  for (const part of (process.env.PATH ?? "").split(delimiter)) add3(join5(part, process.platform === "win32" ? "node.exe" : "node"));
+  for (const part of (process.env.PATH ?? "").split(delimiter)) add3(join6(part, process.platform === "win32" ? "node.exe" : "node"));
   add3("/opt/homebrew/bin/node");
   add3("/usr/local/bin/node");
   add3("/usr/bin/node");
-  add3(join5(process.env.HOME ?? "", ".volta", "bin", process.platform === "win32" ? "node.exe" : "node"));
-  add3(join5(process.env.HOME ?? "", ".asdf", "shims", process.platform === "win32" ? "node.exe" : "node"));
-  add3(join5(process.env.HOME ?? "", ".local", "bin", process.platform === "win32" ? "node.exe" : "node"));
+  add3(join6(process.env.HOME ?? "", ".volta", "bin", process.platform === "win32" ? "node.exe" : "node"));
+  add3(join6(process.env.HOME ?? "", ".asdf", "shims", process.platform === "win32" ? "node.exe" : "node"));
+  add3(join6(process.env.HOME ?? "", ".local", "bin", process.platform === "win32" ? "node.exe" : "node"));
   for (const nvmNode of nvmNodeCandidates()) add3(nvmNode);
   return candidates;
 }
 function addBundledPrimaryRuntimeNode(candidates, runtime) {
   if (runtime === void 0 || runtime.trim() === "") return;
-  addCandidate(candidates, join5(runtime, "dependencies", "node", "bin", process.platform === "win32" ? "node.exe" : "node"));
+  addCandidate(candidates, join6(runtime, "dependencies", "node", "bin", process.platform === "win32" ? "node.exe" : "node"));
 }
 function addCandidate(candidates, value) {
   if (value === void 0 || value.trim() === "" || candidates.includes(value)) return;
   candidates.push(value);
 }
 function nvmNodeCandidates() {
-  const root2 = join5(process.env.HOME ?? "", ".nvm", "versions", "node");
+  const root2 = join6(process.env.HOME ?? "", ".nvm", "versions", "node");
   if (root2 === "" || !existsSync(root2)) return [];
   try {
-    return readdirSync(root2).map((version2) => join5(root2, version2, "bin", process.platform === "win32" ? "node.exe" : "node")).sort((left, right) => right.localeCompare(left, "en", { numeric: true }));
+    return readdirSync(root2).map((version2) => join6(root2, version2, "bin", process.platform === "win32" ? "node.exe" : "node")).sort((left, right) => right.localeCompare(left, "en", { numeric: true }));
   } catch {
     return [];
   }
@@ -93235,7 +95635,7 @@ function probeExternalNode(candidate, requireFrom) {
       "}"
     ].join("")
   ], {
-    cwd: dirname4(requireFrom),
+    cwd: dirname5(requireFrom),
     env,
     encoding: "utf8",
     timeout: 3e3,
@@ -93259,8 +95659,8 @@ var ExternalNativePeerConnection = class {
   constructor(nodeBinary, requireFrom, configuration) {
     this.nodeBinary = nodeBinary;
     this.requireFrom = requireFrom;
-    this.child = spawn(this.nodeBinary, ["--input-type=module", "--eval", HELPER_SOURCE], {
-      cwd: dirname4(this.requireFrom),
+    this.child = spawn2(this.nodeBinary, ["--input-type=module", "--eval", HELPER_SOURCE], {
+      cwd: dirname5(this.requireFrom),
       env: { ...process.env, DSH_REMOTE_RTC_HELPER_REQUIRE_FROM: this.requireFrom },
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true
@@ -93341,8 +95741,8 @@ var ExternalNativePeerConnection = class {
   request(method, payload) {
     if (this.closed) return Promise.reject(new Error("native rtc helper is closed"));
     const id7 = this.nextRequestId++;
-    const promise2 = new Promise((resolve12, reject) => {
-      this.pending.set(id7, { resolve: resolve12, reject });
+    const promise2 = new Promise((resolve14, reject) => {
+      this.pending.set(id7, { resolve: resolve14, reject });
     });
     this.write({ id: id7, method, payload });
     return promise2;
@@ -94329,10 +96729,10 @@ function parseRouteTarget(value) {
 async function detectRouteHostIpv4(target3, timeoutMs) {
   const socket = createSocket4("udp4");
   try {
-    return await new Promise((resolve12, reject) => {
+    return await new Promise((resolve14, reject) => {
       const timer2 = setTimeout(() => {
         cleanup();
-        resolve12(void 0);
+        resolve14(void 0);
       }, timeoutMs);
       const cleanup = () => {
         clearTimeout(timer2);
@@ -94346,7 +96746,7 @@ async function detectRouteHostIpv4(target3, timeoutMs) {
       socket.connect(target3.port, target3.host, () => {
         cleanup();
         const address2 = socket.address();
-        resolve12(typeof address2 === "string" ? void 0 : address2.address);
+        resolve14(typeof address2 === "string" ? void 0 : address2.address);
       });
     });
   } finally {
@@ -94504,6 +96904,10 @@ var ClientModeRuntime = class {
       listCursorWorkspaces: (...args) => owner.listCursorWorkspaces(...args),
       openCursorWorkspace: (...args) => owner.openCursorWorkspace(...args),
       createCursorWorkspace: (...args) => owner.createCursorWorkspace(...args),
+      inspectWorktree: (...args) => owner.inspectWorktree(...args),
+      listWorktrees: (...args) => owner.listWorktrees(...args),
+      createWorktree: (...args) => owner.createWorktree(...args),
+      removeWorktree: (...args) => owner.removeWorktree(...args),
       consumeWorkspaceSelection: (...args) => owner.consumeWorkspaceSelection(...args),
       activeCodexRemote: (...args) => owner.codexStreamBridge.activeCodexRemote(...args),
       requireLocalCodex: (...args) => owner.codexStreamBridge.requireLocalCodex(...args),
@@ -94576,6 +96980,7 @@ var ClientModeRuntime = class {
   clientAuthorizationEpoch = 0;
   connected;
   pendingWorkspaceSelection;
+  activeWorktree;
   codexVirtual;
   codexVirtualSelection;
   codexOpenedSessions = /* @__PURE__ */ new Map();
@@ -94698,6 +97103,7 @@ var ClientModeRuntime = class {
         }
       },
       remoteFeatures: this.connected?.features ?? remoteHostFeatures(),
+      ...this.activeWorktree === void 0 ? {} : { worktree: { ...this.activeWorktree } },
       ...this.pendingWorkspaceSelection === void 0 ? {} : { workspaceSelection: { ...this.pendingWorkspaceSelection } },
       backend: this.cursorVirtual !== void 0 ? this.acpVirtualBackend : this.codexVirtual === void 0 ? "harness" : "codex",
       hostAuthorizationAvailable: this.host !== void 0,
@@ -95029,8 +97435,57 @@ var ClientModeRuntime = class {
     this.selectRemoteTarget(remote);
     const workspaceId = workspaceRecordId(workspace2.workspace);
     this.pendingWorkspaceSelection = { targetDeviceId: remote.target.deviceId, workspaceId };
+    await this.refreshActiveWorktree(remote, { kind: "workspace", backend: "harness", workspaceId }, path, signal);
     this.logger.info("Remote workspace opened", { targetDeviceId: shortId(remote.target.deviceId) });
     return { ...this.status(), workspace: workspace2 };
+  }
+  async requireWorktreeClient(targetDeviceId, signal) {
+    const remote = await this.ensureConnected(targetDeviceId, signal);
+    await this.refreshRemoteFeatures(remote);
+    if (remote.features.workspaceWorktree !== true) {
+      throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not support isolated Git worktrees.");
+    }
+    return { remote, client: new WorkspaceWorktreeClient(remote.client) };
+  }
+  async refreshActiveWorktree(remote, target3, fallbackPath, signal) {
+    if (remote.features.workspaceWorktree !== true) {
+      this.activeWorktree = void 0;
+      return;
+    }
+    try {
+      const inspected = await new WorkspaceWorktreeClient(remote.client).inspect({ target: target3 }, signal);
+      if (inspected.isGitRepo && inspected.isManagedWorktree) {
+        this.activeWorktree = {
+          ...inspected.currentBranch === void 0 ? {} : { branch: inspected.currentBranch },
+          path: inspected.workspacePath ?? fallbackPath ?? "",
+          isManagedWorktree: true
+        };
+        return;
+      }
+      this.activeWorktree = void 0;
+    } catch {
+      this.activeWorktree = void 0;
+    }
+  }
+  async inspectWorktree(targetDeviceId, params, signal) {
+    const { client } = await this.requireWorktreeClient(targetDeviceId, signal);
+    return client.inspect(params, signal);
+  }
+  async listWorktrees(targetDeviceId, params, signal) {
+    const { client } = await this.requireWorktreeClient(targetDeviceId, signal);
+    return client.list(params, signal);
+  }
+  async createWorktree(targetDeviceId, params, signal) {
+    const { client } = await this.requireWorktreeClient(targetDeviceId, signal);
+    return client.create(params, signal);
+  }
+  async removeWorktree(targetDeviceId, params, signal) {
+    const { client } = await this.requireWorktreeClient(targetDeviceId, signal);
+    const removed = await client.remove(params, signal);
+    if (this.activeWorktree !== void 0 && this.activeWorktree.path === removed.worktreePath) {
+      this.activeWorktree = void 0;
+    }
+    return removed;
   }
   async listCodexWorkspaces(targetDeviceId, signal) {
     const remote = await this.ensureConnected(targetDeviceId, signal);
@@ -95085,6 +97540,7 @@ var ClientModeRuntime = class {
         backend: "codex",
         ...preferredSessionId === void 0 ? {} : { sessionId: preferredSessionId }
       };
+      await this.refreshActiveWorktree(remote, { kind: "workspace", backend: "codex", workspaceId }, workspace2.path, signal);
       this.logger.info("CodeX virtual workspace opened", { targetDeviceId: shortId(remote.target.deviceId) });
       return { ...this.status(), workspace: workspace2 };
     } catch (error62) {
@@ -95171,6 +97627,7 @@ var ClientModeRuntime = class {
         backend,
         ...preferredSessionId === void 0 ? {} : { sessionId: preferredSessionId }
       };
+      await this.refreshActiveWorktree(remote, { kind: "workspace", backend, workspaceId: workspace2.workspaceId }, workspace2.path, signal);
     } catch (error62) {
       await virtual.close();
       throw error62;
@@ -95214,6 +97671,7 @@ var ClientModeRuntime = class {
         workspaceId: workspace2.workspaceId,
         backend
       };
+      await this.refreshActiveWorktree(remote, { kind: "workspace", backend, workspaceId: workspace2.workspaceId }, workspace2.path, signal);
       this.logger.info(`${backend} virtual workspace created`, { targetDeviceId: shortId(remote.target.deviceId) });
       return { ...this.status(), workspace: workspace2 };
     } catch (error62) {
@@ -95250,6 +97708,7 @@ var ClientModeRuntime = class {
     this.connected = void 0;
     this.connectionProgress = void 0;
     this.pendingWorkspaceSelection = void 0;
+    this.activeWorktree = void 0;
     this.gatewaySwitch.selectLocal();
     const results = await Promise.allSettled([
       this.closeCodexVirtual(),
@@ -95689,9 +98148,9 @@ var savedPairingSchema = external_exports.object({
 
 // packages/plugin/src/identity-store.ts
 import { createHash as createHash5 } from "node:crypto";
-import { chmod as chmod2, lstat as lstat4, mkdir as mkdir3, readFile as readFile4, readdir as readdir2, rename as rename2, rm as rm3, stat as stat2, unlink, writeFile as writeFile2 } from "node:fs/promises";
+import { chmod as chmod2, lstat as lstat5, mkdir as mkdir3, readFile as readFile5, readdir as readdir2, rename as rename2, rm as rm3, stat as stat3, unlink, writeFile as writeFile2 } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import { basename as basename4, dirname as dirname5, join as join6 } from "node:path";
+import { basename as basename6, dirname as dirname6, join as join7 } from "node:path";
 var identitySchema = external_exports.object({
   schemaVersion: external_exports.literal(1),
   deviceId: external_exports.string().uuid(),
@@ -95744,8 +98203,8 @@ var IdentityStore = class {
   role;
   constructor(options = {}) {
     const env = options.env ?? process.env;
-    const dshHome = env.DSH_HOME || join6(options.homeDirectory ?? homedir2(), ".dsh");
-    this.storageDirectory = options.directory ?? join6(dshHome, "ds-harness-remote");
+    const dshHome = env.DSH_HOME || join7(options.homeDirectory ?? homedir2(), ".dsh");
+    this.storageDirectory = options.directory ?? join7(dshHome, "ds-harness-remote");
     this.defaultOptions = options.directory === void 0 ? options : void 0;
     this.role = options.role;
   }
@@ -95761,8 +98220,8 @@ var IdentityStore = class {
    */
   async loadExisting() {
     if (this.defaultOptions !== void 0) this.storageDirectory = await prepareDefaultIdentityDirectory(this.defaultOptions);
-    const devicePath = join6(this.directory, "device.json");
-    const keyPath = join6(this.directory, "device.key");
+    const devicePath = join7(this.directory, "device.json");
+    const keyPath = join7(this.directory, "device.key");
     const [hasDevice, hasKey] = await Promise.all([exists2(devicePath), exists2(keyPath)]);
     if (!hasDevice && !hasKey) return void 0;
     if (hasDevice !== hasKey) {
@@ -95770,8 +98229,8 @@ var IdentityStore = class {
     }
     await assertPrivateMode(keyPath);
     try {
-      const record14 = identitySchema.parse(JSON.parse(await readFile4(devicePath, "utf8")));
-      const privateKey = (await readFile4(keyPath, "utf8")).trim();
+      const record14 = identitySchema.parse(JSON.parse(await readFile5(devicePath, "utf8")));
+      const privateKey = (await readFile5(keyPath, "utf8")).trim();
       const regenerated = generateKeyPair(fromBase64Url(privateKey));
       if (regenerated.publicKey !== record14.publicKey) {
         throw new IdentityInvalidError("device public and private keys do not match");
@@ -95783,8 +98242,8 @@ var IdentityStore = class {
     }
   }
   async loadOrCreateLocked(deviceName) {
-    const devicePath = join6(this.directory, "device.json");
-    const keyPath = join6(this.directory, "device.key");
+    const devicePath = join7(this.directory, "device.json");
+    const keyPath = join7(this.directory, "device.key");
     const [hasDevice, hasKey] = await Promise.all([exists2(devicePath), exists2(keyPath)]);
     const isScopedOrExplicitClient = this.role === "client" || this.role === void 0 && isScopedClientDirectory(this.directory);
     const isFlatRootWithScopedIdentity = !isScopedOrExplicitClient && this.role === void 0 && await hasVerifiedScopedIdentity(this.directory);
@@ -95825,8 +98284,8 @@ var IdentityStore = class {
   async readIdentity(devicePath, keyPath, deviceName) {
     await assertPrivateMode(keyPath);
     try {
-      let record14 = identitySchema.parse(JSON.parse(await readFile4(devicePath, "utf8")));
-      const privateKey = (await readFile4(keyPath, "utf8")).trim();
+      let record14 = identitySchema.parse(JSON.parse(await readFile5(devicePath, "utf8")));
+      const privateKey = (await readFile5(keyPath, "utf8")).trim();
       const regenerated = generateKeyPair(fromBase64Url(privateKey));
       if (regenerated.publicKey !== record14.publicKey) {
         throw new IdentityInvalidError("device public and private keys do not match");
@@ -95869,7 +98328,7 @@ var IdentityStore = class {
       await removeIdentityRecords(this.directory);
       await removeStaleTemporaries(this.directory);
       const identity3 = await this.loadOrCreateLocked(deviceName);
-      if (options.clearPairingPolicy) await rm3(join6(this.directory, "pairing-host-only.json"), { force: true });
+      if (options.clearPairingPolicy) await rm3(join7(this.directory, "pairing-host-only.json"), { force: true });
       return identity3;
     });
     return options.migrationGateHeld ? credentials.withRoleLock(replace) : credentials.withRefreshLock(replace);
@@ -95901,11 +98360,11 @@ var IdentityStore = class {
     return removed;
   }
   async loadPeers() {
-    const path = join6(this.directory, "trusted-peers.json");
+    const path = join7(this.directory, "trusted-peers.json");
     if (!await exists2(path)) {
       await atomicJsonWrite(path, { schemaVersion: 1, peers: [] }, 384);
     }
-    const parsed = trustedPeersSchema.parse(JSON.parse(await readFile4(path, "utf8")));
+    const parsed = trustedPeersSchema.parse(JSON.parse(await readFile5(path, "utf8")));
     const peers = /* @__PURE__ */ new Map();
     for (const peer of parsed.peers) {
       if (peer.fingerprint !== fingerprint2(peer.publicKey)) {
@@ -95918,7 +98377,7 @@ var IdentityStore = class {
   }
   savePeers() {
     const next = this.peerSaveChain.catch(() => void 0).then(
-      () => atomicJsonWrite(join6(this.directory, "trusted-peers.json"), {
+      () => atomicJsonWrite(join7(this.directory, "trusted-peers.json"), {
         schemaVersion: 1,
         peers: [...this.peers.values()]
       }, 384)
@@ -95945,11 +98404,11 @@ async function prepareDefaultIdentityDirectory(options = {}) {
 }
 async function withDefaultStorageTransaction(options, operation) {
   const env = options.env ?? process.env;
-  const home = env.DSH_HOME || join6(options.homeDirectory ?? homedir2(), ".dsh");
-  const source = join6(home, "remote");
-  const target3 = join6(home, "ds-harness-remote");
+  const home = env.DSH_HOME || join7(options.homeDirectory ?? homedir2(), ".dsh");
+  const source = join7(home, "remote");
+  const target3 = join7(home, "ds-harness-remote");
   await mkdir3(home, { recursive: true, mode: 448 });
-  const lockDirectory = join6(home, ".ds-harness-remote-migration");
+  const lockDirectory = join7(home, ".ds-harness-remote-migration");
   await storageDirectoryStat(lockDirectory);
   await ensureDirectory(lockDirectory);
   return withIdentityLock(lockDirectory, () => withDefaultCredentialMigrationGate(
@@ -95960,8 +98419,8 @@ async function withDefaultStorageTransaction(options, operation) {
 async function prepareDefaultIdentityDirectoryLocked({ source, target: target3, lockDirectory }) {
   const old = await storageDirectoryStat(source);
   const current = await storageDirectoryStat(target3);
-  const pinPath = join6(lockDirectory, "legacy-root.json");
-  const pinMetadata = await lstat4(pinPath).catch((error62) => {
+  const pinPath = join7(lockDirectory, "legacy-root.json");
+  const pinMetadata = await lstat5(pinPath).catch((error62) => {
     if (isNodeError(error62) && error62.code === "ENOENT") return void 0;
     throw error62;
   });
@@ -95972,7 +98431,7 @@ async function prepareDefaultIdentityDirectoryLocked({ source, target: target3, 
     }
     await assertPrivateMode(pinPath);
     try {
-      pin = legacyRootPinSchema.parse(JSON.parse(await readFile4(pinPath, "utf8")));
+      pin = legacyRootPinSchema.parse(JSON.parse(await readFile5(pinPath, "utf8")));
     } catch {
       throw new IdentityInvalidError("Remote storage fallback record is invalid; no credentials were changed.", "STORAGE_CONFLICT");
     }
@@ -96056,7 +98515,7 @@ async function initializeCleanDefaultIdentityDirectory(options) {
       storageDirectoryStat(paths.target)
     ]);
     if (current !== void 0) return prepareDefaultIdentityDirectoryLocked(paths);
-    const pinMetadata = await lstat4(join6(paths.lockDirectory, "legacy-root.json")).catch((error62) => {
+    const pinMetadata = await lstat5(join7(paths.lockDirectory, "legacy-root.json")).catch((error62) => {
       if (isNodeError(error62) && error62.code === "ENOENT") return void 0;
       throw error62;
     });
@@ -96106,8 +98565,8 @@ async function assertOwnedRemoteStorage(root2, options = {}) {
         );
       }
       if (isLockArtifact(entry.name)) {
-        const lockPath = join6(directory, entry.name);
-        const metadata2 = await lstat4(lockPath);
+        const lockPath = join7(directory, entry.name);
+        const metadata2 = await lstat5(lockPath);
         if (!entry.isFile() || !metadata2.isFile() || metadata2.isSymbolicLink() || metadata2.nlink !== 1 || metadata2.size > 16 * 1024 * 1024) {
           throw rejected("STORAGE_CONFLICT");
         }
@@ -96124,14 +98583,14 @@ async function assertOwnedRemoteStorage(root2, options = {}) {
         unexpectedNames.push(entry.name);
         continue;
       }
-      const metadata = await lstat4(join6(directory, entry.name));
+      const metadata = await lstat5(join7(directory, entry.name));
       if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.size > 16 * 1024 * 1024 || metadata.nlink !== 1 && !await isVerifiedRefreshHardlink(directory, entry.name, entries.map((item) => item.name))) {
         unexpectedNames.push(entry.name);
       }
     }
     if (unexpectedNames.length > 0) throw rejected("STORAGE_CONFLICT", unexpectedNames);
     const names = new Set(entries.map((entry) => entry.name).filter((name2) => !isLockArtifact(name2)));
-    if (names.has("server-credentials.json.refresh-lock") && await readFile4(join6(directory, "server-credentials.json.refresh-lock"), "utf8") !== SERVER_CREDENTIALS_QUEUE_MARKER) {
+    if (names.has("server-credentials.json.refresh-lock") && await readFile5(join7(directory, "server-credentials.json.refresh-lock"), "utf8") !== SERVER_CREDENTIALS_QUEUE_MARKER) {
       throw rejected("STORAGE_CONFLICT");
     }
     if (!names.has("device.json") && !names.has("device.key")) {
@@ -96149,11 +98608,11 @@ async function assertOwnedRemoteStorage(root2, options = {}) {
       }
       throw rejected("IDENTITY_INVALID");
     }
-    await assertPrivateMode(join6(directory, "device.key"));
+    await assertPrivateMode(join7(directory, "device.key"));
     let record14;
     try {
-      record14 = identitySchema.parse(JSON.parse(await readFile4(join6(directory, "device.json"), "utf8")));
-      const key = (await readFile4(join6(directory, "device.key"), "utf8")).trim();
+      record14 = identitySchema.parse(JSON.parse(await readFile5(join7(directory, "device.json"), "utf8")));
+      const key = (await readFile5(join7(directory, "device.key"), "utf8")).trim();
       if (generateKeyPair(fromBase64Url(key)).publicKey !== record14.publicKey) {
         throw new IdentityInvalidError("device public and private keys do not match");
       }
@@ -96165,7 +98624,7 @@ async function assertOwnedRemoteStorage(root2, options = {}) {
       throw rejected("IDENTITY_INVALID");
     }
     if (names.has("trusted-peers.json")) {
-      const peers = trustedPeersSchema.parse(JSON.parse(await readFile4(join6(directory, "trusted-peers.json"), "utf8"))).peers;
+      const peers = trustedPeersSchema.parse(JSON.parse(await readFile5(join7(directory, "trusted-peers.json"), "utf8"))).peers;
       const ids = /* @__PURE__ */ new Set();
       for (const peer of peers) {
         if (peer.fingerprint !== fingerprint2(peer.publicKey) || ids.has(peer.deviceId)) throw rejected("IDENTITY_INVALID");
@@ -96173,7 +98632,7 @@ async function assertOwnedRemoteStorage(root2, options = {}) {
       }
     }
     if (names.has("server-credentials.json")) {
-      const raw = JSON.parse(await readFile4(join6(directory, "server-credentials.json"), "utf8"));
+      const raw = JSON.parse(await readFile5(join7(directory, "server-credentials.json"), "utf8"));
       if (typeof raw.serverUrl !== "string") throw rejected("IDENTITY_INVALID");
       const expectedDeviceId = role2 === "client" && typeof raw.deviceId === "string" && external_exports.string().uuid().safeParse(raw.deviceId).success ? raw.deviceId : record14.deviceId;
       const credentials = await new ServerCredentialStore(directory).load(raw.serverUrl, expectedDeviceId);
@@ -96185,12 +98644,12 @@ async function assertOwnedRemoteStorage(root2, options = {}) {
       }
     }
     if (names.has("pairing-host-only.json")) {
-      await assertPrivateMode(join6(directory, "pairing-host-only.json"));
-      external_exports.object({ hostOnly: external_exports.literal(true) }).strict().parse(JSON.parse(await readFile4(join6(directory, "pairing-host-only.json"), "utf8")));
+      await assertPrivateMode(join7(directory, "pairing-host-only.json"));
+      external_exports.object({ hostOnly: external_exports.literal(true) }).strict().parse(JSON.parse(await readFile5(join7(directory, "pairing-host-only.json"), "utf8")));
     }
     if (names.has("host-pairing.json")) {
-      await assertPrivateMode(join6(directory, "host-pairing.json"));
-      const pairing = savedPairingSchema.parse(JSON.parse(await readFile4(join6(directory, "host-pairing.json"), "utf8")));
+      await assertPrivateMode(join7(directory, "host-pairing.json"));
+      const pairing = savedPairingSchema.parse(JSON.parse(await readFile5(join7(directory, "host-pairing.json"), "utf8")));
       if (pairing.deviceId !== record14.deviceId || pairing.session.host.deviceId !== record14.deviceId || pairing.session.host.identityKey !== record14.publicKey || pairing.session.host.role !== "host") throw rejected("IDENTITY_INVALID");
       const origin = new URL(pairing.serverUrl);
       if (!["http:", "https:"].includes(origin.protocol) || origin.origin !== pairing.serverUrl) throw rejected("IDENTITY_INVALID");
@@ -96215,16 +98674,16 @@ async function assertOwnedRemoteStorage(root2, options = {}) {
     const servers = entries.find((entry) => entry.name === "servers");
     if (servers !== void 0) {
       if (!servers.isDirectory()) throw rejected("STORAGE_CONFLICT", servers.name);
-      const scopes = await readStorageEntries(join6(root2, "servers"));
+      const scopes = await readStorageEntries(join7(root2, "servers"));
       const invalidScopes = scopes.filter((scope3) => !scope3.isDirectory() || !/^[a-f0-9]{24}$/.test(scope3.name)).map((scope3) => scope3.name);
       if (invalidScopes.length > 0) throw rejected("STORAGE_CONFLICT", invalidScopes);
       for (const scope3 of scopes) {
-        const roles = await readStorageEntries(join6(root2, "servers", scope3.name));
+        const roles = await readStorageEntries(join7(root2, "servers", scope3.name));
         const invalidRoles = roles.filter((role2) => !role2.isDirectory() || role2.name !== "host" && role2.name !== "client").map((role2) => role2.name);
         if (invalidRoles.length > 0) throw rejected("STORAGE_CONFLICT", invalidRoles);
         for (const role2 of roles) {
           if (role2.name !== "host" && role2.name !== "client") throw rejected("STORAGE_CONFLICT", role2.name);
-          await checkIdentity(join6(root2, "servers", scope3.name, role2.name), scope3.name, role2.name);
+          await checkIdentity(join7(root2, "servers", scope3.name, role2.name), scope3.name, role2.name);
         }
       }
     }
@@ -96286,17 +98745,17 @@ async function isRepairableLegacyClientDirectory(directory, names) {
     }
   }
   if (names.has("trusted-peers.json")) {
-    const peers = trustedPeersSchema.parse(JSON.parse(await readFile4(join6(directory, "trusted-peers.json"), "utf8"))).peers;
+    const peers = trustedPeersSchema.parse(JSON.parse(await readFile5(join7(directory, "trusted-peers.json"), "utf8"))).peers;
     if (peers.length > 0) return false;
   }
   if (names.has("device.key")) {
-    await assertPrivateMode(join6(directory, "device.key"));
+    await assertPrivateMode(join7(directory, "device.key"));
   }
   return true;
 }
 async function storageDirectoryStat(path) {
   try {
-    const entry = await lstat4(path, { bigint: true });
+    const entry = await lstat5(path, { bigint: true });
     if (!entry.isDirectory() || entry.isSymbolicLink()) {
       throw new IdentityInvalidError("Remote storage must be a real directory; symbolic links are not migrated.", "STORAGE_CONFLICT");
     }
@@ -96315,9 +98774,9 @@ async function assertStorageIdle(directory) {
     const linkedTemps = [];
     for (const entry of before) {
       if (!isRefreshQueueTemp(entry.name)) continue;
-      const metadata = await lstat4(join6(currentDirectory, entry.name));
+      const metadata = await lstat5(join7(currentDirectory, entry.name));
       if (metadata.nlink === 2 && await isVerifiedRefreshHardlink(currentDirectory, entry.name, names)) {
-        linkedTemps.push(join6(currentDirectory, entry.name));
+        linkedTemps.push(join7(currentDirectory, entry.name));
       }
     }
     try {
@@ -96328,8 +98787,8 @@ async function assertStorageIdle(directory) {
     }
     for (const temporary of linkedTemps) await unlink(temporary);
     for (const entry of await readdir2(currentDirectory, { withFileTypes: true })) {
-      const entryPath = join6(currentDirectory, entry.name);
-      if (entry.name === "server-credentials.json.refresh-lock" && entry.isFile() && await readFile4(entryPath, "utf8") === SERVER_CREDENTIALS_QUEUE_MARKER) continue;
+      const entryPath = join7(currentDirectory, entry.name);
+      if (entry.name === "server-credentials.json.refresh-lock" && entry.isFile() && await readFile5(entryPath, "utf8") === SERVER_CREDENTIALS_QUEUE_MARKER) continue;
       if (entry.isFile() && isRefreshQueueArtifact(entry.name)) continue;
       if (entry.isSymbolicLink()) {
         throw new IdentityInvalidError(
@@ -96403,8 +98862,8 @@ async function isVerifiedRefreshHardlink(directory, name2, names) {
   if (match === null || !names.includes(match[1]) || !ownerExited2(`${match[2]}
 `)) return false;
   const [source, published] = await Promise.all([
-    lstat4(join6(directory, temporary[0]), { bigint: true }),
-    lstat4(join6(directory, match[1]), { bigint: true })
+    lstat5(join7(directory, temporary[0]), { bigint: true }),
+    lstat5(join7(directory, match[1]), { bigint: true })
   ]);
   return source.isFile() && published.isFile() && source.nlink === 2n && published.nlink === 2n && source.dev === published.dev && source.ino === published.ino;
 }
@@ -96414,7 +98873,7 @@ function isRefreshQueueArtifact(name2) {
 function serverStorageDirectory(root2, serverUrl, role2) {
   const origin = new URL(serverUrl).origin;
   const scope3 = createHash5("sha256").update(origin).digest("hex").slice(0, 24);
-  return join6(root2, "servers", scope3, role2);
+  return join7(root2, "servers", scope3, role2);
 }
 function fingerprint2(publicKey) {
   const compact = createHash5("sha256").update(fromBase64Url(publicKey)).digest("hex").slice(0, 12).toUpperCase();
@@ -96422,7 +98881,7 @@ function fingerprint2(publicKey) {
 }
 async function assertPrivateMode(path) {
   if (process.platform === "win32") return;
-  const mode2 = (await stat2(path)).mode & 511;
+  const mode2 = (await stat3(path)).mode & 511;
   if ((mode2 & 63) !== 0) {
     throw new IdentityInvalidError(`private key permissions must be 0600, got ${mode2.toString(8).padStart(3, "0")}`);
   }
@@ -96432,7 +98891,7 @@ async function atomicJsonWrite(path, value, mode2) {
 `, mode2);
 }
 async function atomicTextWrite(path, value, mode2) {
-  await mkdir3(dirname5(path), { recursive: true, mode: 448 });
+  await mkdir3(dirname6(path), { recursive: true, mode: 448 });
   const temporary = `${path}.${process.pid}.${uuidV7()}.tmp`;
   await writeFile2(temporary, value, { encoding: "utf8", mode: mode2, flag: "wx" });
   await chmod2(temporary, mode2);
@@ -96441,7 +98900,7 @@ async function atomicTextWrite(path, value, mode2) {
 }
 async function exists2(path) {
   try {
-    await stat2(path);
+    await stat3(path);
     return true;
   } catch (error62) {
     if (isNodeError(error62) && error62.code === "ENOENT") return false;
@@ -96459,7 +98918,7 @@ var LOCK_TIMEOUT_MS = 15e3;
 var LOCK_RETRY_INITIAL_MS = 20;
 var LOCK_RETRY_MAX_MS = 200;
 async function withIdentityLock(directory, operation) {
-  const lockPath = join6(directory, LOCK_FILE_NAME);
+  const lockPath = join7(directory, LOCK_FILE_NAME);
   const deadline = Date.now() + LOCK_TIMEOUT_MS;
   let delay2 = LOCK_RETRY_INITIAL_MS;
   for (; ; ) {
@@ -96477,7 +98936,7 @@ async function withIdentityLock(directory, operation) {
         "IDENTITY_LOCKED"
       );
     }
-    await new Promise((resolve12) => setTimeout(resolve12, delay2));
+    await new Promise((resolve14) => setTimeout(resolve14, delay2));
     delay2 = Math.min(delay2 * 2, LOCK_RETRY_MAX_MS);
   }
   try {
@@ -96497,11 +98956,11 @@ async function takeOverLockOfExitedOwner(lockPath, depth = 0, reclaimed) {
   if (depth >= MAX_LOCK_TAKEOVER_DEPTH) return false;
   const record14 = await readLockRecord2(lockPath);
   if (record14 === void 0 || !ownerExited2(record14)) return false;
-  const lockName = basename4(lockPath);
+  const lockName = basename6(lockPath);
   const claimInput = lockName === LOCK_FILE_NAME ? record14 : `${lockName}
 ${record14}`;
-  const claimPath = join6(
-    dirname5(lockPath),
+  const claimPath = join7(
+    dirname6(lockPath),
     `${LOCK_FILE_NAME}.takeover-${createHash5("sha256").update(claimInput).digest("hex").slice(0, 16)}`
   );
   if (claimPath === lockPath) return false;
@@ -96530,7 +98989,7 @@ async function acquireTakeoverClaim(claimPath, depth, reclaimed) {
 }
 async function readLockRecord2(lockPath) {
   try {
-    return await readFile4(lockPath, "utf8");
+    return await readFile5(lockPath, "utf8");
   } catch {
     return void 0;
   }
@@ -96552,24 +99011,24 @@ function isScopedClientDirectory(directory) {
 }
 async function hasVerifiedScopedIdentity(directory) {
   try {
-    const serversPath = join6(directory, "servers");
-    const metadata = await lstat4(serversPath);
+    const serversPath = join7(directory, "servers");
+    const metadata = await lstat5(serversPath);
     if (!metadata.isDirectory() || metadata.isSymbolicLink()) return false;
     for (const scope3 of await readdir2(serversPath, { withFileTypes: true })) {
       if (!scope3.isDirectory() || scope3.isSymbolicLink() || !/^[a-f0-9]{24}$/.test(scope3.name)) continue;
-      for (const role2 of await readdir2(join6(serversPath, scope3.name), { withFileTypes: true })) {
+      for (const role2 of await readdir2(join7(serversPath, scope3.name), { withFileTypes: true })) {
         if (!role2.isDirectory() || role2.isSymbolicLink() || role2.name !== "host" && role2.name !== "client") continue;
-        const roleDir = join6(serversPath, scope3.name, role2.name);
+        const roleDir = join7(serversPath, scope3.name, role2.name);
         try {
           for (const fileName of ["device.json", "device.key"]) {
-            const fileStat = await lstat4(join6(roleDir, fileName));
+            const fileStat = await lstat5(join7(roleDir, fileName));
             if (!fileStat.isFile() || fileStat.isSymbolicLink() || fileStat.nlink !== 1 || fileStat.size > 16 * 1024 * 1024) {
               throw new Error("invalid identity file metadata");
             }
           }
-          await assertPrivateMode(join6(roleDir, "device.key"));
-          const record14 = identitySchema.parse(JSON.parse(await readFile4(join6(roleDir, "device.json"), "utf8")));
-          const key = (await readFile4(join6(roleDir, "device.key"), "utf8")).trim();
+          await assertPrivateMode(join7(roleDir, "device.key"));
+          const record14 = identitySchema.parse(JSON.parse(await readFile5(join7(roleDir, "device.json"), "utf8")));
+          const key = (await readFile5(join7(roleDir, "device.key"), "utf8")).trim();
           if (generateKeyPair(fromBase64Url(key)).publicKey === record14.publicKey) return true;
         } catch {
           continue;
@@ -96586,8 +99045,8 @@ async function canAutoHealClientIdentity(directory, allowServersDirectory = fals
     const entries = await readStorageEntries(directory);
     for (const entry of entries) {
       if (isLockArtifact(entry.name)) continue;
-      const entryPath = join6(directory, entry.name);
-      const metadata = await lstat4(entryPath);
+      const entryPath = join7(directory, entry.name);
+      const metadata = await lstat5(entryPath);
       if (metadata.isSymbolicLink()) return false;
       if (allowServersDirectory && entry.name === "servers" && metadata.isDirectory()) continue;
       if (!metadata.isFile()) return false;
@@ -96595,7 +99054,7 @@ async function canAutoHealClientIdentity(directory, allowServersDirectory = fals
         continue;
       }
       if (entry.name === "trusted-peers.json") {
-        const parsed = trustedPeersSchema.parse(JSON.parse(await readFile4(entryPath, "utf8")));
+        const parsed = trustedPeersSchema.parse(JSON.parse(await readFile5(entryPath, "utf8")));
         if (parsed.peers.length > 0) return false;
         continue;
       }
@@ -96612,7 +99071,7 @@ async function ensureDirectory(directory) {
 }
 async function removeIdentityRecords(directory) {
   const entries = await readdir2(directory);
-  await Promise.all(entries.filter((name2) => isOwnedIdentityRecord(name2)).map((name2) => rm3(join6(directory, name2), { force: true })));
+  await Promise.all(entries.filter((name2) => isOwnedIdentityRecord(name2)).map((name2) => rm3(join7(directory, name2), { force: true })));
 }
 function isTakeoverLockArtifact(name2) {
   return /^device\.lock\.takeover-[0-9a-f]{16}$/.test(name2);
@@ -96636,7 +99095,7 @@ async function readStorageEntries(directory) {
   const result = [];
   for (const entry of entries) {
     if (isStorageMetadataArtifact(entry.name) && entry.isFile()) {
-      const metadata = await lstat4(join6(directory, entry.name));
+      const metadata = await lstat5(join7(directory, entry.name));
       if (metadata.isFile() && metadata.nlink === 1 && metadata.size <= 16 * 1024 * 1024) continue;
     }
     result.push(entry);
@@ -96675,7 +99134,7 @@ async function removeStaleTemporaries(directory) {
     return;
   }
   await Promise.all(entries.map(async (name2) => {
-    const entryPath = join6(directory, name2);
+    const entryPath = join7(directory, name2);
     if (isIdentityTempArtifact(name2) || isStaleOwnedTempArtifact(name2)) {
       await unlink(entryPath).catch(() => void 0);
       return;
@@ -96834,7 +99293,7 @@ import { randomUUID as randomUUID14 } from "node:crypto";
 import { accessSync, constants as constants4, existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync2, statSync as statSync3 } from "node:fs";
 import { readdir as readdir3, realpath as realpath4, stat as stat4 } from "node:fs/promises";
 import { homedir as homedir3 } from "node:os";
-import { basename as basename6, isAbsolute as isAbsolute4, join as join8, relative as relative2, resolve as resolve5 } from "node:path";
+import { basename as basename7, isAbsolute as isAbsolute4, join as join8, relative as relative2, resolve as resolve5 } from "node:path";
 
 // packages/plugin/src/attention-tracker.ts
 import { randomBytes as randomBytes12 } from "node:crypto";
@@ -97777,7 +100236,7 @@ var HostAttentionTracker = class {
   }
   waitBotBackoff(delayMs) {
     if (this.closed) return Promise.resolve();
-    return new Promise((resolve12) => {
+    return new Promise((resolve14) => {
       const done = () => {
         if (this.botObserverRetryTimer !== void 0) {
           clearTimeout(this.botObserverRetryTimer);
@@ -97786,7 +100245,7 @@ var HostAttentionTracker = class {
         if (this.botObserverRetryWake === done) {
           this.botObserverRetryWake = void 0;
         }
-        resolve12();
+        resolve14();
       };
       this.botObserverRetryWake = done;
       this.botObserverRetryTimer = setTimeout(done, delayMs);
@@ -98044,7 +100503,7 @@ var HostAttentionTracker = class {
   }
   waitBackoff(delayMs) {
     if (this.closed) return Promise.resolve();
-    return new Promise((resolve12) => {
+    return new Promise((resolve14) => {
       let settled = false;
       const done = () => {
         if (settled) return;
@@ -98054,7 +100513,7 @@ var HostAttentionTracker = class {
           this.observerRetryTimer = void 0;
         }
         this.observerRetryWake = void 0;
-        resolve12();
+        resolve14();
       };
       this.observerRetryWake = done;
       this.observerRetryTimer = setTimeout(done, Math.max(0, delayMs));
@@ -98596,1775 +101055,6 @@ var DetachedApprovalBudget = class {
 import { createHash as createHash6, randomUUID as randomUUID12 } from "node:crypto";
 import { constants as constants3 } from "node:fs";
 import { open as open5 } from "node:fs/promises";
-
-// packages/plugin/src/workspace-git.ts
-import { spawn as spawn2 } from "node:child_process";
-import { constants as constants2 } from "node:fs";
-import { access, lstat as lstat5, open as open4, realpath as realpath2, stat as stat3 } from "node:fs/promises";
-import { basename as basename5, dirname as dirname6, isAbsolute as isAbsolute3, join as join7, normalize, parse as parse3, relative, resolve as resolve4, sep as sep2 } from "node:path";
-var EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-var ROOT_CACHE_TTL_MS = 5e3;
-var ROOT_CACHE_MAX_ENTRIES = 64;
-var MAX_STDERR_BYTES = 16 * 1024;
-var MAX_FILTER_CONFIG_BYTES = 64 * 1024;
-var MAX_FILTER_DRIVERS = 128;
-var MAX_GITDIR_BACKLINK_BYTES = 4 * 1024;
-var UNTRACKED_STAT_LIMIT = 50;
-var UNTRACKED_MAX_BYTES = 256 * 1024;
-var BINARY_SNIFF_BYTES = 8 * 1024;
-var CLOSE_GRACE_MS = 2e3;
-var COMBINED_HUNK_HEADER_RE = /^(@{3,}) (?:-\d+(?:,\d+)? )+\+\d+(?:,\d+)? \1/;
-var SAFE_GIT_ARGS = [
-  "--no-pager",
-  "--no-optional-locks",
-  "-c",
-  "core.fsmonitor=false",
-  "-c",
-  "core.quotepath=false",
-  "-c",
-  "core.sshCommand=false",
-  "-c",
-  "credential.helper=",
-  "-c",
-  "protocol.allow=never",
-  "-c",
-  "protocol.ext.allow=never",
-  "-c",
-  "diff.external=",
-  "-c",
-  "diff.noprefix=false",
-  "-c",
-  "diff.mnemonicPrefix=false",
-  "-c",
-  "diff.submodule=short",
-  "-c",
-  "status.submoduleSummary=false",
-  "-c",
-  "color.ui=never",
-  "-c",
-  "safe.bareRepository=explicit",
-  "-c",
-  "i18n.logOutputEncoding=UTF-8"
-];
-function buildSanitizedGitEnv(baseEnv = process.env) {
-  const sanitized = {};
-  for (const [key, value] of Object.entries(baseEnv)) {
-    if (value === void 0) continue;
-    if (/^GIT_/i.test(key) || /^PAGER$/i.test(key) || /^SSH_ASKPASS$/i.test(key)) continue;
-    sanitized[key] = value;
-  }
-  sanitized.GIT_TERMINAL_PROMPT = "0";
-  sanitized.GIT_OPTIONAL_LOCKS = "0";
-  sanitized.GIT_NO_LAZY_FETCH = "1";
-  sanitized.GIT_ALLOW_PROTOCOL = "";
-  sanitized.GIT_PAGER = "cat";
-  sanitized.LC_ALL = "C";
-  return sanitized;
-}
-async function resolveGitExecutable(options = {}) {
-  const platform3 = options.platform ?? process.platform;
-  const env = options.env ?? process.env;
-  const rawPath = readPathEnv(env, platform3);
-  if (!rawPath) return void 0;
-  const delimiter3 = platform3 === "win32" ? ";" : ":";
-  const excludedDirs = await collectExcludedDirs(options.cwd, platform3);
-  const binaryName = platform3 === "win32" ? "git.exe" : "git";
-  for (const rawEntry of rawPath.split(delimiter3)) {
-    const dir = stripOuterQuotes(rawEntry, platform3);
-    if (dir.length === 0 || dir.trim().length === 0) continue;
-    if (!isStrictAbsolutePath(dir, platform3)) continue;
-    if (excludedDirs.has(normalizeDirForCompare(dir, platform3))) continue;
-    let realDir;
-    try {
-      realDir = await realpath2(dir);
-    } catch {
-      continue;
-    }
-    if (excludedDirs.has(normalizeDirForCompare(realDir, platform3))) continue;
-    const candidate = join7(dir, binaryName);
-    let info;
-    try {
-      info = await stat3(candidate);
-    } catch {
-      continue;
-    }
-    if (!info.isFile()) continue;
-    if (excludedDirs.size > 0) {
-      try {
-        const realCandidate = await realpath2(candidate);
-        if (excludedDirs.has(normalizeDirForCompare(dirname6(realCandidate), platform3))) continue;
-      } catch {
-        continue;
-      }
-    }
-    try {
-      await access(candidate, platform3 === "win32" ? constants2.F_OK : constants2.X_OK);
-    } catch {
-      continue;
-    }
-    return candidate;
-  }
-  return void 0;
-}
-var WorkspaceGitHost = class {
-  constructor(resolveRoot, options = {}) {
-    this.resolveRoot = resolveRoot;
-    this.timeoutMs = options.timeoutMs ?? WORKSPACE_GIT_TIMEOUT_MS;
-    this.maxConcurrent = options.maxConcurrent ?? WORKSPACE_GIT_MAX_CONCURRENT;
-    this.rootCacheTtlMs = options.rootCacheTtlMs ?? ROOT_CACHE_TTL_MS;
-    this.now = options.now ?? Date.now;
-    this.env = options.env ?? process.env;
-    this.sanitizedEnv = buildSanitizedGitEnv(this.env);
-    this.platform = options.platform ?? process.platform;
-    this.gitExecutableOverride = options.gitExecutable;
-    this.spawnProcess = options.spawnProcess ?? spawn2;
-    this.turnDiffStore = options.turnDiffStore;
-  }
-  lifetime = new AbortController();
-  activeChildren = /* @__PURE__ */ new Set();
-  rootCache = /* @__PURE__ */ new Map();
-  timeoutMs;
-  maxConcurrent;
-  rootCacheTtlMs;
-  now;
-  env;
-  sanitizedEnv;
-  platform;
-  gitExecutableOverride;
-  spawnProcess;
-  turnDiffStore;
-  cachedGitBin;
-  inFlight = 0;
-  closed = false;
-  /**
-   * Resolve and verify the session's Git repository for Host-side turn-diff
-   * capture, sharing the same canonical-root and gitdir safety checks.
-   */
-  async inspectSessionRepo(sessionId, signal) {
-    if (this.closed || this.lifetime.signal.aborted || signal?.aborted) return void 0;
-    const deadlineMs = this.now() + this.timeoutMs;
-    let canonicalRoot;
-    try {
-      canonicalRoot = await this.resolveCanonicalRoot(sessionId, deadlineMs, signal);
-    } catch (error62) {
-      if (error62 instanceof RpcError && error62.code === "WORKSPACE_UNAVAILABLE") return void 0;
-      throw error62;
-    }
-    const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs, signal);
-    return {
-      canonicalRoot,
-      isGitRepo: repo.isGitRepo,
-      prefix: repo.prefix,
-      hasHead: repo.hasHead,
-      ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha },
-      ...repo.branch === void 0 ? {} : { branch: repo.branch },
-      runGit: (args, opts) => this.runGit(args, {
-        ...opts,
-        filterOverrides: repo.filterOverrides,
-        signal
-      })
-    };
-  }
-  async turns(input4) {
-    const params = workspaceGitTurnsParamsSchema.parse(input4);
-    return this.withConcurrencySlot(async () => {
-      const deadlineMs = this.now() + this.timeoutMs;
-      const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
-      const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs);
-      if (!repo.isGitRepo) {
-        return { isGitRepo: false, turns: [] };
-      }
-      if (this.turnDiffStore === void 0) {
-        return {
-          isGitRepo: true,
-          ...repo.branch === void 0 ? {} : { branch: repo.branch },
-          ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha },
-          turns: []
-        };
-      }
-      const turnsResult = await this.turnDiffStore.listTurns(params.sessionId);
-      return {
-        ...turnsResult,
-        ...repo.branch === void 0 ? {} : { branch: repo.branch },
-        ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha }
-      };
-    });
-  }
-  async status(input4) {
-    const params = workspaceGitStatusParamsSchema.parse(input4);
-    const scope3 = params.scope ?? "all";
-    return this.withConcurrencySlot(async () => {
-      const deadlineMs = this.now() + this.timeoutMs;
-      const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
-      const repo = await this.inspectRepo(canonicalRoot, true, deadlineMs);
-      if (!repo.isGitRepo) {
-        return emptyStatusResult(scope3);
-      }
-      if (params.turnId !== void 0) {
-        if (this.turnDiffStore === void 0) {
-          throw new RpcError("NOT_FOUND", "The requested turn diff is unavailable.");
-        }
-        return this.turnDiffStore.getTurnStatus(params.sessionId, params.turnId, scope3, {
-          branch: repo.branch,
-          headShortSha: repo.headShortSha,
-          hasHead: repo.hasHead
-        });
-      }
-      const porcelain = await this.runGit(
-        ["--literal-pathspecs", "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all", "--", "."],
-        {
-          cwd: canonicalRoot,
-          allowTruncate: true,
-          maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
-          filterOverrides: repo.filterOverrides,
-          deadlineMs
-        }
-      );
-      if (porcelain.exitCode !== 0) {
-        if (isNotGitRepoStderr(porcelain.stderr)) return emptyStatusResult(scope3);
-        throw new RpcError("WORKSPACE_GIT_FAILED", "The workspace git status command failed.");
-      }
-      const parsedPorcelain = parsePorcelainZ(porcelain.stdout, porcelain.stdoutTruncated);
-      let truncated = parsedPorcelain.truncated;
-      const entries = [];
-      const seenPaths = /* @__PURE__ */ new Set();
-      const untrackedDirRelPaths = [];
-      let hasTrackedChanges = false;
-      for (const item of parsedPorcelain.entries) {
-        const isIgnored = item.x === "!" && item.y === "!";
-        if (isIgnored) continue;
-        const isUntracked = item.x === "?" && item.y === "?";
-        if (isUntracked) {
-          if (scope3 === "staged") continue;
-          if (item.rawPath.endsWith("/")) {
-            const dirRel = stripUntrackedDirPrefix(item.rawPath, repo.prefix);
-            if (dirRel !== void 0) untrackedDirRelPaths.push(dirRel);
-            continue;
-          }
-          const relPath2 = stripRepoPrefix(item.rawPath, repo.prefix);
-          if (relPath2 === void 0 || !isAllowedWorkspaceGitPath(relPath2) || seenPaths.has(relPath2)) continue;
-          if (entries.length >= WORKSPACE_GIT_MAX_FILES) {
-            if (!truncated && await isRegularUntrackedFile(canonicalRoot, relPath2)) {
-              truncated = true;
-            }
-            continue;
-          }
-          if (!await isRegularUntrackedFile(canonicalRoot, relPath2)) continue;
-          seenPaths.add(relPath2);
-          entries.push({
-            path: relPath2,
-            status: "untracked",
-            staged: false,
-            unstaged: true,
-            additions: null,
-            deletions: null,
-            isBinary: false
-          });
-          continue;
-        }
-        const isUnmerged = isUnmergedPair(item.x, item.y);
-        const staged = item.x !== " " && item.x !== "?";
-        const unstaged = item.y !== " " && item.y !== "?";
-        if (scope3 === "staged" && !staged) continue;
-        if (scope3 === "unstaged" && !unstaged) continue;
-        if (scope3 === "all" && !staged && !unstaged) continue;
-        const relPath = stripRepoPrefix(item.rawPath, repo.prefix);
-        if (relPath === void 0 || !isAllowedWorkspaceGitPath(relPath) || seenPaths.has(relPath)) continue;
-        let oldPath;
-        if (item.rawOldPath !== void 0 && scope3 !== "unstaged") {
-          const strippedOld = stripRepoPrefix(item.rawOldPath, repo.prefix);
-          if (strippedOld !== void 0 && isAllowedWorkspaceGitPath(strippedOld)) {
-            oldPath = strippedOld;
-          }
-        }
-        const status2 = classifyTrackedStatus(item.x, item.y, isUnmerged, scope3);
-        seenPaths.add(relPath);
-        hasTrackedChanges = true;
-        entries.push({
-          path: relPath,
-          ...oldPath === void 0 ? {} : { oldPath },
-          status: status2,
-          staged,
-          unstaged,
-          additions: null,
-          deletions: null,
-          isBinary: false
-        });
-      }
-      if (scope3 !== "staged" && untrackedDirRelPaths.length > 0) {
-        const expanded = await this.expandUntrackedDirs(
-          canonicalRoot,
-          untrackedDirRelPaths,
-          seenPaths,
-          Math.max(0, WORKSPACE_GIT_MAX_FILES - entries.length),
-          repo.filterOverrides,
-          deadlineMs
-        );
-        if (expanded.truncated) truncated = true;
-        for (const relPath of expanded.files) {
-          entries.push({
-            path: relPath,
-            status: "untracked",
-            staged: false,
-            unstaged: true,
-            additions: null,
-            deletions: null,
-            isBinary: false
-          });
-        }
-      }
-      const totalFiles = entries.length;
-      if (entries.length > WORKSPACE_GIT_MAX_FILES) {
-        truncated = true;
-      }
-      const files = entries.slice(0, WORKSPACE_GIT_MAX_FILES);
-      if (hasTrackedChanges) {
-        const numstatArgs = [
-          "--literal-pathspecs",
-          "diff",
-          "--no-ext-diff",
-          "--no-textconv",
-          "--ignore-submodules=all",
-          "--numstat",
-          "-z",
-          "-M",
-          "--relative"
-        ];
-        if (scope3 === "staged") {
-          numstatArgs.push("--cached");
-        } else if (scope3 === "all") {
-          numstatArgs.push(repo.hasHead ? "HEAD" : EMPTY_TREE_SHA);
-        }
-        numstatArgs.push("--", ".");
-        const numstat = await this.runGit(numstatArgs, {
-          cwd: canonicalRoot,
-          allowTruncate: true,
-          maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
-          filterOverrides: repo.filterOverrides,
-          deadlineMs
-        });
-        if (numstat.exitCode === 0) {
-          const statsMap = parseNumstatZ(numstat.stdout, numstat.stdoutTruncated);
-          for (const entry of files) {
-            if (entry.status === "untracked") continue;
-            const statEntry = statsMap.get(entry.path);
-            if (statEntry !== void 0) {
-              entry.additions = statEntry.additions;
-              entry.deletions = statEntry.deletions;
-              entry.isBinary = statEntry.isBinary;
-            }
-          }
-        } else if (isNotGitRepoStderr(numstat.stderr)) {
-          return emptyStatusResult(scope3);
-        }
-      }
-      let untrackedCounted = 0;
-      for (const entry of files) {
-        if (entry.status !== "untracked") continue;
-        if (untrackedCounted >= UNTRACKED_STAT_LIMIT) break;
-        untrackedCounted += 1;
-        const stats = await inspectUntrackedFile(canonicalRoot, entry.path);
-        if (stats !== void 0) {
-          entry.additions = stats.additions;
-          entry.deletions = stats.deletions;
-          entry.isBinary = stats.isBinary;
-        }
-      }
-      let totalAdditions = 0;
-      let totalDeletions = 0;
-      for (const entry of files) {
-        if (entry.additions !== null) totalAdditions += entry.additions;
-        if (entry.deletions !== null) totalDeletions += entry.deletions;
-      }
-      return {
-        isGitRepo: true,
-        ...repo.branch === void 0 ? {} : { branch: repo.branch },
-        ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha },
-        hasHead: repo.hasHead,
-        scope: scope3,
-        files,
-        totalFiles,
-        truncated,
-        totalAdditions,
-        totalDeletions
-      };
-    });
-  }
-  async diff(input4) {
-    const params = workspaceGitDiffParamsSchema.parse(input4);
-    const scope3 = params.scope ?? "all";
-    const contextLines = params.contextLines ?? WORKSPACE_GIT_DEFAULT_CONTEXT_LINES;
-    const requestedPath = params.path;
-    if (requestedPath !== void 0 && !isAllowedWorkspaceGitPath(requestedPath)) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is invalid.", "outside-root");
-    }
-    return this.withConcurrencySlot(async () => {
-      const deadlineMs = this.now() + this.timeoutMs;
-      const canonicalRoot = await this.resolveCanonicalRoot(params.sessionId, deadlineMs);
-      let targetCheck;
-      if (requestedPath !== void 0) {
-        targetCheck = await validateTargetPath(canonicalRoot, requestedPath);
-      }
-      const repo = await this.inspectRepo(canonicalRoot, false, deadlineMs);
-      if (!repo.isGitRepo) {
-        return emptyDiffResult(scope3, requestedPath, false);
-      }
-      if (params.turnId !== void 0) {
-        if (this.turnDiffStore === void 0) {
-          throw new RpcError("NOT_FOUND", "The requested turn diff is unavailable.");
-        }
-        return this.turnDiffStore.getTurnDiff(params.sessionId, params.turnId, requestedPath, scope3, contextLines);
-      }
-      if (requestedPath !== void 0 && scope3 !== "staged" && targetCheck?.exists && targetCheck.isFile) {
-        const [tracked, ignored] = await Promise.all([
-          this.isPathTrackedInIndexOrHead(
-            canonicalRoot,
-            requestedPath,
-            repo.prefix,
-            repo.hasHead,
-            repo.filterOverrides,
-            deadlineMs
-          ),
-          this.isPathIgnored(canonicalRoot, requestedPath, repo.filterOverrides, deadlineMs)
-        ]);
-        if (!tracked) {
-          if (ignored) {
-            return emptyDiffResult(scope3, requestedPath, true);
-          }
-          return synthesizeUntrackedFileDiff(targetCheck.absolutePath, requestedPath, scope3);
-        }
-      }
-      const args = [
-        "--literal-pathspecs",
-        "diff",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--ignore-submodules=all",
-        "--no-color",
-        "--relative",
-        "--src-prefix=a/",
-        "--dst-prefix=b/",
-        `--unified=${contextLines}`
-      ];
-      if (scope3 === "staged") {
-        args.push("--cached");
-      } else if (scope3 === "all") {
-        args.push(repo.hasHead ? "HEAD" : EMPTY_TREE_SHA);
-      }
-      args.push("--", requestedPath ?? ".");
-      const diffResult = await this.runGit(args, {
-        cwd: canonicalRoot,
-        allowTruncate: true,
-        maxStdoutBytes: WORKSPACE_GIT_MAX_DIFF_BYTES,
-        filterOverrides: repo.filterOverrides,
-        deadlineMs
-      });
-      if (diffResult.exitCode !== 0) {
-        if (isNotGitRepoStderr(diffResult.stderr)) {
-          return emptyDiffResult(scope3, requestedPath, false);
-        }
-        throw new RpcError("WORKSPACE_GIT_FAILED", "The workspace git diff command failed.");
-      }
-      return formatDiffOutput(diffResult.stdout, diffResult.stdoutTruncated, scope3, requestedPath);
-    });
-  }
-  async closeAll() {
-    this.closed = true;
-    this.lifetime.abort();
-    this.rootCache.clear();
-    const pending = [];
-    for (const active2 of this.activeChildren) {
-      killProcess(active2.child);
-      pending.push(active2.done);
-    }
-    if (pending.length === 0) return;
-    let timer2;
-    await Promise.race([
-      Promise.allSettled(pending),
-      new Promise((resolve12) => {
-        timer2 = setTimeout(resolve12, CLOSE_GRACE_MS);
-        timer2.unref?.();
-      })
-    ]);
-    if (timer2 !== void 0) clearTimeout(timer2);
-  }
-  async withConcurrencySlot(operation) {
-    this.assertLive();
-    if (this.inFlight >= this.maxConcurrent) {
-      throw new RpcError("RATE_LIMITED", "Too many workspace git requests are pending.", void 0, true);
-    }
-    this.inFlight += 1;
-    try {
-      return await operation();
-    } finally {
-      this.inFlight -= 1;
-    }
-  }
-  assertLive() {
-    if (this.closed || this.lifetime.signal.aborted) {
-      throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git service is closed.");
-    }
-  }
-  remainingTimeoutMs(deadlineMs) {
-    if (deadlineMs === void 0) return this.timeoutMs;
-    const remaining = deadlineMs - this.now();
-    if (remaining <= 0) {
-      throw new RpcError("RPC_TIMEOUT", "The workspace git command timed out.", void 0, true);
-    }
-    return Math.min(this.timeoutMs, remaining);
-  }
-  async resolveCanonicalRoot(sessionId, deadlineMs, externalSignal) {
-    this.assertLive();
-    if (externalSignal?.aborted) {
-      throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git operation was aborted.");
-    }
-    const cached2 = this.rootCache.get(sessionId);
-    if (cached2 !== void 0 && this.now() - cached2.checkedAt < this.rootCacheTtlMs) {
-      try {
-        const canonical2 = await validateCanonicalDirectory(cached2.sourceRoot);
-        if (canonical2 === cached2.root) return canonical2;
-      } catch {
-      }
-      this.rootCache.delete(sessionId);
-    }
-    const remainingMs = this.remainingTimeoutMs(deadlineMs);
-    const signal = externalSignal === void 0 ? AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(remainingMs)]) : AbortSignal.any([this.lifetime.signal, externalSignal, AbortSignal.timeout(remainingMs)]);
-    let sourceRoot;
-    try {
-      sourceRoot = await this.resolveRoot(sessionId, signal);
-    } catch {
-      this.assertLive();
-      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable");
-    }
-    this.assertLive();
-    if (typeof sourceRoot !== "string" || sourceRoot.length === 0) {
-      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable");
-    }
-    if (!isAbsolute3(sourceRoot)) {
-      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
-    }
-    let canonical;
-    try {
-      canonical = await validateCanonicalDirectory(sourceRoot);
-    } catch {
-      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
-    }
-    this.rootCache.delete(sessionId);
-    this.rootCache.set(sessionId, { sourceRoot, root: canonical, checkedAt: this.now() });
-    if (this.rootCache.size > ROOT_CACHE_MAX_ENTRIES) {
-      const oldest = this.rootCache.keys().next().value;
-      if (oldest !== void 0) this.rootCache.delete(oldest);
-    }
-    return canonical;
-  }
-  async getGitBin(cwd2) {
-    if (typeof this.gitExecutableOverride === "string") {
-      return this.gitExecutableOverride;
-    }
-    if (typeof this.gitExecutableOverride === "function") {
-      const resolved2 = await this.gitExecutableOverride();
-      if (!resolved2) {
-        throw new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this Host.");
-      }
-      return resolved2;
-    }
-    if (this.cachedGitBin !== void 0) {
-      const binDir = dirname6(this.cachedGitBin);
-      if (!await isSameDirectory(binDir, cwd2, this.platform)) {
-        return this.cachedGitBin;
-      }
-    }
-    const resolved = await resolveGitExecutable({ cwd: cwd2, env: this.env, platform: this.platform });
-    if (resolved === void 0) {
-      throw new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this Host.");
-    }
-    this.cachedGitBin = resolved;
-    return resolved;
-  }
-  async inspectRepo(canonicalRoot, includeBranchInfo, deadlineMs, signal) {
-    const toplevelResult = await this.runGit(["rev-parse", "--show-toplevel", "--absolute-git-dir"], {
-      cwd: canonicalRoot,
-      allowTruncate: false,
-      maxStdoutBytes: 16 * 1024,
-      deadlineMs,
-      signal
-    });
-    if (toplevelResult.exitCode !== 0) {
-      if (isNotGitRepoStderr(toplevelResult.stderr)) {
-        return { isGitRepo: false, prefix: "", hasHead: false };
-      }
-      throw new RpcError("WORKSPACE_GIT_FAILED", "Failed to inspect the Git repository.");
-    }
-    const revLines = toplevelResult.stdout.toString("utf8").replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
-    const rawToplevel = revLines[0] ?? "";
-    const rawGitDir = revLines[1] ?? "";
-    if (rawToplevel.length === 0) {
-      return { isGitRepo: false, prefix: "", hasHead: false };
-    }
-    let canonicalToplevel;
-    try {
-      canonicalToplevel = await realpath2(rawToplevel);
-    } catch {
-      throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
-    }
-    if (this.platform === "win32" && process.platform === "win32") {
-      if (parse3(canonicalToplevel).root.toLowerCase() !== parse3(canonicalRoot).root.toLowerCase()) {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace is outside its Git repository.", "outside-root");
-      }
-    }
-    const rel = relative(canonicalToplevel, canonicalRoot);
-    if (isPathOutside(rel)) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace is outside its Git repository.", "outside-root");
-    }
-    const prefix = rel.length === 0 ? "" : `${rel.split(sep2).join("/")}/`;
-    await this.verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal);
-    const [headResult, branchResult, filterOverrides] = await Promise.all([
-      this.runGit(["rev-parse", "--verify", "--quiet", "--short", "HEAD"], {
-        cwd: canonicalRoot,
-        allowTruncate: false,
-        maxStdoutBytes: 1024,
-        deadlineMs,
-        signal
-      }),
-      includeBranchInfo ? this.runGit(["symbolic-ref", "--quiet", "--short", "HEAD"], {
-        cwd: canonicalRoot,
-        allowTruncate: false,
-        maxStdoutBytes: 1024,
-        deadlineMs,
-        signal
-      }) : Promise.resolve(void 0),
-      this.collectFilterOverrides(canonicalRoot, deadlineMs, signal)
-    ]);
-    const hasHead = headResult.exitCode === 0;
-    const rawSha = hasHead ? headResult.stdout.toString("utf8").replace(/\r?\n$/, "") : "";
-    const headShortSha = rawSha.length > 0 ? rawSha.slice(0, 64) : void 0;
-    let branch;
-    if (branchResult !== void 0 && branchResult.exitCode === 0) {
-      const rawBranch = branchResult.stdout.toString("utf8").replace(/\r?\n$/, "");
-      if (rawBranch.length > 0) branch = rawBranch.slice(0, 256);
-    }
-    return {
-      isGitRepo: true,
-      canonicalToplevel,
-      prefix,
-      hasHead,
-      headShortSha,
-      branch,
-      filterOverrides
-    };
-  }
-  /**
-   * Prevent forged `.git` gitfile escapes pointing at an unrelated repository on
-   * the host: allow `.git` inside `canonicalToplevel`, or external gitdirs only
-   * when a host-owned backlink (`<gitdir>/gitdir` for linked worktrees or
-   * `<gitdir>/config` `core.worktree` for submodules) resolves back to
-   * `canonicalToplevel`.
-   */
-  async verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal) {
-    if (rawGitDir.length === 0) {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-    }
-    let canonicalGitDir;
-    try {
-      canonicalGitDir = await realpath2(rawGitDir);
-    } catch {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-    }
-    const sameDrive = !(this.platform === "win32" && process.platform === "win32") || parse3(canonicalToplevel).root.toLowerCase() === parse3(canonicalGitDir).root.toLowerCase();
-    if (sameDrive && !isPathOutside(relative(canonicalToplevel, canonicalGitDir))) {
-      return;
-    }
-    let dotGitInfo;
-    try {
-      dotGitInfo = await lstat5(join7(canonicalToplevel, ".git"));
-    } catch {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-    }
-    if (dotGitInfo.isSymbolicLink() || !dotGitInfo.isFile()) {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-    }
-    const backlink = await readBoundedRegularText(join7(canonicalGitDir, "gitdir"), MAX_GITDIR_BACKLINK_BYTES);
-    if (backlink !== void 0) {
-      const trimmed = backlink.trim();
-      if (trimmed.length > 0) {
-        const resolvedBacklink = resolve4(canonicalGitDir, trimmed);
-        const expectedName = basename5(resolvedBacklink);
-        const nameMatches = this.platform === "win32" ? expectedName.toLowerCase() === ".git" : expectedName === ".git";
-        if (nameMatches) {
-          try {
-            const backlinkParent = await realpath2(dirname6(resolvedBacklink));
-            if (normalizeDirForCompare(backlinkParent, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
-              return;
-            }
-          } catch {
-          }
-        }
-      }
-    }
-    const configPath = join7(canonicalGitDir, "config");
-    let configInfo;
-    try {
-      configInfo = await lstat5(configPath);
-    } catch {
-      configInfo = void 0;
-    }
-    if (configInfo !== void 0 && !configInfo.isSymbolicLink() && configInfo.isFile()) {
-      const wtResult = await this.runGit(["config", "--no-includes", "--file", configPath, "--get", "core.worktree"], {
-        cwd: canonicalToplevel,
-        allowTruncate: false,
-        maxStdoutBytes: MAX_GITDIR_BACKLINK_BYTES,
-        deadlineMs,
-        signal
-      });
-      if (wtResult.exitCode === 0) {
-        const rawWorktree = wtResult.stdout.toString("utf8").trim();
-        if (rawWorktree.length > 0) {
-          try {
-            const resolvedWt = await realpath2(resolve4(canonicalGitDir, rawWorktree));
-            if (normalizeDirForCompare(resolvedWt, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
-              return;
-            }
-          } catch {
-          }
-        }
-      }
-    }
-    throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
-  }
-  async collectFilterOverrides(canonicalRoot, deadlineMs, signal) {
-    const configResult = await this.runGit(
-      ["config", "--includes", "--null", "--name-only", "--get-regexp", "^(filter\\.|extensions\\.partialclone$|remote\\..*\\.promisor$)"],
-      {
-        cwd: canonicalRoot,
-        allowTruncate: false,
-        maxStdoutBytes: MAX_FILTER_CONFIG_BYTES,
-        deadlineMs,
-        signal
-      }
-    );
-    if (configResult.stdoutTruncated) {
-      throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration exceeded safe limits.");
-    }
-    if (configResult.exitCode === 1) {
-      return void 0;
-    }
-    if (configResult.exitCode !== 0) {
-      throw new RpcError("WORKSPACE_GIT_FAILED", "Failed to inspect repository filter configuration.");
-    }
-    const { tokens } = splitNulTerminated(configResult.stdout);
-    const names = /* @__PURE__ */ new Set();
-    for (const key of tokens) {
-      if (key.length === 0) continue;
-      const lower = key.toLowerCase();
-      if (lower === "extensions.partialclone" || lower.startsWith("remote.") && lower.endsWith(".promisor")) {
-        throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Partial-clone promisor repositories are not supported for read-only inspection.");
-      }
-      const firstDot = key.indexOf(".");
-      const lastDot = key.lastIndexOf(".");
-      if (firstDot <= 0 || lastDot <= firstDot) continue;
-      const subsection = key.slice(firstDot + 1, lastDot);
-      if (subsection.length === 0) continue;
-      if (/[\r\n\0]/.test(subsection)) {
-        throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration contains an unsafe filter name.");
-      }
-      names.add(subsection);
-      if (names.size > MAX_FILTER_DRIVERS) {
-        throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Repository filter configuration exceeded safe limits.");
-      }
-    }
-    if (names.size === 0) return void 0;
-    const args = [];
-    const env = { ...this.sanitizedEnv };
-    let count = 0;
-    for (const name2 of names) {
-      for (const [field, value] of [
-        ["clean", ""],
-        ["smudge", ""],
-        ["process", ""],
-        ["required", "false"]
-      ]) {
-        const key = `filter.${name2}.${field}`;
-        env[`GIT_CONFIG_KEY_${count}`] = key;
-        env[`GIT_CONFIG_VALUE_${count}`] = value;
-        count += 1;
-        if (!name2.includes("=")) {
-          args.push("-c", `${key}=${value}`);
-        }
-      }
-    }
-    env.GIT_CONFIG_COUNT = String(count);
-    return { args, env };
-  }
-  async isPathTrackedInIndexOrHead(canonicalRoot, relPath, prefix, hasHead, filterOverrides, deadlineMs) {
-    const lsFiles = await this.runGit(["--literal-pathspecs", "ls-files", "--error-unmatch", "--", relPath], {
-      cwd: canonicalRoot,
-      allowTruncate: false,
-      maxStdoutBytes: 8 * 1024,
-      filterOverrides,
-      deadlineMs
-    });
-    if (lsFiles.exitCode === 0) return true;
-    if (!hasHead) return false;
-    const repoPath = `${prefix}${relPath}`;
-    const inHead = await this.runGit(["cat-file", "-e", `HEAD:${repoPath}`], {
-      cwd: canonicalRoot,
-      allowTruncate: false,
-      maxStdoutBytes: 1024,
-      filterOverrides,
-      deadlineMs
-    });
-    return inHead.exitCode === 0;
-  }
-  async isPathIgnored(canonicalRoot, relPath, filterOverrides, deadlineMs) {
-    const check2 = await this.runGit(["check-ignore", "-q", "--", relPath], {
-      cwd: canonicalRoot,
-      allowTruncate: false,
-      maxStdoutBytes: 4 * 1024,
-      filterOverrides,
-      deadlineMs
-    });
-    if (check2.exitCode === 0) return true;
-    if (check2.exitCode === 1) return false;
-    return true;
-  }
-  async expandUntrackedDirs(canonicalRoot, dirRelPaths, seenPaths, remainingBudget, filterOverrides, deadlineMs) {
-    return expandWorkspaceUntrackedDirs(
-      canonicalRoot,
-      dirRelPaths,
-      seenPaths,
-      remainingBudget,
-      (args, opts) => this.runGit(args, { ...opts, filterOverrides }),
-      () => this.assertLive(),
-      deadlineMs
-    );
-  }
-  async runGit(args, options) {
-    this.assertLive();
-    if (options.signal?.aborted) {
-      throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git operation was aborted.");
-    }
-    const remainingMs = this.remainingTimeoutMs(options.deadlineMs);
-    const gitBin = await this.getGitBin(options.cwd);
-    this.assertLive();
-    if (options.signal?.aborted) {
-      throw new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git operation was aborted.");
-    }
-    const childTimeoutMs = this.remainingTimeoutMs(options.deadlineMs);
-    const spawnArgs = options.filterOverrides !== void 0 ? [...SAFE_GIT_ARGS, ...options.filterOverrides.args, ...args] : [...SAFE_GIT_ARGS, ...args];
-    const spawnEnv = options.filterOverrides !== void 0 ? options.filterOverrides.env : this.sanitizedEnv;
-    return new Promise((resolvePromise, rejectPromise) => {
-      const child = this.spawnProcess(gitBin, spawnArgs, {
-        cwd: options.cwd,
-        env: spawnEnv,
-        stdio: ["ignore", "pipe", "pipe"],
-        windowsHide: true
-      });
-      let settled = false;
-      let timedOut = false;
-      let aborted2 = false;
-      let stdoutTruncated = false;
-      let stdoutBytes = 0;
-      let stderrBytes = 0;
-      const stdoutChunks = [];
-      const stderrChunks = [];
-      let markDone;
-      const done = new Promise((resolveDone) => {
-        markDone = resolveDone;
-      });
-      const activeEntry = { child, done };
-      this.activeChildren.add(activeEntry);
-      const cleanup = () => {
-        clearTimeout(timer2);
-        this.lifetime.signal.removeEventListener("abort", onAbort);
-        options.signal?.removeEventListener("abort", onAbort);
-        this.activeChildren.delete(activeEntry);
-        markDone();
-      };
-      const onAbort = () => {
-        aborted2 = true;
-        killProcess(child);
-      };
-      this.lifetime.signal.addEventListener("abort", onAbort, { once: true });
-      options.signal?.addEventListener("abort", onAbort, { once: true });
-      if (this.lifetime.signal.aborted || options.signal?.aborted) {
-        onAbort();
-      }
-      const timer2 = setTimeout(() => {
-        timedOut = true;
-        killProcess(child);
-      }, Math.min(remainingMs, childTimeoutMs));
-      timer2.unref?.();
-      child.stdout.on("data", (chunk) => {
-        if (stdoutTruncated) return;
-        if (stdoutBytes + chunk.length > options.maxStdoutBytes) {
-          const remaining = options.maxStdoutBytes - stdoutBytes;
-          if (remaining > 0) {
-            stdoutChunks.push(chunk.subarray(0, remaining));
-            stdoutBytes += remaining;
-          }
-          stdoutTruncated = true;
-          killProcess(child);
-          return;
-        }
-        stdoutChunks.push(chunk);
-        stdoutBytes += chunk.length;
-      });
-      child.stderr.on("data", (chunk) => {
-        if (stderrBytes >= MAX_STDERR_BYTES) return;
-        const remaining = MAX_STDERR_BYTES - stderrBytes;
-        const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
-        stderrChunks.push(slice);
-        stderrBytes += slice.length;
-      });
-      child.once("error", (error62) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        if (aborted2) {
-          rejectPromise(new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git service is closed."));
-          return;
-        }
-        if (error62.code === "ENOENT") {
-          rejectPromise(new RpcError("WORKSPACE_GIT_UNAVAILABLE", "Git is unavailable on this Host."));
-          return;
-        }
-        rejectPromise(new RpcError("WORKSPACE_GIT_FAILED", "The workspace git command failed."));
-      });
-      child.once("close", (code) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        const stdout = Buffer.concat(stdoutChunks);
-        const stderr = Buffer.concat(stderrChunks).toString("utf8");
-        if (aborted2) {
-          rejectPromise(new RpcError("WORKSPACE_GIT_CLOSED", "The workspace git service is closed."));
-          return;
-        }
-        if (timedOut) {
-          rejectPromise(new RpcError("RPC_TIMEOUT", "The workspace git command timed out.", void 0, true));
-          return;
-        }
-        if (stdoutTruncated && options.allowTruncate) {
-          resolvePromise({ exitCode: 0, stdout, stderr, stdoutTruncated: true });
-          return;
-        }
-        if (code !== 0 && isDubiousOwnershipStderr(stderr)) {
-          rejectPromise(new RpcError(
-            "WORKSPACE_GIT_UNSAFE_REPO",
-            "Git rejected this workspace because of repository ownership checks."
-          ));
-          return;
-        }
-        resolvePromise({
-          exitCode: code ?? 1,
-          stdout,
-          stderr,
-          stdoutTruncated
-        });
-      });
-    });
-  }
-};
-function emptyStatusResult(scope3) {
-  return {
-    isGitRepo: false,
-    hasHead: false,
-    scope: scope3,
-    files: [],
-    totalFiles: 0,
-    truncated: false,
-    totalAdditions: 0,
-    totalDeletions: 0
-  };
-}
-function emptyDiffResult(scope3, path, isGitRepo) {
-  return {
-    isGitRepo,
-    ...path === void 0 ? {} : { path },
-    scope: scope3,
-    diff: "",
-    bytes: 0,
-    lines: 0,
-    additions: 0,
-    deletions: 0,
-    isBinary: false,
-    truncated: false
-  };
-}
-function readPathEnv(env, platform3) {
-  if (platform3 !== "win32") return env.PATH;
-  if (typeof env.PATH === "string") return env.PATH;
-  if (typeof env.Path === "string") return env.Path;
-  for (const [key, value] of Object.entries(env)) {
-    if (key.toLowerCase() === "path" && typeof value === "string") return value;
-  }
-  return void 0;
-}
-function stripOuterQuotes(value, platform3) {
-  if (platform3 !== "win32") return value;
-  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
-    return value.slice(1, -1);
-  }
-  return value;
-}
-function isStrictAbsolutePath(value, platform3) {
-  if (platform3 === "win32") {
-    if (/^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\")) return true;
-    if (process.platform !== "win32" && value.startsWith("/")) return true;
-    return false;
-  }
-  return value.startsWith("/");
-}
-function normalizeDirForCompare(dir, platform3) {
-  let normalized = normalize(dir);
-  if (platform3 === "win32") {
-    normalized = normalized.replaceAll("/", "\\").replace(/[\\]+$/, "");
-    if (/^[A-Za-z]:$/.test(normalized)) normalized += "\\";
-    return normalized.toLowerCase();
-  }
-  normalized = normalized.replace(/\/+$/, "");
-  return normalized.length === 0 ? "/" : normalized;
-}
-async function collectExcludedDirs(cwd2, platform3) {
-  const excluded = /* @__PURE__ */ new Set();
-  if (!cwd2) return excluded;
-  excluded.add(normalizeDirForCompare(cwd2, platform3));
-  try {
-    const canonical = await realpath2(cwd2);
-    excluded.add(normalizeDirForCompare(canonical, platform3));
-  } catch {
-  }
-  return excluded;
-}
-async function isSameDirectory(left, right, platform3) {
-  if (normalizeDirForCompare(left, platform3) === normalizeDirForCompare(right, platform3)) return true;
-  try {
-    const [realLeft, realRight] = await Promise.all([realpath2(left), realpath2(right)]);
-    return normalizeDirForCompare(realLeft, platform3) === normalizeDirForCompare(realRight, platform3);
-  } catch {
-    return false;
-  }
-}
-function killProcess(child) {
-  try {
-    child.kill("SIGKILL");
-  } catch {
-  }
-}
-function isDubiousOwnershipStderr(stderr) {
-  return /dubious ownership/i.test(stderr);
-}
-function isNotGitRepoStderr(stderr) {
-  return /not a git repository/i.test(stderr) || /must be run in a work tree/i.test(stderr) || /cannot use bare repository/i.test(stderr);
-}
-function isPathOutside(rel) {
-  return rel === ".." || rel.startsWith(`..${sep2}`) || isAbsolute3(rel);
-}
-function isAllowedWorkspaceGitPath(relPath) {
-  if (!isSafeWorkspaceGitRelativePath(relPath)) return false;
-  return !relPath.split("/").some((segment) => segment.toLowerCase() === ".git");
-}
-async function validateCanonicalDirectory(sourceRoot) {
-  if (!isAbsolute3(sourceRoot)) {
-    throw new Error("Workspace root must be absolute.");
-  }
-  const canonical = await realpath2(sourceRoot);
-  const info = await lstat5(canonical);
-  if (info.isSymbolicLink() || !info.isDirectory()) {
-    throw new Error("Workspace root must be a directory.");
-  }
-  return canonical;
-}
-async function verifyDirectoryNoSymlinks(canonicalRoot, relDir) {
-  const segments = relDir.split("/");
-  let current = canonicalRoot;
-  for (const segment of segments) {
-    current = join7(current, segment);
-    if (isPathOutside(relative(canonicalRoot, current))) return void 0;
-    try {
-      const info = await lstat5(current);
-      if (info.isSymbolicLink() || !info.isDirectory()) return void 0;
-    } catch {
-      return void 0;
-    }
-  }
-  try {
-    const canonical = await realpath2(current);
-    if (isPathOutside(relative(canonicalRoot, canonical))) return void 0;
-    return canonical;
-  } catch {
-    return void 0;
-  }
-}
-async function validateTargetPath(canonicalRoot, relPath) {
-  const segments = relPath.split("/");
-  let current = canonicalRoot;
-  for (let index = 0; index < segments.length - 1; index += 1) {
-    current = join7(current, segments[index]);
-    if (isPathOutside(relative(canonicalRoot, current))) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-    }
-    let dirInfo;
-    try {
-      dirInfo = await lstat5(current);
-    } catch (error62) {
-      if (error62.code === "ENOENT") {
-        return { exists: false, isFile: false, absolutePath: join7(canonicalRoot, ...segments) };
-      }
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
-    }
-    if (dirInfo.isSymbolicLink()) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
-    }
-    if (!dirInfo.isDirectory()) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "An ancestor path is not a directory.", "not-regular-file");
-    }
-  }
-  const target3 = join7(current, segments[segments.length - 1]);
-  if (isPathOutside(relative(canonicalRoot, target3))) {
-    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-  }
-  let targetInfo;
-  try {
-    targetInfo = await lstat5(target3);
-  } catch (error62) {
-    if (error62.code === "ENOENT") {
-      return { exists: false, isFile: false, absolutePath: target3 };
-    }
-    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
-  }
-  if (targetInfo.isSymbolicLink()) {
-    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
-  }
-  try {
-    const canonicalTarget = await realpath2(target3);
-    if (process.platform === "win32") {
-      if (parse3(canonicalRoot).root.toLowerCase() !== parse3(canonicalTarget).root.toLowerCase()) {
-        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-      }
-    }
-    if (isPathOutside(relative(canonicalRoot, canonicalTarget))) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-    }
-  } catch (error62) {
-    if (error62 instanceof RpcError) throw error62;
-    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
-  }
-  return {
-    exists: true,
-    isFile: targetInfo.isFile(),
-    absolutePath: target3
-  };
-}
-async function isRegularUntrackedFile(canonicalRoot, relPath) {
-  try {
-    const check2 = await validateTargetPath(canonicalRoot, relPath);
-    return check2.exists && check2.isFile;
-  } catch {
-    return false;
-  }
-}
-async function readBoundedRegularText(filePath, maxBytes2) {
-  let info;
-  try {
-    info = await lstat5(filePath);
-  } catch {
-    return void 0;
-  }
-  if (info.isSymbolicLink() || !info.isFile()) return void 0;
-  let handle;
-  try {
-    handle = await open4(filePath, constants2.O_RDONLY | (constants2.O_NOFOLLOW ?? 0));
-  } catch {
-    return void 0;
-  }
-  try {
-    const statInfo = await handle.stat();
-    if (!statInfo.isFile() || statInfo.size > maxBytes2) return void 0;
-    const readResult = await readHandleBounded(handle, maxBytes2);
-    if (readResult.exceededLimit) return void 0;
-    return readResult.data.toString("utf8");
-  } catch {
-    return void 0;
-  } finally {
-    await handle.close().catch(() => void 0);
-  }
-}
-function splitNulTerminated(buffer3) {
-  const tokens = [];
-  let start = 0;
-  for (let index = 0; index < buffer3.length; index += 1) {
-    if (buffer3[index] === 0) {
-      tokens.push(buffer3.subarray(start, index).toString("utf8"));
-      start = index + 1;
-    }
-  }
-  return {
-    tokens,
-    hadTrailingRemainder: start < buffer3.length
-  };
-}
-function parsePorcelainZ(buffer3, stdoutTruncated) {
-  const { tokens, hadTrailingRemainder } = splitNulTerminated(buffer3);
-  let truncated = stdoutTruncated || hadTrailingRemainder;
-  const entries = [];
-  let index = 0;
-  while (index < tokens.length) {
-    const token = tokens[index++];
-    if (token.length < 4 || token[2] !== " ") {
-      if (stdoutTruncated) truncated = true;
-      continue;
-    }
-    const x = token[0];
-    const y = token[1];
-    const rawPath = token.slice(3);
-    if (x === "R" || x === "C" || y === "R" || y === "C") {
-      const rawOldPath = tokens[index++];
-      if (rawOldPath === void 0) {
-        truncated = true;
-        break;
-      }
-      entries.push({ x, y, rawPath, rawOldPath });
-    } else {
-      entries.push({ x, y, rawPath });
-    }
-  }
-  return { entries, truncated };
-}
-function parseNumstatZ(buffer3, stdoutTruncated) {
-  const { tokens } = splitNulTerminated(buffer3);
-  const map2 = /* @__PURE__ */ new Map();
-  let index = 0;
-  while (index < tokens.length) {
-    const token = tokens[index++];
-    const firstTab = token.indexOf("	");
-    if (firstTab < 0) continue;
-    const secondTab = token.indexOf("	", firstTab + 1);
-    if (secondTab < 0) continue;
-    const addStr = token.slice(0, firstTab);
-    const delStr = token.slice(firstTab + 1, secondTab);
-    let filePath = token.slice(secondTab + 1);
-    if (filePath.length === 0) {
-      const oldPath = tokens[index++];
-      const newPath = tokens[index++];
-      if (oldPath === void 0 || newPath === void 0) {
-        if (stdoutTruncated) break;
-        break;
-      }
-      filePath = newPath;
-    }
-    if (!isAllowedWorkspaceGitPath(filePath)) continue;
-    const isBinary2 = addStr === "-" || delStr === "-";
-    const parsedAdd = isBinary2 ? null : Number.parseInt(addStr, 10);
-    const parsedDel = isBinary2 ? null : Number.parseInt(delStr, 10);
-    map2.set(filePath, {
-      additions: parsedAdd !== null && Number.isSafeInteger(parsedAdd) && parsedAdd >= 0 ? parsedAdd : null,
-      deletions: parsedDel !== null && Number.isSafeInteger(parsedDel) && parsedDel >= 0 ? parsedDel : null,
-      isBinary: isBinary2
-    });
-  }
-  return map2;
-}
-function stripRepoPrefix(repoRelativePath, prefix) {
-  if (prefix.length === 0) return repoRelativePath;
-  if (!repoRelativePath.startsWith(prefix)) return void 0;
-  return repoRelativePath.slice(prefix.length);
-}
-function stripUntrackedDirPrefix(repoDirPath, prefix) {
-  if (prefix.length === 0) {
-    const stripped2 = repoDirPath.replace(/\/+$/, "");
-    return stripped2.length === 0 ? void 0 : stripped2;
-  }
-  if (repoDirPath === prefix) return "";
-  if (!repoDirPath.startsWith(prefix)) return void 0;
-  const stripped = repoDirPath.slice(prefix.length).replace(/\/+$/, "");
-  return stripped.length === 0 ? "" : stripped;
-}
-function isUnmergedPair(x, y) {
-  return x === "U" || y === "U" || x === "A" && y === "A" || x === "D" && y === "D";
-}
-function mapPorcelainChar(ch) {
-  switch (ch) {
-    case "A":
-      return "added";
-    case "D":
-      return "deleted";
-    case "R":
-      return "renamed";
-    case "C":
-      return "copied";
-    default:
-      return "modified";
-  }
-}
-function classifyTrackedStatus(x, y, isUnmerged, scope3) {
-  if (isUnmerged) return "unmerged";
-  if (scope3 === "staged") return mapPorcelainChar(x);
-  if (scope3 === "unstaged") return mapPorcelainChar(y);
-  if (x === "R") return "renamed";
-  if (x === "C") return "copied";
-  if (x === "D" || y === "D") return "deleted";
-  if (x !== " ") return mapPorcelainChar(x);
-  return mapPorcelainChar(y);
-}
-async function inspectUntrackedFile(canonicalRoot, relPath) {
-  let check2;
-  try {
-    check2 = await validateTargetPath(canonicalRoot, relPath);
-  } catch {
-    return void 0;
-  }
-  if (!check2.exists || !check2.isFile) return void 0;
-  let handle;
-  try {
-    handle = await open4(check2.absolutePath, constants2.O_RDONLY | (constants2.O_NOFOLLOW ?? 0));
-  } catch {
-    return void 0;
-  }
-  try {
-    const info = await handle.stat();
-    if (!info.isFile() || info.size > UNTRACKED_MAX_BYTES) return void 0;
-    const readResult = await readHandleBounded(handle, UNTRACKED_MAX_BYTES);
-    if (readResult.exceededLimit) return void 0;
-    const data2 = readResult.data;
-    if (isBinaryBuffer(data2)) {
-      return { additions: null, deletions: null, isBinary: true };
-    }
-    return {
-      additions: countBufferLines(data2),
-      deletions: 0,
-      isBinary: false
-    };
-  } catch {
-    return void 0;
-  } finally {
-    await handle.close().catch(() => void 0);
-  }
-}
-async function synthesizeUntrackedFileDiff(absolutePath, relPath, scope3) {
-  let handle;
-  try {
-    handle = await open4(absolutePath, constants2.O_RDONLY | (constants2.O_NOFOLLOW ?? 0));
-  } catch (error62) {
-    const code = error62.code;
-    if (code === "ELOOP") {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "Symbolic links are not supported.", "symlink");
-    }
-    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
-  }
-  let data2;
-  let exceededBytes;
-  try {
-    const info = await handle.stat();
-    if (!info.isFile()) {
-      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", "not-regular-file");
-    }
-    const readResult = await readHandleBounded(handle, WORKSPACE_GIT_MAX_DIFF_BYTES);
-    data2 = readResult.data;
-    exceededBytes = readResult.exceededLimit;
-  } finally {
-    await handle.close().catch(() => void 0);
-  }
-  if (isBinaryBuffer(data2)) {
-    return {
-      isGitRepo: true,
-      path: relPath,
-      scope: scope3,
-      diff: "",
-      bytes: 0,
-      lines: 0,
-      additions: 0,
-      deletions: 0,
-      isBinary: true,
-      truncated: false
-    };
-  }
-  const oldHeaderPath = formatGitDiffPath("a/", relPath);
-  const newHeaderPath = formatGitDiffPath("b/", relPath);
-  if (data2.length === 0) {
-    const emptyDiff = `diff --git ${oldHeaderPath} ${newHeaderPath}
-new file mode 100644
-`;
-    return {
-      isGitRepo: true,
-      path: relPath,
-      scope: scope3,
-      diff: emptyDiff,
-      bytes: Buffer.byteLength(emptyDiff, "utf8"),
-      lines: 2,
-      additions: 0,
-      deletions: 0,
-      isBinary: false,
-      truncated: false
-    };
-  }
-  let text = (exceededBytes ? trimIncompleteUtf8Tail(data2) : data2).toString("utf8");
-  let truncated = exceededBytes;
-  let truncatedReason = exceededBytes ? "max-bytes" : void 0;
-  if (exceededBytes && !text.endsWith("\n")) {
-    const lastNewline = text.lastIndexOf("\n");
-    if (lastNewline >= 0) {
-      text = text.slice(0, lastNewline + 1);
-    }
-  }
-  const hasTrailingNewline = text.endsWith("\n");
-  const contentLines = (hasTrailingNewline ? text.slice(0, -1) : text).split("\n");
-  const candidateLines = [
-    `diff --git ${oldHeaderPath} ${newHeaderPath}`,
-    "new file mode 100644",
-    "--- /dev/null",
-    `+++ ${newHeaderPath}`,
-    `@@ -0,0 +1,${contentLines.length} @@`,
-    ...contentLines.map((line) => `+${line}`)
-  ];
-  if (!hasTrailingNewline && !exceededBytes) {
-    candidateLines.push("\\ No newline at end of file");
-  }
-  const keptLines = [];
-  let keptBytes = 0;
-  let endedWithNewline = true;
-  for (const line of candidateLines) {
-    if (keptLines.length >= WORKSPACE_GIT_MAX_DIFF_LINES) {
-      truncated = true;
-      truncatedReason = "max-lines";
-      break;
-    }
-    const lineBytes = Buffer.byteLength(line, "utf8") + 1;
-    if (keptBytes + lineBytes > WORKSPACE_GIT_MAX_DIFF_BYTES) {
-      const remaining = WORKSPACE_GIT_MAX_DIFF_BYTES - keptBytes;
-      const hasAddedContentLine = keptLines.some((existing) => existing.startsWith("+") && !existing.startsWith("+++ "));
-      if (remaining > 1 && line.startsWith("+") && !hasAddedContentLine) {
-        const sliced = trimIncompleteUtf8Tail(Buffer.from(line, "utf8").subarray(0, remaining)).toString("utf8");
-        if (sliced.length > 0) {
-          keptLines.push(sliced);
-          keptBytes += Buffer.byteLength(sliced, "utf8");
-          endedWithNewline = false;
-        }
-      }
-      truncated = true;
-      truncatedReason = "max-bytes";
-      break;
-    }
-    keptLines.push(line);
-    keptBytes += lineBytes;
-  }
-  const diff = keptLines.length === 0 ? "" : endedWithNewline ? `${keptLines.join("\n")}
-` : keptLines.join("\n");
-  const { additions, deletions } = countUnifiedDiffChanges(keptLines);
-  return {
-    isGitRepo: true,
-    path: relPath,
-    scope: scope3,
-    diff,
-    bytes: Buffer.byteLength(diff, "utf8"),
-    lines: keptLines.length,
-    additions,
-    deletions,
-    isBinary: false,
-    truncated,
-    ...truncated && truncatedReason !== void 0 ? { truncatedReason } : {}
-  };
-}
-async function readHandleBounded(handle, maxBytes2) {
-  const chunks = [];
-  let total = 0;
-  const chunkSize = 32 * 1024;
-  while (total <= maxBytes2) {
-    const remaining = maxBytes2 + 1 - total;
-    const buffer3 = Buffer.allocUnsafe(Math.min(chunkSize, remaining));
-    const { bytesRead } = await handle.read(buffer3, 0, buffer3.length, total);
-    if (bytesRead === 0) break;
-    chunks.push(buffer3.subarray(0, bytesRead));
-    total += bytesRead;
-  }
-  const combined = Buffer.concat(chunks);
-  if (combined.length > maxBytes2) {
-    return { data: combined.subarray(0, maxBytes2), exceededLimit: true };
-  }
-  return { data: combined, exceededLimit: false };
-}
-function isBinaryBuffer(data2) {
-  const sniffLength = Math.min(data2.length, BINARY_SNIFF_BYTES);
-  return data2.subarray(0, sniffLength).includes(0);
-}
-function countBufferLines(data2) {
-  if (data2.length === 0) return 0;
-  let count = 0;
-  for (let index = 0; index < data2.length; index += 1) {
-    if (data2[index] === 10) count += 1;
-  }
-  if (data2[data2.length - 1] !== 10) count += 1;
-  return count;
-}
-function trimIncompleteUtf8Tail(buffer3) {
-  if (buffer3.length === 0) return buffer3;
-  let index = buffer3.length - 1;
-  let continuations = 0;
-  while (index >= 0 && continuations < 3 && (buffer3[index] & 192) === 128) {
-    index -= 1;
-    continuations += 1;
-  }
-  if (index < 0) return buffer3.subarray(0, 0);
-  const lead = buffer3[index];
-  let expectedLength = 1;
-  if ((lead & 128) === 0) {
-    expectedLength = 1;
-  } else if ((lead & 224) === 192) {
-    expectedLength = 2;
-  } else if ((lead & 240) === 224) {
-    expectedLength = 3;
-  } else if ((lead & 248) === 240) {
-    expectedLength = 4;
-  } else {
-    return buffer3.subarray(0, index);
-  }
-  const actualLength = buffer3.length - index;
-  return actualLength < expectedLength ? buffer3.subarray(0, index) : buffer3;
-}
-function formatGitDiffPath(prefix, relPath) {
-  const full = `${prefix}${relPath}`;
-  if (!/[\x00-\x1f\x7f"\\]/.test(relPath)) return full;
-  let escaped = "";
-  for (const ch of full) {
-    const code = ch.charCodeAt(0);
-    if (ch === "\\") escaped += "\\\\";
-    else if (ch === '"') escaped += '\\"';
-    else if (ch === "	") escaped += "\\t";
-    else if (ch === "\n") escaped += "\\n";
-    else if (ch === "\r") escaped += "\\r";
-    else if (code < 32 || code === 127) escaped += `\\${code.toString(8).padStart(3, "0")}`;
-    else escaped += ch;
-  }
-  return `"${escaped}"`;
-}
-function unquoteGitHeaderPath(raw) {
-  const trimmed = raw.trim();
-  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
-    return trimmed.slice(1, -1).replace(/\\(["\\tnr])/g, (_, ch) => {
-      if (ch === "t") return "	";
-      if (ch === "n") return "\n";
-      if (ch === "r") return "\r";
-      return ch;
-    });
-  }
-  return trimmed;
-}
-function extractDiffSectionPaths(headerLine) {
-  if (headerLine.startsWith("diff --cc ")) {
-    const p = unquoteGitHeaderPath(headerLine.slice("diff --cc ".length));
-    return p.length > 0 ? [p] : [];
-  }
-  if (headerLine.startsWith("diff --combined ")) {
-    const p = unquoteGitHeaderPath(headerLine.slice("diff --combined ".length));
-    return p.length > 0 ? [p] : [];
-  }
-  if (!headerLine.startsWith("diff --git ")) return [];
-  const rest = headerLine.slice("diff --git ".length);
-  const paths = [];
-  const stripPrefix = (raw, prefix) => {
-    const unquoted = unquoteGitHeaderPath(raw);
-    return unquoted.startsWith(prefix) ? unquoted.slice(prefix.length) : unquoted;
-  };
-  if (rest.startsWith('"')) {
-    let idx = 1;
-    while (idx < rest.length) {
-      if (rest[idx] === "\\") {
-        idx += 2;
-        continue;
-      }
-      if (rest[idx] === '"') {
-        idx += 1;
-        break;
-      }
-      idx += 1;
-    }
-    const left = rest.slice(0, idx);
-    const right = rest.slice(idx + 1);
-    if (left.length > 0) paths.push(stripPrefix(left, "a/"));
-    if (right.length > 0) paths.push(stripPrefix(right, "b/"));
-    return paths;
-  }
-  if (rest.endsWith('"')) {
-    const split3 = rest.indexOf(' "b/');
-    if (split3 > 0) {
-      paths.push(stripPrefix(rest.slice(0, split3), "a/"));
-      paths.push(stripPrefix(rest.slice(split3 + 1), "b/"));
-      return paths;
-    }
-  }
-  if (rest.startsWith("a/") && (rest.length - 1) % 2 === 0) {
-    const half = (rest.length - 1) / 2;
-    if (rest[half] === " " && rest.slice(half + 1, half + 3) === "b/" && rest.slice(2, half) === rest.slice(half + 3)) {
-      const same = rest.slice(2, half);
-      return [same, same];
-    }
-  }
-  const plain = /^a\/(.+?) b\/(.+)$/.exec(rest);
-  if (plain !== null && plain[1] !== void 0 && plain[2] !== void 0) {
-    return [plain[1], plain[2]];
-  }
-  return [];
-}
-function isDiffFileHeaderLine(line) {
-  return line.startsWith("diff --git ") || line.startsWith("diff --cc ") || line.startsWith("diff --combined ");
-}
-function filterAllowedDiffSections(lines) {
-  const result = [];
-  let keepCurrent = true;
-  for (const line of lines) {
-    if (isDiffFileHeaderLine(line)) {
-      const paths = extractDiffSectionPaths(line);
-      keepCurrent = paths.length > 0 && paths.every((p) => isAllowedWorkspaceGitPath(p));
-    }
-    if (keepCurrent) result.push(line);
-  }
-  return result;
-}
-function formatDiffOutput(rawStdout, stdoutTruncated, scope3, path) {
-  let truncated = stdoutTruncated;
-  let truncatedReason = stdoutTruncated ? "max-bytes" : void 0;
-  const cleanBuffer = stdoutTruncated ? trimIncompleteUtf8Tail(rawStdout) : rawStdout;
-  let text = cleanBuffer.toString("utf8");
-  if (stdoutTruncated && !text.endsWith("\n")) {
-    const lastNewline = text.lastIndexOf("\n");
-    if (lastNewline >= 0) {
-      text = text.slice(0, lastNewline + 1);
-    }
-  }
-  let linesList = text.length === 0 ? [] : text.endsWith("\n") ? text.slice(0, -1).split("\n") : text.split("\n");
-  if (path === void 0 && linesList.length > 0) {
-    const filtered = filterAllowedDiffSections(linesList);
-    if (filtered.length !== linesList.length) {
-      linesList = filtered;
-      text = linesList.length === 0 ? "" : `${linesList.join("\n")}
-`;
-    }
-  }
-  if (linesList.length > WORKSPACE_GIT_MAX_DIFF_LINES) {
-    linesList = linesList.slice(0, WORKSPACE_GIT_MAX_DIFF_LINES);
-    text = `${linesList.join("\n")}
-`;
-    truncated = true;
-    truncatedReason = "max-lines";
-  }
-  const isBinary2 = linesList.some(
-    (line) => /^Binary files .* differ$/.test(line) || line === "GIT binary patch"
-  );
-  const { additions, deletions } = countUnifiedDiffChanges(linesList);
-  return {
-    isGitRepo: true,
-    ...path === void 0 ? {} : { path },
-    scope: scope3,
-    diff: text,
-    bytes: Buffer.byteLength(text, "utf8"),
-    lines: linesList.length,
-    additions,
-    deletions,
-    isBinary: isBinary2,
-    truncated,
-    ...truncated && truncatedReason !== void 0 ? { truncatedReason } : {}
-  };
-}
-function countUnifiedDiffChanges(lines) {
-  let additions = 0;
-  let deletions = 0;
-  let hunkPrefixWidth = 0;
-  for (const line of lines) {
-    if (isDiffFileHeaderLine(line)) {
-      hunkPrefixWidth = 0;
-      continue;
-    }
-    if (line.startsWith("@@ ")) {
-      hunkPrefixWidth = 1;
-      continue;
-    }
-    const combinedMatch = COMBINED_HUNK_HEADER_RE.exec(line);
-    if (combinedMatch !== null && combinedMatch[1] !== void 0) {
-      hunkPrefixWidth = combinedMatch[1].length - 1;
-      continue;
-    }
-    if (hunkPrefixWidth === 0) continue;
-    if (line.startsWith("\\")) continue;
-    if (hunkPrefixWidth === 1) {
-      if (line.startsWith("+")) {
-        additions += 1;
-      } else if (line.startsWith("-")) {
-        deletions += 1;
-      } else if (!line.startsWith(" ")) {
-        hunkPrefixWidth = 0;
-      }
-      continue;
-    }
-    if (line.length < hunkPrefixWidth) {
-      hunkPrefixWidth = 0;
-      continue;
-    }
-    const prefix = line.slice(0, hunkPrefixWidth);
-    if (!/^[ +-]+$/.test(prefix)) {
-      hunkPrefixWidth = 0;
-      continue;
-    }
-    if (prefix.includes("+")) {
-      additions += 1;
-    } else if (prefix.includes("-")) {
-      deletions += 1;
-    }
-  }
-  return { additions, deletions };
-}
-async function expandWorkspaceUntrackedDirs(canonicalRoot, dirRelPaths, seenPaths, remainingBudget, runGit, assertLive, deadlineMs) {
-  const verifiedDirs = [];
-  let includeWholeWorkspace = false;
-  for (const dirRel of dirRelPaths) {
-    if (dirRel.length === 0) {
-      includeWholeWorkspace = true;
-      break;
-    }
-    if (!isAllowedWorkspaceGitPath(dirRel)) continue;
-    if (dirRel.split("/").includes("node_modules")) continue;
-    const verified = await verifyDirectoryNoSymlinks(canonicalRoot, dirRel);
-    if (verified !== void 0) {
-      verifiedDirs.push(dirRel);
-    }
-  }
-  const targets = includeWholeWorkspace ? ["."] : verifiedDirs;
-  if (targets.length === 0) {
-    return { files: [], truncated: false };
-  }
-  const lsResult = await runGit(
-    ["--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--", ...targets],
-    {
-      cwd: canonicalRoot,
-      allowTruncate: true,
-      maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
-      deadlineMs
-    }
-  );
-  if (lsResult.exitCode !== 0 && !lsResult.stdoutTruncated) {
-    return { files: [], truncated: false };
-  }
-  const { tokens, hadTrailingRemainder } = splitNulTerminated(lsResult.stdout);
-  const collected = [];
-  let truncated = lsResult.stdoutTruncated || hadTrailingRemainder;
-  for (const rawPath of tokens) {
-    assertLive();
-    if (rawPath.length === 0) continue;
-    const relPath = rawPath.replace(/\/+$/, "");
-    if (!isAllowedWorkspaceGitPath(relPath)) continue;
-    if (relPath.split("/").includes("node_modules")) continue;
-    if (seenPaths.has(relPath)) continue;
-    if (!await isRegularUntrackedFile(canonicalRoot, relPath)) continue;
-    if (collected.length >= remainingBudget) {
-      truncated = true;
-      break;
-    }
-    seenPaths.add(relPath);
-    collected.push(relPath);
-  }
-  return { files: collected, truncated };
-}
-
-// packages/plugin/src/workspace-turn-diff.ts
 var MAX_TURN_SNAPSHOT_FILE_BYTES = 256 * 1024;
 var MAX_TURN_BYTES = 2 * 1024 * 1024;
 var MAX_GLOBAL_TURN_DIFF_BYTES = 16 * 1024 * 1024;
@@ -100381,8 +101071,8 @@ async function raceTurnStarting(observer, sessionId, nativeTurnId, timeoutMs = D
   try {
     await Promise.race([
       Promise.resolve(observer.onTurnStarting(sessionId, nativeTurnId)).catch(() => void 0),
-      new Promise((resolve12) => {
-        timer2 = setTimeout(resolve12, timeoutMs);
+      new Promise((resolve14) => {
+        timer2 = setTimeout(resolve14, timeoutMs);
         timer2.unref?.();
       })
     ]);
@@ -102096,8 +102786,8 @@ var CodexAppServerClient = class {
       throw new CodexAppServerError("CODEX_BINARY_UNAVAILABLE", "Codex App Server binary is unavailable.", { cause });
     }
     let resolveExit;
-    const exitPromise = new Promise((resolve12) => {
-      resolveExit = resolve12;
+    const exitPromise = new Promise((resolve14) => {
+      resolveExit = resolve14;
     });
     this.childExitPromises.set(child, exitPromise);
     this.process = child;
@@ -102169,13 +102859,13 @@ var CodexAppServerClient = class {
   }
   request(method, params, timeoutMs) {
     const id7 = this.nextId++;
-    const result = new Promise((resolve12, reject) => {
+    const result = new Promise((resolve14, reject) => {
       const timer2 = setTimeout(() => {
         this.pending.delete(id7);
         reject(new CodexAppServerError("CODEX_REQUEST_TIMEOUT", "Codex App Server request timed out."));
       }, timeoutMs);
       timer2.unref?.();
-      this.pending.set(id7, { method, resolve: resolve12, reject, timer: timer2 });
+      this.pending.set(id7, { method, resolve: resolve14, reject, timer: timer2 });
     });
     try {
       this.write({ id: id7, method, params });
@@ -102269,13 +102959,13 @@ var CodexAppServerClient = class {
     const existing = this.terminatingChildren.get(child);
     if (existing !== void 0) return existing;
     const exitPromise = this.childExitPromises.get(child);
-    const termination = new Promise((resolve12) => {
+    const termination = new Promise((resolve14) => {
       let finished = false;
       const finish = () => {
         if (finished) return;
         finished = true;
         clearTimeout(timer2);
-        resolve12();
+        resolve14();
       };
       const timer2 = setTimeout(() => {
         if (!this.hasChildExited(child)) {
@@ -103433,9 +104123,9 @@ var CodexThreadLifecycle = class {
   async unload(threadId, state2) {
     let timer2;
     let onClosed;
-    const closed = new Promise((resolve12, reject) => {
-      onClosed = resolve12;
-      state2.closed = resolve12;
+    const closed = new Promise((resolve14, reject) => {
+      onClosed = resolve14;
+      state2.closed = resolve14;
       timer2 = setTimeout(() => reject(new RpcError("CODEX_THREAD_CLOSING", "The CodeX thread is still closing. Please retry shortly.")), this.closeTimeoutMs);
       timer2.unref?.();
     });
@@ -103634,6 +104324,128 @@ var CodexRemoteDomain = class {
       return known.cwd;
     } catch {
       return void 0;
+    }
+  }
+  /** Resolve a `codex-workspace:project:<id>` workspace ID via authoritative Codex project/thread catalog. */
+  async resolveWorkspacePath(workspaceId) {
+    const prefix = "codex-workspace:project:";
+    if (this.closed || !this.isAvailable() || !workspaceId.startsWith(prefix)) return void 0;
+    const projectId = workspaceId.slice(prefix.length);
+    if (projectId.length === 0) return void 0;
+    try {
+      const authority = await this.readWorkspaceAuthority();
+      return authority.projectRootById.get(projectId);
+    } catch {
+      return void 0;
+    }
+  }
+  /** Whether any active/running CodeX thread or pending approval is currently bound to `targetPath`. */
+  async hasActiveSessionInDirectory(targetPath) {
+    const canonicalTarget = await realpath4(targetPath).catch(() => resolve5(targetPath));
+    const matchesPath = async (candidate) => {
+      if (typeof candidate !== "string" || candidate.length === 0) return false;
+      const canonicalCandidate = await realpath4(candidate).catch(() => resolve5(candidate));
+      return sameCodexDirectory(canonicalCandidate, canonicalTarget) || !isPathOutside(relative2(canonicalTarget, canonicalCandidate));
+    };
+    const activeThreadIds = new Set(this.turnOwners.keys());
+    for (const approval of this.approvals.values()) activeThreadIds.add(approval.threadId);
+    for (const [threadId, goal] of this.threadGoals) {
+      if (goal.active) activeThreadIds.add(threadId);
+    }
+    for (const threadId of activeThreadIds) {
+      const cwd2 = this.threadMeta.get(threadId)?.cwd ?? await this.resolveThreadWorkspaceForHost(threadId);
+      if (await matchesPath(cwd2)) return true;
+    }
+    if (this.closed || !this.isAvailable()) return false;
+    try {
+      let cursor3;
+      for (let page = 0; page < MAX_CODEX_PAGES2; page += 1) {
+        const result = sanitizeThreadList(await this.callUpstream("thread/list", {
+          limit: CODEX_PAGE_LIMIT2,
+          sortKey: "updated_at",
+          sortDirection: "desc",
+          archived: false,
+          ...cursor3 === void 0 ? {} : { cursor: cursor3 }
+        }));
+        for (const thread of result.data) {
+          const projected = projectCodexThread(thread);
+          if (projected === void 0 || projected.status !== "running" && projected.status !== "waiting") continue;
+          const cwd2 = typeof thread.cwd === "string" ? thread.cwd : projected.cwd;
+          if (await matchesPath(cwd2)) return true;
+        }
+        cursor3 = typeof result.nextCursor === "string" && result.nextCursor.length > 0 ? result.nextCursor : void 0;
+        if (cursor3 === void 0) break;
+      }
+    } catch {
+    }
+    return false;
+  }
+  /** Read all known CodeX project root paths keyed by project ID in a single catalog read. */
+  async listWorkspaceRootPaths() {
+    if (this.closed || !this.isAvailable()) return /* @__PURE__ */ new Map();
+    try {
+      const authority = await this.readWorkspaceAuthority();
+      return new Map(authority.projectRootById);
+    } catch {
+      return /* @__PURE__ */ new Map();
+    }
+  }
+  /** Register a worktree directory as its own CodeX project workspace when supported upstream. */
+  async registerWorkspacePath(worktreePath, title, fallbackWorkspaceId) {
+    const canonical = await this.requireNewCodexProjectPath(worktreePath);
+    const authority = await this.readWorkspaceAuthority().catch(() => void 0);
+    if (authority !== void 0) {
+      for (const [projectId, root2] of authority.projectRootById) {
+        const canonicalRoot = await realpath4(root2).catch(() => root2);
+        if (sameCodexDirectory(canonicalRoot, canonical)) {
+          return codexProjectWorkspaceId(projectId);
+        }
+      }
+    }
+    try {
+      const trimmedTitle = title?.trim();
+      const name2 = (trimmedTitle && trimmedTitle.length > 0 ? trimmedTitle : basename7(canonical) || canonical).slice(0, 256);
+      const response = sanitizeProjectResponse(await this.callUpstream("project/create", {
+        name: name2,
+        roots: [{ path: canonical }],
+        idempotencyKey: randomUUID14()
+      }));
+      return codexProjectWorkspaceId(response.project.id);
+    } catch (error62) {
+      const mapped = mapAppServerError(error62);
+      if (isProjectListFallbackError(mapped)) {
+        if (fallbackWorkspaceId !== void 0) {
+          return fallbackWorkspaceId;
+        }
+        throw new RpcError(
+          "WORKTREE_CODEX_UNSUPPORTED",
+          "This CodeX App Server version does not support creating standalone project workspaces for Git worktrees."
+        );
+      }
+      throw mapped;
+    }
+  }
+  /** Unregister a managed worktree's standalone CodeX project if the upstream App Server supports `project/delete`. */
+  async unregisterWorkspacePath(worktreePath) {
+    if (this.closed || !this.isAvailable()) return false;
+    const canonical = await realpath4(worktreePath).catch(() => worktreePath);
+    const authority = await this.readWorkspaceAuthority().catch(() => void 0);
+    if (authority === void 0) return false;
+    let matchedProjectId;
+    for (const [projectId, root2] of authority.projectRootById) {
+      if (!authority.projectIds.has(projectId)) continue;
+      const canonicalRoot = await realpath4(root2).catch(() => root2);
+      if (sameCodexDirectory(canonicalRoot, canonical)) {
+        matchedProjectId = projectId;
+        break;
+      }
+    }
+    if (matchedProjectId === void 0) return false;
+    try {
+      const result = await this.callUpstream("project/delete", { projectId: matchedProjectId });
+      return isRecord15(result);
+    } catch {
+      return false;
     }
   }
   createPeer(context, publish) {
@@ -105077,7 +105889,7 @@ var CodexRemoteDomain = class {
   }
   attentionSessionInfo(threadId) {
     const meta3 = this.threadMeta.get(threadId);
-    const workspaceLabel = meta3?.cwd === void 0 ? void 0 : basename6(meta3.cwd) || meta3.cwd;
+    const workspaceLabel = meta3?.cwd === void 0 ? void 0 : basename7(meta3.cwd) || meta3.cwd;
     return {
       backend: "codex",
       mode: "agent",
@@ -105195,6 +106007,7 @@ var CodexRemoteDomain = class {
   async readWorkspaceAuthorityUncached(listedThreads) {
     const projectIds = /* @__PURE__ */ new Set();
     const roots = [];
+    const projectRootById = /* @__PURE__ */ new Map();
     let cursor3;
     try {
       for (let page = 0; page < MAX_CODEX_PAGES2; page += 1) {
@@ -105207,6 +106020,9 @@ var CodexRemoteDomain = class {
           if (projectRoots.length === 0) continue;
           projectIds.add(project2.id);
           roots.push(...projectRoots);
+          if (!projectRootById.has(project2.id)) {
+            projectRootById.set(project2.id, projectRoots[0]);
+          }
         }
         cursor3 = typeof result.nextCursor === "string" && result.nextCursor.length > 0 ? result.nextCursor : void 0;
         if (cursor3 === void 0) break;
@@ -105214,7 +106030,7 @@ var CodexRemoteDomain = class {
     } catch (error62) {
       if (!isProjectListFallbackError(error62)) throw error62;
     }
-    if (roots.length > 0) return { projectIds, roots };
+    if (roots.length > 0) return { projectIds, roots, projectRootById };
     const threads = listedThreads === void 0 ? [] : [...listedThreads];
     if (listedThreads === void 0) {
       cursor3 = void 0;
@@ -105232,9 +106048,14 @@ var CodexRemoteDomain = class {
       }
     }
     for (const workspace2 of deriveCodexCwdWorkspaces(threads)) {
-      if (isAbsolute4(workspace2.path)) roots.push(workspace2.path);
+      if (isAbsolute4(workspace2.path)) {
+        roots.push(workspace2.path);
+        if (!projectRootById.has(workspace2.id)) {
+          projectRootById.set(workspace2.id, workspace2.path);
+        }
+      }
     }
-    return { projectIds, roots };
+    return { projectIds, roots, projectRootById };
   }
   async findKnownThreadInList(threadId, authority) {
     let cursor3;
@@ -105554,8 +106375,13 @@ function containsCodexPath(root2, candidate) {
 function normalizeCodexPathForCompare(path) {
   return path.replace(/[\\/]+$/u, "") || path;
 }
+function sameCodexDirectory(left, right) {
+  const a = normalizeCodexPathForCompare(resolve5(left));
+  const b = normalizeCodexPathForCompare(resolve5(right));
+  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
 function codexDirectoryCrumbs(root2, path) {
-  const crumbs2 = [{ name: basename6(root2) || root2, path: root2, hidden: false }];
+  const crumbs2 = [{ name: basename7(root2) || root2, path: root2, hidden: false }];
   const remainder = relative2(root2, path);
   if (remainder === "") return crumbs2;
   let current = root2;
@@ -106184,7 +107010,7 @@ var AcpStdioJsonRpcChannel = class {
   }
   request(method, params, timeoutMs) {
     const id7 = this.nextId++;
-    const result = new Promise((resolve12, reject) => {
+    const result = new Promise((resolve14, reject) => {
       const timer2 = setTimeout(() => {
         this.pending.delete(id7);
         reject(this.options.createError(
@@ -106193,7 +107019,7 @@ var AcpStdioJsonRpcChannel = class {
         ));
       }, timeoutMs);
       timer2.unref?.();
-      this.pending.set(id7, { resolve: resolve12, reject, timer: timer2 });
+      this.pending.set(id7, { resolve: resolve14, reject, timer: timer2 });
     });
     try {
       this.write({ jsonrpc: "2.0", id: id7, method, params });
@@ -106519,15 +107345,15 @@ var CursorAcpClient = class {
     const child = this.process;
     this.process = void 0;
     if (child === void 0 || child.exitCode !== null || child.killed) return;
-    await new Promise((resolve12) => {
+    await new Promise((resolve14) => {
       const timer2 = setTimeout(() => {
         child.kill("SIGKILL");
-        resolve12();
+        resolve14();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve12();
+        resolve14();
       });
       child.kill("SIGTERM");
     });
@@ -107256,14 +108082,14 @@ async function discoverTerminalShells(provider, signal = new AbortController().s
     platform: process.platform === "win32" ? "windows" : "posix",
     defaultShell: process.platform === "win32" ? process.env.ComSpec : process.env.SHELL || userInfo().shell || void 0
   } : await provider.terminalEnvironment(signal);
-  const resolve12 = provider?.resolveExecutable?.bind(provider) ?? localExecutable;
+  const resolve14 = provider?.resolveExecutable?.bind(provider) ?? localExecutable;
   const preferred = profile(environment.defaultShell || (environment.platform === "windows" ? "cmd.exe" : "/bin/sh"));
-  preferred.path = await resolve12(preferred.path, void 0, signal);
+  preferred.path = await resolve14(preferred.path, void 0, signal);
   if (provider && !provider.terminalEnvironment) return [preferred];
   const candidates = ["zsh", "bash", "fish", "pwsh", "powershell", "cmd"];
   const found = await Promise.all(candidates.map(async (file2) => {
     try {
-      return { ...profile(file2), path: await resolve12(file2, void 0, signal) };
+      return { ...profile(file2), path: await resolve14(file2, void 0, signal) };
     } catch (error62) {
       if (error62 instanceof RpcError && error62.code === "TERMINAL_SHELL_UNAVAILABLE" || error62 instanceof Error && error62.name === "SubprocessExecutableNotFoundError") return void 0;
       throw error62;
@@ -107290,14 +108116,14 @@ function pipeTerminalSpawner() {
     output2.setEncoding("utf8");
     child.stdout.pipe(output2, { end: false });
     child.stderr.pipe(output2, { end: false });
-    const completed = new Promise((resolve12, reject) => {
+    const completed = new Promise((resolve14, reject) => {
       child.once("error", (error62) => {
         output2.destroy();
         reject(error62);
       });
       child.once("close", (exitCode) => {
         output2.end();
-        resolve12({ exitCode });
+        resolve14({ exitCode });
       });
     });
     void completed.catch(() => void 0);
@@ -107306,8 +108132,8 @@ function pipeTerminalSpawner() {
     };
     spec.signal.addEventListener("abort", abort, { once: true });
     try {
-      await new Promise((resolve12, reject) => {
-        child.once("spawn", resolve12);
+      await new Promise((resolve14, reject) => {
+        child.once("spawn", resolve14);
         child.once("error", reject);
       });
       spec.signal.throwIfAborted();
@@ -107420,8 +108246,8 @@ var TerminalFollower = class {
           this.bytes -= next.bytes;
           yield next.value;
         } else if (this.finished) break;
-        else await new Promise((resolve12) => {
-          this.wake = resolve12;
+        else await new Promise((resolve14) => {
+          this.wake = resolve14;
         });
       }
       if (this.failure) throw this.failure;
@@ -107504,7 +108330,7 @@ var OwnedTerminal = class {
           start = end;
           await this.enqueue(async () => {
             if (this.disposed) return;
-            await new Promise((resolve12) => this.screen.write(data2, resolve12));
+            await new Promise((resolve14) => this.screen.write(data2, resolve14));
             this.sequence++;
             this.emit({ type: "output", sequence: this.sequence, data: data2 });
           });
@@ -107750,8 +108576,8 @@ var RemoteTerminalController = class {
           dirty = false;
           yield this.roster(sessionId);
         } else {
-          await new Promise((resolve12) => {
-            wake = resolve12;
+          await new Promise((resolve14) => {
+            wake = resolve14;
           });
           wake = void 0;
         }
@@ -107874,7 +108700,7 @@ var AsyncQueue = class {
     const value = this.values.shift();
     if (value !== void 0) return Promise.resolve({ done: false, value });
     if (this.ended) return Promise.resolve({ done: true, value: void 0 });
-    return new Promise((resolve12) => this.waiters.push(resolve12));
+    return new Promise((resolve14) => this.waiters.push(resolve14));
   }
   [Symbol.asyncIterator]() {
     return this;
@@ -108072,7 +108898,7 @@ var WorkspaceBridge = class {
       }
     }
     const rel = relative3(root2, candidate);
-    if (isPathOutside2(rel)) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
+    if (isPathOutside3(rel)) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
     try {
       const rootLstat = await lstat6(root2);
       if (rootLstat.isSymbolicLink() || !rootLstat.isDirectory()) {
@@ -108082,7 +108908,7 @@ var WorkspaceBridge = class {
       let currentPath = root2;
       for (let i = 0; i < parts.length - 1; i++) {
         currentPath = join10(currentPath, parts[i]);
-        if (isPathOutside2(relative3(root2, currentPath))) {
+        if (isPathOutside3(relative3(root2, currentPath))) {
           throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
         }
         const dirLstat = await lstat6(currentPath);
@@ -108106,7 +108932,7 @@ var WorkspaceBridge = class {
         }
       }
       const canonicalRel = relative3(root2, canonical);
-      if (isPathOutside2(canonicalRel)) {
+      if (isPathOutside3(canonicalRel)) {
         throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
       }
       if (directory && !info.isDirectory()) {
@@ -108120,7 +108946,7 @@ var WorkspaceBridge = class {
     }
   }
 };
-function isPathOutside2(rel) {
+function isPathOutside3(rel) {
   if (rel === ".." || isAbsolute6(rel)) return true;
   if (process.platform === "win32") {
     return rel.startsWith("..\\") || rel.startsWith("../");
@@ -108297,7 +109123,7 @@ var AcpWorkspaceTools = class {
 import { randomUUID as randomUUID16 } from "node:crypto";
 import { readdir as readdir5, realpath as realpath8, stat as stat6 } from "node:fs/promises";
 import { homedir as homedir6 } from "node:os";
-import { basename as basename8, isAbsolute as isAbsolute8, join as join15, relative as relative5, resolve as resolve8 } from "node:path";
+import { basename as basename9, isAbsolute as isAbsolute8, join as join15, relative as relative5, resolve as resolve8 } from "node:path";
 
 // packages/plugin/src/acp/adapters/claude-process.ts
 import { Buffer as Buffer8 } from "node:buffer";
@@ -108974,13 +109800,13 @@ var KimiAcpClient = class extends ClaudeAcpClient {
 function raceAbortSignal(promise2, signal) {
   if (!signal) return promise2;
   if (signal.aborted) return Promise.reject(abortReasonError(signal));
-  return new Promise((resolve12, reject) => {
+  return new Promise((resolve14, reject) => {
     const onAbort = () => reject(abortReasonError(signal));
     signal.addEventListener("abort", onAbort, { once: true });
     promise2.then(
       (value) => {
         signal.removeEventListener("abort", onAbort);
-        resolve12(value);
+        resolve14(value);
       },
       (error62) => {
         signal.removeEventListener("abort", onAbort);
@@ -109066,7 +109892,7 @@ function agySelectionArgs(catalog, modelId, effort) {
 // packages/plugin/src/acp/adapters/antigravity/image-store.ts
 import { promises as fs, realpathSync as realpathSync2, constants as constants6 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join as join11, basename as basename7 } from "node:path";
+import { join as join11, basename as basename8 } from "node:path";
 import { createHash as createHash7, randomUUID as randomUUID15 } from "node:crypto";
 var EXTENSIONS = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
 var IMAGE_NAME = /^[0-9a-f-]{36}\.(png|jpg|webp|gif)$/;
@@ -109143,7 +109969,7 @@ function agyImageReferences(text) {
   }
 }
 async function readAgyImage(sessionId, path, root2 = AGY_IMAGE_ROOT) {
-  const name2 = basename7(path);
+  const name2 = basename8(path);
   if (!IMAGE_NAME.test(name2) || path !== join11(root2, sessionFolder(sessionId), name2)) return void 0;
   try {
     await privateDirectory(root2);
@@ -109280,7 +110106,7 @@ var TranscriptWatcher = class extends EventEmitter2 {
         await this.consumeText(this.decoder.write(buffer3.subarray(0, bytesRead)));
         if (roundBytes >= READ_ROUND_BYTES) {
           roundBytes = 0;
-          await new Promise((resolve12) => setImmediate(resolve12));
+          await new Promise((resolve14) => setImmediate(resolve14));
         }
       }
     } finally {
@@ -109687,7 +110513,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
   }
   async stopChildProcess(child) {
     if (child.exitCode !== null || child.signalCode !== null || child.killed) return;
-    await new Promise((resolve12) => {
+    await new Promise((resolve14) => {
       let settled = false;
       const finish = () => {
         if (settled) return;
@@ -109695,7 +110521,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
         clearTimeout(sigkillTimer);
         clearTimeout(fallbackTimer);
         child.removeListener("exit", onExit);
-        resolve12();
+        resolve14();
       };
       const onExit = () => finish();
       const sigkillTimer = setTimeout(() => {
@@ -109732,15 +110558,15 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       await this.stopPending;
       return;
     }
-    await Promise.all([this.stopPending, new Promise((resolve12) => {
+    await Promise.all([this.stopPending, new Promise((resolve14) => {
       const timer2 = setTimeout(() => {
         child.kill("SIGKILL");
-        resolve12();
+        resolve14();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve12();
+        resolve14();
       });
       child.kill("SIGTERM");
     })]);
@@ -109781,7 +110607,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     let streamFailure;
     let initResolved = false;
     let rejectInit;
-    const initPromise = new Promise((resolve12, reject) => {
+    const initPromise = new Promise((resolve14, reject) => {
       rejectInit = reject;
       const timer2 = setTimeout(() => {
         if (!initResolved) {
@@ -109799,7 +110625,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
               this.activeConversationId = conversationId;
               this.attachWatcher(conversationId);
             }
-            resolve12();
+            resolve14();
           }
         });
       };
@@ -109885,7 +110711,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     }
     const selected = this.selections.get(sessionId);
     if (selected) this.emitNotification("session/update", { sessionId, update: { sessionUpdate: "model_selection", selected } });
-    return new Promise((resolve12, reject) => {
+    return new Promise((resolve14, reject) => {
       const timer2 = setTimeout(() => {
         if (this.currentPromptPending) {
           this.currentPromptPending = void 0;
@@ -109893,7 +110719,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
         }
       }, timeoutMs);
       timer2.unref?.();
-      this.currentPromptPending = { sessionId, resolve: resolve12, reject, timer: timer2 };
+      this.currentPromptPending = { sessionId, resolve: resolve14, reject, timer: timer2 };
       const payload = {
         event: "user",
         message: { content: promptText }
@@ -110262,12 +111088,12 @@ function isNativeRecord(value) {
 }
 async function opencodeLoopbackPort() {
   const server = createServer3();
-  await new Promise((resolve12, reject) => {
+  await new Promise((resolve14, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve12());
+    server.listen(0, "127.0.0.1", () => resolve14());
   });
   const address2 = server.address();
-  await new Promise((resolve12, reject) => server.close((error62) => error62 ? reject(error62) : resolve12()));
+  await new Promise((resolve14, reject) => server.close((error62) => error62 ? reject(error62) : resolve14()));
   if (!address2 || typeof address2 === "string") throw unavailable();
   return address2.port;
 }
@@ -110727,15 +111553,15 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     const history2 = this.historyStop?.();
     const child = this.process;
     this.process = void 0;
-    const childExit = child === void 0 || child.exitCode !== null || child.killed ? Promise.resolve() : new Promise((resolve12) => {
+    const childExit = child === void 0 || child.exitCode !== null || child.killed ? Promise.resolve() : new Promise((resolve14) => {
       const timer2 = setTimeout(() => {
         child.kill("SIGKILL");
-        resolve12();
+        resolve14();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve12();
+        resolve14();
       });
       child.kill("SIGTERM");
     });
@@ -111879,7 +112705,7 @@ function safeMethod2(input4) {
 }
 
 // packages/plugin/src/acp/workspace-store.ts
-import { mkdir as mkdir4, readFile as readFile5, rename as rename3, writeFile as writeFile3 } from "node:fs/promises";
+import { mkdir as mkdir4, readFile as readFile6, rename as rename3, writeFile as writeFile3 } from "node:fs/promises";
 import { dirname as dirname7, join as join14 } from "node:path";
 var PROTOTYPE_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
 function emptyBackends() {
@@ -111919,7 +112745,7 @@ var AcpWorkspaceStore = class _AcpWorkspaceStore {
       return;
     }
     try {
-      const raw = await readFile5(this.filePath, "utf8");
+      const raw = await readFile6(this.filePath, "utf8");
       const parsed = JSON.parse(raw);
       this.data = normalizeStore(parsed);
     } catch {
@@ -112457,7 +113283,7 @@ var AcpRemoteGateway = class {
       assertCurrent();
       const title = typeof call.params.title === "string" ? call.params.title : void 0;
       const entry = await this.workspaceStore.upsertWorkspace(backend, canonical, title);
-      return { path: entry.path, title: entry.title ?? (basename8(entry.path) || "workspace"), updatedAt: entry.updatedAt };
+      return { path: entry.path, title: entry.title ?? (basename9(entry.path) || "workspace"), updatedAt: entry.updatedAt };
     }
     if (call.method === "dsh/workspaceRename") {
       const backend = String(call.params.backend);
@@ -112478,7 +113304,7 @@ var AcpRemoteGateway = class {
         assertCurrent();
       }
       const entry = await this.workspaceStore.renameWorkspace(backend, targetPath, String(call.params.title));
-      return { path: entry.path, title: entry.title ?? (basename8(entry.path) || "workspace"), updatedAt: entry.updatedAt };
+      return { path: entry.path, title: entry.title ?? (basename9(entry.path) || "workspace"), updatedAt: entry.updatedAt };
     }
     if (call.method === "dsh/workspaceDelete") {
       const backend = String(call.params.backend);
@@ -112590,14 +113416,14 @@ var AcpRemoteGateway = class {
         const canonical = await this.requireExistingDirectory(item.path).catch(() => void 0);
         assertCurrent();
         if (!canonical || deletedPaths.has(canonical)) continue;
-        merged.set(canonical, { path: canonical, title: item.title ?? (basename8(canonical) || "workspace") });
+        merged.set(canonical, { path: canonical, title: item.title ?? (basename9(canonical) || "workspace") });
       }
       if (this.isNativeCatalogBackend(requestedBackend)) {
         const sessions = await this.listCatalogSessions(requestedBackend);
         for (const item of sessions) {
           if (deletedPaths.has(item.cwd)) continue;
           if (!merged.has(item.cwd)) {
-            merged.set(item.cwd, { path: item.cwd, title: basename8(item.cwd) || "workspace" });
+            merged.set(item.cwd, { path: item.cwd, title: basename9(item.cwd) || "workspace" });
           }
         }
         if (merged.size === 0 && deletedPaths.size === 0 && (requestedBackend === "opencode" || requestedBackend === "cursor" || requestedBackend === "antigravity")) {
@@ -112607,7 +113433,7 @@ var AcpRemoteGateway = class {
             assertCurrent();
             if (canonical && !deletedPaths.has(canonical)) defaultCandidates.add(canonical);
           }
-          return [...defaultCandidates].map((path) => ({ path, title: basename8(path) || "workspace" }));
+          return [...defaultCandidates].map((path) => ({ path, title: basename9(path) || "workspace" }));
         }
         return [...merged.values()];
       }
@@ -112630,7 +113456,7 @@ var AcpRemoteGateway = class {
       }
       for (const candidate of candidates) {
         if (!deletedPaths.has(candidate) && !merged.has(candidate)) {
-          merged.set(candidate, { path: candidate, title: basename8(candidate) || "workspace" });
+          merged.set(candidate, { path: candidate, title: basename9(candidate) || "workspace" });
         }
       }
       const results = await Promise.all([...merged.values()].map(async (entry) => {
@@ -113466,6 +114292,98 @@ var AcpRemoteGateway = class {
     if (!parsed || !session2 || session2.backend !== parsed.backend) return void 0;
     return session2.cwd;
   }
+  /** Connection-scoped session workspace lookup (falls back to native catalog when not yet cached). */
+  async resolveSessionWorkspace(connectionId, publicId) {
+    if (this.closed || !this.peers.has(connectionId)) return void 0;
+    const parsed = parsePublicSessionId(publicId);
+    if (!parsed) return void 0;
+    this.requireAcp(parsed.backend);
+    const owner = this.sessionOwners.get(parsed.nativeId);
+    if (owner !== void 0 && owner !== connectionId) {
+      throw new RpcError("CURSOR_SESSION_OWNED", "Another Remote connection owns this session.");
+    }
+    const session2 = this.sessionCwds.get(parsed.nativeId);
+    if (session2 && session2.backend === parsed.backend) {
+      return session2.cwd;
+    }
+    if (this.isNativeCatalogBackend(parsed.backend)) {
+      try {
+        return await this.catalogSessionCwd(parsed.backend, parsed.nativeId);
+      } catch (error62) {
+        if (error62 instanceof RpcError && error62.code === "ACP_WORKSPACE_UNAVAILABLE") {
+          return void 0;
+        }
+        throw error62;
+      }
+    }
+    return void 0;
+  }
+  /** Resolve an `<acpBackend>:cwd:<encoded>` workspace ID via authoritative ACP workspace sources. */
+  async resolveWorkspacePath(backend, workspaceId) {
+    if (this.closed || !this.config.enabled || !isValidAcpBackendId(backend) || !this.enabledBackends().includes(backend)) {
+      return void 0;
+    }
+    const { workspaces: persisted, deletedPaths } = await this.workspaceStore.listWorkspaces(backend);
+    for (const item of persisted) {
+      const canonical = await this.requireExistingDirectory(item.path).catch(() => void 0);
+      if (!canonical || deletedPaths.has(canonical)) continue;
+      if (acpCwdWorkspaceId(canonical, backend) === workspaceId) return canonical;
+    }
+    for (const session2 of this.sessionCwds.values()) {
+      if (session2.backend !== backend) continue;
+      const canonical = await this.requireExistingDirectory(session2.cwd).catch(() => void 0);
+      if (!canonical || deletedPaths.has(canonical)) continue;
+      if (acpCwdWorkspaceId(canonical, backend) === workspaceId) return canonical;
+    }
+    if (this.isAvailable() && this.backendInstances.get(backend)?.client.isReady() === true) {
+      if (this.isNativeCatalogBackend(backend)) {
+        const sessions = await this.listCatalogSessions(backend).catch(() => []);
+        for (const item of sessions) {
+          if (deletedPaths.has(item.cwd)) continue;
+          if (acpCwdWorkspaceId(item.cwd, backend) === workspaceId) return item.cwd;
+        }
+      }
+    }
+    if (backend === "antigravity" && !this.isNativeCatalogBackend("antigravity")) {
+      const agyDirs = await discoverAntigravityWorkspaces().catch(() => []);
+      for (const dir of agyDirs) {
+        const canonical = await this.requireExistingDirectory(dir).catch(() => void 0);
+        if (!canonical || deletedPaths.has(canonical)) continue;
+        if (acpCwdWorkspaceId(canonical, backend) === workspaceId) return canonical;
+      }
+    }
+    if (persisted.length === 0 && deletedPaths.size === 0) {
+      for (const candidate of [
+        process.cwd(),
+        "/var/lib/dsh/workspace/ds-harness-remote",
+        "/srv/dsh-workspace",
+        "/var/lib/dsh/local"
+      ]) {
+        if (!candidate) continue;
+        const canonical = await this.requireExistingDirectory(candidate).catch(() => void 0);
+        if (!canonical || deletedPaths.has(canonical)) continue;
+        if (acpCwdWorkspaceId(canonical, backend) === workspaceId) return canonical;
+      }
+    }
+    return void 0;
+  }
+  /** Register a directory in the ACP workspace store and return its `acpCwdWorkspaceId`. */
+  async registerWorkspacePath(backend, path, title) {
+    this.requireAcp(backend);
+    const canonical = await this.requireExistingDirectory(path);
+    const entry = await this.workspaceStore.upsertWorkspace(backend, canonical, title);
+    return acpCwdWorkspaceId(entry.path, backend);
+  }
+  /** Unregister a directory from the ACP workspace store, returning true if it was previously registered. */
+  async unregisterWorkspacePath(backend, path) {
+    if (this.closed || !isValidAcpBackendId(backend)) return false;
+    const canonical = await realpath8(path).catch(() => path);
+    const before = await this.workspaceStore.listWorkspaces(backend);
+    const existed = before.workspaces.some((item) => item.path === canonical || item.path === path);
+    await this.workspaceStore.deleteWorkspace(backend, canonical);
+    if (canonical !== path) await this.workspaceStore.deleteWorkspace(backend, path);
+    return existed;
+  }
   async openToolStream(connectionId, sessionId, backend, endpoint, args, signal) {
     const session2 = this.sessionCwds.get(sessionId);
     if (!session2 || session2.backend !== backend) throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
@@ -113476,6 +114394,27 @@ var AcpRemoteGateway = class {
   /** Used by peer stream open to prove this connection may observe the session. */
   assertStreamable(connectionId, sessionId) {
     this.claimSession(connectionId, sessionId);
+  }
+  /** Whether any active/running ACP turn, pending approval, or terminal is currently bound to `targetPath`. */
+  async hasActiveSessionInDirectory(targetPath) {
+    const canonicalTarget = await realpath8(targetPath).catch(() => resolve8(targetPath));
+    const matchesPath = async (candidate) => {
+      if (typeof candidate !== "string" || candidate.length === 0) return false;
+      const canonicalCandidate = await realpath8(candidate).catch(() => resolve8(candidate));
+      return !isPathOutside(relative5(canonicalTarget, canonicalCandidate));
+    };
+    const activeSessionIds = new Set(this.promptsInProgress.keys());
+    for (const approval of this.approvals.values()) activeSessionIds.add(approval.sessionId);
+    for (const sessionId of activeSessionIds) {
+      const session2 = this.sessionCwds.get(sessionId);
+      if (await matchesPath(session2?.cwd)) return true;
+    }
+    for (const terminal of this.workspaceState.terminals.values()) {
+      if (terminal.state === "running" && !terminal.closing && await matchesPath(terminal.cwd)) {
+        return true;
+      }
+    }
+    return false;
   }
   /** Whether the session still has a turn whose terminal event has not arrived. */
   hasTurnInFlight(sessionId) {
@@ -114135,7 +115074,7 @@ var AcpRemoteGateway = class {
   attentionSessionInfo(backend, sessionId) {
     const cwd2 = this.sessionCwds.get(sessionId)?.cwd;
     const title = this.sessionTitles.get(sessionId);
-    const workspaceLabel = cwd2 === void 0 ? void 0 : basename8(cwd2) || cwd2;
+    const workspaceLabel = cwd2 === void 0 ? void 0 : basename9(cwd2) || cwd2;
     return {
       backend: "acp",
       acpAdapter: backend,
@@ -114509,7 +115448,7 @@ function buildCrumbs(path, home) {
   let current = path;
   while (true) {
     crumbs2.unshift({
-      name: current === home ? "~" : basename8(current) || current,
+      name: current === home ? "~" : basename9(current) || current,
       path: current,
       hidden: false
     });
@@ -115885,10 +116824,10 @@ function fail4(error62) {
 }
 
 // packages/plugin/src/index.ts
-import { basename as basename10, dirname as dirname12 } from "node:path";
+import { basename as basename12, dirname as dirname13 } from "node:path";
 
 // packages/plugin/src/host-log-store.ts
-import { mkdir as mkdir5, open as open7, readFile as readFile6, rename as rename4, rm as rm4, stat as stat7, writeFile as writeFile4 } from "node:fs/promises";
+import { mkdir as mkdir5, open as open7, readFile as readFile7, rename as rename4, rm as rm4, stat as stat7, writeFile as writeFile4 } from "node:fs/promises";
 import { homedir as homedir8 } from "node:os";
 import { dirname as dirname9, join as join17 } from "node:path";
 var DEFAULT_MAX_ENTRIES = 1e3;
@@ -116138,7 +117077,7 @@ function parsePersistedLine(line, seq) {
 }
 async function readTailUtf8(filePath, totalSize, maxBytes2) {
   if (totalSize <= maxBytes2) {
-    return readFile6(filePath, "utf8");
+    return readFile7(filePath, "utf8");
   }
   const handle = await open7(filePath, "r");
   try {
@@ -116434,7 +117373,7 @@ var DshWebLanPeer = class {
         server.close();
         for (const socket of sockets) socket.destroy();
       }, { once: true });
-      await new Promise((resolve12, reject) => {
+      await new Promise((resolve14, reject) => {
         const cancelled = () => reject(new Error("LAN Web closed"));
         signal.addEventListener("abort", cancelled, { once: true });
         server.once("error", (error62) => {
@@ -116442,7 +117381,7 @@ var DshWebLanPeer = class {
         });
         server.listen({ host: address2, port: 0, signal }, () => {
           signal.removeEventListener("abort", cancelled);
-          resolve12();
+          resolve14();
         });
       });
       const bound = server.address();
@@ -116813,7 +117752,7 @@ var LanUploadHost = class {
     const entry = { server, wss, sessionId: p.sessionId, uploadId: p.uploadId, used: false, opened: false, committed: false, disposed: false, queuedBytes: 0, requests: 0 };
     this.entries.add(entry);
     try {
-      await new Promise((resolve12, reject) => {
+      await new Promise((resolve14, reject) => {
         entry.rejectBinding = () => reject(unavailable2());
         server.once("error", reject);
         server.listen(0, p.address, () => {
@@ -116822,7 +117761,7 @@ var LanUploadHost = class {
           if (entry.disposed) {
             server.close();
             reject(unavailable2());
-          } else resolve12();
+          } else resolve14();
         });
       });
       if (!this.live() || entry.disposed) throw unavailable2();
@@ -116897,7 +117836,7 @@ var LanUploadHost = class {
     const send = async (message) => {
       for (const frame of outgoing.encode(encodeMessage(message))) {
         if (!this.live() || entry.disposed || socket.readyState !== import_websocket.default.OPEN) throw unavailable2();
-        await new Promise((resolve12, reject) => socket.send(noise.encrypt(frame), { binary: true }, (error62) => error62 ? reject(error62) : resolve12()));
+        await new Promise((resolve14, reject) => socket.send(noise.encrypt(frame), { binary: true }, (error62) => error62 ? reject(error62) : resolve14()));
       }
     };
     const touch = () => {
@@ -117228,11 +118167,1112 @@ var HostPairing = class {
   }
 };
 
+// packages/plugin/src/workspace-worktree.ts
+import { createHash as createHash10, randomBytes as randomBytes17 } from "node:crypto";
+import { lstat as lstat7, mkdir as mkdir6, realpath as realpath9 } from "node:fs/promises";
+import { basename as basename10, dirname as dirname10, isAbsolute as isAbsolute9, join as join19, parse as parse5, relative as relative6, resolve as resolve10 } from "node:path";
+var DEFAULT_WORKTREE_TIMEOUT_MS = 3e4;
+var MAX_OPERATION_CACHE = 256;
+var MAX_WORKTREE_STDOUT_BYTES = 1024 * 1024;
+var MANAGED_PARENT_SEGMENTS = [".dsh", "gitworktree"];
+var WorkspaceWorktreeHost = class {
+  constructor(authority, options = {}) {
+    this.authority = authority;
+    this.harnessWorktreeRoute = options.harnessWorktreeRoute;
+    this.runner = new GitRepoRunner({
+      timeoutMs: options.timeoutMs ?? DEFAULT_WORKTREE_TIMEOUT_MS,
+      maxConcurrent: options.maxConcurrent ?? WORKSPACE_GIT_MAX_CONCURRENT,
+      now: options.now,
+      gitExecutable: options.gitExecutable,
+      env: options.env,
+      platform: options.platform,
+      spawnProcess: options.spawnProcess,
+      errorCodes: {
+        closed: "WORKTREE_CLOSED",
+        unavailable: "WORKTREE_UNAVAILABLE",
+        unsafeRepo: "WORKTREE_UNSAFE_REPO",
+        failed: "WORKTREE_FAILED"
+      }
+    });
+  }
+  runner;
+  operations = /* @__PURE__ */ new Map();
+  harnessWorktreeRoute;
+  get platform() {
+    return this.runner.platform;
+  }
+  get now() {
+    return this.runner.now;
+  }
+  get timeoutMs() {
+    return this.runner.timeoutMs;
+  }
+  async close() {
+    this.operations.clear();
+    await this.runner.closeAll();
+  }
+  async inspect(input4) {
+    const params = workspaceWorktreeInspectParamsSchema.parse(input4);
+    return this.runner.withConcurrencySlot(async () => {
+      const deadlineMs = this.now() + this.timeoutMs;
+      const signal = this.createSignal(deadlineMs);
+      const resolved = await this.resolveTargetStrict(params.target, signal);
+      const repo = await this.verifyRepo(resolved.workspacePath, { includeDirty: true, deadlineMs, signal });
+      if (repo.kind === "invalid") {
+        return {
+          isGitRepo: false,
+          reason: repo.reason,
+          ...repo.workspacePath === void 0 ? {} : { workspacePath: repo.workspacePath },
+          isWorktree: false,
+          isManagedWorktree: false,
+          hasHead: false,
+          dirty: false,
+          changedFilesCount: 0,
+          branches: [],
+          worktrees: []
+        };
+      }
+      const [worktrees, branches] = await Promise.all([
+        this.listRepoWorktrees(repo, deadlineMs, signal),
+        this.listRepoBranches(repo, deadlineMs, signal)
+      ]);
+      const checkedOutBranches = new Set(
+        worktrees.map((item) => item.branch).filter((b) => b !== void 0)
+      );
+      const branchEntries = branches.map((item) => ({
+        name: item.name,
+        current: item.name === repo.currentBranch || item.current,
+        checkedOutInWorktree: checkedOutBranches.has(item.name)
+      }));
+      return {
+        isGitRepo: true,
+        mainRepoPath: repo.mainRepoRoot,
+        workspacePath: repo.canonicalWorkspacePath,
+        isWorktree: repo.isWorktree,
+        isManagedWorktree: repo.isManagedWorktree,
+        ...repo.currentBranch === void 0 ? {} : { currentBranch: repo.currentBranch },
+        ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha },
+        hasHead: repo.hasHead,
+        dirty: repo.dirty,
+        changedFilesCount: repo.changedFilesCount,
+        branches: branchEntries,
+        worktrees
+      };
+    });
+  }
+  async list(input4) {
+    const params = workspaceWorktreeListParamsSchema.parse(input4);
+    return this.runner.withConcurrencySlot(async () => {
+      const deadlineMs = this.now() + this.timeoutMs;
+      const signal = this.createSignal(deadlineMs);
+      const includeDirty = params.includeDirty === true;
+      const resolveTarget = this.authority.openLookupScope?.() ?? ((target3, targetSignal) => this.authority.resolveTarget(target3, targetSignal));
+      const repoByRawPath = /* @__PURE__ */ new Map();
+      const readyByCanonicalPath = /* @__PURE__ */ new Map();
+      const items = [];
+      for (const target3 of params.targets) {
+        this.runner.assertLive();
+        let resolved;
+        try {
+          resolved = await resolveTarget(target3, signal);
+        } catch (error62) {
+          this.runner.assertLive();
+          if (error62 instanceof RpcError && (error62.code === "WORKTREE_CLOSED" || error62.code === "RPC_TIMEOUT")) {
+            throw error62;
+          }
+          resolved = void 0;
+        }
+        if (resolved === void 0) {
+          items.push({
+            target: target3,
+            isGitRepo: false,
+            isWorktree: false,
+            isManagedWorktree: false
+          });
+          continue;
+        }
+        const resolvedKey = normalizeDirForCompare(resolve10(resolved.workspacePath), this.platform);
+        let repo = repoByRawPath.get(resolvedKey);
+        if (repo === void 0) {
+          const leafStat = await lstat7(resolved.workspacePath).catch(() => void 0);
+          const canonicalPath = leafStat !== void 0 && !leafStat.isSymbolicLink() ? await realpath9(resolved.workspacePath).catch(() => void 0) : void 0;
+          const canonicalKey2 = canonicalPath === void 0 ? void 0 : normalizeDirForCompare(canonicalPath, this.platform);
+          const cachedReady = canonicalKey2 === void 0 ? void 0 : readyByCanonicalPath.get(canonicalKey2);
+          if (cachedReady !== void 0) {
+            repo = cachedReady;
+          } else {
+            repo = await this.verifyRepo(resolved.workspacePath, { includeDirty, deadlineMs, signal });
+            if (repo.kind === "ready" && canonicalKey2 !== void 0) {
+              readyByCanonicalPath.set(canonicalKey2, repo);
+            }
+          }
+          repoByRawPath.set(resolvedKey, repo);
+        }
+        if (repo.kind === "invalid") {
+          items.push({
+            target: target3,
+            isGitRepo: false,
+            isWorktree: false,
+            isManagedWorktree: false
+          });
+          continue;
+        }
+        items.push({
+          target: target3,
+          isGitRepo: true,
+          isWorktree: repo.isWorktree,
+          isManagedWorktree: repo.isManagedWorktree,
+          mainRepoPath: repo.mainRepoRoot,
+          worktreePath: repo.canonicalToplevel,
+          ...repo.currentBranch === void 0 ? {} : { branch: repo.currentBranch },
+          ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha },
+          ...includeDirty ? { dirty: repo.dirty, changedFilesCount: repo.changedFilesCount } : {}
+        });
+      }
+      return { items };
+    });
+  }
+  async create(input4) {
+    const params = workspaceWorktreeCreateParamsSchema.parse(input4);
+    const operationId2 = params.operationId;
+    if (operationId2 !== void 0) {
+      const fingerprint3 = createFingerprint(params);
+      const existing = this.operations.get(operationId2);
+      if (existing !== void 0) {
+        if (existing.fingerprint !== fingerprint3) {
+          throw new RpcError("REQUEST_CONFLICT", "The operationId was already used with different worktree parameters.");
+        }
+        return existing.pending;
+      }
+      const entry = {
+        fingerprint: fingerprint3,
+        pending: void 0
+      };
+      let mutated = false;
+      let rolledBack = false;
+      const pending = this.executeCreate(params, () => {
+        mutated = true;
+      }, () => {
+        rolledBack = true;
+      }).catch((error62) => {
+        if ((!mutated || rolledBack) && this.operations.get(operationId2) === entry) {
+          this.operations.delete(operationId2);
+        }
+        throw error62;
+      });
+      entry.pending = pending;
+      this.rememberOperation(operationId2, entry);
+      return pending;
+    }
+    return this.executeCreate(params, () => void 0, () => void 0);
+  }
+  async remove(input4) {
+    const params = workspaceWorktreeRemoveParamsSchema.parse(input4);
+    return this.runner.withConcurrencySlot(async () => {
+      const deadlineMs = this.now() + this.timeoutMs;
+      const signal = this.createSignal(deadlineMs);
+      const resolved = await this.resolveTargetStrict(params.target, signal);
+      const repo = await this.requireReadyRepo(resolved.workspacePath, { includeDirty: true, deadlineMs, signal });
+      if (!repo.isWorktree || !repo.isManagedWorktree || normalizeDirForCompare(repo.canonicalWorkspacePath, this.platform) !== normalizeDirForCompare(repo.canonicalToplevel, this.platform)) {
+        throw new RpcError("WORKTREE_NOT_MANAGED", "Only Host-managed worktrees under .dsh/gitworktree can be removed.");
+      }
+      if (await this.authority.hasActiveSession?.(repo.canonicalToplevel, signal)) {
+        throw new RpcError(
+          "WORKTREE_ACTIVE_SESSION",
+          "Cannot remove a worktree while a session is active or running in it.",
+          {
+            worktreePath: repo.canonicalToplevel,
+            ...repo.currentBranch === void 0 ? {} : { branch: repo.currentBranch }
+          }
+        );
+      }
+      if (repo.dirty) {
+        throw new RpcError(
+          "WORKTREE_DIRTY",
+          "Worktree has uncommitted changes. Commit or clean them locally on the Host before removing.",
+          {
+            dirty: true,
+            changedFilesCount: repo.changedFilesCount,
+            ...repo.currentBranch === void 0 ? {} : { branch: repo.currentBranch },
+            worktreePath: repo.canonicalToplevel
+          }
+        );
+      }
+      const removeResult = await this.runner.runGit(["worktree", "remove", "--", repo.canonicalToplevel], {
+        cwd: repo.mainRepoRoot,
+        allowTruncate: false,
+        maxStdoutBytes: MAX_WORKTREE_STDOUT_BYTES,
+        filterOverrides: repo.filterOverrides,
+        deadlineMs,
+        signal
+      });
+      if (removeResult.exitCode !== 0) {
+        throw new RpcError("WORKTREE_FAILED", "Failed to remove the Git worktree.");
+      }
+      let workspaceUnregistered = false;
+      if (params.unregisterWorkspace !== false) {
+        workspaceUnregistered = await this.authority.unregisterWorktreeWorkspace(resolved.backend, repo.canonicalToplevel, signal).catch(() => false);
+      }
+      return {
+        removed: true,
+        worktreePath: repo.canonicalToplevel,
+        ...repo.currentBranch === void 0 ? {} : { branch: repo.currentBranch },
+        workspaceUnregistered
+      };
+    });
+  }
+  async executeCreate(params, onMutated, onRolledBack) {
+    return this.runner.withConcurrencySlot(async () => {
+      const deadlineMs = this.now() + this.timeoutMs;
+      const signal = this.createSignal(deadlineMs);
+      const resolved = await this.resolveTargetStrict(params.target, signal);
+      const repo = await this.requireReadyRepo(resolved.workspacePath, { includeDirty: false, deadlineMs, signal });
+      const worktrees = await this.listRepoWorktrees(repo, deadlineMs, signal);
+      if (worktrees.length >= WORKSPACE_WORKTREE_MAX_WORKTREES) {
+        throw new RpcError("WORKTREE_FAILED", "Maximum number of worktrees reached for this repository.");
+      }
+      const { branchSpec } = params;
+      if (branchSpec.mode === "create" || branchSpec.mode === "existing") {
+        await this.assertValidBranchName(branchSpec.branch, repo.mainRepoRoot, repo.filterOverrides, deadlineMs, signal);
+      }
+      if (branchSpec.mode !== "existing" && branchSpec.baseBranch !== void 0) {
+        await this.assertValidBranchName(branchSpec.baseBranch, repo.mainRepoRoot, repo.filterOverrides, deadlineMs, signal);
+      }
+      if (branchSpec.mode !== "existing" && !repo.hasHead) {
+        throw new RpcError("WORKTREE_UNBORN_HEAD", "Cannot create a new branch because the repository has no commits yet.");
+      }
+      let startPoint;
+      let resolvedBaseBranch;
+      if (branchSpec.mode === "existing") {
+        startPoint = "HEAD";
+      } else if (branchSpec.baseBranch !== void 0) {
+        const exists4 = await this.localBranchExists(
+          repo.mainRepoRoot,
+          branchSpec.baseBranch,
+          repo.filterOverrides,
+          deadlineMs,
+          signal
+        );
+        if (!exists4) {
+          throw new RpcError("WORKTREE_BASE_BRANCH_NOT_FOUND", "The requested base branch does not exist.");
+        }
+        startPoint = `refs/heads/${branchSpec.baseBranch}`;
+        resolvedBaseBranch = branchSpec.baseBranch;
+      } else {
+        const headFullResult = await this.runner.runGit(["rev-parse", "--verify", "--quiet", "HEAD"], {
+          cwd: repo.canonicalToplevel,
+          allowTruncate: false,
+          maxStdoutBytes: 1024,
+          filterOverrides: repo.filterOverrides,
+          deadlineMs,
+          signal
+        });
+        const fullHeadSha = headFullResult.exitCode === 0 ? headFullResult.stdout.toString("utf8").trim() : "";
+        if (!/^[0-9a-f]{40,64}$/i.test(fullHeadSha)) {
+          throw new RpcError("WORKTREE_FAILED", "Failed to resolve the source worktree HEAD commit.");
+        }
+        startPoint = fullHeadSha;
+        resolvedBaseBranch = repo.currentBranch;
+      }
+      await assertSafeWorktreeLayout(repo.mainRepoRoot);
+      let branchName;
+      let worktreeName;
+      if (branchSpec.mode === "auto") {
+        const slug = sanitizeSlug(params.name ?? resolvedBaseBranch ?? "session");
+        const derived2 = await this.deriveAutoBranchAndName(
+          repo.mainRepoRoot,
+          repo.managedParent,
+          slug,
+          params.name,
+          repo.filterOverrides,
+          deadlineMs,
+          signal
+        );
+        branchName = derived2.branchName;
+        worktreeName = derived2.worktreeName;
+      } else if (branchSpec.mode === "create") {
+        branchName = branchSpec.branch;
+        const exists4 = await this.localBranchExists(repo.mainRepoRoot, branchName, repo.filterOverrides, deadlineMs, signal);
+        if (exists4) {
+          throw new RpcError("WORKTREE_BRANCH_EXISTS", "The requested Git branch already exists.");
+        }
+        worktreeName = await this.resolveCreateDirName(repo.managedParent, branchName, params.name);
+      } else {
+        branchName = branchSpec.branch;
+        const exists4 = await this.localBranchExists(repo.mainRepoRoot, branchName, repo.filterOverrides, deadlineMs, signal);
+        if (!exists4) {
+          throw new RpcError("WORKTREE_BRANCH_NOT_FOUND", "The requested Git branch does not exist.");
+        }
+        if (worktrees.some((item) => item.branch === branchName)) {
+          throw new RpcError("WORKTREE_BRANCH_IN_USE", "The requested Git branch is already checked out in another worktree.");
+        }
+        worktreeName = await this.resolveCreateDirName(repo.managedParent, branchName, params.name);
+      }
+      if (!isSafeWorktreeName(worktreeName)) {
+        throw new RpcError("WORKTREE_INVALID_NAME", "The worktree directory name is invalid.");
+      }
+      let canonicalWorktreePath;
+      let headShortSha;
+      let createdByThisCall = true;
+      if (resolved.backend === "harness") {
+        if (this.harnessWorktreeRoute === void 0) {
+          throw new RpcError("WORKTREE_UNAVAILABLE", "The git-worktree plugin route is unavailable on this Host.");
+        }
+        const mainWorkspace = await this.harnessWorktreeRoute.resolveMainWorkspace(
+          repo.mainRepoRoot,
+          resolved.workspaceId,
+          signal
+        );
+        if (mainWorkspace === void 0) {
+          throw new RpcError("WORKSPACE_NOT_FOUND", "The main Git repository workspace must be registered in Harness.");
+        }
+        const routeBranch = branchSpec.mode === "existing" ? branchName : branchSpec.baseBranch ?? repo.currentBranch ?? startPoint;
+        const routeCutout = branchSpec.mode !== "existing";
+        const routeName = branchSpec.mode === "existing" ? params.name : worktreeName;
+        let routeResponse;
+        try {
+          routeResponse = await this.harnessWorktreeRoute.createWorktree({
+            workspaceId: mainWorkspace.workspaceId,
+            repoPath: mainWorkspace.repoPath,
+            branch: routeBranch,
+            ...routeCutout ? { cutout: true } : {},
+            ...routeName === void 0 ? {} : { name: routeName }
+          }, signal);
+        } catch (error62) {
+          if (error62 instanceof RpcError && (error62.code === "FEATURE_NOT_SUPPORTED" || error62.code === "INVALID_MESSAGE" || error62.code === "WORKSPACE_NOT_FOUND")) {
+            throw error62;
+          }
+          onMutated();
+          if (error62 instanceof RpcError) throw error62;
+          throw new RpcError("WORKTREE_FAILED", "Failed to create the Git worktree via plugin route.");
+        }
+        if (routeResponse.status === 404 || routeResponse.status === 503) {
+          throw new RpcError("WORKTREE_UNAVAILABLE", "The git-worktree plugin is unavailable on this Host.");
+        }
+        if (routeResponse.status !== 200) {
+          onMutated();
+          throw new RpcError("WORKTREE_FAILED", "Failed to create the Git worktree.");
+        }
+        let validated;
+        try {
+          validated = await validateWorktreeResult(repo.mainRepoRoot, routeResponse.json, signal);
+        } catch (error62) {
+          onMutated();
+          throw error62;
+        }
+        createdByThisCall = validated.created;
+        if (createdByThisCall) {
+          onMutated();
+        }
+        canonicalWorktreePath = validated.path;
+        worktreeName = basename10(canonicalWorktreePath);
+        let createdBranchOnDisk;
+        try {
+          const verified = await this.inspectCreatedWorktreeState(
+            repo.mainRepoRoot,
+            canonicalWorktreePath,
+            repo.filterOverrides,
+            deadlineMs,
+            signal
+          );
+          createdBranchOnDisk = verified.currentBranch;
+          headShortSha = verified.headShortSha;
+          if (branchSpec.mode === "existing") {
+            if (verified.currentBranch !== branchName) {
+              throw new RpcError("WORKTREE_FAILED", "The worktree plugin checked out an unexpected branch.");
+            }
+          } else if (branchSpec.mode === "create") {
+            if (verified.currentBranch !== branchName) {
+              if (createdByThisCall && verified.currentBranch !== void 0 && !await this.localBranchExists(repo.mainRepoRoot, branchName, repo.filterOverrides, deadlineMs, signal)) {
+                const renameRes = await this.runner.runGit(["branch", "-m", "--", verified.currentBranch, branchName], {
+                  cwd: repo.mainRepoRoot,
+                  allowTruncate: false,
+                  maxStdoutBytes: 4 * 1024,
+                  filterOverrides: repo.filterOverrides,
+                  deadlineMs,
+                  signal
+                });
+                if (renameRes.exitCode !== 0) {
+                  throw new RpcError("WORKTREE_FAILED", "Failed to rename the created worktree branch.");
+                }
+                createdBranchOnDisk = branchName;
+              } else {
+                branchName = verified.currentBranch ?? branchName;
+              }
+            }
+          } else {
+            branchName = verified.currentBranch ?? branchName;
+          }
+        } catch (error62) {
+          if (createdByThisCall) {
+            const rollback = await this.rollbackCreatedWorktree(
+              repo.mainRepoRoot,
+              canonicalWorktreePath,
+              branchSpec.mode === "existing" ? void 0 : createdBranchOnDisk,
+              repo.filterOverrides
+            );
+            if (rollback === "confirmed") onRolledBack();
+          }
+          throw error62;
+        }
+      } else {
+        await mkdir6(repo.managedParent, { recursive: true });
+        await assertSafeWorktreeLayout(repo.mainRepoRoot);
+        const targetPath = join19(repo.managedParent, worktreeName);
+        if (normalizeDirForCompare(dirname10(targetPath), this.platform) !== normalizeDirForCompare(repo.managedParent, this.platform)) {
+          throw new RpcError("WORKTREE_INVALID_NAME", "The worktree directory escapes the managed parent directory.");
+        }
+        const addArgs = branchSpec.mode === "existing" ? ["worktree", "add", "--", targetPath, branchName] : ["worktree", "add", "-b", branchName, "--", targetPath, startPoint];
+        const addResult = await this.runner.runGit(addArgs, {
+          cwd: repo.mainRepoRoot,
+          allowTruncate: false,
+          maxStdoutBytes: MAX_WORKTREE_STDOUT_BYTES,
+          filterOverrides: repo.filterOverrides,
+          deadlineMs,
+          signal
+        });
+        if (addResult.exitCode !== 0) {
+          throw new RpcError("WORKTREE_FAILED", "Failed to create the Git worktree.");
+        }
+        onMutated();
+        try {
+          const validated = await validateWorktreeResult(repo.mainRepoRoot, { path: targetPath, created: true }, signal);
+          canonicalWorktreePath = validated.path;
+          const verified = await this.inspectCreatedWorktreeState(
+            repo.mainRepoRoot,
+            canonicalWorktreePath,
+            repo.filterOverrides,
+            deadlineMs,
+            signal
+          );
+          headShortSha = verified.headShortSha;
+        } catch (error62) {
+          const rollback = await this.rollbackCreatedWorktree(
+            repo.mainRepoRoot,
+            targetPath,
+            branchSpec.mode === "existing" ? void 0 : branchName,
+            repo.filterOverrides
+          );
+          if (rollback === "confirmed") onRolledBack();
+          throw error62;
+        }
+      }
+      let workspaceId;
+      if (params.registerWorkspace !== false) {
+        try {
+          workspaceId = await this.authority.registerWorktreeWorkspace(
+            resolved.backend,
+            canonicalWorktreePath,
+            worktreeName,
+            resolved.workspaceId,
+            signal,
+            ...params.requireDedicatedWorkspace === true ? [{ requireDedicated: true }] : []
+          );
+          if (params.requireDedicatedWorkspace === true && (workspaceId === void 0 || workspaceId === resolved.workspaceId)) {
+            throw new RpcError(
+              resolved.backend === "codex" ? "WORKTREE_CODEX_UNSUPPORTED" : "WORKTREE_FAILED",
+              resolved.backend === "codex" ? "This CodeX App Server version does not support creating standalone project workspaces for Git worktrees." : "Failed to register a dedicated worktree workspace."
+            );
+          }
+        } catch (error62) {
+          if (createdByThisCall) {
+            const rollback = await this.rollbackCreatedWorktree(
+              repo.mainRepoRoot,
+              canonicalWorktreePath,
+              branchSpec.mode === "existing" ? void 0 : branchName,
+              repo.filterOverrides
+            );
+            if (rollback === "confirmed") onRolledBack();
+          }
+          if (error62 instanceof RpcError) throw error62;
+          throw new RpcError("WORKTREE_FAILED", "Failed to register the created worktree workspace.");
+        }
+      }
+      return {
+        backend: resolved.backend,
+        mainRepoPath: repo.mainRepoRoot,
+        worktreePath: canonicalWorktreePath,
+        worktreeName,
+        branch: branchName,
+        ...resolvedBaseBranch === void 0 ? {} : { baseBranch: resolvedBaseBranch },
+        ...headShortSha === void 0 ? {} : { headShortSha },
+        created: createdByThisCall,
+        ...workspaceId === void 0 ? {} : { workspaceId }
+      };
+    });
+  }
+  createSignal(deadlineMs) {
+    const remainingMs = this.runner.remainingTimeoutMs(deadlineMs);
+    return AbortSignal.any([this.runner.lifetime.signal, AbortSignal.timeout(remainingMs)]);
+  }
+  rememberOperation(operationId2, entry) {
+    this.operations.delete(operationId2);
+    this.operations.set(operationId2, entry);
+    while (this.operations.size > MAX_OPERATION_CACHE) {
+      const oldest = this.operations.keys().next().value;
+      if (oldest === void 0) break;
+      this.operations.delete(oldest);
+    }
+  }
+  async resolveTargetStrict(target3, signal) {
+    this.runner.assertLive();
+    let resolved;
+    try {
+      resolved = await this.authority.resolveTarget(target3, signal);
+    } catch (error62) {
+      this.runner.assertLive();
+      if (error62 instanceof RpcError) {
+        if (error62.code === "WORKTREE_CLOSED" || error62.code === "RPC_TIMEOUT" || error62.code.startsWith("WORKTREE_")) {
+          throw error62;
+        }
+      }
+      throw new RpcError("WORKTREE_UNAVAILABLE", "The target workspace or session is unavailable.");
+    }
+    this.runner.assertLive();
+    if (resolved === void 0 || resolved.workspacePath.length === 0 || !isAbsolute9(resolved.workspacePath)) {
+      throw new RpcError("WORKTREE_UNAVAILABLE", "The target workspace or session is unavailable.");
+    }
+    return resolved;
+  }
+  async requireReadyRepo(workspacePath, options) {
+    const repo = await this.verifyRepo(workspacePath, options);
+    if (repo.kind === "ready") return repo;
+    switch (repo.reason) {
+      case "not-git-repo":
+        throw new RpcError("WORKTREE_NOT_GIT_REPO", "The workspace is not a Git repository.");
+      case "bare-repo":
+        throw new RpcError("WORKTREE_UNSUPPORTED_REPO", "Bare Git repositories are not supported for worktrees.");
+      case "unsafe-repo":
+        throw new RpcError("WORKTREE_UNSAFE_REPO", "The Git repository failed safety verification.");
+      case "git-unavailable":
+        throw new RpcError("WORKTREE_UNAVAILABLE", "Git is unavailable on this Host.");
+    }
+  }
+  async verifyRepo(sourcePath, options) {
+    let rawInfo;
+    try {
+      rawInfo = await lstat7(sourcePath);
+    } catch {
+      return { kind: "invalid", reason: "not-git-repo" };
+    }
+    if (rawInfo.isSymbolicLink()) {
+      return { kind: "invalid", reason: "unsafe-repo" };
+    }
+    if (!rawInfo.isDirectory()) {
+      return { kind: "invalid", reason: "not-git-repo" };
+    }
+    let canonicalWorkspacePath;
+    try {
+      canonicalWorkspacePath = await validateWorkspaceDirectory(sourcePath);
+    } catch {
+      return { kind: "invalid", reason: "unsafe-repo" };
+    }
+    let revResult;
+    try {
+      revResult = await this.runner.runGit(
+        ["rev-parse", "--is-inside-work-tree", "--is-bare-repository", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"],
+        {
+          cwd: canonicalWorkspacePath,
+          allowTruncate: false,
+          maxStdoutBytes: 32 * 1024,
+          deadlineMs: options.deadlineMs,
+          signal: options.signal
+        }
+      );
+    } catch (error62) {
+      if (error62 instanceof RpcError) {
+        if (error62.code === "WORKTREE_UNAVAILABLE") {
+          return { kind: "invalid", reason: "git-unavailable", workspacePath: canonicalWorkspacePath };
+        }
+        if (error62.code === "WORKTREE_UNSAFE_REPO") {
+          return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+        }
+      }
+      throw error62;
+    }
+    if (revResult.exitCode !== 0) {
+      if (isBareRepoStderr(revResult.stderr)) {
+        return { kind: "invalid", reason: "bare-repo", workspacePath: canonicalWorkspacePath };
+      }
+      if (isNotGitRepoStderr(revResult.stderr)) {
+        return { kind: "invalid", reason: "not-git-repo", workspacePath: canonicalWorkspacePath };
+      }
+      throw new RpcError("WORKTREE_FAILED", "Failed to inspect the Git repository.");
+    }
+    const lines = splitOutputLines(revResult.stdout);
+    const isInsideWorkTree = lines[0] === "true";
+    const isBare = lines[1] === "true";
+    const rawToplevel = lines[2] ?? "";
+    const rawGitDir = lines[3] ?? "";
+    const rawCommonDir = lines[4] ?? "";
+    if (isBare) {
+      return { kind: "invalid", reason: "bare-repo", workspacePath: canonicalWorkspacePath };
+    }
+    if (!isInsideWorkTree || rawToplevel.length === 0 || rawGitDir.length === 0 || rawCommonDir.length === 0) {
+      return { kind: "invalid", reason: "not-git-repo", workspacePath: canonicalWorkspacePath };
+    }
+    let canonicalToplevel;
+    let canonicalCommonDir;
+    let canonicalGitDir;
+    try {
+      const toplevelStat = await lstat7(rawToplevel);
+      if (toplevelStat.isSymbolicLink() || !toplevelStat.isDirectory()) {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+      canonicalToplevel = await validateWorkspaceDirectory(rawToplevel);
+      if (this.platform === "win32" && process.platform === "win32") {
+        if (parse5(canonicalToplevel).root.toLowerCase() !== parse5(canonicalWorkspacePath).root.toLowerCase()) {
+          return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+        }
+      }
+      if (isPathOutside(relative6(canonicalToplevel, canonicalWorkspacePath))) {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+      const toplevelDotGitStat = await lstat7(join19(canonicalToplevel, ".git"));
+      if (toplevelDotGitStat.isSymbolicLink()) {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+      await this.runner.verifyGitDirOwnership(canonicalToplevel, rawGitDir, options.deadlineMs, options.signal);
+      const resolvedCommon = resolve10(canonicalWorkspacePath, rawCommonDir);
+      const commonStat = await lstat7(resolvedCommon);
+      if (commonStat.isSymbolicLink() || !commonStat.isDirectory()) {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+      canonicalCommonDir = await realpath9(resolvedCommon);
+      const gitDirStat = await lstat7(rawGitDir);
+      if (gitDirStat.isSymbolicLink() || !gitDirStat.isDirectory()) {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+      canonicalGitDir = await realpath9(rawGitDir);
+    } catch (error62) {
+      if (error62 instanceof RpcError && (error62.code === "WORKTREE_CLOSED" || error62.code === "RPC_TIMEOUT")) {
+        throw error62;
+      }
+      return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+    }
+    const commonBasename = this.platform === "win32" ? basename10(canonicalCommonDir).toLowerCase() : basename10(canonicalCommonDir);
+    if (commonBasename !== ".git") {
+      return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+    }
+    let mainRepoRoot;
+    try {
+      const candidateMain = dirname10(canonicalCommonDir);
+      const mainStat = await lstat7(candidateMain);
+      if (mainStat.isSymbolicLink() || !mainStat.isDirectory()) {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+      mainRepoRoot = await realpath9(candidateMain);
+      const mainDotGit = join19(mainRepoRoot, ".git");
+      const mainDotGitStat = await lstat7(mainDotGit);
+      if (mainDotGitStat.isSymbolicLink() || !mainDotGitStat.isDirectory()) {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+      const mainDotGitCanonical = await realpath9(mainDotGit);
+      if (normalizeDirForCompare(mainDotGitCanonical, this.platform) !== normalizeDirForCompare(canonicalCommonDir, this.platform)) {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+      await assertSafeWorktreeLayout(mainRepoRoot);
+    } catch (error62) {
+      if (error62 instanceof RpcError && (error62.code === "WORKTREE_CLOSED" || error62.code === "RPC_TIMEOUT")) {
+        throw error62;
+      }
+      return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+    }
+    const isWorktree = normalizeDirForCompare(canonicalGitDir, this.platform) !== normalizeDirForCompare(canonicalCommonDir, this.platform) || normalizeDirForCompare(canonicalToplevel, this.platform) !== normalizeDirForCompare(mainRepoRoot, this.platform);
+    if (isWorktree) {
+      try {
+        const dotGitStat = await lstat7(join19(canonicalToplevel, ".git"));
+        if (dotGitStat.isSymbolicLink() || !dotGitStat.isFile()) {
+          return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+        }
+      } catch {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+    }
+    const managedParent = join19(mainRepoRoot, ...MANAGED_PARENT_SEGMENTS);
+    const isManagedWorktree = isWorktree && normalizeDirForCompare(dirname10(canonicalToplevel), this.platform) === normalizeDirForCompare(managedParent, this.platform);
+    let filterOverrides;
+    try {
+      filterOverrides = await this.runner.collectFilterOverrides(canonicalWorkspacePath, options.deadlineMs, options.signal);
+    } catch (error62) {
+      if (error62 instanceof RpcError && error62.code === "WORKTREE_UNSAFE_REPO") {
+        return { kind: "invalid", reason: "unsafe-repo", workspacePath: canonicalWorkspacePath };
+      }
+      throw error62;
+    }
+    const [headResult, branchResult, statusResult2] = await Promise.all([
+      this.runner.runGit(["rev-parse", "--verify", "--quiet", "--short", "HEAD"], {
+        cwd: canonicalToplevel,
+        allowTruncate: false,
+        maxStdoutBytes: 1024,
+        filterOverrides,
+        deadlineMs: options.deadlineMs,
+        signal: options.signal
+      }),
+      this.runner.runGit(["symbolic-ref", "--quiet", "--short", "HEAD"], {
+        cwd: canonicalToplevel,
+        allowTruncate: false,
+        maxStdoutBytes: 1024,
+        filterOverrides,
+        deadlineMs: options.deadlineMs,
+        signal: options.signal
+      }),
+      options.includeDirty ? this.runner.runGit(
+        ["--literal-pathspecs", "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all", "--", "."],
+        {
+          cwd: canonicalToplevel,
+          allowTruncate: true,
+          maxStdoutBytes: WORKSPACE_GIT_MAX_STATUS_STDOUT_BYTES,
+          filterOverrides,
+          deadlineMs: options.deadlineMs,
+          signal: options.signal
+        }
+      ) : Promise.resolve(void 0)
+    ]);
+    const hasHead = headResult.exitCode === 0;
+    const rawSha = hasHead ? headResult.stdout.toString("utf8").trim() : "";
+    const headShortSha = rawSha.length > 0 ? rawSha.slice(0, 64) : void 0;
+    const rawBranch = branchResult.exitCode === 0 ? branchResult.stdout.toString("utf8").trim() : "";
+    const currentBranch = rawBranch.length > 0 ? rawBranch.slice(0, 256) : void 0;
+    let dirty = false;
+    let changedFilesCount = 0;
+    if (statusResult2 !== void 0 && statusResult2.exitCode === 0) {
+      const parsed = parsePorcelainZ(statusResult2.stdout, statusResult2.stdoutTruncated);
+      const nonIgnored = parsed.entries.filter((entry) => !(entry.x === "!" && entry.y === "!"));
+      changedFilesCount = nonIgnored.length;
+      dirty = changedFilesCount > 0 || parsed.truncated;
+      if (dirty && changedFilesCount === 0) changedFilesCount = 1;
+    }
+    return {
+      kind: "ready",
+      canonicalWorkspacePath,
+      canonicalToplevel,
+      mainRepoRoot,
+      canonicalCommonDir,
+      managedParent,
+      isWorktree,
+      isManagedWorktree,
+      hasHead,
+      headShortSha,
+      currentBranch,
+      dirty,
+      changedFilesCount,
+      filterOverrides
+    };
+  }
+  async listRepoWorktrees(repo, deadlineMs, signal) {
+    const result = await this.runner.runGit(["worktree", "list", "--porcelain", "-z"], {
+      cwd: repo.mainRepoRoot,
+      allowTruncate: true,
+      maxStdoutBytes: MAX_WORKTREE_STDOUT_BYTES,
+      filterOverrides: repo.filterOverrides,
+      deadlineMs,
+      signal
+    });
+    if (result.exitCode !== 0) {
+      throw new RpcError("WORKTREE_FAILED", "Failed to list repository worktrees.");
+    }
+    const { tokens } = splitNulTerminated(result.stdout);
+    const entries = [];
+    let current = {};
+    const flush = async () => {
+      if (current.path === void 0 || entries.length >= WORKSPACE_WORKTREE_MAX_WORKTREES) {
+        current = {};
+        return;
+      }
+      const rawPath = current.path;
+      const canonical = await realpath9(rawPath).catch(() => resolve10(rawPath));
+      const isMain = normalizeDirForCompare(canonical, this.platform) === normalizeDirForCompare(repo.mainRepoRoot, this.platform);
+      const managed = !isMain && normalizeDirForCompare(dirname10(canonical), this.platform) === normalizeDirForCompare(repo.managedParent, this.platform);
+      const isCurrent = normalizeDirForCompare(canonical, this.platform) === normalizeDirForCompare(repo.canonicalToplevel, this.platform);
+      const headShortSha = current.head && /^[0-9a-f]{7,64}$/i.test(current.head) && !/^0+$/.test(current.head) ? current.head.slice(0, 7) : void 0;
+      entries.push({
+        path: canonical,
+        ...current.branch === void 0 ? {} : { branch: current.branch },
+        ...headShortSha === void 0 ? {} : { headShortSha },
+        isMain,
+        managed,
+        isCurrent
+      });
+      current = {};
+    };
+    for (const token of tokens) {
+      if (token.length === 0) {
+        await flush();
+        continue;
+      }
+      if (token.startsWith("worktree ")) {
+        current.path = token.slice("worktree ".length);
+      } else if (token.startsWith("HEAD ")) {
+        current.head = token.slice("HEAD ".length);
+      } else if (token.startsWith("branch ")) {
+        const ref = token.slice("branch ".length);
+        current.branch = ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : ref;
+      } else if (token === "bare") {
+        current.bare = true;
+      }
+    }
+    await flush();
+    return entries;
+  }
+  async listRepoBranches(repo, deadlineMs, signal) {
+    const result = await this.runner.runGit(
+      ["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)%09%(HEAD)", "refs/heads"],
+      {
+        cwd: repo.mainRepoRoot,
+        allowTruncate: true,
+        maxStdoutBytes: MAX_WORKTREE_STDOUT_BYTES,
+        filterOverrides: repo.filterOverrides,
+        deadlineMs,
+        signal
+      }
+    );
+    if (result.exitCode !== 0) {
+      throw new RpcError("WORKTREE_FAILED", "Failed to list repository branches.");
+    }
+    const lines = splitOutputLines(result.stdout);
+    const branches = [];
+    for (const line of lines) {
+      if (line.length === 0) continue;
+      const tabIndex = line.indexOf("	");
+      const name2 = (tabIndex >= 0 ? line.slice(0, tabIndex) : line).slice(0, 256);
+      const mark = tabIndex >= 0 ? line.slice(tabIndex + 1).trim() : "";
+      if (name2.length === 0) continue;
+      branches.push({ name: name2, current: mark === "*" });
+      if (branches.length >= WORKSPACE_WORKTREE_MAX_BRANCHES) break;
+    }
+    return branches;
+  }
+  async assertValidBranchName(branch, mainRepoRoot, filterOverrides, deadlineMs, signal) {
+    if (!worktreeBranchNameSchema.safeParse(branch).success) {
+      throw new RpcError("WORKTREE_INVALID_BRANCH", "The requested Git branch name is invalid.");
+    }
+    const check2 = await this.runner.runGit(["check-ref-format", "--branch", branch], {
+      cwd: mainRepoRoot,
+      allowTruncate: false,
+      maxStdoutBytes: 1024,
+      filterOverrides,
+      deadlineMs,
+      signal
+    });
+    if (check2.exitCode !== 0) {
+      throw new RpcError("WORKTREE_INVALID_BRANCH", "The requested Git branch name is invalid.");
+    }
+  }
+  async localBranchExists(mainRepoRoot, branch, filterOverrides, deadlineMs, signal) {
+    const res = await this.runner.runGit(["show-ref", "--verify", "--quiet", `refs/heads/${branch}`], {
+      cwd: mainRepoRoot,
+      allowTruncate: false,
+      maxStdoutBytes: 1024,
+      filterOverrides,
+      deadlineMs,
+      signal
+    });
+    return res.exitCode === 0;
+  }
+  async deriveAutoBranchAndName(mainRepoRoot, managedParent, slug, explicitName, filterOverrides, deadlineMs, signal) {
+    if (explicitName !== void 0) {
+      if (!worktreeDirNameSchema.safeParse(explicitName).success) {
+        throw new RpcError("WORKTREE_INVALID_NAME", "The worktree directory name is invalid.");
+      }
+      if (await pathExistsLstat(join19(managedParent, explicitName))) {
+        throw new RpcError("WORKTREE_ALREADY_EXISTS", "A worktree with this name already exists.");
+      }
+    }
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const hex3 = randomBytes17(3).toString("hex");
+      const candidateBranch = `wt/${slug}-${hex3}`.slice(0, 128);
+      if (!isSafeGitBranchName(candidateBranch)) continue;
+      const check2 = await this.runner.runGit(["check-ref-format", "--branch", candidateBranch], {
+        cwd: mainRepoRoot,
+        allowTruncate: false,
+        maxStdoutBytes: 1024,
+        filterOverrides,
+        deadlineMs,
+        signal
+      });
+      if (check2.exitCode !== 0) continue;
+      const branchExists = await this.localBranchExists(mainRepoRoot, candidateBranch, filterOverrides, deadlineMs, signal);
+      if (branchExists) continue;
+      const candidateDir = explicitName ?? sanitizeWorktreeDirName(`${slug}-${hex3}`);
+      if (explicitName === void 0 && await pathExistsLstat(join19(managedParent, candidateDir))) {
+        continue;
+      }
+      return { branchName: candidateBranch, worktreeName: candidateDir };
+    }
+    throw new RpcError("WORKTREE_FAILED", "Could not allocate a unique worktree branch and directory name.");
+  }
+  async resolveCreateDirName(managedParent, branchName, explicitName) {
+    if (explicitName !== void 0) {
+      if (!worktreeDirNameSchema.safeParse(explicitName).success) {
+        throw new RpcError("WORKTREE_INVALID_NAME", "The worktree directory name is invalid.");
+      }
+      if (await pathExistsLstat(join19(managedParent, explicitName))) {
+        throw new RpcError("WORKTREE_ALREADY_EXISTS", "A worktree with this name already exists.");
+      }
+      return explicitName;
+    }
+    const base = sanitizeWorktreeDirName(branchName);
+    if (!await pathExistsLstat(join19(managedParent, base))) {
+      return base;
+    }
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const hex3 = randomBytes17(3).toString("hex");
+      const candidate = sanitizeWorktreeDirName(`${base.slice(0, 100)}-${hex3}`);
+      if (!await pathExistsLstat(join19(managedParent, candidate))) {
+        return candidate;
+      }
+    }
+    throw new RpcError("WORKTREE_ALREADY_EXISTS", "A worktree directory with this name already exists.");
+  }
+  async inspectCreatedWorktreeState(mainRepoRoot, canonicalWorktreePath, filterOverrides, deadlineMs, signal) {
+    const [headResult, branchResult] = await Promise.all([
+      this.runner.runGit(["rev-parse", "--verify", "--quiet", "--short", "HEAD"], {
+        cwd: canonicalWorktreePath,
+        allowTruncate: false,
+        maxStdoutBytes: 1024,
+        filterOverrides,
+        deadlineMs,
+        signal
+      }),
+      this.runner.runGit(["symbolic-ref", "--quiet", "--short", "HEAD"], {
+        cwd: canonicalWorktreePath,
+        allowTruncate: false,
+        maxStdoutBytes: 1024,
+        filterOverrides,
+        deadlineMs,
+        signal
+      })
+    ]);
+    const rawHead = headResult.exitCode === 0 ? headResult.stdout.toString("utf8").trim() : "";
+    const rawBranch = branchResult.exitCode === 0 ? branchResult.stdout.toString("utf8").trim() : "";
+    void mainRepoRoot;
+    return {
+      ...rawHead.length > 0 ? { headShortSha: rawHead.slice(0, 64) } : {},
+      ...rawBranch.length > 0 ? { currentBranch: rawBranch.slice(0, 256) } : {}
+    };
+  }
+  async rollbackCreatedWorktree(mainRepoRoot, worktreePath, createdBranch, filterOverrides) {
+    const rollbackSignal = AbortSignal.timeout(5e3);
+    let worktreeRemoved = false;
+    try {
+      const removeRes = await this.runner.runGit(["worktree", "remove", "--force", "--", worktreePath], {
+        cwd: mainRepoRoot,
+        allowTruncate: false,
+        maxStdoutBytes: 8 * 1024,
+        filterOverrides,
+        signal: rollbackSignal
+      });
+      if (removeRes.exitCode === 0) {
+        worktreeRemoved = true;
+      }
+    } catch {
+      worktreeRemoved = false;
+    }
+    if (!worktreeRemoved) {
+      const stillExists = await pathExistsLstat(worktreePath);
+      if (!stillExists) {
+        try {
+          const listRes = await this.runner.runGit(["worktree", "list", "--porcelain", "-z"], {
+            cwd: mainRepoRoot,
+            allowTruncate: true,
+            maxStdoutBytes: MAX_WORKTREE_STDOUT_BYTES,
+            filterOverrides,
+            signal: rollbackSignal
+          });
+          if (listRes.exitCode === 0) {
+            const { tokens } = splitNulTerminated(listRes.stdout);
+            const normalizedTarget = normalizeDirForCompare(resolve10(worktreePath), this.platform);
+            const listed = tokens.some((token) => token.startsWith("worktree ") && normalizeDirForCompare(resolve10(token.slice("worktree ".length)), this.platform) === normalizedTarget);
+            worktreeRemoved = !listed;
+          }
+        } catch {
+          worktreeRemoved = false;
+        }
+      }
+    }
+    let branchRemoved = true;
+    if (createdBranch !== void 0 && isSafeGitBranchName(createdBranch)) {
+      branchRemoved = false;
+      try {
+        const delRes = await this.runner.runGit(["branch", "-D", "--", createdBranch], {
+          cwd: mainRepoRoot,
+          allowTruncate: false,
+          maxStdoutBytes: 4 * 1024,
+          filterOverrides,
+          signal: rollbackSignal
+        });
+        if (delRes.exitCode === 0) {
+          branchRemoved = true;
+        }
+      } catch {
+        branchRemoved = false;
+      }
+      if (!branchRemoved) {
+        try {
+          const showRes = await this.runner.runGit(["show-ref", "--verify", "--quiet", `refs/heads/${createdBranch}`], {
+            cwd: mainRepoRoot,
+            allowTruncate: false,
+            maxStdoutBytes: 1024,
+            filterOverrides,
+            signal: rollbackSignal
+          });
+          if (showRes.exitCode === 1) {
+            branchRemoved = true;
+          }
+        } catch {
+          branchRemoved = false;
+        }
+      }
+    }
+    return worktreeRemoved && branchRemoved ? "confirmed" : "unknown";
+  }
+};
+async function assertSafeWorktreeLayout(mainRepoRoot) {
+  try {
+    await assertSafeLayout(mainRepoRoot);
+  } catch {
+    throw new RpcError("WORKTREE_UNSAFE_REPO", "The worktree directory layout failed safety verification.");
+  }
+}
+async function pathExistsLstat(targetPath) {
+  try {
+    await lstat7(targetPath);
+    return true;
+  } catch (error62) {
+    if (error62.code === "ENOENT") return false;
+    return true;
+  }
+}
+function splitOutputLines(buffer3) {
+  return buffer3.toString("utf8").replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
+}
+function sanitizeSlug(raw) {
+  const cleaned = raw.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "").replace(/[.-]+$/, "").slice(0, 48).replace(/[.-]+$/, "");
+  return cleaned.length > 0 ? cleaned : "session";
+}
+function sanitizeWorktreeDirName(raw) {
+  const cleaned = raw.replace(/\//g, "-").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "").replace(/-+/g, "-").slice(0, 120).replace(/[.-]+$/, "");
+  if (cleaned.length > 0 && isSafeWorktreeName(cleaned)) {
+    return cleaned;
+  }
+  return `wt-${randomBytes17(3).toString("hex")}`;
+}
+function createFingerprint(params) {
+  return createHash10("sha256").update(JSON.stringify([
+    params.target,
+    params.branchSpec,
+    params.name ?? null,
+    params.registerWorkspace ?? null,
+    params.requireDedicatedWorkspace ?? null
+  ])).digest("hex");
+}
+
 // packages/plugin/src/workspace-upload.ts
 import { randomUUID as randomUUID19 } from "node:crypto";
 import { constants as constants8 } from "node:fs";
-import { link as link2, lstat as lstat7, open as open8, realpath as realpath9, stat as stat9, unlink as unlink2 } from "node:fs/promises";
-import { extname, isAbsolute as isAbsolute9, join as join19 } from "node:path";
+import { link as link2, lstat as lstat8, open as open8, realpath as realpath10, stat as stat9, unlink as unlink2 } from "node:fs/promises";
+import { extname, isAbsolute as isAbsolute10, join as join20 } from "node:path";
 
 // packages/plugin/src/workspace-upload-budget.ts
 import { statfs } from "node:fs/promises";
@@ -117376,12 +119416,12 @@ var WorkspaceUploadHost = class {
     if (this.uploads.size >= 2) throw failure3("UPLOAD_LIMIT");
     const sourceRoot = await this.sessionRoot(p.sessionId);
     this.assertLive();
-    if (!sourceRoot || !isAbsolute9(sourceRoot)) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
-    const root2 = await realpath9(sourceRoot);
+    if (!sourceRoot || !isAbsolute10(sourceRoot)) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
+    const root2 = await realpath10(sourceRoot);
     const directory = await stat9(root2);
     if (!directory.isDirectory()) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
     const reservation = await this.budget.reserve(root2, directory.dev, p.sessionId, p.totalBytes);
-    const temp = join19(root2, `.dsh-upload-${randomUUID19()}.part`);
+    const temp = join20(root2, `.dsh-upload-${randomUUID19()}.part`);
     let handle;
     try {
       handle = await open8(temp, constants8.O_CREAT | constants8.O_EXCL | constants8.O_RDWR | (constants8.O_NOFOLLOW ?? 0), 384);
@@ -117443,7 +119483,7 @@ var WorkspaceUploadHost = class {
     await this.validateRoot(upload);
     await upload.handle.sync();
     const original = await upload.handle.stat();
-    const temp = await lstat7(upload.temp);
+    const temp = await lstat8(upload.temp);
     if (!temp.isFile() || temp.dev !== original.dev || temp.ino !== original.ino || temp.size !== upload.totalBytes) throw failure3("UPLOAD_WORKSPACE_CHANGED");
     const extension2 = extname(upload.name);
     const stem = upload.name.slice(0, upload.name.length - extension2.length);
@@ -117451,7 +119491,7 @@ var WorkspaceUploadHost = class {
       await this.validateRoot(upload);
       const name2 = suffix === 0 ? upload.name : `${stem} (${suffix})${extension2}`;
       try {
-        await link2(upload.temp, join19(upload.root, name2));
+        await link2(upload.temp, join20(upload.root, name2));
       } catch (error62) {
         if (error62.code === "EEXIST") continue;
         throw error62;
@@ -117503,11 +119543,11 @@ var WorkspaceUploadHost = class {
     if (recheckAuthority) {
       const current = await this.sessionRoot(upload.sessionId);
       this.assertLive();
-      if (current !== upload.sourceRoot || await realpath9(current) !== upload.root) throw failure3("UPLOAD_WORKSPACE_CHANGED");
+      if (current !== upload.sourceRoot || await realpath10(current) !== upload.root) throw failure3("UPLOAD_WORKSPACE_CHANGED");
       upload.authorityCheckedAt = this.now();
       upload.authorityBytes = upload.received;
     }
-    if (await realpath9(upload.root) !== upload.root) throw failure3("UPLOAD_WORKSPACE_CHANGED");
+    if (await realpath10(upload.root) !== upload.root) throw failure3("UPLOAD_WORKSPACE_CHANGED");
     const directory = await stat9(upload.root);
     if (!directory.isDirectory() || directory.dev !== upload.dev || directory.ino !== upload.ino) throw failure3("UPLOAD_WORKSPACE_CHANGED");
   }
@@ -117517,8 +119557,8 @@ var WorkspaceUploadHost = class {
     const original = await upload.handle.stat().catch(() => void 0);
     await upload.handle.close().catch(() => void 0);
     try {
-      const root2 = await lstat7(upload.root);
-      const temp = await lstat7(upload.temp);
+      const root2 = await lstat8(upload.root);
+      const temp = await lstat8(upload.temp);
       if (original && root2.isDirectory() && root2.dev === upload.dev && root2.ino === upload.ino && temp.isFile() && temp.dev === original.dev && temp.ino === original.ino) await unlink2(upload.temp);
     } catch {
     }
@@ -117835,8 +119875,8 @@ var TransportUpgradeHost = class {
     }
     let answerResolve;
     let answerReject;
-    const answerReady = new Promise((resolve12, reject) => {
-      answerResolve = resolve12;
+    const answerReady = new Promise((resolve14, reject) => {
+      answerResolve = resolve14;
       answerReject = reject;
     });
     const rtc = new RtcDataChannelTransport({
@@ -117960,7 +120000,7 @@ var TransportUpgradeHost = class {
         const details2 = await attempt.rtc.connectionDetails().catch(() => void 0);
         verifiedMode = details2?.mode;
         if (verifiedMode !== void 0) break;
-        if (i < 4) await new Promise((resolve12) => setTimeout(resolve12, 40));
+        if (i < 4) await new Promise((resolve14) => setTimeout(resolve14, 40));
       }
       if (this.closed || this.candidate !== attempt) {
         await this.disposeAttempt(attempt, true);
@@ -118076,6 +120116,7 @@ var apiMethods = /* @__PURE__ */ new Set([
   ...sessionTransferMethods,
   ...attentionRpcMethods,
   ...WORKSPACE_GIT_METHODS,
+  ...WORKSPACE_WORKTREE_METHODS,
   "harness.transport.describe",
   "remote.secure.negotiate",
   "dsh.web.open",
@@ -118138,7 +120179,7 @@ var HOST_CAPABILITIES = [
   "agent.acp.transfer.v1"
 ];
 var RpcRouter = class {
-  constructor(maxPending = 128, logger2, _reserved, harnessRemote, capabilities = () => HOST_CAPABILITIES, codex, acp, loopback, workspaceTypes, pluginRoute, workspaceUpload, compaction, lanUpload, transportUpgrade, sessionTransfer, dshWeb, lanWeb, sameLinkIpv6Endpoints, workspaceGit, attention, enableLargeSecureMessages) {
+  constructor(maxPending = 128, logger2, _reserved, harnessRemote, capabilities = () => HOST_CAPABILITIES, codex, acp, loopback, workspaceTypes, pluginRoute, workspaceUpload, compaction, lanUpload, transportUpgrade, sessionTransfer, dshWeb, lanWeb, sameLinkIpv6Endpoints, workspaceGit, attention, workspaceWorktree, enableLargeSecureMessages) {
     this.maxPending = maxPending;
     this.logger = logger2;
     this.harnessRemote = harnessRemote;
@@ -118158,6 +120199,7 @@ var RpcRouter = class {
     this.sameLinkIpv6Endpoints = sameLinkIpv6Endpoints;
     this.workspaceGit = workspaceGit;
     this.attention = attention;
+    this.workspaceWorktree = workspaceWorktree;
     this.enableLargeSecureMessages = enableLargeSecureMessages;
   }
   active = 0;
@@ -118174,7 +120216,8 @@ var RpcRouter = class {
       this.lanUpload?.closeAll(),
       this.transportUpgrade?.closeAll(),
       this.dshWeb?.dispose(),
-      this.workspaceGit?.closeAll()
+      this.workspaceGit?.closeAll(),
+      this.workspaceWorktree?.close()
     ]);
   }
   async handle(message) {
@@ -118255,6 +120298,7 @@ var RpcRouter = class {
           ...this.compaction === void 0 ? [] : [REMOTE_COMPACTION_CAPABILITY],
           ...this.workspaceUpload === void 0 || !hostCapabilities.includes("workspace.upload.v1") ? [] : [BINARY_UPLOAD_CAPABILITY, ...this.lanUpload ? [LAN_UPLOAD_CAPABILITY] : []],
           ...this.workspaceGit === void 0 ? [] : [WORKSPACE_GIT_CAPABILITY, WORKSPACE_GIT_TURN_CAPABILITY],
+          ...this.workspaceWorktree === void 0 ? [] : [WORKSPACE_WORKTREE_CAPABILITY],
           ...this.sessionTransfer?.capabilities() ?? [],
           ...this.lanWeb?.available() ? [DSH_WEB_LAN_CAPABILITY] : [],
           ...this.lanWeb?.available() && this.sameLinkIpv6Endpoints && process.platform === "linux" ? [DSH_WEB_LAN_IPV6_CAPABILITY] : [],
@@ -118392,6 +120436,22 @@ var RpcRouter = class {
       case "workspace.git.turns": {
         if (!this.workspaceGit) throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace Git is unavailable on this Host.");
         return this.workspaceGit.turns(params);
+      }
+      case "workspace.worktree.inspect": {
+        if (!this.workspaceWorktree) throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace worktree is unavailable on this Host.");
+        return this.workspaceWorktree.inspect(params);
+      }
+      case "workspace.worktree.list": {
+        if (!this.workspaceWorktree) throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace worktree is unavailable on this Host.");
+        return this.workspaceWorktree.list(params);
+      }
+      case "workspace.worktree.create": {
+        if (!this.workspaceWorktree) throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace worktree is unavailable on this Host.");
+        return this.workspaceWorktree.create(params);
+      }
+      case "workspace.worktree.remove": {
+        if (!this.workspaceWorktree) throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace worktree is unavailable on this Host.");
+        return this.workspaceWorktree.remove(params);
       }
       case "plugin.route.call":
         return this.requirePluginRoute().call(params);
@@ -118722,7 +120782,7 @@ var HostServerConnection = class {
     let invalidControl = false;
     let socketError;
     let messageQueue = Promise.resolve();
-    await new Promise((resolve12, reject) => {
+    await new Promise((resolve14, reject) => {
       let settled = false;
       let closing = false;
       let upgradeTimer;
@@ -118765,7 +120825,7 @@ var HostServerConnection = class {
         const preserve = this.config.reconnect.enabled && !this.stopped && !this.reconnectRequested && (error62 === void 0 ? retainOnClose : isRetryable(error62)) && !invalidControl && !TERMINAL_AUTH_ERRORS.has(this.terminalError ?? "") && [...this.tunnels.values()].some((tunnel) => tunnel.lease?.canDetach());
         const cleanup = preserve ? Promise.all([...this.tunnels.values()].filter((tunnel) => !tunnel.lease?.canDetach()).map((tunnel) => this.dropTunnel(tunnel.connectionId))) : this.dropTunnels();
         const invalidate = reroute || !acknowledged && !this.stopped && error62 !== void 0 ? this.api.forgetHostGateway() : Promise.resolve();
-        void Promise.allSettled([invalidate, cleanup]).finally(() => error62 === void 0 ? resolve12() : reject(error62));
+        void Promise.allSettled([invalidate, cleanup]).finally(() => error62 === void 0 ? resolve14() : reject(error62));
       };
       let forceDrainWake;
       const handleClose = (event2, forced = false) => {
@@ -118787,9 +120847,9 @@ var HostServerConnection = class {
             let drainTimer;
             await Promise.race([
               messageQueue.catch(() => void 0),
-              new Promise((resolve13) => {
-                forceDrainWake = resolve13;
-                drainTimer = setTimeout(resolve13, 50);
+              new Promise((resolve15) => {
+                forceDrainWake = resolve15;
+                drainTimer = setTimeout(resolve15, 50);
               })
             ]);
             if (drainTimer !== void 0) clearTimeout(drainTimer);
@@ -119700,7 +121760,7 @@ var HostServerConnection = class {
     const socket = this.createWebSocket(assignment.relayEndpoint);
     socket.binaryType = "arraybuffer";
     tunnel.dataSocket = socket;
-    const opening = new Promise((resolve12, reject) => {
+    const opening = new Promise((resolve14, reject) => {
       let settled = false;
       const timer2 = setTimeout(() => finish(new Error("Relay data attach timed out")), 15e3);
       const finish = (error62) => {
@@ -119710,7 +121770,7 @@ var HostServerConnection = class {
         if (tunnel.abortDataSocketOpen === abort) tunnel.abortDataSocketOpen = void 0;
         if (tunnel.dataSocketOpening === opening) tunnel.dataSocketOpening = void 0;
         if (error62 === void 0) {
-          resolve12();
+          resolve14();
         } else {
           if (!tunnel.dataReady) this.retireDataSocket(tunnel, socket);
           reject(error62);
@@ -119857,14 +121917,14 @@ var HostServerConnection = class {
   }
   waitBeforeRetry() {
     const delay2 = Math.round(Math.random() * this.config.reconnect.maxDelayMs);
-    return new Promise((resolve12) => {
+    return new Promise((resolve14) => {
       const timer2 = setTimeout(() => {
         this.retryWake = void 0;
-        resolve12();
+        resolve14();
       }, delay2);
       this.retryWake = () => {
         clearTimeout(timer2);
-        resolve12();
+        resolve14();
       };
     });
   }
@@ -120229,25 +122289,25 @@ function closeCode(code) {
 // packages/plugin/src/harness-remote-bridge.ts
 import { randomUUID as randomUUID20 } from "node:crypto";
 import { homedir as homedir10 } from "node:os";
-import { lstat as lstat8, realpath as realpath11, stat as stat11 } from "node:fs/promises";
-import { dirname as dirname11, isAbsolute as isAbsolute11, join as join21, parse as parse6, relative as relative6, resolve as resolve11, sep as sep5 } from "node:path";
+import { lstat as lstat9, realpath as realpath12, stat as stat11 } from "node:fs/promises";
+import { dirname as dirname12, isAbsolute as isAbsolute12, join as join22, parse as parse7, relative as relative7, resolve as resolve12, sep as sep5 } from "node:path";
 
 // packages/plugin/src/remote-directory-browser.ts
-import { mkdir as mkdir6, realpath as realpath10, readdir as readdir6, stat as stat10 } from "node:fs/promises";
+import { mkdir as mkdir7, realpath as realpath11, readdir as readdir6, stat as stat10 } from "node:fs/promises";
 import { homedir as homedir9, platform as platform2 } from "node:os";
-import { basename as basename9, dirname as dirname10, isAbsolute as isAbsolute10, join as join20, parse as parse5, resolve as resolve10 } from "node:path";
+import { basename as basename11, dirname as dirname11, isAbsolute as isAbsolute11, join as join21, parse as parse6, resolve as resolve11 } from "node:path";
 var MAX_ENTRIES = 500;
 async function ensureHostWorkspaceDirectory(path) {
   const validPath = await assertAllowedWorkspacePath(path);
-  await mkdir6(validPath, { recursive: true });
+  await mkdir7(validPath, { recursive: true });
 }
 async function createHostChildDirectory(parent, name2) {
-  if (typeof parent !== "string" || !isAbsolute10(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
+  if (typeof parent !== "string" || !isAbsolute11(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
     throw new RpcError("INVALID_MESSAGE", "Invalid parent path or folder name.");
   }
   try {
-    const target3 = join20(await realpath10(parent), name2);
-    await mkdir6(target3);
+    const target3 = join21(await realpath11(parent), name2);
+    await mkdir7(target3);
     return target3;
   } catch (error62) {
     if (error62.code === "EEXIST") throw new RpcError("ALREADY_EXISTS", "The name is already in use.");
@@ -120256,14 +122316,14 @@ async function createHostChildDirectory(parent, name2) {
 }
 async function listRemoteDirectory(path, signal) {
   signal?.throwIfAborted();
-  const home = resolve10(homedir9());
-  const target3 = path === void 0 || path.trim() === "" ? home : resolve10(path);
-  if (!isAbsolute10(target3)) throw new Error("The remote directory path must be absolute.");
+  const home = resolve11(homedir9());
+  const target3 = path === void 0 || path.trim() === "" ? home : resolve11(path);
+  if (!isAbsolute11(target3)) throw new Error("The remote directory path must be absolute.");
   const rows = await readdir6(target3, { withFileTypes: true });
   const directories = [];
   for (const row of rows) {
     signal?.throwIfAborted();
-    const child = resolve10(target3, row.name);
+    const child = resolve11(target3, row.name);
     let directory = row.isDirectory();
     if (!directory && row.isSymbolicLink()) directory = await stat10(child).then((value) => value.isDirectory()).catch(() => false);
     if (!directory) continue;
@@ -120279,16 +122339,16 @@ async function listRemoteDirectory(path, signal) {
   };
 }
 function crumbs(path) {
-  const root2 = parse5(path).root;
+  const root2 = parse6(path).root;
   const result = [{ name: root2, path: root2, hidden: false }];
   const segments = [];
   let current = path;
   while (current !== root2) {
-    segments.unshift(basename9(current));
-    current = dirname10(current);
+    segments.unshift(basename11(current));
+    current = dirname11(current);
   }
   for (const segment of segments) {
-    current = resolve10(current, segment);
+    current = resolve11(current, segment);
     result.push({ name: segment, path: current, hidden: false });
   }
   return result;
@@ -120823,7 +122883,7 @@ function waitWithSignal(promise2, signal) {
   if (signal.aborted) {
     return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
   }
-  return new Promise((resolve12, reject) => {
+  return new Promise((resolve14, reject) => {
     let settled = false;
     const onAbort = () => {
       if (settled) return;
@@ -120836,7 +122896,7 @@ function waitWithSignal(promise2, signal) {
         if (settled) return;
         settled = true;
         signal.removeEventListener("abort", onAbort);
-        resolve12(value);
+        resolve14(value);
       },
       (error62) => {
         if (settled) return;
@@ -121546,12 +123606,12 @@ var HarnessRemoteBridge = class {
     } catch (error62) {
       if (!await this.canUseIdleRemoteEvents(error62, signal)) throw error62;
       yield { type: "ready", clientId: randomUUID20(), host: { home: homedir10() } };
-      await new Promise((resolve12) => {
+      await new Promise((resolve14) => {
         if (signal.aborted) {
-          resolve12();
+          resolve14();
           return;
         }
-        signal.addEventListener("abort", () => resolve12(), { once: true });
+        signal.addEventListener("abort", () => resolve14(), { once: true });
       });
       return;
     }
@@ -121739,8 +123799,8 @@ var HarnessRemoteBridge = class {
     const transferId2 = randomUUID20();
     const totalChunks = Math.ceil(bytes.byteLength / HARNESS_API_TRANSFER_CHUNK_BYTES);
     let finish;
-    const completed = new Promise((resolve12, reject) => {
-      finish = (error62) => error62 === void 0 ? resolve12() : reject(error62);
+    const completed = new Promise((resolve14, reject) => {
+      finish = (error62) => error62 === void 0 ? resolve14() : reject(error62);
     });
     void completed.catch(() => void 0);
     const transfer = this.transfers.registerOutgoing(transferId2, bytes, totalChunks, finish);
@@ -121775,10 +123835,10 @@ var HarnessRemoteBridge = class {
     let path;
     try {
       path = this.attachmentHostPath(reference);
-      if (path !== void 0 && isAbsolute11(path)) {
-        const info = await lstat8(path);
+      if (path !== void 0 && isAbsolute12(path)) {
+        const info = await lstat9(path);
         if (!info.isSymbolicLink() && info.isFile() && info.size === reference.bytes) {
-          path = await realpath11(path);
+          path = await realpath12(path);
         } else {
           path = void 0;
         }
@@ -121786,7 +123846,7 @@ var HarnessRemoteBridge = class {
     } catch {
       throw deny();
     }
-    if (path === void 0 || !isAbsolute11(path)) throw deny();
+    if (path === void 0 || !isAbsolute12(path)) throw deny();
     if (endpoint === "workspaceFiles/readAll" && reference.bytes > MAX_READ_BYTES2) {
       throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
     }
@@ -121836,8 +123896,8 @@ var HarnessRemoteBridge = class {
     let safeRel;
     if (rawBaseFile !== void 0) {
       const path = typeof args.path === "string" ? args.path : "";
-      const relative7 = path.replaceAll("\\", "/");
-      if (relative7.length === 0 || relative7.startsWith("/") || /^[a-z][a-z\d+.-]*:/iu.test(relative7) || relative7.includes("\0")) {
+      const relative9 = path.replaceAll("\\", "/");
+      if (relative9.length === 0 || relative9.startsWith("/") || /^[a-z][a-z\d+.-]*:/iu.test(relative9) || relative9.includes("\0")) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
       const baseSegments = process.platform === "win32" ? rawBaseFile.replaceAll("\\", "/").split("/") : rawBaseFile.split("/");
@@ -121845,9 +123905,9 @@ var HarnessRemoteBridge = class {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
       const safeBaseRel = await this.verifyWorkspacePathContainment(sessionWorkspace.root, rawBaseFile, endpoint, sessionWorkspace.cwd);
-      const baseCandidate = resolve11(sessionWorkspace.root, safeBaseRel);
-      const baseDir = dirname11(baseCandidate);
-      const targetCandidate = resolve11(baseDir, path);
+      const baseCandidate = resolve12(sessionWorkspace.root, safeBaseRel);
+      const baseDir = dirname12(baseCandidate);
+      const targetCandidate = resolve12(baseDir, path);
       safeRel = await this.verifyWorkspacePathContainment(sessionWorkspace.root, targetCandidate, endpoint, sessionWorkspace.cwd, completeByteRead);
     } else {
       const path = typeof args.path === "string" ? args.path : ".";
@@ -121895,7 +123955,7 @@ var HarnessRemoteBridge = class {
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "authority-unavailable");
     }
     try {
-      const root2 = await realpath11(cwd2);
+      const root2 = await realpath12(cwd2);
       const info = await stat11(root2);
       if (!info.isDirectory()) {
         throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "root-invalid");
@@ -121913,40 +123973,40 @@ var HarnessRemoteBridge = class {
    * unchanged: the canonical target must stay inside the canonical root.
    */
   async verifyWorkspacePathContainment(root2, path, endpoint, cwd2 = root2, completeByteRead = false) {
-    const supplied = isAbsolute11(path) ? resolve11(path) : resolve11(root2, path);
-    const cwdRelative = relative6(resolve11(cwd2), supplied);
-    const candidate = isAbsolute11(path) && !isPathOutside3(cwdRelative) ? resolve11(root2, cwdRelative) : supplied;
+    const supplied = isAbsolute12(path) ? resolve12(path) : resolve12(root2, path);
+    const cwdRelative = relative7(resolve12(cwd2), supplied);
+    const candidate = isAbsolute12(path) && !isPathOutside4(cwdRelative) ? resolve12(root2, cwdRelative) : supplied;
     if (process.platform === "win32") {
-      const rootDrive = parse6(root2).root.toLowerCase();
-      const candDrive = parse6(candidate).root.toLowerCase();
+      const rootDrive = parse7(root2).root.toLowerCase();
+      const candDrive = parse7(candidate).root.toLowerCase();
       if (rootDrive !== candDrive) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
     }
-    if (isPathOutside3(relative6(root2, candidate))) {
+    if (isPathOutside4(relative7(root2, candidate))) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
     }
     try {
-      const rootLstat = await lstat8(root2);
+      const rootLstat = await lstat9(root2);
       if (rootLstat.isSymbolicLink() || !rootLstat.isDirectory()) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace root is invalid or a symlink.", "root-invalid");
       }
       if (endpoint === "workspaceFiles/list" || endpoint === "workspaceFiles/changes") {
-        const canonicalRel2 = relative6(root2, await realpath11(candidate));
-        if (isPathOutside3(canonicalRel2)) {
+        const canonicalRel2 = relative7(root2, await realpath12(candidate));
+        if (isPathOutside4(canonicalRel2)) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
         return canonicalRel2 === "" ? "." : process.platform === "win32" ? canonicalRel2.replaceAll("\\", "/") : canonicalRel2;
       }
-      const rel = relative6(root2, candidate);
+      const rel = relative7(root2, candidate);
       const parts = rel.split(sep5).filter((p) => p.length > 0 && p !== ".");
       let currentPath = root2;
       for (let i = 0; i < parts.length - 1; i++) {
-        currentPath = join21(currentPath, parts[i]);
-        if (isPathOutside3(relative6(root2, currentPath))) {
+        currentPath = join22(currentPath, parts[i]);
+        if (isPathOutside4(relative7(root2, currentPath))) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
-        const dirLstat = await lstat8(currentPath);
+        const dirLstat = await lstat9(currentPath);
         if (dirLstat.isSymbolicLink()) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "An ancestor directory is invalid or a symlink.", "symlink");
         }
@@ -121954,20 +124014,20 @@ var HarnessRemoteBridge = class {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "An ancestor directory is invalid or a symlink.", "not-regular-file");
         }
       }
-      const targetLstat = await lstat8(candidate);
+      const targetLstat = await lstat9(candidate);
       if (targetLstat.isSymbolicLink()) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", "symlink");
       }
-      const canonical = await realpath11(candidate);
+      const canonical = await realpath12(candidate);
       if (process.platform === "win32") {
-        const rootDrive = parse6(root2).root.toLowerCase();
-        const canonicalDrive = parse6(canonical).root.toLowerCase();
+        const rootDrive = parse7(root2).root.toLowerCase();
+        const canonicalDrive = parse7(canonical).root.toLowerCase();
         if (rootDrive !== canonicalDrive) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
       }
-      const canonicalRel = relative6(root2, canonical);
-      if (isPathOutside3(canonicalRel)) {
+      const canonicalRel = relative7(root2, canonical);
+      if (isPathOutside4(canonicalRel)) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
       const info = await stat11(canonical);
@@ -121979,10 +124039,10 @@ var HarnessRemoteBridge = class {
         throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
       }
       const safeRel = canonicalRel === "" ? "." : process.platform === "win32" ? canonicalRel.replaceAll("\\", "/") : canonicalRel;
-      const dispatchedCandidate = resolve11(root2, safeRel);
-      const dispatchedCanonical = await realpath11(dispatchedCandidate);
-      const dispatchedRel = relative6(root2, dispatchedCanonical);
-      if (isPathOutside3(dispatchedRel)) {
+      const dispatchedCandidate = resolve12(root2, safeRel);
+      const dispatchedCanonical = await realpath12(dispatchedCandidate);
+      const dispatchedRel = relative7(root2, dispatchedCanonical);
+      if (isPathOutside4(dispatchedRel)) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
       return safeRel;
@@ -122000,8 +124060,8 @@ function journalSessionId(payload) {
   const address2 = requestArgs(payload).address;
   return isRecord30(address2) && address2.kind === "session" && typeof address2.sessionId === "string" ? address2.sessionId : void 0;
 }
-function isPathOutside3(rel) {
-  if (rel === ".." || isAbsolute11(rel)) return true;
+function isPathOutside4(rel) {
+  if (rel === ".." || isAbsolute12(rel)) return true;
   if (process.platform === "win32") {
     return rel.startsWith("..\\") || rel.startsWith("../");
   }
@@ -122306,6 +124366,15 @@ var RemoteCompactionOperations = class {
   now;
   cancellingGraceMs;
   closed = false;
+  hasActiveSession(sessionId) {
+    this.expireCancellingOperations();
+    for (const operation of this.operations.values()) {
+      if (operation.sessionId === sessionId && operation.finishedAt === void 0) {
+        return true;
+      }
+    }
+    return false;
+  }
   submit(params, owner) {
     if (this.closed) throw new RpcError("HARNESS_UNAVAILABLE", "The Remote Host is shutting down.");
     this.expireCancellingOperations();
@@ -122373,8 +124442,8 @@ var RemoteCompactionOperations = class {
   createOperation(params, owner, budgetMs) {
     let resolveCommandSettled = () => {
     };
-    const commandSettled = new Promise((resolve12) => {
-      resolveCommandSettled = resolve12;
+    const commandSettled = new Promise((resolve14) => {
+      resolveCommandSettled = resolve14;
     });
     return {
       operationId: randomUUID21(),
@@ -122708,14 +124777,14 @@ function sanitizeMessage(message) {
   return message.length <= 2e3 ? message : `${message.slice(0, 2e3)}\u2026`;
 }
 function waitWithTimeout(promise2, ms) {
-  return new Promise((resolve12) => {
+  return new Promise((resolve14) => {
     const timer2 = setTimeout(() => {
-      resolve12();
+      resolve14();
     }, ms);
     timer2.unref?.();
     void promise2.finally(() => {
       clearTimeout(timer2);
-      resolve12();
+      resolve14();
     });
   });
 }
@@ -122786,6 +124855,8 @@ function errorText(error62) {
 // packages/plugin/src/service.ts
 import { execFileSync as execFileSync4 } from "node:child_process";
 import { existsSync as existsSync5 } from "node:fs";
+import { lstat as lstat10, realpath as realpath13 } from "node:fs/promises";
+import { relative as relative8, resolve as resolve13 } from "node:path";
 
 // packages/plugin/src/codex-workspace-bridge.ts
 var CodexWorkspaceBridge = class extends WorkspaceBridge {
@@ -122967,6 +125038,201 @@ var HostPluginRuntime = class {
         () => workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable"),
         lookupHarnessSessionRoot
       ), { turnDiffStore: this.turnDiff });
+      const resolveWorktreeSessionRoot = resolveSessionWorkspaceRoot(
+        peerGateway,
+        () => harnessSessionGeneration(this.harnessVersion) === "v3",
+        (threadId) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
+        (sessionId) => this.acp.resolveSessionWorkspace(context.connectionId, sessionId),
+        () => new RpcError("WORKTREE_UNAVAILABLE", "The session workspace is unavailable."),
+        lookupHarnessSessionRoot
+      );
+      const resolveWorktreeTarget = async (target3, signal, scope3) => {
+        if (target3.kind === "session") {
+          const backend = target3.sessionId.startsWith("codex:") ? "codex" : parsePublicSessionId(target3.sessionId)?.backend ?? "harness";
+          const workspacePath2 = await resolveWorktreeSessionRoot(target3.sessionId, signal);
+          if (typeof workspacePath2 !== "string" || workspacePath2.length === 0) return void 0;
+          return { backend, workspacePath: workspacePath2 };
+        }
+        if (target3.backend === "harness") {
+          if (peerGateway?.supportsCarrier !== true) return void 0;
+          const baselinePromise = scope3 === void 0 ? readHarnessWorkspaceBaseline(peerGateway, signal) : scope3.harnessBaseline ??= readHarnessWorkspaceBaseline(peerGateway, signal);
+          const items = await baselinePromise;
+          const found = items.find((item) => item.workspaceId === target3.workspaceId);
+          if (found === void 0 || found.path.length === 0) return void 0;
+          return { backend: "harness", workspacePath: found.path, workspaceId: target3.workspaceId };
+        }
+        if (target3.backend === "codex") {
+          let workspacePath2;
+          if (scope3 !== void 0) {
+            const prefix = "codex-workspace:project:";
+            const projectId = target3.workspaceId.startsWith(prefix) ? target3.workspaceId.slice(prefix.length) : "";
+            if (projectId.length > 0) {
+              scope3.codexRoots ??= this.codex.listWorkspaceRootPaths();
+              workspacePath2 = (await scope3.codexRoots).get(projectId);
+            }
+          } else {
+            workspacePath2 = await this.codex.resolveWorkspacePath(target3.workspaceId);
+          }
+          if (workspacePath2 === void 0) return void 0;
+          return { backend: "codex", workspacePath: workspacePath2, workspaceId: target3.workspaceId };
+        }
+        const workspacePath = await this.acp.resolveWorkspacePath(target3.backend, target3.workspaceId);
+        if (workspacePath === void 0) return void 0;
+        return { backend: target3.backend, workspacePath, workspaceId: target3.workspaceId };
+      };
+      const worktreeAuthority = {
+        resolveTarget: (target3, signal) => resolveWorktreeTarget(target3, signal),
+        openLookupScope: () => {
+          const scope3 = {};
+          const resolvedByTarget = /* @__PURE__ */ new Map();
+          return (target3, signal) => {
+            const cacheKey = target3.kind === "session" ? `s:${target3.sessionId}` : `w:${target3.backend}:${target3.workspaceId}`;
+            let pending = resolvedByTarget.get(cacheKey);
+            if (pending === void 0) {
+              pending = resolveWorktreeTarget(target3, signal, scope3);
+              resolvedByTarget.set(cacheKey, pending);
+            }
+            return pending;
+          };
+        },
+        hasActiveSession: async (worktreePath, signal) => {
+          const canonicalTarget = await realpath13(worktreePath).catch(() => resolve13(worktreePath));
+          const matchesPath = async (candidate) => {
+            if (typeof candidate !== "string" || candidate.length === 0) return false;
+            const canonicalCandidate = await realpath13(candidate).catch(() => resolve13(candidate));
+            return !isPathOutside(relative8(canonicalTarget, canonicalCandidate));
+          };
+          if (peerGateway?.supportsCarrier === true) {
+            let sessionListRes = await peerGateway.dispatch("session/list", { args: { _request: {} } }, signal);
+            if (!sessionListRes.ok && sessionListRes.error.code === "gateway/arguments-invalid") {
+              sessionListRes = await peerGateway.dispatch("session/list", { args: {} }, signal);
+            }
+            if (!sessionListRes.ok) {
+              throw new RpcError("WORKTREE_UNAVAILABLE", "Could not verify whether Harness sessions are running in this worktree.");
+            }
+            const rows = extractSessionListRows(sessionListRes.value);
+            const activeRows = rows.filter((row) => isHarnessSessionRowActive(row) || typeof row.sessionId === "string" && this.compactionOperations.hasActiveSession(row.sessionId));
+            if (activeRows.length > 0) {
+              let workspacePathBySessionId;
+              for (const row of activeRows) {
+                if (typeof row.cwd === "string" && await matchesPath(row.cwd)) {
+                  return true;
+                }
+                if (typeof row.sessionId === "string") {
+                  if (workspacePathBySessionId === void 0) {
+                    workspacePathBySessionId = /* @__PURE__ */ new Map();
+                    const baseline = await readHarnessWorkspaceBaseline(peerGateway, signal).catch(() => {
+                      throw new RpcError("WORKTREE_UNAVAILABLE", "Could not verify whether Harness sessions are running in this worktree.");
+                    });
+                    for (const ws of baseline) {
+                      for (const sid of ws.sessionIds ?? []) {
+                        workspacePathBySessionId.set(sid, ws.path);
+                      }
+                    }
+                  }
+                  if (await matchesPath(workspacePathBySessionId.get(row.sessionId))) {
+                    return true;
+                  }
+                }
+              }
+            }
+          }
+          if (await this.codex.hasActiveSessionInDirectory(canonicalTarget)) {
+            return true;
+          }
+          for (const terminal of this.codexWorkspaceState.terminals.values()) {
+            if (terminal.state === "running" && !terminal.closing && await matchesPath(terminal.cwd)) {
+              return true;
+            }
+          }
+          if (await this.acp.hasActiveSessionInDirectory(canonicalTarget)) {
+            return true;
+          }
+          return false;
+        },
+        registerWorktreeWorkspace: async (backend, worktreePath, title, parentWorkspaceId, signal, options) => {
+          if (backend === "harness") {
+            if (peerGateway?.supportsCarrier !== true) {
+              throw new RpcError("WORKTREE_UNAVAILABLE", "Harness workspaces are unavailable.");
+            }
+            const res = await peerGateway.dispatch("workspace/create", { args: { request: { path: worktreePath } } }, signal);
+            if (!res.ok) throw new RpcError("WORKTREE_FAILED", "Failed to register the created worktree workspace.");
+            const value = isPlainRecord4(res.value) ? res.value : void 0;
+            const workspace2 = value && isPlainRecord4(value.workspace) ? value.workspace : value;
+            const workspaceId = workspace2 && typeof workspace2.workspaceId === "string" && workspace2.workspaceId.length > 0 ? workspace2.workspaceId : void 0;
+            if (workspaceId === void 0) {
+              throw new RpcError("WORKTREE_FAILED", "Failed to register the created worktree workspace.");
+            }
+            return workspaceId;
+          }
+          if (backend === "codex") {
+            return this.codex.registerWorkspacePath(
+              worktreePath,
+              title,
+              options?.requireDedicated === true ? void 0 : parentWorkspaceId
+            );
+          }
+          return this.acp.registerWorkspacePath(backend, worktreePath, title);
+        },
+        unregisterWorktreeWorkspace: async (backend, worktreePath, signal) => {
+          if (backend === "harness") {
+            if (peerGateway?.supportsCarrier !== true) return false;
+            const items = await readHarnessWorkspaceBaseline(peerGateway, signal).catch(() => []);
+            const canonicalTarget = await realpath13(worktreePath).catch(() => worktreePath);
+            const normalizedTarget = normalizeDirForCompare(canonicalTarget, process.platform);
+            let matchedId;
+            for (const item of items) {
+              const canonicalItem = await realpath13(item.path).catch(() => item.path);
+              if (normalizeDirForCompare(canonicalItem, process.platform) === normalizedTarget) {
+                matchedId = item.workspaceId;
+                break;
+              }
+            }
+            if (matchedId === void 0) return false;
+            const res = await peerGateway.dispatch("workspace/delete", { args: { request: { workspaceId: matchedId } } }, signal).catch(() => void 0);
+            return res?.ok === true;
+          }
+          if (backend === "codex") {
+            return this.codex.unregisterWorkspacePath(worktreePath);
+          }
+          return this.acp.unregisterWorkspacePath(backend, worktreePath);
+        }
+      };
+      const workspaceWorktree = new WorkspaceWorktreeHost(worktreeAuthority, {
+        harnessWorktreeRoute: pluginRoute === void 0 ? void 0 : {
+          resolveMainWorkspace: async (mainRepoRoot, preferredWorkspaceId, signal) => {
+            if (peerGateway?.supportsCarrier !== true) return void 0;
+            const items = await readHarnessWorkspaceBaseline(peerGateway, signal);
+            const normalizedRoot = normalizeDirForCompare(mainRepoRoot, process.platform);
+            const matches = async (itemPath) => {
+              try {
+                if ((await lstat10(itemPath)).isSymbolicLink()) return false;
+                const canonical = await realpath13(itemPath);
+                return normalizeDirForCompare(canonical, process.platform) === normalizedRoot;
+              } catch {
+                return false;
+              }
+            };
+            if (preferredWorkspaceId !== void 0) {
+              const preferred = items.find((item) => item.workspaceId === preferredWorkspaceId);
+              if (preferred !== void 0 && await matches(preferred.path)) {
+                return { workspaceId: preferred.workspaceId, repoPath: preferred.path };
+              }
+            }
+            for (const item of items) {
+              if (await matches(item.path)) {
+                return { workspaceId: item.workspaceId, repoPath: item.path };
+              }
+            }
+            return void 0;
+          },
+          createWorktree: (body, signal) => pluginRoute.call(
+            { route: "plugin/git-worktree/worktree", body },
+            false,
+            signal
+          )
+        }
+      });
       const lanUpload = context.peerIdentityKey && context.transportMode ? new LanUploadHost(workspaceUpload, {
         connectionId: context.connectionId,
         peerIdentityKey: context.peerIdentityKey,
@@ -123004,6 +125270,7 @@ var HostPluginRuntime = class {
           context.connectionId,
           (event2) => send(createEvent("attention.follow.event", event2))
         ),
+        workspaceWorktree,
         context.enableLargeSecureMessages
       );
     }, this.logger);
@@ -123544,6 +125811,20 @@ function shortId4(value) {
 function isPlainRecord4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+function extractSessionListRows(value) {
+  if (Array.isArray(value)) return value.filter(isPlainRecord4);
+  if (!isPlainRecord4(value)) return [];
+  if (Array.isArray(value.items)) return value.items.filter(isPlainRecord4);
+  if (Array.isArray(value.sessions)) return value.sessions.filter(isPlainRecord4);
+  return [];
+}
+function isHarnessSessionRowActive(row) {
+  if (row.running === true) return true;
+  const projections = isPlainRecord4(row.projections) ? row.projections : void 0;
+  const values = projections && isPlainRecord4(projections.values) ? projections.values : void 0;
+  const inbox = values && isPlainRecord4(values.inbox) ? values.inbox : void 0;
+  return Array.isArray(inbox?.["next-turn"]) && inbox["next-turn"].length > 0;
+}
 async function waitForStartupGrace(promise2, graceMs) {
   if (graceMs <= 0) {
     void promise2.catch(() => void 0);
@@ -123561,10 +125842,10 @@ async function waitForStartupGrace(promise2, graceMs) {
   try {
     return await Promise.race([
       guarded,
-      new Promise((resolve12) => {
+      new Promise((resolve14) => {
         timer2 = setTimeout(() => {
           settledByTimer = true;
-          resolve12(true);
+          resolve14(true);
         }, graceMs);
         timer2.unref?.();
       })
@@ -123673,11 +125954,11 @@ function createPluginRouteDispatcher(readConnection, readPort, peer) {
   };
 }
 function withSignal(pending, signal) {
-  return new Promise((resolve12, reject) => {
+  return new Promise((resolve14, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     if (signal.aborted) onAbort();
-    void pending.then(resolve12, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    void pending.then(resolve14, reject).finally(() => signal.removeEventListener("abort", onAbort));
   });
 }
 
@@ -123697,7 +125978,7 @@ var workspaceSchema = object5(
   { backend: string8, workspaceId: string8, path: string8, title: string8 },
   ["backend", "workspaceId", "path", "title"]
 );
-function remoteDiscoveryTools(resolve12) {
+function remoteDiscoveryTools(resolve14) {
   const output2 = (schema) => ({
     schema,
     render: (_args, value) => [{ type: "text", text: JSON.stringify(value) }]
@@ -123705,12 +125986,12 @@ function remoteDiscoveryTools(resolve12) {
   const run2 = async (signal, query) => {
     const lifetime2 = AbortSignal.any([signal, AbortSignal.timeout(12e4)]);
     lifetime2.throwIfAborted();
-    const client = resolve12();
+    const client = resolve14();
     if (client === void 0) throw new Error("REMOTE_UNAVAILABLE: Configure Remote and sign in through the local Remote panel first.");
     try {
       const result = await query(client, lifetime2);
       lifetime2.throwIfAborted();
-      if (resolve12() !== client) throw new Error("Remote runtime changed.");
+      if (resolve14() !== client) throw new Error("Remote runtime changed.");
       return result;
     } catch {
       lifetime2.throwIfAborted();
@@ -123760,7 +126041,7 @@ function remoteDiscoveryTools(resolve12) {
     }
   ];
 }
-function remoteSessionTools(resolve12) {
+function remoteSessionTools(resolve14) {
   const target3 = {
     hostId: { ...string8, description: "Exact hostId from remote_list_hosts." },
     backend: { type: "string", enum: ["harness"], description: "This operation requires a native Harness workspace." },
@@ -123804,11 +126085,20 @@ function remoteSessionTools(resolve12) {
       }, Object.keys(agentSession))
     },
     remote_create_session: {
-      description: "Create an Harness or ACP session in an existing remote workspace when the user requests a new remote task. Harness-only optional preset composes the requested agent preset before the first turn and fails before creating a session if the preset is missing or broken (never silently falls back to default). Does not create directories, send a prompt or alter permissions. Supply a unique operationId. Accepted receipts contain sessionId; unknown outcomes must be inspected with remote_get_operation and remote_list_sessions before considering another creation.",
+      description: 'Create an Harness or ACP session in an existing remote workspace when the user requests a new remote task, or fork an existing session into a fresh isolated Git worktree. Optional worktree ({ enabled?, mode?: "auto" | "create" | "existing", branch?, baseBranch?, name? }) creates/attaches an isolated Git worktree via workspace.worktree.create before creating the session and fails closed if worktrees are unavailable (never falls back to the main directory). Optional forkFromSessionId snapshots bounded history from an existing session in the source workspace, creates an isolated Git worktree (mode defaults to "auto"), creates the new session there, and seeds a bounded <handoff_context> prompt (with optional forkInstruction). Harness-only optional preset composes the requested agent preset before the first turn and fails before creating a session if the preset is missing or broken (never silently falls back to default). Supply a unique operationId. Accepted receipts contain sessionId (and workspaceId/worktree/forkedFromSessionId when applicable); unknown outcomes must be inspected with remote_get_operation and remote_list_sessions before considering another creation.',
       parameters: object5({
         ...agentTarget,
         operationId: operation,
-        preset: { ...string8, description: "Harness-only agent preset id from remote_list_presets to use before the first turn." }
+        preset: { ...string8, description: "Harness-only agent preset id from remote_list_presets to use before the first turn." },
+        forkFromSessionId: { ...string8, description: "Optional existing sessionId in the target workspace to fork with bounded conversation handoff into a fresh isolated worktree." },
+        forkInstruction: { ...string8, description: "Optional trailing instruction delivered after the forked handoff context block." },
+        worktree: object5({
+          enabled: { type: "boolean", description: "When true (default if worktree or forkFromSessionId is provided), isolate the session in a Git worktree." },
+          mode: { type: "string", enum: ["auto", "create", "existing"], description: "auto generates a branch, create creates a new branch, existing checks out an existing local branch." },
+          branch: { ...string8, description: "Git branch name for create or existing mode." },
+          baseBranch: { ...string8, description: "Optional local base branch for auto or create mode." },
+          name: { ...string8, description: "Optional worktree directory name under .dsh/gitworktree." }
+        }, [])
       }, [...Object.keys(agentTarget), "operationId"])
     },
     remote_create_worktree: {
@@ -123854,11 +126144,11 @@ function remoteSessionTools(resolve12) {
       sessionToolInputs[name2].parse(args);
       const signal = AbortSignal.any([exec3.signal, AbortSignal.timeout(name2 === "remote_upload_file" ? 60 * 6e4 : 12e4)]);
       signal.throwIfAborted();
-      const client = resolve12();
+      const client = resolve14();
       if (!client) throw new Error("REMOTE_UNAVAILABLE: Sign in through the local Remote panel.");
       try {
         const result = await client.runSessionTool(name2, args, signal);
-        if (resolve12() !== client) throw new RemoteSessionToolError("REMOTE_AUTHORITY_CHANGED: Inspect remote state; do not replay mutations.");
+        if (resolve14() !== client) throw new RemoteSessionToolError("REMOTE_AUTHORITY_CHANGED: Inspect remote state; do not replay mutations.");
         return result;
       } catch (error62) {
         if (error62 instanceof RemoteSessionToolError) throw error62;
@@ -123867,10 +126157,10 @@ function remoteSessionTools(resolve12) {
     }
   }));
 }
-function installRemoteDiscoveryTools(ctx, resolve12) {
+function installRemoteDiscoveryTools(ctx, resolve14) {
   ctx.inject(["tools"], (toolContext) => {
     const tools = toolContext.get("tools");
-    for (const definition of [...remoteDiscoveryTools(resolve12), ...remoteSessionTools(resolve12)]) {
+    for (const definition of [...remoteDiscoveryTools(resolve14), ...remoteSessionTools(resolve14)]) {
       toolContext.effect(() => tools.register(definition));
     }
   });
@@ -123881,15 +126171,15 @@ var PUMP_KEY = Symbol.for("ds-harness-remote.hmr-safe-settings-pump");
 function createPump() {
   const queue = [];
   let wake;
-  let sleeping = new Promise((resolve12) => {
-    wake = resolve12;
+  let sleeping = new Promise((resolve14) => {
+    wake = resolve14;
   });
   void (async () => {
     for (; ; ) {
       if (queue.length === 0) {
         await sleeping;
-        sleeping = new Promise((resolve12) => {
-          wake = resolve12;
+        sleeping = new Promise((resolve14) => {
+          wake = resolve14;
         });
       }
       const job = queue.shift();
@@ -123903,8 +126193,8 @@ function createPump() {
   })();
   return {
     enqueue(run2) {
-      return new Promise((resolve12, reject) => {
-        queue.push({ run: run2, resolve: resolve12, reject });
+      return new Promise((resolve14, reject) => {
+        queue.push({ run: run2, resolve: resolve14, reject });
         wake();
       });
     }
@@ -123980,18 +126270,18 @@ var PluginUpdateChecker = class {
    * before the mirror is consulted.
    */
   fetchLatestVersion() {
-    return new Promise((resolve12) => {
+    return new Promise((resolve14) => {
       let pending = DIST_TAG_URLS.length;
       let settled = false;
       const settle2 = (latest) => {
         if (settled) return;
         if (latest !== void 0) {
           settled = true;
-          resolve12(latest);
+          resolve14(latest);
           return;
         }
         pending -= 1;
-        if (pending === 0) resolve12(void 0);
+        if (pending === 0) resolve14(void 0);
       };
       if (pending === 0) {
         settle2(void 0);
@@ -124093,10 +126383,10 @@ var LocalPluginUpgrade = class {
     const requestId2 = this.requestId();
     let dispose = () => {
     };
-    const started = new Promise((resolve12) => {
+    const started = new Promise((resolve14) => {
       dispose = this.subscribe((event2) => {
         if (event2.requestId !== requestId2) return;
-        if (event2.step === "removing" || event2.step === "installing") resolve12({ status: "started" });
+        if (event2.step === "removing" || event2.step === "installing") resolve14({ status: "started" });
       });
     });
     try {
@@ -124266,7 +126556,7 @@ function createStandInOwnerPeer(ctx, interactions) {
 // packages/plugin/src/cli.ts
 import { stat as stat12 } from "node:fs/promises";
 import { hostname as hostname5 } from "node:os";
-import { join as join22 } from "node:path";
+import { join as join23 } from "node:path";
 var QR_POLL_INTERVAL_MS = 2e3;
 var TERMINAL_QR_MARGIN = 4;
 async function runCli(args = process.argv.slice(2), dependencies = {}) {
@@ -124358,7 +126648,7 @@ async function status(args, runtime) {
     `Server: ${serverUrl}`,
     "Host control: enabled"
   ];
-  if (!await exists3(join22(directory, "device.json"))) {
+  if (!await exists3(join23(directory, "device.json"))) {
     lines.push("Device: not initialized", "Authorization: logged out", "Credential: unavailable");
     write2(runtime.stdout, `${lines.join("\n")}
 
@@ -124418,9 +126708,9 @@ async function logout(args, runtime) {
   }
   const directory = serverStorageDirectory(root2, serverUrl, "host");
   const [hasDevice, hasKey, hasCredentials] = await Promise.all([
-    exists3(join22(directory, "device.json")),
-    exists3(join22(directory, "device.key")),
-    exists3(join22(directory, "server-credentials.json"))
+    exists3(join23(directory, "device.json")),
+    exists3(join23(directory, "device.key")),
+    exists3(join23(directory, "server-credentials.json"))
   ]);
   if (!hasDevice && !hasKey && !hasCredentials) {
     const store = new ServerCredentialStore(directory);
@@ -124488,7 +126778,7 @@ function resolveDependencies(input4) {
     stdout: input4.stdout ?? process.stdout,
     stderr: input4.stderr ?? process.stderr,
     now: input4.now ?? Date.now,
-    wait: input4.wait ?? ((milliseconds) => new Promise((resolve12) => setTimeout(resolve12, milliseconds))),
+    wait: input4.wait ?? ((milliseconds) => new Promise((resolve14) => setTimeout(resolve14, milliseconds))),
     renderQr: input4.renderQr ?? renderTerminalQr,
     createIdentityStore: input4.createIdentityStore ?? ((options) => new IdentityStore(options)),
     createHostApi: input4.createHostApi ?? ((serverUrl, store) => new HostServerApi(serverUrl, store))
@@ -125129,8 +127419,8 @@ function extractProfileFromDirectoryPath(candidate) {
   if (typeof candidate !== "string") return void 0;
   const trimmed = candidate.trim().replace(/[\\/]+$/, "");
   if (trimmed.length === 0) return void 0;
-  if (basename10(dirname12(trimmed)) === "profiles") {
-    const segment = basename10(trimmed);
+  if (basename12(dirname13(trimmed)) === "profiles") {
+    const segment = basename12(trimmed);
     if (segment.length > 0) return segment;
   }
   return void 0;

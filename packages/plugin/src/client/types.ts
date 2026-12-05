@@ -48,7 +48,13 @@ export interface RemoteStatus {
     claude?: boolean
     hermes?: boolean
     kimi?: boolean
+    workspaceWorktree?: boolean
     workspaceTypes?: ReadonlyArray<{ id: string; name: string; capability: string; available: boolean }>
+  }
+  worktree?: {
+    branch?: string
+    path: string
+    isManagedWorktree: boolean
   }
   network?: RemoteNetworkDetails
   /** npm dist-tags lookup result; present after the plugin's first successful registry check. */

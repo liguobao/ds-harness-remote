@@ -1,3 +1,10 @@
+import { WorkspaceWorktreeClient } from '@dsh-remote/client-core'
+import {
+  worktreeBranchNameSchema,
+  worktreeDirNameSchema,
+  type WorktreeBranchSpec,
+  type WorkspaceWorktreeCreateResult,
+} from '@dsh-remote/protocol'
 import { RemoteSessionToolError } from './safe-error.js'
 export { RemoteSessionToolError } from './safe-error.js'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -30,6 +37,45 @@ const workspace = harnessWorkspace.extend({
 const session = workspace.extend({ sessionId: z.string().min(1).max(290) })
 const operationId = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/)
 const cursor = z.object({ throughSeq: sequence, beforeSeq: sequence }).strict().refine(value => value.beforeSeq <= value.throughSeq)
+const worktreeOptionSchema = z.object({
+  enabled: z.boolean().default(true),
+  mode: z.enum(['auto', 'create', 'existing']).optional(),
+  branch: worktreeBranchNameSchema.optional(),
+  baseBranch: worktreeBranchNameSchema.optional(),
+  name: worktreeDirNameSchema.optional(),
+}).strict().superRefine((value, ctx) => {
+  if (value.mode === 'existing' && value.branch === undefined) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Existing worktree mode requires branch.',
+      path: ['branch'],
+    })
+  }
+  if (value.mode === 'existing' && value.baseBranch !== undefined) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Existing worktree mode cannot specify baseBranch.',
+      path: ['baseBranch'],
+    })
+  }
+  if (value.mode === 'create' && value.branch === undefined) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Create worktree mode requires branch.',
+      path: ['branch'],
+    })
+  }
+  if (value.mode === 'auto' && value.branch !== undefined) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Auto worktree mode cannot specify branch.',
+      path: ['branch'],
+    })
+  }
+})
+type WorktreeOption = z.infer<typeof worktreeOptionSchema>
+const forkSessionId = z.string().min(1).max(290)
+const forkInstructionSchema = z.string().min(1).max(16 * 1024).refine(value => value.trim().length > 0)
 export const sessionToolInputs = {
   remote_upload_file: harnessSession.extend({ operationId, localPath: z.string().min(1).max(4096).refine(value => isAbsolute(value) && !value.includes('\0')),
     name: z.string().min(1).refine(value => Buffer.byteLength(value, 'utf8') <= 220 && value !== '.' && value !== '..' && !/[\\/:\x00-\x1f\x7f]/u.test(value)).optional() }),
@@ -37,7 +83,35 @@ export const sessionToolInputs = {
   remote_list_presets: hostTarget.extend({ workspaceId: id.optional() }),
   remote_list_sessions: workspace.extend({ offset: sequence.max(100_000).default(0), limit: z.number().int().min(1).max(100).default(30) }),
   remote_read_session: session.extend({ cursor: cursor.optional(), maxMessages: z.number().int().min(1).max(50).default(20) }),
-  remote_create_session: workspace.extend({ operationId, preset: presetId.optional() }).refine(args => args.backend === 'harness' || args.preset === undefined),
+  remote_create_session: workspace.extend({
+    operationId,
+    preset: presetId.optional(),
+    forkFromSessionId: forkSessionId.optional(),
+    forkInstruction: forkInstructionSchema.optional(),
+    worktree: worktreeOptionSchema.optional(),
+  }).superRefine((args, ctx) => {
+    if (args.backend !== 'harness' && args.preset !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Agent preset is only supported for Harness sessions.',
+        path: ['preset'],
+      })
+    }
+    if (args.forkInstruction !== undefined && args.forkFromSessionId === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'forkInstruction requires forkFromSessionId.',
+        path: ['forkInstruction'],
+      })
+    }
+    if (args.forkFromSessionId !== undefined && args.worktree?.enabled === false) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Forking a session requires an isolated Git worktree.',
+        path: ['worktree', 'enabled'],
+      })
+    }
+  }),
   remote_create_worktree: harnessWorkspace.extend({ operationId, branch: worktreeBranchSchema,
     name: worktreeNameSchema.optional(), cutout: z.boolean().optional() }),
   remote_select_preset: harnessSession.extend({ operationId, preset: presetId }),
@@ -51,6 +125,14 @@ export type SessionTarget = z.infer<typeof session>
 type WorkspaceTarget = z.infer<typeof workspace>
 type Mutation = 'remote_create_session' | 'remote_select_preset' | 'remote_send_message' | 'remote_interrupt_session'
 type Status = 'running' | 'idle' | 'needs_user_input' | 'failed' | 'unavailable' | 'unknown'
+type WorktreeReceipt = {
+  path: string
+  branch: string
+  baseBranch?: string
+  mainRepoPath: string
+  worktreeName: string
+  created: boolean
+}
 type Receipt = WorkspaceTarget & {
   operationId: string
   status: 'pending' | 'accepted' | 'rejected' | 'unknown'
@@ -60,6 +142,9 @@ type Receipt = WorkspaceTarget & {
   reason?: string
   path?: string
   created?: boolean
+  worktree?: WorktreeReceipt
+  forkedFromSessionId?: string
+  handoffDelivered?: boolean
 }
 type PresetRow = {
   id: string
@@ -355,9 +440,28 @@ export class RemoteSessionTools {
   }
 
   private async mutate(operation: Mutation,
-    args: WorkspaceTarget & { operationId: string; sessionId?: string; message?: string; preset?: string }, signal: AbortSignal): Promise<Receipt> {
-    const fingerprint = createHash('sha256').update(JSON.stringify([operation, args.hostId, args.backend,
-      args.workspaceId, args.sessionId ?? null, args.message ?? null, args.preset ?? null])).digest('hex')
+    args: WorkspaceTarget & {
+      operationId: string
+      sessionId?: string
+      message?: string
+      preset?: string
+      forkFromSessionId?: string
+      forkInstruction?: string
+      worktree?: WorktreeOption
+    },
+    signal: AbortSignal): Promise<Receipt> {
+    const fingerprint = createHash('sha256').update(JSON.stringify([
+      operation,
+      args.hostId,
+      args.backend,
+      args.workspaceId,
+      args.sessionId ?? null,
+      args.message ?? null,
+      args.preset ?? null,
+      args.forkFromSessionId ?? null,
+      args.forkInstruction ?? null,
+      args.worktree ?? null,
+    ])).digest('hex')
     const old = this.ledger.get(args.operationId)
     if (old) {
       if (old.fingerprint !== fingerprint) fail('OPERATION_ID_CONFLICT')
@@ -366,8 +470,12 @@ export class RemoteSessionTools {
     if (this.ledger.size >= 512) fail('OPERATION_RECEIPT_LIMIT')
     const receipt: Receipt = { ...target(args), operationId: args.operationId, status: 'pending',
       ...(args.sessionId === undefined ? {} : { sessionId: args.sessionId }),
+      ...(args.forkFromSessionId === undefined ? {} : { forkedFromSessionId: args.forkFromSessionId }),
       ...(operation === 'remote_send_message' ? { requestId: uuidV7() } : {}) }
     let dispatched = false
+    const effectiveWorktree: WorktreeOption | undefined = operation === 'remote_create_session'
+      ? (args.worktree ?? (args.forkFromSessionId !== undefined ? { enabled: true, mode: 'auto' } : undefined))
+      : undefined
     // Defer preflight so the entry exists before any concurrent caller can enter.
     const entry: LedgerEntry = { fingerprint, receipt, pending: undefined! }
     entry.pending = Promise.resolve().then(async () => {
@@ -380,10 +488,45 @@ export class RemoteSessionTools {
               if (operation === 'remote_send_message' && state !== 'idle') fail('ACP_SESSION_BUSY', true)
               if (operation === 'remote_interrupt_session' && state === 'idle') fail('ACP_SESSION_IDLE', true)
             }
+            let forkPrompt: string | undefined
+            if (operation === 'remote_create_session' && args.forkFromSessionId !== undefined) {
+              const page = await workspace.read(args.forkFromSessionId, 20)
+              const records = historyRecords({
+                hasMore: page.hasMore,
+                records: page.events.map(value => {
+                  const row = record(value)
+                  return row.type === 'event' || row.type === 'chunks' ? row : { type: 'event', event: row }
+                }),
+              })
+              forkPrompt = buildRemoteForkHandoffPrompt({
+                backend: args.backend,
+                sourceSessionId: args.forkFromSessionId,
+                cwd: workspace.path,
+                records,
+                instruction: args.forkInstruction,
+              })
+            }
+            let worktreeCwd: string | undefined
+            if (operation === 'remote_create_session' && effectiveWorktree !== undefined && effectiveWorktree.enabled !== false) {
+              const createdWorktree = await createWorktreeForSession(remote, args, effectiveWorktree, active)
+              worktreeCwd = createdWorktree.worktreePath
+              if (createdWorktree.workspaceId !== undefined) {
+                receipt.workspaceId = createdWorktree.workspaceId
+              }
+              receipt.worktree = toWorktreeReceipt(createdWorktree)
+            }
             active.throwIfAborted()
             dispatched = true
-            if (operation === 'remote_create_session') receipt.sessionId = await workspace.create()
-            else if (operation === 'remote_send_message') {
+            if (operation === 'remote_create_session') {
+              receipt.sessionId = await workspace.create(worktreeCwd)
+              if (forkPrompt !== undefined) {
+                try {
+                  receipt.handoffDelivered = await workspace.send(receipt.sessionId, forkPrompt, uuidV7())
+                } catch {
+                  receipt.handoffDelivered = false
+                }
+              }
+            } else if (operation === 'remote_send_message') {
               if (!await workspace.send(args.sessionId!, args.message!, receipt.requestId!)) {
                 receipt.status = 'rejected'
                 return
@@ -393,10 +536,41 @@ export class RemoteSessionTools {
           })
           return receipt
         }
-        await this.onHost(args, signal, async (gateway, active) => {
+        await this.connect(args.hostId, signal, async (remote, active) => {
+          if (!remote.features.remoteGateway) fail('HARNESS_SESSIONS_UNAVAILABLE')
+          const gateway = new RemoteTypertGateway(remote.client)
+          let targetWorkspaceId = args.workspaceId
+          let forkPrompt: string | undefined
           if (operation === 'remote_create_session') {
-            await this.requireWorkspace(gateway, args, active)
+            const sourceWorkspace = await this.requireWorkspace(gateway, args, active)
             if (args.preset !== undefined) await this.requirePresetAvailable(gateway, args.preset, active)
+            if (args.forkFromSessionId !== undefined) {
+              const sourceRow = await this.requireSession(gateway, { ...args, sessionId: args.forkFromSessionId }, active)
+              const page = await first(
+                gateway,
+                'session/follow',
+                { request: { address: address(args.forkFromSessionId), maxMessages: 20 } },
+                active,
+              )
+              if (page.type !== 'snapshot') fail('INVALID_SESSION_SNAPSHOT')
+              forkPrompt = buildRemoteForkHandoffPrompt({
+                backend: 'harness',
+                sourceSessionId: args.forkFromSessionId,
+                sourceTitle: sourceRow.title,
+                cwd: sourceWorkspace.path,
+                records: historyRecords(page),
+                instruction: args.forkInstruction,
+              })
+            }
+            if (effectiveWorktree !== undefined && effectiveWorktree.enabled !== false) {
+              const createdWorktree = await createWorktreeForSession(remote, args, effectiveWorktree, active)
+              if (typeof createdWorktree.workspaceId !== 'string' || createdWorktree.workspaceId.length === 0) {
+                fail('WORKTREE_REGISTER_FAILED', true)
+              }
+              targetWorkspaceId = createdWorktree.workspaceId!
+              receipt.workspaceId = targetWorkspaceId
+              receipt.worktree = toWorktreeReceipt(createdWorktree)
+            }
           } else {
             const row = await this.requireSession(gateway, args as SessionTarget, active)
             if (operation === 'remote_select_preset') {
@@ -408,17 +582,21 @@ export class RemoteSessionTools {
           if (operation === 'remote_create_session') {
             dispatched = true
             const createRequest = args.preset === undefined
-              ? { workspaceId: args.workspaceId }
-              : { workspaceId: args.workspaceId, agentPreset: args.preset }
+              ? { workspaceId: targetWorkspaceId }
+              : { workspaceId: targetWorkspaceId, agentPreset: args.preset }
             const result = await gateway.dispatch('session/create', { args: { request: createRequest } }, active)
             if (!result.ok) {
               if (args.preset !== undefined && result.error?.code === 'gateway/arguments-invalid') {
                 // Older Host strictCodec rejects agentPreset on session/create; no session was created yet.
-                const fallback = await gateway.dispatch('session/create', { args: { request: { workspaceId: args.workspaceId } } }, active)
+                const fallback = await gateway.dispatch('session/create', { args: { request: { workspaceId: targetWorkspaceId } } }, active)
                 if (!fallback.ok) { entry.receipt = { ...receipt, status: 'rejected' }; return }
                 const sessionId = id.parse(record(fallback.value).sessionId)
                 receipt.sessionId = sessionId
-                entry.receipt = await this.selectPresetOnCreatedSession(gateway, receipt, sessionId, args.preset, active)
+                const selectedReceipt = await this.selectPresetOnCreatedSession(gateway, receipt, sessionId, args.preset, active)
+                if (selectedReceipt.status === 'accepted' && forkPrompt !== undefined) {
+                  selectedReceipt.handoffDelivered = await dispatchHarnessForkHandoff(gateway, sessionId, forkPrompt, active)
+                }
+                entry.receipt = selectedReceipt
                 return
               }
               entry.receipt = {
@@ -433,11 +611,29 @@ export class RemoteSessionTools {
             receipt.sessionId = sessionId
             const createdPreset = extractAgentPreset(value)
             if (args.preset === undefined) {
-              entry.receipt = { ...receipt, sessionId, ...(createdPreset === undefined ? {} : { agentPreset: createdPreset }), status: 'accepted' }
+              const handoffDelivered = forkPrompt === undefined
+                ? undefined
+                : await dispatchHarnessForkHandoff(gateway, sessionId, forkPrompt, active)
+              entry.receipt = {
+                ...receipt,
+                sessionId,
+                ...(createdPreset === undefined ? {} : { agentPreset: createdPreset }),
+                ...(handoffDelivered === undefined ? {} : { handoffDelivered }),
+                status: 'accepted',
+              }
               return
             }
             if (createdPreset === args.preset) {
-              entry.receipt = { ...receipt, sessionId, agentPreset: createdPreset, status: 'accepted' }
+              const handoffDelivered = forkPrompt === undefined
+                ? undefined
+                : await dispatchHarnessForkHandoff(gateway, sessionId, forkPrompt, active)
+              entry.receipt = {
+                ...receipt,
+                sessionId,
+                agentPreset: createdPreset,
+                ...(handoffDelivered === undefined ? {} : { handoffDelivered }),
+                status: 'accepted',
+              }
               return
             }
             if (createdPreset !== undefined) {
@@ -445,7 +641,11 @@ export class RemoteSessionTools {
               return
             }
             // Older session/create decoders drop unknown fields silently and omit agentPreset.
-            entry.receipt = await this.selectPresetOnCreatedSession(gateway, receipt, sessionId, args.preset, active)
+            const selectedReceipt = await this.selectPresetOnCreatedSession(gateway, receipt, sessionId, args.preset, active)
+            if (selectedReceipt.status === 'accepted' && forkPrompt !== undefined) {
+              selectedReceipt.handoffDelivered = await dispatchHarnessForkHandoff(gateway, sessionId, forkPrompt, active)
+            }
+            entry.receipt = selectedReceipt
             return
           }
           if (operation === 'remote_select_preset') {
@@ -572,6 +772,182 @@ function target(args: WorkspaceTarget): WorkspaceTarget {
   return { hostId: args.hostId, backend: args.backend, workspaceId: args.workspaceId }
 }
 function address(sessionId: string) { return { kind: 'session', sessionId } }
+async function createWorktreeForSession(
+  remote: ConnectedRemote,
+  args: { backend: string; workspaceId: string; operationId: string },
+  worktree: WorktreeOption,
+  signal: AbortSignal,
+): Promise<WorkspaceWorktreeCreateResult> {
+  if (remote.features.workspaceWorktree !== true) {
+    fail('WORKTREE_UNAVAILABLE: This Host does not support isolated Git worktree sessions.', true)
+  }
+  const branchSpec: WorktreeBranchSpec = worktree.mode === 'existing'
+    ? { mode: 'existing', branch: worktree.branch! }
+    : worktree.mode === 'create' || (worktree.mode === undefined && worktree.branch !== undefined)
+      ? {
+          mode: 'create',
+          branch: worktree.branch!,
+          ...(worktree.baseBranch === undefined ? {} : { baseBranch: worktree.baseBranch }),
+        }
+      : {
+          mode: 'auto',
+          ...(worktree.baseBranch === undefined ? {} : { baseBranch: worktree.baseBranch }),
+        }
+  const client = new WorkspaceWorktreeClient(remote.client)
+  try {
+    return await client.create({
+      target: { kind: 'workspace', backend: args.backend, workspaceId: args.workspaceId },
+      branchSpec,
+      ...(worktree.name === undefined ? {} : { name: worktree.name }),
+      registerWorkspace: true,
+      operationId: args.operationId,
+    }, signal)
+  } catch (error) {
+    if (error instanceof RemoteSessionToolError) throw error
+    const code = error instanceof Error && 'code' in error && typeof error.code === 'string'
+      ? error.code
+      : undefined
+    if (
+      code !== undefined
+      && (code.startsWith('WORKTREE_')
+        || code === 'REQUEST_CONFLICT'
+        || code === 'RATE_LIMITED'
+        || code === 'RPC_TIMEOUT'
+        || code === 'FEATURE_NOT_SUPPORTED'
+        || code === 'INVALID_MESSAGE')
+    ) {
+      fail(code, true)
+    }
+    fail('WORKTREE_CREATE_FAILED', true)
+    throw new RemoteSessionToolError('WORKTREE_CREATE_FAILED', true)
+  }
+}
+function toWorktreeReceipt(created: WorkspaceWorktreeCreateResult): WorktreeReceipt {
+  return {
+    path: created.worktreePath,
+    branch: created.branch,
+    ...(created.baseBranch === undefined ? {} : { baseBranch: created.baseBranch }),
+    mainRepoPath: created.mainRepoPath,
+    worktreeName: created.worktreeName,
+    created: created.created,
+  }
+}
+
+async function dispatchHarnessForkHandoff(
+  gateway: RemoteTypertGateway,
+  sessionId: string,
+  handoffPrompt: string,
+  signal: AbortSignal,
+): Promise<boolean> {
+  try {
+    const res = await gateway.dispatch('session/prompt', {
+      args: {
+        request: {
+          sessionId,
+          requestId: uuidV7(),
+          mode: 'queue',
+          content: [{ type: 'text', text: handoffPrompt }],
+        },
+      },
+    }, signal)
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+function escapeHandoffTags(text: string): string {
+  return text
+    .replace(/<(\/?handoff_context)/giu, '&lt;$1')
+    .replace(/<!--(\s*dsh-handoff:)/giu, '&lt;!--$1')
+}
+
+function extractTextFromEventData(data: Record<string, unknown>): string {
+  const parts: string[] = []
+  const content = data.content ?? record(data.message).content
+  if (typeof content === 'string') {
+    parts.push(content)
+  } else if (Array.isArray(content)) {
+    for (const block of content) {
+      const item = record(block)
+      if (item.type === 'text' && typeof item.text === 'string') {
+        parts.push(item.text)
+      }
+    }
+  }
+  if (parts.length === 0 && typeof data.text === 'string') {
+    parts.push(data.text)
+  }
+  return parts.join('\n').trim()
+}
+
+function buildRemoteForkHandoffPrompt(input: {
+  backend: string
+  sourceSessionId: string
+  sourceTitle?: string
+  cwd?: string
+  records: Record<string, unknown>[]
+  instruction?: string
+}): string {
+  const entries: string[] = []
+  for (const row of input.records) {
+    const event = record(row.event)
+    const type = String(event.type ?? '')
+    const data = record(event.data)
+    if (type === 'user/message' || type === 'user_message' || type === 'user') {
+      const text = extractTextFromEventData(data)
+      if (text.length > 0) entries.push(`[User]\n${escapeHandoffTags(text.slice(0, 2_000))}`)
+    } else if (type === 'agent/message' || type === 'agent_message' || type === 'assistant/message' || type === 'assistant_message' || type === 'assistant') {
+      const text = extractTextFromEventData(data)
+      if (text.length > 0) entries.push(`[Assistant]\n${escapeHandoffTags(text.slice(0, 2_000))}`)
+    }
+  }
+
+  const maxTranscriptChars = 18_000
+  const selected: string[] = []
+  let used = 0
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const block = entries[i]!
+    if (selected.length > 0 && used + block.length + 2 > maxTranscriptChars) break
+    selected.unshift(block.slice(0, maxTranscriptChars))
+    used += block.length + 2
+  }
+  const omittedTurns = entries.length - selected.length
+  const meta = {
+    sourceBackend: input.backend,
+    targetBackend: input.backend,
+    ...(input.sourceTitle ? { sourceTitle: input.sourceTitle.slice(0, 200) } : {}),
+    version: 1,
+    sourceSessionId: input.sourceSessionId,
+    ...(input.cwd ? { cwd: input.cwd.slice(0, 512) } : {}),
+    preset: 'continue',
+    turnsCount: selected.length,
+    filesCount: 0,
+    omittedTurns,
+    createdAt: Date.now(),
+  }
+  const metaJson = JSON.stringify(meta)
+    .replace(/--/gu, '\\u002d\\u002d')
+    .replace(/</gu, '\\u003c')
+    .replace(/>/gu, '\\u003e')
+  const headerLines = [
+    `Handoff from ${input.backend} to ${input.backend} (source session: ${input.sourceSessionId}${input.sourceTitle ? `, title: "${escapeHandoffTags(input.sourceTitle.replace(/\s+/gu, ' ').trim())}"` : ''}).`,
+    `Workspace directory: ${input.cwd ? escapeHandoffTags(input.cwd.trim()) : '(unspecified)'}`,
+    'Forked into an isolated Git worktree. Original session and main workspace remain isolated.',
+    'Do NOT re-run completed steps, do NOT revert prior work unless instructed, and do NOT spawn another handoff or sub-thread. Proceed directly with the user instruction after this handoff context block.',
+  ]
+  const sections = [headerLines.join('\n')]
+  if (selected.length > 0) {
+    const omittedSuffix = omittedTurns > 0 ? `, ${omittedTurns} earlier items omitted` : ''
+    sections.push(`Conversation history (${selected.length} turns${omittedSuffix}):\n\n${selected.join('\n\n')}`)
+  }
+  const envelope = `<!-- dsh-handoff:v1 ${metaJson} -->\n<handoff_context>\n${sections.join('\n\n')}\n</handoff_context>`
+  const rawInstruction = input.instruction?.trim()
+  const safeInstruction = rawInstruction && rawInstruction.length > 0
+    ? (rawInstruction.startsWith('/') ? `Continue: ${rawInstruction}` : rawInstruction)
+    : 'Continue from the forked session context above in this isolated Git worktree.'
+  return `${envelope}\n\n${safeInstruction}`
+}
 function extractAgentPreset(...sources: unknown[]): string | null | undefined {
   for (const source of sources) {
     const obj = record(source)

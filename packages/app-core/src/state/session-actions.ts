@@ -1,9 +1,12 @@
-import { extractHandoffOriginFromItems, formatHandoffPayload, type PendingHandoffDraft } from '../lib/handoff-context'
+import type { WorkspaceWorktreeCreateResult, WorkspaceWorktreeListItem } from '@dsh-remote/protocol'
+import { buildHandoffPacket, extractHandoffOriginFromItems, formatHandoffPayload, type PendingHandoffDraft } from '../lib/handoff-context'
 import { firstLineSnippet } from '../lib/handoff-preview'
 import { isSessionInTargetWorkspace } from '../lib/handoff-workspace'
 import { catalogMutationVersion, invalidateCatalogMetadata, mergeBackendPinnedSessionIds } from '../lib/session-backend'
 import { isSubagentSession } from '../lib/session-kind'
 import { isAbsoluteHostPath, isAcpManagedBackend } from '../lib/workspace-key'
+import { acpWorkspaceId } from '../services/cursor'
+import { createWorkspaceWorktree, worktreeTargetKey } from '../services/workspace-worktree'
 import { readAcpBackendHistory } from '../services/acp-backends'
 import { normalizeAcpModels, selectAcpModel } from '../services/acp-models'
 import { createCodexTimelineState, projectCodexThread } from '@dsh-remote/client-core'
@@ -41,7 +44,7 @@ import { foldHistory, settleTurnItems } from './event-reducer'
 import { inboxRpcIds, isPendingInteraction, isSettledEphemeralInteraction, mergeHistoryAndLive, oldestSeq, prependHistory, reconcileDeliveryStates, reconcileUserQuestionsProjection, reuseUnchangedChatItems } from './message-helpers'
 import type { SessionAccess } from './session-runtime'
 import { applyFeedback, latestHistoryLifecycle, record } from './session-state'
-import type { AppState, HandoffSessionResult } from './store-state'
+import type { AppState, CreateSessionWorktreeOptions, ForkWorktreeResult, HandoffSessionResult } from './store-state'
 
 export const ACP_PAGE_SIZE = 60
 const BUILT_IN_ACP_HISTORY_BACKENDS = new Set<string>(ACP_BUILT_IN_BACKENDS.filter(backend => backend !== 'cursor'))
@@ -96,7 +99,7 @@ export { acpClientForBackend, hasAcpBackendFor }
 
 /** Session actions use the store's single connection/session runtime. */
 export function createSessionActions({ get, set, runtime }: SessionAccess): Pick<AppState,
-  'refreshSessionStatus' | 'syncHarnessCatalog' | 'openSession' | 'forkChatMessage' | 'quoteChatMessage' | 'rateMessage' | 'createSession' | 'loadSessionHandoffItems' | 'handoffSession' | 'forkSession' | 'archiveSession' | 'unarchiveSession' | 'pinSession' | 'unpinSession' | 'renameSession' | 'selectModel' | 'selectPermission' | 'loadAgentPresets' | 'selectAgentPreset' | 'setAgentTeamEnabled' | 'loadOlderHistory'> {
+  'refreshSessionStatus' | 'syncHarnessCatalog' | 'openSession' | 'forkChatMessage' | 'quoteChatMessage' | 'rateMessage' | 'createSession' | 'loadSessionHandoffItems' | 'handoffSession' | 'forkSession' | 'forkSessionToWorktree' | 'archiveSession' | 'unarchiveSession' | 'pinSession' | 'unpinSession' | 'renameSession' | 'selectModel' | 'selectPermission' | 'loadAgentPresets' | 'selectAgentPreset' | 'setAgentTeamEnabled' | 'loadOlderHistory'> {
   let modelSelectToken = 0
   let permissionSelectToken = 0
   let agentPresetLoadToken = 0
@@ -178,6 +181,8 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
     generation,
     excludeSavedDraft = false,
     excludeSessionId,
+    worktree,
+    prebuiltWorktree,
   }: {
     workspaceId?: string
     workspace: WorkspaceView | undefined
@@ -185,15 +190,20 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
     generation: number
     excludeSavedDraft?: boolean
     excludeSessionId?: string
-  }): Promise<{ ok: true; session: RemoteSession; generation: number } | { ok: false; error?: string }> => {
+    worktree?: CreateSessionWorktreeOptions['worktree']
+    prebuiltWorktree?: WorkspaceWorktreeCreateResult
+  }): Promise<{ ok: true; session: RemoteSession; workspace?: WorkspaceView; generation: number } | { ok: false; error?: string }> => {
     const defaultPermission = get().defaultPermissionPreset
     const initialHostId = get().selectedDevice?.deviceId
     const initialIdentityKey = get().selectedDevice?.identityKey
-    const openOnSameHost = async (target: RemoteSession): Promise<{ ok: true; session: RemoteSession; generation: number } | { ok: false; error?: string }> => {
+    const openOnSameHost = async (
+      target: RemoteSession,
+      resolvedWorkspace?: WorkspaceView,
+    ): Promise<{ ok: true; session: RemoteSession; workspace?: WorkspaceView; generation: number } | { ok: false; error?: string }> => {
       const opened = await get().openSession(target)
       const currentState = get()
       if (generation === runtime.connectionGeneration) {
-        return opened ? { ok: true, session: target, generation } : { ok: false, error: currentState.error }
+        return opened ? { ok: true, session: target, workspace: resolvedWorkspace, generation } : { ok: false, error: currentState.error }
       }
       const sameConnectedHost = currentState.connection.phase === 'connected'
         && currentState.selectedDevice?.deviceId === initialHostId
@@ -201,19 +211,37 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         && currentState.selectedSession?.sessionId === target.sessionId
         && (currentState.selectedSession?.backend ?? 'harness') === (target.backend ?? 'harness')
       if (opened && sameConnectedHost) {
-        return { ok: true, session: target, generation: runtime.connectionGeneration }
+        return { ok: true, session: target, workspace: resolvedWorkspace, generation: runtime.connectionGeneration }
       }
       return { ok: false }
     }
     set({ busyAction: 'create-session', error: undefined })
     try {
       const backend = targetBackend ?? workspace?.backend ?? 'harness'
+      let activeWorktree: WorkspaceWorktreeCreateResult | undefined = prebuiltWorktree
+      if (activeWorktree === undefined && worktree !== undefined) {
+        if (!get().hostWorkspaceWorktree) {
+          throw Object.assign(new Error(zhCN.errors.FEATURE_NOT_SUPPORTED), { code: 'WORKTREE_UNAVAILABLE' })
+        }
+        const sourceWsId = workspaceId ?? workspace?.workspaceId
+        if (!sourceWsId) {
+          throw Object.assign(new Error(zhCN.handoff.noWorkspaceAvailable), { code: 'WORKSPACE_NOT_FOUND' })
+        }
+        const { name: worktreeName, ...branchSpec } = worktree
+        activeWorktree = await createWorkspaceWorktree({
+          target: { kind: 'workspace', backend, workspaceId: sourceWsId },
+          branchSpec,
+          ...(worktreeName === undefined ? {} : { name: worktreeName }),
+          registerWorkspace: true,
+        })
+        if (generation !== runtime.connectionGeneration) return { ok: false }
+      }
       // Only an explicitly blank, idle conversation in this workspace is
-      // reusable. Titles are not evidence that a conversation is empty.
+      // reusable. Never reuse an existing session when isolating into a worktree.
       const state = get()
       const scope = excludeSavedDraft ? browseScope({ config: state.config, selectedDevice: state.selectedDevice }) : undefined
       const browseEntries = excludeSavedDraft ? useBrowseMemory.getState().entries : undefined
-      const reusable = workspace === undefined ? undefined : state.sessions
+      const reusable = (workspace === undefined || activeWorktree !== undefined) ? undefined : state.sessions
         .filter(item => {
           if (!workspace.sessionIds.includes(item.sessionId)
             || (excludeSessionId !== undefined && item.sessionId === excludeSessionId)
@@ -241,11 +269,66 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         })
         .sort((a, b) => b.updatedAt - a.updatedAt)[0]
       if (reusable !== undefined) {
-        return await openOnSameHost(reusable)
+        return await openOnSameHost(reusable, workspace)
       }
-      const explicitPath = typeof workspace?.path === 'string' && workspace.path.trim().length > 0
-        ? workspace.path
-        : undefined
+      const explicitPath = typeof activeWorktree?.worktreePath === 'string' && activeWorktree.worktreePath.trim().length > 0
+        ? activeWorktree.worktreePath
+        : (typeof workspace?.path === 'string' && workspace.path.trim().length > 0 ? workspace.path : undefined)
+      const nowIso = new Date().toISOString()
+      const worktreeWorkspaceId = activeWorktree === undefined
+        ? (workspaceId ?? workspace?.workspaceId)
+        : (activeWorktree.workspaceId ?? (isAcpManagedBackend(backend) ? acpWorkspaceId(backend, activeWorktree.worktreePath) : workspace?.workspaceId))
+      const worktreeListEntry: WorkspaceWorktreeListItem | undefined = activeWorktree === undefined || worktreeWorkspaceId === undefined
+        ? undefined
+        : {
+          target: { kind: 'workspace', backend, workspaceId: worktreeWorkspaceId },
+          isGitRepo: true,
+          isWorktree: true,
+          isManagedWorktree: true,
+          mainRepoPath: activeWorktree.mainRepoPath,
+          worktreePath: activeWorktree.worktreePath,
+          branch: activeWorktree.branch,
+          ...(activeWorktree.headShortSha === undefined ? {} : { headShortSha: activeWorktree.headShortSha }),
+          dirty: false,
+          changedFilesCount: 0,
+        }
+      const ensureWorktreeWorkspace = (
+        existingWorkspaces: WorkspaceView[],
+        sessionIdToAdd: string,
+      ): { workspaces: WorkspaceView[]; targetWorkspace?: WorkspaceView } => {
+        if (activeWorktree === undefined) {
+          const updated = workspace === undefined ? existingWorkspaces : existingWorkspaces.map(item => item.workspaceId === workspace.workspaceId
+            ? { ...item, sessionIds: [sessionIdToAdd, ...item.sessionIds.filter(id => id !== sessionIdToAdd)], updatedAt: nowIso }
+            : item)
+          return { workspaces: updated, targetWorkspace: updated.find(item => item.workspaceId === workspace?.workspaceId) }
+        }
+        const effectiveId = worktreeWorkspaceId ?? workspace?.workspaceId
+        if (effectiveId === undefined) return { workspaces: existingWorkspaces, targetWorkspace: workspace }
+        const existingMatch = existingWorkspaces.find(
+          item => item.workspaceId === effectiveId && (item.backend ?? 'harness') === backend,
+        )
+        if (existingMatch !== undefined) {
+          const nextItem: WorkspaceView = {
+            ...existingMatch,
+            sessionIds: [sessionIdToAdd, ...existingMatch.sessionIds.filter(id => id !== sessionIdToAdd)],
+            updatedAt: nowIso,
+          }
+          return {
+            workspaces: existingWorkspaces.map(item => item.workspaceId === effectiveId && (item.backend ?? 'harness') === backend ? nextItem : item),
+            targetWorkspace: nextItem,
+          }
+        }
+        const createdWs: WorkspaceView = {
+          workspaceId: effectiveId,
+          backend,
+          path: activeWorktree.worktreePath,
+          title: activeWorktree.worktreeName,
+          sessionIds: [sessionIdToAdd],
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        }
+        return { workspaces: [createdWs, ...existingWorkspaces], targetWorkspace: createdWs }
+      }
       if (backend === 'codex') {
         if (explicitPath === undefined) throw new Error(zhCN.handoff.noWorkspaceAvailable)
         const cwd = explicitPath
@@ -264,16 +347,20 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         if (hostDeviceId === undefined) throw new Error(zhCN.runtime.connectHostFirst)
         await saveCodexPermissionPreset(hostDeviceId, display.nativeId, effectivePreset)
         if (generation !== runtime.connectionGeneration) return { ok: false }
-        set(currentState => ({
-          sessions: [created, ...currentState.sessions.filter(item => item.sessionId !== created.sessionId)],
-          ...(workspace === undefined ? {} : {
-            workspaces: currentState.workspaces.map(item => item.workspaceId === workspace.workspaceId
-              ? { ...item, sessionIds: [created.sessionId, ...item.sessionIds.filter(id => id !== created.sessionId)] }
-              : item),
-          }),
-          busyAction: undefined,
-        }))
-        return await openOnSameHost(created)
+        let resolvedWorkspace: WorkspaceView | undefined
+        set(currentState => {
+          const nextCatalog = ensureWorktreeWorkspace(currentState.workspaces, created.sessionId)
+          resolvedWorkspace = nextCatalog.targetWorkspace
+          return {
+            sessions: [created, ...currentState.sessions.filter(item => item.sessionId !== created.sessionId)],
+            workspaces: nextCatalog.workspaces,
+            ...(worktreeListEntry === undefined ? {} : {
+              sessionWorktrees: { ...currentState.sessionWorktrees, [created.sessionId]: worktreeListEntry },
+            }),
+            busyAction: undefined,
+          }
+        })
+        return await openOnSameHost(created, resolvedWorkspace)
       }
       if (isAcpManagedBackend(backend)) {
         if (explicitPath === undefined) throw new Error(zhCN.handoff.noWorkspaceAvailable)
@@ -284,35 +371,48 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         const session = await applyDefaultAcpPermission(
           backend,
           client,
-          createAcpSessionForBackend(backend, created.sessionId, cwd, workspace?.title),
+          createAcpSessionForBackend(backend, created.sessionId, cwd, activeWorktree?.worktreeName ?? workspace?.title),
           defaultPermission,
         )
         if (generation !== runtime.connectionGeneration) return { ok: false }
-        set(currentState => ({
-          sessions: [session, ...currentState.sessions.filter(item => item.sessionId !== session.sessionId)],
-          ...(workspace === undefined ? {} : {
-            workspaces: currentState.workspaces.map(item => item.workspaceId === workspace.workspaceId
-              ? {
-                ...item,
-                sessionIds: [session.sessionId, ...item.sessionIds.filter(id => id !== session.sessionId)],
-                updatedAt: new Date().toISOString(),
-              }
-              : item),
-          }),
-          busyAction: undefined,
-        }))
-        return await openOnSameHost(session)
+        let resolvedWorkspace: WorkspaceView | undefined
+        set(currentState => {
+          const nextCatalog = ensureWorktreeWorkspace(currentState.workspaces, session.sessionId)
+          resolvedWorkspace = nextCatalog.targetWorkspace
+          return {
+            sessions: [session, ...currentState.sessions.filter(item => item.sessionId !== session.sessionId)],
+            workspaces: nextCatalog.workspaces,
+            ...(worktreeListEntry === undefined || worktreeWorkspaceId === undefined ? {} : {
+              workspaceWorktrees: {
+                ...currentState.workspaceWorktrees,
+                [worktreeTargetKey(backend, worktreeWorkspaceId)]: worktreeListEntry,
+              },
+              sessionWorktrees: { ...currentState.sessionWorktrees, [session.sessionId]: worktreeListEntry },
+            }),
+            busyAction: undefined,
+          }
+        })
+        return await openOnSameHost(session, resolvedWorkspace)
       }
-      const targetWorkspaceId = (workspaceId ?? workspace?.workspaceId)?.trim()
-      if (!targetWorkspaceId) throw new Error(zhCN.handoff.noWorkspaceAvailable)
+      const targetHarnessWorkspaceId = (activeWorktree !== undefined
+        ? worktreeWorkspaceId
+        : (workspaceId ?? workspace?.workspaceId))?.trim()
+      if (!targetHarnessWorkspaceId) {
+        throw activeWorktree !== undefined
+          ? Object.assign(new Error(zhCN.handoff.noWorkspaceAvailable), { code: 'WORKTREE_REGISTER_FAILED' })
+          : new Error(zhCN.handoff.noWorkspaceAvailable)
+      }
       const proxy = runtime.connection.requireProxy()
-      const { sessionId } = await proxy.sessionCreate(targetWorkspaceId)
+      const { sessionId } = await proxy.sessionCreate(targetHarnessWorkspaceId)
       if (generation !== runtime.connectionGeneration) return { ok: false }
       if (defaultPermission !== 'default') {
         await proxy.sessionSelectPermission(sessionId, defaultPermission)
         if (generation !== runtime.connectionGeneration) return { ok: false }
       }
-      const sessions = await proxy.sessionList()
+      const [sessions, harnessWorkspaces] = await Promise.all([
+        proxy.sessionList(),
+        activeWorktree !== undefined ? proxy.workspaceList().catch(() => undefined) : Promise.resolve(undefined),
+      ])
       if (generation !== runtime.connectionGeneration) return { ok: false }
       const created = sessions.find(session => session.sessionId === sessionId)
       if (defaultPermission !== 'default') {
@@ -321,20 +421,31 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           throw new Error(zhCN.settings.defaultPermissionNotConfirmed)
         }
       }
-      set(currentState => ({
-        sessions: [
-          ...currentState.sessions.filter(item => !isHarnessBackend(item.backend)),
-          ...sessions,
-        ],
-        busyAction: undefined,
-        ...(workspace === undefined ? {} : {
-          workspaces: currentState.workspaces.map(item => item.workspaceId === workspace.workspaceId
-            ? { ...item, sessionIds: [sessionId, ...item.sessionIds.filter(id => id !== sessionId)] }
-            : item),
-        }),
-      }))
+      let resolvedWorkspace: WorkspaceView | undefined
+      set(currentState => {
+        const baseWorkspaces = harnessWorkspaces !== undefined
+          ? [...currentState.workspaces.filter(item => !isHarnessBackend(item.backend)), ...harnessWorkspaces.items]
+          : currentState.workspaces
+        const nextCatalog = ensureWorktreeWorkspace(baseWorkspaces, sessionId)
+        resolvedWorkspace = nextCatalog.targetWorkspace
+        return {
+          sessions: [
+            ...currentState.sessions.filter(item => !isHarnessBackend(item.backend)),
+            ...sessions,
+          ],
+          busyAction: undefined,
+          workspaces: nextCatalog.workspaces,
+          ...(worktreeListEntry === undefined || targetHarnessWorkspaceId === undefined ? {} : {
+            workspaceWorktrees: {
+              ...currentState.workspaceWorktrees,
+              [worktreeTargetKey('harness', targetHarnessWorkspaceId)]: worktreeListEntry,
+            },
+            sessionWorktrees: { ...currentState.sessionWorktrees, [sessionId]: worktreeListEntry },
+          }),
+        }
+      })
       if (created === undefined) return { ok: false }
-      return await openOnSameHost(created)
+      return await openOnSameHost(created, resolvedWorkspace)
     } catch (error) {
       if (generation !== runtime.connectionGeneration) return { ok: false }
       const message = friendlyError(error)
@@ -1176,13 +1287,19 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       updateBrowseEntry(scope, targetId, { quotes: [...existing, text.trim()] })
     },
 
-    async createSession(workspaceId, targetBackend) {
+    async createSession(workspaceId, targetBackend, options) {
       if (get().connection.phase !== 'connected') return false
       if (runtime.createSessionFlight !== undefined || get().busyAction === 'create-session') return false
       const task = (async () => {
         const generation = runtime.connectionGeneration
         const workspace = workspaceId === undefined ? undefined : get().workspaces.find(item => item.workspaceId === workspaceId)
-        const outcome = await createOrReuseWorkspaceSession({ workspaceId, workspace, targetBackend, generation })
+        const outcome = await createOrReuseWorkspaceSession({
+          workspaceId,
+          workspace,
+          targetBackend,
+          generation,
+          worktree: options?.worktree,
+        })
         return outcome.ok
       })()
       runtime.createSessionFlight = task
@@ -1554,15 +1671,175 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           }
         })
         persistCatalogState()
-        if (created) {
-          await get().openSession(created)
-        }
-        return created
+          if (created) {
+            await get().openSession(created)
+          }
+          return created
       } catch (error) {
         if (generation !== runtime.connectionGeneration) return undefined
         set({ busyAction: undefined, error: friendlyError(error) })
         return undefined
       }
+    },
+
+    async forkSessionToWorktree(params): Promise<ForkWorktreeResult> {
+      if (get().connection.phase !== 'connected') {
+        return { ok: false, error: zhCN.runtime.connectHostFirst }
+      }
+      if (!get().hostWorkspaceWorktree) {
+        return { ok: false, error: zhCN.errors.FEATURE_NOT_SUPPORTED }
+      }
+      if (runtime.createSessionFlight !== undefined || get().busyAction === 'create-session') {
+        return { ok: false, error: zhCN.errors.AGENT_BUSY }
+      }
+      const sourceSession = get().sessions.find(item => item.sessionId === params.sessionId)
+      if (sourceSession === undefined) {
+        return { ok: false, error: zhCN.errors.SESSION_NOT_FOUND }
+      }
+      const targetBackend: AgentBackend = sourceSession.backend ?? 'harness'
+      const sourceWorkspace = get().workspaces.find(
+        item => (item.backend ?? 'harness') === targetBackend && item.sessionIds.includes(sourceSession.sessionId),
+      ) ?? (sourceSession.cwd
+        ? get().workspaces.find(item => (item.backend ?? 'harness') === targetBackend && item.path === sourceSession.cwd)
+        : undefined)
+
+      const run = async (): Promise<ForkWorktreeResult> => {
+        const generation = runtime.connectionGeneration
+        const initialScope = browseScope({ config: get().config, selectedDevice: get().selectedDevice })
+        set({ busyAction: 'create-session', error: undefined })
+        try {
+          let sourceItems: ChatItem[]
+          try {
+            sourceItems = await get().loadSessionHandoffItems(sourceSession)
+          } catch {
+            if (generation !== runtime.connectionGeneration || get().connection.phase !== 'connected') {
+              return { ok: false, error: zhCN.runtime.hostClosed }
+            }
+            sourceItems = getCachedSessionMessages(initialScope, sourceSession.sessionId)
+              ?? get().messages[sourceSession.sessionId]
+              ?? []
+          }
+          if (generation !== runtime.connectionGeneration || get().connection.phase !== 'connected') {
+            return { ok: false, error: zhCN.runtime.hostClosed }
+          }
+
+          const packet = buildHandoffPacket({
+            items: sourceItems,
+            sourceBackend: targetBackend,
+            targetBackend,
+            sourceSessionId: sourceSession.sessionId,
+            sourceTitle: sourceSession.title?.trim() || undefined,
+            cwd: sourceSession.cwd ?? sourceWorkspace?.path,
+            preset: params.preset ?? 'continue',
+          })
+
+          const createdWorktree = await createWorkspaceWorktree({
+            target: { kind: 'session', sessionId: sourceSession.sessionId },
+            branchSpec: params.branchSpec ?? { mode: 'auto' },
+            ...(params.name === undefined ? {} : { name: params.name }),
+            registerWorkspace: true,
+          })
+          if (generation !== runtime.connectionGeneration || get().connection.phase !== 'connected') {
+            return { ok: false, error: zhCN.runtime.hostClosed }
+          }
+
+          const outcome = await createOrReuseWorkspaceSession({
+            workspaceId: createdWorktree.workspaceId ?? sourceWorkspace?.workspaceId,
+            workspace: sourceWorkspace,
+            targetBackend,
+            generation,
+            excludeSavedDraft: true,
+            excludeSessionId: sourceSession.sessionId,
+            prebuiltWorktree: createdWorktree,
+          })
+          if (!outcome.ok) {
+            return { ok: false, error: outcome.error ?? get().error ?? zhCN.runtime.hostClosed }
+          }
+          if (outcome.generation !== runtime.connectionGeneration || get().connection.phase !== 'connected') {
+            return { ok: false, error: zhCN.runtime.hostClosed }
+          }
+
+          const created = outcome.session
+          const targetWorkspace = outcome.workspace
+          const instruction = (params.instruction ?? '').trim()
+          const handoffDraft: PendingHandoffDraft = {
+            meta: packet.meta,
+            contextBlock: packet.contextBlock,
+          }
+          const fallbackTitle = firstLineSnippet(instruction, 80)
+          const persistConfirmedOrigin = () => {
+            recordHandoffOrigin(initialScope, created.sessionId, {
+              sourceBackend: packet.meta.sourceBackend,
+              targetBackend: packet.meta.targetBackend,
+              sourceSessionId: packet.meta.sourceSessionId,
+              ...(packet.meta.sourceTitle !== undefined ? { sourceTitle: packet.meta.sourceTitle } : {}),
+              ...(fallbackTitle !== undefined ? { fallbackTitle } : {}),
+              preset: packet.meta.preset,
+              createdAt: packet.meta.createdAt,
+            })
+          }
+          const saveDraftFallback = () => {
+            updateBrowseEntry(initialScope, created.sessionId, {
+              draft: instruction,
+              handoff: handoffDraft,
+            })
+          }
+
+          const resultBase = {
+            ok: true as const,
+            session: created,
+            workspace: targetWorkspace,
+            worktreeBranch: createdWorktree.branch,
+            worktreePath: createdWorktree.worktreePath,
+          }
+
+          if (params.autoSend === false) {
+            saveDraftFallback()
+            return { ...resultBase, delivered: 'draft' }
+          }
+
+          const codexReady = targetBackend !== 'codex' || (
+            get().codexReadySessionId === created.sessionId
+            && runtime.activeCodexStream !== undefined
+            && runtime.activeCodexTimeline?.session.nativeId === codexThreadId(created)
+          )
+          if (!codexReady) {
+            saveDraftFallback()
+            return { ...resultBase, delivered: 'draft-fallback' }
+          }
+
+          const payload = formatHandoffPayload(packet, instruction)
+          const sendResult = await get().sendMessage(payload)
+          if (generation !== runtime.connectionGeneration || get().connection.phase !== 'connected') {
+            return { ok: false, error: zhCN.runtime.hostClosed }
+          }
+          if (sendResult === 'rejected') {
+            saveDraftFallback()
+            return { ...resultBase, delivered: 'draft-fallback' }
+          }
+          persistConfirmedOrigin()
+          return { ...resultBase, delivered: sendResult === 'kept' ? 'kept' : 'sent' }
+        } catch (error) {
+          if (generation === runtime.connectionGeneration) {
+            set({ busyAction: undefined, error: friendlyError(error) })
+          }
+          return { ok: false, error: friendlyError(error) }
+        }
+      }
+
+      let gate: Promise<boolean> | undefined
+      const flight = (async (): Promise<ForkWorktreeResult> => {
+        try {
+          return await run()
+        } finally {
+          if (gate !== undefined && runtime.createSessionFlight === gate) {
+            runtime.createSessionFlight = undefined
+          }
+        }
+      })()
+      gate = flight.then(result => result.ok, () => false)
+      runtime.createSessionFlight = gate
+      return flight
     },
 
     async archiveSession(sessionId) {

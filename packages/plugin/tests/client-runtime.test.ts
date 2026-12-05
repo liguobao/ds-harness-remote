@@ -1886,6 +1886,156 @@ describe('ClientModeRuntime Host account control', () => {
       await runtime.close()
     }
   })
+
+  it('routes worktree.{inspect,list,create,remove} over control and degrades cleanly when unsupported', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-client-worktree-'))
+    directories.push(directory)
+    const runtime = new ClientModeRuntime(
+      config(),
+      new IdentityStore({ directory }),
+      { bindIdentity: vi.fn(), hasStoredAuthorization: vi.fn(async () => true) } as unknown as ClientServerApi,
+      gatewayWithCarrier(),
+      logger(),
+      {
+        hostStatus: () => ({ configured: false, online: false, reconnecting: false, authorized: false, accountRequired: false }),
+        localHarnessVersion: () => '0.1.5-rc.1',
+      } as unknown as HostAuthorizationControl,
+    )
+    await runtime.start()
+
+    let supportsWorktree = false
+    const rpc = vi.fn(async (method: string, params: unknown) => {
+      if (method === 'harness.transport.describe') {
+        return {
+          protocolVersion: 1,
+          capabilities: supportsWorktree
+            ? ['harness.remote.v3', 'workspace.worktree.v1']
+            : ['harness.remote.v3'],
+        }
+      }
+      if (method === 'harness.remote.call') {
+        const call = params as { endpoint: string }
+        if (call.endpoint === 'workspace/create') {
+          return { ok: true, value: { workspace: { workspaceId: 'ws-wt' }, created: false } }
+        }
+      }
+      if (method === 'workspace.worktree.inspect') {
+        return {
+          isGitRepo: true,
+          mainRepoPath: '/repo',
+          workspacePath: '/repo/.dsh/gitworktree/feat-ui',
+          isWorktree: true,
+          isManagedWorktree: true,
+          currentBranch: 'wt/feat-ui',
+          headShortSha: '1234abc',
+          hasHead: true,
+          dirty: false,
+          changedFilesCount: 0,
+          branches: [{ name: 'main', current: false, checkedOutInWorktree: true }, { name: 'wt/feat-ui', current: true, checkedOutInWorktree: true }],
+          worktrees: [],
+        }
+      }
+      if (method === 'workspace.worktree.list') {
+        return {
+          items: [{
+            target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-wt' },
+            isGitRepo: true,
+            isWorktree: true,
+            isManagedWorktree: true,
+            mainRepoPath: '/repo',
+            worktreePath: '/repo/.dsh/gitworktree/feat-ui',
+            branch: 'wt/feat-ui',
+            dirty: true,
+            changedFilesCount: 2,
+          }],
+        }
+      }
+      if (method === 'workspace.worktree.create') {
+        return {
+          backend: 'harness',
+          mainRepoPath: '/repo',
+          worktreePath: '/repo/.dsh/gitworktree/feat-ui',
+          worktreeName: 'feat-ui',
+          branch: 'wt/feat-ui',
+          created: true,
+          workspaceId: 'ws-wt',
+        }
+      }
+      if (method === 'workspace.worktree.remove') {
+        return {
+          removed: true,
+          worktreePath: '/repo/.dsh/gitworktree/feat-ui',
+          branch: 'wt/feat-ui',
+          workspaceUnregistered: true,
+        }
+      }
+      throw new Error(`Unexpected RPC: ${method}`)
+    })
+
+    const fakeRemote = {
+      target: { deviceId: 'host-1', name: 'Workstation', platform: 'linux', online: true },
+      features: remoteHostFeatures(),
+      client: {
+        rpc,
+        getStats: () => ({ connected: true, mode: 'Relay' as const }),
+        onClose: () => () => {},
+        close: async () => {},
+      },
+    }
+    ;(runtime as unknown as { ensureConnected: () => Promise<unknown>; connected: unknown }).ensureConnected = async () => fakeRemote
+    ;(runtime as unknown as { connected: unknown }).connected = fakeRemote
+
+    const signal = new AbortController().signal
+    // Legacy Host without workspace.worktree.v1 fails closed with FEATURE_NOT_SUPPORTED.
+    const unsupportedRes = await runtime.handleControl('worktree.inspect', {
+      targetDeviceId: 'host-1',
+      target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-1' },
+    }, signal)
+    expect(() => unwrapControlResult(unsupportedRes, 'failed')).toThrow(expect.objectContaining({ code: 'FEATURE_NOT_SUPPORTED' }))
+
+    // Capable Host routes all 4 worktree endpoints and updates status().worktree on open.
+    supportsWorktree = true
+    const createdRes = await runtime.handleControl('worktree.create', {
+      targetDeviceId: 'host-1',
+      target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-1' },
+      branchSpec: { mode: 'create', branch: 'wt/feat-ui' },
+      registerWorkspace: true,
+    }, signal)
+    expect(unwrapControlResult(createdRes, 'failed')).toMatchObject({ branch: 'wt/feat-ui', workspaceId: 'ws-wt' })
+
+    const listRes = await runtime.handleControl('worktree.list', {
+      targetDeviceId: 'host-1',
+      targets: [{ kind: 'workspace', backend: 'harness', workspaceId: 'ws-wt' }],
+      includeDirty: true,
+    }, signal)
+    expect(unwrapControlResult(listRes, 'failed')).toMatchObject({
+      items: [expect.objectContaining({ isManagedWorktree: true, branch: 'wt/feat-ui', dirty: true, changedFilesCount: 2 })],
+    })
+
+    const opened = await runtime.handleControl('workspace.open', {
+      targetDeviceId: 'host-1',
+      path: '/repo/.dsh/gitworktree/feat-ui',
+    }, signal)
+    expect(unwrapControlResult(opened, 'failed')).toMatchObject({
+      worktree: { branch: 'wt/feat-ui', path: '/repo/.dsh/gitworktree/feat-ui', isManagedWorktree: true },
+    })
+
+    const rejectedForce = await runtime.handleControl('worktree.remove', {
+      targetDeviceId: 'host-1',
+      target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-wt' },
+      force: true,
+    }, signal)
+    expect(() => unwrapControlResult(rejectedForce, 'failed')).toThrow(expect.objectContaining({ code: 'INVALID_MESSAGE' }))
+
+    const removedRes = await runtime.handleControl('worktree.remove', {
+      targetDeviceId: 'host-1',
+      target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-wt' },
+    }, signal)
+    expect(unwrapControlResult(removedRes, 'failed')).toMatchObject({ removed: true, workspaceUnregistered: true })
+    expect(runtime.status()).not.toHaveProperty('worktree')
+
+    await runtime.close()
+  })
 })
 
 function config(): ResolvedConfig {

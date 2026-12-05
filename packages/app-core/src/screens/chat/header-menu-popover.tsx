@@ -21,12 +21,14 @@ import {
   Folder,
   FolderCog,
   FolderPlus,
+  GitBranch,
   Info,
   ListTree,
   MessageSquare,
   Pin,
   PinOff,
   Search,
+  Trash2,
   X,
   type LucideIcon,
 } from 'lucide-react-native'
@@ -75,12 +77,16 @@ export interface ChatHeaderMenuPopoverProps {
   isPinned: boolean
   trajectory: boolean
   canHandoff: boolean
+  canForkWorktree?: boolean
+  canCleanupWorktree?: boolean
   canArchive: boolean
   archived: boolean
   onSearchInChat: () => void
   onTogglePin: () => void
   onToggleTrajectory: () => void
   onHandoff: () => void
+  onForkWorktree?: () => void
+  onCleanupWorktree?: () => void
   onOpenSessionInfo: () => void
   onToggleArchive: () => void
   onPickWorkspace: (workspace: WorkspaceView) => void
@@ -103,12 +109,16 @@ export function ChatHeaderMenuPopover({
   isPinned,
   trajectory,
   canHandoff,
+  canForkWorktree = false,
+  canCleanupWorktree = false,
   canArchive,
   archived,
   onSearchInChat,
   onTogglePin,
   onToggleTrajectory,
   onHandoff,
+  onForkWorktree,
+  onCleanupWorktree,
   onOpenSessionInfo,
   onToggleArchive,
   onPickWorkspace,
@@ -265,12 +275,31 @@ export function ChatHeaderMenuPopover({
       onPress: () => runAfterClose(onHandoff),
     })
   }
+  if (canForkWorktree && onForkWorktree !== undefined) {
+    menuRows.push({
+      key: 'fork-worktree',
+      icon: GitBranch,
+      label: strings.worktree.forkAction,
+      onPress: () => runAfterClose(onForkWorktree),
+    })
+  }
   menuRows.push({
     key: 'session-info',
     icon: Info,
     label: strings.sessionInfo.title,
     onPress: () => runAfterClose(onOpenSessionInfo),
   })
+  if (canCleanupWorktree && onCleanupWorktree !== undefined) {
+    menuRows.push({
+      key: 'cleanup-worktree',
+      icon: Trash2,
+      label: strings.worktree.cleanupAction,
+      danger: true,
+      disabled: !connected || busy !== undefined,
+      dividerBefore: true,
+      onPress: () => runAfterClose(onCleanupWorktree),
+    })
+  }
   if (canArchive) {
     menuRows.push({
       key: 'archive',
@@ -278,7 +307,7 @@ export function ChatHeaderMenuPopover({
       label: archived ? strings.sessions.unarchiveSession : strings.sessions.archiveSession,
       danger: !archived,
       disabled: !connected || busy !== undefined,
-      dividerBefore: true,
+      dividerBefore: !(canCleanupWorktree && onCleanupWorktree !== undefined),
       onPress: () => runAfterClose(onToggleArchive),
     })
   }

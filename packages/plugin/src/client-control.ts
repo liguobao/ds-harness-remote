@@ -1,6 +1,16 @@
 import type { ControlResult } from './control-result.js'
 import { CodexRemoteClient } from '@dsh-remote/client-core'
-import type { PluginRouteCallResult } from '@dsh-remote/protocol'
+import type {
+  PluginRouteCallResult,
+  WorkspaceWorktreeCreateParams,
+  WorkspaceWorktreeCreateResult,
+  WorkspaceWorktreeInspectParams,
+  WorkspaceWorktreeInspectResult,
+  WorkspaceWorktreeListParams,
+  WorkspaceWorktreeListResult,
+  WorkspaceWorktreeRemoveParams,
+  WorkspaceWorktreeRemoveResult,
+} from '@dsh-remote/protocol'
 import { isValidAcpBackendId } from './acp/method-policy.js'
 import type { AcpVirtualWorkspaceView } from './acp/virtual-harness.js'
 import type { HarnessMode } from './harness-target.js'
@@ -38,6 +48,10 @@ export interface ClientControlContext {
   readonly listCursorWorkspaces: (targetDeviceId: string, signal?: AbortSignal, backend?: string) => Promise<AcpVirtualWorkspaceView[]>
   readonly openCursorWorkspace: (targetDeviceId: string, workspaceId: string, signal?: AbortSignal, backend?: string) => Promise<Record<string, unknown>>
   readonly createCursorWorkspace: (targetDeviceId: string, path: string, signal?: AbortSignal, backend?: string) => Promise<Record<string, unknown>>
+  readonly inspectWorktree?: (targetDeviceId: string, params: WorkspaceWorktreeInspectParams, signal?: AbortSignal) => Promise<WorkspaceWorktreeInspectResult>
+  readonly listWorktrees?: (targetDeviceId: string, params: WorkspaceWorktreeListParams, signal?: AbortSignal) => Promise<WorkspaceWorktreeListResult>
+  readonly createWorktree?: (targetDeviceId: string, params: WorkspaceWorktreeCreateParams, signal?: AbortSignal) => Promise<WorkspaceWorktreeCreateResult>
+  readonly removeWorktree?: (targetDeviceId: string, params: WorkspaceWorktreeRemoveParams, signal?: AbortSignal) => Promise<WorkspaceWorktreeRemoveResult>
   readonly consumeWorkspaceSelection: (selection: RemoteWorkspaceSelection) => Record<string, unknown>
   readonly activeCodexRemote: () => ConnectedRemote | undefined
   readonly requireLocalCodex: () => Required<Pick<HostAuthorizationControl, "codexCall" | "codexRespond" | "codexOpenStream" | "codexCloseStream">>
@@ -286,6 +300,46 @@ export class ClientControl {
           throw new ClientModeError('INVALID_MESSAGE', `A Host and ${dynamicCreateMatch[1]} project directory are required.`)
         }
         return ok(await this.context.createCursorWorkspace(value.targetDeviceId, value.path, signal, dynamicCreateMatch[1]!))
+      }
+      if (endpoint === 'worktree.inspect') {
+        if (this.context.inspectWorktree === undefined) throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'Git worktrees are not supported.')
+        const value = record(payload)
+        if (typeof value.targetDeviceId !== 'string') throw new ClientModeError('INVALID_MESSAGE', 'A Host is required.')
+        return ok(await this.context.inspectWorktree(value.targetDeviceId, { target: value.target as WorkspaceWorktreeInspectParams['target'] }, signal))
+      }
+      if (endpoint === 'worktree.list') {
+        if (this.context.listWorktrees === undefined) throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'Git worktrees are not supported.')
+        const value = record(payload)
+        if (typeof value.targetDeviceId !== 'string') throw new ClientModeError('INVALID_MESSAGE', 'A Host is required.')
+        return ok(await this.context.listWorktrees(value.targetDeviceId, {
+          targets: value.targets as WorkspaceWorktreeListParams['targets'],
+          ...(typeof value.includeDirty === 'boolean' ? { includeDirty: value.includeDirty } : {}),
+        }, signal))
+      }
+      if (endpoint === 'worktree.create') {
+        if (this.context.createWorktree === undefined) throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'Git worktrees are not supported.')
+        const value = record(payload)
+        if (typeof value.targetDeviceId !== 'string') throw new ClientModeError('INVALID_MESSAGE', 'A Host is required.')
+        return ok(await this.context.createWorktree(value.targetDeviceId, {
+          target: value.target as WorkspaceWorktreeCreateParams['target'],
+          branchSpec: value.branchSpec as WorkspaceWorktreeCreateParams['branchSpec'],
+          ...(typeof value.name === 'string' ? { name: value.name } : {}),
+          ...(typeof value.registerWorkspace === 'boolean' ? { registerWorkspace: value.registerWorkspace } : {}),
+          ...(typeof value.requireDedicatedWorkspace === 'boolean' ? { requireDedicatedWorkspace: value.requireDedicatedWorkspace } : {}),
+          ...(typeof value.operationId === 'string' ? { operationId: value.operationId } : {}),
+        }, signal))
+      }
+      if (endpoint === 'worktree.remove') {
+        if (this.context.removeWorktree === undefined) throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'Git worktrees are not supported.')
+        const value = record(payload)
+        if (typeof value.targetDeviceId !== 'string') throw new ClientModeError('INVALID_MESSAGE', 'A Host is required.')
+        if (value.force !== undefined || value.deleteBranch !== undefined) {
+          throw new ClientModeError('INVALID_MESSAGE', 'Force removal and remote branch deletion are not supported.')
+        }
+        return ok(await this.context.removeWorktree(value.targetDeviceId, {
+          target: value.target as WorkspaceWorktreeRemoveParams['target'],
+          ...(typeof value.unregisterWorkspace === 'boolean' ? { unregisterWorkspace: value.unregisterWorkspace } : {}),
+        }, signal))
       }
       if (endpoint === 'workspace.selection.consume') {
         const value = record(payload)

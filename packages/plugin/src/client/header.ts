@@ -207,7 +207,11 @@ export function createRemoteSessionHeaderAction(React: ClientReact, portal?: Por
             fact(t('connectedAt'), network.connectedAt === undefined ? t('notProvided') : formatLocalTime(network.connectedAt)),
             fact(t('preferredTransports'), network.preferredTransports.map(value => transportLabel(value, t)).join(' → ')),
             fact(t('controlChannel'), `WebSocket · ${controlStateLabel}`),
-            fact(t('controlAddress'), network.controlChannelUrl, true))),
+            fact(t('controlAddress'), network.controlChannelUrl, true),
+            ...(status.worktree?.isManagedWorktree ? [
+              fact(t('worktreeBranchLabel'), detailValue(status.worktree.branch), true),
+              fact(t('worktreeLocation'), detailValue(status.worktree.path), true),
+            ] : []))),
         webRtc === undefined ? null : React.createElement('section', { className: 'dshRemoteRouteSection' },
           React.createElement('h3', null, t('connectionDetailsWebRtc')),
           React.createElement('dl', null,

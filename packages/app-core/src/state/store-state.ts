@@ -1,5 +1,11 @@
-import type { AgentAcpFrameData } from '@dsh-remote/protocol'
-import type { HandoffPacket } from '../lib/handoff-context'
+import type {
+  AgentAcpFrameData,
+  WorkspaceWorktreeListItem,
+  WorkspaceWorktreeRemoveResult,
+  WorktreeBranchSpec,
+  WorktreeTarget,
+} from '@dsh-remote/protocol'
+import type { HandoffPacket, HandoffPreset } from '../lib/handoff-context'
 import type { AppLanguage, LanguagePreference } from '../locales/i18n'
 import type { AccountMembership, OAuthProviderInfo, OAuthQrPollResult, OAuthQrSession } from '../services/api'
 import type {
@@ -72,6 +78,29 @@ export interface HandoffSessionResult {
   error?: string
 }
 
+export interface CreateSessionWorktreeOptions {
+  worktree?: WorktreeBranchSpec & { name?: string }
+}
+
+export interface ForkWorktreeParams {
+  sessionId: string
+  branchSpec?: WorktreeBranchSpec
+  name?: string
+  preset?: HandoffPreset
+  instruction?: string
+  autoSend?: boolean
+}
+
+export interface ForkWorktreeResult {
+  ok: boolean
+  session?: RemoteSession
+  workspace?: WorkspaceView
+  worktreeBranch?: string
+  worktreePath?: string
+  delivered?: 'sent' | 'kept' | 'draft' | 'draft-fallback'
+  error?: string
+}
+
 export interface AppState {
   bootPhase: BootPhase
   config?: ServerConfig
@@ -87,6 +116,9 @@ export interface AppState {
   hostSessionEvents: boolean
   hostWorkspaceGit: boolean
   hostWorkspaceGitTurns: boolean
+  hostWorkspaceWorktree: boolean
+  workspaceWorktrees: Record<string, WorkspaceWorktreeListItem>
+  sessionWorktrees: Record<string, WorkspaceWorktreeListItem>
   codexAvailable: boolean
   cursorAvailable: boolean
   antigravityAvailable: boolean
@@ -212,10 +244,13 @@ export interface AppState {
   cancelCompaction(): Promise<boolean>
   respondApproval(itemId: string, outcome: 'allowed-once' | 'rejected', sessionId: string): Promise<void>
   respondQuestion(itemId: string, selected: Record<string, string[]>, custom?: Record<string, string>): Promise<void>
-  createSession(workspaceId?: string, backend?: AgentBackend): Promise<boolean>
+  createSession(workspaceId?: string, backend?: AgentBackend, options?: CreateSessionWorktreeOptions): Promise<boolean>
   loadSessionHandoffItems(session: RemoteSession): Promise<ChatItem[]>
   handoffSession(params: HandoffSessionParams): Promise<HandoffSessionResult>
   forkSession(sessionId: string, backend?: RemoteSession['backend'], lastTurnId?: string, messageId?: string): Promise<RemoteSession | undefined>
+  forkSessionToWorktree(params: ForkWorktreeParams): Promise<ForkWorktreeResult>
+  refreshWorktrees(): Promise<void>
+  removeWorktree(target: WorktreeTarget): Promise<WorkspaceWorktreeRemoveResult | undefined>
   archiveSession(sessionId: string): Promise<boolean>
   unarchiveSession(sessionId: string, backend?: RemoteSession['backend']): Promise<boolean>
   pinSession(sessionId: string, backend?: RemoteSession['backend']): Promise<boolean>
@@ -273,7 +308,7 @@ export function selectCustomAcpBackends(state: Pick<AppState, 'customAcpBackends
 }
 
 export function initialData(): Pick<AppState,
-  'config' | 'account' | 'devices' | 'selectedDevice' | 'connection' | 'hostDescriptor' | 'hostSessionEvents' | 'hostWorkspaceGit' | 'hostWorkspaceGitTurns' | 'codexAvailable' | 'cursorAvailable' | 'antigravityAvailable' | 'piAvailable' | 'opencodeAvailable' | 'claudeAvailable' | 'hermesAvailable' | 'kimiAvailable' | 'customAcpBackends' | 'workspaceCatalog' | 'workspaces' |
+  'config' | 'account' | 'devices' | 'selectedDevice' | 'connection' | 'hostDescriptor' | 'hostSessionEvents' | 'hostWorkspaceGit' | 'hostWorkspaceGitTurns' | 'hostWorkspaceWorktree' | 'workspaceWorktrees' | 'sessionWorktrees' | 'codexAvailable' | 'cursorAvailable' | 'antigravityAvailable' | 'piAvailable' | 'opencodeAvailable' | 'claudeAvailable' | 'hermesAvailable' | 'kimiAvailable' | 'customAcpBackends' | 'workspaceCatalog' | 'workspaces' |
   'favoriteWorkspaces' | 'recentWorkspaces' | 'archivedSessionIds' | 'pinnedSessionIds' | 'sessions' | 'selectedSession' | 'codexReadySessionId' | 'currentWorkSessionIds' | 'messages' | 'sessionModels' | 'modelSelecting' | 'permissionSelecting' | 'agentPresetOptions' | 'agentPresetLoading' | 'agentPresetSelecting' | 'agentTeamToggling' |
   'acpReadOnlySessionId' | 'historyHasMore' | 'historyTurnIncomplete' | 'historyLoadingOlder' | 'oldestLoadedSeq' | 'transportPreference' | 'authPhase' | 'refreshing' | 'busyAction' | 'error' |
   'connectionProbeOrder' | 'connectionNetworkDetails' | 'reauthRequired' | 'feedbackBySession' | 'commandResult' | 'sessionLifecycles' | 'sessionProjectionSeqs'> {
@@ -289,6 +324,9 @@ export function initialData(): Pick<AppState,
     hostSessionEvents: false,
     hostWorkspaceGit: false,
     hostWorkspaceGitTurns: false,
+    hostWorkspaceWorktree: false,
+    workspaceWorktrees: {},
+    sessionWorktrees: {},
     codexAvailable: false,
     cursorAvailable: false,
     antigravityAvailable: false,

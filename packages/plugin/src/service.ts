@@ -7,7 +7,8 @@ import { SessionTransferHost, type TransferServices } from './session-transfer.j
 import { LanUploadHost } from './lan-upload.js'
 import { HostPairing } from './host-pairing.js'
 import type { HostPairingView } from './pairing-contract.js'
-import { WorkspaceGitHost } from './workspace-git.js'
+import { isPathOutside, normalizeDirForCompare, WorkspaceGitHost } from './workspace-git.js'
+import { WorkspaceWorktreeHost, type WorktreeAuthority } from './workspace-worktree.js'
 import { WorkspaceTurnDiffStore } from './workspace-turn-diff.js'
 import { WorkspaceUploadHost } from './workspace-upload.js'
 import { WorkspaceUploadBudget } from './workspace-upload-budget.js'
@@ -44,7 +45,7 @@ import { HostSessionListCache } from './session-list-cache.js'
 import { readCompactionConfirmation, RemoteCompactionOperations } from './remote-compaction-operations.js'
 import type { PluginRouteDispatcher } from './plugin-route-bridge.js'
 import { PluginRouteBridge } from './plugin-route-bridge.js'
-import { guardWorktreeRoute } from './worktree-route-guard.js'
+import { guardWorktreeRoute, readHarnessWorkspaceBaseline } from './worktree-route-guard.js'
 import type { LocalTypertGateway } from './typert-gateway-contract.js'
 import { loadNodeRtcFactory } from './werift-rtc.js'
 import { acpBackendLabel } from './acp/virtual-catalog.js'
@@ -53,8 +54,10 @@ import { CodexRemoteDomain } from './codex/domain.js'
 import { AcpGateway, StdioAcpAdapter } from './acp.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { lstat, realpath } from 'node:fs/promises'
+import { relative, resolve } from 'node:path'
 import type { CodexPeerBridge, PublishCodexFrame } from './codex/peer-bridge.js'
-import { AcpRemoteGateway } from './acp/gateway.js'
+import { AcpRemoteGateway, parsePublicSessionId } from './acp/gateway.js'
 import { AcpWorkspaceStore } from './acp/workspace-store.js'
 import type { AcpPeerBridge, PublishAcpFrame } from './acp/peer-bridge.js'
 import { RpcError, workspaceFileFailure } from './safe-error.js'
@@ -299,6 +302,223 @@ export class HostPluginRuntime {
         () => workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'authority-unavailable'),
         lookupHarnessSessionRoot,
       ), { turnDiffStore: this.turnDiff })
+      const resolveWorktreeSessionRoot = resolveSessionWorkspaceRoot(
+        peerGateway,
+        () => harnessSessionGeneration(this.harnessVersion) === 'v3',
+        threadId => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
+        sessionId => this.acp.resolveSessionWorkspace(context.connectionId, sessionId),
+        () => new RpcError('WORKTREE_UNAVAILABLE', 'The session workspace is unavailable.'),
+        lookupHarnessSessionRoot,
+      )
+      const resolveWorktreeTarget = async (
+        target: Parameters<WorktreeAuthority['resolveTarget']>[0],
+        signal: AbortSignal,
+        scope?: {
+          harnessBaseline?: Promise<Awaited<ReturnType<typeof readHarnessWorkspaceBaseline>>>
+          codexRoots?: Promise<Map<string, string>>
+        },
+      ): Promise<Awaited<ReturnType<WorktreeAuthority['resolveTarget']>>> => {
+        if (target.kind === 'session') {
+          const backend = target.sessionId.startsWith('codex:')
+            ? 'codex'
+            : (parsePublicSessionId(target.sessionId)?.backend ?? 'harness')
+          const workspacePath = await resolveWorktreeSessionRoot(target.sessionId, signal)
+          if (typeof workspacePath !== 'string' || workspacePath.length === 0) return undefined
+          return { backend, workspacePath }
+        }
+        if (target.backend === 'harness') {
+          if (peerGateway?.supportsCarrier !== true) return undefined
+          const baselinePromise = scope === undefined
+            ? readHarnessWorkspaceBaseline(peerGateway, signal)
+            : (scope.harnessBaseline ??= readHarnessWorkspaceBaseline(peerGateway, signal))
+          const items = await baselinePromise
+          const found = items.find(item => item.workspaceId === target.workspaceId)
+          if (found === undefined || found.path.length === 0) return undefined
+          return { backend: 'harness', workspacePath: found.path, workspaceId: target.workspaceId }
+        }
+        if (target.backend === 'codex') {
+          let workspacePath: string | undefined
+          if (scope !== undefined) {
+            const prefix = 'codex-workspace:project:'
+            const projectId = target.workspaceId.startsWith(prefix) ? target.workspaceId.slice(prefix.length) : ''
+            if (projectId.length > 0) {
+              scope.codexRoots ??= this.codex.listWorkspaceRootPaths()
+              workspacePath = (await scope.codexRoots).get(projectId)
+            }
+          } else {
+            workspacePath = await this.codex.resolveWorkspacePath(target.workspaceId)
+          }
+          if (workspacePath === undefined) return undefined
+          return { backend: 'codex', workspacePath, workspaceId: target.workspaceId }
+        }
+        const workspacePath = await this.acp.resolveWorkspacePath(target.backend, target.workspaceId)
+        if (workspacePath === undefined) return undefined
+        return { backend: target.backend, workspacePath, workspaceId: target.workspaceId }
+      }
+      const worktreeAuthority: WorktreeAuthority = {
+        resolveTarget: (target, signal) => resolveWorktreeTarget(target, signal),
+        openLookupScope: () => {
+          const scope: {
+            harnessBaseline?: Promise<Awaited<ReturnType<typeof readHarnessWorkspaceBaseline>>>
+            codexRoots?: Promise<Map<string, string>>
+          } = {}
+          const resolvedByTarget = new Map<string, ReturnType<WorktreeAuthority['resolveTarget']>>()
+          return (target, signal) => {
+            const cacheKey = target.kind === 'session'
+              ? `s:${target.sessionId}`
+              : `w:${target.backend}:${target.workspaceId}`
+            let pending = resolvedByTarget.get(cacheKey)
+            if (pending === undefined) {
+              pending = resolveWorktreeTarget(target, signal, scope)
+              resolvedByTarget.set(cacheKey, pending)
+            }
+            return pending
+          }
+        },
+        hasActiveSession: async (worktreePath, signal) => {
+          const canonicalTarget = await realpath(worktreePath).catch(() => resolve(worktreePath))
+          const matchesPath = async (candidate: string | undefined): Promise<boolean> => {
+            if (typeof candidate !== 'string' || candidate.length === 0) return false
+            const canonicalCandidate = await realpath(candidate).catch(() => resolve(candidate))
+            return !isPathOutside(relative(canonicalTarget, canonicalCandidate))
+          }
+          if (peerGateway?.supportsCarrier === true) {
+            let sessionListRes = await peerGateway.dispatch('session/list', { args: { _request: {} } }, signal)
+            if (!sessionListRes.ok && sessionListRes.error.code === 'gateway/arguments-invalid') {
+              sessionListRes = await peerGateway.dispatch('session/list', { args: {} }, signal)
+            }
+            if (!sessionListRes.ok) {
+              throw new RpcError('WORKTREE_UNAVAILABLE', 'Could not verify whether Harness sessions are running in this worktree.')
+            }
+            const rows = extractSessionListRows(sessionListRes.value)
+            const activeRows = rows.filter(row => isHarnessSessionRowActive(row) || (
+              typeof row.sessionId === 'string' && this.compactionOperations.hasActiveSession(row.sessionId)
+            ))
+            if (activeRows.length > 0) {
+              let workspacePathBySessionId: Map<string, string> | undefined
+              for (const row of activeRows) {
+                if (typeof row.cwd === 'string' && await matchesPath(row.cwd)) {
+                  return true
+                }
+                if (typeof row.sessionId === 'string') {
+                  if (workspacePathBySessionId === undefined) {
+                    workspacePathBySessionId = new Map<string, string>()
+                    const baseline = await readHarnessWorkspaceBaseline(peerGateway, signal).catch(() => {
+                      throw new RpcError('WORKTREE_UNAVAILABLE', 'Could not verify whether Harness sessions are running in this worktree.')
+                    })
+                    for (const ws of baseline) {
+                      for (const sid of ws.sessionIds ?? []) {
+                        workspacePathBySessionId.set(sid, ws.path)
+                      }
+                    }
+                  }
+                  if (await matchesPath(workspacePathBySessionId.get(row.sessionId))) {
+                    return true
+                  }
+                }
+              }
+            }
+          }
+          if (await this.codex.hasActiveSessionInDirectory(canonicalTarget)) {
+            return true
+          }
+          for (const terminal of this.codexWorkspaceState.terminals.values()) {
+            if (terminal.state === 'running' && !terminal.closing && await matchesPath(terminal.cwd)) {
+              return true
+            }
+          }
+          if (await this.acp.hasActiveSessionInDirectory(canonicalTarget)) {
+            return true
+          }
+          return false
+        },
+        registerWorktreeWorkspace: async (backend, worktreePath, title, parentWorkspaceId, signal, options) => {
+          if (backend === 'harness') {
+            if (peerGateway?.supportsCarrier !== true) {
+              throw new RpcError('WORKTREE_UNAVAILABLE', 'Harness workspaces are unavailable.')
+            }
+            const res = await peerGateway.dispatch('workspace/create', { args: { request: { path: worktreePath } } }, signal)
+            if (!res.ok) throw new RpcError('WORKTREE_FAILED', 'Failed to register the created worktree workspace.')
+            const value = isPlainRecord(res.value) ? res.value : undefined
+            const workspace = value && isPlainRecord(value.workspace) ? value.workspace : value
+            const workspaceId = workspace && typeof workspace.workspaceId === 'string' && workspace.workspaceId.length > 0
+              ? workspace.workspaceId
+              : undefined
+            if (workspaceId === undefined) {
+              throw new RpcError('WORKTREE_FAILED', 'Failed to register the created worktree workspace.')
+            }
+            return workspaceId
+          }
+          if (backend === 'codex') {
+            return this.codex.registerWorkspacePath(
+              worktreePath,
+              title,
+              options?.requireDedicated === true ? undefined : parentWorkspaceId,
+            )
+          }
+          return this.acp.registerWorkspacePath(backend, worktreePath, title)
+        },
+        unregisterWorktreeWorkspace: async (backend, worktreePath, signal) => {
+          if (backend === 'harness') {
+            if (peerGateway?.supportsCarrier !== true) return false
+            const items = await readHarnessWorkspaceBaseline(peerGateway, signal).catch(() => [])
+            const canonicalTarget = await realpath(worktreePath).catch(() => worktreePath)
+            const normalizedTarget = normalizeDirForCompare(canonicalTarget, process.platform)
+            let matchedId: string | undefined
+            for (const item of items) {
+              const canonicalItem = await realpath(item.path).catch(() => item.path)
+              if (normalizeDirForCompare(canonicalItem, process.platform) === normalizedTarget) {
+                matchedId = item.workspaceId
+                break
+              }
+            }
+            if (matchedId === undefined) return false
+            const res = await peerGateway.dispatch('workspace/delete', { args: { request: { workspaceId: matchedId } } }, signal).catch(() => undefined)
+            return res?.ok === true
+          }
+          if (backend === 'codex') {
+            return this.codex.unregisterWorkspacePath(worktreePath)
+          }
+          return this.acp.unregisterWorkspacePath(backend, worktreePath)
+        },
+      }
+      const workspaceWorktree = new WorkspaceWorktreeHost(worktreeAuthority, {
+        harnessWorktreeRoute: pluginRoute === undefined
+          ? undefined
+          : {
+              resolveMainWorkspace: async (mainRepoRoot, preferredWorkspaceId, signal) => {
+                if (peerGateway?.supportsCarrier !== true) return undefined
+                const items = await readHarnessWorkspaceBaseline(peerGateway, signal)
+                const normalizedRoot = normalizeDirForCompare(mainRepoRoot, process.platform)
+                const matches = async (itemPath: string): Promise<boolean> => {
+                  try {
+                    if ((await lstat(itemPath)).isSymbolicLink()) return false
+                    const canonical = await realpath(itemPath)
+                    return normalizeDirForCompare(canonical, process.platform) === normalizedRoot
+                  } catch {
+                    return false
+                  }
+                }
+                if (preferredWorkspaceId !== undefined) {
+                  const preferred = items.find(item => item.workspaceId === preferredWorkspaceId)
+                  if (preferred !== undefined && await matches(preferred.path)) {
+                    return { workspaceId: preferred.workspaceId, repoPath: preferred.path }
+                  }
+                }
+                for (const item of items) {
+                  if (await matches(item.path)) {
+                    return { workspaceId: item.workspaceId, repoPath: item.path }
+                  }
+                }
+                return undefined
+              },
+              createWorktree: (body, signal) => pluginRoute.call(
+                { route: 'plugin/git-worktree/worktree', body },
+                false,
+                signal,
+              ),
+            },
+      })
       const lanUpload = context.peerIdentityKey && context.transportMode ? new LanUploadHost(workspaceUpload, {
         connectionId: context.connectionId, peerIdentityKey: context.peerIdentityKey,
         identity: () => this.currentIdentity(), mode: context.transportMode,
@@ -335,6 +555,7 @@ export class HostPluginRuntime {
           context.connectionId,
           event => send(createEvent('attention.follow.event', event)),
         ),
+        workspaceWorktree,
         context.enableLargeSecureMessages,
       )
     }, this.logger)
@@ -891,6 +1112,22 @@ function shortId(value: string): string { return value.length <= 12 ? value : `$
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function extractSessionListRows(value: unknown): Array<Record<string, unknown>> {
+  if (Array.isArray(value)) return value.filter(isPlainRecord)
+  if (!isPlainRecord(value)) return []
+  if (Array.isArray(value.items)) return value.items.filter(isPlainRecord)
+  if (Array.isArray(value.sessions)) return value.sessions.filter(isPlainRecord)
+  return []
+}
+
+function isHarnessSessionRowActive(row: Record<string, unknown>): boolean {
+  if (row.running === true) return true
+  const projections = isPlainRecord(row.projections) ? row.projections : undefined
+  const values = projections && isPlainRecord(projections.values) ? projections.values : undefined
+  const inbox = values && isPlainRecord(values.inbox) ? values.inbox : undefined
+  return Array.isArray(inbox?.['next-turn']) && inbox['next-turn'].length > 0
 }
 
 async function waitForStartupGrace(promise: Promise<void>, graceMs: number): Promise<boolean> {

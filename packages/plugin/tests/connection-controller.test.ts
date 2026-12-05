@@ -222,7 +222,7 @@ describe('ConnectionController', () => {
           { call: async () => ({ ok: true, value: large }), closeAll: async () => undefined } as never,
           undefined, undefined, undefined, undefined, undefined, undefined,
           undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
-          undefined, context.enableLargeSecureMessages,
+          undefined, undefined, context.enableLargeSecureMessages,
         )
         return router
       },

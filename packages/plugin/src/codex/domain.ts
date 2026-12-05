@@ -3,7 +3,7 @@ import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync 
 import { readdir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
-import { deriveCodexCwdWorkspaces } from '@dsh-remote/client-core'
+import { deriveCodexCwdWorkspaces, projectCodexThread } from '@dsh-remote/client-core'
 import type {
   CodexAppFrameData,
   CodexAppStreamClosedData,
@@ -23,6 +23,7 @@ import type { PeerConnectionContext } from '../connection-controller.js'
 import type { SafeLogger } from '../logging.js'
 import { RpcError } from '../safe-error.js'
 import { assertAllowedWorkspacePath } from '../workspace-path-guard.js'
+import { isPathOutside } from '../workspace-git.js'
 import {
   projectSessionUpstreamFailure,
   propagateSessionUpstreamFailure,
@@ -50,7 +51,7 @@ import {
 import { CodexPeerBridge, type PublishCodexFrame } from './peer-bridge.js'
 import { codexPermissionPresetFromResponse } from './permissions.js'
 import { CodexThreadLifecycle } from './thread-lifecycle.js'
-import { paginateCodexNativeHistory, projectCodexNativeHistory } from './virtual-harness.js'
+import { codexProjectWorkspaceId, paginateCodexNativeHistory, projectCodexNativeHistory } from './virtual-harness.js'
 
 const APPROVAL_TTL_MS = 5 * 60_000
 const MAX_THREAD_META_ENTRIES = 256
@@ -126,6 +127,7 @@ interface ActiveTurnOwner {
 interface CodexWorkspaceAuthority {
   projectIds: Set<string>
   roots: string[]
+  projectRootById: Map<string, string>
 }
 
 interface CodexDirectoryEntry {
@@ -303,6 +305,138 @@ export class CodexRemoteDomain {
       return known.cwd
     } catch {
       return undefined
+    }
+  }
+
+  /** Resolve a `codex-workspace:project:<id>` workspace ID via authoritative Codex project/thread catalog. */
+  async resolveWorkspacePath(workspaceId: string): Promise<string | undefined> {
+    const prefix = 'codex-workspace:project:'
+    if (this.closed || !this.isAvailable() || !workspaceId.startsWith(prefix)) return undefined
+    const projectId = workspaceId.slice(prefix.length)
+    if (projectId.length === 0) return undefined
+    try {
+      const authority = await this.readWorkspaceAuthority()
+      return authority.projectRootById.get(projectId)
+    } catch {
+      return undefined
+    }
+  }
+
+  /** Whether any active/running CodeX thread or pending approval is currently bound to `targetPath`. */
+  async hasActiveSessionInDirectory(targetPath: string): Promise<boolean> {
+    const canonicalTarget = await realpath(targetPath).catch(() => resolve(targetPath))
+    const matchesPath = async (candidate: string | undefined): Promise<boolean> => {
+      if (typeof candidate !== 'string' || candidate.length === 0) return false
+      const canonicalCandidate = await realpath(candidate).catch(() => resolve(candidate))
+      return sameCodexDirectory(canonicalCandidate, canonicalTarget) || !isPathOutside(relative(canonicalTarget, canonicalCandidate))
+    }
+    const activeThreadIds = new Set<string>(this.turnOwners.keys())
+    for (const approval of this.approvals.values()) activeThreadIds.add(approval.threadId)
+    for (const [threadId, goal] of this.threadGoals) {
+      if (goal.active) activeThreadIds.add(threadId)
+    }
+    for (const threadId of activeThreadIds) {
+      const cwd = this.threadMeta.get(threadId)?.cwd ?? await this.resolveThreadWorkspaceForHost(threadId)
+      if (await matchesPath(cwd)) return true
+    }
+    if (this.closed || !this.isAvailable()) return false
+    try {
+      let cursor: string | undefined
+      for (let page = 0; page < MAX_CODEX_PAGES; page += 1) {
+        const result = sanitizeThreadList(await this.callUpstream('thread/list', {
+          limit: CODEX_PAGE_LIMIT,
+          sortKey: 'updated_at',
+          sortDirection: 'desc',
+          archived: false,
+          ...(cursor === undefined ? {} : { cursor }),
+        })) as { data: Record<string, unknown>[]; nextCursor?: string | null }
+        for (const thread of result.data) {
+          const projected = projectCodexThread(thread)
+          if (projected === undefined || (projected.status !== 'running' && projected.status !== 'waiting')) continue
+          const cwd = typeof thread.cwd === 'string' ? thread.cwd : projected.cwd
+          if (await matchesPath(cwd)) return true
+        }
+        cursor = typeof result.nextCursor === 'string' && result.nextCursor.length > 0 ? result.nextCursor : undefined
+        if (cursor === undefined) break
+      }
+    } catch {
+      // Keep in-memory occupancy checks authoritative if upstream list fails transiently.
+    }
+    return false
+  }
+
+  /** Read all known CodeX project root paths keyed by project ID in a single catalog read. */
+  async listWorkspaceRootPaths(): Promise<Map<string, string>> {
+    if (this.closed || !this.isAvailable()) return new Map()
+    try {
+      const authority = await this.readWorkspaceAuthority()
+      return new Map(authority.projectRootById)
+    } catch {
+      return new Map()
+    }
+  }
+
+  /** Register a worktree directory as its own CodeX project workspace when supported upstream. */
+  async registerWorkspacePath(
+    worktreePath: string,
+    title?: string,
+    fallbackWorkspaceId?: string,
+  ): Promise<string | undefined> {
+    const canonical = await this.requireNewCodexProjectPath(worktreePath)
+    const authority = await this.readWorkspaceAuthority().catch(() => undefined)
+    if (authority !== undefined) {
+      for (const [projectId, root] of authority.projectRootById) {
+        const canonicalRoot = await realpath(root).catch(() => root)
+        if (sameCodexDirectory(canonicalRoot, canonical)) {
+          return codexProjectWorkspaceId(projectId)
+        }
+      }
+    }
+    try {
+      const trimmedTitle = title?.trim()
+      const name = (trimmedTitle && trimmedTitle.length > 0 ? trimmedTitle : (basename(canonical) || canonical)).slice(0, 256)
+      const response = sanitizeProjectResponse(await this.callUpstream('project/create', {
+        name,
+        roots: [{ path: canonical }],
+        idempotencyKey: randomUUID(),
+      })) as { project: { id: string } }
+      return codexProjectWorkspaceId(response.project.id)
+    } catch (error) {
+      const mapped = mapAppServerError(error)
+      if (isProjectListFallbackError(mapped)) {
+        if (fallbackWorkspaceId !== undefined) {
+          return fallbackWorkspaceId
+        }
+        throw new RpcError(
+          'WORKTREE_CODEX_UNSUPPORTED',
+          'This CodeX App Server version does not support creating standalone project workspaces for Git worktrees.',
+        )
+      }
+      throw mapped
+    }
+  }
+
+  /** Unregister a managed worktree's standalone CodeX project if the upstream App Server supports `project/delete`. */
+  async unregisterWorkspacePath(worktreePath: string): Promise<boolean> {
+    if (this.closed || !this.isAvailable()) return false
+    const canonical = await realpath(worktreePath).catch(() => worktreePath)
+    const authority = await this.readWorkspaceAuthority().catch(() => undefined)
+    if (authority === undefined) return false
+    let matchedProjectId: string | undefined
+    for (const [projectId, root] of authority.projectRootById) {
+      if (!authority.projectIds.has(projectId)) continue
+      const canonicalRoot = await realpath(root).catch(() => root)
+      if (sameCodexDirectory(canonicalRoot, canonical)) {
+        matchedProjectId = projectId
+        break
+      }
+    }
+    if (matchedProjectId === undefined) return false
+    try {
+      const result = await this.callUpstream('project/delete', { projectId: matchedProjectId })
+      return isRecord(result)
+    } catch {
+      return false
     }
   }
 
@@ -2089,6 +2223,7 @@ export class CodexRemoteDomain {
   ): Promise<CodexWorkspaceAuthority> {
     const projectIds = new Set<string>()
     const roots: string[] = []
+    const projectRootById = new Map<string, string>()
     let cursor: string | null | undefined
     try {
       for (let page = 0; page < MAX_CODEX_PAGES; page += 1) {
@@ -2101,6 +2236,9 @@ export class CodexRemoteDomain {
           if (projectRoots.length === 0) continue
           projectIds.add(project.id)
           roots.push(...projectRoots)
+          if (!projectRootById.has(project.id)) {
+            projectRootById.set(project.id, projectRoots[0]!)
+          }
         }
         cursor = typeof result.nextCursor === 'string' && result.nextCursor.length > 0 ? result.nextCursor : undefined
         if (cursor === undefined) break
@@ -2108,7 +2246,7 @@ export class CodexRemoteDomain {
     } catch (error) {
       if (!isProjectListFallbackError(error)) throw error
     }
-    if (roots.length > 0) return { projectIds, roots }
+    if (roots.length > 0) return { projectIds, roots, projectRootById }
 
     const threads: Record<string, unknown>[] = listedThreads === undefined ? [] : [...listedThreads]
     if (listedThreads === undefined) {
@@ -2127,9 +2265,14 @@ export class CodexRemoteDomain {
       }
     }
     for (const workspace of deriveCodexCwdWorkspaces(threads)) {
-      if (isAbsolute(workspace.path)) roots.push(workspace.path)
+      if (isAbsolute(workspace.path)) {
+        roots.push(workspace.path)
+        if (!projectRootById.has(workspace.id)) {
+          projectRootById.set(workspace.id, workspace.path)
+        }
+      }
     }
-    return { projectIds, roots }
+    return { projectIds, roots, projectRootById }
   }
 
   private async findKnownThreadInList(
@@ -2524,6 +2667,12 @@ function containsCodexPath(root: string, candidate: string): boolean {
 
 function normalizeCodexPathForCompare(path: string): string {
   return path.replace(/[\\/]+$/u, '') || path
+}
+
+function sameCodexDirectory(left: string, right: string): boolean {
+  const a = normalizeCodexPathForCompare(resolve(left))
+  const b = normalizeCodexPathForCompare(resolve(right))
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
 }
 
 function codexDirectoryCrumbs(root: string, path: string): CodexDirectoryEntry[] {

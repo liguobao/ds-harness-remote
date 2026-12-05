@@ -91,6 +91,7 @@ export class AndroidRemoteRuntime {
   hasSessionEvents() { return typeof this.client.hasSessionEvents === 'function' ? this.client.hasSessionEvents() : false }
   hasWorkspaceGit() { return typeof this.client.hasWorkspaceGit === 'function' ? this.client.hasWorkspaceGit() : false }
   hasWorkspaceGitTurns() { return typeof this.client.hasWorkspaceGitTurns === 'function' ? this.client.hasWorkspaceGitTurns() : false }
+  hasWorkspaceWorktree() { return typeof this.client.hasWorkspaceWorktree === 'function' ? this.client.hasWorkspaceWorktree() : false }
   hasCodex() { return this.client.hasCodex() }
   requireCursor() { return this.client.requireCursor() }
   hasCursor() { return this.client.hasCursor() }

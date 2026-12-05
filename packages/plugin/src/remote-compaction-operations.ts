@@ -143,6 +143,16 @@ export class RemoteCompactionOperations {
     this.cancellingGraceMs = normalizeCancellingGrace(options.cancellingGraceMs)
   }
 
+  hasActiveSession(sessionId: string): boolean {
+    this.expireCancellingOperations()
+    for (const operation of this.operations.values()) {
+      if (operation.sessionId === sessionId && operation.finishedAt === undefined) {
+        return true
+      }
+    }
+    return false
+  }
+
   submit(params: RemoteCompactionSubmitParams, owner: RemoteCompactionOwner): RemoteCompactionSubmitResult {
     if (this.closed) throw new RpcError('HARNESS_UNAVAILABLE', 'The Remote Host is shutting down.')
     this.expireCancellingOperations()

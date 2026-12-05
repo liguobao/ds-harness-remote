@@ -38,6 +38,7 @@ import {
 } from './attention.js'
 export * from './attention.js'
 import { WORKSPACE_GIT_METHODS } from './workspace-git.js'
+import { WORKSPACE_WORKTREE_METHODS } from './workspace-worktree.js'
 import { z } from 'zod'
 
 export const WEBRTC_RESUME_CAPABILITY = 'transport.webrtc.resume.v1'
@@ -241,6 +242,7 @@ export const rpcMethods = [
   ...sessionTransferMethods,
   ...attentionRpcMethods,
   ...WORKSPACE_GIT_METHODS,
+  ...WORKSPACE_WORKTREE_METHODS,
   'workspace.upload.lan.open',
   'workspace.upload.open',
   'workspace.upload.chunk',
@@ -377,7 +379,7 @@ export const errorCodes = [
  *
  * This is the authoritative reference set; callers should prefer these codes but
  * the wire format accepts any string to allow subsystem-specific extensions
- * (e.g. CODEX_*, UPLOAD_*) without a protocol version bump.
+ * (e.g. CODEX_*, UPLOAD_*, WORKSPACE_GIT_*, WORKTREE_*) without a protocol version bump.
  */
 export type ErrorCode = typeof errorCodes[number]
 
@@ -1732,5 +1734,6 @@ function cryptoRandomId(): string {
 
 export * from './dsh-web.js'
 export * from './workspace-git.js'
+export * from './workspace-worktree.js'
 export * from './base64.js'
 export * from './ice-servers.js'

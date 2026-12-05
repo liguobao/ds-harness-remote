@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, mkdir, realpath, rm, symlink } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -104,6 +104,29 @@ describe('worktree plugin route', () => {
     execFileSync('git', ['init', '-q', root])
     const bridge = new PluginRouteBridge(async () => ({ status: 200, json: { path: outside, created: true } }),
       undefined, undefined, undefined, (body, signal) => guardWorktreeRoute(gateway(root), body, signal))
+    await expect(bridge.call({ route: 'plugin/git-worktree/worktree', body: {
+      workspaceId: 'source', repoPath: root, branch: 'main',
+    } })).rejects.toMatchObject({ code: 'WORKTREE_PATH_REJECTED' })
+  })
+
+  it('rejects a worktree directory whose gitdir backlink does not point back to it', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'remote-worktree-'))
+    roots.push(root)
+    const canonicalRoot = await realpath(root)
+    execFileSync('git', ['init', '-q', canonicalRoot])
+    execFileSync('git', ['-C', canonicalRoot, '-c', `core.hooksPath=${join(canonicalRoot, '.test-hooks-disabled')}`,
+      '-c', 'user.name=Test User', '-c', 'user.email=test@example.com', 'commit', '--allow-empty', '-m', 'test: initial'])
+    const realTree = join(canonicalRoot, '.dsh', 'gitworktree', 'real-wt')
+    const forgedTree = join(canonicalRoot, '.dsh', 'gitworktree', 'forged-wt')
+    await mkdir(join(canonicalRoot, '.dsh', 'gitworktree'), { recursive: true })
+    execFileSync('git', ['-C', canonicalRoot, 'worktree', 'add', '-b', 'real-wt', realTree])
+    await mkdir(forgedTree, { recursive: true })
+    await writeFile(join(forgedTree, '.git'), `gitdir: ${join(canonicalRoot, '.git', 'worktrees', 'real-wt')}\n`)
+    const bridge = new PluginRouteBridge(
+      async () => ({ status: 200, json: { path: forgedTree, created: true } }),
+      undefined, undefined, undefined,
+      (body, signal) => guardWorktreeRoute(gateway(root), body, signal),
+    )
     await expect(bridge.call({ route: 'plugin/git-worktree/worktree', body: {
       workspaceId: 'source', repoPath: root, branch: 'main',
     } })).rejects.toMatchObject({ code: 'WORKTREE_PATH_REJECTED' })

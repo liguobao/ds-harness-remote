@@ -26,6 +26,7 @@ import type { PeerConnectionContext } from '../connection-controller.js'
 import type { SafeLogger } from '../logging.js'
 import { RpcError } from '../safe-error.js'
 import { assertAllowedWorkspacePath } from '../workspace-path-guard.js'
+import { isPathOutside } from '../workspace-git.js'
 import { readSessionUpstreamFailure } from '../session-upstream-failure.js'
 import { PLUGIN_VERSION } from '../version.js'
 import {
@@ -58,6 +59,7 @@ import {
 import { discoverAntigravitySessions, discoverAntigravityWorkspaces, loadTranscriptEvents, loadTranscriptPage } from './adapters/antigravity/transcript-loader.js'
 import { catalogCwdCandidates } from './catalog-cwd.js'
 import { AcpPeerBridge, type PublishAcpFrame } from './peer-bridge.js'
+import { acpCwdWorkspaceId } from './virtual-catalog.js'
 import { AcpWorkspaceStore } from './workspace-store.js'
 
 const PINNED_SESSION_METHODS = new Set(['dsh/sessionModels', 'dsh/sessionModes', 'dsh/selectModel', 'session/set_mode', 'session/fork', 'dsh/selectPermission'])
@@ -1684,6 +1686,102 @@ export class AcpRemoteGateway {
     return session.cwd
   }
 
+  /** Connection-scoped session workspace lookup (falls back to native catalog when not yet cached). */
+  async resolveSessionWorkspace(connectionId: string, publicId: string): Promise<string | undefined> {
+    if (this.closed || !this.peers.has(connectionId)) return undefined
+    const parsed = parsePublicSessionId(publicId)
+    if (!parsed) return undefined
+    this.requireAcp(parsed.backend)
+    const owner = this.sessionOwners.get(parsed.nativeId)
+    if (owner !== undefined && owner !== connectionId) {
+      throw new RpcError('CURSOR_SESSION_OWNED', 'Another Remote connection owns this session.')
+    }
+    const session = this.sessionCwds.get(parsed.nativeId)
+    if (session && session.backend === parsed.backend) {
+      return session.cwd
+    }
+    if (this.isNativeCatalogBackend(parsed.backend)) {
+      try {
+        return await this.catalogSessionCwd(parsed.backend, parsed.nativeId)
+      } catch (error) {
+        if (error instanceof RpcError && error.code === 'ACP_WORKSPACE_UNAVAILABLE') {
+          return undefined
+        }
+        throw error
+      }
+    }
+    return undefined
+  }
+
+  /** Resolve an `<acpBackend>:cwd:<encoded>` workspace ID via authoritative ACP workspace sources. */
+  async resolveWorkspacePath(backend: string, workspaceId: string): Promise<string | undefined> {
+    if (this.closed || !this.config.enabled || !isValidAcpBackendId(backend) || !this.enabledBackends().includes(backend)) {
+      return undefined
+    }
+    const { workspaces: persisted, deletedPaths } = await this.workspaceStore.listWorkspaces(backend)
+    for (const item of persisted) {
+      const canonical = await this.requireExistingDirectory(item.path).catch(() => undefined)
+      if (!canonical || deletedPaths.has(canonical)) continue
+      if (acpCwdWorkspaceId(canonical, backend) === workspaceId) return canonical
+    }
+    for (const session of this.sessionCwds.values()) {
+      if (session.backend !== backend) continue
+      const canonical = await this.requireExistingDirectory(session.cwd).catch(() => undefined)
+      if (!canonical || deletedPaths.has(canonical)) continue
+      if (acpCwdWorkspaceId(canonical, backend) === workspaceId) return canonical
+    }
+    if (this.isAvailable() && this.backendInstances.get(backend)?.client.isReady() === true) {
+      if (this.isNativeCatalogBackend(backend)) {
+        const sessions = await this.listCatalogSessions(backend).catch(() => [])
+        for (const item of sessions) {
+          if (deletedPaths.has(item.cwd)) continue
+          if (acpCwdWorkspaceId(item.cwd, backend) === workspaceId) return item.cwd
+        }
+      }
+    }
+    if (backend === 'antigravity' && !this.isNativeCatalogBackend('antigravity')) {
+      const agyDirs = await discoverAntigravityWorkspaces().catch(() => [])
+      for (const dir of agyDirs) {
+        const canonical = await this.requireExistingDirectory(dir).catch(() => undefined)
+        if (!canonical || deletedPaths.has(canonical)) continue
+        if (acpCwdWorkspaceId(canonical, backend) === workspaceId) return canonical
+      }
+    }
+    if (persisted.length === 0 && deletedPaths.size === 0) {
+      for (const candidate of [
+        process.cwd(),
+        '/var/lib/dsh/workspace/ds-harness-remote',
+        '/srv/dsh-workspace',
+        '/var/lib/dsh/local',
+      ]) {
+        if (!candidate) continue
+        const canonical = await this.requireExistingDirectory(candidate).catch(() => undefined)
+        if (!canonical || deletedPaths.has(canonical)) continue
+        if (acpCwdWorkspaceId(canonical, backend) === workspaceId) return canonical
+      }
+    }
+    return undefined
+  }
+
+  /** Register a directory in the ACP workspace store and return its `acpCwdWorkspaceId`. */
+  async registerWorkspacePath(backend: string, path: string, title?: string): Promise<string> {
+    this.requireAcp(backend)
+    const canonical = await this.requireExistingDirectory(path)
+    const entry = await this.workspaceStore.upsertWorkspace(backend, canonical, title)
+    return acpCwdWorkspaceId(entry.path, backend)
+  }
+
+  /** Unregister a directory from the ACP workspace store, returning true if it was previously registered. */
+  async unregisterWorkspacePath(backend: string, path: string): Promise<boolean> {
+    if (this.closed || !isValidAcpBackendId(backend)) return false
+    const canonical = await realpath(path).catch(() => path)
+    const before = await this.workspaceStore.listWorkspaces(backend)
+    const existed = before.workspaces.some(item => item.path === canonical || item.path === path)
+    await this.workspaceStore.deleteWorkspace(backend, canonical)
+    if (canonical !== path) await this.workspaceStore.deleteWorkspace(backend, path)
+    return existed
+  }
+
   async openToolStream(connectionId: string, sessionId: string, backend: string, endpoint: string, args: Record<string, unknown>, signal: AbortSignal) {
     const session = this.sessionCwds.get(sessionId)
     if (!session || session.backend !== backend) throw new RpcError('ACP_WORKSPACE_UNAVAILABLE', 'The ACP session has no trusted workspace.')
@@ -1695,6 +1793,28 @@ export class AcpRemoteGateway {
   /** Used by peer stream open to prove this connection may observe the session. */
   assertStreamable(connectionId: string, sessionId: string): void {
     this.claimSession(connectionId, sessionId)
+  }
+
+  /** Whether any active/running ACP turn, pending approval, or terminal is currently bound to `targetPath`. */
+  async hasActiveSessionInDirectory(targetPath: string): Promise<boolean> {
+    const canonicalTarget = await realpath(targetPath).catch(() => resolve(targetPath))
+    const matchesPath = async (candidate: string | undefined): Promise<boolean> => {
+      if (typeof candidate !== 'string' || candidate.length === 0) return false
+      const canonicalCandidate = await realpath(candidate).catch(() => resolve(candidate))
+      return !isPathOutside(relative(canonicalTarget, canonicalCandidate))
+    }
+    const activeSessionIds = new Set<string>(this.promptsInProgress.keys())
+    for (const approval of this.approvals.values()) activeSessionIds.add(approval.sessionId)
+    for (const sessionId of activeSessionIds) {
+      const session = this.sessionCwds.get(sessionId)
+      if (await matchesPath(session?.cwd)) return true
+    }
+    for (const terminal of this.workspaceState.terminals.values()) {
+      if (terminal.state === 'running' && !terminal.closing && await matchesPath(terminal.cwd)) {
+        return true
+      }
+    }
+    return false
   }
 
   /** Whether the session still has a turn whose terminal event has not arrived. */
@@ -2874,7 +2994,7 @@ function sanitizeUsage(value: unknown): Record<string, number> | undefined {
   return Object.keys(normalized).length > 0 ? normalized : undefined
 }
 
-function parsePublicSessionId(value: string, strictNativeId = false): { prefix: string; backend: string; nativeId: string } | undefined {
+export function parsePublicSessionId(value: string, strictNativeId = false): { prefix: string; backend: string; nativeId: string } | undefined {
   const match = /^([a-z0-9][a-z0-9._-]{0,31}):(.+)$/i.exec(value)
   if (!match) return undefined
   const prefix = match[1]!

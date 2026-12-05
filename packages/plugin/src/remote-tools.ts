@@ -132,11 +132,20 @@ export function remoteSessionTools(resolve: () => Pick<ClientModeRuntime, 'runSe
         cursor: object({ throughSeq: { type: 'integer' }, beforeSeq: { type: 'integer' } }, ['throughSeq', 'beforeSeq']) }, Object.keys(agentSession)),
     },
     remote_create_session: {
-      description: 'Create an Harness or ACP session in an existing remote workspace when the user requests a new remote task. Harness-only optional preset composes the requested agent preset before the first turn and fails before creating a session if the preset is missing or broken (never silently falls back to default). Does not create directories, send a prompt or alter permissions. Supply a unique operationId. Accepted receipts contain sessionId; unknown outcomes must be inspected with remote_get_operation and remote_list_sessions before considering another creation.',
+      description: 'Create an Harness or ACP session in an existing remote workspace when the user requests a new remote task, or fork an existing session into a fresh isolated Git worktree. Optional worktree ({ enabled?, mode?: "auto" | "create" | "existing", branch?, baseBranch?, name? }) creates/attaches an isolated Git worktree via workspace.worktree.create before creating the session and fails closed if worktrees are unavailable (never falls back to the main directory). Optional forkFromSessionId snapshots bounded history from an existing session in the source workspace, creates an isolated Git worktree (mode defaults to "auto"), creates the new session there, and seeds a bounded <handoff_context> prompt (with optional forkInstruction). Harness-only optional preset composes the requested agent preset before the first turn and fails before creating a session if the preset is missing or broken (never silently falls back to default). Supply a unique operationId. Accepted receipts contain sessionId (and workspaceId/worktree/forkedFromSessionId when applicable); unknown outcomes must be inspected with remote_get_operation and remote_list_sessions before considering another creation.',
       parameters: object({
         ...agentTarget,
         operationId: operation,
         preset: { ...string, description: 'Harness-only agent preset id from remote_list_presets to use before the first turn.' },
+        forkFromSessionId: { ...string, description: 'Optional existing sessionId in the target workspace to fork with bounded conversation handoff into a fresh isolated worktree.' },
+        forkInstruction: { ...string, description: 'Optional trailing instruction delivered after the forked handoff context block.' },
+        worktree: object({
+          enabled: { type: 'boolean', description: 'When true (default if worktree or forkFromSessionId is provided), isolate the session in a Git worktree.' },
+          mode: { type: 'string', enum: ['auto', 'create', 'existing'], description: 'auto generates a branch, create creates a new branch, existing checks out an existing local branch.' },
+          branch: { ...string, description: 'Git branch name for create or existing mode.' },
+          baseBranch: { ...string, description: 'Optional local base branch for auto or create mode.' },
+          name: { ...string, description: 'Optional worktree directory name under .dsh/gitworktree.' },
+        }, []),
       }, [...Object.keys(agentTarget), 'operationId']),
     },
     remote_create_worktree: {

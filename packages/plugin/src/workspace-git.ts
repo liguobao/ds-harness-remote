@@ -62,6 +62,24 @@ export interface ResolveGitExecutableOptions {
   platform?: NodeJS.Platform
 }
 
+export interface GitRunnerErrorCodes {
+  closed?: string
+  unavailable?: string
+  unsafeRepo?: string
+  failed?: string
+}
+
+export interface GitRunnerOptions {
+  timeoutMs?: number
+  maxConcurrent?: number
+  now?: () => number
+  gitExecutable?: string | (() => Promise<string | undefined>)
+  env?: NodeJS.ProcessEnv
+  platform?: NodeJS.Platform
+  spawnProcess?: typeof spawn
+  errorCodes?: GitRunnerErrorCodes
+}
+
 export interface WorkspaceGitHostOptions {
   timeoutMs?: number
   maxConcurrent?: number
@@ -81,7 +99,7 @@ export interface GitRunResult {
   stdoutTruncated: boolean
 }
 
-interface FilterOverrides {
+export interface FilterOverrides {
   args: readonly string[]
   env: NodeJS.ProcessEnv
 }
@@ -204,47 +222,466 @@ export async function resolveGitExecutable(options: ResolveGitExecutableOptions 
   return undefined
 }
 
-/** Per-connection read-only Git status & diff service bound to Host workspace authority. */
-export class WorkspaceGitHost {
-  private readonly lifetime = new AbortController()
+/** Shared sanitized Git process runner, concurrency limiter, and repository safety verifier. */
+export class GitRepoRunner {
+  readonly lifetime = new AbortController()
   private readonly activeChildren = new Set<ActiveChild>()
-  private readonly rootCache = new Map<string, CachedRoot>()
-  private readonly timeoutMs: number
-  private readonly maxConcurrent: number
-  private readonly rootCacheTtlMs: number
-  private readonly now: () => number
-  private readonly env: NodeJS.ProcessEnv
-  private readonly sanitizedEnv: NodeJS.ProcessEnv
-  private readonly platform: NodeJS.Platform
+  readonly timeoutMs: number
+  readonly maxConcurrent: number
+  readonly now: () => number
+  readonly env: NodeJS.ProcessEnv
+  readonly sanitizedEnv: NodeJS.ProcessEnv
+  readonly platform: NodeJS.Platform
   private readonly gitExecutableOverride?: string | (() => Promise<string | undefined>)
   private readonly spawnProcess: typeof spawn
-  private readonly turnDiffStore?: WorkspaceTurnDiffStore
+  private readonly closedCode: string
+  private readonly unavailableCode: string
+  private readonly unsafeRepoCode: string
+  private readonly failedCode: string
   private cachedGitBin?: string
   private inFlight = 0
   private closed = false
 
-  constructor(
-    private readonly resolveRoot: (sessionId: string, signal: AbortSignal) => Promise<string | undefined>,
-    options: WorkspaceGitHostOptions = {},
-  ) {
+  constructor(options: GitRunnerOptions = {}) {
     this.timeoutMs = options.timeoutMs ?? WORKSPACE_GIT_TIMEOUT_MS
     this.maxConcurrent = options.maxConcurrent ?? WORKSPACE_GIT_MAX_CONCURRENT
-    this.rootCacheTtlMs = options.rootCacheTtlMs ?? ROOT_CACHE_TTL_MS
     this.now = options.now ?? Date.now
     this.env = options.env ?? process.env
     this.sanitizedEnv = buildSanitizedGitEnv(this.env)
     this.platform = options.platform ?? process.platform
     this.gitExecutableOverride = options.gitExecutable
     this.spawnProcess = options.spawnProcess ?? spawn
+    this.closedCode = options.errorCodes?.closed ?? 'WORKSPACE_GIT_CLOSED'
+    this.unavailableCode = options.errorCodes?.unavailable ?? 'WORKSPACE_GIT_UNAVAILABLE'
+    this.unsafeRepoCode = options.errorCodes?.unsafeRepo ?? 'WORKSPACE_GIT_UNSAFE_REPO'
+    this.failedCode = options.errorCodes?.failed ?? 'WORKSPACE_GIT_FAILED'
+  }
+
+  isClosed(): boolean {
+    return this.closed || this.lifetime.signal.aborted
+  }
+
+  assertLive(): void {
+    if (this.closed || this.lifetime.signal.aborted) {
+      throw new RpcError(this.closedCode, 'The workspace git service is closed.')
+    }
+  }
+
+  remainingTimeoutMs(deadlineMs?: number): number {
+    if (deadlineMs === undefined) return this.timeoutMs
+    const remaining = deadlineMs - this.now()
+    if (remaining <= 0) {
+      throw new RpcError('RPC_TIMEOUT', 'The workspace git command timed out.', undefined, true)
+    }
+    return Math.min(this.timeoutMs, remaining)
+  }
+
+  async withConcurrencySlot<T>(operation: () => Promise<T>): Promise<T> {
+    this.assertLive()
+    if (this.inFlight >= this.maxConcurrent) {
+      throw new RpcError('RATE_LIMITED', 'Too many workspace git requests are pending.', undefined, true)
+    }
+    this.inFlight += 1
+    try {
+      return await operation()
+    } finally {
+      this.inFlight -= 1
+    }
+  }
+
+  async closeAll(): Promise<void> {
+    this.closed = true
+    this.lifetime.abort()
+    const pending: Promise<void>[] = []
+    for (const active of this.activeChildren) {
+      killProcess(active.child)
+      pending.push(active.done)
+    }
+    if (pending.length === 0) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      Promise.allSettled(pending),
+      new Promise<void>(resolve => {
+        timer = setTimeout(resolve, CLOSE_GRACE_MS)
+        timer.unref?.()
+      }),
+    ])
+    if (timer !== undefined) clearTimeout(timer)
+  }
+
+  private async getGitBin(cwd: string): Promise<string> {
+    if (typeof this.gitExecutableOverride === 'string') {
+      return this.gitExecutableOverride
+    }
+    if (typeof this.gitExecutableOverride === 'function') {
+      const resolved = await this.gitExecutableOverride()
+      if (!resolved) {
+        throw new RpcError(this.unavailableCode, 'Git is unavailable on this Host.')
+      }
+      return resolved
+    }
+    if (this.cachedGitBin !== undefined) {
+      const binDir = dirname(this.cachedGitBin)
+      if (!(await isSameDirectory(binDir, cwd, this.platform))) {
+        return this.cachedGitBin
+      }
+    }
+    const resolved = await resolveGitExecutable({ cwd, env: this.env, platform: this.platform })
+    if (resolved === undefined) {
+      throw new RpcError(this.unavailableCode, 'Git is unavailable on this Host.')
+    }
+    this.cachedGitBin = resolved
+    return resolved
+  }
+
+  async runGit(
+    args: readonly string[],
+    options: {
+      cwd: string
+      allowTruncate: boolean
+      maxStdoutBytes: number
+      filterOverrides?: FilterOverrides
+      deadlineMs?: number
+      signal?: AbortSignal
+    },
+  ): Promise<GitRunResult> {
+    this.assertLive()
+    if (options.signal?.aborted) {
+      throw new RpcError(this.closedCode, 'The workspace git operation was aborted.')
+    }
+    const remainingMs = this.remainingTimeoutMs(options.deadlineMs)
+    const gitBin = await this.getGitBin(options.cwd)
+    this.assertLive()
+    if (options.signal?.aborted) {
+      throw new RpcError(this.closedCode, 'The workspace git operation was aborted.')
+    }
+    const childTimeoutMs = this.remainingTimeoutMs(options.deadlineMs)
+    const spawnArgs = options.filterOverrides !== undefined
+      ? [...SAFE_GIT_ARGS, ...options.filterOverrides.args, ...args]
+      : [...SAFE_GIT_ARGS, ...args]
+    const spawnEnv = options.filterOverrides !== undefined
+      ? options.filterOverrides.env
+      : this.sanitizedEnv
+
+    return new Promise<GitRunResult>((resolvePromise, rejectPromise) => {
+      const child = this.spawnProcess(gitBin, spawnArgs, {
+        cwd: options.cwd,
+        env: spawnEnv,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      })
+
+      let settled = false
+      let timedOut = false
+      let aborted = false
+      let stdoutTruncated = false
+      let stdoutBytes = 0
+      let stderrBytes = 0
+      const stdoutChunks: Buffer[] = []
+      const stderrChunks: Buffer[] = []
+
+      let markDone!: () => void
+      const done = new Promise<void>(resolveDone => {
+        markDone = resolveDone
+      })
+      const activeEntry: ActiveChild = { child, done }
+      this.activeChildren.add(activeEntry)
+
+      const cleanup = () => {
+        clearTimeout(timer)
+        this.lifetime.signal.removeEventListener('abort', onAbort)
+        options.signal?.removeEventListener('abort', onAbort)
+        this.activeChildren.delete(activeEntry)
+        markDone()
+      }
+
+      const onAbort = () => {
+        aborted = true
+        killProcess(child)
+      }
+      this.lifetime.signal.addEventListener('abort', onAbort, { once: true })
+      options.signal?.addEventListener('abort', onAbort, { once: true })
+      if (this.lifetime.signal.aborted || options.signal?.aborted) {
+        onAbort()
+      }
+
+      const timer = setTimeout(() => {
+        timedOut = true
+        killProcess(child)
+      }, Math.min(remainingMs, childTimeoutMs))
+      timer.unref?.()
+
+      child.stdout.on('data', (chunk: Buffer) => {
+        if (stdoutTruncated) return
+        if (stdoutBytes + chunk.length > options.maxStdoutBytes) {
+          const remaining = options.maxStdoutBytes - stdoutBytes
+          if (remaining > 0) {
+            stdoutChunks.push(chunk.subarray(0, remaining))
+            stdoutBytes += remaining
+          }
+          stdoutTruncated = true
+          killProcess(child)
+          return
+        }
+        stdoutChunks.push(chunk)
+        stdoutBytes += chunk.length
+      })
+
+      child.stderr.on('data', (chunk: Buffer) => {
+        if (stderrBytes >= MAX_STDERR_BYTES) return
+        const remaining = MAX_STDERR_BYTES - stderrBytes
+        const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk
+        stderrChunks.push(slice)
+        stderrBytes += slice.length
+      })
+
+      child.once('error', (error: NodeJS.ErrnoException) => {
+        if (settled) return
+        settled = true
+        cleanup()
+        if (aborted) {
+          rejectPromise(new RpcError(this.closedCode, 'The workspace git service is closed.'))
+          return
+        }
+        if (error.code === 'ENOENT') {
+          rejectPromise(new RpcError(this.unavailableCode, 'Git is unavailable on this Host.'))
+          return
+        }
+        rejectPromise(new RpcError(this.failedCode, 'The workspace git command failed.'))
+      })
+
+      child.once('close', (code) => {
+        if (settled) return
+        settled = true
+        cleanup()
+        const stdout = Buffer.concat(stdoutChunks)
+        const stderr = Buffer.concat(stderrChunks).toString('utf8')
+
+        if (aborted) {
+          rejectPromise(new RpcError(this.closedCode, 'The workspace git service is closed.'))
+          return
+        }
+        if (timedOut) {
+          rejectPromise(new RpcError('RPC_TIMEOUT', 'The workspace git command timed out.', undefined, true))
+          return
+        }
+        if (stdoutTruncated && options.allowTruncate) {
+          resolvePromise({ exitCode: 0, stdout, stderr, stdoutTruncated: true })
+          return
+        }
+        if (code !== 0 && isDubiousOwnershipStderr(stderr)) {
+          rejectPromise(new RpcError(
+            this.unsafeRepoCode,
+            'Git rejected this workspace because of repository ownership checks.',
+          ))
+          return
+        }
+        resolvePromise({
+          exitCode: code ?? 1,
+          stdout,
+          stderr,
+          stdoutTruncated,
+        })
+      })
+    })
+  }
+
+  /**
+   * Prevent forged `.git` gitfile escapes pointing at an unrelated repository on
+   * the host: allow `.git` inside `canonicalToplevel`, or external gitdirs only
+   * when a host-owned backlink (`<gitdir>/gitdir` for linked worktrees or
+   * `<gitdir>/config` `core.worktree` for submodules) resolves back to
+   * `canonicalToplevel`.
+   */
+  async verifyGitDirOwnership(
+    canonicalToplevel: string,
+    rawGitDir: string,
+    deadlineMs?: number,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (rawGitDir.length === 0) {
+      throw new RpcError(this.unsafeRepoCode, 'Git directory does not match the workspace repository.')
+    }
+    let canonicalGitDir: string
+    try {
+      canonicalGitDir = await realpath(rawGitDir)
+    } catch {
+      throw new RpcError(this.unsafeRepoCode, 'Git directory does not match the workspace repository.')
+    }
+
+    const sameDrive = !(this.platform === 'win32' && process.platform === 'win32')
+      || parse(canonicalToplevel).root.toLowerCase() === parse(canonicalGitDir).root.toLowerCase()
+    if (sameDrive && !isPathOutside(relative(canonicalToplevel, canonicalGitDir))) {
+      return
+    }
+
+    // External gitdir: require `<toplevel>/.git` to be a non-symlink file and verify host-side backlink.
+    let dotGitInfo
+    try {
+      dotGitInfo = await lstat(join(canonicalToplevel, '.git'))
+    } catch {
+      throw new RpcError(this.unsafeRepoCode, 'Git directory does not match the workspace repository.')
+    }
+    if (dotGitInfo.isSymbolicLink() || !dotGitInfo.isFile()) {
+      throw new RpcError(this.unsafeRepoCode, 'Git directory does not match the workspace repository.')
+    }
+
+    // 1. Linked worktree backlink: `<gitdir>/gitdir` must point back to `<canonicalToplevel>/.git`.
+    const backlink = await readBoundedRegularText(join(canonicalGitDir, 'gitdir'), MAX_GITDIR_BACKLINK_BYTES)
+    if (backlink !== undefined) {
+      const trimmed = backlink.trim()
+      if (trimmed.length > 0) {
+        const resolvedBacklink = resolve(canonicalGitDir, trimmed)
+        const expectedName = basename(resolvedBacklink)
+        const nameMatches = this.platform === 'win32'
+          ? expectedName.toLowerCase() === '.git'
+          : expectedName === '.git'
+        if (nameMatches) {
+          try {
+            const backlinkParent = await realpath(dirname(resolvedBacklink))
+            if (normalizeDirForCompare(backlinkParent, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
+              return
+            }
+          } catch {
+            // Fall through to submodule check / rejection.
+          }
+        }
+      }
+    }
+
+    // 2. Submodule backlink: `<gitdir>/config` `core.worktree` must resolve back to `canonicalToplevel`.
+    const configPath = join(canonicalGitDir, 'config')
+    let configInfo
+    try {
+      configInfo = await lstat(configPath)
+    } catch {
+      configInfo = undefined
+    }
+    if (configInfo !== undefined && !configInfo.isSymbolicLink() && configInfo.isFile()) {
+      const wtResult = await this.runGit(['config', '--no-includes', '--file', configPath, '--get', 'core.worktree'], {
+        cwd: canonicalToplevel,
+        allowTruncate: false,
+        maxStdoutBytes: MAX_GITDIR_BACKLINK_BYTES,
+        deadlineMs,
+        signal,
+      })
+      if (wtResult.exitCode === 0) {
+        const rawWorktree = wtResult.stdout.toString('utf8').trim()
+        if (rawWorktree.length > 0) {
+          try {
+            const resolvedWt = await realpath(resolve(canonicalGitDir, rawWorktree))
+            if (normalizeDirForCompare(resolvedWt, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
+              return
+            }
+          } catch {
+            // Fall through to rejection.
+          }
+        }
+      }
+    }
+
+    throw new RpcError(this.unsafeRepoCode, 'Git directory does not match the workspace repository.')
+  }
+
+  async collectFilterOverrides(
+    canonicalRoot: string,
+    deadlineMs?: number,
+    signal?: AbortSignal,
+  ): Promise<FilterOverrides | undefined> {
+    const configResult = await this.runGit(
+      ['config', '--includes', '--null', '--name-only', '--get-regexp', '^(filter\\.|extensions\\.partialclone$|remote\\..*\\.promisor$)'],
+      {
+        cwd: canonicalRoot,
+        allowTruncate: false,
+        maxStdoutBytes: MAX_FILTER_CONFIG_BYTES,
+        deadlineMs,
+        signal,
+      },
+    )
+    if (configResult.stdoutTruncated) {
+      throw new RpcError(this.unsafeRepoCode, 'Repository filter configuration exceeded safe limits.')
+    }
+    if (configResult.exitCode === 1) {
+      return undefined
+    }
+    if (configResult.exitCode !== 0) {
+      throw new RpcError(this.failedCode, 'Failed to inspect repository filter configuration.')
+    }
+
+    const { tokens } = splitNulTerminated(configResult.stdout)
+    const names = new Set<string>()
+    for (const key of tokens) {
+      if (key.length === 0) continue
+      const lower = key.toLowerCase()
+      if (lower === 'extensions.partialclone' || (lower.startsWith('remote.') && lower.endsWith('.promisor'))) {
+        throw new RpcError(this.unsafeRepoCode, 'Partial-clone promisor repositories are not supported for read-only inspection.')
+      }
+      const firstDot = key.indexOf('.')
+      const lastDot = key.lastIndexOf('.')
+      if (firstDot <= 0 || lastDot <= firstDot) continue
+      const subsection = key.slice(firstDot + 1, lastDot)
+      if (subsection.length === 0) continue
+      if (/[\r\n\0]/.test(subsection)) {
+        throw new RpcError(this.unsafeRepoCode, 'Repository filter configuration contains an unsafe filter name.')
+      }
+      names.add(subsection)
+      if (names.size > MAX_FILTER_DRIVERS) {
+        throw new RpcError(this.unsafeRepoCode, 'Repository filter configuration exceeded safe limits.')
+      }
+    }
+
+    if (names.size === 0) return undefined
+
+    const args: string[] = []
+    const env: NodeJS.ProcessEnv = { ...this.sanitizedEnv }
+    let count = 0
+    for (const name of names) {
+      for (const [field, value] of [
+        ['clean', ''],
+        ['smudge', ''],
+        ['process', ''],
+        ['required', 'false'],
+      ] as const) {
+        const key = `filter.${name}.${field}`
+        env[`GIT_CONFIG_KEY_${count}`] = key
+        env[`GIT_CONFIG_VALUE_${count}`] = value
+        count += 1
+        if (!name.includes('=')) {
+          args.push('-c', `${key}=${value}`)
+        }
+      }
+    }
+    env.GIT_CONFIG_COUNT = String(count)
+    return { args, env }
+  }
+}
+
+/** Per-connection read-only Git status & diff service bound to Host workspace authority. */
+export class WorkspaceGitHost {
+  private readonly runner: GitRepoRunner
+  private readonly rootCache = new Map<string, CachedRoot>()
+  private readonly rootCacheTtlMs: number
+  private readonly turnDiffStore?: WorkspaceTurnDiffStore
+
+  constructor(
+    private readonly resolveRoot: (sessionId: string, signal: AbortSignal) => Promise<string | undefined>,
+    options: WorkspaceGitHostOptions = {},
+  ) {
+    this.runner = new GitRepoRunner(options)
+    this.rootCacheTtlMs = options.rootCacheTtlMs ?? ROOT_CACHE_TTL_MS
     this.turnDiffStore = options.turnDiffStore
   }
+
+  private get timeoutMs(): number { return this.runner.timeoutMs }
+  private get now(): () => number { return this.runner.now }
+  private get platform(): NodeJS.Platform { return this.runner.platform }
 
   /**
    * Resolve and verify the session's Git repository for Host-side turn-diff
    * capture, sharing the same canonical-root and gitdir safety checks.
    */
   async inspectSessionRepo(sessionId: string, signal?: AbortSignal): Promise<ResolvedTurnDiffRepo | undefined> {
-    if (this.closed || this.lifetime.signal.aborted || signal?.aborted) return undefined
+    if (this.runner.isClosed() || signal?.aborted) return undefined
     const deadlineMs = this.now() + this.timeoutMs
     let canonicalRoot: string
     try {
@@ -599,52 +1036,20 @@ export class WorkspaceGitHost {
   }
 
   async closeAll(): Promise<void> {
-    this.closed = true
-    this.lifetime.abort()
     this.rootCache.clear()
-    const pending: Promise<void>[] = []
-    for (const active of this.activeChildren) {
-      killProcess(active.child)
-      pending.push(active.done)
-    }
-    if (pending.length === 0) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    await Promise.race([
-      Promise.allSettled(pending),
-      new Promise<void>(resolve => {
-        timer = setTimeout(resolve, CLOSE_GRACE_MS)
-        timer.unref?.()
-      }),
-    ])
-    if (timer !== undefined) clearTimeout(timer)
+    await this.runner.closeAll()
   }
 
-  private async withConcurrencySlot<T>(operation: () => Promise<T>): Promise<T> {
-    this.assertLive()
-    if (this.inFlight >= this.maxConcurrent) {
-      throw new RpcError('RATE_LIMITED', 'Too many workspace git requests are pending.', undefined, true)
-    }
-    this.inFlight += 1
-    try {
-      return await operation()
-    } finally {
-      this.inFlight -= 1
-    }
+  private withConcurrencySlot<T>(operation: () => Promise<T>): Promise<T> {
+    return this.runner.withConcurrencySlot(operation)
   }
 
   private assertLive(): void {
-    if (this.closed || this.lifetime.signal.aborted) {
-      throw new RpcError('WORKSPACE_GIT_CLOSED', 'The workspace git service is closed.')
-    }
+    this.runner.assertLive()
   }
 
   private remainingTimeoutMs(deadlineMs?: number): number {
-    if (deadlineMs === undefined) return this.timeoutMs
-    const remaining = deadlineMs - this.now()
-    if (remaining <= 0) {
-      throw new RpcError('RPC_TIMEOUT', 'The workspace git command timed out.', undefined, true)
-    }
-    return Math.min(this.timeoutMs, remaining)
+    return this.runner.remainingTimeoutMs(deadlineMs)
   }
 
   private async resolveCanonicalRoot(sessionId: string, deadlineMs?: number, externalSignal?: AbortSignal): Promise<string> {
@@ -655,7 +1060,7 @@ export class WorkspaceGitHost {
     const cached = this.rootCache.get(sessionId)
     if (cached !== undefined && this.now() - cached.checkedAt < this.rootCacheTtlMs) {
       try {
-        const canonical = await validateCanonicalDirectory(cached.sourceRoot)
+        const canonical = await validateWorkspaceDirectory(cached.sourceRoot)
         if (canonical === cached.root) return canonical
       } catch {
         // Fall through to re-resolve through authority on mismatch or change.
@@ -665,8 +1070,8 @@ export class WorkspaceGitHost {
 
     const remainingMs = this.remainingTimeoutMs(deadlineMs)
     const signal = externalSignal === undefined
-      ? AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(remainingMs)])
-      : AbortSignal.any([this.lifetime.signal, externalSignal, AbortSignal.timeout(remainingMs)])
+      ? AbortSignal.any([this.runner.lifetime.signal, AbortSignal.timeout(remainingMs)])
+      : AbortSignal.any([this.runner.lifetime.signal, externalSignal, AbortSignal.timeout(remainingMs)])
     let sourceRoot: string | undefined
     try {
       sourceRoot = await this.resolveRoot(sessionId, signal)
@@ -685,7 +1090,7 @@ export class WorkspaceGitHost {
 
     let canonical: string
     try {
-      canonical = await validateCanonicalDirectory(sourceRoot)
+      canonical = await validateWorkspaceDirectory(sourceRoot)
     } catch {
       throw workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'root-invalid')
     }
@@ -697,31 +1102,6 @@ export class WorkspaceGitHost {
       if (oldest !== undefined) this.rootCache.delete(oldest)
     }
     return canonical
-  }
-
-  private async getGitBin(cwd: string): Promise<string> {
-    if (typeof this.gitExecutableOverride === 'string') {
-      return this.gitExecutableOverride
-    }
-    if (typeof this.gitExecutableOverride === 'function') {
-      const resolved = await this.gitExecutableOverride()
-      if (!resolved) {
-        throw new RpcError('WORKSPACE_GIT_UNAVAILABLE', 'Git is unavailable on this Host.')
-      }
-      return resolved
-    }
-    if (this.cachedGitBin !== undefined) {
-      const binDir = dirname(this.cachedGitBin)
-      if (!(await isSameDirectory(binDir, cwd, this.platform))) {
-        return this.cachedGitBin
-      }
-    }
-    const resolved = await resolveGitExecutable({ cwd, env: this.env, platform: this.platform })
-    if (resolved === undefined) {
-      throw new RpcError('WORKSPACE_GIT_UNAVAILABLE', 'Git is unavailable on this Host.')
-    }
-    this.cachedGitBin = resolved
-    return resolved
   }
 
   private async inspectRepo(
@@ -773,7 +1153,7 @@ export class WorkspaceGitHost {
     }
     const prefix = rel.length === 0 ? '' : `${rel.split(sep).join('/')}/`
 
-    await this.verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal)
+    await this.runner.verifyGitDirOwnership(canonicalToplevel, rawGitDir, deadlineMs, signal)
 
     const [headResult, branchResult, filterOverrides] = await Promise.all([
       this.runGit(['rev-parse', '--verify', '--quiet', '--short', 'HEAD'], {
@@ -792,7 +1172,7 @@ export class WorkspaceGitHost {
             signal,
           })
         : Promise.resolve(undefined),
-      this.collectFilterOverrides(canonicalRoot, deadlineMs, signal),
+      this.runner.collectFilterOverrides(canonicalRoot, deadlineMs, signal),
     ])
 
     const hasHead = headResult.exitCode === 0
@@ -814,175 +1194,6 @@ export class WorkspaceGitHost {
       branch,
       filterOverrides,
     }
-  }
-
-  /**
-   * Prevent forged `.git` gitfile escapes pointing at an unrelated repository on
-   * the host: allow `.git` inside `canonicalToplevel`, or external gitdirs only
-   * when a host-owned backlink (`<gitdir>/gitdir` for linked worktrees or
-   * `<gitdir>/config` `core.worktree` for submodules) resolves back to
-   * `canonicalToplevel`.
-   */
-  private async verifyGitDirOwnership(
-    canonicalToplevel: string,
-    rawGitDir: string,
-    deadlineMs?: number,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    if (rawGitDir.length === 0) {
-      throw new RpcError('WORKSPACE_GIT_UNSAFE_REPO', 'Git directory does not match the workspace repository.')
-    }
-    let canonicalGitDir: string
-    try {
-      canonicalGitDir = await realpath(rawGitDir)
-    } catch {
-      throw new RpcError('WORKSPACE_GIT_UNSAFE_REPO', 'Git directory does not match the workspace repository.')
-    }
-
-    const sameDrive = !(this.platform === 'win32' && process.platform === 'win32')
-      || parse(canonicalToplevel).root.toLowerCase() === parse(canonicalGitDir).root.toLowerCase()
-    if (sameDrive && !isPathOutside(relative(canonicalToplevel, canonicalGitDir))) {
-      return
-    }
-
-    // External gitdir: require `<toplevel>/.git` to be a non-symlink file and verify host-side backlink.
-    let dotGitInfo
-    try {
-      dotGitInfo = await lstat(join(canonicalToplevel, '.git'))
-    } catch {
-      throw new RpcError('WORKSPACE_GIT_UNSAFE_REPO', 'Git directory does not match the workspace repository.')
-    }
-    if (dotGitInfo.isSymbolicLink() || !dotGitInfo.isFile()) {
-      throw new RpcError('WORKSPACE_GIT_UNSAFE_REPO', 'Git directory does not match the workspace repository.')
-    }
-
-    // 1. Linked worktree backlink: `<gitdir>/gitdir` must point back to `<canonicalToplevel>/.git`.
-    const backlink = await readBoundedRegularText(join(canonicalGitDir, 'gitdir'), MAX_GITDIR_BACKLINK_BYTES)
-    if (backlink !== undefined) {
-      const trimmed = backlink.trim()
-      if (trimmed.length > 0) {
-        const resolvedBacklink = resolve(canonicalGitDir, trimmed)
-        const expectedName = basename(resolvedBacklink)
-        const nameMatches = this.platform === 'win32'
-          ? expectedName.toLowerCase() === '.git'
-          : expectedName === '.git'
-        if (nameMatches) {
-          try {
-            const backlinkParent = await realpath(dirname(resolvedBacklink))
-            if (normalizeDirForCompare(backlinkParent, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
-              return
-            }
-          } catch {
-            // Fall through to submodule check / rejection.
-          }
-        }
-      }
-    }
-
-    // 2. Submodule backlink: `<gitdir>/config` `core.worktree` must resolve back to `canonicalToplevel`.
-    const configPath = join(canonicalGitDir, 'config')
-    let configInfo
-    try {
-      configInfo = await lstat(configPath)
-    } catch {
-      configInfo = undefined
-    }
-    if (configInfo !== undefined && !configInfo.isSymbolicLink() && configInfo.isFile()) {
-      const wtResult = await this.runGit(['config', '--no-includes', '--file', configPath, '--get', 'core.worktree'], {
-        cwd: canonicalToplevel,
-        allowTruncate: false,
-        maxStdoutBytes: MAX_GITDIR_BACKLINK_BYTES,
-        deadlineMs,
-        signal,
-      })
-      if (wtResult.exitCode === 0) {
-        const rawWorktree = wtResult.stdout.toString('utf8').trim()
-        if (rawWorktree.length > 0) {
-          try {
-            const resolvedWt = await realpath(resolve(canonicalGitDir, rawWorktree))
-            if (normalizeDirForCompare(resolvedWt, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
-              return
-            }
-          } catch {
-            // Fall through to rejection.
-          }
-        }
-      }
-    }
-
-    throw new RpcError('WORKSPACE_GIT_UNSAFE_REPO', 'Git directory does not match the workspace repository.')
-  }
-
-  private async collectFilterOverrides(
-    canonicalRoot: string,
-    deadlineMs?: number,
-    signal?: AbortSignal,
-  ): Promise<FilterOverrides | undefined> {
-    const configResult = await this.runGit(
-      ['config', '--includes', '--null', '--name-only', '--get-regexp', '^(filter\\.|extensions\\.partialclone$|remote\\..*\\.promisor$)'],
-      {
-        cwd: canonicalRoot,
-        allowTruncate: false,
-        maxStdoutBytes: MAX_FILTER_CONFIG_BYTES,
-        deadlineMs,
-        signal,
-      },
-    )
-    if (configResult.stdoutTruncated) {
-      throw new RpcError('WORKSPACE_GIT_UNSAFE_REPO', 'Repository filter configuration exceeded safe limits.')
-    }
-    if (configResult.exitCode === 1) {
-      return undefined
-    }
-    if (configResult.exitCode !== 0) {
-      throw new RpcError('WORKSPACE_GIT_FAILED', 'Failed to inspect repository filter configuration.')
-    }
-
-    const { tokens } = splitNulTerminated(configResult.stdout)
-    const names = new Set<string>()
-    for (const key of tokens) {
-      if (key.length === 0) continue
-      const lower = key.toLowerCase()
-      if (lower === 'extensions.partialclone' || (lower.startsWith('remote.') && lower.endsWith('.promisor'))) {
-        throw new RpcError('WORKSPACE_GIT_UNSAFE_REPO', 'Partial-clone promisor repositories are not supported for read-only inspection.')
-      }
-      const firstDot = key.indexOf('.')
-      const lastDot = key.lastIndexOf('.')
-      if (firstDot <= 0 || lastDot <= firstDot) continue
-      const subsection = key.slice(firstDot + 1, lastDot)
-      if (subsection.length === 0) continue
-      if (/[\r\n\0]/.test(subsection)) {
-        throw new RpcError('WORKSPACE_GIT_UNSAFE_REPO', 'Repository filter configuration contains an unsafe filter name.')
-      }
-      names.add(subsection)
-      if (names.size > MAX_FILTER_DRIVERS) {
-        throw new RpcError('WORKSPACE_GIT_UNSAFE_REPO', 'Repository filter configuration exceeded safe limits.')
-      }
-    }
-
-    if (names.size === 0) return undefined
-
-    const args: string[] = []
-    const env: NodeJS.ProcessEnv = { ...this.sanitizedEnv }
-    let count = 0
-    for (const name of names) {
-      for (const [field, value] of [
-        ['clean', ''],
-        ['smudge', ''],
-        ['process', ''],
-        ['required', 'false'],
-      ] as const) {
-        const key = `filter.${name}.${field}`
-        env[`GIT_CONFIG_KEY_${count}`] = key
-        env[`GIT_CONFIG_VALUE_${count}`] = value
-        count += 1
-        if (!name.includes('=')) {
-          args.push('-c', `${key}=${value}`)
-        }
-      }
-    }
-    env.GIT_CONFIG_COUNT = String(count)
-    return { args, env }
   }
 
   private async isPathTrackedInIndexOrHead(
@@ -1051,7 +1262,7 @@ export class WorkspaceGitHost {
     )
   }
 
-  private async runGit(
+  private runGit(
     args: readonly string[],
     options: {
       cwd: string
@@ -1062,145 +1273,7 @@ export class WorkspaceGitHost {
       signal?: AbortSignal
     },
   ): Promise<GitRunResult> {
-    this.assertLive()
-    if (options.signal?.aborted) {
-      throw new RpcError('WORKSPACE_GIT_CLOSED', 'The workspace git operation was aborted.')
-    }
-    const remainingMs = this.remainingTimeoutMs(options.deadlineMs)
-    const gitBin = await this.getGitBin(options.cwd)
-    this.assertLive()
-    if (options.signal?.aborted) {
-      throw new RpcError('WORKSPACE_GIT_CLOSED', 'The workspace git operation was aborted.')
-    }
-    const childTimeoutMs = this.remainingTimeoutMs(options.deadlineMs)
-    const spawnArgs = options.filterOverrides !== undefined
-      ? [...SAFE_GIT_ARGS, ...options.filterOverrides.args, ...args]
-      : [...SAFE_GIT_ARGS, ...args]
-    const spawnEnv = options.filterOverrides !== undefined
-      ? options.filterOverrides.env
-      : this.sanitizedEnv
-
-    return new Promise<GitRunResult>((resolvePromise, rejectPromise) => {
-      const child = this.spawnProcess(gitBin, spawnArgs, {
-        cwd: options.cwd,
-        env: spawnEnv,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        windowsHide: true,
-      })
-
-      let settled = false
-      let timedOut = false
-      let aborted = false
-      let stdoutTruncated = false
-      let stdoutBytes = 0
-      let stderrBytes = 0
-      const stdoutChunks: Buffer[] = []
-      const stderrChunks: Buffer[] = []
-
-      let markDone!: () => void
-      const done = new Promise<void>(resolveDone => {
-        markDone = resolveDone
-      })
-      const activeEntry: ActiveChild = { child, done }
-      this.activeChildren.add(activeEntry)
-
-      const cleanup = () => {
-        clearTimeout(timer)
-        this.lifetime.signal.removeEventListener('abort', onAbort)
-        options.signal?.removeEventListener('abort', onAbort)
-        this.activeChildren.delete(activeEntry)
-        markDone()
-      }
-
-      const onAbort = () => {
-        aborted = true
-        killProcess(child)
-      }
-      this.lifetime.signal.addEventListener('abort', onAbort, { once: true })
-      options.signal?.addEventListener('abort', onAbort, { once: true })
-      if (this.lifetime.signal.aborted || options.signal?.aborted) {
-        onAbort()
-      }
-
-      const timer = setTimeout(() => {
-        timedOut = true
-        killProcess(child)
-      }, Math.min(remainingMs, childTimeoutMs))
-      timer.unref?.()
-
-      child.stdout.on('data', (chunk: Buffer) => {
-        if (stdoutTruncated) return
-        if (stdoutBytes + chunk.length > options.maxStdoutBytes) {
-          const remaining = options.maxStdoutBytes - stdoutBytes
-          if (remaining > 0) {
-            stdoutChunks.push(chunk.subarray(0, remaining))
-            stdoutBytes += remaining
-          }
-          stdoutTruncated = true
-          killProcess(child)
-          return
-        }
-        stdoutChunks.push(chunk)
-        stdoutBytes += chunk.length
-      })
-
-      child.stderr.on('data', (chunk: Buffer) => {
-        if (stderrBytes >= MAX_STDERR_BYTES) return
-        const remaining = MAX_STDERR_BYTES - stderrBytes
-        const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk
-        stderrChunks.push(slice)
-        stderrBytes += slice.length
-      })
-
-      child.once('error', (error: NodeJS.ErrnoException) => {
-        if (settled) return
-        settled = true
-        cleanup()
-        if (aborted) {
-          rejectPromise(new RpcError('WORKSPACE_GIT_CLOSED', 'The workspace git service is closed.'))
-          return
-        }
-        if (error.code === 'ENOENT') {
-          rejectPromise(new RpcError('WORKSPACE_GIT_UNAVAILABLE', 'Git is unavailable on this Host.'))
-          return
-        }
-        rejectPromise(new RpcError('WORKSPACE_GIT_FAILED', 'The workspace git command failed.'))
-      })
-
-      child.once('close', (code) => {
-        if (settled) return
-        settled = true
-        cleanup()
-        const stdout = Buffer.concat(stdoutChunks)
-        const stderr = Buffer.concat(stderrChunks).toString('utf8')
-
-        if (aborted) {
-          rejectPromise(new RpcError('WORKSPACE_GIT_CLOSED', 'The workspace git service is closed.'))
-          return
-        }
-        if (timedOut) {
-          rejectPromise(new RpcError('RPC_TIMEOUT', 'The workspace git command timed out.', undefined, true))
-          return
-        }
-        if (stdoutTruncated && options.allowTruncate) {
-          resolvePromise({ exitCode: 0, stdout, stderr, stdoutTruncated: true })
-          return
-        }
-        if (code !== 0 && isDubiousOwnershipStderr(stderr)) {
-          rejectPromise(new RpcError(
-            'WORKSPACE_GIT_UNSAFE_REPO',
-            'Git rejected this workspace because of repository ownership checks.',
-          ))
-          return
-        }
-        resolvePromise({
-          exitCode: code ?? 1,
-          stdout,
-          stderr,
-          stdoutTruncated,
-        })
-      })
-    })
+    return this.runner.runGit(args, options)
   }
 }
 
@@ -1263,7 +1336,7 @@ function isStrictAbsolutePath(value: string, platform: NodeJS.Platform): boolean
   return value.startsWith('/')
 }
 
-function normalizeDirForCompare(dir: string, platform: NodeJS.Platform): string {
+export function normalizeDirForCompare(dir: string, platform: NodeJS.Platform): string {
   let normalized = normalize(dir)
   if (platform === 'win32') {
     normalized = normalized.replaceAll('/', '\\').replace(/[\\]+$/, '')
@@ -1309,13 +1382,17 @@ function isDubiousOwnershipStderr(stderr: string): boolean {
   return /dubious ownership/i.test(stderr)
 }
 
+export function isBareRepoStderr(stderr: string): boolean {
+  return /cannot use bare repository/i.test(stderr)
+}
+
 export function isNotGitRepoStderr(stderr: string): boolean {
   return /not a git repository/i.test(stderr)
     || /must be run in a work tree/i.test(stderr)
     || /cannot use bare repository/i.test(stderr)
 }
 
-function isPathOutside(rel: string): boolean {
+export function isPathOutside(rel: string): boolean {
   return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)
 }
 
@@ -1324,7 +1401,7 @@ export function isAllowedWorkspaceGitPath(relPath: string): boolean {
   return !relPath.split('/').some(segment => segment.toLowerCase() === '.git')
 }
 
-async function validateCanonicalDirectory(sourceRoot: string): Promise<string> {
+export async function validateWorkspaceDirectory(sourceRoot: string): Promise<string> {
   if (!isAbsolute(sourceRoot)) {
     throw new Error('Workspace root must be absolute.')
   }

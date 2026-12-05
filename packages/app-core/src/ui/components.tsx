@@ -136,6 +136,7 @@ export function BlurHeaderFrame({ header, children, inset = false }: {
 
 export function TopBar({
   title,
+  titlePrefix,
   subtitle,
   subtitleLabel,
   subtitleAccessory,
@@ -151,6 +152,7 @@ export function TopBar({
   centered = false,
 }: {
   title: string
+  titlePrefix?: ReactNode
   titleAccessory?: ReactNode
   titleAlign?: 'center' | 'left' | 'between'
   centered?: boolean | number
@@ -180,6 +182,7 @@ export function TopBar({
   const showTrailingSide = !compactHeader || (action !== undefined && action !== null)
   const titleRowHitSlop = compactHeader && hasSubtitle ? { top: 10, bottom: 2, left: 6, right: 6 } : 4
   const subtitleRowHitSlop = compactHeader ? { top: 2, bottom: 10, left: 6, right: 6 } : 4
+  const hasTitleExtras = titlePrefix !== undefined || titleAccessory !== undefined
   return (
     <View
       style={[
@@ -231,7 +234,7 @@ export function TopBar({
       >
         {onTitlePress === undefined
           ? (
-            titleAccessory === undefined
+            !hasTitleExtras
               ? <Text style={[styles.topBarTitle, compactHeader && styles.topBarTitleCompact, leftAligned && styles.topBarTitleLeft]} numberOfLines={titleLines} ellipsizeMode="tail">{title}</Text>
               : (
                 <View
@@ -241,6 +244,7 @@ export function TopBar({
                     compactHeader && !hasSubtitle && styles.topBarTitleRowCompactSingle,
                   ]}
                 >
+                  {titlePrefix}
                   <Text style={[styles.topBarTitle, compactHeader && styles.topBarTitleCompact, leftAligned && styles.topBarTitleLeft, { flexShrink: 1 }]} numberOfLines={titleLines} ellipsizeMode="tail">{title}</Text>
                   {titleAccessory}
                 </View>
@@ -259,7 +263,8 @@ export function TopBar({
                 pressed && styles.iconButtonPressed,
               ]}
             >
-              <Text style={[styles.topBarTitle, compactHeader && styles.topBarTitleCompact, leftAligned && styles.topBarTitleLeft, titleAccessory === undefined && styles.topBarTitleLink, { flexShrink: 1 }]} numberOfLines={titleLines} ellipsizeMode="tail">{title}</Text>
+              {titlePrefix}
+              <Text style={[styles.topBarTitle, compactHeader && styles.topBarTitleCompact, leftAligned && styles.topBarTitleLeft, !hasTitleExtras && styles.topBarTitleLink, { flexShrink: 1 }]} numberOfLines={titleLines} ellipsizeMode="tail">{title}</Text>
               {titleAccessory}
             </Pressable>
           )}
