@@ -2260,7 +2260,7 @@ continue to ignore `workspaceTypes`; newer clients require these optional capabi
   must not be assigned a fabricated historical model.
 
 ACP model selection also accepts `backend:"cursor"|"claude"|"pi"|"opencode"|"hermes"|"kimi"` through the same
-`dsh/sessionModels` / `dsh/selectModel` envelope, alongside `dsh/sessionModes` / `dsh/setMode` (using upstream
+`dsh/sessionModels` / `dsh/selectModel` envelope, alongside `dsh/sessionModes` / `session/set_mode` (using upstream
 `session/set_mode` or `mode` `configOptions`). Pi uses its wrapper's reported
 model/thinking options. Cursor, Claude, OpenCode, Hermes and Kimi use the session's `configOptions` (including
 grouped model choices), or legacy `models.availableModels`; no static catalog

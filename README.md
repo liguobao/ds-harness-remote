@@ -319,7 +319,7 @@ Ready to get started? Read the [Contributing Guide](CONTRIBUTING.md) ([简体中
 
 <p align="center">
   <a href="https://github.com/liguobao/ds-harness-remote/graphs/contributors">
-    <img src="https://contrib.rocks/image?repo=liguobao/ds-harness-remote&max=30" alt="Contributors" />
+    <img src="https://contrib.rocks/image?repo=liguobao/ds-harness-remote&max=100" alt="Contributors" />
   </a>
 </p>
 

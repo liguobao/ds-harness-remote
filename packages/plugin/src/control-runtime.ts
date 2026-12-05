@@ -206,7 +206,7 @@ export class PluginControlRuntime {
         if (this.host === undefined) throw new ClientModeError('METHOD_NOT_ALLOWED', 'This plugin is not running as a Host.')
         await this.persistHostControlEnabled(true, { onlyIfChanged: true })
         this.host.reconnectHost()
-        return withUpdate(ok(this.hostOnlyStatus()), this.updates?.snapshot())
+        return this.statusResult(ok(this.hostOnlyStatus()))
       }
       if (endpoint === 'plugin.update') return ok(await this.updatePlugin(payload))
       if (endpoint === 'status') {
@@ -221,14 +221,14 @@ export class PluginControlRuntime {
             startupError,
             hostAuthorizationAvailable: false,
           }
-          return withUpdate(ok(failureStatus), this.updates?.snapshot())
+          return this.statusResult(ok(failureStatus))
         }
         // Both mode paths merge the update snapshot here, so the SSE stream,
         // polling, and the unary call always observe the same payload shape.
         const base = this.client !== undefined
           ? await this.client.handleControl(endpoint, payload, signal)
           : ok(this.hostOnlyStatus())
-        return withUpdate(base, this.updates?.snapshot())
+        return this.statusResult(base)
       }
       if (endpoint === 'host.account.login') {
         if (this.client !== undefined) {
@@ -264,7 +264,7 @@ export class PluginControlRuntime {
 
       if (endpoint === 'devices') return ok([])
       if (endpoint === 'mode.set' && record(payload).mode === 'local') {
-        return withUpdate(ok(this.hostOnlyStatus()), this.updates?.snapshot())
+        return this.statusResult(ok(this.hostOnlyStatus()))
       }
       if (this.startupFailure instanceof Error) {
         throw this.startupFailure
@@ -904,6 +904,15 @@ export class PluginControlRuntime {
     }
     if (outcome.status === 'failed') return { status: 'failed', message: outcome.message }
     return { status: outcome.status }
+  }
+
+  private statusResult(result: ControlResult<unknown>): ControlResult<unknown> {
+    const merged = withUpdate(result, this.updates?.snapshot())
+    if (!merged.ok || !isRecord(merged.value)) return merged
+    return ok({
+      ...merged.value,
+      remoteToolsEnabled: this.currentEditableConfig().remoteTools?.enabled !== false,
+    })
   }
 
   private hostOnlyStatus(): Record<string, unknown> {

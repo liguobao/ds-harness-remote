@@ -324,7 +324,7 @@ DS Bot 是一个基于 DeepSeek Harness（简称 dsh）的 bot 插件，插件�
 
 <p align="center">
   <a href="https://github.com/liguobao/ds-harness-remote/graphs/contributors">
-    <img src="https://contrib.rocks/image?repo=liguobao/ds-harness-remote&max=30" alt="贡献者头像墙" />
+    <img src="https://contrib.rocks/image?repo=liguobao/ds-harness-remote&max=100" alt="贡献者头像墙" />
   </a>
 </p>
 

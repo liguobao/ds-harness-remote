@@ -65940,9 +65940,10 @@ function isSecureFragment(frame) {
 function assertControlFrameSize(bytes, type, limits) {
   const configured = type === "relay" ? limits.maxRelayFrameBytes : limits.maxControlFrameBytes;
   const protocolMaximum = type === "relay" ? MAX_RELAY_FRAME_BYTES : MAX_CONTROL_FRAME_BYTES;
-  const maximum = configured === void 0 ? protocolMaximum : Math.min(protocolMaximum, configured);
-  if (!Number.isSafeInteger(maximum) || maximum <= 0)
+  if (configured !== void 0 && (!Number.isSafeInteger(configured) || configured <= 0)) {
     throw new Error("Control frame limit is invalid.");
+  }
+  const maximum = configured === void 0 ? protocolMaximum : Math.min(protocolMaximum, configured);
   if (bytes > maximum)
     throw new Error(`${type === "relay" ? "Relay" : "Control"} frame exceeds its limit.`);
 }
@@ -109177,6 +109178,9 @@ import { join as join12 } from "node:path";
 import { EventEmitter as EventEmitter2 } from "node:events";
 import { homedir as homedir4 } from "node:os";
 import { StringDecoder } from "node:string_decoder";
+var READ_CHUNK_BYTES = 64 * 1024;
+var READ_ROUND_BYTES = 1024 * 1024;
+var MAX_WATCHER_LINE_BYTES = 64 * 1024 * 1024;
 var TranscriptWatcher = class extends EventEmitter2 {
   constructor(conversationId, baseDir = join12(homedir4(), ".gemini/antigravity-cli/brain")) {
     super();
@@ -109187,7 +109191,9 @@ var TranscriptWatcher = class extends EventEmitter2 {
     this.transcriptFullPath = join12(brainDir, "transcript_full.jsonl");
   }
   offset = 0;
-  lineRemainder = "";
+  lineParts = [];
+  lineBytes = 0;
+  skipLine = false;
   decoder = new StringDecoder("utf8");
   readTail = Promise.resolve();
   readQueued = false;
@@ -109236,7 +109242,9 @@ var TranscriptWatcher = class extends EventEmitter2 {
     this.resetDecoder();
   }
   resetDecoder() {
-    this.lineRemainder = "";
+    this.lineParts = [];
+    this.lineBytes = 0;
+    this.skipLine = false;
     this.decoder.end();
     this.decoder = new StringDecoder("utf8");
   }
@@ -109264,22 +109272,50 @@ var TranscriptWatcher = class extends EventEmitter2 {
     if (stat13.size <= this.offset) return;
     const handle = await fs2.open(this.transcriptPath, "r");
     try {
-      const bytesToRead = stat13.size - this.offset;
-      const buffer3 = Buffer.alloc(bytesToRead);
-      const { bytesRead } = await handle.read(buffer3, 0, bytesToRead, this.offset);
-      if (this.closed || bytesRead === 0) return;
-      this.offset += bytesRead;
-      const text = this.lineRemainder + this.decoder.write(buffer3.subarray(0, bytesRead));
-      const lines = text.split("\n");
-      this.lineRemainder = lines.pop() ?? "";
-      for (const line of lines) {
-        if (this.closed) return;
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        await this.parseAndDispatch(trimmed);
+      const buffer3 = Buffer.alloc(READ_CHUNK_BYTES);
+      let roundBytes = 0;
+      while (!this.closed && this.offset < stat13.size) {
+        const length = Math.min(buffer3.length, stat13.size - this.offset);
+        const { bytesRead } = await handle.read(buffer3, 0, length, this.offset);
+        if (bytesRead === 0) return;
+        this.offset += bytesRead;
+        roundBytes += bytesRead;
+        await this.consumeText(this.decoder.write(buffer3.subarray(0, bytesRead)));
+        if (roundBytes >= READ_ROUND_BYTES) {
+          roundBytes = 0;
+          await new Promise((resolve12) => setImmediate(resolve12));
+        }
       }
     } finally {
       await handle.close();
+    }
+  }
+  appendLinePart(part) {
+    if (this.skipLine || part.length === 0) return;
+    this.lineBytes += Buffer.byteLength(part);
+    if (this.lineBytes > MAX_WATCHER_LINE_BYTES) {
+      this.lineParts = [];
+      this.lineBytes = 0;
+      this.skipLine = true;
+      return;
+    }
+    this.lineParts.push(part);
+  }
+  async consumeText(text) {
+    let start = 0;
+    while (!this.closed) {
+      const end = text.indexOf("\n", start);
+      if (end < 0) {
+        this.appendLinePart(text.slice(start));
+        return;
+      }
+      this.appendLinePart(text.slice(start, end));
+      const line = this.skipLine ? "" : this.lineParts.join("").trim();
+      this.lineParts = [];
+      this.lineBytes = 0;
+      this.skipLine = false;
+      if (line) await this.parseAndDispatch(line);
+      start = end + 1;
     }
   }
   async parseAndDispatch(rawLine) {
@@ -115109,7 +115145,7 @@ var PluginControlRuntime = class {
         if (this.host === void 0) throw new ClientModeError("METHOD_NOT_ALLOWED", "This plugin is not running as a Host.");
         await this.persistHostControlEnabled(true, { onlyIfChanged: true });
         this.host.reconnectHost();
-        return withUpdate(ok3(this.hostOnlyStatus()), this.updates?.snapshot());
+        return this.statusResult(ok3(this.hostOnlyStatus()));
       }
       if (endpoint === "plugin.update") return ok3(await this.updatePlugin(payload));
       if (endpoint === "status") {
@@ -115124,10 +115160,10 @@ var PluginControlRuntime = class {
             startupError,
             hostAuthorizationAvailable: false
           };
-          return withUpdate(ok3(failureStatus), this.updates?.snapshot());
+          return this.statusResult(ok3(failureStatus));
         }
         const base = this.client !== void 0 ? await this.client.handleControl(endpoint, payload, signal) : ok3(this.hostOnlyStatus());
-        return withUpdate(base, this.updates?.snapshot());
+        return this.statusResult(base);
       }
       if (endpoint === "host.account.login") {
         if (this.client !== void 0) {
@@ -115162,7 +115198,7 @@ var PluginControlRuntime = class {
       if (this.client !== void 0) return this.client.handleControl(endpoint, payload, signal);
       if (endpoint === "devices") return ok3([]);
       if (endpoint === "mode.set" && record11(payload).mode === "local") {
-        return withUpdate(ok3(this.hostOnlyStatus()), this.updates?.snapshot());
+        return this.statusResult(ok3(this.hostOnlyStatus()));
       }
       if (this.startupFailure instanceof Error) {
         throw this.startupFailure;
@@ -115750,6 +115786,14 @@ var PluginControlRuntime = class {
     }
     if (outcome.status === "failed") return { status: "failed", message: outcome.message };
     return { status: outcome.status };
+  }
+  statusResult(result) {
+    const merged = withUpdate(result, this.updates?.snapshot());
+    if (!merged.ok || !isRecord27(merged.value)) return merged;
+    return ok3({
+      ...merged.value,
+      remoteToolsEnabled: this.currentEditableConfig().remoteTools?.enabled !== false
+    });
   }
   hostOnlyStatus() {
     return {

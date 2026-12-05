@@ -20,7 +20,7 @@ import {
 import { Alert } from '../../ui/alert'
 import * as Clipboard from 'expo-clipboard'
 import { triggerLightHaptic } from '../../ui/haptics'
-import { elevationStyle, tabularNumsStyle } from '../../ui/platform-style'
+import { tabularNumsStyle } from '../../ui/platform-style'
 import Svg, { Path } from 'react-native-svg'
 import { parseHandoffMessage, type ParsedHandoffMessage } from '../../lib/handoff-context'
 import { parseDiffReviewPrompt, type ParsedDiffReviewPrompt } from '../../lib/unified-diff'
@@ -193,6 +193,8 @@ function TurnDiffChip({
   onPress: () => void
 }) {
   const { colors } = useTheme()
+  // Flat footer meta row, same visual language as the `PresentedFileGroup` row:
+  // no border/elevation, muted icon + label, full-width 44pt hit target.
   return (
     <Pressable
       accessibilityRole="button"
@@ -203,16 +205,11 @@ function TurnDiffChip({
       }}
       style={({ pressed }) => [
         turnDiffChipStyles.chip,
-        {
-          backgroundColor: colors.surface,
-          borderColor: colors.border,
-          opacity: pressed ? 0.78 : 1,
-        },
-        elevationStyle(colors, 1),
+        { backgroundColor: pressed ? colors.surfaceStrong : 'transparent' },
       ]}
     >
-      <GitCompareArrows size={13.5} color={colors.primary} />
-      <Text style={[turnDiffChipStyles.label, { color: colors.ink }]} numberOfLines={1}>
+      <GitCompareArrows size={17} color={colors.muted} />
+      <Text style={[turnDiffChipStyles.label, { color: colors.muted }]} numberOfLines={1}>
         {zhCN.tools.changesTurnChip(summary.totalFiles)}
       </Text>
       {summary.totalAdditions > 0 && (
@@ -225,34 +222,34 @@ function TurnDiffChip({
           -{summary.totalDeletions}
         </Text>
       )}
-      <ChevronRight size={13.5} color={colors.subtle} />
+      <ChevronRight size={16} color={colors.muted} style={turnDiffChipStyles.chevron} />
     </Pressable>
   )
 }
 
 const turnDiffChipStyles = StyleSheet.create({
   chip: {
-    alignSelf: 'flex-start',
-    maxWidth: '100%',
-    minHeight: 30,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    marginTop: 6,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
+    gap: 8,
+    paddingHorizontal: 6,
+    borderRadius: 8,
+  },
+  // Stats hug the label (as in the design mock); the chevron stays pinned to the
+  // trailing edge like `PresentedFileGroup`.
+  chevron: {
+    marginLeft: 'auto',
   },
   label: {
-    fontSize: 12,
-    fontWeight: '600',
     flexShrink: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '400',
   },
   stat: {
     fontSize: 11.5,
-    fontWeight: '600',
+    fontWeight: '500',
     ...tabularNumsStyle,
   },
 })
