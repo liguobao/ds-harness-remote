@@ -10,6 +10,7 @@ const { client, service } = vi.hoisted(() => ({
     rpc: vi.fn(),
     supportsBinaryUpload: vi.fn(),
     supportsDshWeb: vi.fn(),
+    supportsDshWebService: vi.fn(),
     supportsDshWebTunnel: vi.fn(() => false),
   },
   service: { start: vi.fn(), stop: vi.fn(), setStatus: vi.fn() },
@@ -20,6 +21,7 @@ vi.mock('../src/services/connection', () => ({ AndroidRemoteConnection: class {
   rpc = client.rpc
   supportsBinaryUpload = client.supportsBinaryUpload
   supportsDshWeb = client.supportsDshWeb
+  supportsDshWebService = client.supportsDshWebService
   supportsDshWebTunnel = client.supportsDshWebTunnel
 } }))
 vi.mock('../src/services/foreground-service', () => ({ foregroundService: service }))
@@ -41,6 +43,7 @@ const prepare = () => {
   client.connect.mockResolvedValue(undefined)
   client.close.mockResolvedValue(undefined)
   client.supportsDshWeb.mockReturnValue(false)
+  client.supportsDshWebService.mockReturnValue(false)
 }
 beforeEach(prepare)
 
@@ -207,11 +210,13 @@ it('binds upload RPC callers to one connection generation, including reconnect t
   const runtime = new AndroidRemoteRuntime()
   client.supportsBinaryUpload.mockReturnValue(true)
   client.supportsDshWeb.mockReturnValueOnce(true)
+  client.supportsDshWebService.mockReturnValueOnce(true)
   client.rpc.mockResolvedValue({ok:true})
   await connect(runtime)
   const first = runtime.createRpcCaller()
   expect(first.supportsBinaryUpload).toBe(true)
   expect(first.supportsDshWeb).toBe(true)
+  expect(first.supportsDshWebService).toBe(true)
   await first('workspace.upload.open',{})
   await runtime.close()
   await connect(runtime)
@@ -219,6 +224,7 @@ it('binds upload RPC callers to one connection generation, including reconnect t
   expect(client.rpc).toHaveBeenCalledTimes(1)
   const second = runtime.createRpcCaller()
   expect(second.supportsDshWeb).toBe(false)
+  expect(second.supportsDshWebService).toBe(false)
   await second('workspace.upload.open',{})
   const options = client.connect.mock.calls.at(-1)![5] as AndroidConnectionOptions
   options.onClose?.({retryable:true})

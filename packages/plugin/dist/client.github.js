@@ -1674,7 +1674,8 @@ Minimum version required to store current data is: ` + bestVersion + `.
 
   // packages/plugin/src/control-route.ts
   init_page_globals();
-  var CONTROL_RPC_PREFIX = "/ds-harness-remote", STATUS_STREAM_ENDPOINT = "status.events", STATUS_STREAM_PATH = `${CONTROL_RPC_PREFIX}/${STATUS_STREAM_ENDPOINT}`;
+  var CONTROL_RPC_PREFIX = "/ds-harness-remote", STATUS_STREAM_ENDPOINT = "status.events";
+  var STATUS_STREAM_PATH = `${CONTROL_RPC_PREFIX}/${STATUS_STREAM_ENDPOINT}`;
 
   // packages/plugin/src/remote-upload-client.ts
   var REMOTE_UPLOAD_MAX_BYTES = 192 * 1024 * 1024;
@@ -1779,6 +1780,8 @@ Minimum version required to store current data is: ` + bestVersion + `.
   // packages/plugin/src/client-locale.ts
   init_page_globals();
   var localeNamespace = "ds-harness-remote", en = {
+    downloadRemoteOriginal: "Download remote original",
+    downloadRemoteOriginalFailed: "Could not download the remote original.",
     uploadTooLarge: "The file exceeds the current upload limit of {size}.",
     relayUploadTooLarge: "The file exceeds the current upload limit of {size}. Relay and TURN allow 20 MiB per file, or 100 MiB on connections with member upload support.",
     serverSavedLive: "Server address saved and applied.",
@@ -1854,8 +1857,8 @@ If a code was sent, recover the original submission without changing it.`,
     worktreeCleanup: "Clean up",
     worktreeCleaning: "Cleaning\u2026",
     worktreeCleanupConfirmTitle: "Worktree has uncommitted changes",
-    worktreeCleanupConfirmBody: "Branch {branch} has {count} uncommitted file change(s). Force-removing will permanently discard them.",
-    worktreeForceCleanup: "Force delete",
+    worktreeCleanupConfirmBody: "Branch {branch} has {count} uncommitted file change(s). Commit or clean changes locally on the Host before removing.",
+    worktreeActiveSession: "A session is currently active or running in this worktree. Stop it before removing.",
     worktreeCleaned: "Removed isolated worktree {branch}.",
     worktreeLocation: "Worktree path",
     worktreeBranchLabel: "Worktree branch",
@@ -1871,9 +1874,6 @@ If a code was sent, recover the original submission without changing it.`,
     sidebarEntryStandard: "Standard",
     sidebarEntryCompact: "Compact",
     sidebarEntrySaved: "Sidebar entry style saved.",
-    previewOpen: "Preview service",
-    previewPort: "Host port",
-    previewLocalOnly: "Preview requires Desktop or a browser connected to Harness on this computer.",
     hostReferenceName: "Name",
     hostReferenceSystem: "System",
     hostReferenceDeviceId: "Device ID",
@@ -2220,6 +2220,8 @@ If a code was sent, recover the original submission without changing it.`,
     kimiVirtualWorkspace: "Kimi virtual workspace",
     codexVirtualSessions: "Sessions"
   }, zh = {
+    downloadRemoteOriginal: "\u4E0B\u8F7D\u8FDC\u7A0B\u539F\u6587\u4EF6",
+    downloadRemoteOriginalFailed: "\u65E0\u6CD5\u4E0B\u8F7D\u8FDC\u7A0B\u539F\u6587\u4EF6\u3002",
     uploadTooLarge: "\u6587\u4EF6\u8D85\u8FC7\u5F53\u524D\u8FDE\u63A5\u7684\u5355\u6587\u4EF6\u4E0A\u4F20\u4E0A\u9650\uFF08{size}\uFF09\u3002",
     relayUploadTooLarge: "\u6587\u4EF6\u8D85\u8FC7\u5F53\u524D\u8FDE\u63A5\u7684\u5355\u6587\u4EF6\u4E0A\u4F20\u4E0A\u9650\uFF08{size}\uFF09\u3002Relay \u548C TURN \u4E0A\u4F20\u65F6\uFF0C\u666E\u901A\u7528\u6237\u6BCF\u4E2A\u6587\u4EF6\u6700\u591A 20 MiB\uFF0C\u652F\u6301\u4F1A\u5458\u989D\u5EA6\u7684\u8FDE\u63A5\u6700\u591A 100 MiB\u3002",
     serverSavedLive: "\u670D\u52A1\u5668\u5730\u5740\u5DF2\u4FDD\u5B58\u5E76\u751F\u6548\u3002",
@@ -2295,8 +2297,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     worktreeCleanup: "\u6E05\u7406",
     worktreeCleaning: "\u6E05\u7406\u4E2D\u2026",
     worktreeCleanupConfirmTitle: "Worktree \u5B58\u5728\u672A\u63D0\u4EA4\u6539\u52A8",
-    worktreeCleanupConfirmBody: "\u5206\u652F {branch} \u5B58\u5728 {count} \u5904\u672A\u63D0\u4EA4\u6539\u52A8\uFF0C\u5F3A\u5236\u6E05\u7406\u5C06\u6C38\u4E45\u4E22\u5F03\u8FD9\u4E9B\u6539\u52A8\u3002",
-    worktreeForceCleanup: "\u786E\u8BA4\u5F3A\u5236\u5220\u9664",
+    worktreeCleanupConfirmBody: "\u5206\u652F {branch} \u5B58\u5728 {count} \u5904\u672A\u63D0\u4EA4\u6539\u52A8\u3002\u8BF7\u5148\u5728 Host \u672C\u5730\u63D0\u4EA4\u6216\u6E05\u7406\u6539\u52A8\u540E\u518D\u79FB\u9664\u3002",
+    worktreeActiveSession: "\u8BE5 Worktree \u4E2D\u4ECD\u6709\u6B63\u5728\u8FD0\u884C\u6216\u6D3B\u8DC3\u7684\u4F1A\u8BDD\uFF0C\u8BF7\u5148\u505C\u6B62\u4F1A\u8BDD\u540E\u518D\u79FB\u9664\u3002",
     worktreeCleaned: "\u5DF2\u6E05\u7406\u9694\u79BB Worktree\uFF1A{branch}\u3002",
     worktreeLocation: "Worktree \u8DEF\u5F84",
     worktreeBranchLabel: "Worktree \u5206\u652F",
@@ -2312,9 +2314,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     sidebarEntryStandard: "\u6807\u51C6",
     sidebarEntryCompact: "\u7B80\u6D01",
     sidebarEntrySaved: "\u4FA7\u680F\u5165\u53E3\u6837\u5F0F\u5DF2\u4FDD\u5B58\u3002",
-    previewOpen: "\u9884\u89C8\u670D\u52A1",
-    previewPort: "Host \u7AEF\u53E3",
-    previewLocalOnly: "\u9884\u89C8\u9700\u8981 Desktop\uFF0C\u6216\u8FDE\u63A5\u5230\u672C\u673A Harness \u7684\u6D4F\u89C8\u5668\u3002",
     hostReferenceName: "\u540D\u79F0",
     hostReferenceSystem: "\u7CFB\u7EDF",
     hostReferenceDeviceId: "\u8BBE\u5907 ID",
@@ -2661,6 +2660,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     kimiVirtualWorkspace: "Kimi \u5DE5\u4F5C\u533A",
     codexVirtualSessions: "Sessions"
   }, ru = {
+    downloadRemoteOriginal: "\u0421\u043A\u0430\u0447\u0430\u0442\u044C \u0438\u0441\u0445\u043E\u0434\u043D\u044B\u0439 \u0444\u0430\u0439\u043B \u0441 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u043E\u0433\u043E \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430",
+    downloadRemoteOriginalFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043A\u0430\u0447\u0430\u0442\u044C \u0438\u0441\u0445\u043E\u0434\u043D\u044B\u0439 \u0444\u0430\u0439\u043B.",
     uploadTooLarge: "\u0424\u0430\u0439\u043B \u043F\u0440\u0435\u0432\u044B\u0448\u0430\u0435\u0442 \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u043B\u0438\u043C\u0438\u0442 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438 ({size}).",
     relayUploadTooLarge: "\u0424\u0430\u0439\u043B \u043F\u0440\u0435\u0432\u044B\u0448\u0430\u0435\u0442 \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u043B\u0438\u043C\u0438\u0442 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438 ({size}). \u0427\u0435\u0440\u0435\u0437 Relay \u0438 TURN \u043B\u0438\u043C\u0438\u0442 \u0441\u043E\u0441\u0442\u0430\u0432\u043B\u044F\u0435\u0442 20 \u041C\u0438\u0411 \u043D\u0430 \u0444\u0430\u0439\u043B \u0438\u043B\u0438 100 \u041C\u0438\u0411, \u0435\u0441\u043B\u0438 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442 \u043B\u0438\u043C\u0438\u0442 \u043F\u043E\u0434\u043F\u0438\u0441\u043A\u0438.",
     serverSavedLive: "\u0410\u0434\u0440\u0435\u0441 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D \u0438 \u043F\u0440\u0438\u043C\u0435\u043D\u0451\u043D.",
@@ -2736,8 +2737,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     worktreeCleanup: "\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u044C",
     worktreeCleaning: "\u041E\u0447\u0438\u0441\u0442\u043A\u0430\u2026",
     worktreeCleanupConfirmTitle: "\u0412 Worktree \u0435\u0441\u0442\u044C \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u043C\u0438\u0447\u0435\u043D\u043D\u044B\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F",
-    worktreeCleanupConfirmBody: "\u0412 \u0432\u0435\u0442\u043A\u0435 {branch} \u0435\u0441\u0442\u044C {count} \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u043C\u0438\u0447\u0435\u043D\u043D\u044B\u0445 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0439. \u041F\u0440\u0438\u043D\u0443\u0434\u0438\u0442\u0435\u043B\u044C\u043D\u043E\u0435 \u0443\u0434\u0430\u043B\u0435\u043D\u0438\u0435 \u0431\u0435\u0437\u0432\u043E\u0437\u0432\u0440\u0430\u0442\u043D\u043E \u0443\u0434\u0430\u043B\u0438\u0442 \u0438\u0445.",
-    worktreeForceCleanup: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043F\u0440\u0438\u043D\u0443\u0434\u0438\u0442\u0435\u043B\u044C\u043D\u043E",
+    worktreeCleanupConfirmBody: "\u0412 \u0432\u0435\u0442\u043A\u0435 {branch} \u0435\u0441\u0442\u044C {count} \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u043C\u0438\u0447\u0435\u043D\u043D\u044B\u0445 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0439. \u0417\u0430\u043A\u043E\u043C\u043C\u0438\u0442\u044C\u0442\u0435 \u0438\u043B\u0438 \u043E\u0447\u0438\u0441\u0442\u0438\u0442\u0435 \u0438\u0445 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E \u043D\u0430 \u0445\u043E\u0441\u0442\u0435 \u043F\u0435\u0440\u0435\u0434 \u0443\u0434\u0430\u043B\u0435\u043D\u0438\u0435\u043C.",
+    worktreeActiveSession: "\u0412 \u044D\u0442\u043E\u043C Worktree \u0435\u0449\u0451 \u0430\u043A\u0442\u0438\u0432\u043D\u0430 \u0438\u043B\u0438 \u0432\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F \u0441\u0435\u0441\u0441\u0438\u044F. \u041E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 \u0435\u0451 \u043F\u0435\u0440\u0435\u0434 \u0443\u0434\u0430\u043B\u0435\u043D\u0438\u0435\u043C.",
     worktreeCleaned: "\u0418\u0437\u043E\u043B\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0439 Worktree {branch} \u0443\u0434\u0430\u043B\u0451\u043D.",
     worktreeLocation: "\u041F\u0443\u0442\u044C Worktree",
     worktreeBranchLabel: "\u0412\u0435\u0442\u043A\u0430 Worktree",
@@ -2753,9 +2754,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     sidebarEntryStandard: "\u0421\u0442\u0430\u043D\u0434\u0430\u0440\u0442\u043D\u044B\u0439",
     sidebarEntryCompact: "\u041A\u043E\u043C\u043F\u0430\u043A\u0442\u043D\u044B\u0439",
     sidebarEntrySaved: "\u0412\u0438\u0434 \u043A\u043D\u043E\u043F\u043A\u0438 \u043D\u0430 \u0431\u043E\u043A\u043E\u0432\u043E\u0439 \u043F\u0430\u043D\u0435\u043B\u0438 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D.",
-    previewOpen: "\u0421\u0435\u0440\u0432\u0438\u0441 \u043F\u0440\u0435\u0434\u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430",
-    previewPort: "\u041F\u043E\u0440\u0442 \u0445\u043E\u0441\u0442\u0430",
-    previewLocalOnly: "\u0414\u043B\u044F \u043F\u0440\u0435\u0434\u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430 \u043D\u0443\u0436\u0435\u043D Desktop \u0438\u043B\u0438 \u0431\u0440\u0430\u0443\u0437\u0435\u0440, \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0451\u043D\u043D\u044B\u0439 \u043A Harness \u043D\u0430 \u044D\u0442\u043E\u043C \u043A\u043E\u043C\u043F\u044C\u044E\u0442\u0435\u0440\u0435.",
     hostReferenceName: "\u0418\u043C\u044F",
     hostReferenceSystem: "\u0421\u0438\u0441\u0442\u0435\u043C\u0430",
     hostReferenceDeviceId: "ID \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430",
@@ -3102,6 +3100,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     kimiVirtualWorkspace: "\u0412\u0438\u0440\u0442\u0443\u0430\u043B\u044C\u043D\u0430\u044F \u0440\u0430\u0431\u043E\u0447\u0430\u044F \u043E\u0431\u043B\u0430\u0441\u0442\u044C Kimi",
     codexVirtualSessions: "\u0421\u0435\u0441\u0441\u0438\u0438"
   }, uk = {
+    downloadRemoteOriginal: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B \u0456\u0437 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u043E\u0433\u043E \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u044E",
+    downloadRemoteOriginalFailed: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B.",
     uploadTooLarge: "\u0424\u0430\u0439\u043B \u043F\u0435\u0440\u0435\u0432\u0438\u0449\u0443\u0454 \u043F\u043E\u0442\u043E\u0447\u043D\u0438\u0439 \u043B\u0456\u043C\u0456\u0442 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F ({size}).",
     relayUploadTooLarge: "\u0424\u0430\u0439\u043B \u043F\u0435\u0440\u0435\u0432\u0438\u0449\u0443\u0454 \u043F\u043E\u0442\u043E\u0447\u043D\u0438\u0439 \u043B\u0456\u043C\u0456\u0442 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F ({size}). \u0427\u0435\u0440\u0435\u0437 Relay \u0456 TURN \u043B\u0456\u043C\u0456\u0442 \u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C 20 \u041C\u0456\u0411 \u043D\u0430 \u0444\u0430\u0439\u043B \u0430\u0431\u043E 100 \u041C\u0456\u0411, \u044F\u043A\u0449\u043E \u0437\u2019\u0454\u0434\u043D\u0430\u043D\u043D\u044F \u043F\u0456\u0434\u0442\u0440\u0438\u043C\u0443\u0454 \u043B\u0456\u043C\u0456\u0442 \u043F\u0435\u0440\u0435\u0434\u043F\u043B\u0430\u0442\u0438.",
     serverSavedLive: "\u0410\u0434\u0440\u0435\u0441\u0443 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E \u0439 \u0437\u0430\u0441\u0442\u043E\u0441\u043E\u0432\u0430\u043D\u043E.",
@@ -3177,8 +3177,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     worktreeCleanup: "\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u0438",
     worktreeCleaning: "\u041E\u0447\u0438\u0449\u0435\u043D\u043D\u044F\u2026",
     worktreeCleanupConfirmTitle: "\u0423 Worktree \u0454 \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u0456\u0447\u0435\u043D\u0456 \u0437\u043C\u0456\u043D\u0438",
-    worktreeCleanupConfirmBody: "\u0423 \u0433\u0456\u043B\u0446\u0456 {branch} \u0454 {count} \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u0456\u0447\u0435\u043D\u0438\u0445 \u0437\u043C\u0456\u043D. \u041F\u0440\u0438\u043C\u0443\u0441\u043E\u0432\u0435 \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043D\u044F \u043D\u0430\u0437\u0430\u0432\u0436\u0434\u0438 \u0432\u0438\u0434\u0430\u043B\u0438\u0442\u044C \u0457\u0445.",
-    worktreeForceCleanup: "\u0412\u0438\u0434\u0430\u043B\u0438\u0442\u0438 \u043F\u0440\u0438\u043C\u0443\u0441\u043E\u0432\u043E",
+    worktreeCleanupConfirmBody: "\u0423 \u0433\u0456\u043B\u0446\u0456 {branch} \u0454 {count} \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u0456\u0447\u0435\u043D\u0438\u0445 \u0437\u043C\u0456\u043D. \u0417\u0430\u043A\u043E\u043C\u0456\u0442\u044C\u0442\u0435 \u0430\u0431\u043E \u043E\u0447\u0438\u0441\u0442\u044C\u0442\u0435 \u0457\u0445 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E \u043D\u0430 \u0445\u043E\u0441\u0442\u0456 \u043F\u0435\u0440\u0435\u0434 \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043D\u044F\u043C.",
+    worktreeActiveSession: "\u0423 \u0446\u044C\u043E\u043C\u0443 Worktree \u0449\u0435 \u0430\u043A\u0442\u0438\u0432\u043D\u0430 \u0430\u0431\u043E \u0432\u0438\u043A\u043E\u043D\u0443\u0454\u0442\u044C\u0441\u044F \u0441\u0435\u0441\u0456\u044F. \u0417\u0443\u043F\u0438\u043D\u0456\u0442\u044C \u0457\u0457 \u043F\u0435\u0440\u0435\u0434 \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043D\u044F\u043C.",
     worktreeCleaned: "\u0406\u0437\u043E\u043B\u044C\u043E\u0432\u0430\u043D\u0438\u0439 Worktree {branch} \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E.",
     worktreeLocation: "\u0428\u043B\u044F\u0445 Worktree",
     worktreeBranchLabel: "\u0413\u0456\u043B\u043A\u0430 Worktree",
@@ -3194,9 +3194,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     sidebarEntryStandard: "\u0421\u0442\u0430\u043D\u0434\u0430\u0440\u0442\u043D\u0438\u0439",
     sidebarEntryCompact: "\u041A\u043E\u043C\u043F\u0430\u043A\u0442\u043D\u0438\u0439",
     sidebarEntrySaved: "\u0421\u0442\u0438\u043B\u044C \u043A\u043D\u043E\u043F\u043A\u0438 \u043D\u0430 \u0431\u0456\u0447\u043D\u0456\u0439 \u043F\u0430\u043D\u0435\u043B\u0456 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E.",
-    previewOpen: "\u0421\u0435\u0440\u0432\u0456\u0441 \u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u044C\u043E\u0433\u043E \u043F\u0435\u0440\u0435\u0433\u043B\u044F\u0434\u0443",
-    previewPort: "\u041F\u043E\u0440\u0442 \u0445\u043E\u0441\u0442\u0430",
-    previewLocalOnly: "\u0414\u043B\u044F \u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u044C\u043E\u0433\u043E \u043F\u0435\u0440\u0435\u0433\u043B\u044F\u0434\u0443 \u043F\u043E\u0442\u0440\u0456\u0431\u0435\u043D Desktop \u0430\u0431\u043E \u0431\u0440\u0430\u0443\u0437\u0435\u0440, \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0439 \u0434\u043E Harness \u043D\u0430 \u0446\u044C\u043E\u043C\u0443 \u043A\u043E\u043C\u043F\u02BC\u044E\u0442\u0435\u0440\u0456.",
     hostReferenceName: "\u0406\u043C\u02BC\u044F",
     hostReferenceSystem: "\u0421\u0438\u0441\u0442\u0435\u043C\u0430",
     hostReferenceDeviceId: "ID \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u044E",
@@ -3728,6 +3725,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       if (reason.code === "SERVER_CREDENTIALS_LOCK_DIRECTORY") return t("connectionCredentialsLockDirectory");
       if (reason.code === "SERVER_CREDENTIALS_LOCK_UNSUPPORTED") return t("connectionCredentialsLockUnsupported");
       if (reason.code === "WORKTREE_CODEX_UNSUPPORTED") return t("worktreeCodexUnsupported");
+      if (reason.code === "WORKTREE_ACTIVE_SESSION") return t("worktreeActiveSession");
+      if (reason.code === "WORKTREE_DIRTY") return t("worktreeCleanupConfirmTitle");
     }
     return reason instanceof Error2 ? reason.message : String(reason);
   }
@@ -5952,7 +5951,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           if (typeof code == "string") return connectionErrorMessage(code, translate);
         }
         return messageOf(reason, translate);
-      }, [open, setOpen] = React.useState(!1), [status, setStatus] = React.useState(void 0), [devices, setDevices] = React.useState([]), [discoveryUnavailable, setDiscoveryUnavailable] = React.useState(!1), [selectedHost, setSelectedHost] = React.useState(void 0), [connectingHost, setConnectingHost] = React.useState(void 0), [workspaces, setWorkspaces] = React.useState([]), [codexWorkspaces, setCodexWorkspaces] = React.useState([]), [cursorWorkspaces, setCursorWorkspaces] = React.useState([]), [antigravityWorkspaces, setAntigravityWorkspaces] = React.useState([]), [piWorkspaces, setPiWorkspaces] = React.useState([]), [opencodeWorkspaces, setOpencodeWorkspaces] = React.useState([]), [claudeWorkspaces, setClaudeWorkspaces] = React.useState([]), [hermesWorkspaces, setHermesWorkspaces] = React.useState([]), [kimiWorkspaces, setKimiWorkspaces] = React.useState([]), [customAcpWorkspaces, setCustomAcpWorkspaces] = React.useState({}), [workspaceBackend, setWorkspaceBackend] = React.useState("harness"), [codexWorkspaceId, setCodexWorkspaceId] = React.useState(void 0), [cursorWorkspaceId, setCursorWorkspaceId] = React.useState(void 0), [antigravityWorkspaceId, setAntigravityWorkspaceId] = React.useState(void 0), [piWorkspaceId, setPiWorkspaceId] = React.useState(void 0), [opencodeWorkspaceId, setOpencodeWorkspaceId] = React.useState(void 0), [claudeWorkspaceId, setClaudeWorkspaceId] = React.useState(void 0), [hermesWorkspaceId, setHermesWorkspaceId] = React.useState(void 0), [kimiWorkspaceId, setKimiWorkspaceId] = React.useState(void 0), [customAcpWorkspaceIds, setCustomAcpWorkspaceIds] = React.useState({}), [directory, setDirectory] = React.useState(void 0), [path, setPath] = React.useState(""), [previewPath, setPreviewPath] = React.useState(void 0), [addingWorkspace, setAddingWorkspace] = React.useState(!1), [showAllWorkspaces, setShowAllWorkspaces] = React.useState(!1), [showAllCodexWorkspaces, setShowAllCodexWorkspaces] = React.useState(!1), [devicesOpen, setDevicesOpen] = React.useState(!1), [upgradePhase, setUpgradePhase] = React.useState("idle"), [upgradeError, setUpgradeError] = React.useState(void 0), [showAllCursorWorkspaces, setShowAllCursorWorkspaces] = React.useState(!1), [showAllAntigravityWorkspaces, setShowAllAntigravityWorkspaces] = React.useState(!1), [showAllPiWorkspaces, setShowAllPiWorkspaces] = React.useState(!1), [showAllOpencodeWorkspaces, setShowAllOpencodeWorkspaces] = React.useState(!1), [showAllClaudeWorkspaces, setShowAllClaudeWorkspaces] = React.useState(!1), [showAllHermesWorkspaces, setShowAllHermesWorkspaces] = React.useState(!1), [showAllKimiWorkspaces, setShowAllKimiWorkspaces] = React.useState(!1), [showAllCustomAcpWorkspaces, setShowAllCustomAcpWorkspaces] = React.useState({}), workspaceListId = "dsh-remote-workspace-list", codexWorkspaceHeadingId = "dsh-remote-codex-workspace-heading", codexWorkspaceListId = "dsh-remote-codex-workspace-list", cursorWorkspaceHeadingId = "dsh-remote-cursor-workspace-heading", cursorWorkspaceListId = "dsh-remote-cursor-workspace-list", antigravityWorkspaceHeadingId = "dsh-remote-antigravity-workspace-heading", piWorkspaceHeadingId = "dsh-remote-pi-workspace-heading", opencodeWorkspaceHeadingId = "dsh-remote-opencode-workspace-heading", claudeWorkspaceHeadingId = "dsh-remote-claude-workspace-heading", hermesWorkspaceHeadingId = "dsh-remote-hermes-workspace-heading", kimiWorkspaceHeadingId = "dsh-remote-kimi-workspace-heading", antigravityWorkspaceListId = "dsh-remote-antigravity-workspace-list", piWorkspaceListId = "dsh-remote-pi-workspace-list", opencodeWorkspaceListId = "dsh-remote-opencode-workspace-list", claudeWorkspaceListId = "dsh-remote-claude-workspace-list", hermesWorkspaceListId = "dsh-remote-hermes-workspace-list", kimiWorkspaceListId = "dsh-remote-kimi-workspace-list", [busy, setBusy] = React.useState(!1), [refreshingHosts, setRefreshingHosts] = React.useState(!1), [needsAuthorization, setNeedsAuthorization] = React.useState(void 0), [email, setEmail] = React.useState(""), [password, setPassword] = React.useState(""), [loginServerUrl, setLoginServerUrl] = React.useState(hostedServerUrl), [editingServer, setEditingServer] = React.useState(!1), [savingServer, setSavingServer] = React.useState(!1), serverDirty = loginServerUrl.trim() !== (status?.serverUrl ?? ""), [loginMethod, setLoginMethod] = React.useState("password"), loginMethodManuallySelected = React.useRef(!1), [oauthProviders, setOAuthProviders] = React.useState([]), [providersLoading, setProvidersLoading] = React.useState(!1), [providersFailed, setProvidersFailed] = React.useState(!1), [pairingServerUrl, setPairingServerUrl] = React.useState(void 0), pairingAvailable = pairingServerUrl !== void 0 && pairingServerUrl === status?.serverUrl, [providerReload, setProviderReload] = React.useState(0), providerRequestRun = React.useRef(0), [qrSession, setQrSession] = React.useState(void 0), [qrImage, setQrImage] = React.useState(void 0), [qrExpired, setQrExpired] = React.useState(!1), [qrFailed, setQrFailed] = React.useState(!1), [hostEmail, setHostEmail] = React.useState(""), [hostPassword, setHostPassword] = React.useState(""), [hostRegistrationCode, setHostRegistrationCode] = React.useState(""), [progress, setProgress] = React.useState(void 0), progressRun = React.useRef(0), qrFlowRun = React.useRef(0), pageRef = React.useRef(null), [notice, setNotice] = React.useState(void 0), [error, setError] = React.useState(void 0), [worktreeListMap, setWorktreeListMap] = React.useState({}), [useWorktree, setUseWorktree] = React.useState(!1), [worktreeMode, setWorktreeMode] = React.useState("auto"), [worktreeBaseBranch, setWorktreeBaseBranch] = React.useState(""), [worktreeBranch, setWorktreeBranch] = React.useState(""), [worktreeInspect, setWorktreeInspect] = React.useState(void 0), [worktreeInspecting, setWorktreeInspecting] = React.useState(!1), [dirtyConfirm, setDirtyConfirm] = React.useState(void 0), [removingWorktreeKey, setRemovingWorktreeKey] = React.useState(void 0), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry.read());
+      }, [open, setOpen] = React.useState(!1), [status, setStatus] = React.useState(void 0), [devices, setDevices] = React.useState([]), [discoveryUnavailable, setDiscoveryUnavailable] = React.useState(!1), [selectedHost, setSelectedHost] = React.useState(void 0), [connectingHost, setConnectingHost] = React.useState(void 0), [workspaces, setWorkspaces] = React.useState([]), [codexWorkspaces, setCodexWorkspaces] = React.useState([]), [cursorWorkspaces, setCursorWorkspaces] = React.useState([]), [antigravityWorkspaces, setAntigravityWorkspaces] = React.useState([]), [piWorkspaces, setPiWorkspaces] = React.useState([]), [opencodeWorkspaces, setOpencodeWorkspaces] = React.useState([]), [claudeWorkspaces, setClaudeWorkspaces] = React.useState([]), [hermesWorkspaces, setHermesWorkspaces] = React.useState([]), [kimiWorkspaces, setKimiWorkspaces] = React.useState([]), [customAcpWorkspaces, setCustomAcpWorkspaces] = React.useState({}), [workspaceBackend, setWorkspaceBackend] = React.useState("harness"), [codexWorkspaceId, setCodexWorkspaceId] = React.useState(void 0), [cursorWorkspaceId, setCursorWorkspaceId] = React.useState(void 0), [antigravityWorkspaceId, setAntigravityWorkspaceId] = React.useState(void 0), [piWorkspaceId, setPiWorkspaceId] = React.useState(void 0), [opencodeWorkspaceId, setOpencodeWorkspaceId] = React.useState(void 0), [claudeWorkspaceId, setClaudeWorkspaceId] = React.useState(void 0), [hermesWorkspaceId, setHermesWorkspaceId] = React.useState(void 0), [kimiWorkspaceId, setKimiWorkspaceId] = React.useState(void 0), [customAcpWorkspaceIds, setCustomAcpWorkspaceIds] = React.useState({}), [directory, setDirectory] = React.useState(void 0), [path, setPath] = React.useState(""), [previewPath, setPreviewPath] = React.useState(void 0), [addingWorkspace, setAddingWorkspace] = React.useState(!1), [showAllWorkspaces, setShowAllWorkspaces] = React.useState(!1), [showAllCodexWorkspaces, setShowAllCodexWorkspaces] = React.useState(!1), [devicesOpen, setDevicesOpen] = React.useState(!1), [upgradePhase, setUpgradePhase] = React.useState("idle"), [upgradeError, setUpgradeError] = React.useState(void 0), [showAllCursorWorkspaces, setShowAllCursorWorkspaces] = React.useState(!1), [showAllAntigravityWorkspaces, setShowAllAntigravityWorkspaces] = React.useState(!1), [showAllPiWorkspaces, setShowAllPiWorkspaces] = React.useState(!1), [showAllOpencodeWorkspaces, setShowAllOpencodeWorkspaces] = React.useState(!1), [showAllClaudeWorkspaces, setShowAllClaudeWorkspaces] = React.useState(!1), [showAllHermesWorkspaces, setShowAllHermesWorkspaces] = React.useState(!1), [showAllKimiWorkspaces, setShowAllKimiWorkspaces] = React.useState(!1), [showAllCustomAcpWorkspaces, setShowAllCustomAcpWorkspaces] = React.useState({}), workspaceListId = "dsh-remote-workspace-list", codexWorkspaceHeadingId = "dsh-remote-codex-workspace-heading", codexWorkspaceListId = "dsh-remote-codex-workspace-list", cursorWorkspaceHeadingId = "dsh-remote-cursor-workspace-heading", cursorWorkspaceListId = "dsh-remote-cursor-workspace-list", antigravityWorkspaceHeadingId = "dsh-remote-antigravity-workspace-heading", piWorkspaceHeadingId = "dsh-remote-pi-workspace-heading", opencodeWorkspaceHeadingId = "dsh-remote-opencode-workspace-heading", claudeWorkspaceHeadingId = "dsh-remote-claude-workspace-heading", hermesWorkspaceHeadingId = "dsh-remote-hermes-workspace-heading", kimiWorkspaceHeadingId = "dsh-remote-kimi-workspace-heading", antigravityWorkspaceListId = "dsh-remote-antigravity-workspace-list", piWorkspaceListId = "dsh-remote-pi-workspace-list", opencodeWorkspaceListId = "dsh-remote-opencode-workspace-list", claudeWorkspaceListId = "dsh-remote-claude-workspace-list", hermesWorkspaceListId = "dsh-remote-hermes-workspace-list", kimiWorkspaceListId = "dsh-remote-kimi-workspace-list", [busy, setBusy] = React.useState(!1), [refreshingHosts, setRefreshingHosts] = React.useState(!1), [needsAuthorization, setNeedsAuthorization] = React.useState(void 0), [email, setEmail] = React.useState(""), [password, setPassword] = React.useState(""), [loginServerUrl, setLoginServerUrl] = React.useState(hostedServerUrl), [editingServer, setEditingServer] = React.useState(!1), [savingServer, setSavingServer] = React.useState(!1), serverDirty = loginServerUrl.trim() !== (status?.serverUrl ?? ""), [loginMethod, setLoginMethod] = React.useState("password"), loginMethodManuallySelected = React.useRef(!1), [oauthProviders, setOAuthProviders] = React.useState([]), [providersLoading, setProvidersLoading] = React.useState(!1), [providersFailed, setProvidersFailed] = React.useState(!1), [pairingServerUrl, setPairingServerUrl] = React.useState(void 0), pairingAvailable = pairingServerUrl !== void 0 && pairingServerUrl === status?.serverUrl, [providerReload, setProviderReload] = React.useState(0), providerRequestRun = React.useRef(0), [qrSession, setQrSession] = React.useState(void 0), [qrImage, setQrImage] = React.useState(void 0), [qrExpired, setQrExpired] = React.useState(!1), [qrFailed, setQrFailed] = React.useState(!1), [hostEmail, setHostEmail] = React.useState(""), [hostPassword, setHostPassword] = React.useState(""), [hostRegistrationCode, setHostRegistrationCode] = React.useState(""), [progress, setProgress] = React.useState(void 0), progressRun = React.useRef(0), qrFlowRun = React.useRef(0), pageRef = React.useRef(null), [notice, setNotice] = React.useState(void 0), [error, setError] = React.useState(void 0), [worktreeListMap, setWorktreeListMap] = React.useState({}), [useWorktree, setUseWorktree] = React.useState(!1), [worktreeMode, setWorktreeMode] = React.useState("auto"), [worktreeBaseBranch, setWorktreeBaseBranch] = React.useState(""), [worktreeBranch, setWorktreeBranch] = React.useState(""), [worktreeInspect, setWorktreeInspect] = React.useState(void 0), [worktreeInspecting, setWorktreeInspecting] = React.useState(!1), [dirtyBlocked, setDirtyBlocked] = React.useState(void 0), [removingWorktreeKey, setRemovingWorktreeKey] = React.useState(void 0), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry.read());
       React.useEffect(
         () => props.sidebarEntry.subscribe(() => setSidebarEntry(props.sidebarEntry.read())),
         [props.sidebarEntry]
@@ -6135,7 +6134,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             },
             (result2) => connectedProgress(result2.status)
           );
-          setWorkspaces(result.workspaces), setCodexWorkspaces(result.codexWorkspaces), setCursorWorkspaces(result.cursorWorkspaces), setAntigravityWorkspaces(result.antigravityWorkspaces), setPiWorkspaces(result.piWorkspaces), setOpencodeWorkspaces(result.opencodeWorkspaces), setClaudeWorkspaces(result.claudeWorkspaces), setHermesWorkspaces(result.hermesWorkspaces), setKimiWorkspaces(result.kimiWorkspaces), setCustomAcpWorkspaces(result.customAcpWorkspaces), setWorkspaceBackend("harness"), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCustomAcpWorkspaceIds({}), setSelectedHost(host), setPath(""), setAddingWorkspace(!1), setDirectory(void 0), setUseWorktree(!1), setWorktreeMode("auto"), setWorktreeBaseBranch(""), setWorktreeBranch(""), setWorktreeInspect(void 0), setDirtyConfirm(void 0), result.status?.remoteFeatures?.workspaceWorktree === !0 ? refreshWorktreeMetadata(host.deviceId, [
+          setWorkspaces(result.workspaces), setCodexWorkspaces(result.codexWorkspaces), setCursorWorkspaces(result.cursorWorkspaces), setAntigravityWorkspaces(result.antigravityWorkspaces), setPiWorkspaces(result.piWorkspaces), setOpencodeWorkspaces(result.opencodeWorkspaces), setClaudeWorkspaces(result.claudeWorkspaces), setHermesWorkspaces(result.hermesWorkspaces), setKimiWorkspaces(result.kimiWorkspaces), setCustomAcpWorkspaces(result.customAcpWorkspaces), setWorkspaceBackend("harness"), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCustomAcpWorkspaceIds({}), setSelectedHost(host), setPath(""), setAddingWorkspace(!1), setDirectory(void 0), setUseWorktree(!1), setWorktreeMode("auto"), setWorktreeBaseBranch(""), setWorktreeBranch(""), setWorktreeInspect(void 0), setDirtyBlocked(void 0), result.status?.remoteFeatures?.workspaceWorktree === !0 ? refreshWorktreeMetadata(host.deviceId, [
             ...result.workspaces.map((w) => ({ kind: "workspace", backend: "harness", workspaceId: w.workspaceId })),
             ...result.codexWorkspaces.map((w) => ({ kind: "workspace", backend: "codex", workspaceId: w.workspaceId })),
             ...result.cursorWorkspaces.map((w) => ({ kind: "workspace", backend: "cursor", workspaceId: w.workspaceId })),
@@ -6244,7 +6243,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         setStatus(next), next.host?.pairingHostOnly && (setNeedsAuthorization(!next.host.authorized || next.host.accountRequired), setDevices([]), setSelectedHost(void 0), setConnectingHost(void 0)), next.host?.online && setDiscoveryUnavailable(!1);
       }), [props.statusFeed]);
       let chooseAnotherHost = () => {
-        setSelectedHost(void 0), setWorkspaces([]), setCodexWorkspaces([]), setCursorWorkspaces([]), setAntigravityWorkspaces([]), setPiWorkspaces([]), setOpencodeWorkspaces([]), setClaudeWorkspaces([]), setHermesWorkspaces([]), setKimiWorkspaces([]), setShowAllWorkspaces(!1), setShowAllCodexWorkspaces(!1), setShowAllCursorWorkspaces(!1), setShowAllAntigravityWorkspaces(!1), setShowAllPiWorkspaces(!1), setShowAllOpencodeWorkspaces(!1), setShowAllClaudeWorkspaces(!1), setShowAllHermesWorkspaces(!1), setShowAllKimiWorkspaces(!1), setWorkspaceBackend("harness"), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setDirectory(void 0), setPath(""), setAddingWorkspace(!1), setUseWorktree(!1), setWorktreeMode("auto"), setWorktreeBaseBranch(""), setWorktreeBranch(""), setWorktreeInspect(void 0), setDirtyConfirm(void 0), setWorktreeListMap({}), setError(void 0);
+        setSelectedHost(void 0), setWorkspaces([]), setCodexWorkspaces([]), setCursorWorkspaces([]), setAntigravityWorkspaces([]), setPiWorkspaces([]), setOpencodeWorkspaces([]), setClaudeWorkspaces([]), setHermesWorkspaces([]), setKimiWorkspaces([]), setShowAllWorkspaces(!1), setShowAllCodexWorkspaces(!1), setShowAllCursorWorkspaces(!1), setShowAllAntigravityWorkspaces(!1), setShowAllPiWorkspaces(!1), setShowAllOpencodeWorkspaces(!1), setShowAllClaudeWorkspaces(!1), setShowAllHermesWorkspaces(!1), setShowAllKimiWorkspaces(!1), setWorkspaceBackend("harness"), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setDirectory(void 0), setPath(""), setAddingWorkspace(!1), setUseWorktree(!1), setWorktreeMode("auto"), setWorktreeBaseBranch(""), setWorktreeBranch(""), setWorktreeInspect(void 0), setDirtyBlocked(void 0), setWorktreeListMap({}), setError(void 0);
       }, worktreeKey = (backend, workspaceId) => `${backend}:${workspaceId}`, refreshWorktreeMetadata = async (targetDeviceId, targets) => {
         if (targets.length === 0) {
           setWorktreeListMap({});
@@ -6437,7 +6436,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         } catch (reason) {
           setError(messageOf(reason, t)), setBusy(!1);
         }
-      }, removeManagedWorktree = async (backend, workspaceId, branch, force = !1) => {
+      }, removeManagedWorktree = async (backend, workspaceId, branch) => {
         if (selectedHost === void 0) return;
         let key = worktreeKey(backend, workspaceId), target = { kind: "workspace", backend, workspaceId };
         setRemovingWorktreeKey(key), setError(void 0);
@@ -6445,11 +6444,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           let removed = await props.control("worktree.remove", {
             targetDeviceId: selectedHost.deviceId,
             target,
-            force,
-            deleteBranch: !1,
             unregisterWorkspace: !0
           });
-          setDirtyConfirm(void 0), setNotice(t("worktreeCleaned", { branch: removed.branch ?? branch })), backend === "harness" ? setWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "codex" ? setCodexWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "cursor" ? setCursorWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "antigravity" ? setAntigravityWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "pi" ? setPiWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "opencode" ? setOpencodeWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "claude" ? setClaudeWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "hermes" ? setHermesWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "kimi" ? setKimiWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : setCustomAcpWorkspaces((prev) => ({
+          setDirtyBlocked(void 0), setNotice(t("worktreeCleaned", { branch: removed.branch ?? branch })), backend === "harness" ? setWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "codex" ? setCodexWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "cursor" ? setCursorWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "antigravity" ? setAntigravityWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "pi" ? setPiWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "opencode" ? setOpencodeWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "claude" ? setClaudeWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "hermes" ? setHermesWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : backend === "kimi" ? setKimiWorkspaces((prev) => prev.filter((item) => item.workspaceId !== workspaceId)) : setCustomAcpWorkspaces((prev) => ({
             ...prev,
             [backend]: (prev[backend] ?? []).filter((item) => item.workspaceId !== workspaceId)
           })), setWorktreeListMap((prev) => {
@@ -6458,8 +6455,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           });
         } catch (reason) {
           let code = typeof reason == "object" && reason !== null && "code" in reason ? reason.code : void 0, details = typeof reason == "object" && reason !== null && "details" in reason ? reason.details : void 0;
-          !force && code === "WORKTREE_DIRTY" ? setDirtyConfirm({
-            target,
+          code === "WORKTREE_DIRTY" ? setDirtyBlocked({
             branch: typeof details?.branch == "string" ? details.branch : branch,
             changedFilesCount: typeof details?.changedFilesCount == "number" ? details.changedFilesCount : 1
           }) : setError(messageOf(reason, t));
@@ -7723,11 +7719,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                     );
                   })
                 ),
-                dirtyConfirm === void 0 ? null : React.createElement(
+                dirtyBlocked === void 0 ? null : React.createElement(
                   "section",
                   {
                     className: "dshRemoteWorktreeDirtyCard",
-                    role: "alertdialog",
+                    role: "status",
                     "aria-label": t("worktreeCleanupConfirmTitle")
                   },
                   React.createElement(
@@ -7735,8 +7731,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                     { className: "dshRemoteWorktreeDirtyCopy" },
                     React.createElement("strong", null, t("worktreeCleanupConfirmTitle")),
                     React.createElement("small", null, t("worktreeCleanupConfirmBody", {
-                      branch: dirtyConfirm.branch,
-                      count: String(dirtyConfirm.changedFilesCount)
+                      branch: dirtyBlocked.branch,
+                      count: String(dirtyBlocked.changedFilesCount)
                     }))
                   ),
                   React.createElement(
@@ -7744,22 +7740,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                     { className: "dshRemoteWorktreeDirtyActions" },
                     React.createElement("button", {
                       type: "button",
-                      disabled: busy || removingWorktreeKey !== void 0,
-                      onClick: () => setDirtyConfirm(void 0)
-                    }, t("cancelAddWorkspace")),
-                    React.createElement("button", {
-                      type: "button",
-                      className: "isDanger",
-                      disabled: busy || removingWorktreeKey !== void 0,
-                      onClick: () => {
-                        dirtyConfirm.target.kind === "workspace" && removeManagedWorktree(
-                          dirtyConfirm.target.backend,
-                          dirtyConfirm.target.workspaceId,
-                          dirtyConfirm.branch,
-                          !0
-                        );
-                      }
-                    }, t("worktreeForceCleanup"))
+                      onClick: () => setDirtyBlocked(void 0)
+                    }, t("cancelAddWorkspace"))
                   )
                 ),
                 !worktreeSupported || addingWorkspace || selectedWorktreeTarget === void 0 ? null : React.createElement(
@@ -8173,6 +8155,40 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     };
   }
 
+  // packages/plugin/src/client/workspace-download.ts
+  init_page_globals();
+  function installWorkspaceDownload(menus, status, control, t) {
+    let disposers = ["file", "image"].map((target) => menus.register({
+      id: `ds-harness-remote.workspace-download.${target}`,
+      target,
+      order: 190,
+      resolve: ({ sessionId, path }) => {
+        let current = status.getSnapshot();
+        if (!sessionId || !path || current?.mode !== "remote" || current.backend !== "harness" || current.connected !== !0 || !current.binaryWorkspaceDownload) return [];
+        let targetDeviceId = current.connectedTargetDeviceId;
+        return targetDeviceId ? [{
+          id: "download-original",
+          label: t("downloadRemoteOriginal"),
+          failureLabel: t("downloadRemoteOriginalFailed"),
+          run: async () => {
+            let { ticket } = await control("workspace.download.ticket", { sessionId, path, targetDeviceId });
+            if (!/^[0-9a-f-]{36}$/u.test(ticket)) throw new Error2(t("downloadRemoteOriginalFailed"));
+            let a = pageDocument.createElement("a");
+            a.href = new URL(`ds-harness-remote/workspace.download/${ticket}`, pageDocument.baseURI).href, a.download = "", a.referrerPolicy = "no-referrer", pageDocument.body.append(a);
+            try {
+              a.click();
+            } finally {
+              a.remove();
+            }
+          }
+        }] : [];
+      }
+    }));
+    return () => {
+      for (let dispose of disposers) dispose();
+    };
+  }
+
   // packages/plugin/src/client/message-file-preview.ts
   init_page_globals();
 
@@ -8510,14 +8526,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             () => installRemoteUploadCarrier(service, statusFeed, originalPluginFetch.bind(page), pageDocument.baseURI, t),
             "ds-harness-remote: attachment upload carrier"
           );
-        }), ctx.effect(() => () => statusFeed.close(), "ds-harness-remote: status stream"), ctx.effect(() => {
-          let unsubscribe = statusFeed.subscribe((status) => {
-            pageDocument.documentElement.classList.toggle("dshRemoteBrowserUnavailable", status.mode === "remote");
-          });
-          return () => {
-            unsubscribe(), pageDocument.documentElement.classList.remove("dshRemoteBrowserUnavailable");
-          };
-        }, "ds-harness-remote: hide local browser entry in remote mode"), ctx.effect(() => subscribeRemoteRecovery(statusFeed, () => ctx.connection.reconnect?.()), "ds-harness-remote: carrier recovery"), ctx.inject(["uiConversation", "sidebarRight"], (previewContext) => {
+        }), ctx.effect(() => () => statusFeed.close(), "ds-harness-remote: status stream"), ctx.effect(() => subscribeRemoteRecovery(statusFeed, () => ctx.connection.reconnect?.()), "ds-harness-remote: carrier recovery"), isHostcTunnel || ctx.inject(["contextMenus"], (menuContext) => {
+          let menus = menuContext.get("contextMenus");
+          typeof menus?.register == "function" && menuContext.effect(() => installWorkspaceDownload(menus, statusFeed, control, t), "ds-harness-remote: stream original files");
+        }), ctx.inject(["uiConversation", "sidebarRight"], (previewContext) => {
           let conversation = previewContext.get("uiConversation"), sidebar = previewContext.get("sidebarRight");
           typeof conversation?.binding != "function" || typeof sidebar?.openResource != "function" || previewContext.effect(() => installMessageFilePreview(statusFeed, conversation, sidebar), "ds-harness-remote: message file preview");
         }), ctx.effect(() => {

@@ -479,7 +479,7 @@ export function RemoveWorktreeModal({
 
   const [inspecting, setInspecting] = useState(false)
   const [liveInspect, setLiveInspect] = useState<WorkspaceWorktreeInspectResult | undefined>(undefined)
-  const [dirtyConfirmedStep, setDirtyConfirmedStep] = useState(false)
+  const [dirtyBlocked, setDirtyBlocked] = useState(false)
   const [dirtyCount, setDirtyCount] = useState<number>(0)
   const [errorText, setErrorText] = useState<string | undefined>(undefined)
   const [submitting, setSubmitting] = useState(false)
@@ -489,7 +489,7 @@ export function RemoveWorktreeModal({
     const controller = new AbortController()
     setInspecting(true)
     setLiveInspect(undefined)
-    setDirtyConfirmedStep(!!target.worktree.dirty)
+    setDirtyBlocked(!!target.worktree.dirty)
     setDirtyCount(target.worktree.changedFilesCount ?? 0)
     setErrorText(undefined)
     setSubmitting(false)
@@ -499,7 +499,7 @@ export function RemoveWorktreeModal({
         if (controller.signal.aborted) return
         setLiveInspect(res)
         if (res.dirty) {
-          setDirtyConfirmedStep(true)
+          setDirtyBlocked(true)
           setDirtyCount(res.changedFilesCount ?? 1)
         }
         setInspecting(false)
@@ -515,20 +515,23 @@ export function RemoveWorktreeModal({
   const branchLabel = liveInspect?.currentBranch ?? target?.worktree.branch ?? target?.title ?? 'worktree'
   const pathLabel = maskPersonalPath(liveInspect?.workspacePath ?? target?.worktree.worktreePath ?? '')
 
-  const handleRemove = async (force: boolean) => {
-    if (target === undefined || submitting) return
+  const handleRemove = async () => {
+    if (target === undefined || submitting || dirtyBlocked) return
     setSubmitting(true)
     setErrorText(undefined)
     try {
-      const result = await removeWorktree(target.worktree.target, { force, deleteBranch: false })
+      const result = await removeWorktree(target.worktree.target)
       if (result !== undefined) {
         onRemoved?.(result)
         onClose()
       }
     } catch (error) {
-      if (extractWorktreeErrorCode(error) === 'WORKTREE_DIRTY') {
-        setDirtyConfirmedStep(true)
+      const code = extractWorktreeErrorCode(error)
+      if (code === 'WORKTREE_DIRTY') {
+        setDirtyBlocked(true)
         setDirtyCount(prev => (prev > 0 ? prev : 1))
+      } else if (code === 'WORKTREE_ACTIVE_SESSION') {
+        setErrorText(strings.worktree.activeSessionWarning)
       } else {
         setErrorText(friendlyError(error))
       }
@@ -559,7 +562,7 @@ export function RemoveWorktreeModal({
 
         <View style={styles.previewCard}>
           <View style={styles.inlineRow}>
-            <WorktreeBranchBadge branch={branchLabel} dirty={dirtyConfirmedStep} selected />
+            <WorktreeBranchBadge branch={branchLabel} dirty={dirtyBlocked} selected />
           </View>
           <Text style={styles.previewPath} numberOfLines={2}>{pathLabel}</Text>
         </View>
@@ -569,7 +572,7 @@ export function RemoveWorktreeModal({
             <ActivityIndicator size="small" color={colors.primary} />
             <Text style={styles.loadingText}>{strings.worktree.inspecting}</Text>
           </View>
-        ) : dirtyConfirmedStep ? (
+        ) : dirtyBlocked ? (
           <View style={styles.warningCard}>
             <AlertTriangle size={16} color={colors.danger} />
             <Text style={styles.dangerWarningText}>
@@ -582,12 +585,12 @@ export function RemoveWorktreeModal({
 
         <View style={styles.actionsColumn}>
           <Button
-            label={dirtyConfirmedStep ? strings.worktree.cleanupForceAction : strings.worktree.cleanupAction}
+            label={strings.worktree.cleanupAction}
             icon={Trash2}
             variant="danger"
             loading={submitting}
-            disabled={inspecting || submitting}
-            onPress={() => void handleRemove(dirtyConfirmedStep)}
+            disabled={inspecting || submitting || dirtyBlocked}
+            onPress={() => void handleRemove()}
           />
           <Button
             label={strings.common.cancel}

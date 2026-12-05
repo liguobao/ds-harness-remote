@@ -13,9 +13,21 @@ import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AcpRemoteGateway } from '../src/acp/gateway.js'
+import { CodexRemoteDomain } from '../src/codex/domain.js'
+import { SafeLogger } from '../src/logging.js'
+import { PluginRouteBridge } from '../src/plugin-route-bridge.js'
 import { RpcRouter } from '../src/rpc-router.js'
+import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
 import { WorkspaceGitHost, buildSanitizedGitEnv, normalizeDirForCompare } from '../src/workspace-git.js'
-import { WorkspaceWorktreeHost, type WorktreeAuthority, type WorktreeResolvedTarget } from '../src/workspace-worktree.js'
+import {
+  WorkspaceWorktreeHost,
+  type HarnessWorktreeRoute,
+  type WorkspaceWorktreeHostOptions,
+  type WorktreeAuthority,
+  type WorktreeResolvedTarget,
+} from '../src/workspace-worktree.js'
+import { guardWorktreeRoute } from '../src/worktree-route-guard.js'
 
 const hosts: WorkspaceWorktreeHost[] = []
 const gitHosts: WorkspaceGitHost[] = []
@@ -88,6 +100,7 @@ function createMemoryAuthority(initialWorkspaces: Record<string, { backend: stri
   let counter = 0
   let failNextRegister = false
   let fallbackSameIdNext = false
+  const activeWorktreePaths = new Set<string>()
   const authority: WorktreeAuthority = {
     async resolveTarget(target): Promise<WorktreeResolvedTarget | undefined> {
       if (target.kind === 'session') {
@@ -97,6 +110,13 @@ function createMemoryAuthority(initialWorkspaces: Record<string, { backend: stri
       const entry = workspaces.get(target.workspaceId)
       if (entry === undefined || entry.backend !== target.backend) return undefined
       return { backend: entry.backend, workspacePath: entry.path, workspaceId: target.workspaceId }
+    },
+    async hasActiveSession(worktreePath) {
+      const normalized = normalizeDirForCompare(worktreePath, process.platform)
+      for (const activePath of activeWorktreePaths) {
+        if (normalizeDirForCompare(activePath, process.platform) === normalized) return true
+      }
+      return false
     },
     async registerWorktreeWorkspace(backend, worktreePath, _title, parentWorkspaceId, _signal, options) {
       if (failNextRegister) {
@@ -130,13 +150,90 @@ function createMemoryAuthority(initialWorkspaces: Record<string, { backend: stri
     authority,
     workspaces,
     sessions,
+    activeWorktreePaths,
     failNextRegisterOnce() { failNextRegister = true },
     fallbackSameIdOnce() { fallbackSameIdNext = true },
   }
 }
 
-function createWorktreeHost(authority: WorktreeAuthority): WorkspaceWorktreeHost {
-  const host = new WorkspaceWorktreeHost(authority)
+function createHarnessRoute(
+  mem: ReturnType<typeof createMemoryAuthority>,
+  options: {
+    statusOverride?: number
+    overridePath?: string
+    onDispatch?: (route: string, body: Record<string, unknown>) => void
+  } = {},
+): HarnessWorktreeRoute {
+  const gateway: LocalTypertGateway = {
+    supportsCarrier: true,
+    open: async () => ({
+      async *[Symbol.asyncIterator]() {
+        const items = [...mem.workspaces.entries()]
+          .filter(([, entry]) => entry.backend === 'harness')
+          .map(([workspaceId, entry]) => ({ workspaceId, path: entry.path }))
+        yield { type: 'baseline', value: { items } }
+      },
+    }),
+  } as unknown as LocalTypertGateway
+
+  const bridge = new PluginRouteBridge(
+    async (route, body) => {
+      const payload = body as { repoPath: string; branch: string; cutout?: boolean; name?: string }
+      options.onDispatch?.(route, payload)
+      if (options.statusOverride !== undefined && options.statusOverride !== 200) {
+        return { status: options.statusOverride, json: { error: 'route error' } }
+      }
+      if (options.overridePath !== undefined) {
+        return { status: 200, json: { path: options.overridePath, created: true } }
+      }
+      const dirName = payload.name ?? payload.branch.replace(/\//g, '-')
+      const targetDir = join(payload.repoPath, '.dsh', 'gitworktree', dirName)
+      await mkdir(join(payload.repoPath, '.dsh', 'gitworktree'), { recursive: true })
+      if (payload.cutout === true) {
+        git(payload.repoPath, ['worktree', 'add', '-b', dirName, '--', targetDir, payload.branch])
+      } else {
+        git(payload.repoPath, ['worktree', 'add', '--', targetDir, payload.branch])
+      }
+      return { status: 200, json: { path: targetDir, created: true } }
+    },
+    undefined,
+    undefined,
+    undefined,
+    (body, signal) => guardWorktreeRoute(gateway, body, signal),
+  )
+
+  return {
+    async resolveMainWorkspace(mainRepoRoot, preferredWorkspaceId) {
+      const normalizedRoot = normalizeDirForCompare(mainRepoRoot, process.platform)
+      if (preferredWorkspaceId !== undefined) {
+        const preferred = mem.workspaces.get(preferredWorkspaceId)
+        if (preferred?.backend === 'harness') {
+          const canonical = await realpath(preferred.path).catch(() => preferred.path)
+          if (normalizeDirForCompare(canonical, process.platform) === normalizedRoot) {
+            return { workspaceId: preferredWorkspaceId, repoPath: preferred.path }
+          }
+        }
+      }
+      for (const [workspaceId, entry] of mem.workspaces) {
+        if (entry.backend !== 'harness') continue
+        const canonical = await realpath(entry.path).catch(() => entry.path)
+        if (normalizeDirForCompare(canonical, process.platform) === normalizedRoot) {
+          return { workspaceId, repoPath: entry.path }
+        }
+      }
+      return undefined
+    },
+    createWorktree(body, signal) {
+      return bridge.call({ route: 'plugin/git-worktree/worktree', body }, false, signal)
+    },
+  }
+}
+
+function createWorktreeHost(
+  authority: WorktreeAuthority,
+  options: WorkspaceWorktreeHostOptions = {},
+): WorkspaceWorktreeHost {
+  const host = new WorkspaceWorktreeHost(authority, options)
   hosts.push(host)
   return host
 }
@@ -147,7 +244,7 @@ describe('WorkspaceWorktreeHost', { timeout: 30_000 }, () => {
     const mem = createMemoryAuthority({
       'ws-main': { backend: 'harness', path: repo },
     })
-    const host = createWorktreeHost(mem.authority)
+    const host = createWorktreeHost(mem.authority, { harnessWorktreeRoute: createHarnessRoute(mem) })
 
     const wt1 = workspaceWorktreeCreateResultSchema.parse(await host.create({
       target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-main' },
@@ -197,7 +294,7 @@ describe('WorkspaceWorktreeHost', { timeout: 30_000 }, () => {
     const mem = createMemoryAuthority({
       'ws-main': { backend: 'harness', path: repo },
     })
-    const host = createWorktreeHost(mem.authority)
+    const host = createWorktreeHost(mem.authority, { harnessWorktreeRoute: createHarnessRoute(mem) })
 
     const first = await host.create({
       target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-main' },
@@ -239,7 +336,7 @@ describe('WorkspaceWorktreeHost', { timeout: 30_000 }, () => {
       'ws-unborn': { backend: 'harness', path: unborn },
       'ws-bare': { backend: 'harness', path: bare },
     })
-    const host = createWorktreeHost(mem.authority)
+    const host = createWorktreeHost(mem.authority, { harnessWorktreeRoute: createHarnessRoute(mem) })
 
     const nonGitInspect = workspaceWorktreeInspectResultSchema.parse(await host.inspect({
       target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-nongit' },
@@ -295,7 +392,7 @@ describe('WorkspaceWorktreeHost', { timeout: 30_000 }, () => {
     const mem = createMemoryAuthority({
       'ws-main': { backend: 'harness', path: repo },
     })
-    const host = createWorktreeHost(mem.authority)
+    const host = createWorktreeHost(mem.authority, { harnessWorktreeRoute: createHarnessRoute(mem) })
 
     // Lexical flag injection & path traversal are rejected by schema validation.
     await expect(host.create({
@@ -352,7 +449,6 @@ describe('WorkspaceWorktreeHost', { timeout: 30_000 }, () => {
     expect(nonStrict.workspaceId).toBe('codex-ws')
     await host.remove({
       target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-main' },
-      force: true,
     }).catch(() => undefined)
 
     // Detached HEAD defaults to the detached commit when baseBranch is omitted.
@@ -407,12 +503,12 @@ describe('WorkspaceWorktreeHost', { timeout: 30_000 }, () => {
     }
   })
 
-  it('refuses dirty worktree removal without force and removes cleanly with force=true', async () => {
+  it('rejects dirty worktrees, force/deleteBranch params, and clean worktrees with active sessions', async () => {
     const repo = await initRepo(true)
     const mem = createMemoryAuthority({
       'ws-main': { backend: 'harness', path: repo },
     })
-    const host = createWorktreeHost(mem.authority)
+    const host = createWorktreeHost(mem.authority, { harnessWorktreeRoute: createHarnessRoute(mem) })
 
     const created = await host.create({
       target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-main' },
@@ -420,7 +516,30 @@ describe('WorkspaceWorktreeHost', { timeout: 30_000 }, () => {
       name: 'cleanup-test',
     })
 
-    // Dirty with an untracked file first.
+    // Strict schema rejects force and deleteBranch.
+    await expect(host.remove({
+      target: { kind: 'workspace', backend: 'harness', workspaceId: created.workspaceId! },
+      force: true,
+    })).rejects.toThrow()
+    await expect(host.remove({
+      target: { kind: 'workspace', backend: 'harness', workspaceId: created.workspaceId! },
+      deleteBranch: true,
+    })).rejects.toThrow()
+
+    // Clean worktree with an active/running session must fail closed with WORKTREE_ACTIVE_SESSION.
+    mem.activeWorktreePaths.add(created.worktreePath)
+    await expect(host.remove({
+      target: { kind: 'workspace', backend: 'harness', workspaceId: created.workspaceId! },
+    })).rejects.toMatchObject({
+      code: 'WORKTREE_ACTIVE_SESSION',
+      details: expect.objectContaining({
+        worktreePath: created.worktreePath,
+      }),
+    })
+    expect(existsSync(created.worktreePath)).toBe(true)
+    mem.activeWorktreePaths.delete(created.worktreePath)
+
+    // Dirty with an untracked file fails closed with WORKTREE_DIRTY.
     await writeFile(join(created.worktreePath, 'untracked.txt'), 'temp\n')
     await expect(host.remove({
       target: { kind: 'workspace', backend: 'harness', workspaceId: created.workspaceId! },
@@ -437,7 +556,6 @@ describe('WorkspaceWorktreeHost', { timeout: 30_000 }, () => {
     await writeFile(join(created.worktreePath, 'shared.txt'), 'modified\n')
     await expect(host.remove({
       target: { kind: 'workspace', backend: 'harness', workspaceId: created.workspaceId! },
-      force: false,
     })).rejects.toMatchObject({
       code: 'WORKTREE_DIRTY',
       details: expect.objectContaining({
@@ -446,23 +564,22 @@ describe('WorkspaceWorktreeHost', { timeout: 30_000 }, () => {
       }),
     })
 
-    // Force remove + deleteBranch + unregister.
+    // Clean the worktree locally, then remove cleanly without deleting the branch.
+    await rm(join(created.worktreePath, 'untracked.txt'))
+    git(created.worktreePath, ['checkout', '--', 'shared.txt'])
     const removed = workspaceWorktreeRemoveResultSchema.parse(await host.remove({
       target: { kind: 'workspace', backend: 'harness', workspaceId: created.workspaceId! },
-      force: true,
-      deleteBranch: true,
     }))
     expect(removed).toEqual({
       removed: true,
       worktreePath: created.worktreePath,
       branch: 'wt/cleanup-test',
-      branchDeleted: true,
       workspaceUnregistered: true,
     })
     expect(existsSync(created.worktreePath)).toBe(false)
     expect(mem.workspaces.has(created.workspaceId!)).toBe(false)
     expect(git(repo, ['worktree', 'list', '--porcelain'])).not.toContain('cleanup-test')
-    expect(git(repo, ['branch', '--list', 'wt/cleanup-test']).trim()).toBe('')
+    expect(git(repo, ['branch', '--list', 'wt/cleanup-test']).trim()).toContain('wt/cleanup-test')
   })
 
   it('negotiates workspace.worktree.v1 in RpcRouter and stays backward-compatible when omitted', async () => {
@@ -470,7 +587,7 @@ describe('WorkspaceWorktreeHost', { timeout: 30_000 }, () => {
     const mem = createMemoryAuthority({
       'ws-main': { backend: 'harness', path: repo },
     })
-    const host = createWorktreeHost(mem.authority)
+    const host = createWorktreeHost(mem.authority, { harnessWorktreeRoute: createHarnessRoute(mem) })
 
     const routerWithWorktree = new RpcRouter(
       undefined, undefined, undefined, undefined,
@@ -509,7 +626,6 @@ describe('WorkspaceWorktreeHost', { timeout: 30_000 }, () => {
 
     const removeRes = await routerWithWorktree.handle(createRpcRequest('workspace.worktree.remove', {
       target: { kind: 'workspace', backend: 'harness', workspaceId: created.workspaceId! },
-      deleteBranch: true,
     }))
     expect(removeRes.type).toBe('rpc.response')
     expect(workspaceWorktreeRemoveResultSchema.parse((removeRes.payload as { result: unknown }).result).removed).toBe(true)
@@ -579,7 +695,7 @@ describe('WorkspaceWorktreeHost', { timeout: 30_000 }, () => {
     const mem = createMemoryAuthority({
       'ws-main': { backend: 'harness', path: repo },
     })
-    const host = createWorktreeHost(mem.authority)
+    const host = createWorktreeHost(mem.authority, { harnessWorktreeRoute: createHarnessRoute(mem) })
 
     const featureWt = await host.create({
       target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-main' },
@@ -624,5 +740,165 @@ describe('WorkspaceWorktreeHost', { timeout: 30_000 }, () => {
     })
     expect(detachedFork.baseBranch).toBeUndefined()
     expect(git(detachedFork.worktreePath, ['rev-parse', 'HEAD'])).toBe(featureHeadSha)
+  })
+
+  it('routes Harness creation exclusively through plugin/git-worktree/worktree and fails closed when unavailable or invalid', async () => {
+    const repo = await initRepo(true)
+    const outside = await createTempDir('dsh-worktree-outside-route-')
+    const mem = createMemoryAuthority({
+      'ws-main': { backend: 'harness', path: repo },
+    })
+
+    // 1. Without plugin/git-worktree/worktree route, Harness creation must fail closed (never raw git worktree add).
+    const noRouteHost = createWorktreeHost(mem.authority)
+    await expect(noRouteHost.create({
+      target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-main' },
+      branchSpec: { mode: 'create', branch: 'wt/no-route' },
+      name: 'no-route',
+    })).rejects.toMatchObject({ code: 'WORKTREE_UNAVAILABLE' })
+    expect(existsSync(join(repo, '.dsh', 'gitworktree', 'no-route'))).toBe(false)
+    expect(git(repo, ['branch', '--list', 'wt/no-route']).trim()).toBe('')
+
+    // 2. HTTP 404 from plugin/git-worktree/worktree fails closed with WORKTREE_UNAVAILABLE and allows retry.
+    const host404 = createWorktreeHost(mem.authority, {
+      harnessWorktreeRoute: createHarnessRoute(mem, { statusOverride: 404 }),
+    })
+    await expect(host404.create({
+      target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-main' },
+      branchSpec: { mode: 'create', branch: 'wt/route-404' },
+      name: 'route-404',
+      operationId: 'op_route_404_00001',
+    })).rejects.toMatchObject({ code: 'WORKTREE_UNAVAILABLE' })
+
+    // 3. HTTP 500 keeps operationId settled as failed so retries fail closed without re-dispatching.
+    const dispatches500: unknown[] = []
+    const host500 = createWorktreeHost(mem.authority, {
+      harnessWorktreeRoute: createHarnessRoute(mem, {
+        statusOverride: 500,
+        onDispatch: (_route, body) => dispatches500.push(body),
+      }),
+    })
+    await expect(host500.create({
+      target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-main' },
+      branchSpec: { mode: 'create', branch: 'wt/route-500' },
+      name: 'route-500',
+      operationId: 'op_route_500_00001',
+    })).rejects.toMatchObject({ code: 'WORKTREE_FAILED' })
+    await expect(host500.create({
+      target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-main' },
+      branchSpec: { mode: 'create', branch: 'wt/route-500' },
+      name: 'route-500',
+      operationId: 'op_route_500_00001',
+    })).rejects.toMatchObject({ code: 'WORKTREE_FAILED' })
+    expect(dispatches500).toHaveLength(1)
+
+    // 4. Invalid path returned by plugin/git-worktree/worktree is rejected by validateWorktreeResult.
+    const hostBadPath = createWorktreeHost(mem.authority, {
+      harnessWorktreeRoute: createHarnessRoute(mem, { overridePath: outside }),
+    })
+    await expect(hostBadPath.create({
+      target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-main' },
+      branchSpec: { mode: 'create', branch: 'wt/bad-path' },
+      name: 'bad-path',
+    })).rejects.toMatchObject({ code: 'WORKTREE_PATH_REJECTED' })
+
+    // 5. Existing branch mode maps cutout omitted/false and validates checked-out branch.
+    git(repo, ['branch', 'wt/preexisting'])
+    const dispatched: Array<{ route: string; body: Record<string, unknown> }> = []
+    const okHost = createWorktreeHost(mem.authority, {
+      harnessWorktreeRoute: createHarnessRoute(mem, {
+        onDispatch: (route, body) => dispatched.push({ route, body }),
+      }),
+    })
+    const existingWt = await okHost.create({
+      target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-main' },
+      branchSpec: { mode: 'existing', branch: 'wt/preexisting' },
+      name: 'preexisting-wt',
+    })
+    expect(existingWt.branch).toBe('wt/preexisting')
+    expect(dispatched[0]).toEqual({
+      route: 'plugin/git-worktree/worktree',
+      body: {
+        repoPath: repo,
+        branch: 'wt/preexisting',
+        name: 'preexisting-wt',
+      },
+    })
+  })
+
+  it('preserves operationId when rollbackCreatedWorktree fails or returns non-zero exit code', async () => {
+    const repo = await initRepo(true)
+    const mem = createMemoryAuthority({
+      'codex-ws': { backend: 'codex', path: repo },
+    })
+    const host = createWorktreeHost(mem.authority)
+    const runner = (host as unknown as {
+      runner: { runGit: (...args: unknown[]) => Promise<{ exitCode: number; stdout: Buffer; stderr: Buffer; stdoutTruncated: boolean }> }
+    }).runner
+    const originalRunGit = runner.runGit.bind(runner)
+    let failRollbackOnce = true
+    vi.spyOn(runner, 'runGit').mockImplementation(async (...callArgs: unknown[]) => {
+      const gitArgs = callArgs[0] as string[]
+      if (failRollbackOnce && gitArgs[0] === 'worktree' && gitArgs[1] === 'remove') {
+        failRollbackOnce = false
+        return { exitCode: 128, stdout: Buffer.alloc(0), stderr: Buffer.from('simulated rollback failure'), stdoutTruncated: false }
+      }
+      return originalRunGit(...callArgs)
+    })
+
+    mem.failNextRegisterOnce()
+    const opParams = {
+      target: { kind: 'workspace', backend: 'codex', workspaceId: 'codex-ws' } as const,
+      branchSpec: { mode: 'create', branch: 'wt/rollback-unknown' } as const,
+      name: 'rollback-unknown',
+      operationId: 'op_rollback_unknown_1',
+    }
+    await expect(host.create(opParams)).rejects.toMatchObject({ code: 'WORKTREE_FAILED' })
+    // Rollback failed so worktree/branch were not confirmed removed; retry with same operationId must stay settled and fail closed.
+    expect(existsSync(join(repo, '.dsh', 'gitworktree', 'rollback-unknown'))).toBe(true)
+    await expect(host.create(opParams)).rejects.toMatchObject({ code: 'WORKTREE_FAILED' })
+
+    // Contrast: when rollback confirms cleanup succeeded, operationId is released and retry succeeds.
+    mem.failNextRegisterOnce()
+    const opRetryOk = {
+      target: { kind: 'workspace', backend: 'codex', workspaceId: 'codex-ws' } as const,
+      branchSpec: { mode: 'create', branch: 'wt/rollback-confirmed' } as const,
+      name: 'rollback-confirmed',
+      operationId: 'op_rollback_confirmed_1',
+    }
+    await expect(host.create(opRetryOk)).rejects.toMatchObject({ code: 'WORKTREE_FAILED' })
+    expect(existsSync(join(repo, '.dsh', 'gitworktree', 'rollback-confirmed'))).toBe(false)
+    const retried = await host.create(opRetryOk)
+    expect(retried.branch).toBe('wt/rollback-confirmed')
+  })
+
+  it('detects active/running sessions in worktree directories across CodeX and ACP domains', async () => {
+    const wtDir = await createTempDir('dsh-worktree-occupied-')
+    const otherDir = await createTempDir('dsh-worktree-other-')
+    const logger = new SafeLogger({
+      debug: () => undefined,
+      info: () => undefined,
+      warn: () => undefined,
+      error: () => undefined,
+    }, 'error')
+
+    const codex = new CodexRemoteDomain({ enabled: false, binary: 'codex' }, logger)
+    expect(await codex.hasActiveSessionInDirectory(wtDir)).toBe(false)
+    ;(codex as unknown as { threadMeta: Map<string, { cwd?: string }> }).threadMeta.set('thread-1', { cwd: wtDir })
+    ;(codex as unknown as { turnOwners: Map<string, unknown> }).turnOwners.set('thread-1', { connectionId: 'c1', peerDeviceId: 'd1' })
+    expect(await codex.hasActiveSessionInDirectory(wtDir)).toBe(true)
+    expect(await codex.hasActiveSessionInDirectory(otherDir)).toBe(false)
+    await codex.close()
+
+    const acp = new AcpRemoteGateway({ enabled: false, backends: [] }, logger)
+    expect(await acp.hasActiveSessionInDirectory(wtDir)).toBe(false)
+    ;(acp as unknown as { sessionCwds: Map<string, { backend: string; cwd: string }> }).sessionCwds.set('sess-acp-1', {
+      backend: 'claude',
+      cwd: wtDir,
+    })
+    ;(acp as unknown as { promptsInProgress: Map<string, unknown> }).promptsInProgress.set('sess-acp-1', { backend: 'claude' })
+    expect(await acp.hasActiveSessionInDirectory(wtDir)).toBe(true)
+    expect(await acp.hasActiveSessionInDirectory(otherDir)).toBe(false)
+    await acp.close()
   })
 })

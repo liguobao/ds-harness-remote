@@ -250,7 +250,7 @@ export interface AppState {
   forkSession(sessionId: string, backend?: RemoteSession['backend'], lastTurnId?: string, messageId?: string): Promise<RemoteSession | undefined>
   forkSessionToWorktree(params: ForkWorktreeParams): Promise<ForkWorktreeResult>
   refreshWorktrees(): Promise<void>
-  removeWorktree(target: WorktreeTarget, options?: { force?: boolean; deleteBranch?: boolean }): Promise<WorkspaceWorktreeRemoveResult | undefined>
+  removeWorktree(target: WorktreeTarget): Promise<WorkspaceWorktreeRemoveResult | undefined>
   archiveSession(sessionId: string): Promise<boolean>
   unarchiveSession(sessionId: string, backend?: RemoteSession['backend']): Promise<boolean>
   pinSession(sessionId: string, backend?: RemoteSession['backend']): Promise<boolean>

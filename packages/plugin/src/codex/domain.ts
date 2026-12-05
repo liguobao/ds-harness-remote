@@ -3,7 +3,7 @@ import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync 
 import { readdir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
-import { deriveCodexCwdWorkspaces } from '@dsh-remote/client-core'
+import { deriveCodexCwdWorkspaces, projectCodexThread } from '@dsh-remote/client-core'
 import type {
   CodexAppFrameData,
   CodexAppStreamClosedData,
@@ -23,6 +23,7 @@ import type { PeerConnectionContext } from '../connection-controller.js'
 import type { SafeLogger } from '../logging.js'
 import { RpcError } from '../safe-error.js'
 import { assertAllowedWorkspacePath } from '../workspace-path-guard.js'
+import { isPathOutside } from '../workspace-git.js'
 import {
   projectSessionUpstreamFailure,
   propagateSessionUpstreamFailure,
@@ -319,6 +320,49 @@ export class CodexRemoteDomain {
     } catch {
       return undefined
     }
+  }
+
+  /** Whether any active/running CodeX thread or pending approval is currently bound to `targetPath`. */
+  async hasActiveSessionInDirectory(targetPath: string): Promise<boolean> {
+    const canonicalTarget = await realpath(targetPath).catch(() => resolve(targetPath))
+    const matchesPath = async (candidate: string | undefined): Promise<boolean> => {
+      if (typeof candidate !== 'string' || candidate.length === 0) return false
+      const canonicalCandidate = await realpath(candidate).catch(() => resolve(candidate))
+      return sameCodexDirectory(canonicalCandidate, canonicalTarget) || !isPathOutside(relative(canonicalTarget, canonicalCandidate))
+    }
+    const activeThreadIds = new Set<string>(this.turnOwners.keys())
+    for (const approval of this.approvals.values()) activeThreadIds.add(approval.threadId)
+    for (const [threadId, goal] of this.threadGoals) {
+      if (goal.active) activeThreadIds.add(threadId)
+    }
+    for (const threadId of activeThreadIds) {
+      const cwd = this.threadMeta.get(threadId)?.cwd ?? await this.resolveThreadWorkspaceForHost(threadId)
+      if (await matchesPath(cwd)) return true
+    }
+    if (this.closed || !this.isAvailable()) return false
+    try {
+      let cursor: string | undefined
+      for (let page = 0; page < MAX_CODEX_PAGES; page += 1) {
+        const result = sanitizeThreadList(await this.callUpstream('thread/list', {
+          limit: CODEX_PAGE_LIMIT,
+          sortKey: 'updated_at',
+          sortDirection: 'desc',
+          archived: false,
+          ...(cursor === undefined ? {} : { cursor }),
+        })) as { data: Record<string, unknown>[]; nextCursor?: string | null }
+        for (const thread of result.data) {
+          const projected = projectCodexThread(thread)
+          if (projected === undefined || (projected.status !== 'running' && projected.status !== 'waiting')) continue
+          const cwd = typeof thread.cwd === 'string' ? thread.cwd : projected.cwd
+          if (await matchesPath(cwd)) return true
+        }
+        cursor = typeof result.nextCursor === 'string' && result.nextCursor.length > 0 ? result.nextCursor : undefined
+        if (cursor === undefined) break
+      }
+    } catch {
+      // Keep in-memory occupancy checks authoritative if upstream list fails transiently.
+    }
+    return false
   }
 
   /** Read all known CodeX project root paths keyed by project ID in a single catalog read. */

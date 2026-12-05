@@ -306,15 +306,19 @@ describe('workspace worktree protocol contract', () => {
     // remove
     expect(workspaceWorktreeRemoveParamsSchema.parse({
       target: { kind: 'session', sessionId: 'sess-2' },
-      force: false,
-      deleteBranch: true,
       unregisterWorkspace: true,
     })).toEqual({
       target: { kind: 'session', sessionId: 'sess-2' },
-      force: false,
-      deleteBranch: true,
       unregisterWorkspace: true,
     })
+    expect(() => workspaceWorktreeRemoveParamsSchema.parse({
+      target,
+      force: true,
+    })).toThrow()
+    expect(() => workspaceWorktreeRemoveParamsSchema.parse({
+      target,
+      deleteBranch: true,
+    })).toThrow()
     expect(() => workspaceWorktreeRemoveParamsSchema.parse({
       target,
       extra: 1,
@@ -323,8 +327,13 @@ describe('workspace worktree protocol contract', () => {
       removed: true,
       worktreePath: '/repo/.dsh/gitworktree/feat-auth',
       branch: 'wt/feat-auth',
+      workspaceUnregistered: true,
+    })).toMatchObject({ removed: true, workspaceUnregistered: true })
+    expect(() => workspaceWorktreeRemoveResultSchema.parse({
+      removed: true,
+      worktreePath: '/repo/.dsh/gitworktree/feat-auth',
       branchDeleted: true,
       workspaceUnregistered: true,
-    })).toMatchObject({ removed: true, branchDeleted: true })
+    })).toThrow()
   })
 })

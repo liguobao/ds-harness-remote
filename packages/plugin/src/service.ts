@@ -7,7 +7,7 @@ import { SessionTransferHost, type TransferServices } from './session-transfer.j
 import { LanUploadHost } from './lan-upload.js'
 import { HostPairing } from './host-pairing.js'
 import type { HostPairingView } from './pairing-contract.js'
-import { normalizeDirForCompare, WorkspaceGitHost } from './workspace-git.js'
+import { isPathOutside, normalizeDirForCompare, WorkspaceGitHost } from './workspace-git.js'
 import { WorkspaceWorktreeHost, type WorktreeAuthority } from './workspace-worktree.js'
 import { WorkspaceTurnDiffStore } from './workspace-turn-diff.js'
 import { WorkspaceUploadHost } from './workspace-upload.js'
@@ -54,7 +54,8 @@ import { CodexRemoteDomain } from './codex/domain.js'
 import { AcpGateway, StdioAcpAdapter } from './acp.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { realpath } from 'node:fs/promises'
+import { lstat, realpath } from 'node:fs/promises'
+import { relative, resolve } from 'node:path'
 import type { CodexPeerBridge, PublishCodexFrame } from './codex/peer-bridge.js'
 import { AcpRemoteGateway, parsePublicSessionId } from './acp/gateway.js'
 import { AcpWorkspaceStore } from './acp/workspace-store.js'
@@ -93,6 +94,7 @@ export class HostPluginRuntime {
   private readonly loopbackHosts = new Set<LoopbackHost>()
   private terminalEnabled: boolean
   private loopbackPorts: readonly number[]
+  private readonly webServicePolicies = new Map<number, AbortController>()
   private identity?: HostIdentity
   private readonly serverApi?: HostServerApi
   private serverConnection?: HostServerConnection
@@ -137,6 +139,7 @@ export class HostPluginRuntime {
   ) {
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
+    for (const port of this.loopbackPorts) this.webServicePolicies.set(port, new AbortController())
     this.sessionListCache = localGateway?.supportsCarrier === true ? new HostSessionListCache(localGateway) : undefined
     const lookupHarnessSessionRoot = this.sessionListCache === undefined
       ? undefined
@@ -252,6 +255,7 @@ export class HostPluginRuntime {
             this.attention.createHarnessBridgeObserver(),
             this.sessionListCache,
             this.turnDiff,
+            { mode: context.transportMode, member: context.memberRelayUpload },
           )
         : undefined
       const codex = this.codex.createPeer(
@@ -371,6 +375,61 @@ export class HostPluginRuntime {
             return pending
           }
         },
+        hasActiveSession: async (worktreePath, signal) => {
+          const canonicalTarget = await realpath(worktreePath).catch(() => resolve(worktreePath))
+          const matchesPath = async (candidate: string | undefined): Promise<boolean> => {
+            if (typeof candidate !== 'string' || candidate.length === 0) return false
+            const canonicalCandidate = await realpath(candidate).catch(() => resolve(candidate))
+            return !isPathOutside(relative(canonicalTarget, canonicalCandidate))
+          }
+          if (peerGateway?.supportsCarrier === true) {
+            let sessionListRes = await peerGateway.dispatch('session/list', { args: { _request: {} } }, signal)
+            if (!sessionListRes.ok && sessionListRes.error.code === 'gateway/arguments-invalid') {
+              sessionListRes = await peerGateway.dispatch('session/list', { args: {} }, signal)
+            }
+            if (!sessionListRes.ok) {
+              throw new RpcError('WORKTREE_UNAVAILABLE', 'Could not verify whether Harness sessions are running in this worktree.')
+            }
+            const rows = extractSessionListRows(sessionListRes.value)
+            const activeRows = rows.filter(row => isHarnessSessionRowActive(row) || (
+              typeof row.sessionId === 'string' && this.compactionOperations.hasActiveSession(row.sessionId)
+            ))
+            if (activeRows.length > 0) {
+              let workspacePathBySessionId: Map<string, string> | undefined
+              for (const row of activeRows) {
+                if (typeof row.cwd === 'string' && await matchesPath(row.cwd)) {
+                  return true
+                }
+                if (typeof row.sessionId === 'string') {
+                  if (workspacePathBySessionId === undefined) {
+                    workspacePathBySessionId = new Map<string, string>()
+                    const baseline = await readHarnessWorkspaceBaseline(peerGateway, signal).catch(() => [])
+                    for (const ws of baseline) {
+                      for (const sid of ws.sessionIds ?? []) {
+                        workspacePathBySessionId.set(sid, ws.path)
+                      }
+                    }
+                  }
+                  if (await matchesPath(workspacePathBySessionId.get(row.sessionId))) {
+                    return true
+                  }
+                }
+              }
+            }
+          }
+          if (await this.codex.hasActiveSessionInDirectory(canonicalTarget)) {
+            return true
+          }
+          for (const terminal of this.codexWorkspaceState.terminals.values()) {
+            if (terminal.state === 'running' && !terminal.closing && await matchesPath(terminal.cwd)) {
+              return true
+            }
+          }
+          if (await this.acp.hasActiveSessionInDirectory(canonicalTarget)) {
+            return true
+          }
+          return false
+        },
         registerWorktreeWorkspace: async (backend, worktreePath, title, parentWorkspaceId, signal, options) => {
           if (backend === 'harness') {
             if (peerGateway?.supportsCarrier !== true) {
@@ -421,7 +480,43 @@ export class HostPluginRuntime {
           return this.acp.unregisterWorkspacePath(backend, worktreePath)
         },
       }
-      const workspaceWorktree = new WorkspaceWorktreeHost(worktreeAuthority)
+      const workspaceWorktree = new WorkspaceWorktreeHost(worktreeAuthority, {
+        harnessWorktreeRoute: pluginRoute === undefined
+          ? undefined
+          : {
+              resolveMainWorkspace: async (mainRepoRoot, preferredWorkspaceId, signal) => {
+                if (peerGateway?.supportsCarrier !== true) return undefined
+                const items = await readHarnessWorkspaceBaseline(peerGateway, signal)
+                const normalizedRoot = normalizeDirForCompare(mainRepoRoot, process.platform)
+                const matches = async (itemPath: string): Promise<boolean> => {
+                  try {
+                    if ((await lstat(itemPath)).isSymbolicLink()) return false
+                    const canonical = await realpath(itemPath)
+                    return normalizeDirForCompare(canonical, process.platform) === normalizedRoot
+                  } catch {
+                    return false
+                  }
+                }
+                if (preferredWorkspaceId !== undefined) {
+                  const preferred = items.find(item => item.workspaceId === preferredWorkspaceId)
+                  if (preferred !== undefined && await matches(preferred.path)) {
+                    return { workspaceId: preferred.workspaceId, repoPath: preferred.path }
+                  }
+                }
+                for (const item of items) {
+                  if (await matches(item.path)) {
+                    return { workspaceId: item.workspaceId, repoPath: item.path }
+                  }
+                }
+                return undefined
+              },
+              createWorktree: (body, signal) => pluginRoute.call(
+                { route: 'plugin/git-worktree/worktree', body },
+                false,
+                signal,
+              ),
+            },
+      })
       const lanUpload = context.peerIdentityKey && context.transportMode ? new LanUploadHost(workspaceUpload, {
         connectionId: context.connectionId, peerIdentityKey: context.peerIdentityKey,
         identity: () => this.currentIdentity(), mode: context.transportMode,
@@ -446,10 +541,10 @@ export class HostPluginRuntime {
         lanUpload,
         context.createTransportUpgradeHost?.(send),
         sessionTransfer?.peer(context.peerDeviceId),
-        this.serverApi && resolveDshWeb ? new DshWebPeer(this.serverApi, {
+        this.serverApi ? new DshWebPeer(this.serverApi, {
           clientDeviceId: context.peerDeviceId,
           connectionId: context.connectionId,
-        }, resolveDshWeb) : undefined,
+        }, resolveDshWeb ?? (() => undefined), port => this.webServicePolicies.get(port)?.signal) : undefined,
         resolveDshWeb && context.transportMode && context.lanWebAddress
           ? new DshWebLanPeer(resolveDshWeb, context.transportMode, context.lanWebAddress) : undefined,
         context.sameLinkIpv6Endpoints,
@@ -459,6 +554,7 @@ export class HostPluginRuntime {
           event => send(createEvent('attention.follow.event', event)),
         ),
         workspaceWorktree,
+        context.enableLargeSecureMessages,
       )
     }, this.logger)
     if (config.serverUrl !== undefined) {
@@ -472,6 +568,15 @@ export class HostPluginRuntime {
 
   setLoopbackPorts(ports: readonly number[]): void {
     this.loopbackPorts = [...ports]
+    for (const [port, policy] of this.webServicePolicies) {
+      if (!this.loopbackPorts.includes(port)) {
+        this.webServicePolicies.delete(port)
+        policy.abort()
+      }
+    }
+    for (const port of this.loopbackPorts) {
+      if (!this.webServicePolicies.has(port)) this.webServicePolicies.set(port, new AbortController())
+    }
     for (const loopback of this.loopbackHosts) loopback.setPorts(this.loopbackPorts)
   }
 
@@ -1005,6 +1110,22 @@ function shortId(value: string): string { return value.length <= 12 ? value : `$
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function extractSessionListRows(value: unknown): Array<Record<string, unknown>> {
+  if (Array.isArray(value)) return value.filter(isPlainRecord)
+  if (!isPlainRecord(value)) return []
+  if (Array.isArray(value.items)) return value.items.filter(isPlainRecord)
+  if (Array.isArray(value.sessions)) return value.sessions.filter(isPlainRecord)
+  return []
+}
+
+function isHarnessSessionRowActive(row: Record<string, unknown>): boolean {
+  if (row.running === true) return true
+  const projections = isPlainRecord(row.projections) ? row.projections : undefined
+  const values = projections && isPlainRecord(projections.values) ? projections.values : undefined
+  const inbox = values && isPlainRecord(values.inbox) ? values.inbox : undefined
+  return Array.isArray(inbox?.['next-turn']) && inbox['next-turn'].length > 0
 }
 
 async function waitForStartupGrace(promise: Promise<void>, graceMs: number): Promise<boolean> {

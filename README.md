@@ -186,7 +186,7 @@ See [End-to-end encryption](docs/end-to-end-encryption.md) for the handshake, ke
 
 ## Network and transport
 
-The Host opens outbound connections only; it does not listen on a public port or require router port forwarding.
+The Host connects out to the Server. LAN uploads and local DSH Web access can open temporary listeners on eligible local addresses. Router port forwarding is unnecessary.
 
 Remote negotiates paths in the order `LAN -> P2P -> TURN -> Relay`.
 
@@ -217,7 +217,7 @@ See [Network and transport](docs/network.md) for the topology, control and data 
 
 **Do I need a public IP or port forwarding?**
 
-No. The Host only opens outbound connections and never listens on a public port.
+No. The Host connects to the Server without a public listening port.
 
 **Can the service read my conversations?**
 

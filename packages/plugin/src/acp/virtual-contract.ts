@@ -137,7 +137,7 @@ export interface FollowState {
   accumulatedReasoning?: string
   activeToolCalls: Set<string>
   piToolOutputs: Map<string, { text: string; overflow: boolean }>
-  piToolCalls: Map<string, { name: string; input?: unknown }>
+  piToolCalls: Map<string, { name: string; input?: unknown; titleArguments?: string }>
   piStep?: number
   piAfterTools?: boolean
   piReasoning?: string

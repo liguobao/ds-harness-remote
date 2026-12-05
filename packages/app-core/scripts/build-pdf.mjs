@@ -19,10 +19,9 @@ if (version !== PDFJS_VERSION) {
   throw new Error(`build-pdf.mjs bundles pdfjs-dist ${PDFJS_VERSION} but resolved ${version}.`)
 }
 
-const [api, worker, viewportMath, viewer] = await Promise.all([
+const [api, worker, viewer] = await Promise.all([
   read(resolve(dirname(pdfjsPackage), 'legacy/build/pdf.mjs')),
   read(resolve(dirname(pdfjsPackage), 'legacy/build/pdf.worker.mjs')),
-  read(resolve(import.meta.dirname, 'pdf-viewport-math.js')),
   read(resolve(import.meta.dirname, 'pdf-viewer.js')),
 ])
 
@@ -88,7 +87,6 @@ html,body{height:100%;margin:0;background:var(--pdf-backdrop);-webkit-text-size-
 <script>${boot}</script>
 <script type="module">${inline(worker)}</script>
 <script type="module">${inline(api)}
-${inline(viewportMath)}
 ${inline(viewer)}</script>
 </body>
 </html>`

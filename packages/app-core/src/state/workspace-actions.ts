@@ -625,7 +625,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
       }
     },
 
-    async removeWorktree(target, options = {}) {
+    async removeWorktree(target) {
       if (get().connection.phase !== 'connected' || !get().hostWorkspaceWorktree) return undefined
       const generation = getConnectionGeneration()
       const key = target.kind === 'workspace'
@@ -635,8 +635,6 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
       try {
         const result: WorkspaceWorktreeRemoveResult = await removeWorkspaceWorktree({
           target,
-          ...(options.force === undefined ? {} : { force: options.force }),
-          deleteBranch: options.deleteBranch ?? false,
           unregisterWorkspace: true,
         })
         if (generation !== getConnectionGeneration()) return result

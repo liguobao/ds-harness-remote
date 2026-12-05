@@ -1966,7 +1966,6 @@ describe('ClientModeRuntime Host account control', () => {
           removed: true,
           worktreePath: '/repo/.dsh/gitworktree/feat-ui',
           branch: 'wt/feat-ui',
-          branchDeleted: true,
           workspaceUnregistered: true,
         }
       }
@@ -2021,13 +2020,18 @@ describe('ClientModeRuntime Host account control', () => {
       worktree: { branch: 'wt/feat-ui', path: '/repo/.dsh/gitworktree/feat-ui', isManagedWorktree: true },
     })
 
-    const removedRes = await runtime.handleControl('worktree.remove', {
+    const rejectedForce = await runtime.handleControl('worktree.remove', {
       targetDeviceId: 'host-1',
       target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-wt' },
       force: true,
-      deleteBranch: true,
     }, signal)
-    expect(unwrapControlResult(removedRes, 'failed')).toMatchObject({ removed: true, branchDeleted: true })
+    expect(() => unwrapControlResult(rejectedForce, 'failed')).toThrow(expect.objectContaining({ code: 'INVALID_MESSAGE' }))
+
+    const removedRes = await runtime.handleControl('worktree.remove', {
+      targetDeviceId: 'host-1',
+      target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-wt' },
+    }, signal)
+    expect(unwrapControlResult(removedRes, 'failed')).toMatchObject({ removed: true, workspaceUnregistered: true })
     expect(runtime.status()).not.toHaveProperty('worktree')
 
     await runtime.close()

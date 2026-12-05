@@ -261,6 +261,8 @@ export function messageOf(reason: unknown, t: Translate): string {
     if (reason.code === 'SERVER_CREDENTIALS_LOCK_DIRECTORY') return t('connectionCredentialsLockDirectory')
     if (reason.code === 'SERVER_CREDENTIALS_LOCK_UNSUPPORTED') return t('connectionCredentialsLockUnsupported')
     if (reason.code === 'WORKTREE_CODEX_UNSUPPORTED') return t('worktreeCodexUnsupported')
+    if (reason.code === 'WORKTREE_ACTIVE_SESSION') return t('worktreeActiveSession')
+    if (reason.code === 'WORKTREE_DIRTY') return t('worktreeCleanupConfirmTitle')
   }
   return reason instanceof Error ? reason.message : String(reason)
 }

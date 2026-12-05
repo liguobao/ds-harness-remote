@@ -72,6 +72,7 @@ export class AndroidRemoteRuntime {
       return this.client.openLanWeb(onFailure)
     }, supportsBinaryUpload: this.supportsBinaryUpload(),
     supportsDshWeb: this.connected && this.client.supportsDshWeb(),
+    supportsDshWebService: this.connected && this.client.supportsDshWebService(),
     supportsDshWebTunnel: this.connected && this.client.supportsDshWebTunnel() })
   }
 

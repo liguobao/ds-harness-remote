@@ -124,6 +124,7 @@ vi.mock('../src/services/connection', () => ({
     hasWorkspaceGit() { return false }
     hasWorkspaceGitTurns() { return false }
     supportsDshWeb() { return false }
+    supportsDshWebService() { return false }
     supportsBinaryUpload() { return false }
     supportsDshWebTunnel() { return false }
     supportsPushWake() { return false }
@@ -394,7 +395,7 @@ describe('workspace worktree store flows', () => {
     expect(useAppStore.getState().sessionWorktrees['claude:fork-acp-1']?.branch).toBe('dsh/fork-1')
   })
 
-  it('requires force=true when cleaning a dirty worktree and prunes store entries afterwards', async () => {
+  it('fails closed on dirty worktree removal and prunes store entries on clean removal', async () => {
     const wtItem: WorkspaceWorktreeListItem = {
       target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-wt-2' },
       isGitRepo: true,
@@ -423,25 +424,24 @@ describe('workspace worktree store flows', () => {
     })
 
     rpcMock.mockRejectedValueOnce(Object.assign(new Error('Worktree has uncommitted changes'), { code: 'WORKTREE_DIRTY' }))
-    await expect(useAppStore.getState().removeWorktree(wtItem.target, { deleteBranch: true }))
+    await expect(useAppStore.getState().removeWorktree(wtItem.target))
       .rejects.toMatchObject({ code: 'WORKTREE_DIRTY' })
     expect(useAppStore.getState().workspaceWorktrees[key]).toBeDefined()
 
     rpcMock.mockResolvedValueOnce({
       removed: true,
       worktreePath: '/repo/main/.dsh/gitworktree/wt-2',
-      branchDeleted: true,
       workspaceUnregistered: true,
       branch: 'feat/dirty-wt',
     })
-    const removed = await useAppStore.getState().removeWorktree(wtItem.target, { force: true, deleteBranch: true })
+    const removed = await useAppStore.getState().removeWorktree(wtItem.target)
     expect(removed?.removed).toBe(true)
     expect(useAppStore.getState().workspaceWorktrees[key]).toBeUndefined()
     expect(useAppStore.getState().sessionWorktrees['s-wt-2']).toBeUndefined()
     expect(useAppStore.getState().workspaces.some(ws => ws.workspaceId === 'ws-wt-2')).toBe(false)
   })
 
-  it('defaults removeWorktree deleteBranch to false', async () => {
+  it('calls workspace.worktree.remove without force or deleteBranch', async () => {
     const wtItem: WorkspaceWorktreeListItem = {
       target: { kind: 'workspace', backend: 'harness', workspaceId: 'ws-wt-default' },
       isGitRepo: true,
@@ -457,18 +457,16 @@ describe('workspace worktree store flows', () => {
     rpcMock.mockResolvedValueOnce({
       removed: true,
       worktreePath: '/repo/main/.dsh/gitworktree/wt-default',
-      branchDeleted: false,
       workspaceUnregistered: true,
       branch: 'wt/keep-branch',
     })
 
     const removed = await useAppStore.getState().removeWorktree(wtItem.target)
-    expect(removed?.branchDeleted).toBe(false)
+    expect(removed?.removed).toBe(true)
     expect(rpcMock).toHaveBeenCalledWith(
       'workspace.worktree.remove',
       {
         target: wtItem.target,
-        deleteBranch: false,
         unregisterWorkspace: true,
       },
       undefined,

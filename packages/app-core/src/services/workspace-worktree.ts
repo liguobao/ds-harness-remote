@@ -103,6 +103,7 @@ export function worktreeReasonMessage(reasonOrCode: unknown): string {
   if (code === 'bare-repo' || code === 'bare_repo' || code === 'WORKTREE_UNSUPPORTED_REPO' || code === 'WORKTREE_BARE_REPO') return strings.worktree.bareRepo
   if (code === 'unsafe-repo' || code === 'unsafe_repo' || code === 'WORKTREE_UNSAFE_REPO') return strings.worktree.unsafeRepo
   if (code === 'git-unavailable' || code === 'git_unavailable' || code === 'WORKTREE_GIT_UNAVAILABLE') return strings.worktree.gitUnavailable
+  if (code === 'WORKTREE_ACTIVE_SESSION') return strings.worktree.activeSessionWarning
   if (code === 'WORKTREE_UNAVAILABLE' || code === 'FEATURE_NOT_SUPPORTED') return strings.worktree.unsupported
   return typeof reasonOrCode === 'string' ? reasonOrCode : friendlyError(reasonOrCode)
 }

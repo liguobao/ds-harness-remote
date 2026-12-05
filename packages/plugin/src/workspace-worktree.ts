@@ -26,7 +26,9 @@ import type { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { lstat, mkdir, realpath } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, parse, relative, resolve } from 'node:path'
+import type { WorktreeRouteBody } from './plugin-route-bridge.js'
 import { RpcError } from './safe-error.js'
+import { assertSafeLayout, validateWorktreeResult } from './worktree-route-guard.js'
 import {
   GitRepoRunner,
   isBareRepoStderr,
@@ -54,6 +56,8 @@ export interface WorktreeAuthority {
   resolveTarget(target: WorktreeTarget, signal: AbortSignal): Promise<WorktreeResolvedTarget | undefined>
   /** Optional scoped resolver reused across a single `list()` call to share catalog lookups. */
   openLookupScope?(): (target: WorktreeTarget, signal: AbortSignal) => Promise<WorktreeResolvedTarget | undefined>
+  /** Check whether any active or running session is bound to or running in `worktreePath` across all backends. */
+  hasActiveSession?(worktreePath: string, signal: AbortSignal): Promise<boolean>
   registerWorktreeWorkspace(
     backend: string,
     worktreePath: string,
@@ -69,6 +73,18 @@ export interface WorktreeAuthority {
   ): Promise<boolean>
 }
 
+export interface HarnessWorktreeRoute {
+  resolveMainWorkspace(
+    mainRepoRoot: string,
+    preferredWorkspaceId: string | undefined,
+    signal: AbortSignal,
+  ): Promise<{ workspaceId: string; repoPath: string } | undefined>
+  createWorktree(
+    body: WorktreeRouteBody,
+    signal: AbortSignal,
+  ): Promise<{ status: number; json: unknown }>
+}
+
 export interface WorkspaceWorktreeHostOptions {
   timeoutMs?: number
   maxConcurrent?: number
@@ -77,6 +93,7 @@ export interface WorkspaceWorktreeHostOptions {
   env?: NodeJS.ProcessEnv
   platform?: NodeJS.Platform
   spawnProcess?: typeof spawn
+  harnessWorktreeRoute?: HarnessWorktreeRoute
 }
 
 type RepoVerifyOutcome =
@@ -116,11 +133,13 @@ interface OperationEntry {
 export class WorkspaceWorktreeHost {
   private readonly runner: GitRepoRunner
   private readonly operations = new Map<string, OperationEntry>()
+  private readonly harnessWorktreeRoute?: HarnessWorktreeRoute
 
   constructor(
     private readonly authority: WorktreeAuthority,
     options: WorkspaceWorktreeHostOptions = {},
   ) {
+    this.harnessWorktreeRoute = options.harnessWorktreeRoute
     this.runner = new GitRepoRunner({
       timeoutMs: options.timeoutMs ?? DEFAULT_WORKTREE_TIMEOUT_MS,
       maxConcurrent: options.maxConcurrent ?? WORKSPACE_GIT_MAX_CONCURRENT,
@@ -331,10 +350,21 @@ export class WorkspaceWorktreeHost {
         throw new RpcError('WORKTREE_NOT_MANAGED', 'Only Host-managed worktrees under .dsh/gitworktree can be removed.')
       }
 
-      if (repo.dirty && params.force !== true) {
+      if (await this.authority.hasActiveSession?.(repo.canonicalToplevel, signal)) {
+        throw new RpcError(
+          'WORKTREE_ACTIVE_SESSION',
+          'Cannot remove a worktree while a session is active or running in it.',
+          {
+            worktreePath: repo.canonicalToplevel,
+            ...(repo.currentBranch === undefined ? {} : { branch: repo.currentBranch }),
+          },
+        )
+      }
+
+      if (repo.dirty) {
         throw new RpcError(
           'WORKTREE_DIRTY',
-          'Worktree has uncommitted changes.',
+          'Worktree has uncommitted changes. Commit or clean them locally on the Host before removing.',
           {
             dirty: true,
             changedFilesCount: repo.changedFilesCount,
@@ -344,10 +374,7 @@ export class WorkspaceWorktreeHost {
         )
       }
 
-      const removeArgs = params.force === true
-        ? ['worktree', 'remove', '--force', '--', repo.canonicalToplevel]
-        : ['worktree', 'remove', '--', repo.canonicalToplevel]
-      const removeResult = await this.runner.runGit(removeArgs, {
+      const removeResult = await this.runner.runGit(['worktree', 'remove', '--', repo.canonicalToplevel], {
         cwd: repo.mainRepoRoot,
         allowTruncate: false,
         maxStdoutBytes: MAX_WORKTREE_STDOUT_BYTES,
@@ -357,18 +384,6 @@ export class WorkspaceWorktreeHost {
       })
       if (removeResult.exitCode !== 0) {
         throw new RpcError('WORKTREE_FAILED', 'Failed to remove the Git worktree.')
-      }
-
-      let branchDeleted = false
-      if (params.deleteBranch === true && repo.currentBranch !== undefined) {
-        branchDeleted = await this.tryDeleteUnusedBranch(
-          repo.mainRepoRoot,
-          repo.currentBranch,
-          params.force === true,
-          repo.filterOverrides,
-          deadlineMs,
-          signal,
-        )
       }
 
       let workspaceUnregistered = false
@@ -382,7 +397,6 @@ export class WorkspaceWorktreeHost {
         removed: true,
         worktreePath: repo.canonicalToplevel,
         ...(repo.currentBranch === undefined ? {} : { branch: repo.currentBranch }),
-        branchDeleted,
         workspaceUnregistered,
       }
     })
@@ -453,9 +467,7 @@ export class WorkspaceWorktreeHost {
         resolvedBaseBranch = repo.currentBranch
       }
 
-      await assertSafeWorktreeLayout(repo.mainRepoRoot, this.platform)
-      await mkdir(repo.managedParent, { recursive: true })
-      await assertSafeWorktreeLayout(repo.mainRepoRoot, this.platform)
+      await assertSafeWorktreeLayout(repo.mainRepoRoot)
 
       let branchName: string
       let worktreeName: string
@@ -495,79 +507,175 @@ export class WorkspaceWorktreeHost {
         throw new RpcError('WORKTREE_INVALID_NAME', 'The worktree directory name is invalid.')
       }
 
-      const targetPath = join(repo.managedParent, worktreeName)
-      if (normalizeDirForCompare(dirname(targetPath), this.platform) !== normalizeDirForCompare(repo.managedParent, this.platform)) {
-        throw new RpcError('WORKTREE_INVALID_NAME', 'The worktree directory escapes the managed parent directory.')
-      }
-
-      const addArgs = branchSpec.mode === 'existing'
-        ? ['worktree', 'add', '--', targetPath, branchName]
-        : ['worktree', 'add', '-b', branchName, '--', targetPath, startPoint]
-
-      const addResult = await this.runner.runGit(addArgs, {
-        cwd: repo.mainRepoRoot,
-        allowTruncate: false,
-        maxStdoutBytes: MAX_WORKTREE_STDOUT_BYTES,
-        filterOverrides: repo.filterOverrides,
-        deadlineMs,
-        signal,
-      })
-      if (addResult.exitCode !== 0) {
-        throw new RpcError('WORKTREE_FAILED', 'Failed to create the Git worktree.')
-      }
-      onMutated()
-
       let canonicalWorktreePath: string
       let headShortSha: string | undefined
-      try {
-        await assertSafeWorktreeLayout(repo.mainRepoRoot, this.platform)
-        const targetInfo = await lstat(targetPath)
-        if (targetInfo.isSymbolicLink() || !targetInfo.isDirectory()) {
-          throw new RpcError('WORKTREE_UNSAFE_REPO', 'Created worktree path is not a regular directory.')
+      let createdByThisCall = true
+
+      if (resolved.backend === 'harness') {
+        if (this.harnessWorktreeRoute === undefined) {
+          throw new RpcError('WORKTREE_UNAVAILABLE', 'The git-worktree plugin route is unavailable on this Host.')
         }
-        canonicalWorktreePath = await realpath(targetPath)
-        if (normalizeDirForCompare(dirname(canonicalWorktreePath), this.platform) !== normalizeDirForCompare(repo.managedParent, this.platform)) {
-          throw new RpcError('WORKTREE_UNSAFE_REPO', 'Created worktree path escaped the managed parent directory.')
-        }
-        const dotGitInfo = await lstat(join(canonicalWorktreePath, '.git'))
-        if (dotGitInfo.isSymbolicLink() || !dotGitInfo.isFile()) {
-          throw new RpcError('WORKTREE_UNSAFE_REPO', 'Created worktree .git metadata is invalid.')
+        const mainWorkspace = await this.harnessWorktreeRoute.resolveMainWorkspace(
+          repo.mainRepoRoot,
+          resolved.workspaceId,
+          signal,
+        )
+        if (mainWorkspace === undefined) {
+          throw new RpcError('WORKSPACE_NOT_FOUND', 'The main Git repository workspace must be registered in Harness.')
         }
 
-        const commonResult = await this.runner.runGit(
-          ['rev-parse', '--git-common-dir', '--verify', '--quiet', '--short', 'HEAD'],
-          {
-            cwd: canonicalWorktreePath,
-            allowTruncate: false,
-            maxStdoutBytes: 8 * 1024,
-            filterOverrides: repo.filterOverrides,
+        const routeBranch = branchSpec.mode === 'existing'
+          ? branchName
+          : (branchSpec.baseBranch ?? repo.currentBranch ?? startPoint)
+        const routeCutout = branchSpec.mode !== 'existing'
+        const routeName = branchSpec.mode === 'existing' ? params.name : worktreeName
+
+        let routeResponse: { status: number; json: unknown }
+        try {
+          routeResponse = await this.harnessWorktreeRoute.createWorktree({
+            workspaceId: mainWorkspace.workspaceId,
+            repoPath: mainWorkspace.repoPath,
+            branch: routeBranch,
+            ...(routeCutout ? { cutout: true } : {}),
+            ...(routeName === undefined ? {} : { name: routeName }),
+          }, signal)
+        } catch (error) {
+          if (error instanceof RpcError && (
+            error.code === 'FEATURE_NOT_SUPPORTED'
+            || error.code === 'INVALID_MESSAGE'
+            || error.code === 'WORKSPACE_NOT_FOUND'
+          )) {
+            throw error
+          }
+          // Once dispatched, the plugin may have already mutated Git state.
+          onMutated()
+          if (error instanceof RpcError) throw error
+          throw new RpcError('WORKTREE_FAILED', 'Failed to create the Git worktree via plugin route.')
+        }
+
+        if (routeResponse.status === 404 || routeResponse.status === 503) {
+          throw new RpcError('WORKTREE_UNAVAILABLE', 'The git-worktree plugin is unavailable on this Host.')
+        }
+        if (routeResponse.status !== 200) {
+          onMutated()
+          throw new RpcError('WORKTREE_FAILED', 'Failed to create the Git worktree.')
+        }
+
+        let validated: { path: string; created: boolean }
+        try {
+          validated = await validateWorktreeResult(repo.mainRepoRoot, routeResponse.json, signal)
+        } catch (error) {
+          onMutated()
+          throw error
+        }
+
+        createdByThisCall = validated.created
+        if (createdByThisCall) {
+          onMutated()
+        }
+        canonicalWorktreePath = validated.path
+        worktreeName = basename(canonicalWorktreePath)
+
+        let createdBranchOnDisk: string | undefined
+        try {
+          const verified = await this.inspectCreatedWorktreeState(
+            repo.mainRepoRoot,
+            canonicalWorktreePath,
+            repo.filterOverrides,
             deadlineMs,
             signal,
-          },
-        )
-        if (commonResult.exitCode !== 0) {
-          throw new RpcError('WORKTREE_UNSAFE_REPO', 'Failed to verify the created Git worktree.')
+          )
+          createdBranchOnDisk = verified.currentBranch
+          headShortSha = verified.headShortSha
+          if (branchSpec.mode === 'existing') {
+            if (verified.currentBranch !== branchName) {
+              throw new RpcError('WORKTREE_FAILED', 'The worktree plugin checked out an unexpected branch.')
+            }
+          } else if (branchSpec.mode === 'create') {
+            if (verified.currentBranch !== branchName) {
+              if (
+                createdByThisCall
+                && verified.currentBranch !== undefined
+                && !(await this.localBranchExists(repo.mainRepoRoot, branchName, repo.filterOverrides, deadlineMs, signal))
+              ) {
+                const renameRes = await this.runner.runGit(['branch', '-m', '--', verified.currentBranch, branchName], {
+                  cwd: repo.mainRepoRoot,
+                  allowTruncate: false,
+                  maxStdoutBytes: 4 * 1024,
+                  filterOverrides: repo.filterOverrides,
+                  deadlineMs,
+                  signal,
+                })
+                if (renameRes.exitCode !== 0) {
+                  throw new RpcError('WORKTREE_FAILED', 'Failed to rename the created worktree branch.')
+                }
+                createdBranchOnDisk = branchName
+              } else {
+                branchName = verified.currentBranch ?? branchName
+              }
+            }
+          } else {
+            branchName = verified.currentBranch ?? branchName
+          }
+        } catch (error) {
+          if (createdByThisCall) {
+            const rollback = await this.rollbackCreatedWorktree(
+              repo.mainRepoRoot,
+              canonicalWorktreePath,
+              branchSpec.mode === 'existing' ? undefined : createdBranchOnDisk,
+              repo.filterOverrides,
+            )
+            if (rollback === 'confirmed') onRolledBack()
+          }
+          throw error
         }
-        const verifyLines = splitOutputLines(commonResult.stdout)
-        const createdCommonRaw = verifyLines[0] ?? ''
-        const createdHeadSha = verifyLines[1] ?? ''
-        if (createdCommonRaw.length === 0) {
-          throw new RpcError('WORKTREE_UNSAFE_REPO', 'Created worktree has no Git common directory.')
+      } else {
+        await mkdir(repo.managedParent, { recursive: true })
+        await assertSafeWorktreeLayout(repo.mainRepoRoot)
+
+        const targetPath = join(repo.managedParent, worktreeName)
+        if (normalizeDirForCompare(dirname(targetPath), this.platform) !== normalizeDirForCompare(repo.managedParent, this.platform)) {
+          throw new RpcError('WORKTREE_INVALID_NAME', 'The worktree directory escapes the managed parent directory.')
         }
-        const createdCommonCanonical = await realpath(resolve(canonicalWorktreePath, createdCommonRaw))
-        if (normalizeDirForCompare(createdCommonCanonical, this.platform) !== normalizeDirForCompare(repo.canonicalCommonDir, this.platform)) {
-          throw new RpcError('WORKTREE_UNSAFE_REPO', 'Created worktree points to an unexpected Git repository.')
+
+        const addArgs = branchSpec.mode === 'existing'
+          ? ['worktree', 'add', '--', targetPath, branchName]
+          : ['worktree', 'add', '-b', branchName, '--', targetPath, startPoint]
+
+        const addResult = await this.runner.runGit(addArgs, {
+          cwd: repo.mainRepoRoot,
+          allowTruncate: false,
+          maxStdoutBytes: MAX_WORKTREE_STDOUT_BYTES,
+          filterOverrides: repo.filterOverrides,
+          deadlineMs,
+          signal,
+        })
+        if (addResult.exitCode !== 0) {
+          throw new RpcError('WORKTREE_FAILED', 'Failed to create the Git worktree.')
         }
-        if (createdHeadSha.length > 0) headShortSha = createdHeadSha.slice(0, 64)
-      } catch (error) {
-        await this.rollbackCreatedWorktree(
-          repo.mainRepoRoot,
-          targetPath,
-          branchSpec.mode === 'existing' ? undefined : branchName,
-          repo.filterOverrides,
-        )
-        onRolledBack()
-        throw error
+        onMutated()
+
+        try {
+          const validated = await validateWorktreeResult(repo.mainRepoRoot, { path: targetPath, created: true }, signal)
+          canonicalWorktreePath = validated.path
+          const verified = await this.inspectCreatedWorktreeState(
+            repo.mainRepoRoot,
+            canonicalWorktreePath,
+            repo.filterOverrides,
+            deadlineMs,
+            signal,
+          )
+          headShortSha = verified.headShortSha
+        } catch (error) {
+          const rollback = await this.rollbackCreatedWorktree(
+            repo.mainRepoRoot,
+            targetPath,
+            branchSpec.mode === 'existing' ? undefined : branchName,
+            repo.filterOverrides,
+          )
+          if (rollback === 'confirmed') onRolledBack()
+          throw error
+        }
       }
 
       let workspaceId: string | undefined
@@ -593,13 +701,15 @@ export class WorkspaceWorktreeHost {
             )
           }
         } catch (error) {
-          await this.rollbackCreatedWorktree(
-            repo.mainRepoRoot,
-            canonicalWorktreePath,
-            branchSpec.mode === 'existing' ? undefined : branchName,
-            repo.filterOverrides,
-          )
-          onRolledBack()
+          if (createdByThisCall) {
+            const rollback = await this.rollbackCreatedWorktree(
+              repo.mainRepoRoot,
+              canonicalWorktreePath,
+              branchSpec.mode === 'existing' ? undefined : branchName,
+              repo.filterOverrides,
+            )
+            if (rollback === 'confirmed') onRolledBack()
+          }
           if (error instanceof RpcError) throw error
           throw new RpcError('WORKTREE_FAILED', 'Failed to register the created worktree workspace.')
         }
@@ -613,7 +723,7 @@ export class WorkspaceWorktreeHost {
         branch: branchName,
         ...(resolvedBaseBranch === undefined ? {} : { baseBranch: resolvedBaseBranch }),
         ...(headShortSha === undefined ? {} : { headShortSha }),
-        created: true,
+        created: createdByThisCall,
         ...(workspaceId === undefined ? {} : { workspaceId }),
       }
     })
@@ -814,7 +924,7 @@ export class WorkspaceWorktreeHost {
       if (normalizeDirForCompare(mainDotGitCanonical, this.platform) !== normalizeDirForCompare(canonicalCommonDir, this.platform)) {
         return { kind: 'invalid', reason: 'unsafe-repo', workspacePath: canonicalWorkspacePath }
       }
-      await assertSafeWorktreeLayout(mainRepoRoot, this.platform)
+      await assertSafeWorktreeLayout(mainRepoRoot)
     } catch (error) {
       if (error instanceof RpcError && (error.code === 'WORKTREE_CLOSED' || error.code === 'RPC_TIMEOUT')) {
         throw error
@@ -1130,42 +1240,38 @@ export class WorkspaceWorktreeHost {
     throw new RpcError('WORKTREE_ALREADY_EXISTS', 'A worktree directory with this name already exists.')
   }
 
-  private async tryDeleteUnusedBranch(
+  private async inspectCreatedWorktreeState(
     mainRepoRoot: string,
-    branch: string,
-    force: boolean,
+    canonicalWorktreePath: string,
     filterOverrides: FilterOverrides | undefined,
     deadlineMs: number,
     signal: AbortSignal,
-  ): Promise<boolean> {
-    if (!isSafeGitBranchName(branch)) return false
-    const exists = await this.localBranchExists(mainRepoRoot, branch, filterOverrides, deadlineMs, signal)
-    if (!exists) return false
-
-    const listRes = await this.runner.runGit(['worktree', 'list', '--porcelain', '-z'], {
-      cwd: mainRepoRoot,
-      allowTruncate: true,
-      maxStdoutBytes: MAX_WORKTREE_STDOUT_BYTES,
-      filterOverrides,
-      deadlineMs,
-      signal,
-    })
-    if (listRes.exitCode === 0) {
-      const { tokens } = splitNulTerminated(listRes.stdout)
-      if (tokens.some(token => token === `branch refs/heads/${branch}`)) {
-        return false
-      }
+  ): Promise<{ currentBranch?: string; headShortSha?: string }> {
+    const [headResult, branchResult] = await Promise.all([
+      this.runner.runGit(['rev-parse', '--verify', '--quiet', '--short', 'HEAD'], {
+        cwd: canonicalWorktreePath,
+        allowTruncate: false,
+        maxStdoutBytes: 1024,
+        filterOverrides,
+        deadlineMs,
+        signal,
+      }),
+      this.runner.runGit(['symbolic-ref', '--quiet', '--short', 'HEAD'], {
+        cwd: canonicalWorktreePath,
+        allowTruncate: false,
+        maxStdoutBytes: 1024,
+        filterOverrides,
+        deadlineMs,
+        signal,
+      }),
+    ])
+    const rawHead = headResult.exitCode === 0 ? headResult.stdout.toString('utf8').trim() : ''
+    const rawBranch = branchResult.exitCode === 0 ? branchResult.stdout.toString('utf8').trim() : ''
+    void mainRepoRoot
+    return {
+      ...(rawHead.length > 0 ? { headShortSha: rawHead.slice(0, 64) } : {}),
+      ...(rawBranch.length > 0 ? { currentBranch: rawBranch.slice(0, 256) } : {}),
     }
-
-    const delRes = await this.runner.runGit(['branch', force ? '-D' : '-d', '--', branch], {
-      cwd: mainRepoRoot,
-      allowTruncate: false,
-      maxStdoutBytes: 4 * 1024,
-      filterOverrides,
-      deadlineMs,
-      signal,
-    })
-    return delRes.exitCode === 0
   }
 
   private async rollbackCreatedWorktree(
@@ -1173,46 +1279,93 @@ export class WorkspaceWorktreeHost {
     worktreePath: string,
     createdBranch: string | undefined,
     filterOverrides: FilterOverrides | undefined,
-  ): Promise<void> {
+  ): Promise<'confirmed' | 'unknown'> {
     const rollbackSignal = AbortSignal.timeout(5_000)
-    await this.runner.runGit(['worktree', 'remove', '--force', '--', worktreePath], {
-      cwd: mainRepoRoot,
-      allowTruncate: false,
-      maxStdoutBytes: 8 * 1024,
-      filterOverrides,
-      signal: rollbackSignal,
-    }).catch(() => undefined)
-    if (createdBranch !== undefined && isSafeGitBranchName(createdBranch)) {
-      await this.runner.runGit(['branch', '-D', '--', createdBranch], {
+    let worktreeRemoved = false
+    try {
+      const removeRes = await this.runner.runGit(['worktree', 'remove', '--force', '--', worktreePath], {
         cwd: mainRepoRoot,
         allowTruncate: false,
-        maxStdoutBytes: 4 * 1024,
+        maxStdoutBytes: 8 * 1024,
         filterOverrides,
         signal: rollbackSignal,
-      }).catch(() => undefined)
+      })
+      if (removeRes.exitCode === 0) {
+        worktreeRemoved = true
+      }
+    } catch {
+      worktreeRemoved = false
     }
+
+    if (!worktreeRemoved) {
+      const stillExists = await pathExistsLstat(worktreePath)
+      if (!stillExists) {
+        try {
+          const listRes = await this.runner.runGit(['worktree', 'list', '--porcelain', '-z'], {
+            cwd: mainRepoRoot,
+            allowTruncate: true,
+            maxStdoutBytes: MAX_WORKTREE_STDOUT_BYTES,
+            filterOverrides,
+            signal: rollbackSignal,
+          })
+          if (listRes.exitCode === 0) {
+            const { tokens } = splitNulTerminated(listRes.stdout)
+            const normalizedTarget = normalizeDirForCompare(resolve(worktreePath), this.platform)
+            const listed = tokens.some(token =>
+              token.startsWith('worktree ')
+              && normalizeDirForCompare(resolve(token.slice('worktree '.length)), this.platform) === normalizedTarget)
+            worktreeRemoved = !listed
+          }
+        } catch {
+          worktreeRemoved = false
+        }
+      }
+    }
+
+    let branchRemoved = true
+    if (createdBranch !== undefined && isSafeGitBranchName(createdBranch)) {
+      branchRemoved = false
+      try {
+        const delRes = await this.runner.runGit(['branch', '-D', '--', createdBranch], {
+          cwd: mainRepoRoot,
+          allowTruncate: false,
+          maxStdoutBytes: 4 * 1024,
+          filterOverrides,
+          signal: rollbackSignal,
+        })
+        if (delRes.exitCode === 0) {
+          branchRemoved = true
+        }
+      } catch {
+        branchRemoved = false
+      }
+      if (!branchRemoved) {
+        try {
+          const showRes = await this.runner.runGit(['show-ref', '--verify', '--quiet', `refs/heads/${createdBranch}`], {
+            cwd: mainRepoRoot,
+            allowTruncate: false,
+            maxStdoutBytes: 1024,
+            filterOverrides,
+            signal: rollbackSignal,
+          })
+          if (showRes.exitCode === 1) {
+            branchRemoved = true
+          }
+        } catch {
+          branchRemoved = false
+        }
+      }
+    }
+
+    return worktreeRemoved && branchRemoved ? 'confirmed' : 'unknown'
   }
 }
 
-async function assertSafeWorktreeLayout(mainRepoRoot: string, platform: NodeJS.Platform): Promise<void> {
-  const dshDir = join(mainRepoRoot, '.dsh')
-  const gitWorktreeDir = join(dshDir, 'gitworktree')
-  for (const dirPath of [dshDir, gitWorktreeDir]) {
-    let info
-    try {
-      info = await lstat(dirPath)
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
-      throw new RpcError('WORKTREE_UNSAFE_REPO', 'The worktree directory layout could not be verified.')
-    }
-    if (info.isSymbolicLink() || !info.isDirectory()) {
-      throw new RpcError('WORKTREE_UNSAFE_REPO', 'The worktree directory layout contains an invalid entry or symlink.')
-    }
-    const canonical = await realpath(dirPath)
-    const expected = await realpath(dirname(dirPath)).then(parent => join(parent, basename(dirPath)))
-    if (normalizeDirForCompare(canonical, platform) !== normalizeDirForCompare(expected, platform)) {
-      throw new RpcError('WORKTREE_UNSAFE_REPO', 'The worktree directory layout escaped the repository.')
-    }
+async function assertSafeWorktreeLayout(mainRepoRoot: string): Promise<void> {
+  try {
+    await assertSafeLayout(mainRepoRoot)
+  } catch {
+    throw new RpcError('WORKTREE_UNSAFE_REPO', 'The worktree directory layout failed safety verification.')
   }
 }
 

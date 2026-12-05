@@ -11,6 +11,7 @@ import {
   VirtualHistoryResponseTooLargeError,
   type VirtualHistoryTurnWindow,
 } from '../virtual-history-pagination.js'
+import { commandTitleArguments } from './history-events.js'
 import { piToolResult } from './pi-tool-result.js'
 import type { AcpCatalogBackend, AcpModelSelection } from './virtual-catalog.js'
 import { acpBackendLabel } from './virtual-catalog.js'
@@ -388,7 +389,10 @@ export class AcpLiveProjection {
       if (this.context.backend === 'pi') {
         const call = follow.piToolCalls.get(callId) ?? { name: toolName }
         if (typeof update.title === 'string') call.name = update.title
-        if (update.rawInput !== undefined) call.input = update.rawInput
+        if (update.rawInput != null) call.input = update.rawInput
+        // Later updates (terminal output/exit) carry no title; remember the command.
+        const titleArguments = commandTitleArguments(update)
+        if (titleArguments !== '') call.titleArguments = titleArguments
         follow.piToolCalls.set(callId, call)
         const output = piToolResult(update)
         if (typeof termDelta === 'string') {
@@ -408,8 +412,7 @@ export class AcpLiveProjection {
           follow.piAfterTools = true
           this.pushEvent(follow, 'tool/call', {
             turn: follow.turn, step: follow.piStep ?? 1, callId, toolCallId: callId, name: call.name, toolName: call.name,
-            arguments: typeof call.input === 'string' ? call.input
-              : call.input != null ? JSON.stringify(call.input) : '{}',
+            arguments: toolCallArguments(call, update),
             status: terminal ? status === 'failed' ? 'failed' : 'finished' : 'running',
           })
           follow.activeToolCalls.add(callId)
@@ -448,7 +451,9 @@ export class AcpLiveProjection {
       const call = existingCall ?? { name: toolName }
       if (typeof update.title === 'string') call.name = update.title
       if (update.parameters !== undefined) call.input = update.parameters
-      else if (update.rawInput !== undefined) call.input = update.rawInput
+      else if (update.rawInput != null) call.input = update.rawInput
+      const titleArguments = commandTitleArguments(update)
+      if (titleArguments !== '') call.titleArguments = titleArguments
       follow.piToolCalls.set(callId, call)
       if (!follow.activeToolCalls.has(callId)) {
         if (!terminal && kind === 'tool_call_update' && status !== 'in_progress' && status !== 'pending') {
@@ -466,11 +471,7 @@ export class AcpLiveProjection {
           step: 1,
           callId,
           name: call.name,
-          arguments: typeof call.input === 'string'
-            ? call.input
-            : isRecord(call.input)
-              ? JSON.stringify(call.input)
-              : '{}',
+          arguments: toolCallArguments(call, update),
           toolCallId: callId,
           toolName: call.name,
           status: status === 'completed' ? 'finished' : status === 'failed' ? 'failed' : 'running',
@@ -827,6 +828,13 @@ export interface AcpMessageUsage {
 
 function nonNegativeNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+}
+
+/** Raw model arguments for a projected `tool/call`; never a fabricated `{}`. */
+function toolCallArguments(call: { input?: unknown; titleArguments?: string }, update: JsonRecord): string {
+  if (typeof call.input === 'string') return call.input
+  if (isRecord(call.input)) return JSON.stringify(call.input)
+  return call.titleArguments ?? commandTitleArguments(update)
 }
 
 function normalizeAcpUsage(value: unknown): AcpMessageUsage | undefined {

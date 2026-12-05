@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach, afterEach } from 'vitest'
+import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -160,5 +160,84 @@ describe('TranscriptWatcher', () => {
     expect(messages).toEqual(['你好世界🚀🎉', '干净重启'])
 
     watcher.stop()
+  })
+
+  it('reads a large append in bounded chunks and yields between read rounds', async () => {
+    const watcher = new TranscriptWatcher(conversationId, testDir)
+    const expectedSteps = Array.from({ length: 50_000 }, (_, index) => index)
+    const data = Buffer.from(expectedSteps.map(stepIndex =>
+      `${JSON.stringify({ step_index: stepIndex, type: 'USER_INPUT', content: 'hello' })}\n`).join(''))
+    const steps: number[] = []
+    watcher.on('step', step => steps.push(step.step_index))
+    const stat = vi.spyOn(fs, 'stat').mockResolvedValue({ size: data.length } as Awaited<ReturnType<typeof fs.stat>>)
+    const open = vi.spyOn(fs, 'open').mockResolvedValue({
+      read: (buffer: Buffer, offset: number, length: number, position: number) => Promise.resolve({
+        bytesRead: data.copy(buffer, offset, position, position + length),
+        buffer,
+      }),
+      close: () => Promise.resolve(),
+    } as unknown as Awaited<ReturnType<typeof fs.open>>)
+    const allocations: number[] = []
+    const originalAlloc = Buffer.alloc
+    const alloc = vi.spyOn(Buffer, 'alloc').mockImplementation(((size: number) => {
+      allocations.push(size)
+      return originalAlloc(size)
+    }) as typeof Buffer.alloc)
+    let yielded = false
+    // In-memory reads settle as microtasks. The round yield lets this callback run.
+    const sentinel = setImmediate(() => { yielded = true })
+
+    try {
+      await watcher.flush()
+      expect(Math.max(...allocations)).toBeLessThanOrEqual(64 * 1024)
+      expect(yielded).toBe(true)
+      expect(steps).toEqual(expectedSteps)
+    } finally {
+      clearImmediate(sentinel)
+      alloc.mockRestore()
+      open.mockRestore()
+      stat.mockRestore()
+      watcher.stop()
+    }
+  })
+
+  it('preserves a UTF-8 record across fixed read chunk boundaries', async () => {
+    const watcher = new TranscriptWatcher(conversationId, testDir)
+    const messages: string[] = []
+    watcher.on('message', event => messages.push(event.text))
+    const transcriptFile = join(brainDir, 'transcript.jsonl')
+    const prefix = '{"step_index":1,"type":"USER_INPUT","content":"'
+    const content = `${'a'.repeat(64 * 1024 - Buffer.byteLength(prefix) - 2)}🚀`
+    await fs.writeFile(transcriptFile, `${JSON.stringify({ step_index: 1, type: 'USER_INPUT', content })}\n`)
+
+    try {
+      await watcher.flush()
+      expect(messages).toEqual([content])
+    } finally {
+      watcher.stop()
+    }
+  })
+
+  it('drops an oversized partial line and continues with the next record', async () => {
+    const watcher = new TranscriptWatcher(conversationId, testDir)
+    const transcriptFile = join(brainDir, 'transcript.jsonl')
+    const steps: number[] = []
+    watcher.on('step', step => steps.push(step.step_index))
+
+    try {
+      await fs.appendFile(transcriptFile, `${JSON.stringify({ step_index: 1, type: 'USER_INPUT' })}\n`)
+      await watcher.flush()
+      await fs.appendFile(transcriptFile, '{"step_index":99,"type":"USER_INPUT","content":"')
+      const chunk = 'x'.repeat(1024 * 1024)
+      for (let index = 0; index < 65; index += 1) {
+        await fs.appendFile(transcriptFile, chunk)
+        await watcher.flush()
+      }
+      await fs.appendFile(transcriptFile, `"}\n${JSON.stringify({ step_index: 2, type: 'USER_INPUT' })}\n`)
+      await watcher.flush()
+      expect(steps).toEqual([1, 2])
+    } finally {
+      watcher.stop()
+    }
   })
 })

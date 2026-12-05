@@ -25,6 +25,7 @@ export interface RemoteStatus {
   deviceId?: string
   serverUrl?: string
   connected?: boolean
+  binaryWorkspaceDownload?: boolean
   recoveryGeneration?: number
   clientAuthRequired?: boolean
   connectedTargetDeviceId?: string

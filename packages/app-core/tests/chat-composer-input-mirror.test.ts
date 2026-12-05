@@ -94,9 +94,9 @@ vi.mock('react', async importOriginal => {
   }
 })
 
-import { useComposerDraftMirror, useProgrammaticSelection } from '../src/screens/chat/composer-input-mirror'
+import { useComposerDraftMirror } from '../src/screens/chat/composer-input-mirror'
 
-/** Renders the hook until stable, mirroring the harness pattern of use-chat-scroll-tail.test.ts. */
+/** Renders the hook until pending state updates settle. */
 const settle = <T,>(render: () => T): T => {
   let result = hookHarness.runRender(render)
   for (let guard = 0; guard < 6 && hookHarness.isDirty(); guard += 1) {
@@ -272,61 +272,5 @@ describe('useComposerDraftMirror', () => {
     // And a second echo of that external value is idempotent.
     state = settle(makeRender({ draft: () => draft, onChangeText }))
     expect(state.localDraft).toBe('session-b-draft')
-  })
-})
-
-describe('useProgrammaticSelection', () => {
-  beforeEach(() => hookHarness.reset())
-  afterEach(() => hookHarness.reset())
-
-  it('stays undefined for native typing and only exposes explicit cursor placements', () => {
-    const render = () => useProgrammaticSelection()
-    let state = settle(render)
-    expect(state.selection).toBeUndefined()
-
-    state.push({ start: 5, end: 5 })
-    state = settle(render)
-    expect(state.selection).toEqual({ start: 5, end: 5 })
-
-    // The native selection event confirming the placement resolves it.
-    state.trackNativeSelection({ start: 5, end: 5 })
-    state = settle(render)
-    expect(state.selection).toBeUndefined()
-  })
-
-  it('drops the pending placement on any unrelated native selection so the caret is never yanked back', () => {
-    const render = () => useProgrammaticSelection()
-    let state = settle(render)
-    state.push({ start: 5, end: 5 })
-    state = settle(render)
-
-    // The user drags the caret elsewhere after the insert. The pending
-    // placement must be dropped: forwarding it on the next re-render would
-    // pull the caret back to the insertion point (Android may not emit any
-    // further selection events, so waiting for a confirmation never ends).
-    state.trackNativeSelection({ start: 12, end: 12 })
-    state = settle(render)
-    expect(state.selection).toBeUndefined()
-  })
-
-  it('clears a pending placement when the text changes, and clearing twice is a no-op', () => {
-    const render = () => useProgrammaticSelection()
-    let state = settle(render)
-    state.push({ start: 3, end: 3 })
-    state = settle(render)
-
-    // Text changed (delete): the pending controlled selection must be dropped
-    // so it can never race the value prop on the next commit.
-    state.clear()
-    state = settle(render)
-    expect(state.selection).toBeUndefined()
-    // Clearing twice is a no-op.
-    state.clear()
-    state = settle(render)
-    expect(state.selection).toBeUndefined()
-
-    state.push({ start: 7, end: 7 })
-    state = settle(render)
-    expect(state.selection).toEqual({ start: 7, end: 7 })
   })
 })

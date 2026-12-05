@@ -5,9 +5,17 @@ import { homedir } from 'node:os'
 import { StringDecoder } from 'node:string_decoder'
 import type { AntigravityEvents, StepLogRecord } from './types.js'
 
+const READ_CHUNK_BYTES = 64 * 1024
+// Yield after each round so a large append cannot hold the event loop.
+const READ_ROUND_BYTES = 1024 * 1024
+// Match TranscriptLoader's limit. Skip larger lines until the next newline.
+const MAX_WATCHER_LINE_BYTES = 64 * 1024 * 1024
+
 export class TranscriptWatcher extends EventEmitter {
   private offset = 0
-  private lineRemainder = ''
+  private lineParts: string[] = []
+  private lineBytes = 0
+  private skipLine = false
   private decoder = new StringDecoder('utf8')
   private readTail = Promise.resolve()
   private readQueued = false
@@ -71,7 +79,9 @@ export class TranscriptWatcher extends EventEmitter {
   }
 
   private resetDecoder(): void {
-    this.lineRemainder = ''
+    this.lineParts = []
+    this.lineBytes = 0
+    this.skipLine = false
     this.decoder.end()
     this.decoder = new StringDecoder('utf8')
   }
@@ -105,24 +115,52 @@ export class TranscriptWatcher extends EventEmitter {
 
     const handle = await fs.open(this.transcriptPath, 'r')
     try {
-      const bytesToRead = stat.size - this.offset
-      const buffer = Buffer.alloc(bytesToRead)
-      const { bytesRead } = await handle.read(buffer, 0, bytesToRead, this.offset)
-      if (this.closed || bytesRead === 0) return
-      this.offset += bytesRead
-
-      const text = this.lineRemainder + this.decoder.write(buffer.subarray(0, bytesRead))
-      const lines = text.split('\n')
-      this.lineRemainder = lines.pop() ?? ''
-
-      for (const line of lines) {
-        if (this.closed) return
-        const trimmed = line.trim()
-        if (!trimmed) continue
-        await this.parseAndDispatch(trimmed)
+      const buffer = Buffer.alloc(READ_CHUNK_BYTES)
+      let roundBytes = 0
+      while (!this.closed && this.offset < stat.size) {
+        const length = Math.min(buffer.length, stat.size - this.offset)
+        const { bytesRead } = await handle.read(buffer, 0, length, this.offset)
+        if (bytesRead === 0) return
+        this.offset += bytesRead
+        roundBytes += bytesRead
+        await this.consumeText(this.decoder.write(buffer.subarray(0, bytesRead)))
+        if (roundBytes >= READ_ROUND_BYTES) {
+          roundBytes = 0
+          await new Promise<void>(resolve => setImmediate(resolve))
+        }
       }
     } finally {
       await handle.close()
+    }
+  }
+
+  private appendLinePart(part: string): void {
+    if (this.skipLine || part.length === 0) return
+    this.lineBytes += Buffer.byteLength(part)
+    if (this.lineBytes > MAX_WATCHER_LINE_BYTES) {
+      this.lineParts = []
+      this.lineBytes = 0
+      this.skipLine = true
+      return
+    }
+    this.lineParts.push(part)
+  }
+
+  private async consumeText(text: string): Promise<void> {
+    let start = 0
+    while (!this.closed) {
+      const end = text.indexOf('\n', start)
+      if (end < 0) {
+        this.appendLinePart(text.slice(start))
+        return
+      }
+      this.appendLinePart(text.slice(start, end))
+      const line = this.skipLine ? '' : this.lineParts.join('').trim()
+      this.lineParts = []
+      this.lineBytes = 0
+      this.skipLine = false
+      if (line) await this.parseAndDispatch(line)
+      start = end + 1
     }
   }
 

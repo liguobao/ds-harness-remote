@@ -8,7 +8,7 @@ import { isAbsoluteHostPath, isAcpManagedBackend } from '../lib/workspace-key'
 import { acpWorkspaceId } from '../services/cursor'
 import { createWorkspaceWorktree, worktreeTargetKey } from '../services/workspace-worktree'
 import { readAcpBackendHistory } from '../services/acp-backends'
-import { selectAcpModel } from '../services/acp-models'
+import { normalizeAcpModels, selectAcpModel } from '../services/acp-models'
 import { createCodexTimelineState, projectCodexThread } from '@dsh-remote/client-core'
 import { friendlyError, isRecoverableTransportError, isRpcTimeoutError, isStreamTimeoutError } from '../lib/errors'
 import { strings as zhCN } from '../locales/i18n'
@@ -1015,6 +1015,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           } else if (runtime.emptyAcpHistory?.sessionId === session.sessionId) {
             runtime.emptyAcpHistory = undefined
           }
+          const models = normalizeAcpModels(details.models, acpBackend)
           const items = foldAcpHistory(details.events, session.sessionId)
           let enrichedSession: RemoteSession = {
             ...session,
@@ -1084,7 +1085,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
                   ...state.messages,
                   [session.sessionId]: nextList,
                 },
-              sessionModels: undefined,
+              sessionModels: state.sessionModels ?? models,
               historyHasMore: paged.historyHasMore,
               oldestLoadedSeq: paged.oldestLoadedSeq,
               busyAction: undefined,
@@ -1101,8 +1102,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
                 : {}),
             }
           })
-          if (readOnly) return
-          void runtime.refreshAcpModels(enrichedSession, current)
+          if (!readOnly && !models) void runtime.refreshAcpModels(enrichedSession, current)
           return
         }
         void runtime.closeActiveCodexStream()

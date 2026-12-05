@@ -216,8 +216,6 @@ export type WorkspaceWorktreeCreateResult = z.infer<typeof workspaceWorktreeCrea
 
 export const workspaceWorktreeRemoveParamsSchema = z.object({
   target: worktreeTargetSchema,
-  force: z.boolean().optional(),
-  deleteBranch: z.boolean().optional(),
   unregisterWorkspace: z.boolean().optional(),
 }).strict()
 
@@ -227,7 +225,6 @@ export const workspaceWorktreeRemoveResultSchema = z.object({
   removed: z.boolean(),
   worktreePath: z.string().min(1).max(4096),
   branch: z.string().min(1).max(256).optional(),
-  branchDeleted: z.boolean(),
   workspaceUnregistered: z.boolean(),
 }).strict()
 

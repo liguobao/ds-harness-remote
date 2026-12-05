@@ -333,10 +333,11 @@ export class ClientControl {
         if (this.context.removeWorktree === undefined) throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'Git worktrees are not supported.')
         const value = record(payload)
         if (typeof value.targetDeviceId !== 'string') throw new ClientModeError('INVALID_MESSAGE', 'A Host is required.')
+        if (value.force !== undefined || value.deleteBranch !== undefined) {
+          throw new ClientModeError('INVALID_MESSAGE', 'Force removal and remote branch deletion are not supported.')
+        }
         return ok(await this.context.removeWorktree(value.targetDeviceId, {
           target: value.target as WorkspaceWorktreeRemoveParams['target'],
-          ...(typeof value.force === 'boolean' ? { force: value.force } : {}),
-          ...(typeof value.deleteBranch === 'boolean' ? { deleteBranch: value.deleteBranch } : {}),
           ...(typeof value.unregisterWorkspace === 'boolean' ? { unregisterWorkspace: value.unregisterWorkspace } : {}),
         }, signal))
       }

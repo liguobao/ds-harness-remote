@@ -221,15 +221,12 @@ describe('WorkspaceWorktreeClient', () => {
 
     const removeParams: WorkspaceWorktreeRemoveParams = {
       target: { kind: 'workspace', backend: 'codex', workspaceId: '/repo/.dsh-worktrees/feat-auth' },
-      force: false,
-      deleteBranch: true,
       unregisterWorkspace: true,
     }
     const removeResult: WorkspaceWorktreeRemoveResult = {
       removed: true,
       worktreePath: '/repo/.dsh-worktrees/feat-auth',
       branch: 'wt/feat-auth',
-      branchDeleted: true,
       workspaceUnregistered: true,
     }
 
@@ -344,7 +341,6 @@ describe('WorkspaceWorktreeClient', () => {
           const { client, core } = await createConnectedWorktreeClient(() => ({
             removed: true,
             worktreePath: '/repo/.dsh-worktrees/feat-auth',
-            branchDeleted: false,
             workspaceUnregistered: false,
             extraField: 'should-fail',
           }))
@@ -390,6 +386,20 @@ describe('WorkspaceWorktreeClient', () => {
         client.list({
           targets: [{ kind: 'session', sessionId: '' }],
         }),
+      ).rejects.toThrow()
+
+      await expect(
+        client.remove({
+          target: { kind: 'session', sessionId: 'ses_1' },
+          force: true,
+        } as unknown as WorkspaceWorktreeRemoveParams),
+      ).rejects.toThrow()
+
+      await expect(
+        client.remove({
+          target: { kind: 'session', sessionId: 'ses_1' },
+          deleteBranch: true,
+        } as unknown as WorkspaceWorktreeRemoveParams),
       ).rejects.toThrow()
 
       await expect(

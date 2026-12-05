@@ -218,8 +218,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const [worktreeBranch, setWorktreeBranch] = React.useState('')
     const [worktreeInspect, setWorktreeInspect] = React.useState<WorkspaceWorktreeInspectResult | undefined>(undefined)
     const [worktreeInspecting, setWorktreeInspecting] = React.useState(false)
-    const [dirtyConfirm, setDirtyConfirm] = React.useState<{
-      target: WorktreeTarget
+    const [dirtyBlocked, setDirtyBlocked] = React.useState<{
       branch: string
       changedFilesCount: number
     } | undefined>(undefined)
@@ -584,7 +583,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
         setWorktreeBaseBranch('')
         setWorktreeBranch('')
         setWorktreeInspect(undefined)
-        setDirtyConfirm(undefined)
+        setDirtyBlocked(undefined)
         if (result.status?.remoteFeatures?.workspaceWorktree === true) {
           void refreshWorktreeMetadata(host.deviceId, [
             ...result.workspaces.map(w => ({ kind: 'workspace' as const, backend: 'harness', workspaceId: w.workspaceId })),
@@ -990,7 +989,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       setWorktreeBaseBranch('')
       setWorktreeBranch('')
       setWorktreeInspect(undefined)
-      setDirtyConfirm(undefined)
+      setDirtyBlocked(undefined)
       setWorktreeListMap({})
       setError(undefined)
     }
@@ -1390,7 +1389,6 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       backend: string,
       workspaceId: string,
       branch: string,
-      force = false,
     ): Promise<void> => {
       if (selectedHost === undefined) return
       const key = worktreeKey(backend, workspaceId)
@@ -1401,11 +1399,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
         const removed = await props.control<WorkspaceWorktreeRemoveResult>('worktree.remove', {
           targetDeviceId: selectedHost.deviceId,
           target,
-          force,
-          deleteBranch: false,
           unregisterWorkspace: true,
         })
-        setDirtyConfirm(undefined)
+        setDirtyBlocked(undefined)
         setNotice(t('worktreeCleaned', { branch: removed.branch ?? branch }))
         if (backend === 'harness') {
           setWorkspaces(prev => prev.filter(item => item.workspaceId !== workspaceId))
@@ -1443,9 +1439,8 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
         const details = typeof reason === 'object' && reason !== null && 'details' in reason
           ? (reason as { details?: Record<string, unknown> }).details
           : undefined
-        if (!force && code === 'WORKTREE_DIRTY') {
-          setDirtyConfirm({
-            target,
+        if (code === 'WORKTREE_DIRTY') {
+          setDirtyBlocked({
             branch: typeof details?.branch === 'string' ? details.branch : branch,
             changedFilesCount: typeof details?.changedFilesCount === 'number' ? details.changedFilesCount : 1,
           })
@@ -2621,38 +2616,22 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                             onClick: () => setShowAllCustomAcpWorkspaces(prev => ({ ...prev, [customBackend.id]: true })),
                           }, React.createElement('span', { 'aria-hidden': true }, '…')))
                       })),
-                      dirtyConfirm === undefined ? null : React.createElement('section', {
+                      dirtyBlocked === undefined ? null : React.createElement('section', {
                         className: 'dshRemoteWorktreeDirtyCard',
-                        role: 'alertdialog',
+                        role: 'status',
                         'aria-label': t('worktreeCleanupConfirmTitle'),
                       },
                       React.createElement('div', { className: 'dshRemoteWorktreeDirtyCopy' },
                         React.createElement('strong', null, t('worktreeCleanupConfirmTitle')),
                         React.createElement('small', null, t('worktreeCleanupConfirmBody', {
-                          branch: dirtyConfirm.branch,
-                          count: String(dirtyConfirm.changedFilesCount),
+                          branch: dirtyBlocked.branch,
+                          count: String(dirtyBlocked.changedFilesCount),
                         }))),
                       React.createElement('div', { className: 'dshRemoteWorktreeDirtyActions' },
                         React.createElement('button', {
                           type: 'button',
-                          disabled: busy || removingWorktreeKey !== undefined,
-                          onClick: () => setDirtyConfirm(undefined),
-                        }, t('cancelAddWorkspace')),
-                        React.createElement('button', {
-                          type: 'button',
-                          className: 'isDanger',
-                          disabled: busy || removingWorktreeKey !== undefined,
-                          onClick: () => {
-                            if (dirtyConfirm.target.kind === 'workspace') {
-                              void removeManagedWorktree(
-                                dirtyConfirm.target.backend,
-                                dirtyConfirm.target.workspaceId,
-                                dirtyConfirm.branch,
-                                true,
-                              )
-                            }
-                          },
-                        }, t('worktreeForceCleanup')))),
+                          onClick: () => setDirtyBlocked(undefined),
+                        }, t('cancelAddWorkspace')))),
                       !worktreeSupported || addingWorkspace || selectedWorktreeTarget === undefined ? null : React.createElement('section', {
                         className: 'dshRemoteWorktreePanel',
                         'aria-label': t('worktreeToggleLabel'),
