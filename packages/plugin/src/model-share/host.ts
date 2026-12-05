@@ -211,10 +211,17 @@ export class ModelShareHost {
       ...Array.from(exactRoutes).map(route => route.slice(0, route.indexOf(ROUTE_SEPARATOR))),
     ])]
     const catalogs = new Map<string, ReadonlyArray<LlmModelLike>>()
+    let incomplete = false
     await Promise.all(providers.map(async provider => {
       try {
         catalogs.set(provider, await this.llm.listModels(provider))
       } catch (error: unknown) {
+        // A provider catalog that cannot be read right now is *not* the same as
+        // a provider with no models. Report the view as incomplete so the
+        // borrower keeps its current provider and any stream already running
+        // instead of withdrawing and dropping that connection over a transient
+        // failure.
+        incomplete = true
         this.logger?.warn('model-share: catalog lookup failed', {
           provider,
           reason: error instanceof Error ? error.name : 'unknown',
@@ -235,7 +242,7 @@ export class ModelShareHost {
       if (entry !== undefined) await emit(provider, entry)
     }
 
-    return { enabled: true, models }
+    return { enabled: true, models, ...(incomplete ? { incomplete: true } : {}) }
   }
 
   private async safeResolve(provider: string, entry: LlmModelLike): Promise<LlmModelLike> {

@@ -65096,7 +65096,14 @@ var closeRequestSchema = external_exports.object({
 }).strict();
 var modelShareListResponseSchema = external_exports.object({
   enabled: external_exports.boolean(),
-  models: external_exports.array(sharedModelSchema)
+  models: external_exports.array(sharedModelSchema),
+  /**
+   * True when the Host could not read one or more provider catalogs, so
+   * `models` is a partial (possibly empty) view rather than a definitive
+   * answer. A borrower must not treat this as "the Host shares nothing": it
+   * keeps its existing provider and streams and retries on the next sync.
+   */
+  incomplete: external_exports.boolean().optional()
 }).strict();
 var modelShareOpenResponseSchema = external_exports.object({
   streamId: external_exports.string().min(1).max(128)
@@ -124254,10 +124261,12 @@ var ModelShareHost = class {
       ...Array.from(exactRoutes).map((route) => route.slice(0, route.indexOf(ROUTE_SEPARATOR)))
     ])];
     const catalogs = /* @__PURE__ */ new Map();
+    let incomplete = false;
     await Promise.all(providers.map(async (provider) => {
       try {
         catalogs.set(provider, await this.llm.listModels(provider));
       } catch (error62) {
+        incomplete = true;
         this.logger?.warn("model-share: catalog lookup failed", {
           provider,
           reason: error62 instanceof Error ? error62.name : "unknown"
@@ -124274,7 +124283,7 @@ var ModelShareHost = class {
       const entry = (catalogs.get(provider) ?? []).find((candidate) => candidate.id === model);
       if (entry !== void 0) await emit2(provider, entry);
     }
-    return { enabled: true, models };
+    return { enabled: true, models, ...incomplete ? { incomplete: true } : {} };
   }
   async safeResolve(provider, entry) {
     try {
@@ -128847,6 +128856,7 @@ var BorrowerRuntime = class {
       return;
     }
     let lent;
+    let incomplete = false;
     try {
       const listed = await transport.list();
       if (!listed.enabled) {
@@ -128855,6 +128865,7 @@ var BorrowerRuntime = class {
         return;
       }
       lent = listed.models;
+      incomplete = listed.incomplete === true;
     } catch (error62) {
       this.logger?.warn("model-share: model list failed, withdrawing provider", {
         hostId,
@@ -128874,7 +128885,7 @@ var BorrowerRuntime = class {
       close: (streamId) => transport.close(streamId),
       ...transport.release === void 0 ? {} : { release: transport.release }
     };
-    await this.reconcile(hostId, hostName, bound, lent);
+    await this.reconcile(hostId, hostName, bound, lent, incomplete);
   }
   /**
    * Withdraw a Host and make sure its transport's connection is dropped.
@@ -128902,7 +128913,7 @@ var BorrowerRuntime = class {
    * applies the *borrower's* own selection on top, so a user can disable a
    * model locally even when the Host still lends it.
    */
-  async reconcile(hostId, hostName, transport, models) {
+  async reconcile(hostId, hostName, transport, models, incomplete = false) {
     if (this.closed) return;
     const { borrower } = await this.store.read();
     const source = borrower.sources[hostId];
@@ -128914,6 +128925,10 @@ var BorrowerRuntime = class {
     }
     const selected = source.models.length === 0 ? models : models.filter((entry) => source.models.includes(entry.id));
     if (selected.length === 0) {
+      if (incomplete && this.registered.has(hostId)) {
+        this.states.set(hostId, { outcome: "registered" });
+        return;
+      }
       this.states.set(hostId, { outcome: "no-models" });
       this.releaseIfUnregistered(hostId, transport);
       return;
@@ -128945,10 +128960,21 @@ var BorrowerRuntime = class {
         existing.transport = transport;
         existing.holder.current = transport;
       }
+      if (existing.holder.hostName !== hostName) {
+        existing.holder.hostName = hostName;
+        try {
+          existing.handle.replace([providerId]);
+        } catch {
+          this.logger?.warn("model-share: provider rename republish failed", {
+            hostId,
+            reason: "unavailable"
+          });
+        }
+      }
       this.states.set(hostId, { outcome: "registered" });
       return;
     }
-    const holder = { models: [...selected], current: transport, streams: /* @__PURE__ */ new Map(), retired: /* @__PURE__ */ new Set() };
+    const holder = { models: [...selected], current: transport, hostName, streams: /* @__PURE__ */ new Map(), retired: /* @__PURE__ */ new Set() };
     const releaseRetired = (link3) => {
       if ([...holder.streams.values()].some((value) => value.release === link3.release)) return;
       for (const retired of holder.retired) {
@@ -128963,7 +128989,7 @@ var BorrowerRuntime = class {
     const adapter = new RemoteModelAdapter({
       hostId,
       get hostName() {
-        return holder.current.hostName;
+        return holder.hostName;
       },
       // The holder is the single source of truth for the catalog: `replace()`
       // on the registration cannot change model metadata, so reconcile writes
@@ -129130,8 +129156,7 @@ var BorrowerCoordinator = class {
       this.lastSyncAt.set(hostId, now);
       const deviceName = source.hostName ?? hostId;
       let transport = this.transports.get(hostId);
-      if (transport === void 0 || transport.hostName !== deviceName) {
-        if (transport !== void 0) transport.release?.();
+      if (transport === void 0) {
         transport = this.options.client.createModelShareTransport(hostId, deviceName);
         this.transports.set(hostId, transport);
       }

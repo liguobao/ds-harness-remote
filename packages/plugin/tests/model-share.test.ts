@@ -26,6 +26,7 @@ import {
   type HostLendingPolicy,
 } from '../src/model-share/index.js'
 import { BorrowerRuntime, modelShareSyncDue, providerIdForHost, type LlmRegistryLike } from '../src/model-share/borrower.js'
+import { BorrowerCoordinator } from '../src/model-share/borrower-coordinator.js'
 import { ModelShareHost, type LlmLike } from '../src/model-share/host.js'
 import { RemoteModelAdapter } from '../src/model-share/adapter.js'
 import { SafeLogger } from '../src/logging.js'
@@ -201,6 +202,214 @@ describe('lending revocation', () => {
       await expect(host.open('a', { modelId: 'p::m', streamId: 'two', messages: [{}] })).resolves.toEqual({ streamId: 'two' })
     } finally {
       host.closeAll()
+    }
+  })
+})
+
+describe('transient catalog failures', () => {
+  it('reports a partial view when a provider catalog cannot be read', async () => {
+    const store = await temporaryStore()
+    await store.write({
+      ...DEFAULT_STORE,
+      host: { ...DEFAULT_STORE.host, enabled: true, models: ['broken::m'] },
+    })
+    const llm: LlmLike = {
+      listProviders: () => [],
+      // The shared provider is the one that fails.
+      listModels: async () => { throw new Error('provider unavailable') },
+      resolveModelInfo: async (_p, id) => ({ id }),
+      stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } as StreamChunk },
+    }
+    const host = new ModelShareHost(llm, store, undefined, 'a')
+    const view = await host.listShared('a')
+    // An unreadable catalog is not the same as "nothing is shared": the view is
+    // flagged so the borrower keeps its provider and any live stream.
+    expect(view).toMatchObject({ enabled: true, models: [], incomplete: true })
+    host.closeAll()
+  })
+
+  it('omits the flag when every catalog was read', async () => {
+    const store = await temporaryStore()
+    await store.write({
+      ...DEFAULT_STORE,
+      host: { ...DEFAULT_STORE.host, enabled: true, models: ['p::m'] },
+    })
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [{ id: 'm' }],
+      resolveModelInfo: async (_p, id) => ({ id }),
+      stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } as StreamChunk },
+    }
+    const host = new ModelShareHost(llm, store, undefined, 'a')
+    expect(await host.listShared('a')).toEqual({
+      enabled: true,
+      models: [expect.objectContaining({ id: 'p::m' })],
+    })
+    host.closeAll()
+  })
+
+  it('keeps the provider and its connection when the catalog read fails', async () => {
+    // A transient list failure during a periodic sync must not withdraw the
+    // provider: doing so releases the connection carrying a live reply.
+    const store = await temporaryStore()
+    await store.update(current => ({
+      ...current,
+      borrower: { sources: { 'host-1': { enabled: true, models: [] } } },
+    }))
+    const adapters: LlmAdapter[] = []
+    const llm: LlmRegistryLike = {
+      registerAdapter: (_providers, adapter) => {
+        adapters.push(adapter)
+        const handle = (() => undefined) as AdapterRegistrationHandle
+        handle.replace = () => undefined
+        return handle
+      },
+    }
+    const borrower = new BorrowerRuntime(llm, store)
+    const release = vi.fn()
+    let healthy = true
+    const transport = {
+      hostId: 'host-1',
+      hostName: 'DESK-TEST',
+      list: async () => healthy
+        ? { enabled: true, models: [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }] }
+        : { enabled: true, models: [], incomplete: true },
+      open: async (request: { streamId: string }) => ({ streamId: request.streamId }),
+      drain: async () => ({ chunks: [], done: true }),
+      close: async () => undefined,
+      release,
+    }
+    try {
+      await borrower.refresh('host-1', 'DESK-TEST', transport)
+      expect(borrower.describeBorrower()[0]?.outcome).toBe('registered')
+      expect(adapters).toHaveLength(1)
+
+      // Catalog read fails: state stays registered, connection is untouched.
+      healthy = false
+      await borrower.refresh('host-1', 'DESK-TEST', transport)
+      expect(borrower.describeBorrower()[0]?.outcome).toBe('registered')
+      expect(release).not.toHaveBeenCalled()
+      expect(borrower.activeHosts()).toEqual(['host-1'])
+
+      // A definitive empty answer still withdraws.
+      await borrower.refresh('host-1', 'DESK-TEST', { ...transport, list: async () => ({ enabled: true, models: [] }) })
+      expect(borrower.describeBorrower()[0]?.outcome).toBe('no-models')
+      expect(release).toHaveBeenCalled()
+    } finally {
+      borrower.close()
+    }
+  })
+})
+
+describe('renaming a borrow source', () => {
+  it('updates the provider label without replacing the live connection', async () => {
+    // A display-name edit must not abort a reply: the transport (and therefore
+    // the connection carrying the stream) has to survive the rename.
+    const store = await temporaryStore()
+    await store.update(current => ({
+      ...current,
+      borrower: { sources: { 'host-1': { enabled: true, models: [], hostName: 'Old Name' } } },
+    }))
+    const adapters: LlmAdapter[] = []
+    const llm: LlmRegistryLike = {
+      registerAdapter: (_providers, adapter) => {
+        adapters.push(adapter)
+        const handle = (() => undefined) as AdapterRegistrationHandle
+        handle.replace = () => undefined
+        return handle
+      },
+    }
+    const borrower = new BorrowerRuntime(llm, store)
+    const release = vi.fn()
+    let finishDrain!: (value: { chunks: StreamChunk[]; done: boolean; finished: { reason: string } }) => void
+    const transport = {
+      hostId: 'host-1',
+      hostName: 'Old Name',
+      list: async () => ({ enabled: true, models: [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }] }),
+      open: async (request: { streamId: string }) => ({ streamId: request.streamId }),
+      drain: () => new Promise<{ chunks: StreamChunk[]; done: boolean; finished: { reason: string } }>(resolve => { finishDrain = resolve }),
+      close: async () => undefined,
+      release,
+    }
+    try {
+      await borrower.refresh('host-1', 'Old Name', transport)
+      const adapter = adapters[0] as LlmAdapter
+      const options = { provider: 'remote', model: 'p::m', messages: [{}] } as unknown as GenerateOptions
+
+      // Start a stream and hold it open.
+      const iterator = adapter.stream(options)[Symbol.asyncIterator]()
+      const first = iterator.next()
+      await vi.waitFor(() => expect(finishDrain).toBeTypeOf('function'))
+
+      // Rename while the stream is running.
+      await borrower.refresh('host-1', 'New Name', transport)
+      expect(release).not.toHaveBeenCalled()
+      // The adapter reports the new label immediately.
+      expect(adapter.providerInfo('remote')).toMatchObject({ name: 'New Name' })
+
+      // The in-flight stream still completes normally.
+      finishDrain({ chunks: [{ type: 'finish', reason: { kind: 'stop' } } as StreamChunk], done: true, finished: { reason: 'stop' } })
+      await first
+    } finally {
+      borrower.close()
+    }
+  })
+
+  it('does not recreate the transport when only the display name changes', async () => {
+    // This is the path that actually broke: the coordinator compared the
+    // transport's cached name and released the old one, closing the connection
+    // under a running reply.
+    const store = await temporaryStore()
+    await store.update(current => ({
+      ...current,
+      borrower: { sources: { 'host-1': { enabled: true, models: [], hostName: 'Old Name' } } },
+    }))
+    const released = vi.fn()
+    const created: string[] = []
+    const coordinator = new BorrowerCoordinator({
+      llm: {
+        registerAdapter: () => {
+          const handle = (() => undefined) as AdapterRegistrationHandle
+          handle.replace = () => undefined
+          return handle
+        },
+      },
+      store,
+      client: {
+        createModelShareTransport: (_hostId, hostName) => {
+          created.push(hostName)
+          return {
+            hostId: 'host-1',
+            hostName,
+            models: () => [],
+            list: async () => ({ enabled: true, models: [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }] }),
+            open: async (request: { streamId: string }) => ({ streamId: request.streamId }),
+            drain: async () => ({ chunks: [], done: true }),
+            close: async () => undefined,
+            release: released,
+          }
+        },
+      },
+      applyLendingPolicy: () => 0,
+      isClosed: () => false,
+    })
+    try {
+      await coordinator.resync()
+      expect(created).toEqual(['Old Name'])
+
+      // Rename in the store, then resync.
+      await store.update(current => ({
+        ...current,
+        borrower: { sources: { 'host-1': { enabled: true, models: [], hostName: 'New Name' } } },
+      }))
+      await coordinator.resync()
+
+      // Same transport reused: no second create, and the live connection was
+      // never released.
+      expect(created).toEqual(['Old Name'])
+      expect(released).not.toHaveBeenCalled()
+    } finally {
+      coordinator.close()
     }
   })
 })

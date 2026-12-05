@@ -46,7 +46,18 @@ interface RegisteredHost {
   handle: AdapterRegistrationHandle
   models: SharedModel[]
   /** Shared with the adapter so a refresh updates its live catalog. */
-  holder: { models: SharedModel[]; current: TransportLink; streams: Map<string, TransportLink>; retired: Set<TransportLink> }
+  holder: {
+    models: SharedModel[]
+    current: TransportLink
+    /**
+     * Current display name for this Host. Kept beside the transport rather than
+     * read from it, so renaming a source updates the provider label without
+     * replacing the connection that may be carrying a live stream.
+     */
+    hostName: string
+    streams: Map<string, TransportLink>
+    retired: Set<TransportLink>
+  }
   /**
    * The transport the adapter currently uses. `refresh` binds a fresh
    * transport each round; the previous one is released here so a
@@ -143,6 +154,7 @@ export class BorrowerRuntime {
     }
 
     let lent: readonly SharedModel[]
+    let incomplete = false
     try {
       const listed = await transport.list()
       if (!listed.enabled) {
@@ -151,6 +163,7 @@ export class BorrowerRuntime {
         return
       }
       lent = listed.models
+      incomplete = listed.incomplete === true
     } catch (error: unknown) {
       // A Host that stopped answering must not leave a dead provider behind.
       this.logger?.warn('model-share: model list failed, withdrawing provider', {
@@ -176,7 +189,7 @@ export class BorrowerRuntime {
       close: streamId => transport.close(streamId),
       ...(transport.release === undefined ? {} : { release: transport.release }),
     }
-    await this.reconcile(hostId, hostName, bound, lent)
+    await this.reconcile(hostId, hostName, bound, lent, incomplete)
   }
 
   /**
@@ -207,7 +220,14 @@ export class BorrowerRuntime {
    * applies the *borrower's* own selection on top, so a user can disable a
    * model locally even when the Host still lends it.
    */
-  async reconcile(hostId: string, hostName: string, transport: TransportLink, models: readonly SharedModel[]): Promise<void> {
+  async reconcile(
+    hostId: string,
+    hostName: string,
+    transport: TransportLink,
+    models: readonly SharedModel[],
+    /** The Host could not read every catalog, so `models` is a partial view. */
+    incomplete = false,
+  ): Promise<void> {
     if (this.closed) return
     const { borrower } = await this.store.read()
     const source = borrower.sources[hostId]
@@ -225,6 +245,14 @@ export class BorrowerRuntime {
       : models.filter(entry => source.models.includes(entry.id))
 
     if (selected.length === 0) {
+      // An empty view caused by a failed catalog read says nothing about what
+      // the Host shares. Keep the existing provider and its connection — which
+      // may be carrying a live reply — and retry on the next sync instead of
+      // withdrawing over a transient failure.
+      if (incomplete && this.registered.has(hostId)) {
+        this.states.set(hostId, { outcome: 'registered' })
+        return
+      }
       this.states.set(hostId, { outcome: 'no-models' })
       this.releaseIfUnregistered(hostId, transport)
       return
@@ -266,11 +294,25 @@ export class BorrowerRuntime {
         existing.transport = transport
         existing.holder.current = transport
       }
+      // The display name is independent of the connection: a rename must take
+      // effect without touching the transport, which still carries any live
+      // stream. Re-publish so the picker shows the new label.
+      if (existing.holder.hostName !== hostName) {
+        existing.holder.hostName = hostName
+        try {
+          existing.handle.replace([providerId])
+        } catch {
+          this.logger?.warn('model-share: provider rename republish failed', {
+            hostId,
+            reason: 'unavailable',
+          })
+        }
+      }
       this.states.set(hostId, { outcome: 'registered' })
       return
     }
 
-    const holder: RegisteredHost['holder'] = { models: [...selected], current: transport, streams: new Map(), retired: new Set() }
+    const holder: RegisteredHost['holder'] = { models: [...selected], current: transport, hostName, streams: new Map(), retired: new Set() }
     const releaseRetired = (link: TransportLink): void => {
       if ([...holder.streams.values()].some(value => value.release === link.release)) return
       for (const retired of holder.retired) {
@@ -281,7 +323,7 @@ export class BorrowerRuntime {
     }
     const adapter = new RemoteModelAdapter({
       hostId,
-      get hostName() { return holder.current.hostName },
+      get hostName() { return holder.hostName },
       // The holder is the single source of truth for the catalog: `replace()`
       // on the registration cannot change model metadata, so reconcile writes
       // the new set here and the adapter reads it on every call.

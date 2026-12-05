@@ -98,6 +98,13 @@ export type CloseRequest = z.infer<typeof closeRequestSchema>
 export const modelShareListResponseSchema = z.object({
   enabled: z.boolean(),
   models: z.array(sharedModelSchema),
+  /**
+   * True when the Host could not read one or more provider catalogs, so
+   * `models` is a partial (possibly empty) view rather than a definitive
+   * answer. A borrower must not treat this as "the Host shares nothing": it
+   * keeps its existing provider and streams and retries on the next sync.
+   */
+  incomplete: z.boolean().optional(),
 }).strict()
 
 export const modelShareOpenResponseSchema = z.object({
@@ -116,11 +123,17 @@ export const modelShareChunkResponseSchema = z.object({
 
 export const modelShareCloseResponseSchema = z.object({ closed: z.boolean() }).strict()
 
-/** Host lending policy as reported to a borrower peer. */
+/** Host sharing policy as reported to a borrower peer. */
 export interface LendingPolicyView {
   enabled: boolean
-  /** Models this peer may use, already filtered by the Host for this device. */
+  /** Models this peer may use. */
   models: readonly SharedModel[]
+  /**
+   * True when at least one provider catalog could not be read, so `models` is
+   * not a definitive answer. Borrowers keep their current provider and any live
+   * stream in this case instead of withdrawing.
+   */
+  incomplete?: boolean
 }
 
 export interface ChunkBatch {

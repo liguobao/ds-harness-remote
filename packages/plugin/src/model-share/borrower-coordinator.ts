@@ -100,9 +100,13 @@ export class BorrowerCoordinator {
       // One transport per Host for the runtime's lifetime: it holds the
       // borrowed-stream connection, so re-creating it every round would drop
       // and re-establish that connection each time.
+      //
+      // A display-name change is *not* a reason to replace the transport: the
+      // connection and any reply streaming over it stay valid, and the name is
+      // carried per round into `refresh`/`reconcile` anyway. Replacing it would
+      // call `release()`, which closes the connection and aborts the stream.
       let transport = this.transports.get(hostId)
-      if (transport === undefined || transport.hostName !== deviceName) {
-        if (transport !== undefined) transport.release?.()
+      if (transport === undefined) {
         transport = this.options.client.createModelShareTransport(hostId, deviceName)
         this.transports.set(hostId, transport)
       }

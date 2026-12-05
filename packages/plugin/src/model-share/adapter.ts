@@ -44,15 +44,18 @@ export interface BorrowTransport {
    */
   onStale?(reason: 'model-missing' | 'connection-failed'): void
   /**
-   * Ask the Host what it currently lends to this device.
+   * Ask the Host what it currently shares.
    *
    * This is part of the transport rather than a separate call because it must
    * travel on the connection the streams use. A peer Host keeps one connection
    * per device and closes the previous one (`CONNECTION_REPLACED`) when another
    * arrives, so polling the catalog on a different connection would tear down
    * the one carrying `model.share.chunk` and abort a reply mid-stream.
+   *
+   * `incomplete` marks a partial view (a provider catalog could not be read),
+   * which the runtime must not treat as "nothing is shared".
    */
-  list(): Promise<{ enabled: boolean; models: readonly SharedModel[] }>
+  list(): Promise<{ enabled: boolean; models: readonly SharedModel[]; incomplete?: boolean }>
   open(request: {
     modelId: string
     streamId: string
