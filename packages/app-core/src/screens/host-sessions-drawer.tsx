@@ -1,7 +1,7 @@
 import { compareAttentionItems, type AttentionStatus } from '@dsh-remote/protocol'
 import { AttentionInboxPill, attentionStatusVisual } from './attention-inbox-sheet'
 import { useAttentionStore } from '../state/attention-store'
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react'
 import {
   ActivityIndicator,
   Animated,
@@ -54,7 +54,7 @@ import { isKnownBotSessionId, useBotTeamStore } from '../state/bot-store'
 import type { AgentBackend, RemoteSession, WorkspaceView } from '../types'
 import { strings } from '../locales/i18n'
 import { FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from '../ui/fish-logo'
-import { ErrorBanner, GroupCard, GroupRow, IconButton, SectionTitle } from '../ui/components'
+import { ErrorBanner, GlassBackdrop, GroupCard, GroupRow, IconButton, SectionTitle } from '../ui/components'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { continuousRadius, elevationStyle, tabularNumsStyle } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
@@ -208,6 +208,12 @@ export interface HostSessionsDrawerProps {
   closeRef?: MutableRefObject<((options?: { withHaptic?: boolean; force?: boolean }) => void) | undefined>
   /** 冷启动点选当前会话等显式动作时，同步解锁外层 dismissible 状态。 */
   onUnlockDismissible?: () => void
+  /**
+   * 覆盖式抽屉的毛玻璃目标：指向聊天屏内包裹对话区域的 `BlurTargetView`。
+   * 传入时抽屉背景在 scrim 之上叠一层真实高斯模糊（Android 11 及以下自动
+   * 退化为纯 scrim）。inline 分栏模式没有背景层，应传 undefined。
+   */
+  backdropBlurTarget?: RefObject<View | null>
 }
 
 type DrawerStyles = ReturnType<typeof createStyles>
@@ -2563,6 +2569,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
   backRef,
   closeRef,
   onUnlockDismissible,
+  backdropBlurTarget,
 }: HostSessionsDrawerProps) {
   const visible = inline || open
   const gateRef = useRef<StoreGate | null>(null)
@@ -2946,10 +2953,12 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
           style={[
             StyleSheet.absoluteFill,
             styles.overlay,
+            backdropBlurTarget && styles.overlayGlass,
             cappedDrawer && (scheme === 'dark' ? styles.overlayCappedDark : styles.overlayCappedLight),
             { opacity: overlayOpacity },
           ]}
         >
+          {backdropBlurTarget && <GlassBackdrop blurTarget={backdropBlurTarget} />}
           <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" onPress={handleBackdropPress} />
         </Animated.View>
         <Animated.View
@@ -2995,6 +3004,9 @@ const createStyles = (colors: ThemeColors) =>
     drawerHostHidden: { opacity: 0 },
     overlayContainer: { flex: 1 },
     overlay: { flex: 1, backgroundColor: colors.scrim },
+    // With a real blur target the scrim comes from GlassBackdrop instead, so
+    // the overlay itself stays clear and the frosted layer fades with it.
+    overlayGlass: { backgroundColor: 'transparent' },
     overlayCappedLight: { backgroundColor: 'rgba(15, 15, 15, 0.50)' },
     overlayCappedDark: { backgroundColor: 'rgba(0, 0, 0, 0.68)' },
     drawer: { flex: 1, width: '100%', maxWidth: '100%', backgroundColor: colors.background, overflow: 'hidden' },

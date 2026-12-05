@@ -18,6 +18,7 @@ import type {
 import {
   BlurHeaderFrame,
   Button,
+  GlassBackdrop,
   GroupCard,
   GroupRow,
   IconButton,
@@ -26,7 +27,8 @@ import {
   SectionTitle,
   TopBar,
 } from '../ui/components'
-import { floatingShadow, radius, spacing, type } from '../ui/theme'
+import { BlurTargetView } from 'expo-blur'
+import { floatingShadow, hexToRgba, radius, spacing, type } from '../ui/theme'
 import { monoFontFamily, tabularNumsStyle } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useResponsiveLayout } from '../ui/responsive'
@@ -98,6 +100,9 @@ export function ConnectionScreen({ device, onBack, onConnected, embedded = false
   }, [disconnect, embedded])
 
   const insets = useSafeAreaInsets()
+  // Records the scrolling connection steps so the floating back pill can
+  // frost the content passing beneath it.
+  const connectionGlassTarget = useRef<View>(null)
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const { landscape, compactHeight } = useResponsiveLayout()
@@ -183,9 +188,13 @@ export function ConnectionScreen({ device, onBack, onConnected, embedded = false
     <View style={styles.flex}>
       {showBack && !embedded && (
         <View style={[styles.connectionBack, { top: insets.top + spacing.xs }]}>
+          <View style={styles.connectionBackGlass} collapsable={false}>
+            <GlassBackdrop blurTarget={connectionGlassTarget} intensity={30} />
+          </View>
           <IconButton label={zhCN.common.back} icon={ArrowLeft} onPress={cancel} />
         </View>
       )}
+      <BlurTargetView ref={connectionGlassTarget} collapsable={false} style={styles.connectionGlassFrame}>
       <Screen fill>
         <View style={[styles.connectionHero, compactHero && styles.connectionHeroCompact, embedded && styles.connectionHeroEmbedded]}>
           {!embedded && <ConnectionHero
@@ -264,6 +273,7 @@ export function ConnectionScreen({ device, onBack, onConnected, embedded = false
         {embedded && showBack && <Button label={zhCN.common.back} variant="secondary" onPress={cancel} />}
         {!embedded && <View style={styles.connectionBottomSpace} />}
       </Screen>
+      </BlurTargetView>
     </View>
   )
 }
@@ -591,6 +601,7 @@ function probeTransportForMode(mode: string | undefined): ConnectionProbeTranspo
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
   flex: { flex: 1, backgroundColor: colors.background },
+  connectionGlassFrame: { flex: 1, backgroundColor: colors.background },
   // Reading cap applied by the info screens only in landscape; portrait and
   // phone widths stay below the cap.
   contentColumn: { width: '100%', alignSelf: 'center' },
@@ -658,7 +669,9 @@ function createStyles(colors: ThemeColors) {
   compactSessionTitle: { ...type.body, fontSize: 16, color: colors.ink, flex: 1 },
   compactSessionMeta: { ...type.small, fontSize: 13, color: colors.subtle },
   compactSessionRunning: { color: colors.primary },
-  connectionBack: { position: 'absolute', top: spacing.sm, left: spacing.md, zIndex: 2, width: 46, height: 46, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.elevated, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
+  connectionBack: { position: 'absolute', top: spacing.sm, left: spacing.md, zIndex: 2, width: 46, height: 46, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: hexToRgba(colors.elevated, 0.55), borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
+  // Clips the GlassBackdrop layers to the pill behind the floating back button.
+  connectionBackGlass: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: radius.pill, overflow: 'hidden' },
   connectionHero: { flexGrow: 1, alignItems: 'center', justifyContent: 'flex-end', paddingTop: spacing.xl, paddingBottom: spacing.xxl + spacing.xs, gap: spacing.xl },
   connectionHeroEmbedded: { flexGrow: 0, paddingTop: spacing.sm, paddingBottom: spacing.lg, gap: spacing.sm },
   connectionBottomSpace: { flexGrow: 1.4 },

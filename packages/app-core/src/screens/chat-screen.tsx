@@ -51,7 +51,8 @@ import type {
 } from '../types'
 import { AnimatedEllipsis } from '../ui/animated-ellipsis'
 import { ChatImageProvider } from '../ui/chat-image'
-import { BlurHeaderFrame, IconButton, TopBar } from '../ui/components'
+import { BlurHeaderFrame, GlassBackdrop, IconButton, TopBar } from '../ui/components'
+import { BlurTargetView } from 'expo-blur'
 import { KeyboardInset } from '../ui/keyboard-inset'
 import { decodeSessionMentionUri, markdownFilePath, MarkdownLinkProvider, openSafeExternalUrl, parseMarkdownBlocks } from '../ui/markdown'
 import { NavigationFocusProvider, useNavigationFocused } from '../ui/mention-popover'
@@ -584,10 +585,15 @@ export function ChatScreen({
     else useAttentionStore.getState().setInboxOpen(true)
   }, [onOpenAttentionInbox])
 
+  // Frosted drawer backdrop records the live chat layout (conversation plus
+  // composer) so the overlay drawer can blur it instead of only dimming.
+  const drawerGlassTarget = useRef<View>(null)
+
   const renderDrawer = (inlineMode: boolean) => (
     <HostSessionsDrawer
       key={inlineMode ? 'inline-navigation' : 'navigation-drawer'}
       inline={inlineMode}
+      backdropBlurTarget={inlineMode ? undefined : drawerGlassTarget}
       open={inlineMode ? true : sessionsOpen}
       errorBannerVisible={active}
       entrance={inlineMode ? 'immediate' : drawerEntrance}
@@ -619,6 +625,7 @@ export function ChatScreen({
       <View style={styles.flex}>
         <NavigationFocusProvider value={active && (!sessionsOpen || splitNav)}>
           <KeyboardInset>
+            <BlurTargetView ref={drawerGlassTarget} collapsable={false} style={styles.chatGlassFrame}>
             <View
               key="chat-layout"
               collapsable={false}
@@ -675,6 +682,7 @@ export function ChatScreen({
                 />
               )}
             </View>
+            </BlurTargetView>
           </KeyboardInset>
         </NavigationFocusProvider>
         {!splitNav && renderDrawer(false)}
@@ -1170,6 +1178,10 @@ const ChatConversationPane = memo(function ChatConversationPane({
 
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
+  // Blur target recording the live conversation list; consumed by the
+  // trajectory overlay's frosted backdrop, the jump-to-latest glass chip and
+  // the mention backdrop. Must never contain a BlurView itself.
+  const conversationGlassTarget = useRef<View>(null)
   // Landscape phones are short: keep the composer compact when the IME is up
   // and let the list use a readable centred column on wide windows.
   const { landscape, compactHeight, height, contentMaxWidth } = useResponsiveLayout()
@@ -2350,7 +2362,13 @@ const ChatConversationPane = memo(function ChatConversationPane({
       <TurnDiffProvider turns={currentSessionTurnDiffs} onOpenTurnDiff={hostWorkspaceGit && hostWorkspaceGitTurns && connected ? openTurnDiff : undefined}>
       <View style={styles.splitMain} {...swipeRightTouchProps}>
         {/* Messages scroll beneath the frosted header; the trajectory view keeps its own fixed search bar below it. */}
-        <BlurHeaderFrame header={header} inset={trajectory}>{headerHeight => <ChatErrorBoundary resetKey={session.sessionId}><Animated.View style={[{ flex: 1 }, { opacity: trajectoryMotion, transform: [{ translateY: trajectoryMotion.interpolate({ inputRange: [0, 1], outputRange: [resolveMotion('fullscreen', reduceMotion).translate, 0] }) }] }]}>{trajectory ? <ChatTrajectory key={session.sessionId} items={messages} renderImages={images => <ChatImages images={images} />} hasMore={historyHasMore} loading={historyLoadingOlder} loadOlder={() => void loadOlderHistory()} renderItem={item => <ChatItemView item={item} compact={false} busyAction={busy} onApproval={respondApproval} onQuestion={respondQuestion} />} /> : <>
+        <BlurHeaderFrame header={header} inset={trajectory}>{headerHeight => <ChatErrorBoundary resetKey={session.sessionId}>
+        {/* The conversation stays mounted under the trajectory overlay so the
+            frosted backdrop records real content and the scroll position survives. */}
+        <View collapsable={false} style={styles.conversationStage}>
+          <View style={styles.conversationVeil} pointerEvents={trajectory ? 'none' : 'auto'}>
+            <BlurTargetView ref={conversationGlassTarget} collapsable={false} style={styles.conversationGlassFrame}>
+            <>
         {showSyncBanner && (
           <View pointerEvents="none" style={[styles.syncBanner, { position: 'absolute', top: headerHeight, left: 0, right: 0, zIndex: 5 }]} accessibilityRole="summary">
             <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.7 }] }} />
@@ -2412,32 +2430,51 @@ const ChatConversationPane = memo(function ChatConversationPane({
             </View>
           ) : undefined}
         />
-        {/* Floats over the last row only while an older turn owns the viewport. */}
-        {awayFromLatest && (
-          <View pointerEvents="box-none" style={styles.latestTurnLayer}>
-            <View pointerEvents="box-none" style={[readableColumn, styles.latestTurnColumn]}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={newContent ? strings.comfort.newContent : strings.chat.jumpToLatest}
-                onPress={jumpToLatest}
-                hitSlop={6}
-                style={({ pressed }) => [styles.latestTurnButton, pressed && styles.latestTurnButtonPressed]}
-              >
-                <ArrowDown size={20} color={colors.primary} strokeWidth={2.4} />
-              </Pressable>
-            </View>
+            </>
+            </BlurTargetView>
+            {/* Floats over the last row only while an older turn owns the viewport. */}
+            {awayFromLatest && !trajectory && (
+              <View pointerEvents="box-none" style={styles.latestTurnLayer}>
+                <View pointerEvents="box-none" style={[readableColumn, styles.latestTurnColumn]}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={newContent ? strings.comfort.newContent : strings.chat.jumpToLatest}
+                    onPress={jumpToLatest}
+                    hitSlop={6}
+                    style={({ pressed }) => [styles.latestTurnButton, pressed && styles.latestTurnButtonPressed]}
+                  >
+                    <View style={styles.latestTurnGlass} collapsable={false}>
+                      <GlassBackdrop blurTarget={conversationGlassTarget} intensity={30} />
+                    </View>
+                    <ArrowDown size={20} color={colors.primary} strokeWidth={2.4} />
+                  </Pressable>
+                </View>
+              </View>
+            )}
           </View>
-        )}
-      </>}</Animated.View></ChatErrorBoundary>}</BlurHeaderFrame>
+          {trajectory && (
+            <Animated.View
+              style={[
+                styles.trajectoryOverlay,
+                { opacity: trajectoryMotion, transform: [{ translateY: trajectoryMotion.interpolate({ inputRange: [0, 1], outputRange: [resolveMotion('fullscreen', reduceMotion).translate, 0] }) }] },
+              ]}
+            >
+              <GlassBackdrop blurTarget={conversationGlassTarget} />
+              <ChatTrajectory key={session.sessionId} items={messages} renderImages={images => <ChatImages images={images} />} hasMore={historyHasMore} loading={historyLoadingOlder} loadOlder={() => void loadOlderHistory()} renderItem={item => <ChatItemView item={item} compact={false} busyAction={busy} onApproval={respondApproval} onQuestion={respondQuestion} />} />
+            </Animated.View>
+          )}
+        </View></ChatErrorBoundary>}</BlurHeaderFrame>
 
 
       {mentionType !== null && (
         <Pressable
-          style={styles.mentionBackdrop}
+          style={[styles.mentionBackdrop, styles.mentionBackdropGlass]}
           onPress={() => { closeMention(); Keyboard.dismiss() }}
           accessibilityRole="button"
           accessibilityLabel={strings.common.close}
-        />
+        >
+          <GlassBackdrop blurTarget={conversationGlassTarget} />
+        </Pressable>
       )}
       {!searchActive && (
         <View ref={composerAnchorRef} collapsable={false} style={styles.composerWrap}>
