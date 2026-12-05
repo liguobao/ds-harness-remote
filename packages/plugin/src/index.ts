@@ -36,6 +36,7 @@ import {
   ModelShareStoreFile,
   type LlmLike,
   type LlmRegistryLike,
+  type HostLendingPolicy,
 } from './model-share/index.js'
 import type { ScheduleCreateService } from './harness-remote-bridge.js'
 import { ClientServerApi } from './server-api.js'
@@ -339,6 +340,12 @@ async function activate(
   let borrowerSync: (() => Promise<void>) | undefined
   /** Immediate resync trigger when a borrowed call reveals a stale catalog. */
   let borrowerSyncOnStale: ((hostId: string) => void) | undefined
+  /**
+   * Disposes the borrow runtime created alongside one Client runtime. Assigned
+   * by `createRuntimes` and invoked on a server switch so timers, registrations
+   * and connections do not outlive the Client runtime that owns them.
+   */
+  let borrowDispose: (() => void) | undefined
   /** Recreated on server switches, so the control layer resolves it lazily. */
   let modelShareStore: ModelShareStoreFile | undefined
   /**
@@ -347,11 +354,18 @@ async function activate(
    * that are already running instead of letting them finish in the background.
    */
   const modelShareHosts = new Set<ModelShareHost>()
-  /** Abort in-flight borrowed-model streams; used when lending stops. */
-  const revokeLending = (): number => {
+  /**
+   * Apply a policy to streams that are already running.
+   *
+   * One entry point for every path that can change the policy (settings write,
+   * CLI, store watcher), so "what happens to open streams?" is answered in one
+   * place. Streams on models that are still shared keep running; only the ones
+   * that lost authorization are aborted.
+   */
+  const applyLendingPolicy = (policy: HostLendingPolicy): number => {
     let revoked = 0
     for (const host of modelShareHosts) {
-      try { revoked += host.revokeAll() } catch { /* best-effort */ }
+      try { revoked += host.applyPolicy(policy) } catch { /* best-effort */ }
     }
     return revoked
   }
@@ -408,6 +422,9 @@ async function activate(
       ?? safeGetService(rootContext(ctx), 'schedule')) as ScheduleCreateService | undefined
 
     const createRuntimes = (nextConfig: ResolvedConfig) => {
+      // A new Client runtime owns a fresh borrow runtime; the previous one was
+      // already disposed by the caller, so start from a clean slot here.
+      borrowDispose = undefined
       const hostIdentities = new IdentityStore({
         directory: nextConfig.serverUrl === undefined
           ? defaultIdentityDirectory
@@ -435,8 +452,11 @@ async function activate(
               lendingConcurrency,
               () => nextConfig.hostControl?.enabled !== false,
             )
-            // Track it so disabling lending can revoke streams already running.
+            // Track it so disabling lending can revoke streams already running,
+            // and drop it again when the connection closes so the registry only
+            // ever holds the live connections.
             modelShareHosts.add(host)
+            host.setClosedHook(() => { modelShareHosts.delete(host) })
             return host
           }
         : undefined
@@ -563,10 +583,10 @@ async function activate(
         // rather than waiting for the periodic tick.
         borrowerSync = () => syncBorrowed(true)
         activeStore.watch(next => {
-          // A hand-edited JSON can also switch lending off or empty the shared
-          // set. Revoke in-flight streams for the same reason the settings
-          // write does: the operator revoked access, so it stops now.
-          if (!next.host.enabled || next.host.rules.length === 0) revokeLending()
+          // A hand-edited JSON can also remove a model or switch lending off.
+          // Apply the new policy to open streams: only the ones that lost
+          // authorization are aborted.
+          applyLendingPolicy(next.host)
           void syncBorrowed(true)
         })
         // Periodic catch-up: the lender's catalog can change while this side
@@ -590,6 +610,16 @@ async function activate(
           if (staleHosts.has(hostId)) return
           staleHosts.add(hostId)
           void syncBorrowed(true).finally(() => staleHosts.delete(hostId))
+        }
+        // This borrow runtime belongs to *this* Client runtime: its timers,
+        // registrations, transports and store watcher must die with it, not at
+        // whole-plugin shutdown. A server switch disposes it here so an old
+        // provider cannot linger in the selector and two sync loops cannot
+        // race over the same Hosts.
+        borrowDispose = () => {
+          borrowerSync = undefined
+          borrowerSyncOnStale = undefined
+          borrower.close()
         }
       }
       // [model-sharing] END
@@ -630,10 +660,19 @@ async function activate(
         if (closed) throw new Error('Remote plugin is closed')
         clientActive = false
         // The config may have switched lending off or withdrawn the ability to
-        // be controlled. Abort borrowed-model streams before tearing the
-        // runtimes down so a running reply ends deterministically rather than
-        // being cut off by the transport teardown below.
-        if (!next.modelShare?.enabled || next.hostControl?.enabled === false) revokeLending()
+        // be controlled. Abort borrowed-model streams that lost authorization
+        // before tearing the runtimes down so a running reply ends
+        // deterministically rather than being cut off by the transport teardown.
+        if (!next.modelShare?.enabled || next.hostControl?.enabled === false) {
+          for (const host of modelShareHosts) {
+            try { host.revokeAll() } catch { /* best-effort */ }
+          }
+        }
+        // Tear down the borrow runtime that belongs to the outgoing Client
+        // runtime: its timer, file watcher, provider registrations and held
+        // connections must not survive into the new configuration.
+        try { borrowDispose?.() } catch { /* best-effort */ }
+        borrowDispose = undefined
         // Stop both authorities before loading identities scoped to another Server.
         const shutdown = await Promise.allSettled([clientRuntime?.close(), runtime?.close()])
         const failure = shutdown.find(result => result.status === 'rejected')
@@ -690,7 +729,11 @@ async function activate(
             // A settings write can switch lending off or clear the shared
             // models; abort streams already running so a revoked peer stops
             // consuming this machine immediately instead of at the next check.
-            revoke: revokeLending,
+            // A settings write can remove a shared model or switch lending
+            // off. Apply the resulting policy to streams already running: only
+            // those that lost authorization are aborted, so removing one model
+            // does not disturb a reply using another.
+            applyPolicy: applyLendingPolicy,
             describe: () => ({
               // A ClientModeRuntime is the prerequisite for the borrower sync
               // transport; without it borrowed models can never appear.
@@ -759,7 +802,10 @@ async function activate(
       clientActive = false
       updateChecker.stop()
       // [model-sharing] Withdraw borrowed providers before the runtimes that
-      // serve them go away, so the selector never keeps dead entries.
+      // serve them go away, so the selector never keeps dead entries. The
+      // current borrow runtime owns everything that needs disposing.
+      try { borrowDispose?.() } catch { /* best-effort */ }
+      borrowDispose = undefined
       for (const borrower of modelShareBorrowers.splice(0)) {
         try {
           borrower.close()

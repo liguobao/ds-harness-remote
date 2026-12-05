@@ -131,6 +131,48 @@ describe('model sharing connection ownership', () => {
     transport.release?.()
     expect(borrowHeld.has('host')).toBe(false)
   })
+  it('re-registers the connection after release and reuse', async () => {
+    // A source can be disabled and re-enabled, or the Host can come back after
+    // a failure: the same transport then reconnects. It must publish that new
+    // connection again, or tool calls would open a competing one and abort the
+    // stream — the very fault the registration exists to prevent.
+    const rpc = vi.fn(async (method: string, params: { streamId: string }) => method === 'model.share.open'
+      ? { streamId: params.streamId }
+      : method === 'model.share.chunk' ? { streamId: params.streamId, chunks: [], done: false }
+        : method === 'model.share.list' ? { enabled: true, models: [] }
+          : { closed: true })
+    let live = true
+    const makeConnection = () => ({
+      target: { deviceId: 'host' },
+      client: { rpc, getStats: () => ({ connected: live }), onClose: vi.fn(), close: vi.fn(async () => { live = false }) },
+    })
+    const connect = vi.fn(async () => makeConnection())
+    const borrowHeld = new Map<string, () => unknown>()
+    const state = {
+      closed: false,
+      identity: {},
+      remoteLifetime: new AbortController(),
+      connected: undefined as unknown,
+      connection: { connect },
+      borrowHeld,
+      assertHostAuthorizationForDeviceDiscovery: () => undefined,
+      ensureIdentity: async () => undefined,
+    }
+    const transport = ClientModeRuntime.prototype.createModelShareTransport.call(state as unknown as ClientModeRuntime, 'host', 'Host')
+    await transport.open({ modelId: 'p::m', streamId: 's1', messages: [{}] })
+    expect(borrowHeld.has('host')).toBe(true)
+
+    // Withdraw, then reconnect on the same transport.
+    transport.release?.()
+    expect(borrowHeld.has('host')).toBe(false)
+    live = true
+    await transport.list()
+
+    // The reconnected transport is visible to tool calls again.
+    expect(borrowHeld.has('host')).toBe(true)
+    expect(borrowHeld.get('host')?.()).toBeDefined()
+    expect(connect).toHaveBeenCalledTimes(2)
+  })
 })
 
 const cleanupScenario1 = async () => {

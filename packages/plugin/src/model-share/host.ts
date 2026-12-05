@@ -54,6 +54,8 @@ export interface LlmModelLike {
 interface ActiveStream {
   streamId: string
   deviceId: string
+  /** The model this stream is consuming, so a policy change can re-check it. */
+  route: { provider: string; model: string }
   chunks: StreamChunk[]
   bufferedBytes: number
   finished?: { reason: string; failure?: { code: string; message: string } }
@@ -289,6 +291,9 @@ export class ModelShareHost {
       const active: ActiveStream = {
         streamId: request.streamId,
         deviceId,
+        // The route is remembered so a policy change can decide whether *this*
+        // stream is still authorized instead of aborting all or nothing.
+        route: { provider: route.provider, model: route.model },
         chunks: [],
         bufferedBytes: 0,
         abort,
@@ -491,6 +496,33 @@ export class ModelShareHost {
     return streamIds.length
   }
 
+  /**
+   * Apply a new lending policy to streams that are already running.
+   *
+   * This is the single entry point for "the policy changed, what happens to
+   * open streams?", used by the settings page, the CLI and the store watcher.
+   * A stream whose model is no longer authorized is aborted; a stream on a
+   * model that is still shared keeps running, so removing one model does not
+   * disturb replies using another.
+   */
+  applyPolicy(policy: HostLendingPolicy): number {
+    // Nothing may be lent at all: same outcome as an explicit revocation.
+    if (!policy.enabled || policy.rules.length === 0) return this.revokeAll()
+    let revoked = 0
+    for (const [streamId, active] of [...this.streams]) {
+      if (grantAllows(policy, active.route.provider, active.route.model)) continue
+      active.abort.abort()
+      this.release(streamId)
+      revoked += 1
+    }
+    // A pending open has not resolved its grant yet; it re-checks on its own,
+    // so only streams that were already bridged are considered here.
+    if (revoked > 0) {
+      this.logger?.info('model-share: policy change revoked streams', { count: revoked })
+    }
+    return revoked
+  }
+
   /** Whether any stream is currently bridged (used by the revocation watcher). */
   hasActiveStreams(): boolean {
     return this.streams.size > 0
@@ -512,7 +544,21 @@ export class ModelShareHost {
       this.streams.get(streamId)?.abort.abort()
       this.release(streamId)
     }
+    // This instance is bound to one authenticated connection. Once it closes,
+    // the owner must forget it: otherwise every reconnect would add another
+    // permanent entry to the registry that later policy passes iterate.
+    try {
+      this.onClosed?.()
+    } catch {
+      // A failing hook must not block teardown of the remaining bridges.
+    }
   }
+
+  /** Register the hook that unregisters this Host from its owner. */
+  setClosedHook(hook: () => void): void {
+    this.onClosed = hook
+  }
+  private onClosed?: () => void
 
   /**
    * Single entry point used by the Host RPC router. The caller identity is the

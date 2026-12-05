@@ -177,11 +177,12 @@ export class PluginControlRuntime {
       llm?: LlmLike
       resync?(): Promise<void>
       /**
-       * Abort in-flight lending streams. Called after a settings write so
-       * switching lending off or clearing the shared set takes effect on
-       * streams that are already running, not just on the next request.
+       * Apply a policy to streams that are already running. Called after a
+       * settings write so removing a shared model (or switching lending off)
+       * takes effect on live streams, not just on the next request. Streams on
+       * models that are still shared keep running.
        */
-      revoke?(): number
+      applyPolicy?(policy: import('./model-share/settings-store.js').HostLendingPolicy): number
       /**
        * Borrow-side diagnostics. Absent (or `syncAvailable: false`) when no
        * ClientModeRuntime exists, because that is exactly what the sync needs.
@@ -974,13 +975,10 @@ export class PluginControlRuntime {
     }
     const next = await binding.store.replaceIfUnchanged(normalizeStore(raw.store), normalizeStore(raw.expected))
     if (next === undefined) throw new ClientModeError('SETTINGS_CONFLICT', 'Model sharing settings changed; reload them and try again.')
-    // Turning lending off (or clearing every shared model) revokes access for
-    // peers that already have streams in flight: abort them rather than let a
-    // revoked peer consume this machine until it disconnects. Anything still
-    // shared keeps running — only a real revocation closes streams.
-    if (!next.host.enabled || next.host.rules.length === 0) {
-      try { binding.revoke?.() } catch { /* revocation is best-effort */ }
-    }
+    // Apply the new policy to streams already in flight: a model that is no
+    // longer shared is aborted, while a still-shared one keeps running. This is
+    // what makes removing a single model stop only its own calls.
+    try { binding.applyPolicy?.(next.host) } catch { /* revocation is best-effort */ }
     // The file watcher may not observe our own atomic rename, so resync the
     // borrower providers explicitly.
     await binding.resync?.()

@@ -70,11 +70,13 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
 
 | 状态 | 目录 | 新调用 | 已在运行的流 |
 |---|---|---|---|
-| 「允许被控」关闭 | 返回空目录 | `PERMISSION_DENIED` | 立即中止，并发额度归还 |
-| `host.enabled=false` 或共享模型被清空 | 返回空目录 | `PERMISSION_DENIED` | 立即中止，并发额度归还 |
-| 只改动未被撤销的模型 | 更新后目录 | 按新目录判定 | 继续运行 |
+| 「允许被控」关闭 | 返回空目录 | `PERMISSION_DENIED` | 全部中止，并发额度归还 |
+| `host.enabled=false` 或共享模型被清空 | 返回空目录 | `PERMISSION_DENIED` | 全部中止，并发额度归还 |
+| 仅移除部分共享模型 | 更新后目录 | 按新目录判定 | **只中止使用被移除模型的流**，其余继续运行 |
 
 关闭共享或撤销授权时，已经在跑的流**会被主动中止**而不是放任跑完：操作者刚表示本机不应再被远程使用，继续替对方消耗模型与之矛盾。借用方看到的是正常的 `cancelled` 结束（不是挂起），Host 的并发额度同时释放，因此之后重新开启不会被卡住。
+
+移除单个模型只影响使用它的调用，不会打断仍在共享的模型上的回复。设置页、CLI 与手改 JSON 文件走同一个入口（`ModelShareHost.applyPolicy`），三者的撤销行为一致。
 
 ## 工作原理
 

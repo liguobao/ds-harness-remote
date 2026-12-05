@@ -1985,14 +1985,18 @@ pong 回显 nonce。Heartbeat 不能携带业务数据。
 
 ## 模型共享 `model.share.v1`
 
-支持模型借出的 Host 在 `harness.transport.describe` 中声明 `model.share.v1`。以下 RPC 仅在既有 Noise 加密连接内调用；借出方以连接认证的设备身份检查本地规则，不接受请求指定设备身份。旧 Host 未声明该能力时，Client 不应假定其支持这些方法。
+支持模型借出的 Host 在 `harness.transport.describe` 中声明 `model.share.v1`。以下 RPC 仅在既有 Noise 加密连接内调用；借出方以连接认证的设备身份识别调用方，不接受请求指定设备身份。旧 Host 未声明该能力时，Client 不应假定其支持这些方法。
 
-- `model.share.list`：参数为严格空对象；返回 `{ enabled, models }`。`models` 只包含当前设备获授权的目录项：`id`（`provider::model`）、`provider`、`model`、`name`，以及可选的 `contextWindow`、`maxTokens`、`reasoningEfforts`、`inputModalities`。不返回 provider 配置或凭据。
-- `model.share.open`：参数为 `{ modelId, streamId, messages, system?, tools?, temperature?, maxTokens?, stop?, reasoningEffort? }`，禁止其他字段。`messages` 为非空数组；`system` 为字符串，`stop` 为字符串数组；`streamId` 为 1..128 字符，`modelId` 为 1..256 字符。Host 重新检查该设备的模型授权和共享并发上限，成功返回 `{ streamId }`；未授权或超限分别返回 `PERMISSION_DENIED` 或 `RATE_LIMITED`。模型调用不可自动重放。旧 Host 的严格 schema 不接受新增的 `system` 或 `stop` 参数，使用这些参数时两端须更新到支持它们的版本。
+授权边界不是按设备配置的模型规则：它复用 Host 插件既有的「是否允许被控」开关（`hostControl.enabled`）与 `host.enabled`。不允许被远程控制的 Host 也不出借模型，因此 `list` 与 `open` 都在每次调用时重新检查该开关。
+
+- `model.share.list`：参数为严格空对象；返回 `{ enabled, models }`。当 `host.enabled` 为假或该 Host 不允许被远程控制时，返回 `{ enabled: false, models: [] }`。`models` 只包含该 Host 当前共享的目录项：`id`（`provider::model`）、`provider`、`model`、`name`，以及可选的 `contextWindow`、`maxTokens`、`reasoningEfforts`、`inputModalities`。不返回 provider 配置或凭据。
+- `model.share.open`：参数为 `{ modelId, streamId, messages, system?, tools?, temperature?, maxTokens?, stop?, reasoningEffort? }`，禁止其他字段。`messages` 为非空数组；`system` 为字符串，`stop` 为字符串数组；`streamId` 为 1..128 字符，`modelId` 为 1..256 字符。Host 重新检查该模型是否仍在共享集合内、该 Host 是否允许被远程控制，以及共享并发上限；成功返回 `{ streamId }`。不允许被控或模型未共享返回 `PERMISSION_DENIED`，超限返回 `RATE_LIMITED`。模型调用不可自动重放。旧 Host 的严格 schema 不接受新增的 `system` 或 `stop` 参数，使用这些参数时两端须更新到支持它们的版本。
 - `model.share.chunk`：参数为 `{ streamId, waitMs? }`，`waitMs` 为 0..30000 毫秒整数。响应为 `{ streamId, chunks, done, finished? }`；`chunks` 是有序的 LLM 增量，`finished` 表示终态，包含 `reason` 和可选的安全 `failure`。流状态绑定连接；连接中断时调用方不得在新连接上继续读取旧流。
 - `model.share.close`：参数为 `{ streamId }`，返回 `{ closed: true }`，重复关闭可安全处理。取消发出后，并发名额须等底层模型流实际退出才释放。
 
-Host 每流最多缓存 512 KiB 的 JSON 增量或 512 项；超限取消调用，以 `MODEL_SHARE_BUFFER_LIMIT` 结束。所有连接合计最多保留 32 条未读取完毕或未关闭的流；超限拒绝新流并返回 `RATE_LIMITED`。连续 60 秒没有读取的流会被取消并回收；底层 provider 若尚未退出，仍占用并发名额。provider 原始失败信息不得直接向借用方转发。Host 可根据已知的结构化错误码或 HTTP 状态映射为 `MODEL_SHARE_AUTH`、`MODEL_SHARE_QUOTA`、`MODEL_SHARE_RATE_LIMIT`、`MODEL_SHARE_CONTEXT`、`MODEL_SHARE_MODEL_UNAVAILABLE`、`MODEL_SHARE_PROVIDER_UNAVAILABLE`；无法可靠分类时使用 `MODEL_SHARE_HOST_FAILED`。借用方只按已知分类码生成提示，不展示未知或旧 Host 发来的原始失败信息。详细使用说明见 [模型共享](model-sharing.md)。
+Host 每流最多缓存 512 KiB 的 JSON 增量或 512 项；超限取消调用，以 `MODEL_SHARE_BUFFER_LIMIT` 结束。所有连接合计最多保留 32 条未读取完毕或未关闭的流；超限拒绝新流并返回 `RATE_LIMITED`。连续 60 秒没有读取的流会被取消并回收；底层 provider 若尚未退出，仍占用并发名额。
+
+策略变化对运行中的流是**按模型选择性生效**的：关闭 `host.enabled`、清空共享集合或关闭「允许被控」时中止全部流；仅移除部分模型时，只中止使用这些模型、已不再获授权的流，使用仍被共享模型的流继续运行。被中止的流以 `finished.reason: "cancelled"` 正常结束，借用方不得在新连接上续读。provider 原始失败信息不得直接向借用方转发。Host 可根据已知的结构化错误码或 HTTP 状态映射为 `MODEL_SHARE_AUTH`、`MODEL_SHARE_QUOTA`、`MODEL_SHARE_RATE_LIMIT`、`MODEL_SHARE_CONTEXT`、`MODEL_SHARE_MODEL_UNAVAILABLE`、`MODEL_SHARE_PROVIDER_UNAVAILABLE`；无法可靠分类时使用 `MODEL_SHARE_HOST_FAILED`。借用方只按已知分类码生成提示，不展示未知或旧 Host 发来的原始失败信息。详细使用说明见 [模型共享](model-sharing.md)。
 
 ## 23. 错误码
 

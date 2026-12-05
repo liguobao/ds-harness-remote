@@ -187,6 +187,17 @@ export class ClientModeRuntime {
 
     const acquire = async (): Promise<{ remote: ConnectedRemote; signal: AbortSignal }> => {
       const closed = (): boolean => this.closed || this.remoteLifetime.signal.aborted
+      // Publishing the held connection here (not only at construction) keeps
+      // `borrowHeld` correct across the full lifecycle: after `release` the
+      // entry is gone, and the next acquisition of the *same* transport must
+      // re-register it. Otherwise a source that was disabled, whose Host went
+      // away, or whose catalog poll failed would reconnect and then be
+      // invisible to tool calls, which would open a competing connection and
+      // replace the stream.
+      const publish = (entry: { remote: ConnectedRemote; signal: AbortSignal }): { remote: ConnectedRemote; signal: AbortSignal } => {
+        this.borrowHeld.set(hostId, () => (held !== undefined && held.remote.client.getStats().connected ? held.remote : undefined))
+        return entry
+      }
       // Reuse the warm UI connection when it already points at this Host.
       if (this.connected?.target.deviceId === hostId) {
         return { remote: this.connected, signal: this.remoteLifetime.signal }
@@ -195,14 +206,14 @@ export class ClientModeRuntime {
       // rejects any RPC started on a closed client.
       if (held !== undefined) {
         if (!held.remote.client.getStats().connected) held = undefined
-        else return held
+        else return publish(held)
       }
       // Drop a stale in-flight acquisition for the same reason. Recreating it
       // is what makes a dropped connection recover on the next call instead of
       // failing forever ("cannot start after the remote client closed").
       if (holding !== undefined) {
         const settled = await holding.catch(() => undefined)
-        if (settled !== undefined && settled.remote.client.getStats().connected) return settled
+        if (settled !== undefined && settled.remote.client.getStats().connected) return publish(settled)
         holding = undefined
         held = undefined
       }
@@ -228,21 +239,13 @@ export class ClientModeRuntime {
             holding = undefined
           }
         })
-        return entry
+        return publish(entry)
       })().catch(error => {
         if (generation === acquiredGeneration) holding = undefined
         throw closed() ? new ClientModeError('CANCELLED', 'The Remote runtime is closed.') : error
       })
       return holding
     }
-
-    // [model-sharing] Let other tool calls join this transport's connection
-    // instead of opening a competing one. Registered once per transport and
-    // removed on `release`, so a withdrawn Host stops being offered.
-    this.borrowHeld.set(hostId, () => {
-      if (held !== undefined && held.remote.client.getStats().connected) return held.remote
-      return undefined
-    })
 
     return {
       hostId,
@@ -306,8 +309,10 @@ export class ClientModeRuntime {
         generation += 1
         held = undefined
         holding = undefined
-        // Stop offering this connection to tool calls before closing it.
-        if (this.borrowHeld.get(hostId) !== undefined) this.borrowHeld.delete(hostId)
+        // Stop offering this connection to tool calls before closing it. The
+        // query reads `held`, which is already cleared, so a stale registration
+        // left by a newer transport for the same Host is never removed here.
+        this.borrowHeld.delete(hostId)
         for (const [streamId, connection] of streams) {
           void connection.remote.client.rpc('model.share.close', { streamId }, connection.signal).catch(() => undefined)
         }

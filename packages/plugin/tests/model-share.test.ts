@@ -84,6 +84,69 @@ describe('lending revocation', () => {
     }
   })
 
+  it('revokes only the model that lost its share, leaving other streams running', async () => {
+    // Policy changes must be selective: removing one model may not abort a
+    // reply that is using a model which is still shared.
+    const store = await temporaryStore()
+    await store.write({
+      ...DEFAULT_STORE,
+      host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['p::a', 'p::b'] }] },
+    })
+    const signals = new Map<string, AbortSignal>()
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_p, id) => ({ id }),
+      stream: async function* (options) {
+        const model = options.model as string
+        const signal = options.signal as AbortSignal
+        signals.set(model, signal)
+        while (!signal.aborted) await new Promise(resolve => setTimeout(resolve, 5))
+      },
+    }
+    const host = new ModelShareHost(llm, store, undefined, 'a', { active: 0 })
+    try {
+      await host.open('a', { modelId: 'p::a', streamId: 'sa', messages: [{}] })
+      await host.open('a', { modelId: 'p::b', streamId: 'sb', messages: [{}] })
+      expect(host.concurrencySnapshot().active).toBe(2)
+
+      // Drop only p::a from the shared set.
+      const revoked = host.applyPolicy({
+        ...DEFAULT_STORE.host,
+        enabled: true,
+        rules: [{ models: ['p::b'] }],
+      })
+      expect(revoked).toBe(1)
+      await vi.waitFor(() => expect(signals.get('a')?.aborted).toBe(true))
+      // The still-shared model keeps its call alive.
+      expect(signals.get('b')?.aborted).toBe(false)
+      expect(host.hasActiveStreams()).toBe(true)
+
+      // Turning lending off entirely revokes whatever is left.
+      expect(host.applyPolicy({ ...DEFAULT_STORE.host, enabled: false, rules: [{ models: ['p::b'] }] })).toBe(1)
+      await vi.waitFor(() => expect(signals.get('b')?.aborted).toBe(true))
+    } finally {
+      host.closeAll()
+    }
+  })
+
+  it('drops the host from its owner when the connection closes', async () => {
+    // The registry must only hold live connections; otherwise every reconnect
+    // leaks an entry that later policy passes iterate.
+    const store = await temporaryStore()
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_p, id) => ({ id }),
+      stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } as StreamChunk },
+    }
+    const host = new ModelShareHost(llm, store, undefined, 'a', { active: 0 })
+    let closed = 0
+    host.setClosedHook(() => { closed += 1 })
+    host.closeAll()
+    expect(closed).toBe(1)
+  })
+
   it('stops lending and hides the catalog when the device may not be controlled', async () => {
     const store = await temporaryStore()
     await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, rules: [{ models: ['p::m'] }] } })

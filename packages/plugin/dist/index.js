@@ -94755,16 +94755,20 @@ var ClientModeRuntime = class {
     const streams = /* @__PURE__ */ new Map();
     const acquire = async () => {
       const closed = () => this.closed || this.remoteLifetime.signal.aborted;
+      const publish = (entry) => {
+        this.borrowHeld.set(hostId, () => held !== void 0 && held.remote.client.getStats().connected ? held.remote : void 0);
+        return entry;
+      };
       if (this.connected?.target.deviceId === hostId) {
         return { remote: this.connected, signal: this.remoteLifetime.signal };
       }
       if (held !== void 0) {
         if (!held.remote.client.getStats().connected) held = void 0;
-        else return held;
+        else return publish(held);
       }
       if (holding !== void 0) {
         const settled = await holding.catch(() => void 0);
-        if (settled !== void 0 && settled.remote.client.getStats().connected) return settled;
+        if (settled !== void 0 && settled.remote.client.getStats().connected) return publish(settled);
         holding = void 0;
         held = void 0;
       }
@@ -94789,17 +94793,13 @@ var ClientModeRuntime = class {
             holding = void 0;
           }
         });
-        return entry;
+        return publish(entry);
       })().catch((error62) => {
         if (generation === acquiredGeneration) holding = void 0;
         throw closed() ? new ClientModeError("CANCELLED", "The Remote runtime is closed.") : error62;
       });
       return holding;
     };
-    this.borrowHeld.set(hostId, () => {
-      if (held !== void 0 && held.remote.client.getStats().connected) return held.remote;
-      return void 0;
-    });
     return {
       hostId,
       hostName,
@@ -94862,7 +94862,7 @@ var ClientModeRuntime = class {
         generation += 1;
         held = void 0;
         holding = void 0;
-        if (this.borrowHeld.get(hostId) !== void 0) this.borrowHeld.delete(hostId);
+        this.borrowHeld.delete(hostId);
         for (const [streamId, connection] of streams) {
           void connection.remote.client.rpc("model.share.close", { streamId }, connection.signal).catch(() => void 0);
         }
@@ -116235,11 +116235,9 @@ var PluginControlRuntime = class {
     }
     const next = await binding.store.replaceIfUnchanged(normalizeStore2(raw.store), normalizeStore2(raw.expected));
     if (next === void 0) throw new ClientModeError("SETTINGS_CONFLICT", "Model sharing settings changed; reload them and try again.");
-    if (!next.host.enabled || next.host.rules.length === 0) {
-      try {
-        binding.revoke?.();
-      } catch {
-      }
+    try {
+      binding.applyPolicy?.(next.host);
+    } catch {
     }
     await binding.resync?.();
     return {
@@ -124336,6 +124334,9 @@ var ModelShareHost = class {
       const active2 = {
         streamId: request2.streamId,
         deviceId,
+        // The route is remembered so a policy change can decide whether *this*
+        // stream is still authorized instead of aborting all or nothing.
+        route: { provider: route.provider, model: route.model },
         chunks: [],
         bufferedBytes: 0,
         abort,
@@ -124508,6 +124509,29 @@ var ModelShareHost = class {
     }
     return streamIds.length;
   }
+  /**
+   * Apply a new lending policy to streams that are already running.
+   *
+   * This is the single entry point for "the policy changed, what happens to
+   * open streams?", used by the settings page, the CLI and the store watcher.
+   * A stream whose model is no longer authorized is aborted; a stream on a
+   * model that is still shared keeps running, so removing one model does not
+   * disturb replies using another.
+   */
+  applyPolicy(policy) {
+    if (!policy.enabled || policy.rules.length === 0) return this.revokeAll();
+    let revoked = 0;
+    for (const [streamId, active2] of [...this.streams]) {
+      if (grantAllows(policy, active2.route.provider, active2.route.model)) continue;
+      active2.abort.abort();
+      this.release(streamId);
+      revoked += 1;
+    }
+    if (revoked > 0) {
+      this.logger?.info("model-share: policy change revoked streams", { count: revoked });
+    }
+    return revoked;
+  }
   /** Whether any stream is currently bridged (used by the revocation watcher). */
   hasActiveStreams() {
     return this.streams.size > 0;
@@ -124527,7 +124551,16 @@ var ModelShareHost = class {
       this.streams.get(streamId)?.abort.abort();
       this.release(streamId);
     }
+    try {
+      this.onClosed?.();
+    } catch {
+    }
   }
+  /** Register the hook that unregisters this Host from its owner. */
+  setClosedHook(hook) {
+    this.onClosed = hook;
+  }
+  onClosed;
   /**
    * Single entry point used by the Host RPC router. The caller identity is the
    * one bound at construction (the authenticated connection peer), never a
@@ -130451,13 +130484,14 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
   const lendingConcurrency = { active: 0 };
   let borrowerSync;
   let borrowerSyncOnStale;
+  let borrowDispose;
   let modelShareStore;
   const modelShareHosts = /* @__PURE__ */ new Set();
-  const revokeLending = () => {
+  const applyLendingPolicy = (policy) => {
     let revoked = 0;
     for (const host of modelShareHosts) {
       try {
-        revoked += host.revokeAll();
+        revoked += host.applyPolicy(policy);
       } catch {
       }
     }
@@ -130498,6 +130532,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
     const subprocess = ctx.get("subprocess", false);
     const schedule = safeGetService2(ctx, "schedule") ?? safeGetService2(rootContext(ctx), "schedule");
     const createRuntimes = (nextConfig) => {
+      borrowDispose = void 0;
       const hostIdentities = new IdentityStore({
         directory: nextConfig.serverUrl === void 0 ? defaultIdentityDirectory : serverStorageDirectory(defaultIdentityDirectory, nextConfig.serverUrl, "host"),
         role: "host"
@@ -130517,6 +130552,9 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
           () => nextConfig.hostControl?.enabled !== false
         );
         modelShareHosts.add(host);
+        host.setClosedHook(() => {
+          modelShareHosts.delete(host);
+        });
         return host;
       } : void 0;
       const nextRuntime = new HostPluginRuntime(
@@ -130610,7 +130648,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
         void syncBorrowed();
         borrowerSync = () => syncBorrowed(true);
         activeStore.watch((next) => {
-          if (!next.host.enabled || next.host.rules.length === 0) revokeLending();
+          applyLendingPolicy(next.host);
           void syncBorrowed(true);
         });
         const syncTimer = setInterval(() => {
@@ -130629,6 +130667,11 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
           if (staleHosts.has(hostId)) return;
           staleHosts.add(hostId);
           void syncBorrowed(true).finally(() => staleHosts.delete(hostId));
+        };
+        borrowDispose = () => {
+          borrowerSync = void 0;
+          borrowerSyncOnStale = void 0;
+          borrower.close();
         };
       }
       return { runtime: nextRuntime, clientRuntime: nextClientRuntime };
@@ -130663,7 +130706,19 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
         await previousReplacement?.catch(() => void 0);
         if (closed) throw new Error("Remote plugin is closed");
         clientActive = false;
-        if (!next.modelShare?.enabled || next.hostControl?.enabled === false) revokeLending();
+        if (!next.modelShare?.enabled || next.hostControl?.enabled === false) {
+          for (const host of modelShareHosts) {
+            try {
+              host.revokeAll();
+            } catch {
+            }
+          }
+        }
+        try {
+          borrowDispose?.();
+        } catch {
+        }
+        borrowDispose = void 0;
         const shutdown = await Promise.allSettled([clientRuntime?.close(), runtime?.close()]);
         const failure4 = shutdown.find((result) => result.status === "rejected");
         if (failure4?.status === "rejected") throw failure4.reason;
@@ -130716,7 +130771,11 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
         // A settings write can switch lending off or clear the shared
         // models; abort streams already running so a revoked peer stops
         // consuming this machine immediately instead of at the next check.
-        revoke: revokeLending,
+        // A settings write can remove a shared model or switch lending
+        // off. Apply the resulting policy to streams already running: only
+        // those that lost authorization are aborted, so removing one model
+        // does not disturb a reply using another.
+        applyPolicy: applyLendingPolicy,
         describe: () => ({
           // A ClientModeRuntime is the prerequisite for the borrower sync
           // transport; without it borrowed models can never appear.
@@ -130777,6 +130836,11 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
       closed = true;
       clientActive = false;
       updateChecker.stop();
+      try {
+        borrowDispose?.();
+      } catch {
+      }
+      borrowDispose = void 0;
       for (const borrower of modelShareBorrowers.splice(0)) {
         try {
           borrower.close();
