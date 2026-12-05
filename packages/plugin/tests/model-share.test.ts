@@ -601,6 +601,40 @@ describe('image attachment remapping', () => {
     }
   })
 
+  it('does not open the remote call when cancelled while images are being copied', async () => {
+    // Copying can take a while; a cancel during it must not let the Host start
+    // a model request that is already abandoned.
+    const controller = new AbortController()
+    let releaseCopy!: () => void
+    const copied = new Promise<void>(resolve => { releaseCopy = resolve })
+    const opened: unknown[] = []
+    const adapter = new RemoteModelAdapter({
+      hostId: 'host-1',
+      hostName: 'Desk',
+      models: () => [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }],
+      list: async () => ({ enabled: true, models: [] }),
+      copyImage: async () => { await copied; return { attachmentId: 'sha256:hostside' } },
+      open: async (request: { streamId: string }) => { opened.push(request); return { streamId: request.streamId } },
+      drain: async () => ({ chunks: [], done: true }),
+      close: async () => undefined,
+    })
+    const messages = [{
+      role: 'user',
+      content: [{ type: 'image', attachment: { attachmentId: 'sha256:local', mediaType: 'image/png' } }],
+    }]
+    const iterator = adapter.stream({
+      provider: 'remote', model: 'p::m', messages, signal: controller.signal,
+    } as unknown as GenerateOptions)[Symbol.asyncIterator]()
+    const first = iterator.next()
+    // Cancel while the copy is pending, then let it finish.
+    controller.abort()
+    releaseCopy()
+    const result = await first
+
+    expect(result.value).toMatchObject({ type: 'finish', reason: { kind: 'aborted' } })
+    expect(opened).toHaveLength(0)
+  })
+
   it('replaces a local image reference with the one the Host minted', async () => {
     // A local attachmentId is a handle into this machine's storage; the Host
     // cannot resolve it and would answer ATTACHMENT_NOT_FOUND.
