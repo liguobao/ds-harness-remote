@@ -52,7 +52,7 @@ import type {
 import { AnimatedEllipsis } from '../ui/animated-ellipsis'
 import { BlurTargetView } from 'expo-blur'
 import { ChatImageProvider } from '../ui/chat-image'
-import { BlurHeaderFrame, GlassBackdrop, IconButton, TopBar } from '../ui/components'
+import { BlurHeaderFrame, GlassBackdrop, HeaderBlurSuppressor, IconButton, TopBar } from '../ui/components'
 import { KeyboardInset } from '../ui/keyboard-inset'
 import { decodeSessionMentionUri, markdownFilePath, MarkdownLinkProvider, openSafeExternalUrl, parseMarkdownBlocks } from '../ui/markdown'
 import { NavigationFocusProvider, useNavigationFocused } from '../ui/mention-popover'
@@ -626,6 +626,9 @@ export function ChatScreen({
         <NavigationFocusProvider value={active && (!sessionsOpen || splitNav)}>
           <KeyboardInset>
             <BlurTargetView ref={drawerGlassTarget} collapsable={false} style={styles.chatGlassFrame}>
+            {/* While the overlay drawer records this subtree, every header inside it
+                (conversation, empty state, bot mode, …) suspends its own BlurView. */}
+            <HeaderBlurSuppressor active={!splitNav && sessionsOpen}>
             <View
               key="chat-layout"
               collapsable={false}
@@ -682,6 +685,7 @@ export function ChatScreen({
                 />
               )}
             </View>
+            </HeaderBlurSuppressor>
             </BlurTargetView>
           </KeyboardInset>
         </NavigationFocusProvider>
@@ -2361,10 +2365,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
       <MarkdownLinkProvider onLinkPress={onOpenLink} onFilePress={openWorkspaceFile} canStatFiles={connected}>
       <TurnDiffProvider turns={currentSessionTurnDiffs} onOpenTurnDiff={hostWorkspaceGit && hostWorkspaceGitTurns && connected ? openTurnDiff : undefined}>
       <View style={styles.splitMain} {...swipeRightTouchProps}>
-        {/* Messages scroll beneath the frosted header; the trajectory view keeps its own fixed search bar below it.
-            While the non-inline drawer is open its glass overlay records this whole frame, so the header's
-            own BlurView steps aside (scrim stays) to keep a single recording source on screen. */}
-        <BlurHeaderFrame header={header} inset={trajectory} blurSuspended={!splitNav && sessionsOpen}>{headerHeight => <ChatErrorBoundary resetKey={session.sessionId}><Animated.View style={[{ flex: 1 }, { opacity: trajectoryMotion, transform: [{ translateY: trajectoryMotion.interpolate({ inputRange: [0, 1], outputRange: [resolveMotion('fullscreen', reduceMotion).translate, 0] }) }] }]}>{trajectory ? <ChatTrajectory key={session.sessionId} items={messages} renderImages={images => <ChatImages images={images} />} hasMore={historyHasMore} loading={historyLoadingOlder} loadOlder={() => void loadOlderHistory()} renderItem={item => <ChatItemView item={item} compact={false} busyAction={busy} onApproval={respondApproval} onQuestion={respondQuestion} />} /> : <>
+        {/* Messages scroll beneath the frosted header; the trajectory view keeps its own fixed search bar below it. */}
+        <BlurHeaderFrame header={header} inset={trajectory}>{headerHeight => <ChatErrorBoundary resetKey={session.sessionId}><Animated.View style={[{ flex: 1 }, { opacity: trajectoryMotion, transform: [{ translateY: trajectoryMotion.interpolate({ inputRange: [0, 1], outputRange: [resolveMotion('fullscreen', reduceMotion).translate, 0] }) }] }]}>{trajectory ? <ChatTrajectory key={session.sessionId} items={messages} renderImages={images => <ChatImages images={images} />} hasMore={historyHasMore} loading={historyLoadingOlder} loadOlder={() => void loadOlderHistory()} renderItem={item => <ChatItemView item={item} compact={false} busyAction={busy} onApproval={respondApproval} onQuestion={respondQuestion} />} /> : <>
         <BlurTargetView ref={conversationGlassTarget} collapsable={false} style={{ flex: 1 }}>
         <>
         {showSyncBanner && (

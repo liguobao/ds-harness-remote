@@ -67,15 +67,35 @@ export function Screen({ children, scroll = true, refreshing = false, onRefresh,
 
 const HeaderBlurTargetContext = createContext<RefObject<View | null> | undefined>(undefined)
 /**
- * True while a full-screen glass overlay (session drawer) is recording the layout
- * that contains this frame. The header then keeps only its scrim so the overlay's
- * BlurView never samples another BlurView — one recording source instead of two.
+ * True inside a `HeaderBlurSuppressor`: the subtree is being recorded by an outer
+ * glass overlay, so headers keep only their scrim. Deriving this from position in
+ * the tree (rather than a per-call-site prop) means a new screen added inside the
+ * recorded subtree suspends automatically instead of silently adding a second
+ * recording source.
  */
 const HeaderBlurSuspendedContext = createContext(false)
 const HeaderInsetContext = createContext(0)
 /** Set inside the TopBar's floating chips so icon buttons size themselves to the chip. */
 const FloatingChipContext = createContext(false)
 const FLOATING_CHIP_HEIGHT = 44
+
+/**
+ * Wrap the contents of a `BlurTargetView` that a full-screen glass overlay samples.
+ * While `active`, every `BlurHeaderFrame` header inside suspends its `BlurView` and
+ * keeps only the scrim, so the overlay records exactly one source. Suppression only
+ * accumulates: a nested frame can never re-enable a suspended header.
+ */
+export function HeaderBlurSuppressor({ active, children }: {
+  active: boolean
+  children: ReactNode
+}) {
+  const inherited = useContext(HeaderBlurSuspendedContext)
+  return (
+    <HeaderBlurSuspendedContext.Provider value={active || inherited}>
+      {children}
+    </HeaderBlurSuspendedContext.Provider>
+  )
+}
 
 /** Frosted backdrop shared by overlaid headers inside `BlurHeaderFrame`. */
 export function HeaderBlurBackdrop() {
@@ -155,16 +175,13 @@ export function useHeaderInset(): number {
  * Overlays `header` (normally a `TopBar`) on `children`, which scroll beneath
  * it and show through frosted. Scrollable children pad their content by
  * `useHeaderInset()` (or the render-prop argument); with `inset`, fixed
- * content is pushed below the header instead. `blurSuspended` drops the
- * header's BlurView (keeping its scrim) while an outer glass overlay records
- * this frame, so there is exactly one recording source on screen.
+ * content is pushed below the header instead.
  */
-export function BlurHeaderFrame({ header, children, inset = false, hasHeaderChip = false, blurSuspended = false }: {
+export function BlurHeaderFrame({ header, children, inset = false, hasHeaderChip = false }: {
   header: ReactNode
   children: ReactNode | ((headerHeight: number) => ReactNode)
   inset?: boolean
   hasHeaderChip?: boolean
-  blurSuspended?: boolean
 }) {
   const insets = useSafeAreaInsets()
   const styles = useThemedStyles(createStyles)
@@ -173,21 +190,19 @@ export function BlurHeaderFrame({ header, children, inset = false, hasHeaderChip
   const [height, setHeight] = useState((hasHeaderChip ? FLOATING_CHIP_HEIGHT + 2 * spacing.xs : 56) + resolveTopInset(insets.top))
   const contentInset = inset ? 0 : height
   return (
-    <HeaderBlurSuspendedContext.Provider value={blurSuspended}>
-      <View style={styles.screen}>
-        <BlurTargetView ref={blurTarget} style={styles.frameContent}>
-          {/* The blur records the target's inner native view, so the opaque background must live inside it. */}
-          <View style={[styles.screen, inset && { paddingTop: height }]}>
-            <HeaderInsetContext.Provider value={contentInset}>
-              {typeof children === 'function' ? children(contentInset) : children}
-            </HeaderInsetContext.Provider>
-          </View>
-        </BlurTargetView>
-        <View style={styles.frameHeader} onLayout={event => setHeight(event.nativeEvent.layout.height)}>
-          <HeaderBlurTargetContext.Provider value={blurTarget}>{header}</HeaderBlurTargetContext.Provider>
+    <View style={styles.screen}>
+      <BlurTargetView ref={blurTarget} style={styles.frameContent}>
+        {/* The blur records the target's inner native view, so the opaque background must live inside it. */}
+        <View style={[styles.screen, inset && { paddingTop: height }]}>
+          <HeaderInsetContext.Provider value={contentInset}>
+            {typeof children === 'function' ? children(contentInset) : children}
+          </HeaderInsetContext.Provider>
         </View>
+      </BlurTargetView>
+      <View style={styles.frameHeader} onLayout={event => setHeight(event.nativeEvent.layout.height)}>
+        <HeaderBlurTargetContext.Provider value={blurTarget}>{header}</HeaderBlurTargetContext.Provider>
       </View>
-    </HeaderBlurSuspendedContext.Provider>
+    </View>
   )
 }
 
