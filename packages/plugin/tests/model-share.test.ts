@@ -790,3 +790,77 @@ describe('borrower stale signal', () => {
     borrower.close()
   })
 })
+
+describe('borrower releases connections that never became a provider', () => {
+  async function runtimeFor(store: ModelShareStoreFile): Promise<BorrowerRuntime> {
+    return new BorrowerRuntime({ registerAdapter: () => { throw new Error('must not register') } }, store)
+  }
+
+  function stubTransport(list: () => Promise<{ enabled: boolean; models: readonly SharedModel[] }>, onRelease: () => void) {
+    return {
+      hostId: 'host-1',
+      hostName: 'DESK-TEST',
+      list,
+      open: async (request: { streamId: string }) => ({ streamId: request.streamId }),
+      drain: async () => ({ chunks: [], done: true }),
+      close: async () => undefined,
+      release: onRelease,
+    }
+  }
+
+  it('releases the list connection when the Host lends nothing', async () => {
+    // `list()` holds the connection it polls on. With no provider registered,
+    // `unregister` returns early, so this path must release explicitly or the
+    // connection survives until the runtime shuts down.
+    const store = await temporaryStore()
+    await store.update(current => ({
+      ...current,
+      borrower: { sources: { 'host-1': { enabled: true, models: [], hostName: 'DESK-TEST' } } },
+    }))
+    const borrower = await runtimeFor(store)
+    const release = vi.fn()
+    await borrower.refresh('host-1', 'DESK-TEST', stubTransport(async () => ({ enabled: false, models: [] }), release))
+    expect(borrower.describeBorrower()[0]?.outcome).toBe('host-disabled')
+    expect(release).toHaveBeenCalledTimes(1)
+    expect(borrower.activeHosts()).toEqual([])
+    borrower.close()
+  })
+
+  it('releases the list connection when the Host lends no selectable model', async () => {
+    const store = await temporaryStore()
+    await store.update(current => ({
+      ...current,
+      borrower: { sources: { 'host-1': { enabled: true, models: [], hostName: 'DESK-TEST' } } },
+    }))
+    const borrower = await runtimeFor(store)
+    const release = vi.fn()
+    await borrower.refresh('host-1', 'DESK-TEST', stubTransport(async () => ({ enabled: true, models: [] }), release))
+    expect(borrower.describeBorrower()[0]?.outcome).toBe('no-models')
+    expect(release).toHaveBeenCalledTimes(1)
+    borrower.close()
+  })
+
+  it('releases the list connection when the listing fails', async () => {
+    const store = await temporaryStore()
+    await store.update(current => ({
+      ...current,
+      borrower: { sources: { 'host-1': { enabled: true, models: [], hostName: 'DESK-TEST' } } },
+    }))
+    const borrower = await runtimeFor(store)
+    const release = vi.fn()
+    await borrower.refresh('host-1', 'DESK-TEST', stubTransport(async () => { throw new Error('unreachable') }, release))
+    expect(borrower.describeBorrower()[0]?.outcome).toBe('failed')
+    expect(release).toHaveBeenCalledTimes(1)
+    borrower.close()
+  })
+
+  it('releases when the source is disabled before any provider existed', async () => {
+    const store = await temporaryStore()
+    const borrower = await runtimeFor(store)
+    const release = vi.fn()
+    await borrower.refresh('host-1', 'DESK-TEST', stubTransport(async () => ({ enabled: true, models: [] }), release))
+    expect(borrower.describeBorrower()[0]?.outcome).toBe('disabled')
+    expect(release).toHaveBeenCalledTimes(1)
+    borrower.close()
+  })
+})

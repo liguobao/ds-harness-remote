@@ -152,6 +152,17 @@ export class ClientModeRuntime {
   }
   private readonly sessionTools = new RemoteSessionTools((hostId, signal, query) => this.withToolRemote(hostId, signal, query))
 
+  /**
+   * [model-sharing] Host device id → the connection its borrowing transport is
+   * currently holding, if any.
+   *
+   * A peer Host keeps one connection per device and closes the previous one
+   * (`CONNECTION_REPLACED`) when a second arrives. Remote tool calls run while
+   * a borrowed reply is still streaming, so they must join the connection the
+   * stream is on instead of opening their own.
+   */
+  private readonly borrowHeld = new Map<string, () => ConnectedRemote | undefined>()
+
   runSessionTool(operation: SessionToolOperation, args: unknown, signal: AbortSignal): Promise<unknown> {
     this.assertHostAuthorizationForDeviceDiscovery()
     if (this.closed) throw new ClientModeError('CANCELLED', 'The Remote runtime is closed.')
@@ -225,6 +236,14 @@ export class ClientModeRuntime {
       return holding
     }
 
+    // [model-sharing] Let other tool calls join this transport's connection
+    // instead of opening a competing one. Registered once per transport and
+    // removed on `release`, so a withdrawn Host stops being offered.
+    this.borrowHeld.set(hostId, () => {
+      if (held !== undefined && held.remote.client.getStats().connected) return held.remote
+      return undefined
+    })
+
     return {
       hostId,
       hostName,
@@ -287,6 +306,8 @@ export class ClientModeRuntime {
         generation += 1
         held = undefined
         holding = undefined
+        // Stop offering this connection to tool calls before closing it.
+        if (this.borrowHeld.get(hostId) !== undefined) this.borrowHeld.delete(hostId)
         for (const [streamId, connection] of streams) {
           void connection.remote.client.rpc('model.share.close', { streamId }, connection.signal).catch(() => undefined)
         }
@@ -775,6 +796,17 @@ export class ClientModeRuntime {
       this.assertRemoteCurrent(shared, activeSignal)
       const result = await query(shared, activeSignal)
       this.assertRemoteCurrent(shared, activeSignal)
+      this.assertHostAuthorizationForDeviceDiscovery()
+      return result
+    }
+    // [model-sharing] A borrowed reply may be streaming to this Host over the
+    // connection its transport holds. Joining that connection (instead of
+    // opening a competing one) keeps the stream alive: the Host would close it
+    // as soon as a second connection for this device arrived.
+    const borrowed = this.borrowHeld.get(targetDeviceId)?.()
+    if (borrowed !== undefined) {
+      const result = await query(borrowed, activeSignal)
+      activeSignal.throwIfAborted()
       this.assertHostAuthorizationForDeviceDiscovery()
       return result
     }

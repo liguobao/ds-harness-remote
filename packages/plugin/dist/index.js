@@ -94393,6 +94393,16 @@ var ClientModeRuntime = class {
     }
   }
   sessionTools = new RemoteSessionTools((hostId, signal, query) => this.withToolRemote(hostId, signal, query));
+  /**
+   * [model-sharing] Host device id → the connection its borrowing transport is
+   * currently holding, if any.
+   *
+   * A peer Host keeps one connection per device and closes the previous one
+   * (`CONNECTION_REPLACED`) when a second arrives. Remote tool calls run while
+   * a borrowed reply is still streaming, so they must join the connection the
+   * stream is on instead of opening their own.
+   */
+  borrowHeld = /* @__PURE__ */ new Map();
   runSessionTool(operation, args, signal) {
     this.assertHostAuthorizationForDeviceDiscovery();
     if (this.closed) throw new ClientModeError("CANCELLED", "The Remote runtime is closed.");
@@ -94456,6 +94466,10 @@ var ClientModeRuntime = class {
       });
       return holding;
     };
+    this.borrowHeld.set(hostId, () => {
+      if (held !== void 0 && held.remote.client.getStats().connected) return held.remote;
+      return void 0;
+    });
     return {
       hostId,
       hostName,
@@ -94518,6 +94532,7 @@ var ClientModeRuntime = class {
         generation += 1;
         held = void 0;
         holding = void 0;
+        if (this.borrowHeld.get(hostId) !== void 0) this.borrowHeld.delete(hostId);
         for (const [streamId, connection] of streams) {
           void connection.remote.client.rpc("model.share.close", { streamId }, connection.signal).catch(() => void 0);
         }
@@ -94905,6 +94920,13 @@ var ClientModeRuntime = class {
       this.assertRemoteCurrent(shared, activeSignal);
       const result = await query(shared, activeSignal);
       this.assertRemoteCurrent(shared, activeSignal);
+      this.assertHostAuthorizationForDeviceDiscovery();
+      return result;
+    }
+    const borrowed = this.borrowHeld.get(targetDeviceId)?.();
+    if (borrowed !== void 0) {
+      const result = await query(borrowed, activeSignal);
+      activeSignal.throwIfAborted();
       this.assertHostAuthorizationForDeviceDiscovery();
       return result;
     }
@@ -128677,11 +128699,18 @@ var BorrowerRuntime = class {
    */
   async refresh(hostId, hostName, transport) {
     if (this.closed) return;
+    const dropTransport = () => {
+      this.unregister(hostId);
+      try {
+        transport.release?.();
+      } catch {
+      }
+    };
     const { borrower } = await this.store.read();
     const source = borrower.sources[hostId];
     if (source === void 0 || !source.enabled) {
       this.states.set(hostId, { outcome: "disabled" });
-      this.unregister(hostId);
+      dropTransport();
       return;
     }
     let lent;
@@ -128689,7 +128718,7 @@ var BorrowerRuntime = class {
       const listed = await transport.list();
       if (!listed.enabled) {
         this.states.set(hostId, { outcome: "host-disabled" });
-        this.unregister(hostId);
+        dropTransport();
         return;
       }
       lent = listed.models;
@@ -128699,7 +128728,7 @@ var BorrowerRuntime = class {
         reason: "unavailable"
       });
       this.states.set(hostId, { outcome: "failed", error: error62 instanceof Error ? error62.message : String(error62) });
-      this.unregister(hostId);
+      dropTransport();
       return;
     }
     const bound = {
@@ -128715,6 +128744,25 @@ var BorrowerRuntime = class {
     await this.reconcile(hostId, hostName, bound, lent);
   }
   /**
+   * Withdraw a Host and make sure its transport's connection is dropped.
+   *
+   * `unregister` already releases the transport of a *registered* Host. When
+   * nothing was registered (first sync, or a Host that never lent anything),
+   * `unregister` returns early and the transport keeps the connection that
+   * `list()` opened, so this releases it directly. Streams still running on a
+   * previously registered transport are handled by `unregister`'s retire path.
+   */
+  releaseIfUnregistered(hostId, transport) {
+    if (this.registered.has(hostId)) {
+      this.unregister(hostId);
+      return;
+    }
+    try {
+      transport.release?.();
+    } catch {
+    }
+  }
+  /**
    * Reconcile one Host's provider with the models it currently lends.
    *
    * `models` is already filtered by the Host for this device. This method
@@ -128728,13 +128776,13 @@ var BorrowerRuntime = class {
     const providerId = providerIdForHost(hostId);
     if (source === void 0 || !source.enabled) {
       this.states.set(hostId, { outcome: "disabled" });
-      this.unregister(hostId);
+      this.releaseIfUnregistered(hostId, transport);
       return;
     }
     const selected = source.models.length === 0 ? models : models.filter((entry) => source.models.includes(entry.id));
     if (selected.length === 0) {
       this.states.set(hostId, { outcome: "no-models" });
-      this.unregister(hostId);
+      this.releaseIfUnregistered(hostId, transport);
       return;
     }
     const existing = this.registered.get(hostId);

@@ -34,7 +34,7 @@ describe('model sharing connection ownership', () => {
     const rpc = vi.fn((method: string): Promise<unknown> => method === 'model.share.open'
       ? Promise.reject(Object.assign(new Error('timeout'), { code: 'RPC_TIMEOUT' }))
       : Promise.resolve({ closed: true }))
-    const state = { closed: false, identity: {}, remoteLifetime: new AbortController(), connected: { target: { deviceId: 'host' }, client: { rpc } } }
+    const state = { closed: false, identity: {}, remoteLifetime: new AbortController(), borrowHeld: new Map(), connected: { target: { deviceId: 'host' }, client: { rpc } } }
     const transport = ClientModeRuntime.prototype.createModelShareTransport.call(state as unknown as ClientModeRuntime, 'host', 'Host')
     await expect(transport.open({ modelId: 'p::m', streamId: 'stream', messages: [{}] })).rejects.toMatchObject({ code: 'RPC_TIMEOUT' })
     expect(rpc.mock.calls.map(call => call[0])).toEqual(['model.share.open', 'model.share.close'])
@@ -44,7 +44,7 @@ describe('model sharing connection ownership', () => {
     const rpc = vi.fn((method: string): Promise<unknown> => method === 'model.share.open'
       ? new Promise(resolve => { finishOpen = resolve })
       : Promise.resolve({ closed: true }))
-    const state = { closed: false, identity: {}, remoteLifetime: new AbortController(), connected: { target: { deviceId: 'host' }, client: { rpc } } }
+    const state = { closed: false, identity: {}, remoteLifetime: new AbortController(), borrowHeld: new Map(), connected: { target: { deviceId: 'host' }, client: { rpc } } }
     const transport = ClientModeRuntime.prototype.createModelShareTransport.call(state as unknown as ClientModeRuntime, 'host', 'Host')
     const opening = transport.open({ modelId: 'p::m', streamId: 'stream', messages: [{}] })
     await vi.waitFor(() => expect(finishOpen).toBeTypeOf('function'))
@@ -59,7 +59,7 @@ describe('model sharing connection ownership', () => {
       : method === 'model.share.chunk' ? { streamId: params.streamId, chunks: [], done: false } : { closed: true })
     const background = { client: { rpc, getStats: () => ({ connected: true }), onClose: vi.fn(), close: vi.fn(async () => {}) } }
     const selectedRpc = vi.fn()
-    const state = { closed: false, identity: {}, remoteLifetime: new AbortController(), connected: undefined as unknown, connection: { connect: vi.fn(async () => background) } }
+    const state = { closed: false, identity: {}, remoteLifetime: new AbortController(), borrowHeld: new Map(), connected: undefined as unknown, connection: { connect: vi.fn(async () => background) } }
     const transport = ClientModeRuntime.prototype.createModelShareTransport.call(state as unknown as ClientModeRuntime, 'host', 'Host')
     await transport.open({ modelId: 'p::m', streamId: 'stream', messages: [{}] })
     state.connected = { target: { deviceId: 'host' }, client: { rpc: selectedRpc } }
@@ -81,7 +81,7 @@ describe('model sharing connection ownership', () => {
     const background = { client: { rpc, getStats: () => ({ connected: true }), onClose: vi.fn(), close: vi.fn(async () => {}) } }
     const connect = vi.fn(async () => background)
     // No warm UI connection for this Host: the borrower is on another device.
-    const state = { closed: false, identity: {}, remoteLifetime: new AbortController(), connected: undefined as unknown, connection: { connect } }
+    const state = { closed: false, identity: {}, remoteLifetime: new AbortController(), borrowHeld: new Map(), connected: undefined as unknown, connection: { connect } }
     const transport = ClientModeRuntime.prototype.createModelShareTransport.call(state as unknown as ClientModeRuntime, 'host', 'Host')
     await transport.open({ modelId: 'p::m', streamId: 'stream', messages: [{}] })
     await transport.list()
@@ -89,6 +89,47 @@ describe('model sharing connection ownership', () => {
     // One connection serves the whole stream: the poll must not replace it.
     expect(connect).toHaveBeenCalledTimes(1)
     expect(rpc.mock.calls.map(call => call[0])).toEqual(['model.share.open', 'model.share.list', 'model.share.chunk'])
+  })
+  it('runs remote tool calls on the borrowed connection while a stream is open', async () => {
+    // A remote tool call during a borrowed reply must not open a second
+    // connection: the Host closes the previous one for that device, which would
+    // abort the reply (same fault class as the periodic catalog poll).
+    const rpc = vi.fn(async (method: string, params: { streamId: string }) => method === 'model.share.open'
+      ? { streamId: params.streamId }
+      : method === 'model.share.chunk' ? { streamId: params.streamId, chunks: [], done: false }
+        : method === 'model.share.list' ? { enabled: true, models: [] }
+          : { closed: true })
+    const background = { target: { deviceId: 'host' }, client: { rpc, getStats: () => ({ connected: true }), onClose: vi.fn(), close: vi.fn(async () => {}) } }
+    const connect = vi.fn(async () => background)
+    const borrowHeld = new Map<string, () => unknown>()
+    const state = {
+      closed: false,
+      identity: {},
+      remoteLifetime: new AbortController(),
+      connected: undefined as unknown,
+      connection: { connect },
+      borrowHeld,
+      assertHostAuthorizationForDeviceDiscovery: () => undefined,
+      ensureIdentity: async () => undefined,
+    }
+    const transport = ClientModeRuntime.prototype.createModelShareTransport.call(state as unknown as ClientModeRuntime, 'host', 'Host')
+    await transport.open({ modelId: 'p::m', streamId: 'stream', messages: [{}] })
+
+    // The held connection is offered to tool calls, and joining it reuses the
+    // very connection the stream is on rather than connecting again.
+    const offered = borrowHeld.get('host')
+    expect(offered).toBeTypeOf('function')
+    expect(offered?.()).toBe(background)
+    const query = vi.fn(async () => 'ok')
+    const result = await (ClientModeRuntime.prototype as unknown as {
+      withToolRemote: (d: string, s: AbortSignal, q: unknown) => Promise<unknown>
+    }).withToolRemote.call(state, 'host', new AbortController().signal, query)
+    expect(result).toBe('ok')
+    expect(connect).toHaveBeenCalledTimes(1)
+
+    // Withdrawing the transport stops offering the connection.
+    transport.release?.()
+    expect(borrowHeld.has('host')).toBe(false)
   })
 })
 

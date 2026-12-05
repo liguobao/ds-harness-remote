@@ -117,11 +117,28 @@ export class BorrowerRuntime {
     },
   ): Promise<void> {
     if (this.closed) return
+    /**
+     * Drop a transport that will not be registered.
+     *
+     * `list()` runs on the transport's own held connection, so a poll that ends
+     * without a provider leaves that connection open. When nothing was
+     * registered yet, `unregister` returns early and `activeHosts()` never
+     * reports the Host, so the connection would survive until the runtime
+     * shuts down. Release it here instead.
+     */
+    const dropTransport = (): void => {
+      this.unregister(hostId)
+      try {
+        transport.release?.()
+      } catch {
+        // Releasing is best-effort; a failed close must not block the sync.
+      }
+    }
     const { borrower } = await this.store.read()
     const source = borrower.sources[hostId]
     if (source === undefined || !source.enabled) {
       this.states.set(hostId, { outcome: 'disabled' })
-      this.unregister(hostId)
+      dropTransport()
       return
     }
 
@@ -130,7 +147,7 @@ export class BorrowerRuntime {
       const listed = await transport.list()
       if (!listed.enabled) {
         this.states.set(hostId, { outcome: 'host-disabled' })
-        this.unregister(hostId)
+        dropTransport()
         return
       }
       lent = listed.models
@@ -141,7 +158,7 @@ export class BorrowerRuntime {
         reason: 'unavailable',
       })
       this.states.set(hostId, { outcome: 'failed', error: error instanceof Error ? error.message : String(error) })
-      this.unregister(hostId)
+      dropTransport()
       return
     }
 
@@ -163,6 +180,27 @@ export class BorrowerRuntime {
   }
 
   /**
+   * Withdraw a Host and make sure its transport's connection is dropped.
+   *
+   * `unregister` already releases the transport of a *registered* Host. When
+   * nothing was registered (first sync, or a Host that never lent anything),
+   * `unregister` returns early and the transport keeps the connection that
+   * `list()` opened, so this releases it directly. Streams still running on a
+   * previously registered transport are handled by `unregister`'s retire path.
+   */
+  private releaseIfUnregistered(hostId: string, transport: TransportLink): void {
+    if (this.registered.has(hostId)) {
+      this.unregister(hostId)
+      return
+    }
+    try {
+      transport.release?.()
+    } catch {
+      // Releasing is best-effort; a failed close must not block the sync.
+    }
+  }
+
+  /**
    * Reconcile one Host's provider with the models it currently lends.
    *
    * `models` is already filtered by the Host for this device. This method
@@ -178,7 +216,7 @@ export class BorrowerRuntime {
     // Not enabled locally: withdraw anything previously registered.
     if (source === undefined || !source.enabled) {
       this.states.set(hostId, { outcome: 'disabled' })
-      this.unregister(hostId)
+      this.releaseIfUnregistered(hostId, transport)
       return
     }
 
@@ -188,7 +226,7 @@ export class BorrowerRuntime {
 
     if (selected.length === 0) {
       this.states.set(hostId, { outcome: 'no-models' })
-      this.unregister(hostId)
+      this.releaseIfUnregistered(hostId, transport)
       return
     }
 
