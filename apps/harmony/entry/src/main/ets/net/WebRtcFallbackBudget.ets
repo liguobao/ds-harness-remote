@@ -60,12 +60,16 @@ export function resolveDataChannelWaitMs(localDefaultMs: number, serverBudgetMs:
  *
  * 主机自己就会在它的预算（12s）之后放弃协商，所以客户端一律在预算上加一段余量，
  * 别出现「我们刚放弃、主机 answer 后脚就到」的竞态；没有下发预算时用本地默认值。
+ *
+ * 预算与 DataChannel 等待同样夹在 2s..12s：控制通道自己的 `handshakeTimeoutMs`
+ * 只有 60s，照抄服务器下发的超大值（例如 60s）会让 answer 等待变成 64s，先被握手
+ * 定时器判死走 `fail()`，回退中继这条路径反而被预算本身堵掉。
  */
 export function resolveSignalWaitMs(localDefaultMs: number, serverBudgetMs: number): number {
   if (serverBudgetMs <= 0) {
     return localDefaultMs;
   }
-  const budget: number = Math.min(MAX_PROTOCOL_TIMEOUT_MS - SIGNAL_WAIT_SLACK_MS,
+  const budget: number = Math.min(MAX_SERVER_FALLBACK_BUDGET_MS,
     Math.max(MIN_SERVER_FALLBACK_BUDGET_MS, serverBudgetMs));
   return budget + SIGNAL_WAIT_SLACK_MS;
 }

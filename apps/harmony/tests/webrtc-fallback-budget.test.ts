@@ -150,7 +150,15 @@ describe('WebRTC fallback budget resolution', () => {
     expect(shared.resolveSignalWaitMs(16_000, 3_000)).toBe(7_000)
     // The old hard-coded 16s was exactly "12s host budget + 4s slack".
     expect(shared.resolveSignalWaitMs(16_000, 12_000)).toBe(16_000)
-    expect(shared.resolveSignalWaitMs(16_000, 30_000)).toBe(34_000)
+    expect(shared.resolveSignalWaitMs(16_000, 1)).toBe(6_000)
+  })
+
+  it('caps the answer wait at the same 2s..12s band as the DataChannel wait', () => {
+    // Anything past 12s would outlast the 60s control handshake budget and get
+    // killed by fail() instead of falling back to relay.
+    expect(shared.resolveSignalWaitMs(16_000, 30_000)).toBe(16_000)
+    expect(shared.resolveSignalWaitMs(16_000, 60_000)).toBe(16_000)
+    expect(shared.resolveSignalWaitMs(16_000, 2_147_483_647)).toBe(16_000)
   })
 })
 
@@ -412,5 +420,21 @@ describe('RelayTransport honours the server WebRTC fallback budget', () => {
     await vi.advanceTimersByTimeAsync(RENEWED_TICKET_DELAY_MS)
     await harness.done
     expect(harness.transport.lanSkipReason()).toContain('DataChannel 没打通（12000ms）')
+  })
+
+  it('still falls back to relay with a 60s budget and no answer', async () => {
+    // 60s is a legal server value; waiting 64s for signal.answer would trip the
+    // 60s control handshake timer and kill the connection before fallback.
+    const harness = await startConnection({ serverBudgetMs: 60_000, answer: false })
+    await vi.advanceTimersByTimeAsync(15_999)
+    expectStillDirect(harness)
+    await vi.advanceTimersByTimeAsync(1)
+    await vi.advanceTimersByTimeAsync(RENEWED_TICKET_DELAY_MS)
+    await harness.done
+    expect(harness.transport.transportKind()).toBe('relay')
+    expect(harness.transport.lanSkipReason()).toContain('没等到 signal.answer（16000ms）')
+    // Past the old 60s handshake deadline the link must still be alive.
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(harness.transport.transportKind()).toBe('relay')
   })
 })
