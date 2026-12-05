@@ -1,4 +1,4 @@
-import type { RemoteSession } from '../types'
+import type { ChatItem, RemoteSession } from '../types'
 import { strings } from '../locales/i18n'
 
 export type BotObject = Record<string, unknown>
@@ -937,4 +937,15 @@ export function botSessionOwnerKey(
 ): string | undefined {
   if (!scope || !selectedId || !targetSessionId) return undefined
   return `${scope}|epoch:${connectionEpoch}|${selectedId}|${targetSessionId}`
+}
+
+/** Hide usage-only rows and internal exchange turns while keeping pending approvals/questions visible. */
+export function filterVisibleBotMessages(
+  messages: readonly ChatItem[],
+  hidden: unknown,
+): ChatItem[] {
+  const hiddenTurns = new Set(Array.isArray(hidden) ? hidden.map(String) : [])
+  return messages.filter(item => !(item.kind === 'message' && item.usageOnly === true)
+    && (item.kind === 'approval' || item.kind === 'question'
+      || !(item.turn !== undefined && hiddenTurns.has(item.turn))))
 }

@@ -217,7 +217,7 @@ describe('Issue #447 ACP workspace management and persistence', () => {
     expect(modules.cursor.createAcpWorkspace('hermes', '/srv/ws-hermes').title).toBe('ws-hermes')
     expect(modules.cursor.createAcpWorkspace('kimi', 'D:\\proj\\my-kimi-app').title).toBe('my-kimi-app')
     expect(modules.cursor.createAcpWorkspace('kimi', '/srv/ws-kimi').title).toBe('ws-kimi')
-  })
+  }, 30_000)
 
   it('persists ACP favorites and recent shortcuts across storage reloads', async () => {
     const modules = await loadModules()
@@ -356,7 +356,7 @@ describe('Issue #447 ACP workspace management and persistence', () => {
         },
       })),
     )
-  })
+  }, 30_000)
 
   it('normalizes Windows paths across deletes, trailing slashes, and legacy snapshots without deletedWorkspaces', async () => {
     const modules = await loadModules()

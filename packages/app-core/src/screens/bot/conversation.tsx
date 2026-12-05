@@ -6,7 +6,7 @@ import { AccessibilityInfo, ActivityIndicator, FlatList, Keyboard, Pressable, Sc
 import { Image as ImageIcon, MessageCircle, Paperclip, Users, X } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import { BUILT_IN_PROMPTS, type CustomPrompt } from '../../services/storage'
-import { botMessageRequest, formatBotSubmission, isBotObject, object, objects, pausedWorksList, pendingBotRequests, text, type BotEntry, type BotRoom, type BotState, type BotRemoteClient, type BotObject, type BotOperation } from '../../services/bot-catalog'
+import { botMessageRequest, filterVisibleBotMessages, formatBotSubmission, isBotObject, object, objects, pausedWorksList, pendingBotRequests, text, type BotEntry, type BotRoom, type BotState, type BotRemoteClient, type BotObject, type BotOperation } from '../../services/bot-catalog'
 import {
   BOT_STAGED_IMAGE_TYPES,
   BOT_STAGED_MAX_BYTES,
@@ -752,12 +752,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     return [...inboxItems, ...pending]
   }, [inboxProjection, messages])
   const hidden = state.exchangeTurns[session.sessionId]
-  const visible = useMemo(() => {
-    const hiddenTurns = new Set(Array.isArray(hidden) ? hidden.map(String) : [])
-    return messages.filter(item => !(item.kind === 'message' && item.usageOnly === true)
-      && (item.kind === 'approval' || item.kind === 'question'
-        || !(item.turn !== undefined && hiddenTurns.has(item.turn))))
-  }, [messages, hidden])
+  const visible = useMemo(() => filterVisibleBotMessages(messages, hidden), [messages, hidden])
   const hostId = useAppStore(store => store.selectedDevice?.deviceId)
   const previousSectionsRef = useRef<readonly ChatSection[]>([])
   useEffect(() => { previousSectionsRef.current = [] }, [session.sessionId])

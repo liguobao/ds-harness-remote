@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { recoveryDelayMs } from '../src/adaptive-transport.js'
+import { AdaptiveTransport, recoveryDelayMs } from '../src/adaptive-transport.js'
 
 describe('recoveryDelayMs', () => {
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
 
   it('backs off into the full window after any disconnect', () => {
     const random = vi.spyOn(Math, 'random')
@@ -39,5 +42,41 @@ describe('recoveryDelayMs', () => {
     for (const attempt of [1, 2, 5, 99]) {
       expect(recoveryDelayMs(attempt, { reason: 'control-error' })).toBe(7_500)
     }
+  })
+})
+
+describe('AdaptiveTransport default socket factory', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('constructs sockets via globalThis.WebSocket by default', async () => {
+    const GlobalWebSocket = vi.fn(function Fake(this: { url: string }, url: string) {
+      this.url = url
+      return {
+        url,
+        readyState: 0,
+        binaryType: '',
+        onopen: null,
+        onmessage: null,
+        onerror: null,
+        onclose: null,
+        send: vi.fn(),
+        close: vi.fn(),
+      }
+    })
+    vi.stubGlobal('WebSocket', Object.assign(GlobalWebSocket, { OPEN: 1, CONNECTING: 0, CLOSING: 2, CLOSED: 3 }))
+    const transport = new AdaptiveTransport('wss://remote.example/ws/v1/connect', {
+      role: 'client',
+      deviceId: 'client-1',
+      accessToken: 'token',
+      targetDeviceId: 'host-1',
+      forceRelay: true,
+    })
+    const connecting = transport.connect()
+    expect(GlobalWebSocket).toHaveBeenCalledWith('wss://remote.example/ws/v1/connect')
+    await transport.close()
+    await expect(connecting).rejects.toThrow()
   })
 })
