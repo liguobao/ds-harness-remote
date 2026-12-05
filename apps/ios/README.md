@@ -53,3 +53,10 @@ Full build, signing and release documentation is in
 [docs/ios-build-and-release.md](../../docs/ios-build-and-release.md), and the
 Xcode Cloud signing workflow is in
 [docs/ios-xcode-cloud.md](../../docs/ios-xcode-cloud.md).
+
+## Contributing
+
+Application changes belong in `packages/app-core` and affect both platforms;
+read its [AGENTS.md](../../packages/app-core/AGENTS.md) first, especially the
+platform-branch rules. Changes in this directory are limited to native
+modules, configuration, extensions, the entry point and signing.
