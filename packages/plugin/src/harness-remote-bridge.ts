@@ -728,6 +728,7 @@ export class HarnessRemoteBridge {
     let source: AsyncIterable<unknown>
     try {
       let payload = normalizeWorkspaceChangesPayload(params.endpoint, params.payload, this.harnessVersion)
+      payload = stripRemoteSessionFollowActivation(params.endpoint, payload)
       const messageFileWatch = params.endpoint === 'workspaceFiles/changes' && isMessageFilePath(requestArgs(params.payload).path)
       if (messageFileWatch) {
         payload = await this.resolveMessageFilePayload(params.payload, params.endpoint, controller.signal)
@@ -1307,6 +1308,21 @@ function normalizeWorkspaceChangesPayload(endpoint: string, payload: unknown, ha
   if (endpoint !== 'workspaceFiles/changes' || !requiresWorkspaceChangePath(harnessVersion)) return payload
   if (!isRecord(payload) || !isRecord(payload.args) || Object.hasOwn(payload.args, 'path')) return payload
   return { ...payload, args: { ...payload.args, path: '.' } }
+}
+
+/**
+ * A Remote follow may ask the Host to activate a cold Session. Activation
+ * resumes an Agent owned by the requesting connection, so closing the Remote
+ * viewer disposes it and publishes `api-session/removed`, which retires the
+ * Host's own view of that Session. Keep Remote follows passive; explicit
+ * prompts still resolve an Agent on demand.
+ */
+function stripRemoteSessionFollowActivation(endpoint: string, payload: unknown): unknown {
+  if (endpoint !== 'session/follow' || !isRecord(payload) || !isRecord(payload.args)) return payload
+  const request = payload.args.request
+  if (!isRecord(request) || !Object.hasOwn(request, 'activate')) return payload
+  const { activate: _activate, ...rest } = request
+  return { ...payload, args: { ...payload.args, request: rest } }
 }
 
 /**

@@ -1219,6 +1219,8 @@ stream id、取消和断开清理均按 `connectionId` 隔离。
 `origin: 'subagent'` 的会话使用 `{ kind: 'subagent', parentSessionId, childSessionId, mode }`；
 普通会话和 fork 会话使用 `{ kind: 'session', sessionId }`。`parentSessionId` 也表示 fork
 来源，不能单独作为 subagent 判据；Host 的 origin/parent 校验失败不得通过地址降级绕过。
+Host 忽略 Remote `session/follow` 的 `activate`：只读浏览不得为请求连接激活或接管 Session，
+显式发送 Prompt 时仍由 Host 按官方流程按需解析 Agent。
 
 Host 对每个 item 发送 `harness.remote.frame`：
 
