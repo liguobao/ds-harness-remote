@@ -144,6 +144,8 @@ cd android
 ./gradlew assembleDebug
 ```
 
+When invoking Gradle `:app:assembleRelease` directly after editing workspace packages such as `packages/app-core`, run `pnpm --filter @dsh-remote/android run clean:js-bundle` first (`createBundleReleaseJsAndAssets` excludes `node_modules` and can otherwise reuse a stale bundle; `android`/`build` already clear it via `prepare:workspace`). Verify freshness by comparing the hash of `assets/index.android.bundle` inside the APK (Hermes bytecode stores ASCII strings directly and CJK strings as UTF-16LE).
+
 ## Structure
 
 ```text

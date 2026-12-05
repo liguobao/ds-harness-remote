@@ -52,6 +52,15 @@ function normalizeMs(value: unknown, range: Range, label: string): number {
   return candidate
 }
 
+export function parseWebrtcFallbackTimeoutMs(value: number | string | undefined): number | undefined {
+  if (value === undefined || (typeof value === 'string' && value.trim() === '')) return undefined
+  const timeoutMs = Number(value)
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) {
+    throw new Error('Invalid DSH_SERVER_WEBRTC_FALLBACK_TIMEOUT_MS: expected an integer between 1 and 2147483647.')
+  }
+  return timeoutMs
+}
+
 export function normalizeHelloTimeoutMs(value: unknown): number {
   return normalizeMs(value, HELLO_TIMEOUT_MS_RANGE, 'DSH_SERVER_HELLO_TIMEOUT_MS')
 }

@@ -35,6 +35,19 @@ describe('PluginControlRuntime settings setup', () => {
     expect(settings.get().logLevel).toBe('info')
   })
 
+  it('reflects live remoteToolsEnabled updates in status after settings.development.set', async () => {
+    const settings = settingsBinding({})
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, undefined))
+    expect(await handler('status', {}, signal())).toMatchObject({ ok: true, value: { remoteToolsEnabled: true } })
+    expect(await handler('settings.development.set', { remoteToolsEnabled: false }, signal())).toMatchObject({
+      ok: true,
+      value: { config: { remoteTools: { enabled: false } } },
+    })
+    expect(await handler('status', {}, signal())).toMatchObject({ ok: true, value: { remoteToolsEnabled: false } })
+    expect(await handler('settings.development.set', { remoteToolsEnabled: true }, signal())).toMatchObject({ ok: true })
+    expect(await handler('status', {}, signal())).toMatchObject({ ok: true, value: { remoteToolsEnabled: true } })
+  })
+
   it('keeps pairing on local Host control and refuses Host-only role escalation', async () => {
     const directory = await temporaryDirectory()
     const settings = settingsBinding({ serverUrl: 'https://dsh.r2049.cn' })

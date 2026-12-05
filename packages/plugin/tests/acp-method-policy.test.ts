@@ -75,7 +75,7 @@ describe('ACP method policy', () => {
     }
 
     expect(() => parseAcpCall('process/exec', {})).toThrow(RpcError)
-    for (const method of ['toString', 'constructor', '__proto__']) {
+    for (const method of ['toString', 'constructor', '__proto__', 'dsh/setMode']) {
       expect(() => parseAcpCall(method, {})).toThrow(RpcError)
     }
     expect(() => parseAcpCall('session/prompt', {

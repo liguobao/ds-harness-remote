@@ -1,63 +1,11 @@
-# 共享应用代码规范（packages/app-core）
+# Shared Mobile Core Guide for Agents (`packages/app-core`)
 
-本包是 Android 与 iOS 两端的全部应用代码：`src/`、`App.tsx`、渲染器构建脚本与测试。
-`apps/android` 和 `apps/ios` 只是薄外壳（入口、`app.json`、原生配置、平台插件）。
+Android 与 iOS 共享应用代码、离线渲染器与测试；**改动影响两端**，提交前须确认 iOS 成立。Expo SDK 57 见 <https://docs.expo.dev/versions/v57.0.0/>；全局约束见 [AGENTS.md](../../AGENTS.md)。
 
-**改这里的任何代码都同时影响两端。** 提交前请确认 iOS 侧也成立，iOS 最容易漏。
-
-先读版本化文档再写代码：<https://docs.expo.dev/versions/v57.0.0/>
-
-## 平台分支规则
-
-共享代码里不能假设 Android。写平台差异用 `Platform.OS`，并且遵循下面已核实的结论：
-
-- **需要守卫**：`ToastAndroid`（iOS 下只 `console.warn`，用户收不到任何反馈）、
-  `FileSystem.StorageAccessFramework`（iOS 直接 reject）、`expo-intent-launcher`、
-  `NativeModules.DshRemoteDownloads`、`PermissionsAndroid`。
-- **不需要守卫**：`BackHandler`（iOS 是空实现）、`AppRegistry.registerHeadlessTask`
-  （iOS 下注册后永不触发）、`requireOptionalNativeModule`（iOS 返回 `null`，各
-  工厂自带降级路径）、`src/services/foreground-service.ts`（9 个方法内部都已
-  `Platform.OS !== 'android'` 提前返回）、`collapsable`、`blurMethod` 等
-  Android 专属 props（iOS 忽略）。
-- **iOS 专属时序**：RN `Modal` 的 `onDismiss` 只在 iOS 触发。弹层关闭后再开
-  picker 必须等 dismiss 完成，否则 UIKit 静默不弹。`src/screens/chat/modal-action-queue.ts`
-  和 `src/screens/chat/confirm-dialog.tsx` 是现成的两种写法，照着用。
-
-## 设备身份
-
-`src/services/storage.ts` 按 `Platform.OS` 生成 `platform` 与设备名，并在读到与当前
-平台不符的旧记录时就地修正（保留 `deviceId` 与密钥）。不要把 `platform` 写死成
-`'android'`——服务端会按这个值展示设备类型。`src/types.ts` 的联合类型要同步。
-
-## 生成目录
-
-`src/generated/` 由 `scripts/build-*.mjs` 产出，已忽略，不提交；Metro 必需。
-
-```bash
-pnpm --filter @dsh-remote/app-core run build:renderers
-```
-
-未设置 `DSH_INTELLIGENT_UI_RENDERER_BUNDLE` 时 Intelligent UI 只会生成禁用 stub：
-Release 仍可编译，但卡片不渲染。CI 通过固定 commit + 文件 hash 校验该渲染器来源。
-
-## 依赖边界
-
-- 本包的 `dependencies` 只放纯 JS 库（xterm、markdown-it、mermaid、pdfjs、zustand 等）。
-- `react`、`react-native`、`expo-*` 等由宿主应用提供，放在 `peerDependencies`，
-  避免两端装出两份实例。
-- `expo-intent-launcher` 是 Android 专属，列为 optional peer；只在守卫分支里用。
-- 新增原生依赖要同时加进 `apps/android` 和 `apps/ios` 的 `dependencies`，
-  否则另一端 autolinking 拿不到。
-
-## 版本
-
-`version` 必须与仓库根、`apps/android`、`apps/ios` 一致，`release.yml` 会校验。
-
-## 自检
-
-```bash
-pnpm --filter @dsh-remote/app-core check   # 渲染器 + 数据面校验 + tsc
-pnpm --filter @dsh-remote/app-core test
-```
-
-测试套件（`tests/`）属于本包，`pnpm -r test` 只会跑这一份，两端不重复执行。
+- **平台守卫与时序**：禁假设 Android，用 `Platform.OS` 守卫 `ToastAndroid`、`FileSystem.StorageAccessFramework`、`expo-intent-launcher`、`NativeModules.DshRemoteDownloads` 与 `PermissionsAndroid`。`Modal.onDismiss` 仅 iOS 触发，关弹层后再开 picker 必等 dismiss 完成（复用 `modal-action-queue.ts` / `confirm-dialog.tsx`）。
+- **身份与依赖**：`src/services/storage.ts` 按 `Platform.OS` 设 `platform` 并就地修正旧记录，禁写死 `'android'`，同步 `src/types.ts`。新增原生依赖须同步写入 `apps/android` 与 `apps/ios`。
+- **渲染产物与安全**：`check`/`test` 会写 `src/generated/`（严格只读勘察直跑 `vitest run`）；无 `DSH_INTELLIGENT_UI_RENDERER_BUNDLE` 时 Intelligent UI 退化为禁用 stub。Mermaid 经禁网 CSP WebView 渲染后须白名单正则重建再交 `react-native-svg`（防 Android 闪退），`foreignObject` 仅 `javaScriptEnabled={false}` 全屏；PDF 禁脚本/外链/明文缓存；Markdown 图仅复用授权 `workspaceFiles` 内存预览，禁本机路径与自动外链。
+- **草稿、隔离与认证**：`composer-gate.ts` 可编辑性与 `connected` 解耦，非 `connected` 时 `sendMessage` 返 `'rejected'`（禁走清草稿的 `'kept'`）；`browse-memory` 按 Server/账号/Host identity 加密隔离（Bot 草稿仅内存）；外部打开经独立 `externalOpenRevision` 切回 Agent 模式，未知 Host/Session 报错不回退；扫码登录限点击触发、同源 `/api/v1/auth/` 且 `complete` 即停轮询。
+- **DS-Bot、活动坞、取消与多语言**：取消统一查 `signal.aborted`；活动坞（`job/list|follow`）按当前 `sessionId` 只读订阅并在切换时取消。`BotRemoteClient` 绑连接代次并核对官方 Session catalog（禁建虚拟持久化会话），`/btw` 失败不退回普通 Prompt，卡片禁执行模型 HTML/JS，`src/vendor/ds-bot/` 保原样与 Apache-2.0。界面文案同步更新 `src/locales/` 全部 9 语言。
+- **动效与响应式**：弹层与切换用 `src/ui/motion.ts`（含 reduced-motion 降级）与 `SheetModal`（遮罩淡入 + 不透明面板位移 + 退场保末次快照）；`src/ui/responsive.ts` 适配自动旋转与宽屏双栏（≥760 dp 启用内联 `HostSessionsDrawer`）。
+- **自检**：`pnpm --filter @dsh-remote/app-core check` 与 `pnpm --filter @dsh-remote/app-core test`。

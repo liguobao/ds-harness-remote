@@ -1,4 +1,4 @@
-import { reduceCodexTimelineFrame } from '@dsh-remote/client-core'
+import { parseCodexTokenUsage, reduceCodexTimelineFrame } from '@dsh-remote/client-core'
 import { friendlyError } from '../lib/errors'
 import { strings as zhCN } from '../locales/i18n'
 import {
@@ -108,7 +108,23 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
                 ...existing,
                 ...incoming,
                 ...(incoming.title === undefined && existing.title !== undefined ? { title: existing.title } : {}),
-                ...(incoming.projections === undefined && existing.projections !== undefined ? { projections: existing.projections } : {}),
+                // Key-wise projection merge: a catalog echo carries a partial
+                // summary snapshot and must not wipe live-only keys such as the
+                // ACP usage_update contextPressure or the inbox projection.
+                ...(incoming.projections === undefined && existing.projections !== undefined
+                  ? { projections: existing.projections }
+                  : existing.projections !== undefined || incoming.projections !== undefined
+                    ? {
+                        projections: {
+                          ...existing.projections,
+                          ...incoming.projections,
+                          values: {
+                            ...existing.projections?.values,
+                            ...incoming.projections?.values,
+                          },
+                        },
+                      }
+                    : {}),
               }
           return {
             sessions: existing === undefined
@@ -276,8 +292,15 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
       if (timeline === undefined) return
       let next = timeline
       let framePermission: ReturnType<typeof codexPermissionPresetFromResponse>
+      let codexUsage: ReturnType<typeof parseCodexTokenUsage>
       for (const frame of frames) {
         framePermission = codexPermissionPresetFromResponse(frame.params) ?? framePermission
+        if (frame.method === 'thread/tokenUsage/updated') {
+          // CodeX sessions stream the raw app-server frames to this client;
+          // usage never enters the timeline reducer, so it is folded into the
+          // session projections here — same shapes the other backends publish.
+          codexUsage = parseCodexTokenUsage(frame.params) ?? codexUsage
+        }
         if (frame.method === 'turn/completed') {
           const turnId = stringValue(record(record(frame.params).turn).id)
           if (turnId !== undefined) runtime.markCodexTurnCompleted(next.session.nativeId, turnId)
@@ -289,9 +312,9 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         }
         next = reduceCodexTimelineFrame(next, frame)
       }
-      // Unknown notifications (usage, heartbeats, etc.) do not invalidate the
+      // Unknown notifications (heartbeats, etc.) do not invalidate the
       // list. Publish an ordered burst once rather than synchronously per delta.
-      if (next === timeline && framePermission === undefined) return
+      if (next === timeline && framePermission === undefined && codexUsage === undefined) return
       runtime.activeCodexTimeline = next
       const previousItems = new Map(timeline.items.map(item => [item.id, item]))
       const live = codexItemsToChat(next.items.filter(item => previousItems.get(item.id) !== item))
@@ -302,9 +325,22 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         const session = framePermission === undefined
           ? updateCodexSession(current, next.session)
           : withCodexPermission(updateCodexSession(current, next.session), framePermission)
+        const withUsage = codexUsage === undefined ? session : {
+          ...session,
+          projections: {
+            ...session.projections,
+            values: {
+              ...session.projections?.values,
+              tokenUsage: codexUsage.tokenUsage,
+              // Explicit null clears a stale window share: projection stores
+              // merge values, so omission would keep the previous reading.
+              contextPressure: codexUsage.contextPressure ?? null,
+            },
+          },
+        }
         return {
-          sessions: state.sessions.map(item => item.sessionId === session.sessionId ? session : item),
-          selectedSession: state.selectedSession?.sessionId === session.sessionId ? session : state.selectedSession,
+          sessions: state.sessions.map(item => item.sessionId === session.sessionId ? withUsage : item),
+          selectedSession: state.selectedSession?.sessionId === session.sessionId ? withUsage : state.selectedSession,
           ...(live.length === 0 ? {} : { messages: {
             ...state.messages,
             [session.sessionId]: mergeCodexLive(state.messages[session.sessionId] ?? [], live),

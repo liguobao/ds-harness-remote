@@ -1,4 +1,4 @@
-import { StyleSheet } from 'react-native'
+import { Platform, StyleSheet } from 'react-native'
 import {
   compactType,
   DEFAULT_CHAT_APPEARANCE,
@@ -22,6 +22,7 @@ export function createStyles(
     splitRoot: { flex: 1 },
     splitRootWide: { flexDirection: 'row' },
     splitSidebar: { width: 300, maxWidth: '38%', backgroundColor: colors.surface },
+    splitSidebarWide: { width: 320 },
     splitMain: { flex: 1, minWidth: 0 },
     permissionChip: { minWidth: 0, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, height: 32, borderRadius: radius.pill, backgroundColor: colors.primarySoft, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator },
     permissionChipDisabled: { opacity: 0.52 },
@@ -729,8 +730,8 @@ export function createStyles(
     },
     composerInputEmpty: {
       height: 36,
-      paddingTop: 0,
-      paddingBottom: 0,
+      // The iPad's multiline placeholder starts at the top text inset.
+      ...(Platform.OS === 'ios' && Platform.isPad ? {} : { paddingTop: 0, paddingBottom: 0 }),
     },
 
     sendButton: {

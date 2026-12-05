@@ -188,6 +188,11 @@ jobs:
         run: |
           node scripts/verify-dsh-plugin.mjs
 
+      - name: Check repository contracts and static architecture
+        run: |
+          node scripts/check-repository-contracts.mjs
+          node --test scripts/check-repository-contracts.test.mjs
+
       - name: Run tests
         run: pnpm -r test
 

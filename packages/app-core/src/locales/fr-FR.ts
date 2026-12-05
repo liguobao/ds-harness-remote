@@ -873,7 +873,7 @@ const frFR = {
     identityChangedError: "L’identité de sécurité de l’appareil a changé et la confiance automatique a été interrompue pour protéger vos données. Effacez les données locales dans les Paramètres ou reliez l’appareil.",
     loadFailed: "Impossible de charger les détails de l’appareil. Vérifiez votre connexion réseau et actualisez pour réessayer.",
   },
-  sessionInfo: { title: "Informations sur les conversations", workspaceInfo: "Informations sur l'espace de travail", host: "Hôte", workspaceDirectory: "Répertoire de l'espace de travail", sessionDirectory: "Répertoire des conversations" },
+  sessionInfo: { title: "Informations sur les conversations", workspaceInfo: "Informations sur l'espace de travail", host: "Hôte", workspaceDirectory: "Répertoire de l'espace de travail", sessionDirectory: "Répertoire des conversations", usageTitle: 'Consommation de jetons', usageSent: 'Envoyés', usageReceived: 'Reçus', usageCacheRate: 'Part de lecture en cache', usageContextWindow: 'Fenêtre de contexte', usageUnavailable: 'Pas encore de données d\'usage' },
   sessions: {
     archive: "Archiver la conversation",
     archiveTitle: "Archiver cette conversation ?",

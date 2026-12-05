@@ -317,7 +317,7 @@ DS Bot は DeepSeek Harness（dsh）を bot として利用できるようにす
 
 <p align="center">
   <a href="https://github.com/liguobao/ds-harness-remote/graphs/contributors">
-    <img src="https://contrib.rocks/image?repo=liguobao/ds-harness-remote&max=30" alt="コントリビューター一覧" />
+    <img src="https://contrib.rocks/image?repo=liguobao/ds-harness-remote&max=100" alt="コントリビューター一覧" />
   </a>
 </p>
 

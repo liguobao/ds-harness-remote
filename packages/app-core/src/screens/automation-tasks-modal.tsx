@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Dimensions,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -54,6 +55,7 @@ import {
 import { strings } from '../locales/i18n'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { continuousRadius } from '../ui/platform-style'
+import { resolveTopInset } from '../ui/responsive'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 
@@ -117,6 +119,7 @@ export function AutomationTasksModal({
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const insets = useSafeAreaInsets()
+  const topInset = resolveTopInset(insets.top)
 
   const tasks = useAppStore(state => state.scheduleTasks)
   const loading = useAppStore(state => state.scheduleLoading)
@@ -878,7 +881,7 @@ export function AutomationTasksModal({
 
   return (
     <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={handleRequestClose}>
-      <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      <View style={[styles.container, { paddingTop: Platform.OS === 'ios' && Platform.isPad ? Math.max(topInset, 44) : topInset, paddingBottom: insets.bottom }]}>
         {/* Unsupported Backend View */}
         {isNonNativeBackend ? (
           <View style={styles.flex}>

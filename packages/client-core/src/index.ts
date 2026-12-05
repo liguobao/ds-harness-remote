@@ -268,6 +268,7 @@ export type { EventPayload, RemoteEventName, RemoteTransport }
 export * from './remote-gateway.js'
 export * from './harness-alpha-client.js'
 export * from './codex-client.js'
+export * from './codex-usage.js'
 export * from './acp-client.js'
 export * from './transport-upgrader.js'
 export * from './attention-client.js'

@@ -881,7 +881,7 @@ const ruRU = {
     identityChangedError: 'Идентификация безопасности устройства изменилась, и автоматическое доверие остановлено для защиты ваших данных. Очистите локальные данные в настройках или привяжите устройство заново.',
     loadFailed: 'Не удалось загрузить сведения об устройстве. Проверьте подключение к сети и обновите страницу.',
   },
-  sessionInfo: { title: 'Сведения о диалоге', workspaceInfo: 'Сведения о рабочей области', host: 'Хост', workspaceDirectory: 'Каталог рабочей области', sessionDirectory: 'Каталог диалога' },
+  sessionInfo: { title: 'Сведения о диалоге', workspaceInfo: 'Сведения о рабочей области', host: 'Хост', workspaceDirectory: 'Каталог рабочей области', sessionDirectory: 'Каталог диалога', usageTitle: 'Расход токенов', usageSent: 'Отправлено', usageReceived: 'Получено', usageCacheRate: 'Доля чтения из кэша', usageContextWindow: 'Окно контекста', usageUnavailable: 'Данных о расходе пока нет' },
   sessions: {
     archive: 'Архивировать диалог',
     archiveTitle: 'Архивировать этот диалог?',

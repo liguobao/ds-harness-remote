@@ -873,7 +873,7 @@ const deDE = {
     identityChangedError: "Die Sicherheitsidentität des Geräts hat sich geändert, weshalb das automatische Vertrauen zum Schutz Ihrer Daten gestoppt wurde. Löschen Sie die lokalen Daten in den Einstellungen oder binden Sie das Gerät neu.",
     loadFailed: "Gerätedetails konnten nicht geladen werden. Überprüfen Sie Ihre Netzwerkverbindung und aktualisieren Sie die Ansicht.",
   },
-  sessionInfo: { title: "Gesprächsinfo", workspaceInfo: "Informationen zum Arbeitsbereich", host: "Gastgeber", workspaceDirectory: "Arbeitsbereichsverzeichnis", sessionDirectory: "Konversationsverzeichnis" },
+  sessionInfo: { title: "Gesprächsinfo", workspaceInfo: "Informationen zum Arbeitsbereich", host: "Gastgeber", workspaceDirectory: "Arbeitsbereichsverzeichnis", sessionDirectory: "Konversationsverzeichnis", usageTitle: 'Token-Nutzung', usageSent: 'Gesendet', usageReceived: 'Empfangen', usageCacheRate: 'Cache-Leseanteil', usageContextWindow: 'Kontextfenster', usageUnavailable: 'Noch keine Nutzungsdaten' },
   sessions: {
     archive: "Konversation archivieren",
     archiveTitle: "Diese Konversation archivieren?",

@@ -1,4 +1,11 @@
-import { useWindowDimensions } from 'react-native'
+import { Platform, useWindowDimensions } from 'react-native'
+
+/** Keep iPad window controls clear of the app's leading header actions. */
+export function resolveTopInset(insetsTop: number): number {
+  return Platform?.OS === 'ios' && Boolean((Platform as { isPad?: boolean } | undefined)?.isPad)
+    ? Math.max(insetsTop, 36)
+    : insetsTop
+}
 
 /**
  * Window heights below this are landscape phones (and other vertically
@@ -9,6 +16,9 @@ export const COMPACT_WINDOW_HEIGHT = 520
 
 /** Reading width cap so chat content does not stretch across landscape tablets. */
 export const CONTENT_MAX_WIDTH = 760
+
+/** Reading width cap within the settings detail pane. */
+export const SETTINGS_DETAIL_MAX_WIDTH = 660
 
 /**
  * Window size classes aligned with Material 3 window size classes. iPad split
