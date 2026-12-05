@@ -2180,7 +2180,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
                   Keyboard.dismiss()
                   onOpenSettings()
                 }}
-                hitSlop={inline ? { top: 8, bottom: 8 } : 8}
+                hitSlop={inline ? { top: 8, bottom: 8 } : { top: 4, bottom: 4, left: 2, right: 4 }}
                 style={({ pressed }) => [inline ? styles.inlineToolSlot : styles.footerSettingsBtn, pressed && styles.pressedBg]}
               >
                 <Settings size={17} color={colors.ink} strokeWidth={1.9} />
@@ -2545,7 +2545,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
                   Alert.alert(strings.automation.title, strings.automation.empty)
                 }
               }}
-              onSettings={() => {
+              onSettings={inline ? undefined : () => {
                 setAppMenuOpen(false)
                 onOpenSettings?.()
               }}
@@ -3179,7 +3179,7 @@ const createStyles = (colors: ThemeColors) =>
       flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center',
       ...continuousRadius(Platform.OS === 'ios' ? radius.md : radius.pill),
     },
-    hostFooterRight: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
+    hostFooterRight: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 0 },
     hostFooterBar: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -3222,8 +3222,8 @@ const createStyles = (colors: ThemeColors) =>
     hostFooterDot: { width: 6, height: 6, borderRadius: 3 },
     hostFooterStatusText: { ...type.caption, fontSize: 12, color: colors.muted },
     footerSettingsBtn: {
-      width: 36,
-      height: 36,
+      width: 40,
+      height: 40,
       borderRadius: radius.pill,
       alignItems: 'center',
       justifyContent: 'center',

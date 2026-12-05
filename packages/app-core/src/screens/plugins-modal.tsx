@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Image,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -193,7 +194,7 @@ export function PluginsModal({ visible, onClose }: PluginsModalProps) {
 
   return (
     <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={() => bundle === undefined ? onClose() : setSelected(undefined)}>
-      <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      <View style={[styles.container, { paddingTop: Platform.OS === 'ios' && Platform.isPad ? Math.max(insets.top, 44) : insets.top, paddingBottom: insets.bottom }]}>
         {header}
         {body}
       </View>

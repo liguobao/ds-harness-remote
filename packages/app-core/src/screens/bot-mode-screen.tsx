@@ -418,14 +418,14 @@ export function BotModeScreen({
       backLabel={onOpenDrawer ? s.chat.openHostSessions : undefined}
       onBack={navBack}
       onTitlePress={onDeviceInfo}
-      action={
+      action={splitView ? undefined : (
         <IconButton
           dense
           label={s.settings.more}
           icon={MoreVertical}
           onPress={onMore}
         />
-      }
+      )}
     />
   )
 

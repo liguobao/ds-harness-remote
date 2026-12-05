@@ -1544,7 +1544,7 @@ export function HomeActionsMenu({ visible, anchor, onClose, onSettings, onAbout,
   anchor?: { left: number; top: number; width: number }
   visible: boolean
   onClose: () => void
-  onSettings: () => void
+  onSettings?: () => void
   onAbout: () => void
   onDevices?: () => void
   onRemoteHosts?: () => void
@@ -1637,7 +1637,9 @@ export function HomeActionsMenu({ visible, anchor, onClose, onSettings, onAbout,
             onClose()
             void openMembershipPlan()
           }} />
-          <HomeMenuRow icon={Settings} label={zhCN.settings.title} onPress={onSettings} />
+          {onSettings !== undefined && (
+            <HomeMenuRow icon={Settings} label={zhCN.settings.title} onPress={onSettings} />
+          )}
           <HomeMenuRow icon={Info} label={zhCN.settings.about} onPress={onAbout} />
           <HomeMenuRow
             icon={Download}
