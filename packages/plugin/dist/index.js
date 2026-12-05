@@ -65108,13 +65108,21 @@ var modelShareListResponseSchema = external_exports.object({
 var modelShareOpenResponseSchema = external_exports.object({
   streamId: external_exports.string().min(1).max(128)
 }).strict();
+var modelShareFailureSchema = external_exports.object({
+  code: external_exports.string().min(1).max(128),
+  message: external_exports.string().min(1).max(4096),
+  status: external_exports.number().int().min(100).max(599).optional(),
+  providerRetryAfterMs: external_exports.number().positive().finite().optional(),
+  requestId: external_exports.string().min(1).max(256).optional(),
+  offloadImages: external_exports.number().int().positive().optional()
+}).strict();
 var modelShareChunkResponseSchema = external_exports.object({
   streamId: external_exports.string().min(1).max(128),
   chunks: external_exports.array(external_exports.unknown()).max(513),
   done: external_exports.boolean(),
   finished: external_exports.object({
     reason: external_exports.string(),
-    failure: external_exports.object({ code: external_exports.string(), message: external_exports.string() }).strict().optional()
+    failure: modelShareFailureSchema.optional()
   }).strict().optional()
 }).strict();
 var modelShareCloseResponseSchema = external_exports.object({ closed: external_exports.boolean() }).strict();
@@ -124166,19 +124174,34 @@ var STREAM_IDLE_MS = 6e4;
 function providerFailure(value) {
   const outer = value !== null && typeof value === "object" ? value : {};
   const nested = outer.failure !== null && typeof outer.failure === "object" ? outer.failure : outer;
-  const code = typeof nested.code === "string" ? nested.code : typeof outer.code === "string" ? outer.code : MODEL_SHARE_FAILURE_CODES.FAILED;
-  const message = typeof nested.message === "string" ? nested.message : typeof outer.message === "string" ? outer.message : "";
+  const pick3 = (key, guard) => {
+    const candidate = nested[key] ?? outer[key];
+    return guard(candidate) ? candidate : void 0;
+  };
+  const isText = (candidate) => typeof candidate === "string" && candidate !== "";
+  const isStatus = (candidate) => typeof candidate === "number" && Number.isInteger(candidate) && candidate >= 100 && candidate <= 599;
+  const isPositive = (candidate) => typeof candidate === "number" && Number.isFinite(candidate) && candidate > 0;
+  const isCount = (candidate) => typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate > 0;
+  const code = pick3("code", isText) ?? MODEL_SHARE_FAILURE_CODES.FAILED;
+  const message = pick3("message", isText) ?? code;
+  const status2 = pick3("status", isStatus);
+  const providerRetryAfterMs = pick3("providerRetryAfterMs", isPositive);
+  const requestId2 = pick3("requestId", isText);
+  const offloadImages = pick3("offloadImages", isCount);
   return {
-    code: code === "" ? MODEL_SHARE_FAILURE_CODES.FAILED : code,
-    // Keep the provider's wording; fall back to the code when it sent none.
-    message: message === "" ? code : message
+    code,
+    message,
+    ...status2 === void 0 ? {} : { status: status2 },
+    ...providerRetryAfterMs === void 0 ? {} : { providerRetryAfterMs },
+    ...requestId2 === void 0 ? {} : { requestId: requestId2 },
+    ...offloadImages === void 0 ? {} : { offloadImages }
   };
 }
 function thrownProviderFailure(error62) {
   const record14 = error62 !== null && typeof error62 === "object" ? error62 : {};
-  const code = typeof record14.code === "string" && record14.code !== "" ? record14.code : MODEL_SHARE_FAILURE_CODES.FAILED;
-  const message = error62 instanceof Error ? error62.message : typeof error62 === "string" ? error62 : typeof record14.message === "string" ? record14.message : "";
-  return { code, message: message === "" ? code : message };
+  const failure4 = record14.failure !== null && typeof record14.failure === "object" ? record14.failure : void 0;
+  const merged = failure4 === void 0 ? error62 : { ...record14, ...failure4, message: error62 instanceof Error ? error62.message : record14.message };
+  return providerFailure(merged);
 }
 function routeKey(provider, model) {
   return `${provider}${ROUTE_SEPARATOR}${model}`;
@@ -124368,7 +124391,15 @@ var ModelShareHost = class {
         ...request2.reasoningEffort === void 0 ? {} : { reasoningEffort: request2.reasoningEffort }
       };
       for await (const chunk of this.llm.stream(options)) {
-        const forwarded = chunk.type === "finish" && (chunk.reason.kind === "error" || chunk.reason.kind === "aborted") ? { type: "finish", reason: { kind: chunk.reason.kind, failure: providerFailure(chunk.reason.failure) } } : chunk;
+        const forwarded = chunk.type === "finish" && (chunk.reason.kind === "error" || chunk.reason.kind === "aborted") ? {
+          type: "finish",
+          reason: {
+            kind: chunk.reason.kind,
+            // The runtime brands `requestId`; the value crosses the wire as
+            // a plain string, so restore the brand at this boundary only.
+            failure: providerFailure(chunk.reason.failure)
+          }
+        } : chunk;
         const bytes = Buffer.byteLength(JSON.stringify(forwarded), "utf8");
         if (active2.chunks.length >= MAX_BUFFERED_CHUNKS || active2.bufferedBytes + bytes > MAX_BUFFERED_BYTES) {
           const failure4 = { code: MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT, message: "The model response exceeded the buffering limit." };
@@ -128600,8 +128631,23 @@ function forwardedFailureChunk(failure4) {
       "\u54CD\u5E94\u4EA7\u751F\u8FC7\u5FEB\uFF0C\u8D85\u51FA\u4E86\u6A21\u578B\u5171\u4EAB\u6D41\u7684\u7F13\u51B2\u4E0A\u9650\uFF08\u8FD9\u662F\u5171\u4EAB\u4F20\u8F93\u7684\u9650\u5236\uFF0C\u4E0D\u662F provider \u7684\u9519\u8BEF\uFF09\u3002\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002"
     );
   }
-  const message = failure4?.message ?? code;
-  return failureChunk(code, message);
+  return {
+    type: "finish",
+    reason: {
+      kind: "error",
+      failure: {
+        code,
+        message: failure4?.message ?? code,
+        // Copy the structured fields through untouched.
+        ...failure4?.status === void 0 ? {} : { status: failure4.status },
+        ...failure4?.providerRetryAfterMs === void 0 ? {} : { providerRetryAfterMs: failure4.providerRetryAfterMs },
+        // `requestId` crosses the wire as a plain string; DSH types it as a
+        // branded value, so the boundary cast is the only place it is restored.
+        ...failure4?.requestId === void 0 ? {} : { requestId: failure4.requestId },
+        ...failure4?.offloadImages === void 0 ? {} : { offloadImages: failure4.offloadImages }
+      }
+    }
+  };
 }
 var RemoteModelAdapter = class extends LlmAdapter {
   constructor(transport, logger2) {

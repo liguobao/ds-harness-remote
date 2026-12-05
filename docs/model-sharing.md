@@ -87,7 +87,7 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
 
 两类错误分开处理，避免用一个来源去解释另一个来源的问题。
 
-**provider 返回的错误原样转发。** 借出方调用本地 provider 失败时，provider 自己的错误码与消息原样到达借用方，借用方不再改写，因此借用调用报告的原因与直接使用该 provider 一致。流式 `finish` 与抛出异常两条路径都覆盖，且一次调用只产生一个终态。
+**provider 返回的错误原样转发。** 借出方调用本地 provider 失败时，provider 自己的错误对象原样到达借用方，借用方不再改写，因此借用调用报告的原因与直接使用该 provider 一致。转发的字段与 DSH 的 `LlmFailure` 对齐：除 `code` 与 `message` 外，还包括 `status`、`providerRetryAfterMs`、`requestId`、`offloadImages`。这些字段不只是展示用——例如 `IMAGE_OFFLOAD_REQUIRED` 要配合 `offloadImages`，借用方才能执行与本地相同的图片卸载并重试；`providerRetryAfterMs` 用于退避。流式 `finish` 与抛出异常两条路径都覆盖，且一次调用只产生一个终态。
 
 **模型共享自身的问题由本层给出可操作提示：**
 

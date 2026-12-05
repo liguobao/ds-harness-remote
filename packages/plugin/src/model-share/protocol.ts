@@ -11,6 +11,7 @@ export {
   modelShareOpenResponseSchema,
   modelShareChunkResponseSchema,
   modelShareCloseResponseSchema,
+  modelShareFailureSchema,
   type ModelShareMethod,
   type SharedModel,
   type OpenRequest,
@@ -18,4 +19,5 @@ export {
   type CloseRequest,
   type LendingPolicyView,
   type ChunkBatch,
+  type ModelShareFailure,
 } from '@dsh-remote/protocol'

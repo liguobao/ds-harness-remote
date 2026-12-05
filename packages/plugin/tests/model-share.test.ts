@@ -635,6 +635,83 @@ describe('provider failure forwarding', () => {
     host.closeAll()
   })
 
+  it('forwards the structured failure fields DSH acts on', async () => {
+    // `IMAGE_OFFLOAD_REQUIRED` + `offloadImages` drives automatic image
+    // offload and retry on the borrowing side; `providerRetryAfterMs` drives
+    // backoff; `status` and `requestId` are diagnostics. Dropping any of them
+    // makes a borrowed call behave differently from a local one.
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, models: ['p::m'] } })
+    const providerFailure = {
+      code: 'IMAGE_OFFLOAD_REQUIRED',
+      message: 'retained images exceed the route budget; 2 more occurrence(s) must be offloaded.',
+      status: 413,
+      providerRetryAfterMs: 1500,
+      requestId: 'req-abc-123',
+      offloadImages: 2,
+    }
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_provider, model) => ({ id: model }),
+      stream: async function* () {
+        // `requestId` is a branded type in the runtime; the value is what
+        // matters across the wire.
+        yield { type: 'finish', reason: { kind: 'error', failure: providerFailure } } as StreamChunk
+      },
+    }
+    const host = new ModelShareHost(llm, store, undefined, 'a')
+    const adapter = new RemoteModelAdapter({
+      hostId: 'a', hostName: 'Desk', models: () => [], list: async () => ({ enabled: true, models: [] }),
+      open: async request => host.open('a', request),
+      drain: async (streamId, waitMs) => host.drain('a', { streamId, waitMs }),
+      close: async streamId => { await host.close('a', { streamId }) },
+    })
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}] } as unknown as GenerateOptions)) chunks.push(chunk)
+
+    const finishes = chunks.filter(chunk => chunk.type === 'finish')
+    expect(finishes).toHaveLength(1)
+    // Every field arrives intact, so the borrower can run the same recovery.
+    expect(finishes[0]).toMatchObject({
+      type: 'finish',
+      reason: { kind: 'error', failure: providerFailure },
+    })
+    host.closeAll()
+  })
+
+  it('forwards the structured fields when the provider throws', async () => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, enabled: true, models: ['p::m'] } })
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_provider, model) => ({ id: model }),
+      stream: async function* () {
+        throw Object.assign(new Error('rate limited'), {
+          code: 'RATE_LIMIT',
+          providerRetryAfterMs: 2500,
+          status: 429,
+        })
+      },
+    }
+    const host = new ModelShareHost(llm, store, undefined, 'a')
+    const adapter = new RemoteModelAdapter({
+      hostId: 'a', hostName: 'Desk', models: () => [], list: async () => ({ enabled: true, models: [] }),
+      open: async request => host.open('a', request),
+      drain: async (streamId, waitMs) => host.drain('a', { streamId, waitMs }),
+      close: async streamId => { await host.close('a', { streamId }) },
+    })
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}] } as unknown as GenerateOptions)) chunks.push(chunk)
+
+    const finish = chunks.find(chunk => chunk.type === 'finish')
+    expect(finish).toMatchObject({
+      reason: { kind: 'error', failure: { code: 'RATE_LIMIT', message: 'rate limited', providerRetryAfterMs: 2500, status: 429 } },
+    })
+    host.closeAll()
+  })
+
   it('keeps the provider error text out of the borrower log', async () => {
     // Forwarding to the UI must not mean writing provider text to this machine.
     const warn = vi.fn()

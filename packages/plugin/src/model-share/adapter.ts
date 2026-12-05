@@ -10,6 +10,7 @@
 import { LlmAdapter, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type {
   GenerateOptions,
+  LlmFailure,
   LlmModelInfo,
   LlmProviderInfo,
   LlmResolvedModelInfo,
@@ -25,7 +26,7 @@ import {
   explainTransportFailure,
 } from './failures.js'
 import type { SharedModel } from './protocol.js'
-import { MODEL_SHARE_FAILURE_CODES } from './protocol.js'
+import { MODEL_SHARE_FAILURE_CODES, type ModelShareFailure } from './protocol.js'
 
 /** How the adapter reaches the lending Host. Supplied by the borrower runtime. */
 export interface BorrowTransport {
@@ -69,7 +70,7 @@ export interface BorrowTransport {
   drain(streamId: string, waitMs: number): Promise<{
     chunks: readonly unknown[]
     done: boolean
-    finished?: { reason: string; failure?: { code: string; message: string } }
+    finished?: { reason: string; failure?: ModelShareFailure }
   }>
   close(streamId: string): Promise<void>
   /**
@@ -96,11 +97,17 @@ function failureChunk(code: string, message: string): StreamChunk {
  * Re-emit a Host-reported failure.
  *
  * Provider failures are forwarded verbatim so the borrower sees the same
- * reason a local call would. Only codes this feature owns (the buffer limit,
- * which is a transport property rather than a provider answer) get our own
- * explanation, because the provider never produced them.
+ * reason a local call would — including the fields DSH acts on rather than
+ * displays: `offloadImages` (with `IMAGE_OFFLOAD_REQUIRED`) drives automatic
+ * image offload and retry, `providerRetryAfterMs` drives backoff, and `status`
+ * and `requestId` are diagnostics. Dropping them would make a borrowed call
+ * behave differently from a local one.
+ *
+ * Only codes this feature owns (the buffer limit, which is a transport
+ * property rather than a provider answer) get our own explanation, because the
+ * provider never produced them.
  */
-function forwardedFailureChunk(failure: { code?: string; message?: string } | undefined): StreamChunk {
+function forwardedFailureChunk(failure: ModelShareFailure | undefined): StreamChunk {
   const code = failure?.code ?? MODEL_SHARE_FAILURE_CODES.FAILED
   if (code === MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT) {
     return failureChunk(
@@ -108,8 +115,23 @@ function forwardedFailureChunk(failure: { code?: string; message?: string } | un
       '响应产生过快，超出了模型共享流的缓冲上限（这是共享传输的限制，不是 provider 的错误）。请稍后重试。',
     )
   }
-  const message = failure?.message ?? code
-  return failureChunk(code, message)
+  return {
+    type: 'finish',
+    reason: {
+      kind: 'error',
+      failure: {
+        code,
+        message: failure?.message ?? code,
+        // Copy the structured fields through untouched.
+        ...(failure?.status === undefined ? {} : { status: failure.status }),
+        ...(failure?.providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs: failure.providerRetryAfterMs }),
+        // `requestId` crosses the wire as a plain string; DSH types it as a
+        // branded value, so the boundary cast is the only place it is restored.
+        ...(failure?.requestId === undefined ? {} : { requestId: failure.requestId as LlmFailure['requestId'] }),
+        ...(failure?.offloadImages === undefined ? {} : { offloadImages: failure.offloadImages }),
+      },
+    },
+  }
 }
 
 export class RemoteModelAdapter extends LlmAdapter {
@@ -285,7 +307,7 @@ export class RemoteModelAdapter extends LlmAdapter {
           if (chunk !== null && typeof chunk === 'object'
             && (chunk as { type?: unknown }).type === 'finish') {
             terminalSeen = true
-            const reason = (chunk as { reason?: { kind?: string; failure?: { code?: string; message?: string } } }).reason
+            const reason = (chunk as { reason?: { kind?: string; failure?: ModelShareFailure } }).reason
             if (reason?.kind === 'error') {
               // The Host already forwarded the provider's own code and message.
               // Pass them through so a borrowed call fails exactly like a local

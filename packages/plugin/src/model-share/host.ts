@@ -18,6 +18,7 @@ import {
   MODEL_SHARE_FAILURE_CODES,
   type ChunkBatch,
   type LendingPolicyView,
+  type ModelShareFailure,
   type ModelShareMethod,
   type OpenRequest,
   type SharedModel,
@@ -58,7 +59,7 @@ interface ActiveStream {
   route: { provider: string; model: string }
   chunks: StreamChunk[]
   bufferedBytes: number
-  finished?: { reason: string; failure?: { code: string; message: string } }
+  finished?: { reason: string; failure?: ModelShareFailure }
   abort: AbortController
   lease?: ReturnType<typeof setTimeout>
   /** Resolves waiters when a chunk arrives or the stream ends. */
@@ -77,39 +78,57 @@ const STREAM_IDLE_MS = 60_000
  *
  * A borrowed call should fail the same way a local one does, so the borrower
  * sees the provider's own code and message rather than a shared-feature
- * classification that hides the real cause. Only shape is normalised: the
- * values are copied through unchanged, and nothing here logs them.
+ * classification that hides the real cause. The optional fields matter as much
+ * as the code: `offloadImages` lets DSH offload retained images and retry,
+ * `providerRetryAfterMs` drives backoff, and `status`/`requestId` are
+ * diagnostics. Only shape is normalised; the values are copied through
+ * unchanged, and nothing here logs them.
  */
-function providerFailure(value: unknown): { code: string; message: string } {
+function providerFailure(value: unknown): ModelShareFailure {
   const outer = value !== null && typeof value === 'object' ? value as Record<string, unknown> : {}
   const nested = outer.failure !== null && typeof outer.failure === 'object' ? outer.failure as Record<string, unknown> : outer
-  const code = typeof nested.code === 'string'
-    ? nested.code
-    : typeof outer.code === 'string' ? outer.code : MODEL_SHARE_FAILURE_CODES.FAILED
-  const message = typeof nested.message === 'string'
-    ? nested.message
-    : typeof outer.message === 'string' ? outer.message : ''
+  const pick = <T>(key: string, guard: (candidate: unknown) => candidate is T): T | undefined => {
+    const candidate = nested[key] ?? outer[key]
+    return guard(candidate) ? candidate : undefined
+  }
+  const isText = (candidate: unknown): candidate is string => typeof candidate === 'string' && candidate !== ''
+  const isStatus = (candidate: unknown): candidate is number => typeof candidate === 'number' && Number.isInteger(candidate) && candidate >= 100 && candidate <= 599
+  const isPositive = (candidate: unknown): candidate is number => typeof candidate === 'number' && Number.isFinite(candidate) && candidate > 0
+  const isCount = (candidate: unknown): candidate is number => typeof candidate === 'number' && Number.isSafeInteger(candidate) && candidate > 0
+
+  const code = pick('code', isText) ?? MODEL_SHARE_FAILURE_CODES.FAILED
+  const message = pick('message', isText) ?? code
+  const status = pick('status', isStatus)
+  const providerRetryAfterMs = pick('providerRetryAfterMs', isPositive)
+  const requestId = pick('requestId', isText)
+  const offloadImages = pick('offloadImages', isCount)
   return {
-    code: code === '' ? MODEL_SHARE_FAILURE_CODES.FAILED : code,
-    // Keep the provider's wording; fall back to the code when it sent none.
-    message: message === '' ? code : message,
+    code,
+    message,
+    ...(status === undefined ? {} : { status }),
+    ...(providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs }),
+    ...(requestId === undefined ? {} : { requestId }),
+    ...(offloadImages === undefined ? {} : { offloadImages }),
   }
 }
 
 /**
  * Turn an escaped throw into a provider failure.
  *
- * The LLM service may reject instead of emitting a `finish` chunk; the code
- * and message it carried are what the caller needs, so they are preserved
- * rather than collapsed into one generic reason.
+ * The LLM service may reject instead of emitting a `finish` chunk; the fields
+ * it carried are what the caller needs, so they are preserved rather than
+ * collapsed into one generic reason.
  */
-function thrownProviderFailure(error: unknown): { code: string; message: string } {
+function thrownProviderFailure(error: unknown): ModelShareFailure {
   const record = error !== null && typeof error === 'object' ? error as Record<string, unknown> : {}
-  const code = typeof record.code === 'string' && record.code !== '' ? record.code : MODEL_SHARE_FAILURE_CODES.FAILED
-  const message = error instanceof Error
-    ? error.message
-    : typeof error === 'string' ? error : typeof record.message === 'string' ? record.message : ''
-  return { code, message: message === '' ? code : message }
+  const failure = record.failure !== null && typeof record.failure === 'object'
+    ? record.failure as Record<string, unknown>
+    : undefined
+  // Prefer a structured `failure` snapshot on the error, then the error itself.
+  const merged = failure === undefined
+    ? error
+    : { ...record, ...failure, message: error instanceof Error ? error.message : record.message }
+  return providerFailure(merged)
 }
 
 export function routeKey(provider: string, model: string): string {
@@ -359,7 +378,15 @@ export class ModelShareHost {
       }
       for await (const chunk of this.llm.stream(options)) {
         const forwarded: StreamChunk = chunk.type === 'finish' && (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted')
-          ? { type: 'finish', reason: { kind: chunk.reason.kind, failure: providerFailure(chunk.reason.failure) } }
+          ? {
+              type: 'finish',
+              reason: {
+                kind: chunk.reason.kind,
+                // The runtime brands `requestId`; the value crosses the wire as
+                // a plain string, so restore the brand at this boundary only.
+                failure: providerFailure(chunk.reason.failure) as unknown as typeof chunk.reason.failure,
+              },
+            }
           : chunk
         const bytes = Buffer.byteLength(JSON.stringify(forwarded), 'utf8')
         if (active.chunks.length >= MAX_BUFFERED_CHUNKS || active.bufferedBytes + bytes > MAX_BUFFERED_BYTES) {

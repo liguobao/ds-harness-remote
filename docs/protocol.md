@@ -1998,7 +1998,7 @@ Host 每流最多缓存 512 KiB 的 JSON 增量或 512 项；超限取消调用�
 
 策略变化对运行中的流是**按模型选择性生效**的：关闭 `host.enabled`、清空共享集合或关闭「允许被控」时中止全部流；仅移除部分模型时，只中止使用这些模型、已不再获授权的流，使用仍被共享模型的流继续运行。被中止的流以 `finished.reason: "cancelled"` 正常结束，借用方不得在新连接上续读。
 
-**provider 错误原样转发。** 借出方调用本地 provider 时，若 LLM 服务返回错误，其 `code` 与 `message` 原样放入 `finished.failure` 传给借用方，借用方也不再改写，因此借用调用的失败原因与直接使用该 provider 一致。这条规则同时覆盖流式 `finish` 与调用/迭代抛出异常两条路径；抛出路径保留可传输的原始 `code` 与 `message`。一次调用只产生一个终态，不得因同时收到错误 chunk 与终态而重复报错。转发错误不等于写日志：借用方日志只记错误码，不写 provider 文本、凭据或请求内容。
+**provider 错误原样转发。** 借出方调用本地 provider 时，若 LLM 服务返回错误，其失败对象原样放进 `finished.failure` 传给借用方，借用方也不再改写，因此借用调用的失败原因与直接使用该 provider 一致。`finished.failure` 的字段与运行时 `LlmFailure` 对齐：必填 `code`、`message`，可选 `status`（100–599 整数）、`providerRetryAfterMs`（正数）、`requestId`（非空字符串）、`offloadImages`（正整数）。这些可选字段必须一并转发——`IMAGE_OFFLOAD_REQUIRED` 搭配 `offloadImages` 驱动借用方的图片卸载与自动重试，`providerRetryAfterMs` 驱动退避，`status` 与 `requestId` 用于诊断；丢弃会让借用调用与本地调用行为不一致。这条规则同时覆盖流式 `finish` 与调用/迭代抛出异常两条路径。一次调用只产生一个终态，不得因同时收到错误 chunk 与终态而重复报错。转发错误不等于写日志：借用方日志只记错误码，不写 provider 文本、凭据或请求内容。
 
 **共享层错误仍由本层给出明确提示。** 属于模型共享自身、provider 未产生的错误使用各自的码与文案，便于借用方判断下一步：连接不可用（`BORROW_NOT_CONNECTED`，不自动重放本次调用）、模型未共享或被控关闭（`BORROW_NOT_LENT`）、并发已满（`BORROW_HOST_BUSY`）、流已取消或过期（`BORROW_STREAM_GONE`，不能续读）、共享流缓冲超限（`MODEL_SHARE_BUFFER_LIMIT`，属传输限制而非 provider 错误）。这些提示只基于明确的共享层或传输层错误码，不得把未知错误猜成其中一种；无法识别的错误按原始信息转发。详细使用说明见 [模型共享](model-sharing.md)。
 

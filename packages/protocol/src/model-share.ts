@@ -111,13 +111,37 @@ export const modelShareOpenResponseSchema = z.object({
   streamId: z.string().min(1).max(128),
 }).strict()
 
+/**
+ * A provider failure forwarded across the channel.
+ *
+ * Field-for-field the shape of the runtime's `LlmFailure`, because the borrower
+ * hands this back to its own call path and DSH acts on more than the code and
+ * message: `IMAGE_OFFLOAD_REQUIRED` + `offloadImages` drives automatic image
+ * offload and retry, `providerRetryAfterMs` drives backoff, and `status` and
+ * `requestId` are diagnostics. Dropping any of them here would make a borrowed
+ * call behave differently from a local one.
+ *
+ * Bounds mirror the runtime's own validation so a malformed value is rejected
+ * at the boundary rather than silently forwarded.
+ */
+export const modelShareFailureSchema = z.object({
+  code: z.string().min(1).max(128),
+  message: z.string().min(1).max(4096),
+  status: z.number().int().min(100).max(599).optional(),
+  providerRetryAfterMs: z.number().positive().finite().optional(),
+  requestId: z.string().min(1).max(256).optional(),
+  offloadImages: z.number().int().positive().optional(),
+}).strict()
+
+export type ModelShareFailure = z.infer<typeof modelShareFailureSchema>
+
 export const modelShareChunkResponseSchema = z.object({
   streamId: z.string().min(1).max(128),
   chunks: z.array(z.unknown()).max(513),
   done: z.boolean(),
   finished: z.object({
     reason: z.string(),
-    failure: z.object({ code: z.string(), message: z.string() }).strict().optional(),
+    failure: modelShareFailureSchema.optional(),
   }).strict().optional(),
 }).strict()
 
