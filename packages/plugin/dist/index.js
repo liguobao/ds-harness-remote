@@ -92383,6 +92383,17 @@ var RemoteSessionTools = class {
     if (!row) fail3("SESSION_NOT_IN_WORKSPACE");
     return row;
   }
+  async requireSendTarget(gateway, sessionId, signal) {
+    const response = record9(await gateway.invoke({ namespace: "session", method: "list", args: { _request: {} }, signal }));
+    const rows = external_exports.array(rowSchema).parse(response.items);
+    const row = rows.find((item) => item.sessionId === sessionId);
+    if (row === void 0) {
+      const roots = rows.filter((item) => item.parentSessionId === void 0 && item.origin === void 0);
+      if (roots.length < MAX_REMOTE_SESSIONS || roots.length !== rows.length) fail3("SESSION_NOT_IN_WORKSPACE");
+      return;
+    }
+    if (row.parentSessionId !== void 0 || row.origin !== void 0) fail3("SESSION_NOT_IN_WORKSPACE");
+  }
   async mutate(operation, args, signal) {
     const fingerprint3 = createHash("sha256").update(JSON.stringify([
       operation,
@@ -92442,6 +92453,8 @@ var RemoteSessionTools = class {
           if (operation === "remote_create_session") {
             await this.requireWorkspace(gateway, resolved, active2);
             if (resolved.preset !== void 0) await this.requirePresetAvailable(gateway, resolved.preset, active2);
+          } else if (operation === "remote_send_message" && owner !== void 0) {
+            await this.requireSendTarget(gateway, resolved.sessionId, active2);
           } else {
             const row = await this.requireSession(gateway, resolved, active2, owner);
             if (operation === "remote_select_preset") {
