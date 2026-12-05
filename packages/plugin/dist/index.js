@@ -3516,7 +3516,7 @@ var require_websocket_server = __commonJS({
         socket.on("error", socketOnError);
         const key = req.headers["sec-websocket-key"];
         const upgrade = req.headers.upgrade;
-        const version2 = +req.headers["sec-websocket-version"];
+        const version3 = +req.headers["sec-websocket-version"];
         if (req.method !== "GET") {
           const message = "Invalid HTTP method";
           abortHandshakeOrEmitwsClientError(this, req, socket, 405, message);
@@ -3532,7 +3532,7 @@ var require_websocket_server = __commonJS({
           abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
           return;
         }
-        if (version2 !== 13 && version2 !== 8) {
+        if (version3 !== 13 && version3 !== 8) {
           const message = "Missing or invalid Sec-WebSocket-Version header";
           abortHandshakeOrEmitwsClientError(this, req, socket, 400, message, {
             "Sec-WebSocket-Version": "13, 8"
@@ -3576,7 +3576,7 @@ var require_websocket_server = __commonJS({
         }
         if (this.options.verifyClient) {
           const info = {
-            origin: req.headers[`${version2 === 8 ? "sec-websocket-origin" : "origin"}`],
+            origin: req.headers[`${version3 === 8 ? "sec-websocket-origin" : "origin"}`],
             secure: !!(req.socket.authorized || req.socket.encrypted),
             req
           };
@@ -9405,14 +9405,14 @@ function parsePort(value, fallbackPort) {
   const port = Number.parseInt(portString, 10);
   return Number.isFinite(port) ? port : fallbackPort;
 }
-function formatDtlsVersion(version2) {
-  if (!version2) {
+function formatDtlsVersion(version3) {
+  if (!version3) {
     return;
   }
-  if (version2.major === 254 && version2.minor === 253) {
+  if (version3.major === 254 && version3.minor === 253) {
     return "DTLS 1.2";
   }
-  if (version2.major === 254 && version2.minor === 255) {
+  if (version3.major === 254 && version3.minor === 255) {
     return "DTLS 1.0";
   }
 }
@@ -9537,8 +9537,8 @@ function ipAddressFromSdp(sdp) {
   return m[2];
 }
 function ipAddressToSdp(addr) {
-  const version2 = isIPv46(addr) ? 4 : 6;
-  return `IN IP${version2} ${addr}`;
+  const version3 = isIPv46(addr) ? 4 : 6;
+  return `IN IP${version3} ${addr}`;
 }
 function candidateToSdp(c) {
   let sdp = `${c.foundation} ${c.component} ${c.protocol} ${c.priority} ${c.ip} ${c.port} typ ${c.type}`;
@@ -14677,10 +14677,10 @@ var init_lib = __esm({
       }
       static deSerialize(buf) {
         const [v_p_rc, type, length] = bufferReader(buf, [1, 1, 2]);
-        const version2 = getBit(v_p_rc, 0, 2);
+        const version3 = getBit(v_p_rc, 0, 2);
         const padding = getBit(v_p_rc, 2, 1) > 0;
         const count = getBit(v_p_rc, 3, 5);
-        return new _RtcpHeader({ version: version2, padding, count, type, length });
+        return new _RtcpHeader({ version: version3, padding, count, type, length });
       }
     };
     FullIntraRequest = class _FullIntraRequest {
@@ -17257,10 +17257,10 @@ var init_lib = __esm({
       };
       encryptPacket(pkt) {
         const header = pkt.recordLayerHeader;
-        const version2 = header.protocolVersion.major << 8 | header.protocolVersion.minor;
+        const version3 = header.protocolVersion.major << 8 | header.protocolVersion.minor;
         const enc = this.cipher.encrypt(this.sessionType, pkt.fragment, {
           type: header.contentType,
-          version: version2,
+          version: version3,
           epoch: header.epoch,
           sequenceNumber: header.sequenceNumber
         });
@@ -17270,10 +17270,10 @@ var init_lib = __esm({
       }
       decryptPacket(pkt) {
         const header = pkt.recordLayerHeader;
-        const version2 = header.protocolVersion.major << 8 | header.protocolVersion.minor;
+        const version3 = header.protocolVersion.major << 8 | header.protocolVersion.minor;
         const dec = this.cipher.decrypt(this.sessionType, pkt.fragment, {
           type: header.contentType,
-          version: version2,
+          version: version3,
           epoch: header.epoch,
           sequenceNumber: header.sequenceNumber
         });
@@ -40222,13 +40222,13 @@ var require_utils = __commonJS({
       3532,
       3706
     ];
-    exports.getSymbolSize = function getSymbolSize(version2) {
-      if (!version2) throw new Error('"version" cannot be null or undefined');
-      if (version2 < 1 || version2 > 40) throw new Error('"version" should be in range from 1 to 40');
-      return version2 * 4 + 17;
+    exports.getSymbolSize = function getSymbolSize(version3) {
+      if (!version3) throw new Error('"version" cannot be null or undefined');
+      if (version3 < 1 || version3 > 40) throw new Error('"version" should be in range from 1 to 40');
+      return version3 * 4 + 17;
     };
-    exports.getSymbolTotalCodewords = function getSymbolTotalCodewords(version2) {
-      return CODEWORDS_COUNT[version2];
+    exports.getSymbolTotalCodewords = function getSymbolTotalCodewords(version3) {
+      return CODEWORDS_COUNT[version3];
     };
     exports.getBCHDigit = function(data2) {
       let digit = 0;
@@ -40366,10 +40366,10 @@ var require_bit_matrix = __commonJS({
 var require_alignment_pattern = __commonJS({
   "node_modules/qrcode/lib/core/alignment-pattern.js"(exports) {
     var getSymbolSize = require_utils().getSymbolSize;
-    exports.getRowColCoords = function getRowColCoords(version2) {
-      if (version2 === 1) return [];
-      const posCount = Math.floor(version2 / 7) + 2;
-      const size2 = getSymbolSize(version2);
+    exports.getRowColCoords = function getRowColCoords(version3) {
+      if (version3 === 1) return [];
+      const posCount = Math.floor(version3 / 7) + 2;
+      const size2 = getSymbolSize(version3);
       const intervals = size2 === 145 ? 26 : Math.ceil((size2 - 13) / (2 * posCount - 2)) * 2;
       const positions = [size2 - 7];
       for (let i = 1; i < posCount - 1; i++) {
@@ -40378,9 +40378,9 @@ var require_alignment_pattern = __commonJS({
       positions.push(6);
       return positions.reverse();
     };
-    exports.getPositions = function getPositions(version2) {
+    exports.getPositions = function getPositions(version3) {
       const coords = [];
-      const pos = exports.getRowColCoords(version2);
+      const pos = exports.getRowColCoords(version3);
       const posLength = pos.length;
       for (let i = 0; i < posLength; i++) {
         for (let j = 0; j < posLength; j++) {
@@ -40402,8 +40402,8 @@ var require_finder_pattern = __commonJS({
   "node_modules/qrcode/lib/core/finder-pattern.js"(exports) {
     var getSymbolSize = require_utils().getSymbolSize;
     var FINDER_PATTERN_SIZE = 7;
-    exports.getPositions = function getPositions(version2) {
-      const size2 = getSymbolSize(version2);
+    exports.getPositions = function getPositions(version3) {
+      const size2 = getSymbolSize(version3);
       return [
         // top-left
         [0, 0],
@@ -40888,30 +40888,30 @@ var require_error_correction_code = __commonJS({
       2040,
       2430
     ];
-    exports.getBlocksCount = function getBlocksCount(version2, errorCorrectionLevel) {
+    exports.getBlocksCount = function getBlocksCount(version3, errorCorrectionLevel) {
       switch (errorCorrectionLevel) {
         case ECLevel.L:
-          return EC_BLOCKS_TABLE[(version2 - 1) * 4 + 0];
+          return EC_BLOCKS_TABLE[(version3 - 1) * 4 + 0];
         case ECLevel.M:
-          return EC_BLOCKS_TABLE[(version2 - 1) * 4 + 1];
+          return EC_BLOCKS_TABLE[(version3 - 1) * 4 + 1];
         case ECLevel.Q:
-          return EC_BLOCKS_TABLE[(version2 - 1) * 4 + 2];
+          return EC_BLOCKS_TABLE[(version3 - 1) * 4 + 2];
         case ECLevel.H:
-          return EC_BLOCKS_TABLE[(version2 - 1) * 4 + 3];
+          return EC_BLOCKS_TABLE[(version3 - 1) * 4 + 3];
         default:
           return void 0;
       }
     };
-    exports.getTotalCodewordsCount = function getTotalCodewordsCount(version2, errorCorrectionLevel) {
+    exports.getTotalCodewordsCount = function getTotalCodewordsCount(version3, errorCorrectionLevel) {
       switch (errorCorrectionLevel) {
         case ECLevel.L:
-          return EC_CODEWORDS_TABLE[(version2 - 1) * 4 + 0];
+          return EC_CODEWORDS_TABLE[(version3 - 1) * 4 + 0];
         case ECLevel.M:
-          return EC_CODEWORDS_TABLE[(version2 - 1) * 4 + 1];
+          return EC_CODEWORDS_TABLE[(version3 - 1) * 4 + 1];
         case ECLevel.Q:
-          return EC_CODEWORDS_TABLE[(version2 - 1) * 4 + 2];
+          return EC_CODEWORDS_TABLE[(version3 - 1) * 4 + 2];
         case ECLevel.H:
-          return EC_CODEWORDS_TABLE[(version2 - 1) * 4 + 3];
+          return EC_CODEWORDS_TABLE[(version3 - 1) * 4 + 3];
         default:
           return void 0;
       }
@@ -41023,8 +41023,8 @@ var require_reed_solomon_encoder = __commonJS({
 // node_modules/qrcode/lib/core/version-check.js
 var require_version_check = __commonJS({
   "node_modules/qrcode/lib/core/version-check.js"(exports) {
-    exports.isValid = function isValid2(version2) {
-      return !isNaN(version2) && version2 >= 1 && version2 <= 40;
+    exports.isValid = function isValid2(version3) {
+      return !isNaN(version3) && version3 >= 1 && version3 <= 40;
     };
   }
 });
@@ -41085,13 +41085,13 @@ var require_mode = __commonJS({
     exports.MIXED = {
       bit: -1
     };
-    exports.getCharCountIndicator = function getCharCountIndicator(mode2, version2) {
+    exports.getCharCountIndicator = function getCharCountIndicator(mode2, version3) {
       if (!mode2.ccBits) throw new Error("Invalid mode: " + mode2);
-      if (!VersionCheck.isValid(version2)) {
-        throw new Error("Invalid version: " + version2);
+      if (!VersionCheck.isValid(version3)) {
+        throw new Error("Invalid version: " + version3);
       }
-      if (version2 >= 1 && version2 < 10) return mode2.ccBits[0];
-      else if (version2 < 27) return mode2.ccBits[1];
+      if (version3 >= 1 && version3 < 10) return mode2.ccBits[0];
+      else if (version3 < 27) return mode2.ccBits[1];
       return mode2.ccBits[2];
     };
     exports.getBestModeForData = function getBestModeForData(dataStr) {
@@ -41156,13 +41156,13 @@ var require_version = __commonJS({
       }
       return void 0;
     }
-    function getReservedBitsCount(mode2, version2) {
-      return Mode.getCharCountIndicator(mode2, version2) + 4;
+    function getReservedBitsCount(mode2, version3) {
+      return Mode.getCharCountIndicator(mode2, version3) + 4;
     }
-    function getTotalBitsFromDataArray(segments, version2) {
+    function getTotalBitsFromDataArray(segments, version3) {
       let totalBits = 0;
       segments.forEach(function(data2) {
-        const reservedBits = getReservedBitsCount(data2.mode, version2);
+        const reservedBits = getReservedBitsCount(data2.mode, version3);
         totalBits += reservedBits + data2.getBitsLength();
       });
       return totalBits;
@@ -41182,16 +41182,16 @@ var require_version = __commonJS({
       }
       return defaultValue;
     };
-    exports.getCapacity = function getCapacity(version2, errorCorrectionLevel, mode2) {
-      if (!VersionCheck.isValid(version2)) {
+    exports.getCapacity = function getCapacity(version3, errorCorrectionLevel, mode2) {
+      if (!VersionCheck.isValid(version3)) {
         throw new Error("Invalid QR Code version");
       }
       if (typeof mode2 === "undefined") mode2 = Mode.BYTE;
-      const totalCodewords = Utils.getSymbolTotalCodewords(version2);
-      const ecTotalCodewords = ECCode.getTotalCodewordsCount(version2, errorCorrectionLevel);
+      const totalCodewords = Utils.getSymbolTotalCodewords(version3);
+      const ecTotalCodewords = ECCode.getTotalCodewordsCount(version3, errorCorrectionLevel);
       const dataTotalCodewordsBits = (totalCodewords - ecTotalCodewords) * 8;
       if (mode2 === Mode.MIXED) return dataTotalCodewordsBits;
-      const usableBits = dataTotalCodewordsBits - getReservedBitsCount(mode2, version2);
+      const usableBits = dataTotalCodewordsBits - getReservedBitsCount(mode2, version3);
       switch (mode2) {
         case Mode.NUMERIC:
           return Math.floor(usableBits / 10 * 3);
@@ -41220,15 +41220,15 @@ var require_version = __commonJS({
       }
       return getBestVersionForDataLength(seg.mode, seg.getLength(), ecl);
     };
-    exports.getEncodedBits = function getEncodedBits(version2) {
-      if (!VersionCheck.isValid(version2) || version2 < 7) {
+    exports.getEncodedBits = function getEncodedBits(version3) {
+      if (!VersionCheck.isValid(version3) || version3 < 7) {
         throw new Error("Invalid QR Code version");
       }
-      let d = version2 << 12;
+      let d = version3 << 12;
       while (Utils.getBCHDigit(d) - G18_BCH >= 0) {
         d ^= G18 << Utils.getBCHDigit(d) - G18_BCH;
       }
-      return version2 << 12 | d;
+      return version3 << 12 | d;
     };
   }
 });
@@ -41640,7 +41640,7 @@ var require_segments = __commonJS({
       }
       return nodes;
     }
-    function buildGraph(nodes, version2) {
+    function buildGraph(nodes, version3) {
       const table = {};
       const graph = { start: {} };
       let prevNodeIds = ["start"];
@@ -41660,7 +41660,7 @@ var require_segments = __commonJS({
               table[prevNodeId].lastCount += node2.length;
             } else {
               if (table[prevNodeId]) table[prevNodeId].lastCount = node2.length;
-              graph[prevNodeId][key] = getSegmentBitsLength(node2.length, node2.mode) + 4 + Mode.getCharCountIndicator(node2.mode, version2);
+              graph[prevNodeId][key] = getSegmentBitsLength(node2.length, node2.mode) + 4 + Mode.getCharCountIndicator(node2.mode, version3);
             }
           }
         }
@@ -41702,10 +41702,10 @@ var require_segments = __commonJS({
         return acc;
       }, []);
     };
-    exports.fromString = function fromString(data2, version2) {
+    exports.fromString = function fromString(data2, version3) {
       const segs = getSegmentsFromString(data2, Utils.isKanjiModeEnabled());
       const nodes = buildNodes(segs);
-      const graph = buildGraph(nodes, version2);
+      const graph = buildGraph(nodes, version3);
       const path = dijkstra.find_path(graph.map, "start", "end");
       const optimizedSegs = [];
       for (let i = 1; i < path.length - 1; i++) {
@@ -41737,9 +41737,9 @@ var require_qrcode = __commonJS({
     var FormatInfo = require_format_info();
     var Mode = require_mode();
     var Segments = require_segments();
-    function setupFinderPattern(matrix, version2) {
+    function setupFinderPattern(matrix, version3) {
       const size2 = matrix.size;
-      const pos = FinderPattern.getPositions(version2);
+      const pos = FinderPattern.getPositions(version3);
       for (let i = 0; i < pos.length; i++) {
         const row = pos[i][0];
         const col = pos[i][1];
@@ -41764,8 +41764,8 @@ var require_qrcode = __commonJS({
         matrix.set(6, r, value, true);
       }
     }
-    function setupAlignmentPattern(matrix, version2) {
-      const pos = AlignmentPattern.getPositions(version2);
+    function setupAlignmentPattern(matrix, version3) {
+      const pos = AlignmentPattern.getPositions(version3);
       for (let i = 0; i < pos.length; i++) {
         const row = pos[i][0];
         const col = pos[i][1];
@@ -41780,9 +41780,9 @@ var require_qrcode = __commonJS({
         }
       }
     }
-    function setupVersionInfo(matrix, version2) {
+    function setupVersionInfo(matrix, version3) {
       const size2 = matrix.size;
-      const bits = Version.getEncodedBits(version2);
+      const bits = Version.getEncodedBits(version3);
       let row, col, mod3;
       for (let i = 0; i < 18; i++) {
         row = Math.floor(i / 3);
@@ -41847,15 +41847,15 @@ var require_qrcode = __commonJS({
         }
       }
     }
-    function createData(version2, errorCorrectionLevel, segments) {
+    function createData(version3, errorCorrectionLevel, segments) {
       const buffer3 = new BitBuffer();
       segments.forEach(function(data2) {
         buffer3.put(data2.mode.bit, 4);
-        buffer3.put(data2.getLength(), Mode.getCharCountIndicator(data2.mode, version2));
+        buffer3.put(data2.getLength(), Mode.getCharCountIndicator(data2.mode, version3));
         data2.write(buffer3);
       });
-      const totalCodewords = Utils.getSymbolTotalCodewords(version2);
-      const ecTotalCodewords = ECCode.getTotalCodewordsCount(version2, errorCorrectionLevel);
+      const totalCodewords = Utils.getSymbolTotalCodewords(version3);
+      const ecTotalCodewords = ECCode.getTotalCodewordsCount(version3, errorCorrectionLevel);
       const dataTotalCodewordsBits = (totalCodewords - ecTotalCodewords) * 8;
       if (buffer3.getLengthInBits() + 4 <= dataTotalCodewordsBits) {
         buffer3.put(0, 4);
@@ -41867,13 +41867,13 @@ var require_qrcode = __commonJS({
       for (let i = 0; i < remainingByte; i++) {
         buffer3.put(i % 2 ? 17 : 236, 8);
       }
-      return createCodewords(buffer3, version2, errorCorrectionLevel);
+      return createCodewords(buffer3, version3, errorCorrectionLevel);
     }
-    function createCodewords(bitBuffer, version2, errorCorrectionLevel) {
-      const totalCodewords = Utils.getSymbolTotalCodewords(version2);
-      const ecTotalCodewords = ECCode.getTotalCodewordsCount(version2, errorCorrectionLevel);
+    function createCodewords(bitBuffer, version3, errorCorrectionLevel) {
+      const totalCodewords = Utils.getSymbolTotalCodewords(version3);
+      const ecTotalCodewords = ECCode.getTotalCodewordsCount(version3, errorCorrectionLevel);
       const dataTotalCodewords = totalCodewords - ecTotalCodewords;
-      const ecTotalBlocks = ECCode.getBlocksCount(version2, errorCorrectionLevel);
+      const ecTotalBlocks = ECCode.getBlocksCount(version3, errorCorrectionLevel);
       const blocksInGroup2 = totalCodewords % ecTotalBlocks;
       const blocksInGroup1 = ecTotalBlocks - blocksInGroup2;
       const totalCodewordsInGroup1 = Math.floor(totalCodewords / ecTotalBlocks);
@@ -41910,12 +41910,12 @@ var require_qrcode = __commonJS({
       }
       return data2;
     }
-    function createSymbol(data2, version2, errorCorrectionLevel, maskPattern) {
+    function createSymbol(data2, version3, errorCorrectionLevel, maskPattern) {
       let segments;
       if (Array.isArray(data2)) {
         segments = Segments.fromArray(data2);
       } else if (typeof data2 === "string") {
-        let estimatedVersion = version2;
+        let estimatedVersion = version3;
         if (!estimatedVersion) {
           const rawSegments = Segments.rawSplit(data2);
           estimatedVersion = Version.getBestVersionForData(rawSegments, errorCorrectionLevel);
@@ -41928,22 +41928,22 @@ var require_qrcode = __commonJS({
       if (!bestVersion) {
         throw new Error("The amount of data is too big to be stored in a QR Code");
       }
-      if (!version2) {
-        version2 = bestVersion;
-      } else if (version2 < bestVersion) {
+      if (!version3) {
+        version3 = bestVersion;
+      } else if (version3 < bestVersion) {
         throw new Error(
           "\nThe chosen QR Code version cannot contain this amount of data.\nMinimum version required to store current data is: " + bestVersion + ".\n"
         );
       }
-      const dataBits = createData(version2, errorCorrectionLevel, segments);
-      const moduleCount = Utils.getSymbolSize(version2);
+      const dataBits = createData(version3, errorCorrectionLevel, segments);
+      const moduleCount = Utils.getSymbolSize(version3);
       const modules = new BitMatrix(moduleCount);
-      setupFinderPattern(modules, version2);
+      setupFinderPattern(modules, version3);
       setupTimingPattern(modules);
-      setupAlignmentPattern(modules, version2);
+      setupAlignmentPattern(modules, version3);
       setupFormatInfo(modules, errorCorrectionLevel, 0);
-      if (version2 >= 7) {
-        setupVersionInfo(modules, version2);
+      if (version3 >= 7) {
+        setupVersionInfo(modules, version3);
       }
       setupData(modules, dataBits);
       if (isNaN(maskPattern)) {
@@ -41956,7 +41956,7 @@ var require_qrcode = __commonJS({
       setupFormatInfo(modules, errorCorrectionLevel, maskPattern);
       return {
         modules,
-        version: version2,
+        version: version3,
         errorCorrectionLevel,
         maskPattern,
         segments
@@ -41967,17 +41967,17 @@ var require_qrcode = __commonJS({
         throw new Error("No input text");
       }
       let errorCorrectionLevel = ECLevel.M;
-      let version2;
+      let version3;
       let mask;
       if (typeof options !== "undefined") {
         errorCorrectionLevel = ECLevel.from(options.errorCorrectionLevel, ECLevel.M);
-        version2 = Version.from(options.version);
+        version3 = Version.from(options.version);
         mask = MaskPattern.from(options.maskPattern);
         if (options.toSJISFunc) {
           Utils.setToSJISFunction(options.toSJISFunc);
         }
       }
-      return createSymbol(data2, version2, errorCorrectionLevel, mask);
+      return createSymbol(data2, version3, errorCorrectionLevel, mask);
     };
   }
 });
@@ -43796,7 +43796,7 @@ var require_parser_sync = __commonJS({
         );
       }
       let err5;
-      function handleError(_err_) {
+      function handleError2(_err_) {
         err5 = _err_;
       }
       let metaData;
@@ -43823,7 +43823,7 @@ var require_parser_sync = __commonJS({
       let reader = new SyncReader(buffer3);
       let parser = new Parser(options, {
         read: reader.read.bind(reader),
-        error: handleError,
+        error: handleError2,
         metadata: handleMetaData,
         gamma: handleGamma,
         palette: handlePalette,
@@ -46692,10 +46692,10 @@ function nanoidOfLength(length) {
 var duration = /^P(?:(\d+W)|(?!.*W)(?=\d|T\d)(\d+Y)?(\d+M)?(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+([.,]\d+)?S)?)?)$/;
 var extendedDuration = /^[-+]?P(?!$)(?:(?:[-+]?\d+Y)|(?:[-+]?\d+[.,]\d+Y$))?(?:(?:[-+]?\d+M)|(?:[-+]?\d+[.,]\d+M$))?(?:(?:[-+]?\d+W)|(?:[-+]?\d+[.,]\d+W$))?(?:(?:[-+]?\d+D)|(?:[-+]?\d+[.,]\d+D$))?(?:T(?=[\d+-])(?:(?:[-+]?\d+H)|(?:[-+]?\d+[.,]\d+H$))?(?:(?:[-+]?\d+M)|(?:[-+]?\d+[.,]\d+M$))?(?:[-+]?\d+(?:[.,]\d+)?S)?)??$/;
 var guid = /^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/;
-var uuid = (version2) => {
-  if (!version2)
+var uuid = (version3) => {
+  if (!version3)
     return /^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/;
-  return new RegExp(`^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-${version2}[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$`);
+  return new RegExp(`^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-${version3}[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$`);
 };
 var uuid4 = /* @__PURE__ */ uuid(4);
 var uuid6 = /* @__PURE__ */ uuid(6);
@@ -48264,7 +48264,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
     }
     return propValues;
   });
-  const isObject4 = isObject;
+  const isObject5 = isObject;
   const catchall = def.catchall;
   let value;
   const memo2 = globalConfig.memoizer;
@@ -48272,7 +48272,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input4 = payload.value;
-    if (!isObject4(input4)) {
+    if (!isObject5(input4)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -48408,7 +48408,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
     return doc.compile();
   };
   let fastpass;
-  const isObject4 = isObject;
+  const isObject5 = isObject;
   const jit = !globalConfig.jitless;
   const allowsEval2 = allowsEval;
   const fastEnabled = jit && allowsEval2.value;
@@ -48417,7 +48417,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input4 = payload.value;
-    if (!isObject4(input4)) {
+    if (!isObject5(input4)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -64184,10 +64184,10 @@ function fromJSONSchema(schema, params) {
   } catch {
     throw new Error("fromJSONSchema input is not valid JSON (possibly cyclic); use $defs/$ref for recursive schemas");
   }
-  const version2 = detectVersion(normalized, params?.defaultTarget);
+  const version3 = detectVersion(normalized, params?.defaultTarget);
   const defs = normalized.$defs || normalized.definitions || {};
   const ctx = {
-    version: version2,
+    version: version3,
     defs,
     refs: /* @__PURE__ */ new Map(),
     processing: /* @__PURE__ */ new Set(),
@@ -65041,6 +65041,94 @@ var workspaceGitTurnsResultSchema = external_exports.object({
   turns: external_exports.array(workspaceGitTurnSummarySchema).max(WORKSPACE_GIT_MAX_TURNS)
 }).strict();
 
+// packages/protocol/dist/model-share.js
+var MODEL_SHARE_CAPABILITY = "model.share.v1";
+var MODEL_SHARE_IMAGE_UNSUPPORTED = "MODEL_SHARE_IMAGE_UNSUPPORTED";
+var MODEL_SHARE_IMAGE_MESSAGE = "\u5171\u4EAB\u6A21\u578B\u6682\u4E0D\u652F\u6301\u56FE\u7247\uFF1A\u501F\u7528\u65B9\u53D1\u9001\u7684\u56FE\u7247\u65E0\u6CD5\u5728\u4E0D\u843D\u76D8\u7684\u524D\u63D0\u4E0B\u4EA4\u7ED9\u501F\u51FA\u65B9\u7684\u6A21\u578B\u3002\u8BF7\u6539\u7528\u672C\u5730\u6A21\u578B\u5904\u7406\u8BE5\u56FE\u7247\uFF0C\u6216\u4ECE\u6D88\u606F\u4E2D\u53BB\u6389\u56FE\u7247\u540E\u91CD\u8BD5\u3002";
+var MODEL_SHARE_FAILURE_CODES = {
+  FAILED: "MODEL_SHARE_HOST_FAILED",
+  BUFFER_LIMIT: "MODEL_SHARE_BUFFER_LIMIT",
+  IMAGE_UNSUPPORTED: MODEL_SHARE_IMAGE_UNSUPPORTED
+};
+var MODEL_SHARE_METHODS = [
+  "model.share.list",
+  "model.share.open",
+  "model.share.chunk",
+  "model.share.close"
+];
+var sharedModelSchema = external_exports.object({
+  /** Stable route key: `${provider}::${model}`. Also the borrower-facing model id. */
+  id: external_exports.string().min(1).max(256),
+  provider: external_exports.string().min(1).max(128),
+  model: external_exports.string().min(1).max(256),
+  /** Display label, defaults to the raw model id. */
+  name: external_exports.string().min(1).max(256),
+  contextWindow: external_exports.number().int().positive().optional(),
+  maxTokens: external_exports.number().int().positive().optional(),
+  reasoningEfforts: external_exports.array(external_exports.string().min(1).max(64)).optional(),
+  inputModalities: external_exports.array(external_exports.enum(["text", "image"])).optional()
+}).strict();
+var listRequestSchema = external_exports.object({}).strict();
+var openRequestSchema = external_exports.object({
+  /** Stable route key from `model.share.list`. */
+  modelId: external_exports.string().min(1).max(256),
+  /** Opaque correlation id chosen by the borrower, echoed back in chunks. */
+  streamId: external_exports.string().min(1).max(128),
+  /** Normalized conversation passed to the Host's local LLM service. */
+  messages: external_exports.array(external_exports.unknown()).min(1),
+  system: external_exports.string().optional(),
+  tools: external_exports.array(external_exports.unknown()).optional(),
+  temperature: external_exports.number().optional(),
+  maxTokens: external_exports.number().int().positive().optional(),
+  stop: external_exports.array(external_exports.string()).optional(),
+  reasoningEffort: external_exports.string().min(1).max(64).optional()
+}).strict();
+var chunkRequestSchema = external_exports.object({
+  streamId: external_exports.string().min(1).max(128),
+  /** Long-poll budget; the Host answers `done: false` on expiry. */
+  waitMs: external_exports.number().int().min(0).max(3e4).optional()
+}).strict();
+var closeRequestSchema = external_exports.object({
+  streamId: external_exports.string().min(1).max(128)
+}).strict();
+var modelShareListResponseSchema = external_exports.object({
+  enabled: external_exports.boolean(),
+  models: external_exports.array(sharedModelSchema),
+  /**
+   * True when the Host could not read one or more provider catalogs, so
+   * `models` is a partial (possibly empty) view rather than a definitive
+   * answer. A borrower must not treat this as "the Host shares nothing": it
+   * keeps its existing provider and streams and retries on the next sync.
+   */
+  incomplete: external_exports.boolean().optional()
+}).strict();
+var modelShareOpenResponseSchema = external_exports.object({
+  streamId: external_exports.string().min(1).max(128)
+}).strict();
+var MODEL_SHARE_FAILURE_LIMITS = {
+  code: 128,
+  message: 4096,
+  requestId: 256
+};
+var modelShareFailureSchema = external_exports.object({
+  code: external_exports.string().min(1).max(MODEL_SHARE_FAILURE_LIMITS.code),
+  message: external_exports.string().min(1).max(MODEL_SHARE_FAILURE_LIMITS.message),
+  status: external_exports.number().int().min(100).max(599).optional(),
+  providerRetryAfterMs: external_exports.number().positive().finite().optional(),
+  requestId: external_exports.string().min(1).max(MODEL_SHARE_FAILURE_LIMITS.requestId).optional(),
+  offloadImages: external_exports.number().int().positive().optional()
+}).strict();
+var modelShareChunkResponseSchema = external_exports.object({
+  streamId: external_exports.string().min(1).max(128),
+  chunks: external_exports.array(external_exports.unknown()).max(513),
+  done: external_exports.boolean(),
+  finished: external_exports.object({
+    reason: external_exports.string(),
+    failure: modelShareFailureSchema.optional()
+  }).strict().optional()
+}).strict();
+var modelShareCloseResponseSchema = external_exports.object({ closed: external_exports.boolean() }).strict();
+
 // packages/protocol/dist/close-semantics.js
 var SERVER_SHUTDOWN_REASON = "server shutdown";
 var SERVER_SHUTDOWN_CLOSE_CODES = [4009, 4001, 1013];
@@ -65284,6 +65372,7 @@ var rpcMethods = [
   ...sessionTransferMethods,
   ...attentionRpcMethods,
   ...WORKSPACE_GIT_METHODS,
+  ...MODEL_SHARE_METHODS,
   "workspace.upload.lan.open",
   "workspace.upload.open",
   "workspace.upload.chunk",
@@ -74329,6 +74418,13 @@ function pick2(source, keys, forced) {
   for (const key of keys) if (forced || source[key] !== void 0) result[key] = source[key];
   return result;
 }
+function defineProperty(object6, key, value) {
+  return Object.defineProperty(object6, key, {
+    writable: true,
+    value,
+    enumerable: false
+  });
+}
 var write = Symbol.for("cosmokit.volatile.write");
 function snapshot(value, ancestors = /* @__PURE__ */ new Set()) {
   if (typeof value === "function") throw new TypeError("volatile config cannot contain functions");
@@ -74465,6 +74561,35 @@ function deepEqual(a, b, strict) {
   }
   return compare(a, b);
 }
+function tokenize(source, delimiters, delimiter3) {
+  const output2 = [];
+  let state2 = 0;
+  for (let i = 0; i < source.length; i++) {
+    const code = source.charCodeAt(i);
+    if (code >= 65 && code <= 90) {
+      if (state2 === 1) {
+        const next = source.charCodeAt(i + 1);
+        if (next >= 97 && next <= 122) output2.push(delimiter3);
+        output2.push(code + 32);
+      } else {
+        if (state2 !== 0) output2.push(delimiter3);
+        output2.push(code + 32);
+      }
+      state2 = 1;
+    } else if (code >= 97 && code <= 122) {
+      output2.push(code);
+      state2 = 2;
+    } else if (delimiters.includes(code)) {
+      if (state2 !== 0) output2.push(delimiter3);
+      state2 = 0;
+    } else output2.push(code);
+  }
+  return String.fromCharCode(...output2);
+}
+function paramCase(source) {
+  return tokenize(source, [45, 95], 45);
+}
+var hyphenate = paramCase;
 var Time;
 (function(Time2) {
   Time2.millisecond = 1;
@@ -75254,7 +75379,10 @@ var configSchema = external_exports.object({
     enabled: external_exports.boolean().optional(),
     binary: external_exports.string().trim().min(1).max(4096).optional()
   }).strict().optional(),
-  acp: external_exports.object({ enabled: external_exports.boolean().optional(), backends: external_exports.array(external_exports.object({ id: external_exports.string().trim().regex(/^[a-z0-9][a-z0-9._-]{0,31}$/i), enabled: external_exports.boolean().optional(), command: external_exports.string().trim().min(1).max(4096).optional(), args: external_exports.array(external_exports.string().max(4096)).max(32).optional(), cwd: external_exports.string().max(4096).optional() }).strict()).max(12).optional(), backend: external_exports.string().trim().regex(/^[a-z0-9][a-z0-9._-]{0,31}$/i).optional(), command: external_exports.string().trim().min(1).max(4096).optional(), args: external_exports.array(external_exports.string().max(4096)).max(32).optional(), cwd: external_exports.string().max(4096).optional() }).strict().optional()
+  acp: external_exports.object({ enabled: external_exports.boolean().optional(), backends: external_exports.array(external_exports.object({ id: external_exports.string().trim().regex(/^[a-z0-9][a-z0-9._-]{0,31}$/i), enabled: external_exports.boolean().optional(), command: external_exports.string().trim().min(1).max(4096).optional(), args: external_exports.array(external_exports.string().max(4096)).max(32).optional(), cwd: external_exports.string().max(4096).optional() }).strict()).max(12).optional(), backend: external_exports.string().trim().regex(/^[a-z0-9][a-z0-9._-]{0,31}$/i).optional(), command: external_exports.string().trim().min(1).max(4096).optional(), args: external_exports.array(external_exports.string().max(4096)).max(32).optional(), cwd: external_exports.string().max(4096).optional() }).strict().optional(),
+  // .strict() would reject a config carrying this key.
+  // Master switch only; grants live in the feature's own store.
+  modelShare: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional()
 }).strict();
 function resolveConfig(input4 = {}, env = process.env) {
   const parsed = configSchema.parse(input4);
@@ -75320,7 +75448,11 @@ function resolveConfig(input4 = {}, env = process.env) {
           ...cwd2 === void 0 ? {} : { cwd: cwd2 }
         };
       })
-    }
+    },
+    // default value; index.ts dereferences .enabled.
+    // On by default: the surface stays inert until the store
+    // enables a grant on the lending side or a source on the borrowing side.
+    modelShare: { enabled: parsed.modelShare?.enabled !== false }
   };
 }
 var LOCAL_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
@@ -75473,8 +75605,8 @@ var HostServerApi = class {
     this.credentials = void 0;
     this.credentialsPromise = void 0;
   }
-  setHarnessVersion(version2) {
-    this.harnessVersion = version2;
+  setHarnessVersion(version3) {
+    this.harnessVersion = version3;
   }
   /** End this runtime's HTTP requests, including authentication and response bodies. */
   close() {
@@ -90874,24 +91006,24 @@ var HARNESS_RUNTIME_MANIFESTS = [
 var HARNESS_VERSION_OVERRIDE_ENV = "DSH_REMOTE_HARNESS_VERSION";
 function normalizeHarnessVersion(value) {
   if (typeof value !== "string") return void 0;
-  const version2 = value.trim();
-  if (version2.length === 0 || version2.length > 64 || /[\u0000-\u001f]/u.test(version2)) return void 0;
-  return version2;
+  const version3 = value.trim();
+  if (version3.length === 0 || version3.length > 64 || /[\u0000-\u001f]/u.test(version3)) return void 0;
+  return version3;
 }
 var HARNESS_VERSION_PATTERN = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u;
-function parseHarnessVersion(version2) {
-  if (version2 === void 0) return void 0;
-  const match = HARNESS_VERSION_PATTERN.exec(version2.trim());
+function parseHarnessVersion(version3) {
+  if (version3 === void 0) return void 0;
+  const match = HARNESS_VERSION_PATTERN.exec(version3.trim());
   if (match === null) return void 0;
   return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) };
 }
-function harnessSessionGeneration(version2) {
-  const parsed = parseHarnessVersion(version2);
+function harnessSessionGeneration(version3) {
+  const parsed = parseHarnessVersion(version3);
   if (parsed === void 0) return "legacy";
   return parsed.major === 0 && (parsed.minor === 1 && parsed.patch >= 5 || parsed.minor === 2) ? "v3" : "legacy";
 }
-function isLiveSessionEventsHarnessVersion(version2) {
-  const parsed = parseHarnessVersion(version2);
+function isLiveSessionEventsHarnessVersion(version3) {
+  const parsed = parseHarnessVersion(version3);
   if (parsed === void 0) return false;
   return parsed.major > 0 || parsed.major === 0 && parsed.minor >= 2;
 }
@@ -91022,8 +91154,8 @@ async function readHarnessDistributionVersion(entrypoint = process.argv[1], cont
   addResolved(cwd2);
   candidates.sort((left, right) => left.anchor - right.anchor || left.rank - right.rank);
   for (const candidate of candidates) {
-    const version2 = await readHarnessManifestVersion(candidate.path, candidate.name);
-    if (version2 !== void 0) return version2;
+    const version3 = await readHarnessManifestVersion(candidate.path, candidate.name);
+    if (version3 !== void 0) return version3;
   }
   return void 0;
 }
@@ -91828,9 +91960,9 @@ function isRecord10(value) {
 function hasErrorCode(error62, code) {
   return error62 instanceof Error && "code" in error62 && error62.code === code;
 }
-function isLegacyRemoteHost(version2) {
-  if (version2 === void 0) return false;
-  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version2.trim());
+function isLegacyRemoteHost(version3) {
+  if (version3 === void 0) return false;
+  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version3.trim());
   if (match === null) return false;
   return Number(match[1]) === 0 && Number(match[2]) === 1 && Number(match[3]) < 7;
 }
@@ -92732,8 +92864,8 @@ var writeInput = external_exports.object({ type: external_exports.literal("write
 var resizeInput = external_exports.object({ type: external_exports.literal("resize"), sequence: external_exports.number().int().positive().safe(), ...dimensions }).strict();
 var input2 = external_exports.discriminatedUnion("type", [writeInput, resizeInput]);
 var desktopInput = external_exports.discriminatedUnion("type", [writeInput.extend({ typed: external_exports.boolean().optional() }), resizeInput]);
-function usesDuplexTerminal(version2) {
-  const match = /^(?:dsh-)?v?0\.(\d+)\.(\d+)(?:-([^+]+))?(?:\+.*)?$/.exec(version2 ?? "");
+function usesDuplexTerminal(version3) {
+  const match = /^(?:dsh-)?v?0\.(\d+)\.(\d+)(?:-([^+]+))?(?:\+.*)?$/.exec(version3 ?? "");
   if (!match) return false;
   const minor = Number(match[1]), patch = Number(match[2]);
   if (minor > 2 || minor === 2 && patch > 1) return true;
@@ -93292,7 +93424,7 @@ function nvmNodeCandidates() {
   const root2 = join5(process.env.HOME ?? "", ".nvm", "versions", "node");
   if (root2 === "" || !existsSync(root2)) return [];
   try {
-    return readdirSync(root2).map((version2) => join5(root2, version2, "bin", process.platform === "win32" ? "node.exe" : "node")).sort((left, right) => right.localeCompare(left, "en", { numeric: true }));
+    return readdirSync(root2).map((version3) => join5(root2, version3, "bin", process.platform === "win32" ? "node.exe" : "node")).sort((left, right) => right.localeCompare(left, "en", { numeric: true }));
   } catch {
     return [];
   }
@@ -93777,8 +93909,8 @@ function linuxGlibcVersion() {
   if (process.platform !== "linux") return void 0;
   try {
     const report = process.report.getReport();
-    const version2 = report.header?.glibcVersionRuntime;
-    return typeof version2 === "string" ? version2 : void 0;
+    const version3 = report.header?.glibcVersionRuntime;
+    return typeof version3 === "string" ? version3 : void 0;
   } catch {
     return void 0;
   }
@@ -94691,10 +94823,153 @@ var ClientModeRuntime = class {
     }
   }
   sessionTools = new RemoteSessionTools((hostId, signal, query) => this.withToolRemote(hostId, signal, query));
+  /**
+   * Host device id → the connection its borrowing transport is
+   * currently holding, if any.
+   *
+   * A peer Host keeps one connection per device and closes the previous one
+   * (`CONNECTION_REPLACED`) when a second arrives. Remote tool calls run while
+   * a borrowed reply is still streaming, so they must join the connection the
+   * stream is on instead of opening their own.
+   */
+  borrowHeld = /* @__PURE__ */ new Map();
   runSessionTool(operation, args, signal) {
     this.assertHostAuthorizationForDeviceDiscovery();
     if (this.closed) throw new ClientModeError("CANCELLED", "The Remote runtime is closed.");
     return this.sessionTools.run(operation, args, signal);
+  }
+  // transport factory + listing call for borrowed models.
+  /**
+   * A transport bound to one lending Host that **holds its
+   * connection across the whole borrowed stream**. `withToolRemote` would
+   * open and close a fresh background connection per RPC, and the Host keeps
+   * stream state per connection — drain on a new connection cannot find the
+   * stream opened on the previous one. The first call connects, the held
+   * connection serves open/drain/close for that stream, and `release()`
+   * closes it when the borrower's adapter is done.
+   */
+  createModelShareTransport(hostId, hostName) {
+    let held;
+    let holding;
+    let generation = 0;
+    const streams = /* @__PURE__ */ new Map();
+    const acquire = async () => {
+      const closed = () => this.closed || this.remoteLifetime.signal.aborted;
+      const publish = (entry) => {
+        this.borrowHeld.set(hostId, () => held !== void 0 && held.remote.client.getStats().connected ? held.remote : void 0);
+        return entry;
+      };
+      if (this.connected?.target.deviceId === hostId) {
+        return { remote: this.connected, signal: this.remoteLifetime.signal };
+      }
+      if (held !== void 0) {
+        if (!held.remote.client.getStats().connected) held = void 0;
+        else return publish(held);
+      }
+      if (holding !== void 0) {
+        const settled = await holding.catch(() => void 0);
+        if (settled !== void 0 && settled.remote.client.getStats().connected) return publish(settled);
+        holding = void 0;
+        held = void 0;
+      }
+      const acquiredGeneration = generation;
+      holding = (async () => {
+        if (this.identity === void 0) await this.ensureIdentity();
+        const signal = this.remoteLifetime.signal;
+        const remote = await this.connection.connect(hostId, signal, { background: true });
+        const entry = { remote, signal };
+        if (generation !== acquiredGeneration) {
+          await remote.client.close().catch(() => void 0);
+          throw new ClientModeError("CANCELLED", "The borrowed-stream connection was released.");
+        }
+        if (!remote.client.getStats().connected) {
+          holding = void 0;
+          throw new ClientModeError("TRANSPORT_CLOSED", "The borrowed-stream connection closed during setup.", true);
+        }
+        held = entry;
+        remote.client.onClose(() => {
+          if (held?.remote === remote) {
+            held = void 0;
+            holding = void 0;
+          }
+        });
+        return publish(entry);
+      })().catch((error62) => {
+        if (generation === acquiredGeneration) holding = void 0;
+        throw closed() ? new ClientModeError("CANCELLED", "The Remote runtime is closed.") : error62;
+      });
+      return holding;
+    };
+    return {
+      hostId,
+      hostName,
+      models: () => [],
+      /**
+       * Poll the catalog on the connection this transport already holds.
+       *
+       * `withToolRemote` would open a second connection to the same peer; the
+       * Host closes the previous connection for that device when it accepts a
+       * new one, which would abort a reply still streaming over `held`. The
+       * periodic sync calls this every 60s, so sharing the connection here is
+       * what keeps a long reply alive.
+       */
+      list: async () => {
+        const connection = await acquire();
+        const response = modelShareListResponseSchema.parse(
+          await connection.remote.client.rpc("model.share.list", {}, connection.signal)
+        );
+        return response;
+      },
+      open: async (request2) => {
+        const openGeneration = generation;
+        const connection = await acquire();
+        if (generation !== openGeneration) throw new ClientModeError("CANCELLED", "The borrowed-stream connection was released.");
+        let result;
+        try {
+          result = await connection.remote.client.rpc("model.share.open", request2, connection.signal);
+        } catch (error62) {
+          void connection.remote.client.rpc("model.share.close", { streamId: request2.streamId }, connection.signal).catch(() => void 0);
+          throw error62;
+        }
+        if (generation !== openGeneration) {
+          await connection.remote.client.rpc("model.share.close", { streamId: request2.streamId }, connection.signal).catch(() => void 0);
+          throw new ClientModeError("CANCELLED", "The borrowed-stream connection was released.");
+        }
+        const parsed = modelShareOpenResponseSchema.safeParse(result);
+        if (!parsed.success || parsed.data.streamId !== request2.streamId) {
+          void connection.remote.client.rpc("model.share.close", { streamId: request2.streamId }, connection.signal).catch(() => void 0);
+          throw new ClientModeError("INVALID_MESSAGE", "The lending Host returned an unexpected stream id.");
+        }
+        const response = parsed.data;
+        streams.set(request2.streamId, connection);
+        return response;
+      },
+      drain: async (streamId, waitMs) => {
+        const connection = streams.get(streamId);
+        if (connection === void 0) throw new ClientModeError("TRANSPORT_CLOSED", "The borrowed-stream connection is unavailable.", true);
+        const response = modelShareChunkResponseSchema.parse(await connection.remote.client.rpc("model.share.chunk", { streamId, waitMs }, connection.signal));
+        if (response.streamId !== streamId) throw new ClientModeError("INVALID_MESSAGE", "The lending Host returned an unexpected stream id.");
+        return response;
+      },
+      close: async (streamId) => {
+        const connection = streams.get(streamId);
+        streams.delete(streamId);
+        if (connection !== void 0) await connection.remote.client.rpc("model.share.close", { streamId }, connection.signal).catch(() => void 0);
+      },
+      /** Drop the held connection when the borrowing runtime withdraws. */
+      release: () => {
+        const current = held;
+        generation += 1;
+        held = void 0;
+        holding = void 0;
+        this.borrowHeld.delete(hostId);
+        for (const [streamId, connection] of streams) {
+          void connection.remote.client.rpc("model.share.close", { streamId }, connection.signal).catch(() => void 0);
+        }
+        streams.clear();
+        void current?.remote.client.close().catch(() => void 0);
+      }
+    };
   }
   async start() {
     if (this.closed) throw new Error("client remote-mode runtime is closed");
@@ -95075,6 +95350,13 @@ var ClientModeRuntime = class {
       this.assertRemoteCurrent(shared, activeSignal);
       const result = await query(shared, activeSignal);
       this.assertRemoteCurrent(shared, activeSignal);
+      this.assertHostAuthorizationForDeviceDiscovery();
+      return result;
+    }
+    const borrowed = this.borrowHeld.get(targetDeviceId)?.();
+    if (borrowed !== void 0) {
+      const result = await query(borrowed, activeSignal);
+      activeSignal.throwIfAborted();
       this.assertHostAuthorizationForDeviceDiscovery();
       return result;
     }
@@ -101983,11 +102265,11 @@ function assertSafeCommandArgument(value) {
 }
 function escapeCmdBatchArgument(arg) {
   assertSafeCommandArgument(arg);
-  let quoted = arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, "$1$1");
-  quoted = `"${quoted}"`;
-  quoted = quoted.replace(/([()%!^"<>&|])/g, "^$1");
-  quoted = quoted.replace(/([()%!^"<>&|])/g, "^$1");
-  return quoted;
+  let quoted2 = arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, "$1$1");
+  quoted2 = `"${quoted2}"`;
+  quoted2 = quoted2.replace(/([()%!^"<>&|])/g, "^$1");
+  quoted2 = quoted2.replace(/([()%!^"<>&|])/g, "^$1");
+  return quoted2;
 }
 function resolveNpmCmdShim(cmdPath, hooks = {}) {
   if (!isWindowsBatchFile(cmdPath)) return void 0;
@@ -103453,9 +103735,9 @@ var CodexThreadLifecycle = class {
   }
   starting(threadId) {
     const state2 = this.state(threadId);
-    const version2 = state2.activityVersion;
+    const version3 = state2.activityVersion;
     return (accepted) => {
-      if (accepted && this.threads.get(threadId) === state2 && state2.activityVersion === version2) {
+      if (accepted && this.threads.get(threadId) === state2 && state2.activityVersion === version3) {
         state2.active = true;
       }
     };
@@ -104432,11 +104714,11 @@ var CodexRemoteDomain = class {
       } else {
         const failed = turnStatus === "failed";
         this.turnDiff?.onTurnEnded(`codex:${threadId}`, failed ? "failed" : "completed", turnId);
-        const errorMessage = failed && isRecord16(turn?.error) && typeof turn.error.message === "string" ? turn.error.message : void 0;
+        const errorMessage2 = failed && isRecord16(turn?.error) && typeof turn.error.message === "string" ? turn.error.message : void 0;
         this.attention?.onSessionCompleted({
           ...this.attentionSessionInfo(threadId),
           failed,
-          ...errorMessage === void 0 ? {} : { summary: errorMessage }
+          ...errorMessage2 === void 0 ? {} : { summary: errorMessage2 }
         });
       }
     }
@@ -108038,9 +108320,9 @@ var WorkspaceBridge = class {
       }
       const info = await lstat6(target3);
       const absolutePath = target3;
-      const version2 = `${info.mtimeMs}:${info.size}`;
+      const version3 = `${info.mtimeMs}:${info.size}`;
       if (endpoint === "workspaceFiles/stat") {
-        return { ok: true, value: { absolutePath, version: version2, bytes: info.size } };
+        return { ok: true, value: { absolutePath, version: version3, bytes: info.size } };
       }
       if (!info.isFile()) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", { reason: "not-regular-file" });
       const binary = endpoint === "workspaceFiles/readBytes";
@@ -108078,7 +108360,7 @@ var WorkspaceBridge = class {
           ok: true,
           value: {
             absolutePath,
-            version: version2,
+            version: version3,
             bytes: info.size,
             offset: offset2,
             data: bytes.toString("base64"),
@@ -108098,10 +108380,10 @@ var WorkspaceBridge = class {
           if (line < lineOffset) pageStart = pageEnd;
           else lines++;
         }
-        return { ok: true, value: { absolutePath, version: version2, text: text.slice(pageStart, pageEnd), offset: lineOffset, lines, eof: pageEnd === text.length } };
+        return { ok: true, value: { absolutePath, version: version3, text: text.slice(pageStart, pageEnd), offset: lineOffset, lines, eof: pageEnd === text.length } };
       }
       const slice = text.slice(offset2, offset2 + limit);
-      return { ok: true, value: { absolutePath, version: version2, text: slice, offset: offset2, lines: slice.split("\n").length, eof: offset2 + slice.length >= text.length } };
+      return { ok: true, value: { absolutePath, version: version3, text: slice, offset: offset2, lines: slice.split("\n").length, eof: offset2 + slice.length >= text.length } };
     } catch (error62) {
       if (error62 instanceof RpcError) throw error62;
       const reason = error62?.code === "ENOENT" ? "not-found" : "io";
@@ -115126,9 +115408,182 @@ async function installOrConfigureBackend(backendId2, options = {}) {
   throw new Error(`Installation of ${spec.name} completed but executable could not be verified.`);
 }
 
+// packages/plugin/src/model-share/settings-store.ts
+import { watch as watch2 } from "node:fs";
+import { mkdir as mkdir5, readFile as readFile6, rename as rename4, writeFile as writeFile4 } from "node:fs/promises";
+import { join as join17 } from "node:path";
+var DEFAULT_STORE = {
+  version: 1,
+  host: {
+    models: [],
+    maxConcurrent: 2
+  },
+  borrower: {
+    sources: {}
+  }
+};
+function normalizeRoute(value) {
+  if (typeof value !== "string") return void 0;
+  const route = value.trim();
+  const separator = route.indexOf("::");
+  if (separator <= 0 || route.length > 256 || /[\u0000-\u001f\u007f]/.test(route)) return void 0;
+  const provider = route.slice(0, separator);
+  const model = route.slice(separator + 2);
+  if (provider.length > 128 || provider.trim() !== provider || model.length === 0 || model.trim() !== model) return void 0;
+  return route;
+}
+function normalizeStore2(input4) {
+  const raw = typeof input4 === "object" && input4 !== null ? input4 : {};
+  const hostRaw = typeof raw.host === "object" && raw.host !== null ? raw.host : {};
+  const borrowerRaw = typeof raw.borrower === "object" && raw.borrower !== null ? raw.borrower : {};
+  const models = Array.isArray(hostRaw.models) ? [...new Set(hostRaw.models.map(normalizeRoute).filter((route) => route !== void 0))] : [];
+  const sourcesRaw = typeof borrowerRaw.sources === "object" && borrowerRaw.sources !== null ? borrowerRaw.sources : {};
+  const sources = {};
+  for (const [deviceId, value] of Object.entries(sourcesRaw)) {
+    if (deviceId.trim() === "" || typeof value !== "object" || value === null) continue;
+    const source = value;
+    sources[deviceId] = {
+      enabled: source.enabled === true,
+      ...typeof source.hostName === "string" && source.hostName.trim() !== "" ? { hostName: source.hostName.trim() } : {}
+    };
+  }
+  const maxConcurrentRaw = typeof hostRaw.maxConcurrent === "number" ? Math.trunc(hostRaw.maxConcurrent) : DEFAULT_STORE.host.maxConcurrent;
+  return {
+    version: 1,
+    host: {
+      models,
+      maxConcurrent: Number.isFinite(maxConcurrentRaw) ? Math.min(Math.max(maxConcurrentRaw, 1), 16) : DEFAULT_STORE.host.maxConcurrent
+    },
+    borrower: { sources }
+  };
+}
+var ModelShareStoreFile = class {
+  constructor(directory, fileName = "model-share.json") {
+    this.directory = directory;
+    this.fileName = fileName;
+  }
+  cache;
+  /** Active directory watcher and every callback it serves, if `watch()` was called. */
+  watcher;
+  get path() {
+    return join17(this.directory, this.fileName);
+  }
+  async read() {
+    if (this.cache !== void 0) return this.cache;
+    this.cache = await this.readDisk();
+    return this.cache;
+  }
+  async readDisk() {
+    try {
+      const text = await readFile6(this.path, "utf8");
+      return normalizeStore2(JSON.parse(text));
+    } catch {
+      return normalizeStore2(void 0);
+    }
+  }
+  async write(next) {
+    await mkdir5(this.directory, { recursive: true });
+    return withIdentityLock(this.directory, () => this.writeLocked(next));
+  }
+  /** Read-modify-write helper for concurrent callers. */
+  async update(mutate) {
+    await mkdir5(this.directory, { recursive: true });
+    return withIdentityLock(this.directory, async () => {
+      const current = await this.readDisk();
+      return this.writeLocked(mutate(current));
+    });
+  }
+  async replaceIfUnchanged(next, expected) {
+    await mkdir5(this.directory, { recursive: true });
+    return withIdentityLock(this.directory, async () => {
+      const current = await this.readDisk();
+      if (JSON.stringify(current) !== JSON.stringify(normalizeStore2(expected))) return void 0;
+      return this.writeLocked(next);
+    });
+  }
+  async writeLocked(next) {
+    const normalized = normalizeStore2(next);
+    const path = this.path;
+    const temporary = `${path}.${process.pid}.tmp`;
+    await writeFile4(temporary, `${JSON.stringify(normalized, void 0, 2)}
+`, "utf8");
+    await rename4(temporary, path);
+    this.cache = normalized;
+    return normalized;
+  }
+  /**
+   * Observe on-disk policy changes so a CLI edit or a hand-edited JSON takes
+   * effect without restarting the Harness. Returns an unsubscribe function.
+   *
+   * The watcher is best-effort: a missing directory simply yields no events,
+   * and a failed watch never throws into the caller.
+   *
+   * One directory handle serves every subscriber. A second `watch()` joins the
+   * running watcher instead of replacing its callback, and the handle is closed
+   * (freeing the slot) once the last subscriber unsubscribes — so a later
+   * `watch()` installs a live watcher rather than handing back a stop function
+   * whose handle is already closed.
+   */
+  watch(onChange) {
+    const running = this.watcher;
+    if (running !== void 0) {
+      running.listeners.add(onChange);
+      return this.unsubscribe(running, onChange);
+    }
+    const listeners = /* @__PURE__ */ new Set([onChange]);
+    let closed = false;
+    let timer2;
+    let handle;
+    const emit2 = () => {
+      if (closed) return;
+      this.cache = void 0;
+      void this.read().then((store) => {
+        if (closed) return;
+        for (const listener of [...listeners]) {
+          if (closed) return;
+          listener(store);
+        }
+      }).catch(() => void 0);
+    };
+    const stop = () => {
+      if (closed) return;
+      closed = true;
+      if (timer2 !== void 0) clearTimeout(timer2);
+      timer2 = void 0;
+      if (this.watcher?.stop === stop) this.watcher = void 0;
+      try {
+        handle?.close();
+      } catch {
+      }
+    };
+    try {
+      const directory = this.directory;
+      const fileName = this.fileName;
+      handle = watch2(directory, { persistent: false }, (_event, changed) => {
+        if (changed != null && String(changed) !== fileName) return;
+        if (timer2 !== void 0) clearTimeout(timer2);
+        timer2 = setTimeout(emit2, 120);
+        timer2.unref?.();
+      });
+      handle.on("error", () => void 0);
+    } catch {
+      handle = void 0;
+    }
+    const subscription = { listeners, stop };
+    this.watcher = subscription;
+    return this.unsubscribe(subscription, onChange);
+  }
+  unsubscribe(subscription, onChange) {
+    return () => {
+      subscription.listeners.delete(onChange);
+      if (subscription.listeners.size === 0) subscription.stop();
+    };
+  }
+};
+
 // packages/plugin/src/control-runtime.ts
 var PluginControlRuntime = class {
-  constructor(config2, identityDirectory, settings, client, host, switchServer, updates, useDefaultStorage = false, logStore) {
+  constructor(config2, identityDirectory, settings, client, host, switchServer, updates, useDefaultStorage = false, logStore, modelShare) {
     this.config = config2;
     this.identityDirectory = identityDirectory;
     this.settings = settings;
@@ -115138,6 +115593,7 @@ var PluginControlRuntime = class {
     this.updates = updates;
     this.useDefaultStorage = useDefaultStorage;
     this.logStore = logStore;
+    this.modelShare = modelShare;
   }
   logoutFlight;
   serverSwitchFlight;
@@ -115217,6 +115673,9 @@ var PluginControlRuntime = class {
       if (endpoint === "settings.identity.reset") return ok3(await this.resetIdentity(payload));
       if (endpoint === "settings.logs.get") return ok3(await this.getLogs(payload));
       if (endpoint === "settings.logs.clear") return ok3(await this.clearLogs());
+      if (endpoint === "modelshare.get") return ok3(await this.modelShareGet());
+      if (endpoint === "modelshare.set") return ok3(await this.modelShareSet(payload));
+      if (endpoint === "modelshare.resync") return ok3(await this.modelShareResync());
       if (endpoint === "host.authorization.set" && this.client !== void 0) {
         const value = record11(payload);
         if (typeof value.enabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "Host authorization state is required.");
@@ -115791,6 +116250,120 @@ var PluginControlRuntime = class {
     if (options?.onlyIfChanged && (current.hostControl?.enabled ?? true) === enabled) return;
     await this.settings.replace(editableConfig({ ...current, hostControl: { enabled } }));
   }
+  modelShareBinding() {
+    const binding = this.modelShare?.();
+    if (binding === void 0) {
+      throw new ClientModeError("SETTINGS_UNAVAILABLE", "Model sharing is unavailable on this Host.");
+    }
+    if (!this.storageAvailable && this.startupFailure instanceof Error) throw this.startupFailure;
+    return binding;
+  }
+  /** Collect the device roster without letting an authorization failure break the page. */
+  async modelSharePeers(store) {
+    const byId = /* @__PURE__ */ new Map();
+    const remember = (deviceId, name2, online = false, connected = false, known = true) => {
+      if (deviceId.trim() === "") return;
+      const existing = byId.get(deviceId);
+      if (existing === void 0) {
+        byId.set(deviceId, {
+          deviceId,
+          name: name2 || deviceId,
+          online,
+          connected,
+          known
+        });
+        return;
+      }
+      existing.online ||= online;
+      existing.connected ||= connected;
+      existing.known ||= known;
+      if (existing.name === existing.deviceId && name2 !== "") existing.name = name2;
+    };
+    for (const peer of this.host?.hostStatus().connectedClients ?? []) {
+      remember(peer.deviceId, peer.name ?? "", true, true);
+    }
+    if (this.client !== void 0) {
+      try {
+        for (const device of await this.client.devices()) {
+          remember(device.deviceId, device.name ?? "", device.online, false);
+        }
+      } catch {
+      }
+    }
+    for (const [hostId, source] of Object.entries(store.borrower.sources)) {
+      remember(hostId, source.hostName ?? hostId);
+    }
+    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+  async modelShareCatalog(llm) {
+    if (llm === void 0) return [];
+    const providers = llm.listProviders().filter((provider) => !provider.id.startsWith("remote-"));
+    return Promise.all(providers.map(async (provider) => ({
+      id: provider.id,
+      ...provider.name === void 0 ? {} : { name: provider.name },
+      models: (await llm.listModels(provider.id).catch(() => [])).map((model) => ({
+        id: model.id,
+        ...model.name === void 0 ? {} : { name: model.name }
+      }))
+    })));
+  }
+  async modelShareGet() {
+    const { store, llm, describe: describe3 } = this.modelShareBinding();
+    const policy = await store.read();
+    return {
+      store: policy,
+      peers: await this.modelSharePeers(policy),
+      localProviders: await this.modelShareCatalog(llm),
+      borrowerDiagnostics: this.modelShareDiagnostics(describe3),
+      writable: this.settings !== void 0
+    };
+  }
+  /**
+   * Refresh every borrower source now, then return the updated view.
+   *
+   * Backs the settings page refresh button: the periodic sync already runs, but
+   * waiting up to a minute for a newly changed Host is worse than toggling its
+   * switch off and on, which is what users did before.
+   */
+  async modelShareResync() {
+    const binding = this.modelShareBinding();
+    await binding.resync?.();
+    return await this.modelShareGet();
+  }
+  async modelShareSet(payload) {
+    const binding = this.modelShareBinding();
+    const raw = record11(payload);
+    if (raw.store === void 0 || raw.expected === void 0) {
+      throw new ClientModeError("INVALID_MESSAGE", "The model sharing update requires the previous settings.");
+    }
+    const next = await binding.store.replaceIfUnchanged(normalizeStore2(raw.store), normalizeStore2(raw.expected));
+    if (next === void 0) throw new ClientModeError("SETTINGS_CONFLICT", "Model sharing settings changed; reload them and try again.");
+    try {
+      binding.applyPolicy?.(next.host);
+    } catch {
+    }
+    await binding.resync?.();
+    return {
+      store: next,
+      peers: await this.modelSharePeers(next),
+      localProviders: await this.modelShareCatalog(binding.llm),
+      borrowerDiagnostics: this.modelShareDiagnostics(binding.describe),
+      writable: this.settings !== void 0
+    };
+  }
+  /** Borrow-side sync diagnostics; defaults keep the view shape stable. */
+  modelShareDiagnostics(describe3) {
+    if (describe3 === void 0) return { syncAvailable: false, sources: [] };
+    try {
+      const described = describe3();
+      return {
+        syncAvailable: described.syncAvailable === true,
+        sources: Array.isArray(described.sources) ? described.sources : []
+      };
+    } catch {
+      return { syncAvailable: false, sources: [] };
+    }
+  }
   currentEditableConfig() {
     if (this.settings === void 0) return editableConfig(this.config);
     try {
@@ -115858,12 +116431,12 @@ var PluginControlRuntime = class {
    * manager cannot update stay on the manual releases path.
    */
   async updatePlugin(payload) {
-    const version2 = record11(payload).version;
-    if (typeof version2 !== "string" || version2.trim() === "") {
+    const version3 = record11(payload).version;
+    if (typeof version3 !== "string" || version3.trim() === "") {
       throw new ClientModeError("INVALID_MESSAGE", "A plugin version is required.");
     }
     if (this.updates?.start === void 0) return { status: "manual" };
-    const outcome = await this.updates.start(version2);
+    const outcome = await this.updates.start(version3);
     if (outcome.status === "rejected") {
       throw new ClientModeError("INVALID_MESSAGE", "That version is not the published update.");
     }
@@ -115982,9 +116555,9 @@ function fail4(error62) {
 import { basename as basename10, dirname as dirname12 } from "node:path";
 
 // packages/plugin/src/host-log-store.ts
-import { mkdir as mkdir5, open as open7, readFile as readFile6, rename as rename4, rm as rm4, stat as stat7, writeFile as writeFile4 } from "node:fs/promises";
+import { mkdir as mkdir6, open as open7, readFile as readFile7, rename as rename5, rm as rm4, stat as stat7, writeFile as writeFile5 } from "node:fs/promises";
 import { homedir as homedir8 } from "node:os";
-import { dirname as dirname9, join as join17 } from "node:path";
+import { dirname as dirname9, join as join18 } from "node:path";
 var DEFAULT_MAX_ENTRIES = 1e3;
 var DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024;
 var DEFAULT_MAX_BACKUPS = 2;
@@ -115992,10 +116565,10 @@ var MAX_LINE_CHARS = 8192;
 var TAIL_READ_BYTES = 512 * 1024;
 function resolveHostLogPath(options = {}) {
   const env = options.env ?? process.env;
-  const home = env.DSH_HOME || join17(options.homeDirectory ?? homedir8(), ".dsh");
+  const home = env.DSH_HOME || join18(options.homeDirectory ?? homedir8(), ".dsh");
   const rawProfile = options.profile ?? env.DSH_PROFILE ?? "";
   const profileSlug = rawProfile.trim().replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "host";
-  return join17(home, "logs", "ds-harness-remote", `${profileSlug}.log`);
+  return join18(home, "logs", "ds-harness-remote", `${profileSlug}.log`);
 }
 var HostLogStore = class {
   filePath;
@@ -116145,7 +116718,7 @@ var HostLogStore = class {
   async appendToDisk(payload) {
     const target3 = this.filePath;
     if (!this.dirEnsured) {
-      await mkdir5(dirname9(target3), { recursive: true, mode: 448 });
+      await mkdir6(dirname9(target3), { recursive: true, mode: 448 });
       this.dirEnsured = true;
     }
     if (!this.sizeVerified) {
@@ -116157,12 +116730,12 @@ var HostLogStore = class {
     if (this.currentBytes > 0 && this.currentBytes + byteLength > this.maxFileBytes) {
       await this.rotateFiles(target3);
     }
-    await writeFile4(target3, payload, { encoding: "utf8", flag: "a", mode: 384 });
+    await writeFile5(target3, payload, { encoding: "utf8", flag: "a", mode: 384 });
     this.currentBytes += byteLength;
   }
   async rotateFiles(target3) {
     if (this.maxBackups === 0) {
-      await writeFile4(target3, "", { encoding: "utf8", mode: 384 });
+      await writeFile5(target3, "", { encoding: "utf8", mode: 384 });
       this.currentBytes = 0;
       return;
     }
@@ -116173,7 +116746,7 @@ var HostLogStore = class {
         await rm4(dest, { force: true }).catch(() => void 0);
       }
       try {
-        await rename4(src, dest);
+        await rename5(src, dest);
       } catch (error62) {
         if (!isEnoent(error62)) throw error62;
       }
@@ -116183,10 +116756,10 @@ var HostLogStore = class {
   async clearDisk() {
     const target3 = this.filePath;
     if (!this.dirEnsured) {
-      await mkdir5(dirname9(target3), { recursive: true, mode: 448 });
+      await mkdir6(dirname9(target3), { recursive: true, mode: 448 });
       this.dirEnsured = true;
     }
-    await writeFile4(target3, "", { encoding: "utf8", mode: 384 });
+    await writeFile5(target3, "", { encoding: "utf8", mode: 384 });
     this.sizeVerified = true;
     for (let index = 1; index <= this.maxBackups; index++) {
       await rm4(`${target3}.${index}`, { force: true }).catch(() => void 0);
@@ -116232,7 +116805,7 @@ function parsePersistedLine(line, seq) {
 }
 async function readTailUtf8(filePath, totalSize, maxBytes2) {
   if (totalSize <= maxBytes2) {
-    return readFile6(filePath, "utf8");
+    return readFile7(filePath, "utf8");
   }
   const handle = await open7(filePath, "r");
   try {
@@ -117073,7 +117646,7 @@ function unavailable2() {
 
 // packages/plugin/src/host-pairing.ts
 import { createHash as createHash9, createHmac as createHmac6, createPrivateKey as createPrivateKey4, createPublicKey as createPublicKey2, diffieHellman as diffieHellman2, hkdfSync, randomBytes as randomBytes16, createCipheriv as createCipheriv5, createDecipheriv as createDecipheriv4 } from "node:crypto";
-import { join as join18 } from "node:path";
+import { join as join19 } from "node:path";
 import { rm as rm5 } from "node:fs/promises";
 var root = "/api/v1/device-pairing/sessions";
 var active = /* @__PURE__ */ new Set(["created", "claimed", "approved"]);
@@ -117106,7 +117679,7 @@ var HostPairing = class {
     this.fetcher = fetcher;
     this.serverUrl = normalizeServerUrl(serverUrl, httpServerAllowlist);
     this.store = new ServerCredentialStore(directory);
-    this.path = join18(directory, "host-pairing.json");
+    this.path = join19(directory, "host-pairing.json");
   }
   path;
   store;
@@ -117326,7 +117899,7 @@ var HostPairing = class {
 import { randomUUID as randomUUID19 } from "node:crypto";
 import { constants as constants8 } from "node:fs";
 import { link as link2, lstat as lstat7, open as open8, realpath as realpath9, stat as stat9, unlink as unlink2 } from "node:fs/promises";
-import { extname, isAbsolute as isAbsolute9, join as join19 } from "node:path";
+import { extname, isAbsolute as isAbsolute9, join as join20 } from "node:path";
 
 // packages/plugin/src/workspace-upload-budget.ts
 import { statfs } from "node:fs/promises";
@@ -117475,7 +118048,7 @@ var WorkspaceUploadHost = class {
     const directory = await stat9(root2);
     if (!directory.isDirectory()) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
     const reservation = await this.budget.reserve(root2, directory.dev, p.sessionId, p.totalBytes);
-    const temp = join19(root2, `.dsh-upload-${randomUUID19()}.part`);
+    const temp = join20(root2, `.dsh-upload-${randomUUID19()}.part`);
     let handle;
     try {
       handle = await open8(temp, constants8.O_CREAT | constants8.O_EXCL | constants8.O_RDWR | (constants8.O_NOFOLLOW ?? 0), 384);
@@ -117545,7 +118118,7 @@ var WorkspaceUploadHost = class {
       await this.validateRoot(upload);
       const name2 = suffix === 0 ? upload.name : `${stem} (${suffix})${extension2}`;
       try {
-        await link2(upload.temp, join19(upload.root, name2));
+        await link2(upload.temp, join20(upload.root, name2));
       } catch (error62) {
         if (error62.code === "EEXIST") continue;
         throw error62;
@@ -118219,7 +118792,10 @@ var apiMethods = /* @__PURE__ */ new Set([
   "workspace.upload.chunk.binary",
   "workspace.upload.commit",
   "workspace.upload.abort",
-  ...TRANSPORT_UPGRADE_METHODS
+  ...TRANSPORT_UPGRADE_METHODS,
+  // without these the router answers METHOD_NOT_FOUND.
+  // Borrowed-model RPCs on the existing encrypted channel.
+  ...MODEL_SHARE_METHODS
 ]);
 var HOST_CAPABILITIES = [
   "harness.remote.v1",
@@ -118232,7 +118808,7 @@ var HOST_CAPABILITIES = [
   "agent.acp.transfer.v1"
 ];
 var RpcRouter = class {
-  constructor(maxPending = 128, logger2, _reserved, harnessRemote, capabilities = () => HOST_CAPABILITIES, codex, acp, loopback, workspaceTypes, pluginRoute, workspaceUpload, compaction, lanUpload, transportUpgrade, sessionTransfer, dshWeb, lanWeb, sameLinkIpv6Endpoints, workspaceGit, attention, enableLargeSecureMessages) {
+  constructor(maxPending = 128, logger2, _reserved, harnessRemote, capabilities = () => HOST_CAPABILITIES, codex, acp, loopback, workspaceTypes, pluginRoute, workspaceUpload, compaction, lanUpload, transportUpgrade, sessionTransfer, dshWeb, lanWeb, sameLinkIpv6Endpoints, workspaceGit, attention, enableLargeSecureMessages, modelShare) {
     this.maxPending = maxPending;
     this.logger = logger2;
     this.harnessRemote = harnessRemote;
@@ -118253,6 +118829,7 @@ var RpcRouter = class {
     this.workspaceGit = workspaceGit;
     this.attention = attention;
     this.enableLargeSecureMessages = enableLargeSecureMessages;
+    this.modelShare = modelShare;
   }
   active = 0;
   async closePeerStreams() {
@@ -118260,6 +118837,7 @@ var RpcRouter = class {
     this.attention?.close();
     this.loopback?.closeAll();
     this.sessionTransfer?.close();
+    this.modelShare?.closeAll();
     await Promise.all([
       this.harnessRemote?.closeAll(),
       this.codex?.closeAll(),
@@ -118355,7 +118933,10 @@ var RpcRouter = class {
           ...this.dshWeb?.available() ? [DSH_WEB_CAPABILITY] : [],
           ...this.dshWeb?.supportsServices() ? [DSH_WEB_SERVICE_CAPABILITY] : [],
           ...this.transportUpgrade === void 0 ? [] : [TRANSPORT_UPGRADE_CAPABILITY],
-          ...this.attention === void 0 ? [] : [ATTENTION_INBOX_CAPABILITY]
+          ...this.attention === void 0 ? [] : [ATTENTION_INBOX_CAPABILITY],
+          // clients gate the whole feature on this flag.
+          // Only advertise lending when this Host can serve it.
+          ...this.modelShare === void 0 ? [] : [MODEL_SHARE_CAPABILITY]
         ])];
         let workspaceTypes;
         if (this.workspaceTypes !== void 0) {
@@ -118517,6 +119098,13 @@ var RpcRouter = class {
         const { itemIds } = attentionAckUnreadRequestSchema.parse(params);
         return this.requireAttention().ackUnread(itemIds);
       }
+      // lending dispatch. Every branch re-checks the
+      // lending policy host-side; a borrower can never widen its own access.
+      case "model.share.list":
+      case "model.share.open":
+      case "model.share.chunk":
+      case "model.share.close":
+        return this.requireModelShare().call(method, params);
       default:
         if (method.startsWith("session.transfer.")) {
           if (!this.sessionTransfer) throw new RpcError("FEATURE_NOT_SUPPORTED", "Session transfer is unavailable on this Host.");
@@ -118566,6 +119154,12 @@ var RpcRouter = class {
       throw new RpcError("FEATURE_NOT_SUPPORTED", "Attention Inbox is unavailable on this Host.");
     }
     return this.attention;
+  }
+  requireModelShare() {
+    if (this.modelShare === void 0) {
+      throw new RpcError("FEATURE_NOT_SUPPORTED", "Model lending is disabled on this Host.");
+    }
+    return this.modelShare;
   }
 };
 var LOGGED_ENDPOINT_METHODS = /* @__PURE__ */ new Set([
@@ -120324,24 +120918,24 @@ function closeCode(code) {
 import { randomUUID as randomUUID20 } from "node:crypto";
 import { homedir as homedir10 } from "node:os";
 import { lstat as lstat8, realpath as realpath11, stat as stat11 } from "node:fs/promises";
-import { dirname as dirname11, isAbsolute as isAbsolute11, join as join21, parse as parse6, relative as relative6, resolve as resolve11, sep as sep5 } from "node:path";
+import { dirname as dirname11, isAbsolute as isAbsolute11, join as join22, parse as parse6, relative as relative6, resolve as resolve11, sep as sep5 } from "node:path";
 
 // packages/plugin/src/remote-directory-browser.ts
-import { mkdir as mkdir6, realpath as realpath10, readdir as readdir6, stat as stat10 } from "node:fs/promises";
+import { mkdir as mkdir7, realpath as realpath10, readdir as readdir6, stat as stat10 } from "node:fs/promises";
 import { homedir as homedir9, platform as platform2 } from "node:os";
-import { basename as basename9, dirname as dirname10, isAbsolute as isAbsolute10, join as join20, parse as parse5, resolve as resolve10 } from "node:path";
+import { basename as basename9, dirname as dirname10, isAbsolute as isAbsolute10, join as join21, parse as parse5, resolve as resolve10 } from "node:path";
 var MAX_ENTRIES = 500;
 async function ensureHostWorkspaceDirectory(path) {
   const validPath = await assertAllowedWorkspacePath(path);
-  await mkdir6(validPath, { recursive: true });
+  await mkdir7(validPath, { recursive: true });
 }
 async function createHostChildDirectory(parent, name2) {
   if (typeof parent !== "string" || !isAbsolute10(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
     throw new RpcError("INVALID_MESSAGE", "Invalid parent path or folder name.");
   }
   try {
-    const target3 = join20(await realpath10(parent), name2);
-    await mkdir6(target3);
+    const target3 = join21(await realpath10(parent), name2);
+    await mkdir7(target3);
     return target3;
   } catch (error62) {
     if (error62.code === "EEXIST") throw new RpcError("ALREADY_EXISTS", "The name is already in use.");
@@ -122037,7 +122631,7 @@ var HarnessRemoteBridge = class {
       const parts = rel.split(sep5).filter((p) => p.length > 0 && p !== ".");
       let currentPath = root2;
       for (let i = 0; i < parts.length - 1; i++) {
-        currentPath = join21(currentPath, parts[i]);
+        currentPath = join22(currentPath, parts[i]);
         if (isPathOutside3(relative6(root2, currentPath))) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
@@ -122233,21 +122827,21 @@ function findImageReference(value, attachmentId, depth) {
 function isCompleteImageReference(value) {
   return typeof value.mediaType === "string" && typeof value.bytes === "number" && typeof value.width === "number" && typeof value.height === "number";
 }
-function isDshV022OrNewer(version2) {
-  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version2?.trim() ?? "");
+function isDshV022OrNewer(version3) {
+  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version3?.trim() ?? "");
   if (match === null) return false;
   const major = Number(match[1]);
   const minor = Number(match[2]);
   const patch = Number(match[3]);
   return major > 0 || major === 0 && (minor > 2 || minor === 2 && patch >= 2);
 }
-function isDshV02OrNewer(version2) {
-  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version2?.trim() ?? "");
+function isDshV02OrNewer(version3) {
+  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version3?.trim() ?? "");
   if (match === null) return false;
   return Number(match[1]) === 0 && Number(match[2]) >= 2;
 }
-function requiresWorkspaceChangePath(version2) {
-  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version2?.trim() ?? "");
+function requiresWorkspaceChangePath(version3) {
+  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version3?.trim() ?? "");
   if (match === null) return false;
   return Number(match[1]) === 0 && (Number(match[2]) === 1 && Number(match[3]) >= 7 || Number(match[2]) === 2);
 }
@@ -122902,7 +123496,7 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
 // packages/plugin/src/service.ts
 var CODEX_STARTUP_GRACE_MS = 1500;
 var HostPluginRuntime = class {
-  constructor(config2, identities, logger2, localGateway, _reserved, terminalSpawner, pluginRoutes, schedule, transferServices, resolveDshWeb, codexStartupGraceMs = CODEX_STARTUP_GRACE_MS, attachmentHostPath) {
+  constructor(config2, identities, logger2, localGateway, _reserved, terminalSpawner, pluginRoutes, schedule, transferServices, resolveDshWeb, codexStartupGraceMs = CODEX_STARTUP_GRACE_MS, attachmentHostPath, modelShareFactory) {
     this.config = config2;
     this.identities = identities;
     this.logger = logger2;
@@ -122911,6 +123505,7 @@ var HostPluginRuntime = class {
     this.pluginRoutes = pluginRoutes;
     this.schedule = schedule;
     this.codexStartupGraceMs = codexStartupGraceMs;
+    this.modelShareFactory = modelShareFactory;
     this.terminalEnabled = config2.terminal.enabled;
     this.loopbackPorts = [...config2.loopback.ports];
     for (const port of this.loopbackPorts) this.webServicePolicies.set(port, new AbortController());
@@ -123099,7 +123694,10 @@ var HostPluginRuntime = class {
           context.connectionId,
           (event2) => send(createEvent("attention.follow.event", event2))
         ),
-        context.enableLargeSecureMessages
+        context.enableLargeSecureMessages,
+        // Lending is per-connection because the grant check
+        // needs the authenticated peer device id.
+        this.modelShareFactory?.(context.peerDeviceId)
       );
     }, this.logger);
     if (config2.serverUrl !== void 0) {
@@ -123486,13 +124084,13 @@ var HostPluginRuntime = class {
     );
   }
   async readHarnessVersion() {
-    const version2 = await readHarnessDistributionVersion();
-    if (version2 === void 0) {
+    const version3 = await readHarnessDistributionVersion();
+    if (version3 === void 0) {
       this.logger.warn(
         "Harness version is unavailable; the Host will advertise the legacy Session v1 wire and current clients will refuse it. Set DSH_REMOTE_HARNESS_VERSION to the installed DSH version for installs without a discoverable runtime manifest."
       );
     }
-    return version2;
+    return version3;
   }
   hostCapabilities() {
     const capabilities = ["workspace.upload.v1"];
@@ -123667,6 +124265,5172 @@ async function waitForStartupGrace(promise2, graceMs) {
   } finally {
     if (timer2 !== void 0) clearTimeout(timer2);
   }
+}
+
+// packages/plugin/src/model-share/host.ts
+var ROUTE_SEPARATOR = "::";
+function carriesImage(messages) {
+  for (const message of messages) {
+    if (message === null || typeof message !== "object") continue;
+    const content = message.content;
+    if (!Array.isArray(content)) continue;
+    for (const block of content) {
+      if (block === null || typeof block !== "object") continue;
+      const entry = block;
+      if (entry.type === "image" && entry.offloaded !== true && entry.attachment !== void 0) return true;
+    }
+  }
+  return false;
+}
+var MAX_BUFFERED_BYTES = 512 * 1024;
+var MAX_BUFFERED_CHUNKS = 512;
+var MAX_RETAINED_STREAMS = 32;
+var STREAM_IDLE_MS = 6e4;
+function providerFailure(value) {
+  const outer = value !== null && typeof value === "object" ? value : {};
+  const nested = outer.failure !== null && typeof outer.failure === "object" ? outer.failure : outer;
+  const pick3 = (key, guard) => {
+    const candidate = nested[key] ?? outer[key];
+    return guard(candidate) ? candidate : void 0;
+  };
+  const isText = (candidate) => typeof candidate === "string" && candidate !== "";
+  const isStatus = (candidate) => typeof candidate === "number" && Number.isInteger(candidate) && candidate >= 100 && candidate <= 599;
+  const isPositive = (candidate) => typeof candidate === "number" && Number.isFinite(candidate) && candidate > 0;
+  const isCount = (candidate) => typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate > 0;
+  const text = (key, limit) => {
+    const value2 = pick3(key, isText);
+    return value2 === void 0 ? void 0 : value2.slice(0, limit);
+  };
+  const code = text("code", MODEL_SHARE_FAILURE_LIMITS.code) ?? MODEL_SHARE_FAILURE_CODES.FAILED;
+  const message = text("message", MODEL_SHARE_FAILURE_LIMITS.message) ?? code;
+  const status2 = pick3("status", isStatus);
+  const providerRetryAfterMs = pick3("providerRetryAfterMs", isPositive);
+  const requestId2 = text("requestId", MODEL_SHARE_FAILURE_LIMITS.requestId);
+  const offloadImages = pick3("offloadImages", isCount);
+  return {
+    code,
+    message,
+    ...status2 === void 0 ? {} : { status: status2 },
+    ...providerRetryAfterMs === void 0 ? {} : { providerRetryAfterMs },
+    ...requestId2 === void 0 ? {} : { requestId: requestId2 },
+    ...offloadImages === void 0 ? {} : { offloadImages }
+  };
+}
+function thrownProviderFailure(error62) {
+  const record14 = error62 !== null && typeof error62 === "object" ? error62 : {};
+  const failure4 = record14.failure !== null && typeof record14.failure === "object" ? record14.failure : void 0;
+  const merged = failure4 === void 0 ? error62 : { ...record14, ...failure4, message: error62 instanceof Error ? error62.message : record14.message };
+  return providerFailure(merged);
+}
+function routeKey(provider, model) {
+  return `${provider}${ROUTE_SEPARATOR}${model}`;
+}
+function parseRouteKey(key) {
+  const index = key.indexOf(ROUTE_SEPARATOR);
+  if (index <= 0) return void 0;
+  const provider = key.slice(0, index);
+  const model = key.slice(index + ROUTE_SEPARATOR.length);
+  if (provider === "" || model === "") return void 0;
+  return { provider, model };
+}
+function grantAllows(policy, provider, model) {
+  return policy.models.includes(`${provider}::${model}`);
+}
+function allowedRoutes(policy) {
+  return new Set(policy.models);
+}
+var ModelShareHost = class {
+  constructor(llm, store, logger2, deviceId = "", concurrency = { active: 0 }, controlAllowed = () => true) {
+    this.llm = llm;
+    this.store = store;
+    this.logger = logger2;
+    this.deviceId = deviceId;
+    this.concurrency = concurrency;
+    this.controlAllowed = controlAllowed;
+  }
+  streams = /* @__PURE__ */ new Map();
+  pending = /* @__PURE__ */ new Map();
+  /** Whether remote devices may use this Host's resources at all. */
+  lendingAllowed() {
+    try {
+      return this.controlAllowed();
+    } catch {
+      return false;
+    }
+  }
+  /**
+   * Models this Host lends. Access is gated by the host-control switch rather
+   * than by per-device grants; the authenticated peer is the outer gate.
+   * Catalog failures degrade to an empty list rather than throwing: a broken
+   * local provider must not break the borrower's selector.
+   */
+  async listShared(_deviceId) {
+    if (!this.lendingAllowed()) return { enabled: false, models: [] };
+    const { host } = await this.store.read();
+    const exactRoutes = allowedRoutes(host);
+    const models = [];
+    const seen = /* @__PURE__ */ new Set();
+    const emit2 = async (provider, entry) => {
+      const resolved = await this.safeResolve(provider, entry);
+      const id7 = routeKey(provider, resolved.id);
+      if (seen.has(id7)) return;
+      seen.add(id7);
+      const contextWindow = resolved.context?.contextWindow ?? resolved.contextWindow;
+      const maxTokens = resolved.defaultMaxTokens ?? resolved.maxTokens;
+      const parsed = sharedModelSchema.safeParse({
+        id: id7,
+        provider,
+        model: resolved.id,
+        name: resolved.name ?? resolved.id,
+        ...contextWindow === void 0 ? {} : { contextWindow },
+        ...maxTokens === void 0 ? {} : { maxTokens },
+        ...resolved.reasoning?.efforts === void 0 ? {} : { reasoningEfforts: resolved.reasoning.efforts.map((effort) => effort.id) },
+        ...resolved.inputModalities === void 0 ? {} : { inputModalities: [...resolved.inputModalities] }
+      });
+      if (parsed.success) models.push(parsed.data);
+    };
+    const providers = [...new Set([...exactRoutes].map((route) => route.slice(0, route.indexOf(ROUTE_SEPARATOR))))];
+    const catalogs = /* @__PURE__ */ new Map();
+    let incomplete = false;
+    await Promise.all(providers.map(async (provider) => {
+      try {
+        catalogs.set(provider, await this.llm.listModels(provider));
+      } catch (error62) {
+        incomplete = true;
+        this.logger?.warn("model-share: catalog lookup failed", {
+          provider,
+          reason: error62 instanceof Error ? error62.name : "unknown"
+        });
+      }
+    }));
+    for (const route of exactRoutes) {
+      const separator = route.indexOf(ROUTE_SEPARATOR);
+      const provider = route.slice(0, separator);
+      const model = route.slice(separator + ROUTE_SEPARATOR.length);
+      const entry = (catalogs.get(provider) ?? []).find((candidate) => candidate.id === model);
+      if (entry !== void 0) await emit2(provider, entry);
+    }
+    return { enabled: exactRoutes.size > 0, models, ...incomplete ? { incomplete: true } : {} };
+  }
+  async safeResolve(provider, entry) {
+    try {
+      return await this.llm.resolveModelInfo(provider, entry.id);
+    } catch {
+      return entry;
+    }
+  }
+  /** `model.share.open` — begin one bridged stream. */
+  async open(deviceId, params) {
+    const request2 = openRequestSchema.parse(params);
+    const route = parseRouteKey(request2.modelId);
+    if (route === void 0) throw new RpcError("INVALID_MESSAGE", "The model id is not a shared route key.");
+    if (carriesImage(request2.messages)) {
+      throw new RpcError(MODEL_SHARE_IMAGE_UNSUPPORTED, MODEL_SHARE_IMAGE_MESSAGE);
+    }
+    if (this.streams.has(request2.streamId) || this.pending.has(request2.streamId)) {
+      throw new RpcError("REQUEST_CONFLICT", "That stream id is already active on this Host.");
+    }
+    if ((this.concurrency.retained ?? 0) + (this.concurrency.pending ?? 0) >= MAX_RETAINED_STREAMS) {
+      throw new RpcError("RATE_LIMITED", "The lending Host has too many unread streams.", void 0, true);
+    }
+    const pending = new AbortController();
+    this.pending.set(request2.streamId, { deviceId, abort: pending });
+    this.concurrency.pending = (this.concurrency.pending ?? 0) + 1;
+    try {
+      if (!this.lendingAllowed()) {
+        throw new RpcError("PERMISSION_DENIED", "This device does not allow remote control, so its models are not lent.");
+      }
+      const { host } = await this.store.read();
+      if (pending.signal.aborted) throw new RpcError("CANCELLED", "The model sharing request was cancelled.");
+      if (!grantAllows(host, route.provider, route.model)) {
+        throw new RpcError("PERMISSION_DENIED", "This model is not shared by the lending Host.");
+      }
+      if (this.concurrency.active >= host.maxConcurrent) {
+        throw new RpcError("RATE_LIMITED", "The lending Host is at its concurrent stream limit.", void 0, true);
+      }
+      if ((this.concurrency.retained ?? 0) >= MAX_RETAINED_STREAMS) {
+        throw new RpcError("RATE_LIMITED", "The lending Host has too many unread streams.", void 0, true);
+      }
+      const abort = new AbortController();
+      const active2 = {
+        streamId: request2.streamId,
+        deviceId,
+        // The route is remembered so a policy change can decide whether *this*
+        // stream is still authorized instead of aborting all or nothing.
+        route: { provider: route.provider, model: route.model },
+        chunks: [],
+        bufferedBytes: 0,
+        abort,
+        notify: [],
+        startedAt: Date.now()
+      };
+      this.streams.set(request2.streamId, active2);
+      this.concurrency.active += 1;
+      this.concurrency.retained = (this.concurrency.retained ?? 0) + 1;
+      this.renewLease(active2);
+      void this.pump(active2, route.provider, route.model, request2);
+      this.logger?.info("model-share: stream opened", {
+        deviceId,
+        provider: route.provider,
+        model: route.model
+      });
+      return { streamId: request2.streamId };
+    } finally {
+      this.pending.delete(request2.streamId);
+      this.concurrency.pending = Math.max(0, (this.concurrency.pending ?? 0) - 1);
+    }
+  }
+  async pump(active2, provider, model, request2) {
+    try {
+      const options = {
+        provider,
+        model,
+        messages: request2.messages,
+        ...request2.system === void 0 ? {} : { system: request2.system },
+        signal: active2.abort.signal,
+        ...request2.tools === void 0 ? {} : { tools: request2.tools },
+        ...request2.temperature === void 0 ? {} : { temperature: request2.temperature },
+        ...request2.maxTokens === void 0 ? {} : { maxTokens: request2.maxTokens },
+        ...request2.stop === void 0 ? {} : { stop: request2.stop },
+        ...request2.reasoningEffort === void 0 ? {} : { reasoningEffort: request2.reasoningEffort }
+      };
+      for await (const chunk of this.llm.stream(options)) {
+        const forwarded = chunk.type === "finish" && (chunk.reason.kind === "error" || chunk.reason.kind === "aborted") ? {
+          type: "finish",
+          reason: {
+            kind: chunk.reason.kind,
+            // The runtime brands `requestId`; the value crosses the wire as
+            // a plain string, so restore the brand at this boundary only.
+            failure: providerFailure(chunk.reason.failure)
+          }
+        } : chunk;
+        const bytes = Buffer.byteLength(JSON.stringify(forwarded), "utf8");
+        if (active2.chunks.length >= MAX_BUFFERED_CHUNKS || active2.bufferedBytes + bytes > MAX_BUFFERED_BYTES) {
+          const failure4 = { code: MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT, message: "The model response exceeded the buffering limit." };
+          active2.abort.abort();
+          active2.chunks.push({ type: "finish", reason: { kind: "error", failure: failure4 } });
+          active2.finished = { reason: "error", failure: failure4 };
+          this.wake(active2);
+          break;
+        }
+        active2.chunks.push(forwarded);
+        active2.bufferedBytes += bytes;
+        this.wake(active2);
+        if (forwarded.type === "finish") {
+          active2.finished = forwarded.reason.kind === "error" || forwarded.reason.kind === "aborted" ? {
+            reason: forwarded.reason.kind,
+            // Same object as the chunk above, so `finished.failure` carries
+            // every field the borrower is promised — including the ones DSH
+            // acts on (`offloadImages`, `providerRetryAfterMs`).
+            failure: forwarded.reason.failure
+          } : { reason: forwarded.reason.kind };
+          break;
+        }
+      }
+      if (active2.finished === void 0) active2.finished = { reason: "stop" };
+    } catch (error62) {
+      const failure4 = thrownProviderFailure(error62);
+      active2.finished = {
+        reason: "error",
+        failure: failure4
+      };
+      this.logger?.warn("model-share: stream failed", { streamId: active2.streamId, reason: failure4.code });
+    } finally {
+      this.concurrency.active = Math.max(0, this.concurrency.active - 1);
+      this.wake(active2);
+    }
+  }
+  wake(active2) {
+    const waiters = active2.notify.splice(0, active2.notify.length);
+    for (const waiter of waiters) waiter();
+  }
+  renewLease(active2) {
+    if (active2.lease !== void 0) clearTimeout(active2.lease);
+    active2.lease = setTimeout(() => {
+      active2.abort.abort();
+      this.release(active2.streamId);
+    }, STREAM_IDLE_MS);
+    active2.lease.unref?.();
+  }
+  /** `model.share.chunk` — drain whatever the local model produced so far. */
+  async drain(deviceId, params) {
+    const request2 = chunkRequestSchema.parse(params);
+    const active2 = this.streams.get(request2.streamId);
+    if (active2 === void 0 || active2.deviceId !== deviceId) {
+      return { streamId: request2.streamId, chunks: [], done: true, finished: { reason: "cancelled" } };
+    }
+    this.renewLease(active2);
+    if (active2.chunks.length === 0 && active2.finished === void 0 && (request2.waitMs ?? 0) > 0) {
+      await this.waitForChunks(active2, request2.waitMs ?? 0);
+    }
+    const chunks = active2.chunks.splice(0, active2.chunks.length);
+    active2.bufferedBytes = 0;
+    const finished = active2.finished;
+    if (finished !== void 0 && active2.chunks.length === 0) {
+      this.release(active2.streamId);
+    }
+    return {
+      streamId: request2.streamId,
+      chunks,
+      done: finished !== void 0 && chunks.length === 0,
+      ...finished === void 0 ? {} : { finished }
+    };
+  }
+  waitForChunks(active2, waitMs) {
+    return new Promise((resolve12) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer2);
+        resolve12();
+      };
+      const timer2 = setTimeout(finish, Math.min(waitMs, 3e4));
+      timer2.unref?.();
+      active2.notify.push(finish);
+    });
+  }
+  /** `model.share.close` — cancel and release. Idempotent. */
+  async close(deviceId, params) {
+    const request2 = closeRequestSchema.parse(params);
+    const pending = this.pending.get(request2.streamId);
+    if (pending?.deviceId === deviceId) pending.abort.abort();
+    const active2 = this.streams.get(request2.streamId);
+    if (active2 !== void 0 && active2.deviceId === deviceId) {
+      active2.abort.abort();
+      this.release(request2.streamId);
+    }
+    return { closed: true };
+  }
+  /**
+   * Retire a stream record: drop it from the map and free its *retained* slot.
+   *
+   * Two counters exist and they are released independently:
+   *
+   * - `retained` counts stream records held for the borrower to read, and is
+   *   returned here.
+   * - `active` counts provider calls still in flight, and is returned by
+   *   `pump()`'s `finally` once the underlying call actually exits.
+   *
+   * They must stay separate: a cancelled call that is still unwinding keeps
+   * occupying its `active` slot, so a new request cannot exceed the provider's
+   * real concurrency.
+   */
+  release(streamId) {
+    const active2 = this.streams.get(streamId);
+    if (active2 === void 0) return;
+    this.streams.delete(streamId);
+    if (active2.lease !== void 0) clearTimeout(active2.lease);
+    this.concurrency.retained = Math.max(0, (this.concurrency.retained ?? 0) - 1);
+    this.wake(active2);
+    this.logger?.info("model-share: stream released", {
+      streamId,
+      durationMs: Date.now() - active2.startedAt
+    });
+  }
+  /**
+   * Revoke every in-flight stream, because sharing was switched off or the
+   * ability to be controlled was withdrawn.
+   *
+   * Streams already running are aborted rather than left to complete: the
+   * operator just said this machine must not be used remotely, so continuing to
+   * burn its models for a peer would contradict that. The borrower sees a
+   * normal `cancelled` finish (via `drain`), not a hang. The *retained* slot is
+   * returned here; the *active* slot returns when the aborted provider call
+   * exits (`pump`'s `finally`), which is why capacity may stay occupied briefly
+   * while the cancellation unwinds.
+   */
+  revokeAll() {
+    const streamIds = [...this.streams.keys()];
+    for (const streamId of streamIds) {
+      const active2 = this.streams.get(streamId);
+      if (active2 === void 0) continue;
+      active2.abort.abort();
+      this.release(streamId);
+    }
+    for (const pending of this.pending.values()) pending.abort.abort();
+    if (streamIds.length > 0) {
+      this.logger?.info("model-share: lending revoked, streams aborted", { count: streamIds.length });
+    }
+    return streamIds.length;
+  }
+  /**
+   * Apply a new lending policy to streams that are already running.
+   *
+   * This is the single entry point for "the policy changed, what happens to
+   * open streams?", used by the settings page, the CLI and the store watcher.
+   * A stream whose model is no longer authorized is aborted; a stream on a
+   * model that is still shared keeps running, so removing one model does not
+   * disturb replies using another.
+   */
+  applyPolicy(policy) {
+    if (policy.models.length === 0) return this.revokeAll();
+    let revoked = 0;
+    for (const [streamId, active2] of [...this.streams]) {
+      if (grantAllows(policy, active2.route.provider, active2.route.model)) continue;
+      active2.abort.abort();
+      this.release(streamId);
+      revoked += 1;
+    }
+    if (revoked > 0) {
+      this.logger?.info("model-share: policy change revoked streams", { count: revoked });
+    }
+    return revoked;
+  }
+  /** Whether any stream is currently bridged (used by the revocation watcher). */
+  hasActiveStreams() {
+    return this.streams.size > 0;
+  }
+  /** Current concurrency counters, for tests and diagnostics. */
+  concurrencySnapshot() {
+    return {
+      active: this.concurrency.active,
+      retained: this.concurrency.retained ?? 0,
+      pending: this.concurrency.pending ?? 0
+    };
+  }
+  /** Drop every stream when the connection or the plugin goes away. */
+  closeAll() {
+    for (const pending of this.pending.values()) pending.abort.abort();
+    for (const streamId of [...this.streams.keys()]) {
+      this.streams.get(streamId)?.abort.abort();
+      this.release(streamId);
+    }
+    try {
+      this.onClosed?.();
+    } catch {
+    }
+  }
+  /** Register the hook that unregisters this Host from its owner. */
+  setClosedHook(hook) {
+    this.onClosed = hook;
+  }
+  onClosed;
+  /**
+   * Single entry point used by the Host RPC router. The caller identity is the
+   * one bound at construction (the authenticated connection peer), never a
+   * client-supplied value.
+   */
+  async call(method, params) {
+    const deviceId = this.deviceId;
+    switch (method) {
+      case "model.share.list":
+        listRequestSchema.parse(params);
+        return this.listShared(deviceId);
+      case "model.share.open":
+        return this.open(deviceId, params);
+      case "model.share.chunk":
+        return this.drain(deviceId, params);
+      case "model.share.close":
+        return this.close(deviceId, params);
+      default:
+        throw new RpcError("METHOD_NOT_FOUND", "The requested model-share method does not exist.");
+    }
+  }
+};
+
+// node_modules/@deepseek-ai/dsh-llm/lib/index.js
+import { createRequire as createRequire3 } from "node:module";
+
+// node_modules/@deepseek-ai/cordis/lib/index.js
+var DisposableList = class {
+  sn = 0;
+  map = /* @__PURE__ */ new Map();
+  weak = /* @__PURE__ */ new WeakMap();
+  get length() {
+    return this.map.size;
+  }
+  push(value) {
+    const sn = ++this.sn;
+    this.map.set(sn, value);
+    this.weak.set(value, sn);
+    return () => this.map.delete(sn);
+  }
+  delete(value) {
+    const sn = this.weak.get(value);
+    if (!sn) return false;
+    return this.map.delete(sn);
+  }
+  clear() {
+    const values = [...this.map.values()];
+    this.map.clear();
+    return values.reverse();
+  }
+  [Symbol.iterator]() {
+    return this.map.values();
+  }
+  [Symbol.for("nodejs.util.inspect.custom")]() {
+    return [...this];
+  }
+};
+var symbols = {
+  shadow: Symbol.for("cordis.shadow"),
+  caller: Symbol.for("cordis.caller"),
+  receiver: Symbol.for("cordis.receiver"),
+  original: Symbol.for("cordis.original"),
+  decorator: Symbol.for("cordis.decorator"),
+  initHooks: Symbol.for("cordis.initHooks"),
+  checkProto: Symbol.for("cordis.checkProto"),
+  root: Symbol.for("cordis.root"),
+  effect: Symbol.for("cordis.effect"),
+  filter: Symbol.for("cordis.filter"),
+  isolate: Symbol.for("cordis.isolate"),
+  intercept: Symbol.for("cordis.intercept"),
+  init: Symbol.for("cordis.init"),
+  check: Symbol.for("cordis.check"),
+  invoke: Symbol.for("cordis.invoke"),
+  metadata: Symbol.for("cordis.metadata"),
+  extend: Symbol.for("cordis.extend"),
+  tracker: Symbol.for("cordis.tracker"),
+  mergeIntercept: Symbol.for("cordis.mergeIntercept"),
+  resolveIntercept: Symbol.for("cordis.resolveIntercept")
+};
+var GeneratorFunction = function* () {
+}.constructor;
+var AsyncGeneratorFunction = async function* () {
+}.constructor;
+function isConstructor(func) {
+  if (!func.prototype) return false;
+  if (func instanceof GeneratorFunction) return false;
+  if (AsyncGeneratorFunction !== Function && func instanceof AsyncGeneratorFunction) return false;
+  return true;
+}
+function joinPrototype(proto1, proto2) {
+  if (proto1 === Object.prototype) return proto2;
+  const result = Object.create(joinPrototype(Object.getPrototypeOf(proto1), proto2));
+  for (const key of Reflect.ownKeys(proto1)) Object.defineProperty(result, key, Object.getOwnPropertyDescriptor(proto1, key));
+  return result;
+}
+function isObject4(value) {
+  return value && (typeof value === "object" || typeof value === "function");
+}
+function getPropertyDescriptor(target3, prop) {
+  let proto = target3;
+  while (proto) {
+    const desc = Reflect.getOwnPropertyDescriptor(proto, prop);
+    if (desc) return desc;
+    proto = Object.getPrototypeOf(proto);
+  }
+}
+function getTraceable(ctx, value) {
+  if (!isObject4(value)) return value;
+  if (Object.hasOwn(value, symbols.shadow)) return Object.getPrototypeOf(value);
+  const tracker = value[symbols.tracker];
+  if (!tracker) return value;
+  return createTraceable(ctx, value, tracker);
+}
+function withProps(target3, props) {
+  if (!props) return target3;
+  return new Proxy(target3, {
+    get: (target4, prop, receiver) => {
+      if (prop in props && prop !== "constructor") return Reflect.get(props, prop, receiver);
+      return Reflect.get(target4, prop, receiver);
+    },
+    set: (target4, prop, value, receiver) => {
+      if (prop in props && prop !== "constructor") return Reflect.set(props, prop, value, receiver);
+      return Reflect.set(target4, prop, value, receiver);
+    }
+  });
+}
+function withProp(target3, prop, value) {
+  return withProps(target3, Object.defineProperty(/* @__PURE__ */ Object.create(null), prop, {
+    value,
+    writable: false
+  }));
+}
+function createShadow(useSite, target3, property2, receiver) {
+  if (!property2) return receiver;
+  const value = getPropertyDescriptor(target3, property2)?.value;
+  if (!value) return receiver;
+  const defSite = value[symbols.shadow] ?? value;
+  return withProp(receiver, property2, useSite.extend({ [symbols.shadow]: defSite }));
+}
+function createShadowMethod(ctx, value, outer, shadow) {
+  return new Proxy(value, { apply: (target3, thisArg, args) => {
+    if (thisArg === outer) thisArg = shadow;
+    return getTraceable(ctx, Reflect.apply(target3, thisArg, args));
+  } });
+}
+function createTraceable(ctx, value, tracker) {
+  const defSite = ctx[symbols.shadow] ?? ctx;
+  const useSite = ctx[symbols.shadow] ? Object.getPrototypeOf(ctx) : ctx;
+  const proxy = new Proxy(value, {
+    get: (target3, prop, receiver) => {
+      if (prop === symbols.original) return target3;
+      if (prop === symbols.caller) return defSite;
+      if (prop === tracker.property) return useSite;
+      if (typeof prop === "symbol") return Reflect.get(target3, prop, receiver);
+      if (tracker.associate && useSite.reflect.props[`${tracker.associate}.${prop}`]) return Reflect.get(ctx, `${tracker.associate}.${prop}`, withProp(ctx, symbols.receiver, receiver));
+      let shadow, innerValue;
+      const desc = getPropertyDescriptor(target3, prop);
+      if (desc && "value" in desc) innerValue = desc.value;
+      else {
+        shadow = createShadow(useSite, target3, tracker.property, receiver);
+        innerValue = Reflect.get(target3, prop, shadow);
+      }
+      const innerTracker = innerValue?.[symbols.tracker];
+      if (innerTracker) return createTraceable(useSite, innerValue, innerTracker);
+      else if (!tracker.noShadow && typeof innerValue === "function") {
+        shadow ??= createShadow(useSite, target3, tracker.property, receiver);
+        return createShadowMethod(useSite, innerValue, receiver, shadow);
+      } else return innerValue;
+    },
+    set: (target3, prop, value2, receiver) => {
+      if (prop === symbols.original) return false;
+      if (prop === symbols.caller) return false;
+      if (prop === tracker.property) return false;
+      if (typeof prop === "symbol") return Reflect.set(target3, prop, value2, receiver);
+      if (tracker.associate && useSite.reflect.props[`${tracker.associate}.${prop}`]) return Reflect.set(ctx, `${tracker.associate}.${prop}`, value2, withProp(ctx, symbols.receiver, receiver));
+      const shadow = createShadow(useSite, target3, tracker.property, receiver);
+      return Reflect.set(target3, prop, value2, shadow);
+    },
+    apply: (target3, thisArg, args) => {
+      return applyTraceable(tracker.noShadow ? proxy : createShadow(useSite, target3, tracker.property, proxy), target3, thisArg, args);
+    }
+  });
+  return proxy;
+}
+function applyTraceable(proxy, value, thisArg, args) {
+  if (!value[symbols.invoke]) return Reflect.apply(value, thisArg, args);
+  return value[symbols.invoke].apply(proxy, args);
+}
+function createCallable(name2, proto, tracker) {
+  const self = function(...args) {
+    const proxy = createTraceable(self["ctx"], self, tracker);
+    return Reflect.apply(proxy, this, args);
+  };
+  defineProperty(self, "name", name2);
+  return Object.setPrototypeOf(self, proto);
+}
+function handleError(info, reason, getOuterStack) {
+  const innerLines = info.error.stack.split("\n");
+  if (typeof reason?.stack !== "string") {
+    const outerError = new Error(reason);
+    const lines2 = outerError.stack.split("\n");
+    lines2.splice(1, Infinity, ...getOuterStack());
+    outerError.stack = lines2.join("\n");
+    throw outerError;
+  }
+  const lines = reason.stack.split("\n");
+  let index = lines.indexOf(innerLines[2]);
+  if (index === -1) throw reason;
+  index -= info.offset;
+  while (index > 0) {
+    if (!lines[index - 1].endsWith(" (<anonymous>)")) break;
+    index -= 1;
+  }
+  lines.splice(index, Infinity, ...getOuterStack());
+  reason.stack = lines.join("\n");
+  throw reason;
+}
+function composeError(callback, getOuterStack = buildOuterStack()) {
+  const info = {
+    offset: 1,
+    error: /* @__PURE__ */ new Error()
+  };
+  try {
+    const result = callback(info);
+    if (isObject4(result) && "then" in result) return result.then(void 0, (reason) => handleError(info, reason, getOuterStack));
+    else return result;
+  } catch (reason) {
+    handleError(info, reason, getOuterStack);
+  }
+}
+function buildOuterStack(offset2 = 0) {
+  const outerError = /* @__PURE__ */ new Error();
+  return () => outerError.stack.split("\n").slice(3 + offset2);
+}
+var kValidationError2 = Symbol.for("ValidationError");
+var ValidationError2 = class ValidationError3 extends TypeError {
+  issues;
+  name = "ValidationError";
+  /**
+  * Build the aggregated message from schema issues.
+  *
+  * @param issues — the standard-schema issues, one message line each.
+  */
+  constructor(issues) {
+    super(`invalid config:
+` + issues.map((issue2) => {
+      if (issue2.path?.length) return `  - ${issue2.message} (at ${ValidationError3.formatPath(issue2.path)})`;
+      else return `  - ${issue2.message}`;
+    }).join("\n"));
+    this.issues = issues;
+  }
+  /**
+  * Test whether a value is a config `ValidationError`, including one from another copy of Cordis.
+  *
+  * @param error — the value to test.
+  * @returns `true` if `error` carries the global validation-error brand.
+  */
+  static is(error62) {
+    return !!error62?.[kValidationError2];
+  }
+  /**
+  * Convert an issue path to plain property keys.
+  *
+  * @param path — the standard-schema issue path; segments may be `{ key }` objects.
+  * @returns the property keys, or an empty array when the issue has no path.
+  */
+  static normalizePath(path = []) {
+    return path.map((segment) => typeof segment === "object" ? segment.key : segment);
+  }
+  /**
+  * Format an issue path as a dotted string.
+  *
+  * @param path — the standard-schema issue path.
+  * @returns the keys joined with `.`.
+  */
+  static formatPath(path) {
+    return ValidationError3.normalizePath(path).map(String).join(".");
+  }
+};
+Object.defineProperty(ValidationError2.prototype, kValidationError2, { value: true });
+function resolveConfig2(runtime, config2) {
+  if (!runtime.Config) return config2;
+  const result = runtime.Config["~standard"].validate(config2);
+  if ("then" in result) throw new TypeError("Async config validation is not supported");
+  if (result.issues) throw new ValidationError2(result.issues);
+  else return result.value;
+}
+var effectInertia = /* @__PURE__ */ new WeakMap();
+function runDisposable(dispose) {
+  const result = dispose();
+  return effectInertia.get(dispose)?.() ?? result;
+}
+function emitPluginDisposed(context, fiber) {
+  const args = ["internal/plugin", fiber];
+  let callbacks;
+  try {
+    callbacks = context.events.dispatch("emit", args);
+  } catch (error62) {
+    context.logger.error(error62);
+    return;
+  }
+  for (const callback of callbacks) try {
+    const returned = callback(...args);
+    Promise.resolve(returned).catch((error62) => context.logger.error(error62));
+  } catch (error62) {
+    context.logger.error(error62);
+  }
+}
+var CordisError = class CordisError2 extends Error {
+  code;
+  /**
+  * @param code — the stable error code; also the default message.
+  * @param message — optional human-readable override.
+  */
+  constructor(code, message) {
+    super(message ?? CordisError2.Code[code]);
+    this.code = code;
+  }
+};
+(function(CordisError3) {
+  CordisError3.Code = { INACTIVE_EFFECT: "cannot create effect on inactive context" };
+})(CordisError || (CordisError = {}));
+var INACTIVE = "__INACTIVE__";
+var Fiber = class {
+  parent;
+  inject;
+  runtime;
+  /** Unique id within the registry; 0 for the root fiber, `null` once disposed. */
+  uid;
+  /** The context this fiber's plugin runs in (extends the parent context). */
+  ctx;
+  /** Raw plugin input retained for the next activation. */
+  config;
+  /** Current lifecycle state; transitions emit `internal/status`. */
+  state = 0;
+  /** Dispose this fiber: unload the plugin, then settle once cleanup finished. */
+  dispose;
+  /** Required implementations retained through dependent teardown. */
+  committed;
+  /** Service implementations owned by this fiber, including isolated provisions. */
+  provisions = /* @__PURE__ */ new Set();
+  /** The in-flight load/unload transition, if one is currently running. */
+  inertia;
+  _hooks = /* @__PURE__ */ Object.create(null);
+  _disposables = new DisposableList();
+  context;
+  _error;
+  _revision = 0;
+  _configRevision = 0;
+  _effectiveConfig;
+  _runner;
+  _store = /* @__PURE__ */ Object.create(null);
+  _release;
+  /**
+  * Create a fiber. Plugin authors normally obtain fibers from `ctx.plugin()`
+  * rather than constructing them directly.
+  *
+  * @param parent — the context the plugin was loaded from.
+  * @param config — raw config, validated against the runtime's schema.
+  * @param inject — resolved dependency map (service name → intercept config).
+  * @param runtime — the shared plugin runtime, or `null` for the root fiber.
+  * @param getOuterStack — captures the caller stack for effect diagnostics.
+  */
+  constructor(parent, config2, inject, runtime, getOuterStack) {
+    this.parent = parent;
+    this.inject = inject;
+    this.runtime = runtime;
+    this.config = config2;
+    const collect = (dispose) => {
+      this._disposables.push(dispose);
+    };
+    if (runtime) {
+      this.uid = parent.registry.counter;
+      this.ctx = this.context = parent.extend({ fiber: this });
+      this._runner = {
+        epoch: INACTIVE,
+        getOuterStack,
+        execute: function() {
+          const config3 = this.resolveConfig(this.config);
+          this._effectiveConfig = config3;
+          if (isConstructor(runtime.callback)) {
+            const instance = new runtime.callback(this.ctx, config3);
+            for (const hook of instance?.[symbols.initHooks] ?? []) hook();
+            return instance?.[symbols.init]?.();
+          } else return runtime.callback(this.ctx, config3);
+        },
+        collect
+      };
+      this.dispose = parent.fiber.effect(() => {
+        const remove = runtime.fibers.push(this);
+        return async () => {
+          this.uid = null;
+          emitPluginDisposed(this.context, this);
+          if (this.ctx.registry.has(runtime.callback)) {
+            remove();
+            if (!runtime.fibers.length) this.ctx.registry.delete(runtime.callback);
+          }
+          this._setEpoch(INACTIVE);
+          if (!this.inertia) this._updateState(() => {
+            this.inertia = this._unload();
+            return 5;
+          });
+          while (this.inertia) await this.inertia;
+          this._updateState(() => {
+          });
+        };
+      }, "ctx.plugin()");
+      try {
+        this.context.emit("internal/plugin", this);
+      } catch (error62) {
+        Promise.resolve(this.dispose()).catch((reason) => this.ctx.logger.error(reason));
+        throw error62;
+      }
+      if (this.uid !== null && parent.fiber.state !== 5) {
+        for (const name2 of Object.keys(this.inject)) this._checkImpl(name2);
+        this._refresh();
+      }
+    } else {
+      this.uid = 0;
+      this.ctx = this.context = parent;
+      this.state = 2;
+      this.committed = /* @__PURE__ */ Object.create(null);
+      this._runner = {
+        epoch: "0",
+        getOuterStack,
+        execute: () => {
+        },
+        collect
+      };
+      this.dispose = () => this.restart();
+    }
+  }
+  /** The plugin's display name, inherited from the nearest named ancestor, else `'root'`. */
+  get name() {
+    let fiber = this;
+    do {
+      if (fiber.runtime?.name) return fiber.runtime.name;
+      fiber = fiber.parent.fiber;
+    } while (fiber !== fiber.parent.fiber);
+    return "root";
+  }
+  /**
+  * Throw if the fiber has already been disposed.
+  *
+  * @returns nothing when the fiber is still active.
+  * @throws {CordisError} `INACTIVE_EFFECT` when the fiber's uid has been cleared.
+  */
+  assertActive() {
+    if (this.uid !== null) return;
+    throw new CordisError("INACTIVE_EFFECT");
+  }
+  _execute(runner) {
+    const oldEpoch = runner.epoch;
+    return composeError((info) => {
+      const safeCollect = (dispose) => {
+        if (typeof dispose === "function") runner.collect(dispose);
+        else if (!isNullable(dispose)) throw new TypeError("Invalid effect");
+      };
+      const effect = runner.execute.call(this);
+      if (typeof effect === "function") return runner.collect(effect);
+      else if (isNullable(effect)) {
+      } else if (!isObject4(effect)) throw new TypeError("Invalid effect");
+      else if ("then" in effect) return effect.then(safeCollect);
+      else if (Symbol.iterator in effect) {
+        info.error = /* @__PURE__ */ new Error();
+        const iter = effect[Symbol.iterator]();
+        while (true) {
+          const result = iter.next();
+          safeCollect(result.value);
+          if (result.done) return;
+        }
+      } else if (Symbol.asyncIterator in effect) {
+        const iter = effect[Symbol.asyncIterator]();
+        return (async () => {
+          await Promise.resolve();
+          info.error = /* @__PURE__ */ new Error();
+          while (true) {
+            if (runner.epoch !== oldEpoch) return;
+            const result = await iter.next();
+            safeCollect(result.value);
+            if (result.done) return;
+          }
+        })();
+      } else throw new TypeError("Invalid effect");
+    }, runner.getOuterStack);
+  }
+  effect(execute, label = "anonymous") {
+    this.assertActive();
+    if (this.state === 5) throw new CordisError("INACTIVE_EFFECT");
+    const disposables = [];
+    let disposing = false;
+    let disposalTask;
+    const dispose = () => {
+      if (disposing) return disposalTask;
+      disposing = true;
+      let task2;
+      for (const disposable of disposables.splice(0).reverse()) if (task2) task2 = task2.then(() => runDisposable(disposable));
+      else {
+        const result = runDisposable(disposable);
+        if (isObject4(result) && "then" in result) task2 = result;
+      }
+      return disposalTask = task2;
+    };
+    const meta3 = {
+      label,
+      children: []
+    };
+    const runner = {
+      execute,
+      epoch: true,
+      collect: (dispose2) => {
+        disposables.push(dispose2);
+        this._disposables.delete(dispose2);
+        if (dispose2[symbols.effect]) meta3.children.push(dispose2[symbols.effect]);
+      },
+      getOuterStack: buildOuterStack()
+    };
+    let task;
+    let executing = true;
+    let resolveSetup;
+    let rejectSetup;
+    let setupBarrier;
+    let setupFailed = false;
+    let inFlight;
+    let removeWrapper = () => false;
+    const waitForSetup = () => {
+      setupBarrier ??= new Promise((resolve12, reject) => {
+        resolveSetup = resolve12;
+        rejectSetup = reject;
+      });
+      return setupBarrier;
+    };
+    const disposeAfter = (setup) => {
+      return Promise.resolve(setup).then(() => dispose(), async (reason) => {
+        await dispose();
+        throw reason;
+      });
+    };
+    const finalizeDisposal = (callback) => {
+      let result;
+      try {
+        result = callback();
+      } catch (error62) {
+        removeWrapper();
+        throw error62;
+      }
+      if (isObject4(result) && "then" in result) {
+        const pending = Promise.resolve(result).finally(() => {
+          removeWrapper();
+          if (inFlight === pending) inFlight = void 0;
+        });
+        return inFlight = pending;
+      }
+      removeWrapper();
+      return result;
+    };
+    const wrapper = defineProperty(() => {
+      if (!runner.epoch) return setupFailed ? inFlight : void 0;
+      runner.epoch = false;
+      return finalizeDisposal(() => {
+        if (executing) return disposeAfter(waitForSetup());
+        return task ? disposeAfter(task) : dispose();
+      });
+    }, symbols.effect, meta3);
+    effectInertia.set(wrapper, () => inFlight);
+    removeWrapper = this._disposables.push(wrapper);
+    try {
+      task = this._execute(runner);
+    } catch (reason) {
+      executing = false;
+      setupFailed = true;
+      runner.epoch = false;
+      let cleanup;
+      try {
+        cleanup = finalizeDisposal(dispose);
+      } finally {
+        rejectSetup?.(reason);
+      }
+      if (isObject4(cleanup) && "then" in cleanup) cleanup.catch((error62) => this.ctx.logger.error(error62));
+      throw reason;
+    }
+    executing = false;
+    if (setupBarrier) Promise.resolve(task).then(resolveSetup, rejectSetup);
+    task?.catch(() => {
+      if (!runner.epoch) return dispose();
+      return finalizeDisposal(dispose);
+    }).catch((error62) => this.ctx.logger.error(error62));
+    const disposeAsync = () => {
+      if (!runner.epoch) return;
+      runner.epoch = false;
+      return finalizeDisposal(dispose);
+    };
+    wrapper.then = async (onFulfilled, onRejected) => {
+      return Promise.resolve(task).then(() => disposeAsync).then(onFulfilled, onRejected);
+    };
+    return wrapper;
+  }
+  /**
+  * Return metadata for currently registered effects.
+  *
+  * @returns one {@link EffectMeta} tree per labeled live effect.
+  */
+  getEffects() {
+    return [...this._disposables].map((dispose) => dispose[symbols.effect]).filter(Boolean);
+  }
+  _getState() {
+    if (this.uid === null) return 4;
+    if (this._error) return 3;
+    if (this._runner.epoch !== INACTIVE) return 2;
+    return 0;
+  }
+  _updateState(callback) {
+    const oldState = this.state;
+    this.state = callback() ?? this._getState();
+    if (oldState === this.state) return;
+    this.context.emit("internal/status", this, oldState);
+    if (oldState !== 2 && this.state !== 2) return;
+    for (const key of Reflect.ownKeys(this.ctx.reflect.store)) {
+      const impl = this.ctx.reflect.store[key];
+      if (impl.ctx.fiber !== this) continue;
+      this.ctx.isolate(impl.name, impl.isolate).reflect.notify([impl.name]);
+    }
+  }
+  _checkImpl(name2) {
+    const impl = this.ctx.reflect._getImpl(name2, true);
+    if (!impl) return delete this._store[name2];
+    try {
+      if (impl.check && !impl.check.call(getTraceable(this.ctx, impl.value))) return delete this._store[name2];
+    } catch (error62) {
+      impl.ctx.logger.error(error62);
+      return delete this._store[name2];
+    }
+    this._store[name2] = impl;
+  }
+  _refresh() {
+    let epoch = `${this._revision}`;
+    for (const name2 of Object.keys(this.inject)) {
+      const impl = this._store[name2];
+      if (!impl) {
+        epoch = INACTIVE;
+        break;
+      }
+      epoch += ":" + impl.uid;
+    }
+    this._setEpoch(epoch);
+  }
+  _setEpoch(epoch) {
+    const oldEpoch = this._runner.epoch;
+    if (epoch === oldEpoch) return;
+    if (this._error) return;
+    this._runner.epoch = epoch;
+    if (this.inertia) return;
+    this._updateState(() => {
+      if (epoch !== INACTIVE && oldEpoch === INACTIVE) {
+        this.inertia = this._reload();
+        return 1;
+      } else {
+        this.inertia = this._unload();
+        return 5;
+      }
+    });
+  }
+  /** Raw input retained for the next activation, without evaluating expressions or validating it. */
+  get rawConfig() {
+    return this.ctx.fiber.config;
+  }
+  /** Retain raw input without changing the running config or triggering an update. */
+  set rawConfig(config2) {
+    this.ctx.fiber.config = config2;
+    this.ctx.fiber._configRevision++;
+  }
+  /**
+  * The object passed to plugin activation or the latest successful update that retained the instance.
+  * Candidate resolution does not publish it; volatile updates retain its references.
+  * Undefined before activation and readable after unload; callers requiring a live instance check `state`.
+  */
+  get effectiveConfig() {
+    return this.ctx.fiber._effectiveConfig;
+  }
+  /**
+  * Evaluate and validate a candidate using this fiber's `internal/config` hooks and runtime schema.
+  * Does not publish the result, replace raw input, or commit running volatile references.
+  * Required injections must be available when a hook uses them.
+  * @param config Raw candidate input.
+  * @returns The candidate's resolved config, retaining the schema's result identity.
+  * @throws {ValidationError} when the runtime schema rejects the candidate; hook errors propagate.
+  */
+  resolveConfig(config2) {
+    const fiber = this.ctx.fiber;
+    return fiber.context.waterfall("internal/config", fiber, () => config2);
+  }
+  async _reload() {
+    this.committed = { ...this._store };
+    for (const impl of Object.values(this.committed)) {
+      if (impl.ctx.fiber === this) continue;
+      impl.dependents.add(this);
+    }
+    const oldEpoch = this._runner.epoch;
+    try {
+      await Promise.resolve();
+      if (this._runner.epoch === oldEpoch) await this._execute(this._runner);
+    } catch (reason) {
+      this.ctx.logger.error(reason);
+      if (this._runner.epoch === oldEpoch) {
+        this._error = reason;
+        this._runner.epoch = INACTIVE;
+      }
+    }
+    this._updateState(() => {
+      if (this._runner.epoch === oldEpoch) this.inertia = void 0;
+      else {
+        this.inertia = this._unload();
+        return 5;
+      }
+    });
+  }
+  async _unload() {
+    while ([...this.provisions].some((impl) => impl.dependents.size)) await new Promise((resolve12) => this._release = resolve12);
+    this._release = void 0;
+    await Promise.all(this._disposables.clear().map(async (dispose) => {
+      try {
+        await composeError(async (info) => {
+          await Promise.resolve();
+          info.error = /* @__PURE__ */ new Error();
+          await runDisposable(dispose);
+        }, this._runner.getOuterStack);
+      } catch (reason) {
+        this.ctx.logger.error(reason);
+      }
+    }));
+    for (const impl of Object.values(this.committed ?? {})) {
+      if (!impl.dependents.delete(this) || impl.dependents.size) continue;
+      impl.release?.();
+      impl.ctx.fiber._release?.();
+    }
+    this.committed = void 0;
+    this._updateState(() => {
+      if (this._runner.epoch === INACTIVE) this.inertia = void 0;
+      else {
+        this.inertia = this._reload();
+        return 1;
+      }
+    });
+  }
+  /**
+  * Wait for current lifecycle work and rethrow startup errors.
+  *
+  * @returns this fiber, once it has settled into a stable state.
+  * @throws the config-validation or plugin-startup error, if any.
+  */
+  async await() {
+    while (this.inertia) await this.inertia;
+    if (this._error) throw this._error;
+    return this;
+  }
+  /**
+  * Dispose and immediately reload this plugin with its current config.
+  *
+  * @returns a promise resolving once the reload settled.
+  * @throws {CordisError} `INACTIVE_EFFECT` when the fiber is already disposed.
+  */
+  async restart() {
+    const fiber = this.ctx.fiber;
+    fiber.assertActive();
+    fiber._revision++;
+    fiber._refresh();
+    await fiber.await();
+  }
+  /**
+  * Resolve a candidate, retain its raw config and apply it through the update waterfall.
+  * @param config Raw config; pending fibers defer resolution until activation.
+  * @param noSave Suppress the persistence notification when true.
+  * @returns The awaited update/restart result, or undefined when a synchronous listener handles it.
+  * @throws {ValidationError} when an active fiber's candidate is invalid.
+  */
+  update(config2, noSave = false) {
+    const fiber = this.ctx.fiber;
+    fiber.assertActive();
+    const loaded = fiber._runner.epoch !== INACTIVE;
+    const resolved = loaded ? fiber.resolveConfig(config2) : void 0;
+    if (!noSave) fiber.context.emit("internal/commit", fiber, config2);
+    fiber.config = config2;
+    fiber._error = void 0;
+    const configRevision = ++fiber._configRevision;
+    const epoch = fiber._runner.epoch;
+    const committed = fiber.committed;
+    let restarted = false;
+    const restart = () => {
+      restarted = true;
+      return fiber.restart();
+    };
+    const publish = () => {
+      if (!restarted && fiber.uid !== null && fiber._configRevision === configRevision && fiber._runner.epoch === epoch && fiber.committed === committed) fiber._effectiveConfig = resolved;
+    };
+    const result = loaded ? fiber.context.waterfall(fiber, "internal/update", resolved, restart) : restart();
+    if (result === void 0) {
+      publish();
+      return;
+    }
+    const task = Promise.resolve(result).then(publish);
+    task.catch(() => {
+    });
+    return task;
+  }
+};
+function isBailed(value) {
+  return value !== null && value !== false && value !== void 0;
+}
+var EventsService = class {
+  ctx;
+  _hooks = /* @__PURE__ */ Object.create(null);
+  constructor(ctx) {
+    this.ctx = ctx;
+    defineProperty(this, symbols.tracker, {
+      property: "ctx",
+      noShadow: true
+    });
+    this.on("internal/listener", function(name2, listener, options) {
+      if (name2 === "internal/update" && !options.global) {
+        const hooks = this.fiber._hooks["internal/update"] ??= new DisposableList();
+        const method = options.prepend ? "unshift" : "push";
+        return this.fiber.effect(() => hooks[method](listener), 'ctx.on("internal/update")');
+      }
+    });
+    this.on("internal/update", function(config2, next) {
+      const cbs = [...this._hooks["internal/update"] || []];
+      const _next = () => {
+        return (cbs.shift() ?? next).call(this, config2, _next);
+      };
+      return _next();
+    }, {
+      global: true,
+      prepend: true
+    });
+    this.on("internal/config", (fiber, next) => {
+      const config2 = next();
+      return fiber.runtime ? resolveConfig2(fiber.runtime, config2) : config2;
+    });
+  }
+  _resolve(type, args) {
+    const thisArg = typeof args[0] === "object" || typeof args[0] === "function" ? args.shift() : null;
+    const name2 = args.shift();
+    if ((typeof name2 !== "string" || !name2.startsWith("internal/")) && this._hooks["internal/dispatch"]?.length) this.emit("internal/dispatch", type, name2, args, thisArg);
+    const filter = thisArg?.[Context2.filter];
+    return [
+      thisArg,
+      (this._hooks[name2] || []).filter((hook) => hook.global || !filter || filter.call(thisArg, hook.ctx)).map((hook) => hook.callback),
+      name2
+    ];
+  }
+  /**
+  * Resolve bound callbacks using the event's context filter.
+  * @param type Dispatch mode reported to observers.
+  * @param args Dispatch arguments, consumed through the event name.
+  * @returns Matching callbacks bound to the dispatch receiver.
+  * DSH retains callback enumeration for per-listener error containment.
+  */
+  dispatch(type, args) {
+    const [thisArg, callbacks] = this._resolve(type, args);
+    return callbacks.map((callback) => callback.bind(thisArg));
+  }
+  /**
+  * Run listeners concurrently and wait for all of them.
+  *
+  * @param args — optional `this`, the event name, then listener arguments.
+  * @returns a promise resolving once every listener has settled.
+  */
+  async parallel(...args) {
+    const [thisArg, callbacks, name2] = this._resolve("parallel", args);
+    const errors = (await Promise.allSettled(callbacks.map(async (callback) => Reflect.apply(callback, thisArg, args)))).filter((result) => result.status === "rejected");
+    if (!errors.length) return;
+    const label = typeof name2 === "symbol" ? String(name2) : `"${name2}"`;
+    throw new AggregateError(errors.map((error62) => error62.reason), `one or more listeners of event ${label} failed`);
+  }
+  /**
+  * Run listeners synchronously without waiting for returned promises.
+  *
+  * @param args — optional `this`, the event name, then listener arguments.
+  */
+  emit(...args) {
+    const [thisArg, callbacks] = this._resolve("emit", args);
+    for (const callback of callbacks) Reflect.apply(callback, thisArg, args);
+  }
+  /**
+  * Run listeners in order, awaiting each, until one returns a bail value.
+  *
+  * @param args — optional `this`, the event name, then listener arguments.
+  * @returns the first bail value (see {@link isBailed}), if any.
+  */
+  async serial(...args) {
+    const [thisArg, callbacks] = this._resolve("serial", args);
+    for (const callback of callbacks) {
+      const result = await Reflect.apply(callback, thisArg, args);
+      if (isBailed(result)) return result;
+    }
+  }
+  /**
+  * Run listeners synchronously until one returns a bail value.
+  *
+  * @param args — optional `this`, the event name, then listener arguments.
+  * @returns the first bail value (see {@link isBailed}), if any.
+  */
+  bail(...args) {
+    const [thisArg, callbacks] = this._resolve("bail", args);
+    for (const callback of callbacks) {
+      const result = Reflect.apply(callback, thisArg, args);
+      if (isBailed(result)) return result;
+    }
+  }
+  /**
+  * Compose listeners around the final `next` callback.
+  *
+  * The last dispatch argument is treated as the innermost `next`. Listeners
+  * run outermost-first; a listener that does not call `next()` vetoes the
+  * rest of the chain, including the built-in behavior.
+  *
+  * @param args — optional `this`, the event name, listener arguments, then `next`.
+  * @returns the outermost listener's return value.
+  */
+  waterfall(...args) {
+    const [thisArg, callbacks] = this._resolve("waterfall", args);
+    const inner = args.pop();
+    const dispatch = () => {
+      const callback = callbacks.shift();
+      if (!callback) return inner();
+      let called = false;
+      const next = () => {
+        if (called) throw new Error("next() called multiple times");
+        called = true;
+        return dispatch();
+      };
+      return Reflect.apply(callback, thisArg, [...args, next]);
+    };
+    return dispatch();
+  }
+  register(label, name2, callback, options) {
+    const method = options.prepend ? "unshift" : "push";
+    return this.ctx.fiber.effect(() => {
+      (this._hooks[name2] ??= [])[method]({
+        ctx: this.ctx,
+        callback,
+        ...options
+      });
+      return () => this.unregister(name2, callback);
+    }, label);
+  }
+  unregister(name2, callback) {
+    const hooks = this._hooks[name2];
+    if (!hooks) return;
+    const index = hooks.findIndex((hook) => hook.callback === callback);
+    if (index >= 0) {
+      hooks.splice(index, 1);
+      if (!hooks.length) delete this._hooks[name2];
+      return true;
+    }
+  }
+  /**
+  * Register an event listener owned by the current fiber.
+  *
+  * The listener is removed automatically when the fiber unloads. Throws
+  * `CordisError('INACTIVE_EFFECT')` if the fiber is already disposed.
+  *
+  * @param name — the event name to listen for.
+  * @param listener — called with the dispatch arguments.
+  * @param options — listener options; a boolean is shorthand for `prepend`.
+  * @returns a disposer removing the listener; `true` if it was still registered.
+  */
+  on(name2, listener, options) {
+    if (typeof options !== "object") options = { prepend: options };
+    this.ctx.fiber.assertActive();
+    listener = this.ctx.reflect.bind(listener);
+    const result = this.bail(this.ctx, "internal/listener", name2, listener, options);
+    if (result) return result;
+    const label = `ctx.on(${typeof name2 === "string" ? JSON.stringify(name2) : name2.toString()})`;
+    return this.register(label, name2, listener, options);
+  }
+  /**
+  * Register an event listener that disposes itself after the first call.
+  *
+  * @param name — the event name to listen for.
+  * @param listener — called at most once with the dispatch arguments.
+  * @param options — listener options; a boolean is shorthand for `prepend`.
+  * @returns a disposer removing the listener; `true` if it was still registered.
+  */
+  once(name2, listener, options) {
+    const dispose = this.on(name2, function(...args) {
+      dispose();
+      return listener.apply(this, args);
+    }, options);
+    return dispose;
+  }
+};
+function enhanceError(error62) {
+  const lines = error62.stack.split("\n");
+  lines.splice(0, 2, `Error: ${error62.message}`);
+  error62.stack = lines.join("\n");
+  return error62;
+}
+var RESERVED_WORDS = ["prototype", "then"];
+function isSpecialProperty(prop) {
+  return typeof prop === "symbol" || RESERVED_WORDS.includes(prop) || parseInt(prop).toString() === prop || prop.startsWith("_");
+}
+function locate(ctx, name2) {
+  const key = ctx[symbols.isolate][name2];
+  let table = ctx[symbols.isolate];
+  let fiber = ctx.fiber;
+  while (true) {
+    let impl;
+    for (const provision of fiber.provisions) if (provision.name === name2 && provision.ctx[symbols.isolate][name2] === key) impl = provision;
+    if (impl) return { impl };
+    while (table !== fiber.ctx[symbols.isolate]) {
+      if (!table || Object.hasOwn(table, name2)) return;
+      table = Object.getPrototypeOf(table);
+    }
+    impl = fiber.committed?.[name2];
+    if (impl || name2 in fiber.inject) return {
+      fiber,
+      impl
+    };
+    if (!fiber.runtime) return;
+    fiber = fiber.parent.fiber;
+  }
+}
+var ReflectService = class {
+  ctx;
+  /** Proxy traps implementing service resolution for every context object. */
+  static handler = {
+    get: (target3, prop, ctx) => {
+      if (isSpecialProperty(prop)) return Reflect.get(target3, prop, ctx);
+      if (Reflect.has(target3, prop)) return getTraceable(ctx, Reflect.get(target3, prop, ctx));
+      const error62 = /* @__PURE__ */ new Error(`cannot get property "${prop}" without inject`);
+      try {
+        const def = target3.reflect.props[prop];
+        if (def?.type === "accessor") return def.get.call(ctx, ctx[symbols.receiver], error62);
+        const defSite = ctx[symbols.shadow] ?? ctx;
+        if (!defSite.fiber.runtime) return ctx.reflect.get(prop, false);
+        return ctx.events.waterfall("internal/get", ctx, prop, error62, () => {
+          const result = locate(defSite, prop);
+          if (!result) throw error62;
+          if (result.impl) return getTraceable(ctx, result.impl.value);
+          error62.message = `cannot get required service "${prop}" in inactive context`;
+          throw error62;
+        });
+      } catch (e) {
+        throw e === error62 ? enhanceError(e) : e;
+      }
+    },
+    set: (target3, prop, value, ctx) => {
+      if (isSpecialProperty(prop)) return Reflect.set(target3, prop, value, ctx);
+      const error62 = /* @__PURE__ */ new Error(`cannot set property "${prop}" without provide`);
+      const def = target3.reflect.props[prop];
+      if (!def) {
+        if (!ctx.fiber.runtime) return Reflect.set(target3, prop, value, ctx);
+        throw enhanceError(error62);
+      }
+      try {
+        if (def.type === "accessor") {
+          if (!def.set) return false;
+          return def.set.call(ctx, value, ctx[symbols.receiver], error62);
+        }
+        return ctx.events.waterfall("internal/set", ctx, prop, value, error62, () => {
+          return ctx.reflect.set(prop, value, error62);
+        });
+      } catch (e) {
+        throw e === error62 ? enhanceError(e) : e;
+      }
+    },
+    has: (target3, prop) => {
+      if (isSpecialProperty(prop)) return Reflect.has(target3, prop);
+      if (Reflect.has(target3, prop)) return true;
+      return !!target3.reflect.props[prop];
+    }
+  };
+  /** Service implementations, keyed by isolation label. */
+  store = /* @__PURE__ */ Object.create(null);
+  /** Declared context properties (services and accessors), by name. */
+  props = /* @__PURE__ */ Object.create(null);
+  _implCounter = 0;
+  constructor(ctx) {
+    this.ctx = ctx;
+    defineProperty(this, symbols.tracker, {
+      property: "ctx",
+      noShadow: true
+    });
+    this.mixin("reflect", [
+      "get",
+      "set",
+      "provide",
+      "accessor",
+      "mixin"
+    ]);
+    this.mixin("fiber", ["runtime", "effect"]);
+    this.mixin("registry", ["inject", "plugin"]);
+    this.mixin("events", [
+      "on",
+      "once",
+      "parallel",
+      "emit",
+      "serial",
+      "bail",
+      "waterfall"
+    ]);
+  }
+  /**
+  * Read a service from the store without the inject requirement.
+  *
+  * @param name — the service name.
+  * @param strict — when `true`, only return implementations whose providing
+  * fiber is currently active.
+  * @returns the service value, or `undefined` when not (yet) provided.
+  */
+  get(name2, strict = true) {
+    return getTraceable(this.ctx, this._getImpl(name2, strict)?.value);
+  }
+  _getImpl(name2, strict = true) {
+    const key = this.ctx[symbols.isolate][name2];
+    const impl = key && this.store[key];
+    if (!impl) return;
+    if (strict && impl.ctx.fiber.state !== 2) return;
+    return impl;
+  }
+  /**
+  * Overwrite a provided service's value.
+  *
+  * @param name — the service name.
+  * @param value — the new service value.
+  * @param error — carrier for the caller stack in diagnostics.
+  * @returns `true` on success.
+  * @throws when `name` was never provided, or was provided by another fiber.
+  */
+  set(name2, value, error62) {
+    const key = this.ctx[symbols.isolate][name2];
+    const impl = this.store[key];
+    if (!impl) throw new Error(`cannot set property "${name2}" without provide`);
+    if (impl.ctx.fiber !== this.ctx.fiber) throw new Error(`cannot set property "${name2}" in multiple fibers`);
+    impl.value = value;
+    return true;
+  }
+  /**
+  * Register a service implementation owned by the current fiber.
+  *
+  * See the `ctx.provide()` overload above for the full contract.
+  *
+  * @param name — the service name.
+  * @param value — the service value.
+  * @param check — optional availability predicate for dependents.
+  * @returns a disposer that unregisters the service.
+  */
+  provide(name2, value, check2) {
+    return this.ctx.fiber.effect(() => {
+      if (!this.props[name2]) this.props[name2] ??= { type: "service" };
+      else if (this.props[name2].type !== "service") throw new Error(`property "${name2}" is already declared as ${this.props[name2].type}`);
+      this.props[name2] = { type: "service" };
+      this.ctx[symbols.root][symbols.isolate][name2] ??= Symbol(name2);
+      const key = this.ctx[symbols.isolate][name2];
+      const impl = {
+        uid: ++this._implCounter,
+        name: name2,
+        value,
+        ctx: this.ctx,
+        check: check2,
+        isolate: key,
+        dependents: /* @__PURE__ */ new Set()
+      };
+      if (this.store[key]) throw new Error(`service "${name2}" has been registered at <${this.store[key].ctx.fiber.name}>`);
+      this.store[key] = impl;
+      this.ctx.fiber.provisions.add(impl);
+      if (this.ctx.fiber.state === 2) this.notify([name2]);
+      return async () => {
+        if (this.store[impl.isolate] === impl) delete this.store[impl.isolate];
+        this.ctx.isolate(name2, impl.isolate).reflect.notify([name2]);
+        await new Promise((resolve12) => {
+          impl.release = resolve12;
+          if (!impl.dependents.size) resolve12();
+        });
+        impl.release = void 0;
+        this.ctx.fiber.provisions.delete(impl);
+      };
+    }, `ctx.provide(${JSON.stringify(name2)})`);
+  }
+  /**
+  * Re-evaluate every fiber that requires one of the given services.
+  *
+  * @param names — the service names that changed.
+  * @param filter — restricts notification to matching isolation scopes.
+  */
+  notify(names, filter = (ctx, name2) => ctx[symbols.isolate][name2] === this.ctx[symbols.isolate][name2]) {
+    for (const runtime of this.ctx.registry.values()) for (const fiber of runtime.fibers) {
+      let hasUpdate = false;
+      for (const name2 of names) {
+        if (!(name2 in fiber.inject)) continue;
+        if (!filter(fiber.ctx, name2)) continue;
+        hasUpdate = true;
+        fiber._checkImpl(name2);
+      }
+      if (!hasUpdate) continue;
+      fiber._refresh();
+    }
+    for (const name2 of names) {
+      const self = Object.create(this.ctx);
+      self[symbols.filter] = (target3) => filter(target3, name2);
+      this.ctx.events.emit(self, "internal/service", name2, this._getImpl(name2, false)?.value);
+    }
+  }
+  /**
+  * Define a computed context property backed by get/set hooks.
+  *
+  * @param name — the context property name.
+  * @param options — the `get` hook and optional `set` hook.
+  * @returns a disposer that removes the accessor.
+  */
+  accessor(name2, options) {
+    return this.ctx.fiber.effect(() => {
+      if (name2 in this.props) throw new Error(`property "${name2}" is already declared as ${this.props[name2].type}`);
+      this.props[name2] = {
+        type: "accessor",
+        ...options
+      };
+      return () => delete this.props[name2];
+    }, `ctx.accessor(${JSON.stringify(name2)})`);
+  }
+  /**
+  * Expose selected members of a service directly on `ctx`.
+  *
+  * See the `ctx.mixin()` overload above for the full contract.
+  *
+  * @param source — a context property name or a source object.
+  * @param mixins — keys to forward, or a source-key → ctx-key map.
+  * @returns a disposer that removes all created accessors.
+  */
+  mixin(source, mixins) {
+    const self = this;
+    return this.ctx.fiber.effect(function* () {
+      const entries = Array.isArray(mixins) ? mixins.map((key) => [key, key]) : Object.entries(mixins);
+      const getTarget = (ctx, error62) => {
+        return ctx[source];
+      };
+      for (const [key, value] of entries) yield self.accessor(value, {
+        get(receiver, error62) {
+          const service = getTarget(this, error62);
+          if (isNullable(service)) return service;
+          const mixin = receiver ? withProps(receiver, service) : service;
+          const value2 = Reflect.get(service, key, mixin);
+          if (typeof value2 !== "function") return value2;
+          return value2.bind(mixin ?? service);
+        },
+        set(value2, receiver, error62) {
+          const service = getTarget(this, error62);
+          const mixin = receiver ? withProps(receiver, service) : service;
+          return Reflect.set(service, key, value2, mixin);
+        }
+      });
+    }, `ctx.mixin(${JSON.stringify(source)})`);
+  }
+  /**
+  * Attach this context's tracing wrapper to a value.
+  *
+  * @param value — the value to wrap.
+  * @returns the traceable wrapper (or the value itself when not applicable).
+  */
+  trace(value) {
+    return getTraceable(this.ctx, value);
+  }
+  /**
+  * Wrap a callback so calls trace `this` and arguments to this context.
+  *
+  * @param callback — the function to wrap.
+  * @returns a proxy delegating to `callback` with traced values.
+  */
+  bind(callback) {
+    return new Proxy(callback, {
+      apply: (target3, thisArg, args) => {
+        return Reflect.apply(target3, this.trace(thisArg), args.map((arg) => this.trace(arg)));
+      },
+      construct: (target3, args, newTarget) => {
+        return Reflect.construct(target3, args.map((arg) => this.trace(arg)), newTarget);
+      }
+    });
+  }
+};
+var Service = class Service2 {
+  ctx;
+  /** Symbol key of an instance method run after construction (class plugins). */
+  static init = symbols.init;
+  /** Symbol key of the availability predicate passed to `ctx.provide()`. */
+  static check = symbols.check;
+  /** Symbol key of the call body making a service callable (e.g. `ctx.logger()`). */
+  static invoke = symbols.invoke;
+  /** Symbol key of the phantom intercept-metadata type parameter. */
+  static metadata = symbols.metadata;
+  /** Symbol key of the helper deriving an extended service instance. */
+  static extend = symbols.extend;
+  /** Symbol key of the tracker metadata used for context tracing. */
+  static tracker = symbols.tracker;
+  /** Symbol key of the intercept-metadata merge hook below. */
+  static mergeIntercept = symbols.mergeIntercept;
+  /** Symbol key of the intercept-metadata resolution helper below. */
+  static resolveIntercept = symbols.resolveIntercept;
+  /** The service name this instance is registered under. */
+  name;
+  /**
+  * Register this instance as `name` in the current context.
+  *
+  * Calls `ctx.reflect.provide(name, this, this[Service.check])`, so the
+  * service is unregistered automatically when the owning fiber unloads.
+  * Services with a `[Service.invoke]` body return a callable instance.
+  *
+  * @param ctx — the context to register in (stored as `this.ctx`).
+  * @param name — the service name; defaults to the static `provide` field.
+  */
+  constructor(ctx, name2) {
+    this.ctx = ctx;
+    name2 ??= this.constructor["provide"];
+    let self = this;
+    const tracker = {
+      associate: name2,
+      property: "ctx"
+    };
+    if (self[symbols.invoke]) self = createCallable(name2, joinPrototype(Object.getPrototypeOf(this), Function.prototype), tracker);
+    self.ctx = ctx;
+    self.name = name2;
+    defineProperty(self, symbols.tracker, tracker);
+    self.ctx.reflect.provide(name2, self, this[symbols.check]);
+    return self;
+  }
+  [symbols.filter](ctx) {
+    return ctx[symbols.isolate][this.name] === this.ctx[symbols.isolate][this.name];
+  }
+  [symbols.extend](props) {
+    let self;
+    if (this[Service2.invoke]) self = createCallable(this.name, this, this[symbols.tracker]);
+    else self = Object.create(this);
+    return Object.assign(self, props);
+  }
+  /**
+  * Merge intercept metadata values, lowest precedence first.
+  *
+  * Override to customize merging; the default is a shallow `Object.assign`.
+  *
+  * @param values — the metadata values in increasing precedence.
+  * @returns the merged metadata.
+  */
+  [symbols.mergeIntercept](...values) {
+    return Object.assign({}, ...values);
+  }
+  /**
+  * Resolve the intercept metadata visible to the current caller.
+  *
+  * The metadata injected by the fiber that admits the access applies first,
+  * then intercepts added by ancestor contexts, closest to the root first.
+  * The values are combined with `[Service.mergeIntercept]`.
+  *
+  * @returns the merged metadata.
+  */
+  [symbols.resolveIntercept]() {
+    const values = [];
+    let intercept = this.ctx[Context2.intercept];
+    while (this.name in intercept) {
+      if (Object.hasOwn(intercept, this.name)) values.unshift(intercept[this.name]);
+      intercept = Object.getPrototypeOf(intercept);
+    }
+    const value = locate(this[symbols.caller] ?? this.ctx, this.name)?.fiber?.inject[this.name];
+    if (!isNullable(value)) values.unshift(value);
+    return (this[symbols.mergeIntercept] ?? Service2.prototype[symbols.mergeIntercept]).apply(this, values);
+  }
+  static [Symbol.hasInstance](instance) {
+    if (!instance) return false;
+    let constructor = instance.constructor;
+    while (constructor) {
+      constructor = constructor.prototype?.constructor;
+      if (constructor === this) return true;
+      constructor &&= Object.getPrototypeOf(constructor);
+    }
+    return false;
+  }
+};
+var defaultFormatters = {
+  s: (value) => String(value),
+  d: (value) => Math.trunc(Number(value)),
+  i: (value) => Math.trunc(Number(value)),
+  f: (value) => Number(value),
+  o: (value) => JSON.stringify(value),
+  O: (value) => JSON.stringify(value),
+  c: () => "",
+  C: (value, exporter, message) => {
+    return Logger.color(exporter, Logger.code(message.name, exporter.colors), value);
+  }
+};
+function isAggregateError(error62) {
+  return error62 instanceof Error && Array.isArray(error62["errors"]);
+}
+var Logger = class {
+  service;
+  static color(exporter, code, value, decoration = "") {
+    if (!exporter.colors) return "" + value;
+    return `\x1B[3${code < 8 ? code : "8;5;" + code}${exporter.colors >= 2 ? decoration : ""}m${value}\x1B[0m`;
+  }
+  static code(name2, level) {
+    let hash3 = 0;
+    for (let i = 0; i < name2.length; i++) {
+      hash3 = (hash3 << 3) - hash3 + name2.charCodeAt(i) + 13;
+      hash3 |= 0;
+    }
+    const colors2 = !level ? [] : level >= 2 ? c256 : c16;
+    return colors2[Math.abs(hash3) % colors2.length];
+  }
+  static format(exporter, message) {
+    const args = message.args.slice();
+    if (args[0] instanceof Error) {
+      args[0] = args[0].stack || args[0].message;
+      args.unshift("%s");
+    } else if (typeof args[0] !== "string") args.unshift("%o");
+    let format = args.shift();
+    format = format.replace(/%([a-zA-Z%])/g, (match, char) => {
+      if (match === "%%") return "%";
+      const formatter = exporter.formatters?.[char] ?? defaultFormatters[char];
+      if (typeof formatter === "function") return formatter(args.shift(), exporter, message);
+      return match;
+    });
+    const oFormatter = exporter.formatters?.o ?? defaultFormatters.o;
+    for (let arg of args) {
+      if (typeof arg === "object" && arg) arg = oFormatter(arg, exporter, message);
+      format += " " + arg;
+    }
+    const { maxLength = 10240 } = exporter;
+    return format.split(/\r?\n/g).map((line) => {
+      return line.slice(0, maxLength) + (line.length > maxLength ? "..." : "");
+    }).join("\n");
+  }
+  constructor(options, service) {
+    this.service = service;
+    Object.assign(this, options);
+    this.error = this._method("error", 0);
+    this.info = this._method("info", 2);
+    this.warn = this._method("warn", 1);
+    this.debug = this._method("debug", 3);
+  }
+  _method(type, level) {
+    return (...args) => {
+      if (args.length === 1 && args[0] instanceof Error) {
+        if (args[0].cause) this[type](args[0].cause);
+        else if (isAggregateError(args[0]) && args[0].errors.length) {
+          args[0].errors.forEach((error62) => this[type](error62));
+          return;
+        }
+      }
+      const sn = ++this.service._snMessage;
+      const ts = Date.now();
+      for (const exporter of this.service.exporters.values()) {
+        if ((exporter.levels?.[this.name] ?? exporter.levels?.default ?? this.level ?? 2) < level) continue;
+        const message = {
+          sn,
+          ts,
+          type,
+          level,
+          name: this.name,
+          ...this.meta,
+          args
+        };
+        exporter.export(message);
+      }
+    };
+  }
+};
+var c16 = [
+  6,
+  2,
+  3,
+  4,
+  5,
+  1
+];
+var c256 = [
+  20,
+  21,
+  26,
+  27,
+  32,
+  33,
+  38,
+  39,
+  40,
+  41,
+  42,
+  43,
+  44,
+  45,
+  56,
+  57,
+  62,
+  63,
+  68,
+  69,
+  74,
+  75,
+  76,
+  77,
+  78,
+  79,
+  80,
+  81,
+  92,
+  93,
+  98,
+  99,
+  112,
+  113,
+  129,
+  134,
+  135,
+  148,
+  149,
+  160,
+  161,
+  162,
+  163,
+  164,
+  165,
+  166,
+  167,
+  168,
+  169,
+  170,
+  171,
+  172,
+  173,
+  178,
+  179,
+  184,
+  185,
+  196,
+  197,
+  198,
+  199,
+  200,
+  201,
+  202,
+  203,
+  204,
+  205,
+  206,
+  207,
+  208,
+  209,
+  214,
+  215,
+  220,
+  221
+];
+var LoggerService = class LoggerService2 {
+  bufferSize = 1e3;
+  buffer = [];
+  ctx;
+  _snMessage = 0;
+  _snExporter = 0;
+  exporters = /* @__PURE__ */ new Map();
+  constructor(ctx) {
+    const tracker = {
+      property: "ctx",
+      noShadow: true
+    };
+    const self = createCallable("logger", joinPrototype(Object.getPrototypeOf(this), Function.prototype), tracker);
+    Object.assign(self, this);
+    self.ctx = ctx;
+    defineProperty(self, symbols.tracker, tracker);
+    self.exporter({
+      colors: 3,
+      export: (message) => {
+        self.buffer.push(message);
+        const overflow = self.buffer.length - self.bufferSize;
+        if (overflow === 1) self.buffer.shift();
+        else if (overflow > 1) self.buffer.splice(0, overflow);
+      }
+    });
+    return self;
+  }
+  /**
+  * Register an exporter and dispose it with the current fiber.
+  *
+  * @param exporter — the sink that receives structured log messages.
+  * @returns a disposer that removes the exporter.
+  */
+  exporter(exporter) {
+    return this.ctx.effect(() => {
+      const id7 = ++this._snExporter;
+      this.exporters.set(id7, exporter);
+      return () => this.exporters.delete(id7);
+    }, "ctx.logger.exporter()");
+  }
+  [symbols.invoke](name2) {
+    const caller = this[symbols.caller];
+    const config2 = Service.prototype[Service.resolveIntercept].call(this);
+    const fiber = (caller ?? this.ctx).fiber;
+    name2 ??= config2.name;
+    name2 ??= hyphenate(fiber.name);
+    return new Logger({
+      name: name2,
+      level: config2.level,
+      meta: { fiber: new WeakRef(fiber) }
+    }, this);
+  }
+  static {
+    for (const type of [
+      "error",
+      "info",
+      "warn",
+      "debug"
+    ]) LoggerService2.prototype[type] = function(...args) {
+      return this()[type](...args);
+    };
+  }
+};
+function isApplicable(object6) {
+  return object6 && typeof object6 === "object" && typeof object6.apply === "function";
+}
+function Inject(name2, config2) {
+  return function(value, decorator) {
+    if (decorator.kind === "class") {
+      if (!Object.hasOwn(value, "inject")) {
+        defineProperty(value, "inject", Object.create(Object.getPrototypeOf(value).inject ?? null));
+        defineProperty(value.inject, symbols.checkProto, true);
+      }
+      value.inject[name2] = config2;
+    } else if (decorator.kind === "method") {
+      const inject = (value[symbols.decorator] ??= {}).inject ??= /* @__PURE__ */ Object.create(null);
+      inject[name2] = config2;
+      decorator.addInitializer(function() {
+        const property2 = this[symbols.tracker]?.property;
+        (this[symbols.initHooks] ??= []).push(() => {
+          this.ctx.inject(inject, (ctx) => {
+            return value.call(property2 ? withProps(this, { [property2]: ctx }) : this);
+          });
+        });
+      });
+    } else throw new Error("@Inject() can only be used on class or class methods");
+  };
+}
+(function(Inject2) {
+  function resolve12(inject, result = /* @__PURE__ */ Object.create(null)) {
+    if (!inject) return result;
+    if (Array.isArray(inject)) for (const name2 of inject) result[name2] = null;
+    else if (Reflect.has(inject, symbols.checkProto)) {
+      Object.assign(result, resolve12(Object.getPrototypeOf(inject)));
+      for (const name2 of Object.keys(inject)) result[name2] = inject[name2] ?? null;
+    } else for (const name2 of Object.keys(inject)) result[name2] = inject[name2] ?? null;
+    return result;
+  }
+  Inject2.resolve = resolve12;
+})(Inject || (Inject = {}));
+var RegistryService = class {
+  ctx;
+  _counter = 0;
+  _internal = /* @__PURE__ */ new Map();
+  constructor(ctx) {
+    this.ctx = ctx;
+    defineProperty(this, symbols.tracker, {
+      property: "ctx",
+      noShadow: true
+    });
+  }
+  /** Allocate the next fiber uid (increments on every read). */
+  get counter() {
+    return ++this._counter;
+  }
+  /** Number of registered plugin runtimes. */
+  get size() {
+    return this._internal.size;
+  }
+  /**
+  * Resolve a supported plugin shape to its executable callback.
+  *
+  * @param plugin — a function, class, or `{ apply }` object plugin.
+  * @returns the callback identifying the plugin, or `undefined` if invalid.
+  */
+  resolve(plugin) {
+    try {
+      if (typeof plugin === "function") return plugin;
+      if (isApplicable(plugin)) return plugin.apply;
+    } catch {
+    }
+  }
+  /**
+  * Look up the runtime record for a plugin.
+  *
+  * @param plugin — any supported plugin shape.
+  * @returns the runtime, or `undefined` when the plugin is not registered.
+  */
+  get(plugin) {
+    const key = this.resolve(plugin);
+    return key && this._internal.get(key);
+  }
+  /**
+  * Check whether a plugin has a registered runtime.
+  *
+  * @param plugin — any supported plugin shape.
+  * @returns `true` when at least one fiber of the plugin exists.
+  */
+  has(plugin) {
+    const key = this.resolve(plugin);
+    return !!key && this._internal.has(key);
+  }
+  /**
+  * Dispose every running fiber for a plugin and remove its runtime record.
+  *
+  * @param plugin — any supported plugin shape.
+  * @returns the removed runtime, or `undefined` when none was registered.
+  */
+  delete(plugin) {
+    const key = this.resolve(plugin);
+    const runtime = key && this._internal.get(key);
+    if (!runtime) return;
+    this._internal.delete(key);
+    for (const fiber of runtime.fibers) fiber.dispose();
+    return runtime;
+  }
+  /** Iterate the registered plugin callbacks. */
+  keys() {
+    return this._internal.keys();
+  }
+  /** Iterate the registered plugin runtimes. */
+  values() {
+    return this._internal.values();
+  }
+  /** Iterate `[callback, runtime]` pairs. */
+  entries() {
+    return this._internal.entries();
+  }
+  /**
+  * Visit every registered runtime.
+  *
+  * @param callback — receives each runtime and its identifying callback.
+  */
+  forEach(callback) {
+    return this._internal.forEach(callback);
+  }
+  /**
+  * Start a callback once the requested dependencies are available.
+  *
+  * @param inject — required services, as an array or a name → config map.
+  * @param callback — plugin body called with `(ctx, config)`.
+  * @returns the fiber; awaiting it settles once loading finished.
+  */
+  inject(inject, callback) {
+    return this.plugin({
+      inject,
+      apply: callback,
+      name: callback.name
+    });
+  }
+  /**
+  * Start a plugin in the current context and return its fiber.
+  *
+  * Creates (or reuses) the plugin's runtime record, then starts a new fiber
+  * under the current context. Throws if `plugin` is not a supported shape or
+  * if the current fiber is already disposed.
+  *
+  * @param plugin — a function, class, or `{ apply }` object plugin.
+  * @param config — the plugin config, validated against its `Config` schema.
+  * @param getOuterStack — captures the caller stack for effect diagnostics.
+  * @returns the fiber; awaiting it settles once loading finished.
+  */
+  plugin(plugin, config2, getOuterStack = buildOuterStack()) {
+    const callback = this.resolve(plugin);
+    if (!callback) throw new Error('invalid plugin, expect function or object with an "apply" method, received ' + typeof plugin);
+    this.ctx.fiber.assertActive();
+    let runtime = this._internal.get(callback);
+    if (!runtime) {
+      let name2 = plugin.name;
+      if (name2 === "apply") name2 = void 0;
+      runtime = {
+        name: name2,
+        callback,
+        fibers: new DisposableList(),
+        Config: plugin.Config
+      };
+      this._internal.set(callback, runtime);
+    }
+    const fiber = new Fiber(this.ctx, config2, Inject.resolve(plugin.inject), runtime, getOuterStack);
+    const wrapped = Object.create(fiber);
+    wrapped.then = (onFulfilled, onRejected) => {
+      return fiber.await().then(onFulfilled, onRejected);
+    };
+    return wrapped;
+  }
+};
+var Context2 = class Context3 {
+  /** Symbol key of the root context: `ctx[Context.root]` is the application's root context, shared by every child context. */
+  static root = symbols.root;
+  /** Symbol key under which a disposer exposes its {@link EffectMeta} diagnostics tree. */
+  static effect = symbols.effect;
+  /** Symbol key for a context's listener filter, consulted on every event dispatch. */
+  static filter = symbols.filter;
+  /** Symbol key of the isolation map: `ctx[Context.isolate]` maps each service name to its scope label. */
+  static isolate = symbols.isolate;
+  /** Symbol key of the intercept map: `ctx[Context.intercept]` maps each service name to its intercept metadata. */
+  static intercept = symbols.intercept;
+  /**
+  * Returns true for Cordis context proxies and context prototypes.
+  *
+  * Works across realms and across multiple copies of cordis, because the
+  * brand is keyed by a global symbol rather than by `instanceof`.
+  *
+  * @param value — the value to test.
+  * @returns `true` if `value` is a Cordis context, narrowing its type.
+  */
+  static is(value) {
+    return !!value?.[Context3.is];
+  }
+  static {
+    Context3.is[Symbol.toPrimitive] = () => Symbol.for("cordis.is");
+    Context3.prototype[Context3.is] = true;
+  }
+  /** Create the root context and install the built-in services. */
+  constructor() {
+    this[symbols.isolate] = /* @__PURE__ */ Object.create(null);
+    this[symbols.intercept] = /* @__PURE__ */ Object.create(null);
+    const self = new Proxy(this, ReflectService.handler);
+    this[symbols.root] = self;
+    this.baseUrl = void 0;
+    this.fiber = new Fiber(self, {}, /* @__PURE__ */ Object.create(null), null, () => []);
+    this.reflect = new ReflectService(self);
+    this.registry = new RegistryService(self);
+    this.events = new EventsService(self);
+    this.logger = new LoggerService(self);
+    this.fiber._disposables.clear();
+    return self;
+  }
+  [Symbol.for("nodejs.util.inspect.custom")]() {
+    return `Context <${this.fiber.name}>`;
+  }
+  /**
+  * Create a child context with extra metadata on top of the current scope.
+  *
+  * The child prototypally inherits every property of this context; own
+  * properties of `meta` shadow the inherited ones. The parent is not mutated.
+  *
+  * @param meta — own properties (including symbol keys) to define on the child.
+  * @returns a child context inheriting from this one.
+  */
+  extend(meta3 = {}) {
+    const shadow = Reflect.getOwnPropertyDescriptor(this, symbols.shadow)?.value;
+    const self = Object.create(getTraceable(this, this));
+    for (const prop of Reflect.ownKeys(meta3)) Object.defineProperty(self, prop, Reflect.getOwnPropertyDescriptor(meta3, prop));
+    if (!shadow) return self;
+    return Object.assign(Object.create(self), { [symbols.shadow]: shadow });
+  }
+  /**
+  * Create a child context with an independent service scope for `name`.
+  *
+  * Below the returned context, reads and writes of the service `name`
+  * resolve against the new label instead of the parent's, so a different
+  * implementation can be provided without affecting the parent scope.
+  * Passing the same `label` to two `isolate()` calls joins their scopes.
+  * The returned context and plugins started below it never fall back to the
+  * enclosing plugin's injected `name`, even when `label` equals the parent's
+  * label; until a provider in the new scope supplies `name`, reading it throws.
+  *
+  * @param name — the service name to isolate.
+  * @param label — scope label to join; defaults to a fresh unique symbol.
+  * @returns a child context whose `name` service resolves in the new scope.
+  */
+  isolate(name2, label) {
+    const shadow = Object.create(this[symbols.isolate]);
+    shadow[name2] = label ?? Symbol(name2);
+    return this.extend({ [symbols.isolate]: shadow });
+  }
+  intercept(name2, config2) {
+    const intercept = Object.create(this[symbols.intercept]);
+    intercept[name2] = config2;
+    return this.extend({ [symbols.intercept]: intercept });
+  }
+};
+
+// node_modules/@deepseek-ai/dsh-error/lib/index.js
+var HarnessError = class extends Error {
+  /** Stable machine-routable failure class (e.g. `RATE_LIMIT`); route on this, never by parsing `message`. */
+  code;
+  constructor(message, code, options) {
+    super(message, options);
+    this.code = code;
+    this.name = new.target.name;
+  }
+};
+
+// node_modules/@deepseek-ai/dsh-util-values/lib/index.js
+var SIMPLE_ESCAPES = {
+  '"': '"',
+  "\\": "\\",
+  "/": "/",
+  b: "\b",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "	"
+};
+var CONTENT_ESCAPE = /[\\\u0000-\u001f]/u;
+function isWhitespace(c) {
+  return c === " " || c === "\n" || c === "\r" || c === "	";
+}
+function isHex(c) {
+  return c >= "0" && c <= "9" || c >= "a" && c <= "f" || c >= "A" && c <= "F";
+}
+var PartialArguments = class PartialArguments2 {
+  /** The view of a call with no arguments available. */
+  static EMPTY = PartialArguments2.fromObject({});
+  /**
+  * View finished argument text without scanning it until a reader asks.
+  * @param text - the complete argument JSON text.
+  * @returns a sealed view.
+  */
+  static fromText(text) {
+    const view = new PartialArguments2();
+    view.append(text);
+    view.sealed = true;
+    return view;
+  }
+  /**
+  * View an already parsed argument payload, such as a PTC dispatch object.
+  * @param value - the parsed argument value.
+  * @returns a sealed view; a non-object payload has no fields.
+  */
+  static fromObject(value) {
+    const view = new PartialArguments2();
+    view.object = typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
+    view.sealed = true;
+    return view;
+  }
+  /**
+  * The source: text so far or a parsed object, plus whether it can still grow.
+  * These are the only enumerable fields, so two views over the same source
+  * compare equal structurally however far each has been read.
+  */
+  chunks = [];
+  object;
+  sealed = false;
+  #ends = [];
+  #size = 0;
+  #consumed = 0;
+  #mode = "root";
+  #escape = false;
+  #keyStart = 0;
+  #keyEscaped = false;
+  #key = "";
+  #current = null;
+  #nestedEnds = [];
+  #nestedInString = false;
+  #invalidAt;
+  #invalidValue = false;
+  #entries = /* @__PURE__ */ new Map();
+  #order = [];
+  #reads = /* @__PURE__ */ new Map();
+  /** Whether this view rejects further appends; does not scan text or register reads. */
+  get isSealed() {
+    return this.sealed;
+  }
+  /** Whether indexing or a content read found invalid JSON; unread value contents are not validated. */
+  get invalid() {
+    this.scan();
+    return this.#mode === "invalid" || this.#invalidValue;
+  }
+  /**
+  * Retain streamed argument text without scanning or comparing observed answers.
+  * @param fragment - the text following every fragment appended before.
+  */
+  append(fragment) {
+    if (this.sealed) throw new Error("PartialArguments: cannot append to a sealed view");
+    if (fragment.length === 0) return;
+    this.chunks.push(fragment);
+    this.#size += fragment.length;
+    this.#ends.push(this.#size);
+  }
+  /**
+  * Reconcile a streamed prefix with authoritative complete text without joining the fragments.
+  * @param text - the final argument text, which replaces missing or conflicting deltas.
+  * @returns this view sealed with its caches retained when every character matches; otherwise a new sealed view.
+  */
+  settle(text) {
+    if (this.object !== void 0 || text.length !== this.#size) return PartialArguments2.fromText(text);
+    let offset2 = 0;
+    for (const chunk of this.chunks) {
+      if (!text.startsWith(chunk, offset2)) return PartialArguments2.fromText(text);
+      offset2 += chunk.length;
+    }
+    this.chunks = text.length === 0 ? [] : [text];
+    this.#ends = text.length === 0 ? [] : [text.length];
+    this.sealed = true;
+    return this;
+  }
+  /**
+  * Compare observed answers and advance their publication baseline. Unread views remain unscanned.
+  * @returns whether any observed answer changed since its first read or the preceding refresh.
+  */
+  refresh() {
+    if (this.#reads.size === 0) return false;
+    this.scan();
+    let changed = false;
+    let completions = false;
+    for (const read of this.#reads.values()) {
+      if (read.completion) {
+        completions = true;
+        continue;
+      }
+      changed = this.refreshRead(read) || changed;
+    }
+    if (completions) {
+      for (const read of this.#reads.values()) if (read.completion) changed = this.refreshRead(read) || changed;
+    }
+    if (this.sealed) this.#reads.clear();
+    return changed;
+  }
+  refreshRead(read) {
+    const now = read.answer();
+    if (Object.is(now, read.last)) return false;
+    read.last = now;
+    return true;
+  }
+  /**
+  * Check whether no further fields can arrive.
+  * @returns whether the outer object closed, indexing failed, or the view is sealed; unread values are not validated.
+  */
+  closed() {
+    return this.remember("closed", "", () => this.closedNow());
+  }
+  /**
+  * List discovered fields in first-appearance order.
+  * @returns top-level keys seen so far, in first-appearance order.
+  */
+  keys() {
+    return this.remember("keys", "", () => this.keysNow(), (keys) => keys.length);
+  }
+  /**
+  * Check whether a top-level field has appeared.
+  * @param key - argument name.
+  * @returns whether the field has appeared (a string opened or another value began).
+  */
+  has(key) {
+    return this.remember("has", key, () => this.hasNow(key));
+  }
+  /**
+  * Check whether a field's closing delimiter has arrived, without validating its contents.
+  * @param key - argument name.
+  * @returns whether its delimiter arrived and no content reader has reported an error for this value.
+  */
+  complete(key) {
+    return this.remember("complete", key, () => this.completeNow(key));
+  }
+  /**
+  * Read string length without materializing its text.
+  * @param key - argument name.
+  * @param options - change granularity for a streaming string.
+  * @returns decoded UTF-16 length of the string field so far; undefined when absent or not a string.
+  */
+  stringLength(key, options) {
+    const step = Math.max(1, Math.floor(options?.step ?? 1));
+    const offset2 = options?.offset ?? 0;
+    return this.remember(`length:${step}:${offset2}`, key, () => this.lengthNow(key), (length) => length === void 0 ? void 0 : Math.ceil((length + offset2) / step));
+  }
+  /**
+  * Check a string against a decoded UTF-16 length limit without materializing it.
+  * @param key - argument name.
+  * @param maxLength - decoded UTF-16 limit, floored to at least zero.
+  * @returns whether the string is longer than the limit; false when absent or not a string.
+  */
+  stringExceeds(key, maxLength) {
+    const limit = Math.max(0, Math.floor(maxLength));
+    return this.remember(`exceeds:${limit}`, key, () => (this.lengthNow(key, limit + 1) ?? 0) > limit);
+  }
+  /**
+  * Read a decoded string, including a streaming prefix.
+  * @param key - argument name.
+  * @returns the string field's decoded text so far; undefined when absent or not a string.
+  */
+  text(key) {
+    return this.remember("text", key, () => this.textNow(key));
+  }
+  /**
+  * Read at most the first decoded UTF-16 units of a string.
+  * @param key - argument name.
+  * @param maxLength - maximum decoded UTF-16 length, floored to at least one.
+  * @returns the bounded string prefix; undefined when absent or not a string.
+  */
+  textPrefix(key, maxLength) {
+    const limit = Math.max(1, Math.floor(maxLength));
+    return this.remember(`prefix:${limit}`, key, () => this.textPrefixNow(key, limit));
+  }
+  /**
+  * Read a completed non-string argument.
+  * @param key - argument name.
+  * @returns the parsed non-string value once it closed; undefined while open, absent, or a string.
+  */
+  value(key) {
+    return this.remember("value", key, () => this.valueNow(key));
+  }
+  /** Answer a question and, on a streaming view, remember it for change detection. */
+  remember(kind, key, read, comparison) {
+    this.scan();
+    const result = read();
+    if (!this.sealed) {
+      const id7 = `${kind}/${key}`;
+      if (!this.#reads.has(id7)) this.#reads.set(id7, {
+        completion: kind === "complete",
+        answer: comparison === void 0 ? read : () => comparison(read()),
+        last: comparison === void 0 ? result : comparison(result)
+      });
+    }
+    return result;
+  }
+  closedNow() {
+    return this.sealed || this.#mode === "closed" || this.#mode === "invalid";
+  }
+  keysNow() {
+    return this.object === void 0 ? this.#order : Object.keys(this.object);
+  }
+  hasNow(key) {
+    return this.object === void 0 ? this.#entries.has(key) : Object.hasOwn(this.object, key);
+  }
+  completeNow(key) {
+    if (this.object !== void 0) return Object.hasOwn(this.object, key);
+    const entry = this.#entries.get(key);
+    return entry !== void 0 && entry.end >= 0 && (entry.kind === "string" ? entry.invalidAt === void 0 : !entry.invalid);
+  }
+  lengthNow(key, limit = Number.POSITIVE_INFINITY) {
+    if (this.object !== void 0) {
+      const field = Object.hasOwn(this.object, key) ? this.object[key] : void 0;
+      return typeof field === "string" ? field.length : void 0;
+    }
+    const entry = this.#entries.get(key);
+    if (entry?.kind !== "string") return void 0;
+    if (entry.text !== void 0 && entry.text.at === entry.end) return entry.text.length;
+    const read = entry.length ??= {
+      at: entry.start,
+      length: 0,
+      text: ""
+    };
+    this.readString(entry, read, limit, false);
+    return read.length;
+  }
+  textNow(key) {
+    if (this.object !== void 0) {
+      const field = Object.hasOwn(this.object, key) ? this.object[key] : void 0;
+      return typeof field === "string" ? field : void 0;
+    }
+    const entry = this.#entries.get(key);
+    if (entry?.kind !== "string") return void 0;
+    if (entry.text === void 0 && entry.end >= 0 && entry.needsDecoding && entry.invalidAt === void 0) {
+      let text;
+      try {
+        text = JSON.parse(`"${this.slice(entry.start, entry.end)}"`);
+      } catch (_error) {
+      }
+      if (text !== void 0) entry.text = {
+        at: entry.end,
+        length: text.length,
+        text
+      };
+    }
+    const read = entry.text ??= {
+      at: entry.start,
+      length: 0,
+      text: ""
+    };
+    this.readString(entry, read, Number.POSITIVE_INFINITY, true);
+    return read.text;
+  }
+  textPrefixNow(key, maxLength) {
+    if (this.object !== void 0) {
+      const field = Object.hasOwn(this.object, key) ? this.object[key] : void 0;
+      return typeof field === "string" ? field.slice(0, maxLength) : void 0;
+    }
+    const entry = this.#entries.get(key);
+    if (entry?.kind !== "string") return void 0;
+    const prefixes = entry.prefixes ??= /* @__PURE__ */ new Map();
+    let read = prefixes.get(maxLength);
+    if (read === void 0) {
+      read = {
+        at: entry.start,
+        length: 0,
+        text: ""
+      };
+      prefixes.set(maxLength, read);
+    }
+    this.readString(entry, read, maxLength, true);
+    return read.text;
+  }
+  valueNow(key) {
+    if (this.object !== void 0) {
+      if (!Object.hasOwn(this.object, key)) return void 0;
+      const field = this.object[key];
+      return typeof field === "string" ? void 0 : field;
+    }
+    const entry = this.#entries.get(key);
+    if (entry?.kind !== "value" || entry.end < 0 || entry.invalid) return void 0;
+    if (entry.parsed === void 0) try {
+      entry.parsed = JSON.parse(this.slice(entry.start, entry.end));
+    } catch (_error) {
+      entry.invalid = true;
+      this.#invalidValue = true;
+    }
+    return entry.parsed;
+  }
+  chunkAt(at) {
+    let low = 0;
+    let high = this.#ends.length;
+    while (low < high) {
+      const mid = low + high >>> 1;
+      if (this.#ends[mid] <= at) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  }
+  /** Materialize only a requested range, never the cumulative source. */
+  slice(start, end) {
+    if (start >= end) return "";
+    const first2 = this.chunkAt(start);
+    const last = this.chunkAt(end - 1);
+    const base = first2 === 0 ? 0 : this.#ends[first2 - 1];
+    if (first2 === last) return this.chunks[first2].slice(start - base, end - base);
+    const parts = [this.chunks[first2].slice(start - base)];
+    for (let i = first2 + 1; i < last; i++) parts.push(this.chunks[i]);
+    parts.push(this.chunks[last].slice(0, end - this.#ends[last - 1]));
+    return parts.join("");
+  }
+  readString(entry, read, limit, materialize) {
+    const end = Math.min(entry.end < 0 ? this.#consumed : entry.end, entry.invalidAt ?? Number.POSITIVE_INFINITY, this.#invalidAt ?? Number.POSITIVE_INFINITY);
+    if (!entry.needsDecoding) {
+      const length = Math.min(end - read.at, limit - read.length);
+      if (length <= 0) return;
+      if (materialize) read.text += this.slice(read.at, read.at + length);
+      read.at += length;
+      read.length += length;
+      return;
+    }
+    let chunkIndex = this.chunkAt(read.at);
+    while (read.at < end && read.length < limit) {
+      const base = chunkIndex === 0 ? 0 : this.#ends[chunkIndex - 1];
+      const chunk = this.chunks[chunkIndex];
+      const remaining = chunk.slice(read.at - base, Math.min(chunk.length, end - base));
+      const boundary = remaining.search(CONTENT_ESCAPE);
+      const length = Math.min(boundary < 0 ? remaining.length : boundary, limit - read.length);
+      if (length > 0) {
+        if (materialize) read.text += remaining.slice(0, length);
+        read.at += length;
+        read.length += length;
+        if (read.at === base + chunk.length) chunkIndex++;
+        continue;
+      }
+      const type = remaining.length > 1 ? remaining[1] : read.at + 1 < end ? this.chunks[chunkIndex + 1][0] : void 0;
+      let decoded;
+      let width = 2;
+      if (remaining[0] === "\\" && type === void 0 && entry.end < 0) return;
+      if (remaining[0] === "\\" && type === "u") {
+        const hex3 = this.slice(read.at + 2, Math.min(end, read.at + 6));
+        let valid = true;
+        for (let i = 0; i < hex3.length; i++) if (!isHex(hex3[i])) valid = false;
+        if (valid) {
+          if (hex3.length < 4 && entry.end < 0) return;
+          if (hex3.length === 4) decoded = String.fromCharCode(Number.parseInt(hex3, 16));
+        }
+        width = 6;
+      } else if (remaining[0] === "\\" && type !== void 0) decoded = SIMPLE_ESCAPES[type];
+      if (decoded === void 0) {
+        entry.invalidAt = read.at;
+        this.#invalidValue = true;
+        return;
+      }
+      if (materialize) read.text += decoded;
+      read.length++;
+      read.at += width;
+      while (chunkIndex < this.chunks.length && read.at >= this.#ends[chunkIndex]) chunkIndex++;
+    }
+  }
+  /** Locate new field ranges without decoding or parsing their contents. */
+  scan() {
+    if (this.object !== void 0 || this.#consumed === this.#size) return;
+    for (let i = this.chunkAt(this.#consumed); i < this.chunks.length && this.#invalidAt === void 0; i++) {
+      const pending = this.chunks[i];
+      const base = i === 0 ? 0 : this.#ends[i - 1];
+      for (let index = this.#consumed - base; index < pending.length && this.#mode !== "invalid"; index++) {
+        if (this.#mode === "string" || this.#mode === "nested" && this.#nestedInString) {
+          const end = this.stringBoundary(pending, index);
+          this.#consumed += end - index;
+          index = end;
+          if (index === pending.length) break;
+        }
+        this.step(pending[index], this.#consumed);
+        this.#consumed++;
+      }
+    }
+  }
+  /** Only raw quotes and their preceding backslash runs can terminate a string. */
+  stringBoundary(fragment, start) {
+    let at = start;
+    while (true) {
+      const quote = fragment.indexOf('"', at);
+      const end = quote < 0 ? fragment.length : quote;
+      if (this.#mode === "string") {
+        const entry = this.#current;
+        if (!entry.needsDecoding && CONTENT_ESCAPE.test(fragment.slice(at, end))) entry.needsDecoding = true;
+      }
+      let slashStart = end;
+      while (slashStart > at && fragment[slashStart - 1] === "\\") slashStart--;
+      const escaped = (end - slashStart) % 2 === 1 !== (slashStart === at && this.#escape);
+      this.#escape = quote < 0 && escaped;
+      if (quote < 0 || !escaped) return end;
+      at = quote + 1;
+    }
+  }
+  step(c, at) {
+    switch (this.#mode) {
+      case "root":
+        if (isWhitespace(c)) return;
+        if (c === "{") {
+          this.#mode = "key-or-end";
+          return;
+        }
+        this.fail();
+        return;
+      case "key-or-end":
+        if (isWhitespace(c)) return;
+        if (c === "}") {
+          this.#mode = "closed";
+          return;
+        }
+        if (c === '"') {
+          this.beginKey(at);
+          return;
+        }
+        this.fail();
+        return;
+      case "key-only":
+        if (isWhitespace(c)) return;
+        if (c === '"') {
+          this.beginKey(at);
+          return;
+        }
+        this.fail();
+        return;
+      case "key":
+        this.stepKey(c, at);
+        return;
+      case "colon":
+        if (isWhitespace(c)) return;
+        if (c === ":") {
+          this.#mode = "value";
+          return;
+        }
+        this.fail();
+        return;
+      case "value":
+        this.beginValue(c, at);
+        return;
+      case "string": {
+        const entry = this.#current;
+        entry.end = at;
+        this.#current = null;
+        this.#mode = "comma-or-end";
+        return;
+      }
+      case "scalar":
+        this.stepScalar(c, at);
+        return;
+      case "nested":
+        this.stepNested(c, at);
+        return;
+      case "comma-or-end":
+        if (isWhitespace(c)) return;
+        if (c === ",") {
+          this.#mode = "key-only";
+          return;
+        }
+        if (c === "}") {
+          this.#mode = "closed";
+          return;
+        }
+        this.fail();
+        return;
+      case "closed":
+        if (isWhitespace(c)) return;
+        this.fail();
+        return;
+      /* v8 ignore next 2 -- scan() stops stepping once the view is invalid. */
+      case "invalid":
+        return;
+      /* v8 ignore next 2 -- Every scanner mode has a handler above. */
+      default:
+        assertNever2(this.#mode);
+    }
+  }
+  fail() {
+    this.#invalidAt = this.#consumed;
+    this.#mode = "invalid";
+    this.#current = null;
+  }
+  beginKey(at) {
+    this.#mode = "key";
+    this.#keyStart = at + 1;
+    this.#keyEscaped = false;
+    this.#escape = false;
+  }
+  stepKey(c, at) {
+    if (c < " ") {
+      this.fail();
+      return;
+    }
+    if (this.#escape) {
+      this.#escape = false;
+      return;
+    }
+    if (c === "\\") {
+      this.#escape = true;
+      this.#keyEscaped = true;
+      return;
+    }
+    if (c !== '"') return;
+    const raw = this.slice(this.#keyStart, at);
+    if (this.#keyEscaped) try {
+      this.#key = JSON.parse(`"${raw}"`);
+    } catch (_error) {
+      this.fail();
+      return;
+    }
+    else this.#key = raw;
+    this.#mode = "colon";
+  }
+  open(entry) {
+    if (!this.#entries.has(this.#key)) this.#order.push(this.#key);
+    this.#entries.set(this.#key, entry);
+    this.#current = entry;
+  }
+  beginValue(c, at) {
+    if (isWhitespace(c)) return;
+    if (c === '"') {
+      this.open({
+        kind: "string",
+        start: at + 1,
+        end: -1,
+        needsDecoding: false,
+        invalidAt: void 0,
+        length: void 0,
+        text: void 0,
+        prefixes: void 0
+      });
+      this.#escape = false;
+      this.#mode = "string";
+      return;
+    }
+    if (c === "}" || c === "," || c === ":" || c === "]") {
+      this.fail();
+      return;
+    }
+    this.open({
+      kind: "value",
+      start: at,
+      end: -1,
+      parsed: void 0,
+      invalid: false
+    });
+    if (c === "{" || c === "[") {
+      this.#mode = "nested";
+      this.#nestedEnds = [c === "{" ? "}" : "]"];
+      this.#nestedInString = false;
+      this.#escape = false;
+      return;
+    }
+    this.#mode = "scalar";
+  }
+  stepScalar(c, at) {
+    if (c !== "," && c !== "}" && !isWhitespace(c)) return;
+    this.closeValue(at);
+    this.#mode = c === "," ? "key-only" : c === "}" ? "closed" : "comma-or-end";
+  }
+  stepNested(c, at) {
+    if (this.#nestedInString) {
+      this.#nestedInString = false;
+      return;
+    }
+    if (c === '"') {
+      this.#nestedInString = true;
+      return;
+    }
+    if (c === "{" || c === "[") {
+      this.#nestedEnds.push(c === "{" ? "}" : "]");
+      return;
+    }
+    if (c === "}" || c === "]") {
+      if (this.#nestedEnds.pop() !== c) {
+        this.fail();
+        return;
+      }
+      if (this.#nestedEnds.length === 0) {
+        this.closeValue(at + 1);
+        this.#mode = "comma-or-end";
+      }
+    }
+  }
+  closeValue(end) {
+    const entry = this.#current;
+    entry.end = end;
+    this.#current = null;
+  }
+};
+function assertNever2(value, context) {
+  const rendered = JSON.stringify(value) ?? String(value);
+  throw new Error(`unreachable variant${context ? ` in ${context}` : ""}: ${rendered}`);
+}
+function deepFreeze(value) {
+  const seen = /* @__PURE__ */ new WeakSet();
+  const pending = [{
+    kind: "visit",
+    node: value
+  }];
+  while (pending.length > 0) {
+    const task = pending.pop();
+    if (task === void 0) continue;
+    if (task.kind === "property") {
+      pending.push({
+        kind: "visit",
+        node: task.source[task.key]
+      });
+      continue;
+    }
+    const node2 = task.node;
+    if (node2 === null || typeof node2 !== "object") continue;
+    if (node2 instanceof AbortSignal) continue;
+    if (seen.has(node2)) continue;
+    seen.add(node2);
+    Object.freeze(node2);
+    const keys = Object.keys(node2);
+    for (let index = keys.length - 1; index >= 0; index--) {
+      const key = keys[index];
+      if (key === void 0) continue;
+      pending.push({
+        kind: "property",
+        source: node2,
+        key
+      });
+    }
+  }
+  return value;
+}
+
+// node_modules/@deepseek-ai/dsh-typert-protocol/lib/index.js
+var RemoteError = class extends HarnessError {
+  code;
+  details;
+  /** Structural marker: cross-realm/bundle identification never uses instanceof. */
+  isDSHRemoteError = true;
+  /**
+  * @param code - stable failure code declared in {@link RemoteErrorDetailsMap}.
+  * @param message - human diagnostic carried across the wire.
+  * @param details - structured payload typed by the code.
+  * @param options - standard Error options (`cause` survives in-process only).
+  */
+  constructor(code, message, details2, options) {
+    super(message, code, options);
+    this.code = code;
+    this.details = details2;
+    this.name = "RemoteError";
+  }
+};
+var TYPERT_OWNED_VALUE = Symbol.for("dsh.typert.owned-value");
+var TYPERT_REMOTE_SEGMENT_PATTERN = /^[A-Za-z0-9_$.-]+$/;
+function isTypertRemoteSegment(value) {
+  return value !== "." && value !== ".." && TYPERT_REMOTE_SEGMENT_PATTERN.test(value);
+}
+var REMOTE_METHOD_DESCRIPTOR = "@deepseek-ai/dsh-typert-protocol/remote-methods";
+function bindTypertRemote(service, serviceKey, options = {}) {
+  validateName("service key", serviceKey);
+  const namespace = options.namespace ?? serviceKey;
+  validateName("namespace", namespace);
+  const ctx = Reflect.get(service, "ctx");
+  if (Context2.is(ctx)) provideInvocationAccessor(ctx);
+  return Object.freeze({
+    service,
+    serviceKey,
+    namespace
+  });
+}
+var TypertRemoteService = class extends Service {
+  /** Visible binding consumed by the Gateway's source-mode discovery. */
+  typertRemote;
+  /**
+  * Register the Service and bind the same key to Typert Gateway.
+  * @param ctx - owning Cordis Context.
+  * @param serviceKey - exact Cordis service key and default wire namespace.
+  * @param options - optional wire namespace.
+  */
+  constructor(ctx, serviceKey, options = {}) {
+    super(ctx, serviceKey);
+    this.typertRemote = bindTypertRemote(this, this.name, options);
+  }
+};
+function provideInvocationAccessor(ctx) {
+  if (Object.hasOwn(ctx[Context2.root].reflect.props, "invocation")) return;
+  ctx[Context2.root].accessor("invocation", { get: () => void 0 });
+}
+function Remote(methodExportOrOptions, context) {
+  if (typeof methodExportOrOptions === "string") {
+    validateName("Remote export name", methodExportOrOptions);
+    return remoteDecorator({ kind: "direct" }, { exportName: methodExportOrOptions });
+  }
+  if (typeof methodExportOrOptions === "object") return remoteDecorator({ kind: "direct" }, markerOptions(methodExportOrOptions, REMOTE_OPTION_KEYS, 'Remote options require name, mode: "stream", or resources'));
+  if (context === void 0) throw new TypeError("typert-protocol: Remote decorator context is missing");
+  addMarkerInitializer(context, { kind: "direct" });
+}
+var REMOTE_OPTION_KEYS = /* @__PURE__ */ new Set([
+  "name",
+  "mode",
+  "resources"
+]);
+function markerOptions(options, accepted, requirement) {
+  const keys = Reflect.ownKeys(options);
+  if (keys.length === 0 || keys.some((key) => typeof key !== "string" || !accepted.has(key)) || Object.hasOwn(options, "mode") && options.mode !== "stream") throw new TypeError(`typert-protocol: ${requirement}`);
+  const { mode: mode2, name: name2, resources } = options;
+  if (name2 !== void 0) validateName("Remote export name", name2);
+  return {
+    ...mode2 === void 0 ? {} : { mode: mode2 },
+    ...name2 === void 0 ? {} : { exportName: name2 },
+    ...resources === void 0 ? {} : { resources: resourceReaders(resources) }
+  };
+}
+function resourceReaders(resources) {
+  const readers = {};
+  for (const [kind, reader] of Object.entries(resources)) {
+    if (typeof reader !== "function") throw new TypeError(`typert-protocol: Remote resource reader "${kind}" must be a function`);
+    readers[kind] = reader;
+  }
+  if (Object.keys(readers).length === 0) throw new TypeError("typert-protocol: Remote resources require at least one reader");
+  return Object.freeze(readers);
+}
+function remoteDecorator(invocation, options = {}) {
+  return function(_method, context) {
+    addMarkerInitializer(context, invocation, options);
+  };
+}
+function readRemoteMethodDescriptor(prototype) {
+  const property2 = Object.getOwnPropertyDescriptor(prototype, REMOTE_METHOD_DESCRIPTOR);
+  if (property2 === void 0) return void 0;
+  const descriptor2 = property2.value;
+  if (descriptor2 === null || typeof descriptor2 !== "object") throw new TypeError("typert-protocol: Remote method descriptor must be an object");
+  const version3 = Reflect.get(descriptor2, "version");
+  if (version3 !== 1) throw new TypeError(`typert-protocol: unsupported Remote method descriptor version ${String(version3)}`);
+  const methods2 = Reflect.get(descriptor2, "methods");
+  if (!Array.isArray(methods2)) throw new TypeError("typert-protocol: Remote method descriptor methods must be an array");
+  return descriptor2;
+}
+function addMarkerInitializer(context, invocation, options = {}) {
+  if (context.private || context.static || typeof context.name !== "string") throw new TypeError("typert-protocol: Remote decorators require a public instance method with a string name");
+  const method = context.name;
+  context.addInitializer(function() {
+    const prototype = Object.getPrototypeOf(this);
+    if (prototype === null) throw new TypeError(`typert-protocol: cannot mark Remote method "${method}" on an object without a prototype`);
+    mark(prototype, method, invocation, options);
+  });
+}
+function mark(prototype, method, invocation, { mode: mode2, exportName, resources }) {
+  const descriptor2 = readRemoteMethodDescriptor(prototype);
+  const marker = Object.freeze({
+    method,
+    ...exportName === void 0 || exportName === method ? {} : { exportName },
+    ...mode2 === void 0 ? {} : { mode: mode2 },
+    invocation: Object.freeze(invocation),
+    ...resources === void 0 ? {} : { resources }
+  });
+  const current = descriptor2?.methods.find((candidate) => candidate.method === method);
+  if (current !== void 0) {
+    if (current.exportName === marker.exportName && current.mode === marker.mode && current.resources === marker.resources && sameInvocation(current.invocation, invocation)) return;
+    throw new Error(`typert-protocol: Remote method "${method}" has conflicting invocation markers`);
+  }
+  Object.defineProperty(prototype, REMOTE_METHOD_DESCRIPTOR, {
+    configurable: true,
+    value: Object.freeze({
+      version: 1,
+      methods: Object.freeze([...descriptor2?.methods ?? [], marker])
+    })
+  });
+}
+function sameInvocation(left, right) {
+  if (left.kind === "direct") return right.kind === "direct";
+  if (right.kind === "direct") return false;
+  return left.context === right.context;
+}
+function validateName(subject, value) {
+  if (!isTypertRemoteSegment(value)) throw new TypeError(`typert-protocol: ${subject} must contain only RPC endpoint segment characters`);
+}
+
+// node_modules/@deepseek-ai/dsh-brand/lib/index.js
+function brandString(value) {
+  return value;
+}
+
+// node_modules/@deepseek-ai/dsh-timeout/lib/index.js
+var MAX_TIMER_DELAY_MS = 2147483647;
+
+// node_modules/@deepseek-ai/dsh-llm/lib/index.js
+var LLM_FAILURE_CODES = {
+  ABORTED: {},
+  ACCOUNT_QUOTA: {},
+  ACCOUNT_SIGN_IN_REQUIRED: {},
+  ACCOUNT_TOKEN_INVALID: {},
+  AUTH: {},
+  CLIENT_UPGRADE_REQUIRED: {},
+  CONTENT_REFUSED: {},
+  CONTEXT_WINDOW_EXCEEDED: {},
+  DISCOVERY_FAILED: {},
+  DISCOVERY_UNSUPPORTED: {},
+  DUPLICATE_ADAPTER: {},
+  DUPLICATE_DIRECTORY: {},
+  DUPLICATE_DISCOVERY: {},
+  EMPTY_RESPONSE: { retryChoice: true },
+  FILES_API: {},
+  IMAGE_OFFLOAD_REQUIRED: {},
+  INVALID_ADAPTER: {},
+  INVALID_CATALOG: {},
+  INVALID_CONFIG: {},
+  INVALID_CREDENTIAL: {},
+  INVALID_DIRECTORY: {},
+  INVALID_DISCOVERY: {},
+  INVALID_MODEL_CONTEXT: {},
+  INVALID_MODEL_INFO: {},
+  INVALID_MODEL_MAX_TOKENS: {},
+  INVALID_MODEL_REASONING: {},
+  INVALID_PREPARED_CALL: {},
+  INVALID_REPLAY_STATE: {},
+  INVALID_REQUEST: {},
+  INVALID_RESPONSE: {},
+  INVALID_TOOL_ARGUMENTS: { retryChoice: true },
+  MALFORMED_RESPONSE: { retryChoice: true },
+  MISSING_CREDENTIAL: {},
+  MODEL_SWITCH_COMPACTION_FAILED: {},
+  MODEL_UNSUPPORTED: {},
+  NO_ADAPTER: {},
+  NO_CREDENTIAL_STORE: {},
+  NO_DISCOVERY: {},
+  PI_AI_ERROR: {},
+  QUOTA: { retryChoice: true },
+  RATE_LIMIT: { retryChoice: true },
+  REGISTRATION_DISPOSED: {},
+  REQUEST_EXTENSION: {},
+  REQUEST_HEADERS: {},
+  SERVER: { retryChoice: true },
+  STREAM_CLOSED: { retryChoice: true },
+  TIMEOUT: { retryChoice: true },
+  TRANSPORT: { retryChoice: true },
+  UNKNOWN: {},
+  UNKNOWN_MODEL: {},
+  UNSTORABLE_PROVIDER_ID: {},
+  UNSUPPORTED_CONTENT: {},
+  UNSUPPORTED_OPTION: {},
+  UNSUPPORTED_REASONING_EFFORT: {}
+};
+var RETRY_CODE_CHOICES = Object.freeze(Object.keys(LLM_FAILURE_CODES).filter((code) => "retryChoice" in LLM_FAILURE_CODES[code]));
+var EMPTY_RESPONSE_CODE = "EMPTY_RESPONSE";
+var STRUCTURED_CONTEXT_OVERFLOW = new RegExp(String.raw`(?:^|[^a-z0-9])context[\s_-](?:length|window)[\s_-]` + String.raw`(?:exceed(?:ed|s)?|overflow(?:ed)?|limit[\s_-]exceeded)(?:$|[^a-z0-9])`, "i");
+var TOO_LARGE_FOR_CONTEXT = new RegExp(String.raw`\b(?:request|prompt|input|messages?)\s+(?:is\s+|are\s+)?` + String.raw`too\s+(?:large|long)\s+for\s+(?:(?:this|the)\s+)?` + String.raw`(?:model(?:'s)?\s+)?context(?:\s+window)?\b`, "i");
+var EXCEEDS_MODEL_CONTEXT = new RegExp(String.raw`\b(?:input|prompt|request|messages?)\b.{0,40}` + String.raw`\b(?:exceed(?:s|ed)?|overflows?|is\s+larger\s+than)\b.{0,40}` + String.raw`\b(?:the\s+)?(?:model(?:'s)?\s+)?context(?:\s+(?:length|window))?\b`, "i");
+function freezeMessage(message) {
+  return deepFreeze(structuredClone(message));
+}
+var DEFAULT_MAX_RETRIES = 5;
+var DEFAULT_INITIAL_DELAY_MS = 500;
+var DEFAULT_MAX_DELAY_MS = 1e4;
+var DEFAULT_JITTER_RATIO = 0.1;
+var DEFAULT_RETRYABLE_CODES = Object.freeze([
+  EMPTY_RESPONSE_CODE,
+  "INVALID_TOOL_ARGUMENTS",
+  "RATE_LIMIT",
+  "SERVER",
+  "TIMEOUT",
+  "TRANSPORT"
+]);
+var backoffSchema = Schema.object({
+  initialDelayMs: Schema.number().min(Number.MIN_VALUE).max(MAX_TIMER_DELAY_MS).default(DEFAULT_INITIAL_DELAY_MS),
+  maxDelayMs: Schema.number().min(Number.MIN_VALUE).max(MAX_TIMER_DELAY_MS).default(DEFAULT_MAX_DELAY_MS),
+  jitterRatio: Schema.number().min(0).max(1).default(DEFAULT_JITTER_RATIO)
+});
+var normalPolicySchema = Schema.object({
+  mode: Schema.const("normal").required(),
+  maxRetries: Schema.number().step(1).min(0).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_MAX_RETRIES),
+  retryableCodes: Schema.array(Schema.union([...RETRY_CODE_CHOICES.map((code) => Schema.const(code)), Schema.string().min(1)])).min(1).default([...DEFAULT_RETRYABLE_CODES]),
+  backoff: backoffSchema
+});
+var alwaysPolicySchema = Schema.object({
+  mode: Schema.const("always").required(),
+  backoff: backoffSchema
+});
+var RetryPolicySchema = Schema.union([normalPolicySchema, alwaysPolicySchema]);
+var NORMAL_POLICY_KEYS = /* @__PURE__ */ new Set([
+  "mode",
+  "maxRetries",
+  "retryableCodes",
+  "backoff"
+]);
+var ALWAYS_POLICY_KEYS = /* @__PURE__ */ new Set([
+  "mode",
+  "maxRetries",
+  "retryableCodes",
+  "backoff"
+]);
+var BACKOFF_KEYS = /* @__PURE__ */ new Set([
+  "initialDelayMs",
+  "maxDelayMs",
+  "jitterRatio"
+]);
+function validateKeys(value, allowed, path) {
+  for (const key of Object.keys(value)) if (!allowed.has(key)) throw new Error(`${path}: unknown key "${key}"`);
+}
+function resolveBackoff(config2, path) {
+  if (config2 !== void 0) validateKeys(config2, BACKOFF_KEYS, path);
+  const initialDelayMs = config2?.initialDelayMs ?? DEFAULT_INITIAL_DELAY_MS;
+  const maxDelayMs = config2?.maxDelayMs ?? DEFAULT_MAX_DELAY_MS;
+  const jitterRatio = config2?.jitterRatio ?? DEFAULT_JITTER_RATIO;
+  if (!Number.isFinite(initialDelayMs) || initialDelayMs <= 0 || initialDelayMs > MAX_TIMER_DELAY_MS) throw new Error(`${path}.initialDelayMs must be a positive finite number no greater than ${MAX_TIMER_DELAY_MS}`);
+  if (!Number.isFinite(maxDelayMs) || maxDelayMs <= 0 || maxDelayMs > MAX_TIMER_DELAY_MS) throw new Error(`${path}.maxDelayMs must be a positive finite number no greater than ${MAX_TIMER_DELAY_MS}`);
+  if (initialDelayMs > maxDelayMs) throw new Error(`${path}.initialDelayMs must be less than or equal to maxDelayMs`);
+  if (!Number.isFinite(jitterRatio) || jitterRatio < 0 || jitterRatio > 1) throw new Error(`${path}.jitterRatio must be between 0 and 1`);
+  return Object.freeze({
+    initialDelayMs,
+    maxDelayMs,
+    jitterRatio
+  });
+}
+function resolveRetryPolicy(config2, path) {
+  if (config2 === void 0) return Object.freeze({
+    mode: "normal",
+    maxRetries: DEFAULT_MAX_RETRIES,
+    retryableCodes: DEFAULT_RETRYABLE_CODES,
+    ...resolveBackoff(void 0, `${path}.backoff`)
+  });
+  switch (config2.mode) {
+    case "normal": {
+      validateKeys(config2, NORMAL_POLICY_KEYS, path);
+      const maxRetries = config2.maxRetries ?? DEFAULT_MAX_RETRIES;
+      const retryableCodes = config2.retryableCodes ?? [...DEFAULT_RETRYABLE_CODES];
+      if (!Number.isSafeInteger(maxRetries) || maxRetries < 0) throw new Error(`${path}.maxRetries must be a non-negative safe integer`);
+      if (retryableCodes.length === 0) throw new Error(`${path}.retryableCodes must not be empty`);
+      if (retryableCodes.some((code) => typeof code !== "string" || code.length === 0)) throw new Error(`${path}.retryableCodes must contain only non-empty strings`);
+      if (new Set(retryableCodes).size !== retryableCodes.length) throw new Error(`${path}.retryableCodes must not contain duplicates`);
+      return Object.freeze({
+        mode: "normal",
+        maxRetries,
+        retryableCodes: Object.freeze([...retryableCodes]),
+        ...resolveBackoff(config2.backoff, `${path}.backoff`)
+      });
+    }
+    case "always":
+      validateKeys(config2, ALWAYS_POLICY_KEYS, path);
+      return Object.freeze({
+        mode: "always",
+        ...resolveBackoff(config2.backoff, `${path}.backoff`)
+      });
+    default:
+      throw new Error(`${path}.mode must be "normal" or "always"`);
+  }
+}
+function callConfigEquals(a, b) {
+  if (a.provider !== b.provider || a.model !== b.model || a.reasoningEffort !== b.reasoningEffort || a.temperature !== b.temperature || a.maxTokens !== b.maxTokens) return false;
+  if (a.stop === void 0 || b.stop === void 0) return a.stop === b.stop;
+  return a.stop.length === b.stop.length && a.stop.every((s, i) => s === b.stop?.[i]);
+}
+function normalizeLlmFailure(value) {
+  const error62 = value instanceof Error ? value : new HarnessError(thrownMessage(value), "UNKNOWN", { cause: value });
+  const carried = ownFailureSnapshot(error62);
+  if (carried !== void 0 && carried.code === ownErrorCode(error62)) return carried;
+  return Object.freeze({
+    message: errorMessage(error62),
+    code: harnessErrorCode(error62)
+  });
+}
+function thrownMessage(value) {
+  try {
+    const message = String(value);
+    return message.length > 0 ? message : "LLM adapter failed";
+  } catch (_hostileThrownValue) {
+    return "LLM adapter failed";
+  }
+}
+function ownErrorCode(error62) {
+  try {
+    const descriptor2 = Object.getOwnPropertyDescriptor(error62, "code");
+    return descriptor2 !== void 0 && "value" in descriptor2 ? descriptor2.value : void 0;
+  } catch (_sdkPropertyTrap) {
+    return;
+  }
+}
+function ownFailureSnapshot(error62) {
+  try {
+    const descriptor2 = Object.getOwnPropertyDescriptor(error62, "failure");
+    return descriptor2 !== void 0 && "value" in descriptor2 ? failureSnapshot(descriptor2.value) : void 0;
+  } catch (_sdkPropertyTrap) {
+    return;
+  }
+}
+function failureSnapshot(value) {
+  if (typeof value !== "object" || value === null) return void 0;
+  try {
+    const candidate = value;
+    const message = candidate.message;
+    const code = candidate.code;
+    const status2 = candidate.status;
+    const providerRetryAfterMs = candidate.providerRetryAfterMs;
+    const requestId2 = candidate.requestId;
+    const offloadImages = candidate.offloadImages;
+    if (typeof message !== "string" || message.length === 0 || typeof code !== "string" || code.length === 0 || status2 !== void 0 && (!Number.isInteger(status2) || status2 < 100 || status2 > 599) || providerRetryAfterMs !== void 0 && (!Number.isFinite(providerRetryAfterMs) || providerRetryAfterMs <= 0) || requestId2 !== void 0 && (typeof requestId2 !== "string" || requestId2.length === 0) || offloadImages !== void 0 && (!Number.isSafeInteger(offloadImages) || offloadImages <= 0)) return void 0;
+    return Object.freeze({
+      message,
+      code,
+      ...status2 === void 0 ? {} : { status: status2 },
+      ...providerRetryAfterMs === void 0 ? {} : { providerRetryAfterMs },
+      ...requestId2 === void 0 ? {} : { requestId: requestId2 },
+      ...offloadImages === void 0 ? {} : { offloadImages }
+    });
+  } catch (_sdkFailureGetter) {
+    return;
+  }
+}
+function errorMessage(error62) {
+  let message;
+  try {
+    message = error62.message;
+  } catch (_sdkMessageGetter) {
+  }
+  if (typeof message === "string" && message.length > 0) return message;
+  return "LLM adapter failed";
+}
+function harnessErrorCode(error62) {
+  return error62 instanceof HarnessError ? error62.code : "UNKNOWN";
+}
+function quoted(value) {
+  return JSON.stringify(value);
+}
+function textOnlyImageText(ref) {
+  return `[image omitted because this model accepts text only; attachment sha256:${String(ref.attachmentId).slice(7, 15)}]`;
+}
+function contentHasImage(content) {
+  return content.some((block) => block.type === "image");
+}
+function contentHasFile(content) {
+  for (const block of content) if (block.type === "file") return true;
+  return false;
+}
+function fileHandleText(ref, readonlyPath) {
+  const digest = String(ref.attachmentId).slice(7, 15);
+  const identity3 = `File ${quoted(ref.name)} (${ref.bytes} bytes, sha256:${digest})`;
+  if (readonlyPath === void 0) return `[${identity3} was uploaded, but the current execution environment cannot access a readable path. Report that limitation if its contents are needed; do not claim to have read it.]`;
+  return `[${identity3}: verbatim read-only copy saved at ${quoted(readonlyPath)}. Read that path with your file tools when its contents are needed; copy it to a writable location before modifying it. When delegating file work, include this saved path in the delegation prompt; only subagents sharing this execution environment can read it.]`;
+}
+function replaceFilesWithHandles(blocks, resolvePath) {
+  let next;
+  for (const [index, block] of blocks.entries()) {
+    if (block.type === "file") {
+      next ??= blocks.slice(0, index);
+      next.push({
+        type: "text",
+        text: fileHandleText(block.attachment, resolvePath(block.attachment))
+      });
+      continue;
+    }
+    next?.push(block);
+  }
+  return next ?? blocks;
+}
+function projectFilesToText(messages, resolvePath) {
+  if (!messages.some((message) => contentHasFile(message.content))) return messages;
+  return messages.map((message) => {
+    const content = replaceFilesWithHandles(message.content, resolvePath);
+    return content === message.content ? message : {
+      ...message,
+      content
+    };
+  });
+}
+function replaceImagesForTextModel(blocks) {
+  let next;
+  for (const [index, block] of blocks.entries()) {
+    if (block.type === "image") {
+      next ??= blocks.slice(0, index);
+      next.push({
+        type: "text",
+        text: textOnlyImageText(block.attachment)
+      });
+      continue;
+    }
+    next?.push(block);
+  }
+  return next ?? blocks;
+}
+function projectImagesForTextModel(messages) {
+  if (!messages.some((message) => contentHasImage(message.content))) return messages;
+  return messages.map((message) => {
+    const content = replaceImagesForTextModel(message.content);
+    return content === message.content ? message : {
+      ...message,
+      content
+    };
+  });
+}
+function withoutDeveloperMessages(messages) {
+  const retained = messages.filter((message) => message.role !== "developer");
+  return retained.length === messages.length ? messages : retained;
+}
+function toolDeclarations(history2) {
+  const declarations = new Map(history2.tools.map((tool) => [tool.name, tool]));
+  for (const update of history2.updates) for (const tool of update.additions) if (!declarations.has(tool.name)) declarations.set(tool.name, {
+    ...tool,
+    deferLoading: true
+  });
+  return declarations;
+}
+function rebaseAdditionOnlyHistory(history2, messages) {
+  const available = new Map(history2.tools.map((tool) => [tool.name, tool]));
+  let baseline = history2.tools;
+  let retainedFrom = 0;
+  for (const [index, update] of history2.updates.entries()) {
+    const additions = new Map(update.additions.map((tool) => [tool.name, tool]));
+    let reset = available.size === 0 && additions.size > 0;
+    for (const block of messages.get(update.messageId)) if (block.type === "tool-addition") {
+      const { deferLoading: _loading, ...tool } = additions.get(block.toolName);
+      available.set(tool.name, tool);
+    } else if (block.type === "tool-removal") {
+      reset = true;
+      available.delete(block.toolName);
+    }
+    if (reset) {
+      baseline = [...available.values()];
+      retainedFrom = index + 1;
+    }
+  }
+  return retainedFrom === 0 ? history2 : {
+    tools: baseline,
+    updates: history2.updates.slice(retainedFrom)
+  };
+}
+function projectToolUpdates(messages, tools, toolUpdate, history2) {
+  if (toolUpdate === void 0) {
+    let immediateTools = tools;
+    if (tools?.some((tool) => tool.deferLoading === true)) immediateTools = tools.map(({ deferLoading: _loading, ...tool }) => tool);
+    return {
+      messages: withoutDeveloperMessages(messages),
+      tools: immediateTools
+    };
+  }
+  if (history2 === void 0) return {
+    messages: withoutDeveloperMessages(messages),
+    tools
+  };
+  const updates = new Map(messages.flatMap((message) => message.role === "developer" ? [[message.id, message.content]] : []));
+  if (history2.updates.some((update) => !updates.has(update.messageId))) return {
+    messages: withoutDeveloperMessages(messages),
+    tools
+  };
+  const projectedHistory = toolUpdate === "addition-only" ? rebaseAdditionOnlyHistory(history2, updates) : history2;
+  const declarations = toolDeclarations(projectedHistory);
+  const updateIds = new Set(history2.updates.map((update) => update.messageId));
+  const retainedUpdateIds = new Set(projectedHistory.updates.map((update) => update.messageId));
+  const offered = new Set(projectedHistory.tools.filter((tool) => !tool.deferLoading).map((tool) => tool.name));
+  const projectedMessages = [];
+  for (const message of messages) {
+    if (message.role !== "developer") {
+      projectedMessages.push(message);
+      continue;
+    }
+    if (!updateIds.has(message.id)) continue;
+    const content = message.content.filter((block) => {
+      switch (block.type) {
+        case "tool-addition":
+          if (!retainedUpdateIds.has(message.id)) return false;
+          if (!declarations.has(block.toolName) || offered.has(block.toolName)) return false;
+          offered.add(block.toolName);
+          return true;
+        case "tool-removal":
+          if (toolUpdate !== "in-history") return false;
+          return offered.delete(block.toolName);
+        default:
+          return true;
+      }
+    });
+    if (content.length === 0) continue;
+    if (content.length === message.content.length) projectedMessages.push(message);
+    else projectedMessages.push({
+      ...message,
+      content
+    });
+  }
+  return {
+    messages: projectedMessages.length === messages.length && projectedMessages.every((message, index) => message === messages[index]) ? messages : projectedMessages,
+    tools: [...declarations.values()]
+  };
+}
+var { version: version2 } = createRequire3(import.meta.url)("../package.json");
+function ReasoningEffortId(id7) {
+  return brandString(id7);
+}
+var __runInitializers = function(thisArg, initializers, value) {
+  var useValue = arguments.length > 2;
+  for (var i = 0; i < initializers.length; i++) value = useValue ? initializers[i].call(thisArg, value) : initializers[i].call(thisArg);
+  return useValue ? value : void 0;
+};
+var __esDecorate = function(ctor, descriptorIn, decorators, contextIn, initializers, extraInitializers) {
+  function accept(f) {
+    if (f !== void 0 && typeof f !== "function") throw new TypeError("Function expected");
+    return f;
+  }
+  var kind = contextIn.kind, key = kind === "getter" ? "get" : kind === "setter" ? "set" : "value";
+  var target3 = !descriptorIn && ctor ? contextIn["static"] ? ctor : ctor.prototype : null;
+  var descriptor2 = descriptorIn || (target3 ? Object.getOwnPropertyDescriptor(target3, contextIn.name) : {});
+  var _, done = false;
+  for (var i = decorators.length - 1; i >= 0; i--) {
+    var context = {};
+    for (var p in contextIn) context[p] = p === "access" ? {} : contextIn[p];
+    for (var p in contextIn.access) context.access[p] = contextIn.access[p];
+    context.addInitializer = function(f) {
+      if (done) throw new TypeError("Cannot add initializers after decoration has completed");
+      extraInitializers.push(accept(f || null));
+    };
+    var result = (0, decorators[i])(kind === "accessor" ? {
+      get: descriptor2.get,
+      set: descriptor2.set
+    } : descriptor2[key], context);
+    if (kind === "accessor") {
+      if (result === void 0) continue;
+      if (result === null || typeof result !== "object") throw new TypeError("Object expected");
+      if (_ = accept(result.get)) descriptor2.get = _;
+      if (_ = accept(result.set)) descriptor2.set = _;
+      if (_ = accept(result.init)) initializers.unshift(_);
+    } else if (_ = accept(result)) if (kind === "field") initializers.unshift(_);
+    else descriptor2[key] = _;
+  }
+  if (target3) Object.defineProperty(target3, contextIn.name, descriptor2);
+  done = true;
+};
+var LlmError = class LlmError2 extends HarnessError {
+  /** Serializable facts retained beside this live Error. */
+  failure;
+  /**
+  * @param message - non-empty human-readable failure summary.
+  * @param code - built-in stable provider-neutral machine code.
+  * @param options - optional cause and validated serializable provider facts.
+  */
+  constructor(message, code, options) {
+    if (typeof message !== "string" || message.length === 0) throw new Error("LlmError message must be a non-empty string");
+    if (typeof code !== "string" || code.length === 0) throw new Error("LlmError code must be a non-empty string");
+    if (options?.status !== void 0 && (!Number.isInteger(options.status) || options.status < 100 || options.status > 599)) throw new Error("LlmError status must be an integer from 100 through 599");
+    if (options?.providerRetryAfterMs !== void 0 && (!Number.isFinite(options.providerRetryAfterMs) || options.providerRetryAfterMs <= 0)) throw new Error("LlmError providerRetryAfterMs must be a positive finite number");
+    if (options?.requestId !== void 0 && (typeof options.requestId !== "string" || options.requestId.length === 0)) throw new Error("LlmError requestId must be a non-empty string");
+    super(message, code, options);
+    this.name = "LlmError";
+    this.failure = Object.freeze({
+      message,
+      code,
+      ...options?.status === void 0 ? {} : { status: options.status },
+      ...options?.providerRetryAfterMs === void 0 ? {} : { providerRetryAfterMs: options.providerRetryAfterMs },
+      ...options?.requestId === void 0 ? {} : { requestId: options.requestId },
+      ...options?.offloadImages === void 0 ? {} : { offloadImages: options.offloadImages }
+    });
+  }
+  /**
+  * Raise an observed failure again with its own code, which any provider may have chosen.
+  * @param failure - the serializable failure, typically from a stream's terminal chunk.
+  * @param options - optional cause.
+  * @returns an error carrying the failure's message, code, and provider facts.
+  */
+  static fromFailure(failure4, options) {
+    return new LlmError2(failure4.message, failure4.code, {
+      ...failure4,
+      ...options
+    });
+  }
+};
+var LlmAdapter = class {
+  /**
+  * Describe one provider route owned by this adapter.
+  * @param provider - a route passed to `registerAdapter()` for this instance.
+  * @returns detached display metadata whose id must equal `provider`.
+  */
+  providerInfo(provider) {
+    return {
+      id: provider,
+      name: provider
+    };
+  }
+  /**
+  * Return the provider-owned retry policy captured with this route.
+  * @param _provider - a route passed to `registerAdapter()` for this instance.
+  * @returns a resolved policy, or `undefined` to use the normal defaults.
+  */
+  providerRetryPolicy(_provider) {
+  }
+  /**
+  * Resolve provider-side request-image pricing for one exact model route.
+  * The default declares none, so consumers fall back to their own neutral
+  * estimate. Implementations must answer synchronously without I/O; the
+  * token meter resolves this per measurement.
+  * @param _provider - a route passed to `registerAdapter()` for this instance.
+  * @param _model - exact model id passed to {@link GenerateOptions.model}.
+  * @returns route-owned image pricing, or `undefined` when the route declares none.
+  */
+  imageRequestPricing(_provider, _model) {
+  }
+  /**
+  * Resolve the maximum image dimensions and byte budgets this adapter uses for the model.
+  * The default preserves normalized images; adapters that resize must override it.
+  * @param _provider - registered provider route.
+  * @param _model - exact model id.
+  * @param image - normalized image whose request projection is being resolved.
+  * @returns the target used by request serialization; encoded images can be smaller to satisfy the hard byte limit.
+  */
+  imageRequestTarget(_provider, _model, image) {
+    return {
+      width: image.width,
+      height: image.height,
+      maxImageBytes: image.bytes,
+      imageTargetBytes: image.bytes
+    };
+  }
+  /**
+  * List models this adapter can currently advertise for one owned provider.
+  * Core routing accepts unlisted model ids; catalog-driven entry points such
+  * as the GUI may require membership. Adapters used there must advertise
+  * their available models; the base empty catalog offers no GUI selection.
+  * @param _provider - one provider route owned by this adapter.
+  * @returns discoverable models in adapter-preferred order.
+  */
+  listModels(_provider) {
+    return Promise.resolve([]);
+  }
+  /**
+  * Resolve all metadata available for one exact model. This query is
+  * independent of the advisory catalog and does not validate request routing.
+  * @param provider - one provider route owned by this adapter.
+  * @param model - exact model id passed to {@link GenerateOptions.model}.
+  * @param _signal - cancellation for this exact-model lookup; asynchronous
+  *   implementations must settle promptly after it aborts.
+  * @returns provider/model identity plus any context, call-default, and reasoning metadata.
+  */
+  resolveModel(provider, model, _signal) {
+    return Promise.resolve({
+      provider,
+      id: model,
+      name: model
+    });
+  }
+  /**
+  * Bind exact model metadata and the eventual request dispatch to one adapter generation.
+  * Dynamic adapters override this so settings changes between preparation and
+  * dispatch cannot combine one generation's capabilities with another's endpoint.
+  * @param provider - registered provider route.
+  * @param model - exact model id.
+  * @param signal - cancellation for model resolution.
+  * @returns model metadata and a one-generation stream entry point.
+  */
+  async prepareCall(provider, model, signal) {
+    return {
+      model: await this.resolveModel(provider, model, signal),
+      stream: (options) => this.stream(options)
+    };
+  }
+};
+var LlmRuntime = (() => {
+  let _classSuper = TypertRemoteService;
+  let _instanceExtraInitializers = [];
+  let _listProviders_decorators;
+  let _listConfigurableProviders_decorators;
+  let _remoteDiscoverModels_decorators;
+  return class LlmRuntime extends _classSuper {
+    static {
+      const _metadata = typeof Symbol === "function" && Symbol.metadata ? Object.create(_classSuper[Symbol.metadata] ?? null) : void 0;
+      _listProviders_decorators = [Remote];
+      _listConfigurableProviders_decorators = [Remote];
+      _remoteDiscoverModels_decorators = [Remote("discoverModels")];
+      __esDecorate(this, null, _listProviders_decorators, {
+        kind: "method",
+        name: "listProviders",
+        static: false,
+        private: false,
+        access: {
+          has: (obj) => "listProviders" in obj,
+          get: (obj) => obj.listProviders
+        },
+        metadata: _metadata
+      }, null, _instanceExtraInitializers);
+      __esDecorate(this, null, _listConfigurableProviders_decorators, {
+        kind: "method",
+        name: "listConfigurableProviders",
+        static: false,
+        private: false,
+        access: {
+          has: (obj) => "listConfigurableProviders" in obj,
+          get: (obj) => obj.listConfigurableProviders
+        },
+        metadata: _metadata
+      }, null, _instanceExtraInitializers);
+      __esDecorate(this, null, _remoteDiscoverModels_decorators, {
+        kind: "method",
+        name: "remoteDiscoverModels",
+        static: false,
+        private: false,
+        access: {
+          has: (obj) => "remoteDiscoverModels" in obj,
+          get: (obj) => obj.remoteDiscoverModels
+        },
+        metadata: _metadata
+      }, null, _instanceExtraInitializers);
+      if (_metadata) Object.defineProperty(this, Symbol.metadata, {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: _metadata
+      });
+    }
+    adapters = (__runInitializers(this, _instanceExtraInitializers), /* @__PURE__ */ new Map());
+    directory = /* @__PURE__ */ new Map();
+    discoveries = /* @__PURE__ */ new Map();
+    constructor(ctx) {
+      super(ctx, "llm");
+    }
+    /** Notify topology observers without letting one broken listener veto the commit. */
+    emitAdaptersUpdated() {
+      for (const listener of this.ctx.events.dispatch("emit", ["llm/adapters-updated"])) try {
+        const returned = listener();
+        if (returned != null && typeof returned.then === "function") Promise.resolve(returned).then(void 0, (error62) => {
+          this.warnAdaptersListenerFailure(error62);
+        });
+      } catch (error62) {
+        this.warnAdaptersListenerFailure(error62);
+      }
+    }
+    /** Contained-listener diagnostic shared by the sync and async failure paths. */
+    warnAdaptersListenerFailure(error62) {
+      this.ctx.logger.warn("llm: an llm/adapters-updated listener failed");
+      this.ctx.logger.warn(error62);
+    }
+    /**
+    * Register an adapter for the given provider routes. Throws `LlmError` with code
+    * `DUPLICATE_ADAPTER` if any provider already has an adapter (all-or-nothing).
+    * Disposed with the fiber.
+    * @param providers - every provider route this adapter should serve.
+    * @param adapter - the adapter that streams calls for those providers.
+    * @returns the disposer, carrying {@link AdapterRegistrationHandle.replace}.
+    */
+    registerAdapter(providers, adapter) {
+      const owned = /* @__PURE__ */ new Set();
+      let released = false;
+      const dispose = this.ctx.effect(function* () {
+        if (providers.length === 0) throw new LlmError("an adapter must register at least one provider", "INVALID_ADAPTER");
+        this.commitRoutes(owned, this.prepareRoutes(providers, adapter, owned));
+        yield () => {
+          released = true;
+          for (const provider of owned) this.adapters.delete(provider);
+          owned.clear();
+          this.emitAdaptersUpdated();
+        };
+      }.bind(this), "llm.registerAdapter()");
+      const handle = (() => void dispose());
+      handle.replace = (next) => {
+        if (released) throw new LlmError("a disposed adapter registration cannot replace its routes", "REGISTRATION_DISPOSED");
+        this.commitRoutes(owned, this.prepareRoutes(next, adapter, owned));
+      };
+      return handle;
+    }
+    /**
+    * Validate one candidate route set for `adapter`, treating routes this
+    * registration already holds as available. Nothing is mutated: a rejected
+    * candidate leaves the registry exactly as it was.
+    */
+    prepareRoutes(providers, adapter, owned) {
+      const unique = /* @__PURE__ */ new Set();
+      const registrations = [];
+      for (const provider of providers) {
+        if (provider.length === 0) throw new LlmError("adapter provider names must be non-empty", "INVALID_ADAPTER");
+        if (unique.has(provider) || this.adapters.has(provider) && !owned.has(provider)) throw new LlmError(`an adapter for provider "${provider}" is already registered`, "DUPLICATE_ADAPTER");
+        const info = adapter.providerInfo(provider);
+        if (typeof info.id !== "string" || info.id !== provider || typeof info.name !== "string" || info.name.length === 0) throw new LlmError(`adapter metadata for provider "${provider}" must preserve its id and have a non-empty name`, "INVALID_ADAPTER");
+        unique.add(provider);
+        const retryPolicy = adapter.providerRetryPolicy(provider) ?? resolveRetryPolicy(void 0, `llm: provider "${provider}" retryPolicy`);
+        registrations.push({
+          adapter,
+          provider: {
+            id: info.id,
+            name: info.name
+          },
+          retryPolicy
+        });
+      }
+      return registrations;
+    }
+    /**
+    * Swap this registration's routes for the prepared ones in one synchronous
+    * section, so no observer can see the registry between the release and the
+    * re-registration. The route set's one mutation point is also where
+    * `llm/adapters-updated` is published, so a `replace` announces itself
+    * exactly like a first registration.
+    */
+    commitRoutes(owned, registrations) {
+      for (const provider of owned) this.adapters.delete(provider);
+      owned.clear();
+      for (const registration of registrations) {
+        this.adapters.set(registration.provider.id, registration);
+        owned.add(registration.provider.id);
+      }
+      this.emitAdaptersUpdated();
+    }
+    /**
+    * Describe provider routes with a registered adapter.
+    * @returns detached provider metadata in registration order.
+    */
+    listProviders() {
+      return [...this.adapters.values()].map(({ provider }) => ({ ...provider }));
+    }
+    /**
+    * Declare provider routes an adapter plugin can activate through
+    * configuration. Registration is all-or-nothing: an empty list, invalid
+    * entry, or a provider already declared by any registration throws
+    * `LlmError` without registering the rest. Disposed with the fiber.
+    * @param entries - every configurable provider this plugin owns.
+    * @returns a handle that withdraws all of them, and can atomically replace them.
+    */
+    registerConfigurableProviders(entries) {
+      let held = [];
+      let disposed = false;
+      const commit = (candidates) => {
+        const detached = [];
+        const own2 = new Set(held.map((entry) => entry.provider));
+        for (const entry of candidates) {
+          if (entry.provider.length === 0 || entry.displayName.length === 0 || entry.settingsNs.length === 0) throw new LlmError("configurable providers need a non-empty provider, displayName, and settingsNs", "INVALID_DIRECTORY");
+          if (entry.settingsPath.some((segment) => segment.length === 0)) throw new LlmError(`configurable provider "${entry.provider}" has an empty settingsPath segment`, "INVALID_DIRECTORY");
+          if (this.directory.has(entry.provider) && !own2.has(entry.provider) || detached.some((seen) => seen.provider === entry.provider)) throw new LlmError(`configurable provider "${entry.provider}" is already declared`, "DUPLICATE_DIRECTORY");
+          detached.push(detachDirectoryEntry(entry));
+        }
+        for (const entry of held) this.directory.delete(entry.provider);
+        for (const entry of detached) this.directory.set(entry.provider, entry);
+        held = detached;
+        this.emitAdaptersUpdated();
+      };
+      const dispose = this.ctx.effect(function* () {
+        if (entries.length === 0) throw new LlmError("a configurable-provider registration must declare at least one provider", "INVALID_DIRECTORY");
+        commit(entries);
+        yield () => {
+          disposed = true;
+          for (const entry of held) this.directory.delete(entry.provider);
+          held = [];
+          this.emitAdaptersUpdated();
+        };
+      }.bind(this), "llm.registerConfigurableProviders()");
+      const handle = (() => void dispose());
+      handle.replace = (next) => {
+        if (disposed) throw new LlmError("this configurable-provider registration was disposed", "REGISTRATION_DISPOSED");
+        commit(next);
+      };
+      return handle;
+    }
+    /**
+    * List every declared configurable provider, registered or dormant.
+    * @returns detached directory entries in declaration order.
+    */
+    listConfigurableProviders() {
+      return [...this.directory.values()].map(detachDirectoryEntry);
+    }
+    /**
+    * Offer to interrogate provider endpoints on behalf of the settings
+    * namespace this plugin owns. The namespace is the key because that is what
+    * a configuration surface already holds from the configurable-provider
+    * directory, and because a provider being *added* has no route to name yet.
+    * Disposed with the fiber.
+    * @param settingsNs - the namespace whose profiles this discovery serves.
+    * @param discover - interrogates one endpoint and must honor the supplied signal.
+    * @returns the disposer that withdraws the offer.
+    */
+    registerModelDiscovery(settingsNs, discover) {
+      const dispose = this.ctx.effect(function* () {
+        if (settingsNs.length === 0) throw new LlmError("model discovery needs a non-empty settings namespace", "INVALID_DISCOVERY");
+        if (this.discoveries.has(settingsNs)) throw new LlmError(`model discovery for "${settingsNs}" is already registered`, "DUPLICATE_DISCOVERY");
+        this.discoveries.set(settingsNs, discover);
+        yield () => {
+          this.discoveries.delete(settingsNs);
+        };
+      }.bind(this), "llm.registerModelDiscovery()");
+      return () => void dispose();
+    }
+    /**
+    * Interrogate one provider endpoint for the models it advertises. The
+    * request describes a draft, not a stored route, so nothing here reads or
+    * writes settings or credentials — the caller owns both, and the reply is
+    * candidate metadata a surface may offer for adoption.
+    * @param settingsNs - namespace whose registered discovery serves this draft.
+    * @param request - the endpoint, protocol, and one-shot credential to use.
+    * @param signal - caller cancellation.
+    * @returns the advertised models, deduplicated in endpoint order.
+    */
+    async discoverModels(settingsNs, request2, signal) {
+      const discover = this.discoveries.get(settingsNs);
+      if (discover === void 0) throw new LlmError(`no model discovery is registered for "${settingsNs}"`, "NO_DISCOVERY");
+      if ((request2.provider ?? "").length === 0 && (request2.baseURL ?? "").length === 0) throw new LlmError("model discovery needs a provider route or a baseURL", "INVALID_DISCOVERY");
+      const discovered = signal === void 0 ? await discover(request2) : await discover(request2, signal);
+      const seen = /* @__PURE__ */ new Set();
+      const models = [];
+      for (const model of discovered) {
+        if (typeof model.id !== "string" || model.id.length === 0 || seen.has(model.id)) continue;
+        seen.add(model.id);
+        models.push({
+          id: model.id,
+          ...model.name === void 0 ? {} : { name: model.name },
+          ...model.contextWindow === void 0 ? {} : { contextWindow: model.contextWindow },
+          ...model.maxTokens === void 0 ? {} : { maxTokens: model.maxTokens },
+          ...model.inputModalities === void 0 ? {} : { inputModalities: [...model.inputModalities] }
+        });
+      }
+      return models;
+    }
+    /**
+    * Remote adapter for one draft provider interrogation.
+    * @param settingsNs - namespace whose registered discovery serves this draft.
+    * @param request - endpoint, protocol, and one-shot credential to use.
+    * @param signal - caller cancellation supplied by the Remote carrier.
+    * @returns advertised models in endpoint order.
+    * @throws RemoteError with `llm/model-discovery-rejected` when discovery refuses or fails.
+    */
+    async remoteDiscoverModels(settingsNs, request2, signal) {
+      try {
+        return await this.discoverModels(settingsNs, request2, signal);
+      } catch (error62) {
+        throw new RemoteError("llm/model-discovery-rejected", error62 instanceof Error ? error62.message : String(error62), {
+          settingsNs,
+          ...request2.baseURL === void 0 ? {} : { baseURL: request2.baseURL }
+        }, { cause: error62 });
+      }
+    }
+    /**
+    * Resolve the retry policy captured when one provider route was registered.
+    * @param provider - registered provider route to inspect.
+    * @returns the provider-owned policy, with normal defaults already resolved.
+    */
+    providerRetryPolicy(provider) {
+      return this.registration(provider).retryPolicy;
+    }
+    /**
+    * Resolve provider-side request-image pricing for one exact route, or
+    * `undefined` when the provider is unregistered or declares none. Unknown
+    * providers degrade to `undefined` rather than throwing because callers
+    * price durable history whose route may no longer be mounted.
+    * @param provider - provider route named by a request header.
+    * @param model - exact model id named by the same header.
+    * @returns the owning adapter's image pricing for the route, when declared.
+    */
+    imageRequestPricing(provider, model) {
+      return this.adapters.get(provider)?.adapter.imageRequestPricing(provider, model);
+    }
+    /**
+    * Resolve the image projection for an exact registered model route.
+    * @param provider - registered provider route.
+    * @param model - exact model id.
+    * @param image - normalized image reference.
+    * @returns maximum dimensions and byte budgets used by the request serializer; readImageRequest returns the actual encoded dimensions.
+    */
+    imageRequestTarget(provider, model, image) {
+      return this.registration(provider).adapter.imageRequestTarget(provider, model, image);
+    }
+    /**
+    * Resolve the exact text one durable file occurrence contributes to every
+    * provider request in the current execution environment.
+    * @param ref - durable verbatim file reference from model history.
+    * @returns the same deterministic handle text used at adapter dispatch.
+    */
+    fileRequestText(ref) {
+      return fileHandleText(ref, this.fileReadPath(ref));
+    }
+    /** Detach typed adapter-owned modality metadata. */
+    detachedModalities(modalities) {
+      return modalities === void 0 ? void 0 : [...modalities];
+    }
+    /**
+    * Discover models advertised by one registered provider. Catalog membership
+    * does not constrain core routing. Catalog-driven entry points may restrict
+    * selection and submission to the advertised models.
+    * @param provider - registered provider route to inspect.
+    * @returns detached model metadata in adapter-preferred order.
+    */
+    async listModels(provider) {
+      const models = await this.registration(provider).adapter.listModels(provider);
+      const seen = /* @__PURE__ */ new Set();
+      return models.map((model) => {
+        if (typeof model.provider !== "string" || model.provider !== provider || typeof model.id !== "string" || model.id.length === 0 || typeof model.name !== "string" || model.name.length === 0 || model.description !== void 0 && typeof model.description !== "string" || seen.has(model.id)) throw new LlmError(`adapter returned invalid or duplicate model metadata for provider "${provider}"`, "INVALID_CATALOG");
+        seen.add(model.id);
+        const inputModalities = this.detachedModalities(model.inputModalities);
+        const badge = model.badge;
+        return {
+          provider: model.provider,
+          id: model.id,
+          name: model.name,
+          ...model.description === void 0 ? {} : { description: model.description },
+          ...inputModalities === void 0 ? {} : { inputModalities },
+          ...badge === void 0 ? {} : { badge: {
+            text: typeof badge.text === "string" ? badge.text : { ...badge.text },
+            tone: badge.tone
+          } }
+        };
+      });
+    }
+    /**
+    * Report whether a registered provider advertises a model in its current
+    * catalog. Catalog-driven entry points use it to accept only listed models.
+    * @param provider - provider route to inspect.
+    * @param model - provider-owned model id.
+    * @returns false when the provider is unregistered or its catalog omits the model.
+    * @throws the provider's catalog failure, unchanged.
+    */
+    async isModelInCatalog(provider, model) {
+      if (!this.adapters.has(provider)) return false;
+      return (await this.listModels(provider)).some((entry) => entry.id === model);
+    }
+    /**
+    * Resolve and validate all metadata from the adapter that owns one exact
+    * route. The result is detached from adapter-owned objects; catalog
+    * membership remains advisory and does not control request routing.
+    * @param provider - registered provider route to inspect.
+    * @param model - exact model id passed to the adapter.
+    * @param signal - optional cancellation for adapter-owned asynchronous lookup.
+    * @returns exact model identity plus available context and reasoning metadata.
+    */
+    async resolveModelInfo(provider, model, signal) {
+      return this.resolveModelInfoFor(this.registration(provider), model, signal);
+    }
+    async resolveModelInfoFor(registration, model, signal) {
+      const resolved = await registration.adapter.resolveModel(registration.provider.id, model, signal);
+      return this.normalizeModelInfo(registration, model, resolved);
+    }
+    /** Validate and detach one adapter-returned exact model result. */
+    normalizeModelInfo(registration, model, resolved) {
+      const provider = registration.provider.id;
+      if (typeof resolved.provider !== "string" || resolved.provider !== provider || typeof resolved.id !== "string" || resolved.id !== model || typeof resolved.name !== "string" || resolved.name.length === 0 || resolved.description !== void 0 && typeof resolved.description !== "string") throw new LlmError(`adapter returned invalid exact model metadata for provider "${provider}" model "${model}"`, "INVALID_MODEL_INFO");
+      const context = resolved.context;
+      if (context !== void 0 && (!Number.isInteger(context.contextWindow) || context.contextWindow <= 0)) throw new LlmError(`adapter returned invalid context metadata for provider "${provider}" model "${model}"`, "INVALID_MODEL_CONTEXT");
+      const inputModalities = this.detachedModalities(resolved.inputModalities);
+      const systemPromptUpdate = resolved.systemPromptUpdate;
+      if (systemPromptUpdate !== void 0 && systemPromptUpdate !== "in-history") throw new LlmError(`adapter returned invalid system prompt update mode for provider "${provider}" model "${model}"`, "INVALID_MODEL_INFO");
+      const toolUpdate = resolved.toolUpdate;
+      if (toolUpdate !== void 0 && toolUpdate !== "in-history" && toolUpdate !== "addition-only") throw new LlmError(`adapter returned invalid tool update mode for provider "${provider}" model "${model}"`, "INVALID_MODEL_INFO");
+      const defaultMaxTokens = resolved.defaultMaxTokens;
+      if (defaultMaxTokens !== void 0 && (!Number.isSafeInteger(defaultMaxTokens) || defaultMaxTokens <= 0)) throw new LlmError(`adapter returned invalid default maxTokens for provider "${provider}" model "${model}"`, "INVALID_MODEL_MAX_TOKENS");
+      const info = {
+        provider,
+        id: model,
+        name: resolved.name,
+        ...resolved.description === void 0 ? {} : { description: resolved.description },
+        ...inputModalities === void 0 ? {} : { inputModalities },
+        ...context === void 0 ? {} : { context: { contextWindow: context.contextWindow } },
+        ...defaultMaxTokens === void 0 ? {} : { defaultMaxTokens },
+        ...resolved.systemPromptUpdate === void 0 ? {} : { systemPromptUpdate: resolved.systemPromptUpdate },
+        ...resolved.toolUpdate === void 0 ? {} : { toolUpdate: resolved.toolUpdate }
+      };
+      const reasoning = resolved.reasoning;
+      if (reasoning === void 0) return info;
+      if (reasoning.efforts.length === 0) throw new LlmError(`adapter returned invalid reasoning metadata for provider "${provider}" model "${model}"`, "INVALID_MODEL_REASONING");
+      const seen = /* @__PURE__ */ new Set();
+      const efforts = reasoning.efforts.map((effort) => {
+        if (typeof effort.id !== "string" || effort.id.length === 0 || typeof effort.name !== "string" || effort.name.length === 0 || effort.description !== void 0 && typeof effort.description !== "string" || seen.has(effort.id)) throw new LlmError(`adapter returned invalid or duplicate reasoning effort metadata for provider "${provider}" model "${model}"`, "INVALID_MODEL_REASONING");
+        seen.add(effort.id);
+        return {
+          id: effort.id,
+          name: effort.name,
+          ...effort.description === void 0 ? {} : { description: effort.description }
+        };
+      });
+      if (reasoning.defaultEffort !== void 0 && !seen.has(reasoning.defaultEffort)) throw new LlmError(`adapter returned an unknown default reasoning effort for provider "${provider}" model "${model}"`, "INVALID_MODEL_REASONING");
+      return {
+        ...info,
+        reasoning: {
+          efforts,
+          ...reasoning.defaultEffort === void 0 ? {} : { defaultEffort: reasoning.defaultEffort }
+        }
+      };
+    }
+    /**
+    * Validate a conversation call config against its exact model capability and
+    * materialize adapter-configured defaults. Unsupported explicit efforts
+    * reject before provider I/O; no clamping or aliasing is performed. This
+    * standalone query does not bind a later dispatch; use {@link prepareCall}
+    * when logging and streaming must share one adapter registration.
+    * @param config - provider/model route and optional request controls.
+    * @param signal - optional cancellation for adapter-owned capability lookup.
+    * @returns a detached config only when a default must be materialized.
+    */
+    async resolveCallConfig(config2, signal) {
+      return (await this.resolveCallFor(this.registration(config2.provider), config2, signal)).config;
+    }
+    async resolveCallFor(registration, config2, signal) {
+      const info = await this.resolveModelInfoFor(registration, config2.model, signal);
+      return this.resolveCallWithInfo(config2, info);
+    }
+    /** Validate request controls against one already-bound exact model result. */
+    resolveCallWithInfo(config2, info) {
+      const defaulted = config2.maxTokens === void 0 && info.defaultMaxTokens !== void 0 ? {
+        ...config2,
+        maxTokens: info.defaultMaxTokens
+      } : config2;
+      const reasoning = info.reasoning;
+      const requested = defaulted.reasoningEffort;
+      let resolvedConfig = defaulted;
+      if (reasoning === void 0) {
+        if (requested !== void 0) throw new LlmError(`provider "${config2.provider}" model "${config2.model}" does not support reasoning effort "${requested}"`, "UNSUPPORTED_REASONING_EFFORT");
+      } else {
+        const effective = requested ?? reasoning.defaultEffort;
+        if (effective !== void 0) {
+          if (!reasoning.efforts.some((effort) => effort.id === effective)) throw new LlmError(`provider "${config2.provider}" model "${config2.model}" does not support reasoning effort "${effective}"`, "UNSUPPORTED_REASONING_EFFORT");
+          if (requested !== effective) resolvedConfig = {
+            ...defaulted,
+            reasoningEffort: effective
+          };
+        }
+      }
+      return {
+        config: resolvedConfig,
+        ...info.context === void 0 ? {} : { context: info.context },
+        modelInfo: info
+      };
+    }
+    /**
+    * Resolve one call under its current adapter registration. The returned
+    * one-shot handle keeps that registration across header logging and dispatch,
+    * so HMR cannot combine one adapter's capability result with another adapter.
+    * An optional synchronous callback selects concrete controls using captured
+    * model metadata. Defaults and validation apply to its result. Callback
+    * failures and cancellation reject preparation before dispatch.
+    * @param config - provider/model route and optional concrete request controls.
+    * @param signal - optional cancellation for adapter-owned capability lookup.
+    * @param configure - pure control selection, called once before defaults and validation.
+    * @returns a prepared config and its registration-bound stream entry point.
+    */
+    async prepareCall(config2, signal, configure) {
+      signal?.throwIfAborted();
+      const { provider, model, ...controls } = config2;
+      const registration = this.registration(provider);
+      const adapterCall = await registration.adapter.prepareCall(provider, model, signal);
+      signal?.throwIfAborted();
+      const modelInfo = this.normalizeModelInfo(registration, model, adapterCall.model);
+      const proposed = configure === void 0 ? config2 : {
+        ...configure(deepFreeze(structuredClone(controls)), deepFreeze(modelInfo)),
+        provider,
+        model
+      };
+      signal?.throwIfAborted();
+      const resolved = this.resolveCallWithInfo(proposed, modelInfo);
+      const resolvedConfig = deepFreeze(structuredClone(resolved.config));
+      const context = resolved.context === void 0 ? void 0 : deepFreeze(structuredClone(resolved.context));
+      const adapterDefaults = deepFreeze({
+        ...proposed.reasoningEffort === void 0 && resolvedConfig.reasoningEffort !== void 0 ? { reasoningEffort: true } : {},
+        ...proposed.maxTokens === void 0 && resolvedConfig.maxTokens !== void 0 ? { maxTokens: true } : {}
+      });
+      let dispatched = false;
+      return Object.freeze({
+        config: resolvedConfig,
+        retryPolicy: registration.retryPolicy,
+        adapterDefaults,
+        ...context === void 0 ? {} : { context },
+        ...modelInfo.inputModalities === void 0 ? {} : { inputModalities: Object.freeze([...modelInfo.inputModalities]) },
+        ...modelInfo.systemPromptUpdate === void 0 ? {} : { systemPromptUpdate: modelInfo.systemPromptUpdate },
+        ...modelInfo.toolUpdate === void 0 ? {} : { toolUpdate: modelInfo.toolUpdate },
+        stream: (options) => {
+          if (dispatched) throw new LlmError("a prepared LLM call can only be dispatched once", "INVALID_PREPARED_CALL");
+          if (!callConfigEquals(options, resolvedConfig)) throw new LlmError("prepared LLM call config changed before adapter dispatch", "INVALID_PREPARED_CALL");
+          dispatched = true;
+          return this.streamWithRegistration(options, {
+            registration,
+            config: resolvedConfig,
+            modelInfo,
+            dispatch: (options2) => adapterCall.stream(options2)
+          });
+        }
+      });
+    }
+    registration(provider) {
+      const registration = this.adapters.get(provider);
+      if (!registration) throw new LlmError(`no adapter registered for provider "${provider}"`, "NO_ADAPTER");
+      return registration;
+    }
+    /** Remove replay state whose historical route is owned by another adapter. */
+    forAdapter(options, adapter) {
+      const messages = options.messages.map((message) => {
+        if (message.role !== "assistant") return message;
+        const source = message.source;
+        if (source.replayState === void 0) return message;
+        if (this.adapters.get(source.provider)?.adapter === adapter) return message;
+        return freezeMessage({
+          ...message,
+          source: {
+            kind: "model",
+            provider: source.provider,
+            model: source.model
+          }
+        });
+      });
+      if (messages.every((message, index) => message === options.messages[index])) return options;
+      const filtered = {
+        ...options,
+        messages
+      };
+      return Object.isFrozen(options) ? deepFreeze(filtered) : filtered;
+    }
+    /**
+    * Resolve the current execution-world read path of one durable file
+    * reference through the mounted attachment and filesystem providers.
+    */
+    fileReadPath(ref) {
+      let hostPath;
+      try {
+        hostPath = this.ctx.get("attachments")?.fileHostPath(ref);
+      } catch {
+        return;
+      }
+      if (hostPath === void 0) return void 0;
+      return this.ctx.get("fs")?.processPathFromHostPath(hostPath);
+    }
+    /**
+    * Final adapter boundary. Adapter selection, dispatch, iterator construction,
+    * and iteration failures become one terminal failure chunk. Middleware and
+    * downstream consumer failures remain thrown plugin or consumer errors.
+    */
+    async *adapterStream(options, prepared) {
+      let iterator;
+      try {
+        const registration = prepared?.registration ?? this.registration(options.provider);
+        const adapter = registration.adapter;
+        let modelInfo;
+        let resolvedConfig;
+        let dispatch;
+        if (prepared === void 0) {
+          const adapterCall = await adapter.prepareCall(options.provider, options.model, options.signal);
+          modelInfo = this.normalizeModelInfo(registration, options.model, adapterCall.model);
+          resolvedConfig = this.resolveCallWithInfo(options, modelInfo).config;
+          dispatch = (options2) => adapterCall.stream(options2);
+        } else {
+          modelInfo = prepared.modelInfo;
+          resolvedConfig = prepared.config;
+          dispatch = prepared.dispatch;
+        }
+        if (prepared !== void 0 && !callConfigEquals(options, resolvedConfig)) throw new LlmError("prepared LLM call config changed before adapter dispatch", "INVALID_PREPARED_CALL");
+        const resolvedOptions = callConfigEquals(options, resolvedConfig) ? options : Object.isFrozen(options) ? deepFreeze({
+          ...options,
+          ...resolvedConfig
+        }) : {
+          ...options,
+          ...resolvedConfig
+        };
+        let projectedMessages = resolvedOptions.messages;
+        if (projectedMessages.some((message) => contentHasFile(message.content))) projectedMessages = projectFilesToText(projectedMessages, (ref) => this.fileReadPath(ref));
+        if (modelInfo.inputModalities !== void 0 && !modelInfo.inputModalities.includes("image") && projectedMessages.some((message) => contentHasImage(message.content))) projectedMessages = projectImagesForTextModel(projectedMessages);
+        const projectedTools = projectToolUpdates(projectedMessages, resolvedOptions.tools, modelInfo.toolUpdate, resolvedOptions.toolHistory);
+        projectedMessages = projectedTools.messages;
+        let projectedOptions = resolvedOptions;
+        if (projectedMessages !== resolvedOptions.messages || projectedTools.tools !== resolvedOptions.tools) {
+          projectedOptions = {
+            ...resolvedOptions,
+            messages: projectedMessages,
+            ...projectedTools.tools === void 0 ? {} : { tools: projectedTools.tools }
+          };
+          if (Object.isFrozen(resolvedOptions)) deepFreeze(projectedOptions);
+        }
+        iterator = dispatch(this.forAdapter(projectedOptions, adapter))[Symbol.asyncIterator]();
+      } catch (error62) {
+        yield adapterFailureChunk(error62, options.signal);
+        return;
+      }
+      let completed = false;
+      try {
+        while (true) {
+          let item;
+          try {
+            const next = await iterator.next();
+            item = next.done ? { done: true } : {
+              done: false,
+              value: next.value
+            };
+          } catch (error62) {
+            completed = true;
+            yield adapterFailureChunk(error62, options.signal);
+            return;
+          }
+          if (item.done) {
+            completed = true;
+            return;
+          }
+          yield item.value;
+        }
+      } finally {
+        if (!completed) {
+          const close = iterator.return?.bind(iterator);
+          if (close) await close();
+        }
+      }
+    }
+    /**
+    * Stream one model call as raw chunks (token-level deltas). Replay state is
+    * retained only when the same adapter instance owns its historical provider
+    * and the target provider. Final adapter selection remains fixed through
+    * asynchronous exact-model resolution and dispatch. Adapter selection,
+    * dispatch, and iteration failures become terminal `error` or `aborted`
+    * finish chunks; middleware, nested-call, cleanup, and consumer failures
+    * remain thrown.
+    * @param options - the full request; `options.provider` selects the adapter.
+    * @returns the chunk stream, possibly wrapped by `llm/stream` listeners.
+    */
+    stream(options) {
+      return this.streamWithRegistration(options);
+    }
+    streamWithRegistration(options, prepared) {
+      return this.ctx.waterfall(this, "llm/stream", options, () => this.adapterStream(options, prepared));
+    }
+  };
+})();
+function adapterFailureChunk(error62, signal) {
+  const failure4 = normalizeLlmFailure(error62);
+  return {
+    type: "finish",
+    reason: signal?.aborted || failure4.code === "ABORTED" ? {
+      kind: "aborted",
+      failure: failure4
+    } : {
+      kind: "error",
+      failure: failure4
+    }
+  };
+}
+function detachDirectoryEntry(entry) {
+  const { nativeAuth } = entry;
+  return {
+    ...entry,
+    settingsPath: [...entry.settingsPath],
+    ...entry.baseURLEnv === void 0 ? {} : { baseURLEnv: [...entry.baseURLEnv] },
+    ...nativeAuth === void 0 ? {} : { nativeAuth: {
+      ...nativeAuth,
+      env: [...nativeAuth.env]
+    } }
+  };
+}
+
+// packages/plugin/src/model-share/failures.ts
+var BORROW_CODES = {
+  /** The Remote connection to the lending Host is gone. */
+  NOT_CONNECTED: "BORROW_NOT_CONNECTED",
+  /** The RPC round-trip failed on the transport. */
+  TRANSPORT: "BORROW_TRANSPORT_FAILED",
+  /** The Host answered PERMISSION_DENIED for this route. */
+  NOT_LENT: "BORROW_NOT_LENT",
+  /** The Host is at its concurrent-stream limit. */
+  BUSY: "BORROW_HOST_BUSY",
+  /** The model disappeared from the Host catalog. */
+  MODEL_GONE: "BORROW_MODEL_GONE",
+  /** The Host rejected the call with a reason this layer does not interpret. */
+  HOST_FAILED: "BORROW_HOST_FAILED",
+  /** The Host reported no such stream (already closed / server restarted). */
+  STREAM_GONE: "BORROW_STREAM_GONE"
+};
+function hostLabel(hostName, hostId) {
+  const name2 = hostName.trim();
+  return name2 === "" ? hostId : name2;
+}
+function explainHostRejection(error62, hostName, hostId, modelId) {
+  const host = hostLabel(hostName, hostId);
+  const remoteCode = error62?.code;
+  const detail = error62 instanceof Error ? error62.message : typeof error62 === "string" ? error62 : "";
+  const lower = detail.toLowerCase();
+  if (["TRANSPORT_CLOSED", "CLIENT_CLOSED", "RPC_TIMEOUT", "CONNECTION_FAILED", "CONNECTION_REPLACED", "CANCELLED", "TIMEOUT", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "ENOTFOUND"].includes(typeof remoteCode === "string" ? remoteCode : "") || lower.includes("cannot start after the remote client closed") || lower.includes("client closed") || lower.includes("socket hang up")) {
+    return explainNotConnected(hostName, hostId);
+  }
+  if (remoteCode === "PERMISSION_DENIED" || lower.includes("not lent to this device")) {
+    return {
+      code: BORROW_CODES.NOT_LENT,
+      message: `\u300C${host}\u300D\u4E0D\u518D\u628A\u8FD9\u4E2A\u6A21\u578B\u501F\u7ED9\u4F60\uFF08${modelId}\uFF09\u3002\u53EF\u80FD\u662F\u5BF9\u65B9\u4FEE\u6539\u6216\u5220\u9664\u4E86\u501F\u51FA\u89C4\u5219\uFF1B\u5728\u300C\u6A21\u578B\u5171\u4EAB \u2192 \u501F\u7528\u6A21\u578B\u300D\u91CC\u5173\u6389\u518D\u6253\u5F00\u8BE5\u8BBE\u5907\u4EE5\u5237\u65B0\u76EE\u5F55\uFF0C\u6216\u8BA9\u5BF9\u65B9\u786E\u8BA4\u89C4\u5219\u4ECD\u5305\u542B\u8FD9\u4E2A\u6A21\u578B\u3002`
+    };
+  }
+  if (remoteCode === "RATE_LIMITED" || lower.includes("concurrent stream limit")) {
+    return {
+      code: BORROW_CODES.BUSY,
+      message: `\u300C${host}\u300D\u7684\u5E76\u53D1\u6570\u5DF2\u6EE1\uFF08\u5BF9\u65B9\u8BBE\u7F6E\u4E86\u540C\u65F6\u5904\u7406\u7684\u8BF7\u6C42\u4E0A\u9650\uFF09\u3002\u7B49\u4E0A\u4E00\u6761\u56DE\u590D\u7ED3\u675F\u518D\u8BD5\uFF0C\u6216\u8BA9\u5BF9\u65B9\u628A\u300C\u6A21\u578B\u5171\u4EAB \u2192 \u501F\u51FA\u6A21\u578B \u2192 \u6700\u5927\u5E76\u53D1\u6570\u300D\u8C03\u9AD8\u3002`
+    };
+  }
+  if (remoteCode === "FEATURE_NOT_SUPPORTED") {
+    return {
+      code: BORROW_CODES.NOT_LENT,
+      message: `\u300C${host}\u300D\u4E0A\u7684\u6A21\u578B\u5171\u4EAB\u5DF2\u5173\u95ED\u3002\u8BF7\u5BF9\u65B9\u5728\u5176\u300C\u6A21\u578B\u5171\u4EAB\u300D\u91CC\u91CD\u65B0\u5F00\u542F\u501F\u51FA\u3002`
+    };
+  }
+  if (remoteCode === "METHOD_NOT_FOUND") {
+    return {
+      code: BORROW_CODES.NOT_LENT,
+      message: `\u300C${host}\u300D\u7684\u63D2\u4EF6\u7248\u672C\u8F83\u65E7\uFF0C\u4E0D\u652F\u6301\u6A21\u578B\u501F\u7528\u3002\u8BF7\u628A\u5BF9\u65B9\u8BBE\u5907\u7684 ds-harness-remote \u5347\u7EA7\u5230\u4E0E\u4F60\u8FD9\u53F0\u76F8\u540C\u7684\u7248\u672C\u3002`
+    };
+  }
+  return {
+    code: BORROW_CODES.HOST_FAILED,
+    message: detail === "" ? `\u300C${host}\u300D\u62D2\u7EDD\u4E86\u8FD9\u6B21\u6A21\u578B\u8C03\u7528\u3002` : detail
+  };
+}
+function explainNotConnected(hostName, hostId) {
+  const host = hostLabel(hostName, hostId);
+  return {
+    code: BORROW_CODES.NOT_CONNECTED,
+    message: `\u4E0E\u300C${host}\u300D\u7684 Remote \u8FDE\u63A5\u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u501F\u7528\u6A21\u578B\u3002\u8BF7\u786E\u8BA4\u5BF9\u65B9\u8BBE\u5907\u5728\u7EBF\u5E76\u5DF2\u767B\u5F55\u540C\u4E00 Remote \u8D26\u53F7\uFF1B\u8FDE\u63A5\u6062\u590D\u540E\u4F1A\u81EA\u52A8\u91CD\u8FDE\uFF0C\u4E5F\u53EF\u4EE5\u5230\u300C\u6A21\u578B\u5171\u4EAB \u2192 \u501F\u7528\u6A21\u578B\u300D\u5173\u6389\u518D\u6253\u5F00\u8BE5\u8BBE\u5907\u4EE5\u5F3A\u5236\u91CD\u8FDE\u3002`
+  };
+}
+function explainTransportFailure(error62, hostName, hostId) {
+  const host = hostLabel(hostName, hostId);
+  const detail = error62 instanceof Error ? error62.message : typeof error62 === "string" ? error62 : "";
+  const lower = detail.toLowerCase();
+  if (lower.includes("cannot start after the remote client closed") || lower.includes("client closed")) {
+    return explainNotConnected(hostName, hostId);
+  }
+  const suffix = detail === "" ? "" : `\uFF08${detail}\uFF09`;
+  return {
+    code: BORROW_CODES.TRANSPORT,
+    message: `\u501F\u7528\u300C${host}\u300D\u7684\u6A21\u578B\u65F6\u8FDE\u63A5\u4E2D\u65AD${suffix}\u3002\u56DE\u590D\u53EF\u80FD\u5DF2\u88AB\u622A\u65AD\uFF1B\u91CD\u53D1\u8FD9\u6761\u6D88\u606F\u5373\u53EF\uFF0C\u63D2\u4EF6\u4F1A\u4E3A\u4E0B\u4E00\u6B21\u8BF7\u6C42\u91CD\u5EFA\u8FDE\u63A5\u3002`
+  };
+}
+function explainStreamGone(hostName, hostId) {
+  const host = hostLabel(hostName, hostId);
+  return {
+    code: BORROW_CODES.STREAM_GONE,
+    message: `\u300C${host}\u300D\u4E0A\u7684\u8FD9\u6B21\u8BF7\u6C42\u5DF2\u4E0D\u5B58\u5728\uFF08\u5BF9\u65B9\u53EF\u80FD\u91CD\u542F\u4E86 DSH \u6216\u8BE5\u8BF7\u6C42\u5DF2\u8D85\u65F6\uFF09\u3002\u91CD\u53D1\u8FD9\u6761\u6D88\u606F\u4F1A\u91CD\u65B0\u53D1\u8D77\u4E00\u6B21\u501F\u7528\u8BF7\u6C42\u3002`
+  };
+}
+function explainModelGone(hostName, hostId, modelId) {
+  const host = hostLabel(hostName, hostId);
+  return {
+    code: BORROW_CODES.MODEL_GONE,
+    message: `\u300C${host}\u300D\u5DF2\u4E0D\u518D\u501F\u51FA\u6A21\u578B\u300C${modelId}\u300D\uFF0C\u672C\u673A\u76EE\u5F55\u6B63\u5728\u5237\u65B0\u3002\u8BF7\u7A0D\u7B49\u51E0\u79D2\u540E\u5728\u6A21\u578B\u9009\u62E9\u5668\u91CC\u91CD\u65B0\u9009\u4E00\u4E2A\u53EF\u7528\u6A21\u578B\u3002`
+  };
+}
+
+// packages/plugin/src/model-share/adapter.ts
+function hasRetainedImage(message) {
+  if (message === null || typeof message !== "object") return false;
+  const content = message.content;
+  if (!Array.isArray(content)) return false;
+  return content.some((block) => block !== null && typeof block === "object" && block.type === "image" && block.offloaded !== true);
+}
+var streamCounter = 0;
+function nextStreamId() {
+  streamCounter += 1;
+  return `${Date.now().toString(36)}-${streamCounter.toString(36)}`;
+}
+function failureChunk(code, message) {
+  return { type: "finish", reason: { kind: "error", failure: { code, message } } };
+}
+function forwardedFailureChunk(failure4) {
+  const code = failure4?.code ?? MODEL_SHARE_FAILURE_CODES.FAILED;
+  if (code === MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT) {
+    return failureChunk(
+      MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT,
+      "\u54CD\u5E94\u4EA7\u751F\u8FC7\u5FEB\uFF0C\u8D85\u51FA\u4E86\u6A21\u578B\u5171\u4EAB\u6D41\u7684\u7F13\u51B2\u4E0A\u9650\uFF08\u8FD9\u662F\u5171\u4EAB\u4F20\u8F93\u7684\u9650\u5236\uFF0C\u4E0D\u662F provider \u7684\u9519\u8BEF\uFF09\u3002\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002"
+    );
+  }
+  return {
+    type: "finish",
+    reason: {
+      kind: "error",
+      failure: {
+        code,
+        message: failure4?.message ?? code,
+        // Copy the structured fields through untouched.
+        ...failure4?.status === void 0 ? {} : { status: failure4.status },
+        ...failure4?.providerRetryAfterMs === void 0 ? {} : { providerRetryAfterMs: failure4.providerRetryAfterMs },
+        // `requestId` crosses the wire as a plain string; DSH types it as a
+        // branded value, so the boundary cast is the only place it is restored.
+        ...failure4?.requestId === void 0 ? {} : { requestId: failure4.requestId },
+        ...failure4?.offloadImages === void 0 ? {} : { offloadImages: failure4.offloadImages }
+      }
+    }
+  };
+}
+var RemoteModelAdapter = class extends LlmAdapter {
+  constructor(transport, logger2) {
+    super();
+    this.transport = transport;
+    this.logger = logger2;
+  }
+  /** Provider identity is the Host's device name, as the Remote UI shows it. */
+  providerInfo(provider) {
+    return { id: provider, name: this.transport.hostName };
+  }
+  async listModels(provider) {
+    return this.deduplicated().map((entry) => this.toModelInfo(provider, entry));
+  }
+  async resolveModel(provider, model, _signal) {
+    const entry = this.findModel(model);
+    if (entry === void 0) return { provider, id: model, name: model };
+    return this.toModelInfo(provider, entry);
+  }
+  async prepareCall(provider, model, signal) {
+    return {
+      model: await this.resolveModel(provider, model, signal),
+      stream: (options) => this.stream(options)
+    };
+  }
+  /**
+   * The Host may lend the same bare model name from several providers. DSH
+   * requires unique ids within one provider's catalog, so drop later entries
+   * whose route key (and therefore stable id) repeats.
+   */
+  deduplicated() {
+    const seen = /* @__PURE__ */ new Set();
+    return this.transport.models().filter((entry) => {
+      if (seen.has(entry.id)) return false;
+      seen.add(entry.id);
+      return true;
+    });
+  }
+  /** Resolve a borrower-facing model id back to a lent model entry. */
+  findModel(modelId) {
+    const models = this.transport.models();
+    const exact = models.find((entry) => entry.id === modelId);
+    if (exact !== void 0) return exact;
+    const bare = models.filter((entry) => entry.model === modelId);
+    return bare.length === 1 ? bare[0] : void 0;
+  }
+  toModelInfo(provider, entry) {
+    const sourceProvider = entry.provider || provider;
+    return {
+      provider,
+      // Route key, unique across providers; entry.id is provider::model.
+      id: entry.id,
+      name: `${sourceProvider} / ${entry.name}`,
+      // Pass the lender's modalities through unchanged.
+      //
+      // Overriding this to `['text']` looks honest but is wrong: `LlmRuntime`
+      // substitutes every image with `textOnlyImageText` *before* dispatching to
+      // a route whose modalities lack `image`. A borrowed picture would then be
+      // quietly replaced by a placeholder and the call would "succeed" without
+      // the model ever seeing it — exactly the silent drop this feature must
+      // avoid. Keeping the real modalities means DSH's own vision check runs
+      // first, and the refusal comes from this adapter's explicit image check
+      // further down rather than from a text substitution.
+      ...entry.inputModalities === void 0 ? {} : { inputModalities: [...entry.inputModalities] },
+      ...entry.contextWindow === void 0 ? {} : { context: { contextWindow: entry.contextWindow } },
+      ...entry.maxTokens === void 0 ? {} : { defaultMaxTokens: entry.maxTokens },
+      ...entry.reasoningEfforts === void 0 ? {} : {
+        // The Host lends effort ids only; the label mirrors the id because
+        // effort naming is provider-local and never crosses the wire.
+        reasoning: { efforts: entry.reasoningEfforts.map((id7) => ({ id: ReasoningEffortId(id7), name: id7 })) }
+      }
+    };
+  }
+  /** Map the borrower-facing model id to the Host route key. */
+  resolveRoute(model) {
+    if (parseRouteKey(model) !== void 0) return model;
+    return this.findModel(model)?.id;
+  }
+  async *stream(options) {
+    const route = this.resolveRoute(options.model);
+    if (route === void 0) {
+      this.transport.onStale?.("model-missing");
+      const gone = explainModelGone(this.transport.hostName, this.transport.hostId, options.model);
+      yield failureChunk(gone.code, gone.message);
+      return;
+    }
+    const streamId = nextStreamId();
+    const signal = options.signal;
+    let aborted2 = signal?.aborted === true;
+    let opened = false;
+    const onAbort = () => {
+      aborted2 = true;
+      if (opened) void this.transport.close(streamId).catch(() => void 0);
+    };
+    if (aborted2) {
+      yield { type: "finish", reason: { kind: "aborted", failure: { code: "ABORTED", message: "The call was cancelled by the borrower." } } };
+      return;
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      if (options.messages.some(hasRetainedImage)) {
+        yield failureChunk(MODEL_SHARE_IMAGE_UNSUPPORTED, MODEL_SHARE_IMAGE_MESSAGE);
+        return;
+      }
+      const messages = options.messages;
+      if (aborted2 || signal?.aborted === true) {
+        if (opened) await this.transport.close(streamId).catch(() => void 0);
+        yield { type: "finish", reason: { kind: "aborted", failure: { code: "ABORTED", message: "The call was cancelled by the borrower." } } };
+        return;
+      }
+      await this.transport.open({
+        modelId: route,
+        streamId,
+        messages,
+        ...options.system === void 0 ? {} : { system: options.system },
+        ...options.tools === void 0 ? {} : { tools: options.tools },
+        ...options.temperature === void 0 ? {} : { temperature: options.temperature },
+        ...options.maxTokens === void 0 ? {} : { maxTokens: options.maxTokens },
+        ...options.stop === void 0 ? {} : { stop: options.stop },
+        ...options.reasoningEffort === void 0 ? {} : { reasoningEffort: options.reasoningEffort }
+      });
+      opened = true;
+    } catch (error62) {
+      signal?.removeEventListener("abort", onAbort);
+      if (aborted2) {
+        yield { type: "finish", reason: { kind: "aborted", failure: { code: "ABORTED", message: "The call was cancelled by the borrower." } } };
+        return;
+      }
+      this.transport.onStale?.("model-missing");
+      const failure4 = explainHostRejection(error62, this.transport.hostName, this.transport.hostId, route);
+      yield failureChunk(failure4.code, failure4.message);
+      return;
+    }
+    try {
+      for (; ; ) {
+        if (aborted2) {
+          if (opened) {
+            await this.transport.close(streamId).catch(() => void 0);
+            opened = false;
+          }
+          yield {
+            type: "finish",
+            reason: { kind: "aborted", failure: { code: "ABORTED", message: "The call was cancelled by the borrower." } }
+          };
+          return;
+        }
+        let batch;
+        try {
+          batch = await this.transport.drain(streamId, 2e4);
+        } catch (error62) {
+          if (aborted2) continue;
+          this.transport.onStale?.("connection-failed");
+          const failure4 = explainTransportFailure(error62, this.transport.hostName, this.transport.hostId);
+          yield failureChunk(failure4.code, failure4.message);
+          return;
+        }
+        if (aborted2) continue;
+        let terminalSeen = false;
+        for (const chunk of batch.chunks) {
+          if (chunk !== null && typeof chunk === "object" && chunk.type === "finish") {
+            terminalSeen = true;
+            const reason = chunk.reason;
+            if (reason?.kind === "error") {
+              yield forwardedFailureChunk(reason.failure);
+              continue;
+            }
+            if (reason?.kind === "aborted") {
+              yield { type: "finish", reason: { kind: "aborted", failure: { code: "ABORTED", message: "The lending Host cancelled the model call." } } };
+              continue;
+            }
+          }
+          yield chunk;
+        }
+        if (batch.finished !== void 0) {
+          if (batch.finished.reason === "cancelled" && !terminalSeen && !aborted2) {
+            const failure4 = explainStreamGone(this.transport.hostName, this.transport.hostId);
+            yield failureChunk(failure4.code, failure4.message);
+          }
+          if (batch.finished.reason === "error") {
+            this.logger?.warn("model-share: borrower stream failed on the Host", {
+              hostId: this.transport.hostId,
+              code: batch.finished.failure?.code ?? MODEL_SHARE_FAILURE_CODES.FAILED
+            });
+            if (!terminalSeen) yield forwardedFailureChunk(batch.finished.failure);
+          }
+          return;
+        }
+        if (batch.done) return;
+      }
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      if (opened) void this.transport.close(streamId).catch(() => void 0);
+    }
+  }
+};
+
+// packages/plugin/src/model-share/borrower.ts
+function providerIdForHost(hostId) {
+  const slug = hostId.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+  return `remote-${slug === "" ? "host" : slug}`;
+}
+var MODEL_SHARE_SYNC_OK_MS = 6e4;
+var MODEL_SHARE_SYNC_RETRY_MS = 15e3;
+function modelShareSyncDue(last, successful, now) {
+  return last === void 0 || now - last >= (successful === false ? MODEL_SHARE_SYNC_RETRY_MS : MODEL_SHARE_SYNC_OK_MS);
+}
+var BorrowerRuntime = class {
+  constructor(llm, store, logger2) {
+    this.llm = llm;
+    this.store = store;
+    this.logger = logger2;
+  }
+  registered = /* @__PURE__ */ new Map();
+  /** Last sync outcome per Host, for the settings status line. */
+  states = /* @__PURE__ */ new Map();
+  closed = false;
+  /**
+   * Refresh one Host: ask what it lends, apply this machine's own selection,
+   * and register/update/withdraw the provider accordingly.
+   *
+   * `transport` is supplied by the borrower runtime already bound to `hostId`,
+   * so the adapter can issue `model.share.*` calls over the warm connection.
+   * `models` is not part of it: `reconcile` owns the catalog and hands the
+   * adapter its own accessor.
+   */
+  async refresh(hostId, hostName, transport) {
+    if (this.closed) return;
+    const dropTransport = () => {
+      this.unregister(hostId);
+      try {
+        transport.release?.();
+      } catch {
+      }
+    };
+    const { borrower } = await this.store.read();
+    const source = borrower.sources[hostId];
+    if (source === void 0 || !source.enabled) {
+      this.states.set(hostId, { outcome: "disabled" });
+      dropTransport();
+      return;
+    }
+    let lent;
+    let incomplete = false;
+    try {
+      const listed = await transport.list();
+      if (!listed.enabled) {
+        this.states.set(hostId, { outcome: "host-disabled" });
+        dropTransport();
+        return;
+      }
+      lent = listed.models;
+      incomplete = listed.incomplete === true;
+    } catch (error62) {
+      this.logger?.warn("model-share: model list failed, withdrawing provider", {
+        hostId,
+        reason: "unavailable"
+      });
+      this.states.set(hostId, { outcome: "failed", error: error62 instanceof Error ? error62.message : String(error62) });
+      dropTransport();
+      return;
+    }
+    const bound = {
+      hostId,
+      hostName,
+      ...transport.onStale === void 0 ? {} : { onStale: transport.onStale },
+      list: () => transport.list(),
+      open: (request2) => transport.open(request2),
+      drain: (streamId, waitMs) => transport.drain(streamId, waitMs),
+      close: (streamId) => transport.close(streamId),
+      ...transport.release === void 0 ? {} : { release: transport.release }
+    };
+    await this.reconcile(hostId, hostName, bound, lent, incomplete);
+  }
+  /**
+   * Withdraw a Host and make sure its transport's connection is dropped.
+   *
+   * `unregister` already releases the transport of a *registered* Host. When
+   * nothing was registered (first sync, or a Host that never lent anything),
+   * `unregister` returns early and the transport keeps the connection that
+   * `list()` opened, so this releases it directly. Streams still running on a
+   * previously registered transport are handled by `unregister`'s retire path.
+   */
+  releaseIfUnregistered(hostId, transport) {
+    if (this.registered.has(hostId)) {
+      this.unregister(hostId);
+      return;
+    }
+    try {
+      transport.release?.();
+    } catch {
+    }
+  }
+  /**
+   * Reconcile one Host's provider with the models it currently shares.
+   *
+   * `models` is what the Host shares, filtered only by the host-control switch
+   * on the Host side — there is no per-device filtering to apply. This method
+   * applies the *borrower's* own selection on top, so a user can hide a model
+   * locally even while the Host still shares it.
+   */
+  async reconcile(hostId, hostName, transport, models, incomplete = false) {
+    if (this.closed) return;
+    const { borrower } = await this.store.read();
+    const source = borrower.sources[hostId];
+    const providerId = providerIdForHost(hostId);
+    if (source === void 0 || !source.enabled) {
+      this.states.set(hostId, { outcome: "disabled" });
+      this.releaseIfUnregistered(hostId, transport);
+      return;
+    }
+    const selected = models;
+    if (incomplete && this.registered.has(hostId)) {
+      this.states.set(hostId, { outcome: "registered" });
+      return;
+    }
+    if (selected.length === 0) {
+      this.states.set(hostId, { outcome: "no-models" });
+      this.releaseIfUnregistered(hostId, transport);
+      return;
+    }
+    const existing = this.registered.get(hostId);
+    if (existing !== void 0) {
+      const changed = existing.holder.models.length !== selected.length || selected.some((entry, index) => existing.holder.models[index]?.id !== entry.id);
+      existing.holder.models = [...selected];
+      existing.models = existing.holder.models;
+      if (changed) {
+        try {
+          existing.handle.replace([providerId]);
+        } catch {
+          this.logger?.warn("model-share: catalog republish failed", {
+            hostId,
+            reason: "unavailable"
+          });
+        }
+      }
+      if (existing.transport !== transport) {
+        if (existing.transport !== void 0 && existing.transport.release !== transport.release) {
+          const previous = existing.transport;
+          if ([...existing.holder.streams.values()].some((link3) => link3.release === previous.release)) existing.holder.retired.add(previous);
+          else try {
+            previous.release?.();
+          } catch {
+          }
+        }
+        existing.transport = transport;
+        existing.holder.current = transport;
+      }
+      if (existing.holder.hostName !== hostName) {
+        existing.holder.hostName = hostName;
+        try {
+          existing.handle.replace([providerId]);
+        } catch {
+          this.logger?.warn("model-share: provider rename republish failed", {
+            hostId,
+            reason: "unavailable"
+          });
+        }
+      }
+      this.states.set(hostId, { outcome: "registered" });
+      return;
+    }
+    const holder = { models: [...selected], current: transport, hostName, streams: /* @__PURE__ */ new Map(), retired: /* @__PURE__ */ new Set() };
+    const releaseRetired = (link3) => {
+      if ([...holder.streams.values()].some((value) => value.release === link3.release)) return;
+      for (const retired of holder.retired) {
+        if (retired.release !== link3.release) continue;
+        holder.retired.delete(retired);
+        try {
+          retired.release?.();
+        } catch {
+        }
+      }
+    };
+    const adapter = new RemoteModelAdapter({
+      hostId,
+      get hostName() {
+        return holder.hostName;
+      },
+      // The holder is the single source of truth for the catalog: `replace()`
+      // on the registration cannot change model metadata, so reconcile writes
+      // the new set here and the adapter reads it on every call.
+      models: () => holder.models,
+      // The stale hook has to reach the adapter, not stop at the bound object:
+      // the adapter is what notices a missing model or a dropped connection.
+      onStale: (reason) => holder.current.onStale?.(reason),
+      list: () => holder.current.list(),
+      open: async (request2) => {
+        const link3 = holder.current;
+        holder.streams.set(request2.streamId, link3);
+        try {
+          return await link3.open(request2);
+        } catch (error62) {
+          holder.streams.delete(request2.streamId);
+          releaseRetired(link3);
+          throw error62;
+        }
+      },
+      drain: (streamId, waitMs) => (holder.streams.get(streamId) ?? holder.current).drain(streamId, waitMs),
+      close: async (streamId) => {
+        const link3 = holder.streams.get(streamId);
+        holder.streams.delete(streamId);
+        if (link3 !== void 0) {
+          try {
+            await link3.close(streamId);
+          } finally {
+            releaseRetired(link3);
+          }
+        }
+      }
+    }, this.logger);
+    try {
+      const handle = this.llm.registerAdapter([providerId], adapter);
+      this.registered.set(hostId, { handle, models: holder.models, holder, transport });
+      this.states.set(hostId, { outcome: "registered" });
+      this.logger?.info("model-share: borrower provider registered", {
+        hostId,
+        providerId,
+        models: holder.models.length
+      });
+    } catch (error62) {
+      this.logger?.warn("model-share: provider registration failed", {
+        hostId,
+        providerId,
+        reason: "unavailable"
+      });
+      this.states.set(hostId, {
+        outcome: "failed",
+        error: error62 instanceof Error ? error62.message : String(error62)
+      });
+    }
+  }
+  /** Withdraw one Host's provider. Safe to call when nothing is registered. */
+  unregister(hostId) {
+    const existing = this.registered.get(hostId);
+    if (existing === void 0) return;
+    try {
+      existing.handle();
+    } catch {
+    }
+    try {
+      existing.transport?.release?.();
+    } catch {
+    }
+    for (const retired of existing.holder.retired) {
+      try {
+        retired.release?.();
+      } catch {
+      }
+    }
+    existing.holder.retired.clear();
+    this.registered.delete(hostId);
+    this.logger?.info("model-share: borrower provider withdrawn", { hostId });
+  }
+  /** Withdraw everything; used on plugin unload. */
+  close() {
+    this.closed = true;
+    this.states.clear();
+    for (const hostId of [...this.registered.keys()]) this.unregister(hostId);
+  }
+  /** Hosts currently exposed in the local selector. */
+  activeHosts() {
+    return [...this.registered.keys()];
+  }
+  /**
+   * Diagnostic snapshot for the settings UI: one entry per Host this runtime
+   * has observed, covering both the latest sync outcome and what is currently
+   * registered. Never throws; used read-only by `modelshare.get`.
+   */
+  describeBorrower() {
+    const hostIds = /* @__PURE__ */ new Set([...this.registered.keys(), ...this.states.keys()]);
+    return [...hostIds].map((hostId) => {
+      const existing = this.registered.get(hostId);
+      const state2 = this.states.get(hostId);
+      const outcome = state2?.outcome ?? (existing !== void 0 ? "registered" : "disabled");
+      return {
+        hostId,
+        registered: existing !== void 0,
+        modelCount: existing?.models.length ?? 0,
+        outcome,
+        ...state2?.error === void 0 ? {} : { error: state2.error }
+      };
+    });
+  }
+};
+
+// packages/plugin/src/model-share/borrower-coordinator.ts
+var BorrowerCoordinator = class {
+  constructor(options) {
+    this.options = options;
+    this.borrower = new BorrowerRuntime(options.llm, options.store, options.logger);
+    this.stopWatching = options.store.watch((next) => {
+      this.options.applyLendingPolicy(next.host);
+      void this.sync(true);
+    });
+    this.timer = setInterval(() => {
+      void this.sync();
+    }, MODEL_SHARE_SYNC_RETRY_MS);
+    this.timer.unref?.();
+    void this.sync();
+  }
+  borrower;
+  /** Connection-holding transports, one per lending Host. */
+  transports = /* @__PURE__ */ new Map();
+  /** Sync throttle: a working source refreshes slowly, a failing one quickly. */
+  lastSyncAt = /* @__PURE__ */ new Map();
+  lastSyncOk = /* @__PURE__ */ new Map();
+  /** Hosts currently being resynced after a stale-catalog signal. */
+  staleHosts = /* @__PURE__ */ new Set();
+  timer;
+  stopWatching;
+  closed = false;
+  /** Refresh every configured source now (used by the settings endpoint). */
+  resync() {
+    return this.sync(true);
+  }
+  /** Per-source borrow diagnostics for the settings view. */
+  describe() {
+    return this.borrower.describeBorrower();
+  }
+  /**
+   * Reconcile one round.
+   *
+   * `force` bypasses the throttle so a user action (enabling a source, editing
+   * the policy, a stale-catalog signal from the adapter) takes effect at once
+   * instead of up to a minute later.
+   */
+  async sync(force = false) {
+    if (this.closed || this.options.isClosed()) return;
+    const { borrower: policy } = await this.options.store.read();
+    for (const hostId of this.borrower.activeHosts()) {
+      if (policy.sources[hostId]?.enabled !== true) {
+        this.borrower.unregister(hostId);
+        this.lastSyncAt.delete(hostId);
+        this.lastSyncOk.delete(hostId);
+      }
+    }
+    const now = Date.now();
+    for (const [hostId, source] of Object.entries(policy.sources)) {
+      if (!source.enabled) continue;
+      if (!force && !modelShareSyncDue(this.lastSyncAt.get(hostId), this.lastSyncOk.get(hostId), now)) continue;
+      this.lastSyncAt.set(hostId, now);
+      const deviceName = source.hostName ?? hostId;
+      let transport = this.transports.get(hostId);
+      if (transport === void 0) {
+        transport = this.options.client.createModelShareTransport(hostId, deviceName);
+        this.transports.set(hostId, transport);
+      }
+      await this.borrower.refresh(hostId, deviceName, {
+        ...transport,
+        onStale: (reason) => {
+          this.options.logger?.info("model-share: stale catalog detected", { hostId, reason });
+          this.resyncStale(hostId);
+        }
+      }).then(() => {
+        this.lastSyncOk.set(hostId, this.borrower.describeBorrower().find((entry) => entry.hostId === hostId)?.outcome !== "failed");
+      }).catch(() => {
+        this.lastSyncOk.set(hostId, false);
+      });
+    }
+  }
+  /** Refresh one Host immediately, collapsing concurrent stale signals. */
+  resyncStale(hostId) {
+    if (this.staleHosts.has(hostId)) return;
+    this.staleHosts.add(hostId);
+    void this.sync(true).finally(() => this.staleHosts.delete(hostId));
+  }
+  /**
+   * Dispose everything this coordinator owns.
+   *
+   * Idempotent, and safe to call while a sync round is in flight: transports are
+   * released so their held connections close, and the provider registrations are
+   * withdrawn so a stale provider cannot linger in the selector.
+   */
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    clearInterval(this.timer);
+    try {
+      this.stopWatching();
+    } catch {
+    }
+    for (const transport of this.transports.values()) {
+      try {
+        transport.release?.();
+      } catch {
+      }
+    }
+    this.transports.clear();
+    this.lastSyncAt.clear();
+    this.lastSyncOk.clear();
+    this.staleHosts.clear();
+    this.borrower.close();
+  }
+};
+
+// packages/plugin/src/model-share/policy.ts
+async function setHostSharedModels(store, models) {
+  const routes = [...new Set(models.map((model) => model.trim()).filter((model) => model !== ""))];
+  const next = await store.update((current) => ({
+    ...current,
+    host: { ...current.host, models: routes }
+  }));
+  return {
+    ok: true,
+    message: routes.length === 0 ? "No models are shared." : `Sharing ${routes.length} model(s).`,
+    store: next
+  };
+}
+async function setBorrowSource(store, hostId, enabled, hostName) {
+  const trimmed = hostId.trim();
+  if (trimmed === "") return { ok: false, message: "A Host device id is required." };
+  const next = await store.update((current) => {
+    const existing = current.borrower.sources[trimmed];
+    const name2 = hostName?.trim();
+    return {
+      ...current,
+      borrower: {
+        ...current.borrower,
+        sources: {
+          ...current.borrower.sources,
+          [trimmed]: {
+            enabled,
+            ...name2 === void 0 || name2 === "" ? existing?.hostName === void 0 ? {} : { hostName: existing.hostName } : { hostName: name2 }
+          }
+        }
+      }
+    };
+  });
+  return {
+    ok: true,
+    message: enabled ? `This machine will borrow from ${trimmed} on the next sync.` : `Stopped borrowing from ${trimmed}.`,
+    store: next
+  };
+}
+function describeStore(store) {
+  const lines = [];
+  lines.push("access: governed by the host-control switch (whether this machine may be controlled)");
+  lines.push(`maxConcurrent=${store.host.maxConcurrent}`);
+  if (store.host.models.length === 0) {
+    lines.push("sharing no models");
+  } else {
+    const models = store.host.models.map((route) => {
+      const separator = route.indexOf("::");
+      return separator <= 0 ? route : `${route.slice(0, separator)}/${route.slice(separator + 2)}`;
+    });
+    lines.push(`sharing ${models.length} model(s): ${models.join(", ")}`);
+  }
+  const sources = Object.entries(store.borrower.sources);
+  if (sources.length === 0) {
+    lines.push("borrowing: no Hosts enabled");
+  } else {
+    lines.push("borrowing:");
+    for (const [hostId, source] of sources) {
+      lines.push(`  ${source.hostName ?? hostId}: ${source.enabled ? "enabled" : "disabled"}`);
+    }
+  }
+  return lines.join("\n");
 }
 
 // packages/plugin/src/plugin-route-dispatcher.ts
@@ -124117,10 +129881,10 @@ var PluginUpdateChecker = class {
 };
 
 // packages/plugin/src/plugin-self-update.ts
-import { randomUUID as randomUUID23 } from "node:crypto";
+import { randomUUID as randomUUID24 } from "node:crypto";
 var REMOTE_PLUGIN_PACKAGE = "ds-harness-remote";
 var LocalPluginUpgrade = class {
-  constructor(checker, manager, subscribe, requestId2 = randomUUID23) {
+  constructor(checker, manager, subscribe, requestId2 = randomUUID24) {
     this.checker = checker;
     this.manager = manager;
     this.subscribe = subscribe;
@@ -124144,24 +129908,24 @@ var LocalPluginUpgrade = class {
    * Replace this plugin with `version` when it is the checked latest and the
    * official manager marks the installed bundle updatable.
    */
-  start(version2) {
-    const refused = this.refusal(version2);
+  start(version3) {
+    const refused = this.refusal(version3);
     if (refused !== void 0) return Promise.resolve(refused);
-    this.startFlight ??= this.execute(version2).finally(() => {
+    this.startFlight ??= this.execute(version3).finally(() => {
       this.startFlight = void 0;
     });
     return this.startFlight;
   }
-  refusal(version2) {
+  refusal(version3) {
     const current = this.checker.snapshot();
-    if (current === void 0 || version2 !== current.latestVersion || compareVersions(current.currentVersion, version2) >= 0) return { status: "rejected" };
+    if (current === void 0 || version3 !== current.latestVersion || compareVersions(current.currentVersion, version3) >= 0) return { status: "rejected" };
     return void 0;
   }
-  probe(version2) {
+  probe(version3) {
     if (this.probeFlight !== void 0) return;
     this.probeFlight = this.readReady().then((ready) => {
       this.ready = ready;
-      this.decidedVersion = version2;
+      this.decidedVersion = version3;
     }).finally(() => {
       this.probeFlight = void 0;
     });
@@ -124175,7 +129939,7 @@ var LocalPluginUpgrade = class {
       return false;
     }
   }
-  async execute(version2) {
+  async execute(version3) {
     const manager = this.manager();
     if (manager === void 0) return { status: "manual" };
     let updatable = false;
@@ -124195,7 +129959,7 @@ var LocalPluginUpgrade = class {
       });
     });
     try {
-      const settled = manager.updateBundle(REMOTE_PLUGIN_PACKAGE, version2, { requestId: requestId2 }).then((result) => classifyUpdateResult(result)).catch(() => ({ status: "failed", message: "update-failed" }));
+      const settled = manager.updateBundle(REMOTE_PLUGIN_PACKAGE, version3, { requestId: requestId2 }).then((result) => classifyUpdateResult(result)).catch(() => ({ status: "failed", message: "update-failed" }));
       return await Promise.race([started, settled]);
     } finally {
       dispose();
@@ -124248,7 +130012,7 @@ async function assertRemoteEventSource(gateway) {
 }
 
 // packages/plugin/src/owner-peer.ts
-import { randomUUID as randomUUID24 } from "node:crypto";
+import { randomUUID as randomUUID25 } from "node:crypto";
 function ownerPeerConstructor(connectionExports) {
   const candidate = typeof connectionExports.Peer === "function" ? connectionExports.Peer : connectionExports.OperatorPeer;
   return typeof candidate === "function" ? candidate : void 0;
@@ -124311,7 +130075,7 @@ function isDisposedContext(ctx) {
 }
 function createStandInOwnerPeer(ctx, interactions) {
   if (isDisposedContext(ctx)) return void 0;
-  const id7 = randomUUID24();
+  const id7 = randomUUID25();
   const lifetime2 = new AbortController();
   const abortLifetime = () => {
     if (!lifetime2.signal.aborted) {
@@ -124361,7 +130125,7 @@ function createStandInOwnerPeer(ctx, interactions) {
 // packages/plugin/src/cli.ts
 import { stat as stat12 } from "node:fs/promises";
 import { hostname as hostname5 } from "node:os";
-import { join as join22 } from "node:path";
+import { join as join23 } from "node:path";
 var QR_POLL_INTERVAL_MS = 2e3;
 var TERMINAL_QR_MARGIN = 4;
 async function runCli(args = process.argv.slice(2), dependencies = {}) {
@@ -124373,6 +130137,7 @@ async function runCli(args = process.argv.slice(2), dependencies = {}) {
     if (command === "status") return await status(rest, runtime);
     if (command === "logout") return await logout(rest, runtime);
     if (command === "reset-identity") return await resetIdentity(rest, runtime);
+    if (command === "model-share") return await modelShareCommand(rest, runtime);
     if (command === "help" || command === "--help" || command === "-h" || command === void 0) {
       write2(runtime.stdout, helpText());
       return 0;
@@ -124453,7 +130218,7 @@ async function status(args, runtime) {
     `Server: ${serverUrl}`,
     "Host control: enabled"
   ];
-  if (!await exists3(join22(directory, "device.json"))) {
+  if (!await exists3(join23(directory, "device.json"))) {
     lines.push("Device: not initialized", "Authorization: logged out", "Credential: unavailable");
     write2(runtime.stdout, `${lines.join("\n")}
 
@@ -124513,9 +130278,9 @@ async function logout(args, runtime) {
   }
   const directory = serverStorageDirectory(root2, serverUrl, "host");
   const [hasDevice, hasKey, hasCredentials] = await Promise.all([
-    exists3(join22(directory, "device.json")),
-    exists3(join22(directory, "device.key")),
-    exists3(join22(directory, "server-credentials.json"))
+    exists3(join23(directory, "device.json")),
+    exists3(join23(directory, "device.key")),
+    exists3(join23(directory, "server-credentials.json"))
   ]);
   if (!hasDevice && !hasKey && !hasCredentials) {
     const store = new ServerCredentialStore(directory);
@@ -124563,6 +130328,49 @@ async function resetIdentity(args, runtime) {
   }
   write2(runtime.stdout, "Restart the Harness instance to use the fresh identity.\n");
   return 0;
+}
+async function modelShareCommand(args, runtime) {
+  const [action, ...rest] = args;
+  const root2 = await prepareDefaultIdentityDirectory({ env: runtime.env });
+  const store = new ModelShareStoreFile(root2);
+  const help = () => {
+    write2(runtime.stdout, [
+      "Usage: ds-harness-remote model-share <command>",
+      "",
+      "  show                              Print the current sharing and borrowing settings.",
+      "  share [modelKey...]               Set which models are shared (empty shares none).",
+      "  borrow <hostId> [true|false]      Turn borrowing from one Host on or off.",
+      "",
+      "Who may borrow is not configured here: it follows the host-control switch",
+      "(whether this machine may be controlled remotely).",
+      ""
+    ].join("\n"));
+    return 0;
+  };
+  const report = (result) => {
+    write2(result.ok ? runtime.stdout : runtime.stderr, `${result.message}
+`);
+    return result.ok ? 0 : 1;
+  };
+  if (action === void 0 || action === "show" || action === "help") {
+    if (action === "show") {
+      write2(runtime.stdout, `${describeStore(await store.read())}
+`);
+      return 0;
+    }
+    return help();
+  }
+  if (action === "share") {
+    return report(await setHostSharedModels(store, rest));
+  }
+  if (action === "borrow") {
+    const [hostId, enabledArg, hostName] = rest;
+    if (hostId === void 0 || hostId.trim() === "") {
+      throw new CliUsageError("Usage: ds-harness-remote model-share borrow <hostId> [true|false] [hostName]");
+    }
+    return report(await setBorrowSource(store, hostId, enabledArg !== "false", hostName));
+  }
+  throw new CliUsageError(`Unknown model-share command: ${action}`);
 }
 async function hostContext(runtime) {
   const serverUrl = selectedServer();
@@ -124880,6 +130688,20 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
   let startup;
   let replacement;
   let controlRuntime;
+  const lendingConcurrency = { active: 0 };
+  let borrowCoordinator;
+  let modelShareStore;
+  const modelShareHosts = /* @__PURE__ */ new Set();
+  const applyLendingPolicy = (policy) => {
+    let revoked = 0;
+    for (const host of modelShareHosts) {
+      try {
+        revoked += host.applyPolicy(policy);
+      } catch {
+      }
+    }
+    return revoked;
+  };
   try {
     const nativeTypertGateway = ctx.get("typertGateway");
     let connectionExports = {};
@@ -124915,10 +130737,31 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
     const subprocess = ctx.get("subprocess", false);
     const schedule = safeGetService2(ctx, "schedule") ?? safeGetService2(rootContext(ctx), "schedule");
     const createRuntimes = (nextConfig) => {
+      borrowCoordinator = void 0;
       const hostIdentities = new IdentityStore({
         directory: nextConfig.serverUrl === void 0 ? defaultIdentityDirectory : serverStorageDirectory(defaultIdentityDirectory, nextConfig.serverUrl, "host"),
         role: "host"
       });
+      const modelShareEnabled = nextConfig.modelShare.enabled;
+      const activeStore = new ModelShareStoreFile(defaultIdentityDirectory);
+      modelShareStore = activeStore;
+      const lendingFactory = modelShareEnabled ? (deviceId) => {
+        const llm = ctx.get("llm", false);
+        if (llm === void 0) return void 0;
+        const host = new ModelShareHost(
+          llm,
+          activeStore,
+          logger2,
+          deviceId,
+          lendingConcurrency,
+          () => nextConfig.hostControl?.enabled !== false
+        );
+        modelShareHosts.add(host);
+        host.setClosedHook(() => {
+          modelShareHosts.delete(host);
+        });
+        return host;
+      } : void 0;
       const nextRuntime = new HostPluginRuntime(
         nextConfig,
         hostIdentities,
@@ -124943,7 +130786,11 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
         (ref) => {
           const attachments = safeGetService2(ctx, "attachments") ?? safeGetService2(rootContext(ctx), "attachments");
           return attachments?.fileHostPath?.(ref);
-        }
+        },
+        // appended HostPluginRuntime argument; upstream
+        // ends the list at the attachment path resolver above.
+        // Lending factory for this Host connection.
+        lendingFactory
       );
       let nextClientRuntime;
       if (nextConfig.serverUrl !== void 0 && connection !== void 0) {
@@ -124959,6 +130806,17 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
           logger2,
           nextRuntime
         );
+      }
+      const llmRegistry = ctx.get("llm", false);
+      if (modelShareEnabled && llmRegistry !== void 0 && nextClientRuntime !== void 0) {
+        borrowCoordinator = new BorrowerCoordinator({
+          llm: llmRegistry,
+          store: activeStore,
+          client: nextClientRuntime,
+          logger: logger2,
+          applyLendingPolicy,
+          isClosed: () => closed
+        });
       }
       return { runtime: nextRuntime, clientRuntime: nextClientRuntime };
     };
@@ -124992,6 +130850,19 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
         await previousReplacement?.catch(() => void 0);
         if (closed) throw new Error("Remote plugin is closed");
         clientActive = false;
+        if (!next.modelShare?.enabled || next.hostControl?.enabled === false) {
+          for (const host of modelShareHosts) {
+            try {
+              host.revokeAll();
+            } catch {
+            }
+          }
+        }
+        try {
+          borrowCoordinator?.close();
+        } catch {
+        }
+        borrowCoordinator = void 0;
         const shutdown = await Promise.allSettled([clientRuntime?.close(), runtime?.close()]);
         const failure4 = shutdown.find((result) => result.status === "rejected");
         if (failure4?.status === "rejected") throw failure4.reason;
@@ -125030,7 +130901,26 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
       replaceServer,
       pluginUpgrade,
       true,
-      logStore
+      logStore,
+      // Appended PluginControlRuntime argument; the class declares no
+      // parameter for it upstream. Lazy so a server switch recreates the
+      // store and the control layer picks up the current coordinator.
+      () => modelShareStore === void 0 ? void 0 : {
+        store: modelShareStore,
+        llm: ctx.get("llm", false),
+        resync: () => borrowCoordinator?.resync() ?? Promise.resolve(),
+        // A settings write can remove a shared model or switch sharing off.
+        // Apply the resulting policy to streams already running: only those
+        // that lost authorization are aborted, so removing one model does
+        // not disturb a reply using another.
+        applyPolicy: applyLendingPolicy,
+        describe: () => ({
+          // A Client runtime is the prerequisite for the borrow sync
+          // transport; without it borrowed models can never appear.
+          syncAvailable: clientRuntime !== void 0,
+          sources: borrowCoordinator?.describe() ?? []
+        })
+      }
     );
     if (initialStorageError !== void 0) {
       controlRuntime?.setStartupFailure(initialStorageError, { storageAvailable: false });
@@ -125083,6 +130973,11 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
       closed = true;
       clientActive = false;
       updateChecker.stop();
+      try {
+        borrowCoordinator?.close();
+      } catch {
+      }
+      borrowCoordinator = void 0;
       await disposeControl?.();
       await replacement?.catch(() => void 0);
       await clientRuntime?.close();
