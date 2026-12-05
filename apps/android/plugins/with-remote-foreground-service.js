@@ -12,7 +12,7 @@ const PACKAGE = 'io.github.liguobao.dshremote'
 const JAVA_PATH = PACKAGE.replaceAll('.', path.sep)
 const SOURCE_DIR = path.join(__dirname, 'remote-foreground-service')
 
-const { writeStringResources } = require('./remote-notification-strings.cjs')
+const { stringLocales, writeStringResources } = require('./remote-notification-strings.cjs')
 
 function withRemoteForegroundService(config) {
   config = withAndroidManifest(config, config => {
@@ -237,5 +237,7 @@ function withRemoteForegroundService(config) {
   }])
 }
 
-module.exports = withRemoteForegroundService
+withRemoteForegroundService.stringLocales = stringLocales
+withRemoteForegroundService.writeStringResources = writeStringResources
 
+module.exports = withRemoteForegroundService

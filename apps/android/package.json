@@ -60,9 +60,9 @@
     "preandroid": "pnpm run prepare:workspace",
     "android": "expo run:android",
     "check": "pnpm run build:renderers && pnpm run verify:workspace && tsc --noEmit",
-    "test": "vitest run tests",
     "prebuild": "pnpm run prepare:workspace",
     "generate:android": "expo prebuild --platform android",
+    "test": "vitest run tests",
     "build": "expo export --platform android"
   },
   "private": true,
