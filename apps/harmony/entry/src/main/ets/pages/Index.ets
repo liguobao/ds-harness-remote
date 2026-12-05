@@ -277,6 +277,9 @@ struct Index {
   @State workspaceTitleInput: string = '';
 
   @State autoConnectLastHost: boolean = true;
+  /** 连接方式（0 自动 / 1 TURN 优先 / 2 仅中继）：设置行与选择面板都读这份镜像，
+   *  否则 runtime 字段变化不会触发该行的刷新，只能退出设置再进来才看得到新值。 */
+  @State transportMode: number = 0;
   @State hostSwitcherOpen: boolean = false;
   @State hostsManagementOpen: boolean = false;
   @State workspaceOptionsOpen: boolean = false;
@@ -696,6 +699,7 @@ struct Index {
     this.errorMsg = this.runtime.errorMsg;
     this.devices = this.runtime.devices.slice();
     this.autoConnectLastHost = this.runtime.autoConnectLastHost;
+    this.transportMode = this.runtime.transportPreference;
     this.sessions = this.runtime.sessions.slice();
     this.sessionsLoadFailed = this.runtime.sessionsLoadFailed;
     this.archivedIds = this.runtime.archivedSessionIds.slice();
@@ -2639,6 +2643,9 @@ struct Index {
                 false, () => {
                   this.runtime.setSecretMask(!this.runtime.secretMask);
                 })
+              this.DynamicSettingsRow(this.tr('连接方式'), () => this.transportPreferenceLabel(), false, () => {
+                this.openChoice('transport');
+              })
               this.SettingsRow(this.tr('连接诊断'),
                 this.connectedTransport.length > 0 ? this.transportBadgeText() : this.tr('未连接'), false, () => {
                   this.diagnosticsOpen = true;
@@ -3047,6 +3054,41 @@ struct Index {
     })
   }
 
+  /**
+   * 值会随 @State 变化的设置行。
+   *
+   * `SettingsRow` 的 value 是值传递参数，@Builder 不会为它注册状态依赖：
+   * 值改变后这一行仍显示旧文本，得退出设置页再进来才更新。这里改传取值函数，
+   * 让 Text 在构建时直接读 @State，把依赖建立在文本节点上，切换后立即刷新。
+   */
+  @Builder
+  DynamicSettingsRow(title: string, valueOf: () => string, danger: boolean, action: (() => void) | undefined) {
+    Row({ space: 10 }) {
+      Text(title)
+        .fontSize(16)
+        .fontColor(danger ? this.pal().danger : this.pal().text)
+      Blank()
+      if (valueOf().length > 0) {
+        Text(valueOf())
+          .fontSize(14)
+          .fontColor(this.pal().text3)
+          .maxLines(1)
+          .constraintSize({ maxWidth: 170 })
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      if (action !== undefined) {
+        Image($r('app.media.ic_chevron_right')).width(16).height(16).fillColor(this.pal().text3)
+      }
+    }
+    .width('100%')
+    .constraintSize({ minHeight: 58 })
+    .padding({ top: 12, bottom: 12, left: 16, right: 16 })
+    .border({ width: { bottom: 0.5 }, color: this.pal().border })
+    .onClick(() => {
+      action?.();
+    })
+  }
+
   private textScaleLabel(): string {
     if (this.textScaleMode === 0) {
       return this.tr('小') + ' 0.9×';
@@ -3096,6 +3138,26 @@ struct Index {
     ];
   }
 
+  /** 连接方式的当前档位文案（与 Android 三档一致）。 */
+  private transportPreferenceLabel(): string {
+    const value: number = this.transportMode;
+    if (value === 1) {
+      return this.tr('TURN 中转');
+    }
+    if (value === 2) {
+      return this.tr('服务器转发');
+    }
+    return this.tr('自动（推荐）');
+  }
+
+  private transportChoices(): ThemeChoice[] {
+    return [
+      new ThemeChoice(0, this.tr('自动（推荐）'), this.tr('LAN / P2P 优先，逐级回退。')),
+      new ThemeChoice(1, this.tr('TURN 中转'), this.tr('跳过直连，TURN 优先，Relay 回退。')),
+      new ThemeChoice(2, this.tr('服务器转发'), this.tr('仅通过服务器 Relay 连接。'))
+    ];
+  }
+
   private choiceTitleText(): string {
     if (this.choiceKind === 'theme') {
       return this.tr('外观');
@@ -3105,6 +3167,9 @@ struct Index {
     }
     if (this.choiceKind === 'density') {
       return this.tr('列表密度');
+    }
+    if (this.choiceKind === 'transport') {
+      return this.tr('连接方式');
     }
     return this.tr('语言');
   }
@@ -3119,6 +3184,9 @@ struct Index {
     if (this.choiceKind === 'density') {
       return this.densityChoices();
     }
+    if (this.choiceKind === 'transport') {
+      return this.transportChoices();
+    }
     return this.languageChoices();
   }
 
@@ -3132,6 +3200,9 @@ struct Index {
     if (this.choiceKind === 'density') {
       return this.runtime.layoutDensity;
     }
+    if (this.choiceKind === 'transport') {
+      return this.transportMode;
+    }
     return this.languageMode;
   }
 
@@ -3142,6 +3213,10 @@ struct Index {
       this.runtime.setTextScaleMode(value);
     } else if (this.choiceKind === 'density') {
       this.runtime.setLayoutDensity(value);
+    } else if (this.choiceKind === 'transport') {
+      // 已连接时运行时会立刻按新模式重连；连不上也不回滚用户的选择。
+      this.transportMode = value;
+      this.runtime.setTransportPreference(value).catch(() => undefined);
     } else {
       this.runtime.setLanguageMode(value);
     }
@@ -3209,7 +3284,8 @@ struct Index {
           .onClick(() => {
             this.applyChoice(choice.value);
           })
-        }, (choice: ThemeChoice) => 'choice-' + choice.value)
+        }, (choice: ThemeChoice) => 'choice-' + choice.value
+          + (this.choiceCurrentValue() === choice.value ? ':on' : ':off'))
       }
       .width('100%')
       .constraintSize({ maxWidth: 480 })
