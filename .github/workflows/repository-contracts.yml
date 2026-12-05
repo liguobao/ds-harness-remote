@@ -1,6 +1,8 @@
 name: Repository contracts
 
-# Intentionally no path filters: locale README-only changes must be checked too.
+# Intentionally no path filters: locale README-only and docs-only changes skip ci.yml,
+# so this zero-install job enforces manifests, locale byte parity, and tracked-file hygiene.
+# Full TypeScript AST checks and mutation tests run in ci.yml (quality) using its pnpm install.
 on:
   push:
   pull_request:
@@ -15,18 +17,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          version: 9.15.4
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
           node-version: 24.22.3
-          cache: pnpm
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Check repository contracts
-        run: node scripts/check-repository-contracts.mjs
-      - name: Test repository contract mutations
-        run: node --test scripts/check-repository-contracts.test.mjs
+      - name: Check repository manifest and tracked-file contracts
+        run: node scripts/check-repository-contracts.mjs --manifests-only

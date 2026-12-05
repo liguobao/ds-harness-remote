@@ -1,14 +1,18 @@
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { isBuiltin } from 'node:module';
+import { createRequire, isBuiltin } from 'node:module';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import ts from 'typescript';
 
 const defaultRoot = fileURLToPath(new URL('../', import.meta.url));
+let ts = null;
+function loadTypeScript() {
+  if (!ts) ts = createRequire(import.meta.url)('typescript');
+  return ts;
+}
 
+// Root exports not already verified by scripts/verify-dsh-plugin.mjs.
 const REQUIRED_ROOT_EXPORTS = new Map([
-  ['./client', './packages/plugin/dist/client.github.js'],
   ['./cordis.patch.yml', './cordis.patch.yml'],
   ['./locale/*.json', './locale/*.json'],
   ['./package.json', './package.json'],
@@ -54,13 +58,23 @@ const FORBIDDEN_SERVER_PACKAGES = new Set([
 ]);
 
 // Static architecture capability allowlists (AGENTS.md §2, §4, §5).
-// Runtime security enforcement lives in behavioral unit/integration tests, not here.
+// Kept file-scoped (not directory-wide) so new business handlers cannot silently acquire
+// FS writes, listening sockets, or subprocess execution; add/update entries only when
+// introducing or splitting a dedicated boundary owner.
+//
+// Capability boundary: static AST checks catch import-surface drift, non-read-only fs.open()
+// flags, wildcard/missing .listen() hosts, and forbidden child_process APIs or inline shell
+// options (including promisify(execFile) and destructured dynamic imports). They intentionally
+// do NOT perform inter-procedural dataflow analysis over options variables/spreads or dynamic
+// argv values; those guarantees live in runtime wrappers (e.g. windows-spawn.ts) and tests.
 export const ALLOWED_PLUGIN_FS_WRITE_FILES = new Map([
+  // Local Host state storage ($DSH_HOME/ds-harness-remote & ACP catalog)
   ['packages/plugin/src/identity-store.ts', 'local Host identity & migration storage'],
   ['packages/plugin/src/server-credentials.ts', 'local Host credentials & V2 refresh lock'],
   ['packages/plugin/src/host-pairing.ts', 'local Host pairing state'],
   ['packages/plugin/src/host-log-store.ts', 'local Host log store'],
   ['packages/plugin/src/acp/workspace-store.ts', 'local Host ACP workspace catalog'],
+  // AGENTS.md §4 remote write exceptions (#4 uses local HTTP; #6 delegates to Harness service)
   ['packages/plugin/src/workspace-upload.ts', 'remote write exception #1 (workspace.upload)'],
   ['packages/plugin/src/remote-directory-browser.ts', 'remote write exception #2 (workspace/create & directoryPicker/createDirectory)'],
   ['packages/plugin/src/acp/adapters/antigravity/image-store.ts', 'remote write exception #3 (AGY private tmp image cache)'],
@@ -68,25 +82,30 @@ export const ALLOWED_PLUGIN_FS_WRITE_FILES = new Map([
 ]);
 
 export const ALLOWED_PLUGIN_LISTEN_FILES = new Map([
+  // AGENTS.md §2 bounded listeners (loopback, RFC1918 LAN, verified Linux on-link IPv6)
   ['packages/plugin/src/loopback-preview.ts', 'Desktop Client 127.0.0.1 loopback.ports preview'],
   ['packages/plugin/src/lan-upload.ts', 'Host RFC1918 LAN upload ephemeral listener'],
   ['packages/plugin/src/dsh-web-lan.ts', 'Host LAN/loopback/on-link IPv6 DSH Web listener'],
+  // Ephemeral local probes (no inbound public listener)
   ['packages/plugin/src/acp/adapters/opencode-native-api.ts', 'OpenCode 127.0.0.1 ephemeral port probe'],
   ['packages/plugin/src/werift-rtc.ts', 'WebRTC UDP outbound route IPv4 probe (no inbound bind)'],
 ]);
 
 export const ALLOWED_PLUGIN_CHILD_PROCESS_FILES = new Map([
+  // ACP backend launch, binary discovery & Antigravity CLI/sqlite3 probes
   ['packages/plugin/src/acp.ts', 'ACP backend launcher'],
+  ['packages/plugin/src/acp/windows-spawn.ts', 'Windows shim-free spawn wrapper'],
+  ['packages/plugin/src/acp/backend-installer.ts', 'ACP backend binary version/path probe'],
   ['packages/plugin/src/acp/adapters/antigravity/executor.ts', 'Antigravity ACP process executor'],
   ['packages/plugin/src/acp/adapters/antigravity/models.ts', 'Antigravity model catalog probe'],
   ['packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts', 'Antigravity sqlite3 CLI read fallback'],
-  ['packages/plugin/src/acp/backend-installer.ts', 'ACP backend binary version/path probe'],
-  ['packages/plugin/src/acp/windows-spawn.ts', 'Windows shim-free spawn wrapper'],
+  // Host runtime, terminal & network/RTC probes
   ['packages/plugin/src/control-runtime.ts', 'Local Host control runtime helper'],
+  ['packages/plugin/src/service.ts', 'Host service runtime probe'],
   ['packages/plugin/src/ipv6-on-link.ts', 'Linux on-link IPv6 route/neighbor verification'],
   ['packages/plugin/src/native-rtc-helper.ts', 'Isolated external native WebRTC helper probe'],
   ['packages/plugin/src/remote-terminal-provider.ts', 'Validated candidate shell terminal spawner'],
-  ['packages/plugin/src/service.ts', 'Host service runtime probe'],
+  // Git inspection & worktree route guard
   ['packages/plugin/src/workspace-git.ts', 'Read-only Git change inspection runner'],
   ['packages/plugin/src/worktree-route-guard.ts', 'Git worktree route guard verification'],
 ]);
@@ -103,6 +122,7 @@ const SAFE_HTTP_CLIENT_PROPS = new Set([
   'request', 'get', 'Agent', 'globalAgent',
   'ClientRequest', 'IncomingMessage', 'ServerResponse', 'IncomingHttpHeaders', 'OutgoingHttpHeaders', 'RequestOptions',
 ]);
+const SAFE_WS_CLIENT_PROPS = new Set(['WebSocket']);
 const SAFE_CHILD_PROCESS_EXPORTS = new Set(['spawn', 'spawnSync', 'execFile', 'execFileSync']);
 const FORBIDDEN_CHILD_PROCESS_EXPORTS = new Set(['exec', 'execSync', 'fork']);
 const WILDCARD_LISTEN_HOSTS = new Set(['', '0.0.0.0', '::', '::0', '0:0:0:0:0:0:0:0']);
@@ -151,17 +171,11 @@ function collectRootTargetFiles(pkg) {
 export function validateRootPackage(pkg) {
   if (!isObject(pkg)) return ['root: package.json must be an object'];
   const errors = [];
+  // main, bin, dsh.bundle.patch, and exports["./client"] are verified by scripts/verify-dsh-plugin.mjs.
   if (owns(pkg, 'scripts')) errors.push('root: package.json must not have a scripts property (even empty/null)');
   if (pkg.private === true) errors.push('root: package.json must not set private: true');
   if (owns(pkg.repository, 'directory')) errors.push('root: package.json must not have repository.directory (even empty/null)');
-  if (pkg.main !== './index.js') errors.push('root: package.json main must be "./index.js"');
   if (pkg.types !== './packages/plugin/public.d.ts') errors.push('root: package.json types must be "./packages/plugin/public.d.ts"');
-  if (!isObject(pkg.bin) || pkg.bin['ds-harness-remote'] !== './packages/plugin/bin/ds-harness-remote.js') {
-    errors.push('root: package.json bin["ds-harness-remote"] must point to "./packages/plugin/bin/ds-harness-remote.js"');
-  }
-  if (!isObject(pkg.dsh) || !isObject(pkg.dsh.bundle) || pkg.dsh.bundle.patch !== './cordis.patch.yml') {
-    errors.push('root: package.json dsh.bundle.patch must be "./cordis.patch.yml"');
-  }
   if (!isObject(pkg.exports)) {
     errors.push('root: package.json exports must be an object');
   } else {
@@ -466,10 +480,40 @@ function isBrowserOnlyLayer(path) {
     || /^packages\/plugin\/src\/acp\/virtual-[^/]+\.(?:ts|tsx|js|mjs|cjs)$/.test(path);
 }
 
+function parseDynamicBinding(callNode) {
+  let parent = callNode.parent;
+  while (parent && (ts.isAwaitExpression(parent) || ts.isParenthesizedExpression(parent))) parent = parent.parent;
+  if (!parent || !ts.isVariableDeclaration(parent)) {
+    return { named: [], namespaceName: null, unsafeDynamicBinding: true };
+  }
+  if (ts.isIdentifier(parent.name)) {
+    return { named: [], namespaceName: parent.name.text, unsafeDynamicBinding: false };
+  }
+  if (ts.isObjectBindingPattern(parent.name)) {
+    const named = [];
+    let namespaceName = null;
+    for (const el of parent.name.elements) {
+      if (el.dotDotDotToken || !ts.isIdentifier(el.name)) {
+        return { named, namespaceName: null, unsafeDynamicBinding: true };
+      }
+      const prop = el.propertyName;
+      const imported = prop
+        ? (ts.isIdentifier(prop) || ts.isStringLiteral(prop) ? prop.text : null)
+        : el.name.text;
+      if (imported === null) return { named, namespaceName: null, unsafeDynamicBinding: true };
+      if (imported === 'default' && !namespaceName) namespaceName = el.name.text;
+      else named.push({ imported, local: el.name.text });
+    }
+    return { named, namespaceName, unsafeDynamicBinding: false };
+  }
+  return { named: [], namespaceName: null, unsafeDynamicBinding: true };
+}
+
 function parseSourceSummary(path, source) {
   const sf = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, scriptKindFromPath(path));
   const imports = [];
   const calls = [];
+  const promisifyBindings = [];
   const nsAccesses = new Map(); // alias -> Array<{ prop: string | null, reason: string }>
 
   const recordAliasUse = (alias, entry) => {
@@ -495,19 +539,44 @@ function parseSourceSummary(path, source) {
         } else {
           for (const spec of clause.namedBindings.elements) {
             if (spec.isTypeOnly) continue;
-            named.push({ imported: (spec.propertyName ?? spec.name).text, local: spec.name.text });
+            const imported = (spec.propertyName ?? spec.name).text;
+            if (imported === 'default' && !defaultName) defaultName = spec.name.text;
+            else named.push({ imported, local: spec.name.text });
           }
           if (named.length === 0 && defaultName === null) continue;
         }
       }
-      imports.push({ kind: 'import', specifier: stmt.moduleSpecifier.text, named, defaultName, namespaceName, dynamic: false });
+      imports.push({ kind: 'import', specifier: stmt.moduleSpecifier.text, named, defaultName, namespaceName, dynamic: false, unsafeDynamicBinding: false });
     } else if (ts.isExportDeclaration(stmt) && !stmt.isTypeOnly && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
       if (stmt.exportClause && ts.isNamedExports(stmt.exportClause) && stmt.exportClause.elements.every((el) => el.isTypeOnly)) {
         continue;
       }
-      imports.push({ kind: 'export', specifier: stmt.moduleSpecifier.text, named: [], defaultName: null, namespaceName: null, dynamic: false });
+      imports.push({ kind: 'export', specifier: stmt.moduleSpecifier.text, named: [], defaultName: null, namespaceName: null, dynamic: false, unsafeDynamicBinding: false });
     }
   }
+
+  const collectCallsAndBindings = (node) => {
+    if (ts.isCallExpression(node)) {
+      if (node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments.length >= 1) {
+        const spec = staticStringValue(node.arguments[0]);
+        if (spec !== null) imports.push({ kind: 'import', specifier: spec, defaultName: null, dynamic: true, ...parseDynamicBinding(node) });
+      } else if (ts.isIdentifier(node.expression) && node.expression.text === 'require' && node.arguments.length >= 1) {
+        const spec = staticStringValue(node.arguments[0]);
+        if (spec !== null) imports.push({ kind: 'import', specifier: spec, defaultName: null, dynamic: true, ...parseDynamicBinding(node) });
+      }
+      calls.push(node);
+    } else if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      const init = unwrapExpr(node.initializer);
+      if (ts.isCallExpression(init) && init.arguments.length >= 1) {
+        const callee = init.expression;
+        const isPromisify = (ts.isIdentifier(callee) && callee.text === 'promisify')
+          || (ts.isPropertyAccessExpression(callee) && callee.name.text === 'promisify');
+        if (isPromisify) promisifyBindings.push({ local: node.name.text, target: unwrapExpr(init.arguments[0]) });
+      }
+    }
+    ts.forEachChild(node, collectCallsAndBindings);
+  };
+  collectCallsAndBindings(sf);
 
   const trackedAliases = new Set();
   for (const entry of imports) {
@@ -518,57 +587,56 @@ function parseSourceSummary(path, source) {
     }
   }
 
-  const visit = (node) => {
-    if (ts.isCallExpression(node)) {
-      if (node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments.length >= 1) {
-        const spec = staticStringValue(node.arguments[0]);
-        if (spec !== null) imports.push({ kind: 'import', specifier: spec, named: [], defaultName: null, namespaceName: null, dynamic: true });
-      } else if (ts.isIdentifier(node.expression) && node.expression.text === 'require' && node.arguments.length >= 1) {
-        const spec = staticStringValue(node.arguments[0]);
-        if (spec !== null) imports.push({ kind: 'import', specifier: spec, named: [], defaultName: null, namespaceName: null, dynamic: true });
-      }
-      calls.push(node);
-    }
-
-    if (trackedAliases.size > 0 && ts.isIdentifier(node) && trackedAliases.has(node.text)) {
-      const parent = node.parent;
-      // Ignore declaration sites, type references (`fs.FileHandle`), and property names.
-      const isDecl = ts.isImportClause(parent) || ts.isNamespaceImport(parent) || ts.isImportSpecifier(parent);
-      const isPropName = (ts.isPropertyAccessExpression(parent) && parent.name === node)
-        || (ts.isPropertyAssignment(parent) && parent.name === node);
-      const isTypeName = ts.isQualifiedName(parent) || ts.isTypeReferenceNode(parent);
-      if (!isDecl && !isPropName && !isTypeName) {
-        if (ts.isPropertyAccessExpression(parent) && parent.expression === node) {
-          recordAliasUse(node.text, { prop: parent.name.text, reason: `${node.text}.${parent.name.text}` });
-        } else if (ts.isElementAccessExpression(parent) && parent.expression === node) {
-          recordAliasUse(node.text, { prop: null, reason: `${node.text}[...]` });
-        } else if (ts.isConditionalExpression(parent) && (parent.whenTrue === node || parent.whenFalse === node)) {
-          let outer = parent.parent;
-          while (outer && ts.isParenthesizedExpression(outer)) outer = outer.parent;
-          if (outer && ts.isPropertyAccessExpression(outer)) {
-            recordAliasUse(node.text, { prop: outer.name.text, reason: `${node.text}.${outer.name.text}` });
+  if (trackedAliases.size > 0) {
+    const collectAliasUses = (node) => {
+      if (ts.isIdentifier(node) && trackedAliases.has(node.text)) {
+        const parent = node.parent;
+        // Ignore declaration sites, type references (`fs.FileHandle`), and property/member names.
+        const isDecl = ts.isImportClause(parent) || ts.isNamespaceImport(parent) || ts.isImportSpecifier(parent)
+          || (ts.isVariableDeclaration(parent) && parent.name === node);
+        const isPropName = (
+          ts.isPropertyAccessExpression(parent)
+          || ts.isPropertyAssignment(parent)
+          || ts.isPropertySignature(parent)
+          || ts.isMethodSignature(parent)
+          || ts.isMethodDeclaration(parent)
+          || ts.isPropertyDeclaration(parent)
+        ) && parent.name === node;
+        const isTypeName = ts.isQualifiedName(parent) || ts.isTypeReferenceNode(parent);
+        if (!isDecl && !isPropName && !isTypeName) {
+          if (ts.isPropertyAccessExpression(parent) && parent.expression === node) {
+            recordAliasUse(node.text, { prop: parent.name.text, reason: `${node.text}.${parent.name.text}` });
+          } else if (ts.isElementAccessExpression(parent) && parent.expression === node) {
+            recordAliasUse(node.text, { prop: null, reason: `${node.text}[...]` });
+          } else if (ts.isConditionalExpression(parent) && (parent.whenTrue === node || parent.whenFalse === node)) {
+            let outer = parent.parent;
+            while (outer && ts.isParenthesizedExpression(outer)) outer = outer.parent;
+            if (outer && ts.isPropertyAccessExpression(outer)) {
+              recordAliasUse(node.text, { prop: outer.name.text, reason: `${node.text}.${outer.name.text}` });
+            } else {
+              recordAliasUse(node.text, { prop: null, reason: `bare/escaped reference to ${node.text}` });
+            }
           } else {
-            recordAliasUse(node.text, { prop: null, reason: `bare/escaped reference to ${node.text}` });
+            recordAliasUse(node.text, { prop: null, reason: `bare/destructured reference to ${node.text}` });
           }
-        } else {
-          recordAliasUse(node.text, { prop: null, reason: `bare/destructured reference to ${node.text}` });
         }
       }
-    }
+      ts.forEachChild(node, collectAliasUses);
+    };
+    collectAliasUses(sf);
+  }
 
-    ts.forEachChild(node, visit);
-  };
-  visit(sf);
-
-  return { imports, calls, nsAccesses };
+  return { imports, calls, promisifyBindings, nsAccesses };
 }
 
 export function validateStaticArchitecture(sourceFiles) {
+  if (!sourceFiles || sourceFiles.size === 0) return [];
+  loadTypeScript();
   const errors = [];
   const fsNsAllowed = new Set([...FS_READ_ONLY_EXPORTS, 'open']);
 
   for (const [path, source] of [...sourceFiles.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    const { imports, calls, nsAccesses } = parseSourceSummary(path, source);
+    const { imports, calls, promisifyBindings, nsAccesses } = parseSourceSummary(path, source);
 
     // 1. Cross-layer isolation (apps/server & browser/UI/virtual-harness).
     if (under(path, 'apps/server/src')) {
@@ -621,10 +689,14 @@ export function validateStaticArchitecture(sourceFiles) {
     }
 
     // 3. Plugin network listen surface + explicit host binding on .listen().
+    let importsListenModule = false;
+    for (const entry of imports) {
+      if (isListenModule(entry.specifier)) importsListenModule = true;
+    }
     if (!ALLOWED_PLUGIN_LISTEN_FILES.has(path)) {
       for (const entry of imports) {
         if (!isListenModule(entry.specifier)) continue;
-        if (entry.kind === 'export' || (entry.dynamic && entry.specifier !== 'ws')) {
+        if (entry.kind === 'export' || entry.dynamic) {
           errors.push(`plugin-listen: ${path} must not re-export or dynamically import ${entry.specifier} outside ALLOWED_PLUGIN_LISTEN_FILES`);
           continue;
         }
@@ -634,7 +706,11 @@ export function validateStaticArchitecture(sourceFiles) {
           }
         }
         const base = normalizeBuiltin(entry.specifier);
-        const allowedProps = (base === 'http' || base === 'https') ? SAFE_HTTP_CLIENT_PROPS : new Set();
+        const allowedProps = (base === 'http' || base === 'https')
+          ? SAFE_HTTP_CLIENT_PROPS
+          : entry.specifier === 'ws'
+            ? SAFE_WS_CLIENT_PROPS
+            : new Set();
         for (const alias of [entry.defaultName, entry.namespaceName].filter(Boolean)) {
           if (entry.specifier === 'ws' && entry.defaultName === alias) continue;
           for (const use of nsAccesses.get(alias) ?? []) {
@@ -646,7 +722,7 @@ export function validateStaticArchitecture(sourceFiles) {
       }
     }
 
-    // 4. Plugin subprocess surface (allowlist + argv-only / no shell).
+    // 4. Plugin subprocess surface (allowlist + no shell/fork + inline shell option check).
     const execLocals = new Set();
     const execAliases = new Set();
     for (const entry of imports) {
@@ -657,6 +733,10 @@ export function validateStaticArchitecture(sourceFiles) {
       }
       if (!ALLOWED_PLUGIN_CHILD_PROCESS_FILES.has(path)) {
         errors.push(`plugin-exec: ${path} must not import ${entry.specifier} outside ALLOWED_PLUGIN_CHILD_PROCESS_FILES`);
+        continue;
+      }
+      if (entry.dynamic && entry.unsafeDynamicBinding) {
+        errors.push(`plugin-exec: ${path} must destructure or bind dynamic ${entry.specifier} import explicitly`);
         continue;
       }
       for (const b of entry.named) {
@@ -675,8 +755,15 @@ export function validateStaticArchitecture(sourceFiles) {
         }
       }
     }
+    for (const binding of promisifyBindings) {
+      const target = binding.target;
+      const wrapsSafeExec = (ts.isIdentifier(target) && execLocals.has(target.text))
+        || (ts.isPropertyAccessExpression(target) && ts.isIdentifier(target.expression) && execAliases.has(target.expression.text) && SAFE_CHILD_PROCESS_EXPORTS.has(target.name.text));
+      if (wrapsSafeExec) execLocals.add(binding.local);
+    }
 
     // AST call-site checks (open flags, .listen host, child_process shell option).
+    const checksListenCalls = ALLOWED_PLUGIN_LISTEN_FILES.has(path) || importsListenModule;
     for (const callNode of calls) {
       const callee = callNode.expression;
       if (ts.isIdentifier(callee) && readOnlyOpenLocals.has(callee.text)) {
@@ -688,7 +775,7 @@ export function validateStaticArchitecture(sourceFiles) {
           errors.push(`plugin-write: ${path} calls ${callee.expression.text}.open() with non-read-only flags outside ALLOWED_PLUGIN_FS_WRITE_FILES`);
         }
       }
-      if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'listen') {
+      if (checksListenCalls && ts.isPropertyAccessExpression(callee) && callee.name.text === 'listen') {
         const listenErr = checkListenCall(callNode);
         if (listenErr) errors.push(`plugin-listen: ${path} has unsafe listener bind: ${listenErr}`);
       }
@@ -778,7 +865,8 @@ export function repositoryGitEnvironment(environment = process.env) {
   return Object.fromEntries(Object.entries(environment).filter(([name]) => !locations.has(name.toUpperCase())));
 }
 
-export function readRepository(root = defaultRoot) {
+export function readRepository(root = defaultRoot, options = {}) {
+  const { manifestsOnly = false } = options;
   root = resolve(root);
   const rootPackage = readJSON(root, 'package.json');
   const trackedFiles = execFileSync('git', ['-C', root, 'ls-files', '-z'], {
@@ -809,27 +897,48 @@ export function readRepository(root = defaultRoot) {
     pluginLocale: readLocale(root, 'packages/plugin/locale'),
     trackedFiles,
     presentFiles,
-    sourceFiles: readSourceFiles(root),
+    ...(manifestsOnly ? {} : { sourceFiles: readSourceFiles(root) }),
   };
 }
 
-export function checkRepository(root = defaultRoot) {
-  return validateRepositoryContracts(readRepository(root));
+export function checkRepository(root = defaultRoot, options = {}) {
+  return validateRepositoryContracts(readRepository(root, options));
+}
+
+function parseCliArgs(args) {
+  let root = defaultRoot;
+  let seenRoot = false;
+  let manifestsOnly = false;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--manifests-only' && !manifestsOnly) {
+      manifestsOnly = true;
+    } else if (args[i] === '--root' && !seenRoot && args[i + 1] && !args[i + 1].startsWith('--')) {
+      seenRoot = true;
+      root = args[++i];
+    } else {
+      return null;
+    }
+  }
+  return { root, manifestsOnly };
 }
 
 function main(args) {
-  if (args.length !== 0 && !(args.length === 2 && args[0] === '--root' && args[1])) {
-    console.error('Usage: node scripts/check-repository-contracts.mjs [--root <repository>]');
+  const parsed = parseCliArgs(args);
+  if (!parsed) {
+    console.error('Usage: node scripts/check-repository-contracts.mjs [--root <repository>] [--manifests-only]');
     process.exitCode = 2;
     return;
   }
   try {
-    const errors = checkRepository(args[1] ?? defaultRoot);
+    const errors = checkRepository(parsed.root, { manifestsOnly: parsed.manifestsOnly });
     if (errors.length) {
       console.error(`Repository contracts failed (${errors.length}):\n${errors.map((error) => `- ${error}`).join('\n')}`);
       process.exitCode = 1;
     } else {
-      console.log('Repository contracts passed (manifests, exports, locales, peers, iOS config, tracked files, static architecture).');
+      const scope = parsed.manifestsOnly
+        ? 'manifests, exports, locales, peers, iOS config, tracked files'
+        : 'manifests, exports, locales, peers, iOS config, tracked files, static architecture';
+      console.log(`Repository contracts passed (${scope}).`);
     }
   } catch (error) {
     console.error(`Repository contracts could not be read: ${error.message}`);

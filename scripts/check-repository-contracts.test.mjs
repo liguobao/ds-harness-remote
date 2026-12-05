@@ -92,12 +92,8 @@ void test('root manifest: enforces forbidden fields, exact exports targets, and 
     ['allows private false', (s) => { s.rootPackage.private = false; }],
     ['rejects repository.directory', (s) => { s.rootPackage.repository.directory = 'packages/plugin'; }, /root:.*repository\.directory/],
     ['rejects non-object manifest', (s) => { s.rootPackage = null; }, /root:.*object/],
-    ['rejects wrong main', (s) => { s.rootPackage.main = './dist/index.js'; }, /root:.*main/],
     ['rejects wrong types', (s) => { s.rootPackage.types = './index.d.ts'; }, /root:.*types/],
-    ['rejects missing bin', (s) => { delete s.rootPackage.bin['ds-harness-remote']; }, /root:.*bin/],
-    ['rejects wrong dsh.bundle.patch', (s) => { s.rootPackage.dsh.bundle.patch = './other.yml'; }, /root:.*dsh\.bundle\.patch/],
     ['rejects wrong "." export default', (s) => { s.rootPackage.exports['.'].default = './dist/index.js'; }, /root:.*exports\["\."\]/],
-    ['rejects wrong "./client" export target', (s) => { s.rootPackage.exports['./client'] = './packages/plugin/dist/client.js'; }, /root:.*exports\["\.\/client"\]/],
     ['rejects missing "./icon" export', (s) => { delete s.rootPackage.exports['./icon']; }, /root:.*exports\["\.\/icon"\]/],
     ['rejects untracked export target file (public.d.ts)', (s) => { s.trackedFiles = s.trackedFiles.filter((f) => f !== 'packages/plugin/public.d.ts'); }, /tracked: required root export\/install file must be tracked: packages\/plugin\/public\.d\.ts/],
     ['rejects missing-on-disk export target file (icon.png)', (s) => { s.presentFiles.delete('icon.png'); }, /tracked: required root export\/install file is missing on disk: icon\.png/],
@@ -228,6 +224,9 @@ void test('static architecture: plugin listen allowlist and .listen() host valid
   assertCases([
     ['rejects createServer outside allowlist', (s) => { s.sourceFiles.set('packages/plugin/src/rogue.ts', 'import { createServer } from "node:http"\ncreateServer()\n'); }, /plugin-listen:/],
     ['rejects WebSocketServer outside allowlist', (s) => { s.sourceFiles.set('packages/plugin/src/rogue.ts', 'import { WebSocketServer } from "ws"\nnew WebSocketServer()\n'); }, /plugin-listen:/],
+    ['rejects dynamic import("ws") outside allowlist', (s) => { s.sourceFiles.set('packages/plugin/src/rogue.ts', 'const { WebSocketServer } = await import("ws")\nnew WebSocketServer()\n'); }, /plugin-listen:.*dynamically import ws/],
+    ['rejects require("ws") outside allowlist', (s) => { s.sourceFiles.set('packages/plugin/src/rogue.ts', 'const ws = require("ws")\nnew ws.WebSocketServer()\n'); }, /plugin-listen:.*dynamically import ws/],
+    ['rejects namespace ws.WebSocketServer outside allowlist', (s) => { s.sourceFiles.set('packages/plugin/src/rogue.ts', 'import * as ws from "ws"\nnew ws.WebSocketServer()\n'); }, /plugin-listen:.*ws\.WebSocketServer/],
     ['rejects ternary http/https createServer', (s) => { s.sourceFiles.set('packages/plugin/src/rogue.ts', 'import http from "node:http"\nimport https from "node:https"\n(secure ? http : https).createServer()\n'); }, /plugin-listen:/],
     ['rejects .listen(0) without host', (s) => { s.sourceFiles.set('packages/plugin/src/loopback-preview.ts', 'server.listen(0)\n'); }, /plugin-listen:.*omits explicit host/],
     ['rejects .listen(0, 511) numeric backlog without host', (s) => { s.sourceFiles.set('packages/plugin/src/loopback-preview.ts', 'server.listen(0, 511)\n'); }, /plugin-listen:.*omits explicit host/],
@@ -235,10 +234,11 @@ void test('static architecture: plugin listen allowlist and .listen() host valid
     ['rejects .listen(0, "0.0.0.0") wildcard', (s) => { s.sourceFiles.set('packages/plugin/src/loopback-preview.ts', 'server.listen(0, "0.0.0.0")\n'); }, /plugin-listen:.*wildcard/],
     ['rejects .listen({ port: 0, host: "::" }) wildcard', (s) => { s.sourceFiles.set('packages/plugin/src/dsh-web-lan.ts', 'server.listen({ port: 0, host: "::" })\n'); }, /plugin-listen:.*wildcard/],
     ['rejects .listen({ port: 0, host: undefined })', (s) => { s.sourceFiles.set('packages/plugin/src/dsh-web-lan.ts', 'server.listen({ port: 0, host: undefined })\n'); }, /plugin-listen:.*wildcard/],
-    ['allows explicit loopback/address listen and client-only http/https', (s) => {
+    ['allows explicit listen, client-only ws/http, member names, and non-network .listen()', (s) => {
       s.sourceFiles.set('packages/plugin/src/loopback-preview.ts', 'import { createServer } from "node:http"\ncreateServer().listen(0, "127.0.0.1", () => {})\n');
       s.sourceFiles.set('packages/plugin/src/dsh-web-lan.ts', 'import { createServer } from "node:http"\ncreateServer().listen({ host: address, port: 0 })\n');
-      s.sourceFiles.set('packages/plugin/src/outbound.ts', 'import type { Server } from "node:http"\nimport { request } from "node:http"\nexport type S = Server\nrequest("http://127.0.0.1")\n');
+      s.sourceFiles.set('packages/plugin/src/outbound.ts', 'import type { Server } from "node:http"\nimport http from "node:http"\nimport * as ws from "ws"\nexport interface Cfg { http: string }\nexport type S = Server\nhttp.request("http://127.0.0.1")\nnew ws.WebSocket("ws://127.0.0.1")\n');
+      s.sourceFiles.set('packages/plugin/src/observer.ts', 'export function subscribe(store: { listen(cb: () => void): void }) { store.listen(() => {}) }\n');
     }],
   ]);
 });
@@ -247,11 +247,16 @@ void test('static architecture: plugin child_process allowlist and shell option 
   assertCases([
     ['rejects child_process outside allowlist', (s) => { s.sourceFiles.set('packages/plugin/src/rogue.ts', 'import { spawn } from "node:child_process"\nspawn("ls", [])\n'); }, /plugin-exec:/],
     ['rejects exec/execSync/fork even in allowlisted file', (s) => { s.sourceFiles.set('packages/plugin/src/workspace-git.ts', 'import { exec } from "node:child_process"\nexec("git status")\n'); }, /plugin-exec:.*shell\/fork/],
+    ['rejects destructured dynamic exec in allowlisted file', (s) => { s.sourceFiles.set('packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts', 'const { exec } = await import("node:child_process")\nexec("sqlite3")\n'); }, /plugin-exec:.*shell\/fork/],
+    ['rejects destructured dynamic default.exec in allowlisted file', (s) => { s.sourceFiles.set('packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts', 'const { default: cp } = await import("node:child_process")\ncp.exec("sqlite3")\n'); }, /plugin-exec:.*cp\.exec/],
+    ['rejects unbound dynamic child_process import in allowlisted file', (s) => { s.sourceFiles.set('packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts', '(await import("node:child_process")).exec("sqlite3")\n'); }, /plugin-exec:.*destructure or bind/],
     ['rejects shell: true on spawn', (s) => { s.sourceFiles.set('packages/plugin/src/workspace-git.ts', 'import { spawn } from "node:child_process"\nspawn("git", [], { shell: true })\n'); }, /plugin-exec:.*shell option/],
     ['rejects shell: "/bin/sh" string path on execFile', (s) => { s.sourceFiles.set('packages/plugin/src/workspace-git.ts', 'import { execFile } from "node:child_process"\nexecFile("git", [], { shell: "/bin/sh" })\n'); }, /plugin-exec:.*shell option/],
+    ['rejects shell: true through promisify(execFile) alias', (s) => { s.sourceFiles.set('packages/plugin/src/worktree-route-guard.ts', 'import { execFile } from "node:child_process"\nimport { promisify } from "node:util"\nconst run = promisify(execFile)\nawait run("git", ["status"], { shell: true })\n'); }, /plugin-exec:.*shell option/],
     ['rejects dynamic/shorthand shell option', (s) => { s.sourceFiles.set('packages/plugin/src/workspace-git.ts', 'import { spawn } from "node:child_process"\nspawn("git", [], { shell })\n'); }, /plugin-exec:.*shell option/],
-    ['allows argv-only spawn with shell: false/undefined and type-only anywhere', (s) => {
+    ['allows argv-only spawn/promisify/dynamic execFile and type-only anywhere', (s) => {
       s.sourceFiles.set('packages/plugin/src/workspace-git.ts', 'import { spawn } from "node:child_process"\nspawn("git", ["status"], { shell: false })\nspawn("git", ["status"], { shell: undefined })\n');
+      s.sourceFiles.set('packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts', 'const { execFile } = await import("node:child_process")\nconst { promisify } = await import("node:util")\nconst run = promisify(execFile)\nawait run("sqlite3", ["db"], { windowsHide: true })\n');
       s.sourceFiles.set('packages/plugin/src/acp/adapters/cursor-process.ts', 'import type { ChildProcessWithoutNullStreams } from "node:child_process"\nexport type P = ChildProcessWithoutNullStreams\n');
     }],
   ]);
@@ -343,6 +348,9 @@ void test('reader/CLI: real Git index, locale drift, unstaged target deletion, a
   const ok = cli(root);
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(ok.stdout, /Repository contracts passed/);
+  const manifestsOk = cli(root, '--manifests-only');
+  assert.equal(manifestsOk.status, 0, manifestsOk.stderr);
+  assert.doesNotMatch(manifestsOk.stdout, /static architecture/);
 
   // Staging forbidden artifact fails CLI with exit 1.
   git(root, 'add', '-f', '--', 'node_modules/untracked/index.js');
