@@ -97,6 +97,42 @@ export function HeaderBlurBackdrop() {
   )
 }
 
+/**
+ * Frosted glass backdrop for in-screen floating surfaces (drawer overlays,
+ * trajectory veil, floating chips). Renders a `BlurView` recording `blurTarget`
+ * plus the familiar translucent scrim, mirroring `HeaderBlurBackdrop` but with
+ * a lighter default scrim so layered content stays readable. Android 11 and
+ * below degrade to the scrim alone (no blur), same as the header path.
+ * The `BlurView` must stay a sibling of — never inside — its blur target.
+ */
+export function GlassBackdrop({ blurTarget, intensity = 40, style }: {
+  blurTarget: RefObject<View | null>
+  intensity?: number
+  style?: StyleProp<ViewStyle>
+}) {
+  const { colors, scheme } = useTheme()
+  return (
+    <>
+      <BlurView
+        blurTarget={blurTarget}
+        blurMethod="dimezisBlurViewSdk31Plus"
+        intensity={intensity}
+        tint={scheme === 'dark' ? 'dark' : 'light'}
+        style={[StyleSheet.absoluteFill, { overflow: 'hidden' }, style]}
+        pointerEvents="none"
+      />
+      <View
+        style={[
+          StyleSheet.absoluteFill,
+          { backgroundColor: hexToRgba(colors.background, scheme === 'dark' ? 0.55 : 0.68) },
+          style,
+        ]}
+        pointerEvents="none"
+      />
+    </>
+  )
+}
+
 /** Height of the overlaid header that scrollable content must pad its top by; 0 outside a `BlurHeaderFrame`. */
 export function useHeaderInset(): number {
   return useContext(HeaderInsetContext)
