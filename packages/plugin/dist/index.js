@@ -128762,6 +128762,14 @@ function hasRetainedImage(message) {
   if (!Array.isArray(content)) return false;
   return content.some((block) => block !== null && typeof block === "object" && block.type === "image" && block.offloaded !== true);
 }
+function isTerminalChunk(chunk) {
+  return chunk !== null && typeof chunk === "object" && chunk.type === "finish";
+}
+function isAttachmentGone(chunk) {
+  if (!isTerminalChunk(chunk)) return false;
+  const reason = chunk.reason;
+  return reason?.kind === "error" && reason.failure?.code === "ATTACHMENT_NOT_FOUND";
+}
 var streamCounter = 0;
 function nextStreamId() {
   streamCounter += 1;
@@ -128869,6 +128877,21 @@ var RemoteModelAdapter = class extends LlmAdapter {
    */
   remappedAttachments = /* @__PURE__ */ new Map();
   /**
+   * Drop cached Host references so the next attempt re-copies the bytes.
+   *
+   * The Host stores images in a content-addressed attachment store it may
+   * reclaim; a cached reference then points at an object that no longer exists,
+   * and every later call on the same conversation would fail. Clearing makes
+   * the next attempt re-upload, which content addressing collapses back onto
+   * the same object when it does still exist.
+   */
+  forgetRemappedAttachments() {
+    if (this.remappedAttachments.size === 0) return;
+    const count = this.remappedAttachments.size;
+    this.remappedAttachments.clear();
+    this.logger?.info("model-share: dropped cached attachment references", { count });
+  }
+  /**
    * Replace local image references with ones the lending Host can resolve.
    *
    * A message's image block carries an `ImageAttachmentRef` whose
@@ -128922,7 +128945,41 @@ var RemoteModelAdapter = class extends LlmAdapter {
     }
     return rewritten ?? messages;
   }
+  /**
+   * Run one borrowed call, retrying once if the Host reports that an image it
+   * was told to use no longer exists.
+   *
+   * Cached references are keyed by this machine's attachment id, and the Host's
+   * stored copy may be reclaimed. When that happens the Host fails the call with
+   * `ATTACHMENT_NOT_FOUND`; dropping the cache and retrying re-uploads, and
+   * content addressing keeps it a no-op when the object still exists. Without
+   * this the whole conversation would fail on every later turn.
+   *
+   * A retry only happens when the first attempt produced nothing but that
+   * failure, so a partially delivered reply is never duplicated.
+   */
   async *stream(options) {
+    let retried = false;
+    for (; ; ) {
+      const produced = [];
+      for await (const chunk of this.streamOnce(options)) {
+        produced.push(chunk);
+        if (!isTerminalChunk(chunk)) {
+          for (const buffered of produced) yield buffered;
+          produced.length = 0;
+        }
+      }
+      if (produced.length === 0) return;
+      if (!retried && produced.length === 1 && isAttachmentGone(produced[0])) {
+        retried = true;
+        this.forgetRemappedAttachments();
+        continue;
+      }
+      for (const chunk of produced) yield chunk;
+      return;
+    }
+  }
+  async *streamOnce(options) {
     const route = this.resolveRoute(options.model);
     if (route === void 0) {
       this.transport.onStale?.("model-missing");

@@ -635,6 +635,85 @@ describe('image attachment remapping', () => {
     expect(opened).toHaveLength(0)
   })
 
+  it('re-uploads once when the Host lost its copy of the image', async () => {
+    // The Host may reclaim its stored copy; a cached reference then points at a
+    // missing object and every later turn would fail. Dropping the cache and
+    // retrying must recover the call instead.
+    let copies = 0
+    let opens = 0
+    const opened: Array<{ messages: unknown[] }> = []
+    const adapter = new RemoteModelAdapter({
+      hostId: 'host-1',
+      hostName: 'Desk',
+      models: () => [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }],
+      list: async () => ({ enabled: true, models: [] }),
+      copyImage: async () => {
+        copies += 1
+        return { attachmentId: `sha256:copy-${copies}`, mediaType: 'image/png', bytes: 10, width: 1, height: 1 }
+      },
+      open: async (request: { streamId: string; messages: unknown[] }) => {
+        opens += 1
+        opened.push({ messages: request.messages })
+        return { streamId: request.streamId }
+      },
+      drain: async () => {
+        // First attempt: the Host no longer has the object it was told to use.
+        if (opens === 1) {
+          return {
+            chunks: [],
+            done: true,
+            finished: { reason: 'error', failure: { code: 'ATTACHMENT_NOT_FOUND', message: 'Attachment object is missing.' } },
+          }
+        }
+        return { chunks: [{ type: 'finish', reason: { kind: 'stop' } } as StreamChunk], done: true, finished: { reason: 'stop' } }
+      },
+      close: async () => undefined,
+    })
+
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.stream({
+      provider: 'remote', model: 'p::m', messages: [imageMessage('sha256:local')],
+    } as never)) chunks.push(chunk)
+
+    // Retried exactly once, re-uploaded, and the reply came through.
+    expect(opens).toBe(2)
+    expect(copies).toBe(2)
+    expect(chunks.filter(chunk => chunk.type === 'finish')).toHaveLength(1)
+    expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
+    // The second attempt cites the freshly minted reference.
+    const retried = opened[1]!.messages as Array<{ content: Array<{ attachment: { attachmentId: string } }> }>
+    expect(retried[0]!.content[0]!.attachment.attachmentId).toBe('sha256:copy-2')
+  })
+
+  it('does not retry a different failure and surfaces it unchanged', async () => {
+    // Only a lost attachment is recoverable; everything else must reach the
+    // caller as-is rather than being retried behind its back.
+    let opens = 0
+    const adapter = new RemoteModelAdapter({
+      hostId: 'host-1',
+      hostName: 'Desk',
+      models: () => [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }],
+      list: async () => ({ enabled: true, models: [] }),
+      copyImage: async () => ({ attachmentId: 'sha256:copy', mediaType: 'image/png', bytes: 10, width: 1, height: 1 }),
+      open: async (request: { streamId: string }) => { opens += 1; return { streamId: request.streamId } },
+      drain: async () => ({
+        chunks: [],
+        done: true,
+        finished: { reason: 'error', failure: { code: 'QUOTA', message: 'quota exceeded' } },
+      }),
+      close: async () => undefined,
+    })
+
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.stream({
+      provider: 'remote', model: 'p::m', messages: [imageMessage('sha256:local')],
+    } as never)) chunks.push(chunk)
+
+    expect(opens).toBe(1)
+    expect(chunks).toHaveLength(1)
+    expect(chunks[0]).toMatchObject({ type: 'finish', reason: { kind: 'error', failure: { code: 'QUOTA', message: 'quota exceeded' } } })
+  })
+
   it('replaces a local image reference with the Host reference as returned', async () => {
     // A local attachmentId is a handle into this machine's storage; the Host
     // cannot resolve it and would answer ATTACHMENT_NOT_FOUND. The Host's whole
