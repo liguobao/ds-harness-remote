@@ -1,4 +1,11 @@
-import { useWindowDimensions } from 'react-native'
+import { Platform, useWindowDimensions } from 'react-native'
+
+/** Keep iPad window controls clear of the app's leading header actions. */
+export function resolveTopInset(insetsTop: number): number {
+  return Platform?.OS === 'ios' && Boolean((Platform as { isPad?: boolean } | undefined)?.isPad)
+    ? Math.max(insetsTop, 36)
+    : insetsTop
+}
 
 /**
  * Window heights below this are landscape phones (and other vertically

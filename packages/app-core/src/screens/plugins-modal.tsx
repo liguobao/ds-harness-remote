@@ -33,6 +33,7 @@ import {
 import { sessionToolsError } from './session-tools-error'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { continuousRadius, monoFontFamily } from '../ui/platform-style'
+import { resolveTopInset } from '../ui/responsive'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 
@@ -46,6 +47,7 @@ export function PluginsModal({ visible, onClose }: PluginsModalProps) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const insets = useSafeAreaInsets()
+  const topInset = resolveTopInset(insets.top)
   const [inventory, setInventory] = useState<PluginInventory>()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string>()
@@ -194,7 +196,7 @@ export function PluginsModal({ visible, onClose }: PluginsModalProps) {
 
   return (
     <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={() => bundle === undefined ? onClose() : setSelected(undefined)}>
-      <View style={[styles.container, { paddingTop: Platform.OS === 'ios' && Platform.isPad ? Math.max(insets.top, 44) : insets.top, paddingBottom: insets.bottom }]}>
+      <View style={[styles.container, { paddingTop: Platform.OS === 'ios' && Platform.isPad ? Math.max(topInset, 44) : topInset, paddingBottom: insets.bottom }]}>
         {header}
         {body}
       </View>

@@ -64,6 +64,7 @@ import {
   DRAWER_FULL_CONTENT_MAX_WIDTH,
   WINDOW_SIZE_MEDIUM,
   drawerWidthForWindow,
+  resolveTopInset,
   useResponsiveLayout,
 } from '../ui/responsive'
 import { SheetModal } from '../ui/sheet'
@@ -2180,10 +2181,10 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
                   Keyboard.dismiss()
                   onOpenSettings()
                 }}
-                hitSlop={inline ? { top: 8, bottom: 8 } : { top: 4, bottom: 4, left: 2, right: 4 }}
+                hitSlop={inline ? { top: 8, bottom: 8 } : undefined}
                 style={({ pressed }) => [inline ? styles.inlineToolSlot : styles.footerSettingsBtn, pressed && styles.pressedBg]}
               >
-                <Settings size={17} color={colors.ink} strokeWidth={1.9} />
+                <Settings size={18} color={colors.ink} strokeWidth={1.9} />
               </Pressable>
             )}
           </View>
@@ -2614,6 +2615,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
   const { scheme } = useTheme()
   const styles = useThemedStyles(createStyles)
   const insets = useSafeAreaInsets()
+  const topInset = resolveTopInset(insets.top)
 
   // 手势与抽屉动画。宽窗口下抽屉宽度封顶（DRAWER_MAX_WIDTH），手机仍全宽。
   // 不可关闭态（冷启动/切 Host）保持全宽背景并用居中列限宽，避免右侧露出
@@ -2947,7 +2949,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
 
   if (inline) {
     return (
-      <View style={[styles.drawer, styles.inlineDrawer, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      <View style={[styles.drawer, styles.inlineDrawer, { paddingTop: topInset, paddingBottom: insets.bottom }]}>
         {body}
         <BotTeamLoadBridge enabled={visible && botTabActive} />
         <BotModalsGate visible={visible} />
@@ -3001,7 +3003,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
           <View
             style={[
               styles.drawerClip,
-              { paddingTop: insets.top, paddingBottom: insets.bottom },
+              { paddingTop: topInset, paddingBottom: insets.bottom },
               cappedDrawer && styles.drawerClipCapped,
             ]}
           >
@@ -3222,9 +3224,11 @@ const createStyles = (colors: ThemeColors) =>
     hostFooterDot: { width: 6, height: 6, borderRadius: 3 },
     hostFooterStatusText: { ...type.caption, fontSize: 12, color: colors.muted },
     footerSettingsBtn: {
-      width: 40,
-      height: 40,
+      width: 44,
+      height: 44,
       borderRadius: radius.pill,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.separator,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: colors.card,

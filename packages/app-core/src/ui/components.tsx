@@ -20,6 +20,7 @@ import { continuousRadius, elevationStyle, monoFontFamily } from './platform-sty
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTheme, type ThemeColors } from './theme-context'
 import { useThemedStyles } from './use-themed-styles'
+import { resolveTopInset } from './responsive'
 import { strings as zhCN } from '../locales/i18n'
 
 export function Screen({ children, scroll = true, refreshing = false, onRefresh, scrollRef, fill = false }: {
@@ -117,7 +118,7 @@ export function BlurHeaderFrame({ header, children, inset = false, hasHeaderChip
   const styles = useThemedStyles(createStyles)
   const blurTarget = useRef<View>(null)
   // Seeded with the single-line TopBar minimum until the header measures.
-  const [height, setHeight] = useState((hasHeaderChip ? FLOATING_CHIP_HEIGHT + 2 * spacing.xs : 56) + insets.top)
+  const [height, setHeight] = useState((hasHeaderChip ? FLOATING_CHIP_HEIGHT + 2 * spacing.xs : 56) + resolveTopInset(insets.top))
   const contentInset = inset ? 0 : height
   return (
     <View style={styles.screen}>
@@ -169,6 +170,7 @@ export function TopBar({
   titleLines?: number
 }) {
   const insets = useSafeAreaInsets()
+  const topInset = resolveTopInset(insets.top)
   const { colors, scheme } = useTheme()
   // Inside a BlurHeaderFrame the bar frosts the content beneath it instead of painting a surface.
   const blurTarget = useContext(HeaderBlurTargetContext)
@@ -186,7 +188,7 @@ export function TopBar({
     <View
       style={[
         styles.topBar,
-        { paddingTop: insets.top + spacing.xs, minHeight: 56 + insets.top },
+        { paddingTop: topInset + spacing.xs, minHeight: 56 + topInset },
         tallerBar && styles.topBarWithSubtitle,
         blurTarget !== undefined && styles.topBarBlurred,
       ]}
