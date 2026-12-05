@@ -1,6 +1,15 @@
 # Repository Guide for Agents
 
-全局硬约束与按需索引。目录、构建与校验命令见 [CONTRIBUTING.zh.md](CONTRIBUTING.zh.md)，专题见 [docs/README.md](docs/README.md)；清单、跟踪产物、locale 同步与静态隔离/白名单由 CI 门禁执行。
+全局硬约束与执行门禁。目录、构建与校验命令见 [CONTRIBUTING.zh.md](CONTRIBUTING.zh.md)，专题见 [docs/README.md](docs/README.md)；清单、跟踪产物、locale 同步与静态隔离/白名单由 CI 门禁执行。
+
+## 任务完成门禁
+
+按「理解约束 → 修改代码 → 本地验证 → 提交 → CI 验证 → 修复闭环」执行。验证命令复用 [CONTRIBUTING.zh.md](CONTRIBUTING.zh.md) 与 `.github/workflows/`，按影响范围选择最小充分验证，不要求每次全仓构建：
+
+1. **改前核对**：按文末「修改前必读文档」先读对应专题规范，识别受影响的包、平台与依赖。
+2. **改后验证**：按影响范围执行契约检查、类型检查、相关测试、lint 与必要构建；涉及插件或共享包时确认生成产物同步更新；涉及移动端时区分 Node 单测与真实原生验证。
+3. **提交前复核**：检查最终 `git diff`，排除无关修改、遗漏文件与意外生成产物；不得忽略已知失败，亦不得通过删除测试、跳过测试或放宽检查使 CI 通过。
+4. **PR 与 CI 闭环**：PR 创建后核查 CI 结果，定位并修复本次改动引起的失败，避免重复提交未经验证的补丁；无法执行的检查必须明确说明原因与未验证范围，不得虚报验证结果。
 
 ## 范围与构建陷阱
 
@@ -20,7 +29,7 @@
 
 ## Test Policy
 
-- 预算聚焦协议、加密/身份/重放、鉴权/锁/迁移、fail-closed/allowlist/异步压缩与传输状态机；禁纯展示 UI、文案或源码字符串匹配单测，禁 `skip`/`exclude`，多变体用 `scripts/test-scenarios.mjs` 矩阵；Node 单测不替代移动端原生验证。
+- 预算聚焦协议、加密/身份/重放、鉴权/锁/迁移、fail-closed/allowlist/异步压缩与传输状态机；禁纯展示 UI、文案或源码字符串匹配单测，多变体用 `scripts/test-scenarios.mjs` 矩阵。
 
 ## 修改前必读文档
 
