@@ -758,6 +758,29 @@ describe('host attachment intake', () => {
       .rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
   })
 
+  it('bounds how much one connection can accumulate', async () => {
+    // A per-call size limit says nothing about repeated calls: without a budget
+    // an authenticated peer could keep writing images into this Host.
+    const host = hostWith({ saveImage: async () => ({ attachmentId: `sha256:${Math.random()}` }) })
+    // The file-count budget is 4 per connection.
+    for (let i = 0; i < 4; i++) {
+      await expect(host.attach({ mediaType: 'image/png', data: png })).resolves.toBeDefined()
+    }
+    await expect(host.attach({ mediaType: 'image/png', data: png }))
+      .rejects.toMatchObject({ code: 'RATE_LIMITED' })
+  })
+
+  it('drops intake bookkeeping when the connection closes', async () => {
+    // A reconnect must start with a clean budget rather than inheriting a spent
+    // one, and the entries must not outlive the relationship that justified them.
+    const host = hostWith({ saveImage: async () => ({ attachmentId: `sha256:${Math.random()}` }) })
+    for (let i = 0; i < 4; i++) await host.attach({ mediaType: 'image/png', data: png })
+    await expect(host.attach({ mediaType: 'image/png', data: png })).rejects.toMatchObject({ code: 'RATE_LIMITED' })
+
+    host.closeAll()
+    await expect(host.attach({ mediaType: 'image/png', data: png })).resolves.toBeDefined()
+  })
+
   it('reports an unsupported store instead of pretending to store', async () => {
     const host = hostWith({})
     await expect(host.attach({ mediaType: 'image/png', data: png }))

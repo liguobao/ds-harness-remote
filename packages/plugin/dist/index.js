@@ -94880,10 +94880,12 @@ var ClientModeRuntime = class {
           );
         }
         const connection = await acquire();
+        const attachSignal = signal === void 0 ? connection.signal : AbortSignal.any([signal, connection.signal]);
+        signal?.throwIfAborted();
         const result = await connection.remote.client.rpc("model.share.attach", {
           mediaType: stored.ref.mediaType,
           data: Buffer.from(stored.data).toString("base64")
-        }, connection.signal);
+        }, attachSignal);
         if (typeof result?.image?.attachmentId !== "string") {
           const detail = typeof result?.message === "string" ? ` ${result.message}` : "";
           throw new ClientModeError("INVALID_MESSAGE", `The lending Host could not store the image.${detail}`);
@@ -124230,6 +124232,9 @@ var MAX_BUFFERED_BYTES = 512 * 1024;
 var MAX_BUFFERED_CHUNKS = 512;
 var MAX_RETAINED_STREAMS = 32;
 var STREAM_IDLE_MS = 6e4;
+var MAX_ATTACH_FILES = 4;
+var MAX_ATTACH_TOTAL_BYTES = 64 * 1024 * 1024;
+var ATTACH_RETENTION_MS = 24 * 60 * 60 * 1e3;
 function providerFailure(value) {
   const outer = value !== null && typeof value === "object" ? value : {};
   const nested = outer.failure !== null && typeof outer.failure === "object" ? outer.failure : outer;
@@ -124297,6 +124302,15 @@ var ModelShareHost = class {
   streams = /* @__PURE__ */ new Map();
   pending = /* @__PURE__ */ new Map();
   /**
+   * Attachments this connection copied in, newest last.
+   *
+   * Kept per Host instance (one authenticated connection) so the budget and the
+   * 24h sweep are bounded by what this peer actually pushed, and cleared with
+   * the connection: a write accepted here must not outlive the relationship
+   * that justified it.
+   */
+  attachedImages = /* @__PURE__ */ new Map();
+  /**
    * `model.share.attach` — store one image on this machine and return its
    * reference.
    *
@@ -124325,9 +124339,33 @@ var ModelShareHost = class {
     const request2 = attachRequestSchema.parse(params);
     const data2 = Buffer.from(request2.data, "base64");
     if (data2.byteLength === 0) throw new RpcError("INVALID_MESSAGE", "The image is empty.");
+    this.sweepAttachments();
+    if (this.attachedImages.size >= MAX_ATTACH_FILES) {
+      throw new RpcError("RATE_LIMITED", "This Host already holds the maximum number of borrowed images for this connection.", void 0, true);
+    }
+    let total = 0;
+    for (const entry of this.attachedImages.values()) total += entry.bytes;
+    if (total + data2.byteLength > MAX_ATTACH_TOTAL_BYTES) {
+      throw new RpcError("RATE_LIMITED", "This Host is holding too many borrowed image bytes for this connection.", void 0, true);
+    }
     const ref = await store.saveImage({ data: data2, mediaType: request2.mediaType });
+    this.attachedImages.set(String(ref.attachmentId), { bytes: data2.byteLength, at: Date.now() });
     this.logger?.info("model-share: attachment stored", { bytes: data2.byteLength });
     return { image: { attachmentId: String(ref.attachmentId) } };
+  }
+  /**
+   * Forget intake entries older than the retention window.
+   *
+   * This drops the bookkeeping, which is what bounds the quota; the stored
+   * objects belong to the Host's content-addressed attachment store, which owns
+   * its own lifecycle. The point here is that a peer cannot keep a slide of
+   * stale entries occupying its budget forever.
+   */
+  sweepAttachments() {
+    const cutoff = Date.now() - ATTACH_RETENTION_MS;
+    for (const [id7, entry] of this.attachedImages) {
+      if (entry.at < cutoff) this.attachedImages.delete(id7);
+    }
   }
   /** Whether remote devices may use this Host's resources at all. */
   lendingAllowed() {
@@ -124689,6 +124727,7 @@ var ModelShareHost = class {
       this.streams.get(streamId)?.abort.abort();
       this.release(streamId);
     }
+    this.attachedImages.clear();
     try {
       this.onClosed?.();
     } catch {

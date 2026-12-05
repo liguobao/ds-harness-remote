@@ -317,7 +317,6 @@ export class ClientModeRuntime {
           )
         }
 
-
         const connection = await acquire()
         // `model.share.attach` stores the bytes in the Host's own attachment
         // store. It exists because the Host's user-facing upload route resolves
@@ -325,10 +324,19 @@ export class ClientModeRuntime {
         // on the Host — so that route would reject every image. Base64 travels
         // on the encrypted channel and is bounded by the same message limit as
         // any other plugin call.
+        //
+        // The call is cancelled by either side: the caller's signal (this model
+        // call was abandoned) or the connection going away. A cancel while the
+        // RPC is in flight stops this side immediately; the Host may still finish
+        // its own write, which its intake budget and retention sweep account for.
+        const attachSignal = signal === undefined
+          ? connection.signal
+          : AbortSignal.any([signal, connection.signal])
+        signal?.throwIfAborted()
         const result = await connection.remote.client.rpc('model.share.attach', {
           mediaType: stored.ref.mediaType,
           data: Buffer.from(stored.data).toString('base64'),
-        }, connection.signal) as { image?: { attachmentId?: unknown }; code?: unknown; message?: unknown }
+        }, attachSignal) as { image?: { attachmentId?: unknown }; code?: unknown; message?: unknown }
         if (typeof result?.image?.attachmentId !== 'string') {
           const detail = typeof result?.message === 'string' ? ` ${result.message}` : ''
           throw new ClientModeError('INVALID_MESSAGE', `The lending Host could not store the image.${detail}`)

@@ -119,7 +119,7 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 - `packages/plugin/src/plugin-route-bridge.ts`（并与 `HarnessRemoteBridge` `dsBot/call` 共享白名单与脱敏边界）仅放行 `api/session/uploadFileBinary`、受限 `plugin/git-worktree/worktree` 与 `packages/plugin/tests/fixtures/ds-bot-v0.4.6-endpoints.json` 178 端点 + 旧版兼容（pre-DS-Bot：`btw`/`btw-cancel`/`room-continue`/`bot-new-part`/`bot-open-part`；<0.4.6：`provider-models-save`）：
   - 保持固定 30s 预算与不重放 mutation（`localDsBotCall` 仅在终端不可用错误码时进入 30s 冷却并回落 HTTP）；拒绝 `dsh-update-install`、`phone-*` 与电脑控制专有端点。
   - 请求校验 `approval-answer.choice` 仅限 `'allow'|'reject'`、拒绝 `image.parent` 并剥离 `set-prefs` 桌面外观键；响应剥离 `folders.data` 与 `state` 敏感/桌面私有字段，其余业务校验交认证后 DS-Bot handler 执行。
-- 仅七类受限写入例外（禁通用 fs 写或远程桌面 RPC）：
+- 仅八类受限写入例外（禁通用 fs 写或远程桌面 RPC）：
   1. `workspace.upload(.lan).v1` 写会话验证根（排他 tmp+`fsync`+原子不覆盖；直连 1 GiB / 中继普通用户 20 MiB、有效会员 100 MiB，动态复检 `channel.mode`；LAN 限 `>=1 MiB`，发 `open` 后禁换通道重放）。
   2. 官方 `workspace/create` 递归建非根无 NUL 绝对目录；Harness 的 `directoryPicker/createDirectory` 仅在现有绝对父目录下排他创建一个子目录，不注册工作区。
   3. AGY 私有 `tmp` 图缓（PNG/JPEG/WebP/GIF，≤4×8 MiB / 总 512 MiB / 24h 清理）。
@@ -127,6 +127,7 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
   5. Remote Tools `remote_download_file` 写本机独立 `Downloads/dsh-remote-*`（≤50 MiB），操作仅内存去重，`unknown` 禁重发。
   6. `session.transfer.import.v1` 仅向目标 Harness 新建已验证的会话并归入现有工作区，通过其会话准备与持久化服务执行。
   7. `plugin/git-worktree/worktree` 只接受已注册的主 Git 仓库根目录，并只返回源仓库 `.dsh/gitworktree` 下的工作树目录。
+  8. `model-share.attach` 向借出方的附件存储写入借用调用所需的图片（仅受控设备、`host.enabled` 与共享集合同时成立时；单张受协商消息上限约束，每连接 ≤4 张 / 总 64 MiB，24h 清理记录，连接关闭即清空预算）。
 - `remote.history.compact.v1` 按连接配置且不改源记录（`compact-bot-round.ts` 保 `replies` 并标 `truncated: true`，128 Ki 字符预算）。
 - `/compact` 走 `packages/plugin/src/remote-compaction-operations.ts`：
   - `(deviceId, sessionId, requestId)` 幂等、同会话单活 `AGENT_BUSY`、全局 ≤32 `RATE_LIMITED`、30m 预算。
