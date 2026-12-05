@@ -2180,7 +2180,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
                   Keyboard.dismiss()
                   onOpenSettings()
                 }}
-                hitSlop={8}
+                hitSlop={inline ? { top: 8, bottom: 8 } : 8}
                 style={({ pressed }) => [inline ? styles.inlineToolSlot : styles.footerSettingsBtn, pressed && styles.pressedBg]}
               >
                 <Settings size={17} color={colors.ink} strokeWidth={1.9} />
@@ -3176,7 +3176,7 @@ const createStyles = (colors: ThemeColors) =>
     inlineHostNameRow: { flex: 1 },
     inlineToolbar: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator, paddingTop: spacing.xs },
     inlineToolSlot: {
-      flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center',
+      flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center',
       ...continuousRadius(Platform.OS === 'ios' ? radius.md : radius.pill),
     },
     hostFooterRight: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },

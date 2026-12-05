@@ -869,10 +869,22 @@ export function SettingsScreen({
   const styles = useThemedStyles(createStyles)
   const { contentMaxWidth, landscape, sheetMaxHeight, splitNav } = useResponsiveLayout()
   const [section, setSection] = useState<SettingsSection>('general')
+  const [sectionResetKey, setSectionResetKey] = useState(0)
   const [detailSubpage, setDetailSubpage] = useState<SettingsDetailSubpage>()
   const detailSubpageOpen = splitNav && detailSubpage !== undefined
   useEffect(() => {
-    if (!splitNav) setDetailSubpage(undefined)
+    if (!splitNav) {
+      setDetailSubpage(undefined)
+      return
+    }
+    setLanguagePickerOpen(false)
+    setActivityDockPickerOpen(false)
+    setQuickPromptActionPickerOpen(false)
+    setBusySendPickerOpen(false)
+    setDsBotSettingsOpen(false)
+    setAppearanceOpen(false)
+    setDiagnosticsOpen(false)
+    setAboutOpen(false)
   }, [splitNav])
   useEffect(() => {
     if (!active || !detailSubpageOpen) return
@@ -1319,6 +1331,7 @@ export function SettingsScreen({
                     <GroupRow first icon={sections[id].icon} label={sections[id].label} selected={selected}
                       chevron={false} onPress={() => {
                         setDetailSubpage(undefined)
+                        setSectionResetKey(value => value + 1)
                         setSection(id)
                       }} />
                   </View>
@@ -1336,7 +1349,7 @@ export function SettingsScreen({
           importantForAccessibility={detailSubpageOpen ? 'no-hide-descendants' : 'auto'}
         >
           {section === 'general' && (
-            <ChatAppearanceScreen active={active && !detailSubpageOpen} onBack={onBack} embeddedTitle={sectionTitle}>
+            <ChatAppearanceScreen active={active && !detailSubpageOpen} onBack={onBack} embeddedTitle={sectionTitle} sectionResetKey={sectionResetKey}>
               <GroupCard style={styles.settingsGeneralRows}>
                 {languageRow}
                 {statusBarRow}
@@ -1344,7 +1357,7 @@ export function SettingsScreen({
             </ChatAppearanceScreen>
           )}
           {section === 'bots' && (
-            <DsBotSettingsModal visible embeddedTitle={sectionTitle} active={active} onClose={onBack} />
+            <DsBotSettingsModal visible embeddedTitle={sectionTitle} sectionResetKey={sectionResetKey} active={active} onClose={onBack} />
           )}
           {section === 'logs' && <DiagnosticsScreen embedded onBack={onBack} />}
           {section === 'about' && <AboutScreen embedded onBack={onBack} />}
@@ -1392,7 +1405,7 @@ export function SettingsScreen({
         </View>
         {detailPicker !== undefined && (
           <View style={styles.settingsDetailSubpage}>
-            <BlurHeaderFrame inset header={<TopBar title={detailPicker.title} onBack={() => setDetailSubpage(undefined)} />}>
+            <BlurHeaderFrame inset hasHeaderChip header={<TopBar title={detailPicker.title} onBack={() => setDetailSubpage(undefined)} />}>
               <Screen key={detailSubpage}>
                 <View style={styles.settingsDetailColumn}>{detailPicker.rows()}</View>
               </Screen>

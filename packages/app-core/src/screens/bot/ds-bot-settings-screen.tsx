@@ -158,12 +158,14 @@ export function DsBotSettingsModal({
   initialTab,
   onClose,
   embeddedTitle,
+  sectionResetKey = 0,
   active = true,
 }: {
   visible: boolean
   initialTab?: DsBotSettingsTab
   onClose: () => void
   embeddedTitle?: string
+  sectionResetKey?: number
   active?: boolean
 }) {
   const { colors, scheme } = useTheme()
@@ -184,6 +186,9 @@ export function DsBotSettingsModal({
 
   const [subpage, setSubpage] = useState<DsBotSettingsTab | null>(initialTab ?? null)
   const embedded = embeddedTitle !== undefined
+  useEffect(() => {
+    if (embedded) setSubpage(null)
+  }, [embedded, sectionResetKey])
   useEffect(() => {
     if (!embedded || !visible || !active || subpage === null) return
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -578,6 +583,7 @@ export function DsBotSettingsModal({
       <View style={styles.root}>
         <BlurHeaderFrame
           inset={embedded}
+          hasHeaderChip={embedded}
           header={
             <TopBar
               title={activeTabItem?.label ?? embeddedTitle ?? s.bots.dsBotSettingsTitle}

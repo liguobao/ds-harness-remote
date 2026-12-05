@@ -98,10 +98,11 @@ function ThemeTile({ value, paletteId, label, selected, onPress }: {
   )
 }
 
-export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, children }: {
+export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sectionResetKey = 0, children }: {
   active?: boolean
   onBack: () => void
   embeddedTitle?: string
+  sectionResetKey?: number
   children?: ReactNode
 }) {
   const { colors, appearance } = useTheme()
@@ -117,8 +118,12 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, chi
   const [activePicker, setActivePicker] = useState<AppearancePickerKey | undefined>(undefined)
   const [scrolled, setScrolled] = useState(false)
   const scrolledRef = useRef(false)
-  const backStateRef = useRef({ active, activePicker, onBack })
-  backStateRef.current = { active, activePicker, onBack }
+  const backStateRef = useRef({ active, activePicker, embedded, onBack })
+  backStateRef.current = { active, activePicker, embedded, onBack }
+
+  useEffect(() => {
+    if (embedded) setActivePicker(undefined)
+  }, [embedded, sectionResetKey])
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -127,6 +132,7 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, chi
         setActivePicker(undefined)
         return true
       }
+      if (backStateRef.current.embedded) return false
       backStateRef.current.onBack()
       return true
     })
@@ -484,7 +490,7 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, chi
       {embedded ? (
         activePicker !== undefined && (
           <View style={[StyleSheet.absoluteFill, styles.flex]}>
-            <BlurHeaderFrame inset header={<TopBar title={pickerTitle} onBack={closePicker} />}>
+            <BlurHeaderFrame inset hasHeaderChip header={<TopBar title={pickerTitle} onBack={closePicker} />}>
               {pickerContent}
             </BlurHeaderFrame>
           </View>
