@@ -2986,7 +2986,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
             { opacity: overlayOpacity },
           ]}
         >
-          {backdropBlurTarget && <GlassBackdrop blurTarget={backdropBlurTarget} />}
+          {backdropBlurTarget && open && <GlassBackdrop blurTarget={backdropBlurTarget} />}
           <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" onPress={handleBackdropPress} />
         </Animated.View>
         <Animated.View
