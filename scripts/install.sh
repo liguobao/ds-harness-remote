@@ -139,8 +139,15 @@ if [[ -n "$managed_runtime" ]]; then
     done < "$profile_dir/node_modules/.modules.yaml"
     if [[ "$store_dir" = */v3 ]] || [[ "$profile_pnpm" =~ ^[0-9]+$ && "$profile_pnpm" -lt 12 ]]; then
       say "Rebuilding the ${DSH_PROFILE} profile with the private runtime pnpm 12."
-      rm -rf "$profile_dir/node_modules"
-      PATH="$managed_runtime/node/bin:$PATH" "$managed_runtime/harness/node_modules/.bin/pnpm" --dir "$profile_dir" install --no-frozen-lockfile
+      profile_backup=$profile_dir/node_modules.rebuild-$$
+      mv "$profile_dir/node_modules" "$profile_backup"
+      if PATH="$managed_runtime/node/bin:$PATH" "$managed_runtime/harness/node_modules/.bin/pnpm" --dir "$profile_dir" install --no-frozen-lockfile; then
+        rm -rf "$profile_backup"
+      else
+        rm -rf "$profile_dir/node_modules"
+        mv "$profile_backup" "$profile_dir/node_modules"
+        fail 'Rebuilding the profile failed; the previous node_modules was restored.'
+      fi
     fi
   fi
 fi
