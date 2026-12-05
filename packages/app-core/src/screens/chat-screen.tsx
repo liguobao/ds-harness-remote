@@ -50,9 +50,9 @@ import type {
   WorkspaceView
 } from '../types'
 import { AnimatedEllipsis } from '../ui/animated-ellipsis'
+import { BlurTargetView } from 'expo-blur'
 import { ChatImageProvider } from '../ui/chat-image'
 import { BlurHeaderFrame, GlassBackdrop, IconButton, TopBar } from '../ui/components'
-import { BlurTargetView } from 'expo-blur'
 import { KeyboardInset } from '../ui/keyboard-inset'
 import { decodeSessionMentionUri, markdownFilePath, MarkdownLinkProvider, openSafeExternalUrl, parseMarkdownBlocks } from '../ui/markdown'
 import { NavigationFocusProvider, useNavigationFocused } from '../ui/mention-popover'
@@ -1179,8 +1179,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   // Blur target recording the live conversation list; consumed by the
-  // trajectory overlay's frosted backdrop, the jump-to-latest glass chip and
-  // the mention backdrop. Must never contain a BlurView itself.
+  // trajectory overlay's frosted backdrop and the mention backdrop. All
+  // consumers keep it a sibling; it must never contain a BlurView itself.
   const conversationGlassTarget = useRef<View>(null)
   // Landscape phones are short: keep the composer compact when the IME is up
   // and let the list use a readable centred column on wide windows.
@@ -2366,7 +2366,12 @@ const ChatConversationPane = memo(function ChatConversationPane({
         {/* The conversation stays mounted under the trajectory overlay so the
             frosted backdrop records real content and the scroll position survives. */}
         <View collapsable={false} style={styles.conversationStage}>
-          <View style={styles.conversationVeil} pointerEvents={trajectory ? 'none' : 'auto'}>
+          <View
+            style={styles.conversationVeil}
+            pointerEvents={trajectory ? 'none' : 'auto'}
+            accessibilityElementsHidden={trajectory}
+            importantForAccessibility={trajectory ? 'no-hide-descendants' : 'auto'}
+          >
             <BlurTargetView ref={conversationGlassTarget} collapsable={false} style={styles.conversationGlassFrame}>
             <>
         {showSyncBanner && (
@@ -2443,9 +2448,10 @@ const ChatConversationPane = memo(function ChatConversationPane({
                     hitSlop={6}
                     style={({ pressed }) => [styles.latestTurnButton, pressed && styles.latestTurnButtonPressed]}
                   >
-                    <View style={styles.latestTurnGlass} collapsable={false}>
-                      <GlassBackdrop blurTarget={conversationGlassTarget} intensity={30} />
-                    </View>
+                    {/* Frosted scrim only: the list scrolls beneath this chip, so
+                        a real BlurView here would record on every scroll frame
+                        on top of the header's own recording. */}
+                    <View style={styles.latestTurnGlass} collapsable={false} pointerEvents="none" />
                     <ArrowDown size={20} color={colors.primary} strokeWidth={2.4} />
                   </Pressable>
                 </View>

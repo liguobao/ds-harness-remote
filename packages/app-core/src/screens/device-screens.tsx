@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { dshWebServicePortsSchema } from '@dsh-remote/protocol'
+import { BlurTargetView } from 'expo-blur'
 import { AnimatedEllipsis } from '../ui/animated-ellipsis'
 import { ActivityIndicator, BackHandler, StyleSheet, Text, View } from 'react-native'
 import { Alert } from '../ui/alert'
@@ -27,7 +28,6 @@ import {
   SectionTitle,
   TopBar,
 } from '../ui/components'
-import { BlurTargetView } from 'expo-blur'
 import { floatingShadow, hexToRgba, radius, spacing, type } from '../ui/theme'
 import { monoFontFamily, tabularNumsStyle } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
