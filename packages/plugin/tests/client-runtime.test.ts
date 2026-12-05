@@ -29,6 +29,152 @@ import { HostPluginRuntime } from '../src/service.js'
 
 const directories: string[] = []
 
+describe('model sharing connection ownership', () => {
+  it('closes the original stream when the open response is lost', async () => {
+    const rpc = vi.fn((method: string): Promise<unknown> => method === 'model.share.open'
+      ? Promise.reject(Object.assign(new Error('timeout'), { code: 'RPC_TIMEOUT' }))
+      : Promise.resolve({ closed: true }))
+    const state = { closed: false, identity: {}, remoteLifetime: new AbortController(), borrowHeld: new Map(), connected: { target: { deviceId: 'host' }, client: { rpc } } }
+    const transport = ClientModeRuntime.prototype.createModelShareTransport.call(state as unknown as ClientModeRuntime, 'host', 'Host')
+    await expect(transport.open({ modelId: 'p::m', streamId: 'stream', messages: [{}] })).rejects.toMatchObject({ code: 'RPC_TIMEOUT' })
+    expect(rpc.mock.calls.map(call => call[0])).toEqual(['model.share.open', 'model.share.close'])
+  })
+  it('closes a pending stream if borrowing is disabled before open returns', async () => {
+    let finishOpen!: (value: { streamId: string }) => void
+    const rpc = vi.fn((method: string): Promise<unknown> => method === 'model.share.open'
+      ? new Promise(resolve => { finishOpen = resolve })
+      : Promise.resolve({ closed: true }))
+    const state = { closed: false, identity: {}, remoteLifetime: new AbortController(), borrowHeld: new Map(), connected: { target: { deviceId: 'host' }, client: { rpc } } }
+    const transport = ClientModeRuntime.prototype.createModelShareTransport.call(state as unknown as ClientModeRuntime, 'host', 'Host')
+    const opening = transport.open({ modelId: 'p::m', streamId: 'stream', messages: [{}] })
+    await vi.waitFor(() => expect(finishOpen).toBeTypeOf('function'))
+    transport.release?.()
+    finishOpen({ streamId: 'stream' })
+    await expect(opening).rejects.toMatchObject({ code: 'CANCELLED' })
+    expect(rpc.mock.calls.map(call => call[0])).toEqual(['model.share.open', 'model.share.close'])
+  })
+  it('keeps a stream on its opening connection when UI selection changes', async () => {
+    const rpc = vi.fn(async (method: string, params: { streamId: string }) => method === 'model.share.open'
+      ? { streamId: params.streamId }
+      : method === 'model.share.chunk' ? { streamId: params.streamId, chunks: [], done: false } : { closed: true })
+    const background = { client: { rpc, getStats: () => ({ connected: true }), onClose: vi.fn(), close: vi.fn(async () => {}) } }
+    const selectedRpc = vi.fn()
+    const state = { closed: false, identity: {}, remoteLifetime: new AbortController(), borrowHeld: new Map(), connected: undefined as unknown, connection: { connect: vi.fn(async () => background) } }
+    const transport = ClientModeRuntime.prototype.createModelShareTransport.call(state as unknown as ClientModeRuntime, 'host', 'Host')
+    await transport.open({ modelId: 'p::m', streamId: 'stream', messages: [{}] })
+    state.connected = { target: { deviceId: 'host' }, client: { rpc: selectedRpc } }
+    await transport.drain('stream', 0)
+    await transport.close('stream')
+    expect(rpc.mock.calls.map(call => call[0])).toEqual(['model.share.open', 'model.share.chunk', 'model.share.close'])
+    expect(selectedRpc).not.toHaveBeenCalled()
+  })
+  it('polls the catalog on the held connection instead of replacing it', async () => {
+    // The Host closes the previous connection for a device when a second one
+    // arrives, so a catalog poll on a fresh connection would abort a reply that
+    // is still streaming over the held one (observed as BORROW_TRANSPORT_FAILED
+    // about a minute into a turn, on every periodic sync tick).
+    const rpc = vi.fn(async (method: string, params: { streamId: string }) => method === 'model.share.open'
+      ? { streamId: params.streamId }
+      : method === 'model.share.chunk' ? { streamId: params.streamId, chunks: [], done: false }
+        : method === 'model.share.list' ? { enabled: true, models: [] }
+          : { closed: true })
+    const background = { client: { rpc, getStats: () => ({ connected: true }), onClose: vi.fn(), close: vi.fn(async () => {}) } }
+    const connect = vi.fn(async () => background)
+    // No warm UI connection for this Host: the borrower is on another device.
+    const state = { closed: false, identity: {}, remoteLifetime: new AbortController(), borrowHeld: new Map(), connected: undefined as unknown, connection: { connect } }
+    const transport = ClientModeRuntime.prototype.createModelShareTransport.call(state as unknown as ClientModeRuntime, 'host', 'Host')
+    await transport.open({ modelId: 'p::m', streamId: 'stream', messages: [{}] })
+    await transport.list()
+    await transport.drain('stream', 0)
+    // One connection serves the whole stream: the poll must not replace it.
+    expect(connect).toHaveBeenCalledTimes(1)
+    expect(rpc.mock.calls.map(call => call[0])).toEqual(['model.share.open', 'model.share.list', 'model.share.chunk'])
+  })
+  it('runs remote tool calls on the borrowed connection while a stream is open', async () => {
+    // A remote tool call during a borrowed reply must not open a second
+    // connection: the Host closes the previous one for that device, which would
+    // abort the reply (same fault class as the periodic catalog poll).
+    const rpc = vi.fn(async (method: string, params: { streamId: string }) => method === 'model.share.open'
+      ? { streamId: params.streamId }
+      : method === 'model.share.chunk' ? { streamId: params.streamId, chunks: [], done: false }
+        : method === 'model.share.list' ? { enabled: true, models: [] }
+          : { closed: true })
+    const background = { target: { deviceId: 'host' }, client: { rpc, getStats: () => ({ connected: true }), onClose: vi.fn(), close: vi.fn(async () => {}) } }
+    const connect = vi.fn(async () => background)
+    const borrowHeld = new Map<string, () => unknown>()
+    const state = {
+      closed: false,
+      identity: {},
+      remoteLifetime: new AbortController(),
+      connected: undefined as unknown,
+      connection: { connect },
+      borrowHeld,
+      assertHostAuthorizationForDeviceDiscovery: () => undefined,
+      ensureIdentity: async () => undefined,
+    }
+    const transport = ClientModeRuntime.prototype.createModelShareTransport.call(state as unknown as ClientModeRuntime, 'host', 'Host')
+    await transport.open({ modelId: 'p::m', streamId: 'stream', messages: [{}] })
+
+    // The held connection is offered to tool calls, and joining it reuses the
+    // very connection the stream is on rather than connecting again.
+    const offered = borrowHeld.get('host')
+    expect(offered).toBeTypeOf('function')
+    expect(offered?.()).toBe(background)
+    const query = vi.fn(async () => 'ok')
+    const result = await (ClientModeRuntime.prototype as unknown as {
+      withToolRemote: (d: string, s: AbortSignal, q: unknown) => Promise<unknown>
+    }).withToolRemote.call(state, 'host', new AbortController().signal, query)
+    expect(result).toBe('ok')
+    expect(connect).toHaveBeenCalledTimes(1)
+
+    // Withdrawing the transport stops offering the connection.
+    transport.release?.()
+    expect(borrowHeld.has('host')).toBe(false)
+  })
+  it('re-registers the connection after release and reuse', async () => {
+    // A source can be disabled and re-enabled, or the Host can come back after
+    // a failure: the same transport then reconnects. It must publish that new
+    // connection again, or tool calls would open a competing one and abort the
+    // stream — the very fault the registration exists to prevent.
+    const rpc = vi.fn(async (method: string, params: { streamId: string }) => method === 'model.share.open'
+      ? { streamId: params.streamId }
+      : method === 'model.share.chunk' ? { streamId: params.streamId, chunks: [], done: false }
+        : method === 'model.share.list' ? { enabled: true, models: [] }
+          : { closed: true })
+    let live = true
+    const makeConnection = () => ({
+      target: { deviceId: 'host' },
+      client: { rpc, getStats: () => ({ connected: live }), onClose: vi.fn(), close: vi.fn(async () => { live = false }) },
+    })
+    const connect = vi.fn(async () => makeConnection())
+    const borrowHeld = new Map<string, () => unknown>()
+    const state = {
+      closed: false,
+      identity: {},
+      remoteLifetime: new AbortController(),
+      connected: undefined as unknown,
+      connection: { connect },
+      borrowHeld,
+      assertHostAuthorizationForDeviceDiscovery: () => undefined,
+      ensureIdentity: async () => undefined,
+    }
+    const transport = ClientModeRuntime.prototype.createModelShareTransport.call(state as unknown as ClientModeRuntime, 'host', 'Host')
+    await transport.open({ modelId: 'p::m', streamId: 's1', messages: [{}] })
+    expect(borrowHeld.has('host')).toBe(true)
+
+    // Withdraw, then reconnect on the same transport.
+    transport.release?.()
+    expect(borrowHeld.has('host')).toBe(false)
+    live = true
+    await transport.list()
+
+    // The reconnected transport is visible to tool calls again.
+    expect(borrowHeld.has('host')).toBe(true)
+    expect(borrowHeld.get('host')?.()).toBeDefined()
+    expect(connect).toHaveBeenCalledTimes(2)
+  })
+})
+
 const cleanupScenario1 = async () => {
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
 }
@@ -1890,6 +2036,7 @@ describe('ClientModeRuntime Host account control', () => {
 
 function config(): ResolvedConfig {
   return {
+    modelShare: { enabled: true },
     terminal: { enabled: false },
     httpServerAllowlist: [],
     sidebar: { entry: 'standard' },

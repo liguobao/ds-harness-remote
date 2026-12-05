@@ -1993,6 +1993,36 @@ Control ping：
 
 pong 回显 nonce。Heartbeat 不能携带业务数据。
 
+## 模型共享 `model.share.v1`
+
+支持模型借出的 Host 在 `harness.transport.describe` 中声明 `model.share.v1`。以下 RPC 仅在既有 Noise 加密连接内调用；借出方以连接认证的设备身份识别调用方，不接受请求指定设备身份。旧 Host 未声明该能力时，Client 不应假定其支持这些方法。
+
+授权边界不是按设备配置的模型规则：共享哪几个模型由 Host 的共享列表决定，谁能用则复用插件既有的「是否允许被控」开关（`hostControl.enabled`）。不允许被远程控制的 Host 也不出借模型，因此 `list` 与 `open` 都在每次调用时重新检查该开关。
+
+- `model.share.list`：参数为严格空对象；返回 `{ enabled, models, incomplete? }`。当共享列表为空或该 Host 不允许被远程控制时，返回 `{ enabled: false, models: [] }`。`models` 只包含该 Host 当前共享的目录项：`id`（`provider::model`）、`provider`、`model`、`name`，以及可选的 `contextWindow`、`maxTokens`、`reasoningEfforts`、`inputModalities`。不返回 provider 配置或凭据。若某个 provider 的模型目录本次读取失败，`incomplete` 为 `true`，表示 `models` 只是部分视图；借用方此时**不得**据此撤销 provider 或释放承载流的连接，应保留现状并在下次同步重试。
+- `model.share.open`：参数为 `{ modelId, streamId, messages, system?, tools?, temperature?, maxTokens?, stop?, reasoningEffort? }`，禁止其他字段。`messages` 为非空数组；`system` 为字符串，`stop` 为字符串数组；`streamId` 为 1..128 字符，`modelId` 为 1..256 字符。Host 重新检查该模型是否仍在共享集合内、该 Host 是否允许被远程控制，以及共享并发上限；成功返回 `{ streamId }`。不允许被控或模型未共享返回 `PERMISSION_DENIED`，超限返回 `RATE_LIMITED`。模型调用不可自动重放。旧 Host 的严格 schema 不接受新增的 `system` 或 `stop` 参数，使用这些参数时两端须更新到支持它们的版本。
+- `model.share.chunk`：参数为 `{ streamId, waitMs? }`，`waitMs` 为 0..30000 毫秒整数。响应为 `{ streamId, chunks, done, finished? }`；`chunks` 是有序的 LLM 增量，`finished` 表示终态，包含 `reason` 与可选的 `failure`（契约见下文的失败转发规则）。流状态绑定连接；连接中断时调用方不得在新连接上继续读取旧流。
+- `model.share.close`：参数为 `{ streamId }`，返回 `{ closed: true }`，重复关闭可安全处理。取消发出后，并发名额须等底层模型流实际退出才释放。
+- **图片消息被明确拒绝**：`ctx.llm.stream()` 的图片块携带的 `ImageAttachmentRef` 只能由本机附件存储解析。DSH 虽然提供请求级的 `AttachmentStore.readImageRequest`，但它的入参仍是本机引用，跨设备无法解析，因此让借出方读到图片的唯一办法仍是先在其附件存储落一份副本——本版不这么做。带图片的 `open` 返回 `MODEL_SHARE_IMAGE_UNSUPPORTED`，借用端也会在发送前自行识别并失败，避免悄悄丢掉图片后继续调用。
+- `offloaded: true` 的块**不是**文本：它仍保留 `attachment` 引用，标记的含义是「因请求图片限额被省略」，真正的文字占位由 provider adapter 的 `offloadedImageText` 生成，且不读取字节。因此这类块可以安全转发——本插件不会去解析它；但这不等于「借出端收到的一定是文本」。
+
+Host 每流最多缓存 512 KiB 的 JSON 增量或 512 项；超限取消调用，以 `MODEL_SHARE_BUFFER_LIMIT` 结束。所有连接合计最多保留 32 条未读取完毕或未关闭的流；超限拒绝新流并返回 `RATE_LIMITED`。连续 60 秒没有读取的流会被取消并回收；底层 provider 若尚未退出，仍占用并发名额。
+
+策略变化对运行中的流是**按模型选择性生效**的：清空共享列表或关闭「允许被控」时中止全部流；仅移除部分模型时，只中止使用这些模型、已不再获授权的流，使用仍被共享模型的流继续运行。被中止的流以 `finished.reason: "cancelled"` 正常结束，借用方不得在新连接上续读。
+
+**provider 错误原样转发。** 借出方调用本地 provider 时，若 LLM 服务返回错误，其失败对象除长度截断外不做改写，放进响应传给借用方，借用方也不再改写，因此借用调用的失败原因与直接使用该 provider 一致。`finished.failure` 的字段与运行时 `LlmFailure` 对齐：必填 `code`、`message`，可选 `status`（100–599 整数）、`providerRetryAfterMs`（正数）、`requestId`（非空字符串）、`offloadImages`（正整数）。这些可选字段必须一并转发——`IMAGE_OFFLOAD_REQUIRED` 搭配 `offloadImages` 驱动借用方的图片卸载与自动重试，`providerRetryAfterMs` 驱动退避，`status` 与 `requestId` 用于诊断；丢弃会让借用调用与本地调用行为不一致。
+
+两条路径的载体不同：
+
+- **流式 `finish`**：终态 chunk 进入 `chunks`，同时它的失败字段也构成 `finished.failure`，两者是同一个规范化后的对象，内容完全一致。
+- **调用或迭代抛出异常**：没有终态 chunk，只有 `finished.failure`。客户端不得假定 `chunks` 里一定有一个 `finish`。
+
+一次调用只产生一个终态，不得因同时收到错误 chunk 与终态而重复报错。
+
+字段长度受契约约束：`code` ≤128、`message` ≤4096、`requestId` ≤256 字符。**发送端须自行截断超限文本**，而不是依赖借用方解析失败——否则整条流会被当成传输错误。转发错误不等于写日志：借用方日志只记错误码，不写 provider 文本、凭据或请求内容。
+
+**共享层错误仍由本层给出明确提示。** 属于模型共享自身、provider 未产生的错误使用各自的码与文案，便于借用方判断下一步：连接不可用（`BORROW_NOT_CONNECTED`，不自动重放本次调用）、模型未共享或被控关闭（`BORROW_NOT_LENT`）、并发已满（`BORROW_HOST_BUSY`）、流已取消或过期（`BORROW_STREAM_GONE`，不能续读）、共享流缓冲超限（`MODEL_SHARE_BUFFER_LIMIT`，属传输限制而非 provider 错误）。这些提示只基于明确的共享层或传输层错误码，不得把未知错误猜成其中一种。Host 的 RPC 拒绝若不属于上述已知类别，借用方以 `BORROW_HOST_FAILED` 呈现：保留 Host 给出的消息文本，但**不保留**其错误码。详细使用说明见 [模型共享](model-sharing.md)。
+
 ## 23. 错误码
 
 ### Protocol / Version

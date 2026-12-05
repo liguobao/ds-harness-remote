@@ -377,9 +377,68 @@ function createRouter(
   codex?: CodexPeerBridge,
   workspaceTypes?: () => readonly RemoteWorkspaceTypeDescription[],
   pluginRoute?: PluginRouteBridge,
+  modelShare?: unknown,
 ): RpcRouter {
   const bridge = Object.keys(overrides).length === 0 ? undefined : {
     closeAll: vi.fn(async () => undefined), supportsBinaryWorkspaceRead: () => false, ...overrides,
   } as unknown as HarnessRemoteBridge
-  return new RpcRouter(undefined, logger, undefined, bridge, capabilities, codex, undefined, undefined, workspaceTypes, pluginRoute)
+  return new RpcRouter(undefined, logger, undefined, bridge, capabilities, codex,
+    undefined, undefined, workspaceTypes, pluginRoute,
+    undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+    modelShare as never)
 }
+
+describe('model.share routing', () => {
+  function routerWith(modelShare: unknown): RpcRouter {
+    const args: unknown[] = []
+    args[0] = 128            // maxPending
+    args[1] = undefined      // logger
+    args[2] = undefined      // reserved
+    args[3] = undefined      // harnessRemote
+    args[4] = undefined      // capabilities
+    args[5] = undefined      // codex
+    args[6] = undefined      // acp
+    args[7] = undefined      // loopback
+    args[8] = undefined      // workspaceTypes
+    args[9] = undefined      // pluginRoute
+    args[10] = undefined     // workspaceUpload
+    args[11] = undefined     // compaction
+    args[12] = undefined     // lanUpload
+    args[13] = undefined     // transportUpgrade
+    args[14] = undefined     // sessionTransfer
+    args[15] = undefined     // dshWeb
+    args[16] = undefined     // lanWeb
+    args[17] = undefined     // sameLinkIpv6Endpoints
+    args[18] = undefined     // workspaceGit
+    args[19] = undefined     // attention
+    args[20] = undefined     // enableLargeSecureMessages
+    args[21] = modelShare    // modelShare
+    return new (RpcRouter as unknown as new (...inputs: unknown[]) => RpcRouter)(...args)
+  }
+
+  it.each([
+    'model.share.list',
+    'model.share.open',
+    'model.share.chunk',
+    'model.share.close',
+  ])('dispatches %s to the model-share host rather than METHOD_NOT_FOUND', async method => {
+    // Each method has to be listed in the router's own switch. Reaching the
+    // default branch answers METHOD_NOT_FOUND even though the host implements
+    // the call, which is invisible to a test that invokes the host directly.
+    const call = vi.fn(async () => ({ ok: true }))
+    const router = routerWith({ call, closeAll: vi.fn() })
+
+    const response = await router.handle(createRpcRequest(method as never, {})) as { error?: { code?: string; message?: string } }
+    expect(response.error, `router rejected ${method}: ${response.error?.message ?? ''}`).toBeUndefined()
+    expect(call).toHaveBeenCalledWith(method, {})
+  })
+
+  it('answers METHOD_NOT_FOUND for a genuine unknown model-share method', async () => {
+    // A method the feature does not declare is rejected by the allowlist before
+    // dispatch, so no host call happens.
+    const call = vi.fn(async () => ({ ok: true }))
+    const router = routerWith({ call, closeAll: vi.fn() })
+    await router.handle(createRpcRequest('model.share.unknown' as never, {}))
+    expect(call).not.toHaveBeenCalled()
+  })
+})
