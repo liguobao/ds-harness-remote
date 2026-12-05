@@ -127,7 +127,7 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
   5. Remote Tools `remote_download_file` 写本机独立 `Downloads/dsh-remote-*`（≤50 MiB），操作仅内存去重，`unknown` 禁重发。
   6. `session.transfer.import.v1` 仅向目标 Harness 新建已验证的会话并归入现有工作区，通过其会话准备与持久化服务执行。
   7. `plugin/git-worktree/worktree` 只接受已注册的主 Git 仓库根目录，并只返回源仓库 `.dsh/gitworktree` 下的工作树目录。
-  8. `model-share.attach` 向借出方的附件存储写入借用调用所需的图片（仅受控设备、`host.enabled` 与共享集合同时成立时；单张受协商消息上限约束，**不做总量配额与清理**——`AttachmentStore` 无删除接口，存储对象生命周期由该服务自身管理）。
+  8. `model-share.attach` 向借出方的附件存储写入借用调用所需的图片（仅受控设备、`host.enabled` 与共享集合同时成立时；单张受协商消息上限约束，**不做总量配额与清理**——`AttachmentStore` 无删除接口，本插件不回收，DSH 是否回收及何时回收尚未确认）。
 - `remote.history.compact.v1` 按连接配置且不改源记录（`compact-bot-round.ts` 保 `replies` 并标 `truncated: true`，128 Ki 字符预算）。
 - `/compact` 走 `packages/plugin/src/remote-compaction-operations.ts`：
   - `(deviceId, sessionId, requestId)` 幂等、同会话单活 `AGENT_BUSY`、全局 ≤32 `RATE_LIMITED`、30m 预算。
