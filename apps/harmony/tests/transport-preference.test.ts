@@ -9,7 +9,7 @@
  */
 import { build } from 'esbuild'
 import { rmSync, writeFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -23,6 +23,7 @@ interface TransportPlanLike {
   relayFirst: boolean
   liveUpgrade: boolean
   useRtc: boolean
+  iceTransportPolicy: string
 }
 
 interface TransportPreferenceModule {
@@ -55,7 +56,7 @@ beforeAll(async () => {
   } finally {
     rmSync(entryPath, { force: true })
   }
-  preference = (await import(`file://${bundlePath}`)) as TransportPreferenceModule
+  preference = (await import(pathToFileURL(bundlePath).href)) as TransportPreferenceModule
 })
 
 afterAll(() => {
@@ -91,6 +92,7 @@ describe('automatic mode', () => {
     expect(plan.relayFirst).toBe(true)
     expect(plan.liveUpgrade).toBe(true)
     expect(plan.useRtc).toBe(true)
+    expect(plan.iceTransportPolicy).toBe('all')
   })
 
   it('stays on the relay data plane without upgrading when no bridge is ready', () => {
@@ -99,6 +101,7 @@ describe('automatic mode', () => {
     expect(plan.relayFirst).toBe(false)
     expect(plan.liveUpgrade).toBe(false)
     expect(plan.useRtc).toBe(true)
+    expect(plan.iceTransportPolicy).toBe('all')
   })
 })
 
@@ -109,6 +112,7 @@ describe('TURN-first mode', () => {
     expect(plan.relayFirst).toBe(false)
     expect(plan.liveUpgrade).toBe(false)
     expect(plan.useRtc).toBe(true)
+    expect(plan.iceTransportPolicy).toBe('relay')
   })
 
   it('ignores bridge readiness when choosing the relay-first flag', () => {
@@ -116,6 +120,7 @@ describe('TURN-first mode', () => {
     expect(plan.relayFirst).toBe(false)
     expect(plan.liveUpgrade).toBe(false)
     expect(plan.useRtc).toBe(true)
+    expect(plan.iceTransportPolicy).toBe('relay')
   })
 })
 

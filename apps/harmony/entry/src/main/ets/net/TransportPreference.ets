@@ -34,12 +34,16 @@ export class TransportPlan {
   liveUpgrade: boolean;
   /** 是否把 ArkWeb 的 RTC 桥交给连接；服务器转发模式完全不碰 WebRTC。 */
   useRtc: boolean;
+  /** ArkWeb ICE 策略；TURN 档必须禁止 host/srflx 候选。 */
+  iceTransportPolicy: string;
 
-  constructor(preferredTransports: string[], relayFirst: boolean, liveUpgrade: boolean, useRtc: boolean) {
+  constructor(preferredTransports: string[], relayFirst: boolean, liveUpgrade: boolean,
+    useRtc: boolean, iceTransportPolicy: string) {
     this.preferredTransports = preferredTransports;
     this.relayFirst = relayFirst;
     this.liveUpgrade = liveUpgrade;
     this.useRtc = useRtc;
+    this.iceTransportPolicy = iceTransportPolicy;
   }
 }
 
@@ -54,12 +58,12 @@ export function normalizeTransportPreference(value: number): number {
 export function transportPlan(preference: number, bridgeReady: boolean): TransportPlan {
   const mode: number = normalizeTransportPreference(preference);
   if (mode === TRANSPORT_RELAY) {
-    return new TransportPlan(RELAY_TRANSPORTS.slice(), true, false, false);
+    return new TransportPlan(RELAY_TRANSPORTS.slice(), true, false, false, 'all');
   }
   if (mode === TRANSPORT_TURN) {
     // 认证前先谈 RTC（ICE 配置里带 TURN），谈不成再回落中继；
     // 这一档不做带内升级，避免认证后又偷偷换回 LAN/P2P 腿。
-    return new TransportPlan(TURN_TRANSPORTS.slice(), false, false, true);
+    return new TransportPlan(TURN_TRANSPORTS.slice(), false, false, true, 'relay');
   }
-  return new TransportPlan(AUTO_TRANSPORTS.slice(), bridgeReady, bridgeReady, true);
+  return new TransportPlan(AUTO_TRANSPORTS.slice(), bridgeReady, bridgeReady, true, 'all');
 }
