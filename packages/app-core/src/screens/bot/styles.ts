@@ -97,14 +97,6 @@ export const createBotStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  /** Trailing side once it hosts the mode toggle beside the conversation menu. */
-  headerSideActions: {
-    height: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 2,
-  },
   headerSideChip: {
     width: 42,
     height: 42,
