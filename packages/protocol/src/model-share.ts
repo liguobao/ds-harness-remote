@@ -9,47 +9,66 @@
 import { z } from 'zod'
 
 /**
- * Host capability announced through `harness.transport.describe`.
+ * The channel limit this feature sizes against.
  *
- * Text only for now: `ctx.llm.stream()` takes image messages as
- * `ImageAttachmentRef`, and there is no request-level read entry point, so a
- * borrowed call could only carry images by persisting a copy on the lending
- * machine. That is not acceptable, so image messages are refused instead of
- * silently dropped — see `MODEL_SHARE_IMAGE_UNSUPPORTED`.
+ * Mirrors `NEGOTIATED_SECURE_MESSAGE_BYTES` in the protocol index. It is
+ * restated rather than imported because `index.ts` imports this module, so a
+ * reverse import would create a cycle; a unit test pins the two together.
  */
+export const MODEL_SHARE_CHANNEL_MESSAGE_BYTES = 16 * 1024 * 1024
+
+/** Host capability announced through `harness.transport.describe`. */
 export const MODEL_SHARE_CAPABILITY = 'model.share.v1'
 
 /**
- * Failure code for a borrowed request that carries an image.
+ * Base64 ceiling for one attached image.
  *
- * Sent as the call's terminal failure so the borrower sees an explicit refusal
- * rather than a reply that quietly ignored the picture.
+ * A `model.share.attach` call is a normal encrypted RPC, so its bound is the
+ * channel's message limit — and that is not the 4 MiB default: both sides
+ * negotiate `NEGOTIATED_SECURE_MESSAGE_BYTES` (16 MiB) through the
+ * `remote.secure.16m.v1` capability during connection setup, which already
+ * happens for the borrowed transport.
+ *
+ * Base64 expands by 4/3 and the JSON envelope adds some overhead, so the payload
+ * limit leaves headroom rather than letting the transport reject an image the
+ * Host would have accepted. It is expressed against the negotiated channel size
+ * instead of a hand-picked number so raising that later raises this with it.
+ *
+ * The 4 MiB default only applies before negotiation; every borrowed transport
+ * negotiates 16 MiB during connection setup.
  */
-export const MODEL_SHARE_IMAGE_UNSUPPORTED = 'MODEL_SHARE_IMAGE_UNSUPPORTED'
+export const MODEL_SHARE_ATTACH_MAX_BASE64 = Math.floor(MODEL_SHARE_CHANNEL_MESSAGE_BYTES * 0.75)
 
 /**
- * Reason shown when a borrowed request carries an image.
+ * Raw-byte ceiling for one attached image, before base64 expansion.
  *
- * Both sides use the same text: the borrower refuses before sending, and the
- * Host refuses if an older borrower still sends one, so the message never
- * depends on which side noticed first.
+ * Derived from the base64 limit so the sender can reject an over-size image with
+ * a specific message instead of letting the transport fail with a generic one.
  */
-export const MODEL_SHARE_IMAGE_MESSAGE =
-  '共享模型暂不支持图片：借用方发送的图片无法在不落盘的前提下交给借出方的模型。请改用本地模型处理该图片，或从消息中去掉图片后重试。'
+export const MODEL_SHARE_ATTACH_MAX_BYTES = Math.floor(MODEL_SHARE_ATTACH_MAX_BASE64 / 4) * 3
+
+/**
+ * Raw-byte ceiling for all images registered to one stream.
+ *
+ * The per-image limit bounds one call; this bounds the sum, because a message
+ * may legitimately carry several pictures and each arrives in its own
+ * `model.share.attach`. Both ends enforce it: the borrower refuses to send past
+ * it, and the Host refuses to hold past it. The whole call fails rather than
+ * dropping pictures, so a user never believes an image was seen when it was not.
+ */
+export const MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES = 20 * 1024 * 1024
 
 /**
  * Codes this feature originates itself.
  *
  * Provider failures are *not* classified: their own code is forwarded as-is
- * (see `modelShareFailureSchema`). Only the three below are produced by the
- * sharing layer — a generic failure fallback, the stream-buffer limit, which is
- * a property of this transport rather than a provider answer, and the image
- * refusal above.
+ * (see `modelShareFailureSchema`). Only the two below are produced by the
+ * sharing layer — a generic failure fallback and the stream-buffer limit, which
+ * is a property of this transport rather than a provider answer.
  */
 export const MODEL_SHARE_FAILURE_CODES = {
   FAILED: 'MODEL_SHARE_HOST_FAILED',
   BUFFER_LIMIT: 'MODEL_SHARE_BUFFER_LIMIT',
-  IMAGE_UNSUPPORTED: MODEL_SHARE_IMAGE_UNSUPPORTED,
 } as const
 
 /** RPC method names understood by the Host router. */
@@ -58,9 +77,53 @@ export const MODEL_SHARE_METHODS = [
   'model.share.open',
   'model.share.chunk',
   'model.share.close',
+  'model.share.attach',
 ] as const
 
 export type ModelShareMethod = (typeof MODEL_SHARE_METHODS)[number]
+
+/**
+ * `model.share.attach` — register one image with the Host for a single call.
+ *
+ * Image attachment ids are opaque handles into one machine's attachment store,
+ * so a borrower cannot cite its own copy in a request this Host executes. The
+ * bytes are sent instead, held in memory for the duration of one stream, and
+ * released when that stream ends.
+ *
+ * `streamId` scopes the bytes to one call: the Host keeps them only while that
+ * stream is active, which is what makes concurrent borrowed calls independent
+ * and keeps the lending machine from accumulating copies.
+ *
+ * `data` is base64 on the wire; the limit mirrors what one encrypted message can
+ * carry, so an image that fits a normal plugin call fits here too.
+ */
+export const attachRequestSchema = z.object({
+  /** Stream these bytes belong to; it must be opened by the same connection. */
+  streamId: z.string().min(1).max(128),
+  /**
+   * The borrower's own reference id, echoed back so the borrower can cite it.
+   *
+   * It is carried, not minted here: the Host stores nothing durably, so there is
+   * no Host-side identity to hand out.
+   */
+  attachmentId: z.string().min(1).max(256),
+  mediaType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+  data: z.string().min(1).max(MODEL_SHARE_ATTACH_MAX_BASE64),
+}).strict()
+
+/**
+ * Acknowledges registration: the same id the borrower sent.
+ *
+ * No metadata comes back because the Host does not normalize the image. Bytes
+ * travel unchanged and the provider's resize ladder runs when the request is
+ * built, so the borrower's own `mediaType`/`bytes`/`width`/`height` still
+ * describe exactly what was sent.
+ */
+export const attachResponseSchema = z.object({
+  attachmentId: z.string().min(1).max(256),
+}).strict()
+
+export type AttachRequest = z.infer<typeof attachRequestSchema>
 
 /**
  * One model the Host is willing to lend. `provider`/`model` are Host-local

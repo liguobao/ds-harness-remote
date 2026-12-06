@@ -66,6 +66,7 @@ import { loadNodeRtcFactory } from './werift-rtc.js'
 // Borrowed-model transport types.
 import type { BorrowTransport, SharedModel } from './model-share/index.js'
 import {
+  MODEL_SHARE_ATTACH_MAX_BYTES,
   modelShareChunkResponseSchema,
   modelShareListResponseSchema,
   modelShareOpenResponseSchema,
@@ -165,6 +166,17 @@ export class ClientModeRuntime {
    * stream is on instead of opening their own.
    */
   private readonly borrowHeld = new Map<string, () => ConnectedRemote | undefined>()
+
+  /**
+   * Reads one image from *this* machine's attachment store.
+   *
+   * Injected by the plugin runtime, which can reach the `attachments` service.
+   * `ClientModeRuntime` deliberately owns no service lookups, and model sharing
+   * needs the bytes locally only so they can be copied to the lending Host.
+   * The store validates the full reference, so it is passed through unchanged.
+   */
+  modelShareImageReader?: (ref: { attachmentId: string; mediaType?: string }, signal?: AbortSignal) =>
+    Promise<{ ref: { mediaType: string }; data: Uint8Array }>
 
   runSessionTool(operation: SessionToolOperation, args: unknown, signal: AbortSignal): Promise<unknown> {
     this.assertHostAuthorizationForDeviceDiscovery()
@@ -269,6 +281,71 @@ export class ClientModeRuntime {
           await connection.remote.client.rpc('model.share.list', {}, connection.signal),
         )
         return response
+      },
+      /**
+       * Register one image with the lending Host for a single stream.
+       *
+       * Attachment ids are handles into one machine's storage, so a reference
+       * created here is meaningless there. The bytes are sent instead and held
+       * in the Host's memory for the duration of `streamId`, which is what lets
+       * its provider read the picture without this machine writing anything to
+       * the Host's disk.
+       *
+       * The Host echoes our own id back rather than minting one: it stores
+       * nothing, so there is no Host-side identity to cite.
+       *
+       * It runs on the held connection for the same reason `list` does: a peer
+       * closes the previous connection for a device when another arrives, and
+       * that would abort a reply already streaming.
+       */
+      copyImage: async (ref, streamId, signal) => {
+        const read = this.modelShareImageReader
+        if (read === undefined) {
+          throw new ClientModeError('CANCELLED', 'This machine has no attachment store to read the image from.')
+        }
+        // `readImage` takes the complete reference: it validates the id, format,
+        // byte count and dimensions against the stored object, so passing a bare
+        // id would be rejected.
+        const stored = await read(ref as never, signal)
+        // Reject an over-size image here, where the limit and the reason are
+        // both known. Letting it reach the transport would surface as a generic
+        // message-limit error that says nothing about the picture.
+        if (stored.data.byteLength > MODEL_SHARE_ATTACH_MAX_BYTES) {
+          const limitMb = (MODEL_SHARE_ATTACH_MAX_BYTES / 1024 ** 2).toFixed(1)
+          throw new ClientModeError(
+            'INVALID_MESSAGE',
+            `这张图片约 ${(stored.data.byteLength / 1024 ** 2).toFixed(1)} MiB，超过跨设备借用模型 ${limitMb} MiB 的单图上限。请压缩或裁剪后再发，或改用本地模型处理这张图片。`,
+          )
+        }
+
+        const connection = await acquire()
+        // The call is cancelled by either side: the caller's signal (this model
+        // call was abandoned) or the connection going away. A cancel while the
+        // RPC is in flight stops this side immediately.
+        const attachSignal = signal === undefined
+          ? connection.signal
+          : AbortSignal.any([signal, connection.signal])
+        signal?.throwIfAborted()
+        const result = await connection.remote.client.rpc('model.share.attach', {
+          streamId,
+          // Qualify the id with its stream so the Host's registry is scoped by
+          // call, not merely by the local attachment id: the same picture in two
+          // concurrent borrowed calls becomes two distinct entries.
+          attachmentId: `${streamId}:${String(ref.attachmentId)}`,
+          mediaType: stored.ref.mediaType,
+          data: Buffer.from(stored.data).toString('base64'),
+        }, attachSignal) as { attachmentId?: unknown; code?: unknown; message?: unknown }
+        if (typeof result?.attachmentId !== 'string') {
+          const detail = typeof result?.message === 'string' ? ` ${result.message}` : ''
+          throw new ClientModeError('INVALID_MESSAGE', `The lending Host could not accept the image.${detail}`)
+        }
+        // Nothing was normalized on the Host, so our own metadata still describes
+        // exactly what was sent; only the id is what the Host will resolve.
+        return {
+          attachmentId: result.attachmentId,
+          mediaType: stored.ref.mediaType,
+          bytes: stored.data.byteLength,
+        }
       },
       open: async request => {
         const openGeneration = generation

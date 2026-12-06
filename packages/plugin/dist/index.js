@@ -65042,20 +65042,38 @@ var workspaceGitTurnsResultSchema = external_exports.object({
 }).strict();
 
 // packages/protocol/dist/model-share.js
+var MODEL_SHARE_CHANNEL_MESSAGE_BYTES = 16 * 1024 * 1024;
 var MODEL_SHARE_CAPABILITY = "model.share.v1";
-var MODEL_SHARE_IMAGE_UNSUPPORTED = "MODEL_SHARE_IMAGE_UNSUPPORTED";
-var MODEL_SHARE_IMAGE_MESSAGE = "\u5171\u4EAB\u6A21\u578B\u6682\u4E0D\u652F\u6301\u56FE\u7247\uFF1A\u501F\u7528\u65B9\u53D1\u9001\u7684\u56FE\u7247\u65E0\u6CD5\u5728\u4E0D\u843D\u76D8\u7684\u524D\u63D0\u4E0B\u4EA4\u7ED9\u501F\u51FA\u65B9\u7684\u6A21\u578B\u3002\u8BF7\u6539\u7528\u672C\u5730\u6A21\u578B\u5904\u7406\u8BE5\u56FE\u7247\uFF0C\u6216\u4ECE\u6D88\u606F\u4E2D\u53BB\u6389\u56FE\u7247\u540E\u91CD\u8BD5\u3002";
+var MODEL_SHARE_ATTACH_MAX_BASE64 = Math.floor(MODEL_SHARE_CHANNEL_MESSAGE_BYTES * 0.75);
+var MODEL_SHARE_ATTACH_MAX_BYTES = Math.floor(MODEL_SHARE_ATTACH_MAX_BASE64 / 4) * 3;
+var MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES = 20 * 1024 * 1024;
 var MODEL_SHARE_FAILURE_CODES = {
   FAILED: "MODEL_SHARE_HOST_FAILED",
-  BUFFER_LIMIT: "MODEL_SHARE_BUFFER_LIMIT",
-  IMAGE_UNSUPPORTED: MODEL_SHARE_IMAGE_UNSUPPORTED
+  BUFFER_LIMIT: "MODEL_SHARE_BUFFER_LIMIT"
 };
 var MODEL_SHARE_METHODS = [
   "model.share.list",
   "model.share.open",
   "model.share.chunk",
-  "model.share.close"
+  "model.share.close",
+  "model.share.attach"
 ];
+var attachRequestSchema = external_exports.object({
+  /** Stream these bytes belong to; it must be opened by the same connection. */
+  streamId: external_exports.string().min(1).max(128),
+  /**
+   * The borrower's own reference id, echoed back so the borrower can cite it.
+   *
+   * It is carried, not minted here: the Host stores nothing durably, so there is
+   * no Host-side identity to hand out.
+   */
+  attachmentId: external_exports.string().min(1).max(256),
+  mediaType: external_exports.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]),
+  data: external_exports.string().min(1).max(MODEL_SHARE_ATTACH_MAX_BASE64)
+}).strict();
+var attachResponseSchema = external_exports.object({
+  attachmentId: external_exports.string().min(1).max(256)
+}).strict();
 var sharedModelSchema = external_exports.object({
   /** Stable route key: `${provider}::${model}`. Also the borrower-facing model id. */
   id: external_exports.string().min(1).max(256),
@@ -94833,6 +94851,15 @@ var ClientModeRuntime = class {
    * stream is on instead of opening their own.
    */
   borrowHeld = /* @__PURE__ */ new Map();
+  /**
+   * Reads one image from *this* machine's attachment store.
+   *
+   * Injected by the plugin runtime, which can reach the `attachments` service.
+   * `ClientModeRuntime` deliberately owns no service lookups, and model sharing
+   * needs the bytes locally only so they can be copied to the lending Host.
+   * The store validates the full reference, so it is passed through unchanged.
+   */
+  modelShareImageReader;
   runSessionTool(operation, args, signal) {
     this.assertHostAuthorizationForDeviceDiscovery();
     if (this.closed) throw new ClientModeError("CANCELLED", "The Remote runtime is closed.");
@@ -94919,6 +94946,57 @@ var ClientModeRuntime = class {
           await connection.remote.client.rpc("model.share.list", {}, connection.signal)
         );
         return response;
+      },
+      /**
+       * Register one image with the lending Host for a single stream.
+       *
+       * Attachment ids are handles into one machine's storage, so a reference
+       * created here is meaningless there. The bytes are sent instead and held
+       * in the Host's memory for the duration of `streamId`, which is what lets
+       * its provider read the picture without this machine writing anything to
+       * the Host's disk.
+       *
+       * The Host echoes our own id back rather than minting one: it stores
+       * nothing, so there is no Host-side identity to cite.
+       *
+       * It runs on the held connection for the same reason `list` does: a peer
+       * closes the previous connection for a device when another arrives, and
+       * that would abort a reply already streaming.
+       */
+      copyImage: async (ref, streamId, signal) => {
+        const read = this.modelShareImageReader;
+        if (read === void 0) {
+          throw new ClientModeError("CANCELLED", "This machine has no attachment store to read the image from.");
+        }
+        const stored = await read(ref, signal);
+        if (stored.data.byteLength > MODEL_SHARE_ATTACH_MAX_BYTES) {
+          const limitMb = (MODEL_SHARE_ATTACH_MAX_BYTES / 1024 ** 2).toFixed(1);
+          throw new ClientModeError(
+            "INVALID_MESSAGE",
+            `\u8FD9\u5F20\u56FE\u7247\u7EA6 ${(stored.data.byteLength / 1024 ** 2).toFixed(1)} MiB\uFF0C\u8D85\u8FC7\u8DE8\u8BBE\u5907\u501F\u7528\u6A21\u578B ${limitMb} MiB \u7684\u5355\u56FE\u4E0A\u9650\u3002\u8BF7\u538B\u7F29\u6216\u88C1\u526A\u540E\u518D\u53D1\uFF0C\u6216\u6539\u7528\u672C\u5730\u6A21\u578B\u5904\u7406\u8FD9\u5F20\u56FE\u7247\u3002`
+          );
+        }
+        const connection = await acquire();
+        const attachSignal = signal === void 0 ? connection.signal : AbortSignal.any([signal, connection.signal]);
+        signal?.throwIfAborted();
+        const result = await connection.remote.client.rpc("model.share.attach", {
+          streamId,
+          // Qualify the id with its stream so the Host's registry is scoped by
+          // call, not merely by the local attachment id: the same picture in two
+          // concurrent borrowed calls becomes two distinct entries.
+          attachmentId: `${streamId}:${String(ref.attachmentId)}`,
+          mediaType: stored.ref.mediaType,
+          data: Buffer.from(stored.data).toString("base64")
+        }, attachSignal);
+        if (typeof result?.attachmentId !== "string") {
+          const detail = typeof result?.message === "string" ? ` ${result.message}` : "";
+          throw new ClientModeError("INVALID_MESSAGE", `The lending Host could not accept the image.${detail}`);
+        }
+        return {
+          attachmentId: result.attachmentId,
+          mediaType: stored.ref.mediaType,
+          bytes: stored.data.byteLength
+        };
       },
       open: async (request2) => {
         const openGeneration = generation;
@@ -119104,6 +119182,7 @@ var RpcRouter = class {
       case "model.share.open":
       case "model.share.chunk":
       case "model.share.close":
+      case "model.share.attach":
         return this.requireModelShare().call(method, params);
       default:
         if (method.startsWith("session.transfer.")) {
@@ -124267,21 +124346,76 @@ async function waitForStartupGrace(promise2, graceMs) {
   }
 }
 
+// packages/plugin/src/model-share/ephemeral-store.ts
+var EphemeralImageRegistry = class {
+  entries = /* @__PURE__ */ new Map();
+  restore;
+  attached = false;
+  /** Bytes for one id, or `undefined` when it is not a borrowed reference. */
+  resolve(attachmentId) {
+    return this.entries.get(attachmentId);
+  }
+  add(attachmentId, image) {
+    this.entries.set(attachmentId, image);
+  }
+  /** Drop exactly the ids one stream registered; other streams keep theirs. */
+  removeStream(streamId) {
+    const prefix = `${streamId}:`;
+    let removed = 0;
+    for (const id7 of this.entries.keys()) {
+      if (id7.startsWith(prefix)) {
+        this.entries.delete(id7);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+  get size() {
+    return this.entries.size;
+  }
+  /**
+   * Install the read wrapper on the mounted service, once.
+   *
+   * Called when a lending connection starts. A machine with no attachment
+   * service cannot serve images at all, so this degrades to a no-op rather than
+   * failing the connection.
+   */
+  attachTo(attachments) {
+    if (this.attached) return;
+    const original = attachments?.readImageRequest;
+    if (attachments === void 0 || typeof original !== "function") return;
+    this.attached = true;
+    attachments.readImageRequest = (ref, target3, signal) => {
+      const borrowed = this.resolve(String(ref?.attachmentId ?? ""));
+      if (borrowed === void 0) return original.call(attachments, ref, target3, signal);
+      return Promise.resolve({
+        attachment: ref,
+        data: borrowed.data,
+        mediaType: borrowed.mediaType,
+        bytes: borrowed.bytes,
+        width: ref.width !== void 0 && ref.width > 0 ? ref.width : 1,
+        height: ref.height !== void 0 && ref.height > 0 ? ref.height : 1,
+        depth: "uchar",
+        space: "srgb",
+        hasAlpha: false,
+        variantId: `ephemeral:${ref.attachmentId}`
+      });
+    };
+    this.restore = () => {
+      attachments.readImageRequest = original;
+    };
+  }
+  /** Undo the wrapper; safe to call more than once. */
+  dispose() {
+    this.restore?.();
+    this.restore = void 0;
+    this.attached = false;
+    this.entries.clear();
+  }
+};
+
 // packages/plugin/src/model-share/host.ts
 var ROUTE_SEPARATOR = "::";
-function carriesImage(messages) {
-  for (const message of messages) {
-    if (message === null || typeof message !== "object") continue;
-    const content = message.content;
-    if (!Array.isArray(content)) continue;
-    for (const block of content) {
-      if (block === null || typeof block !== "object") continue;
-      const entry = block;
-      if (entry.type === "image" && entry.offloaded !== true && entry.attachment !== void 0) return true;
-    }
-  }
-  return false;
-}
 var MAX_BUFFERED_BYTES = 512 * 1024;
 var MAX_BUFFERED_CHUNKS = 512;
 var MAX_RETAINED_STREAMS = 32;
@@ -124350,6 +124484,76 @@ var ModelShareHost = class {
   }
   streams = /* @__PURE__ */ new Map();
   pending = /* @__PURE__ */ new Map();
+  /**
+   * Per-stream byte accounting for borrowed images.
+   *
+   * Entries appear here as soon as `attach` arrives — before `open`, since the
+   * borrower registers pictures while assembling the request — and are removed
+   * with the stream. The bytes themselves live in {@link images}.
+   */
+  stagedImages = /* @__PURE__ */ new Map();
+  /**
+   * Images this Host accepted from borrowers, served to providers from memory.
+   *
+   * One registry for the connection, keyed by the per-stream ids the borrower
+   * mints, so concurrent calls cannot resolve each other's bytes. Nothing here
+   * is ever written to disk.
+   */
+  images = new EphemeralImageRegistry();
+  /**
+   * `model.share.attach` — register one image for a single borrowed stream.
+   *
+   * Image attachment ids are handles into one machine's storage, so a borrower
+   * cannot cite its own copy in a request this Host executes. The bytes are sent
+   * instead and held in memory under `streamId`, which is what makes them
+   * readable by the provider without writing anything here.
+   *
+   * Requires a live stream from the same device: bytes only exist to serve one
+   * call, so there must be a call to serve. This is also what keeps concurrent
+   * borrowed calls independent — each stream owns its own map.
+   *
+   * The per-stream byte ceiling is enforced here as well as on the borrower, so
+   * a peer cannot exceed it by sending more `attach` calls than expected.
+   */
+  async attach(deviceId, params) {
+    if (!this.lendingAllowed()) {
+      throw new RpcError("PERMISSION_DENIED", "This device does not allow remote control, so it accepts no shared attachments.");
+    }
+    const { host } = await this.store.read();
+    if (host.models.length === 0) {
+      throw new RpcError("PERMISSION_DENIED", "This Host is not sharing any models, so it accepts no shared attachments.");
+    }
+    const request2 = attachRequestSchema.parse(params);
+    const data2 = Buffer.from(request2.data, "base64");
+    if (data2.byteLength === 0) throw new RpcError("INVALID_MESSAGE", "The image is empty.");
+    const known = this.streams.get(request2.streamId) ?? this.stagedImages.get(request2.streamId);
+    if (known !== void 0 && known.deviceId !== deviceId) {
+      throw new RpcError("PERMISSION_DENIED", "That stream belongs to a different device.");
+    }
+    const target3 = known ?? { deviceId, bytes: 0 };
+    if (target3.bytes + data2.byteLength > MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES) {
+      throw new RpcError("RATE_LIMITED", "This call already carries the maximum borrowed image bytes.", void 0, true);
+    }
+    if (known === void 0) this.stagedImages.set(request2.streamId, target3);
+    this.images.add(request2.attachmentId, { data: data2, mediaType: request2.mediaType, bytes: data2.byteLength });
+    target3.bytes += data2.byteLength;
+    this.logger?.info("model-share: image registered for stream", {
+      bytes: data2.byteLength,
+      total: target3.bytes
+    });
+    return { attachmentId: request2.attachmentId };
+  }
+  /**
+   * Install this connection's image registry on the mounted attachment service.
+   *
+   * Called once when the lending connection starts. The registry stays
+   * installed and routes by attachment id, so no per-call install/uninstall
+   * exists to race, and a finishing call cannot remove the seam another call is
+   * using.
+   */
+  attachEphemeralImagesTo(attachments) {
+    this.images.attachTo(attachments);
+  }
   /** Whether remote devices may use this Host's resources at all. */
   lendingAllowed() {
     try {
@@ -124424,9 +124628,6 @@ var ModelShareHost = class {
     const request2 = openRequestSchema.parse(params);
     const route = parseRouteKey(request2.modelId);
     if (route === void 0) throw new RpcError("INVALID_MESSAGE", "The model id is not a shared route key.");
-    if (carriesImage(request2.messages)) {
-      throw new RpcError(MODEL_SHARE_IMAGE_UNSUPPORTED, MODEL_SHARE_IMAGE_MESSAGE);
-    }
     if (this.streams.has(request2.streamId) || this.pending.has(request2.streamId)) {
       throw new RpcError("REQUEST_CONFLICT", "That stream id is already active on this Host.");
     }
@@ -124462,7 +124663,8 @@ var ModelShareHost = class {
         bufferedBytes: 0,
         abort,
         notify: [],
-        startedAt: Date.now()
+        startedAt: Date.now(),
+        bytes: 0
       };
       this.streams.set(request2.streamId, active2);
       this.concurrency.active += 1;
@@ -124621,6 +124823,16 @@ var ModelShareHost = class {
     if (active2 === void 0) return;
     this.streams.delete(streamId);
     if (active2.lease !== void 0) clearTimeout(active2.lease);
+    const released = this.images.removeStream(streamId);
+    const staged = this.stagedImages.get(streamId);
+    this.stagedImages.delete(streamId);
+    if (released > 0 || staged !== void 0) {
+      this.logger?.info("model-share: released borrowed images", {
+        streamId,
+        count: released,
+        bytes: staged?.bytes ?? 0
+      });
+    }
     this.concurrency.retained = Math.max(0, (this.concurrency.retained ?? 0) - 1);
     this.wake(active2);
     this.logger?.info("model-share: stream released", {
@@ -124696,6 +124908,7 @@ var ModelShareHost = class {
       this.streams.get(streamId)?.abort.abort();
       this.release(streamId);
     }
+    this.stagedImages.clear();
     try {
       this.onClosed?.();
     } catch {
@@ -124723,11 +124936,16 @@ var ModelShareHost = class {
         return this.drain(deviceId, params);
       case "model.share.close":
         return this.close(deviceId, params);
+      case "model.share.attach":
+        return this.attach(deviceId, params);
       default:
         throw new RpcError("METHOD_NOT_FOUND", "The requested model-share method does not exist.");
     }
   }
 };
+
+// packages/plugin/src/model-share/adapter.ts
+import { randomUUID as randomUUID24 } from "node:crypto";
 
 // node_modules/@deepseek-ai/dsh-llm/lib/index.js
 import { createRequire as createRequire3 } from "node:module";
@@ -128741,10 +128959,8 @@ function hasRetainedImage(message) {
   if (!Array.isArray(content)) return false;
   return content.some((block) => block !== null && typeof block === "object" && block.type === "image" && block.offloaded !== true);
 }
-var streamCounter = 0;
 function nextStreamId() {
-  streamCounter += 1;
-  return `${Date.now().toString(36)}-${streamCounter.toString(36)}`;
+  return `ms-${randomUUID24()}`;
 }
 function failureChunk(code, message) {
   return { type: "finish", reason: { kind: "error", failure: { code, message } } };
@@ -128827,16 +129043,6 @@ var RemoteModelAdapter = class extends LlmAdapter {
       // Route key, unique across providers; entry.id is provider::model.
       id: entry.id,
       name: `${sourceProvider} / ${entry.name}`,
-      // Pass the lender's modalities through unchanged.
-      //
-      // Overriding this to `['text']` looks honest but is wrong: `LlmRuntime`
-      // substitutes every image with `textOnlyImageText` *before* dispatching to
-      // a route whose modalities lack `image`. A borrowed picture would then be
-      // quietly replaced by a placeholder and the call would "succeed" without
-      // the model ever seeing it — exactly the silent drop this feature must
-      // avoid. Keeping the real modalities means DSH's own vision check runs
-      // first, and the refusal comes from this adapter's explicit image check
-      // further down rather than from a text substitution.
       ...entry.inputModalities === void 0 ? {} : { inputModalities: [...entry.inputModalities] },
       ...entry.contextWindow === void 0 ? {} : { context: { contextWindow: entry.contextWindow } },
       ...entry.maxTokens === void 0 ? {} : { defaultMaxTokens: entry.maxTokens },
@@ -128852,7 +129058,88 @@ var RemoteModelAdapter = class extends LlmAdapter {
     if (parseRouteKey(model) !== void 0) return model;
     return this.findModel(model)?.id;
   }
+  /**
+   * Send the images this call still needs and rewrite their references.
+   *
+   * A message's image block carries an `ImageAttachmentRef` whose
+   * `attachmentId` is an opaque handle into *this* machine's attachment store.
+   * Forwarding it unchanged makes the Host's model request fail with
+   * `ATTACHMENT_NOT_FOUND`, because the Host holds no such object. The bytes are
+   * sent instead and registered against `streamId`, so the Host resolves them
+   * from memory while this call runs and forgets them afterwards.
+   *
+   * Only images that still take part in the request are sent: a block marked
+   * `offloaded` was already replaced by a text placeholder upstream, so sending
+   * its bytes would be waste.
+   *
+   * The cache is per call, not per attachment id across calls: the Host keeps
+   * nothing past the stream, so a later call must send its pictures again. That
+   * is the direct consequence of a request-scoped store, and it is why this map
+   * lives on this method's stack rather than on the adapter.
+   */
+  async remapImageAttachments(messages, streamId, signal) {
+    const copy = this.transport.copyImage?.bind(this.transport);
+    if (copy === void 0) return messages;
+    if (!messages.some(hasRetainedImage)) return messages;
+    const sent = /* @__PURE__ */ new Map();
+    let transferredBytes = 0;
+    let rewritten;
+    for (const [messageIndex, message] of messages.entries()) {
+      signal?.throwIfAborted();
+      if (message === null || typeof message !== "object") continue;
+      const content = message.content;
+      if (!Array.isArray(content)) continue;
+      let nextContent;
+      for (const [blockIndex, block] of content.entries()) {
+        if (block === null || typeof block !== "object") continue;
+        const image = block;
+        if (image.type !== "image" || image.offloaded === true) continue;
+        const ref = image.attachment;
+        if (ref === void 0 || typeof ref.attachmentId !== "string") continue;
+        let hosted = sent.get(ref.attachmentId);
+        if (hosted === void 0) {
+          signal?.throwIfAborted();
+          hosted = await copy(ref, streamId, signal);
+          sent.set(ref.attachmentId, hosted);
+          transferredBytes += hosted.bytes ?? 0;
+          if (transferredBytes > MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES) {
+            const limitMb = (MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES / 1024 ** 2).toFixed(0);
+            throw new ClientModeError(
+              "INVALID_MESSAGE",
+              `\u8FD9\u6B21\u8BF7\u6C42\u91CC\u7684\u56FE\u7247\u5408\u8BA1\u8D85\u8FC7\u8DE8\u8BBE\u5907\u501F\u7528\u6A21\u578B\u7684 ${limitMb} MiB \u4E0A\u9650\u3002\u8BF7\u51CF\u5C11\u56FE\u7247\u6570\u91CF\u6216\u538B\u7F29\u540E\u518D\u53D1\uFF0C\u6216\u6539\u7528\u672C\u5730\u6A21\u578B\u5904\u7406\u8FD9\u4E9B\u56FE\u7247\u3002`
+            );
+          }
+        }
+        nextContent ??= [...content];
+        nextContent[blockIndex] = {
+          ...image,
+          // The cited id carries the stream it was registered under, so two
+          // borrowed calls can never resolve each other's bytes even if a local
+          // attachment id repeats. Nothing was normalized on the Host, so our
+          // own metadata still describes the bytes exactly.
+          attachment: { ...ref, attachmentId: hosted.attachmentId }
+        };
+      }
+      if (nextContent !== void 0) {
+        rewritten ??= [...messages];
+        rewritten[messageIndex] = { ...message, content: nextContent };
+      }
+    }
+    return rewritten ?? messages;
+  }
+  /**
+   * Run one borrowed call.
+   *
+   * There is no `ATTACHMENT_NOT_FOUND` recovery pass any more. The Host holds
+   * borrowed images in memory for exactly the life of one stream, so a
+   * reference cannot outlive its bytes: the only way to get that error is to
+   * cite an image this call never registered, which is a bug rather than a
+   * recoverable state.
+   */
   async *stream(options) {
+    yield* this.streamOnce(options);
+  }
+  async *streamOnce(options) {
     const route = this.resolveRoute(options.model);
     if (route === void 0) {
       this.transport.onStale?.("model-missing");
@@ -128874,11 +129161,7 @@ var RemoteModelAdapter = class extends LlmAdapter {
     }
     signal?.addEventListener("abort", onAbort, { once: true });
     try {
-      if (options.messages.some(hasRetainedImage)) {
-        yield failureChunk(MODEL_SHARE_IMAGE_UNSUPPORTED, MODEL_SHARE_IMAGE_MESSAGE);
-        return;
-      }
-      const messages = options.messages;
+      const messages = options.messages.some(hasRetainedImage) ? await this.remapImageAttachments(options.messages, streamId, signal) : options.messages;
       if (aborted2 || signal?.aborted === true) {
         if (opened) await this.transport.close(streamId).catch(() => void 0);
         yield { type: "finish", reason: { kind: "aborted", failure: { code: "ABORTED", message: "The call was cancelled by the borrower." } } };
@@ -129040,6 +129323,7 @@ var BorrowerRuntime = class {
       hostName,
       ...transport.onStale === void 0 ? {} : { onStale: transport.onStale },
       list: () => transport.list(),
+      ...transport.copyImage === void 0 ? {} : { copyImage: (ref, signal) => transport.copyImage(ref, signal) },
       open: (request2) => transport.open(request2),
       drain: (streamId, waitMs) => transport.drain(streamId, waitMs),
       close: (streamId) => transport.close(streamId),
@@ -129160,6 +129444,9 @@ var BorrowerRuntime = class {
       // the adapter is what notices a missing model or a dropped connection.
       onStale: (reason) => holder.current.onStale?.(reason),
       list: () => holder.current.list(),
+      // Follows `holder.current`, which is rebound on every reconcile, so a
+      // transport replaced later still routes image copying correctly.
+      copyImage: (ref, signal) => holder.current.copyImage?.(ref, signal) ?? Promise.reject(new Error("This Host transport cannot copy images.")),
       open: async (request2) => {
         const link3 = holder.current;
         holder.streams.set(request2.streamId, link3);
@@ -129881,10 +130168,10 @@ var PluginUpdateChecker = class {
 };
 
 // packages/plugin/src/plugin-self-update.ts
-import { randomUUID as randomUUID24 } from "node:crypto";
+import { randomUUID as randomUUID25 } from "node:crypto";
 var REMOTE_PLUGIN_PACKAGE = "ds-harness-remote";
 var LocalPluginUpgrade = class {
-  constructor(checker, manager, subscribe, requestId2 = randomUUID24) {
+  constructor(checker, manager, subscribe, requestId2 = randomUUID25) {
     this.checker = checker;
     this.manager = manager;
     this.subscribe = subscribe;
@@ -130012,7 +130299,7 @@ async function assertRemoteEventSource(gateway) {
 }
 
 // packages/plugin/src/owner-peer.ts
-import { randomUUID as randomUUID25 } from "node:crypto";
+import { randomUUID as randomUUID26 } from "node:crypto";
 function ownerPeerConstructor(connectionExports) {
   const candidate = typeof connectionExports.Peer === "function" ? connectionExports.Peer : connectionExports.OperatorPeer;
   return typeof candidate === "function" ? candidate : void 0;
@@ -130075,7 +130362,7 @@ function isDisposedContext(ctx) {
 }
 function createStandInOwnerPeer(ctx, interactions) {
   if (isDisposedContext(ctx)) return void 0;
-  const id7 = randomUUID25();
+  const id7 = randomUUID26();
   const lifetime2 = new AbortController();
   const abortLifetime = () => {
     if (!lifetime2.signal.aborted) {
@@ -130756,6 +131043,9 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
           lendingConcurrency,
           () => nextConfig.hostControl?.enabled !== false
         );
+        host.attachEphemeralImagesTo(
+          safeGetService2(ctx, "attachments") ?? safeGetService2(rootContext(ctx), "attachments")
+        );
         modelShareHosts.add(host);
         host.setClosedHook(() => {
           modelShareHosts.delete(host);
@@ -130806,6 +131096,10 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
           logger2,
           nextRuntime
         );
+        const attachmentReader = safeGetService2(ctx, "attachments") ?? safeGetService2(rootContext(ctx), "attachments");
+        if (typeof attachmentReader?.readImage === "function") {
+          nextClientRuntime.modelShareImageReader = (ref, signal) => attachmentReader.readImage(ref, signal);
+        }
       }
       const llmRegistry = ctx.get("llm", false);
       if (modelShareEnabled && llmRegistry !== void 0 && nextClientRuntime !== void 0) {

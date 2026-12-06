@@ -27,7 +27,6 @@ import {
 } from '../src/model-share/index.js'
 import { BorrowerRuntime, modelShareSyncDue, providerIdForHost, type LlmRegistryLike } from '../src/model-share/borrower.js'
 import { BorrowerCoordinator } from '../src/model-share/borrower-coordinator.js'
-import { MODEL_SHARE_IMAGE_UNSUPPORTED } from '../src/model-share/protocol.js'
 import { ModelShareHost, type LlmLike } from '../src/model-share/host.js'
 import { RemoteModelAdapter } from '../src/model-share/adapter.js'
 import { explainHostRejection } from '../src/model-share/failures.js'
@@ -518,6 +517,222 @@ describe('renaming a borrow source', () => {
   })
 })
 
+describe('image attachment registration', () => {
+  /** An adapter whose transport records what it was asked to register and open. */
+  function adapterWith(copyImage?: (ref: { attachmentId: string }, streamId: string) => Promise<{ attachmentId: string; bytes?: number }>) {
+    const opened: Array<{ streamId: string; messages: unknown[] }> = []
+    const registered: Array<{ streamId: string; attachmentId: string }> = []
+    const transport = {
+      hostId: 'host-1',
+      hostName: 'Desk',
+      models: () => [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }],
+      list: async () => ({ enabled: true, models: [] }),
+      ...(copyImage === undefined ? {} : {
+        copyImage: async (ref: { attachmentId: string }, streamId: string) => {
+          registered.push({ streamId, attachmentId: ref.attachmentId })
+          return copyImage(ref, streamId)
+        },
+      }),
+      open: async (request: { streamId: string; messages: unknown[] }) => {
+        opened.push({ streamId: request.streamId, messages: request.messages })
+        return { streamId: request.streamId }
+      },
+      drain: async () => ({ chunks: [{ type: 'finish', reason: { kind: 'stop' } } as StreamChunk], done: true, finished: { reason: 'stop' } }),
+      close: async () => undefined,
+    }
+    return { adapter: new RemoteModelAdapter(transport as never), opened, registered }
+  }
+
+  const imageMessage = (attachmentId: string, offloaded?: boolean) => ({
+    role: 'user',
+    content: [{ type: 'image', attachment: { attachmentId, mediaType: 'image/png', bytes: 10, width: 1, height: 1 }, ...(offloaded === true ? { offloaded: true } : {}) }],
+  })
+
+  it('reaches copyImage through the real registration path', async () => {
+    // Constructing an adapter by hand is not enough: the capability has to
+    // survive `BorrowerRuntime.refresh` → bound transport → registered adapter,
+    // which is where it was previously dropped.
+    const store = await temporaryStore()
+    await store.update(current => ({
+      ...current,
+      borrower: { sources: { 'host-1': { enabled: true } } },
+    }))
+    const adapters: LlmAdapter[] = []
+    const llm: LlmRegistryLike = {
+      registerAdapter: (_providers, adapter) => {
+        adapters.push(adapter)
+        const handle = (() => undefined) as AdapterRegistrationHandle
+        handle.replace = () => undefined
+        return handle
+      },
+    }
+    const borrower = new BorrowerRuntime(llm, store)
+    const bound: string[] = []
+    const transport = {
+      hostId: 'host-1',
+      hostName: 'DESK-TEST',
+      list: async () => ({ enabled: true, models: [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }] }),
+      copyImage: async (ref: { attachmentId: string }, streamId: string) => {
+        bound.push(`${streamId.split(':')[0]}|${ref.attachmentId}`)
+        return { attachmentId: `${streamId}:${ref.attachmentId}`, bytes: 10 }
+      },
+      open: async (request: { streamId: string }) => ({ streamId: request.streamId }),
+      drain: async () => ({ chunks: [], done: true, finished: { reason: 'stop' } }),
+      close: async () => undefined,
+      release: vi.fn(),
+    }
+    await borrower.refresh('host-1', 'DESK-TEST', transport)
+    for await (const _chunk of (adapters[0] as LlmAdapter).stream({
+      provider: 'remote', model: 'p::m', messages: [imageMessage('sha256:local')],
+    } as never)) { /* drain */ }
+    expect(bound).toHaveLength(1)
+    expect(bound[0]).toMatch(/^ms-[0-9a-f-]+\|sha256:local$/)
+  })
+
+  it('cites the stream-qualified id the Host will resolve', async () => {
+    const { adapter, opened, registered } = adapterWith(async (ref, streamId) => ({
+      attachmentId: `${streamId}:${ref.attachmentId}`,
+      bytes: 10,
+    }))
+    for await (const _chunk of adapter.stream({
+      provider: 'remote', model: 'p::m', messages: [imageMessage('sha256:local')],
+    } as never)) { /* drain */ }
+
+    expect(registered).toHaveLength(1)
+    const sent = opened[0]!.messages as Array<{ content: Array<{ attachment: { attachmentId: string } }> }>
+    // The id now carries its stream, so two borrowed calls cannot collide.
+    expect(sent[0]!.content[0]!.attachment.attachmentId).toBe(`${registered[0]!.streamId}:sha256:local`)
+    // The caller's own messages are not mutated.
+    expect((imageMessage('sha256:local').content[0] as { attachment: { attachmentId: string } }).attachment.attachmentId).toBe('sha256:local')
+  })
+
+  it('sends one attachment once even when it appears in several turns', async () => {
+    const { adapter, registered } = adapterWith(async (ref, streamId) => ({
+      attachmentId: `${streamId}:${ref.attachmentId}`,
+      bytes: 10,
+    }))
+    const messages = [imageMessage('sha256:local'), imageMessage('sha256:local')]
+    for await (const _chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages } as never)) { /* drain */ }
+    // Per-call dedupe: the same picture in this request travels once.
+    expect(registered).toHaveLength(1)
+  })
+
+  it('registers the same attachment again on a later call', async () => {
+    // Nothing is cached across calls: the Host forgets a stream's bytes when it
+    // ends, so the next call must send its pictures again.
+    const { adapter, registered } = adapterWith(async (ref, streamId) => ({
+      attachmentId: `${streamId}:${ref.attachmentId}`,
+      bytes: 10,
+    }))
+    for (const _round of [0, 1]) {
+      for await (const _chunk of adapter.stream({
+        provider: 'remote', model: 'p::m', messages: [imageMessage('sha256:local')],
+      } as never)) { /* drain */ }
+    }
+    expect(registered).toHaveLength(2)
+    expect(registered[0]!.streamId).not.toBe(registered[1]!.streamId)
+  })
+
+  it('skips blocks upstream already offloaded', async () => {
+    const { adapter, registered } = adapterWith(async (ref, streamId) => ({
+      attachmentId: `${streamId}:${ref.attachmentId}`,
+      bytes: 10,
+    }))
+    for await (const _chunk of adapter.stream({
+      provider: 'remote', model: 'p::m', messages: [imageMessage('sha256:gone', true)],
+    } as never)) { /* drain */ }
+    // An offloaded block carries no bytes the provider would read.
+    expect(registered).toEqual([])
+  })
+
+  it('bounds the bytes of one call', async () => {
+    const { adapter } = adapterWith(async (ref, streamId) => ({
+      attachmentId: `${streamId}:${ref.attachmentId}`,
+      bytes: 11 * 1024 * 1024,
+    }))
+    const messages = [imageMessage('sha256:a'), imageMessage('sha256:b'), imageMessage('sha256:c')]
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages } as never)) chunks.push(chunk)
+    // The call fails rather than dropping pictures, so nobody believes an image
+    // was seen when it was not.
+    expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'error' } })
+  })
+})
+
+describe('host image intake', () => {
+  const png = Buffer.from('89504e470d0a1a0a', 'hex').toString('base64')
+
+  function hostWith(allowed = true, sharing = { models: ['p::m'] }) {
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_p, id) => ({ id }),
+      stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } as StreamChunk },
+    }
+    const policy = { ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, ...sharing } }
+    return new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'a', { active: 0 }, () => allowed)
+  }
+
+  it('registers bytes under the stream and echoes the borrower id back', async () => {
+    const host = hostWith()
+    await expect(host.attach('a', { streamId: 's1', attachmentId: 'ms-1:sha256:local', mediaType: 'image/png', data: png }))
+      .resolves.toEqual({ attachmentId: 'ms-1:sha256:local' })
+    host.closeAll()
+  })
+
+  it('refuses an image for a stream that belongs to another device', async () => {
+    const host = hostWith()
+    await host.attach('a', { streamId: 's1', attachmentId: 'ms-1:x', mediaType: 'image/png', data: png })
+    await expect(host.attach('b', { streamId: 's1', attachmentId: 'ms-1:y', mediaType: 'image/png', data: png }))
+      .rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
+    host.closeAll()
+  })
+
+  it('refuses while sharing is off', async () => {
+    const host = hostWith(true, { models: [] })
+    await expect(host.attach('a', { streamId: 's1', attachmentId: 'k', mediaType: 'image/png', data: png }))
+      .rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
+  })
+
+  it('refuses while remote control is off', async () => {
+    const host = hostWith(false)
+    await expect(host.attach('a', { streamId: 's1', attachmentId: 'k', mediaType: 'image/png', data: png }))
+      .rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
+  })
+
+  it('bounds the bytes one stream may hold', async () => {
+    // The registry is per connection but the budget is per call: one stream
+    // cannot exceed it no matter how many attaches it sends.
+    const host = hostWith()
+    // Under the 12 MiB per-image limit, over it only when three are combined.
+    const big = Buffer.alloc(7 * 1024 * 1024, 1).toString('base64')
+    await host.attach('a', { streamId: 's1', attachmentId: 'ms-1:a', mediaType: 'image/png', data: big })
+    await host.attach('a', { streamId: 's1', attachmentId: 'ms-1:b', mediaType: 'image/png', data: big })
+    await expect(host.attach('a', { streamId: 's1', attachmentId: 'ms-1:c', mediaType: 'image/png', data: big }))
+      .rejects.toMatchObject({ code: 'RATE_LIMITED' })
+    host.closeAll()
+  })
+
+  it('lets two streams hold their own budgets independently', async () => {
+    // Separate streams are separate calls, so one filling its budget must not
+    // deny another.
+    const host = hostWith()
+    // Under the 12 MiB per-image limit, over it only when three are combined.
+    const big = Buffer.alloc(7 * 1024 * 1024, 1).toString('base64')
+    await host.attach('a', { streamId: 's1', attachmentId: 'ms-1:a', mediaType: 'image/png', data: big })
+    await expect(host.attach('b', { streamId: 's2', attachmentId: 'ms-2:a', mediaType: 'image/png', data: big }))
+      .resolves.toBeDefined()
+    host.closeAll()
+  })
+
+  it('refuses an empty image at the protocol boundary', async () => {
+    // `data` has a minimum length in the schema, so an empty payload is rejected
+    // before it can be registered: nothing to hold, nothing to resolve.
+    const host = hostWith()
+    await expect(host.attach('a', { streamId: 's1', attachmentId: 'k', mediaType: 'image/png', data: '' }))
+      .rejects.toThrow()
+  })
+})
 
 describe('lending concurrency', () => {
   it('expires an unread stream without releasing a still-running provider slot', async () => {
@@ -945,104 +1160,6 @@ describe('route keys', () => {
     expect(parseRouteKey('no-separator')).toBeUndefined()
     expect(parseRouteKey('::model')).toBeUndefined()
     expect(parseRouteKey('provider::')).toBeUndefined()
-  })
-})
-
-describe('images are refused', () => {
-  it('advertises the lender modalities unchanged, so DSH cannot strip images first', async () => {
-    // `LlmRuntime` replaces every image with `textOnlyImageText` before adapter
-    // dispatch when the route's `inputModalities` omits `image`. Declaring
-    // `['text']` here would therefore turn a borrowed picture into a placeholder
-    // and let the call "succeed" without the model seeing it. Passing the real
-    // modalities through keeps the image visible to the refusal check.
-    const store = await temporaryStore()
-    await store.update(current => ({
-      ...current,
-      borrower: { sources: { 'host-1': { enabled: true } } },
-    }))
-    const adapters: LlmAdapter[] = []
-    const llm: LlmRegistryLike = {
-      registerAdapter: (_providers, adapter) => {
-        adapters.push(adapter)
-        const handle = (() => undefined) as AdapterRegistrationHandle
-        handle.replace = () => undefined
-        return handle
-      },
-    }
-    const borrower = new BorrowerRuntime(llm, store)
-    const transport = {
-      hostId: 'host-1',
-      hostName: 'DESK-TEST',
-      list: async () => ({
-        enabled: true,
-        models: [{
-          id: 'p::m', provider: 'p', model: 'm', name: 'M', inputModalities: ['text', 'image'] as Array<'text' | 'image'>,
-        }],
-      }),
-      open: async (request: { streamId: string }) => ({ streamId: request.streamId }),
-      drain: async () => ({ chunks: [], done: true, finished: { reason: 'stop' } }),
-      close: async () => undefined,
-      release: vi.fn(),
-    }
-    await borrower.refresh('host-1', 'DESK-TEST', transport)
-    const listed = await (adapters[0] as LlmAdapter).listModels('remote')
-    expect(listed[0]?.inputModalities).toEqual(['text', 'image'])
-  })
-
-  function imageMessage(attachmentId: string): Record<string, unknown> {
-    return {
-      role: 'user',
-      content: [{ type: 'image', attachment: { attachmentId, mediaType: 'image/png', bytes: 8, width: 1, height: 1 } }],
-    }
-  }
-
-  it('fails the call on the Host instead of ignoring the picture', async () => {
-    // There is no request-level attachment read entry point, so serving an image
-    // would mean persisting a copy on the lending machine. Refuse loudly: a
-    // reply that quietly ignored the picture would be worse.
-    const store = await temporaryStore()
-    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::m'] } })
-    const llm: LlmLike = { listProviders: () => [], listModels: async () => [], resolveModelInfo: async (_p, id) => ({ id }), stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } as StreamChunk } }
-    const host = new ModelShareHost(llm, store, undefined, 'a')
-    await expect(host.open('a', {
-      modelId: 'p::m', streamId: 's1', messages: [imageMessage('sha256:local')],
-    })).rejects.toMatchObject({ code: MODEL_SHARE_IMAGE_UNSUPPORTED })
-    host.closeAll()
-  })
-
-  it('still accepts an offloaded image block, which carries no bytes', async () => {
-    const store = await temporaryStore()
-    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::m'] } })
-    const llm: LlmLike = { listProviders: () => [], listModels: async () => [], resolveModelInfo: async (_p, id) => ({ id }), stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } as StreamChunk } }
-    const host = new ModelShareHost(llm, store, undefined, 'a')
-    await expect(host.open('a', {
-      modelId: 'p::m',
-      streamId: 's2',
-      messages: [{ role: 'user', content: [{ type: 'image', offloaded: true, attachment: { attachmentId: 'x' } }] }],
-    })).resolves.toEqual({ streamId: 's2' })
-    host.closeAll()
-  })
-
-  it('rejects on the borrower before opening a stream', async () => {
-    // Checked before `open` so no stream is started for a call that cannot work.
-    const opened: string[] = []
-    const adapter = new RemoteModelAdapter({
-      hostId: 'host-1',
-      hostName: 'Desk',
-      models: () => [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }],
-      list: async () => ({ enabled: true, models: [] }),
-      open: async (request: { streamId: string }) => { opened.push(request.streamId); return { streamId: request.streamId } },
-      drain: async () => ({ chunks: [], done: true, finished: { reason: 'stop' } }),
-      close: async () => undefined,
-    })
-    const chunks: StreamChunk[] = []
-    for await (const chunk of adapter.stream({
-      provider: 'remote', model: 'p::m', messages: [imageMessage('sha256:local')],
-    } as never)) chunks.push(chunk)
-
-    expect(opened).toEqual([])
-    expect(chunks).toHaveLength(1)
-    expect(chunks[0]).toMatchObject({ type: 'finish', reason: { kind: 'error', failure: { code: MODEL_SHARE_IMAGE_UNSUPPORTED } } })
   })
 })
 

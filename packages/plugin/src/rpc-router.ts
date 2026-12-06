@@ -409,6 +409,7 @@ export class RpcRouter {
       case 'model.share.open':
       case 'model.share.chunk':
       case 'model.share.close':
+      case 'model.share.attach':
         return this.requireModelShare().call(method as ModelShareMethod, params)
       default:
         if (method.startsWith('session.transfer.')) {

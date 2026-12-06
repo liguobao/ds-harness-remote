@@ -7,6 +7,7 @@
  * StreamChunk stream locally so the agent loop, tool execution, session log and
  * compaction all stay on the borrowing machine.
  */
+import { randomUUID } from 'node:crypto'
 import { LlmAdapter, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type {
   GenerateOptions,
@@ -18,6 +19,7 @@ import type {
   StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import type { SafeLogger } from '../logging.js'
+import { ClientModeError } from '../client-runtime-contract.js'
 import { parseRouteKey } from './host.js'
 import {
   explainHostRejection,
@@ -26,7 +28,7 @@ import {
   explainTransportFailure,
 } from './failures.js'
 import type { SharedModel } from './protocol.js'
-import { MODEL_SHARE_FAILURE_CODES, MODEL_SHARE_IMAGE_UNSUPPORTED, MODEL_SHARE_IMAGE_MESSAGE, type ModelShareFailure } from './protocol.js'
+import { MODEL_SHARE_FAILURE_CODES, MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES, type ModelShareFailure } from './protocol.js'
 
 /** How the adapter reaches the lending Host. Supplied by the borrower runtime. */
 export interface BorrowTransport {
@@ -56,6 +58,21 @@ export interface BorrowTransport {
    * which the runtime must not treat as "nothing is shared".
    */
   list(): Promise<{ enabled: boolean; models: readonly SharedModel[]; incomplete?: boolean }>
+  /**
+   * Register one local image with the lending Host for the given stream.
+   *
+   * Attachment ids are opaque handles into one machine's attachment storage, so
+   * a reference minted here cannot be resolved there: the Host's model request
+   * fails with `ATTACHMENT_NOT_FOUND`. The bytes are sent instead and held by
+   * the Host only for the life of `streamId`, which keeps them out of its disk.
+   *
+   * The Host echoes the id back rather than minting one, so the caller keeps its
+   * own metadata and only the id changes in the rewritten message.
+   *
+   * Optional: a Host without this route cannot receive image context, and the
+   * messages are forwarded unchanged.
+   */
+  copyImage?(ref: { attachmentId: string; mediaType?: string }, streamId: string, signal?: AbortSignal): Promise<{ attachmentId: string; mediaType?: string; bytes?: number }>
   open(request: {
     modelId: string
     streamId: string
@@ -91,11 +108,17 @@ function hasRetainedImage(message: unknown): boolean {
     && (block as { offloaded?: unknown }).offloaded !== true)
 }
 
-let streamCounter = 0
-
+/**
+ * Mint one stream id that is unique across every borrower, not just in this
+ * process.
+ *
+ * The Host keys registered images by this id, so a collision between two
+ * borrowed calls would let one peer cite the other's bytes. A timestamp alone
+ * cannot promise that: two machines can pick the same millisecond. A random
+ * UUIDv4 makes it practically impossible instead.
+ */
 function nextStreamId(): string {
-  streamCounter += 1
-  return `${Date.now().toString(36)}-${streamCounter.toString(36)}`
+  return `ms-${randomUUID()}`
 }
 
 /** Terminal failure helper: every error path ends in exactly one finish chunk. */
@@ -214,16 +237,6 @@ export class RemoteModelAdapter extends LlmAdapter {
       // Route key, unique across providers; entry.id is provider::model.
       id: entry.id,
       name: `${sourceProvider} / ${entry.name}`,
-      // Pass the lender's modalities through unchanged.
-      //
-      // Overriding this to `['text']` looks honest but is wrong: `LlmRuntime`
-      // substitutes every image with `textOnlyImageText` *before* dispatching to
-      // a route whose modalities lack `image`. A borrowed picture would then be
-      // quietly replaced by a placeholder and the call would "succeed" without
-      // the model ever seeing it — exactly the silent drop this feature must
-      // avoid. Keeping the real modalities means DSH's own vision check runs
-      // first, and the refusal comes from this adapter's explicit image check
-      // further down rather than from a text substitution.
       ...(entry.inputModalities === undefined ? {} : { inputModalities: [...entry.inputModalities] }),
       ...(entry.contextWindow === undefined ? {} : { context: { contextWindow: entry.contextWindow } }),
       ...(entry.maxTokens === undefined ? {} : { defaultMaxTokens: entry.maxTokens }),
@@ -243,8 +256,100 @@ export class RemoteModelAdapter extends LlmAdapter {
     return this.findModel(model)?.id
   }
 
+  /**
+   * Send the images this call still needs and rewrite their references.
+   *
+   * A message's image block carries an `ImageAttachmentRef` whose
+   * `attachmentId` is an opaque handle into *this* machine's attachment store.
+   * Forwarding it unchanged makes the Host's model request fail with
+   * `ATTACHMENT_NOT_FOUND`, because the Host holds no such object. The bytes are
+   * sent instead and registered against `streamId`, so the Host resolves them
+   * from memory while this call runs and forgets them afterwards.
+   *
+   * Only images that still take part in the request are sent: a block marked
+   * `offloaded` was already replaced by a text placeholder upstream, so sending
+   * its bytes would be waste.
+   *
+   * The cache is per call, not per attachment id across calls: the Host keeps
+   * nothing past the stream, so a later call must send its pictures again. That
+   * is the direct consequence of a request-scoped store, and it is why this map
+   * lives on this method's stack rather than on the adapter.
+   */
+  private async remapImageAttachments(messages: unknown[], streamId: string, signal?: AbortSignal): Promise<unknown[]> {
+    const copy = this.transport.copyImage?.bind(this.transport)
+    if (copy === undefined) return messages
+    // Fast path: most calls carry no image at all. Returning before any `await`
+    // keeps cancellation timing identical to the previous behaviour, where an
+    // abort during `open` was still observed synchronously.
+    if (!messages.some(hasRetainedImage)) return messages
+    /** One transfer per distinct attachment in this call, so a repeated block is not re-sent. */
+    const sent = new Map<string, { attachmentId: string; mediaType?: string; bytes?: number }>()
+    let transferredBytes = 0
+    let rewritten: unknown[] | undefined
+    for (const [messageIndex, message] of messages.entries()) {
+      // Stop between images, not only at the end: preparing several can take a
+      // while, and a cancelled call should not keep reading and uploading.
+      signal?.throwIfAborted()
+      if (message === null || typeof message !== 'object') continue
+      const content = (message as { content?: unknown }).content
+      if (!Array.isArray(content)) continue
+      // Accumulate every block of *this* message into one array. Re-copying the
+      // original per block would make a later block overwrite an earlier
+      // rewrite, leaving those images pointing at this machine's storage.
+      let nextContent: unknown[] | undefined
+      for (const [blockIndex, block] of content.entries()) {
+        if (block === null || typeof block !== 'object') continue
+        const image = block as { type?: unknown; offloaded?: unknown; attachment?: unknown }
+        if (image.type !== 'image' || image.offloaded === true) continue
+        const ref = image.attachment as { attachmentId?: unknown } | undefined
+        if (ref === undefined || typeof ref.attachmentId !== 'string') continue
 
+        let hosted = sent.get(ref.attachmentId)
+        if (hosted === undefined) {
+          signal?.throwIfAborted()
+          hosted = await copy(ref as never, streamId, signal)
+          sent.set(ref.attachmentId, hosted)
+          transferredBytes += hosted.bytes ?? 0
+          if (transferredBytes > MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES) {
+            const limitMb = (MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES / 1024 ** 2).toFixed(0)
+            throw new ClientModeError(
+              'INVALID_MESSAGE',
+              `这次请求里的图片合计超过跨设备借用模型的 ${limitMb} MiB 上限。请减少图片数量或压缩后再发，或改用本地模型处理这些图片。`,
+            )
+          }
+        }
+        nextContent ??= [...content]
+        nextContent[blockIndex] = {
+          ...image,
+          // The cited id carries the stream it was registered under, so two
+          // borrowed calls can never resolve each other's bytes even if a local
+          // attachment id repeats. Nothing was normalized on the Host, so our
+          // own metadata still describes the bytes exactly.
+          attachment: { ...(ref as object), attachmentId: hosted.attachmentId },
+        }
+      }
+      if (nextContent !== undefined) {
+        rewritten ??= [...messages]
+        rewritten[messageIndex] = { ...(message as object), content: nextContent }
+      }
+    }
+    return rewritten ?? messages
+  }
+
+  /**
+   * Run one borrowed call.
+   *
+   * There is no `ATTACHMENT_NOT_FOUND` recovery pass any more. The Host holds
+   * borrowed images in memory for exactly the life of one stream, so a
+   * reference cannot outlive its bytes: the only way to get that error is to
+   * cite an image this call never registered, which is a bug rather than a
+   * recoverable state.
+   */
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    yield* this.streamOnce(options)
+  }
+
+  private async *streamOnce(options: GenerateOptions): AsyncIterable<StreamChunk> {
     const route = this.resolveRoute(options.model)
     if (route === undefined) {
       // The local catalog no longer matches the lender's grants: ask for an
@@ -270,17 +375,15 @@ export class RemoteModelAdapter extends LlmAdapter {
     signal?.addEventListener('abort', onAbort, { once: true })
 
     try {
-      // Images cannot cross to the lending Host: its model request resolves
-      // attachment references against its *own* store, and there is no
-      // request-level read entry point yet, so serving a picture would require
-      // persisting a copy there. Refuse here, before `open`, so the call fails
-      // with a clear reason instead of a reply that silently ignored the image.
-      if ((options.messages as unknown[]).some(hasRetainedImage)) {
-        yield failureChunk(MODEL_SHARE_IMAGE_UNSUPPORTED, MODEL_SHARE_IMAGE_MESSAGE)
-        return
-      }
-      const messages = options.messages as unknown[]
-      // Re-check before asking the Host to start a model request.
+      // Only hop through the attachment pass when an image is actually present:
+      // awaiting it unconditionally would delay `open` by a microtask and change
+      // how a cancellation arriving during `open` is observed.
+      const messages = (options.messages as unknown[]).some(hasRetainedImage)
+        ? await this.remapImageAttachments(options.messages as unknown[], streamId, signal)
+        : options.messages as unknown[]
+      // Copying images can take a while; a cancel arriving during it only set
+      // `aborted`, because `open` had not started yet. Re-check here so a
+      // cancelled call never asks the Host to start a model request.
       if (aborted || signal?.aborted === true) {
         if (opened) await this.transport.close(streamId).catch(() => undefined)
         yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'The call was cancelled by the borrower.' } } }

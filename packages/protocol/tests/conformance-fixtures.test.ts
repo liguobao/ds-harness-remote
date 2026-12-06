@@ -15,6 +15,8 @@ import {
   parseControlFrame,
   rpcErrorPayloadSchema,
   rpcRequestPayloadSchema,
+  attachRequestSchema,
+  attachResponseSchema,
   listRequestSchema,
   openRequestSchema,
   chunkRequestSchema,
@@ -89,14 +91,14 @@ function executeFixture(testCase: ProtocolFixtureCase): unknown {
   if (testCase.operation === 'parseRpcErrorPayload') return rpcErrorPayloadSchema.parse(testCase.input)
   if (testCase.operation === 'parseModelShareRequest') {
     const method = requiredString(input.method, 'method')
-    const schemas = { list: listRequestSchema, open: openRequestSchema, chunk: chunkRequestSchema, close: closeRequestSchema }
+    const schemas = { list: listRequestSchema, open: openRequestSchema, chunk: chunkRequestSchema, close: closeRequestSchema, attach: attachRequestSchema }
     const schema = schemas[method as keyof typeof schemas]
     if (schema === undefined) throw new Error('Unknown model share method')
     return schema.parse(input.params)
   }
   if (testCase.operation === 'parseModelShareResponse') {
     const method = requiredString(input.method, 'method')
-    const schemas = { list: modelShareListResponseSchema, open: modelShareOpenResponseSchema, chunk: modelShareChunkResponseSchema, close: modelShareCloseResponseSchema }
+    const schemas = { list: modelShareListResponseSchema, open: modelShareOpenResponseSchema, chunk: modelShareChunkResponseSchema, close: modelShareCloseResponseSchema, attach: attachResponseSchema }
     const schema = schemas[method as keyof typeof schemas]
     if (schema === undefined) throw new Error('Unknown model share method')
     return schema.parse(input.result)

@@ -8,17 +8,18 @@
  */
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { SafeLogger } from '../logging.js'
+import { EphemeralImageRegistry } from './ephemeral-store.js'
 import { RpcError } from '../safe-error.js'
 import {
   chunkRequestSchema,
   closeRequestSchema,
+  attachRequestSchema,
   listRequestSchema,
   openRequestSchema,
   sharedModelSchema,
   MODEL_SHARE_FAILURE_CODES,
   MODEL_SHARE_FAILURE_LIMITS,
-  MODEL_SHARE_IMAGE_UNSUPPORTED,
-  MODEL_SHARE_IMAGE_MESSAGE,
+  MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES,
   type ChunkBatch,
   type LendingPolicyView,
   type ModelShareFailure,
@@ -34,6 +35,27 @@ export interface LlmLike {
   listModels(provider: string): Promise<ReadonlyArray<LlmModelLike>>
   resolveModelInfo(provider: string, model: string): Promise<LlmModelLike>
   stream(options: Record<string, unknown>): AsyncIterable<StreamChunk>
+  /**
+   * Serve `resolve` to the next provider request, then forget it.
+   *
+   * Borrowed images must not touch this machine's attachment store, and DSH has
+   * no request-level attachment parameter yet, so the bytes have to reach the
+   * provider path some other way. The runtime implementation installs a resolver
+   * that the image read consults before falling back to the durable store; the
+   * returned disposer removes it again.
+   *
+   * Optional so the host still works on a runtime that cannot do this: lent
+   * calls simply carry no images.
+   */
+  /**
+   * Serve `registry` to this machine's provider path.
+   *
+   * Installed once per lending connection and never uninstalled per call, so a
+   * finishing call cannot remove the seam another call is using. Optional so the
+   * host still works on a runtime that has no attachment service: lent calls
+   * then simply carry no images.
+   */
+  attachEphemeralImages?(registry: EphemeralImageRegistry): () => void
 }
 
 export interface LlmModelLike {
@@ -68,36 +90,19 @@ interface ActiveStream {
   /** Resolves waiters when a chunk arrives or the stream ends. */
   notify: (() => void)[]
   startedAt: number
+  /** Borrowed-image bytes registered under this stream, for the per-call ceiling. */
+  bytes: number
+}
+
+/** One image held for the lifetime of a borrowed stream. */
+interface EphemeralImage {
+  data: Uint8Array
+  mediaType: string
+  /** Encoded byte length of `data`, before any provider-side resize. */
+  bytes: number
 }
 
 const ROUTE_SEPARATOR = '::'
-
-/**
- * Whether any message carries an image block whose bytes still travel.
- *
- * A `type: 'image'` block always names an `attachment`; the `offloaded` flag
- * records that DSH omitted this occurrence from the request to stay within
- * request image limits, and the provider adapter swaps it for a text
- * placeholder (`offloadedImageText`) without reading the bytes. Such a block is
- * therefore safe to forward: nothing here resolves it.
- *
- * The check is intentionally conservative — an offloaded block is the only kind
- * that can cross, because every other image would need an attachment reference
- * this Host cannot resolve.
- */
-function carriesImage(messages: readonly unknown[]): boolean {
-  for (const message of messages) {
-    if (message === null || typeof message !== 'object') continue
-    const content = (message as { content?: unknown }).content
-    if (!Array.isArray(content)) continue
-    for (const block of content) {
-      if (block === null || typeof block !== 'object') continue
-      const entry = block as { type?: unknown; offloaded?: unknown; attachment?: unknown }
-      if (entry.type === 'image' && entry.offloaded !== true && entry.attachment !== undefined) return true
-    }
-  }
-  return false
-}
 const MAX_BUFFERED_BYTES = 512 * 1024
 const MAX_BUFFERED_CHUNKS = 512
 const MAX_RETAINED_STREAMS = 32
@@ -205,6 +210,22 @@ export function allowedRoutes(policy: HostLendingPolicy): Set<string> {
 export class ModelShareHost {
   private readonly streams = new Map<string, ActiveStream>()
   private readonly pending = new Map<string, { deviceId: string; abort: AbortController }>()
+  /**
+   * Per-stream byte accounting for borrowed images.
+   *
+   * Entries appear here as soon as `attach` arrives — before `open`, since the
+   * borrower registers pictures while assembling the request — and are removed
+   * with the stream. The bytes themselves live in {@link images}.
+   */
+  private readonly stagedImages = new Map<string, { deviceId: string; bytes: number }>()
+  /**
+   * Images this Host accepted from borrowers, served to providers from memory.
+   *
+   * One registry for the connection, keyed by the per-stream ids the borrower
+   * mints, so concurrent calls cannot resolve each other's bytes. Nothing here
+   * is ever written to disk.
+   */
+  private readonly images = new EphemeralImageRegistry()
 
   constructor(
     private readonly llm: LlmLike,
@@ -226,6 +247,71 @@ export class ModelShareHost {
      */
     private readonly controlAllowed: () => boolean = () => true,
   ) {}
+
+  /**
+   * `model.share.attach` — register one image for a single borrowed stream.
+   *
+   * Image attachment ids are handles into one machine's storage, so a borrower
+   * cannot cite its own copy in a request this Host executes. The bytes are sent
+   * instead and held in memory under `streamId`, which is what makes them
+   * readable by the provider without writing anything here.
+   *
+   * Requires a live stream from the same device: bytes only exist to serve one
+   * call, so there must be a call to serve. This is also what keeps concurrent
+   * borrowed calls independent — each stream owns its own map.
+   *
+   * The per-stream byte ceiling is enforced here as well as on the borrower, so
+   * a peer cannot exceed it by sending more `attach` calls than expected.
+   */
+  async attach(deviceId: string, params: unknown): Promise<{ attachmentId: string }> {
+    if (!this.lendingAllowed()) {
+      throw new RpcError('PERMISSION_DENIED', 'This device does not allow remote control, so it accepts no shared attachments.')
+    }
+    // Follows the lending policy, not just the control switch: images only
+    // travel to serve a borrowed model call.
+    const { host } = await this.store.read()
+    if (host.models.length === 0) {
+      throw new RpcError('PERMISSION_DENIED', 'This Host is not sharing any models, so it accepts no shared attachments.')
+    }
+    const request = attachRequestSchema.parse(params)
+    const data = Buffer.from(request.data, 'base64')
+    if (data.byteLength === 0) throw new RpcError('INVALID_MESSAGE', 'The image is empty.')
+
+    // Images necessarily arrive before `open`: the borrower must register them
+    // while it builds the request, then open a stream that cites them. Bytes are
+    // therefore recorded against the stream id and adopted when `open` arrives;
+    // the registry keeps them resolvable from that moment on.
+    const known = this.streams.get(request.streamId) ?? this.stagedImages.get(request.streamId)
+    if (known !== undefined && known.deviceId !== deviceId) {
+      // A stream belongs to the device that opened it; another peer cannot feed it.
+      throw new RpcError('PERMISSION_DENIED', 'That stream belongs to a different device.')
+    }
+    const target = known ?? { deviceId, bytes: 0 }
+    if (target.bytes + data.byteLength > MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES) {
+      throw new RpcError('RATE_LIMITED', 'This call already carries the maximum borrowed image bytes.', undefined, true)
+    }
+    if (known === undefined) this.stagedImages.set(request.streamId, target)
+
+    this.images.add(request.attachmentId, { data, mediaType: request.mediaType, bytes: data.byteLength })
+    target.bytes += data.byteLength
+    this.logger?.info('model-share: image registered for stream', {
+      bytes: data.byteLength,
+      total: target.bytes,
+    })
+    return { attachmentId: request.attachmentId }
+  }
+
+  /**
+   * Install this connection's image registry on the mounted attachment service.
+   *
+   * Called once when the lending connection starts. The registry stays
+   * installed and routes by attachment id, so no per-call install/uninstall
+   * exists to race, and a finishing call cannot remove the seam another call is
+   * using.
+   */
+  attachEphemeralImagesTo(attachments: Parameters<EphemeralImageRegistry['attachTo']>[0]): void {
+    this.images.attachTo(attachments)
+  }
 
   /** Whether remote devices may use this Host's resources at all. */
   private lendingAllowed(): boolean {
@@ -326,15 +412,6 @@ export class ModelShareHost {
     const route = parseRouteKey(request.modelId)
     if (route === undefined) throw new RpcError('INVALID_MESSAGE', 'The model id is not a shared route key.')
 
-    // Refuse images instead of stripping them. `ctx.llm.stream()` takes image
-    // messages as attachment references into *this* machine's store, and there
-    // is no request-level read entry point, so serving them would mean writing a
-    // copy here first — which this version deliberately does not do. Failing
-    // loudly keeps a picture from being silently ignored.
-    if (carriesImage(request.messages)) {
-      throw new RpcError(MODEL_SHARE_IMAGE_UNSUPPORTED, MODEL_SHARE_IMAGE_MESSAGE)
-    }
-
     if (this.streams.has(request.streamId) || this.pending.has(request.streamId)) {
       throw new RpcError('REQUEST_CONFLICT', 'That stream id is already active on this Host.')
     }
@@ -375,6 +452,7 @@ export class ModelShareHost {
         abort,
         notify: [],
         startedAt: Date.now(),
+        bytes: 0,
       }
       this.streams.set(request.streamId, active)
       this.concurrency.active += 1
@@ -409,6 +487,9 @@ export class ModelShareHost {
         ...(request.stop === undefined ? {} : { stop: request.stop }),
         ...(request.reasoningEffort === undefined ? {} : { reasoningEffort: request.reasoningEffort }),
       }
+      // The registry is already installed for this connection and routes by id,
+      // so nothing has to be set up per call: a stream's images resolve because
+      // its ids are in the registry, and this machine's own pictures never are.
       for await (const chunk of this.llm.stream(options)) {
         // One normalised failure per terminal chunk, used for both the chunk
         // the borrower reads and the `finished` summary. Rebuilding the summary
@@ -448,8 +529,8 @@ export class ModelShareHost {
             : { reason: forwarded.reason.kind }
           break
         }
-      }
-      if (active.finished === undefined) active.finished = { reason: 'stop' }
+        }
+        if (active.finished === undefined) active.finished = { reason: 'stop' }
     } catch (error: unknown) {
       // A provider that rejects instead of emitting `finish` reports the same
       // information through the throw; keep its code and message so the
@@ -561,6 +642,21 @@ export class ModelShareHost {
     if (active === undefined) return
     this.streams.delete(streamId)
     if (active.lease !== undefined) clearTimeout(active.lease)
+    // Free this stream's images and drop its byte accounting. `release` is the
+    // single exit — a normal finish, a provider failure, a borrower `close`, an
+    // idle sweep and a disconnect all arrive here — so the bytes cannot outlive
+    // the call. Only this stream's ids are removed, so other in-flight calls
+    // keep theirs, and nothing was ever written to disk.
+    const released = this.images.removeStream(streamId)
+    const staged = this.stagedImages.get(streamId)
+    this.stagedImages.delete(streamId)
+    if (released > 0 || staged !== undefined) {
+      this.logger?.info('model-share: released borrowed images', {
+        streamId,
+        count: released,
+        bytes: staged?.bytes ?? 0,
+      })
+    }
     this.concurrency.retained = Math.max(0, (this.concurrency.retained ?? 0) - 1)
     this.wake(active)
     this.logger?.info('model-share: stream released', {
@@ -644,6 +740,8 @@ export class ModelShareHost {
       this.streams.get(streamId)?.abort.abort()
       this.release(streamId)
     }
+    // Images staged for a stream that never opened die with the connection.
+    this.stagedImages.clear()
     // This instance is bound to one authenticated connection. Once it closes,
     // the owner must forget it: otherwise every reconnect would add another
     // permanent entry to the registry that later policy passes iterate.
@@ -677,6 +775,8 @@ export class ModelShareHost {
         return this.drain(deviceId, params)
       case 'model.share.close':
         return this.close(deviceId, params)
+      case 'model.share.attach':
+        return this.attach(deviceId, params)
       default:
         throw new RpcError('METHOD_NOT_FOUND', 'The requested model-share method does not exist.')
     }

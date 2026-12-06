@@ -421,6 +421,7 @@ describe('model.share routing', () => {
     'model.share.open',
     'model.share.chunk',
     'model.share.close',
+    'model.share.attach',
   ])('dispatches %s to the model-share host rather than METHOD_NOT_FOUND', async method => {
     // Each method has to be listed in the router's own switch. Reaching the
     // default branch answers METHOD_NOT_FOUND even though the host implements

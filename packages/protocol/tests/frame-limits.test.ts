@@ -13,6 +13,9 @@ import {
   CODEX_APP_TRANSFER_CHUNK_BYTES,
   MAX_CODEX_APP_TRANSFER_BYTES,
   SecureMessageCodec,
+  MODEL_SHARE_CHANNEL_MESSAGE_BYTES,
+  MODEL_SHARE_ATTACH_MAX_BASE64,
+  MODEL_SHARE_ATTACH_MAX_BYTES,
 } from '../src/index.js'
 
 const MAX_IN_FLIGHT_SECURE_MESSAGES = 8
@@ -36,6 +39,20 @@ describe('protocol limit constants', () => {
         name: 'MAX_SECURE_MESSAGE_BYTES is 4 MiB',
         run: () => {
           expect(MAX_SECURE_MESSAGE_BYTES).toBe(4 * 1024 * 1024)
+        },
+      },
+      {
+        // Model sharing sizes its attachment limit against the negotiated
+        // channel, not the pre-negotiation default. The constant is restated in
+        // model-share to avoid an import cycle, so this pins the two together.
+        name: 'model sharing sizes attachments against the negotiated channel',
+        run: () => {
+          expect(MODEL_SHARE_CHANNEL_MESSAGE_BYTES).toBe(NEGOTIATED_SECURE_MESSAGE_BYTES)
+          // Base64 payload stays inside one negotiated message with envelope
+          // headroom, and the raw ceiling follows from it.
+          expect(MODEL_SHARE_ATTACH_MAX_BASE64).toBeLessThan(NEGOTIATED_SECURE_MESSAGE_BYTES)
+          expect(MODEL_SHARE_ATTACH_MAX_BYTES).toBe(Math.floor(MODEL_SHARE_ATTACH_MAX_BASE64 / 4) * 3)
+          expect(MODEL_SHARE_ATTACH_MAX_BYTES).toBeGreaterThan(8 * 1024 * 1024)
         },
       },
       {

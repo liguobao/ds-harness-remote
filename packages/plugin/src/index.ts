@@ -447,6 +447,12 @@ async function activate(
               lendingConcurrency,
               () => nextConfig.hostControl?.enabled !== false,
             )
+            // Borrowed images are served from memory, so the provider path needs
+            // one seam into this machine's attachment service. Installed once per
+            // connection; a machine without the service simply lends no images.
+            host.attachEphemeralImagesTo(
+              (safeGetService(ctx, 'attachments') ?? safeGetService(rootContext(ctx), 'attachments')) as never,
+            )
             // Track it so disabling lending can revoke streams already running,
             // and drop it again when the connection closes so the registry only
             // ever holds the live connections.
@@ -501,6 +507,17 @@ async function activate(
           logger,
           nextRuntime,
         )
+        // Model sharing copies an image's bytes to the lending Host, because
+        // attachment ids are handles into one machine's storage. Resolve the
+        // local store here, where the plugin context is reachable. `readImage`
+        // takes the whole reference — it validates id, format, size and
+        // dimensions — and answers with `{ ref, data }`, where `mediaType` lives
+        // on `ref`.
+        const attachmentReader = (safeGetService(ctx, 'attachments') ?? safeGetService(rootContext(ctx), 'attachments')) as
+          { readImage?(ref: { attachmentId: string }, signal?: AbortSignal): Promise<{ ref: { mediaType: string }; data: Uint8Array }> } | undefined
+        if (typeof attachmentReader?.readImage === 'function') {
+          nextClientRuntime.modelShareImageReader = (ref, signal) => attachmentReader.readImage!(ref, signal)
+        }
       }
 
       // Borrow-side wiring: a provider appears in the local selector only when
