@@ -164,7 +164,37 @@ it('a borrow lease released while a replacement dial is in flight still reaches 
     await new Promise(resolve => setImmediate(resolve))
     // The dead connection's lease was decremented, so releasing the new borrower
     // drops the replacement connection's last lease instead of leaking it.
+    expect(connect).toHaveBeenCalledTimes(2)
     expect(second.client.close).toHaveBeenCalledTimes(1)
+  } finally { await cleanup() }
+})
+
+it('a same-slot replacement keeps leases owned by their connection instance', async () => {
+  const { runtime, cleanup } = await setup()
+  let firstAlive = true
+  const first = remote('first')
+  first.client.getStats = () => ({ connected: firstAlive, mode: 'Relay' })
+  const second = remote('second')
+  const connect = vi.spyOn((runtime as any).connection, 'connect')
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce(second)
+  try {
+    const borrower = runtime.createModelShareTransport('host-1', 'host')
+    expect(await borrower.list()).toEqual({ enabled: true, models: [] })
+
+    // The dead remote is cleared and the replacement reuses the same slot.
+    firstAlive = false
+    const replacement = runtime.createModelShareTransport('host-1', 'host')
+    expect(await replacement.list()).toEqual({ enabled: true, models: [] })
+    expect(connect).toHaveBeenCalledTimes(2)
+
+    // The old connection's lease must be released against its own instance,
+    // not skipped because the slot now points at the replacement.
+    borrower.release?.()
+    replacement.release?.()
+    await new Promise(resolve => setImmediate(resolve))
+    expect(second.client.close).toHaveBeenCalledTimes(1)
+    expect((runtime as any).peerSlots.size).toBe(0)
   } finally { await cleanup() }
 })
 

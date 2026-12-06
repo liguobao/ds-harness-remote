@@ -81,14 +81,18 @@ interface PeerDialAttempt {
   uiWaiters: Set<symbol>
 }
 
+interface PeerLeases {
+  ui: boolean
+  borrow: number
+  tools: number
+}
+
 interface PeerConnectionSlot {
   remote?: ConnectedRemote
   dial?: PeerDialAttempt
-  leases: {
-    ui: boolean
-    borrow: number
-    tools: number
-  }
+  // Counters belong to the connection instance that was granted the lease.
+  // A slot can be re-pointed at a replacement while older leases are still open.
+  leases: Map<ConnectedRemote, PeerLeases>
 }
 
 function isRemoteAlive(remote: ConnectedRemote): boolean {
@@ -125,20 +129,43 @@ export class ClientModeRuntime {
   private getOrCreatePeerSlot(hostId: string): PeerConnectionSlot {
     let slot = this.peerSlots.get(hostId)
     if (slot === undefined) {
-      slot = { leases: { ui: false, borrow: 0, tools: 0 } }
+      slot = { leases: new Map() }
       this.peerSlots.set(hostId, slot)
     }
     return slot
   }
 
   private hasActiveSlotLeases(slot: PeerConnectionSlot): boolean {
-    return slot.leases.ui || slot.leases.borrow > 0 || slot.leases.tools > 0
+    for (const leases of slot.leases.values()) {
+      if (leases.ui || leases.borrow > 0 || leases.tools > 0) return true
+    }
+    return false
   }
 
-  private addSlotLease(slot: PeerConnectionSlot, lease: PeerLeaseKind): void {
-    if (lease === 'ui') slot.leases.ui = true
-    else if (lease === 'borrow') slot.leases.borrow += 1
-    else slot.leases.tools += 1
+  private hasBorrowLease(slot: PeerConnectionSlot | undefined): boolean {
+    if (slot === undefined) return false
+    for (const leases of slot.leases.values()) {
+      if (leases.borrow > 0) return true
+    }
+    return false
+  }
+
+  private findLeaseSlot(remote: ConnectedRemote): PeerConnectionSlot | undefined {
+    for (const slot of this.peerSlots.values()) {
+      if (slot.leases.has(remote)) return slot
+    }
+    return undefined
+  }
+
+  private addSlotLease(slot: PeerConnectionSlot, remote: ConnectedRemote, lease: PeerLeaseKind): void {
+    let leases = slot.leases.get(remote)
+    if (leases === undefined) {
+      leases = { ui: false, borrow: 0, tools: 0 }
+      slot.leases.set(remote, leases)
+    }
+    if (lease === 'ui') leases.ui = true
+    else if (lease === 'borrow') leases.borrow += 1
+    else leases.tools += 1
   }
 
   private async connect(
@@ -237,12 +264,13 @@ export class ClientModeRuntime {
       if (slot.remote !== undefined && !isRemoteAlive(slot.remote)) {
         slot.remote = undefined
       }
-      if (slot.remote === undefined && this.connected?.target.deviceId === hostId && isRemoteAlive(this.connected)) {
-        slot.remote = this.connected
-        slot.leases.ui = true
+      const connected = this.connected
+      if (slot.remote === undefined && connected?.target.deviceId === hostId && isRemoteAlive(connected)) {
+        slot.remote = connected
+        this.addSlotLease(slot, connected, 'ui')
       }
       if (slot.remote !== undefined) {
-        this.addSlotLease(slot, lease)
+        this.addSlotLease(slot, slot.remote, lease)
         return slot.remote
       }
       let dial = slot.dial
@@ -288,7 +316,7 @@ export class ClientModeRuntime {
           : new ClientModeError('CANCELLED', 'The Remote connection request was cancelled.')
       }
       if (slot.remote === remote && isRemoteAlive(remote)) {
-        this.addSlotLease(slot, lease)
+        this.addSlotLease(slot, remote, lease)
         return remote
       }
       await this.closeUnleasedSlotRemote(hostId, slot)
@@ -332,24 +360,34 @@ export class ClientModeRuntime {
   }
 
   private async releasePeerSlotLease(hostId: string, remote: ConnectedRemote, lease: PeerLeaseKind): Promise<void> {
-    const slot = this.peerSlots.get(hostId)
+    // Locate the slot by the connection instance that was granted the lease, so
+    // a re-pointed slot cannot drop or double-count a newer connection's leases.
+    const slot = this.findLeaseSlot(remote)
     if (slot === undefined) {
+      // No slot owns this connection any more; the caller still needs the
+      // close failure to surface from the teardown that triggered the release.
       if (this.connected !== remote) await remote.client.close()
       return
     }
-    if (slot.remote !== undefined && slot.remote !== remote) {
-      // The slot now serves a different connection instance; leave its lease
-      // counters untouched and only retire the stale remote.
-      if (this.connected !== remote) await remote.client.close().catch(() => undefined)
+    const leases = slot.leases.get(remote)
+    if (leases !== undefined) {
+      if (lease === 'ui') leases.ui = false
+      else if (lease === 'borrow') leases.borrow = Math.max(0, leases.borrow - 1)
+      else leases.tools = Math.max(0, leases.tools - 1)
+      if (!leases.ui && leases.borrow === 0 && leases.tools === 0) slot.leases.delete(remote)
+    }
+    if (this.hasActiveSlotLeases(slot)) {
+      // Another connection instance still owns the slot; retire only this one.
+      if (slot.remote !== remote && this.connected !== remote) {
+        await remote.client.close().catch(() => undefined)
+      }
       return
     }
-    if (lease === 'ui') slot.leases.ui = false
-    else if (lease === 'borrow') slot.leases.borrow = Math.max(0, slot.leases.borrow - 1)
-    else slot.leases.tools = Math.max(0, slot.leases.tools - 1)
-    if (this.hasActiveSlotLeases(slot)) return
-    slot.remote = undefined
-    if (slot.dial === undefined) this.peerSlots.delete(hostId)
-    await remote.client.close()
+    if (slot.remote === remote) slot.remote = undefined
+    if (slot.remote === undefined && this.peerSlots.get(hostId) === slot && slot.dial === undefined) {
+      this.peerSlots.delete(hostId)
+    }
+    if (this.connected !== remote) await remote.client.close()
   }
 
   private async releaseUiLease(previous: ConnectedRemote | undefined): Promise<void> {
@@ -362,7 +400,7 @@ export class ClientModeRuntime {
     this.connected = next
     const slot = this.getOrCreatePeerSlot(next.target.deviceId)
     slot.remote = next
-    slot.leases.ui = true
+    this.addSlotLease(slot, next, 'ui')
     return previous === next ? undefined : previous
   }
 
@@ -378,7 +416,7 @@ export class ClientModeRuntime {
       slot.dial?.controller.abort(new ClientModeError('CANCELLED', 'The Remote session was closed.'))
       const remote = slot.remote
       slot.remote = undefined
-      slot.leases = { ui: false, borrow: 0, tools: 0 }
+      slot.leases.clear()
       this.peerSlots.delete(hostId)
       if (remote !== undefined) closers.push(remote.client.close().catch(() => undefined))
     }
@@ -1156,7 +1194,7 @@ export class ClientModeRuntime {
       activeSignal.throwIfAborted()
       const result = await query(remote, activeSignal)
       activeSignal.throwIfAborted()
-      if (wasUiAttached && (this.peerSlots.get(targetDeviceId)?.leases.borrow ?? 0) === 0) {
+      if (wasUiAttached && !this.hasBorrowLease(this.peerSlots.get(targetDeviceId))) {
         this.assertRemoteCurrent(remote, activeSignal)
       }
       this.assertHostAuthorizationForDeviceDiscovery()
@@ -1803,10 +1841,16 @@ export class ClientModeRuntime {
 
   private handleRemoteClose(remote: ConnectedRemote, error?: Error): void {
     const slot = this.peerSlots.get(remote.target.deviceId)
-    if (slot?.remote === remote) {
-      slot.remote = undefined
-      slot.leases = { ui: false, borrow: 0, tools: 0 }
-      if (slot.dial === undefined) this.peerSlots.delete(remote.target.deviceId)
+    if (slot !== undefined) {
+      // Only this connection instance is gone; a newer instance on the same slot
+      // keeps its own leases.
+      slot.leases.delete(remote)
+      if (slot.remote === remote) {
+        slot.remote = undefined
+        if (!this.hasActiveSlotLeases(slot) && slot.dial === undefined) {
+          this.peerSlots.delete(remote.target.deviceId)
+        }
+      }
     }
     const dropListeners = this.peerDropListeners.get(remote)
     if (dropListeners !== undefined) {
