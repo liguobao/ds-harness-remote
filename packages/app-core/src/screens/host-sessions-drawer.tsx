@@ -517,6 +517,7 @@ const HarnessPickerModal = memo(function HarnessPickerModal({
 
 interface HostSessionsDrawerBodyProps {
   inline: boolean
+  hasBottomInset: boolean
   errorBannerVisible: boolean
   gate: StoreGate
   fullWidthCentered: boolean
@@ -543,6 +544,7 @@ interface HostSessionsDrawerBodyProps {
 
 const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   inline,
+  hasBottomInset,
   errorBannerVisible,
   gate,
   fullWidthCentered,
@@ -2063,7 +2065,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       )}
 
       {/* 底部常驻栏：左侧当前远程主机状态与切换入口，右侧收件箱入口与设置按钮 */}
-      <View style={[styles.hostFooterBar, inline && styles.inlineFooterBar]} onLayout={updateMenuAnchor}>
+      <View style={[styles.hostFooterBar, hasBottomInset && styles.hostFooterBarWithInset, inline && styles.inlineFooterBar]} onLayout={updateMenuAnchor}>
         <View style={[styles.hostFooterLeft, inline && styles.inlineHostRow]}>{hostFooterDeviceInfo}</View>
         {(((connected || hasTrustedHost) && onOpenAttentionInbox !== undefined) || onOpenSettings !== undefined) && (
           <View ref={inline ? footerToolbarRef : undefined} collapsable={inline ? false : undefined} onLayout={updateMenuAnchor}
@@ -2084,10 +2086,10 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
                   Keyboard.dismiss()
                   onOpenSettings()
                 }}
-                hitSlop={inline ? { top: 8, bottom: 8 } : undefined}
+                hitSlop={inline ? { top: 8, bottom: 8 } : 6}
                 style={({ pressed }) => [inline ? styles.inlineToolSlot : styles.footerSettingsBtn, pressed && styles.pressedBg]}
               >
-                <Settings size={18} color={colors.ink} strokeWidth={1.9} />
+                <Settings size={inline ? 18 : 17} color={colors.ink} strokeWidth={1.9} />
               </Pressable>
             )}
           </View>
@@ -2808,6 +2810,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
   const body = (
     <HostSessionsDrawerBody
       inline={inline}
+      hasBottomInset={insets.bottom > 0}
       errorBannerVisible={errorBannerVisible && visible}
       gate={gate}
       fullWidthCentered={fullWidthCentered}
@@ -3066,7 +3069,11 @@ const createStyles = (colors: ThemeColors) =>
       borderTopColor: colors.separator,
       backgroundColor: 'transparent',
       paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
+      paddingTop: 6,
+      paddingBottom: 6,
+    },
+    hostFooterBarWithInset: {
+      paddingBottom: 2,
     },
     hostFooterLeft: {
       flexDirection: 'row',
@@ -3100,8 +3107,8 @@ const createStyles = (colors: ThemeColors) =>
     hostFooterDot: { width: 6, height: 6, borderRadius: 3 },
     hostFooterStatusText: { ...type.caption, fontSize: 12, color: colors.muted },
     footerSettingsBtn: {
-      width: 44,
-      height: 44,
+      width: 36,
+      height: 36,
       borderRadius: radius.pill,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.separator,
