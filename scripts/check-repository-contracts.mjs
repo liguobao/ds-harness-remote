@@ -73,6 +73,7 @@ export const ALLOWED_PLUGIN_FS_WRITE_FILES = new Map([
   ['packages/plugin/src/server-credentials.ts', 'local Host credentials & V2 refresh lock'],
   ['packages/plugin/src/host-pairing.ts', 'local Host pairing state'],
   ['packages/plugin/src/host-log-store.ts', 'local Host log store'],
+  ['packages/plugin/src/model-share/settings-store.ts', 'local model-sharing policy storage'],
   ['packages/plugin/src/acp/workspace-store.ts', 'local Host ACP workspace catalog'],
   // AGENTS.md §4 remote write exceptions (#4 uses local HTTP; #6 delegates to Harness service)
   ['packages/plugin/src/workspace-upload.ts', 'remote write exception #1 (workspace.upload)'],

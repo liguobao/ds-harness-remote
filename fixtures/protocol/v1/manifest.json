@@ -4,6 +4,10 @@
   "protocolVersion": 1,
   "suites": [
     {
+      "name": "model-share",
+      "path": "control/model-share.json"
+    },
+    {
       "name": "control-envelope",
       "path": "control/envelope.json"
     },

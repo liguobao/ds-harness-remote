@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -833,6 +833,157 @@ describe('Cordis plugin lifecycle', () => {
         }
       },
     })))
+  }, 15_000)
+
+  it('watches model-share.json in applyTuiHost and revokes active streams on live volatile hostControl disable', async () => {
+    const dshHome = await mkdtemp(join(tmpdir(), 'dsh-remote-tui-revoke-'))
+    directories.push(dshHome)
+    vi.stubEnv('DSH_HOME', dshHome)
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline fixture') }))
+
+    const storePath = join(dshHome, 'ds-harness-remote', 'model-share.json')
+    let releaseTuiStream!: () => void
+    const tuiStreamGate = new Promise<void>(resolve => { releaseTuiStream = resolve })
+    const ctxTui = new Context()
+    ctxTui.provide('settings', settings({ hostControl: { enabled: true }, modelShare: { enabled: true } }))
+    ctxTui.provide('typertGateway', {
+      invoke: vi.fn(async () => undefined),
+      dispatchRpc: vi.fn(async () => ({ ok: true })),
+      openWireStream: vi.fn(async (endpoint: string) => (async function* () {
+        if (endpoint === '$events') yield { type: 'ready', clientId: 'probe', host: { home: dshHome } }
+      })()),
+    } as never)
+    ctxTui.provide('connection', connection())
+    ctxTui.provide('llm', {
+      listProviders: () => [{ id: 'provider-a', name: 'Provider A' }],
+      listModels: async () => [{ id: 'model-1', name: 'M1', vision: false }],
+      resolveModelInfo: async () => ({ id: 'model-1', name: 'M1', vision: false }),
+      stream: vi.fn(async function* () {
+        yield { type: 'text', delta: 'tui-hello' }
+        await tuiStreamGate
+      }),
+    } as never)
+    const tuiFiber = await ctxTui.plugin({
+      name: 'test-tui-host',
+      apply: remotePlugin.applyTuiHost,
+    }, { ...disabledAgentDomains, hostControl: { enabled: true }, modelShare: { enabled: true } } as never)
+    try {
+      await vi.waitFor(() => expect(ctxTui.get('dsHarnessRemote')).toBeDefined(), LIFECYCLE_WAIT_OPTIONS)
+      const runtime = ctxTui.get('dsHarnessRemote') as unknown as {
+        modelShareFactory?: (deviceId: string) => {
+          listShared: (deviceId: string) => Promise<{ models: Array<{ id: string }> }>
+          open: (deviceId: string, req: unknown) => Promise<unknown>
+          drain: (deviceId: string, req: unknown) => Promise<{ done: boolean }>
+        } | undefined
+      }
+      await writeFile(storePath, JSON.stringify({
+        version: 1,
+        host: { models: ['provider-a::model-1'], maxConcurrent: 2 },
+        borrow: { sources: {} },
+      }), 'utf8')
+      const host = runtime.modelShareFactory?.('peer-tui')
+      expect(host).toBeDefined()
+      await vi.waitFor(async () => {
+        await expect(host!.listShared('peer-tui')).resolves.toMatchObject({ models: [{ id: 'provider-a::model-1' }] })
+      }, LIFECYCLE_WAIT_OPTIONS)
+      await host!.open('peer-tui', {
+        streamId: 'tui-stream',
+        modelId: 'provider-a::model-1',
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+      })
+      const firstTui = await host!.drain('peer-tui', { streamId: 'tui-stream', waitMs: 5_000 })
+      expect(firstTui.done).toBe(false)
+      const parkedTui = host!.drain('peer-tui', { streamId: 'tui-stream', waitMs: 5_000 })
+      await writeFile(storePath, JSON.stringify({
+        version: 1,
+        host: { models: [], maxConcurrent: 2 },
+        borrow: { sources: {} },
+      }), 'utf8')
+      const drainedTui = await Promise.race([
+        parkedTui,
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('applyTuiHost store watch did not revoke stream')), 2_500)),
+      ])
+      expect(drainedTui.done).toBe(true)
+    } finally {
+      releaseTuiStream?.()
+      await tuiFiber.dispose()
+      await ctxTui.fiber.dispose()
+    }
+
+    const dshHome2 = await mkdtemp(join(tmpdir(), 'dsh-remote-volatile-revoke-'))
+    directories.push(dshHome2)
+    vi.stubEnv('DSH_HOME', dshHome2)
+    const volatileStorePath = join(dshHome2, 'ds-harness-remote', 'model-share.json')
+    let volatileHostControl = true
+    const llmChunk = { type: 'text', delta: 'hello' }
+    let releaseStream!: () => void
+    const streamGate = new Promise<void>(resolve => { releaseStream = resolve })
+    const entryRef = {
+      get: () => ({
+        ...disabledAgentDomains,
+        hostControl: { enabled: volatileHostControl },
+        modelShare: { enabled: true },
+      }),
+    }
+    const ctx = new Context()
+    ctx.provide('settings', settings({ hostControl: { enabled: true }, modelShare: { enabled: true } }))
+    ctx.provide('typertGateway', typertGateway())
+    ctx.provide('connection', connection())
+    ctx.provide('llm', {
+      listProviders: () => [{ id: 'p', name: 'Provider P' }],
+      listModels: async () => [{ id: 'm1', name: 'M1', vision: false }],
+      resolveModelInfo: async () => ({ id: 'm1', name: 'M1', vision: false }),
+      stream: vi.fn(async function* () {
+        yield llmChunk
+        await streamGate
+      }),
+    } as never)
+    const fiber = await ctx.plugin({
+      name: 'test-volatile-host',
+      apply: (pluginContext: Context) => remotePlugin.apply(pluginContext, entryRef as never),
+    })
+    try {
+      await vi.waitFor(() => expect(ctx.get('dsHarnessRemote')).toBeDefined(), LIFECYCLE_WAIT_OPTIONS)
+      await writeFile(volatileStorePath, JSON.stringify({
+        version: 1,
+        host: { models: ['p::m1'], maxConcurrent: 2 },
+        borrow: { sources: {} },
+      }), 'utf8')
+      const hostRuntime = ctx.get('dsHarnessRemote') as unknown as {
+        modelShareFactory?: (deviceId: string) => {
+          listShared: (deviceId: string) => Promise<{ models: Array<{ id: string }> }>
+          open: (deviceId: string, req: unknown) => Promise<unknown>
+          drain: (deviceId: string, req: unknown) => Promise<{ done: boolean; finished?: { reason: string } }>
+        } | undefined
+      }
+      const host = hostRuntime.modelShareFactory?.('peer-volatile')
+      expect(host).toBeDefined()
+      await vi.waitFor(async () => {
+        await expect(host!.listShared('peer-volatile')).resolves.toMatchObject({ models: [{ id: 'p::m1' }] })
+      }, LIFECYCLE_WAIT_OPTIONS)
+      await host!.open('peer-volatile', {
+        streamId: 'vol-stream',
+        modelId: 'p::m1',
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+      })
+      const firstVol = await host!.drain('peer-volatile', { streamId: 'vol-stream', waitMs: 5_000 })
+      expect(firstVol.done).toBe(false)
+      const parked = host!.drain('peer-volatile', { streamId: 'vol-stream', waitMs: 5_000 })
+      volatileHostControl = false
+      const selfFilter = Object.create(fiber.ctx) as Record<symbol, unknown>
+      selfFilter[Context.filter] = (owner: { fiber: unknown }) => owner.fiber === fiber
+      ;(fiber.ctx as unknown as { emit: (thisArg: unknown, event: string, paths: unknown) => void })
+        .emit(selfFilter, 'loader/volatile-update', [['hostControl', 'enabled']])
+      const drained = await Promise.race([
+        parked,
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('parked drain did not wake on volatile hostControl disable')), 1_500)),
+      ])
+      expect(drained.done).toBe(true)
+    } finally {
+      releaseStream?.()
+      await fiber.dispose()
+      await ctx.fiber.dispose()
+    }
   }, 15_000)
 })
 
