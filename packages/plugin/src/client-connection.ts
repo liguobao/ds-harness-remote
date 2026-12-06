@@ -31,8 +31,6 @@ import type { WeriftFactoryOptions } from './werift-rtc.js'
 
 /** Collaborates with one ClientModeRuntime; never creates a second session or connection state. */
 export interface ClientConnectionContext {
-  connectionProgressRun: number
-  connectionProgress: ConnectionProgressState | undefined
   readonly requireIdentity: () => HostIdentity
   readonly server: ClientServerApi
   readonly config: ResolvedConfig
@@ -41,16 +39,30 @@ export interface ClientConnectionContext {
   readonly identities: IdentityStore
 }
 
+/** One observed stage of a physical connection attempt. */
+export interface ConnectionPhaseUpdate {
+  phase: ConnectionProgressState['phase']
+  activeTransports?: ConnectionProgressState['activeTransports']
+}
+
 export class ClientConnection {
   constructor(private readonly context: ClientConnectionContext) {}
 
-  async connect(targetDeviceId: string, signal?: AbortSignal, options: { background?: boolean } = {}): Promise<ConnectedRemote> {
+  async connect(
+    targetDeviceId: string,
+    signal?: AbortSignal,
+    options: { onProgress?: (update: ConnectionPhaseUpdate) => void } = {},
+  ): Promise<ConnectedRemote> {
     signal?.throwIfAborted()
-    const progressRunId = options.background ? -1 : this.context.connectionProgressRun + 1
-    if (!options.background) {
-      this.context.connectionProgressRun = progressRunId
-      this.context.connectionProgress = { runId: progressRunId, targetDeviceId, phase: 'checking-host' }
+    let phase: ConnectionProgressState['phase'] = 'checking-host'
+    const report = (next: ConnectionProgressState['phase'], activeTransports?: ConnectionProgressState['activeTransports']): void => {
+      phase = next
+      options.onProgress?.({
+        phase: next,
+        ...(activeTransports === undefined ? {} : { activeTransports }),
+      })
     }
+    report('checking-host')
     const identity = this.context.requireIdentity()
     let client: RemoteClientCore | undefined
     let closed = false
@@ -65,7 +77,7 @@ export class ClientConnection {
       if (serverDevice === undefined) {
         throw new ClientModeError('MEMBERSHIP_REQUIRED', 'The selected Host is not authorized for this account.')
       }
-      this.updateConnectionProgress(progressRunId, 'authorizing-peer')
+      report('authorizing-peer')
       const target = await this.authorizeHostPeer(serverDevice, signal)
       signal?.throwIfAborted()
       const presence = await this.context.server.presenceFor(targetDeviceId, signal)
@@ -115,7 +127,7 @@ export class ClientConnection {
           },
         },
       )
-      const stopProgressTimer = options.background ? () => undefined : this.beginAttemptProgress(progressRunId, 'direct')
+      const stopProgressTimer = this.beginAttemptProgress(report, () => phase, 'direct')
       let transport: AdaptiveTransport
       try {
         signal?.throwIfAborted()
@@ -137,11 +149,7 @@ export class ClientConnection {
       const connectedClient = client
       const connectedTransport = transport
       const connectedPreference = transportPreferenceForMode(connectedClient.getStats().mode)
-      this.updateConnectionProgress(
-        progressRunId,
-        'connected',
-        connectedPreference === undefined ? undefined : [connectedPreference],
-      )
+      report('connected', connectedPreference === undefined ? undefined : [connectedPreference])
       const connectionDetails = await connectedTransport.connectionDetails().catch(() => undefined)
       this.context.logger.info('remote Harness transport ready', {
         targetDeviceId: shortId(target.deviceId),
@@ -166,12 +174,11 @@ export class ClientConnection {
         target,
         transport: connectedTransport,
         features,
-        progressRunId,
+        progressRunId: -1,
         ...(serverDevice.clientVersion === undefined ? {} : { clientVersion: serverDevice.clientVersion }),
         ...(serverDevice.harnessVersion === undefined ? {} : { harnessVersion: serverDevice.harnessVersion }),
       }
     } catch (error) {
-      this.clearConnectionProgress(progressRunId)
       const failure = closed && closeError !== undefined ? closeError : error
       await client?.close().catch(() => undefined)
       throw failure
@@ -180,39 +187,23 @@ export class ClientConnection {
     }
   }
 
-  beginAttemptProgress(runId: number, attempt: TransportAttempt): () => void {
+  beginAttemptProgress(
+    report: (phase: ConnectionProgressState['phase'], activeTransports?: ConnectionProgressState['activeTransports']) => void,
+    currentPhase: () => ConnectionProgressState['phase'],
+    attempt: TransportAttempt,
+  ): () => void {
     if (attempt !== 'direct') {
-      this.updateConnectionProgress(runId, 'probing', [attempt])
+      report('probing', [attempt])
       return () => undefined
     }
-    this.updateConnectionProgress(runId, 'probing', ['lan'])
+    report('probing', ['lan'])
     // LAN and P2P candidates are gathered inside one ICE attempt. The
     // linear Remote UI still needs a single active route, so advance the
     // visible cue if direct negotiation takes longer than a local probe.
     const timer = setTimeout(() => {
-      if (this.context.connectionProgress?.runId === runId && this.context.connectionProgress.phase === 'probing') {
-        this.updateConnectionProgress(runId, 'probing', ['p2p'])
-      }
+      if (currentPhase() === 'probing') report('probing', ['p2p'])
     }, DIRECT_LAN_PROGRESS_DISPLAY_MS)
     return () => clearTimeout(timer)
-  }
-
-  updateConnectionProgress(
-    runId: number,
-    phase: ConnectionProgressState['phase'],
-    activeTransports?: ConnectionProgressState['activeTransports'],
-  ): void {
-    if (this.context.connectionProgress?.runId !== runId) return
-    this.context.connectionProgress = {
-      runId,
-      targetDeviceId: this.context.connectionProgress.targetDeviceId,
-      phase,
-      ...(activeTransports === undefined ? {} : { activeTransports }),
-    }
-  }
-
-  clearConnectionProgress(runId: number): void {
-    if (this.context.connectionProgress?.runId === runId) this.context.connectionProgress = undefined
   }
 
   async authorizeHostPeer(serverDevice: ServerHostDevice, signal?: AbortSignal): Promise<TrustedPeer> {

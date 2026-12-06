@@ -13,7 +13,7 @@ import { acpCwdWorkspaceId, AcpVirtualHarness, discoverAcpVirtualWorkspaces } fr
 import type { HarnessMode } from './harness-target.js'
 import { hasAcpFeature, probeRemoteHostFeatures, remoteHostFeatures } from './client-capabilities.js'
 import { ClientCodexStreams } from './client-codex-streams.js'
-import { ClientConnection } from './client-connection.js'
+import { ClientConnection, type ConnectionPhaseUpdate } from './client-connection.js'
 import { ClientReconnect } from './client-reconnect.js'
 import { ClientControl } from './client-control.js'
 import type {
@@ -79,6 +79,18 @@ interface PeerDialAttempt {
   controller: AbortController
   waiters: Set<symbol>
   uiWaiters: Set<symbol>
+  targetDeviceId: string
+  // The latest physical phase of this attempt. Recorded even for background
+  // dials so a foreground selection that joins later can read the real stage.
+  progress?: ConnectionPhaseUpdate
+  // The progress run currently displayed, only while a foreground selection is
+  // attached. Undefined means this dial produces no UI progress.
+  progressRunId?: number
+  // Whether the dial promise has settled, and whether it produced a connection
+  // that waiters still have to claim. A delivered connection stays owned by the
+  // dial until every waiter has either taken a lease or left.
+  settled: boolean
+  delivered: boolean
 }
 
 interface PeerLeases {
@@ -142,6 +154,11 @@ export class ClientModeRuntime {
     return false
   }
 
+  private connectionHasLease(slot: PeerConnectionSlot, remote: ConnectedRemote): boolean {
+    const leases = slot.leases.get(remote)
+    return leases !== undefined && (leases.ui || leases.borrow > 0 || leases.tools > 0)
+  }
+
   private hasBorrowLease(slot: PeerConnectionSlot | undefined): boolean {
     if (slot === undefined) return false
     for (const leases of slot.leases.values()) {
@@ -171,15 +188,15 @@ export class ClientModeRuntime {
   private async connect(
     targetDeviceId: string,
     signal?: AbortSignal,
-    options?: { background?: boolean; isBackground?: () => boolean },
+    options?: { background?: boolean; isBackground?: () => boolean; onProgress?: (update: ConnectionPhaseUpdate) => void },
   ): Promise<ConnectedRemote> {
     const connectionSignal = signal ?? this.remoteLifetime.signal
     connectionSignal.throwIfAborted()
     if (this.identity === undefined) await this.ensureIdentity()
     const background = options?.isBackground?.() ?? options?.background ?? false
-    const remote = await (background
-      ? this.connection.connect(targetDeviceId, connectionSignal, { background: true })
-      : this.connection.connect(targetDeviceId, connectionSignal)).catch(error => {
+    const remote = await this.connection.connect(targetDeviceId, connectionSignal, {
+      onProgress: options?.onProgress,
+    }).catch(error => {
       if (!connectionSignal.aborted && !background && !this.connected && this.gatewaySwitch.status().target?.deviceId === targetDeviceId) {
         this.noteClientAuthFailure(error)
       }
@@ -212,6 +229,9 @@ export class ClientModeRuntime {
       controller,
       waiters: new Set([firstWaiter]),
       uiWaiters: firstWaiterWantsProgress ? new Set([firstWaiter]) : new Set(),
+      targetDeviceId: hostId,
+      settled: false,
+      delivered: false,
       promise: undefined as never,
     }
     dial.promise = (async () => {
@@ -219,6 +239,10 @@ export class ClientModeRuntime {
         const remote = await this.connect(hostId, controller.signal, {
           background,
           isBackground: () => background && dial.uiWaiters.size === 0,
+          onProgress: update => {
+            dial.progress = update
+            this.publishDialProgress(dial)
+          },
         })
         if (controller.signal.aborted || this.closed || dial.waiters.size === 0) {
           await remote.client.close().catch(() => undefined)
@@ -229,23 +253,78 @@ export class ClientModeRuntime {
           throw new ClientModeError('TRANSPORT_CLOSED', 'The Remote connection closed before it became ready.', true)
         }
         slot.remote = remote
+        dial.delivered = true
         return remote
       } finally {
         sessionLifetime.signal.removeEventListener('abort', onSessionAbort)
-        if (slot.dial === dial) slot.dial = undefined
-        if (
-          slot.remote === undefined
-          && slot.dial === undefined
-          && !this.hasActiveSlotLeases(slot)
-          && this.peerSlots.get(hostId) === slot
-        ) {
-          this.peerSlots.delete(hostId)
+        dial.settled = true
+        if (!dial.delivered) {
+          // The dial produced no connection to hand off; release the slot now so
+          // a later caller starts a fresh attempt instead of inheriting this error.
+          if (slot.dial === dial) slot.dial = undefined
+          await this.closeUnleasedSlotRemote(hostId, slot)
+        } else {
+          // A delivered connection stays owned by the dial until its waiters
+          // finish claiming it. Only the last waiter to leave releases the slot.
+          await this.settleDeliveredDial(hostId, slot, dial)
         }
       }
     })()
     // Keep background rejection observed when all callers cancel before settlement.
     void dial.promise.catch(() => undefined)
     return dial
+  }
+
+  private async settleDeliveredDial(hostId: string, slot: PeerConnectionSlot, dial: PeerDialAttempt): Promise<void> {
+    if (slot.dial !== dial) return
+    // A cancelled dial keeps ownership of the slot until its connect settles, so
+    // no competing physical connection can start behind a half-finished attempt.
+    if (!dial.settled) return
+    if (dial.waiters.size > 0) return
+    slot.dial = undefined
+    await this.closeUnleasedSlotRemote(hostId, slot)
+  }
+
+  /** Attach a foreground selection to this dial's live progress and publish the stage it already reached. */
+  private attachDialProgress(dial: PeerDialAttempt): number {
+    const runId = this.connectionProgressRun + 1
+    this.connectionProgressRun = runId
+    dial.progressRunId = runId
+    if (dial.progress !== undefined) {
+      this.connectionProgress = {
+        runId,
+        targetDeviceId: dial.targetDeviceId,
+        phase: dial.progress.phase,
+        ...(dial.progress.activeTransports === undefined
+          ? {}
+          : { activeTransports: [...dial.progress.activeTransports] }),
+      }
+    }
+    return runId
+  }
+
+  private publishDialProgress(dial: PeerDialAttempt): void {
+    // Only the most recent foreground selection owns what `status` reports.
+    if (dial.progressRunId === undefined || dial.progress === undefined) return
+    if (dial.progressRunId !== this.connectionProgressRun) return
+    this.connectionProgress = {
+      runId: dial.progressRunId,
+      targetDeviceId: dial.targetDeviceId,
+      phase: dial.progress.phase,
+      ...(dial.progress.activeTransports === undefined
+        ? {}
+        : { activeTransports: [...dial.progress.activeTransports] }),
+    }
+  }
+
+  private detachDialProgress(dial: PeerDialAttempt, runId: number): void {
+    if (dial.progressRunId === runId) dial.progressRunId = undefined
+    if (this.connectionProgress?.runId === runId) this.connectionProgress = undefined
+  }
+
+  private clearConnectionProgress(runId: number | undefined): void {
+    if (runId === undefined) return
+    if (this.connectionProgress?.runId === runId) this.connectionProgress = undefined
   }
 
   private async acquirePeerSlot(
@@ -295,31 +374,45 @@ export class ClientModeRuntime {
         dial.waiters.add(waiter)
         if (options.uiProgress) dial.uiWaiters.add(waiter)
       }
+      // A foreground waiter observes the real dial stage, even when a background
+      // task started the dial first.
+      const uiRunId = options.uiProgress === true ? this.attachDialProgress(dial) : undefined
       let remote: ConnectedRemote
       try {
         remote = await awaitWithSignal(dial.promise, activeSignal)
       } catch (error) {
         dial.waiters.delete(waiter)
         dial.uiWaiters.delete(waiter)
-        if (dial.waiters.size === 0) {
-          if (!dial.controller.signal.aborted) dial.controller.abort(error)
-          await this.closeUnleasedSlotRemote(hostId, slot)
-        }
+        if (uiRunId !== undefined) this.detachDialProgress(dial, uiRunId)
+        if (dial.waiters.size === 0 && !dial.controller.signal.aborted) dial.controller.abort(error)
+        await this.settleDeliveredDial(hostId, slot, dial)
         throw error
       }
       dial.waiters.delete(waiter)
       dial.uiWaiters.delete(waiter)
       if (activeSignal.aborted || this.closed) {
-        await this.closeUnleasedSlotRemote(hostId, slot)
+        // This waiter left during the handoff window. A delivered connection
+        // stays open for the waiters that remain; only the last one closes it.
+        if (uiRunId !== undefined) this.detachDialProgress(dial, uiRunId)
+        await this.settleDeliveredDial(hostId, slot, dial)
         throw activeSignal.reason instanceof Error
           ? activeSignal.reason
           : new ClientModeError('CANCELLED', 'The Remote connection request was cancelled.')
       }
-      if (slot.remote === remote && isRemoteAlive(remote)) {
-        this.addSlotLease(slot, remote, lease)
-        return remote
+      const delivered: ConnectedRemote = remote
+      // The dial assigned slot.remote asynchronously; re-assert the current
+      // pointer against the connection this waiter actually received.
+      const currentRemote = slot.remote as ConnectedRemote | undefined
+      if (currentRemote === delivered && isRemoteAlive(delivered)) {
+        this.addSlotLease(slot, delivered, lease)
+        // Leave this selection's progress published; the caller clears it once
+        // the connection is promoted, so the "connected" cue survives the switch.
+        if (uiRunId !== undefined) delivered.progressRunId = uiRunId
+        await this.settleDeliveredDial(hostId, slot, dial)
+        return delivered
       }
-      await this.closeUnleasedSlotRemote(hostId, slot)
+      if (uiRunId !== undefined) this.detachDialProgress(dial, uiRunId)
+      await this.settleDeliveredDial(hostId, slot, dial)
     }
   }
 
@@ -330,10 +423,8 @@ export class ClientModeRuntime {
     try {
       return await this.acquirePeerSlot(targetDeviceId, 'tools', uiSignal, { background: false, uiProgress: true })
     } catch (error) {
-      if (!this.connected && this.connectionProgress?.targetDeviceId === targetDeviceId) {
-        this.connectionProgressRun += 1
-        this.connectionProgress = undefined
-      }
+      // The failing waiter already withdrew its own progress run. Never clear a
+      // newer selection's progress for the same host here.
       if (!uiSignal.aborted && !this.closed && !this.connected && this.gatewaySwitch.status().target?.deviceId === targetDeviceId) {
         this.noteClientAuthFailure(error)
       }
@@ -376,15 +467,18 @@ export class ClientModeRuntime {
       else leases.tools = Math.max(0, leases.tools - 1)
       if (!leases.ui && leases.borrow === 0 && leases.tools === 0) slot.leases.delete(remote)
     }
-    if (this.hasActiveSlotLeases(slot)) {
-      // Another connection instance still owns the slot; retire only this one.
-      if (slot.remote !== remote && this.connected !== remote) {
-        await remote.client.close().catch(() => undefined)
-      }
+    if (this.connectionHasLease(slot, remote) || this.connected === remote
+      || (slot.dial !== undefined && slot.remote === remote && slot.dial.waiters.size > 0)) {
+      // This connection instance still has users: a lease, the UI attachment,
+      // or a delivered dial that a waiter has not claimed yet. A re-pointed
+      // slot's other connections never decide whether this one stays open.
       return
     }
+    // This connection instance has no users left. Retire the instance itself,
+    // independently of what other connections the slot still tracks.
     if (slot.remote === remote) slot.remote = undefined
-    if (slot.remote === undefined && this.peerSlots.get(hostId) === slot && slot.dial === undefined) {
+    if (slot.remote === undefined && slot.dial === undefined
+      && !this.hasActiveSlotLeases(slot) && this.peerSlots.get(hostId) === slot) {
       this.peerSlots.delete(hostId)
     }
     if (this.connected !== remote) await remote.client.close()
@@ -730,10 +824,6 @@ export class ClientModeRuntime {
     const owner = this
     this.reconnect = new ClientReconnect(config.reconnect)
     this.connection = new ClientConnection({
-      get connectionProgressRun() { return owner.connectionProgressRun },
-      set connectionProgressRun(value) { owner.connectionProgressRun = value },
-      get connectionProgress() { return owner.connectionProgress },
-      set connectionProgress(value) { owner.connectionProgress = value },
       requireIdentity: (...args) => owner.requireIdentity(...args),
       get server() { return owner.server },
       get config() { return owner.config },
@@ -1090,7 +1180,7 @@ export class ClientModeRuntime {
         throw new ClientModeError('CANCELLED', 'The Remote connection request was superseded or closed.')
       }
       previous = this.promoteUiConnection(next)
-      this.connection.clearConnectionProgress(next.progressRunId)
+      this.clearConnectionProgress(next.progressRunId)
       this.pendingWorkspaceSelection = undefined
       await this.closeCodexVirtual()
       this.assertRemoteCurrent(next, signal)
@@ -1098,7 +1188,7 @@ export class ClientModeRuntime {
       this.assertRemoteCurrent(next, signal)
       this.selectRemoteTarget(next)
     } catch (error) {
-      this.connection.clearConnectionProgress(next.progressRunId)
+      this.clearConnectionProgress(next.progressRunId)
       throw error
     } finally {
       await this.releasePeerSlotLease(targetDeviceId, next, 'tools')
@@ -1760,9 +1850,9 @@ export class ClientModeRuntime {
       await this.closePreview()
       assertCurrent()
       previous = this.promoteUiConnection(next)
-      this.connection.clearConnectionProgress(next.progressRunId)
+      this.clearConnectionProgress(next.progressRunId)
     } catch (error) {
-      this.connection.clearConnectionProgress(next.progressRunId)
+      this.clearConnectionProgress(next.progressRunId)
       throw error
     } finally {
       await this.releasePeerSlotLease(targetDeviceId, next, 'tools')
@@ -1845,11 +1935,13 @@ export class ClientModeRuntime {
       // Only this connection instance is gone; a newer instance on the same slot
       // keeps its own leases.
       slot.leases.delete(remote)
-      if (slot.remote === remote) {
-        slot.remote = undefined
-        if (!this.hasActiveSlotLeases(slot) && slot.dial === undefined) {
-          this.peerSlots.delete(remote.target.deviceId)
-        }
+      if (slot.remote === remote) slot.remote = undefined
+      // Reclaim the slot even when a stale instance closed instead of the
+      // current one: the slot is empty once no connection is leased and no dial
+      // is still handing off.
+      if (slot.remote === undefined && slot.dial === undefined
+        && !this.hasActiveSlotLeases(slot) && this.peerSlots.get(remote.target.deviceId) === slot) {
+        this.peerSlots.delete(remote.target.deviceId)
       }
     }
     const dropListeners = this.peerDropListeners.get(remote)
@@ -1880,7 +1972,7 @@ export class ClientModeRuntime {
         signal.throwIfAborted()
         this.selectRemoteTarget(next)
         this.promoteUiConnection(next)
-        this.connection.clearConnectionProgress(next.progressRunId)
+        this.clearConnectionProgress(next.progressRunId)
         this.recoveryGeneration += 1
       } finally {
         await this.releasePeerSlotLease(remote.target.deviceId, next, 'tools')

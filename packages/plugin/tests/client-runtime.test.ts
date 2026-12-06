@@ -495,9 +495,9 @@ describe('ClientModeRuntime Host account control', () => {
       state.connected = connected
       const progress = state.connectionProgress
       const run = state.connectionProgressRun
-      const background = state.connection.connect('host-1', undefined, { background: true })
+      const discovery = state.connection.connect('host-1', undefined)
       await vi.advanceTimersByTimeAsync(41000)
-      const candidate = await background
+      const candidate = await discovery
       expect(discoverPeerGateway.mock.calls.map(([target]) => target)).toEqual(['host-1', 'host-1'])
       expect(sockets.slice(3).map(socket => socket.url)).toEqual(Array(3).fill('wss://test-dsh.r2049.cn/ws/v1/connect'))
       expect(turnCredentials).toHaveBeenCalledWith('connection-5', primary)
