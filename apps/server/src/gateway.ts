@@ -20,7 +20,7 @@ import {
 } from '@dsh-remote/protocol'
 import { ApiError, Store } from './store.js'
 import { Logger, type LogLevel } from './logger.js'
-import { normalizeGatewayOptions, normalizeMaxFramesPerSec, type GatewayTimingOptions } from './config.js'
+import { normalizeGatewayOptions, normalizeMaxFramesPerSec, parseWebrtcFallbackTimeoutMs, type GatewayTimingOptions } from './config.js'
 
 export interface GatewayOptions extends GatewayTimingOptions {
   maxFramesPerSec?: number
@@ -28,6 +28,7 @@ export interface GatewayOptions extends GatewayTimingOptions {
   logger?: Logger
   /** Advertise `transport.turn` (and accept TURN credential requests). */
   turnEnabled?: boolean
+  webrtcFallbackTimeoutMs?: number
   /** Called when an online Host updates its accepted `AttentionDigest`. */
   onAttentionSignal?: (hostId: string, hostName: string, digest: AttentionDigest) => void
   /** Called when a Host disconnects, is replaced, or is invalidated. */
@@ -130,6 +131,7 @@ export class Gateway {
   private readonly onAttentionSignal?: (hostId: string, hostName: string, digest: AttentionDigest) => void
   private readonly onAttentionClear?: (hostId: string) => void
   readonly turnEnabled: boolean
+  private readonly webrtcFallbackTimeoutMs?: number
   readonly helloTimeoutMs: number
   readonly heartbeatIntervalMs: number
   readonly heartbeatDisconnectMs: number
@@ -149,6 +151,7 @@ export class Gateway {
     this.maxFramesPerSec = normalizeMaxFramesPerSec(options.maxFramesPerSec)
     this.logger = options.logger ?? new Logger('gateway', options.logLevel ?? 'info')
     this.turnEnabled = options.turnEnabled === true
+    this.webrtcFallbackTimeoutMs = parseWebrtcFallbackTimeoutMs(options.webrtcFallbackTimeoutMs)
     this.onAttentionSignal = options.onAttentionSignal
     this.onAttentionClear = options.onAttentionClear
     const publicUrl = new URL(origin)
@@ -481,9 +484,8 @@ export class Gateway {
           })
           const webrtcEnabled = peer.capabilities.some(capability =>
             capability === 'transport.lan' || capability === 'transport.p2p' || capability === 'transport.turn')
-          const webrtcFallbackTimeoutMs = webrtcEnabled && !this.turnEnabled
-            ? DIRECT_ONLY_WEBRTC_FALLBACK_TIMEOUT_MS
-            : WEBRTC_FALLBACK_TIMEOUT_MS
+          const webrtcFallbackTimeoutMs = this.webrtcFallbackTimeoutMs
+            ?? (webrtcEnabled && !this.turnEnabled ? DIRECT_ONLY_WEBRTC_FALLBACK_TIMEOUT_MS : WEBRTC_FALLBACK_TIMEOUT_MS)
           this.send(peer, createControlFrame('hello.ack', {
             protocol: 1,
             serverVersion: 'self-hosted/0.1.0',

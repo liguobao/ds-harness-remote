@@ -20,6 +20,7 @@ import { continuousRadius, elevationStyle, monoFontFamily } from './platform-sty
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTheme, type ThemeColors } from './theme-context'
 import { useThemedStyles } from './use-themed-styles'
+import { resolveTopInset } from './responsive'
 import { strings as zhCN } from '../locales/i18n'
 
 export function Screen({ children, scroll = true, refreshing = false, onRefresh, scrollRef, fill = false }: {
@@ -65,29 +66,99 @@ export function Screen({ children, scroll = true, refreshing = false, onRefresh,
 }
 
 const HeaderBlurTargetContext = createContext<RefObject<View | null> | undefined>(undefined)
+/**
+ * True inside a `HeaderBlurSuppressor`: the subtree is being recorded by an outer
+ * glass overlay, so headers keep only their scrim. Deriving this from position in
+ * the tree (rather than a per-call-site prop) means a new screen added inside the
+ * recorded subtree suspends automatically instead of silently adding a second
+ * recording source.
+ */
+const HeaderBlurSuspendedContext = createContext(false)
 const HeaderInsetContext = createContext(0)
 /** Set inside the TopBar's floating chips so icon buttons size themselves to the chip. */
 const FloatingChipContext = createContext(false)
+const FLOATING_CHIP_HEIGHT = 44
+
+/**
+ * Wrap the contents of a `BlurTargetView` that a full-screen glass overlay samples.
+ * While `active`, every `BlurHeaderFrame` header inside suspends its `BlurView` and
+ * keeps only the scrim, so the overlay records exactly one source. Suppression only
+ * accumulates: a nested frame can never re-enable a suspended header.
+ */
+export function HeaderBlurSuppressor({ active, children }: {
+  active: boolean
+  children: ReactNode
+}) {
+  const inherited = useContext(HeaderBlurSuspendedContext)
+  return (
+    <HeaderBlurSuspendedContext.Provider value={active || inherited}>
+      {children}
+    </HeaderBlurSuspendedContext.Provider>
+  )
+}
 
 /** Frosted backdrop shared by overlaid headers inside `BlurHeaderFrame`. */
 export function HeaderBlurBackdrop() {
   const { colors, scheme } = useTheme()
   const blurTarget = useContext(HeaderBlurTargetContext)
+  const suspended = useContext(HeaderBlurSuspendedContext)
   if (blurTarget === undefined) return null
   return (
     <>
-      <BlurView
-        blurTarget={blurTarget}
-        blurMethod="dimezisBlurViewSdk31Plus"
-        intensity={50}
-        tint={scheme === 'dark' ? 'dark' : 'light'}
-        style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]}
-        pointerEvents="none"
-      />
+      {!suspended && (
+        <BlurView
+          blurTarget={blurTarget}
+          blurMethod="dimezisBlurViewSdk31Plus"
+          intensity={50}
+          tint={scheme === 'dark' ? 'dark' : 'light'}
+          style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]}
+          pointerEvents="none"
+        />
+      )}
       <View
         style={[
           StyleSheet.absoluteFill,
           { backgroundColor: hexToRgba(colors.background, scheme === 'dark' ? 0.76 : 0.86) },
+        ]}
+        pointerEvents="none"
+      />
+    </>
+  )
+}
+
+/**
+ * Frosted glass backdrop for in-screen floating surfaces (drawer overlays,
+ * trajectory veil, floating chips). Renders a `BlurView` recording `blurTarget`
+ * plus the familiar translucent scrim, mirroring `HeaderBlurBackdrop` but with
+ * a lighter default scrim so layered content stays readable. Android 11 and
+ * below degrade to the scrim alone (no blur), same as the header path.
+ * The `BlurView` must stay a sibling of — never inside — its blur target.
+ * Without a `blurTarget` (e.g. the target view is not mounted in the current
+ * mode) only the scrim renders, never a BlurView with nothing to sample.
+ */
+export function GlassBackdrop({ blurTarget, intensity = 40, style }: {
+  blurTarget?: RefObject<View | null>
+  intensity?: number
+  style?: StyleProp<ViewStyle>
+}) {
+  const { colors, scheme } = useTheme()
+  return (
+    <>
+      {blurTarget !== undefined && (
+        <BlurView
+          blurTarget={blurTarget}
+          blurMethod="dimezisBlurViewSdk31Plus"
+          intensity={intensity}
+          tint={scheme === 'dark' ? 'dark' : 'light'}
+          style={[StyleSheet.absoluteFill, { overflow: 'hidden' }, style]}
+          pointerEvents="none"
+        />
+      )}
+      <View
+        style={[
+          StyleSheet.absoluteFill,
+          { backgroundColor: hexToRgba(colors.background, scheme === 'dark' ? 0.55 : 0.68) },
+          style,
         ]}
         pointerEvents="none"
       />
@@ -106,16 +177,17 @@ export function useHeaderInset(): number {
  * `useHeaderInset()` (or the render-prop argument); with `inset`, fixed
  * content is pushed below the header instead.
  */
-export function BlurHeaderFrame({ header, children, inset = false }: {
+export function BlurHeaderFrame({ header, children, inset = false, hasHeaderChip = false }: {
   header: ReactNode
   children: ReactNode | ((headerHeight: number) => ReactNode)
   inset?: boolean
+  hasHeaderChip?: boolean
 }) {
   const insets = useSafeAreaInsets()
   const styles = useThemedStyles(createStyles)
   const blurTarget = useRef<View>(null)
   // Seeded with the single-line TopBar minimum until the header measures.
-  const [height, setHeight] = useState(56 + insets.top)
+  const [height, setHeight] = useState((hasHeaderChip ? FLOATING_CHIP_HEIGHT + 2 * spacing.xs : 56) + resolveTopInset(insets.top))
   const contentInset = inset ? 0 : height
   return (
     <View style={styles.screen}>
@@ -167,9 +239,11 @@ export function TopBar({
   titleLines?: number
 }) {
   const insets = useSafeAreaInsets()
+  const topInset = resolveTopInset(insets.top)
   const { colors, scheme } = useTheme()
   // Inside a BlurHeaderFrame the bar frosts the content beneath it instead of painting a surface.
   const blurTarget = useContext(HeaderBlurTargetContext)
+  const blurSuspended = useContext(HeaderBlurSuspendedContext)
   const styles = useThemedStyles(createStyles)
   const hasSubtitle = subtitle !== undefined && subtitle.length > 0
   const leftAligned = titleAlign === 'left'
@@ -184,12 +258,12 @@ export function TopBar({
     <View
       style={[
         styles.topBar,
-        { paddingTop: insets.top + spacing.xs, minHeight: 56 + insets.top },
+        { paddingTop: topInset + spacing.xs, minHeight: 56 + topInset },
         tallerBar && styles.topBarWithSubtitle,
         blurTarget !== undefined && styles.topBarBlurred,
       ]}
     >
-      {blurTarget !== undefined && (
+      {blurTarget !== undefined && !blurSuspended && (
         <BlurView
           blurTarget={blurTarget}
           blurMethod="dimezisBlurViewSdk31Plus"
@@ -297,7 +371,7 @@ export function TopBar({
   )
 }
 
-export function IconButton({ label, icon: Icon, onPress, disabled = false, tint, fill, dense = false, hitSlop, filled = false, large = false }: {
+export function IconButton({ label, icon: Icon, onPress, disabled = false, tint, fill, dense = false, hitSlop, filled = false, large = false, round = false }: {
   label: string
   icon: ComponentType<{ size?: number; color?: string; fill?: string; strokeWidth?: number }>
   onPress: () => void
@@ -319,6 +393,8 @@ export function IconButton({ label, icon: Icon, onPress, disabled = false, tint,
   hitSlop?: number
   /** Solid DeepSeek-blue disc for the screen's primary action (e.g. create). */
   filled?: boolean
+  /** Elevated circular surface for standalone header controls that need a visible container. */
+  round?: boolean
 }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
@@ -335,6 +411,7 @@ export function IconButton({ label, icon: Icon, onPress, disabled = false, tint,
         dense && styles.iconButtonDense,
         inChip && styles.iconButtonInChip,
         large && styles.iconButtonLarge,
+        round && styles.iconButtonRound,
         filled && styles.iconButtonFilled,
         pressed && (filled ? styles.iconButtonFilledPressed : styles.iconButtonPressed),
         disabled && styles.disabled,
@@ -700,7 +777,7 @@ function createStyles(colors: ThemeColors) {
     topBarWithSubtitle: { minHeight: 68, paddingVertical: spacing.sm },
     topBarSide: { minWidth: 44, flexDirection: 'row', alignItems: 'center' },
     // Floating chip: a white disc for one control, a capsule for several.
-    floatingChip: { minWidth: 44, height: 44, ...continuousRadius(radius.pill), backgroundColor: colors.elevated, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
+    floatingChip: { minWidth: 44, height: FLOATING_CHIP_HEIGHT, ...continuousRadius(radius.pill), backgroundColor: colors.elevated, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
     topBarTrailing: { justifyContent: 'flex-end' },
     topBarActions: { paddingHorizontal: 2, gap: 0 },
     topBarTitles: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xs, gap: 1 },
@@ -733,6 +810,7 @@ function createStyles(colors: ThemeColors) {
     iconButtonDense: { width: 40, height: 40 },
     iconButtonInChip: { width: 40, height: 40 },
     iconButtonLarge: { width: 56, height: 56 },
+    iconButtonRound: { backgroundColor: colors.elevated, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
     iconButtonPressed: { backgroundColor: colors.surfaceStrong },
     iconButtonFilled: { backgroundColor: colors.primary },
     iconButtonFilledPressed: { backgroundColor: colors.primaryPressed },

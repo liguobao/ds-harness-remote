@@ -1,8 +1,9 @@
-import { StyleSheet } from 'react-native'
+import { Platform, StyleSheet } from 'react-native'
 import {
   compactType,
   DEFAULT_CHAT_APPEARANCE,
   floatingShadow,
+  hexToRgba,
   radius,
   resolveChatMetrics,
   spacing,
@@ -19,9 +20,13 @@ export function createStyles(
   const m = resolveChatMetrics(appearance)
   return StyleSheet.create({
     flex: { flex: 1, backgroundColor: colors.background },
+    // Opaque on purpose: the drawer's BlurTargetView records this view, and a
+    // transparent capture would leave the frosted backdrop without depth.
+    chatGlassFrame: { flex: 1, backgroundColor: colors.background },
     splitRoot: { flex: 1 },
     splitRootWide: { flexDirection: 'row' },
     splitSidebar: { width: 300, maxWidth: '38%', backgroundColor: colors.surface },
+    splitSidebarWide: { width: 320 },
     splitMain: { flex: 1, minWidth: 0 },
     permissionChip: { minWidth: 0, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, height: 32, borderRadius: radius.pill, backgroundColor: colors.primarySoft, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator },
     permissionChipDisabled: { opacity: 0.52 },
@@ -39,11 +44,14 @@ export function createStyles(
       borderRadius: radius.pill,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: colors.elevated,
+      // Translucent over the frosted glass layer so the list shows through.
+      backgroundColor: hexToRgba(colors.elevated, 0.55),
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.separator,
       ...floatingShadow(colors, 'low'),
     },
+    // Frosted fill for the pill; blur is intentionally not used here.
+    latestTurnGlass: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: radius.pill, backgroundColor: hexToRgba(colors.background, 0.5) },
     latestTurnButtonPressed: { opacity: 0.7 },
     modalBackdrop: { flex: 1, backgroundColor: colors.modalBackdrop, justifyContent: 'flex-end' },
     // Wide-window variant: the same surface as a centered dialog card.
@@ -415,6 +423,8 @@ export function createStyles(
       alignSelf: 'stretch',
     },
     mentionBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.menuDismiss },
+    // Frosted variant: the scrim and blur come from GlassBackdrop instead.
+    mentionBackdropGlass: { backgroundColor: 'transparent' },
     composerWrap: { backgroundColor: 'transparent', paddingHorizontal: spacing.md, paddingTop: 4, paddingBottom: 6 },
     composerInner: { width: '100%' },
 
@@ -729,8 +739,8 @@ export function createStyles(
     },
     composerInputEmpty: {
       height: 36,
-      paddingTop: 0,
-      paddingBottom: 0,
+      // The iPad's multiline placeholder starts at the top text inset.
+      ...(Platform.OS === 'ios' && Platform.isPad ? {} : { paddingTop: 0, paddingBottom: 0 }),
     },
 
     sendButton: {

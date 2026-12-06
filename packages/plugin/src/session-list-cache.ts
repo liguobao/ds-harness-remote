@@ -73,6 +73,7 @@ const SESSION_PROJECTION_WHITELIST = new Set([
   'view',
   'sessionStats',
   'tokenUsage',
+  'contextPressure',
 ])
 
 const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor'])

@@ -670,6 +670,17 @@ describe('webrtc signaling and TURN credentials', () => {
     })
   })
 
+  it('advertises the configured WebRTC fallback timeout', async () => {
+    await app.close()
+    await start(password, [], { webrtcFallbackTimeoutMs: 8_000 })
+    accountToken = (await request('/auth/login', 'POST', { email: account, password })).data.token
+    const wire = await socket(await device(), { capabilities: fullCapabilities })
+    expect(await wire.next('hello.ack')).toMatchObject({
+      webrtcEnabled: true,
+      webrtcFallbackTimeoutMs: 8_000,
+    })
+  })
+
   it('disables WebRTC when negotiation leaves only relay (#449)', async () => {
     for (const capabilities of [['transport.relay'], ['transport.turn', 'transport.relay']]) {
       const wire = await socket(await device(), { capabilities })

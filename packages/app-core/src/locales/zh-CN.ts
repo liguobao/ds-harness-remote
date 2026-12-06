@@ -871,7 +871,7 @@ const zhCN = {
     identityChangedError: '检测到设备安全身份已变更，已停止自动信任以保护你的数据。请在设置中清除本地数据或重新绑定设备。',
     loadFailed: '无法读取设备详情，请检查网络连接后刷新重试。',
   },
-  sessionInfo: { title: '对话信息', workspaceInfo: '工作区信息', host: '主机', workspaceDirectory: '工作区目录', sessionDirectory: '对话目录' },
+  sessionInfo: { title: '对话信息', workspaceInfo: '工作区信息', host: '主机', workspaceDirectory: '工作区目录', sessionDirectory: '对话目录', usageTitle: 'Token 用量', usageSent: '发送', usageReceived: '接收', usageCacheRate: '缓存读取占比', usageContextWindow: '上下文窗口', usageUnavailable: '暂无用量数据' },
   sessions: {
     archive: '归档对话',
     archiveTitle: '归档这段对话？',

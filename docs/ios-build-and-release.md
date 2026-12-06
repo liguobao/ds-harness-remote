@@ -78,6 +78,11 @@ and these to match each other:
 Xcode Cloud auto-increments the TestFlight build number, so
 `expo.ios.buildNumber` acts as a floor rather than the shipped value.
 
+`generate:ios` syncs `Info.plist` (`CFBundleShortVersionString` and
+`CFBundleVersion`), but `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in
+`apps/ios/ios/DSHRemote.xcodeproj/project.pbxproj` must be updated manually in
+both the Debug and Release configurations.
+
 ## Native configuration that must stay declarative
 
 Regenerating `ios/` means anything hand-edited in Xcode is lost. These are the

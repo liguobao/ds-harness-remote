@@ -873,7 +873,7 @@ const jaJP = {
     identityChangedError: "デバイスのセキュリティ識別情報が変更されたため、データを保護するために自動信頼を停止しました。設定からローカルデータを消去するかデバイスを再バインドしてください。",
     loadFailed: "デバイスの詳細を読み込めませんでした。ネットワーク接続を確認して更新してください。",
   },
-  sessionInfo: { title: "会話情報", workspaceInfo: "ワークスペース情報", host: "ホスト", workspaceDirectory: "ワークスペースディレクトリ", sessionDirectory: "会話ディレクトリ" },
+  sessionInfo: { title: "会話情報", workspaceInfo: "ワークスペース情報", host: "ホスト", workspaceDirectory: "ワークスペースディレクトリ", sessionDirectory: "会話ディレクトリ", usageTitle: 'トークン使用量', usageSent: '送信', usageReceived: '受信', usageCacheRate: 'キャッシュ読み取り比率', usageContextWindow: 'コンテキストウィンドウ', usageUnavailable: '利用データなし' },
   sessions: {
     archive: "会話をアーカイブする",
     archiveTitle: "この会話をアーカイブしますか?",
