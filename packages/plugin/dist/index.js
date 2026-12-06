@@ -94784,6 +94784,12 @@ var ClientModeRuntime = class {
     const leases = slot.leases.get(remote);
     return leases !== void 0 && (leases.ui || leases.borrow > 0 || leases.tools > 0);
   }
+  // Whether a single connection instance must stay open. Ownership is per
+  // instance: another connection's leases in the slot never keep this one alive,
+  // and this one's own leases never justify closing a sibling.
+  connectionOwned(slot, remote) {
+    return this.connectionHasLease(slot, remote) || this.connected === remote || slot.dial !== void 0 && slot.remote === remote && slot.dial.waiters.size > 0;
+  }
   hasBorrowLease(slot) {
     if (slot === void 0) return false;
     for (const leases of slot.leases.values()) {
@@ -94999,8 +95005,9 @@ var ClientModeRuntime = class {
     }
   }
   async closeUnleasedSlotRemote(hostId, slot) {
-    if (slot.dial !== void 0 || this.hasActiveSlotLeases(slot)) return;
+    if (slot.dial !== void 0) return;
     const idleRemote = slot.remote;
+    if (idleRemote !== void 0 && this.connectionOwned(slot, idleRemote)) return;
     slot.remote = void 0;
     if (this.peerSlots.get(hostId) !== slot) {
       if (idleRemote !== void 0 && this.connected !== idleRemote) {
@@ -95008,7 +95015,7 @@ var ClientModeRuntime = class {
       }
       return;
     }
-    this.peerSlots.delete(hostId);
+    if (!this.hasActiveSlotLeases(slot)) this.peerSlots.delete(hostId);
     if (idleRemote !== void 0) {
       await idleRemote.client.close().catch(() => void 0);
     }
@@ -95026,7 +95033,7 @@ var ClientModeRuntime = class {
       else leases.tools = Math.max(0, leases.tools - 1);
       if (!leases.ui && leases.borrow === 0 && leases.tools === 0) slot.leases.delete(remote);
     }
-    if (this.connectionHasLease(slot, remote) || this.connected === remote || slot.dial !== void 0 && slot.remote === remote && slot.dial.waiters.size > 0) {
+    if (this.connectionOwned(slot, remote)) {
       return;
     }
     if (slot.remote === remote) slot.remote = void 0;
