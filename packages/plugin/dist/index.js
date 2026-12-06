@@ -95358,18 +95358,18 @@ var ClientModeRuntime = class {
     return this.status();
   }
   async listRemoteDirectory(targetDeviceId, path, signal) {
-    const remote = await this.ensureConnected(targetDeviceId, signal);
-    const value = await new RemoteTypertGateway2(remote.client).invoke({
-      namespace: "directoryPicker",
-      method: "list",
-      args: path === void 0 ? {} : { path },
-      ...signal === void 0 ? {} : { signal }
+    return this.withToolRemote(targetDeviceId, signal ?? new AbortController().signal, async (remote, activeSignal) => {
+      const value = await new RemoteTypertGateway2(remote.client).invoke({
+        namespace: "directoryPicker",
+        method: "list",
+        args: path === void 0 ? {} : { path },
+        signal: activeSignal
+      });
+      return value;
     });
-    return value;
   }
   async listRemoteWorkspaces(targetDeviceId, signal) {
-    const remote = await this.ensureConnected(targetDeviceId, signal);
-    return readRemoteWorkspaceBaseline(new RemoteTypertGateway2(remote.client), signal);
+    return this.withToolRemote(targetDeviceId, signal ?? new AbortController().signal, async (remote, activeSignal) => readRemoteWorkspaceBaseline(new RemoteTypertGateway2(remote.client), activeSignal));
   }
   async discoverToolWebServices(targetDeviceId, signal) {
     return this.withToolRemote(targetDeviceId, signal, async (remote, activeSignal) => {
@@ -129272,6 +129272,18 @@ var BorrowerRuntime = class {
   registered = /* @__PURE__ */ new Map();
   /** Last sync outcome per Host, for the settings status line. */
   states = /* @__PURE__ */ new Map();
+  /**
+   * Highest round that has already published a catalog, per Host.
+   *
+   * A round may publish only if no *newer* round has already done so. Comparing
+   * against "started" would be wrong: two rounds can run back to back with each
+   * finishing before the next starts, and the earlier one always finishes first.
+   * The failure this guards is an old reply landing after a newer one already
+   * took effect, so the committed round — not the started round — is the mark.
+   */
+  syncPublished = /* @__PURE__ */ new Map();
+  /** Round counter per Host, bumped when a sync starts. */
+  syncRound = /* @__PURE__ */ new Map();
   closed = false;
   /**
    * Refresh one Host: ask what it lends, apply this machine's own selection,
@@ -129284,6 +129296,18 @@ var BorrowerRuntime = class {
    */
   async refresh(hostId, hostName, transport) {
     if (this.closed) return;
+    const round = (this.syncRound.get(hostId) ?? 0) + 1;
+    this.syncRound.set(hostId, round);
+    const current = () => !this.closed && (this.syncPublished.get(hostId) ?? 0) < round;
+    const publish = () => {
+      if (!this.closed) this.syncPublished.set(hostId, round);
+    };
+    const releaseStale = () => {
+      try {
+        transport.release?.();
+      } catch {
+      }
+    };
     const dropTransport = () => {
       this.unregister(hostId);
       try {
@@ -129292,8 +129316,13 @@ var BorrowerRuntime = class {
       }
     };
     const { borrower } = await this.store.read();
+    if (!current()) {
+      releaseStale();
+      return;
+    }
     const source = borrower.sources[hostId];
     if (source === void 0 || !source.enabled) {
+      publish();
       this.states.set(hostId, { outcome: "disabled" });
       dropTransport();
       return;
@@ -129302,7 +129331,12 @@ var BorrowerRuntime = class {
     let incomplete = false;
     try {
       const listed = await transport.list();
+      if (!current()) {
+        releaseStale();
+        return;
+      }
       if (!listed.enabled) {
+        publish();
         this.states.set(hostId, { outcome: "host-disabled" });
         dropTransport();
         return;
@@ -129310,6 +129344,11 @@ var BorrowerRuntime = class {
       lent = listed.models;
       incomplete = listed.incomplete === true;
     } catch (error62) {
+      if (!current()) {
+        releaseStale();
+        return;
+      }
+      publish();
       this.logger?.warn("model-share: model list failed, withdrawing provider", {
         hostId,
         reason: "unavailable"
@@ -129329,6 +129368,11 @@ var BorrowerRuntime = class {
       close: (streamId) => transport.close(streamId),
       ...transport.release === void 0 ? {} : { release: transport.release }
     };
+    if (!current()) {
+      releaseStale();
+      return;
+    }
+    publish();
     await this.reconcile(hostId, hostName, bound, lent, incomplete);
   }
   /**

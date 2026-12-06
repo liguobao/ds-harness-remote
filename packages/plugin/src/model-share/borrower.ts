@@ -103,6 +103,18 @@ export class BorrowerRuntime {
   private readonly registered = new Map<string, RegisteredHost>()
   /** Last sync outcome per Host, for the settings status line. */
   private readonly states = new Map<string, HostSyncState>()
+  /**
+   * Highest round that has already published a catalog, per Host.
+   *
+   * A round may publish only if no *newer* round has already done so. Comparing
+   * against "started" would be wrong: two rounds can run back to back with each
+   * finishing before the next starts, and the earlier one always finishes first.
+   * The failure this guards is an old reply landing after a newer one already
+   * took effect, so the committed round — not the started round — is the mark.
+   */
+  private readonly syncPublished = new Map<string, number>()
+  /** Round counter per Host, bumped when a sync starts. */
+  private readonly syncRound = new Map<string, number>()
   private closed = false
 
   constructor(
@@ -128,6 +140,30 @@ export class BorrowerRuntime {
     },
   ): Promise<void> {
     if (this.closed) return
+    // Claim this round. A round may publish only while nothing newer has
+    // already published, so a slow answer cannot land on top of a fresher one.
+    const round = (this.syncRound.get(hostId) ?? 0) + 1
+    this.syncRound.set(hostId, round)
+    /**
+     * Whether this round may still publish.
+     *
+     * True while no newer round has committed a result. A round that started
+     * later but has not published yet does not block this one: they are ordered
+     * by completion, which is what the catalog reflects.
+     */
+    const current = (): boolean => !this.closed && (this.syncPublished.get(hostId) ?? 0) < round
+    /** Record this round as the published one. */
+    const publish = (): void => {
+      if (!this.closed) this.syncPublished.set(hostId, round)
+    }
+    /** Drop a superseded round's transport so its held connection cannot leak. */
+    const releaseStale = (): void => {
+      try {
+        transport.release?.()
+      } catch {
+        // Best-effort close; the sync still stops.
+      }
+    }
     /**
      * Drop a transport that will not be registered.
      *
@@ -146,8 +182,16 @@ export class BorrowerRuntime {
       }
     }
     const { borrower } = await this.store.read()
+    // Another round may have started while the policy was read. Its transport
+    // will never be used, so its held connection must be released here too —
+    // otherwise a Host polled twice in quick succession leaks one connection.
+    if (!current()) {
+      releaseStale()
+      return
+    }
     const source = borrower.sources[hostId]
     if (source === undefined || !source.enabled) {
+      publish()
       this.states.set(hostId, { outcome: 'disabled' })
       dropTransport()
       return
@@ -157,7 +201,15 @@ export class BorrowerRuntime {
     let incomplete = false
     try {
       const listed = await transport.list()
+      // A round overtaken by a newer *published* result drops its answer, and
+      // its transport along with it: the connection that transport holds would
+      // otherwise stay open with nobody using it.
+      if (!current()) {
+        releaseStale()
+        return
+      }
       if (!listed.enabled) {
+        publish()
         this.states.set(hostId, { outcome: 'host-disabled' })
         dropTransport()
         return
@@ -165,6 +217,13 @@ export class BorrowerRuntime {
       lent = listed.models
       incomplete = listed.incomplete === true
     } catch (error: unknown) {
+      // A late failure must not withdraw a provider a newer round already
+      // refreshed: the committed round owns the outcome.
+      if (!current()) {
+        releaseStale()
+        return
+      }
+      publish()
       // A Host that stopped answering must not leave a dead provider behind.
       this.logger?.warn('model-share: model list failed, withdrawing provider', {
         hostId,
@@ -190,6 +249,14 @@ export class BorrowerRuntime {
       close: streamId => transport.close(streamId),
       ...(transport.release === undefined ? {} : { release: transport.release }),
     }
+    // Final claim before publishing: the committed round is the mark, so a
+    // round whose answer arrives after a newer one already took effect drops
+    // its models instead of applying them over the fresher catalog.
+    if (!current()) {
+      releaseStale()
+      return
+    }
+    publish()
     await this.reconcile(hostId, hostName, bound, lent, incomplete)
   }
 

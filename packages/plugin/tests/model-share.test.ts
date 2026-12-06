@@ -645,6 +645,63 @@ describe('image attachment registration', () => {
     expect(registered).toEqual([])
   })
 
+  it('sends images for a route that accepts them', async () => {
+    // A vision route keeps its image blocks intact, so the bytes really travel.
+    const { adapter, registered, opened } = adapterWith(async (ref, streamId) => ({
+      attachmentId: `${streamId}:${ref.attachmentId}`,
+      bytes: 10,
+    }))
+    for await (const _chunk of adapter.stream({
+      provider: 'remote', model: 'p::m', messages: [imageMessage('sha256:picture')],
+    } as never)) { /* drain */ }
+
+    expect(registered).toHaveLength(1)
+    const sent = opened[0]!.messages as Array<{ content: Array<{ type: string }> }>
+    expect(sent[0]!.content[0]!.type).toBe('image')
+  })
+
+  it('does not register bytes for a text-only route', async () => {
+    // `LlmRuntime` replaces every image with `textOnlyImageText` before this
+    // adapter runs when the route lacks the `image` modality, so no image block
+    // survives to be sent. That matches what the same model does locally: a
+    // borrowed call behaves exactly like a local one here, rather than inventing
+    // a refusal the local path does not have.
+    const { adapter, registered } = adapterWith(async (ref, streamId) => ({
+      attachmentId: `${streamId}:${ref.attachmentId}`,
+      bytes: 10,
+    }))
+    // The projected form: a text block in place of the image.
+    const projected = {
+      role: 'user',
+      content: [{ type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:picture]' }],
+    }
+    for await (const _chunk of adapter.stream({
+      provider: 'remote', model: 'p::m', messages: [projected],
+    } as never)) { /* drain */ }
+
+    expect(registered).toEqual([])
+  })
+
+  it('re-sends a picture the next turn still needs', async () => {
+    // Nothing is cached across calls: the Host forgets a stream's bytes when it
+    // ends, so a picture retained in history is registered again next turn. A
+    // stream-scoped store makes that unavoidable, and the alternative — keeping
+    // it on the Host — is exactly what this design forbids.
+    const { adapter, registered } = adapterWith(async (ref, streamId) => ({
+      attachmentId: `${streamId}:${ref.attachmentId}`,
+      bytes: 10,
+    }))
+    const turn = [imageMessage('sha256:kept')]
+    for (const _round of [0, 1]) {
+      for await (const _chunk of adapter.stream({
+        provider: 'remote', model: 'p::m', messages: turn,
+      } as never)) { /* drain */ }
+    }
+    expect(registered).toHaveLength(2)
+    // Distinct streams, so the Host never resolves one call's bytes in another.
+    expect(registered[0]!.streamId).not.toBe(registered[1]!.streamId)
+  })
+
   it('bounds the bytes of one call', async () => {
     const { adapter } = adapterWith(async (ref, streamId) => ({
       attachmentId: `${streamId}:${ref.attachmentId}`,
@@ -1412,6 +1469,108 @@ describe('policy hot reload', () => {
       stopFirst()
       stopSecond()
     }
+  })
+})
+
+describe('borrower sync rounds', () => {
+  /** Build a runtime plus a transport whose `list` the test can settle on demand. */
+  async function harness() {
+    const store = await temporaryStore()
+    await store.update(current => ({
+      ...current,
+      borrower: { sources: { 'host-1': { enabled: true } } },
+    }))
+    const adapters: LlmAdapter[] = []
+    const llm: LlmRegistryLike = {
+      registerAdapter: (_providers, adapter) => {
+        adapters.push(adapter)
+        const handle = (() => undefined) as AdapterRegistrationHandle
+        handle.replace = () => undefined
+        return handle
+      },
+    }
+    const borrower = new BorrowerRuntime(llm, store)
+    /** Each call hands out one deferred so the test controls reply order. */
+    const pending: Array<{ resolve: (models: SharedModel[]) => void; reject: (reason: unknown) => void }> = []
+    const makeTransport = () => ({
+      hostId: 'host-1',
+      hostName: 'DESK',
+      list: () => new Promise<{ enabled: boolean; models: readonly SharedModel[] }>((resolve, reject) => {
+        pending.push({
+          resolve: models => resolve({ enabled: true, models }),
+          reject,
+        })
+      }),
+      open: async (request: { streamId: string }) => ({ streamId: request.streamId }),
+      drain: async () => ({ chunks: [], done: true, finished: { reason: 'stop' } }),
+      close: async () => undefined,
+      release: vi.fn(),
+    })
+    return { borrower, adapters, pending, makeTransport }
+  }
+
+  const model = (id: string): SharedModel => ({
+    id, provider: id.split('::')[0]!, model: id.split('::')[1]!, name: id,
+  })
+
+  it('keeps the newer catalog when an older round settles last', async () => {
+    // Timer, watcher, manual refresh and a stale signal can all start a sync;
+    // their replies settle out of order. A slow round must not overwrite the
+    // catalog a later round already published.
+    const { borrower, adapters, pending, makeTransport } = await harness()
+    const first = borrower.refresh('host-1', 'DESK', makeTransport())
+    // Let the first round reach list before the second starts, so both are
+    // genuinely in flight when the replies begin to arrive.
+    await vi.waitFor(() => expect(pending.length).toBeGreaterThanOrEqual(1))
+    const second = borrower.refresh('host-1', 'DESK', makeTransport())
+    await vi.waitFor(() => expect(pending.length).toBeGreaterThanOrEqual(2))
+
+    // The newer round answers first with p::new …
+    pending[1]!.resolve([model('p::new')])
+    await second
+    expect((await (adapters[0] as LlmAdapter).listModels('remote-host-1')).map(m => m.id)).toEqual(['p::new'])
+
+    // … then the older one arrives with p::old and must be dropped.
+    pending[0]!.resolve([model('p::old')])
+    await first
+    expect((await (adapters[0] as LlmAdapter).listModels('remote-host-1')).map(m => m.id)).toEqual(['p::new'])
+  })
+
+  it('ignores an older failure that would withdraw a fresher provider', async () => {
+    const { borrower, adapters, pending, makeTransport } = await harness()
+    const first = borrower.refresh('host-1', 'DESK', makeTransport())
+    // Let the first round reach list before the second starts, so both are
+    // genuinely in flight when the replies begin to arrive.
+    await vi.waitFor(() => expect(pending.length).toBeGreaterThanOrEqual(1))
+    const second = borrower.refresh('host-1', 'DESK', makeTransport())
+    await vi.waitFor(() => expect(pending.length).toBeGreaterThanOrEqual(2))
+
+    pending[1]!.resolve([model('p::live')])
+    await second
+    expect((await (adapters[0] as LlmAdapter).listModels('remote-host-1')).map(m => m.id)).toEqual(['p::live'])
+
+    // The superseded round fails afterwards; the provider must survive it.
+    pending[0]!.reject(new Error('stale failure'))
+    await first
+    expect((await (adapters[0] as LlmAdapter).listModels('remote-host-1')).map(m => m.id)).toEqual(['p::live'])
+  })
+
+  it('drops the superseded round\'s transport instead of leaking its connection', async () => {
+    // A round that loses the race will not be used, so its held connection must
+    // be released rather than left open until shutdown.
+    const { borrower, pending, makeTransport } = await harness()
+    const firstTransport = makeTransport()
+    const first = borrower.refresh('host-1', 'DESK', firstTransport)
+    await vi.waitFor(() => expect(pending.length).toBeGreaterThanOrEqual(1))
+    const second = borrower.refresh('host-1', 'DESK', makeTransport())
+    await vi.waitFor(() => expect(pending.length).toBeGreaterThanOrEqual(2))
+
+    pending[1]!.resolve([model('p::new')])
+    await second
+    pending[0]!.resolve([model('p::old')])
+    await first
+
+    expect(firstTransport.release).toHaveBeenCalled()
   })
 })
 

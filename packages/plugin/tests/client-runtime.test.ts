@@ -131,6 +131,54 @@ describe('model sharing connection ownership', () => {
     transport.release?.()
     expect(borrowHeld.has('host')).toBe(false)
   })
+  it('opens a directory on the borrowed connection while a stream is open', async () => {
+    // `listRemoteDirectory` shares the connection acquisition with tool calls.
+    // If it dialled its own, the Host would close the borrowed one
+    // (`CONNECTION_REPLACED`) and cancel the reply streaming over it.
+    const rpc = vi.fn(async (method: string, params: { streamId: string }) => {
+      if (method === 'model.share.open') return { streamId: params.streamId }
+      if (method === 'model.share.chunk') return { streamId: params.streamId, chunks: [], done: false }
+      if (method === 'model.share.list') return { enabled: true, models: [] }
+      if (method === 'harness.remote.call') return { ok: true, value: { path: '/srv', entries: [] } }
+      return { closed: true }
+    })
+    const background = {
+      target: { deviceId: 'host' },
+      client: { rpc, getStats: () => ({ connected: true }), onClose: vi.fn(), close: vi.fn(async () => {}) },
+    }
+    const connect = vi.fn(async () => background)
+    const borrowHeld = new Map<string, () => unknown>()
+    const state = {
+      closed: false,
+      identity: {},
+      remoteLifetime: new AbortController(),
+      connected: undefined as unknown,
+      connection: { connect },
+      borrowHeld,
+      assertHostAuthorizationForDeviceDiscovery: () => undefined,
+      ensureIdentity: async () => undefined,
+    }
+    // `listRemoteDirectory` delegates to `withToolRemote`, so the stub needs the
+    // real implementations bound to it.
+    Object.assign(state, {
+      withToolRemote: (ClientModeRuntime.prototype as unknown as {
+        withToolRemote: (...args: unknown[]) => unknown
+      }).withToolRemote,
+      assertRemoteCurrent: (ClientModeRuntime.prototype as unknown as {
+        assertRemoteCurrent: (...args: unknown[]) => unknown
+      }).assertRemoteCurrent,
+    })
+    const transport = ClientModeRuntime.prototype.createModelShareTransport.call(state as unknown as ClientModeRuntime, 'host', 'Host')
+    await transport.open({ modelId: 'p::m', streamId: 'stream', messages: [{}] })
+
+    await (ClientModeRuntime.prototype as unknown as {
+      listRemoteDirectory: (d: string, p: string, s: AbortSignal) => Promise<unknown>
+    }).listRemoteDirectory.call(state, 'host', '/srv', new AbortController().signal)
+
+    // One connection only: the directory read joined the borrowed one.
+    expect(connect).toHaveBeenCalledTimes(1)
+    transport.release?.()
+  })
   it('re-registers the connection after release and reuse', async () => {
     // A source can be disabled and re-enabled, or the Host can come back after
     // a failure: the same transport then reconnects. It must publish that new

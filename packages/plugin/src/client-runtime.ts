@@ -795,18 +795,23 @@ export class ClientModeRuntime {
   }
 
   async listRemoteDirectory(targetDeviceId: string, path?: string, signal?: AbortSignal): Promise<RemoteDirectoryListing> {
-    const remote = await this.ensureConnected(targetDeviceId, signal)
-    const value = await new RemoteTypertGateway(remote.client).invoke({
-      namespace: 'directoryPicker', method: 'list',
-      args: path === undefined ? {} : { path },
-      ...(signal === undefined ? {} : { signal }),
+    // Shares the borrow-aware acquisition: browsing a directory while a
+    // borrowed reply streams must join that connection, because the Host closes
+    // the previous one for this device (`CONNECTION_REPLACED`) and would take
+    // the reply down with it.
+    return this.withToolRemote(targetDeviceId, signal ?? new AbortController().signal, async (remote, activeSignal) => {
+      const value = await new RemoteTypertGateway(remote.client).invoke({
+        namespace: 'directoryPicker', method: 'list',
+        args: path === undefined ? {} : { path },
+        signal: activeSignal,
+      })
+      return value as RemoteDirectoryListing
     })
-    return value as RemoteDirectoryListing
   }
 
   async listRemoteWorkspaces(targetDeviceId: string, signal?: AbortSignal): Promise<RemoteWorkspaceView[]> {
-    const remote = await this.ensureConnected(targetDeviceId, signal)
-    return readRemoteWorkspaceBaseline(new RemoteTypertGateway(remote.client), signal)
+    return this.withToolRemote(targetDeviceId, signal ?? new AbortController().signal, async (remote, activeSignal) =>
+      readRemoteWorkspaceBaseline(new RemoteTypertGateway(remote.client), activeSignal))
   }
 
   async discoverToolWebServices(targetDeviceId: string, signal: AbortSignal): Promise<{ ports: number[] }> {
