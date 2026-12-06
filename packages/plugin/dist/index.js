@@ -66783,10 +66783,13 @@ var RpcError = class extends SafeCodedError {
     this.retryable = retryable;
   }
 };
+function isZodErrorLike(error62) {
+  return error62 instanceof external_exports.ZodError || error62 instanceof Error && error62.name === "ZodError" && Array.isArray(error62.issues);
+}
 function safeErrorCode(error62) {
   if (error62 instanceof RpcError) return error62.code;
   if (error62 instanceof SafeCodedError) return SAFE_ERROR_CODE_RE.test(error62.code) ? error62.code : "INTERNAL_ERROR";
-  if (error62 instanceof external_exports.ZodError) return "INVALID_MESSAGE";
+  if (isZodErrorLike(error62)) return "INVALID_MESSAGE";
   return "INTERNAL_ERROR";
 }
 var WORKSPACE_FILE_FAILURE_REASONS = [
@@ -66847,6 +66850,79 @@ function isSafeStorageConflictEntryMessage(message) {
   const suffix = message.slice(prefix.length);
   return SAFE_SINGLE_CONFLICT_ENTRY_RE.test(suffix) || SAFE_MULTIPLE_CONFLICT_ENTRIES_RE.test(suffix);
 }
+var SAFE_ZOD_CODE_RE = /^[a-z][a-z0-9_]{1,47}$/;
+var SAFE_ZOD_TYPE_RE = /^[A-Za-z][A-Za-z0-9_|-]{0,31}$/;
+var SAFE_ZOD_PATH_SEGMENT_RE = /^[A-Za-z0-9_.-]{1,64}$/;
+var SENSITIVE_PATH_SEGMENT_RE = /authorization|cookie|token|secret|password|passphrase|credential|apiKey|private|shared|ciphertext|payload|prompt|source|workspace|output|registrationCode|deviceCode/i;
+var ZOD_V4_INVALID_TYPE_MESSAGE_RE = /^Invalid input: expected ([A-Za-z][A-Za-z0-9_|-]{0,31}), received ([A-Za-z][A-Za-z0-9_|-]{0,31})$/;
+var SAFE_ERROR_NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+var SAFE_ERRNO_CODE_RE = /^(?:E[A-Z0-9_]{1,31}|ERR_[A-Z0-9_]{1,48})$/;
+function formatSafeZodPath(rawPath) {
+  if (!Array.isArray(rawPath) || rawPath.length === 0) return "$";
+  const segments = rawPath.slice(0, 8).map((segment) => {
+    if (typeof segment === "number" && Number.isInteger(segment) && segment >= 0 && segment <= 999999) {
+      return String(segment);
+    }
+    if (typeof segment === "string" && SAFE_ZOD_PATH_SEGMENT_RE.test(segment) && !SENSITIVE_PATH_SEGMENT_RE.test(segment)) {
+      return segment;
+    }
+    return "[redacted]";
+  });
+  const joined = segments.join(".");
+  return rawPath.length > 8 ? `${joined}....` : joined;
+}
+function extractFirstZodIssue(error62) {
+  if (!isZodErrorLike(error62)) return void 0;
+  const count = error62.issues.length;
+  const first2 = error62.issues[0];
+  if (count === 0 || typeof first2 !== "object" || first2 === null) {
+    return { count };
+  }
+  const record14 = first2;
+  const code = typeof record14.code === "string" && SAFE_ZOD_CODE_RE.test(record14.code) ? record14.code : "invalid_value";
+  const path = formatSafeZodPath(record14.path);
+  let expected = typeof record14.expected === "string" && SAFE_ZOD_TYPE_RE.test(record14.expected) ? record14.expected : void 0;
+  let received = typeof record14.received === "string" && SAFE_ZOD_TYPE_RE.test(record14.received) ? record14.received : void 0;
+  if ((expected === void 0 || received === void 0) && typeof record14.message === "string") {
+    const match = ZOD_V4_INVALID_TYPE_MESSAGE_RE.exec(record14.message);
+    if (match !== null) {
+      expected = expected ?? match[1];
+      received = received ?? match[2];
+    }
+  }
+  const format = typeof record14.format === "string" && SAFE_ZOD_TYPE_RE.test(record14.format) ? record14.format : void 0;
+  return {
+    count,
+    issue: {
+      code,
+      path,
+      ...expected === void 0 ? {} : { expected },
+      ...received === void 0 ? {} : { received },
+      ...format === void 0 ? {} : { format }
+    }
+  };
+}
+function formatZodIssueSummary(issue2) {
+  const parts = [issue2.code, `at ${issue2.path}`];
+  if (issue2.expected !== void 0) parts.push(`expected ${issue2.expected}`);
+  if (issue2.received !== void 0) parts.push(`received ${issue2.received}`);
+  if (issue2.format !== void 0) parts.push(`format ${issue2.format}`);
+  return parts.join(", ");
+}
+function safeErrorName(value) {
+  if (!(value instanceof Error)) return void 0;
+  if (typeof value.name === "string" && SAFE_ERROR_NAME_RE.test(value.name)) return value.name;
+  const ctorName = value.constructor?.name;
+  if (typeof ctorName === "string" && SAFE_ERROR_NAME_RE.test(ctorName)) return ctorName;
+  return "Error";
+}
+function safeErrnoCode(value) {
+  if (value instanceof Error && "code" in value && typeof value.code === "string") {
+    const raw = value.code;
+    return SAFE_ERRNO_CODE_RE.test(raw) ? raw : void 0;
+  }
+  return void 0;
+}
 function safeStartupError(error62) {
   const code = error62 instanceof Error && "code" in error62 && typeof error62.code === "string" && SAFE_STARTUP_CODES.has(error62.code) ? error62.code : safeErrorCode(error62);
   if (code === "SERVER_CREDENTIALS_INVALID") {
@@ -66876,7 +66952,40 @@ function safeStartupError(error62) {
       message: code === "IDENTITY_LOCKED" ? "device identity is locked by another process; stop other DSH instances and retry" : code === "STORAGE_CONFLICT" ? "Remote storage ownership could not be verified; nothing was moved. Inspect the legacy directory manually." : "device identity is invalid"
     };
   }
+  const zodSummary = extractFirstZodIssue(error62);
+  if (zodSummary !== void 0) {
+    const detail = zodSummary.issue === void 0 ? "ZodError" : `ZodError: ${formatZodIssueSummary(zodSummary.issue)}`;
+    return { code, message: `Remote plugin failed to start (${detail}).` };
+  }
   return { code, message: "Remote plugin failed to start." };
+}
+function safeStartupErrorLog(error62, stage) {
+  const fields = { ...safeStartupError(error62) };
+  if (stage !== void 0) {
+    fields.stage = stage;
+  }
+  if (error62 instanceof Error) {
+    fields.errorName = safeErrorName(error62);
+    const errno = safeErrnoCode(error62);
+    if (errno !== void 0) {
+      fields.errno = errno;
+    }
+    const cause = error62.cause;
+    const causeName = safeErrorName(cause);
+    if (causeName !== void 0) {
+      fields.causeName = causeName;
+    }
+    const zodSummary = extractFirstZodIssue(error62) ?? extractFirstZodIssue(cause);
+    if (zodSummary !== void 0) {
+      fields.zodIssueCount = zodSummary.count;
+      if (zodSummary.issue !== void 0) {
+        fields.zodIssue = zodSummary.issue;
+      }
+    }
+  } else {
+    fields.errorType = error62 === null ? "null" : Array.isArray(error62) ? "array" : typeof error62;
+  }
+  return fields;
 }
 
 // packages/plugin/src/account-two-factor-required.ts
@@ -124709,7 +124818,7 @@ function apply(ctx, entry = void 0) {
   const entryId = locateEntryId(ctx);
   ctx.inject(["settings"], (settingsContext) => {
     const settings = settingsContext.settings;
-    if (isLegacySettingsProvider(settings)) return;
+    if (!hasSettingsConfigure(settings)) return;
     settingsContext.effect(() => settings.configure({ auto: false }, ctx.fiber));
   });
   const activateWhenCarrierReady = async (runtimeContext) => {
@@ -124750,11 +124859,12 @@ function apply(ctx, entry = void 0) {
         );
         const failure4 = storageError ?? configError;
         if (failure4 !== void 0) {
-          pendingLogger.error("Remote plugin startup failed", safeStartupError(failure4));
+          const failureStage = storageError !== void 0 ? "storage" : "config";
+          pendingLogger.error("Remote plugin startup failed", safeStartupErrorLog(failure4, failureStage));
           control.setStartupFailure(failure4, { storageAvailable: storageError === void 0 });
         }
         const dispose = mountControlRoute(runtimeContext, control, connection, (error62) => {
-          pendingLogger.error("Remote control route registration failed", safeStartupError(error62));
+          pendingLogger.error("Remote control route registration failed", safeStartupErrorLog(error62, "control-route"));
         });
         return async () => {
           await dispose();
@@ -124797,8 +124907,8 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
   ));
   let defaultIdentityDirectory = new IdentityStore().directory;
   let storageAvailable = false;
-  const handleEarlyFailure = async (failure4) => {
-    logger2.error("Remote plugin startup failed", safeStartupError(failure4));
+  const handleEarlyFailure = async (failure4, stage2) => {
+    logger2.error("Remote plugin startup failed", safeStartupErrorLog(failure4, stage2));
     if (connection === void 0) {
       await logStore.flush();
       throw failure4;
@@ -124823,8 +124933,10 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
   };
   let config2;
   let initialStorageError;
+  let stage = "settings";
   try {
-    settingsBinding = await createSettingsBinding(ctx, settings, readConfig, entryId);
+    settingsBinding = await createSettingsBinding(ctx, settings, readConfig, entryId, logger2);
+    stage = "config";
     config2 = resolveConfig(settingsBinding?.get() ?? readConfig());
     fallbackLogLevel = config2.logLevel;
     try {
@@ -124834,7 +124946,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
       initialStorageError = error62;
     }
   } catch (error62) {
-    return handleEarlyFailure(error62);
+    return handleEarlyFailure(error62, stage);
   }
   if (!config2.enabled) {
     if (connection !== void 0 && isFiberActive(ctx)) {
@@ -124850,7 +124962,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
         logStore
       );
       if (initialStorageError !== void 0) {
-        logger2.error("Remote plugin startup failed", safeStartupError(initialStorageError));
+        logger2.error("Remote plugin startup failed", safeStartupErrorLog(initialStorageError, "storage"));
         controlRuntime2.setStartupFailure(initialStorageError, { storageAvailable: false });
       }
       mountControlEffect(ctx, controlRuntime2, connection, logStore, logger2, "ds-harness-remote disabled control");
@@ -125043,7 +125155,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
     }
     await disableLegacyLoaderEntries(ctx, logger2);
   } catch (error62) {
-    return handleEarlyFailure(error62);
+    return handleEarlyFailure(error62, "runtime-init");
   }
   if (!isFiberActive(ctx)) {
     await logStore.flush();
@@ -125051,10 +125163,10 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
   }
   await ctx.effect(async () => {
     const disposeControl = controlRuntime === void 0 || connection === void 0 ? void 0 : mountControlRoute(ctx, controlRuntime, connection, (error62) => {
-      logger2.error("Remote control route registration failed", safeStartupError(error62));
+      logger2.error("Remote control route registration failed", safeStartupErrorLog(error62, "control-route"));
     });
     if (initialStorageError !== void 0) {
-      logger2.error("Remote plugin startup failed", safeStartupError(initialStorageError));
+      logger2.error("Remote plugin startup failed", safeStartupErrorLog(initialStorageError, "storage"));
     } else {
       try {
         startup = (async () => {
@@ -125074,7 +125186,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
         if (connection !== void 0) updateChecker.start();
       } catch (error62) {
         clientActive = false;
-        logger2.error("Remote plugin startup failed", safeStartupError(error62));
+        logger2.error("Remote plugin startup failed", safeStartupErrorLog(error62, "runtime-start"));
         controlRuntime?.setStartupFailure(error62);
         await Promise.allSettled([clientRuntime?.close(), runtime?.close()]);
       }
@@ -125095,7 +125207,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
 function mountControlEffect(ctx, control, connection, logStore, logger2, label) {
   ctx.effect(() => {
     const disposeRoute = mountControlRoute(ctx, control, connection, (error62) => {
-      logger2.error("Remote control route registration failed", safeStartupError(error62));
+      logger2.error("Remote control route registration failed", safeStartupErrorLog(error62, "control-route"));
     });
     return async () => {
       await disposeRoute();
@@ -125292,35 +125404,101 @@ function locateEntryId(ctx) {
   }
   return located.startsWith(INCLUDE_ENTRY_PREFIX) ? located.slice(INCLUDE_ENTRY_PREFIX.length) : located;
 }
-async function createSettingsBinding(ctx, settings, readConfig, entryId) {
+async function createSettingsBinding(ctx, settings, readConfig, entryId, logger2) {
   if (settings === void 0) return void 0;
   const hmr = ctx.get("hmr", false);
+  const createEntryReplaceBinding = (target3) => ({
+    get: readConfig,
+    replace: (section) => runHmrSafe(async () => {
+      await target3.replace(entryId, section);
+    }, hmr)
+  });
+  if (isSettingsFormsProvider(settings)) {
+    return createEntryReplaceBinding(settings);
+  }
   if (!isLegacySettingsProvider(settings)) {
-    return {
-      get: readConfig,
-      replace: (section) => runHmrSafe(async () => {
-        await settings.replace(entryId, section);
-      }, hmr)
-    };
+    return hasSettingsReplace(settings) ? createEntryReplaceBinding(settings) : void 0;
   }
   const base = readConfig();
   const resolveRegistration = (input4) => entryConfigSchema(input4 === void 0 ? base : input4);
-  const scope3 = settings.register(pluginSettingsNamespace, resolveRegistration, {
-    base,
-    applies: "restart",
-    validate: (value) => {
-      resolveConfig(value);
+  let validatedPlainConfigError;
+  let hasValidatedPlainConfigError = false;
+  try {
+    const scope3 = settings.register(pluginSettingsNamespace, resolveRegistration, {
+      base,
+      applies: "restart",
+      validate: (value) => {
+        if (!isPlainConfigObject(value)) {
+          throw new IncompatibleLegacySettingsError("validate-non-plain-value");
+        }
+        try {
+          resolveConfig(value);
+        } catch (error62) {
+          validatedPlainConfigError = error62;
+          hasValidatedPlainConfigError = true;
+          throw error62;
+        }
+      }
+    });
+    if (typeof scope3 !== "object" || scope3 === null || typeof scope3.get !== "function" || typeof scope3.replace !== "function") {
+      throw new IncompatibleLegacySettingsError("invalid-scope");
     }
-  });
-  return {
-    get: () => scope3.get(),
-    replace: (section) => runHmrSafe(async () => {
-      await scope3.replace(section);
-    }, hmr)
-  };
+    const initialValue = scope3.get();
+    if (!isPlainConfigObject(initialValue)) {
+      throw new IncompatibleLegacySettingsError("non-plain-scope-value");
+    }
+    return {
+      get: () => {
+        const current = scope3.get();
+        return isPlainConfigObject(current) ? current : readConfig();
+      },
+      replace: (section) => runHmrSafe(async () => {
+        await scope3.replace(section);
+      }, hmr)
+    };
+  } catch (error62) {
+    if (hasValidatedPlainConfigError) throw validatedPlainConfigError;
+    const reason = error62 instanceof IncompatibleLegacySettingsError ? error62.reason : "register-threw";
+    if (hasSettingsReplace(settings)) {
+      logger2.warn("legacy settings registration is incompatible; falling back to entry config", {
+        reason,
+        fallback: "replace"
+      });
+      return createEntryReplaceBinding(settings);
+    }
+    logger2.warn("legacy settings registration is incompatible; falling back to read-only entry config", {
+      reason,
+      fallback: "readonly"
+    });
+    return void 0;
+  }
+}
+var IncompatibleLegacySettingsError = class extends Error {
+  constructor(reason) {
+    super(`Incompatible legacy settings provider: ${reason}`);
+    this.reason = reason;
+    this.name = "IncompatibleLegacySettingsError";
+  }
+};
+function hasSettingsConfigure(value) {
+  return typeof value === "object" && value !== null && typeof value.configure === "function";
+}
+function hasSettingsReplace(value) {
+  return typeof value === "object" && value !== null && typeof value.replace === "function";
+}
+function isSettingsFormsProvider(value) {
+  return hasSettingsConfigure(value) && hasSettingsReplace(value);
 }
 function isLegacySettingsProvider(value) {
-  return typeof value === "object" && value !== null && typeof value.register === "function";
+  return typeof value === "object" && value !== null && typeof value.register === "function" && !isSettingsFormsProvider(value);
+}
+function isPlainConfigObject(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return false;
+  const candidate = value;
+  if (typeof candidate.parse === "function" && typeof candidate.safeParse === "function") return false;
+  return true;
 }
 async function disableLegacyLoaderEntries(ctx, logger2) {
   const loader = ctx.get("loader");

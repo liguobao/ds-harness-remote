@@ -37,7 +37,7 @@
 每条认证连接独立创建 bridge 和 pending/stream/transfer 状态，连接替换只清理其自己的旧状态。
 ACP 后台初始化；关闭中清理启动进程，迟到的结果不得重新注册。
 
-settings 通过 `typeof settings.register === 'function'` 分流旧注册表与新 Volatile entry 路径。
+settings 优先识别具备 `configure` 与 `replace` 的 `SettingsForms` 并走 Volatile entry 路径（兼容叠加 `dsh-settings-compat` 等补挂 `register` 的场景）；仅在不含 `SettingsForms` 能力时走旧 `register` 路径，并对不兼容 shim 或非普通对象返回值安全回退到 entry config。
 终端开关、loopback 保存和 Agent 后端配置热生效；只重载发生变化的后端，其待审批句柄和流失效，其他后端保留。
 Host 产物内联全部运行时依赖（`ws`、`qrcode`、`schemastery`、`werift`），ESM banner 仅用局部 `createRequire` 禁改全局，裸 import 仅留 `@deepseek-ai/dsh-client-connection` 及可选 `@roamhq/wrtc`。
 

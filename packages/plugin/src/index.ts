@@ -25,7 +25,7 @@ import {
 import { basename, dirname } from 'node:path'
 import { HostLogStore, resolveHostLogPath } from './host-log-store.js'
 import { SafeLogger, type LogLevel } from './logging.js'
-import { safeStartupError } from './safe-error.js'
+import { safeStartupErrorLog, type StartupFailureStage } from './safe-error.js'
 import { HostPluginRuntime } from './service.js'
 import type { ScheduleCreateService } from './harness-remote-bridge.js'
 import { ClientServerApi } from './server-api.js'
@@ -119,12 +119,13 @@ export function apply(ctx: Context, entry: EntryConfig | ConfigShape | undefined
   // plugin ships its own card); values persist in the active profile's
   // `cordis.patch.yml` under this entry id.
   //
-  // Only the rc.1 `SettingsForms` face has `configure`. On the ≤0.1.6 registry
-  // generation `register` owns the page policy (see `activate`), so feature
-  // detection keeps the retired call from throwing during activation.
+  // Only the rc.1 `SettingsForms` face has `configure` (and `dsh-settings-compat`
+  // may attach `register` onto `SettingsForms`). Checking `configure` ensures
+  // page policy registration still runs on DSH 0.2.x while skipping ≤0.1.6 hosts
+  // where `register` owns the page policy.
   ctx.inject(['settings'], (settingsContext) => {
     const settings = settingsContext.settings
-    if (isLegacySettingsProvider(settings)) return
+    if (!hasSettingsConfigure(settings)) return
     settingsContext.effect(() => settings.configure({ auto: false }, ctx.fiber))
   })
   // The default entry uses the browser/Desktop Host connection service.
@@ -167,11 +168,12 @@ export function apply(ctx: Context, entry: EntryConfig | ConfigShape | undefined
         )
         const failure = storageError ?? configError
         if (failure !== undefined) {
-          pendingLogger.error('Remote plugin startup failed', safeStartupError(failure))
+          const failureStage: StartupFailureStage = storageError !== undefined ? 'storage' : 'config'
+          pendingLogger.error('Remote plugin startup failed', safeStartupErrorLog(failure, failureStage))
           control.setStartupFailure(failure, { storageAvailable: storageError === undefined })
         }
         const dispose = mountControlRoute(runtimeContext, control, connection, error => {
-          pendingLogger.error('Remote control route registration failed', safeStartupError(error))
+          pendingLogger.error('Remote control route registration failed', safeStartupErrorLog(error, 'control-route'))
         })
         return async () => {
           await dispose()
@@ -227,8 +229,8 @@ async function activate(
   let defaultIdentityDirectory = new IdentityStore().directory
   let storageAvailable = false
 
-  const handleEarlyFailure = async (failure: unknown): Promise<void> => {
-    logger.error('Remote plugin startup failed', safeStartupError(failure))
+  const handleEarlyFailure = async (failure: unknown, stage: StartupFailureStage): Promise<void> => {
+    logger.error('Remote plugin startup failed', safeStartupErrorLog(failure, stage))
     if (connection === undefined) {
       await logStore.flush()
       throw failure
@@ -254,8 +256,10 @@ async function activate(
 
   let config: ResolvedConfig
   let initialStorageError: unknown
+  let stage: StartupFailureStage = 'settings'
   try {
-    settingsBinding = await createSettingsBinding(ctx, settings, readConfig, entryId)
+    settingsBinding = await createSettingsBinding(ctx, settings, readConfig, entryId, logger)
+    stage = 'config'
     // Reads resolve through the binding so the ≤0.1.6 scope's user layer (not the
     // raw composition seed) is honored; the rc.1 binding reads the live Config.
     config = resolveConfig(settingsBinding?.get() ?? readConfig())
@@ -267,7 +271,7 @@ async function activate(
       initialStorageError = error
     }
   } catch (error) {
-    return handleEarlyFailure(error)
+    return handleEarlyFailure(error, stage)
   }
 
   if (!config.enabled) {
@@ -284,7 +288,7 @@ async function activate(
         logStore,
       )
       if (initialStorageError !== undefined) {
-        logger.error('Remote plugin startup failed', safeStartupError(initialStorageError))
+        logger.error('Remote plugin startup failed', safeStartupErrorLog(initialStorageError, 'storage'))
         controlRuntime.setStartupFailure(initialStorageError, { storageAvailable: false })
       }
       mountControlEffect(ctx, controlRuntime, connection, logStore, logger, 'ds-harness-remote disabled control')
@@ -517,7 +521,7 @@ async function activate(
     }
     await disableLegacyLoaderEntries(ctx, logger)
   } catch (error) {
-    return handleEarlyFailure(error)
+    return handleEarlyFailure(error, 'runtime-init')
   }
 
   if (!isFiberActive(ctx)) {
@@ -529,10 +533,10 @@ async function activate(
     const disposeControl = controlRuntime === undefined || connection === undefined
       ? undefined
       : mountControlRoute(ctx, controlRuntime, connection, error => {
-          logger.error('Remote control route registration failed', safeStartupError(error))
+          logger.error('Remote control route registration failed', safeStartupErrorLog(error, 'control-route'))
         })
     if (initialStorageError !== undefined) {
-      logger.error('Remote plugin startup failed', safeStartupError(initialStorageError))
+      logger.error('Remote plugin startup failed', safeStartupErrorLog(initialStorageError, 'storage'))
     } else {
       try {
         startup = (async () => {
@@ -554,7 +558,7 @@ async function activate(
         if (connection !== undefined) updateChecker.start()
       } catch (error) {
         clientActive = false
-        logger.error('Remote plugin startup failed', safeStartupError(error))
+        logger.error('Remote plugin startup failed', safeStartupErrorLog(error, 'runtime-start'))
         controlRuntime?.setStartupFailure(error)
         await Promise.allSettled([clientRuntime?.close(), runtime?.close()])
       }
@@ -583,7 +587,7 @@ function mountControlEffect(
 ): void {
   ctx.effect(() => {
     const disposeRoute = mountControlRoute(ctx, control, connection, error => {
-      logger.error('Remote control route registration failed', safeStartupError(error))
+      logger.error('Remote control route registration failed', safeStartupErrorLog(error, 'control-route'))
     })
     return async () => {
       await disposeRoute()
@@ -844,14 +848,19 @@ async function createSettingsBinding(
   settings: SettingsServiceLike | undefined,
   readConfig: () => ConfigInput,
   entryId: string,
+  logger: SafeLogger,
 ): Promise<PluginSettingsBinding | undefined> {
   if (settings === undefined) return undefined
   const hmr = ctx.get('hmr', false) as HmrContextLike | undefined
+  const createEntryReplaceBinding = (target: Pick<SettingsForms, 'replace'>): PluginSettingsBinding => ({
+    get: readConfig,
+    replace: section => runHmrSafe<void>(async () => { await target.replace(entryId, section) }, hmr),
+  })
+  if (isSettingsFormsProvider(settings)) {
+    return createEntryReplaceBinding(settings)
+  }
   if (!isLegacySettingsProvider(settings)) {
-    return {
-      get: readConfig,
-      replace: section => runHmrSafe<void>(async () => { await settings.replace(entryId, section) }, hmr),
-    }
+    return hasSettingsReplace(settings) ? createEntryReplaceBinding(settings) : undefined
   }
   // `Config` is the volatile variant of the entry schema (the DSH 0.1.7-rc.1+
   // live entry reference). A registry that still exposes `register()` calls the
@@ -869,21 +878,97 @@ async function createSettingsBinding(
   const base = readConfig()
   const resolveRegistration = (input?: unknown) =>
     entryConfigSchema((input === undefined ? base : input) as Parameters<typeof entryConfigSchema>[0])
-  const scope = settings.register(pluginSettingsNamespace, resolveRegistration, {
-    base,
-    applies: 'restart',
-    validate: value => { resolveConfig(value) },
-  })
-  return {
-    get: () => scope.get(),
-    replace: section => runHmrSafe<void>(async () => { await scope.replace(section) }, hmr),
+  let validatedPlainConfigError: unknown
+  let hasValidatedPlainConfigError = false
+  try {
+    const scope = settings.register(pluginSettingsNamespace, resolveRegistration, {
+      base,
+      applies: 'restart',
+      validate: value => {
+        if (!isPlainConfigObject(value)) {
+          throw new IncompatibleLegacySettingsError('validate-non-plain-value')
+        }
+        try {
+          resolveConfig(value)
+        } catch (error) {
+          validatedPlainConfigError = error
+          hasValidatedPlainConfigError = true
+          throw error
+        }
+      },
+    })
+    if (
+      typeof scope !== 'object'
+      || scope === null
+      || typeof scope.get !== 'function'
+      || typeof scope.replace !== 'function'
+    ) {
+      throw new IncompatibleLegacySettingsError('invalid-scope')
+    }
+    const initialValue: unknown = scope.get()
+    if (!isPlainConfigObject(initialValue)) {
+      throw new IncompatibleLegacySettingsError('non-plain-scope-value')
+    }
+    return {
+      get: () => {
+        const current: unknown = scope.get()
+        return isPlainConfigObject(current) ? current : readConfig()
+      },
+      replace: section => runHmrSafe<void>(async () => { await scope.replace(section) }, hmr),
+    }
+  } catch (error) {
+    if (hasValidatedPlainConfigError) throw validatedPlainConfigError
+    const reason = error instanceof IncompatibleLegacySettingsError ? error.reason : 'register-threw'
+    if (hasSettingsReplace(settings)) {
+      logger.warn('legacy settings registration is incompatible; falling back to entry config', {
+        reason,
+        fallback: 'replace',
+      })
+      return createEntryReplaceBinding(settings)
+    }
+    logger.warn('legacy settings registration is incompatible; falling back to read-only entry config', {
+      reason,
+      fallback: 'readonly',
+    })
+    return undefined
   }
+}
+
+class IncompatibleLegacySettingsError extends Error {
+  constructor(readonly reason: string) {
+    super(`Incompatible legacy settings provider: ${reason}`)
+    this.name = 'IncompatibleLegacySettingsError'
+  }
+}
+
+function hasSettingsConfigure(value: unknown): value is Pick<SettingsForms, 'configure'> {
+  return typeof value === 'object' && value !== null
+    && typeof (value as { configure?: unknown }).configure === 'function'
+}
+
+function hasSettingsReplace(value: unknown): value is Pick<SettingsForms, 'replace'> {
+  return typeof value === 'object' && value !== null
+    && typeof (value as { replace?: unknown }).replace === 'function'
+}
+
+function isSettingsFormsProvider(value: unknown): value is SettingsForms {
+  return hasSettingsConfigure(value) && hasSettingsReplace(value)
 }
 
 /** Whether the settings service is the ≤0.1.6 registry generation. */
 function isLegacySettingsProvider(value: unknown): value is LegacySettingsProviderLike {
   return typeof value === 'object' && value !== null
     && typeof (value as { register?: unknown }).register === 'function'
+    && !isSettingsFormsProvider(value)
+}
+
+function isPlainConfigObject(value: unknown): value is ConfigInput {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const proto: unknown = Object.getPrototypeOf(value)
+  if (proto !== Object.prototype && proto !== null) return false
+  const candidate = value as { parse?: unknown; safeParse?: unknown }
+  if (typeof candidate.parse === 'function' && typeof candidate.safeParse === 'function') return false
+  return true
 }
 
 async function disableLegacyLoaderEntries(ctx: Context, logger: SafeLogger): Promise<void> {

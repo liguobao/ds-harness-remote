@@ -6,7 +6,7 @@ import { IdentityInvalidError } from '../src/identity-store.js'
 import { RpcError } from '../src/rpc-router.js'
 import { en, ru, uk, zh, type LocaleKey } from '../src/client-locale.js'
 import { isForeignLegacyStorageConflict, messageOf, startupErrorMessage } from '../src/client/presentation.js'
-import { safeErrorCode, safeStartupError, workspaceFileFailure, workspaceFileFailureReason } from '../src/safe-error.js'
+import { safeErrorCode, safeStartupError, safeStartupErrorLog, workspaceFileFailure, workspaceFileFailureReason } from '../src/safe-error.js'
 import { ServerApiError } from '../src/server-api.js'
 import {
   AuthorizationChangedError,
@@ -159,5 +159,136 @@ describe('safeErrorCode', () => {
       const renderedMixed = startupErrorMessage(safeStartupError(mixedMulti), translate)
       expect(renderedMixed).toContain('"extra.txt", "foreign.txt"')
     }
+  })
+
+  it('produces non-sensitive ZodError summaries in safeStartupError without leaking raw values or paths', () => {
+    const fnParse = z.object({}).safeParse(() => {})
+    expect(fnParse.success).toBe(false)
+    if (fnParse.success) throw new Error('Expected function parse to fail.')
+    expect(safeStartupError(fnParse.error)).toEqual({
+      code: 'INVALID_MESSAGE',
+      message: 'Remote plugin failed to start (ZodError: invalid_type, at $, expected object, received function).',
+    })
+
+    const urlParse = z.object({ serverUrl: z.string().url() }).safeParse({
+      serverUrl: 'not a url https://user:pass@secret.local/path',
+    })
+    expect(urlParse.success).toBe(false)
+    if (urlParse.success) throw new Error('Expected URL parse to fail.')
+    const urlStartup = safeStartupError(urlParse.error)
+    expect(urlStartup.code).toBe('INVALID_MESSAGE')
+    expect(urlStartup.message).toContain('ZodError: invalid_format, at serverUrl')
+    expect(urlStartup.message).toContain('format url')
+    expect(urlStartup.message).not.toContain('user:pass')
+    expect(urlStartup.message).not.toContain('secret.local')
+
+    const crossBundleZod = Object.assign(new Error('C:\\Users\\alice\\secret'), {
+      name: 'ZodError',
+      issues: [{
+        code: 'invalid_type',
+        path: ['nested', 'accessToken'],
+        expected: 'string',
+        received: 'number',
+        message: 'secret C:\\Users\\alice\\token=abc',
+      }],
+    })
+    expect(safeErrorCode(crossBundleZod)).toBe('INVALID_MESSAGE')
+    const crossStartup = safeStartupError(crossBundleZod)
+    expect(crossStartup).toEqual({
+      code: 'INVALID_MESSAGE',
+      message: 'Remote plugin failed to start (ZodError: invalid_type, at nested.[redacted], expected string, received number).',
+    })
+    expect(crossStartup.message).not.toContain('alice')
+    expect(crossStartup.message).not.toContain('token=abc')
+
+    const refineParse = z.object({ deviceName: z.string() }).refine(() => false, {
+      message: 'C:\\Users\\alice\\deviceName-secret-value',
+    }).safeParse({ deviceName: 'host' })
+    expect(refineParse.success).toBe(false)
+    if (refineParse.success) throw new Error('Expected refine parse to fail.')
+    const refineStartup = safeStartupError(refineParse.error)
+    expect(refineStartup).toEqual({
+      code: 'INVALID_MESSAGE',
+      message: 'Remote plugin failed to start (ZodError: custom, at $).',
+    })
+    expect(refineStartup.message).not.toContain('alice')
+    expect(refineStartup.message).not.toContain('deviceName-secret-value')
+  })
+
+  it('produces structured non-sensitive startup log fields in safeStartupErrorLog', () => {
+    const fnParse = z.object({}).safeParse(() => {})
+    expect(fnParse.success).toBe(false)
+    if (fnParse.success) throw new Error('Expected function parse to fail.')
+    expect(safeStartupErrorLog(fnParse.error, 'config')).toEqual({
+      code: 'INVALID_MESSAGE',
+      message: 'Remote plugin failed to start (ZodError: invalid_type, at $, expected object, received function).',
+      stage: 'config',
+      errorName: 'ZodError',
+      zodIssueCount: 1,
+      zodIssue: {
+        code: 'invalid_type',
+        path: '$',
+        expected: 'object',
+        received: 'function',
+      },
+    })
+
+    const typeErr = new TypeError('serverUrl must not contain credentials: https://alice:pass@secret.example')
+    const typeLog = safeStartupErrorLog(typeErr, 'config')
+    expect(typeLog).toEqual({
+      code: 'INTERNAL_ERROR',
+      message: 'Remote plugin failed to start.',
+      stage: 'config',
+      errorName: 'TypeError',
+    })
+    expect(JSON.stringify(typeLog)).not.toContain('alice:pass')
+
+    const eacces = Object.assign(new Error('EACCES: permission denied, open C:\\Users\\secret\\device.key'), { code: 'EACCES' })
+    const eaccesLog = safeStartupErrorLog(eacces, 'storage')
+    expect(eaccesLog).toEqual({
+      code: 'INTERNAL_ERROR',
+      message: 'Remote plugin failed to start.',
+      stage: 'storage',
+      errorName: 'Error',
+      errno: 'EACCES',
+    })
+    expect(JSON.stringify(eaccesLog)).not.toContain('C:\\Users\\secret')
+
+    const wrapped = new Error('outer secret C:\\Users\\bob', { cause: fnParse.error })
+    const wrappedLog = safeStartupErrorLog(wrapped, 'settings')
+    expect(wrappedLog).toEqual({
+      code: 'INTERNAL_ERROR',
+      message: 'Remote plugin failed to start.',
+      stage: 'settings',
+      errorName: 'Error',
+      causeName: 'ZodError',
+      zodIssueCount: 1,
+      zodIssue: {
+        code: 'invalid_type',
+        path: '$',
+        expected: 'object',
+        received: 'function',
+      },
+    })
+    expect(JSON.stringify(wrappedLog)).not.toContain('bob')
+
+    expect(safeStartupErrorLog('secret-token', 'runtime-start')).toEqual({
+      code: 'INTERNAL_ERROR',
+      message: 'Remote plugin failed to start.',
+      stage: 'runtime-start',
+      errorType: 'string',
+    })
+    expect(safeStartupErrorLog(null, 'runtime-init')).toEqual({
+      code: 'INTERNAL_ERROR',
+      message: 'Remote plugin failed to start.',
+      stage: 'runtime-init',
+      errorType: 'null',
+    })
+    expect(safeStartupErrorLog([], 'control-route')).toEqual({
+      code: 'INTERNAL_ERROR',
+      message: 'Remote plugin failed to start.',
+      stage: 'control-route',
+      errorType: 'array',
+    })
   })
 })

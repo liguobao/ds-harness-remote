@@ -604,8 +604,12 @@ describe('Cordis plugin lifecycle', () => {
       })
       const logsRes = await callHttp('settings.logs.get')
       expect(logsRes.body.result).toMatchObject({ ok: true })
-      expect(logsRes.body.result.value.entries.some((entry: { line: string }) =>
-        entry.line.includes('Remote plugin startup failed'))).toBe(true)
+      const startupLogEntry = logsRes.body.result.value.entries.find((entry: { line: string }) =>
+        entry.line.includes('Remote plugin startup failed'))
+      expect(startupLogEntry).toBeDefined()
+      expect(startupLogEntry.line).toContain('"stage":"config"')
+      expect(startupLogEntry.line).toContain('"errorName":"TypeError"')
+      expect(startupLogEntry.line).not.toContain('http://invalid-entry')
     } finally {
       await fiber.dispose()
       await ctx.fiber.dispose()
@@ -834,6 +838,161 @@ describe('Cordis plugin lifecycle', () => {
       },
     })))
   }, 15_000)
+
+  it('prefers SettingsForms over compat register and falls back safely on incompatible legacy shims', async () => {
+    const { readdir } = await import('node:fs/promises')
+    const { runScenarios } = await import('../../../scripts/test-scenarios.mjs')
+
+    type CompatScenario = {
+      name: string
+      mode: 'settingsFormsWithCompatRegister' | 'incompatibleRegisterWithReplace' | 'incompatibleRegisterReadOnly' | 'genuineLegacyInvalidStoredConfig'
+      variant: string
+    }
+
+    const scenarios: CompatScenario[] = [
+      { name: 'settingsForms+compat-fn', mode: 'settingsFormsWithCompatRegister', variant: 'fn' },
+      { name: 'settingsForms+compat-throw', mode: 'settingsFormsWithCompatRegister', variant: 'throw' },
+      { name: 'incompat-replace-fn', mode: 'incompatibleRegisterWithReplace', variant: 'scope-fn' },
+      { name: 'incompat-replace-schema', mode: 'incompatibleRegisterWithReplace', variant: 'scope-schema' },
+      { name: 'incompat-replace-validate-fn', mode: 'incompatibleRegisterWithReplace', variant: 'validate-fn' },
+      { name: 'incompat-replace-throw', mode: 'incompatibleRegisterWithReplace', variant: 'throw' },
+      { name: 'incompat-readonly-fn', mode: 'incompatibleRegisterReadOnly', variant: 'scope-fn' },
+      { name: 'incompat-readonly-schema', mode: 'incompatibleRegisterReadOnly', variant: 'scope-schema' },
+      { name: 'incompat-readonly-validate-fn', mode: 'incompatibleRegisterReadOnly', variant: 'validate-fn' },
+      { name: 'incompat-readonly-throw', mode: 'incompatibleRegisterReadOnly', variant: 'throw' },
+      { name: 'legacy-invalid-validate', mode: 'genuineLegacyInvalidStoredConfig', variant: 'validate' },
+      { name: 'legacy-invalid-scope-get', mode: 'genuineLegacyInvalidStoredConfig', variant: 'scope-get' },
+    ]
+
+    await runScenarios(scenarios.map(scenario => ({
+      name: scenario.name,
+      run: async () => {
+        const dshHome = await mkdtemp(join(tmpdir(), `dsh-remote-compat-${scenario.name}-`))
+        directories.push(dshHome)
+        vi.stubEnv('DSH_HOME', dshHome)
+        vi.stubEnv('DSH_PROFILE', `compat-${scenario.name}`)
+        vi.stubGlobal('fetch', vi.fn(async () => Response.json(
+          { error: { code: 'AUTHORIZATION_REQUIRED', message: 'Sign in required' } },
+          { status: 401 },
+        )))
+
+        const configure = vi.fn(() => () => undefined)
+        const replace = vi.fn(async () => undefined)
+        const register = vi.fn((_ns: string, schema: unknown, options?: { validate?: (value: unknown) => void }) => {
+          if (scenario.variant === 'throw') {
+            throw new Error('incompatible compat register')
+          }
+          if (scenario.variant === 'validate-fn') {
+            options?.validate?.(schema)
+          }
+          if (scenario.variant === 'scope-schema') {
+            return { get: () => ({ parse: () => ({}), safeParse: () => ({ success: false }) }), replace: async () => undefined }
+          }
+          if (scenario.mode === 'genuineLegacyInvalidStoredConfig') {
+            const invalidStored = { ...disabledAgentDomains, serverUrl: 'not-a-url' }
+            if (scenario.variant === 'validate') {
+              options?.validate?.(invalidStored)
+            }
+            return { get: () => invalidStored, replace: async () => undefined }
+          }
+          const compatValue = typeof schema === 'function' ? () => schema : schema
+          return { get: () => compatValue, replace: async () => undefined }
+        })
+
+        let handler: ControlRouteHandler | undefined
+        const ctx = new Context()
+        ctx.provide('typertGateway', typertGateway())
+        ctx.provide('connection', {
+          rpc: {
+            handle: (_channel: string, value: ControlRouteHandler) => {
+              handler = value
+              return async () => undefined
+            },
+          },
+        } as never)
+
+        if (scenario.mode === 'settingsFormsWithCompatRegister') {
+          ctx.provide('settings', { configure, replace, register } as never)
+        } else if (scenario.mode === 'incompatibleRegisterWithReplace') {
+          ctx.provide('settings', { replace, register } as never)
+        } else {
+          ctx.provide('settings', { register } as never)
+        }
+
+        const fiber = await ctx.plugin(remotePlugin, { ...disabledAgentDomains, deviceName: 'Compat Test Host' })
+        const call = (endpoint: string, payload: unknown = {}) => handler!(endpoint, payload, new AbortController().signal)
+        try {
+          await vi.waitFor(() => expect(handler).toBeDefined(), LIFECYCLE_WAIT_OPTIONS)
+          if (scenario.mode === 'genuineLegacyInvalidStoredConfig') {
+            const status = await call('status') as {
+              ok: boolean
+              value?: { available?: boolean; startupError?: { code: string; message: string } }
+            }
+            expect(status.ok).toBe(true)
+            expect(status.value?.available).toBe(false)
+            expect(status.value?.startupError?.code).toBe('INVALID_MESSAGE')
+            expect(status.value?.startupError?.message).toContain('ZodError: invalid_format, at serverUrl')
+            expect(status.value?.startupError?.message).not.toContain('not-a-url')
+
+            const logs = await call('settings.logs.get') as {
+              ok: boolean
+              value?: { entries: Array<{ line: string }> }
+            }
+            expect(logs.ok).toBe(true)
+            const failureLine = logs.value?.entries.find(entry => entry.line.includes('Remote plugin startup failed'))?.line
+            expect(failureLine).toBeDefined()
+            expect(failureLine).toContain(scenario.variant === 'validate' ? '"stage":"settings"' : '"stage":"config"')
+            expect(failureLine).toContain('"errorName":"ZodError"')
+            expect(failureLine).toContain('"zodIssue":{"code":"invalid_format","path":"serverUrl","format":"url"}')
+            expect(failureLine).not.toContain('not-a-url')
+            expect(ctx.get('dsHarnessRemote')).toBeUndefined()
+            return
+          }
+
+          await vi.waitFor(() => {
+            expect(ctx.dsHarnessRemote.currentIdentity()).toBeDefined()
+          }, LIFECYCLE_WAIT_OPTIONS)
+          expect(await readdir(dshHome)).toContain('ds-harness-remote')
+
+          if (scenario.mode === 'settingsFormsWithCompatRegister') {
+            expect(configure).toHaveBeenCalledWith({ auto: false }, fiber)
+            expect(register).not.toHaveBeenCalled()
+            await expect(call('settings.server.set', { serverUrl: 'https://compat.example.com' })).resolves.toMatchObject({
+              ok: true,
+              value: { applies: 'live' },
+            })
+            expect(replace).toHaveBeenCalledWith('ds-harness-remote', expect.objectContaining({
+              serverUrl: 'https://compat.example.com',
+            }))
+            expect(ctx.dsHarnessRemoteClient.status().serverUrl).toBe('https://compat.example.com')
+          } else if (scenario.mode === 'incompatibleRegisterWithReplace') {
+            expect(register).toHaveBeenCalledOnce()
+            await expect(call('settings.server.set', { serverUrl: 'https://fallback.example.com' })).resolves.toMatchObject({
+              ok: true,
+              value: { applies: 'live' },
+            })
+            expect(replace).toHaveBeenCalledWith('ds-harness-remote', expect.objectContaining({
+              serverUrl: 'https://fallback.example.com',
+            }))
+            expect(ctx.dsHarnessRemoteClient.status().serverUrl).toBe('https://fallback.example.com')
+          } else {
+            expect(register).toHaveBeenCalledOnce()
+            await expect(call('status')).resolves.toMatchObject({
+              ok: true,
+              value: { mode: 'local', hostAuthorizationAvailable: true },
+            })
+            await expect(call('settings.get')).resolves.toMatchObject({
+              ok: true,
+              value: { writable: false },
+            })
+          }
+        } finally {
+          await fiber.dispose()
+          await ctx.fiber.dispose()
+        }
+      },
+    })))
+  }, 30_000)
 })
 
 function settings(value: Record<string, unknown>) {

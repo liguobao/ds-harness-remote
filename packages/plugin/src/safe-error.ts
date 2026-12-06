@@ -20,10 +20,15 @@ export class RpcError extends SafeCodedError {
   }
 }
 
+export function isZodErrorLike(error: unknown): error is { name: string; issues: readonly unknown[] } {
+  return error instanceof z.ZodError
+    || (error instanceof Error && error.name === 'ZodError' && Array.isArray((error as { issues?: unknown }).issues))
+}
+
 export function safeErrorCode(error: unknown): string {
   if (error instanceof RpcError) return error.code
   if (error instanceof SafeCodedError) return SAFE_ERROR_CODE_RE.test(error.code) ? error.code : 'INTERNAL_ERROR'
-  if (error instanceof z.ZodError) return 'INVALID_MESSAGE'
+  if (isZodErrorLike(error)) return 'INVALID_MESSAGE'
   return 'INTERNAL_ERROR'
 }
 
@@ -108,6 +113,113 @@ function isSafeStorageConflictEntryMessage(message: string): boolean {
   return SAFE_SINGLE_CONFLICT_ENTRY_RE.test(suffix) || SAFE_MULTIPLE_CONFLICT_ENTRIES_RE.test(suffix)
 }
 
+export interface SafeZodIssueSummary {
+  code: string
+  path: string
+  expected?: string
+  received?: string
+  format?: string
+}
+
+export type StartupFailureStage =
+  | 'settings'
+  | 'config'
+  | 'storage'
+  | 'runtime-init'
+  | 'runtime-start'
+  | 'control-route'
+
+export interface SafeStartupErrorLogFields extends Record<string, unknown> {
+  code: string
+  message: string
+  stage?: StartupFailureStage
+  errorName?: string
+  errorType?: string
+  errno?: string
+  zodIssue?: SafeZodIssueSummary
+  zodIssueCount?: number
+  causeName?: string
+}
+
+const SAFE_ZOD_CODE_RE = /^[a-z][a-z0-9_]{1,47}$/
+const SAFE_ZOD_TYPE_RE = /^[A-Za-z][A-Za-z0-9_|-]{0,31}$/
+const SAFE_ZOD_PATH_SEGMENT_RE = /^[A-Za-z0-9_.-]{1,64}$/
+const SENSITIVE_PATH_SEGMENT_RE = /authorization|cookie|token|secret|password|passphrase|credential|apiKey|private|shared|ciphertext|payload|prompt|source|workspace|output|registrationCode|deviceCode/i
+const ZOD_V4_INVALID_TYPE_MESSAGE_RE = /^Invalid input: expected ([A-Za-z][A-Za-z0-9_|-]{0,31}), received ([A-Za-z][A-Za-z0-9_|-]{0,31})$/
+const SAFE_ERROR_NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/
+const SAFE_ERRNO_CODE_RE = /^(?:E[A-Z0-9_]{1,31}|ERR_[A-Z0-9_]{1,48})$/
+
+function formatSafeZodPath(rawPath: unknown): string {
+  if (!Array.isArray(rawPath) || rawPath.length === 0) return '$'
+  const segments = rawPath.slice(0, 8).map(segment => {
+    if (typeof segment === 'number' && Number.isInteger(segment) && segment >= 0 && segment <= 999_999) {
+      return String(segment)
+    }
+    if (typeof segment === 'string' && SAFE_ZOD_PATH_SEGMENT_RE.test(segment) && !SENSITIVE_PATH_SEGMENT_RE.test(segment)) {
+      return segment
+    }
+    return '[redacted]'
+  })
+  const joined = segments.join('.')
+  return rawPath.length > 8 ? `${joined}....` : joined
+}
+
+function extractFirstZodIssue(error: unknown): { issue?: SafeZodIssueSummary; count: number } | undefined {
+  if (!isZodErrorLike(error)) return undefined
+  const count = error.issues.length
+  const first = error.issues[0]
+  if (count === 0 || typeof first !== 'object' || first === null) {
+    return { count }
+  }
+  const record = first as Record<string, unknown>
+  const code = typeof record.code === 'string' && SAFE_ZOD_CODE_RE.test(record.code) ? record.code : 'invalid_value'
+  const path = formatSafeZodPath(record.path)
+  let expected = typeof record.expected === 'string' && SAFE_ZOD_TYPE_RE.test(record.expected) ? record.expected : undefined
+  let received = typeof record.received === 'string' && SAFE_ZOD_TYPE_RE.test(record.received) ? record.received : undefined
+  if ((expected === undefined || received === undefined) && typeof record.message === 'string') {
+    const match = ZOD_V4_INVALID_TYPE_MESSAGE_RE.exec(record.message)
+    if (match !== null) {
+      expected = expected ?? match[1]
+      received = received ?? match[2]
+    }
+  }
+  const format = typeof record.format === 'string' && SAFE_ZOD_TYPE_RE.test(record.format) ? record.format : undefined
+  return {
+    count,
+    issue: {
+      code,
+      path,
+      ...(expected === undefined ? {} : { expected }),
+      ...(received === undefined ? {} : { received }),
+      ...(format === undefined ? {} : { format }),
+    },
+  }
+}
+
+function formatZodIssueSummary(issue: SafeZodIssueSummary): string {
+  const parts = [issue.code, `at ${issue.path}`]
+  if (issue.expected !== undefined) parts.push(`expected ${issue.expected}`)
+  if (issue.received !== undefined) parts.push(`received ${issue.received}`)
+  if (issue.format !== undefined) parts.push(`format ${issue.format}`)
+  return parts.join(', ')
+}
+
+function safeErrorName(value: unknown): string | undefined {
+  if (!(value instanceof Error)) return undefined
+  if (typeof value.name === 'string' && SAFE_ERROR_NAME_RE.test(value.name)) return value.name
+  const ctorName = (value as { constructor?: { name?: unknown } }).constructor?.name
+  if (typeof ctorName === 'string' && SAFE_ERROR_NAME_RE.test(ctorName)) return ctorName
+  return 'Error'
+}
+
+function safeErrnoCode(value: unknown): string | undefined {
+  if (value instanceof Error && 'code' in value && typeof (value as { code?: unknown }).code === 'string') {
+    const raw = (value as { code: string }).code
+    return SAFE_ERRNO_CODE_RE.test(raw) ? raw : undefined
+  }
+  return undefined
+}
+
 export function safeStartupError(error: unknown): { code: string; message: string } {
   const code = error instanceof Error && 'code' in error && typeof error.code === 'string' && SAFE_STARTUP_CODES.has(error.code)
     ? error.code
@@ -145,5 +257,41 @@ export function safeStartupError(error: unknown): { code: string; message: strin
           : 'device identity is invalid',
     }
   }
+  const zodSummary = extractFirstZodIssue(error)
+  if (zodSummary !== undefined) {
+    const detail = zodSummary.issue === undefined
+      ? 'ZodError'
+      : `ZodError: ${formatZodIssueSummary(zodSummary.issue)}`
+    return { code, message: `Remote plugin failed to start (${detail}).` }
+  }
   return { code, message: 'Remote plugin failed to start.' }
+}
+
+export function safeStartupErrorLog(error: unknown, stage?: StartupFailureStage): SafeStartupErrorLogFields {
+  const fields: SafeStartupErrorLogFields = { ...safeStartupError(error) }
+  if (stage !== undefined) {
+    fields.stage = stage
+  }
+  if (error instanceof Error) {
+    fields.errorName = safeErrorName(error)
+    const errno = safeErrnoCode(error)
+    if (errno !== undefined) {
+      fields.errno = errno
+    }
+    const cause = (error as { cause?: unknown }).cause
+    const causeName = safeErrorName(cause)
+    if (causeName !== undefined) {
+      fields.causeName = causeName
+    }
+    const zodSummary = extractFirstZodIssue(error) ?? extractFirstZodIssue(cause)
+    if (zodSummary !== undefined) {
+      fields.zodIssueCount = zodSummary.count
+      if (zodSummary.issue !== undefined) {
+        fields.zodIssue = zodSummary.issue
+      }
+    }
+  } else {
+    fields.errorType = error === null ? 'null' : Array.isArray(error) ? 'array' : typeof error
+  }
+  return fields
 }
