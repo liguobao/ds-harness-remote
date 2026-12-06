@@ -20,7 +20,6 @@ import {
   Text,
   View,
 } from 'react-native'
-import Svg, { Path } from 'react-native-svg'
 import { Alert } from '../ui/alert'
 import * as Haptics from 'expo-haptics'
 import * as Clipboard from 'expo-clipboard'
@@ -53,7 +52,7 @@ import type { AgentBackend, RemoteSession, WorkspaceView } from '../types'
 import { strings } from '../locales/i18n'
 import { ErrorBanner, GroupCard, GroupRow, IconButton, SectionTitle } from '../ui/components'
 import { ModeSwitchButton } from '../ui/mode-switch-button'
-import { floatingShadow, hexToRgba, radius, spacing, type } from '../ui/theme'
+import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { continuousRadius, elevationStyle, tabularNumsStyle } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
@@ -1817,49 +1816,24 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       : strings.status.offline
   const FooterHostIcon = platform === 'win32' ? Monitor : platform === 'linux' ? Server : Laptop
   const membershipActions = (
-    <View style={styles.membershipWrap}>
-      <View style={[styles.membershipBanner, scheme === 'dark' ? styles.membershipBannerDark : styles.membershipBannerLight]}>
-        <Pressable
-          accessibilityRole="link"
-          hitSlop={{ top: 5, bottom: 5 }}
-          onPress={() => void openMembershipPlan()}
-          style={({ pressed }) => [
-            styles.membershipLink,
-            pressed && (scheme === 'dark' ? styles.membershipLinkPressedDark : styles.membershipLinkPressedLight),
-          ]}
-        >
-          <Svg width={13} height={13} viewBox="0 0 16 16" accessible={false}>
-            <Path
-              d="M6.8 1.5C7.15 4.8 8.7 6.35 12 6.7C8.7 7.05 7.15 8.6 6.8 11.9C6.45 8.6 4.9 7.05 1.6 6.7C4.9 6.35 6.45 4.8 6.8 1.5Z"
-              fill={colors.primary}
-            />
-            <Path
-              d="M12.6 1.2C12.78 2.4 13.3 2.92 14.5 3.1C13.3 3.28 12.78 3.8 12.6 5.0C12.42 3.8 11.9 3.28 10.7 3.1C11.9 2.92 12.42 2.4 12.6 1.2Z"
-              fill={colors.primary}
-              fillOpacity={0.85}
-            />
-          </Svg>
-          <Text numberOfLines={1} style={styles.membershipText}>{strings.settings.membership.plan}</Text>
-        </Pressable>
-        <View
-          style={[
-            styles.membershipDivider,
-            { backgroundColor: hexToRgba(colors.primary, scheme === 'dark' ? 0.24 : 0.16) },
-          ]}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={strings.settings.membership.hideLink}
-          hitSlop={{ top: 5, bottom: 5, right: 4 }}
-          onPress={() => void useAppStore.getState().hideMembershipLink().catch(() => setGroupStorageError(strings.comfort.cacheSaveFailed))}
-          style={({ pressed }) => [
-            styles.dismissMembership,
-            pressed && (scheme === 'dark' ? styles.dismissMembershipPressedDark : styles.dismissMembershipPressedLight),
-          ]}
-        >
-          <X size={12} color={colors.subtle} strokeWidth={2} />
-        </Pressable>
-      </View>
+    <View style={styles.membershipChip}>
+      <Pressable
+        accessibilityRole="link"
+        hitSlop={{ top: 4, bottom: 8, left: 6 }}
+        onPress={() => void openMembershipPlan()}
+        style={({ pressed }) => [styles.membershipLink, pressed && styles.pressedFade]}
+      >
+        <Text numberOfLines={1} style={styles.membershipText}>{strings.settings.membership.plan}</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={strings.settings.membership.hideLink}
+        hitSlop={{ top: 4, bottom: 8, right: 6 }}
+        onPress={() => void useAppStore.getState().hideMembershipLink().catch(() => setGroupStorageError(strings.comfort.cacheSaveFailed))}
+        style={({ pressed }) => [styles.dismissMembership, pressed && styles.pressedFade]}
+      >
+        <X size={11} color={colors.muted} strokeWidth={2} />
+      </Pressable>
     </View>
   )
   const inboxPill = (connected || hasTrustedHost) && onOpenAttentionInbox !== undefined && (
@@ -1931,8 +1905,9 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
             />
           )}
         </View>
-        <View style={styles.brandTitleSlot}>
-          <Text style={styles.brandTitle} numberOfLines={1}>{drawerMode === 'bot' ? 'DS Bot' : brandName}</Text>
+        <View style={[styles.brandTitleSlot, !membershipLinkHidden && styles.brandTitleSlotStacked]}>
+          <Text style={[styles.brandTitle, !membershipLinkHidden && styles.brandTitleCompact]} numberOfLines={1}>{drawerMode === 'bot' ? 'DS Bot' : brandName}</Text>
+          {!membershipLinkHidden && membershipActions}
         </View>
         <View style={styles.brandSide}>
           <ModeSwitchButton
@@ -1942,7 +1917,6 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           />
         </View>
       </View>
-      {!membershipLinkHidden && membershipActions}
 
       {errorBannerVisible && error !== undefined && (
         <ErrorBanner
@@ -2961,65 +2935,45 @@ const createStyles = (colors: ThemeColors) =>
     // Both side slots are the same fixed width, so the title stays centred no
     // matter what either side renders.
     brandSide: { width: 40, alignItems: 'center', justifyContent: 'center' },
-    brandTitleSlot: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xs },
+    brandTitleSlot: { flex: 1, minWidth: 0, minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xs },
+    brandTitleSlotStacked: { height: 40, justifyContent: 'space-between' },
     brandTitle: { ...type.heading, fontSize: 20, lineHeight: 25, fontWeight: '700', letterSpacing: -0.2, color: colors.ink, textAlign: 'center' },
-    membershipWrap: {
-      paddingHorizontal: spacing.md,
-      marginBottom: spacing.xs,
-      alignItems: 'center',
-    },
-    membershipBanner: {
+    brandTitleCompact: { fontSize: 16, lineHeight: 19 },
+    // Reuses the drawer's existing pill chip styling (`platformChip`) sized so
+    // title (19) + gap (2) + pill (19) equals the 40dp side header controls.
+    membershipChip: {
       flexDirection: 'row',
       alignItems: 'center',
       maxWidth: '100%',
-      height: 30,
+      height: 19,
       borderRadius: radius.pill,
-      borderWidth: StyleSheet.hairlineWidth,
-      overflow: 'hidden',
-    },
-    membershipBannerLight: {
-      backgroundColor: colors.primarySoft,
-      borderColor: hexToRgba(colors.primary, 0.2),
-    },
-    membershipBannerDark: {
       backgroundColor: colors.surfaceStrong,
-      borderColor: hexToRgba(colors.primary, 0.28),
+      overflow: 'hidden',
     },
     membershipLink: {
       flexShrink: 1,
       minWidth: 0,
       height: '100%',
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingLeft: 11,
-      paddingRight: 9,
-    },
-    membershipLinkPressedLight: { backgroundColor: hexToRgba(colors.primary, 0.07) },
-    membershipLinkPressedDark: { backgroundColor: hexToRgba(colors.primary, 0.14) },
-    membershipText: {
-      ...type.caption,
-      fontSize: 12.5,
-      lineHeight: 16,
-      fontWeight: '600',
-      letterSpacing: -0.1,
-      color: colors.ink,
-      flexShrink: 1,
-      minWidth: 0,
-    },
-    membershipDivider: {
-      width: StyleSheet.hairlineWidth,
-      height: 12,
+      justifyContent: 'center',
+      paddingLeft: 8,
+      paddingRight: 3,
     },
     dismissMembership: {
-      width: 28,
       height: '100%',
-      paddingRight: 2,
+      paddingLeft: 2,
+      paddingRight: 7,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    dismissMembershipPressedLight: { backgroundColor: hexToRgba(colors.ink, 0.05) },
-    dismissMembershipPressedDark: { backgroundColor: hexToRgba(colors.ink, 0.08) },
+    membershipText: {
+      ...type.caption,
+      fontSize: 11,
+      lineHeight: 14,
+      fontWeight: '600',
+      color: colors.muted,
+      flexShrink: 1,
+      minWidth: 0,
+    },
     drawerErrorBanner: { marginHorizontal: spacing.md, marginBottom: spacing.xs },
     iconBtn: { width: 34, height: 34, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
     favoritesWrap: {
