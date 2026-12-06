@@ -181,6 +181,7 @@ export class PluginControlRuntime {
        * models that are still shared keep running.
        */
       applyPolicy?(policy: import('./model-share/settings-store.js').HostLendingPolicy): number
+      onHostControlChanged?(enabled: boolean): void
       /**
        * Borrow-side diagnostics. Absent (or `syncAvailable: false`) when no
        * ClientModeRuntime exists, because that is exactly what the sync needs.
@@ -265,8 +266,21 @@ export class PluginControlRuntime {
       if (endpoint === 'host.authorization.set' && this.client !== undefined) {
         const value = record(payload)
         if (typeof value.enabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'Host authorization state is required.')
-        const status = await this.client.setHostAuthorization(value.enabled)
-        await this.persistHostControlEnabled(value.enabled)
+        if (!value.enabled) {
+          this.config.hostControl = { enabled: false }
+          this.client.setHostControlEnabled?.(false)
+          try { this.modelShare?.()?.onHostControlChanged?.(false) } catch { /* best-effort */ }
+          try {
+            const status = await this.client.setHostAuthorization(false)
+            await this.persistHostControlEnabled(false)
+            return ok(status)
+          } catch (error) {
+            await this.persistHostControlEnabled(false).catch(() => undefined)
+            throw error
+          }
+        }
+        const status = await this.client.setHostAuthorization(true)
+        await this.persistHostControlEnabled(true)
         return ok(status)
       }
       if (endpoint === 'host.reconnect') {
@@ -882,6 +896,7 @@ export class PluginControlRuntime {
   private async persistHostControlEnabled(enabled: boolean, options?: { onlyIfChanged?: boolean }): Promise<void> {
     this.config.hostControl = { enabled }
     this.client?.setHostControlEnabled?.(enabled)
+    try { this.modelShare?.()?.onHostControlChanged?.(enabled) } catch { /* best-effort */ }
     if (this.settings === undefined) return
     const current = resolveConfig(this.settings.get())
     if (options?.onlyIfChanged && (current.hostControl?.enabled ?? true) === enabled) return
@@ -1188,6 +1203,7 @@ function editableConfig(config: ResolvedConfig): Config {
       enabled: config.cursor.enabled,
       binary: config.cursor.binary,
     },
+    modelShare: config.modelShare,
     ...(config.acp === undefined ? {} : { acp: { enabled: config.acp.enabled, backends: config.acp.backends } }),
   }
 }

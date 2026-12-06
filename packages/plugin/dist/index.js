@@ -2251,11 +2251,11 @@ var require_extension = __commonJS({
       return offers;
     }
     function format(extensions) {
-      return Object.keys(extensions).map((extension2) => {
-        let configurations = extensions[extension2];
+      return Object.keys(extensions).map((extension3) => {
+        let configurations = extensions[extension3];
         if (!Array.isArray(configurations)) configurations = [configurations];
         return configurations.map((params) => {
-          return [extension2].concat(
+          return [extension3].concat(
             Object.keys(params).map((k) => {
               let values = params[k];
               if (!Array.isArray(values)) values = [values];
@@ -3316,7 +3316,7 @@ var require_websocket_server = __commonJS({
     var http2 = __require("http");
     var { Duplex } = __require("stream");
     var { createHash: createHash10 } = __require("crypto");
-    var extension2 = require_extension();
+    var extension3 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
     var WebSocket4 = require_websocket();
@@ -3563,7 +3563,7 @@ var require_websocket_server = __commonJS({
             maxPayload: this.options.maxPayload
           });
           try {
-            const offers = extension2.parse(secWebSocketExtensions);
+            const offers = extension3.parse(secWebSocketExtensions);
             if (offers[PerMessageDeflate2.extensionName]) {
               perMessageDeflate.accept(offers[PerMessageDeflate2.extensionName]);
               extensions[PerMessageDeflate2.extensionName] = perMessageDeflate;
@@ -3639,7 +3639,7 @@ var require_websocket_server = __commonJS({
         }
         if (extensions[PerMessageDeflate2.extensionName]) {
           const params = extensions[PerMessageDeflate2.extensionName].params;
-          const value = extension2.format({
+          const value = extension3.format({
             [PerMessageDeflate2.extensionName]: [params]
           });
           headers.push(`Sec-WebSocket-Extensions: ${value}`);
@@ -7992,33 +7992,33 @@ function isRtcp(buf) {
   return buf.length >= 2 && buf[1] >= 192 && buf[1] <= 208;
 }
 function rtpHeaderExtensionsParser(extensions, extIdUriMap) {
-  return extensions.map((extension2) => {
-    const uri = extIdUriMap[extension2.id];
+  return extensions.map((extension3) => {
+    const uri = extIdUriMap[extension3.id];
     if (!uri) {
-      return { uri: "unknown", value: extension2.payload };
+      return { uri: "unknown", value: extension3.payload };
     }
     switch (uri) {
       case RTP_EXTENSION_URI.sdesMid:
       case RTP_EXTENSION_URI.sdesRTPStreamID:
       case RTP_EXTENSION_URI.repairedRtpStreamId:
-        return { uri, value: deserializeString(extension2.payload) };
+        return { uri, value: deserializeString(extension3.payload) };
       case RTP_EXTENSION_URI.transportWideCC:
-        return { uri, value: deserializeUint16BE(extension2.payload) };
+        return { uri, value: deserializeUint16BE(extension3.payload) };
       case RTP_EXTENSION_URI.absSendTime:
         return {
           uri,
-          value: deserializeAbsSendTime(extension2.payload)
+          value: deserializeAbsSendTime(extension3.payload)
         };
       case RTP_EXTENSION_URI.audioLevelIndication: {
         return {
           uri,
-          value: deserializeAudioLevelIndication(extension2.payload)
+          value: deserializeAudioLevelIndication(extension3.payload)
         };
       }
       case RTP_EXTENSION_URI.videoOrientation:
-        return { uri, value: deserializeVideoOrientation(extension2.payload) };
+        return { uri, value: deserializeVideoOrientation(extension3.payload) };
       default:
-        return { uri, value: extension2.payload };
+        return { uri, value: extension3.payload };
     }
   }).reduce((acc, cur) => {
     if (cur) acc[cur.uri] = cur.value;
@@ -9169,10 +9169,10 @@ function generateCodecStatsId(transportId, payloadType, scopeId) {
 function getStatsTimestamp() {
   return performance.timeOrigin + performance.now();
 }
-function getReferencedStatsIds(stat13) {
+function getReferencedStatsIds(stat14) {
   const references = [];
   for (const [key, value] of Object.entries(
-    stat13
+    stat14
   )) {
     if (key === "id") {
       continue;
@@ -9195,8 +9195,8 @@ function getReferencedStatsIds(stat13) {
 }
 function buildStatsReport(stats, rootIds) {
   const index = /* @__PURE__ */ new Map();
-  for (const stat13 of stats) {
-    index.set(stat13.id, stat13);
+  for (const stat14 of stats) {
+    index.set(stat14.id, stat14);
   }
   if (!rootIds) {
     return new RTCStatsReport([...index.values()]);
@@ -9208,15 +9208,15 @@ function buildStatsReport(stats, rootIds) {
     if (!id7 || includedIds.has(id7)) {
       continue;
     }
-    const stat13 = index.get(id7);
-    if (!stat13) {
+    const stat14 = index.get(id7);
+    if (!stat14) {
       continue;
     }
     includedIds.add(id7);
-    queue.push(...getReferencedStatsIds(stat13));
+    queue.push(...getReferencedStatsIds(stat14));
   }
   return new RTCStatsReport(
-    [...includedIds].map((id7) => index.get(id7)).filter((stat13) => !!stat13)
+    [...includedIds].map((id7) => index.get(id7)).filter((stat14) => !!stat14)
   );
 }
 function getApplicationStopRevision(transceiver) {
@@ -12717,11 +12717,11 @@ var init_lib = __esm({
                   if (extId === 15) {
                     break;
                   }
-                  const extension2 = {
+                  const extension3 = {
                     id: extId,
                     payload: rawPacket.subarray(currOffset, currOffset + len)
                   };
-                  h.extensions = [...h.extensions, extension2];
+                  h.extensions = [...h.extensions, extension3];
                   currOffset += len;
                 }
               }
@@ -12739,25 +12739,25 @@ var init_lib = __esm({
                   currOffset++;
                   const len = rawPacket[currOffset];
                   currOffset++;
-                  const extension2 = {
+                  const extension3 = {
                     id: extId,
                     payload: rawPacket.subarray(currOffset, currOffset + len)
                   };
-                  h.extensions = [...h.extensions, extension2];
+                  h.extensions = [...h.extensions, extension3];
                   currOffset += len;
                 }
               }
               break;
             default:
               {
-                const extension2 = {
+                const extension3 = {
                   id: 0,
                   payload: rawPacket.subarray(
                     currOffset,
                     currOffset + extensionLength
                   )
                 };
-                h.extensions = [...h.extensions, extension2];
+                h.extensions = [...h.extensions, extension3];
                 currOffset += h.extensions[0].payload.length;
               }
               break;
@@ -12776,13 +12776,13 @@ var init_lib = __esm({
           let extSize = 4;
           switch (extensionProfile) {
             case ExtensionProfiles.OneByte:
-              for (const extension2 of extensions) {
-                extSize += 1 + extension2.payload.length;
+              for (const extension3 of extensions) {
+                extSize += 1 + extension3.payload.length;
               }
               break;
             case ExtensionProfiles.TwoByte:
-              for (const extension2 of extensions) {
-                extSize += 2 + extension2.payload.length;
+              for (const extension3 of extensions) {
+                extSize += 2 + extension3.payload.length;
               }
               break;
             default:
@@ -12823,21 +12823,21 @@ var init_lib = __esm({
           const startExtensionsPos = offset2;
           switch (this.extensionProfile) {
             case ExtensionProfiles.OneByte:
-              for (const extension2 of this.extensions) {
+              for (const extension3 of this.extensions) {
                 buf.writeUInt8(
-                  extension2.id << 4 | extension2.payload.length - 1,
+                  extension3.id << 4 | extension3.payload.length - 1,
                   offset2++
                 );
-                extension2.payload.copy(buf, offset2);
-                offset2 += extension2.payload.length;
+                extension3.payload.copy(buf, offset2);
+                offset2 += extension3.payload.length;
               }
               break;
             case ExtensionProfiles.TwoByte:
-              for (const extension2 of this.extensions) {
-                buf.writeUInt8(extension2.id, offset2++);
-                buf.writeUInt8(extension2.payload.length, offset2++);
-                extension2.payload.copy(buf, offset2);
-                offset2 += extension2.payload.length;
+              for (const extension3 of this.extensions) {
+                buf.writeUInt8(extension3.id, offset2++);
+                buf.writeUInt8(extension3.payload.length, offset2++);
+                extension3.payload.copy(buf, offset2);
+                offset2 += extension3.payload.length;
               }
               break;
             default: {
@@ -17062,11 +17062,11 @@ var init_lib = __esm({
       cipher.cipherSuite = message.cipherSuite;
       log10(dtls.sessionId, "selected cipherSuite", cipher.cipherSuite);
       if (message.extensions) {
-        message.extensions.forEach((extension2) => {
-          switch (extension2.type) {
+        message.extensions.forEach((extension3) => {
+          switch (extension3.type) {
             case UseSRTP.type:
               {
-                const useSrtp = UseSRTP.fromData(extension2.data);
+                const useSrtp = UseSRTP.fromData(extension3.data);
                 const profile2 = SrtpContext.findMatchingSRTPProfile(
                   useSrtp.profiles,
                   dtls.options.srtpProfiles || []
@@ -17852,11 +17852,11 @@ var init_lib = __esm({
       dtls.flight = 2;
       dtls.recordSequenceNumber = 0;
       dtls.sequenceNumber = 0;
-      clientHello.extensions.forEach((extension2) => {
-        switch (extension2.type) {
+      clientHello.extensions.forEach((extension3) => {
+        switch (extension3.type) {
           case EllipticCurves.type:
             {
-              const curves = EllipticCurves.fromData(extension2.data).data;
+              const curves = EllipticCurves.fromData(extension3.data).data;
               log15(dtls.sessionId, "curves", curves);
               const curve = curves.filter(
                 (curve2) => NamedCurveAlgorithmList.includes(curve2)
@@ -17869,7 +17869,7 @@ var init_lib = __esm({
             {
               if (!cipher.signatureHashAlgorithm)
                 throw new Error("need to set certificate");
-              const signatureHash = Signature.fromData(extension2.data).data;
+              const signatureHash = Signature.fromData(extension3.data).data;
               log15(dtls.sessionId, "hash,signature", signatureHash);
               const signature = signatureHash.find(
                 (v) => v.signature === cipher.signatureHashAlgorithm?.signature
@@ -17886,7 +17886,7 @@ var init_lib = __esm({
             {
               if (!dtls.options?.srtpProfiles) return;
               if (dtls.options.srtpProfiles.length === 0) return;
-              const useSrtp = UseSRTP.fromData(extension2.data);
+              const useSrtp = UseSRTP.fromData(extension3.data);
               log15(dtls.sessionId, "srtp profiles", useSrtp.profiles);
               const profile2 = SrtpContext.findMatchingSRTPProfile(
                 useSrtp.profiles,
@@ -17906,12 +17906,12 @@ var init_lib = __esm({
             break;
           case RenegotiationIndication.type:
             {
-              log15(dtls.sessionId, "RenegotiationIndication", extension2.data);
+              log15(dtls.sessionId, "RenegotiationIndication", extension3.data);
             }
             break;
           case 43:
             {
-              const data2 = extension2.data.subarray(1);
+              const data2 = extension3.data.subarray(1);
               const versions = [...data2].map((v) => v.toString(10));
               log15("dtls supported version", versions);
             }
@@ -24138,8 +24138,8 @@ var init_lib = __esm({
       constructor(stats) {
         super();
         if (stats) {
-          for (const stat13 of stats) {
-            this.set(stat13.id, stat13);
+          for (const stat14 of stats) {
+            this.set(stat14.id, stat14);
           }
         }
       }
@@ -26879,7 +26879,7 @@ var init_lib = __esm({
           lines.push(`a=max-message-size:${this.sctpCapabilities.maxMessageSize}`);
         }
         this.rtp.headerExtensions.forEach(
-          (extension2) => lines.push(`a=extmap:${extension2.id} ${extension2.uri}`)
+          (extension3) => lines.push(`a=extmap:${extension3.id} ${extension3.uri}`)
         );
         if (this.simulcastParameters.length) {
           this.simulcastParameters.forEach((param) => {
@@ -27965,8 +27965,8 @@ var init_lib = __esm({
             );
           }
         });
-        params.headerExtensions.forEach((extension2) => {
-          this.extIdUriMap[extension2.id] = extension2.uri;
+        params.headerExtensions.forEach((extension3) => {
+          this.extIdUriMap[extension3.id] = extension3.uri;
         });
       }
       registerRtpReceiverByRid(transceiver, param, params, { deferConflicts = false } = {}) {
@@ -28818,7 +28818,7 @@ var init_lib = __esm({
         transceiver.pendingRejection = false;
         transceiver.codecs = codecs;
         transceiver.headerExtensions = remoteMedia.rtp.headerExtensions.filter(
-          (extension2) => (this.config.headerExtensions[remoteMedia.kind] || []).find((v) => v.uri === extension2.uri)
+          (extension3) => (this.config.headerExtensions[remoteMedia.kind] || []).find((v) => v.uri === extension3.uri)
         );
         const mediaDirection = remoteMedia.direction ?? "inactive";
         const direction = reverseDirection(mediaDirection);
@@ -29602,9 +29602,9 @@ var init_lib = __esm({
         this.sequenceNumber = header.sequenceNumber;
         const ntpTimestamp = ntpTime();
         const originalHeaderExtensions = [...header.extensions];
-        header.extensions = this.headerExtensions.map((extension2) => {
+        header.extensions = this.headerExtensions.map((extension3) => {
           const payload2 = (() => {
-            switch (extension2.uri) {
+            switch (extension3.uri) {
               case RTP_EXTENSION_URI.sdesMid:
                 if (this.mid) {
                   return serializeSdesMid(this.mid);
@@ -29634,7 +29634,7 @@ var init_lib = __esm({
                 return serializeAbsSendTime(ntpTimestamp);
             }
           })();
-          if (payload2) return { id: extension2.id, payload: payload2 };
+          if (payload2) return { id: extension3.id, payload: payload2 };
         }).filter((v) => v);
         for (const ext of originalHeaderExtensions) {
           const exist = header.extensions.find((v) => v.id === ext.id);
@@ -32174,8 +32174,8 @@ var init_lib = __esm({
         const media = this.negotiatedMedia(index);
         if (!media) return [];
         return media.remote.rtp.headerExtensions.filter(
-          (extension2) => media.local.rtp.headerExtensions.some(
-            (e) => e.id === extension2.id && e.uri === extension2.uri
+          (extension3) => media.local.rtp.headerExtensions.some(
+            (e) => e.id === extension3.id && e.uri === extension3.uri
           )
         );
       }
@@ -32189,18 +32189,18 @@ var init_lib = __esm({
       assertStableHeaderExtensionIds(next) {
         const active2 = /* @__PURE__ */ new Map();
         for (const index of this.currentRemoteDescription?.media.keys() ?? []) {
-          for (const extension2 of this.negotiatedHeaderExtensions(index)) {
-            active2.set(extension2.id, extension2.uri);
+          for (const extension3 of this.negotiatedHeaderExtensions(index)) {
+            active2.set(extension3.id, extension3.uri);
           }
         }
         for (const media of next.media) {
           if (media.port === 0) continue;
-          for (const extension2 of media.rtp.headerExtensions) {
-            const uri = active2.get(extension2.id);
-            if (uri !== void 0 && uri !== extension2.uri) {
+          for (const extension3 of media.rtp.headerExtensions) {
+            const uri = active2.get(extension3.id);
+            if (uri !== void 0 && uri !== extension3.uri) {
               throw createWebRtcDomException(
                 "InvalidModificationError",
-                `RTP header extension id ${extension2.id} cannot be remapped within a session`
+                `RTP header extension id ${extension3.id} cannot be remapped within a session`
               );
             }
           }
@@ -65083,7 +65083,7 @@ var sharedModelSchema = external_exports.object({
   name: external_exports.string().min(1).max(256),
   contextWindow: external_exports.number().int().positive().optional(),
   maxTokens: external_exports.number().int().positive().optional(),
-  reasoningEfforts: external_exports.array(external_exports.string().min(1).max(64)).optional(),
+  reasoningEfforts: external_exports.array(external_exports.string().min(1).max(64)).min(1).max(32).optional(),
   inputModalities: external_exports.array(external_exports.enum(["text", "image"])).optional()
 }).strict();
 var listRequestSchema = external_exports.object({}).strict();
@@ -65093,12 +65093,12 @@ var openRequestSchema = external_exports.object({
   /** Opaque correlation id chosen by the borrower, echoed back in chunks. */
   streamId: external_exports.string().min(1).max(128),
   /** Normalized conversation passed to the Host's local LLM service. */
-  messages: external_exports.array(external_exports.unknown()).min(1),
+  messages: external_exports.array(external_exports.unknown()).min(1).max(4096),
   system: external_exports.string().optional(),
-  tools: external_exports.array(external_exports.unknown()).optional(),
-  temperature: external_exports.number().optional(),
+  tools: external_exports.array(external_exports.unknown()).max(512).optional(),
+  temperature: external_exports.number().finite().min(0).max(2).optional(),
   maxTokens: external_exports.number().int().positive().optional(),
-  stop: external_exports.array(external_exports.string()).optional(),
+  stop: external_exports.array(external_exports.string().max(256)).max(64).optional(),
   reasoningEffort: external_exports.string().min(1).max(64).optional()
 }).strict();
 var chunkRequestSchema = external_exports.object({
@@ -75357,6 +75357,9 @@ var entryConfigSchema = Schema.object({
   cursor: Schema.object({
     enabled: Schema.boolean(),
     binary: Schema.string()
+  }),
+  modelShare: Schema.object({
+    enabled: Schema.boolean()
   }),
   acp: Schema.object({ enabled: Schema.boolean(), backends: Schema.array(Schema.object({ id: Schema.string(), enabled: Schema.boolean(), command: Schema.string(), args: Schema.array(Schema.string()), cwd: Schema.string() })) })
 });
@@ -85789,7 +85792,8 @@ async function probeRemoteHostFeatures(client, clientVersion) {
   const sessionFormat = remoteV3 ? 3 : void 0;
   const remoteGateway = remoteV3 || remoteV1;
   const anyCustomAcp = workspaceTypes?.some((type) => type.available && type.id !== "codex" && type.id !== "harness") || value.capabilities.some((cap) => cap.startsWith("agent.acp.") && cap.endsWith(".v1") && cap !== "agent.acp.v1" && cap !== "agent.acp.transfer.v1" && cap !== "agent.acp.workspace-files.v1" && cap !== "agent.acp.terminal.v1" && cap !== "agent.acp.history.page.v1" && cap !== ACP_SESSION_TOOLS_CAPABILITY);
-  if (!remoteGateway && !codex && !cursor3 && !antigravity && !pi && !opencode && !claude && !hermes && !kimi && !anyCustomAcp) {
+  const modelShare = capabilities.has(MODEL_SHARE_CAPABILITY);
+  if (!remoteGateway && !codex && !cursor3 && !antigravity && !pi && !opencode && !claude && !hermes && !kimi && !anyCustomAcp && !modelShare) {
     throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The remote Host exposes no supported Harness transport.");
   }
   return {
@@ -93483,10 +93487,10 @@ function probeExternalNode(candidate, requireFrom) {
 }
 function isExecutableFile(candidate) {
   try {
-    const stat13 = statSync(candidate);
-    if (!stat13.isFile()) return false;
+    const stat14 = statSync(candidate);
+    if (!stat14.isFile()) return false;
     if (process.platform === "win32") return true;
-    return (stat13.mode & 73) !== 0;
+    return (stat14.mode & 73) !== 0;
   } catch {
     return false;
   }
@@ -94675,6 +94679,30 @@ function isPrivate(ip) {
 }
 
 // packages/plugin/src/client-runtime.ts
+function isRemoteAlive(remote) {
+  return remote.client.getStats?.().connected !== false;
+}
+function awaitWithSignal(promise2, signal) {
+  if (signal.aborted) {
+    return Promise.reject(signal.reason instanceof Error ? signal.reason : new ClientModeError("CANCELLED", "The Remote connection request was cancelled."));
+  }
+  return new Promise((resolve12, reject) => {
+    const onAbort = () => {
+      reject(signal.reason instanceof Error ? signal.reason : new ClientModeError("CANCELLED", "The Remote connection request was cancelled."));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise2.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve12(value);
+      },
+      (error62) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error62);
+      }
+    );
+  });
+}
 var ClientModeRuntime = class {
   constructor(config2, identities, server, typertGateway, logger2, host, rtcFactoryProvider = loadNodeRtcFactory) {
     this.config = config2;
@@ -94765,13 +94793,29 @@ var ClientModeRuntime = class {
     });
     this.gatewaySwitch = new TypertGatewaySwitch(typertGateway);
   }
-  async connect(targetDeviceId, signal) {
-    const lifetime2 = this.remoteLifetime.signal;
-    const connectionSignal = signal === void 0 ? lifetime2 : AbortSignal.any([lifetime2, signal]);
+  getOrCreatePeerSlot(hostId) {
+    let slot = this.peerSlots.get(hostId);
+    if (slot === void 0) {
+      slot = { leases: { ui: false, borrow: 0, tools: 0 } };
+      this.peerSlots.set(hostId, slot);
+    }
+    return slot;
+  }
+  hasActiveSlotLeases(slot) {
+    return slot.leases.ui || slot.leases.borrow > 0 || slot.leases.tools > 0;
+  }
+  addSlotLease(slot, lease) {
+    if (lease === "ui") slot.leases.ui = true;
+    else if (lease === "borrow") slot.leases.borrow += 1;
+    else slot.leases.tools += 1;
+  }
+  async connect(targetDeviceId, signal, options) {
+    const connectionSignal = signal ?? this.remoteLifetime.signal;
     connectionSignal.throwIfAborted();
     if (this.identity === void 0) await this.ensureIdentity();
-    const remote = await this.connection.connect(targetDeviceId, connectionSignal).catch((error62) => {
-      if (!connectionSignal.aborted && !this.connected && this.gatewaySwitch.status().target?.deviceId === targetDeviceId) {
+    const background = options?.isBackground?.() ?? options?.background ?? false;
+    const remote = await (background ? this.connection.connect(targetDeviceId, connectionSignal, { background: true }) : this.connection.connect(targetDeviceId, connectionSignal)).catch((error62) => {
+      if (!connectionSignal.aborted && !background && !this.connected && this.gatewaySwitch.status().target?.deviceId === targetDeviceId) {
         this.noteClientAuthFailure(error62);
       }
       throw error62;
@@ -94780,12 +94824,170 @@ var ClientModeRuntime = class {
       await remote.client.close().catch(() => void 0);
       throw new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed.");
     }
-    if (!remote.client.getStats().connected) {
+    if (!isRemoteAlive(remote)) {
       await remote.client.close().catch(() => void 0);
       throw new ClientModeError("TRANSPORT_CLOSED", "The Remote connection closed before it became ready.", true);
     }
-    remote.client.onClose((error62) => this.handleRemoteClose(remote, error62));
+    remote.client.onClose?.((error62) => this.handleRemoteClose(remote, error62));
     return remote;
+  }
+  startPeerDial(hostId, slot, background) {
+    const controller = new AbortController();
+    const onSessionAbort = () => controller.abort(this.sessionLifetime.signal.reason);
+    this.sessionLifetime.signal.addEventListener("abort", onSessionAbort, { once: true });
+    const dial = {
+      controller,
+      waiters: /* @__PURE__ */ new Set(),
+      uiWaiters: /* @__PURE__ */ new Set(),
+      promise: void 0
+    };
+    dial.promise = (async () => {
+      try {
+        const remote = await this.connect(hostId, controller.signal, {
+          background,
+          isBackground: () => background || dial.uiWaiters.size === 0
+        });
+        if (controller.signal.aborted || this.closed || dial.waiters.size === 0) {
+          await remote.client.close().catch(() => void 0);
+          throw new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed.");
+        }
+        if (!isRemoteAlive(remote)) {
+          await remote.client.close().catch(() => void 0);
+          throw new ClientModeError("TRANSPORT_CLOSED", "The Remote connection closed before it became ready.", true);
+        }
+        slot.remote = remote;
+        return remote;
+      } finally {
+        this.sessionLifetime.signal.removeEventListener("abort", onSessionAbort);
+        if (slot.dial === dial) slot.dial = void 0;
+        if (slot.remote === void 0 && slot.dial === void 0 && !this.hasActiveSlotLeases(slot)) {
+          this.peerSlots.delete(hostId);
+        }
+      }
+    })();
+    void dial.promise.catch(() => void 0);
+    return dial;
+  }
+  async acquirePeerSlot(hostId, lease, signal, options = {}) {
+    const activeSignal = signal === void 0 ? this.sessionLifetime.signal : AbortSignal.any([signal, this.sessionLifetime.signal]);
+    while (true) {
+      activeSignal.throwIfAborted();
+      if (this.closed) throw new ClientModeError("CANCELLED", "The Remote runtime is closed.");
+      const slot = this.getOrCreatePeerSlot(hostId);
+      if (slot.remote !== void 0 && !isRemoteAlive(slot.remote)) {
+        slot.remote = void 0;
+      }
+      if (slot.remote === void 0 && this.connected?.target.deviceId === hostId && isRemoteAlive(this.connected)) {
+        slot.remote = this.connected;
+        slot.leases.ui = true;
+      }
+      if (slot.remote !== void 0) {
+        this.addSlotLease(slot, lease);
+        return slot.remote;
+      }
+      let dial = slot.dial;
+      if (dial === void 0) {
+        dial = this.startPeerDial(hostId, slot, options.background ?? false);
+        slot.dial = dial;
+      }
+      const waiter = Symbol();
+      dial.waiters.add(waiter);
+      if (options.uiProgress) dial.uiWaiters.add(waiter);
+      let remote;
+      try {
+        remote = await awaitWithSignal(dial.promise, activeSignal);
+      } catch (error62) {
+        dial.waiters.delete(waiter);
+        dial.uiWaiters.delete(waiter);
+        if (dial.waiters.size === 0) {
+          if (!dial.controller.signal.aborted) dial.controller.abort(error62);
+          await this.closeUnleasedSlotRemote(hostId, slot);
+        }
+        throw error62;
+      }
+      dial.waiters.delete(waiter);
+      dial.uiWaiters.delete(waiter);
+      if (activeSignal.aborted || this.closed) {
+        await this.closeUnleasedSlotRemote(hostId, slot);
+        throw activeSignal.reason instanceof Error ? activeSignal.reason : new ClientModeError("CANCELLED", "The Remote connection request was cancelled.");
+      }
+      if (slot.remote === remote && isRemoteAlive(remote)) {
+        this.addSlotLease(slot, lease);
+        return remote;
+      }
+      await this.closeUnleasedSlotRemote(hostId, slot);
+    }
+  }
+  async acquireUiCandidate(targetDeviceId, signal) {
+    const uiSignal = signal === void 0 ? this.remoteLifetime.signal : AbortSignal.any([this.remoteLifetime.signal, signal]);
+    try {
+      return await this.acquirePeerSlot(targetDeviceId, "tools", uiSignal, { background: false, uiProgress: true });
+    } catch (error62) {
+      if (!this.connected && this.connectionProgress?.targetDeviceId === targetDeviceId) {
+        this.connectionProgressRun += 1;
+        this.connectionProgress = void 0;
+      }
+      if (!uiSignal.aborted && !this.closed && !this.connected && this.gatewaySwitch.status().target?.deviceId === targetDeviceId) {
+        this.noteClientAuthFailure(error62);
+      }
+      throw error62;
+    }
+  }
+  async closeUnleasedSlotRemote(hostId, slot) {
+    if (slot.dial !== void 0 || this.hasActiveSlotLeases(slot)) return;
+    const idleRemote = slot.remote;
+    slot.remote = void 0;
+    this.peerSlots.delete(hostId);
+    if (idleRemote !== void 0) {
+      await idleRemote.client.close().catch(() => void 0);
+    }
+  }
+  async releasePeerSlotLease(hostId, remote, lease) {
+    const slot = this.peerSlots.get(hostId);
+    if (slot === void 0) {
+      if (this.connected !== remote) await remote.client.close();
+      return;
+    }
+    if (slot.remote !== void 0 && slot.remote !== remote) return;
+    if (lease === "ui") slot.leases.ui = false;
+    else if (lease === "borrow") slot.leases.borrow = Math.max(0, slot.leases.borrow - 1);
+    else slot.leases.tools = Math.max(0, slot.leases.tools - 1);
+    if (this.hasActiveSlotLeases(slot)) return;
+    slot.remote = void 0;
+    if (slot.dial === void 0) this.peerSlots.delete(hostId);
+    await remote.client.close();
+  }
+  async releaseUiLease(previous) {
+    if (previous === void 0) return;
+    await this.releasePeerSlotLease(previous.target.deviceId, previous, "ui");
+  }
+  promoteUiConnection(next) {
+    const previous = this.connected;
+    this.connected = next;
+    const slot = this.getOrCreatePeerSlot(next.target.deviceId);
+    slot.remote = next;
+    slot.leases.ui = true;
+    return previous === next ? void 0 : previous;
+  }
+  async closeAllPeerConnections(resetSessionLifetime) {
+    this.sessionLifetime.abort(new ClientModeError("CANCELLED", "The Remote session was closed."));
+    if (resetSessionLifetime) this.sessionLifetime = new AbortController();
+    for (const notify of this.peerDropListeners.values()) {
+      for (const listener of notify) listener();
+    }
+    this.peerDropListeners.clear();
+    const closers = [this.leaveRemote()];
+    for (const [hostId, slot] of Array.from(this.peerSlots.entries())) {
+      slot.dial?.controller.abort(new ClientModeError("CANCELLED", "The Remote session was closed."));
+      const remote = slot.remote;
+      slot.remote = void 0;
+      slot.leases = { ui: false, borrow: 0, tools: 0 };
+      this.peerSlots.delete(hostId);
+      if (remote !== void 0) closers.push(remote.client.close().catch(() => void 0));
+    }
+    const results = await Promise.allSettled(closers);
+    const failure4 = results.find((result) => result.status === "rejected");
+    if (failure4?.status === "rejected") throw failure4.reason;
   }
   async handleControl(endpoint, payload, signal) {
     if (endpoint === "workspace.download.ticket") {
@@ -94828,8 +95030,11 @@ var ClientModeRuntime = class {
   connectionProgress;
   connectionProgressRun = 0;
   closed = false;
+  sessionLifetime = new AbortController();
   remoteLifetime = new AbortController();
   selectionLifetime = new AbortController();
+  peerSlots = /* @__PURE__ */ new Map();
+  peerDropListeners = /* @__PURE__ */ new Map();
   reconnect;
   featureProbePromises = /* @__PURE__ */ new WeakMap();
   recoverable;
@@ -94841,134 +95046,113 @@ var ClientModeRuntime = class {
     }
   }
   sessionTools = new RemoteSessionTools((hostId, signal, query) => this.withToolRemote(hostId, signal, query));
-  /**
-   * Host device id → the connection its borrowing transport is
-   * currently holding, if any.
-   *
-   * A peer Host keeps one connection per device and closes the previous one
-   * (`CONNECTION_REPLACED`) when a second arrives. Remote tool calls run while
-   * a borrowed reply is still streaming, so they must join the connection the
-   * stream is on instead of opening their own.
-   */
-  borrowHeld = /* @__PURE__ */ new Map();
-  /**
-   * Reads one image from *this* machine's attachment store.
-   *
-   * Injected by the plugin runtime, which can reach the `attachments` service.
-   * `ClientModeRuntime` deliberately owns no service lookups, and model sharing
-   * needs the bytes locally only so they can be copied to the lending Host.
-   * The store validates the full reference, so it is passed through unchanged.
-   */
   modelShareImageReader;
   runSessionTool(operation, args, signal) {
     this.assertHostAuthorizationForDeviceDiscovery();
     if (this.closed) throw new ClientModeError("CANCELLED", "The Remote runtime is closed.");
     return this.sessionTools.run(operation, args, signal);
   }
-  // transport factory + listing call for borrowed models.
-  /**
-   * A transport bound to one lending Host that **holds its
-   * connection across the whole borrowed stream**. `withToolRemote` would
-   * open and close a fresh background connection per RPC, and the Host keeps
-   * stream state per connection — drain on a new connection cannot find the
-   * stream opened on the previous one. The first call connects, the held
-   * connection serves open/drain/close for that stream, and `release()`
-   * closes it when the borrower's adapter is done.
-   */
   createModelShareTransport(hostId, hostName) {
     let held;
-    let holding;
+    let acquiring;
     let generation = 0;
     const streams = /* @__PURE__ */ new Map();
-    const acquire = async () => {
-      const closed = () => this.closed || this.remoteLifetime.signal.aborted;
-      const publish = (entry) => {
-        this.borrowHeld.set(hostId, () => held !== void 0 && held.remote.client.getStats().connected ? held.remote : void 0);
-        return entry;
-      };
-      if (this.connected?.target.deviceId === hostId) {
-        return { remote: this.connected, signal: this.remoteLifetime.signal };
-      }
-      if (held !== void 0) {
-        if (!held.remote.client.getStats().connected) held = void 0;
-        else return publish(held);
-      }
-      if (holding !== void 0) {
-        const settled = await holding.catch(() => void 0);
-        if (settled !== void 0 && settled.remote.client.getStats().connected) return publish(settled);
-        holding = void 0;
+    const releaseHeld = (remote, releaseSlot = true) => {
+      const target3 = remote ?? held?.remote;
+      if (held !== void 0 && (remote === void 0 || held.remote === remote)) {
+        held.unsubscribeDrop();
+        held.controller.abort(new ClientModeError("CANCELLED", "The borrowed-stream connection was released."));
         held = void 0;
       }
-      const acquiredGeneration = generation;
-      holding = (async () => {
-        if (this.identity === void 0) await this.ensureIdentity();
-        const signal = this.remoteLifetime.signal;
-        const remote = await this.connection.connect(hostId, signal, { background: true });
-        const entry = { remote, signal };
-        if (generation !== acquiredGeneration) {
-          await remote.client.close().catch(() => void 0);
+      if (releaseSlot && target3 !== void 0) {
+        void this.releasePeerSlotLease(hostId, target3, "borrow").catch(() => void 0);
+      }
+    };
+    const acquire = async (expectedGeneration) => {
+      const guardActive = () => {
+        if (this.closed || this.sessionLifetime.signal.aborted || expectedGeneration !== void 0 && expectedGeneration !== generation) {
           throw new ClientModeError("CANCELLED", "The borrowed-stream connection was released.");
         }
-        if (!remote.client.getStats().connected) {
-          holding = void 0;
-          throw new ClientModeError("TRANSPORT_CLOSED", "The borrowed-stream connection closed during setup.", true);
+      };
+      guardActive();
+      if (held !== void 0) {
+        if (isRemoteAlive(held.remote) && this.peerSlots.get(hostId)?.remote === held.remote) {
+          return {
+            remote: held.remote,
+            signal: AbortSignal.any([this.sessionLifetime.signal, held.controller.signal])
+          };
         }
-        held = entry;
-        remote.client.onClose(() => {
-          if (held?.remote === remote) {
-            held = void 0;
-            holding = void 0;
-          }
-        });
-        return publish(entry);
-      })().catch((error62) => {
-        if (generation === acquiredGeneration) holding = void 0;
-        throw closed() ? new ClientModeError("CANCELLED", "The Remote runtime is closed.") : error62;
-      });
-      return holding;
+        releaseHeld(held.remote, true);
+      }
+      if (acquiring !== void 0) {
+        const current = await acquiring.promise;
+        guardActive();
+        return current;
+      }
+      const acquiredGeneration = generation;
+      const controller = new AbortController();
+      const acquireSignal = AbortSignal.any([this.sessionLifetime.signal, controller.signal]);
+      const promise2 = (async () => {
+        const remote = await this.acquirePeerSlot(hostId, "borrow", acquireSignal, { background: true });
+        if (generation !== acquiredGeneration || this.closed || this.sessionLifetime.signal.aborted) {
+          await this.releasePeerSlotLease(hostId, remote, "borrow");
+          throw new ClientModeError("CANCELLED", "The borrowed-stream connection was released.");
+        }
+        let listeners = this.peerDropListeners.get(remote);
+        if (listeners === void 0) {
+          listeners = /* @__PURE__ */ new Set();
+          this.peerDropListeners.set(remote, listeners);
+        }
+        const onDrop = () => {
+          if (held?.remote === remote) releaseHeld(remote, false);
+        };
+        listeners.add(onDrop);
+        const unsubscribeDrop = () => {
+          const set3 = this.peerDropListeners.get(remote);
+          if (set3 === void 0) return;
+          set3.delete(onDrop);
+          if (set3.size === 0) this.peerDropListeners.delete(remote);
+        };
+        held = { remote, controller, unsubscribeDrop };
+        return {
+          remote,
+          signal: AbortSignal.any([this.sessionLifetime.signal, controller.signal])
+        };
+      })();
+      acquiring = { promise: promise2, controller };
+      try {
+        const result = await promise2;
+        guardActive();
+        return result;
+      } finally {
+        if (acquiring?.promise === promise2) acquiring = void 0;
+      }
     };
     return {
       hostId,
       hostName,
       models: () => [],
-      /**
-       * Poll the catalog on the connection this transport already holds.
-       *
-       * `withToolRemote` would open a second connection to the same peer; the
-       * Host closes the previous connection for that device when it accepts a
-       * new one, which would abort a reply still streaming over `held`. The
-       * periodic sync calls this every 60s, so sharing the connection here is
-       * what keeps a long reply alive.
-       */
       list: async () => {
-        const connection = await acquire();
+        const callGeneration = generation;
+        const connection = await acquire(callGeneration);
+        if (generation !== callGeneration) {
+          throw new ClientModeError("CANCELLED", "The borrowed-stream connection was released.");
+        }
         const response = modelShareListResponseSchema.parse(
           await connection.remote.client.rpc("model.share.list", {}, connection.signal)
         );
         return response;
       },
-      /**
-       * Register one image with the lending Host for a single stream.
-       *
-       * Attachment ids are handles into one machine's storage, so a reference
-       * created here is meaningless there. The bytes are sent instead and held
-       * in the Host's memory for the duration of `streamId`, which is what lets
-       * its provider read the picture without this machine writing anything to
-       * the Host's disk.
-       *
-       * The Host echoes our own id back rather than minting one: it stores
-       * nothing, so there is no Host-side identity to cite.
-       *
-       * It runs on the held connection for the same reason `list` does: a peer
-       * closes the previous connection for a device when another arrives, and
-       * that would abort a reply already streaming.
-       */
       copyImage: async (ref, streamId, signal) => {
+        const callGeneration = generation;
         const read = this.modelShareImageReader;
         if (read === void 0) {
           throw new ClientModeError("CANCELLED", "This machine has no attachment store to read the image from.");
         }
         const stored = await read(ref, signal);
+        if (generation !== callGeneration) {
+          throw new ClientModeError("CANCELLED", "The borrowed-stream connection was released.");
+        }
         if (stored.data.byteLength > MODEL_SHARE_ATTACH_MAX_BYTES) {
           const limitMb = (MODEL_SHARE_ATTACH_MAX_BYTES / 1024 ** 2).toFixed(1);
           throw new ClientModeError(
@@ -94976,18 +95160,24 @@ var ClientModeRuntime = class {
             `\u8FD9\u5F20\u56FE\u7247\u7EA6 ${(stored.data.byteLength / 1024 ** 2).toFixed(1)} MiB\uFF0C\u8D85\u8FC7\u8DE8\u8BBE\u5907\u501F\u7528\u6A21\u578B ${limitMb} MiB \u7684\u5355\u56FE\u4E0A\u9650\u3002\u8BF7\u538B\u7F29\u6216\u88C1\u526A\u540E\u518D\u53D1\uFF0C\u6216\u6539\u7528\u672C\u5730\u6A21\u578B\u5904\u7406\u8FD9\u5F20\u56FE\u7247\u3002`
           );
         }
-        const connection = await acquire();
+        const connection = await acquire(callGeneration);
+        if (generation !== callGeneration) {
+          throw new ClientModeError("CANCELLED", "The borrowed-stream connection was released.");
+        }
         const attachSignal = signal === void 0 ? connection.signal : AbortSignal.any([signal, connection.signal]);
         signal?.throwIfAborted();
+        if (!streams.has(streamId)) streams.set(streamId, connection);
         const result = await connection.remote.client.rpc("model.share.attach", {
           streamId,
-          // Qualify the id with its stream so the Host's registry is scoped by
-          // call, not merely by the local attachment id: the same picture in two
-          // concurrent borrowed calls becomes two distinct entries.
           attachmentId: `${streamId}:${String(ref.attachmentId)}`,
           mediaType: stored.ref.mediaType,
           data: Buffer.from(stored.data).toString("base64")
         }, attachSignal);
+        if (generation !== callGeneration) {
+          streams.delete(streamId);
+          void connection.remote.client.rpc("model.share.close", { streamId }, this.sessionLifetime.signal).catch(() => void 0);
+          throw new ClientModeError("CANCELLED", "The borrowed-stream connection was released.");
+        }
         if (typeof result?.attachmentId !== "string") {
           const detail = typeof result?.message === "string" ? ` ${result.message}` : "";
           throw new ClientModeError("INVALID_MESSAGE", `The lending Host could not accept the image.${detail}`);
@@ -95000,22 +95190,25 @@ var ClientModeRuntime = class {
       },
       open: async (request2) => {
         const openGeneration = generation;
-        const connection = await acquire();
+        const connection = await acquire(openGeneration);
         if (generation !== openGeneration) throw new ClientModeError("CANCELLED", "The borrowed-stream connection was released.");
         let result;
         try {
           result = await connection.remote.client.rpc("model.share.open", request2, connection.signal);
         } catch (error62) {
-          void connection.remote.client.rpc("model.share.close", { streamId: request2.streamId }, connection.signal).catch(() => void 0);
+          streams.delete(request2.streamId);
+          void connection.remote.client.rpc("model.share.close", { streamId: request2.streamId }, this.sessionLifetime.signal).catch(() => void 0);
           throw error62;
         }
         if (generation !== openGeneration) {
-          await connection.remote.client.rpc("model.share.close", { streamId: request2.streamId }, connection.signal).catch(() => void 0);
+          streams.delete(request2.streamId);
+          await connection.remote.client.rpc("model.share.close", { streamId: request2.streamId }, this.sessionLifetime.signal).catch(() => void 0);
           throw new ClientModeError("CANCELLED", "The borrowed-stream connection was released.");
         }
         const parsed = modelShareOpenResponseSchema.safeParse(result);
         if (!parsed.success || parsed.data.streamId !== request2.streamId) {
-          void connection.remote.client.rpc("model.share.close", { streamId: request2.streamId }, connection.signal).catch(() => void 0);
+          streams.delete(request2.streamId);
+          void connection.remote.client.rpc("model.share.close", { streamId: request2.streamId }, this.sessionLifetime.signal).catch(() => void 0);
           throw new ClientModeError("INVALID_MESSAGE", "The lending Host returned an unexpected stream id.");
         }
         const response = parsed.data;
@@ -95034,18 +95227,14 @@ var ClientModeRuntime = class {
         streams.delete(streamId);
         if (connection !== void 0) await connection.remote.client.rpc("model.share.close", { streamId }, connection.signal).catch(() => void 0);
       },
-      /** Drop the held connection when the borrowing runtime withdraws. */
       release: () => {
-        const current = held;
         generation += 1;
-        held = void 0;
-        holding = void 0;
-        this.borrowHeld.delete(hostId);
+        acquiring?.controller.abort(new ClientModeError("CANCELLED", "The borrowed-stream connection was released."));
         for (const [streamId, connection] of streams) {
-          void connection.remote.client.rpc("model.share.close", { streamId }, connection.signal).catch(() => void 0);
+          void connection.remote.client.rpc("model.share.close", { streamId }, this.sessionLifetime.signal).catch(() => void 0);
         }
         streams.clear();
-        void current?.remote.client.close().catch(() => void 0);
+        releaseHeld();
       }
     };
   }
@@ -95262,7 +95451,7 @@ var ClientModeRuntime = class {
   }
   async clearClientAuthorization() {
     this.invalidateHostEnrollment();
-    const cleanup = this.leaveRemote();
+    const cleanup = this.closeAllPeerConnections(true);
     this.codexOpenedSessions.clear();
     this.acpOpenedSessions.clear();
     this.clearHistoryCaches();
@@ -95330,30 +95519,30 @@ var ClientModeRuntime = class {
     }
     signal = this.beginSelection(signal);
     const lifetime2 = this.remoteLifetime.signal;
-    const next = await this.connect(targetDeviceId, signal);
+    const next = await this.acquireUiCandidate(targetDeviceId, signal);
+    let previous;
     try {
       this.assertRemoteCompatible(next);
+      await this.closePreview();
+      if (signal.aborted || lifetime2.aborted || this.closed) {
+        throw new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed.");
+      }
+      previous = this.promoteUiConnection(next);
+      this.connection.clearConnectionProgress(next.progressRunId);
+      this.pendingWorkspaceSelection = void 0;
+      await this.closeCodexVirtual();
+      this.assertRemoteCurrent(next, signal);
+      await this.closeCursorVirtual();
+      this.assertRemoteCurrent(next, signal);
+      this.selectRemoteTarget(next);
     } catch (error62) {
       this.connection.clearConnectionProgress(next.progressRunId);
-      await next.client.close().catch(() => void 0);
       throw error62;
+    } finally {
+      await this.releasePeerSlotLease(targetDeviceId, next, "tools");
     }
-    const previous = this.connected;
-    await this.closePreview();
-    if (signal.aborted || lifetime2.aborted || this.closed) {
-      await next.client.close().catch(() => void 0);
-      throw new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed.");
-    }
-    this.connected = next;
-    this.connection.clearConnectionProgress(next.progressRunId);
-    this.pendingWorkspaceSelection = void 0;
-    await this.closeCodexVirtual();
-    this.assertRemoteCurrent(next, signal);
-    await this.closeCursorVirtual();
-    this.assertRemoteCurrent(next, signal);
-    this.selectRemoteTarget(next);
     await this.codexStreamBridge.closeCodexStreams(previous?.client);
-    await previous?.client.close().catch(() => void 0);
+    await this.releaseUiLease(previous).catch(() => void 0);
     this.logger.info("Harness target switched", { mode: "remote", targetDeviceId: shortId(next.target.deviceId) });
     return this.status();
   }
@@ -95422,39 +95611,20 @@ var ClientModeRuntime = class {
   async withToolRemote(targetDeviceId, signal, query) {
     this.assertHostAuthorizationForDeviceDiscovery();
     if (this.closed) throw new ClientModeError("CANCELLED", "The Remote runtime is closed.");
-    const activeSignal = AbortSignal.any([signal, this.remoteLifetime.signal]);
-    const shared = this.connected;
-    if (shared?.target.deviceId === targetDeviceId) {
-      this.assertRemoteCurrent(shared, activeSignal);
-      const result = await query(shared, activeSignal);
-      this.assertRemoteCurrent(shared, activeSignal);
-      this.assertHostAuthorizationForDeviceDiscovery();
-      return result;
-    }
-    const borrowed = this.borrowHeld.get(targetDeviceId)?.();
-    if (borrowed !== void 0) {
-      const result = await query(borrowed, activeSignal);
-      activeSignal.throwIfAborted();
-      this.assertHostAuthorizationForDeviceDiscovery();
-      return result;
-    }
-    if (this.identity === void 0) await this.ensureIdentity();
-    const remote = await this.connection.connect(targetDeviceId, activeSignal, { background: true });
-    let closing;
-    const close = () => closing ??= remote.client.close();
-    const onAbort = () => {
-      void close().catch(() => void 0);
-    };
-    activeSignal.addEventListener("abort", onAbort, { once: true });
+    const activeSignal = AbortSignal.any([signal, this.sessionLifetime.signal]);
+    const wasUiAttached = this.connected?.target.deviceId === targetDeviceId;
+    const remote = await this.acquirePeerSlot(targetDeviceId, "tools", activeSignal, { background: true });
     try {
       activeSignal.throwIfAborted();
       const result = await query(remote, activeSignal);
       activeSignal.throwIfAborted();
+      if (wasUiAttached && (this.peerSlots.get(targetDeviceId)?.leases.borrow ?? 0) === 0) {
+        this.assertRemoteCurrent(remote, activeSignal);
+      }
       this.assertHostAuthorizationForDeviceDiscovery();
       return result;
     } finally {
-      activeSignal.removeEventListener("abort", onAbort);
-      await close();
+      await this.releasePeerSlotLease(targetDeviceId, remote, "tools");
     }
   }
   async openRemoteWorkspace(targetDeviceId, path, signal) {
@@ -95680,7 +95850,7 @@ var ClientModeRuntime = class {
     this.started = false;
     this.server.close?.();
     try {
-      await this.leaveRemote();
+      await this.closeAllPeerConnections(false);
     } finally {
       this.clearHistoryCaches();
       this.gatewaySwitch.restore();
@@ -95694,6 +95864,7 @@ var ClientModeRuntime = class {
     this.remoteLifetime = new AbortController();
     const previous = this.connected;
     this.connected = void 0;
+    this.connectionProgressRun += 1;
     this.connectionProgress = void 0;
     this.pendingWorkspaceSelection = void 0;
     this.gatewaySwitch.selectLocal();
@@ -95702,7 +95873,7 @@ var ClientModeRuntime = class {
       this.closeCursorVirtual(),
       this.closePreview(),
       this.codexStreamBridge.closeCodexStreams(previous?.client),
-      previous?.client.close()
+      this.releaseUiLease(previous)
     ]);
     const failure4 = results.find((result) => result.status === "rejected");
     if (failure4?.status === "rejected") throw failure4.reason;
@@ -95949,28 +96120,29 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
   }
   async ensureConnected(targetDeviceId, signal, isCurrent) {
     const lifetime2 = this.remoteLifetime.signal;
-    if (this.connected?.target.deviceId === targetDeviceId) return this.connected;
+    if (this.connected?.target.deviceId === targetDeviceId && isRemoteAlive(this.connected)) return this.connected;
     signal = this.beginSelection(signal);
-    const next = await this.connect(targetDeviceId, signal);
+    const next = await this.acquireUiCandidate(targetDeviceId, signal);
     const assertCurrent = () => {
       signal?.throwIfAborted();
       if (this.closed || lifetime2.aborted || isCurrent?.() === false) {
         throw new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed.");
       }
     };
+    let previous;
     try {
       assertCurrent();
       await this.closePreview();
       assertCurrent();
+      previous = this.promoteUiConnection(next);
+      this.connection.clearConnectionProgress(next.progressRunId);
     } catch (error62) {
       this.connection.clearConnectionProgress(next.progressRunId);
-      await next.client.close().catch(() => void 0);
       throw error62;
+    } finally {
+      await this.releasePeerSlotLease(targetDeviceId, next, "tools");
     }
-    const previous = this.connected;
-    this.connected = next;
-    this.connection.clearConnectionProgress(next.progressRunId);
-    await previous?.client.close().catch(() => void 0);
+    await this.releaseUiLease(previous).catch(() => void 0);
     return next;
   }
   assertRemoteCurrent(remote, signal) {
@@ -96037,10 +96209,22 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     return AbortSignal.any([this.selectionLifetime.signal, this.remoteLifetime.signal, ...signal === void 0 ? [] : [signal]]);
   }
   handleRemoteClose(remote, error62) {
+    const slot = this.peerSlots.get(remote.target.deviceId);
+    if (slot?.remote === remote) {
+      slot.remote = void 0;
+      slot.leases = { ui: false, borrow: 0, tools: 0 };
+      if (slot.dial === void 0) this.peerSlots.delete(remote.target.deviceId);
+    }
+    const dropListeners = this.peerDropListeners.get(remote);
+    if (dropListeners !== void 0) {
+      this.peerDropListeners.delete(remote);
+      for (const listener of Array.from(dropListeners)) listener();
+    }
     if (this.connected !== remote) return;
     const recover = this.recoverable === remote;
     this.recoverable = void 0;
     this.connected = void 0;
+    this.connectionProgressRun += 1;
     this.connectionProgress = void 0;
     this.pendingWorkspaceSelection = void 0;
     this.gatewaySwitch.disconnectRemote();
@@ -96057,16 +96241,15 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     this.reconnect.start(async (signal) => {
       await cleanup;
       signal.throwIfAborted();
-      const next = await this.connect(remote.target.deviceId, signal);
+      const next = await this.acquireUiCandidate(remote.target.deviceId, signal);
       try {
         signal.throwIfAborted();
         this.selectRemoteTarget(next);
-        this.connected = next;
+        this.promoteUiConnection(next);
         this.connection.clearConnectionProgress(next.progressRunId);
         this.recoveryGeneration += 1;
-      } catch (error63) {
-        await next.client.close().catch(() => void 0);
-        throw error63;
+      } finally {
+        await this.releasePeerSlotLease(remote.target.deviceId, next, "tools");
       }
     }, error62);
   }
@@ -107684,11 +107867,11 @@ async function localExecutable(file2, _env, signal) {
   signal?.throwIfAborted();
   const extensions = process.platform === "win32" && !/\.[^\\/]+$/.test(file2) ? (process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";") : [""];
   const paths = isAbsolute5(file2) ? [file2] : (process.env.PATH ?? "").split(delimiter2).filter(Boolean).map((dir) => join9(dir, file2));
-  for (const path of paths) for (const extension2 of extensions) {
+  for (const path of paths) for (const extension3 of extensions) {
     try {
-      await access2(path + extension2, process.platform === "win32" ? constants5.F_OK : constants5.X_OK);
+      await access2(path + extension3, process.platform === "win32" ? constants5.F_OK : constants5.X_OK);
       signal?.throwIfAborted();
-      return path + extension2;
+      return path + extension3;
     } catch (error62) {
       if (signal?.aborted) throw error62;
     }
@@ -109706,19 +109889,19 @@ var TranscriptWatcher = class extends EventEmitter2 {
     return this.readTail;
   }
   async readNewLines() {
-    let stat13;
+    let stat14;
     try {
-      stat13 = await fs2.stat(this.transcriptPath);
+      stat14 = await fs2.stat(this.transcriptPath);
     } catch {
       return;
     }
-    if (stat13.size <= this.offset) return;
+    if (stat14.size <= this.offset) return;
     const handle = await fs2.open(this.transcriptPath, "r");
     try {
       const buffer3 = Buffer.alloc(READ_CHUNK_BYTES);
       let roundBytes = 0;
-      while (!this.closed && this.offset < stat13.size) {
-        const length = Math.min(buffer3.length, stat13.size - this.offset);
+      while (!this.closed && this.offset < stat14.size) {
+        const length = Math.min(buffer3.length, stat14.size - this.offset);
         const { bytesRead } = await handle.read(buffer3, 0, length, this.offset);
         if (bytesRead === 0) return;
         this.offset += bytesRead;
@@ -111871,7 +112054,7 @@ async function readTranscriptSummary(baseDir, conversationId) {
   try {
     const path = await transcriptPath(baseDir, conversationId);
     if (path === void 0) return void 0;
-    const stat13 = await fs3.stat(path);
+    const stat14 = await fs3.stat(path);
     const handle = await fs3.open(path, "r");
     try {
       const firstLine = await readFirstLine(handle);
@@ -111880,7 +112063,7 @@ async function readTranscriptSummary(baseDir, conversationId) {
       if (record14.type !== "USER_INPUT") return void 0;
       const title = cleanUserPrompt(record14.content).split("\n")[0]?.trim().slice(0, 40) || (agyImageReferences(record14.content ?? "").length > 0 ? "Image" : void 0);
       if (!title) return void 0;
-      return { conversationId, title, createdAt: record14.created_at ? new Date(record14.created_at).getTime() : stat13.mtimeMs, updatedAt: stat13.mtimeMs };
+      return { conversationId, title, createdAt: record14.created_at ? new Date(record14.created_at).getTime() : stat14.mtimeMs, updatedAt: stat14.mtimeMs };
     } finally {
       await handle.close();
     }
@@ -115185,8 +115368,8 @@ function isBuiltinAcpBackend(id7) {
 function defaultCheckExecutable(candidate, platform3 = process.platform) {
   try {
     if (!existsSync4(candidate)) return false;
-    const stat13 = statSync4(candidate);
-    if (!stat13.isFile()) return false;
+    const stat14 = statSync4(candidate);
+    if (!stat14.isFile()) return false;
     if (platform3 === "win32") return isWindowsExecutablePath(candidate);
     accessSync2(candidate, constants7.X_OK);
     return true;
@@ -115487,8 +115670,8 @@ async function installOrConfigureBackend(backendId2, options = {}) {
 }
 
 // packages/plugin/src/model-share/settings-store.ts
-import { watch as watch2 } from "node:fs";
-import { mkdir as mkdir5, readFile as readFile6, rename as rename4, writeFile as writeFile4 } from "node:fs/promises";
+import { mkdirSync, watch as watch2 } from "node:fs";
+import { mkdir as mkdir5, readFile as readFile6, rename as rename4, stat as stat7, writeFile as writeFile4 } from "node:fs/promises";
 import { join as join17 } from "node:path";
 var DEFAULT_STORE = {
   version: 1,
@@ -115535,21 +115718,47 @@ function normalizeStore2(input4) {
     borrower: { sources }
   };
 }
+function sameFileStamp(a, b) {
+  if (a === void 0 && b === void 0) return true;
+  if (a === void 0 || b === void 0) return false;
+  return a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
+}
 var ModelShareStoreFile = class {
   constructor(directory, fileName = "model-share.json") {
     this.directory = directory;
     this.fileName = fileName;
   }
   cache;
+  cacheStamp;
+  cacheEpoch = 0;
   /** Active directory watcher and every callback it serves, if `watch()` was called. */
   watcher;
   get path() {
     return join17(this.directory, this.fileName);
   }
+  async statStamp() {
+    try {
+      const info = await stat7(this.path, { bigint: true });
+      return { ino: info.ino, size: info.size, mtimeNs: info.mtimeNs, ctimeNs: info.ctimeNs };
+    } catch {
+      return void 0;
+    }
+  }
   async read() {
+    if (this.cache !== void 0) {
+      const currentStamp = await this.statStamp();
+      if (sameFileStamp(currentStamp, this.cacheStamp)) return this.cache;
+    }
+    const epoch = this.cacheEpoch;
+    const stamp = await this.statStamp();
+    const loaded = await this.readDisk();
+    if (this.cacheEpoch === epoch) {
+      this.cache = loaded;
+      this.cacheStamp = stamp;
+      return loaded;
+    }
     if (this.cache !== void 0) return this.cache;
-    this.cache = await this.readDisk();
-    return this.cache;
+    return this.read();
   }
   async readDisk() {
     try {
@@ -115586,7 +115795,9 @@ var ModelShareStoreFile = class {
     await writeFile4(temporary, `${JSON.stringify(normalized, void 0, 2)}
 `, "utf8");
     await rename4(temporary, path);
+    this.cacheEpoch += 1;
     this.cache = normalized;
+    this.cacheStamp = await this.statStamp();
     return normalized;
   }
   /**
@@ -115614,7 +115825,9 @@ var ModelShareStoreFile = class {
     let handle;
     const emit2 = () => {
       if (closed) return;
+      this.cacheEpoch += 1;
       this.cache = void 0;
+      this.cacheStamp = void 0;
       void this.read().then((store) => {
         if (closed) return;
         for (const listener of [...listeners]) {
@@ -115637,6 +115850,7 @@ var ModelShareStoreFile = class {
     try {
       const directory = this.directory;
       const fileName = this.fileName;
+      mkdirSync(directory, { recursive: true, mode: 448 });
       handle = watch2(directory, { persistent: false }, (_event, changed) => {
         if (changed != null && String(changed) !== fileName) return;
         if (timer2 !== void 0) clearTimeout(timer2);
@@ -115757,8 +115971,24 @@ var PluginControlRuntime = class {
       if (endpoint === "host.authorization.set" && this.client !== void 0) {
         const value = record11(payload);
         if (typeof value.enabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "Host authorization state is required.");
-        const status2 = await this.client.setHostAuthorization(value.enabled);
-        await this.persistHostControlEnabled(value.enabled);
+        if (!value.enabled) {
+          this.config.hostControl = { enabled: false };
+          this.client.setHostControlEnabled?.(false);
+          try {
+            this.modelShare?.()?.onHostControlChanged?.(false);
+          } catch {
+          }
+          try {
+            const status3 = await this.client.setHostAuthorization(false);
+            await this.persistHostControlEnabled(false);
+            return ok3(status3);
+          } catch (error62) {
+            await this.persistHostControlEnabled(false).catch(() => void 0);
+            throw error62;
+          }
+        }
+        const status2 = await this.client.setHostAuthorization(true);
+        await this.persistHostControlEnabled(true);
         return ok3(status2);
       }
       if (endpoint === "host.reconnect") {
@@ -116323,6 +116553,10 @@ var PluginControlRuntime = class {
   async persistHostControlEnabled(enabled, options) {
     this.config.hostControl = { enabled };
     this.client?.setHostControlEnabled?.(enabled);
+    try {
+      this.modelShare?.()?.onHostControlChanged?.(enabled);
+    } catch {
+    }
     if (this.settings === void 0) return;
     const current = resolveConfig(this.settings.get());
     if (options?.onlyIfChanged && (current.hostControl?.enabled ?? true) === enabled) return;
@@ -116594,6 +116828,7 @@ function editableConfig(config2) {
       enabled: config2.cursor.enabled,
       binary: config2.cursor.binary
     },
+    modelShare: config2.modelShare,
     ...config2.acp === void 0 ? {} : { acp: { enabled: config2.acp.enabled, backends: config2.acp.backends } }
   };
 }
@@ -116633,7 +116868,7 @@ function fail4(error62) {
 import { basename as basename10, dirname as dirname12 } from "node:path";
 
 // packages/plugin/src/host-log-store.ts
-import { mkdir as mkdir6, open as open7, readFile as readFile7, rename as rename5, rm as rm4, stat as stat7, writeFile as writeFile5 } from "node:fs/promises";
+import { mkdir as mkdir6, open as open7, readFile as readFile7, rename as rename5, rm as rm4, stat as stat8, writeFile as writeFile5 } from "node:fs/promises";
 import { homedir as homedir8 } from "node:os";
 import { dirname as dirname9, join as join18 } from "node:path";
 var DEFAULT_MAX_ENTRIES = 1e3;
@@ -116764,7 +116999,7 @@ var HostLogStore = class {
   async loadInitialFile() {
     if (this.filePath === void 0) return;
     try {
-      const info = await stat7(this.filePath);
+      const info = await stat8(this.filePath);
       this.currentBytes = info.size;
       this.sizeVerified = true;
       if (this.clearedBeforeInit || info.size === 0) return;
@@ -116800,7 +117035,7 @@ var HostLogStore = class {
       this.dirEnsured = true;
     }
     if (!this.sizeVerified) {
-      const existing = await stat7(target3).catch((err5) => isEnoent(err5) ? void 0 : Promise.reject(err5));
+      const existing = await stat8(target3).catch((err5) => isEnoent(err5) ? void 0 : Promise.reject(err5));
       this.currentBytes = existing?.size ?? 0;
       this.sizeVerified = true;
     }
@@ -117212,7 +117447,7 @@ var DshWebLanPeer = class {
 
 // packages/plugin/src/session-transfer.ts
 import { createHash as createHash8, randomUUID as randomUUID18 } from "node:crypto";
-import { stat as stat8 } from "node:fs/promises";
+import { stat as stat9 } from "node:fs/promises";
 import { promisify as promisify6 } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 var pack = promisify6(gzip);
@@ -117472,7 +117707,7 @@ var SessionTransferPeer = class {
       return fail5("SESSION_TRANSFER_INVALID_HISTORY", "The session history is invalid or unsupported.");
     }
     const cwd2 = this.workspace(workspaceId).path;
-    if (!(await stat8(cwd2).catch(() => void 0))?.isDirectory() || this.workspace(workspaceId).path !== cwd2) {
+    if (!(await stat9(cwd2).catch(() => void 0))?.isDirectory() || this.workspace(workspaceId).path !== cwd2) {
       fail5("SESSION_TRANSFER_WORKSPACE_UNAVAILABLE", "The target workspace directory is unavailable.");
     }
     const sessionId = `session-${randomUUID18()}`;
@@ -117976,7 +118211,7 @@ var HostPairing = class {
 // packages/plugin/src/workspace-upload.ts
 import { randomUUID as randomUUID19 } from "node:crypto";
 import { constants as constants8 } from "node:fs";
-import { link as link2, lstat as lstat7, open as open8, realpath as realpath9, stat as stat9, unlink as unlink2 } from "node:fs/promises";
+import { link as link2, lstat as lstat7, open as open8, realpath as realpath9, stat as stat10, unlink as unlink2 } from "node:fs/promises";
 import { extname, isAbsolute as isAbsolute9, join as join20 } from "node:path";
 
 // packages/plugin/src/workspace-upload-budget.ts
@@ -118123,7 +118358,7 @@ var WorkspaceUploadHost = class {
     this.assertLive();
     if (!sourceRoot || !isAbsolute9(sourceRoot)) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
     const root2 = await realpath9(sourceRoot);
-    const directory = await stat9(root2);
+    const directory = await stat10(root2);
     if (!directory.isDirectory()) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
     const reservation = await this.budget.reserve(root2, directory.dev, p.sessionId, p.totalBytes);
     const temp = join20(root2, `.dsh-upload-${randomUUID19()}.part`);
@@ -118190,11 +118425,11 @@ var WorkspaceUploadHost = class {
     const original = await upload.handle.stat();
     const temp = await lstat7(upload.temp);
     if (!temp.isFile() || temp.dev !== original.dev || temp.ino !== original.ino || temp.size !== upload.totalBytes) throw failure3("UPLOAD_WORKSPACE_CHANGED");
-    const extension2 = extname(upload.name);
-    const stem = upload.name.slice(0, upload.name.length - extension2.length);
+    const extension3 = extname(upload.name);
+    const stem = upload.name.slice(0, upload.name.length - extension3.length);
     for (let suffix = 0; suffix < 1e4; suffix++) {
       await this.validateRoot(upload);
-      const name2 = suffix === 0 ? upload.name : `${stem} (${suffix})${extension2}`;
+      const name2 = suffix === 0 ? upload.name : `${stem} (${suffix})${extension3}`;
       try {
         await link2(upload.temp, join20(upload.root, name2));
       } catch (error62) {
@@ -118253,7 +118488,7 @@ var WorkspaceUploadHost = class {
       upload.authorityBytes = upload.received;
     }
     if (await realpath9(upload.root) !== upload.root) throw failure3("UPLOAD_WORKSPACE_CHANGED");
-    const directory = await stat9(upload.root);
+    const directory = await stat10(upload.root);
     if (!directory.isDirectory() || directory.dev !== upload.dev || directory.ino !== upload.ino) throw failure3("UPLOAD_WORKSPACE_CHANGED");
   }
   async discard(id7, upload) {
@@ -120996,11 +121231,11 @@ function closeCode(code) {
 // packages/plugin/src/harness-remote-bridge.ts
 import { randomUUID as randomUUID20 } from "node:crypto";
 import { homedir as homedir10 } from "node:os";
-import { lstat as lstat8, realpath as realpath11, stat as stat11 } from "node:fs/promises";
+import { lstat as lstat8, realpath as realpath11, stat as stat12 } from "node:fs/promises";
 import { dirname as dirname11, isAbsolute as isAbsolute11, join as join22, parse as parse6, relative as relative6, resolve as resolve11, sep as sep5 } from "node:path";
 
 // packages/plugin/src/remote-directory-browser.ts
-import { mkdir as mkdir7, realpath as realpath10, readdir as readdir6, stat as stat10 } from "node:fs/promises";
+import { mkdir as mkdir7, realpath as realpath10, readdir as readdir6, stat as stat11 } from "node:fs/promises";
 import { homedir as homedir9, platform as platform2 } from "node:os";
 import { basename as basename9, dirname as dirname10, isAbsolute as isAbsolute10, join as join21, parse as parse5, resolve as resolve10 } from "node:path";
 var MAX_ENTRIES = 500;
@@ -121032,7 +121267,7 @@ async function listRemoteDirectory(path, signal) {
     signal?.throwIfAborted();
     const child = resolve10(target3, row.name);
     let directory = row.isDirectory();
-    if (!directory && row.isSymbolicLink()) directory = await stat10(child).then((value) => value.isDirectory()).catch(() => false);
+    if (!directory && row.isSymbolicLink()) directory = await stat11(child).then((value) => value.isDirectory()).catch(() => false);
     if (!directory) continue;
     directories.push({ name: row.name, path: child, hidden: platform2() !== "win32" && row.name.startsWith(".") });
   }
@@ -122664,7 +122899,7 @@ var HarnessRemoteBridge = class {
     }
     try {
       const root2 = await realpath11(cwd2);
-      const info = await stat11(root2);
+      const info = await stat12(root2);
       if (!info.isDirectory()) {
         throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "root-invalid");
       }
@@ -122738,7 +122973,7 @@ var HarnessRemoteBridge = class {
       if (isPathOutside3(canonicalRel)) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
-      const info = await stat11(canonical);
+      const info = await stat12(canonical);
       if (endpoint !== "workspaceFiles/stat" && !info.isFile()) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", "not-regular-file");
       }
@@ -124345,607 +124580,6 @@ async function waitForStartupGrace(promise2, graceMs) {
     if (timer2 !== void 0) clearTimeout(timer2);
   }
 }
-
-// packages/plugin/src/model-share/ephemeral-store.ts
-var EphemeralImageRegistry = class {
-  entries = /* @__PURE__ */ new Map();
-  restore;
-  attached = false;
-  /** Bytes for one id, or `undefined` when it is not a borrowed reference. */
-  resolve(attachmentId) {
-    return this.entries.get(attachmentId);
-  }
-  add(attachmentId, image) {
-    this.entries.set(attachmentId, image);
-  }
-  /** Drop exactly the ids one stream registered; other streams keep theirs. */
-  removeStream(streamId) {
-    const prefix = `${streamId}:`;
-    let removed = 0;
-    for (const id7 of this.entries.keys()) {
-      if (id7.startsWith(prefix)) {
-        this.entries.delete(id7);
-        removed += 1;
-      }
-    }
-    return removed;
-  }
-  get size() {
-    return this.entries.size;
-  }
-  /**
-   * Install the read wrapper on the mounted service, once.
-   *
-   * Called when a lending connection starts. A machine with no attachment
-   * service cannot serve images at all, so this degrades to a no-op rather than
-   * failing the connection.
-   */
-  attachTo(attachments) {
-    if (this.attached) return;
-    const original = attachments?.readImageRequest;
-    if (attachments === void 0 || typeof original !== "function") return;
-    this.attached = true;
-    attachments.readImageRequest = (ref, target3, signal) => {
-      const borrowed = this.resolve(String(ref?.attachmentId ?? ""));
-      if (borrowed === void 0) return original.call(attachments, ref, target3, signal);
-      return Promise.resolve({
-        attachment: ref,
-        data: borrowed.data,
-        mediaType: borrowed.mediaType,
-        bytes: borrowed.bytes,
-        width: ref.width !== void 0 && ref.width > 0 ? ref.width : 1,
-        height: ref.height !== void 0 && ref.height > 0 ? ref.height : 1,
-        depth: "uchar",
-        space: "srgb",
-        hasAlpha: false,
-        variantId: `ephemeral:${ref.attachmentId}`
-      });
-    };
-    this.restore = () => {
-      attachments.readImageRequest = original;
-    };
-  }
-  /** Undo the wrapper; safe to call more than once. */
-  dispose() {
-    this.restore?.();
-    this.restore = void 0;
-    this.attached = false;
-    this.entries.clear();
-  }
-};
-
-// packages/plugin/src/model-share/host.ts
-var ROUTE_SEPARATOR = "::";
-var MAX_BUFFERED_BYTES = 512 * 1024;
-var MAX_BUFFERED_CHUNKS = 512;
-var MAX_RETAINED_STREAMS = 32;
-var STREAM_IDLE_MS = 6e4;
-function providerFailure(value) {
-  const outer = value !== null && typeof value === "object" ? value : {};
-  const nested = outer.failure !== null && typeof outer.failure === "object" ? outer.failure : outer;
-  const pick3 = (key, guard) => {
-    const candidate = nested[key] ?? outer[key];
-    return guard(candidate) ? candidate : void 0;
-  };
-  const isText = (candidate) => typeof candidate === "string" && candidate !== "";
-  const isStatus = (candidate) => typeof candidate === "number" && Number.isInteger(candidate) && candidate >= 100 && candidate <= 599;
-  const isPositive = (candidate) => typeof candidate === "number" && Number.isFinite(candidate) && candidate > 0;
-  const isCount = (candidate) => typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate > 0;
-  const text = (key, limit) => {
-    const value2 = pick3(key, isText);
-    return value2 === void 0 ? void 0 : value2.slice(0, limit);
-  };
-  const code = text("code", MODEL_SHARE_FAILURE_LIMITS.code) ?? MODEL_SHARE_FAILURE_CODES.FAILED;
-  const message = text("message", MODEL_SHARE_FAILURE_LIMITS.message) ?? code;
-  const status2 = pick3("status", isStatus);
-  const providerRetryAfterMs = pick3("providerRetryAfterMs", isPositive);
-  const requestId2 = text("requestId", MODEL_SHARE_FAILURE_LIMITS.requestId);
-  const offloadImages = pick3("offloadImages", isCount);
-  return {
-    code,
-    message,
-    ...status2 === void 0 ? {} : { status: status2 },
-    ...providerRetryAfterMs === void 0 ? {} : { providerRetryAfterMs },
-    ...requestId2 === void 0 ? {} : { requestId: requestId2 },
-    ...offloadImages === void 0 ? {} : { offloadImages }
-  };
-}
-function thrownProviderFailure(error62) {
-  const record14 = error62 !== null && typeof error62 === "object" ? error62 : {};
-  const failure4 = record14.failure !== null && typeof record14.failure === "object" ? record14.failure : void 0;
-  const merged = failure4 === void 0 ? error62 : { ...record14, ...failure4, message: error62 instanceof Error ? error62.message : record14.message };
-  return providerFailure(merged);
-}
-function routeKey(provider, model) {
-  return `${provider}${ROUTE_SEPARATOR}${model}`;
-}
-function parseRouteKey(key) {
-  const index = key.indexOf(ROUTE_SEPARATOR);
-  if (index <= 0) return void 0;
-  const provider = key.slice(0, index);
-  const model = key.slice(index + ROUTE_SEPARATOR.length);
-  if (provider === "" || model === "") return void 0;
-  return { provider, model };
-}
-function grantAllows(policy, provider, model) {
-  return policy.models.includes(`${provider}::${model}`);
-}
-function allowedRoutes(policy) {
-  return new Set(policy.models);
-}
-var ModelShareHost = class {
-  constructor(llm, store, logger2, deviceId = "", concurrency = { active: 0 }, controlAllowed = () => true) {
-    this.llm = llm;
-    this.store = store;
-    this.logger = logger2;
-    this.deviceId = deviceId;
-    this.concurrency = concurrency;
-    this.controlAllowed = controlAllowed;
-  }
-  streams = /* @__PURE__ */ new Map();
-  pending = /* @__PURE__ */ new Map();
-  /**
-   * Per-stream byte accounting for borrowed images.
-   *
-   * Entries appear here as soon as `attach` arrives — before `open`, since the
-   * borrower registers pictures while assembling the request — and are removed
-   * with the stream. The bytes themselves live in {@link images}.
-   */
-  stagedImages = /* @__PURE__ */ new Map();
-  /**
-   * Images this Host accepted from borrowers, served to providers from memory.
-   *
-   * One registry for the connection, keyed by the per-stream ids the borrower
-   * mints, so concurrent calls cannot resolve each other's bytes. Nothing here
-   * is ever written to disk.
-   */
-  images = new EphemeralImageRegistry();
-  /**
-   * `model.share.attach` — register one image for a single borrowed stream.
-   *
-   * Image attachment ids are handles into one machine's storage, so a borrower
-   * cannot cite its own copy in a request this Host executes. The bytes are sent
-   * instead and held in memory under `streamId`, which is what makes them
-   * readable by the provider without writing anything here.
-   *
-   * Requires a live stream from the same device: bytes only exist to serve one
-   * call, so there must be a call to serve. This is also what keeps concurrent
-   * borrowed calls independent — each stream owns its own map.
-   *
-   * The per-stream byte ceiling is enforced here as well as on the borrower, so
-   * a peer cannot exceed it by sending more `attach` calls than expected.
-   */
-  async attach(deviceId, params) {
-    if (!this.lendingAllowed()) {
-      throw new RpcError("PERMISSION_DENIED", "This device does not allow remote control, so it accepts no shared attachments.");
-    }
-    const { host } = await this.store.read();
-    if (host.models.length === 0) {
-      throw new RpcError("PERMISSION_DENIED", "This Host is not sharing any models, so it accepts no shared attachments.");
-    }
-    const request2 = attachRequestSchema.parse(params);
-    const data2 = Buffer.from(request2.data, "base64");
-    if (data2.byteLength === 0) throw new RpcError("INVALID_MESSAGE", "The image is empty.");
-    const known = this.streams.get(request2.streamId) ?? this.stagedImages.get(request2.streamId);
-    if (known !== void 0 && known.deviceId !== deviceId) {
-      throw new RpcError("PERMISSION_DENIED", "That stream belongs to a different device.");
-    }
-    const target3 = known ?? { deviceId, bytes: 0 };
-    if (target3.bytes + data2.byteLength > MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES) {
-      throw new RpcError("RATE_LIMITED", "This call already carries the maximum borrowed image bytes.", void 0, true);
-    }
-    if (known === void 0) this.stagedImages.set(request2.streamId, target3);
-    this.images.add(request2.attachmentId, { data: data2, mediaType: request2.mediaType, bytes: data2.byteLength });
-    target3.bytes += data2.byteLength;
-    this.logger?.info("model-share: image registered for stream", {
-      bytes: data2.byteLength,
-      total: target3.bytes
-    });
-    return { attachmentId: request2.attachmentId };
-  }
-  /**
-   * Install this connection's image registry on the mounted attachment service.
-   *
-   * Called once when the lending connection starts. The registry stays
-   * installed and routes by attachment id, so no per-call install/uninstall
-   * exists to race, and a finishing call cannot remove the seam another call is
-   * using.
-   */
-  attachEphemeralImagesTo(attachments) {
-    this.images.attachTo(attachments);
-  }
-  /** Whether remote devices may use this Host's resources at all. */
-  lendingAllowed() {
-    try {
-      return this.controlAllowed();
-    } catch {
-      return false;
-    }
-  }
-  /**
-   * Models this Host lends. Access is gated by the host-control switch rather
-   * than by per-device grants; the authenticated peer is the outer gate.
-   * Catalog failures degrade to an empty list rather than throwing: a broken
-   * local provider must not break the borrower's selector.
-   */
-  async listShared(_deviceId) {
-    if (!this.lendingAllowed()) return { enabled: false, models: [] };
-    const { host } = await this.store.read();
-    const exactRoutes = allowedRoutes(host);
-    const models = [];
-    const seen = /* @__PURE__ */ new Set();
-    const emit2 = async (provider, entry) => {
-      const resolved = await this.safeResolve(provider, entry);
-      const id7 = routeKey(provider, resolved.id);
-      if (seen.has(id7)) return;
-      seen.add(id7);
-      const contextWindow = resolved.context?.contextWindow ?? resolved.contextWindow;
-      const maxTokens = resolved.defaultMaxTokens ?? resolved.maxTokens;
-      const parsed = sharedModelSchema.safeParse({
-        id: id7,
-        provider,
-        model: resolved.id,
-        name: resolved.name ?? resolved.id,
-        ...contextWindow === void 0 ? {} : { contextWindow },
-        ...maxTokens === void 0 ? {} : { maxTokens },
-        ...resolved.reasoning?.efforts === void 0 ? {} : { reasoningEfforts: resolved.reasoning.efforts.map((effort) => effort.id) },
-        ...resolved.inputModalities === void 0 ? {} : { inputModalities: [...resolved.inputModalities] }
-      });
-      if (parsed.success) models.push(parsed.data);
-    };
-    const providers = [...new Set([...exactRoutes].map((route) => route.slice(0, route.indexOf(ROUTE_SEPARATOR))))];
-    const catalogs = /* @__PURE__ */ new Map();
-    let incomplete = false;
-    await Promise.all(providers.map(async (provider) => {
-      try {
-        catalogs.set(provider, await this.llm.listModels(provider));
-      } catch (error62) {
-        incomplete = true;
-        this.logger?.warn("model-share: catalog lookup failed", {
-          provider,
-          reason: error62 instanceof Error ? error62.name : "unknown"
-        });
-      }
-    }));
-    for (const route of exactRoutes) {
-      const separator = route.indexOf(ROUTE_SEPARATOR);
-      const provider = route.slice(0, separator);
-      const model = route.slice(separator + ROUTE_SEPARATOR.length);
-      const entry = (catalogs.get(provider) ?? []).find((candidate) => candidate.id === model);
-      if (entry !== void 0) await emit2(provider, entry);
-    }
-    return { enabled: exactRoutes.size > 0, models, ...incomplete ? { incomplete: true } : {} };
-  }
-  async safeResolve(provider, entry) {
-    try {
-      return await this.llm.resolveModelInfo(provider, entry.id);
-    } catch {
-      return entry;
-    }
-  }
-  /** `model.share.open` — begin one bridged stream. */
-  async open(deviceId, params) {
-    const request2 = openRequestSchema.parse(params);
-    const route = parseRouteKey(request2.modelId);
-    if (route === void 0) throw new RpcError("INVALID_MESSAGE", "The model id is not a shared route key.");
-    if (this.streams.has(request2.streamId) || this.pending.has(request2.streamId)) {
-      throw new RpcError("REQUEST_CONFLICT", "That stream id is already active on this Host.");
-    }
-    if ((this.concurrency.retained ?? 0) + (this.concurrency.pending ?? 0) >= MAX_RETAINED_STREAMS) {
-      throw new RpcError("RATE_LIMITED", "The lending Host has too many unread streams.", void 0, true);
-    }
-    const pending = new AbortController();
-    this.pending.set(request2.streamId, { deviceId, abort: pending });
-    this.concurrency.pending = (this.concurrency.pending ?? 0) + 1;
-    try {
-      if (!this.lendingAllowed()) {
-        throw new RpcError("PERMISSION_DENIED", "This device does not allow remote control, so its models are not lent.");
-      }
-      const { host } = await this.store.read();
-      if (pending.signal.aborted) throw new RpcError("CANCELLED", "The model sharing request was cancelled.");
-      if (!grantAllows(host, route.provider, route.model)) {
-        throw new RpcError("PERMISSION_DENIED", "This model is not shared by the lending Host.");
-      }
-      if (this.concurrency.active >= host.maxConcurrent) {
-        throw new RpcError("RATE_LIMITED", "The lending Host is at its concurrent stream limit.", void 0, true);
-      }
-      if ((this.concurrency.retained ?? 0) >= MAX_RETAINED_STREAMS) {
-        throw new RpcError("RATE_LIMITED", "The lending Host has too many unread streams.", void 0, true);
-      }
-      const abort = new AbortController();
-      const active2 = {
-        streamId: request2.streamId,
-        deviceId,
-        // The route is remembered so a policy change can decide whether *this*
-        // stream is still authorized instead of aborting all or nothing.
-        route: { provider: route.provider, model: route.model },
-        chunks: [],
-        bufferedBytes: 0,
-        abort,
-        notify: [],
-        startedAt: Date.now(),
-        bytes: 0
-      };
-      this.streams.set(request2.streamId, active2);
-      this.concurrency.active += 1;
-      this.concurrency.retained = (this.concurrency.retained ?? 0) + 1;
-      this.renewLease(active2);
-      void this.pump(active2, route.provider, route.model, request2);
-      this.logger?.info("model-share: stream opened", {
-        deviceId,
-        provider: route.provider,
-        model: route.model
-      });
-      return { streamId: request2.streamId };
-    } finally {
-      this.pending.delete(request2.streamId);
-      this.concurrency.pending = Math.max(0, (this.concurrency.pending ?? 0) - 1);
-    }
-  }
-  async pump(active2, provider, model, request2) {
-    try {
-      const options = {
-        provider,
-        model,
-        messages: request2.messages,
-        ...request2.system === void 0 ? {} : { system: request2.system },
-        signal: active2.abort.signal,
-        ...request2.tools === void 0 ? {} : { tools: request2.tools },
-        ...request2.temperature === void 0 ? {} : { temperature: request2.temperature },
-        ...request2.maxTokens === void 0 ? {} : { maxTokens: request2.maxTokens },
-        ...request2.stop === void 0 ? {} : { stop: request2.stop },
-        ...request2.reasoningEffort === void 0 ? {} : { reasoningEffort: request2.reasoningEffort }
-      };
-      for await (const chunk of this.llm.stream(options)) {
-        const forwarded = chunk.type === "finish" && (chunk.reason.kind === "error" || chunk.reason.kind === "aborted") ? {
-          type: "finish",
-          reason: {
-            kind: chunk.reason.kind,
-            // The runtime brands `requestId`; the value crosses the wire as
-            // a plain string, so restore the brand at this boundary only.
-            failure: providerFailure(chunk.reason.failure)
-          }
-        } : chunk;
-        const bytes = Buffer.byteLength(JSON.stringify(forwarded), "utf8");
-        if (active2.chunks.length >= MAX_BUFFERED_CHUNKS || active2.bufferedBytes + bytes > MAX_BUFFERED_BYTES) {
-          const failure4 = { code: MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT, message: "The model response exceeded the buffering limit." };
-          active2.abort.abort();
-          active2.chunks.push({ type: "finish", reason: { kind: "error", failure: failure4 } });
-          active2.finished = { reason: "error", failure: failure4 };
-          this.wake(active2);
-          break;
-        }
-        active2.chunks.push(forwarded);
-        active2.bufferedBytes += bytes;
-        this.wake(active2);
-        if (forwarded.type === "finish") {
-          active2.finished = forwarded.reason.kind === "error" || forwarded.reason.kind === "aborted" ? {
-            reason: forwarded.reason.kind,
-            // Same object as the chunk above, so `finished.failure` carries
-            // every field the borrower is promised — including the ones DSH
-            // acts on (`offloadImages`, `providerRetryAfterMs`).
-            failure: forwarded.reason.failure
-          } : { reason: forwarded.reason.kind };
-          break;
-        }
-      }
-      if (active2.finished === void 0) active2.finished = { reason: "stop" };
-    } catch (error62) {
-      const failure4 = thrownProviderFailure(error62);
-      active2.finished = {
-        reason: "error",
-        failure: failure4
-      };
-      this.logger?.warn("model-share: stream failed", { streamId: active2.streamId, reason: failure4.code });
-    } finally {
-      this.concurrency.active = Math.max(0, this.concurrency.active - 1);
-      this.wake(active2);
-    }
-  }
-  wake(active2) {
-    const waiters = active2.notify.splice(0, active2.notify.length);
-    for (const waiter of waiters) waiter();
-  }
-  renewLease(active2) {
-    if (active2.lease !== void 0) clearTimeout(active2.lease);
-    active2.lease = setTimeout(() => {
-      active2.abort.abort();
-      this.release(active2.streamId);
-    }, STREAM_IDLE_MS);
-    active2.lease.unref?.();
-  }
-  /** `model.share.chunk` — drain whatever the local model produced so far. */
-  async drain(deviceId, params) {
-    const request2 = chunkRequestSchema.parse(params);
-    const active2 = this.streams.get(request2.streamId);
-    if (active2 === void 0 || active2.deviceId !== deviceId) {
-      return { streamId: request2.streamId, chunks: [], done: true, finished: { reason: "cancelled" } };
-    }
-    this.renewLease(active2);
-    if (active2.chunks.length === 0 && active2.finished === void 0 && (request2.waitMs ?? 0) > 0) {
-      await this.waitForChunks(active2, request2.waitMs ?? 0);
-    }
-    const chunks = active2.chunks.splice(0, active2.chunks.length);
-    active2.bufferedBytes = 0;
-    const finished = active2.finished;
-    if (finished !== void 0 && active2.chunks.length === 0) {
-      this.release(active2.streamId);
-    }
-    return {
-      streamId: request2.streamId,
-      chunks,
-      done: finished !== void 0 && chunks.length === 0,
-      ...finished === void 0 ? {} : { finished }
-    };
-  }
-  waitForChunks(active2, waitMs) {
-    return new Promise((resolve12) => {
-      let settled = false;
-      const finish = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer2);
-        resolve12();
-      };
-      const timer2 = setTimeout(finish, Math.min(waitMs, 3e4));
-      timer2.unref?.();
-      active2.notify.push(finish);
-    });
-  }
-  /** `model.share.close` — cancel and release. Idempotent. */
-  async close(deviceId, params) {
-    const request2 = closeRequestSchema.parse(params);
-    const pending = this.pending.get(request2.streamId);
-    if (pending?.deviceId === deviceId) pending.abort.abort();
-    const active2 = this.streams.get(request2.streamId);
-    if (active2 !== void 0 && active2.deviceId === deviceId) {
-      active2.abort.abort();
-      this.release(request2.streamId);
-    }
-    return { closed: true };
-  }
-  /**
-   * Retire a stream record: drop it from the map and free its *retained* slot.
-   *
-   * Two counters exist and they are released independently:
-   *
-   * - `retained` counts stream records held for the borrower to read, and is
-   *   returned here.
-   * - `active` counts provider calls still in flight, and is returned by
-   *   `pump()`'s `finally` once the underlying call actually exits.
-   *
-   * They must stay separate: a cancelled call that is still unwinding keeps
-   * occupying its `active` slot, so a new request cannot exceed the provider's
-   * real concurrency.
-   */
-  release(streamId) {
-    const active2 = this.streams.get(streamId);
-    if (active2 === void 0) return;
-    this.streams.delete(streamId);
-    if (active2.lease !== void 0) clearTimeout(active2.lease);
-    const released = this.images.removeStream(streamId);
-    const staged = this.stagedImages.get(streamId);
-    this.stagedImages.delete(streamId);
-    if (released > 0 || staged !== void 0) {
-      this.logger?.info("model-share: released borrowed images", {
-        streamId,
-        count: released,
-        bytes: staged?.bytes ?? 0
-      });
-    }
-    this.concurrency.retained = Math.max(0, (this.concurrency.retained ?? 0) - 1);
-    this.wake(active2);
-    this.logger?.info("model-share: stream released", {
-      streamId,
-      durationMs: Date.now() - active2.startedAt
-    });
-  }
-  /**
-   * Revoke every in-flight stream, because sharing was switched off or the
-   * ability to be controlled was withdrawn.
-   *
-   * Streams already running are aborted rather than left to complete: the
-   * operator just said this machine must not be used remotely, so continuing to
-   * burn its models for a peer would contradict that. The borrower sees a
-   * normal `cancelled` finish (via `drain`), not a hang. The *retained* slot is
-   * returned here; the *active* slot returns when the aborted provider call
-   * exits (`pump`'s `finally`), which is why capacity may stay occupied briefly
-   * while the cancellation unwinds.
-   */
-  revokeAll() {
-    const streamIds = [...this.streams.keys()];
-    for (const streamId of streamIds) {
-      const active2 = this.streams.get(streamId);
-      if (active2 === void 0) continue;
-      active2.abort.abort();
-      this.release(streamId);
-    }
-    for (const pending of this.pending.values()) pending.abort.abort();
-    if (streamIds.length > 0) {
-      this.logger?.info("model-share: lending revoked, streams aborted", { count: streamIds.length });
-    }
-    return streamIds.length;
-  }
-  /**
-   * Apply a new lending policy to streams that are already running.
-   *
-   * This is the single entry point for "the policy changed, what happens to
-   * open streams?", used by the settings page, the CLI and the store watcher.
-   * A stream whose model is no longer authorized is aborted; a stream on a
-   * model that is still shared keeps running, so removing one model does not
-   * disturb replies using another.
-   */
-  applyPolicy(policy) {
-    if (policy.models.length === 0) return this.revokeAll();
-    let revoked = 0;
-    for (const [streamId, active2] of [...this.streams]) {
-      if (grantAllows(policy, active2.route.provider, active2.route.model)) continue;
-      active2.abort.abort();
-      this.release(streamId);
-      revoked += 1;
-    }
-    if (revoked > 0) {
-      this.logger?.info("model-share: policy change revoked streams", { count: revoked });
-    }
-    return revoked;
-  }
-  /** Whether any stream is currently bridged (used by the revocation watcher). */
-  hasActiveStreams() {
-    return this.streams.size > 0;
-  }
-  /** Current concurrency counters, for tests and diagnostics. */
-  concurrencySnapshot() {
-    return {
-      active: this.concurrency.active,
-      retained: this.concurrency.retained ?? 0,
-      pending: this.concurrency.pending ?? 0
-    };
-  }
-  /** Drop every stream when the connection or the plugin goes away. */
-  closeAll() {
-    for (const pending of this.pending.values()) pending.abort.abort();
-    for (const streamId of [...this.streams.keys()]) {
-      this.streams.get(streamId)?.abort.abort();
-      this.release(streamId);
-    }
-    this.stagedImages.clear();
-    try {
-      this.onClosed?.();
-    } catch {
-    }
-  }
-  /** Register the hook that unregisters this Host from its owner. */
-  setClosedHook(hook) {
-    this.onClosed = hook;
-  }
-  onClosed;
-  /**
-   * Single entry point used by the Host RPC router. The caller identity is the
-   * one bound at construction (the authenticated connection peer), never a
-   * client-supplied value.
-   */
-  async call(method, params) {
-    const deviceId = this.deviceId;
-    switch (method) {
-      case "model.share.list":
-        listRequestSchema.parse(params);
-        return this.listShared(deviceId);
-      case "model.share.open":
-        return this.open(deviceId, params);
-      case "model.share.chunk":
-        return this.drain(deviceId, params);
-      case "model.share.close":
-        return this.close(deviceId, params);
-      case "model.share.attach":
-        return this.attach(deviceId, params);
-      default:
-        throw new RpcError("METHOD_NOT_FOUND", "The requested model-share method does not exist.");
-    }
-  }
-};
-
-// packages/plugin/src/model-share/adapter.ts
-import { randomUUID as randomUUID24 } from "node:crypto";
 
 // node_modules/@deepseek-ai/dsh-llm/lib/index.js
 import { createRequire as createRequire3 } from "node:module";
@@ -127855,8 +127489,33 @@ function harnessErrorCode(error62) {
 function quoted(value) {
   return JSON.stringify(value);
 }
+function imageIdentity(ref) {
+  return ref.name === void 0 ? String(ref.attachmentId) : `${quoted(ref.name)} (${ref.attachmentId})`;
+}
+function extension2(mediaType) {
+  switch (mediaType) {
+    case "image/png":
+      return ".png";
+    case "image/jpeg":
+      return ".jpg";
+    case "image/webp":
+      return ".webp";
+    case "image/gif":
+      return ".gif";
+    default:
+      return assertNever2(mediaType, "image extension");
+  }
+}
+function normalizedAccessText(ref, access3) {
+  return ` Normalized copy (read-only; may be resized or re-encoded): ${quoted(access3.readonlyPath)} (${ref.width}x${ref.height}px, ${ref.mediaType}). Source dimensions, format, and byte size may differ. Copy to a writable path ending in ${extension2(ref.mediaType)} before editing.`;
+}
 function textOnlyImageText(ref) {
   return `[image omitted because this model accepts text only; attachment sha256:${String(ref.attachmentId).slice(7, 15)}]`;
+}
+function offloadedImageText(ref, access3) {
+  const identity3 = `image omitted to fit request image limits; ${imageIdentity(ref)}.`;
+  if (access3 === void 0) return `[${identity3} No local normalized image path is available; ask the user to attach it again if needed.]`;
+  return `[${identity3}${normalizedAccessText(ref, access3)}]`;
 }
 function contentHasImage(content) {
   return content.some((block) => block.type === "image");
@@ -128859,6 +128518,692 @@ function detachDirectoryEntry(entry) {
   };
 }
 
+// node_modules/@deepseek-ai/dsh-attachment/lib/index.js
+var IMAGE_ADMISSION_ERROR_CODES = [
+  "TOO_MANY_IMAGES",
+  "IMAGES_TOO_LARGE",
+  "UNSUPPORTED_IMAGE_TYPE",
+  "INVALID_IMAGE_BASE64",
+  "INVALID_IMAGE",
+  "IMAGE_TYPE_MISMATCH",
+  "IMAGE_TOO_LARGE",
+  "IMAGE_TOO_MANY_PIXELS",
+  "IMAGE_DIMENSION_TOO_LARGE"
+];
+var ATTACHMENT_ERROR_CODES = [
+  ...IMAGE_ADMISSION_ERROR_CODES,
+  "INVALID_FILE_BASE64",
+  "INVALID_ATTACHMENT_REF",
+  "ATTACHMENT_CORRUPT",
+  "ATTACHMENT_WRITE_FAILED",
+  "ATTACHMENT_NOT_FOUND",
+  "ATTACHMENT_READ_FAILED",
+  "ATTACHMENT_PROJECTION_UNSUPPORTED",
+  "IMAGE_REQUEST_TOO_LARGE",
+  "ATTACHMENT_FILES_UNSUPPORTED"
+];
+var IMAGE_ADMISSION_ERROR_CODE_SET = new Set(IMAGE_ADMISSION_ERROR_CODES);
+var ATTACHMENT_ERROR_CODE_SET = new Set(ATTACHMENT_ERROR_CODES);
+var AttachmentError = class extends HarnessError {
+  /** Stable machine-routing failure code. */
+  code;
+  /**
+  * @param message - human-readable failure description without raw bytes or host paths.
+  * @param code - stable machine-routing code.
+  * @param options - optional chained cause.
+  */
+  constructor(message, code, options) {
+    super(message, code, options);
+    this.name = "AttachmentError";
+    this.code = code;
+  }
+};
+
+// packages/plugin/src/model-share/host.ts
+var ROUTE_SEPARATOR = "::";
+var MAX_BUFFERED_BYTES = 512 * 1024;
+var MAX_BUFFERED_CHUNKS = 512;
+var MAX_RETAINED_STREAMS = 32;
+var MAX_HOST_STAGED_IMAGE_BYTES = 64 * 1024 * 1024;
+var STREAM_IDLE_MS = 6e4;
+function providerFailure(value) {
+  const outer = value !== null && typeof value === "object" ? value : {};
+  const nested = outer.failure !== null && typeof outer.failure === "object" ? outer.failure : outer;
+  const pick3 = (key, guard) => {
+    const candidate = nested[key] ?? outer[key];
+    return guard(candidate) ? candidate : void 0;
+  };
+  const isText = (candidate) => typeof candidate === "string" && candidate !== "";
+  const isStatus = (candidate) => typeof candidate === "number" && Number.isInteger(candidate) && candidate >= 100 && candidate <= 599;
+  const isPositive = (candidate) => typeof candidate === "number" && Number.isFinite(candidate) && candidate > 0;
+  const isCount = (candidate) => typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate > 0;
+  const text = (key, limit) => {
+    const candidate = pick3(key, isText);
+    return candidate === void 0 ? void 0 : candidate.slice(0, limit);
+  };
+  const code = text("code", MODEL_SHARE_FAILURE_LIMITS.code) ?? MODEL_SHARE_FAILURE_CODES.FAILED;
+  const message = text("message", MODEL_SHARE_FAILURE_LIMITS.message) ?? code;
+  const status2 = pick3("status", isStatus);
+  const providerRetryAfterMs = pick3("providerRetryAfterMs", isPositive);
+  const requestId2 = text("requestId", MODEL_SHARE_FAILURE_LIMITS.requestId);
+  const offloadImages = pick3("offloadImages", isCount);
+  return {
+    code,
+    message,
+    ...status2 === void 0 ? {} : { status: status2 },
+    ...providerRetryAfterMs === void 0 ? {} : { providerRetryAfterMs },
+    ...requestId2 === void 0 ? {} : { requestId: requestId2 },
+    ...offloadImages === void 0 ? {} : { offloadImages }
+  };
+}
+function thrownProviderFailure(error62) {
+  const record14 = error62 !== null && typeof error62 === "object" ? error62 : {};
+  const failure4 = record14.failure !== null && typeof record14.failure === "object" ? record14.failure : void 0;
+  const merged = failure4 === void 0 ? error62 : { ...record14, ...failure4, message: error62 instanceof Error ? error62.message : record14.message };
+  return providerFailure(merged);
+}
+function routeKey(provider, model) {
+  return `${provider}${ROUTE_SEPARATOR}${model}`;
+}
+function parseRouteKey(key) {
+  const index = key.indexOf(ROUTE_SEPARATOR);
+  if (index <= 0) return void 0;
+  const provider = key.slice(0, index);
+  const model = key.slice(index + ROUTE_SEPARATOR.length);
+  if (provider === "" || model === "") return void 0;
+  return { provider, model };
+}
+function grantAllows(policy, provider, model) {
+  return policy.models.includes(`${provider}::${model}`);
+}
+function allowedRoutes(policy) {
+  return new Set(policy.models);
+}
+function inspectAndProjectImages(messages) {
+  const retainedAttachmentIds = [];
+  let rewritten;
+  for (const [messageIndex, message] of messages.entries()) {
+    if (message === null || typeof message !== "object") continue;
+    const content = message.content;
+    if (!Array.isArray(content)) continue;
+    let nextContent;
+    for (const [blockIndex, block] of content.entries()) {
+      if (block === null || typeof block !== "object") {
+        nextContent?.push(block);
+        continue;
+      }
+      const candidate = block;
+      if (candidate.type !== "image") {
+        nextContent?.push(block);
+        continue;
+      }
+      if (candidate.offloaded === true) {
+        const ref = candidate.attachment;
+        const placeholderText = ref !== null && typeof ref === "object" && typeof ref.attachmentId === "string" ? offloadedImageText(ref, void 0) : "[image omitted to fit request image limits. No local normalized image path is available; ask the user to attach it again if needed.]";
+        nextContent ??= content.slice(0, blockIndex);
+        nextContent.push({ type: "text", text: placeholderText });
+        continue;
+      }
+      const attachmentId = candidate.attachment !== null && typeof candidate.attachment === "object" ? candidate.attachment.attachmentId : void 0;
+      if (typeof attachmentId !== "string" || attachmentId === "") {
+        throw new RpcError("INVALID_MESSAGE", "Image block is missing its attachment reference.");
+      }
+      retainedAttachmentIds.push(attachmentId);
+      nextContent?.push(block);
+    }
+    if (nextContent !== void 0) {
+      rewritten ??= messages.slice(0, messageIndex);
+      rewritten.push({ ...message, content: nextContent });
+    } else {
+      rewritten?.push(message);
+    }
+  }
+  return {
+    retainedAttachmentIds,
+    projectedMessages: rewritten ?? messages
+  };
+}
+var ModelShareHost = class {
+  constructor(llm, store, logger2, deviceId = "", concurrency = { active: 0 }, controlAllowed = () => true) {
+    this.llm = llm;
+    this.store = store;
+    this.logger = logger2;
+    this.deviceId = deviceId;
+    this.concurrency = concurrency;
+    this.controlAllowed = controlAllowed;
+  }
+  streams = /* @__PURE__ */ new Map();
+  pending = /* @__PURE__ */ new Map();
+  staged = /* @__PURE__ */ new Map();
+  revocationEpoch = 0;
+  closed = false;
+  /** `model.share.attach` — stage one image in memory for a single request. */
+  async attach(deviceId, params) {
+    const revokeEpoch = this.revocationEpoch;
+    if (this.closed || !this.lendingAllowed()) {
+      throw new RpcError("PERMISSION_DENIED", "This device does not allow remote control, so it accepts no shared attachments.");
+    }
+    if (this.llm.supportsRequestAttachments !== true) {
+      throw new RpcError("UNSUPPORTED_CONTENT", "This Host DSH runtime does not support request-scoped image attachments.");
+    }
+    const request2 = attachRequestSchema.parse(params);
+    const { host } = await this.store.read();
+    if (this.closed || this.revocationEpoch !== revokeEpoch || !this.lendingAllowed()) {
+      throw new RpcError("PERMISSION_DENIED", "This device does not allow remote control, so it accepts no shared attachments.");
+    }
+    if (host.models.length === 0) {
+      throw new RpcError("PERMISSION_DENIED", "This Host is not sharing any models, so it accepts no shared attachments.");
+    }
+    const data2 = base64ToBytes(request2.data, {
+      canonical: true,
+      createError: () => new RpcError("INVALID_MESSAGE", "The image payload is not canonical base64.")
+    });
+    if (data2.byteLength === 0) throw new RpcError("INVALID_MESSAGE", "The image is empty.");
+    if (this.streams.has(request2.streamId) || this.pending.has(request2.streamId)) {
+      throw new RpcError("REQUEST_CONFLICT", "Cannot attach images while this stream is active or opening.");
+    }
+    const staged = this.staged.get(request2.streamId);
+    if (staged !== void 0 && staged.deviceId !== deviceId) {
+      throw new RpcError("PERMISSION_DENIED", "That stream belongs to a different device.");
+    }
+    if (staged !== void 0 && staged.images.has(request2.attachmentId)) {
+      throw new RpcError("REQUEST_CONFLICT", "That attachment id is already registered for this stream.");
+    }
+    if ((staged?.bytes ?? 0) + data2.byteLength > MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES) {
+      throw new RpcError("RATE_LIMITED", "This call already carries the maximum borrowed image bytes.", void 0, true);
+    }
+    if ((this.concurrency.stagedBytes ?? 0) + data2.byteLength > MAX_HOST_STAGED_IMAGE_BYTES) {
+      throw new RpcError("RATE_LIMITED", "The lending Host image memory budget is full.", void 0, true);
+    }
+    if (staged === void 0) {
+      if ((this.concurrency.retained ?? 0) + (this.concurrency.pending ?? 0) >= MAX_RETAINED_STREAMS) {
+        throw new RpcError("RATE_LIMITED", "The lending Host has too many staged or unread streams.", void 0, true);
+      }
+      const created = {
+        streamId: request2.streamId,
+        deviceId,
+        bytes: 0,
+        images: /* @__PURE__ */ new Map()
+      };
+      this.staged.set(request2.streamId, created);
+      this.concurrency.retained = (this.concurrency.retained ?? 0) + 1;
+      this.recordImage(created, request2.attachmentId, {
+        data: data2,
+        mediaType: request2.mediaType,
+        bytes: data2.byteLength
+      });
+      this.renewStagedLease(created);
+      this.logger?.info("model-share: image registered for stream", { bytes: data2.byteLength, total: created.bytes });
+      return { attachmentId: request2.attachmentId };
+    }
+    this.recordImage(staged, request2.attachmentId, {
+      data: data2,
+      mediaType: request2.mediaType,
+      bytes: data2.byteLength
+    });
+    this.renewStagedLease(staged);
+    this.logger?.info("model-share: image registered for stream", { bytes: data2.byteLength, total: staged.bytes });
+    return { attachmentId: request2.attachmentId };
+  }
+  recordImage(target3, attachmentId, image) {
+    target3.images.set(attachmentId, image);
+    target3.bytes += image.bytes;
+    this.concurrency.stagedBytes = (this.concurrency.stagedBytes ?? 0) + image.bytes;
+  }
+  lendingAllowed() {
+    try {
+      return this.controlAllowed();
+    } catch {
+      return false;
+    }
+  }
+  async listShared(_deviceId) {
+    if (!this.lendingAllowed()) return { enabled: false, models: [] };
+    const { host } = await this.store.read();
+    const exactRoutes = allowedRoutes(host);
+    const models = [];
+    const seen = /* @__PURE__ */ new Set();
+    const emit2 = async (provider, entry) => {
+      const resolved = await this.safeResolve(provider, entry);
+      const id7 = routeKey(provider, resolved.id);
+      if (seen.has(id7)) return;
+      seen.add(id7);
+      const contextWindow = resolved.context?.contextWindow ?? resolved.contextWindow;
+      const maxTokens = resolved.defaultMaxTokens ?? resolved.maxTokens;
+      const efforts = resolved.reasoning?.efforts?.map((effort) => effort.id).filter(Boolean);
+      const parsed = sharedModelSchema.safeParse({
+        id: id7,
+        provider,
+        model: resolved.id,
+        name: resolved.name ?? resolved.id,
+        ...contextWindow === void 0 ? {} : { contextWindow },
+        ...maxTokens === void 0 ? {} : { maxTokens },
+        ...efforts === void 0 || efforts.length === 0 ? {} : { reasoningEfforts: efforts },
+        ...resolved.inputModalities === void 0 ? {} : { inputModalities: [...resolved.inputModalities] }
+      });
+      if (parsed.success) models.push(parsed.data);
+    };
+    const providers = [...new Set([...exactRoutes].map((route) => route.slice(0, route.indexOf(ROUTE_SEPARATOR))))];
+    const catalogs = /* @__PURE__ */ new Map();
+    let incomplete = false;
+    await Promise.all(providers.map(async (provider) => {
+      try {
+        catalogs.set(provider, await this.llm.listModels(provider));
+      } catch (error62) {
+        incomplete = true;
+        this.logger?.warn("model-share: catalog lookup failed", {
+          provider,
+          reason: error62 instanceof Error ? error62.name : "unknown"
+        });
+      }
+    }));
+    for (const route of exactRoutes) {
+      const separator = route.indexOf(ROUTE_SEPARATOR);
+      const provider = route.slice(0, separator);
+      const model = route.slice(separator + ROUTE_SEPARATOR.length);
+      const entry = (catalogs.get(provider) ?? []).find((candidate) => candidate.id === model);
+      if (entry !== void 0) await emit2(provider, entry);
+    }
+    return { enabled: exactRoutes.size > 0, models, ...incomplete ? { incomplete: true } : {} };
+  }
+  async safeResolve(provider, entry) {
+    try {
+      return await this.llm.resolveModelInfo(provider, entry.id);
+    } catch {
+      return entry;
+    }
+  }
+  /** `model.share.open` — begin one bridged stream. */
+  async open(deviceId, params) {
+    const request2 = openRequestSchema.parse(params);
+    const route = parseRouteKey(request2.modelId);
+    if (route === void 0) throw new RpcError("INVALID_MESSAGE", "The model id is not a shared route key.");
+    if (this.closed) {
+      throw new RpcError("PERMISSION_DENIED", "This Host connection is closed.");
+    }
+    const revokeEpoch = this.revocationEpoch;
+    if (this.streams.has(request2.streamId) || this.pending.has(request2.streamId)) {
+      throw new RpcError("REQUEST_CONFLICT", "That stream id is already active on this Host.");
+    }
+    const staged = this.staged.get(request2.streamId);
+    if (staged !== void 0 && staged.deviceId !== deviceId) {
+      throw new RpcError("PERMISSION_DENIED", "That stream belongs to a different device.");
+    }
+    if (staged === void 0 && (this.concurrency.retained ?? 0) + (this.concurrency.pending ?? 0) >= MAX_RETAINED_STREAMS) {
+      throw new RpcError("RATE_LIMITED", "The lending Host has too many unread streams.", void 0, true);
+    }
+    if (staged?.lease !== void 0) {
+      clearTimeout(staged.lease);
+      staged.lease = void 0;
+    }
+    const pendingAbort = new AbortController();
+    const reservedPendingSlot = staged === void 0;
+    this.pending.set(request2.streamId, {
+      deviceId,
+      route: { provider: route.provider, model: route.model },
+      abort: pendingAbort,
+      reservedPendingSlot
+    });
+    if (reservedPendingSlot) this.concurrency.pending = (this.concurrency.pending ?? 0) + 1;
+    try {
+      const { retainedAttachmentIds, projectedMessages } = inspectAndProjectImages(request2.messages);
+      if (retainedAttachmentIds.length > 0) {
+        if (this.llm.supportsRequestAttachments !== true) {
+          throw new RpcError("UNSUPPORTED_CONTENT", "This Host DSH runtime does not support request-scoped image attachments.");
+        }
+        for (const id7 of retainedAttachmentIds) {
+          if (staged?.images.has(id7) !== true) {
+            throw new RpcError("INVALID_MESSAGE", "Image attachment is missing or not registered for this stream.");
+          }
+        }
+      }
+      if (!this.lendingAllowed()) {
+        throw new RpcError("PERMISSION_DENIED", "This device does not allow remote control, so its models are not lent.");
+      }
+      const { host } = await this.store.read();
+      if (this.closed || pendingAbort.signal.aborted || this.revocationEpoch !== revokeEpoch) {
+        throw new RpcError("CANCELLED", "The model sharing request was cancelled.");
+      }
+      if (!this.lendingAllowed() || !grantAllows(host, route.provider, route.model)) {
+        throw new RpcError("PERMISSION_DENIED", "This model is not shared by the lending Host.");
+      }
+      if (this.concurrency.active >= host.maxConcurrent) {
+        throw new RpcError("RATE_LIMITED", "The lending Host is at its concurrent stream limit.", void 0, true);
+      }
+      if (staged === void 0 && (this.concurrency.retained ?? 0) >= MAX_RETAINED_STREAMS) {
+        throw new RpcError("RATE_LIMITED", "The lending Host has too many unread streams.", void 0, true);
+      }
+      if (staged !== void 0) this.staged.delete(request2.streamId);
+      const abort = new AbortController();
+      const active2 = {
+        streamId: request2.streamId,
+        deviceId,
+        route: { provider: route.provider, model: route.model },
+        chunks: [],
+        bufferedBytes: 0,
+        abort,
+        notify: [],
+        startedAt: Date.now(),
+        bytes: staged?.bytes ?? 0,
+        images: staged?.images ?? /* @__PURE__ */ new Map(),
+        imagesReleased: (staged?.bytes ?? 0) === 0 && (staged?.images.size ?? 0) === 0
+      };
+      this.streams.set(request2.streamId, active2);
+      this.concurrency.active += 1;
+      if (staged === void 0) this.concurrency.retained = (this.concurrency.retained ?? 0) + 1;
+      this.renewLease(active2);
+      const projectedRequest = projectedMessages === request2.messages ? request2 : { ...request2, messages: projectedMessages };
+      void this.pump(active2, route.provider, route.model, projectedRequest);
+      this.logger?.info("model-share: stream opened", {
+        deviceId,
+        provider: route.provider,
+        model: route.model
+      });
+      return { streamId: request2.streamId };
+    } catch (error62) {
+      this.releaseStaged(request2.streamId);
+      throw error62;
+    } finally {
+      this.pending.delete(request2.streamId);
+      if (reservedPendingSlot) this.concurrency.pending = Math.max(0, (this.concurrency.pending ?? 0) - 1);
+    }
+  }
+  buildRequestAttachments(active2) {
+    if (this.llm.supportsRequestAttachments !== true || active2.images.size === 0) return void 0;
+    const images = active2.images;
+    const derive = this.llm.deriveRequestImage;
+    return {
+      readImageRequest: async (ref, target3, signal) => {
+        signal?.throwIfAborted();
+        const id7 = String(ref?.attachmentId ?? "");
+        const stored = images.get(id7);
+        if (stored === void 0) {
+          throw new AttachmentError("Attachment not found in request scope.", "ATTACHMENT_NOT_FOUND");
+        }
+        const normalizedRef = {
+          attachmentId: id7,
+          mediaType: stored.mediaType,
+          bytes: stored.bytes,
+          width: ref.width !== void 0 && ref.width > 0 ? ref.width : 1,
+          height: ref.height !== void 0 && ref.height > 0 ? ref.height : 1
+        };
+        if (derive !== void 0) {
+          return derive({ ref: normalizedRef, data: stored.data }, target3, signal);
+        }
+        return {
+          variantId: `ephemeral:${id7}`,
+          attachment: ref,
+          data: stored.data,
+          mediaType: stored.mediaType,
+          bytes: stored.bytes,
+          width: normalizedRef.width,
+          height: normalizedRef.height,
+          depth: "uchar",
+          space: "srgb",
+          hasAlpha: false
+        };
+      },
+      imageHostPath: () => void 0
+    };
+  }
+  releaseStreamImages(active2) {
+    if (active2.imagesReleased) return;
+    active2.imagesReleased = true;
+    const count = active2.images.size;
+    const bytes = active2.bytes;
+    active2.images.clear();
+    active2.bytes = 0;
+    if (bytes > 0) {
+      this.concurrency.stagedBytes = Math.max(0, (this.concurrency.stagedBytes ?? 0) - bytes);
+    }
+    if (count > 0 || bytes > 0) {
+      this.logger?.info("model-share: released borrowed images", {
+        streamId: active2.streamId,
+        count,
+        bytes
+      });
+    }
+  }
+  async pump(active2, provider, model, request2) {
+    try {
+      const requestAttachments = this.buildRequestAttachments(active2);
+      const options = {
+        provider,
+        model,
+        messages: request2.messages,
+        ...request2.system === void 0 ? {} : { system: request2.system },
+        signal: active2.abort.signal,
+        ...requestAttachments === void 0 ? {} : { attachments: requestAttachments },
+        ...request2.tools === void 0 ? {} : { tools: request2.tools },
+        ...request2.temperature === void 0 ? {} : { temperature: request2.temperature },
+        ...request2.maxTokens === void 0 ? {} : { maxTokens: request2.maxTokens },
+        ...request2.stop === void 0 ? {} : { stop: request2.stop },
+        ...request2.reasoningEffort === void 0 ? {} : { reasoningEffort: request2.reasoningEffort }
+      };
+      for await (const chunk of this.llm.stream(options)) {
+        const forwarded = chunk.type === "finish" && (chunk.reason.kind === "error" || chunk.reason.kind === "aborted") ? {
+          type: "finish",
+          reason: {
+            kind: chunk.reason.kind,
+            failure: providerFailure(chunk.reason.failure)
+          }
+        } : chunk;
+        const bytes = Buffer.byteLength(JSON.stringify(forwarded), "utf8");
+        if (active2.chunks.length >= MAX_BUFFERED_CHUNKS || active2.bufferedBytes + bytes > MAX_BUFFERED_BYTES) {
+          const failure4 = { code: MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT, message: "The model response exceeded the buffering limit." };
+          active2.abort.abort();
+          active2.chunks.push({ type: "finish", reason: { kind: "error", failure: failure4 } });
+          active2.finished = { reason: "error", failure: failure4 };
+          this.wake(active2);
+          break;
+        }
+        active2.chunks.push(forwarded);
+        active2.bufferedBytes += bytes;
+        this.wake(active2);
+        if (forwarded.type === "finish") {
+          active2.finished = forwarded.reason.kind === "error" || forwarded.reason.kind === "aborted" ? { reason: forwarded.reason.kind, failure: forwarded.reason.failure } : { reason: forwarded.reason.kind };
+          break;
+        }
+      }
+      if (active2.finished === void 0) active2.finished = { reason: "stop" };
+    } catch (error62) {
+      const failure4 = thrownProviderFailure(error62);
+      active2.finished = { reason: "error", failure: failure4 };
+      this.logger?.warn("model-share: stream failed", { streamId: active2.streamId, reason: failure4.code });
+    } finally {
+      this.releaseStreamImages(active2);
+      this.concurrency.active = Math.max(0, this.concurrency.active - 1);
+      this.wake(active2);
+    }
+  }
+  wake(active2) {
+    const waiters = active2.notify.splice(0, active2.notify.length);
+    for (const waiter of waiters) waiter();
+  }
+  renewStagedLease(staged) {
+    if (staged.lease !== void 0) clearTimeout(staged.lease);
+    staged.lease = setTimeout(() => {
+      this.releaseStaged(staged.streamId);
+    }, STREAM_IDLE_MS);
+    staged.lease.unref?.();
+  }
+  renewLease(active2) {
+    if (active2.lease !== void 0) clearTimeout(active2.lease);
+    active2.lease = setTimeout(() => {
+      active2.abort.abort();
+      this.release(active2.streamId, "cancelled");
+    }, STREAM_IDLE_MS);
+    active2.lease.unref?.();
+  }
+  /** `model.share.chunk` — drain whatever the local model produced so far. */
+  async drain(deviceId, params) {
+    const request2 = chunkRequestSchema.parse(params);
+    const active2 = this.streams.get(request2.streamId);
+    if (active2 === void 0 || active2.deviceId !== deviceId) {
+      return { streamId: request2.streamId, chunks: [], done: true, finished: { reason: "cancelled" } };
+    }
+    this.renewLease(active2);
+    if (active2.chunks.length === 0 && active2.finished === void 0 && (request2.waitMs ?? 0) > 0) {
+      await this.waitForChunks(active2, request2.waitMs ?? 0);
+    }
+    const chunks = active2.chunks.splice(0, active2.chunks.length);
+    active2.bufferedBytes = 0;
+    const finished = active2.finished;
+    if (finished !== void 0 && active2.chunks.length === 0) {
+      this.release(active2.streamId, finished.reason);
+    }
+    return {
+      streamId: request2.streamId,
+      chunks,
+      done: finished !== void 0 && chunks.length === 0,
+      ...finished === void 0 ? {} : { finished }
+    };
+  }
+  waitForChunks(active2, waitMs) {
+    return new Promise((resolve12) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer2);
+        resolve12();
+      };
+      const timer2 = setTimeout(finish, Math.min(waitMs, 3e4));
+      timer2.unref?.();
+      active2.notify.push(finish);
+    });
+  }
+  /** `model.share.close` — cancel and release. Idempotent. */
+  async close(deviceId, params) {
+    const request2 = closeRequestSchema.parse(params);
+    const pending = this.pending.get(request2.streamId);
+    if (pending?.deviceId === deviceId) pending.abort.abort();
+    const staged = this.staged.get(request2.streamId);
+    if (staged?.deviceId === deviceId) this.releaseStaged(request2.streamId);
+    const active2 = this.streams.get(request2.streamId);
+    if (active2 !== void 0 && active2.deviceId === deviceId) {
+      active2.abort.abort();
+      this.release(request2.streamId, "cancelled");
+    }
+    return { closed: true };
+  }
+  releaseStaged(streamId) {
+    const staged = this.staged.get(streamId);
+    if (staged === void 0) return;
+    this.staged.delete(streamId);
+    if (staged.lease !== void 0) clearTimeout(staged.lease);
+    const count = staged.images.size;
+    const bytes = staged.bytes;
+    staged.images.clear();
+    if (bytes > 0) {
+      this.concurrency.stagedBytes = Math.max(0, (this.concurrency.stagedBytes ?? 0) - bytes);
+    }
+    this.concurrency.retained = Math.max(0, (this.concurrency.retained ?? 0) - 1);
+    if (count > 0 || bytes > 0) {
+      this.logger?.info("model-share: released staged images", { streamId, count, bytes });
+    }
+  }
+  release(streamId, reason = "cancelled") {
+    const active2 = this.streams.get(streamId);
+    if (active2 === void 0) return;
+    this.streams.delete(streamId);
+    if (active2.lease !== void 0) clearTimeout(active2.lease);
+    active2.finished ??= { reason };
+    this.releaseStreamImages(active2);
+    this.concurrency.retained = Math.max(0, (this.concurrency.retained ?? 0) - 1);
+    this.wake(active2);
+    this.logger?.info("model-share: stream released", {
+      streamId,
+      durationMs: Date.now() - active2.startedAt
+    });
+  }
+  revokeAll() {
+    this.revocationEpoch += 1;
+    const streamIds = [...this.streams.keys()];
+    for (const streamId of streamIds) {
+      const active2 = this.streams.get(streamId);
+      if (active2 === void 0) continue;
+      active2.abort.abort();
+      this.release(streamId, "cancelled");
+    }
+    for (const stagedId of [...this.staged.keys()]) this.releaseStaged(stagedId);
+    for (const pending of this.pending.values()) pending.abort.abort();
+    if (streamIds.length > 0) {
+      this.logger?.info("model-share: lending revoked, streams aborted", { count: streamIds.length });
+    }
+    return streamIds.length;
+  }
+  applyPolicy(policy) {
+    if (policy.models.length === 0) return this.revokeAll();
+    let revoked = 0;
+    for (const [streamId, active2] of [...this.streams]) {
+      if (grantAllows(policy, active2.route.provider, active2.route.model)) continue;
+      active2.abort.abort();
+      this.release(streamId, "cancelled");
+      revoked += 1;
+    }
+    for (const pending of this.pending.values()) {
+      if (!grantAllows(policy, pending.route.provider, pending.route.model)) {
+        pending.abort.abort();
+      }
+    }
+    if (revoked > 0) {
+      this.logger?.info("model-share: policy change revoked streams", { count: revoked });
+    }
+    return revoked;
+  }
+  hasActiveStreams() {
+    return this.streams.size > 0;
+  }
+  concurrencySnapshot() {
+    return {
+      active: this.concurrency.active,
+      retained: this.concurrency.retained ?? 0,
+      pending: this.concurrency.pending ?? 0,
+      stagedBytes: this.concurrency.stagedBytes ?? 0
+    };
+  }
+  closeAll() {
+    this.closed = true;
+    this.revocationEpoch += 1;
+    for (const pending of this.pending.values()) pending.abort.abort();
+    for (const stagedId of [...this.staged.keys()]) this.releaseStaged(stagedId);
+    for (const streamId of [...this.streams.keys()]) {
+      this.streams.get(streamId)?.abort.abort();
+      this.release(streamId, "cancelled");
+    }
+    try {
+      this.onClosed?.();
+    } catch {
+    }
+  }
+  setClosedHook(hook) {
+    this.onClosed = hook;
+  }
+  onClosed;
+  async call(method, params) {
+    const deviceId = this.deviceId;
+    switch (method) {
+      case "model.share.list":
+        listRequestSchema.parse(params);
+        return this.listShared(deviceId);
+      case "model.share.open":
+        return this.open(deviceId, params);
+      case "model.share.chunk":
+        return this.drain(deviceId, params);
+      case "model.share.close":
+        return this.close(deviceId, params);
+      case "model.share.attach":
+        return this.attach(deviceId, params);
+      default:
+        throw new RpcError("METHOD_NOT_FOUND", "The requested model-share method does not exist.");
+    }
+  }
+};
+
+// packages/plugin/src/model-share/adapter.ts
+import { randomUUID as randomUUID24 } from "node:crypto";
+
 // packages/plugin/src/model-share/failures.ts
 var BORROW_CODES = {
   /** The Remote connection to the lending Host is gone. */
@@ -128885,7 +129230,7 @@ function explainHostRejection(error62, hostName, hostId, modelId) {
   const remoteCode = error62?.code;
   const detail = error62 instanceof Error ? error62.message : typeof error62 === "string" ? error62 : "";
   const lower = detail.toLowerCase();
-  if (["TRANSPORT_CLOSED", "CLIENT_CLOSED", "RPC_TIMEOUT", "CONNECTION_FAILED", "CONNECTION_REPLACED", "CANCELLED", "TIMEOUT", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "ENOTFOUND"].includes(typeof remoteCode === "string" ? remoteCode : "") || lower.includes("cannot start after the remote client closed") || lower.includes("client closed") || lower.includes("socket hang up")) {
+  if (["HOST_OFFLINE", "TRANSPORT_CLOSED", "CLIENT_CLOSED", "RPC_TIMEOUT", "CONNECTION_FAILED", "CONNECTION_REPLACED", "CANCELLED", "TIMEOUT", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "ENOTFOUND"].includes(typeof remoteCode === "string" ? remoteCode : "") || lower.includes("cannot start after the remote client closed") || lower.includes("client closed") || lower.includes("socket hang up")) {
     return explainNotConnected(hostName, hostId);
   }
   if (remoteCode === "PERMISSION_DENIED" || lower.includes("not lent to this device")) {
@@ -129007,7 +129352,7 @@ var RemoteModelAdapter = class extends LlmAdapter {
   async resolveModel(provider, model, _signal) {
     const entry = this.findModel(model);
     if (entry === void 0) return { provider, id: model, name: model };
-    return this.toModelInfo(provider, entry);
+    return this.toModelInfo(provider, entry, model);
   }
   async prepareCall(provider, model, signal) {
     return {
@@ -129036,12 +129381,11 @@ var RemoteModelAdapter = class extends LlmAdapter {
     const bare = models.filter((entry) => entry.model === modelId);
     return bare.length === 1 ? bare[0] : void 0;
   }
-  toModelInfo(provider, entry) {
+  toModelInfo(provider, entry, modelId = entry.id) {
     const sourceProvider = entry.provider || provider;
     return {
       provider,
-      // Route key, unique across providers; entry.id is provider::model.
-      id: entry.id,
+      id: modelId,
       name: `${sourceProvider} / ${entry.name}`,
       ...entry.inputModalities === void 0 ? {} : { inputModalities: [...entry.inputModalities] },
       ...entry.contextWindow === void 0 ? {} : { context: { contextWindow: entry.contextWindow } },
@@ -129160,10 +129504,37 @@ var RemoteModelAdapter = class extends LlmAdapter {
       return;
     }
     signal?.addEventListener("abort", onAbort, { once: true });
+    const classifyStartFailure = (error62, duringOpen) => {
+      const code = error62?.code;
+      const message = error62 instanceof Error ? error62.message : String(error62);
+      if (code === "INVALID_MESSAGE" || code === "UNSUPPORTED_CONTENT") {
+        return failureChunk(code, message);
+      }
+      const failure4 = explainHostRejection(error62, this.transport.hostName, this.transport.hostId, route);
+      if (failure4.code === "BORROW_NOT_CONNECTED") {
+        this.transport.onStale?.("connection-failed");
+      } else if (duringOpen && (failure4.code === "BORROW_NOT_LENT" || failure4.code === "BORROW_MODEL_GONE")) {
+        this.transport.onStale?.("model-missing");
+      }
+      return failureChunk(failure4.code, failure4.message);
+    };
+    const hadRetainedImages = options.messages.some(hasRetainedImage);
+    let messages;
     try {
-      const messages = options.messages.some(hasRetainedImage) ? await this.remapImageAttachments(options.messages, streamId, signal) : options.messages;
+      messages = hadRetainedImages ? await this.remapImageAttachments(options.messages, streamId, signal) : options.messages;
+    } catch (error62) {
+      signal?.removeEventListener("abort", onAbort);
+      if (hadRetainedImages) void this.transport.close(streamId).catch(() => void 0);
       if (aborted2 || signal?.aborted === true) {
-        if (opened) await this.transport.close(streamId).catch(() => void 0);
+        yield { type: "finish", reason: { kind: "aborted", failure: { code: "ABORTED", message: "The call was cancelled by the borrower." } } };
+        return;
+      }
+      yield classifyStartFailure(error62, false);
+      return;
+    }
+    try {
+      if (aborted2 || signal?.aborted === true) {
+        if (hadRetainedImages) void this.transport.close(streamId).catch(() => void 0);
         yield { type: "finish", reason: { kind: "aborted", failure: { code: "ABORTED", message: "The call was cancelled by the borrower." } } };
         return;
       }
@@ -129181,13 +129552,12 @@ var RemoteModelAdapter = class extends LlmAdapter {
       opened = true;
     } catch (error62) {
       signal?.removeEventListener("abort", onAbort);
-      if (aborted2) {
+      if (hadRetainedImages) void this.transport.close(streamId).catch(() => void 0);
+      if (aborted2 || signal?.aborted === true) {
         yield { type: "finish", reason: { kind: "aborted", failure: { code: "ABORTED", message: "The call was cancelled by the borrower." } } };
         return;
       }
-      this.transport.onStale?.("model-missing");
-      const failure4 = explainHostRejection(error62, this.transport.hostName, this.transport.hostId, route);
-      yield failureChunk(failure4.code, failure4.message);
+      yield classifyStartFailure(error62, true);
       return;
     }
     try {
@@ -129272,26 +129642,25 @@ var BorrowerRuntime = class {
   registered = /* @__PURE__ */ new Map();
   /** Last sync outcome per Host, for the settings status line. */
   states = /* @__PURE__ */ new Map();
+  /** Monotonic per-host sync epoch so slow older refreshes cannot overwrite newer state. */
+  hostEpochs = /* @__PURE__ */ new Map();
   closed = false;
-  /**
-   * Refresh one Host: ask what it lends, apply this machine's own selection,
-   * and register/update/withdraw the provider accordingly.
-   *
-   * `transport` is supplied by the borrower runtime already bound to `hostId`,
-   * so the adapter can issue `model.share.*` calls over the warm connection.
-   * `models` is not part of it: `reconcile` owns the catalog and hands the
-   * adapter its own accessor.
-   */
+  bumpHostEpoch(hostId) {
+    const next = (this.hostEpochs.get(hostId) ?? 0) + 1;
+    this.hostEpochs.set(hostId, next);
+    return next;
+  }
+  isCurrentEpoch(hostId, epoch) {
+    return !this.closed && this.hostEpochs.get(hostId) === epoch;
+  }
   async refresh(hostId, hostName, transport) {
     if (this.closed) return;
+    const epoch = this.bumpHostEpoch(hostId);
     const dropTransport = () => {
-      this.unregister(hostId);
-      try {
-        transport.release?.();
-      } catch {
-      }
+      this.releaseIfUnregistered(hostId, transport);
     };
     const { borrower } = await this.store.read();
+    if (!this.isCurrentEpoch(hostId, epoch)) return;
     const source = borrower.sources[hostId];
     if (source === void 0 || !source.enabled) {
       this.states.set(hostId, { outcome: "disabled" });
@@ -129302,6 +129671,7 @@ var BorrowerRuntime = class {
     let incomplete = false;
     try {
       const listed = await transport.list();
+      if (!this.isCurrentEpoch(hostId, epoch)) return;
       if (!listed.enabled) {
         this.states.set(hostId, { outcome: "host-disabled" });
         dropTransport();
@@ -129310,6 +129680,7 @@ var BorrowerRuntime = class {
       lent = listed.models;
       incomplete = listed.incomplete === true;
     } catch (error62) {
+      if (!this.isCurrentEpoch(hostId, epoch)) return;
       this.logger?.warn("model-share: model list failed, withdrawing provider", {
         hostId,
         reason: "unavailable"
@@ -129323,13 +129694,13 @@ var BorrowerRuntime = class {
       hostName,
       ...transport.onStale === void 0 ? {} : { onStale: transport.onStale },
       list: () => transport.list(),
-      ...transport.copyImage === void 0 ? {} : { copyImage: (ref, signal) => transport.copyImage(ref, signal) },
+      ...transport.copyImage === void 0 ? {} : { copyImage: (ref, streamId, signal) => transport.copyImage(ref, streamId, signal) },
       open: (request2) => transport.open(request2),
       drain: (streamId, waitMs) => transport.drain(streamId, waitMs),
       close: (streamId) => transport.close(streamId),
       ...transport.release === void 0 ? {} : { release: transport.release }
     };
-    await this.reconcile(hostId, hostName, bound, lent, incomplete);
+    await this.reconcileWithEpoch(hostId, hostName, bound, lent, incomplete, epoch);
   }
   /**
    * Withdraw a Host and make sure its transport's connection is dropped.
@@ -129342,7 +129713,7 @@ var BorrowerRuntime = class {
    */
   releaseIfUnregistered(hostId, transport) {
     if (this.registered.has(hostId)) {
-      this.unregister(hostId);
+      this.unregister(hostId, null);
       return;
     }
     try {
@@ -129360,7 +129731,13 @@ var BorrowerRuntime = class {
    */
   async reconcile(hostId, hostName, transport, models, incomplete = false) {
     if (this.closed) return;
+    const epoch = this.bumpHostEpoch(hostId);
+    await this.reconcileWithEpoch(hostId, hostName, transport, models, incomplete, epoch);
+  }
+  async reconcileWithEpoch(hostId, hostName, transport, models, incomplete, epoch) {
+    if (!this.isCurrentEpoch(hostId, epoch)) return;
     const { borrower } = await this.store.read();
+    if (!this.isCurrentEpoch(hostId, epoch)) return;
     const source = borrower.sources[hostId];
     const providerId = providerIdForHost(hostId);
     if (source === void 0 || !source.enabled) {
@@ -129444,11 +129821,14 @@ var BorrowerRuntime = class {
       // the adapter is what notices a missing model or a dropped connection.
       onStale: (reason) => holder.current.onStale?.(reason),
       list: () => holder.current.list(),
-      // Follows `holder.current`, which is rebound on every reconcile, so a
-      // transport replaced later still routes image copying correctly.
-      copyImage: (ref, signal) => holder.current.copyImage?.(ref, signal) ?? Promise.reject(new Error("This Host transport cannot copy images.")),
-      open: async (request2) => {
+      copyImage: async (ref, streamId, signal) => {
         const link3 = holder.current;
+        if (link3.copyImage === void 0) throw new Error("This Host transport cannot copy images.");
+        if (!holder.streams.has(streamId)) holder.streams.set(streamId, link3);
+        return link3.copyImage(ref, streamId, signal);
+      },
+      open: async (request2) => {
+        const link3 = holder.streams.get(request2.streamId) ?? holder.current;
         holder.streams.set(request2.streamId, link3);
         try {
           return await link3.open(request2);
@@ -129493,7 +129873,9 @@ var BorrowerRuntime = class {
     }
   }
   /** Withdraw one Host's provider. Safe to call when nothing is registered. */
-  unregister(hostId) {
+  unregister(hostId, outcome = "disabled") {
+    this.bumpHostEpoch(hostId);
+    if (outcome !== null) this.states.set(hostId, { outcome });
     const existing = this.registered.get(hostId);
     if (existing === void 0) return;
     try {
@@ -129517,8 +129899,8 @@ var BorrowerRuntime = class {
   /** Withdraw everything; used on plugin unload. */
   close() {
     this.closed = true;
-    this.states.clear();
     for (const hostId of [...this.registered.keys()]) this.unregister(hostId);
+    this.states.clear();
   }
   /** Hosts currently exposed in the local selector. */
   activeHosts() {
@@ -129551,8 +129933,7 @@ var BorrowerCoordinator = class {
   constructor(options) {
     this.options = options;
     this.borrower = new BorrowerRuntime(options.llm, options.store, options.logger);
-    this.stopWatching = options.store.watch((next) => {
-      this.options.applyLendingPolicy(next.host);
+    this.stopWatching = options.store.watch(() => {
       void this.sync(true);
     });
     this.timer = setInterval(() => {
@@ -129566,7 +129947,6 @@ var BorrowerCoordinator = class {
   transports = /* @__PURE__ */ new Map();
   /** Sync throttle: a working source refreshes slowly, a failing one quickly. */
   lastSyncAt = /* @__PURE__ */ new Map();
-  lastSyncOk = /* @__PURE__ */ new Map();
   /** Hosts currently being resynced after a stale-catalog signal. */
   staleHosts = /* @__PURE__ */ new Set();
   timer;
@@ -129590,17 +129970,21 @@ var BorrowerCoordinator = class {
   async sync(force = false) {
     if (this.closed || this.options.isClosed()) return;
     const { borrower: policy } = await this.options.store.read();
+    if (this.closed || this.options.isClosed()) return;
     for (const hostId of this.borrower.activeHosts()) {
       if (policy.sources[hostId]?.enabled !== true) {
         this.borrower.unregister(hostId);
+        this.transports.delete(hostId);
         this.lastSyncAt.delete(hostId);
-        this.lastSyncOk.delete(hostId);
       }
     }
     const now = Date.now();
+    const statuses = new Map(this.borrower.describeBorrower().map((entry) => [entry.hostId, entry]));
+    const tasks = [];
     for (const [hostId, source] of Object.entries(policy.sources)) {
       if (!source.enabled) continue;
-      if (!force && !modelShareSyncDue(this.lastSyncAt.get(hostId), this.lastSyncOk.get(hostId), now)) continue;
+      const lastOk = statuses.get(hostId)?.outcome !== "failed";
+      if (!force && !modelShareSyncDue(this.lastSyncAt.get(hostId), lastOk, now)) continue;
       this.lastSyncAt.set(hostId, now);
       const deviceName = source.hostName ?? hostId;
       let transport = this.transports.get(hostId);
@@ -129608,18 +129992,17 @@ var BorrowerCoordinator = class {
         transport = this.options.client.createModelShareTransport(hostId, deviceName);
         this.transports.set(hostId, transport);
       }
-      await this.borrower.refresh(hostId, deviceName, {
+      tasks.push(this.borrower.refresh(hostId, deviceName, {
         ...transport,
         onStale: (reason) => {
           this.options.logger?.info("model-share: stale catalog detected", { hostId, reason });
           this.resyncStale(hostId);
         }
-      }).then(() => {
-        this.lastSyncOk.set(hostId, this.borrower.describeBorrower().find((entry) => entry.hostId === hostId)?.outcome !== "failed");
       }).catch(() => {
-        this.lastSyncOk.set(hostId, false);
-      });
+        if (!this.closed) this.lastSyncAt.delete(hostId);
+      }));
     }
+    await Promise.all(tasks);
   }
   /** Refresh one Host immediately, collapsing concurrent stale signals. */
   resyncStale(hostId) {
@@ -129650,7 +130033,6 @@ var BorrowerCoordinator = class {
     }
     this.transports.clear();
     this.lastSyncAt.clear();
-    this.lastSyncOk.clear();
     this.staleHosts.clear();
     this.borrower.close();
   }
@@ -129658,14 +130040,35 @@ var BorrowerCoordinator = class {
 
 // packages/plugin/src/model-share/policy.ts
 async function setHostSharedModels(store, models) {
-  const routes = [...new Set(models.map((model) => model.trim()).filter((model) => model !== ""))];
+  const routes = [];
+  const invalid = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const raw of models) {
+    const trimmed = raw.trim();
+    if (trimmed === "") continue;
+    const normalized = normalizeRoute(trimmed);
+    if (normalized === void 0) {
+      invalid.push(trimmed);
+      continue;
+    }
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      routes.push(normalized);
+    }
+  }
+  if (invalid.length > 0) {
+    return {
+      ok: false,
+      message: `Invalid model route(s): ${invalid.join(", ")}. Expected <provider>::<model>.`
+    };
+  }
   const next = await store.update((current) => ({
     ...current,
     host: { ...current.host, models: routes }
   }));
   return {
     ok: true,
-    message: routes.length === 0 ? "No models are shared." : `Sharing ${routes.length} model(s).`,
+    message: next.host.models.length === 0 ? "No models are shared." : `Sharing ${next.host.models.length} model(s).`,
     store: next
   };
 }
@@ -130410,7 +130813,7 @@ function createStandInOwnerPeer(ctx, interactions) {
 }
 
 // packages/plugin/src/cli.ts
-import { stat as stat12 } from "node:fs/promises";
+import { stat as stat13 } from "node:fs/promises";
 import { hostname as hostname5 } from "node:os";
 import { join as join23 } from "node:path";
 var QR_POLL_INTERVAL_MS = 2e3;
@@ -130652,7 +131055,7 @@ async function modelShareCommand(args, runtime) {
   }
   if (action === "borrow") {
     const [hostId, enabledArg, hostName] = rest;
-    if (hostId === void 0 || hostId.trim() === "") {
+    if (hostId === void 0 || hostId.trim() === "" || enabledArg !== void 0 && enabledArg !== "true" && enabledArg !== "false") {
       throw new CliUsageError("Usage: ds-harness-remote model-share borrow <hostId> [true|false] [hostName]");
     }
     return report(await setBorrowSource(store, hostId, enabledArg !== "false", hostName));
@@ -130741,7 +131144,7 @@ function terminalLink(url2, target3) {
 }
 async function exists3(path) {
   try {
-    await stat12(path);
+    await stat13(path);
     return true;
   } catch (error62) {
     if (error62 instanceof Error && "code" in error62 && error62.code === "ENOENT") return false;
@@ -130860,7 +131263,7 @@ function apply(ctx, entry = void 0) {
     const startActiveRuntime = async (activeContext) => {
       await disposePendingControl?.();
       disposePendingControl = void 0;
-      await activate(activeContext, readConfig, entryId);
+      await activate(activeContext, readConfig, entryId, false, ctx);
     };
     if (new TypertGatewaySwitch(gateway).supportsCarrier()) {
       return startActiveRuntime(runtimeContext);
@@ -130877,10 +131280,10 @@ function applyTuiHost(ctx, entry) {
     if (!new TypertGatewaySwitch(gateway).supportsCarrier()) {
       throw new Error("dsh-TUI Remote requires the official Typert Gateway carrier.");
     }
-    await activate(runtimeContext, readConfig, entryId, true);
+    await activate(runtimeContext, readConfig, entryId, true, ctx);
   });
 }
-async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
+async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, pluginCtx = ctx) {
   const settings = ctx.get("settings");
   const connection = ctx.get("connection");
   const logStore = createHostLogStore(ctx);
@@ -130975,11 +131378,47 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
   let startup;
   let replacement;
   let controlRuntime;
-  const lendingConcurrency = { active: 0 };
+  const lendingConcurrency = { active: 0, retained: 0, pending: 0, stagedBytes: 0 };
   let borrowCoordinator;
+  let startInitialBorrowCoordinator;
+  let stopLendingWatch;
+  const teardownModelShareCoordinators = () => {
+    try {
+      borrowCoordinator?.close();
+    } catch {
+    }
+    borrowCoordinator = void 0;
+    try {
+      stopLendingWatch?.();
+    } catch {
+    }
+    stopLendingWatch = void 0;
+  };
   let modelShareStore;
   const modelShareHosts = /* @__PURE__ */ new Set();
+  let liveHostControlEnabled;
+  let liveModelShareEnabled;
+  const isHostControlAllowed = () => {
+    if (liveHostControlEnabled === false || liveModelShareEnabled === false) return false;
+    try {
+      const current = resolveConfig(settingsBinding?.get() ?? readConfig());
+      return current.hostControl?.enabled !== false && current.modelShare.enabled;
+    } catch {
+      return (liveHostControlEnabled ?? true) && (liveModelShareEnabled ?? true);
+    }
+  };
+  const revokeAllModelShare = () => {
+    let revoked = 0;
+    for (const host of modelShareHosts) {
+      try {
+        revoked += host.revokeAll();
+      } catch {
+      }
+    }
+    return revoked;
+  };
   const applyLendingPolicy = (policy) => {
+    if (!isHostControlAllowed()) return revokeAllModelShare();
     let revoked = 0;
     for (const host of modelShareHosts) {
       try {
@@ -131025,6 +131464,13 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
     const schedule = safeGetService2(ctx, "schedule") ?? safeGetService2(rootContext(ctx), "schedule");
     const createRuntimes = (nextConfig) => {
       borrowCoordinator = void 0;
+      try {
+        stopLendingWatch?.();
+      } catch {
+      }
+      stopLendingWatch = void 0;
+      liveHostControlEnabled = nextConfig.hostControl?.enabled !== false;
+      liveModelShareEnabled = nextConfig.modelShare.enabled;
       const hostIdentities = new IdentityStore({
         directory: nextConfig.serverUrl === void 0 ? defaultIdentityDirectory : serverStorageDirectory(defaultIdentityDirectory, nextConfig.serverUrl, "host"),
         role: "host"
@@ -131032,6 +131478,11 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
       const modelShareEnabled = nextConfig.modelShare.enabled;
       const activeStore = new ModelShareStoreFile(defaultIdentityDirectory);
       modelShareStore = activeStore;
+      if (modelShareEnabled) {
+        stopLendingWatch = activeStore.watch((next) => {
+          applyLendingPolicy(next.host);
+        });
+      }
       const lendingFactory = modelShareEnabled ? (deviceId) => {
         const llm = ctx.get("llm", false);
         if (llm === void 0) return void 0;
@@ -131041,10 +131492,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
           logger2,
           deviceId,
           lendingConcurrency,
-          () => nextConfig.hostControl?.enabled !== false
-        );
-        host.attachEphemeralImagesTo(
-          safeGetService2(ctx, "attachments") ?? safeGetService2(rootContext(ctx), "attachments")
+          isHostControlAllowed
         );
         modelShareHosts.add(host);
         host.setClosedHook(() => {
@@ -131101,22 +131549,27 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
           nextClientRuntime.modelShareImageReader = (ref, signal) => attachmentReader.readImage(ref, signal);
         }
       }
-      const llmRegistry = ctx.get("llm", false);
-      if (modelShareEnabled && llmRegistry !== void 0 && nextClientRuntime !== void 0) {
-        borrowCoordinator = new BorrowerCoordinator({
-          llm: llmRegistry,
-          store: activeStore,
-          client: nextClientRuntime,
-          logger: logger2,
-          applyLendingPolicy,
-          isClosed: () => closed
-        });
-      }
-      return { runtime: nextRuntime, clientRuntime: nextClientRuntime };
+      const startBorrowCoordinator = () => {
+        if (closed) return;
+        const llmRegistry = ctx.get("llm", false);
+        if (modelShareEnabled && llmRegistry !== void 0 && nextClientRuntime !== void 0) {
+          borrowCoordinator = new BorrowerCoordinator({
+            llm: llmRegistry,
+            store: activeStore,
+            client: nextClientRuntime,
+            logger: logger2,
+            applyLendingPolicy,
+            isClosed: () => closed
+          });
+        }
+      };
+      return { runtime: nextRuntime, clientRuntime: nextClientRuntime, startBorrowCoordinator };
     };
     if (initialStorageError === void 0) {
-      ;
-      ({ runtime, clientRuntime } = createRuntimes(config2));
+      const created = createRuntimes(config2);
+      runtime = created.runtime;
+      clientRuntime = created.clientRuntime;
+      startInitialBorrowCoordinator = created.startBorrowCoordinator;
     }
     const syncOptionalService = (serviceName, value, owned) => {
       try {
@@ -131144,19 +131597,12 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
         await previousReplacement?.catch(() => void 0);
         if (closed) throw new Error("Remote plugin is closed");
         clientActive = false;
-        if (!next.modelShare?.enabled || next.hostControl?.enabled === false) {
-          for (const host of modelShareHosts) {
-            try {
-              host.revokeAll();
-            } catch {
-            }
-          }
+        liveHostControlEnabled = next.hostControl?.enabled !== false;
+        liveModelShareEnabled = next.modelShare.enabled;
+        if (!liveModelShareEnabled || !liveHostControlEnabled) {
+          revokeAllModelShare();
         }
-        try {
-          borrowCoordinator?.close();
-        } catch {
-        }
-        borrowCoordinator = void 0;
+        teardownModelShareCoordinators();
         const shutdown = await Promise.allSettled([clientRuntime?.close(), runtime?.close()]);
         const failure4 = shutdown.find((result) => result.status === "rejected");
         if (failure4?.status === "rejected") throw failure4.reason;
@@ -131169,12 +131615,14 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
           await fresh.clientRuntime?.start();
           if (closed) throw new Error("Remote plugin is closed");
         } catch (error62) {
+          teardownModelShareCoordinators();
           await Promise.allSettled([fresh.clientRuntime?.close(), fresh.runtime.close()]);
           throw error62;
         }
         runtime = fresh.runtime;
         clientRuntime = fresh.clientRuntime;
         clientActive = clientRuntime !== void 0;
+        fresh.startBorrowCoordinator();
         controlRuntime?.clearStartupFailure();
         hostServiceProvided = syncOptionalService("dsHarnessRemote", runtime, hostServiceProvided);
         if (clientRuntime !== void 0) {
@@ -131196,9 +131644,6 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
       pluginUpgrade,
       true,
       logStore,
-      // Appended PluginControlRuntime argument; the class declares no
-      // parameter for it upstream. Lazy so a server switch recreates the
-      // store and the control layer picks up the current coordinator.
       () => modelShareStore === void 0 ? void 0 : {
         store: modelShareStore,
         llm: ctx.get("llm", false),
@@ -131208,10 +131653,14 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
         // that lost authorization are aborted, so removing one model does
         // not disturb a reply using another.
         applyPolicy: applyLendingPolicy,
+        onHostControlChanged: (enabled) => {
+          liveHostControlEnabled = enabled;
+          if (!enabled) revokeAllModelShare();
+        },
         describe: () => ({
           // A Client runtime is the prerequisite for the borrow sync
           // transport; without it borrowed models can never appear.
-          syncAvailable: clientRuntime !== void 0,
+          syncAvailable: clientActive,
           sources: borrowCoordinator?.describe() ?? []
         })
       }
@@ -131234,6 +131683,24 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
     return;
   }
   await ctx.effect(async () => {
+    const disposeVolatileUpdate = pluginCtx.on?.("loader/volatile-update", () => {
+      let current;
+      try {
+        current = resolveConfig(settingsBinding?.get() ?? readConfig());
+      } catch {
+        return;
+      }
+      liveHostControlEnabled = current.hostControl?.enabled !== false;
+      liveModelShareEnabled = current.modelShare.enabled;
+      if (!liveModelShareEnabled || !liveHostControlEnabled) {
+        revokeAllModelShare();
+        return;
+      }
+      const activeStore = modelShareStore;
+      if (activeStore !== void 0) {
+        void activeStore.read().then((next) => applyLendingPolicy(next.host)).catch(() => void 0);
+      }
+    });
     const disposeControl = controlRuntime === void 0 || connection === void 0 ? void 0 : mountControlRoute(ctx, controlRuntime, connection, (error62) => {
       logger2.error("Remote control route registration failed", safeStartupError(error62));
     });
@@ -131246,6 +131713,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
           if (clientRuntime !== void 0) {
             await clientRuntime.start();
             clientActive = true;
+            startInitialBorrowCoordinator?.();
           } else {
             logger2.warn("client remote mode is unavailable", {
               serverConfigured: config2.serverUrl !== void 0,
@@ -131258,6 +131726,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
         if (connection !== void 0) updateChecker.start();
       } catch (error62) {
         clientActive = false;
+        teardownModelShareCoordinators();
         logger2.error("Remote plugin startup failed", safeStartupError(error62));
         controlRuntime?.setStartupFailure(error62);
         await Promise.allSettled([clientRuntime?.close(), runtime?.close()]);
@@ -131272,6 +131741,15 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
       } catch {
       }
       borrowCoordinator = void 0;
+      try {
+        stopLendingWatch?.();
+      } catch {
+      }
+      stopLendingWatch = void 0;
+      try {
+        disposeVolatileUpdate?.();
+      } catch {
+      }
       await disposeControl?.();
       await replacement?.catch(() => void 0);
       await clientRuntime?.close();

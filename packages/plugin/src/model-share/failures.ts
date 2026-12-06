@@ -52,7 +52,7 @@ export function explainHostRejection(error: unknown, hostName: string, hostId: s
   const detail = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
   const lower = detail.toLowerCase()
 
-  if (['TRANSPORT_CLOSED', 'CLIENT_CLOSED', 'RPC_TIMEOUT', 'CONNECTION_FAILED', 'CONNECTION_REPLACED', 'CANCELLED', 'TIMEOUT', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENOTFOUND'].includes(typeof remoteCode === 'string' ? remoteCode : '')
+  if (['HOST_OFFLINE', 'TRANSPORT_CLOSED', 'CLIENT_CLOSED', 'RPC_TIMEOUT', 'CONNECTION_FAILED', 'CONNECTION_REPLACED', 'CANCELLED', 'TIMEOUT', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENOTFOUND'].includes(typeof remoteCode === 'string' ? remoteCode : '')
     || lower.includes('cannot start after the remote client closed') || lower.includes('client closed') || lower.includes('socket hang up')) {
     return explainNotConnected(hostName, hostId)
   }

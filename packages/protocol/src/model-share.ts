@@ -139,7 +139,7 @@ export const sharedModelSchema = z.object({
   name: z.string().min(1).max(256),
   contextWindow: z.number().int().positive().optional(),
   maxTokens: z.number().int().positive().optional(),
-  reasoningEfforts: z.array(z.string().min(1).max(64)).optional(),
+  reasoningEfforts: z.array(z.string().min(1).max(64)).min(1).max(32).optional(),
   inputModalities: z.array(z.enum(['text', 'image'])).optional(),
 }).strict()
 
@@ -161,12 +161,12 @@ export const openRequestSchema = z.object({
   /** Opaque correlation id chosen by the borrower, echoed back in chunks. */
   streamId: z.string().min(1).max(128),
   /** Normalized conversation passed to the Host's local LLM service. */
-  messages: z.array(z.unknown()).min(1),
+  messages: z.array(z.unknown()).min(1).max(4096),
   system: z.string().optional(),
-  tools: z.array(z.unknown()).optional(),
-  temperature: z.number().optional(),
+  tools: z.array(z.unknown()).max(512).optional(),
+  temperature: z.number().finite().min(0).max(2).optional(),
   maxTokens: z.number().int().positive().optional(),
-  stop: z.array(z.string()).optional(),
+  stop: z.array(z.string().max(256)).max(64).optional(),
   reasoningEffort: z.string().min(1).max(64).optional(),
 }).strict()
 

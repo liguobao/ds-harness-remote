@@ -191,7 +191,7 @@ export class RemoteModelAdapter extends LlmAdapter {
   override async resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
     const entry = this.findModel(model)
     if (entry === undefined) return { provider, id: model, name: model }
-    return this.toModelInfo(provider, entry)
+    return this.toModelInfo(provider, entry, model)
   }
 
   override async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
@@ -226,16 +226,11 @@ export class RemoteModelAdapter extends LlmAdapter {
     return bare.length === 1 ? bare[0] : undefined
   }
 
-  private toModelInfo(provider: string, entry: SharedModel): LlmResolvedModelInfo {
-    // Show the lender-side provider in the name so users can tell models
-    // apart when several providers lend the same model (e.g. hy4flash-free
-    // from workbuddy and workbuddy-global). Applies to every borrowed model,
-    // not just the duplicates, for a consistent picker.
+  private toModelInfo(provider: string, entry: SharedModel, modelId = entry.id): LlmResolvedModelInfo {
     const sourceProvider = entry.provider || provider
     return {
       provider,
-      // Route key, unique across providers; entry.id is provider::model.
-      id: entry.id,
+      id: modelId,
       name: `${sourceProvider} / ${entry.name}`,
       ...(entry.inputModalities === undefined ? {} : { inputModalities: [...entry.inputModalities] }),
       ...(entry.contextWindow === undefined ? {} : { context: { contextWindow: entry.contextWindow } }),
@@ -374,18 +369,47 @@ export class RemoteModelAdapter extends LlmAdapter {
     }
     signal?.addEventListener('abort', onAbort, { once: true })
 
+    const classifyStartFailure = (error: unknown, duringOpen: boolean): StreamChunk => {
+      const code = (error as { code?: unknown } | null)?.code
+      const message = error instanceof Error ? error.message : String(error)
+      if (code === 'INVALID_MESSAGE' || code === 'UNSUPPORTED_CONTENT') {
+        return failureChunk(code, message)
+      }
+      const failure = explainHostRejection(error, this.transport.hostName, this.transport.hostId, route)
+      if (failure.code === 'BORROW_NOT_CONNECTED') {
+        this.transport.onStale?.('connection-failed')
+      } else if (duringOpen && (failure.code === 'BORROW_NOT_LENT' || failure.code === 'BORROW_MODEL_GONE')) {
+        this.transport.onStale?.('model-missing')
+      }
+      return failureChunk(failure.code, failure.message)
+    }
+
+    const hadRetainedImages = (options.messages as unknown[]).some(hasRetainedImage)
+    let messages: unknown[]
     try {
       // Only hop through the attachment pass when an image is actually present:
       // awaiting it unconditionally would delay `open` by a microtask and change
       // how a cancellation arriving during `open` is observed.
-      const messages = (options.messages as unknown[]).some(hasRetainedImage)
+      messages = hadRetainedImages
         ? await this.remapImageAttachments(options.messages as unknown[], streamId, signal)
         : options.messages as unknown[]
+    } catch (error: unknown) {
+      signal?.removeEventListener('abort', onAbort)
+      if (hadRetainedImages) void this.transport.close(streamId).catch(() => undefined)
+      if (aborted || signal?.aborted === true) {
+        yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'The call was cancelled by the borrower.' } } }
+        return
+      }
+      yield classifyStartFailure(error, false)
+      return
+    }
+
+    try {
       // Copying images can take a while; a cancel arriving during it only set
       // `aborted`, because `open` had not started yet. Re-check here so a
       // cancelled call never asks the Host to start a model request.
       if (aborted || signal?.aborted === true) {
-        if (opened) await this.transport.close(streamId).catch(() => undefined)
+        if (hadRetainedImages) void this.transport.close(streamId).catch(() => undefined)
         yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'The call was cancelled by the borrower.' } } }
         return
       }
@@ -403,15 +427,12 @@ export class RemoteModelAdapter extends LlmAdapter {
       opened = true
     } catch (error: unknown) {
       signal?.removeEventListener('abort', onAbort)
-      if (aborted) {
+      if (hadRetainedImages) void this.transport.close(streamId).catch(() => undefined)
+      if (aborted || signal?.aborted === true) {
         yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'The call was cancelled by the borrower.' } } }
         return
       }
-      // A rejection here usually means the lender tightened its rules; refresh
-      // the catalog right away, and say precisely why the call failed.
-      this.transport.onStale?.('model-missing')
-      const failure = explainHostRejection(error, this.transport.hostName, this.transport.hostId, route)
-      yield failureChunk(failure.code, failure.message)
+      yield classifyStartFailure(error, true)
       return
     }
 

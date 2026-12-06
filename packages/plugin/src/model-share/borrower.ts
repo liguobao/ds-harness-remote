@@ -103,6 +103,8 @@ export class BorrowerRuntime {
   private readonly registered = new Map<string, RegisteredHost>()
   /** Last sync outcome per Host, for the settings status line. */
   private readonly states = new Map<string, HostSyncState>()
+  /** Monotonic per-host sync epoch so slow older refreshes cannot overwrite newer state. */
+  private readonly hostEpochs = new Map<string, number>()
   private closed = false
 
   constructor(
@@ -111,15 +113,16 @@ export class BorrowerRuntime {
     private readonly logger?: SafeLogger,
   ) {}
 
-  /**
-   * Refresh one Host: ask what it lends, apply this machine's own selection,
-   * and register/update/withdraw the provider accordingly.
-   *
-   * `transport` is supplied by the borrower runtime already bound to `hostId`,
-   * so the adapter can issue `model.share.*` calls over the warm connection.
-   * `models` is not part of it: `reconcile` owns the catalog and hands the
-   * adapter its own accessor.
-   */
+  private bumpHostEpoch(hostId: string): number {
+    const next = (this.hostEpochs.get(hostId) ?? 0) + 1
+    this.hostEpochs.set(hostId, next)
+    return next
+  }
+
+  private isCurrentEpoch(hostId: string, epoch: number): boolean {
+    return !this.closed && this.hostEpochs.get(hostId) === epoch
+  }
+
   async refresh(
     hostId: string,
     hostName: string,
@@ -128,24 +131,12 @@ export class BorrowerRuntime {
     },
   ): Promise<void> {
     if (this.closed) return
-    /**
-     * Drop a transport that will not be registered.
-     *
-     * `list()` runs on the transport's own held connection, so a poll that ends
-     * without a provider leaves that connection open. When nothing was
-     * registered yet, `unregister` returns early and `activeHosts()` never
-     * reports the Host, so the connection would survive until the runtime
-     * shuts down. Release it here instead.
-     */
+    const epoch = this.bumpHostEpoch(hostId)
     const dropTransport = (): void => {
-      this.unregister(hostId)
-      try {
-        transport.release?.()
-      } catch {
-        // Releasing is best-effort; a failed close must not block the sync.
-      }
+      this.releaseIfUnregistered(hostId, transport)
     }
     const { borrower } = await this.store.read()
+    if (!this.isCurrentEpoch(hostId, epoch)) return
     const source = borrower.sources[hostId]
     if (source === undefined || !source.enabled) {
       this.states.set(hostId, { outcome: 'disabled' })
@@ -157,6 +148,7 @@ export class BorrowerRuntime {
     let incomplete = false
     try {
       const listed = await transport.list()
+      if (!this.isCurrentEpoch(hostId, epoch)) return
       if (!listed.enabled) {
         this.states.set(hostId, { outcome: 'host-disabled' })
         dropTransport()
@@ -165,6 +157,7 @@ export class BorrowerRuntime {
       lent = listed.models
       incomplete = listed.incomplete === true
     } catch (error: unknown) {
+      if (!this.isCurrentEpoch(hostId, epoch)) return
       // A Host that stopped answering must not leave a dead provider behind.
       this.logger?.warn('model-share: model list failed, withdrawing provider', {
         hostId,
@@ -175,22 +168,18 @@ export class BorrowerRuntime {
       return
     }
 
-    // The adapter only ever sees this bound object, so every optional hook the
-    // caller supplied has to be carried across or it dies here: `onStale` is
-    // how the adapter asks for an immediate resync, and `release` is how a
-    // withdrawal drops the transport's held connection.
     const bound: TransportLink = {
       hostId,
       hostName,
       ...(transport.onStale === undefined ? {} : { onStale: transport.onStale }),
       list: () => transport.list(),
-      ...(transport.copyImage === undefined ? {} : { copyImage: (ref, signal) => transport.copyImage!(ref, signal) }),
+      ...(transport.copyImage === undefined ? {} : { copyImage: (ref, streamId, signal) => transport.copyImage!(ref, streamId, signal) }),
       open: request => transport.open(request),
       drain: (streamId, waitMs) => transport.drain(streamId, waitMs),
       close: streamId => transport.close(streamId),
       ...(transport.release === undefined ? {} : { release: transport.release }),
     }
-    await this.reconcile(hostId, hostName, bound, lent, incomplete)
+    await this.reconcileWithEpoch(hostId, hostName, bound, lent, incomplete, epoch)
   }
 
   /**
@@ -202,9 +191,9 @@ export class BorrowerRuntime {
    * `list()` opened, so this releases it directly. Streams still running on a
    * previously registered transport are handled by `unregister`'s retire path.
    */
-  private releaseIfUnregistered(hostId: string, transport: TransportLink): void {
+  private releaseIfUnregistered(hostId: string, transport: Pick<BorrowTransport, 'release'>): void {
     if (this.registered.has(hostId)) {
-      this.unregister(hostId)
+      this.unregister(hostId, null)
       return
     }
     try {
@@ -231,7 +220,21 @@ export class BorrowerRuntime {
     incomplete = false,
   ): Promise<void> {
     if (this.closed) return
+    const epoch = this.bumpHostEpoch(hostId)
+    await this.reconcileWithEpoch(hostId, hostName, transport, models, incomplete, epoch)
+  }
+
+  private async reconcileWithEpoch(
+    hostId: string,
+    hostName: string,
+    transport: TransportLink,
+    models: readonly SharedModel[],
+    incomplete: boolean,
+    epoch: number,
+  ): Promise<void> {
+    if (!this.isCurrentEpoch(hostId, epoch)) return
     const { borrower } = await this.store.read()
+    if (!this.isCurrentEpoch(hostId, epoch)) return
     const source = borrower.sources[hostId]
     const providerId = providerIdForHost(hostId)
 
@@ -345,12 +348,14 @@ export class BorrowerRuntime {
       // the adapter is what notices a missing model or a dropped connection.
       onStale: reason => holder.current.onStale?.(reason),
       list: () => holder.current.list(),
-      // Follows `holder.current`, which is rebound on every reconcile, so a
-      // transport replaced later still routes image copying correctly.
-      copyImage: (ref, signal) => holder.current.copyImage?.(ref, signal)
-        ?? Promise.reject(new Error('This Host transport cannot copy images.')),
-      open: async request => {
+      copyImage: async (ref, streamId, signal) => {
         const link = holder.current
+        if (link.copyImage === undefined) throw new Error('This Host transport cannot copy images.')
+        if (!holder.streams.has(streamId)) holder.streams.set(streamId, link)
+        return link.copyImage(ref, streamId, signal)
+      },
+      open: async request => {
+        const link = holder.streams.get(request.streamId) ?? holder.current
         holder.streams.set(request.streamId, link)
         try { return await link.open(request) } catch (error) {
           holder.streams.delete(request.streamId)
@@ -391,7 +396,9 @@ export class BorrowerRuntime {
   }
 
   /** Withdraw one Host's provider. Safe to call when nothing is registered. */
-  unregister(hostId: string): void {
+  unregister(hostId: string, outcome: BorrowerSyncOutcome | null = 'disabled'): void {
+    this.bumpHostEpoch(hostId)
+    if (outcome !== null) this.states.set(hostId, { outcome })
     const existing = this.registered.get(hostId)
     if (existing === undefined) return
     try {
@@ -416,8 +423,8 @@ export class BorrowerRuntime {
   /** Withdraw everything; used on plugin unload. */
   close(): void {
     this.closed = true
-    this.states.clear()
     for (const hostId of [...this.registered.keys()]) this.unregister(hostId)
+    this.states.clear()
   }
 
   /** Hosts currently exposed in the local selector. */

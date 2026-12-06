@@ -191,7 +191,7 @@ export function apply(ctx: Context, entry: EntryConfig | ConfigShape | undefined
     const startActiveRuntime = async (activeContext: Context): Promise<void> => {
       await disposePendingControl?.()
       disposePendingControl = undefined
-      await activate(activeContext, readConfig, entryId)
+      await activate(activeContext, readConfig, entryId, false, ctx)
     }
     if (new TypertGatewaySwitch(gateway).supportsCarrier()) {
       return startActiveRuntime(runtimeContext)
@@ -214,7 +214,7 @@ export function applyTuiHost(
     if (!new TypertGatewaySwitch(gateway).supportsCarrier()) {
       throw new Error('dsh-TUI Remote requires the official Typert Gateway carrier.')
     }
-    await activate(runtimeContext, readConfig, entryId, true)
+    await activate(runtimeContext, readConfig, entryId, true, ctx)
   })
 }
 
@@ -223,6 +223,7 @@ async function activate(
   readConfig: () => ConfigInput,
   entryId: string,
   requireRemoteEvents = false,
+  pluginCtx: Context = ctx,
 ): Promise<void> {
   const settings = ctx.get('settings') as SettingsServiceLike | undefined
   const connection = ctx.get('connection') as HostConnectionHandle | undefined
@@ -334,13 +335,21 @@ async function activate(
   let controlRuntime: PluginControlRuntime | undefined
   // Lending shares concurrency across connections; borrowing is owned by a
   // coordinator bound to the current Client runtime.
-  const lendingConcurrency = { active: 0 }
+  const lendingConcurrency = { active: 0, retained: 0, pending: 0, stagedBytes: 0 }
   /**
    * Owns the borrow side for exactly one Client runtime: registrations,
    * transports, timer and file watcher. Replaced (and the previous one closed)
    * on a server switch so nothing outlives the runtime that created it.
    */
   let borrowCoordinator: BorrowerCoordinator | undefined
+  let startInitialBorrowCoordinator: (() => void) | undefined
+  let stopLendingWatch: (() => void) | undefined
+  const teardownModelShareCoordinators = () => {
+    try { borrowCoordinator?.close() } catch { /* best-effort */ }
+    borrowCoordinator = undefined
+    try { stopLendingWatch?.() } catch { /* best-effort */ }
+    stopLendingWatch = undefined
+  }
   /** Recreated on server switches, so the control layer resolves it lazily. */
   let modelShareStore: ModelShareStoreFile | undefined
   /**
@@ -349,6 +358,24 @@ async function activate(
    * that are already running instead of letting them finish in the background.
    */
   const modelShareHosts = new Set<ModelShareHost>()
+  let liveHostControlEnabled: boolean | undefined
+  let liveModelShareEnabled: boolean | undefined
+  const isHostControlAllowed = (): boolean => {
+    if (liveHostControlEnabled === false || liveModelShareEnabled === false) return false
+    try {
+      const current = resolveConfig(settingsBinding?.get() ?? readConfig())
+      return current.hostControl?.enabled !== false && current.modelShare.enabled
+    } catch {
+      return (liveHostControlEnabled ?? true) && (liveModelShareEnabled ?? true)
+    }
+  }
+  const revokeAllModelShare = (): number => {
+    let revoked = 0
+    for (const host of modelShareHosts) {
+      try { revoked += host.revokeAll() } catch { /* best-effort */ }
+    }
+    return revoked
+  }
   /**
    * Apply a policy to streams that are already running.
    *
@@ -358,6 +385,7 @@ async function activate(
    * that lost authorization are aborted.
    */
   const applyLendingPolicy = (policy: HostLendingPolicy): number => {
+    if (!isHostControlAllowed()) return revokeAllModelShare()
     let revoked = 0
     for (const host of modelShareHosts) {
       try { revoked += host.applyPolicy(policy) } catch { /* best-effort */ }
@@ -420,6 +448,10 @@ async function activate(
       // A new Client runtime owns a fresh borrow coordinator; the previous one
       // was already closed by the caller, so start from a clean slot here.
       borrowCoordinator = undefined
+      try { stopLendingWatch?.() } catch { /* best-effort */ }
+      stopLendingWatch = undefined
+      liveHostControlEnabled = nextConfig.hostControl?.enabled !== false
+      liveModelShareEnabled = nextConfig.modelShare.enabled
       const hostIdentities = new IdentityStore({
         directory: nextConfig.serverUrl === undefined
           ? defaultIdentityDirectory
@@ -431,27 +463,22 @@ async function activate(
       const modelShareEnabled = nextConfig.modelShare.enabled
       const activeStore = new ModelShareStoreFile(defaultIdentityDirectory)
       modelShareStore = activeStore
+      if (modelShareEnabled) {
+        stopLendingWatch = activeStore.watch(next => {
+          applyLendingPolicy(next.host)
+        })
+      }
       const lendingFactory = modelShareEnabled
         ? (deviceId: string) => {
             const llm = ctx.get('llm', false) as LlmLike | undefined
             if (llm === undefined) return undefined
-            // Lending piggybacks on the plugin's own "this machine may be
-            // controlled" switch rather than keeping a second allowlist: a
-            // device that refuses remote control must not hand out its models.
-            // Read live from config so toggling it applies without a restart.
             const host = new ModelShareHost(
               llm,
               activeStore,
               logger,
               deviceId,
               lendingConcurrency,
-              () => nextConfig.hostControl?.enabled !== false,
-            )
-            // Borrowed images are served from memory, so the provider path needs
-            // one seam into this machine's attachment service. Installed once per
-            // connection; a machine without the service simply lends no images.
-            host.attachEphemeralImagesTo(
-              (safeGetService(ctx, 'attachments') ?? safeGetService(rootContext(ctx), 'attachments')) as never,
+              isHostControlAllowed,
             )
             // Track it so disabling lending can revoke streams already running,
             // and drop it again when the connection closes so the registry only
@@ -520,26 +547,28 @@ async function activate(
         }
       }
 
-      // Borrow-side wiring: a provider appears in the local selector only when
-      // this machine enables the source and the Host still shares the model.
-      // The coordinator owns every piece with a lifetime (registrations,
-      // transports, timer, file watcher), so a server switch disposes them all.
-      const llmRegistry = ctx.get('llm', false) as LlmRegistryLike | undefined
-      if (modelShareEnabled && llmRegistry !== undefined && nextClientRuntime !== undefined) {
-        borrowCoordinator = new BorrowerCoordinator({
-          llm: llmRegistry,
-          store: activeStore,
-          client: nextClientRuntime,
-          logger,
-          applyLendingPolicy,
-          isClosed: () => closed,
-        })
+      const startBorrowCoordinator = () => {
+        if (closed) return
+        const llmRegistry = ctx.get('llm', false) as LlmRegistryLike | undefined
+        if (modelShareEnabled && llmRegistry !== undefined && nextClientRuntime !== undefined) {
+          borrowCoordinator = new BorrowerCoordinator({
+            llm: llmRegistry,
+            store: activeStore,
+            client: nextClientRuntime,
+            logger,
+            applyLendingPolicy,
+            isClosed: () => closed,
+          })
+        }
       }
 
-      return { runtime: nextRuntime, clientRuntime: nextClientRuntime }
+      return { runtime: nextRuntime, clientRuntime: nextClientRuntime, startBorrowCoordinator }
     }
     if (initialStorageError === undefined) {
-      ;({ runtime, clientRuntime } = createRuntimes(config))
+      const created = createRuntimes(config)
+      runtime = created.runtime
+      clientRuntime = created.clientRuntime
+      startInitialBorrowCoordinator = created.startBorrowCoordinator
     }
     const syncOptionalService = (
       serviceName: 'dsHarnessRemote' | 'dsHarnessRemoteClient',
@@ -571,20 +600,12 @@ async function activate(
         await previousReplacement?.catch(() => undefined)
         if (closed) throw new Error('Remote plugin is closed')
         clientActive = false
-        // The config may have switched lending off or withdrawn the ability to
-        // be controlled. Abort borrowed-model streams that lost authorization
-        // before tearing the runtimes down so a running reply ends
-        // deterministically rather than being cut off by the transport teardown.
-        if (!next.modelShare?.enabled || next.hostControl?.enabled === false) {
-          for (const host of modelShareHosts) {
-            try { host.revokeAll() } catch { /* best-effort */ }
-          }
+        liveHostControlEnabled = next.hostControl?.enabled !== false
+        liveModelShareEnabled = next.modelShare.enabled
+        if (!liveModelShareEnabled || !liveHostControlEnabled) {
+          revokeAllModelShare()
         }
-        // Tear down the borrow side that belongs to the outgoing Client
-        // runtime: its timer, file watcher, provider registrations and held
-        // connections must not survive into the new configuration.
-        try { borrowCoordinator?.close() } catch { /* best-effort */ }
-        borrowCoordinator = undefined
+        teardownModelShareCoordinators()
         // Stop both authorities before loading identities scoped to another Server.
         const shutdown = await Promise.allSettled([clientRuntime?.close(), runtime?.close()])
         const failure = shutdown.find(result => result.status === 'rejected')
@@ -598,12 +619,14 @@ async function activate(
           await fresh.clientRuntime?.start()
           if (closed) throw new Error('Remote plugin is closed')
         } catch (error) {
+          teardownModelShareCoordinators()
           await Promise.allSettled([fresh.clientRuntime?.close(), fresh.runtime.close()])
           throw error
         }
         runtime = fresh.runtime
         clientRuntime = fresh.clientRuntime
         clientActive = clientRuntime !== undefined
+        fresh.startBorrowCoordinator()
         controlRuntime?.clearStartupFailure()
         hostServiceProvided = syncOptionalService('dsHarnessRemote', runtime, hostServiceProvided)
         if (clientRuntime !== undefined) {
@@ -628,9 +651,6 @@ async function activate(
           pluginUpgrade,
           true,
           logStore,
-          // Appended PluginControlRuntime argument; the class declares no
-          // parameter for it upstream. Lazy so a server switch recreates the
-          // store and the control layer picks up the current coordinator.
           () => modelShareStore === undefined ? undefined : {
             store: modelShareStore,
             llm: ctx.get('llm', false) as LlmLike | undefined,
@@ -640,10 +660,14 @@ async function activate(
             // that lost authorization are aborted, so removing one model does
             // not disturb a reply using another.
             applyPolicy: applyLendingPolicy,
+            onHostControlChanged: (enabled: boolean) => {
+              liveHostControlEnabled = enabled
+              if (!enabled) revokeAllModelShare()
+            },
             describe: () => ({
               // A Client runtime is the prerequisite for the borrow sync
               // transport; without it borrowed models can never appear.
-              syncAvailable: clientRuntime !== undefined,
+              syncAvailable: clientActive,
               sources: borrowCoordinator?.describe() ?? [],
             }),
           },
@@ -669,6 +693,26 @@ async function activate(
   }
 
   await ctx.effect(async () => {
+    const disposeVolatileUpdate = (pluginCtx as {
+      on?: (event: string, listener: () => void) => (() => void) | undefined
+    }).on?.('loader/volatile-update', () => {
+      let current: ResolvedConfig
+      try {
+        current = resolveConfig(settingsBinding?.get() ?? readConfig())
+      } catch {
+        return
+      }
+      liveHostControlEnabled = current.hostControl?.enabled !== false
+      liveModelShareEnabled = current.modelShare.enabled
+      if (!liveModelShareEnabled || !liveHostControlEnabled) {
+        revokeAllModelShare()
+        return
+      }
+      const activeStore = modelShareStore
+      if (activeStore !== undefined) {
+        void activeStore.read().then(next => applyLendingPolicy(next.host)).catch(() => undefined)
+      }
+    })
     const disposeControl = controlRuntime === undefined || connection === undefined
       ? undefined
       : mountControlRoute(ctx, controlRuntime, connection, error => {
@@ -683,6 +727,7 @@ async function activate(
           if (clientRuntime !== undefined) {
             await clientRuntime.start()
             clientActive = true
+            startInitialBorrowCoordinator?.()
           } else {
             logger.warn('client remote mode is unavailable', {
               serverConfigured: config.serverUrl !== undefined,
@@ -697,6 +742,7 @@ async function activate(
         if (connection !== undefined) updateChecker.start()
       } catch (error) {
         clientActive = false
+        teardownModelShareCoordinators()
         logger.error('Remote plugin startup failed', safeStartupError(error))
         controlRuntime?.setStartupFailure(error)
         await Promise.allSettled([clientRuntime?.close(), runtime?.close()])
@@ -711,6 +757,9 @@ async function activate(
       // everything that needs disposing.
       try { borrowCoordinator?.close() } catch { /* best-effort */ }
       borrowCoordinator = undefined
+      try { stopLendingWatch?.() } catch { /* best-effort */ }
+      stopLendingWatch = undefined
+      try { disposeVolatileUpdate?.() } catch { /* best-effort */ }
       await disposeControl?.()
       await replacement?.catch(() => undefined)
       await clientRuntime?.close()

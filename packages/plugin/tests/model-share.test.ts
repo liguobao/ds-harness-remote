@@ -2,14 +2,16 @@
  * [model-sharing] Policy and routing invariants for the rule-based lending
  * format (`rules: [{models}]`).
  */
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type {
-  AdapterRegistrationHandle,
-  GenerateOptions,
-  LlmAdapter,
-  StreamChunk,
+import { Context } from '@deepseek-ai/cordis'
+import {
+  LlmRuntime,
+  type AdapterRegistrationHandle,
+  type GenerateOptions,
+  type LlmAdapter,
+  type StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -23,13 +25,15 @@ import {
   grantAllows,
   parseRouteKey,
   routeKey,
+  setHostSharedModels,
   type HostLendingPolicy,
 } from '../src/model-share/index.js'
 import { BorrowerRuntime, modelShareSyncDue, providerIdForHost, type LlmRegistryLike } from '../src/model-share/borrower.js'
 import { BorrowerCoordinator } from '../src/model-share/borrower-coordinator.js'
-import { ModelShareHost, type LlmLike } from '../src/model-share/host.js'
+import { ModelShareHost, type HostLendingBudget, type LlmLike } from '../src/model-share/host.js'
 import { RemoteModelAdapter } from '../src/model-share/adapter.js'
 import { explainHostRejection } from '../src/model-share/failures.js'
+import { ClientModeError } from '../src/client-runtime-contract.js'
 import { SafeLogger } from '../src/logging.js'
 import { modelShareChunkResponseSchema, type SharedModel } from '../src/model-share/protocol.js'
 
@@ -664,6 +668,7 @@ describe('host image intake', () => {
 
   function hostWith(allowed = true, sharing = { models: ['p::m'] }) {
     const llm: LlmLike = {
+      supportsRequestAttachments: true,
       listProviders: () => [],
       listModels: async () => [],
       resolveModelInfo: async (_p, id) => ({ id }),
@@ -732,6 +737,142 @@ describe('host image intake', () => {
     await expect(host.attach('a', { streamId: 's1', attachmentId: 'k', mediaType: 'image/png', data: '' }))
       .rejects.toThrow()
   })
+
+  it('bounds unopened staged attachments globally, carries staged bytes into open, and reclaims on close/TTL/closeAll', async () => {
+    const shared = { active: 0, retained: 0, stagedBytes: 0 }
+    const llm: LlmLike = {
+      supportsRequestAttachments: true,
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_p, id) => ({ id }),
+      stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } as StreamChunk },
+    }
+    const policy = { ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::m'] } }
+    const hostA = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'a', shared)
+    const hostB = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'b', shared)
+    try {
+      // 1. Unopened staged streams count toward the global 32-stream limit.
+      for (let i = 0; i < 32; i++) {
+        await hostA.attach('a', { streamId: `staged-${i}`, attachmentId: `staged-${i}:img`, mediaType: 'image/png', data: png })
+      }
+      await expect(hostB.attach('b', { streamId: 'staged-33', attachmentId: 'staged-33:img', mediaType: 'image/png', data: png }))
+        .rejects.toMatchObject({ code: 'RATE_LIMITED' })
+
+      // 2. Closing an unopened stream frees its staged slot and bytes immediately.
+      await hostA.close('a', { streamId: 'staged-0' })
+      await expect(hostB.attach('b', { streamId: 'staged-33', attachmentId: 'staged-33:img', mediaType: 'image/png', data: png }))
+        .resolves.toEqual({ attachmentId: 'staged-33:img' })
+
+      // 3. Staged bytes carry into open(), reject 20 MiB overflow before open, and reject attach after open.
+      hostA.closeAll()
+      hostB.closeAll()
+      expect(shared.retained).toBe(0)
+      expect(shared.stagedBytes).toBe(0)
+
+      const hostC = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'c', shared)
+      const eightMb = Buffer.alloc(8 * 1024 * 1024, 1).toString('base64')
+      await hostC.attach('c', { streamId: 'carry', attachmentId: 'carry:1', mediaType: 'image/png', data: eightMb })
+      await hostC.attach('c', { streamId: 'carry', attachmentId: 'carry:2', mediaType: 'image/png', data: eightMb })
+      await expect(hostC.attach('c', { streamId: 'carry', attachmentId: 'carry:3', mediaType: 'image/png', data: eightMb }))
+        .rejects.toMatchObject({ code: 'RATE_LIMITED' })
+      await hostC.open('c', {
+        modelId: 'p::m',
+        streamId: 'carry',
+        messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 'carry:1' } }] }],
+      })
+      await expect(hostC.attach('c', { streamId: 'carry', attachmentId: 'carry:4', mediaType: 'image/png', data: eightMb }))
+        .rejects.toMatchObject({ code: 'REQUEST_CONFLICT' })
+      hostC.closeAll()
+    } finally {
+      hostA.closeAll()
+      hostB.closeAll()
+    }
+  })
+
+  it('isolates per-request attachments, rejects non-canonical base64, overwrites, and forged refs, and projects offloaded images without Host local lookup', async () => {
+    const seenRequests: Array<{ messages: unknown[]; attachments?: { readImageRequest: Function; imageHostPath: Function } }> = []
+    const llm: LlmLike = {
+      supportsRequestAttachments: true,
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_p, id) => ({ id }),
+      stream: async function* (options) {
+        seenRequests.push({
+          messages: options.messages as unknown[],
+          attachments: options.attachments as { readImageRequest: Function; imageHostPath: Function } | undefined,
+        })
+        yield { type: 'finish', reason: { kind: 'stop' } } as StreamChunk
+      },
+    }
+    const policy = { ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::m'] } }
+    const host = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'a')
+    try {
+      // Non-canonical base64 rejected.
+      await expect(host.attach('a', { streamId: 's1', attachmentId: 's1:img', mediaType: 'image/png', data: '!!!bad\nbase64@@@' }))
+        .rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+
+      // Duplicate attachmentId overwrite on the same stream rejected.
+      await host.attach('a', { streamId: 's1', attachmentId: 's1:img', mediaType: 'image/png', data: png })
+      await expect(host.attach('a', { streamId: 's1', attachmentId: 's1:img', mediaType: 'image/png', data: png }))
+        .rejects.toMatchObject({ code: 'REQUEST_CONFLICT' })
+
+      // Stream 'a' vs 'a:b' prefix collision cannot delete 'a:b' image.
+      await host.attach('a', { streamId: 'a', attachmentId: 'a:img', mediaType: 'image/png', data: png })
+      await host.attach('a', { streamId: 'a:b', attachmentId: 'a:b:img', mediaType: 'image/png', data: png })
+      await host.close('a', { streamId: 'a' })
+
+      // Forged reference to another stream's attachment or Host local sha256 rejected on open (and reclaims staged bytes).
+      await expect(host.open('a', {
+        modelId: 'p::m',
+        streamId: 'a:b',
+        messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 's1:img' } }] }],
+      })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+
+      // Valid open on a fresh stream with both retained (s-valid:img) and offloaded (sha256:hostlocal) image.
+      await host.attach('a', { streamId: 's-valid', attachmentId: 's-valid:img', mediaType: 'image/png', data: png })
+      await host.open('a', {
+        modelId: 'p::m',
+        streamId: 's-valid',
+        messages: [{
+          role: 'user',
+          content: [
+            { type: 'image', attachment: { attachmentId: 'sha256:hostlocal', mediaType: 'image/png', bytes: 10, width: 1, height: 1 }, offloaded: true },
+            { type: 'image', attachment: { attachmentId: 's-valid:img', mediaType: 'image/png', bytes: 8, width: 1, height: 1 } },
+          ],
+        }],
+      })
+      await vi.waitFor(() => expect(seenRequests).toHaveLength(1))
+      const req = seenRequests[0]!
+      // Offloaded image was projected to text without calling Host local imageHostPath.
+      const msgContent = (req.messages[0] as { content: Array<{ type: string; text?: string }> }).content
+      expect(msgContent[0]?.type).toBe('text')
+      expect(msgContent[0]?.text).toContain('No local normalized image path is available')
+      // Request-scoped attachments only resolves this stream's image and returns undefined for imageHostPath.
+      expect(req.attachments?.imageHostPath({ attachmentId: 's-valid:img' })).toBeUndefined()
+      await expect(req.attachments?.readImageRequest({ attachmentId: 's1:img' }, { width: 100, height: 100, maxBytes: 1024 }))
+        .rejects.toMatchObject({ code: 'ATTACHMENT_NOT_FOUND' })
+    } finally {
+      host.closeAll()
+    }
+  })
+
+  it('fails closed when the local DSH LLM runtime lacks request-level attachment support', async () => {
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_p, id) => ({ id }),
+      stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } as StreamChunk },
+    }
+    const policy = { ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::m'] } }
+    const host = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'a')
+    await expect(host.attach('a', { streamId: 's1', attachmentId: 's1:img', mediaType: 'image/png', data: png }))
+      .rejects.toMatchObject({ code: 'UNSUPPORTED_CONTENT' })
+    await expect(host.open('a', {
+      modelId: 'p::m',
+      streamId: 's1',
+      messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 'sha256:forged' } }] }],
+    })).rejects.toMatchObject({ code: 'UNSUPPORTED_CONTENT' })
+  })
 })
 
 describe('lending concurrency', () => {
@@ -771,6 +912,49 @@ describe('lending concurrency', () => {
     finishRead({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::m'] } })
     await rejected
     expect(invoke).not.toHaveBeenCalled()
+  })
+
+  it('aborts a pending open when applyPolicy removes its model and wakes parked drain with cancelled finish', async () => {
+    let finishRead!: (value: ModelShareStore) => void
+    let readCount = 0
+    const read = vi.fn(() => new Promise<ModelShareStore>(resolve => {
+      readCount += 1
+      if (readCount === 1) finishRead = resolve
+      else resolve({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::other'] } })
+    }))
+    const invoke = vi.fn(async function* () {
+      yield { type: 'finish', reason: { kind: 'stop' } } as StreamChunk
+    })
+    const llm: LlmLike = { listProviders: () => [], listModels: async () => [], resolveModelInfo: async (_p, id) => ({ id }), stream: invoke }
+    const host = new ModelShareHost(llm, { read } as unknown as ModelShareStoreFile, undefined, 'a')
+    const opening = host.open('a', { modelId: 'p::m', streamId: 'pending-s', messages: [{}] })
+    const rejected = expect(opening).rejects.toThrow()
+    host.applyPolicy({ models: ['p::other'], maxConcurrent: 2 })
+    finishRead({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::m', 'p::other'] } })
+    await rejected
+    expect(invoke).not.toHaveBeenCalled()
+
+    // Now test parked drain returning done: true + finished: { reason: 'cancelled' } on revokeAll.
+    const neverEndingStore = { read: async () => ({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::other'] } }) }
+    const host2 = new ModelShareHost({
+      ...llm,
+      stream: async function* ({ signal }) {
+        await new Promise<void>(resolve => {
+          (signal as AbortSignal).addEventListener('abort', () => resolve(), { once: true })
+        })
+      },
+    }, neverEndingStore as unknown as ModelShareStoreFile, undefined, 'a')
+    await host2.open('a', { modelId: 'p::other', streamId: 'parked-s', messages: [{}] })
+    const parked = host2.drain('a', { streamId: 'parked-s', waitMs: 5000 })
+    await Promise.resolve()
+    host2.revokeAll()
+    await expect(parked).resolves.toEqual({
+      streamId: 'parked-s',
+      chunks: [],
+      done: true,
+      finished: { reason: 'cancelled' },
+    })
+    host2.closeAll()
   })
   it('bounds completed unread streams across connections until they are drained', async () => {
     const store = await temporaryStore()
@@ -1655,5 +1839,342 @@ describe('borrower releases connections that never became a provider', () => {
     expect(borrower.describeBorrower()[0]?.outcome).toBe('disabled')
     expect(release).toHaveBeenCalledTimes(1)
     borrower.close()
+  })
+
+  it('rejects invalid shared model routes in setHostSharedModels and avoids stale store.cache rollback', async () => {
+    const store = await temporaryStore()
+    const invalidResult = await setHostSharedModels(store, ['not-a-valid-route'])
+    expect(invalidResult.ok).toBe(false)
+    expect((await store.read()).host.models).toEqual([])
+
+    // Force an invalidation + concurrent slow read vs newer write:
+    const slowReadStore = new ModelShareStoreFile(store.path.slice(0, store.path.lastIndexOf(process.platform === 'win32' ? '\\' : '/')))
+    let releaseSlowRead!: () => void
+    const slowStarted = new Promise<void>(resolve => {
+      const origReadDisk = (slowReadStore as unknown as { readDisk: () => Promise<ModelShareStore> }).readDisk.bind(slowReadStore)
+      let first = true
+      ;(slowReadStore as unknown as { readDisk: () => Promise<ModelShareStore> }).readDisk = async () => {
+        if (!first) return origReadDisk()
+        first = false
+        resolve()
+        await new Promise<void>(r => { releaseSlowRead = r })
+        return { ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::stale'] } }
+      }
+    })
+    const pendingRead = slowReadStore.read()
+    await slowStarted
+    await slowReadStore.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::fresh'] } })
+    releaseSlowRead()
+    await pendingRead
+    expect((await slowReadStore.read()).host.models).toEqual(['p::fresh'])
+  })
+})
+
+describe('Unit 3: borrower signal propagation, sync ordering, and error classification', () => {
+  it('forwards AbortSignal through BorrowerRuntime copyImage to transport', async () => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, borrower: { sources: { 'host-1': { enabled: true, hostName: 'Host 1' } } } })
+    const adapters: LlmAdapter[] = []
+    const borrower = new BorrowerRuntime({
+      registerAdapter: (_p, adapter) => {
+        adapters.push(adapter)
+        const handle = (() => undefined) as unknown as AdapterRegistrationHandle
+        handle.replace = () => undefined
+        return handle
+      },
+    }, store)
+
+    let seenSignal: AbortSignal | undefined
+    let seenStreamId: string | undefined
+    await borrower.refresh('host-1', 'Host 1', {
+      hostId: 'host-1',
+      list: async () => ({ enabled: true, models: [{ id: 'p::m', provider: 'p', model: 'm', name: 'M', inputModalities: ['text', 'image'] }] }),
+      copyImage: async (ref, streamId, signal) => {
+        seenStreamId = streamId
+        seenSignal = signal
+        return { attachmentId: `${streamId}:${ref.attachmentId}`, mediaType: 'image/png', bytes: 10 }
+      },
+      open: async req => ({ streamId: req.streamId }),
+      drain: async () => ({ chunks: [{ type: 'finish', reason: { kind: 'stop' } } as StreamChunk], done: true }),
+      close: async () => undefined,
+    })
+
+    const ac = new AbortController()
+    for await (const _ of adapters[0]!.stream({
+      provider: providerIdForHost('host-1'),
+      model: 'p::m',
+      signal: ac.signal,
+      messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 'sha256:abc', mediaType: 'image/png', bytes: 10, width: 1, height: 1 } }] }],
+    } as unknown as GenerateOptions)) {
+      // consume
+    }
+    expect(seenStreamId).toMatch(/^ms-/)
+    expect(seenSignal).toBe(ac.signal)
+    borrower.close()
+  })
+
+  it('prevents slow stale list responses or failures from overwriting newer catalog and resists close races', async () => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, borrower: { sources: { 'host-1': { enabled: true, hostName: 'Host 1' } } } })
+    const currentCatalogs: SharedModel[][] = []
+    const adapters: LlmAdapter[] = []
+    const llm: LlmRegistryLike = {
+      registerAdapter: (_p, adapter) => {
+        adapters.push(adapter)
+        const handle = (() => undefined) as unknown as AdapterRegistrationHandle
+        handle.replace = () => undefined
+        return handle
+      },
+    }
+
+    let call = 0
+    let resolveSlow!: (v: { enabled: boolean; models: SharedModel[] }) => void
+    let rejectSlowFail!: (e: Error) => void
+    const slowGate = new Promise<{ enabled: boolean; models: SharedModel[] }>(r => { resolveSlow = r })
+    const slowFailGate = new Promise<{ enabled: boolean; models: SharedModel[] }>((_, rej) => { rejectSlowFail = rej })
+    const release = vi.fn()
+
+    const coordinator = new BorrowerCoordinator({
+      llm,
+      store,
+      client: {
+        createModelShareTransport: hostId => ({
+          hostId,
+          hostName: 'Host 1',
+          models: () => [],
+          list: async () => {
+            call += 1
+            if (call === 1) return slowGate
+            if (call === 2) return { enabled: true, models: [{ id: 'p::new', provider: 'p', model: 'new', name: 'New' }] }
+            if (call === 3) return slowFailGate
+            return { enabled: true, models: [{ id: 'p::latest', provider: 'p', model: 'latest', name: 'Latest' }] }
+          },
+          open: async req => ({ streamId: req.streamId }),
+          drain: async () => ({ chunks: [], done: true }),
+          close: async () => undefined,
+          release,
+        }),
+      },
+      applyLendingPolicy: () => 0,
+      isClosed: () => false,
+    })
+
+    // Wait for call #1 (initial sync) to park on slowGate, then trigger resync (#2).
+    await vi.waitFor(() => expect(call).toBe(1))
+    const resyncPromise = coordinator.resync()
+    resolveSlow({ enabled: true, models: [{ id: 'p::old', provider: 'p', model: 'old', name: 'Old' }] })
+    await resyncPromise
+    const modelsAfter12 = (await adapters[0]!.listModels(providerIdForHost('host-1'))).map(m => m.id)
+    expect(modelsAfter12).toEqual(['p::new'])
+
+    // Now start #3 (slow failure) while #4 succeeds after it; #3 failing must not unregister #4 or call release.
+    const staleFailSync = coordinator.resync()
+    await vi.waitFor(() => expect(call).toBe(3))
+    const freshSync = coordinator.resync()
+    await freshSync
+    rejectSlowFail(new Error('transient stale error'))
+    await staleFailSync
+    const modelsAfter34 = (await adapters[0]!.listModels(providerIdForHost('host-1'))).map(m => m.id)
+    expect(modelsAfter34).toEqual(['p::latest'])
+    expect(release).not.toHaveBeenCalled()
+    expect(currentCatalogs).toEqual([])
+    coordinator.close()
+
+    // Close during store.read() must not register an adapter after close() returns.
+    let resolveDelayedRead!: (s: ModelShareStore) => void
+    const delayedStore = {
+      read: () => new Promise<ModelShareStore>(r => { resolveDelayedRead = r }),
+      watch: () => () => undefined,
+    } as unknown as ModelShareStoreFile
+    const regsAfterClose: LlmAdapter[] = []
+    const borrower2 = new BorrowerRuntime({
+      registerAdapter: (_p, a) => {
+        regsAfterClose.push(a)
+        const h = (() => undefined) as unknown as AdapterRegistrationHandle
+        h.replace = () => undefined
+        return h
+      },
+    }, delayedStore)
+    const p = borrower2.reconcile('host-1', 'Host 1', {
+      hostId: 'host-1',
+      hostName: 'Host 1',
+      list: async () => ({ enabled: true, models: [] }),
+      open: async req => ({ streamId: req.streamId }),
+      drain: async () => ({ chunks: [], done: true }),
+      close: async () => undefined,
+    }, [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }])
+    borrower2.close()
+    resolveDelayedRead({ ...DEFAULT_STORE, borrower: { sources: { 'host-1': { enabled: true } } } })
+    await p
+    expect(regsAfterClose).toHaveLength(0)
+    expect(borrower2.activeHosts()).toEqual([])
+  })
+
+  it('classifies HOST_OFFLINE as BORROW_NOT_CONNECTED and avoids onStale("model-missing") on local image limit / UNSUPPORTED_CONTENT', async () => {
+    expect(explainHostRejection(new ClientModeError('HOST_OFFLINE', 'The selected Host is offline.', true), 'Host 1', 'h1', 'p::m')).toMatchObject({
+      code: 'BORROW_NOT_CONNECTED',
+    })
+
+    const onStale = vi.fn()
+    const adapterOffline = new RemoteModelAdapter({
+      hostId: 'h1',
+      hostName: 'Host 1',
+      models: () => [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }],
+      onStale,
+      list: async () => ({ enabled: true, models: [] }),
+      open: async () => { throw new ClientModeError('HOST_OFFLINE', 'The selected Host is offline.', true) },
+      drain: async () => ({ chunks: [], done: true }),
+      close: async () => undefined,
+    })
+    const offlineChunks: StreamChunk[] = []
+    for await (const c of adapterOffline.stream({ provider: 'remote-h1', model: 'p::m', messages: [{}] } as unknown as GenerateOptions)) {
+      offlineChunks.push(c)
+    }
+    expect(offlineChunks[0]).toMatchObject({ type: 'finish', reason: { kind: 'error', failure: { code: 'BORROW_NOT_CONNECTED' } } })
+    expect(onStale).toHaveBeenCalledWith('connection-failed')
+
+    onStale.mockClear()
+    const adapterImgErr = new RemoteModelAdapter({
+      hostId: 'h1',
+      hostName: 'Host 1',
+      models: () => [{ id: 'p::m', provider: 'p', model: 'm', name: 'M', inputModalities: ['text', 'image'] }],
+      onStale,
+      list: async () => ({ enabled: true, models: [] }),
+      copyImage: async () => { throw new ClientModeError('INVALID_MESSAGE', 'Image too big') },
+      open: async () => ({ streamId: 's' }),
+      drain: async () => ({ chunks: [], done: true }),
+      close: async () => undefined,
+    })
+    const imgChunks: StreamChunk[] = []
+    for await (const c of adapterImgErr.stream({
+      provider: 'remote-h1',
+      model: 'p::m',
+      messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 'sha256:1', mediaType: 'image/png', bytes: 1, width: 1, height: 1 } }] }],
+    } as unknown as GenerateOptions)) {
+      imgChunks.push(c)
+    }
+    expect(imgChunks[0]).toMatchObject({ type: 'finish', reason: { kind: 'error', failure: { code: 'INVALID_MESSAGE', message: 'Image too big' } } })
+    expect(onStale).not.toHaveBeenCalled()
+  })
+
+  it('preserves trailing blocks after offloaded images, rejects attach on open streams and revoked reads, updates store without watch lag, and resolves bare model names', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-ms-reg-fixes-'))
+    directories.push(dir)
+    const store = new ModelShareStoreFile(dir)
+    await store.write({ version: 1, host: { models: ['p::m1'], maxConcurrent: 2 }, borrower: { sources: { 'h1': { enabled: true } } } })
+
+    let seenMessages: unknown[] = []
+    const budget: HostLendingBudget = { active: 0, retained: 0, pending: 0, stagedBytes: 0 }
+    let releaseOpenStream!: () => void
+    const openStreamGate = new Promise<void>(resolve => { releaseOpenStream = resolve })
+    const hostLlm: LlmLike = {
+      listProviders: () => [{ id: 'p', name: 'P' }],
+      listModels: async () => [{ id: 'm1', name: 'M1', inputModalities: ['text', 'image'] }],
+      resolveModelInfo: async () => ({ id: 'm1', name: 'M1', inputModalities: ['text', 'image'] }),
+      supportsRequestAttachments: true,
+      async *stream(options) {
+        seenMessages = options.messages as unknown[]
+        await openStreamGate
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    }
+    const host = new ModelShareHost(hostLlm, store, undefined, 'peer-1', budget)
+    await host.open('peer-1', {
+      streamId: 's-offload-keep',
+      modelId: 'p::m1',
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'image', offloaded: true, attachment: { attachmentId: 'att-1', mediaType: 'image/png', bytes: 10, width: 2, height: 2 } },
+          { type: 'text', text: 'trailing text' },
+          { type: 'tool-result', toolCallId: 'tc-1', result: 'ok' },
+        ],
+      }],
+    })
+    // attach() onto an already opened stream must reject instead of leaking stagedBytes.
+    await expect(host.attach('peer-1', {
+      streamId: 's-offload-keep',
+      attachmentId: 's-offload-keep:img',
+      mediaType: 'image/png',
+      data: Buffer.from([1, 2, 3]).toString('base64'),
+    })).rejects.toMatchObject({ code: 'REQUEST_CONFLICT' })
+    releaseOpenStream()
+    await host.drain('peer-1', { streamId: 's-offload-keep', waitMs: 1_000 })
+    expect((seenMessages[0] as { content: unknown[] }).content).toHaveLength(3)
+    expect(host.concurrencySnapshot().stagedBytes).toBe(0)
+
+    // External disk edit is observed immediately on read() without waiting for 120ms watcher debounce.
+    await writeFile(join(dir, 'model-share.json'), JSON.stringify({
+      version: 1,
+      host: { models: [], maxConcurrent: 2 },
+      borrower: { sources: { h1: { enabled: true } } },
+    }), 'utf8')
+    expect((await host.listShared('peer-1')).enabled).toBe(false)
+
+    // attach() during slow store.read() fails closed if revokeAll() fires in-flight.
+    let releaseSlow!: () => void
+    const slowStore = {
+      read: () => new Promise(resolve => {
+        releaseSlow = () => resolve({ version: 1, host: { models: ['p::m1'], maxConcurrent: 2 }, borrower: { sources: {} } })
+      }),
+    } as unknown as ModelShareStoreFile
+    const slowHost = new ModelShareHost(hostLlm, slowStore, undefined, 'peer-1', budget)
+    const pendingAttach = slowHost.attach('peer-1', {
+      streamId: 's-toctou',
+      attachmentId: 's-toctou:img',
+      mediaType: 'image/png',
+      data: Buffer.from([1, 2, 3]).toString('base64'),
+    })
+    slowHost.revokeAll()
+    releaseSlow()
+    await expect(pendingAttach).rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
+    expect(slowHost.concurrencySnapshot().stagedBytes).toBe(0)
+
+    // Bare model resolution passes LlmRuntime.normalizeModelInfo without INVALID_MODEL_INFO,
+    // and unregister() marks outcome as 'disabled'.
+    const ctx = new Context()
+    const llm = new LlmRuntime(ctx)
+    const closeCalls: string[] = []
+    const borrower = new BorrowerRuntime(llm as never, store)
+    let copyCount = 0
+    const abortCtrl = new AbortController()
+    await borrower.reconcile('h1', 'Host 1', {
+      hostId: 'h1',
+      hostName: 'Host 1',
+      list: async () => ({ enabled: true, models: [{ id: 'p::m1', provider: 'p', model: 'm1', name: 'M1', inputModalities: ['text', 'image'] }] }),
+      copyImage: async () => {
+        copyCount += 1
+        if (copyCount === 2) {
+          abortCtrl.abort()
+          throw new Error('aborted')
+        }
+        return { attachmentId: 'ms:1', mediaType: 'image/png', bytes: 3 }
+      },
+      open: async req => ({ streamId: req.streamId }),
+      drain: async () => ({ chunks: [], done: true }),
+      close: async id => { closeCalls.push(id) },
+    }, [{ id: 'p::m1', provider: 'p', model: 'm1', name: 'M1', inputModalities: ['text', 'image'] }])
+    await expect(llm.resolveModelInfo(providerIdForHost('h1'), 'm1')).resolves.toMatchObject({ id: 'm1' })
+
+    for await (const _chunk of llm.stream({
+      provider: providerIdForHost('h1'),
+      model: 'p::m1',
+      signal: abortCtrl.signal,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'image', attachment: { attachmentId: 'sha256:1' as never, mediaType: 'image/png', bytes: 3, width: 1, height: 1 } },
+          { type: 'image', attachment: { attachmentId: 'sha256:2' as never, mediaType: 'image/png', bytes: 3, width: 1, height: 1 } },
+        ],
+      }],
+    })) { /* drain */ }
+    expect(closeCalls).toHaveLength(1)
+
+    borrower.unregister('h1')
+    expect(borrower.describeBorrower()).toEqual([{ hostId: 'h1', registered: false, modelCount: 0, outcome: 'disabled' }])
+    borrower.close()
+    host.closeAll()
+    slowHost.closeAll()
+    await ctx.fiber.dispose()
   })
 })

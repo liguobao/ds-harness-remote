@@ -14,7 +14,7 @@
  * No enable flag, no per-device grants and no per-model borrowing selection:
  * each of those would only duplicate what the list or the switch already says.
  */
-import type { ModelShareStore, ModelShareStoreFile } from './settings-store.js'
+import { normalizeRoute, type ModelShareStore, type ModelShareStoreFile } from './settings-store.js'
 
 export interface PolicyCommandResult {
   ok: boolean
@@ -33,16 +33,37 @@ export async function setHostSharedModels(
   store: ModelShareStoreFile,
   models: readonly string[],
 ): Promise<PolicyCommandResult> {
-  const routes = [...new Set(models.map(model => model.trim()).filter(model => model !== ''))]
+  const routes: string[] = []
+  const invalid: string[] = []
+  const seen = new Set<string>()
+  for (const raw of models) {
+    const trimmed = raw.trim()
+    if (trimmed === '') continue
+    const normalized = normalizeRoute(trimmed)
+    if (normalized === undefined) {
+      invalid.push(trimmed)
+      continue
+    }
+    if (!seen.has(normalized)) {
+      seen.add(normalized)
+      routes.push(normalized)
+    }
+  }
+  if (invalid.length > 0) {
+    return {
+      ok: false,
+      message: `Invalid model route(s): ${invalid.join(', ')}. Expected <provider>::<model>.`,
+    }
+  }
   const next = await store.update(current => ({
     ...current,
     host: { ...current.host, models: routes },
   }))
   return {
     ok: true,
-    message: routes.length === 0
+    message: next.host.models.length === 0
       ? 'No models are shared.'
-      : `Sharing ${routes.length} model(s).`,
+      : `Sharing ${next.host.models.length} model(s).`,
     store: next,
   }
 }

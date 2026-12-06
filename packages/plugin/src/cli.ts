@@ -324,7 +324,8 @@ async function modelShareCommand(args: readonly string[], runtime: CliRuntime): 
   }
   if (action === 'borrow') {
     const [hostId, enabledArg, hostName] = rest
-    if (hostId === undefined || hostId.trim() === '') {
+    if (hostId === undefined || hostId.trim() === ''
+      || (enabledArg !== undefined && enabledArg !== 'true' && enabledArg !== 'false')) {
       throw new CliUsageError('Usage: ds-harness-remote model-share borrow <hostId> [true|false] [hostName]')
     }
     return report(await setBorrowSource(store, hostId, enabledArg !== 'false', hostName))

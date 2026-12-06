@@ -5,8 +5,8 @@
  * per-source enablement. Both live in a single JSON document under the plugin
  * data directory so that a single file copy moves the whole feature.
  */
-import { watch } from 'node:fs'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdirSync, watch } from 'node:fs'
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { withIdentityLock } from '../identity-store.js'
 
@@ -68,7 +68,7 @@ export const DEFAULT_STORE: ModelShareStore = {
 }
 
 /** Model-route key shape: `provider::model`. */
-function normalizeRoute(value: unknown): string | undefined {
+export function normalizeRoute(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const route = value.trim()
   const separator = route.indexOf('::')
@@ -121,8 +121,23 @@ export function normalizeStore(input: unknown): ModelShareStore {
  * Small atomic JSON store. Writes go through `writeFile` + `rename` so a crash
  * never leaves a half-written policy behind.
  */
+interface FileStamp {
+  ino: bigint
+  size: bigint
+  mtimeNs: bigint
+  ctimeNs: bigint
+}
+
+function sameFileStamp(a: FileStamp | undefined, b: FileStamp | undefined): boolean {
+  if (a === undefined && b === undefined) return true
+  if (a === undefined || b === undefined) return false
+  return a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs
+}
+
 export class ModelShareStoreFile {
   private cache: ModelShareStore | undefined
+  private cacheStamp: FileStamp | undefined
+  private cacheEpoch = 0
   /** Active directory watcher and every callback it serves, if `watch()` was called. */
   private watcher: { listeners: Set<(store: ModelShareStore) => void>; stop: () => void } | undefined
 
@@ -132,10 +147,30 @@ export class ModelShareStoreFile {
     return join(this.directory, this.fileName)
   }
 
+  private async statStamp(): Promise<FileStamp | undefined> {
+    try {
+      const info = await stat(this.path, { bigint: true })
+      return { ino: info.ino, size: info.size, mtimeNs: info.mtimeNs, ctimeNs: info.ctimeNs }
+    } catch {
+      return undefined
+    }
+  }
+
   async read(): Promise<ModelShareStore> {
+    if (this.cache !== undefined) {
+      const currentStamp = await this.statStamp()
+      if (sameFileStamp(currentStamp, this.cacheStamp)) return this.cache
+    }
+    const epoch = this.cacheEpoch
+    const stamp = await this.statStamp()
+    const loaded = await this.readDisk()
+    if (this.cacheEpoch === epoch) {
+      this.cache = loaded
+      this.cacheStamp = stamp
+      return loaded
+    }
     if (this.cache !== undefined) return this.cache
-    this.cache = await this.readDisk()
-    return this.cache
+    return this.read()
   }
 
   private async readDisk(): Promise<ModelShareStore> {
@@ -176,7 +211,9 @@ export class ModelShareStoreFile {
     const temporary = `${path}.${process.pid}.tmp`
     await writeFile(temporary, `${JSON.stringify(normalized, undefined, 2)}\n`, 'utf8')
     await rename(temporary, path)
+    this.cacheEpoch += 1
     this.cache = normalized
+    this.cacheStamp = await this.statStamp()
     return normalized
   }
 
@@ -208,7 +245,9 @@ export class ModelShareStoreFile {
     const emit = (): void => {
       if (closed) return
       // Drop the cache so the reload sees the new bytes, not the old snapshot.
+      this.cacheEpoch += 1
       this.cache = undefined
+      this.cacheStamp = undefined
       void this.read().then(store => {
         if (closed) return
         // Snapshot: a listener may unsubscribe while the reload is in flight.
@@ -240,6 +279,7 @@ export class ModelShareStoreFile {
     try {
       const directory = this.directory
       const fileName = this.fileName
+      mkdirSync(directory, { recursive: true, mode: 0o700 })
       handle = watch(directory, { persistent: false }, (_event, changed) => {
         // `changed` is null on some platforms; a null name means "something in
         // this directory", which is good enough to trigger a reload.

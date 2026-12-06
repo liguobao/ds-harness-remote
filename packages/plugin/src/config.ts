@@ -163,6 +163,9 @@ export const entryConfigSchema: s<Config> = s.object({
     enabled: s.boolean(),
     binary: s.string(),
   }),
+  modelShare: s.object({
+    enabled: s.boolean(),
+  }),
   acp: s.object({ enabled: s.boolean(), backends: s.array(s.object({ id:s.string(), enabled:s.boolean(), command:s.string(), args:s.array(s.string()), cwd:s.string() })) }),
 })
 

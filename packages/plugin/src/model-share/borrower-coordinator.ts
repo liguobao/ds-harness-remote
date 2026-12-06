@@ -27,7 +27,7 @@ export interface BorrowerCoordinatorOptions {
   client: BorrowClient
   logger?: SafeLogger
   /** Aborts lending streams that lost authorization; owned by the lending side. */
-  applyLendingPolicy(policy: HostLendingPolicy): number
+  applyLendingPolicy?(policy: HostLendingPolicy): number
   /** False once the owning plugin is shutting down. */
   isClosed(): boolean
 }
@@ -38,7 +38,6 @@ export class BorrowerCoordinator {
   private readonly transports = new Map<string, BorrowTransport>()
   /** Sync throttle: a working source refreshes slowly, a failing one quickly. */
   private readonly lastSyncAt = new Map<string, number>()
-  private readonly lastSyncOk = new Map<string, boolean>()
   /** Hosts currently being resynced after a stale-catalog signal. */
   private readonly staleHosts = new Set<string>()
   private readonly timer: ReturnType<typeof setInterval>
@@ -49,10 +48,7 @@ export class BorrowerCoordinator {
     this.borrower = new BorrowerRuntime(options.llm, options.store, options.logger)
     // A policy edit is a user action: reflect it immediately rather than on the
     // next periodic tick.
-    this.stopWatching = options.store.watch(next => {
-      // A hand-edited file can remove a shared model or switch sharing off.
-      // Apply it to open streams: only those that lost authorization abort.
-      this.options.applyLendingPolicy(next.host)
+    this.stopWatching = options.store.watch(() => {
       void this.sync(true)
     })
     this.timer = setInterval(() => { void this.sync() }, MODEL_SHARE_SYNC_RETRY_MS)
@@ -80,48 +76,43 @@ export class BorrowerCoordinator {
   private async sync(force = false): Promise<void> {
     if (this.closed || this.options.isClosed()) return
     const { borrower: policy } = await this.options.store.read()
+    if (this.closed || this.options.isClosed()) return
 
     // Withdraw sources that are no longer configured, so disabling a source
     // takes effect without waiting for a restart.
     for (const hostId of this.borrower.activeHosts()) {
       if (policy.sources[hostId]?.enabled !== true) {
         this.borrower.unregister(hostId)
+        this.transports.delete(hostId)
         this.lastSyncAt.delete(hostId)
-        this.lastSyncOk.delete(hostId)
       }
     }
 
     const now = Date.now()
+    const statuses = new Map(this.borrower.describeBorrower().map(entry => [entry.hostId, entry]))
+    const tasks: Promise<void>[] = []
     for (const [hostId, source] of Object.entries(policy.sources)) {
       if (!source.enabled) continue
-      if (!force && !modelShareSyncDue(this.lastSyncAt.get(hostId), this.lastSyncOk.get(hostId), now)) continue
+      const lastOk = statuses.get(hostId)?.outcome !== 'failed'
+      if (!force && !modelShareSyncDue(this.lastSyncAt.get(hostId), lastOk, now)) continue
       this.lastSyncAt.set(hostId, now)
       const deviceName = source.hostName ?? hostId
-      // One transport per Host for the runtime's lifetime: it holds the
-      // borrowed-stream connection, so re-creating it every round would drop
-      // and re-establish that connection each time.
-      //
-      // A display-name change is *not* a reason to replace the transport: the
-      // connection and any reply streaming over it stay valid, and the name is
-      // carried per round into `refresh`/`reconcile` anyway. Replacing it would
-      // call `release()`, which closes the connection and aborts the stream.
       let transport = this.transports.get(hostId)
       if (transport === undefined) {
         transport = this.options.client.createModelShareTransport(hostId, deviceName)
         this.transports.set(hostId, transport)
       }
-      await this.borrower.refresh(hostId, deviceName, {
+      tasks.push(this.borrower.refresh(hostId, deviceName, {
         ...transport,
         onStale: reason => {
           this.options.logger?.info('model-share: stale catalog detected', { hostId, reason })
           this.resyncStale(hostId)
         },
-      }).then(() => {
-        this.lastSyncOk.set(hostId, this.borrower.describeBorrower().find(entry => entry.hostId === hostId)?.outcome !== 'failed')
       }).catch(() => {
-        this.lastSyncOk.set(hostId, false)
-      })
+        if (!this.closed) this.lastSyncAt.delete(hostId)
+      }))
     }
+    await Promise.all(tasks)
   }
 
   /** Refresh one Host immediately, collapsing concurrent stale signals. */
@@ -148,7 +139,6 @@ export class BorrowerCoordinator {
     }
     this.transports.clear()
     this.lastSyncAt.clear()
-    this.lastSyncOk.clear()
     this.staleHosts.clear()
     this.borrower.close()
   }

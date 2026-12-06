@@ -129,23 +129,23 @@ B 端 RemoteModelAdapter.stream()
   → 把块里的 attachmentId 换成带 stream 前缀的 id，再发 model.share.open
 ```
 
-借出方不写任何文件：字节存在该 stream 的内存记录里，provider 读图时由内存登记表提供，stream 释放时随之丢弃。
+借出方不写任何文件：字节存在该 stream 的内存记录里，由 `ModelShareHost` 构造**请求级** `RequestAttachmentStore` 经 `options.attachments` 传入 `ctx.llm.stream()`（不再全局包装或 monkey-patch `ctx.attachments`），stream 释放时随之丢弃。
 
 要点：
 
 - **借出端全程不落盘**：不写入附件库，也不产生临时文件。图片只在该次调用的内存中停留。
-- **id 带 stream 前缀**（`ms-<uuid>:<本地 attachmentId>`）：同一张图在两个并发借用调用里是两个不同条目，互不可见；借出方本机自己的图片 id 不带该前缀，永远不会命中登记表。
-- **只传模型需要的图片**：`offloaded === true` 的块在请求中已被省略，不传其字节。
+- **id 带 stream 前缀**（`ms-<uuid>:<本地 attachmentId>`）：同一张图在两个并发借用调用里是两个不同条目，互不可见；借出方本机自己的图片 id 不带该前缀，且每条流只允许读取自己登记并归属同设备的图片，无法越权引用其他流、其他设备或借出方本地附件。
+- **只传模型需要的图片**：`offloaded === true` 的块在请求中已被省略，不传其字节，借出端在 `open` 入口会先投影为文本占位，避免传给 provider。
 - **同一调用内只传一次**：同一张图在本轮消息里出现多次时只发送一次。
 - **不跨调用缓存**：借出方在 stream 结束时就释放字节，因此下一轮会重新发送。这是请求级存储的直接结果。
-- **超限时整次调用失败**，不丢弃部分图片——否则用户会误以为图片已被模型看到。单张上限 base64 12 MiB（约 9 MiB 原始），单次调用累计上限 20 MiB 原始字节，两端都校验。
-- **图片先于 `open` 到达**：借用端组装请求时先发图片、再 `open`。借出端允许为尚未开启的 stream 暂存字节并在 `open` 时认领；始终没有 `open` 时在连接关闭时清空。
-- **服务 provider 的方式**：借出端在附件服务的 `readImageRequest` 上装一次包装，按 id 路由到内存登记表，未命中则回落到本机真实存储，因此借出方自己的调用完全不受影响。
+- **全局与单次双重预算**：单张上限 base64 12 MiB（约 9 MiB 原始），单次调用累计上限 20 MiB 原始字节（两端校验，超限整次调用失败）；借出端全局未开流暂存上限 64 MiB，且 `retained + pending <= 32`，未开流 `attach` 60 秒空闲回收，防止暂存请求绕过预算或无限积累。
+- **图片先于 `open` 到达**：借用端组装请求时先发图片、再 `open`。借出端允许为尚未开启的 stream 暂存并在 `open` 时认领；准备与 `open` 阶段均传递 `AbortSignal`，取消、`open` 失败或连接关闭时立即清空暂存字节。
+- **显式请求级接口与 Fail-Closed 前置**：借出端仅当本地 `ctx.llm.supportsRequestAttachments === true` 时才接受跨设备图片，并通过 `options.attachments`（配合可选 `deriveRequestImage` 按路由 `target` 缩放编码）提供给 provider；`imageHostPath` 返回 `undefined`。在未提供请求级附件接口的旧版或锁定 DSH 运行时上，`attach` 与带图 `open` 直接以 `UNSUPPORTED_CONTENT` 拒绝，不会通过全局 monkey-patch 或本地落盘绕过。
 - **释放时机**：正常结束、provider 报错、借用方 `close`/取消、空闲超时回收、连接断开，全部走同一个 `release` 出口。
 
-### 已知限制
+### 上游 DSH 前置依赖
 
-provider 请求时只拿到图片的**原始尺寸**，不会按路由要求的 target 缩放或重编码。对常见截图尺寸足够；要严格匹配 provider 的尺寸与字节预算，需要上游 DSH 提供请求级附件读取入口，届时这层包装可整体移除。PR 中已将其列为前置依赖。
+真实 DSH provider（如 `DeepSeekAdapter`、`PiAiAdapter`）在锁定版本 `@deepseek-ai/dsh-llm@0.1.33` 中仍通过全局服务解析附件，尚未向 `GenerateOptions` 暴露 `attachments`（`supportsRequestAttachments`）。本插件已按最终请求级契约实现并在借出端做能力探测与 fail-closed 保护；端到端真实 provider 读图上线前，需合入上游 DSH 的最小前置改动（在 `GenerateOptions` / `LlmRuntime` 透传请求级 `attachments`、`supportsRequestAttachments: true` 与内存 `deriveRequestImage`）。
 
 
 - **准备过程响应取消**：读取与上传之间会检查取消信号，用户取消后不再继续处理剩余图片；发起 `open` 前也会再确认一次，不会让借出方启动已取消的调用。
@@ -213,9 +213,9 @@ packages/plugin/src/model-share/
 
 连接与生命周期的归属原则：
 
-- **共享连接的持有者是 `ModelShareHost`**（借出侧）与 `createModelShareTransport`（借用侧），后者把当前连接登记到 `borrowHeld`，供远程工具复用，避免同设备第二条连接挤掉流。
-- **借用侧的一切生命周期由 `BorrowerCoordinator` 拥有**：provider 注册、每个 Host 的 transport、同步定时器、store watcher。`close()` 是唯一出口，服务器切换与插件卸载都只调它。
-- **借出侧的每个 `ModelShareHost` 绑定一条已认证连接**，连接关闭时通过 `closeAll()` 的钩子从 `modelShareHosts` 注销，集合只保留活连接。
+- **同一 Host 的连接所有权归 `ClientModeRuntime` 的 `PeerConnectionSlot`**：模型借用、远程工作区/目录和远程工具按 `hostId` 共享同一物理连接与正在进行的拨号（`ui` / `borrow` / `tools` 引用计数租约），任一业务释放不影响仍在使用的其他业务，避免同设备重拨触发 Host `CONNECTION_REPLACED`。
+- **借用侧的一切生命周期由 `BorrowerCoordinator` 拥有**：provider 注册、每个 Host 的 transport、同步定时器、store watcher，`BorrowerRuntime` 按 Host 单调同步代次提交目录并拒绝关闭后的晚到响应。`close()` 是唯一出口，服务器切换与插件卸载都只调它。
+- **借出侧的每个 `ModelShareHost` 绑定一条已认证连接**：通过 `model-share.json` 监听、`hostControl` 回调与 `loader/volatile-update` 实时撤销已失去授权的流，连接关闭时通过 `closeAll()` 钩子清理未开流暂存、pending 打开与活动流并从 `modelShareHosts` 注销。
 
 ## 验证
 
@@ -224,7 +224,7 @@ pnpm install --frozen-lockfile
 pnpm --filter './packages/**' -r build
 cd packages/plugin
 pnpm exec tsc -p tsconfig.json --noEmit
-pnpm exec vitest run tests/model-share.test.ts tests/model-share-control.test.ts
+pnpm exec vitest run tests/model-share.test.ts tests/model-share-control.test.ts tests/model-share-e2e.test.ts
 cd ../..
 node scripts/verify-dsh-plugin.mjs
 ```

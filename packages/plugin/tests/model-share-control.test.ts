@@ -13,8 +13,9 @@ import type { ControlResult } from '../src/control-result.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ClientModeRuntime, HostAuthorizationControl } from '../src/client-runtime.js'
 import { CONTROL_RPC_PREFIX } from '../src/control-route.js'
-import { resolveConfig, type Config } from '../src/config.js'
+import { resolveConfig, entryConfigSchema, type Config } from '../src/config.js'
 import { PluginControlRuntime, type PluginSettingsBinding } from '../src/control-runtime.js'
+import { runCli } from '../src/cli.js'
 import type { LlmLike, LlmModelLike } from '../src/model-share/host.js'
 import {
   DEFAULT_STORE,
@@ -33,6 +34,7 @@ type ModelShareBinding = {
   store: ModelShareStoreFile
   llm?: LlmLike
   resync?(): Promise<void>
+  onHostControlChanged?(enabled: boolean): void
 }
 
 type Handler = (endpoint: string, payload: unknown, signal: AbortSignal) => Promise<ControlResult<unknown>>
@@ -97,6 +99,7 @@ async function runtime(options: {
   resync?: () => Promise<void>
   host?: HostAuthorizationControl
   client?: ClientModeRuntime
+  onHostControlChanged?: (enabled: boolean) => void
   omitBinding?: boolean
 } = {}): Promise<{ handler: Handler; store: ModelShareStoreFile; resync: ReturnType<typeof vi.fn> }> {
   const directory = await temporaryDirectory()
@@ -104,7 +107,12 @@ async function runtime(options: {
   const resync = vi.fn(async () => undefined)
   const binding: ModelShareBinding | undefined = options.omitBinding === true
     ? undefined
-    : { store, ...(options.llm === undefined ? {} : { llm: options.llm }), resync: options.resync ?? resync }
+    : {
+        store,
+        ...(options.llm === undefined ? {} : { llm: options.llm }),
+        resync: options.resync ?? resync,
+        ...(options.onHostControlChanged === undefined ? {} : { onHostControlChanged: options.onHostControlChanged }),
+      }
   const control = new PluginControlRuntime(
     resolveConfig(options.settings?.get() ?? {}),
     directory,
@@ -450,6 +458,58 @@ describe('model share peers', () => {
     expect((result.value as { peers: unknown }).peers).toEqual([
       { deviceId: 'offline-lender', name: 'Cached Name', online: false, connected: false, known: true },
     ])
+  })
+
+  it('preserves modelShare config when saving unrelated settings and validates CLI borrow boolean', async () => {
+    const storeDir = await temporaryDirectory()
+    const current: Config = { enabled: true, modelShare: { enabled: false } }
+    const settings = {
+      get: () => current,
+      replace: vi.fn(async (next: Config) => {
+        Object.assign(current, next)
+      }),
+    } satisfies PluginSettingsBinding
+    const { handler } = await runtime({ settings, store: new ModelShareStoreFile(storeDir) })
+    const res = await handler('settings.appearance.set', { sidebarEntry: 'compact' }, signal())
+    expect(res.ok).toBe(true)
+    expect(settings.replace).toHaveBeenCalledTimes(1)
+    expect((settings.replace.mock.calls[0]?.[0] as Config).modelShare).toEqual({ enabled: false })
+    expect(entryConfigSchema.dict).toHaveProperty('modelShare')
+
+    const dshHome = await temporaryDirectory()
+    const stdout: string[] = []
+    const stderr: string[] = []
+    const code = await runCli(['model-share', 'borrow', 'host-1', 'maybe'], {
+      env: { ...process.env, DSH_HOME: dshHome },
+      stdout: { write: (s: string) => { stdout.push(s); return true } } as never,
+      stderr: { write: (s: string) => { stderr.push(s); return true } } as never,
+    })
+    expect(code).not.toBe(0)
+  })
+
+  it('revokes model-share lending and persists hostControl disabled even if server revoke fails during host.authorization.set(false)', async () => {
+    const storeDir = await temporaryDirectory()
+    const current: Config = { enabled: true, hostControl: { enabled: true }, modelShare: { enabled: true } }
+    const settings = {
+      get: () => current,
+      replace: vi.fn(async (next: Config) => { Object.assign(current, next) }),
+    } satisfies PluginSettingsBinding
+    const onHostControlChanged = vi.fn()
+    const client = {
+      setHostAuthorization: vi.fn(async () => { throw new Error('server unreachable') }),
+      setHostControlEnabled: vi.fn(),
+    } as unknown as ClientModeRuntime
+    const { handler } = await runtime({
+      settings,
+      client,
+      store: new ModelShareStoreFile(storeDir),
+      onHostControlChanged,
+    })
+
+    const res = await handler('host.authorization.set', { enabled: false }, signal())
+    expect(res.ok).toBe(false)
+    expect(onHostControlChanged).toHaveBeenCalledWith(false)
+    expect(current.hostControl?.enabled).toBe(false)
   })
 })
 

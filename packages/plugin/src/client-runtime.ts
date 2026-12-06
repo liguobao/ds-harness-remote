@@ -72,14 +72,88 @@ import {
   modelShareOpenResponseSchema,
 } from './model-share/protocol.js'
 
+type PeerLeaseKind = 'ui' | 'borrow' | 'tools'
+
+interface PeerDialAttempt {
+  promise: Promise<ConnectedRemote>
+  controller: AbortController
+  waiters: Set<symbol>
+  uiWaiters: Set<symbol>
+}
+
+interface PeerConnectionSlot {
+  remote?: ConnectedRemote
+  dial?: PeerDialAttempt
+  leases: {
+    ui: boolean
+    borrow: number
+    tools: number
+  }
+}
+
+function isRemoteAlive(remote: ConnectedRemote): boolean {
+  return remote.client.getStats?.().connected !== false
+}
+
+function awaitWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    return Promise.reject(signal.reason instanceof Error
+      ? signal.reason
+      : new ClientModeError('CANCELLED', 'The Remote connection request was cancelled.'))
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(signal.reason instanceof Error
+        ? signal.reason
+        : new ClientModeError('CANCELLED', 'The Remote connection request was cancelled.'))
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      value => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      error => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      },
+    )
+  })
+}
+
 export class ClientModeRuntime {
-  private async connect(targetDeviceId: string, signal?: AbortSignal): Promise<ConnectedRemote> {
-    const lifetime = this.remoteLifetime.signal
-    const connectionSignal = signal === undefined ? lifetime : AbortSignal.any([lifetime, signal])
+  private getOrCreatePeerSlot(hostId: string): PeerConnectionSlot {
+    let slot = this.peerSlots.get(hostId)
+    if (slot === undefined) {
+      slot = { leases: { ui: false, borrow: 0, tools: 0 } }
+      this.peerSlots.set(hostId, slot)
+    }
+    return slot
+  }
+
+  private hasActiveSlotLeases(slot: PeerConnectionSlot): boolean {
+    return slot.leases.ui || slot.leases.borrow > 0 || slot.leases.tools > 0
+  }
+
+  private addSlotLease(slot: PeerConnectionSlot, lease: PeerLeaseKind): void {
+    if (lease === 'ui') slot.leases.ui = true
+    else if (lease === 'borrow') slot.leases.borrow += 1
+    else slot.leases.tools += 1
+  }
+
+  private async connect(
+    targetDeviceId: string,
+    signal?: AbortSignal,
+    options?: { background?: boolean; isBackground?: () => boolean },
+  ): Promise<ConnectedRemote> {
+    const connectionSignal = signal ?? this.remoteLifetime.signal
     connectionSignal.throwIfAborted()
     if (this.identity === undefined) await this.ensureIdentity()
-    const remote = await this.connection.connect(targetDeviceId, connectionSignal).catch(error => {
-      if (!connectionSignal.aborted && !this.connected && this.gatewaySwitch.status().target?.deviceId === targetDeviceId) {
+    const background = options?.isBackground?.() ?? options?.background ?? false
+    const remote = await (background
+      ? this.connection.connect(targetDeviceId, connectionSignal, { background: true })
+      : this.connection.connect(targetDeviceId, connectionSignal)).catch(error => {
+      if (!connectionSignal.aborted && !background && !this.connected && this.gatewaySwitch.status().target?.deviceId === targetDeviceId) {
         this.noteClientAuthFailure(error)
       }
       throw error
@@ -88,12 +162,190 @@ export class ClientModeRuntime {
       await remote.client.close().catch(() => undefined)
       throw new ClientModeError('CANCELLED', 'The Remote connection request was superseded or closed.')
     }
-    if (!remote.client.getStats().connected) {
+    if (!isRemoteAlive(remote)) {
       await remote.client.close().catch(() => undefined)
       throw new ClientModeError('TRANSPORT_CLOSED', 'The Remote connection closed before it became ready.', true)
     }
-    remote.client.onClose(error => this.handleRemoteClose(remote, error))
+    remote.client.onClose?.(error => this.handleRemoteClose(remote, error))
     return remote
+  }
+
+  private startPeerDial(hostId: string, slot: PeerConnectionSlot, background: boolean): PeerDialAttempt {
+    const controller = new AbortController()
+    const onSessionAbort = () => controller.abort(this.sessionLifetime.signal.reason)
+    this.sessionLifetime.signal.addEventListener('abort', onSessionAbort, { once: true })
+    const dial: PeerDialAttempt = {
+      controller,
+      waiters: new Set(),
+      uiWaiters: new Set(),
+      promise: undefined as never,
+    }
+    dial.promise = (async () => {
+      try {
+        const remote = await this.connect(hostId, controller.signal, {
+          background,
+          isBackground: () => background || dial.uiWaiters.size === 0,
+        })
+        if (controller.signal.aborted || this.closed || dial.waiters.size === 0) {
+          await remote.client.close().catch(() => undefined)
+          throw new ClientModeError('CANCELLED', 'The Remote connection request was superseded or closed.')
+        }
+        if (!isRemoteAlive(remote)) {
+          await remote.client.close().catch(() => undefined)
+          throw new ClientModeError('TRANSPORT_CLOSED', 'The Remote connection closed before it became ready.', true)
+        }
+        slot.remote = remote
+        return remote
+      } finally {
+        this.sessionLifetime.signal.removeEventListener('abort', onSessionAbort)
+        if (slot.dial === dial) slot.dial = undefined
+        if (slot.remote === undefined && slot.dial === undefined && !this.hasActiveSlotLeases(slot)) {
+          this.peerSlots.delete(hostId)
+        }
+      }
+    })()
+    // Keep background rejection observed when all callers cancel before settlement.
+    void dial.promise.catch(() => undefined)
+    return dial
+  }
+
+  private async acquirePeerSlot(
+    hostId: string,
+    lease: PeerLeaseKind,
+    signal?: AbortSignal,
+    options: { background?: boolean; uiProgress?: boolean } = {},
+  ): Promise<ConnectedRemote> {
+    const activeSignal = signal === undefined
+      ? this.sessionLifetime.signal
+      : AbortSignal.any([signal, this.sessionLifetime.signal])
+    while (true) {
+      activeSignal.throwIfAborted()
+      if (this.closed) throw new ClientModeError('CANCELLED', 'The Remote runtime is closed.')
+      const slot = this.getOrCreatePeerSlot(hostId)
+      if (slot.remote !== undefined && !isRemoteAlive(slot.remote)) {
+        slot.remote = undefined
+      }
+      if (slot.remote === undefined && this.connected?.target.deviceId === hostId && isRemoteAlive(this.connected)) {
+        slot.remote = this.connected
+        slot.leases.ui = true
+      }
+      if (slot.remote !== undefined) {
+        this.addSlotLease(slot, lease)
+        return slot.remote
+      }
+      let dial = slot.dial
+      if (dial === undefined) {
+        dial = this.startPeerDial(hostId, slot, options.background ?? false)
+        slot.dial = dial
+      }
+      const waiter = Symbol()
+      dial.waiters.add(waiter)
+      if (options.uiProgress) dial.uiWaiters.add(waiter)
+      let remote: ConnectedRemote
+      try {
+        remote = await awaitWithSignal(dial.promise, activeSignal)
+      } catch (error) {
+        dial.waiters.delete(waiter)
+        dial.uiWaiters.delete(waiter)
+        if (dial.waiters.size === 0) {
+          if (!dial.controller.signal.aborted) dial.controller.abort(error)
+          await this.closeUnleasedSlotRemote(hostId, slot)
+        }
+        throw error
+      }
+      dial.waiters.delete(waiter)
+      dial.uiWaiters.delete(waiter)
+      if (activeSignal.aborted || this.closed) {
+        await this.closeUnleasedSlotRemote(hostId, slot)
+        throw activeSignal.reason instanceof Error
+          ? activeSignal.reason
+          : new ClientModeError('CANCELLED', 'The Remote connection request was cancelled.')
+      }
+      if (slot.remote === remote && isRemoteAlive(remote)) {
+        this.addSlotLease(slot, lease)
+        return remote
+      }
+      await this.closeUnleasedSlotRemote(hostId, slot)
+    }
+  }
+
+  private async acquireUiCandidate(targetDeviceId: string, signal?: AbortSignal): Promise<ConnectedRemote> {
+    const uiSignal = signal === undefined
+      ? this.remoteLifetime.signal
+      : AbortSignal.any([this.remoteLifetime.signal, signal])
+    try {
+      return await this.acquirePeerSlot(targetDeviceId, 'tools', uiSignal, { background: false, uiProgress: true })
+    } catch (error) {
+      if (!this.connected && this.connectionProgress?.targetDeviceId === targetDeviceId) {
+        this.connectionProgressRun += 1
+        this.connectionProgress = undefined
+      }
+      if (!uiSignal.aborted && !this.closed && !this.connected && this.gatewaySwitch.status().target?.deviceId === targetDeviceId) {
+        this.noteClientAuthFailure(error)
+      }
+      throw error
+    }
+  }
+
+  private async closeUnleasedSlotRemote(hostId: string, slot: PeerConnectionSlot): Promise<void> {
+    if (slot.dial !== undefined || this.hasActiveSlotLeases(slot)) return
+    const idleRemote = slot.remote
+    slot.remote = undefined
+    this.peerSlots.delete(hostId)
+    if (idleRemote !== undefined) {
+      await idleRemote.client.close().catch(() => undefined)
+    }
+  }
+
+  private async releasePeerSlotLease(hostId: string, remote: ConnectedRemote, lease: PeerLeaseKind): Promise<void> {
+    const slot = this.peerSlots.get(hostId)
+    if (slot === undefined) {
+      if (this.connected !== remote) await remote.client.close()
+      return
+    }
+    if (slot.remote !== undefined && slot.remote !== remote) return
+    if (lease === 'ui') slot.leases.ui = false
+    else if (lease === 'borrow') slot.leases.borrow = Math.max(0, slot.leases.borrow - 1)
+    else slot.leases.tools = Math.max(0, slot.leases.tools - 1)
+    if (this.hasActiveSlotLeases(slot)) return
+    slot.remote = undefined
+    if (slot.dial === undefined) this.peerSlots.delete(hostId)
+    await remote.client.close()
+  }
+
+  private async releaseUiLease(previous: ConnectedRemote | undefined): Promise<void> {
+    if (previous === undefined) return
+    await this.releasePeerSlotLease(previous.target.deviceId, previous, 'ui')
+  }
+
+  private promoteUiConnection(next: ConnectedRemote): ConnectedRemote | undefined {
+    const previous = this.connected
+    this.connected = next
+    const slot = this.getOrCreatePeerSlot(next.target.deviceId)
+    slot.remote = next
+    slot.leases.ui = true
+    return previous === next ? undefined : previous
+  }
+
+  private async closeAllPeerConnections(resetSessionLifetime: boolean): Promise<void> {
+    this.sessionLifetime.abort(new ClientModeError('CANCELLED', 'The Remote session was closed.'))
+    if (resetSessionLifetime) this.sessionLifetime = new AbortController()
+    for (const notify of this.peerDropListeners.values()) {
+      for (const listener of notify) listener()
+    }
+    this.peerDropListeners.clear()
+    const closers: Promise<unknown>[] = [this.leaveRemote()]
+    for (const [hostId, slot] of Array.from(this.peerSlots.entries())) {
+      slot.dial?.controller.abort(new ClientModeError('CANCELLED', 'The Remote session was closed.'))
+      const remote = slot.remote
+      slot.remote = undefined
+      slot.leases = { ui: false, borrow: 0, tools: 0 }
+      this.peerSlots.delete(hostId)
+      if (remote !== undefined) closers.push(remote.client.close().catch(() => undefined))
+    }
+    const results = await Promise.allSettled(closers)
+    const failure = results.find(result => result.status === 'rejected')
+    if (failure?.status === 'rejected') throw failure.reason
   }
 
   async handleControl(endpoint: string, payload: unknown, signal: AbortSignal): Promise<ControlResult<unknown>> {
@@ -140,8 +392,11 @@ export class ClientModeRuntime {
   private connectionProgress?: ConnectionProgressState
   private connectionProgressRun = 0
   private closed = false
+  private sessionLifetime = new AbortController()
   private remoteLifetime = new AbortController()
   private selectionLifetime = new AbortController()
+  private readonly peerSlots = new Map<string, PeerConnectionSlot>()
+  private readonly peerDropListeners = new Map<ConnectedRemote, Set<() => void>>()
   private readonly reconnect: ClientReconnect
   private readonly featureProbePromises = new WeakMap<object, Promise<RemoteHostFeatures>>()
   private recoverable?: ConnectedRemote
@@ -156,25 +411,6 @@ export class ClientModeRuntime {
   }
   private readonly sessionTools = new RemoteSessionTools((hostId, signal, query) => this.withToolRemote(hostId, signal, query))
 
-  /**
-   * Host device id → the connection its borrowing transport is
-   * currently holding, if any.
-   *
-   * A peer Host keeps one connection per device and closes the previous one
-   * (`CONNECTION_REPLACED`) when a second arrives. Remote tool calls run while
-   * a borrowed reply is still streaming, so they must join the connection the
-   * stream is on instead of opening their own.
-   */
-  private readonly borrowHeld = new Map<string, () => ConnectedRemote | undefined>()
-
-  /**
-   * Reads one image from *this* machine's attachment store.
-   *
-   * Injected by the plugin runtime, which can reach the `attachments` service.
-   * `ClientModeRuntime` deliberately owns no service lookups, and model sharing
-   * needs the bytes locally only so they can be copied to the lending Host.
-   * The store validates the full reference, so it is passed through unchanged.
-   */
   modelShareImageReader?: (ref: { attachmentId: string; mediaType?: string }, signal?: AbortSignal) =>
     Promise<{ ref: { mediaType: string }; data: Uint8Array }>
 
@@ -184,132 +420,111 @@ export class ClientModeRuntime {
     return this.sessionTools.run(operation, args, signal)
   }
 
-  // transport factory + listing call for borrowed models.
-  /**
-   * A transport bound to one lending Host that **holds its
-   * connection across the whole borrowed stream**. `withToolRemote` would
-   * open and close a fresh background connection per RPC, and the Host keeps
-   * stream state per connection — drain on a new connection cannot find the
-   * stream opened on the previous one. The first call connects, the held
-   * connection serves open/drain/close for that stream, and `release()`
-   * closes it when the borrower's adapter is done.
-   */
   createModelShareTransport(hostId: string, hostName: string): BorrowTransport {
-    let held: { remote: ConnectedRemote; signal: AbortSignal } | undefined
-    let holding: Promise<{ remote: ConnectedRemote; signal: AbortSignal }> | undefined
+    let held: { remote: ConnectedRemote; controller: AbortController; unsubscribeDrop: () => void } | undefined
+    let acquiring: { promise: Promise<{ remote: ConnectedRemote; signal: AbortSignal }>; controller: AbortController } | undefined
     let generation = 0
     const streams = new Map<string, { remote: ConnectedRemote; signal: AbortSignal }>()
 
-    const acquire = async (): Promise<{ remote: ConnectedRemote; signal: AbortSignal }> => {
-      const closed = (): boolean => this.closed || this.remoteLifetime.signal.aborted
-      // Publishing the held connection here (not only at construction) keeps
-      // `borrowHeld` correct across the full lifecycle: after `release` the
-      // entry is gone, and the next acquisition of the *same* transport must
-      // re-register it. Otherwise a source that was disabled, whose Host went
-      // away, or whose catalog poll failed would reconnect and then be
-      // invisible to tool calls, which would open a competing connection and
-      // replace the stream.
-      const publish = (entry: { remote: ConnectedRemote; signal: AbortSignal }): { remote: ConnectedRemote; signal: AbortSignal } => {
-        this.borrowHeld.set(hostId, () => (held !== undefined && held.remote.client.getStats().connected ? held.remote : undefined))
-        return entry
-      }
-      // Reuse the warm UI connection when it already points at this Host.
-      if (this.connected?.target.deviceId === hostId) {
-        return { remote: this.connected, signal: this.remoteLifetime.signal }
-      }
-      // A held connection that dropped while idle must not be reused: the Host
-      // rejects any RPC started on a closed client.
-      if (held !== undefined) {
-        if (!held.remote.client.getStats().connected) held = undefined
-        else return publish(held)
-      }
-      // Drop a stale in-flight acquisition for the same reason. Recreating it
-      // is what makes a dropped connection recover on the next call instead of
-      // failing forever ("cannot start after the remote client closed").
-      if (holding !== undefined) {
-        const settled = await holding.catch(() => undefined)
-        if (settled !== undefined && settled.remote.client.getStats().connected) return publish(settled)
-        holding = undefined
+    const releaseHeld = (remote?: ConnectedRemote, releaseSlot = true): void => {
+      const target = remote ?? held?.remote
+      if (held !== undefined && (remote === undefined || held.remote === remote)) {
+        held.unsubscribeDrop()
+        held.controller.abort(new ClientModeError('CANCELLED', 'The borrowed-stream connection was released.'))
         held = undefined
       }
-      const acquiredGeneration = generation
-      holding = (async () => {
-        if (this.identity === undefined) await this.ensureIdentity()
-        const signal = this.remoteLifetime.signal
-        const remote = await this.connection.connect(hostId, signal, { background: true })
-        const entry = { remote, signal }
-        if (generation !== acquiredGeneration) {
-          await remote.client.close().catch(() => undefined)
+      if (releaseSlot && target !== undefined) {
+        void this.releasePeerSlotLease(hostId, target, 'borrow').catch(() => undefined)
+      }
+    }
+
+    const acquire = async (expectedGeneration?: number): Promise<{ remote: ConnectedRemote; signal: AbortSignal }> => {
+      const guardActive = (): void => {
+        if (this.closed || this.sessionLifetime.signal.aborted
+          || (expectedGeneration !== undefined && expectedGeneration !== generation)) {
           throw new ClientModeError('CANCELLED', 'The borrowed-stream connection was released.')
         }
-        if (!remote.client.getStats().connected) {
-          // Closed between connect() resolving and this point; do not cache it.
-          holding = undefined
-          throw new ClientModeError('TRANSPORT_CLOSED', 'The borrowed-stream connection closed during setup.', true)
-        }
-        held = entry
-        remote.client.onClose(() => {
-          if (held?.remote === remote) {
-            held = undefined
-            holding = undefined
+      }
+      guardActive()
+      if (held !== undefined) {
+        if (isRemoteAlive(held.remote) && this.peerSlots.get(hostId)?.remote === held.remote) {
+          return {
+            remote: held.remote,
+            signal: AbortSignal.any([this.sessionLifetime.signal, held.controller.signal]),
           }
-        })
-        return publish(entry)
-      })().catch(error => {
-        if (generation === acquiredGeneration) holding = undefined
-        throw closed() ? new ClientModeError('CANCELLED', 'The Remote runtime is closed.') : error
-      })
-      return holding
+        }
+        releaseHeld(held.remote, true)
+      }
+      if (acquiring !== undefined) {
+        const current = await acquiring.promise
+        guardActive()
+        return current
+      }
+      const acquiredGeneration = generation
+      const controller = new AbortController()
+      const acquireSignal = AbortSignal.any([this.sessionLifetime.signal, controller.signal])
+      const promise = (async () => {
+        const remote = await this.acquirePeerSlot(hostId, 'borrow', acquireSignal, { background: true })
+        if (generation !== acquiredGeneration || this.closed || this.sessionLifetime.signal.aborted) {
+          await this.releasePeerSlotLease(hostId, remote, 'borrow')
+          throw new ClientModeError('CANCELLED', 'The borrowed-stream connection was released.')
+        }
+        let listeners = this.peerDropListeners.get(remote)
+        if (listeners === undefined) {
+          listeners = new Set()
+          this.peerDropListeners.set(remote, listeners)
+        }
+        const onDrop = () => {
+          if (held?.remote === remote) releaseHeld(remote, false)
+        }
+        listeners.add(onDrop)
+        const unsubscribeDrop = () => {
+          const set = this.peerDropListeners.get(remote)
+          if (set === undefined) return
+          set.delete(onDrop)
+          if (set.size === 0) this.peerDropListeners.delete(remote)
+        }
+        held = { remote, controller, unsubscribeDrop }
+        return {
+          remote,
+          signal: AbortSignal.any([this.sessionLifetime.signal, controller.signal]),
+        }
+      })()
+      acquiring = { promise, controller }
+      try {
+        const result = await promise
+        guardActive()
+        return result
+      } finally {
+        if (acquiring?.promise === promise) acquiring = undefined
+      }
     }
 
     return {
       hostId,
       hostName,
       models: () => [],
-      /**
-       * Poll the catalog on the connection this transport already holds.
-       *
-       * `withToolRemote` would open a second connection to the same peer; the
-       * Host closes the previous connection for that device when it accepts a
-       * new one, which would abort a reply still streaming over `held`. The
-       * periodic sync calls this every 60s, so sharing the connection here is
-       * what keeps a long reply alive.
-       */
       list: async () => {
-        const connection = await acquire()
+        const callGeneration = generation
+        const connection = await acquire(callGeneration)
+        if (generation !== callGeneration) {
+          throw new ClientModeError('CANCELLED', 'The borrowed-stream connection was released.')
+        }
         const response = modelShareListResponseSchema.parse(
           await connection.remote.client.rpc('model.share.list', {}, connection.signal),
         )
         return response
       },
-      /**
-       * Register one image with the lending Host for a single stream.
-       *
-       * Attachment ids are handles into one machine's storage, so a reference
-       * created here is meaningless there. The bytes are sent instead and held
-       * in the Host's memory for the duration of `streamId`, which is what lets
-       * its provider read the picture without this machine writing anything to
-       * the Host's disk.
-       *
-       * The Host echoes our own id back rather than minting one: it stores
-       * nothing, so there is no Host-side identity to cite.
-       *
-       * It runs on the held connection for the same reason `list` does: a peer
-       * closes the previous connection for a device when another arrives, and
-       * that would abort a reply already streaming.
-       */
       copyImage: async (ref, streamId, signal) => {
+        const callGeneration = generation
         const read = this.modelShareImageReader
         if (read === undefined) {
           throw new ClientModeError('CANCELLED', 'This machine has no attachment store to read the image from.')
         }
-        // `readImage` takes the complete reference: it validates the id, format,
-        // byte count and dimensions against the stored object, so passing a bare
-        // id would be rejected.
         const stored = await read(ref as never, signal)
-        // Reject an over-size image here, where the limit and the reason are
-        // both known. Letting it reach the transport would surface as a generic
-        // message-limit error that says nothing about the picture.
+        if (generation !== callGeneration) {
+          throw new ClientModeError('CANCELLED', 'The borrowed-stream connection was released.')
+        }
         if (stored.data.byteLength > MODEL_SHARE_ATTACH_MAX_BYTES) {
           const limitMb = (MODEL_SHARE_ATTACH_MAX_BYTES / 1024 ** 2).toFixed(1)
           throw new ClientModeError(
@@ -318,29 +533,30 @@ export class ClientModeRuntime {
           )
         }
 
-        const connection = await acquire()
-        // The call is cancelled by either side: the caller's signal (this model
-        // call was abandoned) or the connection going away. A cancel while the
-        // RPC is in flight stops this side immediately.
+        const connection = await acquire(callGeneration)
+        if (generation !== callGeneration) {
+          throw new ClientModeError('CANCELLED', 'The borrowed-stream connection was released.')
+        }
         const attachSignal = signal === undefined
           ? connection.signal
           : AbortSignal.any([signal, connection.signal])
         signal?.throwIfAborted()
+        if (!streams.has(streamId)) streams.set(streamId, connection)
         const result = await connection.remote.client.rpc('model.share.attach', {
           streamId,
-          // Qualify the id with its stream so the Host's registry is scoped by
-          // call, not merely by the local attachment id: the same picture in two
-          // concurrent borrowed calls becomes two distinct entries.
           attachmentId: `${streamId}:${String(ref.attachmentId)}`,
           mediaType: stored.ref.mediaType,
           data: Buffer.from(stored.data).toString('base64'),
         }, attachSignal) as { attachmentId?: unknown; code?: unknown; message?: unknown }
+        if (generation !== callGeneration) {
+          streams.delete(streamId)
+          void connection.remote.client.rpc('model.share.close', { streamId }, this.sessionLifetime.signal).catch(() => undefined)
+          throw new ClientModeError('CANCELLED', 'The borrowed-stream connection was released.')
+        }
         if (typeof result?.attachmentId !== 'string') {
           const detail = typeof result?.message === 'string' ? ` ${result.message}` : ''
           throw new ClientModeError('INVALID_MESSAGE', `The lending Host could not accept the image.${detail}`)
         }
-        // Nothing was normalized on the Host, so our own metadata still describes
-        // exactly what was sent; only the id is what the Host will resolve.
         return {
           attachmentId: result.attachmentId,
           mediaType: stored.ref.mediaType,
@@ -349,22 +565,25 @@ export class ClientModeRuntime {
       },
       open: async request => {
         const openGeneration = generation
-        const connection = await acquire()
+        const connection = await acquire(openGeneration)
         if (generation !== openGeneration) throw new ClientModeError('CANCELLED', 'The borrowed-stream connection was released.')
         let result: unknown
         try {
           result = await connection.remote.client.rpc('model.share.open', request, connection.signal)
         } catch (error) {
-          void connection.remote.client.rpc('model.share.close', { streamId: request.streamId }, connection.signal).catch(() => undefined)
+          streams.delete(request.streamId)
+          void connection.remote.client.rpc('model.share.close', { streamId: request.streamId }, this.sessionLifetime.signal).catch(() => undefined)
           throw error
         }
         if (generation !== openGeneration) {
-          await connection.remote.client.rpc('model.share.close', { streamId: request.streamId }, connection.signal).catch(() => undefined)
+          streams.delete(request.streamId)
+          await connection.remote.client.rpc('model.share.close', { streamId: request.streamId }, this.sessionLifetime.signal).catch(() => undefined)
           throw new ClientModeError('CANCELLED', 'The borrowed-stream connection was released.')
         }
         const parsed = modelShareOpenResponseSchema.safeParse(result)
         if (!parsed.success || parsed.data.streamId !== request.streamId) {
-          void connection.remote.client.rpc('model.share.close', { streamId: request.streamId }, connection.signal).catch(() => undefined)
+          streams.delete(request.streamId)
+          void connection.remote.client.rpc('model.share.close', { streamId: request.streamId }, this.sessionLifetime.signal).catch(() => undefined)
           throw new ClientModeError('INVALID_MESSAGE', 'The lending Host returned an unexpected stream id.')
         }
         const response = parsed.data
@@ -383,21 +602,14 @@ export class ClientModeRuntime {
         streams.delete(streamId)
         if (connection !== undefined) await connection.remote.client.rpc('model.share.close', { streamId }, connection.signal).catch(() => undefined)
       },
-      /** Drop the held connection when the borrowing runtime withdraws. */
       release: () => {
-        const current = held
         generation += 1
-        held = undefined
-        holding = undefined
-        // Stop offering this connection to tool calls before closing it. The
-        // query reads `held`, which is already cleared, so a stale registration
-        // left by a newer transport for the same Host is never removed here.
-        this.borrowHeld.delete(hostId)
+        acquiring?.controller.abort(new ClientModeError('CANCELLED', 'The borrowed-stream connection was released.'))
         for (const [streamId, connection] of streams) {
-          void connection.remote.client.rpc('model.share.close', { streamId }, connection.signal).catch(() => undefined)
+          void connection.remote.client.rpc('model.share.close', { streamId }, this.sessionLifetime.signal).catch(() => undefined)
         }
         streams.clear()
-        void current?.remote.client.close().catch(() => undefined)
+        releaseHeld()
       },
     }
   }
@@ -696,7 +908,7 @@ export class ClientModeRuntime {
 
   async clearClientAuthorization(): Promise<void> {
     this.invalidateHostEnrollment()
-    const cleanup = this.leaveRemote()
+    const cleanup = this.closeAllPeerConnections(true)
     this.codexOpenedSessions.clear()
     this.acpOpenedSessions.clear()
     this.clearHistoryCaches()
@@ -766,30 +978,30 @@ export class ClientModeRuntime {
     }
     signal = this.beginSelection(signal)
     const lifetime = this.remoteLifetime.signal
-    const next = await this.connect(targetDeviceId, signal)
+    const next = await this.acquireUiCandidate(targetDeviceId, signal)
+    let previous: ConnectedRemote | undefined
     try {
       this.assertRemoteCompatible(next)
+      await this.closePreview()
+      if (signal.aborted || lifetime.aborted || this.closed) {
+        throw new ClientModeError('CANCELLED', 'The Remote connection request was superseded or closed.')
+      }
+      previous = this.promoteUiConnection(next)
+      this.connection.clearConnectionProgress(next.progressRunId)
+      this.pendingWorkspaceSelection = undefined
+      await this.closeCodexVirtual()
+      this.assertRemoteCurrent(next, signal)
+      await this.closeCursorVirtual()
+      this.assertRemoteCurrent(next, signal)
+      this.selectRemoteTarget(next)
     } catch (error) {
       this.connection.clearConnectionProgress(next.progressRunId)
-      await next.client.close().catch(() => undefined)
       throw error
+    } finally {
+      await this.releasePeerSlotLease(targetDeviceId, next, 'tools')
     }
-    const previous = this.connected
-    await this.closePreview()
-    if (signal.aborted || lifetime.aborted || this.closed) {
-      await next.client.close().catch(() => undefined)
-      throw new ClientModeError('CANCELLED', 'The Remote connection request was superseded or closed.')
-    }
-    this.connected = next
-    this.connection.clearConnectionProgress(next.progressRunId)
-    this.pendingWorkspaceSelection = undefined
-    await this.closeCodexVirtual()
-    this.assertRemoteCurrent(next, signal)
-    await this.closeCursorVirtual()
-    this.assertRemoteCurrent(next, signal)
-    this.selectRemoteTarget(next)
     await this.codexStreamBridge.closeCodexStreams(previous?.client)
-    await previous?.client.close().catch(() => undefined)
+    await this.releaseUiLease(previous).catch(() => undefined)
     this.logger.info('Harness target switched', { mode: 'remote', targetDeviceId: shortId(next.target.deviceId) })
     return this.status()
   }
@@ -872,43 +1084,20 @@ export class ClientModeRuntime {
   ): Promise<T> {
     this.assertHostAuthorizationForDeviceDiscovery()
     if (this.closed) throw new ClientModeError('CANCELLED', 'The Remote runtime is closed.')
-    const activeSignal = AbortSignal.any([signal, this.remoteLifetime.signal])
-    // A device has one Control connection. Opening a second connection with
-    // the same identity replaces the warm UI connection on the Server.
-    const shared = this.connected
-    if (shared?.target.deviceId === targetDeviceId) {
-      this.assertRemoteCurrent(shared, activeSignal)
-      const result = await query(shared, activeSignal)
-      this.assertRemoteCurrent(shared, activeSignal)
-      this.assertHostAuthorizationForDeviceDiscovery()
-      return result
-    }
-    // A borrowed reply may be streaming to this Host over the
-    // connection its transport holds. Joining that connection (instead of
-    // opening a competing one) keeps the stream alive: the Host would close it
-    // as soon as a second connection for this device arrived.
-    const borrowed = this.borrowHeld.get(targetDeviceId)?.()
-    if (borrowed !== undefined) {
-      const result = await query(borrowed, activeSignal)
-      activeSignal.throwIfAborted()
-      this.assertHostAuthorizationForDeviceDiscovery()
-      return result
-    }
-    if (this.identity === undefined) await this.ensureIdentity()
-    const remote = await this.connection.connect(targetDeviceId, activeSignal, { background: true })
-    let closing: Promise<void> | undefined
-    const close = () => closing ??= remote.client.close()
-    const onAbort = () => { void close().catch(() => undefined) }
-    activeSignal.addEventListener('abort', onAbort, { once: true })
+    const activeSignal = AbortSignal.any([signal, this.sessionLifetime.signal])
+    const wasUiAttached = this.connected?.target.deviceId === targetDeviceId
+    const remote = await this.acquirePeerSlot(targetDeviceId, 'tools', activeSignal, { background: true })
     try {
       activeSignal.throwIfAborted()
       const result = await query(remote, activeSignal)
       activeSignal.throwIfAborted()
+      if (wasUiAttached && (this.peerSlots.get(targetDeviceId)?.leases.borrow ?? 0) === 0) {
+        this.assertRemoteCurrent(remote, activeSignal)
+      }
       this.assertHostAuthorizationForDeviceDiscovery()
       return result
     } finally {
-      activeSignal.removeEventListener('abort', onAbort)
-      await close()
+      await this.releasePeerSlotLease(targetDeviceId, remote, 'tools')
     }
   }
 
@@ -1164,7 +1353,7 @@ export class ClientModeRuntime {
     this.started = false
     this.server.close?.()
     try {
-      await this.leaveRemote()
+      await this.closeAllPeerConnections(false)
     } finally {
       this.clearHistoryCaches()
       this.gatewaySwitch.restore()
@@ -1179,17 +1368,16 @@ export class ClientModeRuntime {
     this.remoteLifetime = new AbortController()
     const previous = this.connected
     this.connected = undefined
+    this.connectionProgressRun += 1
     this.connectionProgress = undefined
     this.pendingWorkspaceSelection = undefined
     this.gatewaySwitch.selectLocal()
-    // Detach authority synchronously. Closing the carrier also releases pending
-    // stream RPCs; one failed stream/preview must never skip carrier cleanup.
     const results = await Promise.allSettled([
       this.closeCodexVirtual(),
       this.closeCursorVirtual(),
       this.closePreview(),
       this.codexStreamBridge.closeCodexStreams(previous?.client),
-      previous?.client.close(),
+      this.releaseUiLease(previous),
     ])
     const failure = results.find(result => result.status === 'rejected')
     if (failure?.status === 'rejected') throw failure.reason
@@ -1454,30 +1642,29 @@ export class ClientModeRuntime {
     isCurrent?: () => boolean,
   ): Promise<ConnectedRemote> {
     const lifetime = this.remoteLifetime.signal
-    if (this.connected?.target.deviceId === targetDeviceId) return this.connected
+    if (this.connected?.target.deviceId === targetDeviceId && isRemoteAlive(this.connected)) return this.connected
     signal = this.beginSelection(signal)
-    const next = await this.connect(targetDeviceId, signal)
+    const next = await this.acquireUiCandidate(targetDeviceId, signal)
     const assertCurrent = (): void => {
       signal?.throwIfAborted()
       if (this.closed || lifetime.aborted || isCurrent?.() === false) {
         throw new ClientModeError('CANCELLED', 'The Remote connection request was superseded or closed.')
       }
     }
+    let previous: ConnectedRemote | undefined
     try {
-      // Reject a stale connection before it can detach a newer Host or restore
-      // authority after sign-out. Also fence the preview-close await below.
       assertCurrent()
       await this.closePreview()
       assertCurrent()
+      previous = this.promoteUiConnection(next)
+      this.connection.clearConnectionProgress(next.progressRunId)
     } catch (error) {
       this.connection.clearConnectionProgress(next.progressRunId)
-      await next.client.close().catch(() => undefined)
       throw error
+    } finally {
+      await this.releasePeerSlotLease(targetDeviceId, next, 'tools')
     }
-    const previous = this.connected
-    this.connected = next
-    this.connection.clearConnectionProgress(next.progressRunId)
-    await previous?.client.close().catch(() => undefined)
+    await this.releaseUiLease(previous).catch(() => undefined)
     return next
   }
 
@@ -1550,10 +1737,22 @@ export class ClientModeRuntime {
   }
 
   private handleRemoteClose(remote: ConnectedRemote, error?: Error): void {
+    const slot = this.peerSlots.get(remote.target.deviceId)
+    if (slot?.remote === remote) {
+      slot.remote = undefined
+      slot.leases = { ui: false, borrow: 0, tools: 0 }
+      if (slot.dial === undefined) this.peerSlots.delete(remote.target.deviceId)
+    }
+    const dropListeners = this.peerDropListeners.get(remote)
+    if (dropListeners !== undefined) {
+      this.peerDropListeners.delete(remote)
+      for (const listener of Array.from(dropListeners)) listener()
+    }
     if (this.connected !== remote) return
     const recover = this.recoverable === remote
     this.recoverable = undefined
     this.connected = undefined
+    this.connectionProgressRun += 1
     this.connectionProgress = undefined
     this.pendingWorkspaceSelection = undefined
     this.gatewaySwitch.disconnectRemote()
@@ -1562,23 +1761,20 @@ export class ClientModeRuntime {
       this.codexStreamBridge.closeCodexStreams(remote.client), remote.client.close(),
     ])
     this.logger.warn('remote Harness transport closed', { targetDeviceId: shortId(remote.target.deviceId) })
-    // CodeX/ACP have separate virtual workspace lifetimes; never replace them
-    // with Harness authority after a disconnect.
     if (!this.closed && this.gatewaySwitch.status().mode === 'remote') this.noteClientAuthFailure(error)
     if (!recover || this.closed) return
     this.reconnect.start(async signal => {
       await cleanup
       signal.throwIfAborted()
-      const next = await this.connect(remote.target.deviceId, signal)
+      const next = await this.acquireUiCandidate(remote.target.deviceId, signal)
       try {
         signal.throwIfAborted()
         this.selectRemoteTarget(next)
-        this.connected = next
+        this.promoteUiConnection(next)
         this.connection.clearConnectionProgress(next.progressRunId)
         this.recoveryGeneration += 1
-      } catch (error) {
-        await next.client.close().catch(() => undefined)
-        throw error
+      } finally {
+        await this.releasePeerSlotLease(remote.target.deviceId, next, 'tools')
       }
     }, error)
   }
