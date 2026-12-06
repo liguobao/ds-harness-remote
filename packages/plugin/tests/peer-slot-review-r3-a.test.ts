@@ -149,6 +149,46 @@ it('fresh same-host caller waits for cancelled dial and asynchronous stale close
   } finally { oldClose.resolve(undefined); await cleanup() }
 })
 
+it.each([false, true])('retires an unclaimed replacement after the last waiter cancels during handoff (stale lease: %s)', async oldLease => {
+  const { runtime, cleanup } = await setup()
+  const a = remote('old')
+  const b = remote('replacement')
+  const c = remote('next')
+  const stop = new AbortController()
+  let aConnected = true
+  let reads = 0
+  a.client.getStats = () => ({ connected: aConnected, mode: 'Relay' })
+  b.client.getStats = () => {
+    // Abort the only waiter once the replacement has connected but before it
+    // takes a lease, while the stale connection's close has not arrived yet.
+    if (++reads === 2) queueMicrotask(() => queueMicrotask(() => stop.abort(new Error('cancel at handoff'))))
+    return { connected: true, mode: 'Relay' }
+  }
+  const connect = vi.spyOn((runtime as any).connection, 'connect')
+  if (oldLease) connect.mockResolvedValueOnce(a)
+  connect.mockResolvedValueOnce(b).mockResolvedValueOnce(c)
+  const old = runtime.createModelShareTransport('host-1', 'host')
+  try {
+    if (oldLease) await old.list()
+    aConnected = false
+    const aborted = await runtime.setMode('remote', 'host-1', stop.signal).catch((error: unknown) => error)
+    expect((aborted as Error).message).toBe('cancel at handoff')
+    // The cancelled waiter was the only owner, so the unclaimed replacement is
+    // retired even while the stale connection still holds a lease. The stale
+    // connection's later close must not keep it alive or let it be reused.
+    expect(b.client.close).toHaveBeenCalledTimes(1)
+    a.drop()
+    old.release?.()
+    await new Promise(resolve => setImmediate(resolve))
+    expect(b.client.close).toHaveBeenCalledTimes(1)
+    expect(b.client.rpc).not.toHaveBeenCalled()
+    const later = runtime.createModelShareTransport('host-1', 'host')
+    await expect(later.list()).resolves.toEqual({ enabled: true, models: [] })
+    later.release?.()
+    expect(connect).toHaveBeenCalledTimes(oldLease ? 3 : 2)
+  } finally { await cleanup() }
+})
+
 function config(): ResolvedConfig {
   return {
     modelShare: { enabled: true },
