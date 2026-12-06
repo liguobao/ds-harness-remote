@@ -179,7 +179,37 @@ describe('model sharing connection ownership', () => {
       await runtime.close()
     }
   })
-
+  it('opens a directory on the borrowed connection while a stream is open', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-ms-dir-reuse-'))
+    directories.push(directory)
+    const runtime = new ClientModeRuntime(config(), new IdentityStore({ directory }), { bindIdentity: vi.fn() } as unknown as ClientServerApi, gatewayWithCarrier(), logger())
+    await runtime.start()
+    const rpc = vi.fn(async (method: string, params: { streamId?: string }) => {
+      if (method === 'model.share.open') return { streamId: params.streamId }
+      if (method === 'model.share.chunk') return { streamId: params.streamId, chunks: [], done: false }
+      if (method === 'model.share.list') return { enabled: true, models: [] }
+      if (method === 'harness.remote.call') return { ok: true, value: { path: '/srv', entries: [] } }
+      return { closed: true }
+    })
+    const background = {
+      target: { deviceId: 'host', name: 'Host', platform: 'linux', publicKey: 'pk', fingerprint: 'FP', trustedAt: 1 },
+      client: { rpc, getStats: () => ({ connected: true }), onClose: () => () => undefined, onEvent: () => () => undefined, close: vi.fn(async () => undefined) },
+      transport: {} as never,
+      features: { ...remoteHostFeatures(), remoteGateway: true, modelShare: true },
+    }
+    const connect = vi.spyOn((runtime as unknown as { connection: { connect: (...args: unknown[]) => Promise<unknown> } }).connection, 'connect')
+      .mockResolvedValue(background)
+    try {
+      const transport = runtime.createModelShareTransport('host', 'Host')
+      await transport.open({ modelId: 'p::m', streamId: 'stream', messages: [{}] })
+      await expect(runtime.listRemoteDirectory('host', '/srv', new AbortController().signal)).resolves.toMatchObject({ path: '/srv' })
+      expect(connect).toHaveBeenCalledTimes(1)
+      expect(background.client.close).not.toHaveBeenCalled()
+      transport.release?.()
+    } finally {
+      await runtime.close()
+    }
+  })
   it('re-registers the connection after release and reuse', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-ms-release-reuse-'))
     directories.push(directory)

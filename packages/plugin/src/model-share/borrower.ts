@@ -105,6 +105,8 @@ export class BorrowerRuntime {
   private readonly states = new Map<string, HostSyncState>()
   /** Monotonic per-host sync epoch so slow older refreshes cannot overwrite newer state. */
   private readonly hostEpochs = new Map<string, number>()
+  /** Latest transport release callback seen per Host so shared transports are not closed when superseded. */
+  private readonly latestTransportRelease = new Map<string, (() => void) | undefined>()
   private closed = false
 
   constructor(
@@ -132,11 +134,16 @@ export class BorrowerRuntime {
   ): Promise<void> {
     if (this.closed) return
     const epoch = this.bumpHostEpoch(hostId)
+    this.latestTransportRelease.set(hostId, transport.release)
+    const releaseStale = (): void => this.releaseIfSuperseded(hostId, transport)
     const dropTransport = (): void => {
       this.releaseIfUnregistered(hostId, transport)
     }
     const { borrower } = await this.store.read()
-    if (!this.isCurrentEpoch(hostId, epoch)) return
+    if (!this.isCurrentEpoch(hostId, epoch)) {
+      releaseStale()
+      return
+    }
     const source = borrower.sources[hostId]
     if (source === undefined || !source.enabled) {
       this.states.set(hostId, { outcome: 'disabled' })
@@ -148,7 +155,10 @@ export class BorrowerRuntime {
     let incomplete = false
     try {
       const listed = await transport.list()
-      if (!this.isCurrentEpoch(hostId, epoch)) return
+      if (!this.isCurrentEpoch(hostId, epoch)) {
+        releaseStale()
+        return
+      }
       if (!listed.enabled) {
         this.states.set(hostId, { outcome: 'host-disabled' })
         dropTransport()
@@ -157,7 +167,10 @@ export class BorrowerRuntime {
       lent = listed.models
       incomplete = listed.incomplete === true
     } catch (error: unknown) {
-      if (!this.isCurrentEpoch(hostId, epoch)) return
+      if (!this.isCurrentEpoch(hostId, epoch)) {
+        releaseStale()
+        return
+      }
       // A Host that stopped answering must not leave a dead provider behind.
       this.logger?.warn('model-share: model list failed, withdrawing provider', {
         hostId,
@@ -224,6 +237,16 @@ export class BorrowerRuntime {
     await this.reconcileWithEpoch(hostId, hostName, transport, models, incomplete, epoch)
   }
 
+  private releaseIfSuperseded(hostId: string, transport: Pick<BorrowTransport, 'release'>): void {
+    const activeRelease = this.latestTransportRelease.get(hostId) ?? this.registered.get(hostId)?.transport?.release
+    if (activeRelease !== undefined && activeRelease === transport.release) return
+    try {
+      transport.release?.()
+    } catch {
+      // Best-effort close; the sync still stops.
+    }
+  }
+
   private async reconcileWithEpoch(
     hostId: string,
     hostName: string,
@@ -232,9 +255,15 @@ export class BorrowerRuntime {
     incomplete: boolean,
     epoch: number,
   ): Promise<void> {
-    if (!this.isCurrentEpoch(hostId, epoch)) return
+    if (!this.isCurrentEpoch(hostId, epoch)) {
+      this.releaseIfSuperseded(hostId, transport)
+      return
+    }
     const { borrower } = await this.store.read()
-    if (!this.isCurrentEpoch(hostId, epoch)) return
+    if (!this.isCurrentEpoch(hostId, epoch)) {
+      this.releaseIfSuperseded(hostId, transport)
+      return
+    }
     const source = borrower.sources[hostId]
     const providerId = providerIdForHost(hostId)
 

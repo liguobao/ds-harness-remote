@@ -129644,6 +129644,8 @@ var BorrowerRuntime = class {
   states = /* @__PURE__ */ new Map();
   /** Monotonic per-host sync epoch so slow older refreshes cannot overwrite newer state. */
   hostEpochs = /* @__PURE__ */ new Map();
+  /** Latest transport release callback seen per Host so shared transports are not closed when superseded. */
+  latestTransportRelease = /* @__PURE__ */ new Map();
   closed = false;
   bumpHostEpoch(hostId) {
     const next = (this.hostEpochs.get(hostId) ?? 0) + 1;
@@ -129656,11 +129658,16 @@ var BorrowerRuntime = class {
   async refresh(hostId, hostName, transport) {
     if (this.closed) return;
     const epoch = this.bumpHostEpoch(hostId);
+    this.latestTransportRelease.set(hostId, transport.release);
+    const releaseStale = () => this.releaseIfSuperseded(hostId, transport);
     const dropTransport = () => {
       this.releaseIfUnregistered(hostId, transport);
     };
     const { borrower } = await this.store.read();
-    if (!this.isCurrentEpoch(hostId, epoch)) return;
+    if (!this.isCurrentEpoch(hostId, epoch)) {
+      releaseStale();
+      return;
+    }
     const source = borrower.sources[hostId];
     if (source === void 0 || !source.enabled) {
       this.states.set(hostId, { outcome: "disabled" });
@@ -129671,7 +129678,10 @@ var BorrowerRuntime = class {
     let incomplete = false;
     try {
       const listed = await transport.list();
-      if (!this.isCurrentEpoch(hostId, epoch)) return;
+      if (!this.isCurrentEpoch(hostId, epoch)) {
+        releaseStale();
+        return;
+      }
       if (!listed.enabled) {
         this.states.set(hostId, { outcome: "host-disabled" });
         dropTransport();
@@ -129680,7 +129690,10 @@ var BorrowerRuntime = class {
       lent = listed.models;
       incomplete = listed.incomplete === true;
     } catch (error62) {
-      if (!this.isCurrentEpoch(hostId, epoch)) return;
+      if (!this.isCurrentEpoch(hostId, epoch)) {
+        releaseStale();
+        return;
+      }
       this.logger?.warn("model-share: model list failed, withdrawing provider", {
         hostId,
         reason: "unavailable"
@@ -129734,10 +129747,24 @@ var BorrowerRuntime = class {
     const epoch = this.bumpHostEpoch(hostId);
     await this.reconcileWithEpoch(hostId, hostName, transport, models, incomplete, epoch);
   }
+  releaseIfSuperseded(hostId, transport) {
+    const activeRelease = this.latestTransportRelease.get(hostId) ?? this.registered.get(hostId)?.transport?.release;
+    if (activeRelease !== void 0 && activeRelease === transport.release) return;
+    try {
+      transport.release?.();
+    } catch {
+    }
+  }
   async reconcileWithEpoch(hostId, hostName, transport, models, incomplete, epoch) {
-    if (!this.isCurrentEpoch(hostId, epoch)) return;
+    if (!this.isCurrentEpoch(hostId, epoch)) {
+      this.releaseIfSuperseded(hostId, transport);
+      return;
+    }
     const { borrower } = await this.store.read();
-    if (!this.isCurrentEpoch(hostId, epoch)) return;
+    if (!this.isCurrentEpoch(hostId, epoch)) {
+      this.releaseIfSuperseded(hostId, transport);
+      return;
+    }
     const source = borrower.sources[hostId];
     const providerId = providerIdForHost(hostId);
     if (source === void 0 || !source.enabled) {
