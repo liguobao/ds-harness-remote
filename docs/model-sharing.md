@@ -129,7 +129,7 @@ B 端 RemoteModelAdapter.stream()
   → 把块里的 attachmentId 换成带 stream 前缀的 id，再发 model.share.open
 ```
 
-借出方不写任何文件：字节存在该 stream 的内存记录里，由 `ModelShareHost` 构造**请求级** `RequestAttachmentStore` 经 `options.attachments` 传入 `ctx.llm.stream()`（不再全局包装或 monkey-patch `ctx.attachments`），stream 释放时随之丢弃。
+借出方不写任何文件：字节存在该 stream 的内存记录里。目标接口是由 `ModelShareHost` 构造**请求级** `RequestAttachmentStore` 经 `options.attachments` 传入 `ctx.llm.stream()`（不全局包装或 monkey-patch `ctx.attachments`），stream 释放时随之丢弃；当前锁定 DSH 运行时尚未提供该入口，见下节。
 
 要点：
 
@@ -145,10 +145,20 @@ B 端 RemoteModelAdapter.stream()
 
 ### 上游 DSH 前置依赖
 
-真实 DSH provider（如 `DeepSeekAdapter`、`PiAiAdapter`）在锁定版本 `@deepseek-ai/dsh-llm@0.1.33` 中仍通过全局服务解析附件，尚未向 `GenerateOptions` 暴露 `attachments`（`supportsRequestAttachments`）。本插件已按最终请求级契约实现并在借出端做能力探测与 fail-closed 保护；端到端真实 provider 读图上线前，需合入上游 DSH 的最小前置改动（在 `GenerateOptions` / `LlmRuntime` 透传请求级 `attachments`、`supportsRequestAttachments: true` 与内存 `deriveRequestImage`）。
+锁定版本 `@deepseek-ai/dsh-llm@0.2.3-alpha.3` 的 `GenerateOptions` 没有 `attachments` 字段，`LlmRuntime` 也没有 `supportsRequestAttachments` 标记；provider 仍通过全局 `ctx.get('attachments')` 解析附件。因此本仓库实现了完整的借用/暂存/预算/取消链路，但借出端能力探测为 false，`attach` 与带图 `open` 以 `UNSUPPORTED_CONTENT` fail-closed，不会静默丢弃图片，也不会用 mock adapter 冒充真实视觉能力。
+
+解除跨设备图片共享的合并阻塞需要上游最小改动：
+
+1. `GenerateOptions` 增加可选的请求级 `attachments: RequestAttachmentStore`。
+2. `LlmRuntime` 增加 `supportsRequestAttachments: true`，并把该 store 透传到 provider 可读取的请求上下文（不得回退到全局服务）。
+3. provider adapter 在组装请求时优先从请求级 store 读取图片引用，支持内存中的 `deriveRequestImage`（按目标尺寸缩放/重编码），`imageHostPath` 返回 `undefined`。
+
+在满足上述接口且用真实 provider 完成端到端读图验证之前，跨设备图片共享保持阻塞；文本模型共享不受影响。
 
 
+- **取消贯穿整个生命周期**：取消可能发生在未连接、读图、上传、`open` 未返回、Host 读策略/等待权限、provider 运行中或读取增量时。借用端在任一阶段取消都会向承载该 stream 的已认证连接发送且只发送一次 `model.share.close`；Host 若尚未启动 provider 则不会启动，已启动则尽快中止，并在 provider 实际退出后才释放并发额度。取消幂等，不会波及其他 stream 或设备。
 - **准备过程响应取消**：读取与上传之间会检查取消信号，用户取消后不再继续处理剩余图片；发起 `open` 前也会再确认一次，不会让借出方启动已取消的调用。
+- **附件登记响应取消**：`attach` 在等待 Host 读取策略期间若收到 `close`、权限回收或整机关闭，恢复后不会提交暂存图片；未开流的暂存仍按 60 秒空闲租约回收。
 - **不改写调用方数据**：消息数组与图片块按写时复制处理。
 - **同一消息的多张图片全部改写**，不会只保留最后一张。
 - 借出方关闭「允许被控」时该接口同样返回 `PERMISSION_DENIED`，与目录和调用保持一致。
