@@ -159,6 +159,15 @@ export class ClientModeRuntime {
     return leases !== undefined && (leases.ui || leases.borrow > 0 || leases.tools > 0)
   }
 
+  // Whether a single connection instance must stay open. Ownership is per
+  // instance: another connection's leases in the slot never keep this one alive,
+  // and this one's own leases never justify closing a sibling.
+  private connectionOwned(slot: PeerConnectionSlot, remote: ConnectedRemote): boolean {
+    return this.connectionHasLease(slot, remote)
+      || this.connected === remote
+      || (slot.dial !== undefined && slot.remote === remote && slot.dial.waiters.size > 0)
+  }
+
   private hasBorrowLease(slot: PeerConnectionSlot | undefined): boolean {
     if (slot === undefined) return false
     for (const leases of slot.leases.values()) {
@@ -433,8 +442,13 @@ export class ClientModeRuntime {
   }
 
   private async closeUnleasedSlotRemote(hostId: string, slot: PeerConnectionSlot): Promise<void> {
-    if (slot.dial !== undefined || this.hasActiveSlotLeases(slot)) return
+    // A dial still owns the delivered connection until every waiter has left.
+    if (slot.dial !== undefined) return
     const idleRemote = slot.remote
+    // Keep the slot's connection only while this instance still has users.
+    // Sibling connections' leftover leases decide the slot registration below,
+    // never whether this instance is retired.
+    if (idleRemote !== undefined && this.connectionOwned(slot, idleRemote)) return
     slot.remote = undefined
     if (this.peerSlots.get(hostId) !== slot) {
       // The slot was replaced while this task was in flight; it must not remove
@@ -444,7 +458,8 @@ export class ClientModeRuntime {
       }
       return
     }
-    this.peerSlots.delete(hostId)
+    // The registration is needed only while some connection still holds a lease.
+    if (!this.hasActiveSlotLeases(slot)) this.peerSlots.delete(hostId)
     if (idleRemote !== undefined) {
       await idleRemote.client.close().catch(() => undefined)
     }
@@ -467,8 +482,7 @@ export class ClientModeRuntime {
       else leases.tools = Math.max(0, leases.tools - 1)
       if (!leases.ui && leases.borrow === 0 && leases.tools === 0) slot.leases.delete(remote)
     }
-    if (this.connectionHasLease(slot, remote) || this.connected === remote
-      || (slot.dial !== undefined && slot.remote === remote && slot.dial.waiters.size > 0)) {
+    if (this.connectionOwned(slot, remote)) {
       // This connection instance still has users: a lease, the UI attachment,
       // or a delivered dial that a waiter has not claimed yet. A re-pointed
       // slot's other connections never decide whether this one stays open.
