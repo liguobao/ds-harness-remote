@@ -42,6 +42,8 @@ const KEY_THEME_TINT = 'dshremote.themeTint.v1';
 const KEY_PET = 'dshremote.pet.v1';
 /** 已发送文本里的 Key/Token 默认打码。 */
 const KEY_SECRET_MASK = 'dshremote.secretMask.v1';
+/** 连接方式：0 自动 / 1 TURN 优先 / 2 仅服务器中继（与 Android 三档一致）。 */
+const KEY_TRANSPORT_PREFERENCE = 'dshremote.transportPreference.v1';
 // Secrets never live in the plaintext KV. They go to the system Asset Store, which is
 // guarded by the device lock credential and (with SyncType.NEVER) never leaves this device.
 const ASSET_ALIAS_CREDENTIALS = 'dshremote.credentials.v1';
@@ -1007,6 +1009,24 @@ export class SecureStore {
       this.putSync(KEY_SECRET_MASK, enabled ? '1' : '0');
     } catch (error) {
       logWarn('secret mask save failed');
+    }
+  }
+
+  /** 连接方式偏好；越界或旧数据按「自动」处理。 */
+  loadTransportPreference(): number {
+    const raw: string = this.getSync(KEY_TRANSPORT_PREFERENCE, '0');
+    const parsed: number = Number.parseInt(raw);
+    if (parsed === 1 || parsed === 2) {
+      return parsed;
+    }
+    return 0;
+  }
+
+  saveTransportPreference(value: number): void {
+    try {
+      this.putSync(KEY_TRANSPORT_PREFERENCE, `${value}`);
+    } catch (error) {
+      logWarn('transport preference save failed');
     }
   }
 

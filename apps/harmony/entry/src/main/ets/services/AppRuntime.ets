@@ -15,6 +15,7 @@ import { CloseVerdict, RelayConnectionInfo, RelayTransport, RelayTransportOption
 import { SecureTransport } from '../net/SecureTransport';
 import { TransportUpgrader, TransportUpgraderOptions, TransportUpgradeTelemetry } from '../net/TransportUpgrader';
 import { TRANSPORT_UPGRADE_CAPABILITY } from '../protocol/TransportUpgrade';
+import { normalizeTransportPreference, TRANSPORT_AUTO, TRANSPORT_RELAY, TransportPlan, transportPlan } from '../net/TransportPreference';
 import { RemoteClientCore, RemoteClientError } from '../net/RemoteClientCore';
 import { RemoteGateway, RemoteGatewayError, RemoteHostFeatures } from '../net/RemoteGateway';
 import { HarnessAlphaClient, HarnessClientFrame, HarnessHistoryEntry, HarnessRemoteSession,
@@ -240,6 +241,8 @@ export class AppRuntime {
   compactHistory: boolean = false;
   /** 已发送文本里的 Key/Token 默认打码（点气泡可看原文）。 */
   secretMask: boolean = true;
+  /** 连接方式：0 自动 / 1 TURN 优先 / 2 仅服务器中继（设置页可切换）。 */
+  transportPreference: number = TRANSPORT_AUTO;
   /** 本轮开始时刻/步数：用来看「这一轮跑了多久、走了几步」。 */
   private turnStartedAt: number = 0;
   private turnSteps: number = 0;
@@ -597,6 +600,7 @@ export class AppRuntime {
       this.showInspector = this.store.loadShowInspector();
       this.compactHistory = this.store.loadCompactHistory();
       this.secretMask = this.store.loadSecretMask();
+      this.transportPreference = this.store.loadTransportPreference();
       this.drafts = this.store.loadDrafts();
       this.prompts = this.store.loadPrompts();
       const meta: Record<string, string[]> = this.store.loadSessionMeta();
@@ -923,10 +927,17 @@ export class AppRuntime {
       relayOptions.targetDeviceId = deviceId;
       // 隐藏的 Web 桥要 onPageEnd 之后才算 ready；刚启动就点「连接」时它常常还没好，
       // 那样会直接判「桥未就绪」回落中继，用户看到的就是"明明同网段却显示中继"。
-      await this.waitForRtcBridge(2500);
-      relayOptions.rtc = this.rtcBridge;
-      // LAN 请求保持直连优先；回落中继后仍可经认证 RPC 带内升级。
-      relayOptions.relayFirst = this.rtcBridge !== undefined && this.rtcBridge.isReady();
+      // 「仅服务器中继」完全不碰 WebRTC，也就不必白等一个用不上的桥。
+      const preference: number = normalizeTransportPreference(this.transportPreference);
+      if (preference !== TRANSPORT_RELAY) {
+        await this.waitForRtcBridge(2500);
+      }
+      const bridgeReady: boolean = this.rtcBridge !== undefined && this.rtcBridge.isReady();
+      const plan: TransportPlan = transportPlan(preference, bridgeReady);
+      relayOptions.rtc = plan.useRtc ? this.rtcBridge : undefined;
+      relayOptions.preferredTransports = plan.preferredTransports;
+      // 自动模式先在中继上认证、再带内升级；TURN 模式认证前就谈 RTC；中继模式只走中继。
+      relayOptions.relayFirst = plan.relayFirst;
       // WebRTC 要 TURN/STUN 配置时现取：接口要求 active connection，正好在 connect.accepted 之后
       relayOptions.fetchIceServers = (connectionId: string): Promise<string> => {
         return this.ensureApi().then((api: RemoteServerApi) => api.iceServersJson(connectionId, gatewayOrigin));
@@ -1021,7 +1032,7 @@ export class AppRuntime {
       // 与主机并行协商 WebRTC 直连；切腿不重建 Noise、不重置订阅，失败就留在中继。
       const upgradeBridge: RtcBridge | undefined = this.rtcBridge;
       const upgradeCapable: boolean = features.capabilities.indexOf(TRANSPORT_UPGRADE_CAPABILITY) >= 0;
-      if (relayOptions.relayFirst && relay.transportKind() === 'relay'
+      if (plan.liveUpgrade && relay.transportKind() === 'relay'
         && upgradeCapable && upgradeBridge !== undefined) {
         const bearer: string = this.netMonitor !== undefined ? this.netMonitor.type : 'unknown';
         // Wi-Fi/有线/未知链路先按 LAN 思路只吃本地候选；蜂窝网络才去取 TURN 配置。
@@ -1074,9 +1085,13 @@ export class AppRuntime {
         if (this.connectCancelled) {
           return;
         }
-      } else if (relayOptions.relayFirst && !upgradeCapable) {
+      } else if (plan.liveUpgrade && !upgradeCapable) {
         // 老 Host 不认升级：relay-first 下没有 pre-auth 直连可回落，保持中继数据面。
         logInfo('host does not advertise ' + TRANSPORT_UPGRADE_CAPABILITY + '; staying on relay');
+      } else if (!plan.liveUpgrade) {
+        // 用户选了 TURN 优先或仅服务器中继：不做带内升级，别偷偷换掉用户指定的路径。
+        logInfo('transport preference disables in-band upgrade (mode='
+          + (preference === TRANSPORT_RELAY ? 'relay' : 'turn') + ')');
       }
       const harness: HarnessAlphaClient =
         new HarnessAlphaClient(core, features.sessionFormat, (frame: HarnessClientFrame) => {
@@ -2438,6 +2453,40 @@ export class AppRuntime {
     this.notify();
   }
 
+  /**
+   * 切换连接方式（0 自动 / 1 TURN 优先 / 2 仅服务器中继）。
+   * 已连接时立刻按新模式重连，与 Android 端「更改后重连生效」保持一致；
+   * 只改未连接状态时仅落盘，下次连接生效。
+   */
+  async setTransportPreference(value: number): Promise<void> {
+    const next: number = normalizeTransportPreference(value);
+    const changed: boolean = next !== this.transportPreference;
+    this.transportPreference = next;
+    this.store.saveTransportPreference(next);
+    this.notify();
+    if (!changed) {
+      return;
+    }
+    if (this.phase === PHASE_CONNECTING) {
+      // 半路改了模式：先收掉这趟没完成的连接，再用新模式重来。
+      this.cancelConnect();
+    } else if (this.phase === PHASE_CHAT || this.reconnecting) {
+      this.pushLinkEvent('连接方式已切换，正在重连');
+      await this.reconnectAndReopen('');
+      return;
+    } else if (this.core !== undefined) {
+      // 设备页但连接还活着（keep-alive）：拆掉旧连接，按新模式重建。
+      this.teardownConnection();
+      this.keepAliveDeviceId = '';
+    } else {
+      return;
+    }
+    if (this.lastDeviceId.length > 0) {
+      this.pushLinkEvent('连接方式已切换，重新连接');
+      await this.connectDevice(this.lastDeviceId);
+    }
+  }
+
   setSessionView(groupBy: string, orderBy: string, filterMode: string): void {
     if (groupBy !== 'workspace' && groupBy !== 'workspace-tree' && groupBy !== 'list') {
       return;
@@ -2464,9 +2513,11 @@ export class AppRuntime {
     this.notify();
   }
 
-  /** 记住分栏宽度（拖完分隔条调用）。 */
+  /** 记住分栏宽度（拖完分隔条调用）；0 表示恢复默认宽度。 */
   setSplitWidth(width: number): void {
-    const clamped: number = Math.max(240, Math.min(460, Math.round(width)));
+    const rounded: number = Math.round(width);
+    // 0 是「恢复默认」的哨兵值：loadSplitWidth 也把 0 当默认，别在这里夹成 240。
+    const clamped: number = rounded <= 0 ? 0 : Math.max(240, Math.min(460, rounded));
     this.splitWidth = clamped;
     this.store.saveSplitWidth(clamped).catch((error: Error) => {
       logWarn('save split width failed');

@@ -116,6 +116,8 @@ interface StoreModule {
     resetIdentity(): Promise<void>
     saveConfig(config: typeof activeConfig): Promise<void>
     loadConfig(): Promise<typeof activeConfig | undefined>
+    loadTransportPreference(): number
+    saveTransportPreference(value: number): void
   }
   AppRuntime: new () => {
     store: InstanceType<StoreModule['SecureStore']>
@@ -461,5 +463,31 @@ describe('account credential scope and legacy profile cleanup', () => {
     expect(prefs().has(KEY_CREDENTIALS)).toBe(false)
     expect(prefs().has(LEGACY_PROFILES)).toBe(false)
     expect(await store.loadCredentials(activeConfig)).toBeUndefined()
+  })
+})
+
+describe('connection mode preference', () => {
+  it('defaults to automatic and survives a store restart', async () => {
+    const store = new mod.SecureStore()
+    await store.init({})
+    expect(store.loadTransportPreference()).toBe(0)
+    store.saveTransportPreference(1)
+    expect(store.loadTransportPreference()).toBe(1)
+    const restarted = new mod.SecureStore()
+    await restarted.init({})
+    expect(restarted.loadTransportPreference()).toBe(1)
+    restarted.saveTransportPreference(2)
+    expect(restarted.loadTransportPreference()).toBe(2)
+  })
+
+  it('falls back to automatic for corrupt or out-of-range values', async () => {
+    const store = new mod.SecureStore()
+    await store.init({})
+    prefs().set('dshremote.transportPreference.v1', 'bogus')
+    expect(store.loadTransportPreference()).toBe(0)
+    prefs().set('dshremote.transportPreference.v1', '3')
+    expect(store.loadTransportPreference()).toBe(0)
+    prefs().set('dshremote.transportPreference.v1', '-1')
+    expect(store.loadTransportPreference()).toBe(0)
   })
 })
