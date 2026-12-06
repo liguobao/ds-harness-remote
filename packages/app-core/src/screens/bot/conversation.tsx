@@ -3,10 +3,10 @@ import * as DocumentPicker from 'expo-document-picker'
 import { File as LocalFile } from 'expo-file-system'
 import * as ImagePicker from 'expo-image-picker'
 import { AccessibilityInfo, ActivityIndicator, FlatList, Keyboard, Pressable, ScrollView, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
-import { Image as ImageIcon, MessageCircle, Paperclip, Users, X } from 'lucide-react-native'
+import { ArrowUp, Image as ImageIcon, ListTree, MessageCircle, Paperclip, Users, X } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import { BUILT_IN_PROMPTS, type CustomPrompt } from '../../services/storage'
-import { botMessageRequest, formatBotSubmission, isBotObject, object, objects, pausedWorksList, pendingBotRequests, text, type BotEntry, type BotRoom, type BotState, type BotRemoteClient, type BotObject, type BotOperation } from '../../services/bot-catalog'
+import { botMessageRequest, botSteerQueueRequest, formatBotSubmission, isBotObject, object, objects, pausedWorksList, pendingBotRequests, text, type BotEntry, type BotRoom, type BotState, type BotRemoteClient, type BotObject, type BotOperation } from '../../services/bot-catalog'
 import {
   BOT_STAGED_IMAGE_TYPES,
   BOT_STAGED_MAX_BYTES,
@@ -31,7 +31,7 @@ import { useThemedStyles } from '../../ui/use-themed-styles'
 import { ChatComposer, type ComposerInputBridge } from '../chat/composer'
 import { applyQuickPromptDraft } from '../chat/composer-gate'
 import { type ExpandedComposerProps } from '../chat/expanded-composer'
-import { ChatActivityGroup, ChatItemView, QueueDock, isActiveChatItem } from '../chat/messages'
+import { ChatActivityGroup, ChatItemView, isActiveChatItem } from '../chat/messages'
 import { PromptEditor, PromptsManager, PromptsPicker } from '../chat/pickers'
 import { createStyles as createChatStyles } from '../chat/styles'
 import { useChatPrompts } from '../chat/use-chat-prompts'
@@ -93,7 +93,10 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
   const readableColumn = { width: '100%' as const, maxWidth: contentMaxWidth, alignSelf: 'center' as const }
   const messages = useAppStore(store => store.messages[session.sessionId] ?? EMPTY)
   const selected = useAppStore(store => store.selectedSession)
+  const sessionRunning = selected?.running === true
   const storeBusy = useAppStore(store => store.busyAction)
+  const busySendMode = useAppStore(store => store.busySendMode)
+  const setBusySendMode = useAppStore(store => store.setBusySendMode)
   const quickPromptActionMode = useAppStore(store => store.quickPromptActionMode)
   const setQuickPromptActionMode = useAppStore(store => store.setQuickPromptActionMode)
   const hasMore = useAppStore(store => store.historyHasMore)
@@ -142,6 +145,8 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
   const [olderBusy, setOlderBusy] = useState(false)
   const olderBusyRef = useRef(false)
   const [error, setError] = useState<string>()
+  const [steeredQueueIds, setSteeredQueueIds] = useState<string[]>([])
+  const [steeringQueueId, setSteeringQueueId] = useState<string>()
   const mounted = useRef(true)
   const request = useRef(new AbortController())
   const list = useRef<FlatList<BotChatRow>>(null)
@@ -285,13 +290,23 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
       })),
     }]
   }, [atQuery, state, bot?.id, room])
+  const [steerSupported, setSteerSupported] = useState(false)
   const inputDisabled = !active || !ready
     || (bot !== undefined && bot.sessionId !== session.sessionId)
     || (room !== undefined && (room.sessionId || room.id) !== session.sessionId)
     || state.readOnly !== undefined
   const disabled = busy || inputDisabled || !connected || client === undefined
-  useEffect(() => { olderBusyRef.current = false; setEarlier([]); setCursor(undefined); setProgress([]); setSpeaking([]); setOlderBusy(false); setError(undefined); atEnd.current = true; scrolling.current = false; followEnd() }, [session.sessionId])
+  useEffect(() => { olderBusyRef.current = false; setEarlier([]); setCursor(undefined); setProgress([]); setSpeaking([]); setOlderBusy(false); setError(undefined); setSteeredQueueIds([]); setSteeringQueueId(undefined); atEnd.current = true; scrolling.current = false; followEnd() }, [session.sessionId])
   useEffect(() => { mounted.current = true; request.current = new AbortController(); return () => { mounted.current = false; request.current.abort() } }, [session.sessionId])
+  useEffect(() => {
+    setSteerSupported(false)
+    if (!active || !connected || client === undefined) return
+    const control = new AbortController()
+    void client.negotiate(control.signal).then(() => {
+      if (!control.signal.aborted) setSteerSupported(client.supportsSteer())
+    }, () => undefined)
+    return () => control.abort()
+  }, [active, connected, client, session.sessionId])
   useEffect(() => {
     if (room === undefined || !active || !connected || client === undefined) {
       setSpeaking([])
@@ -423,12 +438,17 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     followEnd()
     setError(undefined)
     let message: { endpoint: BotOperation; payload: BotObject }
+    const sendMode = sessionRunning && steerSupported && bot !== undefined && busySendMode === 'steer' ? 'steer' : 'queue'
     try {
       message = submitted
-        ? botMessageRequest(state, bot?.id ?? room?.id ?? session.sessionId, submitted)
+        ? botMessageRequest(state, bot?.id ?? room?.id ?? session.sessionId, submitted, sendMode)
         : {
             endpoint: 'send',
-            payload: { sessionId: bot?.id ?? room?.id ?? session.sessionId, text: '' },
+            payload: {
+              sessionId: bot?.id ?? room?.id ?? session.sessionId,
+              text: '',
+              ...(sendMode === 'steer' ? { mode: sendMode } : {}),
+            },
           }
       if (!submitted && state.readOnly !== undefined) {
         throw new Error(s.bots.sessionUnavailable)
@@ -504,6 +524,19 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     }
   }
   const send = () => sendSubmission(draftRef.current, true)
+  const steerQueueItem = async (id: string) => {
+    if (bot === undefined || !steerSupported || steeringQueueId !== undefined) return
+    setSteeringQueueId(id)
+    try {
+      const request = botSteerQueueRequest(bot.id, [id])
+      const result = await perform(request.endpoint, request.payload)
+      if (result.ok && Number(object(result.value).steered) > 0) {
+        setSteeredQueueIds(current => current.includes(id) ? current : [...current, id])
+      }
+    } finally {
+      if (mounted.current) setSteeringQueueId(undefined)
+    }
+  }
   const pickQuickPrompt = async (prompt: CustomPrompt) => {
     setPromptsPickerOpen(false)
     if (quickPromptActionMode === 'fill') {
@@ -633,6 +666,10 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     () => pausedWorksList(state.work.paused, bot?.id, session.sessionId, room?.id),
     [state.work.paused, bot?.id, session.sessionId, room?.id],
   )
+  const pendingWaits = useMemo(() => {
+    if (bot === undefined) return []
+    return objects(object(state.work.waiting[bot.id] ?? state.work.waiting[session.sessionId]).waits)
+  }, [state.work.waiting, bot, session.sessionId])
   const hasComputerHold = useMemo(() => {
     const ownerId = bot?.id ?? session.sessionId
     const computerHolds = object(state.computerLive?.holds)
@@ -740,7 +777,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
   const queueItems = useMemo(() => {
     const inboxItems = inboxProjection === undefined ? [] : inboxQueuedItems(inboxProjection)
     const adopted = inboxRpcIds(inboxProjection)
-    const pending = messages.flatMap(item =>
+    const pending: Array<{ id?: string; preview: string }> = messages.flatMap(item =>
       item.kind === 'message'
       && item.role === 'user'
       && item.sendState === 'queued'
@@ -749,8 +786,10 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
         ? [{ preview: item.text }]
         : [],
     )
-    return [...inboxItems, ...pending]
-  }, [inboxProjection, messages])
+    const steered = new Set(steeredQueueIds)
+    return [...inboxItems, ...pending].filter(item => item.id === undefined || !steered.has(item.id))
+  }, [inboxProjection, messages, steeredQueueIds])
+  const roomDelegations = room === undefined ? [] : objects(state.work.delegations?.[room.id])
   const hidden = state.exchangeTurns[session.sessionId]
   const visible = useMemo(() => {
     const hiddenTurns = new Set(Array.isArray(hidden) ? hidden.map(String) : [])
@@ -969,7 +1008,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
   }
   const composerLabel = bot ? s.bots.askBot(bot.name) : room ? s.bots.askBot(room.name) : s.bots.message
   const hasComposerContent = draft.trim().length > 0 || stagedReferences.length > 0 || stagedImages.length > 0 || stagedFiles.length > 0
-  const replyActive = Boolean(selected?.running)
+  const replyActive = sessionRunning
   const stopping = storeBusy === 'stop-session'
   const composerSendDisabled = disabled || !hasComposerContent
 
@@ -1125,7 +1164,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
         </Pressable>
       </View>
     )}
-    {(Boolean(room?.paused) || approvals.length > 0 || questionId !== '' || hasDesktopPendingRequest) && (
+    {(Boolean(room?.paused) || approvals.length > 0 || questionId !== '' || hasDesktopPendingRequest || pendingWaits.length > 0) && (
       <ScrollView
         style={{ maxHeight: Math.round(height * 0.44), paddingHorizontal: 14, marginBottom: 6 }}
         contentContainerStyle={styles.section}
@@ -1212,6 +1251,21 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
             perform={perform}
           />
         ))}
+        {pendingWaits.map((wait, idx) => {
+          const name = text(wait.name)
+            || state.bots.find(entry => entry.id === text(wait.to))?.name
+            || state.rooms.find(entry => entry.id === text(wait.room))?.name
+            || text(wait.to)
+            || text(wait.room)
+            || s.bots.title
+          const at = Number(wait.at)
+          const minutes = Number.isFinite(at) && at > 0 ? Math.max(0, Math.floor((Date.now() - at) / 60000)) : undefined
+          return (
+            <View key={`wait:${text(wait.id) || idx}`} style={styles.card}>
+              <Text style={styles.muted}>{s.bots.waitingFor(name, minutes)}</Text>
+            </View>
+          )
+        })}
         {pendingLearning.map(proposal => (
           <BotLearningCard
             key={`learn:${text(proposal.id)}`}
@@ -1264,9 +1318,95 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
         </Pressable>
       </View>
     )}
+    {replyActive && connected && steerSupported && bot !== undefined && (
+      <View style={{ paddingHorizontal: 14, paddingBottom: 4, flexDirection: 'row', gap: 6 }}>
+        {(['queue', 'steer'] as const).map(mode => {
+          const chosen = busySendMode === mode
+          return (
+            <Pressable
+              key={mode}
+              accessibilityRole="button"
+              accessibilityState={{ selected: chosen }}
+              accessibilityLabel={mode === 'steer' ? s.settings.busySendSteer : s.settings.busySendQueue}
+              disabled={chosen}
+              onPress={() => {
+                void setBusySendMode(mode).catch(() => {
+                  Alert.alert(s.settings.busySendMode, s.settings.busySendModeSaveFailed)
+                })
+              }}
+              style={({ pressed }) => [
+                {
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 14,
+                  backgroundColor: chosen ? colors.primarySoft : colors.surfaceStrong,
+                },
+                pressed && { opacity: 0.72 },
+              ]}
+            >
+              <Text style={[styles.muted, chosen && { color: colors.primary, fontWeight: '600' }]}>
+                {mode === 'steer' ? s.settings.busySendSteer : s.settings.busySendQueue}
+              </Text>
+            </Pressable>
+          )
+        })}
+      </View>
+    )}
+    {room !== undefined && roomDelegations.length > 0 && (
+      <View style={{ paddingHorizontal: 14, paddingBottom: 4, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+        <Users size={13} color={colors.muted} />
+        <Text style={styles.muted}>{s.bots.delegations}</Text>
+        {roomDelegations.map((entry, index) => {
+          const botId = text(entry.botId)
+          const name = state.bots.find(item => item.id === botId)?.name || botId || s.bots.title
+          return (
+            <View
+              key={text(entry.id) || `${botId}:${index}`}
+              style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 12, backgroundColor: colors.surfaceStrong }}
+            >
+              <Text style={styles.muted}>{name} · {delegationStatusLabel(text(entry.status))}</Text>
+            </View>
+          )
+        })}
+      </View>
+    )}
     {queueItems.length > 0 && (
       <View style={{ paddingHorizontal: 14, paddingBottom: 4 }}>
-        <QueueDock items={queueItems} />
+        <View style={chatStyles.queueDock} accessibilityRole="summary" accessibilityLabel={s.chat.queueTitle(queueItems.length)}>
+          <View style={chatStyles.queueDockHeader}>
+            <ListTree size={14} color={colors.primary} />
+            <Text style={chatStyles.queueDockTitle}>{s.chat.queueTitle(queueItems.length)}</Text>
+          </View>
+          {queueItems.map((item, index) => {
+            const id = item.id
+            const pending = id !== undefined && steeringQueueId === id
+            return (
+              <View key={id ?? `local:${index}`} style={chatStyles.queueDockRow}>
+                <Text style={chatStyles.queueDockText} numberOfLines={1}>{item.preview.trim() || s.chat.queuePending}</Text>
+                {replyActive && steerSupported && bot !== undefined && id !== undefined && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={s.chat.queueSteer}
+                    accessibilityState={{ disabled: pending, busy: pending }}
+                    disabled={pending}
+                    hitSlop={4}
+                    onPress={() => void steerQueueItem(id)}
+                    style={({ pressed }) => [
+                      chatStyles.queueDockSteerButton,
+                      pressed && !pending && chatStyles.queueDockSteerPressed,
+                      pending && chatStyles.queueDockSteerDisabled,
+                    ]}
+                  >
+                    {pending
+                      ? <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.7 }] }} />
+                      : <ArrowUp size={13} color={colors.primary} strokeWidth={2.4} />}
+                    <Text style={chatStyles.queueDockSteerText}>{s.chat.queueSteer}</Text>
+                  </Pressable>
+                )}
+              </View>
+            )
+          })}
+        </View>
       </View>
     )}
     <View style={chatStyles.composerWrap}>
@@ -1408,6 +1548,13 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
       key={`${session.sessionId}:${fileLinkPath}`} mode="files" sessionId={session.sessionId}
       initialFile={fileLinkPath} showTabs={false} onClose={() => setFileLinkPath(undefined)} />}
   </View></MarkdownLinkProvider></BotMessageActionsContext.Provider>
+}
+
+function delegationStatusLabel(status: string): string {
+  if (status === 'queued') return s.bots.delegationQueued
+  if (status === 'waiting' || status === 'paused' || status === 'needs_verification') return s.bots.delegationWaiting
+  if (status === 'done' || status === 'failed' || status === 'stopped') return s.bots.delegationSettled
+  return s.bots.delegationRunning
 }
 
 function BotLedgerReplies({ client, sessionId, callId, range, botOf, mentions, adminId, onDownloadPresented, fallback }: {

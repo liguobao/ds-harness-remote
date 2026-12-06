@@ -63,6 +63,8 @@ const enUS = {
     "busy": "Working",
     "idle": "Ready",
     "waiting": "Needs your input",
+    "waitingFor": (name: string, minutes?: number) => `Waiting for ${name}${minutes === undefined ? '' : ` · waited ${minutes} min`}`,
+    "delegations": "Delegations", "delegationQueued": "Queued", "delegationRunning": "Running", "delegationWaiting": "Waiting", "delegationSettled": "Settled",
     "submit": "Submit",
     "dismiss": "Skip",
     "yourAnswer": "Your answer",
