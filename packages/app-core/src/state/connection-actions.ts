@@ -22,6 +22,10 @@ import { disconnected } from './store-state'
 
 /** Connection actions use the store's single connection/session runtime. */
 const RELAY_DOWNGRADE_MS = 10 * 60_000
+// A resumed carrier is either alive (LAN RTT) or was suspended by the OS while
+// the app slept. Keep the round-trip budget short so a dead channel is replaced
+// instead of stalling the reconnect behind two full periodic-probe deadlines.
+const RESUME_HEALTH_TIMEOUT_MS = 2_000
 
 export function createConnectionActions({ get, set, runtime }: SessionAccess): Pick<AppState,
   'connectDevice' | 'reconnect' | 'resumeConnection' | 'refreshConnectionNetworkDetails' | 'disconnect' | 'setOffline'> {
@@ -449,10 +453,10 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           void runtime.connection.promoteTransport({ preferLan: nextPreferred.includes('lan') })
         }
       }
-      const healthy = await runtime.connection.checkHealth().catch(() => false)
+      const healthy = await runtime.connection.checkHealth(RESUME_HEALTH_TIMEOUT_MS).catch(() => false)
       if (!await canContinueAfterProbe()) return
       if (!healthy) {
-        const retryHealthy = await runtime.connection.checkHealth().catch(() => false)
+        const retryHealthy = await runtime.connection.checkHealth(RESUME_HEALTH_TIMEOUT_MS).catch(() => false)
         if (!await canContinueAfterProbe()) return
         if (!retryHealthy) {
           console.info('[dsh-remote] Resume health check failed; reconnecting')
