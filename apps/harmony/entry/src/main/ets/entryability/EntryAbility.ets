@@ -91,6 +91,9 @@ export default class EntryAbility extends UIAbility {
   onForeground(): void {
     // Ability has brought to foreground
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onForeground');
+    // 前后台状态以 Ability 生命周期为准：页面 onPageShow/Hide 在部分场景不触发，
+    // 只靠它会让 appBackground 一直是 false，后台审批/提问的通知就永远不发。
+    getAppRuntime().appBackground = false;
     // 安全存储要在设备解锁后可用：回前台时补一次身份读取
     getAppRuntime().retryBootstrap(this.context);
   }
@@ -98,5 +101,6 @@ export default class EntryAbility extends UIAbility {
   onBackground(): void {
     // Ability has back to background
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onBackground');
+    getAppRuntime().appBackground = true;
   }
 }

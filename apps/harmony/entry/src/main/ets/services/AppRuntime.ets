@@ -4,7 +4,7 @@ import { PluginSettingOperation, PluginSettingsForm } from '../net/PluginSetting
 import { BotCatalogRow, parseBotCatalog } from '../net/BotCatalog';
 import { TerminalSession } from '../net/TerminalSession';
 import { HostPluginBundle } from '../net/PluginInventory';
-import { common } from '@kit.AbilityKit';
+import { common, wantAgent, WantAgent } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { notificationManager } from '@kit.NotificationKit';
@@ -369,6 +369,8 @@ export class AppRuntime {
   /** busy 的起始时间，用于泄漏自愈。 */
   private busySince: number = 0;
   notificationsEnabled: boolean = true;
+  /** 最近一次通知的投递结果，设置页用来排查「为什么没弹通知」。 */
+  lastNoticeDebug: string = '';
   appBackground: boolean = false;
   /** 系统网络是否可用（断网时立刻把 UI 变灰，而不是等 socket 自己断）。 */
   networkOnline: boolean = true;
@@ -1425,6 +1427,15 @@ export class AppRuntime {
     }
   }
 
+  /** 经 Host loopback 白名单端口拉一张图片（base64），用于 rinko 等 Host 本地图片服务。 */
+  async readHostImage(port: number, path: string): Promise<string> {
+    const harness: HarnessAlphaClient | undefined = this.harness;
+    if (harness === undefined) {
+      throw new Error('尚未连接主机');
+    }
+    return await harness.loopbackHttpGet(port, path);
+  }
+
   /** 申请通知权限（用户第一次开启开关时调）。 */
   async requestNotificationPermission(context: common.UIAbilityContext): Promise<boolean> {
     try {
@@ -1440,13 +1451,25 @@ export class AppRuntime {
     }
   }
 
-  /** 发一条完成通知；App 在前台或开关关闭时什么也不做。 */
-  private publishCompletionNotice(title: string, text: string): void {
-    if (!this.notificationsEnabled || !this.appBackground) {
+  /** 发一条系统通知；App 在前台或开关关闭时什么也不做。 */
+  private publishNotice(title: string, text: string, id: number): void {
+    if (!this.notificationsEnabled) {
+      this.lastNoticeDebug = '开关关闭，未发通知';
+      LinkLog.write('notice', '跳过 #' + id + '：开关关闭');
       return;
     }
+    if (!this.appBackground) {
+      this.lastNoticeDebug = 'App 在前台，未发通知';
+      LinkLog.write('notice', '跳过 #' + id + '：App 在前台');
+      return;
+    }
+    LinkLog.write('notice', '尝试发通知 #' + id + ' · ' + title);
+    // 默认渠道是「静默」级别：只进通知栏、不响不震。审批/提问要人立刻处理，
+    // 注册成社交通信渠道（对应 LEVEL_HIGH，状态栏图标 + 横幅 + 声音）。
+    notificationManager.addSlot(notificationManager.SlotType.SOCIAL_COMMUNICATION).catch(() => undefined);
     const request: notificationManager.NotificationRequest = {
-      id: 101,
+      id: id,
+      notificationSlotType: notificationManager.SlotType.SOCIAL_COMMUNICATION,
       content: {
         notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
         normal: {
@@ -1455,7 +1478,23 @@ export class AppRuntime {
         }
       }
     };
-    notificationManager.publish(request).catch((error: Error) => {
+    // 点通知回 App：没绑 WantAgent 的通知点了不会有任何反应。
+    const info: wantAgent.WantAgentInfo = {
+      wants: [{
+        bundleName: 'dsh.r2049.huawei',
+        abilityName: 'EntryAbility'
+      }],
+      actionType: wantAgent.OperationType.START_ABILITY,
+      requestCode: 9000 + id,
+      actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
+    };
+    wantAgent.getWantAgent(info).then((agent: WantAgent) => {
+      request.wantAgent = agent;
+      return notificationManager.publish(request);
+    }).then(() => {
+      this.lastNoticeDebug = '已发通知 #' + id + ' · ' + title;
+    }).catch((error: Error) => {
+      this.lastNoticeDebug = '通知失败 #' + id + '：' + error.message;
       logWarn('publish notification failed');
     });
   }
@@ -4840,10 +4879,13 @@ export class AppRuntime {
     }
     if (type === 'approval/requested') {
       const sessionId: string = jsonStr(payload, 'sessionId', '');
+      const toolName: string = jsonStr(payload, 'toolName', '工具');
+      const reason: string = jsonStr(payload, 'reason', '');
       if (sessionId.length === 0 || sessionId === this.currentSessionId) {
         this.messages = addApproval(this.messages, payload, frame.rpcId);
         this.notify();
       }
+      this.publishNotice('需要审批：' + toolName, reason.length > 0 ? reason : '打开 App 处理', 102);
       return;
     }
     if (type === 'approval/resolved') {
@@ -4857,6 +4899,7 @@ export class AppRuntime {
         this.messages = addQuestion(this.messages, payload, frame.rpcId);
         this.notify();
       }
+      this.publishNotice('需要回答', '主机有新的提问，打开 App 处理', 103);
       return;
     }
     if (type === 'question/resolved') {
@@ -4935,7 +4978,7 @@ export class AppRuntime {
       // 一轮结束后刷新上下文占用（不阻塞 UI）。
       this.refreshProjections().catch(() => undefined);
       // 后台时给一条完成提醒；前台不打扰
-      this.publishCompletionNotice('DSH 远程', '「' + (this.currentSessionTitle.length > 0 ? this.currentSessionTitle : '当前会话') + '」这一轮已完成');
+      this.publishNotice('DSH 远程', '「' + (this.currentSessionTitle.length > 0 ? this.currentSessionTitle : '当前会话') + '」这一轮已完成', 101);
     }
     this.notify();
   }
