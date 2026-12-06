@@ -264,6 +264,12 @@ export class ModelShareHost {
   private readonly streams = new Map<string, ActiveStream>()
   private readonly pending = new Map<string, PendingOpen>()
   private readonly staged = new Map<string, StagedStream>()
+  /**
+   * Attachments that have parsed but are still awaiting the Host's store read.
+   * A close arriving in that window must stop the read's continuation from
+   * committing a staged image nobody owns any more.
+   */
+  private readonly attachIntents = new Map<string, { deviceId: string; abort: AbortController }>()
   private revocationEpoch = 0
   private closed = false
 
@@ -287,65 +293,77 @@ export class ModelShareHost {
       throw new RpcError('UNSUPPORTED_CONTENT', 'This Host DSH runtime does not support request-scoped image attachments.')
     }
     const request = attachRequestSchema.parse(params)
-    const { host } = await this.store.read()
-    if (this.closed || this.revocationEpoch !== revokeEpoch || !this.lendingAllowed()) {
-      throw new RpcError('PERMISSION_DENIED', 'This device does not allow remote control, so it accepts no shared attachments.')
+    if (this.attachIntents.has(request.streamId)) {
+      throw new RpcError('REQUEST_CONFLICT', 'An image upload is already pending for this stream.')
     }
-    if (host.models.length === 0) {
-      throw new RpcError('PERMISSION_DENIED', 'This Host is not sharing any models, so it accepts no shared attachments.')
-    }
-    const data = base64ToBytes(request.data, {
-      canonical: true,
-      createError: () => new RpcError('INVALID_MESSAGE', 'The image payload is not canonical base64.'),
-    })
-    if (data.byteLength === 0) throw new RpcError('INVALID_MESSAGE', 'The image is empty.')
+    const intent = { deviceId, abort: new AbortController() }
+    this.attachIntents.set(request.streamId, intent)
+    try {
+      const { host } = await this.store.read()
+      if (this.closed || this.revocationEpoch !== revokeEpoch || !this.lendingAllowed()) {
+        throw new RpcError('PERMISSION_DENIED', 'This device does not allow remote control, so it accepts no shared attachments.')
+      }
+      if (intent.abort.signal.aborted) {
+        throw new RpcError('CANCELLED', 'The request was cancelled before the image was registered.')
+      }
+      if (host.models.length === 0) {
+        throw new RpcError('PERMISSION_DENIED', 'This Host is not sharing any models, so it accepts no shared attachments.')
+      }
+      const data = base64ToBytes(request.data, {
+        canonical: true,
+        createError: () => new RpcError('INVALID_MESSAGE', 'The image payload is not canonical base64.'),
+      })
+      if (data.byteLength === 0) throw new RpcError('INVALID_MESSAGE', 'The image is empty.')
 
-    if (this.streams.has(request.streamId) || this.pending.has(request.streamId)) {
-      throw new RpcError('REQUEST_CONFLICT', 'Cannot attach images while this stream is active or opening.')
-    }
-    const staged = this.staged.get(request.streamId)
-    if (staged !== undefined && staged.deviceId !== deviceId) {
-      throw new RpcError('PERMISSION_DENIED', 'That stream belongs to a different device.')
-    }
-    if (staged !== undefined && staged.images.has(request.attachmentId)) {
-      throw new RpcError('REQUEST_CONFLICT', 'That attachment id is already registered for this stream.')
-    }
-    if ((staged?.bytes ?? 0) + data.byteLength > MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES) {
-      throw new RpcError('RATE_LIMITED', 'This call already carries the maximum borrowed image bytes.', undefined, true)
-    }
-    if ((this.concurrency.stagedBytes ?? 0) + data.byteLength > MAX_HOST_STAGED_IMAGE_BYTES) {
-      throw new RpcError('RATE_LIMITED', 'The lending Host image memory budget is full.', undefined, true)
-    }
-    if (staged === undefined) {
-      if ((this.concurrency.retained ?? 0) + (this.concurrency.pending ?? 0) >= MAX_RETAINED_STREAMS) {
-        throw new RpcError('RATE_LIMITED', 'The lending Host has too many staged or unread streams.', undefined, true)
+      if (this.streams.has(request.streamId) || this.pending.has(request.streamId)) {
+        throw new RpcError('REQUEST_CONFLICT', 'Cannot attach images while this stream is active or opening.')
       }
-      const created: StagedStream = {
-        streamId: request.streamId,
-        deviceId,
-        bytes: 0,
-        images: new Map(),
+      const staged = this.staged.get(request.streamId)
+      if (staged !== undefined && staged.deviceId !== deviceId) {
+        throw new RpcError('PERMISSION_DENIED', 'That stream belongs to a different device.')
       }
-      this.staged.set(request.streamId, created)
-      this.concurrency.retained = (this.concurrency.retained ?? 0) + 1
-      this.recordImage(created, request.attachmentId, {
+      if (staged !== undefined && staged.images.has(request.attachmentId)) {
+        throw new RpcError('REQUEST_CONFLICT', 'That attachment id is already registered for this stream.')
+      }
+      if ((staged?.bytes ?? 0) + data.byteLength > MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES) {
+        throw new RpcError('RATE_LIMITED', 'This call already carries the maximum borrowed image bytes.', undefined, true)
+      }
+      if ((this.concurrency.stagedBytes ?? 0) + data.byteLength > MAX_HOST_STAGED_IMAGE_BYTES) {
+        throw new RpcError('RATE_LIMITED', 'The lending Host image memory budget is full.', undefined, true)
+      }
+      if (staged === undefined) {
+        if ((this.concurrency.retained ?? 0) + (this.concurrency.pending ?? 0) >= MAX_RETAINED_STREAMS) {
+          throw new RpcError('RATE_LIMITED', 'The lending Host has too many staged or unread streams.', undefined, true)
+        }
+        const created: StagedStream = {
+          streamId: request.streamId,
+          deviceId,
+          bytes: 0,
+          images: new Map(),
+        }
+        this.staged.set(request.streamId, created)
+        this.concurrency.retained = (this.concurrency.retained ?? 0) + 1
+        this.recordImage(created, request.attachmentId, {
+          data,
+          mediaType: request.mediaType,
+          bytes: data.byteLength,
+        })
+        this.renewStagedLease(created)
+        this.logger?.info('model-share: image registered for stream', { bytes: data.byteLength, total: created.bytes })
+        return { attachmentId: request.attachmentId }
+      }
+
+      this.recordImage(staged, request.attachmentId, {
         data,
         mediaType: request.mediaType,
         bytes: data.byteLength,
       })
-      this.renewStagedLease(created)
-      this.logger?.info('model-share: image registered for stream', { bytes: data.byteLength, total: created.bytes })
+      this.renewStagedLease(staged)
+      this.logger?.info('model-share: image registered for stream', { bytes: data.byteLength, total: staged.bytes })
       return { attachmentId: request.attachmentId }
+    } finally {
+      if (this.attachIntents.get(request.streamId) === intent) this.attachIntents.delete(request.streamId)
     }
-
-    this.recordImage(staged, request.attachmentId, {
-      data,
-      mediaType: request.mediaType,
-      bytes: data.byteLength,
-    })
-    this.renewStagedLease(staged)
-    this.logger?.info('model-share: image registered for stream', { bytes: data.byteLength, total: staged.bytes })
-    return { attachmentId: request.attachmentId }
   }
 
   private recordImage(
@@ -714,6 +732,8 @@ export class ModelShareHost {
   /** `model.share.close` — cancel and release. Idempotent. */
   async close(deviceId: string, params: unknown): Promise<{ closed: boolean }> {
     const request = closeRequestSchema.parse(params)
+    const intent = this.attachIntents.get(request.streamId)
+    if (intent?.deviceId === deviceId) intent.abort.abort()
     const pending = this.pending.get(request.streamId)
     if (pending?.deviceId === deviceId) pending.abort.abort()
     const staged = this.staged.get(request.streamId)
@@ -760,6 +780,7 @@ export class ModelShareHost {
 
   revokeAll(): number {
     this.revocationEpoch += 1
+    for (const intent of this.attachIntents.values()) intent.abort.abort()
     const streamIds = [...this.streams.keys()]
     for (const streamId of streamIds) {
       const active = this.streams.get(streamId)
@@ -811,6 +832,7 @@ export class ModelShareHost {
   closeAll(): void {
     this.closed = true
     this.revocationEpoch += 1
+    for (const intent of this.attachIntents.values()) intent.abort.abort()
     for (const pending of this.pending.values()) pending.abort.abort()
     for (const stagedId of [...this.staged.keys()]) this.releaseStaged(stagedId)
     for (const streamId of [...this.streams.keys()]) {

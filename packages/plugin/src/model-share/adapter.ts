@@ -83,7 +83,7 @@ export interface BorrowTransport {
     maxTokens?: number
     stop?: string[]
     reasoningEffort?: string
-  }): Promise<{ streamId: string }>
+  }, signal?: AbortSignal): Promise<{ streamId: string }>
   drain(streamId: string, waitMs: number): Promise<{
     chunks: readonly unknown[]
     done: boolean
@@ -359,9 +359,20 @@ export class RemoteModelAdapter extends LlmAdapter {
     const signal = options.signal
     let aborted = signal?.aborted === true
     let opened = false
+    // Cancellation can arrive during image preparation, during `open`, and again
+    // while draining. The stream must be closed at most once so a borrower
+    // cancel cannot double-send the Host-side release.
+    let closePromise: Promise<void> | undefined
+    const requestClose = (): Promise<void> => {
+      closePromise ??= this.transport.close(streamId).catch(() => undefined)
+      return closePromise
+    }
     const onAbort = (): void => {
       aborted = true
-      if (opened) void this.transport.close(streamId).catch(() => undefined)
+      // Always tell the Host. The transport registers the stream before sending
+      // `open`, so this reaches a request that is still waiting on Host policy
+      // or attachment reads, not just one that already returned.
+      void requestClose()
     }
     if (aborted) {
       yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'The call was cancelled by the borrower.' } } }
@@ -395,7 +406,7 @@ export class RemoteModelAdapter extends LlmAdapter {
         : options.messages as unknown[]
     } catch (error: unknown) {
       signal?.removeEventListener('abort', onAbort)
-      if (hadRetainedImages) void this.transport.close(streamId).catch(() => undefined)
+      if (hadRetainedImages) void requestClose()
       if (aborted || signal?.aborted === true) {
         yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'The call was cancelled by the borrower.' } } }
         return
@@ -409,7 +420,7 @@ export class RemoteModelAdapter extends LlmAdapter {
       // `aborted`, because `open` had not started yet. Re-check here so a
       // cancelled call never asks the Host to start a model request.
       if (aborted || signal?.aborted === true) {
-        if (hadRetainedImages) void this.transport.close(streamId).catch(() => undefined)
+        if (hadRetainedImages) void requestClose()
         yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'The call was cancelled by the borrower.' } } }
         return
       }
@@ -423,11 +434,11 @@ export class RemoteModelAdapter extends LlmAdapter {
         ...(options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens }),
         ...(options.stop === undefined ? {} : { stop: options.stop }),
         ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: options.reasoningEffort }),
-      })
+      }, signal)
       opened = true
     } catch (error: unknown) {
       signal?.removeEventListener('abort', onAbort)
-      if (hadRetainedImages) void this.transport.close(streamId).catch(() => undefined)
+      if (hadRetainedImages) void requestClose()
       if (aborted || signal?.aborted === true) {
         yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'The call was cancelled by the borrower.' } } }
         return
@@ -440,7 +451,7 @@ export class RemoteModelAdapter extends LlmAdapter {
       for (;;) {
         if (aborted) {
           if (opened) {
-            await this.transport.close(streamId).catch(() => undefined)
+            await requestClose()
             opened = false
           }
           yield {
@@ -506,7 +517,7 @@ export class RemoteModelAdapter extends LlmAdapter {
       }
     } finally {
       signal?.removeEventListener('abort', onAbort)
-      if (opened) void this.transport.close(streamId).catch(() => undefined)
+      if (opened) void requestClose()
     }
   }
 }
