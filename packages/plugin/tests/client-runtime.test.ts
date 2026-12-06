@@ -2477,17 +2477,20 @@ describe('ClientModeRuntime Host account control', () => {
       vi.spyOn((runtime as unknown as { connection: { connect: (...args: unknown[]) => Promise<unknown> } }).connection, 'connect')
         .mockImplementationOnce(async (_hostId, _signal, rawOpts) => {
           const opts = rawOpts as { background?: boolean } | undefined
-          const remote = await new Promise<ReturnType<typeof makeRemote>>(resolve => { releaseSharedDial = resolve as never })
-          if (!(opts as { background?: boolean } | undefined)?.background) {
-            (runtime as unknown as { connectionProgress?: unknown }).connectionProgress = { runId: 99, targetDeviceId: 'host-1', phase: 'connected' }
+          // Mirror ClientConnection: a foreground dial publishes progress when
+          // it starts, before the transport resolves.
+          if (!opts?.background) {
+            (runtime as unknown as { connectionProgress?: unknown }).connectionProgress = { runId: 99, targetDeviceId: 'host-1', phase: 'checking-host' }
           }
-          return remote
+          return await new Promise<ReturnType<typeof makeRemote>>(resolve => { releaseSharedDial = resolve as never })
         })
       const sharedBorrow = runtime.createModelShareTransport('host-1', 'Host 1')
       const uiDial = runtime.setMode('remote', 'host-1')
       const borrowList = sharedBorrow.list()
       await vi.waitFor(() => expect(releaseSharedDial).toBeTypeOf('function'))
+      expect(runtime.status().connectionProgress).toMatchObject({ targetDeviceId: 'host-1', phase: 'checking-host' })
       await runtime.setMode('local')
+      expect(runtime.status().connectionProgress).toBeUndefined()
       releaseSharedDial(makeRemote())
       await expect(uiDial).rejects.toMatchObject({ code: 'CANCELLED' })
       await borrowList
