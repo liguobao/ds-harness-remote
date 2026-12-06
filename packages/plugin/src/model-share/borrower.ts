@@ -42,6 +42,27 @@ export function modelShareSyncDue(last: number | undefined, successful: boolean 
   return last === undefined || now - last >= (successful === false ? MODEL_SHARE_SYNC_RETRY_MS : MODEL_SHARE_SYNC_OK_MS)
 }
 
+function sameStringList(left: readonly string[] | undefined, right: readonly string[] | undefined): boolean {
+  if (left === undefined || right === undefined) return left === right
+  return left.length === right.length && left.every((value, index) => value === right[index])
+}
+
+/**
+ * A catalog refresh must republish when anything the picker or the call path
+ * reads changes, not just when models are added or removed. Same-id edits to
+ * the label, context window, output limit, reasoning efforts or input
+ * modalities all change what a user can select or what a call may send.
+ */
+function sameSharedModel(left: SharedModel | undefined, right: SharedModel): boolean {
+  return left !== undefined
+    && left.id === right.id
+    && left.name === right.name
+    && left.contextWindow === right.contextWindow
+    && left.maxTokens === right.maxTokens
+    && sameStringList(left.reasoningEfforts, right.reasoningEfforts)
+    && sameStringList(left.inputModalities, right.inputModalities)
+}
+
 interface RegisteredHost {
   handle: AdapterRegistrationHandle
   models: SharedModel[]
@@ -187,7 +208,7 @@ export class BorrowerRuntime {
       ...(transport.onStale === undefined ? {} : { onStale: transport.onStale }),
       list: () => transport.list(),
       ...(transport.copyImage === undefined ? {} : { copyImage: (ref, streamId, signal) => transport.copyImage!(ref, streamId, signal) }),
-      open: request => transport.open(request),
+      open: (request, signal) => transport.open(request, signal),
       drain: (streamId, waitMs) => transport.drain(streamId, waitMs),
       close: streamId => transport.close(streamId),
       ...(transport.release === undefined ? {} : { release: transport.release }),
@@ -308,7 +329,7 @@ export class BorrowerRuntime {
       // Same Host, same provider id: update the live catalog in place so the
       // selector keeps its position and any open session keeps working.
       const changed = existing.holder.models.length !== selected.length
-        || selected.some((entry, index) => existing.holder.models[index]?.id !== entry.id)
+        || selected.some((entry, index) => !sameSharedModel(existing.holder.models[index], entry))
       existing.holder.models = [...selected]
       existing.models = existing.holder.models
       // `holder` alone is invisible to the host: the model picker reads the
@@ -383,10 +404,10 @@ export class BorrowerRuntime {
         if (!holder.streams.has(streamId)) holder.streams.set(streamId, link)
         return link.copyImage(ref, streamId, signal)
       },
-      open: async request => {
+      open: async (request, signal) => {
         const link = holder.streams.get(request.streamId) ?? holder.current
         holder.streams.set(request.streamId, link)
-        try { return await link.open(request) } catch (error) {
+        try { return await link.open(request, signal) } catch (error) {
           holder.streams.delete(request.streamId)
           releaseRetired(link)
           throw error
