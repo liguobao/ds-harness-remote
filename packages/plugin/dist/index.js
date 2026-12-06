@@ -94796,18 +94796,39 @@ var ClientModeRuntime = class {
   getOrCreatePeerSlot(hostId) {
     let slot = this.peerSlots.get(hostId);
     if (slot === void 0) {
-      slot = { leases: { ui: false, borrow: 0, tools: 0 } };
+      slot = { leases: /* @__PURE__ */ new Map() };
       this.peerSlots.set(hostId, slot);
     }
     return slot;
   }
   hasActiveSlotLeases(slot) {
-    return slot.leases.ui || slot.leases.borrow > 0 || slot.leases.tools > 0;
+    for (const leases of slot.leases.values()) {
+      if (leases.ui || leases.borrow > 0 || leases.tools > 0) return true;
+    }
+    return false;
   }
-  addSlotLease(slot, lease) {
-    if (lease === "ui") slot.leases.ui = true;
-    else if (lease === "borrow") slot.leases.borrow += 1;
-    else slot.leases.tools += 1;
+  hasBorrowLease(slot) {
+    if (slot === void 0) return false;
+    for (const leases of slot.leases.values()) {
+      if (leases.borrow > 0) return true;
+    }
+    return false;
+  }
+  findLeaseSlot(remote) {
+    for (const slot of this.peerSlots.values()) {
+      if (slot.leases.has(remote)) return slot;
+    }
+    return void 0;
+  }
+  addSlotLease(slot, remote, lease) {
+    let leases = slot.leases.get(remote);
+    if (leases === void 0) {
+      leases = { ui: false, borrow: 0, tools: 0 };
+      slot.leases.set(remote, leases);
+    }
+    if (lease === "ui") leases.ui = true;
+    else if (lease === "borrow") leases.borrow += 1;
+    else leases.tools += 1;
   }
   async connect(targetDeviceId, signal, options) {
     const connectionSignal = signal ?? this.remoteLifetime.signal;
@@ -94878,12 +94899,13 @@ var ClientModeRuntime = class {
       if (slot.remote !== void 0 && !isRemoteAlive(slot.remote)) {
         slot.remote = void 0;
       }
-      if (slot.remote === void 0 && this.connected?.target.deviceId === hostId && isRemoteAlive(this.connected)) {
-        slot.remote = this.connected;
-        slot.leases.ui = true;
+      const connected = this.connected;
+      if (slot.remote === void 0 && connected?.target.deviceId === hostId && isRemoteAlive(connected)) {
+        slot.remote = connected;
+        this.addSlotLease(slot, connected, "ui");
       }
       if (slot.remote !== void 0) {
-        this.addSlotLease(slot, lease);
+        this.addSlotLease(slot, slot.remote, lease);
         return slot.remote;
       }
       let dial = slot.dial;
@@ -94923,7 +94945,7 @@ var ClientModeRuntime = class {
         throw activeSignal.reason instanceof Error ? activeSignal.reason : new ClientModeError("CANCELLED", "The Remote connection request was cancelled.");
       }
       if (slot.remote === remote && isRemoteAlive(remote)) {
-        this.addSlotLease(slot, lease);
+        this.addSlotLease(slot, remote, lease);
         return remote;
       }
       await this.closeUnleasedSlotRemote(hostId, slot);
@@ -94960,22 +94982,29 @@ var ClientModeRuntime = class {
     }
   }
   async releasePeerSlotLease(hostId, remote, lease) {
-    const slot = this.peerSlots.get(hostId);
+    const slot = this.findLeaseSlot(remote);
     if (slot === void 0) {
       if (this.connected !== remote) await remote.client.close();
       return;
     }
-    if (slot.remote !== void 0 && slot.remote !== remote) {
-      if (this.connected !== remote) await remote.client.close().catch(() => void 0);
+    const leases = slot.leases.get(remote);
+    if (leases !== void 0) {
+      if (lease === "ui") leases.ui = false;
+      else if (lease === "borrow") leases.borrow = Math.max(0, leases.borrow - 1);
+      else leases.tools = Math.max(0, leases.tools - 1);
+      if (!leases.ui && leases.borrow === 0 && leases.tools === 0) slot.leases.delete(remote);
+    }
+    if (this.hasActiveSlotLeases(slot)) {
+      if (slot.remote !== remote && this.connected !== remote) {
+        await remote.client.close().catch(() => void 0);
+      }
       return;
     }
-    if (lease === "ui") slot.leases.ui = false;
-    else if (lease === "borrow") slot.leases.borrow = Math.max(0, slot.leases.borrow - 1);
-    else slot.leases.tools = Math.max(0, slot.leases.tools - 1);
-    if (this.hasActiveSlotLeases(slot)) return;
-    slot.remote = void 0;
-    if (slot.dial === void 0) this.peerSlots.delete(hostId);
-    await remote.client.close();
+    if (slot.remote === remote) slot.remote = void 0;
+    if (slot.remote === void 0 && this.peerSlots.get(hostId) === slot && slot.dial === void 0) {
+      this.peerSlots.delete(hostId);
+    }
+    if (this.connected !== remote) await remote.client.close();
   }
   async releaseUiLease(previous) {
     if (previous === void 0) return;
@@ -94986,7 +95015,7 @@ var ClientModeRuntime = class {
     this.connected = next;
     const slot = this.getOrCreatePeerSlot(next.target.deviceId);
     slot.remote = next;
-    slot.leases.ui = true;
+    this.addSlotLease(slot, next, "ui");
     return previous === next ? void 0 : previous;
   }
   async closeAllPeerConnections(resetSessionLifetime) {
@@ -95001,7 +95030,7 @@ var ClientModeRuntime = class {
       slot.dial?.controller.abort(new ClientModeError("CANCELLED", "The Remote session was closed."));
       const remote = slot.remote;
       slot.remote = void 0;
-      slot.leases = { ui: false, borrow: 0, tools: 0 };
+      slot.leases.clear();
       this.peerSlots.delete(hostId);
       if (remote !== void 0) closers.push(remote.client.close().catch(() => void 0));
     }
@@ -95652,7 +95681,7 @@ var ClientModeRuntime = class {
       activeSignal.throwIfAborted();
       const result = await query(remote, activeSignal);
       activeSignal.throwIfAborted();
-      if (wasUiAttached && (this.peerSlots.get(targetDeviceId)?.leases.borrow ?? 0) === 0) {
+      if (wasUiAttached && !this.hasBorrowLease(this.peerSlots.get(targetDeviceId))) {
         this.assertRemoteCurrent(remote, activeSignal);
       }
       this.assertHostAuthorizationForDeviceDiscovery();
@@ -96244,10 +96273,14 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
   }
   handleRemoteClose(remote, error62) {
     const slot = this.peerSlots.get(remote.target.deviceId);
-    if (slot?.remote === remote) {
-      slot.remote = void 0;
-      slot.leases = { ui: false, borrow: 0, tools: 0 };
-      if (slot.dial === void 0) this.peerSlots.delete(remote.target.deviceId);
+    if (slot !== void 0) {
+      slot.leases.delete(remote);
+      if (slot.remote === remote) {
+        slot.remote = void 0;
+        if (!this.hasActiveSlotLeases(slot) && slot.dial === void 0) {
+          this.peerSlots.delete(remote.target.deviceId);
+        }
+      }
     }
     const dropListeners = this.peerDropListeners.get(remote);
     if (dropListeners !== void 0) {
