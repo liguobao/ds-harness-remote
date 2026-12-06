@@ -1,7 +1,7 @@
 import { compareAttentionItems, type AttentionStatus } from '@dsh-remote/protocol'
 import { AttentionInboxPill, attentionStatusVisual } from './attention-inbox-sheet'
 import { useAttentionStore } from '../state/attention-store'
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import {
   ActivityIndicator,
   Animated,
@@ -20,6 +20,7 @@ import {
   Text,
   View,
 } from 'react-native'
+import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg'
 import { Alert } from '../ui/alert'
 import * as Haptics from 'expo-haptics'
 import * as Clipboard from 'expo-clipboard'
@@ -52,7 +53,7 @@ import type { AgentBackend, RemoteSession, WorkspaceView } from '../types'
 import { strings } from '../locales/i18n'
 import { ErrorBanner, GroupCard, GroupRow, IconButton, SectionTitle } from '../ui/components'
 import { ModeSwitchButton } from '../ui/mode-switch-button'
-import { floatingShadow, radius, spacing, type } from '../ui/theme'
+import { floatingShadow, hexToRgba, radius, spacing, type } from '../ui/theme'
 import { continuousRadius, elevationStyle, tabularNumsStyle } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
@@ -923,6 +924,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
 
   const { colors, scheme } = useTheme()
   const styles = useThemedStyles(createStyles)
+  const membershipBadgeGradId = `${useId().replace(/:/g, '')}membership`
 
   useEffect(() => {
     if (renameTarget) {
@@ -1816,17 +1818,69 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       : strings.status.offline
   const FooterHostIcon = platform === 'win32' ? Monitor : platform === 'linux' ? Server : Laptop
   const membershipActions = (
-    <>
-      <Pressable accessibilityRole="link" onPress={() => void openMembershipPlan()}
-        style={({ pressed }) => [styles.membershipLink, pressed && styles.pressedFade]}>
-        <Text numberOfLines={1} style={styles.membershipText}>{strings.settings.membership.plan}</Text>
-      </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={strings.settings.membership.hideLink}
-        onPress={() => void useAppStore.getState().hideMembershipLink().catch(() => setGroupStorageError(strings.comfort.cacheSaveFailed))}
-        style={({ pressed }) => [styles.dismissMembership, pressed && styles.pressedFade]}>
-        <X size={13} color={colors.muted} />
-      </Pressable>
-    </>
+    <View style={[styles.membershipBanner, scheme === 'dark' ? styles.membershipBannerDark : styles.membershipBannerLight]}>
+      <View style={styles.membershipBannerInner}>
+        <Pressable
+          accessibilityRole="link"
+          onPress={() => void openMembershipPlan()}
+          style={({ pressed }) => [
+            styles.membershipLink,
+            pressed && (scheme === 'dark' ? styles.membershipLinkPressedDark : styles.membershipLinkPressedLight),
+          ]}
+        >
+          <View style={styles.membershipBadge} accessible={false}>
+            <Svg width={26} height={26} viewBox="0 0 26 26" accessible={false}>
+              <Defs>
+                <LinearGradient id={membershipBadgeGradId} x1="0" y1="0" x2="1" y2="1">
+                  <Stop offset="0" stopColor={scheme === 'dark' ? colors.accent : colors.primary} />
+                  <Stop offset="1" stopColor={scheme === 'dark' ? colors.primary : colors.accent} />
+                </LinearGradient>
+              </Defs>
+              <Rect x={0} y={0} width={26} height={26} rx={13} fill={`url(#${membershipBadgeGradId})`} />
+              <Rect
+                x={0.75}
+                y={0.75}
+                width={24.5}
+                height={24.5}
+                rx={12.25}
+                fill="none"
+                stroke="#FFFFFF"
+                strokeOpacity={scheme === 'dark' ? 0.28 : 0.22}
+                strokeWidth={1}
+              />
+              <Path
+                d="M11.8 6.4C12.2 10.1 14.1 12.0 17.8 12.4C14.1 12.8 12.2 14.7 11.8 18.4C11.4 14.7 9.5 12.8 5.8 12.4C9.5 12.0 11.4 10.1 11.8 6.4Z"
+                fill={colors.onPrimary ?? colors.white}
+              />
+              <Path
+                d="M18.2 5.6C18.4 6.9 19.0 7.5 20.3 7.7C19.0 7.9 18.4 8.5 18.2 9.8C18.0 8.5 17.4 7.9 16.1 7.7C17.4 7.5 18.0 6.9 18.2 5.6Z"
+                fill={colors.onPrimary ?? colors.white}
+                fillOpacity={0.9}
+              />
+            </Svg>
+          </View>
+          <Text numberOfLines={1} style={styles.membershipText}>{strings.settings.membership.plan}</Text>
+          <ChevronRight size={15} color={colors.primary} strokeWidth={2.2} />
+        </Pressable>
+        <View
+          style={[
+            styles.membershipDivider,
+            { backgroundColor: hexToRgba(colors.primary, scheme === 'dark' ? 0.24 : 0.16) },
+          ]}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={strings.settings.membership.hideLink}
+          onPress={() => void useAppStore.getState().hideMembershipLink().catch(() => setGroupStorageError(strings.comfort.cacheSaveFailed))}
+          style={({ pressed }) => [
+            styles.dismissMembership,
+            pressed && (scheme === 'dark' ? styles.dismissMembershipPressedDark : styles.dismissMembershipPressedLight),
+          ]}
+        >
+          <X size={13.5} color={colors.subtle} strokeWidth={2} />
+        </Pressable>
+      </View>
+    </View>
   )
   const inboxPill = (connected || hasTrustedHost) && onOpenAttentionInbox !== undefined && (
     <AttentionInboxPill
@@ -1908,7 +1962,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           />
         </View>
       </View>
-      {!membershipLinkHidden && <View style={styles.membershipRow}>{membershipActions}</View>}
+      {!membershipLinkHidden && membershipActions}
 
       {errorBannerVisible && error !== undefined && (
         <ErrorBanner
@@ -2929,10 +2983,71 @@ const createStyles = (colors: ThemeColors) =>
     brandSide: { width: 40, alignItems: 'center', justifyContent: 'center' },
     brandTitleSlot: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xs },
     brandTitle: { ...type.heading, fontSize: 20, lineHeight: 25, fontWeight: '700', letterSpacing: -0.2, color: colors.ink, textAlign: 'center' },
-    membershipRow: { flexDirection: 'row', alignItems: 'center', paddingLeft: spacing.lg, paddingRight: spacing.md, paddingBottom: spacing.xs },
-    membershipLink: { minHeight: 30, justifyContent: 'center' },
-    dismissMembership: { width: 28, minHeight: 30, alignItems: 'center', justifyContent: 'center' },
-    membershipText: { ...type.small, color: colors.muted },
+    membershipBanner: {
+      marginHorizontal: spacing.md,
+      marginTop: 2,
+      marginBottom: spacing.xs,
+      borderRadius: radius.pill,
+      borderWidth: 1,
+    },
+    membershipBannerLight: {
+      backgroundColor: colors.primarySoft,
+      borderColor: hexToRgba(colors.primary, 0.16),
+      ...floatingShadow(colors),
+      shadowColor: colors.primary,
+    },
+    membershipBannerDark: {
+      backgroundColor: colors.surfaceStrong,
+      borderColor: hexToRgba(colors.primary, 0.28),
+    },
+    membershipBannerInner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderRadius: radius.pill,
+      overflow: 'hidden',
+    },
+    membershipLink: {
+      flex: 1,
+      minWidth: 0,
+      minHeight: 40,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingLeft: 7,
+      paddingRight: 10,
+    },
+    membershipLinkPressedLight: { backgroundColor: hexToRgba(colors.primary, 0.07) },
+    membershipLinkPressedDark: { backgroundColor: hexToRgba(colors.primary, 0.14) },
+    membershipBadge: {
+      width: 26,
+      height: 26,
+      borderRadius: 13,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    membershipText: {
+      ...type.smallStrong,
+      fontSize: 13.5,
+      lineHeight: 18,
+      letterSpacing: -0.15,
+      color: colors.ink,
+      flex: 1,
+      minWidth: 0,
+    },
+    membershipDivider: {
+      width: StyleSheet.hairlineWidth,
+      height: 16,
+    },
+    dismissMembership: {
+      width: 38,
+      minHeight: 40,
+      paddingRight: 2,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    dismissMembershipPressedLight: { backgroundColor: hexToRgba(colors.ink, 0.05) },
+    dismissMembershipPressedDark: { backgroundColor: hexToRgba(colors.ink, 0.08) },
     drawerErrorBanner: { marginHorizontal: spacing.md, marginBottom: spacing.xs },
     iconBtn: { width: 34, height: 34, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
     favoritesWrap: {
