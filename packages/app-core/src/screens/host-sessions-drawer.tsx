@@ -23,10 +23,7 @@ import {
 import { Alert } from '../ui/alert'
 import * as Haptics from 'expo-haptics'
 import * as Clipboard from 'expo-clipboard'
-import Svg, { Path } from 'react-native-svg'
 import {
-  ArrowLeft,
-  Bot,
   Check,
   ChevronDown,
   ChevronRight,
@@ -53,13 +50,13 @@ import { dispatchSessionCatalogCommand } from '../state/session-catalog-commands
 import { isKnownBotSessionId, useBotTeamStore } from '../state/bot-store'
 import type { AgentBackend, RemoteSession, WorkspaceView } from '../types'
 import { strings } from '../locales/i18n'
-import { FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from '../ui/fish-logo'
 import { ErrorBanner, GlassBackdrop, GroupCard, GroupRow, IconButton, SectionTitle } from '../ui/components'
+import { ModeSwitchButton } from '../ui/mode-switch-button'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { continuousRadius, elevationStyle, tabularNumsStyle } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
-import { easingCurve, indicatorGeometry, motionTokens, resolveMotion } from '../ui/motion'
+import { easingCurve, motionTokens, resolveMotion } from '../ui/motion'
 import {
   DRAWER_FULL_CONTENT_MAX_WIDTH,
   WINDOW_SIZE_MEDIUM,
@@ -100,8 +97,6 @@ import { SessionContextMenuModal } from './session-context-menu-modal'
 import { CreateWorkspaceModal, RenameWorkspaceModal, WorkspaceActionsModal } from './workspace-modals'
 
 const SESSION_PAGE_SIZE = 3
-/** Padding inside the Agent / DS-Bot underline tab track. */
-const MODE_SWITCHER_INSET = 0
 const EMPTY_SECTIONS: DrawerSection[] = []
 const sessionKeyExtractor = (item: RemoteSession) => item.sessionId
 
@@ -179,7 +174,6 @@ const HARNESS_OPTIONS: HarnessOption[] = [
 ]
 
 export interface HostSessionsDrawerProps {
-  onBack?: () => void
   onClose: () => void
   onOpenWorkspaces?: () => void
   onOpenDeviceInfo?: () => void
@@ -198,7 +192,6 @@ export interface HostSessionsDrawerProps {
   inline?: boolean
   open?: boolean
   errorBannerVisible?: boolean
-  backLabel?: string
   /** 冷启动停留在侧边栏且尚未选择任何页面时，禁止手势/返回键把侧边栏划走。 */
   dismissible?: boolean
   /** 默认停留在列表或切换主机时直接就位，避免先露底层对话再滑入；从对话呼出时才滑入。 */
@@ -524,13 +517,11 @@ const HarnessPickerModal = memo(function HarnessPickerModal({
 
 interface HostSessionsDrawerBodyProps {
   inline: boolean
+  hasBottomInset: boolean
   errorBannerVisible: boolean
   gate: StoreGate
   fullWidthCentered: boolean
-  showBackButton: boolean
-  backLabel?: string
   botMode?: boolean
-  onHeaderBack: () => void
   onClose: () => void
   onOpenDeviceInfo?: () => void
   onHandoffSession?: HostSessionsDrawerProps['onHandoffSession']
@@ -553,13 +544,11 @@ interface HostSessionsDrawerBodyProps {
 
 const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   inline,
+  hasBottomInset,
   errorBannerVisible,
   gate,
   fullWidthCentered,
-  showBackButton,
-  backLabel,
   botMode,
-  onHeaderBack,
   onClose,
   onOpenDeviceInfo,
   onSelect,
@@ -648,22 +637,6 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const activeBotMode = botMode ?? persistedBotMode
   const [drawerMode, setDrawerMode] = useState<'agent' | 'bot'>(activeBotMode ? 'bot' : 'agent')
   const reduceMotion = useReduceMotion()
-  // One indicator travels between the two equal-width segments; it starts
-  // hidden until the track has measured so it cannot flash at x=0.
-  const [modeTrackWidth, setModeTrackWidth] = useState(0)
-  const modeIndicator = useRef(new Animated.Value(activeBotMode ? 1 : 0)).current
-  const modeStart = indicatorGeometry(0, modeTrackWidth, MODE_SWITCHER_INSET)
-  const modeEnd = indicatorGeometry(1, modeTrackWidth, MODE_SWITCHER_INSET)
-  useEffect(() => {
-    const animation = Animated.timing(modeIndicator, {
-      toValue: drawerMode === 'bot' ? 1 : 0,
-      duration: resolveMotion('indicator', reduceMotion).duration,
-      easing: Easing.bezier(...easingCurve('expand')),
-      useNativeDriver: true,
-    })
-    animation.start()
-    return () => animation.stop()
-  }, [drawerMode, modeIndicator, reduceMotion])
 
   useEffect(() => {
     setDrawerMode(activeBotMode ? 'bot' : 'agent')
@@ -673,10 +646,11 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     onBotTabActiveChange(drawerMode === 'bot')
   }, [drawerMode, onBotTabActiveChange])
 
+  // The header toggle only browses the other roster. In single-pane phone
+  // overlay mode the underlying conversation stays untouched until an item is
+  // chosen; wide inline layouts commit the shell mode right away.
   const handleSwitchMode = (nextMode: 'agent' | 'bot') => {
     setDrawerMode(nextMode)
-    // In single-pane phone overlay mode, switching tabs only browses the other
-    // roster without mutating the underlying conversation until an item is chosen.
     if (inline) {
       saveHostMode(hostScope, nextMode)
       onBotModeChange?.(nextMode === 'bot')
@@ -695,7 +669,6 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const [workspaceActionsEverOpened, setWorkspaceActionsEverOpened] = useState(false)
   const [renameWorkspaceTarget, setRenameWorkspaceTarget] = useState<WorkspaceView | undefined>(undefined)
   const [renameWorkspaceEverOpened, setRenameWorkspaceEverOpened] = useState(false)
-  const [showBotSearch, setShowBotSearch] = useState(false)
   const [botSearchQuery, setBotSearchQuery] = useState('')
 
   const [menuSession, setMenuSession] = useState<RemoteSession | null>(null)
@@ -1269,7 +1242,6 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     showSearch,
     searchQuery,
     searchMounted,
-    showBotSearch,
     botSearchQuery,
     createWorkspaceOpen,
     workspaceActionTarget,
@@ -1288,7 +1260,6 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     showSearch,
     searchQuery,
     searchMounted,
-    showBotSearch,
     botSearchQuery,
     createWorkspaceOpen,
     workspaceActionTarget,
@@ -1332,7 +1303,6 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     } else if (state.showSearch) {
       searchMotion.setValue(0)
     }
-    if (state.showBotSearch) setShowBotSearch(false)
     if (state.botSearchQuery !== '') setBotSearchQuery('')
     if (state.createWorkspaceOpen) setCreateWorkspaceOpen(false)
     if (state.workspaceActionTarget !== undefined) setWorkspaceActionTarget(undefined)
@@ -1350,9 +1320,8 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       if (state.searchQuery !== '') setSearchQuery('')
       return true
     }
-    if (state.showBotSearch) {
-      setShowBotSearch(false)
-      if (state.botSearchQuery !== '') setBotSearchQuery('')
+    if (state.botSearchQuery !== '') {
+      setBotSearchQuery('')
       return true
     }
     return false
@@ -1855,17 +1824,25 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       : strings.status.offline
   const FooterHostIcon = platform === 'win32' ? Monitor : platform === 'linux' ? Server : Laptop
   const membershipActions = (
-    <>
-      <Pressable accessibilityRole="link" onPress={() => void openMembershipPlan()}
-        style={({ pressed }) => [styles.membershipLink, inline && styles.inlineMembershipLink, pressed && styles.pressedFade]}>
+    <View style={styles.membershipChip}>
+      <Pressable
+        accessibilityRole="link"
+        hitSlop={{ top: 4, bottom: 8, left: 6 }}
+        onPress={() => void openMembershipPlan()}
+        style={({ pressed }) => [styles.membershipLink, pressed && styles.pressedFade]}
+      >
         <Text numberOfLines={1} style={styles.membershipText}>{strings.settings.membership.plan}</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={strings.settings.membership.hideLink}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={strings.settings.membership.hideLink}
+        hitSlop={{ top: 4, bottom: 8, right: 6 }}
         onPress={() => void useAppStore.getState().hideMembershipLink().catch(() => setGroupStorageError(strings.comfort.cacheSaveFailed))}
-        style={({ pressed }) => [styles.dismissMembership, inline && styles.inlineMembershipDismiss, pressed && styles.pressedFade]}>
-        <X size={13} color={colors.muted} />
+        style={({ pressed }) => [styles.dismissMembership, pressed && styles.pressedFade]}
+      >
+        <X size={11} color={colors.muted} strokeWidth={2} />
       </Pressable>
-    </>
+    </View>
   )
   const inboxPill = (connected || hasTrustedHost) && onOpenAttentionInbox !== undefined && (
     <AttentionInboxPill
@@ -1923,52 +1900,31 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const content = (
     <View ref={containerRef} onLayout={updateMenuAnchor} style={styles.container} collapsable={false}>
       <View style={[styles.container, fullWidthCentered && styles.centeredColumn]}>
-      {/* 品牌顶部区 */}
+      {/* 顶部导航：左更多菜单 / 中标题 / 右模式切换 */}
       <View style={styles.brandHeader}>
-        <View style={styles.brandGroup}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${brandName} · ${strings.settings.about}`}
-            disabled={onOpenAbout === undefined}
-            onPress={() => {
-              Keyboard.dismiss()
-              onOpenAbout?.()
-            }}
-            hitSlop={{ top: 6, left: 6, right: 6 }}
-            style={({ pressed }) => [styles.brandLeft, pressed && styles.pressedFade]}
-          >
-            <Svg
-              width={22}
-              height={(22 * FISH_LOGO_VIEWBOX.height) / FISH_LOGO_VIEWBOX.width}
-              viewBox={`0 0 ${FISH_LOGO_VIEWBOX.width} ${FISH_LOGO_VIEWBOX.height}`}
-              accessible={false}
-            >
-              <Path d={FISH_LOGO_PATH} fill={colors.ink} />
-            </Svg>
-            <Text style={styles.brandTitle} numberOfLines={inline ? undefined : 1}>{brandName}</Text>
-          </Pressable>
-          {!inline && !membershipLinkHidden && membershipActions}
-        </View>
-        {!inline && <View style={styles.brandRight}>
+        <View style={styles.brandSide}>
           {onOpenSettings !== undefined && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={strings.settings.more}
+            <IconButton
+              dense
+              round
+              label={strings.settings.more}
+              icon={MoreVertical}
               onPress={() => { Keyboard.dismiss(); setAppMenuOpen(true) }}
-              hitSlop={8}
-              style={({ pressed }) => [styles.iconBtn, pressed && styles.pressedFade]}
-            >
-              <MoreVertical size={18} color={colors.ink} strokeWidth={1.9} />
-            </Pressable>
+            />
           )}
-          {showBackButton && (
-            <Pressable accessibilityRole="button" accessibilityLabel={backLabel ?? strings.chat.backToChat} onPress={onHeaderBack} hitSlop={8} style={({ pressed }) => [styles.iconBtnRound, pressed && styles.pressedBg]}>
-              <ArrowLeft size={18} color={colors.ink} strokeWidth={1.9} />
-            </Pressable>
-          )}
-        </View>}
+        </View>
+        <View style={[styles.brandTitleSlot, !membershipLinkHidden && styles.brandTitleSlotStacked]}>
+          <Text style={[styles.brandTitle, !membershipLinkHidden && styles.brandTitleCompact]} numberOfLines={1}>{drawerMode === 'bot' ? 'DS Bot' : brandName}</Text>
+          {!membershipLinkHidden && membershipActions}
+        </View>
+        <View style={styles.brandSide}>
+          <ModeSwitchButton
+            round
+            target={drawerMode === 'bot' ? 'agent' : 'bot'}
+            onPress={() => { Keyboard.dismiss(); handleSwitchMode(drawerMode === 'bot' ? 'agent' : 'bot') }}
+          />
+        </View>
       </View>
-      {inline && !membershipLinkHidden && <View style={styles.inlineMembership}>{membershipActions}</View>}
 
       {errorBannerVisible && error !== undefined && (
         <ErrorBanner
@@ -1987,69 +1943,12 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         />
       )}
 
-      {/* 顶部模式切换底线页签：智能体 / DS-Bot */}
-      <View
-        style={styles.modeSwitcherWrap}
-        onLayout={event => setModeTrackWidth(event.nativeEvent.layout.width)}
-      >
-        {modeStart.width > 0 && (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.modeSwitcherIndicator,
-              {
-                width: modeStart.width,
-                transform: [
-                  { translateX: modeIndicator.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [modeStart.x, modeEnd.x],
-                  }) },
-                ],
-              },
-            ]}
-          >
-            <View style={styles.modeSwitcherIndicatorBar} />
-          </Animated.View>
-        )}
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityState={{ selected: drawerMode === 'agent' }}
-          accessibilityLabel={strings.sessions.agentsTab}
-          onPress={() => handleSwitchMode('agent')}
-          style={({ pressed }) => [
-            styles.modeSwitcherTab,
-            pressed && styles.pressedFade,
-          ]}
-        >
-          <LayoutGrid size={15} color={drawerMode === 'agent' ? colors.ink : colors.muted} strokeWidth={2} />
-          <Text style={[styles.modeSwitcherText, drawerMode === 'agent' && styles.modeSwitcherTextActive]}>
-            {strings.sessions.agentsTab}
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityState={{ selected: drawerMode === 'bot' }}
-          accessibilityLabel="DS-Bot"
-          onPress={() => handleSwitchMode('bot')}
-          style={({ pressed }) => [
-            styles.modeSwitcherTab,
-            pressed && styles.pressedFade,
-          ]}
-        >
-          <Bot size={15} color={drawerMode === 'bot' ? colors.ink : colors.muted} strokeWidth={2} />
-          <Text style={[styles.modeSwitcherText, drawerMode === 'bot' && styles.modeSwitcherTextActive]}>
-            DS-Bot
-          </Text>
-        </Pressable>
-      </View>
-
       {drawerMode === 'bot' ? (
         <BotSidebarSection
           refreshing={isListRefreshing}
           onRefresh={handleRefreshStable}
           searchQuery={botSearchQuery}
           onSearchChange={setBotSearchQuery}
-          showSearch={showBotSearch}
           onSelectBot={id => {
             saveHostMode(hostScope, 'bot')
             onBotModeChange?.(true)
@@ -2069,104 +1968,104 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           }}
         />
       ) : (
-        <>
-          {/* Workspaces 标题栏与平台筛选、工具栏 */}
-          <View ref={toolbarRef} style={styles.workspacesToolbarArea} collapsable={false}>
-            <View style={styles.workspacesToolbar}>
-              <View style={styles.workspacesTitleGroup}>
-                <Text style={styles.workspacesTitle} numberOfLines={1}>{strings.sessions.workspaces}</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${strings.sessions.agentPlatform} · ${harnessDisplayName(backend)}`}
-                  hitSlop={6}
-                  onPress={() => {
-                    setHarnessPickerEverOpened(true)
-                    setHarnessPickerOpen(true)
-                  }}
-                  style={({ pressed }) => [styles.platformChip, pressed && styles.pressedFade]}
-                >
-                  <Text style={styles.platformChipText} numberOfLines={1}>{harnessDisplayName(backend)}</Text>
-                  <ChevronDown size={13} color={colors.muted} strokeWidth={2.1} />
-                </Pressable>
-              </View>
-              <View style={styles.toolbarActions}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={strings.comfort.search}
-                  hitSlop={6}
-                  onPress={() => setShowSearch(prev => !prev)}
-                  style={styles.iconBtn}
-                >
-                  <Search size={17} color={showSearch ? colors.ink : colors.muted} />
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={strings.sessions.viewOptions}
-                  hitSlop={6}
-                  onPress={() => setShowConfigModal(prev => !prev)}
-                  style={styles.iconBtn}
-                >
-                  <Sliders size={17} color={showConfigModal ? colors.ink : colors.muted} />
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={strings.sessions.addWorkspace}
-                  hitSlop={6}
-                  onPress={() => {
-                    setCreateWorkspaceEverOpened(true)
-                    setCreateWorkspaceOpen(true)
-                  }}
-                  style={styles.iconBtn}
-                >
-                  <FolderPlus size={17} color={colors.muted} />
-                </Pressable>
-              </View>
+      <>
+        {/* Workspaces 标题栏与平台筛选、工具栏 */}
+        <View ref={toolbarRef} style={styles.workspacesToolbarArea} collapsable={false}>
+          <View style={styles.workspacesToolbar}>
+            <View style={styles.workspacesTitleGroup}>
+              <Text style={styles.workspacesTitle} numberOfLines={1}>{strings.sessions.workspaces}</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${strings.sessions.agentPlatform} · ${harnessDisplayName(backend)}`}
+                hitSlop={6}
+                onPress={() => {
+                  setHarnessPickerEverOpened(true)
+                  setHarnessPickerOpen(true)
+                }}
+                style={({ pressed }) => [styles.platformChip, pressed && styles.pressedFade]}
+              >
+                <Text style={styles.platformChipText} numberOfLines={1}>{harnessDisplayName(backend)}</Text>
+                <ChevronDown size={13} color={colors.muted} strokeWidth={2.1} />
+              </Pressable>
+            </View>
+            <View style={styles.toolbarActions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={strings.comfort.search}
+                hitSlop={6}
+                onPress={() => setShowSearch(prev => !prev)}
+                style={styles.iconBtn}
+              >
+                <Search size={17} color={showSearch ? colors.ink : colors.muted} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={strings.sessions.viewOptions}
+                hitSlop={6}
+                onPress={() => setShowConfigModal(prev => !prev)}
+                style={styles.iconBtn}
+              >
+                <Sliders size={17} color={showConfigModal ? colors.ink : colors.muted} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={strings.sessions.addWorkspace}
+                hitSlop={6}
+                onPress={() => {
+                  setCreateWorkspaceEverOpened(true)
+                  setCreateWorkspaceOpen(true)
+                }}
+                style={styles.iconBtn}
+              >
+                <FolderPlus size={17} color={colors.muted} />
+              </Pressable>
             </View>
           </View>
+        </View>
 
-          {/* 搜索框 */}
-          {searchMounted && (
-            <Animated.View
-              style={[styles.searchContainer, {
-                opacity: searchMotion,
-                transform: [{ translateY: searchMotion.interpolate({ inputRange: [0, 1], outputRange: [-8, 0] }) }],
-              }]}
-            >
-              <Search size={16} color={colors.muted} />
-              <TextInput
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                placeholder={strings.comfort.search}
-                placeholderTextColor={colors.muted}
-                style={styles.searchInput}
-                autoFocus
-              />
-            </Animated.View>
-          )}
+        {/* 搜索框 */}
+        {searchMounted && (
+          <Animated.View
+            style={[styles.searchContainer, {
+              opacity: searchMotion,
+              transform: [{ translateY: searchMotion.interpolate({ inputRange: [0, 1], outputRange: [-8, 0] }) }],
+            }]}
+          >
+            <Search size={16} color={colors.muted} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder={strings.comfort.search}
+              placeholderTextColor={colors.muted}
+              style={styles.searchInput}
+              autoFocus
+            />
+          </Animated.View>
+        )}
 
-          {groupStorageError && <Text accessibilityRole="alert" style={{ color: colors.muted, paddingHorizontal: spacing.md }}>{groupStorageError}</Text>}
-          {/* 会话树状列表 */}
-          <SectionList<RemoteSession, DrawerSection>
-            refreshControl={listRefreshControl}
-            alwaysBounceVertical
-            scrollEnabled={dragState === null}
-            sections={groupsReady ? sections : EMPTY_SECTIONS}
-            ListHeaderComponent={listHeaderComponent}
-            ListEmptyComponent={listEmptyComponent}
-            keyExtractor={sessionKeyExtractor}
-            keyboardShouldPersistTaps="handled"
-            style={styles.sectionList}
-            contentContainerStyle={styles.listContainer}
-            stickySectionHeadersEnabled={false}
-            renderSectionHeader={renderSectionHeader}
-            renderSectionFooter={renderSectionFooter}
-            renderItem={renderItem}
-          />
-        </>
+        {groupStorageError && <Text accessibilityRole="alert" style={{ color: colors.muted, paddingHorizontal: spacing.md }}>{groupStorageError}</Text>}
+        {/* 会话树状列表 */}
+        <SectionList<RemoteSession, DrawerSection>
+          refreshControl={listRefreshControl}
+          alwaysBounceVertical
+          scrollEnabled={dragState === null}
+          sections={groupsReady ? sections : EMPTY_SECTIONS}
+          ListHeaderComponent={listHeaderComponent}
+          ListEmptyComponent={listEmptyComponent}
+          keyExtractor={sessionKeyExtractor}
+          keyboardShouldPersistTaps="handled"
+          style={styles.sectionList}
+          contentContainerStyle={styles.listContainer}
+          stickySectionHeadersEnabled={false}
+          renderSectionHeader={renderSectionHeader}
+          renderSectionFooter={renderSectionFooter}
+          renderItem={renderItem}
+        />
+      </>
       )}
 
       {/* 底部常驻栏：左侧当前远程主机状态与切换入口，右侧收件箱入口与设置按钮 */}
-      <View style={[styles.hostFooterBar, inline && styles.inlineFooterBar]} onLayout={updateMenuAnchor}>
+      <View style={[styles.hostFooterBar, hasBottomInset && styles.hostFooterBarWithInset, inline && styles.inlineFooterBar]} onLayout={updateMenuAnchor}>
         <View style={[styles.hostFooterLeft, inline && styles.inlineHostRow]}>{hostFooterDeviceInfo}</View>
         {(((connected || hasTrustedHost) && onOpenAttentionInbox !== undefined) || onOpenSettings !== undefined) && (
           <View ref={inline ? footerToolbarRef : undefined} collapsable={inline ? false : undefined} onLayout={updateMenuAnchor}
@@ -2187,10 +2086,10 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
                   Keyboard.dismiss()
                   onOpenSettings()
                 }}
-                hitSlop={inline ? { top: 8, bottom: 8 } : undefined}
+                hitSlop={inline ? { top: 8, bottom: 8 } : 6}
                 style={({ pressed }) => [inline ? styles.inlineToolSlot : styles.footerSettingsBtn, pressed && styles.pressedBg]}
               >
-                <Settings size={18} color={colors.ink} strokeWidth={1.9} />
+                <Settings size={inline ? 18 : 17} color={colors.ink} strokeWidth={1.9} />
               </Pressable>
             )}
           </View>
@@ -2571,7 +2470,6 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
 })
 
 export const HostSessionsDrawer = memo(function HostSessionsDrawer({
-  onBack,
   onClose,
   onOpenWorkspaces: _onOpenWorkspaces,
   onOpenDeviceInfo,
@@ -2590,7 +2488,6 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
   inline = false,
   open = true,
   errorBannerVisible = true,
-  backLabel,
   dismissible = true,
   entrance = 'immediate',
   backRef,
@@ -2631,7 +2528,6 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
   const drawerWidth = !dismissible ? Math.round(screenWidth) : Math.round(drawerWidthForWindow(screenWidth))
   const cappedDrawer = !inline && drawerWidth < Math.round(screenWidth)
   const fullWidthCentered = !inline && !dismissible && screenWidth >= WINDOW_SIZE_MEDIUM
-  const showBackButton = Boolean(onBack) && (inline || dismissible)
   // Extra travel clears the right-edge elevation shadow off-screen during exit.
   const closedTranslateX = -(drawerWidth + (cappedDrawer ? 24 : 0))
   const immediateMount = entrance === 'immediate'
@@ -2651,8 +2547,6 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
   const stableOnClose = useCallback(() => {
     onCloseRef.current()
   }, [])
-  const onBackRef = useRef(onBack)
-  onBackRef.current = onBack
   const dismissibleRef = useRef(dismissible)
   dismissibleRef.current = dismissible
   const openRef = useRef(open)
@@ -2732,16 +2626,6 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
       onCloseRef.current()
     })
   }, [inline, translateX, overlayOpacity, cancelReleaseFreeze])
-
-  const handleBack = useCallback(() => {
-    if (typeof Keyboard.isVisible !== 'function' || Keyboard.isVisible()) Keyboard.dismiss()
-    if (!inline) {
-      if (!dismissibleRef.current) return
-      smoothClose(true)
-      return
-    }
-    onBackRef.current?.()
-  }, [inline, smoothClose])
 
   const handleBackdropPress = useCallback(() => {
     smoothClose(true)
@@ -2926,13 +2810,11 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
   const body = (
     <HostSessionsDrawerBody
       inline={inline}
+      hasBottomInset={insets.bottom > 0}
       errorBannerVisible={errorBannerVisible && visible}
       gate={gate}
       fullWidthCentered={fullWidthCentered}
-      showBackButton={showBackButton}
-      backLabel={backLabel}
       botMode={botMode}
-      onHeaderBack={handleBack}
       onClose={stableOnClose}
       onOpenDeviceInfo={onOpenDeviceInfo}
       onHandoffSession={onHandoffSession}
@@ -3059,68 +2941,56 @@ const createStyles = (colors: ThemeColors) =>
     brandHeader: {
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'space-between',
       minHeight: 60,
-      paddingLeft: spacing.lg,
+      paddingLeft: spacing.md,
       paddingRight: spacing.md,
       paddingTop: spacing.md,
-      paddingBottom: spacing.md,
+      paddingBottom: spacing.sm,
     },
-    brandGroup: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0, marginRight: spacing.sm },
-    membershipLink: { maxWidth: '45%', minHeight: 36, justifyContent: 'center' },
-    dismissMembership: { width: 32, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
-    membershipText: { ...type.smallStrong, color: colors.primary },
-    brandLeft: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0, marginRight: spacing.sm, gap: 8 },
-    brandTitle: { ...type.heading, fontSize: 20, lineHeight: 25, fontWeight: '700', letterSpacing: -0.2, color: colors.ink, flexShrink: 1 },
-    brandRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+    // Both side slots are the same fixed width, so the title stays centred no
+    // matter what either side renders.
+    brandSide: { width: 40, alignItems: 'center', justifyContent: 'center' },
+    brandTitleSlot: { flex: 1, minWidth: 0, minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xs },
+    brandTitleSlotStacked: { height: 40, justifyContent: 'space-between' },
+    brandTitle: { ...type.heading, fontSize: 20, lineHeight: 25, fontWeight: '700', letterSpacing: -0.2, color: colors.ink, textAlign: 'center' },
+    brandTitleCompact: { fontSize: 16, lineHeight: 19 },
+    // Reuses the drawer's existing pill chip styling (`platformChip`) sized so
+    // title (19) + gap (2) + pill (19) equals the 40dp side header controls.
+    membershipChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      maxWidth: '100%',
+      height: 19,
+      borderRadius: radius.pill,
+      backgroundColor: colors.surfaceStrong,
+      overflow: 'hidden',
+    },
+    membershipLink: {
+      flexShrink: 1,
+      minWidth: 0,
+      height: '100%',
+      justifyContent: 'center',
+      paddingLeft: 8,
+      paddingRight: 3,
+    },
+    dismissMembership: {
+      height: '100%',
+      paddingLeft: 2,
+      paddingRight: 7,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    membershipText: {
+      ...type.caption,
+      fontSize: 11,
+      lineHeight: 14,
+      fontWeight: '600',
+      color: colors.muted,
+      flexShrink: 1,
+      minWidth: 0,
+    },
     drawerErrorBanner: { marginHorizontal: spacing.md, marginBottom: spacing.xs },
     iconBtn: { width: 34, height: 34, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
-    iconBtnRound: { width: 36, height: 36, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.elevated, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
-
-    modeSwitcherWrap: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      marginHorizontal: spacing.md,
-      marginBottom: spacing.xs,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.separator,
-    },
-    modeSwitcherTab: {
-      flex: 1,
-      minHeight: 38,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 6,
-      paddingHorizontal: spacing.sm,
-      paddingBottom: 2,
-    },
-    // Deliberately no elevation: the indicator is painted before the tab
-    // Pressables, and an elevated sibling would cover their labels on Android.
-    modeSwitcherIndicator: {
-      position: 'absolute',
-      bottom: 0,
-      left: 0,
-      height: 2.5,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    modeSwitcherIndicatorBar: {
-      width: 44,
-      height: 2.5,
-      borderRadius: 2,
-      backgroundColor: colors.primary,
-    },
-    modeSwitcherText: {
-      ...type.smallStrong,
-      fontSize: 14,
-      fontWeight: '500',
-      color: colors.muted,
-    },
-    modeSwitcherTextActive: {
-      color: colors.ink,
-      fontWeight: '700',
-    },
     favoritesWrap: {
       paddingHorizontal: spacing.md,
       paddingBottom: spacing.sm,
@@ -3182,9 +3052,6 @@ const createStyles = (colors: ThemeColors) =>
     listContainer: { paddingBottom: spacing.xl },
 
     // 底部常驻栏：左侧当前远程主机状态/切换入口，右侧轻量设置按钮
-    inlineMembershipLink: { maxWidth: undefined, flexShrink: 1, minHeight: 30 },
-    inlineMembershipDismiss: { minHeight: 30 },
-    inlineMembership: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.lg },
     inlineFooterBar: { flexDirection: 'column', alignItems: 'stretch' },
     inlineHostRow: { flex: 0, minHeight: 36 },
     inlineHostNameRow: { flex: 1 },
@@ -3202,7 +3069,11 @@ const createStyles = (colors: ThemeColors) =>
       borderTopColor: colors.separator,
       backgroundColor: 'transparent',
       paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
+      paddingTop: 6,
+      paddingBottom: 6,
+    },
+    hostFooterBarWithInset: {
+      paddingBottom: 2,
     },
     hostFooterLeft: {
       flexDirection: 'row',
@@ -3236,8 +3107,8 @@ const createStyles = (colors: ThemeColors) =>
     hostFooterDot: { width: 6, height: 6, borderRadius: 3 },
     hostFooterStatusText: { ...type.caption, fontSize: 12, color: colors.muted },
     footerSettingsBtn: {
-      width: 44,
-      height: 44,
+      width: 36,
+      height: 36,
       borderRadius: radius.pill,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.separator,
