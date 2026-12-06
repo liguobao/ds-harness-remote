@@ -123,6 +123,291 @@ describe('TranscriptWatcher', () => {
     watcher.stop()
   })
 
+  it('reads ordered truncated records without scanning the full file for each record', async () => {
+    const watcher = new TranscriptWatcher(conversationId, testDir)
+    const messages: string[] = []
+    watcher.on('message', event => messages.push(event.text))
+    const transcriptFile = join(brainDir, 'transcript.jsonl')
+    const fullTranscriptFile = join(brainDir, 'transcript_full.jsonl')
+    const selected = new Set([10, 20, 30, 40, 50, 60])
+    const fullLines = Array.from({ length: 64 }, (_, index) => JSON.stringify({
+      step_index: index,
+      type: 'PLANNER_RESPONSE',
+      content: `${index}:${'x'.repeat(16 * 1024)}`,
+    }))
+    const fullBytes = Buffer.byteLength(`${fullLines.join('\n')}\n`)
+    await fs.writeFile(fullTranscriptFile, `${fullLines.join('\n')}\n`)
+    await fs.writeFile(transcriptFile, [...selected].map(stepIndex => JSON.stringify({
+      step_index: stepIndex,
+      type: 'PLANNER_RESPONSE',
+      content: 'short',
+      truncated_fields: ['content'],
+    })).join('\n') + '\n')
+    const actualOpen = fs.open.bind(fs)
+    const readFile = vi.spyOn(fs, 'readFile')
+    let fullReadBytes = 0
+    let largestRead = 0
+    const open = vi.spyOn(fs, 'open').mockImplementation(async (...args) => {
+      const handle = await actualOpen(...args)
+      if (args[0] === fullTranscriptFile) {
+        const actualRead = handle.read.bind(handle)
+        Object.defineProperty(handle, 'read', { value: async (buffer: Buffer, offset: number, length: number, position: number) => {
+          largestRead = Math.max(largestRead, length)
+          const result = await actualRead(buffer, offset, length, position)
+          fullReadBytes += result.bytesRead
+          return result
+        } })
+      }
+      return handle
+    })
+
+    try {
+      await watcher.flush()
+      expect(messages).toEqual([...selected].map(stepIndex => `${stepIndex}:${'x'.repeat(16 * 1024)}`))
+      expect(fullReadBytes).toBeLessThan(fullBytes * 3)
+      expect(largestRead).toBeLessThanOrEqual(64 * 1024)
+      expect(readFile.mock.calls.some(([path]) => path === fullTranscriptFile)).toBe(false)
+    } finally {
+      readFile.mockRestore()
+      open.mockRestore()
+      watcher.stop()
+    }
+  })
+
+  it('finds the first match after the full file grows through an in-place rewrite', async () => {
+    const watcher = new TranscriptWatcher(conversationId, testDir)
+    const messages: string[] = []
+    watcher.on('message', event => messages.push(event.text))
+    const transcriptFile = join(brainDir, 'transcript.jsonl')
+    const fullTranscriptFile = join(brainDir, 'transcript_full.jsonl')
+    const fullLine = (stepIndex: number, content: string) => JSON.stringify({
+      step_index: stepIndex, type: 'PLANNER_RESPONSE', content,
+    }) + '\n'
+    const compactLine = (stepIndex: number) => JSON.stringify({
+      step_index: stepIndex, type: 'PLANNER_RESPONSE', content: 'short', truncated_fields: ['content'],
+    }) + '\n'
+    await fs.writeFile(fullTranscriptFile, fullLine(1, 'original'))
+    await fs.writeFile(transcriptFile, compactLine(1))
+
+    try {
+      await watcher.flush()
+      const firstStat = await fs.stat(fullTranscriptFile)
+      await fs.writeFile(fullTranscriptFile, fullLine(2, 'first match') + fullLine(1, 'rewritten') + fullLine(2, 'later duplicate'))
+      const nextStat = await fs.stat(fullTranscriptFile)
+      expect(nextStat.ino).toBe(firstStat.ino)
+      expect(nextStat.size).toBeGreaterThan(firstStat.size)
+      await fs.appendFile(transcriptFile, compactLine(2))
+      await watcher.flush()
+      expect(messages).toEqual(['original', 'first match'])
+    } finally {
+      watcher.stop()
+    }
+  })
+
+  it.each(['replace', 'truncate'] as const)('resets the full scan cursor after file %s', async change => {
+    const watcher = new TranscriptWatcher(conversationId, testDir)
+    const messages: string[] = []
+    watcher.on('message', event => messages.push(event.text))
+    const transcriptFile = join(brainDir, 'transcript.jsonl')
+    const fullTranscriptFile = join(brainDir, 'transcript_full.jsonl')
+    const fullLine = (stepIndex: number, content: string) => JSON.stringify({
+      step_index: stepIndex, type: 'PLANNER_RESPONSE', content,
+    }) + '\n'
+    const compactLine = (stepIndex: number) => JSON.stringify({
+      step_index: stepIndex, type: 'PLANNER_RESPONSE', content: 'short', truncated_fields: ['content'],
+    }) + '\n'
+    await fs.writeFile(fullTranscriptFile, fullLine(1, 'original') + fullLine(99, 'x'.repeat(1024)))
+    await fs.writeFile(transcriptFile, compactLine(1))
+
+    try {
+      await watcher.flush()
+      const firstStat = await fs.stat(fullTranscriptFile)
+      const nextContent = fullLine(2, 'first match') + fullLine(2, 'later duplicate')
+      if (change === 'replace') {
+        const replacement = `${fullTranscriptFile}.next`
+        await fs.writeFile(replacement, nextContent)
+        await fs.rename(replacement, fullTranscriptFile)
+        expect((await fs.stat(fullTranscriptFile)).ino).not.toBe(firstStat.ino)
+      } else {
+        await fs.writeFile(fullTranscriptFile, nextContent)
+        const nextStat = await fs.stat(fullTranscriptFile)
+        expect(nextStat.ino).toBe(firstStat.ino)
+        expect(nextStat.size).toBeLessThan(firstStat.size)
+      }
+      await fs.appendFile(transcriptFile, compactLine(2))
+      await watcher.flush()
+      expect(messages).toEqual(['original', 'first match'])
+    } finally {
+      watcher.stop()
+    }
+  })
+
+  it('keeps compact content when a full record exceeds the line limit', async () => {
+    const watcher = new TranscriptWatcher(conversationId, testDir)
+    const messages: string[] = []
+    watcher.on('message', event => messages.push(event.text))
+    const transcriptFile = join(brainDir, 'transcript.jsonl')
+    const fullTranscriptFile = join(brainDir, 'transcript_full.jsonl')
+    const oversized = { step_index: 1, type: 'PLANNER_RESPONSE', content: 'x'.repeat(64 * 1024 * 1024) }
+    const valid = { step_index: 2, type: 'PLANNER_RESPONSE', content: 'full second record' }
+    await fs.writeFile(fullTranscriptFile, `${JSON.stringify(oversized)}\n${JSON.stringify(valid)}\n`)
+    await fs.writeFile(transcriptFile, [1, 2].map(stepIndex => JSON.stringify({
+      step_index: stepIndex,
+      type: 'PLANNER_RESPONSE',
+      content: `compact ${stepIndex}`,
+      truncated_fields: ['content'],
+    })).join('\n') + '\n')
+
+    try {
+      await watcher.flush()
+      expect(messages).toEqual(['compact 1', 'full second record'])
+    } finally {
+      watcher.stop()
+    }
+  })
+
+  it('does not emit an enriched record after the watcher stops', async () => {
+    const watcher = new TranscriptWatcher(conversationId, testDir)
+    const steps: StepLogRecord[] = []
+    watcher.on('step', step => steps.push(step))
+    const transcriptFile = join(brainDir, 'transcript.jsonl')
+    const fullTranscriptFile = join(brainDir, 'transcript_full.jsonl')
+    await fs.writeFile(fullTranscriptFile, `${JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', content: 'full' })}\n`)
+    await fs.writeFile(transcriptFile, `${JSON.stringify({
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      content: 'short',
+      truncated_fields: ['content'],
+    })}\n`)
+    let entered!: () => void
+    let release!: () => void
+    const readEntered = new Promise<void>(resolve => { entered = resolve })
+    const readGate = new Promise<void>(resolve => { release = resolve })
+    const actualOpen = fs.open.bind(fs)
+    const open = vi.spyOn(fs, 'open').mockImplementation(async (...args) => {
+      const handle = await actualOpen(...args)
+      if (args[0] === fullTranscriptFile) {
+        const actualRead = handle.read.bind(handle)
+        Object.defineProperty(handle, 'read', { value: async (buffer: Buffer, offset: number, length: number, position: number) => {
+          entered()
+          await readGate
+          return actualRead(buffer, offset, length, position)
+        } })
+      }
+      return handle
+    })
+
+    try {
+      const pending = watcher.flush()
+      await readEntered
+      watcher.stop()
+      release()
+      await pending
+      expect(steps).toEqual([])
+    } finally {
+      release()
+      open.mockRestore()
+      watcher.stop()
+    }
+  })
+
+  it('lets timers run during a large full-transcript scan', async () => {
+    const watcher = new TranscriptWatcher(conversationId, testDir)
+    const transcriptFile = join(brainDir, 'transcript.jsonl')
+    const fullTranscriptFile = join(brainDir, 'transcript_full.jsonl')
+    const data = Buffer.from(`${JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'x'.repeat(2 * 1024 * 1024) })}\n${JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', content: 'full' })}\n`)
+    await fs.writeFile(transcriptFile, `${JSON.stringify({
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      content: 'short',
+      truncated_fields: ['content'],
+    })}\n`)
+    const actualOpen = fs.open.bind(fs)
+    let timerRan = false
+    let timerRanBeforeEvent = false
+    watcher.on('step', () => { timerRanBeforeEvent = timerRan })
+    const open = vi.spyOn(fs, 'open').mockImplementation(async (...args) => {
+      if (args[0] !== fullTranscriptFile) return actualOpen(...args)
+      setImmediate(() => { timerRan = true })
+      return {
+        stat: async () => ({ size: data.length, dev: 1, ino: 1, mtimeMs: 1 }),
+        read: async (buffer: Buffer, offset: number, length: number, position: number) => ({
+          bytesRead: data.copy(buffer, offset, position, position + length),
+          buffer,
+        }),
+        close: async () => undefined,
+      } as unknown as Awaited<ReturnType<typeof fs.open>>
+    })
+
+    try {
+      await watcher.flush()
+      expect(timerRanBeforeEvent).toBe(true)
+    } finally {
+      open.mockRestore()
+      watcher.stop()
+    }
+  })
+
+  it('finds out-of-order full records and keeps compact records when no match exists', async () => {
+    const watcher = new TranscriptWatcher(conversationId, testDir)
+    const messages: string[] = []
+    watcher.on('message', event => messages.push(event.text))
+    const transcriptFile = join(brainDir, 'transcript.jsonl')
+    const fullTranscriptFile = join(brainDir, 'transcript_full.jsonl')
+    await fs.writeFile(fullTranscriptFile, [
+      { step_index: 2, content: 'full 2' },
+      { step_index: 1, content: 'full 1' },
+      { step_index: 2, content: 'later 2' },
+      { step_index: 3, content: 'full 3' },
+    ].map(item => JSON.stringify({
+      step_index: item.step_index,
+      type: 'PLANNER_RESPONSE',
+      content: item.content,
+    })).join('\n') + '\n')
+    await fs.writeFile(transcriptFile, [1, 2, 3, 4].map(stepIndex => JSON.stringify({
+      step_index: stepIndex,
+      type: 'PLANNER_RESPONSE',
+      content: `compact ${stepIndex}`,
+      truncated_fields: ['content'],
+    })).join('\n') + '\n')
+
+    try {
+      await watcher.flush()
+      expect(messages).toEqual(['full 1', 'full 2', 'full 3', 'compact 4'])
+    } finally {
+      watcher.stop()
+    }
+  })
+
+  it('enriches appended UTF-8 content across a full-file read boundary', async () => {
+    const watcher = new TranscriptWatcher(conversationId, testDir)
+    const messages: string[] = []
+    watcher.on('message', event => messages.push(event.text))
+    const transcriptFile = join(brainDir, 'transcript.jsonl')
+    const fullTranscriptFile = join(brainDir, 'transcript_full.jsonl')
+    const fullFirst = { step_index: 1, type: 'PLANNER_RESPONSE', content: 'first' }
+    const compact = (stepIndex: number) => JSON.stringify({
+      step_index: stepIndex,
+      type: 'PLANNER_RESPONSE',
+      content: 'short',
+      truncated_fields: ['content'],
+    }) + '\n'
+    await fs.writeFile(fullTranscriptFile, `${JSON.stringify(fullFirst)}\n`)
+    await fs.writeFile(transcriptFile, compact(1))
+
+    try {
+      await watcher.flush()
+      const prefix = '{"step_index":2,"type":"PLANNER_RESPONSE","content":"'
+      const content = `${'a'.repeat(64 * 1024 - Buffer.byteLength(prefix) - 2)}🚀`
+      await fs.appendFile(fullTranscriptFile, `${JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', content })}\n`)
+      await fs.appendFile(transcriptFile, compact(2))
+      await watcher.flush()
+      expect(messages).toEqual(['first', content])
+    } finally {
+      watcher.stop()
+    }
+  })
+
   it('decodes multi-byte UTF-8 characters split across read chunks and resets decoder on reset/stop (#466)', async () => {
     const watcher = new TranscriptWatcher(conversationId, testDir)
     const messages: string[] = []

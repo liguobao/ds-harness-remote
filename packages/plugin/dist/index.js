@@ -109284,6 +109284,7 @@ var TranscriptWatcher = class extends EventEmitter2 {
   closed = false;
   transcriptPath;
   transcriptFullPath;
+  fullScanCursor;
   on(event2, listener) {
     return super.on(event2, listener);
   }
@@ -109330,6 +109331,7 @@ var TranscriptWatcher = class extends EventEmitter2 {
     this.skipLine = false;
     this.decoder.end();
     this.decoder = new StringDecoder("utf8");
+    this.fullScanCursor = void 0;
   }
   /**
    * 立即触发一次读取（同步/主动检查）
@@ -109411,6 +109413,7 @@ var TranscriptWatcher = class extends EventEmitter2 {
     if (Array.isArray(record14.truncated_fields) && record14.truncated_fields.length > 0) {
       record14 = await this.enrichFromFullTranscript(record14);
     }
+    if (this.closed) return;
     this.emit("step", record14);
     if (record14.type === "PLANNER_RESPONSE") {
       if (record14.thinking && record14.thinking.trim() !== "") {
@@ -109446,20 +109449,88 @@ var TranscriptWatcher = class extends EventEmitter2 {
     }
   }
   async enrichFromFullTranscript(record14) {
+    let handle;
     try {
-      const content = await fs2.readFile(this.transcriptFullPath, "utf-8");
-      const lines = content.split("\n");
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        const full = JSON.parse(trimmed);
-        if (full.step_index === record14.step_index) {
-          return full;
-        }
+      handle = await fs2.open(this.transcriptFullPath, "r");
+      const stat13 = await handle.stat();
+      const cursor3 = this.fullScanCursor;
+      const start = cursor3 !== void 0 && cursor3.dev === stat13.dev && cursor3.ino === stat13.ino && cursor3.size === stat13.size && cursor3.mtimeMs === stat13.mtimeMs && cursor3.ctimeMs === stat13.ctimeMs && record14.step_index > cursor3.stepIndex ? cursor3.nextOffset : 0;
+      let match = await this.scanFullTranscript(handle, record14.step_index, start, stat13.size);
+      if (match.record === void 0 && start > 0) {
+        match = await this.scanFullTranscript(handle, record14.step_index, 0, start);
       }
+      if (match.record === void 0) return record14;
+      this.fullScanCursor = match.cursorSafe ? {
+        dev: stat13.dev,
+        ino: stat13.ino,
+        size: stat13.size,
+        mtimeMs: stat13.mtimeMs,
+        ctimeMs: stat13.ctimeMs,
+        nextOffset: match.nextOffset,
+        stepIndex: record14.step_index
+      } : void 0;
+      return match.record;
     } catch {
+      return record14;
+    } finally {
+      await handle?.close().catch(() => void 0);
     }
-    return record14;
+  }
+  async scanFullTranscript(handle, stepIndex, start, end) {
+    const buffer3 = Buffer.alloc(READ_CHUNK_BYTES);
+    let position = start;
+    let roundBytes = 0;
+    let decoder2 = new StringDecoder("utf8");
+    let parts = [];
+    let lineBytes = 0;
+    let skipLine = false;
+    let cursorSafe = true;
+    const parseLine = () => {
+      if (skipLine) return void 0;
+      const text = (parts.join("") + decoder2.end()).trim();
+      if (!text) return void 0;
+      const full = JSON.parse(text);
+      if (!Number.isSafeInteger(full.step_index) || full.step_index > stepIndex) cursorSafe = false;
+      return full.step_index === stepIndex ? full : void 0;
+    };
+    while (!this.closed && position < end) {
+      const length = Math.min(buffer3.length, end - position);
+      const { bytesRead } = await handle.read(buffer3, 0, length, position);
+      if (this.closed) return { nextOffset: position, cursorSafe: false };
+      if (bytesRead === 0) break;
+      let startOfLine = 0;
+      while (startOfLine < bytesRead) {
+        const newline = buffer3.indexOf(10, startOfLine);
+        const lineEnd = newline < 0 || newline >= bytesRead ? bytesRead : newline;
+        const segment = buffer3.subarray(startOfLine, lineEnd);
+        if (!skipLine) {
+          lineBytes += segment.length;
+          if (lineBytes > MAX_WATCHER_LINE_BYTES) {
+            skipLine = true;
+            parts = [];
+            cursorSafe = false;
+          } else {
+            parts.push(decoder2.write(segment));
+          }
+        }
+        if (lineEnd === bytesRead) break;
+        const match = parseLine();
+        if (match !== void 0) return { record: match, nextOffset: position + lineEnd + 1, cursorSafe };
+        decoder2 = new StringDecoder("utf8");
+        parts = [];
+        lineBytes = 0;
+        skipLine = false;
+        startOfLine = lineEnd + 1;
+      }
+      position += bytesRead;
+      roundBytes += bytesRead;
+      if (roundBytes >= READ_ROUND_BYTES) {
+        roundBytes = 0;
+        await new Promise((resolve12) => setImmediate(resolve12));
+      }
+    }
+    if (!this.closed) return { record: parseLine(), nextOffset: position, cursorSafe };
+    return { nextOffset: position, cursorSafe: false };
   }
 };
 
