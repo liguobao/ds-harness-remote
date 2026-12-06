@@ -423,6 +423,10 @@ export function ChatScreen({
   const handleBotDeviceInfo = useCallback(() => onOpenDeviceInfoRef.current?.(), [])
   const handleBotMore = useCallback(() => onOpenSettingsRef.current?.(), [])
 
+  const handleDrawerSelectBot = useCallback((id: string) => {
+    markConversationChosen()
+    onSelectBotRef.current?.(id)
+  }, [markConversationChosen])
   const handleDrawerOpenDeviceInfo = useCallback(() => {
     Keyboard.dismiss()
     onOpenDeviceInfoRef.current?.()
@@ -430,10 +434,6 @@ export function ChatScreen({
   const handleDrawerOpenWorkspaces = useCallback(() => {
     Keyboard.dismiss()
     onOpenWorkspacesRef.current?.()
-  }, [])
-  const handleDrawerBack = useCallback(() => {
-    Keyboard.dismiss()
-    setSessionsOpen(false)
   }, [])
   const handleInlineDrawerClose = useCallback(() => {
     Keyboard.dismiss()
@@ -594,11 +594,10 @@ export function ChatScreen({
       onUnlockDismissible={inlineMode ? undefined : markConversationChosen}
       botMode={botMode}
       onBotModeChange={hasBotModeChange ? stableOnBotModeChange : undefined}
+      onSelectBot={handleDrawerSelectBot}
       dismissible={inlineMode || drawerSwipeUnlocked}
       onOpenDeviceInfo={handleDrawerOpenDeviceInfo}
       onOpenWorkspaces={handleDrawerOpenWorkspaces}
-      onBack={inlineMode ? undefined : handleDrawerBack}
-      backLabel={strings.chat.backToChat}
       onClose={inlineMode ? handleInlineDrawerClose : handleOverlayDrawerClose}
       onOpenAutomationTasks={handleDrawerOpenAutomationTasks}
       onOpenPlugins={pluginsAvailable ? handleDrawerOpenPlugins : undefined}

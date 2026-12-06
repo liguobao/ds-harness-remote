@@ -1600,7 +1600,7 @@ export function HomeActionsMenu({ visible, anchor, onClose, onSettings, onAbout,
         style={[styles.homeMenuCard, {
           ...(anchor
             ? { left: anchor.left, bottom: windowHeight - anchor.top + spacing.xs, transformOrigin: 'left bottom' }
-            : { right: spacing.md, top: menuTop }),
+            : { left: spacing.md, top: menuTop, transformOrigin: 'left top' }),
           width: menuWidth,
           maxHeight: menuMaxHeight,
           opacity: entrance,
