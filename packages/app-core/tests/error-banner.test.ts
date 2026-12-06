@@ -447,7 +447,14 @@ vi.mock('expo-clipboard', () => ({
 
 vi.mock('react-native-svg', () => ({
   default: 'Svg',
+  Defs: 'Defs',
+  G: 'G',
+  LinearGradient: 'LinearGradient',
+  Mask: 'Mask',
   Path: 'Path',
+  Rect: 'Rect',
+  Stop: 'Stop',
+  Text: 'Text',
 }))
 
 vi.mock('../src/ui/alert', () => ({
