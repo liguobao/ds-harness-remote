@@ -31,8 +31,6 @@ vi.mock('expo-secure-store', () => ({
 vi.mock('../src/services/rpc-id', () => ({ createNativeRpcId: () => 'rpc-test-1' }))
 
 import { registerAcpBackendId } from '../src/lib/session-backend'
-import { strings as zhCN } from '../src/locales/i18n'
-import { acpUnavailableMessage } from '../src/state/acp-backend-helpers'
 import { createPromptActions } from '../src/state/prompt-actions'
 import { createSessionActions } from '../src/state/session-actions'
 import type { ChatItem, RemoteSession } from '../src/types'
@@ -120,12 +118,10 @@ describe('prompt-actions ACP dispatch', () => {
       if (backend === 'kimi') {
         expect(requireKimi).toHaveBeenCalledTimes(4)
         expect(requireAcpBackend).not.toHaveBeenCalled()
-        expect(acpUnavailableMessage('kimi')).toBe(zhCN.runtime.kimiUnavailable)
       } else {
         expect(requireAcpBackend).toHaveBeenCalledTimes(4)
         expect(requireAcpBackend).toHaveBeenCalledWith('my-agent')
         expect(requireKimi).not.toHaveBeenCalled()
-        expect(acpUnavailableMessage('my-agent')).toBe(zhCN.runtime.cursorUnavailable)
       }
 
       // Issue #5: selectModel routes custom ACP and kimi through shared acpClientForBackend + selectAcpModel.

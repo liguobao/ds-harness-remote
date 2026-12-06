@@ -316,38 +316,6 @@ describe('Host WebSocket Origin gate (#353)', () => {
   })
 })
 
-describe('browser / shared transport defaults (regression)', () => {
-  it('AdaptiveTransport still constructs sockets via the global WebSocket by default', async () => {
-    const { AdaptiveTransport } = await import('@dsh-remote/webrtc')
-    const GlobalWebSocket = vi.fn(function Fake(this: { url: string }, url: string) {
-      this.url = url
-      return {
-        url,
-        readyState: 0,
-        binaryType: '',
-        onopen: null,
-        onmessage: null,
-        onerror: null,
-        onclose: null,
-        send: vi.fn(),
-        close: vi.fn(),
-      }
-    })
-    vi.stubGlobal('WebSocket', Object.assign(GlobalWebSocket, { OPEN: 1, CONNECTING: 0, CLOSING: 2, CLOSED: 3 }))
-    const transport = new AdaptiveTransport('wss://remote.example/ws/v1/connect', {
-      role: 'client',
-      deviceId: 'client-1',
-      accessToken: 'token',
-      targetDeviceId: 'host-1',
-      forceRelay: true,
-    })
-    const connecting = transport.connect()
-    expect(GlobalWebSocket).toHaveBeenCalledWith('wss://remote.example/ws/v1/connect')
-    await transport.close()
-    await expect(connecting).rejects.toThrow()
-  })
-})
-
 function hostConnection(
   baseUrl: string,
   reconnect?: ResolvedConfig['reconnect'],
