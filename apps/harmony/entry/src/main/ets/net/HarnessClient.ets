@@ -666,7 +666,7 @@ export class HarnessAlphaClient {
    * Host Remote 设置里加入 loopback.ports 白名单。协议单响应上限 1MB
    * （LOOPBACK_MAX_BODY_BYTES），更大的图片会被 Host 拒绝。
    */
-  async loopbackHttpGet(port: number, path: string): Promise<string> {
+  async loopbackHttpGet(port: number, path: string, cancelled?: () => boolean): Promise<string> {
     const id: string = randomId();
     const openArgs: Record<string, Object> = {
       'op': 'http.open',
@@ -697,6 +697,9 @@ export class HarnessAlphaClient {
     let rounds: number = 0;
     try {
       while (!done) {
+        if (cancelled !== undefined && cancelled()) {
+          throw new RemoteGatewayError('LOOPBACK_CANCELLED', '图片加载已取消');
+        }
         rounds = rounds + 1;
         if (rounds > 40) {
           throw new RemoteGatewayError('LOOPBACK_LOOP', '图片读取超过上限');

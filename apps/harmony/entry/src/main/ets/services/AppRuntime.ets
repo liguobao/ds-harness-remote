@@ -112,6 +112,15 @@ export class ChatItem {
  * Application state machine: login -> devices -> connect -> chat.
  * The UI subscribes via `onUiUpdate` and copies the public fields into @State.
  */
+/** 通知 id 按业务键散列：并发审批/提问不会共用同一个固定 id 互相覆盖。 */
+function noticeIdFor(base: number, key: string): number {
+  let hash: number = 0;
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash * 31 + key.charCodeAt(i)) % 1000;
+  }
+  return base + hash;
+}
+
 /** commands/execute 的回执是 `{commandId, result:{kind,text}}`，文案在里层。 */
 function commandReplyText(result: Record<string, Object> | undefined): string {
   if (result === undefined) {
@@ -128,6 +137,9 @@ export class AppRuntime {
   private store: SecureStore = new SecureStore();
   /** 应用沙箱目录（导出诊断文件用）。 */
   private filesDir: string = '';
+  /** 通知点击回拉用的自身 ability 身份（从 UIAbilityContext 读取，别硬编码包名）。 */
+  private notifyBundleName: string = '';
+  private notifyAbilityName: string = '';
   private config: StoredServerConfig | undefined = undefined;
   private identity: DeviceIdentity | undefined = undefined;
   private credentials: TokenPair | undefined = undefined;
@@ -369,8 +381,6 @@ export class AppRuntime {
   /** busy 的起始时间，用于泄漏自愈。 */
   private busySince: number = 0;
   notificationsEnabled: boolean = true;
-  /** 最近一次通知的投递结果，设置页用来排查「为什么没弹通知」。 */
-  lastNoticeDebug: string = '';
   appBackground: boolean = false;
   /** 系统网络是否可用（断网时立刻把 UI 变灰，而不是等 socket 自己断）。 */
   networkOnline: boolean = true;
@@ -565,6 +575,14 @@ export class AppRuntime {
       this.filesDir = context.filesDir;
     } catch (error) {
       this.filesDir = '';
+    }
+    try {
+      const abilityContext: common.UIAbilityContext = context as common.UIAbilityContext;
+      this.notifyBundleName = abilityContext.abilityInfo.bundleName;
+      this.notifyAbilityName = abilityContext.abilityInfo.name;
+    } catch (error) {
+      this.notifyBundleName = '';
+      this.notifyAbilityName = '';
     }
     LinkLog.init(context);
     this.startNetworkMonitor();
@@ -1428,12 +1446,12 @@ export class AppRuntime {
   }
 
   /** 经 Host loopback 白名单端口拉一张图片（base64），用于 rinko 等 Host 本地图片服务。 */
-  async readHostImage(port: number, path: string): Promise<string> {
+  async readHostImage(port: number, path: string, cancelled?: () => boolean): Promise<string> {
     const harness: HarnessAlphaClient | undefined = this.harness;
     if (harness === undefined) {
       throw new Error('尚未连接主机');
     }
-    return await harness.loopbackHttpGet(port, path);
+    return await harness.loopbackHttpGet(port, path, cancelled);
   }
 
   /** 申请通知权限（用户第一次开启开关时调）。 */
@@ -1454,12 +1472,10 @@ export class AppRuntime {
   /** 发一条系统通知；App 在前台或开关关闭时什么也不做。 */
   private publishNotice(title: string, text: string, id: number): void {
     if (!this.notificationsEnabled) {
-      this.lastNoticeDebug = '开关关闭，未发通知';
       LinkLog.write('notice', '跳过 #' + id + '：开关关闭');
       return;
     }
     if (!this.appBackground) {
-      this.lastNoticeDebug = 'App 在前台，未发通知';
       LinkLog.write('notice', '跳过 #' + id + '：App 在前台');
       return;
     }
@@ -1478,25 +1494,42 @@ export class AppRuntime {
         }
       }
     };
+    const bundleName: string = this.notifyBundleName;
+    const abilityName: string = this.notifyAbilityName;
+    if (bundleName.length === 0 || abilityName.length === 0) {
+      // 没有 ability 身份就不绑 WantAgent：至少别用硬编码包名把点击导到错误应用。
+      notificationManager.publish(request).then(() => {
+        LinkLog.write('notice', '已发通知 #' + id + '（无 WantAgent）');
+      }).catch((error: Error) => {
+        LinkLog.write('notice', '通知失败 #' + id + '：' + error.message);
+        logWarn('publish notification failed');
+      });
+      return;
+    }
     // 点通知回 App：没绑 WantAgent 的通知点了不会有任何反应。
     const info: wantAgent.WantAgentInfo = {
       wants: [{
-        bundleName: 'dsh.r2049.huawei',
-        abilityName: 'EntryAbility'
+        bundleName: bundleName,
+        abilityName: abilityName
       }],
       actionType: wantAgent.OperationType.START_ABILITY,
-      requestCode: 9000 + id,
+      requestCode: 9000 + (id % 1000),
       actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
     };
     wantAgent.getWantAgent(info).then((agent: WantAgent) => {
       request.wantAgent = agent;
       return notificationManager.publish(request);
     }).then(() => {
-      this.lastNoticeDebug = '已发通知 #' + id + ' · ' + title;
+      LinkLog.write('notice', '已发通知 #' + id);
     }).catch((error: Error) => {
-      this.lastNoticeDebug = '通知失败 #' + id + '：' + error.message;
+      LinkLog.write('notice', '通知失败 #' + id + '：' + error.message);
       logWarn('publish notification failed');
     });
+  }
+
+  /** 撤销一条通知（同一条审批/提问在别的端处理完后，别在通知栏留过期提醒）。 */
+  private cancelNotice(id: number): void {
+    notificationManager.cancel(id).catch(() => undefined);
   }
 
   /** 读主机上的文件字节（不转文本），给 PDF 这类需要二进制的内容用。 */
@@ -4880,16 +4913,19 @@ export class AppRuntime {
     if (type === 'approval/requested') {
       const sessionId: string = jsonStr(payload, 'sessionId', '');
       const toolName: string = jsonStr(payload, 'toolName', '工具');
-      const reason: string = jsonStr(payload, 'reason', '');
+      const approvalId: string = jsonStr(payload, 'approvalId', '');
       if (sessionId.length === 0 || sessionId === this.currentSessionId) {
         this.messages = addApproval(this.messages, payload, frame.rpcId);
         this.notify();
       }
-      this.publishNotice('需要审批：' + toolName, reason.length > 0 ? reason : '打开 App 处理', 102);
+      // 锁屏/横幅通知不落原始 reason（可能含命令、路径等隐私）：只给工具名 + 通用引导。
+      this.publishNotice(t('需要审批') + '：' + toolName, t('打开 App 处理'),
+        noticeIdFor(102000, approvalId.length > 0 ? approvalId : frame.rpcId));
       return;
     }
     if (type === 'approval/resolved') {
       this.messages = resolveApproval(this.messages, payload);
+      this.cancelNotice(noticeIdFor(102000, jsonStr(payload, 'approvalId', '')));
       this.notify();
       return;
     }
@@ -4899,11 +4935,12 @@ export class AppRuntime {
         this.messages = addQuestion(this.messages, payload, frame.rpcId);
         this.notify();
       }
-      this.publishNotice('需要回答', '主机有新的提问，打开 App 处理', 103);
+      this.publishNotice(t('需要回答'), t('主机有新的提问，打开 App 处理'), noticeIdFor(103000, frame.rpcId));
       return;
     }
     if (type === 'question/resolved') {
       this.messages = resolveQuestion(this.messages, payload);
+      this.cancelNotice(noticeIdFor(103000, jsonStr(payload, 'questionRpcId', '')));
       this.notify();
       return;
     }
