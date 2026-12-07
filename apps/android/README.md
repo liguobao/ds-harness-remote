@@ -246,6 +246,9 @@ Older Host responses, disconnects and replaced connections fail closed. Mutation
 are never automatically retried. Team state remains in memory and polling pauses
 when the app is backgrounded. Settings translations use the App locale dictionaries.
 
+The main composer in Bot chats and groups saves text drafts in the encrypted local
+cache. Reopen the same chat after restarting the app to recover saved text.
+
 DS Bot 0.2.1 support adds `/btw <question>` in private Bot chats, answer/cancel cards,
 side questions from earlier parts, and **Continue group** when Bot relays reach the
 Host's limit. Update Remote on the Host as well as the Android app. Side questions
