@@ -209,7 +209,7 @@ export class BotRemoteClient {
   }
 
   supportsSteer(): boolean {
-    return versionAtLeast(this.helloInfo?.pluginVersion, BOT_STEER_MIN_VERSION)
+    return this.hasCapability('steer') || versionAtLeast(this.helloInfo?.pluginVersion, BOT_STEER_MIN_VERSION)
   }
 
   async negotiate(signal?: AbortSignal): Promise<BotHelloInfo | null> {
@@ -721,7 +721,7 @@ export function mergeBotStateDelta(previous: BotState, raw: unknown): BotState |
         waiting: object(nextWorkObj.waiting),
         turns: object(nextWorkObj.turns),
         steered: object(nextWorkObj.steered),
-        delegations: object(nextWorkObj.delegations),
+        ...(isBotObject(nextWorkObj.delegations) ? { delegations: nextWorkObj.delegations } : {}),
         ...(Array.isArray(nextWorkObj.paused)
           ? { paused: objects(nextWorkObj.paused) }
           : isBotObject(nextWorkObj.paused)

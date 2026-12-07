@@ -3,7 +3,7 @@ import * as DocumentPicker from 'expo-document-picker'
 import { File as LocalFile } from 'expo-file-system'
 import * as ImagePicker from 'expo-image-picker'
 import { AccessibilityInfo, ActivityIndicator, FlatList, Keyboard, Pressable, ScrollView, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
-import { ArrowUp, Image as ImageIcon, ListTree, MessageCircle, Paperclip, Users, X } from 'lucide-react-native'
+import { Image as ImageIcon, MessageCircle, Paperclip, Users, X } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import { BUILT_IN_PROMPTS, type CustomPrompt } from '../../services/storage'
 import { botMessageRequest, botSteerQueueRequest, formatBotSubmission, isBotObject, object, objects, pausedWorksList, pendingBotRequests, text, type BotEntry, type BotRoom, type BotState, type BotRemoteClient, type BotObject, type BotOperation } from '../../services/bot-catalog'
@@ -31,7 +31,7 @@ import { useThemedStyles } from '../../ui/use-themed-styles'
 import { ChatComposer, type ComposerInputBridge } from '../chat/composer'
 import { applyQuickPromptDraft } from '../chat/composer-gate'
 import { type ExpandedComposerProps } from '../chat/expanded-composer'
-import { ChatActivityGroup, ChatItemView, isActiveChatItem } from '../chat/messages'
+import { ChatActivityGroup, ChatItemView, QueueDock, isActiveChatItem } from '../chat/messages'
 import { PromptEditor, PromptsManager, PromptsPicker } from '../chat/pickers'
 import { createStyles as createChatStyles } from '../chat/styles'
 import { useChatPrompts } from '../chat/use-chat-prompts'
@@ -94,6 +94,14 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
   const messages = useAppStore(store => store.messages[session.sessionId] ?? EMPTY)
   const selected = useAppStore(store => store.selectedSession)
   const sessionRunning = selected?.running === true
+  const roomWork = room === undefined ? undefined : state.work.rooms[room.id]
+  const botRunning = bot !== undefined
+    ? state.work.bots[bot.id] !== undefined
+    : room !== undefined
+      ? (Array.isArray(roomWork) && roomWork.length > 0)
+        || text(room.goal?.status) === 'active'
+        || text(room.goal?.status) === 'running'
+      : false
   const storeBusy = useAppStore(store => store.busyAction)
   const busySendMode = useAppStore(store => store.busySendMode)
   const setBusySendMode = useAppStore(store => store.setBusySendMode)
@@ -146,7 +154,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
   const olderBusyRef = useRef(false)
   const [error, setError] = useState<string>()
   const [steeredQueueIds, setSteeredQueueIds] = useState<string[]>([])
-  const [steeringQueueId, setSteeringQueueId] = useState<string>()
+  const [waitNow, setWaitNow] = useState(() => Date.now())
   const mounted = useRef(true)
   const request = useRef(new AbortController())
   const list = useRef<FlatList<BotChatRow>>(null)
@@ -296,7 +304,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     || (room !== undefined && (room.sessionId || room.id) !== session.sessionId)
     || state.readOnly !== undefined
   const disabled = busy || inputDisabled || !connected || client === undefined
-  useEffect(() => { olderBusyRef.current = false; setEarlier([]); setCursor(undefined); setProgress([]); setSpeaking([]); setOlderBusy(false); setError(undefined); setSteeredQueueIds([]); setSteeringQueueId(undefined); atEnd.current = true; scrolling.current = false; followEnd() }, [session.sessionId])
+  useEffect(() => { olderBusyRef.current = false; setEarlier([]); setCursor(undefined); setProgress([]); setSpeaking([]); setOlderBusy(false); setError(undefined); setSteeredQueueIds([]); atEnd.current = true; scrolling.current = false; followEnd() }, [session.sessionId])
   useEffect(() => { mounted.current = true; request.current = new AbortController(); return () => { mounted.current = false; request.current.abort() } }, [session.sessionId])
   useEffect(() => {
     setSteerSupported(false)
@@ -438,7 +446,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     followEnd()
     setError(undefined)
     let message: { endpoint: BotOperation; payload: BotObject }
-    const sendMode = sessionRunning && steerSupported && bot !== undefined && busySendMode === 'steer' ? 'steer' : 'queue'
+    const sendMode = botRunning && steerSupported && bot !== undefined && busySendMode === 'steer' ? 'steer' : 'queue'
     try {
       message = submitted
         ? botMessageRequest(state, bot?.id ?? room?.id ?? session.sessionId, submitted, sendMode)
@@ -525,16 +533,19 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
   }
   const send = () => sendSubmission(draftRef.current, true)
   const steerQueueItem = async (id: string) => {
-    if (bot === undefined || !steerSupported || steeringQueueId !== undefined) return
-    setSteeringQueueId(id)
+    if (bot === undefined || !steerSupported) return
     try {
-      const request = botSteerQueueRequest(bot.id, [id])
+      const request = botSteerQueueRequest(bot.sessionId, [id])
       const result = await perform(request.endpoint, request.payload)
-      if (result.ok && Number(object(result.value).steered) > 0) {
+      if (!result.ok) {
+        if (mounted.current) setError(s.bots.unavailable)
+        return
+      }
+      if (Number(object(result.value).steered) > 0) {
         setSteeredQueueIds(current => current.includes(id) ? current : [...current, id])
       }
-    } finally {
-      if (mounted.current) setSteeringQueueId(undefined)
+    } catch (reason) {
+      if (mounted.current) setError(reason instanceof Error ? reason.message : s.bots.unavailable)
     }
   }
   const pickQuickPrompt = async (prompt: CustomPrompt) => {
@@ -670,6 +681,12 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     if (bot === undefined) return []
     return objects(object(state.work.waiting[bot.id] ?? state.work.waiting[session.sessionId]).waits)
   }, [state.work.waiting, bot, session.sessionId])
+  useEffect(() => {
+    if (pendingWaits.length === 0) return
+    setWaitNow(Date.now())
+    const timer = setInterval(() => setWaitNow(Date.now()), 60_000)
+    return () => clearInterval(timer)
+  }, [pendingWaits.length])
   const hasComputerHold = useMemo(() => {
     const ownerId = bot?.id ?? session.sessionId
     const computerHolds = object(state.computerLive?.holds)
@@ -1145,20 +1162,9 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
           accessibilityRole="button"
           accessibilityLabel={text(view.title) || s.bots.viewCardJump}
           onPress={() => list.current?.scrollToEnd({ animated: true })}
-          style={({ pressed }) => [
-            {
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              paddingVertical: 6,
-              paddingHorizontal: 12,
-              borderRadius: 14,
-              backgroundColor: colors.primarySoft,
-            },
-            pressed && { opacity: 0.72 },
-          ]}
+          style={({ pressed }) => [styles.pillPrimary, pressed && styles.pillPressed]}
         >
-          <Text style={[styles.muted, { color: colors.primary, fontWeight: '600' }]}>
+          <Text style={styles.pillTextSelected}>
             {text(view.title) || s.bots.viewCardJump}
           </Text>
         </Pressable>
@@ -1258,8 +1264,8 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
             || text(wait.to)
             || text(wait.room)
             || s.bots.title
-          const at = Number(wait.at)
-          const minutes = Number.isFinite(at) && at > 0 ? Math.max(0, Math.floor((Date.now() - at) / 60000)) : undefined
+          const at = waitStartedAt(wait.at)
+          const minutes = at === undefined ? undefined : Math.max(0, Math.floor((waitNow - at) / 60000))
           return (
             <View key={`wait:${text(wait.id) || idx}`} style={styles.card}>
               <Text style={styles.muted}>{s.bots.waitingFor(name, minutes)}</Text>
@@ -1298,27 +1304,16 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
           accessibilityRole="button"
           accessibilityLabel={s.bots.sideChat}
           onPress={() => setSideChatOpen(true)}
-          style={({ pressed }) => [
-            {
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 6,
-              paddingHorizontal: 10,
-              paddingVertical: 5,
-              borderRadius: 14,
-              backgroundColor: colors.surfaceStrong,
-            },
-            pressed && { opacity: 0.72 },
-          ]}
+          style={({ pressed }) => [styles.pill, pressed && styles.pillPressed]}
         >
           <MessageCircle size={13} color={colors.primary} />
-          <Text style={[styles.muted, { color: colors.ink, fontWeight: '600' }]}>
+          <Text style={styles.pillText}>
             {s.bots.sideChat} ({objects(state.sideChats?.[bot.id]).length})
           </Text>
         </Pressable>
       </View>
     )}
-    {replyActive && connected && steerSupported && bot !== undefined && (
+    {botRunning && connected && steerSupported && bot !== undefined && (
       <View style={{ paddingHorizontal: 14, paddingBottom: 4, flexDirection: 'row', gap: 6 }}>
         {(['queue', 'steer'] as const).map(mode => {
           const chosen = busySendMode === mode
@@ -1335,16 +1330,12 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
                 })
               }}
               style={({ pressed }) => [
-                {
-                  paddingHorizontal: 10,
-                  paddingVertical: 5,
-                  borderRadius: 14,
-                  backgroundColor: chosen ? colors.primarySoft : colors.surfaceStrong,
-                },
-                pressed && { opacity: 0.72 },
+                styles.pill,
+                chosen && styles.pillSelected,
+                pressed && styles.pillPressed,
               ]}
             >
-              <Text style={[styles.muted, chosen && { color: colors.primary, fontWeight: '600' }]}>
+              <Text style={[styles.muted, chosen && styles.pillTextSelected]}>
                 {mode === 'steer' ? s.settings.busySendSteer : s.settings.busySendQueue}
               </Text>
             </Pressable>
@@ -1362,7 +1353,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
           return (
             <View
               key={text(entry.id) || `${botId}:${index}`}
-              style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 12, backgroundColor: colors.surfaceStrong }}
+              style={styles.pillCompact}
             >
               <Text style={styles.muted}>{name} · {delegationStatusLabel(text(entry.status))}</Text>
             </View>
@@ -1372,41 +1363,11 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     )}
     {queueItems.length > 0 && (
       <View style={{ paddingHorizontal: 14, paddingBottom: 4 }}>
-        <View style={chatStyles.queueDock} accessibilityRole="summary" accessibilityLabel={s.chat.queueTitle(queueItems.length)}>
-          <View style={chatStyles.queueDockHeader}>
-            <ListTree size={14} color={colors.primary} />
-            <Text style={chatStyles.queueDockTitle}>{s.chat.queueTitle(queueItems.length)}</Text>
-          </View>
-          {queueItems.map((item, index) => {
-            const id = item.id
-            const pending = id !== undefined && steeringQueueId === id
-            return (
-              <View key={id ?? `local:${index}`} style={chatStyles.queueDockRow}>
-                <Text style={chatStyles.queueDockText} numberOfLines={1}>{item.preview.trim() || s.chat.queuePending}</Text>
-                {replyActive && steerSupported && bot !== undefined && id !== undefined && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={s.chat.queueSteer}
-                    accessibilityState={{ disabled: pending, busy: pending }}
-                    disabled={pending}
-                    hitSlop={4}
-                    onPress={() => void steerQueueItem(id)}
-                    style={({ pressed }) => [
-                      chatStyles.queueDockSteerButton,
-                      pressed && !pending && chatStyles.queueDockSteerPressed,
-                      pending && chatStyles.queueDockSteerDisabled,
-                    ]}
-                  >
-                    {pending
-                      ? <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.7 }] }} />
-                      : <ArrowUp size={13} color={colors.primary} strokeWidth={2.4} />}
-                    <Text style={chatStyles.queueDockSteerText}>{s.chat.queueSteer}</Text>
-                  </Pressable>
-                )}
-              </View>
-            )
-          })}
-        </View>
+        <QueueDock
+          items={queueItems}
+          showSteer={botRunning && steerSupported && bot !== undefined}
+          onSteer={steerQueueItem}
+        />
       </View>
     )}
     <View style={chatStyles.composerWrap}>
@@ -1418,7 +1379,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
         {(stagedImages.length > 0 || stagedFiles.length > 0) && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexDirection: 'row', gap: 6, paddingBottom: 6 }}>
             {stagedImages.map(img => (
-              <View key={img.id} style={[styles.row, { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, backgroundColor: colors.surfaceStrong }]}>
+              <View key={img.id} style={[styles.row, styles.pillSurface]}>
                 <ImageIcon size={13} color={colors.primary} />
                 <Text numberOfLines={1} style={[styles.muted, { maxWidth: 140 }]}>{img.name || s.chat.unnamedImage}</Text>
                 <Pressable hitSlop={6} onPress={() => setStagedImages(cur => cur.filter(item => item.id !== img.id))}>
@@ -1427,7 +1388,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
               </View>
             ))}
             {stagedFiles.map(file => (
-              <View key={file.id} style={[styles.row, { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, backgroundColor: colors.surfaceStrong }]}>
+              <View key={file.id} style={[styles.row, styles.pillSurface]}>
                 <Paperclip size={13} color={colors.primary} />
                 <Text numberOfLines={1} style={[styles.muted, { maxWidth: 140 }]}>{file.name}</Text>
                 <Pressable hitSlop={6} onPress={() => setStagedFiles(cur => cur.filter(item => item.id !== file.id))}>
@@ -1549,11 +1510,18 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
   </View></MarkdownLinkProvider></BotMessageActionsContext.Provider>
 }
 
+function waitStartedAt(value: unknown): number | undefined {
+  const numeric = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : Number.NaN
+  const at = Number.isFinite(numeric) ? numeric : typeof value === 'string' ? Date.parse(value) : Number.NaN
+  return Number.isFinite(at) && at > 0 ? at : undefined
+}
+
 function delegationStatusLabel(status: string): string {
-  if (status === 'queued') return s.bots.delegationQueued
+  if (status === 'queued' || status === 'pending') return s.bots.delegationQueued
   if (status === 'waiting' || status === 'paused' || status === 'needs_verification') return s.bots.delegationWaiting
-  if (status === 'done' || status === 'failed' || status === 'stopped') return s.bots.delegationSettled
-  return s.bots.delegationRunning
+  if (status === 'done' || status === 'completed' || status === 'success' || status === 'failed' || status === 'error' || status === 'stopped' || status === 'cancelled' || status === 'canceled') return s.bots.delegationSettled
+  if (status === '' || status === 'running' || status === 'active') return s.bots.delegationRunning
+  return status
 }
 
 function BotLedgerReplies({ client, sessionId, callId, range, botOf, mentions, adminId, onDownloadPresented, fallback }: {

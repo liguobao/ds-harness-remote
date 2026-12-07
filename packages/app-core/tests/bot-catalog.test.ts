@@ -513,26 +513,28 @@ describe('Android Bot client authority', () => {
     }
   })
 
-  it('gates Bot steering on the DS-Bot plugin version and request mode', async () => {
-    const hello = (version?: string) => vi.fn(async () => envelope({
+  it('gates Bot steering on the DS-Bot capability or plugin version and request mode', async () => {
+    const hello = (version?: string, capabilities = ['state', 'rpc']) => vi.fn(async () => envelope({
       api: 1,
-      capabilities: ['state', 'rpc'],
+      capabilities,
       rpc: { call: 'dsBot/call', feed: 'dsBot/feed' },
       ...(version === undefined ? {} : { plugin: { name: 'ds-bot', version } }),
     }))
-    const client = (version?: string) => new BotRemoteClient(hello(version), async () => [], () => {})
+    const client = (version?: string, capabilities?: string[]) => new BotRemoteClient(hello(version, capabilities), async () => [], () => {})
 
     await runScenarios([
-      { name: '0.4.4', version: '0.4.4', supported: false },
-      { name: '0.4.5', version: '0.4.5', supported: true },
-      { name: '0.5.0', version: '0.5.0', supported: true },
-      { name: 'missing', version: undefined, supported: false },
+      { name: '0.4.4', version: '0.4.4', capabilities: undefined, supported: false },
+      { name: '0.4.5', version: '0.4.5', capabilities: undefined, supported: true },
+      { name: '0.5.0', version: '0.5.0', capabilities: undefined, supported: true },
+      { name: 'capability', version: undefined, capabilities: ['state', 'rpc', 'steer'], supported: true },
+      { name: 'missing', version: undefined, capabilities: undefined, supported: false },
     ].map(row => ({ name: row.name, run: async () => {
-      const remote = client(row.version)
+      const remote = client(row.version, row.capabilities)
       await expect(remote.negotiate()).resolves.not.toBeNull()
       expect(remote.supportsSteer()).toBe(row.supported)
     } })))
 
+    expect(BOT_OPERATIONS).toContain('bot-steer-queue')
     const state = parseBotState(botState())
     expect(botMessageRequest(state, 'bot', 'keep going')).toEqual({
       endpoint: 'send',
