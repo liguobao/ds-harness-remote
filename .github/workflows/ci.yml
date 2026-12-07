@@ -184,6 +184,9 @@ jobs:
             shellcheck -S warning "${sh_files[@]}"
           fi
 
+      - name: Verify installer profile rollback
+        run: sudo bash scripts/verify-install-migration.sh
+
       - name: Verify GitHub plugin bundle
         run: |
           node scripts/verify-dsh-plugin.mjs
