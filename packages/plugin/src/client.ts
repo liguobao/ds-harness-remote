@@ -4,6 +4,7 @@ import type { LocaleKey, Translate } from './client-locale.js'
 import { en, localeNamespace, ru, uk, zh } from './client-locale.js'
 import { createRemoteSessionHeaderAction } from './client/header.js'
 import { useAccountVerification } from './client/account-verification.js'
+import { callControlRoute } from './client/control-channel.js'
 import { ControlRouteUnavailableError, unwrapControlResult } from './client/control-result.js'
 import { pendingWorkspaceSelectionKey, storedWorkspaceSelection, workspacesReady } from './client/navigation.js'
 import { connectedProgress, connectionErrorMessage, messageOf } from './client/presentation.js'
@@ -27,7 +28,7 @@ import type {
   WorkspacesClientServiceLike,
 } from './client/types.js'
 import { createRemoteWorkspaceAction } from './client/workspaces.js'
-import { CONTROL_FALLBACK_RPC_PREFIX, CONTROL_RPC_PREFIX, STATUS_STREAM_PATH } from './control-route.js'
+import { STATUS_STREAM_PATH } from './control-route.js'
 import { createPluginRouteCatalogGuard, createPluginRouteFetch } from './plugin-route-client.js'
 import type { StatusFeed } from './status-stream.js'
 import { createStatusFeed } from './status-stream.js'
@@ -401,33 +402,27 @@ window.__ModuleLoader__.load({
       // instead (DSH 0.2.2-rc.3 cannot re-register the same prefix). Try the
       // channel that last worked first, then the other one.
       let preferredControlChannel: string | undefined
-      const controlChannels = (): readonly string[] => preferredControlChannel === CONTROL_FALLBACK_RPC_PREFIX
-        ? [CONTROL_FALLBACK_RPC_PREFIX, CONTROL_RPC_PREFIX]
-        : [CONTROL_RPC_PREFIX, CONTROL_FALLBACK_RPC_PREFIX]
       const control = async <T,>(endpoint: string, payload: unknown = {}): Promise<T> => {
         if (endpoint === 'status' && (isHostcTunnel || Date.now() < controlRouteRetryAfter)) {
           return controlRouteUnavailableStatus() as T
         }
-        let result: ControlResult | undefined
-        for (const channel of controlChannels()) {
-          try {
-            result = await ctx.connection.rpc.call(channel, endpoint, payload)
-            preferredControlChannel = channel
-            controlRouteRetryAfter = 0
-            controlRouteBackoffIndex = 0
-            break
-          } catch (reason) {
-            if (!isMissingControlRoute(reason)) throw reason
-          }
-        }
-        if (result === undefined) {
+        const outcome = await callControlRoute(
+          (channel, name, body) => ctx.connection.rpc.call(channel, name, body),
+          endpoint,
+          payload,
+          preferredControlChannel,
+        )
+        if (outcome === undefined) {
           const delayMs = controlRouteBackoffStepsMs[Math.min(controlRouteBackoffIndex, controlRouteBackoffStepsMs.length - 1)]!
           controlRouteBackoffIndex += 1
           controlRouteRetryAfter = Date.now() + delayMs
           if (endpoint === 'status') return controlRouteUnavailableStatus() as T
           throw new ControlRouteUnavailableError(t('remoteControlUnavailable'))
         }
-        return unwrapControlResult(result, t('remoteRequestFailed')) as T
+        preferredControlChannel = outcome.channel
+        controlRouteRetryAfter = 0
+        controlRouteBackoffIndex = 0
+        return unwrapControlResult(outcome.result, t('remoteRequestFailed')) as T
       }
       // One pushed status stream feeds every Host-status render in this page.
       // Hosts without the event stream keep answering the unary status control
@@ -684,14 +679,6 @@ window.__ModuleLoader__.load({
       if (typeof pkg !== 'object' || pkg === null) return undefined
       const name = (pkg as { name?: unknown }).name
       return typeof name === 'string' ? name : undefined
-    }
-
-    function isMissingControlRoute(reason: unknown): boolean {
-      if (!(reason instanceof Error)) return false
-      const message = reason.message
-      const missing = (channel: string): boolean => message.startsWith(`transport failure for ${channel}/`)
-        && (message.endsWith(': HTTP 404') || message.endsWith(': HTTP 405'))
-      return missing(CONTROL_RPC_PREFIX) || missing(CONTROL_FALLBACK_RPC_PREFIX)
     }
 
     module.exports.apply = apply

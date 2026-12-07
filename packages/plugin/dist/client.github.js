@@ -3895,6 +3895,25 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     };
   }
 
+  // packages/plugin/src/client/control-channel.ts
+  init_page_globals();
+  function controlChannelOrder(preferred) {
+    return preferred === CONTROL_FALLBACK_RPC_PREFIX ? [CONTROL_FALLBACK_RPC_PREFIX, CONTROL_RPC_PREFIX] : [CONTROL_RPC_PREFIX, CONTROL_FALLBACK_RPC_PREFIX];
+  }
+  function isMissingControlRoute(reason) {
+    if (!(reason instanceof Error2)) return !1;
+    let message = reason.message, missing = (channel) => message.startsWith(`transport failure for ${channel}/`) && (message.endsWith(": HTTP 404") || message.endsWith(": HTTP 405"));
+    return missing(CONTROL_RPC_PREFIX) || missing(CONTROL_FALLBACK_RPC_PREFIX);
+  }
+  async function callControlRoute(call, endpoint, payload, preferred) {
+    for (let channel of controlChannelOrder(preferred))
+      try {
+        return { channel, result: await call(channel, endpoint, payload) };
+      } catch (reason) {
+        if (!isMissingControlRoute(reason)) throw reason;
+      }
+  }
+
   // packages/plugin/src/client/control-result.ts
   init_page_globals();
   var ControlRouteUnavailableError = class extends Error2 {
@@ -8281,23 +8300,21 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               for (let listener of [...remoteToolsListeners]) listener();
             }
           }
-        }, controlRouteRetryAfter = 0, controlRouteBackoffIndex = 0, preferredControlChannel, controlChannels = () => preferredControlChannel === CONTROL_FALLBACK_RPC_PREFIX ? [CONTROL_FALLBACK_RPC_PREFIX, CONTROL_RPC_PREFIX] : [CONTROL_RPC_PREFIX, CONTROL_FALLBACK_RPC_PREFIX], control = async (endpoint, payload = {}) => {
+        }, controlRouteRetryAfter = 0, controlRouteBackoffIndex = 0, preferredControlChannel, control = async (endpoint, payload = {}) => {
           if (endpoint === "status" && (isHostcTunnel || Date.now() < controlRouteRetryAfter))
             return controlRouteUnavailableStatus();
-          let result;
-          for (let channel of controlChannels())
-            try {
-              result = await ctx.connection.rpc.call(channel, endpoint, payload), preferredControlChannel = channel, controlRouteRetryAfter = 0, controlRouteBackoffIndex = 0;
-              break;
-            } catch (reason) {
-              if (!isMissingControlRoute(reason)) throw reason;
-            }
-          if (result === void 0) {
+          let outcome = await callControlRoute(
+            (channel, name, body) => ctx.connection.rpc.call(channel, name, body),
+            endpoint,
+            payload,
+            preferredControlChannel
+          );
+          if (outcome === void 0) {
             let delayMs = controlRouteBackoffStepsMs[Math.min(controlRouteBackoffIndex, controlRouteBackoffStepsMs.length - 1)];
             if (controlRouteBackoffIndex += 1, controlRouteRetryAfter = Date.now() + delayMs, endpoint === "status") return controlRouteUnavailableStatus();
             throw new ControlRouteUnavailableError(t("remoteControlUnavailable"));
           }
-          return unwrapControlResult(result, t("remoteRequestFailed"));
+          return preferredControlChannel = outcome.channel, controlRouteRetryAfter = 0, controlRouteBackoffIndex = 0, unwrapControlResult(outcome.result, t("remoteRequestFailed"));
         }, statusFeed = isHostcTunnel ? { getSnapshot: () => {
         }, subscribe: () => () => {
         }, close: () => {
@@ -8497,11 +8514,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         if (typeof pkg != "object" || pkg === null) return;
         let name = pkg.name;
         return typeof name == "string" ? name : void 0;
-      }
-      function isMissingControlRoute(reason) {
-        if (!(reason instanceof Error2)) return !1;
-        let message = reason.message, missing = (channel) => message.startsWith(`transport failure for ${channel}/`) && (message.endsWith(": HTTP 404") || message.endsWith(": HTTP 405"));
-        return missing(CONTROL_RPC_PREFIX) || missing(CONTROL_FALLBACK_RPC_PREFIX);
       }
       return module.exports.apply = apply, module.exports.inject = inject, module.exports;
     }
