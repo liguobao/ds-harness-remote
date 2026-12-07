@@ -1252,7 +1252,7 @@ describe('provider failure forwarding', () => {
     const finish = chunks.find(chunk => chunk.type === 'finish')
     expect(finish).toMatchObject({ reason: { kind: 'error', failure: { code: 'MODEL_SHARE_BUFFER_LIMIT' } } })
     // The text explains this is our limit, not the provider's answer.
-    expect(JSON.stringify(finish)).toContain('缓冲上限')
+    expect(JSON.stringify(finish)).toContain('shared stream can buffer')
     host.closeAll()
   })
 })

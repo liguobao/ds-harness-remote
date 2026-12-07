@@ -62,25 +62,25 @@ export function explainHostRejection(error: unknown, hostName: string, hostId: s
   if (remoteCode === 'PERMISSION_DENIED' || lower.includes('not lent to this device')) {
     return {
       code: BORROW_CODES.NOT_LENT,
-      message: `「${host}」不再把这个模型借给你（${modelId}）。可能是对方修改或删除了借出规则；在「模型共享 → 借用模型」里关掉再打开该设备以刷新目录，或让对方确认规则仍包含这个模型。`,
+      message: `“${host}” no longer lends this model to you (${modelId}). The other device may have changed its shared models, or switched off “allow remote control”. Ask them to check the model is still ticked in “Model sharing → Shared models”, then press refresh here.`,
     }
   }
   if (remoteCode === 'RATE_LIMITED' || lower.includes('concurrent stream limit')) {
     return {
       code: BORROW_CODES.BUSY,
-      message: `「${host}」的并发数已满（对方设置了同时处理的请求上限）。等上一条回复结束再试，或让对方把「模型共享 → 借出模型 → 最大并发数」调高。`,
+      message: `“${host}” is at its concurrent request limit. Wait for a running reply to finish, or ask them to raise “Model sharing → Shared models → Max concurrent”.`,
     }
   }
   if (remoteCode === 'FEATURE_NOT_SUPPORTED') {
     return {
       code: BORROW_CODES.NOT_LENT,
-      message: `「${host}」上的模型共享已关闭。请对方在其「模型共享」里重新开启借出。`,
+      message: `Model sharing is switched off on “${host}”. Ask them to turn lending back on in “Model sharing”.`,
     }
   }
   if (remoteCode === 'METHOD_NOT_FOUND') {
     return {
       code: BORROW_CODES.NOT_LENT,
-      message: `「${host}」的插件版本较旧，不支持模型借用。请把对方设备的 ds-harness-remote 升级到与你这台相同的版本。`,
+      message: `“${host}” runs an older plugin version that cannot lend models. Update ds-harness-remote on that device to the same version as this one.`,
     }
   }
   // An error this layer does not recognise. It is tagged as a Host failure and
@@ -90,7 +90,7 @@ export function explainHostRejection(error: unknown, hostName: string, hostId: s
   // those are forwarded verbatim with their original code and structured fields.
   return {
     code: BORROW_CODES.HOST_FAILED,
-    message: detail === '' ? `「${host}」拒绝了这次模型调用。` : detail,
+    message: detail === '' ? `“${host}” rejected this model call.` : detail,
   }
 }
 
@@ -99,7 +99,7 @@ export function explainNotConnected(hostName: string, hostId: string): BorrowFai
   const host = hostLabel(hostName, hostId)
   return {
     code: BORROW_CODES.NOT_CONNECTED,
-    message: `与「${host}」的 Remote 连接不可用，无法借用模型。请确认对方设备在线并已登录同一 Remote 账号；连接恢复后会自动重连，也可以到「模型共享 → 借用模型」关掉再打开该设备以强制重连。`,
+    message: `The Remote connection to “${host}” is unavailable, so its models cannot be borrowed. Check that the other device is online and signed in to the same Remote account; the connection reconnects on its own once it is back, or you can switch that device off and on again under “Model sharing → Borrowed models” to force a retry.`,
   }
 }
 
@@ -111,10 +111,10 @@ export function explainTransportFailure(error: unknown, hostName: string, hostId
   if (lower.includes('cannot start after the remote client closed') || lower.includes('client closed')) {
     return explainNotConnected(hostName, hostId)
   }
-  const suffix = detail === '' ? '' : `（${detail}）`
+  const suffix = detail === '' ? '' : ` (${detail})`
   return {
     code: BORROW_CODES.TRANSPORT,
-    message: `借用「${host}」的模型时连接中断${suffix}。回复可能已被截断；重发这条消息即可，插件会为下一次请求重建连接。`,
+    message: `The connection to “${host}” dropped while borrowing its model${suffix}. The reply may be truncated; send the message again and the plugin reconnects for the next request.`,
   }
 }
 
@@ -123,7 +123,7 @@ export function explainStreamGone(hostName: string, hostId: string): BorrowFailu
   const host = hostLabel(hostName, hostId)
   return {
     code: BORROW_CODES.STREAM_GONE,
-    message: `「${host}」上的这次请求已不存在（对方可能重启了 DSH 或该请求已超时）。重发这条消息会重新发起一次借用请求。`,
+    message: `That request no longer exists on “${host}” (the other device may have restarted DSH, or the request timed out). Sending the message again starts a new borrowed request.`,
   }
 }
 
@@ -132,7 +132,7 @@ export function explainModelGone(hostName: string, hostId: string, modelId: stri
   const host = hostLabel(hostName, hostId)
   return {
     code: BORROW_CODES.MODEL_GONE,
-    message: `「${host}」已不再借出模型「${modelId}」，本机目录正在刷新。请稍等几秒后在模型选择器里重新选一个可用模型。`,
+    message: `“${host}” no longer lends the model “${modelId}”; the local catalog is refreshing. Wait a few seconds, then pick an available model in the model picker.`,
   }
 }
 

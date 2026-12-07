@@ -726,7 +726,7 @@ export class ClientModeRuntime {
           const limitMb = (MODEL_SHARE_ATTACH_MAX_BYTES / 1024 ** 2).toFixed(1)
           throw new ClientModeError(
             'INVALID_MESSAGE',
-            `这张图片约 ${(stored.data.byteLength / 1024 ** 2).toFixed(1)} MiB，超过跨设备借用模型 ${limitMb} MiB 的单图上限。请压缩或裁剪后再发，或改用本地模型处理这张图片。`,
+            `This image is about ${(stored.data.byteLength / 1024 ** 2).toFixed(1)} MiB, over the ${limitMb} MiB per-image limit for borrowing a remote model. Compress or crop it, or use a local model for this image.`,
           )
         }
 

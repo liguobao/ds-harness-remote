@@ -145,7 +145,7 @@ function forwardedFailureChunk(failure: ModelShareFailure | undefined): StreamCh
   if (code === MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT) {
     return failureChunk(
       MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT,
-      '响应产生过快，超出了模型共享流的缓冲上限（这是共享传输的限制，不是 provider 的错误）。请稍后重试。',
+      'The response produced output faster than the shared stream can buffer (a limit of the sharing transport, not a provider error). Try again in a moment.',
     )
   }
   return {
@@ -309,7 +309,7 @@ export class RemoteModelAdapter extends LlmAdapter {
             const limitMb = (MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES / 1024 ** 2).toFixed(0)
             throw new ClientModeError(
               'INVALID_MESSAGE',
-              `这次请求里的图片合计超过跨设备借用模型的 ${limitMb} MiB 上限。请减少图片数量或压缩后再发，或改用本地模型处理这些图片。`,
+              `The images in this request exceed the ${limitMb} MiB total limit for borrowing a remote model. Send fewer or smaller images, or use a local model for them.`,
             )
           }
         }

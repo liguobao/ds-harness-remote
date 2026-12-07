@@ -65083,7 +65083,7 @@ var sharedModelSchema = external_exports.object({
   name: external_exports.string().min(1).max(256),
   contextWindow: external_exports.number().int().positive().optional(),
   maxTokens: external_exports.number().int().positive().optional(),
-  reasoningEfforts: external_exports.array(external_exports.string().min(1).max(64)).min(1).max(32).optional(),
+  reasoningEfforts: external_exports.array(external_exports.string().min(1).max(64)).optional(),
   inputModalities: external_exports.array(external_exports.enum(["text", "image"])).optional()
 }).strict();
 var listRequestSchema = external_exports.object({}).strict();
@@ -65093,12 +65093,12 @@ var openRequestSchema = external_exports.object({
   /** Opaque correlation id chosen by the borrower, echoed back in chunks. */
   streamId: external_exports.string().min(1).max(128),
   /** Normalized conversation passed to the Host's local LLM service. */
-  messages: external_exports.array(external_exports.unknown()).min(1).max(4096),
+  messages: external_exports.array(external_exports.unknown()).min(1),
   system: external_exports.string().optional(),
-  tools: external_exports.array(external_exports.unknown()).max(512).optional(),
-  temperature: external_exports.number().finite().min(0).max(2).optional(),
+  tools: external_exports.array(external_exports.unknown()).optional(),
+  temperature: external_exports.number().optional(),
   maxTokens: external_exports.number().int().positive().optional(),
-  stop: external_exports.array(external_exports.string().max(256)).max(64).optional(),
+  stop: external_exports.array(external_exports.string()).optional(),
   reasoningEffort: external_exports.string().min(1).max(64).optional()
 }).strict();
 var chunkRequestSchema = external_exports.object({
@@ -95247,7 +95247,7 @@ var ClientModeRuntime = class {
           const limitMb = (MODEL_SHARE_ATTACH_MAX_BYTES / 1024 ** 2).toFixed(1);
           throw new ClientModeError(
             "INVALID_MESSAGE",
-            `\u8FD9\u5F20\u56FE\u7247\u7EA6 ${(stored.data.byteLength / 1024 ** 2).toFixed(1)} MiB\uFF0C\u8D85\u8FC7\u8DE8\u8BBE\u5907\u501F\u7528\u6A21\u578B ${limitMb} MiB \u7684\u5355\u56FE\u4E0A\u9650\u3002\u8BF7\u538B\u7F29\u6216\u88C1\u526A\u540E\u518D\u53D1\uFF0C\u6216\u6539\u7528\u672C\u5730\u6A21\u578B\u5904\u7406\u8FD9\u5F20\u56FE\u7247\u3002`
+            `This image is about ${(stored.data.byteLength / 1024 ** 2).toFixed(1)} MiB, over the ${limitMb} MiB per-image limit for borrowing a remote model. Compress or crop it, or use a local model for this image.`
           );
         }
         const connection = await acquire(callGeneration);
@@ -129359,37 +129359,37 @@ function explainHostRejection(error62, hostName, hostId, modelId) {
   if (remoteCode === "PERMISSION_DENIED" || lower.includes("not lent to this device")) {
     return {
       code: BORROW_CODES.NOT_LENT,
-      message: `\u300C${host}\u300D\u4E0D\u518D\u628A\u8FD9\u4E2A\u6A21\u578B\u501F\u7ED9\u4F60\uFF08${modelId}\uFF09\u3002\u53EF\u80FD\u662F\u5BF9\u65B9\u4FEE\u6539\u6216\u5220\u9664\u4E86\u501F\u51FA\u89C4\u5219\uFF1B\u5728\u300C\u6A21\u578B\u5171\u4EAB \u2192 \u501F\u7528\u6A21\u578B\u300D\u91CC\u5173\u6389\u518D\u6253\u5F00\u8BE5\u8BBE\u5907\u4EE5\u5237\u65B0\u76EE\u5F55\uFF0C\u6216\u8BA9\u5BF9\u65B9\u786E\u8BA4\u89C4\u5219\u4ECD\u5305\u542B\u8FD9\u4E2A\u6A21\u578B\u3002`
+      message: `\u201C${host}\u201D no longer lends this model to you (${modelId}). The other device may have changed its shared models, or switched off \u201Callow remote control\u201D. Ask them to check the model is still ticked in \u201CModel sharing \u2192 Shared models\u201D, then press refresh here.`
     };
   }
   if (remoteCode === "RATE_LIMITED" || lower.includes("concurrent stream limit")) {
     return {
       code: BORROW_CODES.BUSY,
-      message: `\u300C${host}\u300D\u7684\u5E76\u53D1\u6570\u5DF2\u6EE1\uFF08\u5BF9\u65B9\u8BBE\u7F6E\u4E86\u540C\u65F6\u5904\u7406\u7684\u8BF7\u6C42\u4E0A\u9650\uFF09\u3002\u7B49\u4E0A\u4E00\u6761\u56DE\u590D\u7ED3\u675F\u518D\u8BD5\uFF0C\u6216\u8BA9\u5BF9\u65B9\u628A\u300C\u6A21\u578B\u5171\u4EAB \u2192 \u501F\u51FA\u6A21\u578B \u2192 \u6700\u5927\u5E76\u53D1\u6570\u300D\u8C03\u9AD8\u3002`
+      message: `\u201C${host}\u201D is at its concurrent request limit. Wait for a running reply to finish, or ask them to raise \u201CModel sharing \u2192 Shared models \u2192 Max concurrent\u201D.`
     };
   }
   if (remoteCode === "FEATURE_NOT_SUPPORTED") {
     return {
       code: BORROW_CODES.NOT_LENT,
-      message: `\u300C${host}\u300D\u4E0A\u7684\u6A21\u578B\u5171\u4EAB\u5DF2\u5173\u95ED\u3002\u8BF7\u5BF9\u65B9\u5728\u5176\u300C\u6A21\u578B\u5171\u4EAB\u300D\u91CC\u91CD\u65B0\u5F00\u542F\u501F\u51FA\u3002`
+      message: `Model sharing is switched off on \u201C${host}\u201D. Ask them to turn lending back on in \u201CModel sharing\u201D.`
     };
   }
   if (remoteCode === "METHOD_NOT_FOUND") {
     return {
       code: BORROW_CODES.NOT_LENT,
-      message: `\u300C${host}\u300D\u7684\u63D2\u4EF6\u7248\u672C\u8F83\u65E7\uFF0C\u4E0D\u652F\u6301\u6A21\u578B\u501F\u7528\u3002\u8BF7\u628A\u5BF9\u65B9\u8BBE\u5907\u7684 ds-harness-remote \u5347\u7EA7\u5230\u4E0E\u4F60\u8FD9\u53F0\u76F8\u540C\u7684\u7248\u672C\u3002`
+      message: `\u201C${host}\u201D runs an older plugin version that cannot lend models. Update ds-harness-remote on that device to the same version as this one.`
     };
   }
   return {
     code: BORROW_CODES.HOST_FAILED,
-    message: detail === "" ? `\u300C${host}\u300D\u62D2\u7EDD\u4E86\u8FD9\u6B21\u6A21\u578B\u8C03\u7528\u3002` : detail
+    message: detail === "" ? `\u201C${host}\u201D rejected this model call.` : detail
   };
 }
 function explainNotConnected(hostName, hostId) {
   const host = hostLabel(hostName, hostId);
   return {
     code: BORROW_CODES.NOT_CONNECTED,
-    message: `\u4E0E\u300C${host}\u300D\u7684 Remote \u8FDE\u63A5\u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u501F\u7528\u6A21\u578B\u3002\u8BF7\u786E\u8BA4\u5BF9\u65B9\u8BBE\u5907\u5728\u7EBF\u5E76\u5DF2\u767B\u5F55\u540C\u4E00 Remote \u8D26\u53F7\uFF1B\u8FDE\u63A5\u6062\u590D\u540E\u4F1A\u81EA\u52A8\u91CD\u8FDE\uFF0C\u4E5F\u53EF\u4EE5\u5230\u300C\u6A21\u578B\u5171\u4EAB \u2192 \u501F\u7528\u6A21\u578B\u300D\u5173\u6389\u518D\u6253\u5F00\u8BE5\u8BBE\u5907\u4EE5\u5F3A\u5236\u91CD\u8FDE\u3002`
+    message: `The Remote connection to \u201C${host}\u201D is unavailable, so its models cannot be borrowed. Check that the other device is online and signed in to the same Remote account; the connection reconnects on its own once it is back, or you can switch that device off and on again under \u201CModel sharing \u2192 Borrowed models\u201D to force a retry.`
   };
 }
 function explainTransportFailure(error62, hostName, hostId) {
@@ -129399,24 +129399,24 @@ function explainTransportFailure(error62, hostName, hostId) {
   if (lower.includes("cannot start after the remote client closed") || lower.includes("client closed")) {
     return explainNotConnected(hostName, hostId);
   }
-  const suffix = detail === "" ? "" : `\uFF08${detail}\uFF09`;
+  const suffix = detail === "" ? "" : ` (${detail})`;
   return {
     code: BORROW_CODES.TRANSPORT,
-    message: `\u501F\u7528\u300C${host}\u300D\u7684\u6A21\u578B\u65F6\u8FDE\u63A5\u4E2D\u65AD${suffix}\u3002\u56DE\u590D\u53EF\u80FD\u5DF2\u88AB\u622A\u65AD\uFF1B\u91CD\u53D1\u8FD9\u6761\u6D88\u606F\u5373\u53EF\uFF0C\u63D2\u4EF6\u4F1A\u4E3A\u4E0B\u4E00\u6B21\u8BF7\u6C42\u91CD\u5EFA\u8FDE\u63A5\u3002`
+    message: `The connection to \u201C${host}\u201D dropped while borrowing its model${suffix}. The reply may be truncated; send the message again and the plugin reconnects for the next request.`
   };
 }
 function explainStreamGone(hostName, hostId) {
   const host = hostLabel(hostName, hostId);
   return {
     code: BORROW_CODES.STREAM_GONE,
-    message: `\u300C${host}\u300D\u4E0A\u7684\u8FD9\u6B21\u8BF7\u6C42\u5DF2\u4E0D\u5B58\u5728\uFF08\u5BF9\u65B9\u53EF\u80FD\u91CD\u542F\u4E86 DSH \u6216\u8BE5\u8BF7\u6C42\u5DF2\u8D85\u65F6\uFF09\u3002\u91CD\u53D1\u8FD9\u6761\u6D88\u606F\u4F1A\u91CD\u65B0\u53D1\u8D77\u4E00\u6B21\u501F\u7528\u8BF7\u6C42\u3002`
+    message: `That request no longer exists on \u201C${host}\u201D (the other device may have restarted DSH, or the request timed out). Sending the message again starts a new borrowed request.`
   };
 }
 function explainModelGone(hostName, hostId, modelId) {
   const host = hostLabel(hostName, hostId);
   return {
     code: BORROW_CODES.MODEL_GONE,
-    message: `\u300C${host}\u300D\u5DF2\u4E0D\u518D\u501F\u51FA\u6A21\u578B\u300C${modelId}\u300D\uFF0C\u672C\u673A\u76EE\u5F55\u6B63\u5728\u5237\u65B0\u3002\u8BF7\u7A0D\u7B49\u51E0\u79D2\u540E\u5728\u6A21\u578B\u9009\u62E9\u5668\u91CC\u91CD\u65B0\u9009\u4E00\u4E2A\u53EF\u7528\u6A21\u578B\u3002`
+    message: `\u201C${host}\u201D no longer lends the model \u201C${modelId}\u201D; the local catalog is refreshing. Wait a few seconds, then pick an available model in the model picker.`
   };
 }
 
@@ -129438,7 +129438,7 @@ function forwardedFailureChunk(failure4) {
   if (code === MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT) {
     return failureChunk(
       MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT,
-      "\u54CD\u5E94\u4EA7\u751F\u8FC7\u5FEB\uFF0C\u8D85\u51FA\u4E86\u6A21\u578B\u5171\u4EAB\u6D41\u7684\u7F13\u51B2\u4E0A\u9650\uFF08\u8FD9\u662F\u5171\u4EAB\u4F20\u8F93\u7684\u9650\u5236\uFF0C\u4E0D\u662F provider \u7684\u9519\u8BEF\uFF09\u3002\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002"
+      "The response produced output faster than the shared stream can buffer (a limit of the sharing transport, not a provider error). Try again in a moment."
     );
   }
   return {
@@ -129573,7 +129573,7 @@ var RemoteModelAdapter = class extends LlmAdapter {
             const limitMb = (MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES / 1024 ** 2).toFixed(0);
             throw new ClientModeError(
               "INVALID_MESSAGE",
-              `\u8FD9\u6B21\u8BF7\u6C42\u91CC\u7684\u56FE\u7247\u5408\u8BA1\u8D85\u8FC7\u8DE8\u8BBE\u5907\u501F\u7528\u6A21\u578B\u7684 ${limitMb} MiB \u4E0A\u9650\u3002\u8BF7\u51CF\u5C11\u56FE\u7247\u6570\u91CF\u6216\u538B\u7F29\u540E\u518D\u53D1\uFF0C\u6216\u6539\u7528\u672C\u5730\u6A21\u578B\u5904\u7406\u8FD9\u4E9B\u56FE\u7247\u3002`
+              `The images in this request exceed the ${limitMb} MiB total limit for borrowing a remote model. Send fewer or smaller images, or use a local model for them.`
             );
           }
         }

@@ -449,7 +449,7 @@ export const en = {
   modelShareSaveEdit: 'Save rule',
   modelShareSelectModelsHint: 'No models selected yet',
   modelShareClearDraft: 'Clear form',
-  modelShareBorrowStatusHostDisabled: 'The other device is not lending to this machine right now (its model sharing is off, or no rule covers this device). Ask them to check their lending rules.',
+  modelShareBorrowStatusHostDisabled: 'The other device is not lending to this machine right now. Ask them to check that "allow remote control" and model sharing are both on, and that at least one model is ticked; then press refresh here.',
 } as const
 
 export const zh: Record<keyof typeof en, string> = {
@@ -900,7 +900,7 @@ export const zh: Record<keyof typeof en, string> = {
   modelShareSaveEdit: '保存规则',
   modelShareSelectModelsHint: '尚未选择模型',
   modelShareClearDraft: '清空表单',
-  modelShareBorrowStatusHostDisabled: '对方当前没有向你借出（对方的模型共享已关闭，或没有覆盖本设备的规则）。请对方检查其借出规则。',
+  modelShareBorrowStatusHostDisabled: '对方当前没有向你借出模型。请对方确认「允许被控」与模型共享都已开启，并至少勾选了一个模型；然后在本节点按刷新。',
 }
 
 export const ru: Record<keyof typeof en, string> = {
@@ -1351,7 +1351,7 @@ export const ru: Record<keyof typeof en, string> = {
   modelShareSaveEdit: 'Сохранить правило',
   modelShareSelectModelsHint: 'Модели не выбраны',
   modelShareClearDraft: 'Очистить форму',
-  modelShareBorrowStatusHostDisabled: 'Другое устройство сейчас не предоставляет модели этому компьютеру (общий доступ выключен или правило не охватывает это устройство). Попросите его проверить правила.',
+  modelShareBorrowStatusHostDisabled: 'Другое устройство сейчас не предоставляет модели этому компьютеру. Попросите его проверить, что включены «разрешить удалённое управление» и общий доступ к моделям и что отмечен хотя бы одна модель; затем нажмите «Обновить» здесь.',
 }
 
 export const uk: Record<keyof typeof en, string> = {
@@ -1802,7 +1802,7 @@ export const uk: Record<keyof typeof en, string> = {
   modelShareSaveEdit: 'Зберегти правило',
   modelShareSelectModelsHint: 'Моделі не вибрано',
   modelShareClearDraft: 'Очистити форму',
-  modelShareBorrowStatusHostDisabled: 'Інший пристрій зараз не надає моделі цьому комп’ютеру (спільний доступ вимкнено або правило не охоплює цей пристрій). Попросіть його перевірити правила.',
+  modelShareBorrowStatusHostDisabled: 'Інший пристрій зараз не надає моделі цьому комп’ютеру. Попросіть його перевірити, що ввімкнено «дозволити віддалене керування» і спільний доступ до моделей та що позначено хоча б одну модель; потім натисніть «Оновити» тут.',
 }
 
 export type LocaleKey = keyof typeof en
