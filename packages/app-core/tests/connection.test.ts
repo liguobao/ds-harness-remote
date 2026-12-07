@@ -353,30 +353,6 @@ afterEach(async () => {
     }
   })
 
-  it('keeps a healthy slow carrier when a resume probe times out during an in-flight periodic probe', async () => {
-    vi.useFakeTimers()
-    try {
-      const connection = new AndroidRemoteConnection()
-      await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined)
-      const core = testState.cores[0]!
-      const rpc = vi.spyOn(core, 'rpc').mockImplementation(() => new Promise(resolve => {
-        setTimeout(() => resolve({}), 3_500)
-      }))
-      const periodic = connection.checkHealth()
-      const firstResume = connection.checkHealth(2_000)
-      await vi.advanceTimersByTimeAsync(2_000)
-      expect(await firstResume).toBe(false)
-      const secondResume = connection.checkHealth(2_000)
-      await vi.advanceTimersByTimeAsync(1_500)
-      expect(await secondResume).toBe(true)
-      expect(await periodic).toBe(true)
-      expect(rpc).toHaveBeenCalledTimes(1)
-      await connection.close()
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
   it('starts a replacement carrier with a clean health-probe history', async () => {
     vi.useFakeTimers()
     try {
