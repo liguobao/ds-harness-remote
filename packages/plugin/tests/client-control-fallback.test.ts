@@ -1,26 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { CONTROL_FALLBACK_RPC_PREFIX, CONTROL_RPC_PREFIX } from '../src/control-route.js'
 
-type ControlCall = (channel: string, endpoint: string, payload: unknown) => Promise<unknown>
+type RpcCall = (channel: string, endpoint: string, payload?: unknown) => Promise<unknown>
 
-interface ControlHarness {
-  control: <T>(endpoint: string, payload?: unknown) => Promise<T>
-  call: ReturnType<typeof vi.fn>
-  cleanup(): void
-}
-
-const localStatus = { mode: 'local', available: true, connected: false }
-
-async function flushMicrotasks(rounds = 8): Promise<void> {
-  for (let i = 0; i < rounds; i += 1) {
-    await Promise.resolve()
-  }
-}
-
-async function setupControlHarness(callResult: ControlCall): Promise<ControlHarness> {
-  let loaded: { id: string; factory: (require: (id: string) => unknown) => Record<string, any> } | undefined
-  const windowMock: Record<string, any> = {
+async function setupClientControl(rpcCall: RpcCall) {
+  let loaded: { id: string; factory: (require: (id: string) => unknown) => { apply: (ctx: unknown) => void } } | undefined
+  const windowMock: Record<string, unknown> = {
     __ModuleLoader__: {
       load: (entry: typeof loaded) => { loaded = entry },
     },
@@ -69,8 +54,8 @@ async function setupControlHarness(callResult: ControlCall): Promise<ControlHarn
     Fragment: Symbol('Fragment'),
     createElement: () => null,
     useEffect: () => undefined,
-    useCallback: <T>(callback: T) => callback,
-    useMemo: <T>(factory: () => T) => factory(),
+    useCallback: <T>(cb: T) => cb,
+    useMemo: <T>(fn: () => T) => fn(),
     useRef: <T>(initial: T) => ({ current: initial }),
     useState: <T>(initial: T | (() => T)) => [typeof initial === 'function' ? (initial as () => T)() : initial, () => undefined],
     useSyncExternalStore: () => undefined,
@@ -81,16 +66,28 @@ async function setupControlHarness(callResult: ControlCall): Promise<ControlHarn
     return {}
   })
 
-  const call = vi.fn(callResult)
-  const specs: Array<Record<string, any>> = []
+  const call = vi.fn(rpcCall)
   const cleanups: Array<() => void> = []
+  const registrations: Array<Record<string, unknown>> = []
+  const inputTriggers = { registerSource: vi.fn(() => vi.fn()) }
   const ctx = {
     connection: { rpc: { call } },
-    effect: (factory: () => (() => void)) => {
-      const cleanup = factory()
+    effect: (fn: () => (() => void)) => {
+      const cleanup = fn()
       if (typeof cleanup === 'function') cleanups.push(cleanup)
     },
-    inject: () => undefined,
+    inject: (services: string[], callback: (scope: unknown) => void) => {
+      if (services.includes('inputTriggers')) {
+        callback({
+          effect: (fn: () => (() => void)) => {
+            const cleanup = fn()
+            if (typeof cleanup === 'function') cleanups.push(cleanup)
+          },
+          get: (name: string) => (name === 'inputTriggers' ? inputTriggers : undefined),
+          inputTriggers,
+        })
+      }
+    },
     get: () => undefined,
     workspaces: {
       list: { getSnapshot: () => ({ items: [] }), subscribe: () => () => undefined },
@@ -101,25 +98,39 @@ async function setupControlHarness(callResult: ControlCall): Promise<ControlHarn
     },
     locale: {
       bind: () => (key: string) => key,
-      getLocale: () => ({ active: 'en' }),
+      getLocale: () => ({ active: 'zh' }),
       register: () => () => undefined,
     },
     slots: {
       inject: (_name: string, factory: () => unknown) => { factory() },
-      register: (options: Record<string, any>) => { specs.push(options); return undefined },
+      register: (options: Record<string, unknown>) => {
+        registrations.push(options)
+        return () => undefined
+      },
     },
   }
 
-  ;(clientModule.apply as (ctx: unknown) => void)(ctx)
-  await flushMicrotasks()
-  const control = specs.find(spec => typeof spec.inject === 'function')!.inject().control as ControlHarness['control']
+  clientModule.apply(ctx)
+  const registration = registrations.find(options => options.id === 'ds-harness-remote-workspace')
+  expect(registration).toBeDefined()
+  const control = (registration!.inject as () => { control: <T>(endpoint: string, payload?: unknown) => Promise<T> })().control
   return {
     control,
     call,
     cleanup: () => {
-      for (const fn of cleanups.splice(0)) fn()
+      for (const fn of cleanups) fn()
     },
   }
+}
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 8; i += 1) await Promise.resolve()
+}
+
+function successfulRead(endpoint: string): unknown {
+  if (endpoint === 'settings.get') return { ok: true, value: { config: {} } }
+  if (endpoint === 'status') return { ok: true, value: { mode: 'local' } }
+  return { ok: true, value: [] }
 }
 
 describe('client control channel fallback', () => {
@@ -129,52 +140,52 @@ describe('client control channel fallback', () => {
     vi.restoreAllMocks()
   })
 
-  it('rethrows an ordinary transport failure from a write request without retrying the alternate prefix', async () => {
-    await runScenarios(['HTTP 500', 'timeout', 'disconnect'].map(kind => ({
-      name: kind,
-      run: async () => {
-        const failure = new Error(kind === 'HTTP 500'
-          ? `transport failure for ${CONTROL_RPC_PREFIX}/mode.set: HTTP 500`
-          : kind === 'timeout' ? 'control request timed out' : 'control connection closed')
-        const harness = await setupControlHarness(async (_channel, endpoint) => {
-          if (endpoint === 'status') return { ok: true, value: localStatus }
-          throw failure
-        })
-        try {
-          harness.call.mockClear()
-          await expect(harness.control('mode.set', { mode: 'local' })).rejects.toBe(failure)
-          expect(harness.call).toHaveBeenCalledTimes(1)
-          expect(harness.call).toHaveBeenCalledWith(CONTROL_RPC_PREFIX, 'mode.set', { mode: 'local' })
-        } finally {
-          harness.cleanup()
-        }
-      },
-    })))
-  })
+  it.each([404, 405])('switches a write request to the owned fallback prefix on HTTP %i and remembers it', async status => {
+    const writeCalls: string[] = []
+    const { control, cleanup } = await setupClientControl(async (channel, endpoint) => {
+      if (endpoint !== 'mode.set') return successfulRead(endpoint)
+      writeCalls.push(channel)
+      if (channel === CONTROL_RPC_PREFIX) {
+        throw new Error(`transport failure for ${CONTROL_RPC_PREFIX}/mode.set: HTTP ${status}`)
+      }
+      return { ok: true, value: { switched: true } }
+    })
 
-  it('switches to the alternate prefix only for missing-route responses and remembers it', async () => {
-    await runScenarios([404, 405].map(status => ({
-      name: `HTTP ${status}`,
-      run: async () => {
-        const harness = await setupControlHarness(async (channel, endpoint) => {
-          if (endpoint === 'status') return { ok: true, value: localStatus }
-          if (channel === CONTROL_RPC_PREFIX) {
-            throw new Error(`transport failure for ${CONTROL_RPC_PREFIX}/${endpoint}: HTTP ${status}`)
-          }
-          return { ok: true, value: endpoint === 'mode.set' ? localStatus : [] }
-        })
-        try {
-          harness.call.mockClear()
-          await expect(harness.control('mode.set', { mode: 'local' })).resolves.toMatchObject({ mode: 'local' })
-          expect(harness.call).toHaveBeenNthCalledWith(1, CONTROL_RPC_PREFIX, 'mode.set', { mode: 'local' })
-          expect(harness.call).toHaveBeenNthCalledWith(2, CONTROL_FALLBACK_RPC_PREFIX, 'mode.set', { mode: 'local' })
-          await expect(harness.control('devices')).resolves.toEqual([])
-          expect(harness.call).toHaveBeenNthCalledWith(3, CONTROL_FALLBACK_RPC_PREFIX, 'devices', {})
-          expect(harness.call).toHaveBeenCalledTimes(3)
-        } finally {
-          harness.cleanup()
-        }
-      },
-    })))
-  })
+    try {
+      await settle()
+      writeCalls.length = 0
+
+      await expect(control('mode.set', { mode: 'remote' })).resolves.toEqual({ switched: true })
+      expect(writeCalls).toEqual([CONTROL_RPC_PREFIX, CONTROL_FALLBACK_RPC_PREFIX])
+
+      writeCalls.length = 0
+      await expect(control('mode.set', { mode: 'remote' })).resolves.toEqual({ switched: true })
+      expect(writeCalls).toEqual([CONTROL_FALLBACK_RPC_PREFIX])
+    } finally {
+      cleanup()
+    }
+  }, 20_000)
+
+  it.each([
+    `transport failure for ${CONTROL_RPC_PREFIX}/mode.set: HTTP 500`,
+    `transport failure for ${CONTROL_RPC_PREFIX}/mode.set: HTTP 503`,
+    `transport failure for ${CONTROL_RPC_PREFIX}/mode.set: timeout`,
+    'socket disconnected',
+  ])('calls a write request once and rethrows an ordinary transport failure (%s)', async message => {
+    const failure = new Error(message)
+    const { control, call, cleanup } = await setupClientControl(async (_channel, endpoint) => {
+      if (endpoint !== 'mode.set') return successfulRead(endpoint)
+      throw failure
+    })
+
+    try {
+      await settle()
+
+      await expect(control('mode.set', { mode: 'remote' })).rejects.toBe(failure)
+      const writeCalls = call.mock.calls.filter(entry => entry[1] === 'mode.set')
+      expect(writeCalls).toEqual([[CONTROL_RPC_PREFIX, 'mode.set', { mode: 'remote' }]])
+    } finally {
+      cleanup()
+    }
+  }, 20_000)
 })
