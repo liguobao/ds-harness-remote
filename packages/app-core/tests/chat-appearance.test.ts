@@ -4,6 +4,7 @@ import {
   DEFAULT_THEME_PALETTE,
   THEME_PALETTE_IDS,
   isThemePaletteId,
+  isChatBubbleStyle,
   normalizeChatAppearance,
   parseThemePaletteId,
   resolveThemeColors,
@@ -46,6 +47,12 @@ describe('chat appearance settings and syntax highlighting', () => {
 
     expect(normalizeChatAppearance({ accent: 'deepseek' }).accent).toBe('paper')
     expect(normalizeChatAppearance({ accent: 'sky' }).accent).toBe('sky')
+
+    // 'plain' (no fill, no border) is a persisted value; it must round-trip and unknown styles must fall back.
+    expect(isChatBubbleStyle('plain')).toBe(true)
+    expect(normalizeChatAppearance({ bubbleStyle: 'plain' }).bubbleStyle).toBe('plain')
+    expect(isChatBubbleStyle('outline')).toBe(false)
+    expect(normalizeChatAppearance({ bubbleStyle: 'outline' }).bubbleStyle).toBe(DEFAULT_CHAT_APPEARANCE.bubbleStyle)
   })
 
   it('folds the retired stone and graphite accents into paper without resetting stored settings', () => {

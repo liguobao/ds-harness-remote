@@ -521,7 +521,7 @@ export function getUserBubblePalettes(colors: ThemeColors): UserBubblePalettes {
 
 export type ChatFontScale = 'sm' | 'md' | 'lg' | 'xl'
 export type ChatAccentPreset = ThemePaletteId
-export type ChatBubbleStyle = 'soft' | 'tinted' | 'solid' | 'minimal'
+export type ChatBubbleStyle = 'soft' | 'tinted' | 'solid' | 'minimal' | 'plain'
 export type ChatCodeTheme = 'auto' | 'dark' | 'light'
 
 export interface ChatAppearance {
@@ -547,7 +547,7 @@ export function isChatAccentPreset(value: unknown): value is ChatAccentPreset {
 }
 
 export function isChatBubbleStyle(value: unknown): value is ChatBubbleStyle {
-  return value === 'soft' || value === 'tinted' || value === 'solid' || value === 'minimal'
+  return value === 'soft' || value === 'tinted' || value === 'solid' || value === 'minimal' || value === 'plain'
 }
 
 export function isChatCodeTheme(value: unknown): value is ChatCodeTheme {

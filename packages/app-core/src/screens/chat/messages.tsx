@@ -994,7 +994,9 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
             ? styles.userSolidBubble
             : appearance.bubbleStyle === 'minimal'
               ? styles.userMinimalBubble
-              : styles.userSoftBubble
+              : appearance.bubbleStyle === 'plain'
+                ? styles.userPlainBubble
+                : styles.userSoftBubble
     const quoteTint = userBubble ? colors.onInverse : isSolid ? solidText : colors.accent
     const hasTrailingInstruction = quotes.length > 0 || hasVisibleMessageText(displayBody)
     const hasWideMarkdownBlock = parsedHandoff === undefined
@@ -1010,7 +1012,13 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
         <SubmittedReviewCard parsed={parsedReview} />
       )}
       {showBubbleContent && (
-        <View style={[styles.userContent, userBubbleStyle, hasWideMarkdownBlock && styles.wideUserMessageContent, parsedHandoff !== undefined && styles.handoffMessageContent]}>
+        // Remount on bubble-style change. Observed on Android/Fabric (reproduced on an emulator):
+        // switching a transparent style (plain/minimal) back to a filled one (soft/tinted/solid)
+        // leaves the bubble with square corners; a plain bubble is layout-only and gets flattened,
+        // so the native view is (re)created from a partial props diff. Recreating it with full
+        // props is the only reliable fix found. Group-chat bubbles (`'room'`) use a fixed inverse
+        // style that never changes with bubbleStyle, so they are not remounted.
+        <View key={userBubble ? 'room' : appearance.bubbleStyle} style={[styles.userContent, userBubbleStyle, hasWideMarkdownBlock && styles.wideUserMessageContent, parsedHandoff !== undefined && styles.handoffMessageContent]}>
           {showImages && <ChatImages images={item.images!} alignEnd />}
           {parsedHandoff !== undefined && (
             <HandoffContextCard

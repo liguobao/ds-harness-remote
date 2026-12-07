@@ -137,6 +137,7 @@ export function createStyles(
     userTintedBubble: { backgroundColor: colors.primarySoft, borderRadius: m.bubbleRadius, borderTopRightRadius: 6, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, maxWidth: '100%' },
     userSolidBubble: { backgroundColor: colors.primary, borderRadius: m.bubbleRadius, borderTopRightRadius: 6, maxWidth: '100%' },
     userMinimalBubble: { backgroundColor: 'transparent', borderRadius: m.bubbleRadius, borderTopRightRadius: 6, borderWidth: 1, borderColor: colors.border, maxWidth: '100%' },
+    userPlainBubble: { backgroundColor: 'transparent', borderRadius: m.bubbleRadius, borderTopRightRadius: 6, maxWidth: '100%' },
     userBubble: { backgroundColor: colors.inverse, borderRadius: m.bubbleRadius, borderTopRightRadius: 6, maxWidth: '100%' },
     userMarkdownWrap: { marginBottom: -m.paragraphGap },
     wideUserMessageBlock: { width: '86%' },

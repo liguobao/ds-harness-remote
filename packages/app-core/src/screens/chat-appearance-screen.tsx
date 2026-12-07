@@ -155,7 +155,9 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
         ? styles.previewBubbleSolid
         : appearance.bubbleStyle === 'minimal'
           ? styles.previewBubbleMinimal
-          : styles.previewBubbleSoft
+          : appearance.bubbleStyle === 'plain'
+            ? styles.previewBubblePlain
+            : styles.previewBubbleSoft
   const userPalettes = getUserBubblePalettes(colors)
   const bubblePalette = isSolid ? userPalettes.solid : userPalettes.soft
 
@@ -164,6 +166,7 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
     { value: 'tinted', label: zhCN.settings.bubbleTinted },
     { value: 'solid', label: zhCN.settings.bubbleSolid },
     { value: 'minimal', label: zhCN.settings.bubbleMinimal },
+    { value: 'plain', label: zhCN.settings.bubblePlain },
   ]
 
   const typographyOptions: { value: ChatFontScale; label: string }[] = [
@@ -338,7 +341,9 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
   const previewMessages = (
     <View pointerEvents="none">
       <View style={[styles.previewUserWrap, { marginBottom: Math.max(8, metrics.turnBottomGap - 2) }]}>
+        {/* Keyed by style for the same Android/Fabric reason as the chat bubble (see messages.tsx). */}
         <View
+          key={appearance.bubbleStyle}
           style={[
             styles.previewUserBubble,
             {
@@ -568,6 +573,9 @@ function createStyles(colors: ThemeColors) {
       backgroundColor: 'transparent',
       borderWidth: 1,
       borderColor: colors.border,
+    },
+    previewBubblePlain: {
+      backgroundColor: 'transparent',
     },
     previewAssistantWrap: {
       alignSelf: 'stretch',

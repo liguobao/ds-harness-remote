@@ -825,7 +825,7 @@ const deDE = {
     accentColor: "Farbpalette",
     colorPalette: "Farbpalette",
     bubbleStyle: "Blasenstil",
-    bubbleSoft: "Sanft", bubbleTinted: "Getönt", bubbleSolid: "Kräftig", bubbleMinimal: "Minimal",
+    bubbleSoft: "Sanft", bubbleTinted: "Getönt", bubbleSolid: "Kräftig", bubbleMinimal: "Minimal", bubblePlain: "Schlicht",
     codeTheme: "Codeblock-Theme",
     codeThemeAuto: "Wie App", codeThemeDark: "Immer dunkel", codeThemeLight: "Immer hell",
     activityDockMode: "Aktivitäts-Widgets", activityDockModeNote: "Steuern Sie, wie Hintergrundaufgaben, Subagenten und das Agenten-Team über dem Eingabefeld angezeigt werden",

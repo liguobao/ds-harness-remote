@@ -835,7 +835,7 @@ const ruRU = {
     accentColor: 'Цветовая палитра',
     colorPalette: 'Цветовая палитра',
     bubbleStyle: 'Стиль пузырей пользователя',
-    bubbleSoft: 'Мягкий', bubbleTinted: 'Тонированный', bubbleSolid: 'Сплошной', bubbleMinimal: 'Минимальный',
+    bubbleSoft: 'Мягкий', bubbleTinted: 'Тонированный', bubbleSolid: 'Сплошной', bubbleMinimal: 'Минимальный', bubblePlain: 'Чистый',
     codeTheme: 'Тема блоков кода',
     codeThemeAuto: 'Как в приложении', codeThemeDark: 'Всегда тёмная', codeThemeLight: 'Всегда светлая',
     activityDockMode: 'Виджеты активности', activityDockModeNote: 'Как фоновые задачи, субагенты и команда агентов отображаются над полем ввода',

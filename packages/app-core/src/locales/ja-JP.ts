@@ -825,7 +825,7 @@ const jaJP = {
     accentColor: "カラーパレット",
     colorPalette: "カラーパレット",
     bubbleStyle: "ユーザー吹き出し",
-    bubbleSoft: "ソフト", bubbleTinted: "淡色アクセント", bubbleSolid: "ソリッド", bubbleMinimal: "枠線のみ",
+    bubbleSoft: "ソフト", bubbleTinted: "淡色アクセント", bubbleSolid: "ソリッド", bubbleMinimal: "枠線のみ", bubblePlain: "なし",
     codeTheme: "コードブロック配色",
     codeThemeAuto: "テーマに合わせる", codeThemeDark: "常にダーク", codeThemeLight: "常にライト",
     activityDockMode: "アクティビティ ウィジェット", activityDockModeNote: "入力欄の上部に表示されるバックグラウンドタスク、サブエージェント、エージェントチームの表示方法を制御します",
