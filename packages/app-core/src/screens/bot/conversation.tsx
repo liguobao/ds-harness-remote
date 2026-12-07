@@ -95,8 +95,9 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
   const selected = useAppStore(store => store.selectedSession)
   const sessionRunning = selected?.running === true
   const roomWork = room === undefined ? undefined : state.work.rooms[room.id]
+  const botWork = bot === undefined ? undefined : state.work.bots[bot.id]
   const botRunning = bot !== undefined
-    ? state.work.bots[bot.id] !== undefined
+    ? botWork !== undefined && text(object(botWork).roomId) === ''
     : room !== undefined
       ? (Array.isArray(roomWork) && roomWork.length > 0)
         || text(room.goal?.status) === 'active'
