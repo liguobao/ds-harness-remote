@@ -467,7 +467,9 @@ export function useChatScroll({
     dragStartOffsetRef.current = null
     dragMovedUpRef.current = false
     momentumStartOffsetRef.current = null
-    leftLatestRef.current = false
+    // A restored non-bottom position is an intentional leave, same as a
+    // gesture, so a layout scroll must not silently re-pin follow mode.
+    leftLatestRef.current = !bottom
     // Keep `listContentRef` intact across session switches for the same reason
     // as `listViewportRef`: `shortConversation` sets `flexGrow: 1`, so switching
     // between two <=1-screen slices keeps `contentSize.height === viewportHeight`
