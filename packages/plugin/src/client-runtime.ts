@@ -524,9 +524,18 @@ export class ClientModeRuntime {
       slot.dial?.controller.abort(new ClientModeError('CANCELLED', 'The Remote session was closed.'))
       const remote = slot.remote
       slot.remote = undefined
+      /*
+       * Close every connection the slot still knows about, not just its current
+       * one. When a slot was re-pointed at a replacement, an older connection
+       * that is still draining a borrowed stream stays in `leases` as a key
+       * without being `slot.remote`; clearing the map first would drop it and
+       * leak the underlying transport.
+       */
+      const closing = new Set<ConnectedRemote>(slot.leases.keys())
+      if (remote !== undefined) closing.add(remote)
       slot.leases.clear()
       this.peerSlots.delete(hostId)
-      if (remote !== undefined) closers.push(remote.client.close().catch(() => undefined))
+      for (const connection of closing) closers.push(connection.client.close().catch(() => undefined))
     }
     const results = await Promise.allSettled(closers)
     const failure = results.find(result => result.status === 'rejected')

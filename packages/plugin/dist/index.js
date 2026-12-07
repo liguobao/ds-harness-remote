@@ -95066,9 +95066,11 @@ var ClientModeRuntime = class {
       slot.dial?.controller.abort(new ClientModeError("CANCELLED", "The Remote session was closed."));
       const remote = slot.remote;
       slot.remote = void 0;
+      const closing = new Set(slot.leases.keys());
+      if (remote !== void 0) closing.add(remote);
       slot.leases.clear();
       this.peerSlots.delete(hostId);
-      if (remote !== void 0) closers.push(remote.client.close().catch(() => void 0));
+      for (const connection of closing) closers.push(connection.client.close().catch(() => void 0));
     }
     const results = await Promise.allSettled(closers);
     const failure4 = results.find((result) => result.status === "rejected");

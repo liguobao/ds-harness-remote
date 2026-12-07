@@ -51,8 +51,7 @@ it('a foreground idle-host connect reports checking-host while the peer director
   } finally { await cleanup() }
 })
 
-it('a new caller does not inherit cancellation from a cancelled dial that is still cleaning up', async () => {
-  const { runtime, cleanup } = await setup()
+it('a new caller does not inherit cancellation from a cancelled dial that is still cleaning up', async () => {  const { runtime, cleanup } = await setup()
   const old = remote('old')
   const replacement = remote('replacement')
   const first = deferred<unknown>()
@@ -252,7 +251,6 @@ function config(): ResolvedConfig {
 function logger(): SafeLogger {
   return { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as unknown as SafeLogger
 }
-
 function gatewayWithCarrier() {
   const open = vi.fn(async () => (async function* () {})())
   return {
@@ -266,3 +264,26 @@ function gatewayWithCarrier() {
     },
   }
 }
+
+it('closing the session closes a replaced connection that still holds a lease', async () => {
+  // A slot can be re-pointed at a replacement while an older connection is
+  // still draining a borrowed stream and keeps its lease. Closing the session
+  // must close both: clearing `leases` first and only closing `slot.remote`
+  // would drop the older connection and leak its transport.
+  const { runtime, cleanup } = await setup()
+  try {
+    const slot = { remote: undefined as unknown, dial: undefined, leases: new Map() }
+    const older = remote('older')
+    const newer = remote('newer')
+    slot.remote = newer
+    slot.leases.set(older, { ui: 0, borrow: 1, tools: 0 })
+    slot.leases.set(newer, { ui: 1, borrow: 0, tools: 0 })
+    ;(runtime as any).peerSlots.set('host-1', slot)
+
+    await (runtime as any).closeAllPeerConnections(false)
+
+    expect(older.client.close).toHaveBeenCalledTimes(1)
+    expect(newer.client.close).toHaveBeenCalledTimes(1)
+    expect((runtime as any).peerSlots.size).toBe(0)
+  } finally { await cleanup() }
+})
