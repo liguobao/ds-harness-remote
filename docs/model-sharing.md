@@ -129,7 +129,7 @@ B 端 RemoteModelAdapter.stream()
   → 把块里的 attachmentId 换成带 stream 前缀的 id，再发 model.share.open
 ```
 
-借出方不写任何文件：字节存在该 stream 的内存记录里。目标接口是由 `ModelShareHost` 构造**请求级** `RequestAttachmentStore` 经 `options.attachments` 传入 `ctx.llm.stream()`（不全局包装或 monkey-patch `ctx.attachments`），stream 释放时随之丢弃；当前锁定 DSH 运行时尚未提供该入口，见下节。
+借出方不写任何文件：字节存在该 stream 的内存记录里。provider 通过借出端附件服务上的读图包装读到它们——命中本 stream 登记的 id 就从内存返回，其余一律交还原方法——stream 释放时随之丢弃。运行时若提供请求级附件入口，同时经 `options.attachments` 传入 `RequestAttachmentStore`，有该入口时优先使用，见下节。
 
 要点：
 
@@ -140,20 +140,21 @@ B 端 RemoteModelAdapter.stream()
 - **不跨调用缓存**：借出方在 stream 结束时就释放字节，因此下一轮会重新发送。这是请求级存储的直接结果。
 - **全局与单次双重预算**：单张上限 base64 12 MiB（约 9 MiB 原始），单次调用累计上限 20 MiB 原始字节（两端校验，超限整次调用失败）；借出端全局未开流暂存上限 64 MiB，且 `retained + pending <= 32`，未开流 `attach` 60 秒空闲回收，防止暂存请求绕过预算或无限积累。
 - **图片先于 `open` 到达**：借用端组装请求时先发图片、再 `open`。借出端允许为尚未开启的 stream 暂存并在 `open` 时认领；准备与 `open` 阶段均传递 `AbortSignal`，取消、`open` 失败或连接关闭时立即清空暂存字节。
-- **显式请求级接口与 Fail-Closed 前置**：借出端仅当本地 `ctx.llm.supportsRequestAttachments === true` 时才接受跨设备图片，并通过 `options.attachments`（配合可选 `deriveRequestImage` 按路由 `target` 缩放编码）提供给 provider；`imageHostPath` 返回 `undefined`。在未提供请求级附件接口的旧版或锁定 DSH 运行时上，`attach` 与带图 `open` 直接以 `UNSUPPORTED_CONTENT` 拒绝，不会通过全局 monkey-patch 或本地落盘绕过。
-- **释放时机**：正常结束、provider 报错、借用方 `close`/取消、空闲超时回收、连接断开，全部走同一个 `release` 出口。
+- **交付通道**：借出端在自己的附件服务上装一次读图包装，按 stream 登记解析器。provider 解析引用时，命中登记表的 id 从内存返回，未命中的一律交给原方法——因此本机图片与借出方自己的调用行为完全不变。`imageHostPath` 返回 `undefined`，`variantId` 为 `ephemeral:<id>`。没有可包装的附件服务时，`attach` 与带图 `open` 以 `UNSUPPORTED_CONTENT` 拒绝，不静默丢图。
+- **前向兼容**：运行时若声明支持请求级附件（`supportsRequestAttachments`），同时通过 `options.attachments` 传入 `RequestAttachmentStore`（配合可选 `deriveRequestImage` 按路由 `target` 缩放编码）。两种通道并存，有请求级接口时由它优先，不再需要包装。
+- **释放时机**：正常结束、provider 报错、借用方 `close`/取消、空闲超时回收、连接断开，全部走同一个 `release` 出口；该出口同时注销该 stream 的包装条目，释放后其 id 不再可解析。
 
-### 上游 DSH 前置依赖
+### 与 DSH 运行时的关系
 
-锁定版本 `@deepseek-ai/dsh-llm@0.2.3-alpha.3` 的 `GenerateOptions` 没有 `attachments` 字段，`LlmRuntime` 也没有 `supportsRequestAttachments` 标记；provider 仍通过全局 `ctx.get('attachments')` 解析附件。因此本仓库实现了完整的借用/暂存/预算/取消链路，但借出端能力探测为 false，`attach` 与带图 `open` 以 `UNSUPPORTED_CONTENT` fail-closed，不会静默丢弃图片，也不会用 mock adapter 冒充真实视觉能力。
+锁定版本 `@deepseek-ai/dsh-llm@0.2.3-alpha.3` 的 `GenerateOptions` 没有 `attachments` 字段，`LlmRuntime` 也没有 `supportsRequestAttachments` 标记，provider 仍通过全局 `ctx.get('attachments')` 解析附件——这就是上面那层包装存在的原因。
 
-解除跨设备图片共享的合并阻塞需要上游最小改动：
+DSH 若在后续版本提供请求级附件入口，包装可以整体移除：
 
 1. `GenerateOptions` 增加可选的请求级 `attachments: RequestAttachmentStore`。
 2. `LlmRuntime` 增加 `supportsRequestAttachments: true`，并把该 store 透传到 provider 可读取的请求上下文（不得回退到全局服务）。
 3. provider adapter 在组装请求时优先从请求级 store 读取图片引用，支持内存中的 `deriveRequestImage`（按目标尺寸缩放/重编码），`imageHostPath` 返回 `undefined`。
 
-在满足上述接口且用真实 provider 完成端到端读图验证之前，跨设备图片共享保持阻塞；文本模型共享不受影响。
+在此之前，跨设备图片共享通过包装通道工作，文本模型共享不受影响。
 
 
 - **取消贯穿整个生命周期**：取消可能发生在未连接、读图、上传、`open` 未返回、Host 读策略/等待权限、provider 运行中或读取增量时。借用端在任一阶段取消都会向承载该 stream 的已认证连接发送且只发送一次 `model.share.close`；Host 若尚未启动 provider 则不会启动，已启动则尽快中止，并在 provider 实际退出后才释放并发额度。取消幂等，不会波及其他 stream 或设备。
