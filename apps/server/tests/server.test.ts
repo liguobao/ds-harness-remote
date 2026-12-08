@@ -321,9 +321,209 @@ describe('account and device authorization', () => {
     expect((await request('/devices/register', 'POST', { v: 1, device: changed }, accountToken)).data.error.code).toBe('PEER_IDENTITY_MISMATCH')
     expect((await request(`/devices/${h.deviceId}`, 'GET', undefined, c.accessToken)).data.identityKey).toBe(h.identityKey)
     expect((await request(`/devices/${c.deviceId}`, 'GET', undefined, c.accessToken)).status).toBe(403)
-    const descriptor = { ...changed, deviceId: randomUUID() }
+    const descriptor = { ...changed, deviceId: randomUUID(), identityKey: generateKeyPair().publicKey }
     expect((await request('/devices/register-owned-role', 'POST', { v: 1, device: descriptor }, h.accessToken)).status).toBe(409)
-    expect((await request('/devices/register-owned-role', 'POST', { v: 1, device: descriptor }, c.accessToken)).status).toBe(200)
+    const owned = await request('/devices/register-owned-role', 'POST', { v: 1, device: descriptor }, c.accessToken)
+    expect(owned.status).toBe(200)
+    expect((await request('/me', 'GET', undefined, owned.data.accessToken)).status).toBe(200)
+  })
+  it('rejects hijacking an existing opposite-role device via register-owned-role', async () => {
+    await runScenarios([
+      { name: 'client-targets-existing-host', attackerRole: 'client' as const, victimRole: 'host' as const },
+      { name: 'host-targets-existing-client', attackerRole: 'host' as const, victimRole: 'client' as const },
+    ].map(({ name, attackerRole, victimRole }) => ({
+      name,
+      run: async () => {
+        const attacker = await device(attackerRole)
+        const victim = await device(victimRole)
+        const victimWire = await socket(victim)
+        await victimWire.next('hello.ack')
+        const discovered = await request(`/devices/${victim.deviceId}`, 'GET', undefined, attacker.accessToken)
+        expect(discovered.status).toBe(200)
+        expect(discovered.data.identityKey).toBe(victim.identityKey)
+        const hijack = await request('/devices/register-owned-role', 'POST', {
+          v: 1,
+          device: {
+            deviceId: victim.deviceId,
+            identityKey: discovered.data.identityKey,
+            name: 'hijacked',
+            role: victimRole,
+            platform: victim.platform,
+            clientVersion: victim.clientVersion,
+          },
+        }, attacker.accessToken)
+        expect(hijack.status).toBe(409)
+        expect(hijack.data.error.code).toBe('INVALID_MESSAGE')
+        expect((await request('/me', 'GET', undefined, victim.accessToken)).status).toBe(200)
+        if (victimRole === 'client') {
+          expect((await request('/devices', 'GET', undefined, victim.accessToken)).status).toBe(200)
+          expect((await request('/devices', 'GET', undefined, attacker.accessToken)).status).toBe(403)
+        }
+        victimWire.send('ping', { nonce: 'victim-alive' })
+        expect(await victimWire.next('pong')).toEqual({ nonce: 'victim-alive' })
+      },
+    })), async () => {
+      await cleanupScenario2()
+      await prepareScenario1()
+    })
+  })
+  it('rejects reused identity keys and revoked device ids on register-owned-role', async () => {
+    await runScenarios(['caller-own-key', 'active-third-device-key', 'revoked-third-device-key', 'revoked-device-id'].map(reason => ({
+      name: reason,
+      run: async () => {
+        const caller = await device('client')
+        const activeHost = await device('host')
+        const revokedHost = await device('host')
+        expect((await request(`/account/devices/${revokedHost.deviceId}`, 'DELETE', undefined, accountToken)).status).toBe(200)
+        const targetId = reason === 'revoked-device-id' ? revokedHost.deviceId : randomUUID()
+        const identityKey = reason === 'caller-own-key'
+          ? caller.identityKey
+          : reason === 'active-third-device-key'
+            ? activeHost.identityKey
+            : reason === 'revoked-third-device-key'
+              ? revokedHost.identityKey
+              : generateKeyPair().publicKey
+        const result = await request('/devices/register-owned-role', 'POST', {
+          v: 1,
+          device: {
+            deviceId: targetId,
+            identityKey,
+            name: 'reused-or-revoked',
+            role: 'host',
+            platform: 'linux',
+            clientVersion: '0.4.15',
+          },
+        }, caller.accessToken)
+        expect(result.status).toBe(reason === 'revoked-device-id' ? 403 : 409)
+        expect(result.data.error.code).toBe(reason === 'revoked-device-id' ? 'DEVICE_REVOKED' : 'INVALID_MESSAGE')
+        const listed = await request('/account/devices', 'GET', undefined, accountToken)
+        expect(listed.data.items.map((item: { deviceId: string }) => item.deviceId)).not.toContain(targetId)
+      },
+    })), async () => {
+      await cleanupScenario2()
+      await prepareScenario1()
+    })
+  })
+  it('fails closed when the authorizing device is revoked or account logs out mid-body', async () => {
+    const sendSlowRegister = async (path: string, authToken: string, payload: string, onMidBody: () => Promise<void>) => {
+      const bytes = Buffer.from(payload, 'utf8')
+      const split = Math.floor(bytes.length / 2)
+      return await new Promise<{ status: number; data: any }>((resolve, reject) => {
+        const req = httpRequest(`${base}/api/v1${path}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Length': String(bytes.length),
+            Authorization: `Bearer ${authToken}`,
+          },
+        }, res => {
+          const chunks: Buffer[] = []
+          res.on('data', chunk => chunks.push(chunk))
+          res.on('end', () => resolve({
+            status: res.statusCode ?? 0,
+            data: JSON.parse(Buffer.concat(chunks).toString('utf8')),
+          }))
+        })
+        req.on('error', reject)
+        req.write(bytes.subarray(0, split))
+        void new Promise(r => setTimeout(r, 25))
+          .then(onMidBody)
+          .then(() => req.end(bytes.subarray(split)))
+          .catch(error => { req.destroy(); reject(error) })
+      })
+    }
+
+    const caller = await device('client')
+    const targetHostId = randomUUID()
+    const ownedPayload = JSON.stringify({
+      v: 1,
+      device: {
+        deviceId: targetHostId,
+        identityKey: generateKeyPair().publicKey,
+        name: 'raced-host',
+        role: 'host',
+        platform: 'linux',
+        clientVersion: '0.4.15',
+      },
+    })
+    const racedOwned = await sendSlowRegister('/devices/register-owned-role', caller.accessToken, ownedPayload, async () => {
+      expect((await request(`/account/devices/${caller.deviceId}`, 'DELETE', undefined, accountToken)).status).toBe(200)
+    })
+    expect([401, 403]).toContain(racedOwned.status)
+    expect((await request('/account/devices', 'GET', undefined, accountToken)).data.items.map((item: { deviceId: string }) => item.deviceId)).not.toContain(targetHostId)
+
+    const login = await request('/auth/login', 'POST', { email: account, password })
+    const targetClientId = randomUUID()
+    const accountPayload = JSON.stringify({
+      v: 1,
+      device: {
+        deviceId: targetClientId,
+        identityKey: generateKeyPair().publicKey,
+        name: 'raced-client',
+        role: 'client',
+        platform: 'linux',
+        clientVersion: '0.4.15',
+      },
+    })
+    const racedAccount = await sendSlowRegister('/devices/register', login.data.token, accountPayload, async () => {
+      expect((await request('/auth/logout', 'POST', {}, login.data.token)).status).toBe(200)
+    })
+    expect(racedAccount.status).toBe(401)
+    expect(racedAccount.data.error.code).toBe('ACCOUNT_AUTH_REQUIRED')
+    expect((await request('/account/devices', 'GET', undefined, accountToken)).data.items.map((item: { deviceId: string }) => item.deviceId)).not.toContain(targetClientId)
+  })
+  it('preserves account re-registration, blocks cross-device key reuse, and rolls back failed new-device issuance', async () => {
+    const existing = await device('host')
+    const reenrolled = await request('/devices/register', 'POST', {
+      v: 1,
+      device: {
+        deviceId: existing.deviceId,
+        identityKey: existing.identityKey,
+        name: 'renamed-host',
+        role: existing.role,
+        platform: existing.platform,
+        clientVersion: existing.clientVersion,
+      },
+    }, accountToken)
+    expect(reenrolled.status).toBe(200)
+    expect((await request('/me', 'GET', undefined, existing.accessToken)).status).toBe(401)
+    expect((await request('/me', 'GET', undefined, reenrolled.data.accessToken)).status).toBe(200)
+
+    const reusedActive = await request('/devices/register', 'POST', {
+      v: 1,
+      device: {
+        deviceId: randomUUID(),
+        identityKey: existing.identityKey,
+        name: 'duplicate-key',
+        role: 'client',
+        platform: 'linux',
+        clientVersion: '0.4.15',
+      },
+    }, accountToken)
+    expect(reusedActive.status).toBe(409)
+    expect(reusedActive.data.error.code).toBe('PEER_IDENTITY_MISMATCH')
+
+    const caller = await device('client')
+    const retryDescriptor = {
+      deviceId: randomUUID(),
+      identityKey: generateKeyPair().publicKey,
+      name: 'rollback-host',
+      role: 'host' as const,
+      platform: 'linux' as const,
+      clientVersion: '0.4.15',
+    }
+    const saveSpy = vi.spyOn(app.store as unknown as { save: () => void }, 'save').mockImplementationOnce(() => {
+      throw new Error('simulated disk error')
+    })
+    try {
+      const failed = await request('/devices/register-owned-role', 'POST', { v: 1, device: retryDescriptor }, caller.accessToken)
+      expect(failed.status).toBe(500)
+    } finally {
+      saveSpy.mockRestore()
+    }
+    const retried = await request('/devices/register-owned-role', 'POST', { v: 1, device: retryDescriptor }, caller.accessToken)
+    expect(retried.status).toBe(200)
+    expect((await request('/me', 'GET', undefined, retried.data.accessToken)).status).toBe(200)
   })
   it('recovers a lost refresh response across restart without invalidating the successor', async () => {
     const d = await device()
