@@ -8,6 +8,7 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { resolveConfig, type Config } from '../src/config.js'
 import { CONTROL_RPC_PREFIX } from '../src/control-route.js'
 import { PluginControlRuntime, type PluginSettingsBinding } from '../src/control-runtime.js'
+import { remoteToolsSummary } from '../src/remote-tools.js'
 import { IdentityInvalidError, IdentityStore, prepareDefaultIdentityDirectory, serverStorageDirectory } from '../src/identity-store.js'
 import { HostLogStore } from '../src/host-log-store.js'
 import { SafeLogger } from '../src/logging.js'
@@ -46,6 +47,72 @@ describe('PluginControlRuntime settings setup', () => {
     expect(await handler('status', {}, signal())).toMatchObject({ ok: true, value: { remoteToolsEnabled: false } })
     expect(await handler('settings.development.set', { remoteToolsEnabled: true }, signal())).toMatchObject({ ok: true })
     expect(await handler('status', {}, signal())).toMatchObject({ ok: true, value: { remoteToolsEnabled: true } })
+  })
+
+  it('reports remoteToolsSummary in settings.get and keeps registered fixed to startup state without restart', async () => {
+    const expectedSummary = remoteToolsSummary()
+    const settings = settingsBinding({ serverUrl: 'https://old.example.com' })
+    const switchServer = vi.fn(async () => ({
+      client: undefined,
+      host: {
+        hostStatus: () => ({ configured: true, online: true, reconnecting: false, authorized: true, accountRequired: false }),
+      } as unknown as HostAuthorizationControl,
+    }))
+    const handler = register(new PluginControlRuntime(
+      resolveConfig(settings.get()),
+      await temporaryDirectory(),
+      settings,
+      undefined,
+      undefined,
+      switchServer,
+    ))
+
+    await expect(handler('settings.get', {}, signal())).resolves.toMatchObject({
+      ok: true,
+      value: {
+        remoteToolsSummary: { ...expectedSummary, registered: true },
+      },
+    })
+
+    await expect(handler('settings.development.set', { remoteToolsEnabled: false }, signal())).resolves.toMatchObject({
+      ok: true,
+      value: {
+        config: { remoteTools: { enabled: false } },
+        remoteToolsSummary: { ...expectedSummary, registered: true },
+      },
+    })
+
+    await expect(handler('settings.server.set', { serverUrl: 'https://new.example.com' }, signal())).resolves.toMatchObject({
+      ok: true,
+      value: {
+        config: { serverUrl: 'https://new.example.com', remoteTools: { enabled: false } },
+        remoteToolsSummary: { ...expectedSummary, registered: true },
+      },
+    })
+
+    let liveRegistered = false
+    const customSettings = settingsBinding({})
+    const customHandler = register(new PluginControlRuntime(
+      resolveConfig(customSettings.get()),
+      await temporaryDirectory(),
+      customSettings,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      undefined,
+      () => liveRegistered,
+    ))
+    await expect(customHandler('settings.get', {}, signal())).resolves.toMatchObject({
+      ok: true,
+      value: { remoteToolsSummary: { ...expectedSummary, registered: false } },
+    })
+    liveRegistered = true
+    await expect(customHandler('settings.get', {}, signal())).resolves.toMatchObject({
+      ok: true,
+      value: { remoteToolsSummary: { ...expectedSummary, registered: true } },
+    })
   })
 
   it('keeps pairing on local Host control and refuses Host-only role escalation', async () => {

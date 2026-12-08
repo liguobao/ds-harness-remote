@@ -191,11 +191,55 @@ export function remoteSessionTools(resolve: () => Pick<ClientModeRuntime, 'runSe
   }))
 }
 
-export function installRemoteDiscoveryTools(ctx: Context, resolve: () => ClientModeRuntime | undefined): void {
+export interface RemoteToolsSummary {
+  toolCount: number
+  schemaChars: number
+}
+
+function remoteToolDefinitions(resolve: () => ClientModeRuntime | undefined): RemoteToolDefinition[] {
+  return [...remoteDiscoveryTools(resolve), ...remoteSessionTools(resolve)]
+}
+
+let cachedRemoteToolsSummary: RemoteToolsSummary | undefined
+
+export function remoteToolsSummary(): RemoteToolsSummary {
+  if (cachedRemoteToolsSummary === undefined) {
+    const schemas = remoteToolDefinitions(() => undefined).map(({ name, description, parameters }) => ({
+      name,
+      description,
+      parameters,
+    }))
+    cachedRemoteToolsSummary = {
+      toolCount: schemas.length,
+      schemaChars: JSON.stringify(schemas).length,
+    }
+  }
+  return { ...cachedRemoteToolsSummary }
+}
+
+export function installRemoteDiscoveryTools(
+  ctx: Context,
+  resolve: () => ClientModeRuntime | undefined,
+  onRegisteredCountChange?: (count: number) => void,
+): void {
+  let registeredCount = 0
+  const notify = () => { onRegisteredCountChange?.(registeredCount) }
   ctx.inject(['tools'], toolContext => {
-    const tools = toolContext.get('tools') as { register(definition: RemoteToolDefinition): () => void }
-    for (const definition of [...remoteDiscoveryTools(resolve), ...remoteSessionTools(resolve)]) {
-      toolContext.effect(() => tools.register(definition))
+    const tools = toolContext.get('tools') as { register(definition: RemoteToolDefinition): (() => void) | void }
+    for (const definition of remoteToolDefinitions(resolve)) {
+      toolContext.effect(() => {
+        const dispose = tools.register(definition)
+        registeredCount += 1
+        notify()
+        return () => {
+          try {
+            dispose?.()
+          } finally {
+            registeredCount = Math.max(0, registeredCount - 1)
+            notify()
+          }
+        }
+      })
     }
   })
 }

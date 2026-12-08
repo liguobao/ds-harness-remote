@@ -751,6 +751,15 @@ export function createRemotePluginOptions(React: ClientReact) {
       finally { setDebugBusy(false) }
     }
 
+    const remoteToolsSummary = settingsView?.remoteToolsSummary
+    const remoteToolsCostKey = remoteToolsSummary !== undefined
+      && Number.isFinite(remoteToolsSummary.toolCount) && remoteToolsSummary.toolCount > 0
+      && Number.isFinite(remoteToolsSummary.schemaChars) && remoteToolsSummary.schemaChars > 0
+      ? remoteToolsSummary.registered
+        ? (remoteToolsEnabled ? 'remoteToolsCostRegistered' : 'remoteToolsCostPendingDisable')
+        : (remoteToolsEnabled ? 'remoteToolsCostPendingEnable' : 'remoteToolsCostDisabled')
+      : undefined
+
     const developmentSetting = React.createElement('section', { className: 'dshRemoteDevelopmentSettings' },
       React.createElement('div', { className: 'dshRemoteDebugLogGroup' },
         React.createElement('div', { className: 'dshRemoteDebugLogHeader' },
@@ -857,7 +866,13 @@ export function createRemotePluginOptions(React: ClientReact) {
       React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
         React.createElement('div', null,
           React.createElement('strong', null, t('remoteTools')),
-          React.createElement('p', null, t('remoteToolsHint'))),
+          React.createElement('p', null, t('remoteToolsHint')),
+          remoteToolsCostKey === undefined || remoteToolsSummary === undefined
+            ? null
+            : React.createElement('p', { className: 'dshRemoteToolsCost' }, t(remoteToolsCostKey, {
+                count: remoteToolsSummary.toolCount,
+                chars: remoteToolsSummary.schemaChars.toLocaleString(),
+              }))),
         React.createElement('input', {
           type: 'checkbox', role: 'switch', checked: remoteToolsEnabled,
           disabled: remoteToolsBusy || !writable, 'aria-label': t('remoteTools'),
