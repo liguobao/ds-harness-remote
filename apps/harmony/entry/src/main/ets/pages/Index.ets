@@ -277,6 +277,24 @@ struct Index {
   @State workspaceTitleInput: string = '';
 
   @State autoConnectLastHost: boolean = true;
+  /** 连接方式（0 自动 / 1 TURN 优先 / 2 仅中继）：设置行与选择面板都读这份镜像，
+   *  否则 runtime 字段变化不会触发该行的刷新，只能退出设置再进来才看得到新值。 */
+  @State transportMode: number = 0;
+  /**
+   * 设置页其余动态值的镜像。
+   *
+   * 这些值原本直接读 `runtime` 字段，而设置行是 @Builder 值传参，不会注册状态依赖：
+   * 在设置里切换后行文本要退出重进才更新。统一镜像成 @State，配合
+   * `DynamicSettingsRow` 的取值函数，值一变这一行就立即刷新。
+   */
+  @State layoutDensity: number = 0;
+  @State steerMode: boolean = false;
+  @State showInspector: boolean = true;
+  @State splitWidth: number = 0;
+  @State compactHistory: boolean = false;
+  @State secretMask: boolean = true;
+  @State notificationsEnabled: boolean = true;
+  @State themeTint: number = 0;
   @State hostSwitcherOpen: boolean = false;
   @State hostsManagementOpen: boolean = false;
   @State workspaceOptionsOpen: boolean = false;
@@ -696,6 +714,15 @@ struct Index {
     this.errorMsg = this.runtime.errorMsg;
     this.devices = this.runtime.devices.slice();
     this.autoConnectLastHost = this.runtime.autoConnectLastHost;
+    this.transportMode = this.runtime.transportPreference;
+    this.layoutDensity = this.runtime.layoutDensity;
+    this.steerMode = this.runtime.steerMode;
+    this.showInspector = this.runtime.showInspector;
+    this.splitWidth = this.runtime.splitWidth;
+    this.compactHistory = this.runtime.compactHistory;
+    this.secretMask = this.runtime.secretMask;
+    this.notificationsEnabled = this.runtime.notificationsEnabled;
+    this.themeTint = this.runtime.themeTint;
     this.sessions = this.runtime.sessions.slice();
     this.sessionsLoadFailed = this.runtime.sessionsLoadFailed;
     this.archivedIds = this.runtime.archivedSessionIds.slice();
@@ -1100,7 +1127,7 @@ struct Index {
   /** 折叠到前 18 行，行尾加省略提示。 */
   /** 气泡里实际显示的文本：开了打码且没点「看原文」就把 Key/Token 遮掉。 */
   private bubbleText(item: ChatItem): string {
-    if (!this.runtime.secretMask || this.revealedSecrets.indexOf(item.id) >= 0) {
+    if (!this.secretMask || this.revealedSecrets.indexOf(item.id) >= 0) {
       return item.text;
     }
     return maskSecrets(item.text);
@@ -1108,7 +1135,7 @@ struct Index {
 
   /** 这条气泡是否「被遮挡过，可以展开看原文」。 */
   private showsMaskedHint(item: ChatItem): boolean {
-    if (!this.runtime.secretMask || this.revealedSecrets.indexOf(item.id) >= 0) {
+    if (!this.secretMask || this.revealedSecrets.indexOf(item.id) >= 0) {
       return false;
     }
     return maskSecrets(item.text) !== item.text;
@@ -1451,7 +1478,7 @@ struct Index {
    * 阈值取 1180vp——再窄右栏会把消息区压到 600 以下。
    */
   private showThreePane(): boolean {
-    return this.runtime.showInspector && this.windowWidthVp >= 1180
+    return this.showInspector && this.windowWidthVp >= 1180
       && this.windowHeightVp >= 560 && this.phase === PHASE_CHAT;
   }
 
@@ -1477,7 +1504,7 @@ struct Index {
 
   /** 分栏里会话栏的宽度：用户拖过就用记住的值，否则按窗口比例（夹在 240–460）。 */
   private splitPaneWidth(): number {
-    const saved: number = this.runtime.splitWidth;
+    const saved: number = this.splitWidth;
     const w: number = this.windowWidthVp > 0 ? this.windowWidthVp : 900;
     if (saved > 0) {
       return saved;
@@ -1572,7 +1599,7 @@ struct Index {
    * 「自动」时只在分栏下收紧，单列保持宽松版。
    */
   private compactRows(): boolean {
-    if (this.runtime.layoutDensity === 1 || this.runtime.layoutDensity === 2) {
+    if (this.layoutDensity === 1 || this.layoutDensity === 2) {
       return true;
     }
     return this.showTwoPane() || this.showThreePane();
@@ -1580,7 +1607,7 @@ struct Index {
 
   /** 分栏里会话栏宽度：拖过分隔条就用记住的值，否则按窗口 20%（夹在 260–380）。 */
   private listPanelWidth(): number {
-    const saved: number = this.runtime.splitWidth;
+    const saved: number = this.splitWidth;
     if (saved > 0) {
       return saved;
     }
@@ -1610,7 +1637,7 @@ struct Index {
   }
 
   private themeTintLabel(): string {
-    const tint: number = this.runtime.themeTint;
+    const tint: number = this.themeTint;
     if (tint === 1) {
       return this.tr('深海');
     }
@@ -1689,7 +1716,7 @@ struct Index {
 
   /** Active palette, re-evaluated whenever the theme or system mode flips. */
   private pal(): Palette {
-    return applyTint(this.isDarkUi ? darkPalette() : lightPalette(), this.runtime.themeTint, this.isDarkUi);
+    return applyTint(this.isDarkUi ? darkPalette() : lightPalette(), this.themeTint, this.isDarkUi);
   }
 
   /** 读一下 languageMode 再取文案：让 Text 节点依赖到状态，切语言时才会重算。 */
@@ -2521,13 +2548,13 @@ struct Index {
             .backgroundColor(this.pal().card)
             .borderRadius(22)
             Column() {
-              this.SettingsRow(this.tr('聊天外观'), this.textScaleLabel() + ' · ' + this.themeTintLabel(), false, () => {
+              this.DynamicSettingsRow(this.tr('聊天外观'), () => this.textScaleLabel() + ' · ' + this.themeTintLabel(), false, () => {
                 this.appearanceOpen = true;
               })
-              this.SettingsRow(this.tr('列表密度'), this.layoutDensityLabel(), false, () => {
+              this.DynamicSettingsRow(this.tr('列表密度'), () => this.layoutDensityLabel(), false, () => {
                 this.openChoice('density');
               })
-              this.SettingsRow(this.tr('生成时发送'), this.runtime.steerMode ? this.tr('插话打断') : this.tr('排队发送'),
+              this.DynamicSettingsRow(this.tr('生成时发送'), () => this.sendModeLabel(),
                 false, () => { this.sendModeOpen = true; })
             }
             .width('100%')
@@ -2540,7 +2567,7 @@ struct Index {
               .width('100%')
               .padding({ left: 14, top: 8 })
             Column() {
-              this.SettingsRow(this.tr('语言'), this.languageLabel(), false, () => {
+              this.DynamicSettingsRow(this.tr('语言'), () => this.languageLabel(), false, () => {
                 this.openChoice('language');
               })
             }
@@ -2555,18 +2582,18 @@ struct Index {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.pal().text2)
               .width('100%')
-              .padding({ left: 14, top: 8 })
+            .padding({ left: 14, top: 8 })
             Column() {
-              if (this.runtime.serverUrl.length > 0) {
-                this.SettingsRow(this.tr('服务器'), serverHostLabel(this.runtime.serverUrl), false,
-                  () => { this.openBrowserLink(this.runtime.serverUrl); })
+              if (this.accountServer.length > 0) {
+                this.DynamicSettingsRow(this.tr('服务器'), () => serverHostLabel(this.accountServer), false,
+                  () => { this.openBrowserLink(this.accountServer); })
               }
-              if (this.runtime.email.length > 0 && this.runtime.serverUrl.length > 0 && this.phase !== PHASE_SETUP) {
-                this.SettingsRow(this.tr('账号'), this.runtime.email, false, () => { this.copyAccountId(); })
+              if (this.accountEmail.length > 0 && this.accountServer.length > 0 && this.phase !== PHASE_SETUP) {
+                this.DynamicSettingsRow(this.tr('账号'), () => this.accountEmail, false, () => { this.copyAccountId(); })
                 this.MembershipStatusRow()
                 if (this.membershipExpiry > 0) {
-                  this.SettingsRow(this.tr('到期日期'),
-                    new Date(this.membershipExpiry).toLocaleDateString(this.en() ? 'en-US' : 'zh-CN'), false, undefined)
+                  this.DynamicSettingsRow(this.tr('到期日期'),
+                    () => new Date(this.membershipExpiry).toLocaleDateString(this.en() ? 'en-US' : 'zh-CN'), false, undefined)
                 }
               }
             }
@@ -2580,15 +2607,18 @@ struct Index {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.pal().text2)
               .width('100%')
-              .padding({ left: 14, top: 8 })
+            .padding({ left: 14, top: 8 })
             Column() {
-              this.SettingsRow(this.tr('右侧详情栏'),
-                this.runtime.showInspector ? this.tr('显示') : this.tr('隐藏'), false, () => {
-                  this.runtime.setShowInspector(!this.runtime.showInspector);
+              this.DynamicSettingsRow(this.tr('右侧详情栏'),
+                () => this.showInspector ? this.tr('显示') : this.tr('隐藏'), false, () => {
+                  const next: boolean = !this.showInspector;
+                  this.showInspector = next;
+                  this.runtime.setShowInspector(next);
                 })
-              if (this.runtime.splitWidth > 0) {
-                this.SettingsRow(this.tr('会话栏宽度'),
-                  this.runtime.splitWidth + 'vp', true, () => {
+              if (this.splitWidth > 0) {
+                this.DynamicSettingsRow(this.tr('会话栏宽度'),
+                  () => this.splitWidth + 'vp', true, () => {
+                    this.splitWidth = 0;
                     this.runtime.setSplitWidth(0);
                     promptAction.showToast({ message: this.tr('已恢复默认宽度') });
                   })
@@ -2626,27 +2656,33 @@ struct Index {
                   }
                 });
               })
-              this.SettingsRow(this.tr('精简历史'),
-                this.runtime.compactHistory ? this.tr('开 · 历史工具输出转摘要') : this.tr('关 · 传完整历史'),
+              this.DynamicSettingsRow(this.tr('精简历史'), () => this.compactHistoryLabel(),
                 false, () => {
-                  this.runtime.setCompactHistory(!this.runtime.compactHistory).then(() => {
-                    promptAction.showToast({ message: this.runtime.compactHistory
+                  const next: boolean = !this.compactHistory;
+                  this.compactHistory = next;
+                  this.runtime.setCompactHistory(next).then(() => {
+                    promptAction.showToast({ message: next
                       ? this.tr('已开启：下次打开会话生效') : this.tr('已关闭：下次打开会话生效') });
                   }).catch(() => undefined);
                 })
-              this.SettingsRow(this.tr('敏感内容打码'),
-                this.runtime.secretMask ? this.tr('开 · 点气泡看原文') : this.tr('关 · 原文显示'),
+              this.DynamicSettingsRow(this.tr('敏感内容打码'), () => this.secretMaskLabel(),
                 false, () => {
-                  this.runtime.setSecretMask(!this.runtime.secretMask);
+                  const next: boolean = !this.secretMask;
+                  this.secretMask = next;
+                  this.runtime.setSecretMask(next);
                 })
-              this.SettingsRow(this.tr('连接诊断'),
-                this.connectedTransport.length > 0 ? this.transportBadgeText() : this.tr('未连接'), false, () => {
+              this.DynamicSettingsRow(this.tr('连接方式'), () => this.transportPreferenceLabel(), false, () => {
+                this.openChoice('transport');
+              })
+              this.DynamicSettingsRow(this.tr('连接诊断'),
+                () => this.connectedTransport.length > 0 ? this.transportBadgeText() : this.tr('未连接'),
+                false, () => {
                   this.diagnosticsOpen = true;
                 })
               this.SettingsRow(this.tr('关于'), appVersion(), false, () => { this.aboutOpen = true; })
-              this.SettingsRow(this.tr('完成通知'),
-                this.runtime.notificationsEnabled ? this.tr('开') : this.tr('关'), false, () => {
-                  const next: boolean = !this.runtime.notificationsEnabled;
+              this.DynamicSettingsRow(this.tr('完成通知'), () => this.notificationsLabel(), false, () => {
+                  const next: boolean = !this.notificationsEnabled;
+                  this.notificationsEnabled = next;
                   this.runtime.notificationsEnabled = next;
                   if (next) {
                     const ability: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
@@ -2912,7 +2948,7 @@ struct Index {
             ForEach([0, 1, 2, 3, 4], (tint: number) => {
               Column({ space: 6 }) {
                 Button({ type: ButtonType.Circle }) {
-                  if (this.runtime.themeTint === tint) {
+                  if (this.themeTint === tint) {
                     Image($r('app.media.ic_check')).width(18).height(18).fillColor(this.pal().primary)
                   }
                 }
@@ -2921,24 +2957,27 @@ struct Index {
                   .padding(0)
                   .backgroundColor(applyTint(this.isDarkUi ? darkPalette() : lightPalette(), tint,
                     this.isDarkUi).bg)
-                  .border({ width: 2, color: this.runtime.themeTint === tint
+                  .border({ width: 2, color: this.themeTint === tint
                     ? this.pal().primary : this.pal().borderStrong })
                   .accessibilityText(this.tintName(tint))
-                  .onClick(() => { this.runtime.setThemeTint(tint); })
+                  .onClick(() => {
+                    this.themeTint = tint;
+                    this.runtime.setThemeTint(tint);
+                  })
                 Text(this.tintName(tint))
                   .fontSize(this.fs(10))
                   .maxLines(1)
                   .fontColor(this.pal().text2)
               }
               .layoutWeight(1)
-            }, (tint: number) => tint.toString())
+            }, (tint: number) => tint.toString() + (this.themeTint === tint ? ':on' : ':off'))
           }
           .width('100%')
           .padding({ left: 8, right: 8, top: 12, bottom: 12 })
           .backgroundColor(this.pal().card)
           .borderRadius(22)
           Column() {
-            this.SettingsRow(this.tr('文字大小'), this.textScaleLabel(), false, () => {
+            this.DynamicSettingsRow(this.tr('文字大小'), () => this.textScaleLabel(), false, () => {
               this.openChoice('scale');
             })
           }
@@ -3047,6 +3086,41 @@ struct Index {
     })
   }
 
+  /**
+   * 值会随 @State 变化的设置行。
+   *
+   * `SettingsRow` 的 value 是值传递参数，@Builder 不会为它注册状态依赖：
+   * 值改变后这一行仍显示旧文本，得退出设置页再进来才更新。这里改传取值函数，
+   * 让 Text 在构建时直接读 @State，把依赖建立在文本节点上，切换后立即刷新。
+   */
+  @Builder
+  DynamicSettingsRow(title: string, valueOf: () => string, danger: boolean, action: (() => void) | undefined) {
+    Row({ space: 10 }) {
+      Text(title)
+        .fontSize(16)
+        .fontColor(danger ? this.pal().danger : this.pal().text)
+      Blank()
+      if (valueOf().length > 0) {
+        Text(valueOf())
+          .fontSize(14)
+          .fontColor(this.pal().text3)
+          .maxLines(1)
+          .constraintSize({ maxWidth: 170 })
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      if (action !== undefined) {
+        Image($r('app.media.ic_chevron_right')).width(16).height(16).fillColor(this.pal().text3)
+      }
+    }
+    .width('100%')
+    .constraintSize({ minHeight: 58 })
+    .padding({ top: 12, bottom: 12, left: 16, right: 16 })
+    .border({ width: { bottom: 0.5 }, color: this.pal().border })
+    .onClick(() => {
+      action?.();
+    })
+  }
+
   private textScaleLabel(): string {
     if (this.textScaleMode === 0) {
       return this.tr('小') + ' 0.9×';
@@ -3078,7 +3152,7 @@ struct Index {
 
   /** 布局密度文案：0 自动 / 1 紧凑 / 2 超紧凑。 */
   private layoutDensityLabel(): string {
-    const value: number = this.runtime.layoutDensity;
+    const value: number = this.layoutDensity;
     if (value === 1) {
       return this.tr('紧凑');
     }
@@ -3088,11 +3162,48 @@ struct Index {
     return this.tr('自动（分栏时紧凑）');
   }
 
+  /** 发送方式：排队 / 插话打断。 */
+  private sendModeLabel(): string {
+    return this.steerMode ? this.tr('插话打断') : this.tr('排队发送');
+  }
+
+  private compactHistoryLabel(): string {
+    return this.compactHistory ? this.tr('开 · 历史工具输出转摘要') : this.tr('关 · 传完整历史');
+  }
+
+  private secretMaskLabel(): string {
+    return this.secretMask ? this.tr('开 · 点气泡看原文') : this.tr('关 · 原文显示');
+  }
+
+  private notificationsLabel(): string {
+    return this.notificationsEnabled ? this.tr('开') : this.tr('关');
+  }
+
   private densityChoices(): ThemeChoice[] {
     return [
       new ThemeChoice(0, this.tr('自动'), this.tr('分栏时自动收紧，单列保持宽松')),
       new ThemeChoice(1, this.tr('紧凑'), this.tr('行高小一点，同屏多两行')),
       new ThemeChoice(2, this.tr('超紧凑'), this.tr('只留标题和时间，隐藏轮数与目录'))
+    ];
+  }
+
+  /** 连接方式的当前档位文案（与 Android 三档一致）。 */
+  private transportPreferenceLabel(): string {
+    const value: number = this.transportMode;
+    if (value === 1) {
+      return this.tr('TURN 中转');
+    }
+    if (value === 2) {
+      return this.tr('服务器转发');
+    }
+    return this.tr('自动（推荐）');
+  }
+
+  private transportChoices(): ThemeChoice[] {
+    return [
+      new ThemeChoice(0, this.tr('自动（推荐）'), this.tr('LAN / P2P 优先，逐级回退。')),
+      new ThemeChoice(1, this.tr('TURN 中转'), this.tr('跳过直连，TURN 优先，Relay 回退。')),
+      new ThemeChoice(2, this.tr('服务器转发'), this.tr('仅通过服务器 Relay 连接。'))
     ];
   }
 
@@ -3105,6 +3216,9 @@ struct Index {
     }
     if (this.choiceKind === 'density') {
       return this.tr('列表密度');
+    }
+    if (this.choiceKind === 'transport') {
+      return this.tr('连接方式');
     }
     return this.tr('语言');
   }
@@ -3119,6 +3233,9 @@ struct Index {
     if (this.choiceKind === 'density') {
       return this.densityChoices();
     }
+    if (this.choiceKind === 'transport') {
+      return this.transportChoices();
+    }
     return this.languageChoices();
   }
 
@@ -3130,7 +3247,10 @@ struct Index {
       return this.textScaleMode;
     }
     if (this.choiceKind === 'density') {
-      return this.runtime.layoutDensity;
+      return this.layoutDensity;
+    }
+    if (this.choiceKind === 'transport') {
+      return this.transportMode;
     }
     return this.languageMode;
   }
@@ -3142,6 +3262,10 @@ struct Index {
       this.runtime.setTextScaleMode(value);
     } else if (this.choiceKind === 'density') {
       this.runtime.setLayoutDensity(value);
+    } else if (this.choiceKind === 'transport') {
+      // 已连接时运行时会立刻按新模式重连；连不上也不回滚用户的选择。
+      this.transportMode = value;
+      this.runtime.setTransportPreference(value).catch(() => undefined);
     } else {
       this.runtime.setLanguageMode(value);
     }
@@ -3209,7 +3333,8 @@ struct Index {
           .onClick(() => {
             this.applyChoice(choice.value);
           })
-        }, (choice: ThemeChoice) => 'choice-' + choice.value)
+        }, (choice: ThemeChoice) => 'choice-' + choice.value
+          + (this.choiceCurrentValue() === choice.value ? ':on' : ':off'))
       }
       .width('100%')
       .constraintSize({ maxWidth: 480 })
@@ -4296,9 +4421,9 @@ struct Index {
         }
         .width('100%')
         this.SendModeRow(this.tr('排队发送'), this.tr('本轮结束后再发，不打断'),
-          !this.runtime.steerMode, false)
+          !this.steerMode, false)
         this.SendModeRow(this.tr('插话打断'), this.tr('立刻发出去，打断当前这一轮'),
-          this.runtime.steerMode, true)
+          this.steerMode, true)
       }
       .width('100%')
       .constraintSize({ maxWidth: 460 })
@@ -4346,6 +4471,7 @@ struct Index {
     .border({ width: 1,
       color: selected ? (steer ? 'rgba(245,166,35,0.45)' : this.pal().primary) : this.pal().border })
     .onClick(() => {
+      this.steerMode = steer;
       this.runtime.setSteerMode(steer);
       this.sendModeOpen = false;
     })
@@ -4500,7 +4626,7 @@ struct Index {
           TextArea({ text: this.promptInput,
             placeholder: this.generating
               ? (this.compactDock() ? this.tr('正在生成…') : this.tr('正在生成，可插话…'))
-              : (this.runtime.steerMode
+              : (this.steerMode
                 ? (this.compactDock() ? this.tr('插话发送…') : this.tr('插话发送（长按发送键切换）'))
                 : (this.isWideLayout() ? this.tr('发送消息…（Enter 换行 · Ctrl+Enter 发送）')
                   : this.tr('输入消息…'))) })
