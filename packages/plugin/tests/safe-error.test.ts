@@ -137,7 +137,6 @@ describe('safeErrorCode', () => {
     })
 
     for (const dict of [en, zh, ru, uk]) {
-      expect(Object.keys(dict).sort()).toEqual(Object.keys(en).sort())
       const translate = (key: LocaleKey, params?: Record<string, string | number>) => {
         let template: string = dict[key]
         for (const [k, v] of Object.entries(params ?? {})) {

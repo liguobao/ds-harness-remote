@@ -9,7 +9,6 @@ import {
 import { foldHistory } from '../src/state/event-reducer'
 import type { RemoteSession } from '../src/types'
 import { createAcpSession } from '../src/services/cursor'
-import { HarnessAlphaClient } from '@dsh-remote/client-core'
 import { clearAttachmentCache, resolveAttachmentUri } from '../src/services/attachment-cache'
 
 describe('chat images and attachment preview (Issue #159)', () => {
@@ -131,39 +130,6 @@ describe('chat images and attachment preview (Issue #159)', () => {
         },
       ])
     }
-  })
-
-  it('calls sessionAttachment via HarnessAlphaClient using slash notation', async () => {
-    const core = {
-      rpc: vi.fn(async (method: string, params: any) => {
-        if (method === 'harness.remote.call' && params.endpoint === 'session/attachment') {
-          return {
-            ok: true,
-            value: {
-              attachment: { mediaType: 'image/png' },
-              data: 'iVBORw0KGgo==',
-            },
-          }
-        }
-        return { ok: true, value: {} }
-      }),
-    }
-    const client = new HarnessAlphaClient(core as any)
-    const result = await client.sessionAttachment('s1', 'att-1')
-    expect(result.data).toBe('iVBORw0KGgo==')
-    expect(core.rpc).toHaveBeenCalledWith(
-      'harness.remote.call',
-      expect.objectContaining({
-        endpoint: 'session/attachment',
-        payload: {
-          args: {
-            request: { sessionId: 's1', attachmentId: 'att-1' },
-          },
-        },
-      }),
-      expect.anything(),
-      undefined,
-    )
   })
 
   it('resolves attachments with LRU caching and clearing', async () => {

@@ -1,7 +1,7 @@
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -836,6 +836,355 @@ describe('HostPluginRuntime multi-Client routing', () => {
       expect(reconnect).toHaveBeenCalledTimes(1)
     } finally {
       await runtime.close()
+    }
+  })
+
+  it('defers ACP background startup until after serverConnection.start() and respects startup grace timer ordering', async () => {
+    await runScenarios([
+      {
+        name: 'serverConnection.start runs before deferred acp.start and immediate close cancels pending acp.start',
+        run: async () => {
+          const dir = await mkdtemp(join(tmpdir(), 'dsh-remote-acp-defer-'))
+          try {
+            const settings = {
+              ...config(),
+              serverUrl: 'https://example.invalid',
+              acp: {
+                enabled: true,
+                backends: [{ id: 'cursor', enabled: true, command: 'agent', args: ['acp'] }],
+              },
+            }
+            const store = Object.assign(identities(), { directory: dir }) as IdentityStore
+            const events: string[] = []
+            const runtime = new HostPluginRuntime(
+              settings,
+              store,
+              logger(),
+              localGateway(),
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              50,
+            )
+            const internal = runtime as unknown as {
+              acp: { start(): Promise<void> }
+              readHarnessVersion(): Promise<string>
+              createServerConnection(): unknown
+            }
+            const acpStart = vi.spyOn(internal.acp, 'start').mockImplementation(async () => {
+              events.push('acp.start')
+            })
+            vi.spyOn(internal, 'readHarnessVersion').mockResolvedValue('0.2.0-rc.1')
+            vi.spyOn(internal, 'createServerConnection').mockReturnValue({
+              start: () => { events.push('serverConnection.start') },
+              stop: async () => undefined,
+              isOnline: () => true,
+              lastError: () => undefined,
+            })
+
+            try {
+              await runtime.start()
+              expect(events).toEqual(['serverConnection.start'])
+              expect(acpStart).not.toHaveBeenCalled()
+              await new Promise<void>(resolve => setImmediate(resolve))
+              expect(events).toEqual(['serverConnection.start', 'acp.start'])
+            } finally {
+              await runtime.close()
+            }
+
+            const cancelEvents: string[] = []
+            const closingRuntime = new HostPluginRuntime(settings, store, logger(), localGateway())
+            const closingInternal = closingRuntime as unknown as {
+              acp: { start(): Promise<void> }
+              readHarnessVersion(): Promise<string>
+              createServerConnection(): unknown
+            }
+            const cancelledAcpStart = vi.spyOn(closingInternal.acp, 'start').mockImplementation(async () => {
+              cancelEvents.push('acp.start')
+            })
+            vi.spyOn(closingInternal, 'readHarnessVersion').mockResolvedValue('0.2.0-rc.1')
+            vi.spyOn(closingInternal, 'createServerConnection').mockReturnValue({
+              start: () => { cancelEvents.push('serverConnection.start') },
+              stop: async () => undefined,
+              isOnline: () => true,
+              lastError: () => undefined,
+            })
+            await closingRuntime.start()
+            await closingRuntime.close()
+            await new Promise<void>(resolve => setImmediate(resolve))
+            expect(cancelEvents).toEqual(['serverConnection.start'])
+            expect(cancelledAcpStart).not.toHaveBeenCalled()
+          } finally {
+            await rm(dir, { recursive: true, force: true })
+          }
+        },
+      },
+      {
+        name: 'waitForStartupGrace registers grace timer before invoking synchronous-throwing codex.start',
+        run: async () => {
+          const settings = { ...config(), codex: { enabled: true, binary: '/test/codex' } }
+          const runtime = new HostPluginRuntime(
+            settings,
+            identities(),
+            logger(),
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            50,
+          )
+          const internal = runtime as unknown as { codex: CodexRemoteDomain }
+          const syncError = new CodexAppServerError('CODEX_START_FAILED', 'sync boom')
+          vi.spyOn(internal.codex, 'start').mockImplementation(() => {
+            throw syncError
+          })
+          const unhandled: unknown[] = []
+          const onUnhandled = (reason: unknown) => { unhandled.push(reason) }
+          process.on('unhandledRejection', onUnhandled)
+          try {
+            await expect(runtime.start()).rejects.toThrow('sync boom')
+            await new Promise<void>(resolve => setImmediate(resolve))
+            expect(unhandled).toEqual([])
+          } finally {
+            await runtime.close()
+            process.off('unhandledRejection', onUnhandled)
+          }
+        },
+      },
+      {
+        name: 'starts serverConnection before waitForStartupGrace even when codex.start exceeds grace',
+        run: async () => {
+          const dir = await mkdtemp(join(tmpdir(), 'dsh-remote-grace-order-'))
+          try {
+            const settings = {
+              ...config(),
+              serverUrl: 'https://example.invalid',
+              codex: { enabled: true, binary: '/test/codex' },
+              acp: {
+                enabled: true,
+                backends: [{ id: 'cursor', enabled: true, command: 'agent', args: ['acp'] }],
+              },
+            }
+            const store = Object.assign(identities(), { directory: dir }) as IdentityStore
+            const events: string[] = []
+            const runtime = new HostPluginRuntime(
+              settings,
+              store,
+              logger(),
+              localGateway(),
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              50,
+            )
+            let releaseCodex!: () => void
+            const codexPending = new Promise<void>(resolve => { releaseCodex = resolve })
+            const internal = runtime as unknown as {
+              codex: { start(): Promise<void> }
+              acp: { start(): Promise<void> }
+              readHarnessVersion(): Promise<string>
+              createServerConnection(): unknown
+            }
+            vi.spyOn(internal, 'readHarnessVersion').mockResolvedValue('0.2.0-rc.1')
+            let resolveServerStart!: () => void
+            const serverStarted = new Promise<void>(resolve => { resolveServerStart = resolve })
+            vi.spyOn(internal, 'createServerConnection').mockReturnValue({
+              start: () => {
+                events.push('serverConnection.start')
+                resolveServerStart()
+              },
+              stop: async () => undefined,
+              isOnline: () => true,
+              lastError: () => undefined,
+            })
+            let resolveCodexStart!: () => void
+            const codexStarted = new Promise<void>(resolve => { resolveCodexStart = resolve })
+            vi.spyOn(internal.codex, 'start').mockImplementation(() => {
+              events.push('codex.start')
+              resolveCodexStart()
+              return codexPending
+            })
+            vi.spyOn(internal.acp, 'start').mockImplementation(async () => {
+              events.push('acp.start')
+            })
+
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+            try {
+              let startSettled = false
+              const startPromise = runtime.start().then(() => { startSettled = true })
+              await serverStarted
+              expect(events).toEqual(['serverConnection.start'])
+              expect(startSettled).toBe(false)
+
+              await codexStarted
+              expect(events).toEqual(['serverConnection.start', 'codex.start'])
+              expect(startSettled).toBe(false)
+
+              await vi.advanceTimersByTimeAsync(49)
+              expect(startSettled).toBe(false)
+
+              await vi.advanceTimersByTimeAsync(1)
+              await startPromise
+              expect(startSettled).toBe(true)
+              expect(events).toEqual(['serverConnection.start', 'codex.start'])
+
+              await new Promise<void>(resolve => setImmediate(resolve))
+              expect(events).toEqual(['serverConnection.start', 'codex.start', 'acp.start'])
+            } finally {
+              vi.useRealTimers()
+              releaseCodex()
+              await runtime.close()
+            }
+          } finally {
+            await rm(dir, { recursive: true, force: true })
+          }
+        },
+      },
+      {
+        name: 'stops start() before serverConnection, codex, and acp when closed while reading harness version',
+        run: async () => {
+          const dir = await mkdtemp(join(tmpdir(), 'dsh-remote-close-midstart-'))
+          try {
+            const settings = {
+              ...config(),
+              serverUrl: 'https://example.invalid',
+              codex: { enabled: true, binary: '/test/codex' },
+              acp: {
+                enabled: true,
+                backends: [{ id: 'cursor', enabled: true, command: 'agent', args: ['acp'] }],
+              },
+            }
+            const store = Object.assign(identities(), { directory: dir }) as IdentityStore
+            const runtime = new HostPluginRuntime(settings, store, logger(), localGateway())
+            let releaseVersion!: (version: string) => void
+            const versionPending = new Promise<string>(resolve => { releaseVersion = resolve })
+            const serverStart = vi.fn()
+            const internal = runtime as unknown as {
+              codex: { start(): Promise<void> }
+              acp: { start(): Promise<void> }
+              readHarnessVersion(): Promise<string>
+              createServerConnection(): unknown
+            }
+            vi.spyOn(internal, 'readHarnessVersion').mockReturnValue(versionPending)
+            const createConn = vi.spyOn(internal, 'createServerConnection').mockReturnValue({
+              start: serverStart,
+              stop: async () => undefined,
+              isOnline: () => false,
+              lastError: () => undefined,
+            })
+            const codexStart = vi.spyOn(internal.codex, 'start').mockResolvedValue()
+            const acpStart = vi.spyOn(internal.acp, 'start').mockResolvedValue()
+
+            try {
+              const startPromise = runtime.start()
+              await vi.waitFor(() => expect(internal.readHarnessVersion).toHaveBeenCalledTimes(1))
+              await runtime.close()
+              releaseVersion('0.2.0-rc.1')
+              await startPromise
+              await new Promise<void>(resolve => setImmediate(resolve))
+
+              expect(createConn).not.toHaveBeenCalled()
+              expect(serverStart).not.toHaveBeenCalled()
+              expect(codexStart).not.toHaveBeenCalled()
+              expect(acpStart).not.toHaveBeenCalled()
+            } finally {
+              await runtime.close()
+            }
+          } finally {
+            await rm(dir, { recursive: true, force: true })
+          }
+        },
+      },
+    ])
+  })
+
+  it('persists negative binary probe cache across HostPluginRuntime restarts and bypasses it on reconnectHost', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-remote-probe-cache-'))
+    const missingCodex = '/nonexistent/dsh-missing-codex-818/codex'
+    const missingPi = '/nonexistent/dsh-missing-pi-818/pi-acp'
+    const settings: ResolvedConfig = {
+      ...config(),
+      codex: { enabled: true, binary: missingCodex },
+      acp: {
+        enabled: true,
+        backends: [{ id: 'pi', enabled: true, command: missingPi, args: [] }],
+      },
+    }
+    const makeStore = () => Object.assign(identities(), { directory: dir }) as IdentityStore
+    try {
+      const log1 = logger()
+      const runtime1 = new HostPluginRuntime(settings, makeStore(), log1)
+      try {
+        await runtime1.start()
+        await new Promise<void>(resolve => setImmediate(resolve))
+        await vi.waitFor(() => {
+          expect(runtime1.codexStatus()).toMatchObject({ state: 'unavailable', error: 'CODEX_BINARY_UNAVAILABLE' })
+          expect(runtime1.acpStatus()).toMatchObject({ state: 'unavailable', error: 'PI_BINARY_UNAVAILABLE' })
+          expect(runtime1.acpDiagnostics().pi).toMatchObject({ state: 'unavailable', errorCode: 'PI_BINARY_UNAVAILABLE' })
+        })
+      } finally {
+        await runtime1.close()
+      }
+
+      const persistedRaw = await readFile(join(dir, 'backend-probe-cache.json'), 'utf8')
+      expect(persistedRaw).not.toContain('dsh-missing-codex-818')
+      expect(persistedRaw).not.toContain('dsh-missing-pi-818')
+      expect(persistedRaw).not.toContain(process.env.PATH ?? '__unused__')
+      const persisted = JSON.parse(persistedRaw) as {
+        version: number
+        entries: Record<string, { fingerprint: string; code: string; cachedAt: number }>
+      }
+      expect(persisted.version).toBe(1)
+      expect(persisted.entries.codex?.code).toBe('CODEX_BINARY_UNAVAILABLE')
+      expect(persisted.entries.pi?.code).toBe('PI_BINARY_UNAVAILABLE')
+
+      const log2 = logger()
+      const runtime2 = new HostPluginRuntime(settings, makeStore(), log2)
+      const internal2 = runtime2 as unknown as {
+        codex: CodexRemoteDomain
+        acp: { tryRecoverOnDemand(options?: { bypassNegativeCache?: boolean }): void; launchBackendCandidate?: (...args: unknown[]) => unknown }
+      }
+      const codexLaunchSpy = vi.spyOn(internal2.codex as unknown as { launchAppServer(): Promise<void> }, 'launchAppServer')
+      const acpLaunchSpy = vi.spyOn(internal2.acp as unknown as { launchBackendCandidate(): Promise<void> }, 'launchBackendCandidate')
+      try {
+        await runtime2.start()
+        await new Promise<void>(resolve => setImmediate(resolve))
+        await vi.waitFor(() => {
+          expect(runtime2.codexStatus()).toMatchObject({ state: 'unavailable', error: 'CODEX_BINARY_UNAVAILABLE' })
+          expect(runtime2.acpDiagnostics().pi).toMatchObject({ state: 'unavailable', errorCode: 'PI_BINARY_UNAVAILABLE' })
+        })
+        expect(codexLaunchSpy).not.toHaveBeenCalled()
+        expect(acpLaunchSpy).not.toHaveBeenCalled()
+        expect(log2.info).not.toHaveBeenCalledWith('Codex initialization continuing in background after startup grace')
+        expect(log2.warn).not.toHaveBeenCalled()
+
+        const codexRecoverSpy = vi.spyOn(internal2.codex, 'tryRecoverOnDemand')
+        const acpRecoverSpy = vi.spyOn(internal2.acp, 'tryRecoverOnDemand')
+        ;(runtime2 as unknown as { serverConnection: { reconnect: () => void; stop: () => Promise<void> } }).serverConnection = {
+          reconnect: vi.fn(),
+          stop: async () => undefined,
+        }
+        runtime2.reconnectHost()
+        expect(codexRecoverSpy).toHaveBeenCalledWith({ bypassNegativeCache: true })
+        expect(acpRecoverSpy).toHaveBeenCalledWith({ bypassNegativeCache: true })
+        await vi.waitFor(() => {
+          expect(codexLaunchSpy).toHaveBeenCalledTimes(1)
+          expect(acpLaunchSpy).toHaveBeenCalledTimes(1)
+        })
+      } finally {
+        await runtime2.close()
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true })
     }
   })
 

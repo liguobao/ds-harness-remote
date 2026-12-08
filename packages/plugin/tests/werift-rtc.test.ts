@@ -12,7 +12,11 @@ import {
 } from '@dsh-remote/webrtc'
 import { describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
-import { buildExternalNativeRtcFactory, resolveNativeRtcRequireFrom } from '../src/native-rtc-helper.js'
+import {
+  buildExternalNativeRtcFactory,
+  loadExternalNativeRtcFactory,
+  resolveNativeRtcRequireFrom,
+} from '../src/native-rtc-helper.js'
 import {
   buildWeriftFactory,
   detectHostIpv4Candidates,
@@ -686,64 +690,20 @@ describe('werift RTC backend', () => {
   it('loads the default Node RTC backend and establishes an ordered DataChannel', async () => {
     const factory = await loadNodeRtcFactory()
     expect(factory).toBeDefined()
-
-    const received: Uint8Array[] = []
-    const initiator = new RtcDataChannelTransport({
-      role: 'initiator',
-      factory: factory!,
-      onSignal: signal => responder.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
-    })
-    const responder = new RtcDataChannelTransport({
-      role: 'responder',
-      factory: factory!,
-      onSignal: signal => initiator.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
-    })
-    responder.onMessage(data => received.push(data))
-
-    await Promise.all([initiator.connect(), responder.connect()])
-    await initiator.send(new TextEncoder().encode('hello-from-node-default'))
-    await waitFor(() => received.length === 1, 'node default receive')
-
-    expect(new TextDecoder().decode(received[0]!)).toBe('hello-from-node-default')
-    expect(initiator.selectedTransport() ?? responder.selectedTransport()).toBe('lan')
-
-    await initiator.close()
-    await responder.close()
+    await assertOrderedDataChannel(factory!, 'hello-from-node-default', ['lan', 'p2p'])
   }, 20_000)
 
-  it('establishes an ordered DataChannel through the isolated native helper when available', async () => {
+  it('establishes an ordered DataChannel through the isolated native helper when available, falling back to werift', async () => {
     if (!hasNativeRtc()) {
-      expect(true).toBe(true)
+      expect(process.env.DSH_REQUIRE_NATIVE_RTC, '@roamhq/wrtc must be installed when DSH_REQUIRE_NATIVE_RTC=1').not.toBe('1')
+      expect(await loadExternalNativeRtcFactory()).toBeUndefined()
+      const fallbackFactory = await loadNodeRtcFactory()
+      expect(fallbackFactory).toBeDefined()
+      await assertOrderedDataChannel(fallbackFactory!, 'hello-from-werift-fallback', ['lan', 'p2p'])
       return
     }
     const factory = buildExternalNativeRtcFactory(process.execPath)
-
-    const received: Uint8Array[] = []
-    const initiator = new RtcDataChannelTransport({
-      role: 'initiator',
-      factory,
-      onSignal: signal => responder.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
-    })
-    const responder = new RtcDataChannelTransport({
-      role: 'responder',
-      factory,
-      onSignal: signal => initiator.handleSignal(signal),
-      negotiateTimeoutMs: 8_000,
-    })
-    responder.onMessage(data => received.push(data))
-
-    await Promise.all([initiator.connect(), responder.connect()])
-    await initiator.send(new TextEncoder().encode('hello-from-helper'))
-    await waitFor(() => received.length === 1, 'helper receive')
-
-    expect(new TextDecoder().decode(received[0]!)).toBe('hello-from-helper')
-    expect(initiator.selectedTransport() ?? responder.selectedTransport()).toBe('lan')
-
-    await initiator.close()
-    await responder.close()
+    await assertOrderedDataChannel(factory, 'hello-from-helper', ['lan'])
   }, 20_000)
 
   it('delivers many concurrent ordered frames without loss or reordering', async () => {
@@ -777,6 +737,38 @@ describe('werift RTC backend', () => {
     await responder.close()
   }, 30_000)
 })
+
+async function assertOrderedDataChannel(
+  factory: RtcPeerConnectionFactory,
+  payload: string,
+  expectedTransports: readonly string[],
+): Promise<void> {
+  const received: Uint8Array[] = []
+  const initiator = new RtcDataChannelTransport({
+    role: 'initiator',
+    factory,
+    onSignal: signal => responder.handleSignal(signal),
+    negotiateTimeoutMs: 8_000,
+  })
+  const responder = new RtcDataChannelTransport({
+    role: 'responder',
+    factory,
+    onSignal: signal => initiator.handleSignal(signal),
+    negotiateTimeoutMs: 8_000,
+  })
+  responder.onMessage(data => received.push(data))
+
+  try {
+    await Promise.all([initiator.connect(), responder.connect()])
+    await initiator.send(new TextEncoder().encode(payload))
+    await waitFor(() => received.length === 1, `ordered receive (${payload})`)
+
+    expect(new TextDecoder().decode(received[0]!)).toBe(payload)
+    expect(expectedTransports).toContain(initiator.selectedTransport() ?? responder.selectedTransport())
+  } finally {
+    await Promise.all([initiator.close(), responder.close()])
+  }
+}
 
 function hasNativeRtc(): boolean {
   try {

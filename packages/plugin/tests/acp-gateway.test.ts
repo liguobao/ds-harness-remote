@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ACP_HISTORY_LOAD_TIMEOUT_MS } from '../src/acp/history-events.js'
 import { PiAcpClient } from '../src/acp/adapters/pi-process.js'
 import { AcpRemoteGateway } from '../src/acp/gateway.js'
+import { BackendProbeCache } from '../src/acp/backend-probe-cache.js'
 import { sliceAcpHistoryEvents } from '../src/acp/history-pagination.js'
 import { AcpWorkspaceStore } from '../src/acp/workspace-store.js'
 import { AntigravityAcpError } from '../src/acp/adapters/antigravity-process.js'
@@ -2807,6 +2808,267 @@ describe('AcpRemoteGateway', () => {
       await rm(tempHome, { recursive: true, force: true })
       await rm(storeDir, { recursive: true, force: true })
     }
+  })
+
+  it('caches per-backend *_BINARY_UNAVAILABLE across restarts, keeps healthy siblings ready, and recovers on bypass', async () => {
+    await runScenarios([
+      {
+        name: 'missing backend skips createAcp on restart while healthy sibling stays ready and status/diagnostics remain accurate',
+        run: async () => {
+          const dir = await mkdtemp(join(tmpdir(), 'dsh-acp-probe-cache-'))
+          try {
+            const cacheFile = join(dir, 'backend-probe-cache.json')
+            const acpConfig = {
+              enabled: true,
+              backends: [
+                { id: 'pi', enabled: true, command: '/missing/pi-acp', args: [] },
+                { id: 'claude', enabled: true, command: '/healthy/claude-agent-acp', args: [] },
+              ],
+            }
+            const log1 = silentLogger()
+            const create1 = vi.fn((_binary: string, _logger: SafeLogger, backend: { id: string }) => {
+              if (backend.id === 'pi') {
+                const missing = readyAcp()
+                missing.isReady = () => false
+                missing.start = vi.fn(async () => {
+                  throw new CursorAcpError('PI_BINARY_UNAVAILABLE', 'Pi ACP communication failed.')
+                })
+                return missing
+              }
+              return readyAcp()
+            })
+            const gw1 = new AcpRemoteGateway(
+              acpConfig,
+              log1,
+              create1,
+              [5],
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              new BackendProbeCache(cacheFile),
+            )
+            await gw1.start()
+            expect(gw1.availableBackends()).toEqual(['claude'])
+            expect(gw1.diagnostics().pi).toMatchObject({ state: 'unavailable', errorCode: 'PI_BINARY_UNAVAILABLE' })
+            expect(gw1.diagnostics().claude).toMatchObject({ state: 'ready' })
+            await gw1.close()
+
+            const log2 = silentLogger()
+            const create2 = vi.fn((_binary: string, _logger: SafeLogger, _backend: { id: string }) => readyAcp())
+            const gw2 = new AcpRemoteGateway(
+              acpConfig,
+              log2,
+              create2,
+              [5],
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              new BackendProbeCache(cacheFile),
+            )
+            await gw2.start()
+            expect(create2).toHaveBeenCalledTimes(1)
+            expect(create2).toHaveBeenCalledWith(expect.any(String), expect.anything(), expect.objectContaining({ id: 'claude' }))
+            expect(gw2.availableBackends()).toEqual(['claude'])
+            expect(gw2.diagnostics().pi).toMatchObject({ state: 'unavailable', errorCode: 'PI_BINARY_UNAVAILABLE' })
+            expect(log2.warn).not.toHaveBeenCalled()
+
+            // Explicit bypass recovers the newly installed backend and clears its cache entry.
+            gw2.tryRecoverOnDemand({ bypassNegativeCache: true })
+            await vi.waitFor(() => expect(gw2.availableBackends()).toEqual(['claude', 'pi']))
+            expect(gw2.diagnostics().pi).toMatchObject({ state: 'ready' })
+            await gw2.close()
+          } finally {
+            await rm(dir, { recursive: true, force: true })
+          }
+        },
+      },
+      {
+        name: 'only missing backends preserve status.error without duplicate warn logs and non-binary errors are never cached',
+        run: async () => {
+          const dir = await mkdtemp(join(tmpdir(), 'dsh-acp-nonbinary-cache-'))
+          try {
+            const cacheFile = join(dir, 'backend-probe-cache.json')
+            const missingOnlyConfig = {
+              enabled: true,
+              backends: [{ id: 'hermes', enabled: true, command: '/missing/hermes', args: ['acp'] }],
+            }
+            const gw1 = new AcpRemoteGateway(
+              missingOnlyConfig,
+              silentLogger(),
+              () => {
+                const missing = readyAcp()
+                missing.isReady = () => false
+                missing.start = vi.fn(async () => {
+                  throw new CursorAcpError('HERMES_BINARY_UNAVAILABLE', 'missing')
+                })
+                return missing
+              },
+              [],
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              new BackendProbeCache(cacheFile),
+            )
+            await gw1.start()
+            expect(gw1.status()).toMatchObject({ available: false, state: 'unavailable', error: 'HERMES_BINARY_UNAVAILABLE' })
+            await gw1.close()
+
+            const log2 = silentLogger()
+            const create2 = vi.fn(() => readyAcp())
+            const gw2 = new AcpRemoteGateway(
+              missingOnlyConfig,
+              log2,
+              create2,
+              [],
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              new BackendProbeCache(cacheFile),
+            )
+            await gw2.start()
+            expect(create2).not.toHaveBeenCalled()
+            expect(gw2.status()).toMatchObject({ available: false, state: 'unavailable', error: 'HERMES_BINARY_UNAVAILABLE' })
+            expect(log2.warn).not.toHaveBeenCalled()
+            await gw2.close()
+
+            // Non-binary initialization failure must NOT be cached.
+            const nonBinaryConfig = {
+              enabled: true,
+              backends: [{ id: 'kimi', enabled: true, command: '/present/kimi', args: ['acp'] }],
+            }
+            const gw3 = new AcpRemoteGateway(
+              nonBinaryConfig,
+              silentLogger(),
+              () => {
+                const failing = readyAcp()
+                failing.isReady = () => false
+                failing.start = vi.fn(async () => {
+                  throw new CursorAcpError('KIMI_INITIALIZE_FAILED', 'timeout')
+                })
+                return failing
+              },
+              [],
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              new BackendProbeCache(cacheFile),
+            )
+            await gw3.start()
+            await gw3.close()
+
+            const create4 = vi.fn(() => readyAcp())
+            const gw4 = new AcpRemoteGateway(
+              nonBinaryConfig,
+              silentLogger(),
+              create4,
+              [],
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              new BackendProbeCache(cacheFile),
+            )
+            await gw4.start()
+            expect(create4).toHaveBeenCalledTimes(1)
+            expect(gw4.availableBackends()).toEqual(['kimi'])
+            await gw4.close()
+          } finally {
+            await rm(dir, { recursive: true, force: true })
+          }
+        },
+      },
+      {
+        name: 'reconfigure clears cache for changed backends and does not schedule restarts for *_BINARY_UNAVAILABLE',
+        run: async () => {
+          const dir = await mkdtemp(join(tmpdir(), 'dsh-acp-reconfig-nocache-'))
+          try {
+            const cacheFile = join(dir, 'backend-probe-cache.json')
+            let allowPi = false
+            const create = vi.fn((_binary: string, _logger: SafeLogger, backend: { id: string }) => {
+              if (backend.id === 'pi' && !allowPi) {
+                const missing = readyAcp()
+                missing.isReady = () => false
+                missing.start = vi.fn(async () => {
+                  throw new CursorAcpError('PI_BINARY_UNAVAILABLE', 'missing')
+                })
+                return missing
+              }
+              return readyAcp()
+            })
+            const gw = new AcpRemoteGateway(
+              {
+                enabled: true,
+                backends: [
+                  { id: 'pi', enabled: true, command: '/old/pi-acp', args: [] },
+                  { id: 'claude', enabled: true, command: '/healthy/claude', args: [] },
+                ],
+              },
+              silentLogger(),
+              create,
+              [5, 5],
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              new BackendProbeCache(cacheFile),
+            )
+            await gw.start()
+            expect(gw.availableBackends()).toEqual(['claude'])
+
+            // Reconfiguring an unrelated backend leaves missing pi without scheduling retries.
+            await gw.reconfigure({
+              enabled: true,
+              backends: [
+                { id: 'pi', enabled: true, command: '/old/pi-acp', args: [] },
+                { id: 'claude', enabled: true, command: '/healthy/claude-v2', args: [] },
+              ],
+            })
+            await new Promise(resolve => setTimeout(resolve, 30))
+            expect(create.mock.calls.filter(([, , backend]) => backend.id === 'pi')).toHaveLength(1)
+
+            // Reconfiguring pi itself clears its cache and probes the new command.
+            allowPi = true
+            await gw.reconfigure({
+              enabled: true,
+              backends: [
+                { id: 'pi', enabled: true, command: '/new/pi-acp', args: [] },
+                { id: 'claude', enabled: true, command: '/healthy/claude-v2', args: [] },
+              ],
+            })
+            expect(gw.availableBackends()).toEqual(['claude', 'pi'])
+            await gw.close()
+          } finally {
+            await rm(dir, { recursive: true, force: true })
+          }
+        },
+      },
+    ])
   })
 })
 

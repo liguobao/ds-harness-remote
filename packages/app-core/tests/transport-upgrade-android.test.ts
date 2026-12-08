@@ -70,14 +70,17 @@ function makeStats(tier: 'LAN' | 'P2P' | 'TURN'): RtcStats {
 describe('Android SecureTransport live upgrade & cross-leg reorder', () => {
   it('switches outbound leg without re-handshaking, tracks Relay byte cost separately, and reorders fast DataChannel frames overtaking Relay frames', async () => {
     const { clientKeys, hostKeys, hostNoise, inner, relayOutbound, deliverRelay } = createPairedHandshake()
+    let handshakeStarted = false
     const secure = new SecureTransport(
       inner,
       { deviceId: 'client-1', name: 'Phone', platform: 'android', publicKey: clientKeys.publicKey, privateKey: clientKeys.privateKey },
       { deviceId: 'host-1', name: 'Mac', platform: 'darwin', identityKey: hostKeys.publicKey, membershipId: 'm1', online: true, trusted: true },
+      () => { handshakeStarted = true },
     )
     const received: string[] = []
     secure.onMessage(msg => received.push(new TextDecoder().decode(msg)))
     await secure.connect()
+    expect(handshakeStarted).toBe(true)
 
     await secure.send(new TextEncoder().encode('hello-relay'))
     expect(relayOutbound).toHaveLength(1)
@@ -1068,6 +1071,38 @@ describe('Android SecureTransport live upgrade & cross-leg reorder', () => {
     expect(closedByTransport).toBe(false)
 
     await upgrader.close()
+    await secure.close()
+  })
+
+  it('fragments and reassembles large payloads over SecureTransport in both directions', async () => {
+    const { clientKeys, hostKeys, hostNoise, inner, relayOutbound, deliverRelay } = createPairedHandshake()
+    const secure = new SecureTransport(
+      inner,
+      { deviceId: 'client-1', name: 'Phone', platform: 'android', publicKey: clientKeys.publicKey, privateKey: clientKeys.privateKey },
+      { deviceId: 'host-1', name: 'Mac', platform: 'darwin', identityKey: hostKeys.publicKey, membershipId: 'm1', online: true, trusted: true },
+    )
+    const hostIncoming = new SecureMessageCodec()
+    const hostOutgoing = new SecureMessageCodec()
+    let receivedByClient: Uint8Array | undefined
+    secure.onMessage(data => { receivedByClient = data })
+    await secure.connect()
+
+    const large = new TextEncoder().encode('x'.repeat(120_000))
+    await secure.send(large)
+    expect(relayOutbound.length).toBeGreaterThan(1)
+
+    let reassembledOnHost: Uint8Array | undefined
+    for (const cipher of relayOutbound) {
+      reassembledOnHost = hostIncoming.decode(hostNoise.decrypt(cipher))
+    }
+    expect(reassembledOnHost).toBeDefined()
+    expect(new TextDecoder().decode(reassembledOnHost!)).toBe(new TextDecoder().decode(large))
+
+    for (const fragment of hostOutgoing.encode(large)) {
+      deliverRelay(hostNoise.encrypt(fragment))
+    }
+    expect(receivedByClient).toBeDefined()
+    expect(new TextDecoder().decode(receivedByClient!)).toBe(new TextDecoder().decode(large))
     await secure.close()
   })
 })

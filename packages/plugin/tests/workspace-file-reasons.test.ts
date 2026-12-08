@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, open, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { CodexWorkspaceBridge } from '../src/codex-workspace-bridge.js'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
 import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
 
@@ -21,7 +21,7 @@ function gateway(dispatch: LocalTypertGateway['dispatch']): LocalTypertGateway {
 }
 
 async function fixture() {
-  const base = await mkdtemp(join(tmpdir(), 'dsh-workspace-reason-'))
+  const base = await mkdtemp(join(process.cwd(), '.dsh-workspace-reason-'))
   directories.push(base)
   const root = join(base, 'root')
   const outside = join(base, 'outside')
@@ -54,6 +54,77 @@ function bridgeFor(root: string, dispatch: LocalTypertGateway['dispatch']) {
 }
 
 describe('workspace file denial reasons', () => {
+  if (process.platform !== 'win32') it('downloads a regular /tmp file only through an authorized session', async () => {
+    const { root, outside } = await fixture()
+    const temporary = await mkdtemp('/tmp/dsh-remote-download-')
+    directories.push(temporary)
+    const path = join(temporary, 'report.txt')
+    await writeFile(path, 'report')
+    await symlink(outside, join(temporary, 'link'))
+    const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async (endpoint, payload) => {
+      const args = (payload as { args: { path: string } }).args
+      const data = await readFile(args.path)
+      const file = { absolutePath: args.path, version: '1', bytes: data.length }
+      return { ok: true, value: endpoint === 'workspaceFiles/stat' ? file : { ...file, offset: 0, eof: true, data } }
+    })
+    const codex = new CodexWorkspaceBridge(async () => root, () => false)
+    const signal = AbortSignal.timeout(5_000)
+    for (const name of new Set([path, await realpath(path)])) {
+      await expect(codex.call('workspaceFiles/read', { args: { workspaceFileScopeId: 'codex:one', path: name } }, signal))
+        .resolves.toMatchObject({ value: { text: 'report' } })
+    }
+    const bridge = bridgeFor(root, dispatch)
+    const downloads = bridge.workspaceDownloads
+    await expect(downloads.open({ sessionId: 'missing', path })).rejects.toMatchObject({ code: 'WORKSPACE_UNAVAILABLE' })
+    await expect(downloads.open({ sessionId: 's1', path: join(temporary, 'link', 'secret.txt') }))
+      .rejects.toMatchObject({ details: { reason: 'symlink' } })
+    expect(dispatch).not.toHaveBeenCalled()
+    const { transferId } = await downloads.open({ sessionId: 's1', path })
+    await expect(downloads.chunk({ transferId, index: 0 })).resolves.toMatchObject({ data: Buffer.from('report') })
+  })
+
+  it('authorizes external previews and download chunks against the current native session preset', async () => {
+    const { root, outside } = await fixture()
+    const path = join(outside, 'secret.txt')
+    const presets = new Map([['s1', 'danger-full-access'], ['s2', 'workspace-write']])
+    let exact = true
+    let presetEnabled = true
+    const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async (endpoint, payload) => {
+      if (endpoint === 'session/projections') {
+        const { args } = payload as { args: { request: { sessionId: string } } }
+        return { ok: true, value: { kind: exact ? 'sequenced' : 'migration-required', asOfSeq: 1,
+          values: { permissions: { currentValue: presets.get(args.request.sessionId) } } } }
+      }
+      const { args } = payload as { args: { path: string } }
+      expect(args.path).toBe(path)
+      const data = await readFile(args.path)
+      const file = { absolutePath: path, version: '1', bytes: data.length }
+      return { ok: true, value: endpoint === 'workspaceFiles/read' ? { ...file, text: data.toString() } :
+        endpoint === 'workspaceFiles/readBytes' ? { ...file, data, offset: 0, eof: true } : file }
+    })
+    const bridge = new HarnessRemoteBridge(gateway(dispatch), vi.fn(), undefined, '0.2.3', undefined, undefined,
+      async id => presets.has(id) ? root : undefined, undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, () => presetEnabled)
+    const preview = (sessionId: string) => bridge.call({ endpoint: 'workspaceFiles/read',
+      payload: { args: { workspaceFileScopeId: sessionId, path } } })
+    await expect(preview('s1')).resolves.toMatchObject({ value: { text: 'secret' } })
+    const denied = { code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } }
+    await expect(preview('s2')).rejects.toMatchObject(denied)
+    const download = () => bridge.workspaceDownloads.open({ sessionId: 's1', path })
+    const completed = await download()
+    await expect(bridge.workspaceDownloads.chunk({ transferId: completed.transferId, index: 0 }))
+      .resolves.toMatchObject({ data: Buffer.from('secret') })
+    const started = await download()
+    presets.set('s1', 'workspace-write')
+    await expect(bridge.workspaceDownloads.chunk({ transferId: started.transferId, index: 0 })).rejects.toMatchObject(denied)
+    presets.set('s1', 'danger-full-access')
+    exact = false
+    await expect(preview('s1')).rejects.toMatchObject(denied)
+    exact = true
+    presetEnabled = false
+    await expect(preview('s1')).rejects.toMatchObject(denied)
+  })
+
   it('classifies each containment rule without exposing paths or file contents', async () => {
     const { root, outside } = await fixture()
     const dispatch = vi.fn(async () => ({ ok: true as const, value: { text: 'inside' } }))
