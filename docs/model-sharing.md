@@ -181,7 +181,7 @@ B 端 DSH 模型选择器
 - 借用端使用**连接持有型 transport**：一次借用流（open → chunk → close）全程复用同一条 Remote 连接。流状态按连接隔离，因此不能像普通工具调用那样每次 RPC 新建连接。
 - **同步时机**：B 端开启借用后立即拉取一次；借出方改了规则后，B 端最多 60 秒内感知（周期刷新）；上次同步失败时改为 15 秒重试以便快速恢复；借用中若发现模型被删或连接断开，触发 `onStale` 立即重同步。没有借用关系的两端之间没有任何流量。
 - **并发同步按单调代次收敛**：定时器、文件监听、手动刷新与 `onStale` 都会发起同步，它们的响应可能乱序返回。`BorrowerRuntime` 按 Host 维护单调 `hostEpochs`，过时或关闭后的响应直接丢弃并释放其独立持有的 transport，因此晚到的旧成功不会恢复已撤销的模型，晚到的旧失败也不会撤销刚更新的 provider。
-- **一个设备只有一条连接**：借出端对同一设备只保留最新连接（新的到达会以 `CONNECTION_REPLACED` 关闭旧的），因此借用流、远程工具调用与目录/工作区浏览统一由 `ClientModeRuntime` 的 `PeerConnectionSlot`（`ui` / `borrow` / `tools` 租约）共享同一物理连接与拨号，任一业务退出不影响仍在使用的其他业务。
+- **一个设备只有一条连接**：借出端对同一设备只保留最新连接（新的到达会以 `CONNECTION_REPLACED` 关闭旧的），因此借用流、远程工具调用与目录/工作区浏览统一由 `ClientModeRuntime` 的连接池共享同一物理连接与拨号，任一业务退出不影响仍在使用的其他业务。
 
 ### RPC 方法
 
@@ -226,9 +226,9 @@ packages/plugin/src/model-share/
 
 连接与生命周期的归属原则：
 
-- **同一 Host 的连接所有权归 `ClientModeRuntime` 的 `PeerConnectionSlot`**：模型借用、远程工作区/目录和远程工具按 `hostId` 共享同一物理连接与正在进行的拨号（`ui` / `borrow` / `tools` 引用计数租约），任一业务释放不影响仍在使用的其他业务，避免同设备重拨触发 Host `CONNECTION_REPLACED`。
+- **同一 Host 的连接所有权归 `ClientModeRuntime` 的连接池**：模型借用、远程工作区/目录和远程工具按 `hostId` 共享同一物理连接与正在进行的拨号，三方各持引用计数租约，任一业务释放不影响仍在使用的其他业务，避免同设备重拨触发 Host `CONNECTION_REPLACED`。借用使用独立的 `borrow` 租约，因为它在整个模型流期间持有连接，比一次性工具调用长得多；空闲回收与所有关闭决策都以租约是否仍被持有为准，漏判会让借用流在空闲超时后被误关。连接空闲 45 秒且无任何租约时回收。
 - **借用侧的一切生命周期由 `BorrowerCoordinator` 拥有**：provider 注册、每个 Host 的 transport、同步定时器、store watcher，`BorrowerRuntime` 按 Host 单调同步代次提交目录并拒绝关闭后的晚到响应。`close()` 是唯一出口，服务器切换与插件卸载都只调它。
-- **借出侧的每个 `ModelShareHost` 绑定一条已认证连接**：通过 `model-share.json` 监听、`hostControl` 回调与 `loader/volatile-update` 实时撤销已失去授权的流，连接关闭时通过 `closeAll()` 钩子清理未开流暂存、pending 打开与活动流并从 `modelShareHosts` 注销。
+- **借出侧的每个 `ModelShareHost` 绑定一条已认证连接**：通过 `model-share.json` 监听、`hostControl` 回调与 `loader/volatile-update` 实时撤销已失去授权的流，连接关闭时通过 `closeAll()` 钩子清理未开流暂存、pending 打开与活动流并从 `modelShareHosts` 注销。图片经**插件级**共享的附件服务包装交付，不是每条连接一个——附件服务是单例，按连接安装会在每次重连时叠层且无法单独卸载；插件卸载时统一还原。
 
 ## 验证
 
@@ -237,7 +237,12 @@ pnpm install --frozen-lockfile
 pnpm --filter './packages/**' -r build
 cd packages/plugin
 pnpm exec tsc -p tsconfig.json --noEmit
-pnpm exec vitest run tests/model-share.test.ts tests/model-share-control.test.ts tests/model-share-e2e.test.ts
+pnpm exec vitest run tests/model-share.test.ts tests/model-share-control.test.ts \
+  tests/model-share-e2e.test.ts tests/model-share-catalog.test.ts \
+  tests/model-share-cancellation.test.ts tests/model-share-locked-runtime.test.ts \
+  tests/peer-slot-ownership.test.ts tests/client-connection-pool.test.ts tests/client-runtime.test.ts
 cd ../..
 node scripts/verify-dsh-plugin.mjs
 ```
+
+Windows 上 `workspace-*`、`codex-domain`、`IdentityStore` 等文件存在与模型共享无关的既有失败（文件锁与路径语义），以 Linux CI 为准。

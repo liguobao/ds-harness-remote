@@ -131503,10 +131503,6 @@ var EphemeralAttachmentBridge = class {
       if (this.streams.get(streamId) === resolve13) this.streams.delete(streamId);
     };
   }
-  /** Whether any stream currently holds images here. */
-  get size() {
-    return this.streams.size;
-  }
   /**
    * Patch the service so a registered id resolves from memory.
    *

@@ -17,17 +17,21 @@
  *
  * ## Isolation
  *
- * Registries are per stream and per connection instance: `register` returns the
- * hits only for the stream it was created for, and ids are the borrower's
- * stream-qualified ones (`ms-<uuid>:sha256:…`), which the local store can never
- * mint. Concurrent borrowed calls therefore cannot resolve each other's bytes,
- * and a local call cannot resolve a borrowed one.
+ * Registries are per stream: `register` binds a resolver to one stream and
+ * returns a disposer that drops only that entry, so a finishing call never
+ * removes a concurrent call's images. Ids are the borrower's stream-qualified
+ * ones (`ms-<uuid>:sha256:…`), which the local store can never mint, so
+ * concurrent borrowed calls cannot resolve each other's bytes and a local call
+ * cannot resolve a borrowed one.
  *
  * ## Lifetime
  *
- * `install` patches the service once per connection and returns a disposer;
- * `unregister` drops one stream's images when that stream ends, fails, is
- * cancelled or the connection drops. Nothing here is persisted.
+ * One bridge serves the whole plugin, because the attachment service is a
+ * singleton: wrapping it per connection would stack a closure on every
+ * reconnect and could not be undone without breaking the others. `install`
+ * patches it once and reports whether a readable service was found; the plugin
+ * calls `dispose` on unload to restore the original method. Nothing here is
+ * persisted.
  */
 
 /** One image registered for a single borrowed request. */
@@ -65,7 +69,7 @@ interface AttachmentServiceLike {
 /**
  * The mounted attachment service patched to answer borrowed references.
  *
- * One instance per lending connection. `install` is idempotent and `dispose`
+ * One instance serves the whole plugin. `install` is idempotent and `dispose`
  * restores the original method, so a reconnect never stacks wrappers.
  */
 export class EphemeralAttachmentBridge {
@@ -86,11 +90,6 @@ export class EphemeralAttachmentBridge {
     return () => {
       if (this.streams.get(streamId) === resolve) this.streams.delete(streamId)
     }
-  }
-
-  /** Whether any stream currently holds images here. */
-  get size(): number {
-    return this.streams.size
   }
 
   /**

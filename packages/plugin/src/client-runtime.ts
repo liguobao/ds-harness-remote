@@ -62,7 +62,7 @@ import type { TypertGatewayLike } from './typert-gateway-contract.js'
 import { TypertGatewaySwitch } from './typert-gateway-switch.js'
 import type { WeriftFactoryOptions } from './werift-rtc.js'
 import { loadNodeRtcFactory } from './werift-rtc.js'
-import type { BorrowTransport, SharedModel } from './model-share/index.js'
+import type { BorrowTransport } from './model-share/index.js'
 import {
   MODEL_SHARE_ATTACH_MAX_BYTES,
   modelShareChunkResponseSchema,
