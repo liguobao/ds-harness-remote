@@ -1515,6 +1515,9 @@ export class ClientModeRuntime {
     signal: AbortSignal,
     options: { foreground: boolean; leaseKind: 'tool' | 'none' },
   ): Promise<ConnectedRemote> {
+    if (signal.aborted) {
+      return Promise.reject(new ClientModeError('CANCELLED', 'The Remote connection request was superseded or closed.'))
+    }
     if (options.foreground && !dial.foreground) {
       dial.foreground = true
       const runId = ++this.connectionProgressRun
@@ -1541,6 +1544,7 @@ export class ClientModeRuntime {
       const onAbort = () => {
         if (!dial.waiters.delete(waiter)) return
         waiter.cleanup()
+        const hadForeground = dial.foreground
         if (dial.waiters.size === 0) {
           dial.aborted = true
           dial.foreground = false
@@ -1556,11 +1560,12 @@ export class ClientModeRuntime {
           dial.attachProgress?.(undefined)
           if (runId !== undefined) this.connection.clearConnectionProgress(runId)
         }
+        if (hadForeground && !dial.foreground) {
+          const slot = this.peerSlots.get(dial.targetDeviceId)
+          const gw = slot?.gatewayBaseUrl === undefined ? undefined : this.gatewayStates.get(slot.gatewayBaseUrl)
+          if (gw !== undefined) this.wakeLegacyWaiters(gw)
+        }
         reject(new ClientModeError('CANCELLED', 'The Remote connection request was superseded or closed.'))
-      }
-      if (signal.aborted) {
-        reject(new ClientModeError('CANCELLED', 'The Remote connection request was superseded or closed.'))
-        return
       }
       dial.waiters.add(waiter)
       signal.addEventListener('abort', onAbort, { once: true })
@@ -1682,7 +1687,14 @@ export class ClientModeRuntime {
     if (initialRunId !== undefined && dial.progressRunId === undefined) {
       dial.progressRunId = initialRunId
     }
-    if (dial.progressRunId !== undefined) attach(dial.progressRunId)
+    if (!dial.foreground) {
+      if (initialRunId !== undefined || dial.progressRunId !== undefined) {
+        dial.progressRunId = undefined
+        attach(undefined)
+      }
+    } else if (dial.progressRunId !== undefined) {
+      attach(dial.progressRunId)
+    }
     return () => {
       if (dial.attachProgress === attach) dial.attachProgress = undefined
     }

@@ -706,6 +706,59 @@ describe('control authorization and encrypted relay', () => {
       }
     }
   })
+  it('checks link rate limits before dropping existing links on connect.request', async () => {
+    const hostA = await device('host'), hostB = await device('host')
+    const client = await device('client')
+    const hA = await socket(hostA, { clientVersion: '0.2.15' }); await hA.next('hello.ack')
+    const hB = await socket(hostB, { clientVersion: '0.2.15' }); await hB.next('hello.ack')
+
+    const cB = await socket(client); await cB.next('hello.ack')
+    cB.send('connect.request', { hostDeviceId: hostB.deviceId, preferredTransports: ['lan', 'p2p', 'relay'] })
+    const incB = await hB.next('connect.incoming')
+    hB.send('connect.accepted', { connectionId: incB.connectionId })
+    await cB.next('connect.accepted')
+    await handshake({ h: hostB, c: client, host: hB, client: cB, connectionId: incB.connectionId })
+    expect(app.gateway.authorizeIce(client.deviceId, incB.connectionId)).toBe(true)
+
+    // Saturate MAX_PROVISIONAL_LINKS_PER_PAIR (3) on modern hostA using sibling sockets.
+    const provisionalSockets: Awaited<ReturnType<typeof socket>>[] = []
+    try {
+      for (let i = 0; i < 3; i += 1) {
+        const s = await socket(client)
+        await s.next('hello.ack')
+        provisionalSockets.push(s)
+        s.send('connect.request', { hostDeviceId: hostA.deviceId, preferredTransports: ['relay'] })
+        await hA.next('connect.incoming')
+      }
+
+      // A 4th sibling socket hitting MAX_PROVISIONAL_LINKS_PER_PAIR fails with RATE_LIMITED
+      // without disturbing cB's healthy link to hostB.
+      const c4 = await socket(client)
+      await c4.next('hello.ack')
+      const closed4 = once(c4.ws, 'close')
+      c4.send('connect.request', { hostDeviceId: hostA.deviceId, preferredTransports: ['relay'] })
+      expect((await c4.next('error')).code).toBe('RATE_LIMITED')
+      await closed4
+      expect(app.gateway.authorizeIce(client.deviceId, incB.connectionId)).toBe(true)
+      expect(hB.messages.filter(m => m.type === 'error')).toHaveLength(0)
+      cB.send('relay', { connectionId: incB.connectionId, targetDeviceId: hostB.deviceId, counter: 0, ciphertext: 'AQIDBA' })
+      expect(await hB.next('relay')).toMatchObject({ connectionId: incB.connectionId })
+
+      // Re-requesting hostA on cB while hostA is rate-limited must reject with RATE_LIMITED
+      // before running the old-link replacement loop (never emitting a premature CONNECTION_REPLACED).
+      const closedB = once(cB.ws, 'close')
+      cB.send('connect.request', { hostDeviceId: hostA.deviceId, preferredTransports: ['relay'] })
+      expect((await cB.next('error')).code).toBe('RATE_LIMITED')
+      expect((await hB.next('error')).code).toBe('RATE_LIMITED')
+      await closedB
+      expect(cB.messages.some(m => m.type === 'error' && m.payload.code === 'CONNECTION_REPLACED')).toBe(false)
+      expect(hB.messages.some(m => m.type === 'error' && m.payload.code === 'CONNECTION_REPLACED')).toBe(false)
+    } finally {
+      for (const s of provisionalSockets) {
+        try { s.ws.close() } catch { /* already closed */ }
+      }
+    }
+  })
   it('keeps concurrent clients isolated and tears down revoked connections', async () => {
     const ctx = await connection(), second = await device(), wire = await socket(second); await wire.next('hello.ack')
     wire.send('connect.request', { hostDeviceId: ctx.h.deviceId, preferredTransports: ['relay'] })

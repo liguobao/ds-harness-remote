@@ -299,6 +299,73 @@ describe('ClientModeRuntime per-Host connection pool', () => {
     expect(state.connected).toBe(fake.remote)
     expect(runtime.status().connectionProgress).toBeUndefined()
   })
+
+  it('ignores already-aborted foreground joinDial, detaches stale bindDialProgress, and wakes legacy waiters on foreground cancel', async () => {
+    const { runtime, state } = await createRuntime()
+    let resolveDial!: (r: ConnectedRemote) => void
+    let dialSignal: AbortSignal | undefined
+    vi.spyOn(state.connection, 'connect').mockImplementation((_targetDeviceId, signal) => {
+      dialSignal = signal
+      return new Promise<ConnectedRemote>(resolve => {
+        resolveDial = resolve
+      })
+    })
+
+    const internal = runtime as unknown as {
+      peerSlots: Map<string, { gatewayBaseUrl?: string; dial?: { foreground: boolean; progressRunId?: number; controller: AbortController } }>
+      gatewayStates: Map<string, { parallelConnections?: boolean; legacyWaiters: Set<() => void> }>
+      connectionProgressRun: number
+      joinDial: (dial: unknown, signal: AbortSignal, options: { foreground: boolean; leaseKind: 'tool' | 'none' }) => Promise<ConnectedRemote>
+      bindDialProgress: (targetDeviceId: string, signal: AbortSignal | undefined, attach: (runId: number | undefined) => void, initialRunId?: number) => () => void
+    }
+
+    // Start a background dial on host-edge.
+    const bg = state.withToolRemote('host-edge', new AbortController().signal, async r => r.target.deviceId)
+    await Promise.resolve()
+    const slot = internal.peerSlots.get('host-edge')!
+    const dial = slot.dial!
+    expect(dial.foreground).toBe(false)
+
+    // 1. An already-aborted foreground joinDial must reject immediately without flipping foreground or advancing progressRun.
+    const runBefore = internal.connectionProgressRun
+    const preAborted = new AbortController()
+    preAborted.abort()
+    await expect(
+      internal.joinDial(dial, preAborted.signal, { foreground: true, leaseKind: 'none' }),
+    ).rejects.toMatchObject({ code: 'CANCELLED' })
+    expect(dial.foreground).toBe(false)
+    expect(internal.connectionProgressRun).toBe(runBefore)
+    expect(runtime.status().connectionProgress).toBeUndefined()
+
+    // 2. bindDialProgress receiving initialRunId while dial.foreground is already false must detach immediately.
+    const attachCalls: Array<number | undefined> = []
+    const unbind = internal.bindDialProgress('host-edge', dialSignal, runId => { attachCalls.push(runId) }, 9)
+    expect(attachCalls).toEqual([undefined])
+    expect(dial.progressRunId).toBeUndefined()
+    unbind()
+
+    // 3. Promoting to foreground and then cancelling foreground while background remains must wake legacyWaiters.
+    slot.gatewayBaseUrl = 'https://gateway-a.example.com'
+    let wokeLegacy = false
+    internal.gatewayStates.set('https://gateway-a.example.com', {
+      parallelConnections: false,
+      legacyWaiters: new Set([() => { wokeLegacy = true }]),
+    })
+    const fgAbort = new AbortController()
+    const fg = internal.joinDial(dial, fgAbort.signal, { foreground: true, leaseKind: 'none' })
+    expect(dial.foreground).toBe(true)
+    wokeLegacy = false
+    internal.gatewayStates.get('https://gateway-a.example.com')!.legacyWaiters.add(() => { wokeLegacy = true })
+
+    fgAbort.abort()
+    await expect(fg).rejects.toMatchObject({ code: 'CANCELLED' })
+    expect(dial.foreground).toBe(false)
+    expect(wokeLegacy).toBe(true)
+
+    const fake = makeFakeRemote('host-edge')
+    resolveDial(fake.remote)
+    expect(await bg).toBe('host-edge')
+  })
 })
 
 describe('Per-gateway parallelConnections detection, legacy fail-safe, and multi-host concurrency', () => {

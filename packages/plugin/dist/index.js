@@ -96074,6 +96074,9 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     }
   }
   joinDial(dial, signal, options) {
+    if (signal.aborted) {
+      return Promise.reject(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
+    }
     if (options.foreground && !dial.foreground) {
       dial.foreground = true;
       const runId = ++this.connectionProgressRun;
@@ -96100,6 +96103,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
       const onAbort = () => {
         if (!dial.waiters.delete(waiter)) return;
         waiter.cleanup();
+        const hadForeground = dial.foreground;
         if (dial.waiters.size === 0) {
           dial.aborted = true;
           dial.foreground = false;
@@ -96115,12 +96119,13 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
           dial.attachProgress?.(void 0);
           if (runId !== void 0) this.connection.clearConnectionProgress(runId);
         }
+        if (hadForeground && !dial.foreground) {
+          const slot = this.peerSlots.get(dial.targetDeviceId);
+          const gw = slot?.gatewayBaseUrl === void 0 ? void 0 : this.gatewayStates.get(slot.gatewayBaseUrl);
+          if (gw !== void 0) this.wakeLegacyWaiters(gw);
+        }
         reject(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
       };
-      if (signal.aborted) {
-        reject(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
-        return;
-      }
       dial.waiters.add(waiter);
       signal.addEventListener("abort", onAbort, { once: true });
     });
@@ -96225,7 +96230,14 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     if (initialRunId !== void 0 && dial.progressRunId === void 0) {
       dial.progressRunId = initialRunId;
     }
-    if (dial.progressRunId !== void 0) attach(dial.progressRunId);
+    if (!dial.foreground) {
+      if (initialRunId !== void 0 || dial.progressRunId !== void 0) {
+        dial.progressRunId = void 0;
+        attach(void 0);
+      }
+    } else if (dial.progressRunId !== void 0) {
+      attach(dial.progressRunId);
+    }
     return () => {
       if (dial.attachProgress === attach) dial.attachProgress = void 0;
     };
