@@ -128662,79 +128662,6 @@ var AttachmentError = class extends HarnessError {
   }
 };
 
-// packages/plugin/src/model-share/ephemeral-store.ts
-var EphemeralAttachmentBridge = class {
-  /** Per-stream resolvers, keyed by the stream they were registered for. */
-  streams = /* @__PURE__ */ new Map();
-  service;
-  original;
-  installed = false;
-  /**
-   * Register one stream's resolver for as long as that stream lives.
-   *
-   * Returns a disposer that removes exactly this stream's entry: a finishing
-   * call must not drop a concurrent call's images.
-   */
-  register(streamId, resolve12) {
-    this.streams.set(streamId, resolve12);
-    return () => {
-      if (this.streams.get(streamId) === resolve12) this.streams.delete(streamId);
-    };
-  }
-  /** Whether any stream currently holds images here. */
-  get size() {
-    return this.streams.size;
-  }
-  /**
-   * Patch the service so a registered id resolves from memory.
-   *
-   * Idempotent: a second call keeps the first patch, because the original
-   * method to restore is the one captured before any patching.
-   */
-  install(attachments) {
-    if (this.installed) return;
-    const original = attachments?.readImageRequest;
-    if (attachments === void 0 || typeof original !== "function") return;
-    this.installed = true;
-    this.service = attachments;
-    this.original = original;
-    attachments.readImageRequest = (ref, target3, signal) => {
-      signal?.throwIfAborted();
-      const borrowed = this.resolve(String(ref?.attachmentId ?? ""));
-      if (borrowed === void 0) return original.call(attachments, ref, target3, signal);
-      return Promise.resolve({
-        attachment: ref,
-        data: borrowed.data,
-        mediaType: borrowed.mediaType,
-        bytes: borrowed.bytes,
-        width: ref.width !== void 0 && ref.width > 0 ? ref.width : 1,
-        height: ref.height !== void 0 && ref.height > 0 ? ref.height : 1,
-        depth: "uchar",
-        space: "srgb",
-        hasAlpha: false,
-        variantId: `ephemeral:${ref.attachmentId}`
-      });
-    };
-  }
-  /** Undo the patch and drop every stream. Safe to call more than once. */
-  dispose() {
-    if (this.service !== void 0 && this.original !== void 0) {
-      this.service.readImageRequest = this.original;
-    }
-    this.service = void 0;
-    this.original = void 0;
-    this.installed = false;
-    this.streams.clear();
-  }
-  resolve(attachmentId) {
-    for (const entry of this.streams.values()) {
-      const hit = entry(attachmentId);
-      if (hit !== void 0) return hit;
-    }
-    return void 0;
-  }
-};
-
 // packages/plugin/src/model-share/host.ts
 var ROUTE_SEPARATOR = "::";
 var MAX_BUFFERED_BYTES = 512 * 1024;
@@ -128847,10 +128774,7 @@ var ModelShareHost = class {
     this.deviceId = deviceId;
     this.concurrency = concurrency;
     this.controlAllowed = controlAllowed;
-    if (attachments !== void 0) {
-      this.attachments = new EphemeralAttachmentBridge();
-      this.attachments.install(attachments);
-    }
+    this.attachments = attachments;
   }
   streams = /* @__PURE__ */ new Map();
   pending = /* @__PURE__ */ new Map();
@@ -128863,13 +128787,6 @@ var ModelShareHost = class {
   attachIntents = /* @__PURE__ */ new Map();
   revocationEpoch = 0;
   closed = false;
-  /**
-   * Serves this connection's borrowed images to providers.
-   *
-   * `undefined` when this machine has no attachment service to wrap, in which
-   * case images are refused rather than silently dropped.
-   */
-  attachments;
   /** `model.share.attach` — stage one image in memory for a single request. */
   async attach(deviceId, params) {
     const revokeEpoch = this.revocationEpoch;
@@ -130386,6 +130303,84 @@ function describeStore(store) {
   return lines.join("\n");
 }
 
+// packages/plugin/src/model-share/ephemeral-store.ts
+var EphemeralAttachmentBridge = class {
+  /** Per-stream resolvers, keyed by the stream they were registered for. */
+  streams = /* @__PURE__ */ new Map();
+  service;
+  original;
+  installed = false;
+  /**
+   * Register one stream's resolver for as long as that stream lives.
+   *
+   * Returns a disposer that removes exactly this stream's entry: a finishing
+   * call must not drop a concurrent call's images.
+   */
+  register(streamId, resolve12) {
+    this.streams.set(streamId, resolve12);
+    return () => {
+      if (this.streams.get(streamId) === resolve12) this.streams.delete(streamId);
+    };
+  }
+  /** Whether any stream currently holds images here. */
+  get size() {
+    return this.streams.size;
+  }
+  /**
+   * Patch the service so a registered id resolves from memory.
+   *
+   * Returns whether the wrapper is in place. `false` means this machine has no
+   * readable attachment service, which the Host must treat as "images cannot be
+   * served" — never as success, or `attach` would accept bytes nothing can read.
+   *
+   * Idempotent: a second call keeps the first patch, because the original method
+   * to restore is the one captured before any patching.
+   */
+  install(attachments) {
+    if (this.installed) return true;
+    const original = attachments?.readImageRequest;
+    if (attachments === void 0 || typeof original !== "function") return false;
+    this.installed = true;
+    this.service = attachments;
+    this.original = original;
+    attachments.readImageRequest = (ref, target3, signal) => {
+      signal?.throwIfAborted();
+      const borrowed = this.resolve(String(ref?.attachmentId ?? ""));
+      if (borrowed === void 0) return original.call(attachments, ref, target3, signal);
+      return Promise.resolve({
+        attachment: ref,
+        data: borrowed.data,
+        mediaType: borrowed.mediaType,
+        bytes: borrowed.bytes,
+        width: ref.width !== void 0 && ref.width > 0 ? ref.width : 1,
+        height: ref.height !== void 0 && ref.height > 0 ? ref.height : 1,
+        depth: "uchar",
+        space: "srgb",
+        hasAlpha: false,
+        variantId: `ephemeral:${ref.attachmentId}`
+      });
+    };
+    return true;
+  }
+  /** Undo the patch and drop every stream. Safe to call more than once. */
+  dispose() {
+    if (this.service !== void 0 && this.original !== void 0) {
+      this.service.readImageRequest = this.original;
+    }
+    this.service = void 0;
+    this.original = void 0;
+    this.installed = false;
+    this.streams.clear();
+  }
+  resolve(attachmentId) {
+    for (const entry of this.streams.values()) {
+      const hit = entry(attachmentId);
+      if (hit !== void 0) return hit;
+    }
+    return void 0;
+  }
+};
+
 // packages/plugin/src/plugin-route-dispatcher.ts
 var READ_ONLY_BOT_ENDPOINTS = /* @__PURE__ */ new Set([
   "state",
@@ -131642,6 +131637,8 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
   let replacement;
   let controlRuntime;
   const lendingConcurrency = { active: 0, retained: 0, pending: 0, stagedBytes: 0 };
+  const attachmentBridge = new EphemeralAttachmentBridge();
+  let attachmentBridgeReady = false;
   let borrowCoordinator;
   let startInitialBorrowCoordinator;
   let stopLendingWatch;
@@ -131749,6 +131746,10 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
       const lendingFactory = modelShareEnabled ? (deviceId) => {
         const llm = ctx.get("llm", false);
         if (llm === void 0) return void 0;
+        if (!attachmentBridgeReady) {
+          const service = safeGetService2(ctx, "attachments") ?? safeGetService2(rootContext(ctx), "attachments");
+          attachmentBridgeReady = attachmentBridge.install(service);
+        }
         const host = new ModelShareHost(
           llm,
           activeStore,
@@ -131756,10 +131757,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
           deviceId,
           lendingConcurrency,
           isHostControlAllowed,
-          // Borrowed images are served from memory through this service, so
-          // a provider can resolve an id this machine never stored. Without
-          // it the Host refuses images instead of dropping them silently.
-          safeGetService2(ctx, "attachments") ?? safeGetService2(rootContext(ctx), "attachments")
+          attachmentBridgeReady ? attachmentBridge : void 0
         );
         modelShareHosts.add(host);
         host.setClosedHook(() => {
@@ -132017,6 +132015,8 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
         disposeVolatileUpdate?.();
       } catch {
       }
+      attachmentBridge.dispose();
+      attachmentBridgeReady = false;
       await disposeControl?.();
       await replacement?.catch(() => void 0);
       await clientRuntime?.close();

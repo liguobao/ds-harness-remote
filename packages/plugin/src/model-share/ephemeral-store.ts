@@ -96,13 +96,17 @@ export class EphemeralAttachmentBridge {
   /**
    * Patch the service so a registered id resolves from memory.
    *
-   * Idempotent: a second call keeps the first patch, because the original
-   * method to restore is the one captured before any patching.
+   * Returns whether the wrapper is in place. `false` means this machine has no
+   * readable attachment service, which the Host must treat as "images cannot be
+   * served" — never as success, or `attach` would accept bytes nothing can read.
+   *
+   * Idempotent: a second call keeps the first patch, because the original method
+   * to restore is the one captured before any patching.
    */
-  install(attachments: AttachmentServiceLike | undefined): void {
-    if (this.installed) return
+  install(attachments: AttachmentServiceLike | undefined): boolean {
+    if (this.installed) return true
     const original = attachments?.readImageRequest
-    if (attachments === undefined || typeof original !== 'function') return
+    if (attachments === undefined || typeof original !== 'function') return false
     this.installed = true
     this.service = attachments
     this.original = original
@@ -125,6 +129,7 @@ export class EphemeralAttachmentBridge {
         variantId: `ephemeral:${ref.attachmentId}`,
       })
     }
+    return true
   }
 
   /** Undo the patch and drop every stream. Safe to call more than once. */

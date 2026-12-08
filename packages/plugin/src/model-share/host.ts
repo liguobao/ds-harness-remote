@@ -275,13 +275,6 @@ export class ModelShareHost {
   private readonly attachIntents = new Map<string, { deviceId: string; abort: AbortController }>()
   private revocationEpoch = 0
   private closed = false
-  /**
-   * Serves this connection's borrowed images to providers.
-   *
-   * `undefined` when this machine has no attachment service to wrap, in which
-   * case images are refused rather than silently dropped.
-   */
-  private readonly attachments?: EphemeralAttachmentBridge
 
   constructor(
     private readonly llm: LlmLike,
@@ -291,14 +284,17 @@ export class ModelShareHost {
     private readonly deviceId: string = '',
     private readonly concurrency: HostLendingBudget = { active: 0 },
     private readonly controlAllowed: () => boolean = () => true,
-    /** Mounted attachment service; wrapped so borrowed ids resolve from memory. */
-    attachments?: Parameters<EphemeralAttachmentBridge['install']>[0],
-  ) {
-    if (attachments !== undefined) {
-      this.attachments = new EphemeralAttachmentBridge()
-      this.attachments.install(attachments)
-    }
-  }
+    /**
+     * Shared bridge that serves borrowed images to providers.
+     *
+     * One instance for the whole plugin lifetime, not one per connection: the
+     * attachment service is a singleton, so a per-connection wrapper would
+     * stack a new closure on every reconnect and could never be removed without
+     * tearing down the others. `undefined` when this machine has no service to
+     * wrap, in which case images are refused rather than silently dropped.
+     */
+    private readonly attachments?: EphemeralAttachmentBridge,
+  ) {}
 
   /** `model.share.attach` — stage one image in memory for a single request. */
   async attach(deviceId: string, params: unknown): Promise<{ attachmentId: string }> {
