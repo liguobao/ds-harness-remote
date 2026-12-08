@@ -583,7 +583,14 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, closed
   const { height } = useWindowDimensions()
   const [open, setOpen] = useState(false)
   const body = useRef<ScrollView>(null)
-  const pending = items.some(item => (item.kind === 'approval' || item.kind === 'question') && item.outcome === undefined)
+  // A card still waiting for the user renders outside the capped tool body:
+  // clipped inside it, the card loses its header and its submit button ends up
+  // on the scroll edge, where iOS turns a tap that drifts even slightly into a
+  // scroll and drops the press.
+  const waiting = items.filter(item => (item.kind === 'approval' || item.kind === 'question') && item.outcome === undefined)
+  const pending = waiting.length > 0
+  const waitingIds = new Set(waiting.map(item => item.id))
+  const scrollItems = pending ? items.filter(item => !waitingIds.has(item.id)) : items
   const expanded = pending || open
   const tools = items.filter((item): item is ToolActivity => item.kind === 'tool')
   const latestTool = tools.at(-1)
@@ -622,15 +629,21 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, closed
         : latestTool.state === 'failed' ? <X size={13} color={colors.danger} /> : <CircleCheck size={13} color={colors.muted} />}
       <Text style={styles.processCurrentText} numberOfLines={2}>{latestTool ? toolDisplayName(latestTool) : labels.thinking.running}{detail ? ` · ${detail}` : ''}</Text>
     </View>}
-    {expanded && <ScrollView ref={body} style={[{ maxHeight: Math.min(400, height / 2) }, styles.processScroll, running && styles.processScrollActive]} nestedScrollEnabled
-      keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-      onLayout={() => { if (running || pending) body.current?.scrollToEnd({ animated: false }) }}
-      onContentSizeChange={() => { if (pending) body.current?.scrollToEnd({ animated: false }) }}
-      contentContainerStyle={styles.processBody}>
-      {items.map(item => item.kind === 'message' && item.role === 'assistant' && !hasVisibleMessageText(item.text) && !item.images?.length
-        ? <View key={item.id} style={styles.activityReasoning}><NativeMarkdown text={item.reasoning ?? ''} /></View>
-        : <ChatItemView key={item.id} item={item} compact={item.kind === 'tool'} busyAction={busyAction} onApproval={onApproval} onQuestion={onQuestion} />)}
-    </ScrollView>}
+    {expanded && <View style={[styles.processScroll, running && styles.processScrollActive]}>
+      {scrollItems.length > 0 && <ScrollView ref={body} style={{ maxHeight: Math.min(400, height / 2) }} nestedScrollEnabled
+        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+        onLayout={() => { if (running || pending) body.current?.scrollToEnd({ animated: false }) }}
+        onContentSizeChange={() => { if (pending) body.current?.scrollToEnd({ animated: false }) }}
+        contentContainerStyle={styles.processBody}>
+        {scrollItems.map(item => item.kind === 'message' && item.role === 'assistant' && !hasVisibleMessageText(item.text) && !item.images?.length
+          ? <View key={item.id} style={styles.activityReasoning}><NativeMarkdown text={item.reasoning ?? ''} /></View>
+          : <ChatItemView key={item.id} item={item} compact={item.kind === 'tool'} busyAction={busyAction} onApproval={onApproval} onQuestion={onQuestion} />)}
+      </ScrollView>}
+      {/* Sibling of the scroll body, not a child of it: the card that is waiting
+          for the user keeps its full height and never puts its submit button on
+          a scroll edge. */}
+      {waiting.map(item => <ChatItemView key={item.id} item={item} compact={false} busyAction={busyAction} onApproval={onApproval} onQuestion={onQuestion} />)}
+    </View>}
   </View>
 })
 
