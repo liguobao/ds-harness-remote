@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as remotePlugin from '../src/index.js'
 import type { Config } from '../src/config.js'
 import type { ControlRouteHandler } from '../src/control-route.js'
-import { remoteToolsSummary } from '../src/remote-tools.js'
 
 const directories: string[] = []
 const disabledAgentDomains = { codex: { enabled: false }, acp: { enabled: false } }
@@ -828,78 +827,6 @@ describe('Cordis plugin lifecycle', () => {
             await wsFiber.dispose()
             await vi.waitFor(() => expect(rpcMounts).toBe(1), LIFECYCLE_WAIT_OPTIONS)
           }
-        } finally {
-          await fiber.dispose()
-          await ctx.fiber.dispose()
-        }
-      },
-    })))
-  }, 15_000)
-
-  it('reports live remoteToolsSummary registration state across lifecycle configurations', async () => {
-    const { runScenarios } = await import('../../../scripts/test-scenarios.mjs')
-    const expectedSummary = remoteToolsSummary()
-    await runScenarios([
-      { name: 'enabled-with-tools', enabled: true, remoteToolsEnabled: true, provideTools: true, expectedRegistered: true },
-      { name: 'enabled-without-tools', enabled: true, remoteToolsEnabled: true, provideTools: false, expectedRegistered: false },
-      { name: 'remote-tools-disabled', enabled: true, remoteToolsEnabled: false, provideTools: true, expectedRegistered: false },
-      { name: 'plugin-disabled', enabled: false, remoteToolsEnabled: true, provideTools: true, expectedRegistered: false },
-    ].map(scenario => ({
-      name: scenario.name,
-      run: async () => {
-        const dshHome = await mkdtemp(join(tmpdir(), `dsh-remote-tools-summary-${scenario.name}-`))
-        directories.push(dshHome)
-        vi.stubEnv('DSH_HOME', dshHome)
-
-        let handler: ControlRouteHandler | undefined
-        const registeredTools: string[] = []
-        const ctx = new Context()
-        ctx.provide('settings', settings({
-          enabled: scenario.enabled,
-          remoteTools: { enabled: scenario.remoteToolsEnabled },
-        }))
-        ctx.provide('typertGateway', typertGateway())
-        ctx.provide('connection', {
-          rpc: {
-            handle: (_ch: string, fn: ControlRouteHandler) => {
-              handler = fn
-              return async () => undefined
-            },
-          },
-        } as never)
-        if (scenario.provideTools) {
-          ctx.provide('tools', {
-            register: (tool: { name: string }) => {
-              registeredTools.push(tool.name)
-              return () => undefined
-            },
-          } as never)
-        }
-
-        const fiber = await ctx.plugin(remotePlugin, {
-          ...disabledAgentDomains,
-          enabled: scenario.enabled,
-          remoteTools: { enabled: scenario.remoteToolsEnabled },
-        })
-        try {
-          await vi.waitFor(() => {
-            expect(handler).toBeDefined()
-            if (scenario.expectedRegistered) {
-              expect(registeredTools).toHaveLength(expectedSummary.toolCount)
-            }
-          }, LIFECYCLE_WAIT_OPTIONS)
-          if (!scenario.expectedRegistered) {
-            expect(registeredTools).toHaveLength(0)
-          }
-          await expect(handler!('settings.get', {}, new AbortController().signal)).resolves.toMatchObject({
-            ok: true,
-            value: {
-              remoteToolsSummary: {
-                ...expectedSummary,
-                registered: scenario.expectedRegistered,
-              },
-            },
-          })
         } finally {
           await fiber.dispose()
           await ctx.fiber.dispose()

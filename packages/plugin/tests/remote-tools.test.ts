@@ -1,7 +1,6 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { ClientModeRuntime } from '../src/client-runtime.js'
@@ -11,13 +10,7 @@ import { resolveConfig } from '../src/config.js'
 import { IdentityStore } from '../src/identity-store.js'
 import { SafeLogger } from '../src/logging.js'
 import type { ClientServerApi } from '../src/server-api.js'
-import {
-  installRemoteDiscoveryTools,
-  remoteDiscoveryTools,
-  remoteSessionTools,
-  remoteToolsSummary,
-  type RemoteDiscoveryClient,
-} from '../src/remote-tools.js'
+import { remoteDiscoveryTools, type RemoteDiscoveryClient } from '../src/remote-tools.js'
 
 const cleanups: Array<() => Promise<unknown>> = []
 async function cleanup() {
@@ -136,52 +129,5 @@ describe('Remote discovery authority and lifecycle', () => {
       expect(close).toHaveBeenCalledOnce()
       expect(rpc).not.toHaveBeenCalled()
     } })), cleanup)
-  })
-
-  it('computes dynamic remoteToolsSummary matching projected schemas and isolates returned copies', () => {
-    const definitions = [...remoteDiscoveryTools(() => undefined), ...remoteSessionTools(() => undefined)]
-    const projected = definitions.map(({ name, description, parameters }) => ({ name, description, parameters }))
-    const first = remoteToolsSummary()
-    expect(first).toEqual({
-      toolCount: projected.length,
-      schemaChars: JSON.stringify(projected).length,
-    })
-    first.toolCount = 0
-    first.schemaChars = 0
-    expect(remoteToolsSummary()).toEqual({
-      toolCount: projected.length,
-      schemaChars: JSON.stringify(projected).length,
-    })
-  })
-
-  it('tracks live registered tool counts through installRemoteDiscoveryTools effects', async () => {
-    const counts: number[] = []
-    const registered: string[] = []
-    const disposed: string[] = []
-    const ctx = new Context()
-    ctx.provide('tools', {
-      register(definition: { name: string }) {
-        registered.push(definition.name)
-        return () => { disposed.push(definition.name) }
-      },
-    } as never)
-    const fiber = await ctx.plugin({
-      name: 'test-remote-tools',
-      apply(pluginCtx: Context) {
-        installRemoteDiscoveryTools(pluginCtx, () => undefined, count => { counts.push(count) })
-      },
-    })
-    const expectedTotal = remoteToolsSummary().toolCount
-    try {
-      await vi.waitFor(() => {
-        expect(registered).toHaveLength(expectedTotal)
-      })
-      expect(counts.at(-1)).toBe(expectedTotal)
-    } finally {
-      await fiber.dispose()
-      await ctx.fiber.dispose()
-    }
-    expect(disposed).toHaveLength(expectedTotal)
-    expect(counts.at(-1)).toBe(0)
   })
 })

@@ -164,7 +164,6 @@ export function apply(ctx: Context, entry: EntryConfig | ConfigShape | undefined
           undefined,
           true,
           pendingLogStore,
-          () => false,
         )
         const failure = storageError ?? configError
         if (failure !== undefined) {
@@ -248,7 +247,6 @@ async function activate(
       undefined,
       storageAvailable,
       logStore,
-      () => false,
     )
     control.setStartupFailure(failure, { storageAvailable })
     mountControlEffect(ctx, control, connection, logStore, logger, 'ds-harness-remote startup failure control')
@@ -284,7 +282,6 @@ async function activate(
         undefined,
         true,
         logStore,
-        () => false,
       )
       if (initialStorageError !== undefined) {
         logger.error('Remote plugin startup failed', safeStartupError(initialStorageError))
@@ -326,7 +323,6 @@ async function activate(
   let startup: Promise<void> | undefined
   let replacement: Promise<{ client: ClientModeRuntime | undefined; host: HostPluginRuntime }> | undefined
   let controlRuntime: PluginControlRuntime | undefined
-  let remoteToolsRegisteredCount = 0
   try {
     const nativeTypertGateway = ctx.get('typertGateway') as TypertGatewayLike
     // Only the authenticated ConnectionController callback creates per-connection
@@ -508,7 +504,6 @@ async function activate(
           pluginUpgrade,
           true,
           logStore,
-          () => remoteToolsRegisteredCount > 0,
         )
     if (initialStorageError !== undefined) {
       controlRuntime?.setStartupFailure(initialStorageError, { storageAvailable: false })
@@ -575,13 +570,7 @@ async function activate(
       await logStore.flush()
     }
   }, 'ds-harness-remote lifecycle')
-  if (config.remoteTools?.enabled) {
-    installRemoteDiscoveryTools(
-      ctx,
-      () => closed || !clientActive ? undefined : clientRuntime,
-      count => { remoteToolsRegisteredCount = count },
-    )
-  }
+  if (config.remoteTools?.enabled) installRemoteDiscoveryTools(ctx, () => closed || !clientActive ? undefined : clientRuntime)
 }
 
 function mountControlEffect(

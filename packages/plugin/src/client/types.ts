@@ -277,11 +277,6 @@ export interface PluginSettingsView {
     code: string
     message: string
   }
-  remoteToolsSummary?: {
-    toolCount: number
-    schemaChars: number
-    registered: boolean
-  }
 }
 
 export type PluginLogLevel = 'debug' | 'info' | 'warn' | 'error'

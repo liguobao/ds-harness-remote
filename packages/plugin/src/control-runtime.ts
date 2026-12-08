@@ -32,7 +32,6 @@ import { isValidAcpBackendId } from './acp/method-policy.js'
 import { defaultCheckExecutable, installOrConfigureBackend, isBuiltinAcpBackend, lookupSystemPath } from './acp/backend-installer.js'
 import type { AcpAuthDiagnostic } from '@dsh-remote/protocol'
 import type { HostLogSnapshot, HostLogStore, PluginLogFilter } from './host-log-store.js'
-import { remoteToolsSummary } from './remote-tools.js'
 
 export interface PluginSettingsView {
   config: Config
@@ -56,11 +55,6 @@ export interface PluginSettingsView {
   startupError?: {
     code: string
     message: string
-  }
-  remoteToolsSummary?: {
-    toolCount: number
-    schemaChars: number
-    registered: boolean
   }
 }
 
@@ -95,7 +89,6 @@ export class PluginControlRuntime {
   private serverSwitchFlight?: Promise<PluginSettingsView>
   private startupFailure?: unknown
   private storageAvailable = true
-  private readonly initialRemoteToolsEnabled: boolean
 
   setStartupFailure(error: unknown, options?: { storageAvailable?: boolean }): void {
     this.startupFailure = error
@@ -136,10 +129,7 @@ export class PluginControlRuntime {
     },
     private readonly useDefaultStorage = false,
     private readonly logStore?: HostLogStore,
-    private readonly readRemoteToolsRegistered?: () => boolean,
-  ) {
-    this.initialRemoteToolsEnabled = config.enabled && config.remoteTools?.enabled !== false
-  }
+  ) {}
 
   register(connection: HostConnectionHandle, webServer?: HostWebServerLike): () => Promise<void> {
     const statusStream = new ControlStatusStream(() => this.streamStatus())
@@ -854,10 +844,6 @@ export class PluginControlRuntime {
       applies: 'restart',
       associations,
       acpAvailability: Object.fromEntries((config.acp?.backends ?? []).map(item => [item.id, backendCommandAvailable(item.id, item.command ?? '')])),
-      remoteToolsSummary: {
-        ...remoteToolsSummary(),
-        registered: this.readRemoteToolsRegistered?.() ?? this.initialRemoteToolsEnabled,
-      },
       ...(acpDiagnostics === undefined || Object.keys(acpDiagnostics).length === 0 ? {} : { acpDiagnostics }),
       ...(association === undefined ? {} : { association }),
       ...(this.startupFailure === undefined ? {} : {
