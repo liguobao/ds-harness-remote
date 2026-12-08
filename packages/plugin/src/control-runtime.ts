@@ -26,10 +26,10 @@ import { registerControlRoute, type HostWebServerLike } from './control-route.js
 import { ControlStatusStream } from './control-stream.js'
 import type { PluginUpdateSnapshot } from './update-check.js'
 import type { PluginSelfUpdateResult } from './plugin-self-update.js'
-import { codexBinaryCandidates } from './codex/domain.js'
+import { codexBinaryCandidates, codexBinaryCandidatesAsync } from './codex/domain.js'
 import { cursorBinaryCandidates } from './acp/gateway.js'
 import { isValidAcpBackendId } from './acp/method-policy.js'
-import { defaultCheckExecutable, installOrConfigureBackend, isBuiltinAcpBackend, lookupSystemPath } from './acp/backend-installer.js'
+import { defaultCheckExecutable, defaultCheckExecutableAsync, installOrConfigureBackend, isBuiltinAcpBackend, lookupSystemPath, lookupSystemPathAsync } from './acp/backend-installer.js'
 import type { AcpAuthDiagnostic } from '@dsh-remote/protocol'
 import type { HostLogSnapshot, HostLogStore, PluginLogFilter } from './host-log-store.js'
 import {
@@ -1051,13 +1051,19 @@ export class PluginControlRuntime {
     const role = config.role === 'client' ? 'client' : 'host'
     const association = associations[role]
     const acpDiagnostics = this.host?.acpDiagnostics?.()
+    const acpAvailabilityEntries = await Promise.all(
+      (config.acp?.backends ?? []).map(async item => [
+        item.id,
+        await backendCommandAvailableAsync(item.id, item.command ?? ''),
+      ] as const),
+    )
     return {
       config,
       deviceName: hostname(),
       writable: this.settings !== undefined,
       applies: 'restart',
       associations,
-      acpAvailability: Object.fromEntries((config.acp?.backends ?? []).map(item => [item.id, backendCommandAvailable(item.id, item.command ?? '')])),
+      acpAvailability: Object.fromEntries(acpAvailabilityEntries),
       ...(acpDiagnostics === undefined || Object.keys(acpDiagnostics).length === 0 ? {} : { acpDiagnostics }),
       ...(association === undefined ? {} : { association }),
       ...(this.startupFailure === undefined ? {} : {
@@ -1140,13 +1146,17 @@ export class PluginControlRuntime {
   }
 }
 
-function backendCommandAvailable(backend: string, command: string): boolean {
+async function backendCommandAvailableAsync(backend: string, command: string): Promise<boolean> {
   if (!command || typeof command !== 'string' || command.trim().length === 0) return false
   const trimmed = command.trim()
-  if (defaultCheckExecutable(trimmed)) return true
-  const candidates = backend === 'codex' ? codexBinaryCandidates(trimmed)
+  if (await defaultCheckExecutableAsync(trimmed)) return true
+  const candidates = backend === 'codex' ? await codexBinaryCandidatesAsync(trimmed)
     : backend === 'cursor' || backend === 'antigravity' || backend === 'opencode' || backend === 'kimi' ? cursorBinaryCandidates(trimmed) : [trimmed]
-  return candidates.some(candidate => defaultCheckExecutable(candidate) || (!hasPathSeparator(candidate) && commandAvailable(candidate)))
+  for (const candidate of candidates) {
+    if (await defaultCheckExecutableAsync(candidate)) return true
+    if (!hasPathSeparator(candidate) && await lookupSystemPathAsync(candidate) !== undefined) return true
+  }
+  return false
 }
 
 function hasPathSeparator(command: string): boolean {

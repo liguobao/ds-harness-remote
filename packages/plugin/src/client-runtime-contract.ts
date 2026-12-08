@@ -15,6 +15,8 @@ export interface ConnectedRemote {
   transport: AdaptiveTransport
   features: RemoteHostFeatures
   progressRunId: number
+  gatewayBaseUrl?: string
+  parallelConnections?: boolean
   clientVersion?: string
   harnessVersion?: string
 }

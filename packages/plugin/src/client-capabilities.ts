@@ -58,8 +58,7 @@ export async function probeRemoteHostFeatures(
   const remoteGateway = remoteV3 || remoteV1
   const anyCustomAcp = workspaceTypes?.some(type => type.available && type.id !== 'codex' && type.id !== 'harness')
     || value.capabilities.some(cap => cap.startsWith('agent.acp.') && cap.endsWith('.v1') && cap !== 'agent.acp.v1' && cap !== 'agent.acp.transfer.v1' && cap !== 'agent.acp.workspace-files.v1' && cap !== 'agent.acp.terminal.v1' && cap !== 'agent.acp.history.page.v1' && cap !== ACP_SESSION_TOOLS_CAPABILITY)
-  const modelShare = capabilities.has(MODEL_SHARE_CAPABILITY)
-  if (!remoteGateway && !codex && !cursor && !antigravity && !pi && !opencode && !claude && !hermes && !kimi && !anyCustomAcp && !modelShare) {
+  if (!remoteGateway && !codex && !cursor && !antigravity && !pi && !opencode && !claude && !hermes && !kimi && !anyCustomAcp && !capabilities.has(MODEL_SHARE_CAPABILITY)) {
     throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The remote Host exposes no supported Harness transport.')
   }
   return {

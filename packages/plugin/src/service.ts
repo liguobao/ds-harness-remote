@@ -24,6 +24,7 @@ import {
   readHarnessDistributionVersion,
 } from './harness-version.js'
 import type { SafeLogger } from './logging.js'
+import type { ModelShareHost } from './model-share/host.js'
 import { RpcRouter } from './rpc-router.js'
 import {
   HostServerApi,
@@ -51,15 +52,12 @@ import { acpBackendLabel } from './acp/virtual-catalog.js'
 import type { AuthenticatedPeerChannel } from './types.js'
 import { CodexRemoteDomain } from './codex/domain.js'
 import { AcpGateway, StdioAcpAdapter } from './acp.js'
-import { execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
 import type { CodexPeerBridge, PublishCodexFrame } from './codex/peer-bridge.js'
 import { AcpRemoteGateway } from './acp/gateway.js'
+import { BackendProbeCache } from './acp/backend-probe-cache.js'
 import { AcpWorkspaceStore } from './acp/workspace-store.js'
 import type { AcpPeerBridge, PublishAcpFrame } from './acp/peer-bridge.js'
 import { RpcError, workspaceFileFailure } from './safe-error.js'
-// Type-only: the lending host is constructed by the caller.
-import type { ModelShareHost } from './model-share/host.js'
 import { CodexWorkspaceBridge, CodexWorkspaceState, type RemoteTerminalSpawner } from './codex-workspace-bridge.js'
 
 export interface HostConnectedClient {
@@ -105,8 +103,10 @@ export class HostPluginRuntime {
   private readonly turnDiff: WorkspaceTurnDiffStore
   private readonly attention: HostAttentionTracker
   private readonly sessionListCache?: HostSessionListCache
+  private readonly probeCache: BackendProbeCache
   private readonly codex: CodexRemoteDomain
   private readonly acp: AcpRemoteGateway
+  private acpStartImmediate?: ReturnType<typeof setImmediate>
   private readonly codexWorkspaceState = new CodexWorkspaceState(key => TerminalPolicy.releaseOwner(this.terminalOwners, key))
   /**
    * Host-wide async compaction registry. It deliberately lives on the runtime,
@@ -135,10 +135,9 @@ export class HostPluginRuntime {
     resolveDshWeb?: () => DshWebRuntime | undefined,
     private readonly codexStartupGraceMs: number = CODEX_STARTUP_GRACE_MS,
     attachmentHostPath?: (ref: MessageFileAttachment) => string | undefined,
-    // appended after upstream's last parameter; the
-    // call site passes it positionally, so dropping it shifts every argument.
-    // Lending factory. Resolved lazily so a Host without the
-    // `llm` service simply lends nothing instead of failing to start.
+    fullAccessPresetEnabled?: () => boolean,
+    // Lending factory. Resolved lazily so a Host without the `llm` service
+    // simply lends nothing instead of failing to start.
     private readonly modelShareFactory?: (deviceId: string) => ModelShareHost | undefined,
   ) {
     this.terminalEnabled = config.terminal.enabled
@@ -165,6 +164,7 @@ export class HostPluginRuntime {
       logger,
       turnDiff: this.turnDiff,
     })
+    this.probeCache = BackendProbeCache.inDirectory(identities?.directory)
     this.codex = new CodexRemoteDomain(
       config.codex,
       logger,
@@ -176,6 +176,7 @@ export class HostPluginRuntime {
       this.attention,
       this.detachedApprovalBudget,
       this.turnDiff,
+      this.probeCache,
     )
     this.acp = new AcpRemoteGateway(
       config.acp ?? { enabled: false, backends: [] },
@@ -189,6 +190,7 @@ export class HostPluginRuntime {
       this.attention,
       this.detachedApprovalBudget,
       this.turnDiff,
+      this.probeCache,
     )
     // Each operation runs on its own owner Peer minted from the Host gateway,
     // so its lifetime is independent of the client connection that submitted it.
@@ -260,6 +262,7 @@ export class HostPluginRuntime {
             this.sessionListCache,
             this.turnDiff,
             { mode: context.transportMode, member: context.memberRelayUpload },
+            fullAccessPresetEnabled,
           )
         : undefined
       const codex = this.codex.createPeer(
@@ -343,8 +346,6 @@ export class HostPluginRuntime {
           event => send(createEvent('attention.follow.event', event)),
         ),
         context.enableLargeSecureMessages,
-        // Lending is per-connection because the grant check
-        // needs the authenticated peer device id.
         this.modelShareFactory?.(context.peerDeviceId),
       )
     }, this.logger)
@@ -395,23 +396,19 @@ export class HostPluginRuntime {
   async start(): Promise<void> {
     if (this.closed) throw new Error('remote runtime is closed')
     this.identity = await this.identities.loadOrCreate(this.config.deviceName)
+    if (this.closed) return
     this.serverApi?.bindIdentity(this.identity)
     await this.serverApi?.loadStoredPolicy()
+    if (this.closed) return
     this.logger.info('host identity ready', {
       deviceId: shortId(this.identity.deviceId),
       fingerprint: this.identity.fingerprint,
       server: this.config.serverUrl ?? 'not configured',
     })
-    const timedOut = await waitForStartupGrace(this.codex.start(), this.codexStartupGraceMs)
-    if (timedOut) {
-      this.logger.info('Codex initialization continuing in background after startup grace')
-    }
-    void this.acp.start().catch(() => {
-      this.logger.warn('ACP background initialization failed', { code: 'ACP_START_FAILED' })
-    })
     let attentionHarnessVersion = this.harnessVersion
     if (this.serverApi !== undefined) {
       this.harnessVersion = await this.readHarnessVersion()
+      if (this.closed) return
       attentionHarnessVersion = this.harnessVersion
       this.serverApi.setHarnessVersion(this.harnessVersion)
       this.initializePairing()
@@ -426,9 +423,28 @@ export class HostPluginRuntime {
       }
     } else if (this.localGateway?.supportsCarrier === true && attentionHarnessVersion === undefined) {
       attentionHarnessVersion = await readHarnessDistributionVersion()
+      if (this.closed) return
     }
     this.attention.start(attentionHarnessVersion)
     this.attention.startBotFeed()
+    const timedOut = await waitForStartupGrace(
+      () => (this.closed ? Promise.resolve() : this.codex.start()),
+      this.codexStartupGraceMs,
+    )
+    if (this.closed) return
+    if (timedOut) {
+      this.logger.info('Codex initialization continuing in background after startup grace')
+    }
+    if (!this.closed) {
+      if (this.acpStartImmediate !== undefined) clearImmediate(this.acpStartImmediate)
+      this.acpStartImmediate = setImmediate(() => {
+        this.acpStartImmediate = undefined
+        if (this.closed) return
+        void this.acp.start().catch(() => {
+          this.logger.warn('ACP background initialization failed', { code: 'ACP_START_FAILED' })
+        })
+      })
+    }
   }
 
   attentionTracker(): HostAttentionTracker {
@@ -443,6 +459,7 @@ export class HostPluginRuntime {
   acceptAuthenticatedPeer(channel: AuthenticatedPeerChannel): Promise<void> {
     this.currentIdentity()
     this.codex.tryRecoverOnDemand()
+    this.acp.tryRecoverOnDemand()
     return this.connections.accept(channel)
   }
 
@@ -514,7 +531,8 @@ export class HostPluginRuntime {
     if (this.serverConnection === undefined) {
       throw new ServerApiError('SERVER_NOT_CONFIGURED', 'Configure serverUrl before reconnecting.', false)
     }
-    this.codex.tryRecoverOnDemand()
+    this.codex.tryRecoverOnDemand({ bypassNegativeCache: true })
+    this.acp.tryRecoverOnDemand({ bypassNegativeCache: true })
     this.serverConnection.reconnect()
   }
 
@@ -677,6 +695,10 @@ export class HostPluginRuntime {
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
+    if (this.acpStartImmediate !== undefined) {
+      clearImmediate(this.acpStartImmediate)
+      this.acpStartImmediate = undefined
+    }
     this.pairing?.close()
     this.turnDiff.close()
     await this.attention.close()
@@ -853,15 +875,6 @@ export class HostPluginRuntime {
     return types
   }
 
-  private acpAvailable(command: string): boolean {
-    if (command === 'opencode') {
-      try {
-        if (existsSync('/usr/local/bin/opencode') || existsSync('/var/lib/dsh/.opencode/bin/opencode')) return true
-      } catch {}
-    }
-    try { execFileSync(process.platform === 'win32' ? 'where' : 'which', [command], { stdio: 'ignore', windowsHide: true }); return true } catch { return false }
-  }
-
   private requireLocalCodexPeer(): CodexPeerBridge {
     if (!this.codex.isAvailable()) {
       throw new RpcError('CODEX_UNAVAILABLE', 'Local CodeX is disabled or unavailable on this Host.')
@@ -903,32 +916,37 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-async function waitForStartupGrace(promise: Promise<void>, graceMs: number): Promise<boolean> {
+async function waitForStartupGrace(startTask: () => Promise<void>, graceMs: number): Promise<boolean> {
   if (graceMs <= 0) {
-    void promise.catch(() => undefined)
+    setImmediate(() => {
+      void Promise.resolve().then(startTask).catch(() => undefined)
+    })
     return true
   }
   let settledByTimer = false
   let timer: ReturnType<typeof setTimeout> | undefined
-  const guarded = promise.then(
-    () => false,
-    error => {
-      if (settledByTimer) return true
-      throw error
-    },
-  )
+  let immediate: ReturnType<typeof setImmediate> | undefined
   try {
-    return await Promise.race([
-      guarded,
-      new Promise<boolean>(resolve => {
-        timer = setTimeout(() => {
-          settledByTimer = true
-          resolve(true)
-        }, graceMs)
-        timer.unref?.()
-      }),
-    ])
+    return await new Promise<boolean>((resolve, reject) => {
+      timer = setTimeout(() => {
+        settledByTimer = true
+        resolve(true)
+      }, graceMs)
+      timer.unref?.()
+      immediate = setImmediate(() => {
+        Promise.resolve().then(startTask).then(
+          () => {
+            if (!settledByTimer) resolve(false)
+          },
+          error => {
+            if (settledByTimer) return
+            reject(error)
+          },
+        )
+      })
+    })
   } finally {
     if (timer !== undefined) clearTimeout(timer)
+    if (immediate !== undefined) clearImmediate(immediate)
   }
 }

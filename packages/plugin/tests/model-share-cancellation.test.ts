@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest'
 import { ModelShareHost, type LlmLike } from '../src/model-share/host.js'
 import { RemoteModelAdapter } from '../src/model-share/adapter.js'
 import { DEFAULT_STORE, type ModelShareStoreFile } from '../src/model-share/settings-store.js'
+import { EphemeralAttachmentBridge } from '../src/model-share/ephemeral-store.js'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
 
 function deferred() {
@@ -79,7 +80,9 @@ it('a borrower abort during a delayed text open stops the Host before dispatch',
       beginRead()
     }),
   } as unknown as ModelShareStoreFile
-  const host = new ModelShareHost(llm as never, store)
+  const bridge = new EphemeralAttachmentBridge()
+  bridge.install({ readImageRequest: async () => { throw new Error('not used') } })
+  const host = new ModelShareHost(llm as never, store, undefined, 'peer-1', { active: 0 }, () => true, bridge)
   let closeCount = 0
   const adapter = new RemoteModelAdapter({
     hostId: 'lender', hostName: 'Lender', models: () => [], list: async () => ({ enabled: true, models: [] }),
@@ -123,7 +126,9 @@ it('a cancelled attachment is not staged after its store read resumes', async ()
     resolveModelInfo: async (_provider: string, model: string) => ({ id: model }),
     async *stream() {},
   }
-  const host = new ModelShareHost(llm, store)
+  const cancelBridge = new EphemeralAttachmentBridge()
+  cancelBridge.install({ readImageRequest: async () => { throw new Error('not used') } })
+  const host = new ModelShareHost(llm, store, undefined, 'peer-1', { active: 0 }, () => true, cancelBridge)
   try {
     const streamId = 'cancelled-image'
     const attach = host.attach('borrower', {

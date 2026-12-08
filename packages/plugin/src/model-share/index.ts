@@ -4,8 +4,18 @@
  * Model sharing is wired into the plugin runtime and uses the shared protocol.
  */
 export {
+  MODEL_SHARE_ATTACH_MAX_BASE64,
+  MODEL_SHARE_ATTACH_MAX_BYTES,
+  MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES,
   MODEL_SHARE_CAPABILITY,
+  MODEL_SHARE_FAILURE_CODES,
+  MODEL_SHARE_FAILURE_LIMITS,
   MODEL_SHARE_METHODS,
+  modelShareChunkResponseSchema,
+  modelShareCloseResponseSchema,
+  modelShareFailureSchema,
+  modelShareListResponseSchema,
+  modelShareOpenResponseSchema,
   type ModelShareMethod,
   type SharedModel,
 } from './protocol.js'

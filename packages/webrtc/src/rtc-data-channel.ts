@@ -470,8 +470,8 @@ export class RtcDataChannelTransport {
     }
     this.channel = channel
     channel.binaryType = 'arraybuffer'
-    channel.onopen = () => {
-      if (this.closed || this.opened || this.opening) return
+    const markChannelOpen = () => {
+      if (this.closed || this.opened || this.opening || this.channel !== channel) return
       this.opening = true
       this.clearNegotiation()
       void this.resolveSelectedTransport().then(() => {
@@ -487,8 +487,13 @@ export class RtcDataChannelTransport {
         resolve?.()
       })
     }
+    channel.onopen = markChannelOpen
     channel.onmessage = event => {
-      if (this.closed || (!this.opened && !this.opening)) return
+      if (this.closed) return
+      if (!this.opened && !this.opening) {
+        if (channel.readyState !== 'open') return
+        markChannelOpen()
+      }
       const data = event.data
       const frame = typeof data === 'string' ? new TextEncoder().encode(data) : new Uint8Array(data)
       this.bytesReceived += frame.byteLength
@@ -517,6 +522,7 @@ export class RtcDataChannelTransport {
       this.failOpen(error)
       for (const handler of this.errorHandlers) handler(error)
     }
+    if (channel.readyState === 'open') markChannelOpen()
   }
 
   private async resolveSelectedTransport(): Promise<void> {

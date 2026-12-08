@@ -371,7 +371,7 @@ export function TopBar({
   )
 }
 
-export function IconButton({ label, icon: Icon, onPress, disabled = false, tint, fill, dense = false, hitSlop, filled = false, large = false }: {
+export function IconButton({ label, icon: Icon, onPress, disabled = false, tint, fill, dense = false, hitSlop, filled = false, large = false, round = false }: {
   label: string
   icon: ComponentType<{ size?: number; color?: string; fill?: string; strokeWidth?: number }>
   onPress: () => void
@@ -393,6 +393,8 @@ export function IconButton({ label, icon: Icon, onPress, disabled = false, tint,
   hitSlop?: number
   /** Solid DeepSeek-blue disc for the screen's primary action (e.g. create). */
   filled?: boolean
+  /** Elevated circular surface for standalone header controls that need a visible container. */
+  round?: boolean
 }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
@@ -409,6 +411,7 @@ export function IconButton({ label, icon: Icon, onPress, disabled = false, tint,
         dense && styles.iconButtonDense,
         inChip && styles.iconButtonInChip,
         large && styles.iconButtonLarge,
+        round && styles.iconButtonRound,
         filled && styles.iconButtonFilled,
         pressed && (filled ? styles.iconButtonFilledPressed : styles.iconButtonPressed),
         disabled && styles.disabled,
@@ -807,6 +810,7 @@ function createStyles(colors: ThemeColors) {
     iconButtonDense: { width: 40, height: 40 },
     iconButtonInChip: { width: 40, height: 40 },
     iconButtonLarge: { width: 56, height: 56 },
+    iconButtonRound: { backgroundColor: colors.elevated, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
     iconButtonPressed: { backgroundColor: colors.surfaceStrong },
     iconButtonFilled: { backgroundColor: colors.primary },
     iconButtonFilledPressed: { backgroundColor: colors.primaryPressed },

@@ -434,10 +434,6 @@ export function ChatScreen({
     Keyboard.dismiss()
     onOpenWorkspacesRef.current?.()
   }, [])
-  const handleDrawerBack = useCallback(() => {
-    Keyboard.dismiss()
-    setSessionsOpen(false)
-  }, [])
   const handleInlineDrawerClose = useCallback(() => {
     Keyboard.dismiss()
   }, [])
@@ -602,12 +598,10 @@ export function ChatScreen({
       onUnlockDismissible={inlineMode ? undefined : markConversationChosen}
       botMode={botMode}
       onBotModeChange={hasBotModeChange ? stableOnBotModeChange : undefined}
-      dismissible={inlineMode || drawerSwipeUnlocked}
       onSelectBot={handleDrawerSelectBot}
+      dismissible={inlineMode || drawerSwipeUnlocked}
       onOpenDeviceInfo={handleDrawerOpenDeviceInfo}
       onOpenWorkspaces={handleDrawerOpenWorkspaces}
-      onBack={inlineMode ? undefined : handleDrawerBack}
-      backLabel={strings.chat.backToChat}
       onClose={inlineMode ? handleInlineDrawerClose : handleOverlayDrawerClose}
       onOpenAutomationTasks={handleDrawerOpenAutomationTasks}
       onOpenPlugins={pluginsAvailable ? handleDrawerOpenPlugins : undefined}

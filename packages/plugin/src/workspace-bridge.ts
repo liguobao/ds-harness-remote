@@ -1,3 +1,4 @@
+import { tmpFileRoot } from './tmp-file-root.js'
 import { realpath, lstat, readdir, open, stat, watch } from 'node:fs/promises'
 import { isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { RpcError } from './safe-error.js'
@@ -96,7 +97,9 @@ export class WorkspaceBridge {
     const root = await this.rootFor(sessionId, signal)
     const path = typeof args.path === 'string' ? args.path : '.'
     signal.throwIfAborted()
-    const target = await this.safePath(root, path, endpoint === 'workspaceFiles/list')
+    const directory = endpoint === 'workspaceFiles/list'
+    const temp = directory ? undefined : await tmpFileRoot(path, root)
+    const target = await this.safePath(temp?.root ?? root, temp?.path ?? path, directory)
     try {
       if (endpoint === 'workspaceFiles/list') {
         const entries = await readdir(target, { withFileTypes: true })

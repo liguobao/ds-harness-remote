@@ -60,6 +60,12 @@ function getIpv6Pair(path: NonNullable<ConnectionNetworkDetails['webRtc']>) {
   return pair.success ? pair.data : undefined
 }
 
+const HEALTH_PROBE_TIMEOUT_MS = 5_000
+const SUSPENDED_PROBE_TIMEOUT_MS = 2_000
+// A health timer delayed this far past its deadline means the JS runtime was
+// suspended; the carrier it guards cannot be trusted to have survived.
+const SUSPENDED_TIMER_GAP_MS = 10_000
+
 export type MuxFrameHandler = (frame: MuxStreamFrame) => void
 export type CloseHandler = (options?: { retryable: boolean; rediscoverGateway?: boolean; lastTransport?: 'lan' | 'p2p' | 'turn' | 'relay' }) => void
 type RemoteHarnessClient = HarnessAlphaClient
@@ -113,7 +119,7 @@ export class AndroidRemoteConnection {
   private upgrader?: ClientLiveTransportUpgrader
   private connectionAttempt = 0
   private healthTimer?: ReturnType<typeof setTimeout>
-  private healthFlight?: { core: RemoteClientCore; result: Promise<boolean> }
+  private healthFlight?: { core: RemoteClientCore; result: Promise<boolean>; deadline: number }
   /** Consecutive failed health probes for the active core; reset per carrier and on success. */
   private healthCheckFailures = 0
 
@@ -629,34 +635,61 @@ export class AndroidRemoteConnection {
   }
 
   /** A locally open socket can be half-open after Android suspends networking. */
-  checkHealth(): Promise<boolean> {
+  checkHealth(timeoutMs = HEALTH_PROBE_TIMEOUT_MS): Promise<boolean> {
     const core = this.core
     if (core === undefined || !core.getStats().connected) return Promise.resolve(false)
-    if (this.healthFlight?.core === core) return this.healthFlight.result
-    const result = this.probeHealth(core)
-    this.healthFlight = { core, result }
+    const flight = this.healthFlight
+    if (flight?.core === core) {
+      // A caller with a tighter budget must not inherit the longer budget of an
+      // in-flight probe: a resume that races the periodic 5s probe still has to
+      // give up after its own 2s. Only share the result when the probe will
+      // settle within the caller's budget; otherwise settle the caller at its
+      // own deadline without disturbing the shared flight for the core.
+      return flight.deadline - Date.now() <= timeoutMs
+        ? flight.result
+        : this.raceHealthDeadline(flight.result, timeoutMs)
+    }
+    const result = this.probeHealth(core, timeoutMs)
+    this.healthFlight = { core, result, deadline: Date.now() + timeoutMs }
     void result.finally(() => {
       if (this.healthFlight?.result === result) this.healthFlight = undefined
     })
     return result
   }
 
-  private async probeHealth(core: RemoteClientCore): Promise<boolean> {
+  private raceHealthDeadline(result: Promise<boolean>, timeoutMs: number): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const deadline = new Promise<boolean>(resolve => {
+      timer = setTimeout(() => resolve(false), timeoutMs)
+    })
+    return Promise.race([result, deadline]).finally(() => {
+      if (timer !== undefined) clearTimeout(timer)
+    })
+  }
+
+  private async probeHealth(core: RemoteClientCore, timeoutMs: number): Promise<boolean> {
     try {
       // Existing authenticated, encrypted capability RPC; no new wire heartbeat.
-      await core.rpc('harness.transport.describe', {}, undefined, { timeoutMs: 5_000 })
+      await core.rpc('harness.transport.describe', {}, undefined, { timeoutMs })
       return this.core === core
     } catch {
       return false
     }
   }
 
-  private scheduleHealthCheck(core: RemoteClientCore, delayMs = 25_000): void {
+  private scheduleHealthCheck(core: RemoteClientCore, delayMs = 25_000, timeoutMs = HEALTH_PROBE_TIMEOUT_MS): void {
     this.clearHealthTimer()
+    const dueAt = Date.now() + delayMs
     this.healthTimer = setTimeout(() => {
       this.healthTimer = undefined
       if (this.core !== core) return
-      void this.checkHealth().then(healthy => {
+      // A timer that fires well past its deadline proves the JS runtime was
+      // suspended (Android screen-off freeze): the guarded socket is stale, so
+      // confirm it with a short budget instead of two full relay deadlines.
+      const probeTimeoutMs = Date.now() - dueAt >= SUSPENDED_TIMER_GAP_MS
+        ? SUSPENDED_PROBE_TIMEOUT_MS
+        : timeoutMs
+      void this.checkHealth(probeTimeoutMs).then(healthy => {
         if (this.core !== core) return
         if (healthy) {
           this.healthCheckFailures = 0
@@ -675,7 +708,7 @@ export class AndroidRemoteConnection {
           void core.close().catch(() => undefined)
         } else {
           connectionLog('health-failed', { phase: 'checking' })
-          this.scheduleHealthCheck(core, 5_000)
+          this.scheduleHealthCheck(core, 5_000, probeTimeoutMs)
         }
       })
     }, delayMs)

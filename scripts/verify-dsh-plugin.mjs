@@ -201,6 +201,16 @@ assert.doesNotMatch(
   /\bsettingsNamespace\b/,
   'Host bundle must not import the settingsNamespace helper removed by DSH alpha.2',
 )
+assert.match(
+  hostBundle,
+  /connect timed out after/,
+  'Host bundle must ship the 0.26 werift StreamTransport built-in connect timeout',
+)
+assert.doesNotMatch(
+  hostBundle,
+  /this\.connecting\.catch\(/,
+  'Host bundle must not ship the stale 0.24.4 StreamTransport auto-redial defect',
+)
 
 const clientBundle = readFileSync(join(root, 'packages/plugin/dist/client.github.js'), 'utf8')
 assert.doesNotMatch(

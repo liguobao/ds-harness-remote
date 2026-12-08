@@ -4,11 +4,6 @@ name: HarmonyOS HAP
 # Do not run untrusted fork pull requests on a self-hosted runner.
 on:
   workflow_dispatch:
-    inputs:
-      signed:
-        description: Sign with repository secrets (trusted code only)
-        type: boolean
-        default: false
   workflow_call:
 
 permissions:
@@ -51,65 +46,56 @@ jobs:
       - name: Install HarmonyOS dependencies
         run: ohpm install --all
 
-      - name: Configure unsigned validation build
-        if: github.event_name != 'workflow_dispatch' || !inputs.signed
+      - name: Disable HAP signing
         run: node scripts/inject-signing.mjs --unsigned
 
-      - name: Inject release signing material
-        if: github.event_name == 'workflow_dispatch' && inputs.signed
-        env:
-          HARMONY_SIGNING_STORE_B64: ${{ secrets.HARMONY_SIGNING_STORE_B64 }}
-          HARMONY_SIGNING_STORE_PASSWORD: ${{ secrets.HARMONY_SIGNING_STORE_PASSWORD }}
-          HARMONY_SIGNING_KEY_ALIAS: ${{ secrets.HARMONY_SIGNING_KEY_ALIAS }}
-          HARMONY_SIGNING_KEY_PASSWORD: ${{ secrets.HARMONY_SIGNING_KEY_PASSWORD }}
-          HARMONY_SIGNING_CERT_B64: ${{ secrets.HARMONY_SIGNING_CERT_B64 }}
-          HARMONY_SIGNING_PROFILE_B64: ${{ secrets.HARMONY_SIGNING_PROFILE_B64 }}
+      - name: Build unsigned release and debug HAPs
         run: |
-          umask 077
-          export HARMONY_SIGNING_SOURCE_DIR="$HOME/.config/dsh-remote/harmony-signing"
-          node scripts/inject-signing.mjs
-
-      - name: Build release HAP
-        run: |
-          hvigorw --no-daemon assembleHap -p product=default -p buildMode=release
-          mkdir -p build/ci/release
-          cp entry/build/default/outputs/default/*.hap build/ci/release/
-
-      - name: Build hdc sideload HAP
-        run: |
-          hvigorw --no-daemon assembleHap -p product=default -p buildMode=debug
-          mkdir -p build/ci/sideload
-          cp entry/build/default/outputs/default/*.hap build/ci/sideload/
+          outputs=entry/build/default/outputs/default
+          for mode in release debug; do
+            rm -rf "$outputs" "build/ci/$mode"
+            hvigorw --no-daemon assembleHap -p product=default -p buildMode="$mode"
+            haps=("$outputs"/*-unsigned.hap)
+            test "${#haps[@]}" -eq 1 && test -f "${haps[0]}" || exit 1
+            mkdir -p "build/ci/$mode"
+            cp "${haps[0]}" "build/ci/$mode/"
+          done
 
       - name: Upload HAP artifact
         uses: actions/upload-artifact@v4
         with:
           name: harmony-hap
           path: |
-            apps/harmony/build/ci/release/*.hap
-            apps/harmony/build/ci/sideload/*.hap
+            apps/harmony/build/ci/release/*-unsigned.hap
+            apps/harmony/build/ci/debug/*-unsigned.hap
           if-no-files-found: error
 
-      - name: Stage unsigned release HAP
+      - name: Stage unsigned HAPs for release
         if: github.event_name == 'push'
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           mkdir -p build/release-assets
-          haps=(build/ci/release/*-unsigned.hap)
-          test "${#haps[@]}" -eq 1 && test -f "${haps[0]}"
-          cp "${haps[0]}" "build/release-assets/dsh-remote-harmony-${RELEASE_TAG}-unsigned.hap"
+          for mode in release debug; do
+            haps=(build/ci/"$mode"/*-unsigned.hap)
+            test "${#haps[@]}" -eq 1 && test -f "${haps[0]}" || exit 1
+            suffix=
+            if [ "$mode" = debug ]; then
+              suffix=-debug
+            fi
+            cp "${haps[0]}" "build/release-assets/dsh-remote-harmony-${RELEASE_TAG}${suffix}-unsigned.hap"
+          done
 
       - name: Attach HAP to GitHub Release
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          files: apps/harmony/build/release-assets/*.hap
+          files: |
+            apps/harmony/build/release-assets/dsh-remote-harmony-${{ github.ref_name }}-unsigned.hap
+            apps/harmony/build/release-assets/dsh-remote-harmony-${{ github.ref_name }}-debug-unsigned.hap
           fail_on_unmatched_files: true
 
-      - name: Remove signing material and restore profile
+      - name: Restore build profile
         if: always()
-        run: |
-          rm -rf .signing
-          git restore -- build-profile.json5
+        run: git restore -- build-profile.json5

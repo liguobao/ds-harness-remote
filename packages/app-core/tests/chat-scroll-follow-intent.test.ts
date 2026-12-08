@@ -1,0 +1,560 @@
+// Regression guard for the chat list follow-intent state machine: drag/fling
+// direction, settle retries and `maintainVisibleContentPosition` at the end.
+// These are behavioural transitions, not presentation snapshots.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ChatItem, RemoteSession } from '../src/types'
+
+const hookHarness = vi.hoisted(() => {
+  let cursor = 0
+  let refSlots: Array<{ current: unknown } | undefined> = []
+  let stateSlots: Array<{ value: unknown; setter: (next: unknown) => void } | undefined> = []
+  let memoSlots: Array<{ deps?: readonly unknown[]; value: unknown } | undefined> = []
+  let effectSlots: Array<{ deps?: readonly unknown[]; cleanup?: () => void } | undefined> = []
+  let pendingEffects: Array<() => void> = []
+  let pendingLayoutEffects: Array<() => void> = []
+  let dirty = false
+
+  const depsChanged = (prev?: readonly unknown[], next?: readonly unknown[]) =>
+    prev === undefined
+    || next === undefined
+    || prev.length !== next.length
+    || prev.some((dep, i) => !Object.is(dep, next[i]))
+
+  const reset = () => {
+    for (const slot of effectSlots) slot?.cleanup?.()
+    cursor = 0
+    refSlots = []
+    stateSlots = []
+    memoSlots = []
+    effectSlots = []
+    pendingEffects = []
+    pendingLayoutEffects = []
+    dirty = false
+  }
+
+  const runRender = <T,>(render: () => T): T => {
+    cursor = 0
+    dirty = false
+    const result = render()
+    const layouts = pendingLayoutEffects.splice(0)
+    for (const fn of layouts) fn()
+    const effects = pendingEffects.splice(0)
+    for (const fn of effects) fn()
+    return result
+  }
+
+  return {
+    reset,
+    runRender,
+    isDirty: () => dirty,
+    useRef<T>(initial: T): { current: T } {
+      const idx = cursor++
+      if (refSlots[idx] === undefined) refSlots[idx] = { current: initial }
+      return refSlots[idx] as { current: T }
+    },
+    useState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
+      const idx = cursor++
+      if (stateSlots[idx] === undefined) {
+        const value = typeof initial === 'function' ? (initial as () => T)() : initial
+        const slot = {
+          value,
+          setter: (next: unknown) => {
+            const resolved = typeof next === 'function'
+              ? (next as (prev: T) => T)(slot.value as T)
+              : (next as T)
+            if (!Object.is(slot.value, resolved)) {
+              slot.value = resolved
+              dirty = true
+            }
+          },
+        }
+        stateSlots[idx] = slot
+      }
+      const slot = stateSlots[idx]!
+      return [slot.value as T, slot.setter as (next: T | ((prev: T) => T)) => void]
+    },
+    useMemo<T>(factory: () => T, deps?: readonly unknown[]): T {
+      const idx = cursor++
+      const prev = memoSlots[idx]
+      if (prev === undefined || depsChanged(prev.deps, deps)) {
+        const value = factory()
+        memoSlots[idx] = { deps, value }
+        return value
+      }
+      return prev.value as T
+    },
+    useCallback<T extends Function>(fn: T, deps?: readonly unknown[]): T {
+      return hookHarness.useMemo(() => fn, deps)
+    },
+    useLayoutEffect(effect: () => void | (() => void), deps?: readonly unknown[]): void {
+      const idx = cursor++
+      const prev = effectSlots[idx]
+      if (prev === undefined || depsChanged(prev.deps, deps)) {
+        pendingLayoutEffects.push(() => {
+          prev?.cleanup?.()
+          const cleanup = effect()
+          effectSlots[idx] = { deps, cleanup: typeof cleanup === 'function' ? cleanup : undefined }
+        })
+      }
+    },
+    useEffect(effect: () => void | (() => void), deps?: readonly unknown[]): void {
+      const idx = cursor++
+      const prev = effectSlots[idx]
+      if (prev === undefined || depsChanged(prev.deps, deps)) {
+        pendingEffects.push(() => {
+          prev?.cleanup?.()
+          const cleanup = effect()
+          effectSlots[idx] = { deps, cleanup: typeof cleanup === 'function' ? cleanup : undefined }
+        })
+      }
+    },
+  }
+})
+
+vi.mock('react', async importOriginal => {
+  const actual = await importOriginal<typeof import('react')>()
+  return {
+    ...actual,
+    useRef: <T,>(initial: T) => hookHarness.useRef(initial),
+    useState: <T,>(initial: T | (() => T)) => hookHarness.useState(initial),
+    useMemo: <T,>(factory: () => T, deps?: readonly unknown[]) => hookHarness.useMemo(factory, deps),
+    useCallback: <T extends Function>(fn: T, deps?: readonly unknown[]) => hookHarness.useCallback(fn, deps),
+    useLayoutEffect: (effect: () => void | (() => void), deps?: readonly unknown[]) =>
+      hookHarness.useLayoutEffect(effect, deps),
+    useEffect: (effect: () => void | (() => void), deps?: readonly unknown[]) =>
+      hookHarness.useEffect(effect, deps),
+  }
+})
+
+vi.mock('react-native', () => ({
+  FlatList: {},
+  Keyboard: { dismiss: vi.fn() },
+  Platform: { OS: 'android' },
+}))
+
+vi.mock('../src/services/browse-memory', () => {
+  const entries: Record<string, { position?: { offset: number; atBottom: boolean; key?: string } }> = {}
+  return {
+    useBrowseMemory: { getState: () => ({ entries }) },
+    updateBrowseEntry: vi.fn(),
+  }
+})
+
+import { Platform } from 'react-native'
+import { chatSections } from '../src/state/message-helpers'
+import type { DisplayChatSection } from '../src/screens/chat/transcript-chunks'
+import { useChatScroll } from '../src/screens/chat/use-chat-scroll'
+
+function makeSession(sessionId: string): RemoteSession {
+  return { sessionId, backend: 'harness', updatedAt: 1_000, running: false, blank: false }
+}
+
+function makeMessages(sessionId: string, count: number): ChatItem[] {
+  return Array.from({ length: count }, (_, i) => ({
+    kind: 'message' as const,
+    id: `${sessionId}-m-${i}`,
+    sessionId,
+    createdAt: i * 100,
+    role: 'user' as const,
+    text: `Message ${i}`,
+  }))
+}
+
+const CONTENT_HEIGHT = 2400
+const VIEWPORT_HEIGHT = 800
+const MAX_OFFSET = CONTENT_HEIGHT - VIEWPORT_HEIGHT
+
+function scrollEvent(offset: number, velocityY = 0, contentHeight = CONTENT_HEIGHT) {
+  return {
+    nativeEvent: {
+      contentOffset: { x: 0, y: offset },
+      contentSize: { width: 400, height: contentHeight },
+      layoutMeasurement: { width: 400, height: VIEWPORT_HEIGHT },
+      velocity: { x: 0, y: velocityY },
+    },
+  } as never
+}
+
+describe('chat scroll follow intent', () => {
+  let nextRafId = 1
+  const rafQueue = new Map<number, () => void>()
+  const originalRaf = globalThis.requestAnimationFrame
+  const originalCaf = globalThis.cancelAnimationFrame
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    hookHarness.reset()
+    nextRafId = 1
+    rafQueue.clear()
+    globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {
+      const id = nextRafId++
+      rafQueue.set(id, () => cb(Date.now()))
+      return id
+    }
+    globalThis.cancelAnimationFrame = (id: number | null | undefined) => {
+      if (typeof id === 'number') rafQueue.delete(id)
+    }
+  })
+
+  afterEach(() => {
+    ;(Platform as { OS: string }).OS = 'android'
+    hookHarness.reset()
+    vi.useRealTimers()
+    globalThis.requestAnimationFrame = originalRaf
+    globalThis.cancelAnimationFrame = originalCaf
+  })
+
+  const flushRafs = () => {
+    const callbacks = [...rafQueue.values()]
+    rafQueue.clear()
+    for (const cb of callbacks) cb()
+  }
+
+  const settle = <T,>(render: () => T): T => {
+    let result = hookHarness.runRender(render)
+    for (let guard = 0; guard < 8 && hookHarness.isDirty(); guard += 1) {
+      result = hookHarness.runRender(render)
+    }
+    return result
+  }
+
+  const flushScroll = (render: () => unknown) => {
+    vi.advanceTimersByTime(120)
+    flushRafs()
+    settle(render)
+    vi.advanceTimersByTime(120)
+    flushRafs()
+    settle(render)
+  }
+
+  function setup(sessionId: string, platform: 'android' | 'ios' = 'android') {
+    ;(Platform as { OS: string }).OS = platform
+    const session = makeSession(sessionId)
+    let messages = makeMessages(session.sessionId, 12)
+    let visibleSections: DisplayChatSection[] = chatSections(messages)
+    const setTrajectory = vi.fn()
+    const scrollToOffset = vi.fn()
+    const responderScrollToEnd = vi.fn()
+    let historyLoadingOlder = false
+    const render = () => useChatScroll({
+      session,
+      messages,
+      visibleMessages: messages,
+      visibleSections,
+      memoryScope: 'scope',
+      memoryKey: `scope:${session.sessionId}`,
+      panelOpen: false,
+      historyLoadingOlder,
+      busy: undefined,
+      setTrajectory,
+    })
+    let state = settle(render)
+    state.listRef.current = {
+      scrollToOffset,
+      scrollToEnd: vi.fn(),
+      scrollToIndex: vi.fn(),
+      getScrollResponder: () => ({ scrollToEnd: responderScrollToEnd }),
+    } as never
+    state.onListLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 400, height: VIEWPORT_HEIGHT } } } as never)
+    state.onListContentSizeChange(400, CONTENT_HEIGHT)
+    state.onListScroll(scrollEvent(MAX_OFFSET))
+    flushScroll(render)
+    state = settle(render)
+    const appendMessage = () => {
+      messages = [
+        ...messages,
+        {
+          kind: 'message' as const,
+          id: `${session.sessionId}-append-${messages.length}`,
+          sessionId: session.sessionId,
+          createdAt: 99_000,
+          role: 'assistant' as const,
+          text: 'new content',
+          streaming: true,
+        },
+      ]
+      visibleSections = chatSections(messages)
+      return settle(render)
+    }
+    const scrollCalls = () => scrollToOffset.mock.calls.length + responderScrollToEnd.mock.calls.length
+    return {
+      get state() { return state },
+      read: () => settle(render),
+      render,
+      appendMessage,
+      scrollCalls,
+      scrollToOffset,
+      responderScrollToEnd,
+      setHistoryLoadingOlder: (value: boolean) => {
+        historyLoadingOlder = value
+        return settle(render)
+      },
+      clearScrollCalls: () => {
+        scrollToOffset.mockClear()
+        responderScrollToEnd.mockClear()
+      },
+    }
+  }
+
+  it('does not snap back after a slight upward drag inside the latest edge', () => {
+    const test = setup('sess-up-small')
+    test.clearScrollCalls()
+
+    test.state.onScrollBeginDrag(scrollEvent(MAX_OFFSET))
+    test.state.onListScroll(scrollEvent(MAX_OFFSET - 12))
+    test.state.onListScroll(scrollEvent(MAX_OFFSET - 20))
+    test.state.onListDragEnd(scrollEvent(MAX_OFFSET - 20))
+    flushScroll(test.render)
+
+    expect(test.scrollCalls()).toBe(0)
+    expect(test.read().awayFromLatest).toBe(false)
+
+    // Follow mode must stay off: a viewport growth (keyboard dismiss) and new
+    // streamed content must not yank the list back to the end.
+    test.state.onListLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 1000 } } } as never)
+    flushScroll(test.render)
+    expect(test.scrollCalls()).toBe(0)
+
+    test.appendMessage()
+    flushScroll(test.render)
+    expect(test.scrollCalls()).toBe(0)
+  })
+
+  it('settles and resumes following after a downward drag released inside the edge', () => {
+    const test = setup('sess-down-small')
+    test.state.onListScroll(scrollEvent(MAX_OFFSET - 260))
+    test.read()
+    test.clearScrollCalls()
+
+    test.state.onScrollBeginDrag(scrollEvent(MAX_OFFSET - 260))
+    test.state.onListScroll(scrollEvent(MAX_OFFSET - 40))
+    test.state.onListDragEnd(scrollEvent(MAX_OFFSET - 30))
+    flushScroll(test.render)
+
+    expect(test.scrollCalls()).toBeGreaterThan(0)
+
+    test.clearScrollCalls()
+    test.appendMessage()
+    flushScroll(test.render)
+    expect(test.scrollCalls()).toBeGreaterThan(0)
+  })
+
+  it('bounds bottom-settle retries and only the real end refills the budget', () => {
+    const test = setup('sess-retry-budget')
+    vi.advanceTimersByTime(250)
+    test.clearScrollCalls()
+
+    // Content grew below the viewport without moving the offset: the retry
+    // budget (3) must stop the follow loop from re-arming itself.
+    for (let i = 0; i < 6; i += 1) {
+      test.state.onListScroll(scrollEvent(MAX_OFFSET, 0, CONTENT_HEIGHT + 300))
+      flushScroll(test.render)
+    }
+    expect(test.scrollCalls()).toBe(3)
+
+    // Stopping 40px from the end (inside the 80px latest edge) must not refill
+    // the budget...
+    test.clearScrollCalls()
+    test.state.onListScroll(scrollEvent(MAX_OFFSET, 0, CONTENT_HEIGHT + 40))
+    test.read()
+    expect(test.scrollCalls()).toBe(0)
+
+    // ...so a later event beyond the 80px edge is still blocked. The old code
+    // reset the budget at 40px and would schedule a retry here.
+    test.state.onListScroll(scrollEvent(MAX_OFFSET, 0, CONTENT_HEIGHT + 100))
+    flushScroll(test.render)
+    expect(test.scrollCalls()).toBe(0)
+
+    // Only the real end refills the budget.
+    test.state.onListScroll(scrollEvent(MAX_OFFSET + 100, 0, CONTENT_HEIGHT + 100))
+    test.read()
+    test.clearScrollCalls()
+    test.state.onListScroll(scrollEvent(MAX_OFFSET + 100, 0, CONTENT_HEIGHT + 400))
+    flushScroll(test.render)
+    expect(test.scrollCalls()).toBe(1)
+  })
+
+  it('releases maintainVisibleContentPosition once the bottom is reached', () => {
+    const test = setup('sess-anchor')
+    expect(test.read().maintainVisibleContentPosition).toBeUndefined()
+
+    // Dragging up near the mounted top arms anchoring before prepending history.
+    vi.advanceTimersByTime(250)
+    test.state.onListScroll(scrollEvent(0))
+    test.read()
+    test.state.onScrollBeginDrag(scrollEvent(0))
+    test.read()
+    expect(test.read().maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 })
+    flushRafs()
+    test.read()
+    expect(test.read().displaySections.length).toBeGreaterThan(2)
+
+    // Returning to the bottom must disarm the anchor so re-measured cells above
+    // cannot keep pulling the viewport off the end while follow mode settles.
+    test.state.onScrollBeginDrag(scrollEvent(MAX_OFFSET - 600))
+    test.state.onListScroll(scrollEvent(MAX_OFFSET - 300))
+    test.state.onListDragEnd(scrollEvent(MAX_OFFSET - 10))
+    flushScroll(test.render)
+    expect(test.read().maintainVisibleContentPosition).toBeUndefined()
+  })
+
+  it('re-arms follow after an upward gesture returns to the real bottom', () => {
+    const test = setup('sess-up-return')
+    test.clearScrollCalls()
+
+    test.state.onScrollBeginDrag(scrollEvent(MAX_OFFSET))
+    test.state.onListScroll(scrollEvent(MAX_OFFSET - 20))
+    test.state.onListDragEnd(scrollEvent(MAX_OFFSET))
+    flushScroll(test.render)
+    expect(test.scrollCalls()).toBe(0)
+
+    test.appendMessage()
+    flushScroll(test.render)
+    expect(test.scrollCalls()).toBeGreaterThan(0)
+  })
+
+  it('re-arms follow after an iOS rubber-band bounce settles at the end', () => {
+    const test = setup('sess-ios-bounce', 'ios')
+    test.clearScrollCalls()
+
+    test.state.onScrollBeginDrag(scrollEvent(MAX_OFFSET))
+    test.state.onListScroll(scrollEvent(MAX_OFFSET + 40))
+    test.state.onListDragEnd(scrollEvent(MAX_OFFSET + 40))
+    test.state.onMomentumScrollBegin()
+    test.state.onListScroll(scrollEvent(MAX_OFFSET + 10))
+    test.state.onListMomentumEnd(scrollEvent(MAX_OFFSET))
+    flushScroll(test.render)
+    expect(test.scrollCalls()).toBe(0)
+
+    test.appendMessage()
+    flushScroll(test.render)
+    expect(test.scrollCalls()).toBeGreaterThan(0)
+  })
+
+  it('releases the tail anchor when older history finishes loading at the bottom', () => {
+    const test = setup('sess-history-anchor')
+    vi.advanceTimersByTime(250)
+
+    // Arm anchoring by reading older rows, then jump to the bottom while the
+    // older page is still loading: releasing is deferred.
+    test.state.onListScroll(scrollEvent(0))
+    test.read()
+    test.state.onScrollBeginDrag(scrollEvent(0))
+    test.read()
+    expect(test.read().maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 })
+
+    test.setHistoryLoadingOlder(true)
+    test.state.jumpToLatest()
+    test.read()
+    expect(test.read().maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 })
+
+    // Once loading settles with follow mode owning the viewport, the anchor
+    // must not linger at the bottom.
+    test.setHistoryLoadingOlder(false)
+    expect(test.read().maintainVisibleContentPosition).toBeUndefined()
+  })
+
+  it('keeps the tail anchor when older history finishes while still reading', () => {
+    const test = setup('sess-history-reading')
+    vi.advanceTimersByTime(250)
+    test.state.onListScroll(scrollEvent(0))
+    test.read()
+    test.state.onScrollBeginDrag(scrollEvent(0))
+    test.read()
+    expect(test.read().maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 })
+
+    test.setHistoryLoadingOlder(true)
+    test.read()
+    test.setHistoryLoadingOlder(false)
+    expect(test.read().maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 })
+  })
+
+  it('retries a short programmatic settle while its guard is still active', () => {
+    const test = setup('sess-retry-guard')
+    vi.advanceTimersByTime(250)
+    test.clearScrollCalls()
+    const flushSoon = () => {
+      vi.advanceTimersByTime(40)
+      flushRafs()
+      test.read()
+    }
+
+    test.state.onListScroll(scrollEvent(MAX_OFFSET, 0, CONTENT_HEIGHT + 300))
+    flushSoon()
+    expect(test.scrollCalls()).toBe(1)
+
+    // The second event arrives within the 180ms guard of the first command.
+    // It must still retry (the guard only suppresses upward misclassification).
+    test.state.onListScroll(scrollEvent(MAX_OFFSET, 0, CONTENT_HEIGHT + 300))
+    flushSoon()
+    expect(test.scrollCalls()).toBe(2)
+  })
+
+  it('uses measured scrollToOffset on iOS and follows content growth', () => {
+    const test = setup('sess-ios-offset', 'ios')
+    expect(test.scrollToOffset).toHaveBeenCalledWith({ offset: MAX_OFFSET, animated: false })
+
+    test.clearScrollCalls()
+    test.state.onListContentSizeChange(400, CONTENT_HEIGHT + 300)
+    flushScroll(test.render)
+    expect(test.scrollToOffset).toHaveBeenCalledWith({ offset: MAX_OFFSET + 300, animated: false })
+    expect(test.responderScrollToEnd).not.toHaveBeenCalled()
+  })
+
+  it('restores the left-latest state when a send is rolled back', () => {
+    const test = setup('sess-send-rollback')
+    test.state.onScrollBeginDrag(scrollEvent(MAX_OFFSET))
+    test.state.onListScroll(scrollEvent(MAX_OFFSET - 20))
+    test.state.onListDragEnd(scrollEvent(MAX_OFFSET - 20))
+    flushScroll(test.render)
+    test.clearScrollCalls()
+
+    const restore = test.state.beginSendScroll()
+    flushScroll(test.render)
+    test.clearScrollCalls()
+    restore()
+    flushScroll(test.render)
+    test.clearScrollCalls()
+
+    // Content shrinks so the current offset becomes the new end. If the
+    // rollback lost leftLatest, this non-moving scroll event would silently
+    // re-pin follow mode.
+    test.state.onListScroll(scrollEvent(MAX_OFFSET - 20, 0, CONTENT_HEIGHT - 20))
+    test.read()
+    test.appendMessage()
+    flushScroll(test.render)
+    expect(test.scrollCalls()).toBe(0)
+  })
+
+  it('does not treat the end of an upward fling as a reason to snap back', () => {
+    const test = setup('sess-up-fling')
+    test.clearScrollCalls()
+
+    test.state.onScrollBeginDrag(scrollEvent(MAX_OFFSET))
+    test.state.onListScroll(scrollEvent(MAX_OFFSET - 12))
+    test.state.onListDragEnd(scrollEvent(MAX_OFFSET - 15))
+    test.state.onMomentumScrollBegin()
+    test.state.onListScroll(scrollEvent(MAX_OFFSET - 300))
+    test.state.onListMomentumEnd(scrollEvent(MAX_OFFSET - 300))
+    flushScroll(test.render)
+
+    expect(test.scrollCalls()).toBe(0)
+    expect(test.read().awayFromLatest).toBe(true)
+  })
+
+  it('settles after a downward fling that reaches the edge', () => {
+    const test = setup('sess-down-fling')
+    test.state.onListScroll(scrollEvent(MAX_OFFSET - 600))
+    test.clearScrollCalls()
+
+    test.state.onScrollBeginDrag(scrollEvent(MAX_OFFSET - 600))
+    test.state.onListScroll(scrollEvent(MAX_OFFSET - 300))
+    test.state.onListDragEnd(scrollEvent(MAX_OFFSET - 300))
+    test.state.onMomentumScrollBegin()
+    test.state.onListScroll(scrollEvent(MAX_OFFSET - 50))
+    test.state.onListMomentumEnd(scrollEvent(MAX_OFFSET - 30))
+    flushScroll(test.render)
+
+    expect(test.scrollCalls()).toBeGreaterThan(0)
+  })
+})

@@ -469,8 +469,8 @@ async function activate(
           : serverStorageDirectory(defaultIdentityDirectory, nextConfig.serverUrl, 'host'),
         role: 'host',
       })
-      // one store for both directions; one lending
-      // factory per connection (bound to the authenticated peer device).
+      // One store for both directions, and one lending factory per connection
+      // (bound to the authenticated peer device).
       const modelShareEnabled = nextConfig.modelShare.enabled
       const activeStore = new ModelShareStoreFile(defaultIdentityDirectory)
       modelShareStore = activeStore
@@ -533,8 +533,11 @@ async function activate(
             { fileHostPath?(ref: MessageFileAttachment): string | undefined } | undefined
           return attachments?.fileHostPath?.(ref)
         },
-        // appended HostPluginRuntime argument; upstream
-        // ends the list at the attachment path resolver above.
+        () => {
+          const presets = (safeGetService(ctx, 'permissionPresets') ?? safeGetService(rootContext(ctx), 'permissionPresets')) as
+            { resolve?(name: string): { sandbox?: string } } | undefined
+          return presets?.resolve?.('danger-full-access')?.sandbox === 'danger-full-access'
+        },
         // Lending factory for this Host connection.
         lendingFactory,
       )
@@ -746,7 +749,6 @@ async function activate(
           if (clientRuntime !== undefined) {
             await clientRuntime.start()
             clientActive = true
-            startInitialBorrowCoordinator?.()
           } else {
             logger.warn('client remote mode is unavailable', {
               serverConfigured: config.serverUrl !== undefined,
@@ -761,7 +763,6 @@ async function activate(
         if (connection !== undefined) updateChecker.start()
       } catch (error) {
         clientActive = false
-        teardownModelShareCoordinators()
         logger.error('Remote plugin startup failed', safeStartupError(error))
         controlRuntime?.setStartupFailure(error)
         await Promise.allSettled([clientRuntime?.close(), runtime?.close()])
@@ -771,16 +772,13 @@ async function activate(
       closed = true
       clientActive = false
       updateChecker.stop()
-      // Withdraw borrowed providers before the runtimes that serve them go
-      // away, so the selector never keeps dead entries. The coordinator owns
-      // everything that needs disposing.
       try { borrowCoordinator?.close() } catch { /* best-effort */ }
       borrowCoordinator = undefined
       try { stopLendingWatch?.() } catch { /* best-effort */ }
       stopLendingWatch = undefined
       try { disposeVolatileUpdate?.() } catch { /* best-effort */ }
-      // Restore the attachment service last: the wrapper is installed once for
-      // the whole plugin lifetime, so this is the only place it is removed.
+      // Restore the attachment service: the wrapper is installed once for the
+      // whole plugin lifetime, so this is the only place it is removed.
       attachmentBridge.dispose()
       attachmentBridgeReady = false
       await disposeControl?.()

@@ -991,7 +991,18 @@ export class HostServerConnection {
           throw new Error('Control heartbeat timed out')
         }
         this.sendControl('connection.lease.request', payload)
-      }, () => { void this.dropTunnel(tunnel.connectionId, 'CONNECTION_FAILED') })
+      }, () => { void this.dropTunnel(tunnel.connectionId, 'CONNECTION_FAILED') }, {
+        onAckRejected: event => {
+          this.logger.warn('control lease ack rejected', {
+            connectionId: shortId(event.connectionId),
+            reason: event.reason,
+            requestId: event.requestId,
+            ...(event.leaseMs === undefined ? {} : { leaseMs: event.leaseMs }),
+            ...(event.ageMs === undefined ? {} : { ageMs: event.ageMs }),
+            ...(event.remainingMs === undefined ? {} : { remainingMs: Math.round(event.remainingMs) }),
+          })
+        },
+      })
       tunnel.lease.start()
     }
     this.logger.info('authenticated peer channel ready', {
