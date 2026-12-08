@@ -103308,6 +103308,9 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     }
   }
   joinDial(dial, signal, options) {
+    if (signal.aborted) {
+      return Promise.reject(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
+    }
     if (options.foreground && !dial.foreground) {
       dial.foreground = true;
       const runId = ++this.connectionProgressRun;
@@ -103334,6 +103337,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
       const onAbort = () => {
         if (!dial.waiters.delete(waiter)) return;
         waiter.cleanup();
+        const hadForeground = dial.foreground;
         if (dial.waiters.size === 0) {
           dial.aborted = true;
           dial.foreground = false;
@@ -103349,12 +103353,13 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
           dial.attachProgress?.(void 0);
           if (runId !== void 0) this.connection.clearConnectionProgress(runId);
         }
+        if (hadForeground && !dial.foreground) {
+          const slot = this.peerSlots.get(dial.targetDeviceId);
+          const gw = slot?.gatewayBaseUrl === void 0 ? void 0 : this.gatewayStates.get(slot.gatewayBaseUrl);
+          if (gw !== void 0) this.wakeLegacyWaiters(gw);
+        }
         reject(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
       };
-      if (signal.aborted) {
-        reject(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
-        return;
-      }
       dial.waiters.add(waiter);
       signal.addEventListener("abort", onAbort, { once: true });
     });
@@ -103459,7 +103464,14 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     if (initialRunId !== void 0 && dial.progressRunId === void 0) {
       dial.progressRunId = initialRunId;
     }
-    if (dial.progressRunId !== void 0) attach(dial.progressRunId);
+    if (!dial.foreground) {
+      if (initialRunId !== void 0 || dial.progressRunId !== void 0) {
+        dial.progressRunId = void 0;
+        attach(void 0);
+      }
+    } else if (dial.progressRunId !== void 0) {
+      attach(dial.progressRunId);
+    }
     return () => {
       if (dial.attachProgress === attach) dial.attachProgress = void 0;
     };
@@ -128213,47 +128225,6 @@ var MessageFileAttachments = class {
   }
 };
 
-// packages/plugin/src/version-compare.ts
-var VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
-function parseVersion(value) {
-  const match = VERSION_PATTERN.exec(value.trim().replace(/^v/, ""));
-  if (match === null) return void 0;
-  return {
-    core: [Number(match[1]), Number(match[2]), Number(match[3])],
-    prerelease: match[4] === void 0 ? [] : match[4].split(".")
-  };
-}
-function comparePrerelease(left, right) {
-  if (left.length === 0 && right.length === 0) return 0;
-  if (left.length === 0) return 1;
-  if (right.length === 0) return -1;
-  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
-    const part = left[index];
-    const other = right[index];
-    if (part === void 0) return -1;
-    if (other === void 0) return 1;
-    if (part === other) continue;
-    const partNumeric = /^\d+$/.test(part);
-    const otherNumeric = /^\d+$/.test(other);
-    if (partNumeric && otherNumeric) return Math.sign(Number(part) - Number(other));
-    if (partNumeric) return -1;
-    if (otherNumeric) return 1;
-    return part < other ? -1 : 1;
-  }
-  return 0;
-}
-function compareVersions(left, right) {
-  const parsedLeft = parseVersion(left);
-  const parsedRight = parseVersion(right);
-  if (parsedLeft === void 0 || parsedRight === void 0) return 0;
-  for (let index = 0; index < 3; index += 1) {
-    if (parsedLeft.core[index] !== parsedRight.core[index]) {
-      return Math.sign(parsedLeft.core[index] - parsedRight.core[index]);
-    }
-  }
-  return comparePrerelease(parsedLeft.prerelease, parsedRight.prerelease);
-}
-
 // packages/plugin/src/session-list-cache.ts
 var DEFAULT_SESSION_LIST_CACHE_TTL_MS = 3e4;
 var DEFAULT_SESSION_LIST_SCAN_TIMEOUT_MS = 6e4;
@@ -128916,6 +128887,7 @@ var WORKSPACE_FILE_READ_ENDPOINTS = /* @__PURE__ */ new Set([
   "workspaceFiles/read",
   "workspaceFiles/readBytes",
   "workspaceFiles/readAll",
+  "workspaceFiles/readRelated",
   "workspaceFiles/stat"
 ]);
 var OFFICE_RENDER_ENDPOINTS = /* @__PURE__ */ new Set([
@@ -129109,7 +129081,7 @@ var HarnessRemoteBridge = class {
         nativePayload = search;
       } else if ((WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint)) && isMessageFilePath(requestArgs(nativePayload).path)) {
         nativePayload = await this.resolveMessageFilePayload(nativePayload, params.endpoint, signal);
-      } else if (this.resolveWorkspaceRoot !== void 0 && (WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint) || params.endpoint === "workspaceFiles/list" && this.requiresWorkspaceTreeContainment())) {
+      } else if (this.resolveWorkspaceRoot !== void 0 && (WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint) || params.endpoint === "workspaceFiles/list")) {
         nativePayload = await this.assertNativeWorkspaceFileCall(params.endpoint, nativePayload, signal);
       }
       if (params.endpoint === "session/prompt") {
@@ -129376,34 +129348,37 @@ var HarnessRemoteBridge = class {
     if (this.streams.size >= MAX_ACTIVE_STREAMS3) {
       throw new RpcError("RATE_LIMITED", "Too many Harness Remote streams are open.", void 0, true);
     }
+    this.lifetime.signal.throwIfAborted();
     const controller = new AbortController();
+    const signal = AbortSignal.any([this.lifetime.signal, controller.signal]);
     this.streams.set(params.streamId, { controller });
     let source;
     try {
       let payload = normalizeWorkspaceChangesPayload(params.endpoint, params.payload, this.harnessVersion);
       const messageFileWatch = params.endpoint === "workspaceFiles/changes" && isMessageFilePath(requestArgs(params.payload).path);
       if (messageFileWatch) {
-        payload = await this.resolveMessageFilePayload(params.payload, params.endpoint, controller.signal);
+        payload = await this.resolveMessageFilePayload(params.payload, params.endpoint, signal);
       }
-      const virtualSource = await this.codexWorkspace?.open(params.endpoint, params.payload, controller.signal);
-      if (virtualSource === void 0 && params.endpoint === "workspaceFiles/changes" && !messageFileWatch && this.resolveWorkspaceRoot !== void 0 && this.requiresWorkspaceTreeContainment()) {
-        payload = await this.assertNativeWorkspaceFileCall(params.endpoint, payload, controller.signal);
+      const virtualSource = await this.codexWorkspace?.open(params.endpoint, params.payload, signal);
+      if (virtualSource === void 0 && params.endpoint === "workspaceFiles/changes" && !messageFileWatch && this.resolveWorkspaceRoot !== void 0) {
+        payload = await this.assertNativeWorkspaceFileCall(params.endpoint, payload, signal);
       }
-      source = virtualSource ?? await (params.endpoint === "terminal/follow" && this.terminalCarrier !== void 0 ? this.terminalCarrier.open(params.payload, controller.signal) : this.gateway.open(params.endpoint, payload, controller.signal));
-      controller.signal.throwIfAborted();
+      signal.throwIfAborted();
+      source = virtualSource ?? await (params.endpoint === "terminal/follow" && this.terminalCarrier !== void 0 ? this.terminalCarrier.open(params.payload, signal) : this.gateway.open(params.endpoint, payload, signal));
+      signal.throwIfAborted();
     } catch (error62) {
       this.streams.delete(params.streamId);
       controller.abort();
       throw error62;
     }
-    if (params.endpoint === "$events") source = this.remoteEventsWithFallback(source, controller.signal);
+    if (params.endpoint === "$events") source = this.remoteEventsWithFallback(source, signal);
     if (params.endpoint === "terminal/watch") source = this.terminal.watch(params.payload, source);
     const historyFollow = params.endpoint === "session/follow";
     const sessionId = historyFollow ? journalSessionId(params.payload) : void 0;
     void this.pump(
       params.streamId,
       source,
-      controller.signal,
+      signal,
       historyFollow,
       params.transferFrames,
       params.endpoint === "$events",
@@ -129683,8 +129658,9 @@ var HarnessRemoteBridge = class {
   }
   async assertNativeWorkspaceFileCall(endpoint, payload, signal) {
     const rootPayload = isRecord32(payload) ? payload : {};
-    const args = requestArgs(payload);
-    if ((endpoint === "workspaceFiles/list" || endpoint === "workspaceFiles/changes") && typeof args.path !== "string") {
+    const args = typertArgsEnvelope(rootPayload);
+    const legacyPathlessChanges = endpoint === "workspaceFiles/changes" && !requiresWorkspaceChangePath(this.harnessVersion) && !Object.hasOwn(args, "path");
+    if (!legacyPathlessChanges && (endpoint === "workspaceFiles/list" || endpoint === "workspaceFiles/changes") && typeof args.path !== "string") {
       throw new RpcError("INVALID_MESSAGE", "A workspace path is required.");
     }
     const sessionId = typeof args.workspaceFileScopeId === "string" ? args.workspaceFileScopeId : typeof args.sessionId === "string" ? args.sessionId : typeof args.agentId === "string" ? args.agentId : void 0;
@@ -129694,6 +129670,9 @@ var HarnessRemoteBridge = class {
     const sessionWorkspace = await this.resolveWorkspaceRootForSession(sessionId, signal);
     if (!sessionWorkspace) {
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "authority-unavailable");
+    }
+    if (legacyPathlessChanges) {
+      return payload;
     }
     const options = isRecord32(args.options) ? args.options : void 0;
     const rawBaseFile = endpoint === "workspaceFiles/readBytes" ? typeof options?.baseFile === "string" ? options.baseFile : typeof args.baseFile === "string" ? args.baseFile : void 0 : void 0;
@@ -129826,11 +129805,7 @@ var HarnessRemoteBridge = class {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The workspace root is invalid or a symlink.", "root-invalid");
       }
       if (endpoint === "workspaceFiles/list" || endpoint === "workspaceFiles/changes") {
-        const canonicalRel2 = relative7(root2, await realpath12(candidate));
-        if (isPathOutside3(canonicalRel2)) {
-          throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
-        }
-        return canonicalRel2 === "" ? "." : process.platform === "win32" ? canonicalRel2.replaceAll("\\", "/") : canonicalRel2;
+        return await resolveCanonicalWorkspaceTreePath(root2, candidate);
       }
       const rel = relative7(root2, candidate);
       const parts = rel.split(sep5).filter((p) => p.length > 0 && p !== ".");
@@ -129885,9 +129860,6 @@ var HarnessRemoteBridge = class {
       const reason = error62?.code === "ENOENT" ? "not-found" : "io";
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", reason);
     }
-  }
-  requiresWorkspaceTreeContainment() {
-    return compareVersions(this.harnessVersion?.trim().replace(/^dsh-/, "") ?? "", "0.2.3-alpha.3") >= 0;
   }
 };
 function journalSessionId(payload) {
@@ -130048,7 +130020,10 @@ function isDshV02OrNewer(version3) {
 function requiresWorkspaceChangePath(version3) {
   const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version3?.trim() ?? "");
   if (match === null) return false;
-  return Number(match[1]) === 0 && (Number(match[2]) === 1 && Number(match[3]) >= 7 || Number(match[2]) === 2);
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = Number(match[3]);
+  return major > 0 || major === 0 && (minor > 1 || minor === 1 && patch >= 7);
 }
 async function dispatchCommandForHost(gateway, payload, signal, harnessVersion) {
   const parsed = commandExecutePayloadSchema.parse(payload);
@@ -130126,6 +130101,26 @@ function filterRemotePluginInventory(endpoint, result) {
     return { ...result, value: { ...result.value, entries: filterEntries(result.value.entries) } };
   }
   return result;
+}
+function typertArgsEnvelope(payload) {
+  return isRecord32(payload.args) ? payload.args : payload;
+}
+async function canonicalRelativeInRoot(root2, target3) {
+  const canonical = await realpath12(target3);
+  if (process.platform === "win32" && parse6(root2).root.toLowerCase() !== parse6(canonical).root.toLowerCase()) {
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+  }
+  const canonicalRel = relative7(root2, canonical);
+  if (isPathOutside3(canonicalRel)) {
+    throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+  }
+  return canonicalRel;
+}
+async function resolveCanonicalWorkspaceTreePath(root2, candidate) {
+  const canonicalRel = await canonicalRelativeInRoot(root2, candidate);
+  const safeRel = canonicalRel === "" ? "." : process.platform === "win32" ? canonicalRel.replaceAll("\\", "/") : canonicalRel;
+  await canonicalRelativeInRoot(root2, resolve12(root2, safeRel));
+  return safeRel;
 }
 function requestArgs(payload) {
   const root2 = record13(payload);
@@ -132007,6 +132002,49 @@ var PluginUpdateChecker = class {
 
 // packages/plugin/src/plugin-self-update.ts
 import { randomUUID as randomUUID26 } from "node:crypto";
+
+// packages/plugin/src/version-compare.ts
+var VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
+function parseVersion(value) {
+  const match = VERSION_PATTERN.exec(value.trim().replace(/^v/, ""));
+  if (match === null) return void 0;
+  return {
+    core: [Number(match[1]), Number(match[2]), Number(match[3])],
+    prerelease: match[4] === void 0 ? [] : match[4].split(".")
+  };
+}
+function comparePrerelease(left, right) {
+  if (left.length === 0 && right.length === 0) return 0;
+  if (left.length === 0) return 1;
+  if (right.length === 0) return -1;
+  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+    const part = left[index];
+    const other = right[index];
+    if (part === void 0) return -1;
+    if (other === void 0) return 1;
+    if (part === other) continue;
+    const partNumeric = /^\d+$/.test(part);
+    const otherNumeric = /^\d+$/.test(other);
+    if (partNumeric && otherNumeric) return Math.sign(Number(part) - Number(other));
+    if (partNumeric) return -1;
+    if (otherNumeric) return 1;
+    return part < other ? -1 : 1;
+  }
+  return 0;
+}
+function compareVersions(left, right) {
+  const parsedLeft = parseVersion(left);
+  const parsedRight = parseVersion(right);
+  if (parsedLeft === void 0 || parsedRight === void 0) return 0;
+  for (let index = 0; index < 3; index += 1) {
+    if (parsedLeft.core[index] !== parsedRight.core[index]) {
+      return Math.sign(parsedLeft.core[index] - parsedRight.core[index]);
+    }
+  }
+  return comparePrerelease(parsedLeft.prerelease, parsedRight.prerelease);
+}
+
+// packages/plugin/src/plugin-self-update.ts
 var REMOTE_PLUGIN_PACKAGE = "ds-harness-remote";
 var LocalPluginUpgrade = class {
   constructor(checker, manager, subscribe, requestId2 = randomUUID26) {
