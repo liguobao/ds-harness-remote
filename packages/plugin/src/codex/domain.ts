@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { readdir, realpath, stat } from 'node:fs/promises'
+import { access, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import { deriveCodexCwdWorkspaces } from '@dsh-remote/client-core'
@@ -51,6 +51,11 @@ import { CodexPeerBridge, type PublishCodexFrame } from './peer-bridge.js'
 import { codexPermissionPresetFromResponse } from './permissions.js'
 import { CodexThreadLifecycle } from './thread-lifecycle.js'
 import { paginateCodexNativeHistory, projectCodexNativeHistory } from './virtual-harness.js'
+import {
+  BackendProbeCache,
+  computeBackendProbeFingerprint,
+  isBinaryUnavailableCode,
+} from '../acp/backend-probe-cache.js'
 
 const APPROVAL_TTL_MS = 5 * 60_000
 const MAX_THREAD_META_ENTRIES = 256
@@ -214,31 +219,46 @@ export class CodexRemoteDomain {
     private readonly attention?: AttentionBackendObserver,
     private readonly detachedApprovalBudget: DetachedApprovalBudget = new DetachedApprovalBudget(),
     private readonly turnDiff?: TurnDiffLifecycleObserver,
+    private readonly probeCache?: BackendProbeCache,
   ) {
     this.detachedApprovalGraceMs = clampDetachedApprovalGraceSec(detachedApprovalGraceSec) * 1_000
   }
 
   private startPromise?: Promise<void>
 
-  start(): Promise<void> {
-    this.startPromise ??= this.startOnce().finally(() => { this.startPromise = undefined })
+  start(options?: { bypassNegativeCache?: boolean }): Promise<void> {
+    this.startPromise ??= this.startOnce(options?.bypassNegativeCache === true).finally(() => { this.startPromise = undefined })
     return this.startPromise
   }
 
-  tryRecoverOnDemand(): void {
+  tryRecoverOnDemand(options?: { bypassNegativeCache?: boolean }): void {
     if (this.closed || !this.config.enabled || this.reconfigureDepth > 0 || this.isAvailable()) return
     if (this.startPromise !== undefined || this.restartTimer !== undefined) return
     if (this.state === 'starting' || this.state === 'restarting') return
+    const bypassNegativeCache = options?.bypassNegativeCache === true
     const now = Date.now()
-    if (now - this.lastOnDemandRecoveryAt < this.onDemandCooldownMs) return
+    if (!bypassNegativeCache && now - this.lastOnDemandRecoveryAt < this.onDemandCooldownMs) return
     this.lastOnDemandRecoveryAt = now
-    void this.start().catch(() => undefined)
+    void this.start({ bypassNegativeCache }).catch(() => undefined)
   }
 
-  private async startOnce(): Promise<void> {
+  private async startOnce(bypassNegativeCache = false): Promise<void> {
     if (this.closed) throw new RpcError('CODEX_CLOSED', 'The Codex Remote domain is closed.')
     if (!this.config.enabled) return
     const generation = this.lifecycleGeneration
+    const fingerprint = computeBackendProbeFingerprint({ command: this.config.binary, args: ['app-server'] })
+    if (!bypassNegativeCache && this.probeCache !== undefined) {
+      const cached = await this.probeCache.getNegative('codex', fingerprint)
+      if (this.closed || generation !== this.lifecycleGeneration) return
+      if (cached !== undefined) {
+        this.available = false
+        this.state = 'unavailable'
+        this.unavailableCode = cached.code
+        this.lastOnDemandRecoveryAt = Date.now()
+        this.logger.debug?.('Codex startup skipped due to cached binary unavailability', { code: cached.code })
+        return
+      }
+    }
     this.restartAttempt = 0
     try {
       this.state = 'starting'
@@ -248,6 +268,11 @@ export class CodexRemoteDomain {
       this.available = false
       this.lastOnDemandRecoveryAt = Date.now()
       this.unavailableCode = errorCode(error)
+      if (isBinaryUnavailableCode(this.unavailableCode)) {
+        await this.probeCache?.recordNegative('codex', fingerprint, this.unavailableCode)
+      } else {
+        await this.probeCache?.clear('codex')
+      }
       await this.disposeAppServer(this.appServer)
       if (this.closed || generation !== this.lifecycleGeneration) return
       this.logger.warn('Codex Remote domain unavailable', { code: this.unavailableCode })
@@ -855,6 +880,7 @@ export class CodexRemoteDomain {
       this.restartAttempt = 0
       this.unavailableCode = undefined
       this.state = 'disabled'
+      await this.probeCache?.clear('codex')
       if (this.closed) throw new RpcError('CODEX_CLOSED', 'The Codex Remote domain is closed.')
       await this.start()
     } finally {
@@ -904,7 +930,8 @@ export class CodexRemoteDomain {
 
   private async launchAppServer(generation = this.lifecycleGeneration): Promise<void> {
     let lastError: unknown
-    for (const binary of codexBinaryCandidates(this.config.binary)) {
+    const candidates = await codexBinaryCandidatesAsync(this.config.binary)
+    for (const binary of candidates) {
       if (this.closed || generation !== this.lifecycleGeneration) return
       try {
         await this.launchAppServerCandidate(binary, generation)
@@ -950,6 +977,7 @@ export class CodexRemoteDomain {
       this.state = 'ready'
       this.restartAttempt = 0
       this.unavailableCode = undefined
+      void this.probeCache?.clear('codex')
       this.logger.info('Codex Remote domain ready')
     } catch (error) {
       await this.disposeAppServer(appServer)
@@ -1016,6 +1044,16 @@ export class CodexRemoteDomain {
         code: this.unavailableCode,
       })
       if (!isRetryableCodexStartError(error)) {
+        if (isBinaryUnavailableCode(this.unavailableCode)) {
+          await this.probeCache?.recordNegative(
+            'codex',
+            computeBackendProbeFingerprint({ command: this.config.binary, args: ['app-server'] }),
+            this.unavailableCode,
+          )
+        } else {
+          await this.probeCache?.clear('codex')
+        }
+        if (this.closed || generation !== this.lifecycleGeneration) return
         this.state = 'unavailable'
         return
       }
@@ -2336,6 +2374,26 @@ export function codexBinaryCandidates(
   return [configured]
 }
 
+/**
+ * Asynchronous counterpart of `codexBinaryCandidates` that avoids synchronous
+ * filesystem scans on the Host startup event loop.
+ */
+export async function codexBinaryCandidatesAsync(
+  configured: string,
+  hostPlatform: NodeJS.Platform = process.platform,
+  userHome: string = homedir(),
+): Promise<string[]> {
+  if (configured !== 'codex') return [configured]
+
+  if (hostPlatform === 'darwin') return macOSCodexBinaryCandidatesAsync(userHome)
+
+  if (hostPlatform === 'win32') {
+    return [...new Set([...(await windowsBundledCodexCandidatesAsync(userHome)), configured])]
+  }
+
+  return [configured]
+}
+
 function macOSCodexBinaryCandidates(userHome: string): string[] {
   const bundledCandidates = [
     '/Applications/ChatGPT.app',
@@ -2364,6 +2422,33 @@ function macOSCodexBinaryCandidates(userHome: string): string[] {
   ])]
 }
 
+async function macOSCodexBinaryCandidatesAsync(userHome: string): Promise<string[]> {
+  const bundledCandidates = (await Promise.all([
+    '/Applications/ChatGPT.app',
+    join(userHome, 'Applications', 'ChatGPT.app'),
+  ].map(async chatGptApp => {
+    const codexCli = join(chatGptApp, 'Contents', 'Resources', 'codex-cli')
+    try {
+      const manifest = JSON.parse(await readFile(join(codexCli, 'codex-package.json'), 'utf8')) as unknown
+      if (!isRecord(manifest) || typeof manifest.entrypoint !== 'string' || manifest.entrypoint.length === 0) {
+        return []
+      }
+      const candidate = join(codexCli, manifest.entrypoint)
+      await access(candidate, constants.X_OK)
+      return [candidate]
+    } catch {
+      return []
+    }
+  }))).flat()
+
+  return [...new Set([
+    ...bundledCandidates,
+    '/Applications/ChatGPT.app/Contents/Resources/codex',
+    join(userHome, 'Applications', 'ChatGPT.app', 'Contents', 'Resources', 'codex'),
+    'codex',
+  ])]
+}
+
 /**
  * Codex desktop (ChatGPT/Codex for Windows) bundled CLI candidates, newest
  * build first. Reads `%LOCALAPPDATA%\OpenAI\Codex\bin`; returns an empty list
@@ -2381,6 +2466,33 @@ function windowsBundledCodexCandidates(userHome: string): string[] {
         try { return { candidate, mtime: statSync(candidate).mtimeMs } }
         catch { return { candidate, mtime: 0 } }
       })
+      .sort((left, right) => right.mtime - left.mtime)
+      .map(entry => entry.candidate)
+  } catch {
+    return []
+  }
+}
+
+async function windowsBundledCodexCandidatesAsync(userHome: string): Promise<string[]> {
+  const localAppData = process.env.LOCALAPPDATA ?? join(userHome, 'AppData', 'Local')
+  const binRoot = join(localAppData, 'OpenAI', 'Codex', 'bin')
+  try {
+    const entries = await readdir(binRoot, { withFileTypes: true })
+    const candidates = await Promise.all(
+      entries
+        .filter(entry => entry.isDirectory())
+        .map(async entry => {
+          const candidate = join(binRoot, entry.name, 'codex.exe')
+          try {
+            const info = await stat(candidate)
+            return info.isFile() ? { candidate, mtime: info.mtimeMs } : undefined
+          } catch {
+            return undefined
+          }
+        }),
+    )
+    return candidates
+      .filter((entry): entry is { candidate: string; mtime: number } => entry !== undefined)
       .sort((left, right) => right.mtime - left.mtime)
       .map(entry => entry.candidate)
   } catch {

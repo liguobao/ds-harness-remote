@@ -59,6 +59,11 @@ import { discoverAntigravitySessions, discoverAntigravityWorkspaces, loadTranscr
 import { catalogCwdCandidates } from './catalog-cwd.js'
 import { AcpPeerBridge, type PublishAcpFrame } from './peer-bridge.js'
 import { AcpWorkspaceStore } from './workspace-store.js'
+import {
+  BackendProbeCache,
+  computeBackendProbeFingerprint,
+  isBinaryUnavailableCode,
+} from './backend-probe-cache.js'
 
 const PINNED_SESSION_METHODS = new Set(['dsh/sessionModels', 'dsh/sessionModes', 'dsh/selectModel', 'session/set_mode', 'session/fork', 'dsh/selectPermission'])
 const APPROVAL_TTL_MS = 5 * 60_000
@@ -132,6 +137,8 @@ interface AcpDirectoryListing {
   entries: AcpDirectoryEntry[]
   truncated: boolean
 }
+
+class CachedBinaryUnavailableError extends CursorAcpError {}
 
 type AcpFactory = (binary: string, logger: SafeLogger, backend: ResolvedAcpBackendConfig) => CursorAcpLike
 
@@ -210,6 +217,9 @@ export class AcpRemoteGateway {
   private readonly sessionTitles = new Map<string, string>()
   private readonly detachedApprovalGraceMs: number
   private readonly customCreateAcp: boolean
+  private hasStarted = false
+  private lastOnDemandRecoveryAt = 0
+  private readonly onDemandCooldownMs = 30_000
 
   constructor(
     public config: ResolvedAcpConfig,
@@ -223,6 +233,7 @@ export class AcpRemoteGateway {
     private readonly attention?: AttentionBackendObserver,
     private readonly detachedApprovalBudget: DetachedApprovalBudget = new DetachedApprovalBudget(),
     private readonly turnDiff?: TurnDiffLifecycleObserver,
+    private readonly probeCache?: BackendProbeCache,
   ) {
     this.detachedApprovalGraceMs = clampDetachedApprovalGraceSec(detachedApprovalGraceSec) * 1_000
     this.customCreateAcp = createAcp !== undefined
@@ -302,12 +313,47 @@ export class AcpRemoteGateway {
 
   start(): Promise<void> {
     if (this.closed) return Promise.reject(new RpcError('CURSOR_CLOSED', 'The ACP Remote domain is closed.'))
-    if (!this.config.enabled || !this.enabledBackends().some(id => !this.pendingReconfiguration.has(id))) return Promise.resolve()
+    if (!this.config.enabled || !this.enabledBackends().some(id => !this.pendingReconfiguration.has(id))) {
+      this.hasStarted = true
+      return Promise.resolve()
+    }
     this.startPromise ??= this.startOnce().finally(() => { this.startPromise = undefined })
     return this.startPromise
   }
 
+  tryRecoverOnDemand(options?: { bypassNegativeCache?: boolean }): void {
+    if (this.closed || !this.config.enabled) return
+    const bypassNegativeCache = options?.bypassNegativeCache === true
+    if (!this.hasStarted && !bypassNegativeCache) return
+    if (this.startPromise !== undefined) return
+    const ready = new Set(this.availableBackends())
+    const recoverable = this.enabledBackends().filter(id =>
+      !this.pendingReconfiguration.has(id)
+      && !ready.has(id)
+      && !this.launching.has(id)
+      && !this.restartTimers.has(id),
+    )
+    if (recoverable.length === 0) return
+    const now = Date.now()
+    if (!bypassNegativeCache && now - this.lastOnDemandRecoveryAt < this.onDemandCooldownMs) return
+    this.lastOnDemandRecoveryAt = now
+    void this.recoverBackendsOnDemand(recoverable, bypassNegativeCache)
+  }
+
+  private async recoverBackendsOnDemand(backends: readonly string[], bypassNegativeCache: boolean): Promise<void> {
+    await Promise.allSettled(backends.map(id => this.launchSerialized(id, { bypassNegativeCache })))
+    if (this.closed) return
+    this.available = this.availableBackends().length > 0
+    if (this.isAvailable()) {
+      this.state = 'ready'
+      if (this.pendingReconfiguration.size === 0) this.unavailableCode = undefined
+    } else {
+      this.syncIdleUnavailableState()
+    }
+  }
+
   private async startOnce(): Promise<void> {
+    this.hasStarted = true
     try {
       this.state = 'starting'
       await this.launchAcp()
@@ -317,7 +363,11 @@ export class AcpRemoteGateway {
       this.state = 'unavailable'
       this.unavailableCode = errorCode(error)
       await this.disposeAllInstances()
-      this.logger.warn('ACP Remote domain unavailable', { code: this.unavailableCode })
+      if (error instanceof CachedBinaryUnavailableError) {
+        this.logger.debug?.('ACP Remote domain unavailable (cached)', { code: this.unavailableCode })
+      } else {
+        this.logger.warn('ACP Remote domain unavailable', { code: this.unavailableCode })
+      }
     }
   }
 
@@ -1835,12 +1885,16 @@ export class AcpRemoteGateway {
     if (terminalError) throw terminalError
     if (cleanupFailed) throw new RpcError('ACP_RECONFIGURE_FAILED', 'Some ACP backend processes could not be stopped. Save the backend settings again to retry.')
     for (const id of changed) this.pendingReconfiguration.delete(id)
+    await Promise.all([...changed].map(id => this.probeCache?.clear(id)))
+    if (this.closed) return
     await this.start()
     if (this.closed) return
     // A backend that did not come back is retried like any other failure, so a
-    // settings change elsewhere cannot leave it parked.
+    // settings change elsewhere cannot leave it parked, unless its binary is absent.
     for (const id of this.enabledBackends()) {
-      if (!this.availableBackends().includes(id)) this.scheduleBackendRestart(id)
+      if (!this.availableBackends().includes(id) && !isBinaryUnavailableCode(this.backendErrors.get(id))) {
+        this.scheduleBackendRestart(id)
+      }
     }
   }
 
@@ -1885,10 +1939,10 @@ export class AcpRemoteGateway {
     if (processes.some(result => result.status === 'rejected')) throw new RpcError('ACP_SHUTDOWN_FAILED', 'Some ACP backend processes could not be stopped.')
   }
 
-  private async launchAcp(): Promise<void> {
+  private async launchAcp(options?: { bypassNegativeCache?: boolean }): Promise<void> {
     const candidates = this.config.backends.filter(item => !this.pendingReconfiguration.has(item.id) && this.enabledBackends().includes(item.id))
     const results = await Promise.allSettled(candidates.map(async candidate => {
-      await this.launchSerialized(candidate.id)
+      await this.launchSerialized(candidate.id, options)
     }))
     if (this.closed) return
     if (this.enabledBackends().length === 0) { this.state = 'disabled'; return }
@@ -1897,8 +1951,9 @@ export class AcpRemoteGateway {
       if (this.pendingReconfiguration.size === 0) this.unavailableCode = undefined
       return
     }
-    const failure = results.find(result => result.status === 'rejected')
-    throw failure?.status === 'rejected' ? failure.reason : new CursorAcpError('CURSOR_BINARY_UNAVAILABLE', 'No ACP backend is available.')
+    const failures = results.flatMap(result => result.status === 'rejected' ? [result.reason] : [])
+    const freshFailure = failures.find(reason => !(reason instanceof CachedBinaryUnavailableError))
+    throw freshFailure ?? failures[0] ?? new CursorAcpError('CURSOR_BINARY_UNAVAILABLE', 'No ACP backend is available.')
   }
 
   /**
@@ -1906,18 +1961,18 @@ export class AcpRemoteGateway {
    * reconfigure or a later failure) can target the same missing backend; without
    * this both would capture the same previous instance and leak a replacement.
    */
-  private launchSerialized(id: string): Promise<void> {
+  private launchSerialized(id: string, options?: { bypassNegativeCache?: boolean }): Promise<void> {
     const candidate = this.config.backends.find(item => item.id === id)
     if (candidate === undefined || !this.enabledBackends().includes(id) || this.pendingReconfiguration.has(id)) return Promise.resolve()
     if (this.backendInstances.get(id)?.client.isReady()) return Promise.resolve()
     const configKey = JSON.stringify(candidate)
     const inFlight = this.launching.get(id)
     if (inFlight !== undefined) {
-      if (inFlight.configKey === configKey) return inFlight.promise
-      return inFlight.promise.catch(() => undefined).then(() => this.launchSerialized(id))
+      if (inFlight.configKey === configKey && !options?.bypassNegativeCache) return inFlight.promise
+      return inFlight.promise.catch(() => undefined).then(() => this.launchSerialized(id, options))
     }
     let entry!: { configKey: string; promise: Promise<void> }
-    const promise = this.launchCandidateBinaries(candidate).finally(() => {
+    const promise = this.launchCandidateBinaries(candidate, options).finally(() => {
       if (this.launching.get(id) === entry) this.launching.delete(id)
     })
     entry = { configKey, promise }
@@ -1925,16 +1980,45 @@ export class AcpRemoteGateway {
     return promise
   }
 
-  private async launchCandidateBinaries(candidate: ResolvedAcpBackendConfig): Promise<void> {
+  private async launchCandidateBinaries(
+    candidate: ResolvedAcpBackendConfig,
+    options?: { bypassNegativeCache?: boolean },
+  ): Promise<void> {
+    const fingerprint = computeBackendProbeFingerprint({
+      command: candidate.command,
+      args: candidate.args,
+      cwd: candidate.cwd,
+    })
+    if (!options?.bypassNegativeCache && this.probeCache !== undefined) {
+      const cached = await this.probeCache.getNegative(candidate.id, fingerprint)
+      if (this.closed || !this.backendCurrent(candidate)) return
+      if (cached !== undefined) {
+        this.backendErrors.set(candidate.id, cached.code)
+        this.logger.debug?.('ACP backend startup skipped due to cached binary unavailability', {
+          id: candidate.id,
+          code: cached.code,
+        })
+        throw new CachedBinaryUnavailableError(cached.code, `${candidate.id} binary unavailable (cached).`)
+      }
+    }
     let lastError: unknown
     for (const binary of cursorBinaryCandidates(candidate.command)) {
       if (this.closed || !this.backendCurrent(candidate)) return
       try {
         await this.launchBackendCandidate(candidate, binary)
+        await this.probeCache?.clear(candidate.id)
         return
       } catch (error) {
         lastError = error
         this.logger.debug?.('ACP candidate failed', { id: candidate.id, code: errorCode(error) })
+      }
+    }
+    if (!this.closed && this.backendCurrent(candidate)) {
+      const code = errorCode(lastError)
+      if (isBinaryUnavailableCode(code)) {
+        await this.probeCache?.recordNegative(candidate.id, fingerprint, code)
+      } else {
+        await this.probeCache?.clear(candidate.id)
       }
     }
     throw lastError
@@ -2389,15 +2473,21 @@ export class AcpRemoteGateway {
 
   private async restartBackend(backend: string): Promise<void> {
     if (this.closed) return
+    let failedCode: string | undefined
     try {
       await this.launchSerialized(backend)
       if (!this.closed && this.pendingReconfiguration.size === 0 && this.isAvailable()) this.state = 'ready'
     } catch (error) {
-      this.logger.warn('ACP backend restart failed', { id: backend, code: errorCode(error) })
-      if (!this.isAvailable()) this.unavailableCode ??= errorCode(error)
+      failedCode = errorCode(error)
+      this.logger.warn('ACP backend restart failed', { id: backend, code: failedCode })
+      if (!this.isAvailable()) this.unavailableCode ??= failedCode
     }
     if (this.closed) return
     if (this.availableBackends().includes(backend)) return
+    if (isBinaryUnavailableCode(failedCode)) {
+      this.syncIdleUnavailableState()
+      return
+    }
     this.scheduleBackendRestart(backend)
   }
 

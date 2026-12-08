@@ -74,6 +74,7 @@ export const ALLOWED_PLUGIN_FS_WRITE_FILES = new Map([
   ['packages/plugin/src/host-pairing.ts', 'local Host pairing state'],
   ['packages/plugin/src/host-log-store.ts', 'local Host log store'],
   ['packages/plugin/src/acp/workspace-store.ts', 'local Host ACP workspace catalog'],
+  ['packages/plugin/src/acp/backend-probe-cache.ts', 'local Host backend negative probe cache'],
   // AGENTS.md §4 remote write exceptions (#4 uses local HTTP; #6 delegates to Harness service)
   ['packages/plugin/src/workspace-upload.ts', 'remote write exception #1 (workspace.upload)'],
   ['packages/plugin/src/remote-directory-browser.ts', 'remote write exception #2 (workspace/create & directoryPicker/createDirectory)'],
@@ -100,8 +101,6 @@ export const ALLOWED_PLUGIN_CHILD_PROCESS_FILES = new Map([
   ['packages/plugin/src/acp/adapters/antigravity/models.ts', 'Antigravity model catalog probe'],
   ['packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts', 'Antigravity sqlite3 CLI read fallback'],
   // Host runtime, terminal & network/RTC probes
-  ['packages/plugin/src/control-runtime.ts', 'Local Host control runtime helper'],
-  ['packages/plugin/src/service.ts', 'Host service runtime probe'],
   ['packages/plugin/src/ipv6-on-link.ts', 'Linux on-link IPv6 route/neighbor verification'],
   ['packages/plugin/src/native-rtc-helper.ts', 'Isolated external native WebRTC helper probe'],
   ['packages/plugin/src/remote-terminal-provider.ts', 'Validated candidate shell terminal spawner'],
