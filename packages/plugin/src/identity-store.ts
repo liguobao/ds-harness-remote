@@ -1002,7 +1002,7 @@ const LOCK_TIMEOUT_MS = 15_000
 const LOCK_RETRY_INITIAL_MS = 20
 const LOCK_RETRY_MAX_MS = 200
 
-async function withIdentityLock<T>(directory: string, operation: () => Promise<T>): Promise<T> {
+export async function withIdentityLock<T>(directory: string, operation: () => Promise<T>): Promise<T> {
   const lockPath = join(directory, LOCK_FILE_NAME)
   const deadline = Date.now() + LOCK_TIMEOUT_MS
   let delay = LOCK_RETRY_INITIAL_MS
