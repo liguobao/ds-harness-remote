@@ -133157,6 +133157,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
           if (clientRuntime !== void 0) {
             await clientRuntime.start();
             clientActive = true;
+            startInitialBorrowCoordinator?.();
           } else {
             logger2.warn("client remote mode is unavailable", {
               serverConfigured: config2.serverUrl !== void 0,

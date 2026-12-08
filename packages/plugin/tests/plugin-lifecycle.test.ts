@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -981,6 +981,74 @@ describe('Cordis plugin lifecycle', () => {
       expect(drained.done).toBe(true)
     } finally {
       releaseStream?.()
+      await fiber.dispose()
+      await ctx.fiber.dispose()
+    }
+  }, 15_000)
+
+  it('starts the borrow coordinator on first boot so a configured source is synced', async () => {
+    // The Client runtime created during startup holds the only path to the
+    // lending Host. If nothing starts the borrow coordinator there, the source
+    // never syncs and the settings page shows an empty catalog while the
+    // lending side looks healthy — the failure mode this test pins down.
+    const dshHome = await mkdtemp(join(tmpdir(), 'dsh-remote-borrow-boot-'))
+    directories.push(dshHome)
+    vi.stubEnv('DSH_HOME', dshHome)
+    vi.stubEnv('DSH_PROFILE', '')
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline fixture') }))
+
+    // The source points at an unreachable Host, so the first sync fails. What
+    // matters is that a sync ran at all: `describeBorrower()` only lists a host
+    // once the coordinator has observed it. Without the coordinator those maps
+    // stay empty and `sources` is [], which is exactly the reported symptom.
+    await mkdir(join(dshHome, 'ds-harness-remote'), { recursive: true })
+    await writeFile(join(dshHome, 'ds-harness-remote', 'model-share.json'), JSON.stringify({
+      version: 1,
+      host: { models: [], maxConcurrent: 2 },
+      borrower: { sources: { 'boot-host': { enabled: true, hostName: 'Boot Host' } } },
+    }), 'utf8')
+
+    let handler!: ControlRouteHandler
+    const ctx = new Context()
+    ctx.provide('settings', settings({
+      serverUrl: 'https://boot.example.com',
+      deviceName: 'Borrow Boot',
+      modelShare: { enabled: true },
+    }))
+    ctx.provide('typertGateway', typertGateway())
+    ctx.provide('connection', { rpc: { handle: (_channel: string, value: ControlRouteHandler) => {
+      handler = value
+      return async () => undefined
+    } } } as never)
+    const ctxLlm = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_provider: string, id: string) => ({ id }),
+      registerAdapter: () => ({ dispose: () => undefined }),
+      stream: vi.fn(async function* () { yield { type: 'finish', reason: { kind: 'stop' } } }),
+    }
+    ctx.provide('llm', ctxLlm as never)
+
+    const fiber = await ctx.plugin(remotePlugin, {
+      ...disabledAgentDomains,
+      serverUrl: 'https://boot.example.com',
+      deviceName: 'Borrow Boot',
+      modelShare: { enabled: true },
+    } as never)
+    try {
+      await vi.waitFor(() => {
+        expect(handler).toBeDefined()
+        expect(ctx.get('dsHarnessRemoteClient')).toBeDefined()
+      }, LIFECYCLE_WAIT_OPTIONS)
+      const call = (endpoint: string, payload: unknown = {}) => handler(endpoint, payload, new AbortController().signal)
+      // The configured source has to appear in the borrower diagnostics: the
+      // coordinator records a host as soon as it attempts a sync, whether or
+      // not that sync succeeded.
+      await vi.waitFor(async () => {
+        const result = await call('modelshare.get') as { ok: boolean; value?: { borrowerDiagnostics?: { sources?: Array<{ hostId: string }> } } }
+        expect(result.value?.borrowerDiagnostics?.sources?.map(source => source.hostId)).toEqual(['boot-host'])
+      }, LIFECYCLE_WAIT_OPTIONS)
+    } finally {
       await fiber.dispose()
       await ctx.fiber.dispose()
     }
