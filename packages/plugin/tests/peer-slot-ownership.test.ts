@@ -268,19 +268,19 @@ function gatewayWithCarrier() {
 it('closing the session closes a replaced connection that still holds a lease', async () => {
   // A slot can be re-pointed at a replacement while an older connection is
   // still draining a borrowed stream and keeps its lease. Closing the session
-  // must close both: clearing `leases` first and only closing `slot.remote`
+  // must close both: clearing the lease map first and only closing `slot.remote`
   // would drop the older connection and leak its transport.
   const { runtime, cleanup } = await setup()
   try {
-    const slot = { remote: undefined as unknown, dial: undefined, leases: new Map() }
     const older = remote('older')
     const newer = remote('newer')
-    slot.remote = newer
-    slot.leases.set(older, { ui: 0, borrow: 1, tools: 0 })
-    slot.leases.set(newer, { ui: 1, borrow: 0, tools: 0 })
+    const slot = { targetDeviceId: 'host-1', remote: newer, dial: undefined }
     ;(runtime as any).peerSlots.set('host-1', slot)
+    // The older connection is no longer `slot.remote` but still leased.
+    ;(runtime as any).remoteLeases.set(older, { ui: false, tools: 0, borrow: 1 })
+    ;(runtime as any).remoteLeases.set(newer, { ui: true, tools: 0, borrow: 0 })
 
-    await (runtime as any).closeAllPeerConnections(false)
+    await (runtime as any).closeAllPooledConnections()
 
     expect(older.client.close).toHaveBeenCalledTimes(1)
     expect(newer.client.close).toHaveBeenCalledTimes(1)
