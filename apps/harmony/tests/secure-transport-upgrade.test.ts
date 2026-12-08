@@ -600,9 +600,10 @@ describe('RelayTransport relay-first data path', () => {
     const bridge = new FakeBridge()
     const relay = makeRelay(true, bridge, true)
     const state = relay as unknown as {
-      connectionId: string; rtcTransport: string; rtcOpened(): void
+      connectionId: string; rtcTransport: string; rtcDataOpen: boolean; rtcOpened(): void
     }
     state.connectionId = 'conn-1'
+    state.rtcDataOpen = true
     state.rtcTransport = mode
     state.rtcOpened()
     expect(relay.transportKind()).toBe(mode)

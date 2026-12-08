@@ -661,24 +661,29 @@ export class Gateway {
         peer.capabilities.includes(`transport.${transport}`) && host.capabilities.includes(`transport.${transport}`))
       if (preferredTransports.length === 0) throw new ApiError('CAPABILITY_NOT_SUPPORTED')
       const isModernHost = modernHost(host.version)
-      for (const old of [...this.links.values()]) {
-        if (old.clientPeer === peer || (!isModernHost && old.host === host.id)) {
-          this.drop(old, 'CONNECTION_REPLACED')
-        }
-      }
+      const shouldDrop = (existing: Link) =>
+        existing.clientPeer === peer || (!isModernHost && existing.host === host.id)
       let clientLinkCount = 0
       let provisionalPairCount = 0
+      let survivingLinkCount = 0
       for (const existing of this.links.values()) {
+        if (shouldDrop(existing)) continue
+        survivingLinkCount += 1
         if (existing.client === peer.id) {
           clientLinkCount += 1
           if (isModernHost && existing.host === host.id && existing.stage !== 'ready') provisionalPairCount += 1
         }
       }
       if (clientLinkCount >= MAX_CLIENT_LINKS_PER_DEVICE
-        || (isModernHost && provisionalPairCount >= MAX_PROVISIONAL_LINKS_PER_PAIR)) {
+        || (isModernHost && provisionalPairCount >= MAX_PROVISIONAL_LINKS_PER_PAIR)
+        || survivingLinkCount >= 256) {
         throw new ApiError('RATE_LIMITED')
       }
-      if (this.links.size >= 256) throw new ApiError('RATE_LIMITED')
+      for (const old of [...this.links.values()]) {
+        if (shouldDrop(old)) {
+          this.drop(old, 'CONNECTION_REPLACED')
+        }
+      }
       const link: Link = {
         id: randomUUID(),
         host: host.id,

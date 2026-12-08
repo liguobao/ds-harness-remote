@@ -54,14 +54,28 @@ export class Store {
     return d
   }
   list(): SavedDevice[] { return Object.values(this.state.devices).filter(d => !d.revoked) }
-  register(descriptor: AccountDeviceDescriptor): ReturnType<Store['issue']> {
-    const old = this.state.devices[descriptor.deviceId]
+  register(descriptor: AccountDeviceDescriptor, options?: { allowExisting?: boolean }): ReturnType<Store['issue']> {
+    const allowExisting = options?.allowExisting ?? true
+    const old = Object.hasOwn(this.state.devices, descriptor.deviceId) ? this.state.devices[descriptor.deviceId] : undefined
     if (old?.revoked) throw new ApiError('DEVICE_REVOKED', 403)
+    if (old && !allowExisting) throw new ApiError('INVALID_MESSAGE', 409)
     if (old && (old.descriptor.identityKey !== descriptor.identityKey || old.descriptor.role !== descriptor.role)) throw new ApiError('PEER_IDENTITY_MISMATCH', 409)
+    if (Object.values(this.state.devices).some(d => d.descriptor.deviceId !== descriptor.deviceId && d.descriptor.identityKey === descriptor.identityKey)) {
+      throw new ApiError(allowExisting ? 'PEER_IDENTITY_MISMATCH' : 'INVALID_MESSAGE', 409)
+    }
     if (!old && this.list().length >= 256) throw new ApiError('RATE_LIMITED', 429)
-    this.state.devices[descriptor.deviceId] = { descriptor, revoked: false, lastSeenAt: old?.lastSeenAt ?? 0 }
-    this.invalidate(descriptor.deviceId)
-    return this.issue(descriptor.deviceId)
+    if (old) {
+      this.state.devices[descriptor.deviceId] = { descriptor, revoked: false, lastSeenAt: old.lastSeenAt }
+      this.invalidate(descriptor.deviceId)
+      return this.issue(descriptor.deviceId)
+    }
+    this.state.devices[descriptor.deviceId] = { descriptor, revoked: false, lastSeenAt: 0 }
+    try {
+      return this.issue(descriptor.deviceId)
+    } catch (error) {
+      delete this.state.devices[descriptor.deviceId]
+      throw error
+    }
   }
   private issue(deviceId: string, refreshTokenExpiresAt = Date.now() + 30 * 86400_000, previous?: { token: string; record: SavedToken }) {
     const tokens = { ...this.state.tokens }

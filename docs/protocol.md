@@ -1364,7 +1364,7 @@ Android 用户可显式下载工作区原文件到手机（Android 10+ 使用 Me
 
 固定只读 allowlist：`workspaceFiles/list|stat|read|readBytes|readAll|readRelated|changes`，以及
 `officeKit/generation|render`、`officeToPdf/generation|render`。Host 官方 Session lookup、组合文件系统、分页与大小限制继续生效。
-从 Harness 0.2.3-alpha.3 起，上游目录树可以跟随指向工作区外的链接。Remote Host 的 `list` / `changes` 仍以物理工作区为边界，仅转发解析到工作区内的路径。原生 `workspaceFiles/read*`、`stat`
+Remote Host 对所有原生 Harness 版本的 `workspaceFiles/list` / `workspaceFiles/changes` 统一以物理工作区为边界，仅转发解析到工作区内的规范路径（包括 Harness 0.2.3-alpha.3 起上游目录树可跟随外部链接的场景，以及旧版 Host 忽略非目录目标边界的场景）。原生 `workspaceFiles/read*`（含 `readRelated`）、`stat`
 与非消息附件的 `officeKit/render` / `officeToPdf/render` 可读取会话工作区中的普通文件。POSIX Host 还允许按绝对路径读取 `/tmp` 中的文件（macOS 也接受 `/private/tmp`）。
 原生 DSH 会话选用 `danger-full-access` 且 Host 为该预设配置了完整文件访问权限时，预览和下载也接受其他本地目录的绝对文件路径。
 Host 在读取这些文件及处理每个原文件下载块时重新查询会话权限，迁移缓存不能授权。各入口沿用原有大小限制。

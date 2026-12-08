@@ -1,0 +1,313 @@
+/** 使用真实 AppRuntime 验证连接尝试的边界隔离。 */
+import { build } from 'esbuild'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const etsRoot = join(here, '..', 'entry', 'src', 'main', 'ets')
+let directory: string
+let Runtime: new () => any
+let Relay: any
+let Core: any
+let Harness: any
+
+beforeAll(async () => {
+  directory = mkdtempSync(join(here, '.connect-attempt-'))
+  const output = join(directory, 'runtime.mjs')
+  const result = await build({
+    stdin: {
+      contents: `export { AppRuntime } from ${JSON.stringify(join(etsRoot, 'services', 'AppRuntime.ets'))};\n` +
+        `export { RelayTransport } from ${JSON.stringify(join(etsRoot, 'net', 'RelayTransport.ets'))};\n` +
+        `export { RemoteClientCore } from ${JSON.stringify(join(etsRoot, 'net', 'RemoteClientCore.ets'))};\n` +
+        `export { HarnessAlphaClient } from ${JSON.stringify(join(etsRoot, 'net', 'HarnessClient.ets'))};\n`,
+      resolveDir: here,
+      loader: 'ts'
+    },
+    bundle: true,
+    format: 'esm',
+    write: false,
+    platform: 'neutral',
+    loader: { '.ets': 'ts' },
+    resolveExtensions: ['.ets', '.ts', '.js'],
+    plugins: [{
+      name: 'kit-stub',
+      setup(pluginBuild) {
+        pluginBuild.onResolve({ filter: /^@kit\./ }, () => ({ path: 'kit', namespace: 'kit-stub' }))
+        pluginBuild.onLoad({ filter: /.*/, namespace: 'kit-stub' }, () => ({
+          contents: `
+            export const hilog = { info() {}, warn() {}, error() {} };
+            export const cryptoFramework = { createRandom: () => ({ generateRandomSync: n => ({ data: new Uint8Array(n) }) }) };
+            export const fileIo = {}; export const notificationManager = {}; export const util = {};
+            export const url = { URL }; export const http = {}; export const bundleManager = {};
+            export const preferences = {}; export const asset = {}; export const i18n = {};
+            export const webSocket = {}; export const webview = { WebviewController: class {} };
+            export const connection = {}; export const backgroundTaskManager = {}; export const wantAgent = {};
+          `,
+          loader: 'js'
+        }))
+      }
+    }]
+  })
+  writeFileSync(output, result.outputFiles[0].text)
+  const mod = await import(pathToFileURL(output).href)
+  Runtime = mod.AppRuntime
+  Relay = mod.RelayTransport
+  Core = mod.RemoteClientCore
+  Harness = mod.HarnessAlphaClient
+})
+
+afterAll(() => {
+  if (directory !== undefined) rmSync(directory, { recursive: true, force: true })
+})
+
+function deferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
+function setupApp() {
+  const app = new Runtime()
+  app.phase = 'devices'
+  app.config = { baseUrl: 'https://server.test', email: 'a@test' }
+  app.identity = { deviceId: 'client', publicKey: 'client-key', privateKey: 'client-secret' }
+  app.credentials = { accessToken: 'token', refreshToken: 'refresh', accessTokenExpiresAt: Date.now() + 3600000 }
+  app.store = {
+    loadHostGateway: vi.fn(() => 'https://gateway.test'),
+    saveHostGateway: vi.fn(async () => undefined),
+    saveLastHost: vi.fn(),
+    saveHostInfo: vi.fn(),
+    saveTransportPreference: vi.fn(),
+    loadHostPins: vi.fn(() => ({})),
+    saveHostPin: vi.fn(async () => undefined),
+    loadHostInfo: vi.fn(() => '')
+  }
+  app.notify = vi.fn()
+  app.ensureApi = vi.fn(async () => ({
+    discoverHostGateway: vi.fn(async () => 'https://gateway.test'),
+    iceServersJson: vi.fn(async () => '[]')
+  }))
+  app.deviceForWithRetry = vi.fn(async (deviceId: string) => ({
+    deviceId,
+    name: deviceId,
+    platform: 'test',
+    identityKey: 'host-key-' + deviceId,
+    clientVersion: 'test',
+    harnessVersion: 'test',
+    online: true,
+    presenceKnown: true
+  }))
+  app.enforceHostPin = vi.fn(async () => '')
+  app.loadSessionsAfterConnect = vi.fn(async () => undefined)
+  app.applyCompactHistory = vi.fn(async () => undefined)
+  app.probeIceConfig = vi.fn(async () => undefined)
+  return app
+}
+
+function installBoundaries(options: { failFirstCore?: boolean; holdHarness?: boolean } = {}) {
+  const dials: string[] = []
+  const pending = new Map<string, ReturnType<typeof deferred<void>>>()
+  const coreInstances: any[] = []
+  const relayInstances: any[] = []
+  const harnessInstances: any[] = []
+  const harnessRelease = deferred<void>()
+  const originals = {
+    relayConnect: Relay.prototype.connect,
+    relayClose: Relay.prototype.close,
+    coreConnect: Core.prototype.connect,
+    coreClose: Core.prototype.close,
+    coreRpc: Core.prototype.rpc,
+    harnessStart: Harness.prototype.start,
+    harnessClose: Harness.prototype.close
+  }
+
+  Relay.prototype.connect = vi.fn(function (this: any) {
+    const target = this.options?.targetDeviceId ?? ''
+    dials.push(target)
+    relayInstances.push(this)
+    const wait = deferred<void>()
+    pending.set(target, wait)
+    return wait.promise
+  })
+  Relay.prototype.close = vi.fn(function (this: any) {
+    this.closedForTest = true
+    const target = this.options?.targetDeviceId ?? ''
+    pending.get(target)?.reject(new Error('closed by test boundary'))
+    return undefined
+  })
+  Core.prototype.connect = vi.fn(async function (this: any) {
+    coreInstances.push(this)
+    if (options.failFirstCore && coreInstances.length === 1) {
+      throw new Error('A core connect failed')
+    }
+  })
+  Core.prototype.rpc = vi.fn(async function (method: string) {
+    if (method === 'harness.transport.describe') {
+      return { capabilities: ['harness.remote.v1'] }
+    }
+    return { items: [] }
+  })
+  Core.prototype.close = vi.fn(function (this: any) {
+    this.closedForTest = true
+    return undefined
+  })
+  Harness.prototype.start = vi.fn(async function (this: any) {
+    harnessInstances.push(this)
+    if (options.holdHarness) await harnessRelease.promise
+  })
+  Harness.prototype.close = vi.fn(async function (this: any) {
+    this.closedForTest = true
+  })
+
+  return {
+    dials,
+    pending,
+    coreInstances,
+    relayInstances,
+    harnessInstances,
+    harnessRelease,
+    restore() {
+      Relay.prototype.connect = originals.relayConnect
+      Relay.prototype.close = originals.relayClose
+      Core.prototype.connect = originals.coreConnect
+      Core.prototype.close = originals.coreClose
+      Core.prototype.rpc = originals.coreRpc
+      Harness.prototype.start = originals.harnessStart
+      Harness.prototype.close = originals.harnessClose
+    }
+  }
+}
+
+describe('AppRuntime 连接尝试边界', () => {
+  it('A 自动等桥，切到仅中继后由公开 API 重启且旧尝试不再拨号', async () => {
+    const boundary = installBoundaries()
+    try {
+      let ready = false
+      const app = setupApp()
+      app.attachRtcBridge({ isReady: () => ready })
+      const attemptA = app.connectDevice('A')
+      await vi.waitFor(() => expect(app.phase).toBe('connecting'))
+      const switching = app.setTransportPreference(2)
+      await expect.poll(() => boundary.dials.length).toBe(1)
+      expect(boundary.dials).toEqual(['A'])
+
+      ready = true
+      await attemptA
+      boundary.pending.get('A')?.resolve()
+      await switching
+      expect(boundary.dials).toEqual(['A'])
+    } finally {
+      boundary.restore()
+    }
+  })
+
+  it('A 的迟到失败不关闭 B，且不清掉 B 的 30 秒看门狗', async () => {
+    vi.useFakeTimers()
+    const boundary = installBoundaries()
+    try {
+      const app = setupApp()
+      const attemptA = app.connectDevice('A')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(boundary.dials).toEqual(['A'])
+      app.cancelConnect()
+      const attemptB = app.connectDevice('B')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(boundary.dials).toEqual(['A', 'B'])
+
+      boundary.pending.get('A')?.reject(new Error('A 延迟失败'))
+      await vi.advanceTimersByTimeAsync(1)
+      expect(app.phase).toBe('connecting')
+      await vi.advanceTimersByTimeAsync(29990)
+      expect(app.phase).toBe('connecting')
+      await vi.advanceTimersByTimeAsync(10)
+      expect(app.phase).toBe('devices')
+      expect(app.errorMsg).toContain('30 秒')
+
+      boundary.pending.get('B')?.resolve()
+      await attemptA
+      await attemptB
+    } finally {
+      boundary.restore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('A catch 等待 saveHostGateway 时，不能清理已经建立的 B', async () => {
+    vi.useFakeTimers()
+    const boundary = installBoundaries({ failFirstCore: true, holdHarness: true })
+    const saveGate = deferred<void>()
+    const saveStarted = deferred<void>()
+    try {
+      const app = setupApp()
+      app.store.saveHostGateway = vi.fn(() => {
+        saveStarted.resolve()
+        return saveGate.promise
+      })
+      const attemptA = app.connectDevice('A')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(boundary.dials).toEqual(['A'])
+      boundary.pending.get('A')?.resolve()
+      await saveStarted.promise
+      app.cancelConnect()
+      const attemptB = app.connectDevice('B')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(boundary.dials).toEqual(['A', 'B'])
+      expect(app.phase).toBe('connecting')
+      boundary.pending.get('B')?.resolve()
+      await expect.poll(() => boundary.coreInstances.length).toBeGreaterThanOrEqual(2)
+      const bCore = boundary.coreInstances[boundary.coreInstances.length - 1]
+      const bRelay = boundary.relayInstances[boundary.relayInstances.length - 1]
+      saveGate.resolve()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(app.phase).toBe('connecting')
+      expect(bCore.closedForTest).not.toBe(true)
+      expect(bRelay.closedForTest).not.toBe(true)
+      await vi.advanceTimersByTimeAsync(29000)
+      expect(app.phase).toBe('connecting')
+      expect(bCore.closedForTest).not.toBe(true)
+      expect(bRelay.closedForTest).not.toBe(true)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(app.phase).toBe('devices')
+      boundary.harnessRelease.resolve()
+      await attemptA
+      await attemptB
+    } finally {
+      boundary.restore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('A 的迟到完成也不关闭 B，B 的看门狗仍按自身时刻判定', async () => {
+    vi.useFakeTimers()
+    const boundary = installBoundaries()
+    try {
+      const app = setupApp()
+      const attemptA = app.connectDevice('A')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(boundary.dials).toEqual(['A'])
+      app.cancelConnect()
+      const attemptB = app.connectDevice('B')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(boundary.dials).toEqual(['A', 'B'])
+
+      boundary.pending.get('A')?.resolve()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(app.phase).toBe('connecting')
+      await vi.advanceTimersByTimeAsync(29990)
+      expect(app.phase).toBe('connecting')
+      await vi.advanceTimersByTimeAsync(10)
+      expect(app.phase).toBe('devices')
+      expect(app.errorMsg).toContain('30 秒')
+
+      boundary.pending.get('B')?.resolve()
+      await attemptA
+      await attemptB
+    } finally {
+      boundary.restore()
+      vi.useRealTimers()
+    }
+  })
+})
