@@ -103,12 +103,16 @@ describe('Remote discovery authority and lifecycle', () => {
       expect(connect.mock.calls[index]?.[2]).toEqual({ background: true })
     }
     for (const carrier of carriers) {
-      expect(carrier.close).toHaveBeenCalledOnce()
+      expect(carrier.close).not.toHaveBeenCalled()
       expect(carrier.rpc.mock.calls.every(([method, request]) => method === 'agent.acp.call' && request.method === 'dsh/workspaceList')).toBe(true)
     }
     expect(state.connected).toBe(ui)
     expect(ui.client.close).not.toHaveBeenCalled()
     state.connected = undefined
+    await runtime.close()
+    for (const carrier of carriers) {
+      expect(carrier.close).toHaveBeenCalledOnce()
+    }
   })
 
   it('closes late discovery carriers after caller cancellation, sign-out or shutdown', async () => {
