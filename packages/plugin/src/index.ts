@@ -749,6 +749,11 @@ async function activate(
           if (clientRuntime !== undefined) {
             await clientRuntime.start()
             clientActive = true
+            // Start the borrow coordinator only now: it needs a live Client
+            // runtime to reach the lending Host, and a runtime created here is
+            // the only one that ever syncs on first boot (server switches go
+            // through the replacement path instead).
+            startInitialBorrowCoordinator?.()
           } else {
             logger.warn('client remote mode is unavailable', {
               serverConfigured: config.serverUrl !== undefined,

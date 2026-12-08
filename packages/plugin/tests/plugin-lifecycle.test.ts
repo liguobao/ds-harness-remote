@@ -879,7 +879,7 @@ describe('Cordis plugin lifecycle', () => {
       await writeFile(storePath, JSON.stringify({
         version: 1,
         host: { models: ['provider-a::model-1'], maxConcurrent: 2 },
-        borrow: { sources: {} },
+        borrower: { sources: {} },
       }), 'utf8')
       const host = runtime.modelShareFactory?.('peer-tui')
       expect(host).toBeDefined()
@@ -897,7 +897,7 @@ describe('Cordis plugin lifecycle', () => {
       await writeFile(storePath, JSON.stringify({
         version: 1,
         host: { models: [], maxConcurrent: 2 },
-        borrow: { sources: {} },
+        borrower: { sources: {} },
       }), 'utf8')
       const drainedTui = await Promise.race([
         parkedTui,
@@ -947,7 +947,7 @@ describe('Cordis plugin lifecycle', () => {
       await writeFile(volatileStorePath, JSON.stringify({
         version: 1,
         host: { models: ['p::m1'], maxConcurrent: 2 },
-        borrow: { sources: {} },
+        borrower: { sources: {} },
       }), 'utf8')
       const hostRuntime = ctx.get('dsHarnessRemote') as unknown as {
         modelShareFactory?: (deviceId: string) => {
@@ -985,6 +985,7 @@ describe('Cordis plugin lifecycle', () => {
       await ctx.fiber.dispose()
     }
   }, 15_000)
+
 })
 
 function settings(value: Record<string, unknown>) {
