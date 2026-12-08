@@ -723,7 +723,19 @@ describe('image attachment registration', () => {
 describe('host image intake', () => {
   const png = Buffer.from('89504e470d0a1a0a', 'hex').toString('base64')
 
-  function hostWith(allowed = true, sharing = { models: ['p::m'] }) {
+  /** Attachment service stub that records what the provider would read. */
+  function attachmentService() {
+    const reads: string[] = []
+    const service = {
+      readImageRequest: async (ref: { attachmentId: string }, _target?: unknown) => {
+        reads.push(ref.attachmentId)
+        throw new Error('Attachment reference is invalid.')
+      },
+    }
+    return { service, reads }
+  }
+
+  function hostWith(allowed = true, sharing = { models: ['p::m'] }, service: unknown = attachmentService().service) {
     const llm: LlmLike = {
       supportsRequestAttachments: true,
       listProviders: () => [],
@@ -732,7 +744,8 @@ describe('host image intake', () => {
       stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } as StreamChunk },
     }
     const policy = { ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, ...sharing } }
-    return new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'a', { active: 0 }, () => allowed)
+    return new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'a', { active: 0 }, () => allowed,
+      service as never)
   }
 
   it('registers bytes under the stream and echoes the borrower id back', async () => {
@@ -805,8 +818,9 @@ describe('host image intake', () => {
       stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } as StreamChunk },
     }
     const policy = { ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::m'] } }
-    const hostA = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'a', shared)
-    const hostB = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'b', shared)
+    const service = { readImageRequest: async () => { throw new Error('not used') } }
+    const hostA = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'a', shared, () => true, service as never)
+    const hostB = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'b', shared, () => true, service as never)
     try {
       // 1. Unopened staged streams count toward the global 32-stream limit.
       for (let i = 0; i < 32; i++) {
@@ -826,7 +840,7 @@ describe('host image intake', () => {
       expect(shared.retained).toBe(0)
       expect(shared.stagedBytes).toBe(0)
 
-      const hostC = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'c', shared)
+      const hostC = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'c', shared, () => true, service as never)
       const eightMb = Buffer.alloc(8 * 1024 * 1024, 1).toString('base64')
       await hostC.attach('c', { streamId: 'carry', attachmentId: 'carry:1', mediaType: 'image/png', data: eightMb })
       await hostC.attach('c', { streamId: 'carry', attachmentId: 'carry:2', mediaType: 'image/png', data: eightMb })
@@ -862,7 +876,8 @@ describe('host image intake', () => {
       },
     }
     const policy = { ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::m'] } }
-    const host = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'a')
+    const host = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'a', { active: 0 }, () => true,
+      { readImageRequest: async () => { throw new Error('not used') } } as never)
     try {
       // Non-canonical base64 rejected.
       await expect(host.attach('a', { streamId: 's1', attachmentId: 's1:img', mediaType: 'image/png', data: '!!!bad\nbase64@@@' }))
@@ -913,7 +928,9 @@ describe('host image intake', () => {
     }
   })
 
-  it('fails closed when the local DSH LLM runtime lacks request-level attachment support', async () => {
+  it('fails closed when the Host has no attachment service to serve images from', async () => {    // Without a mounted attachment service there is no seam for a provider to
+    // resolve a borrowed id through, so the Host must refuse rather than accept
+    // bytes it can never hand over. No service means no bridge.
     const llm: LlmLike = {
       listProviders: () => [],
       listModels: async () => [],
@@ -924,11 +941,49 @@ describe('host image intake', () => {
     const host = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'a')
     await expect(host.attach('a', { streamId: 's1', attachmentId: 's1:img', mediaType: 'image/png', data: png }))
       .rejects.toMatchObject({ code: 'UNSUPPORTED_CONTENT' })
+    // A stream that cites an image it never registered is refused even when a
+    // service is present; without one the attach above already failed.
     await expect(host.open('a', {
       modelId: 'p::m',
       streamId: 's1',
       messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 'sha256:forged' } }] }],
-    })).rejects.toMatchObject({ code: 'UNSUPPORTED_CONTENT' })
+    })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+  })
+
+  it('serves a registered image to the provider through the attachment service', async () => {
+    // This is the delivery path on the locked DSH runtime: the provider resolves
+    // a reference through the mounted service, so a borrowed id has to answer
+    // from memory there. `options.attachments` is the forward-looking path and
+    // is covered separately.
+    const { service, reads } = attachmentService()
+    const host = hostWith(true, { models: ['p::m'] }, service)
+    await host.attach('a', { streamId: 's1', attachmentId: 'ms-1:sha256:abc', mediaType: 'image/png', data: png })
+    await host.open('a', {
+      modelId: 'p::m',
+      streamId: 's1',
+      messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 'ms-1:sha256:abc', mediaType: 'image/png', bytes: 8, width: 1, height: 1 } }] }],
+    })
+
+    // Once the stream is published, a provider read resolves it from the registry
+    // and never reaches the durable store.
+    const served = await service.readImageRequest({ attachmentId: 'ms-1:sha256:abc' }, {}) as unknown as {
+      mediaType: string
+      data: Uint8Array
+    }
+    expect(served.mediaType).toBe('image/png')
+    expect(served.data.byteLength).toBe(8)
+    expect(reads).toEqual([])
+
+    // An id this feature never registered still goes to the original method, so
+    // this machine's own images keep working.
+    await expect(service.readImageRequest({ attachmentId: 'sha256:local' }, {})).rejects.toThrow('invalid')
+    expect(reads).toEqual(['sha256:local'])
+
+    // Releasing the stream drops its entry: a cancelled call must not keep
+    // answering providers afterwards.
+    host.closeAll()
+    await expect(service.readImageRequest({ attachmentId: 'ms-1:sha256:abc' }, {})).rejects.toThrow('invalid')
+    expect(reads).toEqual(['sha256:local', 'ms-1:sha256:abc'])
   })
 })
 
@@ -2237,7 +2292,8 @@ describe('Unit 3: borrower signal propagation, sync ordering, and error classifi
         yield { type: 'finish', reason: { kind: 'stop' } }
       },
     }
-    const host = new ModelShareHost(hostLlm, store, undefined, 'peer-1', budget)
+    const host = new ModelShareHost(hostLlm, store, undefined, 'peer-1', budget, () => true,
+      { readImageRequest: async () => { throw new Error('not used') } } as never)
     await host.open('peer-1', {
       streamId: 's-offload-keep',
       modelId: 'p::m1',
@@ -2277,7 +2333,8 @@ describe('Unit 3: borrower signal propagation, sync ordering, and error classifi
         releaseSlow = () => resolve({ version: 1, host: { models: ['p::m1'], maxConcurrent: 2 }, borrower: { sources: {} } })
       }),
     } as unknown as ModelShareStoreFile
-    const slowHost = new ModelShareHost(hostLlm, slowStore, undefined, 'peer-1', budget)
+    const slowHost = new ModelShareHost(hostLlm, slowStore, undefined, 'peer-1', budget, () => true,
+      { readImageRequest: async () => { throw new Error('not used') } } as never)
     const pendingAttach = slowHost.attach('peer-1', {
       streamId: 's-toctou',
       attachmentId: 's-toctou:img',

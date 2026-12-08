@@ -479,6 +479,10 @@ async function activate(
               deviceId,
               lendingConcurrency,
               isHostControlAllowed,
+              // Borrowed images are served from memory through this service, so
+              // a provider can resolve an id this machine never stored. Without
+              // it the Host refuses images instead of dropping them silently.
+              (safeGetService(ctx, 'attachments') ?? safeGetService(rootContext(ctx), 'attachments')) as never,
             )
             // Track it so disabling lending can revoke streams already running,
             // and drop it again when the connection closes so the registry only
