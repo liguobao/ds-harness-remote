@@ -134,6 +134,7 @@ export class HostPluginRuntime {
     resolveDshWeb?: () => DshWebRuntime | undefined,
     private readonly codexStartupGraceMs: number = CODEX_STARTUP_GRACE_MS,
     attachmentHostPath?: (ref: MessageFileAttachment) => string | undefined,
+    fullAccessPresetEnabled?: () => boolean,
   ) {
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
@@ -257,6 +258,7 @@ export class HostPluginRuntime {
             this.sessionListCache,
             this.turnDiff,
             { mode: context.transportMode, member: context.memberRelayUpload },
+            fullAccessPresetEnabled,
           )
         : undefined
       const codex = this.codex.createPeer(

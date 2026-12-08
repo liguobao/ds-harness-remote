@@ -1583,7 +1583,7 @@ describe('HarnessRemoteBridge', () => {
 
   it('confines native workspace file reads and rejects path traversal (issue #250)', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-native-ws-'))
-    const outside = await mkdtemp(join(tmpdir(), 'dsh-native-outside-'))
+    const outside = await mkdtemp(join(process.cwd(), '.dsh-native-outside-'))
     try {
       const insideFile = join(root, 'inside.txt')
       const doubleDotFile = join(root, '..notes.txt')
@@ -2391,7 +2391,7 @@ describe('HarnessRemoteBridge', () => {
 })
 
 it('accepts absolute file paths through the trusted cwd alias without accepting other symlinks', async () => {
-  const fixture = await mkdtemp(join(tmpdir(), 'remote-cwd-alias-'))
+  const fixture = await mkdtemp(join(process.cwd(), '.remote-cwd-alias-'))
   let bridge: HarnessRemoteBridge | undefined
   try {
     const workspace = join(fixture, 'workspace')
