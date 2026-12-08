@@ -77500,8 +77500,8 @@ var RtcDataChannelTransport = class {
     }
     this.channel = channel;
     channel.binaryType = "arraybuffer";
-    channel.onopen = () => {
-      if (this.closed || this.opened || this.opening)
+    const markChannelOpen = () => {
+      if (this.closed || this.opened || this.opening || this.channel !== channel)
         return;
       this.opening = true;
       this.clearNegotiation();
@@ -77518,9 +77518,15 @@ var RtcDataChannelTransport = class {
         resolve12?.();
       });
     };
+    channel.onopen = markChannelOpen;
     channel.onmessage = (event2) => {
-      if (this.closed || !this.opened && !this.opening)
+      if (this.closed)
         return;
+      if (!this.opened && !this.opening) {
+        if (channel.readyState !== "open")
+          return;
+        markChannelOpen();
+      }
       const data2 = event2.data;
       const frame = typeof data2 === "string" ? new TextEncoder().encode(data2) : new Uint8Array(data2);
       this.bytesReceived += frame.byteLength;
@@ -77554,6 +77560,8 @@ var RtcDataChannelTransport = class {
       for (const handler of this.errorHandlers)
         handler(error62);
     };
+    if (channel.readyState === "open")
+      markChannelOpen();
   }
   async resolveSelectedTransport() {
     try {
@@ -77947,23 +77955,31 @@ function sleep2(ms) {
 // packages/webrtc/dist/control-lease.js
 var ACK_WINDOW_MS = 3e4;
 var WEBRTC_LEASE_MS2 = 3e5;
+var RENEW_INTERVAL_MS = 25e3;
+var MAX_IN_FLIGHT_REQUESTS = 16;
+var REJECTED_ACK_RETRY_COOLDOWN_MS = 5e3;
 var ControlLease = class {
   connectionId;
   ticket;
   request;
   expired;
+  options;
   confirmed = false;
   stopped = false;
-  sent;
+  inFlight = /* @__PURE__ */ new Map();
+  latestSent;
   deadline;
   sequence = 0;
   timer;
   lastRequest = -Infinity;
-  constructor(connectionId, ticket, request2, expired) {
+  lastRejectedRetryMono = -Infinity;
+  retrying = false;
+  constructor(connectionId, ticket, request2, expired, options) {
     this.connectionId = connectionId;
     this.ticket = ticket;
     this.request = request2;
     this.expired = expired;
+    this.options = options;
   }
   start() {
     this.timer = setInterval(() => this.tick(), 1e3);
@@ -77997,36 +78013,144 @@ var ControlLease = class {
       return;
     const mono = performance.now();
     const wall = Date.now();
-    if (!force && this.sent && mono - this.sent.mono < ACK_WINDOW_MS && wall - this.sent.wall < ACK_WINDOW_MS)
+    if (!force && this.latestSent && mono - this.latestSent.mono < ACK_WINDOW_MS && wall - this.latestSent.wall < ACK_WINDOW_MS)
       return;
-    if (!force && mono - this.lastRequest < 25e3)
+    if (!force && mono - this.lastRequest < RENEW_INTERVAL_MS)
       return;
     const sent = { id: String(++this.sequence), mono, wall };
     this.lastRequest = mono;
     try {
       this.request({ connectionId: this.connectionId, requestId: sent.id, ticket: this.ticket });
-      this.sent = sent;
+      this.recordInFlight(sent);
     } catch {
     }
   }
   acknowledge(ack) {
-    if (!this.valid() || ack.connectionId !== this.connectionId || ack.leaseMs !== WEBRTC_LEASE_MS2)
+    if (!this.valid()) {
+      this.reportRejected({
+        reason: "lease-inactive",
+        connectionId: ack.connectionId,
+        requestId: ack.requestId,
+        leaseMs: ack.leaseMs
+      });
       return;
-    const sent = this.sent;
-    if (!sent || sent.id !== ack.requestId)
+    }
+    if (ack.connectionId !== this.connectionId) {
+      this.reportRejected({
+        reason: "connection-mismatch",
+        connectionId: ack.connectionId,
+        requestId: ack.requestId,
+        remainingMs: this.remainingMs()
+      });
       return;
-    if (performance.now() - sent.mono >= ACK_WINDOW_MS || Date.now() - sent.wall >= ACK_WINDOW_MS)
+    }
+    if (ack.leaseMs !== WEBRTC_LEASE_MS2) {
+      this.removeInFlight(ack.requestId);
+      this.reportRejected({
+        reason: "invalid-lease-ms",
+        connectionId: this.connectionId,
+        requestId: ack.requestId,
+        leaseMs: ack.leaseMs,
+        remainingMs: this.remainingMs()
+      });
       return;
-    this.sent = void 0;
+    }
+    if (typeof ack.ticket !== "string" || ack.ticket.length === 0) {
+      this.removeInFlight(ack.requestId);
+      this.reportRejected({
+        reason: "invalid-ticket",
+        connectionId: this.connectionId,
+        requestId: ack.requestId,
+        leaseMs: ack.leaseMs,
+        remainingMs: this.remainingMs()
+      });
+      return;
+    }
+    const sent = this.inFlight.get(ack.requestId);
+    if (!sent) {
+      this.reportRejected({
+        reason: "unknown-request-id",
+        connectionId: this.connectionId,
+        requestId: ack.requestId,
+        leaseMs: ack.leaseMs,
+        remainingMs: this.remainingMs()
+      });
+      this.retryAfterRejection();
+      return;
+    }
+    const monoAge = performance.now() - sent.mono;
+    const wallAge = Date.now() - sent.wall;
+    if (monoAge >= ACK_WINDOW_MS || wallAge >= ACK_WINDOW_MS) {
+      this.removeInFlight(sent.id);
+      this.reportRejected({
+        reason: "late-ack",
+        connectionId: this.connectionId,
+        requestId: ack.requestId,
+        leaseMs: ack.leaseMs,
+        ageMs: Math.round(Math.max(monoAge, wallAge)),
+        remainingMs: this.remainingMs()
+      });
+      this.retryAfterRejection();
+      return;
+    }
+    for (const [id7, entry] of this.inFlight) {
+      if (entry.mono <= sent.mono)
+        this.inFlight.delete(id7);
+    }
+    if (this.latestSent && !this.inFlight.has(this.latestSent.id)) {
+      this.latestSent = void 0;
+    }
+    const wasConfirmed = this.confirmed;
     this.ticket = ack.ticket;
     this.confirmed = true;
-    this.deadline = { mono: sent.mono + WEBRTC_LEASE_MS2, wall: sent.wall + WEBRTC_LEASE_MS2 };
+    const nextMono = sent.mono + WEBRTC_LEASE_MS2;
+    const nextWall = sent.wall + WEBRTC_LEASE_MS2;
+    this.deadline = wasConfirmed && this.deadline ? { mono: Math.max(this.deadline.mono, nextMono), wall: Math.max(this.deadline.wall, nextWall) } : { mono: nextMono, wall: nextWall };
   }
   stop() {
     this.stopped = true;
     clearInterval(this.timer);
     this.timer = void 0;
-    this.sent = void 0;
+    this.latestSent = void 0;
+    this.inFlight.clear();
+  }
+  recordInFlight(sent) {
+    this.inFlight.set(sent.id, sent);
+    this.latestSent = sent;
+    while (this.inFlight.size > MAX_IN_FLIGHT_REQUESTS) {
+      const oldest = this.inFlight.keys().next().value;
+      if (oldest === void 0)
+        break;
+      this.inFlight.delete(oldest);
+    }
+  }
+  removeInFlight(requestId2) {
+    this.inFlight.delete(requestId2);
+    if (this.latestSent?.id === requestId2) {
+      this.latestSent = void 0;
+    }
+  }
+  retryAfterRejection() {
+    if (this.retrying || !this.valid())
+      return;
+    const mono = performance.now();
+    if (mono - this.lastRequest < REJECTED_ACK_RETRY_COOLDOWN_MS)
+      return;
+    if (mono - this.lastRejectedRetryMono < REJECTED_ACK_RETRY_COOLDOWN_MS)
+      return;
+    this.lastRejectedRetryMono = mono;
+    this.retrying = true;
+    try {
+      this.tick(true);
+    } finally {
+      this.retrying = false;
+    }
+  }
+  reportRejected(event2) {
+    try {
+      this.options?.onAckRejected?.(event2);
+    } catch {
+    }
   }
 };
 
@@ -119481,6 +119605,17 @@ var HostServerConnection = class {
         this.sendControl("connection.lease.request", payload2);
       }, () => {
         void this.dropTunnel(tunnel.connectionId, "CONNECTION_FAILED");
+      }, {
+        onAckRejected: (event2) => {
+          this.logger.warn("control lease ack rejected", {
+            connectionId: shortId3(event2.connectionId),
+            reason: event2.reason,
+            requestId: event2.requestId,
+            ...event2.leaseMs === void 0 ? {} : { leaseMs: event2.leaseMs },
+            ...event2.ageMs === void 0 ? {} : { ageMs: event2.ageMs },
+            ...event2.remainingMs === void 0 ? {} : { remainingMs: Math.round(event2.remainingMs) }
+          });
+        }
       });
       tunnel.lease.start();
     }
