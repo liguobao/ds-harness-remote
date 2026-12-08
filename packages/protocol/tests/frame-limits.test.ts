@@ -323,6 +323,7 @@ describe('SecureMessageCodec round-trip integrity', () => {
       const frames = encoder.encode(message)
 
       expect(frames).toHaveLength(Math.ceil(size / SECURE_FRAGMENT_CHUNK_BYTES))
+      expect(frames.every(frame => frame.byteLength < 65_519)).toBe(true)
 
       let result: Uint8Array | undefined
       for (const frame of frames) {

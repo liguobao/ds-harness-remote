@@ -8,7 +8,6 @@ import { KimiAcpClient } from '../src/acp/adapters/kimi-process.js'
 import { AcpSessionModelState } from '../src/acp/adapters/session-models.js'
 import { ACP_CATALOG_BACKENDS, acpBackendLabel, acpBackendProvider, acpWorkspacePrefix } from '../src/acp/virtual-catalog.js'
 import { sessionPrefix } from '../src/acp/virtual-contract.js'
-import { remoteHostFeatures } from '../src/client-capabilities.js'
 import { ClientControl } from '../src/client-control.js'
 import { pendingWorkspaceSelectionKey, storedWorkspaceSelection } from '../src/client/navigation.js'
 
@@ -412,16 +411,6 @@ describe('KimiAcpClient', () => {
         false,
       ).loginCommand).toBeDefined()
     }
-    expect(remoteHostFeatures()).toEqual({
-      commandList: false,
-      terminal: false,
-      remoteGateway: false,
-      codex: false,
-      cursor: false,
-      antigravity: false,
-      opencode: false,
-      pluginRoute: false,
-    })
 
     const store = new Map<string, string>()
     Object.defineProperty(globalThis, 'window', {

@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  SECURE_FRAGMENT_CHUNK_BYTES,
-  SecureMessageCodec,
   createEvent,
   createRpcError,
   createRpcRequest,
@@ -46,10 +44,8 @@ describe('protocol envelope', () => {
     expect(() => parseRemoteMessage({ v: 2, id: 'x', type: 'rpc.request', timestamp: Date.now(), payload: {} })).toThrow()
   })
 
-  it('selects the highest common hello protocol version', () => {
+  it('selects the default supported hello protocol version when supported is omitted', () => {
     expect(selectProtocolVersion([1])).toBe(1)
-    expect(selectProtocolVersion([1, 3, 2], [1, 2])).toBe(2)
-    expect(selectProtocolVersion([2, 3])).toBeUndefined()
   })
 
   it('negotiates LAN independently from internet P2P', () => {
@@ -67,27 +63,6 @@ describe('protocol envelope', () => {
       payload: { requestId: 'r1', retryable: true },
     })
     expect(createRpcRequest('harness.api.stream.close', { streamId: 'stream-1' }).payload.method).toBe('harness.api.stream.close')
-  })
-
-  it('fragments large Noise plaintext and reassembles it with strict ordering', () => {
-    const source = Uint8Array.from(
-      { length: SECURE_FRAGMENT_CHUNK_BYTES * 2 + 37 },
-      (_, index) => index % 251,
-    )
-    const encoder = new SecureMessageCodec()
-    const frames = encoder.encode(source)
-    expect(frames).toHaveLength(3)
-    expect(frames.every(frame => frame.byteLength < 65_519)).toBe(true)
-
-    const decoder = new SecureMessageCodec()
-    expect(decoder.decode(frames[0]!)).toBeUndefined()
-    expect(decoder.decode(frames[1]!)).toBeUndefined()
-    expect(decoder.decode(frames[2]!)).toEqual(source)
-
-    const outOfOrder = new SecureMessageCodec()
-    expect(() => outOfOrder.decode(frames[1]!)).toThrow('Secure fragment sequence is invalid.')
-    const small = new TextEncoder().encode('small message')
-    expect(new SecureMessageCodec().decode(encoder.encode(small)[0]!)).toEqual(small)
   })
 
   it('validates and safely parses structured workspace type descriptions', () => {

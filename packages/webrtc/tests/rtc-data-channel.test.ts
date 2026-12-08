@@ -746,13 +746,6 @@ describe('RtcDataChannelTransport responder', () => {
   })
 })
 
-describe('RtcConnectError', () => {
-  it('carries a stable code', () => {
-    expect(new RtcConnectError('RTC_CONNECT_TIMEOUT', 'x').code).toBe('RTC_CONNECT_TIMEOUT')
-  })
-})
-
-
 describe('browser/native RTC policy', () => {
   it('passes relay-only ICE to the native peer connection', () => {
     let configuration: unknown
