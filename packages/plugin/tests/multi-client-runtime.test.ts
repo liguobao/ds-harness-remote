@@ -957,6 +957,153 @@ describe('HostPluginRuntime multi-Client routing', () => {
           }
         },
       },
+      {
+        name: 'starts serverConnection before waitForStartupGrace even when codex.start exceeds grace',
+        run: async () => {
+          const dir = await mkdtemp(join(tmpdir(), 'dsh-remote-grace-order-'))
+          try {
+            const settings = {
+              ...config(),
+              serverUrl: 'https://example.invalid',
+              codex: { enabled: true, binary: '/test/codex' },
+              acp: {
+                enabled: true,
+                backends: [{ id: 'cursor', enabled: true, command: 'agent', args: ['acp'] }],
+              },
+            }
+            const store = Object.assign(identities(), { directory: dir }) as IdentityStore
+            const events: string[] = []
+            const runtime = new HostPluginRuntime(
+              settings,
+              store,
+              logger(),
+              localGateway(),
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              50,
+            )
+            let releaseCodex!: () => void
+            const codexPending = new Promise<void>(resolve => { releaseCodex = resolve })
+            const internal = runtime as unknown as {
+              codex: { start(): Promise<void> }
+              acp: { start(): Promise<void> }
+              readHarnessVersion(): Promise<string>
+              createServerConnection(): unknown
+            }
+            vi.spyOn(internal, 'readHarnessVersion').mockResolvedValue('0.2.0-rc.1')
+            let resolveServerStart!: () => void
+            const serverStarted = new Promise<void>(resolve => { resolveServerStart = resolve })
+            vi.spyOn(internal, 'createServerConnection').mockReturnValue({
+              start: () => {
+                events.push('serverConnection.start')
+                resolveServerStart()
+              },
+              stop: async () => undefined,
+              isOnline: () => true,
+              lastError: () => undefined,
+            })
+            let resolveCodexStart!: () => void
+            const codexStarted = new Promise<void>(resolve => { resolveCodexStart = resolve })
+            vi.spyOn(internal.codex, 'start').mockImplementation(() => {
+              events.push('codex.start')
+              resolveCodexStart()
+              return codexPending
+            })
+            vi.spyOn(internal.acp, 'start').mockImplementation(async () => {
+              events.push('acp.start')
+            })
+
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+            try {
+              let startSettled = false
+              const startPromise = runtime.start().then(() => { startSettled = true })
+              await serverStarted
+              expect(events).toEqual(['serverConnection.start'])
+              expect(startSettled).toBe(false)
+
+              await codexStarted
+              expect(events).toEqual(['serverConnection.start', 'codex.start'])
+              expect(startSettled).toBe(false)
+
+              await vi.advanceTimersByTimeAsync(49)
+              expect(startSettled).toBe(false)
+
+              await vi.advanceTimersByTimeAsync(1)
+              await startPromise
+              expect(startSettled).toBe(true)
+              expect(events).toEqual(['serverConnection.start', 'codex.start'])
+
+              await new Promise<void>(resolve => setImmediate(resolve))
+              expect(events).toEqual(['serverConnection.start', 'codex.start', 'acp.start'])
+            } finally {
+              vi.useRealTimers()
+              releaseCodex()
+              await runtime.close()
+            }
+          } finally {
+            await rm(dir, { recursive: true, force: true })
+          }
+        },
+      },
+      {
+        name: 'stops start() before serverConnection, codex, and acp when closed while reading harness version',
+        run: async () => {
+          const dir = await mkdtemp(join(tmpdir(), 'dsh-remote-close-midstart-'))
+          try {
+            const settings = {
+              ...config(),
+              serverUrl: 'https://example.invalid',
+              codex: { enabled: true, binary: '/test/codex' },
+              acp: {
+                enabled: true,
+                backends: [{ id: 'cursor', enabled: true, command: 'agent', args: ['acp'] }],
+              },
+            }
+            const store = Object.assign(identities(), { directory: dir }) as IdentityStore
+            const runtime = new HostPluginRuntime(settings, store, logger(), localGateway())
+            let releaseVersion!: (version: string) => void
+            const versionPending = new Promise<string>(resolve => { releaseVersion = resolve })
+            const serverStart = vi.fn()
+            const internal = runtime as unknown as {
+              codex: { start(): Promise<void> }
+              acp: { start(): Promise<void> }
+              readHarnessVersion(): Promise<string>
+              createServerConnection(): unknown
+            }
+            vi.spyOn(internal, 'readHarnessVersion').mockReturnValue(versionPending)
+            const createConn = vi.spyOn(internal, 'createServerConnection').mockReturnValue({
+              start: serverStart,
+              stop: async () => undefined,
+              isOnline: () => false,
+              lastError: () => undefined,
+            })
+            const codexStart = vi.spyOn(internal.codex, 'start').mockResolvedValue()
+            const acpStart = vi.spyOn(internal.acp, 'start').mockResolvedValue()
+
+            try {
+              const startPromise = runtime.start()
+              await vi.waitFor(() => expect(internal.readHarnessVersion).toHaveBeenCalledTimes(1))
+              await runtime.close()
+              releaseVersion('0.2.0-rc.1')
+              await startPromise
+              await new Promise<void>(resolve => setImmediate(resolve))
+
+              expect(createConn).not.toHaveBeenCalled()
+              expect(serverStart).not.toHaveBeenCalled()
+              expect(codexStart).not.toHaveBeenCalled()
+              expect(acpStart).not.toHaveBeenCalled()
+            } finally {
+              await runtime.close()
+            }
+          } finally {
+            await rm(dir, { recursive: true, force: true })
+          }
+        },
+      },
     ])
   })
 

@@ -35,7 +35,7 @@ export type OpencodeAcpRequest = CursorAcpRequest
 export type OpencodeAcpInbound = CursorAcpInbound
 export type OpencodeAcpInboundHandler = (message: CursorAcpInbound) => void
 export type OpencodeAcpUnavailableHandler = (code: string) => void
-export type SpawnOpencodeAcp = (binary: string) => ChildProcessWithoutNullStreams | Promise<ChildProcessWithoutNullStreams>
+export type SpawnOpencodeAcp = (binary: string, signal?: AbortSignal) => ChildProcessWithoutNullStreams | Promise<ChildProcessWithoutNullStreams>
 
 export interface CursorAcpNotification {
   kind: 'notification'
@@ -511,6 +511,7 @@ export class OpencodeAcpClient implements CursorAcpLike {
     this.nativeApi?.close()
     this.discardPrewarmedHistory()
     this.rpc.failPending(new OpencodeAcpError('OPENCODE_CLOSED', 'OpenCode ACP was closed.'))
+    const inFlightStart = this.startPromise
     const history = this.historyStop?.()
     const child = this.process
     this.process = undefined
@@ -530,7 +531,7 @@ export class OpencodeAcpClient implements CursorAcpLike {
           })
           try { child.kill('SIGTERM') } catch { clearTimeout(timer); resolve() }
         })
-    await Promise.all([history, childExit, ...this.retiringHistoryStops])
+    await Promise.all([history, childExit, ...this.retiringHistoryStops, inFlightStart?.catch(() => undefined)])
   }
 
   private async startOnce(): Promise<void> {
@@ -541,7 +542,7 @@ export class OpencodeAcpClient implements CursorAcpLike {
     let child: ChildProcessWithoutNullStreams
     if (this.spawnAcp) {
       try {
-        const maybeChild = this.spawnAcp(this.binary)
+        const maybeChild = this.spawnAcp(this.binary, this.startupAbort.signal)
         child = isPromiseLike(maybeChild) ? await maybeChild : maybeChild
       } catch (error) {
         if (this.closed || this.startupAbort.signal.aborted) {
@@ -555,6 +556,7 @@ export class OpencodeAcpClient implements CursorAcpLike {
       const args = this.options.args ?? ['acp']
       const nativeApiSupported = this.options.nativeApiSupported ?? this.cachedNativeApiSupported ?? await opencodeHasNativeApi(this.binary, args, this.options.cwd, this.startupAbort.signal)
       this.cachedNativeApiSupported = nativeApiSupported
+      if (this.closed || this.startupAbort.signal.aborted) throw new OpencodeAcpError('OPENCODE_CLOSED', 'OpenCode ACP was closed.')
       const port = nativeApiSupported ? await opencodeLoopbackPort() : undefined
       if (this.closed || this.startupAbort.signal.aborted) throw new OpencodeAcpError('OPENCODE_CLOSED', 'OpenCode ACP was closed.')
       if (port !== undefined) this.nativeApi = new OpencodeNativeApi(`http://127.0.0.1:${port}`)

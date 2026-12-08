@@ -23,7 +23,7 @@ const ACP_START_TIMEOUT_MS = 20_000
 const MAX_ACP_LINE_BYTES = 288 * 1024 * 1024
 const MAX_STDERR_CAPTURE_BYTES = 4 * 1024
 
-export type SpawnAntigravityAcp = (binary: string, args: string[], cwd?: string) => ChildProcessWithoutNullStreams | Promise<ChildProcessWithoutNullStreams>
+export type SpawnAntigravityAcp = (binary: string, args: string[], cwd?: string, signal?: AbortSignal) => ChildProcessWithoutNullStreams | Promise<ChildProcessWithoutNullStreams>
 
 export class AntigravityAcpError extends Error {
   constructor(readonly code: string, message: string, options?: ErrorOptions) {
@@ -81,6 +81,8 @@ export class AntigravityAcpClient implements CursorAcpLike {
   private ready = false
   private closed = false
   private startPromise?: Promise<void>
+  private closePromise?: Promise<void>
+  private readonly startupAbort = new AbortController()
   private stopPending?: Promise<void>
   private activeConversationId?: string
   private readonly skipPermissions: boolean
@@ -106,12 +108,12 @@ export class AntigravityAcpClient implements CursorAcpLike {
   constructor(
     private readonly binary: string = 'agy',
     private readonly logger?: SafeLogger,
-    private readonly spawnAcp: SpawnAntigravityAcp = (bin, args, cwd) => spawnCommandAsync(bin, args, {
+    private readonly spawnAcp: SpawnAntigravityAcp = (bin, args, cwd, signal) => spawnCommandAsync(bin, args, {
       cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
       env: process.env,
-    }),
+    }, signal ? { signal } : {}),
     options: AntigravityAcpClientOptions = {},
   ) {
     const loadModels = options.readModels ?? (async () => readAgyModels(await resolveAntigravityBinaryAsync(this.binary)))
@@ -400,9 +402,13 @@ export class AntigravityAcpClient implements CursorAcpLike {
     })
   }
 
-  async close(): Promise<void> {
-    if (this.closed) return
+  close(): Promise<void> {
+    return this.closePromise ??= this.closeInternal()
+  }
+
+  private async closeInternal(): Promise<void> {
     this.closed = true
+    this.startupAbort.abort()
     const spare = this.spare
     this.spare = undefined
     void spare?.then(worker => worker.close()).catch(() => undefined)
@@ -418,38 +424,38 @@ export class AntigravityAcpClient implements CursorAcpLike {
       this.currentPromptPending.reject(new AntigravityAcpError('ANTIGRAVITY_CLOSED', 'Antigravity ACP was closed.'))
       this.currentPromptPending = undefined
     }
+    const inFlightStart = this.startPromise
     const child = this.process
     this.process = undefined
-    if (!canSignalChild(child)) {
-      await this.stopPending
-      return
-    }
-    await Promise.all([this.stopPending, new Promise<void>(resolve => {
-      const timer = setTimeout(() => {
-        if (canSignalChild(child)) {
-          try { child.kill('SIGKILL') } catch { /* ignore already exited */ }
-        }
-        resolve()
-      }, 2_000)
-      timer.unref?.()
-      child.once('exit', () => {
-        clearTimeout(timer)
-        resolve()
-      })
-      try { child.kill('SIGTERM') } catch { clearTimeout(timer); resolve() }
-    })])
+    const childExit = !canSignalChild(child)
+      ? Promise.resolve()
+      : new Promise<void>(resolve => {
+          const timer = setTimeout(() => {
+            if (canSignalChild(child)) {
+              try { child.kill('SIGKILL') } catch { /* ignore already exited */ }
+            }
+            resolve()
+          }, 2_000)
+          timer.unref?.()
+          child.once('exit', () => {
+            clearTimeout(timer)
+            resolve()
+          })
+          try { child.kill('SIGTERM') } catch { clearTimeout(timer); resolve() }
+        })
+    await Promise.all([this.stopPending, childExit, inFlightStart?.catch(() => undefined)])
   }
 
   private async startOnce(): Promise<void> {
     if (this.stopPending) await this.stopPending
-    if (this.closed) throw new AntigravityAcpError('ANTIGRAVITY_CLOSED', 'The Antigravity domain is closed.')
+    if (this.closed || this.startupAbort.signal.aborted) throw new AntigravityAcpError('ANTIGRAVITY_CLOSED', 'The Antigravity domain is closed.')
     if (this.process !== undefined) {
       throw new AntigravityAcpError('ANTIGRAVITY_STARTING', 'Antigravity ACP is already starting.')
     }
     const bin = await resolveAntigravityBinaryAsync(this.binary)
-    if (this.closed) throw new AntigravityAcpError('ANTIGRAVITY_CLOSED', 'The Antigravity domain is closed.')
+    if (this.closed || this.startupAbort.signal.aborted) throw new AntigravityAcpError('ANTIGRAVITY_CLOSED', 'The Antigravity domain is closed.')
     const imageDirectory = await prepareAgyImageDirectory()
-    if (this.closed) throw new AntigravityAcpError('ANTIGRAVITY_CLOSED', 'The Antigravity domain is closed.')
+    if (this.closed || this.startupAbort.signal.aborted) throw new AntigravityAcpError('ANTIGRAVITY_CLOSED', 'The Antigravity domain is closed.')
     const args = [...this.args, '--add-dir', imageDirectory]
     if (this.activeConversationId) {
       args.push('--conversation', this.activeConversationId)
@@ -459,10 +465,10 @@ export class AntigravityAcpClient implements CursorAcpLike {
     }
     let child: ChildProcessWithoutNullStreams
     try {
-      const maybeChild = this.spawnAcp(bin, args, this.cwd)
+      const maybeChild = this.spawnAcp(bin, args, this.cwd, this.startupAbort.signal)
       child = isPromiseLike(maybeChild) ? await maybeChild : maybeChild
     } catch (error) {
-      if (this.closed) {
+      if (this.closed || this.startupAbort.signal.aborted) {
         throw new AntigravityAcpError('ANTIGRAVITY_CLOSED', 'The Antigravity domain is closed.')
       }
       this.ready = false
@@ -475,7 +481,7 @@ export class AntigravityAcpClient implements CursorAcpLike {
       }
       throw new AntigravityAcpError('ANTIGRAVITY_BINARY_UNAVAILABLE', 'Failed to start the Antigravity CLI.', { cause })
     }
-    if (this.closed) {
+    if (this.closed || this.startupAbort.signal.aborted) {
       child.on('error', () => undefined)
       if (canSignalChild(child)) {
         try { child.kill('SIGTERM') } catch { /* ignore already exited */ }
@@ -489,6 +495,7 @@ export class AntigravityAcpClient implements CursorAcpLike {
     let streamFailure: AntigravityAcpError | undefined
     let initResolved = false
     let rejectInit: ((error: Error) => void) | undefined
+    let onAbort: (() => void) | undefined
     const initPromise = new Promise<void>((resolve, reject) => {
       rejectInit = reject
       const timer = setTimeout(() => {
@@ -497,12 +504,23 @@ export class AntigravityAcpClient implements CursorAcpLike {
         }
       }, ACP_START_TIMEOUT_MS)
       timer.unref?.()
+      onAbort = () => {
+        if (initResolved) return
+        clearTimeout(timer)
+        reject(new AntigravityAcpError('ANTIGRAVITY_CLOSED', 'Antigravity ACP was closed.'))
+      }
+      if (this.startupAbort.signal.aborted) {
+        onAbort()
+        return
+      }
+      this.startupAbort.signal.addEventListener('abort', onAbort, { once: true })
 
       const checkInit = (chunk: Buffer) => {
         this.consumeStdout(chunk, (event) => {
           if (event.event === 'init') {
             initResolved = true
             clearTimeout(timer)
+            if (onAbort) this.startupAbort.signal.removeEventListener('abort', onAbort)
             const conversationId = (event as Record<string, unknown>).conversation_id
             if (typeof conversationId === 'string') {
               this.activeConversationId = conversationId
@@ -586,14 +604,20 @@ export class AntigravityAcpClient implements CursorAcpLike {
     try {
       await initPromise
       if (streamFailure) throw streamFailure
+      if (this.closed || this.process !== child) {
+        throw new AntigravityAcpError('ANTIGRAVITY_CLOSED', 'The Antigravity domain is closed.')
+      }
       this.ready = true
       this.warmNextSession()
       this.logger?.info('Antigravity ACP ready', { conversationId: this.activeConversationId })
     } catch (err) {
+      if (this.process === child) this.process = undefined
       if (canSignalChild(child)) {
         try { child.kill('SIGTERM') } catch { /* ignore already exited */ }
       }
       throw err
+    } finally {
+      if (onAbort) this.startupAbort.signal.removeEventListener('abort', onAbort)
     }
   }
 

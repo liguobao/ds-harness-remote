@@ -155,7 +155,7 @@ export async function lookupWindowsPathExecutableAsync(
   checkExecutable: (candidate: string) => Promise<boolean> | boolean = defaultIsFileAsync,
   signal?: AbortSignal,
 ): Promise<string | undefined> {
-  if (signal?.aborted) return undefined
+  signal?.throwIfAborted()
   try {
     const { stdout } = await execFileAsync('where', [command], {
       encoding: 'utf8',
@@ -163,8 +163,15 @@ export async function lookupWindowsPathExecutableAsync(
       windowsHide: true,
       ...(signal ? { signal } : {}),
     })
-    return await selectWindowsExecutableAsync(String(stdout ?? '').split(/\r?\n/), checkExecutable)
-  } catch {
+    signal?.throwIfAborted()
+    const resolved = await selectWindowsExecutableAsync(String(stdout ?? '').split(/\r?\n/), checkExecutable)
+    signal?.throwIfAborted()
+    return resolved
+  } catch (error) {
+    if (signal?.aborted) {
+      signal.throwIfAborted()
+      throw error
+    }
     return undefined
   }
 }
@@ -222,8 +229,9 @@ export function resolveNpmCmdShim(
  */
 export async function resolveNpmCmdShimAsync(
   cmdPath: string,
-  hooks: Pick<WindowsResolveAsyncHooks, 'readFile' | 'isFile' | 'nodeExecPath' | 'isElectron'> = {},
+  hooks: Pick<WindowsResolveAsyncHooks, 'readFile' | 'isFile' | 'nodeExecPath' | 'isElectron' | 'signal'> = {},
 ): Promise<NpmCmdShimResolution | undefined> {
+  hooks.signal?.throwIfAborted()
   if (!isWindowsBatchFile(cmdPath)) return undefined
   const read = hooks.readFile ?? ((path: string, encoding: 'utf8') => readFile(path, encoding))
   const isFile = hooks.isFile ?? defaultIsFileAsync
@@ -231,11 +239,19 @@ export async function resolveNpmCmdShimAsync(
   let content: string
   try {
     content = await read(cmdPath, 'utf8')
-  } catch {
+  } catch (error) {
+    if (hooks.signal?.aborted) {
+      hooks.signal.throwIfAborted()
+      throw error
+    }
     return undefined
   }
+  hooks.signal?.throwIfAborted()
   const resolvedScript = parseNpmCmdShimTarget(cmdPath, content)
-  if (resolvedScript === undefined || !await isFile(resolvedScript)) return undefined
+  if (resolvedScript === undefined) return undefined
+  const targetExists = await isFile(resolvedScript)
+  hooks.signal?.throwIfAborted()
+  if (!targetExists) return undefined
 
   const isElectron = hooks.isElectron ?? Boolean(process.versions.electron)
   return {
@@ -294,6 +310,7 @@ export async function resolveSpawnTargetAsync<TOptions extends { env?: NodeJS.Pr
   options: TOptions,
   hooks: WindowsResolveAsyncHooks = {},
 ): Promise<ResolvedSpawnTarget<TOptions>> {
+  hooks.signal?.throwIfAborted()
   assertSafeCommandArgument(command)
   for (const arg of args) assertSafeCommandArgument(arg)
 
@@ -305,11 +322,13 @@ export async function resolveSpawnTargetAsync<TOptions extends { env?: NodeJS.Pr
 
   const isFile = hooks.isFile ?? defaultIsFileAsync
   const resolvedCommand = await resolveWindowsCommandAsync(command, isFile, hooks.lookupPath, hooks.signal)
+  hooks.signal?.throwIfAborted()
   if (!isWindowsBatchFile(resolvedCommand)) {
     return { file: resolvedCommand, args: [...args], options: baseOptions }
   }
 
   const shim = await resolveNpmCmdShimAsync(resolvedCommand, hooks)
+  hooks.signal?.throwIfAborted()
   if (shim) {
     const env = shim.envPatch ? { ...(options.env ?? process.env), ...shim.envPatch } : options.env
     return {
@@ -339,7 +358,11 @@ export async function spawnCommandAsync(
   options: SpawnOptionsWithoutStdio = {},
   hooks: WindowsResolveAsyncHooks = {},
 ): Promise<ChildProcessWithoutNullStreams> {
-  const target = await resolveSpawnTargetAsync(command, args, options, hooks)
+  const signal = hooks.signal ?? options.signal
+  signal?.throwIfAborted()
+  const resolvedHooks = signal ? { ...hooks, signal } : hooks
+  const target = await resolveSpawnTargetAsync(command, args, options, resolvedHooks)
+  signal?.throwIfAborted()
   return spawn(target.file, target.args, target.options) as ChildProcessWithoutNullStreams
 }
 
@@ -426,18 +449,25 @@ async function resolveWindowsCommandAsync(
   lookupPath?: (command: string, signal?: AbortSignal) => Promise<string | undefined> | string | undefined,
   signal?: AbortSignal,
 ): Promise<string> {
+  signal?.throwIfAborted()
   if (isWindowsExecutablePath(command)) return command
   const hasPathSeparator = command.includes('\\') || command.includes('/')
   if (!hasPathSeparator) {
     const resolved = lookupPath
       ? await lookupPath(command, signal)
       : await lookupWindowsPathExecutableAsync(command, candidate => isFile(candidate), signal)
+    signal?.throwIfAborted()
     return resolved ?? command
   }
   for (const ext of WINDOWS_EXECUTABLE_EXTENSIONS) {
+    signal?.throwIfAborted()
     const candidate = `${command}${ext}`
-    if (await isFile(candidate)) return candidate
+    if (await isFile(candidate)) {
+      signal?.throwIfAborted()
+      return candidate
+    }
   }
+  signal?.throwIfAborted()
   return command
 }
 

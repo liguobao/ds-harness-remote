@@ -1,6 +1,8 @@
+import { EventEmitter } from 'node:events'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, win32 } from 'node:path'
+import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import {
@@ -25,6 +27,7 @@ import {
   escapeCmdBatchArgument,
   execFileCommand,
   isWindowsExecutablePath,
+  lookupWindowsPathExecutableAsync,
   resolveNpmCmdShim,
   resolveNpmCmdShimAsync,
   resolveSpawnTarget,
@@ -400,6 +403,114 @@ describe('Windows ACP executable filtering and .cmd/.bat spawn safety', () => {
 
           const pathResult = await lookupSystemPathAsync('nonexistent-binary-dsh-test-818', process.platform)
           expect(pathResult).toBeUndefined()
+        },
+      },
+      {
+        name: 'lookupWindowsPathExecutableAsync, resolveSpawnTargetAsync, and spawnCommandAsync propagate AbortSignal cancellation without falling back to spawn',
+        run: async () => {
+          const preAborted = new AbortController()
+          preAborted.abort(new DOMException('Cancelled', 'AbortError'))
+          await expect(lookupWindowsPathExecutableAsync('agent', () => true, preAborted.signal)).rejects.toMatchObject({
+            name: 'AbortError',
+          })
+
+          const inFlightAbort = new AbortController()
+          const lookupPromise = resolveSpawnTargetAsync('agent', ['acp'], {}, {
+            platform: 'win32',
+            signal: inFlightAbort.signal,
+            lookupPath: async () => {
+              inFlightAbort.abort(new DOMException('Cancelled during lookup', 'AbortError'))
+              return undefined
+            },
+          })
+          await expect(lookupPromise).rejects.toMatchObject({ name: 'AbortError' })
+
+          const nonAbortedFallback = await resolveSpawnTargetAsync('agent', ['acp'], {}, {
+            platform: 'win32',
+            signal: new AbortController().signal,
+            lookupPath: async () => undefined,
+          })
+          expect(nonAbortedFallback.file).toBe('agent')
+
+          const spawnAbort = new AbortController()
+          const spawnPromise = spawnCommandAsync('agent', ['acp'], {}, {
+            platform: 'win32',
+            signal: spawnAbort.signal,
+            lookupPath: async () => {
+              spawnAbort.abort(new DOMException('Cancelled before spawn', 'AbortError'))
+              return undefined
+            },
+          })
+          await expect(spawnPromise).rejects.toMatchObject({ name: 'AbortError' })
+        },
+      },
+      {
+        name: 'ACP process clients abort startup signal and await late-spawned child cleanup on close()',
+        run: async () => {
+          const makeFakeChild = () => {
+            const child = Object.assign(new EventEmitter(), {
+              pid: 888888,
+              stdin: new PassThrough(),
+              stdout: new PassThrough(),
+              stderr: new PassThrough(),
+              exitCode: null as number | null,
+              signalCode: null as NodeJS.Signals | null,
+              kill: vi.fn(() => {
+                child.exitCode = 0
+                child.emit('exit', 0, 'SIGTERM')
+                return true
+              }),
+            })
+            return child
+          }
+
+          const cases = [
+            {
+              name: 'cursor',
+              closedCode: 'CURSOR_CLOSED',
+              create: (spawn: (signal?: AbortSignal) => Promise<never>) =>
+                new CursorAcpClient('agent', undefined, (_bin, signal) => spawn(signal)),
+            },
+            {
+              name: 'antigravity',
+              closedCode: 'ANTIGRAVITY_CLOSED',
+              create: (spawn: (signal?: AbortSignal) => Promise<never>) =>
+                new AntigravityAcpClient('agy', undefined, (_bin, _args, _cwd, signal) => spawn(signal), { sessionWorker: true }),
+            },
+            {
+              name: 'opencode',
+              closedCode: 'OPENCODE_CLOSED',
+              create: (spawn: (signal?: AbortSignal) => Promise<never>) =>
+                new OpencodeAcpClient('opencode', undefined, (_bin, signal) => spawn(signal), { nativeApiSupported: false }),
+            },
+          ] as const
+
+          for (const entry of cases) {
+            let observedSignal: AbortSignal | undefined
+            let releaseSpawn!: (child: never) => void
+            const spawnPromise = new Promise<never>(resolve => { releaseSpawn = resolve })
+            const client = entry.create(signal => {
+              observedSignal = signal
+              return spawnPromise
+            })
+
+            const startPromise = client.start()
+            await vi.waitFor(() => expect(observedSignal).toBeDefined())
+            expect(observedSignal?.aborted).toBe(false)
+
+            let closeSettled = false
+            const closePromise = client.close().then(() => { closeSettled = true })
+            expect(observedSignal?.aborted).toBe(true)
+            await Promise.resolve()
+            expect(closeSettled).toBe(false)
+
+            const fakeChild = makeFakeChild()
+            releaseSpawn(fakeChild as never)
+            await closePromise
+            expect(closeSettled).toBe(true)
+            await expect(startPromise).rejects.toMatchObject({ code: entry.closedCode })
+            expect(fakeChild.kill).toHaveBeenCalledWith('SIGTERM')
+          }
         },
       },
     ])

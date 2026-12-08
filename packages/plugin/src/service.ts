@@ -389,23 +389,19 @@ export class HostPluginRuntime {
   async start(): Promise<void> {
     if (this.closed) throw new Error('remote runtime is closed')
     this.identity = await this.identities.loadOrCreate(this.config.deviceName)
+    if (this.closed) return
     this.serverApi?.bindIdentity(this.identity)
     await this.serverApi?.loadStoredPolicy()
+    if (this.closed) return
     this.logger.info('host identity ready', {
       deviceId: shortId(this.identity.deviceId),
       fingerprint: this.identity.fingerprint,
       server: this.config.serverUrl ?? 'not configured',
     })
-    const timedOut = await waitForStartupGrace(
-      () => (this.closed ? Promise.resolve() : this.codex.start()),
-      this.codexStartupGraceMs,
-    )
-    if (timedOut) {
-      this.logger.info('Codex initialization continuing in background after startup grace')
-    }
     let attentionHarnessVersion = this.harnessVersion
     if (this.serverApi !== undefined) {
       this.harnessVersion = await this.readHarnessVersion()
+      if (this.closed) return
       attentionHarnessVersion = this.harnessVersion
       this.serverApi.setHarnessVersion(this.harnessVersion)
       this.initializePairing()
@@ -420,9 +416,18 @@ export class HostPluginRuntime {
       }
     } else if (this.localGateway?.supportsCarrier === true && attentionHarnessVersion === undefined) {
       attentionHarnessVersion = await readHarnessDistributionVersion()
+      if (this.closed) return
     }
     this.attention.start(attentionHarnessVersion)
     this.attention.startBotFeed()
+    const timedOut = await waitForStartupGrace(
+      () => (this.closed ? Promise.resolve() : this.codex.start()),
+      this.codexStartupGraceMs,
+    )
+    if (this.closed) return
+    if (timedOut) {
+      this.logger.info('Codex initialization continuing in background after startup grace')
+    }
     if (!this.closed) {
       if (this.acpStartImmediate !== undefined) clearImmediate(this.acpStartImmediate)
       this.acpStartImmediate = setImmediate(() => {

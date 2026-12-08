@@ -101974,7 +101974,7 @@ async function selectWindowsExecutableAsync(lines, checkExecutable = defaultIsFi
   return matches[0];
 }
 async function lookupWindowsPathExecutableAsync(command, checkExecutable = defaultIsFileAsync, signal) {
-  if (signal?.aborted) return void 0;
+  signal?.throwIfAborted();
   try {
     const { stdout } = await execFileAsync("where", [command], {
       encoding: "utf8",
@@ -101982,8 +101982,15 @@ async function lookupWindowsPathExecutableAsync(command, checkExecutable = defau
       windowsHide: true,
       ...signal ? { signal } : {}
     });
-    return await selectWindowsExecutableAsync(String(stdout ?? "").split(/\r?\n/), checkExecutable);
-  } catch {
+    signal?.throwIfAborted();
+    const resolved = await selectWindowsExecutableAsync(String(stdout ?? "").split(/\r?\n/), checkExecutable);
+    signal?.throwIfAborted();
+    return resolved;
+  } catch (error62) {
+    if (signal?.aborted) {
+      signal.throwIfAborted();
+      throw error62;
+    }
     return void 0;
   }
 }
@@ -102001,17 +102008,26 @@ function escapeCmdBatchArgument(arg) {
   return quoted;
 }
 async function resolveNpmCmdShimAsync(cmdPath, hooks = {}) {
+  hooks.signal?.throwIfAborted();
   if (!isWindowsBatchFile(cmdPath)) return void 0;
   const read = hooks.readFile ?? ((path, encoding) => readFile5(path, encoding));
   const isFile = hooks.isFile ?? defaultIsFileAsync;
   let content;
   try {
     content = await read(cmdPath, "utf8");
-  } catch {
+  } catch (error62) {
+    if (hooks.signal?.aborted) {
+      hooks.signal.throwIfAborted();
+      throw error62;
+    }
     return void 0;
   }
+  hooks.signal?.throwIfAborted();
   const resolvedScript = parseNpmCmdShimTarget(cmdPath, content);
-  if (resolvedScript === void 0 || !await isFile(resolvedScript)) return void 0;
+  if (resolvedScript === void 0) return void 0;
+  const targetExists = await isFile(resolvedScript);
+  hooks.signal?.throwIfAborted();
+  if (!targetExists) return void 0;
   const isElectron = hooks.isElectron ?? Boolean(process.versions.electron);
   return {
     file: hooks.nodeExecPath ?? process.execPath,
@@ -102020,6 +102036,7 @@ async function resolveNpmCmdShimAsync(cmdPath, hooks = {}) {
   };
 }
 async function resolveSpawnTargetAsync(command, args, options, hooks = {}) {
+  hooks.signal?.throwIfAborted();
   assertSafeCommandArgument(command);
   for (const arg of args) assertSafeCommandArgument(arg);
   const platform3 = hooks.platform ?? process.platform;
@@ -102029,10 +102046,12 @@ async function resolveSpawnTargetAsync(command, args, options, hooks = {}) {
   }
   const isFile = hooks.isFile ?? defaultIsFileAsync;
   const resolvedCommand = await resolveWindowsCommandAsync(command, isFile, hooks.lookupPath, hooks.signal);
+  hooks.signal?.throwIfAborted();
   if (!isWindowsBatchFile(resolvedCommand)) {
     return { file: resolvedCommand, args: [...args], options: baseOptions };
   }
   const shim = await resolveNpmCmdShimAsync(resolvedCommand, hooks);
+  hooks.signal?.throwIfAborted();
   if (shim) {
     const env = shim.envPatch ? { ...options.env ?? process.env, ...shim.envPatch } : options.env;
     return {
@@ -102044,7 +102063,11 @@ async function resolveSpawnTargetAsync(command, args, options, hooks = {}) {
   return buildBatchFallbackTarget(resolvedCommand, args, options, baseOptions, hooks);
 }
 async function spawnCommandAsync(command, args, options = {}, hooks = {}) {
-  const target3 = await resolveSpawnTargetAsync(command, args, options, hooks);
+  const signal = hooks.signal ?? options.signal;
+  signal?.throwIfAborted();
+  const resolvedHooks = signal ? { ...hooks, signal } : hooks;
+  const target3 = await resolveSpawnTargetAsync(command, args, options, resolvedHooks);
+  signal?.throwIfAborted();
   return spawn3(target3.file, target3.args, target3.options);
 }
 async function execFileCommand(command, args, options = {}) {
@@ -102086,16 +102109,23 @@ function parseNpmCmdShimTarget(cmdPath, content) {
   return win323.resolve(win323.dirname(cmdPath), relativeTarget);
 }
 async function resolveWindowsCommandAsync(command, isFile, lookupPath, signal) {
+  signal?.throwIfAborted();
   if (isWindowsExecutablePath(command)) return command;
   const hasPathSeparator2 = command.includes("\\") || command.includes("/");
   if (!hasPathSeparator2) {
     const resolved = lookupPath ? await lookupPath(command, signal) : await lookupWindowsPathExecutableAsync(command, (candidate) => isFile(candidate), signal);
+    signal?.throwIfAborted();
     return resolved ?? command;
   }
   for (const ext of WINDOWS_EXECUTABLE_EXTENSIONS) {
+    signal?.throwIfAborted();
     const candidate = `${command}${ext}`;
-    if (await isFile(candidate)) return candidate;
+    if (await isFile(candidate)) {
+      signal?.throwIfAborted();
+      return candidate;
+    }
   }
+  signal?.throwIfAborted();
   return command;
 }
 function hasUnexpectedSetStatement(content) {
@@ -102127,10 +102157,10 @@ var CodexAppServerError = class extends Error {
   }
 };
 var CodexAppServerClient = class {
-  constructor(binary, logger2, spawnAppServer = (binary2) => spawnCommandAsync(binary2, ["app-server", "-c", "thread_unload_delay_secs=0"], {
+  constructor(binary, logger2, spawnAppServer = (binary2, signal) => spawnCommandAsync(binary2, ["app-server", "-c", "thread_unload_delay_secs=0"], {
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true
-  })) {
+  }, signal ? { signal } : {})) {
     this.binary = binary;
     this.logger = logger2;
     this.spawnAppServer = spawnAppServer;
@@ -102147,6 +102177,8 @@ var CodexAppServerClient = class {
   closed = false;
   failureNotified = false;
   startPromise;
+  closePromise;
+  startupAbort = new AbortController();
   exitedChildren = /* @__PURE__ */ new WeakSet();
   childExitPromises = /* @__PURE__ */ new WeakMap();
   terminatingChildren = /* @__PURE__ */ new WeakMap();
@@ -102180,16 +102212,23 @@ var CodexAppServerClient = class {
     this.unavailableHandlers.add(handler);
     return () => this.unavailableHandlers.delete(handler);
   }
-  async close() {
-    if (!this.closed) {
-      this.closed = true;
-      this.ready = false;
-      this.resetStdoutBuffer();
-      this.failPending(new CodexAppServerError("CODEX_CLOSED", "Codex App Server was closed."));
-      const child = this.process;
-      this.process = void 0;
-      await this.terminateChild(child);
-    }
+  close() {
+    return this.closePromise ??= this.closeInternal();
+  }
+  async closeInternal() {
+    this.closed = true;
+    this.startupAbort.abort();
+    this.ready = false;
+    this.resetStdoutBuffer();
+    this.failPending(new CodexAppServerError("CODEX_CLOSED", "Codex App Server was closed."));
+    const inFlightStart = this.startPromise;
+    const child = this.process;
+    this.process = void 0;
+    await Promise.all([
+      this.terminateChild(child),
+      this.pendingTermination,
+      inFlightStart?.catch(() => void 0)
+    ]);
     await this.pendingTermination;
   }
   async startOnce() {
@@ -102199,19 +102238,19 @@ var CodexAppServerClient = class {
     this.failureNotified = false;
     let child;
     try {
-      const maybeChild = this.spawnAppServer(this.binary);
+      const maybeChild = this.spawnAppServer(this.binary, this.startupAbort.signal);
       child = isPromiseLike(maybeChild) ? await maybeChild : maybeChild;
     } catch (error62) {
-      if (this.closed) {
+      if (this.closed || this.startupAbort.signal.aborted) {
         throw new CodexAppServerError("CODEX_CLOSED", "Codex App Server was closed.");
       }
       const cause = error62 instanceof Error ? error62 : new Error(String(error62));
       this.handleProcessFailure("CODEX_BINARY_UNAVAILABLE", cause);
       throw new CodexAppServerError("CODEX_BINARY_UNAVAILABLE", "Codex App Server binary is unavailable.", { cause });
     }
-    if (this.closed) {
+    if (this.closed || this.startupAbort.signal.aborted) {
       child.on("error", () => void 0);
-      void this.terminateChild(child);
+      await this.terminateChild(child);
       throw new CodexAppServerError("CODEX_CLOSED", "Codex App Server was closed.");
     }
     let resolveExit;
@@ -106612,12 +106651,12 @@ var CursorAcpError = class extends Error {
   authDiagnostic;
 };
 var CursorAcpClient = class {
-  constructor(binary, logger2, spawnAcp = (binary2) => spawnCommandAsync(binary2, options.args ?? ["acp"], {
+  constructor(binary, logger2, spawnAcp = (binary2, signal) => spawnCommandAsync(binary2, options.args ?? ["acp"], {
     cwd: options.cwd,
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,
     env: process.env
-  }), options = {}) {
+  }, signal ? { signal } : {}), options = {}) {
     this.binary = binary;
     this.logger = logger2;
     this.spawnAcp = spawnAcp;
@@ -106631,6 +106670,8 @@ var CursorAcpClient = class {
   closed = false;
   failureNotified = false;
   startPromise;
+  closePromise;
+  startupAbort = new AbortController();
   modelStates = /* @__PURE__ */ new Map();
   modelBusy = /* @__PURE__ */ new Set();
   isSessionBusy(sessionId) {
@@ -106800,17 +106841,20 @@ var CursorAcpClient = class {
     this.unavailableHandlers.add(handler);
     return () => this.unavailableHandlers.delete(handler);
   }
-  async close() {
-    if (this.closed) return;
+  close() {
+    return this.closePromise ??= this.closeInternal();
+  }
+  async closeInternal() {
     this.closed = true;
+    this.startupAbort.abort();
     this.ready = false;
     this.modelStates.clear();
     this.sessionCommands.clear();
     this.rpc.failPending(new CursorAcpError(this.code("CLOSED"), `${this.adapterLabel} ACP was closed.`));
+    const inFlightStart = this.startPromise;
     const child = this.process;
     this.process = void 0;
-    if (!canSignalChild(child)) return;
-    await new Promise((resolve12) => {
+    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve12) => {
       const timer2 = setTimeout(() => {
         if (canSignalChild(child)) {
           try {
@@ -106832,6 +106876,7 @@ var CursorAcpClient = class {
         resolve12();
       }
     });
+    await Promise.all([childExit, inFlightStart?.catch(() => void 0)]);
   }
   async startOnce() {
     if (this.process !== void 0) {
@@ -106840,17 +106885,17 @@ var CursorAcpClient = class {
     this.failureNotified = false;
     let child;
     try {
-      const maybeChild = this.spawnAcp(this.binary);
+      const maybeChild = this.spawnAcp(this.binary, this.startupAbort.signal);
       child = isPromiseLike(maybeChild) ? await maybeChild : maybeChild;
     } catch (error62) {
-      if (this.closed) {
+      if (this.closed || this.startupAbort.signal.aborted) {
         throw new CursorAcpError(this.code("CLOSED"), `${this.adapterLabel} ACP was closed.`);
       }
       const cause = error62 instanceof Error ? error62 : new Error(String(error62));
       this.handleProcessFailure(this.code("BINARY_UNAVAILABLE"), cause);
       throw new CursorAcpError(this.code("BINARY_UNAVAILABLE"), `${this.adapterLabel} ACP communication failed.`, { cause });
     }
-    if (this.closed) {
+    if (this.closed || this.startupAbort.signal.aborted) {
       child.on("error", () => void 0);
       if (canSignalChild(child)) {
         try {
@@ -109798,12 +109843,12 @@ async function resolveAntigravityBinaryAsync(preferred) {
   }
 }
 var AntigravityAcpClient = class _AntigravityAcpClient {
-  constructor(binary = "agy", logger2, spawnAcp = (bin, args, cwd2) => spawnCommandAsync(bin, args, {
+  constructor(binary = "agy", logger2, spawnAcp = (bin, args, cwd2, signal) => spawnCommandAsync(bin, args, {
     cwd: cwd2,
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,
     env: process.env
-  }), options = {}) {
+  }, signal ? { signal } : {}), options = {}) {
     this.binary = binary;
     this.logger = logger2;
     this.spawnAcp = spawnAcp;
@@ -109826,6 +109871,8 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
   ready = false;
   closed = false;
   startPromise;
+  closePromise;
+  startupAbort = new AbortController();
   stopPending;
   activeConversationId;
   skipPermissions;
@@ -110115,9 +110162,12 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       }
     });
   }
-  async close() {
-    if (this.closed) return;
+  close() {
+    return this.closePromise ??= this.closeInternal();
+  }
+  async closeInternal() {
     this.closed = true;
+    this.startupAbort.abort();
     const spare = this.spare;
     this.spare = void 0;
     void spare?.then((worker) => worker.close()).catch(() => void 0);
@@ -110133,13 +110183,10 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       this.currentPromptPending.reject(new AntigravityAcpError("ANTIGRAVITY_CLOSED", "Antigravity ACP was closed."));
       this.currentPromptPending = void 0;
     }
+    const inFlightStart = this.startPromise;
     const child = this.process;
     this.process = void 0;
-    if (!canSignalChild(child)) {
-      await this.stopPending;
-      return;
-    }
-    await Promise.all([this.stopPending, new Promise((resolve12) => {
+    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve12) => {
       const timer2 = setTimeout(() => {
         if (canSignalChild(child)) {
           try {
@@ -110160,18 +110207,19 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
         clearTimeout(timer2);
         resolve12();
       }
-    })]);
+    });
+    await Promise.all([this.stopPending, childExit, inFlightStart?.catch(() => void 0)]);
   }
   async startOnce() {
     if (this.stopPending) await this.stopPending;
-    if (this.closed) throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
+    if (this.closed || this.startupAbort.signal.aborted) throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
     if (this.process !== void 0) {
       throw new AntigravityAcpError("ANTIGRAVITY_STARTING", "Antigravity ACP is already starting.");
     }
     const bin = await resolveAntigravityBinaryAsync(this.binary);
-    if (this.closed) throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
+    if (this.closed || this.startupAbort.signal.aborted) throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
     const imageDirectory = await prepareAgyImageDirectory();
-    if (this.closed) throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
+    if (this.closed || this.startupAbort.signal.aborted) throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
     const args = [...this.args, "--add-dir", imageDirectory];
     if (this.activeConversationId) {
       args.push("--conversation", this.activeConversationId);
@@ -110181,10 +110229,10 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     }
     let child;
     try {
-      const maybeChild = this.spawnAcp(bin, args, this.cwd);
+      const maybeChild = this.spawnAcp(bin, args, this.cwd, this.startupAbort.signal);
       child = isPromiseLike(maybeChild) ? await maybeChild : maybeChild;
     } catch (error62) {
-      if (this.closed) {
+      if (this.closed || this.startupAbort.signal.aborted) {
         throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
       }
       this.ready = false;
@@ -110197,7 +110245,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       }
       throw new AntigravityAcpError("ANTIGRAVITY_BINARY_UNAVAILABLE", "Failed to start the Antigravity CLI.", { cause });
     }
-    if (this.closed) {
+    if (this.closed || this.startupAbort.signal.aborted) {
       child.on("error", () => void 0);
       if (canSignalChild(child)) {
         try {
@@ -110213,6 +110261,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     let streamFailure;
     let initResolved = false;
     let rejectInit;
+    let onAbort;
     const initPromise = new Promise((resolve12, reject) => {
       rejectInit = reject;
       const timer2 = setTimeout(() => {
@@ -110221,11 +110270,22 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
         }
       }, ACP_START_TIMEOUT_MS2);
       timer2.unref?.();
+      onAbort = () => {
+        if (initResolved) return;
+        clearTimeout(timer2);
+        reject(new AntigravityAcpError("ANTIGRAVITY_CLOSED", "Antigravity ACP was closed."));
+      };
+      if (this.startupAbort.signal.aborted) {
+        onAbort();
+        return;
+      }
+      this.startupAbort.signal.addEventListener("abort", onAbort, { once: true });
       const checkInit = (chunk) => {
         this.consumeStdout(chunk, (event2) => {
           if (event2.event === "init") {
             initResolved = true;
             clearTimeout(timer2);
+            if (onAbort) this.startupAbort.signal.removeEventListener("abort", onAbort);
             const conversationId = event2.conversation_id;
             if (typeof conversationId === "string") {
               this.activeConversationId = conversationId;
@@ -110303,10 +110363,14 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     try {
       await initPromise;
       if (streamFailure) throw streamFailure;
+      if (this.closed || this.process !== child) {
+        throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
+      }
       this.ready = true;
       this.warmNextSession();
       this.logger?.info("Antigravity ACP ready", { conversationId: this.activeConversationId });
     } catch (err5) {
+      if (this.process === child) this.process = void 0;
       if (canSignalChild(child)) {
         try {
           child.kill("SIGTERM");
@@ -110314,6 +110378,8 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
         }
       }
       throw err5;
+    } finally {
+      if (onAbort) this.startupAbort.signal.removeEventListener("abort", onAbort);
     }
   }
   sendPrompt(sessionId, promptText, timeoutMs) {
@@ -111161,6 +111227,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     this.nativeApi?.close();
     this.discardPrewarmedHistory();
     this.rpc.failPending(new OpencodeAcpError("OPENCODE_CLOSED", "OpenCode ACP was closed."));
+    const inFlightStart = this.startPromise;
     const history2 = this.historyStop?.();
     const child = this.process;
     this.process = void 0;
@@ -111186,7 +111253,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
         resolve12();
       }
     });
-    await Promise.all([history2, childExit, ...this.retiringHistoryStops]);
+    await Promise.all([history2, childExit, ...this.retiringHistoryStops, inFlightStart?.catch(() => void 0)]);
   }
   async startOnce() {
     if (this.process !== void 0) {
@@ -111196,7 +111263,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     let child;
     if (this.spawnAcp) {
       try {
-        const maybeChild = this.spawnAcp(this.binary);
+        const maybeChild = this.spawnAcp(this.binary, this.startupAbort.signal);
         child = isPromiseLike(maybeChild) ? await maybeChild : maybeChild;
       } catch (error62) {
         if (this.closed || this.startupAbort.signal.aborted) {
@@ -111210,6 +111277,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
       const args = this.options.args ?? ["acp"];
       const nativeApiSupported = this.options.nativeApiSupported ?? this.cachedNativeApiSupported ?? await opencodeHasNativeApi(this.binary, args, this.options.cwd, this.startupAbort.signal);
       this.cachedNativeApiSupported = nativeApiSupported;
+      if (this.closed || this.startupAbort.signal.aborted) throw new OpencodeAcpError("OPENCODE_CLOSED", "OpenCode ACP was closed.");
       const port = nativeApiSupported ? await opencodeLoopbackPort() : void 0;
       if (this.closed || this.startupAbort.signal.aborted) throw new OpencodeAcpError("OPENCODE_CLOSED", "OpenCode ACP was closed.");
       if (port !== void 0) this.nativeApi = new OpencodeNativeApi(`http://127.0.0.1:${port}`);
@@ -123658,23 +123726,19 @@ var HostPluginRuntime = class {
   async start() {
     if (this.closed) throw new Error("remote runtime is closed");
     this.identity = await this.identities.loadOrCreate(this.config.deviceName);
+    if (this.closed) return;
     this.serverApi?.bindIdentity(this.identity);
     await this.serverApi?.loadStoredPolicy();
+    if (this.closed) return;
     this.logger.info("host identity ready", {
       deviceId: shortId4(this.identity.deviceId),
       fingerprint: this.identity.fingerprint,
       server: this.config.serverUrl ?? "not configured"
     });
-    const timedOut = await waitForStartupGrace(
-      () => this.closed ? Promise.resolve() : this.codex.start(),
-      this.codexStartupGraceMs
-    );
-    if (timedOut) {
-      this.logger.info("Codex initialization continuing in background after startup grace");
-    }
     let attentionHarnessVersion = this.harnessVersion;
     if (this.serverApi !== void 0) {
       this.harnessVersion = await this.readHarnessVersion();
+      if (this.closed) return;
       attentionHarnessVersion = this.harnessVersion;
       this.serverApi.setHarnessVersion(this.harnessVersion);
       this.initializePairing();
@@ -123689,9 +123753,18 @@ var HostPluginRuntime = class {
       }
     } else if (this.localGateway?.supportsCarrier === true && attentionHarnessVersion === void 0) {
       attentionHarnessVersion = await readHarnessDistributionVersion();
+      if (this.closed) return;
     }
     this.attention.start(attentionHarnessVersion);
     this.attention.startBotFeed();
+    const timedOut = await waitForStartupGrace(
+      () => this.closed ? Promise.resolve() : this.codex.start(),
+      this.codexStartupGraceMs
+    );
+    if (this.closed) return;
+    if (timedOut) {
+      this.logger.info("Codex initialization continuing in background after startup grace");
+    }
     if (!this.closed) {
       if (this.acpStartImmediate !== void 0) clearImmediate(this.acpStartImmediate);
       this.acpStartImmediate = setImmediate(() => {

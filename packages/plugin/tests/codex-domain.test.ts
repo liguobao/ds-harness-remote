@@ -3945,15 +3945,26 @@ describe('codexBinaryCandidates', () => {
         },
       },
       {
-        name: 'CodexAppServerClient terminates late-spawned child when closed during async spawn',
+        name: 'CodexAppServerClient aborts startup signal, awaits startPromise on close, and terminates late-spawned child',
         run: async () => {
           const { EventEmitter } = await import('node:events')
           const { PassThrough } = await import('node:stream')
           let releaseSpawn!: (child: never) => void
+          let observedSignal: AbortSignal | undefined
           const spawnPromise = new Promise<never>(resolve => { releaseSpawn = resolve })
-          const client = new CodexAppServerClient('/test/codex', logger(), () => spawnPromise)
+          const client = new CodexAppServerClient('/test/codex', logger(), (_binary, signal) => {
+            observedSignal = signal
+            return spawnPromise
+          })
           const startPromise = client.start()
-          await client.close()
+          expect(observedSignal).toBeDefined()
+          expect(observedSignal?.aborted).toBe(false)
+
+          let closeSettled = false
+          const closePromise = client.close().then(() => { closeSettled = true })
+          expect(observedSignal?.aborted).toBe(true)
+          await Promise.resolve()
+          expect(closeSettled).toBe(false)
 
           const fakeChild = Object.assign(new EventEmitter(), {
             pid: 999999,
@@ -3969,6 +3980,8 @@ describe('codexBinaryCandidates', () => {
             }),
           })
           releaseSpawn(fakeChild as never)
+          await closePromise
+          expect(closeSettled).toBe(true)
           await expect(startPromise).rejects.toMatchObject({ code: 'CODEX_CLOSED' })
           expect(fakeChild.kill).toHaveBeenCalledWith('SIGTERM')
         },
