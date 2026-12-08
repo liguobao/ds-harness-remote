@@ -337,7 +337,7 @@ jobs:
           generate_release_notes: false
 
   harmony-hap:
-    name: Build and attach unsigned HarmonyOS HAP
+    name: Build and attach unsigned HarmonyOS HAPs
     needs: release
     uses: ./.github/workflows/harmony-hap.yml
     permissions:
