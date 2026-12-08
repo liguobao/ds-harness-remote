@@ -33,7 +33,11 @@ const cursor = z.object({ throughSeq: sequence, beforeSeq: sequence }).strict().
 export const sessionToolInputs = {
   remote_upload_file: harnessSession.extend({ operationId, localPath: z.string().min(1).max(4096).refine(value => isAbsolute(value) && !value.includes('\0')),
     name: z.string().min(1).refine(value => Buffer.byteLength(value, 'utf8') <= 220 && value !== '.' && value !== '..' && !/[\\/:\x00-\x1f\x7f]/u.test(value)).optional() }),
-  remote_download_file: harnessSession.extend({ path: z.string().min(1).max(4096).refine(value => !value.includes("\0") && !value.startsWith("/") && !value.includes("\\") && !value.includes(":") && value.split("/").every(part => part !== ".." && part !== "")) }),
+  remote_download_file: harnessSession.extend({ path: z.string().min(1).max(4096).refine(value => {
+    const normalized = /^[a-z]:[/\\]/iu.test(value) ? value.slice(3).replaceAll('\\', '/') : value
+    const path = value.startsWith('/') ? normalized.slice(1) : normalized
+    return !/[\0\\:]/u.test(path) && path.split('/').every(part => part !== '..' && part !== '')
+  }) }),
   remote_list_presets: hostTarget.extend({ workspaceId: id.optional() }),
   remote_list_sessions: workspace.extend({ offset: sequence.max(100_000).default(0), limit: z.number().int().min(1).max(100).default(30) }),
   remote_read_session: session.extend({ cursor: cursor.optional(), maxMessages: z.number().int().min(1).max(50).default(20) }),
