@@ -37,7 +37,12 @@ export function createNativeChaChaEncryptor(native: NativeCipher | undefined): E
   try {
     if (!native.isAvailable()) return undefined
     const v = NATIVE_CHACHA_VECTOR
-    const actual = native.encrypt(fromBase64Url(v.key), fromBase64Url(v.nonce), fromBase64Url(v.ad), fromBase64Url(v.plaintext))
+    const actual = native.encrypt(
+      fromBase64Url(normalizeBase64Url(v.key)),
+      fromBase64Url(normalizeBase64Url(v.nonce)),
+      fromBase64Url(normalizeBase64Url(v.ad)),
+      fromBase64Url(normalizeBase64Url(v.plaintext)),
+    )
     if (toBase64Url(actual) !== normalizeBase64Url(v.expected)) return undefined
   } catch { return undefined }
   return (key, nonce, ad, plaintext) => {
@@ -53,10 +58,10 @@ export function createNativeChaChaDecryptor(native: NativeCipher | undefined): D
   try {
     if (!native.isAvailable()) return undefined
     const v = NATIVE_CHACHA_VECTOR
-    const key = fromBase64Url(v.key)
-    const nonce = fromBase64Url(v.nonce)
-    const ad = fromBase64Url(v.ad)
-    const ciphertext = fromBase64Url(v.expected)
+    const key = fromBase64Url(normalizeBase64Url(v.key))
+    const nonce = fromBase64Url(normalizeBase64Url(v.nonce))
+    const ad = fromBase64Url(normalizeBase64Url(v.ad))
+    const ciphertext = fromBase64Url(normalizeBase64Url(v.expected))
     const actual = native.decrypt(key, nonce, ad, ciphertext)
     if (toBase64Url(actual) !== normalizeBase64Url(v.plaintext)) return undefined
     const tampered = Uint8Array.from(ciphertext)
