@@ -195,6 +195,246 @@ describe('workspace file denial reasons', () => {
     })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } })
     expect(dispatch).not.toHaveBeenCalled()
   })
+
+  it('enforces containment and rejects nested request scope shadowing on workspaceFiles/readRelated', async () => {
+    const { root, outside } = await fixture()
+    const dispatch = vi.fn(async () => ({ ok: true as const, value: { related: [] } }))
+    const bridge = bridgeFor(root, dispatch)
+    const call = (args: Record<string, unknown>) => bridge.call({ endpoint: 'workspaceFiles/readRelated', payload: { args } })
+
+    await expect(call({ workspaceFileScopeId: 's1', path: 'inside.txt' })).resolves.toMatchObject({ ok: true })
+    expect(dispatch).toHaveBeenLastCalledWith(
+      'workspaceFiles/readRelated',
+      { args: { workspaceFileScopeId: 's1', path: 'inside.txt' } },
+      expect.any(AbortSignal),
+    )
+
+    const scenarios = [
+      { name: 'missing scope', args: { path: 'inside.txt' }, code: 'WORKSPACE_UNAVAILABLE', reason: 'scope-missing' },
+      { name: 'unknown session', args: { workspaceFileScopeId: 'missing', path: 'inside.txt' }, code: 'WORKSPACE_UNAVAILABLE', reason: 'authority-unavailable' },
+      { name: 'parent traversal', args: { workspaceFileScopeId: 's1', path: '../outside/secret.txt' }, code: 'WORKSPACE_PATH_DENIED', reason: 'outside-root' },
+      { name: 'absolute outside', args: { workspaceFileScopeId: 's1', path: join(outside, 'secret.txt') }, code: 'WORKSPACE_PATH_DENIED', reason: 'outside-root' },
+      { name: 'symlink target', args: { workspaceFileScopeId: 's1', path: 'link.txt' }, code: 'WORKSPACE_PATH_DENIED', reason: 'symlink' },
+      { name: 'symlink ancestor', args: { workspaceFileScopeId: 's1', path: 'dirlink/secret.txt' }, code: 'WORKSPACE_PATH_DENIED', reason: 'symlink' },
+      { name: 'directory target', args: { workspaceFileScopeId: 's1', path: 'sub' }, code: 'WORKSPACE_PATH_DENIED', reason: 'not-regular-file' },
+      { name: 'missing file', args: { workspaceFileScopeId: 's1', path: 'sub/missing.txt' }, code: 'WORKSPACE_PATH_DENIED', reason: 'not-found' },
+      {
+        name: 'nested request scope shadowing (missing top-level scope)',
+        args: { path: 'inside.txt', request: { workspaceFileScopeId: 's1', path: 'inside.txt' } },
+        code: 'WORKSPACE_UNAVAILABLE',
+        reason: 'scope-missing',
+      },
+      {
+        name: 'nested request scope shadowing (unauthorized top-level scope)',
+        args: { workspaceFileScopeId: 'missing', path: 'inside.txt', request: { workspaceFileScopeId: 's1', path: 'inside.txt' } },
+        code: 'WORKSPACE_UNAVAILABLE',
+        reason: 'authority-unavailable',
+      },
+      {
+        name: 'nested request path shadowing',
+        args: { workspaceFileScopeId: 's1', path: '../outside/secret.txt', request: { workspaceFileScopeId: 's1', path: 'inside.txt' } },
+        code: 'WORKSPACE_PATH_DENIED',
+        reason: 'outside-root',
+      },
+    ]
+
+    for (const scenario of scenarios) {
+      const before = dispatch.mock.calls.length
+      await expect(call(scenario.args)).rejects.toMatchObject({
+        code: scenario.code,
+        details: { reason: scenario.reason },
+      })
+      expect(dispatch.mock.calls.length, scenario.name).toBe(before)
+    }
+  })
+
+  it('enforces physical workspace containment on workspaceFiles/list and workspaceFiles/changes across all Harness versions', async () => {
+    const { root, outside } = await fixture()
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir'
+    await mkdir(join(root, 'inside'), { recursive: true })
+    await symlink(join(root, 'inside'), join(root, 'internal-link'), linkType)
+
+    let tmpFile: string | undefined
+    if (process.platform !== 'win32') {
+      const temporary = await mkdtemp('/tmp/dsh-remote-tree-iso-')
+      directories.push(temporary)
+      tmpFile = join(temporary, 'note.txt')
+      await writeFile(tmpFile, 'note')
+    }
+
+    const versions: ReadonlyArray<string | undefined> = [undefined, '0.1.7-rc.1', '0.2.2', '0.2.3-alpha.3', '0.3.0', '1.0.0']
+    for (const version of versions) {
+      const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async (endpoint) => {
+        if (endpoint === 'session/projections') {
+          return {
+            ok: true,
+            value: { kind: 'sequenced', asOfSeq: 1, values: { permissions: { currentValue: 'danger-full-access' } } },
+          }
+        }
+        return { ok: true, value: { entries: [] } }
+      })
+      const open = vi.fn<LocalTypertGateway['open']>(async () => (async function* () { yield { kind: 'ready' } })())
+      const host = gateway(dispatch)
+      host.open = open
+      const bridge = new HarnessRemoteBridge(
+        host,
+        vi.fn(async () => undefined),
+        undefined,
+        version,
+        undefined,
+        undefined,
+        async sessionId => sessionId === 's1' ? root : undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => true,
+      )
+      try {
+        let streamSeq = 0
+        const invoke = (endpoint: 'workspaceFiles/list' | 'workspaceFiles/changes', args: Record<string, unknown>) =>
+          endpoint === 'workspaceFiles/list'
+            ? bridge.call({ endpoint, payload: { args } })
+            : bridge.openStream({ endpoint, payload: { args }, streamId: `s-${version ?? 'none'}-${++streamSeq}` })
+
+        for (const endpoint of ['workspaceFiles/list', 'workspaceFiles/changes'] as const) {
+          const native = endpoint === 'workspaceFiles/list' ? dispatch : open
+
+          const deniedScenarios: ReadonlyArray<{ name: string; args: Record<string, unknown>; code: string; reason: string }> = [
+            { name: 'missing scope', args: { path: '.' }, code: 'WORKSPACE_UNAVAILABLE', reason: 'scope-missing' },
+            { name: 'unknown session', args: { workspaceFileScopeId: 'missing', path: '.' }, code: 'WORKSPACE_UNAVAILABLE', reason: 'authority-unavailable' },
+            { name: 'parent traversal', args: { workspaceFileScopeId: 's1', path: '../outside' }, code: 'WORKSPACE_PATH_DENIED', reason: 'outside-root' },
+            { name: 'absolute outside dir', args: { workspaceFileScopeId: 's1', path: outside }, code: 'WORKSPACE_PATH_DENIED', reason: 'outside-root' },
+            { name: 'absolute outside file (no danger-full-access)', args: { workspaceFileScopeId: 's1', path: join(outside, 'secret.txt') }, code: 'WORKSPACE_PATH_DENIED', reason: 'outside-root' },
+            { name: 'external file symlink', args: { workspaceFileScopeId: 's1', path: 'link.txt' }, code: 'WORKSPACE_PATH_DENIED', reason: 'outside-root' },
+            { name: 'external dir symlink', args: { workspaceFileScopeId: 's1', path: 'dirlink' }, code: 'WORKSPACE_PATH_DENIED', reason: 'outside-root' },
+            { name: 'symlink ancestor escaping root', args: { workspaceFileScopeId: 's1', path: 'dirlink/secret.txt' }, code: 'WORKSPACE_PATH_DENIED', reason: 'outside-root' },
+            ...(tmpFile !== undefined ? [
+              { name: '/tmp file denied on list/changes', args: { workspaceFileScopeId: 's1', path: tmpFile }, code: 'WORKSPACE_PATH_DENIED', reason: 'outside-root' },
+            ] : []),
+          ]
+
+          for (const scenario of deniedScenarios) {
+            const before = native.mock.calls.length
+            await expect(invoke(endpoint, scenario.args), `${version ?? 'undefined'} ${endpoint} ${scenario.name}`)
+              .rejects.toMatchObject({ code: scenario.code, details: { reason: scenario.reason } })
+            expect(native.mock.calls.length, `${version ?? 'undefined'} ${endpoint} ${scenario.name}`).toBe(before)
+          }
+
+          await invoke(endpoint, { workspaceFileScopeId: 's1', path: '.' })
+          expect(native).toHaveBeenLastCalledWith(endpoint, { args: { workspaceFileScopeId: 's1', path: '.' } }, expect.any(AbortSignal))
+
+          await invoke(endpoint, { workspaceFileScopeId: 's1', path: 'sub' })
+          expect(native).toHaveBeenLastCalledWith(endpoint, { args: { workspaceFileScopeId: 's1', path: 'sub' } }, expect.any(AbortSignal))
+
+          await invoke(endpoint, { workspaceFileScopeId: 's1', path: 'internal-link' })
+          expect(native).toHaveBeenLastCalledWith(endpoint, { args: { workspaceFileScopeId: 's1', path: 'inside' } }, expect.any(AbortSignal))
+
+          if (endpoint === 'workspaceFiles/changes') {
+            await invoke(endpoint, { workspaceFileScopeId: 's1', path: 'sub/nested.txt' })
+            expect(open).toHaveBeenLastCalledWith(endpoint, { args: { workspaceFileScopeId: 's1', path: 'sub/nested.txt' } }, expect.any(AbortSignal))
+
+            if (version !== undefined) {
+              await invoke(endpoint, { workspaceFileScopeId: 's1' })
+              expect(open).toHaveBeenLastCalledWith(endpoint, { args: { workspaceFileScopeId: 's1', path: '.' } }, expect.any(AbortSignal))
+            }
+          }
+        }
+      } finally {
+        await bridge.closeAll()
+      }
+    }
+  })
+
+  it('preserves legacy < 0.1.7 path-less workspaceFiles/changes while validating session and explicit paths', async () => {
+    const { root, outside } = await fixture()
+    const open = vi.fn<LocalTypertGateway['open']>(async () => (async function* () { yield { kind: 'ready' } })())
+    const host = gateway(vi.fn(async () => ({ ok: true as const, value: {} })))
+    host.open = open
+    const bridge = new HarnessRemoteBridge(
+      host,
+      vi.fn(async () => undefined),
+      undefined,
+      '0.1.6-alpha.2',
+      undefined,
+      undefined,
+      async sessionId => sessionId === 's1' ? root : undefined,
+    )
+    try {
+      await expect(bridge.openStream({
+        streamId: 'legacy-unknown',
+        endpoint: 'workspaceFiles/changes',
+        payload: { args: { workspaceFileScopeId: 'missing' } },
+      })).rejects.toMatchObject({ code: 'WORKSPACE_UNAVAILABLE', details: { reason: 'authority-unavailable' } })
+      expect(open).not.toHaveBeenCalled()
+
+      await expect(bridge.openStream({
+        streamId: 'legacy-outside',
+        endpoint: 'workspaceFiles/changes',
+        payload: { args: { workspaceFileScopeId: 's1', path: join(outside, 'secret.txt') } },
+      })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } })
+      expect(open).not.toHaveBeenCalled()
+
+      await expect(bridge.openStream({
+        streamId: 'legacy-valid',
+        endpoint: 'workspaceFiles/changes',
+        payload: { args: { workspaceFileScopeId: 's1' } },
+      })).resolves.toEqual({ opened: true, streamId: 'legacy-valid' })
+      expect(open).toHaveBeenCalledWith(
+        'workspaceFiles/changes',
+        { args: { workspaceFileScopeId: 's1' } },
+        expect.any(AbortSignal),
+      )
+    } finally {
+      await bridge.closeAll()
+    }
+  })
+
+  it('aborts openStream before gateway.open when closeStream or closeAll races workspace root resolution', async () => {
+    const { root } = await fixture()
+    for (const mode of ['closeStream', 'closeAll'] as const) {
+      let releaseRoot!: (value: string | undefined) => void
+      const rootPending = new Promise<string | undefined>(resolve => { releaseRoot = resolve })
+      const open = vi.fn<LocalTypertGateway['open']>(async () => (async function* () { yield { kind: 'ready' } })())
+      const host = gateway(vi.fn(async () => ({ ok: true as const, value: {} })))
+      host.open = open
+      const bridge = new HarnessRemoteBridge(
+        host,
+        vi.fn(async () => undefined),
+        undefined,
+        '0.2.2',
+        undefined,
+        undefined,
+        () => rootPending,
+      )
+      const pending = bridge.openStream({
+        streamId: 'race-stream',
+        endpoint: 'workspaceFiles/changes',
+        payload: { args: { workspaceFileScopeId: 's1', path: '.' } },
+      })
+      if (mode === 'closeStream') {
+        expect(bridge.closeStream({ streamId: 'race-stream' })).toEqual({ closed: true, streamId: 'race-stream' })
+      } else {
+        await bridge.closeAll()
+      }
+      releaseRoot(root)
+      await expect(pending).rejects.toThrow()
+      expect(open).not.toHaveBeenCalled()
+      if (mode === 'closeAll') {
+        await expect(bridge.openStream({
+          streamId: 'after-close',
+          endpoint: 'workspaceFiles/changes',
+          payload: { args: { workspaceFileScopeId: 's1', path: '.' } },
+        })).rejects.toThrow()
+        expect(open).not.toHaveBeenCalled()
+      } else {
+        await bridge.closeAll()
+      }
+    }
+  })
 })
 
 describe('native message attachment preview authorization', () => {
