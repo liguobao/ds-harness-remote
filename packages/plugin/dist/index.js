@@ -65083,7 +65083,7 @@ var sharedModelSchema = external_exports.object({
   name: external_exports.string().min(1).max(256),
   contextWindow: external_exports.number().int().positive().optional(),
   maxTokens: external_exports.number().int().positive().optional(),
-  reasoningEfforts: external_exports.array(external_exports.string().min(1).max(64)).optional(),
+  reasoningEfforts: external_exports.array(external_exports.string().min(1).max(64)).min(1).max(32).optional(),
   inputModalities: external_exports.array(external_exports.enum(["text", "image"])).optional()
 }).strict();
 var listRequestSchema = external_exports.object({}).strict();
@@ -65093,12 +65093,12 @@ var openRequestSchema = external_exports.object({
   /** Opaque correlation id chosen by the borrower, echoed back in chunks. */
   streamId: external_exports.string().min(1).max(128),
   /** Normalized conversation passed to the Host's local LLM service. */
-  messages: external_exports.array(external_exports.unknown()).min(1),
+  messages: external_exports.array(external_exports.unknown()).min(1).max(4096),
   system: external_exports.string().optional(),
-  tools: external_exports.array(external_exports.unknown()).optional(),
-  temperature: external_exports.number().optional(),
+  tools: external_exports.array(external_exports.unknown()).max(512).optional(),
+  temperature: external_exports.number().finite().min(0).max(2).optional(),
   maxTokens: external_exports.number().int().positive().optional(),
-  stop: external_exports.array(external_exports.string()).optional(),
+  stop: external_exports.array(external_exports.string().max(256)).max(64).optional(),
   reasoningEffort: external_exports.string().min(1).max(64).optional()
 }).strict();
 var chunkRequestSchema = external_exports.object({
