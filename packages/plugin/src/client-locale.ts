@@ -34,7 +34,7 @@ export const en = {
   pairingError: "Could not finish pairing. Check the connection.\nIf a code was sent, recover the original submission without changing it.",
 
   remoteTools: 'Inject Remote Tools',
-  remoteToolsHint: 'Expose remote_* tools in sessions. On by default; turn it off when you do not need them. Changes apply after restarting the Host.',
+  remoteToolsHint: 'Expose 15 remote_* tools in sessions (~15,000 chars of tool schema context). On by default; turn it off when you do not need them to save context. Changes apply after restarting the Host.',
   remoteToolsSaved: 'Remote Tools setting saved.',
   debugLogging: 'Debug logging',
   debugLoggingHint: 'Record detailed connection diagnostics in the Host log (Info and above are recorded by default). Applies immediately; turn off after troubleshooting.',
@@ -446,7 +446,7 @@ export const zh: Record<keyof typeof en, string> = {
   pairingError: "暂时无法完成配对，请检查网络。\n若已提交验证码，请恢复原提交，不要更换验证码。",
 
   remoteTools: '注入 Remote Tools',
-  remoteToolsHint: '在会话中注入 remote_* 工具。默认开启；不需要时可关闭，重启 Host 后生效。',
+  remoteToolsHint: '在会话中注入 15 个 remote_* 工具（工具定义约占 1.5 万字符上下文）。默认开启；不需要时可关闭以节省上下文，重启 Host 后生效。',
   remoteToolsSaved: 'Remote Tools 设置已保存。',
   debugLogging: 'Debug 日志',
   debugLoggingHint: '开启后记录详细连接诊断（默认也会记录 Info 及以上日志），立即生效；排查完成后可关闭。',
@@ -858,7 +858,7 @@ export const ru: Record<keyof typeof en, string> = {
   pairingError: 'Не удалось завершить сопряжение. Проверьте подключение.\nЕсли код уже был отправлен, восстановите исходную отправку, не меняя его.',
 
   remoteTools: 'Подключать Remote Tools',
-  remoteToolsHint: 'Делает инструменты remote_* доступными в сессиях. Включено по умолчанию; отключите, если они не нужны. Изменения применяются после перезапуска хоста.',
+  remoteToolsHint: 'Добавляет в сессии 15 инструментов remote_* (около 15 000 символов описаний инструментов в контексте). Включено по умолчанию; отключите для экономии контекста, если они не нужны. Изменения применяются после перезапуска хоста.',
   remoteToolsSaved: 'Настройка Remote Tools сохранена.',
   debugLogging: 'Отладочный журнал',
   debugLoggingHint: 'Записывает подробную диагностику подключения в журнал хоста (по умолчанию записываются уровни Info и выше). Применяется сразу; отключите после диагностики.',
@@ -1270,7 +1270,7 @@ export const uk: Record<keyof typeof en, string> = {
   pairingError: 'Не вдалося завершити спарювання. Перевірте зʼєднання.\nЯкщо код уже надіслано, відновіть початкове надсилання, не змінюючи його.',
 
   remoteTools: 'Впроваджувати Remote Tools',
-  remoteToolsHint: 'Надавати інструменти remote_* у сесіях. Типово увімкнено; вимкніть, якщо вони не потрібні. Зміни набудуть чинності після перезапуску хоста.',
+  remoteToolsHint: 'Додає в сесії 15 інструментів remote_* (близько 15 000 символів описів інструментів у контексті). Типово увімкнено; вимкніть для економії контексту, якщо вони не потрібні. Зміни набудуть чинності після перезапуску хоста.',
   remoteToolsSaved: 'Налаштування Remote Tools збережено.',
   debugLogging: 'Журнал налагодження',
   debugLoggingHint: 'Записувати детальну діагностику зʼєднання до журналу хоста (типово записуються рівні Info і вище). Діє одразу; вимкніть після усунення несправностей.',
