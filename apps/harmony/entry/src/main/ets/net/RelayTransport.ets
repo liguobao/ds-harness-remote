@@ -4,6 +4,7 @@ import { parseFrame, jsonStr, jsonNum, jsonValue, jsonStrArr, ParsedFrame } from
 import { toBase64Url, fromBase64Url } from '../crypto/Bytes';
 import { logInfo, logWarn, logError } from '../util/Log';
 import { RtcBridge } from '../services/RtcBridge';
+import { parseServerFallbackBudgetMs, resolveDataChannelWaitMs, resolveSignalWaitMs } from './WebRtcFallbackBudget';
 
 export class RelayTransportOptions {
   deviceId: string = '';
@@ -40,11 +41,12 @@ export class RelayTransportOptions {
   /** 等 ICE 配置最多等多久，超了就先 LAN-only 开协商。 */
   iceFetchTimeoutMs: number = 2500;
   /**
-   * 等 signal.answer 的预算。主机自己的协商超时是 12s，我们取 16s：
-   * 实测 12s 时出现过「我们刚放弃、主机 answer 后脚就到」的竞态，白丢一次直连。
+   * 等 signal.answer 的预算。主机自己的协商超时由服务端下发（`webrtcFallbackTimeoutMs`，
+   * 有 TURN 12s、无 TURN 3s），我们一律在它之上留 4s 余量：
+   * 实测按主机预算掐死时出现过「我们刚放弃、主机 answer 后脚就到」的竞态，白丢一次直连。
    */
   webrtcSignalTimeoutMs: number = 16000;
-  /** 收到 answer 之后等 DataChannel 打通的预算（ICE 连通性检查 + DTLS）。 */
+  /** 收到 answer 之后等 DataChannel 打通的预算（ICE 连通性检查 + DTLS）；服务端下发预算时以它为准。 */
   webrtcConnectTimeoutMs: number = 12000;
 }
 
@@ -295,6 +297,8 @@ export class RelayTransport {
   private lastInboundAt: number = 0;
   /** 服务器 hello.ack 下发的心跳间隔（拿不到就用协议默认 25s）。 */
   private serverHeartbeatMs: number = 25000;
+  /** 服务端下发的直连回退预算（毫秒）；0 = 没下发，沿用本地默认值。 */
+  private serverFallbackBudgetMs: number = 0;
   private linkTimer: number = -1;
   private suspectLogged: boolean = false;
   /** 这次为什么没走直连（诊断面板与徽标提示用）；走成了就留空。 */
@@ -323,6 +327,7 @@ export class RelayTransport {
     this.relayCandidates = [];
     this.closeVerdict = undefined;
     this.isUpgradedLegActive = undefined;
+    this.serverFallbackBudgetMs = 0;
     return new Promise<void>((resolve, reject) => {
       this.connectResolve = resolve;
       this.connectReject = reject;
@@ -572,9 +577,10 @@ export class RelayTransport {
           logInfo('webrtc: signal.answer 收到 len=' + sdp.length + '，等 DataChannel');
           this.clearRtcSignalTimer();
           if (this.rtcConnectTimer === -1) {
+            const waitMs: number = this.dataChannelWaitMs();
             this.rtcConnectTimer = setTimeout(() => {
-              this.fallBackToRelay('DataChannel 没打通（' + this.options.webrtcConnectTimeoutMs + 'ms）');
-            }, this.options.webrtcConnectTimeoutMs);
+              this.fallBackToRelay('DataChannel 没打通（' + waitMs + 'ms）');
+            }, waitMs);
           }
           rtc.applyAnswer(sdp);
         }
@@ -637,11 +643,33 @@ export class RelayTransport {
       const deadBudget: number = Math.max(heartbeat * 3, 90000);
       logInfo('link heartbeat budget interval=' + heartbeat + 'ms dead=' + deadBudget + 'ms');
     }
+    // 服务端下发了直连回退预算就按它等：无 TURN 的服务器给 3s，别自己固定等 12s。
+    this.applyServerFallbackBudget(jsonValue(frame.payload, 'webrtcFallbackTimeoutMs'));
     const payload: Record<string, Object> = {
       'hostDeviceId': this.options.targetDeviceId,
       'preferredTransports': this.options.preferredTransports
     };
     this.sendControl('connect.request', payload);
+  }
+
+  /** 记下服务端下发的直连回退预算；字段缺失或非法时保留上一次的判定。 */
+  private applyServerFallbackBudget(raw: Object | undefined): void {
+    const budgetMs: number = parseServerFallbackBudgetMs(raw);
+    if (budgetMs <= 0) {
+      return;
+    }
+    this.serverFallbackBudgetMs = budgetMs;
+    logInfo('server webrtc fallback budget=' + budgetMs + 'ms');
+  }
+
+  /** 等 DataChannel 打通的预算：服务端给了就按它（夹在 2s..12s），没给用本机默认。 */
+  private dataChannelWaitMs(): number {
+    return resolveDataChannelWaitMs(this.options.webrtcConnectTimeoutMs, this.serverFallbackBudgetMs);
+  }
+
+  /** 等 signal.answer 的预算：主机预算 + 4s 余量，没下发就用本机默认。 */
+  private signalWaitMs(): number {
+    return resolveSignalWaitMs(this.options.webrtcSignalTimeoutMs, this.serverFallbackBudgetMs);
   }
 
   private handleConnectAccepted(frame: ParsedFrame): void {
@@ -658,6 +686,8 @@ export class RelayTransport {
     this.relayNodeIdValue = jsonStr(frame.payload, 'relayNodeId', '');
     this.relayTicketValue = relayTicket;
     this.relayEpochValue = relayEpoch;
+    // 协议允许网关在 connect.accepted 里覆盖这条连接的回退预算，有就按更近的一次算。
+    this.applyServerFallbackBudget(jsonValue(frame.payload, 'webrtcFallbackTimeoutMs'));
     if (relayEndpoint.length > 0 && relayTicket.length > 0 && this.relayCandidates.length === 0) {
       this.relayCandidates = buildRelayCandidates(relayEndpoint);
       logInfo('relay candidate count=' + this.relayCandidates.length);
@@ -779,9 +809,10 @@ export class RelayTransport {
       return;
     }
     logInfo('webrtc: 已开 offer（ICE 配置 ' + (iceJson.length > 2 ? '有' : '空，LAN-only') + '）');
+    const signalWaitMs: number = this.signalWaitMs();
     this.rtcSignalTimer = setTimeout(() => {
-      this.fallBackToRelay('没等到 signal.answer（' + this.options.webrtcSignalTimeoutMs + 'ms）');
-    }, this.options.webrtcSignalTimeoutMs);
+      this.fallBackToRelay('没等到 signal.answer（' + signalWaitMs + 'ms）');
+    }, signalWaitMs);
     rtc.onLocalSdp = (sdp: string) => {
       try {
         const payload: Record<string, Object> = {
