@@ -78249,6 +78249,7 @@ var AdaptiveTransport = class extends BaseTransport {
   recoveryOpeningTimer;
   recoveryAttempt = 0;
   controlReady = false;
+  parallelConnectionsSupported;
   constructor(url2, options) {
     super();
     this.url = url2;
@@ -78267,6 +78268,7 @@ var AdaptiveTransport = class extends BaseTransport {
     this.selected = void 0;
     this.connectedAt = void 0;
     this.relayCounter = 0;
+    this.parallelConnectionsSupported = void 0;
     this.socket = new WebSocket(this.url);
     this.controlFrameLimits = {};
     this.socket.binaryType = "arraybuffer";
@@ -78343,6 +78345,9 @@ var AdaptiveTransport = class extends BaseTransport {
       localDeviceId: this.options.deviceId,
       remoteDeviceId: this.options.targetDeviceId
     };
+  }
+  getParallelConnectionsSupported() {
+    return this.parallelConnectionsSupported;
   }
   async connectionDetails() {
     const remainingMs = this.lease?.remainingMs();
@@ -78461,7 +78466,9 @@ var AdaptiveTransport = class extends BaseTransport {
         if (this.options.useServerNegotiateTimeout && typeof payload.webrtcFallbackTimeoutMs === "number") {
           this.serverNegotiateTimeoutMs = payload.webrtcFallbackTimeoutMs;
         }
-        if (payload.parallelConnections === true)
+        this.parallelConnectionsSupported = payload.parallelConnections === true;
+        this.options.onConnectAccepted?.({ parallelConnections: this.parallelConnectionsSupported });
+        if (this.parallelConnectionsSupported)
           this.options.onParallelConnections?.();
         if (this.negotiatedCapabilities.includes(WEBRTC_RESUME_CAPABILITY))
           this.recoveryTicket = payload.recoveryTicket;
@@ -86248,15 +86255,49 @@ var ClientConnection = class {
   }
   async connect(targetDeviceId, signal, options = {}) {
     signal?.throwIfAborted();
-    const progressRunId = options.background ? -1 : this.context.connectionProgressRun + 1;
+    let progressRunId = options.background ? -1 : this.context.connectionProgressRun + 1;
+    let currentPhase = "checking-host";
+    let currentActiveTransports;
+    let probing = false;
+    let stopProgressTimer = () => void 0;
+    const publishProgress = (phase, activeTransports) => {
+      currentPhase = phase;
+      currentActiveTransports = activeTransports;
+      if (progressRunId >= 0) this.updateConnectionProgress(progressRunId, phase, activeTransports);
+    };
     if (!options.background) {
       this.context.connectionProgressRun = progressRunId;
       this.context.connectionProgress = { runId: progressRunId, targetDeviceId, phase: "checking-host" };
     }
+    const unbindProgress = this.context.bindDialProgress?.(targetDeviceId, signal, (runId) => {
+      if (runId === void 0) {
+        stopProgressTimer();
+        stopProgressTimer = () => void 0;
+        if (progressRunId >= 0) this.clearConnectionProgress(progressRunId);
+        progressRunId = -1;
+        return;
+      }
+      if (progressRunId === runId) return;
+      stopProgressTimer();
+      stopProgressTimer = () => void 0;
+      progressRunId = runId;
+      this.context.connectionProgress = {
+        runId,
+        targetDeviceId,
+        phase: currentPhase,
+        ...currentActiveTransports === void 0 ? {} : { activeTransports: [...currentActiveTransports] }
+      };
+      if (probing && currentPhase === "probing" && currentActiveTransports?.[0] === "lan") {
+        stopProgressTimer = this.beginAttemptProgress(progressRunId, "direct");
+      }
+    }, progressRunId >= 0 ? progressRunId : void 0);
     const identity3 = this.context.requireIdentity();
     let client;
     let closed = false;
     let closeError;
+    let releaseGatewayGate;
+    let connectSucceeded = false;
+    let observedParallelConnections;
     const onAbort = () => {
       void client?.close().catch(() => void 0);
     };
@@ -86267,13 +86308,15 @@ var ClientConnection = class {
       if (serverDevice === void 0) {
         throw new ClientModeError("MEMBERSHIP_REQUIRED", "The selected Host is not authorized for this account.");
       }
-      this.updateConnectionProgress(progressRunId, "authorizing-peer");
+      publishProgress("authorizing-peer");
       const target3 = await this.authorizeHostPeer(serverDevice, signal);
       signal?.throwIfAborted();
       const presence = await this.context.server.presenceFor(targetDeviceId, signal);
       signal?.throwIfAborted();
       if (!presence.online) throw new ClientModeError("HOST_OFFLINE", "The selected Host is offline.", true);
       const gatewayBaseUrl = await this.context.server.discoverPeerGateway(targetDeviceId, signal);
+      signal?.throwIfAborted();
+      releaseGatewayGate = await this.context.beforeGatewayConnect?.(gatewayBaseUrl, targetDeviceId, signal, options) ?? void 0;
       signal?.throwIfAborted();
       const credentials = await this.context.server.authenticate(identity3);
       signal?.throwIfAborted();
@@ -86297,6 +86340,11 @@ var ClientConnection = class {
           ...rtcFactory === void 0 || attempt === "relay" ? {} : { rtcFactory },
           fetchIceServers: async (connectionId) => iceServersForAttempt(attempt, await this.context.server.turnCredentials(connectionId, gatewayBaseUrl)),
           ...hooks,
+          onConnectAccepted: (info) => {
+            observedParallelConnections = info.parallelConnections;
+            hooks.onConnectAccepted?.(info);
+            this.context.onGatewayParallelConnections?.(gatewayBaseUrl, info.parallelConnections);
+          },
           onWebRtcFallback: (error62, diagnostics) => {
             this.context.logger.warn(attempt === "direct" ? "remote Harness direct WebRTC failed; trying TURN" : "remote Harness TURN WebRTC failed; using relay", {
               targetDeviceId: shortId(target3.deviceId),
@@ -86313,7 +86361,10 @@ var ClientConnection = class {
           }
         }
       );
-      const stopProgressTimer = options.background ? () => void 0 : this.beginAttemptProgress(progressRunId, "direct");
+      probing = true;
+      currentPhase = "probing";
+      currentActiveTransports = ["lan"];
+      stopProgressTimer = progressRunId < 0 ? () => void 0 : this.beginAttemptProgress(progressRunId, "direct");
       let transport;
       try {
         signal?.throwIfAborted();
@@ -86333,13 +86384,14 @@ var ClientConnection = class {
         await client.connect();
         signal?.throwIfAborted();
       } finally {
+        probing = false;
         stopProgressTimer();
+        stopProgressTimer = () => void 0;
       }
       const connectedClient = client;
       const connectedTransport = transport;
       const connectedPreference = transportPreferenceForMode(connectedClient.getStats().mode);
-      this.updateConnectionProgress(
-        progressRunId,
+      publishProgress(
         "connected",
         connectedPreference === void 0 ? void 0 : [connectedPreference]
       );
@@ -86362,12 +86414,15 @@ var ClientConnection = class {
       const features = await probeRemoteHostFeatures(connectedClient, serverDevice.clientVersion);
       signal?.throwIfAborted();
       if (closed) throw closeError ?? new ClientModeError("TRANSPORT_CLOSED", "The Remote connection closed during discovery.", true);
+      connectSucceeded = true;
       return {
         client: connectedClient,
         target: target3,
         transport: connectedTransport,
         features,
         progressRunId,
+        gatewayBaseUrl,
+        ...observedParallelConnections === void 0 ? {} : { parallelConnections: observedParallelConnections },
         ...serverDevice.clientVersion === void 0 ? {} : { clientVersion: serverDevice.clientVersion },
         ...serverDevice.harnessVersion === void 0 ? {} : { harnessVersion: serverDevice.harnessVersion }
       };
@@ -86377,6 +86432,8 @@ var ClientConnection = class {
       await client?.close().catch(() => void 0);
       throw failure4;
     } finally {
+      unbindProgress?.();
+      releaseGatewayGate?.(connectSucceeded);
       signal?.removeEventListener("abort", onAbort);
     }
   }
@@ -94706,6 +94763,25 @@ function isPrivate(ip) {
 }
 
 // packages/plugin/src/client-runtime.ts
+var DEFAULT_POOL_IDLE_TIMEOUT_MS = 45e3;
+function waitCancellable(promise2, signal) {
+  if (signal === void 0) return promise2;
+  if (signal.aborted) return Promise.reject(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
+  return new Promise((resolve13, reject) => {
+    const onAbort = () => reject(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
+    signal.addEventListener("abort", onAbort, { once: true });
+    void promise2.then(
+      () => {
+        signal.removeEventListener("abort", onAbort);
+        resolve13();
+      },
+      (error62) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error62);
+      }
+    );
+  });
+}
 var ClientModeRuntime = class {
   constructor(config2, identities, server, typertGateway, logger2, host, rtcFactoryProvider = loadNodeRtcFactory) {
     this.config = config2;
@@ -94744,7 +94820,10 @@ var ClientModeRuntime = class {
       },
       get identities() {
         return owner.identities;
-      }
+      },
+      beforeGatewayConnect: (gatewayBaseUrl, targetDeviceId, signal, options) => owner.beforeGatewayConnect(gatewayBaseUrl, targetDeviceId, signal, options),
+      onGatewayParallelConnections: (gatewayBaseUrl, supported) => owner.onGatewayParallelConnections(gatewayBaseUrl, supported),
+      bindDialProgress: (targetDeviceId, signal, attach, initialRunId) => owner.bindDialProgress(targetDeviceId, signal, attach, initialRunId)
     });
     this.control = new ClientControl({
       detailedStatus: (...args) => owner.detailedStatus(...args),
@@ -94799,24 +94878,7 @@ var ClientModeRuntime = class {
   async connect(targetDeviceId, signal) {
     const lifetime2 = this.remoteLifetime.signal;
     const connectionSignal = signal === void 0 ? lifetime2 : AbortSignal.any([lifetime2, signal]);
-    connectionSignal.throwIfAborted();
-    if (this.identity === void 0) await this.ensureIdentity();
-    const remote = await this.connection.connect(targetDeviceId, connectionSignal).catch((error62) => {
-      if (!connectionSignal.aborted && !this.connected && this.gatewaySwitch.status().target?.deviceId === targetDeviceId) {
-        this.noteClientAuthFailure(error62);
-      }
-      throw error62;
-    });
-    if (connectionSignal.aborted || this.closed) {
-      await remote.client.close().catch(() => void 0);
-      throw new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed.");
-    }
-    if (!remote.client.getStats().connected) {
-      await remote.client.close().catch(() => void 0);
-      throw new ClientModeError("TRANSPORT_CLOSED", "The Remote connection closed before it became ready.", true);
-    }
-    remote.client.onClose((error62) => this.handleRemoteClose(remote, error62));
-    return remote;
+    return this.acquirePeerRemote(targetDeviceId, connectionSignal, { foreground: true, leaseKind: "tool" });
   }
   async handleControl(endpoint, payload, signal) {
     if (endpoint === "workspace.download.ticket") {
@@ -94859,8 +94921,13 @@ var ClientModeRuntime = class {
   connectionProgress;
   connectionProgressRun = 0;
   closed = false;
+  sessionLifetime = new AbortController();
   remoteLifetime = new AbortController();
   selectionLifetime = new AbortController();
+  peerSlots = /* @__PURE__ */ new Map();
+  remoteLeases = /* @__PURE__ */ new Map();
+  gatewayStates = /* @__PURE__ */ new Map();
+  poolIdleTimeoutMs = DEFAULT_POOL_IDLE_TIMEOUT_MS;
   reconnect;
   featureProbePromises = /* @__PURE__ */ new WeakMap();
   recoverable;
@@ -95090,25 +95157,34 @@ var ClientModeRuntime = class {
   }
   async clearClientAuthorization() {
     this.invalidateHostEnrollment();
-    const cleanup = this.leaveRemote();
+    this.sessionTools.invalidate();
+    this.abortSessionLifetime();
+    const cleanup = Promise.allSettled([this.leaveRemote(), this.closeAllPooledConnections()]);
     this.codexOpenedSessions.clear();
     this.acpOpenedSessions.clear();
     this.clearHistoryCaches();
     if (this.identity === void 0) {
-      await Promise.all([cleanup, this.server.clearAuthorization()]);
+      const [cleanupResults2] = await Promise.all([cleanup, this.server.clearAuthorization()]);
       if (this.started && !this.closed && !this.host?.hostStatus().pairingHostOnly) {
         await this.ensureIdentity();
       }
+      const cleanupFailure2 = cleanupResults2.find((result) => result.status === "rejected");
+      if (cleanupFailure2?.status === "rejected") throw cleanupFailure2.reason;
       return;
     }
-    const results = await Promise.allSettled([cleanup, this.server.revokeCurrentDevice()]);
+    const [cleanupResults, revokeResults] = await Promise.all([
+      cleanup,
+      Promise.allSettled([this.server.revokeCurrentDevice()])
+    ]);
     if (this.host?.hostStatus().pairingHostOnly) this.identity = void 0;
     else {
       this.identity = await this.identities.reset(this.config.deviceName);
       this.server.bindIdentity(this.identity);
     }
-    const failure4 = results.find((result) => result.status === "rejected");
-    if (failure4?.status === "rejected") throw failure4.reason;
+    const cleanupFailure = cleanupResults.find((result) => result.status === "rejected");
+    if (cleanupFailure?.status === "rejected") throw cleanupFailure.reason;
+    const revokeFailure = revokeResults.find((result) => result.status === "rejected");
+    if (revokeFailure?.status === "rejected") throw revokeFailure.reason;
   }
   async setHostAuthorization(enabled) {
     if (this.host === void 0) throw new ClientModeError("METHOD_NOT_ALLOWED", "This plugin is not running as a Host.");
@@ -95158,32 +95234,39 @@ var ClientModeRuntime = class {
     }
     signal = this.beginSelection(signal);
     const lifetime2 = this.remoteLifetime.signal;
-    const next = await this.connect(targetDeviceId, signal);
+    const { remote: next, release } = await this.acquireForegroundRemote(targetDeviceId, signal);
+    let committed = false;
     try {
-      this.assertRemoteCompatible(next);
-    } catch (error62) {
+      try {
+        this.assertRemoteCompatible(next);
+      } catch (error62) {
+        this.connection.clearConnectionProgress(next.progressRunId);
+        throw error62;
+      }
+      const previous = this.connected;
+      await this.closePreview();
+      if (signal.aborted || lifetime2.aborted || this.closed) {
+        throw new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed.");
+      }
+      this.pinUiRemote(next);
+      committed = true;
+      this.connected = next;
       this.connection.clearConnectionProgress(next.progressRunId);
-      await next.client.close().catch(() => void 0);
-      throw error62;
+      this.pendingWorkspaceSelection = void 0;
+      await this.closeCodexVirtual();
+      this.assertRemoteCurrent(next, signal);
+      await this.closeCursorVirtual();
+      this.assertRemoteCurrent(next, signal);
+      this.selectRemoteTarget(next);
+      await this.codexStreamBridge.closeCodexStreams(previous?.client);
+      if (previous !== void 0 && previous !== next) {
+        await this.unpinUiRemote(previous, true).catch(() => void 0);
+      }
+      this.logger.info("Harness target switched", { mode: "remote", targetDeviceId: shortId(next.target.deviceId) });
+      return this.status();
+    } finally {
+      release(!committed);
     }
-    const previous = this.connected;
-    await this.closePreview();
-    if (signal.aborted || lifetime2.aborted || this.closed) {
-      await next.client.close().catch(() => void 0);
-      throw new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed.");
-    }
-    this.connected = next;
-    this.connection.clearConnectionProgress(next.progressRunId);
-    this.pendingWorkspaceSelection = void 0;
-    await this.closeCodexVirtual();
-    this.assertRemoteCurrent(next, signal);
-    await this.closeCursorVirtual();
-    this.assertRemoteCurrent(next, signal);
-    this.selectRemoteTarget(next);
-    await this.codexStreamBridge.closeCodexStreams(previous?.client);
-    await previous?.client.close().catch(() => void 0);
-    this.logger.info("Harness target switched", { mode: "remote", targetDeviceId: shortId(next.target.deviceId) });
-    return this.status();
   }
   async listRemoteDirectory(targetDeviceId, path, signal) {
     const remote = await this.ensureConnected(targetDeviceId, signal);
@@ -95250,23 +95333,16 @@ var ClientModeRuntime = class {
   async withToolRemote(targetDeviceId, signal, query) {
     this.assertHostAuthorizationForDeviceDiscovery();
     if (this.closed) throw new ClientModeError("CANCELLED", "The Remote runtime is closed.");
-    const activeSignal = AbortSignal.any([signal, this.remoteLifetime.signal]);
-    const shared = this.connected;
-    if (shared?.target.deviceId === targetDeviceId) {
-      this.assertRemoteCurrent(shared, activeSignal);
-      const result = await query(shared, activeSignal);
-      this.assertRemoteCurrent(shared, activeSignal);
+    const activeSignal = AbortSignal.any([signal, this.sessionLifetime.signal]);
+    const injected = this.connected;
+    if (injected?.target.deviceId === targetDeviceId && !this.remoteLeases.has(injected)) {
+      this.assertRemoteCurrent(injected, activeSignal);
+      const result = await query(injected, activeSignal);
+      this.assertRemoteCurrent(injected, activeSignal);
       this.assertHostAuthorizationForDeviceDiscovery();
       return result;
     }
-    if (this.identity === void 0) await this.ensureIdentity();
-    const remote = await this.connection.connect(targetDeviceId, activeSignal, { background: true });
-    let closing;
-    const close = () => closing ??= remote.client.close();
-    const onAbort = () => {
-      void close().catch(() => void 0);
-    };
-    activeSignal.addEventListener("abort", onAbort, { once: true });
+    const remote = await this.acquirePeerRemote(targetDeviceId, activeSignal, { foreground: false, leaseKind: "tool" });
     try {
       activeSignal.throwIfAborted();
       const result = await query(remote, activeSignal);
@@ -95274,8 +95350,7 @@ var ClientModeRuntime = class {
       this.assertHostAuthorizationForDeviceDiscovery();
       return result;
     } finally {
-      activeSignal.removeEventListener("abort", onAbort);
-      await close();
+      this.releaseToolLease(remote);
     }
   }
   async openRemoteWorkspace(targetDeviceId, path, signal) {
@@ -95499,9 +95574,11 @@ var ClientModeRuntime = class {
     if (this.closed) return;
     this.closed = true;
     this.started = false;
+    this.sessionTools.invalidate();
+    this.abortSessionLifetime();
     this.server.close?.();
     try {
-      await this.leaveRemote();
+      await Promise.allSettled([this.leaveRemote(), this.closeAllPooledConnections()]);
     } finally {
       this.clearHistoryCaches();
       this.gatewaySwitch.restore();
@@ -95510,7 +95587,6 @@ var ClientModeRuntime = class {
   async leaveRemote() {
     this.clientAuthRequired = false;
     this.beginSelection();
-    this.sessionTools.invalidate();
     this.remoteLifetime.abort(new ClientModeError("CANCELLED", "The Remote connection was closed."));
     this.remoteLifetime = new AbortController();
     const previous = this.connected;
@@ -95523,7 +95599,7 @@ var ClientModeRuntime = class {
       this.closeCursorVirtual(),
       this.closePreview(),
       this.codexStreamBridge.closeCodexStreams(previous?.client),
-      previous?.client.close()
+      previous === void 0 ? void 0 : this.unpinUiRemote(previous, true)
     ]);
     const failure4 = results.find((result) => result.status === "rejected");
     if (failure4?.status === "rejected") throw failure4.reason;
@@ -95772,7 +95848,8 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     const lifetime2 = this.remoteLifetime.signal;
     if (this.connected?.target.deviceId === targetDeviceId) return this.connected;
     signal = this.beginSelection(signal);
-    const next = await this.connect(targetDeviceId, signal);
+    const { remote: next, release } = await this.acquireForegroundRemote(targetDeviceId, signal);
+    let committed = false;
     const assertCurrent = () => {
       signal?.throwIfAborted();
       if (this.closed || lifetime2.aborted || isCurrent?.() === false) {
@@ -95780,19 +95857,26 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
       }
     };
     try {
-      assertCurrent();
-      await this.closePreview();
-      assertCurrent();
-    } catch (error62) {
+      try {
+        assertCurrent();
+        await this.closePreview();
+        assertCurrent();
+      } catch (error62) {
+        this.connection.clearConnectionProgress(next.progressRunId);
+        throw error62;
+      }
+      const previous = this.connected;
+      this.pinUiRemote(next);
+      committed = true;
+      this.connected = next;
       this.connection.clearConnectionProgress(next.progressRunId);
-      await next.client.close().catch(() => void 0);
-      throw error62;
+      if (previous !== void 0 && previous !== next) {
+        await this.unpinUiRemote(previous, true).catch(() => void 0);
+      }
+      return next;
+    } finally {
+      release(!committed);
     }
-    const previous = this.connected;
-    this.connected = next;
-    this.connection.clearConnectionProgress(next.progressRunId);
-    await previous?.client.close().catch(() => void 0);
-    return next;
   }
   assertRemoteCurrent(remote, signal) {
     signal?.throwIfAborted();
@@ -95805,6 +95889,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     if (options?.reload) {
       this.invalidateHostEnrollment();
       this.server.resetCachedCredentials?.();
+      this.resetGatewayStates();
       this.clientAuthRequired = false;
     }
     await this.ensureIdentity(options);
@@ -95862,7 +95947,9 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     const recover = this.recoverable === remote;
     this.recoverable = void 0;
     this.connected = void 0;
-    this.connectionProgress = void 0;
+    if (this.connectionProgress?.targetDeviceId === remote.target.deviceId) {
+      this.connectionProgress = void 0;
+    }
     this.pendingWorkspaceSelection = void 0;
     this.gatewaySwitch.disconnectRemote();
     const cleanup = Promise.allSettled([
@@ -95878,18 +95965,532 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     this.reconnect.start(async (signal) => {
       await cleanup;
       signal.throwIfAborted();
-      const next = await this.connect(remote.target.deviceId, signal);
+      const { remote: next, release } = await this.acquireForegroundRemote(remote.target.deviceId, signal);
+      let committed = false;
       try {
         signal.throwIfAborted();
         this.selectRemoteTarget(next);
+        this.pinUiRemote(next);
+        committed = true;
         this.connected = next;
         this.connection.clearConnectionProgress(next.progressRunId);
         this.recoveryGeneration += 1;
-      } catch (error63) {
-        await next.client.close().catch(() => void 0);
-        throw error63;
+      } finally {
+        release(!committed);
       }
     }, error62);
+  }
+  getOrCreateSlot(targetDeviceId) {
+    let slot = this.peerSlots.get(targetDeviceId);
+    if (slot === void 0) {
+      slot = { targetDeviceId };
+      this.peerSlots.set(targetDeviceId, slot);
+    }
+    return slot;
+  }
+  getOrCreateGatewayState(gatewayBaseUrl) {
+    let state2 = this.gatewayStates.get(gatewayBaseUrl);
+    if (state2 === void 0) {
+      state2 = { legacyWaiters: /* @__PURE__ */ new Set() };
+      this.gatewayStates.set(gatewayBaseUrl, state2);
+    }
+    return state2;
+  }
+  isRemoteAlive(remote) {
+    if (typeof remote.client.getStats === "function") {
+      return remote.client.getStats().connected === true;
+    }
+    return true;
+  }
+  clearSlotIdleTimer(slot) {
+    if (slot.idleTimer !== void 0) {
+      clearTimeout(slot.idleTimer);
+      slot.idleTimer = void 0;
+    }
+  }
+  armSlotIdleTimer(slot, remote) {
+    this.clearSlotIdleTimer(slot);
+    if (this.closed || this.sessionLifetime.signal.aborted) {
+      void this.closePooledRemote(remote);
+      return;
+    }
+    const timer2 = setTimeout(() => {
+      if (slot.idleTimer === timer2) slot.idleTimer = void 0;
+      if (slot.remote !== remote) return;
+      const leases = this.remoteLeases.get(remote);
+      if (leases !== void 0 && (leases.ui || leases.tools > 0)) return;
+      if (slot.dial !== void 0 && slot.dial.waiters.size > 0) return;
+      void this.closePooledRemote(remote);
+    }, this.poolIdleTimeoutMs);
+    timer2.unref?.();
+    slot.idleTimer = timer2;
+  }
+  async acquireForegroundRemote(targetDeviceId, signal) {
+    const remote = await this.connect(targetDeviceId, signal);
+    let released = false;
+    return {
+      remote,
+      release: (closeIfUnused) => {
+        if (released) return;
+        released = true;
+        if (!this.remoteLeases.has(remote)) {
+          if (closeIfUnused) void remote.client.close().catch(() => void 0);
+          return;
+        }
+        this.releaseToolLease(remote, closeIfUnused);
+      }
+    };
+  }
+  async acquirePeerRemote(targetDeviceId, signal, options) {
+    if (this.closed) throw new ClientModeError("CANCELLED", "The Remote runtime is closed.");
+    signal.throwIfAborted();
+    if (this.identity === void 0) await this.ensureIdentity();
+    signal.throwIfAborted();
+    if (this.closed) throw new ClientModeError("CANCELLED", "The Remote runtime is closed.");
+    while (true) {
+      signal.throwIfAborted();
+      if (this.closed) throw new ClientModeError("CANCELLED", "The Remote runtime is closed.");
+      const slot = this.getOrCreateSlot(targetDeviceId);
+      if (slot.remote !== void 0) {
+        if (this.isRemoteAlive(slot.remote)) {
+          this.clearSlotIdleTimer(slot);
+          if (options.leaseKind === "tool") {
+            const leases = this.remoteLeases.get(slot.remote) ?? { ui: false, tools: 0 };
+            leases.tools += 1;
+            this.remoteLeases.set(slot.remote, leases);
+          }
+          return slot.remote;
+        }
+        this.purgePooledRemote(slot.remote);
+      }
+      if (slot.dial !== void 0 && slot.dial.aborted) {
+        await waitCancellable(slot.dial.settled, signal);
+        continue;
+      }
+      if (slot.dial !== void 0) {
+        return this.joinDial(slot.dial, signal, options);
+      }
+      return this.startDial(slot, signal, options);
+    }
+  }
+  joinDial(dial, signal, options) {
+    if (options.foreground && !dial.foreground) {
+      dial.foreground = true;
+      const runId = ++this.connectionProgressRun;
+      dial.progressRunId = runId;
+      if (dial.attachProgress !== void 0) {
+        dial.attachProgress(runId);
+      } else {
+        this.connectionProgress = { runId, targetDeviceId: dial.targetDeviceId, phase: "checking-host" };
+      }
+      const slot = this.peerSlots.get(dial.targetDeviceId);
+      if (slot?.gatewayBaseUrl !== void 0) {
+        const gw = this.gatewayStates.get(slot.gatewayBaseUrl);
+        if (gw !== void 0) this.wakeLegacyWaiters(gw);
+      }
+    }
+    return new Promise((resolve13, reject) => {
+      const waiter = {
+        foreground: options.foreground,
+        leaseKind: options.leaseKind,
+        resolve: resolve13,
+        reject,
+        cleanup: () => signal.removeEventListener("abort", onAbort)
+      };
+      const onAbort = () => {
+        if (!dial.waiters.delete(waiter)) return;
+        waiter.cleanup();
+        if (dial.waiters.size === 0) {
+          dial.aborted = true;
+          dial.foreground = false;
+          const runId = dial.progressRunId;
+          dial.progressRunId = void 0;
+          dial.attachProgress?.(void 0);
+          if (runId !== void 0) this.connection.clearConnectionProgress(runId);
+          dial.controller.abort(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
+        } else if (waiter.foreground && ![...dial.waiters].some((item) => item.foreground)) {
+          dial.foreground = false;
+          const runId = dial.progressRunId;
+          dial.progressRunId = void 0;
+          dial.attachProgress?.(void 0);
+          if (runId !== void 0) this.connection.clearConnectionProgress(runId);
+        }
+        reject(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
+      };
+      if (signal.aborted) {
+        reject(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
+        return;
+      }
+      dial.waiters.add(waiter);
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+  startDial(slot, signal, options) {
+    const controller = new AbortController();
+    const onSessionAbort = () => {
+      dial.aborted = true;
+      controller.abort(new ClientModeError("CANCELLED", "The Remote session was closed."));
+    };
+    this.sessionLifetime.signal.addEventListener("abort", onSessionAbort, { once: true });
+    const dial = {
+      targetDeviceId: slot.targetDeviceId,
+      controller,
+      waiters: /* @__PURE__ */ new Set(),
+      foreground: options.foreground,
+      aborted: false,
+      settled: Promise.resolve()
+    };
+    slot.dial = dial;
+    const promise2 = this.joinDial(dial, signal, options);
+    dial.settled = (async () => {
+      try {
+        const remote = await this.connection.connect(
+          slot.targetDeviceId,
+          controller.signal,
+          options.foreground ? void 0 : { background: true }
+        );
+        if (dial.aborted || controller.signal.aborted || this.closed || dial.waiters.size === 0) {
+          await remote.client.close().catch(() => void 0);
+          const gwUrl = remote.gatewayBaseUrl ?? slot.gatewayBaseUrl;
+          if (gwUrl !== void 0) this.releaseLegacyGatewayOwner(gwUrl, slot.targetDeviceId);
+          const cancelled = new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed.");
+          for (const waiter of [...dial.waiters]) {
+            dial.waiters.delete(waiter);
+            waiter.cleanup();
+            waiter.reject(cancelled);
+          }
+          return;
+        }
+        if (typeof remote.client.getStats === "function" && !remote.client.getStats().connected) {
+          await remote.client.close().catch(() => void 0);
+          const gwUrl = remote.gatewayBaseUrl ?? slot.gatewayBaseUrl;
+          if (gwUrl !== void 0) this.releaseLegacyGatewayOwner(gwUrl, slot.targetDeviceId);
+          const failed = new ClientModeError("TRANSPORT_CLOSED", "The Remote connection closed before it became ready.", true);
+          for (const waiter of [...dial.waiters]) {
+            dial.waiters.delete(waiter);
+            waiter.cleanup();
+            waiter.reject(failed);
+          }
+          return;
+        }
+        const leases = { ui: false, tools: 0 };
+        this.remoteLeases.set(remote, leases);
+        const previousSlotRemote = slot.remote;
+        if (previousSlotRemote !== void 0 && previousSlotRemote !== remote) {
+          this.clearSlotIdleTimer(slot);
+          const prevLeases = this.remoteLeases.get(previousSlotRemote);
+          if (prevLeases === void 0 || !prevLeases.ui && prevLeases.tools === 0) {
+            void this.closePooledRemote(previousSlotRemote);
+          }
+        }
+        slot.remote = remote;
+        if (remote.gatewayBaseUrl !== void 0) slot.gatewayBaseUrl = remote.gatewayBaseUrl;
+        if (typeof remote.client.onClose === "function") {
+          remote.client.onClose((error62) => this.handlePoolRemoteClose(remote, error62));
+        }
+        const activeWaiters = [...dial.waiters];
+        dial.waiters.clear();
+        for (const waiter of activeWaiters) {
+          waiter.cleanup();
+          if (waiter.leaseKind === "tool") leases.tools += 1;
+        }
+        for (const waiter of activeWaiters) {
+          waiter.resolve(remote);
+        }
+      } catch (error62) {
+        if (!dial.aborted && !controller.signal.aborted && !this.connected && this.gatewaySwitch.status().target?.deviceId === slot.targetDeviceId) {
+          this.noteClientAuthFailure(error62);
+        }
+        const activeWaiters = [...dial.waiters];
+        dial.waiters.clear();
+        for (const waiter of activeWaiters) {
+          waiter.cleanup();
+          waiter.reject(error62);
+        }
+      } finally {
+        this.sessionLifetime.signal.removeEventListener("abort", onSessionAbort);
+        if (slot.dial === dial) slot.dial = void 0;
+        if (slot.remote === void 0 && slot.dial === void 0 && this.peerSlots.get(slot.targetDeviceId) === slot) {
+          this.peerSlots.delete(slot.targetDeviceId);
+        }
+      }
+    })();
+    return promise2;
+  }
+  bindDialProgress(targetDeviceId, signal, attach, initialRunId) {
+    const slot = this.peerSlots.get(targetDeviceId);
+    const dial = slot?.dial;
+    if (dial === void 0 || dial.controller.signal !== signal) return () => void 0;
+    dial.attachProgress = attach;
+    if (initialRunId !== void 0 && dial.progressRunId === void 0) {
+      dial.progressRunId = initialRunId;
+    }
+    if (dial.progressRunId !== void 0) attach(dial.progressRunId);
+    return () => {
+      if (dial.attachProgress === attach) dial.attachProgress = void 0;
+    };
+  }
+  pinUiRemote(remote) {
+    let leases = this.remoteLeases.get(remote);
+    if (leases === void 0) {
+      leases = { ui: true, tools: 0 };
+      this.remoteLeases.set(remote, leases);
+    } else {
+      leases.ui = true;
+    }
+    const slot = this.peerSlots.get(remote.target.deviceId);
+    if (slot?.remote === remote) this.clearSlotIdleTimer(slot);
+    const gatewayBaseUrl = remote.gatewayBaseUrl ?? slot?.gatewayBaseUrl;
+    if (gatewayBaseUrl !== void 0) {
+      const gw = this.gatewayStates.get(gatewayBaseUrl);
+      if (gw !== void 0) this.wakeLegacyWaiters(gw);
+    }
+  }
+  async unpinUiRemote(remote, closeIfIdle) {
+    const leases = this.remoteLeases.get(remote);
+    if (leases === void 0) {
+      await remote.client.close();
+      return;
+    }
+    leases.ui = false;
+    if (leases.tools > 0) return;
+    const slot = this.peerSlots.get(remote.target.deviceId);
+    if (closeIfIdle || slot?.remote !== remote) {
+      await this.closePooledRemote(remote);
+      return;
+    }
+    this.armSlotIdleTimer(slot, remote);
+  }
+  releaseToolLease(remote, closeIfUnused = false) {
+    const leases = this.remoteLeases.get(remote);
+    if (leases === void 0) return;
+    leases.tools = Math.max(0, leases.tools - 1);
+    const slot = this.peerSlots.get(remote.target.deviceId);
+    const gatewayBaseUrl = remote.gatewayBaseUrl ?? slot?.gatewayBaseUrl;
+    const gw = gatewayBaseUrl === void 0 ? void 0 : this.gatewayStates.get(gatewayBaseUrl);
+    if (leases.ui) {
+      if (leases.tools === 0 && gw?.parallelConnections === false && gw.legacyWaiters.size > 0) {
+        this.wakeLegacyWaiters(gw);
+      }
+      return;
+    }
+    if (leases.tools > 0) return;
+    if (closeIfUnused || slot?.remote !== remote || this.closed || this.sessionLifetime.signal.aborted) {
+      void this.closePooledRemote(remote);
+      return;
+    }
+    if (gw?.parallelConnections === false && gw.legacyWaiters.size > 0) {
+      void this.closePooledRemote(remote);
+      return;
+    }
+    if (gatewayBaseUrl !== void 0) {
+      this.releaseLegacyGatewayOwner(gatewayBaseUrl, remote.target.deviceId);
+    }
+    this.armSlotIdleTimer(slot, remote);
+  }
+  detachPooledRemote(remote) {
+    this.remoteLeases.delete(remote);
+    const slot = this.peerSlots.get(remote.target.deviceId);
+    const gatewayBaseUrl = remote.gatewayBaseUrl ?? slot?.gatewayBaseUrl;
+    if (slot?.remote === remote) {
+      this.clearSlotIdleTimer(slot);
+      slot.remote = void 0;
+      if (slot.dial === void 0 && this.peerSlots.get(remote.target.deviceId) === slot) {
+        this.peerSlots.delete(remote.target.deviceId);
+      }
+    }
+    return gatewayBaseUrl;
+  }
+  purgePooledRemote(remote) {
+    const gatewayBaseUrl = this.detachPooledRemote(remote);
+    if (gatewayBaseUrl !== void 0) {
+      this.releaseLegacyGatewayOwner(gatewayBaseUrl, remote.target.deviceId);
+    }
+  }
+  async closePooledRemote(remote) {
+    const gatewayBaseUrl = this.detachPooledRemote(remote);
+    try {
+      await remote.client.close();
+    } finally {
+      if (gatewayBaseUrl !== void 0) {
+        this.releaseLegacyGatewayOwner(gatewayBaseUrl, remote.target.deviceId);
+      }
+    }
+  }
+  handlePoolRemoteClose(remote, error62) {
+    this.purgePooledRemote(remote);
+    this.handleRemoteClose(remote, error62);
+  }
+  abortSessionLifetime() {
+    this.sessionLifetime.abort(new ClientModeError("CANCELLED", "The Remote session was closed."));
+    if (!this.closed) this.sessionLifetime = new AbortController();
+    this.resetGatewayStates();
+  }
+  resetGatewayStates() {
+    for (const state2 of this.gatewayStates.values()) {
+      state2.resolveProbe?.();
+      for (const wake of state2.legacyWaiters) wake();
+      state2.legacyWaiters.clear();
+    }
+    this.gatewayStates.clear();
+  }
+  async closeAllPooledConnections() {
+    const remotes = new Set(this.remoteLeases.keys());
+    for (const slot of this.peerSlots.values()) {
+      this.clearSlotIdleTimer(slot);
+      if (slot.remote !== void 0) remotes.add(slot.remote);
+      if (slot.dial !== void 0) {
+        slot.dial.aborted = true;
+        slot.dial.controller.abort(new ClientModeError("CANCELLED", "The Remote session was closed."));
+      }
+    }
+    this.peerSlots.clear();
+    this.remoteLeases.clear();
+    const results = await Promise.allSettled([...remotes].map((remote) => remote.client.close()));
+    const failure4 = results.find((result) => result.status === "rejected");
+    if (failure4?.status === "rejected") throw failure4.reason;
+  }
+  onGatewayParallelConnections(gatewayBaseUrl, supported) {
+    const gw = this.getOrCreateGatewayState(gatewayBaseUrl);
+    gw.parallelConnections = supported;
+    if (supported) gw.legacyActiveHostId = void 0;
+    const resolveProbe = gw.resolveProbe;
+    gw.probeFlight = void 0;
+    gw.resolveProbe = void 0;
+    resolveProbe?.();
+    this.wakeLegacyWaiters(gw);
+  }
+  wakeLegacyWaiters(gw) {
+    for (const wake of [...gw.legacyWaiters]) {
+      gw.legacyWaiters.delete(wake);
+      wake();
+    }
+  }
+  releaseLegacyGatewayOwner(gatewayBaseUrl, hostId) {
+    const gw = this.gatewayStates.get(gatewayBaseUrl);
+    if (gw === void 0) return;
+    if (gw.legacyActiveHostId === hostId) {
+      const slot = this.peerSlots.get(hostId);
+      const leases = slot?.remote === void 0 ? void 0 : this.remoteLeases.get(slot.remote);
+      const stillActive = slot?.remote !== void 0 && leases !== void 0 && (leases.ui || leases.tools > 0);
+      if (!stillActive) {
+        gw.legacyActiveHostId = void 0;
+      }
+    }
+    this.wakeLegacyWaiters(gw);
+  }
+  isHostUiPinnedOnGateway(gatewayBaseUrl, excludeHostId) {
+    if (this.connected !== void 0 && this.connected.target.deviceId !== excludeHostId) {
+      const slot = this.peerSlots.get(this.connected.target.deviceId);
+      const connGw = this.connected.gatewayBaseUrl ?? slot?.gatewayBaseUrl;
+      if (connGw === gatewayBaseUrl) return true;
+    }
+    for (const [remote, leases] of this.remoteLeases) {
+      if (!leases.ui || remote.target.deviceId === excludeHostId) continue;
+      const slot = this.peerSlots.get(remote.target.deviceId);
+      const remoteGw = remote.gatewayBaseUrl ?? slot?.gatewayBaseUrl;
+      if (remoteGw === gatewayBaseUrl) return true;
+    }
+    for (const [hostId, slot] of this.peerSlots) {
+      if (hostId === excludeHostId || slot.gatewayBaseUrl !== gatewayBaseUrl) continue;
+      if (slot.dial !== void 0 && !slot.dial.aborted && slot.dial.foreground) return true;
+    }
+    return false;
+  }
+  hasOtherActiveHostOnGateway(gatewayBaseUrl, excludeHostId) {
+    for (const [hostId, slot] of this.peerSlots) {
+      if (hostId === excludeHostId || slot.gatewayBaseUrl !== gatewayBaseUrl) continue;
+      if (slot.remote !== void 0) {
+        const leases = this.remoteLeases.get(slot.remote);
+        if (leases !== void 0 && (leases.ui || leases.tools > 0)) return true;
+      }
+    }
+    return false;
+  }
+  async closeIdleHostsOnGateway(gatewayBaseUrl, excludeHostId, includeUnleasedUi = false) {
+    const toClose = [];
+    for (const [hostId, slot] of this.peerSlots) {
+      if (hostId === excludeHostId || slot.gatewayBaseUrl !== gatewayBaseUrl) continue;
+      if (slot.remote === void 0) continue;
+      const leases = this.remoteLeases.get(slot.remote);
+      if (leases === void 0 || !leases.ui && leases.tools === 0 || includeUnleasedUi && leases.tools === 0) {
+        toClose.push(slot.remote);
+      }
+    }
+    if (toClose.length > 0) {
+      await Promise.allSettled(toClose.map((remote) => this.closePooledRemote(remote)));
+    }
+  }
+  async beforeGatewayConnect(gatewayBaseUrl, targetDeviceId, signal, options) {
+    const slot = this.peerSlots.get(targetDeviceId);
+    if (slot !== void 0) slot.gatewayBaseUrl = gatewayBaseUrl;
+    while (true) {
+      signal?.throwIfAborted();
+      if (this.closed) throw new ClientModeError("CANCELLED", "The Remote runtime is closed.");
+      const gw = this.getOrCreateGatewayState(gatewayBaseUrl);
+      if (gw.parallelConnections === true) return void 0;
+      if (gw.parallelConnections === void 0) {
+        if (gw.probeFlight !== void 0) {
+          await waitCancellable(gw.probeFlight, signal);
+          continue;
+        }
+        let resolveProbe;
+        const probeFlight = new Promise((resolve13) => {
+          resolveProbe = resolve13;
+        });
+        gw.probeFlight = probeFlight;
+        gw.resolveProbe = resolveProbe;
+        gw.legacyActiveHostId = targetDeviceId;
+        return (succeeded) => {
+          if (gw.probeFlight === probeFlight) {
+            gw.probeFlight = void 0;
+            gw.resolveProbe = void 0;
+            resolveProbe();
+          }
+          if (!succeeded && gw.legacyActiveHostId === targetDeviceId) {
+            gw.legacyActiveHostId = void 0;
+          }
+          this.wakeLegacyWaiters(gw);
+        };
+      }
+      const isForeground = !options.background || slot?.dial?.foreground === true;
+      if (this.isHostUiPinnedOnGateway(gatewayBaseUrl, targetDeviceId)) {
+        if (!isForeground) {
+          throw new ClientModeError(
+            "PARALLEL_CONNECTIONS_UNSUPPORTED",
+            "The connected Server does not support concurrent multi-Host connections while Remote UI is active. Switch Remote UI to Local mode or upgrade the Server.",
+            false
+          );
+        }
+        await this.closeIdleHostsOnGateway(gatewayBaseUrl, targetDeviceId, true);
+        signal?.throwIfAborted();
+      }
+      if (gw.legacyActiveHostId !== void 0 && gw.legacyActiveHostId !== targetDeviceId || this.hasOtherActiveHostOnGateway(gatewayBaseUrl, targetDeviceId)) {
+        let wake;
+        const waitPromise = new Promise((resolve13) => {
+          wake = resolve13;
+          gw.legacyWaiters.add(resolve13);
+        });
+        try {
+          await waitCancellable(waitPromise, signal);
+        } finally {
+          gw.legacyWaiters.delete(wake);
+        }
+        continue;
+      }
+      await this.closeIdleHostsOnGateway(gatewayBaseUrl, targetDeviceId, false);
+      signal?.throwIfAborted();
+      if (gw.legacyActiveHostId !== void 0 && gw.legacyActiveHostId !== targetDeviceId || this.hasOtherActiveHostOnGateway(gatewayBaseUrl, targetDeviceId)) {
+        continue;
+      }
+      gw.legacyActiveHostId = targetDeviceId;
+      return (succeeded) => {
+        if (!succeeded && gw.legacyActiveHostId === targetDeviceId) {
+          gw.legacyActiveHostId = void 0;
+        }
+        this.wakeLegacyWaiters(gw);
+      };
+    }
   }
 };
 function remoteAcpCapabilities(features) {

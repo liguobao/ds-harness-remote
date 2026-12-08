@@ -610,11 +610,101 @@ describe('control authorization and encrypted relay', () => {
     expect((await (await socket(d, { accessToken: accountToken })).next('error')).code).toBe('AUTH_INVALID')
     expect((await (await socket(d, { role: 'host' })).next('error')).code).toBe('AUTH_INVALID')
   })
-  it('replaces a device socket without removing the new connection', async () => {
-    const d = await device(), old = await socket(d); await old.next('hello.ack')
-    const closed = once(old.ws, 'close'), current = await socket(d)
+  it('replaces a Host socket with 4003 without removing the new connection', async () => {
+    const h = await device('host'), old = await socket(h); await old.next('hello.ack')
+    const closed = once(old.ws, 'close'), current = await socket(h)
     await current.next('hello.ack'); expect((await closed)[0]).toBe(4003)
     current.send('ping', { nonce: 'new-socket' }); expect(await current.next('pong')).toEqual({ nonce: 'new-socket' })
+  })
+  it('allows parallel Client control sockets with per-socket isolation, modern racing, and full revocation teardown', async () => {
+    const hostA = await device('host'), hostB = await device('host'), legacyHost = await device('host')
+    const client = await device('client')
+    const hA = await socket(hostA, { clientVersion: '0.2.15' }); await hA.next('hello.ack')
+    const hB = await socket(hostB, { clientVersion: '0.2.15' }); await hB.next('hello.ack')
+    const hLegacy = await socket(legacyHost, { clientVersion: '0.2.14' }); await hLegacy.next('hello.ack')
+
+    const cA = await socket(client); await cA.next('hello.ack')
+    const cB = await socket(client); await cB.next('hello.ack')
+    const cRace = await socket(client); await cRace.next('hello.ack')
+    const cLegacy = await socket(client); await cLegacy.next('hello.ack')
+
+    // Multi-host concurrent links from the same clientDeviceId advertise parallelConnections: true on modern Hosts.
+    cA.send('connect.request', { hostDeviceId: hostA.deviceId, preferredTransports: ['lan', 'p2p', 'relay'] })
+    const incA = await hA.next('connect.incoming')
+    hA.send('connect.accepted', { connectionId: incA.connectionId })
+    expect(await cA.next('connect.accepted')).toMatchObject({ connectionId: incA.connectionId, parallelConnections: true })
+
+    cB.send('connect.request', { hostDeviceId: hostB.deviceId, preferredTransports: ['relay'] })
+    const incB = await hB.next('connect.incoming')
+    hB.send('connect.accepted', { connectionId: incB.connectionId })
+    expect(await cB.next('connect.accepted')).toMatchObject({ connectionId: incB.connectionId, parallelConnections: true })
+
+    // Legacy Host omits parallelConnections.
+    cLegacy.send('connect.request', { hostDeviceId: legacyHost.deviceId, preferredTransports: ['relay'] })
+    const incLegacy = await hLegacy.next('connect.incoming')
+    hLegacy.send('connect.accepted', { connectionId: incLegacy.connectionId })
+    const legacyAccepted = await cLegacy.next('connect.accepted')
+    expect(legacyAccepted).toMatchObject({ connectionId: incLegacy.connectionId })
+    expect(legacyAccepted.parallelConnections).toBeUndefined()
+
+    // Direct + TURN provisional racing to the same modern Host does not evict before step 2 ready.
+    cRace.send('connect.request', { hostDeviceId: hostA.deviceId, preferredTransports: ['turn', 'relay'] })
+    const incRace = await hA.next('connect.incoming')
+    hA.send('connect.accepted', { connectionId: incRace.connectionId })
+    expect(await cRace.next('connect.accepted')).toMatchObject({ connectionId: incRace.connectionId, parallelConnections: true })
+    expect(cA.messages.filter(m => m.type === 'error')).toHaveLength(0)
+
+    // Complete handshake on cA (ready), then complete handshake on cRace -> replaces cA's ready link only, leaving cB intact.
+    await handshake({ h: hostA, c: client, host: hA, client: cA, connectionId: incA.connectionId })
+    expect(app.gateway.authorizeIce(client.deviceId, incA.connectionId)).toBe(true)
+    await handshake({ h: hostA, c: client, host: hA, client: cRace, connectionId: incRace.connectionId })
+    expect(await cA.next('error')).toMatchObject({ code: 'CONNECTION_REPLACED', connectionId: incA.connectionId })
+    expect(cB.messages.filter(m => m.type === 'error')).toHaveLength(0)
+
+    // Closing one Client socket drops only its link; sibling Client sockets and peers entry stay active.
+    const closedLegacy = once(cLegacy.ws, 'close')
+    cLegacy.ws.close()
+    await closedLegacy
+    expect(app.gateway.peers.has(client.deviceId)).toBe(true)
+    cB.send('ping', { nonce: 'sibling-alive' })
+    expect(await cB.next('pong')).toEqual({ nonce: 'sibling-alive' })
+
+    // SLOW_CONSUMER on cRace disconnects only cRace; cB stays operational.
+    const closedRace = once(cRace.ws, 'close')
+    const serverLinkRace = (app.gateway as unknown as { links: Map<string, { clientPeer: { ws: object } }> }).links.get(incRace.connectionId)!
+    Object.defineProperty(serverLinkRace.clientPeer.ws, 'bufferedAmount', { value: 5 * 1024 * 1024, configurable: true })
+    cRace.send('ping', { nonce: 'slow-consumer-trigger' })
+    await closedRace
+    expect(app.gateway.authorizeIce(client.deviceId, incRace.connectionId)).toBe(false)
+    cB.send('ping', { nonce: 'still-alive-after-slow' })
+    expect(await cB.next('pong')).toEqual({ nonce: 'still-alive-after-slow' })
+
+    // Excess Client sockets (>16) are rejected with RATE_LIMITED without disconnecting healthy siblings.
+    const extraSockets: Awaited<ReturnType<typeof socket>>[] = []
+    try {
+      // Currently cA and cB are open (2 sockets). Open 14 more to reach the cap of 16.
+      for (let i = 0; i < 14; i += 1) {
+        const extra = await socket(client)
+        await extra.next('hello.ack')
+        extraSockets.push(extra)
+      }
+      const seventeenth = await socket(client)
+      const rejected17 = once(seventeenth.ws, 'close')
+      expect((await seventeenth.next('error')).code).toBe('RATE_LIMITED')
+      await rejected17
+      cB.send('ping', { nonce: 'still-alive-after-cap' })
+      expect(await cB.next('pong')).toEqual({ nonce: 'still-alive-after-cap' })
+
+      // Revoking the Client device tears down ALL active sockets and removes peers entry.
+      const allClosed = [cA, cB, ...extraSockets].map(s => once(s.ws, 'close'))
+      expect((await request('/devices/self', 'DELETE', undefined, client.accessToken)).status).toBe(200)
+      await Promise.all(allClosed)
+      expect(app.gateway.peers.has(client.deviceId)).toBe(false)
+    } finally {
+      for (const extra of extraSockets) {
+        try { extra.ws.close() } catch { /* already closed */ }
+      }
+    }
   })
   it('keeps concurrent clients isolated and tears down revoked connections', async () => {
     const ctx = await connection(), second = await device(), wire = await socket(second); await wire.next('hello.ack')
