@@ -2,9 +2,10 @@ import { readAgyModels, cachedAgyModels, agySelectionArgs, type AgyCatalog, type
 import { prepareAgyImageDirectory, stageAgyImages, agyImagePrompt } from './antigravity/image-store.js'
 import { parseAcpImage } from '../image-content.js'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import { spawnCommand } from '../windows-spawn.js'
+import { canSignalChild, isPromiseLike, spawnCommandAsync } from '../windows-spawn.js'
 import { Buffer } from 'node:buffer'
 import { existsSync } from 'node:fs'
+import { access } from 'node:fs/promises'
 import type { SafeLogger } from '../../logging.js'
 import { attachSessionUpstreamFailure } from '../../session-upstream-failure.js'
 import type {
@@ -22,7 +23,7 @@ const ACP_START_TIMEOUT_MS = 20_000
 const MAX_ACP_LINE_BYTES = 288 * 1024 * 1024
 const MAX_STDERR_CAPTURE_BYTES = 4 * 1024
 
-export type SpawnAntigravityAcp = (binary: string, args: string[], cwd?: string) => ChildProcessWithoutNullStreams
+export type SpawnAntigravityAcp = (binary: string, args: string[], cwd?: string) => ChildProcessWithoutNullStreams | Promise<ChildProcessWithoutNullStreams>
 
 export class AntigravityAcpError extends Error {
   constructor(readonly code: string, message: string, options?: ErrorOptions) {
@@ -40,6 +41,19 @@ export function resolveAntigravityBinary(preferred?: string): string {
     return defaultLocal
   }
   return 'agy'
+}
+
+export async function resolveAntigravityBinaryAsync(preferred?: string): Promise<string> {
+  if (preferred && preferred.trim() !== '' && preferred !== 'agent' && preferred !== 'cursor') {
+    return preferred.trim()
+  }
+  const defaultLocal = '/var/lib/dsh/.local/bin/agy'
+  try {
+    await access(defaultLocal)
+    return defaultLocal
+  } catch {
+    return 'agy'
+  }
 }
 
 export interface AntigravityAcpClientOptions {
@@ -92,7 +106,7 @@ export class AntigravityAcpClient implements CursorAcpLike {
   constructor(
     private readonly binary: string = 'agy',
     private readonly logger?: SafeLogger,
-    private readonly spawnAcp: SpawnAntigravityAcp = (bin, args, cwd) => spawnCommand(bin, args, {
+    private readonly spawnAcp: SpawnAntigravityAcp = (bin, args, cwd) => spawnCommandAsync(bin, args, {
       cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
@@ -100,7 +114,7 @@ export class AntigravityAcpClient implements CursorAcpLike {
     }),
     options: AntigravityAcpClientOptions = {},
   ) {
-    const loadModels = options.readModels ?? (() => readAgyModels(resolveAntigravityBinary(this.binary)))
+    const loadModels = options.readModels ?? (async () => readAgyModels(await resolveAntigravityBinaryAsync(this.binary)))
     this.readModels = options.sessionWorker ? loadModels : cachedAgyModels(loadModels)
     this.args = options.args ?? ['--input-format', 'stream-json', '--output-format', 'stream-json']
     this.cwd = options.cwd ?? process.cwd()
@@ -361,7 +375,7 @@ export class AntigravityAcpClient implements CursorAcpLike {
   }
 
   private async stopChildProcess(child: ChildProcessWithoutNullStreams): Promise<void> {
-    if (child.exitCode !== null || child.signalCode !== null || child.killed) return
+    if (!canSignalChild(child)) return
     await new Promise<void>(resolve => {
       let settled = false
       const finish = () => {
@@ -374,13 +388,15 @@ export class AntigravityAcpClient implements CursorAcpLike {
       }
       const onExit = () => finish()
       const sigkillTimer = setTimeout(() => {
-        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+        if (canSignalChild(child)) {
+          try { child.kill('SIGKILL') } catch { /* ignore already exited */ }
+        }
       }, 1_000)
       sigkillTimer.unref?.()
       const fallbackTimer = setTimeout(finish, 2_000)
       fallbackTimer.unref?.()
       child.once('exit', onExit)
-      child.kill('SIGINT')
+      try { child.kill('SIGINT') } catch { finish() }
     })
   }
 
@@ -404,13 +420,15 @@ export class AntigravityAcpClient implements CursorAcpLike {
     }
     const child = this.process
     this.process = undefined
-    if (child === undefined || child.exitCode !== null || child.killed) {
+    if (!canSignalChild(child)) {
       await this.stopPending
       return
     }
     await Promise.all([this.stopPending, new Promise<void>(resolve => {
       const timer = setTimeout(() => {
-        child.kill('SIGKILL')
+        if (canSignalChild(child)) {
+          try { child.kill('SIGKILL') } catch { /* ignore already exited */ }
+        }
         resolve()
       }, 2_000)
       timer.unref?.()
@@ -418,7 +436,7 @@ export class AntigravityAcpClient implements CursorAcpLike {
         clearTimeout(timer)
         resolve()
       })
-      child.kill('SIGTERM')
+      try { child.kill('SIGTERM') } catch { clearTimeout(timer); resolve() }
     })])
   }
 
@@ -428,7 +446,8 @@ export class AntigravityAcpClient implements CursorAcpLike {
     if (this.process !== undefined) {
       throw new AntigravityAcpError('ANTIGRAVITY_STARTING', 'Antigravity ACP is already starting.')
     }
-    const bin = resolveAntigravityBinary(this.binary)
+    const bin = await resolveAntigravityBinaryAsync(this.binary)
+    if (this.closed) throw new AntigravityAcpError('ANTIGRAVITY_CLOSED', 'The Antigravity domain is closed.')
     const imageDirectory = await prepareAgyImageDirectory()
     if (this.closed) throw new AntigravityAcpError('ANTIGRAVITY_CLOSED', 'The Antigravity domain is closed.')
     const args = [...this.args, '--add-dir', imageDirectory]
@@ -440,8 +459,12 @@ export class AntigravityAcpClient implements CursorAcpLike {
     }
     let child: ChildProcessWithoutNullStreams
     try {
-      child = this.spawnAcp(bin, args, this.cwd)
+      const maybeChild = this.spawnAcp(bin, args, this.cwd)
+      child = isPromiseLike(maybeChild) ? await maybeChild : maybeChild
     } catch (error) {
+      if (this.closed) {
+        throw new AntigravityAcpError('ANTIGRAVITY_CLOSED', 'The Antigravity domain is closed.')
+      }
       this.ready = false
       const cause = error instanceof Error ? error : new Error(String(error))
       if (!this.closed) {
@@ -451,6 +474,13 @@ export class AntigravityAcpClient implements CursorAcpLike {
         this.notifyUnavailable('ANTIGRAVITY_BINARY_UNAVAILABLE')
       }
       throw new AntigravityAcpError('ANTIGRAVITY_BINARY_UNAVAILABLE', 'Failed to start the Antigravity CLI.', { cause })
+    }
+    if (this.closed) {
+      child.on('error', () => undefined)
+      if (canSignalChild(child)) {
+        try { child.kill('SIGTERM') } catch { /* ignore already exited */ }
+      }
+      throw new AntigravityAcpError('ANTIGRAVITY_CLOSED', 'The Antigravity domain is closed.')
     }
     this.process = child
     this.stdoutBuffer = Buffer.alloc(0)
@@ -560,7 +590,9 @@ export class AntigravityAcpClient implements CursorAcpLike {
       this.warmNextSession()
       this.logger?.info('Antigravity ACP ready', { conversationId: this.activeConversationId })
     } catch (err) {
-      if (!child.killed) child.kill('SIGTERM')
+      if (canSignalChild(child)) {
+        try { child.kill('SIGTERM') } catch { /* ignore already exited */ }
+      }
       throw err
     }
   }
