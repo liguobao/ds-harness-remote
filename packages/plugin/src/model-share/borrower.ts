@@ -1,10 +1,12 @@
 /**
- * Borrower runtime: keep one registered provider per lending
- * Host in sync with what that Host currently lends.
+ * Borrower runtime: keep the borrowed-model catalog in sync with what each
+ * lending Host currently lends.
  *
- * This is the only place that calls `ctx.llm.registerAdapter`. Registration is
- * disposable, so a Host going offline cleanly removes its provider from the
- * selector instead of leaving dead entries behind.
+ * This is the only place that calls `ctx.llm.registerAdapter`, and it does so
+ * exactly once: DSH allows one adapter per provider id, so every Host is served
+ * by a single aggregate adapter under {@link REMOTE_HOST_PROVIDER_ID}. Adding a
+ * Host attaches its transport; removing one detaches it, so a source going away
+ * drops only its own models instead of the whole provider.
  */
 import type { AdapterRegistrationHandle } from '@deepseek-ai/dsh-llm'
 import type { SafeLogger } from '../logging.js'

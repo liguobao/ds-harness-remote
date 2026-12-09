@@ -64,7 +64,7 @@ export function qualifiedModelId(hostId: string, routeId: string): string {
 export interface BorrowTransport {
   /** Host device id this transport talks to. */
   readonly hostId: string
-  /** Human-visible Host name; becomes the provider display name. */
+  /** Human-visible Host name; prefixes each of its models' labels. */
   readonly hostName: string
   /** Models the Host lends to this device, refreshed by the runtime. */
   models(): readonly SharedModel[]

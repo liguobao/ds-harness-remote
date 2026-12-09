@@ -5,7 +5,7 @@
 两端都装上本插件后：
 
 - **A 端**选择「我要共享哪些模型」，请求由 A 端本地代发，使用 A 端已配好的 provider 与凭据。谁能借用不在这里逐个配置：它跟随本插件既有的「是否允许被控」开关。
-- **B 端**配置「我要借用哪台设备的哪些模型」，借到的模型出现在 DSH 模型选择器中，**provider 显示名为 A 的设备名**（沿用 Remote 插件已有的设备名），其下列出具体模型。
+- **B 端**只需为某台设备打开借用开关。全部来源在模型选择器中**聚合为一个 provider「Remote Host」**，不再按设备拆分、也不显示来源渠道；每台设备的模型标签为「设备名 / 名称」，设备名取自 Remote 设备目录，与 Remote 管理页一致，改名后随之更新。
 - **B 端拿不到 A 的任何凭据**；每一次调用消耗的是 A 端账号的额度。
 
 ## 快速开始
@@ -25,10 +25,10 @@ dsh plugin --profile desktop exec ds-harness-remote model-share borrow <hostId> 
 dsh plugin --profile desktop exec ds-harness-remote model-share show
 ```
 
-- 借出方只需**勾选要共享的模型**：列表就是全部配置，不勾任何模型就是不共享，没有额外的启用开关。设置页里按 provider 分组，供应商标题旁的勾选框可一键全选/取消该供应商的所有模型。
+- 借出方只需**勾选要共享的模型**：列表就是全部配置，不勾任何模型就是不共享，没有额外的启用开关。设置页里按 provider 分组，供应商标题旁的勾选框可一键全选/取消该供应商的所有模型。每个已勾选的模型右侧可填一个显示名称，借用方看到的就是它；留空用模型原名，失焦即生效，不需要保存。
 - 谁能用不需要单独配置：由插件既有的「是否允许被控」开关（`hostControl.enabled`）决定。不允许被远程控制的设备，也不会出借自己的模型。
 - 借用方只需**打开某台设备的借用开关**即可借到它共享的全部模型，没有按模型筛选的设置；开关旁有刷新按钮，可立即重新同步，不必再关掉重开。
-- 借用到本地的模型在选择器里显示为 `来源 provider / 模型名`（如 `workbuddy / Hy4Flash`），以区分跨 provider 的同名模型。
+- 借到的全部模型在选择器里聚合为一个 provider「Remote Host」，不再按设备或来源 provider 拆分。每个模型的标签为 `设备名 / 名称`（如 `我的笔记本 / Hy4Flash`），设备名与 Remote 设备目录一致。模型 id 内部为 `<hostId>::<路由键>`，因此不同设备即使设备名、供应商、模型名完全相同也不会冲突；标签允许重复，需要时可由借出方改名区分。
 
 ## 配置项
 
@@ -42,13 +42,16 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
       "workbuddy-global::glm-4.6",
       "anthropic::claude-sonnet-4-5"
     ],
-    "maxConcurrent": 2            // 全局并发上限，1..16
+    "modelNames": {               // 可选：借用方看到的显示名，缺省用模型原名
+      "workbuddy-global::glm-4.6": "GLM 4.6"
+    },
+    "maxConcurrent": 8            // 全局并发上限，1..32
   },
   "borrower": {                   // B 端：借用哪些设备
     "sources": {
       "<hostDeviceId>": {
         "enabled": true,          // 开关：开 = 借用该设备共享的全部模型
-        "hostName": "A 的机器名"   // 离线时也保留显示名
+        "hostName": "A 的机器名"   // 离线时的回退显示名；在线时以设备目录为准并自动回写
       }
     }
   }
