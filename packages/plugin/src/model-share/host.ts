@@ -415,14 +415,14 @@ export class ModelShareHost {
       const contextWindow = resolved.context?.contextWindow ?? resolved.contextWindow
       const maxTokens = resolved.defaultMaxTokens ?? resolved.maxTokens
       const efforts = resolved.reasoning?.efforts?.map(effort => effort.id).filter(Boolean)
+      // A lender rename replaces the model's own name; both are just "the name"
+      // to the borrower, which prefixes the device on top.
+      const renamed = host.modelNames?.[id]?.trim()
       const parsed = sharedModelSchema.safeParse({
         id,
         provider,
         model: resolved.id,
-        // A lender rename wins; otherwise the provider's own label, then the
-        // raw id. The optional chain keeps a store written before renames
-        // existed (or a hand-built one) from crashing the catalog.
-        name: host.modelNames?.[id] ?? resolved.name ?? resolved.id,
+        name: renamed === undefined || renamed === '' ? resolved.name ?? resolved.id : renamed,
         ...(contextWindow === undefined ? {} : { contextWindow }),
         ...(maxTokens === undefined ? {} : { maxTokens }),
         ...(efforts === undefined || efforts.length === 0 ? {} : { reasoningEfforts: efforts }),

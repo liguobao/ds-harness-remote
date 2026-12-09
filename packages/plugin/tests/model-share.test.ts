@@ -29,7 +29,8 @@ import {
   setHostSharedModels,
   type HostLendingPolicy,
 } from '../src/model-share/index.js'
-import { BorrowerRuntime, modelShareSyncDue, providerIdForHost, type LlmRegistryLike } from '../src/model-share/borrower.js'
+import { BorrowerRuntime, modelShareSyncDue, type LlmRegistryLike } from '../src/model-share/borrower.js'
+import { REMOTE_HOST_PROVIDER_ID } from '../src/model-share/adapter.js'
 import { BorrowerCoordinator } from '../src/model-share/borrower-coordinator.js'
 import { ModelShareHost, type HostLendingBudget, type LlmLike } from '../src/model-share/host.js'
 import { RemoteModelAdapter } from '../src/model-share/adapter.js'
@@ -302,7 +303,7 @@ describe('transient catalog failures', () => {
       view = { enabled: true, models: [bothProviders[0]!], incomplete: true }
       await borrower.refresh('host-1', 'DESK-TEST', transport)
       // The picker keeps both models — nothing was actually withdrawn.
-      expect((await adapter.listModels('remote')).map(model => model.id)).toEqual(['a::m1', 'b::m2'])
+      expect((await adapter.listModels('remote')).map(model => model.id)).toEqual(['host-1::a::m1', 'host-1::b::m2'])
       expect(release).not.toHaveBeenCalled()
 
       // The in-flight reply is unaffected.
@@ -313,7 +314,7 @@ describe('transient catalog failures', () => {
       // stopped sharing it.
       view = { enabled: true, models: [bothProviders[0]!] }
       await borrower.refresh('host-1', 'DESK-TEST', transport)
-      expect((await adapter.listModels('remote')).map(model => model.id)).toEqual(['a::m1'])
+      expect((await adapter.listModels('remote')).map(model => model.id)).toEqual(['host-1::a::m1'])
     } finally {
       borrower.close()
     }
@@ -1105,7 +1106,7 @@ describe('lending concurrency', () => {
     const host = new ModelShareHost(llm, { read } as unknown as ModelShareStoreFile, undefined, 'a')
     const opening = host.open('a', { modelId: 'p::m', streamId: 'pending-s', messages: [{}] })
     const rejected = expect(opening).rejects.toThrow()
-    host.applyPolicy({ models: ['p::other'], maxConcurrent: 2 })
+    host.applyPolicy({ models: ['p::other'], modelNames: {}, maxConcurrent: 2 })
     finishRead({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::m', 'p::other'] } })
     await rejected
     expect(invoke).not.toHaveBeenCalled()
@@ -1695,13 +1696,12 @@ describe('borrower provider identity', () => {
     expect(JSON.stringify(warn.mock.calls)).not.toContain(secret)
     borrower.close()
   })
-  it('derives a stable provider id from the device id', () => {
-    expect(providerIdForHost('01KCONN-ABC')).toBe('remote-01kconn-abc')
-  })
-
-  it('never produces an empty provider id', () => {
-    expect(providerIdForHost('///')).toBe('remote-host')
-    expect(providerIdForHost('')).toBe('remote-host')
+  it('serves every Host under one provider id', () => {
+    // Aggregation means the provider id no longer varies per device; only the
+    // model id carries the source.
+    expect(REMOTE_HOST_PROVIDER_ID).toBe('remote-host')
+    expect(REMOTE_HOST_PROVIDER_ID).toBe('remote-host')
+    expect(REMOTE_HOST_PROVIDER_ID).toBe('remote-host')
   })
 })
 
@@ -1845,12 +1845,12 @@ describe('borrower sync rounds', () => {
     // The newer round answers first with p::new …
     pending[1]!.resolve([model('p::new')])
     await second
-    expect((await (adapters[0] as LlmAdapter).listModels('remote-host-1')).map(m => m.id)).toEqual(['p::new'])
+    expect((await (adapters[0] as LlmAdapter).listModels('remote-host-1')).map(m => m.id)).toEqual(['host-1::p::new'])
 
     // … then the older one arrives with p::old and must be dropped.
     pending[0]!.resolve([model('p::old')])
     await first
-    expect((await (adapters[0] as LlmAdapter).listModels('remote-host-1')).map(m => m.id)).toEqual(['p::new'])
+    expect((await (adapters[0] as LlmAdapter).listModels('remote-host-1')).map(m => m.id)).toEqual(['host-1::p::new'])
   })
 
   it('ignores an older failure that would withdraw a fresher provider', async () => {
@@ -1864,12 +1864,12 @@ describe('borrower sync rounds', () => {
 
     pending[1]!.resolve([model('p::live')])
     await second
-    expect((await (adapters[0] as LlmAdapter).listModels('remote-host-1')).map(m => m.id)).toEqual(['p::live'])
+    expect((await (adapters[0] as LlmAdapter).listModels('remote-host-1')).map(m => m.id)).toEqual(['host-1::p::live'])
 
     // The superseded round fails afterwards; the provider must survive it.
     pending[0]!.reject(new Error('stale failure'))
     await first
-    expect((await (adapters[0] as LlmAdapter).listModels('remote-host-1')).map(m => m.id)).toEqual(['p::live'])
+    expect((await (adapters[0] as LlmAdapter).listModels('remote-host-1')).map(m => m.id)).toEqual(['host-1::p::live'])
   })
 
   it('drops the superseded round\'s transport instead of leaking its connection', async () => {
@@ -1907,26 +1907,50 @@ describe('borrowed model catalog', () => {
       drain: async () => ({ chunks: [], done: true, finished: { reason: 'stop' } }),
       close: async () => undefined,
     })
-    const listed = await adapter.listModels('remote-host-1')
+    const listed = await adapter.listModels('remote-host')
     expect(listed.map(model => model.id)).toEqual([
-      'workbuddy::hy4flash-free',
-      'workbuddy-global::hy4flash-free',
-      'workbuddy::glm-5.3',
+      'host-1::workbuddy::hy4flash-free',
+      'host-1::workbuddy-global::hy4flash-free',
+      'host-1::workbuddy::glm-5.3',
     ])
-    // Route keys stay unique even when the bare model name repeats.
+    // Host-qualified ids stay unique even when the bare model name repeats.
     expect(new Set(listed.map(model => model.id)).size).toBe(listed.length)
-    // Display names are the lender's own labels, with no source provider: the
-    // picker reads the same as a local catalog. Duplicate labels are allowed
-    // because the id (the route key) is what stays unique.
+    // Labels carry the device so a rename is visible, but never the source
+    // provider. Duplicate labels are allowed: the id is what must stay unique.
     expect(listed.map(model => model.name)).toEqual([
-      'Hy4 Flash',
-      'Hy4 Flash Global',
-      'GLM 5.3',
+      'DESKTOP-TEST / Hy4 Flash',
+      'DESKTOP-TEST / Hy4 Flash Global',
+      'DESKTOP-TEST / GLM 5.3',
     ])
+    expect((await adapter.resolveModel('remote-host', 'host-1::workbuddy-global::hy4flash-free')).name)
+      .toBe('DESKTOP-TEST / Hy4 Flash Global')
   })
-    // Resolve still finds an entry by its full route key.
-    expect((await adapter.resolveModel('remote-host-1', 'workbuddy-global::hy4flash-free')).name)
-      .toBe('workbuddy-global / Hy4 Flash Global')
+
+  it('keeps ids unique when two Hosts share a device name, provider and model', async () => {
+    // The worst case for aggregation: two machines whose device names, provider
+    // ids and model names are all identical. Only the Host id differs, so the
+    // qualified id is what keeps DSH's catalog valid.
+    const { RemoteModelAdapter } = await import('../src/model-share/adapter.js')
+    const lent = [{ id: 'p::m', provider: 'p', model: 'm', name: 'Same' }]
+    const source = (hostId: string) => ({
+      hostId,
+      hostName: 'Desk',
+      models: () => lent,
+      list: async () => ({ enabled: true, models: lent }),
+      open: async () => ({ streamId: 's' }),
+      drain: async () => ({ chunks: [], done: true, finished: { reason: 'stop' } }),
+      close: async () => undefined,
+    })
+    const adapter = new RemoteModelAdapter([source('host-a'), source('host-b')])
+    const listed = await adapter.listModels('remote-host')
+    expect(listed.map(model => model.id)).toEqual(['host-a::p::m', 'host-b::p::m'])
+    expect(new Set(listed.map(model => model.id)).size).toBe(2)
+    // The labels collide here, which is expected and harmless: the picker keys
+    // off the id, and the user can rename either model.
+    expect(listed.map(model => model.name)).toEqual(['Desk / Same', 'Desk / Same'])
+    // A qualified id still resolves to exactly one Host.
+    const resolved = await adapter.resolveModel('remote-host', 'host-b::p::m')
+    expect(resolved.id).toBe('host-b::p::m')
   })
 })
 
@@ -1985,7 +2009,7 @@ describe('borrower stale signal', () => {
     // catalog stale and expects the runtime to resync.
     const chunks: StreamChunk[] = []
     for await (const chunk of adapter.stream(
-      { provider: providerIdForHost('host-1'), model: 'not-lent', messages: [] } as unknown as GenerateOptions,
+      { provider: REMOTE_HOST_PROVIDER_ID, model: 'not-lent', messages: [] } as unknown as GenerateOptions,
     )) {
       chunks.push(chunk)
     }
@@ -2025,7 +2049,7 @@ describe('borrower stale signal', () => {
     // A route key resolves without a catalog lookup, so the call reaches the
     // Host and fails there.
     for await (const chunk of adapter.stream(
-      { provider: providerIdForHost('host-1'), model: 'p::m', messages: [] } as unknown as GenerateOptions,
+      { provider: REMOTE_HOST_PROVIDER_ID, model: 'p::m', messages: [] } as unknown as GenerateOptions,
     )) {
       chunks.push(chunk)
     }
@@ -2195,7 +2219,7 @@ describe('Unit 3: borrower signal propagation, sync ordering, and error classifi
 
     const ac = new AbortController()
     for await (const _ of adapters[0]!.stream({
-      provider: providerIdForHost('host-1'),
+      provider: REMOTE_HOST_PROVIDER_ID,
       model: 'p::m',
       signal: ac.signal,
       messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 'sha256:abc', mediaType: 'image/png', bytes: 10, width: 1, height: 1 } }] }],
@@ -2258,8 +2282,8 @@ describe('Unit 3: borrower signal propagation, sync ordering, and error classifi
     const resyncPromise = coordinator.resync()
     resolveSlow({ enabled: true, models: [{ id: 'p::old', provider: 'p', model: 'old', name: 'Old' }] })
     await resyncPromise
-    const modelsAfter12 = (await adapters[0]!.listModels(providerIdForHost('host-1'))).map(m => m.id)
-    expect(modelsAfter12).toEqual(['p::new'])
+    const modelsAfter12 = (await adapters[0]!.listModels(REMOTE_HOST_PROVIDER_ID)).map(m => m.id)
+    expect(modelsAfter12).toEqual(['host-1::p::new'])
 
     // Now start #3 (slow failure) while #4 succeeds after it; #3 failing must not unregister #4 or call release.
     const staleFailSync = coordinator.resync()
@@ -2268,8 +2292,8 @@ describe('Unit 3: borrower signal propagation, sync ordering, and error classifi
     await freshSync
     rejectSlowFail(new Error('transient stale error'))
     await staleFailSync
-    const modelsAfter34 = (await adapters[0]!.listModels(providerIdForHost('host-1'))).map(m => m.id)
-    expect(modelsAfter34).toEqual(['p::latest'])
+    const modelsAfter34 = (await adapters[0]!.listModels(REMOTE_HOST_PROVIDER_ID)).map(m => m.id)
+    expect(modelsAfter34).toEqual(['host-1::p::latest'])
     expect(release).not.toHaveBeenCalled()
     expect(currentCatalogs).toEqual([])
     coordinator.close()
@@ -2355,7 +2379,7 @@ describe('Unit 3: borrower signal propagation, sync ordering, and error classifi
     const dir = await mkdtemp(join(tmpdir(), 'dsh-ms-reg-fixes-'))
     directories.push(dir)
     const store = new ModelShareStoreFile(dir)
-    await store.write({ version: 1, host: { models: ['p::m1'], maxConcurrent: 2 }, borrower: { sources: { 'h1': { enabled: true } } } })
+    await store.write({ version: 1, host: { models: ['p::m1'], modelNames: {}, maxConcurrent: 2 }, borrower: { sources: { 'h1': { enabled: true } } } })
 
     let seenMessages: unknown[] = []
     const budget: HostLendingBudget = { active: 0, retained: 0, pending: 0, stagedBytes: 0 }
@@ -2410,7 +2434,7 @@ describe('Unit 3: borrower signal propagation, sync ordering, and error classifi
     let releaseSlow!: () => void
     const slowStore = {
       read: () => new Promise(resolve => {
-        releaseSlow = () => resolve({ version: 1, host: { models: ['p::m1'], maxConcurrent: 2 }, borrower: { sources: {} } })
+        releaseSlow = () => resolve({ version: 1, host: { models: ['p::m1'], modelNames: {}, maxConcurrent: 2 }, borrower: { sources: {} } })
       }),
     } as unknown as ModelShareStoreFile
     const slowHost = new ModelShareHost(hostLlm, slowStore, undefined, 'peer-1', budget, () => true,
@@ -2450,10 +2474,10 @@ describe('Unit 3: borrower signal propagation, sync ordering, and error classifi
       drain: async () => ({ chunks: [], done: true }),
       close: async id => { closeCalls.push(id) },
     }, [{ id: 'p::m1', provider: 'p', model: 'm1', name: 'M1', inputModalities: ['text', 'image'] }])
-    await expect(llm.resolveModelInfo(providerIdForHost('h1'), 'm1')).resolves.toMatchObject({ id: 'm1' })
+    await expect(llm.resolveModelInfo(REMOTE_HOST_PROVIDER_ID, 'm1')).resolves.toMatchObject({ id: 'm1' })
 
     for await (const _chunk of llm.stream({
-      provider: providerIdForHost('h1'),
+      provider: REMOTE_HOST_PROVIDER_ID,
       model: 'p::m1',
       signal: abortCtrl.signal,
       messages: [{

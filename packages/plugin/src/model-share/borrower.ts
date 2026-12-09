@@ -8,24 +8,13 @@
  */
 import type { AdapterRegistrationHandle } from '@deepseek-ai/dsh-llm'
 import type { SafeLogger } from '../logging.js'
-import { RemoteModelAdapter, type BorrowTransport } from './adapter.js'
+import { REMOTE_HOST_PROVIDER_ID, RemoteModelAdapter, type BorrowTransport } from './adapter.js'
 import type { SharedModel } from './protocol.js'
 import type { ModelShareStoreFile } from './settings-store.js'
 
 /** The part of `ctx.llm` this module needs. */
 export interface LlmRegistryLike {
   registerAdapter(providers: string[], adapter: import('@deepseek-ai/dsh-llm').LlmAdapter): AdapterRegistrationHandle
-}
-
-/**
- * Provider ids must be stable, lowercase-ish route keys that cannot collide
- * with a real provider. A device name is display text, so the provider id is
- * derived from the Host device id and the display name is applied through
- * `providerInfo()`.
- */
-export function providerIdForHost(hostId: string): string {
-  const slug = hostId.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48)
-  return `remote-${slug === '' ? 'host' : slug}`
 }
 
 /**
@@ -122,6 +111,14 @@ interface HostSyncState {
 
 export class BorrowerRuntime {
   private readonly registered = new Map<string, RegisteredHost>()
+  /**
+   * The one adapter registered under {@link REMOTE_HOST_PROVIDER_ID}.
+   *
+   * DSH permits a single registration per provider id, so every Host is served
+   * by this instance rather than each getting its own provider.
+   */
+  private aggregate: RemoteModelAdapter | undefined
+  private aggregateHandle: AdapterRegistrationHandle | undefined
   /** Last sync outcome per Host, for the settings status line. */
   private readonly states = new Map<string, HostSyncState>()
   /** Monotonic per-host sync epoch so slow older refreshes cannot overwrite newer state. */
@@ -286,7 +283,6 @@ export class BorrowerRuntime {
       return
     }
     const source = borrower.sources[hostId]
-    const providerId = providerIdForHost(hostId)
 
     // Not enabled locally: withdraw anything previously registered.
     if (source === undefined || !source.enabled) {
@@ -338,7 +334,7 @@ export class BorrowerRuntime {
       // changed, to avoid needless picker churn on every sync tick.
       if (changed) {
         try {
-          existing.handle.replace([providerId])
+          existing.handle.replace([REMOTE_HOST_PROVIDER_ID])
         } catch {
           this.logger?.warn('model-share: catalog republish failed', {
             hostId,
@@ -366,7 +362,7 @@ export class BorrowerRuntime {
       if (existing.holder.hostName !== hostName) {
         existing.holder.hostName = hostName
         try {
-          existing.handle.replace([providerId])
+          existing.handle.replace([REMOTE_HOST_PROVIDER_ID])
         } catch {
           this.logger?.warn('model-share: provider rename republish failed', {
             hostId,
@@ -387,7 +383,10 @@ export class BorrowerRuntime {
         try { retired.release?.() } catch { /* best-effort */ }
       }
     }
-    const adapter = new RemoteModelAdapter({
+    // A stable per-Host facade over the connection. The aggregated adapter
+    // holds one of these per device; `holder.current` is rebound on every sync
+    // so a replaced connection keeps serving the same facade.
+    const bound: BorrowTransport = {
       hostId,
       get hostName() { return holder.hostName },
       // The holder is the single source of truth for the catalog: `replace()`
@@ -421,21 +420,31 @@ export class BorrowerRuntime {
           try { await link.close(streamId) } finally { releaseRetired(link) }
         }
       },
-    }, this.logger)
+    }
 
     try {
-      const handle = this.llm.registerAdapter([providerId], adapter)
-      this.registered.set(hostId, { handle, models: holder.models, holder, transport })
+      // One registration serves every Host. A second `registerAdapter` on the
+      // same provider id throws DUPLICATE_ADAPTER, so the aggregated adapter is
+      // created once and each sync only swaps in that Host's transport.
+      let aggregate = this.aggregate
+      if (aggregate === undefined) {
+        aggregate = new RemoteModelAdapter([], this.logger)
+        this.aggregate = aggregate
+        const handle = this.llm.registerAdapter([REMOTE_HOST_PROVIDER_ID], aggregate)
+        this.aggregateHandle = handle
+      }
+      aggregate.addSource(bound)
+      this.registered.set(hostId, { handle: this.aggregateHandle!, models: holder.models, holder, transport })
       this.states.set(hostId, { outcome: 'registered' })
       this.logger?.info('model-share: borrower provider registered', {
         hostId,
-        providerId,
+        providerId: REMOTE_HOST_PROVIDER_ID,
         models: holder.models.length,
       })
     } catch (error: unknown) {
       this.logger?.warn('model-share: provider registration failed', {
         hostId,
-        providerId,
+        providerId: REMOTE_HOST_PROVIDER_ID,
         reason: 'unavailable',
       })
       this.states.set(hostId, {
@@ -451,11 +460,9 @@ export class BorrowerRuntime {
     if (outcome !== null) this.states.set(hostId, { outcome })
     const existing = this.registered.get(hostId)
     if (existing === undefined) return
-    try {
-      existing.handle()
-    } catch {
-      // Disposal is best-effort; a stale handle must not block reconciliation.
-    }
+    // Only this Host leaves the catalog: the registration itself is shared by
+    // every device, so disposing it here would withdraw the other Hosts too.
+    this.aggregate?.removeSource(hostId)
     // A connection-holding transport drops its held connection here.
     try {
       existing.transport?.release?.()
@@ -467,13 +474,37 @@ export class BorrowerRuntime {
     }
     existing.holder.retired.clear()
     this.registered.delete(hostId)
+    this.republishCatalog()
     this.logger?.info('model-share: borrower provider withdrawn', { hostId })
+  }
+
+  /**
+   * Announce the aggregated catalog after a Host joined or left.
+   *
+   * The picker reads the adapter registry, so membership changes have to go
+   * through `replace`; without it a newly borrowed Host would not surface until
+   * an unrelated republish happened to occur.
+   */
+  private republishCatalog(): void {
+    try {
+      this.aggregateHandle?.replace([REMOTE_HOST_PROVIDER_ID])
+    } catch {
+      this.logger?.warn('model-share: catalog republish failed', { reason: 'unavailable' })
+    }
   }
 
   /** Withdraw everything; used on plugin unload. */
   close(): void {
     this.closed = true
     for (const hostId of [...this.registered.keys()]) this.unregister(hostId)
+    // Every Host is gone, so the shared registration has nothing left to serve.
+    try {
+      this.aggregateHandle?.()
+    } catch {
+      // Disposal is best-effort; a stale handle must not block teardown.
+    }
+    this.aggregateHandle = undefined
+    this.aggregate = undefined
     this.states.clear()
   }
 

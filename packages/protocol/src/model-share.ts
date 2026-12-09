@@ -135,7 +135,10 @@ export const sharedModelSchema = z.object({
   id: z.string().min(1).max(256),
   provider: z.string().min(1).max(128),
   model: z.string().min(1).max(256),
-  /** Display label, defaults to the raw model id. */
+  /**
+   * The model's label as the lender names it: its own rename when set, else the
+   * provider's model name. The borrower prefixes the device name.
+   */
   name: z.string().min(1).max(256),
   contextWindow: z.number().int().positive().optional(),
   maxTokens: z.number().int().positive().optional(),

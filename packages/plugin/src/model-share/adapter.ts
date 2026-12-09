@@ -31,13 +31,34 @@ import type { SharedModel } from './protocol.js'
 import { MODEL_SHARE_FAILURE_CODES, MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES, type ModelShareFailure } from './protocol.js'
 
 /**
- * Display name every borrowed source shares in the model selector.
+ * Display name the borrowed-models provider shows in the selector.
  *
  * Borrowing is one surface regardless of how many devices are configured: a
- * per-device provider name would grow the selector with the machine count and
- * leak detail the lender never chose to publish.
+ * per-device provider would grow the selector with the machine count. Which
+ * machine served a model still matters to the user, so it travels in the
+ * model's default label instead of splitting the provider.
  */
 export const REMOTE_HOST_PROVIDER_NAME = 'Remote Host'
+
+/**
+ * Provider id every borrowed model is registered under.
+ *
+ * DSH allows exactly one adapter per provider id, so aggregating N devices
+ * means one registration — not N registrations that happen to share a label.
+ */
+export const REMOTE_HOST_PROVIDER_ID = 'remote-host'
+
+/**
+ * Build the borrower-facing id for one lent model.
+ *
+ * A single provider means ids must be unique across *all* devices, and two
+ * machines can genuinely offer the same provider, model and even device name.
+ * Prefixing the Host id makes the id collision-free by construction while the
+ * display label stays free-form.
+ */
+export function qualifiedModelId(hostId: string, routeId: string): string {
+  return `${hostId}::${routeId}`
+}
 
 /** How the adapter reaches the lending Host. Supplied by the borrower runtime. */
 export interface BorrowTransport {
@@ -177,11 +198,61 @@ function forwardedFailureChunk(failure: ModelShareFailure | undefined): StreamCh
 }
 
 export class RemoteModelAdapter extends LlmAdapter {
+  /**
+   * One lending Host this adapter can serve.
+   *
+   * The adapter is registered once under {@link REMOTE_HOST_PROVIDER_ID} and
+   * fans out to every source, so a new device never adds a provider.
+   */
+  private readonly sources: BorrowTransport[]
+
   constructor(
-    private readonly transport: BorrowTransport,
+    transport: BorrowTransport | readonly BorrowTransport[],
     private readonly logger?: SafeLogger,
   ) {
     super()
+    this.sources = Array.isArray(transport) ? [...transport] : [transport as BorrowTransport]
+  }
+
+  /**
+   * The transport serving the request in flight.
+   *
+   * Everything downstream (`open`, `drain`, `close`, failure messages) belongs
+   * to one Host, and which one is only known once the model id is resolved. The
+   * caller sets it before touching those paths; single-source setups keep the
+   * first transport throughout.
+   */
+  private active: BorrowTransport | undefined
+
+  /**
+   * Transport for the request in flight.
+   *
+   * Falls back to the first source so a single-Host setup behaves exactly as
+   * before, and so read-only catalog calls always have something to answer
+   * with before a model has been resolved.
+   */
+  private get transport(): BorrowTransport {
+    return this.active ?? this.sources[0]!
+  }
+
+  /**
+   * Attach or refresh one Host's transport.
+   *
+   * Called on every sync with the Host's current transport, replacing any
+   * previous one for the same device so the adapter always talks over the
+   * connection the borrower just refreshed.
+   */
+  addSource(transport: BorrowTransport): void {
+    const index = this.sources.findIndex(source => source.hostId === transport.hostId)
+    if (index === -1) this.sources.push(transport)
+    else this.sources[index] = transport
+  }
+
+  /** Forget one Host; its models disappear from the catalog. */
+  removeSource(hostId: string): void {
+    const index = this.sources.findIndex(source => source.hostId === hostId)
+    if (index !== -1) this.sources.splice(index, 1)
+    if (this.active?.hostId === hostId) this.active = undefined
   }
 
   /**
@@ -197,17 +268,26 @@ export class RemoteModelAdapter extends LlmAdapter {
   }
 
   override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
-    // Use the route key as the model id: the same bare model name can be
-    // advertised by several providers on the Host (e.g. hy4flash-free in
-    // both workbuddy and workbuddy-global), and DSH requires ids to be
-    // unique within a provider's catalog.
-    return this.deduplicated().map(entry => this.toModelInfo(provider, entry))
+    // One provider carries every borrowed model, so ids must be unique across
+    // all Hosts — two machines can offer the same provider and model name.
+    // Prefixing the Host id keeps them apart; the label stays free-form.
+    const seen = new Set<string>()
+    const listed: LlmModelInfo[] = []
+    for (const source of this.sources) {
+      for (const entry of source.models()) {
+        const id = qualifiedModelId(source.hostId, entry.id)
+        if (seen.has(id)) continue
+        seen.add(id)
+        listed.push(this.toModelInfo(provider, source, entry, id))
+      }
+    }
+    return listed
   }
 
   override async resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
-    const entry = this.findModel(model)
-    if (entry === undefined) return { provider, id: model, name: model }
-    return this.toModelInfo(provider, entry, model)
+    const hit = this.findQualified(model)
+    if (hit === undefined) return { provider, id: model, name: model }
+    return this.toModelInfo(provider, hit.source, hit.entry, model)
   }
 
   override async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
@@ -218,39 +298,40 @@ export class RemoteModelAdapter extends LlmAdapter {
   }
 
   /**
-   * The Host may lend the same bare model name from several providers. DSH
-   * requires unique ids within one provider's catalog, so drop later entries
-   * whose route key (and therefore stable id) repeats.
+   * Resolve a borrower-facing id back to its source and lent entry.
+   *
+   * Exact match on the qualified id first. A bare route key or model name is
+   * only accepted when it identifies exactly one entry, so an ambiguous name
+   * never silently picks a Host.
    */
-  private deduplicated(): readonly SharedModel[] {
-    const seen = new Set<string>()
-    return this.transport.models().filter(entry => {
-      if (seen.has(entry.id)) return false
-      seen.add(entry.id)
-      return true
-    })
-  }
-
-  /** Resolve a borrower-facing model id back to a lent model entry. */
-  private findModel(modelId: string): SharedModel | undefined {
-    const models = this.transport.models()
-    // Prefer an exact route-key match; a bare model name is ambiguous when
-    // several providers lend the same model.
-    const exact = models.find(entry => entry.id === modelId)
+  private findQualified(modelId: string): { source: BorrowTransport; entry: SharedModel } | undefined {
+    const all: Array<{ source: BorrowTransport; entry: SharedModel }> = []
+    for (const source of this.sources) {
+      for (const entry of source.models()) all.push({ source, entry })
+    }
+    const exact = all.find(candidate => qualifiedModelId(candidate.source.hostId, candidate.entry.id) === modelId)
     if (exact !== undefined) return exact
-    const bare = models.filter(entry => entry.model === modelId)
-    return bare.length === 1 ? bare[0] : undefined
+    const byRoute = all.filter(candidate => candidate.entry.id === modelId)
+    if (byRoute.length === 1) return byRoute[0]
+    const byName = all.filter(candidate => candidate.entry.model === modelId)
+    return byName.length === 1 ? byName[0] : undefined
   }
 
-  private toModelInfo(provider: string, entry: SharedModel, modelId = entry.id): LlmResolvedModelInfo {
+  private toModelInfo(
+    provider: string,
+    source: BorrowTransport,
+    entry: SharedModel,
+    modelId: string,
+  ): LlmResolvedModelInfo {
     return {
       provider,
-      // The route key stays the id: DSH requires ids to be unique inside one
-      // provider, and two Hosts can lend the same bare model name.
+      // Qualified with the Host: one provider means ids share one namespace.
       id: modelId,
-      // The label is the lender's own name for the model. It carries no source
-      // provider or device, so the selector reads the same as a local model.
-      name: entry.name,
+      // "device / name" for every model, renamed or not: the device is what
+      // keeps two Hosts lending the same model apart, and resolving it per call
+      // means renaming a device renames all its models. Duplicates are fine —
+      // the id is what must stay unique.
+      name: `${source.hostName} / ${entry.name}`,
       ...(entry.inputModalities === undefined ? {} : { inputModalities: [...entry.inputModalities] }),
       ...(entry.contextWindow === undefined ? {} : { context: { contextWindow: entry.contextWindow } }),
       ...(entry.maxTokens === undefined ? {} : { defaultMaxTokens: entry.maxTokens }),
@@ -264,10 +345,23 @@ export class RemoteModelAdapter extends LlmAdapter {
     }
   }
 
-  /** Map the borrower-facing model id to the Host route key. */
+  /**
+   * Bind the request to its source and return the Host's own route key.
+   *
+   * Also pins `active`, so every later call on this stream (`copyImage`,
+   * `open`, `drain`, `close`, failure text) addresses the same Host the model
+   * came from.
+   */
   private resolveRoute(model: string): string | undefined {
-    if (parseRouteKey(model) !== undefined) return model
-    return this.findModel(model)?.id
+    const hit = this.findQualified(model)
+    if (hit === undefined) {
+      // A bare route key with no matching catalog entry still names a route;
+      // keep the previous binding so a stale-catalog call fails with a
+      // Host-specific message rather than routing somewhere arbitrary.
+      return parseRouteKey(model) !== undefined ? model : undefined
+    }
+    this.active = hit.source
+    return hit.entry.id
   }
 
   /**

@@ -21,7 +21,7 @@ import { ConnectionController } from '../src/connection-controller.js'
 import { IdentityStore } from '../src/identity-store.js'
 import { SafeLogger } from '../src/logging.js'
 import { BorrowerCoordinator } from '../src/model-share/borrower-coordinator.js'
-import { providerIdForHost } from '../src/model-share/borrower.js'
+import { REMOTE_HOST_PROVIDER_ID } from '../src/model-share/adapter.js'
 import { ModelShareHost, type HostLendingBudget } from '../src/model-share/host.js'
 import { EphemeralAttachmentBridge } from '../src/model-share/ephemeral-store.js'
 import { ModelShareStoreFile } from '../src/model-share/settings-store.js'
@@ -217,7 +217,7 @@ async function createHostEnv(
   const hostStore = new ModelShareStoreFile(hostDir)
   await hostStore.write({
     version: 1,
-    host: { models: options.models.map(model => `lab::${model.id}`), maxConcurrent: 2 },
+    host: { models: options.models.map(model => `lab::${model.id}`), modelNames: {}, maxConcurrent: 2 },
     borrower: { sources: {} },
   })
 
@@ -351,7 +351,7 @@ describe('model-share end-to-end integration', () => {
       }))
       await coordinator.resync()
 
-      const borrowedProvider = providerIdForHost('host-e2e')
+      const borrowedProvider = REMOTE_HOST_PROVIDER_ID
       const textChunks: string[] = []
       let doneReason: string | undefined
       const streamDone = (async () => {
@@ -518,7 +518,7 @@ describe('model-share end-to-end integration', () => {
           let text = ''
           let failureMessage: string | undefined
           for await (const chunk of borrowerLlm.stream({
-            provider: providerIdForHost('host-img'),
+            provider: REMOTE_HOST_PROVIDER_ID,
             model: 'lab::m-vis',
             messages: [
               { role: 'user', content: [{ type: 'image', attachment: imageRef as never }, { type: 'text', text: 'describe' }] },
@@ -569,7 +569,7 @@ describe('model-share end-to-end integration', () => {
           expect(hostLocalFinish).toBe('stop')
           hostEnv.updateModels([{ id: 'm-vis', name: 'Vision', vision: false }])
           await coordinator.resync()
-          const resolved = await borrowerLlm.resolveModelInfo(providerIdForHost('host-img'), 'lab::m-vis')
+          const resolved = await borrowerLlm.resolveModelInfo(REMOTE_HOST_PROVIDER_ID, 'lab::m-vis')
           expect(resolved.inputModalities).toEqual(['text'])
         }
 
@@ -653,7 +653,7 @@ describe('model-share end-to-end integration', () => {
       }))
       await coordinator.resync()
 
-      const borrowedProvider = providerIdForHost('host-sync')
+      const borrowedProvider = REMOTE_HOST_PROVIDER_ID
       let firstChunk = ''
       let revokedReason: string | undefined
       const revokedRun = (async () => {

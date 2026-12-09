@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
-import { BorrowerRuntime, providerIdForHost } from '../src/model-share/borrower.js'
+import { BorrowerRuntime } from '../src/model-share/borrower.js'
+import { REMOTE_HOST_PROVIDER_ID } from '../src/model-share/adapter.js'
 import type { BorrowTransport } from '../src/model-share/index.js'
 import { DEFAULT_STORE, type ModelShareStoreFile } from '../src/model-share/settings-store.js'
 import type { LlmAdapter } from '@deepseek-ai/dsh-llm'
@@ -34,14 +35,14 @@ it('republishes when a same-id model gains new metadata', async () => {
   const base = { id: 'p::m', provider: 'p', model: 'm', name: 'Original' }
   try {
     await borrower.refresh('remote', 'Desk', transport(base))
-    expect((await adapter().listModels(providerIdForHost('remote')))[0]).toMatchObject({ name: 'Original' })
+    expect((await adapter().listModels(REMOTE_HOST_PROVIDER_ID))[0]).toMatchObject({ name: 'Desk / Original' })
 
     await borrower.refresh('remote', 'Desk', transport({ ...base, name: 'Original', contextWindow: 128_000, maxTokens: 8_192, inputModalities: ['text', 'image'] }))
     expect(notify).toHaveBeenCalledTimes(1)
 
-    const current = await adapter().listModels(providerIdForHost('remote'))
+    const current = await adapter().listModels(REMOTE_HOST_PROVIDER_ID)
     expect(current[0]).toMatchObject({
-      name: 'Original',
+      name: 'Desk / Original',
       context: { contextWindow: 128_000 },
       defaultMaxTokens: 8_192,
       inputModalities: ['text', 'image'],
@@ -57,14 +58,14 @@ it('republishes when a same-id model gains new metadata', async () => {
 
 it('republishes when only reasoning efforts change for the same model id', async () => {
   const { borrower, notify, adapter } = setup()
-  const base: { id: string; provider: string; model: string; name: string; reasoningEfforts?: string[] } = { id: 'p::m', provider: 'p', model: 'm', name: 'Original' }
+  const base: { id: string; provider: string; model: string; name: string; reasoningEfforts?: string[] } = { id: 'p::m', provider: 'p', model: 'm', name: 'Desk / Original' }
   try {
     await borrower.refresh('remote', 'Desk', transport(base))
     expect(notify).not.toHaveBeenCalled()
 
     await borrower.refresh('remote', 'Desk', transport({ ...base, reasoningEfforts: ['low', 'high'] }))
     expect(notify).toHaveBeenCalledTimes(1)
-    expect((await adapter().listModels(providerIdForHost('remote')))[0]).toMatchObject({
+    expect((await adapter().listModels(REMOTE_HOST_PROVIDER_ID))[0]).toMatchObject({
       reasoning: { efforts: [{ id: 'low', name: 'low' }, { id: 'high', name: 'high' }] },
     })
 
@@ -74,7 +75,7 @@ it('republishes when only reasoning efforts change for the same model id', async
 
     await borrower.refresh('remote', 'Desk', transport({ ...base, reasoningEfforts: ['low'] }))
     expect(notify).toHaveBeenCalledTimes(2)
-    expect((await adapter().listModels(providerIdForHost('remote')))[0]).toMatchObject({
+    expect((await adapter().listModels(REMOTE_HOST_PROVIDER_ID))[0]).toMatchObject({
       reasoning: { efforts: [{ id: 'low', name: 'low' }] },
     })
   } finally {
@@ -87,9 +88,9 @@ it('republishes when only the display name changes without changing the model id
   const base = { id: 'p::m', provider: 'p', model: 'm', name: 'Original' }
   try {
     await borrower.refresh('remote', 'Desk', transport(base))
-    expect((await adapter().listModels(providerIdForHost('remote')))[0]).toMatchObject({ name: 'Original' })
+    expect((await adapter().listModels(REMOTE_HOST_PROVIDER_ID))[0]).toMatchObject({ name: 'Desk / Original' })
     await borrower.refresh('remote', 'Desk', transport({ ...base, name: 'Updated' }))
-    expect((await adapter().listModels(providerIdForHost('remote')))[0]).toMatchObject({ name: 'Updated' })
+    expect((await adapter().listModels(REMOTE_HOST_PROVIDER_ID))[0]).toMatchObject({ name: 'Desk / Updated' })
     expect(notify).toHaveBeenCalledTimes(1)
   } finally {
     borrower.close()

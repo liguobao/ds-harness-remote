@@ -65079,7 +65079,10 @@ var sharedModelSchema = external_exports.object({
   id: external_exports.string().min(1).max(256),
   provider: external_exports.string().min(1).max(128),
   model: external_exports.string().min(1).max(256),
-  /** Display label, defaults to the raw model id. */
+  /**
+   * The model's label as the lender names it: its own rename when set, else the
+   * provider's model name. The borrower prefixes the device name.
+   */
   name: external_exports.string().min(1).max(256),
   contextWindow: external_exports.number().int().positive().optional(),
   maxTokens: external_exports.number().int().positive().optional(),
@@ -100391,14 +100394,12 @@ var ModelShareHost = class {
       const contextWindow = resolved.context?.contextWindow ?? resolved.contextWindow;
       const maxTokens = resolved.defaultMaxTokens ?? resolved.maxTokens;
       const efforts = resolved.reasoning?.efforts?.map((effort) => effort.id).filter(Boolean);
+      const renamed = host.modelNames?.[id7]?.trim();
       const parsed = sharedModelSchema.safeParse({
         id: id7,
         provider,
         model: resolved.id,
-        // A lender rename wins; otherwise the provider's own label, then the
-        // raw id. The optional chain keeps a store written before renames
-        // existed (or a hand-built one) from crashing the catalog.
-        name: host.modelNames?.[id7] ?? resolved.name ?? resolved.id,
+        name: renamed === void 0 || renamed === "" ? resolved.name ?? resolved.id : renamed,
         ...contextWindow === void 0 ? {} : { contextWindow },
         ...maxTokens === void 0 ? {} : { maxTokens },
         ...efforts === void 0 || efforts.length === 0 ? {} : { reasoningEfforts: efforts },
@@ -100941,6 +100942,10 @@ function explainModelGone(hostName, hostId, modelId) {
 
 // packages/plugin/src/model-share/adapter.ts
 var REMOTE_HOST_PROVIDER_NAME = "Remote Host";
+var REMOTE_HOST_PROVIDER_ID = "remote-host";
+function qualifiedModelId(hostId, routeId) {
+  return `${hostId}::${routeId}`;
+}
 function hasRetainedImage(message) {
   if (message === null || typeof message !== "object") return false;
   const content = message.content;
@@ -100982,8 +100987,52 @@ function forwardedFailureChunk(failure4) {
 var RemoteModelAdapter = class extends LlmAdapter {
   constructor(transport, logger2) {
     super();
-    this.transport = transport;
     this.logger = logger2;
+    this.sources = Array.isArray(transport) ? [...transport] : [transport];
+  }
+  /**
+   * One lending Host this adapter can serve.
+   *
+   * The adapter is registered once under {@link REMOTE_HOST_PROVIDER_ID} and
+   * fans out to every source, so a new device never adds a provider.
+   */
+  sources;
+  /**
+   * The transport serving the request in flight.
+   *
+   * Everything downstream (`open`, `drain`, `close`, failure messages) belongs
+   * to one Host, and which one is only known once the model id is resolved. The
+   * caller sets it before touching those paths; single-source setups keep the
+   * first transport throughout.
+   */
+  active;
+  /**
+   * Transport for the request in flight.
+   *
+   * Falls back to the first source so a single-Host setup behaves exactly as
+   * before, and so read-only catalog calls always have something to answer
+   * with before a model has been resolved.
+   */
+  get transport() {
+    return this.active ?? this.sources[0];
+  }
+  /**
+   * Attach or refresh one Host's transport.
+   *
+   * Called on every sync with the Host's current transport, replacing any
+   * previous one for the same device so the adapter always talks over the
+   * connection the borrower just refreshed.
+   */
+  addSource(transport) {
+    const index = this.sources.findIndex((source) => source.hostId === transport.hostId);
+    if (index === -1) this.sources.push(transport);
+    else this.sources[index] = transport;
+  }
+  /** Forget one Host; its models disappear from the catalog. */
+  removeSource(hostId) {
+    const index = this.sources.findIndex((source) => source.hostId === hostId);
+    if (index !== -1) this.sources.splice(index, 1);
+    if (this.active?.hostId === hostId) this.active = void 0;
   }
   /**
    * Every borrowed source collapses into one provider.
@@ -100997,12 +101046,22 @@ var RemoteModelAdapter = class extends LlmAdapter {
     return { id: provider, name: REMOTE_HOST_PROVIDER_NAME };
   }
   async listModels(provider) {
-    return this.deduplicated().map((entry) => this.toModelInfo(provider, entry));
+    const seen = /* @__PURE__ */ new Set();
+    const listed = [];
+    for (const source of this.sources) {
+      for (const entry of source.models()) {
+        const id7 = qualifiedModelId(source.hostId, entry.id);
+        if (seen.has(id7)) continue;
+        seen.add(id7);
+        listed.push(this.toModelInfo(provider, source, entry, id7));
+      }
+    }
+    return listed;
   }
   async resolveModel(provider, model, _signal) {
-    const entry = this.findModel(model);
-    if (entry === void 0) return { provider, id: model, name: model };
-    return this.toModelInfo(provider, entry, model);
+    const hit = this.findQualified(model);
+    if (hit === void 0) return { provider, id: model, name: model };
+    return this.toModelInfo(provider, hit.source, hit.entry, model);
   }
   async prepareCall(provider, model, signal) {
     return {
@@ -101011,35 +101070,34 @@ var RemoteModelAdapter = class extends LlmAdapter {
     };
   }
   /**
-   * The Host may lend the same bare model name from several providers. DSH
-   * requires unique ids within one provider's catalog, so drop later entries
-   * whose route key (and therefore stable id) repeats.
+   * Resolve a borrower-facing id back to its source and lent entry.
+   *
+   * Exact match on the qualified id first. A bare route key or model name is
+   * only accepted when it identifies exactly one entry, so an ambiguous name
+   * never silently picks a Host.
    */
-  deduplicated() {
-    const seen = /* @__PURE__ */ new Set();
-    return this.transport.models().filter((entry) => {
-      if (seen.has(entry.id)) return false;
-      seen.add(entry.id);
-      return true;
-    });
-  }
-  /** Resolve a borrower-facing model id back to a lent model entry. */
-  findModel(modelId) {
-    const models = this.transport.models();
-    const exact = models.find((entry) => entry.id === modelId);
+  findQualified(modelId) {
+    const all = [];
+    for (const source of this.sources) {
+      for (const entry of source.models()) all.push({ source, entry });
+    }
+    const exact = all.find((candidate) => qualifiedModelId(candidate.source.hostId, candidate.entry.id) === modelId);
     if (exact !== void 0) return exact;
-    const bare = models.filter((entry) => entry.model === modelId);
-    return bare.length === 1 ? bare[0] : void 0;
+    const byRoute = all.filter((candidate) => candidate.entry.id === modelId);
+    if (byRoute.length === 1) return byRoute[0];
+    const byName = all.filter((candidate) => candidate.entry.model === modelId);
+    return byName.length === 1 ? byName[0] : void 0;
   }
-  toModelInfo(provider, entry, modelId = entry.id) {
+  toModelInfo(provider, source, entry, modelId) {
     return {
       provider,
-      // The route key stays the id: DSH requires ids to be unique inside one
-      // provider, and two Hosts can lend the same bare model name.
+      // Qualified with the Host: one provider means ids share one namespace.
       id: modelId,
-      // The label is the lender's own name for the model. It carries no source
-      // provider or device, so the selector reads the same as a local model.
-      name: entry.name,
+      // "device / name" for every model, renamed or not: the device is what
+      // keeps two Hosts lending the same model apart, and resolving it per call
+      // means renaming a device renames all its models. Duplicates are fine —
+      // the id is what must stay unique.
+      name: `${source.hostName} / ${entry.name}`,
       ...entry.inputModalities === void 0 ? {} : { inputModalities: [...entry.inputModalities] },
       ...entry.contextWindow === void 0 ? {} : { context: { contextWindow: entry.contextWindow } },
       ...entry.maxTokens === void 0 ? {} : { defaultMaxTokens: entry.maxTokens },
@@ -101050,10 +101108,20 @@ var RemoteModelAdapter = class extends LlmAdapter {
       }
     };
   }
-  /** Map the borrower-facing model id to the Host route key. */
+  /**
+   * Bind the request to its source and return the Host's own route key.
+   *
+   * Also pins `active`, so every later call on this stream (`copyImage`,
+   * `open`, `drain`, `close`, failure text) addresses the same Host the model
+   * came from.
+   */
   resolveRoute(model) {
-    if (parseRouteKey(model) !== void 0) return model;
-    return this.findModel(model)?.id;
+    const hit = this.findQualified(model);
+    if (hit === void 0) {
+      return parseRouteKey(model) !== void 0 ? model : void 0;
+    }
+    this.active = hit.source;
+    return hit.entry.id;
   }
   /**
    * Send the images this call still needs and rewrite their references.
@@ -101282,10 +101350,6 @@ var RemoteModelAdapter = class extends LlmAdapter {
 };
 
 // packages/plugin/src/model-share/borrower.ts
-function providerIdForHost(hostId) {
-  const slug = hostId.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
-  return `remote-${slug === "" ? "host" : slug}`;
-}
 var MODEL_SHARE_SYNC_OK_MS = 6e4;
 var MODEL_SHARE_SYNC_RETRY_MS = 15e3;
 function modelShareSyncDue(last, successful, now) {
@@ -101305,6 +101369,14 @@ var BorrowerRuntime = class {
     this.logger = logger2;
   }
   registered = /* @__PURE__ */ new Map();
+  /**
+   * The one adapter registered under {@link REMOTE_HOST_PROVIDER_ID}.
+   *
+   * DSH permits a single registration per provider id, so every Host is served
+   * by this instance rather than each getting its own provider.
+   */
+  aggregate;
+  aggregateHandle;
   /** Last sync outcome per Host, for the settings status line. */
   states = /* @__PURE__ */ new Map();
   /** Monotonic per-host sync epoch so slow older refreshes cannot overwrite newer state. */
@@ -101431,7 +101503,6 @@ var BorrowerRuntime = class {
       return;
     }
     const source = borrower.sources[hostId];
-    const providerId = providerIdForHost(hostId);
     if (source === void 0 || !source.enabled) {
       this.states.set(hostId, { outcome: "disabled" });
       this.releaseIfUnregistered(hostId, transport);
@@ -101454,7 +101525,7 @@ var BorrowerRuntime = class {
       existing.models = existing.holder.models;
       if (changed) {
         try {
-          existing.handle.replace([providerId]);
+          existing.handle.replace([REMOTE_HOST_PROVIDER_ID]);
         } catch {
           this.logger?.warn("model-share: catalog republish failed", {
             hostId,
@@ -101477,7 +101548,7 @@ var BorrowerRuntime = class {
       if (existing.holder.hostName !== hostName) {
         existing.holder.hostName = hostName;
         try {
-          existing.handle.replace([providerId]);
+          existing.handle.replace([REMOTE_HOST_PROVIDER_ID]);
         } catch {
           this.logger?.warn("model-share: provider rename republish failed", {
             hostId,
@@ -101500,7 +101571,7 @@ var BorrowerRuntime = class {
         }
       }
     };
-    const adapter = new RemoteModelAdapter({
+    const bound = {
       hostId,
       get hostName() {
         return holder.hostName;
@@ -101542,20 +101613,27 @@ var BorrowerRuntime = class {
           }
         }
       }
-    }, this.logger);
+    };
     try {
-      const handle = this.llm.registerAdapter([providerId], adapter);
-      this.registered.set(hostId, { handle, models: holder.models, holder, transport });
+      let aggregate = this.aggregate;
+      if (aggregate === void 0) {
+        aggregate = new RemoteModelAdapter([], this.logger);
+        this.aggregate = aggregate;
+        const handle = this.llm.registerAdapter([REMOTE_HOST_PROVIDER_ID], aggregate);
+        this.aggregateHandle = handle;
+      }
+      aggregate.addSource(bound);
+      this.registered.set(hostId, { handle: this.aggregateHandle, models: holder.models, holder, transport });
       this.states.set(hostId, { outcome: "registered" });
       this.logger?.info("model-share: borrower provider registered", {
         hostId,
-        providerId,
+        providerId: REMOTE_HOST_PROVIDER_ID,
         models: holder.models.length
       });
     } catch (error62) {
       this.logger?.warn("model-share: provider registration failed", {
         hostId,
-        providerId,
+        providerId: REMOTE_HOST_PROVIDER_ID,
         reason: "unavailable"
       });
       this.states.set(hostId, {
@@ -101570,10 +101648,7 @@ var BorrowerRuntime = class {
     if (outcome !== null) this.states.set(hostId, { outcome });
     const existing = this.registered.get(hostId);
     if (existing === void 0) return;
-    try {
-      existing.handle();
-    } catch {
-    }
+    this.aggregate?.removeSource(hostId);
     try {
       existing.transport?.release?.();
     } catch {
@@ -101586,12 +101661,33 @@ var BorrowerRuntime = class {
     }
     existing.holder.retired.clear();
     this.registered.delete(hostId);
+    this.republishCatalog();
     this.logger?.info("model-share: borrower provider withdrawn", { hostId });
+  }
+  /**
+   * Announce the aggregated catalog after a Host joined or left.
+   *
+   * The picker reads the adapter registry, so membership changes have to go
+   * through `replace`; without it a newly borrowed Host would not surface until
+   * an unrelated republish happened to occur.
+   */
+  republishCatalog() {
+    try {
+      this.aggregateHandle?.replace([REMOTE_HOST_PROVIDER_ID]);
+    } catch {
+      this.logger?.warn("model-share: catalog republish failed", { reason: "unavailable" });
+    }
   }
   /** Withdraw everything; used on plugin unload. */
   close() {
     this.closed = true;
     for (const hostId of [...this.registered.keys()]) this.unregister(hostId);
+    try {
+      this.aggregateHandle?.();
+    } catch {
+    }
+    this.aggregateHandle = void 0;
+    this.aggregate = void 0;
     this.states.clear();
   }
   /** Hosts currently exposed in the local selector. */
