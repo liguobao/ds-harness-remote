@@ -29,7 +29,7 @@ const replayableReads = new Set([
   'pluginManager/listBundles', 'pluginManager/listPlugins', 'pluginManager/listVersions',
   'pluginManager/readBundleDetail', 'schedule/list', 'schedule/catalog', 'schedule/history',
   'session/attachment', 'session/list', 'session/events', 'session/history', 'session/page', 'session/projections',
-  'session/search', 'session/modelCatalog', 'sessionReferenceResolver/candidates', 'settings/describe',
+  'session/search', 'session/modelCatalog', 'models/catalog', 'sessionReferenceResolver/candidates', 'settings/describe',
   'skills/list', 'speech/catalog', 'subagent/history', 'subagents/list',
   'workspaceFiles/list', 'workspaceFiles/stat', 'workspaceFiles/read', 'workspaceFiles/readBytes',
   'workspaceFiles/readAll', 'workspaceFiles/readRelated', 'workspaceFiles/search', 'workspaceFiles/changes',

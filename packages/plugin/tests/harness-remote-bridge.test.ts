@@ -529,7 +529,7 @@ describe('HarnessRemoteBridge', () => {
     expect(dispatch).toHaveBeenCalledWith('permissionPresets/catalog', { args: {} }, expect.any(AbortSignal))
     await expect(bridge.call({ endpoint: 'permissionPresets/select', payload: { args: {} } })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
     expect(dispatch).toHaveBeenCalledTimes(2)
-    for (const endpoint of ['session/projections', 'session/initializeDefaultModel', 'workspace/pinSession', 'workspace/unpinSession', 'userQuestions/answer', 'claudeCodeMods/pressBand', 'schedule/list', 'schedule/catalog']) {
+    for (const endpoint of ['session/projections', 'session/initializeDefaultModel', 'models/catalog', 'models/initializeDefaultModel', 'workspace/pinSession', 'workspace/unpinSession', 'userQuestions/answer', 'claudeCodeMods/pressBand', 'schedule/list', 'schedule/catalog']) {
       const payload = { args: { request: { sessionId: 'session-1' } } }
       await expect(bridge.call({ endpoint, payload })).resolves.toMatchObject({ ok: true })
       expect(dispatch).toHaveBeenLastCalledWith(endpoint, payload, expect.any(AbortSignal))
@@ -1251,6 +1251,51 @@ describe('HarnessRemoteBridge', () => {
         expect(result).not.toHaveProperty('attachments')
       },
     })))
+  })
+
+  it('falls back between session/* and models/* model endpoints only on gateway/invocation-unavailable', async () => {
+    const unavailable = (message = 'invocation unavailable') => ({
+      ok: false as const,
+      error: { code: 'gateway/invocation-unavailable', message, details: {} },
+    })
+    const taggedError = (code: string, message: string) => Object.assign(new Error(message), { code })
+    const withFailureCode = (dispatch: LocalTypertGateway['dispatch']) => gateway({
+      dispatch,
+      failure: error => ({
+        code: error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : 'internal',
+        message: 'Request failed.',
+        details: {},
+      }),
+    })
+    const cases = [
+      { from: 'session/modelCatalog', to: 'models/catalog', value: { groups: [] } },
+      { from: 'models/catalog', to: 'session/modelCatalog', value: { groups: [] } },
+      { from: 'session/initializeDefaultModel', to: 'models/initializeDefaultModel', value: null },
+      { from: 'models/initializeDefaultModel', to: 'session/initializeDefaultModel', value: null },
+    ] as const
+
+    for (const { from, to, value } of cases) {
+      const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async endpoint =>
+        endpoint === from ? unavailable() : { ok: true as const, value })
+      const bridge = new HarnessRemoteBridge(withFailureCode(dispatch), vi.fn(async () => undefined))
+      await expect(bridge.call({ endpoint: from, payload: { args: {} } })).resolves.toEqual({ ok: true, value })
+      expect(dispatch.mock.calls.map(([endpoint]) => endpoint)).toEqual([from, to])
+    }
+
+    const thrownDispatch = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'models/catalog') throw taggedError('gateway/invocation-unavailable', 'primary missing')
+      return { ok: true as const, value: { groups: [] } }
+    })
+    const thrownBridge = new HarnessRemoteBridge(withFailureCode(thrownDispatch), vi.fn(async () => undefined))
+    await expect(thrownBridge.call({ endpoint: 'models/catalog', payload: { args: {} } }))
+      .resolves.toEqual({ ok: true, value: { groups: [] } })
+    expect(thrownDispatch.mock.calls.map(([endpoint]) => endpoint)).toEqual(['models/catalog', 'session/modelCatalog'])
+
+    const business = { ok: false as const, error: { code: 'models/provider-models-unavailable', message: 'provider down', details: {} } }
+    const businessDispatch = vi.fn(async () => business)
+    const businessBridge = new HarnessRemoteBridge(withFailureCode(businessDispatch), vi.fn(async () => undefined))
+    await expect(businessBridge.call({ endpoint: 'models/catalog', payload: { args: {} } })).resolves.toBe(business)
+    expect(businessDispatch).toHaveBeenCalledTimes(1)
   })
 
   it('falls back between officeKit/* and officeToPdf/* only on gateway/invocation-unavailable', async () => {
@@ -2791,24 +2836,28 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
       expect(listCalls).toBe(4)
 
+      await bridge.call({ endpoint: 'models/initializeDefaultModel', payload: { args: { request: {} } } })
+      await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+      expect(listCalls).toBe(5)
+
       // $events stream invalidation: api-session/activity keeps cache, api-session/status and api-session/updated invalidate
       await bridge.openStream({ streamId: 'events-cache', endpoint: '$events', payload: { args: {} } })
       await vi.waitFor(() => expect(eventsStream.isOpened()).toBe(true))
       eventsStream.push({ type: 'emit', event: 'api-session/activity', args: ['secret-session-id', 100] })
       await new Promise(resolve => setTimeout(resolve, 20))
       await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
-      expect(listCalls).toBe(4)
+      expect(listCalls).toBe(5)
 
       eventsStream.push({ type: 'emit', event: 'api-session/status', args: ['secret-session-id', false] })
       await vi.waitFor(async () => {
         await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
-        expect(listCalls).toBe(5)
+        expect(listCalls).toBe(6)
       })
 
       eventsStream.push({ type: 'emit', event: 'api-session/updated', args: [{ sessionId: 'secret-session-id' }] })
       await vi.waitFor(async () => {
         await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
-        expect(listCalls).toBe(6)
+        expect(listCalls).toBe(7)
       })
       eventsStream.end()
 
@@ -2817,7 +2866,7 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       open.mockImplementationOnce(async () => (async function* () { throw missing })())
       await bridge.openStream({ streamId: 'events-idle', endpoint: '$events', payload: { args: {} } })
       await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(2))
-      expect(listCalls).toBe(6)
+      expect(listCalls).toBe(7)
     } finally {
       eventsStream.end()
       await bridge.closeAll()
