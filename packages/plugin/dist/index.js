@@ -66047,13 +66047,19 @@ function encodeClose(message) {
   return bytes;
 }
 function decodeClose(bytes) {
-  if (bytes.byteLength < 2) {
+  if (bytes.byteLength === 0) {
     return { code: 1005, reason: "" };
+  }
+  if (bytes.byteLength === 1) {
+    throw new ProtocolError("invalid CLOSE payload");
   }
   const code = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint16(0);
   return { code, reason: decodeText(bytes.subarray(2)) };
 }
 function encodeWindow(bytes) {
+  if (!Number.isInteger(bytes) || bytes < 1 || bytes > 4294967295) {
+    throw new ProtocolError(`invalid WINDOW grant ${bytes}`);
+  }
   const payload = new Uint8Array(4);
   new DataView(payload.buffer).setUint32(0, bytes);
   return payload;
@@ -66069,7 +66075,7 @@ function decodeWindow(bytes) {
   return value;
 }
 function sendableCloseCode(code) {
-  if (code === void 0) {
+  if (code === void 0 || !Number.isInteger(code)) {
     return 1e3;
   }
   if (code >= 1e3 && code <= 1014 && code !== 1004 && code !== 1005 && code !== 1006) {
@@ -66084,11 +66090,35 @@ function sendableCloseReason(reason) {
   if (!reason) {
     return "";
   }
-  let result = reason;
-  while (encoder.encode(result).byteLength > 123) {
-    result = result.slice(0, -1);
+  let bytes = 0;
+  let end = 0;
+  while (end < reason.length) {
+    const cp = reason.codePointAt(end);
+    if (cp === void 0) {
+      break;
+    }
+    let charBytes;
+    let step;
+    if (cp <= 127) {
+      charBytes = 1;
+      step = 1;
+    } else if (cp <= 2047) {
+      charBytes = 2;
+      step = 1;
+    } else if (cp <= 65535) {
+      charBytes = 3;
+      step = 1;
+    } else {
+      charBytes = 4;
+      step = 2;
+    }
+    if (bytes + charBytes > 123) {
+      return reason.slice(0, end);
+    }
+    bytes += charBytes;
+    end += step;
   }
-  return result;
+  return reason;
 }
 function responseHasBody(method, status2) {
   return method !== "HEAD" && status2 >= 200 && status2 !== 204 && status2 !== 205 && status2 !== 304;
