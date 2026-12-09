@@ -46175,7 +46175,7 @@ function $constructor(name2, initializer3, proto, params) {
   }
   Internals.prototype = zodProto;
   const protoMembers = proto;
-  const initialized = protoMembers && /* @__PURE__ */ new WeakSet();
+  const initialized2 = protoMembers && /* @__PURE__ */ new WeakSet();
   function init(inst, def) {
     if (!inst._zod) {
       _zodDesc.value = new Internals(def);
@@ -46189,15 +46189,15 @@ function $constructor(name2, initializer3, proto, params) {
     }
     inst._zod.traits.add(name2);
     initializer3(inst, def);
-    if (initialized) {
+    if (initialized2) {
       const own2 = Object.getPrototypeOf(inst);
       const ctorProto = inst._zod.constr.prototype;
       let up = own2;
       while (up && up !== ctorProto)
         up = Object.getPrototypeOf(up);
       const target3 = up ?? own2;
-      if (!initialized.has(target3)) {
-        initialized.add(target3);
+      if (!initialized2.has(target3)) {
+        initialized2.add(target3);
         members(target3, protoMembers);
       }
     }
@@ -73738,6 +73738,270 @@ function noiseIk() {
   ]]);
 }
 
+// packages/crypto/dist/node-chacha-poly.js
+var CHACHA_POLY_TAG_BYTES = 16;
+var MAX_NOISE_NONCE = 0xffffffffffffffffn;
+var NODE_CHACHA_VECTOR = {
+  key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  nonce: "AAAAAAEAAAAAACAA",
+  nonceValue: (1n << 53n) + 1n,
+  ad: "RFNIIG5hdGl2ZSBDaGFDaGFQb2x5IHNlbGYtdGVzdA",
+  plaintext: "TmF0aXZlIHByb3ZpZGVyIGJ5dGUgY29tcGF0aWJpbGl0eQ",
+  expected: "VhiMtTUfroGQG-Xjv1dXbT0r9RNYHK2HC1P9_4bNGrV7C9P_qCcrRRc-6l8wAQCKF3M"
+};
+var SELF_TEST_KEY = new Uint8Array(32);
+var SELF_TEST_AD = new Uint8Array([
+  68,
+  83,
+  72,
+  32,
+  110,
+  97,
+  116,
+  105,
+  118,
+  101,
+  32,
+  67,
+  104,
+  97,
+  67,
+  104,
+  97,
+  80,
+  111,
+  108,
+  121,
+  32,
+  115,
+  101,
+  108,
+  102,
+  45,
+  116,
+  101,
+  115,
+  116
+]);
+var SELF_TEST_PLAINTEXT = new Uint8Array([
+  78,
+  97,
+  116,
+  105,
+  118,
+  101,
+  32,
+  112,
+  114,
+  111,
+  118,
+  105,
+  100,
+  101,
+  114,
+  32,
+  98,
+  121,
+  116,
+  101,
+  32,
+  99,
+  111,
+  109,
+  112,
+  97,
+  116,
+  105,
+  98,
+  105,
+  108,
+  105,
+  116,
+  121
+]);
+var SELF_TEST_EXPECTED = new Uint8Array([
+  86,
+  24,
+  140,
+  181,
+  53,
+  31,
+  174,
+  129,
+  144,
+  27,
+  229,
+  227,
+  191,
+  87,
+  87,
+  109,
+  61,
+  43,
+  245,
+  19,
+  88,
+  28,
+  173,
+  135,
+  11,
+  83,
+  253,
+  255,
+  134,
+  205,
+  26,
+  181,
+  123,
+  11,
+  211,
+  255,
+  168,
+  39,
+  43,
+  69,
+  23,
+  62,
+  234,
+  95,
+  48,
+  1,
+  0,
+  138,
+  23,
+  115
+]);
+function bytesEqual(left, right) {
+  if (left.byteLength !== right.byteLength)
+    return false;
+  let diff = 0;
+  for (let i = 0; i < left.byteLength; i += 1) {
+    diff |= left[i] ^ right[i];
+  }
+  return diff === 0;
+}
+function encodeNoiseNonce(nonce) {
+  if (nonce < 0n || nonce > MAX_NOISE_NONCE) {
+    throw new RangeError(`Noise nonce out of uint64 range: ${nonce}`);
+  }
+  const iv = new Uint8Array(12);
+  new DataView(iv.buffer).setBigUint64(4, nonce, true);
+  return iv;
+}
+function isNodeCryptoLike(value) {
+  if (typeof value !== "object" || value === null)
+    return false;
+  const candidate = value;
+  return typeof candidate.createCipheriv === "function" && typeof candidate.createDecipheriv === "function";
+}
+function loadDefaultNodeCrypto() {
+  const proc = globalThis.process;
+  if (typeof proc !== "object" || proc === null)
+    return void 0;
+  if (typeof proc.getBuiltinModule !== "function")
+    return void 0;
+  return proc.getBuiltinModule("node:crypto");
+}
+function encryptWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext) {
+  const iv = encodeNoiseNonce(nonce);
+  const cipher = nodeCrypto.createCipheriv("chacha20-poly1305", key, iv, {
+    authTagLength: CHACHA_POLY_TAG_BYTES
+  });
+  if (ad.byteLength > 0) {
+    cipher.setAAD(ad);
+  }
+  const part1 = cipher.update(plaintext);
+  const part2 = cipher.final();
+  const tag = cipher.getAuthTag();
+  if (tag.byteLength !== CHACHA_POLY_TAG_BYTES) {
+    throw new Error(`Unexpected ChaCha20-Poly1305 auth tag length: ${tag.byteLength}`);
+  }
+  const out = new Uint8Array(part1.byteLength + part2.byteLength + tag.byteLength);
+  out.set(part1, 0);
+  if (part2.byteLength > 0) {
+    out.set(part2, part1.byteLength);
+  }
+  out.set(tag, part1.byteLength + part2.byteLength);
+  return out;
+}
+function decryptWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext) {
+  if (ciphertext.byteLength < CHACHA_POLY_TAG_BYTES) {
+    throw new RangeError(`ChaCha20-Poly1305 ciphertext too short: ${ciphertext.byteLength}`);
+  }
+  const iv = encodeNoiseNonce(nonce);
+  const tagOffset = ciphertext.byteLength - CHACHA_POLY_TAG_BYTES;
+  const body = ciphertext.subarray(0, tagOffset);
+  const tag = ciphertext.subarray(tagOffset);
+  const decipher = nodeCrypto.createDecipheriv("chacha20-poly1305", key, iv, {
+    authTagLength: CHACHA_POLY_TAG_BYTES
+  });
+  if (ad.byteLength > 0) {
+    decipher.setAAD(ad);
+  }
+  decipher.setAuthTag(tag);
+  const part1 = decipher.update(body);
+  const part2 = decipher.final();
+  const out = new Uint8Array(part1.byteLength + part2.byteLength);
+  out.set(part1, 0);
+  if (part2.byteLength > 0) {
+    out.set(part2, part1.byteLength);
+  }
+  return out;
+}
+function createNodeChaChaCiphers(loader = loadDefaultNodeCrypto) {
+  let rawModule;
+  try {
+    rawModule = loader();
+  } catch {
+    return void 0;
+  }
+  if (!isNodeCryptoLike(rawModule))
+    return void 0;
+  const nodeCrypto = rawModule;
+  const encrypt = (key, nonce, ad, plaintext) => encryptWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext);
+  const decrypt = (key, nonce, ad, ciphertext) => decryptWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext);
+  try {
+    const nonce = NODE_CHACHA_VECTOR.nonceValue;
+    const encrypted = encrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, SELF_TEST_PLAINTEXT);
+    if (!bytesEqual(encrypted, SELF_TEST_EXPECTED)) {
+      return void 0;
+    }
+    const decrypted = decrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, SELF_TEST_EXPECTED);
+    if (!bytesEqual(decrypted, SELF_TEST_PLAINTEXT)) {
+      return void 0;
+    }
+    const tampered = Uint8Array.from(SELF_TEST_EXPECTED);
+    tampered[tampered.byteLength - 1] ^= 1;
+    let rejected = false;
+    try {
+      decrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, tampered);
+    } catch {
+      rejected = true;
+    }
+    if (!rejected) {
+      return void 0;
+    }
+  } catch {
+    return void 0;
+  }
+  return { encrypt, decrypt };
+}
+var initialized = false;
+var cachedCiphers;
+function getDefaultNodeChaChaCiphers() {
+  if (!initialized) {
+    initialized = true;
+    cachedCiphers = createNodeChaChaCiphers();
+  }
+  return cachedCiphers;
+}
+function defaultNodeChaChaEncryptor() {
+  return getDefaultNodeChaChaCiphers()?.encrypt;
+}
+function defaultNodeChaChaDecryptor() {
+  return getDefaultNodeChaChaCiphers()?.decrypt;
+}
+
 // packages/crypto/dist/noise.js
 var NOISE_IK_PROTOCOL = "Noise_IK_25519_ChaChaPoly_SHA256";
 var NoiseIkSession = class {
@@ -73750,16 +74014,18 @@ var NoiseIkSession = class {
     const localPublic = requireKey(options.localPublicKey, "local public key");
     this.expectedRemoteStatic = requireKey(options.remotePublicKey, "remote public key");
     const initiator = options.role === "initiator";
+    const encryptChaChaPoly = options.encryptChaChaPoly ?? defaultNodeChaChaEncryptor();
+    const decryptChaChaPoly = options.decryptChaChaPoly ?? defaultNodeChaChaDecryptor();
     this.handshake = new NqHandshake(noiseIk(), {
       prologue: Uint8Array.from(options.prologue),
       initiator,
       s: { secretKey: localPrivate, publicKey: localPublic },
       ...initiator ? { rs: Uint8Array.from(this.expectedRemoteStatic) } : {},
-      cipher: options.encryptChaChaPoly || options.decryptChaChaPoly ? {
+      cipher: encryptChaChaPoly || decryptChaChaPoly ? {
         ...chachaPoly,
-        ...options.encryptChaChaPoly ? {
+        ...encryptChaChaPoly ? {
           encrypt(key, nonce, ad, plaintext, out) {
-            const encrypted = options.encryptChaChaPoly(key, nonce, ad, plaintext);
+            const encrypted = encryptChaChaPoly(key, nonce, ad, plaintext);
             if (encrypted === void 0)
               return chachaPoly.encrypt(key, nonce, ad, plaintext, out);
             if (encrypted.byteLength !== plaintext.byteLength + chachaPoly.tagLen) {
@@ -73768,12 +74034,12 @@ var NoiseIkSession = class {
             out.set(encrypted);
           }
         } : {},
-        ...options.decryptChaChaPoly ? {
+        ...decryptChaChaPoly ? {
           decrypt(key, nonce, ad, ciphertext, out) {
             if (ciphertext.byteLength < chachaPoly.tagLen) {
               return chachaPoly.decrypt(key, nonce, ad, ciphertext, out);
             }
-            const decrypted = options.decryptChaChaPoly(key, nonce, ad, ciphertext);
+            const decrypted = decryptChaChaPoly(key, nonce, ad, ciphertext);
             if (decrypted === void 0)
               return chachaPoly.decrypt(key, nonce, ad, ciphertext, out);
             if (decrypted.byteLength !== ciphertext.byteLength - chachaPoly.tagLen) {
