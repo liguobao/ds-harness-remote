@@ -428,14 +428,25 @@ export class BorrowerRuntime {
       // One registration serves every Host. A second `registerAdapter` on the
       // same provider id throws DUPLICATE_ADAPTER, so the aggregated adapter is
       // created once and each sync only swaps in that Host's transport.
-      let aggregate = this.aggregate
-      if (aggregate === undefined) {
-        aggregate = new RemoteModelAdapter([], this.logger)
-        this.aggregate = aggregate
-        const handle = this.llm.registerAdapter([REMOTE_HOST_PROVIDER_ID], aggregate)
+      const existingAggregate = this.aggregate
+      if (existingAggregate === undefined) {
+        // Seed the catalog *before* registering: DSH reads the adapter's models
+        // as soon as it is registered, and an empty adapter would publish an
+        // empty provider that only a later republish could fix.
+        const fresh = new RemoteModelAdapter([], this.logger)
+        fresh.addSource(bound)
+        const handle = this.llm.registerAdapter([REMOTE_HOST_PROVIDER_ID], fresh)
+        // Only commit the shared state once registration succeeded. Assigning
+        // beforehand would leave `aggregate` set with no handle after a failed
+        // attempt, and every later retry would skip registration for good.
+        this.aggregate = fresh
         this.aggregateHandle = handle
+      } else {
+        existingAggregate.addSource(bound)
+        // Adding a Host changes the catalog, and the picker reads the adapter
+        // registry: without a republish the new models stay invisible.
+        this.republishCatalog()
       }
-      aggregate.addSource(bound)
       this.registered.set(hostId, { handle: this.aggregateHandle!, models: holder.models, holder, transport })
       this.states.set(hostId, { outcome: 'registered' })
       this.logger?.info('model-share: borrower provider registered', {

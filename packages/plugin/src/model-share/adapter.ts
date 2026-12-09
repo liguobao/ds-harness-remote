@@ -215,27 +215,6 @@ export class RemoteModelAdapter extends LlmAdapter {
   }
 
   /**
-   * The transport serving the request in flight.
-   *
-   * Everything downstream (`open`, `drain`, `close`, failure messages) belongs
-   * to one Host, and which one is only known once the model id is resolved. The
-   * caller sets it before touching those paths; single-source setups keep the
-   * first transport throughout.
-   */
-  private active: BorrowTransport | undefined
-
-  /**
-   * Transport for the request in flight.
-   *
-   * Falls back to the first source so a single-Host setup behaves exactly as
-   * before, and so read-only catalog calls always have something to answer
-   * with before a model has been resolved.
-   */
-  private get transport(): BorrowTransport {
-    return this.active ?? this.sources[0]!
-  }
-
-  /**
    * Attach or refresh one Host's transport.
    *
    * Called on every sync with the Host's current transport, replacing any
@@ -252,7 +231,6 @@ export class RemoteModelAdapter extends LlmAdapter {
   removeSource(hostId: string): void {
     const index = this.sources.findIndex(source => source.hostId === hostId)
     if (index !== -1) this.sources.splice(index, 1)
-    if (this.active?.hostId === hostId) this.active = undefined
   }
 
   /**
@@ -346,22 +324,22 @@ export class RemoteModelAdapter extends LlmAdapter {
   }
 
   /**
-   * Bind the request to its source and return the Host's own route key.
+   * Resolve a borrower-facing id to its source and the Host's route key.
    *
-   * Also pins `active`, so every later call on this stream (`copyImage`,
-   * `open`, `drain`, `close`, failure text) addresses the same Host the model
-   * came from.
+   * Returns the transport instead of storing it on the instance: the adapter is
+   * shared by every Host, so a field would let two concurrent calls from
+   * different devices overwrite each other's target and route `close`/`drain`
+   * to the wrong Host.
    */
-  private resolveRoute(model: string): string | undefined {
+  private resolveRoute(model: string): { route: string; transport: BorrowTransport } | undefined {
     const hit = this.findQualified(model)
-    if (hit === undefined) {
-      // A bare route key with no matching catalog entry still names a route;
-      // keep the previous binding so a stale-catalog call fails with a
-      // Host-specific message rather than routing somewhere arbitrary.
-      return parseRouteKey(model) !== undefined ? model : undefined
-    }
-    this.active = hit.source
-    return hit.entry.id
+    if (hit !== undefined) return { route: hit.entry.id, transport: hit.source }
+    // A bare route key with no matching catalog entry still names a route; send
+    // it to the first source so the failure message names a real Host. Any other
+    // unknown id is a stale-catalog signal, answered by the caller.
+    const fallback = this.sources[0]
+    if (fallback === undefined) return undefined
+    return parseRouteKey(model) !== undefined ? { route: model, transport: fallback } : undefined
   }
 
   /**
@@ -383,8 +361,13 @@ export class RemoteModelAdapter extends LlmAdapter {
    * is the direct consequence of a request-scoped store, and it is why this map
    * lives on this method's stack rather than on the adapter.
    */
-  private async remapImageAttachments(messages: unknown[], streamId: string, signal?: AbortSignal): Promise<unknown[]> {
-    const copy = this.transport.copyImage?.bind(this.transport)
+  private async remapImageAttachments(
+    messages: unknown[],
+    streamId: string,
+    transport: BorrowTransport,
+    signal?: AbortSignal,
+  ): Promise<unknown[]> {
+    const copy = transport.copyImage?.bind(transport)
     if (copy === undefined) return messages
     // Fast path: most calls carry no image at all. Returning before any `await`
     // keeps cancellation timing identical to the previous behaviour, where an
@@ -458,15 +441,20 @@ export class RemoteModelAdapter extends LlmAdapter {
   }
 
   private async *streamOnce(options: GenerateOptions): AsyncIterable<StreamChunk> {
-    const route = this.resolveRoute(options.model)
-    if (route === undefined) {
-      // The local catalog no longer matches the lender's grants: ask for an
-      // immediate resync so the picker reflects reality on the next lookup.
-      this.transport.onStale?.('model-missing')
-      const gone = explainModelGone(this.transport.hostName, this.transport.hostId, options.model)
+    const resolved = this.resolveRoute(options.model)
+    if (resolved === undefined) {
+      // The catalog no longer carries this model. Report it as stale so the
+      // runtime resyncs, and name the Host in the message when one is known.
+      const referent = this.sources[0]
+      referent?.onStale?.('model-missing')
+      const gone = explainModelGone(referent?.hostName ?? REMOTE_HOST_PROVIDER_NAME, referent?.hostId ?? '', options.model)
       yield failureChunk(gone.code, gone.message)
       return
     }
+    // Every later call in this stream — image remap, open, drain, close, error
+    // text — must address the Host this model came from. Holding it in a local
+    // keeps concurrent calls from different Hosts from overwriting each other.
+    const { route, transport } = resolved
 
     const streamId = nextStreamId()
     const signal = options.signal
@@ -477,7 +465,7 @@ export class RemoteModelAdapter extends LlmAdapter {
     // cancel cannot double-send the Host-side release.
     let closePromise: Promise<void> | undefined
     const requestClose = (): Promise<void> => {
-      closePromise ??= this.transport.close(streamId).catch(() => undefined)
+      closePromise ??= transport.close(streamId).catch(() => undefined)
       return closePromise
     }
     const onAbort = (): void => {
@@ -499,11 +487,11 @@ export class RemoteModelAdapter extends LlmAdapter {
       if (code === 'INVALID_MESSAGE' || code === 'UNSUPPORTED_CONTENT') {
         return failureChunk(code, message)
       }
-      const failure = explainHostRejection(error, this.transport.hostName, this.transport.hostId, route)
+      const failure = explainHostRejection(error, transport.hostName, transport.hostId, route)
       if (failure.code === 'BORROW_NOT_CONNECTED') {
-        this.transport.onStale?.('connection-failed')
+        transport.onStale?.('connection-failed')
       } else if (duringOpen && (failure.code === 'BORROW_NOT_LENT' || failure.code === 'BORROW_MODEL_GONE')) {
-        this.transport.onStale?.('model-missing')
+        transport.onStale?.('model-missing')
       }
       return failureChunk(failure.code, failure.message)
     }
@@ -515,7 +503,7 @@ export class RemoteModelAdapter extends LlmAdapter {
       // awaiting it unconditionally would delay `open` by a microtask and change
       // how a cancellation arriving during `open` is observed.
       messages = hadRetainedImages
-        ? await this.remapImageAttachments(options.messages as unknown[], streamId, signal)
+        ? await this.remapImageAttachments(options.messages as unknown[], streamId, transport, signal)
         : options.messages as unknown[]
     } catch (error: unknown) {
       signal?.removeEventListener('abort', onAbort)
@@ -537,7 +525,7 @@ export class RemoteModelAdapter extends LlmAdapter {
         yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'The call was cancelled by the borrower.' } } }
         return
       }
-      await this.transport.open({
+      await transport.open({
         modelId: route,
         streamId,
         messages,
@@ -576,11 +564,11 @@ export class RemoteModelAdapter extends LlmAdapter {
 
         let batch: Awaited<ReturnType<BorrowTransport['drain']>>
         try {
-          batch = await this.transport.drain(streamId, 20_000)
+          batch = await transport.drain(streamId, 20_000)
         } catch (error: unknown) {
           if (aborted) continue
-          this.transport.onStale?.('connection-failed')
-          const failure = explainTransportFailure(error, this.transport.hostName, this.transport.hostId)
+          transport.onStale?.('connection-failed')
+          const failure = explainTransportFailure(error, transport.hostName, transport.hostId)
           yield failureChunk(failure.code, failure.message)
           return
         }
@@ -612,14 +600,14 @@ export class RemoteModelAdapter extends LlmAdapter {
         // synthesizing another would violate the one-finish invariant.
         if (batch.finished !== undefined) {
           if (batch.finished.reason === 'cancelled' && !terminalSeen && !aborted) {
-            const failure = explainStreamGone(this.transport.hostName, this.transport.hostId)
+            const failure = explainStreamGone(transport.hostName, transport.hostId)
             yield failureChunk(failure.code, failure.message)
           }
           if (batch.finished.reason === 'error') {
             // Log the code only: provider text and request content never go to
             // this machine's log just because they are forwarded to the UI.
             this.logger?.warn('model-share: borrower stream failed on the Host', {
-              hostId: this.transport.hostId,
+              hostId: transport.hostId,
               code: batch.finished.failure?.code ?? MODEL_SHARE_FAILURE_CODES.FAILED,
             })
             if (!terminalSeen) yield forwardedFailureChunk(batch.finished.failure)

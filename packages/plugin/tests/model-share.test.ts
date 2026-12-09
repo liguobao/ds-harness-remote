@@ -1832,6 +1832,102 @@ describe('policy hot reload', () => {
       stopSecond()
     }
   })
+
+  it('publishes the catalog on first registration and on every Host added later', async () => {
+    // Two ordering hazards in one test: the adapter has to own the Host's
+    // models *before* registration (otherwise the first publish is empty), and
+    // a later Host must republish (otherwise its models never appear).
+    const store = await temporaryStore()
+    await store.update(current => ({
+      ...current,
+      borrower: { sources: { 'host-1': { enabled: true }, 'host-2': { enabled: true } } },
+    }))
+    const publishes: string[][] = []
+    let registered: LlmAdapter | undefined
+    const llm: LlmRegistryLike = {
+      registerAdapter: (_providers, adapter) => {
+        registered = adapter
+        const handle = (() => undefined) as AdapterRegistrationHandle
+        handle.replace = () => { publishes.push(['replace']) }
+        return handle
+      },
+    }
+    const modelFor = (hostId: string) => [{ id: `p::${hostId}`, provider: 'p', model: hostId, name: hostId }]
+    const borrower = new BorrowerRuntime(llm, store)
+    try {
+      // First Host: the adapter must already list it when registration happens.
+      await borrower.refresh('host-1', 'One', {
+        hostId: 'host-1',
+        hostName: 'One',
+        list: async () => ({ enabled: true, models: modelFor('host-1') }),
+        open: async () => ({ streamId: 's' }),
+        drain: async () => ({ chunks: [], done: true, finished: { reason: 'stop' } }),
+        close: async () => undefined,
+      })
+      expect(registered).toBeDefined()
+      // Registration already saw the model, so the picker is never empty.
+      expect((await registered!.listModels(REMOTE_HOST_PROVIDER_ID)).map(entry => entry.id))
+        .toEqual(['host-1::p::host-1'])
+
+      // Second Host must trigger a republish so the new models surface.
+      await borrower.refresh('host-2', 'Two', {
+        hostId: 'host-2',
+        hostName: 'Two',
+        list: async () => ({ enabled: true, models: modelFor('host-2') }),
+        open: async () => ({ streamId: 's' }),
+        drain: async () => ({ chunks: [], done: true, finished: { reason: 'stop' } }),
+        close: async () => undefined,
+      })
+      expect(publishes.length).toBeGreaterThan(0)
+      expect((await registered!.listModels(REMOTE_HOST_PROVIDER_ID)).map(entry => entry.id))
+        .toEqual(['host-1::p::host-1', 'host-2::p::host-2'])
+    } finally {
+      borrower.close()
+    }
+  })
+
+  it('retries registration after a failed first attempt instead of giving up', async () => {
+    // A failed registration must not leave `aggregate` set without a handle,
+    // or every later attempt would skip registering and the provider would
+    // never exist.
+    const store = await temporaryStore()
+    await store.update(current => ({
+      ...current,
+      borrower: { sources: { 'host-1': { enabled: true } } },
+    }))
+    let attempts = 0
+    const llm: LlmRegistryLike = {
+      registerAdapter: () => {
+        attempts += 1
+        if (attempts === 1) throw new Error('registry unavailable')
+        const handle = (() => undefined) as AdapterRegistrationHandle
+        handle.replace = () => undefined
+        return handle
+      },
+    }
+    const transport = {
+      hostId: 'host-1',
+      hostName: 'One',
+      models: () => [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }],
+      list: async () => ({ enabled: true, models: [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }] }),
+      open: async () => ({ streamId: 's' }),
+      drain: async () => ({ chunks: [], done: true, finished: { reason: 'stop' } }),
+      close: async () => undefined,
+    }
+    const borrower = new BorrowerRuntime(llm, store)
+    try {
+      await borrower.refresh('host-1', 'One', transport)
+      expect(attempts).toBe(1)
+      // The failed attempt must not be recorded as registered.
+      expect(borrower.activeHosts()).toEqual([])
+      // A retry registers for real.
+      await borrower.refresh('host-1', 'One', transport)
+      expect(attempts).toBe(2)
+      expect(borrower.activeHosts()).toEqual(['host-1'])
+    } finally {
+      borrower.close()
+    }
+  })
 })
 
 describe('borrower sync rounds', () => {
@@ -1996,6 +2092,67 @@ describe('borrowed model catalog', () => {
     // A qualified id still resolves to exactly one Host.
     const resolved = await adapter.resolveModel('remote-host', 'host-b::p::m')
     expect(resolved.id).toBe('host-b::p::m')
+  })
+
+  it('routes concurrent streams from different Hosts to their own Host', async () => {
+    // One adapter serves every device, so the target must be request-local. When
+    // it lived on a field, stream A opening on Host A and then awaiting let
+    // stream B overwrite the target, and A's `close`/`drain` went to B — which
+    // never had that stream, leaking A's concurrency slot.
+    const { RemoteModelAdapter } = await import('../src/model-share/adapter.js')
+    const calls: string[] = []
+    const source = (hostId: string) => {
+      const models = [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }]
+      let finishOpen!: () => void
+      return {
+        hostId,
+        hostName: hostId,
+        models: () => models,
+        list: async () => ({ enabled: true, models }),
+        // `open` parks until released, which is exactly the window where the
+        // old implementation lost the binding.
+        open: async (request: { streamId: string }) => {
+          calls.push(`${hostId}:open:${request.streamId}`)
+          await new Promise<void>(resolve => { finishOpen = resolve })
+          return { streamId: request.streamId }
+        },
+        drain: async (streamId: string) => {
+          calls.push(`${hostId}:drain:${streamId}`)
+          return { chunks: [{ type: 'finish', reason: { kind: 'stop' } }], done: true, finished: { reason: 'stop' } }
+        },
+        close: async (streamId: string) => { calls.push(`${hostId}:close:${streamId}`) },
+        releaseOpen: () => finishOpen(),
+      }
+    }
+    const a = source('host-a')
+    const b = source('host-b')
+    const adapter = new RemoteModelAdapter([a, b])
+
+    const drainOf = async (model: string) => {
+      for await (const _chunk of adapter.stream({
+        provider: 'remote-host', model, messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+      } as never)) { /* drain */ }
+    }
+
+    // Start A, let it park inside `open`, then run B to completion.
+    const pendingA = drainOf('host-a::p::m')
+    await vi.waitFor(() => expect(calls.some(call => call.startsWith('host-a:open'))).toBe(true))
+    const pendingB = drainOf('host-b::p::m')
+    await vi.waitFor(() => expect(calls.some(call => call.startsWith('host-b:open'))).toBe(true))
+
+    // Release both. Each stream must be drained by the Host it opened on.
+    a.releaseOpen()
+    b.releaseOpen()
+    await Promise.all([pendingA, pendingB])
+
+    const opened = calls.filter(call => call.includes(':open:'))
+    expect(opened).toHaveLength(2)
+    for (const entry of opened) {
+      const [hostId, , streamId] = entry.split(':')
+      // The drain for that stream id must go back to the same Host.
+      const drain = calls.find(call => call.includes(':drain:') && call.endsWith(streamId!))
+      expect(drain).toBe(`${hostId}:drain:${streamId}`)
+    }
   })
 })
 

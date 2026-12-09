@@ -100998,25 +100998,6 @@ var RemoteModelAdapter = class extends LlmAdapter {
    */
   sources;
   /**
-   * The transport serving the request in flight.
-   *
-   * Everything downstream (`open`, `drain`, `close`, failure messages) belongs
-   * to one Host, and which one is only known once the model id is resolved. The
-   * caller sets it before touching those paths; single-source setups keep the
-   * first transport throughout.
-   */
-  active;
-  /**
-   * Transport for the request in flight.
-   *
-   * Falls back to the first source so a single-Host setup behaves exactly as
-   * before, and so read-only catalog calls always have something to answer
-   * with before a model has been resolved.
-   */
-  get transport() {
-    return this.active ?? this.sources[0];
-  }
-  /**
    * Attach or refresh one Host's transport.
    *
    * Called on every sync with the Host's current transport, replacing any
@@ -101032,7 +101013,6 @@ var RemoteModelAdapter = class extends LlmAdapter {
   removeSource(hostId) {
     const index = this.sources.findIndex((source) => source.hostId === hostId);
     if (index !== -1) this.sources.splice(index, 1);
-    if (this.active?.hostId === hostId) this.active = void 0;
   }
   /**
    * Every borrowed source collapses into one provider.
@@ -101109,19 +101089,19 @@ var RemoteModelAdapter = class extends LlmAdapter {
     };
   }
   /**
-   * Bind the request to its source and return the Host's own route key.
+   * Resolve a borrower-facing id to its source and the Host's route key.
    *
-   * Also pins `active`, so every later call on this stream (`copyImage`,
-   * `open`, `drain`, `close`, failure text) addresses the same Host the model
-   * came from.
+   * Returns the transport instead of storing it on the instance: the adapter is
+   * shared by every Host, so a field would let two concurrent calls from
+   * different devices overwrite each other's target and route `close`/`drain`
+   * to the wrong Host.
    */
   resolveRoute(model) {
     const hit = this.findQualified(model);
-    if (hit === void 0) {
-      return parseRouteKey(model) !== void 0 ? model : void 0;
-    }
-    this.active = hit.source;
-    return hit.entry.id;
+    if (hit !== void 0) return { route: hit.entry.id, transport: hit.source };
+    const fallback = this.sources[0];
+    if (fallback === void 0) return void 0;
+    return parseRouteKey(model) !== void 0 ? { route: model, transport: fallback } : void 0;
   }
   /**
    * Send the images this call still needs and rewrite their references.
@@ -101142,8 +101122,8 @@ var RemoteModelAdapter = class extends LlmAdapter {
    * is the direct consequence of a request-scoped store, and it is why this map
    * lives on this method's stack rather than on the adapter.
    */
-  async remapImageAttachments(messages, streamId, signal) {
-    const copy = this.transport.copyImage?.bind(this.transport);
+  async remapImageAttachments(messages, streamId, transport, signal) {
+    const copy = transport.copyImage?.bind(transport);
     if (copy === void 0) return messages;
     if (!messages.some(hasRetainedImage)) return messages;
     const sent = /* @__PURE__ */ new Map();
@@ -101205,20 +101185,22 @@ var RemoteModelAdapter = class extends LlmAdapter {
     yield* this.streamOnce(options);
   }
   async *streamOnce(options) {
-    const route = this.resolveRoute(options.model);
-    if (route === void 0) {
-      this.transport.onStale?.("model-missing");
-      const gone = explainModelGone(this.transport.hostName, this.transport.hostId, options.model);
+    const resolved = this.resolveRoute(options.model);
+    if (resolved === void 0) {
+      const referent = this.sources[0];
+      referent?.onStale?.("model-missing");
+      const gone = explainModelGone(referent?.hostName ?? REMOTE_HOST_PROVIDER_NAME, referent?.hostId ?? "", options.model);
       yield failureChunk(gone.code, gone.message);
       return;
     }
+    const { route, transport } = resolved;
     const streamId = nextStreamId();
     const signal = options.signal;
     let aborted2 = signal?.aborted === true;
     let opened = false;
     let closePromise;
     const requestClose = () => {
-      closePromise ??= this.transport.close(streamId).catch(() => void 0);
+      closePromise ??= transport.close(streamId).catch(() => void 0);
       return closePromise;
     };
     const onAbort = () => {
@@ -101236,18 +101218,18 @@ var RemoteModelAdapter = class extends LlmAdapter {
       if (code === "INVALID_MESSAGE" || code === "UNSUPPORTED_CONTENT") {
         return failureChunk(code, message);
       }
-      const failure4 = explainHostRejection(error62, this.transport.hostName, this.transport.hostId, route);
+      const failure4 = explainHostRejection(error62, transport.hostName, transport.hostId, route);
       if (failure4.code === "BORROW_NOT_CONNECTED") {
-        this.transport.onStale?.("connection-failed");
+        transport.onStale?.("connection-failed");
       } else if (duringOpen && (failure4.code === "BORROW_NOT_LENT" || failure4.code === "BORROW_MODEL_GONE")) {
-        this.transport.onStale?.("model-missing");
+        transport.onStale?.("model-missing");
       }
       return failureChunk(failure4.code, failure4.message);
     };
     const hadRetainedImages = options.messages.some(hasRetainedImage);
     let messages;
     try {
-      messages = hadRetainedImages ? await this.remapImageAttachments(options.messages, streamId, signal) : options.messages;
+      messages = hadRetainedImages ? await this.remapImageAttachments(options.messages, streamId, transport, signal) : options.messages;
     } catch (error62) {
       signal?.removeEventListener("abort", onAbort);
       if (hadRetainedImages) void requestClose();
@@ -101264,7 +101246,7 @@ var RemoteModelAdapter = class extends LlmAdapter {
         yield { type: "finish", reason: { kind: "aborted", failure: { code: "ABORTED", message: "The call was cancelled by the borrower." } } };
         return;
       }
-      await this.transport.open({
+      await transport.open({
         modelId: route,
         streamId,
         messages,
@@ -101301,11 +101283,11 @@ var RemoteModelAdapter = class extends LlmAdapter {
         }
         let batch;
         try {
-          batch = await this.transport.drain(streamId, 2e4);
+          batch = await transport.drain(streamId, 2e4);
         } catch (error62) {
           if (aborted2) continue;
-          this.transport.onStale?.("connection-failed");
-          const failure4 = explainTransportFailure(error62, this.transport.hostName, this.transport.hostId);
+          transport.onStale?.("connection-failed");
+          const failure4 = explainTransportFailure(error62, transport.hostName, transport.hostId);
           yield failureChunk(failure4.code, failure4.message);
           return;
         }
@@ -101328,12 +101310,12 @@ var RemoteModelAdapter = class extends LlmAdapter {
         }
         if (batch.finished !== void 0) {
           if (batch.finished.reason === "cancelled" && !terminalSeen && !aborted2) {
-            const failure4 = explainStreamGone(this.transport.hostName, this.transport.hostId);
+            const failure4 = explainStreamGone(transport.hostName, transport.hostId);
             yield failureChunk(failure4.code, failure4.message);
           }
           if (batch.finished.reason === "error") {
             this.logger?.warn("model-share: borrower stream failed on the Host", {
-              hostId: this.transport.hostId,
+              hostId: transport.hostId,
               code: batch.finished.failure?.code ?? MODEL_SHARE_FAILURE_CODES.FAILED
             });
             if (!terminalSeen) yield forwardedFailureChunk(batch.finished.failure);
@@ -101615,14 +101597,17 @@ var BorrowerRuntime = class {
       }
     };
     try {
-      let aggregate = this.aggregate;
-      if (aggregate === void 0) {
-        aggregate = new RemoteModelAdapter([], this.logger);
-        this.aggregate = aggregate;
-        const handle = this.llm.registerAdapter([REMOTE_HOST_PROVIDER_ID], aggregate);
+      const existingAggregate = this.aggregate;
+      if (existingAggregate === void 0) {
+        const fresh = new RemoteModelAdapter([], this.logger);
+        fresh.addSource(bound);
+        const handle = this.llm.registerAdapter([REMOTE_HOST_PROVIDER_ID], fresh);
+        this.aggregate = fresh;
         this.aggregateHandle = handle;
+      } else {
+        existingAggregate.addSource(bound);
+        this.republishCatalog();
       }
-      aggregate.addSource(bound);
       this.registered.set(hostId, { handle: this.aggregateHandle, models: holder.models, holder, transport });
       this.states.set(hostId, { outcome: "registered" });
       this.logger?.info("model-share: borrower provider registered", {
