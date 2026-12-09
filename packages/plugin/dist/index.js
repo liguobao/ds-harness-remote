@@ -80417,6 +80417,7 @@ var replayableReads = /* @__PURE__ */ new Set([
   "session/projections",
   "session/search",
   "session/modelCatalog",
+  "models/catalog",
   "sessionReferenceResolver/candidates",
   "settings/describe",
   "skills/list",
@@ -85378,7 +85379,8 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
           return business(await this.agentPresetsList());
         case "agentPresets/select":
           return business(await this.agentPresetSelect(args, signal));
-        case "session/modelCatalog": {
+        case "session/modelCatalog":
+        case "models/catalog": {
           const sessionId = await this.preferredSessionId();
           const catalog = modelCatalog(this.backend);
           if (!sessionId) return business(success2(catalog));
@@ -85404,6 +85406,7 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
           return business(success2({ preset }));
         }
         case "session/initializeDefaultModel":
+        case "models/initializeDefaultModel":
           return business(success2(void 0));
         case "session/canOpenWorkspacePath":
           return business(this.selectedWorkspaceId !== void 0);
@@ -90950,6 +90953,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
         case "session/attachment":
           return business2(await this.attachment(requestArg(args), signal));
         case "session/modelCatalog":
+        case "models/catalog":
           return business2(success2(modelCatalog2(await this.models(signal))));
         case "session/models": {
           const sessionId = requiredString2(requestArg(args).sessionId, "sessionId");
@@ -123236,6 +123240,7 @@ var SESSION_LIST_INVALIDATING_ENDPOINTS = /* @__PURE__ */ new Set([
   "session/selectModel",
   "session/selectPermission",
   "session/initializeDefaultModel",
+  "models/initializeDefaultModel",
   "agentPresets/select",
   "agentTeams/setEnabled",
   "commands/execute",
@@ -123285,6 +123290,8 @@ var HARNESS_REMOTE_ALLOWLIST = [
   "messageFeedback/delete",
   "messageFeedback/list",
   "messageFeedback/put",
+  "models/catalog",
+  "models/initializeDefaultModel",
   "pluginInventory/list",
   "pluginManager/listBundles",
   "pluginManager/listPlugins",
@@ -123380,11 +123387,15 @@ var OFFICE_RENDER_ENDPOINTS = /* @__PURE__ */ new Set([
   "officeToPdf/render",
   "officeKit/render"
 ]);
-var OFFICE_FALLBACK_ENDPOINT = /* @__PURE__ */ new Map([
+var ENDPOINT_FALLBACK = /* @__PURE__ */ new Map([
   ["officeKit/generation", "officeToPdf/generation"],
   ["officeToPdf/generation", "officeKit/generation"],
   ["officeKit/render", "officeToPdf/render"],
-  ["officeToPdf/render", "officeKit/render"]
+  ["officeToPdf/render", "officeKit/render"],
+  ["session/modelCatalog", "models/catalog"],
+  ["models/catalog", "session/modelCatalog"],
+  ["session/initializeDefaultModel", "models/initializeDefaultModel"],
+  ["models/initializeDefaultModel", "session/initializeDefaultModel"]
 ]);
 var MAX_READ_BYTES2 = 4 * 1024 * 1024;
 var LOCAL_TIME = /^\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?$/u;
@@ -123597,7 +123608,7 @@ var HarnessRemoteBridge = class {
         dispatchedInvalidatingCall = true;
       }
       let sessionListLookup;
-      let nativeResult = params.endpoint === "commands/execute" ? await dispatchCommandForHost(this.gateway, params.payload, signal, this.harnessVersion) : this.terminalCarrier !== void 0 && (params.endpoint === "terminal/write" || params.endpoint === "terminal/resize") ? await this.terminalCarrier.call(params.endpoint, nativePayload, signal) : params.endpoint === "session/list" && this.sessionListCache !== void 0 && isDefaultSessionListPayload(nativePayload) ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal)).result : await this.dispatchWithOfficeFallback(params.endpoint, nativePayload, signal);
+      let nativeResult = params.endpoint === "commands/execute" ? await dispatchCommandForHost(this.gateway, params.payload, signal, this.harnessVersion) : this.terminalCarrier !== void 0 && (params.endpoint === "terminal/write" || params.endpoint === "terminal/resize") ? await this.terminalCarrier.call(params.endpoint, nativePayload, signal) : params.endpoint === "session/list" && this.sessionListCache !== void 0 && isDefaultSessionListPayload(nativePayload) ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal)).result : await this.dispatchWithEndpointFallback(params.endpoint, nativePayload, signal);
       if (promptSessionId !== void 0 && !nativeResult.ok) {
         this.turnDiff?.onTurnEnded(promptSessionId, "failed");
       }
@@ -123690,8 +123701,8 @@ var HarnessRemoteBridge = class {
       clearTimeout(timer2);
     }
   }
-  async dispatchWithOfficeFallback(endpoint, nativePayload, signal) {
-    const fallbackEndpoint = OFFICE_FALLBACK_ENDPOINT.get(endpoint);
+  async dispatchWithEndpointFallback(endpoint, nativePayload, signal) {
+    const fallbackEndpoint = ENDPOINT_FALLBACK.get(endpoint);
     if (fallbackEndpoint === void 0) {
       return this.gateway.dispatch(endpoint, nativePayload, signal);
     }
