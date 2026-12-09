@@ -32,7 +32,18 @@ import type { WorkspaceGitTurnSummary } from '@dsh-remote/protocol'
 import { fetchWorkspaceGitTurns } from '../services/workspace-git'
 import { isAcpManagedBackend, workspaceStableKey } from '../lib/workspace-key'
 import { strings } from '../locales/i18n'
+import { applyInboundShareToComposer } from '../services/inbound-share-apply'
+import {
+  confirmInboundShareSession,
+  consumePendingInboundShare,
+  getInboundSharePickState,
+  getPendingInboundShare,
+  subscribeInboundShare,
+  subscribeInboundSharePick,
+  type InboundSharePickPhase,
+} from '../services/inbound-share'
 import { sessionPermissions } from '../services/session-permissions'
+import { sessionImageLimits } from './chat-images'
 import type { CustomPrompt } from '../services/storage'
 import { BUILT_IN_PROMPTS } from '../services/storage'
 import type { ChatSection } from '../state/message-helpers'
@@ -293,6 +304,8 @@ export function ChatScreen({
   onOpenAbout,
   botMode = false,
   externalOpenRevision,
+  inboundSharePickRevision,
+  inboundSharePickPhase = 'idle',
   botConversationId,
   onBotModeChange,
   onSelectBot,
@@ -310,6 +323,8 @@ export function ChatScreen({
   onOpenAbout?: () => void
   botMode?: boolean
   externalOpenRevision?: number
+  inboundSharePickRevision?: number
+  inboundSharePickPhase?: InboundSharePickPhase
   botConversationId?: string
   onBotModeChange?: (botMode: boolean) => void
   onSelectBot?: (id?: string) => void
@@ -382,12 +397,20 @@ export function ChatScreen({
     setSessionsOpen(false)
   }, [externalOpenRevision])
 
+  // Inbound share forces the session picker; do not auto-apply to the current chat.
+  useEffect(() => {
+    if (inboundSharePickRevision === undefined) return
+    if (inboundSharePickPhase !== 'pick-session') return
+    setSessionsOpen(true)
+    setDrawerEntrance('immediate')
+  }, [inboundSharePickRevision, inboundSharePickPhase])
+
   // splitNav (from useResponsiveLayout) keeps the session list visible beside
   // the conversation. Short landscape phone windows stay single-pane; a wide
   // tablet keeps the split even while the IME reduces the window height.
   useEffect(() => {
-    if (splitNav) setSessionsOpen(false)
-  }, [splitNav])
+    if (splitNav && inboundSharePickPhase !== 'pick-session') setSessionsOpen(false)
+  }, [splitNav, inboundSharePickPhase])
 
   const prevOverlayDrawerOpenRef = useRef(sessionsOpen && !splitNav)
   useEffect(() => {
@@ -474,6 +497,9 @@ export function ChatScreen({
   const handleDrawerSelect = useCallback(async (next: RemoteSession) => {
     const seq = ++selectRequestSeqRef.current
     if (splitNavRef.current) markConversationChosen()
+    if (getInboundSharePickState().phase === 'pick-session') {
+      confirmInboundShareSession(next.sessionId)
+    }
     const pending = useAppStore.getState().openSession(next)
     onBotModeChangeRef.current?.(false)
     const visible = useAppStore.getState().selectedSession?.sessionId === next.sessionId
@@ -484,6 +510,24 @@ export function ChatScreen({
       scheduleOverlayDrawerClose(seq)
     }
   }, [markConversationChosen, scheduleOverlayDrawerClose])
+
+  const handleInboundShareApplied = useCallback(() => {
+    markConversationChosen()
+    if (!splitNavRef.current) setSessionsOpen(false)
+  }, [markConversationChosen])
+
+  // New conversations created from the drawer also count as an explicit share target.
+  useEffect(() => {
+    if (inboundSharePickPhase !== 'pick-session') return
+    return useAppStore.subscribe((state, previous) => {
+      const nextId = state.selectedSession?.sessionId
+      const prevId = previous.selectedSession?.sessionId
+      if (nextId === undefined || nextId === prevId) return
+      if (getInboundSharePickState().phase !== 'pick-session') return
+      if (getPendingInboundShare() === undefined) return
+      confirmInboundShareSession(nextId)
+    })
+  }, [inboundSharePickPhase])
 
   const openLink = useCallback((href: string) => {
     // 1. Session reference navigation: dsh-session:<base64url>
@@ -662,6 +706,7 @@ export function ChatScreen({
                   suppressAutoSelect={suppressAutoSelect}
                   splitNav={splitNav}
                   sessionsOpen={sessionsOpen}
+                  onInboundShareApplied={handleInboundShareApplied}
                   drawerOpenRef={drawerOpenRef}
                   drawerBackRef={drawerBackRef}
                   cancelScrollRef={cancelScrollRef}
@@ -712,6 +757,7 @@ interface ChatConversationPaneProps {
   suppressAutoSelect: boolean
   splitNav: boolean
   sessionsOpen: boolean
+  onInboundShareApplied: () => void
   drawerOpenRef: RefObject<boolean>
   drawerBackRef: RefObject<(() => boolean) | undefined>
   cancelScrollRef: MutableRefObject<(() => void) | undefined>
@@ -733,6 +779,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   suppressAutoSelect,
   splitNav,
   sessionsOpen,
+  onInboundShareApplied,
   drawerOpenRef,
   drawerBackRef,
   cancelScrollRef,
@@ -949,6 +996,75 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const { attachmentPicking, pickImages, takePhoto, pickFiles } = useChatAttachments({
     session, memoryKey, images, setImages, stagedFiles, setStagedFiles, sessionGenerationRef,
   })
+  const stagedFilesRef = useRef(stagedFiles)
+  stagedFilesRef.current = stagedFiles
+  const applyDraftRef = useRef(applyDraft)
+  applyDraftRef.current = applyDraft
+  const setImagesRef = useRef(setImages)
+  setImagesRef.current = setImages
+  const onInboundShareAppliedRef = useRef(onInboundShareApplied)
+  onInboundShareAppliedRef.current = onInboundShareApplied
+  const inboundShareApplyingRef = useRef(false)
+  // Apply inbound share only after the user confirms a session (never the ambient chat).
+  // Keep deps to session identity only: setImages/applyDraft are re-created each render and
+  // must not abort an in-flight apply after consume (that dropped staged file chips).
+  useEffect(() => {
+    if (session === undefined) return
+    const targetSessionId = session.sessionId
+    const targetMemoryKey = memoryKey
+    let active = true
+    const applyPending = async () => {
+      if (inboundShareApplyingRef.current) return
+      const pick = getInboundSharePickState()
+      const pending = getPendingInboundShare()
+      if (pending === undefined) return
+      if (pick.applySessionId === undefined || pick.applySessionId !== targetSessionId) return
+      const liveSession = useAppStore.getState().selectedSession
+      if (liveSession === undefined || liveSession.sessionId !== targetSessionId) return
+      inboundShareApplyingRef.current = true
+      try {
+        const taken = consumePendingInboundShare()
+        if (taken === undefined) return
+        const canAttachImages = sessionImageLimits(liveSession) !== undefined
+          || liveSession.backend === 'antigravity' || liveSession.backend === 'hermes'
+          || liveSession.backend === 'kimi' || liveSession.backend === 'codex'
+        const transport = useAppStore.getState().connection.stats
+        const currentDraft = useBrowseMemory.getState().entries[targetMemoryKey]?.draft ?? ''
+        const currentImages = useBrowseMemory.getState().entries[targetMemoryKey]?.images ?? EMPTY_IMAGES
+        const currentFiles = stagedFilesRef.current
+        const result = await applyInboundShareToComposer({
+          payload: taken,
+          session: liveSession,
+          draft: currentDraft,
+          images: currentImages,
+          stagedFiles: currentFiles,
+          transportMode: transport.mode,
+          memberRelayUpload: transport.memberRelayUpload,
+          canAttachImages,
+        })
+        // Commit even if this effect instance was superseded by a re-render; only drop
+        // when the user has moved to a different conversation.
+        if (useAppStore.getState().selectedSession?.sessionId !== targetSessionId) return
+        if (result.draft !== currentDraft) applyDraftRef.current(result.draft)
+        if (result.images !== currentImages) setImagesRef.current(result.images)
+        if (result.stagedFiles !== currentFiles) setStagedFiles(result.stagedFiles)
+        if (result.applied) {
+          onInboundShareAppliedRef.current()
+          requestAnimationFrame(() => composerInputRef.current?.focus())
+        }
+      } finally {
+        inboundShareApplyingRef.current = false
+      }
+    }
+    void applyPending()
+    const stopShare = subscribeInboundShare(() => { if (active) void applyPending() })
+    const stopPick = subscribeInboundSharePick(() => { if (active) void applyPending() })
+    return () => {
+      active = false
+      stopShare()
+      stopPick()
+    }
+  }, [session?.sessionId, memoryKey, composerInputRef])
   const [plusMenuOpen, setPlusMenuOpen] = useState(false)
   const plusMenuActions = useRef(createModalActionQueue(Platform.OS === 'ios')).current
   useEffect(() => () => plusMenuActions.cancel(), [plusMenuActions])

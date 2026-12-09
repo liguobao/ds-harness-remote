@@ -73,18 +73,21 @@ export function shouldHideSplashScreen(params: {
 
 /**
  * Suppress ChatScreen's automatic session selection while a host connection is
- * in flight, a deep-link/resume session is being resolved, or the user is in
- * DS-Bot mode. Allowing auto-select during `connecting` picks a stale cached
- * session before the live catalog arrives and blocks live history loading.
+ * in flight, a deep-link/resume session is being resolved, the user is in
+ * DS-Bot mode, or an inbound share is waiting for an explicit session pick.
+ * Allowing auto-select during `connecting` picks a stale cached session before
+ * the live catalog arrives and blocks live history loading.
  */
 export function shouldSuppressAutoSessionSelect(params: {
   botMode: boolean
   routeName: AppRoute['name']
   connectionPhase: ConnectionPhaseLike
   resolvingKnownSession: boolean
+  inboundSharePickSession?: boolean
 }): boolean {
   if (params.botMode) return true
   if (params.resolvingKnownSession) return true
+  if (params.inboundSharePickSession) return true
   if (params.routeName === 'connecting') return true
   if (params.connectionPhase === 'connecting' || params.connectionPhase === 'reconnecting') {
     return true

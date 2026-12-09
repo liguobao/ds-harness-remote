@@ -3,18 +3,19 @@
     "name": "DSH Remote",
     "slug": "dsh-remote",
     "scheme": "dshremote",
-    "version": "0.6.10",
+    "version": "0.6.12",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "io.github.liguobao.dshremote",
-      "versionCode": 78,
+      "versionCode": 80,
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "android.permission.REQUEST_INSTALL_PACKAGES",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_AUDIO",
         "android.permission.INTERNET"
       ],
       "blockedPermissions": [
@@ -24,7 +25,29 @@
         "backgroundColor": "#111C32",
         "foregroundImage": "./assets/android-icon-foreground-adaptive.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "intentFilters": [
+        {
+          "action": "SEND",
+          "category": ["DEFAULT"],
+          "data": [
+            { "mimeType": "text/*" },
+            { "mimeType": "image/*" },
+            { "mimeType": "audio/*" },
+            { "mimeType": "*/*" }
+          ]
+        },
+        {
+          "action": "SEND_MULTIPLE",
+          "category": ["DEFAULT"],
+          "data": [
+            { "mimeType": "text/*" },
+            { "mimeType": "image/*" },
+            { "mimeType": "audio/*" },
+            { "mimeType": "*/*" }
+          ]
+        }
+      ]
     },
     "plugins": [
       "./plugins/with-remote-foreground-service",
