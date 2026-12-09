@@ -122863,10 +122863,17 @@ var HarnessRemoteBridge = class {
       };
     }
     if (["settings/update", "settings/replace", "settings/mutate"].includes(params.endpoint)) {
-      const args = requestArgs(params.payload);
+      const args = parseStrictArgsEnvelope(params.payload, "Invalid settings mutation request.");
+      if (Object.hasOwn(args, "request") || Object.hasOwn(args, "_request")) {
+        throw new RpcError("INVALID_MESSAGE", "Invalid settings mutation request.");
+      }
+      if (typeof args.ns !== "string" || args.ns.length === 0) {
+        throw new RpcError("INVALID_MESSAGE", "Invalid settings mutation request.");
+      }
       if (args.ns === "ds-harness-remote" || args.ns === "dsh-remote") {
         throw new RpcError("PERMISSION_DENIED", "Remote access settings can only be changed locally on the Host.");
       }
+      params = { ...params, payload: { args } };
     }
     await this.checkPluginManagement(params.endpoint, params.payload);
     const reservation = params.endpoint.startsWith("terminal/") ? this.terminal.check(params.endpoint, params.payload) : void 0;
@@ -122889,16 +122896,22 @@ var HarnessRemoteBridge = class {
       return { ok: true, value: true };
     }
     if (params.endpoint === "directoryPicker/createDirectory") {
-      const { path, name: name2 } = requestArgs(params.payload);
-      return { ok: true, value: await createHostChildDirectory(path, name2) };
+      const args = parseStrictArgsEnvelope(params.payload, "Invalid parent path or folder name.");
+      const keys = Reflect.ownKeys(args);
+      if (keys.length !== 2 || !Object.hasOwn(args, "path") || !Object.hasOwn(args, "name")) {
+        throw new RpcError("INVALID_MESSAGE", "Invalid parent path or folder name.");
+      }
+      return { ok: true, value: await createHostChildDirectory(args.path, args.name) };
     }
     if (params.endpoint === "workspace/create") {
-      const request2 = requestArgs(params.payload);
+      const request2 = parseStrictRequestEnvelope(params.payload, "Invalid workspace creation request.");
+      params = { ...params, payload: { args: { request: request2 } } };
       const folder = typeof request2.path === "string" ? request2.path : "";
       await ensureHostWorkspaceDirectory(folder);
     }
     if (params.endpoint === "session/create") {
-      const request2 = requestArgs(params.payload);
+      const request2 = parseStrictRequestEnvelope(params.payload, "Invalid session creation request.");
+      params = { ...params, payload: { args: { request: request2 } } };
       const workspaceId = typeof request2.workspaceId === "string" ? request2.workspaceId.trim() : "";
       const hasRawCwd = request2.cwd !== void 0 && request2.cwd !== null;
       const rawCwd = typeof request2.cwd === "string" ? request2.cwd : void 0;
@@ -122931,7 +122944,7 @@ var HarnessRemoteBridge = class {
           throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "authority-unavailable");
         }
         nativePayload = search;
-      } else if ((WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint)) && isMessageFilePath(requestArgs(nativePayload).path)) {
+      } else if ((WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint)) && isMessageFilePath(typertArgsEnvelope(record13(nativePayload)).path)) {
         nativePayload = await this.resolveMessageFilePayload(nativePayload, params.endpoint, signal);
       } else if (this.resolveWorkspaceRoot !== void 0 && (WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint) || params.endpoint === "workspaceFiles/list")) {
         nativePayload = await this.assertNativeWorkspaceFileCall(params.endpoint, nativePayload, signal);
@@ -122962,7 +122975,7 @@ var HarnessRemoteBridge = class {
         if (sessionId !== void 0) this.messageFiles.observe(sessionId, nativeResult.value);
       }
       if (params.endpoint === "$events/result" && nativeResult.ok && this.forwardedEventsObserver?.onEventResult !== void 0) {
-        const args = requestArgs(params.payload);
+        const args = typertArgsEnvelope(record13(params.payload));
         const eventId = typeof args.eventId === "string" && args.eventId.length > 0 ? args.eventId : void 0;
         const outcomeKind = isRecord32(args.outcome) && typeof args.outcome.kind === "string" ? args.outcome.kind : void 0;
         if (eventId !== void 0) {
@@ -123016,7 +123029,7 @@ var HarnessRemoteBridge = class {
         this.turnDiff?.onTurnEnded(promptSessionId, "failed");
       }
       if (reservation !== void 0) this.terminal.result(params.endpoint, params.payload, { ok: false, error: { code: "FAILED", message: "", details: {} } }, reservation);
-      if (params.endpoint === "directoryPicker/list") {
+      if (params.endpoint === "directoryPicker/list" && !(error62 instanceof RpcError)) {
         const result = await this.directoryList(params.payload, signal);
         this.logger?.debug("harness remote call ok", {
           endpoint: params.endpoint,
@@ -123081,7 +123094,7 @@ var HarnessRemoteBridge = class {
         error: { code: "FEATURE_NOT_SUPPORTED", message: "This Host does not expose the schedule service.", details: {} }
       };
     }
-    const args = requestArgs(payload);
+    const args = parseStrictRequestEnvelope(payload, "Invalid reminder request.");
     const selectors = ["after_seconds", "at", "every_seconds", "daily", "weekly", "cron"].filter((key) => args[key] !== void 0);
     if (selectors.length !== 1) {
       return {
@@ -123118,9 +123131,12 @@ var HarnessRemoteBridge = class {
     }
   }
   async directoryList(payload, signal) {
-    const args = requestArgs(payload);
-    const params = directoryListSchema.parse(args);
-    return { ok: true, value: { ...await listRemoteDirectory(params.path, signal), canCreateDirectory: true } };
+    const args = parseStrictArgsEnvelope(payload, "Invalid directory listing request.");
+    const parsed = directoryListSchema.safeParse(args);
+    if (!parsed.success) {
+      throw new RpcError("INVALID_MESSAGE", "Invalid directory listing request.");
+    }
+    return { ok: true, value: { ...await listRemoteDirectory(parsed.data.path, signal), canCreateDirectory: true } };
   }
   openTransfer(input4) {
     return this.transfers.open(transferOpenSchema3.parse(input4));
@@ -123135,7 +123151,7 @@ var HarnessRemoteBridge = class {
     return this.transfers.encodeResponse(params.transferId, response, this.completeWorkspaceResponseGuard(request2, response));
   }
   completeWorkspaceResponseGuard(request2, response) {
-    if (request2.endpoint !== "workspaceFiles/readBytes" || !isCompleteWorkspaceRead2(requestArgs(request2.payload)) || !response.ok || !isJsonRecord(response.value)) return;
+    if (request2.endpoint !== "workspaceFiles/readBytes" || !isCompleteWorkspaceRead2(typertArgsEnvelope(record13(request2.payload))) || !response.ok || !isJsonRecord(response.value)) return;
     const { data: data2 } = response.value;
     if (typeof data2 !== "string" && !isBinary(data2)) return;
     const bytes = typeof data2 === "string" ? Buffer.byteLength(data2, "base64") : data2.byteLength;
@@ -123183,6 +123199,9 @@ var HarnessRemoteBridge = class {
     const params = streamOpenSchema3.parse(input4);
     this.assertAllowed(params.endpoint);
     if (params.endpoint === "directoryPicker/createDirectory") throw new RpcError("METHOD_NOT_ALLOWED", "Folder creation is not a stream.");
+    if (params.endpoint === "workspace/create" || params.endpoint === "session/create" || params.endpoint === "schedule/create") {
+      throw new RpcError("METHOD_NOT_ALLOWED", "Creation endpoints are not streams.");
+    }
     if (params.endpoint.startsWith("pluginManager/")) throw new RpcError("METHOD_NOT_ALLOWED", "Plugin management endpoints are not streams.");
     if (params.endpoint === "agentTeams/setEnabled") throw new RpcError("METHOD_NOT_ALLOWED", "Agent team configuration endpoints are not streams.");
     if (params.endpoint.startsWith("cotTranslation/")) throw new RpcError("METHOD_NOT_ALLOWED", "Translation endpoints are not streams.");
@@ -123207,9 +123226,9 @@ var HarnessRemoteBridge = class {
     let source;
     try {
       let payload = normalizeWorkspaceChangesPayload(params.endpoint, params.payload, this.harnessVersion);
-      const messageFileWatch = params.endpoint === "workspaceFiles/changes" && isMessageFilePath(requestArgs(params.payload).path);
+      const messageFileWatch = params.endpoint === "workspaceFiles/changes" && isMessageFilePath(typertArgsEnvelope(record13(payload)).path);
       if (messageFileWatch) {
-        payload = await this.resolveMessageFilePayload(params.payload, params.endpoint, signal);
+        payload = await this.resolveMessageFilePayload(payload, params.endpoint, signal);
       }
       const virtualSource = await this.codexWorkspace?.open(params.endpoint, params.payload, signal);
       if (virtualSource === void 0 && params.endpoint === "workspaceFiles/changes" && !messageFileWatch && this.resolveWorkspaceRoot !== void 0) {
@@ -123715,7 +123734,14 @@ var HarnessRemoteBridge = class {
   }
 };
 function journalSessionId(payload) {
-  const address2 = requestArgs(payload).address;
+  if (!isPlainRecord4(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "args") || !isPlainRecord4(payload.args)) {
+    return void 0;
+  }
+  const args = payload.args;
+  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, "request") || !isPlainRecord4(args.request)) {
+    return void 0;
+  }
+  const address2 = args.request.address;
   return isRecord32(address2) && address2.kind === "session" && typeof address2.sessionId === "string" ? address2.sessionId : void 0;
 }
 function isPathOutside3(rel) {
@@ -123974,10 +124000,23 @@ async function resolveCanonicalWorkspaceTreePath(root2, candidate) {
   await canonicalRelativeInRoot(root2, resolve12(root2, safeRel));
   return safeRel;
 }
-function requestArgs(payload) {
-  const root2 = record13(payload);
-  const args = isRecord32(root2.args) ? root2.args : root2;
-  return record13(args.request ?? args._request ?? args);
+function isPlainRecord4(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+function parseStrictArgsEnvelope(payload, message) {
+  if (!isPlainRecord4(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "args") || !isPlainRecord4(payload.args)) {
+    throw new RpcError("INVALID_MESSAGE", message);
+  }
+  return { ...payload.args };
+}
+function parseStrictRequestEnvelope(payload, message) {
+  const args = parseStrictArgsEnvelope(payload, message);
+  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, "request") || !isPlainRecord4(args.request)) {
+    throw new RpcError("INVALID_MESSAGE", message);
+  }
+  return { ...args.request };
 }
 function record13(value) {
   return isRecord32(value) ? value : {};
@@ -125064,7 +125103,7 @@ var HostPluginRuntime = class {
   async codexCloseStream(input4) {
     const peer = this.localCodexPeer;
     if (peer !== void 0) return peer.closeStream(input4);
-    const streamId = isPlainRecord4(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
+    const streamId = isPlainRecord5(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
     if (streamId === void 0) throw new RpcError("INVALID_MESSAGE", "A Codex stream is required.");
     return { closed: false, streamId };
   }
@@ -125087,7 +125126,7 @@ var HostPluginRuntime = class {
   async acpCloseStream(input4) {
     const peer = this.localAcpPeer;
     if (peer !== void 0) return peer.closeStream(input4);
-    const streamId = isPlainRecord4(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
+    const streamId = isPlainRecord5(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
     if (streamId === void 0) throw new RpcError("INVALID_MESSAGE", "A Cursor stream is required.");
     return { closed: false, streamId };
   }
@@ -125291,7 +125330,7 @@ var HostPluginRuntime = class {
 function shortId4(value) {
   return value.length <= 12 ? value : `${value.slice(0, 8)}\u2026${value.slice(-4)}`;
 }
-function isPlainRecord4(value) {
+function isPlainRecord5(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 async function waitForStartupGrace(startTask, graceMs) {
