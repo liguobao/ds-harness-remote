@@ -95970,11 +95970,14 @@ async function removeStaleTemporaries(directory) {
 }
 
 // packages/plugin/src/model-share/settings-store.ts
+var MAX_LENDING_CONCURRENCY = 32;
+var MAX_MODEL_NAME_LENGTH = 256;
 var DEFAULT_STORE = {
   version: 1,
   host: {
     models: [],
-    maxConcurrent: 2
+    modelNames: {},
+    maxConcurrent: 8
   },
   borrower: {
     sources: {}
@@ -96005,12 +96008,21 @@ function normalizeStore(input4) {
       ...typeof source.hostName === "string" && source.hostName.trim() !== "" ? { hostName: source.hostName.trim() } : {}
     };
   }
+  const modelNamesRaw = typeof hostRaw.modelNames === "object" && hostRaw.modelNames !== null ? hostRaw.modelNames : {};
+  const modelNames = {};
+  for (const route of models) {
+    const value = modelNamesRaw[route];
+    if (typeof value !== "string") continue;
+    const trimmed = value.trim();
+    if (trimmed !== "") modelNames[route] = trimmed.slice(0, MAX_MODEL_NAME_LENGTH);
+  }
   const maxConcurrentRaw = typeof hostRaw.maxConcurrent === "number" ? Math.trunc(hostRaw.maxConcurrent) : DEFAULT_STORE.host.maxConcurrent;
   return {
     version: 1,
     host: {
       models,
-      maxConcurrent: Number.isFinite(maxConcurrentRaw) ? Math.min(Math.max(maxConcurrentRaw, 1), 16) : DEFAULT_STORE.host.maxConcurrent
+      modelNames,
+      maxConcurrent: Number.isFinite(maxConcurrentRaw) ? Math.min(Math.max(maxConcurrentRaw, 1), MAX_LENDING_CONCURRENCY) : DEFAULT_STORE.host.maxConcurrent
     },
     borrower: { sources }
   };
@@ -100383,7 +100395,10 @@ var ModelShareHost = class {
         id: id7,
         provider,
         model: resolved.id,
-        name: resolved.name ?? resolved.id,
+        // A lender rename wins; otherwise the provider's own label, then the
+        // raw id. The optional chain keeps a store written before renames
+        // existed (or a hand-built one) from crashing the catalog.
+        name: host.modelNames?.[id7] ?? resolved.name ?? resolved.id,
         ...contextWindow === void 0 ? {} : { contextWindow },
         ...maxTokens === void 0 ? {} : { maxTokens },
         ...efforts === void 0 || efforts.length === 0 ? {} : { reasoningEfforts: efforts },
@@ -100925,6 +100940,7 @@ function explainModelGone(hostName, hostId, modelId) {
 }
 
 // packages/plugin/src/model-share/adapter.ts
+var REMOTE_HOST_PROVIDER_NAME = "Remote Host";
 function hasRetainedImage(message) {
   if (message === null || typeof message !== "object") return false;
   const content = message.content;
@@ -100969,9 +100985,16 @@ var RemoteModelAdapter = class extends LlmAdapter {
     this.transport = transport;
     this.logger = logger2;
   }
-  /** Provider identity is the Host's device name, as the Remote UI shows it. */
+  /**
+   * Every borrowed source collapses into one provider.
+   *
+   * From the borrower's side a lending Host is just another provider, and which
+   * machine served a model is an implementation detail the lender does not need
+   * to expose. A single stable label keeps the selector short no matter how many
+   * devices are configured.
+   */
   providerInfo(provider) {
-    return { id: provider, name: this.transport.hostName };
+    return { id: provider, name: REMOTE_HOST_PROVIDER_NAME };
   }
   async listModels(provider) {
     return this.deduplicated().map((entry) => this.toModelInfo(provider, entry));
@@ -101009,11 +101032,14 @@ var RemoteModelAdapter = class extends LlmAdapter {
     return bare.length === 1 ? bare[0] : void 0;
   }
   toModelInfo(provider, entry, modelId = entry.id) {
-    const sourceProvider = entry.provider || provider;
     return {
       provider,
+      // The route key stays the id: DSH requires ids to be unique inside one
+      // provider, and two Hosts can lend the same bare model name.
       id: modelId,
-      name: `${sourceProvider} / ${entry.name}`,
+      // The label is the lender's own name for the model. It carries no source
+      // provider or device, so the selector reads the same as a local model.
+      name: entry.name,
       ...entry.inputModalities === void 0 ? {} : { inputModalities: [...entry.inputModalities] },
       ...entry.contextWindow === void 0 ? {} : { context: { contextWindow: entry.contextWindow } },
       ...entry.maxTokens === void 0 ? {} : { defaultMaxTokens: entry.maxTokens },

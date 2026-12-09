@@ -449,11 +449,12 @@ describe('renaming a borrow source', () => {
       const first = iterator.next()
       await vi.waitFor(() => expect(finishDrain).toBeTypeOf('function'))
 
-      // Rename while the stream is running.
+      // Rename the model while the stream is running. The provider label is
+      // fixed now, so the lender's rename surfaces on the model instead.
       await borrower.refresh('host-1', 'New Name', transport)
       expect(release).not.toHaveBeenCalled()
-      // The adapter reports the new label immediately.
-      expect(adapter.providerInfo('remote')).toMatchObject({ name: 'New Name' })
+      // The provider identity does not move with a rename any more.
+      expect(adapter.providerInfo('remote')).toMatchObject({ name: 'Remote Host' })
 
       // The in-flight stream still completes normally.
       finishDrain({ chunks: [{ type: 'finish', reason: { kind: 'stop' } } as StreamChunk], done: true, finished: { reason: 'stop' } })
@@ -1616,7 +1617,21 @@ describe('store normalisation', () => {
 
   it('clamps concurrency into the supported range', () => {
     expect(normalizeStore({ host: { maxConcurrent: 0 } }).host.maxConcurrent).toBe(1)
-    expect(normalizeStore({ host: { maxConcurrent: 999 } }).host.maxConcurrent).toBe(16)
+    expect(normalizeStore({ host: { maxConcurrent: 999 } }).host.maxConcurrent).toBe(32)
+    // Default raised to 8 so a fresh Host can serve a few peers at once.
+    expect(normalizeStore({}).host.maxConcurrent).toBe(8)
+  })
+
+  it('keeps renamed models only for routes that are actually shared', () => {
+    // A rename is a per-route override; anything for an unshared route is
+    // dropped so a stale name cannot resurface if the model is shared again.
+    const store = normalizeStore({
+      host: {
+        models: ['p::a', 'p::b'],
+        modelNames: { 'p::a': '  Fast model  ', 'p::b': '   ', 'p::gone': 'Stale' },
+      },
+    })
+    expect(store.host.modelNames).toEqual({ 'p::a': 'Fast model' })
   })
 
   it('keeps only the switch and cached name per borrowing source', () => {
@@ -1900,13 +1915,15 @@ describe('borrowed model catalog', () => {
     ])
     // Route keys stay unique even when the bare model name repeats.
     expect(new Set(listed.map(model => model.id)).size).toBe(listed.length)
-    // Display names carry the lender-side provider so same-named models from
-    // different providers are distinguishable in the picker.
+    // Display names are the lender's own labels, with no source provider: the
+    // picker reads the same as a local catalog. Duplicate labels are allowed
+    // because the id (the route key) is what stays unique.
     expect(listed.map(model => model.name)).toEqual([
-      'workbuddy / Hy4 Flash',
-      'workbuddy-global / Hy4 Flash Global',
-      'workbuddy / GLM 5.3',
+      'Hy4 Flash',
+      'Hy4 Flash Global',
+      'GLM 5.3',
     ])
+  })
     // Resolve still finds an entry by its full route key.
     expect((await adapter.resolveModel('remote-host-1', 'workbuddy-global::hy4flash-free')).name)
       .toBe('workbuddy-global / Hy4 Flash Global')

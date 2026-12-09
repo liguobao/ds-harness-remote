@@ -10,6 +10,11 @@ import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { withIdentityLock } from '../identity-store.js'
 
+/** Upper bound for the lender's concurrent borrowed streams. */
+export const MAX_LENDING_CONCURRENCY = 32
+/** Upper bound for a lender-supplied model display name. */
+export const MAX_MODEL_NAME_LENGTH = 256
+
 export interface HostLendingPolicy {
   /**
    * Shared model routes in `provider::model` form.
@@ -24,6 +29,15 @@ export interface HostLendingPolicy {
    * membership that authenticates the peer.
    */
   models: string[]
+  /**
+   * Borrower-facing display names, keyed by the same `provider::model` route.
+   *
+   * Only entries a lender actually renamed appear here. A route with no entry
+   * keeps the raw model name, so this map never has to mirror `models` and a
+   * model that stops being shared leaves nothing stale behind once its route is
+   * removed.
+   */
+  modelNames: Record<string, string>
   /** Maximum concurrent bridged streams across all borrowers. */
   maxConcurrent: number
 }
@@ -60,7 +74,8 @@ export const DEFAULT_STORE: ModelShareStore = {
   version: 1,
   host: {
     models: [],
-    maxConcurrent: 2,
+    modelNames: {},
+    maxConcurrent: 8,
   },
   borrower: {
     sources: {},
@@ -105,13 +120,27 @@ export function normalizeStore(input: unknown): ModelShareStore {
     }
   }
 
+  // Renames only exist for shared routes; drop anything else so an unshared
+  // model cannot keep a stale name that would resurface if it is shared again.
+  const modelNamesRaw = (typeof hostRaw.modelNames === 'object' && hostRaw.modelNames !== null
+    ? hostRaw.modelNames
+    : {}) as Record<string, unknown>
+  const modelNames: Record<string, string> = {}
+  for (const route of models) {
+    const value = modelNamesRaw[route]
+    if (typeof value !== 'string') continue
+    const trimmed = value.trim()
+    if (trimmed !== '') modelNames[route] = trimmed.slice(0, MAX_MODEL_NAME_LENGTH)
+  }
+
   const maxConcurrentRaw = typeof hostRaw.maxConcurrent === 'number' ? Math.trunc(hostRaw.maxConcurrent) : DEFAULT_STORE.host.maxConcurrent
 
   return {
     version: 1,
     host: {
       models,
-      maxConcurrent: Number.isFinite(maxConcurrentRaw) ? Math.min(Math.max(maxConcurrentRaw, 1), 16) : DEFAULT_STORE.host.maxConcurrent,
+      modelNames,
+      maxConcurrent: Number.isFinite(maxConcurrentRaw) ? Math.min(Math.max(maxConcurrentRaw, 1), MAX_LENDING_CONCURRENCY) : DEFAULT_STORE.host.maxConcurrent,
     },
     borrower: { sources },
   }

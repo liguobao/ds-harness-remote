@@ -22,6 +22,8 @@ export interface ModelShareView {
     version: number
     host: {
       models: string[]
+      /** Borrower-facing names for renamed models, keyed by route. */
+      modelNames: Record<string, string>
       maxConcurrent: number
     }
     borrower: {
@@ -78,6 +80,10 @@ export function createModelSharingSection(React: ClientReact) {
     const [error, setError] = React.useState<string | undefined>(undefined)
     const [notice, setNotice] = React.useState<string | undefined>(undefined)
     const [concurrencyDraft, setConcurrencyDraft] = React.useState<string | undefined>(undefined)
+    // Renames are typed one route at a time. Keeping the in-flight text here
+    // (rather than writing every keystroke) means the caret never jumps while
+    // the store round-trip settles, yet a blur still persists immediately.
+    const [nameDrafts, setNameDrafts] = React.useState<Record<string, string>>({})
     /**
      * Serialize writes. Every mutation is applied to the most recently saved
      * store, so rapid toggles can never overwrite each other.
@@ -90,6 +96,7 @@ export function createModelSharingSection(React: ClientReact) {
       viewRef.current = next
       setView(next)
       setConcurrencyDraft(undefined)
+      setNameDrafts({})
     }
 
     const load = React.useCallback(async (): Promise<void> => {
@@ -205,6 +212,22 @@ export function createModelSharingSection(React: ClientReact) {
       patchHost({ models: next })
     }
 
+    /**
+     * Persist one model's borrower-facing name.
+     *
+     * An empty value clears the override so the model falls back to its raw
+     * name; the store drops the key entirely rather than keeping a blank.
+     */
+    const renameShared = (route: string, raw: string): void => {
+      const current = viewRef.current?.store.host.modelNames ?? {}
+      const trimmed = raw.trim()
+      if ((current[route] ?? '') === trimmed) return
+      const next = { ...current }
+      if (trimmed === '') delete next[route]
+      else next[route] = trimmed
+      patchHost({ modelNames: next })
+    }
+
     const sharedCount = host.models.length
     const modelSummaryLine = sharedCount === 0
       ? t('modelShareSelectModelsHint')
@@ -223,7 +246,7 @@ export function createModelSharingSection(React: ClientReact) {
             React.createElement('input', {
               type: 'number',
               min: 1,
-              max: 16,
+              max: 32,
               // Local draft so typing does not persist every keystroke.
               value: concurrencyDraft ?? String(host.maxConcurrent),
               disabled,
@@ -231,7 +254,7 @@ export function createModelSharingSection(React: ClientReact) {
               onChange: (event: Event) => setConcurrencyDraft((event.target as HTMLInputElement).value),
               onBlur: (event: Event) => {
                 const raw = Number((event.target as HTMLInputElement).value)
-                const clamped = Math.min(16, Math.max(1, Number.isFinite(raw) ? Math.trunc(raw) : 1))
+                const clamped = Math.min(32, Math.max(1, Number.isFinite(raw) ? Math.trunc(raw) : 1))
                 setConcurrencyDraft(undefined)
                 if (clamped !== host.maxConcurrent) patchHost({ maxConcurrent: clamped })
               },
@@ -272,15 +295,46 @@ export function createModelSharingSection(React: ClientReact) {
           React.createElement('div', { className: 'dshRemoteModelSharePickerList', role: 'group', 'aria-label': provider.name ?? provider.id },
             ...provider.models.map(model => {
               const route = `${provider.id}${ROUTE_SEPARATOR}${model.id}`
-              return React.createElement('label', { key: `model-${route}`, className: 'dshRemoteModelShareModelRow' },
+              const shared = host.models.includes(route)
+              const defaultName = model.name ?? model.id
+              // A rename only applies while the model is shared, so the field is
+              // inert until the checkbox is on.
+              const renameable = shared && !disabled
+              return React.createElement('div', { key: `model-${route}`, className: 'dshRemoteModelShareModelRow' },
+                React.createElement('label', { className: 'dshRemoteModelShareModelToggle' },
+                  React.createElement('input', {
+                    type: 'checkbox',
+                    checked: shared,
+                    disabled,
+                    'aria-label': `${provider.name ?? provider.id} / ${defaultName}`,
+                    onChange: () => toggleShared(route),
+                  }),
+                  defaultName,
+                ),
                 React.createElement('input', {
-                  type: 'checkbox',
-                  checked: host.models.includes(route),
-                  disabled,
-                  'aria-label': `${provider.name ?? provider.id} / ${model.name ?? model.id}`,
-                  onChange: () => toggleShared(route),
+                  type: 'text',
+                  className: 'dshRemoteModelShareNameInput',
+                  value: nameDrafts[route] ?? host.modelNames[route] ?? '',
+                  placeholder: defaultName,
+                  disabled: !renameable,
+                  maxLength: 256,
+                  'aria-label': `${t('modelShareDisplayName')}: ${defaultName}`,
+                  onChange: (event: Event) => {
+                    const value = (event.target as HTMLInputElement).value
+                    setNameDrafts(current => ({ ...current, [route]: value }))
+                  },
+                  // Commit on blur so the store round-trip never fights the caret.
+                  onBlur: (event: Event) => {
+                    const value = (event.target as HTMLInputElement).value
+                    setNameDrafts(current => {
+                      const next = { ...current }
+                      delete next[route]
+                      return next
+                    })
+                    renameShared(route, value)
+                  },
                 }),
-                model.name ?? model.id)
+              )
             }),
           ),
         )
@@ -307,8 +361,9 @@ export function createModelSharingSection(React: ClientReact) {
         },
           React.createElement('div', { className: 'dshRemoteAcpRowMain' },
             React.createElement('div', { className: 'dshRemoteAcpRowInfo' },
+              // The status line already carries the device name, so a
+              // "borrowed from …" caption would only repeat it.
               React.createElement('strong', { className: 'dshRemoteAcpName' }, label(device)),
-              React.createElement('p', null, t('modelShareBorrowFrom', { name: device.name })),
             ),
             React.createElement('div', { className: 'dshRemoteAcpRowActions' },
               source?.enabled === true

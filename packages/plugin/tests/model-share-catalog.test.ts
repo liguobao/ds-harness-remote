@@ -34,14 +34,14 @@ it('republishes when a same-id model gains new metadata', async () => {
   const base = { id: 'p::m', provider: 'p', model: 'm', name: 'Original' }
   try {
     await borrower.refresh('remote', 'Desk', transport(base))
-    expect((await adapter().listModels(providerIdForHost('remote')))[0]).toMatchObject({ name: 'p / Original' })
+    expect((await adapter().listModels(providerIdForHost('remote')))[0]).toMatchObject({ name: 'Original' })
 
     await borrower.refresh('remote', 'Desk', transport({ ...base, name: 'Original', contextWindow: 128_000, maxTokens: 8_192, inputModalities: ['text', 'image'] }))
     expect(notify).toHaveBeenCalledTimes(1)
 
     const current = await adapter().listModels(providerIdForHost('remote'))
     expect(current[0]).toMatchObject({
-      name: 'p / Original',
+      name: 'Original',
       context: { contextWindow: 128_000 },
       defaultMaxTokens: 8_192,
       inputModalities: ['text', 'image'],
@@ -87,9 +87,9 @@ it('republishes when only the display name changes without changing the model id
   const base = { id: 'p::m', provider: 'p', model: 'm', name: 'Original' }
   try {
     await borrower.refresh('remote', 'Desk', transport(base))
-    expect((await adapter().listModels(providerIdForHost('remote')))[0]).toMatchObject({ name: 'p / Original' })
+    expect((await adapter().listModels(providerIdForHost('remote')))[0]).toMatchObject({ name: 'Original' })
     await borrower.refresh('remote', 'Desk', transport({ ...base, name: 'Updated' }))
-    expect((await adapter().listModels(providerIdForHost('remote')))[0]).toMatchObject({ name: 'p / Updated' })
+    expect((await adapter().listModels(providerIdForHost('remote')))[0]).toMatchObject({ name: 'Updated' })
     expect(notify).toHaveBeenCalledTimes(1)
   } finally {
     borrower.close()

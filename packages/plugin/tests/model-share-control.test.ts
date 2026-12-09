@@ -239,6 +239,7 @@ describe('PluginControlRuntime modelshare.set', () => {
       store: {
         host: {
           models: [' local::m1 ', '', 'not-a-route'],
+          modelNames: { 'local::m1': '  Renamed  ', 'local::other': 'Dropped', '': 'Blank' },
           maxConcurrent: 99,
         },
         borrower: { sources: { 'host-1': { enabled: true, hostName: ' Desk ' } } },
@@ -252,7 +253,9 @@ describe('PluginControlRuntime modelshare.set', () => {
         version: 1,
         host: {
           models: ['local::m1'],
-          maxConcurrent: 16,
+          // Renames for unshared or blank routes are dropped on the way in.
+          modelNames: { 'local::m1': 'Renamed' },
+          maxConcurrent: 32,
         },
         borrower: { sources: { 'host-1': { enabled: true, hostName: 'Desk' } } },
       },

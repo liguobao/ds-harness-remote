@@ -30,6 +30,15 @@ import {
 import type { SharedModel } from './protocol.js'
 import { MODEL_SHARE_FAILURE_CODES, MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES, type ModelShareFailure } from './protocol.js'
 
+/**
+ * Display name every borrowed source shares in the model selector.
+ *
+ * Borrowing is one surface regardless of how many devices are configured: a
+ * per-device provider name would grow the selector with the machine count and
+ * leak detail the lender never chose to publish.
+ */
+export const REMOTE_HOST_PROVIDER_NAME = 'Remote Host'
+
 /** How the adapter reaches the lending Host. Supplied by the borrower runtime. */
 export interface BorrowTransport {
   /** Host device id this transport talks to. */
@@ -175,9 +184,16 @@ export class RemoteModelAdapter extends LlmAdapter {
     super()
   }
 
-  /** Provider identity is the Host's device name, as the Remote UI shows it. */
+  /**
+   * Every borrowed source collapses into one provider.
+   *
+   * From the borrower's side a lending Host is just another provider, and which
+   * machine served a model is an implementation detail the lender does not need
+   * to expose. A single stable label keeps the selector short no matter how many
+   * devices are configured.
+   */
   override providerInfo(provider: string): LlmProviderInfo {
-    return { id: provider, name: this.transport.hostName }
+    return { id: provider, name: REMOTE_HOST_PROVIDER_NAME }
   }
 
   override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
@@ -227,11 +243,14 @@ export class RemoteModelAdapter extends LlmAdapter {
   }
 
   private toModelInfo(provider: string, entry: SharedModel, modelId = entry.id): LlmResolvedModelInfo {
-    const sourceProvider = entry.provider || provider
     return {
       provider,
+      // The route key stays the id: DSH requires ids to be unique inside one
+      // provider, and two Hosts can lend the same bare model name.
       id: modelId,
-      name: `${sourceProvider} / ${entry.name}`,
+      // The label is the lender's own name for the model. It carries no source
+      // provider or device, so the selector reads the same as a local model.
+      name: entry.name,
       ...(entry.inputModalities === undefined ? {} : { inputModalities: [...entry.inputModalities] }),
       ...(entry.contextWindow === undefined ? {} : { context: { contextWindow: entry.contextWindow } }),
       ...(entry.maxTokens === undefined ? {} : { defaultMaxTokens: entry.maxTokens }),

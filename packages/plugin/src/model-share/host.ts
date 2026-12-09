@@ -419,7 +419,10 @@ export class ModelShareHost {
         id,
         provider,
         model: resolved.id,
-        name: resolved.name ?? resolved.id,
+        // A lender rename wins; otherwise the provider's own label, then the
+        // raw id. The optional chain keeps a store written before renames
+        // existed (or a hand-built one) from crashing the catalog.
+        name: host.modelNames?.[id] ?? resolved.name ?? resolved.id,
         ...(contextWindow === undefined ? {} : { contextWindow }),
         ...(maxTokens === undefined ? {} : { maxTokens }),
         ...(efforts === undefined || efforts.length === 0 ? {} : { reasoningEfforts: efforts }),

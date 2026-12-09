@@ -2193,7 +2193,7 @@ If a code was sent, recover the original submission without changing it.`,
     codexVirtualSessions: "Sessions",
     // model-sharing strings, appended after upstream's last key.
     modelSharing: "Model sharing",
-    modelSharingHint: "Lend your models to other devices, or borrow models from them.",
+    modelSharingHint: 'Lend your models to other devices. Turn off "Allow remote control" to stop sharing.',
     modelShareLending: "Lend models",
     modelShareLendingHint: "This device runs requests from others using its own credentials.",
     modelShareBorrowing: "Borrow models",
@@ -2210,8 +2210,8 @@ If a code was sent, recover the original submission without changing it.`,
     modelShareProvider: "Provider",
     modelShareModels: "Models",
     modelShareDevice: "Device",
-    modelShareMaxConcurrent: "Max concurrent requests",
-    modelShareAllowlist: "Allowed devices",
+    modelShareMaxConcurrent: "Max concurrent requests (1-32)",
+    modelShareDisplayName: "Display name",
     modelShareSaved: "Model sharing settings saved.",
     modelShareSelectProvider: "Select a provider",
     modelShareSelectModels: "Select models",
@@ -2224,7 +2224,7 @@ If a code was sent, recover the original submission without changing it.`,
     modelShareBorrowStatusDisconnected: "Not connected to Remote: borrowing cannot sync.",
     modelShareBorrowStatusFailed: "Connection failed: {reason}",
     modelShareBorrowStatusPeerEmpty: "This device lends nothing usable right now.",
-    modelShareRuleAnyDeviceHint: "Shared models are available to peers this device allows to control it remotely. Turn that off to stop sharing entirely.",
+    modelShareRuleAnyDeviceHint: "Tick a model to lend it, and optionally rename how it appears to the borrower.",
     modelShareEdit: "Edit",
     modelShareSaveEdit: "Save rule",
     modelShareSelectModelsHint: "No models selected yet",
@@ -2644,9 +2644,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     codexVirtualSessions: "Sessions",
     // model-sharing strings, appended after upstream's last key.
     modelSharing: "\u6A21\u578B\u5171\u4EAB",
-    modelSharingHint: "\u628A\u672C\u673A\u6A21\u578B\u501F\u7ED9\u5176\u4ED6\u8BBE\u5907\uFF0C\u6216\u501F\u7528\u5176\u4ED6\u8BBE\u5907\u7684\u6A21\u578B\u3002",
+    modelSharingHint: "\u628A\u672C\u673A\u6A21\u578B\u501F\u7ED9\u5176\u4ED6\u8BBE\u5907\uFF0C\u5173\u95ED\u300C\u5141\u8BB8\u63A7\u5236\u672C\u673A\u300D\u5373\u53EF\u505C\u6B62\u5171\u4EAB\u3002",
     modelShareLending: "\u501F\u51FA\u6A21\u578B",
-    modelShareLendingHint: "\u672C\u673A\u7528\u81EA\u8EAB\u7684\u767B\u5F55\u51ED\u636E\uFF0C\u4EE3\u66FF\u5176\u4ED6\u8BBE\u5907\u53D1\u8D77\u6A21\u578B\u8BF7\u6C42\u3002",
+    modelShareLendingHint: "\u52FE\u9009\u5373\u53EF\u501F\u51FA\u5BF9\u5E94\u6A21\u578B\uFF0C\u53EF\u4FEE\u6539\u5176\u5728\u501F\u7528\u65B9\u663E\u793A\u7684\u6A21\u578B\u540D\u79F0\u3002",
     modelShareBorrowing: "\u501F\u7528\u6A21\u578B",
     modelShareBorrowingHint: "\u501F\u5230\u7684\u6A21\u578B\u4F1A\u51FA\u73B0\u5728\u672C\u673A\u7684\u6A21\u578B\u9009\u62E9\u5668\u4E2D\u3002",
     modelShareEnableLending: "\u5141\u8BB8\u501F\u51FA\u6A21\u578B",
@@ -2661,8 +2661,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareProvider: "\u63D0\u4F9B\u5546",
     modelShareModels: "\u6A21\u578B",
     modelShareDevice: "\u8BBE\u5907",
-    modelShareMaxConcurrent: "\u6700\u5927\u5E76\u53D1\u6570",
-    modelShareAllowlist: "\u5141\u8BB8\u7684\u8BBE\u5907",
+    modelShareMaxConcurrent: "\u6700\u5927\u5E76\u53D1\u6570\uFF081-32\uFF09",
+    modelShareDisplayName: "\u663E\u793A\u540D\u79F0",
     modelShareSaved: "\u6A21\u578B\u5171\u4EAB\u8BBE\u7F6E\u5DF2\u4FDD\u5B58\u3002",
     modelShareSelectProvider: "\u9009\u62E9\u63D0\u4F9B\u5546",
     modelShareSelectModels: "\u9009\u62E9\u6A21\u578B",
@@ -2675,7 +2675,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareBorrowStatusDisconnected: "\u672A\u8FDE\u63A5\u5230\u8FDC\u7A0B\uFF1A\u501F\u7528\u65E0\u6CD5\u540C\u6B65\u3002",
     modelShareBorrowStatusFailed: "\u8FDE\u63A5\u5931\u8D25\uFF1A{reason}",
     modelShareBorrowStatusPeerEmpty: "\u8BE5\u8BBE\u5907\u5F53\u524D\u6CA1\u6709\u53EF\u501F\u7528\u7684\u6A21\u578B\u3002",
-    modelShareRuleAnyDeviceHint: "\u5171\u4EAB\u7684\u6A21\u578B\u4F1A\u63D0\u4F9B\u7ED9\u88AB\u5141\u8BB8\u8FDC\u7A0B\u63A7\u5236\u672C\u673A\u7684\u8BBE\u5907\u3002\u5173\u95ED\u300C\u5141\u8BB8\u88AB\u63A7\u300D\u5373\u53EF\u505C\u6B62\u5171\u4EAB\u3002",
+    modelShareRuleAnyDeviceHint: "\u52FE\u9009\u5373\u53EF\u501F\u51FA\u5BF9\u5E94\u6A21\u578B\uFF0C\u53EF\u4FEE\u6539\u5176\u5728\u501F\u7528\u65B9\u663E\u793A\u7684\u6A21\u578B\u540D\u79F0\u3002",
     modelShareEdit: "\u7F16\u8F91",
     modelShareSaveEdit: "\u4FDD\u5B58\u89C4\u5219",
     modelShareSelectModelsHint: "\u5C1A\u672A\u9009\u62E9\u6A21\u578B",
@@ -3095,7 +3095,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     codexVirtualSessions: "\u0421\u0435\u0441\u0441\u0438\u0438",
     // model-sharing strings, appended after upstream's last key.
     modelSharing: "\u041E\u0431\u043C\u0435\u043D \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438",
-    modelSharingHint: "\u041F\u0440\u0435\u0434\u043E\u0441\u0442\u0430\u0432\u043B\u044F\u0439\u0442\u0435 \u043C\u043E\u0434\u0435\u043B\u0438 \u0434\u0440\u0443\u0433\u0438\u043C \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430\u043C \u0438\u043B\u0438 \u0437\u0430\u0438\u043C\u0441\u0442\u0432\u0443\u0439\u0442\u0435 \u043C\u043E\u0434\u0435\u043B\u0438 \u0441 \u0434\u0440\u0443\u0433\u0438\u0445 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432.",
+    modelSharingHint: "\u041D\u0430\u0434\u0430\u0432\u0430\u0439\u0442\u0435 \u043C\u043E\u0434\u0435\u043B\u0456 \u0446\u044C\u043E\u0433\u043E \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u044E \u0456\u043D\u0448\u0438\u043C. \u0412\u0438\u043C\u043A\u043D\u0456\u0442\u044C \xAB\u0434\u043E\u0437\u0432\u043E\u043B\u0438\u0442\u0438 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0435 \u043A\u0435\u0440\u0443\u0432\u0430\u043D\u043D\u044F\xBB, \u0449\u043E\u0431 \u043F\u0440\u0438\u043F\u0438\u043D\u0438\u0442\u0438 \u043E\u0431\u043C\u0456\u043D.",
     modelShareLending: "\u041F\u0440\u0435\u0434\u043E\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u043C\u043E\u0434\u0435\u043B\u0435\u0439",
     modelShareLendingHint: "\u042D\u0442\u043E \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E \u0432\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442 \u0437\u0430\u043F\u0440\u043E\u0441\u044B \u043E\u0442 \u0434\u0440\u0443\u0433\u0438\u0445 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432, \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u044F \u0441\u0432\u043E\u0438 \u0443\u0447\u0451\u0442\u043D\u044B\u0435 \u0434\u0430\u043D\u043D\u044B\u0435.",
     modelShareBorrowing: "\u0417\u0430\u0438\u043C\u0441\u0442\u0432\u043E\u0432\u0430\u043D\u0438\u0435 \u043C\u043E\u0434\u0435\u043B\u0435\u0439",
@@ -3112,8 +3112,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareProvider: "\u041F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440",
     modelShareModels: "\u041C\u043E\u0434\u0435\u043B\u0438",
     modelShareDevice: "\u0423\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E",
-    modelShareMaxConcurrent: "\u041C\u0430\u043A\u0441\u0438\u043C\u0443\u043C \u043E\u0434\u043D\u043E\u0432\u0440\u0435\u043C\u0435\u043D\u043D\u044B\u0445 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432",
-    modelShareAllowlist: "\u0420\u0430\u0437\u0440\u0435\u0448\u0451\u043D\u043D\u044B\u0435 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430",
+    modelShareMaxConcurrent: "\u041C\u0430\u043A\u0441\u0438\u043C\u0443\u043C \u043E\u0434\u043D\u043E\u0432\u0440\u0435\u043C\u0435\u043D\u043D\u044B\u0445 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 (1-32)",
+    modelShareDisplayName: "\u041E\u0442\u043E\u0431\u0440\u0430\u0436\u0430\u0435\u043C\u043E\u0435 \u0438\u043C\u044F",
     modelShareSaved: "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043E\u0431\u043C\u0435\u043D\u0430 \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u044B.",
     modelShareSelectProvider: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u0430",
     modelShareSelectModels: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043C\u043E\u0434\u0435\u043B\u0438",
@@ -3126,7 +3126,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareBorrowStatusDisconnected: "\u041D\u0435\u0442 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u043A Remote: \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u044F \u0437\u0430\u0438\u043C\u0441\u0442\u0432\u043E\u0432\u0430\u043D\u0438\u044F \u043D\u0435\u0432\u043E\u0437\u043C\u043E\u0436\u043D\u0430.",
     modelShareBorrowStatusFailed: "\u041E\u0448\u0438\u0431\u043A\u0430 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F: {reason}",
     modelShareBorrowStatusPeerEmpty: "\u042D\u0442\u043E \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435 \u043F\u0440\u0435\u0434\u043E\u0441\u0442\u0430\u0432\u043B\u044F\u0435\u0442 \u043C\u043E\u0434\u0435\u043B\u0435\u0439.",
-    modelShareRuleAnyDeviceHint: "\u041E\u0431\u0449\u0438\u0435 \u043C\u043E\u0434\u0435\u043B\u0438 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430\u043C, \u043A\u043E\u0442\u043E\u0440\u044B\u043C \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u043E \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u043E \u0443\u043F\u0440\u0430\u0432\u043B\u044F\u0442\u044C \u044D\u0442\u0438\u043C \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E\u043C. \u041E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u0435 \u044D\u0442\u043E \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u0438\u0435, \u0447\u0442\u043E\u0431\u044B \u043F\u0440\u0435\u043A\u0440\u0430\u0442\u0438\u0442\u044C \u043E\u0431\u0449\u0438\u0439 \u0434\u043E\u0441\u0442\u0443\u043F.",
+    modelShareRuleAnyDeviceHint: "\u041F\u043E\u0437\u043D\u0430\u0447\u0442\u0435 \u043C\u043E\u0434\u0435\u043B\u044C, \u0449\u043E\u0431 \u043D\u0430\u0434\u0430\u0442\u0438 \u0457\u0457, \u0456 \u0437\u0430 \u043F\u043E\u0442\u0440\u0435\u0431\u0438 \u0437\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u043D\u0430\u0437\u0432\u0443 \u0434\u043B\u044F \u043F\u043E\u0437\u0438\u0447\u0430\u043B\u044C\u043D\u0438\u043A\u0430.",
     modelShareEdit: "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C",
     modelShareSaveEdit: "\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u043F\u0440\u0430\u0432\u0438\u043B\u043E",
     modelShareSelectModelsHint: "\u041C\u043E\u0434\u0435\u043B\u0438 \u043D\u0435 \u0432\u044B\u0431\u0440\u0430\u043D\u044B",
@@ -3546,7 +3546,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     codexVirtualSessions: "\u0421\u0435\u0441\u0456\u0457",
     // model-sharing strings, appended after upstream's last key.
     modelSharing: "\u041C\u043E\u0434\u0435\u043B\u044C\u043D\u0438\u0439 \u043E\u0431\u043C\u0456\u043D",
-    modelSharingHint: "\u041D\u0430\u0434\u0430\u0432\u0430\u0439\u0442\u0435 \u043C\u043E\u0434\u0435\u043B\u0456 \u0456\u043D\u0448\u0438\u043C \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u044F\u043C \u0430\u0431\u043E \u043F\u043E\u0437\u0438\u0447\u0430\u0439\u0442\u0435 \u043C\u043E\u0434\u0435\u043B\u0456 \u0437 \u0456\u043D\u0448\u0438\u0445 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0457\u0432.",
+    modelSharingHint: "\u041D\u0430\u0434\u0430\u0432\u0430\u0439\u0442\u0435 \u043C\u043E\u0434\u0435\u043B\u0456 \u0446\u044C\u043E\u0433\u043E \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u044E \u0456\u043D\u0448\u0438\u043C. \u0412\u0438\u043C\u043A\u043D\u0456\u0442\u044C \xAB\u0434\u043E\u0437\u0432\u043E\u043B\u0438\u0442\u0438 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0435 \u043A\u0435\u0440\u0443\u0432\u0430\u043D\u043D\u044F\xBB, \u0449\u043E\u0431 \u043F\u0440\u0438\u043F\u0438\u043D\u0438\u0442\u0438 \u043E\u0431\u043C\u0456\u043D.",
     modelShareLending: "\u041D\u0430\u0434\u0430\u043D\u043D\u044F \u043C\u043E\u0434\u0435\u043B\u0435\u0439",
     modelShareLendingHint: "\u0426\u0435\u0439 \u043F\u0440\u0438\u0441\u0442\u0440\u0456\u0439 \u0432\u0438\u043A\u043E\u043D\u0443\u0454 \u0437\u0430\u043F\u0438\u0442\u0438 \u0432\u0456\u0434 \u0456\u043D\u0448\u0438\u0445 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0457\u0432, \u0432\u0438\u043A\u043E\u0440\u0438\u0441\u0442\u043E\u0432\u0443\u044E\u0447\u0438 \u0432\u043B\u0430\u0441\u043D\u0456 \u043E\u0431\u043B\u0456\u043A\u043E\u0432\u0456 \u0434\u0430\u043D\u0456.",
     modelShareBorrowing: "\u041F\u043E\u0437\u0438\u0447\u0430\u043D\u043D\u044F \u043C\u043E\u0434\u0435\u043B\u0435\u0439",
@@ -3563,8 +3563,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareProvider: "\u041F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440",
     modelShareModels: "\u041C\u043E\u0434\u0435\u043B\u0456",
     modelShareDevice: "\u041F\u0440\u0438\u0441\u0442\u0440\u0456\u0439",
-    modelShareMaxConcurrent: "\u041C\u0430\u043A\u0441\u0438\u043C\u0443\u043C \u043E\u0434\u043D\u043E\u0447\u0430\u0441\u043D\u0438\u0445 \u0437\u0430\u043F\u0438\u0442\u0456\u0432",
-    modelShareAllowlist: "\u0414\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u0456 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0457",
+    modelShareMaxConcurrent: "\u041C\u0430\u043A\u0441\u0438\u043C\u0443\u043C \u043E\u0434\u043D\u043E\u0447\u0430\u0441\u043D\u0438\u0445 \u0437\u0430\u043F\u0438\u0442\u0456\u0432 (1-32)",
+    modelShareDisplayName: "\u041F\u043E\u043A\u0430\u0437\u0430\u043D\u0430 \u043D\u0430\u0437\u0432\u0430",
     modelShareSaved: "\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u043C\u043E\u0434\u0435\u043B\u044C\u043E\u0432\u043E\u0433\u043E \u043E\u0431\u043C\u0456\u043D\u0443 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E.",
     modelShareSelectProvider: "\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u0430",
     modelShareSelectModels: "\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u043C\u043E\u0434\u0435\u043B\u0456",
@@ -3577,7 +3577,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareBorrowStatusDisconnected: "\u041D\u0435\u043C\u0430\u0454 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043D\u044F \u0434\u043E Remote: \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0456\u0437\u0430\u0446\u0456\u044F \u043F\u043E\u0437\u0438\u0447\u0430\u043D\u043D\u044F \u043D\u0435\u043C\u043E\u0436\u043B\u0438\u0432\u0430.",
     modelShareBorrowStatusFailed: "\u041F\u043E\u043C\u0438\u043B\u043A\u0430 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043D\u044F: {reason}",
     modelShareBorrowStatusPeerEmpty: "\u0426\u0435\u0439 \u043F\u0440\u0438\u0441\u0442\u0440\u0456\u0439 \u0437\u0430\u0440\u0430\u0437 \u043D\u0435 \u043D\u0430\u0434\u0430\u0454 \u043C\u043E\u0434\u0435\u043B\u0435\u0439.",
-    modelShareRuleAnyDeviceHint: "\u0421\u043F\u0456\u043B\u044C\u043D\u0456 \u043C\u043E\u0434\u0435\u043B\u0456 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0456 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u044F\u043C, \u044F\u043A\u0438\u043C \u0434\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u043E \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u043E \u043A\u0435\u0440\u0443\u0432\u0430\u0442\u0438 \u0446\u0438\u043C \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0454\u043C. \u0412\u0438\u043C\u043A\u043D\u0456\u0442\u044C \u0446\u0435\u0439 \u0434\u043E\u0437\u0432\u0456\u043B, \u0449\u043E\u0431 \u043F\u0440\u0438\u043F\u0438\u043D\u0438\u0442\u0438 \u0441\u043F\u0456\u043B\u044C\u043D\u0438\u0439 \u0434\u043E\u0441\u0442\u0443\u043F.",
+    modelShareRuleAnyDeviceHint: "\u041F\u043E\u0437\u043D\u0430\u0447\u0442\u0435 \u043C\u043E\u0434\u0435\u043B\u044C, \u0449\u043E\u0431 \u043D\u0430\u0434\u0430\u0442\u0438 \u0457\u0457, \u0456 \u0437\u0430 \u043F\u043E\u0442\u0440\u0435\u0431\u0438 \u0437\u043C\u0456\u043D\u0456\u0442\u044C \u0457\u0457 \u043D\u0430\u0437\u0432\u0443 \u0434\u043B\u044F \u043F\u043E\u0437\u0438\u0447\u0430\u043B\u044C\u043D\u0438\u043A\u0430.",
     modelShareEdit: "\u0420\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u0442\u0438",
     modelShareSaveEdit: "\u0417\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u043F\u0440\u0430\u0432\u0438\u043B\u043E",
     modelShareSelectModelsHint: "\u041C\u043E\u0434\u0435\u043B\u0456 \u043D\u0435 \u0432\u0438\u0431\u0440\u0430\u043D\u043E",
@@ -4524,8 +4524,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   }
   function createModelSharingSection(React) {
     return function(props) {
-      let { control, t, available = !0 } = props, [view, setView] = React.useState(void 0), [busy, setBusy] = React.useState(!1), [error, setError] = React.useState(void 0), [notice, setNotice] = React.useState(void 0), [concurrencyDraft, setConcurrencyDraft] = React.useState(void 0), viewRef = React.useRef(void 0), queueRef = React.useRef(Promise.resolve()), busyRef = React.useRef(!1), applyView = (next) => {
-        viewRef.current = next, setView(next), setConcurrencyDraft(void 0);
+      let { control, t, available = !0 } = props, [view, setView] = React.useState(void 0), [busy, setBusy] = React.useState(!1), [error, setError] = React.useState(void 0), [notice, setNotice] = React.useState(void 0), [concurrencyDraft, setConcurrencyDraft] = React.useState(void 0), [nameDrafts, setNameDrafts] = React.useState({}), viewRef = React.useRef(void 0), queueRef = React.useRef(Promise.resolve()), busyRef = React.useRef(!1), applyView = (next) => {
+        viewRef.current = next, setView(next), setConcurrencyDraft(void 0), setNameDrafts({});
       }, load = React.useCallback(async () => {
         setError(void 0);
         try {
@@ -4592,6 +4592,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       }, toggleProvider = (provider) => {
         let current = viewRef.current?.store.host.models ?? [], routes = provider.models.map((model) => `${provider.id}${ROUTE_SEPARATOR}${model.id}`), next = routes.length > 0 && routes.every((route) => current.includes(route)) ? current.filter((route) => !routes.includes(route)) : [.../* @__PURE__ */ new Set([...current, ...routes])];
         patchHost({ models: next });
+      }, renameShared = (route, raw) => {
+        let current = viewRef.current?.store.host.modelNames ?? {}, trimmed = raw.trim();
+        if ((current[route] ?? "") === trimmed) return;
+        let next = { ...current };
+        trimmed === "" ? delete next[route] : next[route] = trimmed, patchHost({ modelNames: next });
       }, sharedCount = host.models.length, modelSummaryLine = sharedCount === 0 ? t("modelShareSelectModelsHint") : t("modelShareSelectedCount", { count: sharedCount }), lendingRows = React.createElement(
         "div",
         { className: "dshRemoteAcpList" },
@@ -4612,14 +4617,14 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               React.createElement("input", {
                 type: "number",
                 min: 1,
-                max: 16,
+                max: 32,
                 // Local draft so typing does not persist every keystroke.
                 value: concurrencyDraft ?? String(host.maxConcurrent),
                 disabled,
                 "aria-label": t("modelShareMaxConcurrent"),
                 onChange: (event) => setConcurrencyDraft(event.target.value),
                 onBlur: (event) => {
-                  let raw = Number(event.target.value), clamped = Math.min(16, Math.max(1, Number.isFinite(raw) ? Math.trunc(raw) : 1));
+                  let raw = Number(event.target.value), clamped = Math.min(32, Math.max(1, Number.isFinite(raw) ? Math.trunc(raw) : 1));
                   setConcurrencyDraft(void 0), clamped !== host.maxConcurrent && patchHost({ maxConcurrent: clamped });
                 }
               })
@@ -4660,18 +4665,43 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               "div",
               { className: "dshRemoteModelSharePickerList", role: "group", "aria-label": provider.name ?? provider.id },
               ...provider.models.map((model) => {
-                let route = `${provider.id}${ROUTE_SEPARATOR}${model.id}`;
+                let route = `${provider.id}${ROUTE_SEPARATOR}${model.id}`, shared = host.models.includes(route), defaultName = model.name ?? model.id, renameable = shared && !disabled;
                 return React.createElement(
-                  "label",
+                  "div",
                   { key: `model-${route}`, className: "dshRemoteModelShareModelRow" },
+                  React.createElement(
+                    "label",
+                    { className: "dshRemoteModelShareModelToggle" },
+                    React.createElement("input", {
+                      type: "checkbox",
+                      checked: shared,
+                      disabled,
+                      "aria-label": `${provider.name ?? provider.id} / ${defaultName}`,
+                      onChange: () => toggleShared(route)
+                    }),
+                    defaultName
+                  ),
                   React.createElement("input", {
-                    type: "checkbox",
-                    checked: host.models.includes(route),
-                    disabled,
-                    "aria-label": `${provider.name ?? provider.id} / ${model.name ?? model.id}`,
-                    onChange: () => toggleShared(route)
-                  }),
-                  model.name ?? model.id
+                    type: "text",
+                    className: "dshRemoteModelShareNameInput",
+                    value: nameDrafts[route] ?? host.modelNames[route] ?? "",
+                    placeholder: defaultName,
+                    disabled: !renameable,
+                    maxLength: 256,
+                    "aria-label": `${t("modelShareDisplayName")}: ${defaultName}`,
+                    onChange: (event) => {
+                      let value = event.target.value;
+                      setNameDrafts((current) => ({ ...current, [route]: value }));
+                    },
+                    // Commit on blur so the store round-trip never fights the caret.
+                    onBlur: (event) => {
+                      let value = event.target.value;
+                      setNameDrafts((current) => {
+                        let next = { ...current };
+                        return delete next[route], next;
+                      }), renameShared(route, value);
+                    }
+                  })
                 );
               })
             )
@@ -4697,8 +4727,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               React.createElement(
                 "div",
                 { className: "dshRemoteAcpRowInfo" },
-                React.createElement("strong", { className: "dshRemoteAcpName" }, label(device)),
-                React.createElement("p", null, t("modelShareBorrowFrom", { name: device.name }))
+                // The status line already carries the device name, so a
+                // "borrowed from …" caption would only repeat it.
+                React.createElement("strong", { className: "dshRemoteAcpName" }, label(device))
               ),
               React.createElement(
                 "div",
