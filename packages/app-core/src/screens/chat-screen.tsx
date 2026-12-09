@@ -34,6 +34,7 @@ import { isAcpManagedBackend, workspaceStableKey } from '../lib/workspace-key'
 import { strings } from '../locales/i18n'
 import { applyInboundShareToComposer } from '../services/inbound-share-apply'
 import {
+  clearPendingInboundShare,
   confirmInboundShareSession,
   consumePendingInboundShare,
   getInboundSharePickState,
@@ -461,6 +462,11 @@ export function ChatScreen({
     Keyboard.dismiss()
   }, [])
   const handleOverlayDrawerClose = useCallback(() => {
+    // Closing the session picker without confirming abandons the inbound share.
+    // After confirmInboundShareSession, phase is already idle so this is a no-op.
+    if (getInboundSharePickState().phase === 'pick-session') {
+      clearPendingInboundShare()
+    }
     setDrawerSwipeUnlocked(true)
     setSessionsOpen(false)
   }, [])

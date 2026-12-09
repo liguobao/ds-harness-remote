@@ -3,6 +3,7 @@ import { startBrowseTracking } from './src/services/browse-tracking'
 import {
   advanceInboundSharePickToSession,
   beginInboundSharePick,
+  clearPendingInboundShare,
   getInboundSharePickState,
   getPendingInboundShare,
   subscribeInboundShare,
@@ -343,6 +344,11 @@ function AppNavigator() {
     setHostSwitcherOpen(false)
     resetRef.current({ name: 'chat' })
     return true
+  }
+  /** User dismissed host pick without choosing a device — drop the abandoned share. */
+  const cancelInboundShareDevicePick = () => {
+    if (getInboundSharePickState().phase !== 'pick-device') return
+    clearPendingInboundShare()
   }
 
   useEffect(() => {
@@ -693,6 +699,7 @@ function AppNavigator() {
           setAttentionInboxOpen(false)
           return true
         case 'close-host-switcher':
+          cancelInboundShareDevicePick()
           setHostSwitcherOpen(false)
           return true
         case 'close-home-menu':
@@ -971,6 +978,7 @@ function AppNavigator() {
         visible={hostSwitcherVisible}
         initialConnectingDevice={startupConnection ? deviceForRoute : undefined}
         onClose={() => {
+          cancelInboundShareDevicePick()
           setHostSwitcherOpen(false)
           if (startupConnection) pop()
         }}
@@ -992,6 +1000,7 @@ function AppNavigator() {
           openDevice(device)
         }}
         onManageHosts={() => {
+          cancelInboundShareDevicePick()
           setHostSwitcherOpen(false)
           push({ name: 'remote-hosts' })
         }}

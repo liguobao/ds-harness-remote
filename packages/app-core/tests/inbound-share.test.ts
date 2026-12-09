@@ -103,4 +103,20 @@ describe('inbound-share', () => {
     expect(getInboundSharePickState().applySessionId).toBeUndefined()
     clearPendingInboundShare()
   })
+
+  it('clears abandoned device or session picks so later navigation cannot inject them', () => {
+    setPendingInboundShare({ id: 'device-share', texts: ['hi'], items: [] })
+    beginInboundSharePick('pick-device')
+    clearPendingInboundShare()
+    expect(getPendingInboundShare()).toBeUndefined()
+    expect(getInboundSharePickState().phase).toBe('idle')
+    expect(getInboundSharePickState().applySessionId).toBeUndefined()
+
+    setPendingInboundShare({ id: 'session-share', texts: ['again'], items: [] })
+    beginInboundSharePick('pick-session')
+    clearPendingInboundShare()
+    expect(getPendingInboundShare()).toBeUndefined()
+    expect(getInboundSharePickState().phase).toBe('idle')
+    expect(getInboundSharePickState().applySessionId).toBeUndefined()
+  })
 })

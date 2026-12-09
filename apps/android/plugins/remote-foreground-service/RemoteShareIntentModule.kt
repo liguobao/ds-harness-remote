@@ -17,6 +17,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.util.UUID
+import java.util.concurrent.Executors
 
 /**
  * Receives Android ACTION_SEND / ACTION_SEND_MULTIPLE shares into JS.
@@ -28,43 +29,58 @@ class RemoteShareIntentModule(
 
   private var pendingShare: WritableMap? = null
   private val consumedReceipts = LinkedHashSet<String>()
+  private val shareExecutor = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "dsh-inbound-share").apply { isDaemon = true }
+  }
 
   init {
     reactContext.addActivityEventListener(this)
+    shareExecutor.execute { purgeExpiredShareCache() }
   }
 
   override fun getName(): String = "DshShareIntent"
 
   @ReactMethod
   fun getInitialShare(promise: Promise) {
-    try {
-      val currentActivity = reactContext.currentActivity
-      val fromIntent = extractShare(currentActivity?.intent)
-      if (fromIntent != null) {
-        neutralizeShareIntent(currentActivity?.intent)
+    shareExecutor.execute {
+      try {
+        purgeExpiredShareCache()
+        val currentActivity = reactContext.currentActivity
+        val fromIntent = extractShare(currentActivity?.intent)
+        if (fromIntent != null) {
+          val intent = currentActivity?.intent
+          currentActivity?.runOnUiThread { neutralizeShareIntent(intent) }
+        }
+        val payload = fromIntent ?: pendingShare
+        pendingShare = null
+        promise.resolve(payload)
+      } catch (error: Throwable) {
+        promise.reject("share_intent_failed", error)
       }
-      val payload = fromIntent ?: pendingShare
-      pendingShare = null
-      promise.resolve(payload)
-    } catch (error: Throwable) {
-      promise.reject("share_intent_failed", error)
     }
   }
 
   override fun onNewIntent(intent: Intent) {
-    try {
-      val payload = extractShare(intent) ?: return
-      neutralizeShareIntent(intent)
-      if (reactContext.hasActiveReactInstance()) {
-        reactContext
-          .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-          .emit("onShareIntent", payload)
-      } else {
-        pendingShare = payload
+    shareExecutor.execute {
+      var payload: WritableMap? = null
+      try {
+        purgeExpiredShareCache()
+        payload = extractShare(intent)
+        if (payload == null) return@execute
+        reactContext.currentActivity?.runOnUiThread { neutralizeShareIntent(intent) }
+          ?: neutralizeShareIntent(intent)
+        if (reactContext.hasActiveReactInstance()) {
+          reactContext
+            .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+            .emit("onShareIntent", payload)
+        } else {
+          pendingShare = payload
+        }
+      } catch (_: Throwable) {
+        // Keep the already-extracted payload; re-running extractShare after
+        // neutralize / receipt consume would always return null.
+        if (payload != null) pendingShare = payload
       }
-    } catch (_: Throwable) {
-      val payload = extractShare(intent)
-      if (payload != null) pendingShare = payload
     }
   }
 
@@ -73,6 +89,7 @@ class RemoteShareIntentModule(
   override fun invalidate() {
     super.invalidate()
     reactContext.removeActivityEventListener(this)
+    shareExecutor.shutdownNow()
   }
 
   private fun extractShare(intent: Intent?): WritableMap? {
@@ -156,14 +173,13 @@ class RemoteShareIntentModule(
     val mimeType = resolver.getType(uri) ?: defaultMime
     val displayName = queryDisplayName(uri) ?: uri.lastPathSegment ?: "shared"
     val safeName = sanitizeFileName(displayName, mimeType)
-    val cacheDir = File(reactContext.cacheDir, "inbound-share").apply { mkdirs() }
+    val cacheDir = File(reactContext.cacheDir, INBOUND_SHARE_DIR).apply { mkdirs() }
     val target = File(cacheDir, "${UUID.randomUUID()}-$safeName")
     try {
-      // content:// uses one-shot Intent grants; readable file:// falls back to FileInputStream
-      // (some OEM share sheets and local test harnesses still deliver file URIs).
+      // Open while the share Intent grant is still valid; copy is bounded and off the UI thread.
       val input = openShareInputStream(uri) ?: return null
       input.use { stream ->
-        FileOutputStream(target).use { output -> stream.copyTo(output) }
+        FileOutputStream(target).use { output -> copyBounded(stream, output) }
       }
     } catch (_: Throwable) {
       target.delete()
@@ -183,15 +199,70 @@ class RemoteShareIntentModule(
     return item
   }
 
+  private fun copyBounded(input: InputStream, output: FileOutputStream): Long {
+    val buffer = ByteArray(COPY_BUFFER_BYTES)
+    var total = 0L
+    while (true) {
+      val read = input.read(buffer)
+      if (read < 0) break
+      total += read
+      if (total > MAX_SHARE_COPY_BYTES) {
+        throw IllegalArgumentException("share_too_large")
+      }
+      output.write(buffer, 0, read)
+    }
+    return total
+  }
+
   private fun openShareInputStream(uri: Uri): InputStream? {
     if (uri.scheme.equals("file", ignoreCase = true)) {
+      // Keep a narrow OEM file:// fallback, but never read this app's private tree
+      // (exported SEND targets could otherwise exfiltrate shared_prefs / databases).
       val path = uri.path ?: return null
-      val file = File(path)
+      val file = try {
+        File(path).canonicalFile
+      } catch (_: Throwable) {
+        return null
+      }
       if (!file.isFile || !file.canRead()) return null
+      if (isDeniedPrivateSharePath(file)) return null
       return FileInputStream(file)
     }
     // One-shot share grants are scoped to this Activity Intent; open fail-closed.
     return reactContext.contentResolver.openInputStream(uri)
+  }
+
+  private fun isDeniedPrivateSharePath(file: File): Boolean {
+    val path = file.path
+    val deniedRoots = linkedSetOf<String>()
+    fun addRoot(raw: String?) {
+      if (raw.isNullOrBlank()) return
+      try {
+        deniedRoots.add(File(raw).canonicalFile.path)
+      } catch (_: Throwable) {
+        deniedRoots.add(raw)
+      }
+    }
+    addRoot(reactContext.applicationInfo.dataDir)
+    addRoot(reactContext.filesDir?.path)
+    addRoot(reactContext.cacheDir?.path)
+    addRoot(reactContext.noBackupFilesDir?.path)
+    addRoot("/proc")
+    addRoot("/sys")
+    return deniedRoots.any { root ->
+      path == root || path.startsWith("$root/")
+    }
+  }
+
+  private fun purgeExpiredShareCache() {
+    val cacheDir = File(reactContext.cacheDir, INBOUND_SHARE_DIR)
+    if (!cacheDir.isDirectory) return
+    val cutoff = System.currentTimeMillis() - CACHE_TTL_MS
+    cacheDir.listFiles()?.forEach { file ->
+      if (file.isFile && file.lastModified() < cutoff) {
+        file.delete()
+      }
+    }
   }
 
   private fun queryDisplayName(uri: Uri): String? {
@@ -255,5 +326,10 @@ class RemoteShareIntentModule(
 
   companion object {
     private const val RECEIPT_EXTRA = "io.github.liguobao.dshremote.SHARE_RECEIPT"
+    private const val INBOUND_SHARE_DIR = "inbound-share"
+    // Match the LAN/P2P workspace upload ceiling so staging never exceeds what Host can accept.
+    private const val MAX_SHARE_COPY_BYTES = 1024L * 1024 * 1024
+    private const val COPY_BUFFER_BYTES = 64 * 1024
+    private const val CACHE_TTL_MS = 60L * 60 * 1000
   }
 }
