@@ -876,7 +876,7 @@ const deDE = {
   },
   sessionInfo: { title: "Gesprächsinfo", workspaceInfo: "Informationen zum Arbeitsbereich", host: "Gastgeber", workspaceDirectory: "Arbeitsbereichsverzeichnis", sessionDirectory: "Konversationsverzeichnis", usageTitle: 'Token-Nutzung', usageSent: 'Gesendet', usageReceived: 'Empfangen', usageCacheRate: 'Cache-Leseanteil', usageContextWindow: 'Kontextfenster', usageUnavailable: 'Noch keine Nutzungsdaten' },
   sessions: {
-    searchBody: "Nachrichtentext",
+    searchBody: "Treffer im Nachrichtentext",
     searchBodyUnavailable: "Die Textsuche ist auf diesem Host nicht verfügbar.",
     searchBodyRefine: "Verfeinere die Suche für weitere Ergebnisse.",
     archive: "Konversation archivieren",

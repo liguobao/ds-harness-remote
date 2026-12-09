@@ -874,7 +874,7 @@ const zhTW = {
   },
   sessionInfo: { title: '對話資訊', workspaceInfo: '工作區資訊', host: '主機', workspaceDirectory: '工作區目錄', sessionDirectory: '對話目錄', usageTitle: 'Token 用量', usageSent: '傳送', usageReceived: '接收', usageCacheRate: '快取讀取占比', usageContextWindow: '上下文視窗', usageUnavailable: '暫無用量資料' },
   sessions: {
-    searchBody: "搜尋內文",
+    searchBody: "內文符合",
     searchBodyUnavailable: "目前主機的內文搜尋無法使用。",
     searchBodyRefine: "縮小搜尋範圍以查看其他結果。",
     archive: '封存對話',

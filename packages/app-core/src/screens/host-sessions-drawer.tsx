@@ -752,22 +752,17 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
 
   const [refreshing, setRefreshing] = useState(false)
   const [showSearch, setShowSearch] = useState(false)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [bodyModeScope, setBodyModeScope] = useState<string>()
+  const bodyScope = JSON.stringify([hostScope, deviceId])
+  const [drawerSearch, setDrawerSearch] = useState<{ scope: string; text: string }>()
+  const searchQuery = drawerSearch?.scope === bodyScope ? drawerSearch.text : ''
+  const setSearchQuery = (text: string) => setDrawerSearch(text ? { scope: bodyScope, text } : undefined)
   const bodyQuery = normalizeSearchQuery(searchQuery.replace(/\0/gu, ''))
   const [bodySearch, setBodySearch] = useState<{
     query: string
     scope: string
     result?: Awaited<ReturnType<ReturnType<typeof requireProxy>['searchSessionBodies']>>
   }>()
-  const bodyScope = JSON.stringify([hostScope, deviceId])
-  const searchBody = bodyModeScope === bodyScope
-  const bodySearchActive = showSearch && searchBody
-  useEffect(() => {
-    if (bodyModeScope === undefined || searchBody) return
-    setBodyModeScope(undefined)
-    setSearchQuery('')
-  }, [bodyModeScope, searchBody])
+  const bodySearchActive = showSearch && bodyQuery !== ''
   const bodyResult = connected && bodySearch?.scope === bodyScope && bodySearch.query === bodyQuery ? bodySearch : undefined
   useEffect(() => {
     setBodySearch(undefined)
@@ -1139,19 +1134,24 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       list = list.filter(s => archivedSet.has(s.sessionId))
     }
     if (searchQuery.trim()) {
+      const bodyMatches = new Set(bodySearchActive ? bodyResult?.result?.items.map(hit => hit.sessionId) : undefined)
       const q = searchQuery.toLowerCase().trim()
+      const matchingWorkspaceSessions = new Set(backendWorkspaces
+        .filter(workspace => workspace.title.toLowerCase().includes(q) || workspace.path.toLowerCase().includes(q))
+        .flatMap(workspace => workspace.sessionIds))
       list = list.filter(s => {
+        if ((s.backend ?? 'harness') === 'harness' && bodyMatches.has(s.sessionId)) return false
         const badge = resolveSessionHandoffBadge(s, handoffOrigins?.[s.sessionId])
         const title = resolveSessionDisplayTitle(s, badge?.origin) ?? ''
         const sourceName = badge?.sourceBackend ? harnessDisplayName(badge.sourceBackend) : ''
-        return title.toLowerCase().includes(q) || sourceName.toLowerCase().includes(q)
+        return matchingWorkspaceSessions.has(s.sessionId) || title.toLowerCase().includes(q) || sourceName.toLowerCase().includes(q)
       })
     }
     if (orderBy === 'updated') {
       list.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
     }
     return list
-  }, [sessions, selected, backend, archivedSet, filterMode, searchQuery, orderBy, botTeamState, hostScope, handoffOrigins])
+  }, [sessions, selected, backend, archivedSet, filterMode, searchQuery, bodySearchActive, bodyResult, backendWorkspaces, orderBy, botTeamState, hostScope, handoffOrigins])
 
   const sections = useMemo<DrawerSection[]>(() => {
     const isRowPinned = (s: RemoteSession) => {
@@ -1334,7 +1334,6 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     if (state.appMenuOpen) setAppMenuOpen(false)
     if (state.dragState !== null) setDragState(null)
     if (state.showSearch) setShowSearch(false)
-    setBodyModeScope(undefined)
     if (state.searchQuery !== '') setSearchQuery('')
     if (state.searchMounted) {
       setSearchMounted(false)
@@ -1644,6 +1643,39 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       ) : null,
     [hostFavorites, language, styles, colors.muted],
   )
+
+  const bodySearchHeader = !bodySearchActive ? null : connected && bodyResult === undefined ? (
+      <ActivityIndicator color={colors.muted} />
+    ) : !bodyResult?.result ? (
+      <Text style={styles.searchStatus}>{strings.sessions.searchBodyUnavailable}</Text>
+    ) : (
+      <>
+        {bodyResult.result.items.length === 0 && filteredSessions.length === 0 && (
+          <Text style={styles.searchStatus}>{strings.chat.searchNoResults}</Text>
+        )}
+        {bodyResult.result.items.length > 0 && (
+          <View style={styles.searchStatus}><SectionTitle>{strings.sessions.searchBody}</SectionTitle></View>
+        )}
+        {bodyResult.result.items.map(hit => {
+          const target = sessions.find(item => item.sessionId === hit.sessionId && (item.backend ?? 'harness') === 'harness')
+            ?? { sessionId: hit.sessionId, updatedAt: 0, running: false, blank: false }
+          return (
+            <Pressable key={hit.sessionId} accessibilityRole="button" style={({ pressed }) => [styles.searchResult, pressed && styles.pressedBg]}
+              onPress={() => {
+                const current = useAppStore.getState()
+                if (current.connection.phase !== 'connected' || current.selectedDevice?.deviceId !== deviceId
+                  || browseScope(current) !== hostScope) return
+                Keyboard.dismiss()
+                void onSelect(target, { query: bodyQuery, snippet: hit.snippet })
+              }}>
+              <Text numberOfLines={1} style={{ color: colors.ink }}>{target.title || hit.sessionId}</Text>
+              <Text numberOfLines={3} style={{ color: colors.muted }}>{hit.snippet}</Text>
+            </Pressable>
+          )
+        })}
+        {bodyResult.result.hasMore && <Text style={styles.searchStatus}>{strings.sessions.searchBodyRefine}</Text>}
+      </>
+    )
 
   const listEmptyComponent = useMemo(
     () => (groupsReady ? null : <ActivityIndicator color={colors.muted} accessibilityLabel={strings.workspaces.loading} />),
@@ -2075,62 +2107,22 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
               value={searchQuery}
               onChangeText={setSearchQuery}
               maxLength={500}
-              placeholder={searchBody ? strings.sessions.searchBody : strings.comfort.search}
+              placeholder={strings.comfort.search}
               placeholderTextColor={colors.muted}
               style={styles.searchInput}
               autoFocus
             />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: searchBody }}
-              onPress={() => setBodyModeScope(searchBody ? undefined : bodyScope)}
-              hitSlop={8}
-            >
-              <Text style={{ color: searchBody ? colors.ink : colors.muted }}>{strings.sessions.searchBody}</Text>
-            </Pressable>
           </Animated.View>
         )}
 
         {groupStorageError && <Text accessibilityRole="alert" style={{ color: colors.muted, paddingHorizontal: spacing.md }}>{groupStorageError}</Text>}
         {/* 会话树状列表 */}
-        {bodySearchActive ? (
-          <ScrollView keyboardShouldPersistTaps="handled" style={styles.sectionList} contentContainerStyle={styles.listContainer}>
-            {bodyQuery !== '' && (connected && bodyResult === undefined ? (
-              <ActivityIndicator color={colors.muted} />
-            ) : !bodyResult?.result ? (
-              <Text style={styles.searchStatus}>{strings.sessions.searchBodyUnavailable}</Text>
-            ) : (
-              <>
-                {bodyResult.result.items.length === 0 && (
-                  <Text style={styles.searchStatus}>{strings.chat.searchNoResults}</Text>
-                )}
-                {bodyResult.result.items.map(hit => {
-                  const target = sessions.find(item => item.sessionId === hit.sessionId && (item.backend ?? 'harness') === 'harness')
-                    ?? { sessionId: hit.sessionId, updatedAt: 0, running: false, blank: false }
-                  return (
-                    <Pressable key={hit.sessionId} accessibilityRole="button" style={({ pressed }) => [styles.searchResult, pressed && styles.pressedBg]}
-                      onPress={() => {
-                        const current = useAppStore.getState()
-                        if (current.connection.phase !== 'connected' || current.selectedDevice?.deviceId !== deviceId
-                          || browseScope(current) !== hostScope) return
-                        Keyboard.dismiss()
-                        void onSelect(target, { query: bodyQuery, snippet: hit.snippet })
-                      }}>
-                      <Text numberOfLines={1} style={{ color: colors.ink }}>{target.title || hit.sessionId}</Text>
-                      <Text numberOfLines={3} style={{ color: colors.muted }}>{hit.snippet}</Text>
-                    </Pressable>
-                  )
-                })}
-                {bodyResult.result.hasMore && <Text style={styles.searchStatus}>{strings.sessions.searchBodyRefine}</Text>}
-              </>
-            ))}
-          </ScrollView>
-        ) : <SectionList<RemoteSession, DrawerSection>
+        <SectionList<RemoteSession, DrawerSection>
           refreshControl={listRefreshControl}
           alwaysBounceVertical
           scrollEnabled={dragState === null}
           sections={groupsReady ? sections : EMPTY_SECTIONS}
-          ListHeaderComponent={listHeaderComponent}
+          ListHeaderComponent={bodySearchActive ? bodySearchHeader : listHeaderComponent}
           ListEmptyComponent={listEmptyComponent}
           keyExtractor={sessionKeyExtractor}
           keyboardShouldPersistTaps="handled"
@@ -2140,7 +2132,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           renderSectionHeader={renderSectionHeader}
           renderSectionFooter={renderSectionFooter}
           renderItem={renderItem}
-        />}
+        />
       </>
       )}
 

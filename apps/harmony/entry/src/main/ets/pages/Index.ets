@@ -1243,9 +1243,15 @@ struct Index {
   }
 
   private visibleSessions(): HarnessRemoteSession[] {
-    const base: HarnessRemoteSession[] = this.sessionSearchActive
-      ? this.sessionSearchResults : this.sessions;
     const query: string = this.sessionSearchActive ? this.sessionSearchInput.trim() : '';
+    let base: HarnessRemoteSession[] = this.sessions;
+    if (this.sessionSearchActive) {
+      const needle: string = query.toLowerCase();
+      const metadata: HarnessRemoteSession[] = this.sessions.filter((session: HarnessRemoteSession) =>
+        (session.title.toLowerCase().includes(needle) || session.cwd.toLowerCase().includes(needle))
+        && !this.sessionSearchResults.some(hit => hit.sessionId === session.sessionId));
+      base = this.sessionSearchResults.concat(metadata);
+    }
     const list: HarnessRemoteSession[] = [];
     for (const session of base) {
       // 空白占位只保留当前打开的那个；subagent 会话不进平铺列表（对齐 Desktop/Android）。
@@ -5051,7 +5057,7 @@ struct Index {
       } else {
       if (connected && this.workspaceSearchOpen) {
         Row({ space: 8 }) {
-          TextInput({ text: this.sessionSearchInput, placeholder: this.tr('搜索消息正文…') })
+          TextInput({ text: this.sessionSearchInput, placeholder: this.tr('搜索会话或消息…') })
             .layoutWeight(1)
             .height(36)
             .fontSize(this.fs(13))
@@ -5249,7 +5255,9 @@ struct Index {
   }
 
   private openCatalogSession(session: HarnessRemoteSession): void {
-    const query: string = this.sessionSearchActive ? this.sessionSearchInput : '';
+    const bodyMatch: boolean = this.sessionSearchActive
+      && this.sessionSearchResults.some(hit => hit.sessionId === session.sessionId);
+    const query: string = bodyMatch ? this.sessionSearchInput : '';
     const hostId: string = this.connectedDeviceId;
     this.closeDrawer();
     if (query.trim().length === 0) {
@@ -5310,7 +5318,7 @@ struct Index {
         .width('100%')
       }
       .layoutWeight(1)
-      .height(this.sessionSearchActive ? 64 : (this.compactRows() ? 42 : 48))
+      .height(this.sessionSearchActive && session.searchSnippet.length > 0 ? 64 : (this.compactRows() ? 42 : 48))
       .padding(0)
       .backgroundColor(Color.Transparent)
       .onClick(() => { this.openCatalogSession(session); })

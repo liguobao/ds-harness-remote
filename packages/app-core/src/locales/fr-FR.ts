@@ -876,7 +876,7 @@ const frFR = {
   },
   sessionInfo: { title: "Informations sur les conversations", workspaceInfo: "Informations sur l'espace de travail", host: "Hôte", workspaceDirectory: "Répertoire de l'espace de travail", sessionDirectory: "Répertoire des conversations", usageTitle: 'Consommation de jetons', usageSent: 'Envoyés', usageReceived: 'Reçus', usageCacheRate: 'Part de lecture en cache', usageContextWindow: 'Fenêtre de contexte', usageUnavailable: 'Pas encore de données d\'usage' },
   sessions: {
-    searchBody: "Texte des messages",
+    searchBody: "Correspondances dans les messages",
     searchBodyUnavailable: "La recherche de texte est indisponible sur cet hôte.",
     searchBodyRefine: "Affinez la recherche pour voir d’autres résultats.",
     archive: "Archiver la conversation",
