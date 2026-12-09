@@ -318,6 +318,11 @@ export class CodexRemoteDomain {
     }
   }
 
+  hasFullWorkspaceAccess(connectionId: string, threadId: string): boolean {
+    return this.isAvailable() && this.peers.has(connectionId)
+      && this.permissionPresets.get(threadId) === 'danger-full-access'
+  }
+
   /** Host-level workspace lookup (independent of a specific peer connection) for turn-diff capture. */
   async resolveThreadWorkspaceForHost(threadId: string): Promise<string | undefined> {
     if (this.closed) return undefined

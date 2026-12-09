@@ -244,6 +244,8 @@ export class HostPluginRuntime {
               () => this.terminalEnabled,
               this.codexWorkspaceState,
               this.terminalSpawner,
+              threadId => fullAccessPresetEnabled?.() === true
+                && this.codex.hasFullWorkspaceAccess(context.connectionId, threadId),
             ),
             workspaceUploadRootResolver(
               peerGateway,

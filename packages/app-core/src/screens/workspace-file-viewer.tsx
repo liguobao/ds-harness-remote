@@ -21,7 +21,7 @@ import { ChevronLeft, Copy, Download, ExternalLink, MoreHorizontal, RefreshCw, S
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { strings as t } from '../locales/i18n'
 import { isMessageFilePath, formatSubmittedFileSize } from './chat/submitted-files'
-import { sessionToolsError } from './session-tools-error'
+import { isOutsideWorkspaceError, sessionToolsError } from './session-tools-error'
 import { PdfPreview } from './pdf-preview'
 import {
   classifyWorkspaceFile,
@@ -109,7 +109,7 @@ export function WorkspaceFileViewer({
   const [text, setText] = useState<string>()
   const [binary, setBinary] = useState<Awaited<ReturnType<typeof loadWorkspacePreview>>>()
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string>()
+  const [error, setError] = useState<{ message: string; retryable: boolean }>()
   const [notice, setNotice] = useState<string>()
   const [revision, setRevision] = useState(0)
   const [fileBytes, setFileBytes] = useState<number>()
@@ -212,7 +212,10 @@ export function WorkspaceFileViewer({
         if (controller.signal.aborted) return
         const textTooLarge = kind === 'text' && typeof e === 'object' && e !== null
           && 'code' in e && e.code === WORKSPACE_PREVIEW_TOO_LARGE
-        setError(textTooLarge ? t.tools.textPreviewTooLarge : sessionToolsError(e))
+        setError({
+          message: textTooLarge ? t.tools.textPreviewTooLarge : sessionToolsError(e),
+          retryable: !isOutsideWorkspaceError(e),
+        })
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -418,9 +421,9 @@ export function WorkspaceFileViewer({
             {!loading && error !== undefined && (
               <View style={[styles.centerState, { paddingTop: headerHeight }]}>
                 <Text accessibilityRole="alert" style={[styles.errorText, { color: colors.danger }]}>
-                  {error}
+                  {error.message}
                 </Text>
-                <Button label={t.tools.retry} onPress={() => setRevision(v => v + 1)} />
+                {error.retryable && <Button label={t.tools.retry} onPress={() => setRevision(v => v + 1)} />}
               </View>
             )}
 
@@ -491,7 +494,7 @@ export function WorkspaceFileViewer({
                       source={{ uri: `data:${binary.mimeType};base64,${binary.data}` }}
                       style={styles.image}
                       resizeMode="contain"
-                      onError={() => setError(t.tools.previewFailed)}
+                      onError={() => setError({ message: t.tools.previewFailed, retryable: true })}
                     />
                   </View>
                 )}

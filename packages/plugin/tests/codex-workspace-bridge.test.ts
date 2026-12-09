@@ -78,7 +78,9 @@ describe('CodeX workspace and terminal bridge', () => {
     await writeFile(join(other, 'secret.txt'), 'secret')
     await symlink(other, join(root, 'dirlink'), process.platform === 'win32' ? 'junction' : 'dir')
     const resolvedRoot = await realpath(root)
-    const bridge = new CodexWorkspaceBridge(async thread => thread === 'one' ? root : other, () => true)
+    let fullAccess = false
+    const bridge = new CodexWorkspaceBridge(async thread => thread === 'one' ? root : other, () => true,
+      undefined, undefined, thread => fullAccess && thread === 'one')
     await expect(bridge.call('workspaceFiles/list', { args: { workspaceFileScopeId: 'codex:one', path: '.' } }, signal)).resolves.toMatchObject({ ok: true, value: { entries: [{ name: 'hello.txt' }] } })
     await expect(bridge.call('workspaceFiles/read', { args: { workspaceFileScopeId: 'codex:one', path: 'hello.txt', range: { offset: 0, limit: 5 } } }, signal)).resolves.toMatchObject({ ok: true, value: { text: 'hello', offset: 1, lines: 1, eof: true } })
     await expect(bridge.call('workspaceFiles/stat', { args: { workspaceFileScopeId: 'codex:one', path: 'hello.txt' } }, signal)).resolves.toMatchObject({ ok: true, value: { absolutePath: join(resolvedRoot, 'hello.txt'), version: expect.any(String), bytes: 5 } })
@@ -88,6 +90,16 @@ describe('CodeX workspace and terminal bridge', () => {
     await expect(bridge.call('workspaceFiles/readBytes', { args: { workspaceFileScopeId: 'codex:one', path: 'dirlink/secret.txt' } }, signal)).rejects.toMatchObject({ code: 'CODEX_WORKSPACE_PATH_DENIED', details: { reason: 'symlink' } })
     await expect(bridge.call('workspaceFiles/readBytes', { args: { workspaceFileScopeId: 'codex:one', path: 'missing.txt' } }, signal)).rejects.toMatchObject({ code: 'CODEX_WORKSPACE_PATH_DENIED', details: { reason: 'not-found' } })
     await expect(bridge.call('workspaceFiles/list', { args: { workspaceFileScopeId: 'codex:one', path: 'hello.txt' } }, signal)).rejects.toMatchObject({ code: 'CODEX_WORKSPACE_PATH_DENIED', details: { reason: 'not-regular-file' } })
+    const external = { args: { workspaceFileScopeId: 'codex:one', path: join(other, 'secret.txt') } }
+    fullAccess = true
+    await expect(bridge.call('workspaceFiles/readBytes', external, signal)).resolves.toMatchObject({
+      ok: true, value: { data: 'c2VjcmV0', eof: true },
+    })
+    await expect(bridge.call('workspaceFiles/list', { args: { ...external.args, path: other } }, signal))
+      .rejects.toMatchObject({ details: { reason: 'outside-root' } })
+    fullAccess = false
+    await expect(bridge.call('workspaceFiles/stat', external, signal))
+      .rejects.toMatchObject({ details: { reason: 'outside-root' } })
     await bridge.closeAll(); await rm(root, { recursive: true, force: true }); await rm(other, { recursive: true, force: true })
   })
 

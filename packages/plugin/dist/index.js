@@ -105131,6 +105131,9 @@ var CodexRemoteDomain = class {
       throw new RpcError("CODEX_THREAD_UNAVAILABLE", "The CodeX thread is not available.");
     }
   }
+  hasFullWorkspaceAccess(connectionId, threadId) {
+    return this.isAvailable() && this.peers.has(connectionId) && this.permissionPresets.get(threadId) === "danger-full-access";
+  }
   /** Host-level workspace lookup (independent of a specific peer connection) for turn-diff capture. */
   async resolveThreadWorkspaceForHost(threadId) {
     if (this.closed) return void 0;
@@ -124711,14 +124714,18 @@ function errorText(error62) {
 
 // packages/plugin/src/codex-workspace-bridge.ts
 var CodexWorkspaceBridge = class extends WorkspaceBridge {
-  constructor(resolveCwd, terminalEnabled, state2 = new WorkspaceBridgeState(), spawnTerminal = pipeTerminalSpawner()) {
+  constructor(resolveCwd, terminalEnabled, state2 = new WorkspaceBridgeState(), spawnTerminal = pipeTerminalSpawner(), canReadOutside) {
     super(resolveCwd, terminalEnabled, state2, spawnTerminal, {
       parse: (value) => {
         const parsed = parseCodexSessionId(value);
         return parsed ? { sessionId: parsed.sessionId, nativeId: parsed.threadId } : void 0;
       },
       domain: "CODEX",
-      owns: (value) => typeof value === "string" && value.startsWith("codex:")
+      owns: (value) => typeof value === "string" && value.startsWith("codex:"),
+      canReadOutside: (sessionId) => {
+        const parsed = parseCodexSessionId(sessionId);
+        return parsed !== void 0 && canReadOutside?.(parsed.threadId) === true;
+      }
     });
   }
   isCodeXScope(value) {
@@ -124839,7 +124846,8 @@ var HostPluginRuntime = class {
           (threadId, signal) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
           () => this.terminalEnabled,
           this.codexWorkspaceState,
-          this.terminalSpawner
+          this.terminalSpawner,
+          (threadId) => fullAccessPresetEnabled?.() === true && this.codex.hasFullWorkspaceAccess(context.connectionId, threadId)
         ),
         workspaceUploadRootResolver(
           peerGateway,
