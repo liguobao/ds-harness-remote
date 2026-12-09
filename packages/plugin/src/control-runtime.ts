@@ -1,6 +1,5 @@
 import { hostname } from 'node:os'
 import { existsSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
 import type { ControlResult } from './control-result.js'
 import { resolveConfig, type Config, type ConfigInput, type ResolvedConfig } from './config.js'
 import {
@@ -1163,21 +1162,6 @@ function hasPathSeparator(command: string): boolean {
   return command.includes('/') || command.includes('\\')
 }
 
-function commandAvailable(command: string): boolean {
-  if (process.platform === 'win32') {
-    return lookupSystemPath(command, 'win32') !== undefined
-  }
-  try {
-    execFileSync('which', [command], {
-      stdio: 'ignore',
-      timeout: 5000,
-      windowsHide: true,
-    })
-    return true
-  } catch {
-    return false
-  }
-}
 
 function isStorageUnavailableFailure(error: unknown): boolean {
   return error instanceof IdentityInvalidError
