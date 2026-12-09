@@ -21,7 +21,12 @@ export const NATIVE_CHACHA_VECTOR = {
   expected: 'VhiMtTUfroGQG+Xjv1dXbT0r9RNYHK2HC1P9/4bNGrV7C9P/qCcrRRc+6l8wAQCKF3M=',
 } as const
 
+const MAX_NOISE_NONCE = 0xffff_ffff_ffff_ffffn
+
 function encodeNoiseNonce(nonce: bigint): Uint8Array {
+  if (nonce < 0n || nonce > MAX_NOISE_NONCE) {
+    throw new RangeError('Noise nonce out of uint64 range')
+  }
   const iv = new Uint8Array(12)
   new DataView(iv.buffer).setBigUint64(4, nonce, true)
   return iv

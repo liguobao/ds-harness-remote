@@ -1,6 +1,5 @@
 import { Laptop, Monitor, Server, type LucideIcon } from 'lucide-react-native'
-import type { Messages } from '../locales/types'
-import type { LoginMethod, RemoteDevice } from '../types'
+import type { RemoteDevice } from '../types'
 
 const platformNames: Record<string, string> = {
   darwin: 'macOS',
@@ -37,14 +36,4 @@ export function serverHostLabel(baseUrl?: string): string {
   } catch {
     return baseUrl.replace(/^https?:\/\//, '').replace(/\/+$/, '')
   }
-}
-
-/** Login method label shared by the remote-hosts account row and settings. */
-export function loginMethodDisplayLabel(method: LoginMethod | undefined, s: Messages): string {
-  if (method === 'oauth') return s.setup.oauth
-  if (method === 'github-oauth') return s.setup.githubOAuth
-  if (method === 'google-oauth') return 'Google'
-  if (method === 'qq-oauth') return 'QQ'
-  if (method === 'password') return s.setup.passwordMethod
-  return s.common.unknown
 }

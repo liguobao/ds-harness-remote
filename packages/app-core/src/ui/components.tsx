@@ -14,7 +14,7 @@ import {
   type ViewStyle,
 } from 'react-native'
 import { BlurTargetView, BlurView } from 'expo-blur'
-import { AlertCircle, ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, RefreshCw, WifiOff, type LucideIcon } from 'lucide-react-native'
+import { AlertCircle, ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, RefreshCw, WifiOff, type LucideIcon } from 'lucide-react-native'
 import { floatingShadow, hexToRgba, radius, spacing, type } from './theme'
 import { continuousRadius, elevationStyle, monoFontFamily } from './platform-style'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -585,46 +585,6 @@ export function EmptyState({ icon: Icon = WifiOff, title, body, action }: {
   )
 }
 
-export function ListRow({ title, subtitle, meta, metaInline = false, icon: Icon, onPress, status }: {
-  title: string
-  subtitle?: string
-  meta?: string
-  metaInline?: boolean
-  icon?: LucideIcon
-  onPress: () => void
-  status?: ReactNode
-}) {
-  const { colors } = useTheme()
-  const styles = useThemedStyles(createStyles)
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [styles.listRow, pressed && styles.listRowPressed]}
-    >
-      {Icon !== undefined && <View style={styles.rowIcon}><Icon size={21} color={colors.primary} /></View>}
-      <View style={styles.rowCopy}>
-        <View style={styles.rowTitleLine}>
-          <Text style={styles.rowTitle} numberOfLines={1}>{title}</Text>
-          {status}
-        </View>
-        {metaInline
-          ? (subtitle !== undefined || meta !== undefined) && (
-              <View style={styles.rowDetailLine}>
-                {subtitle !== undefined && <Text style={[styles.rowSubtitle, styles.rowInlineSubtitle]} numberOfLines={1}>{subtitle}</Text>}
-                {meta !== undefined && <Text style={styles.rowMeta} numberOfLines={1}>{meta}</Text>}
-              </View>
-            )
-          : <>
-              {subtitle !== undefined && <Text style={styles.rowSubtitle} numberOfLines={2}>{subtitle}</Text>}
-              {meta !== undefined && <Text style={styles.rowMeta} numberOfLines={1}>{meta}</Text>}
-            </>}
-      </View>
-      <ChevronRight size={20} color={colors.subtle} />
-    </Pressable>
-  )
-}
-
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   const styles = useThemedStyles(createStyles)
   return <View style={styles.sectionTitleRow}><Text style={styles.sectionTitle}>{children}</Text>{action}</View>
@@ -644,19 +604,8 @@ export function KeyValue({ label, value, mono = false, onPress, expanded }: { la
   )
 }
 
-export function LoadingRows({ count = 3 }: { count?: number }) {
-  const styles = useThemedStyles(createStyles)
-  return <View>{Array.from({ length: count }, (_, index) => <View key={index} style={styles.skeletonRow}><View style={styles.skeletonIcon} /><View style={styles.skeletonCopy}><View style={styles.skeletonTitle} /><View style={styles.skeletonText} /></View></View>)}</View>
-}
-
 export function RefreshAction({ refreshing, onPress }: { refreshing: boolean; onPress: () => void }) {
   return <IconButton label={zhCN.common.refresh} icon={RefreshCw} onPress={onPress} disabled={refreshing} />
-}
-
-export function SuccessNotice({ children }: { children: ReactNode }) {
-  const { colors } = useTheme()
-  const styles = useThemedStyles(createStyles)
-  return <View style={styles.successNotice}><CircleCheck size={19} color={colors.success} /><Text style={styles.successNoticeText}>{children}</Text></View>
 }
 
 /** Rounded inset section, the settings-style container used across screens. */
@@ -718,36 +667,6 @@ export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, 
       style={disabled ? styles.disabled : undefined}
     >
       {({ pressed }) => content({ pressed })}
-    </Pressable>
-  )
-}
-
-/** Rounded filter pill with an optional count, as in "全部 3 · 已归档 1". */
-export function FilterChip({ label, count, selected, onPress, icon: Icon }: {
-  label: string
-  count?: number
-  selected: boolean
-  onPress: () => void
-  icon?: ComponentType<{ size?: number; color?: string; strokeWidth?: number }>
-}) {
-  const { colors } = useTheme()
-  const styles = useThemedStyles(createStyles)
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={count === undefined ? label : `${label} ${count}`}
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      hitSlop={4}
-      style={({ pressed }) => [
-        styles.filterChip,
-        selected && styles.filterChipSelected,
-        pressed && styles.buttonPressed,
-      ]}
-    >
-      {Icon !== undefined && <Icon size={15} color={selected ? colors.ink : colors.muted} strokeWidth={2} />}
-      <Text style={[styles.filterChipText, selected && styles.filterChipTextSelected]} numberOfLines={1}>{label}</Text>
-      {count !== undefined && <Text style={styles.filterChipCount}>{count}</Text>}
     </Pressable>
   )
 }
@@ -899,16 +818,6 @@ function createStyles(colors: ThemeColors) {
     emptyTitle: { ...type.heading, color: colors.ink, textAlign: 'center' },
     emptyBody: { ...type.body, color: colors.muted, textAlign: 'center', marginTop: spacing.xs, maxWidth: 320 },
     emptyAction: { marginTop: spacing.xl, alignSelf: 'stretch' },
-    listRow: { minHeight: 82, paddingVertical: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator },
-    listRowPressed: { backgroundColor: colors.surfaceStrong },
-    rowIcon: { width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
-    rowCopy: { flex: 1, gap: 3 },
-    rowTitleLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
-    rowTitle: { ...type.bodyStrong, color: colors.ink, flex: 1 },
-    rowDetailLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-    rowSubtitle: { ...type.small, color: colors.muted },
-    rowInlineSubtitle: { flex: 1 },
-    rowMeta: { ...type.caption, color: colors.muted },
     sectionTitleRow: { minHeight: 36, marginTop: spacing.xl, marginBottom: spacing.xs, paddingLeft: spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     sectionTitle: { ...type.small, fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.muted },
     keyValue: { paddingVertical: spacing.sm, flexDirection: 'row', gap: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator },
@@ -918,13 +827,6 @@ function createStyles(colors: ThemeColors) {
     keyValueLink: { color: colors.primary },
     keyValueLinkPressed: { opacity: 0.65 },
     mono: { fontFamily: monoFontFamily, fontWeight: '500' },
-    skeletonRow: { height: 82, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator },
-    skeletonIcon: { width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.surfaceStrong },
-    skeletonCopy: { flex: 1, gap: spacing.xs },
-    skeletonTitle: { width: '54%', height: 14, borderRadius: 4, backgroundColor: colors.surfaceStrong },
-    skeletonText: { width: '78%', height: 11, borderRadius: 4, backgroundColor: colors.surface },
-    successNotice: { padding: spacing.sm, borderRadius: radius.md, backgroundColor: colors.successSoft, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-    successNoticeText: { ...type.small, color: colors.ink, flex: 1 },
     groupCard: { ...continuousRadius(radius.xl), backgroundColor: colors.card, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, overflow: 'hidden' },
     groupCardRaised: { ...continuousRadius(radius.xl), backgroundColor: colors.cardOpaque, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...(raisedLight ? elevationStyle(colors, 1) : elevationStyle(colors, 0)) },
     groupCardClip: { ...continuousRadius(radius.xl), overflow: 'hidden' },
@@ -937,10 +839,5 @@ function createStyles(colors: ThemeColors) {
     groupRowLabel: { ...type.body, fontSize: 16, color: colors.ink },
     groupRowDetail: { ...type.small, fontSize: 13, lineHeight: 18, color: colors.muted },
     groupRowValue: { ...type.small, fontSize: 15, color: colors.muted, maxWidth: '45%' },
-    filterChip: { height: 36, paddingHorizontal: 14, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'transparent' },
-    filterChipSelected: { backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
-    filterChipText: { ...type.small, fontSize: 15, color: colors.muted },
-    filterChipTextSelected: { color: colors.ink, fontWeight: '600' },
-    filterChipCount: { ...type.small, fontSize: 15, color: colors.subtle },
   })
 }

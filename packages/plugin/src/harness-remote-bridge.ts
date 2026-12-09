@@ -441,6 +441,9 @@ export class HarnessRemoteBridge {
       }
       params = { ...params, payload: { args } }
     }
+    if (params.endpoint === '$events/result') {
+      assertSingleUseApprovalOutcome(params.payload)
+    }
     await this.checkPluginManagement(params.endpoint, params.payload)
     const reservation = params.endpoint.startsWith('terminal/') ? this.terminal.check(params.endpoint, params.payload) : undefined
     let codexResult: TypertRpcResult | undefined
@@ -1668,7 +1671,9 @@ function isDshV022OrNewer(version: string | undefined): boolean {
 function isDshV02OrNewer(version: string | undefined): boolean {
   const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version?.trim() ?? '')
   if (match === null) return false
-  return Number(match[1]) === 0 && Number(match[2]) >= 2
+  const major = Number(match[1])
+  const minor = Number(match[2])
+  return major > 0 || (major === 0 && minor >= 2)
 }
 
 function requiresWorkspaceChangePath(version: string | undefined): boolean {
@@ -1822,6 +1827,57 @@ function parseStrictRequestEnvelope(payload: unknown, message: string): Record<s
     throw new RpcError('INVALID_MESSAGE', message)
   }
   return { ...args.request }
+}
+
+const FORBIDDEN_PERSISTENT_APPROVAL_VALUES = new Set([
+  'allow_session',
+  'allow-session',
+  'allow_always',
+  'allow-always',
+  'always',
+  'always_allow',
+  'always-allow',
+  'session',
+])
+
+function allRequestArgViews(payload: unknown): Record<string, unknown>[] {
+  const root = record(payload)
+  const args = isRecord(root.args) ? root.args : root
+  const views: Record<string, unknown>[] = [args]
+  if (isRecord(args.request)) views.push(args.request)
+  if (isRecord(args._request)) views.push(args._request)
+  if (isRecord(root.args) && root !== args) views.push(root)
+  return views
+}
+
+function assertSingleUseApprovalOutcome(payload: unknown): void {
+  const inspect = (value: unknown, depth: number): void => {
+    if (depth > 4 || value === null || value === undefined) return
+    if (typeof value === 'string') {
+      if (FORBIDDEN_PERSISTENT_APPROVAL_VALUES.has(value.trim().toLowerCase())) {
+        throw new RpcError('PERMISSION_DENIED', 'Remote approvals only permit single-use allow or deny decisions.')
+      }
+      return
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) inspect(item, depth + 1)
+      return
+    }
+    if (isRecord(value)) {
+      for (const key of ['value', 'decision', 'choice', 'action', 'scope', 'mode', 'outcome', 'permission']) {
+        if (Object.hasOwn(value, key)) inspect(value[key], depth + 1)
+      }
+    }
+  }
+  for (const view of allRequestArgViews(payload)) {
+    if (Object.hasOwn(view, 'outcome')) inspect(view.outcome, 0)
+  }
+}
+
+function requestArgs(payload: unknown): Record<string, unknown> {
+  const root = record(payload)
+  const args = isRecord(root.args) ? root.args : root
+  return record(args.request ?? args._request ?? args)
 }
 
 function record(value: unknown): Record<string, unknown> {

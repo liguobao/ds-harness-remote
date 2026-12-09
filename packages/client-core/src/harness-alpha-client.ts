@@ -739,6 +739,19 @@ export class HarnessAlphaClient {
     const results: Array<{ sessionId: string; outcome: RemoteCompactionOutcome }> = []
     for (const record of records) {
       try {
+        if (record.operationId === undefined) {
+          // Never re-submit during reconnect resume: an unacknowledged submit
+          // without an operationId cannot distinguish a live dedupe entry from a
+          // restarted Host, so settle to unconfirmed without calling submit again.
+          await safeRemove(persistence.store, persistence.scope, record.sessionId)
+          const outcome: RemoteCompactionOutcome = {
+            kind: 'unconfirmed',
+            message: '上一次压缩提交的结果未知；为避免重复执行，请先确认会话状态。',
+          }
+          results.push({ sessionId: record.sessionId, outcome })
+          options.onOutcome?.(record.sessionId, outcome)
+          continue
+        }
         const outcome = await this.compactSessionTracked(record.sessionId, { signal: options.signal })
         results.push({ sessionId: record.sessionId, outcome })
         options.onOutcome?.(record.sessionId, outcome)

@@ -1,4 +1,4 @@
-import { Buffer } from 'node:buffer'
+import { base64ToBytes, bytesToBase64 } from '@dsh-remote/protocol'
 import { z } from 'zod'
 import { RpcError } from './safe-error.js'
 
@@ -73,14 +73,11 @@ export interface TransferReadInput {
 }
 
 function decodeCanonicalBase64(value: string, label = 'Harness Remote'): Uint8Array {
-  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
+  try {
+    return base64ToBytes(value, { canonical: true })
+  } catch {
     throw new RpcError('INVALID_MESSAGE', `The ${label} transfer chunk is not canonical base64.`)
   }
-  const bytes = Buffer.from(value, 'base64')
-  if (bytes.toString('base64') !== value) {
-    throw new RpcError('INVALID_MESSAGE', `The ${label} transfer chunk is not canonical base64.`)
-  }
-  return bytes
 }
 
 function concatChunks(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array {
@@ -207,7 +204,7 @@ export class PeerTransferStore {
 
   read(params: TransferReadInput): { transferId: string; index: number; data: string } {
     const chunk = this.readBytes(params, false)
-    return { ...chunk, data: Buffer.from(chunk.data).toString('base64') }
+    return { ...chunk, data: bytesToBase64(chunk.data) }
   }
 
   readBytes(params: TransferReadInput, binary: boolean) {

@@ -52,21 +52,35 @@ export interface WorkspaceItemLike {
 export function buildWorkspaceTreeParents(
   workspaces: readonly WorkspaceItemLike[]
 ): Map<string, string | undefined> {
-  const keysByPath = new Map<string, string>()
+  const idByNormalizedPath = new Map<string, string>()
+  const normalizedPaths: Array<{ ws: WorkspaceItemLike; norm: string }> = []
   for (const ws of workspaces) {
     if (ws.path) {
-      keysByPath.set(ws.path, ws.workspaceId)
+      const norm = folderPath(ws.path)
+      idByNormalizedPath.set(norm, ws.workspaceId)
+      normalizedPaths.push({ ws, norm })
     }
   }
-  const paths = [...keysByPath.keys()]
   const parents = new Map<string, string | undefined>()
   for (const ws of workspaces) {
     if (!ws.path) {
       parents.set(ws.workspaceId, undefined)
       continue
     }
-    const parentPath = owningParentFolder(ws.path, paths)
-    parents.set(ws.workspaceId, parentPath ? keysByPath.get(parentPath) : undefined)
+    const norm = folderPath(ws.path)
+    let parentId: string | undefined
+    let slash = norm.lastIndexOf('/')
+    while (slash >= 0) {
+      const prefix = norm.slice(0, slash)
+      const candidate = idByNormalizedPath.get(prefix)
+      if (candidate !== undefined && candidate !== ws.workspaceId) {
+        parentId = candidate
+        break
+      }
+      if (slash === 0) break
+      slash = norm.lastIndexOf('/', slash - 1)
+    }
+    parents.set(ws.workspaceId, parentId)
   }
   return parents
 }
@@ -79,8 +93,10 @@ export function getWorkspaceAncestors(
   parents: Map<string, string | undefined>
 ): string[] {
   const ancestors: string[] = []
+  const visited = new Set<string>([workspaceId])
   let current = parents.get(workspaceId)
-  while (current !== undefined) {
+  while (current !== undefined && !visited.has(current)) {
+    visited.add(current)
     ancestors.push(current)
     current = parents.get(current)
   }
@@ -206,16 +222,52 @@ export function buildTreeSections({
     if (parentId) allAncestorIds.add(parentId)
   }
 
+  // O(W + S) session indexing instead of nested O(W * S * K) / O(S^2) scans.
+  const assignedSessionIds = new Set<string>()
+  for (const w of backendWorkspaces) {
+    for (const sid of w.sessionIds) assignedSessionIds.add(sid)
+  }
+  const filteredSessionIndex = new Map<string, number>()
+  const defaultSessions: RemoteSession[] = []
+  for (let i = 0; i < filteredSessions.length; i += 1) {
+    const s = filteredSessions[i]!
+    filteredSessionIndex.set(s.sessionId, i)
+    if (!assignedSessionIds.has(s.sessionId)) defaultSessions.push(s)
+  }
+  const sessionsByWorkspace = new Map<string, RemoteSession[]>()
+  for (const ws of wsList) {
+    if (ws.workspaceId === 'default') {
+      sessionsByWorkspace.set(ws.workspaceId, defaultSessions)
+      continue
+    }
+    if (ws.sessionIds.length === 0) {
+      sessionsByWorkspace.set(ws.workspaceId, [])
+      continue
+    }
+    // Preserve exact filteredSessions order using O(K) lookup + index sort only when needed.
+    const matchedIndices: number[] = []
+    const seen = new Set<string>()
+    for (const sid of ws.sessionIds) {
+      if (seen.has(sid)) continue
+      seen.add(sid)
+      const idx = filteredSessionIndex.get(sid)
+      if (idx !== undefined) matchedIndices.push(idx)
+    }
+    if (matchedIndices.length > 1) matchedIndices.sort((a, b) => a - b)
+    const matched = new Array<RemoteSession>(matchedIndices.length)
+    for (let i = 0; i < matchedIndices.length; i += 1) {
+      matched[i] = filteredSessions[matchedIndices[i]!]!
+    }
+    sessionsByWorkspace.set(ws.workspaceId, matched)
+  }
+
   let searchAncestors = new Set<string>()
   if (searchQuery.trim()) {
-    const hitWorkspaceIds = wsList
-      .filter(ws => {
-        const isDefault = ws.workspaceId === 'default'
-        return filteredSessions.some(s =>
-          isDefault ? !backendWorkspaces.some(w => w.sessionIds.includes(s.sessionId)) : ws.sessionIds.includes(s.sessionId)
-        )
-      })
-      .map(ws => ws.workspaceId)
+    const hitWorkspaceIds: string[] = []
+    for (const ws of wsList) {
+      const wsMatches = sessionsByWorkspace.get(ws.workspaceId)
+      if (wsMatches !== undefined && wsMatches.length > 0) hitWorkspaceIds.push(ws.workspaceId)
+    }
     searchAncestors = resolveSearchHitAncestors(hitWorkspaceIds, parents)
   }
 
@@ -229,13 +281,13 @@ export function buildTreeSections({
   const rootWorkspaces = childrenByParent.get(undefined) ?? []
 
   const treeSections: TreeSectionResult[] = []
+  const renderedIds = new Set<string>()
 
   const renderWorkspaceNode = (ws: WorkspaceItemLike, depth: number) => {
+    if (renderedIds.has(ws.workspaceId)) return
+    renderedIds.add(ws.workspaceId)
     const groupId = `workspace:${backend}:${ws.workspaceId}`
-    const isDefault = ws.workspaceId === 'default'
-    let wsSessions = filteredSessions.filter(s =>
-      isDefault ? !backendWorkspaces.some(w => w.sessionIds.includes(s.sessionId)) : ws.sessionIds.includes(s.sessionId)
-    )
+    let wsSessions = sessionsByWorkspace.get(ws.workspaceId) ?? []
     if (orderBy === 'manual') {
       wsSessions = applyManualOrder(wsSessions, manualOrders[groupId])
     }

@@ -363,8 +363,11 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
       } else if (update !== undefined && typeof update.sessionUpdate === 'string') {
         kind = update.sessionUpdate
         const catchUpCount = Array.isArray(update.catchUp) ? update.catchUp.length : 0
-        // Diagnostic only: kind + catch-up size, never prompt or tool payloads.
-        console.info('[dsh-remote] acp frame:', session.backend, kind, catchUpCount > 0 ? `catchUp=${catchUpCount}` : '')
+        // Skip per-token chunk logs on the hot streaming path to avoid JS->Native bridge I/O stalls.
+        if (catchUpCount > 0 || (kind !== 'agent_message_chunk' && kind !== 'agent_thought_chunk' && kind !== 'user_message_chunk')) {
+          // Diagnostic only: kind + catch-up size, never prompt or tool payloads.
+          console.info('[dsh-remote] acp frame:', session.backend, kind, catchUpCount > 0 ? `catchUp=${catchUpCount}` : '')
+        }
       }
       runtime.acpFrameRevision++
       if (kind === 'prompt_completed' || kind === 'prompt_failed') {

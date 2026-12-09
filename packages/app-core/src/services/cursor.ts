@@ -22,16 +22,6 @@ export function acpWorkspaceId(backend: AcpManagedBackend, path: string): string
   return `${backend}:cwd:${encodeURIComponent(path)}`
 }
 
-export function acpWorkspacePath(backend: AcpManagedBackend, workspaceId: string): string | undefined {
-  const prefix = `${backend}:cwd:`
-  if (!workspaceId.startsWith(prefix)) return undefined
-  try {
-    return decodeURIComponent(workspaceId.slice(prefix.length))
-  } catch {
-    return undefined
-  }
-}
-
 export function createAcpWorkspace(backend: AcpManagedBackend, path: string, title?: string): WorkspaceView {
   const now = new Date().toISOString()
   const label = title?.trim() || path.split(/[\\/]/).filter(Boolean).at(-1) || path
@@ -393,50 +383,72 @@ export function mergeAcpHistoryAndLive(history: ChatItem[], live: ChatItem[]): C
     }
     return a.id === b.id
   }
-  for (let count = Math.min(history.length, nonTerminalLive.length); count > 0; count--) {
-    const suffix = history.slice(history.length - count)
-    const slice = nonTerminalLive.slice(0, count)
-    // Text alone is not identity: two independent assistant replies can say the
-    // same thing. Require a shared ID, a tool call anchor, a local optimistic
-    // user prompt matching the history suffix, or a full user+assistant turn.
-    const anchored = slice.some((item, index) => {
-      const previous = suffix[index]!
-      return previous.id === item.id
-        || (previous.kind === 'tool' && item.kind === 'tool' && same(previous, item))
-        || (previous.kind === 'message' && item.kind === 'message' && previous.role === 'user' && item.id.startsWith('local:'))
-    }) || (
-      count >= 2
-      && slice.some((item, index) => suffix[index]!.kind === 'message' && item.kind === 'message' && item.role === 'user')
-      && slice.some((item, index) => suffix[index]!.kind === 'message' && item.kind === 'message' && item.role === 'assistant')
-    )
-    if (anchored && slice.every((item, index) => same(suffix[index]!, item))) {
+  const maxOverlap = Math.min(history.length, nonTerminalLive.length)
+  if (maxOverlap > 0) {
+    const firstLive = nonTerminalLive[0]!
+    for (let count = maxOverlap; count > 0; count--) {
+      const startIdx = history.length - count
+      if (!same(history[startIdx]!, firstLive)) continue
+      let allSame = true
+      let hasDirectAnchor = false
+      let hasUserMsg = false
+      let hasAssistantMsg = false
+      for (let index = 0; index < count; index += 1) {
+        const previous = history[startIdx + index]!
+        const item = nonTerminalLive[index]!
+        if (index > 0 && !same(previous, item)) {
+          allSame = false
+          break
+        }
+        if (!hasDirectAnchor) {
+          if (previous.id === item.id
+            || (previous.kind === 'tool' && item.kind === 'tool')
+            || (previous.kind === 'message' && item.kind === 'message' && previous.role === 'user' && item.id.startsWith('local:'))) {
+            hasDirectAnchor = true
+          } else if (previous.kind === 'message' && item.kind === 'message') {
+            if (item.role === 'user') hasUserMsg = true
+            else if (item.role === 'assistant') hasAssistantMsg = true
+          }
+        }
+      }
+      if (!allSame) continue
+      const anchored = hasDirectAnchor || (count >= 2 && hasUserMsg && hasAssistantMsg)
+      if (!anchored) continue
       // Prefer live rows at the boundary: preserve completion/stream state and
       // keep their IDs so subsequent chunks update rather than duplicate them.
-      const overlap = slice.map((item, index) => {
-        const previous = suffix[index]!
+      const overlap = new Array<ChatItem>(count)
+      for (let index = 0; index < count; index += 1) {
+        const previous = history[startIdx + index]!
+        const item = nonTerminalLive[index]!
         const nativeTime = item.nativeTime ?? previous.nativeTime
         if (item.kind === 'tool' && previous.kind === 'tool') {
-          return { ...previous, ...item,
+          overlap[index] = {
+            ...previous,
+            ...item,
             state: item.state === 'running' && previous.state !== 'running' ? previous.state : item.state,
             arguments: item.arguments ?? previous.arguments,
-            callDetail: item.callDetail ?? previous.callDetail, resultDetail: item.resultDetail ?? previous.resultDetail }
+            callDetail: item.callDetail ?? previous.callDetail,
+            resultDetail: item.resultDetail ?? previous.resultDetail,
+          }
+          continue
         }
         if (item.kind === 'message' && previous.kind === 'message') {
           const preserveImages = previous.images !== undefined && previous.images.length > 0
             && (item.images === undefined || !item.images.some(img => img.attachmentId !== undefined || img.uri?.startsWith('data:')))
           const mergedFiles = item.files !== undefined && item.files.length > 0 ? item.files : previous.files
           if (preserveImages || mergedFiles !== item.files) {
-            return {
+            overlap[index] = {
               ...item,
               ...(nativeTime === undefined ? {} : { nativeTime }),
               ...(preserveImages ? { images: previous.images } : {}),
               ...(mergedFiles === undefined ? {} : { files: mergedFiles }),
             }
+            continue
           }
         }
-        return nativeTime === undefined ? item : { ...item, nativeTime }
-      })
-      const merged = [...history.slice(0, history.length - count), ...overlap, ...nonTerminalLive.slice(count)]
+        overlap[index] = nativeTime === undefined ? item : { ...item, nativeTime }
+      }
+      const merged = [...history.slice(0, startIdx), ...overlap, ...nonTerminalLive.slice(count)]
       return insertTerminalLocalMessages(merged, terminalLocals)
     }
   }

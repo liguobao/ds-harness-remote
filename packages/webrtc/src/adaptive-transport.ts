@@ -215,9 +215,19 @@ export class AdaptiveTransport extends BaseTransport {
       await rtc.send(data)
       return
     }
-    const socket = this.dataSocket ?? this.socket
-    if (socket?.readyState !== WebSocket.OPEN) throw new Error('adaptive transport is not connected')
-    await waitForRelayCapacity(socket)
+    const initialSocket = this.dataSocket ?? this.socket
+    const expectedDataSocket = this.dataSocket
+    if (initialSocket?.readyState !== WebSocket.OPEN) throw new Error('adaptive transport is not connected')
+    await waitForRelayCapacity(initialSocket)
+    if (this.lease && !this.lease.valid()) throw new Error('Control lease expired')
+    if (this.connectionId === undefined) throw new Error('adaptive transport has not been authorized')
+    if (expectedDataSocket !== undefined && this.dataSocket !== expectedDataSocket) {
+      throw new Error('relay data socket changed while awaiting capacity')
+    }
+    const activeSocket = this.dataSocket ?? this.socket
+    if (activeSocket !== initialSocket || activeSocket?.readyState !== WebSocket.OPEN) {
+      throw new Error('adaptive transport disconnected while awaiting capacity')
+    }
     const payload = {
       connectionId: this.connectionId,
       targetDeviceId: this.options.targetDeviceId,
@@ -671,7 +681,7 @@ export class AdaptiveTransport extends BaseTransport {
     this.socket = undefined
     clearTimeout(this.recoveryOpeningTimer)
     socket?.close()
-    if (this.recoveryTimer !== undefined) return
+    if (this.recoveryTimer !== undefined || this.recoveryInFlight) return
     const delay = recoveryDelayMs(this.recoveryAttempt, diagnostic)
     this.recoveryAttempt++
     this.recoveryTimer = setTimeout(() => {
@@ -680,9 +690,12 @@ export class AdaptiveTransport extends BaseTransport {
     }, delay)
   }
 
+  private recoveryInFlight = false
+
   private async reopenControl(): Promise<void> {
     const lifetime = this.lifetime
-    if (!lifetime || !this.lease?.canDetach()) return
+    if (!lifetime || !this.lease?.canDetach() || this.recoveryInFlight) return
+    this.recoveryInFlight = true
     try {
       const token = this.options.refreshAccessToken ? await this.options.refreshAccessToken() : this.options.accessToken
       if (this.lifetime !== lifetime || !this.lease?.canDetach()) return
@@ -711,7 +724,13 @@ export class AdaptiveTransport extends BaseTransport {
       if (typeof error === 'object' && error && (('retryable' in error && error.retryable === false)
         || ('code' in error && ['AUTH_INVALID', 'DEVICE_REVOKED', 'MEMBERSHIP_REQUIRED', 'PEER_IDENTITY_MISMATCH', 'DEVICE_NOT_FOUND', 'TOKEN_REUSED'].includes(String(error.code))))) {
         this.failConnection(error instanceof Error ? error : new Error('Control recovery authorization failed'))
-      } else this.controlLost(new Error('Control recovery unavailable'), { reason: 'control-error' })
+      } else {
+        this.recoveryInFlight = false
+        this.controlLost(new Error('Control recovery unavailable'), { reason: 'control-error' })
+        return
+      }
+    } finally {
+      this.recoveryInFlight = false
     }
   }
 

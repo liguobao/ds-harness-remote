@@ -124,8 +124,29 @@ export class SessionRuntime {
     if (this.pendingMuxFrames.length === 0) return
     const queued = this.pendingMuxFrames
     this.pendingMuxFrames = []
+    // Coalesce redundant `session/activity` updates for the same session within one flush burst.
+    const latestActivityBySession = new Map<string, number>()
+    for (let i = 0; i < queued.length; i += 1) {
+      const entry = queued[i]!
+      if (entry.generation === this.connectionGeneration && entry.frame.payload.type === 'session/activity') {
+        const { sessionId, updatedAt } = entry.frame.payload
+        if (typeof sessionId === 'string' && typeof updatedAt === 'number' && Number.isFinite(updatedAt)) {
+          const prev = latestActivityBySession.get(sessionId)
+          if (prev === undefined || updatedAt >= prev) latestActivityBySession.set(sessionId, updatedAt)
+        }
+      }
+    }
+    const emittedActivity = new Set<string>()
     for (const entry of queued) {
       if (entry.generation !== this.connectionGeneration) continue
+      if (entry.frame.payload.type === 'session/activity') {
+        const { sessionId, updatedAt } = entry.frame.payload
+        if (typeof sessionId === 'string' && typeof updatedAt === 'number' && Number.isFinite(updatedAt)) {
+          const maxAt = latestActivityBySession.get(sessionId)
+          if (updatedAt !== maxAt || emittedActivity.has(sessionId)) continue
+          emittedActivity.add(sessionId)
+        }
+      }
       try {
         this.store.get().handleMuxFrame(entry.frame)
       } catch {

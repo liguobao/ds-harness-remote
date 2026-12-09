@@ -9,6 +9,7 @@ import {
   ACP_HISTORY_MAX_RAW_UPDATES,
   acpHistoryLimitsForBackend,
 } from '../history-events.js'
+import { AcpHistoryReaderPool } from './history-reader-pool.js'
 
 const DEFAULT_LOAD_TOMBSTONE_TTL_MS = 60_000
 const MAX_LOAD_TOMBSTONE_TTL_MS = 5 * 60_000
@@ -32,19 +33,29 @@ export class ClaudeAcpClient extends CursorAcpClient {
   private loadGen = 0
   private pendingNew = 0
   protected readonly awaitHistoryCloseOnReturn: boolean = false
-  private historyStop?: () => Promise<void>
-  private historyReading = false
   private shuttingDown = false
-  private prewarmedHistory?: {
-    client: CursorAcpClient
-    ready: Promise<boolean>
-    timer: ReturnType<typeof setTimeout>
-    unavailable: boolean
-  }
-  private readonly retiringHistoryStops = new Set<Promise<void>>()
   private readonly historyMetadata = new Map<string, AcpHistoryMetadata>()
   private readonly makeClient: () => CursorAcpClient
   private readonly historyLogger?: SafeLogger
+  private readonly historyPool: AcpHistoryReaderPool<CursorAcpClient> = new AcpHistoryReaderPool({
+    backend: () => this.modelLabel,
+    label: () => this.label,
+    logger: () => this.historyLogger,
+    isClosed: () => this.shuttingDown,
+    isReady: () => this.isReady(),
+    createClient: () => this.makeClient(),
+    maxRetiringStops: 2,
+    awaitCloseOnReturn: () => this.awaitHistoryCloseOnReturn,
+    cancelPermissionRequests: true,
+    createClosedError: () => new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`),
+    createBusyError: () => new CursorAcpError('ACP_PROCESS_LIMIT', `A ${this.label} history read is already in progress.`),
+    createOverflowError: () => new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`),
+    createMessageFilter: () => this.createHistoryFilter(),
+    validateLoadResult: (sessionId, result) => { this.assertLoaded(result, sessionId) },
+    onLoaded: async (sessionId, _result, reader, _replayState, signal) => {
+      await this.populateHistoryMetadata(sessionId, (method, params) => reader.call(method, params), signal)
+    },
+  })
 
   constructor(binary = 'claude-agent-acp', logger?: SafeLogger, spawnAcp?: SpawnCursorAcp,
     private readonly retention: Pick<CursorAcpOptions, 'args' | 'cwd'> & AcpSessionRetentionOptions = {}, backend: string = 'claude') {
@@ -57,7 +68,7 @@ export class ClaudeAcpClient extends CursorAcpClient {
       this.live.clear()
       this.clearAllLoadSuppressions()
       this.liveHistoryCollectors.clear()
-      this.discardPrewarmedHistory()
+      this.historyPool.discardPrewarmed()
     })
     super.onInbound(message => {
       const id = isRecord(message.params) && typeof message.params.sessionId === 'string'
@@ -299,64 +310,61 @@ export class ClaudeAcpClient extends CursorAcpClient {
    * spawning a second process, for backends that enforce an exclusive per-session lock.
    */
   protected async readLiveHistory(sessionId: string, cwd: string, signal?: AbortSignal): Promise<unknown[]> {
-    signal?.throwIfAborted()
-    if (this.shuttingDown) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`)
-    if (this.historyReading) throw new CursorAcpError('ACP_PROCESS_LIMIT', `A ${this.label} history read is already in progress.`)
-    this.historyReading = true
-    const accumulator = new AcpHistoryAccumulator(sessionId, this.modelLabel, acpHistoryLimitsForBackend(this.modelLabel))
-    const shouldKeep = this.createHistoryFilter()
-    let rawBytes = 0
-    let rawCount = 0
-    let overflow = false
-    let responded = false
-    const gen = this.beginLoadSuppression(sessionId)
-    this.liveHistoryCollectors.set(sessionId, message => {
-      if (overflow) return
-      rawCount++
-      rawBytes += Buffer.byteLength(JSON.stringify(message))
-      if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES) {
-        overflow = true
-        return
-      }
-      if (!shouldKeep(message)) return
-      if (!accumulator.push(message)) overflow = true
-    })
-    try {
-      const result = await super.call('session/load', { sessionId, cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS)
-      responded = true
-      this.assertLoaded(result, sessionId)
-      const entry = this.live.get(sessionId)
-      if (entry) {
-        entry.result = result
-        this.touchLive(sessionId)
-      }
-      this.onSessionLoaded(sessionId)
-      this.clearLoadSuppression(sessionId, gen)
-      signal?.throwIfAborted()
-      if (overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
-      const folded = accumulator.finish()
-      if (folded.overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
-      await this.populateHistoryMetadata(sessionId, (method, params) => super.call(method, params), signal)
-      if (folded.truncated) {
-        this.historyLogger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
-          retainedEvents: folded.events.length,
-        })
-      }
-      return folded.events
-    } catch (error) {
-      if (!responded && !this.shuttingDown && this.isReady()) {
-        this.armLoadTombstone(sessionId, gen, ACP_HISTORY_LOAD_TIMEOUT_MS)
-      } else {
+    return this.historyPool.withBusyLock(async () => {
+      const accumulator = new AcpHistoryAccumulator(sessionId, this.modelLabel, acpHistoryLimitsForBackend(this.modelLabel))
+      const shouldKeep = this.createHistoryFilter()
+      let rawBytes = 0
+      let rawCount = 0
+      let overflow = false
+      let responded = false
+      const gen = this.beginLoadSuppression(sessionId)
+      this.liveHistoryCollectors.set(sessionId, message => {
+        if (overflow) return
+        rawCount++
+        rawBytes += Buffer.byteLength(JSON.stringify(message))
+        if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES) {
+          overflow = true
+          return
+        }
+        if (!shouldKeep(message)) return
+        if (!accumulator.push(message)) overflow = true
+      })
+      try {
+        const result = await super.call('session/load', { sessionId, cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS)
+        responded = true
+        this.assertLoaded(result, sessionId)
+        const entry = this.live.get(sessionId)
+        if (entry) {
+          entry.result = result
+          this.touchLive(sessionId)
+        }
+        this.onSessionLoaded(sessionId)
         this.clearLoadSuppression(sessionId, gen)
+        signal?.throwIfAborted()
+        if (overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
+        const folded = accumulator.finish()
+        if (folded.overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
+        await this.populateHistoryMetadata(sessionId, (method, params) => super.call(method, params), signal)
+        if (folded.truncated) {
+          this.historyLogger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
+            retainedEvents: folded.events.length,
+          })
+        }
+        return folded.events
+      } catch (error) {
+        if (!responded && !this.shuttingDown && this.isReady()) {
+          this.armLoadTombstone(sessionId, gen, ACP_HISTORY_LOAD_TIMEOUT_MS)
+        } else {
+          this.clearLoadSuppression(sessionId, gen)
+        }
+        signal?.throwIfAborted()
+        if (overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
+        throw error
+      } finally {
+        this.liveHistoryCollectors.delete(sessionId)
+        if (!this.live.has(sessionId)) this.evictSessionState(sessionId)
       }
-      signal?.throwIfAborted()
-      if (overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
-      throw error
-    } finally {
-      this.liveHistoryCollectors.delete(sessionId)
-      if (!this.live.has(sessionId)) this.evictSessionState(sessionId)
-      this.historyReading = false
-    }
+    }, signal)
   }
 
   private async populateHistoryMetadata(
@@ -391,157 +399,11 @@ export class ClaudeAcpClient extends CursorAcpClient {
   }
 
   /** Keeps at most one warm idle history reader ready for the next `history()` call. */
-  prewarmHistory(): void {
-    if (this.shuttingDown || !this.isReady() || this.prewarmedHistory !== undefined || this.retiringHistoryStops.size >= 2) return
-    const client = this.makeClient()
-    const timer = setTimeout(() => {
-      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory()
-    }, 60_000)
-    timer.unref?.()
-    const entry = {
-      client,
-      ready: Promise.resolve(false),
-      timer,
-      unavailable: false,
-    }
-    client.onUnavailable(() => {
-      entry.unavailable = true
-      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory()
-    })
-    entry.ready = client.start().then(
-      () => !entry.unavailable && !this.shuttingDown && client.isReady(),
-      () => {
-        entry.unavailable = true
-        if (this.prewarmedHistory === entry) this.discardPrewarmedHistory()
-        return false
-      },
-    )
-    this.prewarmedHistory = entry
-  }
-
-  private claimPrewarmedHistory() {
-    const entry = this.prewarmedHistory
-    if (!entry) return undefined
-    this.prewarmedHistory = undefined
-    clearTimeout(entry.timer)
-    return entry
-  }
-
-  private discardPrewarmedHistory(): void {
-    const entry = this.claimPrewarmedHistory()
-    if (!entry) return
-    entry.unavailable = true
-    this.retireHistoryStop(() => entry.client.close())
-  }
-
-  private retireHistoryStop(stop: () => Promise<void>): void {
-    const promise = stop().catch(() => undefined).finally(() => {
-      this.retiringHistoryStops.delete(promise)
-    })
-    this.retiringHistoryStops.add(promise)
-  }
+  prewarmHistory(): void { this.historyPool.prewarm() }
 
   /** One temporary process, separate from all live sessions (including active prompts). */
   async history(sessionId: string, cwd: string, signal?: AbortSignal): Promise<unknown[]> {
-    signal?.throwIfAborted()
-    if (this.shuttingDown) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`)
-    if (this.historyReading) throw new CursorAcpError('ACP_PROCESS_LIMIT', `A ${this.label} history read is already in progress.`)
-    this.historyReading = true
-    let currentStop: (() => Promise<void>) | undefined
-    const makeStop = (target: CursorAcpClient) => {
-      let stopping: Promise<void> | undefined
-      return () => stopping ??= target.close()
-    }
-    const onAbort = () => { void currentStop?.().catch(() => undefined) }
-    this.historyStop = () => currentStop?.() ?? Promise.resolve()
-    const accumulator = new AcpHistoryAccumulator(sessionId, this.modelLabel, acpHistoryLimitsForBackend(this.modelLabel))
-    const shouldKeep = this.createHistoryFilter()
-    let rawBytes = 0
-    let rawCount = 0
-    let overflow = false
-    let unsubscribe: (() => void) | undefined
-    signal?.addEventListener('abort', onAbort, { once: true })
-    try {
-      while (this.retiringHistoryStops.size >= 2) {
-        await Promise.race(this.retiringHistoryStops)
-        signal?.throwIfAborted()
-        if (this.shuttingDown) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`)
-      }
-      let client: CursorAcpClient | undefined
-      const claimed = this.claimPrewarmedHistory()
-      if (claimed) {
-        currentStop = makeStop(claimed.client)
-        const ok = await claimed.ready
-        signal?.throwIfAborted()
-        if (this.shuttingDown) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`)
-        if (ok && !claimed.unavailable && claimed.client.isReady()) {
-          client = claimed.client
-        } else {
-          this.retireHistoryStop(currentStop)
-          currentStop = undefined
-        }
-      }
-      if (!client) {
-        const fresh = this.makeClient()
-        currentStop = makeStop(fresh)
-        await fresh.start()
-        signal?.throwIfAborted()
-        if (this.shuttingDown) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`)
-        client = fresh
-      }
-      const reader = client
-      const stopReader = currentStop!
-      unsubscribe = reader.onInbound(message => {
-        // A history reader has no authority to run tools or wait for user approval.
-        if (message.kind === 'request') {
-          void (message.method === 'session/request_permission'
-            ? reader.respond(message.id, { outcome: { outcome: 'cancelled' } })
-            : reader.respondError(message.id, -32601, 'History reader does not support requests.')).catch(() => undefined)
-          return
-        }
-        if (message.method !== 'session/update' || (message.params as { sessionId?: string } | null)?.sessionId !== sessionId || overflow) return
-        rawCount++
-        rawBytes += Buffer.byteLength(JSON.stringify(message))
-        if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES
-          || (shouldKeep(message) && !accumulator.push(message))) {
-          overflow = true
-          void stopReader().catch(() => undefined)
-        }
-      })
-      const result = await reader.call('session/load', { sessionId, cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS)
-      signal?.throwIfAborted()
-      this.assertLoaded(result, sessionId)
-      if (overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
-      const folded = accumulator.finish()
-      if (folded.overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
-      await this.populateHistoryMetadata(sessionId, (method, params) => reader.call(method, params), signal)
-      if (folded.truncated) {
-        this.historyLogger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
-          retainedEvents: folded.events.length,
-        })
-      }
-      return folded.events
-    } catch (error) {
-      signal?.throwIfAborted()
-      if (overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
-      throw error
-    } finally {
-      signal?.removeEventListener('abort', onAbort)
-      unsubscribe?.()
-      const stop = currentStop
-      try {
-        if (stop) {
-          if (this.awaitHistoryCloseOnReturn) {
-            await stop()
-          } else {
-            this.retireHistoryStop(stop)
-          }
-        }
-      } finally {
-        this.historyStop = undefined
-        this.historyReading = false
-      }
-    }
+    return this.historyPool.read(sessionId, cwd, signal)
   }
 
   override async close(): Promise<void> {
@@ -549,8 +411,7 @@ export class ClaudeAcpClient extends CursorAcpClient {
     this.clearAllLoadSuppressions()
     this.liveHistoryCollectors.clear()
     this.historyMetadata.clear()
-    this.discardPrewarmedHistory()
-    await Promise.all([super.close(), this.historyStop?.(), ...this.retiringHistoryStops])
+    await Promise.all([super.close(), this.historyPool.closeAll()])
     this.live.clear()
   }
 }

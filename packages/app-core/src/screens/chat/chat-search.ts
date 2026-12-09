@@ -69,11 +69,41 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
 }
 
-export function findMatchRanges(text: string, query: string): TextMatchRange[] {
+let cachedQueryRaw: string | undefined
+let cachedQueryNormalized = ''
+let cachedQueryRegex: RegExp | undefined
+
+function getCompiledQuery(query: string): { normalized: string; regex: RegExp | undefined } {
+  if (query === cachedQueryRaw) {
+    return { normalized: cachedQueryNormalized, regex: cachedQueryRegex }
+  }
   const normalized = normalizeSearchQuery(query)
-  if (normalized.length === 0 || text.length === 0) return []
+  cachedQueryRaw = query
+  cachedQueryNormalized = normalized
+  cachedQueryRegex = normalized.length > 0 ? new RegExp(escapeRegExp(normalized), 'giu') : undefined
+  return { normalized, regex: cachedQueryRegex }
+}
+
+/**
+ * Conservative pre-filter before running expensive markdown-it parsing:
+ * if raw markdown does not contain the query AND has no constructs that can
+ * synthesize or transform visible text (HTML entities, escapes, links/autolinks),
+ * then parsed AST text is guaranteed to contain 0 matches.
+ */
+function mayMatchMarkdownText(rawText: string, query: string): boolean {
+  const { regex } = getCompiledQuery(query)
+  if (regex === undefined) return false
+  regex.lastIndex = 0
+  if (regex.test(rawText)) return true
+  return rawText.includes('&') || rawText.includes('\\') || rawText.includes('](') || rawText.includes('http')
+}
+
+export function findMatchRanges(text: string, query: string): TextMatchRange[] {
+  if (text.length === 0) return []
+  const { regex } = getCompiledQuery(query)
+  if (regex === undefined) return []
   const ranges: TextMatchRange[] = []
-  const regex = new RegExp(escapeRegExp(normalized), 'giu')
+  regex.lastIndex = 0
   for (let match = regex.exec(text); match !== null; match = regex.exec(text)) {
     const matchedText = match[0]
     if (matchedText.length === 0) {
@@ -86,7 +116,19 @@ export function findMatchRanges(text: string, query: string): TextMatchRange[] {
 }
 
 export function countTextMatches(text: string, query: string): number {
-  return findMatchRanges(text, query).length
+  if (text.length === 0) return 0
+  const { regex } = getCompiledQuery(query)
+  if (regex === undefined) return 0
+  let count = 0
+  regex.lastIndex = 0
+  for (let match = regex.exec(text); match !== null; match = regex.exec(text)) {
+    if (match[0].length === 0) {
+      regex.lastIndex += 1
+      continue
+    }
+    count += 1
+  }
+  return count
 }
 
 export function splitHighlightRuns(text: string, query: string): HighlightRun[] {
@@ -327,7 +369,7 @@ export function countUserMessageMatches(
   const target = extractUserSearchBody(item)
   if (target === undefined) return 0
   if (target.kind === 'heartbeat') {
-    return countMarkdownNodesMatches(parseBlocks(target.text), query)
+    return mayMatchMarkdownText(target.text, query) ? countMarkdownNodesMatches(parseBlocks(target.text), query) : 0
   }
   if (target.text.length > USER_MESSAGE_INLINE_LIMIT) {
     return countPagedUserMatches(target.text, query)
@@ -335,7 +377,7 @@ export function countUserMessageMatches(
   if (target.kind === 'quotes') {
     return countTextMatches(target.text, query)
   }
-  return countMarkdownNodesMatches(parseBlocks(target.text), query)
+  return mayMatchMarkdownText(target.text, query) ? countMarkdownNodesMatches(parseBlocks(target.text), query) : 0
 }
 
 export function countAssistantMessageMatches(
@@ -345,10 +387,9 @@ export function countAssistantMessageMatches(
 ): number {
   if (!hasVisibleMessageText(item.text)) return 0
   const body = heartbeatMessageBody(item.text, 'assistant')
-  if (body !== undefined) {
-    return countMarkdownNodesMatches(parseBlocks(body), query)
-  }
-  return countMarkdownNodesMatches(parseBlocks(item.text), query)
+  const text = body ?? item.text
+  if (!mayMatchMarkdownText(text, query)) return 0
+  return countMarkdownNodesMatches(parseBlocks(text), query)
 }
 
 export function countChatMessageMatches(
@@ -358,7 +399,8 @@ export function countChatMessageMatches(
 ): number {
   if (item.role === 'user') return countUserMessageMatches(item, query, parseBlocks)
   if (item.role === 'assistant') return countAssistantMessageMatches(item, query, parseBlocks)
-  return hasVisibleMessageText(item.text) ? countMarkdownNodesMatches(parseBlocks(item.text), query) : 0
+  if (!hasVisibleMessageText(item.text) || !mayMatchMarkdownText(item.text, query)) return 0
+  return countMarkdownNodesMatches(parseBlocks(item.text), query)
 }
 
 export function countDisplaySectionMatches(

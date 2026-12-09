@@ -74,9 +74,10 @@ export class LoopbackHost {
     handle.touched = Date.now()
     if (value.op === 'http.read' && handle.kind === 'http') {
       if (handle.reading) throw new RpcError('REQUEST_CONFLICT', 'Only one preview read may be pending.')
+      if (handle.response === undefined) throw new RpcError('REQUEST_CONFLICT', 'Preview response headers are not ready yet.')
       handle.reading = true
       try {
-        const response = handle.response!
+        const response = handle.response
         let chunk = response.read(Math.min(response.readableLength || LOOPBACK_CHUNK_BYTES, LOOPBACK_CHUNK_BYTES)) as Buffer | null
         if (chunk === null && !response.readableEnded && !response.destroyed) {
           await new Promise<void>((resolve, reject) => {

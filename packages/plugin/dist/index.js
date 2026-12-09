@@ -68,7 +68,7 @@ var require_buffer_util = __commonJS({
     "use strict";
     var { EMPTY_BUFFER } = require_constants();
     var FastBuffer = Buffer[Symbol.species];
-    function concat3(list2, totalLength) {
+    function concat2(list2, totalLength) {
       if (list2.length === 0) return EMPTY_BUFFER;
       if (list2.length === 1) return list2[0];
       const target3 = Buffer.allocUnsafe(totalLength);
@@ -114,7 +114,7 @@ var require_buffer_util = __commonJS({
       return buf;
     }
     module.exports = {
-      concat: concat3,
+      concat: concat2,
       mask: _mask,
       toArrayBuffer: toArrayBuffer3,
       toBuffer,
@@ -783,7 +783,7 @@ var require_receiver = __commonJS({
       kStatusCode,
       kWebSocket
     } = require_constants();
-    var { concat: concat3, toArrayBuffer: toArrayBuffer3, unmask } = require_buffer_util();
+    var { concat: concat2, toArrayBuffer: toArrayBuffer3, unmask } = require_buffer_util();
     var { isValidStatusCode, isValidUTF8 } = require_validation();
     var FastBuffer = Buffer[Symbol.species];
     var GET_INFO = 0;
@@ -1260,9 +1260,9 @@ var require_receiver = __commonJS({
         if (this._opcode === 2) {
           let data2;
           if (this._binaryType === "nodebuffer") {
-            data2 = concat3(fragments, messageLength);
+            data2 = concat2(fragments, messageLength);
           } else if (this._binaryType === "arraybuffer") {
-            data2 = toArrayBuffer3(concat3(fragments, messageLength));
+            data2 = toArrayBuffer3(concat2(fragments, messageLength));
           } else if (this._binaryType === "blob") {
             data2 = new Blob(fragments);
           } else {
@@ -1280,7 +1280,7 @@ var require_receiver = __commonJS({
             });
           }
         } else {
-          const buf = concat3(fragments, messageLength);
+          const buf = concat2(fragments, messageLength);
           if (!this._skipUTF8Validation && !isValidUTF8(buf)) {
             const error62 = this.createError(
               Error,
@@ -4395,7 +4395,7 @@ var require_ip_codec = __commonJS({
 var require_dns_packet = __commonJS({
   "node_modules/dns-packet/index.js"(exports) {
     "use strict";
-    var Buffer12 = __require("buffer").Buffer;
+    var Buffer11 = __require("buffer").Buffer;
     var types22 = require_types();
     var rcodes = require_rcodes();
     var opcodes = require_opcodes();
@@ -4410,7 +4410,7 @@ var require_dns_packet = __commonJS({
     var NOT_QU_MASK = ~QU_MASK;
     var name2 = exports.name = {};
     name2.encode = function(str, buf, offset2, { mail = false } = {}) {
-      if (!buf) buf = Buffer12.alloc(name2.encodingLength(str));
+      if (!buf) buf = Buffer11.alloc(name2.encodingLength(str));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const n = str.replace(/^\.|\.$/gm, "");
@@ -4495,11 +4495,11 @@ var require_dns_packet = __commonJS({
     name2.decode.bytes = 0;
     name2.encodingLength = function(n) {
       if (n === "." || n === "..") return 1;
-      return Buffer12.byteLength(n.replace(/^\.|\.$/gm, "")) + 2;
+      return Buffer11.byteLength(n.replace(/^\.|\.$/gm, "")) + 2;
     };
     var string9 = {};
     string9.encode = function(s, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(string9.encodingLength(s));
+      if (!buf) buf = Buffer11.alloc(string9.encodingLength(s));
       if (!offset2) offset2 = 0;
       const len = buf.write(s, offset2 + 1);
       buf[offset2] = len;
@@ -4516,7 +4516,7 @@ var require_dns_packet = __commonJS({
     };
     string9.decode.bytes = 0;
     string9.encodingLength = function(s) {
-      return Buffer12.byteLength(s) + 1;
+      return Buffer11.byteLength(s) + 1;
     };
     var header = {};
     header.encode = function(h, buf, offset2) {
@@ -4563,7 +4563,7 @@ var require_dns_packet = __commonJS({
     };
     var runknown = exports.unknown = {};
     runknown.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(runknown.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(runknown.encodingLength(data2));
       if (!offset2) offset2 = 0;
       buf.writeUInt16BE(data2.length, offset2);
       data2.copy(buf, offset2 + 2);
@@ -4584,7 +4584,7 @@ var require_dns_packet = __commonJS({
     };
     var rns = exports.ns = {};
     rns.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rns.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rns.encodingLength(data2));
       if (!offset2) offset2 = 0;
       name2.encode(data2, buf, offset2 + 2);
       buf.writeUInt16BE(name2.encode.bytes, offset2);
@@ -4605,7 +4605,7 @@ var require_dns_packet = __commonJS({
     };
     var rsoa = exports.soa = {};
     rsoa.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rsoa.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rsoa.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -4659,13 +4659,13 @@ var require_dns_packet = __commonJS({
       if (!Array.isArray(data2)) data2 = [data2];
       for (let i = 0; i < data2.length; i++) {
         if (typeof data2[i] === "string") {
-          data2[i] = Buffer12.from(data2[i]);
+          data2[i] = Buffer11.from(data2[i]);
         }
-        if (!Buffer12.isBuffer(data2[i])) {
+        if (!Buffer11.isBuffer(data2[i])) {
           throw new Error("Must be a Buffer");
         }
       }
-      if (!buf) buf = Buffer12.alloc(rtxt.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rtxt.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -4704,7 +4704,7 @@ var require_dns_packet = __commonJS({
       let length = 2;
       data2.forEach(function(buf) {
         if (typeof buf === "string") {
-          length += Buffer12.byteLength(buf) + 1;
+          length += Buffer11.byteLength(buf) + 1;
         } else {
           length += buf.length + 1;
         }
@@ -4713,10 +4713,10 @@ var require_dns_packet = __commonJS({
     };
     var rnull = exports.null = {};
     rnull.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rnull.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rnull.encodingLength(data2));
       if (!offset2) offset2 = 0;
-      if (typeof data2 === "string") data2 = Buffer12.from(data2);
-      if (!data2) data2 = Buffer12.alloc(0);
+      if (typeof data2 === "string") data2 = Buffer11.from(data2);
+      if (!data2) data2 = Buffer11.alloc(0);
       const oldOffset = offset2;
       offset2 += 2;
       const len = data2.length;
@@ -4740,11 +4740,11 @@ var require_dns_packet = __commonJS({
     rnull.decode.bytes = 0;
     rnull.encodingLength = function(data2) {
       if (!data2) return 2;
-      return (Buffer12.isBuffer(data2) ? data2.length : Buffer12.byteLength(data2)) + 2;
+      return (Buffer11.isBuffer(data2) ? data2.length : Buffer11.byteLength(data2)) + 2;
     };
     var rhinfo = exports.hinfo = {};
     rhinfo.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rhinfo.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rhinfo.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -4777,7 +4777,7 @@ var require_dns_packet = __commonJS({
     var rcname = exports.cname = rptr;
     var rdname = exports.dname = rptr;
     rptr.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rptr.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rptr.encodingLength(data2));
       if (!offset2) offset2 = 0;
       name2.encode(data2, buf, offset2 + 2);
       buf.writeUInt16BE(name2.encode.bytes, offset2);
@@ -4797,7 +4797,7 @@ var require_dns_packet = __commonJS({
     };
     var rsrv = exports.srv = {};
     rsrv.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rsrv.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rsrv.encodingLength(data2));
       if (!offset2) offset2 = 0;
       buf.writeUInt16BE(data2.priority || 0, offset2 + 2);
       buf.writeUInt16BE(data2.weight || 0, offset2 + 4);
@@ -4828,7 +4828,7 @@ var require_dns_packet = __commonJS({
     rcaa.ISSUER_CRITICAL = 1 << 7;
     rcaa.encode = function(data2, buf, offset2) {
       const len = rcaa.encodingLength(data2);
-      if (!buf) buf = Buffer12.alloc(rcaa.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rcaa.encodingLength(data2));
       if (!offset2) offset2 = 0;
       if (data2.issuerCritical) {
         data2.flags = rcaa.ISSUER_CRITICAL;
@@ -4840,7 +4840,7 @@ var require_dns_packet = __commonJS({
       string9.encode(data2.tag, buf, offset2);
       offset2 += string9.encode.bytes;
       buf.write(data2.value, offset2);
-      offset2 += Buffer12.byteLength(data2.value);
+      offset2 += Buffer11.byteLength(data2.value);
       rcaa.encode.bytes = len;
       return buf;
     };
@@ -4866,7 +4866,7 @@ var require_dns_packet = __commonJS({
     };
     var rmx = exports.mx = {};
     rmx.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rmx.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rmx.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -4896,7 +4896,7 @@ var require_dns_packet = __commonJS({
     };
     var ra = exports.a = {};
     ra.encode = function(host, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(ra.encodingLength(host));
+      if (!buf) buf = Buffer11.alloc(ra.encodingLength(host));
       if (!offset2) offset2 = 0;
       buf.writeUInt16BE(4, offset2);
       offset2 += 2;
@@ -4918,7 +4918,7 @@ var require_dns_packet = __commonJS({
     };
     var raaaa = exports.aaaa = {};
     raaaa.encode = function(host, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(raaaa.encodingLength(host));
+      if (!buf) buf = Buffer11.alloc(raaaa.encodingLength(host));
       if (!offset2) offset2 = 0;
       buf.writeUInt16BE(16, offset2);
       offset2 += 2;
@@ -4940,7 +4940,7 @@ var require_dns_packet = __commonJS({
     };
     var roption = exports.option = {};
     roption.encode = function(option, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(roption.encodingLength(option));
+      if (!buf) buf = Buffer11.alloc(roption.encodingLength(option));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const code = optioncodes.toCode(option.code);
@@ -4958,7 +4958,7 @@ var require_dns_packet = __commonJS({
           case 8:
             const spl = option.sourcePrefixLength || 0;
             const fam = option.family || ip.familyOf(option.ip);
-            const ipBuf = ip.encode(option.ip, Buffer12.alloc);
+            const ipBuf = ip.encode(option.ip, Buffer11.alloc);
             const ipLen = Math.ceil(spl / 8);
             buf.writeUInt16BE(ipLen + 4, offset2);
             offset2 += 2;
@@ -5023,7 +5023,7 @@ var require_dns_packet = __commonJS({
           offset2 += 2;
           option.sourcePrefixLength = buf.readUInt8(offset2++);
           option.scopePrefixLength = buf.readUInt8(offset2++);
-          const padded = Buffer12.alloc(option.family === 1 ? 4 : 16);
+          const padded = Buffer11.alloc(option.family === 1 ? 4 : 16);
           buf.copy(padded, 0, offset2, offset2 + len - 4);
           option.ip = ip.decode(padded);
           break;
@@ -5065,7 +5065,7 @@ var require_dns_packet = __commonJS({
     };
     var ropt = exports.opt = {};
     ropt.encode = function(options, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(ropt.encodingLength(options));
+      if (!buf) buf = Buffer11.alloc(ropt.encodingLength(options));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const rdlen = encodingLengthList(options, roption);
@@ -5099,11 +5099,11 @@ var require_dns_packet = __commonJS({
     rdnskey.ZONE_KEY = 128;
     rdnskey.SECURE_ENTRYPOINT = 32768;
     rdnskey.encode = function(key, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rdnskey.encodingLength(key));
+      if (!buf) buf = Buffer11.alloc(rdnskey.encodingLength(key));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const keydata = key.key;
-      if (!Buffer12.isBuffer(keydata)) {
+      if (!Buffer11.isBuffer(keydata)) {
         throw new Error("Key must be a Buffer");
       }
       offset2 += 2;
@@ -5141,15 +5141,15 @@ var require_dns_packet = __commonJS({
     };
     rdnskey.decode.bytes = 0;
     rdnskey.encodingLength = function(key) {
-      return 6 + Buffer12.byteLength(key.key);
+      return 6 + Buffer11.byteLength(key.key);
     };
     var rrrsig = exports.rrsig = {};
     rrrsig.encode = function(sig, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rrrsig.encodingLength(sig));
+      if (!buf) buf = Buffer11.alloc(rrrsig.encodingLength(sig));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const signature = sig.signature;
-      if (!Buffer12.isBuffer(signature)) {
+      if (!Buffer11.isBuffer(signature)) {
         throw new Error("Signature must be a Buffer");
       }
       offset2 += 2;
@@ -5205,11 +5205,11 @@ var require_dns_packet = __commonJS({
     };
     rrrsig.decode.bytes = 0;
     rrrsig.encodingLength = function(sig) {
-      return 20 + name2.encodingLength(sig.signersName) + Buffer12.byteLength(sig.signature);
+      return 20 + name2.encodingLength(sig.signersName) + Buffer11.byteLength(sig.signature);
     };
     var rrp = exports.rp = {};
     rrp.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rrp.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rrp.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -5240,7 +5240,7 @@ var require_dns_packet = __commonJS({
     };
     var typebitmap = {};
     typebitmap.encode = function(typelist, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(typebitmap.encodingLength(typelist));
+      if (!buf) buf = Buffer11.alloc(typebitmap.encodingLength(typelist));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       var typesByWindow = [];
@@ -5253,7 +5253,7 @@ var require_dns_packet = __commonJS({
       }
       for (i = 0; i < typesByWindow.length; i++) {
         if (typesByWindow[i] !== void 0) {
-          var windowBuf = Buffer12.from(typesByWindow[i]);
+          var windowBuf = Buffer11.from(typesByWindow[i]);
           buf.writeUInt8(i, offset2);
           offset2 += 1;
           buf.writeUInt8(windowBuf.length, offset2);
@@ -5306,7 +5306,7 @@ var require_dns_packet = __commonJS({
     };
     var rnsec = exports.nsec = {};
     rnsec.encode = function(record14, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rnsec.encodingLength(record14));
+      if (!buf) buf = Buffer11.alloc(rnsec.encodingLength(record14));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -5338,15 +5338,15 @@ var require_dns_packet = __commonJS({
     };
     var rnsec3 = exports.nsec3 = {};
     rnsec3.encode = function(record14, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rnsec3.encodingLength(record14));
+      if (!buf) buf = Buffer11.alloc(rnsec3.encodingLength(record14));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const salt = record14.salt;
-      if (!Buffer12.isBuffer(salt)) {
+      if (!Buffer11.isBuffer(salt)) {
         throw new Error("salt must be a Buffer");
       }
       const nextDomain = record14.nextDomain;
-      if (!Buffer12.isBuffer(nextDomain)) {
+      if (!Buffer11.isBuffer(nextDomain)) {
         throw new Error("nextDomain must be a Buffer");
       }
       offset2 += 2;
@@ -5402,11 +5402,11 @@ var require_dns_packet = __commonJS({
     };
     var rds = exports.ds = {};
     rds.encode = function(digest, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rds.encodingLength(digest));
+      if (!buf) buf = Buffer11.alloc(rds.encodingLength(digest));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const digestdata = digest.digest;
-      if (!Buffer12.isBuffer(digestdata)) {
+      if (!Buffer11.isBuffer(digestdata)) {
         throw new Error("Digest must be a Buffer");
       }
       offset2 += 2;
@@ -5442,7 +5442,7 @@ var require_dns_packet = __commonJS({
     };
     rds.decode.bytes = 0;
     rds.encodingLength = function(digest) {
-      return 6 + Buffer12.byteLength(digest.digest);
+      return 6 + Buffer11.byteLength(digest.digest);
     };
     var rsshfp = exports.sshfp = {};
     rsshfp.getFingerprintLengthForHashType = function getFingerprintLengthForHashType(hashType) {
@@ -5454,7 +5454,7 @@ var require_dns_packet = __commonJS({
       }
     };
     rsshfp.encode = function encode21(record14, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rsshfp.encodingLength(record14));
+      if (!buf) buf = Buffer11.alloc(rsshfp.encodingLength(record14));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -5462,7 +5462,7 @@ var require_dns_packet = __commonJS({
       offset2 += 1;
       buf[offset2] = record14.hash;
       offset2 += 1;
-      const fingerprintBuf = Buffer12.from(record14.fingerprint.toUpperCase(), "hex");
+      const fingerprintBuf = Buffer11.from(record14.fingerprint.toUpperCase(), "hex");
       if (fingerprintBuf.length !== rsshfp.getFingerprintLengthForHashType(record14.hash)) {
         throw new Error("Invalid fingerprint length");
       }
@@ -5490,11 +5490,11 @@ var require_dns_packet = __commonJS({
     };
     rsshfp.decode.bytes = 0;
     rsshfp.encodingLength = function(record14) {
-      return 4 + Buffer12.from(record14.fingerprint, "hex").byteLength;
+      return 4 + Buffer11.from(record14.fingerprint, "hex").byteLength;
     };
     var rnaptr = exports.naptr = {};
     rnaptr.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rnaptr.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rnaptr.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -5541,11 +5541,11 @@ var require_dns_packet = __commonJS({
     };
     var rtlsa = exports.tlsa = {};
     rtlsa.encode = function(cert, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rtlsa.encodingLength(cert));
+      if (!buf) buf = Buffer11.alloc(rtlsa.encodingLength(cert));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const certdata = cert.certificate;
-      if (!Buffer12.isBuffer(certdata)) {
+      if (!Buffer11.isBuffer(certdata)) {
         throw new Error("Certificate must be a Buffer");
       }
       offset2 += 2;
@@ -5581,7 +5581,7 @@ var require_dns_packet = __commonJS({
     };
     rtlsa.decode.bytes = 0;
     rtlsa.encodingLength = function(cert) {
-      return 5 + Buffer12.byteLength(cert.certificate);
+      return 5 + Buffer11.byteLength(cert.certificate);
     };
     var renc = exports.record = function(type) {
       switch (type.toUpperCase()) {
@@ -5636,7 +5636,7 @@ var require_dns_packet = __commonJS({
     };
     var answer = exports.answer = {};
     answer.encode = function(a, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(answer.encodingLength(a));
+      if (!buf) buf = Buffer11.alloc(answer.encodingLength(a));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       name2.encode(a.name, buf, offset2);
@@ -5701,7 +5701,7 @@ var require_dns_packet = __commonJS({
     };
     var question = exports.question = {};
     question.encode = function(q, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(question.encodingLength(q));
+      if (!buf) buf = Buffer11.alloc(question.encodingLength(q));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       name2.encode(q.name, buf, offset2);
@@ -5742,7 +5742,7 @@ var require_dns_packet = __commonJS({
     exports.DNSSEC_OK = 1 << 15;
     exports.encode = function(result, buf, offset2) {
       const allocing = !buf;
-      if (allocing) buf = Buffer12.alloc(exports.encodingLength(result));
+      if (allocing) buf = Buffer11.alloc(exports.encodingLength(result));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       if (!result.questions) result.questions = [];
@@ -5780,9 +5780,9 @@ var require_dns_packet = __commonJS({
     };
     exports.streamEncode = function(result) {
       const buf = exports.encode(result);
-      const sbuf = Buffer12.alloc(2);
+      const sbuf = Buffer11.alloc(2);
       sbuf.writeUInt16BE(buf.byteLength);
-      const combine = Buffer12.concat([sbuf, buf]);
+      const combine = Buffer11.concat([sbuf, buf]);
       exports.streamEncode.bytes = combine.byteLength;
       return combine;
     };
@@ -8772,14 +8772,14 @@ function addressFromSocket(socket) {
   return [socket.remoteAddress, socket.remotePort];
 }
 async function waitForListening(server, host, port) {
-  return await new Promise((resolve13, reject) => {
+  return await new Promise((resolve14, reject) => {
     const onError = (error62) => {
       server.off("listening", onListening);
       reject(error62);
     };
     const onListening = () => {
       server.off("error", onError);
-      resolve13();
+      resolve14();
     };
     server.once("error", onError);
     server.once("listening", onListening);
@@ -10109,18 +10109,18 @@ function normalizeCandidateUfrag(message) {
   return { ...init, usernameFragment: fromString };
 }
 function settledState(event2, current, done) {
-  return new Promise((resolve13) => {
+  return new Promise((resolve14) => {
     if (done(current()) || event2.ended) {
-      resolve13(current());
+      resolve14(current());
       return;
     }
     const { unSubscribe } = event2.subscribe(
       (state2) => {
         if (!done(state2)) return;
         unSubscribe();
-        resolve13(state2);
+        resolve14(state2);
       },
-      () => resolve13(current())
+      () => resolve14(current())
     );
   });
 }
@@ -10635,7 +10635,7 @@ var init_lib = __esm({
           error62
         );
       };
-      watch = (cb, timeLimit) => new Promise((resolve13, reject) => {
+      watch = (cb, timeLimit) => new Promise((resolve14, reject) => {
         const timeout = timeLimit && setTimeout(() => {
           reject("Event watch timeout");
         }, timeLimit);
@@ -10644,22 +10644,22 @@ var init_lib = __esm({
           if (done) {
             if (timeout) clearTimeout(timeout);
             unSubscribe();
-            resolve13(args);
+            resolve14(args);
           }
         });
       });
-      asPromise = (timeLimit) => new Promise((resolve13, reject) => {
+      asPromise = (timeLimit) => new Promise((resolve14, reject) => {
         const timeout = timeLimit && setTimeout(() => {
           reject("Event asPromise timeout");
         }, timeLimit);
         this.once(
           (...args) => {
             if (timeout) clearTimeout(timeout);
-            resolve13(args);
+            resolve14(args);
           },
           () => {
             if (timeout) clearTimeout(timeout);
-            resolve13([]);
+            resolve14([]);
           },
           (err5) => {
             if (timeout) clearTimeout(timeout);
@@ -10961,7 +10961,7 @@ var init_lib = __esm({
         if (this.closed) {
           throw new Error("udp transport closed");
         }
-        await new Promise((resolve13, reject) => {
+        await new Promise((resolve14, reject) => {
           let settled = false;
           const settle2 = (error62) => {
             if (settled) return;
@@ -10969,7 +10969,7 @@ var init_lib = __esm({
             this.socket.off("listening", onListening);
             this.socket.off("error", onBindError);
             this.socket.off("close", onClose);
-            error62 ? reject(error62) : resolve13();
+            error62 ? reject(error62) : resolve14();
           };
           const onListening = () => {
             this.listening = true;
@@ -11167,7 +11167,7 @@ var init_lib = __esm({
         }
         const client = this.createClient();
         this.client = client;
-        this.connecting = new Promise((resolve13, reject) => {
+        this.connecting = new Promise((resolve14, reject) => {
           let settled = false;
           const settle2 = (error62) => {
             if (settled) return;
@@ -11176,7 +11176,7 @@ var init_lib = __esm({
             client.off(this.connectEvent, onConnect);
             client.off("error", onConnectError);
             this.rejectConnecting = void 0;
-            error62 ? reject(error62) : resolve13();
+            error62 ? reject(error62) : resolve14();
           };
           const onConnect = () => {
             settle2();
@@ -11223,13 +11223,13 @@ var init_lib = __esm({
       send = async (data2, addr) => {
         void addr;
         await this.connecting;
-        await new Promise((resolve13, reject) => {
+        await new Promise((resolve14, reject) => {
           this.client.write(data2, (err5) => {
             if (err5) {
               reject(err5);
               return;
             }
-            resolve13();
+            resolve14();
           });
         });
       };
@@ -18480,10 +18480,10 @@ var init_lib = __esm({
       }
     };
     cancelable = (ex) => {
-      let resolve13;
+      let resolve14;
       let reject;
       const p = new Promise((r, f) => {
-        resolve13 = r;
+        resolve14 = r;
         reject = f;
       });
       p.then(() => {
@@ -18494,9 +18494,9 @@ var init_lib = __esm({
         onCancel.complete();
       });
       const onCancel = new Event2();
-      ex(resolve13, reject, onCancel).catch(() => {
+      ex(resolve14, reject, onCancel).catch(() => {
       });
-      return { awaitable: p, resolve: resolve13, reject };
+      return { awaitable: p, resolve: resolve14, reject };
     };
     COOKIE = 554869826;
     FINGERPRINT_LENGTH = 8;
@@ -18989,21 +18989,21 @@ var init_lib = __esm({
           clearTimeout(this.waitTimer);
           this.waitTimer = void 0;
         }
-        const resolve13 = this.waitResolve;
+        const resolve14 = this.waitResolve;
         this.waitResolve = void 0;
-        resolve13?.();
+        resolve14?.();
       }
       wait(ms) {
-        return new Promise((resolve13) => {
+        return new Promise((resolve14) => {
           if (this.ended || this.signal?.aborted) {
-            resolve13();
+            resolve14();
             return;
           }
-          this.waitResolve = resolve13;
+          this.waitResolve = resolve14;
           this.waitTimer = setTimeout(() => {
             this.waitTimer = void 0;
             this.waitResolve = void 0;
-            resolve13();
+            resolve14();
           }, ms);
         });
       }
@@ -19284,13 +19284,13 @@ var init_lib = __esm({
       async sendFrame(data2, addr) {
         const entry = await this.getSocket(addr);
         try {
-          await new Promise((resolve13, reject) => {
+          await new Promise((resolve14, reject) => {
             entry.socket.write(encodeTcpFrame(data2), (error62) => {
               if (error62) {
                 reject(error62);
                 return;
               }
-              resolve13();
+              resolve14();
             });
           });
         } catch (error62) {
@@ -19373,7 +19373,7 @@ var init_lib = __esm({
         if (pending) {
           return await pending;
         }
-        const connecting = new Promise((resolve13, reject) => {
+        const connecting = new Promise((resolve14, reject) => {
           const socket = connect3({
             host: addr[0],
             port: addr[1],
@@ -19386,7 +19386,7 @@ var init_lib = __esm({
           };
           const onConnect = () => {
             socket.off("error", onError);
-            resolve13(entry);
+            resolve14(entry);
           };
           socket.once("error", onError);
           socket.once("connect", onConnect);
@@ -19435,8 +19435,8 @@ var init_lib = __esm({
       }
       async close() {
         await super.close();
-        await new Promise((resolve13) => {
-          this.server.close(() => resolve13());
+        await new Promise((resolve14) => {
+          this.server.close(() => resolve14());
         });
       }
     };
@@ -20091,8 +20091,8 @@ var init_lib = __esm({
     Connection2 = class {
       constructor(_iceControlling, options) {
         this._iceControlling = _iceControlling;
-        this.closedSignal = new Promise((resolve13) => {
-          this.signalClosed = resolve13;
+        this.closedSignal = new Promise((resolve14) => {
+          this.signalClosed = resolve14;
         });
         this.options = {
           ...defaultOptions,
@@ -21058,8 +21058,8 @@ var init_lib = __esm({
               serverReflexiveCandidate(protocol, stunServer).catch(
                 () => void 0
               ),
-              new Promise((resolve13) => {
-                timer2 = setTimeout(() => resolve13(void 0), timeout * 1e3);
+              new Promise((resolve14) => {
+                timer2 = setTimeout(() => resolve14(void 0), timeout * 1e3);
               })
             ]);
             clearTimeout(timer2);
@@ -21325,14 +21325,14 @@ var init_lib = __esm({
         return this.consentFresh;
       }
       abortableDelay(ms, signal) {
-        return new Promise((resolve13, reject) => {
+        return new Promise((resolve14, reject) => {
           if (signal.aborted) {
             reject(new DOMException("The operation was aborted", "AbortError"));
             return;
           }
           const timer2 = setTimeout(() => {
             signal.removeEventListener("abort", onAbort);
-            resolve13();
+            resolve14();
           }, ms);
           const onAbort = () => {
             clearTimeout(timer2);
@@ -23359,8 +23359,8 @@ var init_lib = __esm({
           this.outboundStreamSeq[streamId] = uint16Add(streamSeqNum, 1);
         }
         const lastChunk = chunks[chunks.length - 1];
-        const sent = lastChunk && !this.isStopped ? new Promise((resolve13) => {
-          this.sendWaiters.push({ chunk: lastChunk, resolve: resolve13 });
+        const sent = lastChunk && !this.isStopped ? new Promise((resolve14) => {
+          this.sendWaiters.push({ chunk: lastChunk, resolve: resolve14 });
         }) : void 0;
         await this.transmit();
         await sent;
@@ -29335,9 +29335,9 @@ var init_lib = __esm({
           this.settlePendingRtp(item);
         }
       }
-      enqueuePendingRtp(rtp, resolve13, reject) {
+      enqueuePendingRtp(rtp, resolve14, reject) {
         const packet = Buffer.isBuffer(rtp) ? RtpPacket.deSerialize(rtp) : rtp.clone();
-        this.pendingRtp.push({ packet, resolve: resolve13, reject });
+        this.pendingRtp.push({ packet, resolve: resolve14, reject });
         while (this.pendingRtp.length > this.pendingRtpMaxLength) {
           const dropped = this.pendingRtp.shift();
           if (dropped) {
@@ -29540,8 +29540,8 @@ var init_lib = __esm({
           await this.dispatchRtp(rtp);
           return;
         }
-        await new Promise((resolve13, reject) => {
-          this.enqueuePendingRtp(rtp, resolve13, reject);
+        await new Promise((resolve14, reject) => {
+          this.enqueuePendingRtp(rtp, resolve14, reject);
           void this.drainPendingRtp();
         });
       }
@@ -31851,7 +31851,7 @@ var init_lib = __esm({
       async close() {
         if (this.sctpTransport) {
           await this.sctpTransport.stop();
-          await new Promise((resolve13) => setImmediate(resolve13));
+          await new Promise((resolve14) => setImmediate(resolve14));
         }
         this.onDataChannel.allUnsubscribe();
       }
@@ -33818,11 +33818,11 @@ var init_lib = __esm({
         const previous = this.descriptionTail;
         let releaseDone;
         let releaseApplied;
-        const done = new Promise((resolve13) => {
-          releaseDone = resolve13;
+        const done = new Promise((resolve14) => {
+          releaseDone = resolve14;
         });
-        const applied = new Promise((resolve13) => {
-          releaseApplied = resolve13;
+        const applied = new Promise((resolve14) => {
+          releaseApplied = resolve14;
         });
         this.descriptionTail = afterApplied ? {
           done: Promise.all([previous.done, done]).then(() => void 0),
@@ -34394,7 +34394,7 @@ var init_lib = __esm({
             this.negotiationNeed.discardPendingOffer();
             this.negotiationNeed.recheck = true;
             this.setSignalingState("stable");
-            await new Promise((resolve13) => setImmediate(resolve13));
+            await new Promise((resolve14) => setImmediate(resolve14));
             this.assertOpenAfterYield();
           }
           if (remoteSdp.type === "offer" && this.signalingState === "have-remote-offer") {
@@ -44546,10 +44546,10 @@ var require_browser = __commonJS({
           text = canvas;
           canvas = void 0;
         }
-        return new Promise(function(resolve13, reject) {
+        return new Promise(function(resolve14, reject) {
           try {
             const data2 = QRCode.create(text, opts);
-            resolve13(renderFunc(data2, canvas, opts));
+            resolve14(renderFunc(data2, canvas, opts));
           } catch (e) {
             reject(e);
           }
@@ -44630,11 +44630,11 @@ var require_server = __commonJS({
     }
     function render(renderFunc, text, params) {
       if (!params.cb) {
-        return new Promise(function(resolve13, reject) {
+        return new Promise(function(resolve14, reject) {
           try {
             const data2 = QRCode.create(text, params.opts);
             return renderFunc(data2, params.opts, function(err5, data3) {
-              return err5 ? reject(err5) : resolve13(data3);
+              return err5 ? reject(err5) : resolve14(data3);
             });
           } catch (e) {
             reject(e);
@@ -49769,7 +49769,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve13) {
+function isRecursive(inst, stack, resolve14) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -49779,7 +49779,7 @@ function isRecursive(inst, stack, resolve13) {
   let result = NONE;
   const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve13);
+      const answer = isRecursive(child, stack, resolve14);
       if (answer > result)
         result = answer;
     }
@@ -49790,7 +49790,7 @@ function isRecursive(inst, stack, resolve13) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve13) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve14) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -49854,7 +49854,7 @@ function isRecursive(inst, stack, resolve13) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve13 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve14 ? inst._zod.innerType : void 0);
       merge3(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -64611,37 +64611,100 @@ var SequencedCiphertextReorderBuffer = class {
 };
 
 // packages/protocol/dist/wire-json.js
+var WIRE_UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 function parseWireJson(input4) {
   try {
-    const text = typeof input4 === "string" ? input4 : new TextDecoder("utf-8", { fatal: true }).decode(input4);
+    const text = typeof input4 === "string" ? input4 : WIRE_UTF8_DECODER.decode(input4);
     const value = JSON.parse(text);
-    const objects = [];
-    for (let index = 0; index < text.length; index += 1) {
-      const char = text[index];
-      if (char === "{")
-        objects.push(/* @__PURE__ */ new Set());
-      else if (char === "[")
-        objects.push(void 0);
-      else if (char === "}" || char === "]")
-        objects.pop();
-      else if (char === '"') {
+    const len = text.length;
+    const keyBuf = [];
+    const frameStarts = [];
+    const frameSets = [];
+    let depth = 0;
+    let keyTop = 0;
+    let nextEsc = -2;
+    for (let index = 0; index < len; index += 1) {
+      const code = text.charCodeAt(index);
+      if (code === 123) {
+        frameStarts[depth] = keyTop;
+        frameSets[depth] = void 0;
+        depth += 1;
+      } else if (code === 91) {
+        frameStarts[depth] = -1;
+        frameSets[depth] = void 0;
+        depth += 1;
+      } else if (code === 125 || code === 93) {
+        depth -= 1;
+        const fs4 = frameStarts[depth];
+        if (fs4 >= 0)
+          keyTop = fs4;
+      } else if (code === 34) {
         const start = index;
-        for (index += 1; index < text.length; index += 1) {
-          if (text[index] === "\\")
+        let hasEscape = false;
+        const shortLimit = index + 48 < len ? index + 48 : len;
+        let closed = false;
+        for (index += 1; index < shortLimit; index += 1) {
+          const c = text.charCodeAt(index);
+          if (c === 92) {
+            hasEscape = true;
             index += 1;
-          else if (text[index] === '"')
+          } else if (c === 34) {
+            closed = true;
             break;
+          }
+        }
+        if (!closed) {
+          if (nextEsc === -2)
+            nextEsc = text.indexOf("\\", index);
+          let pos = index;
+          while (true) {
+            const quote = text.indexOf('"', pos);
+            if (nextEsc !== -1 && nextEsc < pos)
+              nextEsc = text.indexOf("\\", pos);
+            if (nextEsc === -1 || nextEsc > quote) {
+              index = quote;
+              break;
+            }
+            hasEscape = true;
+            pos = nextEsc + 2;
+          }
         }
         let next = index + 1;
-        while (next < text.length && /\s/u.test(text[next]))
-          next += 1;
-        if (text[next] !== ":")
-          continue;
-        const keys = objects[objects.length - 1];
-        const key = JSON.parse(text.slice(start, index + 1));
-        if (keys.has(key))
-          throw new Error("Duplicate JSON field.");
-        keys.add(key);
+        if (next < len) {
+          let ws = text.charCodeAt(next);
+          if (ws === 32 || ws === 9 || ws === 10 || ws === 13) {
+            next += 1;
+            while (next < len) {
+              ws = text.charCodeAt(next);
+              if (ws !== 32 && ws !== 9 && ws !== 10 && ws !== 13)
+                break;
+              next += 1;
+            }
+          }
+          if (next < len && ws === 58) {
+            const d = depth - 1;
+            const key = hasEscape ? JSON.parse(text.slice(start, index + 1)) : text.slice(start + 1, index);
+            const fStart = frameStarts[d];
+            let set3 = frameSets[d];
+            if (set3 !== void 0) {
+              if (set3.has(key))
+                throw new Error("Duplicate JSON field.");
+              set3.add(key);
+            } else {
+              for (let k = fStart; k < keyTop; k += 1) {
+                if (keyBuf[k] === key)
+                  throw new Error("Duplicate JSON field.");
+              }
+              keyBuf[keyTop++] = key;
+              if (keyTop - fStart >= 12) {
+                set3 = /* @__PURE__ */ new Set();
+                for (let k = fStart; k < keyTop; k += 1)
+                  set3.add(keyBuf[k]);
+                frameSets[d] = set3;
+              }
+            }
+          }
+        }
       }
     }
     return value;
@@ -65114,57 +65177,111 @@ var BASE64_LOOKUP = (() => {
   }
   return table;
 })();
+var HAS_NODE_BUFFER_BASE64 = typeof Buffer === "function" && typeof Buffer.from === "function" && typeof Buffer.isEncoding === "function" && Buffer.isEncoding("base64");
+var NON_BASE64_CHAR = /[^A-Za-z0-9+/]/;
+var WHITESPACE_RE = /\s/;
+var WHITESPACE_GLOBAL_RE = /\s+/g;
 function bytesToBase64(bytes) {
   const len = bytes.length;
   if (len === 0)
     return "";
-  const out = [];
+  if (HAS_NODE_BUFFER_BASE64) {
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
+  }
+  const chunkParts = [];
+  const chunkLimit = 12288;
   let i = 0;
-  for (; i + 2 < len; i += 3) {
-    const n = bytes[i] << 16 | bytes[i + 1] << 8 | bytes[i + 2];
-    out.push(BASE64_ALPHABET[n >>> 18 & 63] + BASE64_ALPHABET[n >>> 12 & 63] + BASE64_ALPHABET[n >>> 6 & 63] + BASE64_ALPHABET[n & 63]);
+  while (i < len) {
+    const end = Math.min(len, i + chunkLimit);
+    let chunk = "";
+    for (; i + 2 < end; i += 3) {
+      const n = bytes[i] << 16 | bytes[i + 1] << 8 | bytes[i + 2];
+      chunk += BASE64_ALPHABET[n >>> 18 & 63] + BASE64_ALPHABET[n >>> 12 & 63] + BASE64_ALPHABET[n >>> 6 & 63] + BASE64_ALPHABET[n & 63];
+    }
+    if (i < len && end === len) {
+      const a = bytes[i];
+      const hasB = i + 1 < len;
+      const b = hasB ? bytes[i + 1] : 0;
+      const n = a << 16 | b << 8;
+      chunk += BASE64_ALPHABET[n >>> 18 & 63] + BASE64_ALPHABET[n >>> 12 & 63] + (hasB ? BASE64_ALPHABET[n >>> 6 & 63] : "=") + "=";
+      i = len;
+    }
+    chunkParts.push(chunk);
   }
-  if (i < len) {
-    const a = bytes[i];
-    const hasB = i + 1 < len;
-    const b = hasB ? bytes[i + 1] : 0;
-    const n = a << 16 | b << 8;
-    out.push(BASE64_ALPHABET[n >>> 18 & 63] + BASE64_ALPHABET[n >>> 12 & 63] + (hasB ? BASE64_ALPHABET[n >>> 6 & 63] : "=") + "=");
-  }
-  return out.join("");
+  return chunkParts.length === 1 ? chunkParts[0] : chunkParts.join("");
 }
 function base64ToBytes(encoded, options = {}) {
   const fail6 = (reason) => options.createError?.(reason) ?? new Error(reason === "invalid" ? "Invalid base64 payload" : "Non-canonical base64 payload");
-  const clean4 = options.stripWhitespace ? encoded.replace(/\s+/g, "") : encoded;
+  const clean4 = options.stripWhitespace && WHITESPACE_RE.test(encoded) ? encoded.replace(WHITESPACE_GLOBAL_RE, "") : encoded;
   if (options.canonical && clean4 !== encoded) {
     throw fail6("non-canonical");
   }
-  if (clean4.length === 0)
+  const len = clean4.length;
+  if (len === 0)
     return new Uint8Array(0);
-  if (clean4.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(clean4)) {
+  if ((len & 3) !== 0) {
     throw fail6("invalid");
   }
-  const padding = clean4.endsWith("==") ? 2 : clean4.endsWith("=") ? 1 : 0;
-  const outLength = clean4.length / 4 * 3 - padding;
+  const padding = clean4.charCodeAt(len - 1) === 61 ? clean4.charCodeAt(len - 2) === 61 ? 2 : 1 : 0;
+  const bodyLen = len - padding;
+  if (bodyLen < 2) {
+    throw fail6("invalid");
+  }
+  if (options.canonical && padding > 0) {
+    const lastCode = clean4.charCodeAt(bodyLen - 1);
+    const lastVal = lastCode < 256 ? BASE64_LOOKUP[lastCode] : -1;
+    if (lastVal < 0)
+      throw fail6("invalid");
+    if (padding === 1 ? (lastVal & 3) !== 0 : (lastVal & 15) !== 0) {
+      const body = padding === 0 ? clean4 : clean4.slice(0, bodyLen);
+      if (NON_BASE64_CHAR.test(body))
+        throw fail6("invalid");
+      throw fail6("non-canonical");
+    }
+  }
+  if (HAS_NODE_BUFFER_BASE64) {
+    const outLength2 = (len >>> 2) * 3 - padding;
+    if (Buffer.byteLength(clean4, "utf8") !== len || clean4.indexOf("-") !== -1 || clean4.indexOf("_") !== -1) {
+      throw fail6("invalid");
+    }
+    const buf = Buffer.from(clean4, "base64");
+    if (buf.byteLength !== outLength2) {
+      throw fail6("invalid");
+    }
+    return buf.byteOffset === 0 && buf.byteLength === buf.buffer.byteLength ? new Uint8Array(buf.buffer) : new Uint8Array(buf);
+  }
+  const outLength = (len >>> 2) * 3 - padding;
   const out = new Uint8Array(outLength);
   let offset2 = 0;
-  for (let i = 0; i < clean4.length; i += 4) {
-    const c1 = BASE64_LOOKUP[clean4.charCodeAt(i)];
-    const c2 = BASE64_LOOKUP[clean4.charCodeAt(i + 1)];
-    const c3 = clean4[i + 2] === "=" ? 0 : BASE64_LOOKUP[clean4.charCodeAt(i + 2)];
-    const c4 = clean4[i + 3] === "=" ? 0 : BASE64_LOOKUP[clean4.charCodeAt(i + 3)];
-    if (c1 < 0 || c2 < 0 || c3 < 0 || c4 < 0)
+  const fullEnd = padding > 0 ? len - 4 : len;
+  for (let i = 0; i < fullEnd; i += 4) {
+    const code1 = clean4.charCodeAt(i);
+    const code2 = clean4.charCodeAt(i + 1);
+    const code3 = clean4.charCodeAt(i + 2);
+    const code4 = clean4.charCodeAt(i + 3);
+    const c1 = code1 < 256 ? BASE64_LOOKUP[code1] : -1;
+    const c2 = code2 < 256 ? BASE64_LOOKUP[code2] : -1;
+    const c3 = code3 < 256 ? BASE64_LOOKUP[code3] : -1;
+    const c4 = code4 < 256 ? BASE64_LOOKUP[code4] : -1;
+    if ((c1 | c2 | c3 | c4) < 0)
       throw fail6("invalid");
     const triple = c1 << 18 | c2 << 12 | c3 << 6 | c4;
-    if (offset2 < outLength)
-      out[offset2++] = triple >> 16 & 255;
-    if (offset2 < outLength)
-      out[offset2++] = triple >> 8 & 255;
-    if (offset2 < outLength)
-      out[offset2++] = triple & 255;
+    out[offset2++] = triple >>> 16 & 255;
+    out[offset2++] = triple >>> 8 & 255;
+    out[offset2++] = triple & 255;
   }
-  if (options.canonical && bytesToBase64(out) !== encoded) {
-    throw fail6("non-canonical");
+  if (padding > 0) {
+    const code1 = clean4.charCodeAt(fullEnd);
+    const code2 = clean4.charCodeAt(fullEnd + 1);
+    const c1 = code1 < 256 ? BASE64_LOOKUP[code1] : -1;
+    const c2 = code2 < 256 ? BASE64_LOOKUP[code2] : -1;
+    const c3 = padding === 2 ? 0 : clean4.charCodeAt(fullEnd + 2) < 256 ? BASE64_LOOKUP[clean4.charCodeAt(fullEnd + 2)] : -1;
+    if ((c1 | c2 | c3) < 0)
+      throw fail6("invalid");
+    const triple = c1 << 18 | c2 << 12 | c3 << 6;
+    out[offset2++] = triple >>> 16 & 255;
+    if (padding === 1)
+      out[offset2++] = triple >>> 8 & 255;
   }
   return out;
 }
@@ -65447,22 +65564,110 @@ var controlFrameTypeSchema = external_exports.enum(controlFrameTypes);
 var errorCodeSchema = external_exports.enum(errorCodes);
 var uniqueStrings = (values) => new Set(values).size === values.length;
 var uniqueNumbers = (values) => new Set(values).size === values.length;
-var utf8Length = (value) => new TextEncoder().encode(value).byteLength;
+var UTF8_ENCODER = new TextEncoder();
+var HAS_NODE_BUFFER_UTF8 = typeof Buffer === "function" && typeof Buffer.byteLength === "function";
+var BASE64URL_LOOKUP = (() => {
+  const table = new Int8Array(128).fill(-1);
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  for (let i = 0; i < alphabet.length; i += 1)
+    table[alphabet.charCodeAt(i)] = i;
+  return table;
+})();
+var NON_BASE64URL_RE = /[^A-Za-z0-9_-]/;
+var MESSAGE_TYPE_SET = new Set(messageTypes);
+var utf8Length = (value) => HAS_NODE_BUFFER_UTF8 ? Buffer.byteLength(value, "utf8") : UTF8_ENCODER.encode(value).byteLength;
+function isCanonicalBase64Url(value) {
+  if (typeof value !== "string")
+    return false;
+  const len = value.length;
+  if (len === 0)
+    return false;
+  const remainder = len & 3;
+  if (remainder === 1)
+    return false;
+  if (NON_BASE64URL_RE.test(value))
+    return false;
+  if (remainder === 0)
+    return true;
+  const code = value.charCodeAt(len - 1);
+  const last = code < 128 ? BASE64URL_LOOKUP[code] : -1;
+  if (last < 0)
+    return false;
+  return remainder === 2 ? (last & 15) === 0 : (last & 3) === 0;
+}
+function isPlainRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function tryFastParseRelayPayload(input4) {
+  if (!isPlainRecord(input4))
+    return void 0;
+  const { connectionId, targetDeviceId, counter, ciphertext } = input4;
+  if (typeof connectionId !== "string" || connectionId.length === 0)
+    return void 0;
+  if (typeof targetDeviceId !== "string" || targetDeviceId.length === 0)
+    return void 0;
+  if (typeof counter !== "number" || !Number.isSafeInteger(counter) || counter < 0)
+    return void 0;
+  if (!isCanonicalBase64Url(ciphertext))
+    return void 0;
+  return { connectionId, targetDeviceId, counter, ciphertext };
+}
+function tryFastParseControlEnvelope(input4) {
+  if (!isPlainRecord(input4))
+    return void 0;
+  if (input4.v !== PROTOCOL_VERSION)
+    return void 0;
+  if (typeof input4.id !== "string" || input4.id.length === 0)
+    return void 0;
+  if (typeof input4.timestamp !== "number" || !Number.isInteger(input4.timestamp) || input4.timestamp <= 0)
+    return void 0;
+  const type = input4.type;
+  if (type !== "relay" && type !== "ping" && type !== "pong" && type !== "secure.handshake")
+    return void 0;
+  let keyCount = 0;
+  for (const k in input4) {
+    if (Object.hasOwn(input4, k))
+      keyCount += 1;
+  }
+  if (keyCount !== 5)
+    return void 0;
+  if (type === "relay") {
+    const payload = tryFastParseRelayPayload(input4.payload);
+    if (!payload)
+      return void 0;
+    return { v: PROTOCOL_VERSION, id: input4.id, type: "relay", timestamp: input4.timestamp, payload };
+  }
+  if (type === "ping" || type === "pong") {
+    const p2 = input4.payload;
+    if (!isPlainRecord(p2) || typeof p2.nonce !== "string" || p2.nonce.length === 0)
+      return void 0;
+    return { v: PROTOCOL_VERSION, id: input4.id, type, timestamp: input4.timestamp, payload: { nonce: p2.nonce } };
+  }
+  const p = input4.payload;
+  if (!isPlainRecord(p))
+    return void 0;
+  if (typeof p.connectionId !== "string" || p.connectionId.length === 0)
+    return void 0;
+  if (typeof p.targetDeviceId !== "string" || p.targetDeviceId.length === 0)
+    return void 0;
+  if (p.step !== 1 && p.step !== 2)
+    return void 0;
+  if (!isCanonicalBase64Url(p.data))
+    return void 0;
+  return {
+    v: PROTOCOL_VERSION,
+    id: input4.id,
+    type: "secure.handshake",
+    timestamp: input4.timestamp,
+    payload: { connectionId: p.connectionId, targetDeviceId: p.targetDeviceId, step: p.step, data: p.data }
+  };
+}
 var boundedUtf8Schema = (minimum, maximum) => external_exports.string().refine((value) => utf8Length(value) >= minimum && utf8Length(value) <= maximum);
 var deviceIdSchema = external_exports.string().refine((value) => /^[0-9A-HJKMNP-TV-Z]{26}$/iu.test(value) || /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(value), "Device ID must be a ULID or UUID.");
 var deviceNameSchema = boundedUtf8Schema(1, MAX_DEVICE_NAME_LENGTH).refine((value) => value.trim().length > 0, "Device name must contain visible text.");
 var devicePlatformSchema = external_exports.string().min(1).max(MAX_DEVICE_PLATFORM_LENGTH).regex(/^[a-z0-9][a-z0-9._-]*$/u);
 var identityKeySchema = external_exports.string().regex(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/u);
-var canonicalBase64UrlSchema = external_exports.string().min(1).regex(/^[A-Za-z0-9_-]+$/u).refine((value) => {
-  const remainder = value.length % 4;
-  if (remainder === 1)
-    return false;
-  if (remainder === 0)
-    return true;
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-  const last = alphabet.indexOf(value.at(-1));
-  return remainder === 2 ? (last & 15) === 0 : (last & 3) === 0;
-}, "Value must use canonical Base64URL without padding.");
+var canonicalBase64UrlSchema = external_exports.string().refine((value) => isCanonicalBase64Url(value), "Value must use canonical Base64URL without padding.");
 var deviceVersionSchema = boundedUtf8Schema(1, MAX_DEVICE_VERSION_LENGTH);
 var authTokenSchema = boundedUtf8Schema(16, MAX_AUTH_TOKEN_LENGTH);
 var expiresAtSchema = external_exports.number().int().positive().safe();
@@ -65778,9 +65983,21 @@ function createEvent(event2, data2, options = {}) {
   return createMessage("event", { event: event2, data: data2, ...options });
 }
 function parseRemoteMessage(input4) {
+  if (isPlainRecord(input4) && input4.v === PROTOCOL_VERSION && typeof input4.id === "string" && input4.id.length > 0 && typeof input4.type === "string" && MESSAGE_TYPE_SET.has(input4.type) && typeof input4.timestamp === "number" && Number.isInteger(input4.timestamp) && input4.timestamp > 0) {
+    return {
+      v: PROTOCOL_VERSION,
+      id: input4.id,
+      type: input4.type,
+      timestamp: input4.timestamp,
+      payload: input4.payload
+    };
+  }
   return remoteMessageSchema.parse(input4);
 }
 function parseControlFrame(input4) {
+  const fast = tryFastParseControlEnvelope(input4);
+  if (fast !== void 0)
+    return fast;
   const frame = controlFrameSchema.parse(input4);
   const payloadSchema = controlFramePayloadSchemas[frame.type];
   if (payloadSchema) {
@@ -65791,26 +66008,26 @@ function parseControlFrame(input4) {
 function encodeControlFrame(frame, limits = {}) {
   const parsed = parseControlFrame(frame);
   const encoded = JSON.stringify(parsed);
-  assertControlFrameSize(new TextEncoder().encode(encoded).byteLength, parsed.type, limits);
+  assertControlFrameSize(utf8Length(encoded), parsed.type, limits);
   return encoded;
 }
 function decodeControlFrame(data2, limits = {}) {
-  const encoded = typeof data2 === "string" ? new TextEncoder().encode(data2) : data2;
-  if (encoded.byteLength > MAX_RELAY_FRAME_BYTES)
+  const byteLength = typeof data2 === "string" ? utf8Length(data2) : data2.byteLength;
+  if (byteLength > MAX_RELAY_FRAME_BYTES)
     throw new Error("Control frame exceeds the Relay frame limit.");
   const frame = parseControlFrame(parseWireJson(data2));
-  assertControlFrameSize(encoded.byteLength, frame.type, limits);
+  assertControlFrameSize(byteLength, frame.type, limits);
   return frame;
 }
 function encodeRelayDataFrame(frame, limits = {}) {
   const parsed = parseRelayDataFrame(frame);
   const encoded = JSON.stringify(parsed);
-  assertControlFrameSize(new TextEncoder().encode(encoded).byteLength, "relay", limits);
+  assertControlFrameSize(utf8Length(encoded), "relay", limits);
   return encoded;
 }
 function decodeRelayDataFrame(data2, limits = {}) {
-  const encoded = typeof data2 === "string" ? new TextEncoder().encode(data2) : data2;
-  assertControlFrameSize(encoded.byteLength, "relay", limits);
+  const byteLength = typeof data2 === "string" ? utf8Length(data2) : data2.byteLength;
+  assertControlFrameSize(byteLength, "relay", limits);
   try {
     return parseRelayDataFrame(parseWireJson(data2));
   } catch {
@@ -65818,6 +66035,23 @@ function decodeRelayDataFrame(data2, limits = {}) {
   }
 }
 function parseRelayDataFrame(input4) {
+  if (isPlainRecord(input4) && input4.v === PROTOCOL_VERSION && typeof input4.id === "string" && input4.id.length > 0 && typeof input4.type === "string" && input4.type.length > 0 && typeof input4.timestamp === "number" && Number.isSafeInteger(input4.timestamp) && input4.timestamp > 0 && isPlainRecord(input4.payload)) {
+    let keyCount = 0;
+    for (const k in input4) {
+      if (Object.hasOwn(input4, k))
+        keyCount += 1;
+    }
+    if (keyCount === 5) {
+      if (input4.type === "relay") {
+        const payload = tryFastParseRelayPayload(input4.payload);
+        if (payload) {
+          return { v: PROTOCOL_VERSION, id: input4.id, type: "relay", timestamp: input4.timestamp, payload };
+        }
+      } else if (input4.type !== "secure.handshake") {
+        return { v: PROTOCOL_VERSION, id: input4.id, type: input4.type, timestamp: input4.timestamp, payload: input4.payload };
+      }
+    }
+  }
   const frame = relayDataFrameSchema.parse(input4);
   if (frame.type === "relay")
     return { ...frame, payload: relayPayloadSchema.parse(frame.payload) };
@@ -65826,7 +66060,7 @@ function parseRelayDataFrame(input4) {
   return frame;
 }
 function encodeMessage(message) {
-  return encodeBinaryUpload(message) ?? encodeBinaryWorkspaceRead(message) ?? new TextEncoder().encode(JSON.stringify(message));
+  return encodeBinaryUpload(message) ?? encodeBinaryWorkspaceRead(message) ?? UTF8_ENCODER.encode(JSON.stringify(message));
 }
 function decodeMessage(data2) {
   return parseRemoteMessage(decodeBinaryUpload(data2) ?? decodeBinaryWorkspaceRead(data2) ?? parseWireJson(data2));
@@ -65850,20 +66084,31 @@ var SecureMessageCodec = class {
     const messageId = this.nextMessageId;
     this.nextMessageId = messageId === 4294967295 ? 1 : messageId + 1;
     const total = Math.ceil(message.byteLength / SECURE_FRAGMENT_CHUNK_BYTES);
-    const frames = [];
+    const frames = new Array(total);
+    const totalBytes = message.byteLength;
     for (let index = 0; index < total; index += 1) {
       const start = index * SECURE_FRAGMENT_CHUNK_BYTES;
-      const chunk = message.subarray(start, Math.min(message.byteLength, start + SECURE_FRAGMENT_CHUNK_BYTES));
+      const chunk = message.subarray(start, Math.min(totalBytes, start + SECURE_FRAGMENT_CHUNK_BYTES));
       const frame = new Uint8Array(SECURE_FRAGMENT_HEADER_BYTES + chunk.byteLength);
-      frame.set(SECURE_FRAGMENT_MAGIC);
+      frame[0] = 68;
+      frame[1] = 83;
+      frame[2] = 72;
+      frame[3] = 70;
       frame[4] = SECURE_FRAGMENT_VERSION;
-      const view = new DataView(frame.buffer);
-      view.setUint32(5, messageId);
-      view.setUint16(9, index);
-      view.setUint16(11, total);
-      view.setUint32(13, message.byteLength);
+      frame[5] = messageId >>> 24 & 255;
+      frame[6] = messageId >>> 16 & 255;
+      frame[7] = messageId >>> 8 & 255;
+      frame[8] = messageId & 255;
+      frame[9] = index >>> 8 & 255;
+      frame[10] = index & 255;
+      frame[11] = total >>> 8 & 255;
+      frame[12] = total & 255;
+      frame[13] = totalBytes >>> 24 & 255;
+      frame[14] = totalBytes >>> 16 & 255;
+      frame[15] = totalBytes >>> 8 & 255;
+      frame[16] = totalBytes & 255;
       frame.set(chunk, SECURE_FRAGMENT_HEADER_BYTES);
-      frames.push(frame);
+      frames[index] = frame;
     }
     return frames;
   }
@@ -65876,11 +66121,10 @@ var SecureMessageCodec = class {
     if (frame.byteLength < SECURE_FRAGMENT_HEADER_BYTES || frame[4] !== SECURE_FRAGMENT_VERSION) {
       throw new Error("Secure fragment header is invalid.");
     }
-    const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
-    const messageId = view.getUint32(5);
-    const index = view.getUint16(9);
-    const total = view.getUint16(11);
-    const totalBytes = view.getUint32(13);
+    const messageId = (frame[5] << 24 | frame[6] << 16 | frame[7] << 8 | frame[8]) >>> 0;
+    const index = frame[9] << 8 | frame[10];
+    const total = frame[11] << 8 | frame[12];
+    const totalBytes = (frame[13] << 24 | frame[14] << 16 | frame[15] << 8 | frame[16]) >>> 0;
     if (messageId === 0 || total < 2 || index >= total || totalBytes <= SECURE_FRAGMENT_CHUNK_BYTES || totalBytes > this.messageLimit || total !== Math.ceil(totalBytes / SECURE_FRAGMENT_CHUNK_BYTES)) {
       throw new Error("Secure fragment metadata is invalid.");
     }
@@ -65898,27 +66142,22 @@ var SecureMessageCodec = class {
         reservedBytes += pending.totalBytes;
       if (reservedBytes > MAX_SECURE_REASSEMBLY_BYTES)
         throw new Error("Secure reassembly budget exceeded.");
-      assembly = { total, totalBytes, receivedBytes: 0, chunks: [] };
+      assembly = { total, totalBytes, receivedCount: 0, receivedBytes: 0, buffer: new Uint8Array(totalBytes) };
       this.assemblies.set(messageId, assembly);
     }
-    if (assembly.total !== total || assembly.totalBytes !== totalBytes || index !== assembly.chunks.length) {
+    if (assembly.total !== total || assembly.totalBytes !== totalBytes || index !== assembly.receivedCount) {
       this.assemblies.delete(messageId);
       throw new Error("Secure fragment sequence is invalid.");
     }
-    assembly.chunks.push(Uint8Array.from(chunk));
+    assembly.buffer.set(chunk, assembly.receivedBytes);
     assembly.receivedBytes += chunk.byteLength;
-    if (assembly.chunks.length < total)
+    assembly.receivedCount += 1;
+    if (assembly.receivedCount < total)
       return void 0;
     this.assemblies.delete(messageId);
     if (assembly.receivedBytes !== totalBytes)
       throw new Error("Secure message length is invalid.");
-    const message = new Uint8Array(totalBytes);
-    let offset2 = 0;
-    for (const part of assembly.chunks) {
-      message.set(part, offset2);
-      offset2 += part.byteLength;
-    }
-    return message;
+    return assembly.buffer;
   }
   reset() {
     this.nextMessageId = 1;
@@ -65927,13 +66166,7 @@ var SecureMessageCodec = class {
   }
 };
 function isSecureFragment(frame) {
-  if (frame.byteLength < SECURE_FRAGMENT_MAGIC.byteLength)
-    return false;
-  for (let index = 0; index < SECURE_FRAGMENT_MAGIC.byteLength; index += 1) {
-    if (frame[index] !== SECURE_FRAGMENT_MAGIC[index])
-      return false;
-  }
-  return true;
+  return frame.byteLength >= 4 && frame[0] === 68 && frame[1] === 83 && frame[2] === 72 && frame[3] === 70;
 }
 function assertControlFrameSize(bytes, type, limits) {
   const configured = type === "relay" ? limits.maxRelayFrameBytes : limits.maxControlFrameBytes;
@@ -66455,8 +66688,8 @@ var HttpStream = class {
         for (let offset2 = 0; offset2 < chunk.byteLength; offset2 += MAX_CHUNK_BYTES) {
           const part = chunk.subarray(offset2, offset2 + MAX_CHUNK_BYTES);
           while (!this.finished && this.sendCredit < part.byteLength) {
-            await new Promise((resolve13) => {
-              this.wakeSender = resolve13;
+            await new Promise((resolve14) => {
+              this.wakeSender = resolve14;
             });
           }
           if (this.finished) {
@@ -66660,7 +66893,7 @@ var Connection = class _Connection {
   heartbeat;
   pongTimeout;
   static open(options, signal) {
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve14, reject) => {
       signal?.throwIfAborted();
       const socket = new import_websocket.default(options.tunnel.connectUrl, {
         headers: { authorization: `Bearer ${options.tunnel.token}`, ...PROTOCOL_HEADERS },
@@ -66682,7 +66915,7 @@ var Connection = class _Connection {
       socket.once("open", () => {
         removeAbort();
         socket.removeAllListeners("error");
-        resolve13(new _Connection(socket, options));
+        resolve14(new _Connection(socket, options));
       });
     });
   }
@@ -66690,8 +66923,8 @@ var Connection = class _Connection {
     this.socket = socket;
     this.options = options;
     let resolveClosed;
-    this.closed = new Promise((resolve13) => {
-      resolveClosed = resolve13;
+    this.closed = new Promise((resolve14) => {
+      resolveClosed = resolve14;
     });
     socket.on("message", (data2, isBinary2) => {
       clearTimeout(this.pongTimeout);
@@ -69031,6 +69264,336 @@ _RistrettoPoint.BASE = /* @__PURE__ */ (() => new _RistrettoPoint(ed25519.Point.
 _RistrettoPoint.ZERO = /* @__PURE__ */ (() => new _RistrettoPoint(ed25519.Point.ZERO))();
 _RistrettoPoint.Fp = /* @__PURE__ */ (() => Fp)();
 _RistrettoPoint.Fn = /* @__PURE__ */ (() => Fn)();
+
+// packages/crypto/dist/node-chacha-poly.js
+var CHACHA_POLY_TAG_BYTES = 16;
+var CHACHA_POLY_OPTIONS = { authTagLength: 16 };
+var MAX_NOISE_NONCE = 0xffffffffffffffffn;
+var SCRATCH_IV = new Uint8Array(12);
+var SCRATCH_IV_VIEW = new DataView(SCRATCH_IV.buffer);
+var NODE_CHACHA_VECTOR = {
+  key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  nonce: "AAAAAAEAAAAAACAA",
+  nonceValue: (1n << 53n) + 1n,
+  ad: "RFNIIG5hdGl2ZSBDaGFDaGFQb2x5IHNlbGYtdGVzdA",
+  plaintext: "TmF0aXZlIHByb3ZpZGVyIGJ5dGUgY29tcGF0aWJpbGl0eQ",
+  expected: "VhiMtTUfroGQG-Xjv1dXbT0r9RNYHK2HC1P9_4bNGrV7C9P_qCcrRRc-6l8wAQCKF3M"
+};
+var SELF_TEST_KEY = new Uint8Array(32);
+var SELF_TEST_AD = new Uint8Array([
+  68,
+  83,
+  72,
+  32,
+  110,
+  97,
+  116,
+  105,
+  118,
+  101,
+  32,
+  67,
+  104,
+  97,
+  67,
+  104,
+  97,
+  80,
+  111,
+  108,
+  121,
+  32,
+  115,
+  101,
+  108,
+  102,
+  45,
+  116,
+  101,
+  115,
+  116
+]);
+var SELF_TEST_PLAINTEXT = new Uint8Array([
+  78,
+  97,
+  116,
+  105,
+  118,
+  101,
+  32,
+  112,
+  114,
+  111,
+  118,
+  105,
+  100,
+  101,
+  114,
+  32,
+  98,
+  121,
+  116,
+  101,
+  32,
+  99,
+  111,
+  109,
+  112,
+  97,
+  116,
+  105,
+  98,
+  105,
+  108,
+  105,
+  116,
+  121
+]);
+var SELF_TEST_EXPECTED = new Uint8Array([
+  86,
+  24,
+  140,
+  181,
+  53,
+  31,
+  174,
+  129,
+  144,
+  27,
+  229,
+  227,
+  191,
+  87,
+  87,
+  109,
+  61,
+  43,
+  245,
+  19,
+  88,
+  28,
+  173,
+  135,
+  11,
+  83,
+  253,
+  255,
+  134,
+  205,
+  26,
+  181,
+  123,
+  11,
+  211,
+  255,
+  168,
+  39,
+  43,
+  69,
+  23,
+  62,
+  234,
+  95,
+  48,
+  1,
+  0,
+  138,
+  23,
+  115
+]);
+function bytesEqual(left, right) {
+  if (left.byteLength !== right.byteLength)
+    return false;
+  let diff = 0;
+  for (let i = 0; i < left.byteLength; i += 1) {
+    diff |= left[i] ^ right[i];
+  }
+  return diff === 0;
+}
+function isNodeCryptoLike(value) {
+  if (typeof value !== "object" || value === null)
+    return false;
+  const candidate = value;
+  return typeof candidate.createCipheriv === "function" && typeof candidate.createDecipheriv === "function";
+}
+function loadDefaultNodeCrypto() {
+  const proc = globalThis.process;
+  if (typeof proc !== "object" || proc === null)
+    return void 0;
+  if (typeof proc.getBuiltinModule !== "function")
+    return void 0;
+  return proc.getBuiltinModule("node:crypto");
+}
+function writeNoiseNonce(nonce, iv, view) {
+  if (nonce < 0n || nonce > MAX_NOISE_NONCE) {
+    throw new RangeError(`Noise nonce out of uint64 range: ${nonce}`);
+  }
+  iv[0] = 0;
+  iv[1] = 0;
+  iv[2] = 0;
+  iv[3] = 0;
+  view.setBigUint64(4, nonce, true);
+  return iv;
+}
+function encryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, plaintext) {
+  const cipher = nodeCrypto.createCipheriv("chacha20-poly1305", key, iv, CHACHA_POLY_OPTIONS);
+  if (ad.byteLength > 0)
+    cipher.setAAD(ad);
+  const part1 = cipher.update(plaintext);
+  const part2 = cipher.final();
+  const tag = cipher.getAuthTag();
+  if (tag.byteLength !== CHACHA_POLY_TAG_BYTES) {
+    throw new Error(`Unexpected ChaCha20-Poly1305 auth tag length: ${tag.byteLength}`);
+  }
+  const out = new Uint8Array(part1.byteLength + part2.byteLength + tag.byteLength);
+  out.set(part1, 0);
+  if (part2.byteLength > 0)
+    out.set(part2, part1.byteLength);
+  out.set(tag, part1.byteLength + part2.byteLength);
+  return out;
+}
+function encryptIntoWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext, out) {
+  const iv = writeNoiseNonce(nonce, SCRATCH_IV, SCRATCH_IV_VIEW);
+  const cipher = nodeCrypto.createCipheriv("chacha20-poly1305", key, iv, CHACHA_POLY_OPTIONS);
+  if (ad.byteLength > 0)
+    cipher.setAAD(ad);
+  const part1 = cipher.update(plaintext);
+  const part2 = cipher.final();
+  const tag = cipher.getAuthTag();
+  if (tag.byteLength !== CHACHA_POLY_TAG_BYTES) {
+    throw new Error(`Unexpected ChaCha20-Poly1305 auth tag length: ${tag.byteLength}`);
+  }
+  out.set(part1, 0);
+  let offset2 = part1.byteLength;
+  if (part2.byteLength > 0) {
+    out.set(part2, offset2);
+    offset2 += part2.byteLength;
+  }
+  out.set(tag, offset2);
+}
+function encryptWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext) {
+  const iv = writeNoiseNonce(nonce, SCRATCH_IV, SCRATCH_IV_VIEW);
+  return encryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, plaintext);
+}
+function decryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, ciphertext) {
+  if (ciphertext.byteLength < CHACHA_POLY_TAG_BYTES) {
+    throw new RangeError(`ChaCha20-Poly1305 ciphertext too short: ${ciphertext.byteLength}`);
+  }
+  const tagOffset = ciphertext.byteLength - CHACHA_POLY_TAG_BYTES;
+  const body = ciphertext.subarray(0, tagOffset);
+  const tag = ciphertext.subarray(tagOffset);
+  const decipher = nodeCrypto.createDecipheriv("chacha20-poly1305", key, iv, CHACHA_POLY_OPTIONS);
+  if (ad.byteLength > 0)
+    decipher.setAAD(ad);
+  decipher.setAuthTag(tag);
+  const part1 = decipher.update(body);
+  const part2 = decipher.final();
+  if (part2.byteLength === 0) {
+    return part1.byteOffset === 0 && part1.byteLength === part1.buffer.byteLength ? new Uint8Array(part1.buffer) : new Uint8Array(part1);
+  }
+  const out = new Uint8Array(part1.byteLength + part2.byteLength);
+  out.set(part1, 0);
+  out.set(part2, part1.byteLength);
+  return out;
+}
+function decryptIntoWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext, out) {
+  if (ciphertext.byteLength < CHACHA_POLY_TAG_BYTES) {
+    throw new RangeError(`ChaCha20-Poly1305 ciphertext too short: ${ciphertext.byteLength}`);
+  }
+  const iv = writeNoiseNonce(nonce, SCRATCH_IV, SCRATCH_IV_VIEW);
+  const tagOffset = ciphertext.byteLength - CHACHA_POLY_TAG_BYTES;
+  const body = ciphertext.subarray(0, tagOffset);
+  const tag = ciphertext.subarray(tagOffset);
+  const decipher = nodeCrypto.createDecipheriv("chacha20-poly1305", key, iv, CHACHA_POLY_OPTIONS);
+  if (ad.byteLength > 0)
+    decipher.setAAD(ad);
+  decipher.setAuthTag(tag);
+  const part1 = decipher.update(body);
+  const part2 = decipher.final();
+  out.set(part1, 0);
+  if (part2.byteLength > 0)
+    out.set(part2, part1.byteLength);
+}
+function decryptWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext) {
+  const iv = writeNoiseNonce(nonce, SCRATCH_IV, SCRATCH_IV_VIEW);
+  return decryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, ciphertext);
+}
+function createNodeChaChaCiphers(loader = loadDefaultNodeCrypto) {
+  let rawModule;
+  try {
+    rawModule = loader();
+  } catch {
+    return void 0;
+  }
+  if (!isNodeCryptoLike(rawModule))
+    return void 0;
+  const nodeCrypto = rawModule;
+  const encrypt = (key, nonce, ad, plaintext) => encryptWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext);
+  const decrypt = (key, nonce, ad, ciphertext) => decryptWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext);
+  const encryptInto = (key, nonce, ad, plaintext, out) => encryptIntoWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext, out);
+  const decryptInto = (key, nonce, ad, ciphertext, out) => decryptIntoWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext, out);
+  const encryptRawIv = (key, iv, ad, plaintext) => encryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, plaintext);
+  const decryptRawIv = (key, iv, ad, ciphertext) => decryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, ciphertext);
+  const sha256Fn = typeof nodeCrypto.createHash === "function" ? (data2) => {
+    const digest = nodeCrypto.createHash("sha256").update(data2).digest();
+    return new Uint8Array(digest.buffer, digest.byteOffset, digest.byteLength);
+  } : void 0;
+  const hmacSha256Fn = typeof nodeCrypto.createHmac === "function" ? (key, data2) => {
+    const digest = nodeCrypto.createHmac("sha256", key).update(data2).digest();
+    return new Uint8Array(digest.buffer, digest.byteOffset, digest.byteLength);
+  } : void 0;
+  const hmacSha256ManyFn = typeof nodeCrypto.createHmac === "function" ? (key, parts) => {
+    const hmac3 = nodeCrypto.createHmac("sha256", key);
+    for (let i = 0; i < parts.length; i += 1)
+      hmac3.update(parts[i]);
+    const digest = hmac3.digest();
+    return new Uint8Array(digest.buffer, digest.byteOffset, digest.byteLength);
+  } : void 0;
+  try {
+    const nonce = NODE_CHACHA_VECTOR.nonceValue;
+    const encrypted = encrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, SELF_TEST_PLAINTEXT);
+    if (!bytesEqual(encrypted, SELF_TEST_EXPECTED)) {
+      return void 0;
+    }
+    const decrypted = decrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, SELF_TEST_EXPECTED);
+    if (!bytesEqual(decrypted, SELF_TEST_PLAINTEXT)) {
+      return void 0;
+    }
+    const tampered = Uint8Array.from(SELF_TEST_EXPECTED);
+    tampered[tampered.byteLength - 1] ^= 1;
+    let rejected = false;
+    try {
+      decrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, tampered);
+    } catch {
+      rejected = true;
+    }
+    if (!rejected) {
+      return void 0;
+    }
+  } catch {
+    return void 0;
+  }
+  return {
+    encrypt,
+    decrypt,
+    encryptInto,
+    decryptInto,
+    encryptRawIv,
+    decryptRawIv,
+    sha256: sha256Fn,
+    hmacSha256: hmacSha256Fn,
+    hmacSha256Many: hmacSha256ManyFn
+  };
+}
+var initialized = false;
+var cachedCiphers;
+function getDefaultNodeChaChaCiphers() {
+  if (!initialized) {
+    initialized = true;
+    cachedCiphers = createNodeChaChaCiphers();
+  }
+  return cachedCiphers;
+}
 
 // node_modules/@lukeburns/clatterjs/dist/constants.js
 var MAX_KEY_LEN = 32;
@@ -73768,271 +74331,47 @@ function noiseIk() {
   ]]);
 }
 
-// packages/crypto/dist/node-chacha-poly.js
-var CHACHA_POLY_TAG_BYTES = 16;
-var MAX_NOISE_NONCE = 0xffffffffffffffffn;
-var NODE_CHACHA_VECTOR = {
-  key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-  nonce: "AAAAAAEAAAAAACAA",
-  nonceValue: (1n << 53n) + 1n,
-  ad: "RFNIIG5hdGl2ZSBDaGFDaGFQb2x5IHNlbGYtdGVzdA",
-  plaintext: "TmF0aXZlIHByb3ZpZGVyIGJ5dGUgY29tcGF0aWJpbGl0eQ",
-  expected: "VhiMtTUfroGQG-Xjv1dXbT0r9RNYHK2HC1P9_4bNGrV7C9P_qCcrRRc-6l8wAQCKF3M"
-};
-var SELF_TEST_KEY = new Uint8Array(32);
-var SELF_TEST_AD = new Uint8Array([
-  68,
-  83,
-  72,
-  32,
-  110,
-  97,
-  116,
-  105,
-  118,
-  101,
-  32,
-  67,
-  104,
-  97,
-  67,
-  104,
-  97,
-  80,
-  111,
-  108,
-  121,
-  32,
-  115,
-  101,
-  108,
-  102,
-  45,
-  116,
-  101,
-  115,
-  116
-]);
-var SELF_TEST_PLAINTEXT = new Uint8Array([
-  78,
-  97,
-  116,
-  105,
-  118,
-  101,
-  32,
-  112,
-  114,
-  111,
-  118,
-  105,
-  100,
-  101,
-  114,
-  32,
-  98,
-  121,
-  116,
-  101,
-  32,
-  99,
-  111,
-  109,
-  112,
-  97,
-  116,
-  105,
-  98,
-  105,
-  108,
-  105,
-  116,
-  121
-]);
-var SELF_TEST_EXPECTED = new Uint8Array([
-  86,
-  24,
-  140,
-  181,
-  53,
-  31,
-  174,
-  129,
-  144,
-  27,
-  229,
-  227,
-  191,
-  87,
-  87,
-  109,
-  61,
-  43,
-  245,
-  19,
-  88,
-  28,
-  173,
-  135,
-  11,
-  83,
-  253,
-  255,
-  134,
-  205,
-  26,
-  181,
-  123,
-  11,
-  211,
-  255,
-  168,
-  39,
-  43,
-  69,
-  23,
-  62,
-  234,
-  95,
-  48,
-  1,
-  0,
-  138,
-  23,
-  115
-]);
-function bytesEqual(left, right) {
-  if (left.byteLength !== right.byteLength)
-    return false;
-  let diff = 0;
-  for (let i = 0; i < left.byteLength; i += 1) {
-    diff |= left[i] ^ right[i];
-  }
-  return diff === 0;
-}
-function encodeNoiseNonce(nonce) {
-  if (nonce < 0n || nonce > MAX_NOISE_NONCE) {
-    throw new RangeError(`Noise nonce out of uint64 range: ${nonce}`);
-  }
-  const iv = new Uint8Array(12);
-  new DataView(iv.buffer).setBigUint64(4, nonce, true);
-  return iv;
-}
-function isNodeCryptoLike(value) {
-  if (typeof value !== "object" || value === null)
-    return false;
-  const candidate = value;
-  return typeof candidate.createCipheriv === "function" && typeof candidate.createDecipheriv === "function";
-}
-function loadDefaultNodeCrypto() {
-  const proc = globalThis.process;
-  if (typeof proc !== "object" || proc === null)
-    return void 0;
-  if (typeof proc.getBuiltinModule !== "function")
-    return void 0;
-  return proc.getBuiltinModule("node:crypto");
-}
-function encryptWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext) {
-  const iv = encodeNoiseNonce(nonce);
-  const cipher = nodeCrypto.createCipheriv("chacha20-poly1305", key, iv, {
-    authTagLength: CHACHA_POLY_TAG_BYTES
-  });
-  if (ad.byteLength > 0) {
-    cipher.setAAD(ad);
-  }
-  const part1 = cipher.update(plaintext);
-  const part2 = cipher.final();
-  const tag = cipher.getAuthTag();
-  if (tag.byteLength !== CHACHA_POLY_TAG_BYTES) {
-    throw new Error(`Unexpected ChaCha20-Poly1305 auth tag length: ${tag.byteLength}`);
-  }
-  const out = new Uint8Array(part1.byteLength + part2.byteLength + tag.byteLength);
-  out.set(part1, 0);
-  if (part2.byteLength > 0) {
-    out.set(part2, part1.byteLength);
-  }
-  out.set(tag, part1.byteLength + part2.byteLength);
-  return out;
-}
-function decryptWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext) {
-  if (ciphertext.byteLength < CHACHA_POLY_TAG_BYTES) {
-    throw new RangeError(`ChaCha20-Poly1305 ciphertext too short: ${ciphertext.byteLength}`);
-  }
-  const iv = encodeNoiseNonce(nonce);
-  const tagOffset = ciphertext.byteLength - CHACHA_POLY_TAG_BYTES;
-  const body = ciphertext.subarray(0, tagOffset);
-  const tag = ciphertext.subarray(tagOffset);
-  const decipher = nodeCrypto.createDecipheriv("chacha20-poly1305", key, iv, {
-    authTagLength: CHACHA_POLY_TAG_BYTES
-  });
-  if (ad.byteLength > 0) {
-    decipher.setAAD(ad);
-  }
-  decipher.setAuthTag(tag);
-  const part1 = decipher.update(body);
-  const part2 = decipher.final();
-  const out = new Uint8Array(part1.byteLength + part2.byteLength);
-  out.set(part1, 0);
-  if (part2.byteLength > 0) {
-    out.set(part2, part1.byteLength);
-  }
-  return out;
-}
-function createNodeChaChaCiphers(loader = loadDefaultNodeCrypto) {
-  let rawModule;
-  try {
-    rawModule = loader();
-  } catch {
-    return void 0;
-  }
-  if (!isNodeCryptoLike(rawModule))
-    return void 0;
-  const nodeCrypto = rawModule;
-  const encrypt = (key, nonce, ad, plaintext) => encryptWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext);
-  const decrypt = (key, nonce, ad, ciphertext) => decryptWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext);
-  try {
-    const nonce = NODE_CHACHA_VECTOR.nonceValue;
-    const encrypted = encrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, SELF_TEST_PLAINTEXT);
-    if (!bytesEqual(encrypted, SELF_TEST_EXPECTED)) {
-      return void 0;
-    }
-    const decrypted = decrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, SELF_TEST_EXPECTED);
-    if (!bytesEqual(decrypted, SELF_TEST_PLAINTEXT)) {
-      return void 0;
-    }
-    const tampered = Uint8Array.from(SELF_TEST_EXPECTED);
-    tampered[tampered.byteLength - 1] ^= 1;
-    let rejected = false;
-    try {
-      decrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, tampered);
-    } catch {
-      rejected = true;
-    }
-    if (!rejected) {
-      return void 0;
-    }
-  } catch {
-    return void 0;
-  }
-  return { encrypt, decrypt };
-}
-var initialized = false;
-var cachedCiphers;
-function getDefaultNodeChaChaCiphers() {
-  if (!initialized) {
-    initialized = true;
-    cachedCiphers = createNodeChaChaCiphers();
-  }
-  return cachedCiphers;
-}
-function defaultNodeChaChaEncryptor() {
-  return getDefaultNodeChaChaCiphers()?.encrypt;
-}
-function defaultNodeChaChaDecryptor() {
-  return getDefaultNodeChaChaCiphers()?.decrypt;
-}
-
 // packages/crypto/dist/noise.js
+var NOISE_ONE = new Uint8Array([1]);
+var NOISE_TWO = new Uint8Array([2]);
+var NOISE_THREE = new Uint8Array([3]);
+var UTF8_ENCODER2 = new TextEncoder();
+var cachedNodeSha256Spec;
+function getDefaultNodeSha256Spec() {
+  if (cachedNodeSha256Spec !== void 0)
+    return cachedNodeSha256Spec;
+  const ciphers = getDefaultNodeChaChaCiphers();
+  if (!ciphers?.sha256 || !ciphers.hmacSha256 || !ciphers.hmacSha256Many) {
+    cachedNodeSha256Spec = sha256H;
+    return sha256H;
+  }
+  const { sha256: nativeSha256, hmacSha256, hmacSha256Many } = ciphers;
+  cachedNodeSha256Spec = {
+    name: sha256H.name,
+    hashLen: sha256H.hashLen,
+    blockLen: sha256H.blockLen,
+    hash: nativeSha256,
+    hmac: hmacSha256,
+    hmacMany: hmacSha256Many,
+    hkdf(ck, ikm) {
+      const tempKey = hmacSha256(ck, ikm);
+      const out1 = hmacSha256(tempKey, NOISE_ONE);
+      const out2 = hmacSha256Many(tempKey, [out1, NOISE_TWO]);
+      return [out1, out2];
+    },
+    hkdf3(ck, ikm) {
+      const tempKey = hmacSha256(ck, ikm);
+      const out1 = hmacSha256(tempKey, NOISE_ONE);
+      const out2 = hmacSha256Many(tempKey, [out1, NOISE_TWO]);
+      const out3 = hmacSha256Many(tempKey, [out2, NOISE_THREE]);
+      return [out1, out2, out3];
+    },
+    newOutput() {
+      return new Uint8Array(32);
+    }
+  };
+  return cachedNodeSha256Spec;
+}
 var NOISE_IK_PROTOCOL = "Noise_IK_25519_ChaChaPoly_SHA256";
 var NoiseIkSession = class {
   handshake;
@@ -74044,42 +74383,57 @@ var NoiseIkSession = class {
     const localPublic = requireKey(options.localPublicKey, "local public key");
     this.expectedRemoteStatic = requireKey(options.remotePublicKey, "remote public key");
     const initiator = options.role === "initiator";
-    const encryptChaChaPoly = options.encryptChaChaPoly ?? defaultNodeChaChaEncryptor();
-    const decryptChaChaPoly = options.decryptChaChaPoly ?? defaultNodeChaChaDecryptor();
+    const defaultCiphers = !options.encryptChaChaPoly || !options.decryptChaChaPoly ? getDefaultNodeChaChaCiphers() : void 0;
+    const customEncrypt = options.encryptChaChaPoly;
+    const customDecrypt = options.decryptChaChaPoly;
+    const useFastNodeEncrypt = customEncrypt === void 0 && defaultCiphers !== void 0;
+    const useFastNodeDecrypt = customDecrypt === void 0 && defaultCiphers !== void 0;
+    const cipherSpec = customEncrypt || customDecrypt || useFastNodeEncrypt || useFastNodeDecrypt ? {
+      ...chachaPoly,
+      ...customEncrypt ? {
+        encrypt(key, nonce, ad, plaintext, out) {
+          const encrypted = customEncrypt(key, nonce, ad, plaintext);
+          if (encrypted === void 0)
+            return chachaPoly.encrypt(key, nonce, ad, plaintext, out);
+          if (encrypted.byteLength !== plaintext.byteLength + chachaPoly.tagLen) {
+            throw new NoiseSessionError("INVALID_ENCRYPTION_OUTPUT", "ChaChaPoly accelerator returned an invalid length.");
+          }
+          out.set(encrypted);
+        }
+      } : useFastNodeEncrypt ? {
+        encrypt(key, nonce, ad, plaintext, out) {
+          defaultCiphers.encryptInto(key, nonce, ad, plaintext, out);
+        }
+      } : {},
+      ...customDecrypt ? {
+        decrypt(key, nonce, ad, ciphertext, out) {
+          if (ciphertext.byteLength < chachaPoly.tagLen) {
+            return chachaPoly.decrypt(key, nonce, ad, ciphertext, out);
+          }
+          const decrypted = customDecrypt(key, nonce, ad, ciphertext);
+          if (decrypted === void 0)
+            return chachaPoly.decrypt(key, nonce, ad, ciphertext, out);
+          if (decrypted.byteLength !== ciphertext.byteLength - chachaPoly.tagLen) {
+            throw new NoiseSessionError("INVALID_DECRYPTION_OUTPUT", "ChaChaPoly accelerator returned an invalid length.");
+          }
+          out.set(decrypted);
+        }
+      } : useFastNodeDecrypt ? {
+        decrypt(key, nonce, ad, ciphertext, out) {
+          if (ciphertext.byteLength < chachaPoly.tagLen) {
+            return chachaPoly.decrypt(key, nonce, ad, ciphertext, out);
+          }
+          defaultCiphers.decryptInto(key, nonce, ad, ciphertext, out);
+        }
+      } : {}
+    } : chachaPoly;
     this.handshake = new NqHandshake(noiseIk(), {
       prologue: Uint8Array.from(options.prologue),
       initiator,
       s: { secretKey: localPrivate, publicKey: localPublic },
       ...initiator ? { rs: Uint8Array.from(this.expectedRemoteStatic) } : {},
-      cipher: encryptChaChaPoly || decryptChaChaPoly ? {
-        ...chachaPoly,
-        ...encryptChaChaPoly ? {
-          encrypt(key, nonce, ad, plaintext, out) {
-            const encrypted = encryptChaChaPoly(key, nonce, ad, plaintext);
-            if (encrypted === void 0)
-              return chachaPoly.encrypt(key, nonce, ad, plaintext, out);
-            if (encrypted.byteLength !== plaintext.byteLength + chachaPoly.tagLen) {
-              throw new NoiseSessionError("INVALID_ENCRYPTION_OUTPUT", "ChaChaPoly accelerator returned an invalid length.");
-            }
-            out.set(encrypted);
-          }
-        } : {},
-        ...decryptChaChaPoly ? {
-          decrypt(key, nonce, ad, ciphertext, out) {
-            if (ciphertext.byteLength < chachaPoly.tagLen) {
-              return chachaPoly.decrypt(key, nonce, ad, ciphertext, out);
-            }
-            const decrypted = decryptChaChaPoly(key, nonce, ad, ciphertext);
-            if (decrypted === void 0)
-              return chachaPoly.decrypt(key, nonce, ad, ciphertext, out);
-            if (decrypted.byteLength !== ciphertext.byteLength - chachaPoly.tagLen) {
-              throw new NoiseSessionError("INVALID_DECRYPTION_OUTPUT", "ChaChaPoly accelerator returned an invalid length.");
-            }
-            out.set(decrypted);
-          }
-        } : {}
-      } : chachaPoly,
-      hash: sha256H,
+      cipher: cipherSpec,
+      hash: getDefaultNodeSha256Spec(),
       rng: options.random ?? randomBytes
     });
     if (this.handshake.getName() !== NOISE_IK_PROTOCOL) {
@@ -74179,7 +74533,7 @@ function createNoisePrologue(connectionId, hostDeviceId, clientDeviceId) {
     if (value.length === 0 || value.includes("\0"))
       throw new TypeError(`${name2} is not safe for a Noise prologue`);
   }
-  return new TextEncoder().encode(`DSH-REMOTE\0v=1\0connection=${connectionId}\0host=${hostDeviceId}\0client=${clientDeviceId}`);
+  return UTF8_ENCODER2.encode(`DSH-REMOTE\0v=1\0connection=${connectionId}\0host=${hostDeviceId}\0client=${clientDeviceId}`);
 }
 function requireKey(value, label) {
   const key = fromBase64Url(value);
@@ -74197,6 +74551,14 @@ function constantTimeEqual(left, right) {
 }
 
 // packages/crypto/dist/index.js
+var UTF8_ENCODER3 = new TextEncoder();
+var DEFAULT_AAD_STR = "dsh-remote-v1";
+var DEFAULT_AAD_BYTES = UTF8_ENCODER3.encode(DEFAULT_AAD_STR);
+var REMOTE_CHANNEL_BYTES = UTF8_ENCODER3.encode("remote-channel");
+function hasNativeBufferBase64Url() {
+  return typeof Buffer === "function" && typeof Buffer.isEncoding === "function" && Buffer.isEncoding("base64url");
+}
+var HEX_UPPER = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0").toUpperCase());
 function generateKeyPair(privateKeyBytes) {
   const privateKey = privateKeyBytes ?? x25519.utils.randomPrivateKey();
   if (privateKey.byteLength !== 32)
@@ -74209,9 +74571,6 @@ function generateKeyPair(privateKeyBytes) {
 }
 var BASE64URL_CHUNK_SIZE = 8192;
 var BASE64URL_PATTERN = /^[A-Za-z0-9_-]*$/;
-function hasNativeBufferBase64Url() {
-  return typeof Buffer === "function" && typeof Buffer.isEncoding === "function" && Buffer.isEncoding("base64url");
-}
 function toBase64Url(bytes) {
   if (hasNativeBufferBase64Url()) {
     return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64url");
@@ -74226,12 +74585,25 @@ function toBase64Url(bytes) {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64").replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
 function fromBase64Url(value) {
-  if (value.length % 4 === 1 || !BASE64URL_PATTERN.test(value)) {
+  const len = value.length;
+  if ((len & 3) === 1) {
     throw new Error("Invalid base64url input");
   }
   if (hasNativeBufferBase64Url()) {
+    if (len === 0)
+      return new Uint8Array(0);
+    const expectedLen = (len >>> 2) * 3 + ((len & 3) === 0 ? 0 : (len & 3) - 1);
+    if (Buffer.byteLength(value, "utf8") !== len || value.indexOf("+") !== -1 || value.indexOf("/") !== -1 || value.indexOf("=") !== -1) {
+      throw new Error("Invalid base64url input");
+    }
     const buf2 = Buffer.from(value, "base64url");
+    if (buf2.byteLength !== expectedLen) {
+      throw new Error("Invalid base64url input");
+    }
     return buf2.byteOffset === 0 && buf2.byteLength === buf2.buffer.byteLength ? new Uint8Array(buf2.buffer) : new Uint8Array(buf2);
+  }
+  if (!BASE64URL_PATTERN.test(value)) {
+    throw new Error("Invalid base64url input");
   }
   const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
   const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
@@ -74249,7 +74621,7 @@ function fromBase64Url(value) {
 
 // packages/plugin/src/server-credentials.ts
 import { chmod, link, lstat, mkdir, open as openPrivateFile, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, join, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 
 // packages/plugin/src/ids.ts
 import { randomBytes as randomBytes6 } from "node:crypto";
@@ -74408,7 +74780,8 @@ var ServerCredentialStore = class {
   }
 };
 function defaultCredentialCoordination(directory) {
-  const parts = directory.split(sep);
+  const normalized = resolve(directory);
+  const parts = normalized.split(sep);
   let rootIndex = -1;
   for (let index = parts.length - 1; index >= 0; index--) {
     if ((parts[index] === "remote" || parts[index] === "ds-harness-remote") && (index === parts.length - 1 || parts[index + 1] === "servers")) {
@@ -74419,7 +74792,9 @@ function defaultCredentialCoordination(directory) {
   if (rootIndex < 1) return void 0;
   const suffix = parts.slice(rootIndex + 1);
   if (suffix.length !== 0 && (suffix.length !== 3 || suffix[0] !== "servers" || !/^[a-f0-9]{24}$/.test(suffix[1]) || !["host", "client"].includes(suffix[2]))) return void 0;
-  const coordination = join(parts.slice(0, rootIndex).join(sep) || sep, ".ds-harness-remote-migration");
+  const basePrefix = parts.slice(0, rootIndex).join(sep);
+  const baseDir = /^[A-Za-z]:$/u.test(basePrefix) ? `${basePrefix}${sep}` : basePrefix || sep;
+  const coordination = join(baseDir, ".ds-harness-remote-migration");
   return { gate: join(coordination, "credential-refresh-gate"), generation: join(coordination, "authorization", ...suffix, "generation.json") };
 }
 function withDefaultCredentialMigrationGate(home, operation) {
@@ -74455,7 +74830,7 @@ async function withQueueLock(lock, operation) {
       const preceding = entries.some((entry) => entry.id !== id7 && (entry.ticket === void 0 || entry.ticket < ticket || entry.ticket === ticket && entry.id < id7));
       if (!preceding) break;
       if (Date.now() >= deadline) throw new ServerCredentialsBusyError();
-      await new Promise((resolve13) => setTimeout(resolve13, 50));
+      await new Promise((resolve14) => setTimeout(resolve14, 50));
     }
     return await operation();
   } finally {
@@ -74496,7 +74871,7 @@ async function ensureQueueMarker(lock, deadline) {
       if (!await isLockContention(error62, lock)) throw error62;
       if (await readQueueMarker(lock) === SERVER_CREDENTIALS_QUEUE_MARKER) return;
       if (Date.now() >= deadline) throw new ServerCredentialsBusyError();
-      await new Promise((resolve13) => setTimeout(resolve13, 50));
+      await new Promise((resolve14) => setTimeout(resolve14, 50));
     }
   }
 }
@@ -75110,10 +75485,10 @@ function validateVolatileSchema(schema, path = [], blocked = false, seen = /* @_
   if (schema.inner && (schema.type !== "lazy" || schema.inner[kSchema])) validateVolatileSchema(schema.inner, [...path, "*"], true, seen);
   if (schema.list) for (let index = 0; index < schema.list.length; index++) validateVolatileSchema(schema.list[index], [...path, String(index)], true, seen);
 }
-Schema.extend = function extend2(type, resolve13) {
-  resolvers[type] = resolve13;
+Schema.extend = function extend2(type, resolve14) {
+  resolvers[type] = resolve14;
 };
-Schema.resolve = function resolve(data2, schema, options = {}, strict = false) {
+Schema.resolve = function resolve2(data2, schema, options = {}, strict = false) {
   if (!schema) return [data2];
   if (!options[checkedVolatile]) {
     validateVolatileSchema(schema, options.path);
@@ -76965,8 +77340,8 @@ async function waitForCheck(connector, signal) {
   let timer2;
   let onAbort;
   try {
-    return await Promise.race([connector.closed, new Promise((resolve13) => {
-      onAbort = () => resolve13(void 0);
+    return await Promise.race([connector.closed, new Promise((resolve14) => {
+      onAbort = () => resolve14(void 0);
       signal.addEventListener("abort", onAbort, { once: true });
       timer2 = setTimeout(onAbort, 12e4);
       timer2.unref();
@@ -77002,8 +77377,8 @@ var DirectPreferredRace = class {
   constructor(signal, windowMs = 3e3, deadlineMs = 12e3, deferWindow = false) {
     this.signal = signal;
     this.windowMs = windowMs;
-    this.result = new Promise((resolve13, reject) => {
-      this.resolve = resolve13;
+    this.result = new Promise((resolve14, reject) => {
+      this.resolve = resolve14;
       this.reject = reject;
     });
     this.deadlineAt = Date.now() + deadlineMs;
@@ -77094,7 +77469,7 @@ async function waitForRelayCapacity(socket) {
   while ((socket.bufferedAmount ?? 0) > 512 * 1024) {
     if (socket.readyState !== 1 || Date.now() - started > 1e4)
       throw new Error("Relay consumer is too slow or disconnected");
-    await new Promise((resolve13) => setTimeout(resolve13, 10));
+    await new Promise((resolve14) => setTimeout(resolve14, 10));
   }
   if (socket.readyState !== 1)
     throw new Error("Relay transport closed");
@@ -77108,7 +77483,7 @@ async function* paceRelayFragments(frames, isRelay) {
     if (index + 1 < frames.length && isRelay()) {
       const delay2 = frame.byteLength / bytesPerMs - (performance.now() - started);
       if (delay2 > 0)
-        await new Promise((resolve13) => setTimeout(resolve13, Math.ceil(delay2)));
+        await new Promise((resolve14) => setTimeout(resolve14, Math.ceil(delay2)));
     }
   }
 }
@@ -77440,18 +77815,25 @@ var RtcChunkCodec = class {
     const messageId = this.nextMessageId;
     this.nextMessageId = messageId === 4294967295 ? 1 : messageId + 1;
     const total = Math.ceil(data2.byteLength / RTC_CHUNK_PAYLOAD_BYTES);
-    const frames = [];
+    const frames = new Array(total);
     for (let index = 0; index < total; index += 1) {
       const start = index * RTC_CHUNK_PAYLOAD_BYTES;
       const chunk = data2.subarray(start, Math.min(data2.byteLength, start + RTC_CHUNK_PAYLOAD_BYTES));
       const frame = new Uint8Array(RTC_CHUNK_HEADER_BYTES + chunk.byteLength);
-      frame.set(RTC_CHUNK_MAGIC);
-      const view = new DataView(frame.buffer);
-      view.setUint32(4, messageId);
-      view.setUint16(8, index);
-      view.setUint16(10, total);
+      frame[0] = 82;
+      frame[1] = 84;
+      frame[2] = 67;
+      frame[3] = 72;
+      frame[4] = messageId >>> 24 & 255;
+      frame[5] = messageId >>> 16 & 255;
+      frame[6] = messageId >>> 8 & 255;
+      frame[7] = messageId & 255;
+      frame[8] = index >>> 8 & 255;
+      frame[9] = index & 255;
+      frame[10] = total >>> 8 & 255;
+      frame[11] = total & 255;
       frame.set(chunk, RTC_CHUNK_HEADER_BYTES);
-      frames.push(frame);
+      frames[index] = frame;
     }
     return frames;
   }
@@ -77464,10 +77846,9 @@ var RtcChunkCodec = class {
     }
     if (frame.byteLength < RTC_CHUNK_HEADER_BYTES)
       throw new Error("WebRTC transport chunk header is invalid.");
-    const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
-    const messageId = view.getUint32(4);
-    const index = view.getUint16(8);
-    const total = view.getUint16(10);
+    const messageId = (frame[4] << 24 | frame[5] << 16 | frame[6] << 8 | frame[7]) >>> 0;
+    const index = frame[8] << 8 | frame[9];
+    const total = frame[10] << 8 | frame[11];
     if (messageId === 0 || total < 2 || total > RTC_CHUNK_MAX_TOTAL || index >= total) {
       throw new Error("WebRTC transport chunk metadata is invalid.");
     }
@@ -77475,16 +77856,19 @@ var RtcChunkCodec = class {
     if (chunk.byteLength > RTC_CHUNK_PAYLOAD_BYTES || index < total - 1 && chunk.byteLength !== RTC_CHUNK_PAYLOAD_BYTES || index === total - 1 && chunk.byteLength === 0) {
       throw new Error("WebRTC transport chunk length is invalid.");
     }
-    this.pruneStale();
+    const now = Date.now();
+    if (this.assemblies.size > 0)
+      this.pruneStale(now);
     let assembly = this.assemblies.get(messageId);
     if (assembly === void 0) {
       if (index !== 0 || this.assemblies.size >= MAX_IN_FLIGHT_MESSAGES) {
         throw new Error("WebRTC transport chunk sequence is invalid.");
       }
-      assembly = { messageId, total, receivedBytes: 0, chunks: [], updatedAt: Date.now() };
+      const maxBytes2 = Math.min(RTC_CHUNK_MAX_MESSAGE_BYTES, total * RTC_CHUNK_PAYLOAD_BYTES);
+      assembly = { messageId, total, receivedCount: 0, receivedBytes: 0, buffer: new Uint8Array(maxBytes2), updatedAt: now };
       this.assemblies.set(messageId, assembly);
     }
-    if (assembly.total !== total || index !== assembly.chunks.length) {
+    if (assembly.total !== total || index !== assembly.receivedCount) {
       this.assemblies.delete(messageId);
       throw new Error("WebRTC transport chunk sequence is invalid.");
     }
@@ -77493,26 +77877,20 @@ var RtcChunkCodec = class {
       this.assemblies.delete(messageId);
       throw new Error("WebRTC transport message exceeds the reassembly limit.");
     }
-    assembly.chunks.push(Uint8Array.from(chunk));
+    assembly.buffer.set(chunk, assembly.receivedBytes);
     assembly.receivedBytes = receivedBytes;
-    assembly.updatedAt = Date.now();
-    if (assembly.chunks.length < total)
+    assembly.receivedCount += 1;
+    assembly.updatedAt = now;
+    if (assembly.receivedCount < total)
       return void 0;
     this.assemblies.delete(messageId);
-    const message = new Uint8Array(assembly.receivedBytes);
-    let offset2 = 0;
-    for (const part of assembly.chunks) {
-      message.set(part, offset2);
-      offset2 += part.byteLength;
-    }
-    return message;
+    return assembly.receivedBytes === assembly.buffer.byteLength ? assembly.buffer : assembly.buffer.subarray(0, assembly.receivedBytes);
   }
   reset() {
     this.nextMessageId = 1;
     this.assemblies.clear();
   }
-  pruneStale() {
-    const now = Date.now();
+  pruneStale(now) {
     for (const [messageId, assembly] of this.assemblies) {
       if (now - assembly.updatedAt > MAX_ASSEMBLY_AGE_MS)
         this.assemblies.delete(messageId);
@@ -77520,13 +77898,7 @@ var RtcChunkCodec = class {
   }
 };
 function isChunk(frame) {
-  if (frame.byteLength < RTC_CHUNK_MAGIC.byteLength)
-    return false;
-  for (let index = 0; index < RTC_CHUNK_MAGIC.byteLength; index += 1) {
-    if (frame[index] !== RTC_CHUNK_MAGIC[index])
-      return false;
-  }
-  return true;
+  return frame.byteLength >= 4 && frame[0] === 82 && frame[1] === 84 && frame[2] === 67 && frame[3] === 72;
 }
 
 // packages/webrtc/dist/rtc-data-channel.js
@@ -77614,8 +77986,8 @@ var RtcDataChannelTransport = class {
     if (this.connectPromise !== void 0)
       return this.connectPromise;
     this.armAbort(signal);
-    this.connectPromise = new Promise((resolve13, reject) => {
-      this.openResolve = resolve13;
+    this.connectPromise = new Promise((resolve14, reject) => {
+      this.openResolve = resolve14;
       this.openReject = reject;
       this.negotiateTimer = setTimeout(() => {
         void this.failOpenAfterStats(new RtcConnectError("RTC_CONNECT_TIMEOUT", `WebRTC negotiation timed out after ${this.negotiateTimeoutMs}ms.`));
@@ -77861,10 +78233,10 @@ var RtcDataChannelTransport = class {
           return;
         }
         this.opened = true;
-        const resolve13 = this.openResolve;
+        const resolve14 = this.openResolve;
         this.openResolve = void 0;
         this.openReject = void 0;
-        resolve13?.();
+        resolve14?.();
       });
     };
     channel.onopen = markChannelOpen;
@@ -78005,9 +78377,9 @@ var RtcDataChannelTransport = class {
     this.lastBufferedAmount = 0;
   }
   async refreshStatsDiagnostics(onGlobalIpv6Pair) {
-    const stats = [...await new Promise((resolve13, reject) => {
+    const stats = [...await new Promise((resolve14, reject) => {
       const timer2 = setTimeout(() => reject(new Error("WebRTC statistics timed out.")), 250);
-      Promise.resolve().then(() => this.pc.getStats()).then(resolve13, reject).finally(() => clearTimeout(timer2));
+      Promise.resolve().then(() => this.pc.getStats()).then(resolve14, reject).finally(() => clearTimeout(timer2));
     })];
     if (this.closed)
       return {};
@@ -78298,7 +78670,7 @@ function asError(error62) {
   return error62 instanceof Error ? error62 : new RtcConnectError("RTC_FAILED", "WebRTC negotiation failed.");
 }
 function sleep2(ms) {
-  return new Promise((resolve13) => setTimeout(resolve13, ms));
+  return new Promise((resolve14) => setTimeout(resolve14, ms));
 }
 
 // packages/webrtc/dist/control-lease.js
@@ -78331,6 +78703,8 @@ var ControlLease = class {
     this.options = options;
   }
   start() {
+    if (this.stopped || this.timer !== void 0)
+      return;
     this.timer = setInterval(() => this.tick(), 1e3);
     this.deadline = { mono: performance.now() + WEBRTC_LEASE_MS2, wall: Date.now() + WEBRTC_LEASE_MS2 };
     this.tick(true);
@@ -78366,7 +78740,8 @@ var ControlLease = class {
       return;
     if (!force && mono - this.lastRequest < RENEW_INTERVAL_MS)
       return;
-    const sent = { id: String(++this.sequence), mono, wall };
+    const seq = ++this.sequence;
+    const sent = { id: String(seq), seq, mono, wall };
     this.lastRequest = mono;
     try {
       this.request({ connectionId: this.connectionId, requestId: sent.id, ticket: this.ticket });
@@ -78443,7 +78818,7 @@ var ControlLease = class {
       return;
     }
     for (const [id7, entry] of this.inFlight) {
-      if (entry.mono <= sent.mono)
+      if (entry.seq <= sent.seq)
         this.inFlight.delete(id7);
     }
     if (this.latestSent && !this.inFlight.has(this.latestSent.id)) {
@@ -78568,8 +78943,8 @@ var AdaptiveTransport = class extends BaseTransport {
     this.socket = new WebSocket(this.url);
     this.controlFrameLimits = {};
     this.socket.binaryType = "arraybuffer";
-    await new Promise((resolve13, reject) => {
-      this.readyResolve = resolve13;
+    await new Promise((resolve14, reject) => {
+      this.readyResolve = resolve14;
       this.readyReject = reject;
       const onAbort = () => this.failConnection(new Error("Adaptive connection was aborted"));
       this.options.signal?.addEventListener("abort", onAbort, { once: true });
@@ -78616,10 +78991,22 @@ var AdaptiveTransport = class extends BaseTransport {
       await rtc.send(data2);
       return;
     }
-    const socket = this.dataSocket ?? this.socket;
-    if (socket?.readyState !== WebSocket.OPEN)
+    const initialSocket = this.dataSocket ?? this.socket;
+    const expectedDataSocket = this.dataSocket;
+    if (initialSocket?.readyState !== WebSocket.OPEN)
       throw new Error("adaptive transport is not connected");
-    await waitForRelayCapacity(socket);
+    await waitForRelayCapacity(initialSocket);
+    if (this.lease && !this.lease.valid())
+      throw new Error("Control lease expired");
+    if (this.connectionId === void 0)
+      throw new Error("adaptive transport has not been authorized");
+    if (expectedDataSocket !== void 0 && this.dataSocket !== expectedDataSocket) {
+      throw new Error("relay data socket changed while awaiting capacity");
+    }
+    const activeSocket = this.dataSocket ?? this.socket;
+    if (activeSocket !== initialSocket || activeSocket?.readyState !== WebSocket.OPEN) {
+      throw new Error("adaptive transport disconnected while awaiting capacity");
+    }
     const payload = {
       connectionId: this.connectionId,
       targetDeviceId: this.options.targetDeviceId,
@@ -79052,7 +79439,7 @@ var AdaptiveTransport = class extends BaseTransport {
     this.socket = void 0;
     clearTimeout(this.recoveryOpeningTimer);
     socket?.close();
-    if (this.recoveryTimer !== void 0)
+    if (this.recoveryTimer !== void 0 || this.recoveryInFlight)
       return;
     const delay2 = recoveryDelayMs(this.recoveryAttempt, diagnostic);
     this.recoveryAttempt++;
@@ -79061,10 +79448,12 @@ var AdaptiveTransport = class extends BaseTransport {
       void this.reopenControl();
     }, delay2);
   }
+  recoveryInFlight = false;
   async reopenControl() {
     const lifetime2 = this.lifetime;
-    if (!lifetime2 || !this.lease?.canDetach())
+    if (!lifetime2 || !this.lease?.canDetach() || this.recoveryInFlight)
       return;
+    this.recoveryInFlight = true;
     try {
       const token = this.options.refreshAccessToken ? await this.options.refreshAccessToken() : this.options.accessToken;
       if (this.lifetime !== lifetime2 || !this.lease?.canDetach())
@@ -79104,14 +79493,19 @@ var AdaptiveTransport = class extends BaseTransport {
         return;
       if (typeof error62 === "object" && error62 && ("retryable" in error62 && error62.retryable === false || "code" in error62 && ["AUTH_INVALID", "DEVICE_REVOKED", "MEMBERSHIP_REQUIRED", "PEER_IDENTITY_MISMATCH", "DEVICE_NOT_FOUND", "TOKEN_REUSED"].includes(String(error62.code)))) {
         this.failConnection(error62 instanceof Error ? error62 : new Error("Control recovery authorization failed"));
-      } else
+      } else {
+        this.recoveryInFlight = false;
         this.controlLost(new Error("Control recovery unavailable"), { reason: "control-error" });
+        return;
+      }
+    } finally {
+      this.recoveryInFlight = false;
     }
   }
   async fetchIceServers(connectionId, signal) {
     if (this.options.fetchIceServers === void 0)
       return [];
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve14, reject) => {
       const request2 = new AbortController();
       let settled = false;
       const finish = (error62, servers = []) => {
@@ -79123,7 +79517,7 @@ var AdaptiveTransport = class extends BaseTransport {
         if (error62)
           reject(error62);
         else
-          resolve13(servers);
+          resolve14(servers);
       };
       const onAbort = () => {
         finish(new Error("ICE configuration request was aborted"));
@@ -79173,7 +79567,7 @@ var AdaptiveTransport = class extends BaseTransport {
     const socket = new WebSocket(assignment.relayEndpoint);
     socket.binaryType = "arraybuffer";
     this.dataSocket = socket;
-    await new Promise((resolve13, reject) => {
+    await new Promise((resolve14, reject) => {
       const clearTimer = () => {
         if (this.dataSocketTimer !== void 0)
           clearTimeout(this.dataSocketTimer);
@@ -79210,7 +79604,7 @@ var AdaptiveTransport = class extends BaseTransport {
             }
             clearTimer();
             this.dataReady = true;
-            resolve13();
+            resolve14();
             return;
           }
           void this.handleDataSocketFrame(socket, data2.type, data2.payload).catch((error62) => {
@@ -79544,7 +79938,7 @@ function shortId(value) {
 }
 async function waitForCodexFrames(stream, signal) {
   if (signal?.aborted) throw new ClientModeError("RPC_ABORTED", "The Codex event poll was cancelled.");
-  await new Promise((resolve13, reject) => {
+  await new Promise((resolve14, reject) => {
     const previousWake = stream.wake;
     const timer2 = setTimeout(done, 25e3);
     const onAbort = () => {
@@ -79558,7 +79952,7 @@ async function waitForCodexFrames(stream, signal) {
     }
     function done() {
       cleanup();
-      resolve13();
+      resolve14();
     }
     stream.wake = () => {
       previousWake();
@@ -80115,6 +80509,69 @@ function createRemoteId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+// packages/client-core/dist/chunked-transfer.js
+var utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+async function executeChunkedRpcTransfer(options) {
+  const { core, methods: methods2, transferId: transferId2, requestBytes, chunkBytes: chunkBytes2, maxBytes: maxBytes2, signal } = options;
+  if (requestBytes.byteLength === 0 || requestBytes.byteLength > maxBytes2) {
+    throw options.onRequestTooLarge();
+  }
+  const totalChunks = Math.ceil(requestBytes.byteLength / chunkBytes2);
+  const maxChunkB64Len = Math.ceil(chunkBytes2 / 3) * 4;
+  let opened = false;
+  try {
+    await core.rpc(methods2.open, {
+      transferId: transferId2,
+      totalBytes: requestBytes.byteLength,
+      totalChunks
+    }, signal);
+    opened = true;
+    for (let index = 0; index < totalChunks; index += 1) {
+      const start = index * chunkBytes2;
+      const end = Math.min(start + chunkBytes2, requestBytes.byteLength);
+      await core.rpc(methods2.chunk, {
+        transferId: transferId2,
+        index,
+        data: bytesToBase64(requestBytes.subarray(start, end))
+      }, signal);
+    }
+    const commit = options.commitTimeoutMs === void 0 ? await core.rpc(methods2.commit, { transferId: transferId2 }, signal) : await core.rpc(methods2.commit, { transferId: transferId2 }, signal, options.commitTimeoutMs);
+    if (commit.kind === "inline")
+      return commit.response;
+    if (commit.kind !== "chunked" || commit.transferId !== transferId2 || !Number.isSafeInteger(commit.totalBytes) || commit.totalBytes < 1 || commit.totalBytes > maxBytes2 || commit.totalChunks !== Math.ceil(commit.totalBytes / chunkBytes2)) {
+      throw options.onInvalidDescriptor();
+    }
+    const response = new Uint8Array(commit.totalBytes);
+    let offset2 = 0;
+    for (let index = 0; index < commit.totalChunks; index += 1) {
+      const part = await core.rpc(methods2.read, { transferId: transferId2, index }, signal);
+      if (part.transferId !== transferId2 || part.index !== index) {
+        throw options.onInvalidChunk("ordering");
+      }
+      if (typeof part.data !== "string" || part.data.length > maxChunkB64Len) {
+        throw options.onInvalidChunk("encoding");
+      }
+      let chunk;
+      try {
+        chunk = options.canonicalBase64 ? base64ToBytes(part.data, { canonical: true }) : base64ToBytes(part.data);
+      } catch {
+        throw options.onInvalidChunk("encoding");
+      }
+      const expected = Math.min(chunkBytes2, commit.totalBytes - offset2);
+      if (chunk.byteLength !== expected) {
+        throw options.onInvalidChunk("size");
+      }
+      response.set(chunk, offset2);
+      offset2 += chunk.byteLength;
+    }
+    return JSON.parse(utf8Decoder.decode(response));
+  } finally {
+    if (!options.closeOnlyIfOpened || opened) {
+      await core.rpc(methods2.close, { transferId: transferId2 }).catch(() => void 0);
+    }
+  }
+}
+
 // packages/client-core/dist/codex-client.js
 var MAX_DISPLAY_ITEM_TEXT = 256 * 1024;
 var CODEX_IMAGE_MEDIA_TYPES = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
@@ -80281,44 +80738,26 @@ var CodexRemoteClient = class {
     return this.callTransferred(new TextEncoder().encode(JSON.stringify(envelope)), signal);
   }
   async callTransferred(encoded, signal) {
-    if (encoded.byteLength === 0 || encoded.byteLength > MAX_CODEX_APP_TRANSFER_BYTES) {
-      throw new RemoteGatewayError("INVALID_MESSAGE", "The Codex request exceeds the transfer limit.");
-    }
-    const transferId2 = createCodexTransferId();
-    const totalChunks = Math.ceil(encoded.byteLength / CODEX_APP_TRANSFER_CHUNK_BYTES);
-    let opened = false;
-    try {
-      await this.core.rpc("codex.app.transfer.open", { transferId: transferId2, totalBytes: encoded.byteLength, totalChunks }, signal);
-      opened = true;
-      for (let index = 0; index < totalChunks; index += 1) {
-        const start = index * CODEX_APP_TRANSFER_CHUNK_BYTES;
-        const chunk = encoded.subarray(start, Math.min(start + CODEX_APP_TRANSFER_CHUNK_BYTES, encoded.byteLength));
-        await this.core.rpc("codex.app.transfer.chunk", { transferId: transferId2, index, data: bytesToBase64(chunk) }, signal);
-      }
-      const committed = await this.core.rpc("codex.app.transfer.commit", { transferId: transferId2 }, signal);
-      if (committed.kind === "inline")
-        return committed.response;
-      if (committed.transferId !== transferId2 || committed.totalBytes <= 0 || committed.totalBytes > MAX_CODEX_APP_TRANSFER_BYTES || committed.totalChunks !== Math.ceil(committed.totalBytes / CODEX_APP_TRANSFER_CHUNK_BYTES)) {
-        throw invalidResponse("transfer descriptor");
-      }
-      const response = new Uint8Array(committed.totalBytes);
-      let offset2 = 0;
-      for (let index = 0; index < committed.totalChunks; index += 1) {
-        const result = await this.core.rpc("codex.app.transfer.read", { transferId: transferId2, index }, signal);
-        if (result.transferId !== transferId2 || result.index !== index)
-          throw invalidResponse("transfer ordering");
-        const chunk = base64ToBytes2(result.data);
-        const expected = Math.min(CODEX_APP_TRANSFER_CHUNK_BYTES, committed.totalBytes - offset2);
-        if (chunk.byteLength !== expected)
-          throw invalidResponse("transfer chunk");
-        response.set(chunk, offset2);
-        offset2 += chunk.byteLength;
-      }
-      return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(response));
-    } finally {
-      if (opened)
-        await this.core.rpc("codex.app.transfer.close", { transferId: transferId2 }).catch(() => void 0);
-    }
+    return executeChunkedRpcTransfer({
+      core: this.core,
+      methods: {
+        open: "codex.app.transfer.open",
+        chunk: "codex.app.transfer.chunk",
+        commit: "codex.app.transfer.commit",
+        read: "codex.app.transfer.read",
+        close: "codex.app.transfer.close"
+      },
+      transferId: createCodexTransferId(),
+      requestBytes: encoded,
+      chunkBytes: CODEX_APP_TRANSFER_CHUNK_BYTES,
+      maxBytes: MAX_CODEX_APP_TRANSFER_BYTES,
+      canonicalBase64: true,
+      closeOnlyIfOpened: true,
+      signal,
+      onRequestTooLarge: () => new RemoteGatewayError("INVALID_MESSAGE", "The Codex request exceeds the transfer limit."),
+      onInvalidDescriptor: () => invalidResponse("transfer descriptor"),
+      onInvalidChunk: (reason) => invalidResponse(reason === "ordering" ? "transfer ordering" : reason === "encoding" ? "transfer data" : "transfer chunk")
+    });
   }
 };
 function hasImageInput(params) {
@@ -80718,9 +81157,6 @@ function normalizeTimestamp(value) {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
     return 0;
   return value < 1e10 ? value * 1e3 : value;
-}
-function base64ToBytes2(value) {
-  return base64ToBytes(value, { canonical: true, createError: () => invalidResponse("transfer data") });
 }
 function invalidResponse(part) {
   return new RemoteGatewayError("INVALID_MESSAGE", `The Host returned an invalid Codex ${part}.`);
@@ -81154,49 +81590,26 @@ var AgentAcpClient = class {
     };
   }
   async transferCall(method, params, signal) {
-    const requestBytes = new TextEncoder().encode(JSON.stringify({ method, params }));
-    if (requestBytes.byteLength > MAX_AGENT_ACP_TRANSFER_BYTES) {
-      throw new RemoteGatewayError("REQUEST_TOO_LARGE", "The ACP transfer request exceeds the bounded limit.");
-    }
-    const transferId2 = createRemoteId();
-    const totalChunks = Math.ceil(requestBytes.byteLength / AGENT_ACP_TRANSFER_CHUNK_BYTES);
-    try {
-      await this.core.rpc("agent.acp.transfer.open", {
-        transferId: transferId2,
-        totalBytes: requestBytes.byteLength,
-        totalChunks
-      }, signal);
-      for (let index = 0; index < totalChunks; index += 1) {
-        const start = index * AGENT_ACP_TRANSFER_CHUNK_BYTES;
-        const end = Math.min(start + AGENT_ACP_TRANSFER_CHUNK_BYTES, requestBytes.byteLength);
-        await this.core.rpc("agent.acp.transfer.chunk", {
-          transferId: transferId2,
-          index,
-          data: bytesToCanonicalBase64(requestBytes.subarray(start, end))
-        }, signal);
-      }
-      const commit = await this.core.rpc("agent.acp.transfer.commit", { transferId: transferId2 }, signal, rpcTimeoutForMethod(method));
-      if (commit.kind === "inline")
-        return commit.response;
-      if (commit.kind !== "chunked" || commit.transferId !== transferId2 || !Number.isSafeInteger(commit.totalBytes) || commit.totalBytes < 1 || commit.totalBytes > MAX_AGENT_ACP_TRANSFER_BYTES || commit.totalChunks !== Math.ceil(commit.totalBytes / AGENT_ACP_TRANSFER_CHUNK_BYTES))
-        throw new RemoteGatewayError("INVALID_RESPONSE", "Invalid ACP transfer descriptor.");
-      const chunks = [];
-      for (let index = 0; index < commit.totalChunks; index += 1) {
-        const part = await this.core.rpc("agent.acp.transfer.read", { transferId: transferId2, index }, signal);
-        if (part.transferId !== transferId2 || part.index !== index || typeof part.data !== "string" || part.data.length > Math.ceil(AGENT_ACP_TRANSFER_CHUNK_BYTES / 3) * 4 || !CANONICAL_BASE64_RE.test(part.data)) {
-          throw new RemoteGatewayError("INVALID_RESPONSE", "Invalid ACP transfer chunk.");
-        }
-        const chunk = canonicalBase64ToBytes(part.data);
-        const expected = Math.min(AGENT_ACP_TRANSFER_CHUNK_BYTES, commit.totalBytes - index * AGENT_ACP_TRANSFER_CHUNK_BYTES);
-        if (chunk.length !== expected)
-          throw new RemoteGatewayError("INVALID_RESPONSE", "Invalid ACP transfer chunk size or encoding.");
-        chunks.push(chunk);
-      }
-      const bytes = concat2(chunks, commit.totalBytes);
-      return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    } finally {
-      await this.core.rpc("agent.acp.transfer.close", { transferId: transferId2 }).catch(() => void 0);
-    }
+    return executeChunkedRpcTransfer({
+      core: this.core,
+      methods: {
+        open: "agent.acp.transfer.open",
+        chunk: "agent.acp.transfer.chunk",
+        commit: "agent.acp.transfer.commit",
+        read: "agent.acp.transfer.read",
+        close: "agent.acp.transfer.close"
+      },
+      transferId: createRemoteId(),
+      requestBytes: new TextEncoder().encode(JSON.stringify({ method, params })),
+      chunkBytes: AGENT_ACP_TRANSFER_CHUNK_BYTES,
+      maxBytes: MAX_AGENT_ACP_TRANSFER_BYTES,
+      commitTimeoutMs: rpcTimeoutForMethod(method),
+      canonicalBase64: true,
+      signal,
+      onRequestTooLarge: () => new RemoteGatewayError("REQUEST_TOO_LARGE", "The ACP transfer request exceeds the bounded limit."),
+      onInvalidDescriptor: () => new RemoteGatewayError("INVALID_RESPONSE", "Invalid ACP transfer descriptor."),
+      onInvalidChunk: (reason) => new RemoteGatewayError("INVALID_RESPONSE", reason === "size" ? "Invalid ACP transfer chunk size or encoding." : "Invalid ACP transfer chunk.")
+    });
   }
 };
 function rpcTimeoutForMethod(method) {
@@ -81228,30 +81641,6 @@ function frameMatchesSubscription(data2, streamId, sessionId) {
 }
 function sessionScopedStreamId(sessionId) {
   return `session:${sessionId}`;
-}
-function concat2(chunks, totalBytes) {
-  const output2 = new Uint8Array(totalBytes);
-  let offset2 = 0;
-  for (const chunk of chunks) {
-    output2.set(chunk, offset2);
-    offset2 += chunk.byteLength;
-  }
-  return output2;
-}
-var CANONICAL_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$/;
-function bytesToCanonicalBase64(bytes) {
-  const parts = [];
-  for (let offset2 = 0; offset2 < bytes.length; offset2 += 32768) {
-    parts.push(String.fromCharCode(...bytes.subarray(offset2, offset2 + 32768)));
-  }
-  return btoa(parts.join(""));
-}
-function canonicalBase64ToBytes(value) {
-  const binary = atob(value);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1)
-    bytes[index] = binary.charCodeAt(index);
-  return bytes;
 }
 
 // packages/client-core/dist/index.js
@@ -81312,13 +81701,13 @@ var RemoteClientCore = class {
     }
     const timeoutMs = typeof options === "number" ? options : callTimeoutMs(this.timeoutMs, options);
     const request2 = createRpcRequest(method, params);
-    const result = new Promise((resolve13, reject) => {
+    const result = new Promise((resolve14, reject) => {
       const timer2 = setTimeout(() => {
         this.rejectPending(request2.id, new RemoteClientError("RPC_TIMEOUT", `RPC ${method} timed out after ${timeoutMs}ms`));
       }, timeoutMs);
       const pending = {
         method,
-        resolve: resolve13,
+        resolve: resolve14,
         reject,
         timer: timer2
       };
@@ -81488,7 +81877,7 @@ function attachSharedInFlight(entry, signal) {
     return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
   }
   entry.waiters += 1;
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve14, reject) => {
     let finished = false;
     const onAbort = () => {
       if (finished) return;
@@ -81505,7 +81894,7 @@ function attachSharedInFlight(entry, signal) {
         if (finished) return;
         finished = true;
         signal?.removeEventListener("abort", onAbort);
-        resolve13(cloneStructured(value));
+        resolve14(cloneStructured(value));
       },
       (error62) => {
         if (finished) return;
@@ -82099,7 +82488,7 @@ var VirtualHistoryResponseTooLargeError = class extends Error {
   retryable = false;
 };
 var utf8Encoder = new TextEncoder();
-function isPlainRecord(value) {
+function isPlainRecord2(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isSafeScalar(value) {
@@ -82140,7 +82529,7 @@ function containsErrorFlag(value, depth = 0) {
   if (Array.isArray(value)) {
     return value.some((item) => containsErrorFlag(item, depth + 1));
   }
-  if (!isPlainRecord(value)) return false;
+  if (!isPlainRecord2(value)) return false;
   if (value.isError === true) return true;
   for (const child of Object.values(value)) {
     if (containsErrorFlag(child, depth + 1)) return true;
@@ -82167,7 +82556,7 @@ function stripInlineImagePayloads(value, state2, depth = 0, seen = /* @__PURE__ 
     if (Array.isArray(value)) {
       return value.map((item) => stripInlineImagePayloads(item, state2, depth + 1, seen));
     }
-    if (!isPlainRecord(value)) return value;
+    if (!isPlainRecord2(value)) return value;
     if ((value.type === "image" || value.type === "input_image") && ("data" in value || "url" in value || "image_url" in value)) {
       state2.changed = true;
       const next2 = {};
@@ -82221,7 +82610,7 @@ function compactValueForBudget(value, maxStringBytes, state2, depth = 0, seen = 
       });
       return kept;
     }
-    if (!isPlainRecord(value)) return value;
+    if (!isPlainRecord2(value)) return value;
     const next = {};
     for (const [key, child] of Object.entries(value)) {
       if (key === "__proto__") {
@@ -82252,11 +82641,11 @@ function pickSafeScalarIdentity(source) {
     const child = source[key];
     if (isSafeScalar(child)) setSafeProperty(out, key, child);
   }
-  if (isPlainRecord(source.source)) {
+  if (isPlainRecord2(source.source)) {
     const safeSource = pickSafeScalars(source.source);
     if (Object.keys(safeSource).length > 0) out.source = safeSource;
   }
-  if (isPlainRecord(source.attachment)) {
+  if (isPlainRecord2(source.attachment)) {
     const safeAttachment = pickSafeScalars(source.attachment);
     if (Object.keys(safeAttachment).length > 0) out.attachment = safeAttachment;
   }
@@ -82271,8 +82660,8 @@ function collectAttachmentStubs(value, out, depth = 0) {
     }
     return;
   }
-  if (!isPlainRecord(value)) return;
-  if ((value.type === "image" || value.type === "input_image") && isPlainRecord(value.attachment)) {
+  if (!isPlainRecord2(value)) return;
+  if ((value.type === "image" || value.type === "input_image") && isPlainRecord2(value.attachment)) {
     const safeAttachment = pickSafeScalars(value.attachment);
     if (Object.keys(safeAttachment).length > 0) {
       out.push({
@@ -82292,10 +82681,10 @@ function collectAttachmentStubs(value, out, depth = 0) {
 function buildMinimalTransportableStub(entry, attachmentStubs) {
   const origData = entry.event.data;
   let stubData;
-  if (isPlainRecord(origData)) {
+  if (isPlainRecord2(origData)) {
     const base = pickSafeScalarIdentity(origData);
     const hadError = containsErrorFlag(origData);
-    if (isPlainRecord(origData.message)) {
+    if (isPlainRecord2(origData.message)) {
       const msgBase = pickSafeScalarIdentity(origData.message);
       const message = {
         ...msgBase,
@@ -82351,7 +82740,7 @@ function buildMinimalTransportableStub(entry, attachmentStubs) {
   };
 }
 function withCompactedEventFields(entry, nextData, nextView, markTruncated) {
-  const data2 = markTruncated && isPlainRecord(nextData) ? { ...nextData, truncated: true } : nextData;
+  const data2 = markTruncated && isPlainRecord2(nextData) ? { ...nextData, truncated: true } : nextData;
   return {
     ...entry,
     event: {
@@ -82409,7 +82798,7 @@ function normalizeVirtualHistoryTurnWindow(value) {
   if (value === void 0 || value === null) return void 0;
   const direct = positiveSafeInt(value);
   if (direct !== void 0) return Math.min(direct, VIRTUAL_HISTORY_MAX_MESSAGES);
-  if (!isPlainRecord(value)) return void 0;
+  if (!isPlainRecord2(value)) return void 0;
   const rawMinMessages = positiveSafeInt(value.minMessages);
   const rawMinTurns = positiveSafeInt(value.minTurns);
   const minMessages = rawMinMessages === void 0 ? void 0 : Math.min(rawMinMessages, VIRTUAL_HISTORY_MAX_MESSAGES);
@@ -83037,7 +83426,7 @@ function projectSessionUpstreamFailure(raw, maxBytes2 = MAX_SESSION_UPSTREAM_FAI
     const message = sanitizeDiagnosticString(raw, cap);
     return message !== void 0 ? { message } : void 0;
   }
-  if (!isPlainRecord2(raw)) return void 0;
+  if (!isPlainRecord3(raw)) return void 0;
   const budget = { remaining: Math.max(0, maxBytes2 - 2) };
   const seen = /* @__PURE__ */ new Set();
   const projected = projectRecord(raw, 0, budget, seen);
@@ -83135,7 +83524,7 @@ function projectStringOnly(value, availableBytes) {
 }
 function projectCodexErrorInfo(value, depth, maxBytes2, seen) {
   if (typeof value === "string") return sanitizeDiagnosticString(value, maxBytes2);
-  if (isPlainRecord2(value) && depth + 1 < MAX_DIAGNOSTIC_DEPTH) {
+  if (isPlainRecord3(value) && depth + 1 < MAX_DIAGNOSTIC_DEPTH) {
     const subBudget = { remaining: Math.max(0, maxBytes2 - 2) };
     return projectRecord(value, depth + 1, subBudget, seen);
   }
@@ -83186,13 +83575,13 @@ function projectChildValue(value, depth, budget, seen) {
       seen.delete(value);
     }
   }
-  if (isPlainRecord2(value)) {
+  if (isPlainRecord3(value)) {
     const subBudget = { remaining: Math.max(0, budget.remaining - 2) };
     return projectRecord(value, depth, subBudget, seen);
   }
   return void 0;
 }
-function isPlainRecord2(value) {
+function isPlainRecord3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -83302,7 +83691,7 @@ var AsyncValueQueue = class {
         continue;
       }
       if (this.closed) return;
-      const next = await new Promise((resolve13) => this.waiters.push(resolve13));
+      const next = await new Promise((resolve14) => this.waiters.push(resolve14));
       if (next.done) return;
       yield next.value;
     }
@@ -84685,11 +85074,11 @@ var AcpSessionTitles = class {
   }
 };
 function waitForTitle(delay2, signal) {
-  return new Promise((resolve13) => {
+  return new Promise((resolve14) => {
     const finish = () => {
       clearTimeout(timer2);
       signal.removeEventListener("abort", finish);
-      resolve13();
+      resolve14();
     };
     const timer2 = setTimeout(finish, delay2);
     signal.addEventListener("abort", finish, { once: true });
@@ -86637,7 +87026,7 @@ var ClientSecureTransport = class {
   }
 };
 async function waitForResponder(inner, noise, signal) {
-  await new Promise((resolve13, reject) => {
+  await new Promise((resolve14, reject) => {
     let settled = false;
     let unsubscribe = () => {
     };
@@ -86652,7 +87041,7 @@ async function waitForResponder(inner, noise, signal) {
       unsubscribe();
       unsubscribeClose();
       signal.removeEventListener("abort", onAbort);
-      if (error62 === void 0) resolve13();
+      if (error62 === void 0) resolve14();
       else reject(error62);
     };
     unsubscribe = inner.onHandshake((step, data2) => {
@@ -86936,11 +87325,11 @@ var ClientReconnect = class {
   async run(connect4, pending) {
     while (!pending.signal.aborted) {
       const delay2 = Math.random() * this.config.maxDelayMs;
-      await new Promise((resolve13) => {
+      await new Promise((resolve14) => {
         const finish = () => {
           clearTimeout(timer2);
           pending.signal.removeEventListener("abort", finish);
-          resolve13();
+          resolve14();
         };
         const timer2 = setTimeout(finish, delay2);
         pending.signal.addEventListener("abort", finish, { once: true });
@@ -87233,12 +87622,13 @@ var LoopbackHost = class {
     handle.touched = Date.now();
     if (value.op === "http.read" && handle.kind === "http") {
       if (handle.reading) throw new RpcError("REQUEST_CONFLICT", "Only one preview read may be pending.");
+      if (handle.response === void 0) throw new RpcError("REQUEST_CONFLICT", "Preview response headers are not ready yet.");
       handle.reading = true;
       try {
         const response = handle.response;
         let chunk = response.read(Math.min(response.readableLength || LOOPBACK_CHUNK_BYTES, LOOPBACK_CHUNK_BYTES));
         if (chunk === null && !response.readableEnded && !response.destroyed) {
-          await new Promise((resolve13, reject) => {
+          await new Promise((resolve14, reject) => {
             const timer2 = setTimeout(() => finish(new Error("timeout")), 2e4);
             const ready = () => finish();
             const fail6 = () => finish(new Error("closed"));
@@ -87248,7 +87638,7 @@ var LoopbackHost = class {
               response.off("end", ready);
               response.off("close", ready);
               response.off("error", fail6);
-              error62 === void 0 ? resolve13() : reject(error62);
+              error62 === void 0 ? resolve14() : reject(error62);
             };
             response.once("readable", ready);
             response.once("end", ready);
@@ -87279,22 +87669,22 @@ var LoopbackHost = class {
           this.close(value.id);
           throw new RpcError("RATE_LIMITED", "Preview WebSocket buffer exceeded its limit.");
         }
-        await new Promise((resolve13, reject) => handle.socket.send(data2, { binary: value.binary }, (error62) => error62 ? reject(new RpcError("LOOPBACK_CLOSED", "Preview socket closed.")) : resolve13()));
+        await new Promise((resolve14, reject) => handle.socket.send(data2, { binary: value.binary }, (error62) => error62 ? reject(new RpcError("LOOPBACK_CLOSED", "Preview socket closed.")) : resolve14()));
         return { sent: true };
       }
       if (value.op === "ws.read") {
         if (handle.reading) throw new RpcError("REQUEST_CONFLICT", "Only one preview read may be pending.");
         handle.reading = true;
         try {
-          if (handle.messages.length === 0 && !handle.closed) await new Promise((resolve13) => {
+          if (handle.messages.length === 0 && !handle.closed) await new Promise((resolve14) => {
             const timer2 = setTimeout(() => {
               handle.wake = void 0;
-              resolve13();
+              resolve14();
             }, 2e4);
             handle.wake = () => {
               clearTimeout(timer2);
               handle.wake = void 0;
-              resolve13();
+              resolve14();
             };
           });
           let bytes = 0;
@@ -87341,7 +87731,7 @@ var LoopbackHost = class {
   openHttp(value) {
     const body = value.body === void 0 ? void 0 : Buffer.from(value.body, "base64");
     if ((body?.length ?? 0) > LOOPBACK_MAX_BODY_BYTES) throw new Error("body limit");
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve14, reject) => {
       const headers = Object.fromEntries(cleanHeaders(value.headers));
       let handle;
       const request2 = httpRequest({
@@ -87360,7 +87750,7 @@ var LoopbackHost = class {
         handle.response = response;
         response.on("error", () => void 0);
         clearTimeout(timer2);
-        resolve13({ status: response.statusCode ?? 502, headers: cleanHeaders(headerPairs(response.headers)) });
+        resolve14({ status: response.statusCode ?? 502, headers: cleanHeaders(headerPairs(response.headers)) });
       });
       const timer2 = setTimeout(() => {
         request2.destroy();
@@ -87376,7 +87766,7 @@ var LoopbackHost = class {
     });
   }
   openWs(value) {
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve14, reject) => {
       const socket = new import_websocket.default(`ws://127.0.0.1:${value.port}${value.path}`, value.protocols, {
         headers: Object.fromEntries(cleanHeaders(value.headers)),
         followRedirects: false,
@@ -87386,7 +87776,7 @@ var LoopbackHost = class {
       });
       const handle = { kind: "ws", port: value.port, socket, messages: [], bytes: 0, reading: false, closed: false, touched: Date.now() };
       this.handles.set(value.id, handle);
-      socket.once("open", () => resolve13({ protocol: socket.protocol }));
+      socket.once("open", () => resolve14({ protocol: socket.protocol }));
       socket.on("message", (data2, binary) => {
         if (handle.closed) return;
         const message = { data: Buffer.from(data2).toString("base64"), binary };
@@ -87445,7 +87835,7 @@ var LoopbackPreview = class {
       for (const client of running.ws.clients) client.terminate();
       running.ws.close();
       running.server.closeAllConnections();
-      await new Promise((resolve13) => running.server.close(() => resolve13()));
+      await new Promise((resolve14) => running.server.close(() => resolve14()));
     }
     this.servers.clear();
   }
@@ -87500,11 +87890,11 @@ var LoopbackPreview = class {
         void this.release(id7);
       });
     });
-    await new Promise((resolve13, reject) => {
+    await new Promise((resolve14, reject) => {
       server.once("error", reject);
       server.listen(0, "127.0.0.1", () => {
         server.off("error", reject);
-        resolve13();
+        resolve14();
       });
     });
     const address2 = server.address();
@@ -87570,10 +87960,10 @@ var LoopbackPreview = class {
       while (!signal.aborted) {
         const chunk = await this.client.rpc("loopback.call", { op: "http.read", id: id7 }, signal);
         if (chunk.data !== "" && !res.write(Buffer.from(chunk.data, "base64"))) {
-          await new Promise((resolve13, reject) => {
+          await new Promise((resolve14, reject) => {
             const ready = () => {
               cleanup();
-              resolve13();
+              resolve14();
             };
             const closed = () => {
               cleanup();
@@ -87633,7 +88023,7 @@ var LoopbackPreview = class {
           const result = await this.client.rpc("loopback.call", { op: "ws.read", id: id7 }, signal);
           for (const message of result.messages) {
             if (socket.bufferedAmount > 1024 * 1024) throw new Error("slow preview");
-            await new Promise((resolve13, reject) => socket.send(Buffer.from(message.data, "base64"), { binary: message.binary }, (error62) => error62 ? reject(error62) : resolve13()));
+            await new Promise((resolve14, reject) => socket.send(Buffer.from(message.data, "base64"), { binary: message.binary }, (error62) => error62 ? reject(error62) : resolve14()));
           }
           if (result.closed) break;
         }
@@ -87651,7 +88041,7 @@ var LoopbackPreview = class {
 // packages/plugin/src/worktree-route-guard.ts
 import { execFile } from "node:child_process";
 import { lstat as lstat3, realpath } from "node:fs/promises";
-import { dirname as dirname2, join as join2, resolve as resolve2 } from "node:path";
+import { dirname as dirname2, join as join2, resolve as resolve3 } from "node:path";
 import { promisify } from "node:util";
 var exec = promisify(execFile);
 async function guardWorktreeRoute(gateway, body, signal) {
@@ -87697,11 +88087,11 @@ async function validateWorktreeResult(root2, value, signal) {
     const canonical = await realpath(path);
     const parent = join2(root2, ".dsh", "gitworktree");
     await assertSafeLayout(root2);
-    if (resolve2(path) !== canonical || (await lstat3(path)).isSymbolicLink() || dirname2(canonical) !== parent || !(await lstat3(join2(canonical, ".git"))).isFile()) {
+    if (resolve3(path) !== canonical || (await lstat3(path)).isSymbolicLink() || dirname2(canonical) !== parent || !(await lstat3(join2(canonical, ".git"))).isFile()) {
       throw new Error("not a linked worktree");
     }
     const result = await exec("git", ["rev-parse", "--git-common-dir"], { cwd: canonical, timeout: 5e3, signal });
-    const common = await realpath(resolve2(canonical, result.stdout.trim()));
+    const common = await realpath(resolve3(canonical, result.stdout.trim()));
     signal.throwIfAborted();
     if (common === await realpath(join2(root2, ".git"))) return { path: canonical, created: response.created };
   } catch {
@@ -87969,11 +88359,11 @@ var REMOTE_STATE_OMIT_KEYS = /* @__PURE__ */ new Set([
   "telemetryPrompt",
   "releaseNotes"
 ]);
-function isPlainRecord3(value) {
+function isPlainRecord4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function sanitizeBotRequestBody(body) {
-  const payload = isPlainRecord3(body.payload) ? body.payload : void 0;
+  const payload = isPlainRecord4(body.payload) ? body.payload : void 0;
   if (body.endpoint === "approval-answer") {
     const choice = payload?.choice;
     if (choice !== "allow" && choice !== "reject") {
@@ -87985,7 +88375,7 @@ function sanitizeBotRequestBody(body) {
   }
   if (body.endpoint === "set-prefs" && payload !== void 0) {
     const hasCss = Object.hasOwn(payload, "css");
-    const rawAppearance = isPlainRecord3(payload.appearance) ? payload.appearance : void 0;
+    const rawAppearance = isPlainRecord4(payload.appearance) ? payload.appearance : void 0;
     const hasRestrictedAppearance = rawAppearance !== void 0 && Object.keys(rawAppearance).some((key) => COMPUTER_APPEARANCE_KEYS.has(key));
     if (hasCss || hasRestrictedAppearance) {
       const nextPayload = { ...payload };
@@ -88018,16 +88408,16 @@ function sanitizeBotPayloadValue(endpoint, value) {
   for (const key of REMOTE_STATE_OMIT_KEYS) {
     if (Object.hasOwn(value, key)) delete ensureCopy()[key];
   }
-  if (isPlainRecord3(value.phone) && Object.hasOwn(value.phone, "pairing")) {
+  if (isPlainRecord4(value.phone) && Object.hasOwn(value.phone, "pairing")) {
     const nextPhone = { ...value.phone };
     delete nextPhone.pairing;
     ensureCopy().phone = nextPhone;
   }
-  if (isPlainRecord3(value.work) && Array.isArray(value.work.approvals) && value.work.approvals.some((entry) => isPlainRecord3(entry) && Object.hasOwn(entry, "alwaysAllow"))) {
+  if (isPlainRecord4(value.work) && Array.isArray(value.work.approvals) && value.work.approvals.some((entry) => isPlainRecord4(entry) && Object.hasOwn(entry, "alwaysAllow"))) {
     ensureCopy().work = {
       ...value.work,
       approvals: value.work.approvals.map((entry) => {
-        if (!isPlainRecord3(entry) || !Object.hasOwn(entry, "alwaysAllow")) return entry;
+        if (!isPlainRecord4(entry) || !Object.hasOwn(entry, "alwaysAllow")) return entry;
         const copy = { ...entry };
         delete copy.alwaysAllow;
         return copy;
@@ -88037,9 +88427,9 @@ function sanitizeBotPayloadValue(endpoint, value) {
   return nextValue ?? value;
 }
 function sanitizeBotResponseJson(endpoint, json2) {
-  if (!isPlainRecord3(json2)) return json2;
+  if (!isPlainRecord4(json2)) return json2;
   if (typeof json2.ok === "boolean") {
-    if (json2.ok !== true || !isPlainRecord3(json2.value)) return json2;
+    if (json2.ok !== true || !isPlainRecord4(json2.value)) return json2;
     const nextValue = sanitizeBotPayloadValue(endpoint, json2.value);
     return nextValue === json2.value ? json2 : { ...json2, value: nextValue };
   }
@@ -91283,13 +91673,13 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
 function awaitWithAbort(promise2, signal) {
   if (signal === void 0) return promise2;
   signal.throwIfAborted();
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve14, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     promise2.then(
       (value) => {
         signal.removeEventListener("abort", onAbort);
-        resolve13(value);
+        resolve14(value);
       },
       (error62) => {
         signal.removeEventListener("abort", onAbort);
@@ -91306,6 +91696,12 @@ var DOWNLOAD_TICKET_PATH = /^workspace\.download\/([0-9a-f-]{36})$/u;
 var STATUS_STREAM_PATH = `${CONTROL_RPC_PREFIX}/${STATUS_STREAM_ENDPOINT}`;
 var ENDPOINT_SEGMENT_PATTERN = /^[A-Za-z0-9_$.-]+$/;
 var INVALID_REQUEST_RPC_ID = "invalid-request";
+var MAX_CONTROL_ROUTE_BODY_BYTES = 1024 * 1024;
+var ControlRouteBodyTooLargeError = class extends Error {
+  constructor() {
+    super("control request body too large");
+  }
+};
 function registerControlRoute(connection, handler, webServer, statusStream, serveDownload) {
   if (webServer !== void 0) {
     const dispose = webServer.register({
@@ -91358,7 +91754,11 @@ async function handleControlRequest(connection, handler, req, res, statusStream,
   let body;
   try {
     body = await readJsonBody(req);
-  } catch {
+  } catch (error62) {
+    if (error62 instanceof ControlRouteBodyTooLargeError) {
+      writeText(res, 413, "body too large");
+      return;
+    }
     writeText(res, 400, "body is not JSON");
     return;
   }
@@ -91382,8 +91782,8 @@ async function handleControlRequest(connection, handler, req, res, statusStream,
   try {
     const result = await handler(endpoint, message.payload, requestSignal(req));
     writeJson(res, 200, fullResponse(message.rpcId, result));
-  } catch (error62) {
-    writeText(res, 500, `handler failure: ${String(error62)}`);
+  } catch {
+    writeText(res, 500, "handler failure");
   }
 }
 function endpointFromPath(channel, pathname) {
@@ -91401,8 +91801,16 @@ function contentType(headers) {
 }
 async function readJsonBody(req) {
   const chunks = [];
-  for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  let totalBytes = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    totalBytes += buf.byteLength;
+    if (totalBytes > MAX_CONTROL_ROUTE_BODY_BYTES) {
+      throw new ControlRouteBodyTooLargeError();
+    }
+    chunks.push(buf);
+  }
+  return JSON.parse(Buffer.concat(chunks, totalBytes).toString("utf8"));
 }
 function requestSignal(req) {
   const abort = new AbortController();
@@ -91476,7 +91884,7 @@ function writeText(res, status2, body) {
 // packages/plugin/src/harness-version.ts
 import { readFile as readFile3, realpath as realpathEntrypoint } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname as dirname3, isAbsolute, join as join3, resolve as resolve3 } from "node:path";
+import { dirname as dirname3, isAbsolute, join as join3, resolve as resolve4 } from "node:path";
 import { fileURLToPath } from "node:url";
 var HARNESS_PACKAGE_NAME = "@deepseek-ai/dsh";
 var HARNESS_RUNTIME_MANIFESTS = [
@@ -91606,7 +92014,7 @@ async function readHarnessDistributionVersion(entrypoint = process.argv[1], cont
   beginAnchor();
   const rawCoreDir = env.DSHM_CORE_DIR?.trim() ?? "";
   if (rawCoreDir.length > 0) {
-    const dshmCoreDir = isAbsolute(rawCoreDir) ? rawCoreDir : resolve3(cwd2, rawCoreDir);
+    const dshmCoreDir = isAbsolute(rawCoreDir) ? rawCoreDir : resolve4(cwd2, rawCoreDir);
     addModuleManifests(dshmCoreDir);
     for (const runtime of HARNESS_RUNTIME_MANIFESTS) {
       addManifest(join3(dshmCoreDir, "package.json"), runtime.name, runtime.rank);
@@ -92152,7 +92560,7 @@ var RemoteTypertGateway2 = class {
       if (signal.aborted) return;
       if (resyncRequired || isRecord10(error62) && error62.isDSHRemoteError === true) throw error62;
       if (this.deferStreamDisconnect) {
-        await new Promise((resolve13) => signal.addEventListener("abort", () => resolve13(), { once: true }));
+        await new Promise((resolve14) => signal.addEventListener("abort", () => resolve14(), { once: true }));
         return;
       }
       throw error62;
@@ -92166,7 +92574,7 @@ var RemoteTypertGateway2 = class {
     signal.throwIfAborted();
     yield snapshot2;
     if (this.deferStreamDisconnect && !signal.aborted) {
-      await new Promise((resolve13) => signal.addEventListener("abort", () => resolve13(), { once: true }));
+      await new Promise((resolve14) => signal.addEventListener("abort", () => resolve14(), { once: true }));
     }
   }
   async *iterate(streamId, endpoint, queue, unsubscribe, unsubscribeClose, signal, onAbort, lifetime2, transferSignal, disconnected, sessionId, fallbackSnapshot) {
@@ -92220,7 +92628,7 @@ var RemoteTypertGateway2 = class {
   async deferDisconnect(error62, disconnected, signal) {
     if (!this.deferStreamDisconnect || !disconnected || signal.aborted) return;
     if (isRecord10(error62) && error62.isDSHRemoteError === true) return;
-    await new Promise((resolve13) => signal.addEventListener("abort", () => resolve13(), { once: true }));
+    await new Promise((resolve14) => signal.addEventListener("abort", () => resolve14(), { once: true }));
   }
   async supportsBinaryWorkspaceReads(signal) {
     if (this.binaryWorkspaceReads === void 0) {
@@ -92313,7 +92721,7 @@ var RemoteTypertGateway2 = class {
       if (result.transferId !== transferId2 || result.index !== index) {
         throw new Error("The remote Host returned an out-of-order Harness Remote transfer chunk.");
       }
-      const chunk = base64ToBytes3(result.data);
+      const chunk = base64ToBytes2(result.data);
       const expectedBytes = Math.min(HARNESS_API_TRANSFER_CHUNK_BYTES, committed.totalBytes - offset2);
       if (chunk.byteLength !== expectedBytes) {
         throw new Error("The remote Host returned an invalid Harness Remote transfer chunk.");
@@ -92369,7 +92777,7 @@ var AsyncValueQueue3 = class {
         if (this.error !== void 0) throw this.error;
         return;
       }
-      const next = await new Promise((resolve13) => this.waiters.push(resolve13));
+      const next = await new Promise((resolve14) => this.waiters.push(resolve14));
       if (next.done) {
         if (this.error !== void 0) throw this.error;
         return;
@@ -92416,7 +92824,7 @@ function remoteFailure(failure4) {
     details: failure4.details
   });
 }
-function base64ToBytes3(value) {
+function base64ToBytes2(value) {
   return base64ToBytes(value, {
     canonical: true,
     createError: (reason) => new Error(
@@ -92427,7 +92835,7 @@ function base64ToBytes3(value) {
 function normalizeWorkspaceBinaryResult(endpoint, value) {
   if (!WORKSPACE_BINARY_ENDPOINTS.has(endpoint)) return value;
   if (!isRecord10(value) || typeof value.data !== "string") return value;
-  return { ...value, data: base64ToBytes3(value.data) };
+  return { ...value, data: base64ToBytes2(value.data) };
 }
 function isCompleteWorkspaceRead(payload) {
   if (!isRecord10(payload) || !isRecord10(payload.args)) return false;
@@ -92595,8 +93003,10 @@ async function downloadRemoteFile(gateway, sessionId, path, signal, assertCurren
   const before = identity.parse(await call("stat"));
   await mkdir2(downloads, { recursive: true });
   const directory = await mkdtemp(join4(downloads, "dsh-remote-"));
-  const name2 = (path.split(/[\\/]/).at(-1) ?? "").replace(/[^\p{L}\p{N}._-]/gu, "_").slice(0, 120);
-  const localPath = join4(directory, !name2 || name2 === "." || name2 === ".." ? "download" : name2);
+  const rawName = (path.split(/[\\/]/).at(-1) ?? "").replace(/[^\p{L}\p{N}._-]/gu, "_").replace(/[. ]+$/u, "").slice(0, 120);
+  const isWindowsReserved = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(rawName);
+  const safeName = !rawName || rawName === "." || rawName === ".." ? "download" : isWindowsReserved ? `_${rawName}`.slice(0, 120) : rawName;
+  const localPath = join4(directory, safeName);
   try {
     const file2 = await open3(localPath, "wx", 384);
     try {
@@ -92624,7 +93034,7 @@ async function downloadRemoteFile(gateway, sessionId, path, signal, assertCurren
     assertCurrent();
     return { localPath, bytes: before.bytes, status: "downloaded" };
   } catch (error62) {
-    await rm2(directory, { recursive: true, force: true });
+    await rm2(directory, { recursive: true, force: true }).catch(() => void 0);
     throw error62;
   }
 }
@@ -93391,8 +93801,8 @@ var Queue = class {
         this.bytes -= entry.bytes;
         yield entry.value;
       } else if (this.closed) break;
-      else await new Promise((resolve13) => {
-        this.wake = resolve13;
+      else await new Promise((resolve14) => {
+        this.wake = resolve14;
       });
     }
     if (this.error) throw this.error;
@@ -93465,8 +93875,8 @@ var TerminalCarrierCompat = class {
     const abort = () => entry.control.abort();
     signal.addEventListener("abort", abort, { once: true });
     try {
-      await new Promise((resolve13, reject) => {
-        entry.pending.set(sequence2, { resolve: resolve13, reject });
+      await new Promise((resolve14, reject) => {
+        entry.pending.set(sequence2, { resolve: resolve14, reject });
         try {
           entry.queue.push(value);
         } catch (error62) {
@@ -93503,8 +93913,8 @@ async function openRemoteTerminal(target3, payload, signal, uplink) {
     throw error62;
   }
   let startInput;
-  const ready = new Promise((resolve13) => {
-    startInput = resolve13;
+  const ready = new Promise((resolve14) => {
+    startInput = resolve14;
   });
   lifetime2.addEventListener("abort", startInput, { once: true });
   if (lifetime2.aborted) startInput();
@@ -94043,8 +94453,8 @@ var ExternalNativePeerConnection = class {
   request(method, payload) {
     if (this.closed) return Promise.reject(new Error("native rtc helper is closed"));
     const id7 = this.nextRequestId++;
-    const promise2 = new Promise((resolve13, reject) => {
-      this.pending.set(id7, { resolve: resolve13, reject });
+    const promise2 = new Promise((resolve14, reject) => {
+      this.pending.set(id7, { resolve: resolve14, reject });
     });
     this.write({ id: id7, method, payload });
     return promise2;
@@ -95031,10 +95441,10 @@ function parseRouteTarget(value) {
 async function detectRouteHostIpv4(target3, timeoutMs) {
   const socket = createSocket4("udp4");
   try {
-    return await new Promise((resolve13, reject) => {
+    return await new Promise((resolve14, reject) => {
       const timer2 = setTimeout(() => {
         cleanup();
-        resolve13(void 0);
+        resolve14(void 0);
       }, timeoutMs);
       const cleanup = () => {
         clearTimeout(timer2);
@@ -95048,7 +95458,7 @@ async function detectRouteHostIpv4(target3, timeoutMs) {
       socket.connect(target3.port, target3.host, () => {
         cleanup();
         const address2 = socket.address();
-        resolve13(typeof address2 === "string" ? void 0 : address2.address);
+        resolve14(typeof address2 === "string" ? void 0 : address2.address);
       });
     });
   } finally {
@@ -95145,13 +95555,13 @@ var DEFAULT_POOL_IDLE_TIMEOUT_MS = 45e3;
 function waitCancellable(promise2, signal) {
   if (signal === void 0) return promise2;
   if (signal.aborted) return Promise.reject(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve14, reject) => {
     const onAbort = () => reject(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
     signal.addEventListener("abort", onAbort, { once: true });
     void promise2.then(
       () => {
         signal.removeEventListener("abort", onAbort);
-        resolve13();
+        resolve14();
       },
       (error62) => {
         signal.removeEventListener("abort", onAbort);
@@ -96470,11 +96880,11 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
         if (gw !== void 0) this.wakeLegacyWaiters(gw);
       }
     }
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve14, reject) => {
       const waiter = {
         foreground: options.foreground,
         leaseKind: options.leaseKind,
-        resolve: resolve13,
+        resolve: resolve14,
         reject,
         cleanup: () => signal.removeEventListener("abort", onAbort)
       };
@@ -96825,8 +97235,8 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
           continue;
         }
         let resolveProbe;
-        const probeFlight = new Promise((resolve13) => {
-          resolveProbe = resolve13;
+        const probeFlight = new Promise((resolve14) => {
+          resolveProbe = resolve14;
         });
         gw.probeFlight = probeFlight;
         gw.resolveProbe = resolveProbe;
@@ -96857,9 +97267,9 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
       }
       if (gw.legacyActiveHostId !== void 0 && gw.legacyActiveHostId !== targetDeviceId || this.hasOtherActiveHostOnGateway(gatewayBaseUrl, targetDeviceId)) {
         let wake;
-        const waitPromise = new Promise((resolve13) => {
-          wake = resolve13;
-          gw.legacyWaiters.add(resolve13);
+        const waitPromise = new Promise((resolve14) => {
+          wake = resolve14;
+          gw.legacyWaiters.add(resolve14);
         });
         try {
           await waitCancellable(waitPromise, signal);
@@ -97734,7 +98144,7 @@ async function withIdentityLock(directory, operation) {
         "IDENTITY_LOCKED"
       );
     }
-    await new Promise((resolve13) => setTimeout(resolve13, delay2));
+    await new Promise((resolve14) => setTimeout(resolve14, delay2));
     delay2 = Math.min(delay2 * 2, LOCK_RETRY_MAX_MS);
   }
   try {
@@ -98091,7 +98501,7 @@ import { randomUUID as randomUUID15 } from "node:crypto";
 import { accessSync, constants as constants4, existsSync as existsSync2, readdirSync as readdirSync2, readFileSync, statSync as statSync2 } from "node:fs";
 import { access as access2, readdir as readdir3, readFile as readFile7, realpath as realpath4, stat as stat5 } from "node:fs/promises";
 import { homedir as homedir3 } from "node:os";
-import { basename as basename6, isAbsolute as isAbsolute4, join as join9, relative as relative2, resolve as resolve5 } from "node:path";
+import { basename as basename6, isAbsolute as isAbsolute4, join as join9, relative as relative2, resolve as resolve6 } from "node:path";
 
 // packages/plugin/src/attention-tracker.ts
 import { randomBytes as randomBytes12 } from "node:crypto";
@@ -99034,7 +99444,7 @@ var HostAttentionTracker = class {
   }
   waitBotBackoff(delayMs) {
     if (this.closed) return Promise.resolve();
-    return new Promise((resolve13) => {
+    return new Promise((resolve14) => {
       const done = () => {
         if (this.botObserverRetryTimer !== void 0) {
           clearTimeout(this.botObserverRetryTimer);
@@ -99043,7 +99453,7 @@ var HostAttentionTracker = class {
         if (this.botObserverRetryWake === done) {
           this.botObserverRetryWake = void 0;
         }
-        resolve13();
+        resolve14();
       };
       this.botObserverRetryWake = done;
       this.botObserverRetryTimer = setTimeout(done, delayMs);
@@ -99301,7 +99711,7 @@ var HostAttentionTracker = class {
   }
   waitBackoff(delayMs) {
     if (this.closed) return Promise.resolve();
-    return new Promise((resolve13) => {
+    return new Promise((resolve14) => {
       let settled = false;
       const done = () => {
         if (settled) return;
@@ -99311,7 +99721,7 @@ var HostAttentionTracker = class {
           this.observerRetryTimer = void 0;
         }
         this.observerRetryWake = void 0;
-        resolve13();
+        resolve14();
       };
       this.observerRetryWake = done;
       this.observerRetryTimer = setTimeout(done, Math.max(0, delayMs));
@@ -99858,7 +100268,7 @@ import { open as open5 } from "node:fs/promises";
 import { spawn as spawn2 } from "node:child_process";
 import { constants as constants2 } from "node:fs";
 import { access, lstat as lstat5, open as open4, realpath as realpath2, stat as stat3 } from "node:fs/promises";
-import { basename as basename5, dirname as dirname6, isAbsolute as isAbsolute3, join as join7, normalize, parse as parse3, relative, resolve as resolve4, sep as sep2 } from "node:path";
+import { basename as basename5, dirname as dirname6, isAbsolute as isAbsolute3, join as join7, normalize, parse as parse3, relative, resolve as resolve5, sep as sep2 } from "node:path";
 var EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 var ROOT_CACHE_TTL_MS = 5e3;
 var ROOT_CACHE_MAX_ENTRIES = 64;
@@ -100338,8 +100748,8 @@ var WorkspaceGitHost = class {
     let timer2;
     await Promise.race([
       Promise.allSettled(pending),
-      new Promise((resolve13) => {
-        timer2 = setTimeout(resolve13, CLOSE_GRACE_MS);
+      new Promise((resolve14) => {
+        timer2 = setTimeout(resolve14, CLOSE_GRACE_MS);
         timer2.unref?.();
       })
     ]);
@@ -100544,7 +100954,7 @@ var WorkspaceGitHost = class {
     if (backlink !== void 0) {
       const trimmed = backlink.trim();
       if (trimmed.length > 0) {
-        const resolvedBacklink = resolve4(canonicalGitDir, trimmed);
+        const resolvedBacklink = resolve5(canonicalGitDir, trimmed);
         const expectedName = basename5(resolvedBacklink);
         const nameMatches = this.platform === "win32" ? expectedName.toLowerCase() === ".git" : expectedName === ".git";
         if (nameMatches) {
@@ -100577,7 +100987,7 @@ var WorkspaceGitHost = class {
         const rawWorktree = wtResult.stdout.toString("utf8").trim();
         if (rawWorktree.length > 0) {
           try {
-            const resolvedWt = await realpath2(resolve4(canonicalGitDir, rawWorktree));
+            const resolvedWt = await realpath2(resolve5(canonicalGitDir, rawWorktree));
             if (normalizeDirForCompare(resolvedWt, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
               return;
             }
@@ -100710,12 +101120,17 @@ var WorkspaceGitHost = class {
     const spawnArgs = options.filterOverrides !== void 0 ? [...SAFE_GIT_ARGS, ...options.filterOverrides.args, ...args] : [...SAFE_GIT_ARGS, ...args];
     const spawnEnv = options.filterOverrides !== void 0 ? options.filterOverrides.env : this.sanitizedEnv;
     return new Promise((resolvePromise, rejectPromise) => {
+      const hasStdin = options.stdin !== void 0;
       const child = this.spawnProcess(gitBin, spawnArgs, {
         cwd: options.cwd,
         env: spawnEnv,
-        stdio: ["ignore", "pipe", "pipe"],
+        stdio: [hasStdin ? "pipe" : "ignore", "pipe", "pipe"],
         windowsHide: true
       });
+      if (hasStdin && child.stdin) {
+        child.stdin.on("error", () => void 0);
+        child.stdin.end(options.stdin);
+      }
       let settled = false;
       let timedOut = false;
       let aborted2 = false;
@@ -100751,7 +101166,7 @@ var WorkspaceGitHost = class {
         killProcess(child);
       }, Math.min(remainingMs, childTimeoutMs));
       timer2.unref?.();
-      child.stdout.on("data", (chunk) => {
+      child.stdout?.on("data", (chunk) => {
         if (stdoutTruncated) return;
         if (stdoutBytes + chunk.length > options.maxStdoutBytes) {
           const remaining = options.maxStdoutBytes - stdoutBytes;
@@ -100766,7 +101181,7 @@ var WorkspaceGitHost = class {
         stdoutChunks.push(chunk);
         stdoutBytes += chunk.length;
       });
-      child.stderr.on("data", (chunk) => {
+      child.stderr?.on("data", (chunk) => {
         if (stderrBytes >= MAX_STDERR_BYTES) return;
         const remaining = MAX_STDERR_BYTES - stderrBytes;
         const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
@@ -101638,8 +102053,8 @@ async function raceTurnStarting(observer, sessionId, nativeTurnId, timeoutMs = D
   try {
     await Promise.race([
       Promise.resolve(observer.onTurnStarting(sessionId, nativeTurnId)).catch(() => void 0),
-      new Promise((resolve13) => {
-        timer2 = setTimeout(resolve13, timeoutMs);
+      new Promise((resolve14) => {
+        timer2 = setTimeout(resolve14, timeoutMs);
         timer2.unref?.();
       })
     ]);
@@ -102067,14 +102482,23 @@ var WorkspaceTurnDiffStore = class {
     const cachedSnapshots = session2.lastEndSnapshots;
     const preDirtyFiles = /* @__PURE__ */ new Map();
     const omittedPreDirtyPaths = /* @__PURE__ */ new Set();
-    let preBytes = 0;
+    const toRead = [];
     for (const relPath of status2.entries.keys()) {
-      if (this.closed) return;
-      if (preDirtyFiles.size >= MAX_PRE_DIRTY_FILES) {
+      if (toRead.length >= MAX_PRE_DIRTY_FILES) {
         omittedPreDirtyPaths.add(relPath);
-        continue;
+      } else {
+        toRead.push(relPath);
       }
-      const snapshot2 = await this.readDiskSnapshot(repo.canonicalRoot, relPath, cachedSnapshots?.get(relPath));
+    }
+    const readResults = await mapWithConcurrency(toRead, 12, async (relPath) => {
+      if (this.closed) return { kind: "missing" };
+      return this.readDiskSnapshot(repo.canonicalRoot, relPath, cachedSnapshots?.get(relPath));
+    });
+    if (this.closed) return;
+    let preBytes = 0;
+    for (let i = 0; i < toRead.length; i++) {
+      const relPath = toRead[i];
+      const snapshot2 = readResults[i];
       if (snapshot2.kind === "text") {
         const textBytes = Buffer.byteLength(snapshot2.text, "utf8");
         if (preBytes + textBytes > MAX_PRE_DIRTY_BYTES) {
@@ -102145,16 +102569,31 @@ var WorkspaceTurnDiffStore = class {
     let truncated = postStatus.truncated;
     let totalAdditions = 0;
     let totalDeletions = 0;
+    const activeCandidates = [];
     for (const relPath of candidates) {
-      if (this.closed) return;
       const postEntry = postStatus.entries.get(relPath);
       const isOmittedPreDirty = !committedPathSet.has(relPath) && (activeTurn.omittedPreDirtyPaths.has(relPath) || postEntry?.oldPath !== void 0 && activeTurn.omittedPreDirtyPaths.has(postEntry.oldPath));
       if (isOmittedPreDirty) {
         truncated = true;
         continue;
       }
-      const before = await this.resolveBeforeSnapshot(repo, activeTurn, relPath, postEntry);
-      const after = await this.readDiskSnapshot(repo.canonicalRoot, relPath);
+      activeCandidates.push({ relPath, postEntry });
+    }
+    const batchBlobs = await this.prefetchGitBlobs(repo, activeTurn, activeCandidates);
+    if (this.closed) return;
+    const resolvedPairs = await mapWithConcurrency(activeCandidates, 12, async ({ relPath, postEntry }) => {
+      if (this.closed) return void 0;
+      const [before, after] = await Promise.all([
+        this.resolveBeforeSnapshot(repo, activeTurn, relPath, postEntry, batchBlobs),
+        this.readDiskSnapshot(repo.canonicalRoot, relPath)
+      ]);
+      return { relPath, postEntry, before, after };
+    });
+    if (this.closed) return;
+    for (const resolved of resolvedPairs) {
+      if (this.closed) return;
+      if (resolved === void 0) continue;
+      const { relPath, postEntry, before, after } = resolved;
       if (after.kind === "missing") {
         nextEndSnapshots.delete(relPath);
       } else if (nextEndSnapshots.size < MAX_PRE_DIRTY_FILES || nextEndSnapshots.has(relPath)) {
@@ -102391,7 +102830,83 @@ var WorkspaceTurnDiffStore = class {
     }
     return { entries, truncated };
   }
-  async resolveBeforeSnapshot(repo, activeTurn, relPath, postEntry) {
+  async prefetchGitBlobs(repo, activeTurn, activeCandidates) {
+    const result = /* @__PURE__ */ new Map();
+    const commitSha = activeTurn.baseHeadSha;
+    if (commitSha === void 0) return result;
+    const specs = [];
+    const seen = /* @__PURE__ */ new Set();
+    const addSpec = (relPath) => {
+      const repoPath = `${repo.prefix}${relPath}`;
+      if (repoPath.includes("\n") || repoPath.includes("\r")) return;
+      const spec = `${commitSha}:${repoPath}`;
+      if (seen.has(spec)) return;
+      seen.add(spec);
+      specs.push(spec);
+    };
+    for (const { relPath, postEntry } of activeCandidates) {
+      if (activeTurn.preDirtyFiles.has(relPath)) continue;
+      if (postEntry?.oldPath !== void 0 && activeTurn.preDirtyFiles.has(postEntry.oldPath)) continue;
+      addSpec(relPath);
+      if (postEntry?.oldPath !== void 0) addSpec(postEntry.oldPath);
+    }
+    if (specs.length < 2) return result;
+    try {
+      const maxBatchStdout = Math.min(16 * 1024 * 1024, specs.length * (this.maxSnapshotFileBytes + 128));
+      const res = await repo.runGit(["cat-file", "--batch"], {
+        cwd: repo.canonicalRoot,
+        allowTruncate: true,
+        maxStdoutBytes: maxBatchStdout,
+        stdin: `${specs.join("\n")}
+`
+      });
+      if (res.exitCode !== 0 && !res.stdoutTruncated) return result;
+      const buf = res.stdout;
+      let offset2 = 0;
+      for (const spec of specs) {
+        if (offset2 >= buf.length) break;
+        const nl = buf.indexOf(10, offset2);
+        if (nl === -1) break;
+        const header = buf.toString("utf8", offset2, nl);
+        if (header.endsWith(" missing") || header.endsWith(" ambiguous")) {
+          result.set(spec, { kind: "missing" });
+          offset2 = nl + 1;
+          continue;
+        }
+        const match = /^[0-9a-f]{40} (\S+) (\d+)$/.exec(header);
+        if (match === null) break;
+        const type = match[1];
+        const size2 = Number(match[2]);
+        if (!Number.isSafeInteger(size2) || size2 < 0) break;
+        const contentStart = nl + 1;
+        const contentEnd = contentStart + size2;
+        if (contentEnd >= buf.length || buf[contentEnd] !== 10) break;
+        offset2 = contentEnd + 1;
+        if (type !== "blob") {
+          result.set(spec, { kind: "missing" });
+          continue;
+        }
+        if (size2 > this.maxSnapshotFileBytes) {
+          const sample = buf.subarray(contentStart, contentStart + this.maxSnapshotFileBytes + 1);
+          const isBinary3 = isBinaryBuffer(sample);
+          const sha2563 = createHash6("sha256").update(sample).digest("hex");
+          result.set(spec, { kind: "too-large", sha256: sha2563, bytes: sample.length, isBinary: isBinary3, fromGitBlob: true });
+          continue;
+        }
+        const data2 = buf.subarray(contentStart, contentEnd);
+        const isBinary2 = isBinaryBuffer(data2);
+        const sha2562 = createHash6("sha256").update(data2).digest("hex");
+        if (isBinary2) {
+          result.set(spec, { kind: "binary", sha256: sha2562, bytes: data2.length, fromGitBlob: true });
+        } else {
+          result.set(spec, { kind: "text", text: data2.toString("utf8"), sha256: sha2562, bytes: data2.length, fromGitBlob: true });
+        }
+      }
+    } catch {
+    }
+    return result;
+  }
+  async resolveBeforeSnapshot(repo, activeTurn, relPath, postEntry, batchBlobs) {
     const pre = activeTurn.preDirtyFiles.get(relPath);
     if (pre !== void 0) return pre;
     if (postEntry?.oldPath !== void 0) {
@@ -102399,17 +102914,21 @@ var WorkspaceTurnDiffStore = class {
       if (preOld !== void 0) return preOld;
     }
     if (activeTurn.baseHeadSha !== void 0) {
-      const directBlob = await this.readGitBlobSnapshot(
+      const directRepoPath = `${repo.prefix}${relPath}`;
+      const directSpec = `${activeTurn.baseHeadSha}:${directRepoPath}`;
+      const directBlob = batchBlobs?.get(directSpec) ?? await this.readGitBlobSnapshot(
         repo,
         activeTurn.baseHeadSha,
-        `${repo.prefix}${relPath}`
+        directRepoPath
       );
       if (directBlob.kind !== "missing") return directBlob;
       if (postEntry?.oldPath !== void 0) {
-        return this.readGitBlobSnapshot(
+        const oldRepoPath = `${repo.prefix}${postEntry.oldPath}`;
+        const oldSpec = `${activeTurn.baseHeadSha}:${oldRepoPath}`;
+        return batchBlobs?.get(oldSpec) ?? this.readGitBlobSnapshot(
           repo,
           activeTurn.baseHeadSha,
-          `${repo.prefix}${postEntry.oldPath}`
+          oldRepoPath
         );
       }
     }
@@ -102820,6 +103339,19 @@ function formatCandidateDiffLines(candidateLines, maxBytes2, maxLines) {
     ...truncated && truncatedReason !== void 0 ? { truncatedReason } : {}
   };
 }
+async function mapWithConcurrency(items, limit, worker) {
+  if (items.length === 0) return [];
+  const results = new Array(items.length);
+  let nextIndex = 0;
+  const workers = Math.min(limit, items.length);
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (nextIndex < items.length) {
+      const idx = nextIndex++;
+      results[idx] = await worker(items[idx], idx);
+    }
+  }));
+  return results;
+}
 
 // packages/plugin/src/workspace-path-guard.ts
 import { realpath as realpath3 } from "node:fs/promises";
@@ -102851,6 +103383,8 @@ function normalizeCandidate(raw, targetPlatform) {
     cleaned = `\\\\${cleaned.slice(8)}`;
   } else if (/^\\\\[?.]\\[A-Za-z]:(?:\\|$)/u.test(cleaned)) {
     cleaned = cleaned.slice(4);
+  } else if (/^\\\\[?.]\\/u.test(cleaned)) {
+    return void 0;
   }
   if (/^\\+$/u.test(cleaned)) {
     return { normalized: "\\", key: "\\", isRoot: true };
@@ -102858,15 +103392,26 @@ function normalizeCandidate(raw, targetPlatform) {
   const isDriveQualified = /^[A-Za-z]:\\/u.test(cleaned);
   const isUnc = /^\\\\[^\\]+\\[^\\]+/u.test(cleaned);
   if (!isDriveQualified && !isUnc) return void 0;
+  if (isUnc) {
+    const uncMatch = /^\\\\([^\\]+)\\([^\\]+)/u.exec(cleaned);
+    if (uncMatch !== null) {
+      const host = uncMatch[1].toLowerCase();
+      const share = uncMatch[2].toLowerCase();
+      const isLocalHost = host === "localhost" || host === "127.0.0.1" || host === "::1" || host === ".";
+      const isAdminShare = /^[a-z]\$$/u.test(share) || share === "admin$" || share === "ipc$";
+      if (isLocalHost || isAdminShare) return void 0;
+    }
+  }
   let normalized = win322.normalize(cleaned);
   const parsedRoot = win322.parse(normalized).root;
   const isRoot = normalized === parsedRoot || parsedRoot.length > 0 && normalized.replace(/\\+$/u, "").toLowerCase() === parsedRoot.replace(/\\+$/u, "").toLowerCase();
   if (!isRoot) {
     normalized = normalized.replace(/\\+$/u, "");
   }
+  const comparisonNormalized = isRoot ? normalized : parsedRoot + normalized.slice(parsedRoot.length).split("\\").map((seg) => seg.replace(/[. ]+$/u, "")).join("\\");
   return {
     normalized,
-    key: toComparisonKey(normalized, targetPlatform),
+    key: toComparisonKey(comparisonNormalized, targetPlatform),
     isRoot
   };
 }
@@ -102915,13 +103460,44 @@ async function addExactNormalized(target3, rawPath, targetPlatform) {
   if (parsed === void 0 || parsed.isRoot) return;
   target3.add(parsed.key);
 }
-async function addWithOptionalRealpath(target3, rawPath, targetPlatform, realpathFn) {
-  const parsed = normalizeCandidate(rawPath, targetPlatform);
-  if (parsed === void 0 || parsed.isRoot) return;
-  target3.add(parsed.key);
-  const resolvedParsed = await resolveNearestRealpath(parsed.normalized, targetPlatform, realpathFn);
-  if (resolvedParsed !== void 0 && !resolvedParsed.isRoot) {
-    target3.add(resolvedParsed.key);
+var DEFAULT_GUARD_CACHE_TTL_MS = 3e4;
+var defaultGuardRootsCache;
+function computeDefaultGuardCacheKey(targetPlatform, env, osHome) {
+  return [
+    targetPlatform,
+    osHome ?? "",
+    readEnv(env, "HOME") ?? "",
+    readEnv(env, "DSH_HOME") ?? "",
+    ...targetPlatform === "win32" ? [
+      readEnv(env, "USERPROFILE") ?? "",
+      readEnv(env, "HOMEDRIVE") ?? "",
+      readEnv(env, "HOMEPATH") ?? "",
+      readEnv(env, "SystemDrive") ?? "",
+      readEnv(env, "SystemRoot") ?? "",
+      readEnv(env, "WINDIR") ?? "",
+      readEnv(env, "ProgramFiles") ?? "",
+      readEnv(env, "ProgramW6432") ?? "",
+      readEnv(env, "ProgramFiles(x86)") ?? "",
+      readEnv(env, "ProgramData") ?? "",
+      readEnv(env, "APPDATA") ?? "",
+      readEnv(env, "LOCALAPPDATA") ?? ""
+    ] : []
+  ].join("\0");
+}
+async function addManyWithOptionalRealpath(target3, rawPaths, targetPlatform, realpathFn) {
+  const uniqueNormalized = /* @__PURE__ */ new Map();
+  for (const rawPath of rawPaths) {
+    const parsed = normalizeCandidate(rawPath, targetPlatform);
+    if (parsed === void 0 || parsed.isRoot) continue;
+    target3.add(parsed.key);
+    if (!uniqueNormalized.has(parsed.key)) uniqueNormalized.set(parsed.key, parsed);
+  }
+  if (realpathFn === void 0 || uniqueNormalized.size === 0) return;
+  const resolvedList = await Promise.all(
+    [...uniqueNormalized.values()].map((parsed) => resolveNearestRealpath(parsed.normalized, targetPlatform, realpathFn))
+  );
+  for (const resolved of resolvedList) {
+    if (resolved !== void 0 && !resolved.isRoot) target3.add(resolved.key);
   }
 }
 async function inspectWorkspacePath(path, options) {
@@ -102944,104 +103520,108 @@ async function inspectWorkspacePath(path, options) {
   } catch {
     osHome = void 0;
   }
-  const rawHomes = [
-    osHome,
-    readEnv(env, "HOME"),
-    ...isWin ? [readEnv(env, "USERPROFILE"), combineHomeDrivePath(env)] : []
-  ].filter((value) => typeof value === "string" && value.trim().length > 0);
-  const homeExact = /* @__PURE__ */ new Set();
-  for (const home of rawHomes) {
-    await addWithOptionalRealpath(homeExact, home, targetPlatform, realpathFn);
-  }
-  const dshHomeSubtree = /* @__PURE__ */ new Set();
-  const explicitDshHome = readEnv(env, "DSH_HOME");
-  if (explicitDshHome !== void 0) {
-    await addWithOptionalRealpath(dshHomeSubtree, explicitDshHome, targetPlatform, realpathFn);
-  }
-  for (const home of rawHomes) {
-    const parsedHome = normalizeCandidate(home, targetPlatform);
-    if (parsedHome === void 0 || parsedHome.isRoot) continue;
-    await addWithOptionalRealpath(
-      dshHomeSubtree,
-      pathApi.join(parsedHome.normalized, ".dsh"),
-      targetPlatform,
-      realpathFn
-    );
-  }
-  const systemSubtree = /* @__PURE__ */ new Set();
-  const systemExact = /* @__PURE__ */ new Set();
-  if (!isWin) {
-    for (const dir of ["/home", "/Users"]) {
-      await addWithOptionalRealpath(homeExact, dir, targetPlatform, realpathFn);
-    }
-    for (const dir of [
-      "/etc",
-      "/private/etc",
-      "/bin",
-      "/sbin",
-      "/usr",
-      "/lib",
-      "/lib64",
-      "/boot",
-      "/dev",
-      "/proc",
-      "/sys",
-      "/run",
-      "/System",
-      "/Library"
-    ]) {
-      await addExactNormalized(systemSubtree, dir, targetPlatform);
-    }
-    for (const dir of [
-      "/var",
-      "/private",
-      "/private/var",
-      "/opt",
-      "/srv",
-      "/root",
-      "/Volumes",
-      "/mnt",
-      "/media",
-      "/Applications"
-    ]) {
-      await addExactNormalized(systemExact, dir, targetPlatform);
-    }
+  const canUseDefaultCache = options?.env === void 0 && options?.homedir === void 0 && options?.resolveRealpath === void 0;
+  const cacheKey = canUseDefaultCache ? computeDefaultGuardCacheKey(targetPlatform, env, osHome) : "";
+  const nowMs = canUseDefaultCache ? Date.now() : 0;
+  let homeExact;
+  let dshHomeSubtree;
+  let systemSubtree;
+  let systemExact;
+  if (canUseDefaultCache && defaultGuardRootsCache !== void 0 && defaultGuardRootsCache.cacheKey === cacheKey && nowMs < defaultGuardRootsCache.expiresAt) {
+    ({ homeExact, dshHomeSubtree, systemSubtree, systemExact } = defaultGuardRootsCache);
   } else {
-    const rawSystemDrive = readEnv(env, "SystemDrive")?.trim();
-    const systemDrive = rawSystemDrive && /^[A-Za-z]:$/u.test(rawSystemDrive) ? rawSystemDrive : "C:";
-    await addWithOptionalRealpath(homeExact, `${systemDrive}\\Users`, targetPlatform, realpathFn);
-    for (const dir of [
-      `${systemDrive}\\Windows`,
-      readEnv(env, "SystemRoot"),
-      readEnv(env, "WINDIR"),
-      `${systemDrive}\\Program Files`,
-      readEnv(env, "ProgramFiles"),
-      readEnv(env, "ProgramW6432"),
-      `${systemDrive}\\Program Files (x86)`,
-      readEnv(env, "ProgramFiles(x86)"),
-      `${systemDrive}\\ProgramData`,
-      readEnv(env, "ProgramData")
-    ]) {
-      await addWithOptionalRealpath(systemSubtree, dir, targetPlatform, realpathFn);
-    }
-    for (const dir of [readEnv(env, "APPDATA"), readEnv(env, "LOCALAPPDATA")]) {
-      await addWithOptionalRealpath(systemExact, dir, targetPlatform, realpathFn);
-    }
+    const rawHomes = [
+      osHome,
+      readEnv(env, "HOME"),
+      ...isWin ? [readEnv(env, "USERPROFILE"), combineHomeDrivePath(env)] : []
+    ].filter((value) => typeof value === "string" && value.trim().length > 0);
+    homeExact = /* @__PURE__ */ new Set();
+    dshHomeSubtree = /* @__PURE__ */ new Set();
+    systemSubtree = /* @__PURE__ */ new Set();
+    systemExact = /* @__PURE__ */ new Set();
+    const dshHomeCandidates = [readEnv(env, "DSH_HOME")];
     for (const home of rawHomes) {
       const parsedHome = normalizeCandidate(home, targetPlatform);
       if (parsedHome === void 0 || parsedHome.isRoot) continue;
-      await addWithOptionalRealpath(
-        systemExact,
-        win322.join(parsedHome.normalized, "AppData", "Roaming"),
-        targetPlatform,
-        realpathFn
-      );
-      await addWithOptionalRealpath(
-        systemExact,
-        win322.join(parsedHome.normalized, "AppData", "Local"),
-        targetPlatform,
-        realpathFn
-      );
+      dshHomeCandidates.push(pathApi.join(parsedHome.normalized, ".dsh"));
+    }
+    if (!isWin) {
+      await Promise.all([
+        addManyWithOptionalRealpath(homeExact, [...rawHomes, "/home", "/Users"], targetPlatform, realpathFn),
+        addManyWithOptionalRealpath(dshHomeSubtree, dshHomeCandidates, targetPlatform, realpathFn)
+      ]);
+      for (const dir of [
+        "/etc",
+        "/private/etc",
+        "/bin",
+        "/sbin",
+        "/usr",
+        "/lib",
+        "/lib64",
+        "/boot",
+        "/dev",
+        "/proc",
+        "/sys",
+        "/run",
+        "/System",
+        "/Library"
+      ]) {
+        await addExactNormalized(systemSubtree, dir, targetPlatform);
+      }
+      for (const dir of [
+        "/var",
+        "/private",
+        "/private/var",
+        "/opt",
+        "/srv",
+        "/root",
+        "/Volumes",
+        "/mnt",
+        "/media",
+        "/Applications"
+      ]) {
+        await addExactNormalized(systemExact, dir, targetPlatform);
+      }
+    } else {
+      const rawSystemDrive = readEnv(env, "SystemDrive")?.trim();
+      const systemDrive = rawSystemDrive && /^[A-Za-z]:$/u.test(rawSystemDrive) ? rawSystemDrive : "C:";
+      const winSystemSubtrees = [
+        `${systemDrive}\\Windows`,
+        readEnv(env, "SystemRoot"),
+        readEnv(env, "WINDIR"),
+        `${systemDrive}\\Program Files`,
+        readEnv(env, "ProgramFiles"),
+        readEnv(env, "ProgramW6432"),
+        `${systemDrive}\\Program Files (x86)`,
+        readEnv(env, "ProgramFiles(x86)"),
+        `${systemDrive}\\ProgramData`,
+        readEnv(env, "ProgramData")
+      ];
+      const winSystemExact = [readEnv(env, "APPDATA"), readEnv(env, "LOCALAPPDATA")];
+      for (const home of rawHomes) {
+        const parsedHome = normalizeCandidate(home, targetPlatform);
+        if (parsedHome === void 0 || parsedHome.isRoot) continue;
+        winSystemExact.push(
+          win322.join(parsedHome.normalized, "AppData", "Roaming"),
+          win322.join(parsedHome.normalized, "AppData", "Local")
+        );
+      }
+      await Promise.all([
+        addManyWithOptionalRealpath(homeExact, [...rawHomes, `${systemDrive}\\Users`], targetPlatform, realpathFn),
+        addManyWithOptionalRealpath(dshHomeSubtree, dshHomeCandidates, targetPlatform, realpathFn),
+        addManyWithOptionalRealpath(systemSubtree, winSystemSubtrees, targetPlatform, realpathFn),
+        addManyWithOptionalRealpath(systemExact, winSystemExact, targetPlatform, realpathFn)
+      ]);
+    }
+    if (canUseDefaultCache) {
+      defaultGuardRootsCache = {
+        cacheKey,
+        expiresAt: nowMs + DEFAULT_GUARD_CACHE_TTL_MS,
+        homeExact,
+        dshHomeSubtree,
+        systemSubtree,
+        systemExact
+      };
     }
   }
   const resolved = await resolveNearestRealpath(lexical.normalized, targetPlatform, realpathFn);
@@ -103426,8 +104006,8 @@ var CodexAppServerClient = class {
       throw new CodexAppServerError("CODEX_CLOSED", "Codex App Server was closed.");
     }
     let resolveExit;
-    const exitPromise = new Promise((resolve13) => {
-      resolveExit = resolve13;
+    const exitPromise = new Promise((resolve14) => {
+      resolveExit = resolve14;
     });
     this.childExitPromises.set(child, exitPromise);
     this.process = child;
@@ -103499,13 +104079,13 @@ var CodexAppServerClient = class {
   }
   request(method, params, timeoutMs) {
     const id7 = this.nextId++;
-    const result = new Promise((resolve13, reject) => {
+    const result = new Promise((resolve14, reject) => {
       const timer2 = setTimeout(() => {
         this.pending.delete(id7);
         reject(new CodexAppServerError("CODEX_REQUEST_TIMEOUT", "Codex App Server request timed out."));
       }, timeoutMs);
       timer2.unref?.();
-      this.pending.set(id7, { method, resolve: resolve13, reject, timer: timer2 });
+      this.pending.set(id7, { method, resolve: resolve14, reject, timer: timer2 });
     });
     try {
       this.write({ id: id7, method, params });
@@ -103599,13 +104179,13 @@ var CodexAppServerClient = class {
     const existing = this.terminatingChildren.get(child);
     if (existing !== void 0) return existing;
     const exitPromise = this.childExitPromises.get(child);
-    const termination = new Promise((resolve13) => {
+    const termination = new Promise((resolve14) => {
       let finished = false;
       const finish = () => {
         if (finished) return;
         finished = true;
         clearTimeout(timer2);
-        resolve13();
+        resolve14();
       };
       const timer2 = setTimeout(() => {
         if (!this.hasChildExited(child)) {
@@ -104160,7 +104740,6 @@ async function previewCall(peer, input4, invoke) {
 }
 
 // packages/plugin/src/virtual-peer-transfer.ts
-import { Buffer as Buffer4 } from "node:buffer";
 var INLINE_TRANSFER_RESPONSE_BYTES = 2 * 1024 * 1024;
 var DEFAULT_TRANSFER_IDLE_MS = 2 * 6e4;
 function createTransferSchemas(maxBytes2, maxChunkBase64Length) {
@@ -104183,14 +104762,11 @@ function createTransferSchemas(maxBytes2, maxChunkBase64Length) {
   };
 }
 function decodeCanonicalBase64(value, label = "Harness Remote") {
-  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
+  try {
+    return base64ToBytes(value, { canonical: true });
+  } catch {
     throw new RpcError("INVALID_MESSAGE", `The ${label} transfer chunk is not canonical base64.`);
   }
-  const bytes = Buffer4.from(value, "base64");
-  if (bytes.toString("base64") !== value) {
-    throw new RpcError("INVALID_MESSAGE", `The ${label} transfer chunk is not canonical base64.`);
-  }
-  return bytes;
 }
 function concatChunks(chunks, totalBytes) {
   const result = new Uint8Array(totalBytes);
@@ -104301,7 +104877,7 @@ var PeerTransferStore = class {
   }
   read(params) {
     const chunk = this.readBytes(params, false);
-    return { ...chunk, data: Buffer4.from(chunk.data).toString("base64") };
+    return { ...chunk, data: bytesToBase64(chunk.data) };
   }
   readBytes(params, binary) {
     this.prune();
@@ -104763,9 +105339,9 @@ var CodexThreadLifecycle = class {
   async unload(threadId, state2) {
     let timer2;
     let onClosed;
-    const closed = new Promise((resolve13, reject) => {
-      onClosed = resolve13;
-      state2.closed = resolve13;
+    const closed = new Promise((resolve14, reject) => {
+      onClosed = resolve14;
+      state2.closed = resolve14;
       timer2 = setTimeout(() => reject(new RpcError("CODEX_THREAD_CLOSING", "The CodeX thread is still closing. Please retry shortly.")), this.closeTimeoutMs);
       timer2.unref?.();
     });
@@ -106760,7 +107336,7 @@ var CodexRemoteDomain = class {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
     }
     const paths = await this.listCodexWorkspacePaths();
-    const lexicalCandidate = resolve5(path);
+    const lexicalCandidate = resolve6(path);
     let candidate;
     try {
       candidate = await realpath4(path);
@@ -106770,7 +107346,7 @@ var CodexRemoteDomain = class {
     }
     for (const root2 of paths.values()) {
       try {
-        if (!containsCodexPath(resolve5(root2), lexicalCandidate)) continue;
+        if (!containsCodexPath(resolve6(root2), lexicalCandidate)) continue;
         const canonicalRoot = await realpath4(root2);
         if (containsCodexPath(canonicalRoot, candidate)) return lexicalCandidate;
       } catch {
@@ -106783,7 +107359,7 @@ var CodexRemoteDomain = class {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX project directory must be an existing absolute directory.");
     }
     try {
-      const canonical = await realpath4(resolve5(path));
+      const canonical = await realpath4(resolve6(path));
       if (!(await stat5(canonical)).isDirectory()) throw new Error("not a directory");
       await assertAllowedWorkspacePath(path, {
         invalidCode: "CODEX_PATH_NOT_ALLOWED",
@@ -106807,7 +107383,7 @@ var CodexRemoteDomain = class {
     }
     const entries = [];
     for (const row of rows) {
-      const child = resolve5(target3.path, row.name);
+      const child = resolve6(target3.path, row.name);
       let directory = row.isDirectory();
       if (!directory && row.isSymbolicLink()) {
         directory = await stat5(child).then((value) => value.isDirectory()).catch(() => false);
@@ -106840,7 +107416,7 @@ var CodexRemoteDomain = class {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
     }
     const authority = await this.readWorkspaceAuthority();
-    const lexicalCandidate = resolve5(path);
+    const lexicalCandidate = resolve6(path);
     let canonicalCandidate;
     try {
       canonicalCandidate = await realpath4(path);
@@ -106850,7 +107426,7 @@ var CodexRemoteDomain = class {
     }
     for (const root2 of authority.roots) {
       try {
-        const lexicalRoot = resolve5(root2);
+        const lexicalRoot = resolve6(root2);
         if (!containsCodexPath(lexicalRoot, lexicalCandidate)) continue;
         const canonicalRoot = await realpath4(root2);
         if (containsCodexPath(canonicalRoot, canonicalCandidate)) {
@@ -107065,7 +107641,7 @@ function codexDirectoryCrumbs(root2, path) {
   if (remainder === "") return crumbs2;
   let current = root2;
   for (const segment of remainder.split(/[\\/]+/u).filter(Boolean)) {
-    current = resolve5(current, segment);
+    current = resolve6(current, segment);
     crumbs2.push({ name: segment, path: current, hidden: false });
   }
   return crumbs2;
@@ -107363,9 +107939,6 @@ function isRetryableCodexStartError(error62) {
 function codexDetachedBudgetKey(handle) {
   return `codex:${handle}`;
 }
-
-// packages/plugin/src/acp/adapters/isolated-process.ts
-import { Buffer as Buffer7 } from "node:buffer";
 
 // packages/plugin/src/acp/adapters/auth-diagnostics.ts
 var DEFAULT_LOGIN_COMMANDS = {
@@ -107672,24 +108245,26 @@ function record10(value) {
 }
 
 // packages/plugin/src/acp/adapters/cursor-process.ts
-import { Buffer as Buffer6 } from "node:buffer";
+import { Buffer as Buffer5 } from "node:buffer";
 
 // packages/plugin/src/acp/adapters/stdio-jsonrpc.ts
-import { Buffer as Buffer5 } from "node:buffer";
+import { Buffer as Buffer4 } from "node:buffer";
 var MAX_ACP_LINE_BYTES = 288 * 1024 * 1024;
 var AcpStdioJsonRpcChannel = class {
   constructor(options) {
     this.options = options;
   }
   nextId = 1;
-  stdoutBuffer = Buffer5.alloc(0);
+  stdoutChunks = [];
+  stdoutBytes = 0;
   pending = /* @__PURE__ */ new Map();
   resetBuffer() {
-    this.stdoutBuffer = Buffer5.alloc(0);
+    this.stdoutChunks = [];
+    this.stdoutBytes = 0;
   }
   request(method, params, timeoutMs) {
     const id7 = this.nextId++;
-    const result = new Promise((resolve13, reject) => {
+    const result = new Promise((resolve14, reject) => {
       const timer2 = setTimeout(() => {
         this.pending.delete(id7);
         reject(this.options.createError(
@@ -107698,7 +108273,7 @@ var AcpStdioJsonRpcChannel = class {
         ));
       }, timeoutMs);
       timer2.unref?.();
-      this.pending.set(id7, { resolve: resolve13, reject, timer: timer2 });
+      this.pending.set(id7, { resolve: resolve14, reject, timer: timer2 });
     });
     try {
       this.write({ jsonrpc: "2.0", id: id7, method, params });
@@ -107720,21 +108295,46 @@ var AcpStdioJsonRpcChannel = class {
 `);
   }
   consumeStdout(chunk) {
-    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer5.concat([this.stdoutBuffer, chunk]);
-    if (this.stdoutBuffer.length > MAX_ACP_LINE_BYTES) {
-      this.options.onProtocolFailure(
-        this.options.errorCode("RESPONSE_TOO_LARGE"),
-        new Error(`${this.options.getLabel()} ACP emitted an oversized JSONL message.`)
-      );
-      return;
-    }
-    let newline = this.stdoutBuffer.indexOf(10);
-    while (newline >= 0) {
+    if (chunk.length === 0) return;
+    let offset2 = 0;
+    while (offset2 < chunk.length) {
       if (this.options.getProcess() === void 0) return;
-      const line = this.stdoutBuffer.subarray(0, newline);
-      this.stdoutBuffer = this.stdoutBuffer.subarray(newline + 1);
+      const newline = chunk.indexOf(10, offset2);
+      if (newline < 0) {
+        const tail = offset2 === 0 ? chunk : chunk.subarray(offset2);
+        this.stdoutBytes += tail.length;
+        if (this.stdoutBytes > MAX_ACP_LINE_BYTES) {
+          this.resetBuffer();
+          this.options.onProtocolFailure(
+            this.options.errorCode("RESPONSE_TOO_LARGE"),
+            new Error(`${this.options.getLabel()} ACP emitted an oversized JSONL message.`)
+          );
+          return;
+        }
+        this.stdoutChunks.push(tail);
+        return;
+      }
+      const segment = chunk.subarray(offset2, newline);
+      const lineLength = this.stdoutBytes + segment.length;
+      if (lineLength > MAX_ACP_LINE_BYTES) {
+        this.resetBuffer();
+        this.options.onProtocolFailure(
+          this.options.errorCode("RESPONSE_TOO_LARGE"),
+          new Error(`${this.options.getLabel()} ACP emitted an oversized JSONL message.`)
+        );
+        return;
+      }
+      let line;
+      if (this.stdoutChunks.length === 0) {
+        line = segment;
+      } else {
+        if (segment.length > 0) this.stdoutChunks.push(segment);
+        line = Buffer4.concat(this.stdoutChunks, lineLength);
+        this.stdoutChunks = [];
+        this.stdoutBytes = 0;
+      }
+      offset2 = newline + 1;
       if (line.length > 0) this.handleLine(line);
-      newline = this.stdoutBuffer.indexOf(10);
     }
   }
   failPending(error62) {
@@ -108029,7 +108629,7 @@ var CursorAcpClient = class {
     const inFlightStart = this.startPromise;
     const child = this.process;
     this.process = void 0;
-    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve13) => {
+    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve14) => {
       const timer2 = setTimeout(() => {
         if (canSignalChild(child)) {
           try {
@@ -108037,18 +108637,18 @@ var CursorAcpClient = class {
           } catch {
           }
         }
-        resolve13();
+        resolve14();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve13();
+        resolve14();
       });
       try {
         child.kill("SIGTERM");
       } catch {
         clearTimeout(timer2);
-        resolve13();
+        resolve14();
       }
     });
     await Promise.all([childExit, inFlightStart?.catch(() => void 0)]);
@@ -108084,11 +108684,11 @@ var CursorAcpClient = class {
     this.rpc.resetBuffer();
     this.stderrBytes = 0;
     child.stdout.on("data", (chunk) => {
-      if (this.process === child) this.rpc.consumeStdout(Buffer6.from(chunk));
+      if (this.process === child) this.rpc.consumeStdout(Buffer5.from(chunk));
     });
     child.stderr.on("data", (chunk) => {
       if (this.process !== child) return;
-      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES2, this.stderrBytes + Buffer6.byteLength(chunk));
+      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES2, this.stderrBytes + Buffer5.byteLength(chunk));
     });
     child.on("error", (error62) => {
       if (this.process === child) this.handleProcessFailure(this.code("BINARY_UNAVAILABLE"), error62);
@@ -108198,6 +108798,204 @@ function isRecord20(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// packages/plugin/src/acp/adapters/history-reader-pool.ts
+import { Buffer as Buffer6 } from "node:buffer";
+var AcpHistoryReaderPool = class {
+  constructor(options) {
+    this.options = options;
+  }
+  busy = false;
+  activeStop;
+  prewarmed;
+  retiringStops = /* @__PURE__ */ new Set();
+  prewarm() {
+    if (this.options.canPrewarm && !this.options.canPrewarm()) return;
+    if (this.options.isClosed() || !this.options.isReady() || this.prewarmed !== void 0) return;
+    if (this.options.waitAndRewarmWhenRetiring) {
+      if (this.busy) return;
+      if (this.retiringStops.size > 0) {
+        void Promise.all(this.retiringStops).then(() => this.prewarm());
+        return;
+      }
+    } else if (this.retiringStops.size >= this.options.maxRetiringStops) {
+      return;
+    }
+    const client = this.options.createClient();
+    const timer2 = setTimeout(() => {
+      if (this.prewarmed === entry) this.discardPrewarmed();
+    }, 6e4);
+    timer2.unref?.();
+    const entry = {
+      client,
+      ready: Promise.resolve(false),
+      timer: timer2,
+      unavailable: false
+    };
+    client.onUnavailable(() => {
+      entry.unavailable = true;
+      if (this.prewarmed === entry) this.discardPrewarmed();
+    });
+    entry.ready = client.start().then(
+      () => !entry.unavailable && !this.options.isClosed() && client.isReady(),
+      () => {
+        entry.unavailable = true;
+        if (this.prewarmed === entry) this.discardPrewarmed();
+        return false;
+      }
+    );
+    this.prewarmed = entry;
+  }
+  discardPrewarmed() {
+    const entry = this.claimPrewarmed();
+    if (!entry) return;
+    entry.unavailable = true;
+    this.retireStop(() => entry.client.close());
+  }
+  stopActive() {
+    return this.activeStop?.();
+  }
+  async closeAll() {
+    this.discardPrewarmed();
+    await Promise.all([this.activeStop?.(), ...this.retiringStops]);
+  }
+  async withBusyLock(operation, signal) {
+    signal?.throwIfAborted();
+    if (this.options.isClosed()) throw this.options.createClosedError(false);
+    if (this.busy) throw this.options.createBusyError();
+    this.busy = true;
+    try {
+      return await operation();
+    } finally {
+      this.busy = false;
+    }
+  }
+  async read(sessionId, cwd2, signal) {
+    signal?.throwIfAborted();
+    if (this.options.isClosed()) throw this.options.createClosedError(false);
+    if (this.busy) throw this.options.createBusyError();
+    this.busy = true;
+    let currentStop;
+    const makeStop = (target3) => {
+      let stopping;
+      return () => stopping ??= target3.close();
+    };
+    const onAbort = () => {
+      void currentStop?.().catch(() => void 0);
+    };
+    this.activeStop = () => currentStop?.() ?? Promise.resolve();
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const backend = this.options.backend();
+    const accumulator = new AcpHistoryAccumulator(sessionId, backend, acpHistoryLimitsForBackend(backend));
+    const shouldKeep = this.options.createMessageFilter?.();
+    const replayState = {};
+    let client;
+    let unsubscribe;
+    let rawBytes = 0;
+    let rawCount = 0;
+    let overflow = false;
+    try {
+      const waitLimit = this.options.maxRetiringStops;
+      while (waitLimit === 0 ? this.retiringStops.size > 0 : this.retiringStops.size >= waitLimit) {
+        await Promise.race(this.retiringStops);
+        signal?.throwIfAborted();
+        if (this.options.isClosed()) throw this.options.createClosedError(true);
+      }
+      const claimed = this.claimPrewarmed();
+      if (claimed) {
+        currentStop = makeStop(claimed.client);
+        const ok4 = await claimed.ready;
+        signal?.throwIfAborted();
+        if (this.options.isClosed()) throw this.options.createClosedError(true);
+        if (ok4 && !claimed.unavailable && claimed.client.isReady()) {
+          client = claimed.client;
+        } else if (this.options.awaitFailedClaimClose) {
+          await currentStop();
+          currentStop = void 0;
+          signal?.throwIfAborted();
+          if (this.options.isClosed()) throw this.options.createClosedError(true);
+        } else {
+          this.retireStop(currentStop);
+          currentStop = void 0;
+        }
+      }
+      if (!client) {
+        const fresh = this.options.createClient();
+        currentStop = makeStop(fresh);
+        await fresh.start();
+        signal?.throwIfAborted();
+        if (this.options.isClosed()) throw this.options.createClosedError(true);
+        client = fresh;
+      }
+      const reader = client;
+      const stopReader = currentStop;
+      unsubscribe = reader.onInbound((message) => {
+        if (message.kind === "request") {
+          void (this.options.cancelPermissionRequests && message.method === "session/request_permission" ? reader.respond(message.id, { outcome: { outcome: "cancelled" } }) : reader.respondError(message.id, -32601, "History reader does not support requests.")).catch(() => void 0);
+          return;
+        }
+        if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
+        rawCount++;
+        rawBytes += Buffer6.byteLength(JSON.stringify(message));
+        const keep = shouldKeep === void 0 || shouldKeep(message);
+        if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || keep && !accumulator.push(message)) {
+          overflow = true;
+          void stopReader().catch(() => void 0);
+        } else if (keep) {
+          this.options.onKeptUpdate?.(sessionId, message, replayState);
+        }
+      });
+      const result = await reader.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
+      signal?.throwIfAborted();
+      if (this.options.isClosed()) throw this.options.createClosedError(true);
+      this.options.validateLoadResult?.(sessionId, result);
+      if (overflow) throw this.options.createOverflowError();
+      const folded = accumulator.finish();
+      if (folded.overflow) throw this.options.createOverflowError();
+      await this.options.onLoaded?.(sessionId, result, reader, replayState, signal);
+      if (folded.truncated) {
+        this.options.logger?.()?.info(`${this.options.label()} history truncated to recent turns within transfer budget`, {
+          retainedEvents: folded.events.length
+        });
+      }
+      return folded.events;
+    } catch (error62) {
+      signal?.throwIfAborted();
+      if (overflow) throw this.options.createOverflowError();
+      throw error62;
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      unsubscribe?.();
+      if (client) this.options.onFinallyClient?.(client);
+      const stop = currentStop;
+      try {
+        if (stop) {
+          if (this.options.awaitCloseOnReturn?.()) {
+            await stop();
+          } else {
+            this.retireStop(stop);
+          }
+        }
+      } finally {
+        this.activeStop = void 0;
+        this.busy = false;
+      }
+    }
+  }
+  claimPrewarmed() {
+    const entry = this.prewarmed;
+    if (!entry) return void 0;
+    this.prewarmed = void 0;
+    clearTimeout(entry.timer);
+    return entry;
+  }
+  retireStop(stop) {
+    const promise2 = stop().catch(() => void 0).finally(() => {
+      this.retiringStops.delete(promise2);
+    });
+    this.retiringStops.add(promise2);
+  }
+};
+
 // packages/plugin/src/acp/adapters/isolated-process.ts
 var IsolatedAcpClient = class {
   constructor(binary, logger2, options = {}, factory = () => new CursorAcpClient(
@@ -108227,10 +109025,54 @@ var IsolatedAcpClient = class {
   busy = /* @__PURE__ */ new Set();
   loading = /* @__PURE__ */ new Map();
   historyMetadata = /* @__PURE__ */ new Map();
-  historyBusy = false;
-  historyStop;
-  prewarmedHistory;
-  retiringHistoryStops = /* @__PURE__ */ new Set();
+  historyPool = new AcpHistoryReaderPool({
+    backend: () => this.backend,
+    label: () => this.label,
+    logger: () => this.logger,
+    isClosed: () => this.closed,
+    isReady: () => this.isReady(),
+    createClient: () => this.factory(),
+    maxRetiringStops: 0,
+    waitAndRewarmWhenRetiring: true,
+    awaitFailedClaimClose: true,
+    createClosedError: (duringLoad) => new CursorAcpError("ACP_CLOSED", `${this.label} ACP ${duringLoad ? "was" : "is"} closed.`),
+    createBusyError: () => new CursorAcpError("ACP_PROCESS_LIMIT", `A ${this.label} history read is already in progress.`),
+    createOverflowError: () => new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`),
+    onKeptUpdate: (sessionId, message, replayState) => {
+      if (this.backend === "pi") this.updateConfiguration(sessionId, message, replayState);
+    },
+    validateLoadResult: (sessionId, result) => {
+      const loadedId = result?.sessionId;
+      if (loadedId !== void 0 && loadedId !== sessionId) {
+        throw new CursorAcpError("ACP_INVALID_SESSION", `${this.label} returned an invalid history session.`);
+      }
+    },
+    onLoaded: async (sessionId, result, reader, replayState, signal) => {
+      const params = { sessionId };
+      const piConfig = this.backend === "pi" ? this.sessionConfiguration(sessionId, result, replayState) : void 0;
+      const [models, modes, commands] = await Promise.all([
+        piConfig ? piConfig.models ? this.models(piConfig) : void 0 : reader.call("dsh/sessionModels", params).catch(() => void 0),
+        piConfig ? piConfig.sessionModes : reader.call("dsh/sessionModes", params).catch(() => void 0),
+        reader.call("dsh/sessionCommands", params).catch(() => void 0)
+      ]);
+      signal?.throwIfAborted();
+      if (!this.closed) {
+        this.historyMetadata.delete(sessionId);
+        this.historyMetadata.set(sessionId, {
+          ...models && typeof models === "object" ? { models } : {},
+          ...Array.isArray(modes?.availableModes) ? { modes } : {},
+          ...Array.isArray(commands?.commands) ? { commands: commands.commands } : {}
+        });
+        if (this.historyMetadata.size > 64) {
+          const oldest = this.historyMetadata.keys().next().value;
+          if (oldest !== void 0) this.historyMetadata.delete(oldest);
+        }
+      }
+    },
+    onFinallyClient: (client) => {
+      for (const [key, pending] of this.callbacks) if (pending.client === client) this.callbacks.delete(key);
+    }
+  });
   get backend() {
     return this.options.backend ?? "pi";
   }
@@ -108240,7 +109082,7 @@ var IsolatedAcpClient = class {
   async start() {
     this.catalog = await this.create();
     this.catalog.onUnavailable((code) => {
-      this.discardPrewarmedHistory();
+      this.historyPool.discardPrewarmed();
       for (const handler of this.unavailable) handler(code);
     });
   }
@@ -108539,176 +109381,11 @@ var IsolatedAcpClient = class {
   }
   /** Keeps at most one warm idle history reader outside `this.all` so the 30-session pool is unaffected. */
   prewarmHistory() {
-    if (this.closed || !this.isReady() || this.historyBusy || this.prewarmedHistory !== void 0) return;
-    if (this.retiringHistoryStops.size > 0) {
-      void Promise.all(this.retiringHistoryStops).then(() => this.prewarmHistory());
-      return;
-    }
-    const client = this.factory();
-    const timer2 = setTimeout(() => {
-      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory();
-    }, 6e4);
-    timer2.unref?.();
-    const entry = {
-      client,
-      ready: Promise.resolve(false),
-      timer: timer2,
-      unavailable: false
-    };
-    client.onUnavailable(() => {
-      entry.unavailable = true;
-      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory();
-    });
-    entry.ready = client.start().then(
-      () => !entry.unavailable && !this.closed && client.isReady(),
-      () => {
-        entry.unavailable = true;
-        if (this.prewarmedHistory === entry) this.discardPrewarmedHistory();
-        return false;
-      }
-    );
-    this.prewarmedHistory = entry;
-  }
-  claimPrewarmedHistory() {
-    const entry = this.prewarmedHistory;
-    if (!entry) return void 0;
-    this.prewarmedHistory = void 0;
-    clearTimeout(entry.timer);
-    return entry;
-  }
-  discardPrewarmedHistory() {
-    const entry = this.claimPrewarmedHistory();
-    if (!entry) return;
-    entry.unavailable = true;
-    this.retireHistoryStop(() => entry.client.close());
-  }
-  retireHistoryStop(stop) {
-    const promise2 = stop().catch(() => void 0).finally(() => {
-      this.retiringHistoryStops.delete(promise2);
-    });
-    this.retiringHistoryStops.add(promise2);
+    this.historyPool.prewarm();
   }
   /** A separate wrapper prevents history reads from interrupting active sessions. */
   async history(sessionId, cwd2, signal) {
-    signal?.throwIfAborted();
-    if (this.closed) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-    if (this.historyBusy) throw new CursorAcpError("ACP_PROCESS_LIMIT", `A ${this.label} history read is already in progress.`);
-    this.historyBusy = true;
-    let currentStop;
-    const makeStop = (target3) => {
-      let stopping;
-      return () => stopping ??= target3.close();
-    };
-    const onAbort = () => {
-      void currentStop?.().catch(() => void 0);
-    };
-    this.historyStop = () => currentStop?.() ?? Promise.resolve();
-    signal?.addEventListener("abort", onAbort, { once: true });
-    let client;
-    let unsubscribe;
-    const accumulator = new AcpHistoryAccumulator(sessionId, this.backend, acpHistoryLimitsForBackend(this.backend));
-    let rawBytes = 0;
-    let rawCount = 0;
-    let overflow = false;
-    try {
-      while (this.retiringHistoryStops.size > 0) {
-        await Promise.race(this.retiringHistoryStops);
-        signal?.throwIfAborted();
-        if (this.closed) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-      }
-      const claimed = this.claimPrewarmedHistory();
-      if (claimed) {
-        currentStop = makeStop(claimed.client);
-        const ok4 = await claimed.ready;
-        signal?.throwIfAborted();
-        if (this.closed) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-        if (ok4 && !claimed.unavailable && claimed.client.isReady()) {
-          client = claimed.client;
-        } else {
-          await currentStop();
-          currentStop = void 0;
-          signal?.throwIfAborted();
-          if (this.closed) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-        }
-      }
-      if (!client) {
-        const fresh = this.factory();
-        currentStop = makeStop(fresh);
-        await fresh.start();
-        signal?.throwIfAborted();
-        if (this.closed) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-        client = fresh;
-      }
-      const reader = client;
-      const stopReader = currentStop;
-      const replayConfiguration = {};
-      unsubscribe = reader.onInbound((message) => {
-        if (message.kind === "request") {
-          void reader.respondError(message.id, -32601, "History reader does not support requests.").catch(() => void 0);
-          return;
-        }
-        if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
-        rawCount++;
-        rawBytes += Buffer7.byteLength(JSON.stringify(message));
-        if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || !accumulator.push(message)) {
-          overflow = true;
-          void stopReader().catch(() => void 0);
-        } else if (this.backend === "pi") {
-          this.updateConfiguration(sessionId, message, replayConfiguration);
-        }
-      });
-      const result = await reader.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
-      signal?.throwIfAborted();
-      if (this.closed) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP was closed.`);
-      const loadedId = result?.sessionId;
-      if (loadedId !== void 0 && loadedId !== sessionId) throw new CursorAcpError("ACP_INVALID_SESSION", `${this.label} returned an invalid history session.`);
-      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      const folded = accumulator.finish();
-      if (folded.overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      if (folded.truncated) {
-        this.logger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
-          retainedEvents: folded.events.length
-        });
-      }
-      const params = { sessionId };
-      const piConfig = this.backend === "pi" ? this.sessionConfiguration(sessionId, result, replayConfiguration) : void 0;
-      const [models, modes, commands] = await Promise.all([
-        piConfig ? piConfig.models ? this.models(piConfig) : void 0 : reader.call("dsh/sessionModels", params).catch(() => void 0),
-        piConfig ? piConfig.sessionModes : reader.call("dsh/sessionModes", params).catch(() => void 0),
-        reader.call("dsh/sessionCommands", params).catch(() => void 0)
-      ]);
-      signal?.throwIfAborted();
-      if (!this.closed) {
-        this.historyMetadata.delete(sessionId);
-        this.historyMetadata.set(sessionId, {
-          ...models && typeof models === "object" ? { models } : {},
-          ...Array.isArray(modes?.availableModes) ? { modes } : {},
-          ...Array.isArray(commands?.commands) ? { commands: commands.commands } : {}
-        });
-        if (this.historyMetadata.size > 64) {
-          const oldest = this.historyMetadata.keys().next().value;
-          if (oldest !== void 0) this.historyMetadata.delete(oldest);
-        }
-      }
-      return folded.events;
-    } catch (error62) {
-      signal?.throwIfAborted();
-      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      throw error62;
-    } finally {
-      signal?.removeEventListener("abort", onAbort);
-      unsubscribe?.();
-      if (client) {
-        for (const [key, pending] of this.callbacks) if (pending.client === client) this.callbacks.delete(key);
-      }
-      const stop = currentStop;
-      try {
-        if (stop) this.retireHistoryStop(stop);
-      } finally {
-        this.historyStop = void 0;
-        this.historyBusy = false;
-      }
-    }
+    return this.historyPool.read(sessionId, cwd2, signal);
   }
   async respond(id7, result) {
     const pending = this.callbacks.get(String(id7));
@@ -108744,12 +109421,10 @@ var IsolatedAcpClient = class {
   }
   async close() {
     this.closed = true;
-    this.discardPrewarmedHistory();
     const clients = this.all;
     await Promise.all([
       ...[...clients].map((client) => this.dispose(client)),
-      this.historyStop?.(),
-      ...this.retiringHistoryStops
+      this.historyPool.closeAll()
     ]);
     this.clients.clear();
     this.configurations.clear();
@@ -108761,7 +109436,7 @@ var IsolatedAcpClient = class {
 
 // packages/plugin/src/tmp-file-root.ts
 import { realpath as realpath5 } from "node:fs/promises";
-import { isAbsolute as isAbsolute5, relative as relative3, resolve as resolve6 } from "node:path";
+import { isAbsolute as isAbsolute5, relative as relative3, resolve as resolve7 } from "node:path";
 async function tmpFileRoot(path, workspaceRoot, cwd2 = workspaceRoot) {
   if (process.platform === "win32" || !isAbsolute5(path) || path.split("/").includes("..")) return;
   const inside = (root3) => {
@@ -108773,12 +109448,12 @@ async function tmpFileRoot(path, workspaceRoot, cwd2 = workspaceRoot) {
   const root2 = await realpath5("/tmp");
   const alias = inside("/tmp") ? "/tmp" : root2;
   if (!inside(alias)) return;
-  return { root: root2, path: resolve6(root2, relative3(alias, path)) };
+  return { root: root2, path: resolve7(root2, relative3(alias, path)) };
 }
 
 // packages/plugin/src/workspace-bridge.ts
 import { realpath as realpath6, lstat as lstat6, readdir as readdir4, open as open6, stat as stat6, watch } from "node:fs/promises";
-import { isAbsolute as isAbsolute7, join as join11, parse as parse4, relative as relative4, resolve as resolve7, sep as sep3 } from "node:path";
+import { isAbsolute as isAbsolute7, join as join11, parse as parse4, relative as relative4, resolve as resolve8, sep as sep3 } from "node:path";
 
 // packages/plugin/src/remote-terminal-controller.ts
 var import_headless = __toESM(require_xterm_headless(), 1);
@@ -108818,14 +109493,14 @@ async function discoverTerminalShells(provider, signal = new AbortController().s
     platform: process.platform === "win32" ? "windows" : "posix",
     defaultShell: process.platform === "win32" ? process.env.ComSpec : process.env.SHELL || userInfo().shell || void 0
   } : await provider.terminalEnvironment(signal);
-  const resolve13 = provider?.resolveExecutable?.bind(provider) ?? localExecutable;
+  const resolve14 = provider?.resolveExecutable?.bind(provider) ?? localExecutable;
   const preferred = profile(environment.defaultShell || (environment.platform === "windows" ? "cmd.exe" : "/bin/sh"));
-  preferred.path = await resolve13(preferred.path, void 0, signal);
+  preferred.path = await resolve14(preferred.path, void 0, signal);
   if (provider && !provider.terminalEnvironment) return [preferred];
   const candidates = ["zsh", "bash", "fish", "pwsh", "powershell", "cmd"];
   const found = await Promise.all(candidates.map(async (file2) => {
     try {
-      return { ...profile(file2), path: await resolve13(file2, void 0, signal) };
+      return { ...profile(file2), path: await resolve14(file2, void 0, signal) };
     } catch (error62) {
       if (error62 instanceof RpcError && error62.code === "TERMINAL_SHELL_UNAVAILABLE" || error62 instanceof Error && error62.name === "SubprocessExecutableNotFoundError") return void 0;
       throw error62;
@@ -108852,14 +109527,14 @@ function pipeTerminalSpawner() {
     output2.setEncoding("utf8");
     child.stdout.pipe(output2, { end: false });
     child.stderr.pipe(output2, { end: false });
-    const completed = new Promise((resolve13, reject) => {
+    const completed = new Promise((resolve14, reject) => {
       child.once("error", (error62) => {
         output2.destroy();
         reject(error62);
       });
       child.once("close", (exitCode) => {
         output2.end();
-        resolve13({ exitCode });
+        resolve14({ exitCode });
       });
     });
     void completed.catch(() => void 0);
@@ -108868,8 +109543,8 @@ function pipeTerminalSpawner() {
     };
     spec.signal.addEventListener("abort", abort, { once: true });
     try {
-      await new Promise((resolve13, reject) => {
-        child.once("spawn", resolve13);
+      await new Promise((resolve14, reject) => {
+        child.once("spawn", resolve14);
         child.once("error", reject);
       });
       spec.signal.throwIfAborted();
@@ -108982,8 +109657,8 @@ var TerminalFollower = class {
           this.bytes -= next.bytes;
           yield next.value;
         } else if (this.finished) break;
-        else await new Promise((resolve13) => {
-          this.wake = resolve13;
+        else await new Promise((resolve14) => {
+          this.wake = resolve14;
         });
       }
       if (this.failure) throw this.failure;
@@ -109066,7 +109741,7 @@ var OwnedTerminal = class {
           start = end;
           await this.enqueue(async () => {
             if (this.disposed) return;
-            await new Promise((resolve13) => this.screen.write(data2, resolve13));
+            await new Promise((resolve14) => this.screen.write(data2, resolve14));
             this.sequence++;
             this.emit({ type: "output", sequence: this.sequence, data: data2 });
           });
@@ -109312,8 +109987,8 @@ var RemoteTerminalController = class {
           dirty = false;
           yield this.roster(sessionId);
         } else {
-          await new Promise((resolve13) => {
-            wake = resolve13;
+          await new Promise((resolve14) => {
+            wake = resolve14;
           });
           wake = void 0;
         }
@@ -109436,7 +110111,7 @@ var AsyncQueue = class {
     const value = this.values.shift();
     if (value !== void 0) return Promise.resolve({ done: false, value });
     if (this.ended) return Promise.resolve({ done: true, value: void 0 });
-    return new Promise((resolve13) => this.waiters.push(resolve13));
+    return new Promise((resolve14) => this.waiters.push(resolve14));
   }
   [Symbol.asyncIterator]() {
     return this;
@@ -109633,7 +110308,7 @@ var WorkspaceBridge = class {
     }
   }
   async safePath(root2, path, directory) {
-    const candidate = isAbsolute7(path) ? resolve7(path) : resolve7(root2, path);
+    const candidate = isAbsolute7(path) ? resolve8(path) : resolve8(root2, path);
     if (process.platform === "win32") {
       const rootDrive = parse4(root2).root.toLowerCase();
       const candDrive = parse4(candidate).root.toLowerCase();
@@ -109867,10 +110542,10 @@ var AcpWorkspaceTools = class {
 import { randomUUID as randomUUID17 } from "node:crypto";
 import { readdir as readdir5, realpath as realpath9, stat as stat7 } from "node:fs/promises";
 import { homedir as homedir6 } from "node:os";
-import { basename as basename8, isAbsolute as isAbsolute9, join as join16, relative as relative6, resolve as resolve9 } from "node:path";
+import { basename as basename8, isAbsolute as isAbsolute9, join as join16, relative as relative6, resolve as resolve10 } from "node:path";
 
 // packages/plugin/src/acp/adapters/claude-process.ts
-import { Buffer as Buffer8 } from "node:buffer";
+import { Buffer as Buffer7 } from "node:buffer";
 var DEFAULT_LOAD_TOMBSTONE_TTL_MS = 6e4;
 var MAX_LOAD_TOMBSTONE_TTL_MS = 5 * 6e4;
 var MAX_LOAD_TOMBSTONES = 256;
@@ -109887,7 +110562,7 @@ var ClaudeAcpClient = class extends CursorAcpClient {
       this.live.clear();
       this.clearAllLoadSuppressions();
       this.liveHistoryCollectors.clear();
-      this.discardPrewarmedHistory();
+      this.historyPool.discardPrewarmed();
     });
     super.onInbound((message) => {
       const id7 = isRecord22(message.params) && typeof message.params.sessionId === "string" ? message.params.sessionId : void 0;
@@ -109912,14 +110587,31 @@ var ClaudeAcpClient = class extends CursorAcpClient {
   loadGen = 0;
   pendingNew = 0;
   awaitHistoryCloseOnReturn = false;
-  historyStop;
-  historyReading = false;
   shuttingDown = false;
-  prewarmedHistory;
-  retiringHistoryStops = /* @__PURE__ */ new Set();
   historyMetadata = /* @__PURE__ */ new Map();
   makeClient;
   historyLogger;
+  historyPool = new AcpHistoryReaderPool({
+    backend: () => this.modelLabel,
+    label: () => this.label,
+    logger: () => this.historyLogger,
+    isClosed: () => this.shuttingDown,
+    isReady: () => this.isReady(),
+    createClient: () => this.makeClient(),
+    maxRetiringStops: 2,
+    awaitCloseOnReturn: () => this.awaitHistoryCloseOnReturn,
+    cancelPermissionRequests: true,
+    createClosedError: () => new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`),
+    createBusyError: () => new CursorAcpError("ACP_PROCESS_LIMIT", `A ${this.label} history read is already in progress.`),
+    createOverflowError: () => new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`),
+    createMessageFilter: () => this.createHistoryFilter(),
+    validateLoadResult: (sessionId, result) => {
+      this.assertLoaded(result, sessionId);
+    },
+    onLoaded: async (sessionId, _result, reader, _replayState, signal) => {
+      await this.populateHistoryMetadata(sessionId, (method, params) => reader.call(method, params), signal);
+    }
+  });
   /** History events and model catalogs are labelled with the backend that produced them. */
   modelLabel;
   get label() {
@@ -110126,64 +110818,61 @@ var ClaudeAcpClient = class extends CursorAcpClient {
    * spawning a second process, for backends that enforce an exclusive per-session lock.
    */
   async readLiveHistory(sessionId, cwd2, signal) {
-    signal?.throwIfAborted();
-    if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-    if (this.historyReading) throw new CursorAcpError("ACP_PROCESS_LIMIT", `A ${this.label} history read is already in progress.`);
-    this.historyReading = true;
-    const accumulator = new AcpHistoryAccumulator(sessionId, this.modelLabel, acpHistoryLimitsForBackend(this.modelLabel));
-    const shouldKeep = this.createHistoryFilter();
-    let rawBytes = 0;
-    let rawCount = 0;
-    let overflow = false;
-    let responded = false;
-    const gen = this.beginLoadSuppression(sessionId);
-    this.liveHistoryCollectors.set(sessionId, (message) => {
-      if (overflow) return;
-      rawCount++;
-      rawBytes += Buffer8.byteLength(JSON.stringify(message));
-      if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES) {
-        overflow = true;
-        return;
-      }
-      if (!shouldKeep(message)) return;
-      if (!accumulator.push(message)) overflow = true;
-    });
-    try {
-      const result = await super.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
-      responded = true;
-      this.assertLoaded(result, sessionId);
-      const entry = this.live.get(sessionId);
-      if (entry) {
-        entry.result = result;
-        this.touchLive(sessionId);
-      }
-      this.onSessionLoaded(sessionId);
-      this.clearLoadSuppression(sessionId, gen);
-      signal?.throwIfAborted();
-      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      const folded = accumulator.finish();
-      if (folded.overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      await this.populateHistoryMetadata(sessionId, (method, params) => super.call(method, params), signal);
-      if (folded.truncated) {
-        this.historyLogger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
-          retainedEvents: folded.events.length
-        });
-      }
-      return folded.events;
-    } catch (error62) {
-      if (!responded && !this.shuttingDown && this.isReady()) {
-        this.armLoadTombstone(sessionId, gen, ACP_HISTORY_LOAD_TIMEOUT_MS);
-      } else {
+    return this.historyPool.withBusyLock(async () => {
+      const accumulator = new AcpHistoryAccumulator(sessionId, this.modelLabel, acpHistoryLimitsForBackend(this.modelLabel));
+      const shouldKeep = this.createHistoryFilter();
+      let rawBytes = 0;
+      let rawCount = 0;
+      let overflow = false;
+      let responded = false;
+      const gen = this.beginLoadSuppression(sessionId);
+      this.liveHistoryCollectors.set(sessionId, (message) => {
+        if (overflow) return;
+        rawCount++;
+        rawBytes += Buffer7.byteLength(JSON.stringify(message));
+        if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES) {
+          overflow = true;
+          return;
+        }
+        if (!shouldKeep(message)) return;
+        if (!accumulator.push(message)) overflow = true;
+      });
+      try {
+        const result = await super.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
+        responded = true;
+        this.assertLoaded(result, sessionId);
+        const entry = this.live.get(sessionId);
+        if (entry) {
+          entry.result = result;
+          this.touchLive(sessionId);
+        }
+        this.onSessionLoaded(sessionId);
         this.clearLoadSuppression(sessionId, gen);
+        signal?.throwIfAborted();
+        if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
+        const folded = accumulator.finish();
+        if (folded.overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
+        await this.populateHistoryMetadata(sessionId, (method, params) => super.call(method, params), signal);
+        if (folded.truncated) {
+          this.historyLogger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
+            retainedEvents: folded.events.length
+          });
+        }
+        return folded.events;
+      } catch (error62) {
+        if (!responded && !this.shuttingDown && this.isReady()) {
+          this.armLoadTombstone(sessionId, gen, ACP_HISTORY_LOAD_TIMEOUT_MS);
+        } else {
+          this.clearLoadSuppression(sessionId, gen);
+        }
+        signal?.throwIfAborted();
+        if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
+        throw error62;
+      } finally {
+        this.liveHistoryCollectors.delete(sessionId);
+        if (!this.live.has(sessionId)) this.evictSessionState(sessionId);
       }
-      signal?.throwIfAborted();
-      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      throw error62;
-    } finally {
-      this.liveHistoryCollectors.delete(sessionId);
-      if (!this.live.has(sessionId)) this.evictSessionState(sessionId);
-      this.historyReading = false;
-    }
+    }, signal);
   }
   async populateHistoryMetadata(sessionId, callMetadata, signal) {
     const [modelsRaw, modesRaw, commandsRaw] = await Promise.all([
@@ -110208,158 +110897,18 @@ var ClaudeAcpClient = class extends CursorAcpClient {
   }
   /** Keeps at most one warm idle history reader ready for the next `history()` call. */
   prewarmHistory() {
-    if (this.shuttingDown || !this.isReady() || this.prewarmedHistory !== void 0 || this.retiringHistoryStops.size >= 2) return;
-    const client = this.makeClient();
-    const timer2 = setTimeout(() => {
-      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory();
-    }, 6e4);
-    timer2.unref?.();
-    const entry = {
-      client,
-      ready: Promise.resolve(false),
-      timer: timer2,
-      unavailable: false
-    };
-    client.onUnavailable(() => {
-      entry.unavailable = true;
-      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory();
-    });
-    entry.ready = client.start().then(
-      () => !entry.unavailable && !this.shuttingDown && client.isReady(),
-      () => {
-        entry.unavailable = true;
-        if (this.prewarmedHistory === entry) this.discardPrewarmedHistory();
-        return false;
-      }
-    );
-    this.prewarmedHistory = entry;
-  }
-  claimPrewarmedHistory() {
-    const entry = this.prewarmedHistory;
-    if (!entry) return void 0;
-    this.prewarmedHistory = void 0;
-    clearTimeout(entry.timer);
-    return entry;
-  }
-  discardPrewarmedHistory() {
-    const entry = this.claimPrewarmedHistory();
-    if (!entry) return;
-    entry.unavailable = true;
-    this.retireHistoryStop(() => entry.client.close());
-  }
-  retireHistoryStop(stop) {
-    const promise2 = stop().catch(() => void 0).finally(() => {
-      this.retiringHistoryStops.delete(promise2);
-    });
-    this.retiringHistoryStops.add(promise2);
+    this.historyPool.prewarm();
   }
   /** One temporary process, separate from all live sessions (including active prompts). */
   async history(sessionId, cwd2, signal) {
-    signal?.throwIfAborted();
-    if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-    if (this.historyReading) throw new CursorAcpError("ACP_PROCESS_LIMIT", `A ${this.label} history read is already in progress.`);
-    this.historyReading = true;
-    let currentStop;
-    const makeStop = (target3) => {
-      let stopping;
-      return () => stopping ??= target3.close();
-    };
-    const onAbort = () => {
-      void currentStop?.().catch(() => void 0);
-    };
-    this.historyStop = () => currentStop?.() ?? Promise.resolve();
-    const accumulator = new AcpHistoryAccumulator(sessionId, this.modelLabel, acpHistoryLimitsForBackend(this.modelLabel));
-    const shouldKeep = this.createHistoryFilter();
-    let rawBytes = 0;
-    let rawCount = 0;
-    let overflow = false;
-    let unsubscribe;
-    signal?.addEventListener("abort", onAbort, { once: true });
-    try {
-      while (this.retiringHistoryStops.size >= 2) {
-        await Promise.race(this.retiringHistoryStops);
-        signal?.throwIfAborted();
-        if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-      }
-      let client;
-      const claimed = this.claimPrewarmedHistory();
-      if (claimed) {
-        currentStop = makeStop(claimed.client);
-        const ok4 = await claimed.ready;
-        signal?.throwIfAborted();
-        if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-        if (ok4 && !claimed.unavailable && claimed.client.isReady()) {
-          client = claimed.client;
-        } else {
-          this.retireHistoryStop(currentStop);
-          currentStop = void 0;
-        }
-      }
-      if (!client) {
-        const fresh = this.makeClient();
-        currentStop = makeStop(fresh);
-        await fresh.start();
-        signal?.throwIfAborted();
-        if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-        client = fresh;
-      }
-      const reader = client;
-      const stopReader = currentStop;
-      unsubscribe = reader.onInbound((message) => {
-        if (message.kind === "request") {
-          void (message.method === "session/request_permission" ? reader.respond(message.id, { outcome: { outcome: "cancelled" } }) : reader.respondError(message.id, -32601, "History reader does not support requests.")).catch(() => void 0);
-          return;
-        }
-        if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
-        rawCount++;
-        rawBytes += Buffer8.byteLength(JSON.stringify(message));
-        if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || shouldKeep(message) && !accumulator.push(message)) {
-          overflow = true;
-          void stopReader().catch(() => void 0);
-        }
-      });
-      const result = await reader.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
-      signal?.throwIfAborted();
-      this.assertLoaded(result, sessionId);
-      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      const folded = accumulator.finish();
-      if (folded.overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      await this.populateHistoryMetadata(sessionId, (method, params) => reader.call(method, params), signal);
-      if (folded.truncated) {
-        this.historyLogger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
-          retainedEvents: folded.events.length
-        });
-      }
-      return folded.events;
-    } catch (error62) {
-      signal?.throwIfAborted();
-      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      throw error62;
-    } finally {
-      signal?.removeEventListener("abort", onAbort);
-      unsubscribe?.();
-      const stop = currentStop;
-      try {
-        if (stop) {
-          if (this.awaitHistoryCloseOnReturn) {
-            await stop();
-          } else {
-            this.retireHistoryStop(stop);
-          }
-        }
-      } finally {
-        this.historyStop = void 0;
-        this.historyReading = false;
-      }
-    }
+    return this.historyPool.read(sessionId, cwd2, signal);
   }
   async close() {
     this.shuttingDown = true;
     this.clearAllLoadSuppressions();
     this.liveHistoryCollectors.clear();
     this.historyMetadata.clear();
-    this.discardPrewarmedHistory();
-    await Promise.all([super.close(), this.historyStop?.(), ...this.retiringHistoryStops]);
+    await Promise.all([super.close(), this.historyPool.closeAll()]);
     this.live.clear();
   }
 };
@@ -110544,13 +111093,13 @@ var KimiAcpClient = class extends ClaudeAcpClient {
 function raceAbortSignal(promise2, signal) {
   if (!signal) return promise2;
   if (signal.aborted) return Promise.reject(abortReasonError(signal));
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve14, reject) => {
     const onAbort = () => reject(abortReasonError(signal));
     signal.addEventListener("abort", onAbort, { once: true });
     promise2.then(
       (value) => {
         signal.removeEventListener("abort", onAbort);
-        resolve13(value);
+        resolve14(value);
       },
       (error62) => {
         signal.removeEventListener("abort", onAbort);
@@ -110736,7 +111285,7 @@ async function readAgyImage(sessionId, path, root2 = AGY_IMAGE_ROOT) {
 }
 
 // packages/plugin/src/acp/adapters/antigravity-process.ts
-import { Buffer as Buffer9 } from "node:buffer";
+import { Buffer as Buffer8 } from "node:buffer";
 import { access as access4 } from "node:fs/promises";
 
 // packages/plugin/src/acp/adapters/antigravity/transcript-watcher.ts
@@ -110852,7 +111401,7 @@ var TranscriptWatcher = class extends EventEmitter2 {
         await this.consumeText(this.decoder.write(buffer3.subarray(0, bytesRead)));
         if (roundBytes >= READ_ROUND_BYTES) {
           roundBytes = 0;
-          await new Promise((resolve13) => setImmediate(resolve13));
+          await new Promise((resolve14) => setImmediate(resolve14));
         }
       }
     } finally {
@@ -110932,27 +111481,54 @@ var TranscriptWatcher = class extends EventEmitter2 {
       this.emit("complete", this.conversationId);
     }
   }
+  async verifyCursorAnchor(handle, anchorOffset, anchorBytes) {
+    if (anchorBytes.length === 0) return true;
+    const probe = Buffer.allocUnsafe(anchorBytes.length);
+    const { bytesRead } = await handle.read(probe, 0, probe.length, anchorOffset);
+    return bytesRead === anchorBytes.length && probe.equals(anchorBytes);
+  }
+  async readCursorAnchor(handle, nextOffset) {
+    const len = Math.min(64, nextOffset);
+    if (len <= 0) return { anchorOffset: 0, anchorBytes: Buffer.alloc(0) };
+    const anchorOffset = nextOffset - len;
+    const anchorBytes = Buffer.allocUnsafe(len);
+    const { bytesRead } = await handle.read(anchorBytes, 0, len, anchorOffset);
+    return { anchorOffset, anchorBytes: bytesRead === len ? anchorBytes : anchorBytes.subarray(0, bytesRead) };
+  }
   async enrichFromFullTranscript(record14) {
     let handle;
     try {
       handle = await fs2.open(this.transcriptFullPath, "r");
       const stat15 = await handle.stat();
       const cursor3 = this.fullScanCursor;
-      const start = cursor3 !== void 0 && cursor3.dev === stat15.dev && cursor3.ino === stat15.ino && cursor3.size === stat15.size && cursor3.mtimeMs === stat15.mtimeMs && cursor3.ctimeMs === stat15.ctimeMs && record14.step_index > cursor3.stepIndex ? cursor3.nextOffset : 0;
+      let start = 0;
+      if (cursor3 !== void 0 && cursor3.dev === stat15.dev && cursor3.ino === stat15.ino && stat15.size >= cursor3.nextOffset && record14.step_index > cursor3.stepIndex) {
+        const unchangedMeta = cursor3.size === stat15.size && cursor3.mtimeMs === stat15.mtimeMs && cursor3.ctimeMs === stat15.ctimeMs;
+        if (unchangedMeta || await this.verifyCursorAnchor(handle, cursor3.anchorOffset, cursor3.anchorBytes)) {
+          start = cursor3.nextOffset;
+        }
+      }
       let match = await this.scanFullTranscript(handle, record14.step_index, start, stat15.size);
       if (match.record === void 0 && start > 0) {
         match = await this.scanFullTranscript(handle, record14.step_index, 0, start);
       }
       if (match.record === void 0) return record14;
-      this.fullScanCursor = match.cursorSafe ? {
-        dev: stat15.dev,
-        ino: stat15.ino,
-        size: stat15.size,
-        mtimeMs: stat15.mtimeMs,
-        ctimeMs: stat15.ctimeMs,
-        nextOffset: match.nextOffset,
-        stepIndex: record14.step_index
-      } : void 0;
+      if (match.cursorSafe) {
+        const anchor2 = await this.readCursorAnchor(handle, match.nextOffset);
+        this.fullScanCursor = {
+          dev: stat15.dev,
+          ino: stat15.ino,
+          size: stat15.size,
+          mtimeMs: stat15.mtimeMs,
+          ctimeMs: stat15.ctimeMs,
+          nextOffset: match.nextOffset,
+          stepIndex: record14.step_index,
+          anchorOffset: anchor2.anchorOffset,
+          anchorBytes: anchor2.anchorBytes
+        };
+      } else {
+        this.fullScanCursor = void 0;
+      }
       return match.record;
     } catch {
       return record14;
@@ -110969,10 +111545,17 @@ var TranscriptWatcher = class extends EventEmitter2 {
     let lineBytes = 0;
     let skipLine = false;
     let cursorSafe = true;
+    const stepIndexFieldRe = /"step_index"\s*:\s*(\d+)/;
     const parseLine = () => {
       if (skipLine) return void 0;
-      const text = (parts.join("") + decoder2.end()).trim();
+      const text = (parts.length === 1 ? parts[0] + decoder2.end() : parts.join("") + decoder2.end()).trim();
       if (!text) return void 0;
+      const quick = stepIndexFieldRe.exec(text);
+      if (quick !== null) {
+        const parsedIdx = Number(quick[1]);
+        if (!Number.isSafeInteger(parsedIdx) || parsedIdx > stepIndex) cursorSafe = false;
+        if (parsedIdx !== stepIndex) return void 0;
+      }
       const full = JSON.parse(text);
       if (!Number.isSafeInteger(full.step_index) || full.step_index > stepIndex) cursorSafe = false;
       return full.step_index === stepIndex ? full : void 0;
@@ -111010,7 +111593,7 @@ var TranscriptWatcher = class extends EventEmitter2 {
       roundBytes += bytesRead;
       if (roundBytes >= READ_ROUND_BYTES) {
         roundBytes = 0;
-        await new Promise((resolve13) => setImmediate(resolve13));
+        await new Promise((resolve14) => setImmediate(resolve14));
       }
     }
     if (!this.closed) return { record: parseLine(), nextOffset: position, cursorSafe };
@@ -111066,7 +111649,11 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
   inboundHandlers = /* @__PURE__ */ new Set();
   unavailableHandlers = /* @__PURE__ */ new Set();
   watcher;
-  stdoutBuffer = Buffer9.alloc(0);
+  stdoutChunks = [];
+  stdoutBytes = 0;
+  get stdoutBuffer() {
+    return this.stdoutChunks.length === 0 ? Buffer8.alloc(0) : Buffer8.concat(this.stdoutChunks, this.stdoutBytes);
+  }
   stderrBytes = 0;
   ready = false;
   closed = false;
@@ -111310,7 +111897,8 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     const child = this.process;
     this.process = void 0;
     this.ready = false;
-    this.stdoutBuffer = Buffer9.alloc(0);
+    this.stdoutChunks = [];
+    this.stdoutBytes = 0;
     if (child !== void 0 && child.exitCode === null && child.signalCode === null && !child.killed) {
       child.stdout.removeAllListeners("data");
       child.stderr.removeAllListeners("data");
@@ -111332,7 +111920,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
   }
   async stopChildProcess(child) {
     if (!canSignalChild(child)) return;
-    await new Promise((resolve13) => {
+    await new Promise((resolve14) => {
       let settled = false;
       const finish = () => {
         if (settled) return;
@@ -111340,7 +111928,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
         clearTimeout(sigkillTimer);
         clearTimeout(fallbackTimer);
         child.removeListener("exit", onExit);
-        resolve13();
+        resolve14();
       };
       const onExit = () => finish();
       const sigkillTimer = setTimeout(() => {
@@ -111386,7 +111974,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     const inFlightStart = this.startPromise;
     const child = this.process;
     this.process = void 0;
-    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve13) => {
+    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve14) => {
       const timer2 = setTimeout(() => {
         if (canSignalChild(child)) {
           try {
@@ -111394,18 +111982,18 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
           } catch {
           }
         }
-        resolve13();
+        resolve14();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve13();
+        resolve14();
       });
       try {
         child.kill("SIGTERM");
       } catch {
         clearTimeout(timer2);
-        resolve13();
+        resolve14();
       }
     });
     await Promise.all([this.stopPending, childExit, inFlightStart?.catch(() => void 0)]);
@@ -111456,13 +112044,14 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
     }
     this.process = child;
-    this.stdoutBuffer = Buffer9.alloc(0);
+    this.stdoutChunks = [];
+    this.stdoutBytes = 0;
     this.stderrBytes = 0;
     let streamFailure;
     let initResolved = false;
     let rejectInit;
     let onAbort;
-    const initPromise = new Promise((resolve13, reject) => {
+    const initPromise = new Promise((resolve14, reject) => {
       rejectInit = reject;
       const timer2 = setTimeout(() => {
         if (!initResolved) {
@@ -111491,14 +112080,14 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
               this.activeConversationId = conversationId;
               this.attachWatcher(conversationId);
             }
-            resolve13();
+            resolve14();
           }
         });
       };
       child.stdout.on("data", (chunk) => {
         if (this.process !== child) return;
         try {
-          const bytes = Buffer9.isBuffer(chunk) ? chunk : Buffer9.from(chunk);
+          const bytes = Buffer8.isBuffer(chunk) ? chunk : Buffer8.from(chunk);
           if (!initResolved) checkInit(bytes);
           else this.consumeStdout(bytes);
         } catch (error62) {
@@ -111508,7 +112097,8 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
           rejectInit?.(error62);
           this.ready = false;
           this.process = void 0;
-          this.stdoutBuffer = Buffer9.alloc(0);
+          this.stdoutChunks = [];
+          this.stdoutBytes = 0;
           this.watcher?.stop();
           this.watcher = void 0;
           if (this.currentPromptPending) {
@@ -111530,7 +112120,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       });
     });
     child.stderr.on("data", (chunk) => {
-      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES3, this.stderrBytes + Buffer9.byteLength(chunk));
+      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES3, this.stderrBytes + Buffer8.byteLength(chunk));
     });
     child.on("error", (error62) => {
       if (this.process !== child) return;
@@ -111588,7 +112178,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     }
     const selected = this.selections.get(sessionId);
     if (selected) this.emitNotification("session/update", { sessionId, update: { sessionUpdate: "model_selection", selected } });
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve14, reject) => {
       const timer2 = setTimeout(() => {
         if (this.currentPromptPending) {
           this.currentPromptPending = void 0;
@@ -111596,12 +112186,12 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
         }
       }, timeoutMs);
       timer2.unref?.();
-      this.currentPromptPending = { sessionId, resolve: resolve13, reject, timer: timer2 };
+      this.currentPromptPending = { sessionId, resolve: resolve14, reject, timer: timer2 };
       const payload = {
         event: "user",
         message: { content: promptText }
       };
-      const data2 = Buffer9.from(`${JSON.stringify(payload)}
+      const data2 = Buffer8.from(`${JSON.stringify(payload)}
 `, "utf8");
       this.process?.stdin.write(data2);
     });
@@ -111633,15 +112223,39 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     watcher.start();
   }
   consumeStdout(chunk, onRawEvent) {
-    if (this.stdoutBuffer.length + chunk.length > MAX_ACP_LINE_BYTES2) {
-      throw new AntigravityAcpError("ANTIGRAVITY_RESPONSE_TOO_LARGE", "Antigravity ACP emitted an oversized JSONL message.");
-    }
-    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer9.concat([this.stdoutBuffer, chunk]);
-    while (true) {
-      const newlineIndex = this.stdoutBuffer.indexOf(10);
-      if (newlineIndex === -1) break;
-      const line = this.stdoutBuffer.subarray(0, newlineIndex).toString("utf8").trim();
-      this.stdoutBuffer = this.stdoutBuffer.subarray(newlineIndex + 1);
+    if (chunk.length === 0) return;
+    let offset2 = 0;
+    while (offset2 < chunk.length) {
+      const newlineIndex = chunk.indexOf(10, offset2);
+      if (newlineIndex === -1) {
+        const tail = offset2 === 0 ? chunk : chunk.subarray(offset2);
+        if (this.stdoutBytes + tail.length > MAX_ACP_LINE_BYTES2) {
+          this.stdoutChunks = [];
+          this.stdoutBytes = 0;
+          throw new AntigravityAcpError("ANTIGRAVITY_RESPONSE_TOO_LARGE", "Antigravity ACP emitted an oversized JSONL message.");
+        }
+        this.stdoutChunks.push(tail);
+        this.stdoutBytes += tail.length;
+        return;
+      }
+      const segment = chunk.subarray(offset2, newlineIndex);
+      const lineLength = this.stdoutBytes + segment.length;
+      if (lineLength > MAX_ACP_LINE_BYTES2) {
+        this.stdoutChunks = [];
+        this.stdoutBytes = 0;
+        throw new AntigravityAcpError("ANTIGRAVITY_RESPONSE_TOO_LARGE", "Antigravity ACP emitted an oversized JSONL message.");
+      }
+      let lineBuf;
+      if (this.stdoutChunks.length === 0) {
+        lineBuf = segment;
+      } else {
+        if (segment.length > 0) this.stdoutChunks.push(segment);
+        lineBuf = Buffer8.concat(this.stdoutChunks, lineLength);
+        this.stdoutChunks = [];
+        this.stdoutBytes = 0;
+      }
+      offset2 = newlineIndex + 1;
+      const line = lineBuf.toString("utf8").trim();
       if (line === "") continue;
       try {
         const parsed = JSON.parse(line);
@@ -111833,7 +112447,7 @@ var AntigravityNativeAcpClient = class extends ClaudeAcpClient {
 };
 
 // packages/plugin/src/acp/adapters/opencode-process.ts
-import { Buffer as Buffer10 } from "node:buffer";
+import { Buffer as Buffer9 } from "node:buffer";
 import { realpath as realpath8 } from "node:fs/promises";
 
 // packages/plugin/src/acp/adapters/opencode-native-api.ts
@@ -111965,12 +112579,12 @@ function isNativeRecord(value) {
 }
 async function opencodeLoopbackPort() {
   const server = createServer3();
-  await new Promise((resolve13, reject) => {
+  await new Promise((resolve14, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve13());
+    server.listen(0, "127.0.0.1", () => resolve14());
   });
   const address2 = server.address();
-  await new Promise((resolve13, reject) => server.close((error62) => error62 ? reject(error62) : resolve13()));
+  await new Promise((resolve14, reject) => server.close((error62) => error62 ? reject(error62) : resolve14()));
   if (!address2 || typeof address2 === "string") throw unavailable();
   return address2.port;
 }
@@ -112019,10 +112633,23 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
   startPromise;
   closePromise;
   cachedNativeApiSupported;
-  historyBusy = false;
-  historyStop;
-  prewarmedHistory;
-  retiringHistoryStops = /* @__PURE__ */ new Set();
+  historyPool = new AcpHistoryReaderPool({
+    backend: () => "opencode",
+    label: () => "OpenCode",
+    logger: () => this.logger,
+    isClosed: () => this.closed,
+    isReady: () => this.isReady(),
+    canPrewarm: () => !this.options.historyReader,
+    createClient: () => new _OpencodeAcpClient(this.binary, this.logger, this.spawnAcp, {
+      ...this.options,
+      historyReader: true,
+      ...this.cachedNativeApiSupported === void 0 ? {} : { nativeApiSupported: this.cachedNativeApiSupported }
+    }),
+    maxRetiringStops: 2,
+    createClosedError: (duringLoad) => new OpencodeAcpError("OPENCODE_CLOSED", duringLoad ? "OpenCode ACP was closed." : "The OpenCode domain is closed."),
+    createBusyError: () => new OpencodeAcpError("OPENCODE_HISTORY_BUSY", "An OpenCode history read is already in progress."),
+    createOverflowError: () => new OpencodeAcpError("OPENCODE_HISTORY_TOO_LARGE", "OpenCode history exceeds the transfer limit.")
+  });
   startupAbort = new AbortController();
   nativeApi;
   archivedSessions = /* @__PURE__ */ new Set();
@@ -112096,149 +112723,10 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
    */
   /** Keeps at most one warm idle history reader ready for the next `history()` call. */
   prewarmHistory() {
-    if (this.options.historyReader || this.closed || !this.isReady() || this.prewarmedHistory !== void 0 || this.retiringHistoryStops.size >= 2) return;
-    const client = new _OpencodeAcpClient(this.binary, this.logger, this.spawnAcp, {
-      ...this.options,
-      historyReader: true,
-      ...this.cachedNativeApiSupported === void 0 ? {} : { nativeApiSupported: this.cachedNativeApiSupported }
-    });
-    const timer2 = setTimeout(() => {
-      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory();
-    }, 6e4);
-    timer2.unref?.();
-    const entry = {
-      client,
-      ready: Promise.resolve(false),
-      timer: timer2,
-      unavailable: false
-    };
-    client.onUnavailable(() => {
-      entry.unavailable = true;
-      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory();
-    });
-    entry.ready = client.start().then(
-      () => !entry.unavailable && !this.closed && client.isReady(),
-      () => {
-        entry.unavailable = true;
-        if (this.prewarmedHistory === entry) this.discardPrewarmedHistory();
-        return false;
-      }
-    );
-    this.prewarmedHistory = entry;
-  }
-  claimPrewarmedHistory() {
-    const entry = this.prewarmedHistory;
-    if (!entry) return void 0;
-    this.prewarmedHistory = void 0;
-    clearTimeout(entry.timer);
-    return entry;
-  }
-  discardPrewarmedHistory() {
-    const entry = this.claimPrewarmedHistory();
-    if (!entry) return;
-    entry.unavailable = true;
-    this.retireHistoryStop(() => entry.client.close());
-  }
-  retireHistoryStop(stop) {
-    const promise2 = stop().catch(() => void 0).finally(() => {
-      this.retiringHistoryStops.delete(promise2);
-    });
-    this.retiringHistoryStops.add(promise2);
+    this.historyPool.prewarm();
   }
   async history(sessionId, cwd2, signal) {
-    signal?.throwIfAborted();
-    if (this.closed) throw new OpencodeAcpError("OPENCODE_CLOSED", "The OpenCode domain is closed.");
-    if (this.historyBusy) throw new OpencodeAcpError("OPENCODE_HISTORY_BUSY", "An OpenCode history read is already in progress.");
-    this.historyBusy = true;
-    let currentStop;
-    const makeStop = (target3) => {
-      let stopping;
-      return () => stopping ??= target3.close();
-    };
-    const onAbort = () => {
-      void currentStop?.().catch(() => void 0);
-    };
-    this.historyStop = () => currentStop?.() ?? Promise.resolve();
-    const accumulator = new AcpHistoryAccumulator(sessionId, "opencode", acpHistoryLimitsForBackend("opencode"));
-    let rawBytes = 0;
-    let rawCount = 0;
-    let overflow = false;
-    let unsubscribe;
-    signal?.addEventListener("abort", onAbort, { once: true });
-    try {
-      while (this.retiringHistoryStops.size >= 2) {
-        await Promise.race(this.retiringHistoryStops);
-        signal?.throwIfAborted();
-        if (this.closed) throw new OpencodeAcpError("OPENCODE_CLOSED", "OpenCode ACP was closed.");
-      }
-      let client;
-      const claimed = this.claimPrewarmedHistory();
-      if (claimed) {
-        currentStop = makeStop(claimed.client);
-        const ok4 = await claimed.ready;
-        signal?.throwIfAborted();
-        if (this.closed) throw new OpencodeAcpError("OPENCODE_CLOSED", "OpenCode ACP was closed.");
-        if (ok4 && !claimed.unavailable && claimed.client.isReady()) {
-          client = claimed.client;
-        } else {
-          this.retireHistoryStop(currentStop);
-          currentStop = void 0;
-        }
-      }
-      if (!client) {
-        const fresh = new _OpencodeAcpClient(this.binary, this.logger, this.spawnAcp, {
-          ...this.options,
-          historyReader: true,
-          ...this.cachedNativeApiSupported === void 0 ? {} : { nativeApiSupported: this.cachedNativeApiSupported }
-        });
-        currentStop = makeStop(fresh);
-        await fresh.start();
-        signal?.throwIfAborted();
-        if (this.closed) throw new OpencodeAcpError("OPENCODE_CLOSED", "OpenCode ACP was closed.");
-        client = fresh;
-      }
-      const reader = client;
-      const stopReader = currentStop;
-      unsubscribe = reader.onInbound((message) => {
-        if (message.kind === "request") {
-          void reader.respondError(message.id, -32601, "History reader does not support requests.").catch(() => void 0);
-          return;
-        }
-        if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
-        rawCount++;
-        rawBytes += Buffer10.byteLength(JSON.stringify(message));
-        if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || !accumulator.push(message)) {
-          overflow = true;
-          void stopReader().catch(() => void 0);
-        }
-      });
-      await reader.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
-      signal?.throwIfAborted();
-      if (this.closed) throw new OpencodeAcpError("OPENCODE_CLOSED", "OpenCode ACP was closed.");
-      if (overflow) throw new OpencodeAcpError("OPENCODE_HISTORY_TOO_LARGE", "OpenCode history exceeds the transfer limit.");
-      const folded = accumulator.finish();
-      if (folded.overflow) throw new OpencodeAcpError("OPENCODE_HISTORY_TOO_LARGE", "OpenCode history exceeds the transfer limit.");
-      if (folded.truncated) {
-        this.logger?.info("OpenCode history truncated to recent turns within transfer budget", {
-          retainedEvents: folded.events.length
-        });
-      }
-      return folded.events;
-    } catch (error62) {
-      signal?.throwIfAborted();
-      if (overflow) throw new OpencodeAcpError("OPENCODE_HISTORY_TOO_LARGE", "OpenCode history exceeds the transfer limit.");
-      throw error62;
-    } finally {
-      signal?.removeEventListener("abort", onAbort);
-      unsubscribe?.();
-      const stop = currentStop;
-      try {
-        if (stop) this.retireHistoryStop(stop);
-      } finally {
-        this.historyStop = void 0;
-        this.historyBusy = false;
-      }
-    }
+    return this.historyPool.read(sessionId, cwd2, signal);
   }
   models = /* @__PURE__ */ new Map();
   loads = /* @__PURE__ */ new Map();
@@ -112425,13 +112913,12 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     this.ready = false;
     this.models.clear();
     this.nativeApi?.close();
-    this.discardPrewarmedHistory();
     this.rpc.failPending(new OpencodeAcpError("OPENCODE_CLOSED", "OpenCode ACP was closed."));
     const inFlightStart = this.startPromise;
-    const history2 = this.historyStop?.();
+    const historyClose = this.historyPool.closeAll();
     const child = this.process;
     this.process = void 0;
-    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve13) => {
+    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve14) => {
       const timer2 = setTimeout(() => {
         if (canSignalChild(child)) {
           try {
@@ -112439,21 +112926,21 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
           } catch {
           }
         }
-        resolve13();
+        resolve14();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve13();
+        resolve14();
       });
       try {
         child.kill("SIGTERM");
       } catch {
         clearTimeout(timer2);
-        resolve13();
+        resolve14();
       }
     });
-    await Promise.all([history2, childExit, ...this.retiringHistoryStops, inFlightStart?.catch(() => void 0)]);
+    await Promise.all([historyClose, childExit, inFlightStart?.catch(() => void 0)]);
   }
   async startOnce() {
     if (this.process !== void 0) {
@@ -112515,11 +113002,11 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     this.rpc.resetBuffer();
     this.stderrBytes = 0;
     child.stdout.on("data", (chunk) => {
-      if (this.process === child) this.rpc.consumeStdout(Buffer10.from(chunk));
+      if (this.process === child) this.rpc.consumeStdout(Buffer9.from(chunk));
     });
     child.stderr.on("data", (chunk) => {
       if (this.process !== child) return;
-      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES4, this.stderrBytes + Buffer10.byteLength(chunk));
+      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES4, this.stderrBytes + Buffer9.byteLength(chunk));
     });
     child.on("error", (error62) => {
       if (this.process === child) this.handleProcessFailure("OPENCODE_BINARY_UNAVAILABLE", error62);
@@ -112531,7 +113018,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
       this.nativeApi?.close();
       this.nativeApi = void 0;
       this.models.clear();
-      void this.historyStop?.().catch(() => void 0);
+      void this.historyPool.stopActive()?.catch(() => void 0);
       this.rpc.failPending(new OpencodeAcpError("OPENCODE_ACP_EXITED", "OpenCode ACP exited unexpectedly."));
       if (!this.closed) {
         this.logger?.warn("OpenCode ACP exited", {
@@ -112592,7 +113079,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     this.publish(inbound);
   }
   handleProcessFailure(code, cause) {
-    void this.historyStop?.().catch(() => void 0);
+    void this.historyPool.stopActive()?.catch(() => void 0);
     this.nativeApi?.close();
     this.nativeApi = void 0;
     this.ready = false;
@@ -112610,7 +113097,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     if (!this.closed) this.notifyUnavailable(code);
   }
   notifyUnavailable(code) {
-    this.discardPrewarmedHistory();
+    this.historyPool.discardPrewarmed();
     if (this.failureNotified) return;
     this.failureNotified = true;
     for (const handler of this.unavailableHandlers) handler(code);
@@ -112706,9 +113193,9 @@ function isRecord25(value) {
 }
 
 // packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts
-import { Buffer as Buffer11 } from "node:buffer";
+import { Buffer as Buffer10 } from "node:buffer";
 import { promises as fs3 } from "node:fs";
-import { isAbsolute as isAbsolute8, join as join14, relative as relative5, resolve as resolve8, sep as sep4 } from "node:path";
+import { isAbsolute as isAbsolute8, join as join14, relative as relative5, resolve as resolve9, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 import { homedir as homedir5 } from "node:os";
 import { createRequire as createRequire2 } from "node:module";
@@ -112724,7 +113211,7 @@ async function readFirstLine(handle) {
   const chunks = [];
   let totalBytes = 0;
   while (totalBytes <= MAX_FIRST_LINE_BYTES) {
-    const chunk = Buffer11.allocUnsafe(FIRST_LINE_CHUNK_BYTES);
+    const chunk = Buffer10.allocUnsafe(FIRST_LINE_CHUNK_BYTES);
     const { bytesRead } = await handle.read(chunk, 0, chunk.length, totalBytes);
     if (bytesRead === 0) break;
     const slice = chunk.subarray(0, bytesRead);
@@ -112733,13 +113220,13 @@ async function readFirstLine(handle) {
       const lineBytes = totalBytes + newlineIndex;
       if (lineBytes > MAX_FIRST_LINE_BYTES) return void 0;
       chunks.push(slice.subarray(0, newlineIndex));
-      return Buffer11.concat(chunks, lineBytes).toString("utf-8");
+      return Buffer10.concat(chunks, lineBytes).toString("utf-8");
     }
     totalBytes += bytesRead;
     if (totalBytes > MAX_FIRST_LINE_BYTES) return void 0;
     chunks.push(slice);
   }
-  return totalBytes > 0 ? Buffer11.concat(chunks, totalBytes).toString("utf-8") : void 0;
+  return totalBytes > 0 ? Buffer10.concat(chunks, totalBytes).toString("utf-8") : void 0;
 }
 function cleanUserPrompt(raw) {
   if (!raw) return "";
@@ -112764,7 +113251,7 @@ async function alignReverseScanEnd(handle, fileSize, beforeSeq, maxLineBytes, si
   if (cursorByte >= fileSize) return fileSize;
   let atLineStart = cursorByte === 0;
   if (!atLineStart) {
-    const prevByte = Buffer11.allocUnsafe(1);
+    const prevByte = Buffer10.allocUnsafe(1);
     const read = await readExact(handle, prevByte, cursorByte - 1, 1);
     atLineStart = read === 1 && prevByte[0] === 10;
   }
@@ -112776,7 +113263,7 @@ async function alignReverseScanEnd(handle, fileSize, beforeSeq, maxLineBytes, si
   while (pos < fileSize) {
     signal?.throwIfAborted();
     const chunkLen = Math.min(REVERSE_CHUNK_BYTES, fileSize - pos);
-    const chunk = Buffer11.allocUnsafe(chunkLen);
+    const chunk = Buffer10.allocUnsafe(chunkLen);
     const read = await readExact(handle, chunk, pos, chunkLen);
     if (read === 0) break;
     const slice = chunk.subarray(0, read);
@@ -112803,7 +113290,7 @@ async function* readLinesReverse(handle, endOffset, maxLineBytes, signal) {
     signal?.throwIfAborted();
     const readStart = Math.max(0, pos - REVERSE_CHUNK_BYTES);
     const chunkLen = pos - readStart;
-    const chunk = Buffer11.allocUnsafe(chunkLen);
+    const chunk = Buffer10.allocUnsafe(chunkLen);
     const read = await readExact(handle, chunk, readStart, chunkLen);
     if (read === 0) break;
     const slice = chunk.subarray(0, read);
@@ -112816,7 +113303,7 @@ async function* readLinesReverse(handle, endOffset, maxLineBytes, signal) {
         if (tailBytes > maxLineBytes) {
           throw new RpcError("ACP_HISTORY_TOO_LARGE", "Antigravity history exceeds the transfer limit.");
         }
-        if (segment2.length > 0) tailChunks.push(Buffer11.from(segment2));
+        if (segment2.length > 0) tailChunks.push(Buffer10.from(segment2));
         break;
       }
       const segment = slice.subarray(nl + 1, lineEnd);
@@ -112825,7 +113312,7 @@ async function* readLinesReverse(handle, endOffset, maxLineBytes, signal) {
         throw new RpcError("ACP_HISTORY_TOO_LARGE", "Antigravity history exceeds the transfer limit.");
       }
       if (lineBytes > 0) {
-        const text = tailChunks.length === 0 ? segment.toString("utf-8") : Buffer11.concat([segment, ...tailChunks.reverse()], lineBytes).toString("utf-8");
+        const text = tailChunks.length === 0 ? segment.toString("utf-8") : Buffer10.concat([segment, ...tailChunks.reverse()], lineBytes).toString("utf-8");
         yield { offset: readStart + nl + 1, text };
         tailChunks = [];
         tailBytes = 0;
@@ -112835,7 +113322,7 @@ async function* readLinesReverse(handle, endOffset, maxLineBytes, signal) {
     pos = readStart;
   }
   if (tailBytes > 0) {
-    const text = Buffer11.concat(tailChunks.reverse(), tailBytes).toString("utf-8");
+    const text = Buffer10.concat(tailChunks.reverse(), tailBytes).toString("utf-8");
     yield { offset: 0, text };
   }
 }
@@ -113022,7 +113509,7 @@ async function loadTranscriptPage(conversationId, sessionId, options = {}) {
       readImage,
       signal: options.signal
     });
-    if (Buffer11.byteLength(JSON.stringify(events), "utf8") > maxPageBytes) {
+    if (Buffer10.byteLength(JSON.stringify(events), "utf8") > maxPageBytes) {
       throw new RpcError("ACP_HISTORY_TOO_LARGE", "Antigravity history exceeds the transfer limit.");
     }
     const oldestSeq = events[0]?.event.seq;
@@ -113061,7 +113548,7 @@ async function loadTranscriptEvents(conversationId, sessionId, baseDir = join14(
       if (turnEvents.length === 0) return true;
       let turnBytes = 0;
       for (const item of turnEvents) {
-        turnBytes += Buffer11.byteLength(JSON.stringify(item), "utf8") + 1;
+        turnBytes += Buffer10.byteLength(JSON.stringify(item), "utf8") + 1;
       }
       if (retainedTurnsRev.length === 0 && 2 + turnBytes > maxBytes2) {
         throw new RpcError("ACP_HISTORY_TOO_LARGE", "Antigravity history exceeds the transfer limit.");
@@ -113189,7 +113676,7 @@ async function readTranscriptSummary(baseDir, conversationId) {
   }
 }
 async function discoverAntigravitySessions(workspacePath, limit = 30, baseDir = join14(homedir5(), ".gemini/antigravity-cli/brain"), dbPath = join14(homedir5(), ".gemini/antigravity-cli/conversation_summaries.db")) {
-  const requestedWorkspace = workspacePath.trim() === "" ? void 0 : resolve8(workspacePath);
+  const requestedWorkspace = workspacePath.trim() === "" ? void 0 : resolve9(workspacePath);
   try {
     await fs3.stat(dbPath);
     const rows = await querySqliteJson(
@@ -113262,7 +113749,7 @@ function workspaceMatches(rawUris, requestedWorkspace) {
     return Array.isArray(uris) && uris.some((uri) => {
       if (typeof uri !== "string") return false;
       try {
-        return resolve8(fileURLToPath3(uri)) === requestedWorkspace;
+        return resolve9(fileURLToPath3(uri)) === requestedWorkspace;
       } catch {
         return false;
       }
@@ -116190,7 +116677,7 @@ var AcpRemoteGateway = class {
   async listDirectory(path) {
     const home = homedir6();
     const target3 = path.trim() === "~" || path.trim() === "" ? home : path.startsWith("~/") ? join16(home, path.slice(2)) : path;
-    const canonical = await this.requireExistingDirectory(isAbsolute9(target3) ? target3 : resolve9(target3));
+    const canonical = await this.requireExistingDirectory(isAbsolute9(target3) ? target3 : resolve10(target3));
     const names = await readdir5(canonical);
     const entries = [];
     let truncated = false;
@@ -116341,7 +116828,7 @@ function buildCrumbs(path, home) {
       path: current,
       hidden: false
     });
-    const parent = resolve9(current, "..");
+    const parent = resolve10(current, "..");
     if (parent === current) break;
     if (home !== "" && relative6(home, current) === "" && current !== home) break;
     current = parent;
@@ -118284,7 +118771,7 @@ var DshWebLanPeer = class {
         server.close();
         for (const socket of sockets) socket.destroy();
       }, { once: true });
-      await new Promise((resolve13, reject) => {
+      await new Promise((resolve14, reject) => {
         const cancelled = () => reject(new Error("LAN Web closed"));
         signal.addEventListener("abort", cancelled, { once: true });
         server.once("error", (error62) => {
@@ -118292,7 +118779,7 @@ var DshWebLanPeer = class {
         });
         server.listen({ host: address2, port: 0, signal }, () => {
           signal.removeEventListener("abort", cancelled);
-          resolve13();
+          resolve14();
         });
       });
       const bound = server.address();
@@ -118663,7 +119150,7 @@ var LanUploadHost = class {
     const entry = { server, wss, sessionId: p.sessionId, uploadId: p.uploadId, used: false, opened: false, committed: false, disposed: false, queuedBytes: 0, requests: 0 };
     this.entries.add(entry);
     try {
-      await new Promise((resolve13, reject) => {
+      await new Promise((resolve14, reject) => {
         entry.rejectBinding = () => reject(unavailable2());
         server.once("error", reject);
         server.listen(0, p.address, () => {
@@ -118672,7 +119159,7 @@ var LanUploadHost = class {
           if (entry.disposed) {
             server.close();
             reject(unavailable2());
-          } else resolve13();
+          } else resolve14();
         });
       });
       if (!this.live() || entry.disposed) throw unavailable2();
@@ -118747,7 +119234,7 @@ var LanUploadHost = class {
     const send = async (message) => {
       for (const frame of outgoing.encode(encodeMessage(message))) {
         if (!this.live() || entry.disposed || socket.readyState !== import_websocket.default.OPEN) throw unavailable2();
-        await new Promise((resolve13, reject) => socket.send(noise.encrypt(frame), { binary: true }, (error62) => error62 ? reject(error62) : resolve13()));
+        await new Promise((resolve14, reject) => socket.send(noise.encrypt(frame), { binary: true }, (error62) => error62 ? reject(error62) : resolve14()));
       }
     };
     const touch = () => {
@@ -118999,7 +119486,7 @@ var HostPairing = class {
       if (!r.credentials)
         throw new ServerApiError("INVALID_MESSAGE", "Missing Host credentials.", false);
       this.assertHost(r.credentials.device);
-      if (r.credentials.pairingRestricted && !r.credentials.inboundOnly)
+      if (!r.credentials.inboundOnly)
         throw new ServerApiError("DEVICE_SCOPE_REQUIRED", "Paired Host must remain inbound only.", false);
       if (!s.localSaved) {
         await this.adopt(r.credentials, { generation: s.generation, sessionId: s.session.sessionId });
@@ -119196,9 +119683,12 @@ var WorkspaceUploadHost = class {
             throw failure3("METHOD_NOT_FOUND");
         }
       } catch (error62) {
-        const p = scope2.safeParse(input4 && typeof input4 === "object" ? { sessionId: input4.sessionId, uploadId: input4.uploadId } : input4);
-        const upload = p.success ? this.uploads.get(p.data.uploadId) : void 0;
-        if (p.success && upload?.sessionId === p.data.sessionId) await this.discard(p.data.uploadId, upload);
+        const isDuplicateOpen = error62 instanceof RpcError && error62.code === "UPLOAD_ID_IN_USE";
+        if (!isDuplicateOpen) {
+          const p = scope2.safeParse(input4 && typeof input4 === "object" ? { sessionId: input4.sessionId, uploadId: input4.uploadId } : input4);
+          const upload = p.success ? this.uploads.get(p.data.uploadId) : void 0;
+          if (p.success && upload?.sessionId === p.data.sessionId) await this.discard(p.data.uploadId, upload);
+        }
         if (error62 instanceof external_exports.ZodError || error62 instanceof RpcError) throw error62;
         throw failure3("UPLOAD_FAILED");
       }
@@ -119383,11 +119873,19 @@ function failure3(code) {
   return new RpcError(code, "The workspace upload could not be completed.");
 }
 function decodeChunk(value) {
-  const data2 = typeof value === "string" ? Buffer.from(value, "base64") : Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+  let bytes;
+  if (typeof value === "string") {
+    try {
+      bytes = base64ToBytes(value, { canonical: true });
+    } catch {
+      throw failure3("UPLOAD_INVALID_CHUNK");
+    }
+  } else {
+    bytes = value;
+  }
   const limit = typeof value === "string" ? WORKSPACE_UPLOAD_CHUNK : BINARY_UPLOAD_CHUNK_BYTES;
-  if (data2.length === 0 || data2.length > limit) throw failure3("UPLOAD_INVALID_CHUNK");
-  if (typeof value === "string" && data2.toString("base64") !== value) throw failure3("UPLOAD_INVALID_CHUNK");
-  return data2;
+  if (bytes.byteLength === 0 || bytes.byteLength > limit) throw failure3("UPLOAD_INVALID_CHUNK");
+  return Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 function validName(name2) {
   return Buffer.byteLength(name2, "utf8") <= 220 && name2 !== "." && name2 !== ".." && name2.toLowerCase() !== ".git" && !/[/\\\x00-\x1f\x7f<>:"|?*]/u.test(name2) && !/[. ]$/u.test(name2) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(name2) && !name2.startsWith(".dsh-upload-");
@@ -119685,8 +120183,8 @@ var TransportUpgradeHost = class {
     }
     let answerResolve;
     let answerReject;
-    const answerReady = new Promise((resolve13, reject) => {
-      answerResolve = resolve13;
+    const answerReady = new Promise((resolve14, reject) => {
+      answerResolve = resolve14;
       answerReject = reject;
     });
     const rtc = new RtcDataChannelTransport({
@@ -119810,7 +120308,7 @@ var TransportUpgradeHost = class {
         const details2 = await attempt.rtc.connectionDetails().catch(() => void 0);
         verifiedMode = details2?.mode;
         if (verifiedMode !== void 0) break;
-        if (i < 4) await new Promise((resolve13) => setTimeout(resolve13, 40));
+        if (i < 4) await new Promise((resolve14) => setTimeout(resolve14, 40));
       }
       if (this.closed || this.candidate !== attempt) {
         await this.disposeAttempt(attempt, true);
@@ -120572,7 +121070,7 @@ var HostServerConnection = class {
     let invalidControl = false;
     let socketError;
     let messageQueue = Promise.resolve();
-    await new Promise((resolve13, reject) => {
+    await new Promise((resolve14, reject) => {
       let settled = false;
       let closing = false;
       let upgradeTimer;
@@ -120615,7 +121113,7 @@ var HostServerConnection = class {
         const preserve = this.config.reconnect.enabled && !this.stopped && !this.reconnectRequested && (error62 === void 0 ? retainOnClose : isRetryable(error62)) && !invalidControl && !TERMINAL_AUTH_ERRORS.has(this.terminalError ?? "") && [...this.tunnels.values()].some((tunnel) => tunnel.lease?.canDetach());
         const cleanup = preserve ? Promise.all([...this.tunnels.values()].filter((tunnel) => !tunnel.lease?.canDetach()).map((tunnel) => this.dropTunnel(tunnel.connectionId))) : this.dropTunnels();
         const invalidate = reroute || !acknowledged && !this.stopped && error62 !== void 0 ? this.api.forgetHostGateway() : Promise.resolve();
-        void Promise.allSettled([invalidate, cleanup]).finally(() => error62 === void 0 ? resolve13() : reject(error62));
+        void Promise.allSettled([invalidate, cleanup]).finally(() => error62 === void 0 ? resolve14() : reject(error62));
       };
       let forceDrainWake;
       const handleClose = (event2, forced = false) => {
@@ -120637,9 +121135,9 @@ var HostServerConnection = class {
             let drainTimer;
             await Promise.race([
               messageQueue.catch(() => void 0),
-              new Promise((resolve14) => {
-                forceDrainWake = resolve14;
-                drainTimer = setTimeout(resolve14, 50);
+              new Promise((resolve15) => {
+                forceDrainWake = resolve15;
+                drainTimer = setTimeout(resolve15, 50);
               })
             ]);
             if (drainTimer !== void 0) clearTimeout(drainTimer);
@@ -121561,7 +122059,7 @@ var HostServerConnection = class {
     const socket = this.createWebSocket(assignment.relayEndpoint);
     socket.binaryType = "arraybuffer";
     tunnel.dataSocket = socket;
-    const opening = new Promise((resolve13, reject) => {
+    const opening = new Promise((resolve14, reject) => {
       let settled = false;
       const timer2 = setTimeout(() => finish(new Error("Relay data attach timed out")), 15e3);
       const finish = (error62) => {
@@ -121571,7 +122069,7 @@ var HostServerConnection = class {
         if (tunnel.abortDataSocketOpen === abort) tunnel.abortDataSocketOpen = void 0;
         if (tunnel.dataSocketOpening === opening) tunnel.dataSocketOpening = void 0;
         if (error62 === void 0) {
-          resolve13();
+          resolve14();
         } else {
           if (!tunnel.dataReady) this.retireDataSocket(tunnel, socket);
           reject(error62);
@@ -121718,14 +122216,14 @@ var HostServerConnection = class {
   }
   waitBeforeRetry() {
     const delay2 = Math.round(Math.random() * this.config.reconnect.maxDelayMs);
-    return new Promise((resolve13) => {
+    return new Promise((resolve14) => {
       const timer2 = setTimeout(() => {
         this.retryWake = void 0;
-        resolve13();
+        resolve14();
       }, delay2);
       this.retryWake = () => {
         clearTimeout(timer2);
-        resolve13();
+        resolve14();
       };
     });
   }
@@ -121817,28 +122315,32 @@ var ServerNoiseChannel = class {
     return Number(this.tunnel.noise.sendingCounter());
   }
   async upgradeTransport(nextMode, nextTransmit, previousLeg, attemptId = "", disposePreviousLeg, requirePeerCloseBeforeDispose = false) {
-    this.mode = nextMode;
-    this.transmitSequenced = nextTransmit;
-    const endCounter = Number(this.tunnel.noise.sendingCounter());
-    if (previousLeg !== void 0 && disposePreviousLeg !== void 0) {
-      const existing = this.drainingLegs.get(previousLeg);
-      if (existing !== void 0) clearTimeout(existing.timer);
-      const timer2 = setTimeout(() => {
-        const leg = this.drainingLegs.get(previousLeg);
-        if (leg !== void 0) {
-          this.drainingLegs.delete(previousLeg);
-          leg.dispose();
-        }
-      }, DEFAULT_PREVIOUS_LEG_DRAIN_MS);
-      timer2.unref?.();
-      this.drainingLegs.set(previousLeg, {
-        attemptId,
-        endCounter: void 0,
-        requirePeerClose: requirePeerCloseBeforeDispose,
-        timer: timer2,
-        dispose: () => disposePreviousLeg(previousLeg)
-      });
-    }
+    let endCounter = 0;
+    await this.sends.run(0, async () => {
+      if (this.closed) throw new Error("secure channel is closed");
+      this.mode = nextMode;
+      this.transmitSequenced = nextTransmit;
+      endCounter = Number(this.tunnel.noise.sendingCounter());
+      if (previousLeg !== void 0 && disposePreviousLeg !== void 0) {
+        const existing = this.drainingLegs.get(previousLeg);
+        if (existing !== void 0) clearTimeout(existing.timer);
+        const timer2 = setTimeout(() => {
+          const leg = this.drainingLegs.get(previousLeg);
+          if (leg !== void 0) {
+            this.drainingLegs.delete(previousLeg);
+            leg.dispose();
+          }
+        }, DEFAULT_PREVIOUS_LEG_DRAIN_MS);
+        timer2.unref?.();
+        this.drainingLegs.set(previousLeg, {
+          attemptId,
+          endCounter: void 0,
+          requirePeerClose: requirePeerCloseBeforeDispose,
+          timer: timer2,
+          dispose: () => disposePreviousLeg(previousLeg)
+        });
+      }
+    });
     return endCounter;
   }
   releaseDrainingLeg(legKey) {
@@ -122091,12 +122593,12 @@ function closeCode(code) {
 import { randomUUID as randomUUID21 } from "node:crypto";
 import { homedir as homedir10 } from "node:os";
 import { lstat as lstat8, realpath as realpath12, stat as stat13 } from "node:fs/promises";
-import { dirname as dirname12, isAbsolute as isAbsolute12, join as join22, parse as parse6, relative as relative7, resolve as resolve12, sep as sep5 } from "node:path";
+import { dirname as dirname12, isAbsolute as isAbsolute12, join as join22, parse as parse6, relative as relative7, resolve as resolve13, sep as sep5 } from "node:path";
 
 // packages/plugin/src/remote-directory-browser.ts
 import { mkdir as mkdir7, realpath as realpath11, readdir as readdir6, stat as stat12 } from "node:fs/promises";
 import { homedir as homedir9, platform as platform2 } from "node:os";
-import { basename as basename9, dirname as dirname11, isAbsolute as isAbsolute11, join as join21, parse as parse5, resolve as resolve11 } from "node:path";
+import { basename as basename9, dirname as dirname11, isAbsolute as isAbsolute11, join as join21, parse as parse5, resolve as resolve12 } from "node:path";
 var MAX_ENTRIES = 500;
 async function ensureHostWorkspaceDirectory(path) {
   const validPath = await assertAllowedWorkspacePath(path);
@@ -122106,8 +122608,14 @@ async function createHostChildDirectory(parent, name2) {
   if (typeof parent !== "string" || !isAbsolute11(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
     throw new RpcError("INVALID_MESSAGE", "Invalid parent path or folder name.");
   }
+  let target3;
   try {
-    const target3 = join21(await realpath11(parent), name2);
+    target3 = join21(await realpath11(parent), name2);
+  } catch {
+    throw new RpcError("DIRECTORY_CREATE_FAILED", "Could not create the folder.");
+  }
+  await assertAllowedWorkspacePath(target3);
+  try {
     await mkdir7(target3);
     return target3;
   } catch (error62) {
@@ -122117,14 +122625,14 @@ async function createHostChildDirectory(parent, name2) {
 }
 async function listRemoteDirectory(path, signal) {
   signal?.throwIfAborted();
-  const home = resolve11(homedir9());
-  const target3 = path === void 0 || path.trim() === "" ? home : resolve11(path);
+  const home = resolve12(homedir9());
+  const target3 = path === void 0 || path.trim() === "" ? home : resolve12(path);
   if (!isAbsolute11(target3)) throw new Error("The remote directory path must be absolute.");
   const rows = await readdir6(target3, { withFileTypes: true });
   const directories = [];
   for (const row of rows) {
     signal?.throwIfAborted();
-    const child = resolve11(target3, row.name);
+    const child = resolve12(target3, row.name);
     let directory = row.isDirectory();
     if (!directory && row.isSymbolicLink()) directory = await stat12(child).then((value) => value.isDirectory()).catch(() => false);
     if (!directory) continue;
@@ -122149,7 +122657,7 @@ function crumbs(path) {
     current = dirname11(current);
   }
   for (const segment of segments) {
-    current = resolve11(current, segment);
+    current = resolve12(current, segment);
     result.push({ name: segment, path: current, hidden: false });
   }
   return result;
@@ -122644,7 +123152,7 @@ function waitWithSignal(promise2, signal) {
   if (signal.aborted) {
     return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
   }
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve14, reject) => {
     let settled = false;
     const onAbort = () => {
       if (settled) return;
@@ -122657,7 +123165,7 @@ function waitWithSignal(promise2, signal) {
         if (settled) return;
         settled = true;
         signal.removeEventListener("abort", onAbort);
-        resolve13(value);
+        resolve14(value);
       },
       (error62) => {
         if (settled) return;
@@ -123000,6 +123508,9 @@ var HarnessRemoteBridge = class {
         throw new RpcError("PERMISSION_DENIED", "Remote access settings can only be changed locally on the Host.");
       }
       params = { ...params, payload: { args } };
+    }
+    if (params.endpoint === "$events/result") {
+      assertSingleUseApprovalOutcome(params.payload);
     }
     await this.checkPluginManagement(params.endpoint, params.payload);
     const reservation = params.endpoint.startsWith("terminal/") ? this.terminal.check(params.endpoint, params.payload) : void 0;
@@ -123391,12 +123902,12 @@ var HarnessRemoteBridge = class {
     } catch (error62) {
       if (!await this.canUseIdleRemoteEvents(error62, signal)) throw error62;
       yield { type: "ready", clientId: randomUUID21(), host: { home: homedir10() } };
-      await new Promise((resolve13) => {
+      await new Promise((resolve14) => {
         if (signal.aborted) {
-          resolve13();
+          resolve14();
           return;
         }
-        signal.addEventListener("abort", () => resolve13(), { once: true });
+        signal.addEventListener("abort", () => resolve14(), { once: true });
       });
       return;
     }
@@ -123584,8 +124095,8 @@ var HarnessRemoteBridge = class {
     const transferId2 = randomUUID21();
     const totalChunks = Math.ceil(bytes.byteLength / HARNESS_API_TRANSFER_CHUNK_BYTES);
     let finish;
-    const completed = new Promise((resolve13, reject) => {
-      finish = (error62) => error62 === void 0 ? resolve13() : reject(error62);
+    const completed = new Promise((resolve14, reject) => {
+      finish = (error62) => error62 === void 0 ? resolve14() : reject(error62);
     });
     void completed.catch(() => void 0);
     const transfer = this.transfers.registerOutgoing(transferId2, bytes, totalChunks, finish);
@@ -123702,9 +124213,9 @@ var HarnessRemoteBridge = class {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
       const safeBaseRel = await this.verifyWorkspacePathContainment(root2, external?.path ?? rawBaseFile, endpoint, cwd2);
-      const baseCandidate = resolve12(root2, safeBaseRel);
+      const baseCandidate = resolve13(root2, safeBaseRel);
       const baseDir = dirname12(baseCandidate);
-      const targetCandidate = resolve12(baseDir, path);
+      const targetCandidate = resolve13(baseDir, path);
       safeRel = await this.verifyWorkspacePathContainment(root2, targetCandidate, endpoint, cwd2, completeByteRead);
     } else {
       const path = typeof args.path === "string" ? args.path : ".";
@@ -123714,7 +124225,7 @@ var HarnessRemoteBridge = class {
       }
       safeRel = await this.verifyWorkspacePathContainment(root2, external?.path ?? path, endpoint, cwd2, completeByteRead);
     }
-    const verifiedPath = external ? resolve12(root2, safeRel) : safeRel;
+    const verifiedPath = external ? resolve13(root2, safeRel) : safeRel;
     let finalArgs = isRecord32(rootPayload.args) ? { ...rootPayload.args, path: verifiedPath } : { ...rootPayload, path: verifiedPath };
     if (isRecord32(finalArgs.options)) {
       const { baseFile: _baseFile, ...restOptions } = finalArgs.options;
@@ -123783,9 +124294,9 @@ var HarnessRemoteBridge = class {
    * unchanged: the canonical target must stay inside the canonical root.
    */
   async verifyWorkspacePathContainment(root2, path, endpoint, cwd2 = root2, completeByteRead = false) {
-    const supplied = isAbsolute12(path) ? resolve12(path) : resolve12(root2, path);
-    const cwdRelative = relative7(resolve12(cwd2), supplied);
-    const candidate = isAbsolute12(path) && !isPathOutside3(cwdRelative) ? resolve12(root2, cwdRelative) : supplied;
+    const supplied = isAbsolute12(path) ? resolve13(path) : resolve13(root2, path);
+    const cwdRelative = relative7(resolve13(cwd2), supplied);
+    const candidate = isAbsolute12(path) && !isPathOutside3(cwdRelative) ? resolve13(root2, cwdRelative) : supplied;
     if (process.platform === "win32") {
       const rootDrive = parse6(root2).root.toLowerCase();
       const candDrive = parse6(candidate).root.toLowerCase();
@@ -123845,7 +124356,7 @@ var HarnessRemoteBridge = class {
         throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
       }
       const safeRel = canonicalRel === "" ? "." : process.platform === "win32" ? canonicalRel.replaceAll("\\", "/") : canonicalRel;
-      const dispatchedCandidate = resolve12(root2, safeRel);
+      const dispatchedCandidate = resolve13(root2, safeRel);
       const dispatchedCanonical = await realpath12(dispatchedCandidate);
       const dispatchedRel = relative7(root2, dispatchedCanonical);
       if (isPathOutside3(dispatchedRel)) {
@@ -123860,11 +124371,11 @@ var HarnessRemoteBridge = class {
   }
 };
 function journalSessionId(payload) {
-  if (!isPlainRecord4(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "args") || !isPlainRecord4(payload.args)) {
+  if (!isPlainRecord5(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "args") || !isPlainRecord5(payload.args)) {
     return void 0;
   }
   const args = payload.args;
-  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, "request") || !isPlainRecord4(args.request)) {
+  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, "request") || !isPlainRecord5(args.request)) {
     return void 0;
   }
   const address2 = args.request.address;
@@ -124019,7 +124530,9 @@ function isDshV022OrNewer(version2) {
 function isDshV02OrNewer(version2) {
   const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version2?.trim() ?? "");
   if (match === null) return false;
-  return Number(match[1]) === 0 && Number(match[2]) >= 2;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  return major > 0 || major === 0 && minor >= 2;
 }
 function requiresWorkspaceChangePath(version2) {
   const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version2?.trim() ?? "");
@@ -124123,26 +124636,68 @@ async function canonicalRelativeInRoot(root2, target3) {
 async function resolveCanonicalWorkspaceTreePath(root2, candidate) {
   const canonicalRel = await canonicalRelativeInRoot(root2, candidate);
   const safeRel = canonicalRel === "" ? "." : process.platform === "win32" ? canonicalRel.replaceAll("\\", "/") : canonicalRel;
-  await canonicalRelativeInRoot(root2, resolve12(root2, safeRel));
+  await canonicalRelativeInRoot(root2, resolve13(root2, safeRel));
   return safeRel;
 }
-function isPlainRecord4(value) {
+function isPlainRecord5(value) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }
 function parseStrictArgsEnvelope(payload, message) {
-  if (!isPlainRecord4(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "args") || !isPlainRecord4(payload.args)) {
+  if (!isPlainRecord5(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "args") || !isPlainRecord5(payload.args)) {
     throw new RpcError("INVALID_MESSAGE", message);
   }
   return { ...payload.args };
 }
 function parseStrictRequestEnvelope(payload, message) {
   const args = parseStrictArgsEnvelope(payload, message);
-  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, "request") || !isPlainRecord4(args.request)) {
+  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, "request") || !isPlainRecord5(args.request)) {
     throw new RpcError("INVALID_MESSAGE", message);
   }
   return { ...args.request };
+}
+var FORBIDDEN_PERSISTENT_APPROVAL_VALUES = /* @__PURE__ */ new Set([
+  "allow_session",
+  "allow-session",
+  "allow_always",
+  "allow-always",
+  "always",
+  "always_allow",
+  "always-allow",
+  "session"
+]);
+function allRequestArgViews(payload) {
+  const root2 = record13(payload);
+  const args = isRecord32(root2.args) ? root2.args : root2;
+  const views = [args];
+  if (isRecord32(args.request)) views.push(args.request);
+  if (isRecord32(args._request)) views.push(args._request);
+  if (isRecord32(root2.args) && root2 !== args) views.push(root2);
+  return views;
+}
+function assertSingleUseApprovalOutcome(payload) {
+  const inspect = (value, depth) => {
+    if (depth > 4 || value === null || value === void 0) return;
+    if (typeof value === "string") {
+      if (FORBIDDEN_PERSISTENT_APPROVAL_VALUES.has(value.trim().toLowerCase())) {
+        throw new RpcError("PERMISSION_DENIED", "Remote approvals only permit single-use allow or deny decisions.");
+      }
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) inspect(item, depth + 1);
+      return;
+    }
+    if (isRecord32(value)) {
+      for (const key of ["value", "decision", "choice", "action", "scope", "mode", "outcome", "permission"]) {
+        if (Object.hasOwn(value, key)) inspect(value[key], depth + 1);
+      }
+    }
+  };
+  for (const view of allRequestArgViews(payload)) {
+    if (Object.hasOwn(view, "outcome")) inspect(view.outcome, 0);
+  }
 }
 function record13(value) {
   return isRecord32(value) ? value : {};
@@ -124279,8 +124834,8 @@ var RemoteCompactionOperations = class {
   createOperation(params, owner, budgetMs) {
     let resolveCommandSettled = () => {
     };
-    const commandSettled = new Promise((resolve13) => {
-      resolveCommandSettled = resolve13;
+    const commandSettled = new Promise((resolve14) => {
+      resolveCommandSettled = resolve14;
     });
     return {
       operationId: randomUUID23(),
@@ -124614,14 +125169,14 @@ function sanitizeMessage(message) {
   return message.length <= 2e3 ? message : `${message.slice(0, 2e3)}\u2026`;
 }
 function waitWithTimeout(promise2, ms) {
-  return new Promise((resolve13) => {
+  return new Promise((resolve14) => {
     const timer2 = setTimeout(() => {
-      resolve13();
+      resolve14();
     }, ms);
     timer2.unref?.();
     void promise2.finally(() => {
       clearTimeout(timer2);
-      resolve13();
+      resolve14();
     });
   });
 }
@@ -125235,7 +125790,7 @@ var HostPluginRuntime = class {
   async codexCloseStream(input4) {
     const peer = this.localCodexPeer;
     if (peer !== void 0) return peer.closeStream(input4);
-    const streamId = isPlainRecord5(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
+    const streamId = isPlainRecord6(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
     if (streamId === void 0) throw new RpcError("INVALID_MESSAGE", "A Codex stream is required.");
     return { closed: false, streamId };
   }
@@ -125258,7 +125813,7 @@ var HostPluginRuntime = class {
   async acpCloseStream(input4) {
     const peer = this.localAcpPeer;
     if (peer !== void 0) return peer.closeStream(input4);
-    const streamId = isPlainRecord5(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
+    const streamId = isPlainRecord6(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
     if (streamId === void 0) throw new RpcError("INVALID_MESSAGE", "A Cursor stream is required.");
     return { closed: false, streamId };
   }
@@ -125462,7 +126017,7 @@ var HostPluginRuntime = class {
 function shortId4(value) {
   return value.length <= 12 ? value : `${value.slice(0, 8)}\u2026${value.slice(-4)}`;
 }
-function isPlainRecord5(value) {
+function isPlainRecord6(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 async function waitForStartupGrace(startTask, graceMs) {
@@ -125476,16 +126031,16 @@ async function waitForStartupGrace(startTask, graceMs) {
   let timer2;
   let immediate;
   try {
-    return await new Promise((resolve13, reject) => {
+    return await new Promise((resolve14, reject) => {
       timer2 = setTimeout(() => {
         settledByTimer = true;
-        resolve13(true);
+        resolve14(true);
       }, graceMs);
       timer2.unref?.();
       immediate = setImmediate(() => {
         Promise.resolve().then(startTask).then(
           () => {
-            if (!settledByTimer) resolve13(false);
+            if (!settledByTimer) resolve14(false);
           },
           (error62) => {
             if (settledByTimer) return;
@@ -125599,11 +126154,11 @@ function createPluginRouteDispatcher(readConnection, readPort, peer) {
   };
 }
 function withSignal(pending, signal) {
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve14, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     if (signal.aborted) onAbort();
-    void pending.then(resolve13, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    void pending.then(resolve14, reject).finally(() => signal.removeEventListener("abort", onAbort));
   });
 }
 
@@ -125623,7 +126178,7 @@ var workspaceSchema = object5(
   { backend: string8, workspaceId: string8, path: string8, title: string8 },
   ["backend", "workspaceId", "path", "title"]
 );
-function remoteDiscoveryTools(resolve13) {
+function remoteDiscoveryTools(resolve14) {
   const output2 = (schema) => ({
     schema,
     render: (_args, value) => [{ type: "text", text: JSON.stringify(value) }]
@@ -125631,12 +126186,12 @@ function remoteDiscoveryTools(resolve13) {
   const run2 = async (signal, query) => {
     const lifetime2 = AbortSignal.any([signal, AbortSignal.timeout(12e4)]);
     lifetime2.throwIfAborted();
-    const client = resolve13();
+    const client = resolve14();
     if (client === void 0) throw new Error("REMOTE_UNAVAILABLE: Configure Remote and sign in through the local Remote panel first.");
     try {
       const result = await query(client, lifetime2);
       lifetime2.throwIfAborted();
-      if (resolve13() !== client) throw new Error("Remote runtime changed.");
+      if (resolve14() !== client) throw new Error("Remote runtime changed.");
       return result;
     } catch {
       lifetime2.throwIfAborted();
@@ -125686,7 +126241,7 @@ function remoteDiscoveryTools(resolve13) {
     }
   ];
 }
-function remoteSessionTools(resolve13) {
+function remoteSessionTools(resolve14) {
   const target3 = {
     hostId: { ...string8, description: "Exact hostId from remote_list_hosts." },
     backend: { type: "string", enum: ["harness"], description: "This operation requires a native Harness workspace." },
@@ -125780,11 +126335,11 @@ function remoteSessionTools(resolve13) {
       sessionToolInputs[name2].parse(args);
       const signal = AbortSignal.any([exec3.signal, AbortSignal.timeout(name2 === "remote_upload_file" ? 60 * 6e4 : 12e4)]);
       signal.throwIfAborted();
-      const client = resolve13();
+      const client = resolve14();
       if (!client) throw new Error("REMOTE_UNAVAILABLE: Sign in through the local Remote panel.");
       try {
         const result = await client.runSessionTool(name2, args, signal);
-        if (resolve13() !== client) throw new RemoteSessionToolError("REMOTE_AUTHORITY_CHANGED: Inspect remote state; do not replay mutations.");
+        if (resolve14() !== client) throw new RemoteSessionToolError("REMOTE_AUTHORITY_CHANGED: Inspect remote state; do not replay mutations.");
         return result;
       } catch (error62) {
         if (error62 instanceof RemoteSessionToolError) throw error62;
@@ -125793,10 +126348,10 @@ function remoteSessionTools(resolve13) {
     }
   }));
 }
-function installRemoteDiscoveryTools(ctx, resolve13) {
+function installRemoteDiscoveryTools(ctx, resolve14) {
   ctx.inject(["tools"], (toolContext) => {
     const tools = toolContext.get("tools");
-    for (const definition of [...remoteDiscoveryTools(resolve13), ...remoteSessionTools(resolve13)]) {
+    for (const definition of [...remoteDiscoveryTools(resolve14), ...remoteSessionTools(resolve14)]) {
       toolContext.effect(() => tools.register(definition));
     }
   });
@@ -125807,15 +126362,15 @@ var PUMP_KEY = Symbol.for("ds-harness-remote.hmr-safe-settings-pump");
 function createPump() {
   const queue = [];
   let wake;
-  let sleeping = new Promise((resolve13) => {
-    wake = resolve13;
+  let sleeping = new Promise((resolve14) => {
+    wake = resolve14;
   });
   void (async () => {
     for (; ; ) {
       if (queue.length === 0) {
         await sleeping;
-        sleeping = new Promise((resolve13) => {
-          wake = resolve13;
+        sleeping = new Promise((resolve14) => {
+          wake = resolve14;
         });
       }
       const job = queue.shift();
@@ -125829,8 +126384,8 @@ function createPump() {
   })();
   return {
     enqueue(run2) {
-      return new Promise((resolve13, reject) => {
-        queue.push({ run: run2, resolve: resolve13, reject });
+      return new Promise((resolve14, reject) => {
+        queue.push({ run: run2, resolve: resolve14, reject });
         wake();
       });
     }
@@ -125906,18 +126461,18 @@ var PluginUpdateChecker = class {
    * before the mirror is consulted.
    */
   fetchLatestVersion() {
-    return new Promise((resolve13) => {
+    return new Promise((resolve14) => {
       let pending = DIST_TAG_URLS.length;
       let settled = false;
       const settle2 = (latest) => {
         if (settled) return;
         if (latest !== void 0) {
           settled = true;
-          resolve13(latest);
+          resolve14(latest);
           return;
         }
         pending -= 1;
-        if (pending === 0) resolve13(void 0);
+        if (pending === 0) resolve14(void 0);
       };
       if (pending === 0) {
         settle2(void 0);
@@ -126062,10 +126617,10 @@ var LocalPluginUpgrade = class {
     const requestId2 = this.requestId();
     let dispose = () => {
     };
-    const started = new Promise((resolve13) => {
+    const started = new Promise((resolve14) => {
       dispose = this.subscribe((event2) => {
         if (event2.requestId !== requestId2) return;
-        if (event2.step === "removing" || event2.step === "installing") resolve13({ status: "started" });
+        if (event2.step === "removing" || event2.step === "installing") resolve14({ status: "started" });
       });
     });
     try {
@@ -126457,7 +127012,7 @@ function resolveDependencies(input4) {
     stdout: input4.stdout ?? process.stdout,
     stderr: input4.stderr ?? process.stderr,
     now: input4.now ?? Date.now,
-    wait: input4.wait ?? ((milliseconds) => new Promise((resolve13) => setTimeout(resolve13, milliseconds))),
+    wait: input4.wait ?? ((milliseconds) => new Promise((resolve14) => setTimeout(resolve14, milliseconds))),
     renderQr: input4.renderQr ?? renderTerminalQr,
     createIdentityStore: input4.createIdentityStore ?? ((options) => new IdentityStore(options)),
     createHostApi: input4.createHostApi ?? ((serverUrl, store) => new HostServerApi(serverUrl, store))

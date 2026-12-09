@@ -29,8 +29,9 @@ const MAX_ASSEMBLY_AGE_MS = 30_000
 interface Assembly {
   messageId: number
   total: number
+  receivedCount: number
   receivedBytes: number
-  chunks: Uint8Array[]
+  buffer: Uint8Array
   updatedAt: number
 }
 
@@ -46,18 +47,25 @@ export class RtcChunkCodec {
     const messageId = this.nextMessageId
     this.nextMessageId = messageId === 0xffff_ffff ? 1 : messageId + 1
     const total = Math.ceil(data.byteLength / RTC_CHUNK_PAYLOAD_BYTES)
-    const frames: Uint8Array[] = []
+    const frames = new Array<Uint8Array>(total)
     for (let index = 0; index < total; index += 1) {
       const start = index * RTC_CHUNK_PAYLOAD_BYTES
       const chunk = data.subarray(start, Math.min(data.byteLength, start + RTC_CHUNK_PAYLOAD_BYTES))
       const frame = new Uint8Array(RTC_CHUNK_HEADER_BYTES + chunk.byteLength)
-      frame.set(RTC_CHUNK_MAGIC)
-      const view = new DataView(frame.buffer)
-      view.setUint32(4, messageId)
-      view.setUint16(8, index)
-      view.setUint16(10, total)
+      frame[0] = 0x52
+      frame[1] = 0x54
+      frame[2] = 0x43
+      frame[3] = 0x48
+      frame[4] = (messageId >>> 24) & 0xff
+      frame[5] = (messageId >>> 16) & 0xff
+      frame[6] = (messageId >>> 8) & 0xff
+      frame[7] = messageId & 0xff
+      frame[8] = (index >>> 8) & 0xff
+      frame[9] = index & 0xff
+      frame[10] = (total >>> 8) & 0xff
+      frame[11] = total & 0xff
       frame.set(chunk, RTC_CHUNK_HEADER_BYTES)
-      frames.push(frame)
+      frames[index] = frame
     }
     return frames
   }
@@ -70,10 +78,9 @@ export class RtcChunkCodec {
       return frame
     }
     if (frame.byteLength < RTC_CHUNK_HEADER_BYTES) throw new Error('WebRTC transport chunk header is invalid.')
-    const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength)
-    const messageId = view.getUint32(4)
-    const index = view.getUint16(8)
-    const total = view.getUint16(10)
+    const messageId = ((frame[4]! << 24) | (frame[5]! << 16) | (frame[6]! << 8) | frame[7]!) >>> 0
+    const index = (frame[8]! << 8) | frame[9]!
+    const total = (frame[10]! << 8) | frame[11]!
     if (messageId === 0 || total < 2 || total > RTC_CHUNK_MAX_TOTAL || index >= total) {
       throw new Error('WebRTC transport chunk metadata is invalid.')
     }
@@ -84,16 +91,18 @@ export class RtcChunkCodec {
       throw new Error('WebRTC transport chunk length is invalid.')
     }
 
-    this.pruneStale()
+    const now = Date.now()
+    if (this.assemblies.size > 0) this.pruneStale(now)
     let assembly = this.assemblies.get(messageId)
     if (assembly === undefined) {
       if (index !== 0 || this.assemblies.size >= MAX_IN_FLIGHT_MESSAGES) {
         throw new Error('WebRTC transport chunk sequence is invalid.')
       }
-      assembly = { messageId, total, receivedBytes: 0, chunks: [], updatedAt: Date.now() }
+      const maxBytes = Math.min(RTC_CHUNK_MAX_MESSAGE_BYTES, total * RTC_CHUNK_PAYLOAD_BYTES)
+      assembly = { messageId, total, receivedCount: 0, receivedBytes: 0, buffer: new Uint8Array(maxBytes), updatedAt: now }
       this.assemblies.set(messageId, assembly)
     }
-    if (assembly.total !== total || index !== assembly.chunks.length) {
+    if (assembly.total !== total || index !== assembly.receivedCount) {
       this.assemblies.delete(messageId)
       throw new Error('WebRTC transport chunk sequence is invalid.')
     }
@@ -102,18 +111,15 @@ export class RtcChunkCodec {
       this.assemblies.delete(messageId)
       throw new Error('WebRTC transport message exceeds the reassembly limit.')
     }
-    assembly.chunks.push(Uint8Array.from(chunk))
+    assembly.buffer.set(chunk, assembly.receivedBytes)
     assembly.receivedBytes = receivedBytes
-    assembly.updatedAt = Date.now()
-    if (assembly.chunks.length < total) return undefined
+    assembly.receivedCount += 1
+    assembly.updatedAt = now
+    if (assembly.receivedCount < total) return undefined
     this.assemblies.delete(messageId)
-    const message = new Uint8Array(assembly.receivedBytes)
-    let offset = 0
-    for (const part of assembly.chunks) {
-      message.set(part, offset)
-      offset += part.byteLength
-    }
-    return message
+    return assembly.receivedBytes === assembly.buffer.byteLength
+      ? assembly.buffer
+      : assembly.buffer.subarray(0, assembly.receivedBytes)
   }
 
   reset(): void {
@@ -121,8 +127,7 @@ export class RtcChunkCodec {
     this.assemblies.clear()
   }
 
-  private pruneStale(): void {
-    const now = Date.now()
+  private pruneStale(now: number): void {
     for (const [messageId, assembly] of this.assemblies) {
       if (now - assembly.updatedAt > MAX_ASSEMBLY_AGE_MS) this.assemblies.delete(messageId)
     }
@@ -130,9 +135,9 @@ export class RtcChunkCodec {
 }
 
 function isChunk(frame: Uint8Array): boolean {
-  if (frame.byteLength < RTC_CHUNK_MAGIC.byteLength) return false
-  for (let index = 0; index < RTC_CHUNK_MAGIC.byteLength; index += 1) {
-    if (frame[index] !== RTC_CHUNK_MAGIC[index]) return false
-  }
-  return true
+  return frame.byteLength >= 4
+    && frame[0] === 0x52
+    && frame[1] === 0x54
+    && frame[2] === 0x43
+    && frame[3] === 0x48
 }
