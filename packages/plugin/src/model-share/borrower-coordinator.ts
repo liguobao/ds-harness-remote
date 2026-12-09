@@ -19,6 +19,15 @@ import type { BorrowTransport } from './adapter.js'
 /** The slice of `ClientModeRuntime` this coordinator drives. */
 export interface BorrowClient {
   createModelShareTransport(hostId: string, hostName: string): BorrowTransport
+  /**
+   * Resolve a device's current display name.
+   *
+   * The Remote device directory is the source of truth, so borrowed model
+   * labels match what the settings page shows. Returns `undefined` when the
+   * name is not known — discovery disabled, offline and never cached — and the
+   * caller falls back to whatever the policy last cached.
+   */
+  deviceName?(deviceId: string): Promise<string | undefined>
 }
 
 export interface BorrowerCoordinatorOptions {
@@ -91,12 +100,20 @@ export class BorrowerCoordinator {
     const now = Date.now()
     const statuses = new Map(this.borrower.describeBorrower().map(entry => [entry.hostId, entry]))
     const tasks: Promise<void>[] = []
+    // Names resolved this round, so the policy cache can be brought up to date
+    // in one write at the end instead of one write per device.
+    const renamed = new Map<string, string>()
     for (const [hostId, source] of Object.entries(policy.sources)) {
       if (!source.enabled) continue
       const lastOk = statuses.get(hostId)?.outcome !== 'failed'
       if (!force && !modelShareSyncDue(this.lastSyncAt.get(hostId), lastOk, now)) continue
       this.lastSyncAt.set(hostId, now)
-      const deviceName = source.hostName ?? hostId
+      // Prefer the device directory over the cached policy name: the borrower
+      // shows "device / model", and that device label must match what the
+      // Remote settings page shows for the same machine.
+      const resolved = await this.options.client.deviceName?.(hostId).catch(() => undefined)
+      const deviceName = resolved ?? source.hostName ?? hostId
+      if (resolved !== undefined && resolved !== source.hostName) renamed.set(hostId, resolved)
       let transport = this.transports.get(hostId)
       if (transport === undefined) {
         transport = this.options.client.createModelShareTransport(hostId, deviceName)
@@ -113,6 +130,26 @@ export class BorrowerCoordinator {
       }))
     }
     await Promise.all(tasks)
+
+    // Persist the names the directory reported. Without this the cached label
+    // would keep the name a device had when the source was first enabled, which
+    // is what made a renamed device look like a different, offline machine.
+    if (renamed.size > 0) {
+      try {
+        await this.options.store.update(current => {
+          const sources = { ...current.borrower.sources }
+          for (const [hostId, name] of renamed) {
+            const existing = sources[hostId]
+            // Skip if the source vanished or changed while syncing.
+            if (existing === undefined || existing.hostName === name) continue
+            sources[hostId] = { ...existing, hostName: name }
+          }
+          return { ...current, borrower: { sources } }
+        })
+      } catch {
+        // A failed cache write only costs a stale label until the next sync.
+      }
+    }
   }
 
   /** Refresh one Host immediately, collapsing concurrent stale signals. */

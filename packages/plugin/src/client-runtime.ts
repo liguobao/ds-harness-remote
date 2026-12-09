@@ -225,6 +225,28 @@ export class ClientModeRuntime {
   modelShareImageReader?: (ref: { attachmentId: string; mediaType?: string }, signal?: AbortSignal) =>
     Promise<{ ref: { mediaType: string }; data: Uint8Array }>
 
+  /**
+   * Current display name of one device, as the Remote UI shows it.
+   *
+   * Connected peers are answered from the host status without a network round
+   * trip; otherwise the device directory is asked once. Returns `undefined`
+   * rather than a placeholder so the caller keeps its own fallback — a wrong
+   * name is worse than a cached one.
+   */
+  async deviceName(deviceId: string): Promise<string | undefined> {
+    const connected = this.host?.hostStatus().connectedClients?.find(peer => peer.deviceId === deviceId)
+    if (connected?.name !== undefined && connected.name.trim() !== '') return connected.name
+    try {
+      const devices = await this.devices()
+      const match = devices.find(device => device.deviceId === deviceId)
+      return match?.name !== undefined && match.name.trim() !== '' ? match.name : undefined
+    } catch {
+      // Discovery can be disabled or the Server unreachable; the caller falls
+      // back to the name cached in the borrow policy.
+      return undefined
+    }
+  }
+
   createModelShareTransport(hostId: string, hostName: string): BorrowTransport {
     let held: { remote: ConnectedRemote; controller: AbortController; unsubscribeDrop: () => void } | undefined
     let acquiring: { promise: Promise<{ remote: ConnectedRemote; signal: AbortSignal }>; controller: AbortController } | undefined

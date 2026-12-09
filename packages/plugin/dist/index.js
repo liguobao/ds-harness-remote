@@ -101769,12 +101769,15 @@ var BorrowerCoordinator = class {
     const now = Date.now();
     const statuses = new Map(this.borrower.describeBorrower().map((entry) => [entry.hostId, entry]));
     const tasks = [];
+    const renamed = /* @__PURE__ */ new Map();
     for (const [hostId, source] of Object.entries(policy.sources)) {
       if (!source.enabled) continue;
       const lastOk = statuses.get(hostId)?.outcome !== "failed";
       if (!force && !modelShareSyncDue(this.lastSyncAt.get(hostId), lastOk, now)) continue;
       this.lastSyncAt.set(hostId, now);
-      const deviceName = source.hostName ?? hostId;
+      const resolved = await this.options.client.deviceName?.(hostId).catch(() => void 0);
+      const deviceName = resolved ?? source.hostName ?? hostId;
+      if (resolved !== void 0 && resolved !== source.hostName) renamed.set(hostId, resolved);
       let transport = this.transports.get(hostId);
       if (transport === void 0) {
         transport = this.options.client.createModelShareTransport(hostId, deviceName);
@@ -101791,6 +101794,20 @@ var BorrowerCoordinator = class {
       }));
     }
     await Promise.all(tasks);
+    if (renamed.size > 0) {
+      try {
+        await this.options.store.update((current) => {
+          const sources = { ...current.borrower.sources };
+          for (const [hostId, name2] of renamed) {
+            const existing = sources[hostId];
+            if (existing === void 0 || existing.hostName === name2) continue;
+            sources[hostId] = { ...existing, hostName: name2 };
+          }
+          return { ...current, borrower: { sources } };
+        });
+      } catch {
+      }
+    }
   }
   /** Refresh one Host immediately, collapsing concurrent stale signals. */
   resyncStale(hostId) {
@@ -102104,6 +102121,25 @@ var ClientModeRuntime = class {
    * Injected by the plugin runtime, which can reach the ttachments service.
    */
   modelShareImageReader;
+  /**
+   * Current display name of one device, as the Remote UI shows it.
+   *
+   * Connected peers are answered from the host status without a network round
+   * trip; otherwise the device directory is asked once. Returns `undefined`
+   * rather than a placeholder so the caller keeps its own fallback — a wrong
+   * name is worse than a cached one.
+   */
+  async deviceName(deviceId) {
+    const connected = this.host?.hostStatus().connectedClients?.find((peer) => peer.deviceId === deviceId);
+    if (connected?.name !== void 0 && connected.name.trim() !== "") return connected.name;
+    try {
+      const devices = await this.devices();
+      const match = devices.find((device) => device.deviceId === deviceId);
+      return match?.name !== void 0 && match.name.trim() !== "" ? match.name : void 0;
+    } catch {
+      return void 0;
+    }
+  }
   createModelShareTransport(hostId, hostName) {
     let held;
     let acquiring;
@@ -123568,39 +123604,62 @@ var PluginControlRuntime = class {
     return binding;
   }
   /** Collect the device roster without letting an authorization failure break the page. */
+  /**
+   * Peers shown in the model-sharing settings.
+   *
+   * One row per device id, and every field comes from the most authoritative
+   * source available for that device. Two rules matter here:
+   *
+   * - **Names are replaced, never kept.** A live source (a connected peer, then
+   *   the device directory) always wins over the name cached in the borrow
+   *   policy, so renaming a device renames its row instead of leaving the old
+   *   name behind or adding a second row for the same machine.
+   * - **Presence is merged, not replaced.** `online`/`connected` are only ever
+   *   set true, so a device seen as connected stays connected even when a later
+   *   source reports it without presence information.
+   */
   async modelSharePeers(store) {
     const byId = /* @__PURE__ */ new Map();
-    const remember = (deviceId, name2, online = false, connected = false, known = true) => {
-      if (deviceId.trim() === "") return;
-      const existing = byId.get(deviceId);
+    const cachedNames = /* @__PURE__ */ new Map();
+    const remember = (deviceId, name2, presence = {}, known = true) => {
+      const id7 = deviceId.trim();
+      if (id7 === "") return;
+      const existing = byId.get(id7);
+      const nextName = name2.trim() === "" ? void 0 : name2.trim();
       if (existing === void 0) {
-        byId.set(deviceId, {
-          deviceId,
-          name: name2 || deviceId,
-          online,
-          connected,
+        byId.set(id7, {
+          deviceId: id7,
+          name: nextName ?? id7,
+          online: presence.online === true,
+          connected: presence.connected === true,
           known
         });
         return;
       }
-      existing.online ||= online;
-      existing.connected ||= connected;
+      if (nextName !== void 0) existing.name = nextName;
+      existing.online ||= presence.online === true;
+      existing.connected ||= presence.connected === true;
       existing.known ||= known;
-      if (existing.name === existing.deviceId && name2 !== "") existing.name = name2;
     };
+    for (const [hostId, source] of Object.entries(store.borrower.sources)) {
+      if (source.hostName !== void 0 && source.hostName.trim() !== "") {
+        cachedNames.set(hostId, source.hostName.trim());
+      }
+    }
+    for (const [hostId, name2] of cachedNames) remember(hostId, name2);
     for (const peer of this.host?.hostStatus().connectedClients ?? []) {
-      remember(peer.deviceId, peer.name ?? "", true, true);
+      remember(peer.deviceId, peer.name ?? "", { online: true, connected: true });
     }
     if (this.client !== void 0) {
       try {
         for (const device of await this.client.devices()) {
-          remember(device.deviceId, device.name ?? "", device.online, false);
+          remember(device.deviceId, device.name ?? "", { online: device.online });
         }
       } catch {
       }
     }
-    for (const [hostId, source] of Object.entries(store.borrower.sources)) {
-      remember(hostId, source.hostName ?? hostId);
+    for (const hostId of Object.keys(store.borrower.sources)) {
+      if (!byId.has(hostId)) remember(hostId, cachedNames.get(hostId) ?? "");
     }
     return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
   }

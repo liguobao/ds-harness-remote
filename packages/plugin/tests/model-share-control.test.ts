@@ -444,6 +444,53 @@ describe('model share peers', () => {
     expect(client.devices).toHaveBeenCalledOnce()
   })
 
+  it('replaces a cached device name with the live one instead of keeping both', async () => {
+    // The reported bug: after a device was renamed, the row kept the old name
+    // and the renamed device showed up as a second, offline entry. A live
+    // source has to overwrite the cached label for the same device id.
+    const host = {
+      hostStatus: () => ({
+        deviceId: 'local',
+        configured: true,
+        online: true,
+        reconnecting: false,
+        authorized: true,
+        accountRequired: false,
+        connectedClients: [{ deviceId: 'renamed-1', name: 'New Name' }],
+      }),
+      reconnectHost: vi.fn(),
+      clearHostAuthorization: vi.fn(async () => undefined),
+      authorizeHostAsOwned: vi.fn(async () => undefined),
+      authorizeHostWithAccount: vi.fn(async () => undefined),
+      authorizeHostWithCode: vi.fn(async () => undefined),
+    } satisfies HostAuthorizationControl
+    const client = {
+      // The directory agrees with the connection here; the cached policy below
+      // still says "Old Name".
+      devices: vi.fn(async () => [{
+        deviceId: 'renamed-1',
+        name: 'New Name',
+        platform: 'test',
+        membershipId: 'm1',
+        online: true,
+      }]),
+    } as unknown as ClientModeRuntime
+    const store = new ModelShareStoreFile(await temporaryDirectory())
+    await store.update(current => ({
+      ...current,
+      borrower: { sources: { 'renamed-1': { enabled: true, hostName: 'Old Name' } } },
+    }))
+    const { handler } = await runtime({ settings: settingsBinding({}), host, client, store })
+
+    const result = await handler('modelshare.get', {}, signal())
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(result.error.message)
+    const peers = (result.value as { peers: Array<{ deviceId: string; name: string; online: boolean; connected: boolean }> }).peers
+    // One row for the device, under its current name, still online.
+    expect(peers).toEqual([{ deviceId: 'renamed-1', name: 'New Name', online: true, connected: true, known: true }])
+    expect(peers.some(peer => peer.name === 'Old Name')).toBe(false)
+  })
+
   it('still renders policy ids when Client device discovery fails (offline / disabled)', async () => {
     const client = {
       devices: vi.fn(async () => { throw new Error('device discovery disabled') }),

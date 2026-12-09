@@ -4668,10 +4668,19 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                 let route = `${provider.id}${ROUTE_SEPARATOR}${model.id}`, shared = host.models.includes(route), defaultName = model.name ?? model.id, renameable = shared && !disabled;
                 return React.createElement(
                   "div",
-                  { key: `model-${route}`, className: "dshRemoteModelShareModelRow" },
+                  {
+                    key: `model-${route}`,
+                    className: "dshRemoteModelShareModelRow",
+                    // One line per model: checkbox+name on the left, rename field
+                    // pinned right so every row's input lines up in a column.
+                    style: { display: "flex", alignItems: "center", gap: "8px", width: "100%" }
+                  },
                   React.createElement(
                     "label",
-                    { className: "dshRemoteModelShareModelToggle" },
+                    {
+                      className: "dshRemoteModelShareModelToggle",
+                      style: { flex: "1 1 auto", display: "flex", alignItems: "center", gap: "6px", minWidth: "0" }
+                    },
                     React.createElement("input", {
                       type: "checkbox",
                       checked: shared,
@@ -4679,7 +4688,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                       "aria-label": `${provider.name ?? provider.id} / ${defaultName}`,
                       onChange: () => toggleShared(route)
                     }),
-                    defaultName
+                    // Long model names truncate rather than push the input away.
+                    React.createElement("span", {
+                      style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }
+                    }, defaultName)
                   ),
                   React.createElement("input", {
                     type: "text",
@@ -4689,6 +4701,18 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                     disabled: !renameable,
                     maxLength: 256,
                     "aria-label": `${t("modelShareDisplayName")}: ${defaultName}`,
+                    style: {
+                      flex: "0 0 auto",
+                      width: "180px",
+                      padding: "3px 8px",
+                      fontSize: "12px",
+                      color: "inherit",
+                      background: "transparent",
+                      border: "1px solid var(--dsh-border, rgba(128,128,128,0.35))",
+                      borderRadius: "6px",
+                      // A disabled field should read as empty, not as a dead entry.
+                      opacity: renameable ? "1" : "0.45"
+                    },
                     onChange: (event) => {
                       let value = event.target.value;
                       setNameDrafts((current) => ({ ...current, [route]: value }));
@@ -4753,7 +4777,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                     let sources = { ...borrower.sources };
                     sources[device.deviceId] = {
                       enabled: !(source?.enabled ?? !1),
-                      hostName: source?.hostName ?? device.name
+                      // Always the freshly resolved name: the cached one exists
+                      // only so an offline device still has a label, and carrying
+                      // it forward here is what used to pin a stale name in place.
+                      hostName: device.name
                     }, patchSources(sources);
                   }
                 })

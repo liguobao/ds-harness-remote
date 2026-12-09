@@ -300,8 +300,17 @@ export function createModelSharingSection(React: ClientReact) {
               // A rename only applies while the model is shared, so the field is
               // inert until the checkbox is on.
               const renameable = shared && !disabled
-              return React.createElement('div', { key: `model-${route}`, className: 'dshRemoteModelShareModelRow' },
-                React.createElement('label', { className: 'dshRemoteModelShareModelToggle' },
+              return React.createElement('div', {
+                key: `model-${route}`,
+                className: 'dshRemoteModelShareModelRow',
+                // One line per model: checkbox+name on the left, rename field
+                // pinned right so every row's input lines up in a column.
+                style: { display: 'flex', alignItems: 'center', gap: '8px', width: '100%' },
+              },
+                React.createElement('label', {
+                  className: 'dshRemoteModelShareModelToggle',
+                  style: { flex: '1 1 auto', display: 'flex', alignItems: 'center', gap: '6px', minWidth: '0' },
+                },
                   React.createElement('input', {
                     type: 'checkbox',
                     checked: shared,
@@ -309,7 +318,10 @@ export function createModelSharingSection(React: ClientReact) {
                     'aria-label': `${provider.name ?? provider.id} / ${defaultName}`,
                     onChange: () => toggleShared(route),
                   }),
-                  defaultName,
+                  // Long model names truncate rather than push the input away.
+                  React.createElement('span', {
+                    style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+                  }, defaultName),
                 ),
                 React.createElement('input', {
                   type: 'text',
@@ -319,6 +331,18 @@ export function createModelSharingSection(React: ClientReact) {
                   disabled: !renameable,
                   maxLength: 256,
                   'aria-label': `${t('modelShareDisplayName')}: ${defaultName}`,
+                  style: {
+                    flex: '0 0 auto',
+                    width: '180px',
+                    padding: '3px 8px',
+                    fontSize: '12px',
+                    color: 'inherit',
+                    background: 'transparent',
+                    border: '1px solid var(--dsh-border, rgba(128,128,128,0.35))',
+                    borderRadius: '6px',
+                    // A disabled field should read as empty, not as a dead entry.
+                    opacity: renameable ? '1' : '0.45',
+                  },
                   onChange: (event: Event) => {
                     const value = (event.target as HTMLInputElement).value
                     setNameDrafts(current => ({ ...current, [route]: value }))
@@ -389,7 +413,10 @@ export function createModelSharingSection(React: ClientReact) {
                   const sources = { ...borrower.sources }
                   sources[device.deviceId] = {
                     enabled: !(source?.enabled ?? false),
-                    hostName: source?.hostName ?? device.name,
+                    // Always the freshly resolved name: the cached one exists
+                    // only so an offline device still has a label, and carrying
+                    // it forward here is what used to pin a stale name in place.
+                    hostName: device.name,
                   }
                   patchSources(sources)
                 },

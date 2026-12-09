@@ -912,44 +912,78 @@ export class PluginControlRuntime {
   }
 
   /** Collect the device roster without letting an authorization failure break the page. */
+  /**
+   * Peers shown in the model-sharing settings.
+   *
+   * One row per device id, and every field comes from the most authoritative
+   * source available for that device. Two rules matter here:
+   *
+   * - **Names are replaced, never kept.** A live source (a connected peer, then
+   *   the device directory) always wins over the name cached in the borrow
+   *   policy, so renaming a device renames its row instead of leaving the old
+   *   name behind or adding a second row for the same machine.
+   * - **Presence is merged, not replaced.** `online`/`connected` are only ever
+   *   set true, so a device seen as connected stays connected even when a later
+   *   source reports it without presence information.
+   */
   private async modelSharePeers(store: ModelShareStore): Promise<ModelShareView['peers']> {
     const byId = new Map<string, ModelShareView['peers'][number]>()
-    const remember = (deviceId: string, name: string, online = false, connected = false, known = true): void => {
-      if (deviceId.trim() === '') return
-      const existing = byId.get(deviceId)
+    // Names from the live sources, in increasing authority. The cache is the
+    // weakest and is only consulted for devices nothing else mentioned.
+    const cachedNames = new Map<string, string>()
+    const remember = (
+      deviceId: string,
+      name: string,
+      presence: { online?: boolean; connected?: boolean } = {},
+      known = true,
+    ): void => {
+      const id = deviceId.trim()
+      if (id === '') return
+      const existing = byId.get(id)
+      const nextName = name.trim() === '' ? undefined : name.trim()
       if (existing === undefined) {
-        byId.set(deviceId, {
-          deviceId,
-          name: name || deviceId,
-          online,
-          connected,
+        byId.set(id, {
+          deviceId: id,
+          name: nextName ?? id,
+          online: presence.online === true,
+          connected: presence.connected === true,
           known,
         })
         return
       }
-      existing.online ||= online
-      existing.connected ||= connected
+      // A live source outranks whatever the row already had.
+      if (nextName !== undefined) existing.name = nextName
+      existing.online ||= presence.online === true
+      existing.connected ||= presence.connected === true
       existing.known ||= known
-      if (existing.name === existing.deviceId && name !== '') existing.name = name
     }
+
+    // Weakest first so later, better sources overwrite the name.
+    for (const [hostId, source] of Object.entries(store.borrower.sources)) {
+      if (source.hostName !== undefined && source.hostName.trim() !== '') {
+        cachedNames.set(hostId, source.hostName.trim())
+      }
+    }
+    for (const [hostId, name] of cachedNames) remember(hostId, name)
 
     // Connected peers are known without any network call.
     for (const peer of this.host?.hostStatus().connectedClients ?? []) {
-      remember(peer.deviceId, peer.name ?? '', true, true)
+      remember(peer.deviceId, peer.name ?? '', { online: true, connected: true })
     }
     if (this.client !== undefined) {
       try {
         for (const device of await this.client.devices()) {
-          remember(device.deviceId, device.name ?? '', device.online, false)
+          remember(device.deviceId, device.name ?? '', { online: device.online })
         }
       } catch {
         // Device discovery may be disabled for this Host; connected peers plus
         // ids already present in the policy still render.
       }
     }
-    // Keep configured ids visible even when the device is currently offline.
-    for (const [hostId, source] of Object.entries(store.borrower.sources)) {
-      remember(hostId, source.hostName ?? hostId)
+    // Configured ids stay visible even when the device is offline and unknown
+    // to every live source.
+    for (const hostId of Object.keys(store.borrower.sources)) {
+      if (!byId.has(hostId)) remember(hostId, cachedNames.get(hostId) ?? '')
     }
 
     return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name))

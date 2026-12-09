@@ -522,6 +522,51 @@ describe('renaming a borrow source', () => {
       coordinator.close()
     }
   })
+
+  it('labels borrowed models with the device directory name, not the cached one', async () => {
+    // The borrower shows "device / model". That device label has to match what
+    // the Remote settings page shows, so the live directory wins over whatever
+    // the borrow policy cached when the source was first enabled.
+    const store = await temporaryStore()
+    await store.update(current => ({
+      ...current,
+      borrower: { sources: { 'host-1': { enabled: true, models: [], hostName: 'Stale Cache' } } },
+    }))
+    const created: string[] = []
+    const coordinator = new BorrowerCoordinator({
+      llm: {
+        registerAdapter: () => {
+          const handle = (() => undefined) as AdapterRegistrationHandle
+          handle.replace = () => undefined
+          return handle
+        },
+      },
+      store,
+      client: {
+        deviceName: async (deviceId: string) => deviceId === 'host-1' ? 'Real Device' : undefined,
+        createModelShareTransport: (_hostId, hostName) => {
+          created.push(hostName)
+          return {
+            hostId: 'host-1',
+            hostName,
+            models: () => [],
+            list: async () => ({ enabled: true, models: [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }] }),
+            open: async (request: { streamId: string }) => ({ streamId: request.streamId }),
+            drain: async () => ({ chunks: [], done: true }),
+            close: async () => undefined,
+          }
+        },
+      },
+      applyLendingPolicy: () => 0,
+      isClosed: () => false,
+    })
+    try {
+      await coordinator.resync()
+      expect(created).toEqual(['Real Device'])
+    } finally {
+      coordinator.close()
+    }
+  })
 })
 
 describe('image attachment registration', () => {
