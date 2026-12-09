@@ -715,6 +715,7 @@ const enUS = {
     "notText": "This file is not UTF-8 text and cannot be previewed.",
     "tooLarge": "The file or page exceeds the Host read limit.",
     previewUnsupported: 'Preview isn’t available for this file type.',
+    textPreviewTooLarge: 'This file exceeds the 8 MiB text preview limit. You can download the original.',
     previewTooLarge: 'Mobile limits: PDFs 16 MiB; images 8 MiB; image dimensions 8192 pixels and 16 million pixels total; Office sources: 50 MiB.',
     fileOutsideWorkspace: 'This file is outside the session workspace. Move it into the workspace or view it on your computer.',
     accessDenied: 'The Host denied access for this session. Check authorization on the computer.',

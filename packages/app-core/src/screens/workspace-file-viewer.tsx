@@ -23,15 +23,16 @@ import { strings as t } from '../locales/i18n'
 import { isMessageFilePath, formatSubmittedFileSize } from './chat/submitted-files'
 import { sessionToolsError } from './session-tools-error'
 import { PdfPreview } from './pdf-preview'
-import type { WorkspaceText } from '../services/session-tools'
 import {
   classifyWorkspaceFile,
   loadWorkspaceDownload,
   loadWorkspacePreview,
+  loadWorkspaceTextPreview,
   MAX_DOWNLOAD_BYTES,
   PREVIEW_CHUNK_BYTES,
   safeOpenMimeType,
   sanitizeOpenFileName,
+  WORKSPACE_PREVIEW_TOO_LARGE,
 } from '../services/workspace-file-preview'
 
 export { safeOpenMimeType, sanitizeOpenFileName }
@@ -105,8 +106,7 @@ export function WorkspaceFileViewer({
   const { colors } = useTheme()
   const insets = useSafeAreaInsets()
   const { width: windowWidth } = useWindowDimensions()
-  const [offset, setOffset] = useState(1)
-  const [page, setPage] = useState<WorkspaceText>()
+  const [text, setText] = useState<string>()
   const [binary, setBinary] = useState<Awaited<ReturnType<typeof loadWorkspacePreview>>>()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string>()
@@ -117,7 +117,6 @@ export function WorkspaceFileViewer({
   const [sharing, setSharing] = useState(false)
   const [uncontrolledMenuOpen, setUncontrolledMenuOpen] = useState(false)
   const [uncontrolledRailOpen, setUncontrolledRailOpen] = useState(false)
-  const preview = useRef<ScrollView>(null)
   const downloadController = useRef<AbortController | undefined>(undefined)
   const shareController = useRef<AbortController | undefined>(undefined)
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -169,7 +168,6 @@ export function WorkspaceFileViewer({
   }, [])
 
   useEffect(() => {
-    setOffset(1)
     setMenuOpen(false)
     setRailOpen(false)
     setDownloading(false)
@@ -186,16 +184,13 @@ export function WorkspaceFileViewer({
     const controller = new AbortController()
     setLoading(true)
     setError(undefined)
-    setPage(undefined)
+    setText(undefined)
     setBinary(undefined)
     const run = async () => {
       const tools = requireSessionTools(sessionId)
       if (kind === 'text') {
-        const result = await tools.readFile(sessionId, file, offset, controller.signal)
-        if (!controller.signal.aborted) {
-          setPage(result)
-          preview.current?.scrollTo({ y: 0, animated: false })
-        }
+        const result = await loadWorkspaceTextPreview(tools, sessionId, file, controller.signal)
+        if (!controller.signal.aborted) setText(result)
       } else if (kind === 'image' || kind === 'pdf' || kind === 'office') {
         const result = await loadWorkspacePreview(tools, sessionId, file, kind, controller.signal)
         if (!controller.signal.aborted) setBinary(result)
@@ -214,13 +209,16 @@ export function WorkspaceFileViewer({
     }
     void run()
       .catch(e => {
-        if (!controller.signal.aborted) setError(sessionToolsError(e))
+        if (controller.signal.aborted) return
+        const textTooLarge = kind === 'text' && typeof e === 'object' && e !== null
+          && 'code' in e && e.code === WORKSPACE_PREVIEW_TOO_LARGE
+        setError(textTooLarge ? t.tools.textPreviewTooLarge : sessionToolsError(e))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [sessionId, file, kind, offset, revision])
+  }, [sessionId, file, kind, revision])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -445,13 +443,12 @@ export function WorkspaceFileViewer({
               </View>
             )}
 
-            {!loading && error === undefined && page !== undefined && (
+            {!loading && error === undefined && text !== undefined && (
               <View style={[styles.textContainer, { paddingTop: headerHeight + spacing.xs }]}>
                 <Text style={[styles.caption, { color: colors.muted }]}>
-                  {t.tools.readOnly} · {page.offset}–{page.offset + Math.max(0, page.lines - 1)}
+                  {t.tools.readOnly}
                 </Text>
                 <ScrollView
-                  ref={preview}
                   style={styles.flex}
                   contentContainerStyle={[
                     markdown ? styles.markdown : undefined,
@@ -460,28 +457,14 @@ export function WorkspaceFileViewer({
                 >
                   {markdown ? (
                     <MarkdownLinkProvider>
-                      <NativeMarkdown text={page.text} sourceFile={file} />
+                      <NativeMarkdown text={text} sourceFile={file} />
                     </MarkdownLinkProvider>
                   ) : (
                     <ScrollView horizontal>
-                      <Text selectable style={[styles.code, { color: colors.ink }]}>{page.text}</Text>
+                      <Text selectable style={[styles.code, { color: colors.ink }]}>{text}</Text>
                     </ScrollView>
                   )}
                 </ScrollView>
-                <View style={[styles.pagerBar, { borderTopColor: colors.separator, paddingBottom: Math.max(spacing.sm, insets.bottom) }]}>
-                  <Button
-                    label={t.tools.previous}
-                    variant="secondary"
-                    disabled={loading || offset <= 1}
-                    onPress={() => setOffset(Math.max(1, offset - 200))}
-                  />
-                  <Button
-                    label={t.tools.next}
-                    variant="secondary"
-                    disabled={loading || page.eof || page.lines === 0}
-                    onPress={() => setOffset(page.offset + page.lines)}
-                  />
-                </View>
               </View>
             )}
 
@@ -753,15 +736,6 @@ const styles = StyleSheet.create({
   },
   markdown: { padding: spacing.md },
   code: { fontFamily: monoFontFamily, fontSize: 14, lineHeight: 21, padding: spacing.md },
-  pagerBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
   imageStage: {
     flex: 1,
     paddingHorizontal: spacing.md,

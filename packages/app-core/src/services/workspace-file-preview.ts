@@ -1,5 +1,6 @@
 import { imagePreviewMetadata, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from './image-preview-metadata'
 import type { SessionTools, WorkspaceFileStat } from './session-tools'
+import { decodeUtf8Bytes } from './utf8'
 
 export type PreviewKind = 'text' | 'image' | 'pdf' | 'office' | 'unsupported'
 
@@ -62,6 +63,18 @@ export function classifyWorkspaceFile(path: string): PreviewKind {
   const kind = extensionKind(extension)
   if (kind !== undefined) return kind
   return extension === undefined && TEXT_NAMES.has(baseName(path).toLowerCase()) ? 'text' : 'unsupported'
+}
+
+export async function loadWorkspaceTextPreview(
+  tools: SessionTools,
+  sessionId: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const bytes = await readBoundedBytes(tools, sessionId, path, MAX_PREVIEW_BYTES, signal)
+  const text = decodeUtf8Bytes(bytes)
+  if (text === undefined) throw invalid('The file is not valid UTF-8 text.')
+  return text.replace(/^\uFEFF/u, '')
 }
 
 export async function loadWorkspacePreview(
