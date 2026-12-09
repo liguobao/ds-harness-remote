@@ -887,6 +887,9 @@ const ukUA = {
   },
   sessionInfo: { title: 'Про діалог', workspaceInfo: 'Про робочий простір', host: 'Хост', workspaceDirectory: 'Каталог робочого простору', sessionDirectory: 'Каталог діалогу', usageTitle: 'Витрата токенів', usageSent: 'Надіслано', usageReceived: 'Отримано', usageCacheRate: 'Частка читання з кешу', usageContextWindow: 'Вікно контексту', usageUnavailable: 'Даних про витрату ще немає' },
   sessions: {
+    searchBody: "Текст повідомлень",
+    searchBodyUnavailable: "Пошук за текстом на цьому хості недоступний.",
+    searchBodyRefine: "Уточніть запит, щоб побачити інші результати.",
     archive: 'Архівувати діалог',
     archiveTitle: 'Архівувати цей діалог?',
     archiveBody: 'Діалог буде приховано зі списків робочих просторів.',

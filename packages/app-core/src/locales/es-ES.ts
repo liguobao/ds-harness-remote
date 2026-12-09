@@ -876,6 +876,9 @@ const esES = {
   },
   sessionInfo: { title: "Información de conversación", workspaceInfo: "Información del espacio de trabajo", host: "Anfitrión", workspaceDirectory: "Directorio del espacio de trabajo", sessionDirectory: "Directorio de conversación", usageTitle: 'Uso de tokens', usageSent: 'Enviados', usageReceived: 'Recibidos', usageCacheRate: 'Proporción de lectura en caché', usageContextWindow: 'Ventana de contexto', usageUnavailable: 'Aún sin datos de uso' },
   sessions: {
+    searchBody: "Texto del mensaje",
+    searchBodyUnavailable: "La búsqueda de texto no está disponible en este host.",
+    searchBodyRefine: "Acota la búsqueda para ver otros resultados.",
     archive: "Archivar conversación",
     archiveTitle: "¿Archivar esta conversación?",
     archiveBody: "La conversación se ocultará de las listas de espacios de trabajo.",

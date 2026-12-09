@@ -44,7 +44,8 @@ import {
   X,
 } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useAppStore } from '../state/store'
+import { requireProxy, useAppStore } from '../state/store'
+import { normalizeSearchQuery } from './chat/chat-search'
 import { selectCustomAcpBackends, selectKnownMember } from '../state/store-state'
 import { dispatchSessionCatalogCommand } from '../state/session-catalog-commands'
 import { isKnownBotSessionId, useBotTeamStore } from '../state/bot-store'
@@ -177,7 +178,7 @@ export interface HostSessionsDrawerProps {
   onClose: () => void
   onOpenWorkspaces?: () => void
   onOpenDeviceInfo?: () => void
-  onSelect: (session: RemoteSession) => Promise<void>
+  onSelect: (session: RemoteSession, bodyMatch?: { query: string; snippet: string }) => Promise<void>
   onHandoffSession?: (session: RemoteSession, workspace?: WorkspaceView) => void
   onNewSession?: () => Promise<void> | void
   onOpenAutomationTasks?: () => void
@@ -525,7 +526,7 @@ interface HostSessionsDrawerBodyProps {
   onClose: () => void
   onOpenDeviceInfo?: () => void
   onHandoffSession?: HostSessionsDrawerProps['onHandoffSession']
-  onSelect: (session: RemoteSession) => Promise<void>
+  onSelect: HostSessionsDrawerProps['onSelect']
   onOpenAutomationTasks?: () => void
   onOpenPlugins?: () => void
   onOpenHostSwitcher?: () => void
@@ -752,6 +753,43 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const [refreshing, setRefreshing] = useState(false)
   const [showSearch, setShowSearch] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const [bodyModeScope, setBodyModeScope] = useState<string>()
+  const bodyQuery = normalizeSearchQuery(searchQuery.replace(/\0/gu, ''))
+  const [bodySearch, setBodySearch] = useState<{
+    query: string
+    scope: string
+    result?: Awaited<ReturnType<ReturnType<typeof requireProxy>['searchSessionBodies']>>
+  }>()
+  const bodyScope = JSON.stringify([hostScope, deviceId])
+  const searchBody = bodyModeScope === bodyScope
+  const bodySearchActive = showSearch && searchBody
+  useEffect(() => {
+    if (bodyModeScope === undefined || searchBody) return
+    setBodyModeScope(undefined)
+    setSearchQuery('')
+  }, [bodyModeScope, searchBody])
+  const bodyResult = connected && bodySearch?.scope === bodyScope && bodySearch.query === bodyQuery ? bodySearch : undefined
+  useEffect(() => {
+    setBodySearch(undefined)
+    if (!bodySearchActive || !connected || !bodyQuery || deviceId === undefined) return
+    const controller = new AbortController()
+    const runSearch = async () => {
+      const current = useAppStore.getState()
+      if (current.selectedDevice?.deviceId !== deviceId || browseScope(current) !== hostScope) return
+      try {
+        const proxy = requireProxy()
+        const result = await proxy.searchSessionBodies(bodyQuery, controller.signal)
+        if (!controller.signal.aborted && requireProxy() === proxy) setBodySearch({ scope: bodyScope, query: bodyQuery, result })
+      } catch {
+        if (!controller.signal.aborted) setBodySearch({ scope: bodyScope, query: bodyQuery })
+      }
+    }
+    const timer = setTimeout(() => { void runSearch() }, 250)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [bodySearchActive, bodyScope, bodyQuery, connected, deviceId, hostScope])
   const [searchMounted, setSearchMounted] = useState(false)
   const searchMotion = useRef(new Animated.Value(0)).current
   const [showConfigModal, setShowConfigModal] = useState(false)
@@ -1296,6 +1334,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     if (state.appMenuOpen) setAppMenuOpen(false)
     if (state.dragState !== null) setDragState(null)
     if (state.showSearch) setShowSearch(false)
+    setBodyModeScope(undefined)
     if (state.searchQuery !== '') setSearchQuery('')
     if (state.searchMounted) {
       setSearchMounted(false)
@@ -2035,17 +2074,58 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
             <TextInput
               value={searchQuery}
               onChangeText={setSearchQuery}
-              placeholder={strings.comfort.search}
+              maxLength={500}
+              placeholder={searchBody ? strings.sessions.searchBody : strings.comfort.search}
               placeholderTextColor={colors.muted}
               style={styles.searchInput}
               autoFocus
             />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: searchBody }}
+              onPress={() => setBodyModeScope(searchBody ? undefined : bodyScope)}
+              hitSlop={8}
+            >
+              <Text style={{ color: searchBody ? colors.ink : colors.muted }}>{strings.sessions.searchBody}</Text>
+            </Pressable>
           </Animated.View>
         )}
 
         {groupStorageError && <Text accessibilityRole="alert" style={{ color: colors.muted, paddingHorizontal: spacing.md }}>{groupStorageError}</Text>}
         {/* 会话树状列表 */}
-        <SectionList<RemoteSession, DrawerSection>
+        {bodySearchActive ? (
+          <ScrollView keyboardShouldPersistTaps="handled" style={styles.sectionList} contentContainerStyle={styles.listContainer}>
+            {bodyQuery !== '' && (connected && bodyResult === undefined ? (
+              <ActivityIndicator color={colors.muted} />
+            ) : !bodyResult?.result ? (
+              <Text style={styles.searchStatus}>{strings.sessions.searchBodyUnavailable}</Text>
+            ) : (
+              <>
+                {bodyResult.result.items.length === 0 && (
+                  <Text style={styles.searchStatus}>{strings.chat.searchNoResults}</Text>
+                )}
+                {bodyResult.result.items.map(hit => {
+                  const target = sessions.find(item => item.sessionId === hit.sessionId && (item.backend ?? 'harness') === 'harness')
+                    ?? { sessionId: hit.sessionId, updatedAt: 0, running: false, blank: false }
+                  return (
+                    <Pressable key={hit.sessionId} accessibilityRole="button" style={({ pressed }) => [styles.searchResult, pressed && styles.pressedBg]}
+                      onPress={() => {
+                        const current = useAppStore.getState()
+                        if (current.connection.phase !== 'connected' || current.selectedDevice?.deviceId !== deviceId
+                          || browseScope(current) !== hostScope) return
+                        Keyboard.dismiss()
+                        void onSelect(target, { query: bodyQuery, snippet: hit.snippet })
+                      }}>
+                      <Text numberOfLines={1} style={{ color: colors.ink }}>{target.title || hit.sessionId}</Text>
+                      <Text numberOfLines={3} style={{ color: colors.muted }}>{hit.snippet}</Text>
+                    </Pressable>
+                  )
+                })}
+                {bodyResult.result.hasMore && <Text style={styles.searchStatus}>{strings.sessions.searchBodyRefine}</Text>}
+              </>
+            ))}
+          </ScrollView>
+        ) : <SectionList<RemoteSession, DrawerSection>
           refreshControl={listRefreshControl}
           alwaysBounceVertical
           scrollEnabled={dragState === null}
@@ -2060,7 +2140,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           renderSectionHeader={renderSectionHeader}
           renderSectionFooter={renderSectionFooter}
           renderItem={renderItem}
-        />
+        />}
       </>
       )}
 
@@ -3048,6 +3128,9 @@ const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.surfaceStrong,
     },
     searchInput: { flex: 1, ...type.body, fontSize: 15, color: colors.ink, paddingVertical: 0 },
+
+    searchStatus: { color: colors.muted, padding: spacing.md },
+    searchResult: { padding: spacing.md, gap: spacing.xs, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator },
 
     listContainer: { paddingBottom: spacing.xl },
 
