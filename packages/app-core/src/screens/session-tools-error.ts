@@ -4,7 +4,9 @@ export function sessionToolsError(error: unknown, scope: 'general' | 'changes' =
   const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined
   const details = typeof error === 'object' && error !== null && 'details' in error ? error.details : undefined
   const reason = typeof details === 'object' && details !== null && 'reason' in details ? details.reason : undefined
-  if (scope === 'general' && code === 'WORKSPACE_PATH_DENIED' && reason === 'outside-root') {
+  const workspacePathDenied = code === 'WORKSPACE_PATH_DENIED'
+    || code === 'CODEX_WORKSPACE_PATH_DENIED' || code === 'ACP_WORKSPACE_PATH_DENIED'
+  if (scope === 'general' && workspacePathDenied && reason === 'outside-root') {
     return strings.tools.fileOutsideWorkspace
   }
   if (code === 'TERMINAL_DISABLED') return strings.tools.terminalDisabled
@@ -13,7 +15,7 @@ export function sessionToolsError(error: unknown, scope: 'general' | 'changes' =
   if (code === 'WORKSPACE_GIT_UNAVAILABLE') return strings.tools.changesGitUnavailable
   if (code === 'WORKSPACE_GIT_UNSAFE_REPO') return strings.tools.changesUnsafeRepo
   if (scope === 'changes') {
-    if (code === 'WORKSPACE_PATH_DENIED') return strings.tools.accessDenied
+    if (workspacePathDenied) return strings.tools.accessDenied
     if (code === 'WORKSPACE_UNAVAILABLE') return strings.tools.changesWorkspaceUnavailable
     if (code === 'RATE_LIMITED') return strings.tools.changesRateLimited
   }

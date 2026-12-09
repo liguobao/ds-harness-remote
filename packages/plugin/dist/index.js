@@ -109521,7 +109521,12 @@ var WorkspaceBridge = class {
     signal.throwIfAborted();
     const directory = endpoint === "workspaceFiles/list";
     const temp = directory ? void 0 : await tmpFileRoot(path, root2);
-    const target3 = await this.safePath(temp?.root ?? root2, temp?.path ?? path, directory);
+    const outside = temp === void 0 && ["workspaceFiles/stat", "workspaceFiles/read", "workspaceFiles/readBytes", "workspaceFiles/readAll"].includes(endpoint) && isAbsolute7(path) && !path.includes("\0") && !path.split(/[\\/]/u).includes("..") && (process.platform !== "win32" || /^[a-z]:[/\\][^:]*$/iu.test(path)) && isPathOutside2(relative4(root2, path)) && this.scope.canReadOutside?.(sessionId) === true;
+    const target3 = await this.safePath(temp?.root ?? (outside ? parse4(path).root : root2), temp?.path ?? path, directory);
+    signal.throwIfAborted();
+    if (outside && this.scope.canReadOutside?.(sessionId) !== true) {
+      throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", { reason: "outside-root" });
+    }
     try {
       if (endpoint === "workspaceFiles/list") {
         const entries = await readdir4(target3, { withFileTypes: true });
@@ -109538,6 +109543,7 @@ var WorkspaceBridge = class {
       const absolutePath = target3;
       const version2 = `${info.mtimeMs}:${info.size}`;
       if (endpoint === "workspaceFiles/stat") {
+        if (outside && !info.isFile()) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", { reason: "not-regular-file" });
         return { ok: true, value: { absolutePath, version: version2, bytes: info.size } };
       }
       if (!info.isFile()) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", { reason: "not-regular-file" });
@@ -113899,7 +113905,7 @@ var CATCH_UP_SESSION_UPDATES = /* @__PURE__ */ new Set([
 var CachedBinaryUnavailableError = class extends CursorAcpError {
 };
 var AcpRemoteGateway = class {
-  constructor(config2, logger2, createAcp, restartDelaysMs = DEFAULT_RESTART_DELAYS_MS2, terminalEnabled = () => false, terminalSpawner, workspaceStore = new AcpWorkspaceStore(), detachedApprovalGraceSec = DEFAULT_DETACHED_APPROVAL_GRACE_SEC, attention, detachedApprovalBudget = new DetachedApprovalBudget(), turnDiff, probeCache) {
+  constructor(config2, logger2, createAcp, restartDelaysMs = DEFAULT_RESTART_DELAYS_MS2, terminalEnabled = () => false, terminalSpawner, workspaceStore = new AcpWorkspaceStore(), detachedApprovalGraceSec = DEFAULT_DETACHED_APPROVAL_GRACE_SEC, attention, detachedApprovalBudget = new DetachedApprovalBudget(), turnDiff, probeCache, fullAccessPresetEnabled) {
     this.config = config2;
     this.logger = logger2;
     this.restartDelaysMs = restartDelaysMs;
@@ -113910,6 +113916,7 @@ var AcpRemoteGateway = class {
     this.detachedApprovalBudget = detachedApprovalBudget;
     this.turnDiff = turnDiff;
     this.probeCache = probeCache;
+    this.fullAccessPresetEnabled = fullAccessPresetEnabled;
     this.detachedApprovalGraceMs = clampDetachedApprovalGraceSec(detachedApprovalGraceSec) * 1e3;
     this.customCreateAcp = createAcp !== void 0;
     this.createAcp = createAcp ?? ((binary, targetLogger, backend) => {
@@ -114108,6 +114115,10 @@ var AcpRemoteGateway = class {
       return session2.cwd;
     }, this.terminalEnabled, this.workspaceState, this.terminalSpawner, {
       domain: "ACP",
+      canReadOutside: (rawId) => {
+        const parsed = parsePublicSessionId(rawId, true);
+        return parsed !== void 0 && this.fullAccessPresetEnabled?.() === true && this.sessionBackends.get(parsed.nativeId) === parsed.backend && this.sessionPermissions.get(parsed.nativeId) === "danger-full-access" && this.peers.get(context.connectionId) === bridge && this.sessionOwners.get(parsed.nativeId) === context.connectionId;
+      },
       owns: (value) => typeof value === "string" && parsePublicSessionId(value) !== void 0,
       parse: (value) => typeof value === "string" && parsePublicSessionId(value, true) !== void 0 ? { sessionId: value, nativeId: value } : void 0
     });
@@ -124774,7 +124785,8 @@ var HostPluginRuntime = class {
       this.attention,
       this.detachedApprovalBudget,
       this.turnDiff,
-      this.probeCache
+      this.probeCache,
+      fullAccessPresetEnabled
     );
     this.compactionOperations = new RemoteCompactionOperations(async (sessionId, signal) => {
       const gateway = this.localGateway?.createPeer?.() ?? this.localGateway;

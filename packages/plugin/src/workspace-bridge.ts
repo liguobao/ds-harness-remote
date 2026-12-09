@@ -45,7 +45,12 @@ export class WorkspaceBridge {
     private readonly terminalEnabled: () => boolean,
     private readonly state = new WorkspaceBridgeState(),
     spawnTerminal: RemoteTerminalSpawner = pipeTerminalSpawner(),
-    private readonly scope: { parse(value: unknown): { sessionId: string; nativeId: string } | undefined; domain: string; owns(value: unknown): boolean },
+    private readonly scope: {
+      parse(value: unknown): { sessionId: string; nativeId: string } | undefined
+      domain: string
+      owns(value: unknown): boolean
+      canReadOutside?(sessionId: string): boolean
+    },
   ) {
     this.terminal = new RemoteTerminalController(state, spawnTerminal, terminalEnabled, (code, message) => this.scopeError(code, message))
   }
@@ -99,7 +104,17 @@ export class WorkspaceBridge {
     signal.throwIfAborted()
     const directory = endpoint === 'workspaceFiles/list'
     const temp = directory ? undefined : await tmpFileRoot(path, root)
-    const target = await this.safePath(temp?.root ?? root, temp?.path ?? path, directory)
+    const outside = temp === undefined
+      && ['workspaceFiles/stat', 'workspaceFiles/read', 'workspaceFiles/readBytes', 'workspaceFiles/readAll'].includes(endpoint)
+      && isAbsolute(path) && !path.includes('\0') && !path.split(/[\\/]/u).includes('..')
+      && (process.platform !== 'win32' || /^[a-z]:[/\\][^:]*$/iu.test(path))
+      && isPathOutside(relative(root, path))
+      && this.scope.canReadOutside?.(sessionId) === true
+    const target = await this.safePath(temp?.root ?? (outside ? parse(path).root : root), temp?.path ?? path, directory)
+    signal.throwIfAborted()
+    if (outside && this.scope.canReadOutside?.(sessionId) !== true) {
+      throw this.scopeError('WORKSPACE_PATH_DENIED', 'The requested workspace path is outside the workspace.', { reason: 'outside-root' })
+    }
     try {
       if (endpoint === 'workspaceFiles/list') {
         const entries = await readdir(target, { withFileTypes: true })
@@ -116,6 +131,7 @@ export class WorkspaceBridge {
       const absolutePath = target
       const version = `${info.mtimeMs}:${info.size}`
       if (endpoint === 'workspaceFiles/stat') {
+        if (outside && !info.isFile()) throw this.scopeError('WORKSPACE_PATH_DENIED', 'The requested workspace path is not a regular file.', { reason: 'not-regular-file' })
         return { ok: true, value: { absolutePath, version, bytes: info.size } }
       }
       if (!info.isFile()) throw this.scopeError('WORKSPACE_PATH_DENIED', 'The requested workspace path is not a regular file.', { reason: 'not-regular-file' })

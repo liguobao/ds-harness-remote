@@ -150,8 +150,14 @@ describe('workspace text preview', () => {
       return chunk(bytes.subarray(offset, end), offset, end === bytes.byteLength, { bytes: bytes.byteLength })
     })
 
-    await expect(loadWorkspaceTextPreview(tools, 'session', 'draft.md')).resolves.toBe(text)
-    expect(mocks.readBytes).toHaveBeenCalledTimes(2)
+    vi.stubGlobal('atob', undefined)
+    vi.stubGlobal('btoa', undefined)
+    try {
+      await expect(loadWorkspaceTextPreview(tools, 'session', 'draft.md')).resolves.toBe(text)
+      expect(mocks.readBytes).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 
