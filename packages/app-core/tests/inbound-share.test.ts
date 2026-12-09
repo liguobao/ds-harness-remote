@@ -5,12 +5,14 @@ import {
   beginInboundSharePick,
   clearPendingInboundShare,
   confirmInboundShareSession,
+  confirmInboundShareSessionIfPicking,
   consumePendingInboundShare,
   getInboundSharePickState,
   getPendingInboundShare,
   isInboundImageItem,
   mergeInboundSharePayloads,
   normalizeInboundShare,
+  reopenInboundShareSessionPick,
   resetInboundShareForTests,
   setPendingInboundShare,
   subscribeInboundShare,
@@ -86,10 +88,11 @@ describe('inbound-share', () => {
     const sessionPick = advanceInboundSharePickToSession()
     expect(sessionPick.phase).toBe('pick-session')
     expect(sessionPick.revision).toBeGreaterThan(devicePick.revision)
-    confirmInboundShareSession('session-1')
+    confirmInboundShareSession('session-1', 'device-1')
     expect(getInboundSharePickState()).toMatchObject({
       phase: 'idle',
       applySessionId: 'session-1',
+      applyDeviceId: 'device-1',
     })
     expect(consumePendingInboundShare()?.id).toBe('share-route')
     expect(getInboundSharePickState().applySessionId).toBeUndefined()
@@ -118,5 +121,28 @@ describe('inbound-share', () => {
     expect(getPendingInboundShare()).toBeUndefined()
     expect(getInboundSharePickState().phase).toBe('idle')
     expect(getInboundSharePickState().applySessionId).toBeUndefined()
+  })
+
+  it('only confirms while the session picker is open', () => {
+    setPendingInboundShare({ id: 'explicit', texts: ['hi'], items: [] })
+    expect(confirmInboundShareSessionIfPicking('session-x', 'device-x')).toBe(false)
+    beginInboundSharePick('pick-session')
+    expect(confirmInboundShareSessionIfPicking('session-x', 'device-x')).toBe(true)
+    expect(getInboundSharePickState()).toMatchObject({
+      applySessionId: 'session-x',
+      applyDeviceId: 'device-x',
+      phase: 'idle',
+    })
+  })
+
+  it('reopens session pick while keeping pending after leaving mid-apply', () => {
+    setPendingInboundShare({ id: 'recover', texts: ['keep'], items: [] })
+    beginInboundSharePick('pick-session')
+    confirmInboundShareSession('session-1', 'device-1')
+    reopenInboundShareSessionPick()
+    expect(getPendingInboundShare()?.id).toBe('recover')
+    expect(getInboundSharePickState().phase).toBe('pick-session')
+    expect(getInboundSharePickState().applySessionId).toBeUndefined()
+    expect(getInboundSharePickState().applyDeviceId).toBeUndefined()
   })
 })

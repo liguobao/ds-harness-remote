@@ -13,15 +13,15 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
 
 /**
  * Receives Android ACTION_SEND / ACTION_SEND_MULTIPLE shares into JS.
- * content:// streams are copied into the app cache so the URI remains readable.
+ * Only content:// streams with Intent grants are copied into app cache.
  */
 class RemoteShareIntentModule(
   private val reactContext: ReactApplicationContext
@@ -56,6 +56,22 @@ class RemoteShareIntentModule(
         promise.resolve(payload)
       } catch (error: Throwable) {
         promise.reject("share_intent_failed", error)
+      }
+    }
+  }
+
+  /** Drop cached inbound-share copies after cancel or once JS no longer needs them. */
+  @ReactMethod
+  fun purgeInboundShareCache(promise: Promise) {
+    shareExecutor.execute {
+      try {
+        val cacheDir = File(reactContext.cacheDir, INBOUND_SHARE_DIR)
+        if (cacheDir.isDirectory) {
+          cacheDir.listFiles()?.forEach { file -> file.delete() }
+        }
+        promise.resolve(null)
+      } catch (error: Throwable) {
+        promise.reject("share_cache_purge_failed", error)
       }
     }
   }
@@ -132,9 +148,13 @@ class RemoteShareIntentModule(
     }
 
     val defaultMime = intent.type?.takeIf { it.isNotBlank() && it != "*/*" }
+    var batchBytes = 0L
     for (uri in uris) {
-      val copied = copyUriToCache(uri, defaultMime) ?: continue
-      items.pushMap(copied)
+      val remaining = MAX_SHARE_BATCH_BYTES - batchBytes
+      if (remaining <= 0L) break
+      val copied = copyUriToCache(uri, defaultMime, remaining) ?: continue
+      batchBytes += copied.sizeBytes
+      items.pushMap(copied.map)
     }
 
     if (texts.isEmpty() && items.size() == 0) return null
@@ -168,18 +188,21 @@ class RemoteShareIntentModule(
     intent.type = null
   }
 
-  private fun copyUriToCache(uri: Uri, defaultMime: String?): WritableMap? {
+  private data class CopiedShareItem(val map: WritableMap, val sizeBytes: Long)
+
+  private fun copyUriToCache(uri: Uri, defaultMime: String?, maxBytes: Long): CopiedShareItem? {
     val resolver = reactContext.contentResolver
     val mimeType = resolver.getType(uri) ?: defaultMime
     val displayName = queryDisplayName(uri) ?: uri.lastPathSegment ?: "shared"
     val safeName = sanitizeFileName(displayName, mimeType)
     val cacheDir = File(reactContext.cacheDir, INBOUND_SHARE_DIR).apply { mkdirs() }
     val target = File(cacheDir, "${UUID.randomUUID()}-$safeName")
+    val perFileCap = minOf(maxBytes, MAX_SHARE_FILE_BYTES)
     try {
       // Open while the share Intent grant is still valid; copy is bounded and off the UI thread.
       val input = openShareInputStream(uri) ?: return null
       input.use { stream ->
-        FileOutputStream(target).use { output -> copyBounded(stream, output) }
+        FileOutputStream(target).use { output -> copyBounded(stream, output, perFileCap) }
       }
     } catch (_: Throwable) {
       target.delete()
@@ -196,17 +219,17 @@ class RemoteShareIntentModule(
     if (!mimeType.isNullOrBlank()) item.putString("mimeType", mimeType)
     item.putString("name", safeName)
     item.putDouble("size", target.length().toDouble())
-    return item
+    return CopiedShareItem(item, target.length())
   }
 
-  private fun copyBounded(input: InputStream, output: FileOutputStream): Long {
+  private fun copyBounded(input: InputStream, output: FileOutputStream, maxBytes: Long): Long {
     val buffer = ByteArray(COPY_BUFFER_BYTES)
     var total = 0L
     while (true) {
       val read = input.read(buffer)
       if (read < 0) break
       total += read
-      if (total > MAX_SHARE_COPY_BYTES) {
+      if (total > maxBytes) {
         throw IllegalArgumentException("share_too_large")
       }
       output.write(buffer, 0, read)
@@ -215,43 +238,11 @@ class RemoteShareIntentModule(
   }
 
   private fun openShareInputStream(uri: Uri): InputStream? {
-    if (uri.scheme.equals("file", ignoreCase = true)) {
-      // Keep a narrow OEM file:// fallback, but never read this app's private tree
-      // (exported SEND targets could otherwise exfiltrate shared_prefs / databases).
-      val path = uri.path ?: return null
-      val file = try {
-        File(path).canonicalFile
-      } catch (_: Throwable) {
-        return null
-      }
-      if (!file.isFile || !file.canRead()) return null
-      if (isDeniedPrivateSharePath(file)) return null
-      return FileInputStream(file)
-    }
-    // One-shot share grants are scoped to this Activity Intent; open fail-closed.
+    // Fail closed on file:// — exported SEND targets must not read arbitrary local paths
+    // with this process's privileges. System shares grant temporary content:// access.
+    val scheme = uri.scheme?.lowercase(Locale.US) ?: return null
+    if (scheme != "content") return null
     return reactContext.contentResolver.openInputStream(uri)
-  }
-
-  private fun isDeniedPrivateSharePath(file: File): Boolean {
-    val path = file.path
-    val deniedRoots = linkedSetOf<String>()
-    fun addRoot(raw: String?) {
-      if (raw.isNullOrBlank()) return
-      try {
-        deniedRoots.add(File(raw).canonicalFile.path)
-      } catch (_: Throwable) {
-        deniedRoots.add(raw)
-      }
-    }
-    addRoot(reactContext.applicationInfo.dataDir)
-    addRoot(reactContext.filesDir?.path)
-    addRoot(reactContext.cacheDir?.path)
-    addRoot(reactContext.noBackupFilesDir?.path)
-    addRoot("/proc")
-    addRoot("/sys")
-    return deniedRoots.any { root ->
-      path == root || path.startsWith("$root/")
-    }
   }
 
   private fun purgeExpiredShareCache() {
@@ -328,7 +319,8 @@ class RemoteShareIntentModule(
     private const val RECEIPT_EXTRA = "io.github.liguobao.dshremote.SHARE_RECEIPT"
     private const val INBOUND_SHARE_DIR = "inbound-share"
     // Match the LAN/P2P workspace upload ceiling so staging never exceeds what Host can accept.
-    private const val MAX_SHARE_COPY_BYTES = 1024L * 1024 * 1024
+    private const val MAX_SHARE_FILE_BYTES = 1024L * 1024 * 1024
+    private const val MAX_SHARE_BATCH_BYTES = 1024L * 1024 * 1024
     private const val COPY_BUFFER_BYTES = 64 * 1024
     private const val CACHE_TTL_MS = 60L * 60 * 1000
   }

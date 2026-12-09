@@ -34,15 +34,18 @@ import { isAcpManagedBackend, workspaceStableKey } from '../lib/workspace-key'
 import { strings } from '../locales/i18n'
 import { applyInboundShareToComposer } from '../services/inbound-share-apply'
 import {
-  clearPendingInboundShare,
+  appendSharedTextToDraft,
   confirmInboundShareSession,
+  confirmInboundShareSessionIfPicking,
   consumePendingInboundShare,
   getInboundSharePickState,
   getPendingInboundShare,
+  reopenInboundShareSessionPick,
   subscribeInboundShare,
   subscribeInboundSharePick,
   type InboundSharePickPhase,
 } from '../services/inbound-share'
+import { cancelPendingInboundShare } from '../services/share-intent'
 import { sessionPermissions } from '../services/session-permissions'
 import { sessionImageLimits } from './chat-images'
 import type { CustomPrompt } from '../services/storage'
@@ -465,7 +468,7 @@ export function ChatScreen({
     // Closing the session picker without confirming abandons the inbound share.
     // After confirmInboundShareSession, phase is already idle so this is a no-op.
     if (getInboundSharePickState().phase === 'pick-session') {
-      clearPendingInboundShare()
+      cancelPendingInboundShare()
     }
     setDrawerSwipeUnlocked(true)
     setSessionsOpen(false)
@@ -500,11 +503,16 @@ export function ChatScreen({
     })
   }, [])
 
+  const confirmShareSessionTarget = useCallback((sessionId: string) => {
+    const deviceId = useAppStore.getState().selectedDevice?.deviceId
+    confirmInboundShareSession(sessionId, deviceId)
+  }, [])
+
   const handleDrawerSelect = useCallback(async (next: RemoteSession) => {
     const seq = ++selectRequestSeqRef.current
     if (splitNavRef.current) markConversationChosen()
     if (getInboundSharePickState().phase === 'pick-session') {
-      confirmInboundShareSession(next.sessionId)
+      confirmShareSessionTarget(next.sessionId)
     }
     const pending = useAppStore.getState().openSession(next)
     onBotModeChangeRef.current?.(false)
@@ -515,25 +523,12 @@ export function ChatScreen({
     if (await pending && !splitNavRef.current && !visible) {
       scheduleOverlayDrawerClose(seq)
     }
-  }, [markConversationChosen, scheduleOverlayDrawerClose])
+  }, [confirmShareSessionTarget, markConversationChosen, scheduleOverlayDrawerClose])
 
   const handleInboundShareApplied = useCallback(() => {
     markConversationChosen()
     if (!splitNavRef.current) setSessionsOpen(false)
   }, [markConversationChosen])
-
-  // New conversations created from the drawer also count as an explicit share target.
-  useEffect(() => {
-    if (inboundSharePickPhase !== 'pick-session') return
-    return useAppStore.subscribe((state, previous) => {
-      const nextId = state.selectedSession?.sessionId
-      const prevId = previous.selectedSession?.sessionId
-      if (nextId === undefined || nextId === prevId) return
-      if (getInboundSharePickState().phase !== 'pick-session') return
-      if (getPendingInboundShare() === undefined) return
-      confirmInboundShareSession(nextId)
-    })
-  }, [inboundSharePickPhase])
 
   const openLink = useCallback((href: string) => {
     // 1. Session reference navigation: dsh-session:<base64url>
@@ -1013,7 +1008,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const inboundShareApplyingRef = useRef(false)
   // Apply inbound share only after the user confirms a session (never the ambient chat).
   // Keep deps to session identity only: setImages/applyDraft are re-created each render and
-  // must not abort an in-flight apply after consume (that dropped staged file chips).
+  // must not abort an in-flight apply (pending is consumed only after a successful commit).
   useEffect(() => {
     if (session === undefined) return
     const targetSessionId = session.sessionId
@@ -1025,36 +1020,53 @@ const ChatConversationPane = memo(function ChatConversationPane({
       const pending = getPendingInboundShare()
       if (pending === undefined) return
       if (pick.applySessionId === undefined || pick.applySessionId !== targetSessionId) return
-      const liveSession = useAppStore.getState().selectedSession
+      const store = useAppStore.getState()
+      const liveSession = store.selectedSession
       if (liveSession === undefined || liveSession.sessionId !== targetSessionId) return
+      if (pick.applyDeviceId !== undefined && store.selectedDevice?.deviceId !== pick.applyDeviceId) return
       inboundShareApplyingRef.current = true
       try {
-        const taken = consumePendingInboundShare()
-        if (taken === undefined) return
         const canAttachImages = sessionImageLimits(liveSession) !== undefined
           || liveSession.backend === 'antigravity' || liveSession.backend === 'hermes'
           || liveSession.backend === 'kimi' || liveSession.backend === 'codex'
-        const transport = useAppStore.getState().connection.stats
-        const currentDraft = useBrowseMemory.getState().entries[targetMemoryKey]?.draft ?? ''
-        const currentImages = useBrowseMemory.getState().entries[targetMemoryKey]?.images ?? EMPTY_IMAGES
-        const currentFiles = stagedFilesRef.current
-        const result = await applyInboundShareToComposer({
-          payload: taken,
+        const transport = store.connection.stats
+        const baselineDraft = useBrowseMemory.getState().entries[targetMemoryKey]?.draft ?? ''
+        const baselineImages = useBrowseMemory.getState().entries[targetMemoryKey]?.images ?? EMPTY_IMAGES
+        const baselineFiles = stagedFilesRef.current
+        const staged = await applyInboundShareToComposer({
+          payload: pending,
           session: liveSession,
-          draft: currentDraft,
-          images: currentImages,
-          stagedFiles: currentFiles,
+          draft: baselineDraft,
+          images: baselineImages,
+          stagedFiles: baselineFiles,
           transportMode: transport.mode,
           memberRelayUpload: transport.memberRelayUpload,
           canAttachImages,
         })
-        // Commit even if this effect instance was superseded by a re-render; only drop
-        // when the user has moved to a different conversation.
-        if (useAppStore.getState().selectedSession?.sessionId !== targetSessionId) return
-        if (result.draft !== currentDraft) applyDraftRef.current(result.draft)
-        if (result.images !== currentImages) setImagesRef.current(result.images)
-        if (result.stagedFiles !== currentFiles) setStagedFiles(result.stagedFiles)
-        if (result.applied) {
+        const latest = useAppStore.getState()
+        const latestPick = getInboundSharePickState()
+        const stillTargeted = latest.selectedSession?.sessionId === targetSessionId
+          && latestPick.applySessionId === targetSessionId
+          && (latestPick.applyDeviceId === undefined || latest.selectedDevice?.deviceId === latestPick.applyDeviceId)
+          && getPendingInboundShare()?.id === pending.id
+        if (!stillTargeted) {
+          // Left the confirmed Host/session while reading — keep pending and re-open session pick.
+          if (getPendingInboundShare()?.id === pending.id) reopenInboundShareSessionPick()
+          return
+        }
+        // Merge into the live composer so concurrent draft/attachment edits are preserved
+        // and user-removed attachments are not restored from the pre-read snapshot.
+        const liveDraft = useBrowseMemory.getState().entries[targetMemoryKey]?.draft ?? ''
+        const liveImages = useBrowseMemory.getState().entries[targetMemoryKey]?.images ?? EMPTY_IMAGES
+        const liveFiles = stagedFilesRef.current
+        const nextDraft = appendSharedTextToDraft(liveDraft, staged.sharedTexts)
+        const nextImages = staged.addedImages.length > 0 ? [...liveImages, ...staged.addedImages] : liveImages
+        const nextFiles = staged.addedFiles.length > 0 ? [...liveFiles, ...staged.addedFiles] : liveFiles
+        if (nextDraft !== liveDraft) applyDraftRef.current(nextDraft)
+        if (nextImages !== liveImages) setImagesRef.current(nextImages)
+        if (nextFiles !== liveFiles) setStagedFiles(nextFiles)
+        consumePendingInboundShare()
+        if (staged.applied || nextDraft !== liveDraft || nextImages !== liveImages || nextFiles !== liveFiles) {
           onInboundShareAppliedRef.current()
           requestAnimationFrame(() => composerInputRef.current?.focus())
         }
@@ -1689,7 +1701,15 @@ const ChatConversationPane = memo(function ChatConversationPane({
                 label={strings.chat.newChat}
                 icon={OfficialMenuIcons.newChat}
                 dense
-                onPress={() => void createSession(workspaces[0]?.workspaceId)}
+                onPress={() => {
+                  void createSession(workspaces[0]?.workspaceId).then(ok => {
+                    if (!ok) return
+                    const selected = useAppStore.getState().selectedSession
+                    if (selected !== undefined) {
+                      confirmInboundShareSessionIfPicking(selected.sessionId, useAppStore.getState().selectedDevice?.deviceId)
+                    }
+                  })
+                }}
                 disabled={!connected || busy !== undefined}
               />
               {!connected && (
@@ -2093,6 +2113,10 @@ const ChatConversationPane = memo(function ChatConversationPane({
     try {
       const created = await createSession(currentWorkspace?.workspaceId)
       if (created) {
+        const selected = useAppStore.getState().selectedSession
+        if (selected !== undefined) {
+          confirmInboundShareSessionIfPicking(selected.sessionId, useAppStore.getState().selectedDevice?.deviceId)
+        }
         onNewSession?.()
       } else {
         Alert.alert(strings.chat.newChatFailedTitle, strings.chat.newChatFailedBody)

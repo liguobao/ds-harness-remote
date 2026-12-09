@@ -40,6 +40,10 @@ export interface ApplyInboundShareResult {
   draft: string
   images: PromptImage[]
   stagedFiles: StagedFile[]
+  /** Share-only additions so callers can merge into a live composer snapshot. */
+  addedImages: PromptImage[]
+  addedFiles: StagedFile[]
+  sharedTexts: string[]
   applied: boolean
 }
 
@@ -190,6 +194,8 @@ export async function applyInboundShareToComposer(input: ApplyInboundShareInput)
   const draft = appendSharedTextToDraft(input.draft, normalized.texts)
   const nextImages = [...input.images]
   const nextFiles = [...input.stagedFiles]
+  const addedImages: PromptImage[] = []
+  const addedFiles: StagedFile[] = []
   let stagedImagesBytes = nextImages.reduce((acc, image) => acc + image.bytes, 0)
   let stagedTextBytes = nextFiles.reduce((acc, file) => acc + (typeof file.content === 'string' ? file.size : 0), 0)
   let applied = draft !== input.draft
@@ -209,6 +215,7 @@ export async function applyInboundShareToComposer(input: ApplyInboundShareInput)
       continue
     }
     nextImages.push(staged.image)
+    addedImages.push(staged.image)
     stagedImagesBytes += staged.image.bytes
     applied = true
   }
@@ -221,6 +228,7 @@ export async function applyInboundShareToComposer(input: ApplyInboundShareInput)
       continue
     }
     nextFiles.push(staged.file)
+    addedFiles.push(staged.file)
     applied = true
   }
 
@@ -230,5 +238,13 @@ export async function applyInboundShareToComposer(input: ApplyInboundShareInput)
     Alert.alert(strings.chat.shareFailedTitle, strings.chat.shareNothingApplied)
   }
 
-  return { draft, images: nextImages, stagedFiles: nextFiles, applied }
+  return {
+    draft,
+    images: nextImages,
+    stagedFiles: nextFiles,
+    addedImages,
+    addedFiles,
+    sharedTexts: normalized.texts,
+    applied,
+  }
 }

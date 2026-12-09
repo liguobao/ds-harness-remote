@@ -1,6 +1,7 @@
 import { compareAttentionItems, type AttentionStatus } from '@dsh-remote/protocol'
 import { AttentionInboxPill, attentionStatusVisual } from './attention-inbox-sheet'
 import { useAttentionStore } from '../state/attention-store'
+import { confirmInboundShareSessionIfPicking } from '../services/inbound-share'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react'
 import {
   ActivityIndicator,
@@ -999,10 +1000,17 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     }
   }
 
+  const confirmShareForCreatedSession = () => {
+    const selected = useAppStore.getState().selectedSession
+    if (selected === undefined) return
+    confirmInboundShareSessionIfPicking(selected.sessionId, useAppStore.getState().selectedDevice?.deviceId)
+  }
+
   const handleCreateSessionInWorkspace = async (workspace: WorkspaceView) => {
     const targetBackend = workspace.backend ?? backend
     const created = await createSession(workspace.workspaceId, targetBackend)
     if (created) {
+      confirmShareForCreatedSession()
       activateAgentMode()
       if (!inline) closeDrawer()
     }
@@ -1032,6 +1040,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     }
     const created = await createSession(workspaceId, favBackend)
     if (created) {
+      confirmShareForCreatedSession()
       activateAgentMode()
       if (!inline) closeDrawer()
     }
@@ -2365,6 +2374,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
             }
             void createSession(workspace.workspaceId, nextBackend).then(ok => {
               if (ok && useAppStore.getState().selectedDevice?.deviceId === expectedDeviceId) {
+                confirmShareForCreatedSession()
                 activateAgentMode()
                 closeDrawer()
               }

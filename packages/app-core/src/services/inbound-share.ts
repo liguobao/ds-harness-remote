@@ -1,7 +1,7 @@
 /**
  * Pending inbound system-share buffer for mobile clients.
  * Android delivers ACTION_SEND payloads here; App routes device/session pick,
- * then ChatScreen consumes into the composer tray after the user confirms a session.
+ * then ChatScreen applies into the composer tray after the user confirms a session.
  */
 
 export interface InboundShareItem {
@@ -31,8 +31,10 @@ export interface InboundSharePickState {
   phase: InboundSharePickPhase
   /** Bumps whenever pick routing should reopen HostSwitcher / session drawer. */
   revision: number
-  /** Session the user confirmed; ChatScreen applies pending only for this id. */
+  /** Session the user explicitly confirmed; ChatScreen applies pending only for this id. */
   applySessionId?: string
+  /** Host device the user confirmed with the session (share must not jump hosts). */
+  applyDeviceId?: string
 }
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif'])
@@ -117,7 +119,7 @@ export function setPendingInboundShare(payload: InboundSharePayload): void {
   notify()
 }
 
-/** Take and clear the pending share once a chat composer is ready. */
+/** Take and clear the pending share after a successful composer commit. */
 export function consumePendingInboundShare(): InboundSharePayload | undefined {
   const current = pending
   if (current === undefined) return undefined
@@ -131,7 +133,7 @@ export function clearPendingInboundShare(): void {
   if (pending === undefined && pickState.phase === 'idle' && pickState.applySessionId === undefined) return
   pending = undefined
   notify()
-  setPickState({ phase: 'idle', revision: pickState.revision })
+  setPickState({ phase: 'idle', revision: pickState.revision + 1 })
 }
 
 export function getInboundSharePickState(): InboundSharePickState {
@@ -155,15 +157,36 @@ export function advanceInboundSharePickToSession(): InboundSharePickState {
   return next
 }
 
-/** User confirmed a conversation; ChatScreen may apply the pending share. */
-export function confirmInboundShareSession(sessionId: string): void {
+/** User explicitly confirmed a conversation; ChatScreen may apply the pending share. */
+export function confirmInboundShareSession(sessionId: string, deviceId?: string): void {
   if (sessionId.trim().length === 0) return
   if (pending === undefined) return
+  const trimmedDevice = deviceId?.trim()
   setPickState({
     phase: 'idle',
     revision: pickState.revision + 1,
     applySessionId: sessionId,
+    ...(trimmedDevice !== undefined && trimmedDevice.length > 0 ? { applyDeviceId: trimmedDevice } : {}),
   })
+}
+
+/**
+ * Confirm only while the session picker is open (explicit select / new-session from share flow).
+ * Returns whether apply targeting was set.
+ */
+export function confirmInboundShareSessionIfPicking(sessionId: string, deviceId?: string): boolean {
+  if (pickState.phase !== 'pick-session') return false
+  confirmInboundShareSession(sessionId, deviceId)
+  return pickState.applySessionId === sessionId
+}
+
+/** Drop apply targeting but keep pending so the user can pick again. */
+export function reopenInboundShareSessionPick(): void {
+  if (pending === undefined) {
+    setPickState({ phase: 'idle', revision: pickState.revision + 1 })
+    return
+  }
+  setPickState({ phase: 'pick-session', revision: pickState.revision + 1 })
 }
 
 export function clearInboundSharePick(): void {

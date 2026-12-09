@@ -3,14 +3,13 @@ import { startBrowseTracking } from './src/services/browse-tracking'
 import {
   advanceInboundSharePickToSession,
   beginInboundSharePick,
-  clearPendingInboundShare,
   getInboundSharePickState,
   getPendingInboundShare,
   subscribeInboundShare,
   subscribeInboundSharePick,
   type InboundSharePickPhase,
 } from './src/services/inbound-share'
-import { startShareIntentListener } from './src/services/share-intent'
+import { cancelPendingInboundShare, startShareIntentListener } from './src/services/share-intent'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { selectKnownMember } from './src/state/store-state'
 import { Animated, AppState, BackHandler, Easing, Keyboard, Linking, PanResponder, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
@@ -348,7 +347,7 @@ function AppNavigator() {
   /** User dismissed host pick without choosing a device — drop the abandoned share. */
   const cancelInboundShareDevicePick = () => {
     if (getInboundSharePickState().phase !== 'pick-device') return
-    clearPendingInboundShare()
+    cancelPendingInboundShare()
   }
 
   useEffect(() => {

@@ -1,5 +1,6 @@
 import { DeviceEventEmitter, NativeModules, Platform } from 'react-native'
 import {
+  clearPendingInboundShare,
   setPendingInboundShare,
   type InboundShareItem,
   type InboundSharePayload,
@@ -20,6 +21,7 @@ interface NativeSharePayload {
 
 interface DshShareIntentModule {
   getInitialShare?: () => Promise<NativeSharePayload | null | undefined>
+  purgeInboundShareCache?: () => Promise<unknown>
 }
 
 function nativeModule(): DshShareIntentModule | undefined {
@@ -59,6 +61,18 @@ function coercePayload(raw: NativeSharePayload | null | undefined): InboundShare
   }
   if (texts.length === 0 && items.length === 0) return undefined
   return { id, texts, items }
+}
+
+/** Drop native inbound-share cache copies after cancel or when JS releases them. */
+export function purgeInboundShareCache(): void {
+  const module = nativeModule()
+  void module?.purgeInboundShareCache?.().catch(() => undefined)
+}
+
+/** Clear pending share routing and recycle native cache copies. */
+export function cancelPendingInboundShare(): void {
+  clearPendingInboundShare()
+  purgeInboundShareCache()
 }
 
 /** Start listening for Android system shares. No-op on iOS / missing native module. */
