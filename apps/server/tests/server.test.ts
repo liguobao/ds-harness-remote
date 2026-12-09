@@ -2110,3 +2110,204 @@ describe('stale link frame dropping and configurable rate limit', () => {
     expect(webDelete.status).toBe(200)
   })
 })
+
+describe('serialized async store persistence', () => {
+  it('keeps live gateway connections alive when a revoke fails during async save', async () => {
+    const host = await device('host')
+    const client = await device('client')
+    const hostWs = await socket(host)
+    await hostWs.next('hello.ack')
+    const clientWs = await socket(client)
+    await clientWs.next('hello.ack')
+
+    let markSaveStarted!: () => void
+    let releaseSave!: () => void
+    const saveStarted = new Promise<void>(resolve => { markSaveStarted = resolve })
+    const saveGate = new Promise<void>(resolve => { releaseSave = resolve })
+    const saveSpy = vi.spyOn(app.store as unknown as { save: () => Promise<void> }, 'save')
+      .mockImplementationOnce(async () => {
+        markSaveStarted()
+        await saveGate
+        throw Object.assign(new Error('simulated disk error'), { code: 'ENOSPC' })
+      })
+
+    try {
+      const revokePromise = request(`/account/devices/${host.deviceId}`, 'DELETE', undefined, accountToken)
+      await saveStarted
+
+      // While revoke is persisting, host remains active for HTTP auth and Gateway frame routing.
+      expect((await request('/me', 'GET', undefined, host.accessToken)).status).toBe(200)
+      clientWs.send('connect.request', { hostDeviceId: host.deviceId, preferredTransports: ['relay'] })
+      const incoming = await hostWs.next('connect.incoming')
+      expect(incoming.clientDeviceId).toBe(client.deviceId)
+
+      releaseSave()
+      const revokeResult = await revokePromise
+      expect(revokeResult.status).toBe(500)
+      expect(hostWs.ws.readyState).toBe(WebSocket.OPEN)
+      expect((await request('/me', 'GET', undefined, host.accessToken)).status).toBe(200)
+    } finally {
+      releaseSave()
+      saveSpy.mockRestore()
+    }
+  })
+
+  it('re-validates auth inside writeQueue for queued register, register-owned-role, and self-revoke', async () => {
+    const blocker = await device('host')
+    const caller = await device('client')
+    const reEnrolled = await device('client')
+    const login = await request('/auth/login', 'POST', { email: account, password })
+    expect(login.status).toBe(200)
+
+    const origSave = (app.store as unknown as { save: (...args: unknown[]) => Promise<void> }).save.bind(app.store)
+    let markBlocked!: () => void
+    let releaseBlocker!: () => void
+    const blocked = new Promise<void>(resolve => { markBlocked = resolve })
+    const blockerGate = new Promise<void>(resolve => { releaseBlocker = resolve })
+    const saveSpy = vi.spyOn(app.store as unknown as { save: (...args: unknown[]) => Promise<void> }, 'save')
+      .mockImplementationOnce(async (...args: unknown[]) => {
+        markBlocked()
+        await blockerGate
+        await origSave(...args)
+      })
+    const revokeSpy = vi.spyOn(app.store, 'revoke')
+    const registerSpy = vi.spyOn(app.store, 'register')
+
+    try {
+      const blockerReq = request(`/devices/${blocker.deviceId}/name`, 'POST', { name: 'blocker-name' }, accountToken)
+      await blocked
+
+      // 1. Revoke caller queued ahead of caller's register-owned-role.
+      const revokeCallerReq = request(`/account/devices/${caller.deviceId}`, 'DELETE', undefined, accountToken)
+      await vi.waitFor(() => expect(revokeSpy).toHaveBeenCalledTimes(1))
+
+      const ownedTargetId = randomUUID()
+      const ownedReq = request('/devices/register-owned-role', 'POST', {
+        v: 1,
+        device: {
+          deviceId: ownedTargetId,
+          identityKey: generateKeyPair().publicKey,
+          name: 'queued-owned-host',
+          role: 'host',
+          platform: 'linux',
+          clientVersion: '0.6.9',
+        },
+      }, caller.accessToken)
+      await vi.waitFor(() => expect(registerSpy).toHaveBeenCalledTimes(1))
+
+      // 2. Account register queued while session logs out synchronously.
+      const accountTargetId = randomUUID()
+      const accountRegReq = request('/devices/register', 'POST', {
+        v: 1,
+        device: {
+          deviceId: accountTargetId,
+          identityKey: generateKeyPair().publicKey,
+          name: 'queued-account-client',
+          role: 'client',
+          platform: 'linux',
+          clientVersion: '0.6.9',
+        },
+      }, login.data.token)
+      await vi.waitFor(() => expect(registerSpy).toHaveBeenCalledTimes(2))
+      expect((await request('/auth/logout', 'POST', {}, login.data.token)).status).toBe(200)
+
+      // 3. Re-register queued ahead of DELETE /devices/self with the soon-to-be-invalidated token.
+      const reEnrollReq = request('/devices/register', 'POST', {
+        v: 1,
+        device: {
+          deviceId: reEnrolled.deviceId,
+          identityKey: reEnrolled.identityKey,
+          name: 're-enrolled-client',
+          role: reEnrolled.role,
+          platform: reEnrolled.platform,
+          clientVersion: reEnrolled.clientVersion,
+        },
+      }, accountToken)
+      await vi.waitFor(() => expect(registerSpy).toHaveBeenCalledTimes(3))
+
+      const selfRevokeReq = request('/devices/self', 'DELETE', undefined, reEnrolled.accessToken)
+      await vi.waitFor(() => expect(revokeSpy).toHaveBeenCalledTimes(2))
+
+      releaseBlocker()
+      const [blockerRes, revokeCallerRes, ownedRes, accountRegRes, reEnrollRes, selfRevokeRes] = await Promise.all([
+        blockerReq, revokeCallerReq, ownedReq, accountRegReq, reEnrollReq, selfRevokeReq,
+      ])
+
+      expect(blockerRes.status).toBe(200)
+      expect(revokeCallerRes.status).toBe(200)
+      expect([401, 403]).toContain(ownedRes.status)
+      expect(accountRegRes.status).toBe(401)
+      expect(accountRegRes.data.error.code).toBe('ACCOUNT_AUTH_REQUIRED')
+      expect(reEnrollRes.status).toBe(200)
+      expect(selfRevokeRes.status).toBe(401)
+      expect(selfRevokeRes.data.error.code).toBe('AUTH_INVALID')
+
+      const listedIds = (await request('/account/devices', 'GET', undefined, accountToken)).data.items.map((item: { deviceId: string }) => item.deviceId)
+      expect(listedIds).not.toContain(ownedTargetId)
+      expect(listedIds).not.toContain(accountTargetId)
+      expect(listedIds).toContain(reEnrolled.deviceId)
+      expect((await request('/me', 'GET', undefined, reEnrollRes.data.accessToken)).status).toBe(200)
+    } finally {
+      releaseBlocker()
+      saveSpy.mockRestore()
+      revokeSpy.mockRestore()
+      registerSpy.mockRestore()
+    }
+  })
+
+  it('returns 200 from POST /devices/:id/name when a revoke is queued right behind it', async () => {
+    const blocker = await device('host')
+    const target = await device('host')
+    const origSave = (app.store as unknown as { save: (...args: unknown[]) => Promise<void> }).save.bind(app.store)
+    let markBlocked!: () => void
+    let releaseBlocker!: () => void
+    const blocked = new Promise<void>(resolve => { markBlocked = resolve })
+    const blockerGate = new Promise<void>(resolve => { releaseBlocker = resolve })
+    const saveSpy = vi.spyOn(app.store as unknown as { save: (...args: unknown[]) => Promise<void> }, 'save')
+      .mockImplementationOnce(async (...args: unknown[]) => {
+        markBlocked()
+        await blockerGate
+        await origSave(...args)
+      })
+    const renameSpy = vi.spyOn(app.store, 'rename')
+    const revokeSpy = vi.spyOn(app.store, 'revoke')
+
+    try {
+      const blockerReq = request(`/devices/${blocker.deviceId}/name`, 'POST', { name: 'hold-queue' }, accountToken)
+      await blocked
+
+      const renameReq = request(`/devices/${target.deviceId}/name`, 'POST', { name: 'renamed-before-revoke' }, accountToken)
+      await vi.waitFor(() => expect(renameSpy).toHaveBeenCalledTimes(2))
+
+      const revokeReq = request(`/account/devices/${target.deviceId}`, 'DELETE', undefined, accountToken)
+      await vi.waitFor(() => expect(revokeSpy).toHaveBeenCalledTimes(1))
+
+      releaseBlocker()
+      const [blockerRes, renameRes, revokeRes] = await Promise.all([blockerReq, renameReq, revokeReq])
+      expect(blockerRes.status).toBe(200)
+      expect(renameRes.status).toBe(200)
+      expect(renameRes.data).toMatchObject({ deviceId: target.deviceId, name: 'renamed-before-revoke' })
+      expect(revokeRes.status).toBe(200)
+    } finally {
+      releaseBlocker()
+      saveSpy.mockRestore()
+      renameSpy.mockRestore()
+      revokeSpy.mockRestore()
+    }
+  })
+
+  it('redacts local file paths and logs only errorName and errorCode on store_save_failed', () => {
+    const errorSpy = vi.spyOn(app.logger, 'error')
+    try {
+      const err = Object.assign(new Error(`ENOSPC: no space left on device, open '${join(dir, 'state.json.tmp')}'`), { code: 'ENOSPC' })
+      app.store.onPersistError(err)
+      expect(errorSpy).toHaveBeenCalledWith('store_save_failed', { errorName: 'Error', errorCode: 'ENOSPC' })
+      const serialized = JSON.stringify(errorSpy.mock.calls[0])
+      expect(serialized).not.toContain(dir)
+      expect(serialized).not.toContain('state.json')
+      expect(serialized).not.toContain('no space left')
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
+})

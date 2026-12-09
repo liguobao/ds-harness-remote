@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
 import { z } from 'zod'
 import { MAX_DEVICE_NAME_LENGTH, deviceRegistrationRequestSchema, deviceRefreshRequestSchema, parseWireJson, registerOwnedRoleRequestSchema } from '@dsh-remote/protocol'
-import { ApiError, Store, equal, hash, secret } from './store.js'
+import { ApiError, Store, equal, hash, redactPersistError, secret } from './store.js'
 import { Gateway } from './gateway.js'
 import { AttentionWebhookDispatcher, type AttentionWebhookOptions } from './attention-webhook.js'
 import { buildIceServers, parseIceConfig, type IceConfig } from './ice.js'
@@ -211,6 +211,7 @@ export function createRemoteServer(config: Config) {
     })
   })
   const logger = new Logger('server', config.logLevel ?? 'info')
+  store.onPersistError = error => logger.error('store_save_failed', redactPersistError(error))
   const attentionWebhook = attentionWebhookUrl
     ? new AttentionWebhookDispatcher(attentionWebhookUrl, {
         ...config.attentionWebhookOptions,
@@ -292,20 +293,23 @@ export function createRemoteServer(config: Config) {
     const accountDeviceMatch = /^\/api\/v1\/account\/devices\/([^/]+)$/.exec(path)
     if (method === 'PATCH' && accountDeviceMatch) {
       const targetId = accountDeviceMatch[1]!
-      if ((sessions.get(hash(token(req))) ?? 0) <= Date.now()) {
-        const source = deviceAuth(req)
-        if (source.descriptor.role !== 'client') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
+      const authorizePatch = () => {
+        if ((sessions.get(hash(token(req))) ?? 0) <= Date.now()) {
+          const source = deviceAuth(req)
+          if (source.descriptor.role !== 'client') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
+        }
+        // All registered devices in this store belong to the configured account.
+        if (store.get(targetId).descriptor.role !== 'host') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
       }
-      // All registered devices in this store belong to the configured account.
-      if (store.get(targetId).descriptor.role !== 'host') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
+      authorizePatch()
       const { name } = z.object({ name: z.string().trim().min(1)
         .refine(value => Buffer.byteLength(value) <= MAX_DEVICE_NAME_LENGTH) }).parse(await body(req))
-      store.rename(targetId, name)
+      await store.rename(targetId, name, { authorize: authorizePatch })
       json(res, 200, { name }); return
     }
     if (method === 'DELETE' && accountDeviceMatch) {
       accountAuth(req)
-      store.revoke(accountDeviceMatch[1]!)
+      await store.revoke(accountDeviceMatch[1]!, { authorize: () => accountAuth(req) })
       json(res, 200, { status: 'revoked' }); return
     }
     if (method === 'POST' && (path === '/api/v1/devices/register' || path === '/api/v1/devices/register-owned-role')) {
@@ -313,19 +317,31 @@ export function createRemoteServer(config: Config) {
       if (isOwnedRole) deviceAuth(req)
       else accountAuth(req)
       const { device } = (isOwnedRole ? registerOwnedRoleRequestSchema : deviceRegistrationRequestSchema).parse(await body(req))
-      const source = isOwnedRole ? deviceAuth(req) : undefined
-      if (!source) accountAuth(req)
-      if (source && (source.descriptor.deviceId === device.deviceId || source.descriptor.role === device.role || source.descriptor.identityKey === device.identityKey)) {
-        throw new ApiError('INVALID_MESSAGE', 409)
+      const authorizeRegister = () => {
+        if (isOwnedRole) {
+          const source = deviceAuth(req)
+          if (source.descriptor.deviceId === device.deviceId || source.descriptor.role === device.role || source.descriptor.identityKey === device.identityKey) {
+            throw new ApiError('INVALID_MESSAGE', 409)
+          }
+        } else {
+          accountAuth(req)
+        }
       }
-      json(res, 200, store.register(device, { allowExisting: !source })); return
+      authorizeRegister()
+      json(res, 200, await store.register(device, { allowExisting: !isOwnedRole, authorize: authorizeRegister })); return
     }
     if (method === 'POST' && path === '/api/v1/auth/refresh') {
       const data = deviceRefreshRequestSchema.parse(await body(req))
-      json(res, 200, store.refresh(data.deviceId, data.refreshToken)); return
+      json(res, 200, await store.refresh(data.deviceId, data.refreshToken)); return
     }
     if (method === 'DELETE' && path === '/api/v1/devices/self') {
-      store.revoke(deviceAuth(req).descriptor.deviceId); json(res, 200, { status: 'revoked' }); return
+      const selfId = deviceAuth(req).descriptor.deviceId
+      await store.revoke(selfId, {
+        authorize: () => {
+          if (deviceAuth(req).descriptor.deviceId !== selfId) throw new ApiError('AUTH_INVALID', 401)
+        },
+      })
+      json(res, 200, { status: 'revoked' }); return
     }
     if (method === 'GET' && path === '/api/v1/me') { json(res, 200, descriptor(deviceAuth(req))); return }
     if (method === 'GET' && path === '/api/v1/turn/credentials') {
@@ -348,8 +364,8 @@ export function createRemoteServer(config: Config) {
     if (method === 'POST' && renameMatch) {
       accountAuth(req)
       const { name } = z.object({ name: z.string().trim().min(1).max(80) }).parse(await body(req))
-      store.rename(renameMatch[1]!, name)
-      json(res, 200, descriptor(store.get(renameMatch[1]!))); return
+      const updated = await store.rename(renameMatch[1]!, name, { authorize: () => accountAuth(req) })
+      json(res, 200, descriptor(updated)); return
     }
     const match = /^\/api\/v1\/devices\/([^/]+)(\/presence)?$/.exec(path)
     if (method === 'GET' && match) {
@@ -367,7 +383,16 @@ export function createRemoteServer(config: Config) {
     }
     throw new ApiError('METHOD_NOT_FOUND', 404)
   }
-  return { server, store, gateway, logger, close: async () => { attentionWebhook?.close(); gateway.close(); server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())) } }
+  return {
+    server, store, gateway, logger,
+    close: async () => {
+      attentionWebhook?.close()
+      gateway.close()
+      server.closeAllConnections()
+      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+      await store.flush()
+    },
+  }
 }
 function json(res: ServerResponse, status: number, value: unknown): void {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(value))
