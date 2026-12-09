@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fromBase64Url, toBase64Url } from '../src/util.js'
+import { fromBase64Url, toBase64Url } from '../src/index.js'
 
 const OriginalBuffer = globalThis.Buffer
 
@@ -24,7 +24,7 @@ function assertPlainUnpooledUint8Array(out: Uint8Array, expected: Uint8Array): v
   }
 }
 
-describe('webrtc base64url util', () => {
+describe('protocol base64url codec', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
@@ -42,6 +42,14 @@ describe('webrtc base64url util', () => {
       name: 'chunked fallback when Buffer lacks base64url',
       setup: () => {
         vi.spyOn(Buffer, 'isEncoding').mockReturnValue(false)
+      },
+    },
+    {
+      name: 'legacy Buffer base64 fallback when Buffer lacks base64url and btoa/atob are absent',
+      setup: () => {
+        vi.spyOn(Buffer, 'isEncoding').mockReturnValue(false)
+        vi.stubGlobal('btoa', undefined)
+        vi.stubGlobal('atob', undefined)
       },
     },
   ]
@@ -97,9 +105,26 @@ describe('webrtc base64url util', () => {
           'ab@c',
         ]
         for (const invalid of invalidInputs) {
-          expect(() => fromBase64Url(invalid)).toThrow(/base64url/i)
+          expect(() => fromBase64Url(invalid)).toThrow('Invalid base64url input')
         }
       })
     })
   }
+
+  it('exercises the legacy Buffer base64 encoding and decoding path when base64url and btoa/atob are absent', () => {
+    vi.spyOn(Buffer, 'isEncoding').mockReturnValue(false)
+    vi.stubGlobal('btoa', undefined)
+    vi.stubGlobal('atob', undefined)
+    const toStringSpy = vi.spyOn(Buffer.prototype, 'toString')
+    const fromSpy = vi.spyOn(Buffer, 'from')
+
+    const input = new Uint8Array([0xfb, 0xff, 0xfe, 0x01])
+    const encoded = toBase64Url(input)
+    expect(encoded).toBe(OriginalBuffer.from(input).toString('base64url'))
+    expect(toStringSpy).toHaveBeenCalledWith('base64')
+
+    const decoded = fromBase64Url(encoded)
+    assertPlainUnpooledUint8Array(decoded, input)
+    expect(fromSpy).toHaveBeenCalledWith('+//+AQ==', 'base64')
+  })
 })

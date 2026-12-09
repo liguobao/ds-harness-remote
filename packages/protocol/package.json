@@ -11,6 +11,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./base64url": {
+      "types": "./dist/base64url.d.ts",
+      "import": "./dist/base64url.js"
     }
   },
   "scripts": {
