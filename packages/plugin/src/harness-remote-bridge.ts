@@ -429,10 +429,17 @@ export class HarnessRemoteBridge {
       }
     }
     if (['settings/update', 'settings/replace', 'settings/mutate'].includes(params.endpoint)) {
-      const args = requestArgs(params.payload)
+      const args = parseStrictArgsEnvelope(params.payload, 'Invalid settings mutation request.')
+      if (Object.hasOwn(args, 'request') || Object.hasOwn(args, '_request')) {
+        throw new RpcError('INVALID_MESSAGE', 'Invalid settings mutation request.')
+      }
+      if (typeof args.ns !== 'string' || args.ns.length === 0) {
+        throw new RpcError('INVALID_MESSAGE', 'Invalid settings mutation request.')
+      }
       if (args.ns === 'ds-harness-remote' || args.ns === 'dsh-remote') {
         throw new RpcError('PERMISSION_DENIED', 'Remote access settings can only be changed locally on the Host.')
       }
+      params = { ...params, payload: { args } }
     }
     await this.checkPluginManagement(params.endpoint, params.payload)
     const reservation = params.endpoint.startsWith('terminal/') ? this.terminal.check(params.endpoint, params.payload) : undefined
@@ -456,16 +463,22 @@ export class HarnessRemoteBridge {
       return { ok: true, value: true }
     }
     if (params.endpoint === 'directoryPicker/createDirectory') {
-      const { path, name } = requestArgs(params.payload)
-      return { ok: true, value: await createHostChildDirectory(path, name) }
+      const args = parseStrictArgsEnvelope(params.payload, 'Invalid parent path or folder name.')
+      const keys = Reflect.ownKeys(args)
+      if (keys.length !== 2 || !Object.hasOwn(args, 'path') || !Object.hasOwn(args, 'name')) {
+        throw new RpcError('INVALID_MESSAGE', 'Invalid parent path or folder name.')
+      }
+      return { ok: true, value: await createHostChildDirectory(args.path, args.name) }
     }
     if (params.endpoint === 'workspace/create') {
-      const request = requestArgs(params.payload)
+      const request = parseStrictRequestEnvelope(params.payload, 'Invalid workspace creation request.')
+      params = { ...params, payload: { args: { request } } }
       const folder = typeof request.path === 'string' ? request.path : ''
       await ensureHostWorkspaceDirectory(folder)
     }
     if (params.endpoint === 'session/create') {
-      const request = requestArgs(params.payload)
+      const request = parseStrictRequestEnvelope(params.payload, 'Invalid session creation request.')
+      params = { ...params, payload: { args: { request } } }
       const workspaceId = typeof request.workspaceId === 'string' ? request.workspaceId.trim() : ''
       const hasRawCwd = request.cwd !== undefined && request.cwd !== null
       const rawCwd = typeof request.cwd === 'string' ? request.cwd : undefined
@@ -499,7 +512,7 @@ export class HarnessRemoteBridge {
         }
         nativePayload = search
       } else if ((WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint))
-        && isMessageFilePath(requestArgs(nativePayload).path)) {
+        && isMessageFilePath(typertArgsEnvelope(record(nativePayload)).path)) {
         nativePayload = await this.resolveMessageFilePayload(nativePayload, params.endpoint, signal)
       } else if (this.resolveWorkspaceRoot !== undefined
         && (WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint)
@@ -538,7 +551,7 @@ export class HarnessRemoteBridge {
         if (sessionId !== undefined) this.messageFiles.observe(sessionId, nativeResult.value)
       }
       if (params.endpoint === '$events/result' && nativeResult.ok && this.forwardedEventsObserver?.onEventResult !== undefined) {
-        const args = requestArgs(params.payload)
+        const args = typertArgsEnvelope(record(params.payload))
         const eventId = typeof args.eventId === 'string' && args.eventId.length > 0 ? args.eventId : undefined
         const outcomeKind = isRecord(args.outcome) && typeof args.outcome.kind === 'string' ? args.outcome.kind : undefined
         if (eventId !== undefined) {
@@ -602,7 +615,7 @@ export class HarnessRemoteBridge {
         this.turnDiff?.onTurnEnded(promptSessionId, 'failed')
       }
       if (reservation !== undefined) this.terminal.result(params.endpoint, params.payload, { ok: false, error: { code: 'FAILED', message: '', details: {} } }, reservation)
-      if (params.endpoint === 'directoryPicker/list') {
+      if (params.endpoint === 'directoryPicker/list' && !(error instanceof RpcError)) {
         const result = await this.directoryList(params.payload, signal)
         this.logger?.debug('harness remote call ok', {
           endpoint: params.endpoint,
@@ -675,7 +688,7 @@ export class HarnessRemoteBridge {
         error: { code: 'FEATURE_NOT_SUPPORTED', message: 'This Host does not expose the schedule service.', details: {} },
       }
     }
-    const args = requestArgs(payload)
+    const args = parseStrictRequestEnvelope(payload, 'Invalid reminder request.')
     const selectors = ['after_seconds', 'at', 'every_seconds', 'daily', 'weekly', 'cron'].filter(key => args[key] !== undefined)
     if (selectors.length !== 1) {
       return {
@@ -715,9 +728,12 @@ export class HarnessRemoteBridge {
   }
 
   private async directoryList(payload: unknown, signal: AbortSignal): Promise<TypertRpcResult> {
-    const args = requestArgs(payload)
-    const params = directoryListSchema.parse(args)
-    return { ok: true, value: { ...await listRemoteDirectory(params.path, signal), canCreateDirectory: true } }
+    const args = parseStrictArgsEnvelope(payload, 'Invalid directory listing request.')
+    const parsed = directoryListSchema.safeParse(args)
+    if (!parsed.success) {
+      throw new RpcError('INVALID_MESSAGE', 'Invalid directory listing request.')
+    }
+    return { ok: true, value: { ...await listRemoteDirectory(parsed.data.path, signal), canCreateDirectory: true } }
   }
 
   openTransfer(input: unknown): { opened: true; transferId: string } {
@@ -736,7 +752,7 @@ export class HarnessRemoteBridge {
   }
 
   private completeWorkspaceResponseGuard(request: HarnessRemoteCallParams, response: TypertRpcResult): (() => void) | undefined {
-    if (request.endpoint !== 'workspaceFiles/readBytes' || !isCompleteWorkspaceRead(requestArgs(request.payload))
+    if (request.endpoint !== 'workspaceFiles/readBytes' || !isCompleteWorkspaceRead(typertArgsEnvelope(record(request.payload)))
       || !response.ok || !isJsonRecord(response.value)) return
     const { data } = response.value
     if (typeof data !== 'string' && !isBinary(data)) return
@@ -792,6 +808,9 @@ export class HarnessRemoteBridge {
     const params = streamOpenSchema.parse(input) as HarnessRemoteStreamOpenParams
     this.assertAllowed(params.endpoint)
     if (params.endpoint === 'directoryPicker/createDirectory') throw new RpcError('METHOD_NOT_ALLOWED', 'Folder creation is not a stream.')
+    if (params.endpoint === 'workspace/create' || params.endpoint === 'session/create' || params.endpoint === 'schedule/create') {
+      throw new RpcError('METHOD_NOT_ALLOWED', 'Creation endpoints are not streams.')
+    }
     if (params.endpoint.startsWith('pluginManager/')) throw new RpcError('METHOD_NOT_ALLOWED', 'Plugin management endpoints are not streams.')
     if (params.endpoint === 'agentTeams/setEnabled') throw new RpcError('METHOD_NOT_ALLOWED', 'Agent team configuration endpoints are not streams.')
     if (params.endpoint.startsWith('cotTranslation/')) throw new RpcError('METHOD_NOT_ALLOWED', 'Translation endpoints are not streams.')
@@ -816,9 +835,9 @@ export class HarnessRemoteBridge {
     let source: AsyncIterable<unknown>
     try {
       let payload = normalizeWorkspaceChangesPayload(params.endpoint, params.payload, this.harnessVersion)
-      const messageFileWatch = params.endpoint === 'workspaceFiles/changes' && isMessageFilePath(requestArgs(params.payload).path)
+      const messageFileWatch = params.endpoint === 'workspaceFiles/changes' && isMessageFilePath(typertArgsEnvelope(record(payload)).path)
       if (messageFileWatch) {
-        payload = await this.resolveMessageFilePayload(params.payload, params.endpoint, signal)
+        payload = await this.resolveMessageFilePayload(payload, params.endpoint, signal)
       }
       const virtualSource = await this.codexWorkspace?.open(params.endpoint, params.payload, signal)
       if (virtualSource === undefined && params.endpoint === 'workspaceFiles/changes' && !messageFileWatch
@@ -1420,7 +1439,14 @@ export class HarnessRemoteBridge {
 }
 
 function journalSessionId(payload: unknown): string | undefined {
-  const address = requestArgs(payload).address
+  if (!isPlainRecord(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, 'args') || !isPlainRecord(payload.args)) {
+    return undefined
+  }
+  const args = payload.args
+  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, 'request') || !isPlainRecord(args.request)) {
+    return undefined
+  }
+  const address = args.request.address
   return isRecord(address) && address.kind === 'session' && typeof address.sessionId === 'string'
     ? address.sessionId : undefined
 }
@@ -1777,10 +1803,25 @@ async function resolveCanonicalWorkspaceTreePath(root: string, candidate: string
   return safeRel
 }
 
-function requestArgs(payload: unknown): Record<string, unknown> {
-  const root = record(payload)
-  const args = isRecord(root.args) ? root.args : root
-  return record(args.request ?? args._request ?? args)
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const prototype: unknown = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
+function parseStrictArgsEnvelope(payload: unknown, message: string): Record<string, unknown> {
+  if (!isPlainRecord(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, 'args') || !isPlainRecord(payload.args)) {
+    throw new RpcError('INVALID_MESSAGE', message)
+  }
+  return { ...payload.args }
+}
+
+function parseStrictRequestEnvelope(payload: unknown, message: string): Record<string, unknown> {
+  const args = parseStrictArgsEnvelope(payload, message)
+  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, 'request') || !isPlainRecord(args.request)) {
+    throw new RpcError('INVALID_MESSAGE', message)
+  }
+  return { ...args.request }
 }
 
 function record(value: unknown): Record<string, unknown> {

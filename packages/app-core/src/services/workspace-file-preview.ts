@@ -1,5 +1,8 @@
+import { base64ToBytes, bytesToBase64 } from '@dsh-remote/protocol'
+import { connectionLog } from './connection-log'
 import { imagePreviewMetadata, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from './image-preview-metadata'
 import type { SessionTools, WorkspaceFileStat } from './session-tools'
+import { decodeUtf8Bytes } from './utf8'
 
 export type PreviewKind = 'text' | 'image' | 'pdf' | 'office' | 'unsupported'
 
@@ -64,6 +67,34 @@ export function classifyWorkspaceFile(path: string): PreviewKind {
   return extension === undefined && TEXT_NAMES.has(baseName(path).toLowerCase()) ? 'text' : 'unsupported'
 }
 
+export async function loadWorkspaceTextPreview(
+  tools: SessionTools,
+  sessionId: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  let stage: 'file-read' | 'text-decode' = 'file-read'
+  try {
+    const bytes = await readBoundedBytes(tools, sessionId, path, MAX_PREVIEW_BYTES, signal)
+    stage = 'text-decode'
+    const text = decodeUtf8Bytes(bytes)?.replace(/^\uFEFF/u, '')
+    if (text === undefined) throw invalid('The file is not valid UTF-8 text.')
+    connectionLog('workspace-text-preview', { outcome: 'completed' })
+    return text
+  } catch (error) {
+    if (!signal?.aborted) {
+      const details = isRecord(error) && isRecord(error.details) ? error.details : undefined
+      connectionLog('workspace-text-preview', {
+        outcome: 'failed',
+        stage,
+        errorName: error instanceof Error ? error.name : 'unknown',
+        ...(details?.reason === 'outside-root' ? { reason: 'outside-root' } : {}),
+      })
+    }
+    throw error
+  }
+}
+
 export async function loadWorkspacePreview(
   tools: SessionTools,
   sessionId: string,
@@ -76,8 +107,8 @@ export async function loadWorkspacePreview(
   const bytes = await readBoundedBytes(tools, sessionId, path,
     kind === 'pdf' ? MAX_PDF_PREVIEW_BYTES : MAX_PREVIEW_BYTES, signal)
   return kind === 'image'
-    ? { data: encodeBase64(bytes), mimeType: imagePreviewType(path, bytes), missingFonts: [] }
-    : { data: encodeBase64(bytes), mimeType: pdfPreviewType(path, bytes), missingFonts: [] }
+    ? { data: bytesToBase64(bytes), mimeType: imagePreviewType(path, bytes), missingFonts: [] }
+    : { data: bytesToBase64(bytes), mimeType: pdfPreviewType(path, bytes), missingFonts: [] }
 }
 
 async function loadOfficePreview(
@@ -220,7 +251,7 @@ function parseOfficeRender(value: unknown, source: WorkspaceFileStat, generation
   if (!startsWithBytes(data, PDF_MAGIC) || !containsPdfTrailer(data)) {
     throw invalid('The Host returned a converted preview that is not a complete PDF.')
   }
-  return { data: typeof value.data === 'string' ? value.data : encodeBase64(data), mimeType: 'application/pdf', missingFonts: parseMissingFonts(value.missingFonts) }
+  return { data: typeof value.data === 'string' ? value.data : bytesToBase64(data), mimeType: 'application/pdf', missingFonts: parseMissingFonts(value.missingFonts) }
 }
 
 function parseMissingFonts(value: unknown): string[] {
@@ -336,14 +367,6 @@ function base64Length(maxBytes: number): number {
   return 4 * Math.ceil(maxBytes / 3)
 }
 
-function encodeBase64(bytes: Uint8Array): string {
-  let binary = ''
-  for (let offset = 0; offset < bytes.byteLength; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.byteLength)))
-  }
-  return btoa(binary)
-}
-
 /** The shared Gateway restores byte arrays; ACP and older carriers keep Base64. */
 function previewBytes(value: unknown, maxBytes: number): Uint8Array {
   if (value instanceof Uint8Array) {
@@ -352,16 +375,12 @@ function previewBytes(value: unknown, maxBytes: number): Uint8Array {
   }
   if (typeof value !== 'string') throw invalid('The Host returned an invalid preview payload.')
   if (value.length > base64Length(maxBytes)) throw invalid('The Host returned a preview payload larger than allowed.')
-  let binary: string
-  try {
-    binary = atob(value)
-  } catch {
-    throw invalid('The Host returned malformed preview data.')
-  }
-  const bytes = new Uint8Array(binary.length)
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
-  if (encodeBase64(bytes) !== value) throw invalid('The Host returned non-canonical preview data.')
-  return bytes
+  return base64ToBytes(value, {
+    canonical: true,
+    createError: reason => invalid(reason === 'non-canonical'
+      ? 'The Host returned non-canonical preview data.'
+      : 'The Host returned malformed preview data.'),
+  })
 }
 
 function assertActive(signal: AbortSignal | undefined): void {

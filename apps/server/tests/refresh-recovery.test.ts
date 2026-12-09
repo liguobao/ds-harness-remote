@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,98 +19,461 @@ beforeEach(() => {
   vi.spyOn(Date, 'now').mockImplementation(() => now)
   store = new Store(file, account, password)
 })
-afterEach(() => { vi.restoreAllMocks(); rmSync(dir, { recursive: true, force: true }) })
+afterEach(async () => {
+  await store.flush().catch(() => {})
+  vi.restoreAllMocks()
+  rmSync(dir, { recursive: true, force: true })
+})
 const saved = () => JSON.parse(readFileSync(file, 'utf8'))
 function rewrite(change: (state: ReturnType<typeof saved>) => void) {
   const state = saved(); change(state); writeFileSync(file, JSON.stringify(state))
   store = new Store(file, account, password)
 }
 
-it('recovers after the access bearer expires and is pruned without extending refresh lifetime', () => {
-  const d = descriptor(), original = store.register(d), rotated = store.refresh(d.deviceId, original.refreshToken)
+it('recovers after the access bearer expires and is pruned without extending refresh lifetime', async () => {
+  const d = descriptor(), original = await store.register(d), rotated = await store.refresh(d.deviceId, original.refreshToken)
   now += 2 * 60 * 60_000
-  store.register(descriptor()) // normal expiry cleanup removes the old access bearer
+  await store.register(descriptor()) // normal expiry cleanup removes the old access bearer
   store = new Store(file, account, password)
-  expect(store.refresh(d.deviceId, original.refreshToken)).toEqual(rotated)
+  expect(await store.refresh(d.deviceId, original.refreshToken)).toEqual(rotated)
   expect(() => store.authenticate(rotated.accessToken)).toThrow()
-  const next = store.refresh(d.deviceId, rotated.refreshToken)
+  const next = await store.refresh(d.deviceId, rotated.refreshToken)
   expect(next.refreshTokenExpiresAt).toBe(original.refreshTokenExpiresAt)
   expect(store.authenticate(next.accessToken).descriptor.deviceId).toBe(d.deviceId)
   now = original.refreshTokenExpiresAt
-  expect(() => store.refresh(d.deviceId, original.refreshToken)).toThrow('TOKEN_EXPIRED')
-  expect(() => store.refresh(d.deviceId, next.refreshToken)).toThrow('TOKEN_EXPIRED')
+  await expect(store.refresh(d.deviceId, original.refreshToken)).rejects.toThrow('TOKEN_EXPIRED')
+  await expect(store.refresh(d.deviceId, next.refreshToken)).rejects.toThrow('TOKEN_EXPIRED')
 })
 
 it('keeps revoke, registration, account and device boundaries on recoverable tokens', async () => {
   await runScenarios(['revoke', 'register', 'password', 'account', 'other-device', 'invalid-token'].map(kind => ({
-    name: kind, run: () => {
+    name: kind, run: async () => {
       const path = join(dir, kind + '.json'), d = descriptor(), other = descriptor()
       let s = new Store(path, account, password)
-      const old = s.register(d), pair = s.refresh(d.deviceId, old.refreshToken)
-      const unrelated = s.register(other)
-      if (kind === 'revoke') s.revoke(d.deviceId)
+      const old = await s.register(d), pair = await s.refresh(d.deviceId, old.refreshToken)
+      const unrelated = await s.register(other)
+      if (kind === 'revoke') await s.revoke(d.deviceId)
       if (kind === 'register') {
-        const replacement = s.register(d)
+        const replacement = await s.register(d)
         expect(s.authenticate(replacement.accessToken).descriptor.deviceId).toBe(d.deviceId)
       }
       if (kind === 'password') s = new Store(path, account, 'changed-password')
       if (kind === 'account') s = new Store(path, 'different@example.com', password)
       const target = kind === 'other-device' ? other.deviceId : d.deviceId
       const token = kind === 'invalid-token' ? secret() : old.refreshToken
-      expect(() => s.refresh(target, token)).toThrow()
+      await expect(s.refresh(target, token)).rejects.toThrow()
       if (kind === 'other-device' || kind === 'invalid-token') {
-        expect(s.refresh(d.deviceId, old.refreshToken)).toEqual(pair)
+        expect(await s.refresh(d.deviceId, old.refreshToken)).toEqual(pair)
         expect(s.authenticate(unrelated.accessToken).descriptor.deviceId).toBe(other.deviceId)
       } else expect(() => s.authenticate(pair.accessToken)).toThrow()
     },
   })))
 })
 
-it('rotates legacy unused tokens but rejects legacy consumed tokens without revoking the successor', () => {
-  const d = descriptor(), old = store.register(d)
+it('rotates legacy unused tokens but rejects legacy consumed tokens without revoking the successor', async () => {
+  const d = descriptor(), old = await store.register(d)
   // Old state has no optional recovery field; it remains readable.
   store = new Store(file, account, password)
-  const pair = store.refresh(d.deviceId, old.refreshToken)
+  const pair = await store.refresh(d.deviceId, old.refreshToken)
   rewrite(state => { delete state.tokens[hash(old.refreshToken)].recovery })
-  expect(() => store.refresh(d.deviceId, old.refreshToken)).toThrow('AUTH_INVALID')
+  await expect(store.refresh(d.deviceId, old.refreshToken)).rejects.toThrow('AUTH_INVALID')
   expect(store.authenticate(pair.accessToken).descriptor.deviceId).toBe(d.deviceId)
-  expect(store.refresh(d.deviceId, pair.refreshToken).refreshToken).not.toBe(pair.refreshToken)
+  expect((await store.refresh(d.deviceId, pair.refreshToken)).refreshToken).not.toBe(pair.refreshToken)
 })
 
-it('does not consume a refresh token on failed persistence or exhausted storage', () => {
-  const d = descriptor(), old = store.register(d), before = readFileSync(file, 'utf8')
-  mkdirSync(file + '.tmp') // force writeFileSync to fail, even when running as root
-  expect(() => store.refresh(d.deviceId, old.refreshToken)).toThrow()
+it('does not consume a refresh token on failed persistence or exhausted storage', async () => {
+  const d = descriptor(), old = await store.register(d), before = readFileSync(file, 'utf8')
+  mkdirSync(file + '.tmp') // force writeFile to fail, even when running as root
+  await expect(store.refresh(d.deviceId, old.refreshToken)).rejects.toThrow()
   expect(readFileSync(file, 'utf8')).toBe(before)
   rmSync(file + '.tmp', { recursive: true })
-  const pair = store.refresh(d.deviceId, old.refreshToken)
-  expect(store.refresh(d.deviceId, old.refreshToken)).toEqual(pair)
+  const pair = await store.refresh(d.deviceId, old.refreshToken)
+  expect(await store.refresh(d.deviceId, old.refreshToken)).toEqual(pair)
   rewrite(state => {
     const count = Object.keys(state.tokens).length
     for (let i = count; i < 16383; i++) state.tokens[hash('filler-' + i)] = {
       kind: 'access', deviceId: d.deviceId, expires: now + 60_000, used: false,
     }
   })
-  expect(() => store.refresh(d.deviceId, pair.refreshToken)).toThrow('RATE_LIMITED')
+  await expect(store.refresh(d.deviceId, pair.refreshToken)).rejects.toThrow('RATE_LIMITED')
   expect(saved().tokens[hash(pair.refreshToken)].used).toBe(false)
   now += 60_001 // fillers expire, retry uses the unconsumed token
-  expect(store.refresh(d.deviceId, pair.refreshToken).refreshToken).not.toBe(pair.refreshToken)
+  expect((await store.refresh(d.deviceId, pair.refreshToken)).refreshToken).not.toBe(pair.refreshToken)
 })
 
 it('fails closed on damaged recovery metadata without revoking valid credentials', async () => {
   await runScenarios(['nonce', 'missing-successor', 'wrong-device', 'missing-access'].map(kind => ({
-    name: kind, run: () => {
-      const d = descriptor(), old = store.register(d), pair = store.refresh(d.deviceId, old.refreshToken)
+    name: kind, run: async () => {
+      const d = descriptor(), old = await store.register(d), pair = await store.refresh(d.deviceId, old.refreshToken)
       rewrite(state => {
         if (kind === 'nonce') state.tokens[hash(old.refreshToken)].recovery.nonce = secret()
         if (kind === 'missing-successor') delete state.tokens[hash(pair.refreshToken)]
         if (kind === 'wrong-device') state.tokens[hash(pair.refreshToken)].deviceId = randomUUID()
         if (kind === 'missing-access') delete state.tokens[hash(pair.accessToken)]
       })
-      try { store.refresh(d.deviceId, old.refreshToken); expect.unreachable() }
+      try { await store.refresh(d.deviceId, old.refreshToken); expect.unreachable() }
       catch (error) { expect(error).toMatchObject({ code: 'INTERNAL_ERROR', status: 503 }) }
       if (kind !== 'missing-access') expect(store.authenticate(pair.accessToken).descriptor.deviceId).toBe(d.deviceId)
       expect(saved().tokens[hash(old.refreshToken)]).toBeDefined()
     },
   })))
+})
+
+describe('serialized async store persistence', () => {
+  it('serializes concurrent mutations in FIFO order and recovers idempotently on concurrent refresh', async () => {
+    const d = descriptor()
+    const initial = await store.register(d)
+    const saveSpy = vi.spyOn(store as unknown as { saveAsync: () => Promise<void> }, 'saveAsync')
+
+    const [firstRefresh, secondRefresh] = await Promise.all([
+      store.refresh(d.deviceId, initial.refreshToken),
+      store.refresh(d.deviceId, initial.refreshToken),
+    ])
+    expect(secondRefresh).toEqual(firstRefresh)
+    expect(saveSpy).toHaveBeenCalledTimes(1)
+
+    const results = await Promise.allSettled([
+      store.rename(d.deviceId, 'first-name'),
+      store.rename(d.deviceId, 'second-name'),
+      store.revoke(d.deviceId),
+      store.rename(d.deviceId, 'after-revoke'),
+    ])
+    expect(results[0]?.status).toBe('fulfilled')
+    if (results[0]?.status === 'fulfilled') expect(results[0].value.descriptor.name).toBe('first-name')
+    expect(results[1]?.status).toBe('fulfilled')
+    if (results[1]?.status === 'fulfilled') expect(results[1].value.descriptor.name).toBe('second-name')
+    expect(results[2]).toEqual({ status: 'fulfilled', value: undefined })
+    expect(results[3]?.status).toBe('rejected')
+    if (results[3]?.status === 'rejected') {
+      expect(results[3].reason).toMatchObject({ code: 'DEVICE_REVOKED', status: 403 })
+    }
+    const persisted = saved().devices[d.deviceId]
+    expect(persisted.descriptor.name).toBe('second-name')
+    expect(persisted.revoked).toBe(true)
+  })
+
+  it('persists register and re-register in a single save and invokes onInvalidate only after save succeeds', async () => {
+    const events: string[] = []
+    const origSaveAsync = (store as unknown as { saveAsync: () => Promise<void> }).saveAsync.bind(store)
+    const saveSpy = vi.spyOn(store as unknown as { saveAsync: () => Promise<void> }, 'saveAsync')
+      .mockImplementation(async () => {
+        await origSaveAsync()
+        events.push('saveAsync:resolved')
+      })
+    store.onInvalidate = id => events.push(`onInvalidate:${id}`)
+
+    const d = descriptor()
+    const first = await store.register(d)
+    expect(saveSpy).toHaveBeenCalledTimes(1)
+    expect(events).toEqual(['saveAsync:resolved'])
+
+    events.length = 0
+    saveSpy.mockClear()
+    const second = await store.register({ ...d, name: 're-registered' })
+    expect(saveSpy).toHaveBeenCalledTimes(1)
+    expect(events).toEqual(['saveAsync:resolved', `onInvalidate:${d.deviceId}`])
+    expect(() => store.authenticate(first.accessToken)).toThrow('AUTH_INVALID')
+    expect(store.authenticate(second.accessToken).descriptor.name).toBe('re-registered')
+  })
+
+  it('coalesces rapid touch updates, cancels pending timer on durable saves, and persists on flush', async () => {
+    const d = descriptor()
+    await store.register(d)
+    const saveSpy = vi.spyOn(store as unknown as { saveAsync: () => Promise<void> }, 'saveAsync')
+
+    now += 100
+    store.touch(d.deviceId, '1.0.0')
+    now += 100
+    store.touch(d.deviceId, '1.0.1')
+    now += 100
+    store.touch(d.deviceId, '1.0.2')
+
+    expect(store.get(d.deviceId).lastSeenAt).toBe(now)
+    expect(store.get(d.deviceId).descriptor.clientVersion).toBe('1.0.2')
+    expect(saveSpy).toHaveBeenCalledTimes(0)
+
+    await store.flush()
+    expect(saveSpy).toHaveBeenCalledTimes(1)
+    const reloaded = new Store(file, account, password)
+    expect(reloaded.get(d.deviceId).lastSeenAt).toBe(now)
+    expect(reloaded.get(d.deviceId).descriptor.clientVersion).toBe('1.0.2')
+
+    // A durable mutation cancels a pending touch timer and persists both updates in one save.
+    saveSpy.mockClear()
+    now += 500
+    store.touch(d.deviceId, '1.0.3')
+    await store.rename(d.deviceId, 'renamed-after-touch')
+    await store.flush()
+    expect(saveSpy).toHaveBeenCalledTimes(1)
+    const afterDurable = new Store(file, account, password)
+    expect(afterDurable.get(d.deviceId).descriptor.name).toBe('renamed-after-touch')
+    expect(afterDurable.get(d.deviceId).descriptor.clientVersion).toBe('1.0.3')
+    expect(afterDurable.get(d.deviceId).lastSeenAt).toBe(now)
+  })
+
+  it('catches background debounced touch save errors without poisoning writeQueue', async () => {
+    const d = descriptor()
+    await store.register(d)
+    const persistError = vi.fn()
+    store.onPersistError = persistError
+
+    mkdirSync(file + '.tmp')
+    try {
+      now += 100
+      store.touch(d.deviceId, '2.0.0')
+      await vi.waitFor(() => {
+        expect(persistError).toHaveBeenCalledTimes(1)
+      }, { timeout: 2000 })
+    } finally {
+      rmSync(file + '.tmp', { recursive: true, force: true })
+    }
+
+    await store.rename(d.deviceId, 'recovered-after-touch-error')
+    expect(saved().devices[d.deviceId].descriptor.name).toBe('recovered-after-touch-error')
+    expect(saved().devices[d.deviceId].descriptor.clientVersion).toBe('2.0.0')
+  })
+
+  it('rolls back in-memory state on failed writes without invoking onInvalidate or poisoning writeQueue', async () => {
+    const d = descriptor()
+    const initial = await store.register(d)
+    const invalidated = vi.fn()
+    store.onInvalidate = invalidated
+    const beforeDisk = readFileSync(file, 'utf8')
+
+    mkdirSync(file + '.tmp')
+    try {
+      const fresh = descriptor()
+      await expect(store.register(fresh)).rejects.toThrow()
+      expect(() => store.get(fresh.deviceId)).toThrow('DEVICE_NOT_FOUND')
+
+      await expect(store.register({ ...d, name: 'failed-reregister' })).rejects.toThrow()
+      expect(store.get(d.deviceId).descriptor.name).toBe(d.name)
+      expect(store.authenticate(initial.accessToken).descriptor.deviceId).toBe(d.deviceId)
+
+      await expect(store.rename(d.deviceId, 'failed-rename')).rejects.toThrow()
+      expect(store.get(d.deviceId).descriptor.name).toBe(d.name)
+
+      await expect(store.invalidate(d.deviceId)).rejects.toThrow()
+      expect(store.authenticate(initial.accessToken).descriptor.deviceId).toBe(d.deviceId)
+
+      await expect(store.revoke(d.deviceId)).rejects.toThrow()
+      expect(store.get(d.deviceId).revoked).toBe(false)
+      expect(store.authenticate(initial.accessToken).descriptor.deviceId).toBe(d.deviceId)
+
+      expect(invalidated).not.toHaveBeenCalled()
+      expect(readFileSync(file, 'utf8')).toBe(beforeDisk)
+    } finally {
+      rmSync(file + '.tmp', { recursive: true, force: true })
+    }
+
+    // Subsequent mutations succeed cleanly after the failure clears.
+    await store.rename(d.deviceId, 'after-rollback')
+    expect(store.get(d.deviceId).descriptor.name).toBe('after-rollback')
+    await store.revoke(d.deviceId)
+    expect(invalidated).toHaveBeenCalledWith(d.deviceId)
+  })
+
+  it('keeps in-memory state isolated during saveAsync and preserves concurrent touch updates', async () => {
+    const d = descriptor()
+    const initial = await store.register(d)
+    const origSaveAsync = (store as unknown as { saveAsync: (...args: unknown[]) => Promise<void> }).saveAsync.bind(store)
+
+    const holdOnce = (mode: 'resolve' | 'reject') => {
+      let markStarted!: () => void
+      let release!: () => void
+      const started = new Promise<void>(resolve => { markStarted = resolve })
+      const gate = new Promise<void>(resolve => { release = resolve })
+      const spy = vi.spyOn(store as unknown as { saveAsync: (...args: unknown[]) => Promise<void> }, 'saveAsync')
+        .mockImplementationOnce(async (...args: unknown[]) => {
+          markStarted()
+          await gate
+          if (mode === 'reject') throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+          await origSaveAsync(...args)
+        })
+      return { started, release, spy }
+    }
+
+    // 1. New device stays invisible to synchronous readers until saveAsync resolves.
+    const fresh = descriptor()
+    const newHold = holdOnce('resolve')
+    const newPending = store.register(fresh)
+    await newHold.started
+    expect(() => store.get(fresh.deviceId)).toThrow('DEVICE_NOT_FOUND')
+    expect(store.list().map(item => item.descriptor.deviceId)).not.toContain(fresh.deviceId)
+    newHold.release()
+    await newPending
+    newHold.spy.mockRestore()
+    expect(store.get(fresh.deviceId).descriptor.deviceId).toBe(fresh.deviceId)
+
+    // 2. Re-registration keeps old tokens valid during saveAsync and preserves concurrent touch on failure and success.
+    const failReregHold = holdOnce('reject')
+    const failReregPending = store.register({ ...d, name: 'failed-rereg' })
+    await failReregHold.started
+    expect(store.authenticate(initial.accessToken).descriptor.name).toBe(d.name)
+    now += 250
+    store.touch(d.deviceId, '9.1.0')
+    failReregHold.release()
+    await expect(failReregPending).rejects.toThrow('disk full')
+    failReregHold.spy.mockRestore()
+    expect(store.get(d.deviceId).descriptor.name).toBe(d.name)
+    expect(store.get(d.deviceId).descriptor.clientVersion).toBe('9.1.0')
+    expect(store.get(d.deviceId).lastSeenAt).toBe(now)
+    expect(store.authenticate(initial.accessToken).descriptor.deviceId).toBe(d.deviceId)
+
+    const okReregHold = holdOnce('resolve')
+    const okReregPending = store.register({ ...d, name: 'succeeded-rereg' })
+    await okReregHold.started
+    expect(store.authenticate(initial.accessToken).descriptor.name).toBe(d.name)
+    now += 250
+    store.touch(d.deviceId, '9.2.0')
+    okReregHold.release()
+    const replaced = await okReregPending
+    okReregHold.spy.mockRestore()
+    expect(store.get(d.deviceId).descriptor.name).toBe('succeeded-rereg')
+    expect(store.get(d.deviceId).descriptor.clientVersion).toBe('9.2.0')
+    expect(store.get(d.deviceId).lastSeenAt).toBe(now)
+    expect(() => store.authenticate(initial.accessToken)).toThrow('AUTH_INVALID')
+    expect(store.authenticate(replaced.accessToken).descriptor.deviceId).toBe(d.deviceId)
+
+    // 3. Revoke keeps device active and token valid during saveAsync; failed revoke leaves it active.
+    const revokeHold = holdOnce('reject')
+    const revokePending = store.revoke(d.deviceId)
+    await revokeHold.started
+    expect(store.get(d.deviceId).revoked).toBe(false)
+    expect(store.authenticate(replaced.accessToken).descriptor.deviceId).toBe(d.deviceId)
+    revokeHold.release()
+    await expect(revokePending).rejects.toThrow('disk full')
+    revokeHold.spy.mockRestore()
+    expect(store.get(d.deviceId).revoked).toBe(false)
+    expect(store.authenticate(replaced.accessToken).descriptor.deviceId).toBe(d.deviceId)
+  })
+
+  it('re-arms touch timer after a failed durable save and drains dirty touch state in flush()', async () => {
+    const d = descriptor()
+    await store.register(d)
+
+    // 1. Durable save clears pending touchTimer then fails transiently: timer must re-arm and persist touch.
+    now += 100
+    store.touch(d.deviceId, '3.0.0')
+    mkdirSync(file + '.tmp')
+    try {
+      await expect(store.rename(d.deviceId, 'transient-fail')).rejects.toThrow()
+    } finally {
+      rmSync(file + '.tmp', { recursive: true, force: true })
+    }
+    await vi.waitFor(() => {
+      expect(saved().devices[d.deviceId].descriptor.clientVersion).toBe('3.0.0')
+    }, { timeout: 2000 })
+
+    // 2. flush() called while a durable save is in-flight and fails must drain the restored touchDirty state.
+    const origSaveAsync = (store as unknown as { saveAsync: (...args: unknown[]) => Promise<void> }).saveAsync.bind(store)
+    let markStarted!: () => void
+    let release!: () => void
+    const started = new Promise<void>(resolve => { markStarted = resolve })
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const saveSpy = vi.spyOn(store as unknown as { saveAsync: (...args: unknown[]) => Promise<void> }, 'saveAsync')
+      .mockImplementationOnce(async (...args: unknown[]) => {
+        markStarted()
+        await gate
+        mkdirSync(file + '.tmp')
+        try {
+          await origSaveAsync(...args)
+        } finally {
+          rmSync(file + '.tmp', { recursive: true, force: true })
+        }
+      })
+
+    now += 100
+    store.touch(d.deviceId, '4.0.0')
+    const failingRename = store.rename(d.deviceId, 'fail-during-flush')
+    await started
+    const flushPending = store.flush()
+    release()
+    await expect(failingRename).rejects.toThrow()
+    await flushPending
+    saveSpy.mockRestore()
+    expect(saved().devices[d.deviceId].descriptor.clientVersion).toBe('4.0.0')
+
+    // 3. flush() must also persist a touch() that arrives while flush() is awaiting an in-flight write.
+    let markSecondStarted!: () => void
+    let releaseSecond!: () => void
+    const secondStarted = new Promise<void>(resolve => { markSecondStarted = resolve })
+    const secondGate = new Promise<void>(resolve => { releaseSecond = resolve })
+    const secondSpy = vi.spyOn(store as unknown as { saveAsync: (...args: unknown[]) => Promise<void> }, 'saveAsync')
+      .mockImplementationOnce(async (...args: unknown[]) => {
+        await origSaveAsync(...args)
+        markSecondStarted()
+        await secondGate
+      })
+    const inFlightRename = store.rename(d.deviceId, 'during-flush-touch')
+    await secondStarted
+    const drainFlush = store.flush()
+    now += 100
+    store.touch(d.deviceId, '5.0.0')
+    releaseSecond()
+    await inFlightRename
+    await drainFlush
+    secondSpy.mockRestore()
+    expect(saved().devices[d.deviceId].descriptor.name).toBe('during-flush-touch')
+    expect(saved().devices[d.deviceId].descriptor.clientVersion).toBe('5.0.0')
+  })
+
+  it('redacts local paths and error details in default onPersistError', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const err = Object.assign(new Error(`ENOSPC: no space left on device, open '${file}.tmp'`), { code: 'ENOSPC' })
+    store.onPersistError(err)
+    expect(errorSpy).toHaveBeenCalledTimes(1)
+    const rendered = errorSpy.mock.calls[0]!.map(String).join(' ')
+    expect(rendered).toContain('Error (ENOSPC)')
+    expect(rendered).not.toContain(dir)
+    expect(rendered).not.toContain('state.json')
+    expect(rendered).not.toContain('no space left')
+  })
+
+  it('yields the event loop across 512-token serialization chunks at 16,384 tokens', async () => {
+    const d = descriptor()
+    const other = descriptor()
+    await store.register(d)
+    const otherTokens = await store.register(other)
+    // Seed 16,380 filler tokens + 2 tokens for `other` so re-registering `d` keeps the store at the 16,384-token cap.
+    rewrite(state => {
+      const keepAccess = state.tokens[hash(otherTokens.accessToken)]
+      const keepRefresh = state.tokens[hash(otherTokens.refreshToken)]
+      state.tokens = {
+        [hash(otherTokens.accessToken)]: keepAccess,
+        [hash(otherTokens.refreshToken)]: keepRefresh,
+      }
+      for (let i = 0; i < 16380; i++) {
+        state.tokens[hash(`other-filler-${i}`)] = {
+          kind: 'access', deviceId: other.deviceId, expires: now + 3_600_000, used: false,
+        }
+      }
+    })
+
+    const countInterleavedTurns = async (operation: Promise<unknown>) => {
+      let done = false
+      let immediateTurns = 0
+      let authChecks = 0
+      void operation.finally(() => { done = true })
+      while (!done) {
+        await new Promise<void>(resolve => setImmediate(resolve))
+        if (done) break
+        immediateTurns++
+        expect(store.authenticate(otherTokens.accessToken).descriptor.deviceId).toBe(other.deviceId)
+        authChecks++
+      }
+      await operation
+      return { immediateTurns, authChecks }
+    }
+
+    const regYields = await countInterleavedTurns(store.register({ ...d, name: 'at-16384-cap' }))
+    const renameYields = await countInterleavedTurns(store.rename(d.deviceId, 'renamed-at-cap'))
+
+    expect(Object.keys(saved().tokens).length).toBe(16384)
+    // 16,384 tokens serialized in 512-entry chunks produces 31 explicit setImmediate yields per save.
+    expect(regYields.immediateTurns).toBeGreaterThanOrEqual(31)
+    expect(regYields.authChecks).toBeGreaterThanOrEqual(31)
+    expect(renameYields.immediateTurns).toBeGreaterThanOrEqual(31)
+    expect(renameYields.authChecks).toBeGreaterThanOrEqual(31)
+  })
 })

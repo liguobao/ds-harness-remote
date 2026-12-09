@@ -191,6 +191,7 @@ export class HostPluginRuntime {
       this.detachedApprovalBudget,
       this.turnDiff,
       this.probeCache,
+      fullAccessPresetEnabled,
     )
     // Each operation runs on its own owner Peer minted from the Host gateway,
     // so its lifetime is independent of the client connection that submitted it.
@@ -247,6 +248,8 @@ export class HostPluginRuntime {
               () => this.terminalEnabled,
               this.codexWorkspaceState,
               this.terminalSpawner,
+              threadId => fullAccessPresetEnabled?.() === true
+                && this.codex.hasFullWorkspaceAccess(context.connectionId, threadId),
             ),
             workspaceUploadRootResolver(
               peerGateway,

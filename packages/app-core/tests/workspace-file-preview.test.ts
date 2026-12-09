@@ -6,6 +6,7 @@ import { imagePreviewMetadata, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from '../
 import {
   classifyWorkspaceFile,
   loadWorkspacePreview,
+  loadWorkspaceTextPreview,
   loadWorkspaceDownload,
   MAX_DOWNLOAD_BYTES,
   MAX_MISSING_FONTS,
@@ -136,6 +137,29 @@ function imageTools(image: Uint8Array, overrides: Record<string, unknown> = {}) 
     chunk(image.subarray(offset as number), offset as number, true, { bytes: image.byteLength }))
   return fixture
 }
+
+describe('workspace text preview', () => {
+  it('loads the full document and decodes UTF-8 across chunk boundaries', async () => {
+    const prefix = '# 标题\r\n'.padEnd(PREVIEW_CHUNK_BYTES - 5, 'a')
+    const text = prefix + '🙂\r\n' + '下一行\r\n'.repeat(201) + '文档末尾'
+    const bytes = encoder.encode(text)
+    const { tools, mocks } = fakeTools()
+    mocks.statFile.mockResolvedValue(stat({ bytes: bytes.byteLength }))
+    mocks.readBytes.mockImplementation(async (_session, _path, offset: number, length: number) => {
+      const end = Math.min(offset + length, bytes.byteLength)
+      return chunk(bytes.subarray(offset, end), offset, end === bytes.byteLength, { bytes: bytes.byteLength })
+    })
+
+    vi.stubGlobal('atob', undefined)
+    vi.stubGlobal('btoa', undefined)
+    try {
+      await expect(loadWorkspaceTextPreview(tools, 'session', 'draft.md')).resolves.toBe(text)
+      expect(mocks.readBytes).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
 
 describe('workspace bytes through the shared Remote Gateway', () => {
   it('previews and downloads bytes restored by the Gateway', async () => {

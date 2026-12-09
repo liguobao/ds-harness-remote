@@ -70,7 +70,7 @@ export interface AcpLiveProjectionContext {
   readonly permissionsProjection: (sessionId: string) => unknown
   readonly permissionSelection: (sessionId: string) => AcpPermissionPreset | undefined
   readonly rememberOpenedSession?: (sessionId: string) => void
-  readonly syncSessionCache?: (session: AcpSessionState) => void
+  readonly syncSessionCache?: (session: AcpSessionState, appendedEvent?: { type: 'event'; event: NativeEvent }) => void
 }
 
 export class AcpLiveProjection {
@@ -804,8 +804,9 @@ export class AcpLiveProjection {
       ...(isSurfaceEvent(type) ? { surfaceOp: 'append' as const } : {}),
     }
     if (session !== undefined) {
-      session.events.push({ type: 'event', event })
-      this.context.syncSessionCache?.(session)
+      const entry: { type: 'event'; event: NativeEvent } = { type: 'event', event }
+      session.events.push(entry)
+      this.context.syncSessionCache?.(session, entry)
     }
     for (const f of this.context.follows) {
       if (f.sessionId === follow.sessionId) {
