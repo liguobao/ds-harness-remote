@@ -4,6 +4,7 @@ import {
   type AttentionRpcTransport,
 } from '@dsh-remote/client-core'
 import {
+  MAX_ATTENTION_ITEMS,
   MAX_ATTENTION_TITLE_CHARS,
   type AttentionDigest,
   type AttentionFollowEvent,
@@ -1152,6 +1153,342 @@ describe('attention platform differentiation and cross-host switching state', ()
       key: 'acp:tostring',
       label: 'toString',
       shortBadge: 'T',
+    })
+  })
+})
+
+function makeEmptyBotState(overrides: Partial<BotState> = {}): BotState {
+  return {
+    bots: [],
+    rooms: [],
+    agents: [],
+    exchangeTurns: {},
+    btwCards: {},
+    btwSupported: false,
+    sideChats: {},
+    activity: {},
+    work: { bots: {}, rooms: {}, waiting: {}, turns: {}, steered: {} },
+    questions: {},
+    views: {},
+    closedCards: {},
+    imVia: {},
+    connectorRequests: {},
+    mailRequests: {},
+    approvals: [],
+    models: [],
+    ...overrides,
+  }
+}
+
+describe('legacy attention derivation pipeline', () => {
+  it('filters resolved or non-answerable DS-Bot approvals and resolves session/summary fallbacks', () => {
+    const botState = makeEmptyBotState({
+      bots: [{
+        id: 'bot-1',
+        sessionId: 'bot-sess-1',
+        name: 'Ops Bot',
+        role: 'Ops',
+        instructions: '',
+        model: 'ds',
+        effort: 'medium',
+        main: true,
+      }],
+      rooms: [{
+        id: 'room-1',
+        sessionId: 'room-sess-1',
+        name: 'Release Room',
+        members: ['bot-1'],
+        notice: '',
+        admin: 'bot-1',
+      }],
+      approvals: [
+        { id: 'skip-resolved-flag', botId: 'bot-1', resolved: true, updatedAt: 100 },
+        { id: 'skip-unanswerable', botId: 'bot-1', answerable: false, updatedAt: 100 },
+        { id: 'skip-resolved', botId: 'bot-1', status: 'resolved', updatedAt: 100 },
+        { id: 'skip-approved', botId: 'bot-1', status: 'approved', updatedAt: 100 },
+        { id: 'skip-rejected', botId: 'bot-1', status: 'rejected', updatedAt: 100 },
+        { id: 'skip-cancelled', botId: 'bot-1', status: 'cancelled', updatedAt: 100 },
+        { id: 'skip-no-session', botId: 'missing-bot', updatedAt: 100 },
+        { id: 'apr-room', roomId: 'room-1', botId: 'bot-1', reason: 'Deploy prod', updatedAt: 300 },
+        { botId: 'bot-1', tool: 'shell_exec', updatedAt: 200 },
+      ],
+    })
+
+    const derived = deriveLegacyAttentionItems({ botState, now: 1000 })
+    expect(derived).toEqual([
+      {
+        id: 'legacy:bot:approval:apr-room',
+        backend: 'ds-bot',
+        mode: 'bot',
+        sessionId: 'room-sess-1',
+        sessionTitle: 'Release Room',
+        status: 'waiting_approval',
+        summary: 'Deploy prod',
+        updatedAt: 300,
+      },
+      {
+        id: 'legacy:bot:approval:bot-sess-1',
+        backend: 'ds-bot',
+        mode: 'bot',
+        sessionId: 'bot-sess-1',
+        sessionTitle: 'Ops Bot',
+        status: 'waiting_approval',
+        summary: 'shell exec',
+        updatedAt: 200,
+      },
+    ])
+  })
+
+  it('preserves first-match-wins indexing and rooms.ownParts isolation between questions and titles/previews', () => {
+    const botState = makeEmptyBotState({
+      bots: [
+        {
+          id: 'dup-bot',
+          sessionId: 'bot-sess-first',
+          parts: ['shared-part'],
+          name: 'First Bot',
+          preview: 'First preview',
+          role: 'Analyst',
+          instructions: '',
+          model: 'ds',
+          effort: 'medium',
+          main: true,
+        },
+        {
+          id: 'dup-bot',
+          sessionId: 'bot-sess-second',
+          parts: ['shared-part'],
+          name: 'Second Bot',
+          preview: 'Second preview',
+          role: 'Analyst',
+          instructions: '',
+          model: 'ds',
+          effort: 'medium',
+          main: false,
+        },
+      ],
+      rooms: [
+        {
+          id: 'room-1',
+          sessionId: 'room-sess-1',
+          parts: ['room-part-1'],
+          ownParts: ['room-own-part-1'],
+          name: 'Primary Room',
+          preview: 'Room preview text',
+          members: ['dup-bot'],
+          notice: '',
+          admin: 'dup-bot',
+        },
+      ],
+      questions: {
+        empty: {},
+        answered: { id: 'q-ans', answered: true, question: 'Ignore answered' },
+        dismissed: { id: 'q-dis', dismissed: true, question: 'Ignore dismissed' },
+        resolved: { id: 'q-res', resolved: true, question: 'Ignore resolved' },
+        'shared-part': { id: 'q-shared', prompt: 'Pick option?', updatedAt: 500 },
+        'room-own-part-1': { id: 'q-own', text: 'Own part question', updatedAt: 400 },
+      },
+    })
+
+    const derived = deriveLegacyAttentionItems({
+      botState,
+      sessions: [
+        { sessionId: 'room-own-part-1', backend: 'ds-bot', title: '', running: true, blank: false, updatedAt: 300 },
+      ],
+      now: 1000,
+    })
+
+    // shared-part resolves to first bot via first-match-wins
+    expect(derived.find(i => i.id === 'legacy:bot:question:q-shared')).toMatchObject({
+      sessionId: 'bot-sess-first',
+      sessionTitle: 'First Bot',
+      summary: 'Pick option?',
+    })
+    // rooms.ownParts does NOT remap question key to room.sessionId (stays 'room-own-part-1'),
+    // while botSessionTitle still resolves the room name via rooms.ownParts
+    expect(derived.find(i => i.id === 'legacy:bot:question:q-own')).toMatchObject({
+      sessionId: 'room-own-part-1',
+      sessionTitle: 'Primary Room',
+      summary: 'Own part question',
+    })
+    // Because q-own covered 'room-own-part-1' and botSessionIds includes ownParts,
+    // the agent session pass skips duplicating 'room-own-part-1' as running
+    expect(derived.filter(i => i.sessionId === 'room-own-part-1')).toHaveLength(1)
+
+    // Without a covering question, an ownParts session resolves both title and preview from the room
+    const ownPartRunning = deriveLegacyAttentionItems({
+      botState: makeEmptyBotState({ rooms: botState.rooms }),
+      sessions: [
+        { sessionId: 'room-own-part-1', backend: 'ds-bot', title: '', running: true, blank: false, updatedAt: 300 },
+      ],
+      now: 1000,
+    })
+    expect(ownPartRunning).toMatchObject([{
+      id: 'legacy:running:room-own-part-1',
+      sessionTitle: 'Primary Room',
+      summary: 'Room preview text',
+      status: 'running',
+    }])
+  })
+
+  it('deduplicates DS-Bot work across approvals, questions, work.bots, work.rooms, and sessions in precedence order', () => {
+    const botState = makeEmptyBotState({
+      bots: [
+        {
+          id: 'bot-covered',
+          sessionId: 'sess-covered',
+          name: 'Covered Bot',
+          preview: 'Covered preview',
+          role: 'Dev',
+          instructions: '',
+          model: 'ds',
+          effort: 'medium',
+          main: true,
+        },
+        {
+          id: 'bot-shared',
+          sessionId: 'sess-shared',
+          name: 'Bot Winner',
+          preview: 'Bot wins over room',
+          role: 'Dev',
+          instructions: '',
+          model: 'ds',
+          effort: 'medium',
+          main: false,
+        },
+        {
+          id: 'bot-idle',
+          sessionId: 'sess-idle',
+          name: 'Idle Bot',
+          role: 'Dev',
+          instructions: '',
+          model: 'ds',
+          effort: 'medium',
+          main: false,
+        },
+      ],
+      rooms: [
+        {
+          id: 'room-shared',
+          sessionId: 'sess-shared',
+          name: 'Room Loser',
+          preview: 'Room should be skipped',
+          members: ['bot-shared'],
+          notice: '',
+          admin: 'bot-shared',
+        },
+        {
+          id: 'room-active',
+          sessionId: 'sess-room-active',
+          name: 'Active Room',
+          preview: 'Room running',
+          members: ['bot-shared'],
+          notice: '',
+          admin: 'bot-shared',
+        },
+      ],
+      approvals: [
+        { id: 'apr-cov', botId: 'bot-covered', updatedAt: 600 },
+      ],
+      work: {
+        bots: {
+          'bot-covered': { running: true, updatedAt: 700 },
+          'bot-shared': { status: 'working', updatedAt: 500 },
+          'bot-idle': { status: 'idle', running: false, active: false },
+        },
+        rooms: {
+          'room-shared': { running: true, updatedAt: 800 },
+          'room-active': true,
+        },
+        waiting: {},
+        turns: {},
+        steered: {},
+      },
+    })
+
+    const derived = deriveLegacyAttentionItems({
+      botState,
+      sessions: [
+        { sessionId: 'sess-shared', backend: 'ds-bot', title: 'Should be skipped', running: true, blank: false, updatedAt: 900 },
+      ],
+      now: 1000,
+    })
+
+    expect(derived.map(i => ({ id: i.id, status: i.status, title: i.sessionTitle, summary: i.summary }))).toEqual([
+      { id: 'legacy:bot:approval:apr-cov', status: 'waiting_approval', title: 'Covered Bot', summary: undefined },
+      { id: 'legacy:bot:running:sess-room-active', status: 'running', title: 'Active Room', summary: 'Room running' },
+      { id: 'legacy:bot:running:sess-shared', status: 'running', title: 'Bot Winner', summary: 'Bot wins over room' },
+    ])
+  })
+
+  it('enforces agent status precedence, ackedIds suppression, and completedSessionIds', () => {
+    const derived = deriveLegacyAttentionItems({
+      sessions: [
+        { sessionId: 's-q-over-a', backend: 'codex', title: 'Question Wins', running: true, blank: false, updatedAt: 500 },
+        { sessionId: 's-a-over-r', backend: 'codex', title: 'Approval Wins', running: true, blank: false, updatedAt: 400 },
+        { sessionId: 's-fail-acked', backend: 'harness', title: 'Acked Fail', running: false, blank: false, updatedAt: 300 },
+        { sessionId: 's-done-acked', backend: 'harness', title: 'Acked Done', running: false, blank: false, updatedAt: 250 },
+        { sessionId: 's-done-local', backend: 'harness', title: 'Local Done', running: false, blank: false, updatedAt: 200 },
+      ],
+      sessionLifecycles: {
+        's-fail-acked': { seq: 1, running: false, finished: 'failed' },
+        's-done-acked': { seq: 2, running: false, finished: 'completed' },
+      },
+      completedSessionIds: new Set(['s-done-local']),
+      ackedIds: [
+        'legacy:failed:s-fail-acked',
+        'legacy:completed:s-done-acked',
+        // Acking an active question/approval ID must NOT suppress urgent items
+        'legacy:question:s-q-over-a:q1',
+      ],
+      messages: {
+        's-q-over-a': [
+          { id: 'a1', kind: 'approval', sessionId: 's-q-over-a', createdAt: 100, approvalId: 'a1', toolName: 'bash' },
+          { id: 'q1', kind: 'question', sessionId: 's-q-over-a', createdAt: 200, questions: [{ id: 'qi-1', question: 'Proceed?' }] },
+        ],
+        's-a-over-r': [
+          { id: 'a2', kind: 'approval', sessionId: 's-a-over-r', createdAt: 150, approvalId: 'a2', toolName: 'shell', reason: 'Run migrations' },
+        ],
+        's-done-local': [
+          { id: 'm1', kind: 'message', role: 'assistant', sessionId: 's-done-local', createdAt: 180, text: 'All checks passed' },
+          { id: 'm2', kind: 'message', role: 'assistant', sessionId: 's-done-local', createdAt: 190, text: '```ts\nconst x = 1\n```' },
+        ],
+      },
+      now: 1000,
+    })
+
+    expect(derived.map(i => ({ id: i.id, status: i.status, summary: i.summary }))).toEqual([
+      { id: 'legacy:question:s-q-over-a:q1', status: 'waiting_question', summary: 'Proceed?' },
+      { id: 'legacy:approval:s-a-over-r:a2', status: 'waiting_approval', summary: 'Run migrations' },
+      { id: 'legacy:completed:s-done-local', status: 'completed_unread', summary: 'All checks passed' },
+    ])
+  })
+
+  it('caps derived items at MAX_ATTENTION_ITEMS while preserving priority ordering', () => {
+    const total = MAX_ATTENTION_ITEMS + 10
+    const sessions = Array.from({ length: total }, (_, index) => ({
+      sessionId: `s-${index}`,
+      backend: 'harness' as const,
+      title: `Session ${index}`,
+      running: true,
+      blank: false,
+      updatedAt: 100 + index,
+    }))
+    const urgentSessionId = `s-0`
+    const derived = deriveLegacyAttentionItems({
+      sessions,
+      messages: {
+        [urgentSessionId]: [
+          { id: 'q-urgent', kind: 'question', sessionId: urgentSessionId, createdAt: 100, questions: [{ id: 'qi-urgent', question: 'Urgent?' }] },
+        ],
+      },
+      now: 10_000,
+    })
+
+    expect(derived).toHaveLength(MAX_ATTENTION_ITEMS)
+    expect(derived[0]).toMatchObject({
+      id: `legacy:question:${urgentSessionId}:q-urgent`,
+      status: 'waiting_question',
     })
   })
 })

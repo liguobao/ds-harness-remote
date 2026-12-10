@@ -24,7 +24,7 @@ import { harnessDisplayName, parseHandoffPreview, sanitizeHandoffDisplayTitle, t
 import { isAcpManagedBackend } from '../lib/workspace-key'
 import { strings } from '../locales/i18n'
 import { resolveSessionDisplayTitle } from '../screens/session-title'
-import type { BotObject, BotState } from '../services/bot-catalog'
+import type { BotEntry, BotObject, BotRoom, BotState } from '../services/bot-catalog'
 import type { ChatItem, RemoteDevice, RemoteSession, WorkspaceView } from '../types'
 
 export interface AttentionGroups {
@@ -234,14 +234,19 @@ function mapSessionBackend(backend?: string): { backend: AttentionBackend; acpAd
   return { backend: 'acp', acpAdapter: normalized }
 }
 
-function isPendingChatApproval(session: RemoteSession, item: ChatItem): boolean {
+function isPendingChatApproval(
+  session: RemoteSession,
+  item: ChatItem,
+): item is Extract<ChatItem, { kind: 'approval' }> {
   if (item.kind !== 'approval' || item.outcome !== undefined) return false
   return session.backend === 'codex'
     || isAcpManagedBackend(session.backend)
     || item.frameRpcId !== undefined
 }
 
-function isPendingChatQuestion(item: ChatItem): boolean {
+function isPendingChatQuestion(
+  item: ChatItem,
+): item is Extract<ChatItem, { kind: 'question' }> {
   return item.kind === 'question' && item.outcome === undefined && item.questionState !== 'continued'
 }
 
@@ -512,56 +517,118 @@ function validBotTitle(name: string | undefined, ...sessionIds: ReadonlyArray<st
   return trimmed.slice(0, MAX_ATTENTION_TITLE_CHARS)
 }
 
-function botSessionTitle(botState: BotState, sessionId: string, botId?: string, roomId?: string): string {
+interface BotLookupIndex {
+  botSessionIds: Set<string>
+  botsById: Map<string, BotEntry>
+  roomsById: Map<string, BotRoom>
+  botsBySession: Map<string, BotEntry>
+  roomsBySession: Map<string, BotRoom>
+  botsByQuestionKey: Map<string, BotEntry>
+  roomsByQuestionKey: Map<string, BotRoom>
+}
+
+type BotWorkEntity = Pick<BotEntry | BotRoom, 'sessionId' | 'name' | 'preview'>
+type LegacySessionLifecycle = NonNullable<LegacyAttentionSources['sessionLifecycles']>[string]
+
+interface ResolvedSessionAttentionStatus {
+  itemId: string
+  status: AttentionStatus
+  summary?: string
+}
+
+const RESOLVED_APPROVAL_STATUSES: ReadonlySet<string> = new Set([
+  'resolved',
+  'approved',
+  'rejected',
+  'cancelled',
+])
+
+function setFirst<T>(map: Map<string, T>, key: string | undefined, value: T): void {
+  if (key !== undefined && !map.has(key)) {
+    map.set(key, value)
+  }
+}
+
+function buildBotLookupIndex(botState: BotState): BotLookupIndex {
+  const botSessionIds = new Set<string>()
+  const botsById = new Map<string, BotEntry>()
+  const roomsById = new Map<string, BotRoom>()
+  const botsBySession = new Map<string, BotEntry>()
+  const roomsBySession = new Map<string, BotRoom>()
+  const botsByQuestionKey = new Map<string, BotEntry>()
+  const roomsByQuestionKey = new Map<string, BotRoom>()
+
+  for (const bot of botState.bots) {
+    setFirst(botsById, bot.id, bot)
+    setFirst(botsByQuestionKey, bot.id, bot)
+    if (bot.sessionId) botSessionIds.add(bot.sessionId)
+    setFirst(botsBySession, bot.sessionId, bot)
+    setFirst(botsByQuestionKey, bot.sessionId, bot)
+    for (const part of bot.parts ?? []) {
+      botSessionIds.add(part)
+      setFirst(botsBySession, part, bot)
+      setFirst(botsByQuestionKey, part, bot)
+    }
+  }
+
+  for (const room of botState.rooms) {
+    setFirst(roomsById, room.id, room)
+    setFirst(roomsByQuestionKey, room.id, room)
+    if (room.sessionId) botSessionIds.add(room.sessionId)
+    setFirst(roomsBySession, room.sessionId, room)
+    setFirst(roomsByQuestionKey, room.sessionId, room)
+    for (const part of room.parts ?? []) {
+      botSessionIds.add(part)
+      setFirst(roomsBySession, part, room)
+      setFirst(roomsByQuestionKey, part, room)
+    }
+    for (const part of room.ownParts ?? []) {
+      botSessionIds.add(part)
+      setFirst(roomsBySession, part, room)
+    }
+  }
+
+  for (const agent of botState.agents) {
+    for (const sid of agent.sessions ?? []) {
+      botSessionIds.add(sid)
+    }
+  }
+
+  return {
+    botSessionIds,
+    botsById,
+    roomsById,
+    botsBySession,
+    roomsBySession,
+    botsByQuestionKey,
+    roomsByQuestionKey,
+  }
+}
+
+function botSessionTitle(botIndex: BotLookupIndex, sessionId: string, botId?: string, roomId?: string): string {
   if (roomId) {
-    const room = botState.rooms.find(r => r.id === roomId)
+    const room = botIndex.roomsById.get(roomId)
     const title = validBotTitle(room?.name, sessionId, room?.sessionId)
     if (title !== undefined) return title
   }
   if (botId) {
-    const bot = botState.bots.find(b => b.id === botId)
+    const bot = botIndex.botsById.get(botId)
     const title = validBotTitle(bot?.name, sessionId, bot?.sessionId)
     if (title !== undefined) return title
   }
-  const matchedRoom = botState.rooms.find(
-    r => r.sessionId === sessionId || r.parts?.includes(sessionId) || r.ownParts?.includes(sessionId),
-  )
+  const matchedRoom = botIndex.roomsBySession.get(sessionId)
   const matchedRoomTitle = validBotTitle(matchedRoom?.name, sessionId, matchedRoom?.sessionId)
   if (matchedRoomTitle !== undefined) return matchedRoomTitle
-  const matchedBot = botState.bots.find(
-    b => b.sessionId === sessionId || b.parts?.includes(sessionId),
-  )
+  const matchedBot = botIndex.botsBySession.get(sessionId)
   const matchedBotTitle = validBotTitle(matchedBot?.name, sessionId, matchedBot?.sessionId)
   if (matchedBotTitle !== undefined) return matchedBotTitle
   return 'DS-Bot'
 }
 
-function botSessionPreview(botState: BotState, sessionId: string): string | undefined {
-  const matchedRoom = botState.rooms.find(
-    r => r.sessionId === sessionId || r.parts?.includes(sessionId) || r.ownParts?.includes(sessionId),
-  )
-  const matchedBot = botState.bots.find(
-    b => b.sessionId === sessionId || b.parts?.includes(sessionId),
-  )
+function botSessionPreview(botIndex: BotLookupIndex, sessionId: string): string | undefined {
+  const matchedRoom = botIndex.roomsBySession.get(sessionId)
+  const matchedBot = botIndex.botsBySession.get(sessionId)
   return trimSnippet(matchedRoom?.preview || matchedBot?.preview, MAX_ATTENTION_SUMMARY_CHARS)
-}
-
-function collectBotSessionIds(botState: BotState | undefined): Set<string> {
-  const ids = new Set<string>()
-  if (!botState) return ids
-  for (const bot of botState.bots) {
-    if (bot.sessionId) ids.add(bot.sessionId)
-    for (const part of bot.parts ?? []) ids.add(part)
-  }
-  for (const room of botState.rooms) {
-    if (room.sessionId) ids.add(room.sessionId)
-    for (const part of room.parts ?? []) ids.add(part)
-    for (const part of room.ownParts ?? []) ids.add(part)
-  }
-  for (const agent of botState.agents) {
-    for (const sid of agent.sessions ?? []) ids.add(sid)
-  }
-  return ids
 }
 
 function extractBotTimestamp(entry: BotObject, fallback: number): number {
@@ -581,6 +648,248 @@ function isTruthyWorkEntry(value: unknown): boolean {
     return Object.keys(value).length > 0 && value.running !== false && value.active !== false
   }
   return false
+}
+
+function appendBotApprovalItems(
+  approvals: readonly unknown[] | undefined,
+  botIndex: BotLookupIndex,
+  now: number,
+  itemsById: Map<string, AttentionItem>,
+  coveredBotSessions: Set<string>,
+): void {
+  for (const approval of approvals ?? []) {
+    if (!isRecord(approval)) continue
+    if (approval.resolved === true || approval.answerable === false) continue
+    if (typeof approval.status === 'string' && RESOLVED_APPROVAL_STATUSES.has(approval.status)) continue
+
+    const roomId = typeof approval.roomId === 'string' && approval.roomId.length > 0 ? approval.roomId : undefined
+    const botId = typeof approval.botId === 'string' && approval.botId.length > 0 ? approval.botId : undefined
+    const matchedRoom = roomId !== undefined ? botIndex.roomsById.get(roomId) : undefined
+    const matchedBot = botId !== undefined ? botIndex.botsById.get(botId) : undefined
+    const sessionId = (typeof approval.sessionId === 'string' && approval.sessionId.length > 0)
+      ? approval.sessionId
+      : (matchedRoom?.sessionId ?? matchedBot?.sessionId)
+    if (!sessionId) continue
+
+    const approvalKey = typeof approval.id === 'string' && approval.id.length > 0 ? approval.id : sessionId
+    const id = `legacy:bot:approval:${approvalKey}`
+    const summary = trimSnippet(
+      approval.summary ?? approval.reason ?? approval.title ?? approval.toolName ?? approval.tool,
+      MAX_ATTENTION_SUMMARY_CHARS,
+    )
+    itemsById.set(id, {
+      id,
+      backend: 'ds-bot',
+      mode: 'bot',
+      sessionId,
+      sessionTitle: botSessionTitle(botIndex, sessionId, botId, roomId),
+      status: 'waiting_approval',
+      ...(summary !== undefined ? { summary } : {}),
+      updatedAt: extractBotTimestamp(approval, now),
+    })
+    coveredBotSessions.add(sessionId)
+  }
+}
+
+function appendBotQuestionItems(
+  questions: unknown,
+  botIndex: BotLookupIndex,
+  now: number,
+  itemsById: Map<string, AttentionItem>,
+  coveredBotSessions: Set<string>,
+): void {
+  if (!isRecord(questions)) return
+  for (const [key, rawQuestion] of Object.entries(questions)) {
+    if (!isRecord(rawQuestion) || Object.keys(rawQuestion).length === 0) continue
+    if (rawQuestion.answered === true || rawQuestion.dismissed === true || rawQuestion.resolved === true) continue
+
+    const matchedBot = botIndex.botsByQuestionKey.get(key)
+    const matchedRoom = botIndex.roomsByQuestionKey.get(key)
+    const sessionId = (typeof rawQuestion.sessionId === 'string' && rawQuestion.sessionId.length > 0)
+      ? rawQuestion.sessionId
+      : (matchedRoom?.sessionId ?? matchedBot?.sessionId ?? key)
+    if (!sessionId) continue
+
+    const qId = typeof rawQuestion.id === 'string' && rawQuestion.id.length > 0 ? rawQuestion.id : key
+    const id = `legacy:bot:question:${qId}`
+    const summary = trimSnippet(
+      rawQuestion.question ?? rawQuestion.prompt ?? rawQuestion.title ?? rawQuestion.text,
+      MAX_ATTENTION_SUMMARY_CHARS,
+    )
+    itemsById.set(id, {
+      id,
+      backend: 'ds-bot',
+      mode: 'bot',
+      sessionId,
+      sessionTitle: botSessionTitle(botIndex, sessionId, matchedBot?.id, matchedRoom?.id),
+      status: 'waiting_question',
+      ...(summary !== undefined ? { summary } : {}),
+      updatedAt: extractBotTimestamp(rawQuestion, now),
+    })
+    coveredBotSessions.add(sessionId)
+  }
+}
+
+function appendBotWorkItems(
+  workEntries: unknown,
+  entitiesById: ReadonlyMap<string, BotWorkEntity>,
+  now: number,
+  itemsById: Map<string, AttentionItem>,
+  coveredBotSessions: Set<string>,
+): void {
+  if (!isRecord(workEntries)) return
+  for (const [entityId, entry] of Object.entries(workEntries)) {
+    if (!isTruthyWorkEntry(entry)) continue
+    const entity = entitiesById.get(entityId)
+    const sessionId = entity?.sessionId
+    if (!sessionId || coveredBotSessions.has(sessionId)) continue
+
+    const id = `legacy:bot:running:${sessionId}`
+    const preview = trimSnippet(entity.preview, MAX_ATTENTION_SUMMARY_CHARS)
+    itemsById.set(id, {
+      id,
+      backend: 'ds-bot',
+      mode: 'bot',
+      sessionId,
+      sessionTitle: validBotTitle(entity.name, sessionId) ?? 'DS-Bot',
+      status: 'running',
+      ...(preview !== undefined ? { summary: preview } : {}),
+      updatedAt: isRecord(entry) ? extractBotTimestamp(entry, now) : now,
+    })
+    coveredBotSessions.add(sessionId)
+  }
+}
+
+function resolveSessionAttentionStatus(params: {
+  session: RemoteSession
+  lifecycle?: LegacySessionLifecycle
+  sessionMessages: readonly ChatItem[]
+  acked: ReadonlySet<string>
+  completedSessionIds: ReadonlySet<string>
+  botSummary?: string
+}): ResolvedSessionAttentionStatus | undefined {
+  const { session, lifecycle, sessionMessages, acked, completedSessionIds, botSummary } = params
+  let pendingQuestion: Extract<ChatItem, { kind: 'question' }> | undefined
+  let pendingApproval: Extract<ChatItem, { kind: 'approval' }> | undefined
+
+  for (const item of sessionMessages) {
+    if (pendingQuestion === undefined && isPendingChatQuestion(item)) {
+      pendingQuestion = item
+    }
+    if (pendingApproval === undefined && isPendingChatApproval(session, item)) {
+      pendingApproval = item
+    }
+    if (pendingQuestion !== undefined && pendingApproval !== undefined) break
+  }
+
+  if (pendingQuestion !== undefined) {
+    return {
+      itemId: `legacy:question:${session.sessionId}:${pendingQuestion.id}`,
+      status: 'waiting_question',
+      summary: trimSnippet(pendingQuestion.questions?.[0]?.question, MAX_ATTENTION_SUMMARY_CHARS),
+    }
+  }
+  if (pendingApproval !== undefined) {
+    return {
+      itemId: `legacy:approval:${session.sessionId}:${pendingApproval.id}`,
+      status: 'waiting_approval',
+      summary: trimSnippet(pendingApproval.reason ?? pendingApproval.toolName, MAX_ATTENTION_SUMMARY_CHARS),
+    }
+  }
+  if (Boolean(lifecycle?.running ?? session.running)) {
+    return {
+      itemId: `legacy:running:${session.sessionId}`,
+      status: 'running',
+      summary: latestAssistantSnippet(sessionMessages) ?? botSummary,
+    }
+  }
+  if (lifecycle?.finished === 'failed') {
+    const itemId = `legacy:failed:${session.sessionId}`
+    if (acked.has(itemId)) return undefined
+    return {
+      itemId,
+      status: 'failed_unread',
+      summary: latestAssistantSnippet(sessionMessages) ?? botSummary,
+    }
+  }
+  if (lifecycle?.finished === 'completed' || completedSessionIds.has(session.sessionId)) {
+    const itemId = `legacy:completed:${session.sessionId}`
+    if (acked.has(itemId)) return undefined
+    return {
+      itemId,
+      status: 'completed_unread',
+      summary: latestAssistantSnippet(sessionMessages) ?? botSummary,
+    }
+  }
+  return undefined
+}
+
+function deriveAgentSessionItem(params: {
+  session: RemoteSession
+  lifecycle?: LegacySessionLifecycle
+  sessionMessages: readonly ChatItem[]
+  workspace?: WorkspaceView
+  handoffOrigin?: SessionHandoffOrigin
+  botIndex?: BotLookupIndex
+  acked: ReadonlySet<string>
+  completedSessionIds: ReadonlySet<string>
+  now: number
+}): AttentionItem | undefined {
+  const {
+    session,
+    lifecycle,
+    sessionMessages,
+    workspace,
+    handoffOrigin,
+    botIndex,
+    acked,
+    completedSessionIds,
+    now,
+  } = params
+  const isBotSession = (botIndex?.botSessionIds.has(session.sessionId) ?? false) || session.backend === 'ds-bot'
+  const mapped = isBotSession
+    ? { backend: 'ds-bot' as AttentionBackend }
+    : mapSessionBackend(session.backend)
+  const mode = isBotSession ? 'bot' as const : 'agent' as const
+  const botSummary = isBotSession && botIndex !== undefined
+    ? botSessionPreview(botIndex, session.sessionId)
+    : undefined
+
+  const resolvedStatus = resolveSessionAttentionStatus({
+    session,
+    lifecycle,
+    sessionMessages,
+    acked,
+    completedSessionIds,
+    botSummary,
+  })
+  if (resolvedStatus === undefined) return undefined
+
+  const resolvedTitle = resolveSessionDisplayTitle(session, handoffOrigin, sessionMessages)
+  const title = (
+    resolvedTitle !== undefined && resolvedTitle.trim().length > 0 && !isBareSessionId(resolvedTitle, session.sessionId)
+      ? resolvedTitle.trim()
+      : (isBotSession && botIndex !== undefined
+          ? botSessionTitle(botIndex, session.sessionId)
+          : attentionFallbackTitle({ backend: mapped.backend, mode }))
+  ).slice(0, MAX_ATTENTION_TITLE_CHARS)
+  const updatedAt = typeof session.updatedAt === 'number' && Number.isSafeInteger(session.updatedAt) && session.updatedAt > 0
+    ? session.updatedAt
+    : now
+
+  return {
+    id: resolvedStatus.itemId,
+    backend: mapped.backend,
+    ...(mapped.acpAdapter !== undefined ? { acpAdapter: mapped.acpAdapter } : {}),
+    mode,
+    ...(workspace?.workspaceId ? { workspaceId: workspace.workspaceId } : {}),
+    ...(workspace?.title ? { workspaceLabel: workspace.title.slice(0, MAX_ATTENTION_TITLE_CHARS) } : {}),
+    sessionId: session.sessionId,
+    sessionTitle: title,
+    status: resolvedStatus.status,
+    ...(resolvedStatus.summary !== undefined ? { summary: resolvedStatus.summary } : {}),
+    updatedAt,
+  }
 }
 
 /**
@@ -607,198 +916,39 @@ export function deriveLegacyAttentionItems(sources: LegacyAttentionSources): Att
     }
   }
 
-  const botSessionIds = collectBotSessionIds(botState)
+  const botIndex = botState !== undefined ? buildBotLookupIndex(botState) : undefined
   const itemsById = new Map<string, AttentionItem>()
   const coveredBotSessions = new Set<string>()
 
   // 1. DS-Bot approvals, questions, and active work
-  if (botState !== undefined) {
-    for (const approval of botState.approvals ?? []) {
-      if (!isRecord(approval)) continue
-      if (approval.resolved === true || approval.answerable === false) continue
-      const statusStr = typeof approval.status === 'string' ? approval.status : undefined
-      if (statusStr === 'resolved' || statusStr === 'approved' || statusStr === 'rejected' || statusStr === 'cancelled') {
-        continue
-      }
-      const roomId = typeof approval.roomId === 'string' && approval.roomId.length > 0 ? approval.roomId : undefined
-      const botId = typeof approval.botId === 'string' && approval.botId.length > 0 ? approval.botId : undefined
-      const matchedRoom = roomId ? botState.rooms.find(r => r.id === roomId) : undefined
-      const matchedBot = botId ? botState.bots.find(b => b.id === botId) : undefined
-      const sessionId = (typeof approval.sessionId === 'string' && approval.sessionId.length > 0)
-        ? approval.sessionId
-        : (matchedRoom?.sessionId ?? matchedBot?.sessionId)
-      if (!sessionId) continue
-      const approvalKey = typeof approval.id === 'string' && approval.id.length > 0 ? approval.id : sessionId
-      const id = `legacy:bot:approval:${approvalKey}`
-      const summary = trimSnippet(
-        approval.summary ?? approval.reason ?? approval.title ?? approval.toolName ?? approval.tool,
-        MAX_ATTENTION_SUMMARY_CHARS,
-      )
-      itemsById.set(id, {
-        id,
-        backend: 'ds-bot',
-        mode: 'bot',
-        sessionId,
-        sessionTitle: botSessionTitle(botState, sessionId, botId, roomId),
-        status: 'waiting_approval',
-        ...(summary !== undefined ? { summary } : {}),
-        updatedAt: extractBotTimestamp(approval, now),
-      })
-      coveredBotSessions.add(sessionId)
-    }
-
-    if (isRecord(botState.questions)) {
-      for (const [key, rawQuestion] of Object.entries(botState.questions)) {
-        if (!isRecord(rawQuestion) || Object.keys(rawQuestion).length === 0) continue
-        if (rawQuestion.answered === true || rawQuestion.dismissed === true || rawQuestion.resolved === true) continue
-        const matchedBot = botState.bots.find(b => b.id === key || b.sessionId === key || b.parts?.includes(key))
-        const matchedRoom = botState.rooms.find(r => r.id === key || r.sessionId === key || r.parts?.includes(key))
-        const sessionId = (typeof rawQuestion.sessionId === 'string' && rawQuestion.sessionId.length > 0)
-          ? rawQuestion.sessionId
-          : (matchedRoom?.sessionId ?? matchedBot?.sessionId ?? key)
-        if (!sessionId) continue
-        const qId = typeof rawQuestion.id === 'string' && rawQuestion.id.length > 0 ? rawQuestion.id : key
-        const id = `legacy:bot:question:${qId}`
-        const summary = trimSnippet(
-          rawQuestion.question ?? rawQuestion.prompt ?? rawQuestion.title ?? rawQuestion.text,
-          MAX_ATTENTION_SUMMARY_CHARS,
-        )
-        itemsById.set(id, {
-          id,
-          backend: 'ds-bot',
-          mode: 'bot',
-          sessionId,
-          sessionTitle: botSessionTitle(botState, sessionId, matchedBot?.id, matchedRoom?.id),
-          status: 'waiting_question',
-          ...(summary !== undefined ? { summary } : {}),
-          updatedAt: extractBotTimestamp(rawQuestion, now),
-        })
-        coveredBotSessions.add(sessionId)
-      }
-    }
-
-    const work = botState.work
-    if (isRecord(work)) {
-      if (isRecord(work.bots)) {
-        for (const [botId, entry] of Object.entries(work.bots)) {
-          if (!isTruthyWorkEntry(entry)) continue
-          const bot = botState.bots.find(b => b.id === botId)
-          const sessionId = bot?.sessionId
-          if (!sessionId || coveredBotSessions.has(sessionId)) continue
-          const id = `legacy:bot:running:${sessionId}`
-          const preview = trimSnippet(bot?.preview, MAX_ATTENTION_SUMMARY_CHARS)
-          itemsById.set(id, {
-            id,
-            backend: 'ds-bot',
-            mode: 'bot',
-            sessionId,
-            sessionTitle: validBotTitle(bot?.name, sessionId) ?? 'DS-Bot',
-            status: 'running',
-            ...(preview !== undefined ? { summary: preview } : {}),
-            updatedAt: isRecord(entry) ? extractBotTimestamp(entry, now) : now,
-          })
-          coveredBotSessions.add(sessionId)
-        }
-      }
-      if (isRecord(work.rooms)) {
-        for (const [roomId, entry] of Object.entries(work.rooms)) {
-          if (!isTruthyWorkEntry(entry)) continue
-          const room = botState.rooms.find(r => r.id === roomId)
-          const sessionId = room?.sessionId
-          if (!sessionId || coveredBotSessions.has(sessionId)) continue
-          const id = `legacy:bot:running:${sessionId}`
-          const preview = trimSnippet(room?.preview, MAX_ATTENTION_SUMMARY_CHARS)
-          itemsById.set(id, {
-            id,
-            backend: 'ds-bot',
-            mode: 'bot',
-            sessionId,
-            sessionTitle: validBotTitle(room?.name, sessionId) ?? 'DS-Bot',
-            status: 'running',
-            ...(preview !== undefined ? { summary: preview } : {}),
-            updatedAt: isRecord(entry) ? extractBotTimestamp(entry, now) : now,
-          })
-          coveredBotSessions.add(sessionId)
-        }
-      }
+  if (botState !== undefined && botIndex !== undefined) {
+    appendBotApprovalItems(botState.approvals, botIndex, now, itemsById, coveredBotSessions)
+    appendBotQuestionItems(botState.questions, botIndex, now, itemsById, coveredBotSessions)
+    if (isRecord(botState.work)) {
+      appendBotWorkItems(botState.work.bots, botIndex.botsById, now, itemsById, coveredBotSessions)
+      appendBotWorkItems(botState.work.rooms, botIndex.roomsById, now, itemsById, coveredBotSessions)
     }
   }
 
   // 2. Harness / Codex / ACP sessions from useAppStore
   for (const session of sessions) {
     if (!session || typeof session.sessionId !== 'string' || session.sessionId.length === 0) continue
-    if (botSessionIds.has(session.sessionId) && coveredBotSessions.has(session.sessionId)) continue
+    if (botIndex?.botSessionIds.has(session.sessionId) && coveredBotSessions.has(session.sessionId)) continue
 
-    const lifecycle = lifecycles[session.sessionId]
-    const sessionMessages = messagesMap[session.sessionId] ?? []
-    const isBotSession = botSessionIds.has(session.sessionId) || session.backend === 'ds-bot'
-    const workspace = workspaceBySession.get(session.sessionId)
-    const mapped = isBotSession
-      ? { backend: 'ds-bot' as AttentionBackend }
-      : mapSessionBackend(session.backend)
-    const mode = isBotSession ? 'bot' as const : 'agent' as const
-    const resolvedTitle = resolveSessionDisplayTitle(
+    const item = deriveAgentSessionItem({
       session,
-      sources.handoffOrigins?.[session.sessionId],
-      sessionMessages,
-    )
-    const title = (resolvedTitle !== undefined && resolvedTitle.trim().length > 0 && !isBareSessionId(resolvedTitle, session.sessionId)
-      ? resolvedTitle.trim()
-      : (isBotSession && botState ? botSessionTitle(botState, session.sessionId) : attentionFallbackTitle({ backend: mapped.backend, mode }))
-    ).slice(0, MAX_ATTENTION_TITLE_CHARS)
-    const botSummary = isBotSession && botState ? botSessionPreview(botState, session.sessionId) : undefined
-    const updatedAt = typeof session.updatedAt === 'number' && Number.isSafeInteger(session.updatedAt) && session.updatedAt > 0
-      ? session.updatedAt
-      : now
-
-    const pendingQuestion = sessionMessages.find(isPendingChatQuestion)
-    const pendingApproval = sessionMessages.find(item => isPendingChatApproval(session, item))
-    const active = Boolean(lifecycle?.running ?? session.running)
-
-    let status: AttentionStatus | undefined
-    let itemId = `legacy:${mapped.backend}:${session.sessionId}`
-    let summary: string | undefined
-
-    if (pendingQuestion !== undefined && pendingQuestion.kind === 'question') {
-      status = 'waiting_question'
-      itemId = `legacy:question:${session.sessionId}:${pendingQuestion.id}`
-      summary = trimSnippet(pendingQuestion.questions?.[0]?.question, MAX_ATTENTION_SUMMARY_CHARS)
-    } else if (pendingApproval !== undefined && pendingApproval.kind === 'approval') {
-      status = 'waiting_approval'
-      itemId = `legacy:approval:${session.sessionId}:${pendingApproval.id}`
-      summary = trimSnippet(pendingApproval.reason ?? pendingApproval.toolName, MAX_ATTENTION_SUMMARY_CHARS)
-    } else if (active) {
-      status = 'running'
-      itemId = `legacy:running:${session.sessionId}`
-      summary = latestAssistantSnippet(sessionMessages) ?? botSummary
-    } else if (lifecycle?.finished === 'failed') {
-      itemId = `legacy:failed:${session.sessionId}`
-      if (!acked.has(itemId)) {
-        status = 'failed_unread'
-        summary = latestAssistantSnippet(sessionMessages) ?? botSummary
-      }
-    } else if (lifecycle?.finished === 'completed' || completedSessionIds.has(session.sessionId)) {
-      itemId = `legacy:completed:${session.sessionId}`
-      if (!acked.has(itemId)) {
-        status = 'completed_unread'
-        summary = latestAssistantSnippet(sessionMessages) ?? botSummary
-      }
-    }
-
-    if (status === undefined) continue
-    itemsById.set(itemId, {
-      id: itemId,
-      backend: mapped.backend,
-      ...(mapped.acpAdapter !== undefined ? { acpAdapter: mapped.acpAdapter } : {}),
-      mode,
-      ...(workspace?.workspaceId ? { workspaceId: workspace.workspaceId } : {}),
-      ...(workspace?.title ? { workspaceLabel: workspace.title.slice(0, MAX_ATTENTION_TITLE_CHARS) } : {}),
-      sessionId: session.sessionId,
-      sessionTitle: title,
-      status,
-      ...(summary !== undefined ? { summary } : {}),
-      updatedAt,
+      lifecycle: lifecycles[session.sessionId],
+      sessionMessages: messagesMap[session.sessionId] ?? [],
+      workspace: workspaceBySession.get(session.sessionId),
+      handoffOrigin: sources.handoffOrigins?.[session.sessionId],
+      botIndex,
+      acked,
+      completedSessionIds,
+      now,
     })
+    if (item !== undefined) {
+      itemsById.set(item.id, item)
+    }
   }
 
   const items = [...itemsById.values()].sort(compareAttentionItems)
