@@ -183,7 +183,13 @@ describe('PluginControlRuntime modelshare.get', () => {
 
     const described = {
       syncAvailable: true,
-      sources: [{ hostId: 'host-1', registered: true, modelCount: 3, outcome: 'registered' as const }],
+      sources: [{
+        hostId: 'host-1',
+        registered: true,
+        modelCount: 2,
+        models: [{ id: 'p::m1', name: 'Shared model' }, { id: 'p::m2', name: 'Custom label' }],
+        outcome: 'registered' as const,
+      }],
     }
     const directory = await temporaryDirectory()
     const describedStore = new ModelShareStoreFile(directory)

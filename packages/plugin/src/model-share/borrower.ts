@@ -101,6 +101,8 @@ export interface BorrowerHostStatus {
   registered: boolean
   /** Models currently registered (0 when nothing is registered). */
   modelCount: number
+  /** Safe model labels for the settings page, copied from the registered catalog. */
+  models: Array<{ id: string; name: string }>
   outcome: BorrowerSyncOutcome
   /** Failure reason when `outcome` is `'failed'`. */
   error?: string
@@ -542,6 +544,7 @@ export class BorrowerRuntime {
         hostId,
         registered: existing !== undefined,
         modelCount: existing?.models.length ?? 0,
+        models: existing?.models.map(({ id, name }) => ({ id, name })) ?? [],
         outcome,
         ...(state?.error === undefined ? {} : { error: state.error }),
       }

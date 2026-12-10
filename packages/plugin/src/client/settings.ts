@@ -1364,7 +1364,6 @@ export function createRemotePluginOptions(React: ClientReact) {
               startupErrorBanner,
               developmentSetting,
               sidebarEntrySetting,
-              resetIdentitySetting,
               acpSetting,
               React.createElement(ModelSharingSection, {
                 control: props.control,
@@ -1405,6 +1404,7 @@ export function createRemotePluginOptions(React: ClientReact) {
                 ? null
                 : React.createElement('p', { className: 'dshRemoteConnectionIssue', role: 'status' }, connectionErrorMessage(hostStatus.error, t)),
               !writable ? React.createElement('p', { className: 'dshRemoteError' }, t('readOnly')) : null,
+              resetIdentitySetting,
               React.createElement('div', { className: 'dshRemoteSettingsFooter' },
                 React.createElement('p', {
                   className: error !== undefined ? 'dshRemoteError' : 'dshRemoteNotice',
@@ -1433,13 +1433,13 @@ export function createRemotePluginOptions(React: ClientReact) {
                   React.createElement('code', null, hostDeviceId || '—'))),
               developmentSetting,
               sidebarEntrySetting,
-              resetIdentitySetting,
               acpSetting,
               React.createElement(ModelSharingSection, {
                 control: props.control,
                 t,
                 available: writable,
               }),
+              resetIdentitySetting,
               React.createElement('div', { className: 'dshRemoteSettingsSignIn' },
                 React.createElement('p', { className: 'dshRemoteSettingsState' }, t('authorizeFromRemote')),
                 React.createElement('button', {
