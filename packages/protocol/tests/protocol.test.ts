@@ -46,6 +46,11 @@ describe('protocol envelope', () => {
     expect(() => parseRemoteMessage({ v: 2, id: 'x', type: 'rpc.request', timestamp: Date.now(), payload: {} })).toThrow()
   })
 
+  it('rejects timestamps above the safe integer range', () => {
+    const message = createRpcRequest('harness.api.call', { method: 'session.list', rpcId: 'native-1', payload: {} })
+    expect(() => parseRemoteMessage({ ...message, timestamp: Number.MAX_SAFE_INTEGER + 1 })).toThrow()
+  })
+
   it('selects the default supported hello protocol version when supported is omitted', () => {
     expect(selectProtocolVersion([1])).toBe(1)
   })

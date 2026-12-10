@@ -1153,7 +1153,7 @@ function tryFastParseControlEnvelope(input: unknown): ControlFrame | undefined {
   if (!isPlainRecord(input)) return undefined
   if (input.v !== PROTOCOL_VERSION) return undefined
   if (typeof input.id !== 'string' || input.id.length === 0) return undefined
-  if (typeof input.timestamp !== 'number' || !Number.isInteger(input.timestamp) || input.timestamp <= 0) return undefined
+  if (typeof input.timestamp !== 'number' || !Number.isSafeInteger(input.timestamp) || input.timestamp <= 0) return undefined
   const type = input.type
   if (type !== 'relay' && type !== 'ping' && type !== 'pong' && type !== 'secure.handshake') return undefined
   // Strict envelope check: exactly 5 own enumerable keys.
@@ -1619,7 +1619,7 @@ export function parseRemoteMessage(input: unknown): RemoteMessage {
     && input.v === PROTOCOL_VERSION
     && typeof input.id === 'string' && input.id.length > 0
     && typeof input.type === 'string' && MESSAGE_TYPE_SET.has(input.type)
-    && typeof input.timestamp === 'number' && Number.isInteger(input.timestamp) && input.timestamp > 0) {
+    && typeof input.timestamp === 'number' && Number.isSafeInteger(input.timestamp) && input.timestamp > 0) {
     return {
       v: PROTOCOL_VERSION,
       id: input.id,
