@@ -1,9 +1,6 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
-  Animated,
-  Easing,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,8 +8,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native'
-import Svg, { Circle, Path, Rect } from 'react-native-svg'
-import { ChevronDown, ChevronUp, RefreshCw, Square, Terminal, X } from 'lucide-react-native'
+import { RefreshCw, Square, Terminal } from 'lucide-react-native'
 import type { RemoteGatewayStream } from '@dsh-remote/client-core'
 import { IconJobOutline } from '../../ui/dsh-icons'
 import { strings } from '../../locales/i18n'
@@ -22,6 +18,7 @@ import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import type { BackgroundJob } from '../../services/session-tools'
 import { requireSessionTools } from '../../state/store'
+import { ActivityStatusGlyph, CollapsibleActivityCard, type ActivityGlyphVisual } from './activity-card-shared'
 
 export type JobStatusKind = 'running' | 'stopping' | 'completed' | 'killed' | 'failed'
 
@@ -85,112 +82,17 @@ export const JobStatusGlyph = memo(function JobStatusGlyph({
   colors: ThemeColors
   size?: number
 }) {
-  const spinAnim = useRef(new Animated.Value(0)).current
-
-  useEffect(() => {
-    if (status !== 'running' && status !== 'stopping') return
-    const animation = Animated.loop(
-      Animated.timing(spinAnim, {
-        toValue: 1,
-        duration: status === 'stopping' ? 2000 : 1500,
-        easing: Easing.linear,
-        useNativeDriver: Platform.OS !== 'web',
-        isInteraction: false,
-      }),
-    )
-    animation.start()
-    return () => animation.stop()
-  }, [status, spinAnim])
-
-  if (status === 'completed') {
-    return (
-      <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }} testID="job-glyph-completed">
-        <Svg width={size} height={size} viewBox="0 0 16 16" fill="none">
-          <Circle cx="8" cy="8" r="7" fill={colors.success} />
-          <Path
-            d="M4.5 8.2L6.8 10.5L11.5 5.5"
-            stroke={colors.onSuccess ?? colors.white ?? '#FFFFFF'}
-            strokeWidth={1.6}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </Svg>
-      </View>
-    )
-  }
-
-  if (status === 'running') {
-    const spin = spinAnim.interpolate({
-      inputRange: [0, 1],
-      outputRange: ['0deg', '360deg'],
-    })
-    return (
-      <Animated.View
-        style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: spin }] }}
-        testID="job-glyph-running"
-      >
-        <Svg width={size} height={size} viewBox="0 0 16 16" fill="none">
-          <Circle cx="8" cy="8" r="6" stroke={colors.primary} strokeWidth={1.8} opacity={0.25} />
-          <Circle
-            cx="8"
-            cy="8"
-            r="6"
-            stroke={colors.primary}
-            strokeWidth={1.8}
-            strokeDasharray="10 30"
-            strokeLinecap="round"
-          />
-        </Svg>
-      </Animated.View>
-    )
-  }
-
-  if (status === 'stopping') {
-    const spin = spinAnim.interpolate({
-      inputRange: [0, 1],
-      outputRange: ['0deg', '360deg'],
-    })
-    return (
-      <Animated.View
-        style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: spin }] }}
-        testID="job-glyph-stopping"
-      >
-        <Svg width={size} height={size} viewBox="0 0 16 16" fill="none">
-          <Circle cx="8" cy="8" r="6" stroke={colors.warning ?? '#F59E0B'} strokeWidth={1.8} opacity={0.3} />
-          <Circle
-            cx="8"
-            cy="8"
-            r="6"
-            stroke={colors.warning ?? '#F59E0B'}
-            strokeWidth={1.8}
-            strokeDasharray="8 24"
-            strokeLinecap="round"
-          />
-        </Svg>
-      </Animated.View>
-    )
-  }
-
-  if (status === 'killed') {
-    return (
-      <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }} testID="job-glyph-killed">
-        <Svg width={size} height={size} viewBox="0 0 16 16" fill="none">
-          <Circle cx="8" cy="8" r="7" fill={colors.muted} />
-          <Rect x="5" y="5" width="6" height="6" rx="1" fill={colors.background} />
-        </Svg>
-      </View>
-    )
-  }
-
-  // failed or other
-  return (
-    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }} testID="job-glyph-failed">
-      <Svg width={size} height={size} viewBox="0 0 16 16" fill="none">
-        <Circle cx="8" cy="8" r="7" fill={colors.danger ?? '#EF4444'} />
-        <Path d="M5.5 5.5L10.5 10.5M10.5 5.5L5.5 10.5" stroke={colors.onDanger ?? colors.white ?? '#FFFFFF'} strokeWidth={1.6} strokeLinecap="round" />
-      </Svg>
-    </View>
-  )
+  const visual: ActivityGlyphVisual = status === 'completed' ? 'completed'
+    : status === 'running' ? 'running'
+      : status === 'stopping' ? 'warning-spin'
+        : status === 'killed' ? 'killed'
+          : 'failed'
+  const testID = status === 'completed' ? 'job-glyph-completed'
+    : status === 'running' ? 'job-glyph-running'
+      : status === 'stopping' ? 'job-glyph-stopping'
+        : status === 'killed' ? 'job-glyph-killed'
+          : 'job-glyph-failed'
+  return <ActivityStatusGlyph visual={visual} colors={colors} size={size} testID={testID} />
 })
 
 /**
@@ -474,18 +376,7 @@ export const BackgroundJobsCard = memo(function BackgroundJobsCard({
   const copy = strings.sessionActivity
   const { height } = useWindowDimensions()
 
-  const [internalOpen, setInternalOpen] = useState(defaultExpanded)
-  const isControlled = expanded !== undefined
-  const isOpen = isControlled ? expanded : internalOpen
-
-  const handleToggle = () => {
-    if (!isControlled) {
-      setInternalOpen(prev => !prev)
-    }
-    onToggle?.()
-  }
-
-  const { runningCount, totalCount, statsText, activeJob } = useMemo(() => formatJobStats(jobs), [jobs])
+  const { statsText, activeJob } = useMemo(() => formatJobStats(jobs), [jobs])
   const listMaxHeight = maxHeight ?? Math.min(260, height * 0.32)
 
   const [killingIds, setKillingIds] = useState<Record<string, boolean>>({})
@@ -513,182 +404,88 @@ export const BackgroundJobsCard = memo(function BackgroundJobsCard({
   const elapsedText = elapsedSeconds !== undefined ? formatJobDuration(elapsedSeconds) : undefined
 
   return (
-    <View style={styles.card} testID={testID}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${copy.backgroundJobs || copy.jobs} · ${statsText}`}
-        accessibilityState={{ expanded: isOpen }}
-        onPress={onClose ?? handleToggle}
-        style={({ pressed }) => [styles.header, pressed && styles.pressed]}
-        testID={`${testID}-header`}
-      >
-        <View style={styles.leadIcon}>
-          <IconJobOutline size={16} color={colors.muted} />
-        </View>
-
-        <Text style={styles.title} numberOfLines={1}>
-          {copy.backgroundJobs || copy.jobs}
-        </Text>
-
-        <View style={styles.progressContainer}>
-          <Text style={styles.progress} testID={`${testID}-progress`}>
-            {statsText}
-          </Text>
-          {elapsedText && <Text style={styles.headerElapsed}>{elapsedText}</Text>}
-        </View>
-
-        <View style={styles.headerTrailing}>
-          {onRefresh && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={strings.common.refresh}
-              onPress={onRefresh}
-              hitSlop={8}
-              style={styles.refreshBtn}
-              testID={`${testID}-refresh-btn`}
-            >
-              {refreshing ? (
-                <ActivityIndicator size={14} color={colors.primary} />
-              ) : (
-                <RefreshCw size={14} color={colors.muted} />
-              )}
-            </Pressable>
+    <CollapsibleActivityCard
+      testID={testID}
+      leadIcon={<IconJobOutline size={16} color={colors.muted} />}
+      title={copy.backgroundJobs || copy.jobs}
+      progressText={statsText}
+      progressAccessory={elapsedText ? <Text style={styles.headerElapsed}>{elapsedText}</Text> : undefined}
+      headerTrailingExtra={onRefresh ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={strings.common.refresh}
+          onPress={onRefresh}
+          hitSlop={8}
+          style={styles.refreshBtn}
+          testID={`${testID}-refresh-btn`}
+        >
+          {refreshing ? (
+            <ActivityIndicator size={14} color={colors.primary} />
+          ) : (
+            <RefreshCw size={14} color={colors.muted} />
           )}
-
-          <View style={styles.chevron}>
-            {onClose ? (
-              <X size={16} color={colors.muted} />
-            ) : isOpen ? (
-              <ChevronUp size={16} color={colors.muted} />
-            ) : (
-              <ChevronDown size={16} color={colors.muted} />
-            )}
-          </View>
-        </View>
-      </Pressable>
-
-      {isOpen && (
-        <View style={styles.contentWrap} testID={`${testID}-content`}>
-          <View style={styles.divider} />
-
-          {loading && jobs.length === 0 && (
-            <View style={styles.statusRow}>
-              <ActivityIndicator size="small" color={colors.primary} />
-              <Text style={styles.statusText}>{copy.loading}</Text>
-            </View>
-          )}
-
-          {error && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={onRefresh}
-              style={styles.retry}
-              testID={`${testID}-error-retry`}
-            >
-              <Text style={styles.retryText}>{copy.retry}</Text>
-            </Pressable>
-          )}
-
-          {jobs.length === 0 && !loading && !error && (
-            <Text style={styles.emptyText}>{copy.noJobs}</Text>
-          )}
-
-          {jobs.length > 0 && (
-            <ScrollView
-              style={[styles.list, { maxHeight: listMaxHeight }]}
-              nestedScrollEnabled
-              keyboardShouldPersistTaps="handled"
-            >
-              {jobs.map((job, index) => (
-                <BackgroundJobItem
-                  key={job.id}
-                  job={job}
-                  sessionId={sessionId}
-                  onKill={handleKill}
-                  killing={killingIds[job.id] === true}
-                  testID={`${testID}-item-${index}`}
-                />
-              ))}
-            </ScrollView>
-          )}
+        </Pressable>
+      ) : undefined}
+      expanded={expanded}
+      defaultExpanded={defaultExpanded}
+      onToggle={onToggle}
+      onClose={onClose}
+    >
+      {loading && jobs.length === 0 && (
+        <View style={styles.statusRow}>
+          <ActivityIndicator size="small" color={colors.primary} />
+          <Text style={styles.statusText}>{copy.loading}</Text>
         </View>
       )}
-    </View>
+
+      {error && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onRefresh}
+          style={styles.retry}
+          testID={`${testID}-error-retry`}
+        >
+          <Text style={styles.retryText}>{copy.retry}</Text>
+        </Pressable>
+      )}
+
+      {jobs.length === 0 && !loading && !error && (
+        <Text style={styles.emptyText}>{copy.noJobs}</Text>
+      )}
+
+      {jobs.length > 0 && (
+        <ScrollView
+          style={[styles.list, { maxHeight: listMaxHeight }]}
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="handled"
+        >
+          {jobs.map((job, index) => (
+            <BackgroundJobItem
+              key={job.id}
+              job={job}
+              sessionId={sessionId}
+              onKill={handleKill}
+              killing={killingIds[job.id] === true}
+              testID={`${testID}-item-${index}`}
+            />
+          ))}
+        </ScrollView>
+      )}
+    </CollapsibleActivityCard>
   )
 })
 
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    card: {
-      borderRadius: radius.xl,
-      backgroundColor: colors.card,
-      borderWidth: 1,
-      borderColor: colors.border,
-      overflow: 'hidden',
-    },
-    header: {
-      minHeight: 44,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.xs,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.xs,
-    },
-    pressed: {
-      backgroundColor: colors.surfaceStrong,
-    },
-    leadIcon: {
-      width: 20,
-      height: 20,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    title: {
-      ...typography.smallStrong,
-      color: colors.ink,
-      flexShrink: 1,
-    },
-    progressContainer: {
-      flex: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.xs,
-      paddingLeft: spacing.xxs,
-    },
-    progress: {
-      ...typography.small,
-      color: colors.muted,
-      fontVariant: ['tabular-nums'],
-    },
     headerElapsed: {
       ...typography.caption,
       color: colors.muted,
       fontVariant: ['tabular-nums'],
     },
-    headerTrailing: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.xs,
-    },
     refreshBtn: {
       padding: spacing.xxs,
       alignItems: 'center',
       justifyContent: 'center',
-    },
-    chevron: {
-      width: 20,
-      height: 20,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    contentWrap: {
-      paddingBottom: spacing.xs,
-    },
-    divider: {
-      height: StyleSheet.hairlineWidth,
-      backgroundColor: colors.separator,
-      marginHorizontal: spacing.sm,
-      marginBottom: spacing.xs,
     },
     list: {
       paddingHorizontal: spacing.sm,

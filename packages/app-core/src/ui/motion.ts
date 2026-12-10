@@ -162,45 +162,6 @@ export function anchorRise(anchor: Rect | undefined, windowHeight: number): numb
 }
 
 /**
- * Shared-rectangle tween for a view positioned at `from` with its natural
- * size: progress 0 is the identity (thumbnail), progress 1 lands exactly on
- * `to`. Only transform output so no layout property is ever animated.
- */
-export function sharedFrame(from: Rect, to: Rect, progress: number): {
-  translateX: number
-  translateY: number
-  scaleX: number
-  scaleY: number
-} {
-  const p = clamp(progress, 0, 1)
-  if (!isRect(from) || !isRect(to) || from.width <= 0 || from.height <= 0 || p === 0) {
-    return { translateX: 0, translateY: 0, scaleX: 1, scaleY: 1 }
-  }
-  return {
-    translateX: (to.x - from.x) * p,
-    translateY: (to.y - from.y) * p,
-    scaleX: (from.width + (to.width - from.width) * p) / from.width,
-    scaleY: (from.height + (to.height - from.height) * p) / from.height,
-  }
-}
-
-/**
- * Two equal-width segments (`flex: 1`) with an inset track: index 0 sits at the
- * inset, index 1 one segment further. Zero/unknown widths collapse to a
- * zero-width indicator instead of jumping to an arbitrary position.
- */
-export function indicatorGeometry(index: 0 | 1, trackWidth: number, inset: number): {
-  x: number
-  width: number
-} {
-  const safeInset = Math.max(0, Number.isFinite(inset) ? inset : 0)
-  const width = Number.isFinite(trackWidth) && trackWidth > 0
-    ? Math.max(0, (trackWidth - safeInset * 2) / 2)
-    : 0
-  return { x: safeInset + (index === 1 ? width : 0), width }
-}
-
-/**
  * Claims an iOS left-edge swipe-back gesture only when the touch starts within
  * the left edge strip and moves decisively rightward rather than vertically.
  */
