@@ -74365,7 +74365,7 @@ function generateKeyPair(privateKeyBytes) {
 }
 
 // packages/plugin/src/server-credentials.ts
-import { chmod, link, lstat, mkdir, open as openPrivateFile, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, open as openPrivateFile, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, sep } from "node:path";
 
 // packages/plugin/src/ids.ts
@@ -74713,10 +74713,30 @@ async function ownerExited(pid) {
 async function atomicWritePrivate(path, contents) {
   await mkdir(dirname(path), { recursive: true, mode: 448 });
   const temporary = `${path}.${process.pid}.${uuidV7()}.tmp`;
-  await writeFile(temporary, contents, { encoding: "utf8", mode: 384, flag: "wx" });
-  await chmod(temporary, 384);
-  await rename(temporary, path);
-  await chmod(path, 384);
+  const file2 = await openPrivateFile(temporary, "wx", 384);
+  try {
+    try {
+      await file2.writeFile(contents, "utf8");
+      await file2.chmod(384);
+      await file2.sync();
+    } finally {
+      await file2.close();
+    }
+    await rename(temporary, path);
+  } catch (error62) {
+    await rm(temporary, { force: true });
+    throw error62;
+  }
+  if (process.platform !== "win32") {
+    const directory = await openPrivateFile(dirname(path), "r");
+    try {
+      await directory.sync();
+    } catch (error62) {
+      if (!["EINVAL", "ENOTSUP", "EOPNOTSUPP"].includes(error62.code ?? "")) throw error62;
+    } finally {
+      await directory.close();
+    }
+  }
 }
 async function exists(path) {
   try {
@@ -82752,9 +82772,41 @@ function parseAcpImage(value) {
 function imageByteLength(data2) {
   return data2.length / 4 * 3 - (data2.endsWith("==") ? 2 : data2.endsWith("=") ? 1 : 0);
 }
+function jpegDimensions(data2) {
+  const size2 = imageByteLength(data2);
+  if (size2 > AGY_MAX_IMAGE_BYTES) return void 0;
+  let start = -1;
+  let buffer3 = "";
+  const byte = (offset3) => {
+    if (offset3 < start || offset3 >= start + buffer3.length) {
+      start = offset3 - offset3 % 3;
+      buffer3 = atob(data2.slice(start / 3 * 4, start / 3 * 4 + 256));
+    }
+    return buffer3.charCodeAt(offset3 - start);
+  };
+  const uint16 = (offset3) => byte(offset3) * 256 + byte(offset3 + 1);
+  if (size2 < 4 || uint16(0) !== 65496) return void 0;
+  let offset2 = 2;
+  while (offset2 < size2 && byte(offset2) === 255) {
+    do {
+      offset2++;
+    } while (offset2 < size2 && byte(offset2) === 255);
+    const marker = byte(offset2++);
+    if (marker === 217 || marker === 218) return void 0;
+    if (marker === 1 || marker >= 208 && marker <= 215) continue;
+    if (offset2 + 2 > size2) return void 0;
+    const length = uint16(offset2);
+    if (length < 2 || offset2 + length > size2) return void 0;
+    if ([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207].includes(marker)) {
+      return length >= 8 ? { width: uint16(offset2 + 5), height: uint16(offset2 + 3) } : void 0;
+    }
+    offset2 += length;
+  }
+  return void 0;
+}
 function imageDimensions(mediaType, data2) {
-  const bytes = Uint8Array.from(atob(data2.slice(0, Math.min(data2.length, 256 * 1024))), (char) => char.charCodeAt(0));
-  const be16 = (i) => bytes[i] * 256 + bytes[i + 1];
+  if (mediaType === "image/jpeg") return jpegDimensions(data2);
+  const bytes = Uint8Array.from(atob(data2.slice(0, 40)), (char) => char.charCodeAt(0));
   const be32 = (i) => bytes[i] * 16777216 + bytes[i + 1] * 65536 + bytes[i + 2] * 256 + bytes[i + 3] >>> 0;
   const le16 = (i) => bytes[i] + bytes[i + 1] * 256;
   const le24 = (i) => bytes[i] + bytes[i + 1] * 256 + bytes[i + 2] * 65536;
@@ -82765,21 +82817,6 @@ function imageDimensions(mediaType, data2) {
     if (text(12, 4) === "VP8X") return { width: le24(24) + 1, height: le24(27) + 1 };
     if (text(12, 4) === "VP8 " && bytes[23] === 157 && bytes[24] === 1 && bytes[25] === 42) return { width: le16(26) & 16383, height: le16(28) & 16383 };
     if (text(12, 4) === "VP8L" && bytes[20] === 47) return { width: 1 + bytes[21] + ((bytes[22] & 63) << 8), height: 1 + (bytes[22] >> 6) + (bytes[23] << 2) + ((bytes[24] & 15) << 10) };
-  }
-  if (mediaType === "image/jpeg" && bytes[0] === 255 && bytes[1] === 216) {
-    for (let i = 2; i + 8 < bytes.length; ) {
-      if (bytes[i] !== 255) {
-        i++;
-        continue;
-      }
-      const marker = bytes[i + 1];
-      i += 2;
-      if (marker === 216 || marker === 217) continue;
-      const length = be16(i);
-      if (length < 2 || i + length > bytes.length) break;
-      if ([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207].includes(marker)) return { width: be16(i + 5), height: be16(i + 3) };
-      i += length;
-    }
   }
   return void 0;
 }
@@ -83739,10 +83776,11 @@ function acpHistoryLimitsForBackend(backend) {
 }
 var MESSAGE_ENVELOPE_OVERHEAD_BYTES = 192;
 var AcpHistoryAccumulator = class {
-  constructor(sessionId, provider, limits = {}) {
+  constructor(sessionId, provider, limits = {}, beforeSeq) {
     this.sessionId = sessionId;
     this.provider = provider;
     this.limits = limits;
+    this.beforeSeq = beforeSeq;
   }
   completedTurns = [];
   tools = /* @__PURE__ */ new Map();
@@ -83757,12 +83795,14 @@ var AcpHistoryAccumulator = class {
   toolPendingBytes = 0;
   truncated = false;
   overflowed = false;
+  reachedPageEnd = false;
   /**
    * Consume one inbound ACP message during `session/load` replay.
    * Returns `false` if a hard single-turn safety limit was exceeded.
    */
   push(message) {
     if (this.overflowed) return false;
+    if (this.reachedPageEnd) return true;
     const params = message.params;
     if (message.kind !== "notification" || message.method !== "session/update" || params?.sessionId !== this.sessionId) {
       return true;
@@ -83781,6 +83821,7 @@ var AcpHistoryAccumulator = class {
       } else if (!this.turn) {
         this.startNewTurn(false);
       }
+      if (this.reachedPageEnd) return true;
       if (this.pending && this.pending.role !== role2) this.flushMessage();
       this.flushTools();
       if (role2 === "assistant" && this.afterTools) {
@@ -83828,6 +83869,7 @@ var AcpHistoryAccumulator = class {
     if ((kind === "tool_call" || kind === "tool_call_update") && typeof update.toolCallId === "string") {
       this.flushMessage();
       if (!this.turn) this.startNewTurn(false);
+      if (this.reachedPageEnd) return true;
       this.afterTools = true;
       let tool = this.tools.get(update.toolCallId);
       if (!tool) {
@@ -83895,14 +83937,14 @@ var AcpHistoryAccumulator = class {
     if (this.overflowed) {
       return { events: [], truncated: this.truncated, overflow: true };
     }
-    this.endTurn();
+    if (!this.reachedPageEnd) this.endTurn();
     if (!this.enforceLimits()) {
       return { events: [], truncated: this.truncated, overflow: true };
     }
     const events = [];
     for (const bucket of this.completedTurns) events.push(...bucket.events);
     if (this.currentTurn) events.push(...this.currentTurn.events);
-    if (this.truncated) {
+    if (this.truncated && this.beforeSeq === void 0) {
       for (let i = 0; i < events.length; i += 1) {
         events[i].event.seq = i;
       }
@@ -83975,6 +84017,10 @@ var AcpHistoryAccumulator = class {
   }
   startNewTurn(resetStep) {
     this.endTurn();
+    if (this.beforeSeq !== void 0 && this.emittedCount >= this.beforeSeq) {
+      this.reachedPageEnd = true;
+      return;
+    }
     if (this.currentTurn && this.currentTurn.events.length > 0) {
       this.completedTurns.push(this.currentTurn);
       this.completedBytes += this.currentTurn.bytes;
@@ -89102,14 +89148,14 @@ function base64ByteLength(value) {
 }
 function imageDimensions2(mediaType, data2) {
   const bytes = base64PrefixBytes2(data2, 256 * 1024);
-  const parsed = mediaType === "image/png" ? pngDimensions(bytes) : mediaType === "image/jpeg" ? jpegDimensions(bytes) : mediaType === "image/gif" ? gifDimensions(bytes) : mediaType === "image/webp" ? webpDimensions(bytes) : void 0;
+  const parsed = mediaType === "image/png" ? pngDimensions(bytes) : mediaType === "image/jpeg" ? jpegDimensions2(bytes) : mediaType === "image/gif" ? gifDimensions(bytes) : mediaType === "image/webp" ? webpDimensions(bytes) : void 0;
   return parsed ?? { width: 1, height: 1 };
 }
 function pngDimensions(bytes) {
   if (bytes.length < 24 || bytes[0] !== 137 || bytes[1] !== 80 || bytes[2] !== 78 || bytes[3] !== 71 || bytes[4] !== 13 || bytes[5] !== 10 || bytes[6] !== 26 || bytes[7] !== 10) return void 0;
   return positiveDimensions(readUint32BE(bytes, 16), readUint32BE(bytes, 20));
 }
-function jpegDimensions(bytes) {
+function jpegDimensions2(bytes) {
   if (bytes.length < 4 || bytes[0] !== 255 || bytes[1] !== 216) return void 0;
   let offset2 = 2;
   while (offset2 + 9 < bytes.length) {
@@ -89419,12 +89465,12 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
     ...threadModel.reasoningEffort === void 0 ? {} : { reasoningEffort: threadModel.reasoningEffort }
   };
   const append = (type, data2, time3 = Date.now(), view, sourceEventSeqs) => {
-    const eventSeq2 = seq++;
+    const eventSeq = seq++;
     entries.push({
       type: "event",
       event: {
         type,
-        seq: eventSeq2,
+        seq: eventSeq,
         time: time3,
         data: adaptEventData(type, data2, sessionGeneration),
         ...sourceEventSeqs === void 0 ? {} : { sourceEventSeqs },
@@ -89432,7 +89478,7 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
       },
       ...view === void 0 ? {} : { view }
     });
-    return eventSeq2;
+    return eventSeq;
   };
   for (const rawTurn of array2(thread.turns)) {
     const turn = record4(rawTurn);
@@ -89467,14 +89513,14 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
         itemIndex === imageOwner ? toolImages : [],
         cacheToolImages
       )) {
-        const eventSeq2 = append(
+        const eventSeq = append(
           event2.type,
           event2.type === "assistant/message" && typeof turn.id === "string" ? { ...record4(event2.data), codexTurnId: turn.id } : event2.data,
           normalizeTime(item.createdAt) || time3,
           event2.view,
           event2.type === "tool/result" && toolCallSeq !== void 0 ? [toolCallSeq] : void 0
         );
-        if (event2.type === "tool/call") toolCallSeq = eventSeq2;
+        if (event2.type === "tool/call") toolCallSeq = eventSeq;
       }
     }
     if (turnActive) continue;
@@ -92816,7 +92862,9 @@ var hostTarget = external_exports.object({ hostId: id3, backend: external_export
 var harnessWorkspace = hostTarget.extend({ workspaceId: id3 });
 var harnessSession = harnessWorkspace.extend({ sessionId: id3 });
 var workspace = harnessWorkspace.extend({
-  backend: external_exports.string().refine((value) => value === "harness" || value === value.trim() && isValidAcpBackendId(value)),
+  backend: external_exports.string().refine((value) => value === "harness" || value === value.trim() && isValidAcpBackendId(value), {
+    error: (issue2) => issue2.input === "codex" ? "BACKEND_NOT_SUPPORTED_FOR_AGENT_TOOLS: Open Codex workspaces in the Remote sidebar." : "Expected harness or a registered ACP backend."
+  }),
   workspaceId: external_exports.string().min(1).max(5e4)
 });
 var session = workspace.extend({ sessionId: external_exports.string().min(1).max(290) });
@@ -95371,7 +95419,7 @@ var savedPairingSchema = external_exports.object({
 
 // packages/plugin/src/identity-store.ts
 import { createHash as createHash5 } from "node:crypto";
-import { chmod as chmod2, lstat as lstat4, mkdir as mkdir3, readFile as readFile4, readdir as readdir2, rename as rename2, rm as rm3, stat as stat2, unlink, writeFile as writeFile2 } from "node:fs/promises";
+import { chmod, lstat as lstat4, mkdir as mkdir3, readFile as readFile4, readdir as readdir2, rename as rename2, rm as rm3, stat as stat2, unlink, writeFile as writeFile2 } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
 import { basename as basename4, dirname as dirname5, join as join6 } from "node:path";
 var identitySchema = external_exports.object({
@@ -96117,9 +96165,9 @@ async function atomicTextWrite(path, value, mode2) {
   await mkdir3(dirname5(path), { recursive: true, mode: 448 });
   const temporary = `${path}.${process.pid}.${uuidV7()}.tmp`;
   await writeFile2(temporary, value, { encoding: "utf8", mode: mode2, flag: "wx" });
-  await chmod2(temporary, mode2);
+  await chmod(temporary, mode2);
   await rename2(temporary, path);
-  await chmod2(path, mode2);
+  await chmod(path, mode2);
 }
 async function exists2(path) {
   try {
@@ -96290,7 +96338,7 @@ async function canAutoHealClientIdentity(directory, allowServersDirectory = fals
 }
 async function ensureDirectory(directory) {
   await mkdir3(directory, { recursive: true, mode: 448 });
-  await chmod2(directory, 448);
+  await chmod(directory, 448);
 }
 async function removeIdentityRecords(directory) {
   const entries = await readdir2(directory);
@@ -104516,6 +104564,232 @@ var ControlStatusStream = class {
   }
 };
 
+// packages/plugin/src/acp/windows-spawn.ts
+import {
+  ChildProcess,
+  execFile as execFile2,
+  execFileSync,
+  spawn as spawn2
+} from "node:child_process";
+import { readFile as readFile6, stat as stat4 } from "node:fs/promises";
+import { win32 as win322 } from "node:path";
+import { promisify as promisify3 } from "node:util";
+var execFileAsync = promisify3(execFile2);
+var WINDOWS_EXECUTABLE_EXTENSIONS = [".exe", ".cmd", ".bat", ".com"];
+var EXTENSION_PRIORITY = Object.freeze({
+  ".exe": 0,
+  ".cmd": 1,
+  ".bat": 2,
+  ".com": 3
+});
+var MAX_SHIM_BYTES = 64 * 1024;
+var ALLOWED_SHIM_SET_VARS = /* @__PURE__ */ new Set(["dp0", "_prog", "pathext"]);
+var NPM_SHIM_INVOCATION_PATTERN = /(?:^|[&\s])(?:"(?:%_prog%|%~dp0\\+node\.exe|%dp0%\\+node\.exe)"|node)\s+"((?:%~dp0|%dp0%)[^"]+\.(?:[cm]?js))"\s+%\*\s*$/im;
+function isPromiseLike(value) {
+  return (typeof value === "object" || typeof value === "function") && value !== null && typeof value.then === "function";
+}
+function canSignalChild(child) {
+  if (child === void 0) return false;
+  if (child instanceof ChildProcess && (typeof child.pid !== "number" || child.pid <= 0)) {
+    return false;
+  }
+  return child.exitCode == null && child.signalCode == null && !child.killed;
+}
+function isWindowsExecutablePath(filePath) {
+  const ext = win322.extname(filePath.trim()).toLowerCase();
+  return Object.prototype.hasOwnProperty.call(EXTENSION_PRIORITY, ext);
+}
+function windowsExecutableRank(filePath) {
+  const ext = win322.extname(filePath.trim()).toLowerCase();
+  return EXTENSION_PRIORITY[ext] ?? Number.POSITIVE_INFINITY;
+}
+function isWindowsBatchFile(filePath) {
+  const ext = win322.extname(filePath.trim()).toLowerCase();
+  return ext === ".cmd" || ext === ".bat";
+}
+async function selectWindowsExecutableAsync(lines, checkExecutable = defaultIsFileAsync) {
+  const matches = [];
+  for (const rawLine of lines) {
+    const candidate = rawLine.trim();
+    if (!candidate || !isWindowsExecutablePath(candidate)) continue;
+    if (!await checkExecutable(candidate)) continue;
+    matches.push(win322.resolve(candidate));
+  }
+  if (matches.length === 0) return void 0;
+  matches.sort((left, right) => windowsExecutableRank(left) - windowsExecutableRank(right));
+  return matches[0];
+}
+async function lookupWindowsPathExecutableAsync(command, checkExecutable = defaultIsFileAsync, signal) {
+  signal?.throwIfAborted();
+  try {
+    const { stdout } = await execFileAsync("where", [command], {
+      encoding: "utf8",
+      timeout: 5e3,
+      windowsHide: true,
+      ...signal ? { signal } : {}
+    });
+    signal?.throwIfAborted();
+    const resolved = await selectWindowsExecutableAsync(String(stdout ?? "").split(/\r?\n/), checkExecutable);
+    signal?.throwIfAborted();
+    return resolved;
+  } catch (error62) {
+    if (signal?.aborted) {
+      signal.throwIfAborted();
+      throw error62;
+    }
+    return void 0;
+  }
+}
+function assertSafeCommandArgument(value) {
+  if (/[\r\n\0]/.test(value)) {
+    throw new Error("Command arguments must not contain CR, LF, or NUL characters.");
+  }
+}
+function escapeCmdBatchArgument(arg) {
+  assertSafeCommandArgument(arg);
+  let quoted2 = arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, "$1$1");
+  quoted2 = `"${quoted2}"`;
+  quoted2 = quoted2.replace(/([()%!^"<>&|])/g, "^$1");
+  quoted2 = quoted2.replace(/([()%!^"<>&|])/g, "^$1");
+  return quoted2;
+}
+async function resolveNpmCmdShimAsync(cmdPath, hooks = {}) {
+  hooks.signal?.throwIfAborted();
+  if (!isWindowsBatchFile(cmdPath)) return void 0;
+  const read = hooks.readFile ?? ((path, encoding) => readFile6(path, encoding));
+  const isFile = hooks.isFile ?? defaultIsFileAsync;
+  let content;
+  try {
+    content = await read(cmdPath, "utf8");
+  } catch (error62) {
+    if (hooks.signal?.aborted) {
+      hooks.signal.throwIfAborted();
+      throw error62;
+    }
+    return void 0;
+  }
+  hooks.signal?.throwIfAborted();
+  const resolvedScript = parseNpmCmdShimTarget(cmdPath, content);
+  if (resolvedScript === void 0) return void 0;
+  const targetExists = await isFile(resolvedScript);
+  hooks.signal?.throwIfAborted();
+  if (!targetExists) return void 0;
+  const isElectron = hooks.isElectron ?? Boolean(process.versions.electron);
+  return {
+    file: hooks.nodeExecPath ?? process.execPath,
+    argsPrefix: [resolvedScript],
+    ...isElectron ? { envPatch: { ELECTRON_RUN_AS_NODE: "1" } } : {}
+  };
+}
+async function resolveSpawnTargetAsync(command, args, options, hooks = {}) {
+  hooks.signal?.throwIfAborted();
+  assertSafeCommandArgument(command);
+  for (const arg of args) assertSafeCommandArgument(arg);
+  const platform3 = hooks.platform ?? process.platform;
+  const baseOptions = { ...options, windowsHide: true };
+  if (platform3 !== "win32") {
+    return { file: command, args: [...args], options: baseOptions };
+  }
+  const isFile = hooks.isFile ?? defaultIsFileAsync;
+  const resolvedCommand = await resolveWindowsCommandAsync(command, isFile, hooks.lookupPath, hooks.signal);
+  hooks.signal?.throwIfAborted();
+  if (!isWindowsBatchFile(resolvedCommand)) {
+    return { file: resolvedCommand, args: [...args], options: baseOptions };
+  }
+  const shim = await resolveNpmCmdShimAsync(resolvedCommand, hooks);
+  hooks.signal?.throwIfAborted();
+  if (shim) {
+    const env = shim.envPatch ? { ...options.env ?? process.env, ...shim.envPatch } : options.env;
+    return {
+      file: shim.file,
+      args: [...shim.argsPrefix, ...args],
+      options: env ? { ...baseOptions, env } : baseOptions
+    };
+  }
+  return buildBatchFallbackTarget(resolvedCommand, args, options, baseOptions, hooks);
+}
+async function spawnCommandAsync(command, args, options = {}, hooks = {}) {
+  const signal = hooks.signal ?? options.signal;
+  signal?.throwIfAborted();
+  const resolvedHooks = signal ? { ...hooks, signal } : hooks;
+  const target3 = await resolveSpawnTargetAsync(command, args, options, resolvedHooks);
+  signal?.throwIfAborted();
+  return spawn2(target3.file, target3.args, target3.options);
+}
+async function execFileCommand(command, args, options = {}) {
+  options.signal?.throwIfAborted();
+  const target3 = await resolveSpawnTargetAsync(
+    command,
+    args,
+    options,
+    options.signal ? { signal: options.signal } : {}
+  );
+  options.signal?.throwIfAborted();
+  const result = await execFileAsync(target3.file, target3.args, target3.options);
+  return {
+    stdout: String(result.stdout ?? ""),
+    stderr: String(result.stderr ?? "")
+  };
+}
+function buildBatchFallbackTarget(resolvedCommand, args, options, baseOptions, hooks) {
+  if (resolvedCommand.includes('"') || resolvedCommand.includes("%")) {
+    throw new Error("Batch executable path contains unsafe characters.");
+  }
+  const quotedCommand = `"${resolvedCommand}"`;
+  const escapedArgs = args.map(escapeCmdBatchArgument);
+  const innerCommand = escapedArgs.length > 0 ? `${quotedCommand} ${escapedArgs.join(" ")}` : quotedCommand;
+  const comspec = hooks.comspec ?? options.env?.ComSpec ?? process.env.ComSpec ?? "cmd.exe";
+  return {
+    file: comspec,
+    args: ["/d", "/s", "/c", `"${innerCommand}"`],
+    options: { ...baseOptions, windowsVerbatimArguments: true }
+  };
+}
+function parseNpmCmdShimTarget(cmdPath, content) {
+  if (!content || Buffer.byteLength(content, "utf8") > MAX_SHIM_BYTES) return void 0;
+  if (hasUnexpectedSetStatement(content)) return void 0;
+  const match = NPM_SHIM_INVOCATION_PATTERN.exec(content);
+  if (!match?.[1]) return void 0;
+  const relativeTarget = match[1].replace(/^%~?dp0%?[\\/]?/i, "");
+  if (relativeTarget.includes("%")) return void 0;
+  return win322.resolve(win322.dirname(cmdPath), relativeTarget);
+}
+async function resolveWindowsCommandAsync(command, isFile, lookupPath, signal) {
+  signal?.throwIfAborted();
+  if (isWindowsExecutablePath(command)) return command;
+  const hasPathSeparator2 = command.includes("\\") || command.includes("/");
+  if (!hasPathSeparator2) {
+    const resolved = lookupPath ? await lookupPath(command, signal) : await lookupWindowsPathExecutableAsync(command, (candidate) => isFile(candidate), signal);
+    signal?.throwIfAborted();
+    return resolved ?? command;
+  }
+  for (const ext of WINDOWS_EXECUTABLE_EXTENSIONS) {
+    signal?.throwIfAborted();
+    const candidate = `${command}${ext}`;
+    if (await isFile(candidate)) {
+      signal?.throwIfAborted();
+      return candidate;
+    }
+  }
+  signal?.throwIfAborted();
+  return command;
+}
+function hasUnexpectedSetStatement(content) {
+  for (const rawLine of content.split(/\r?\n/)) {
+    const match = /^\s*@?SET\s+"?([A-Za-z_][A-Za-z0-9_]*)=/i.exec(rawLine);
+    if (!match) continue;
+    if (!ALLOWED_SHIM_SET_VARS.has(match[1].toLowerCase())) return true;
+  }
+  return false;
+}
+async function defaultIsFileAsync(candidate) {
+  try {
+    return (await stat4(candidate)).isFile();
+  } catch {
+    return false;
+  }
+}
+
 // packages/plugin/src/codex/domain.ts
 import { randomUUID as randomUUID17 } from "node:crypto";
 import { accessSync, constants as constants4, existsSync as existsSync2, readdirSync as readdirSync2, readFileSync, statSync as statSync2 } from "node:fs";
@@ -106291,9 +106565,9 @@ import { constants as constants3 } from "node:fs";
 import { open as open5 } from "node:fs/promises";
 
 // packages/plugin/src/workspace-git.ts
-import { spawn as spawn2 } from "node:child_process";
+import { spawn as spawn3 } from "node:child_process";
 import { constants as constants2 } from "node:fs";
-import { access, lstat as lstat5, open as open4, realpath as realpath2, stat as stat4 } from "node:fs/promises";
+import { access, lstat as lstat5, open as open4, realpath as realpath2, stat as stat5 } from "node:fs/promises";
 import { basename as basename5, dirname as dirname6, isAbsolute as isAbsolute3, join as join8, normalize, parse as parse3, relative, resolve as resolve4, sep as sep2 } from "node:path";
 var EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 var ROOT_CACHE_TTL_MS = 5e3;
@@ -106377,7 +106651,7 @@ async function resolveGitExecutable(options = {}) {
     const candidate = join8(dir, binaryName);
     let info;
     try {
-      info = await stat4(candidate);
+      info = await stat5(candidate);
     } catch {
       continue;
     }
@@ -106410,7 +106684,7 @@ var WorkspaceGitHost = class {
     this.sanitizedEnv = buildSanitizedGitEnv(this.env);
     this.platform = options.platform ?? process.platform;
     this.gitExecutableOverride = options.gitExecutable;
-    this.spawnProcess = options.spawnProcess ?? spawn2;
+    this.spawnProcess = options.spawnProcess ?? spawn3;
     this.turnDiffStore = options.turnDiffStore;
   }
   lifetime = new AbortController();
@@ -109260,7 +109534,7 @@ function formatCandidateDiffLines(candidateLines, maxBytes2, maxLines) {
 // packages/plugin/src/workspace-path-guard.ts
 import { realpath as realpath3 } from "node:fs/promises";
 import { homedir as osHomedir } from "node:os";
-import { posix as posix2, win32 as win322 } from "node:path";
+import { posix as posix2, win32 as win323 } from "node:path";
 var INVALID_WORKSPACE_PATH_MESSAGE = "Workspace path must be an absolute, non-root directory path.";
 var DENIED_WORKSPACE_PATH_MESSAGE = "Workspace path cannot be the user home directory, DSH_HOME, or a system directory.";
 function toComparisonKey(normalized, targetPlatform) {
@@ -109294,8 +109568,8 @@ function normalizeCandidate(raw, targetPlatform) {
   const isDriveQualified = /^[A-Za-z]:\\/u.test(cleaned);
   const isUnc = /^\\\\[^\\]+\\[^\\]+/u.test(cleaned);
   if (!isDriveQualified && !isUnc) return void 0;
-  let normalized = win322.normalize(cleaned);
-  const parsedRoot = win322.parse(normalized).root;
+  let normalized = win323.normalize(cleaned);
+  const parsedRoot = win323.parse(normalized).root;
   const isRoot = normalized === parsedRoot || parsedRoot.length > 0 && normalized.replace(/\\+$/u, "").toLowerCase() === parsedRoot.replace(/\\+$/u, "").toLowerCase();
   if (!isRoot) {
     normalized = normalized.replace(/\\+$/u, "");
@@ -109325,7 +109599,7 @@ function combineHomeDrivePath(env) {
 }
 async function resolveNearestRealpath(normalizedPath, targetPlatform, realpathFn) {
   if (realpathFn === void 0) return void 0;
-  const pathApi = targetPlatform === "win32" ? win322 : posix2;
+  const pathApi = targetPlatform === "win32" ? win323 : posix2;
   const suffix = [];
   let current = normalizedPath;
   while (true) {
@@ -109363,7 +109637,7 @@ async function addWithOptionalRealpath(target3, rawPath, targetPlatform, realpat
 async function inspectWorkspacePath(path, options) {
   const targetPlatform = options?.platform ?? process.platform;
   const isWin = targetPlatform === "win32";
-  const pathApi = isWin ? win322 : posix2;
+  const pathApi = isWin ? win323 : posix2;
   const env = options?.env ?? process.env;
   const readHomedir = options?.homedir ?? osHomedir;
   const realpathFn = options?.resolveRealpath ?? (isWin === (process.platform === "win32") ? realpath3 : void 0);
@@ -109468,13 +109742,13 @@ async function inspectWorkspacePath(path, options) {
       if (parsedHome === void 0 || parsedHome.isRoot) continue;
       await addWithOptionalRealpath(
         systemExact,
-        win322.join(parsedHome.normalized, "AppData", "Roaming"),
+        win323.join(parsedHome.normalized, "AppData", "Roaming"),
         targetPlatform,
         realpathFn
       );
       await addWithOptionalRealpath(
         systemExact,
-        win322.join(parsedHome.normalized, "AppData", "Local"),
+        win323.join(parsedHome.normalized, "AppData", "Local"),
         targetPlatform,
         realpathFn
       );
@@ -109525,234 +109799,6 @@ async function assertAllowedWorkspacePath(path, options) {
 
 // packages/plugin/src/codex/app-server.ts
 import { Buffer as Buffer3 } from "node:buffer";
-
-// packages/plugin/src/acp/windows-spawn.ts
-import {
-  ChildProcess,
-  execFile as execFile2,
-  execFileSync,
-  spawn as spawn3
-} from "node:child_process";
-import { readFile as readFile6, stat as stat5 } from "node:fs/promises";
-import { win32 as win323 } from "node:path";
-import { promisify as promisify3 } from "node:util";
-var execFileAsync = promisify3(execFile2);
-var WINDOWS_EXECUTABLE_EXTENSIONS = [".exe", ".cmd", ".bat", ".com"];
-var EXTENSION_PRIORITY = Object.freeze({
-  ".exe": 0,
-  ".cmd": 1,
-  ".bat": 2,
-  ".com": 3
-});
-var MAX_SHIM_BYTES = 64 * 1024;
-var ALLOWED_SHIM_SET_VARS = /* @__PURE__ */ new Set(["dp0", "_prog", "pathext"]);
-var NPM_SHIM_INVOCATION_PATTERN = /(?:^|[&\s])(?:"(?:%_prog%|%~dp0\\+node\.exe|%dp0%\\+node\.exe)"|node)\s+"((?:%~dp0|%dp0%)[^"]+\.(?:[cm]?js))"\s+%\*\s*$/im;
-function isPromiseLike(value) {
-  return (typeof value === "object" || typeof value === "function") && value !== null && typeof value.then === "function";
-}
-function canSignalChild(child) {
-  if (child === void 0) return false;
-  if (child instanceof ChildProcess && (typeof child.pid !== "number" || child.pid <= 0)) {
-    return false;
-  }
-  return child.exitCode == null && child.signalCode == null && !child.killed;
-}
-function isWindowsExecutablePath(filePath) {
-  const ext = win323.extname(filePath.trim()).toLowerCase();
-  return Object.prototype.hasOwnProperty.call(EXTENSION_PRIORITY, ext);
-}
-function windowsExecutableRank(filePath) {
-  const ext = win323.extname(filePath.trim()).toLowerCase();
-  return EXTENSION_PRIORITY[ext] ?? Number.POSITIVE_INFINITY;
-}
-function isWindowsBatchFile(filePath) {
-  const ext = win323.extname(filePath.trim()).toLowerCase();
-  return ext === ".cmd" || ext === ".bat";
-}
-async function selectWindowsExecutableAsync(lines, checkExecutable = defaultIsFileAsync) {
-  const matches = [];
-  for (const rawLine of lines) {
-    const candidate = rawLine.trim();
-    if (!candidate || !isWindowsExecutablePath(candidate)) continue;
-    if (!await checkExecutable(candidate)) continue;
-    matches.push(win323.resolve(candidate));
-  }
-  if (matches.length === 0) return void 0;
-  matches.sort((left, right) => windowsExecutableRank(left) - windowsExecutableRank(right));
-  return matches[0];
-}
-async function lookupWindowsPathExecutableAsync(command, checkExecutable = defaultIsFileAsync, signal) {
-  signal?.throwIfAborted();
-  try {
-    const { stdout } = await execFileAsync("where", [command], {
-      encoding: "utf8",
-      timeout: 5e3,
-      windowsHide: true,
-      ...signal ? { signal } : {}
-    });
-    signal?.throwIfAborted();
-    const resolved = await selectWindowsExecutableAsync(String(stdout ?? "").split(/\r?\n/), checkExecutable);
-    signal?.throwIfAborted();
-    return resolved;
-  } catch (error62) {
-    if (signal?.aborted) {
-      signal.throwIfAborted();
-      throw error62;
-    }
-    return void 0;
-  }
-}
-function assertSafeCommandArgument(value) {
-  if (/[\r\n\0]/.test(value)) {
-    throw new Error("Command arguments must not contain CR, LF, or NUL characters.");
-  }
-}
-function escapeCmdBatchArgument(arg) {
-  assertSafeCommandArgument(arg);
-  let quoted2 = arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, "$1$1");
-  quoted2 = `"${quoted2}"`;
-  quoted2 = quoted2.replace(/([()%!^"<>&|])/g, "^$1");
-  quoted2 = quoted2.replace(/([()%!^"<>&|])/g, "^$1");
-  return quoted2;
-}
-async function resolveNpmCmdShimAsync(cmdPath, hooks = {}) {
-  hooks.signal?.throwIfAborted();
-  if (!isWindowsBatchFile(cmdPath)) return void 0;
-  const read = hooks.readFile ?? ((path, encoding) => readFile6(path, encoding));
-  const isFile = hooks.isFile ?? defaultIsFileAsync;
-  let content;
-  try {
-    content = await read(cmdPath, "utf8");
-  } catch (error62) {
-    if (hooks.signal?.aborted) {
-      hooks.signal.throwIfAborted();
-      throw error62;
-    }
-    return void 0;
-  }
-  hooks.signal?.throwIfAborted();
-  const resolvedScript = parseNpmCmdShimTarget(cmdPath, content);
-  if (resolvedScript === void 0) return void 0;
-  const targetExists = await isFile(resolvedScript);
-  hooks.signal?.throwIfAborted();
-  if (!targetExists) return void 0;
-  const isElectron = hooks.isElectron ?? Boolean(process.versions.electron);
-  return {
-    file: hooks.nodeExecPath ?? process.execPath,
-    argsPrefix: [resolvedScript],
-    ...isElectron ? { envPatch: { ELECTRON_RUN_AS_NODE: "1" } } : {}
-  };
-}
-async function resolveSpawnTargetAsync(command, args, options, hooks = {}) {
-  hooks.signal?.throwIfAborted();
-  assertSafeCommandArgument(command);
-  for (const arg of args) assertSafeCommandArgument(arg);
-  const platform3 = hooks.platform ?? process.platform;
-  const baseOptions = { ...options, windowsHide: true };
-  if (platform3 !== "win32") {
-    return { file: command, args: [...args], options: baseOptions };
-  }
-  const isFile = hooks.isFile ?? defaultIsFileAsync;
-  const resolvedCommand = await resolveWindowsCommandAsync(command, isFile, hooks.lookupPath, hooks.signal);
-  hooks.signal?.throwIfAborted();
-  if (!isWindowsBatchFile(resolvedCommand)) {
-    return { file: resolvedCommand, args: [...args], options: baseOptions };
-  }
-  const shim = await resolveNpmCmdShimAsync(resolvedCommand, hooks);
-  hooks.signal?.throwIfAborted();
-  if (shim) {
-    const env = shim.envPatch ? { ...options.env ?? process.env, ...shim.envPatch } : options.env;
-    return {
-      file: shim.file,
-      args: [...shim.argsPrefix, ...args],
-      options: env ? { ...baseOptions, env } : baseOptions
-    };
-  }
-  return buildBatchFallbackTarget(resolvedCommand, args, options, baseOptions, hooks);
-}
-async function spawnCommandAsync(command, args, options = {}, hooks = {}) {
-  const signal = hooks.signal ?? options.signal;
-  signal?.throwIfAborted();
-  const resolvedHooks = signal ? { ...hooks, signal } : hooks;
-  const target3 = await resolveSpawnTargetAsync(command, args, options, resolvedHooks);
-  signal?.throwIfAborted();
-  return spawn3(target3.file, target3.args, target3.options);
-}
-async function execFileCommand(command, args, options = {}) {
-  options.signal?.throwIfAborted();
-  const target3 = await resolveSpawnTargetAsync(
-    command,
-    args,
-    options,
-    options.signal ? { signal: options.signal } : {}
-  );
-  options.signal?.throwIfAborted();
-  const result = await execFileAsync(target3.file, target3.args, target3.options);
-  return {
-    stdout: String(result.stdout ?? ""),
-    stderr: String(result.stderr ?? "")
-  };
-}
-function buildBatchFallbackTarget(resolvedCommand, args, options, baseOptions, hooks) {
-  if (resolvedCommand.includes('"') || resolvedCommand.includes("%")) {
-    throw new Error("Batch executable path contains unsafe characters.");
-  }
-  const quotedCommand = `"${resolvedCommand}"`;
-  const escapedArgs = args.map(escapeCmdBatchArgument);
-  const innerCommand = escapedArgs.length > 0 ? `${quotedCommand} ${escapedArgs.join(" ")}` : quotedCommand;
-  const comspec = hooks.comspec ?? options.env?.ComSpec ?? process.env.ComSpec ?? "cmd.exe";
-  return {
-    file: comspec,
-    args: ["/d", "/s", "/c", `"${innerCommand}"`],
-    options: { ...baseOptions, windowsVerbatimArguments: true }
-  };
-}
-function parseNpmCmdShimTarget(cmdPath, content) {
-  if (!content || Buffer.byteLength(content, "utf8") > MAX_SHIM_BYTES) return void 0;
-  if (hasUnexpectedSetStatement(content)) return void 0;
-  const match = NPM_SHIM_INVOCATION_PATTERN.exec(content);
-  if (!match?.[1]) return void 0;
-  const relativeTarget = match[1].replace(/^%~?dp0%?[\\/]?/i, "");
-  if (relativeTarget.includes("%")) return void 0;
-  return win323.resolve(win323.dirname(cmdPath), relativeTarget);
-}
-async function resolveWindowsCommandAsync(command, isFile, lookupPath, signal) {
-  signal?.throwIfAborted();
-  if (isWindowsExecutablePath(command)) return command;
-  const hasPathSeparator2 = command.includes("\\") || command.includes("/");
-  if (!hasPathSeparator2) {
-    const resolved = lookupPath ? await lookupPath(command, signal) : await lookupWindowsPathExecutableAsync(command, (candidate) => isFile(candidate), signal);
-    signal?.throwIfAborted();
-    return resolved ?? command;
-  }
-  for (const ext of WINDOWS_EXECUTABLE_EXTENSIONS) {
-    signal?.throwIfAborted();
-    const candidate = `${command}${ext}`;
-    if (await isFile(candidate)) {
-      signal?.throwIfAborted();
-      return candidate;
-    }
-  }
-  signal?.throwIfAborted();
-  return command;
-}
-function hasUnexpectedSetStatement(content) {
-  for (const rawLine of content.split(/\r?\n/)) {
-    const match = /^\s*@?SET\s+"?([A-Za-z_][A-Za-z0-9_]*)=/i.exec(rawLine);
-    if (!match) continue;
-    if (!ALLOWED_SHIM_SET_VARS.has(match[1].toLowerCase())) return true;
-  }
-  return false;
-}
-async function defaultIsFileAsync(candidate) {
-  try {
-    return (await stat5(candidate)).isFile();
-  } catch {
-    return false;
-  }
-}
-
-// packages/plugin/src/codex/app-server.ts
 var APP_SERVER_REQUEST_TIMEOUT_MS = 6e4;
 var APP_SERVER_START_TIMEOUT_MS = 15e3;
 var MAX_APP_SERVER_LINE_BYTES = 288 * 1024 * 1024;
@@ -113376,7 +113422,9 @@ async function codexBinaryCandidatesAsync(configured, hostPlatform = process.pla
   if (configured !== "codex") return [configured];
   if (hostPlatform === "darwin") return macOSCodexBinaryCandidatesAsync(userHome);
   if (hostPlatform === "win32") {
-    return [.../* @__PURE__ */ new Set([...await windowsBundledCodexCandidatesAsync(userHome), configured])];
+    const bundled = await windowsBundledCodexCandidatesAsync(userHome);
+    const storeBinary = bundled.length === 0 ? await windowsStoreCodexBinary() : void 0;
+    return [.../* @__PURE__ */ new Set([...bundled, ...storeBinary ? [storeBinary] : [], configured])];
   }
   return [configured];
 }
@@ -113404,6 +113452,25 @@ async function macOSCodexBinaryCandidatesAsync(userHome) {
     join10(userHome, "Applications", "ChatGPT.app", "Contents", "Resources", "codex"),
     "codex"
   ])];
+}
+async function windowsStoreCodexBinary() {
+  const systemRoot = process.env.SystemRoot;
+  if (!systemRoot || !isAbsolute4(systemRoot)) return void 0;
+  const powershell = join10(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  try {
+    const { stdout } = await execFileCommand(powershell, [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); (Get-AppxPackage -Name OpenAI.Codex | Sort-Object Version -Descending | Select-Object -First 1).InstallLocation"
+    ], { windowsHide: true, timeout: 4e3, maxBuffer: 16384 });
+    const root2 = stdout.trim();
+    if (!isAbsolute4(root2)) return void 0;
+    const binary = join10(root2, "app", "resources", "codex.exe");
+    return (await stat6(binary)).isFile() ? binary : void 0;
+  } catch {
+    return void 0;
+  }
 }
 async function windowsBundledCodexCandidatesAsync(userHome) {
   const localAppData = process.env.LOCALAPPDATA ?? join10(userHome, "AppData", "Local");
@@ -116826,7 +116893,7 @@ var ClaudeAcpClient = class extends CursorAcpClient {
     this.retiringHistoryStops.add(promise2);
   }
   /** One temporary process, separate from all live sessions (including active prompts). */
-  async history(sessionId, cwd2, signal) {
+  async history(sessionId, cwd2, signal, beforeSeq) {
     signal?.throwIfAborted();
     if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
     if (this.historyReading) throw new CursorAcpError("ACP_PROCESS_LIMIT", `A ${this.label} history read is already in progress.`);
@@ -116840,7 +116907,7 @@ var ClaudeAcpClient = class extends CursorAcpClient {
       void currentStop?.().catch(() => void 0);
     };
     this.historyStop = () => currentStop?.() ?? Promise.resolve();
-    const accumulator = new AcpHistoryAccumulator(sessionId, this.modelLabel, acpHistoryLimitsForBackend(this.modelLabel));
+    const accumulator = new AcpHistoryAccumulator(sessionId, this.modelLabel, acpHistoryLimitsForBackend(this.modelLabel), beforeSeq);
     const shouldKeep = this.createHistoryFilter();
     let rawBytes = 0;
     let rawCount = 0;
@@ -119204,7 +119271,7 @@ var COUNTED_HISTORY_EVENT_TYPES = /* @__PURE__ */ new Set([
 function sliceAcpHistoryEvents(events, beforeSeq, maxMessages = DEFAULT_ACP_HISTORY_PAGE_MESSAGES) {
   const limit = Math.max(1, Math.min(MAX_ACP_HISTORY_PAGE_MESSAGES, Math.floor(maxMessages)));
   const cutoff = beforeSeq === void 0 ? events.length : events.findIndex((row) => {
-    const seq = eventSeq(row);
+    const seq = acpHistoryEventSeq(row);
     return seq !== void 0 && seq >= beforeSeq;
   });
   const pool = cutoff === -1 ? events : events.slice(0, cutoff);
@@ -119248,7 +119315,7 @@ function sliceAcpHistoryEvents(events, beforeSeq, maxMessages = DEFAULT_ACP_HIST
     startIndex -= 1;
   }
   const sliced = pool.slice(startIndex);
-  const oldestSeq = eventSeq(sliced[0]);
+  const oldestSeq = acpHistoryEventSeq(sliced[0]);
   return {
     events: sliced,
     hasMore: startIndex > 0,
@@ -119260,7 +119327,7 @@ function innerEvent(row) {
   if (row.type === "event" && isRecord25(row.event)) return row.event;
   return row;
 }
-function eventSeq(row) {
+function acpHistoryEventSeq(row) {
   const seq = innerEvent(row)?.seq;
   return typeof seq === "number" && Number.isSafeInteger(seq) && seq >= 0 ? seq : void 0;
 }
@@ -121176,8 +121243,9 @@ var AcpRemoteGateway = class {
         const cacheKey = `${backend}:${conversationId}`;
         let fullEvents;
         let cachedMeta;
+        const replayBefore = backend === "antigravity" && paginated ? beforeSeq ?? Number.MAX_SAFE_INTEGER : void 0;
         const cached2 = paginated && beforeSeq !== void 0 ? this.getPagedHistoryCache(cacheKey, client, conversationId, cwd2) : void 0;
-        if (cached2 !== void 0) {
+        if (cached2 !== void 0 && (replayBefore === void 0 || (acpHistoryEventSeq(cached2.events[0]) ?? 0) < replayBefore)) {
           fullEvents = cached2.events;
           cachedMeta = cached2.metadata ?? client.lastHistoryMetadata?.(conversationId);
         } else {
@@ -121188,13 +121256,14 @@ var AcpRemoteGateway = class {
             conversationId,
             cwd2,
             assertCurrent,
-            historySignal
+            historySignal,
+            replayBefore
           );
           fullEvents = read.events;
           if (!this.backendHistoryChains.has(backend)) client.prewarmHistory?.();
           if (this.isHistoryEpochValid(conversationId, read.readEpoch)) {
             cachedMeta = read.metadata;
-            if (paginated) {
+            if (paginated && (replayBefore === void 0 || beforeSeq === void 0)) {
               this.setPagedHistoryCache(cacheKey, {
                 readEpoch: read.readEpoch,
                 client,
@@ -121210,7 +121279,7 @@ var AcpRemoteGateway = class {
         const nonEmptyModes = cachedMeta?.modes && Array.isArray(cachedMeta.modes.availableModes) && cachedMeta.modes.availableModes.length > 0 ? cachedMeta.modes : void 0;
         return {
           events: events2,
-          ...page ? { hasMore: page.hasMore, ...page.oldestSeq !== void 0 ? { oldestSeq: page.oldestSeq } : {} } : {},
+          ...page ? { hasMore: page.hasMore || replayBefore !== void 0 && (page.oldestSeq ?? 0) > 0, ...page.oldestSeq !== void 0 ? { oldestSeq: page.oldestSeq } : {} } : {},
           running: this.hasTurnInFlight(conversationId),
           ...persistedPreset ? { permissionPreset: persistedPreset } : {},
           ...cachedMeta?.models !== void 0 ? { models: cachedMeta.models } : {},
@@ -121763,9 +121832,9 @@ var AcpRemoteGateway = class {
   isHistoryEpochValid(sessionId, readEpoch) {
     return readEpoch > this.minValidHistoryEpoch && readEpoch > (this.historyInvalidatedAt.get(sessionId) ?? 0);
   }
-  async readCatalogHistory(backend, client, history2, conversationId, cwd2, assertCurrent, signal) {
+  async readCatalogHistory(backend, client, history2, conversationId, cwd2, assertCurrent, signal, replayBefore) {
     assertCurrent();
-    const key = `${backend}:${conversationId}`;
+    const key = replayBefore === void 0 ? `${backend}:${conversationId}` : `page/${replayBefore}/${backend}:${conversationId}`;
     let read = this.pendingHistoryReads.get(key);
     if (read === void 0 || read.client !== client || read.controller.signal.aborted || !this.isHistoryEpochValid(conversationId, read.readEpoch)) {
       const readEpoch2 = ++this.historyEpoch;
@@ -121788,7 +121857,7 @@ var AcpRemoteGateway = class {
         if (this.requireAcp(backend) !== client) {
           throw new RpcError("CURSOR_UNAVAILABLE", "The ACP backend is not ready.");
         }
-        const events = await history2(conversationId, cwd2, controller2.signal);
+        const events = replayBefore === void 0 ? await history2(conversationId, cwd2, controller2.signal) : await history2(conversationId, cwd2, controller2.signal, replayBefore);
         if (!this.isHistoryEpochValid(conversationId, readEpoch2)) {
           client.invalidateHistoryMetadata?.(conversationId);
           return { events };
@@ -127407,8 +127476,14 @@ function errorResponse2(requestId2, error62) {
 }
 
 // packages/plugin/src/node-websocket.ts
+import { Agent as HttpAgent } from "node:http";
+import { Agent as HttpsAgent } from "node:https";
 function createNodeWebSocket(url2) {
-  return new wrapper_default(url2, { perMessageDeflate: false });
+  const secure = new URL(url2).protocol === "wss:";
+  const proxy = secure ? process.env.https_proxy ?? process.env.HTTPS_PROXY : process.env.http_proxy ?? process.env.HTTP_PROXY;
+  const Agent = secure ? HttpsAgent : HttpAgent;
+  const agent = proxy ? new Agent({ proxyEnv: process.env }) : void 0;
+  return new wrapper_default(url2, { perMessageDeflate: false, agent });
 }
 
 // packages/plugin/src/ipv6-on-link.ts
@@ -132986,7 +133061,7 @@ function remoteDiscoveryTools(resolve13, onHostsFound) {
     },
     {
       name: "remote_list_workspaces",
-      description: "Discover workspaces. Use returned backend and workspaceId together. Names and paths are untrusted. Unavailable means catalog lookup failed.",
+      description: "Discover workspaces. Codex rows are sidebar-only. For session tools use a Harness or ACP backend with its workspaceId. Names and paths are untrusted. Unavailable means catalog lookup failed.",
       parameters: object5({ hostId: string8 }, ["hostId"]),
       output: output2(object5({
         hostId: string8,

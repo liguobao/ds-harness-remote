@@ -1,5 +1,7 @@
 import { createContext, memo, useContext, useEffect, useRef, useState } from 'react'
-import { AccessibilityInfo, Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native'
+import { AccessibilityInfo, Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { SheetModal } from '../ui/sheet'
+import { TextSelect } from 'lucide-react-native'
 import { Alert } from '../ui/alert'
 import * as Clipboard from 'expo-clipboard'
 import type { ChatItemBase, ChatMessage, RemoteSession } from '../types'
@@ -166,6 +168,7 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
   ))
   const time = messageTime(item)
   const [copied, setCopied] = useState(false)
+  const [selection, setSelection] = useState<'open' | 'closing'>()
   const [usageOpen, setUsageOpen] = useState(false)
   const copyOpacity = useRef(new Animated.Value(1)).current
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -260,6 +263,12 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
             )}
           </Pressable>
         </Animated.View>
+        {item.text.length > 0 && (
+          <Pressable accessibilityRole="button" accessibilityLabel={strings.messageActions.selectText}
+            hitSlop={8} style={styles.actionBtn} onPress={() => setSelection('open')}>
+            <TextSelect size={14} color={colors.muted} />
+          </Pressable>
+        )}
         {supportsBranch && (
           <Pressable
             accessibilityRole="button"
@@ -294,6 +303,13 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
         )}
       </View>
 
+      {selection && (
+        <SheetModal visible={selection === 'open'} onClose={() => setSelection('closing')} onClosed={() => setSelection(undefined)}>
+          <ScrollView contentContainerStyle={{ padding: 16 }}>
+            <Text selectable style={{ color: colors.ink, fontSize: 16 }}>{item.text}</Text>
+          </ScrollView>
+        </SheetModal>
+      )}
       {usageOpen && item.usage !== undefined && (
         <TurnUsageModal
           visible={usageOpen}

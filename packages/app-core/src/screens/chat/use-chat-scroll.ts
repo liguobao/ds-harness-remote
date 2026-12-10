@@ -252,6 +252,16 @@ export function useChatScroll({
     setWindowState(prev => (prev.anchorEnabled ? { ...prev, anchorEnabled: false } : prev))
   }, [])
 
+  // Keep native anchoring through the prepend commit and its layout frame.
+  // Afterwards, remeasurement in a long transcript must not move the reader.
+  useEffect(() => {
+    if (!windowState.anchorEnabled || historyLoadingOlder || tailFrameRef.current !== null) return
+    const frame = requestAnimationFrame(() => {
+      if (tailFrameRef.current === null) releaseTailAnchor()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [windowState, historyLoadingOlder, releaseTailAnchor])
+
   const markProgrammaticScroll = useCallback(() => {
     programmaticScrollPendingRef.current = true
     programmaticScrollUntilRef.current = Date.now() + PROGRAMMATIC_SCROLL_GUARD_MS
@@ -556,7 +566,7 @@ export function useChatScroll({
   }, [drawerOpenRef, historyLoadingOlder, panelOpen, searchActive, scheduleScrollToBottom, sessionId, visibleMessages.length])
 
   // Loading older history prepends above the viewport — do not yank to the end,
-  // and keep position anchoring enabled until the next session switch.
+  // and keep position anchoring enabled through the prepend.
   useEffect(() => {
     if (!historyLoadingOlder) return
     pinToBottomRef.current = false

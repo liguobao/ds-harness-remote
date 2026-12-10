@@ -1,3 +1,4 @@
+import { execFileCommand } from '../acp/windows-spawn.js'
 import { randomUUID } from 'node:crypto'
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { access, readdir, readFile, realpath, stat } from 'node:fs/promises'
@@ -2417,7 +2418,9 @@ export async function codexBinaryCandidatesAsync(
   if (hostPlatform === 'darwin') return macOSCodexBinaryCandidatesAsync(userHome)
 
   if (hostPlatform === 'win32') {
-    return [...new Set([...(await windowsBundledCodexCandidatesAsync(userHome)), configured])]
+    const bundled = await windowsBundledCodexCandidatesAsync(userHome)
+    const storeBinary = bundled.length === 0 ? await windowsStoreCodexBinary() : undefined
+    return [...new Set([...bundled, ...(storeBinary ? [storeBinary] : []), configured])]
   }
 
   return [configured]
@@ -2499,6 +2502,26 @@ function windowsBundledCodexCandidates(userHome: string): string[] {
       .map(entry => entry.candidate)
   } catch {
     return []
+  }
+}
+
+// Query the current user's registered package, including installs on other
+// volumes where WindowsApps cannot be enumerated.
+async function windowsStoreCodexBinary(): Promise<string | undefined> {
+  const systemRoot = process.env.SystemRoot
+  if (!systemRoot || !isAbsolute(systemRoot)) return undefined
+  const powershell = join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  try {
+    const { stdout } = await execFileCommand(powershell, [
+      '-NoProfile', '-NonInteractive', '-Command',
+      "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); (Get-AppxPackage -Name OpenAI.Codex | Sort-Object Version -Descending | Select-Object -First 1).InstallLocation",
+    ], { windowsHide: true, timeout: 4000, maxBuffer: 16384 })
+    const root = stdout.trim()
+    if (!isAbsolute(root)) return undefined
+    const binary = join(root, 'app', 'resources', 'codex.exe')
+    return (await stat(binary)).isFile() ? binary : undefined
+  } catch {
+    return undefined
   }
 }
 

@@ -26,9 +26,42 @@ export function imageByteLength(data: string): number {
   return data.length / 4 * 3 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0)
 }
 
+// JPEG metadata can span several 64 KiB APP segments. Read only the
+// base64 windows containing marker headers and skip segment payloads.
+function jpegDimensions(data: string): { width: number; height: number } | undefined {
+  const size = imageByteLength(data)
+  if (size > AGY_MAX_IMAGE_BYTES) return undefined
+  let start = -1
+  let buffer = ''
+  const byte = (offset: number) => {
+    if (offset < start || offset >= start + buffer.length) {
+      start = offset - offset % 3
+      buffer = atob(data.slice(start / 3 * 4, start / 3 * 4 + 256))
+    }
+    return buffer.charCodeAt(offset - start)
+  }
+  const uint16 = (offset: number) => byte(offset) * 256 + byte(offset + 1)
+  if (size < 4 || uint16(0) !== 0xffd8) return undefined
+  let offset = 2
+  while (offset < size && byte(offset) === 0xff) {
+    do { offset++ } while (offset < size && byte(offset) === 0xff)
+    const marker = byte(offset++)
+    if (marker === 0xd9 || marker === 0xda) return undefined
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue
+    if (offset + 2 > size) return undefined
+    const length = uint16(offset)
+    if (length < 2 || offset + length > size) return undefined
+    if ([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf].includes(marker)) {
+      return length >= 8 ? { width: uint16(offset + 5), height: uint16(offset + 3) } : undefined
+    }
+    offset += length
+  }
+  return undefined
+}
+
 export function imageDimensions(mediaType: string, data: string): { width: number; height: number } | undefined {
-  const bytes = Uint8Array.from(atob(data.slice(0, Math.min(data.length, 256 * 1024))), char => char.charCodeAt(0))
-  const be16 = (i: number) => bytes[i]! * 256 + bytes[i + 1]!
+  if (mediaType === 'image/jpeg') return jpegDimensions(data)
+  const bytes = Uint8Array.from(atob(data.slice(0, 40)), char => char.charCodeAt(0))
   const be32 = (i: number) => (bytes[i]! * 0x1000000 + bytes[i + 1]! * 0x10000 + bytes[i + 2]! * 256 + bytes[i + 3]!) >>> 0
   const le16 = (i: number) => bytes[i]! + bytes[i + 1]! * 256
   const le24 = (i: number) => bytes[i]! + bytes[i + 1]! * 256 + bytes[i + 2]! * 65536
@@ -40,17 +73,7 @@ export function imageDimensions(mediaType: string, data: string): { width: numbe
     if (text(12, 4) === 'VP8 ' && bytes[23] === 157 && bytes[24] === 1 && bytes[25] === 42) return { width: le16(26) & 16383, height: le16(28) & 16383 }
     if (text(12, 4) === 'VP8L' && bytes[20] === 47) return { width: 1 + bytes[21]! + ((bytes[22]! & 63) << 8), height: 1 + (bytes[22]! >> 6) + (bytes[23]! << 2) + ((bytes[24]! & 15) << 10) }
   }
-  if (mediaType === 'image/jpeg' && bytes[0] === 255 && bytes[1] === 216) {
-    for (let i = 2; i + 8 < bytes.length;) {
-      if (bytes[i] !== 255) { i++; continue }
-      const marker = bytes[i + 1]!; i += 2
-      if (marker === 216 || marker === 217) continue
-      const length = be16(i)
-      if (length < 2 || i + length > bytes.length) break
-      if ([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207].includes(marker)) return { width: be16(i + 5), height: be16(i + 3) }
-      i += length
-    }
-  }
+
   return undefined
 }
 

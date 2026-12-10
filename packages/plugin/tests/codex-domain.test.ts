@@ -3772,6 +3772,29 @@ describe('codexBinaryCandidates', () => {
     }
   })
 
+  // Simulate the fixed PowerShell executable with a POSIX fixture. Store
+  // registration itself must be verified on an MSIX-installed Windows host.
+  it.runIf(process.platform !== 'win32')('resolves the registered Store install root before PATH', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-store-probe-'))
+    cleanup.push(root)
+    const shellDir = join(root, 'System32', 'WindowsPowerShell', 'v1.0')
+    const packageRoot = join(root, 'Store Apps', 'OpenAI.Codex')
+    const bin = join(packageRoot, 'app', 'resources', 'codex.exe')
+    await mkdir(shellDir, { recursive: true })
+    await mkdir(join(packageRoot, 'app', 'resources'), { recursive: true })
+    await writeFile(bin, '')
+    await writeFile(join(shellDir, 'powershell.exe'), '#!/bin/sh\nprintf "%s\\n" "$LOCALAPPDATA/Store Apps/OpenAI.Codex"\n', { mode: 0o700 })
+    vi.stubEnv('SystemRoot', root)
+    vi.stubEnv('LOCALAPPDATA', root)
+    try {
+      expect(await codexBinaryCandidatesAsync('codex', 'win32', root)).toEqual([bin, 'codex'])
+      await rm(bin)
+      expect(await codexBinaryCandidatesAsync('codex', 'win32', root)).toEqual(['codex'])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('caches CODEX_BINARY_UNAVAILABLE across instances, skips non-binary failures, and handles async spawn close races', async () => {
     await runScenarios([
       {

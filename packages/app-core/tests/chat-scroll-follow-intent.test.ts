@@ -454,7 +454,7 @@ describe('chat scroll follow intent', () => {
     expect(test.read().maintainVisibleContentPosition).toBeUndefined()
   })
 
-  it('keeps the tail anchor when older history finishes while still reading', () => {
+  it('keeps the tail anchor through the prepend and releases it after layout while still reading', () => {
     const test = setup('sess-history-reading')
     vi.advanceTimersByTime(250)
     test.state.onListScroll(scrollEvent(0))
@@ -467,6 +467,8 @@ describe('chat scroll follow intent', () => {
     test.read()
     test.setHistoryLoadingOlder(false)
     expect(test.read().maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 })
+    flushScroll(test.render)
+    expect(test.read().maintainVisibleContentPosition).toBeUndefined()
   })
 
   it('retries a short programmatic settle while its guard is still active', () => {

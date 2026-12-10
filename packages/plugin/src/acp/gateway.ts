@@ -46,7 +46,7 @@ import {
 } from './adapters/antigravity-acp.js'
 import { OpencodeAcpClient, OpencodeAcpError } from './adapters/opencode-process.js'
 import { ACP_HISTORY_LOAD_TIMEOUT_MS } from './history-events.js'
-import { sliceAcpHistoryEvents } from './history-pagination.js'
+import { acpHistoryEventSeq, sliceAcpHistoryEvents } from './history-pagination.js'
 import {
   ACP_METHOD_ALLOWLIST,
   isSessionMutation,
@@ -948,7 +948,7 @@ export class AcpRemoteGateway {
         // History uses an isolated reader and must neither require nor claim
         // the live session's control ownership.
         const client = this.requireAcp(backend) as CursorAcpLike & {
-          history?: (sessionId: string, cwd: string, signal?: AbortSignal) => Promise<unknown[]>
+          history?: (sessionId: string, cwd: string, signal?: AbortSignal, beforeSeq?: number) => Promise<unknown[]>
         }
         if (!client.history) {
           if (scoped) throw new RpcError('ACP_HISTORY_UNAVAILABLE', 'This backend cannot read session history.')
@@ -962,21 +962,22 @@ export class AcpRemoteGateway {
         const cacheKey = `${backend}:${conversationId}`
         let fullEvents: unknown[]
         let cachedMeta: AcpHistoryMetadata | undefined
+        const replayBefore = backend === 'antigravity' && paginated ? beforeSeq ?? Number.MAX_SAFE_INTEGER : undefined
         const cached = paginated && beforeSeq !== undefined
           ? this.getPagedHistoryCache(cacheKey, client, conversationId, cwd)
           : undefined
-        if (cached !== undefined) {
+        if (cached !== undefined && (replayBefore === undefined || (acpHistoryEventSeq(cached.events[0]) ?? 0) < replayBefore)) {
           fullEvents = cached.events
           cachedMeta = cached.metadata ?? client.lastHistoryMetadata?.(conversationId)
         } else {
           const read = await this.readCatalogHistory(
-            backend, client, client.history.bind(client), conversationId, cwd, assertCurrent, historySignal,
+            backend, client, client.history.bind(client), conversationId, cwd, assertCurrent, historySignal, replayBefore,
           )
           fullEvents = read.events
           if (!this.backendHistoryChains.has(backend)) client.prewarmHistory?.()
           if (this.isHistoryEpochValid(conversationId, read.readEpoch)) {
             cachedMeta = read.metadata
-            if (paginated) {
+            if (paginated && (replayBefore === undefined || beforeSeq === undefined)) {
               this.setPagedHistoryCache(cacheKey, {
                 readEpoch: read.readEpoch, client, cwd, events: fullEvents, metadata: cachedMeta,
               })
@@ -990,7 +991,7 @@ export class AcpRemoteGateway {
           : undefined
         return {
           events,
-          ...(page ? { hasMore: page.hasMore, ...(page.oldestSeq !== undefined ? { oldestSeq: page.oldestSeq } : {}) } : {}),
+          ...(page ? { hasMore: page.hasMore || (replayBefore !== undefined && (page.oldestSeq ?? 0) > 0), ...(page.oldestSeq !== undefined ? { oldestSeq: page.oldestSeq } : {}) } : {}),
           running: this.hasTurnInFlight(conversationId),
           ...(persistedPreset ? { permissionPreset: persistedPreset } : {}),
           ...(cachedMeta?.models !== undefined ? { models: cachedMeta.models } : {}),
@@ -1616,14 +1617,15 @@ export class AcpRemoteGateway {
   private async readCatalogHistory(
     backend: string,
     client: CursorAcpLike,
-    history: (sessionId: string, cwd: string, signal?: AbortSignal) => Promise<unknown[]>,
+    history: (sessionId: string, cwd: string, signal?: AbortSignal, beforeSeq?: number) => Promise<unknown[]>,
     conversationId: string,
     cwd: string,
     assertCurrent: () => void,
     signal?: AbortSignal,
+    replayBefore?: number,
   ): Promise<{ events: unknown[]; metadata?: AcpHistoryMetadata; readEpoch: number }> {
     assertCurrent()
-    const key = `${backend}:${conversationId}`
+    const key = replayBefore === undefined ? `${backend}:${conversationId}` : `page/${replayBefore}/${backend}:${conversationId}`
     let read = this.pendingHistoryReads.get(key)
     if (read === undefined || read.client !== client || read.controller.signal.aborted
       || !this.isHistoryEpochValid(conversationId, read.readEpoch)) {
@@ -1647,7 +1649,9 @@ export class AcpRemoteGateway {
         if (this.requireAcp(backend) !== client) {
           throw new RpcError('CURSOR_UNAVAILABLE', 'The ACP backend is not ready.')
         }
-        const events = await history(conversationId, cwd, controller.signal)
+        const events = replayBefore === undefined
+          ? await history(conversationId, cwd, controller.signal)
+          : await history(conversationId, cwd, controller.signal, replayBefore)
         if (!this.isHistoryEpochValid(conversationId, readEpoch)) {
           client.invalidateHistoryMetadata?.(conversationId)
           return { events }

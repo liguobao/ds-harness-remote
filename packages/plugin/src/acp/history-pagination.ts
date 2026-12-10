@@ -27,7 +27,7 @@ export function sliceAcpHistoryEvents(
   const cutoff = beforeSeq === undefined
     ? events.length
     : events.findIndex(row => {
-        const seq = eventSeq(row)
+        const seq = acpHistoryEventSeq(row)
         return seq !== undefined && seq >= beforeSeq
       })
   const pool = cutoff === -1 ? events : events.slice(0, cutoff)
@@ -74,7 +74,7 @@ export function sliceAcpHistoryEvents(
   }
 
   const sliced = pool.slice(startIndex)
-  const oldestSeq = eventSeq(sliced[0])
+  const oldestSeq = acpHistoryEventSeq(sliced[0])
   return {
     events: sliced,
     hasMore: startIndex > 0,
@@ -88,7 +88,7 @@ function innerEvent(row: unknown): Record<string, unknown> | undefined {
   return row
 }
 
-function eventSeq(row: unknown): number | undefined {
+export function acpHistoryEventSeq(row: unknown): number | undefined {
   const seq = innerEvent(row)?.seq
   return typeof seq === 'number' && Number.isSafeInteger(seq) && seq >= 0 ? seq : undefined
 }

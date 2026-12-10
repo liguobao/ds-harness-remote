@@ -12,6 +12,8 @@ The tools are bounded by the same account, device trust, workspace authority, pe
 
 在详细 Remote 设置中关闭「注入 Remote Tools」即可停用，重启 Host 后生效。关闭只影响新启动会话中的工具注入，不会撤销已有授权或改变加密连接。
 
+Codex 工作区也会出现在发现结果中。请从 Remote 侧栏打开这些工作区；Agent 会话工具当前支持 Harness 与 ACP。
+
 ### ACP 会话
 
 在调用端和目标 Host 更新插件后，先通过 `remote_list_workspaces` 选取 ACP 工作区，再把返回的 `hostId`（来自响应顶层）、`backend`、`workspaceId` 交给 `remote_create_session` 或 `remote_list_sessions`。用返回的 `sessionId` 调用 `remote_send_message` 发起文字任务。`remote_wait_sessions` 可以同时观察 Harness 和 ACP 会话，看到 `needs_user_input` 时在原生客户端处理审批。后台临时连接关闭后，待审批请求按 Host 配置的断线保留时间处理。通过 `remote_read_session` 分页读取历史，或通过 `remote_interrupt_session` 请求中断。发送回执为 `accepted` 表示 Host 已接收，执行结果以会话历史为准。

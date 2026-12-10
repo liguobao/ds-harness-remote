@@ -24,7 +24,11 @@ const hostTarget = z.object({ hostId: id, backend: z.literal('harness') }).stric
 const harnessWorkspace = hostTarget.extend({ workspaceId: id })
 const harnessSession = harnessWorkspace.extend({ sessionId: id })
 const workspace = harnessWorkspace.extend({
-  backend: z.string().refine(value => value === 'harness' || (value === value.trim() && isValidAcpBackendId(value))),
+  backend: z.string().refine(value => value === 'harness' || (value === value.trim() && isValidAcpBackendId(value)), {
+    error: issue => issue.input === 'codex'
+      ? 'BACKEND_NOT_SUPPORTED_FOR_AGENT_TOOLS: Open Codex workspaces in the Remote sidebar.'
+      : 'Expected harness or a registered ACP backend.',
+  }),
   workspaceId: z.string().min(1).max(50_000),
 })
 const session = workspace.extend({ sessionId: z.string().min(1).max(290) })

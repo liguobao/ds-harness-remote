@@ -1,3 +1,4 @@
+import { forgetPendingCamera } from '../../services/android-camera-result'
 import { useEffect, useMemo, useState } from 'react'
 import * as ImagePicker from 'expo-image-picker'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
@@ -254,6 +255,7 @@ export function BotEditor({ kind, bot, room, state, client, busy, error, perform
   }
   const pickCustomAvatarPhoto = async () => {
     try {
+      await forgetPendingCamera()
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsEditing: true,

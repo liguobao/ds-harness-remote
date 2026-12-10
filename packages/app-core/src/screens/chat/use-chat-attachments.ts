@@ -1,11 +1,12 @@
 import * as DocumentPicker from 'expo-document-picker'
 import { File } from 'expo-file-system'
 import * as ImagePicker from 'expo-image-picker'
-import { useState, type MutableRefObject } from 'react'
-import { Image } from 'react-native'
+import { useEffect, useRef, useState, type MutableRefObject } from 'react'
+import { AppState, Image, Platform } from 'react-native'
 import { Alert } from '../../ui/alert'
 import { strings } from '../../locales/i18n'
-import { useBrowseMemory } from '../../services/browse-memory'
+import { finishCamera, forgetPendingCamera, rememberCameraTarget } from '../../services/android-camera-result'
+import { browseScope, browseKey, useBrowseMemory } from '../../services/browse-memory'
 import { useAppStore } from '../../state/store'
 import type { PromptImage, RemoteSession } from '../../types'
 import {
@@ -63,6 +64,131 @@ export function useChatAttachments({ session, memoryKey, images, setImages, stag
   const canAttachImages = session !== undefined && (sessionImageLimits(session) !== undefined
     || session.backend === 'antigravity' || session.backend === 'hermes' || session.backend === 'kimi' || session.backend === 'codex')
 
+  const acceptResult = async (result: ImagePicker.ImagePickerResult, generation: number, cameraId?: string) => {
+    if (!session) return
+    const limits = sessionImageLimits(session)
+    const activeSession = () => {
+      const state = useAppStore.getState()
+      return browseKey(browseScope(state), state.selectedSession?.sessionId ?? '') === memoryKey
+    }
+    const currentTarget = () => {
+      if (!cameraId) return sessionGenerationRef.current === generation && activeSession()
+      const target = useBrowseMemory.getState().pendingCamera
+      return target?.id === cameraId && target.key === memoryKey
+        && browseKey(browseScope(useAppStore.getState()), session.sessionId) === memoryKey
+    }
+    if (result.canceled || !result.assets || result.assets.length === 0) return
+
+    if (!currentTarget()) return
+
+    const { mode: transportMode, memberRelayUpload } = useAppStore.getState().connection.stats
+    const maxUploadBytes = workspaceUploadMaxBytes(transportMode, memberRelayUpload)
+    const direct = isDirectTransportMode(transportMode)
+
+    const pickedImages: PromptImage[] = []
+    const pickedFiles: StagedFile[] = []
+
+    for (const asset of result.assets) {
+      const isVideo = asset.type === 'video'
+        || (asset.mimeType?.toLowerCase().startsWith('video/') ?? false)
+        || (asset.fileName ? isVideoFile(asset.fileName, asset.mimeType) : false)
+
+      // Sessions without direct image input can still receive images as workspace files.
+      if (isVideo || !canAttachImages) {
+        const mimeType = asset.mimeType ?? (isVideo ? 'video/mp4' : 'image/jpeg')
+        const name = sanitizeUploadFileName(asset.fileName, mimeType, asset.uri)
+        const realSize = resolveDiskFileSize(asset.uri, asset.fileSize)
+        if (realSize <= 0) {
+          Alert.alert(strings.chat.filePickerFailedTitle, strings.chat.fileSizeUnavailable(name))
+          continue
+        }
+        if (realSize > maxUploadBytes) {
+          Alert.alert(
+            strings.chat.filePickerFailedTitle,
+            strings.chat.fileTooLargeForTransport(name, formatUploadLimit(maxUploadBytes), direct),
+          )
+          continue
+        }
+        pickedFiles.push({
+          id: makeStagedId(),
+          name,
+          size: realSize,
+          mimeType,
+          uri: asset.uri,
+          ...(typeof asset.duration === 'number' && Number.isFinite(asset.duration) && asset.duration > 0
+            ? { durationMs: asset.duration }
+            : {}),
+        })
+        continue
+      }
+
+      try {
+        if (asset.base64 && asset.base64.length > 0) {
+          pickedImages.push(promptImageFromAsset(asset))
+        } else {
+          const fileObj = new File(asset.uri)
+          const currentMemoryImages = useBrowseMemory.getState().entries[memoryKey]?.images ?? EMPTY_IMAGES
+          const stagedBytes = [...currentMemoryImages, ...pickedImages].reduce((acc, img) => acc + img.bytes, 0)
+          const base64 = await readDocumentImageBase64(fileObj, stagedBytes, limits)
+          const dim = asset.width > 0 && asset.height > 0 ? { width: asset.width, height: asset.height } : await imageSize(asset.uri)
+          pickedImages.push(promptImageFromBase64({
+            uri: asset.uri,
+            base64,
+            ...(asset.mimeType ? { mimeType: asset.mimeType } : {}),
+            ...(asset.fileName ? { name: asset.fileName } : {}),
+            width: dim.width,
+            height: dim.height,
+          }))
+        }
+      } catch {
+        Alert.alert(strings.chat.imagePickerFailedTitle, strings.chat.imagePickerFailedBody)
+      }
+    }
+
+    if (!currentTarget()) return
+
+    if (pickedImages.length > 0) {
+      const next = [...(useBrowseMemory.getState().entries[memoryKey]?.images ?? EMPTY_IMAGES), ...pickedImages]
+      const problem = validatePromptImages(next, limits)
+      if (problem !== undefined) {
+        Alert.alert(strings.chat.imageLimitTitle, problem)
+      } else {
+        setImages(next)
+      }
+    }
+
+    if (pickedFiles.length > 0 && activeSession()) {
+      setStagedFiles(current => [...current, ...pickedFiles])
+    }
+  }
+
+  const acceptRef = useRef(acceptResult)
+  acceptRef.current = acceptResult
+  const pendingCamera = useBrowseMemory(state => state.pendingCamera)
+  useEffect(() => {
+    if (Platform.OS !== 'android' || pendingCamera?.key !== memoryKey) return
+    let reading = false
+    const recover = async () => {
+      if (reading || useBrowseMemory.getState().pendingCamera?.id !== pendingCamera.id) return
+      reading = true
+      const accept = acceptRef.current
+      try {
+        const result = await ImagePicker.getPendingResultAsync()
+        if (!result) return
+        if ('code' in result) throw new Error('camera-result-unavailable')
+        await accept(result, sessionGenerationRef.current, pendingCamera.id)
+        await finishCamera(pendingCamera.id)
+      } catch {
+        Alert.alert(strings.chat.imagePickerFailedTitle, strings.chat.imagePickerFailedBody)
+      } finally {
+        reading = false
+      }
+    }
+    void recover()
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') void recover() })
+    return () => subscription.remove()
+  }, [memoryKey, pendingCamera, sessionGenerationRef])
+
   const pickImage = async (source: 'camera' | 'library') => {
     if (session === undefined) return
 
@@ -74,8 +200,8 @@ export function useChatAttachments({ session, memoryKey, images, setImages, stag
       return
     }
 
-    const targetSessionId = session.sessionId
     const capturedGen = sessionGenerationRef.current
+    let cameraId: string | undefined
     setPickingImages(true)
     try {
       if (source === 'camera') {
@@ -85,8 +211,10 @@ export function useChatAttachments({ session, memoryKey, images, setImages, stag
           return
         }
       }
+      if (source === 'camera' && Platform.OS === 'android') cameraId = await rememberCameraTarget(memoryKey)
+      if (source === 'library') await forgetPendingCamera()
       const result = source === 'camera'
-        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 1, base64: canAttachImages })
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 0.9, base64: canAttachImages })
         : await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ['images', 'videos'],
           allowsMultipleSelection: true,
@@ -95,95 +223,14 @@ export function useChatAttachments({ session, memoryKey, images, setImages, stag
           quality: 1,
           base64: canAttachImages,
         })
-      if (result.canceled || !result.assets || result.assets.length === 0) return
-
-      if (sessionGenerationRef.current !== capturedGen || useAppStore.getState().selectedSession?.sessionId !== targetSessionId) return
-
-      const { mode: transportMode, memberRelayUpload } = useAppStore.getState().connection.stats
-      const maxUploadBytes = workspaceUploadMaxBytes(transportMode, memberRelayUpload)
-      const direct = isDirectTransportMode(transportMode)
-
-      const pickedImages: PromptImage[] = []
-      const pickedFiles: StagedFile[] = []
-
-      for (const asset of result.assets) {
-        const isVideo = asset.type === 'video'
-          || (asset.mimeType?.toLowerCase().startsWith('video/') ?? false)
-          || (asset.fileName ? isVideoFile(asset.fileName, asset.mimeType) : false)
-
-        // Sessions without direct image input can still receive images as workspace files.
-        if (isVideo || !canAttachImages) {
-          const mimeType = asset.mimeType ?? (isVideo ? 'video/mp4' : 'image/jpeg')
-          const name = sanitizeUploadFileName(asset.fileName, mimeType, asset.uri)
-          const realSize = resolveDiskFileSize(asset.uri, asset.fileSize)
-          if (realSize <= 0) {
-            Alert.alert(strings.chat.filePickerFailedTitle, strings.chat.fileSizeUnavailable(name))
-            continue
-          }
-          if (realSize > maxUploadBytes) {
-            Alert.alert(
-              strings.chat.filePickerFailedTitle,
-              strings.chat.fileTooLargeForTransport(name, formatUploadLimit(maxUploadBytes), direct),
-            )
-            continue
-          }
-          pickedFiles.push({
-            id: makeStagedId(),
-            name,
-            size: realSize,
-            mimeType,
-            uri: asset.uri,
-            ...(typeof asset.duration === 'number' && Number.isFinite(asset.duration) && asset.duration > 0
-              ? { durationMs: asset.duration }
-              : {}),
-          })
-          continue
-        }
-
-        try {
-          if (asset.base64 && asset.base64.length > 0) {
-            pickedImages.push(promptImageFromAsset(asset))
-          } else {
-            const fileObj = new File(asset.uri)
-            const currentMemoryImages = useBrowseMemory.getState().entries[memoryKey]?.images ?? EMPTY_IMAGES
-            const stagedBytes = [...currentMemoryImages, ...pickedImages].reduce((acc, img) => acc + img.bytes, 0)
-            const base64 = await readDocumentImageBase64(fileObj, stagedBytes, limits)
-            const dim = asset.width > 0 && asset.height > 0 ? { width: asset.width, height: asset.height } : await imageSize(asset.uri)
-            pickedImages.push(promptImageFromBase64({
-              uri: asset.uri,
-              base64,
-              ...(asset.mimeType ? { mimeType: asset.mimeType } : {}),
-              ...(asset.fileName ? { name: asset.fileName } : {}),
-              width: dim.width,
-              height: dim.height,
-            }))
-          }
-        } catch {
-          Alert.alert(strings.chat.imagePickerFailedTitle, strings.chat.imagePickerFailedBody)
-        }
-      }
-
-      if (sessionGenerationRef.current !== capturedGen || useAppStore.getState().selectedSession?.sessionId !== targetSessionId) return
-
-      if (pickedImages.length > 0) {
-        const next = [...images, ...pickedImages]
-        const problem = validatePromptImages(next, limits)
-        if (problem !== undefined) {
-          Alert.alert(strings.chat.imageLimitTitle, problem)
-        } else {
-          setImages(next)
-        }
-      }
-
-      if (pickedFiles.length > 0) {
-        setStagedFiles(current => [...current, ...pickedFiles])
-      }
+      await acceptResult(result, capturedGen, cameraId)
     } catch {
       Alert.alert(
         strings.chat.imagePickerFailedTitle,
         strings.chat.imagePickerFailedBody,
       )
     } finally {
+      if (cameraId) await finishCamera(cameraId)
       setPickingImages(false)
     }
   }
