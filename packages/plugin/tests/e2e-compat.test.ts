@@ -47,7 +47,7 @@ describe('Remote cross-version transport E2E', () => {
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup().catch(() => undefined)
   })
 
-  it('connects the real Host and both real client transports through a real Server', async () => {
+  it('connects a real Server and Host with the HostC and App transport cores', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-remote-e2e-'))
     const port = await freePort()
     const baseUrl = `http://127.0.0.1:${port}`
@@ -150,6 +150,7 @@ describe('Remote cross-version transport E2E', () => {
       forceRelay: true,
       preferredTransports: ['relay'],
     })
+    // This is the App's real transport core under Node, not the App UI/device tier.
     const { SecureTransport } = await import('../../app-core/src/services/secure-transport.js')
     const appSecure = new SecureTransport(appTransport, { ...appIdentity, platform: 'android' }, {
       deviceId: hostPeer.deviceId,
