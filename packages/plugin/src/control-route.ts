@@ -14,6 +14,9 @@ export const STATUS_STREAM_PATH = `${CONTROL_RPC_PREFIX}/${STATUS_STREAM_ENDPOIN
 const ENDPOINT_SEGMENT_PATTERN = /^[A-Za-z0-9_$.-]+$/
 const INVALID_REQUEST_RPC_ID = 'invalid-request'
 const MAX_CONTROL_ROUTE_BODY_BYTES = 1024 * 1024
+// Remote uploads are Base64-encoded inside plugin.route; keep this above the
+// 192 MiB transport ceiling plus 4/3 encoding and JSON envelope overhead.
+const MAX_PLUGIN_ROUTE_BODY_BYTES = 257 * 1024 * 1024
 
 class ControlRouteBodyTooLargeError extends Error {
   constructor() { super('control request body too large') }
@@ -133,7 +136,7 @@ async function handleControlRequest(
 
   let body: unknown
   try {
-    body = await readJsonBody(req)
+    body = await readJsonBody(req, endpoint === 'plugin.route' ? MAX_PLUGIN_ROUTE_BODY_BYTES : MAX_CONTROL_ROUTE_BODY_BYTES)
   } catch (error) {
     if (error instanceof ControlRouteBodyTooLargeError) {
       writeText(res, 413, 'body too large')
@@ -185,13 +188,13 @@ function contentType(headers: IncomingHttpHeaders): string | undefined {
   return value?.split(';', 1)[0]?.trim().toLowerCase()
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+async function readJsonBody(req: IncomingMessage, maxBytes: number): Promise<unknown> {
   const chunks: Buffer[] = []
   let totalBytes = 0
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
     totalBytes += buf.byteLength
-    if (totalBytes > MAX_CONTROL_ROUTE_BODY_BYTES) {
+    if (totalBytes > maxBytes) {
       throw new ControlRouteBodyTooLargeError()
     }
     chunks.push(buf)

@@ -1676,7 +1676,7 @@ Minimum version required to store current data is: ` + bestVersion + `.
   init_page_globals();
   var CONTROL_RPC_PREFIX = "/ds-harness-remote", STATUS_STREAM_ENDPOINT = "status.events";
   var STATUS_STREAM_PATH = `${CONTROL_RPC_PREFIX}/${STATUS_STREAM_ENDPOINT}`;
-  var MAX_CONTROL_ROUTE_BODY_BYTES = 1024 * 1024;
+  var MAX_CONTROL_ROUTE_BODY_BYTES = 1024 * 1024, MAX_PLUGIN_ROUTE_BODY_BYTES = 257 * 1024 * 1024;
 
   // packages/plugin/src/remote-upload-client.ts
   var REMOTE_UPLOAD_MAX_BYTES = 192 * 1024 * 1024;
