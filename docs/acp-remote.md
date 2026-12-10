@@ -128,6 +128,8 @@ acp:
 
 Host 注册后端 ID 为 `kimi`，默认**关闭**（未安装 Kimi Code 的 Host 不会被触发拉起），默认命令 `kimi`、参数 `["acp"]`（探测 `~/.kimi-code/bin/kimi`、`~/.local/bin/kimi` 等安装路径与系统 `PATH`）。
 
+在 Host 的 **Remote 设置 → 更多 Coding Agent → Kimi** 中点击 **安装配置**，会先扫描本机已有 CLI。找不到时通过 npm 全局安装官方包 `@moonshot-ai/kimi-code`，找到可执行文件后保存其绝对路径并启用后端。
+
 Kimi Code CLI 自带标准 ACP 服务端（`kimi acp`）：
 
 ```yaml
