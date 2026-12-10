@@ -59,10 +59,11 @@ describe('crypto property-based tests (PBT-CRYPTO-01..02)', () => {
     const clientKp = generateKeyPair()
     const attackerKp = generateKeyPair()
 
+    type NoiseModel = { c2h: Uint8Array[]; h2c: Uint8Array[]; c2hCount: bigint; h2cCount: bigint }
     const cmdArb = arb.oneOf(
       arb.uint8Array({ minLength: 0, maxLength: 512 }).map(payload => ({
         name: `sendC2H(${payload.length}B)`,
-        run: (m: { c2h: Uint8Array[]; h2c: Uint8Array[]; c2hCount: bigint; h2cCount: bigint }, s: { init: NoiseIkSession; resp: NoiseIkSession }) => {
+        run: (m: NoiseModel, s: { init: NoiseIkSession; resp: NoiseIkSession }) => {
           const ct = s.init.encrypt(payload)
           m.c2hCount += 1n
           expect(s.init.sendingCounter()).toBe(m.c2hCount)
@@ -74,7 +75,7 @@ describe('crypto property-based tests (PBT-CRYPTO-01..02)', () => {
       })),
       arb.uint8Array({ minLength: 0, maxLength: 512 }).map(payload => ({
         name: `sendH2C(${payload.length}B)`,
-        run: (m: { c2h: Uint8Array[]; h2c: Uint8Array[]; c2hCount: bigint; h2cCount: bigint }, s: { init: NoiseIkSession; resp: NoiseIkSession }) => {
+        run: (m: NoiseModel, s: { init: NoiseIkSession; resp: NoiseIkSession }) => {
           const ct = s.resp.encrypt(payload)
           m.h2cCount += 1n
           expect(s.resp.sendingCounter()).toBe(m.h2cCount)
@@ -86,7 +87,7 @@ describe('crypto property-based tests (PBT-CRYPTO-01..02)', () => {
       })),
       arb.constant({
         name: 'replayOldC2H',
-        run: (m: { c2h: Uint8Array[]; c2hCount: bigint }, s: { resp: NoiseIkSession }) => {
+        run: (m: NoiseModel, s: { resp: NoiseIkSession }) => {
           if (m.c2h.length === 0) return
           const prevCounter = s.resp.receivingCounter()
           expect(() => s.resp.decrypt(m.c2h[0]!)).toThrow()
@@ -95,7 +96,7 @@ describe('crypto property-based tests (PBT-CRYPTO-01..02)', () => {
       }),
       arb.constant({
         name: 'tamperAndVerifyNoCounterAdvance',
-        run: (m: { c2h: Uint8Array[] }, s: { init: NoiseIkSession; resp: NoiseIkSession }) => {
+        run: (m: NoiseModel, s: { init: NoiseIkSession; resp: NoiseIkSession }) => {
           const ct = s.init.encrypt(new Uint8Array([1, 2, 3]))
           const tampered = Uint8Array.from(ct)
           tampered[0]! ^= 0xff

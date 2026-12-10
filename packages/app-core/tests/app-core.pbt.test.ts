@@ -19,6 +19,7 @@ vi.mock('react-native', () => ({
 
 const {
   buildChatSearchIndex,
+  countMarkdownNodesMatches,
   countTextMatches,
   findMatchRanges,
   normalizeSearchQuery,
@@ -171,7 +172,7 @@ describe('app-core property-based tests (PBT-APP-01..03, PBT-UI-01..03)', () => 
       id: 'PBT-UI-01',
       arbitrary: arb.record({
         messages: arb.array(
-          arb.string({ minLength: 0, maxLength: 80, alphabet: 'abcxyz *`#\n-_0123' }),
+          arb.string({ minLength: 0, maxLength: 80, alphabet: 'abcxyz *`#\n-_0123>![]' }),
           { minLength: 1, maxLength: 15 },
         ),
         query: arb.string({ minLength: 1, maxLength: 6, alphabet: 'abcxyz01' }),
@@ -191,9 +192,15 @@ describe('app-core property-based tests (PBT-APP-01..03, PBT-UI-01..03)', () => 
           },
         }))
         const idx = buildChatSearchIndex(sections, query, simpleParseBlocks)
-        expect(idx.query).toBe(normalizeSearchQuery(query))
+        const normalized = normalizeSearchQuery(query)
+        expect(idx.query).toBe(normalized)
         let sum = 0
-        for (const c of idx.countBySectionKey.values()) sum += c
+        for (let i = 0; i < messages.length; i += 1) {
+          const full = countMarkdownNodesMatches(simpleParseBlocks(messages[i]!), normalized)
+          const indexed = idx.countBySectionKey.get(`sec-${i}`) ?? 0
+          expect(indexed).toBe(full)
+          sum += indexed
+        }
         expect(idx.matches.length).toBe(sum)
       },
     })
