@@ -315,8 +315,9 @@ export class TranscriptWatcher extends EventEmitter {
       if (!text) return undefined
       // Fast pre-check: avoid full JSON.parse on unrelated multi-MB transcript lines while preserving cursorSafe.
       // Only trust a leading top-level field with no later occurrence; nested or duplicate keys fall back to JSON.parse.
+      // Escaped spellings can decode to the same key, so defer them to JSON.parse as well.
       const quick = stepIndexFieldRe.exec(text)
-      if (quick !== null && text.indexOf('"step_index"', quick[0].length) < 0) {
+      if (text.indexOf('\\u') < 0 && quick !== null && text.indexOf('"step_index"', quick[0].length) < 0) {
         const parsedIdx = Number(quick[1])
         if (!Number.isSafeInteger(parsedIdx) || parsedIdx > stepIndex) cursorSafe = false
         if (parsedIdx !== stepIndex) return undefined

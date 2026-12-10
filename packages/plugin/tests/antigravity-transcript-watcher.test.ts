@@ -149,6 +149,28 @@ describe('TranscriptWatcher', () => {
     watcher.stop()
   })
 
+  it('falls back for an escaped duplicate step_index key', async () => {
+    const watcher = new TranscriptWatcher(conversationId, testDir)
+    const messages: string[] = []
+    watcher.on('message', e => messages.push(e.text))
+
+    const transcriptFile = join(brainDir, 'transcript.jsonl')
+    const fullTranscriptFile = join(brainDir, 'transcript_full.jsonl')
+    const escape = String.fromCharCode(92)
+    await fs.writeFile(fullTranscriptFile, `{"step_index":1,"step${escape}u005findex":9,"type":"PLANNER_RESPONSE","content":"full after escaped key"}\n`)
+    await fs.writeFile(transcriptFile, `${JSON.stringify({
+      step_index: 9,
+      type: 'PLANNER_RESPONSE',
+      content: 'truncated...',
+      truncated_fields: ['content'],
+    })}\n`)
+
+    await watcher.flush()
+
+    expect(messages).toEqual(['full after escaped key'])
+    watcher.stop()
+  })
+
   it('reads ordered truncated records without scanning the full file for each record', async () => {
     const watcher = new TranscriptWatcher(conversationId, testDir)
     const messages: string[] = []

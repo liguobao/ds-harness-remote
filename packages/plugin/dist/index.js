@@ -111551,7 +111551,7 @@ var TranscriptWatcher = class extends EventEmitter2 {
       const text = (parts.length === 1 ? parts[0] + decoder2.end() : parts.join("") + decoder2.end()).trim();
       if (!text) return void 0;
       const quick = stepIndexFieldRe.exec(text);
-      if (quick !== null && text.indexOf('"step_index"', quick[0].length) < 0) {
+      if (text.indexOf("\\u") < 0 && quick !== null && text.indexOf('"step_index"', quick[0].length) < 0) {
         const parsedIdx = Number(quick[1]);
         if (!Number.isSafeInteger(parsedIdx) || parsedIdx > stepIndex) cursorSafe = false;
         if (parsedIdx !== stepIndex) return void 0;
