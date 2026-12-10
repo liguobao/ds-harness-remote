@@ -12,6 +12,11 @@ export interface NodeAeadDecipher {
   final(): Uint8Array
 }
 
+export interface NodeHashLike {
+  update(data: Uint8Array): NodeHashLike
+  digest(): Uint8Array
+}
+
 export interface NodeCryptoLike {
   createCipheriv(
     algorithm: 'chacha20-poly1305',
@@ -25,6 +30,8 @@ export interface NodeCryptoLike {
     iv: Uint8Array,
     options: { authTagLength: 16 },
   ): NodeAeadDecipher
+  createHash?(algorithm: 'sha256'): NodeHashLike
+  createHmac?(algorithm: 'sha256', key: Uint8Array): NodeHashLike
 }
 
 export type NodeChaChaEncryptor = (
@@ -41,13 +48,39 @@ export type NodeChaChaDecryptor = (
   ciphertext: Uint8Array,
 ) => Uint8Array
 
+export type NodeChaChaEncryptInto = (
+  key: Uint8Array,
+  nonce: bigint,
+  ad: Uint8Array,
+  plaintext: Uint8Array,
+  out: Uint8Array,
+) => void
+
+export type NodeChaChaDecryptInto = (
+  key: Uint8Array,
+  nonce: bigint,
+  ad: Uint8Array,
+  ciphertext: Uint8Array,
+  out: Uint8Array,
+) => void
+
 export interface NodeChaChaCiphers {
   encrypt: NodeChaChaEncryptor
   decrypt: NodeChaChaDecryptor
+  encryptInto: NodeChaChaEncryptInto
+  decryptInto: NodeChaChaDecryptInto
+  encryptRawIv(key: Uint8Array, iv: Uint8Array, ad: Uint8Array, plaintext: Uint8Array): Uint8Array
+  decryptRawIv(key: Uint8Array, iv: Uint8Array, ad: Uint8Array, ciphertext: Uint8Array): Uint8Array
+  sha256?: (data: Uint8Array) => Uint8Array
+  hmacSha256?: (key: Uint8Array, data: Uint8Array) => Uint8Array
+  hmacSha256Many?: (key: Uint8Array, parts: readonly Uint8Array[]) => Uint8Array
 }
 
 const CHACHA_POLY_TAG_BYTES = 16
+const CHACHA_POLY_OPTIONS = { authTagLength: 16 } as const
 const MAX_NOISE_NONCE = 0xffff_ffff_ffff_ffffn
+const SCRATCH_IV = new Uint8Array(12)
+const SCRATCH_IV_VIEW = new DataView(SCRATCH_IV.buffer)
 
 /**
  * Cross-provider test vector matching NATIVE_CHACHA_VECTOR (unpadded base64url),
@@ -114,20 +147,27 @@ function loadDefaultNodeCrypto(): unknown {
   return proc.getBuiltinModule('node:crypto')
 }
 
-function encryptWithNodeCrypto(
+function writeNoiseNonce(nonce: bigint, iv: Uint8Array, view: DataView): Uint8Array {
+  if (nonce < 0n || nonce > MAX_NOISE_NONCE) {
+    throw new RangeError(`Noise nonce out of uint64 range: ${nonce}`)
+  }
+  iv[0] = 0
+  iv[1] = 0
+  iv[2] = 0
+  iv[3] = 0
+  view.setBigUint64(4, nonce, true)
+  return iv
+}
+
+function encryptRawIvWithNodeCrypto(
   nodeCrypto: NodeCryptoLike,
   key: Uint8Array,
-  nonce: bigint,
+  iv: Uint8Array,
   ad: Uint8Array,
   plaintext: Uint8Array,
 ): Uint8Array {
-  const iv = encodeNoiseNonce(nonce)
-  const cipher = nodeCrypto.createCipheriv('chacha20-poly1305', key, iv, {
-    authTagLength: CHACHA_POLY_TAG_BYTES,
-  })
-  if (ad.byteLength > 0) {
-    cipher.setAAD(ad)
-  }
+  const cipher = nodeCrypto.createCipheriv('chacha20-poly1305', key, iv, CHACHA_POLY_OPTIONS)
+  if (ad.byteLength > 0) cipher.setAAD(ad)
   const part1 = cipher.update(plaintext)
   const part2 = cipher.final()
   const tag = cipher.getAuthTag()
@@ -136,11 +176,99 @@ function encryptWithNodeCrypto(
   }
   const out = new Uint8Array(part1.byteLength + part2.byteLength + tag.byteLength)
   out.set(part1, 0)
-  if (part2.byteLength > 0) {
-    out.set(part2, part1.byteLength)
-  }
+  if (part2.byteLength > 0) out.set(part2, part1.byteLength)
   out.set(tag, part1.byteLength + part2.byteLength)
   return out
+}
+
+function encryptIntoWithNodeCrypto(
+  nodeCrypto: NodeCryptoLike,
+  key: Uint8Array,
+  nonce: bigint,
+  ad: Uint8Array,
+  plaintext: Uint8Array,
+  out: Uint8Array,
+): void {
+  const iv = writeNoiseNonce(nonce, SCRATCH_IV, SCRATCH_IV_VIEW)
+  const cipher = nodeCrypto.createCipheriv('chacha20-poly1305', key, iv, CHACHA_POLY_OPTIONS)
+  if (ad.byteLength > 0) cipher.setAAD(ad)
+  const part1 = cipher.update(plaintext)
+  const part2 = cipher.final()
+  const tag = cipher.getAuthTag()
+  if (tag.byteLength !== CHACHA_POLY_TAG_BYTES) {
+    throw new Error(`Unexpected ChaCha20-Poly1305 auth tag length: ${tag.byteLength}`)
+  }
+  out.set(part1, 0)
+  let offset = part1.byteLength
+  if (part2.byteLength > 0) {
+    out.set(part2, offset)
+    offset += part2.byteLength
+  }
+  out.set(tag, offset)
+}
+
+function encryptWithNodeCrypto(
+  nodeCrypto: NodeCryptoLike,
+  key: Uint8Array,
+  nonce: bigint,
+  ad: Uint8Array,
+  plaintext: Uint8Array,
+): Uint8Array {
+  const iv = writeNoiseNonce(nonce, SCRATCH_IV, SCRATCH_IV_VIEW)
+  return encryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, plaintext)
+}
+
+function decryptRawIvWithNodeCrypto(
+  nodeCrypto: NodeCryptoLike,
+  key: Uint8Array,
+  iv: Uint8Array,
+  ad: Uint8Array,
+  ciphertext: Uint8Array,
+): Uint8Array {
+  if (ciphertext.byteLength < CHACHA_POLY_TAG_BYTES) {
+    throw new RangeError(`ChaCha20-Poly1305 ciphertext too short: ${ciphertext.byteLength}`)
+  }
+  const tagOffset = ciphertext.byteLength - CHACHA_POLY_TAG_BYTES
+  const body = ciphertext.subarray(0, tagOffset)
+  const tag = ciphertext.subarray(tagOffset)
+  const decipher = nodeCrypto.createDecipheriv('chacha20-poly1305', key, iv, CHACHA_POLY_OPTIONS)
+  if (ad.byteLength > 0) decipher.setAAD(ad)
+  decipher.setAuthTag(tag)
+  const part1 = decipher.update(body)
+  const part2 = decipher.final()
+  if (part2.byteLength === 0) {
+    return part1.byteOffset === 0 && part1.byteLength === part1.buffer.byteLength
+      ? new Uint8Array(part1.buffer)
+      : new Uint8Array(part1)
+  }
+  const out = new Uint8Array(part1.byteLength + part2.byteLength)
+  out.set(part1, 0)
+  out.set(part2, part1.byteLength)
+  return out
+}
+
+function decryptIntoWithNodeCrypto(
+  nodeCrypto: NodeCryptoLike,
+  key: Uint8Array,
+  nonce: bigint,
+  ad: Uint8Array,
+  ciphertext: Uint8Array,
+  out: Uint8Array,
+): void {
+  if (ciphertext.byteLength < CHACHA_POLY_TAG_BYTES) {
+    throw new RangeError(`ChaCha20-Poly1305 ciphertext too short: ${ciphertext.byteLength}`)
+  }
+  const iv = writeNoiseNonce(nonce, SCRATCH_IV, SCRATCH_IV_VIEW)
+  const tagOffset = ciphertext.byteLength - CHACHA_POLY_TAG_BYTES
+  const body = ciphertext.subarray(0, tagOffset)
+  const tag = ciphertext.subarray(tagOffset)
+  const decipher = nodeCrypto.createDecipheriv('chacha20-poly1305', key, iv, CHACHA_POLY_OPTIONS)
+  if (ad.byteLength > 0) decipher.setAAD(ad)
+  decipher.setAuthTag(tag)
+  const part1 = decipher.update(body)
+  const part2 = decipher.final()
+  out.set(part1, 0)
+  if (part2.byteLength > 0) out.set(part2, part1.byteLength)
 }
 
 function decryptWithNodeCrypto(
@@ -150,28 +278,8 @@ function decryptWithNodeCrypto(
   ad: Uint8Array,
   ciphertext: Uint8Array,
 ): Uint8Array {
-  if (ciphertext.byteLength < CHACHA_POLY_TAG_BYTES) {
-    throw new RangeError(`ChaCha20-Poly1305 ciphertext too short: ${ciphertext.byteLength}`)
-  }
-  const iv = encodeNoiseNonce(nonce)
-  const tagOffset = ciphertext.byteLength - CHACHA_POLY_TAG_BYTES
-  const body = ciphertext.subarray(0, tagOffset)
-  const tag = ciphertext.subarray(tagOffset)
-  const decipher = nodeCrypto.createDecipheriv('chacha20-poly1305', key, iv, {
-    authTagLength: CHACHA_POLY_TAG_BYTES,
-  })
-  if (ad.byteLength > 0) {
-    decipher.setAAD(ad)
-  }
-  decipher.setAuthTag(tag)
-  const part1 = decipher.update(body)
-  const part2 = decipher.final()
-  const out = new Uint8Array(part1.byteLength + part2.byteLength)
-  out.set(part1, 0)
-  if (part2.byteLength > 0) {
-    out.set(part2, part1.byteLength)
-  }
-  return out
+  const iv = writeNoiseNonce(nonce, SCRATCH_IV, SCRATCH_IV_VIEW)
+  return decryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, ciphertext)
 }
 
 export function createNodeChaChaCiphers(
@@ -190,6 +298,35 @@ export function createNodeChaChaCiphers(
     encryptWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext)
   const decrypt: NodeChaChaDecryptor = (key, nonce, ad, ciphertext) =>
     decryptWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext)
+  const encryptInto: NodeChaChaEncryptInto = (key, nonce, ad, plaintext, out) =>
+    encryptIntoWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext, out)
+  const decryptInto: NodeChaChaDecryptInto = (key, nonce, ad, ciphertext, out) =>
+    decryptIntoWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext, out)
+  const encryptRawIv = (key: Uint8Array, iv: Uint8Array, ad: Uint8Array, plaintext: Uint8Array) =>
+    encryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, plaintext)
+  const decryptRawIv = (key: Uint8Array, iv: Uint8Array, ad: Uint8Array, ciphertext: Uint8Array) =>
+    decryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, ciphertext)
+
+  const sha256Fn = typeof nodeCrypto.createHash === 'function'
+    ? (data: Uint8Array): Uint8Array => {
+        const digest = nodeCrypto.createHash!('sha256').update(data).digest()
+        return new Uint8Array(digest.buffer, digest.byteOffset, digest.byteLength)
+      }
+    : undefined
+  const hmacSha256Fn = typeof nodeCrypto.createHmac === 'function'
+    ? (key: Uint8Array, data: Uint8Array): Uint8Array => {
+        const digest = nodeCrypto.createHmac!('sha256', key).update(data).digest()
+        return new Uint8Array(digest.buffer, digest.byteOffset, digest.byteLength)
+      }
+    : undefined
+  const hmacSha256ManyFn = typeof nodeCrypto.createHmac === 'function'
+    ? (key: Uint8Array, parts: readonly Uint8Array[]): Uint8Array => {
+        const hmac = nodeCrypto.createHmac!('sha256', key)
+        for (let i = 0; i < parts.length; i += 1) hmac.update(parts[i]!)
+        const digest = hmac.digest()
+        return new Uint8Array(digest.buffer, digest.byteOffset, digest.byteLength)
+      }
+    : undefined
 
   // Verify encrypt output, valid decrypt output, and fail-closed AEAD tag rejection.
   try {
@@ -220,13 +357,23 @@ export function createNodeChaChaCiphers(
     return undefined
   }
 
-  return { encrypt, decrypt }
+  return {
+    encrypt,
+    decrypt,
+    encryptInto,
+    decryptInto,
+    encryptRawIv,
+    decryptRawIv,
+    sha256: sha256Fn,
+    hmacSha256: hmacSha256Fn,
+    hmacSha256Many: hmacSha256ManyFn,
+  }
 }
 
 let initialized = false
 let cachedCiphers: NodeChaChaCiphers | undefined
 
-function getDefaultNodeChaChaCiphers(): NodeChaChaCiphers | undefined {
+export function getDefaultNodeChaChaCiphers(): NodeChaChaCiphers | undefined {
   if (!initialized) {
     initialized = true
     cachedCiphers = createNodeChaChaCiphers()

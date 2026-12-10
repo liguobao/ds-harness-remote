@@ -1106,7 +1106,87 @@ const controlFrameTypeSchema = z.enum(controlFrameTypes)
 export const errorCodeSchema = z.enum(errorCodes)
 const uniqueStrings = (values: string[]): boolean => new Set(values).size === values.length
 const uniqueNumbers = (values: number[]): boolean => new Set(values).size === values.length
-const utf8Length = (value: string): number => new TextEncoder().encode(value).byteLength
+const UTF8_ENCODER = new TextEncoder()
+const HAS_NODE_BUFFER_UTF8 = typeof Buffer === 'function' && typeof Buffer.byteLength === 'function'
+const BASE64URL_LOOKUP = (() => {
+  const table = new Int8Array(128).fill(-1)
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+  for (let i = 0; i < alphabet.length; i += 1) table[alphabet.charCodeAt(i)] = i
+  return table
+})()
+const NON_BASE64URL_RE = /[^A-Za-z0-9_-]/
+const MESSAGE_TYPE_SET = new Set<string>(messageTypes)
+
+const utf8Length = (value: string): number => (
+  HAS_NODE_BUFFER_UTF8 ? Buffer.byteLength(value, 'utf8') : UTF8_ENCODER.encode(value).byteLength
+)
+
+function isCanonicalBase64Url(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  const len = value.length
+  if (len === 0) return false
+  const remainder = len & 3
+  if (remainder === 1) return false
+  if (NON_BASE64URL_RE.test(value)) return false
+  if (remainder === 0) return true
+  const code = value.charCodeAt(len - 1)
+  const last = code < 128 ? BASE64URL_LOOKUP[code]! : -1
+  if (last < 0) return false
+  return remainder === 2 ? (last & 15) === 0 : (last & 3) === 0
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function tryFastParseRelayPayload(input: unknown): RelayPayload | undefined {
+  if (!isPlainRecord(input)) return undefined
+  const { connectionId, targetDeviceId, counter, ciphertext } = input
+  if (typeof connectionId !== 'string' || connectionId.length === 0) return undefined
+  if (typeof targetDeviceId !== 'string' || targetDeviceId.length === 0) return undefined
+  if (typeof counter !== 'number' || !Number.isSafeInteger(counter) || counter < 0) return undefined
+  if (!isCanonicalBase64Url(ciphertext)) return undefined
+  return { connectionId, targetDeviceId, counter, ciphertext }
+}
+
+function tryFastParseControlEnvelope(input: unknown): ControlFrame | undefined {
+  if (!isPlainRecord(input)) return undefined
+  if (input.v !== PROTOCOL_VERSION) return undefined
+  if (typeof input.id !== 'string' || input.id.length === 0) return undefined
+  if (typeof input.timestamp !== 'number' || !Number.isInteger(input.timestamp) || input.timestamp <= 0) return undefined
+  const type = input.type
+  if (type !== 'relay' && type !== 'ping' && type !== 'pong' && type !== 'secure.handshake') return undefined
+  // Strict envelope check: exactly 5 own enumerable keys.
+  let keyCount = 0
+  for (const k in input) {
+    if (Object.hasOwn(input, k)) keyCount += 1
+  }
+  if (keyCount !== 5) return undefined
+  if (type === 'relay') {
+    const payload = tryFastParseRelayPayload(input.payload)
+    if (!payload) return undefined
+    return { v: PROTOCOL_VERSION, id: input.id, type: 'relay', timestamp: input.timestamp, payload }
+  }
+  if (type === 'ping' || type === 'pong') {
+    const p = input.payload
+    if (!isPlainRecord(p) || typeof p.nonce !== 'string' || p.nonce.length === 0) return undefined
+    return { v: PROTOCOL_VERSION, id: input.id, type, timestamp: input.timestamp, payload: { nonce: p.nonce } }
+  }
+  const p = input.payload
+  if (!isPlainRecord(p)) return undefined
+  if (typeof p.connectionId !== 'string' || p.connectionId.length === 0) return undefined
+  if (typeof p.targetDeviceId !== 'string' || p.targetDeviceId.length === 0) return undefined
+  if (p.step !== 1 && p.step !== 2) return undefined
+  if (!isCanonicalBase64Url(p.data)) return undefined
+  return {
+    v: PROTOCOL_VERSION,
+    id: input.id,
+    type: 'secure.handshake',
+    timestamp: input.timestamp,
+    payload: { connectionId: p.connectionId, targetDeviceId: p.targetDeviceId, step: p.step, data: p.data },
+  }
+}
+
 const boundedUtf8Schema = (minimum: number, maximum: number): z.ZodType<string> => z.string()
   .refine(value => utf8Length(value) >= minimum && utf8Length(value) <= maximum)
 
@@ -1119,14 +1199,10 @@ const deviceNameSchema = boundedUtf8Schema(1, MAX_DEVICE_NAME_LENGTH)
 const devicePlatformSchema = z.string().min(1).max(MAX_DEVICE_PLATFORM_LENGTH)
   .regex(/^[a-z0-9][a-z0-9._-]*$/u)
 const identityKeySchema = z.string().regex(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/u)
-const canonicalBase64UrlSchema = z.string().min(1).regex(/^[A-Za-z0-9_-]+$/u).refine(value => {
-  const remainder = value.length % 4
-  if (remainder === 1) return false
-  if (remainder === 0) return true
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
-  const last = alphabet.indexOf(value.at(-1)!)
-  return remainder === 2 ? (last & 15) === 0 : (last & 3) === 0
-}, 'Value must use canonical Base64URL without padding.')
+const canonicalBase64UrlSchema = z.string().refine(
+  value => isCanonicalBase64Url(value),
+  'Value must use canonical Base64URL without padding.',
+)
 const deviceVersionSchema = boundedUtf8Schema(1, MAX_DEVICE_VERSION_LENGTH)
 const authTokenSchema = boundedUtf8Schema(16, MAX_AUTH_TOKEN_LENGTH)
 const expiresAtSchema = z.number().int().positive().safe()
@@ -1539,10 +1615,25 @@ export function createEvent<TData>(
 }
 
 export function parseRemoteMessage(input: unknown): RemoteMessage {
+  if (isPlainRecord(input)
+    && input.v === PROTOCOL_VERSION
+    && typeof input.id === 'string' && input.id.length > 0
+    && typeof input.type === 'string' && MESSAGE_TYPE_SET.has(input.type)
+    && typeof input.timestamp === 'number' && Number.isInteger(input.timestamp) && input.timestamp > 0) {
+    return {
+      v: PROTOCOL_VERSION,
+      id: input.id,
+      type: input.type as MessageType,
+      timestamp: input.timestamp,
+      payload: input.payload,
+    }
+  }
   return remoteMessageSchema.parse(input)
 }
 
 export function parseControlFrame(input: unknown): ControlFrame {
+  const fast = tryFastParseControlEnvelope(input)
+  if (fast !== undefined) return fast
   const frame = controlFrameSchema.parse(input)
   const payloadSchema = controlFramePayloadSchemas[frame.type]
   if (payloadSchema) {
@@ -1554,15 +1645,15 @@ export function parseControlFrame(input: unknown): ControlFrame {
 export function encodeControlFrame(frame: ControlFrame, limits: ControlFrameByteLimits = {}): string {
   const parsed = parseControlFrame(frame)
   const encoded = JSON.stringify(parsed)
-  assertControlFrameSize(new TextEncoder().encode(encoded).byteLength, parsed.type, limits)
+  assertControlFrameSize(utf8Length(encoded), parsed.type, limits)
   return encoded
 }
 
 export function decodeControlFrame(data: Uint8Array | string, limits: ControlFrameByteLimits = {}): ControlFrame {
-  const encoded = typeof data === 'string' ? new TextEncoder().encode(data) : data
-  if (encoded.byteLength > MAX_RELAY_FRAME_BYTES) throw new Error('Control frame exceeds the Relay frame limit.')
+  const byteLength = typeof data === 'string' ? utf8Length(data) : data.byteLength
+  if (byteLength > MAX_RELAY_FRAME_BYTES) throw new Error('Control frame exceeds the Relay frame limit.')
   const frame = parseControlFrame(parseWireJson(data))
-  assertControlFrameSize(encoded.byteLength, frame.type, limits)
+  assertControlFrameSize(byteLength, frame.type, limits)
   return frame
 }
 
@@ -1572,7 +1663,7 @@ export function encodeRelayDataFrame(
 ): string {
   const parsed = parseRelayDataFrame(frame)
   const encoded = JSON.stringify(parsed)
-  assertControlFrameSize(new TextEncoder().encode(encoded).byteLength, 'relay', limits)
+  assertControlFrameSize(utf8Length(encoded), 'relay', limits)
   return encoded
 }
 
@@ -1580,8 +1671,8 @@ export function decodeRelayDataFrame(
   data: Uint8Array | string,
   limits: ControlFrameByteLimits = {},
 ): RelayDataFrame {
-  const encoded = typeof data === 'string' ? new TextEncoder().encode(data) : data
-  assertControlFrameSize(encoded.byteLength, 'relay', limits)
+  const byteLength = typeof data === 'string' ? utf8Length(data) : data.byteLength
+  assertControlFrameSize(byteLength, 'relay', limits)
   try {
     return parseRelayDataFrame(parseWireJson(data))
   } catch {
@@ -1590,6 +1681,27 @@ export function decodeRelayDataFrame(
 }
 
 function parseRelayDataFrame(input: unknown): RelayDataFrame {
+  if (isPlainRecord(input)
+    && input.v === PROTOCOL_VERSION
+    && typeof input.id === 'string' && input.id.length > 0
+    && typeof input.type === 'string' && input.type.length > 0
+    && typeof input.timestamp === 'number' && Number.isSafeInteger(input.timestamp) && input.timestamp > 0
+    && isPlainRecord(input.payload)) {
+    let keyCount = 0
+    for (const k in input) {
+      if (Object.hasOwn(input, k)) keyCount += 1
+    }
+    if (keyCount === 5) {
+      if (input.type === 'relay') {
+        const payload = tryFastParseRelayPayload(input.payload)
+        if (payload) {
+          return { v: PROTOCOL_VERSION, id: input.id, type: 'relay', timestamp: input.timestamp, payload: payload as unknown as Record<string, unknown> }
+        }
+      } else if (input.type !== 'secure.handshake') {
+        return { v: PROTOCOL_VERSION, id: input.id, type: input.type, timestamp: input.timestamp, payload: input.payload }
+      }
+    }
+  }
   const frame = relayDataFrameSchema.parse(input)
   if (frame.type === 'relay') return { ...frame, payload: relayPayloadSchema.parse(frame.payload) }
   if (frame.type === 'secure.handshake') return { ...frame, payload: secureHandshakePayloadSchema.parse(frame.payload) }
@@ -1597,7 +1709,7 @@ function parseRelayDataFrame(input: unknown): RelayDataFrame {
 }
 
 export function encodeMessage(message: RemoteMessage): Uint8Array {
-  return encodeBinaryUpload(message) ?? encodeBinaryWorkspaceRead(message) ?? new TextEncoder().encode(JSON.stringify(message))
+  return encodeBinaryUpload(message) ?? encodeBinaryWorkspaceRead(message) ?? UTF8_ENCODER.encode(JSON.stringify(message))
 }
 
 export function decodeMessage(data: Uint8Array | string): RemoteMessage {
@@ -1607,8 +1719,9 @@ export function decodeMessage(data: Uint8Array | string): RemoteMessage {
 interface FragmentAssembly {
   total: number
   totalBytes: number
+  receivedCount: number
   receivedBytes: number
-  chunks: Uint8Array[]
+  buffer: Uint8Array
 }
 
 /**
@@ -1637,20 +1750,31 @@ export class SecureMessageCodec {
     const messageId = this.nextMessageId
     this.nextMessageId = messageId === 0xffff_ffff ? 1 : messageId + 1
     const total = Math.ceil(message.byteLength / SECURE_FRAGMENT_CHUNK_BYTES)
-    const frames: Uint8Array[] = []
+    const frames = new Array<Uint8Array>(total)
+    const totalBytes = message.byteLength
     for (let index = 0; index < total; index += 1) {
       const start = index * SECURE_FRAGMENT_CHUNK_BYTES
-      const chunk = message.subarray(start, Math.min(message.byteLength, start + SECURE_FRAGMENT_CHUNK_BYTES))
+      const chunk = message.subarray(start, Math.min(totalBytes, start + SECURE_FRAGMENT_CHUNK_BYTES))
       const frame = new Uint8Array(SECURE_FRAGMENT_HEADER_BYTES + chunk.byteLength)
-      frame.set(SECURE_FRAGMENT_MAGIC)
+      frame[0] = 0x44
+      frame[1] = 0x53
+      frame[2] = 0x48
+      frame[3] = 0x46
       frame[4] = SECURE_FRAGMENT_VERSION
-      const view = new DataView(frame.buffer)
-      view.setUint32(5, messageId)
-      view.setUint16(9, index)
-      view.setUint16(11, total)
-      view.setUint32(13, message.byteLength)
+      frame[5] = (messageId >>> 24) & 0xff
+      frame[6] = (messageId >>> 16) & 0xff
+      frame[7] = (messageId >>> 8) & 0xff
+      frame[8] = messageId & 0xff
+      frame[9] = (index >>> 8) & 0xff
+      frame[10] = index & 0xff
+      frame[11] = (total >>> 8) & 0xff
+      frame[12] = total & 0xff
+      frame[13] = (totalBytes >>> 24) & 0xff
+      frame[14] = (totalBytes >>> 16) & 0xff
+      frame[15] = (totalBytes >>> 8) & 0xff
+      frame[16] = totalBytes & 0xff
       frame.set(chunk, SECURE_FRAGMENT_HEADER_BYTES)
-      frames.push(frame)
+      frames[index] = frame
     }
     return frames
   }
@@ -1663,11 +1787,10 @@ export class SecureMessageCodec {
     if (frame.byteLength < SECURE_FRAGMENT_HEADER_BYTES || frame[4] !== SECURE_FRAGMENT_VERSION) {
       throw new Error('Secure fragment header is invalid.')
     }
-    const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength)
-    const messageId = view.getUint32(5)
-    const index = view.getUint16(9)
-    const total = view.getUint16(11)
-    const totalBytes = view.getUint32(13)
+    const messageId = ((frame[5]! << 24) | (frame[6]! << 16) | (frame[7]! << 8) | frame[8]!) >>> 0
+    const index = (frame[9]! << 8) | frame[10]!
+    const total = (frame[11]! << 8) | frame[12]!
+    const totalBytes = ((frame[13]! << 24) | (frame[14]! << 16) | (frame[15]! << 8) | frame[16]!) >>> 0
     if (messageId === 0 || total < 2 || index >= total || totalBytes <= SECURE_FRAGMENT_CHUNK_BYTES
       || totalBytes > this.messageLimit
       || total !== Math.ceil(totalBytes / SECURE_FRAGMENT_CHUNK_BYTES)) {
@@ -1688,25 +1811,20 @@ export class SecureMessageCodec {
       let reservedBytes = totalBytes
       for (const pending of this.assemblies.values()) reservedBytes += pending.totalBytes
       if (reservedBytes > MAX_SECURE_REASSEMBLY_BYTES) throw new Error('Secure reassembly budget exceeded.')
-      assembly = { total, totalBytes, receivedBytes: 0, chunks: [] }
+      assembly = { total, totalBytes, receivedCount: 0, receivedBytes: 0, buffer: new Uint8Array(totalBytes) }
       this.assemblies.set(messageId, assembly)
     }
-    if (assembly.total !== total || assembly.totalBytes !== totalBytes || index !== assembly.chunks.length) {
+    if (assembly.total !== total || assembly.totalBytes !== totalBytes || index !== assembly.receivedCount) {
       this.assemblies.delete(messageId)
       throw new Error('Secure fragment sequence is invalid.')
     }
-    assembly.chunks.push(Uint8Array.from(chunk))
+    assembly.buffer.set(chunk, assembly.receivedBytes)
     assembly.receivedBytes += chunk.byteLength
-    if (assembly.chunks.length < total) return undefined
+    assembly.receivedCount += 1
+    if (assembly.receivedCount < total) return undefined
     this.assemblies.delete(messageId)
     if (assembly.receivedBytes !== totalBytes) throw new Error('Secure message length is invalid.')
-    const message = new Uint8Array(totalBytes)
-    let offset = 0
-    for (const part of assembly.chunks) {
-      message.set(part, offset)
-      offset += part.byteLength
-    }
-    return message
+    return assembly.buffer
   }
 
   reset(): void {
@@ -1717,11 +1835,11 @@ export class SecureMessageCodec {
 }
 
 function isSecureFragment(frame: Uint8Array): boolean {
-  if (frame.byteLength < SECURE_FRAGMENT_MAGIC.byteLength) return false
-  for (let index = 0; index < SECURE_FRAGMENT_MAGIC.byteLength; index += 1) {
-    if (frame[index] !== SECURE_FRAGMENT_MAGIC[index]) return false
-  }
-  return true
+  return frame.byteLength >= 4
+    && frame[0] === 0x44
+    && frame[1] === 0x53
+    && frame[2] === 0x48
+    && frame[3] === 0x46
 }
 
 function assertControlFrameSize(bytes: number, type: ControlFrameType, limits: ControlFrameByteLimits): void {
