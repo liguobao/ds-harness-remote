@@ -65,7 +65,7 @@ import {
   TopBar,
 } from '../../ui/components'
 import { SETTINGS_DETAIL_MAX_WIDTH, useResponsiveLayout } from '../../ui/responsive'
-import { radius, spacing, type } from '../../ui/theme'
+import { radius, spacing } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { Toggle } from '../../ui/toggle'
 import { useThemedStyles } from '../../ui/use-themed-styles'
@@ -74,6 +74,7 @@ import { ModalSurface } from '../chat/modal'
 import { PluginsModal } from '../plugins-modal'
 import { BotAgentBadge, engineOfModel } from './agent-badge'
 import { BotAvatarWithBadge, RoomAvatar } from './avatar'
+import { createDsBotSettingsSharedStyles } from './ds-bot-settings-styles'
 import {
   DsBotCapabilitiesSubpage,
   DsBotComputerSubpage,
@@ -170,6 +171,7 @@ export function DsBotSettingsModal({
 }) {
   const { colors, scheme } = useTheme()
   const styles = useThemedStyles(createStyles)
+  const sharedStyles = useThemedStyles(createDsBotSettingsSharedStyles)
   const { contentMaxWidth, landscape } = useResponsiveLayout()
   const isDark = scheme === 'dark'
 
@@ -538,9 +540,9 @@ export function DsBotSettingsModal({
     if (loading || checkingPlugin) {
       return (
         <GroupCard>
-          <View style={styles.loadingCardRow}>
+          <View style={sharedStyles.loadingCardRow}>
             <ActivityIndicator size="small" color={colors.primary} />
-            <Text style={styles.mutedText}>{s.dsBotSettings.checkingPlugin}</Text>
+            <Text style={sharedStyles.mutedText}>{s.dsBotSettings.checkingPlugin}</Text>
           </View>
         </GroupCard>
       )
@@ -714,10 +716,10 @@ export function DsBotSettingsModal({
 
                   <GroupCard style={{ padding: 15, gap: 10 }}>
                     <View>
-                      <Text style={styles.rowTitle}>{s.dsBotSettings.backgroundAfter}</Text>
-                      <Text style={styles.rowSub}>{s.dsBotSettings.backgroundAfterDetail}</Text>
+                      <Text style={sharedStyles.rowTitle}>{s.dsBotSettings.backgroundAfter}</Text>
+                      <Text style={sharedStyles.rowSub}>{s.dsBotSettings.backgroundAfterDetail}</Text>
                     </View>
-                    <View style={[styles.inlinePills, { flexWrap: 'wrap' }]}>
+                    <View style={[sharedStyles.inlinePills, { flexWrap: 'wrap' }]}>
                       {([
                         [0, s.dsBotSettings.off],
                         [30, '30s'],
@@ -731,9 +733,9 @@ export function DsBotSettingsModal({
                             key={sec}
                             disabled={!isLiveState}
                             onPress={() => void setPref({ backgroundAfterSec: sec === 0 ? null : sec })}
-                            style={[styles.smallPill, on && styles.smallPillActive]}
+                            style={[sharedStyles.smallPill, on && sharedStyles.smallPillActive]}
                           >
-                            <Text style={[styles.smallPillText, on && styles.smallPillTextActive]}>{label}</Text>
+                            <Text style={[sharedStyles.smallPillText, on && sharedStyles.smallPillTextActive]}>{label}</Text>
                           </Pressable>
                         )
                       })}
@@ -838,8 +840,8 @@ export function DsBotSettingsModal({
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                             <BotAgentBadge engine={pid} size={22} />
                             <View style={{ flex: 1 }}>
-                              <Text style={styles.rowTitle}>{pname}</Text>
-                              <Text style={styles.rowSub}>
+                              <Text style={sharedStyles.rowTitle}>{pname}</Text>
+                              <Text style={sharedStyles.rowSub}>
                                 {`${s.dsBotSettings.modelsCount(pmodels.length)} · ${configured ? s.dsBotSettings.keyConfigured : s.dsBotSettings.apiKeyRequired}`}
                               </Text>
                             </View>
@@ -849,8 +851,8 @@ export function DsBotSettingsModal({
                               {pmodels.slice(0, 12).map(m => {
                                 const mname = text(m.name) || text(m.id) || text(m.ref)
                                 return (
-                                  <View key={mname} style={styles.tagChip}>
-                                    <Text style={styles.tagChipText}>{mname}</Text>
+                                  <View key={mname} style={sharedStyles.tagChip}>
+                                    <Text style={sharedStyles.tagChipText}>{mname}</Text>
                                   </View>
                                 )
                               })}
@@ -901,7 +903,7 @@ export function DsBotSettingsModal({
               {/* 3. 本地 Agent (Local Agents) */}
               {subpage === 'local-agents' && (
                 <>
-                  <Text style={styles.helperNote}>
+                  <Text style={sharedStyles.helperNote}>
                     {s.dsBotSettings.localAgentsNote}
                   </Text>
 
@@ -991,10 +993,10 @@ export function DsBotSettingsModal({
                   <GroupCard style={{ padding: 15, gap: 10 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.rowTitle}>{s.bots.botAnimation}</Text>
-                        <Text style={styles.rowSub}>{s.dsBotSettings.motionDetail}</Text>
+                        <Text style={sharedStyles.rowTitle}>{s.bots.botAnimation}</Text>
+                        <Text style={sharedStyles.rowSub}>{s.dsBotSettings.motionDetail}</Text>
                       </View>
-                      <View style={styles.inlinePills}>
+                      <View style={sharedStyles.inlinePills}>
                         {([
                           ['lively', s.bots.animLively],
                           ['normal', s.bots.animNormal],
@@ -1006,9 +1008,9 @@ export function DsBotSettingsModal({
                               key={id}
                               disabled={!isLiveState}
                               onPress={() => void setPref({ motion: id })}
-                              style={[styles.smallPill, on && styles.smallPillActive]}
+                              style={[sharedStyles.smallPill, on && sharedStyles.smallPillActive]}
                             >
-                              <Text style={[styles.smallPillText, on && styles.smallPillTextActive]}>{label}</Text>
+                              <Text style={[sharedStyles.smallPillText, on && sharedStyles.smallPillTextActive]}>{label}</Text>
                             </Pressable>
                           )
                         })}
@@ -1023,13 +1025,13 @@ export function DsBotSettingsModal({
                         disabled={!isLiveState}
                         onPress={() => setEditorTarget({ kind: 'bot' })}
                         style={({ pressed }) => [
-                          styles.inlineCreateBtn,
+                          sharedStyles.inlineCreateBtn,
                           !isLiveState && { opacity: 0.45 },
                           pressed && { opacity: 0.75 },
                         ]}
                       >
                         <Plus size={15} color={colors.ink} />
-                        <Text style={styles.inlineCreateBtnText}>{s.bots.newBot}</Text>
+                        <Text style={sharedStyles.inlineCreateBtnText}>{s.bots.newBot}</Text>
                       </Pressable>
                     }
                   >
@@ -1042,7 +1044,7 @@ export function DsBotSettingsModal({
                         key={bot.id}
                         style={[
                           styles.botListRow,
-                          idx > 0 && styles.topHairline,
+                          idx > 0 && sharedStyles.topHairline,
                         ]}
                       >
                         <Pressable
@@ -1061,9 +1063,9 @@ export function DsBotSettingsModal({
                           />
                           <View style={{ flex: 1, minWidth: 0 }}>
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                              <Text style={styles.rowTitle} numberOfLines={1}>{bot.name}</Text>
+                              <Text style={sharedStyles.rowTitle} numberOfLines={1}>{bot.name}</Text>
                               {Boolean(bot.role) && (
-                                <Text style={styles.rowSub} numberOfLines={1}>{bot.role}</Text>
+                                <Text style={sharedStyles.rowSub} numberOfLines={1}>{bot.role}</Text>
                               )}
                               {(bot.main || bot.id === effectiveState.mainBotId) && (
                                 <View style={[styles.statusBadge, styles.statusBadgeReady]}>
@@ -1076,7 +1078,7 @@ export function DsBotSettingsModal({
                                 </View>
                               )}
                             </View>
-                            <Text style={styles.rowSub} numberOfLines={1}>
+                            <Text style={sharedStyles.rowSub} numberOfLines={1}>
                               {bot.instructions || (bot.model || effectiveState.defaultModel) || s.dsBotSettings.botCardHint}
                             </Text>
                           </View>
@@ -1126,13 +1128,13 @@ export function DsBotSettingsModal({
                         disabled={!isLiveState || effectiveState.bots.length < 2}
                         onPress={() => setEditorTarget({ kind: 'room' })}
                         style={({ pressed }) => [
-                          styles.inlineCreateBtn,
+                          sharedStyles.inlineCreateBtn,
                           (!isLiveState || effectiveState.bots.length < 2) && { opacity: 0.45 },
                           pressed && { opacity: 0.75 },
                         ]}
                       >
                         <Plus size={15} color={colors.ink} />
-                        <Text style={styles.inlineCreateBtnText}>{s.bots.newGroup}</Text>
+                        <Text style={sharedStyles.inlineCreateBtnText}>{s.bots.newGroup}</Text>
                       </Pressable>
                     }
                   >
@@ -1141,9 +1143,9 @@ export function DsBotSettingsModal({
 
                   <GroupCard>
                     {effectiveState.rooms.length === 0 ? (
-                      <View style={styles.emptyCardBox}>
-                        <Text style={styles.rowTitle}>{s.dsBotSettings.noGroups}</Text>
-                        <Text style={styles.mutedText}>{s.dsBotSettings.noGroupsHint}</Text>
+                      <View style={sharedStyles.emptyCardBox}>
+                        <Text style={sharedStyles.rowTitle}>{s.dsBotSettings.noGroups}</Text>
+                        <Text style={sharedStyles.mutedText}>{s.dsBotSettings.noGroupsHint}</Text>
                       </View>
                     ) : (
                       effectiveState.rooms.map((room, idx) => {
@@ -1155,7 +1157,7 @@ export function DsBotSettingsModal({
                             key={room.id}
                             style={[
                               styles.botListRow,
-                              idx > 0 && styles.topHairline,
+                              idx > 0 && sharedStyles.topHairline,
                             ]}
                           >
                             <Pressable
@@ -1173,12 +1175,12 @@ export function DsBotSettingsModal({
                                 size={36}
                               />
                               <View style={{ flex: 1, minWidth: 0 }}>
-                                <Text style={styles.rowTitle} numberOfLines={1}>{room.name}</Text>
-                                <Text style={styles.rowSub} numberOfLines={1}>
+                                <Text style={sharedStyles.rowTitle} numberOfLines={1}>{room.name}</Text>
+                                <Text style={sharedStyles.rowSub} numberOfLines={1}>
                                   {memberNames || `${room.members.length} ${s.bots.members}`}
                                 </Text>
                               </View>
-                              <Text style={styles.rowSub}>{s.dsBotSettings.membersCount(room.members.length)}</Text>
+                              <Text style={sharedStyles.rowSub}>{s.dsBotSettings.membersCount(room.members.length)}</Text>
                               <ChevronRight size={18} color={colors.subtle} />
                             </Pressable>
                             {isLiveState && !effectiveState.readOnly && (
@@ -1288,7 +1290,7 @@ export function DsBotSettingsModal({
             <ModalSurface onClose={() => setMainBotPickerOpen(false)}>
               <View style={{ gap: 10 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <Text style={styles.sheetTitle}>{s.dsBotSettings.chooseMainBot}</Text>
+                  <Text style={sharedStyles.sheetTitle}>{s.dsBotSettings.chooseMainBot}</Text>
                   <IconButton label={s.common.close} icon={X} onPress={() => setMainBotPickerOpen(false)} />
                 </View>
                 <GroupCard>
@@ -1332,7 +1334,7 @@ export function DsBotSettingsModal({
             <ModalSurface onClose={() => setDefaultModelPickerOpen(false)}>
               <View style={{ gap: 10 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <Text style={styles.sheetTitle}>{s.bots.defaultModel}</Text>
+                  <Text style={sharedStyles.sheetTitle}>{s.bots.defaultModel}</Text>
                   <IconButton label={s.common.close} icon={X} onPress={() => setDefaultModelPickerOpen(false)} />
                 </View>
                 <ScrollView style={{ maxHeight: 380 }}>
@@ -1381,7 +1383,7 @@ export function DsBotSettingsModal({
             <ModalSurface onClose={() => setApprovalModelPickerOpen(false)}>
               <View style={{ gap: 10 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <Text style={styles.sheetTitle}>{s.dsBotSettings.approvalModel}</Text>
+                  <Text style={sharedStyles.sheetTitle}>{s.dsBotSettings.approvalModel}</Text>
                   <IconButton label={s.common.close} icon={X} onPress={() => setApprovalModelPickerOpen(false)} />
                 </View>
                 <ScrollView style={{ maxHeight: 380 }}>
@@ -1491,68 +1493,6 @@ const createStyles = (colors: ThemeColors) =>
     subpageColumn: {
       gap: spacing.sm,
     },
-    loadingCardRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 10,
-      paddingVertical: 20,
-      paddingHorizontal: 16,
-    },
-    rowTitle: {
-      ...type.bodyStrong,
-      fontSize: 15,
-      color: colors.ink,
-    },
-    rowSub: {
-      ...type.small,
-      fontSize: 12.5,
-      color: colors.muted,
-      marginTop: 2,
-    },
-    topHairline: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.separator,
-    },
-    inlinePills: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-    },
-    smallPill: {
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-      borderRadius: radius.pill,
-      backgroundColor: colors.grouped,
-    },
-    smallPillActive: {
-      backgroundColor: colors.primary,
-    },
-    smallPillText: {
-      fontSize: 12.5,
-      fontWeight: '500',
-      color: colors.ink,
-    },
-    smallPillTextActive: {
-      color: colors.onPrimary ?? colors.white,
-      fontWeight: '600',
-    },
-    inlineCreateBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 5,
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-      borderRadius: radius.lg,
-      backgroundColor: colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
-    },
-    inlineCreateBtnText: {
-      fontSize: 13,
-      fontWeight: '600',
-      color: colors.ink,
-    },
     botListRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -1589,16 +1529,6 @@ const createStyles = (colors: ThemeColors) =>
     rowDeleteBtnPressed: {
       backgroundColor: colors.surfaceStrong,
     },
-    tagChip: {
-      paddingHorizontal: 9,
-      paddingVertical: 4,
-      borderRadius: 8,
-      backgroundColor: colors.grouped,
-    },
-    tagChipText: {
-      fontSize: 12,
-      color: colors.ink,
-    },
     statusBadge: {
       paddingHorizontal: 8,
       paddingVertical: 3,
@@ -1612,29 +1542,6 @@ const createStyles = (colors: ThemeColors) =>
       fontSize: 11.5,
       fontWeight: '600',
       color: colors.muted,
-    },
-    emptyCardBox: {
-      paddingVertical: 24,
-      paddingHorizontal: 16,
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 4,
-    },
-    mutedText: {
-      fontSize: 13.5,
-      color: colors.muted,
-      textAlign: 'center',
-    },
-    helperNote: {
-      fontSize: 13,
-      lineHeight: 19,
-      color: colors.muted,
-      paddingHorizontal: 4,
-    },
-    sheetTitle: {
-      ...type.heading,
-      fontSize: 18,
-      color: colors.ink,
     },
     errorBanner: {
       fontSize: 13.5,
