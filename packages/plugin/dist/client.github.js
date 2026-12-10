@@ -2193,9 +2193,8 @@ If a code was sent, recover the original submission without changing it.`,
     codexVirtualSessions: "Sessions",
     // model-sharing strings, appended after upstream's last key.
     modelSharing: "Model sharing",
-    modelSharingHint: "Share locally configured models with other devices. Sharing requires remote control to be enabled.",
+    modelSharingHint: "Share locally configured models with other devices.",
     modelShareBorrowing: "Borrow models",
-    modelShareBorrowingHint: "Borrowed models appear in your model picker.",
     modelShareEnableLending: "Enable model sharing",
     modelShareSharedModels: "Shared models",
     modelShareAddModel: "Add model",
@@ -2211,7 +2210,6 @@ If a code was sent, recover the original submission without changing it.`,
     modelShareDevice: "Device",
     modelShareMaxConcurrent: "Max concurrent requests (1-32)",
     modelShareDisplayName: "Display name",
-    modelShareSaved: "Model sharing settings saved.",
     modelShareSelectProvider: "Select a provider",
     modelShareSelectModels: "Select a local model",
     modelShareBorrowFrom: "Borrow from {name}",
@@ -2641,9 +2639,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     codexVirtualSessions: "Sessions",
     // model-sharing strings, appended after upstream's last key.
     modelSharing: "\u6A21\u578B\u5171\u4EAB",
-    modelSharingHint: "\u4E0E\u5176\u4ED6\u8BBE\u5907\u5171\u4EAB\u672C\u673A\u6A21\u578B\u3002\u5171\u4EAB\u9700\u8981\u5F00\u542F\u300C\u5141\u8BB8\u63A7\u5236\u672C\u673A\u300D\u3002",
+    modelSharingHint: "\u4E0E\u5176\u4ED6\u8BBE\u5907\u5171\u4EAB\u672C\u673A\u6A21\u578B\u3002",
     modelShareBorrowing: "\u501F\u7528\u6A21\u578B",
-    modelShareBorrowingHint: "\u501F\u5230\u7684\u6A21\u578B\u4F1A\u51FA\u73B0\u5728\u672C\u673A\u7684\u6A21\u578B\u9009\u62E9\u5668\u4E2D\u3002",
     modelShareEnableLending: "\u542F\u7528\u6A21\u578B\u5171\u4EAB",
     modelShareSharedModels: "\u5171\u4EAB\u6A21\u578B",
     modelShareAddModel: "\u6DFB\u52A0\u6A21\u578B",
@@ -2659,7 +2656,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareDevice: "\u8BBE\u5907",
     modelShareMaxConcurrent: "\u6700\u5927\u5E76\u53D1\u6570\uFF081-32\uFF09",
     modelShareDisplayName: "\u663E\u793A\u540D\u79F0",
-    modelShareSaved: "\u6A21\u578B\u5171\u4EAB\u8BBE\u7F6E\u5DF2\u4FDD\u5B58\u3002",
     modelShareSelectProvider: "\u9009\u62E9\u63D0\u4F9B\u5546",
     modelShareSelectModels: "\u9009\u62E9\u672C\u673A\u6A21\u578B",
     modelShareBorrowFrom: "\u501F\u7528\u81EA {name}",
@@ -3089,9 +3085,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     codexVirtualSessions: "\u0421\u0435\u0441\u0441\u0438\u0438",
     // model-sharing strings, appended after upstream's last key.
     modelSharing: "\u041E\u0431\u043C\u0435\u043D \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438",
-    modelSharingHint: "\u0414\u0435\u043B\u0438\u0442\u0435\u0441\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u043C\u0438 \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438 \u0441 \u0434\u0440\u0443\u0433\u0438\u043C\u0438 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430\u043C\u0438. \u0414\u043B\u044F \u043E\u0431\u0449\u0435\u0433\u043E \u0434\u043E\u0441\u0442\u0443\u043F\u0430 \u043D\u0443\u0436\u043D\u043E \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u043E\u0435 \u0443\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435.",
+    modelSharingHint: "\u0414\u0435\u043B\u0438\u0442\u0435\u0441\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u043C\u0438 \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438 \u0441 \u0434\u0440\u0443\u0433\u0438\u043C\u0438 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430\u043C\u0438.",
     modelShareBorrowing: "\u0417\u0430\u0438\u043C\u0441\u0442\u0432\u043E\u0432\u0430\u043D\u0438\u0435 \u043C\u043E\u0434\u0435\u043B\u0435\u0439",
-    modelShareBorrowingHint: "\u041C\u043E\u0434\u0435\u043B\u0438 \u0441 \u0434\u0440\u0443\u0433\u0438\u0445 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432 \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u0432 \u0432\u0430\u0448\u0435\u043C \u0432\u044B\u0431\u043E\u0440\u0435 \u043C\u043E\u0434\u0435\u043B\u0435\u0439.",
     modelShareEnableLending: "\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u043E\u0431\u0449\u0438\u0439 \u0434\u043E\u0441\u0442\u0443\u043F \u043A \u043C\u043E\u0434\u0435\u043B\u044F\u043C",
     modelShareSharedModels: "\u041E\u0431\u0449\u0438\u0435 \u043C\u043E\u0434\u0435\u043B\u0438",
     modelShareAddModel: "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043C\u043E\u0434\u0435\u043B\u044C",
@@ -3107,7 +3102,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareDevice: "\u0423\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E",
     modelShareMaxConcurrent: "\u041C\u0430\u043A\u0441\u0438\u043C\u0443\u043C \u043E\u0434\u043D\u043E\u0432\u0440\u0435\u043C\u0435\u043D\u043D\u044B\u0445 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 (1-32)",
     modelShareDisplayName: "\u041E\u0442\u043E\u0431\u0440\u0430\u0436\u0430\u0435\u043C\u043E\u0435 \u0438\u043C\u044F",
-    modelShareSaved: "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043E\u0431\u043C\u0435\u043D\u0430 \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u044B.",
     modelShareSelectProvider: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u0430",
     modelShareSelectModels: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0443\u044E \u043C\u043E\u0434\u0435\u043B\u044C",
     modelShareBorrowFrom: "\u0417\u0430\u0438\u043C\u0441\u0442\u0432\u043E\u0432\u0430\u0442\u044C \u0438\u0437 {name}",
@@ -3537,9 +3531,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     codexVirtualSessions: "\u0421\u0435\u0441\u0456\u0457",
     // model-sharing strings, appended after upstream's last key.
     modelSharing: "\u041C\u043E\u0434\u0435\u043B\u044C\u043D\u0438\u0439 \u043E\u0431\u043C\u0456\u043D",
-    modelSharingHint: "\u0414\u0456\u043B\u0456\u0442\u044C\u0441\u044F \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0438\u043C\u0438 \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438 \u0437 \u0456\u043D\u0448\u0438\u043C\u0438 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u044F\u043C\u0438. \u0414\u043B\u044F \u0441\u043F\u0456\u043B\u044C\u043D\u043E\u0433\u043E \u0434\u043E\u0441\u0442\u0443\u043F\u0443 \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u043E \u0432\u0432\u0456\u043C\u043A\u043D\u0443\u0442\u0438 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0435 \u043A\u0435\u0440\u0443\u0432\u0430\u043D\u043D\u044F.",
+    modelSharingHint: "\u0414\u0456\u043B\u0456\u0442\u044C\u0441\u044F \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0438\u043C\u0438 \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438 \u0437 \u0456\u043D\u0448\u0438\u043C\u0438 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u044F\u043C\u0438.",
     modelShareBorrowing: "\u041F\u043E\u0437\u0438\u0447\u0430\u043D\u043D\u044F \u043C\u043E\u0434\u0435\u043B\u0435\u0439",
-    modelShareBorrowingHint: "\u041C\u043E\u0434\u0435\u043B\u0456 \u0437 \u0456\u043D\u0448\u0438\u0445 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0457\u0432 \u0437\u2019\u044F\u0432\u043B\u044F\u0442\u044C\u0441\u044F \u0443 \u0432\u0430\u0448\u043E\u043C\u0443 \u0432\u0438\u0431\u043E\u0440\u0456 \u043C\u043E\u0434\u0435\u043B\u0435\u0439.",
     modelShareEnableLending: "\u0423\u0432\u0456\u043C\u043A\u043D\u0443\u0442\u0438 \u0441\u043F\u0456\u043B\u044C\u043D\u0438\u0439 \u0434\u043E\u0441\u0442\u0443\u043F \u0434\u043E \u043C\u043E\u0434\u0435\u043B\u0435\u0439",
     modelShareSharedModels: "\u0421\u043F\u0456\u043B\u044C\u043D\u0456 \u043C\u043E\u0434\u0435\u043B\u0456",
     modelShareAddModel: "\u0414\u043E\u0434\u0430\u0442\u0438 \u043C\u043E\u0434\u0435\u043B\u044C",
@@ -3555,7 +3548,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     modelShareDevice: "\u041F\u0440\u0438\u0441\u0442\u0440\u0456\u0439",
     modelShareMaxConcurrent: "\u041C\u0430\u043A\u0441\u0438\u043C\u0443\u043C \u043E\u0434\u043D\u043E\u0447\u0430\u0441\u043D\u0438\u0445 \u0437\u0430\u043F\u0438\u0442\u0456\u0432 (1-32)",
     modelShareDisplayName: "\u041F\u043E\u043A\u0430\u0437\u0430\u043D\u0430 \u043D\u0430\u0437\u0432\u0430",
-    modelShareSaved: "\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u043C\u043E\u0434\u0435\u043B\u044C\u043E\u0432\u043E\u0433\u043E \u043E\u0431\u043C\u0456\u043D\u0443 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E.",
     modelShareSelectProvider: "\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u0430",
     modelShareSelectModels: "\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0443 \u043C\u043E\u0434\u0435\u043B\u044C",
     modelShareBorrowFrom: "\u041F\u043E\u0437\u0438\u0447\u0430\u0442\u0438 \u0437 {name}",
@@ -4512,7 +4504,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   }
   function createModelSharingSection(React) {
     return function(props) {
-      let { control, t, available = !0 } = props, [view, setView] = React.useState(void 0), [selectedModel, setSelectedModel] = React.useState(""), [busy, setBusy] = React.useState(!1), [error, setError] = React.useState(void 0), [notice, setNotice] = React.useState(void 0), [concurrencyDraft, setConcurrencyDraft] = React.useState(void 0), [nameDrafts, setNameDrafts] = React.useState({}), viewRef = React.useRef(void 0), queueRef = React.useRef(Promise.resolve()), applyView = (next) => {
+      let { control, t, available = !0 } = props, [view, setView] = React.useState(void 0), [selectedModel, setSelectedModel] = React.useState(""), [busy, setBusy] = React.useState(!1), [error, setError] = React.useState(void 0), [concurrencyDraft, setConcurrencyDraft] = React.useState(void 0), [nameDrafts, setNameDrafts] = React.useState({}), viewRef = React.useRef(void 0), queueRef = React.useRef(Promise.resolve()), applyView = (next) => {
         viewRef.current = next, setView(next), setConcurrencyDraft(void 0), setNameDrafts({});
       }, load = React.useCallback(async () => {
         setError(void 0);
@@ -4528,10 +4520,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       let enqueue = React.useCallback((mutate) => {
         let current = viewRef.current;
         if (current === void 0 || !current.writable || !available) return;
-        setBusy(!0), setNotice(void 0), setError(void 0), queueRef.current = queueRef.current.then(async () => {
+        setBusy(!0), setError(void 0), queueRef.current = queueRef.current.then(async () => {
           try {
             let expected = viewRef.current?.store ?? current.store, next = mutate(expected), result = await control("modelshare.set", { store: next, expected });
-            applyView(result), setNotice(t("modelShareSaved"));
+            applyView(result);
           } catch (reason) {
             setError(messageOf(reason, t));
           }
@@ -4567,12 +4559,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       if (view === void 0)
         return React.createElement(
           "div",
-          { className: "dshRemoteAuthorizationSetting dshRemoteModelShareSetting" },
+          { className: "dshRemoteModelShareSetting" },
           React.createElement(
             "div",
             null,
             React.createElement("strong", null, t("modelSharing")),
-            React.createElement("p", null, error ?? t("modelShareNotLoaded"))
+            React.createElement("p", { className: "dshRemoteAcpDiag" }, error ?? t("modelShareNotLoaded"))
           )
         );
       let { host, borrower } = view.store, disabled = busy || !view.writable || !available, localModels = new Map(view.localProviders.flatMap((provider) => provider.models.map((model) => [
@@ -4646,8 +4638,21 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                   className: "dshRemoteAcpRemoveBtn",
                   disabled,
                   "aria-label": `${t("modelShareRemove")} \xB7 ${name}`,
+                  title: t("modelShareRemove"),
                   onClick: () => changeSharedModels(route, !1)
-                }, t("modelShareRemove"))
+                }, React.createElement("svg", {
+                  width: 16,
+                  height: 16,
+                  viewBox: "0 0 24 24",
+                  fill: "none",
+                  stroke: "currentColor",
+                  strokeWidth: 1.5,
+                  strokeLinecap: "round",
+                  strokeLinejoin: "round",
+                  "aria-hidden": !0
+                }, React.createElement("path", {
+                  d: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7"
+                })))
               );
             })
           ),
@@ -4671,7 +4676,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               onClick: () => {
                 changeSharedModels(selection, !0), setSelectedModel("");
               }
-            }, t("modelShareAddModel"))
+            }, React.createElement("span", { "aria-hidden": !0 }, "+"), t("modelShareAddModel"))
           )
         ),
         React.createElement(
@@ -4772,7 +4777,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         { className: "dshRemoteModelShareSections" },
         React.createElement(
           "details",
-          { className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting" },
+          { className: "dshRemoteModelShareSetting dshRemoteAcpSetting" },
           React.createElement(
             "summary",
             null,
@@ -4792,15 +4797,14 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         ),
         React.createElement(
           "details",
-          { className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting" },
+          { className: "dshRemoteModelShareSetting dshRemoteAcpSetting" },
           React.createElement(
             "summary",
             null,
             React.createElement(
               "div",
               { className: "dshRemoteAcpSummaryText" },
-              React.createElement("strong", null, t("modelShareBorrowing")),
-              React.createElement("p", null, t("modelShareBorrowingHint"))
+              React.createElement("strong", null, t("modelShareBorrowing"))
             ),
             React.createElement(
               "span",
@@ -4815,12 +4819,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           ),
           borrowingRows
         ),
-        error !== void 0 ? React.createElement("p", { className: "dshRemoteError", role: "alert" }, error) : null,
-        notice !== void 0 ? React.createElement("p", {
-          className: "dshRemoteNotice",
-          role: "status",
-          "aria-live": "polite"
-        }, notice) : null
+        error !== void 0 ? React.createElement("p", { className: "dshRemoteError", role: "alert" }, error) : null
       );
     };
   }
@@ -6168,7 +6167,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       // this selector only adds the select / number controls it introduces.
       ".dshRemoteAcpAddInputs select,.dshRemoteAcpRowActions input[type=number]{box-sizing:border-box;min-width:0;height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);padding:0 10px;font:inherit;font-size:12px}.dshRemoteAcpAddInputs select:focus-visible,.dshRemoteAcpRowActions input[type=number]:focus-visible{border-color:var(--dsw-alias-brand-primary);outline:none}.dshRemoteAcpRowActions input[type=number]{width:72px;text-align:center}",
       ".dshRemoteAcpDiag{margin:0;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}.dshRemoteAcpAddTrigger{margin-top:6px;margin-left:8px;align-self:flex-start;color:var(--dsw-alias-label-tertiary)}.dshRemoteAcpAddTrigger:hover:not(:disabled){color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteAcpAddForm{margin-top:8px;padding:12px 0 2px 16px;border-top:1px solid var(--dsw-alias-border-l3)}.dshRemoteAcpAddInputs{display:grid;grid-template-columns:minmax(90px,.85fr) minmax(130px,1.15fr) minmax(90px,.9fr) auto auto;gap:8px;align-items:center}.dshRemoteAcpAddInputs input{box-sizing:border-box;width:100%;min-width:0;height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);padding:0 10px;font:inherit;font-size:12px}.dshRemoteAcpAddInputs input:focus-visible{border-color:var(--dsw-alias-brand-primary);outline:none}.dshRemoteAcpAddInputs button{box-sizing:border-box;height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);padding:0 12px;cursor:pointer;font:inherit;font-size:12px;font-weight:500;white-space:nowrap;transition:border-color .15s,background .15s}.dshRemoteAcpAddInputs button.isGhost{border-color:transparent;color:var(--dsw-alias-label-tertiary)}.dshRemoteAcpAddInputs button:hover:not(:disabled){border-color:var(--dsw-alias-label-dimmed);background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteAcpAddInputs button.isGhost:hover:not(:disabled){border-color:transparent;color:var(--dsw-alias-label-primary)}.dshRemoteAcpAddInputs button:disabled{opacity:.45;cursor:default}@media(prefers-reduced-motion:reduce){.dshRemoteAcpChevron{transition:none}}",
-      ".dshRemoteModelShareSwitch{display:flex;align-items:center;justify-content:space-between;gap:8px}.dshRemoteModelShareAdd{grid-template-columns:minmax(0,1fr) auto}.dshRemoteModelShareList{display:grid;gap:8px;padding:0;margin:4px 0;list-style:none}.dshRemoteModelShareRow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:center;gap:8px;font-size:13px}.dshRemoteModelShareRow>span{overflow-wrap:anywhere}.dshRemoteModelShareRow input{box-sizing:border-box;min-width:0;width:100%;height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);padding:0 8px;font:inherit}.dshRemoteModelShareRow input::placeholder{color:var(--dsw-alias-label-secondary)}@media(max-width:460px){.dshRemoteModelShareRow{grid-template-columns:minmax(0,1fr) auto}.dshRemoteModelShareRow>span{grid-column:1/-1}}",
+      ".dshRemoteModelShareSections{display:grid;gap:8px;padding:8px 0}.dshRemoteModelShareSetting{box-sizing:border-box;padding:12px 16px;border-radius:14px;background:var(--dsw-alias-bg-layer-2)}.dshRemoteModelShareSetting strong{font-size:13px;font-weight:500}.dshRemoteModelShareSetting .dshRemoteAcpList{padding-left:0}.dshRemoteModelShareSetting>summary{border-radius:4px}.dshRemoteModelShareSetting>summary:focus-visible,.dshRemoteModelShareRow input:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}.dshRemoteModelShareSetting .dshRemoteAcpRowMain{grid-template-columns:minmax(0,1fr) auto;column-gap:8px}",
+      ".dshRemoteModelShareSwitch{display:flex;align-items:center;justify-content:space-between;gap:8px}.dshRemoteModelShareAdd{grid-template-columns:minmax(0,1fr) auto;margin-top:4px}.dshRemoteModelShareAdd button{display:inline-flex;align-items:center;gap:6px}.dshRemoteModelShareAdd button span{font-size:16px;line-height:1}.dshRemoteModelShareList{display:grid;gap:8px;padding:0;margin:4px 0;list-style:none}.dshRemoteModelShareRow{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;font-size:13px}.dshRemoteModelShareRow>span,.dshRemoteModelShareRow input,.dshRemoteModelShareAdd select,.dshRemoteModelShareSetting input[type=number]{box-sizing:border-box;min-width:0;min-height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:9px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);padding:0 10px}.dshRemoteModelShareRow>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:30px}.dshRemoteModelShareRow input{width:100%;font:inherit}.dshRemoteModelShareRow input::placeholder{color:var(--dsw-alias-label-secondary)}@media(max-width:460px){.dshRemoteModelShareRow{grid-template-columns:minmax(0,1fr) auto}.dshRemoteModelShareRow>span{grid-column:1/-1}}",
       ".dshRemoteCancelWorkspace{min-height:36px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:6px 0;cursor:pointer}.dshRemoteCancelWorkspace:hover:not(:disabled){color:var(--dsw-alias-label-primary);text-decoration:underline}.dshRemoteCancelWorkspace:disabled{opacity:.5;cursor:default}",
       ".dshRemoteHostLoading{display:flex;align-items:center;justify-content:center;gap:8px;position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;color:var(--dsw-alias-label-secondary)}",
       '.dshRemoteHostList{display:flex;flex-direction:column;border-top:1px solid var(--dsw-alias-border-l2);max-height:296px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}.dshRemoteHostList.isCollapsed{max-height:none;overflow-y:visible}.dshRemoteHostList>button{min-height:58px;flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:16px;text-align:left;border:0;border-bottom:1px solid var(--dsw-alias-border-l2);background:transparent;padding:10px 20px 10px 4px;cursor:pointer}.dshRemoteHostList>button:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteHostList>button:disabled{opacity:.5;cursor:default}.dshRemoteHostList>button[aria-current="true"]{background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteHostList>button>span{min-width:0;display:flex;flex-direction:column;gap:3px}.dshRemoteHostList>button strong{font-size:14px;font-weight:500}.dshRemoteHostList small{color:var(--dsw-alias-label-secondary);font-size:12px}',

@@ -65,7 +65,6 @@ export function createModelSharingSection(React: ClientReact) {
     const [selectedModel, setSelectedModel] = React.useState('')
     const [busy, setBusy] = React.useState(false)
     const [error, setError] = React.useState<string | undefined>(undefined)
-    const [notice, setNotice] = React.useState<string | undefined>(undefined)
     const [concurrencyDraft, setConcurrencyDraft] = React.useState<string | undefined>(undefined)
     // Renames are typed one route at a time. Keeping the in-flight text here
     // (rather than writing every keystroke) means the caret never jumps while
@@ -106,7 +105,6 @@ export function createModelSharingSection(React: ClientReact) {
       const current = viewRef.current
       if (current === undefined || !current.writable || !available) return
       setBusy(true)
-      setNotice(undefined)
       setError(undefined)
       queueRef.current = queueRef.current.then(async () => {
         try {
@@ -114,7 +112,6 @@ export function createModelSharingSection(React: ClientReact) {
           const next = mutate(expected)
           const result = await control<ModelShareView>('modelshare.set', { store: next, expected })
           applyView(result)
-          setNotice(t('modelShareSaved'))
         } catch (reason) {
           setError(messageOf(reason, t))
         }
@@ -164,10 +161,10 @@ export function createModelSharingSection(React: ClientReact) {
     }
 
     if (view === undefined) {
-      return React.createElement('div', { className: 'dshRemoteAuthorizationSetting dshRemoteModelShareSetting' },
+      return React.createElement('div', { className: 'dshRemoteModelShareSetting' },
         React.createElement('div', null,
           React.createElement('strong', null, t('modelSharing')),
-          React.createElement('p', null, error ?? t('modelShareNotLoaded')),
+          React.createElement('p', { className: 'dshRemoteAcpDiag' }, error ?? t('modelShareNotLoaded')),
         ),
       )
     }
@@ -252,8 +249,21 @@ export function createModelSharingSection(React: ClientReact) {
                   className: 'dshRemoteAcpRemoveBtn',
                   disabled,
                   'aria-label': `${t('modelShareRemove')} · ${name}`,
+                  title: t('modelShareRemove'),
                   onClick: () => changeSharedModels(route, false),
-                }, t('modelShareRemove')),
+                }, React.createElement('svg', {
+                  width: 16,
+                  height: 16,
+                  viewBox: '0 0 24 24',
+                  fill: 'none',
+                  stroke: 'currentColor',
+                  strokeWidth: 1.5,
+                  strokeLinecap: 'round',
+                  strokeLinejoin: 'round',
+                  'aria-hidden': true,
+                }, React.createElement('path', {
+                  d: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7',
+                }))),
               )
             }),
           ),
@@ -279,7 +289,7 @@ export function createModelSharingSection(React: ClientReact) {
                 changeSharedModels(selection, true)
                 setSelectedModel('')
               },
-            }, t('modelShareAddModel')),
+            }, React.createElement('span', { 'aria-hidden': true }, '+'), t('modelShareAddModel')),
           ),
       ),
       React.createElement('div', { className: 'dshRemoteAcpRow' },
@@ -380,7 +390,7 @@ export function createModelSharingSection(React: ClientReact) {
     )
 
     return React.createElement('div', { className: 'dshRemoteModelShareSections' },
-      React.createElement('details', { className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting' },
+      React.createElement('details', { className: 'dshRemoteModelShareSetting dshRemoteAcpSetting' },
         React.createElement('summary', null,
           React.createElement('div', { className: 'dshRemoteAcpSummaryText' },
             React.createElement('strong', null, t('modelSharing')),
@@ -392,11 +402,10 @@ export function createModelSharingSection(React: ClientReact) {
         ),
         lendingRows,
       ),
-      React.createElement('details', { className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting' },
+      React.createElement('details', { className: 'dshRemoteModelShareSetting dshRemoteAcpSetting' },
         React.createElement('summary', null,
           React.createElement('div', { className: 'dshRemoteAcpSummaryText' },
             React.createElement('strong', null, t('modelShareBorrowing')),
-            React.createElement('p', null, t('modelShareBorrowingHint')),
           ),
           React.createElement('span', { className: 'dshRemoteAcpSummaryMeta' },
             React.createElement('span', { className: 'dshRemoteAcpCountText' },
@@ -407,11 +416,6 @@ export function createModelSharingSection(React: ClientReact) {
         borrowingRows,
       ),
       error !== undefined ? React.createElement('p', { className: 'dshRemoteError', role: 'alert' }, error) : null,
-      notice !== undefined ? React.createElement('p', {
-        className: 'dshRemoteNotice',
-        role: 'status',
-        'aria-live': 'polite',
-      }, notice) : null,
     )
   }
 }
