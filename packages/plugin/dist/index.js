@@ -80848,11 +80848,15 @@ var REPLAYABLE_WORKSPACE_READS = /* @__PURE__ */ new Set([
 var ACP_PROMPT_RPC_TIMEOUT_MS = 10 * 6e4;
 var ACP_HISTORY_RPC_TIMEOUT_MS = 15e4;
 var ACP_RELOAD_MUTATION_RPC_TIMEOUT_MS = 27e4;
+var STRICT_CATALOG_BACKENDS = /* @__PURE__ */ new Set(["antigravity", "pi", "claude", "hermes", "kimi"]);
 var AgentAcpClient = class {
   core;
   capabilities;
   constructor(core, capabilities = []) {
     this.core = core;
+    this.capabilities = capabilities;
+  }
+  updateCapabilities(capabilities) {
     this.capabilities = capabilities;
   }
   supportsArchive(backend) {
@@ -80982,29 +80986,31 @@ var AgentAcpClient = class {
     }
   }
   async listWorkspaces(backend, signal) {
+    const strict = backend !== void 0 && STRICT_CATALOG_BACKENDS.has(backend);
     const result = await this.call("dsh/workspaceList", {
       ...backend === void 0 ? {} : { backend }
     }, signal).catch((error62) => {
-      if (backend === "pi" || backend === "claude" || backend === "hermes" || backend === "kimi")
+      if (strict)
         throw error62;
       return [];
     });
-    if ((backend === "pi" || backend === "claude" || backend === "hermes" || backend === "kimi") && !Array.isArray(result)) {
+    if (strict && !Array.isArray(result)) {
       throw new RemoteGatewayError("INVALID_RESPONSE", "ACP workspace catalog is invalid.");
     }
     return Array.isArray(result) ? result : [];
   }
   async listSessions(path, backend, limit, signal) {
+    const strict = backend !== void 0 && STRICT_CATALOG_BACKENDS.has(backend);
     const result = await this.call("dsh/sessionList", {
       path,
       ...backend === void 0 ? {} : { backend },
       ...limit === void 0 ? {} : { limit }
     }, signal).catch((error62) => {
-      if (backend === "pi" || backend === "claude" || backend === "hermes" || backend === "kimi")
+      if (strict)
         throw error62;
       return { items: [] };
     });
-    if ((backend === "pi" || backend === "claude" || backend === "hermes" || backend === "kimi") && (!isRecord4(result) || !Array.isArray(result.items))) {
+    if (strict && (!isRecord4(result) || !Array.isArray(result.items))) {
       throw new RemoteGatewayError("INVALID_RESPONSE", "ACP session catalog is invalid.");
     }
     return isRecord4(result) && Array.isArray(result.items) ? result.items : [];
@@ -113470,6 +113476,9 @@ var AcpPeerBridge = class {
   async call(input4) {
     return this.callDomain(input4, true);
   }
+  maxSecureMessageBytes() {
+    return this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES;
+  }
   async publishArchived(data2) {
     if (!this.closed) await this.publish("agent.acp.catalog.changed", data2);
   }
@@ -113548,7 +113557,7 @@ var AcpPeerBridge = class {
       for await (const value of source) {
         if (controller.signal.aborted || this.closed) break;
         const data2 = { streamId, frame: { method: "dsh/workspaceTool", params: { value } } };
-        if (encodeMessage(createEvent("agent.acp.frame", data2)).byteLength > (this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES)) throw new Error("Oversized workspace tool frame");
+        if (encodeMessage(createEvent("agent.acp.frame", data2)).byteLength > this.maxSecureMessageBytes()) throw new Error("Oversized workspace tool frame");
         await this.publish("agent.acp.frame", data2);
       }
     } catch {
@@ -113637,7 +113646,7 @@ var AcpPeerBridge = class {
       });
     }
     const data2 = { streamId: `session:${sessionId}`, frame };
-    if (encodeMessage(createEvent("agent.acp.frame", data2)).byteLength > (this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES)) {
+    if (encodeMessage(createEvent("agent.acp.frame", data2)).byteLength > this.maxSecureMessageBytes()) {
       for (const streamId of streamIds) {
         this.streams.delete(streamId);
         await this.publish("agent.acp.stream.closed", { streamId, reason: "failed" }).catch(() => void 0);
@@ -113947,7 +113956,7 @@ var DETACHED_ACP_APPROVAL_METHODS = /* @__PURE__ */ new Set([
 ]);
 var BACKEND_STABLE_MS = 3e4;
 var DEFAULT_RESTART_DELAYS_MS2 = [1e3, 2e3, 4e3, 8e3, 15e3];
-var STRICT_CATALOG_BACKENDS = /* @__PURE__ */ new Set(["pi", "claude", "opencode", "hermes", "kimi"]);
+var STRICT_CATALOG_BACKENDS2 = /* @__PURE__ */ new Set(["pi", "claude", "opencode", "hermes", "kimi"]);
 var ACP_DIRECTORY_ENTRY_LIMIT = 500;
 var MAX_BUFFERED_ACP_FRAMES = 200;
 var ACP_FRAME_BUFFER_TTL_MS = 5 * 6e4;
@@ -115386,9 +115395,18 @@ var AcpRemoteGateway = class {
       sessionId: shortSessionId(sessionId),
       count: buffered.length
     });
+    const maxBytes2 = this.sessionMaxSecureMessageBytes(sessionId, peer);
     for (const frame of buffered) {
+      const resolved = this.resolveReplayedFrame(connectionId, peer, sessionId, frame);
+      if (isOversizedAcpFrame(sessionId, resolved, maxBytes2)) {
+        this.logger.warn("Skipped oversized buffered ACP frame during replay", {
+          sessionId: shortSessionId(sessionId),
+          method: frame.method
+        });
+        continue;
+      }
       try {
-        await peer.publishInbound(sessionId, this.resolveReplayedFrame(connectionId, peer, sessionId, frame));
+        await peer.publishInbound(sessionId, resolved);
       } catch (error62) {
         if (isResponseTooLarge(error62)) {
           this.logger.warn("Skipped oversized buffered ACP frame during replay", {
@@ -115786,26 +115804,26 @@ var AcpRemoteGateway = class {
     });
   }
   resolveReplayedFrame(connectionId, peer, sessionId, frame) {
-    if (frame.origin === void 0 || frame.origin.connectionId !== connectionId || frame.origin.peer !== void 0 && frame.origin.peer !== peer || !isRecord28(frame.params) || !isRecord28(frame.params.update)) {
-      return { method: frame.method, params: frame.params };
+    const isOrigin = frame.origin !== void 0 && frame.origin.connectionId === connectionId && (frame.origin.peer === void 0 || frame.origin.peer === peer);
+    const params = frame.params;
+    const update = isRecord28(params) && isRecord28(params.update) ? params.update : void 0;
+    const effectiveUpdate = update === void 0 ? void 0 : isOrigin ? { ...update, clientRequestId: frame.origin.clientRequestId } : update;
+    const candidate = effectiveUpdate === void 0 ? { method: frame.method, params: frame.params } : { method: frame.method, params: { ...params, update: effectiveUpdate } };
+    const maxBytes2 = this.sessionMaxSecureMessageBytes(sessionId, peer);
+    if (!isOversizedAcpFrame(sessionId, candidate, maxBytes2) || effectiveUpdate === void 0 || !Array.isArray(effectiveUpdate.catchUp)) {
+      return candidate;
     }
-    const updateWithOrigin = { ...frame.params.update, clientRequestId: frame.origin.clientRequestId };
-    const candidate = {
-      method: frame.method,
-      params: { ...frame.params, update: updateWithOrigin }
-    };
-    if (!isOversizedAcpFrame(sessionId, candidate)) return candidate;
-    const catchUp = Array.isArray(frame.params.update.catchUp) ? frame.params.update.catchUp.filter(
+    const catchUp = effectiveUpdate.catchUp.filter(
       (item) => isRecord28(item) && typeof item.method === "string"
-    ) : [];
-    const { catchUp: _ignored, ...baseUpdate } = updateWithOrigin;
-    return this.buildTerminalPromptFrame(sessionId, baseUpdate, catchUp);
+    );
+    const { catchUp: _ignored, ...baseUpdate } = effectiveUpdate;
+    return this.buildTerminalPromptFrame(sessionId, baseUpdate, catchUp, maxBytes2);
   }
   async publishToSession(sessionId, frame, originFrame) {
-    const oversized = isOversizedAcpFrame(sessionId, frame);
-    if (!oversized) this.recordTurnCatchUp(sessionId, frame);
     const ownerId = this.sessionOwners.get(sessionId);
     const owner = ownerId === void 0 ? void 0 : this.peers.get(ownerId);
+    const oversized = isOversizedAcpFrame(sessionId, frame, this.sessionMaxSecureMessageBytes(sessionId, owner));
+    if (!oversized) this.recordTurnCatchUp(sessionId, frame);
     if (owner === void 0) {
       if (oversized) {
         this.logger.warn("Dropped oversized ACP frame without buffering", {
@@ -115833,7 +115851,13 @@ var AcpRemoteGateway = class {
       this.bufferFrame(sessionId, frame, originFrame?.origin);
     }
   }
-  buildTerminalPromptFrame(sessionId, baseUpdate, catchUp) {
+  sessionMaxSecureMessageBytes(sessionId, peer) {
+    if (peer !== void 0) return peer.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES;
+    const ownerId = this.sessionOwners.get(sessionId);
+    const owner = ownerId === void 0 ? void 0 : this.peers.get(ownerId);
+    return owner?.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES;
+  }
+  buildTerminalPromptFrame(sessionId, baseUpdate, catchUp, maxBytes2 = this.sessionMaxSecureMessageBytes(sessionId)) {
     const build = (items) => ({
       method: "session/update",
       params: {
@@ -115846,14 +115870,14 @@ var AcpRemoteGateway = class {
     });
     if (catchUp.length === 0) return build([]);
     const full = build(catchUp);
-    if (!isOversizedAcpFrame(sessionId, full)) return full;
+    if (!isOversizedAcpFrame(sessionId, full, maxBytes2)) return full;
     let low = 1;
     let high = catchUp.length - 1;
     let best = build([]);
     while (low <= high) {
       const mid = Math.floor((low + high) / 2);
       const candidate = build(catchUp.slice(catchUp.length - mid));
-      if (!isOversizedAcpFrame(sessionId, candidate)) {
+      if (!isOversizedAcpFrame(sessionId, candidate, maxBytes2)) {
         best = candidate;
         low = mid + 1;
       } else {
@@ -115877,7 +115901,7 @@ var AcpRemoteGateway = class {
     while (list2.length > MAX_TURN_CATCH_UP_FRAMES) list2.shift();
   }
   bufferFrame(sessionId, frame, origin) {
-    if (isOversizedAcpFrame(sessionId, frame)) {
+    if (isOversizedAcpFrame(sessionId, frame, this.sessionMaxSecureMessageBytes(sessionId))) {
       this.logger.warn("Dropped oversized ACP frame without buffering", {
         sessionId: shortSessionId(sessionId),
         method: frame.method
@@ -116081,7 +116105,7 @@ var AcpRemoteGateway = class {
     return isValidAcpBackendId(backend);
   }
   requiresCatalogCwd(backend) {
-    if (STRICT_CATALOG_BACKENDS.has(backend)) return true;
+    if (STRICT_CATALOG_BACKENDS2.has(backend)) return true;
     if (backend === "antigravity") return this.isNativeCatalogBackend("antigravity");
     return backend !== "cursor" && isValidAcpBackendId(backend);
   }
@@ -116480,7 +116504,13 @@ var SAFE_ACP_ERROR_MESSAGES = {
   ACP_SESSION_BUSY: "The ACP session is busy.",
   ACP_SESSION_ARCHIVED: "This ACP session is archived.",
   ACP_AUTH_REQUIRED: "Authentication is required for the ACP backend.",
-  PROMPT_IN_PROGRESS: "An ACP reply is already in progress."
+  PROMPT_IN_PROGRESS: "An ACP reply is already in progress.",
+  ANTIGRAVITY_INIT_TIMEOUT: "Antigravity initialization timed out.",
+  ANTIGRAVITY_EXITED: "Antigravity ACP exited unexpectedly.",
+  ANTIGRAVITY_TURN_FAILED: "Antigravity turn failed.",
+  SESSION_MISMATCH: "The ACP session does not match the active conversation.",
+  METHOD_NOT_SUPPORTED: "The ACP backend does not support this method.",
+  INVALID_MESSAGE: "The ACP request parameters are invalid."
 };
 var SAFE_ACP_ERROR_SUFFIXES = [
   ["_UPSTREAM_ERROR", "The ACP backend rejected the request."],
@@ -116510,10 +116540,10 @@ function safeAcpRpcMessage(error62) {
 }
 function mapAcpError(error62, includeUpstreamDetails = false) {
   if (error62 instanceof RpcError) return error62;
-  if (!(error62 instanceof OpencodeAcpError || error62 instanceof CursorAcpError)) return error62;
+  if (!(error62 instanceof OpencodeAcpError || error62 instanceof CursorAcpError || error62 instanceof AntigravityAcpError)) return error62;
   const code = /^[A-Z0-9_]{1,64}$/.test(error62.code) ? error62.code : "INTERNAL_ERROR";
   if (code === "INTERNAL_ERROR") return new RpcError("INTERNAL_ERROR", "The Host could not complete the request.");
-  const upstream = includeUpstreamDetails && (code.endsWith("_UPSTREAM_ERROR") || code === "ACP_AUTH_REQUIRED") ? readSessionUpstreamFailure(error62) : void 0;
+  const upstream = includeUpstreamDetails && (code.endsWith("_UPSTREAM_ERROR") || code === "ACP_AUTH_REQUIRED" || code === "ANTIGRAVITY_TURN_FAILED") ? readSessionUpstreamFailure(error62) : void 0;
   return new RpcError(code, safeAcpRpcMessage(error62), upstream !== void 0 ? { upstream } : void 0);
 }
 function errorCode3(error62) {
@@ -116521,11 +116551,11 @@ function errorCode3(error62) {
   return "CURSOR_UNAVAILABLE";
 }
 var OVERSIZED_FRAME_ERROR_CODES = /* @__PURE__ */ new Set(["RESPONSE_TOO_LARGE", "FRAME_TOO_LARGE", "PAYLOAD_TOO_LARGE"]);
-function isOversizedAcpFrame(sessionId, frame) {
+function isOversizedAcpFrame(sessionId, frame, maxBytes2 = MAX_SECURE_MESSAGE_BYTES) {
   return encodeMessage(createEvent("agent.acp.frame", {
     streamId: `session:${sessionId}`,
     frame
-  })).byteLength > MAX_SECURE_MESSAGE_BYTES;
+  })).byteLength > maxBytes2;
 }
 function isResponseTooLarge(error62) {
   const seen = /* @__PURE__ */ new Set();

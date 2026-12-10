@@ -570,6 +570,14 @@ describe('ACP stream frame batching', () => {
       receiveB({ streamId: 's-b', frame: { method: 'session/update', params: { sessionId: 'agy-b', update: { sessionUpdate: 'prompt_failed', message: 'boom' } } } })
       expect(handleSpy).toHaveBeenCalledTimes(3)
       expect(get().selectedSession?.running).toBe(false)
+
+      // prompt_failed extracts sanitized update.error.message without overriding known localized codes.
+      receiveB({ streamId: 's-b', frame: { method: 'session/update', params: { sessionId: 'agy-b', update: { sessionUpdate: 'prompt_failed', code: 'ANTIGRAVITY_UPSTREAM_ERROR', error: { message: 'Quota exceeded' } } } } })
+      expect(get().error).toBe('Quota exceeded')
+
+      receiveB({ streamId: 's-b', frame: { method: 'session/update', params: { sessionId: 'agy-b', update: { sessionUpdate: 'prompt_failed', code: 'ACP_PROCESS_LIMIT', error: { message: 'Should not override localized code error' } } } } })
+      expect(get().error).not.toBe('Should not override localized code error')
+      expect(get().error).toBeTruthy()
     } finally {
       vi.useRealTimers()
       vi.restoreAllMocks()

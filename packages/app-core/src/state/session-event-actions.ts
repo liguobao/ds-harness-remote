@@ -504,10 +504,17 @@ function acpPromptFailureMessage(
   const fallback = acpUnavailableMessage(backend)
   const code = typeof update?.code === 'string' && update.code.trim().length > 0 ? update.code.trim() : undefined
   const message = typeof update?.message === 'string' && update.message.trim().length > 0 ? update.message.trim() : undefined
-  if (code === undefined && message === undefined) return fallback
-  const err = Object.assign(new Error(message ?? fallback), code === undefined ? {} : { code })
+  const upstream = isRecord(update?.error) ? update.error : undefined
+  const upstreamMessage = typeof upstream?.message === 'string' && upstream.message.trim().length > 0
+    ? upstream.message.trim()
+    : typeof upstream?.reason === 'string' && upstream.reason.trim().length > 0
+      ? upstream.reason.trim()
+      : undefined
+  const detail = message ?? upstreamMessage
+  if (code === undefined && detail === undefined) return fallback
+  const err = Object.assign(new Error(detail ?? fallback), code === undefined ? {} : { code })
   const resolved = friendlyError(err)
-  if (code !== undefined && resolved === fallback && message === undefined && code !== 'CURSOR_UNAVAILABLE') {
+  if (code !== undefined && resolved === fallback && detail === undefined && code !== 'CURSOR_UNAVAILABLE') {
     return `${fallback} (${code})`
   }
   return resolved
