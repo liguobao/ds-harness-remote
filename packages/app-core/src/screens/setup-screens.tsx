@@ -19,7 +19,7 @@ import { useResponsiveLayout } from '../ui/responsive'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { strings as zhCN } from '../locales/i18n'
 
-export { HomeActionsMenu } from './home-actions-menu'
+export { HomeActionsMenu, type HomeActionsMenuAnchor } from './home-actions-menu'
 export { openMembershipPlan } from '../services/membership'
 
 type SetupLoginMethod = LoginMethod
