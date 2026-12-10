@@ -122,6 +122,7 @@ const SESSION_LIST_INVALIDATING_ENDPOINTS = new Set([
   'session/selectModel',
   'session/selectPermission',
   'session/initializeDefaultModel',
+  'models/initializeDefaultModel',
   'agentPresets/select',
   'agentTeams/setEnabled',
   'commands/execute',
@@ -173,6 +174,8 @@ export const HARNESS_REMOTE_ALLOWLIST = [
   'messageFeedback/delete',
   'messageFeedback/list',
   'messageFeedback/put',
+  'models/catalog',
+  'models/initializeDefaultModel',
   'pluginInventory/list',
   'pluginManager/listBundles',
   'pluginManager/listPlugins',
@@ -273,11 +276,15 @@ const OFFICE_RENDER_ENDPOINTS = new Set([
   'officeKit/render',
 ])
 
-const OFFICE_FALLBACK_ENDPOINT: ReadonlyMap<string, string> = new Map([
+const ENDPOINT_FALLBACK: ReadonlyMap<string, string> = new Map([
   ['officeKit/generation', 'officeToPdf/generation'],
   ['officeToPdf/generation', 'officeKit/generation'],
   ['officeKit/render', 'officeToPdf/render'],
   ['officeToPdf/render', 'officeKit/render'],
+  ['session/modelCatalog', 'models/catalog'],
+  ['models/catalog', 'session/modelCatalog'],
+  ['session/initializeDefaultModel', 'models/initializeDefaultModel'],
+  ['models/initializeDefaultModel', 'session/initializeDefaultModel'],
 ])
 
 const MAX_READ_BYTES = 4 * 1024 * 1024
@@ -536,7 +543,7 @@ export class HarnessRemoteBridge {
           ? await this.terminalCarrier.call(params.endpoint, nativePayload, signal)
           : params.endpoint === 'session/list' && this.sessionListCache !== undefined && isDefaultSessionListPayload(nativePayload)
             ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal)).result
-            : await this.dispatchWithOfficeFallback(params.endpoint, nativePayload, signal)
+            : await this.dispatchWithEndpointFallback(params.endpoint, nativePayload, signal)
       if (promptSessionId !== undefined && !nativeResult.ok) {
         this.turnDiff?.onTurnEnded(promptSessionId, 'failed')
       }
@@ -640,12 +647,12 @@ export class HarnessRemoteBridge {
     }
   }
 
-  private async dispatchWithOfficeFallback(
+  private async dispatchWithEndpointFallback(
     endpoint: string,
     nativePayload: unknown,
     signal: AbortSignal,
   ): Promise<TypertRpcResult> {
-    const fallbackEndpoint = OFFICE_FALLBACK_ENDPOINT.get(endpoint)
+    const fallbackEndpoint = ENDPOINT_FALLBACK.get(endpoint)
     if (fallbackEndpoint === undefined) {
       return this.gateway.dispatch(endpoint, nativePayload, signal)
     }

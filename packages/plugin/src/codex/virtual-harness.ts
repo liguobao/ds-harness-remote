@@ -308,7 +308,8 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         case 'session/rename': return business(await this.renameSession(requestArg(args), signal))
         case 'session/updateQueue': return business(failure('queue-item-not-found', 'CodeX does not expose a DSH inbox queue.'))
         case 'session/attachment': return business(await this.attachment(requestArg(args), signal))
-        case 'session/modelCatalog': return business(success(modelCatalog(await this.models(signal))))
+        case 'session/modelCatalog':
+        case 'models/catalog': return business(success(modelCatalog(await this.models(signal))))
         case 'session/models': {
           const sessionId = requiredString(requestArg(args).sessionId, 'sessionId')
           nativeThreadId(sessionId)

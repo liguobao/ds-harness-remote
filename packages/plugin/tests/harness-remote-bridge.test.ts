@@ -1393,6 +1393,73 @@ describe('HarnessRemoteBridge', () => {
     ])
   })
 
+  it('forwards migrated model endpoints and falls back across old/new names only on invocation-unavailable', async () => {
+    const unavailable = (message = 'invocation unavailable') => ({
+      ok: false as const,
+      error: { code: 'gateway/invocation-unavailable', message, details: {} },
+    })
+    const withFailureCode = (dispatch: LocalTypertGateway['dispatch']) => gateway({
+      dispatch,
+      failure: error => ({
+        code: error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : 'internal',
+        message: 'Request failed.',
+        details: {},
+      }),
+    })
+    const catalog = {
+      default: { provider: 'deepseek', model: 'deepseek-chat' },
+      routableProviders: ['deepseek'],
+      groups: [{ id: 'deepseek', name: 'DeepSeek', models: [{ id: 'deepseek-chat', name: 'DeepSeek Chat' }] }],
+      failures: [],
+    }
+
+    await runScenarios([
+      {
+        name: 'forwards models/catalog to a migrated Host',
+        run: async () => {
+          const dispatch = vi.fn(async () => ({ ok: true as const, value: catalog }))
+          const bridge = new HarnessRemoteBridge(withFailureCode(dispatch), vi.fn(async () => undefined))
+          await expect(bridge.call({ endpoint: 'models/catalog', payload: {} })).resolves.toEqual({ ok: true, value: catalog })
+          expect(dispatch).toHaveBeenCalledWith('models/catalog', {}, expect.any(AbortSignal))
+        },
+      },
+      {
+        name: 'forwards models/initializeDefaultModel to a migrated Host',
+        run: async () => {
+          const dispatch = vi.fn(async () => ({ ok: true as const, value: undefined }))
+          const bridge = new HarnessRemoteBridge(withFailureCode(dispatch), vi.fn(async () => undefined))
+          await expect(bridge.call({ endpoint: 'models/initializeDefaultModel', payload: {} })).resolves.toEqual({ ok: true, value: undefined })
+          expect(dispatch).toHaveBeenCalledWith('models/initializeDefaultModel', {}, expect.any(AbortSignal))
+        },
+      },
+      ...[
+        { from: 'session/modelCatalog', to: 'models/catalog', value: catalog },
+        { from: 'models/catalog', to: 'session/modelCatalog', value: catalog },
+        { from: 'session/initializeDefaultModel', to: 'models/initializeDefaultModel', value: undefined },
+        { from: 'models/initializeDefaultModel', to: 'session/initializeDefaultModel', value: undefined },
+      ].map(({ from, to, value }) => ({
+        name: `result fallback ${from} -> ${to}`,
+        run: async () => {
+          const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async endpoint =>
+            endpoint === from ? unavailable() : { ok: true as const, value })
+          const bridge = new HarnessRemoteBridge(withFailureCode(dispatch), vi.fn(async () => undefined))
+          await expect(bridge.call({ endpoint: from, payload: {} })).resolves.toEqual({ ok: true, value })
+          expect(dispatch.mock.calls.map(([endpoint]) => endpoint)).toEqual([from, to])
+        },
+      })),
+      {
+        name: 'model business errors do not trigger fallback',
+        run: async () => {
+          const failure = { ok: false as const, error: { code: 'models/provider-models-unavailable', message: 'no models', details: {} } }
+          const dispatch = vi.fn(async () => failure)
+          const bridge = new HarnessRemoteBridge(withFailureCode(dispatch), vi.fn(async () => undefined))
+          await expect(bridge.call({ endpoint: 'session/modelCatalog', payload: {} })).resolves.toBe(failure)
+          expect(dispatch).toHaveBeenCalledOnce()
+        },
+      },
+    ])
+  })
+
   it('normalizes alpha stream failures without exposing the original error', async () => {
     const publish = vi.fn(async () => undefined)
     const bridge = new HarnessRemoteBridge(gateway({

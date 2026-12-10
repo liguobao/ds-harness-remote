@@ -93,6 +93,8 @@ it('opens session follows with the last confirmed stream capability during a ref
 
 it('allows oversized response replay only for explicitly read-only dsBot/call endpoints', () => {
   expect(canReplayOversizedResponse('session/list')).toBe(true)
+  expect(canReplayOversizedResponse('models/catalog')).toBe(true)
+  expect(canReplayOversizedResponse('models/initializeDefaultModel')).toBe(false)
   expect(canReplayOversizedResponse('dsBot/call', { args: { endpoint: 'image', payload: { id: 'img-1' } } })).toBe(true)
   expect(canReplayOversizedResponse('dsBot/call', { args: { endpoint: 'file-download', payload: { sessionId: 's-1' } } })).toBe(true)
   expect(canReplayOversizedResponse('dsBot/call', { args: { endpoint: 'state', payload: {} } })).toBe(true)
