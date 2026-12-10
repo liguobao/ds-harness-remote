@@ -91664,7 +91664,7 @@ function normalizeHarnessVersion(value) {
   if (version3.length === 0 || version3.length > 64 || /[\u0000-\u001f]/u.test(version3)) return void 0;
   return version3;
 }
-var HARNESS_VERSION_PATTERN = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u;
+var HARNESS_VERSION_PATTERN = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:[-+]|$)/u;
 function parseHarnessVersion(version3) {
   if (version3 === void 0) return void 0;
   const match = HARNESS_VERSION_PATTERN.exec(version3.trim());
@@ -91680,6 +91680,19 @@ function isLiveSessionEventsHarnessVersion(version3) {
   const parsed = parseHarnessVersion(version3);
   if (parsed === void 0) return false;
   return parsed.major > 0 || parsed.major === 0 && parsed.minor >= 2;
+}
+function hasModelsNamespace(version3) {
+  if (version3 === void 0) return false;
+  const parsed = parseHarnessVersion(version3);
+  if (parsed === void 0) return false;
+  if (parsed.major !== 0) return true;
+  if (parsed.minor !== 2) return parsed.minor > 2;
+  if (parsed.patch !== 3) return parsed.patch > 3;
+  const prerelease = /0\.2\.3-([^+]+)/u.exec(version3.trim())?.[1];
+  if (prerelease === void 0) return true;
+  if (/^(?:beta|rc)(?:\.|$)/u.test(prerelease)) return true;
+  const alpha = /^alpha\.(\d+)(?:\.|$)/u.exec(prerelease)?.[1];
+  return alpha !== void 0 && Number(alpha) >= 4;
 }
 async function readHarnessManifestVersion(manifestPath, packageName) {
   try {
@@ -93738,6 +93751,18 @@ function isRecord11(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// packages/plugin/src/typert-unary-compat.ts
+var remoteEndpoints = /* @__PURE__ */ new Map([
+  ["models/catalog", "session/modelCatalog"],
+  ["models/initializeDefaultModel", "session/initializeDefaultModel"],
+  ["desktopFiles/canOpen", "session/canOpenWorkspacePath"],
+  ["desktopFiles/applications", "session/workspacePathApplications"]
+]);
+function remoteUnaryEndpoint(endpoint) {
+  return remoteEndpoints.get(endpoint) ?? endpoint;
+}
+var MOVED_UNARY_ENDPOINTS = /* @__PURE__ */ new Set([...remoteEndpoints.keys(), ...remoteEndpoints.values()]);
+
 // packages/plugin/src/typert-gateway-switch.ts
 var REMOTE_COMMAND_METHODS = ["execute", "list"];
 var LOCAL_ONLY_NAMESPACES = /* @__PURE__ */ new Set(["dynamicCordisRunner"]);
@@ -93829,7 +93854,7 @@ var TypertGatewaySwitch = class {
     if (this.originalDispatch !== void 0) {
       this.runtime.dispatchRpc = (...args) => {
         const [endpoint, payload, signal] = args;
-        return this.remoteTarget === void 0 || isLocalOnlyEndpoint(endpoint) ? this.localDispatch(...args) : this.remoteTarget.dispatch(endpoint, payload, signal).then(
+        return this.remoteTarget === void 0 || isLocalOnlyEndpoint(endpoint) ? this.localDispatch(...args) : this.remoteTarget.dispatch(remoteUnaryEndpoint(endpoint), payload, signal).then(
           (result) => workspaceConnectionResult(endpoint, result),
           (error62) => ({ ok: false, error: this.failure(error62) })
         );
@@ -93894,8 +93919,16 @@ var TypertGatewaySwitch = class {
     return endpoint === "terminal/attach" ? openRemoteTerminal(this.remoteTarget, payload, signal, uplink ?? endedUplink()) : this.remoteTarget.open(endpoint, payload, signal);
   }
   selectInvoke(request2) {
-    if (isLocalOnlyEndpoint(endpointOf(request2))) return this.localInvoke(request2);
-    if (this.remoteTarget !== void 0) return this.remoteTarget.invoke(request2).then((value) => normalizeTerminalEnvironment(endpointOf(request2), value));
+    const endpoint = endpointOf(request2);
+    if (isLocalOnlyEndpoint(endpoint)) return this.localInvoke(request2);
+    if (this.remoteTarget !== void 0) {
+      const remoteEndpoint = remoteUnaryEndpoint(endpoint);
+      if (remoteEndpoint === endpoint) {
+        return this.remoteTarget.invoke(request2).then((value) => normalizeTerminalEnvironment(endpoint, value));
+      }
+      const [namespace, method] = remoteEndpoint.split("/");
+      return this.remoteTarget.invoke({ ...request2, namespace, method });
+    }
     if (request2.namespace !== "commands" || !isRemoteCommandMethod(request2.method) || this.remoteInvoke === void 0) {
       return this.localInvoke(request2);
     }
@@ -97369,6 +97402,11 @@ var Fiber = class {
 function isBailed(value) {
   return value !== null && value !== false && value !== void 0;
 }
+function aggregate(name2, errors) {
+  if (!errors.length) return;
+  const label = typeof name2 === "symbol" ? String(name2) : `"${name2}"`;
+  throw new AggregateError(errors, `one or more listeners of event ${label} failed`);
+}
 var EventsService = class {
   ctx;
   _hooks = /* @__PURE__ */ Object.create(null);
@@ -97382,7 +97420,16 @@ var EventsService = class {
       if (name2 === "internal/update" && !options.global) {
         const hooks = this.fiber._hooks["internal/update"] ??= new DisposableList();
         const method = options.prepend ? "unshift" : "push";
-        return this.fiber.effect(() => hooks[method](listener), 'ctx.on("internal/update")');
+        return this.fiber.effect(() => {
+          let removed = false;
+          const dispose = hooks[method](function(config2, next) {
+            return removed ? next() : listener.call(this, config2, next);
+          });
+          return () => {
+            removed = true;
+            return dispose();
+          };
+        }, 'ctx.on("internal/update")');
       }
     });
     this.on("internal/update", function(config2, next) {
@@ -97407,20 +97454,30 @@ var EventsService = class {
     const filter = thisArg?.[Context2.filter];
     return [
       thisArg,
-      (this._hooks[name2] || []).filter((hook) => hook.global || !filter || filter.call(thisArg, hook.ctx)).map((hook) => hook.callback),
+      (this._hooks[name2] || []).filter((hook) => hook.global || !filter || filter.call(thisArg, hook.ctx)),
       name2
     ];
   }
   /**
   * Resolve bound callbacks using the event's context filter.
+  *
+  * DSH retains callback enumeration so a caller can contain each observer
+  * failure separately. A callback whose listener was unregistered before it
+  * is called does not run; in `waterfall` mode it calls `next` instead.
+  *
   * @param type Dispatch mode reported to observers.
   * @param args Dispatch arguments, consumed through the event name.
   * @returns Matching callbacks bound to the dispatch receiver.
-  * DSH retains callback enumeration for per-listener error containment.
   */
   dispatch(type, args) {
-    const [thisArg, callbacks] = this._resolve(type, args);
-    return callbacks.map((callback) => callback.bind(thisArg));
+    const [thisArg, hooks] = this._resolve(type, args);
+    return hooks.map((hook) => (...args2) => {
+      if (hook.removed) {
+        if (type === "waterfall") return args2.at(-1)();
+        return;
+      }
+      return Reflect.apply(hook.callback, thisArg, args2);
+    });
   }
   /**
   * Run listeners concurrently and wait for all of them.
@@ -97429,20 +97486,33 @@ var EventsService = class {
   * @returns a promise resolving once every listener has settled.
   */
   async parallel(...args) {
-    const [thisArg, callbacks, name2] = this._resolve("parallel", args);
-    const errors = (await Promise.allSettled(callbacks.map(async (callback) => Reflect.apply(callback, thisArg, args)))).filter((result) => result.status === "rejected");
-    if (!errors.length) return;
-    const label = typeof name2 === "symbol" ? String(name2) : `"${name2}"`;
-    throw new AggregateError(errors.map((error62) => error62.reason), `one or more listeners of event ${label} failed`);
+    const [thisArg, hooks, name2] = this._resolve("parallel", args);
+    aggregate(name2, (await Promise.allSettled(hooks.map(async (hook) => {
+      if (!hook.removed) return Reflect.apply(hook.callback, thisArg, args);
+    }))).filter((result) => result.status === "rejected").map((error62) => error62.reason));
   }
   /**
   * Run listeners synchronously without waiting for returned promises.
   *
+  * Every listener runs: a synchronous throw is collected and rethrown as one
+  * {@link AggregateError} after the remaining listeners, while a rejected
+  * promise returned by a listener is logged through that listener's logger.
+  *
   * @param args — optional `this`, the event name, then listener arguments.
   */
   emit(...args) {
-    const [thisArg, callbacks] = this._resolve("emit", args);
-    for (const callback of callbacks) Reflect.apply(callback, thisArg, args);
+    const [thisArg, hooks, name2] = this._resolve("emit", args);
+    const errors = [];
+    for (const hook of hooks) {
+      if (hook.removed) continue;
+      try {
+        const result = Reflect.apply(hook.callback, thisArg, args);
+        if (isObject4(result)) Promise.resolve(result).catch((error62) => hook.ctx.logger.error(error62));
+      } catch (error62) {
+        errors.push(error62);
+      }
+    }
+    aggregate(name2, errors);
   }
   /**
   * Run listeners in order, awaiting each, until one returns a bail value.
@@ -97451,9 +97521,10 @@ var EventsService = class {
   * @returns the first bail value (see {@link isBailed}), if any.
   */
   async serial(...args) {
-    const [thisArg, callbacks] = this._resolve("serial", args);
-    for (const callback of callbacks) {
-      const result = await Reflect.apply(callback, thisArg, args);
+    const [thisArg, hooks] = this._resolve("serial", args);
+    for (const hook of hooks) {
+      if (hook.removed) continue;
+      const result = await Reflect.apply(hook.callback, thisArg, args);
       if (isBailed(result)) return result;
     }
   }
@@ -97464,9 +97535,10 @@ var EventsService = class {
   * @returns the first bail value (see {@link isBailed}), if any.
   */
   bail(...args) {
-    const [thisArg, callbacks] = this._resolve("bail", args);
-    for (const callback of callbacks) {
-      const result = Reflect.apply(callback, thisArg, args);
+    const [thisArg, hooks] = this._resolve("bail", args);
+    for (const hook of hooks) {
+      if (hook.removed) continue;
+      const result = Reflect.apply(hook.callback, thisArg, args);
       if (isBailed(result)) return result;
     }
   }
@@ -97481,36 +97553,41 @@ var EventsService = class {
   * @returns the outermost listener's return value.
   */
   waterfall(...args) {
-    const [thisArg, callbacks] = this._resolve("waterfall", args);
+    const [thisArg, hooks] = this._resolve("waterfall", args);
     const inner = args.pop();
+    let index = 0;
     const dispatch = () => {
-      const callback = callbacks.shift();
-      if (!callback) return inner();
+      while (hooks[index]?.removed) index++;
+      const hook = hooks[index++];
+      if (!hook) return inner();
       let called = false;
       const next = () => {
         if (called) throw new Error("next() called multiple times");
         called = true;
         return dispatch();
       };
-      return Reflect.apply(callback, thisArg, [...args, next]);
+      return Reflect.apply(hook.callback, thisArg, [...args, next]);
     };
     return dispatch();
   }
   register(label, name2, callback, options) {
     const method = options.prepend ? "unshift" : "push";
     return this.ctx.fiber.effect(() => {
-      (this._hooks[name2] ??= [])[method]({
+      const hooks = this._hooks[name2] ??= [];
+      const hook = {
         ctx: this.ctx,
         callback,
         ...options
-      });
-      return () => this.unregister(name2, callback);
+      };
+      hooks[method](hook);
+      return () => this.unregister(name2, hook);
     }, label);
   }
-  unregister(name2, callback) {
+  unregister(name2, hook) {
+    hook.removed = true;
     const hooks = this._hooks[name2];
     if (!hooks) return;
-    const index = hooks.findIndex((hook) => hook.callback === callback);
+    const index = hooks.indexOf(hook);
     if (index >= 0) {
       hooks.splice(index, 1);
       if (!hooks.length) delete this._hooks[name2];
@@ -97553,10 +97630,16 @@ var EventsService = class {
     return dispose;
   }
 };
-function enhanceError(error62) {
+function enhanceAccessError(placeholder) {
+  const error62 = new Error(placeholder.message);
   const lines = error62.stack.split("\n");
-  lines.splice(0, 2, `Error: ${error62.message}`);
+  lines.splice(0, 3, `Error: ${error62.message}`);
   error62.stack = lines.join("\n");
+  return error62;
+}
+function createAccessError(message) {
+  const error62 = Object.create(Error.prototype);
+  error62.message = message;
   return error62;
 }
 var RESERVED_WORDS = ["prototype", "then"];
@@ -97591,7 +97674,7 @@ var ReflectService = class {
     get: (target3, prop, ctx) => {
       if (isSpecialProperty(prop)) return Reflect.get(target3, prop, ctx);
       if (Reflect.has(target3, prop)) return getTraceable(ctx, Reflect.get(target3, prop, ctx));
-      const error62 = /* @__PURE__ */ new Error(`cannot get property "${prop}" without inject`);
+      const error62 = createAccessError(`cannot get property "${prop}" without inject`);
       try {
         const def = target3.reflect.props[prop];
         if (def?.type === "accessor") return def.get.call(ctx, ctx[symbols.receiver], error62);
@@ -97605,16 +97688,16 @@ var ReflectService = class {
           throw error62;
         });
       } catch (e) {
-        throw e === error62 ? enhanceError(e) : e;
+        throw e === error62 ? enhanceAccessError(e) : e;
       }
     },
     set: (target3, prop, value, ctx) => {
       if (isSpecialProperty(prop)) return Reflect.set(target3, prop, value, ctx);
-      const error62 = /* @__PURE__ */ new Error(`cannot set property "${prop}" without provide`);
+      const error62 = createAccessError(`cannot set property "${prop}" without provide`);
       const def = target3.reflect.props[prop];
       if (!def) {
         if (!ctx.fiber.runtime) return Reflect.set(target3, prop, value, ctx);
-        throw enhanceError(error62);
+        throw enhanceAccessError(error62);
       }
       try {
         if (def.type === "accessor") {
@@ -97625,7 +97708,7 @@ var ReflectService = class {
           return ctx.reflect.set(prop, value, error62);
         });
       } catch (e) {
-        throw e === error62 ? enhanceError(e) : e;
+        throw e === error62 ? enhanceAccessError(e) : e;
       }
     },
     has: (target3, prop) => {
@@ -97687,7 +97770,7 @@ var ReflectService = class {
   *
   * @param name — the service name.
   * @param value — the new service value.
-  * @param error — carrier for the caller stack in diagnostics.
+  * @param error — the context proxy's stack-less access-failure placeholder; unused.
   * @returns `true` on success.
   * @throws when `name` was never provided, or was provided by another fiber.
   */
@@ -129976,6 +130059,8 @@ var HARNESS_REMOTE_ALLOWLIST = [
   "credentials/unset",
   "directoryPicker/list",
   "directoryPicker/createDirectory",
+  "desktopFiles/applications",
+  "desktopFiles/canOpen",
   "dsBot/call",
   "dsBot/feed",
   "fileReferences/list",
@@ -130092,11 +130177,10 @@ var OFFICE_RENDER_ENDPOINTS = /* @__PURE__ */ new Set([
   "officeKit/render"
 ]);
 var COMPATIBLE_ENDPOINT_FALLBACKS = /* @__PURE__ */ new Map([
-  // DSH 0.2.3-alpha.4 renamed the model catalog endpoints from session/* to models/*.
   ["session/modelCatalog", "models/catalog"],
   ["models/catalog", "session/modelCatalog"],
-  ["session/initializeDefaultModel", "models/initializeDefaultModel"],
-  ["models/initializeDefaultModel", "session/initializeDefaultModel"],
+  ["session/workspacePathApplications", "desktopFiles/applications"],
+  ["desktopFiles/applications", "session/workspacePathApplications"],
   ["officeKit/generation", "officeToPdf/generation"],
   ["officeToPdf/generation", "officeKit/generation"],
   ["officeKit/render", "officeToPdf/render"],
@@ -130246,7 +130330,7 @@ var HarnessRemoteBridge = class {
     if (params.endpoint === "schedule/create") {
       return this.createSchedule(params.payload);
     }
-    if (params.endpoint === "session/canOpenWorkspacePath") {
+    if (params.endpoint === "session/canOpenWorkspacePath" || params.endpoint === "desktopFiles/canOpen") {
       return { ok: true, value: true };
     }
     if (params.endpoint === "directoryPicker/createDirectory") {
@@ -130414,6 +130498,10 @@ var HarnessRemoteBridge = class {
     }
   }
   async dispatchWithEndpointFallback(endpoint, nativePayload, signal) {
+    if (endpoint === "session/initializeDefaultModel" || endpoint === "models/initializeDefaultModel") {
+      const nativeEndpoint = hasModelsNamespace(this.harnessVersion) ? "models/initializeDefaultModel" : "session/initializeDefaultModel";
+      return this.gateway.dispatch(nativeEndpoint, nativePayload, signal);
+    }
     const fallbackEndpoint = COMPATIBLE_ENDPOINT_FALLBACKS.get(endpoint);
     if (fallbackEndpoint === void 0) {
       return this.gateway.dispatch(endpoint, nativePayload, signal);
@@ -130558,6 +130646,7 @@ var HarnessRemoteBridge = class {
   async openStream(input4) {
     const params = streamOpenSchema3.parse(input4);
     this.assertAllowed(params.endpoint);
+    if (MOVED_UNARY_ENDPOINTS.has(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "This endpoint is not a stream.");
     if (params.endpoint === "directoryPicker/createDirectory") throw new RpcError("METHOD_NOT_ALLOWED", "Folder creation is not a stream.");
     if (params.endpoint === "workspace/create" || params.endpoint === "session/create" || params.endpoint === "schedule/create") {
       throw new RpcError("METHOD_NOT_ALLOWED", "Creation endpoints are not streams.");
