@@ -40,3 +40,11 @@ OpenCode v1 的原生归档依赖受认证的私有 HTTP API；纯 stdio / v2 �
 凭据刷新锁支持 Linux 单机本地 ext4/XFS；NFS、SMB、跨主机共享目录不在支持范围。Windows Host 锁恢复、iOS 真机、全部后端/审批流程和长期网络稳定性仍有待办，见 [TODO](TODO.md)。升级或降级前停止全部 Harness 进程，迁移与 0.6.3 降级步骤见[接入指南](plugin-integration.md)。
 
 TUI 核心验证覆盖会话发现、双向消息、历史、文件预览/上传、终端和 App 重启恢复；不扩展为全部 TUI 命令、真实审批或其他版本组合的兼容承诺。
+## Remote 端到端兼容矩阵
+
+Remote 对当前版本和前两个发布 Tag 保持 control、Noise、Relay 与 Harness RPC 路径互通。兼容承诺按版本对记录，不写成无限范围：每一对版本要么完成一次只读 `session/list` 往返，要么返回明确的兼容错误码，不能以超时或静默回退代替结果。
+
+- `HostC -> Host` 在 Node 上使用真实 `HostPluginRuntime`、`ClientConnection`、Server、Noise 与 Relay 帧。`scripts/e2e/compat-matrix.ts` 覆盖 current/current、current/0.6.9、0.6.9/current、0.6.9/0.6.9、current/0.6.8、0.6.8/current、0.6.8/0.6.8。
+- `App -> Host` 属于设备层。必须在 Android 模拟器或真机上执行；无设备时明确标记 skipped，不能用 App transport core 的 Node 测试冒充 UI、原生 Noise/WebRTC、生命周期或物理网络验证。
+- 修改线协议、Noise、Relay、会话分发或端点名称时，必须跑矩阵并记录 Server 提交与每一行结果。失败行必须有稳定错误码；超时不等于兼容结论。
+- 当前验证基线是 Remote `0.6.10` 对 `0.6.9`、`0.6.8`；安装命令见 `scripts/e2e/README.md`。这不自动证明未来版本，也不替代 Linux CI 与真机检查。
