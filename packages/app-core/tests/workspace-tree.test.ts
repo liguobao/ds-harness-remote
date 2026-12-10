@@ -88,6 +88,23 @@ describe('workspace-tree utilities', () => {
       expect(expanded.has('pkgB')).toBe(false)
       expect(expanded.has('independent')).toBe(false)
     })
+
+    it('preserves the first-seen spelling for a duplicate normalized parent path', () => {
+      const firstSpellingWins = buildWorkspaceTreeParents([
+        { workspaceId: 'rootA', title: 'Root A', path: '/repo', sessionIds: [] },
+        { workspaceId: 'rootB', title: 'Root B', path: '/repo/', sessionIds: [] },
+        { workspaceId: 'child', title: 'Child', path: '/repo/sub', sessionIds: [] },
+      ])
+      expect(firstSpellingWins.get('child')).toBe('rootA')
+
+      const sameSpellingLastWins = buildWorkspaceTreeParents([
+        { workspaceId: 'rootA', title: 'Root A', path: '/repo', sessionIds: [] },
+        { workspaceId: 'rootB', title: 'Root B', path: '/repo/', sessionIds: [] },
+        { workspaceId: 'rootC', title: 'Root C', path: '/repo', sessionIds: [] },
+        { workspaceId: 'child', title: 'Child', path: '/repo/sub', sessionIds: [] },
+      ])
+      expect(sameSpellingLastWins.get('child')).toBe('rootC')
+    })
   })
 
   describe('applyManualOrder', () => {

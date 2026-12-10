@@ -308,14 +308,15 @@ export class TranscriptWatcher extends EventEmitter {
     let lineBytes = 0
     let skipLine = false
     let cursorSafe = true
-    const stepIndexFieldRe = /"step_index"\s*:\s*(\d+)/
+    const stepIndexFieldRe = /^\{\s*"step_index"\s*:\s*(\d+)(?=\s*[,}])/
     const parseLine = (): StepLogRecord | undefined => {
       if (skipLine) return undefined
       const text = (parts.length === 1 ? parts[0]! + decoder.end() : parts.join('') + decoder.end()).trim()
       if (!text) return undefined
       // Fast pre-check: avoid full JSON.parse on unrelated multi-MB transcript lines while preserving cursorSafe.
+      // Only trust a leading top-level field with no later occurrence; nested or duplicate keys fall back to JSON.parse.
       const quick = stepIndexFieldRe.exec(text)
-      if (quick !== null) {
+      if (quick !== null && text.indexOf('"step_index"', quick[0].length) < 0) {
         const parsedIdx = Number(quick[1])
         if (!Number.isSafeInteger(parsedIdx) || parsedIdx > stepIndex) cursorSafe = false
         if (parsedIdx !== stepIndex) return undefined

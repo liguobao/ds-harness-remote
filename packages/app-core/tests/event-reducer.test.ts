@@ -305,6 +305,40 @@ describe('remote mux frame reducer', () => {
     ])
   }, 15000)
 
+  it('updates a settled stream when a late chunk reuses its step key', () => {
+    const first = sessionEvent({
+      type: 'assistant/chunk',
+      seq: 1,
+      time: 1000,
+      data: { turn: 2, step: 1, chunk: { type: 'text-delta', index: 0, text: 'hello' } },
+    })
+    const end = sessionEvent({
+      type: 'turn/end',
+      seq: 2,
+      time: 1001,
+      data: { turn: 2, reason: { kind: 'completed' } },
+    })
+    const late = sessionEvent({
+      type: 'assistant/chunk',
+      seq: 3,
+      time: 1002,
+      data: { turn: 2, step: 1, chunk: { type: 'text-delta', index: 0, text: ' world' } },
+    })
+    const settled = foldHistory([{ event: first }, { event: end }], 's1')
+    const live = applyMuxFrame(
+      settled,
+      frame('', { type: 'session/event', sessionId: 's1', event: late }),
+    )
+    const history = foldHistory(
+      [{ event: first }, { event: end }, { event: late }],
+      's1',
+    )
+
+    expect(live).toEqual(history)
+    expect(history.map(item => item.id)).toEqual(['stream:2:1'])
+    expect(history[0]).toMatchObject({ id: 'stream:2:1', text: 'hello world', streaming: true })
+  })
+
   it('adds user messages and tool activities from history events', () => {
     const events = [
       sessionEvent({

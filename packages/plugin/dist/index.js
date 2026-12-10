@@ -111545,13 +111545,13 @@ var TranscriptWatcher = class extends EventEmitter2 {
     let lineBytes = 0;
     let skipLine = false;
     let cursorSafe = true;
-    const stepIndexFieldRe = /"step_index"\s*:\s*(\d+)/;
+    const stepIndexFieldRe = /^\{\s*"step_index"\s*:\s*(\d+)(?=\s*[,}])/;
     const parseLine = () => {
       if (skipLine) return void 0;
       const text = (parts.length === 1 ? parts[0] + decoder2.end() : parts.join("") + decoder2.end()).trim();
       if (!text) return void 0;
       const quick = stepIndexFieldRe.exec(text);
-      if (quick !== null) {
+      if (quick !== null && text.indexOf('"step_index"', quick[0].length) < 0) {
         const parsedIdx = Number(quick[1]);
         if (!Number.isSafeInteger(parsedIdx) || parsedIdx > stepIndex) cursorSafe = false;
         if (parsedIdx !== stepIndex) return void 0;

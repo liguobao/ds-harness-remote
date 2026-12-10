@@ -66,8 +66,10 @@ export function foldHistory(events: HistoryEntry[], sessionId: string, captureCo
       hasUnownedPending = false
       for (let j = 0; j < items.length; j += 1) {
         const it = items[j]!
-        if (it.kind === 'message' && it.streaming === true && it.id.startsWith('stream:')) {
-          streamIndex.set(it.id, j)
+        if (it.kind === 'message' && it.id.startsWith('stream:')) {
+          // Match applyAssistantChunk's first-match semantics, including settled streams
+          // that may receive a late chunk after turn/end.
+          if (!streamIndex.has(it.id)) streamIndex.set(it.id, j)
         } else if (it.turn === undefined && (it.kind === 'approval' || it.kind === 'question') && it.outcome === undefined) {
           hasUnownedPending = true
         }

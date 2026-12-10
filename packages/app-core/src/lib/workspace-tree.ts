@@ -52,12 +52,14 @@ export interface WorkspaceItemLike {
 export function buildWorkspaceTreeParents(
   workspaces: readonly WorkspaceItemLike[]
 ): Map<string, string | undefined> {
-  const idByNormalizedPath = new Map<string, string>()
+  const idByPath = new Map<string, string>()
+  const firstPathByNormalized = new Map<string, string>()
   const normalizedPaths: Array<{ ws: WorkspaceItemLike; norm: string }> = []
   for (const ws of workspaces) {
     if (ws.path) {
       const norm = folderPath(ws.path)
-      idByNormalizedPath.set(norm, ws.workspaceId)
+      idByPath.set(ws.path, ws.workspaceId)
+      if (!firstPathByNormalized.has(norm)) firstPathByNormalized.set(norm, ws.path)
       normalizedPaths.push({ ws, norm })
     }
   }
@@ -65,14 +67,15 @@ export function buildWorkspaceTreeParents(
   for (const ws of workspaces) {
     if (!ws.path) {
       parents.set(ws.workspaceId, undefined)
-      continue
     }
-    const norm = folderPath(ws.path)
+  }
+  for (const { ws, norm } of normalizedPaths) {
     let parentId: string | undefined
     let slash = norm.lastIndexOf('/')
     while (slash >= 0) {
       const prefix = norm.slice(0, slash)
-      const candidate = idByNormalizedPath.get(prefix)
+      const candidatePath = firstPathByNormalized.get(prefix)
+      const candidate = candidatePath === undefined ? undefined : idByPath.get(candidatePath)
       if (candidate !== undefined && candidate !== ws.workspaceId) {
         parentId = candidate
         break
