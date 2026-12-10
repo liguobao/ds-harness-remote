@@ -2,6 +2,7 @@
 set +x
 set +a
 set -euo pipefail
+umask 077
 # Keep the one-use code out of every install/download subprocess environment.
 registration_token=${DSH_REMOTE_REGISTRATION_TOKEN-}
 export -n registration_token
@@ -134,8 +135,14 @@ function abort(message) { const error = new Error(message); error.installerSafe 
     }
     let st; try { st = fs.lstatSync(unitPath); } catch(e) { if(e.code !== 'ENOENT') throw e; }
     if (st && (!st.isFile() || st.isSymbolicLink() || !fs.readFileSync(unitPath, 'utf8').split('\n').includes(marker))) abort('Refusing unmanaged, symlinked or other-home systemd unit; inspect it, stop/disable it and migrate manually, or set DSH_REMOTE_AUTOSTART=0');
-    const fragment = execFileSync('systemctl', ['show', unit, '--property=FragmentPath', '--value'], {encoding:'utf8'}).trim();
-    if (fragment && (!st || fragment !== unitPath)) abort('Refusing another systemd unit with this name');
+    const result = spawnSync('systemctl', ['show', unit, '--property=LoadState,ActiveState,FragmentPath', '--all'], {encoding:'utf8'});
+    if (result.error || result.signal) abort('Could not inspect the systemd unit');
+    const properties = result.stdout.split('\n');
+    // "show" can exit nonzero for a unit that has never been installed.
+    const missing = properties.includes('LoadState=not-found') && properties.includes('ActiveState=inactive') && properties.includes('FragmentPath=');
+    if (!st && missing) return;
+    if (result.status !== 0 || !st || !properties.includes('LoadState=loaded') || !properties.includes('FragmentPath='+unitPath))
+      abort('Could not verify ownership of the systemd unit');
   }
   if (autostart === '1') checkOwner();
   if (mode === 'owner') return;
@@ -200,6 +207,7 @@ function abort(message) { const error = new Error(message); error.installerSafe 
     if (!shouldAuthorize) return;
     // HostServerApi takes the credential lock when it saves tokens.
     await new remote.HostServerApi(config.serverUrl, store).authorizeHostWithCode(identity, token);
+    if (!await store.load(config.serverUrl, identity.deviceId)) abort('Host registration did not leave readable credentials for this Server and device.');
     process.stdout.write('Host registration completed.\n');
     return;
   }
