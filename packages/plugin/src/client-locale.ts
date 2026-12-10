@@ -34,7 +34,7 @@ export const en = {
   pairingError: "Could not finish pairing. Check the connection.\nIf a code was sent, recover the original submission without changing it.",
 
   remoteTools: 'Inject Remote Tools',
-  remoteToolsHint: 'Expose 15 remote_* tools in sessions (~15,000 chars of tool schema context). On by default; turn it off when you do not need them to save context. Changes apply after restarting the Host.',
+  remoteToolsHint: 'Enabled by default. Sessions start with remote_list_hosts. Finding a Host or sending a Host mention loads all 15 tools in that session (~8,000 characters of definitions). Harness versions without on-demand support load all tools at startup. Restart the Host after changing this setting.',
   remoteToolsSaved: 'Remote Tools setting saved.',
   debugLogging: 'Debug logging',
   debugLoggingHint: 'Record detailed connection diagnostics in the Host log (Info and above are recorded by default). Applies immediately; turn off after troubleshooting.',
@@ -481,7 +481,7 @@ export const zh: Record<keyof typeof en, string> = {
   pairingError: "暂时无法完成配对，请检查网络。\n若已提交验证码，请恢复原提交，不要更换验证码。",
 
   remoteTools: '注入 Remote Tools',
-  remoteToolsHint: '在会话中注入 15 个 remote_* 工具（工具定义约占 1.5 万字符上下文）。默认开启；不需要时可关闭以节省上下文，重启 Host 后生效。',
+  remoteToolsHint: '默认开启。会话起初只加载 remote_list_hosts。发现在线主机或发送「@主机」后，当前会话加载全部 15 个工具（定义约 8 千字符）。不支持按需加载的旧版 Harness 会直接加载全部工具。更改设置后重启 Host 生效。',
   remoteToolsSaved: 'Remote Tools 设置已保存。',
   debugLogging: 'Debug 日志',
   debugLoggingHint: '开启后记录详细连接诊断（默认也会记录 Info 及以上日志），立即生效；排查完成后可关闭。',
@@ -928,7 +928,7 @@ export const ru: Record<keyof typeof en, string> = {
   pairingError: 'Не удалось завершить сопряжение. Проверьте подключение.\nЕсли код уже был отправлен, восстановите исходную отправку, не меняя его.',
 
   remoteTools: 'Подключать Remote Tools',
-  remoteToolsHint: 'Добавляет в сессии 15 инструментов remote_* (около 15 000 символов описаний инструментов в контексте). Включено по умолчанию; отключите для экономии контекста, если они не нужны. Изменения применяются после перезапуска хоста.',
+  remoteToolsHint: 'По умолчанию включено. В начале сеанса доступен remote_list_hosts. Когда найден хост или отправлено его @упоминание, в этом сеансе доступны все 15 инструментов (около 8 000 символов определений). Старые версии Harness без этой функции загружают все инструменты сразу. После изменения настройки перезапустите хост.',
   remoteToolsSaved: 'Настройка Remote Tools сохранена.',
   debugLogging: 'Отладочный журнал',
   debugLoggingHint: 'Записывает подробную диагностику подключения в журнал хоста (по умолчанию записываются уровни Info и выше). Применяется сразу; отключите после диагностики.',
@@ -1375,7 +1375,7 @@ export const uk: Record<keyof typeof en, string> = {
   pairingError: 'Не вдалося завершити спарювання. Перевірте зʼєднання.\nЯкщо код уже надіслано, відновіть початкове надсилання, не змінюючи його.',
 
   remoteTools: 'Впроваджувати Remote Tools',
-  remoteToolsHint: 'Додає в сесії 15 інструментів remote_* (близько 15 000 символів описів інструментів у контексті). Типово увімкнено; вимкніть для економії контексту, якщо вони не потрібні. Зміни набудуть чинності після перезапуску хоста.',
+  remoteToolsHint: 'Типово ввімкнено. На початку сеансу доступний remote_list_hosts. Коли знайдено хост або надіслано його @згадку, у цьому сеансі доступні всі 15 інструментів (близько 8 000 символів визначень). Старі версії Harness без цієї функції завантажують усі інструменти одразу. Після зміни налаштування перезапустіть хост.',
   remoteToolsSaved: 'Налаштування Remote Tools збережено.',
   debugLogging: 'Журнал налагодження',
   debugLoggingHint: 'Записувати детальну діагностику зʼєднання до журналу хоста (типово записуються рівні Info і вище). Діє одразу; вимкніть після усунення несправностей.',

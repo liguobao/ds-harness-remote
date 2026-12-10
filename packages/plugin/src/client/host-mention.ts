@@ -1,3 +1,4 @@
+import { formatRemoteHostMention } from '../host-mention-text.js'
 import type { Translate } from '../client-locale.js'
 import type { StatusFeed } from '../status-stream.js'
 import type { RemoteDevice, RemoteStatus, RemoteToolsPreference } from './types.js'
@@ -108,7 +109,7 @@ function createSource(
       // Use the selected candidate's identity, never the name-keyed UI
       // cache: multiple Hosts can have the same display name.
       const host = JSON.parse(pick.candidate.value) as { deviceId: string; label: string }
-      return { text: `@${host.label} (Remote hostId=${JSON.stringify(host.deviceId)}) ` }
+      return { text: formatRemoteHostMention(host.label, host.deviceId) }
     },
   }
 }
