@@ -1041,6 +1041,7 @@ export function createRemotePluginOptions(React: ClientReact) {
       acpBackends.length === 0 ? null : React.createElement('div', { className: 'dshRemoteAcpList' }, acpBackends.map(item => {
         const diag = acpDiagnostics?.[item.id]
         const builtin = Object.hasOwn(BUILTIN_AGENT_BACKENDS, item.id) ? BUILTIN_AGENT_BACKENDS[item.id] : undefined
+        const implementation = builtin && t('backendImplementation', { implementation: builtin.implementation })
         const available = acpAvailability[item.id] === true
         const checking = acpChecking[item.id] === true
         const installing = acpInstalling[item.id] === true
@@ -1062,6 +1063,7 @@ export function createRemotePluginOptions(React: ClientReact) {
           React.createElement('div', { className: 'dshRemoteAcpRowMain' },
             React.createElement('div', { className: 'dshRemoteAcpRowInfo' },
               React.createElement('strong', { className: 'dshRemoteAcpName' }, builtin?.name ?? item.id),
+              implementation && React.createElement('span', { className: 'dshRemoteAcpImplementation', title: implementation }, implementation),
               statusMeta === undefined ? null : React.createElement('span', { className: `dshRemoteAcpStatus${statusMeta.cls}` }, statusMeta.label)),
             React.createElement('div', { className: 'dshRemoteAcpRowActions' },
               builtin ? null : React.createElement('button', {
@@ -1090,7 +1092,6 @@ export function createRemotePluginOptions(React: ClientReact) {
               disabled: busy || !writable || checking || !available,
               onChange: (event: Event) => void props.control<PluginSettingsView>('settings.acp.set', { backend: item.id, enabled: (event.target as HTMLInputElement).checked }).then(view => { applyView(view); setAcpBackends((view.config.acp?.backends ?? []).map(v => ({ id: v.id, enabled: v.enabled !== false }))) }).catch(reason => reportError(reason)),
             })),
-          builtin ? React.createElement('p', { className: 'dshRemoteAcpDiag' }, t('backendImplementation', { implementation: builtin.implementation })) : null,
           diagDetail === '' ? null : React.createElement('p', { className: 'dshRemoteAcpDiag', role: 'status' }, diagDetail))
       })),
       !writable ? null : !addAcpFormOpen
