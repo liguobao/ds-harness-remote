@@ -1,11 +1,13 @@
 import { strings } from '../../locales/i18n'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Animated, Easing, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Animated, Modal, Platform, Pressable, StyleSheet, View } from 'react-native'
 import type { LucideIcon } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { MenuActionRow } from '../../ui/menu-row'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { hexToRgba } from '../../ui/theme'
-import { useReduceMotion } from '../../ui/use-reduce-motion'
+import { useNativeModalDismiss } from '../../ui/use-native-modal-dismiss'
+import { usePopoverEntranceAnimation } from '../../ui/use-popover-entrance-animation'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { createModalActionQueue } from '../chat/modal-action-queue'
 
@@ -70,8 +72,6 @@ export function isDrawerHostHidden(inline: boolean, open: boolean, closing: bool
   return !inline && !open && !closing
 }
 
-type PopoverPhase = 'unmounted' | 'open' | 'dismissing'
-
 // `animationType="none"` dismisses on UIKit in 1-2 frames; this caps wait time if
 // the native Modal never presented (e.g. closed before attaching to a window).
 const NATIVE_DISMISS_FALLBACK_MS = 180
@@ -109,108 +109,30 @@ export function BotFloatingPopover({
 }) {
   const insets = useSafeAreaInsets()
   const { colors, scheme } = useTheme()
-  const reduceMotion = useReduceMotion()
   const styles = useThemedStyles(createPopoverStyles)
-  const anim = useRef(new Animated.Value(0)).current
   const waitForNativeDismiss = Platform.OS === 'ios'
   const activeVisible = visible && actions.length > 0
-  const [phase, setPhase] = useState<PopoverPhase>(() => (activeVisible ? 'open' : 'unmounted'))
-  const phaseRef = useRef<PopoverPhase>(phase)
-  phaseRef.current = phase
   const retainedActionsRef = useRef<BotPopoverAction[]>(actions)
   if (activeVisible) {
     retainedActionsRef.current = actions
   }
-  const onDismissRef = useRef(onDismiss)
-  onDismissRef.current = onDismiss
-  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const actionQueue = useMemo(() => createModalActionQueue(waitForNativeDismiss), [waitForNativeDismiss])
-
-  const settleNativeDismiss = useCallback(() => {
-    if (phaseRef.current !== 'dismissing') return
-    phaseRef.current = 'unmounted'
-    if (dismissTimerRef.current !== undefined) {
-      clearTimeout(dismissTimerRef.current)
-      dismissTimerRef.current = undefined
-    }
-    setPhase(current => (current === 'dismissing' ? 'unmounted' : current))
-    try {
-      actionQueue.onDismiss()
-    } finally {
-      onDismissRef.current?.()
-    }
-  }, [actionQueue])
-
-  useEffect(() => {
-    if (activeVisible) {
-      // Wait for an in-flight native iOS Modal dismissal to settle through
-      // `unmounted` before re-opening so UIKit never receives a concurrent present.
-      if (phase === 'dismissing') return
-      if (phase !== 'open') setPhase('open')
-      return
-    }
-    if (phase === 'open') {
-      if (waitForNativeDismiss) {
-        setPhase('dismissing')
-      } else {
-        setPhase('unmounted')
-        onDismissRef.current?.()
-      }
-    }
-  }, [activeVisible, phase, waitForNativeDismiss])
-
-  useEffect(() => {
-    if (phase !== 'dismissing' || phaseRef.current !== 'dismissing') return
-    if (dismissTimerRef.current !== undefined) {
-      clearTimeout(dismissTimerRef.current)
-    }
-    const timer = setTimeout(() => {
-      if (dismissTimerRef.current === timer) {
-        dismissTimerRef.current = undefined
-      }
-      settleNativeDismiss()
-    }, NATIVE_DISMISS_FALLBACK_MS)
-    dismissTimerRef.current = timer
-    return () => {
-      clearTimeout(timer)
-      if (dismissTimerRef.current === timer) {
-        dismissTimerRef.current = undefined
-      }
-    }
-  }, [phase])
+  const { phase, mounted, interactive, handleModalDismiss } = useNativeModalDismiss({
+    visible: activeVisible,
+    fallbackMs: NATIVE_DISMISS_FALLBACK_MS,
+    onDismiss,
+    onNativeDismissSettled: () => actionQueue.onDismiss(),
+  })
+  const { opacity, scale } = usePopoverEntranceAnimation(activeVisible, phase, {
+    durationMs: 160,
+    initialScale: 0.92,
+  })
 
   useEffect(() => () => {
-    phaseRef.current = 'unmounted'
-    if (dismissTimerRef.current !== undefined) {
-      clearTimeout(dismissTimerRef.current)
-      dismissTimerRef.current = undefined
-    }
     actionQueue.cancel()
   }, [actionQueue])
 
-  useEffect(() => {
-    if (phase !== 'open' || !activeVisible) {
-      anim.stopAnimation()
-      anim.setValue(0)
-      return
-    }
-    if (reduceMotion) {
-      anim.stopAnimation()
-      anim.setValue(1)
-      return
-    }
-    anim.setValue(0)
-    const animation = Animated.timing(anim, {
-      toValue: 1,
-      duration: 160,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    })
-    animation.start()
-    return () => animation.stop()
-  }, [activeVisible, anim, phase, reduceMotion])
-
-  if (phase === 'unmounted' || (!activeVisible && !waitForNativeDismiss)) return null
+  if (!mounted) return null
 
   const displayActions = activeVisible ? actions : retainedActionsRef.current
   if (phase !== 'dismissing' && displayActions.length === 0) return null
@@ -222,24 +144,22 @@ export function BotFloatingPopover({
         ? { bottom: insets.bottom + bottomOffset, left: 16 }
         : { top: insets.top + topOffset, right: 16 }
 
-  const scale = anim.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] })
-
   return (
     <Modal
       transparent
       visible={phase !== 'dismissing'}
       animationType="none"
       onRequestClose={() => {
-        if (activeVisible) onClose()
+        if (interactive) onClose()
       }}
-      onDismiss={waitForNativeDismiss ? settleNativeDismiss : onDismiss}
+      onDismiss={handleModalDismiss}
       statusBarTranslucent
     >
       {phase === 'dismissing' ? null : (
-        <View style={styles.overlay} pointerEvents={activeVisible ? 'auto' : 'none'}>
+        <View style={styles.overlay} pointerEvents={interactive ? 'auto' : 'none'}>
           <Pressable
             style={StyleSheet.absoluteFill}
-            disabled={!activeVisible}
+            disabled={!interactive}
             onPress={onClose}
             accessibilityRole="button"
             accessibilityLabel={strings.common.close}
@@ -249,34 +169,32 @@ export function BotFloatingPopover({
               styles.card,
               scheme === 'light' ? styles.cardLight : styles.cardDark,
               positionStyle,
-              { opacity: anim, transform: [{ scale }] },
+              { opacity, transform: [{ scale }] },
             ]}
           >
             {displayActions.map(action => {
               const Icon = action.icon
               const inkColor = action.danger ? colors.danger : colors.ink
-              const disabled = Boolean(action.disabled) || !activeVisible
               return (
-                <Pressable
+                <MenuActionRow
                   key={action.key}
-                  accessibilityRole="menuitem"
-                  accessibilityLabel={action.label}
-                  disabled={disabled}
+                  label={action.label}
+                  icon={Icon ? <Icon size={19} color={inkColor} strokeWidth={1.9} /> : undefined}
+                  danger={action.danger}
+                  selected={action.selected}
+                  disabled={action.disabled}
+                  interactive={interactive}
                   onPress={() => {
                     actionQueue.run(onClose, action.onPress)
                   }}
-                  style={({ pressed }) => [
-                    styles.row,
-                    action.selected && styles.rowSelected,
-                    pressed && !disabled && styles.rowPressed,
-                    action.disabled && styles.rowDisabled,
-                  ]}
-                >
-                  {Icon && <Icon size={19} color={inkColor} strokeWidth={1.9} />}
-                  <Text numberOfLines={1} style={[styles.label, action.danger && styles.labelDanger]}>
-                    {action.label}
-                  </Text>
-                </Pressable>
+                  style={styles.row}
+                  selectedStyle={styles.rowSelected}
+                  pressedStyle={styles.rowPressed}
+                  disabledStyle={styles.rowDisabled}
+                  labelStyle={styles.label}
+                  dangerLabelStyle={styles.labelDanger}
+                  numberOfLines={1}
+                />
               )
             })}
           </Animated.View>

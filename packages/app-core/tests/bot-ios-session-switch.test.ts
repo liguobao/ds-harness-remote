@@ -15,13 +15,17 @@ type MemoSlot = {
 
 type ComponentInstance = {
   id: string
+  root: ComponentInstance | null
   render: () => unknown
+  renderFn?: (props: Record<string, unknown>) => unknown
+  props?: Record<string, unknown>
   tree: unknown
   history: unknown[]
   states: unknown[]
   refs: Array<{ current: unknown }>
   effects: Array<EffectSlot | undefined>
   memos: Array<MemoSlot | undefined>
+  children: Map<string, ComponentInstance>
   mounted: boolean
   dirty: boolean
 }
@@ -71,6 +75,116 @@ const reactHarness = vi.hoisted(() => {
     return activeInstance
   }
 
+  function renderInstance(inst: ComponentInstance): unknown {
+    activeInstance = inst
+    stateIndex = 0
+    refIndex = 0
+    effectIndex = 0
+    memoIndex = 0
+    let rawTree: unknown
+    try {
+      rawTree = inst.render()
+    } finally {
+      activeInstance = null
+    }
+    const visited = new Set<string>()
+    const resolved = resolveNode(rawTree, inst, 'root', visited)
+    for (const [key, child] of [...inst.children.entries()]) {
+      if (!visited.has(key)) {
+        unmountChildTree(child)
+        inst.children.delete(key)
+      }
+    }
+    return resolved
+  }
+
+  function resolveNode(
+    node: unknown,
+    parent: ComponentInstance,
+    path: string,
+    visited: Set<string>,
+  ): unknown {
+    if (node === null || node === undefined || typeof node !== 'object') return node
+    if (Array.isArray(node)) {
+      return node.map((item, idx) => resolveNode(item, parent, `${path}.${idx}`, visited))
+    }
+    const el = node as { type?: unknown; props?: Record<string, unknown> }
+    if (typeof el.type === 'function') {
+      const fn = el.type as (props: Record<string, unknown>) => unknown
+      const key = `${path}:${fn.name || 'Component'}`
+      const existing = parent.children.get(key)
+      let child: ComponentInstance
+      if (existing !== undefined && existing.renderFn === fn) {
+        child = existing
+      } else {
+        if (existing !== undefined) unmountChildTree(existing)
+        nextId += 1
+        child = {
+          id: `bot-ios-${nextId}`,
+          root: parent.root ?? parent,
+          render: () => fn(child.props ?? {}),
+          renderFn: fn,
+          tree: undefined,
+          history: [],
+          states: [],
+          refs: [],
+          effects: [],
+          memos: [],
+          children: new Map(),
+          mounted: true,
+          dirty: false,
+        }
+        parent.children.set(key, child)
+      }
+      child.props = el.props ?? {}
+      visited.add(key)
+      return renderInstance(child)
+    }
+    if (el.props !== undefined && 'children' in el.props) {
+      return {
+        ...el,
+        props: {
+          ...el.props,
+          children: resolveNode(el.props.children, parent, `${path}.c`, visited),
+        },
+      }
+    }
+    return node
+  }
+
+  function collectPendingEffects(
+    inst: ComponentInstance,
+    out: Array<{ inst: ComponentInstance; slot: EffectSlot; prevCleanup?: () => void }>,
+  ): boolean {
+    if (!inst.mounted) return false
+    let found = false
+    for (const slot of inst.effects) {
+      if (slot && slot.pending) {
+        found = true
+        slot.pending = false
+        out.push({ inst, slot, prevCleanup: slot.cleanup })
+      }
+    }
+    for (const child of inst.children.values()) {
+      if (collectPendingEffects(child, out)) found = true
+    }
+    return found
+  }
+
+  function unmountChildTree(inst: ComponentInstance) {
+    if (!inst.mounted) return
+    inst.mounted = false
+    inst.dirty = false
+    for (const child of inst.children.values()) {
+      unmountChildTree(child)
+    }
+    inst.children.clear()
+    for (const slot of inst.effects) {
+      slot?.cleanup?.()
+      if (slot) slot.cleanup = undefined
+    }
+  }
+
   function flush() {
     for (let pass = 0; pass < 50; pass += 1) {
       let didWork = false
@@ -78,30 +192,14 @@ const reactHarness = vi.hoisted(() => {
         if (!inst.mounted || !inst.dirty) continue
         didWork = true
         inst.dirty = false
-        activeInstance = inst
-        stateIndex = 0
-        refIndex = 0
-        effectIndex = 0
-        memoIndex = 0
-        try {
-          const nextTree = inst.render()
-          inst.tree = nextTree
-          inst.history.push(nextTree)
-        } finally {
-          activeInstance = null
-        }
+        const nextTree = renderInstance(inst)
+        inst.tree = nextTree
+        inst.history.push(nextTree)
       }
 
       const pendingEffects: Array<{ inst: ComponentInstance; slot: EffectSlot; prevCleanup?: () => void }> = []
       for (const inst of [...instances]) {
-        if (!inst.mounted) continue
-        for (const slot of inst.effects) {
-          if (slot && slot.pending) {
-            didWork = true
-            slot.pending = false
-            pendingEffects.push({ inst, slot, prevCleanup: slot.cleanup })
-          }
-        }
+        if (collectPendingEffects(inst, pendingEffects)) didWork = true
       }
 
       for (const item of pendingEffects) {
@@ -136,6 +234,7 @@ const reactHarness = vi.hoisted(() => {
     nextId += 1
     const inst: ComponentInstance = {
       id: `bot-ios-${nextId}`,
+      root: null,
       render,
       tree: undefined,
       history: [],
@@ -143,6 +242,7 @@ const reactHarness = vi.hoisted(() => {
       refs: [],
       effects: [],
       memos: [],
+      children: new Map(),
       mounted: true,
       dirty: true,
     }
@@ -153,12 +253,7 @@ const reactHarness = vi.hoisted(() => {
 
   function unmount(inst: ComponentInstance) {
     if (!inst.mounted) return
-    inst.mounted = false
-    inst.dirty = false
-    for (const slot of inst.effects) {
-      slot?.cleanup?.()
-      if (slot) slot.cleanup = undefined
-    }
+    unmountChildTree(inst)
     const idx = instances.indexOf(inst)
     if (idx >= 0) instances.splice(idx, 1)
   }
@@ -179,7 +274,8 @@ const reactHarness = vi.hoisted(() => {
     unmountAll,
     triggerRender(inst: ComponentInstance) {
       if (!inst.mounted) return
-      inst.dirty = true
+      const target = inst.root ?? inst
+      target.dirty = true
       if (batchDepth === 0) flush()
     },
     useId(): string {
@@ -197,7 +293,8 @@ const reactHarness = vi.hoisted(() => {
         const value = typeof next === 'function' ? (next as (p: T) => T)(prev) : next
         if (Object.is(value, prev)) return
         inst.states[idx] = value
-        inst.dirty = true
+        const target = inst.root ?? inst
+        target.dirty = true
         if (batchDepth === 0) flush()
       }
       return [inst.states[idx] as T, setState]
