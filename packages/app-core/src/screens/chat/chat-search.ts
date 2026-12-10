@@ -95,7 +95,12 @@ function mayMatchMarkdownText(rawText: string, query: string): boolean {
   if (regex === undefined) return false
   regex.lastIndex = 0
   if (regex.test(rawText)) return true
-  return rawText.includes('&') || rawText.includes('\\') || rawText.includes('](') || rawText.includes('http')
+  return rawText.includes('&')
+    || rawText.includes('\\')
+    || rawText.includes('[!')
+    || (query.includes(' ') && rawText.includes('`'))
+    || rawText.includes('](')
+    || /https?:|www\./iu.test(rawText)
 }
 
 export function findMatchRanges(text: string, query: string): TextMatchRange[] {
