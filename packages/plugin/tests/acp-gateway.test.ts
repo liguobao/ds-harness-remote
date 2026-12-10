@@ -3126,7 +3126,7 @@ describe('AcpRemoteGateway', () => {
     )
     await gateway.start()
     try {
-      const publish16m = vi.fn(async () => undefined)
+      const publish16m = vi.fn(async (_event: string, _data: unknown) => undefined)
       const peer16m = gateway.createPeer({
         connectionId: 'conn-16m',
         peerDeviceId: 'dev-16m',
