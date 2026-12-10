@@ -2,6 +2,9 @@ import { useAccountVerification } from './account-verification.js'
 import { ControlRouteUnavailableError, isNonRetryableControlError } from './control-result.js'
 import { createHostPairingPanel } from './pairing.js'
 import { createServerNotice } from './server-notice.js'
+// the settings section lives in its own module.
+// Add the dedicated model-sharing settings section.
+import { createModelSharingSection } from './model-sharing.js'
 import QRCode from 'qrcode'
 import type { LocalizedMessage, Translate } from '../client-locale.js'
 import type { OAuthProviderInfo } from '../server-api.js'
@@ -56,6 +59,9 @@ const BUILTIN_ACP_SCAN_ONLY = new Set(['cursor', 'antigravity', 'hermes', 'kimi'
 export function createRemotePluginOptions(React: ClientReact) {
   const ServerNotice = createServerNotice(React)
   const HostPairingPanel = createHostPairingPanel(React)
+  // section component, built once per options factory.
+  // 独立配置区块，沿用 ACP 卡片的视觉样式。
+  const ModelSharingSection = createModelSharingSection(React)
   function RemotePluginOptions(props: {
     control: <T>(endpoint: string, payload?: unknown) => Promise<T>
     statusFeed: StatusFeed<RemoteStatus>
@@ -1360,6 +1366,13 @@ export function createRemotePluginOptions(React: ClientReact) {
               sidebarEntrySetting,
               resetIdentitySetting,
               acpSetting,
+              // model-share block inside the options list.
+              // 专用的模型借出/借用配置区块。
+              React.createElement(ModelSharingSection, {
+                control: props.control,
+                t,
+                available: writable,
+              }),
               React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
                 React.createElement('div', null,
                   React.createElement('strong', null, t('allowControlCurrentDevice')),
@@ -1424,6 +1437,13 @@ export function createRemotePluginOptions(React: ClientReact) {
               sidebarEntrySetting,
               resetIdentitySetting,
               acpSetting,
+              // model-share block inside the options list.
+              // 专用的模型借出/借用配置区块。
+              React.createElement(ModelSharingSection, {
+                control: props.control,
+                t,
+                available: writable,
+              }),
               React.createElement('div', { className: 'dshRemoteSettingsSignIn' },
                 React.createElement('p', { className: 'dshRemoteSettingsState' }, t('authorizeFromRemote')),
                 React.createElement('button', {

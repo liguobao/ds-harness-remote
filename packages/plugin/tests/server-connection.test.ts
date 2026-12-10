@@ -1499,6 +1499,7 @@ function helloAck(connectionSessionId: string) {
 
 function config(): ResolvedConfig {
   return {
+    modelShare: { enabled: true },
     terminal: { enabled: false },
     httpServerAllowlist: [],
     sidebar: { entry: 'standard' },

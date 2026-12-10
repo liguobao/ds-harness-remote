@@ -1,4 +1,5 @@
 import { hostname } from 'node:os'
+import { existsSync } from 'node:fs'
 import type { ControlResult } from './control-result.js'
 import { resolveConfig, type Config, type ConfigInput, type ResolvedConfig } from './config.js'
 import {
@@ -24,12 +25,49 @@ import { registerControlRoute, type HostWebServerLike } from './control-route.js
 import { ControlStatusStream } from './control-stream.js'
 import type { PluginUpdateSnapshot } from './update-check.js'
 import type { PluginSelfUpdateResult } from './plugin-self-update.js'
-import { codexBinaryCandidatesAsync } from './codex/domain.js'
+import { codexBinaryCandidates, codexBinaryCandidatesAsync } from './codex/domain.js'
 import { cursorBinaryCandidates } from './acp/gateway.js'
 import { isValidAcpBackendId } from './acp/method-policy.js'
-import { defaultCheckExecutableAsync, installOrConfigureBackend, isBuiltinAcpBackend, lookupSystemPathAsync } from './acp/backend-installer.js'
+import { defaultCheckExecutable, defaultCheckExecutableAsync, installOrConfigureBackend, isBuiltinAcpBackend, lookupSystemPath, lookupSystemPathAsync } from './acp/backend-installer.js'
 import type { AcpAuthDiagnostic } from '@dsh-remote/protocol'
 import type { HostLogSnapshot, HostLogStore, PluginLogFilter } from './host-log-store.js'
+import {
+  normalizeStore,
+  type ModelShareStore,
+} from './model-share/settings-store.js'
+import type { BorrowerHostStatus } from './model-share/borrower.js'
+import type { LlmLike } from './model-share/host.js'
+
+/** Everything the settings page needs for one view. */
+export interface ModelShareView {
+  store: ModelShareStore
+  /** Devices this account can lend to / borrow from. */
+  peers: Array<{
+    deviceId: string
+    name: string
+    online: boolean
+    connected: boolean
+    /** False for ids kept only in the policy (e.g. an offline device). */
+    known: boolean
+  }>
+  /** Local, non-borrowed providers and their models. */
+  localProviders: Array<{
+    id: string
+    name?: string
+    models: Array<{ id: string; name?: string }>
+  }>
+  /**
+   * Per-source borrow diagnostics: whether a client runtime exists for the
+   * borrower sync at all, the latest sync outcome, and how many models are
+   * currently registered in the local selector.
+   */
+  borrowerDiagnostics: {
+    /** False when no ClientModeRuntime exists, so no sync can ever run. */
+    syncAvailable: boolean
+    sources: BorrowerHostStatus[]
+  }
+  writable: boolean
+}
 
 export interface PluginSettingsView {
   config: Config
@@ -127,6 +165,31 @@ export class PluginControlRuntime {
     },
     private readonly useDefaultStorage = false,
     private readonly logStore?: HostLogStore,
+    /**
+     * Lazy binding: the store and identity directory are
+     * recreated on server switches, so resolve them per request.
+     */
+    private readonly modelShare?: () => {
+      store: import('./model-share/settings-store.js').ModelShareStoreFile
+      llm?: LlmLike
+      resync?(): Promise<void>
+      /**
+       * Apply a policy to streams that are already running. Called after a
+       * settings write so removing a shared model (or switching lending off)
+       * takes effect on live streams, not just on the next request. Streams on
+       * models that are still shared keep running.
+       */
+      applyPolicy?(policy: import('./model-share/settings-store.js').HostLendingPolicy): number
+      onHostControlChanged?(enabled: boolean): void
+      /**
+       * Borrow-side diagnostics. Absent (or `syncAvailable: false`) when no
+       * ClientModeRuntime exists, because that is exactly what the sync needs.
+       */
+      describe?: () => {
+        syncAvailable: boolean
+        sources: BorrowerHostStatus[]
+      }
+    } | undefined,
   ) {}
 
   register(connection: HostConnectionHandle, webServer?: HostWebServerLike): () => Promise<void> {
@@ -193,11 +256,30 @@ export class PluginControlRuntime {
       if (endpoint === 'settings.identity.reset') return ok(await this.resetIdentity(payload))
       if (endpoint === 'settings.logs.get') return ok(await this.getLogs(payload))
       if (endpoint === 'settings.logs.clear') return ok(await this.clearLogs())
+      if (endpoint === 'modelshare.get') return ok(await this.modelShareGet())
+      if (endpoint === 'modelshare.set') return ok(await this.modelShareSet(payload))
+      // Force an immediate borrower resync. The settings page exposes it as a
+      // refresh button so a stale catalog no longer requires toggling a Host off
+      // and on again.
+      if (endpoint === 'modelshare.resync') return ok(await this.modelShareResync())
       if (endpoint === 'host.authorization.set' && this.client !== undefined) {
         const value = record(payload)
         if (typeof value.enabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'Host authorization state is required.')
-        const status = await this.client.setHostAuthorization(value.enabled)
-        await this.persistHostControlEnabled(value.enabled)
+        if (!value.enabled) {
+          this.config.hostControl = { enabled: false }
+          this.client.setHostControlEnabled?.(false)
+          try { this.modelShare?.()?.onHostControlChanged?.(false) } catch { /* best-effort */ }
+          try {
+            const status = await this.client.setHostAuthorization(false)
+            await this.persistHostControlEnabled(false)
+            return ok(status)
+          } catch (error) {
+            await this.persistHostControlEnabled(false).catch(() => undefined)
+            throw error
+          }
+        }
+        const status = await this.client.setHostAuthorization(true)
+        await this.persistHostControlEnabled(true)
         return ok(status)
       }
       if (endpoint === 'host.reconnect') {
@@ -813,10 +895,177 @@ export class PluginControlRuntime {
   private async persistHostControlEnabled(enabled: boolean, options?: { onlyIfChanged?: boolean }): Promise<void> {
     this.config.hostControl = { enabled }
     this.client?.setHostControlEnabled?.(enabled)
+    try { this.modelShare?.()?.onHostControlChanged?.(enabled) } catch { /* best-effort */ }
     if (this.settings === undefined) return
     const current = resolveConfig(this.settings.get())
     if (options?.onlyIfChanged && (current.hostControl?.enabled ?? true) === enabled) return
     await this.settings.replace(editableConfig({ ...current, hostControl: { enabled } }))
+  }
+
+  private modelShareBinding(): NonNullable<ReturnType<NonNullable<typeof this.modelShare>>> {
+    const binding = this.modelShare?.()
+    if (binding === undefined) {
+      throw new ClientModeError('SETTINGS_UNAVAILABLE', 'Model sharing is unavailable on this Host.')
+    }
+    if (!this.storageAvailable && this.startupFailure instanceof Error) throw this.startupFailure
+    return binding
+  }
+
+  /** Collect the device roster without letting an authorization failure break the page. */
+  /**
+   * Peers shown in the model-sharing settings.
+   *
+   * One row per device id, and every field comes from the most authoritative
+   * source available for that device. Two rules matter here:
+   *
+   * - **Names are replaced, never kept.** A live source (a connected peer, then
+   *   the device directory) always wins over the name cached in the borrow
+   *   policy, so renaming a device renames its row instead of leaving the old
+   *   name behind or adding a second row for the same machine.
+   * - **Presence is merged, not replaced.** `online`/`connected` are only ever
+   *   set true, so a device seen as connected stays connected even when a later
+   *   source reports it without presence information.
+   */
+  private async modelSharePeers(store: ModelShareStore): Promise<ModelShareView['peers']> {
+    const byId = new Map<string, ModelShareView['peers'][number]>()
+    // Names from the live sources, in increasing authority. The cache is the
+    // weakest and is only consulted for devices nothing else mentioned.
+    const cachedNames = new Map<string, string>()
+    const remember = (
+      deviceId: string,
+      name: string,
+      presence: { online?: boolean; connected?: boolean } = {},
+      known = true,
+    ): void => {
+      const id = deviceId.trim()
+      if (id === '') return
+      const existing = byId.get(id)
+      const nextName = name.trim() === '' ? undefined : name.trim()
+      if (existing === undefined) {
+        byId.set(id, {
+          deviceId: id,
+          name: nextName ?? id,
+          online: presence.online === true,
+          connected: presence.connected === true,
+          known,
+        })
+        return
+      }
+      // A live source outranks whatever the row already had.
+      if (nextName !== undefined) existing.name = nextName
+      existing.online ||= presence.online === true
+      existing.connected ||= presence.connected === true
+      existing.known ||= known
+    }
+
+    // Weakest first so later, better sources overwrite the name.
+    for (const [hostId, source] of Object.entries(store.borrower.sources)) {
+      if (source.hostName !== undefined && source.hostName.trim() !== '') {
+        cachedNames.set(hostId, source.hostName.trim())
+      }
+    }
+    for (const [hostId, name] of cachedNames) remember(hostId, name)
+
+    // Connected peers are known without any network call.
+    for (const peer of this.host?.hostStatus().connectedClients ?? []) {
+      remember(peer.deviceId, peer.name ?? '', { online: true, connected: true })
+    }
+    if (this.client !== undefined) {
+      try {
+        for (const device of await this.client.devices()) {
+          remember(device.deviceId, device.name ?? '', { online: device.online })
+        }
+      } catch {
+        // Device discovery may be disabled for this Host; connected peers plus
+        // ids already present in the policy still render.
+      }
+    }
+    // Configured ids stay visible even when the device is offline and unknown
+    // to every live source.
+    for (const hostId of Object.keys(store.borrower.sources)) {
+      if (!byId.has(hostId)) remember(hostId, cachedNames.get(hostId) ?? '')
+    }
+
+    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  private async modelShareCatalog(llm: LlmLike | undefined): Promise<ModelShareView['localProviders']> {
+    if (llm === undefined) return []
+    const providers = llm.listProviders().filter(provider => !provider.id.startsWith('remote-'))
+    return Promise.all(providers.map(async provider => ({
+      id: provider.id,
+      ...(provider.name === undefined ? {} : { name: provider.name }),
+      models: (await llm.listModels(provider.id).catch(() => [])).map(model => ({
+        id: model.id,
+        ...(model.name === undefined ? {} : { name: model.name }),
+      })),
+    })))
+  }
+
+  private async modelShareGet(): Promise<ModelShareView> {
+    const { store, llm, describe } = this.modelShareBinding()
+    const policy = await store.read()
+    return {
+      store: policy,
+      peers: await this.modelSharePeers(policy),
+      localProviders: await this.modelShareCatalog(llm),
+      borrowerDiagnostics: this.modelShareDiagnostics(describe),
+      writable: this.settings !== undefined,
+    }
+  }
+
+  /**
+   * Refresh every borrower source now, then return the updated view.
+   *
+   * Backs the settings page refresh button: the periodic sync already runs, but
+   * waiting up to a minute for a newly changed Host is worse than toggling its
+   * switch off and on, which is what users did before.
+   */
+  private async modelShareResync(): Promise<ModelShareView> {
+    const binding = this.modelShareBinding()
+    await binding.resync?.()
+    return await this.modelShareGet()
+  }
+
+  private async modelShareSet(payload: unknown): Promise<ModelShareView> {
+    const binding = this.modelShareBinding()
+    const raw = record(payload)
+    if (raw.store === undefined || raw.expected === undefined) {
+      throw new ClientModeError('INVALID_MESSAGE', 'The model sharing update requires the previous settings.')
+    }
+    const next = await binding.store.replaceIfUnchanged(normalizeStore(raw.store), normalizeStore(raw.expected))
+    if (next === undefined) throw new ClientModeError('SETTINGS_CONFLICT', 'Model sharing settings changed; reload them and try again.')
+    // Apply the new policy to streams already in flight: a model that is no
+    // longer shared is aborted, while a still-shared one keeps running. This is
+    // what makes removing a single model stop only its own calls.
+    try { binding.applyPolicy?.(next.host) } catch { /* revocation is best-effort */ }
+    // The file watcher may not observe our own atomic rename, so resync the
+    // borrower providers explicitly.
+    await binding.resync?.()
+    return {
+      store: next,
+      peers: await this.modelSharePeers(next),
+      localProviders: await this.modelShareCatalog(binding.llm),
+      borrowerDiagnostics: this.modelShareDiagnostics(binding.describe),
+      writable: this.settings !== undefined,
+    }
+  }
+
+  /** Borrow-side sync diagnostics; defaults keep the view shape stable. */
+  private modelShareDiagnostics(
+    describe: (() => { syncAvailable: boolean; sources: BorrowerHostStatus[] }) | undefined,
+  ): ModelShareView['borrowerDiagnostics'] {
+    if (describe === undefined) return { syncAvailable: false, sources: [] }
+    try {
+      const described = describe()
+      return {
+        syncAvailable: described.syncAvailable === true,
+        sources: Array.isArray(described.sources) ? described.sources : [],
+      }
+    } catch {
+      // Diagnostics must never break the settings page.
+      return { syncAvailable: false, sources: [] }
+    }
   }
 
   private currentEditableConfig(): Config {
@@ -947,6 +1196,7 @@ function hasPathSeparator(command: string): boolean {
   return command.includes('/') || command.includes('\\')
 }
 
+
 function isStorageUnavailableFailure(error: unknown): boolean {
   return error instanceof IdentityInvalidError
     && (error.code === 'STORAGE_CONFLICT' || error.code === 'IDENTITY_LOCKED')
@@ -981,6 +1231,7 @@ function editableConfig(config: ResolvedConfig): Config {
       enabled: config.cursor.enabled,
       binary: config.cursor.binary,
     },
+    modelShare: config.modelShare,
     ...(config.acp === undefined ? {} : { acp: { enabled: config.acp.enabled, backends: config.acp.backends } }),
   }
 }

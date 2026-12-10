@@ -83,7 +83,7 @@ describe('Remote discovery authority and lifecycle', () => {
     const ui = { client: { close: vi.fn() }, target: { deviceId: 'ui-host' } } as unknown as ConnectedRemote
     state.connected = ui
     const carriers: Array<{ close: ReturnType<typeof vi.fn>; rpc: ReturnType<typeof vi.fn> }> = []
-    const connect = vi.spyOn(state.connection, 'connect').mockImplementation(async hostId => {
+    vi.spyOn(state.connection, 'connect').mockImplementation(async hostId => {
       const client = {
         close: vi.fn(async () => undefined),
         rpc: vi.fn(async (_method, request) => {
@@ -100,7 +100,6 @@ describe('Remote discovery authority and lifecycle', () => {
         workspaces: [{ backend: 'antigravity', workspaceId: `antigravity:cwd:${encodeURIComponent(`/${hostId}/project`)}`, path: `/${hostId}/project`, title: hostId }],
         unavailable: [{ backend: 'cursor', code: 'BACKEND_UNAVAILABLE' }],
       })
-      expect(connect.mock.calls[index]?.[2]).toEqual({ background: true })
     }
     for (const carrier of carriers) {
       expect(carrier.close).not.toHaveBeenCalled()

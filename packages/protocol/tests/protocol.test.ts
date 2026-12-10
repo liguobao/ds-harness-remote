@@ -16,6 +16,8 @@ import {
   remoteWorkspaceTypeDescriptionSchema,
   selectCapabilities,
   selectProtocolVersion,
+  sharedModelSchema,
+  openRequestSchema,
 } from '../src/index.js'
 
 describe('protocol envelope', () => {
@@ -116,5 +118,35 @@ describe('protocol envelope', () => {
       id: 'bad', name: 'bad', capability: 'bad', available: true,
     }))
     expect(parseRemoteWorkspaceTypes(oversizedWorkspaceTypes)).toEqual([])
+  })
+
+  it('rejects empty reasoningEfforts and unbounded model-share open requests', () => {
+    expect(sharedModelSchema.safeParse({
+      id: 'p::m',
+      provider: 'p',
+      model: 'm',
+      name: 'M',
+      reasoningEfforts: [],
+    }).success).toBe(false)
+
+    expect(openRequestSchema.safeParse({
+      modelId: 'p::m',
+      streamId: 's1',
+      messages: [{}],
+      temperature: -1,
+    }).success).toBe(false)
+
+    expect(openRequestSchema.safeParse({
+      modelId: 'p::m',
+      streamId: 's1',
+      messages: Array.from({ length: 4097 }, () => ({})),
+    }).success).toBe(false)
+
+    expect(openRequestSchema.safeParse({
+      modelId: 'p::m',
+      streamId: 's1',
+      messages: [{}],
+      tools: Array.from({ length: 513 }, () => ({})),
+    }).success).toBe(false)
   })
 })

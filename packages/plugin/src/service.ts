@@ -24,6 +24,7 @@ import {
   readHarnessDistributionVersion,
 } from './harness-version.js'
 import type { SafeLogger } from './logging.js'
+import type { ModelShareHost } from './model-share/host.js'
 import { RpcRouter } from './rpc-router.js'
 import {
   HostServerApi,
@@ -135,6 +136,9 @@ export class HostPluginRuntime {
     private readonly codexStartupGraceMs: number = CODEX_STARTUP_GRACE_MS,
     attachmentHostPath?: (ref: MessageFileAttachment) => string | undefined,
     fullAccessPresetEnabled?: () => boolean,
+    // Lending factory. Resolved lazily so a Host without the `llm` service
+    // simply lends nothing instead of failing to start.
+    private readonly modelShareFactory?: (deviceId: string) => ModelShareHost | undefined,
   ) {
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
@@ -345,6 +349,7 @@ export class HostPluginRuntime {
           event => send(createEvent('attention.follow.event', event)),
         ),
         context.enableLargeSecureMessages,
+        this.modelShareFactory?.(context.peerDeviceId),
       )
     }, this.logger)
     if (config.serverUrl !== undefined) {
