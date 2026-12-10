@@ -145,11 +145,16 @@ jobs:
           echo "ios=$ios" >> "$GITHUB_OUTPUT"
 
 
+  check-runner-hours:
+    uses: ./.github/workflows/harmony-runner-window.yml
+
   quality:
     name: Check, test, and build
+    needs: check-runner-hours
     # Only upstream main may opt into self-hosted execution.
-    runs-on: &linux_runner >-
-      ${{ fromJSON(github.repository == 'liguobao/ds-harness-remote' && github.ref == 'refs/heads/main' &&
+    runs-on: >-
+      ${{ fromJSON(needs.check-runner-hours.outputs.available == 'true' &&
+          github.repository == 'liguobao/ds-harness-remote' && github.ref == 'refs/heads/main' &&
           (github.event_name == 'workflow_dispatch' && inputs.linux_runner ||
            github.event_name == 'push' && vars.CI_LINUX_RUNNER) == 'self-hosted' &&
           '["self-hosted","linux","x64"]' || '["ubuntu-latest"]') }}
@@ -265,10 +270,19 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}/refresh-xfs
 
+  check-packaging-runner-hours:
+    needs: quality
+    uses: ./.github/workflows/harmony-runner-window.yml
+
   plugin-package:
     name: Package npm plugin
-    needs: quality
-    runs-on: *linux_runner
+    needs: [quality, check-packaging-runner-hours]
+    runs-on: &packaging_runner >-
+      ${{ fromJSON(needs.check-packaging-runner-hours.outputs.available == 'true' &&
+          github.repository == 'liguobao/ds-harness-remote' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'workflow_dispatch' && inputs.linux_runner ||
+           github.event_name == 'push' && vars.CI_LINUX_RUNNER) == 'self-hosted' &&
+          '["self-hosted","linux","x64"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 10
     steps:
       - name: Check out repository
@@ -332,8 +346,9 @@ jobs:
     needs:
       - changes
       - quality
+      - check-packaging-runner-hours
     if: needs.changes.outputs.android == 'true'
-    runs-on: *linux_runner
+    runs-on: *packaging_runner
     timeout-minutes: 45
     steps:
       - name: Check out repository

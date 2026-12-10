@@ -10,8 +10,14 @@ permissions:
   contents: write
 
 jobs:
-  hap:
+  check-runner-hours:
     if: github.repository == 'liguobao/ds-harness-remote'
+    uses: ./.github/workflows/harmony-runner-window.yml
+    with:
+      required: true
+
+  hap:
+    needs: check-runner-hours
     name: Build HAP with HarmonyOS SDK
     runs-on: [self-hosted, harmonyos]
     timeout-minutes: 30
