@@ -104,7 +104,8 @@ export function SessionActivityDock({
   const [attempt, setAttempt] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
   const phase = (value: unknown) => value === 'complete' || value === 'completed' ? copy.complete
-    : value === 'paused' ? copy.paused : value === 'blocked' ? copy.blocked
+    : value === 'usageLimited' ? copy.usageLimited : value === 'budgetLimited' ? copy.budgetLimited
+      : value === 'paused' ? copy.paused : value === 'blocked' ? copy.blocked
       : value === 'failed' ? copy.failed : value === 'killed' ? copy.killed
         : value === 'stopping' ? copy.stopping : value === 'pending' ? copy.pending : copy.active
 
@@ -164,7 +165,8 @@ export function SessionActivityDock({
   )
 
   const isTodosActive = todoStats.activeItem !== null
-  const isGoalActive = hasGoal && !['complete', 'completed', 'paused', 'killed', 'failed'].includes(String(goal.phase ?? ''))
+  const isGoalActive = hasGoal && (session.backend === 'codex' ? goal.phase === 'active'
+    : !['complete', 'completed', 'paused', 'killed', 'failed'].includes(String(goal.phase ?? '')))
   const isJobsActive = jobStats.runningCount > 0
   const isSubagentsActive = subagentStats.runningCount > 0
   const isTeamActive = teamStats.activeCount > 0

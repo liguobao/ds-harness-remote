@@ -48,6 +48,18 @@ vi.mock('../src/services/remote-runtime', () => {
     sessionList: async () => [],
   }
   const codexClient = {
+    async getGoal(threadId: string, signal?: AbortSignal) {
+      const value = await mocks.codexRequest('thread/goal/get', { threadId }, signal) as { goal?: unknown }
+      if (value.goal === undefined) throw Error('Goal is unavailable')
+      return value.goal
+    },
+    async setGoal(threadId: string, update: Record<string, unknown>) {
+      const value = await mocks.codexRequest('thread/goal/set', { threadId, ...update, origin: 'user' }) as { goal: unknown }
+      return value.goal
+    },
+    async clearGoal(threadId: string) {
+      await mocks.codexRequest('thread/goal/clear', { threadId, origin: 'user' })
+    },
     request: mocks.codexRequest,
     subscribe: mocks.codexSubscribe,
   }
@@ -86,6 +98,7 @@ vi.mock('../src/services/remote-runtime', () => {
 import { browseKey, browseScope } from '../src/services/browse-memory'
 import { reconcileCodexSessionIfNeeded } from '../src/state/codex-reconcile'
 import { createConnectionActions } from '../src/state/connection-actions'
+import { createPromptActions } from '../src/state/prompt-actions'
 import { createSessionActions } from '../src/state/session-actions'
 import { createSessionEventActions } from '../src/state/session-event-actions'
 import { SessionRuntime } from '../src/state/session-runtime'
@@ -144,6 +157,7 @@ function createHarness() {
       } as unknown as AppState),
       ...createConnectionActions({ set, get, runtime }),
       ...createSessionActions({ set, get, runtime }),
+      ...createPromptActions({ set, get, runtime }),
       ...createSessionEventActions({ set, get, runtime }),
       ...createWorkspaceActions({
         set,
@@ -311,6 +325,44 @@ describe('Codex turn completion recovery (#655)', () => {
 
     store.getState().handleCodexFrames([{ method: 'dsh/goalStatus', params: { goalActive: false } }])
     expect(store.getState().selectedSession?.running).toBe(false)
+  })
+
+  it('projects a native Goal on open, renders completion, and routes slash commands as goal RPCs', async () => {
+    const { store } = createHarness()
+    const device = { deviceId: 'host-1', name: 'Host 1', trusted: true, identityKey: 'ik-1' } as never
+    expect(await store.getState().connectDevice(device)).toBe(true)
+    const threadId = 'thread-1'
+    const goal = { threadId, objective: 'Finish checks', status: 'active', tokensUsed: 0 }
+    mocks.codexRequest.mockImplementation(async method => {
+      if (method === 'thread/read') return { thread: {
+        id: threadId, cwd: '/repo', status: { type: 'idle' }, createdAt: 100, updatedAt: 200,
+      } }
+      if (method === 'dsh/sessionHistory') return completedHistoryPage()
+      if (method === 'model/list') return { data: [{ model: 'gpt-5' }] }
+      if (method === 'thread/goal/get') return { goal }
+      if (method === 'thread/goal/set') return { goal: { ...goal, status: 'paused' } }
+      if (method === 'thread/goal/clear') return { cleared: true }
+      throw Error(method)
+    })
+
+    const session = codexSessionFixture(false, 200_000)
+    store.setState({ sessions: [session] })
+    expect(await store.getState().openSession(session)).toBe(true)
+    const selected = () => store.getState().selectedSession
+    await vi.waitFor(() => expect(selected()?.projections?.values?.goal).toMatchObject({ goal: { phase: 'active' } }))
+    expect(await store.getState().sendMessage('/goal pause')).toBe('sent')
+    expect(mocks.codexRequest).toHaveBeenCalledWith('thread/goal/set', {
+      threadId, status: 'paused', origin: 'user',
+    })
+    expect(selected()?.projections?.values?.goal).toMatchObject({ goal: { phase: 'paused' } })
+
+    store.getState().handleCodexFrame({
+      method: 'thread/goal/updated', params: { threadId, goal: { ...goal, status: 'complete' } },
+    })
+    expect(selected()).toMatchObject({ running: false, projections: { values: { goal: { goal: { phase: 'complete' } } } } })
+    expect(await store.getState().sendMessage('/goal clear')).toBe('sent')
+    expect(selected()?.projections?.values?.goal).toBeNull()
+    expect(mocks.codexRequest.mock.calls.some(([method]) => method === 'turn/start' || method === 'turn/steer')).toBe(false)
   })
 
   it('automatically reopens a session selected while disconnected/connecting once connectDevice finishes', async () => {

@@ -6,6 +6,7 @@ import { strings as zhCN } from '../locales/i18n'
 import { browseScope, recordHandoffOrigin } from '../services/browse-memory'
 import { createNativeRpcId } from '../services/rpc-id'
 import {
+  codexGoalFrame,
   codexPermissionPresetFromResponse,
   codexThreadId,
   readCodexHistoryPage,
@@ -39,6 +40,56 @@ export function createPromptActions({ get, set, runtime }: SessionAccess): Pick<
       if (session.backend === 'codex' && (get().codexReadySessionId !== session.sessionId
         || runtime.activeCodexStream === undefined
         || runtime.activeCodexTimeline?.session.nativeId !== codexThreadId(session))) return 'rejected'
+      const goalCommand = session.backend === 'codex' ? /^\/goal(?:\s+([\s\S]+))?$/u.exec(text) : null
+      if (goalCommand !== null) {
+        if (get().busyAction === 'command' || images.length > 0 || files.length > 0) return 'rejected'
+        const threadId = codexThreadId(session)
+        const stream = runtime.activeCodexStream
+        const generation = runtime.sessionLoadGeneration
+        const isCurrent = () => runtime.activeCodexStream === stream
+          && get().selectedSession?.sessionId === session.sessionId && get().connection.phase === 'connected'
+        runtime.flushPendingCodexFrames()
+        const before = runtime.activeCodexTimeline?.session.goal
+        const argument = goalCommand[1]
+        set({ busyAction: 'command', error: undefined })
+        try {
+          const client = runtime.connection.requireCodex()
+          let goal
+          switch (argument) {
+            case 'clear':
+              await client.clearGoal(threadId)
+              goal = null
+              break
+            case 'pause':
+            case 'resume':
+              goal = await client.setGoal(threadId, { status: argument === 'pause' ? 'paused' : 'active' })
+              break
+            case undefined:
+              goal = await client.getGoal(threadId)
+              break
+            default:
+              goal = await client.setGoal(threadId, { objective: argument })
+          }
+          runtime.flushPendingCodexFrames()
+          if (isCurrent() && runtime.activeCodexTimeline?.session.goal === before) {
+            get().handleCodexFrame(codexGoalFrame(threadId, goal))
+          }
+          if (isCurrent() && argument === undefined) {
+            const currentGoal = runtime.activeCodexTimeline?.session.goal
+            const labels = zhCN.sessionActivity
+            set({ commandResult: {
+              sessionId: session.sessionId,
+              text: currentGoal == null ? labels.noGoal : `${labels[currentGoal.status]} · ${currentGoal.objective}`,
+            } })
+          }
+          return 'sent'
+        } catch (error) {
+          if (isCurrent()) set({ error: friendlyError(error) })
+          return 'rejected'
+        } finally {
+          if (runtime.sessionLoadGeneration === generation && get().busyAction === 'command') set({ busyAction: undefined })
+        }
+      }
       // `/compact` can legitimately outlive every RPC deadline. When the Host
       // advertises the async contract, submit a tracked operation and observe
       // it: a disconnect leaves it running and the next connection resumes the

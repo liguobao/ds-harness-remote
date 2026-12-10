@@ -15,6 +15,29 @@ import { createRemoteId, RemoteGatewayError } from './remote-gateway.js'
 
 export type AgentBackend = 'harness' | 'codex'
 
+const codexGoalStatuses = ['active', 'paused', 'blocked', 'usageLimited', 'budgetLimited', 'complete'] as const
+type CodexGoalStatus = typeof codexGoalStatuses[number]
+
+export interface CodexThreadGoal {
+  threadId: string
+  objective: string
+  status: CodexGoalStatus
+  tokensUsed: number
+  tokenBudget?: number | null
+}
+
+function parseCodexThreadGoal(value: unknown, threadId: string): CodexThreadGoal | undefined {
+  if (!isRecord(value) || value.threadId !== threadId || typeof value.objective !== 'string'
+    || typeof value.tokensUsed !== 'number' || !Number.isSafeInteger(value.tokensUsed) || value.tokensUsed < 0) return
+  const status = codexGoalStatuses.find(candidate => candidate === value.status)
+  if (status === undefined) return
+  return {
+    threadId, objective: value.objective, status, tokensUsed: value.tokensUsed,
+    ...(value.tokenBudget === null || typeof value.tokenBudget === 'number' && Number.isSafeInteger(value.tokenBudget)
+      ? { tokenBudget: value.tokenBudget } : {}),
+  }
+}
+
 export interface DisplaySession {
   id: string
   backend: AgentBackend
@@ -30,6 +53,7 @@ export interface DisplaySession {
   updatedAt: number
   status: 'idle' | 'running' | 'waiting' | 'failed'
   goalActive?: boolean
+  goal?: CodexThreadGoal | null
   archived?: boolean
   pinned?: boolean
 }
@@ -164,6 +188,26 @@ export class CodexRemoteClient {
 
   async rename(threadId: string, name: string, signal?: AbortSignal): Promise<void> {
     await this.call('thread/name/set', { threadId, name }, false, signal)
+  }
+
+  async getGoal(threadId: string, signal?: AbortSignal): Promise<CodexThreadGoal | null> {
+    const result = await this.call('thread/goal/get', { threadId }, false, signal)
+    if (isRecord(result) && result.goal === null) return null
+    const goal = isRecord(result) ? parseCodexThreadGoal(result.goal, threadId) : undefined
+    if (goal === undefined) throw invalidResponse('thread goal')
+    return goal
+  }
+
+  async setGoal(threadId: string, update: { objective: string } | { status: 'active' | 'paused' }): Promise<CodexThreadGoal> {
+    const result = await this.call('thread/goal/set', { threadId, ...update, origin: 'user' }, false)
+    const goal = isRecord(result) ? parseCodexThreadGoal(result.goal, threadId) : undefined
+    if (goal === undefined) throw invalidResponse('thread goal')
+    return goal
+  }
+
+  async clearGoal(threadId: string): Promise<void> {
+    const result = await this.call('thread/goal/clear', { threadId, origin: 'user' }, false)
+    if (!isRecord(result) || typeof result.cleared !== 'boolean') throw invalidResponse('thread goal')
   }
 
   async prompt(threadId: string, text: string, signal?: AbortSignal): Promise<unknown> {
@@ -476,6 +520,12 @@ function reduceCodexFrame(
   frame: { method: string; params: unknown },
 ): CodexTimelineState {
   const params = isRecord(frame.params) ? frame.params : {}
+  if (frame.method === 'thread/goal/updated' || frame.method === 'thread/goal/cleared') {
+    if (params.threadId !== state.session.nativeId) return state
+    const goal = frame.method === 'thread/goal/cleared' ? null : parseCodexThreadGoal(params.goal, state.session.nativeId)
+    if (goal === undefined) return state
+    return { ...state, session: { ...state.session, goal, goalActive: goal?.status === 'active' } }
+  }
   if (frame.method === 'dsh/goalStatus' && typeof params.goalActive === 'boolean') {
     if (state.session.goalActive === params.goalActive) return state
     return { ...state, session: { ...state.session, goalActive: params.goalActive } }

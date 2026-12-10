@@ -43,6 +43,7 @@ import {
 } from './app-server.js'
 import {
   isThreadMutation,
+  codexThreadGoal,
   parseCodexCall,
   threadIdFromParams,
   type AllowedCodexAppMethod,
@@ -632,6 +633,21 @@ export class CodexRemoteDomain {
       }
       return sanitizeCodexThreadReadResult(result)
     }
+    if (call.method === 'thread/goal/get' || call.method === 'thread/goal/set' || call.method === 'thread/goal/clear') {
+      const result = await this.callUpstream(call.method, call.params)
+      assertCurrent()
+      if (isRecord(result)) {
+        if (call.method === 'thread/goal/clear' && typeof result.cleared === 'boolean') {
+          return { cleared: result.cleared }
+        }
+        if (call.method === 'thread/goal/get' && result.goal === null) return { goal: null }
+        if (call.method !== 'thread/goal/clear') {
+          const goal = codexThreadGoal.safeParse(result.goal)
+          if (goal.success && goal.data.threadId === threadId) return { goal: goal.data }
+        }
+      }
+      throw new RpcError('CODEX_INVALID_RESPONSE', 'Codex App Server returned an invalid goal response.')
+    }
     if (call.method === 'thread/unsubscribe') {
       const bridge = this.peers.get(connectionId)
       bridge?.removeThreadSubscriptions(threadId!)
@@ -1091,6 +1107,14 @@ export class CodexRemoteDomain {
       this.threadGoals.set(threadId, { active, goalActive })
       void this.threadLifecycle.retry(threadId)
       await this.publishToThread(threadId, { method: 'dsh/goalStatus', params: { threadId, goalActive } }, receivedAt)
+      if (message.method === 'thread/goal/cleared') {
+        await this.publishToThread(threadId, { method: message.method, params: { threadId } }, receivedAt)
+      } else {
+        const parsedGoal = codexThreadGoal.safeParse(goal)
+        if (parsedGoal.success && parsedGoal.data.threadId === threadId) {
+          await this.publishToThread(threadId, { method: message.method, params: { threadId, goal: parsedGoal.data } }, receivedAt)
+        }
+      }
       return
     }
     if (message.method === 'thread/name/updated' && threadId !== undefined && isRecord(message.params)) {

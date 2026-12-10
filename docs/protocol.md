@@ -1576,7 +1576,7 @@ Android Client 可在相同 capability 探测后直接消费该 `codex.app.*` ca
 `codex.app.call` envelope 为 `{ "method": string, "params": unknown }`，但它不是通用 JSON-RPC
 代理。Host 编译期 allowlist 仅包含 `account/read`、`model/list`、`project/list`、`project/create`、`project/update`、`project/move`、`project/delete`、`thread/list`、
 `thread/read`、`dsh/sessionHistory`、`dsh/directoryList`、`thread/start`、`thread/resume`、`thread/fork`、
-`thread/name/set`、`thread/archive`、`thread/unarchive`、`thread/unsubscribe`、`turn/start`、
+`thread/name/set`、`thread/goal/get|set|clear`、`thread/archive`、`thread/unarchive`、`thread/unsubscribe`、`turn/start`、
 `turn/steer` 与 `turn/interrupt`，且每个 params 都必须通过严格 schema。`thread/delete`、
 `thread/shellCommand`、`thread/inject_items`、`thread/rollback`、background terminal、
 `command/*`、`process/*`、`config/*`、登录写接口和未显式列出的实验 API 一律返回 `METHOD_NOT_ALLOWED`。
@@ -1660,7 +1660,12 @@ Host 在最后一个 Codex stream 关闭或所属 Peer 断开后，自动对空�
 释放前通过 Host 内部的 `thread/goal/get` 确认 Goal，并跟踪 `thread/goal/updated|cleared`；
 `active` Goal 跨 Turn 空闲期仍保留，完成、暂停、阻塞或预算/额度停止后还需等待当前 Turn 收尾。
 查询失败或未知状态保守保留，后续释放请求可重新确认；明确不支持或禁用 Goal 的版本沿用普通释放。
-此读取不增加 Remote 方法白名单，也不重放 Goal 或 Turn mutation。
+内部读取不重放 Goal 或 Turn mutation。
+
+Remote 通过 `thread/goal/get|set|clear` 访问 Host 已授权的 Thread。读取只传 `threadId`，
+设置可传非空 `objective` 或 `status: "active" | "paused"`，设置和清除均须传 `origin: "user"`。
+Host 向对应 Thread 的订阅者转发原生 `thread/goal/updated`（`{ threadId, goal }`）
+和 `thread/goal/cleared`（`{ threadId }`），用于展示完整目标状态。
 
 最新页 `dsh/sessionHistory` 可返回 `goalActive: boolean`。Host 向当前 Thread 的订阅者发送
 `dsh/goalStatus` 帧（`{ threadId, goalActive }`），仅投影 Goal 是否处于 `active`。客户端据此在

@@ -1285,6 +1285,61 @@ describe('CodexRemoteDomain', () => {
     })), cleanupScenario1)
   })
 
+  it('authorizes goal RPCs and delivers full goal state only to the matching thread stream', async () => {
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    await domain.start()
+    const publish = vi.fn(async (_event: string, _data: unknown) => undefined)
+    const peer = domain.createPeer({ connectionId: 'first', peerDeviceId: 'one' }, publish)!
+    const threadId = 'allowed-thread'
+    const goal = {
+      threadId, objective: 'Finish the checks', status: 'active',
+      tokensUsed: 0, timeUsedSeconds: 0, tokenBudget: null, createdAt: 1, updatedAt: 1,
+    }
+    const original = app.call.bind(app)
+    app.call = async (method, params) => {
+      if (method === 'thread/goal/set') {
+        expect(params).toEqual({ threadId, objective: goal.objective, origin: 'user' })
+        app.goal = goal
+        return { goal }
+      }
+      if (method === 'thread/goal/clear') {
+        expect(params).toEqual({ threadId, origin: 'user' })
+        app.goal = null
+        return { cleared: true }
+      }
+      return original(method, params)
+    }
+    try {
+      await expect(peer.call({
+        method: 'thread/goal/get', params: { threadId: 'unprojected-thread' },
+      })).rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' })
+      await expect(peer.call({
+        method: 'thread/goal/set', params: { threadId, status: 'paused', origin: 'automatic' },
+      })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      await expect(peer.call({ method: 'thread/goal/get', params: { threadId } })).resolves.toEqual({ goal: null })
+      await expect(peer.call({
+        method: 'thread/goal/set', params: { threadId, objective: goal.objective, origin: 'user' },
+      })).resolves.toEqual({ goal })
+      await peer.openStream({ streamId: 'one', threadId })
+      const completed = { ...goal, status: 'complete', tokensUsed: 30, updatedAt: 2 }
+      app.emit({ kind: 'notification', method: 'thread/goal/updated', params: { threadId, goal: completed } })
+      app.emit({ kind: 'notification', method: 'thread/goal/updated', params: { threadId: 'other-thread', goal: { ...completed, threadId: 'other-thread' } } })
+      await flush()
+      expect(publish.mock.calls.map(([, data]) => data)).toEqual(expect.arrayContaining([
+        expect.objectContaining({ frame: { method: 'dsh/goalStatus', params: { threadId, goalActive: false } } }),
+        expect.objectContaining({ frame: { method: 'thread/goal/updated', params: { threadId, goal: completed } } }),
+      ]))
+      expect(JSON.stringify(publish.mock.calls)).not.toContain('other-thread')
+      await expect(peer.call({
+        method: 'thread/goal/clear', params: { threadId, origin: 'user' },
+      })).resolves.toEqual({ cleared: true })
+    } finally {
+      await domain.close()
+    }
+  })
+
   it('keeps a goal created after disconnect through its automatic continuation', async () => {
     const { root } = await directories()
     const app = new FakeAppServer(root)

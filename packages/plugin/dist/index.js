@@ -80116,6 +80116,21 @@ function createRemoteId() {
 }
 
 // packages/client-core/dist/codex-client.js
+var codexGoalStatuses = ["active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"];
+function parseCodexThreadGoal(value, threadId) {
+  if (!isRecord2(value) || value.threadId !== threadId || typeof value.objective !== "string" || typeof value.tokensUsed !== "number" || !Number.isSafeInteger(value.tokensUsed) || value.tokensUsed < 0)
+    return;
+  const status2 = codexGoalStatuses.find((candidate) => candidate === value.status);
+  if (status2 === void 0)
+    return;
+  return {
+    threadId,
+    objective: value.objective,
+    status: status2,
+    tokensUsed: value.tokensUsed,
+    ...value.tokenBudget === null || typeof value.tokenBudget === "number" && Number.isSafeInteger(value.tokenBudget) ? { tokenBudget: value.tokenBudget } : {}
+  };
+}
 var MAX_DISPLAY_ITEM_TEXT = 256 * 1024;
 var CODEX_IMAGE_MEDIA_TYPES = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 var DATA_IMAGE_URL = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/u;
@@ -80182,6 +80197,27 @@ var CodexRemoteClient = class {
   }
   async rename(threadId, name2, signal) {
     await this.call("thread/name/set", { threadId, name: name2 }, false, signal);
+  }
+  async getGoal(threadId, signal) {
+    const result = await this.call("thread/goal/get", { threadId }, false, signal);
+    if (isRecord2(result) && result.goal === null)
+      return null;
+    const goal = isRecord2(result) ? parseCodexThreadGoal(result.goal, threadId) : void 0;
+    if (goal === void 0)
+      throw invalidResponse("thread goal");
+    return goal;
+  }
+  async setGoal(threadId, update) {
+    const result = await this.call("thread/goal/set", { threadId, ...update, origin: "user" }, false);
+    const goal = isRecord2(result) ? parseCodexThreadGoal(result.goal, threadId) : void 0;
+    if (goal === void 0)
+      throw invalidResponse("thread goal");
+    return goal;
+  }
+  async clearGoal(threadId) {
+    const result = await this.call("thread/goal/clear", { threadId, origin: "user" }, false);
+    if (!isRecord2(result) || typeof result.cleared !== "boolean")
+      throw invalidResponse("thread goal");
   }
   async prompt(threadId, text, signal) {
     return this.call("turn/start", { threadId, input: [{ type: "text", text }] }, false, signal);
@@ -103692,6 +103728,18 @@ function isRecord14(value) {
 // packages/plugin/src/codex/method-policy.ts
 var id4 = external_exports.string().min(1).max(256);
 var cursor2 = external_exports.string().min(1).max(4096).nullable().optional();
+var goalObjective = external_exports.string().trim().min(1).max(64 * 1024);
+var goalStatus = external_exports.enum(["active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"]);
+var codexThreadGoal = external_exports.object({
+  threadId: id4,
+  objective: external_exports.string().max(64 * 1024),
+  status: goalStatus,
+  tokenBudget: external_exports.number().int().nullable().optional(),
+  tokensUsed: external_exports.number().int().nonnegative(),
+  timeUsedSeconds: external_exports.number().int().nonnegative(),
+  createdAt: external_exports.number().int(),
+  updatedAt: external_exports.number().int()
+});
 var textInput = external_exports.object({
   type: external_exports.literal("text"),
   text: external_exports.string().min(1).max(256 * 1024)
@@ -103784,6 +103832,14 @@ var schemas2 = {
     permissionPreset: permissionPreset.optional()
   }).strict(),
   "thread/name/set": external_exports.object({ threadId: id4, name: external_exports.string().trim().min(1).max(256) }).strict(),
+  "thread/goal/get": external_exports.object({ threadId: id4 }).strict(),
+  "thread/goal/set": external_exports.object({
+    threadId: id4,
+    objective: goalObjective.optional(),
+    status: external_exports.enum(["active", "paused"]).optional(),
+    origin: external_exports.literal("user")
+  }).strict().refine((params) => params.objective !== void 0 || params.status !== void 0),
+  "thread/goal/clear": external_exports.object({ threadId: id4, origin: external_exports.literal("user") }).strict(),
   "thread/archive": external_exports.object({ threadId: id4 }).strict(),
   "thread/unarchive": external_exports.object({ threadId: id4 }).strict(),
   "thread/unsubscribe": external_exports.object({ threadId: id4 }).strict(),
@@ -105386,6 +105442,21 @@ var CodexRemoteDomain = class {
       }
       return sanitizeCodexThreadReadResult(result);
     }
+    if (call.method === "thread/goal/get" || call.method === "thread/goal/set" || call.method === "thread/goal/clear") {
+      const result = await this.callUpstream(call.method, call.params);
+      assertCurrent();
+      if (isRecord17(result)) {
+        if (call.method === "thread/goal/clear" && typeof result.cleared === "boolean") {
+          return { cleared: result.cleared };
+        }
+        if (call.method === "thread/goal/get" && result.goal === null) return { goal: null };
+        if (call.method !== "thread/goal/clear") {
+          const goal = codexThreadGoal.safeParse(result.goal);
+          if (goal.success && goal.data.threadId === threadId) return { goal: goal.data };
+        }
+      }
+      throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid goal response.");
+    }
     if (call.method === "thread/unsubscribe") {
       const bridge = this.peers.get(connectionId);
       bridge?.removeThreadSubscriptions(threadId);
@@ -105813,6 +105884,14 @@ var CodexRemoteDomain = class {
       this.threadGoals.set(threadId, { active: active2, goalActive });
       void this.threadLifecycle.retry(threadId);
       await this.publishToThread(threadId, { method: "dsh/goalStatus", params: { threadId, goalActive } }, receivedAt);
+      if (message.method === "thread/goal/cleared") {
+        await this.publishToThread(threadId, { method: message.method, params: { threadId } }, receivedAt);
+      } else {
+        const parsedGoal = codexThreadGoal.safeParse(goal);
+        if (parsedGoal.success && parsedGoal.data.threadId === threadId) {
+          await this.publishToThread(threadId, { method: message.method, params: { threadId, goal: parsedGoal.data } }, receivedAt);
+        }
+      }
       return;
     }
     if (message.method === "thread/name/updated" && threadId !== void 0 && isRecord17(message.params)) {
