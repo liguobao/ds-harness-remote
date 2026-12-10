@@ -1060,6 +1060,7 @@ export class WorkspaceGitHost {
       filterOverrides?: FilterOverrides
       deadlineMs?: number
       signal?: AbortSignal
+      stdin?: string | Buffer
     },
   ): Promise<GitRunResult> {
     this.assertLive()
@@ -1081,12 +1082,17 @@ export class WorkspaceGitHost {
       : this.sanitizedEnv
 
     return new Promise<GitRunResult>((resolvePromise, rejectPromise) => {
+      const hasStdin = options.stdin !== undefined
       const child = this.spawnProcess(gitBin, spawnArgs, {
         cwd: options.cwd,
         env: spawnEnv,
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: [hasStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
         windowsHide: true,
       })
+      if (hasStdin && child.stdin) {
+        child.stdin.on('error', () => undefined)
+        child.stdin.end(options.stdin)
+      }
 
       let settled = false
       let timedOut = false
@@ -1128,7 +1134,7 @@ export class WorkspaceGitHost {
       }, Math.min(remainingMs, childTimeoutMs))
       timer.unref?.()
 
-      child.stdout.on('data', (chunk: Buffer) => {
+      child.stdout?.on('data', (chunk: Buffer) => {
         if (stdoutTruncated) return
         if (stdoutBytes + chunk.length > options.maxStdoutBytes) {
           const remaining = options.maxStdoutBytes - stdoutBytes
@@ -1144,7 +1150,7 @@ export class WorkspaceGitHost {
         stdoutBytes += chunk.length
       })
 
-      child.stderr.on('data', (chunk: Buffer) => {
+      child.stderr?.on('data', (chunk: Buffer) => {
         if (stderrBytes >= MAX_STDERR_BYTES) return
         const remaining = MAX_STDERR_BYTES - stderrBytes
         const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk

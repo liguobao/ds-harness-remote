@@ -31,13 +31,15 @@ export interface StdioJsonRpcOptions {
  */
 export class AcpStdioJsonRpcChannel {
   private nextId = 1
-  private stdoutBuffer: Buffer<ArrayBufferLike> = Buffer.alloc(0)
+  private stdoutChunks: Buffer<ArrayBufferLike>[] = []
+  private stdoutBytes = 0
   readonly pending = new Map<string | number, PendingRequest>()
 
   constructor(private readonly options: StdioJsonRpcOptions) {}
 
   resetBuffer(): void {
-    this.stdoutBuffer = Buffer.alloc(0)
+    this.stdoutChunks = []
+    this.stdoutBytes = 0
   }
 
   request(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
@@ -74,21 +76,46 @@ export class AcpStdioJsonRpcChannel {
   }
 
   consumeStdout(chunk: Buffer): void {
-    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer.concat([this.stdoutBuffer, chunk])
-    if (this.stdoutBuffer.length > MAX_ACP_LINE_BYTES) {
-      this.options.onProtocolFailure(
-        this.options.errorCode('RESPONSE_TOO_LARGE'),
-        new Error(`${this.options.getLabel()} ACP emitted an oversized JSONL message.`),
-      )
-      return
-    }
-    let newline = this.stdoutBuffer.indexOf(0x0a)
-    while (newline >= 0) {
+    if (chunk.length === 0) return
+    let offset = 0
+    while (offset < chunk.length) {
       if (this.options.getProcess() === undefined) return
-      const line = this.stdoutBuffer.subarray(0, newline)
-      this.stdoutBuffer = this.stdoutBuffer.subarray(newline + 1)
+      const newline = chunk.indexOf(0x0a, offset)
+      if (newline < 0) {
+        const tail = offset === 0 ? chunk : chunk.subarray(offset)
+        this.stdoutBytes += tail.length
+        if (this.stdoutBytes > MAX_ACP_LINE_BYTES) {
+          this.resetBuffer()
+          this.options.onProtocolFailure(
+            this.options.errorCode('RESPONSE_TOO_LARGE'),
+            new Error(`${this.options.getLabel()} ACP emitted an oversized JSONL message.`),
+          )
+          return
+        }
+        this.stdoutChunks.push(tail)
+        return
+      }
+      const segment = chunk.subarray(offset, newline)
+      const lineLength = this.stdoutBytes + segment.length
+      if (lineLength > MAX_ACP_LINE_BYTES) {
+        this.resetBuffer()
+        this.options.onProtocolFailure(
+          this.options.errorCode('RESPONSE_TOO_LARGE'),
+          new Error(`${this.options.getLabel()} ACP emitted an oversized JSONL message.`),
+        )
+        return
+      }
+      let line: Buffer<ArrayBufferLike>
+      if (this.stdoutChunks.length === 0) {
+        line = segment
+      } else {
+        if (segment.length > 0) this.stdoutChunks.push(segment)
+        line = Buffer.concat(this.stdoutChunks, lineLength)
+        this.stdoutChunks = []
+        this.stdoutBytes = 0
+      }
+      offset = newline + 1
       if (line.length > 0) this.handleLine(line)
-      newline = this.stdoutBuffer.indexOf(0x0a)
     }
   }
 

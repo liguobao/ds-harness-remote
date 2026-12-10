@@ -1,14 +1,7 @@
-import { Buffer } from 'node:buffer'
 import type { AcpAuthDiagnostic, AcpAuthMethod } from '@dsh-remote/protocol'
 import { CursorAcpClient, CursorAcpError, type AcpHistoryMetadata, type AcpSessionRetentionOptions, type CursorAcpLike, type CursorAcpInbound, type CursorAcpInboundHandler, type CursorAcpUnavailableHandler } from './cursor-process.js'
 import type { SafeLogger } from '../../logging.js'
-import {
-  AcpHistoryAccumulator,
-  ACP_HISTORY_LOAD_TIMEOUT_MS,
-  ACP_HISTORY_MAX_RAW_BYTES,
-  ACP_HISTORY_MAX_RAW_UPDATES,
-  acpHistoryLimitsForBackend,
-} from '../history-events.js'
+import { AcpHistoryReaderPool } from './history-reader-pool.js'
 
 /** One process per session: Cursor shares model settings within a process; Pi also needs isolated wrappers. */
 export class IsolatedAcpClient implements CursorAcpLike {
@@ -28,15 +21,56 @@ export class IsolatedAcpClient implements CursorAcpLike {
   private readonly busy = new Set<string>()
   private readonly loading = new Map<string, Promise<unknown>>()
   private readonly historyMetadata = new Map<string, AcpHistoryMetadata>()
-  private historyBusy = false
-  private historyStop?: () => Promise<void>
-  private prewarmedHistory?: {
-    client: CursorAcpLike
-    ready: Promise<boolean>
-    timer: ReturnType<typeof setTimeout>
-    unavailable: boolean
-  }
-  private readonly retiringHistoryStops = new Set<Promise<void>>()
+  private readonly historyPool: AcpHistoryReaderPool<CursorAcpLike> = new AcpHistoryReaderPool({
+    backend: () => this.backend,
+    label: () => this.label,
+    logger: () => this.logger,
+    isClosed: () => this.closed,
+    isReady: () => this.isReady(),
+    createClient: () => this.factory(),
+    maxRetiringStops: 0,
+    waitAndRewarmWhenRetiring: true,
+    awaitFailedClaimClose: true,
+    createClosedError: duringLoad => new CursorAcpError('ACP_CLOSED', `${this.label} ACP ${duringLoad ? 'was' : 'is'} closed.`),
+    createBusyError: () => new CursorAcpError('ACP_PROCESS_LIMIT', `A ${this.label} history read is already in progress.`),
+    createOverflowError: () => new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`),
+    onKeptUpdate: (sessionId, message, replayState) => {
+      if (this.backend === 'pi') this.updateConfiguration(sessionId, message, replayState)
+    },
+    validateLoadResult: (sessionId, result) => {
+      const loadedId = (result as { sessionId?: unknown } | null)?.sessionId
+      if (loadedId !== undefined && loadedId !== sessionId) {
+        throw new CursorAcpError('ACP_INVALID_SESSION', `${this.label} returned an invalid history session.`)
+      }
+    },
+    onLoaded: async (sessionId, result, reader, replayState, signal) => {
+      const params = { sessionId }
+      const piConfig = this.backend === 'pi' ? this.sessionConfiguration(sessionId, result, replayState) : undefined
+      const [models, modes, commands] = await Promise.all([
+        piConfig ? (piConfig.models ? this.models(piConfig) : undefined) : reader.call('dsh/sessionModels', params).catch(() => undefined),
+        piConfig ? piConfig.sessionModes : reader.call('dsh/sessionModes', params).catch(() => undefined),
+        reader.call('dsh/sessionCommands', params).catch(() => undefined),
+      ])
+      signal?.throwIfAborted()
+      if (!this.closed) {
+        this.historyMetadata.delete(sessionId)
+        this.historyMetadata.set(sessionId, {
+          ...(models && typeof models === 'object' ? { models } : {}),
+          ...(Array.isArray((modes as AcpHistoryMetadata['modes'])?.availableModes)
+            ? { modes: modes as AcpHistoryMetadata['modes'] } : {}),
+          ...(Array.isArray((commands as { commands?: unknown })?.commands)
+            ? { commands: (commands as { commands: AcpHistoryMetadata['commands'] }).commands } : {}),
+        })
+        if (this.historyMetadata.size > 64) {
+          const oldest = this.historyMetadata.keys().next().value
+          if (oldest !== undefined) this.historyMetadata.delete(oldest)
+        }
+      }
+    },
+    onFinallyClient: client => {
+      for (const [key, pending] of this.callbacks) if (pending.client === client) this.callbacks.delete(key)
+    },
+  })
   constructor(private readonly binary: string, private readonly logger?: SafeLogger,
     private readonly options: { args?: string[]; cwd?: string; backend?: 'pi' | 'cursor' } & AcpSessionRetentionOptions = {},
     private readonly factory: () => CursorAcpLike = () => new CursorAcpClient(binary, logger, undefined,
@@ -48,7 +82,7 @@ export class IsolatedAcpClient implements CursorAcpLike {
   async start(): Promise<void> {
     this.catalog = await this.create()
     this.catalog.onUnavailable(code => {
-      this.discardPrewarmedHistory()
+      this.historyPool.discardPrewarmed()
       for (const handler of this.unavailable) handler(code)
     })
   }
@@ -321,183 +355,11 @@ export class IsolatedAcpClient implements CursorAcpLike {
   }
 
   /** Keeps at most one warm idle history reader outside `this.all` so the 30-session pool is unaffected. */
-  prewarmHistory(): void {
-    if (this.closed || !this.isReady() || this.historyBusy || this.prewarmedHistory !== undefined) return
-    if (this.retiringHistoryStops.size > 0) {
-      void Promise.all(this.retiringHistoryStops).then(() => this.prewarmHistory())
-      return
-    }
-    const client = this.factory()
-    const timer = setTimeout(() => {
-      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory()
-    }, 60_000)
-    timer.unref?.()
-    const entry = {
-      client,
-      ready: Promise.resolve(false),
-      timer,
-      unavailable: false,
-    }
-    client.onUnavailable(() => {
-      entry.unavailable = true
-      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory()
-    })
-    entry.ready = client.start().then(
-      () => !entry.unavailable && !this.closed && client.isReady(),
-      () => {
-        entry.unavailable = true
-        if (this.prewarmedHistory === entry) this.discardPrewarmedHistory()
-        return false
-      },
-    )
-    this.prewarmedHistory = entry
-  }
-
-  private claimPrewarmedHistory() {
-    const entry = this.prewarmedHistory
-    if (!entry) return undefined
-    this.prewarmedHistory = undefined
-    clearTimeout(entry.timer)
-    return entry
-  }
-
-  private discardPrewarmedHistory(): void {
-    const entry = this.claimPrewarmedHistory()
-    if (!entry) return
-    entry.unavailable = true
-    this.retireHistoryStop(() => entry.client.close())
-  }
-
-  private retireHistoryStop(stop: () => Promise<void>): void {
-    const promise = stop().catch(() => undefined).finally(() => {
-      this.retiringHistoryStops.delete(promise)
-    })
-    this.retiringHistoryStops.add(promise)
-  }
+  prewarmHistory(): void { this.historyPool.prewarm() }
 
   /** A separate wrapper prevents history reads from interrupting active sessions. */
   async history(sessionId: string, cwd: string, signal?: AbortSignal): Promise<unknown[]> {
-    signal?.throwIfAborted()
-    if (this.closed) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`)
-    if (this.historyBusy) throw new CursorAcpError('ACP_PROCESS_LIMIT', `A ${this.label} history read is already in progress.`)
-    this.historyBusy = true
-    let currentStop: (() => Promise<void>) | undefined
-    const makeStop = (target: CursorAcpLike) => {
-      let stopping: Promise<void> | undefined
-      return () => stopping ??= target.close()
-    }
-    const onAbort = () => { void currentStop?.().catch(() => undefined) }
-    this.historyStop = () => currentStop?.() ?? Promise.resolve()
-    signal?.addEventListener('abort', onAbort, { once: true })
-    let client: CursorAcpLike | undefined
-    let unsubscribe: (() => void) | undefined
-    const accumulator = new AcpHistoryAccumulator(sessionId, this.backend, acpHistoryLimitsForBackend(this.backend))
-    let rawBytes = 0
-    let rawCount = 0
-    let overflow = false
-    try {
-      while (this.retiringHistoryStops.size > 0) {
-        await Promise.race(this.retiringHistoryStops)
-        signal?.throwIfAborted()
-        if (this.closed) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`)
-      }
-      const claimed = this.claimPrewarmedHistory()
-      if (claimed) {
-        currentStop = makeStop(claimed.client)
-        const ok = await claimed.ready
-        signal?.throwIfAborted()
-        if (this.closed) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`)
-        if (ok && !claimed.unavailable && claimed.client.isReady()) {
-          client = claimed.client
-        } else {
-          await currentStop()
-          currentStop = undefined
-          signal?.throwIfAborted()
-          if (this.closed) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`)
-        }
-      }
-      if (!client) {
-        const fresh = this.factory()
-        currentStop = makeStop(fresh)
-        await fresh.start()
-        signal?.throwIfAborted()
-        if (this.closed) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`)
-        client = fresh
-      }
-      const reader = client
-      const stopReader = currentStop!
-      const replayConfiguration: Record<string, any> = {}
-      unsubscribe = reader.onInbound(message => {
-        if (message.kind === 'request') {
-          void reader.respondError(message.id, -32601, 'History reader does not support requests.').catch(() => undefined)
-          return
-        }
-        if (message.method !== 'session/update'
-          || (message.params as { sessionId?: string } | null)?.sessionId !== sessionId
-          || overflow) return
-        rawCount++
-        rawBytes += Buffer.byteLength(JSON.stringify(message))
-        if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || !accumulator.push(message)) {
-          overflow = true
-          void stopReader().catch(() => undefined)
-        } else if (this.backend === 'pi') {
-          this.updateConfiguration(sessionId, message, replayConfiguration)
-        }
-      })
-      const result = await reader.call('session/load', { sessionId, cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS)
-      signal?.throwIfAborted()
-      if (this.closed) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP was closed.`)
-      const loadedId = (result as { sessionId?: unknown } | null)?.sessionId
-      if (loadedId !== undefined && loadedId !== sessionId) throw new CursorAcpError('ACP_INVALID_SESSION', `${this.label} returned an invalid history session.`)
-      if (overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
-      const folded = accumulator.finish()
-      if (folded.overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
-      if (folded.truncated) {
-        this.logger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
-          retainedEvents: folded.events.length,
-        })
-      }
-      const params = { sessionId }
-      const piConfig = this.backend === 'pi' ? this.sessionConfiguration(sessionId, result, replayConfiguration) : undefined
-      const [models, modes, commands] = await Promise.all([
-        piConfig ? (piConfig.models ? this.models(piConfig) : undefined) : reader.call('dsh/sessionModels', params).catch(() => undefined),
-        piConfig ? piConfig.sessionModes : reader.call('dsh/sessionModes', params).catch(() => undefined),
-        reader.call('dsh/sessionCommands', params).catch(() => undefined),
-      ])
-      signal?.throwIfAborted()
-      if (!this.closed) {
-        this.historyMetadata.delete(sessionId)
-        this.historyMetadata.set(sessionId, {
-          ...(models && typeof models === 'object' ? { models } : {}),
-          ...(Array.isArray((modes as AcpHistoryMetadata['modes'])?.availableModes)
-            ? { modes: modes as AcpHistoryMetadata['modes'] } : {}),
-          ...(Array.isArray((commands as { commands?: unknown })?.commands)
-            ? { commands: (commands as { commands: AcpHistoryMetadata['commands'] }).commands } : {}),
-        })
-        if (this.historyMetadata.size > 64) {
-          const oldest = this.historyMetadata.keys().next().value
-          if (oldest !== undefined) this.historyMetadata.delete(oldest)
-        }
-      }
-      return folded.events
-    } catch (error) {
-      signal?.throwIfAborted()
-      if (overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
-      throw error
-    } finally {
-      signal?.removeEventListener('abort', onAbort)
-      unsubscribe?.()
-      if (client) {
-        for (const [key, pending] of this.callbacks) if (pending.client === client) this.callbacks.delete(key)
-      }
-      const stop = currentStop
-      try {
-        if (stop) this.retireHistoryStop(stop)
-      } finally {
-        this.historyStop = undefined
-        this.historyBusy = false
-      }
-    }
+    return this.historyPool.read(sessionId, cwd, signal)
   }
   async respond(id: string | number, result: unknown): Promise<void> {
     const pending = this.callbacks.get(String(id))
@@ -523,12 +385,10 @@ export class IsolatedAcpClient implements CursorAcpLike {
   }
   async close(): Promise<void> {
     this.closed = true
-    this.discardPrewarmedHistory()
     const clients = this.all
     await Promise.all([
       ...[...clients].map(client => this.dispose(client)),
-      this.historyStop?.(),
-      ...this.retiringHistoryStops,
+      this.historyPool.closeAll(),
     ])
     this.clients.clear()
     this.configurations.clear()

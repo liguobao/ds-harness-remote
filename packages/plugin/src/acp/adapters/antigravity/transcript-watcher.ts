@@ -31,6 +31,8 @@ export class TranscriptWatcher extends EventEmitter {
     ctimeMs: number
     nextOffset: number
     stepIndex: number
+    anchorOffset: number
+    anchorBytes: Buffer
   }
 
   constructor(
@@ -224,37 +226,65 @@ export class TranscriptWatcher extends EventEmitter {
     }
   }
 
+  private async verifyCursorAnchor(handle: fs.FileHandle, anchorOffset: number, anchorBytes: Buffer): Promise<boolean> {
+    if (anchorBytes.length === 0) return true
+    const probe = Buffer.allocUnsafe(anchorBytes.length)
+    const { bytesRead } = await handle.read(probe, 0, probe.length, anchorOffset)
+    return bytesRead === anchorBytes.length && probe.equals(anchorBytes)
+  }
+
+  private async readCursorAnchor(handle: fs.FileHandle, nextOffset: number): Promise<{ anchorOffset: number; anchorBytes: Buffer }> {
+    const len = Math.min(64, nextOffset)
+    if (len <= 0) return { anchorOffset: 0, anchorBytes: Buffer.alloc(0) }
+    const anchorOffset = nextOffset - len
+    const anchorBytes = Buffer.allocUnsafe(len)
+    const { bytesRead } = await handle.read(anchorBytes, 0, len, anchorOffset)
+    return { anchorOffset, anchorBytes: bytesRead === len ? anchorBytes : anchorBytes.subarray(0, bytesRead) }
+  }
+
   private async enrichFromFullTranscript(record: StepLogRecord): Promise<StepLogRecord> {
     let handle: fs.FileHandle | undefined
     try {
       handle = await fs.open(this.transcriptFullPath, 'r')
       const stat = await handle.stat()
       const cursor = this.fullScanCursor
-      // File growth can follow an in-place rewrite. Reuse the cursor only while file metadata stays stable.
-      const start = cursor !== undefined
+      // Reuse the cursor across monotonic appends when inode matches and the trailing
+      // 64-byte anchor at cursor.nextOffset is byte-identical (detects in-place rewrites).
+      let start = 0
+      if (cursor !== undefined
         && cursor.dev === stat.dev
         && cursor.ino === stat.ino
-        && cursor.size === stat.size
-        && cursor.mtimeMs === stat.mtimeMs
-        && cursor.ctimeMs === stat.ctimeMs
-        && record.step_index > cursor.stepIndex
-        ? cursor.nextOffset
-        : 0
+        && stat.size >= cursor.nextOffset
+        && record.step_index > cursor.stepIndex) {
+        const unchangedMeta = cursor.size === stat.size
+          && cursor.mtimeMs === stat.mtimeMs
+          && cursor.ctimeMs === stat.ctimeMs
+        if (unchangedMeta || await this.verifyCursorAnchor(handle, cursor.anchorOffset, cursor.anchorBytes)) {
+          start = cursor.nextOffset
+        }
+      }
       let match = await this.scanFullTranscript(handle, record.step_index, start, stat.size)
       if (match.record === undefined && start > 0) {
         match = await this.scanFullTranscript(handle, record.step_index, 0, start)
       }
       if (match.record === undefined) return record
       // An earlier higher step can be the next match. Resume only after an ordered prefix.
-      this.fullScanCursor = match.cursorSafe ? {
-        dev: stat.dev,
-        ino: stat.ino,
-        size: stat.size,
-        mtimeMs: stat.mtimeMs,
-        ctimeMs: stat.ctimeMs,
-        nextOffset: match.nextOffset,
-        stepIndex: record.step_index,
-      } : undefined
+      if (match.cursorSafe) {
+        const anchor = await this.readCursorAnchor(handle, match.nextOffset)
+        this.fullScanCursor = {
+          dev: stat.dev,
+          ino: stat.ino,
+          size: stat.size,
+          mtimeMs: stat.mtimeMs,
+          ctimeMs: stat.ctimeMs,
+          nextOffset: match.nextOffset,
+          stepIndex: record.step_index,
+          anchorOffset: anchor.anchorOffset,
+          anchorBytes: anchor.anchorBytes,
+        }
+      } else {
+        this.fullScanCursor = undefined
+      }
       return match.record
     } catch {
       // 容错降级
@@ -278,10 +308,20 @@ export class TranscriptWatcher extends EventEmitter {
     let lineBytes = 0
     let skipLine = false
     let cursorSafe = true
+    const stepIndexFieldRe = /^\{\s*"step_index"\s*:\s*(\d+)(?=\s*[,}])/
     const parseLine = (): StepLogRecord | undefined => {
       if (skipLine) return undefined
-      const text = (parts.join('') + decoder.end()).trim()
+      const text = (parts.length === 1 ? parts[0]! + decoder.end() : parts.join('') + decoder.end()).trim()
       if (!text) return undefined
+      // Fast pre-check: avoid full JSON.parse on unrelated multi-MB transcript lines while preserving cursorSafe.
+      // Only trust a leading top-level field with no later occurrence; nested or duplicate keys fall back to JSON.parse.
+      // Escaped spellings can decode to the same key, so defer them to JSON.parse as well.
+      const quick = stepIndexFieldRe.exec(text)
+      if (text.indexOf('\\u') < 0 && quick !== null && text.indexOf('"step_index"', quick[0].length) < 0) {
+        const parsedIdx = Number(quick[1])
+        if (!Number.isSafeInteger(parsedIdx) || parsedIdx > stepIndex) cursorSafe = false
+        if (parsedIdx !== stepIndex) return undefined
+      }
       const full = JSON.parse(text) as StepLogRecord
       if (!Number.isSafeInteger(full.step_index) || full.step_index > stepIndex) cursorSafe = false
       return full.step_index === stepIndex ? full : undefined

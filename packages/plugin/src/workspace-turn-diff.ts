@@ -62,6 +62,7 @@ export interface TurnDiffGitRunOptions {
   allowTruncate: boolean
   maxStdoutBytes: number
   deadlineMs?: number
+  stdin?: string | Buffer
 }
 
 export type TurnDiffGitRunResult = GitRunResult
@@ -688,14 +689,23 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
     const cachedSnapshots = session.lastEndSnapshots
     const preDirtyFiles = new Map<string, FileSnapshot>()
     const omittedPreDirtyPaths = new Set<string>()
-    let preBytes = 0
+    const toRead: string[] = []
     for (const relPath of status.entries.keys()) {
-      if (this.closed) return
-      if (preDirtyFiles.size >= MAX_PRE_DIRTY_FILES) {
+      if (toRead.length >= MAX_PRE_DIRTY_FILES) {
         omittedPreDirtyPaths.add(relPath)
-        continue
+      } else {
+        toRead.push(relPath)
       }
-      const snapshot = await this.readDiskSnapshot(repo.canonicalRoot, relPath, cachedSnapshots?.get(relPath))
+    }
+    const readResults = await mapWithConcurrency(toRead, 12, async relPath => {
+      if (this.closed) return { kind: 'missing' as const }
+      return this.readDiskSnapshot(repo.canonicalRoot, relPath, cachedSnapshots?.get(relPath))
+    })
+    if (this.closed) return
+    let preBytes = 0
+    for (let i = 0; i < toRead.length; i++) {
+      const relPath = toRead[i]!
+      const snapshot = readResults[i]!
       if (snapshot.kind === 'text') {
         const textBytes = Buffer.byteLength(snapshot.text, 'utf8')
         if (preBytes + textBytes > MAX_PRE_DIRTY_BYTES) {
@@ -783,8 +793,9 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
     let totalAdditions = 0
     let totalDeletions = 0
 
+    // Pre-filter active candidates so git blob and disk reads can run in batch / bounded concurrency.
+    const activeCandidates: Array<{ relPath: string; postEntry: DirtyStatusInfo | undefined }> = []
     for (const relPath of candidates) {
-      if (this.closed) return
       const postEntry = postStatus.entries.get(relPath)
       const isOmittedPreDirty = !committedPathSet.has(relPath) && (
         activeTurn.omittedPreDirtyPaths.has(relPath)
@@ -794,8 +805,28 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
         truncated = true
         continue
       }
-      const before = await this.resolveBeforeSnapshot(repo, activeTurn, relPath, postEntry)
-      const after = await this.readDiskSnapshot(repo.canonicalRoot, relPath)
+      activeCandidates.push({ relPath, postEntry })
+    }
+
+    // Batch-read HEAD blobs via a single `git cat-file --batch` invocation when 2+ specs are needed.
+    const batchBlobs = await this.prefetchGitBlobs(repo, activeTurn, activeCandidates)
+    if (this.closed) return
+
+    // Concurrently resolve before/after snapshots (bounded concurrency preserves determinism & fd budget).
+    const resolvedPairs = await mapWithConcurrency(activeCandidates, 12, async ({ relPath, postEntry }) => {
+      if (this.closed) return undefined
+      const [before, after] = await Promise.all([
+        this.resolveBeforeSnapshot(repo, activeTurn, relPath, postEntry, batchBlobs),
+        this.readDiskSnapshot(repo.canonicalRoot, relPath),
+      ])
+      return { relPath, postEntry, before, after }
+    })
+    if (this.closed) return
+
+    for (const resolved of resolvedPairs) {
+      if (this.closed) return
+      if (resolved === undefined) continue
+      const { relPath, postEntry, before, after } = resolved
       if (after.kind === 'missing') {
         nextEndSnapshots.delete(relPath)
       } else if (nextEndSnapshots.size < MAX_PRE_DIRTY_FILES || nextEndSnapshots.has(relPath)) {
@@ -1069,11 +1100,97 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
     return { entries, truncated }
   }
 
+  private async prefetchGitBlobs(
+    repo: ResolvedTurnDiffRepo,
+    activeTurn: ActiveTurnState,
+    activeCandidates: readonly { relPath: string; postEntry: DirtyStatusInfo | undefined }[],
+  ): Promise<Map<string, FileSnapshot>> {
+    const result = new Map<string, FileSnapshot>()
+    const commitSha = activeTurn.baseHeadSha
+    if (commitSha === undefined) return result
+
+    const specs: string[] = []
+    const seen = new Set<string>()
+    const addSpec = (relPath: string) => {
+      const repoPath = `${repo.prefix}${relPath}`
+      if (repoPath.includes('\n') || repoPath.includes('\r')) return
+      const spec = `${commitSha}:${repoPath}`
+      if (seen.has(spec)) return
+      seen.add(spec)
+      specs.push(spec)
+    }
+
+    for (const { relPath, postEntry } of activeCandidates) {
+      if (activeTurn.preDirtyFiles.has(relPath)) continue
+      if (postEntry?.oldPath !== undefined && activeTurn.preDirtyFiles.has(postEntry.oldPath)) continue
+      addSpec(relPath)
+      if (postEntry?.oldPath !== undefined) addSpec(postEntry.oldPath)
+    }
+
+    if (specs.length < 2) return result
+
+    try {
+      const maxBatchStdout = Math.min(16 * 1024 * 1024, specs.length * (this.maxSnapshotFileBytes + 128))
+      const res = await repo.runGit(['cat-file', '--batch'], {
+        cwd: repo.canonicalRoot,
+        allowTruncate: true,
+        maxStdoutBytes: maxBatchStdout,
+        stdin: `${specs.join('\n')}\n`,
+      })
+      if (res.exitCode !== 0 && !res.stdoutTruncated) return result
+      const buf = res.stdout
+      let offset = 0
+      for (const spec of specs) {
+        if (offset >= buf.length) break
+        const nl = buf.indexOf(0x0a, offset)
+        if (nl === -1) break
+        const header = buf.toString('utf8', offset, nl)
+        if (header.endsWith(' missing') || header.endsWith(' ambiguous')) {
+          result.set(spec, { kind: 'missing' })
+          offset = nl + 1
+          continue
+        }
+        const match = /^[0-9a-f]{40} (\S+) (\d+)$/.exec(header)
+        if (match === null) break
+        const type = match[1]!
+        const size = Number(match[2]!)
+        if (!Number.isSafeInteger(size) || size < 0) break
+        const contentStart = nl + 1
+        const contentEnd = contentStart + size
+        if (contentEnd >= buf.length || buf[contentEnd] !== 0x0a) break
+        offset = contentEnd + 1
+        if (type !== 'blob') {
+          result.set(spec, { kind: 'missing' })
+          continue
+        }
+        if (size > this.maxSnapshotFileBytes) {
+          const sample = buf.subarray(contentStart, contentStart + this.maxSnapshotFileBytes + 1)
+          const isBinary = isBinaryBuffer(sample)
+          const sha256 = createHash('sha256').update(sample).digest('hex')
+          result.set(spec, { kind: 'too-large', sha256, bytes: sample.length, isBinary, fromGitBlob: true })
+          continue
+        }
+        const data = buf.subarray(contentStart, contentEnd)
+        const isBinary = isBinaryBuffer(data)
+        const sha256 = createHash('sha256').update(data).digest('hex')
+        if (isBinary) {
+          result.set(spec, { kind: 'binary', sha256, bytes: data.length, fromGitBlob: true })
+        } else {
+          result.set(spec, { kind: 'text', text: data.toString('utf8'), sha256, bytes: data.length, fromGitBlob: true })
+        }
+      }
+    } catch {
+      // Any batch error or unsupported mock falls back cleanly to per-blob reads.
+    }
+    return result
+  }
+
   private async resolveBeforeSnapshot(
     repo: ResolvedTurnDiffRepo,
     activeTurn: ActiveTurnState,
     relPath: string,
     postEntry: DirtyStatusInfo | undefined,
+    batchBlobs?: ReadonlyMap<string, FileSnapshot>,
   ): Promise<FileSnapshot> {
     const pre = activeTurn.preDirtyFiles.get(relPath)
     if (pre !== undefined) return pre
@@ -1084,17 +1201,21 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
     }
 
     if (activeTurn.baseHeadSha !== undefined) {
-      const directBlob = await this.readGitBlobSnapshot(
+      const directRepoPath = `${repo.prefix}${relPath}`
+      const directSpec = `${activeTurn.baseHeadSha}:${directRepoPath}`
+      const directBlob = batchBlobs?.get(directSpec) ?? await this.readGitBlobSnapshot(
         repo,
         activeTurn.baseHeadSha,
-        `${repo.prefix}${relPath}`,
+        directRepoPath,
       )
       if (directBlob.kind !== 'missing') return directBlob
       if (postEntry?.oldPath !== undefined) {
-        return this.readGitBlobSnapshot(
+        const oldRepoPath = `${repo.prefix}${postEntry.oldPath}`
+        const oldSpec = `${activeTurn.baseHeadSha}:${oldRepoPath}`
+        return batchBlobs?.get(oldSpec) ?? this.readGitBlobSnapshot(
           repo,
           activeTurn.baseHeadSha,
-          `${repo.prefix}${postEntry.oldPath}`,
+          oldRepoPath,
         )
       }
     }
@@ -1615,4 +1736,22 @@ function formatCandidateDiffLines(
     truncated,
     ...(truncated && truncatedReason !== undefined ? { truncatedReason } : {}),
   }
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return []
+  const results = new Array<R>(items.length)
+  let nextIndex = 0
+  const workers = Math.min(limit, items.length)
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (nextIndex < items.length) {
+      const idx = nextIndex++
+      results[idx] = await worker(items[idx]!, idx)
+    }
+  }))
+  return results
 }
