@@ -2,6 +2,7 @@ import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { AcpRemoteGateway } from '../src/acp/gateway.js'
 import { AcpPeerBridge } from '../src/acp/peer-bridge.js'
 import type { CursorAcpInbound, CursorAcpInboundHandler, CursorAcpLike, CursorAcpUnavailableHandler } from '../src/acp/adapters/cursor-process.js'
@@ -511,6 +512,171 @@ describe('ACP connection isolation', () => {
       await gateway.close()
       await rm(temp, { recursive: true, force: true })
     }
+  })
+
+  it('stops stale buffered replay and preserves unsent frames across peer takeover and stream replacement', async () => {
+    await runScenarios(['peer-takeover', 'closed-stream-with-tool', 'parallel-stream'].map(scenario => ({
+      name: scenario,
+      async run() {
+        const cwd = await realpath(process.cwd())
+        const adapter = fakeAcp(method => method === 'session/new' ? { sessionId: 'replay-1' } : {})
+        const gateway = new AcpRemoteGateway(
+          { enabled: true, backends: [{ id: 'cursor', enabled: true, command: 'fixture', args: [] }] },
+          silentLogger(), () => adapter,
+        )
+        await gateway.start()
+        let resume!: () => void
+        const blocked = new Promise<void>(resolve => { resume = resolve })
+        const framesA: string[] = []
+        const framesB: string[] = []
+        const peerA = gateway.createPeer({ connectionId: 'a', peerDeviceId: 'a' } as never, async (event, data: any) => {
+          if (event !== 'agent.acp.frame') return
+          framesA.push(data.frame.params.update.content.text)
+          if (framesA.length === 1) await blocked
+        })!
+        const peerB = gateway.createPeer({ connectionId: 'b', peerDeviceId: 'b' } as never, async (event, data: any) => {
+          if (event === 'agent.acp.frame') framesB.push(data.frame.params.update.content.text)
+        })!
+        let opening: Promise<unknown> | undefined
+        try {
+          await peerA.call({ method: 'session/new', params: { backend: 'cursor', cwd } })
+          await peerA.openStream({ streamId: 'initial', sessionId: 'replay-1' })
+          peerA.closeStream({ streamId: 'initial' })
+          for (const text of ['first', 'second', 'third']) adapter.emit(sessionUpdate('replay-1', text))
+          await (gateway as unknown as { inboundChain: Promise<void> }).inboundChain
+          if (scenario === 'closed-stream-with-tool') {
+            await peerA.openStream({ streamId: 'watch', sessionId: 'replay-1',
+              tool: { backend: 'cursor', endpoint: 'workspaceFiles/changes', args: { workspaceFileScopeId: 'cursor:replay-1' } } })
+          }
+          opening = peerA.openStream({ streamId: 'replay', sessionId: 'replay-1' })
+          await vi.waitFor(() => expect(framesA).toEqual(['first']))
+          if (scenario === 'peer-takeover') {
+            peerA.closeStream({ streamId: 'replay' })
+            // The new owner must receive the tail even before the old send settles.
+            await peerB.openStream({ streamId: 'replay', sessionId: 'replay-1' })
+            expect(framesB).toEqual(['second', 'third'])
+          } else if (scenario === 'parallel-stream') {
+            await peerA.openStream({ streamId: 'parallel', sessionId: 'replay-1' })
+          } else {
+            peerA.closeStream({ streamId: 'replay' })
+          }
+          resume()
+          await opening
+          if (scenario === 'peer-takeover') {
+            expect(framesA).toEqual(['first'])
+          } else {
+            if (scenario === 'closed-stream-with-tool') {
+              // The tool retains the same owner, so only the stream token stops stale replay.
+              expect(framesA).toEqual(['first'])
+              await peerA.openStream({ streamId: 'replay', sessionId: 'replay-1' })
+            }
+            expect(framesA).toEqual(['first', 'second', 'third'])
+          }
+          expect((gateway as unknown as { recentFrames: Map<string, unknown> }).recentFrames.has('replay-1')).toBe(false)
+        } finally {
+          resume()
+          await opening?.catch(() => undefined)
+          await gateway.close()
+        }
+      },
+    })))
+  })
+
+  it('stops pending approval replay after the stream closes and another peer takes over', async () => {
+    const cwd = await realpath(process.cwd())
+    const adapter = fakeAcp(method => method === 'session/new' ? { sessionId: 'approval-replay' } : {})
+    const gateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'cursor', enabled: true, command: 'fixture', args: [] }] },
+      silentLogger(), () => adapter, undefined, undefined, undefined, undefined, 60,
+    )
+    await gateway.start()
+    let resume!: () => void
+    const blocked = new Promise<void>(resolve => { resume = resolve })
+    let hold = false
+    const framesA: string[] = []
+    const framesB: string[] = []
+    const peerA = gateway.createPeer({ connectionId: 'a', peerDeviceId: 'a' } as never, async (event, data: any) => {
+      if (event !== 'agent.acp.frame') return
+      framesA.push(data.frame.params.requestHandle)
+      if (hold && framesA.length === 1) await blocked
+    })!
+    const peerB = gateway.createPeer({ connectionId: 'b', peerDeviceId: 'b' } as never, async (event, data: any) => {
+      if (event === 'agent.acp.frame') framesB.push(data.frame.params.requestHandle)
+    })!
+    let opening: Promise<unknown> | undefined
+    try {
+      await peerA.call({ method: 'session/new', params: { backend: 'cursor', cwd } })
+      await peerA.openStream({ streamId: 'initial', sessionId: 'approval-replay' })
+      for (const id of [601, 602]) {
+        adapter.emit({ kind: 'request', id, method: 'session/request_permission',
+          params: { sessionId: 'approval-replay', options: [{ kind: 'allow_once', optionId: 'allow-1' }] } })
+      }
+      await (gateway as unknown as { inboundChain: Promise<void> }).inboundChain
+      const handles = [...framesA]
+      expect(handles).toHaveLength(2)
+      peerA.closeStream({ streamId: 'initial' })
+      framesA.length = 0
+      hold = true
+      opening = peerA.openStream({ streamId: 'replay', sessionId: 'approval-replay' })
+      await vi.waitFor(() => expect(framesA).toEqual([handles[0]]))
+      peerA.closeStream({ streamId: 'replay' })
+      await peerB.openStream({ streamId: 'b', sessionId: 'approval-replay' })
+      expect(framesB).toEqual(handles)
+      await peerB.respond({ requestHandle: handles[1], decision: 'allow-once' })
+      resume()
+      await opening
+      expect(framesA).toEqual([handles[0]])
+      await expect(peerA.respond({ requestHandle: handles[0], decision: 'allow-once' })).rejects.toMatchObject({ code: 'REQUEST_CONFLICT' })
+      await peerB.respond({ requestHandle: handles[0], decision: 'allow-once' })
+      expect(adapter.respond).toHaveBeenCalledTimes(2)
+      expect(adapter.respondError).not.toHaveBeenCalled()
+    } finally {
+      resume()
+      await opening?.catch(() => undefined)
+      await gateway.close()
+    }
+  })
+
+  it('releases ownership after failed event-stream initialization with or without a remaining tool stream', async () => {
+    await runScenarios(['replay', 'approvals', 'backend-not-ready'].flatMap(failure => [false, true].map(withTool => ({
+      name: `${failure}, tool=${withTool}`,
+      async run() {
+        const cwd = await realpath(process.cwd())
+        const adapter = fakeAcp(method => method === 'session/new' ? { sessionId: 'failed-open' } : {})
+        const gateway = new AcpRemoteGateway(
+          { enabled: true, backends: [{ id: 'cursor', enabled: true, command: 'fixture', args: [] }] },
+          silentLogger(), () => adapter,
+        )
+        await gateway.start()
+        const peerA = gateway.createPeer({ connectionId: 'a', peerDeviceId: 'a' } as never, async () => undefined)!
+        const peerB = gateway.createPeer({ connectionId: 'b', peerDeviceId: 'b' } as never, async () => undefined)!
+        try {
+          await peerA.call({ method: 'session/new', params: { backend: 'cursor', cwd } })
+          await peerA.openStream({ streamId: 'initial', sessionId: 'failed-open' })
+          if (withTool) {
+            await peerA.openStream({ streamId: 'watch', sessionId: 'failed-open',
+              tool: { backend: 'cursor', endpoint: 'workspaceFiles/changes', args: { workspaceFileScopeId: 'cursor:failed-open' } } })
+          }
+          peerA.closeStream({ streamId: 'initial' })
+          if (failure === 'backend-not-ready') {
+            vi.spyOn(gateway, 'isSessionBackendReady').mockReturnValueOnce(false)
+            await peerA.openStream({ streamId: 'replacement', sessionId: 'failed-open' })
+          } else {
+            vi.spyOn(gateway, failure === 'replay' ? 'replayBufferedFrames' : 'deliverPendingApprovals')
+              .mockRejectedValueOnce(new Error('publish failed'))
+            await expect(peerA.openStream({ streamId: 'replacement', sessionId: 'failed-open' })).rejects.toThrow('publish failed')
+          }
+          if (withTool) {
+            await expect(peerB.openStream({ streamId: 'b', sessionId: 'failed-open' })).rejects.toMatchObject({ code: 'CURSOR_SESSION_OWNED' })
+            peerA.closeStream({ streamId: 'watch' })
+          }
+          expect(peerA.hasStreamFor('failed-open')).toBe(false)
+          await expect(peerB.openStream({ streamId: 'b', sessionId: 'failed-open' })).resolves.toMatchObject({ opened: true })
+        } finally {
+          await gateway.close()
+        }
+      },
+    }))))
   })
 
   it('guards stream token identity when reusing a streamId across concurrent closeStream, followTool, and openStream', async () => {

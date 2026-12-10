@@ -1773,7 +1773,7 @@ export class AcpRemoteGateway {
   }
 
   /** Synthesize live pending approvals on stream re-open without polluting `recentFrames`. */
-  async deliverPendingApprovals(connectionId: string, sessionId: string): Promise<void> {
+  async deliverPendingApprovals(connectionId: string, sessionId: string, isStreamCurrent: () => boolean = () => true): Promise<void> {
     const peer = this.peers.get(connectionId)
     if (peer === undefined) return
     const now = Date.now()
@@ -1797,6 +1797,10 @@ export class AcpRemoteGateway {
       approval.sessionId === sessionId
       && (approval.ownerConnectionId === null || approval.ownerConnectionId === connectionId))
     for (const [requestHandle, approval] of live) {
+      if (this.closed || this.peers.get(connectionId) !== peer
+        || this.sessionOwners.get(sessionId) !== connectionId || !isStreamCurrent()) return
+      if (this.approvals.get(requestHandle) !== approval || approval.expiresAt <= Date.now()
+        || (approval.ownerConnectionId !== null && approval.ownerConnectionId !== connectionId)) continue
       await peer.publishInbound(sessionId, {
         method: approval.method,
         params: buildAcpApprovalFrameParams(approval.params, requestHandle, sessionId, approval.method),
@@ -1922,19 +1926,27 @@ export class AcpRemoteGateway {
   }
 
   /** Replay frames buffered while no healthy peer could receive them. */
-  async replayBufferedFrames(connectionId: string, sessionId: string): Promise<void> {
+  async replayBufferedFrames(connectionId: string, sessionId: string, isStreamCurrent: () => boolean = () => true): Promise<void> {
     const peer = this.peers.get(connectionId)
     if (peer === undefined) return
     this.pruneFrameBuffer(sessionId)
-    const buffered = this.recentFrames.get(sessionId) ?? []
+    const buffered = [...(this.recentFrames.get(sessionId) ?? [])]
     if (buffered.length === 0) return
-    this.recentFrames.delete(sessionId)
     this.logger.info('Replaying buffered ACP frames', {
       sessionId: shortSessionId(sessionId),
       count: buffered.length,
     })
     const maxBytes = this.sessionMaxSecureMessageBytes(sessionId, peer)
     for (const frame of buffered) {
+      if (this.closed || this.peers.get(connectionId) !== peer
+        || this.sessionOwners.get(sessionId) !== connectionId || !isStreamCurrent()) return
+      // Consume only this frame before sending. A replacement stream can drain
+      // the remaining queue while this publish is suspended, without duplicates.
+      const pending = this.recentFrames.get(sessionId)
+      const index = pending?.indexOf(frame) ?? -1
+      if (pending === undefined || index === -1) continue
+      pending.splice(index, 1)
+      if (pending.length === 0) this.recentFrames.delete(sessionId)
       const resolved = this.resolveReplayedFrame(connectionId, peer, sessionId, frame)
       if (isOversizedAcpFrame(sessionId, resolved, maxBytes)) {
         this.logger.warn('Skipped oversized buffered ACP frame during replay', {

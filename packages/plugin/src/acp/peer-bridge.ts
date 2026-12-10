@@ -140,13 +140,14 @@ export class AcpPeerBridge {
       this.domain.assertStreamable(this.context.connectionId, params.sessionId)
       this.pendingReleaseSessions.delete(params.sessionId)
       this.streams.set(params.streamId, { sessionId: params.sessionId, token })
+      const isCurrent = () => !this.closed && this.streams.get(params.streamId)?.token === token
       try {
-        await this.domain.replayBufferedFrames(this.context.connectionId, params.sessionId)
+        await this.domain.replayBufferedFrames(this.context.connectionId, params.sessionId, isCurrent)
         if (this.closed || this.streams.get(params.streamId)?.token !== token) {
           return { opened: true, streamId: params.streamId, sessionId: params.sessionId }
         }
         if (typeof this.domain.deliverPendingApprovals === 'function') {
-          await this.domain.deliverPendingApprovals(this.context.connectionId, params.sessionId)
+          await this.domain.deliverPendingApprovals(this.context.connectionId, params.sessionId, isCurrent)
         }
         if (this.closed || this.streams.get(params.streamId)?.token !== token) {
           return { opened: true, streamId: params.streamId, sessionId: params.sessionId }
@@ -154,15 +155,15 @@ export class AcpPeerBridge {
         // A failed backend cannot send new frames after replay.
         if (!this.domain.isSessionBackendReady(params.sessionId) && !this.domain.hasTurnInFlight(params.sessionId)) {
           this.streams.delete(params.streamId)
+          this.pendingReleaseSessions.add(params.sessionId)
+          this.maybeReleaseSession(params.sessionId)
           await this.publish('agent.acp.stream.closed', { streamId: params.streamId, reason: 'failed' }).catch(() => undefined)
-          if (!this.hasStreamFor(params.sessionId)) {
-            this.pendingReleaseSessions.delete(params.sessionId)
-            this.domain.releaseSession?.(this.context.connectionId, params.sessionId)
-          }
         }
       } catch (error) {
         if (this.streams.get(params.streamId)?.token === token) {
           this.streams.delete(params.streamId)
+          this.pendingReleaseSessions.add(params.sessionId)
+          this.maybeReleaseSession(params.sessionId)
         }
         throw error
       }

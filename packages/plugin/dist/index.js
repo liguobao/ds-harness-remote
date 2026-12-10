@@ -120033,28 +120033,29 @@ var AcpPeerBridge = class {
       this.domain.assertStreamable(this.context.connectionId, params.sessionId);
       this.pendingReleaseSessions.delete(params.sessionId);
       this.streams.set(params.streamId, { sessionId: params.sessionId, token });
+      const isCurrent = () => !this.closed && this.streams.get(params.streamId)?.token === token;
       try {
-        await this.domain.replayBufferedFrames(this.context.connectionId, params.sessionId);
+        await this.domain.replayBufferedFrames(this.context.connectionId, params.sessionId, isCurrent);
         if (this.closed || this.streams.get(params.streamId)?.token !== token) {
           return { opened: true, streamId: params.streamId, sessionId: params.sessionId };
         }
         if (typeof this.domain.deliverPendingApprovals === "function") {
-          await this.domain.deliverPendingApprovals(this.context.connectionId, params.sessionId);
+          await this.domain.deliverPendingApprovals(this.context.connectionId, params.sessionId, isCurrent);
         }
         if (this.closed || this.streams.get(params.streamId)?.token !== token) {
           return { opened: true, streamId: params.streamId, sessionId: params.sessionId };
         }
         if (!this.domain.isSessionBackendReady(params.sessionId) && !this.domain.hasTurnInFlight(params.sessionId)) {
           this.streams.delete(params.streamId);
+          this.pendingReleaseSessions.add(params.sessionId);
+          this.maybeReleaseSession(params.sessionId);
           await this.publish("agent.acp.stream.closed", { streamId: params.streamId, reason: "failed" }).catch(() => void 0);
-          if (!this.hasStreamFor(params.sessionId)) {
-            this.pendingReleaseSessions.delete(params.sessionId);
-            this.domain.releaseSession?.(this.context.connectionId, params.sessionId);
-          }
         }
       } catch (error62) {
         if (this.streams.get(params.streamId)?.token === token) {
           this.streams.delete(params.streamId);
+          this.pendingReleaseSessions.add(params.sessionId);
+          this.maybeReleaseSession(params.sessionId);
         }
         throw error62;
       }
@@ -121901,7 +121902,7 @@ var AcpRemoteGateway = class {
     this.detachPeerApprovals(connectionId, "Remote peer disconnected.");
   }
   /** Synthesize live pending approvals on stream re-open without polluting `recentFrames`. */
-  async deliverPendingApprovals(connectionId, sessionId) {
+  async deliverPendingApprovals(connectionId, sessionId, isStreamCurrent = () => true) {
     const peer = this.peers.get(connectionId);
     if (peer === void 0) return;
     const now = Date.now();
@@ -121923,6 +121924,8 @@ var AcpRemoteGateway = class {
     if (currentOwner !== void 0 && currentOwner !== connectionId && this.peers.has(currentOwner)) return;
     const live = [...this.approvals.entries()].filter(([, approval]) => approval.sessionId === sessionId && (approval.ownerConnectionId === null || approval.ownerConnectionId === connectionId));
     for (const [requestHandle, approval] of live) {
+      if (this.closed || this.peers.get(connectionId) !== peer || this.sessionOwners.get(sessionId) !== connectionId || !isStreamCurrent()) return;
+      if (this.approvals.get(requestHandle) !== approval || approval.expiresAt <= Date.now() || approval.ownerConnectionId !== null && approval.ownerConnectionId !== connectionId) continue;
       await peer.publishInbound(sessionId, {
         method: approval.method,
         params: buildAcpApprovalFrameParams(approval.params, requestHandle, sessionId, approval.method)
@@ -122032,19 +122035,24 @@ var AcpRemoteGateway = class {
     }
   }
   /** Replay frames buffered while no healthy peer could receive them. */
-  async replayBufferedFrames(connectionId, sessionId) {
+  async replayBufferedFrames(connectionId, sessionId, isStreamCurrent = () => true) {
     const peer = this.peers.get(connectionId);
     if (peer === void 0) return;
     this.pruneFrameBuffer(sessionId);
-    const buffered = this.recentFrames.get(sessionId) ?? [];
+    const buffered = [...this.recentFrames.get(sessionId) ?? []];
     if (buffered.length === 0) return;
-    this.recentFrames.delete(sessionId);
     this.logger.info("Replaying buffered ACP frames", {
       sessionId: shortSessionId(sessionId),
       count: buffered.length
     });
     const maxBytes2 = this.sessionMaxSecureMessageBytes(sessionId, peer);
     for (const frame of buffered) {
+      if (this.closed || this.peers.get(connectionId) !== peer || this.sessionOwners.get(sessionId) !== connectionId || !isStreamCurrent()) return;
+      const pending = this.recentFrames.get(sessionId);
+      const index = pending?.indexOf(frame) ?? -1;
+      if (pending === void 0 || index === -1) continue;
+      pending.splice(index, 1);
+      if (pending.length === 0) this.recentFrames.delete(sessionId);
       const resolved = this.resolveReplayedFrame(connectionId, peer, sessionId, frame);
       if (isOversizedAcpFrame(sessionId, resolved, maxBytes2)) {
         this.logger.warn("Skipped oversized buffered ACP frame during replay", {
