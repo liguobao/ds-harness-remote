@@ -97,7 +97,6 @@ export const ALLOWED_PLUGIN_CHILD_PROCESS_FILES = new Map([
   ['packages/plugin/src/acp.ts', 'ACP backend launcher'],
   ['packages/plugin/src/acp/windows-spawn.ts', 'Windows shim-free spawn wrapper'],
   ['packages/plugin/src/acp/backend-installer.ts', 'ACP backend binary version/path probe'],
-  ['packages/plugin/src/acp/adapters/antigravity/executor.ts', 'Antigravity ACP process executor'],
   ['packages/plugin/src/acp/adapters/antigravity/models.ts', 'Antigravity model catalog probe'],
   ['packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts', 'Antigravity sqlite3 CLI read fallback'],
   // Host runtime, terminal & network/RTC probes
