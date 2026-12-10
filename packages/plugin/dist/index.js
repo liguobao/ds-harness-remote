@@ -98608,6 +98608,48 @@ var HostAttentionTracker = class {
       this.botWorkspaceId = state2.workspaceId;
     }
     const workspaceId = this.botWorkspaceId;
+    this.reconcileBotCatalog(state2, workspaceId);
+    const work = isRecord13(state2.work) ? state2.work : void 0;
+    const rawApprovals = Array.isArray(work?.approvals) ? work.approvals : Array.isArray(state2.approvals) ? state2.approvals : void 0;
+    if (rawApprovals !== void 0) {
+      this.reconcileBotApprovals(rawApprovals, workspaceId);
+    }
+    if (isRecord13(state2.questions)) {
+      this.reconcileBotQuestions(state2.questions, workspaceId);
+    }
+    if (isRecord13(state2.inbox) && Array.isArray(state2.inbox.items)) {
+      this.reconcileBotInbox(state2.inbox.items, workspaceId);
+    }
+    if (work !== void 0 && (isRecord13(work.bots) || isRecord13(work.rooms))) {
+      this.reconcileBotActiveWork(work, workspaceId);
+    }
+    this.pruneSuppressedHarnessItems();
+  }
+  resolveBotTarget(entry, fallbackIds, fallbackTitle) {
+    const room = typeof entry.roomId === "string" ? this.roomNamesById.get(entry.roomId) : void 0;
+    const taskOwner = typeof entry.sessionId === "string" ? this.taskOwnerBySessionId.get(entry.sessionId) : void 0;
+    const bot = typeof entry.botId === "string" ? this.botNamesById.get(entry.botId) : void 0;
+    const lastFallback = fallbackIds[fallbackIds.length - 1];
+    const sessionId = room?.sessionId ?? taskOwner?.sessionId ?? bot?.sessionId ?? firstNonEmptyString(...fallbackIds) ?? (typeof lastFallback === "string" ? lastFallback : "");
+    const sessionTitle = room?.name ?? taskOwner?.name ?? bot?.name ?? fallbackTitle ?? this.titleBySessionId.get(sessionId) ?? "DS-Bot";
+    return { sessionId, sessionTitle };
+  }
+  resolveStalePrefixItems(prefix, activeIds) {
+    for (const id7 of [...this.items.keys()]) {
+      if (id7.startsWith(prefix) && !activeIds.has(id7)) {
+        this.onInteractionResolved(id7);
+      }
+    }
+  }
+  registerBotTasks(botId, sessionId, name2, tasks) {
+    if (!Array.isArray(tasks)) return;
+    for (const task of tasks) {
+      if (isRecord13(task) && typeof task.sessionId === "string" && task.sessionId.length > 0) {
+        this.taskOwnerBySessionId.set(task.sessionId, { botId, sessionId, name: name2 });
+      }
+    }
+  }
+  reconcileBotCatalog(state2, workspaceId) {
     if (Array.isArray(state2.bots)) {
       this.botNamesById.clear();
       this.taskOwnerBySessionId.clear();
@@ -98616,13 +98658,7 @@ var HostAttentionTracker = class {
         const name2 = typeof entry.name === "string" && entry.name.trim().length > 0 ? entry.name.trim() : entry.id;
         this.botNamesById.set(entry.id, { name: name2, sessionId: entry.sessionId });
         this.rememberTitle(entry.sessionId, name2);
-        if (Array.isArray(entry.tasks)) {
-          for (const task of entry.tasks) {
-            if (isRecord13(task) && typeof task.sessionId === "string" && task.sessionId.length > 0) {
-              this.taskOwnerBySessionId.set(task.sessionId, { botId: entry.id, sessionId: entry.sessionId, name: name2 });
-            }
-          }
-        }
+        this.registerBotTasks(entry.id, entry.sessionId, name2, entry.tasks);
         this.rememberMeta(sessionItemId("ds-bot", entry.sessionId), {
           backend: "ds-bot",
           mode: "bot",
@@ -98649,145 +98685,115 @@ var HostAttentionTracker = class {
         });
       }
     }
-    const work = isRecord13(state2.work) ? state2.work : void 0;
-    const rawApprovals = Array.isArray(work?.approvals) ? work.approvals : Array.isArray(state2.approvals) ? state2.approvals : void 0;
-    if (rawApprovals !== void 0) {
-      const activeApprovalIds = /* @__PURE__ */ new Set();
-      for (const approval of rawApprovals) {
-        if (!isRecord13(approval) || typeof approval.id !== "string" || approval.id.length === 0) continue;
-        if (approval.answerable === false) continue;
-        if (isRecord13(approval.review) && approval.review.status === "reviewing") continue;
-        const room = typeof approval.roomId === "string" ? this.roomNamesById.get(approval.roomId) : void 0;
-        const taskOwner = typeof approval.sessionId === "string" ? this.taskOwnerBySessionId.get(approval.sessionId) : void 0;
-        const bot = typeof approval.botId === "string" ? this.botNamesById.get(approval.botId) : void 0;
-        const sessionId = room !== void 0 ? room.sessionId : taskOwner !== void 0 ? taskOwner.sessionId : bot?.sessionId ?? (typeof approval.sessionId === "string" && approval.sessionId.length > 0 ? approval.sessionId : void 0) ?? (typeof approval.botId === "string" && approval.botId.length > 0 ? approval.botId : approval.id);
-        const itemId = botApprovalItemId(approval.id);
-        activeApprovalIds.add(itemId);
-        const tool = typeof approval.tool === "string" ? approval.tool.trim() : "";
-        const reason = typeof approval.reason === "string" ? approval.reason.trim() : "";
-        const summary3 = [tool, reason].filter(Boolean).join(": ") || void 0;
-        this.onInteractionPending({
-          id: itemId,
+  }
+  reconcileBotApprovals(rawApprovals, workspaceId) {
+    const activeApprovalIds = /* @__PURE__ */ new Set();
+    for (const approval of rawApprovals) {
+      if (!isRecord13(approval) || typeof approval.id !== "string" || approval.id.length === 0) continue;
+      if (approval.answerable === false) continue;
+      if (isRecord13(approval.review) && approval.review.status === "reviewing") continue;
+      const { sessionId, sessionTitle } = this.resolveBotTarget(approval, [approval.sessionId, approval.botId, approval.id]);
+      const itemId = botApprovalItemId(approval.id);
+      activeApprovalIds.add(itemId);
+      const tool = typeof approval.tool === "string" ? approval.tool.trim() : "";
+      const reason = typeof approval.reason === "string" ? approval.reason.trim() : "";
+      const summary3 = [tool, reason].filter(Boolean).join(": ") || void 0;
+      this.onInteractionPending({
+        id: itemId,
+        backend: "ds-bot",
+        mode: "bot",
+        ...workspaceId === void 0 ? {} : { workspaceId },
+        sessionId,
+        sessionTitle,
+        status: "waiting_approval",
+        ...summary3 === void 0 ? {} : { summary: summary3 }
+      });
+    }
+    this.resolveStalePrefixItems("ds-bot:approval:", activeApprovalIds);
+  }
+  reconcileBotQuestions(questions, workspaceId) {
+    const activeQuestionIds = /* @__PURE__ */ new Set();
+    for (const [sessionId, rawQuestion] of Object.entries(questions)) {
+      if (!isRecord13(rawQuestion) || typeof rawQuestion.id !== "string" || rawQuestion.id.length === 0) continue;
+      const itemId = botQuestionItemId(sessionId, rawQuestion.id);
+      activeQuestionIds.add(itemId);
+      const summary3 = firstNonEmptyString(rawQuestion.question, rawQuestion.title, rawQuestion.prompt, rawQuestion.text);
+      this.onInteractionPending({
+        id: itemId,
+        backend: "ds-bot",
+        mode: "bot",
+        ...workspaceId === void 0 ? {} : { workspaceId },
+        sessionId,
+        sessionTitle: this.titleBySessionId.get(sessionId) ?? "DS-Bot",
+        status: "waiting_question",
+        ...summary3 === void 0 ? {} : { summary: summary3 }
+      });
+    }
+    this.resolveStalePrefixItems("ds-bot:question:", activeQuestionIds);
+  }
+  reconcileBotInbox(items, workspaceId) {
+    const activeInboxIds = /* @__PURE__ */ new Set();
+    for (const entry of items) {
+      if (!isRecord13(entry) || typeof entry.kind !== "string") continue;
+      const kind = entry.kind;
+      const isInboxApproval = BOT_INBOX_APPROVAL_KINDS.has(kind);
+      const isInboxQuestion = BOT_INBOX_QUESTION_KINDS.has(kind);
+      if (!isInboxApproval && !isInboxQuestion) continue;
+      const rawFromId = typeof entry.id === "string" && entry.id.startsWith(`${kind}:`) ? entry.id.slice(kind.length + 1) : entry.id;
+      const rawItemId = firstNonEmptyString(entry.ref, rawFromId, entry.callId, entry.requestId, entry.askId, entry.sessionId, entry.roomId, entry.botId);
+      if (rawItemId === void 0) continue;
+      const { sessionId, sessionTitle } = this.resolveBotTarget(
+        entry,
+        [entry.sessionId, entry.roomId, entry.botId, rawItemId],
+        firstNonEmptyString(entry.title, entry.name)
+      );
+      const summary3 = firstNonEmptyString(entry.summary, entry.reason, entry.text, entry.title);
+      const itemId = botInboxItemId(kind, rawItemId);
+      activeInboxIds.add(itemId);
+      this.onInteractionPending({
+        id: itemId,
+        backend: "ds-bot",
+        mode: "bot",
+        ...workspaceId === void 0 ? {} : { workspaceId },
+        sessionId,
+        sessionTitle,
+        status: isInboxApproval ? "waiting_approval" : "waiting_question",
+        ...summary3 === void 0 ? {} : { summary: summary3 }
+      });
+    }
+    this.resolveStalePrefixItems("ds-bot:inbox:", activeInboxIds);
+  }
+  collectActiveBotWork(entries, lookup, workspaceId, activeSessionIds) {
+    if (!isRecord13(entries)) return;
+    for (const [id7, workEntry] of Object.entries(entries)) {
+      if (!isBotWorkActive(workEntry)) continue;
+      const target3 = lookup.get(id7);
+      const sessionId = target3?.sessionId ?? id7;
+      activeSessionIds.add(sessionId);
+      this.onSessionRunning({
+        backend: "ds-bot",
+        mode: "bot",
+        ...workspaceId === void 0 ? {} : { workspaceId },
+        sessionId,
+        sessionTitle: target3?.name ?? this.titleBySessionId.get(sessionId) ?? id7
+      });
+    }
+  }
+  reconcileBotActiveWork(work, workspaceId) {
+    const activeSessionIds = /* @__PURE__ */ new Set();
+    this.collectActiveBotWork(work.bots, this.botNamesById, workspaceId, activeSessionIds);
+    this.collectActiveBotWork(work.rooms, this.roomNamesById, workspaceId, activeSessionIds);
+    for (const item of [...this.items.values()]) {
+      if (item.backend === "ds-bot" && item.status === "running" && !activeSessionIds.has(item.sessionId)) {
+        this.onSessionCompleted({
           backend: "ds-bot",
           mode: "bot",
-          ...workspaceId === void 0 ? {} : { workspaceId },
-          sessionId,
-          sessionTitle: room?.name ?? taskOwner?.name ?? bot?.name ?? this.titleBySessionId.get(sessionId) ?? "DS-Bot",
-          status: "waiting_approval",
-          ...summary3 === void 0 ? {} : { summary: summary3 }
+          ...item.workspaceId === void 0 ? {} : { workspaceId: item.workspaceId },
+          sessionId: item.sessionId,
+          sessionTitle: item.sessionTitle
         });
       }
-      for (const id7 of [...this.items.keys()]) {
-        if (id7.startsWith("ds-bot:approval:") && !activeApprovalIds.has(id7)) {
-          this.onInteractionResolved(id7);
-        }
-      }
     }
-    if (isRecord13(state2.questions)) {
-      const activeQuestionIds = /* @__PURE__ */ new Set();
-      for (const [sessionId, rawQuestion] of Object.entries(state2.questions)) {
-        if (!isRecord13(rawQuestion) || typeof rawQuestion.id !== "string" || rawQuestion.id.length === 0) continue;
-        const itemId = botQuestionItemId(sessionId, rawQuestion.id);
-        activeQuestionIds.add(itemId);
-        const summary3 = firstNonEmptyString(rawQuestion.question, rawQuestion.title, rawQuestion.prompt, rawQuestion.text);
-        this.onInteractionPending({
-          id: itemId,
-          backend: "ds-bot",
-          mode: "bot",
-          ...workspaceId === void 0 ? {} : { workspaceId },
-          sessionId,
-          sessionTitle: this.titleBySessionId.get(sessionId) ?? "DS-Bot",
-          status: "waiting_question",
-          ...summary3 === void 0 ? {} : { summary: summary3 }
-        });
-      }
-      for (const id7 of [...this.items.keys()]) {
-        if (id7.startsWith("ds-bot:question:") && !activeQuestionIds.has(id7)) {
-          this.onInteractionResolved(id7);
-        }
-      }
-    }
-    if (isRecord13(state2.inbox) && Array.isArray(state2.inbox.items)) {
-      const activeInboxIds = /* @__PURE__ */ new Set();
-      for (const entry of state2.inbox.items) {
-        if (!isRecord13(entry) || typeof entry.kind !== "string") continue;
-        const kind = entry.kind;
-        const isInboxApproval = BOT_INBOX_APPROVAL_KINDS.has(kind);
-        const isInboxQuestion = BOT_INBOX_QUESTION_KINDS.has(kind);
-        if (!isInboxApproval && !isInboxQuestion) continue;
-        const rawFromId = typeof entry.id === "string" && entry.id.startsWith(`${kind}:`) ? entry.id.slice(kind.length + 1) : entry.id;
-        const rawItemId = firstNonEmptyString(entry.ref, rawFromId, entry.callId, entry.requestId, entry.askId, entry.sessionId, entry.roomId, entry.botId);
-        if (rawItemId === void 0) continue;
-        const room = typeof entry.roomId === "string" ? this.roomNamesById.get(entry.roomId) : void 0;
-        const taskOwner = typeof entry.sessionId === "string" ? this.taskOwnerBySessionId.get(entry.sessionId) : void 0;
-        const bot = typeof entry.botId === "string" ? this.botNamesById.get(entry.botId) : void 0;
-        const sessionId = room?.sessionId ?? taskOwner?.sessionId ?? bot?.sessionId ?? firstNonEmptyString(entry.sessionId, entry.roomId, entry.botId, rawItemId);
-        const sessionTitle = room?.name ?? taskOwner?.name ?? bot?.name ?? firstNonEmptyString(entry.title, entry.name) ?? this.titleBySessionId.get(sessionId) ?? "DS-Bot";
-        const summary3 = firstNonEmptyString(entry.summary, entry.reason, entry.text, entry.title);
-        const itemId = botInboxItemId(kind, rawItemId);
-        activeInboxIds.add(itemId);
-        this.onInteractionPending({
-          id: itemId,
-          backend: "ds-bot",
-          mode: "bot",
-          ...workspaceId === void 0 ? {} : { workspaceId },
-          sessionId,
-          sessionTitle,
-          status: isInboxApproval ? "waiting_approval" : "waiting_question",
-          ...summary3 === void 0 ? {} : { summary: summary3 }
-        });
-      }
-      for (const id7 of [...this.items.keys()]) {
-        if (id7.startsWith("ds-bot:inbox:") && !activeInboxIds.has(id7)) {
-          this.onInteractionResolved(id7);
-        }
-      }
-    }
-    if (work !== void 0 && (isRecord13(work.bots) || isRecord13(work.rooms))) {
-      const activeSessionIds = /* @__PURE__ */ new Set();
-      if (isRecord13(work.bots)) {
-        for (const [botId, workEntry] of Object.entries(work.bots)) {
-          if (!isBotWorkActive(workEntry)) continue;
-          const bot = this.botNamesById.get(botId);
-          const sessionId = bot?.sessionId ?? botId;
-          activeSessionIds.add(sessionId);
-          this.onSessionRunning({
-            backend: "ds-bot",
-            mode: "bot",
-            ...workspaceId === void 0 ? {} : { workspaceId },
-            sessionId,
-            sessionTitle: bot?.name ?? this.titleBySessionId.get(sessionId) ?? botId
-          });
-        }
-      }
-      if (isRecord13(work.rooms)) {
-        for (const [roomId, workEntry] of Object.entries(work.rooms)) {
-          if (!isBotWorkActive(workEntry)) continue;
-          const room = this.roomNamesById.get(roomId);
-          const sessionId = room?.sessionId ?? roomId;
-          activeSessionIds.add(sessionId);
-          this.onSessionRunning({
-            backend: "ds-bot",
-            mode: "bot",
-            ...workspaceId === void 0 ? {} : { workspaceId },
-            sessionId,
-            sessionTitle: room?.name ?? this.titleBySessionId.get(sessionId) ?? roomId
-          });
-        }
-      }
-      for (const item of [...this.items.values()]) {
-        if (item.backend === "ds-bot" && item.status === "running" && !activeSessionIds.has(item.sessionId)) {
-          this.onSessionCompleted({
-            backend: "ds-bot",
-            mode: "bot",
-            ...item.workspaceId === void 0 ? {} : { workspaceId: item.workspaceId },
-            sessionId: item.sessionId,
-            sessionTitle: item.sessionTitle
-          });
-        }
-      }
-    }
-    this.pruneSuppressedHarnessItems();
   }
   /** True when the given session belongs to a DS-Bot bot/room/task. */
   isBotOwnedSession(sessionId) {
