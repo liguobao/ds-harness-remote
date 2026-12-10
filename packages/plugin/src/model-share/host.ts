@@ -202,12 +202,12 @@ export function parseRouteKey(key: string): { provider: string; model: string } 
 
 /** Decide whether `provider/model` is shared. */
 export function grantAllows(policy: HostLendingPolicy, provider: string, model: string): boolean {
-  return policy.models.includes(`${provider}::${model}`)
+  return policy.enabled && policy.models.includes(`${provider}::${model}`)
 }
 
 /** Model routes shared by this Host. */
 export function allowedRoutes(policy: HostLendingPolicy): Set<string> {
-  return new Set(policy.models)
+  return new Set(policy.enabled ? policy.models : [])
 }
 
 /** Collect retained (non-offloaded) image attachment ids and replace offloaded image blocks with Host-safe placeholders. */
@@ -322,7 +322,7 @@ export class ModelShareHost {
       if (intent.abort.signal.aborted) {
         throw new RpcError('CANCELLED', 'The request was cancelled before the image was registered.')
       }
-      if (host.models.length === 0) {
+      if (!host.enabled || host.models.length === 0) {
         throw new RpcError('PERMISSION_DENIED', 'This Host is not sharing any models, so it accepts no shared attachments.')
       }
       const data = base64ToBytes(request.data, {
@@ -401,7 +401,8 @@ export class ModelShareHost {
   }
 
   async listShared(_deviceId: string): Promise<LendingPolicyView> {
-    if (!this.lendingAllowed()) return { enabled: false, models: [] }
+    if (this.closed || !this.lendingAllowed()) return { enabled: false, models: [] }
+    const revokeEpoch = this.revocationEpoch
     const { host } = await this.store.read()
     const exactRoutes = allowedRoutes(host)
 
@@ -454,6 +455,9 @@ export class ModelShareHost {
       if (entry !== undefined) await emit(provider, entry)
     }
 
+    if (this.closed || this.revocationEpoch !== revokeEpoch || !this.lendingAllowed()) {
+      return { enabled: false, models: [] }
+    }
     return { enabled: exactRoutes.size > 0, models, ...(incomplete ? { incomplete: true } : {}) }
   }
 
@@ -838,7 +842,7 @@ export class ModelShareHost {
   }
 
   applyPolicy(policy: HostLendingPolicy): number {
-    if (policy.models.length === 0) return this.revokeAll()
+    if (!policy.enabled || policy.models.length === 0) return this.revokeAll()
     let revoked = 0
     for (const [streamId, active] of [...this.streams]) {
       if (grantAllows(policy, active.route.provider, active.route.model)) continue

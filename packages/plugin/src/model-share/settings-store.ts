@@ -16,18 +16,9 @@ export const MAX_LENDING_CONCURRENCY = 32
 export const MAX_MODEL_NAME_LENGTH = 256
 
 export interface HostLendingPolicy {
-  /**
-   * Shared model routes in `provider::model` form.
-   *
-   * This is the *only* lending configuration: a model is shared when it is
-   * listed here, and nothing is shared while the list is empty. There is no
-   * separate enable switch — the list itself says what is shared, so an empty
-   * list and a disabled feature can never contradict each other.
-   *
-   * Which peer may use them is not configurable either: access follows the
-   * plugin's host-control switch (`hostControl.enabled`) plus the Remote account
-   * membership that authenticates the peer.
-   */
+  /** Whether the configured models are shared while remote control is allowed. */
+  enabled: boolean
+  /** Shared model routes in `provider::model` form. */
   models: string[]
   /**
    * Borrower-facing display names, keyed by the same `provider::model` route.
@@ -73,6 +64,7 @@ export interface ModelShareStore {
 export const DEFAULT_STORE: ModelShareStore = {
   version: 1,
   host: {
+    enabled: true,
     models: [],
     modelNames: {},
     maxConcurrent: 8,
@@ -100,7 +92,8 @@ export function normalizeStore(input: unknown): ModelShareStore {
   const hostRaw = (typeof raw.host === 'object' && raw.host !== null ? raw.host : {}) as Record<string, unknown>
   const borrowerRaw = (typeof raw.borrower === 'object' && raw.borrower !== null ? raw.borrower : {}) as Record<string, unknown>
 
-  /** Shared routes: a flat list, and the whole lending configuration. */
+  // Existing policies have no switch. Keep their configured sharing active.
+  const enabled = hostRaw.enabled === undefined ? DEFAULT_STORE.host.enabled : hostRaw.enabled === true
   const models = Array.isArray(hostRaw.models)
     ? [...new Set(hostRaw.models.map(normalizeRoute).filter((route): route is string => route !== undefined))]
     : []
@@ -138,6 +131,7 @@ export function normalizeStore(input: unknown): ModelShareStore {
   return {
     version: 1,
     host: {
+      enabled,
       models,
       modelNames,
       maxConcurrent: Number.isFinite(maxConcurrentRaw) ? Math.min(Math.max(maxConcurrentRaw, 1), MAX_LENDING_CONCURRENCY) : DEFAULT_STORE.host.maxConcurrent,

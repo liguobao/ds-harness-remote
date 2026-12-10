@@ -59,4 +59,5 @@ export {
   describeStore,
   setBorrowSource,
   setHostSharedModels,
+  setHostSharingEnabled,
 } from './policy.js'

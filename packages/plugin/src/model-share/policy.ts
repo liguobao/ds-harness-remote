@@ -6,13 +6,6 @@
  * This module is the non-UI entry point: it holds the operations the CLI calls
  * and nothing React-specific, so the three surfaces share one store.
  *
- * There are exactly two things to configure:
- *
- * - which models this machine shares (a list), and
- * - which lending Hosts it borrows from (a switch per Host).
- *
- * No enable flag, no per-device grants and no per-model borrowing selection:
- * each of those would only duplicate what the list or the switch already says.
  */
 import { normalizeRoute, type ModelShareStore, type ModelShareStoreFile } from './settings-store.js'
 
@@ -25,9 +18,7 @@ export interface PolicyCommandResult {
 /**
  * `model-share share [route...]` — set the shared model list.
  *
- * The list is the whole lending configuration: an empty list shares nothing.
- * Access is not configured here — the plugin's host-control switch decides
- * whether this machine may be used remotely at all.
+ * The configured routes are retained while sharing is disabled.
  */
 export async function setHostSharedModels(
   store: ModelShareStoreFile,
@@ -63,9 +54,20 @@ export async function setHostSharedModels(
     ok: true,
     message: next.host.models.length === 0
       ? 'No models are shared.'
-      : `Sharing ${next.host.models.length} model(s).`,
+      : `Configured ${next.host.models.length} model(s) for sharing.`,
     store: next,
   }
+}
+
+export async function setHostSharingEnabled(
+  store: ModelShareStoreFile,
+  enabled: boolean,
+): Promise<PolicyCommandResult> {
+  const next = await store.update(current => ({
+    ...current,
+    host: { ...current.host, enabled },
+  }))
+  return { ok: true, message: enabled ? 'Model sharing enabled.' : 'Model sharing disabled.', store: next }
 }
 
 /**
@@ -112,6 +114,7 @@ export async function setBorrowSource(
 /** Render the effective policy for terminal inspection. */
 export function describeStore(store: ModelShareStore): string {
   const lines: string[] = []
+  lines.push(`model sharing: ${store.host.enabled ? 'enabled' : 'disabled'}`)
   lines.push('access: governed by the host-control switch (whether this machine may be controlled)')
   lines.push(`maxConcurrent=${store.host.maxConcurrent}`)
   if (store.host.models.length === 0) {
@@ -121,7 +124,7 @@ export function describeStore(store: ModelShareStore): string {
       const separator = route.indexOf('::')
       return separator <= 0 ? route : `${route.slice(0, separator)}/${route.slice(separator + 2)}`
     })
-    lines.push(`sharing ${models.length} model(s): ${models.join(', ')}`)
+    lines.push(`configured models (${models.length}): ${models.join(', ')}`)
   }
   const sources = Object.entries(store.borrower.sources)
   if (sources.length === 0) {

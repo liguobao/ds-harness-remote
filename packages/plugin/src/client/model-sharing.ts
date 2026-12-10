@@ -1,18 +1,3 @@
-/**
- * Settings section for lending and borrowing models.
- *
- * Two things only: which local models this machine shares (a flat checked list,
- * grouped by provider so a whole provider can be toggled at once), and which
- * lending Hosts it borrows from (one switch each, plus a refresh button).
- *
- * Who may borrow is not configured here: it follows the plugin's host-control
- * switch, the same "this machine may be controlled remotely" setting that
- * governs every other remote capability.
- *
- * Extracted as its own factory (like server-notice.ts and pairing.ts) so the
- * settings host stays small. It reuses the ACP management rows and switches,
- * so it inherits the host theme and the same interaction patterns.
- */
 import type { Translate } from '../client-locale.js'
 import { messageOf } from './presentation.js'
 import type { ClientReact } from './types.js'
@@ -21,6 +6,7 @@ export interface ModelShareView {
   store: {
     version: number
     host: {
+      enabled: boolean
       models: string[]
       /** Borrower-facing names for renamed models, keyed by route. */
       modelNames: Record<string, string>
@@ -76,6 +62,7 @@ export function createModelSharingSection(React: ClientReact) {
   }): unknown {
     const { control, t, available = true } = props
     const [view, setView] = React.useState<ModelShareView | undefined>(undefined)
+    const [selectedModel, setSelectedModel] = React.useState('')
     const [busy, setBusy] = React.useState(false)
     const [error, setError] = React.useState<string | undefined>(undefined)
     const [notice, setNotice] = React.useState<string | undefined>(undefined)
@@ -90,7 +77,6 @@ export function createModelSharingSection(React: ClientReact) {
      */
     const viewRef = React.useRef<ModelShareView | undefined>(undefined)
     const queueRef = React.useRef<Promise<void>>(Promise.resolve())
-    const busyRef = React.useRef(false)
 
     const applyView = (next: ModelShareView): void => {
       viewRef.current = next
@@ -119,9 +105,9 @@ export function createModelSharingSection(React: ClientReact) {
     const enqueue = React.useCallback((mutate: (current: ModelShareView['store']) => ModelShareView['store']): void => {
       const current = viewRef.current
       if (current === undefined || !current.writable || !available) return
-      busyRef.current = true
       setBusy(true)
       setNotice(undefined)
+      setError(undefined)
       queueRef.current = queueRef.current.then(async () => {
         try {
           const expected = viewRef.current?.store ?? current.store
@@ -133,9 +119,9 @@ export function createModelSharingSection(React: ClientReact) {
           setError(messageOf(reason, t))
         }
       })
-      void queueRef.current.finally(() => {
-        busyRef.current = false
-        setBusy(false)
+      const pending = queueRef.current
+      void pending.then(() => {
+        if (queueRef.current === pending) setBusy(false)
       })
     }, [available, control, t])
 
@@ -167,8 +153,6 @@ export function createModelSharingSection(React: ClientReact) {
         case 'registered':
           return { cls: '', text: t('modelShareBorrowStatusOk', { count: entry.modelCount }) }
         case 'host-disabled':
-          // The Host shares nothing: its shared list is empty, or it does not
-          // allow remote control. Either needs the lender to act.
           return { cls: ' isFailed', text: t('modelShareBorrowStatusHostDisabled') }
         case 'no-models':
           return { cls: ' isFailed', text: t('modelShareBorrowStatusPeerEmpty') }
@@ -191,52 +175,113 @@ export function createModelSharingSection(React: ClientReact) {
     const { host, borrower } = view.store
     const disabled = busy || !view.writable || !available
 
-    /** Toggle one exact model route in the shared list. */
-    const toggleShared = (route: string): void => {
-      const current = viewRef.current?.store.host.models ?? []
-      patchHost({
-        models: current.includes(route)
-          ? current.filter(model => model !== route)
-          : [...current, route],
+    const localModels = new Map<string, { name: string; provider: string }>(view.localProviders.flatMap(provider => provider.models.map(model => [
+      `${provider.id}${ROUTE_SEPARATOR}${model.id}`,
+      { name: model.name ?? model.id, provider: provider.name ?? provider.id },
+    ] as const)))
+    const sharedRoutes = new Set(host.models)
+    const availableModels = [...localModels].filter(([route]) => !sharedRoutes.has(route))
+    const selection = localModels.has(selectedModel) && !sharedRoutes.has(selectedModel) ? selectedModel : ''
+
+    const changeSharedModels = (route: string, add: boolean): void => {
+      enqueue(current => {
+        const models = new Set(current.host.models)
+        if (add) models.add(route)
+        else models.delete(route)
+        return { ...current, host: { ...current.host, models: [...models] } }
       })
     }
 
-    /** Toggle every model of one provider at once. */
-    const toggleProvider = (provider: ModelShareView['localProviders'][number]): void => {
-      const current = viewRef.current?.store.host.models ?? []
-      const routes = provider.models.map(model => `${provider.id}${ROUTE_SEPARATOR}${model.id}`)
-      const allShared = routes.length > 0 && routes.every(route => current.includes(route))
-      const next = allShared
-        ? current.filter(route => !routes.includes(route))
-        : [...new Set([...current, ...routes])]
-      patchHost({ models: next })
-    }
-
-    /**
-     * Persist one model's borrower-facing name.
-     *
-     * An empty value clears the override so the model falls back to its raw
-     * name; the store drops the key entirely rather than keeping a blank.
-     */
     const renameShared = (route: string, raw: string): void => {
-      const current = viewRef.current?.store.host.modelNames ?? {}
       const trimmed = raw.trim()
-      if ((current[route] ?? '') === trimmed) return
-      const next = { ...current }
-      if (trimmed === '') delete next[route]
-      else next[route] = trimmed
-      patchHost({ modelNames: next })
+      if ((viewRef.current?.store.host.modelNames[route] ?? '') === trimmed) return
+      enqueue(current => {
+        const modelNames = { ...current.host.modelNames }
+        if (trimmed === '') delete modelNames[route]
+        else modelNames[route] = trimmed
+        return { ...current, host: { ...current.host, modelNames } }
+      })
     }
 
-    const sharedCount = host.models.length
-    const modelSummaryLine = sharedCount === 0
-      ? t('modelShareSelectModelsHint')
-      : t('modelShareSelectedCount', { count: sharedCount })
-
-    // Lending: one flat list of every local model, grouped by provider so a
-    // whole provider can be toggled at once. Nothing is selected by default,
-    // and an empty list *is* "share nothing" — there is no separate switch.
     const lendingRows = React.createElement('div', { className: 'dshRemoteAcpList' },
+      React.createElement('div', { className: 'dshRemoteAcpRow' },
+        React.createElement('label', { className: 'dshRemoteModelShareSwitch' },
+          React.createElement('strong', { className: 'dshRemoteAcpName' }, t('modelShareEnableLending')),
+          React.createElement('input', {
+            type: 'checkbox',
+            role: 'switch',
+            className: 'dshRemoteSwitch',
+            checked: host.enabled ?? true,
+            disabled,
+            onChange: (event: Event) => patchHost({ enabled: (event.target as HTMLInputElement).checked }),
+          }),
+        ),
+      ),
+      React.createElement('div', { className: 'dshRemoteAcpRow' },
+        React.createElement('strong', { className: 'dshRemoteAcpName' }, t('modelShareSharedModels')),
+        host.models.length === 0
+          ? React.createElement('p', { className: 'dshRemoteAcpDiag' }, t('modelShareSelectModelsHint'))
+          : React.createElement('ul', { className: 'dshRemoteModelShareList', 'aria-label': t('modelShareSharedModels') },
+            ...host.models.map(route => {
+              const name = localModels.get(route)?.name ?? route
+              return React.createElement('li', { key: route, className: 'dshRemoteModelShareRow' },
+                React.createElement('span', { title: route }, name),
+                React.createElement('input', {
+                  type: 'text',
+                  value: nameDrafts[route] ?? host.modelNames[route] ?? '',
+                  placeholder: t('modelShareDisplayName'),
+                  disabled,
+                  maxLength: 256,
+                  'aria-label': `${t('modelShareDisplayName')} · ${name}`,
+                  onChange: (event: Event) => {
+                    const value = (event.target as HTMLInputElement).value
+                    setNameDrafts(current => ({ ...current, [route]: value }))
+                  },
+                  onBlur: (event: Event) => {
+                    const value = (event.target as HTMLInputElement).value
+                    setNameDrafts(current => {
+                      const next = { ...current }
+                      delete next[route]
+                      return next
+                    })
+                    renameShared(route, value)
+                  },
+                }),
+                React.createElement('button', {
+                  type: 'button',
+                  className: 'dshRemoteAcpRemoveBtn',
+                  disabled,
+                  'aria-label': `${t('modelShareRemove')} · ${name}`,
+                  onClick: () => changeSharedModels(route, false),
+                }, t('modelShareRemove')),
+              )
+            }),
+          ),
+        availableModels.length === 0
+          ? (localModels.size === 0
+            ? React.createElement('p', { className: 'dshRemoteAcpDiag' }, t('modelShareNoLocalModels'))
+            : null)
+          : React.createElement('div', { className: 'dshRemoteAcpAddInputs dshRemoteModelShareAdd' },
+            React.createElement('select', {
+              value: selection,
+              disabled,
+              'aria-label': t('modelShareSelectModels'),
+              onChange: (event: Event) => setSelectedModel((event.target as HTMLSelectElement).value),
+            },
+              React.createElement('option', { value: '' }, t('modelShareSelectModels')),
+              ...availableModels.map(([route, model]) =>
+                React.createElement('option', { key: route, value: route }, `${model.name} · ${model.provider}`)),
+            ),
+            React.createElement('button', {
+              type: 'button',
+              disabled: disabled || selection === '',
+              onClick: () => {
+                changeSharedModels(selection, true)
+                setSelectedModel('')
+              },
+            }, t('modelShareAddModel')),
+          ),
+      ),
       React.createElement('div', { className: 'dshRemoteAcpRow' },
         React.createElement('div', { className: 'dshRemoteAcpRowMain' },
           React.createElement('div', { className: 'dshRemoteAcpRowInfo' },
@@ -261,109 +306,7 @@ export function createModelSharingSection(React: ClientReact) {
             }),
           ),
         ),
-        React.createElement('p', { className: 'dshRemoteAcpDiag' }, t('modelShareRuleAnyDeviceHint')),
       ),
-      view.localProviders.length === 0
-        ? React.createElement('p', { className: 'dshRemoteAcpDiag' }, t('modelShareNoLocalModels'))
-        : null,
-      ...view.localProviders.map(provider => {
-        const routes = provider.models.map(model => `${provider.id}${ROUTE_SEPARATOR}${model.id}`)
-        const allShared = routes.length > 0 && routes.every(route => host.models.includes(route))
-        const someShared = routes.some(route => host.models.includes(route))
-        return React.createElement('div', {
-          key: `prov-${provider.id}`,
-          className: 'dshRemoteAcpRow dshRemoteModelShareProviderRow',
-        },
-          React.createElement('div', { className: 'dshRemoteAcpRowMain' },
-            React.createElement('label', { className: 'dshRemoteModelShareProviderHeading' },
-              React.createElement('input', {
-                type: 'checkbox',
-                checked: allShared,
-                // Show a mixed provider as indeterminate rather than "off".
-                ref: (node: unknown) => {
-                  if (node !== null && typeof node === 'object' && 'indeterminate' in node) {
-                    (node as { indeterminate: boolean }).indeterminate = someShared && !allShared
-                  }
-                },
-                disabled,
-                'aria-label': `${t('modelShareAllModels')}: ${provider.name ?? provider.id}`,
-                onChange: () => toggleProvider(provider),
-              }),
-              React.createElement('strong', { className: 'dshRemoteAcpName' }, provider.name ?? provider.id),
-            ),
-          ),
-          React.createElement('div', { className: 'dshRemoteModelSharePickerList', role: 'group', 'aria-label': provider.name ?? provider.id },
-            ...provider.models.map(model => {
-              const route = `${provider.id}${ROUTE_SEPARATOR}${model.id}`
-              const shared = host.models.includes(route)
-              const defaultName = model.name ?? model.id
-              // A rename only applies while the model is shared, so the field is
-              // inert until the checkbox is on.
-              const renameable = shared && !disabled
-              return React.createElement('div', {
-                key: `model-${route}`,
-                className: 'dshRemoteModelShareModelRow',
-                // One line per model: checkbox+name on the left, rename field
-                // pinned right so every row's input lines up in a column.
-                style: { display: 'flex', alignItems: 'center', gap: '8px', width: '100%' },
-              },
-                React.createElement('label', {
-                  className: 'dshRemoteModelShareModelToggle',
-                  style: { flex: '1 1 auto', display: 'flex', alignItems: 'center', gap: '6px', minWidth: '0' },
-                },
-                  React.createElement('input', {
-                    type: 'checkbox',
-                    checked: shared,
-                    disabled,
-                    'aria-label': `${provider.name ?? provider.id} / ${defaultName}`,
-                    onChange: () => toggleShared(route),
-                  }),
-                  // Long model names truncate rather than push the input away.
-                  React.createElement('span', {
-                    style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-                  }, defaultName),
-                ),
-                React.createElement('input', {
-                  type: 'text',
-                  className: 'dshRemoteModelShareNameInput',
-                  value: nameDrafts[route] ?? host.modelNames[route] ?? '',
-                  placeholder: defaultName,
-                  disabled: !renameable,
-                  maxLength: 256,
-                  'aria-label': `${t('modelShareDisplayName')}: ${defaultName}`,
-                  style: {
-                    flex: '0 0 auto',
-                    width: '180px',
-                    padding: '3px 8px',
-                    fontSize: '12px',
-                    color: 'inherit',
-                    background: 'transparent',
-                    border: '1px solid var(--dsh-border, rgba(128,128,128,0.35))',
-                    borderRadius: '6px',
-                    // A disabled field should read as empty, not as a dead entry.
-                    opacity: renameable ? '1' : '0.45',
-                  },
-                  onChange: (event: Event) => {
-                    const value = (event.target as HTMLInputElement).value
-                    setNameDrafts(current => ({ ...current, [route]: value }))
-                  },
-                  // Commit on blur so the store round-trip never fights the caret.
-                  onBlur: (event: Event) => {
-                    const value = (event.target as HTMLInputElement).value
-                    setNameDrafts(current => {
-                      const next = { ...current }
-                      delete next[route]
-                      return next
-                    })
-                    renameShared(route, value)
-                  },
-                }),
-              )
-            }),
-          ),
-        )
-      }),
-      React.createElement('p', { className: 'dshRemoteAcpDiag' }, modelSummaryLine),
     )
 
     /** Force an immediate resync of every borrowing source. */
@@ -440,11 +383,10 @@ export function createModelSharingSection(React: ClientReact) {
       React.createElement('details', { className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting' },
         React.createElement('summary', null,
           React.createElement('div', { className: 'dshRemoteAcpSummaryText' },
-            React.createElement('strong', null, t('modelShareLending')),
+            React.createElement('strong', null, t('modelSharing')),
             React.createElement('p', null, t('modelSharingHint')),
           ),
           React.createElement('span', { className: 'dshRemoteAcpSummaryMeta' },
-            React.createElement('span', { className: 'dshRemoteAcpCountText' }, String(host.models.length)),
             Chevron(React),
           ),
         ),
