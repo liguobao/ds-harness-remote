@@ -1,11 +1,13 @@
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
-import { createRpcRequest, type RemoteWorkspaceTypeDescription } from '@dsh-remote/protocol'
+import { createRpcRequest, NEGOTIATED_SECURE_MESSAGE_BYTES, type RemoteWorkspaceTypeDescription } from '@dsh-remote/protocol'
 import { describe, expect, it, vi } from 'vitest'
 import type { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
 import type { SafeLogger } from '../src/logging.js'
 import { RpcRouter } from '../src/rpc-router.js'
+import { createRouteRegistry } from '../src/rpc-router/registry.js'
 import type { PluginRouteBridge } from '../src/plugin-route-bridge.js'
 import type { CodexPeerBridge } from '../src/codex/peer-bridge.js'
+import type { ModelShareHost } from '../src/model-share/host.js'
 
 describe('RpcRouter', () => {
   it('rejects every retired ApiProxy entry point without invoking the Typert bridge', async () => {
@@ -382,38 +384,294 @@ function createRouter(
   const bridge = Object.keys(overrides).length === 0 ? undefined : {
     closeAll: vi.fn(async () => undefined), supportsBinaryWorkspaceRead: () => false, ...overrides,
   } as unknown as HarnessRemoteBridge
-  return new RpcRouter(undefined, logger, undefined, bridge, capabilities, codex,
-    undefined, undefined, workspaceTypes, pluginRoute,
-    undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
-    modelShare as never)
+  return new RpcRouter({
+    logger,
+    harnessRemote: bridge,
+    capabilities,
+    codex,
+    workspaceTypes,
+    pluginRoute,
+    modelShare: modelShare as ModelShareHost | undefined,
+  })
 }
+
+describe('RpcRouter constructor overloads and domain guards', () => {
+  it('supports both RpcRouterOptions and legacy 22-parameter positional construction', async () => {
+    await runScenarios([
+      {
+        name: 'options constructor wires dependencies and closes streams',
+        run: async () => {
+          const workspaceGit = {
+            status: vi.fn(async () => ({ branch: 'main' })),
+            diff: vi.fn(async () => ({ files: [] })),
+            turns: vi.fn(async () => ({ isGitRepo: true, turns: [] })),
+            closeAll: vi.fn(async () => undefined),
+          }
+          const modelShare = {
+            call: vi.fn(async () => ({ models: [] })),
+            closeAll: vi.fn(),
+          }
+          const enableLargeSecureMessages = vi.fn()
+          const router = new RpcRouter({
+            maxPending: 4,
+            capabilities: () => ['transport.relay'],
+            workspaceGit: workspaceGit as never,
+            enableLargeSecureMessages,
+            modelShare: modelShare as unknown as ModelShareHost,
+          })
+
+          const gitRes = await router.handle(createRpcRequest('workspace.git.status' as never, { sessionId: 's1' }))
+          expect(gitRes).toMatchObject({ type: 'rpc.response', payload: { result: { branch: 'main' } } })
+          expect(workspaceGit.status).toHaveBeenCalledWith({ sessionId: 's1' })
+
+          const shareRes = await router.handle(createRpcRequest('model.share.list' as never, {}))
+          expect(shareRes).toMatchObject({ type: 'rpc.response', payload: { result: { models: [] } } })
+          expect(modelShare.call).toHaveBeenCalledWith('model.share.list', {})
+
+          const negRes = await router.handle(createRpcRequest('remote.secure.negotiate' as never, {
+            maxMessageBytes: NEGOTIATED_SECURE_MESSAGE_BYTES,
+          }))
+          expect(negRes).toMatchObject({
+            type: 'rpc.response',
+            payload: { result: { maxMessageBytes: NEGOTIATED_SECURE_MESSAGE_BYTES } },
+          })
+          expect(enableLargeSecureMessages).toHaveBeenCalledOnce()
+
+          await router.closePeerStreams()
+          expect(workspaceGit.closeAll).toHaveBeenCalledOnce()
+          expect(modelShare.closeAll).toHaveBeenCalledOnce()
+        },
+      },
+      {
+        name: 'legacy positional constructor maps maxPending, capabilities, and tail arguments accurately',
+        run: async () => {
+          let releasePending: (() => void) | undefined
+          const pendingGate = new Promise<void>(resolve => {
+            releasePending = resolve
+          })
+          const workspaceGit = {
+            status: vi.fn(async () => {
+              await pendingGate
+              return { branch: 'legacy' }
+            }),
+            diff: vi.fn(async () => ({ files: [] })),
+            turns: vi.fn(async () => ({ isGitRepo: true, turns: [] })),
+            closeAll: vi.fn(async () => undefined),
+          }
+          const attention = {
+            list: vi.fn(async () => ({ items: [] })),
+            follow: vi.fn(),
+            unfollow: vi.fn(),
+            resolveToken: vi.fn(),
+            ackUnread: vi.fn(),
+            close: vi.fn(),
+          }
+          const enableLargeSecureMessages = vi.fn()
+          const modelShare = {
+            call: vi.fn(async () => ({ ok: true })),
+            closeAll: vi.fn(),
+          }
+          const router = new RpcRouter(
+            1,
+            undefined,
+            undefined,
+            undefined,
+            () => ['transport.relay'],
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            workspaceGit as never,
+            attention as never,
+            enableLargeSecureMessages,
+            modelShare as unknown as ModelShareHost,
+          )
+
+          // Verify arg 4 (capabilities) via harness.transport.describe
+          const describeResponse = await router.handle(createRpcRequest('harness.transport.describe', {}))
+          expect(describeResponse).toMatchObject({
+            type: 'rpc.response',
+            payload: {
+              result: {
+                capabilities: expect.arrayContaining(['transport.relay']),
+              },
+            },
+          })
+          expect((describeResponse.payload as { result: { capabilities: string[] } }).result.capabilities).not.toContain('harness.remote.v1')
+
+          // Verify arg 0 (maxPending = 1) rate limiting and arg 18 (workspaceGit)
+          const firstRequest = router.handle(createRpcRequest('workspace.git.status' as never, {}))
+          const rateLimited = await router.handle(createRpcRequest('attention.list' as never, {}))
+          expect(rateLimited).toMatchObject({
+            type: 'rpc.error',
+            payload: { code: 'RATE_LIMITED', retryable: true },
+          })
+          releasePending?.()
+          expect(await firstRequest).toMatchObject({
+            type: 'rpc.response',
+            payload: { result: { branch: 'legacy' } },
+          })
+
+          // Verify args 19-21 (attention, enableLargeSecureMessages, modelShare)
+          expect(await router.handle(createRpcRequest('attention.list' as never, {}))).toMatchObject({
+            type: 'rpc.response',
+            payload: { result: { items: [] } },
+          })
+          expect(await router.handle(createRpcRequest('remote.secure.negotiate' as never, {
+            maxMessageBytes: NEGOTIATED_SECURE_MESSAGE_BYTES,
+          }))).toMatchObject({
+            type: 'rpc.response',
+            payload: { result: { maxMessageBytes: NEGOTIATED_SECURE_MESSAGE_BYTES } },
+          })
+          expect(enableLargeSecureMessages).toHaveBeenCalledOnce()
+          expect(await router.handle(createRpcRequest('model.share.list' as never, {}))).toMatchObject({
+            type: 'rpc.response',
+            payload: { result: { ok: true } },
+          })
+
+          await router.closePeerStreams()
+          expect(workspaceGit.closeAll).toHaveBeenCalledOnce()
+          expect(attention.close).toHaveBeenCalledOnce()
+          expect(modelShare.closeAll).toHaveBeenCalledOnce()
+        },
+      },
+    ])
+  })
+
+  it('returns exact unavailable error code and message for every optional domain', async () => {
+    const emptyRouter = new RpcRouter()
+    const downloadUnsupportedRouter = new RpcRouter({
+      harnessRemote: {
+        closeAll: vi.fn(async () => undefined),
+        supportsBinaryWorkspaceRead: () => false,
+      } as unknown as HarnessRemoteBridge,
+    })
+
+    const cases: Array<{
+      name: string
+      router?: RpcRouter
+      method: string
+      params: Record<string, unknown>
+      code: string
+      message: string
+    }> = [
+      { name: 'dsh.web.lan.direct.open', method: 'dsh.web.lan.direct.open', params: {}, code: 'FEATURE_NOT_SUPPORTED', message: 'LAN Web is unavailable.' },
+      { name: 'dsh.web.lan.direct.close', method: 'dsh.web.lan.direct.close', params: {}, code: 'FEATURE_NOT_SUPPORTED', message: 'LAN Web is unavailable.' },
+      { name: 'dsh.web.open', method: 'dsh.web.open', params: {}, code: 'FEATURE_NOT_SUPPORTED', message: 'DSH Web is unavailable.' },
+      {
+        name: 'remote.secure.negotiate',
+        method: 'remote.secure.negotiate',
+        params: { maxMessageBytes: NEGOTIATED_SECURE_MESSAGE_BYTES },
+        code: 'FEATURE_NOT_SUPPORTED',
+        message: 'This channel uses the default secure message limit.',
+      },
+      { name: 'harness.remote.compaction.submit', method: 'harness.remote.compaction.submit', params: {}, code: 'FEATURE_NOT_SUPPORTED', message: 'This Host does not provide asynchronous Remote compaction.' },
+      { name: 'harness.remote.call', method: 'harness.remote.call', params: {}, code: 'FEATURE_NOT_SUPPORTED', message: 'This Harness version does not provide the Remote Gateway transport.' },
+      {
+        name: 'workspace.download.open',
+        router: downloadUnsupportedRouter,
+        method: 'workspace.download.open',
+        params: {},
+        code: 'FEATURE_NOT_SUPPORTED',
+        message: 'Workspace downloads are unavailable.',
+      },
+      { name: 'loopback.call', method: 'loopback.call', params: {}, code: 'FEATURE_NOT_SUPPORTED', message: 'Loopback preview is unavailable on this Host.' },
+      { name: 'codex.app.call', method: 'codex.app.call', params: {}, code: 'FEATURE_NOT_SUPPORTED', message: 'Codex Remote is disabled or unavailable on this Host.' },
+      { name: 'agent.acp.call', method: 'agent.acp.call', params: {}, code: 'FEATURE_NOT_SUPPORTED', message: 'Agent ACP is disabled or unavailable on this Host.' },
+      { name: 'workspace.upload.lan.open', method: 'workspace.upload.lan.open', params: {}, code: 'FEATURE_NOT_SUPPORTED', message: 'LAN upload is unavailable on this Host.' },
+      { name: 'workspace.upload.open', method: 'workspace.upload.open', params: {}, code: 'FEATURE_NOT_SUPPORTED', message: 'Workspace upload is unavailable on this Host.' },
+      { name: 'workspace.git.status', method: 'workspace.git.status', params: {}, code: 'FEATURE_NOT_SUPPORTED', message: 'Workspace Git is unavailable on this Host.' },
+      { name: 'plugin.route.call', method: 'plugin.route.call', params: {}, code: 'FEATURE_NOT_SUPPORTED', message: 'This Host cannot forward local plugin routes.' },
+      { name: 'remote.transport.upgrade.offer', method: 'remote.transport.upgrade.offer', params: {}, code: 'CAPABILITY_NOT_SUPPORTED', message: 'In-band transport upgrade is unavailable on this Host.' },
+      { name: 'attention.list', method: 'attention.list', params: {}, code: 'FEATURE_NOT_SUPPORTED', message: 'Attention Inbox is unavailable on this Host.' },
+      { name: 'model.share.list', method: 'model.share.list', params: {}, code: 'FEATURE_NOT_SUPPORTED', message: 'Model lending is disabled on this Host.' },
+      { name: 'session.transfer.export.open', method: 'session.transfer.export.open', params: {}, code: 'FEATURE_NOT_SUPPORTED', message: 'Session transfer is unavailable on this Host.' },
+    ]
+
+    await runScenarios(cases.map(entry => ({
+      name: entry.name,
+      run: async () => {
+        const response = await (entry.router ?? emptyRouter).handle(createRpcRequest(entry.method as never, entry.params))
+        expect(response).toMatchObject({
+          type: 'rpc.error',
+          payload: { code: entry.code, message: entry.message },
+        })
+      },
+    })))
+
+    // dsh.web.close remains null-safe when dshWeb is unavailable
+    const closeResponse = await emptyRouter.handle(createRpcRequest('dsh.web.close' as never, {}))
+    expect(closeResponse).toMatchObject({ type: 'rpc.response', payload: { result: { closed: true } } })
+  })
+
+  it('fails closed with METHOD_NOT_FOUND for unregistered methods without invoking handlers', async () => {
+    const sessionTransferCall = vi.fn(async () => ({ ok: true }))
+    const harnessCall = vi.fn(async () => ({ ok: true }))
+    const router = new RpcRouter({
+      harnessRemote: {
+        call: harnessCall,
+        closeAll: vi.fn(async () => undefined),
+        supportsBinaryWorkspaceRead: () => false,
+      } as unknown as HarnessRemoteBridge,
+      sessionTransfer: {
+        capabilities: () => [],
+        call: sessionTransferCall,
+        close: vi.fn(),
+      } as never,
+    })
+
+    await runScenarios([
+      'session.transfer.unknown',
+      'fileviewer.call',
+      'unknown.domain.call',
+      '__proto__',
+      'constructor',
+      'toString',
+      'hasOwnProperty',
+    ].map(method => ({
+      name: method,
+      run: async () => {
+        const response = await router.handle(createRpcRequest(method as never, {}))
+        expect(response).toMatchObject({
+          type: 'rpc.error',
+          payload: { code: 'METHOD_NOT_FOUND', message: 'The requested method does not exist.' },
+        })
+      },
+    })))
+    expect(sessionTransferCall).not.toHaveBeenCalled()
+    expect(harnessCall).not.toHaveBeenCalled()
+  })
+
+  it('fails fast when createRouteRegistry encounters duplicate route registrations', () => {
+    const first = vi.fn(() => ({ first: true }))
+    const duplicate = vi.fn(() => ({ duplicate: true }))
+    expect(() => createRouteRegistry([
+      ['harness.remote.call', first],
+      ['harness.remote.call', duplicate],
+    ])).toThrow('Duplicate RPC route registration: harness.remote.call')
+
+    const registry = createRouteRegistry([
+      ['harness.remote.call', first],
+      ['workspace.git.status', duplicate],
+    ])
+    expect(registry.size).toBe(2)
+    expect(registry.get('harness.remote.call')).toBe(first)
+    expect(registry.get('workspace.git.status')).toBe(duplicate)
+  })
+})
 
 describe('model.share routing', () => {
   function routerWith(modelShare: unknown): RpcRouter {
-    const args: unknown[] = []
-    args[0] = 128            // maxPending
-    args[1] = undefined      // logger
-    args[2] = undefined      // reserved
-    args[3] = undefined      // harnessRemote
-    args[4] = undefined      // capabilities
-    args[5] = undefined      // codex
-    args[6] = undefined      // acp
-    args[7] = undefined      // loopback
-    args[8] = undefined      // workspaceTypes
-    args[9] = undefined      // pluginRoute
-    args[10] = undefined     // workspaceUpload
-    args[11] = undefined     // compaction
-    args[12] = undefined     // lanUpload
-    args[13] = undefined     // transportUpgrade
-    args[14] = undefined     // sessionTransfer
-    args[15] = undefined     // dshWeb
-    args[16] = undefined     // lanWeb
-    args[17] = undefined     // sameLinkIpv6Endpoints
-    args[18] = undefined     // workspaceGit
-    args[19] = undefined     // attention
-    args[20] = undefined     // enableLargeSecureMessages
-    args[21] = modelShare    // modelShare
-    return new (RpcRouter as unknown as new (...inputs: unknown[]) => RpcRouter)(...args)
+    return new RpcRouter({ modelShare: modelShare as ModelShareHost })
   }
 
   it.each([
@@ -423,9 +681,9 @@ describe('model.share routing', () => {
     'model.share.close',
     'model.share.attach',
   ])('dispatches %s to the model-share host rather than METHOD_NOT_FOUND', async method => {
-    // Each method has to be listed in the router's own switch. Reaching the
-    // default branch answers METHOD_NOT_FOUND even though the host implements
-    // the call, which is invisible to a test that invokes the host directly.
+    // Each method has to be listed in the router's route registry. Missing
+    // entries answer METHOD_NOT_FOUND even though the host implements the call,
+    // which is invisible to a test that invokes the host directly.
     const call = vi.fn(async () => ({ ok: true }))
     const router = routerWith({ call, closeAll: vi.fn() })
 
