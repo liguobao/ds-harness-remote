@@ -41,7 +41,8 @@ import {
 } from '../ui/theme'
 import { monoFontFamily, tabularNumsStyle } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
-import { SETTINGS_DETAIL_MAX_WIDTH, useResponsiveLayout } from '../ui/responsive'
+import { resolveTopInset, SETTINGS_DETAIL_MAX_WIDTH, useResponsiveLayout } from '../ui/responsive'
+import { resolveHomeActionsMenuLayout, type HomeActionsMenuAnchor } from '../ui/home-menu-geometry'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { easingCurve, resolveMotion } from '../ui/motion'
 import { useReduceMotion } from '../ui/use-reduce-motion'
@@ -1540,8 +1541,10 @@ export function SettingsScreen({
   )
 }
 
+export type { HomeActionsMenuAnchor }
+
 export function HomeActionsMenu({ visible, anchor, onClose, onSettings, onAbout, onDevices, onRemoteHosts, onSwitchServer, onPlugins, pluginsDisabled = false, onAutomationTasks }: {
-  anchor?: { left: number; top: number; width: number }
+  anchor?: HomeActionsMenuAnchor
   visible: boolean
   onClose: () => void
   onSettings?: () => void
@@ -1560,6 +1563,7 @@ export function HomeActionsMenu({ visible, anchor, onClose, onSettings, onAbout,
   const { phase, progress, checkForUpdates } = useUpdateCheck()
   const { width: windowWidth, height: windowHeight, landscape, compactHeight } = useResponsiveLayout()
   const reduceMotion = useReduceMotion()
+  const motion = resolveMotion('micro', reduceMotion)
   // The menu is anchored under the toolbar chip; growing from that corner
   // avoids a card that pops in from nowhere.
   const entrance = useRef(new Animated.Value(1)).current
@@ -1568,22 +1572,30 @@ export function HomeActionsMenu({ visible, anchor, onClose, onSettings, onAbout,
     entrance.setValue(0)
     const animation = Animated.timing(entrance, {
       toValue: 1,
-      duration: resolveMotion('micro', reduceMotion).duration,
+      duration: motion.duration,
       easing: Easing.bezier(...easingCurve('expand')),
       useNativeDriver: true,
     })
     animation.start()
     return () => animation.stop()
-  }, [visible, entrance, reduceMotion])
+  }, [visible, entrance, motion.duration])
 
   if (!visible) return null
 
-  // Landscape phones are short: keep the fixed-position menu below the bar but
-  // inside the window, and let its rows scroll if they still cannot all fit.
   const shortWindow = landscape || compactHeight
-  const menuTop = insets.top + (shortWindow ? 48 : 56)
-  const menuMaxHeight = anchor ? Math.max(0, anchor.top - insets.top - spacing.xs * 2) : Math.max(120, windowHeight - menuTop - insets.bottom - spacing.xs)
-  const menuWidth = Math.min(/^(zh|ja)-/.test(language) ? 210 : 224, (anchor?.width ?? windowWidth) - spacing.md * 2)
+  const menuLayout = resolveHomeActionsMenuLayout({
+    anchor,
+    windowWidth,
+    windowHeight,
+    insetsLeft: insets.left,
+    insetsRight: insets.right,
+    insetsBottom: insets.bottom,
+    topInset: resolveTopInset(insets.top),
+    shortWindow,
+    preferredWidth: /^(zh|ja)-/.test(language) ? 210 : 224,
+    edgeMargin: spacing.md,
+    verticalGap: spacing.xs,
+  })
 
   return (
     <View style={styles.homeMenuLayer} pointerEvents="box-none">
@@ -1598,15 +1610,15 @@ export function HomeActionsMenu({ visible, anchor, onClose, onSettings, onAbout,
         accessibilityRole="menu"
         pointerEvents="box-none"
         style={[styles.homeMenuCard, {
-          ...(anchor
-            ? { left: anchor.left, bottom: windowHeight - anchor.top + spacing.xs, transformOrigin: 'left bottom' }
-            : { left: spacing.md, top: menuTop, transformOrigin: 'left top' }),
-          width: menuWidth,
-          maxHeight: menuMaxHeight,
+          ...(menuLayout.isAboveAnchor
+            ? { left: menuLayout.left, bottom: menuLayout.bottom, transformOrigin: menuLayout.transformOrigin }
+            : { right: menuLayout.right, top: menuLayout.top, transformOrigin: menuLayout.transformOrigin }),
+          width: menuLayout.width,
+          maxHeight: menuLayout.maxHeight,
           opacity: entrance,
           transform: [
-            { scale: entrance.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) },
-            { translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [anchor ? 6 : -6, 0] }) },
+            { scale: entrance.interpolate({ inputRange: [0, 1], outputRange: [reduceMotion ? 1 : 0.96, 1] }) },
+            { translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [menuLayout.isAboveAnchor ? motion.translate : -motion.translate, 0] }) },
           ],
         }]}
       >

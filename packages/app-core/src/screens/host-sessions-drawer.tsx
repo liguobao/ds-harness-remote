@@ -52,6 +52,7 @@ import { isKnownBotSessionId, useBotTeamStore } from '../state/bot-store'
 import type { AgentBackend, RemoteSession, WorkspaceView } from '../types'
 import { strings } from '../locales/i18n'
 import { ErrorBanner, GlassBackdrop, GroupCard, GroupRow, IconButton, SectionTitle } from '../ui/components'
+import { DEFAULT_BRAND_HEADER_HEIGHT, resolveDrawerHeaderMenuAnchor } from '../ui/home-menu-geometry'
 import { ModeSwitchButton } from '../ui/mode-switch-button'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { continuousRadius, elevationStyle, tabularNumsStyle } from '../ui/platform-style'
@@ -522,6 +523,11 @@ interface HostSessionsDrawerBodyProps {
   errorBannerVisible: boolean
   gate: StoreGate
   fullWidthCentered: boolean
+  screenWidth: number
+  drawerWidth: number
+  insetsLeft: number
+  insetsRight: number
+  topInset: number
   botMode?: boolean
   onClose: () => void
   onOpenDeviceInfo?: () => void
@@ -549,6 +555,11 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   errorBannerVisible,
   gate,
   fullWidthCentered,
+  screenWidth,
+  drawerWidth,
+  insetsLeft,
+  insetsRight,
+  topInset,
   botMode,
   onClose,
   onOpenDeviceInfo,
@@ -936,6 +947,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const containerRef = useRef<View>(null)
   const footerToolbarRef = useRef<View>(null)
   const [footerAnchor, setFooterAnchor] = useState<{ left: number; top: number; width: number }>()
+  const [brandHeaderHeight, setBrandHeaderHeight] = useState(DEFAULT_BRAND_HEADER_HEIGHT)
 
   const { colors, scheme } = useTheme()
   const styles = useThemedStyles(createStyles)
@@ -1877,6 +1889,22 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     })
   }
   const updateMenuAnchor = inline && appMenuOpen ? () => measureMenuAnchor() : undefined
+  const headerAnchor = useMemo(
+    () => resolveDrawerHeaderMenuAnchor({
+      inline,
+      fullWidthCentered,
+      screenWidth,
+      drawerWidth,
+      maxCenteredWidth: DRAWER_FULL_CONTENT_MAX_WIDTH,
+      insetsLeft,
+      insetsRight,
+      topInset,
+      brandHeaderHeight,
+      headerPaddingBottom: spacing.sm,
+      menuGap: spacing.xs,
+    }),
+    [inline, fullWidthCentered, screenWidth, drawerWidth, insetsLeft, insetsRight, topInset, brandHeaderHeight],
+  )
 
   const hostFooterDeviceInfo = (
     <>
@@ -1916,10 +1944,25 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const content = (
     <View ref={containerRef} onLayout={updateMenuAnchor} style={styles.container} collapsable={false}>
       <View style={[styles.container, fullWidthCentered && styles.centeredColumn]}>
-      {/* 顶部导航：左更多菜单 / 中标题 / 右模式切换 */}
-      <View style={styles.brandHeader}>
-        <View style={styles.brandSide}>
-          {onOpenSettings !== undefined && (
+      {/* 顶部导航：左对齐标题 / 右模式切换与更多菜单 */}
+      <View
+        style={styles.brandHeader}
+        onLayout={event => {
+          const nextHeight = Math.round(event.nativeEvent.layout.height)
+          if (nextHeight > 0) setBrandHeaderHeight(prev => (prev === nextHeight ? prev : nextHeight))
+        }}
+      >
+        <View style={[styles.brandTitleSlot, !membershipLinkHidden && styles.brandTitleSlotStacked]}>
+          <Text style={[styles.brandTitle, !membershipLinkHidden && styles.brandTitleCompact]} numberOfLines={1}>{drawerMode === 'bot' ? 'DS Bot' : brandName}</Text>
+          {!membershipLinkHidden && membershipActions}
+        </View>
+        <View style={styles.brandActions}>
+          <ModeSwitchButton
+            round
+            target={drawerMode === 'bot' ? 'agent' : 'bot'}
+            onPress={() => { Keyboard.dismiss(); handleSwitchMode(drawerMode === 'bot' ? 'agent' : 'bot') }}
+          />
+          {!inline && onOpenSettings !== undefined && (
             <IconButton
               dense
               round
@@ -1928,17 +1971,6 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
               onPress={() => { Keyboard.dismiss(); setAppMenuOpen(true) }}
             />
           )}
-        </View>
-        <View style={[styles.brandTitleSlot, !membershipLinkHidden && styles.brandTitleSlotStacked]}>
-          <Text style={[styles.brandTitle, !membershipLinkHidden && styles.brandTitleCompact]} numberOfLines={1}>{drawerMode === 'bot' ? 'DS Bot' : brandName}</Text>
-          {!membershipLinkHidden && membershipActions}
-        </View>
-        <View style={styles.brandSide}>
-          <ModeSwitchButton
-            round
-            target={drawerMode === 'bot' ? 'agent' : 'bot'}
-            onPress={() => { Keyboard.dismiss(); handleSwitchMode(drawerMode === 'bot' ? 'agent' : 'bot') }}
-          />
         </View>
       </View>
 
@@ -2452,7 +2484,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         >
           <View style={{ flex: 1 }}>
             <HomeActionsMenu
-              anchor={inline ? footerAnchor : undefined}
+              anchor={inline ? footerAnchor : headerAnchor}
               visible
               onClose={() => setAppMenuOpen(false)}
               onPlugins={() => {
@@ -2831,6 +2863,11 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
       errorBannerVisible={errorBannerVisible && visible}
       gate={gate}
       fullWidthCentered={fullWidthCentered}
+      screenWidth={screenWidth}
+      drawerWidth={drawerWidth}
+      insetsLeft={insets.left}
+      insetsRight={insets.right}
+      topInset={topInset}
       botMode={botMode}
       onClose={stableOnClose}
       onOpenDeviceInfo={onOpenDeviceInfo}
@@ -2958,26 +2995,25 @@ const createStyles = (colors: ThemeColors) =>
     brandHeader: {
       flexDirection: 'row',
       alignItems: 'center',
+      gap: spacing.xs,
       minHeight: 60,
-      paddingLeft: spacing.md,
+      paddingLeft: spacing.lg,
       paddingRight: spacing.md,
       paddingTop: spacing.md,
       paddingBottom: spacing.sm,
     },
-    // Both side slots are the same fixed width, so the title stays centred no
-    // matter what either side renders.
-    brandSide: { width: 40, alignItems: 'center', justifyContent: 'center' },
-    brandTitleSlot: { flex: 1, minWidth: 0, minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xs },
-    brandTitleSlotStacked: { height: 40, justifyContent: 'space-between' },
-    brandTitle: { ...type.heading, fontSize: 20, lineHeight: 25, fontWeight: '700', letterSpacing: -0.2, color: colors.ink, textAlign: 'center' },
+    brandActions: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 0 },
+    brandTitleSlot: { flex: 1, minWidth: 0, minHeight: 40, alignItems: 'flex-start', justifyContent: 'center' },
+    brandTitleSlotStacked: { minHeight: 40, justifyContent: 'center', gap: 2 },
+    brandTitle: { ...type.heading, fontSize: 20, lineHeight: 25, fontWeight: '700', letterSpacing: -0.2, color: colors.ink, textAlign: 'left' },
     brandTitleCompact: { fontSize: 16, lineHeight: 19 },
     // Reuses the drawer's existing pill chip styling (`platformChip`) sized so
-    // title (19) + gap (2) + pill (19) equals the 40dp side header controls.
+    // title (19) + gap (2) + pill (19) matches the 40dp side header controls at 1x font scale.
     membershipChip: {
       flexDirection: 'row',
       alignItems: 'center',
       maxWidth: '100%',
-      height: 19,
+      minHeight: 19,
       borderRadius: radius.pill,
       backgroundColor: colors.surfaceStrong,
       overflow: 'hidden',
@@ -2985,13 +3021,15 @@ const createStyles = (colors: ThemeColors) =>
     membershipLink: {
       flexShrink: 1,
       minWidth: 0,
-      height: '100%',
+      alignSelf: 'stretch',
       justifyContent: 'center',
+      paddingVertical: 2,
       paddingLeft: 8,
       paddingRight: 3,
     },
     dismissMembership: {
-      height: '100%',
+      alignSelf: 'stretch',
+      paddingVertical: 2,
       paddingLeft: 2,
       paddingRight: 7,
       alignItems: 'center',
