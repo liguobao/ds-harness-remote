@@ -54,7 +54,7 @@ const BUILTIN_AGENT_BACKENDS: Record<string, { name: string; implementation: str
   kimi: { name: 'Kimi', implementation: 'Kimi Code CLI (kimi acp)' },
 }
 
-const BUILTIN_ACP_SCAN_ONLY = new Set(['cursor', 'antigravity', 'hermes', 'kimi'])
+const BUILTIN_ACP_SCAN_ONLY = new Set(['cursor', 'antigravity', 'hermes'])
 
 export function createRemotePluginOptions(React: ClientReact) {
   const ServerNotice = createServerNotice(React)

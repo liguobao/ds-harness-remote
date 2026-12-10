@@ -4875,7 +4875,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     opencode: { name: "OpenCode", implementation: "OpenCode CLI (opencode acp)" },
     hermes: { name: "Hermes", implementation: "Hermes Agent (hermes acp)" },
     kimi: { name: "Kimi", implementation: "Kimi Code CLI (kimi acp)" }
-  }, BUILTIN_ACP_SCAN_ONLY = /* @__PURE__ */ new Set(["cursor", "antigravity", "hermes", "kimi"]);
+  }, BUILTIN_ACP_SCAN_ONLY = /* @__PURE__ */ new Set(["cursor", "antigravity", "hermes"]);
   function createRemotePluginOptions(React) {
     let ServerNotice = createServerNotice(React), HostPairingPanel = createHostPairingPanel(React), ModelSharingSection = createModelSharingSection(React);
     function RemotePluginOptions(props) {

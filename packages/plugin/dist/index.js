@@ -123503,8 +123503,9 @@ var BUILTIN_ACP_SPECS = Object.freeze({
   kimi: Object.freeze({
     id: "kimi",
     name: "Kimi",
-    kind: "desktop_cli",
-    downloadUrl: "https://moonshotai.github.io/kimi-code/"
+    kind: "npm_package",
+    npmPackage: "@moonshot-ai/kimi-code",
+    downloadUrl: "https://www.kimi.com/code/docs/kimi-code-cli/guides/getting-started.html"
   })
 });
 function isBuiltinAcpBackend(id7) {
@@ -123556,12 +123557,14 @@ function discoverSystemNpmPrefixAsync(_platform = process.platform) {
   });
   return npmPrefixPromise;
 }
-var NPM_BASED_BACKENDS = /* @__PURE__ */ new Set(["codex", "claude", "pi", "opencode"]);
+function usesNpm(id7) {
+  return isBuiltinAcpBackend(id7) && BUILTIN_ACP_SPECS[id7].kind === "npm_package";
+}
 async function candidateBinaryPathsAsync(id7, options = {}) {
   const platform3 = options.platform ?? process.platform;
   const env = options.env ?? process.env;
   const home = options.homedir ?? homedir7();
-  const resolvedPrefix = NPM_BASED_BACKENDS.has(id7) ? options.npmPrefix ?? await discoverSystemNpmPrefixAsync(platform3) : void 0;
+  const resolvedPrefix = usesNpm(id7) ? options.npmPrefix ?? await discoverSystemNpmPrefixAsync(platform3) : void 0;
   return buildCandidateBinaryPaths(id7, platform3, env, home, resolvedPrefix);
 }
 function buildCandidateBinaryPaths(id7, platform3, env, home, resolvedPrefix) {
@@ -123572,7 +123575,7 @@ function buildCandidateBinaryPaths(id7, platform3, env, home, resolvedPrefix) {
   const programFilesX86 = env["ProgramFiles(x86)"] ?? (platform3 === "win32" ? "C:\\Program Files (x86)" : "");
   const candidates = [];
   const npmBinDirs = [];
-  if (NPM_BASED_BACKENDS.has(id7)) {
+  if (usesNpm(id7)) {
     if (resolvedPrefix) {
       npmBinDirs.push(platform3 === "win32" ? resolvedPrefix : pJoin(resolvedPrefix, "bin"));
     }
@@ -123601,6 +123604,9 @@ function buildCandidateBinaryPaths(id7, platform3, env, home, resolvedPrefix) {
           pJoin(localAppData, "Programs", "kimi-code", "kimi.exe"),
           pJoin(home, ".local", "bin", "kimi.exe")
         );
+        for (const dir of npmBinDirs) {
+          candidates.push(pJoin(dir, "kimi.exe"), pJoin(dir, "kimi.cmd"));
+        }
         break;
       case "cursor":
         candidates.push(
@@ -123707,8 +123713,7 @@ function buildCandidateBinaryPaths(id7, platform3, env, home, resolvedPrefix) {
         candidates.push(
           pJoin(home, ".kimi-code", "bin", "kimi"),
           pJoin(home, ".local", "bin", "kimi"),
-          "/usr/local/bin/kimi",
-          "/opt/homebrew/bin/kimi"
+          ...npmBinDirs.map((dir) => pJoin(dir, "kimi"))
         );
         break;
     }

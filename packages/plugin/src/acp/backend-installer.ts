@@ -68,8 +68,9 @@ export const BUILTIN_ACP_SPECS: Readonly<Record<BuiltinAcpBackend, Readonly<Back
   kimi: Object.freeze({
     id: 'kimi',
     name: 'Kimi',
-    kind: 'desktop_cli',
-    downloadUrl: 'https://moonshotai.github.io/kimi-code/',
+    kind: 'npm_package',
+    npmPackage: '@moonshot-ai/kimi-code',
+    downloadUrl: 'https://www.kimi.com/code/docs/kimi-code-cli/guides/getting-started.html',
   }),
 })
 
@@ -183,14 +184,16 @@ export function discoverSystemNpmPrefixAsync(_platform: NodeJS.Platform = proces
   return npmPrefixPromise
 }
 
-const NPM_BASED_BACKENDS = new Set(['codex', 'claude', 'pi', 'opencode'])
+function usesNpm(id: string): boolean {
+  return isBuiltinAcpBackend(id) && BUILTIN_ACP_SPECS[id].kind === 'npm_package'
+}
 
 /** Resolves candidate paths for an ACP backend on Windows / macOS / Linux. */
 export function candidateBinaryPaths(id: string, options: CandidateScanOptions = {}): string[] {
   const platform = options.platform ?? process.platform
   const env = options.env ?? process.env
   const home = options.homedir ?? homedir()
-  const resolvedPrefix = NPM_BASED_BACKENDS.has(id)
+  const resolvedPrefix = usesNpm(id)
     ? (options.npmPrefix ?? discoverSystemNpmPrefix(platform))
     : undefined
   return buildCandidateBinaryPaths(id, platform, env, home, resolvedPrefix)
@@ -204,7 +207,7 @@ export async function candidateBinaryPathsAsync(
   const platform = options.platform ?? process.platform
   const env = options.env ?? process.env
   const home = options.homedir ?? homedir()
-  const resolvedPrefix = NPM_BASED_BACKENDS.has(id)
+  const resolvedPrefix = usesNpm(id)
     ? (options.npmPrefix ?? await discoverSystemNpmPrefixAsync(platform))
     : undefined
   return buildCandidateBinaryPaths(id, platform, env, home, resolvedPrefix)
@@ -226,7 +229,7 @@ function buildCandidateBinaryPaths(
 
   // Collect candidate npm global bin directories only when needed for npm-based backends
   const npmBinDirs: string[] = []
-  if (NPM_BASED_BACKENDS.has(id)) {
+  if (usesNpm(id)) {
     if (resolvedPrefix) {
       npmBinDirs.push(platform === 'win32' ? resolvedPrefix : pJoin(resolvedPrefix, 'bin'))
     }
@@ -256,6 +259,9 @@ function buildCandidateBinaryPaths(
           pJoin(localAppData, 'Programs', 'kimi-code', 'kimi.exe'),
           pJoin(home, '.local', 'bin', 'kimi.exe'),
         )
+        for (const dir of npmBinDirs) {
+          candidates.push(pJoin(dir, 'kimi.exe'), pJoin(dir, 'kimi.cmd'))
+        }
         break
       case 'cursor':
         candidates.push(
@@ -363,8 +369,7 @@ function buildCandidateBinaryPaths(
         candidates.push(
           pJoin(home, '.kimi-code', 'bin', 'kimi'),
           pJoin(home, '.local', 'bin', 'kimi'),
-          '/usr/local/bin/kimi',
-          '/opt/homebrew/bin/kimi',
+          ...npmBinDirs.map(dir => pJoin(dir, 'kimi')),
         )
         break
     }
@@ -527,7 +532,7 @@ export interface InstallOrConfigureOutcome {
  * High-level workflow:
  * 1. Search existing local paths for the backend. If found, return 'configured'.
  * 2. If not found and it is a desktop app (Cursor, AGY, Hermes), return 'download_required' with URL.
- * 3. If not found and it is an npm package (Claude, Pi, CodeX, OpenCode), execute silent npm install and return 'installed'.
+ * 3. If not found and it is an npm package, execute silent npm install and return 'installed'.
  */
 export async function installOrConfigureBackend(
   backendId: string,
