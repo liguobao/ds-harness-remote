@@ -69,7 +69,6 @@ export function buildWorkspaceTreeParents(
       workspaceIdByNormPath.set(norm, ws.workspaceId)
     }
   }
-
   const parents = new Map<string, string | undefined>()
   for (let i = 0; i < workspaces.length; i++) {
     const ws = workspaces[i]!
@@ -84,7 +83,7 @@ export function buildWorkspaceTreeParents(
     while (slash !== -1) {
       const candidate = norm.slice(0, slash)
       const ownerId = workspaceIdByNormPath.get(candidate)
-      if (ownerId !== undefined) {
+      if (ownerId !== undefined && ownerId !== ws.workspaceId) {
         parentId = ownerId
         break
       }
@@ -104,8 +103,10 @@ export function getWorkspaceAncestors(
   parents: Map<string, string | undefined>
 ): string[] {
   const ancestors: string[] = []
+  const visited = new Set<string>([workspaceId])
   let current = parents.get(workspaceId)
-  while (current !== undefined) {
+  while (current !== undefined && !visited.has(current)) {
+    visited.add(current)
     ancestors.push(current)
     current = parents.get(current)
   }
@@ -306,8 +307,11 @@ export function buildTreeSections({
   const rootWorkspaces = childrenByParent.get(undefined) ?? []
 
   const treeSections: TreeSectionResult[] = []
+  const renderedIds = new Set<string>()
 
   const renderWorkspaceNode = (ws: WorkspaceItemLike, depth: number) => {
+    if (renderedIds.has(ws.workspaceId)) return
+    renderedIds.add(ws.workspaceId)
     const groupId = `workspace:${backend}:${ws.workspaceId}`
     const isDefault = ws.workspaceId === 'default'
     let wsSessions = isDefault

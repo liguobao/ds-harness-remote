@@ -7,12 +7,74 @@ const MAX_TOOL_DETAIL_CHARS = 64_000
 const IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 const DATA_IMAGE_URL = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/u
 const VISIBLE_MESSAGE_CHAR_RE = /[^\s\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/u
+const NON_BASE64_CHAR_RE = /[^A-Za-z0-9+/]/
 
 /** Fold a native history event window into ordered chat items. */
 export function foldHistory(events: HistoryEntry[], sessionId: string, captureContext = false): ChatItem[] {
+  if (events.length === 0) return []
   let items: ChatItem[] = []
-  for (const entry of events) {
-    items = applyNativeEvent(items, entry.event, sessionId, entry.view, captureContext)
+  // Maintain an O(1) index for active streaming assistant messages during bulk folding.
+  const streamIndex = new Map<string, number>()
+  let hasUnownedPending = false
+  for (let i = 0; i < events.length; i += 1) {
+    const entry = events[i]!
+    const event = entry.event
+    // Fast O(1) path for assistant/chunk (dominant event type in history windows).
+    if (event.type === 'assistant/chunk' && !hasUnownedPending) {
+      const data = isRecord(event.data) ? event.data : {}
+      const chunk = isRecord(data.chunk) ? data.chunk : {}
+      if (chunk.type === 'text-delta' || chunk.type === 'reasoning-delta') {
+        const delta = typeof chunk.text === 'string' ? chunk.text : ''
+        if (delta.length === 0) continue
+        const streamId = `stream:${stepKey(event)}`
+        const existingIdx = streamIndex.get(streamId)
+        const time = typeof event.time === 'number' && Number.isFinite(event.time) && event.time > 0 ? event.time : undefined
+        const eventTurn = replyGroup(data)
+        const usage = nativeUsage(data)
+        if (existingIdx !== undefined) {
+          const existing = items[existingIdx]
+          if (existing !== undefined && existing.kind === 'message' && existing.id === streamId) {
+            const updated: ChatMessage = chunk.type === 'reasoning-delta'
+              ? { ...existing, reasoning: `${existing.reasoning ?? ''}${delta}`, streaming: true, streamingPhase: 'reasoning' }
+              : { ...existing, text: `${existing.text}${delta}`, streaming: true, streamingPhase: 'text' }
+            items[existingIdx] = finalizeNativeItem(updated, existing, event, time, eventTurn, usage)
+            continue
+          }
+        }
+        if (!hasVisibleMessageText(delta)) continue
+        const created: ChatMessage = {
+          kind: 'message', id: streamId, sessionId, role: 'assistant',
+          ...(eventTurn === undefined ? {} : { replyGroup: eventTurn }),
+          text: chunk.type === 'text-delta' ? delta : '',
+          ...(chunk.type === 'reasoning-delta' ? { reasoning: delta } : {}),
+          streaming: true,
+          streamingPhase: chunk.type === 'reasoning-delta' ? 'reasoning' : 'text',
+          createdAt: now(data),
+        }
+        const finalized = finalizeNativeItem(created, undefined, event, time, eventTurn, usage)
+        streamIndex.set(streamId, items.length)
+        items.push(finalized)
+        continue
+      }
+    }
+    const prevLen = items.length
+    const prevRef = items
+    items = applyNativeEvent(items, event, sessionId, entry.view, captureContext)
+    if (items !== prevRef || items.length !== prevLen) {
+      // Rebuild sparse stream index only when non-chunk events restructure or mutate the array.
+      streamIndex.clear()
+      hasUnownedPending = false
+      for (let j = 0; j < items.length; j += 1) {
+        const it = items[j]!
+        if (it.kind === 'message' && it.id.startsWith('stream:')) {
+          // Match applyAssistantChunk's first-match semantics, including settled streams
+          // that may receive a late chunk after turn/end.
+          if (!streamIndex.has(it.id)) streamIndex.set(it.id, j)
+        } else if (it.turn === undefined && (it.kind === 'approval' || it.kind === 'question') && it.outcome === undefined) {
+          hasUnownedPending = true
+        }
+      }
+    }
   }
   return items
 }
@@ -113,6 +175,59 @@ function applyNativeEvent(
     return [...settled, failureRow]
   }
   if (event.type === 'turn/start') return reduceNativeEvent(current, event, sessionId, view)
+  // Fast single-element path for live assistant/chunk updates to avoid O(N) Set/Map allocations.
+  if (event.type === 'assistant/chunk') {
+    const data = isRecord(event.data) ? event.data : {}
+    const eventTurn = replyGroup(data)
+    let hasUnownedPending = false
+    if (eventTurn !== undefined) {
+      for (let i = 0; i < current.length; i += 1) {
+        const it = current[i]!
+        if (it.turn === undefined && (it.kind === 'approval' || it.kind === 'question') && it.outcome === undefined) {
+          hasUnownedPending = true
+          break
+        }
+      }
+    }
+    if (!hasUnownedPending) {
+      const chunk = isRecord(data.chunk) ? data.chunk : {}
+      if (chunk.type !== 'text-delta' && chunk.type !== 'reasoning-delta') return current
+      const delta = typeof chunk.text === 'string' ? chunk.text : ''
+      if (delta.length === 0) return current
+      const streamId = `stream:${stepKey(event)}`
+      let idx = -1
+      for (let i = current.length - 1; i >= 0; i -= 1) {
+        const it = current[i]!
+        if (it.id === streamId && it.kind === 'message') {
+          idx = i
+          break
+        }
+      }
+      const time = typeof event.time === 'number' && Number.isFinite(event.time) && event.time > 0 ? event.time : undefined
+      const usage = nativeUsage(data)
+      if (idx < 0) {
+        if (!hasVisibleMessageText(delta)) return current
+        const created: ChatMessage = {
+          kind: 'message', id: streamId, sessionId, role: 'assistant',
+          ...(eventTurn === undefined ? {} : { replyGroup: eventTurn }),
+          text: chunk.type === 'text-delta' ? delta : '',
+          ...(chunk.type === 'reasoning-delta' ? { reasoning: delta } : {}),
+          streaming: true,
+          streamingPhase: chunk.type === 'reasoning-delta' ? 'reasoning' : 'text',
+          createdAt: now(data),
+        }
+        return [...current, finalizeNativeItem(created, undefined, event, time, eventTurn, usage)]
+      }
+      const prev = current[idx] as ChatMessage
+      const updated: ChatMessage = chunk.type === 'reasoning-delta'
+        ? { ...prev, reasoning: `${prev.reasoning ?? ''}${delta}`, streaming: true, streamingPhase: 'reasoning' }
+        : { ...prev, text: `${prev.text}${delta}`, streaming: true, streamingPhase: 'text' }
+      const finalized = finalizeNativeItem(updated, prev, event, time, eventTurn, usage)
+      const out = current.slice()
+      out[idx] = finalized
+      return out
+    }
+  }
   const contextEvent = event.type === 'system/message' || event.type === 'developer/message' || (event.type === 'user/message' && !isHumanUserMessage(event.data))
   const next = captureContext && contextEvent
     ? current.some(item => item.id === messageId(event.data)) ? current : [...current, {
@@ -436,7 +551,7 @@ function applyAssistantChunk(
 
 /** True when text contains something that can produce visible chat content. */
 export function hasVisibleMessageText(text: string): boolean {
-  return VISIBLE_MESSAGE_CHAR_RE.test(text)
+  return text.length > 0 && VISIBLE_MESSAGE_CHAR_RE.test(text)
 }
 
 function applyToolCall(
@@ -880,8 +995,13 @@ function parseDataImageUrl(value: string): string | undefined {
 }
 
 function isCanonicalBase64(value: string): boolean {
-  return value.length >= 4 && value.length % 4 === 0
-    && /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(value)
+  const len = value.length
+  if (len < 4 || (len & 3) !== 0) return false
+  const padding = value.charCodeAt(len - 1) === 61
+    ? (value.charCodeAt(len - 2) === 61 ? 2 : 1)
+    : 0
+  const body = padding === 0 ? value : value.slice(0, len - padding)
+  return body.length >= 2 && !NON_BASE64_CHAR_RE.test(body)
 }
 
 function messageRequestRpcId(data: UnknownRecord): string | undefined {
