@@ -205,6 +205,9 @@ export function useOAuthQrFlow(React: ClientReact, options: UseOAuthQrFlowOption
     loginMethodManuallySelected.current = true
     if (method === loginMethod) return
     qrFlowRun.current += 1
+    // Invalidate an in-flight qr.start before switching tabs; its guarded
+    // finally cannot clear busy after qrFlowRun advances.
+    setBusy(false)
     setLoginMethod(method)
     setQrSession(undefined)
     setQrImage(undefined)

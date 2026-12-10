@@ -190,7 +190,6 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       onError: reason => setError(messageOf(reason, t)),
       onComplete: async isStillActive => {
         setBusy(true)
-        setNeedsAuthorization(false)
         const [statusResult, devicesResult] = await Promise.allSettled([
           props.control<RemoteStatus>('status'),
           props.control<RemoteDevice[]>('devices'),
@@ -210,6 +209,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
               setError(connectionErrorMessageFor(reason, t))
             }
           }
+          // Flip authorization only after the completion reads. Flipping it
+          // synchronously deactivates the QR polling effect and discards them.
+          setNeedsAuthorization(false)
         }
       },
     })

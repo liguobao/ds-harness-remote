@@ -4378,7 +4378,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       };
     }, [options.active, options.paused, loginMethod, qrSession]);
     let selectLoginMethod = (method) => {
-      loginMethodManuallySelected.current = !0, method !== loginMethod && (qrFlowRun.current += 1, setLoginMethod(method), setQrSession(void 0), setQrImage(void 0), setQrExpired(!1), setQrFailed(!1), setQrCompleted(!1), options.clearError());
+      loginMethodManuallySelected.current = !0, method !== loginMethod && (qrFlowRun.current += 1, setBusy(!1), setLoginMethod(method), setQrSession(void 0), setQrImage(void 0), setQrExpired(!1), setQrFailed(!1), setQrCompleted(!1), options.clearError());
     }, orderedQrProviders = [...oauthProviders].sort((a, b) => +(b.id === options.preferredQrProvider) - +(a.id === options.preferredQrProvider)), selectedProvider = oauthProviders.find((item) => `oauth:${item.id}` === loginMethod), passwordVisible = !options.paused && loginMethod === "password" && (loginMethodManuallySelected.current || !providersLoading && oauthProviders.length === 0);
     return {
       loginMethod,
@@ -6752,18 +6752,20 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         clearError: () => setError(void 0),
         onError: (reason) => setError(messageOf(reason, t)),
         onComplete: async (isStillActive) => {
-          setBusy(!0), setNeedsAuthorization(!1);
+          setBusy(!0);
           let [statusResult, devicesResult] = await Promise.allSettled([
             props.control("status"),
             props.control("devices")
           ]);
-          if (isStillActive())
+          if (isStillActive()) {
             if (statusResult.status === "fulfilled" && setStatus(statusResult.value), devicesResult.status === "fulfilled")
               setDevices(devicesResult.value), setDiscoveryUnavailable(!1);
             else {
               let reason = devicesResult.reason;
               (typeof reason == "object" && reason !== null && "code" in reason ? String(reason.code) : "") === "CONNECTION_FAILED" || messageOf(reason, t) === t("serverUnavailableError") ? setDiscoveryUnavailable(!0) : setError(connectionErrorMessageFor(reason, t));
             }
+            setNeedsAuthorization(!1);
+          }
         }
       }), {
         loginMethod,

@@ -97,7 +97,11 @@ describe.each(['settings', 'workspace'] as const)('%s provider fallback', entran
     vi.unstubAllGlobals()
   })
 
-  async function openLogin(providers: ReturnType<typeof vi.fn>) {
+  async function openLogin(providers: ReturnType<typeof vi.fn>, qr?: {
+    session?: { qrId: string; scanUrl: string; expiresIn: number }
+    poll?: { status: 'pending' | 'expired' | 'complete' }
+    devices?: Array<{ deviceId: string; name: string; platform: string; online: boolean }>
+  }) {
     const { React, resetRender, unmount } = createTestHarness()
     cleanups.push(unmount)
     vi.stubGlobal('window', {
@@ -122,8 +126,13 @@ describe.each(['settings', 'workspace'] as const)('%s provider fallback', entran
       }
       if (endpoint === 'status') return status()
       if (endpoint === 'client.account.providers') return providers()
-      if (endpoint === 'client.account.qr.start') return new Promise(() => {})
-      if (endpoint === 'devices') return []
+      if (endpoint === 'client.account.qr.start') return qr?.session ?? new Promise(() => {})
+      if (endpoint === 'client.account.qr.poll') {
+        const result = qr?.poll ?? { status: 'pending' }
+        if (result.status === 'complete') signedIn = true
+        return result
+      }
+      if (endpoint === 'devices') return qr?.devices ?? []
       if (endpoint === 'settings.configure' || endpoint === 'client.account.login') {
         if (submitError) throw submitError
         signedIn = true
@@ -187,6 +196,25 @@ describe.each(['settings', 'workspace'] as const)('%s provider fallback', entran
     expect(panel()).toBeNull()
     expect(login.control).toHaveBeenCalledWith(entrance === 'settings' ? 'settings.configure' : 'client.account.login',
       expect.objectContaining({ email: 'user@example.com', password: 'secret' }))
+  })
+
+  it('clears QR busy when switching login methods during an in-flight qr.start', async () => {
+    const providers = vi.fn().mockResolvedValue([
+      { id: 'zhihu', displayName: 'Zhihu', qrStartUrl: '/api/v1/auth/oauth/qr/start?provider=zhihu' },
+    ])
+    const login = await openLogin(providers, {})
+    const { tree: busyTree } = await waitForElement(login.render, (node: any) =>
+      node.props?.className === 'dshRemoteLoginSpinner')
+    expect(busyTree).toBeTruthy()
+
+    const passwordTab = findElement(busyTree, (node: any) =>
+      node.props?.role === 'tab' && node.props?.id?.endsWith('password-tab'))
+    expect(passwordTab).not.toBeNull()
+    passwordTab.props.onClick()
+    const tree = login.render()
+    const passwordInput = findElement(tree, (node: any) => node.props?.type === 'password')
+    expect(passwordInput).not.toBeNull()
+    expect(passwordInput.props.disabled).toBe(false)
   })
 
   it('clears the previous server pairing capability after saving another server', async () => {
@@ -1237,6 +1265,72 @@ describe.each(['settings', 'workspace'] as const)('%s OAuth QR poll recovery and
       expect(qrStartCount).toBe(1)
       expect(findElement(tree, (n: any) => n.props?.className === 'dshRemoteQrLogin')).toBeNull()
       expect(findElement(tree, (n: any) => n.props?.className === 'dshRemoteHosts')).not.toBeNull()
+    })
+
+    it('keeps the completed device list after QR authorization flips the flow inactive', async () => {
+      const { React, resetRender, unmount } = createTestHarness()
+      cleanups.push(unmount)
+      vi.stubGlobal('window', {
+        requestAnimationFrame: vi.fn(), cancelAnimationFrame: vi.fn(),
+        addEventListener: vi.fn(), removeEventListener: vi.fn(),
+        setInterval: globalThis.setInterval.bind(globalThis),
+        clearInterval: globalThis.clearInterval.bind(globalThis),
+        setTimeout: globalThis.setTimeout.bind(globalThis),
+        clearTimeout: globalThis.clearTimeout.bind(globalThis),
+      })
+      vi.stubGlobal('document', { documentElement: { classList: { toggle: vi.fn(), remove: vi.fn() } } })
+
+      let authorized = false
+      const control = vi.fn(async (endpoint: string) => {
+        if (endpoint === 'settings.get') {
+          return { config: { serverUrl: 'https://dsh.r2049.cn' }, writable: true, associations: {} } as PluginSettingsView
+        }
+        if (endpoint === 'status') {
+          return { mode: 'local', available: true, serverUrl: 'https://dsh.r2049.cn', hostAuthorizationAvailable: true, clientAuthRequired: !authorized }
+        }
+        if (endpoint === 'client.account.providers') {
+          return [{ id: 'zhihu', displayName: 'Zhihu', qrStartUrl: '/api/v1/auth/oauth/qr/start?provider=zhihu' }]
+        }
+        if (endpoint === 'client.account.qr.start') {
+          return { qrId: 'qr-session-success', scanUrl: 'https://dsh.r2049.cn/qr/ok', expiresIn: 120 }
+        }
+        if (endpoint === 'client.account.qr.poll') {
+          authorized = true
+          return { status: 'complete' }
+        }
+        if (endpoint === 'devices') {
+          return [{ deviceId: 'host-1', name: 'Host One', platform: 'linux', online: true }]
+        }
+        return {}
+      })
+
+      const Component = createRemoteWorkspaceAction(React) as any
+      const render = () => {
+        resetRender()
+        return Component({
+          control,
+          statusFeed: { subscribe: () => () => {}, getSnapshot: () => undefined },
+          t: (k: string) => k,
+          wide: true,
+          preferredQrProvider: 'zhihu',
+          subscribeOpen: () => () => {},
+          sidebarEntry: { read: () => 'standard', subscribe: () => () => {}, publish: () => {} },
+        })
+      }
+
+      render()
+      await new Promise(r => setTimeout(r, 20))
+      let tree = render()
+      findElement(tree, (n: any) => n.props?.className === 'dshRemoteModeButton').props.onClick()
+
+      const { tree: completedTree, el: host } = await waitForElement(
+        render,
+        (n: any) => n.children?.includes('Host One'),
+      )
+      tree = completedTree
+      expect(host).not.toBeNull()
+      expect(control).toHaveBeenCalledWith('devices')
+      expect(findElement(tree, (n: any) => n.props?.className === 'dshRemoteQrLogin')).toBeNull()
     })
   }
 
