@@ -126839,6 +126839,238 @@ function shortId2(value) {
   return value.length <= 12 ? value : `${value.slice(0, 8)}\u2026${value.slice(-4)}`;
 }
 
+// packages/plugin/src/rpc-router/types.ts
+var HOST_CAPABILITIES = [
+  "harness.remote.v1",
+  "harness.remote.transfer.v1",
+  "workspace.upload.v1",
+  "codex.appserver.v1",
+  "codex.appserver.transfer.v1",
+  "codex.project.manage.v1",
+  "agent.acp.v1",
+  "agent.acp.transfer.v1"
+];
+var emptyParamsSchema = external_exports.object({}).strict();
+function requireFeature(value, message, code = "FEATURE_NOT_SUPPORTED") {
+  if (value === void 0) {
+    throw new RpcError(code, message);
+  }
+  return value;
+}
+
+// packages/plugin/src/rpc-router/options.ts
+var DEFAULT_MAX_PENDING = 128;
+var defaultCapabilities = () => HOST_CAPABILITIES;
+function isOptionsObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function finalizeOptions(options) {
+  return {
+    ...options,
+    maxPending: options.maxPending ?? DEFAULT_MAX_PENDING,
+    capabilities: options.capabilities ?? defaultCapabilities
+  };
+}
+function normalizeRpcRouterOptions(first2, ...rest) {
+  if (isOptionsObject(first2)) {
+    return finalizeOptions(first2);
+  }
+  const [
+    maxPending,
+    logger2,
+    _reserved,
+    harnessRemote,
+    capabilities,
+    codex,
+    acp,
+    loopback,
+    workspaceTypes,
+    pluginRoute,
+    workspaceUpload,
+    compaction,
+    lanUpload,
+    transportUpgrade,
+    sessionTransfer,
+    dshWeb,
+    lanWeb,
+    sameLinkIpv6Endpoints,
+    workspaceGit,
+    attention,
+    enableLargeSecureMessages,
+    modelShare
+  ] = [first2, ...rest];
+  return finalizeOptions({
+    maxPending,
+    logger: logger2,
+    harnessRemote,
+    capabilities,
+    codex,
+    acp,
+    loopback,
+    workspaceTypes,
+    pluginRoute,
+    workspaceUpload,
+    compaction,
+    lanUpload,
+    transportUpgrade,
+    sessionTransfer,
+    dshWeb,
+    lanWeb,
+    sameLinkIpv6Endpoints,
+    workspaceGit,
+    attention,
+    enableLargeSecureMessages,
+    modelShare
+  });
+}
+
+// packages/plugin/src/rpc-router/routes-agents.ts
+function buildAgentBridgeRoutes(prefix, getBridge) {
+  return [
+    [`${prefix}.call`, (params) => getBridge().call(params)],
+    [`${prefix}.respond`, (params) => getBridge().respond(params)],
+    [`${prefix}.stream.open`, (params) => getBridge().openStream(params)],
+    [`${prefix}.stream.close`, (params) => getBridge().closeStream(params)],
+    [`${prefix}.transfer.open`, (params) => getBridge().openTransfer(params)],
+    [`${prefix}.transfer.chunk`, (params) => getBridge().appendTransfer(params)],
+    [`${prefix}.transfer.commit`, (params) => getBridge().commitTransfer(params)],
+    [`${prefix}.transfer.read`, (params) => getBridge().readTransfer(params)],
+    [`${prefix}.transfer.close`, (params) => getBridge().closeTransfer(params)]
+  ];
+}
+function buildAgentRoutes(deps) {
+  return [
+    ...buildAgentBridgeRoutes("codex.app", () => requireFeature(deps.codex, "Codex Remote is disabled or unavailable on this Host.")),
+    ...buildAgentBridgeRoutes("agent.acp", () => requireFeature(deps.acp, "Agent ACP is disabled or unavailable on this Host."))
+  ];
+}
+
+// packages/plugin/src/rpc-router/routes-features.ts
+var WORKSPACE_UPLOAD_METHODS = [
+  "workspace.upload.open",
+  "workspace.upload.chunk",
+  "workspace.upload.chunk.binary",
+  "workspace.upload.commit",
+  "workspace.upload.abort"
+];
+function requireWorkspaceGit(deps) {
+  return requireFeature(deps.workspaceGit, "Workspace Git is unavailable on this Host.");
+}
+function requireAttention(deps) {
+  return requireFeature(deps.attention, "Attention Inbox is unavailable on this Host.");
+}
+function buildUploadRoutes(deps) {
+  return [
+    ["workspace.upload.lan.open", (params) => requireFeature(deps.lanUpload, "LAN upload is unavailable on this Host.").open(params)],
+    ...WORKSPACE_UPLOAD_METHODS.map((method) => [
+      method,
+      (params) => requireFeature(deps.workspaceUpload, "Workspace upload is unavailable on this Host.").call(method, params)
+    ])
+  ];
+}
+function buildAttentionRoutes(deps) {
+  return [
+    ["attention.list", (params) => {
+      emptyParamsSchema.parse(params);
+      return requireAttention(deps).list();
+    }],
+    ["attention.follow", (params) => {
+      const parsed = attentionFollowRequestSchema.parse(params);
+      return requireAttention(deps).follow(parsed.enabled ?? true);
+    }],
+    ["attention.unfollow", (params) => {
+      emptyParamsSchema.parse(params);
+      return requireAttention(deps).unfollow();
+    }],
+    ["attention.resolveToken", (params) => {
+      const { token } = attentionResolveTokenRequestSchema.parse(params);
+      return requireAttention(deps).resolveToken(token);
+    }],
+    ["attention.ackUnread", (params) => {
+      const { itemIds } = attentionAckUnreadRequestSchema.parse(params);
+      return requireAttention(deps).ackUnread(itemIds);
+    }]
+  ];
+}
+function buildFeatureRoutes(deps) {
+  return [
+    ...buildUploadRoutes(deps),
+    ["workspace.git.status", (params) => requireWorkspaceGit(deps).status(params)],
+    ["workspace.git.diff", (params) => requireWorkspaceGit(deps).diff(params)],
+    ["workspace.git.turns", (params) => requireWorkspaceGit(deps).turns(params)],
+    ...buildAttentionRoutes(deps),
+    // Lending dispatch. Every branch re-checks the lending policy host-side;
+    // a borrower can never widen its own access.
+    ...MODEL_SHARE_METHODS.map((method) => [
+      method,
+      (params) => requireFeature(deps.modelShare, "Model lending is disabled on this Host.").call(method, params)
+    ]),
+    ...sessionTransferMethods.map((method) => [
+      method,
+      (params) => requireFeature(deps.sessionTransfer, "Session transfer is unavailable on this Host.").call(method, params)
+    ])
+  ];
+}
+
+// packages/plugin/src/rpc-router/routes-harness.ts
+var compactionSessionSchema = external_exports.string().min(1).max(128);
+var compactionSubmitSchema = external_exports.object({
+  sessionId: compactionSessionSchema,
+  requestId: external_exports.string().min(1).max(128).regex(/^[A-Za-z0-9._:-]+$/),
+  budgetMs: external_exports.number().int().min(6e4).max(72e5).optional()
+}).strict();
+var compactionOperationSchema = external_exports.object({
+  sessionId: compactionSessionSchema,
+  operationId: external_exports.string().uuid()
+}).strict();
+function requireRemoteGateway(deps) {
+  return requireFeature(
+    deps.harnessRemote,
+    "This Harness version does not provide the Remote Gateway transport."
+  );
+}
+function requireCompaction(deps) {
+  return requireFeature(
+    deps.compaction,
+    "This Host does not provide asynchronous Remote compaction."
+  );
+}
+function buildHarnessRoutes(deps) {
+  return [
+    ["harness.remote.call", (params) => requireRemoteGateway(deps).call(params)],
+    ["harness.remote.transfer.open", (params) => requireRemoteGateway(deps).openTransfer(params)],
+    ["harness.remote.transfer.chunk", (params) => requireRemoteGateway(deps).appendTransfer(params)],
+    ["harness.remote.transfer.commit", (params) => requireRemoteGateway(deps).commitTransfer(params)],
+    ["harness.remote.transfer.read", (params) => requireRemoteGateway(deps).readTransfer(params)],
+    ["harness.remote.transfer.close", (params) => requireRemoteGateway(deps).closeTransfer(params)],
+    ["harness.remote.stream.open", (params) => requireRemoteGateway(deps).openStream(params)],
+    ["harness.remote.stream.close", (params) => requireRemoteGateway(deps).closeStream(params)],
+    ["workspace.read.binary.open", (params) => requireRemoteGateway(deps).openBinaryWorkspaceRead(params)],
+    ["workspace.read.binary.chunk", (params) => requireRemoteGateway(deps).readBinaryWorkspaceChunk(params)],
+    ["workspace.download.open", (params) => {
+      const bridge = requireRemoteGateway(deps);
+      if (!bridge.supportsBinaryWorkspaceRead()) {
+        throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace downloads are unavailable.");
+      }
+      return bridge.workspaceDownloads.open(params);
+    }],
+    ["workspace.download.chunk", (params) => requireRemoteGateway(deps).workspaceDownloads.chunk(params)],
+    ["workspace.download.close", (params) => requireRemoteGateway(deps).workspaceDownloads.close(params)],
+    ["harness.remote.compaction.submit", (params) => {
+      const route = requireCompaction(deps);
+      return route.operations.submit(compactionSubmitSchema.parse(params), route.owner);
+    }],
+    ["harness.remote.compaction.status", (params) => {
+      const route = requireCompaction(deps);
+      return route.operations.status(compactionOperationSchema.parse(params), route.owner);
+    }],
+    ["harness.remote.compaction.cancel", (params) => {
+      const route = requireCompaction(deps);
+      return route.operations.cancel(compactionOperationSchema.parse(params), route.owner);
+    }]
+  ];
+}
+
 // packages/plugin/src/transport-upgrade.ts
 var DEFAULT_ACTIVATE_CONNECT_TIMEOUT_MS = 3e3;
 var DEFAULT_ATTEMPT_TTL_MS = 2e4;
@@ -127103,128 +127335,183 @@ var TransportUpgradeHost = class {
   }
 };
 
+// packages/plugin/src/rpc-router/transport-describe.ts
+var describeParamsSchema = external_exports.object({
+  sameLinkIpv6Pair: sameLinkIpv6PairSchema.optional()
+}).strict();
+var STRIPPED_HOST_CAPABILITIES = /* @__PURE__ */ new Set([
+  BINARY_UPLOAD_CAPABILITY,
+  LAN_UPLOAD_CAPABILITY,
+  BINARY_WORKSPACE_READ_CAPABILITY,
+  WORKSPACE_DOWNLOAD_CAPABILITY,
+  WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY,
+  LARGE_SECURE_MESSAGES_CAPABILITY
+]);
+function collectUploadCapabilities(deps, hostCapabilities) {
+  if (deps.workspaceUpload === void 0 || !hostCapabilities.includes("workspace.upload.v1")) {
+    return [];
+  }
+  return deps.lanUpload ? [BINARY_UPLOAD_CAPABILITY, LAN_UPLOAD_CAPABILITY] : [BINARY_UPLOAD_CAPABILITY];
+}
+function collectGatewayCapabilities(deps, hostCapabilities) {
+  const remoteAvailable = hostCapabilities.includes("harness.remote.v1") || hostCapabilities.includes("harness.remote.v3");
+  const extras = ["remote.history.compact.v1"];
+  if (deps.enableLargeSecureMessages) extras.push(LARGE_SECURE_MESSAGES_CAPABILITY);
+  if (deps.harnessRemote !== void 0 && remoteAvailable) extras.push("harness.remote.stream.transfer.v1");
+  if (remoteAvailable && deps.harnessRemote?.supportsBinaryWorkspaceRead()) {
+    extras.push(BINARY_WORKSPACE_READ_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY);
+  }
+  if (deps.compaction !== void 0) extras.push(REMOTE_COMPACTION_CAPABILITY);
+  extras.push(...collectUploadCapabilities(deps, hostCapabilities));
+  if (deps.workspaceGit !== void 0) extras.push(WORKSPACE_GIT_CAPABILITY, WORKSPACE_GIT_TURN_CAPABILITY);
+  return extras;
+}
+function collectPeerFeatureCapabilities(deps) {
+  const extras = [];
+  if (deps.sessionTransfer) extras.push(...deps.sessionTransfer.capabilities());
+  if (deps.lanWeb?.available()) {
+    extras.push(DSH_WEB_LAN_CAPABILITY);
+    if (deps.sameLinkIpv6Endpoints && process.platform === "linux") {
+      extras.push(DSH_WEB_LAN_IPV6_CAPABILITY);
+    }
+  }
+  if (deps.dshWeb?.available()) extras.push(DSH_WEB_CAPABILITY);
+  if (deps.dshWeb?.supportsServices()) extras.push(DSH_WEB_SERVICE_CAPABILITY);
+  if (deps.transportUpgrade !== void 0) extras.push(TRANSPORT_UPGRADE_CAPABILITY);
+  if (deps.attention !== void 0) extras.push(ATTENTION_INBOX_CAPABILITY);
+  if (deps.modelShare !== void 0) extras.push(MODEL_SHARE_CAPABILITY);
+  return extras;
+}
+function resolveWorkspaceTypes(provider) {
+  if (provider === void 0) return void 0;
+  try {
+    return parseRemoteWorkspaceTypes(provider());
+  } catch {
+    return [];
+  }
+}
+async function probeSameLinkIpv6Endpoints(deps, sameLinkIpv6Pair) {
+  const endpoints = await deps.sameLinkIpv6Endpoints?.(sameLinkIpv6Pair) ?? [];
+  if (endpoints.length > 0) {
+    deps.logger?.info("nominated IPv6 WebRTC endpoints verified on-link", { mode: "LAN" });
+  }
+  return endpoints;
+}
+async function describeTransport(deps, params) {
+  const { sameLinkIpv6Pair } = describeParamsSchema.parse(params);
+  const hostCapabilities = (await deps.capabilities()).filter((capability) => !STRIPPED_HOST_CAPABILITIES.has(capability));
+  const capabilities = [
+    .../* @__PURE__ */ new Set([
+      ...hostCapabilities,
+      ...collectGatewayCapabilities(deps, hostCapabilities),
+      ...collectPeerFeatureCapabilities(deps)
+    ])
+  ];
+  const workspaceTypes = resolveWorkspaceTypes(deps.workspaceTypes);
+  const sameLinkIpv6Endpoints = await probeSameLinkIpv6Endpoints(deps, sameLinkIpv6Pair);
+  const dshWebLanReady = capabilities.includes(DSH_WEB_LAN_CAPABILITY) ? await deps.lanWeb?.onLan() === true : void 0;
+  return {
+    capabilities,
+    ...deps.sameLinkIpv6Endpoints ? { sameLinkIpv6PairProbe: true } : {},
+    ...sameLinkIpv6Endpoints.length > 0 ? { sameLinkIpv6Endpoints } : {},
+    ...dshWebLanReady === void 0 ? {} : { dshWebLanReady },
+    ...workspaceTypes === void 0 ? {} : { workspaceTypes }
+  };
+}
+
+// packages/plugin/src/rpc-router/routes-transport.ts
+var dshWebOpenSchema = external_exports.object({ port: external_exports.number().int().min(1024).max(65535).optional() }).strict();
+var secureNegotiateSchema = external_exports.object({ maxMessageBytes: external_exports.literal(NEGOTIATED_SECURE_MESSAGE_BYTES) }).strict();
+var historyConfigureSchema = external_exports.object({ compact: external_exports.boolean() }).strict();
+function requireTransportUpgrade(deps) {
+  return requireFeature(
+    deps.transportUpgrade,
+    "In-band transport upgrade is unavailable on this Host.",
+    "CAPABILITY_NOT_SUPPORTED"
+  );
+}
+function buildTransportRoutes(deps) {
+  return [
+    ["harness.transport.describe", (params) => describeTransport(deps, params)],
+    ["remote.secure.negotiate", (params) => {
+      secureNegotiateSchema.parse(params);
+      const enable = requireFeature(deps.enableLargeSecureMessages, "This channel uses the default secure message limit.");
+      enable();
+      return { maxMessageBytes: NEGOTIATED_SECURE_MESSAGE_BYTES };
+    }],
+    ["remote.history.configure", (params) => {
+      const { compact } = historyConfigureSchema.parse(params);
+      for (const bridge of [deps.harnessRemote, deps.codex, deps.acp]) {
+        if (bridge !== void 0) bridge.compactHistoryEnabled = compact;
+      }
+      return { compact };
+    }],
+    ["dsh.web.open", (params) => {
+      const { port } = dshWebOpenSchema.parse(params);
+      return requireFeature(deps.dshWeb, "DSH Web is unavailable.").open(port);
+    }],
+    ["dsh.web.close", async (params) => {
+      emptyParamsSchema.parse(params);
+      await deps.dshWeb?.close();
+      return { closed: true };
+    }],
+    ["dsh.web.lan.direct.open", (params) => requireFeature(deps.lanWeb, "LAN Web is unavailable.").open(params)],
+    ["dsh.web.lan.direct.close", (params) => requireFeature(deps.lanWeb, "LAN Web is unavailable.").close(params)],
+    ["loopback.call", (params) => requireFeature(deps.loopback, "Loopback preview is unavailable on this Host.").call(params)],
+    ["plugin.route.call", (params) => requireFeature(deps.pluginRoute, "This Host cannot forward local plugin routes.").call(params)],
+    ["remote.transport.upgrade.offer", (params) => requireTransportUpgrade(deps).offer(params)],
+    ["remote.transport.upgrade.ice", (params) => requireTransportUpgrade(deps).addIce(params)],
+    ["remote.transport.upgrade.activate", (params) => requireTransportUpgrade(deps).activate(params)],
+    ["remote.transport.upgrade.drain", (params) => requireTransportUpgrade(deps).drain(params)],
+    ["remote.transport.upgrade.abort", (params) => requireTransportUpgrade(deps).abort(params)]
+  ];
+}
+
+// packages/plugin/src/rpc-router/registry.ts
+function createRouteRegistry(entries) {
+  const routes = /* @__PURE__ */ new Map();
+  for (const [method, handler] of entries) {
+    if (routes.has(method)) {
+      throw new Error(`Duplicate RPC route registration: ${method}`);
+    }
+    routes.set(method, handler);
+  }
+  return routes;
+}
+function buildRouteRegistry(deps) {
+  return createRouteRegistry([
+    ...buildTransportRoutes(deps),
+    ...buildHarnessRoutes(deps),
+    ...buildAgentRoutes(deps),
+    ...buildFeatureRoutes(deps)
+  ]);
+}
+
 // packages/plugin/src/rpc-router.ts
 var wireRequestSchema = external_exports.object({ method: external_exports.string().min(1), params: external_exports.unknown() }).strict();
-var emptyParamsSchema = external_exports.object({}).strict();
-var historyConfigureSchema = external_exports.object({ compact: external_exports.boolean() }).strict();
-var compactionSessionSchema = external_exports.string().min(1).max(128);
-var compactionSubmitSchema = external_exports.object({
-  sessionId: compactionSessionSchema,
-  requestId: external_exports.string().min(1).max(128).regex(/^[A-Za-z0-9._:-]+$/),
-  budgetMs: external_exports.number().int().min(6e4).max(72e5).optional()
-}).strict();
-var compactionOperationSchema = external_exports.object({
-  sessionId: compactionSessionSchema,
-  operationId: external_exports.string().uuid()
-}).strict();
-var apiMethods = /* @__PURE__ */ new Set([
-  ...sessionTransferMethods,
-  ...attentionRpcMethods,
-  ...WORKSPACE_GIT_METHODS,
-  "harness.transport.describe",
-  "remote.secure.negotiate",
-  "dsh.web.open",
-  "dsh.web.close",
-  "dsh.web.lan.direct.open",
-  "dsh.web.lan.direct.close",
-  "remote.history.configure",
-  "harness.remote.call",
-  "harness.remote.transfer.open",
-  "harness.remote.transfer.chunk",
-  "harness.remote.transfer.commit",
-  "harness.remote.transfer.read",
-  "workspace.read.binary.open",
-  "workspace.read.binary.chunk",
-  "workspace.download.open",
-  "workspace.download.chunk",
-  "workspace.download.close",
-  "harness.remote.transfer.close",
-  "harness.remote.stream.open",
-  "harness.remote.stream.close",
-  "harness.remote.compaction.submit",
-  "harness.remote.compaction.status",
-  "harness.remote.compaction.cancel",
-  "loopback.call",
-  "codex.app.call",
-  "codex.app.respond",
-  "codex.app.stream.open",
-  "codex.app.stream.close",
-  "codex.app.transfer.open",
-  "codex.app.transfer.chunk",
-  "codex.app.transfer.commit",
-  "codex.app.transfer.read",
-  "codex.app.transfer.close",
-  "agent.acp.call",
-  "agent.acp.respond",
-  "agent.acp.stream.open",
-  "agent.acp.stream.close",
-  "agent.acp.transfer.open",
-  "agent.acp.transfer.chunk",
-  "agent.acp.transfer.commit",
-  "agent.acp.transfer.read",
-  "agent.acp.transfer.close",
-  "plugin.route.call",
-  "workspace.upload.lan.open",
-  "workspace.upload.open",
-  "workspace.upload.chunk",
-  "workspace.upload.chunk.binary",
-  "workspace.upload.commit",
-  "workspace.upload.abort",
-  ...TRANSPORT_UPGRADE_METHODS,
-  // without these the router answers METHOD_NOT_FOUND.
-  // Borrowed-model RPCs on the existing encrypted channel.
-  ...MODEL_SHARE_METHODS
-]);
-var HOST_CAPABILITIES = [
-  "harness.remote.v1",
-  "harness.remote.transfer.v1",
-  "workspace.upload.v1",
-  "codex.appserver.v1",
-  "codex.appserver.transfer.v1",
-  "codex.project.manage.v1",
-  "agent.acp.v1",
-  "agent.acp.transfer.v1"
-];
 var RpcRouter = class {
-  constructor(maxPending = 128, logger2, _reserved, harnessRemote, capabilities = () => HOST_CAPABILITIES, codex, acp, loopback, workspaceTypes, pluginRoute, workspaceUpload, compaction, lanUpload, transportUpgrade, sessionTransfer, dshWeb, lanWeb, sameLinkIpv6Endpoints, workspaceGit, attention, enableLargeSecureMessages, modelShare) {
-    this.maxPending = maxPending;
-    this.logger = logger2;
-    this.harnessRemote = harnessRemote;
-    this.capabilities = capabilities;
-    this.codex = codex;
-    this.acp = acp;
-    this.loopback = loopback;
-    this.workspaceTypes = workspaceTypes;
-    this.pluginRoute = pluginRoute;
-    this.workspaceUpload = workspaceUpload;
-    this.compaction = compaction;
-    this.lanUpload = lanUpload;
-    this.transportUpgrade = transportUpgrade;
-    this.sessionTransfer = sessionTransfer;
-    this.dshWeb = dshWeb;
-    this.lanWeb = lanWeb;
-    this.sameLinkIpv6Endpoints = sameLinkIpv6Endpoints;
-    this.workspaceGit = workspaceGit;
-    this.attention = attention;
-    this.enableLargeSecureMessages = enableLargeSecureMessages;
-    this.modelShare = modelShare;
-  }
   active = 0;
+  deps;
+  routes;
+  constructor(first2, ...rest) {
+    this.deps = normalizeRpcRouterOptions(first2, ...rest);
+    this.routes = buildRouteRegistry(this.deps);
+  }
   async closePeerStreams() {
-    this.lanWeb?.dispose();
-    this.attention?.close();
-    this.loopback?.closeAll();
-    this.sessionTransfer?.close();
-    this.modelShare?.closeAll();
+    this.deps.lanWeb?.dispose();
+    this.deps.attention?.close();
+    this.deps.loopback?.closeAll();
+    this.deps.sessionTransfer?.close();
+    this.deps.modelShare?.closeAll();
     await Promise.all([
-      this.harnessRemote?.closeAll(),
-      this.codex?.closeAll(),
-      this.acp?.closeAll(),
-      this.workspaceUpload?.closeAll(),
-      this.lanUpload?.closeAll(),
-      this.transportUpgrade?.closeAll(),
-      this.dshWeb?.dispose(),
-      this.workspaceGit?.closeAll()
+      this.deps.harnessRemote?.closeAll(),
+      this.deps.codex?.closeAll(),
+      this.deps.acp?.closeAll(),
+      this.deps.workspaceUpload?.closeAll(),
+      this.deps.lanUpload?.closeAll(),
+      this.deps.transportUpgrade?.closeAll(),
+      this.deps.dshWeb?.dispose(),
+      this.deps.workspaceGit?.closeAll()
     ]);
   }
   async handle(message) {
@@ -127233,11 +127520,11 @@ var RpcRouter = class {
     }
     const parsedPayload = wireRequestSchema.safeParse(message.payload);
     if (!parsedPayload.success) return createRpcError(message.id, "INVALID_MESSAGE", "The RPC request payload is invalid.");
-    if (!apiMethods.has(parsedPayload.data.method)) {
+    if (!this.routes.has(parsedPayload.data.method)) {
       return createRpcError(message.id, "METHOD_NOT_FOUND", "The requested method does not exist.");
     }
     const request2 = message;
-    if (this.active >= this.maxPending) {
+    if (this.active >= this.deps.maxPending) {
       return createRpcError(request2.id, "RATE_LIMITED", "Too many Host requests are already pending.", void 0, true);
     }
     this.active += 1;
@@ -127246,7 +127533,7 @@ var RpcRouter = class {
       const result = await this.invoke(request2.payload.method, request2.payload.params);
       const subMethod = !request2.payload.method.startsWith("session.transfer.") && typeof request2.payload.params?.method === "string" ? String(request2.payload.params.method) : void 0;
       const endpoint = safeLogEndpoint(request2.payload.method, request2.payload.params);
-      this.logger?.info("host rpc ok", {
+      this.deps.logger?.info("host rpc ok", {
         method: request2.payload.method,
         ...subMethod ? { subMethod } : {},
         ...endpoint ? { endpoint } : {},
@@ -127257,7 +127544,7 @@ var RpcRouter = class {
       const response = errorResponse2(request2.id, error62);
       const failedEndpoint = safeLogEndpoint(request2.payload.method, request2.payload.params);
       const reason = workspaceFileFailureReason(error62);
-      this.logger?.warn("host rpc failed", {
+      this.deps.logger?.warn("host rpc failed", {
         method: request2.payload.method,
         ...failedEndpoint ? { endpoint: failedEndpoint } : {},
         durationMs: Math.round(performance.now() - startedAt),
@@ -127271,280 +127558,16 @@ var RpcRouter = class {
     }
   }
   async invoke(method, params) {
-    switch (method) {
-      case "dsh.web.lan.direct.open":
-      case "dsh.web.lan.direct.close":
-        if (!this.lanWeb) throw new RpcError("FEATURE_NOT_SUPPORTED", "LAN Web is unavailable.");
-        if (method === "dsh.web.lan.direct.open") return this.lanWeb.open(params);
-        return this.lanWeb.close(params);
-      case "dsh.web.open": {
-        const { port } = external_exports.object({ port: external_exports.number().int().min(1024).max(65535).optional() }).strict().parse(params);
-        if (!this.dshWeb) throw new RpcError("FEATURE_NOT_SUPPORTED", "DSH Web is unavailable.");
-        return this.dshWeb.open(port);
-      }
-      case "dsh.web.close":
-        emptyParamsSchema.parse(params);
-        await this.dshWeb?.close();
-        return { closed: true };
-      case "remote.secure.negotiate": {
-        external_exports.object({ maxMessageBytes: external_exports.literal(NEGOTIATED_SECURE_MESSAGE_BYTES) }).strict().parse(params);
-        if (!this.enableLargeSecureMessages) throw new RpcError("FEATURE_NOT_SUPPORTED", "This channel uses the default secure message limit.");
-        this.enableLargeSecureMessages();
-        return { maxMessageBytes: NEGOTIATED_SECURE_MESSAGE_BYTES };
-      }
-      case "harness.transport.describe": {
-        const { sameLinkIpv6Pair } = external_exports.object({ sameLinkIpv6Pair: sameLinkIpv6PairSchema.optional() }).strict().parse(params);
-        const hostCapabilities = (await this.capabilities()).filter((capability) => capability !== BINARY_UPLOAD_CAPABILITY && capability !== LAN_UPLOAD_CAPABILITY && capability !== BINARY_WORKSPACE_READ_CAPABILITY && capability !== WORKSPACE_DOWNLOAD_CAPABILITY && capability !== WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY && capability !== LARGE_SECURE_MESSAGES_CAPABILITY);
-        const remoteAvailable = hostCapabilities.includes("harness.remote.v1") || hostCapabilities.includes("harness.remote.v3");
-        const capabilities = [.../* @__PURE__ */ new Set([
-          ...hostCapabilities,
-          "remote.history.compact.v1",
-          ...this.enableLargeSecureMessages ? [LARGE_SECURE_MESSAGES_CAPABILITY] : [],
-          ...this.harnessRemote === void 0 || !remoteAvailable ? [] : ["harness.remote.stream.transfer.v1"],
-          ...remoteAvailable && this.harnessRemote?.supportsBinaryWorkspaceRead() ? [BINARY_WORKSPACE_READ_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY] : [],
-          ...this.compaction === void 0 ? [] : [REMOTE_COMPACTION_CAPABILITY],
-          ...this.workspaceUpload === void 0 || !hostCapabilities.includes("workspace.upload.v1") ? [] : [BINARY_UPLOAD_CAPABILITY, ...this.lanUpload ? [LAN_UPLOAD_CAPABILITY] : []],
-          ...this.workspaceGit === void 0 ? [] : [WORKSPACE_GIT_CAPABILITY, WORKSPACE_GIT_TURN_CAPABILITY],
-          ...this.sessionTransfer?.capabilities() ?? [],
-          ...this.lanWeb?.available() ? [DSH_WEB_LAN_CAPABILITY] : [],
-          ...this.lanWeb?.available() && this.sameLinkIpv6Endpoints && process.platform === "linux" ? [DSH_WEB_LAN_IPV6_CAPABILITY] : [],
-          ...this.dshWeb?.available() ? [DSH_WEB_CAPABILITY] : [],
-          ...this.dshWeb?.supportsServices() ? [DSH_WEB_SERVICE_CAPABILITY] : [],
-          ...this.transportUpgrade === void 0 ? [] : [TRANSPORT_UPGRADE_CAPABILITY],
-          ...this.attention === void 0 ? [] : [ATTENTION_INBOX_CAPABILITY],
-          // clients gate the whole feature on this flag.
-          // Only advertise lending when this Host can serve it.
-          ...this.modelShare === void 0 ? [] : [MODEL_SHARE_CAPABILITY]
-        ])];
-        let workspaceTypes;
-        if (this.workspaceTypes !== void 0) {
-          try {
-            workspaceTypes = parseRemoteWorkspaceTypes(this.workspaceTypes());
-          } catch {
-            workspaceTypes = [];
-          }
-        }
-        const sameLinkIpv6Endpoints = await this.sameLinkIpv6Endpoints?.(sameLinkIpv6Pair) ?? [];
-        if (sameLinkIpv6Endpoints.length > 0) this.logger?.info("nominated IPv6 WebRTC endpoints verified on-link", { mode: "LAN" });
-        return {
-          capabilities,
-          ...this.sameLinkIpv6Endpoints ? { sameLinkIpv6PairProbe: true } : {},
-          ...sameLinkIpv6Endpoints.length > 0 ? { sameLinkIpv6Endpoints } : {},
-          ...capabilities.includes(DSH_WEB_LAN_CAPABILITY) ? { dshWebLanReady: await this.lanWeb?.onLan() === true } : {},
-          ...workspaceTypes === void 0 ? {} : { workspaceTypes }
-        };
-      }
-      case "remote.history.configure": {
-        const { compact } = historyConfigureSchema.parse(params);
-        for (const bridge of [this.harnessRemote, this.codex, this.acp]) {
-          if (bridge !== void 0) bridge.compactHistoryEnabled = compact;
-        }
-        return { compact };
-      }
-      case "harness.remote.compaction.submit": {
-        const route = this.requireCompaction();
-        return route.operations.submit(compactionSubmitSchema.parse(params), route.owner);
-      }
-      case "harness.remote.compaction.status": {
-        const route = this.requireCompaction();
-        return route.operations.status(compactionOperationSchema.parse(params), route.owner);
-      }
-      case "harness.remote.compaction.cancel": {
-        const route = this.requireCompaction();
-        return route.operations.cancel(compactionOperationSchema.parse(params), route.owner);
-      }
-      case "harness.remote.call":
-        return this.requireRemoteGateway().call(params);
-      case "harness.remote.transfer.open":
-        return this.requireRemoteGateway().openTransfer(params);
-      case "harness.remote.transfer.chunk":
-        return this.requireRemoteGateway().appendTransfer(params);
-      case "harness.remote.transfer.commit":
-        return this.requireRemoteGateway().commitTransfer(params);
-      case "workspace.download.open": {
-        const bridge = this.requireRemoteGateway();
-        if (!bridge.supportsBinaryWorkspaceRead()) throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace downloads are unavailable.");
-        return bridge.workspaceDownloads.open(params);
-      }
-      case "workspace.download.chunk":
-        return this.requireRemoteGateway().workspaceDownloads.chunk(params);
-      case "workspace.download.close":
-        return this.requireRemoteGateway().workspaceDownloads.close(params);
-      case "workspace.read.binary.open":
-        return this.requireRemoteGateway().openBinaryWorkspaceRead(params);
-      case "workspace.read.binary.chunk":
-        return this.requireRemoteGateway().readBinaryWorkspaceChunk(params);
-      case "harness.remote.transfer.read":
-        return this.requireRemoteGateway().readTransfer(params);
-      case "harness.remote.transfer.close":
-        return this.requireRemoteGateway().closeTransfer(params);
-      case "harness.remote.stream.open":
-        return this.requireRemoteGateway().openStream(params);
-      case "harness.remote.stream.close":
-        return this.requireRemoteGateway().closeStream(params);
-      case "loopback.call": {
-        if (this.loopback === void 0) throw new RpcError("FEATURE_NOT_SUPPORTED", "Loopback preview is unavailable on this Host.");
-        return this.loopback.call(params);
-      }
-      case "codex.app.call":
-        return this.requireCodex().call(params);
-      case "codex.app.respond":
-        return this.requireCodex().respond(params);
-      case "codex.app.stream.open":
-        return this.requireCodex().openStream(params);
-      case "codex.app.stream.close":
-        return this.requireCodex().closeStream(params);
-      case "codex.app.transfer.open":
-        return this.requireCodex().openTransfer(params);
-      case "codex.app.transfer.chunk":
-        return this.requireCodex().appendTransfer(params);
-      case "codex.app.transfer.commit":
-        return this.requireCodex().commitTransfer(params);
-      case "codex.app.transfer.read":
-        return this.requireCodex().readTransfer(params);
-      case "codex.app.transfer.close":
-        return this.requireCodex().closeTransfer(params);
-      case "agent.acp.call":
-        return this.requireAcp().call(params);
-      case "agent.acp.respond":
-        return this.requireAcp().respond(params);
-      case "agent.acp.stream.open":
-        return this.requireAcp().openStream(params);
-      case "agent.acp.stream.close":
-        return this.requireAcp().closeStream(params);
-      case "agent.acp.transfer.open":
-        return this.requireAcp().openTransfer(params);
-      case "agent.acp.transfer.chunk":
-        return this.requireAcp().appendTransfer(params);
-      case "agent.acp.transfer.commit":
-        return this.requireAcp().commitTransfer(params);
-      case "agent.acp.transfer.read":
-        return this.requireAcp().readTransfer(params);
-      case "agent.acp.transfer.close":
-        return this.requireAcp().closeTransfer(params);
-      case "workspace.upload.lan.open": {
-        if (!this.lanUpload) throw new RpcError("FEATURE_NOT_SUPPORTED", "LAN upload is unavailable on this Host.");
-        return this.lanUpload.open(params);
-      }
-      case "workspace.upload.open":
-      case "workspace.upload.chunk":
-      case "workspace.upload.chunk.binary":
-      case "workspace.upload.commit":
-      case "workspace.upload.abort": {
-        if (!this.workspaceUpload) throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace upload is unavailable on this Host.");
-        return this.workspaceUpload.call(method, params);
-      }
-      case "workspace.git.status": {
-        if (!this.workspaceGit) throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace Git is unavailable on this Host.");
-        return this.workspaceGit.status(params);
-      }
-      case "workspace.git.diff": {
-        if (!this.workspaceGit) throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace Git is unavailable on this Host.");
-        return this.workspaceGit.diff(params);
-      }
-      case "workspace.git.turns": {
-        if (!this.workspaceGit) throw new RpcError("FEATURE_NOT_SUPPORTED", "Workspace Git is unavailable on this Host.");
-        return this.workspaceGit.turns(params);
-      }
-      case "plugin.route.call":
-        return this.requirePluginRoute().call(params);
-      case "remote.transport.upgrade.offer":
-        return this.requireTransportUpgrade().offer(params);
-      case "remote.transport.upgrade.ice":
-        return this.requireTransportUpgrade().addIce(params);
-      case "remote.transport.upgrade.activate":
-        return this.requireTransportUpgrade().activate(params);
-      case "remote.transport.upgrade.drain":
-        return this.requireTransportUpgrade().drain(params);
-      case "remote.transport.upgrade.abort":
-        return this.requireTransportUpgrade().abort(params);
-      case "attention.list":
-        emptyParamsSchema.parse(params);
-        return this.requireAttention().list();
-      case "attention.follow": {
-        const parsed = attentionFollowRequestSchema.parse(params);
-        return this.requireAttention().follow(parsed.enabled ?? true);
-      }
-      case "attention.unfollow":
-        emptyParamsSchema.parse(params);
-        return this.requireAttention().unfollow();
-      case "attention.resolveToken": {
-        const { token } = attentionResolveTokenRequestSchema.parse(params);
-        return this.requireAttention().resolveToken(token);
-      }
-      case "attention.ackUnread": {
-        const { itemIds } = attentionAckUnreadRequestSchema.parse(params);
-        return this.requireAttention().ackUnread(itemIds);
-      }
-      // lending dispatch. Every branch re-checks the
-      // lending policy host-side; a borrower can never widen its own access.
-      case "model.share.list":
-      case "model.share.open":
-      case "model.share.chunk":
-      case "model.share.close":
-      case "model.share.attach":
-        return this.requireModelShare().call(method, params);
-      default:
-        if (method.startsWith("session.transfer.")) {
-          if (!this.sessionTransfer) throw new RpcError("FEATURE_NOT_SUPPORTED", "Session transfer is unavailable on this Host.");
-          return this.sessionTransfer.call(method, params);
-        }
-        throw new RpcError("METHOD_NOT_FOUND", "The requested method does not exist.");
+    const handler = this.routes.get(method);
+    if (!handler) {
+      throw new RpcError("METHOD_NOT_FOUND", "The requested method does not exist.");
     }
-  }
-  requireCompaction() {
-    if (this.compaction === void 0) {
-      throw new RpcError("FEATURE_NOT_SUPPORTED", "This Host does not provide asynchronous Remote compaction.");
-    }
-    return this.compaction;
-  }
-  requireRemoteGateway() {
-    if (this.harnessRemote === void 0) {
-      throw new RpcError("FEATURE_NOT_SUPPORTED", "This Harness version does not provide the Remote Gateway transport.");
-    }
-    return this.harnessRemote;
-  }
-  requireCodex() {
-    if (this.codex === void 0) {
-      throw new RpcError("FEATURE_NOT_SUPPORTED", "Codex Remote is disabled or unavailable on this Host.");
-    }
-    return this.codex;
-  }
-  requireAcp() {
-    if (this.acp === void 0) {
-      throw new RpcError("FEATURE_NOT_SUPPORTED", "Agent ACP is disabled or unavailable on this Host.");
-    }
-    return this.acp;
-  }
-  requirePluginRoute() {
-    if (this.pluginRoute === void 0) {
-      throw new RpcError("FEATURE_NOT_SUPPORTED", "This Host cannot forward local plugin routes.");
-    }
-    return this.pluginRoute;
-  }
-  requireTransportUpgrade() {
-    if (this.transportUpgrade === void 0) {
-      throw new RpcError("CAPABILITY_NOT_SUPPORTED", "In-band transport upgrade is unavailable on this Host.");
-    }
-    return this.transportUpgrade;
-  }
-  requireAttention() {
-    if (this.attention === void 0) {
-      throw new RpcError("FEATURE_NOT_SUPPORTED", "Attention Inbox is unavailable on this Host.");
-    }
-    return this.attention;
-  }
-  requireModelShare() {
-    if (this.modelShare === void 0) {
-      throw new RpcError("FEATURE_NOT_SUPPORTED", "Model lending is disabled on this Host.");
-    }
-    return this.modelShare;
+    return handler(params);
   }
 };
 var LOGGED_ENDPOINT_METHODS = /* @__PURE__ */ new Set([
   "harness.remote.call",
-  "harness.remote.stream.open",
-  "fileviewer.call"
+  "harness.remote.stream.open"
 ]);
 function safeLogEndpoint(method, params) {
   if (!LOGGED_ENDPOINT_METHODS.has(method)) {
