@@ -18,13 +18,36 @@
         "android.permission.INTERNET"
       ],
       "blockedPermissions": [
-        "android.permission.SYSTEM_ALERT_WINDOW"
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_MEDIA_AUDIO"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#111C32",
         "foregroundImage": "./assets/android-icon-foreground-adaptive.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "intentFilters": [
+        {
+          "action": "SEND",
+          "category": ["DEFAULT"],
+          "data": [
+            { "mimeType": "text/*" },
+            { "mimeType": "image/*" },
+            { "mimeType": "audio/*" },
+            { "mimeType": "*/*" }
+          ]
+        },
+        {
+          "action": "SEND_MULTIPLE",
+          "category": ["DEFAULT"],
+          "data": [
+            { "mimeType": "text/*" },
+            { "mimeType": "image/*" },
+            { "mimeType": "audio/*" },
+            { "mimeType": "*/*" }
+          ]
+        }
+      ]
     },
     "plugins": [
       "./plugins/with-remote-foreground-service",

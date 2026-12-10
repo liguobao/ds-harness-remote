@@ -1048,6 +1048,9 @@ const ukUA = {
     goToFolder: 'Перейти', directoryOpenFailed: 'Не вдалося відкрити теку. Введіть наявний абсолютний шлях на хості.',
   },
   chat: {
+    shareFailedTitle: 'Не вдалося прийняти спільний вміст',
+    shareItemSkipped: (name: string) => `Не вдалося додати «${name}», елемент пропущено.`,
+    shareNothingApplied: 'З цього спільного вмісту нічого не вдалося додати до поточного чату.',
     invalidTextFileSkipped: (name: string) => `«${name}» містить некоректний UTF-8 або керівні символи, тому його пропущено.`,
     referenceChat: "Послатися на діалог", referenceChatDetail: "Використати інший діалог із ботом або сесію DSH як контекст", referenceChatSubtitle: "Виберіть інший діалог із ботом або сесію DSH як контекст",
     referencedChat: (label: string) => `Посилання: ${label}`,

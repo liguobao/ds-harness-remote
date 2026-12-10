@@ -1045,6 +1045,9 @@ const ruRU = {
     goToFolder: 'Перейти', directoryOpenFailed: 'Не удалось открыть папку. Введите существующий абсолютный путь на хосте.',
   },
   chat: {
+    shareFailedTitle: 'Не удалось принять содержимое',
+    shareItemSkipped: (name: string) => `Не удалось добавить «${name}», элемент пропущен.`,
+    shareNothingApplied: 'Из этого содержимого ничего не удалось добавить в текущий чат.',
     invalidTextFileSkipped: (name: string) => `«${name}» содержит некорректный UTF-8 или управляющие символы и был пропущен.`,
     referenceChat: "Сослаться на диалог", referenceChatDetail: "Использовать другой диалог с ботом или сессию DSH как контекст", referenceChatSubtitle: "Выберите другой диалог с ботом или сессию DSH в качестве контекста",
     referencedChat: (label: string) => `Ссылка: ${label}`,

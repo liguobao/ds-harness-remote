@@ -43,6 +43,17 @@ describe('top-level navigation state decisions', () => {
         input: { botMode: false, routeName: 'chat', connectionPhase: 'offline', resolvingKnownSession: false },
         expected: false,
       },
+      {
+        label: 'inbound share waiting for session pick',
+        input: {
+          botMode: false,
+          routeName: 'chat',
+          connectionPhase: 'connected',
+          resolvingKnownSession: false,
+          inboundSharePickSession: true,
+        },
+        expected: true,
+      },
     ]
 
     const failures: string[] = []
