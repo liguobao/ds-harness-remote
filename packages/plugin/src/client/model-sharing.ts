@@ -24,6 +24,7 @@ export interface ModelShareView {
       hostId: string
       registered: boolean
       modelCount: number
+      models?: Array<{ id: string; name: string }>
       outcome: 'registered' | 'disabled' | 'host-disabled' | 'no-models' | 'failed'
       error?: string
     }>
@@ -62,10 +63,10 @@ export function createModelSharingSection(React: ClientReact) {
   }): unknown {
     const { control, t, available = true } = props
     const [view, setView] = React.useState<ModelShareView | undefined>(undefined)
-    const [selectedModel, setSelectedModel] = React.useState('')
+    const [draftRows, setDraftRows] = React.useState<number[]>([])
+    const nextDraftId = React.useRef(0)
     const [busy, setBusy] = React.useState(false)
     const [error, setError] = React.useState<string | undefined>(undefined)
-    const [notice, setNotice] = React.useState<string | undefined>(undefined)
     const [concurrencyDraft, setConcurrencyDraft] = React.useState<string | undefined>(undefined)
     // Renames are typed one route at a time. Keeping the in-flight text here
     // (rather than writing every keystroke) means the caret never jumps while
@@ -102,11 +103,13 @@ export function createModelSharingSection(React: ClientReact) {
      * Enqueue a mutation. `mutate` receives the latest saved store and returns
      * the next one; writes run one at a time so no change is lost.
      */
-    const enqueue = React.useCallback((mutate: (current: ModelShareView['store']) => ModelShareView['store']): void => {
+    const enqueue = React.useCallback((
+      mutate: (current: ModelShareView['store']) => ModelShareView['store'],
+      onSaved?: () => void,
+    ): void => {
       const current = viewRef.current
       if (current === undefined || !current.writable || !available) return
       setBusy(true)
-      setNotice(undefined)
       setError(undefined)
       queueRef.current = queueRef.current.then(async () => {
         try {
@@ -114,7 +117,7 @@ export function createModelSharingSection(React: ClientReact) {
           const next = mutate(expected)
           const result = await control<ModelShareView>('modelshare.set', { store: next, expected })
           applyView(result)
-          setNotice(t('modelShareSaved'))
+          onSaved?.()
         } catch (reason) {
           setError(messageOf(reason, t))
         }
@@ -164,10 +167,10 @@ export function createModelSharingSection(React: ClientReact) {
     }
 
     if (view === undefined) {
-      return React.createElement('div', { className: 'dshRemoteAuthorizationSetting dshRemoteModelShareSetting' },
+      return React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
         React.createElement('div', null,
           React.createElement('strong', null, t('modelSharing')),
-          React.createElement('p', null, error ?? t('modelShareNotLoaded')),
+          React.createElement('p', { className: 'dshRemoteAcpDiag' }, error ?? t('modelShareNotLoaded')),
         ),
       )
     }
@@ -181,15 +184,14 @@ export function createModelSharingSection(React: ClientReact) {
     ] as const)))
     const sharedRoutes = new Set(host.models)
     const availableModels = [...localModels].filter(([route]) => !sharedRoutes.has(route))
-    const selection = localModels.has(selectedModel) && !sharedRoutes.has(selectedModel) ? selectedModel : ''
 
-    const changeSharedModels = (route: string, add: boolean): void => {
+    const changeSharedModels = (route: string, add: boolean, onSaved?: () => void): void => {
       enqueue(current => {
         const models = new Set(current.host.models)
         if (add) models.add(route)
         else models.delete(route)
         return { ...current, host: { ...current.host, models: [...models] } }
-      })
+      }, onSaved)
     }
 
     const renameShared = (route: string, raw: string): void => {
@@ -203,23 +205,46 @@ export function createModelSharingSection(React: ClientReact) {
       })
     }
 
-    const lendingRows = React.createElement('div', { className: 'dshRemoteAcpList' },
-      React.createElement('div', { className: 'dshRemoteAcpRow' },
-        React.createElement('label', { className: 'dshRemoteModelShareSwitch' },
-          React.createElement('strong', { className: 'dshRemoteAcpName' }, t('modelShareEnableLending')),
-          React.createElement('input', {
-            type: 'checkbox',
-            role: 'switch',
-            className: 'dshRemoteSwitch',
-            checked: host.enabled ?? true,
-            disabled,
-            onChange: (event: Event) => patchHost({ enabled: (event.target as HTMLInputElement).checked }),
-          }),
-        ),
+    const lendingControls = React.createElement('span', { className: 'dshRemoteModelShareControls' },
+      React.createElement('label', { className: 'dshRemoteModelShareSwitch' },
+        React.createElement('strong', { className: 'dshRemoteAcpName' }, t('modelShareEnableLending')),
+        React.createElement('input', {
+          type: 'checkbox',
+          role: 'switch',
+          className: 'dshRemoteSwitch',
+          checked: host.enabled ?? true,
+          disabled,
+          'aria-label': t('modelShareEnableLending'),
+          onChange: (event: Event) => patchHost({ enabled: (event.target as HTMLInputElement).checked }),
+        }),
       ),
-      React.createElement('div', { className: 'dshRemoteAcpRow' },
-        React.createElement('strong', { className: 'dshRemoteAcpName' }, t('modelShareSharedModels')),
-        host.models.length === 0
+      React.createElement('label', { className: 'dshRemoteModelShareConcurrency' },
+        React.createElement('strong', { className: 'dshRemoteAcpName' }, t('modelShareMaxConcurrent')),
+        React.createElement('input', {
+          type: 'number',
+          min: 1,
+          max: 32,
+          // Local draft so typing does not persist every keystroke.
+          value: concurrencyDraft ?? String(host.maxConcurrent),
+          disabled,
+          'aria-label': t('modelShareMaxConcurrent'),
+          onChange: (event: Event) => setConcurrencyDraft((event.target as HTMLInputElement).value),
+          onBlur: (event: Event) => {
+            const raw = Number((event.target as HTMLInputElement).value)
+            const clamped = Math.min(32, Math.max(1, Number.isFinite(raw) ? Math.trunc(raw) : 1))
+            setConcurrencyDraft(undefined)
+            if (clamped !== host.maxConcurrent) patchHost({ maxConcurrent: clamped })
+          },
+        }),
+      ),
+    )
+
+    const lendingRows = React.createElement('div', { className: 'dshRemoteAcpList' },
+      React.createElement('div', { className: 'dshRemoteAcpRow dshRemoteModelShareCatalog' },
+        localModels.size === 0
+          ? React.createElement('p', { className: 'dshRemoteAcpDiag' }, t('modelShareNoLocalModels'))
+          : null,
+        host.models.length === 0 && draftRows.length === 0
           ? React.createElement('p', { className: 'dshRemoteAcpDiag' }, t('modelShareSelectModelsHint'))
           : React.createElement('ul', { className: 'dshRemoteModelShareList', 'aria-label': t('modelShareSharedModels') },
             ...host.models.map(route => {
@@ -252,59 +277,73 @@ export function createModelSharingSection(React: ClientReact) {
                   className: 'dshRemoteAcpRemoveBtn',
                   disabled,
                   'aria-label': `${t('modelShareRemove')} · ${name}`,
+                  title: t('modelShareRemove'),
                   onClick: () => changeSharedModels(route, false),
-                }, t('modelShareRemove')),
+                }, React.createElement('svg', {
+                  width: 16,
+                  height: 16,
+                  viewBox: '0 0 24 24',
+                  fill: 'none',
+                  stroke: 'currentColor',
+                  strokeWidth: 1.5,
+                  strokeLinecap: 'round',
+                  strokeLinejoin: 'round',
+                  'aria-hidden': true,
+                }, React.createElement('path', {
+                  d: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7',
+                }))),
               )
             }),
-          ),
-        availableModels.length === 0
-          ? (localModels.size === 0
-            ? React.createElement('p', { className: 'dshRemoteAcpDiag' }, t('modelShareNoLocalModels'))
-            : null)
-          : React.createElement('div', { className: 'dshRemoteAcpAddInputs dshRemoteModelShareAdd' },
-            React.createElement('select', {
-              value: selection,
-              disabled,
-              'aria-label': t('modelShareSelectModels'),
-              onChange: (event: Event) => setSelectedModel((event.target as HTMLSelectElement).value),
+            ...draftRows.map(id => React.createElement('li', {
+              key: `draft-${id}`,
+              className: 'dshRemoteModelShareRow',
             },
-              React.createElement('option', { value: '' }, t('modelShareSelectModels')),
-              ...availableModels.map(([route, model]) =>
-                React.createElement('option', { key: route, value: route }, `${model.name} · ${model.provider}`)),
-            ),
-            React.createElement('button', {
-              type: 'button',
-              disabled: disabled || selection === '',
-              onClick: () => {
-                changeSharedModels(selection, true)
-                setSelectedModel('')
-              },
-            }, t('modelShareAddModel')),
+              React.createElement('div', { className: 'dshRemoteModelSharePicker' },
+                React.createElement('select', {
+                  value: '',
+                  disabled: disabled || availableModels.length === 0,
+                  autoFocus: true,
+                  'aria-label': t('modelShareSelectModels'),
+                  onChange: (event: Event) => {
+                    const route = (event.target as HTMLSelectElement).value
+                    if (route === '') return
+                    changeSharedModels(route, true, () => {
+                      setDraftRows(current => current.filter(draftId => draftId !== id))
+                    })
+                  },
+                },
+                  React.createElement('option', { value: '' }, t('modelShareSelectModels')),
+                  ...availableModels.map(([route, model]) =>
+                    React.createElement('option', { key: route, value: route }, `${model.name} · ${model.provider}`)),
+                ),
+                Chevron(React),
+              ),
+              React.createElement('input', {
+                type: 'text',
+                value: '',
+                disabled: true,
+                placeholder: t('modelShareDisplayName'),
+                'aria-label': t('modelShareDisplayName'),
+              }),
+              React.createElement('button', {
+                type: 'button',
+                className: 'dshRemoteAcpRemoveBtn',
+                disabled,
+                'aria-label': t('close'),
+                title: t('close'),
+                onClick: () => setDraftRows(current => current.filter(draftId => draftId !== id)),
+              }, '×'),
+            )),
           ),
-      ),
-      React.createElement('div', { className: 'dshRemoteAcpRow' },
-        React.createElement('div', { className: 'dshRemoteAcpRowMain' },
-          React.createElement('div', { className: 'dshRemoteAcpRowInfo' },
-            React.createElement('strong', { className: 'dshRemoteAcpName' }, t('modelShareMaxConcurrent')),
-          ),
-          React.createElement('div', { className: 'dshRemoteAcpRowActions' },
-            React.createElement('input', {
-              type: 'number',
-              min: 1,
-              max: 32,
-              // Local draft so typing does not persist every keystroke.
-              value: concurrencyDraft ?? String(host.maxConcurrent),
-              disabled,
-              'aria-label': t('modelShareMaxConcurrent'),
-              onChange: (event: Event) => setConcurrencyDraft((event.target as HTMLInputElement).value),
-              onBlur: (event: Event) => {
-                const raw = Number((event.target as HTMLInputElement).value)
-                const clamped = Math.min(32, Math.max(1, Number.isFinite(raw) ? Math.trunc(raw) : 1))
-                setConcurrencyDraft(undefined)
-                if (clamped !== host.maxConcurrent) patchHost({ maxConcurrent: clamped })
-              },
-            }),
-          ),
+        React.createElement('div', { className: 'dshRemoteModelShareAdd' },
+          React.createElement('button', {
+            type: 'button',
+            disabled: disabled || availableModels.length <= draftRows.length,
+            onClick: () => {
+              const id = nextDraftId.current++
+              setDraftRows(current => [...current, id])
+            },
+          }, React.createElement('span', { 'aria-hidden': true }, '+'), t('modelShareAddModel')),
         ),
       ),
     )
@@ -322,15 +361,22 @@ export function createModelSharingSection(React: ClientReact) {
       ...view.peers.map(device => {
         const source = borrower.sources[device.deviceId]
         const status = borrowStatus(device.deviceId, source)
+        const models = source?.enabled === true
+          ? view.borrowerDiagnostics.sources.find(entry => entry.hostId === device.deviceId)?.models ?? []
+          : []
         return React.createElement('div', {
           key: `borrow-${device.deviceId}`,
           className: 'dshRemoteAcpRow',
         },
           React.createElement('div', { className: 'dshRemoteAcpRowMain' },
             React.createElement('div', { className: 'dshRemoteAcpRowInfo' },
-              // The status line already carries the device name, so a
-              // "borrowed from …" caption would only repeat it.
               React.createElement('strong', { className: 'dshRemoteAcpName' }, label(device)),
+              models.length > 0
+                ? React.createElement('ul', {
+                  className: 'dshRemoteModelShareLabels',
+                  'aria-label': t('modelShareModels'),
+                }, ...models.map(model => React.createElement('li', { key: model.id }, model.name)))
+                : null,
             ),
             React.createElement('div', { className: 'dshRemoteAcpRowActions' },
               source?.enabled === true
@@ -366,7 +412,7 @@ export function createModelSharingSection(React: ClientReact) {
               }),
             ),
           ),
-          status !== undefined
+          status !== undefined && (status.cls !== '' || models.length === 0)
             ? React.createElement('p', {
               className: `dshRemoteAcpDiag${status.cls}`,
               role: status.cls === '' ? 'status' : 'alert',
@@ -380,38 +426,32 @@ export function createModelSharingSection(React: ClientReact) {
     )
 
     return React.createElement('div', { className: 'dshRemoteModelShareSections' },
-      React.createElement('details', { className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting' },
-        React.createElement('summary', null,
+      React.createElement('details', { className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting' },
+        React.createElement('summary', { className: 'dshRemoteModelShareHeading' },
           React.createElement('div', { className: 'dshRemoteAcpSummaryText' },
             React.createElement('strong', null, t('modelSharing')),
             React.createElement('p', null, t('modelSharingHint')),
           ),
+          lendingControls,
           React.createElement('span', { className: 'dshRemoteAcpSummaryMeta' },
             Chevron(React),
           ),
         ),
         lendingRows,
       ),
-      React.createElement('details', { className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting' },
+      React.createElement('details', { className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting' },
         React.createElement('summary', null,
           React.createElement('div', { className: 'dshRemoteAcpSummaryText' },
             React.createElement('strong', null, t('modelShareBorrowing')),
             React.createElement('p', null, t('modelShareBorrowingHint')),
           ),
           React.createElement('span', { className: 'dshRemoteAcpSummaryMeta' },
-            React.createElement('span', { className: 'dshRemoteAcpCountText' },
-              String(Object.values(borrower.sources).filter(source => source.enabled).length)),
             Chevron(React),
           ),
         ),
         borrowingRows,
       ),
       error !== undefined ? React.createElement('p', { className: 'dshRemoteError', role: 'alert' }, error) : null,
-      notice !== undefined ? React.createElement('p', {
-        className: 'dshRemoteNotice',
-        role: 'status',
-        'aria-live': 'polite',
-      }, notice) : null,
     )
   }
 }

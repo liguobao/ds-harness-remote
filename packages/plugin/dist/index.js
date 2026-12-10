@@ -102097,6 +102097,7 @@ var BorrowerRuntime = class {
         hostId,
         registered: existing !== void 0,
         modelCount: existing?.models.length ?? 0,
+        models: existing?.models.map(({ id: id7, name: name2 }) => ({ id: id7, name: name2 })) ?? [],
         outcome,
         ...state2?.error === void 0 ? {} : { error: state2.error }
       };

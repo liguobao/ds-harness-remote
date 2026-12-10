@@ -304,6 +304,7 @@ describe('transient catalog failures', () => {
       await borrower.refresh('host-1', 'DESK-TEST', transport)
       // The picker keeps both models — nothing was actually withdrawn.
       expect((await adapter.listModels('remote')).map(model => model.id)).toEqual(['host-1::a::m1', 'host-1::b::m2'])
+      expect(borrower.describeBorrower()[0]?.models).toEqual(bothProviders.map(({ id, name }) => ({ id, name })))
       expect(release).not.toHaveBeenCalled()
 
       // The in-flight reply is unaffected.
@@ -315,6 +316,7 @@ describe('transient catalog failures', () => {
       view = { enabled: true, models: [bothProviders[0]!] }
       await borrower.refresh('host-1', 'DESK-TEST', transport)
       expect((await adapter.listModels('remote')).map(model => model.id)).toEqual(['host-1::a::m1'])
+      expect(borrower.describeBorrower()[0]?.models).toEqual([{ id: bothProviders[0]!.id, name: bothProviders[0]!.name }])
     } finally {
       borrower.close()
     }
@@ -351,6 +353,7 @@ describe('transient catalog failures', () => {
       view = { enabled: true, models: [] }
       await borrower.refresh('host-1', 'DESK-TEST', transport)
       expect(borrower.describeBorrower()[0]?.outcome).toBe('no-models')
+      expect(borrower.describeBorrower()[0]?.models).toEqual([])
       expect(release).toHaveBeenCalled()
     } finally {
       borrower.close()
@@ -2698,7 +2701,7 @@ describe('Unit 3: borrower signal propagation, sync ordering, and error classifi
     expect(closeCalls).toHaveLength(1)
 
     borrower.unregister('h1')
-    expect(borrower.describeBorrower()).toEqual([{ hostId: 'h1', registered: false, modelCount: 0, outcome: 'disabled' }])
+    expect(borrower.describeBorrower()).toEqual([{ hostId: 'h1', registered: false, modelCount: 0, models: [], outcome: 'disabled' }])
     borrower.close()
     host.closeAll()
     slowHost.closeAll()
